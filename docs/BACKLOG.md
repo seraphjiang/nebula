@@ -32,17 +32,18 @@ Design (verified 2026-12-26): public URL is behind an AWS ALB with OIDC auth (un
 - [x] H1 Trusted-proxy auth mode in nebula (loopback only, shared secret header, identity from gateway header, `NEBULA_ADMINS` allowlist; everyone admin only if unset, with a loud warning)
 - [x] H2 Base path `/host-app/nebula` (accept with or without prefix; generated URLs include it)
 - [x] H3 Reverse-proxy route inside host-app (`app/nebula_proxy.py`), tested in-process. LIVE: host-app restarted on 2026-12-26 with the user's go-ahead; verified on localhost:8200
-- [~] H4 Nebula runs as a background process of this session. Auto mode blocked installing a boot-persistent systemd unit (user never asked for one); unit is in `deploy/nebula.service`, waiting for the user to install it or say yes. [!] needs user: restart host-app, optionally install unit
+- [~] H4 Nebula runs as a background process of this session. Auto mode blocked installing a boot-persistent systemd unit (user never asked for one); unit is in `deploy/nebula.service.template`, waiting for the user to install it or say yes. [!] needs user: restart host-app, optionally install unit
 - [~] H6 GATE before M4/M5: restrict admin to an allowlist and switch the hosted site to real login (M3); no vault or WASM upload on the open test tenant Done: empty --admins now means nobody is admin (proxy mode). Todo: switch the hosted site to real login (--auth) and set admins
 - [x] H5 docs/HOSTING.md
 - [x] H7 Verify ALB `x-amzn-oidc-data` JWT in nebula (stdlib ecdsa, pinned signer ARN `--alb-signer`, forwarded user must match the signed subject); mutation-tested. User confirmed (2026-12-26) port 8200 is reachable only from the ALB, so header forgery is not exposed; the ARN is now optional defence in depth (low priority)
 
 ## M1c Configuration, values and feature flags (user request 2026-12-26: early milestone, no hard-coded internal details anywhere)
-- [ ] M1c.1 Config system: typed schema registry, layered sources (defaults < file < env < flags < per-tenant override), validation, redaction of secrets, hot reload where safe, `nebula config show|validate`
-- [ ] M1c.2 Feature flags: boolean/variant flags with tenant, role, user and percentage targeting, kill switch, defaults from config, evaluation API for core, extensions and the UI shell
-- [ ] M1c.3 API and agent surface: `/v1/config` and `/v1/flags` in the spec (admin scope, MCP tools, audit), change history
-- [ ] M1c.4 Hygiene: scan that fails the build on hard-coded hostnames, account ids, absolute home paths, internal URLs; move existing ones (deploy unit, docs, defaults) into config/examples
-- [ ] M1c.5 Docs: `docs/CONFIG.md` listing every key, env var, default and who may change it
+- [x] M1c.1 Config system: typed schema registry, layered sources (defaults < file < env < flags < per-tenant override), validation, redaction of secrets, hot reload where safe, `nebula config show|validate`
+- [x] M1c.2 Feature flags: boolean/variant flags with tenant, role, user and percentage targeting, kill switch, defaults from config, evaluation API for core, extensions and the UI shell
+- [x] M1c.3 API and agent surface: `/v1/config` and `/v1/flags` in the spec (admin scope, MCP tools, audit), change history
+- [x] M1c.4 Hygiene: scan that fails the build on hard-coded hostnames, account ids, absolute home paths, internal URLs; move existing ones (deploy unit, docs, defaults) into config/examples
+- [x] M1c.5 Docs: `docs/CONFIG.md` listing every key, env var, default and who may change it
+- [ ] M1c.6 Migrate vault, datasource, agent, auth, wasm serve flags into the config registry; expose the flags service to modules via ServeEnv
 
 ## M1a Dev server
 - [x] M1a.1 Build graph (`core/dev/graph`): targets with globs and `!` exclusions, deps/cycle validation, change classification (direct / affected / ignored / unmatched), content hashing, early cutoff, `Run` with failure isolation; default graph for this repo discovers extensions; test that every file in the repo is claimed by a target or an ignore rule; mutation-tested
@@ -123,7 +124,7 @@ Design (verified 2026-12-26): public URL is behind an AWS ALB with OIDC auth (un
 
 ## Needs user (non-blocking, defaults in use)
 - ALB ARN for `--alb-signer` (EC2 console > Load Balancers > the one serving the public host; real values are in the maintainer's private hosting notes). Until set, the hosted site trusts the identity header as is.
-- Optionally install `deploy/nebula.service` (Nebula currently runs as a background process of the Claude session and stops when it ends).
+- Optionally install `deploy/nebula.service.template` (Nebula currently runs as a background process of the Claude session and stops when it ends).
 - Name "Nebula": trademark / collision check. Default: keep.
 - WASM guest language: the host ABI is language-neutral. Default: document TinyGo and Rust templates.
 - OSD saved-object import vs new dashboard format. Default: new format first, importer later.
@@ -136,6 +137,6 @@ A recurring heartbeat re-reads this file, runs the tests, continues with the nex
 In flight, do NOT start these by hand: shell+runtime (M2.1, M2.2, M2.4, esbuild executor), `@nebula/ui` (M2.3), store backend (M1b.1-5), identity (M3.1-4, H6), vault+datasource API (M4.1, M4.5), connectors Prometheus+OpenSearch (M4.2), ClickHouse+S3 (M4.3), CloudWatch+Datadog (M4.4), WASM host (M5.1-3), agent gateway + MCP client (M2b.1-4, M6.1), deploy (X1, X3, X2 groundwork).
 Base for the wave: seams commit (httpapi.Module, serve module hooks, per-module SQLite, connector interface, spec markers) + docs/AGENT-BRIEF.md.
 Next wave (after merges): M2c store UI, M2d Playwright harness, M2b UI, M6.2-3, M7 sample extensions, X5 `nebula ext` CLI, M1a.3/M1a.4.
-- [ ] X7 Public CI results (user request 2026-12-26): GitHub Actions runs the same `npm test` suite plus browser e2e headless; publishes JUnit/JSON test reports, job summary tables, coverage, README badges, and a results page on GitHub Pages; failures are visible without logging in
-- [ ] X8 Public performance and load tests: reproducible benchmarks (Go benchmarks for hot paths, API load test with a small Go or k6-style driver against a synthetic static datasource, shell boot time and bundle-size budgets, dev-server rebuild latency), results stored per commit and published as a trend page; regressions beyond a budget fail CI; synthetic data only, nothing internal
-- [ ] X9 Publishing hygiene: `~/.config/nebula/publish.sh` scrubs and pushes main to the public repo; CI scan fails on internal details (see M1c.4); decide LICENSE (needs user)
+- [x] X7 Public CI results (user request 2026-12-26): GitHub Actions runs the same `npm test` suite plus browser e2e headless; publishes JUnit/JSON test reports, job summary tables, coverage, README badges, and a results page on GitHub Pages; failures are visible without logging in
+- [x] X8 Public performance and load tests: reproducible benchmarks (Go benchmarks for hot paths, API load test with a small Go or k6-style driver against a synthetic static datasource, shell boot time and bundle-size budgets, dev-server rebuild latency), results stored per commit and published as a trend page; regressions beyond a budget fail CI; synthetic data only, nothing internal
+- [~] X9 Publishing hygiene: `~/.config/nebula/publish.sh` scrubs and pushes main to the public repo; CI scan fails on internal details (see M1c.4); decide LICENSE (needs user) Done: scrub-and-push script, hygiene scan in tests. Todo: LICENSE (needs user), GitHub Pages setting, badge OWNER/REPO placeholders filled by the publish script
