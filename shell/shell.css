@@ -19,3 +19,5 @@ body { transition: padding-right var(--nb-dur-2) var(--nb-ease); }
 .nb-toasts .nb-toast .nb-icon { margin-top: 1px; }
 .nb-skip { position: absolute; left: 8px; top: -48px; z-index: 100; padding: 8px 12px; border-radius: var(--nb-radius); background: var(--nb-card); border: 1px solid var(--nb-border-strong); color: var(--nb-fg); }
 .nb-skip:focus { top: 8px; }
+.nb-automation { margin-right: var(--nb-space-2); }
+.nb-automation[hidden] { display: none; }

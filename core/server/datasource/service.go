@@ -56,6 +56,7 @@ type AuditEvent struct {
 	Duration     time.Duration
 	Outcome      string // ok, denied, error
 	Error        string
+	Source       string // "automation" when the call came from a scripted UI command, "" otherwise
 }
 
 // Auditor receives audit events. Record must not block for long and must not fail the request.
@@ -303,6 +304,7 @@ func (s *Service) audit(ctx context.Context, e AuditEvent) {
 	}
 	p, _ := tenant.PrincipalFrom(ctx)
 	e.Tenant, e.User, e.Time = p.TenantID, p.UserID, time.Now().UTC()
+	e.Source = tenant.SourceFrom(ctx)
 	if len(e.Query) > 2048 {
 		e.Query = e.Query[:2048] + "...(truncated)"
 	}

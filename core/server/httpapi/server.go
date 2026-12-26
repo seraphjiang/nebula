@@ -283,6 +283,9 @@ func (s *Server) opHandler(op *spec.Operation) http.HandlerFunc {
 			}
 			ctx = tenant.WithPrincipal(ctx, p)
 		}
+		if r.Header.Get("X-Nebula-Source") == "automation" {
+			ctx = tenant.WithSource(ctx, "automation") // audit label only, see tenant.WithSource
+		}
 		r = r.WithContext(ctx)
 		if op.ID == "mcp" {
 			if !p.HasScope("read") {

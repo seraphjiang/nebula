@@ -440,6 +440,13 @@ func (v View) raw(name string, want Type) any {
 	return e.val
 }
 
+// Overridden reports whether the caller's tenant has stored its own value for a tenant overridable key.
+func (v View) Overridden(name string) bool {
+	_, k := v.c.entry(name)
+	_, ok := v.over[name]
+	return ok && k.Tenant
+}
+
 func (v View) String(name string) string          { return v.raw(name, String).(string) }
 func (v View) Bool(name string) bool              { return v.raw(name, Bool).(bool) }
 func (v View) Int(name string) int64              { return v.raw(name, Int).(int64) }

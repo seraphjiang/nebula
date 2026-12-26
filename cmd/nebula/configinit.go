@@ -67,6 +67,7 @@ var templatePlaceholders = map[string]any{
 	"oauth.max_clients":                  1000,
 	"oauth.allowed_schemes":              []string{"<app-scheme>"},
 	"flags.enabled":                      true,
+	"ui.theme":                           "nebula",
 }
 
 // ConfigTemplate renders a commented starter config file from the registry: every setting with its description,

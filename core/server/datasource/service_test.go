@@ -662,3 +662,28 @@ func TestDynamicLimitsFollowTheCallerAndChangeAtRuntime(t *testing.T) {
 		t.Fatal("tenant B changed")
 	}
 }
+
+// A scripted UI command labels its API calls (X-Nebula-Source: automation); the audit event carries the label, a click has none,
+// and no other value is accepted.
+func TestAuditEventsCarryTheAutomationSource(t *testing.T) {
+	e := newEnv(t, nil)
+	post := func(src string) {
+		hdr := []string{}
+		if src != "" {
+			hdr = append(hdr, "X-Nebula-Source", src)
+		}
+		e.want(e.do("POST", "/v1/datasources", "admin-a", map[string]any{"name": "n" + src, "type": "fake", "config": map[string]any{"url": "http://x"}, "secrets": map[string]any{"password": canary}}, hdr...), 201, "")
+	}
+	post("")
+	if got := e.aud.last().Source; got != "" {
+		t.Fatalf("a click must carry no source, got %q", got)
+	}
+	post("automation")
+	if got := e.aud.last().Source; got != "automation" {
+		t.Fatalf("automation call: source %q", got)
+	}
+	post("admin")
+	if got := e.aud.last().Source; got != "" {
+		t.Fatalf("an arbitrary value must be ignored, got %q", got)
+	}
+}

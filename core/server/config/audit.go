@@ -16,6 +16,7 @@ type AuditEvent struct {
 	Before  string
 	After   string
 	Outcome string // ok, denied, error
+	Source  string // "automation" for a scripted UI command, "" otherwise
 }
 
 // Auditor receives change history. The extension store / audit module supplies the real implementation.

@@ -4,7 +4,8 @@ import { Badge, Button, Dialog, EmptyState, Input, PageHeader, Select, Table, Ta
 import { describeError, type Api } from "./api";
 import { Alert, Confirm, Loading, PermList, useAsync } from "./kit";
 import { formatTime, needsAction, permDiff, signedBadge, stateBadge, storeCategories } from "./logic";
-import { ops, type Ops } from "./ops";
+import { type Ops } from "./ops";
+import { uiOps } from "./commands";
 import { POLICIES, type Ext, type ExtVersions, type Policy, type StoreEntry } from "./types";
 
 type Row = { e: Ext; v: ExtVersions | null };
@@ -116,13 +117,13 @@ function InstalledTab(p: { o: Ops; version: number; changed(): void }) {
                   <td><span class="nbv-title">{label(r.e)}</span> <span class="nbv-muted nb-num">{r.e.version}</span> <Badge tone={sg.tone}>{sg.text}</Badge>
                     <span class="nbv-sub">{r.e.id}{r.e.publisher ? ` by ${r.e.publisher}` : ""}</span></td>
                   <td><Badge tone={sb.tone} dot>{sb.text}</Badge>{r.v?.pending && <> <Badge tone="primary">Update {r.v.pending.version}</Badge></>}</td>
-                  <td><Select class="nb-select-sm" aria-label={`Policy for ${label(r.e)}`} value={r.e.policy} onChange={(ev) => changePolicy(r, (ev.target as HTMLSelectElement).value as Policy)}
+                  <td><Select class="nb-select-sm" data-testid={`policy-${r.e.id}`} aria-label={`Policy for ${label(r.e)}`} value={r.e.policy} onChange={(ev) => changePolicy(r, (ev.target as HTMLSelectElement).value as Policy)}
                     options={POLICIES.map((x) => ({ value: x, label: x }))} /></td>
                   <td><div class="nbv-actions" style="min-width:12rem">
-                    {(act === "approve") && <Button size="sm" onClick={() => setDlg({ kind: "approve", row: r })}>Review and approve</Button>}
+                    {(act === "approve") && <Button size="sm" data-testid={`approve-${r.e.id}`} onClick={() => setDlg({ kind: "approve", row: r })}>Review and approve</Button>}
                     {r.v?.pending && <Button size="sm" onClick={() => setDlg({ kind: "update", row: r })}>Review update</Button>}
                     {r.v?.rollbackAvailable && <Button size="sm" variant="outline" onClick={() => setDlg({ kind: "rollback", row: r })}>Roll back</Button>}
-                    <Button size="sm" variant="danger" aria-label={`Uninstall ${label(r.e)}`} onClick={() => setDlg({ kind: "uninstall", row: r })}>Uninstall</Button>
+                    <Button size="sm" variant="danger" data-testid={`uninstall-${r.e.id}`} aria-label={`Uninstall ${label(r.e)}`} onClick={() => setDlg({ kind: "uninstall", row: r })}>Uninstall</Button>
                   </div></td>
                 </tr>
               );
@@ -186,7 +187,7 @@ function StoreTab(p: { o: Ops; version: number; onInstalled(): void }) {
                   <span class="nbv-sub">{x.description}</span></td>
                 <td><div class="nbv-actions">{(x.categories ?? []).map((c) => <Badge key={c}>{c}</Badge>)}</div></td>
                 <td>{(x.requestedPermissions ?? []).length || "none"}</td>
-                <td>{x.installed ? <Badge tone="success" dot>Installed</Badge> : <Button size="sm" aria-label={`Install ${label(x)}`} onClick={() => setPick(x)}>Install</Button>}</td>
+                <td>{x.installed ? <Badge tone="success" dot>Installed</Badge> : <Button size="sm" data-testid={`install-${x.id}`} aria-label={`Install ${label(x)}`} onClick={() => setPick(x)}>Install</Button>}</td>
               </tr>
             ))}
           </tbody>
@@ -286,7 +287,7 @@ function SettingsTab(p: { o: Ops }) {
 }
 
 export function AdminExtensions(p: { api: Api; initialTab?: string }) {
-  const o = useMemo(() => ops(p.api), [p.api]);
+  const o = useMemo(() => uiOps(p.api), [p.api]);
   const [tab, setTab] = useState(p.initialTab ?? "installed");
   const [version, setVersion] = useState(0);
   const bump = () => setVersion((v) => v + 1);

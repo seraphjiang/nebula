@@ -2,6 +2,9 @@
 import { createHostContext, matchRoute, newBus, newRegistry, type HostContext } from "../packages/sdk/src/host";
 import { ICONS, iconEl } from "../packages/ui/src/icons";
 import { installViews } from "./views/install";
+import { createThemeManager } from "./theme/manager";
+import { initCommands } from "./automation/instance";
+import type { installAutomation as InstallAutomation } from "./automation/install";
 import type { Disposable, ExtensionModule, MountProps, ThemeApi } from "@nebula/sdk";
 
 interface BootExt {
@@ -11,6 +14,8 @@ interface BootExt {
 interface Boot {
   user: { id: string; roles: string[]; scopes?: string[] }; tenant: { id: string };
   importMap: { imports: Record<string, string> }; extensions: BootExt[];
+  /** Look and automation policy of this tenant (config keys ui.theme and ui.automation.enabled). Absent on older servers. */
+  ui?: { theme?: string; automation?: { enabled?: boolean; autoConfirm?: boolean } };
 }
 const G = (window as unknown as { __NEBULA__: { base: string; boot: Boot; headers(): Record<string, string> } }).__NEBULA__;
 const base = G.base, boot = G.boot;
@@ -20,7 +25,18 @@ delete (window as unknown as { __NEBULA__?: unknown }).__NEBULA__;
 const attachShadow = Element.prototype.attachShadow;
 const root = document.getElementById("nb-root")!;
 
-// ---- theme: "system" (follow the OS), "light" or "dark"; the choice persists in localStorage ----
+// ---- look and feel: a swappable theme file (shell/theme), applied before anything is drawn ----
+const themes = createThemeManager({ base, configured: boot.ui?.theme, tenant: boot.tenant.id });
+await themes.ready;
+const automationOn = () => boot.ui?.automation?.enabled === true;
+const commands = initCommands({ scopes: boot.user.scopes, automation: automationOn, ratePerMinute: 300, autoConfirm: () => boot.ui?.automation?.autoConfirm === true,
+  // destructive scripted commands wait for a person (a lazy chunk, so first paint does not pay for it)
+  confirm: (r) => import("./automation/confirm").then((m) => (confirmDialog ??= m.createConfirm({ base, attachShadow }))(r)), onAutomation: () => { if (automationOn()) auto?.flash(); } });
+let auto: ReturnType<typeof InstallAutomation> | undefined;
+let confirmDialog: ((r: import("./automation/commands").ConfirmRequest) => Promise<boolean>) | undefined;
+const act = (id: string, input?: unknown) => { commands.ui(id, input).catch((e) => notify({ level: "error", title: "Could not do that", body: String(e?.message ?? e) })); };
+
+// ---- color mode: "system" (follow the OS), "light" or "dark"; the choice persists in localStorage ----
 type Pref = "system" | "light" | "dark";
 const mq = matchMedia("(prefers-color-scheme: dark)");
 const themeSubs = new Set<(m: "light" | "dark") => void>();
@@ -44,10 +60,11 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: 
   return e;
 };
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
-const iconButton = (icon: string, label: string, cls = "nb-iconbtn") => {
+const iconButton = (icon: string, label: string, cls = "nb-iconbtn", testid?: string) => {
   const b = el("button", cls);
   b.type = "button";
   b.setAttribute("aria-label", label);
+  if (testid) b.dataset.testid = testid;
   b.append(iconEl(icon, 18));
   return b;
 };
@@ -59,6 +76,7 @@ skip.addEventListener("click", (ev) => { ev.preventDefault(); main.focus(); });
 const nav = el("nav", "nb-sidebar nb-nav");
 nav.id = "nb-nav";
 nav.setAttribute("aria-label", "Main");
+nav.dataset.testid = "main-nav";
 const brand = el("h1", "nb-brand");
 const mark = el("span", "nb-brand-mark");
 mark.append(iconEl("sparkles", 15));
@@ -72,11 +90,13 @@ const scrim = el("div", "nb-scrim");
 const main = el("main", "nb-main");
 main.id = "nb-main";
 main.tabIndex = -1;
+main.dataset.testid = "main";
 main.style.outline = "none";
 
 // top bar: nav toggle (narrow screens), breadcrumb, command palette hint, agent toggle, theme menu
 const topbar = el("header", "nb-topbar");
-const navToggle = iconButton("menu", "Open navigation", "nb-iconbtn nb-navtoggle");
+const navToggle = iconButton("menu", "Open navigation", "nb-iconbtn nb-navtoggle", "nav-toggle");
+navToggle.dataset.nebulaCommand = "nav.drawer";
 navToggle.setAttribute("aria-controls", "nb-nav");
 navToggle.setAttribute("aria-expanded", "false");
 const crumbs = el("nav", "nb-crumbs");
@@ -84,19 +104,28 @@ crumbs.setAttribute("aria-label", "Breadcrumb");
 const grow = el("div", "nb-topbar-grow");
 const palette = el("button", "nb-search-hint");
 palette.type = "button";
+palette.dataset.testid = "palette-open";
+palette.dataset.nebulaCommand = "palette.open";
 palette.hidden = true; // shown once the agent chunk (which owns the palette) has loaded
 const hintText = el("span", "nb-grow", "Search or run a command");
 const kbd = el("kbd", "nb-kbd", isMac ? "⌘K" : "Ctrl K");
 palette.append(iconEl("search", 15), hintText, kbd);
-const agentBtn = iconButton("sparkles", "Open agent panel");
+const agentBtn = iconButton("sparkles", "Open agent panel", "nb-iconbtn", "agent-toggle");
+agentBtn.dataset.nebulaCommand = "agent.open";
 agentBtn.hidden = true;
 agentBtn.setAttribute("aria-pressed", "false");
 const themeWrap = el("div", "nb-menu-wrap");
-const themeBtn = iconButton("sun", "Theme");
+const themeBtn = iconButton("sun", "Theme", "nb-iconbtn", "theme-menu");
 themeBtn.setAttribute("aria-haspopup", "menu");
 themeBtn.setAttribute("aria-expanded", "false");
 themeWrap.append(themeBtn);
-topbar.append(navToggle, crumbs, grow, palette, agentBtn, themeWrap);
+// visible while scripted control is in use (window.nebula.commands), so a person always sees that something else is driving the page
+const automationBadge = el("div", "nb-badge nb-badge-warning nb-automation");
+automationBadge.hidden = true;
+automationBadge.dataset.testid = "automation-indicator";
+automationBadge.setAttribute("role", "status");
+automationBadge.textContent = "Automation active";
+topbar.append(navToggle, crumbs, grow, automationBadge, palette, agentBtn, themeWrap);
 
 const appMain = el("div", "nb-app-main");
 appMain.append(topbar, main);
@@ -110,7 +139,7 @@ const setNavOpen = (open: boolean) => {
   if (open) app.setAttribute("data-nav-open", "true"); else app.removeAttribute("data-nav-open");
   navToggle.setAttribute("aria-expanded", String(open));
 };
-navToggle.addEventListener("click", () => setNavOpen(!app.hasAttribute("data-nav-open")));
+navToggle.addEventListener("click", () => act("nav.drawer"));
 scrim.addEventListener("click", () => setNavOpen(false));
 addEventListener("keydown", (ev) => { if (ev.key === "Escape" && app.hasAttribute("data-nav-open")) { setNavOpen(false); navToggle.focus(); } });
 
@@ -135,9 +164,11 @@ themeBtn.addEventListener("click", () => {
     const it = el("button", "nb-menu-item");
     it.type = "button";
     it.setAttribute("role", "menuitemradio");
+    it.dataset.testid = "theme-mode-" + t.id;
+    it.dataset.nebulaCommand = "theme.mode";
     it.setAttribute("aria-checked", String(pref === t.id));
     it.append(iconEl(t.icon, 15), el("span", undefined, t.label));
-    it.addEventListener("click", () => { setPref(t.id); closeThemeMenu(true); });
+    it.addEventListener("click", () => { act("theme.mode", { mode: t.id }); closeThemeMenu(true); });
     m.append(it);
   }
   m.addEventListener("keydown", (ev) => {
@@ -175,7 +206,9 @@ const notify = (m: { level: string; title: string; body?: string }) => {
 // ---- registry, routing ----
 const SHELL_EXT = "nebula.shell";
 const bus = newBus();
-const registry = newRegistry(() => { renderNav(); route(); });
+let extCommandsReady = false; // the ext.* commands are synced once the registry of commands exists (below)
+const registry = newRegistry(() => { renderNav(); route(); if (extCommandsReady) syncExtCommands(); });
+let pageTitle = "Home";
 const currentPath = () => {
   const p = location.pathname.startsWith(base) ? location.pathname.slice(base.length) : location.pathname;
   return p === "" ? "/" : p;
@@ -204,13 +237,15 @@ const navLink = (title: string, route: string, icon: string, ext?: string) => {
   const a = el("a", "nb-nav-item");
   a.append(iconEl(icon, 17), el("span", undefined, title));
   a.href = base + route;
+  a.dataset.testid = "nav-" + (route === "/" ? "home" : route.slice(1).replace(/[^a-z0-9]+/gi, "-"));
+  a.dataset.nebulaCommand = "nav.go";
   if (ext) a.dataset.ext = ext;
   if (isHere(route, currentPath())) a.setAttribute("aria-current", "page");
   a.addEventListener("click", (ev) => {
     if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.button !== 0) return;
     ev.preventDefault();
     setNavOpen(false);
-    navigate(route);
+    act("nav.go", { path: route });
   });
   return a;
 };
@@ -253,14 +288,16 @@ function renderCrumbs(items = allNav()) {
     else if (c.route) {
       const a = el("a", undefined, c.label);
       a.href = base + c.route;
-      a.addEventListener("click", (ev) => { if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.button !== 0) return; ev.preventDefault(); navigate(c.route!); });
+      a.dataset.nebulaCommand = "nav.go";
+      a.addEventListener("click", (ev) => { if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.button !== 0) return; ev.preventDefault(); act("nav.go", { path: c.route! }); });
       li.append(a);
     } else li.append(el("span", undefined, c.label));
     if (!last) li.append(iconEl("chevron-right", 14));
     ol.append(li);
   });
   crumbs.append(ol);
-  document.title = (path === "/" ? "" : trail[trail.length - 1].label + " · ") + "Nebula";
+  pageTitle = trail[trail.length - 1].label;
+  document.title = (path === "/" ? "" : pageTitle + " · ") + "Nebula";
 }
 
 let bust = ""; // set by a dev hot swap so rebuilt styles are re-fetched; always empty in production
@@ -360,10 +397,53 @@ async function loadExtension(e: BootExt, suffix = "") {
   }
 }
 const loadExtensions = () => Promise.all(boot.extensions.map((e) => loadExtension(e).catch(() => undefined)));
-views = await installViews({ registry, nav, base, headers: G.headers, user: boot.user, tenant: boot.tenant.id, navigate, notify, navItems: () => allNav().map((n) => ({ title: n.title, route: n.route, icon: iconOf(n) })) });
+let selectedDatasource: string | null = null;
+bus.on("core.datasource.selected", (v) => { const x = typeof v === "string" ? v : (v as { id?: string } | null)?.id; selectedDatasource = x ? x.slice(0, 128) : null; });
+views = await installViews({ registry, nav, base, headers: G.headers, user: boot.user, tenant: boot.tenant.id, navigate, notify,
+  selectDatasource: (id) => bus.emit("core.datasource.selected", id), selectedDatasource: () => selectedDatasource, navItems: () => allNav().map((n) => ({ title: n.title, route: n.route, icon: iconOf(n) })) });
 await loadExtensions();
 renderNav();
 await route();
+// ---- commands and page context (docs/AUTOMATION.md): everything above that a person can click is registered here ----
+// the command definitions and the page-context builder load as their own chunk, so first paint does not pay for them
+const [{ registerShellCommands }, { createContext }, { installAutomation }] = await Promise.all([import("./automation/builtins"), import("./automation/context"), import("./automation/install")]);
+registerShellCommands({
+  commands, navigate: (p) => navigate(p), theme: themes, setMode: setPref,
+  setDrawer: (open) => setNavOpen(open === undefined ? !app.hasAttribute("data-nav-open") : open),
+  agent: () => agentState, toggleAgent: () => bus.emit("core.agent.toggle"), openPalette: () => bus.emit("core.palette.open"), routes: () => allNav().map((n) => n.route),
+});
+// Extension commands and agent actions become ext.<extension>.<name> commands; they run exactly what the palette or the agent would run.
+const extOff = new Map<string, { dispose(): void }>();
+const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9_.-]+/g, "-").replace(/^-+|-+$/g, "");
+function syncExtCommands() {
+  const want = new Map<string, Parameters<typeof commands.register>[0]>();
+  for (const c of registry.commands.values()) {
+    const id = `ext.${slug(c.extensionId)}.${slug(c.id)}`;
+    want.set(id, { id, source: c.extensionId, description: c.title, input: { type: "object", additionalProperties: false, properties: {} }, run: async () => { await c.run(); return null; } });
+  }
+  for (const a of registry.actions.values()) {
+    const id = `ext.${slug(a.extensionId)}.${slug(a.id)}`;
+    want.set(id, { id, source: a.extensionId, description: a.description ?? a.title ?? a.id, input: (a.schema ?? { type: "object" }) as Record<string, unknown>, destructive: a.safe !== true,
+      run: (i) => a.run(i, new AbortController().signal) });
+  }
+  for (const [id, d] of extOff) if (!want.has(id)) { d.dispose(); extOff.delete(id); }
+  for (const [id, spec] of want) if (!extOff.has(id)) { try { extOff.set(id, commands.register(spec)); } catch { /* an id that cannot be a command id is skipped */ } }
+}
+extCommandsReady = true;
+syncExtCommands();
+const agentRoot = () => document.getElementById("nb-agent")?.shadowRoot ?? null;
+const context = createContext({
+  enabled: automationOn, path: currentPath, title: () => pageTitle,
+  view: () => ({ id: mounted?.key.split("|")[0] ?? "none", title: pageTitle }),
+  user: boot.user, tenant: boot.tenant.id,
+  theme: () => ({ name: themes.name, mode: mode() }),
+  agentOpen: () => !!agentState?.open, datasource: () => selectedDatasource,
+  nav: () => [{ title: "Home", route: "/" }, ...allNav().map((n) => ({ title: n.title, route: n.route }))],
+  commands: () => commands.runnable(),
+  roots: () => [root, ...(mounted ? [mounted.root] : []), ...(agentRoot() ? [agentRoot()!] : [])],
+});
+auto = installAutomation({ commands, describe: context.build, enabled: automationOn, theme: themes, indicator: automationBadge,
+  observe: () => [root, ...(mounted ? [mounted.root] : []), ...(agentRoot() ? [agentRoot()!] : [])] });
 (window as unknown as { __NEBULA_READY__: boolean }).__NEBULA_READY__ = true;
 document.documentElement.dataset.ready = "1";
 
@@ -394,13 +474,16 @@ const devClientURL = "/__dev/client.js"; // not a literal: the bundler must not 
   .then((m) => m?.default?.(devHooks))
   .catch(() => undefined);
 // The agent chunk owns the palette and the panel: its buttons in the top bar appear once it reports in.
+let agentState: { open: boolean } | undefined;
 bus.on("core.agent.state", (v) => {
   const open = !!(v as { open?: boolean } | null)?.open;
+  agentState = { open };
+  auto?.refresh();
   agentBtn.hidden = false; palette.hidden = false;
   agentBtn.setAttribute("aria-pressed", String(open));
   agentBtn.setAttribute("aria-label", open ? "Close agent panel" : "Open agent panel");
 });
-agentBtn.addEventListener("click", () => bus.emit("core.agent.toggle"));
-palette.addEventListener("click", () => bus.emit("core.palette.open"));
+agentBtn.addEventListener("click", () => act(agentState?.open ? "agent.close" : "agent.open"));
+palette.addEventListener("click", () => act("palette.open"));
 // Agent panel + command palette (shell/agent): lazy chunk, failure never blocks the shell.
 import(/* @vite-ignore */ base + "/_shell/agent.js").then((m) => m.install({ routeRoot: () => mounted?.root ?? null, base, headers: G.headers, boot, registry, bus, navigate, notify, currentPath })).catch((e) => console.error("[nebula] agent UI failed to load", e));

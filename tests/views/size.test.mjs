@@ -10,7 +10,11 @@ import { buildShell, root } from "../../scripts/build.mjs";
 // M2.8 design system (was: app 7, login 19, lazy 22, total 44 KB). The shell chrome now ships icons, a theme menu, sections and
 // breadcrumbs; the login and lazy chunks embed the design system's stylesheet; shell.css (7.9 KB gzip) now carries the whole
 // token + component sheet for the light-DOM chrome. Measured 10.5 / 26.8 / 29.1 / 61.7 KB gzip at the time of raising.
-const BUDGET = { initialApp: 12 * 1024, initialLogin: 28 * 1024, lazyScreens: 31 * 1024, total: 66 * 1024 };
+// M2e (commands, page context, themes): the command registry and its schema validator, the theme manager and the window.nebula wiring are in the
+// first paint (initial app 10.5 -> 15.8 KB; budget 16.5); the command definitions, the context builder and the automation install are lazy chunks
+// loaded before the app reports ready (lazy 29.1 -> 34.9 KB; budget 36); the total also carries two theme files and the layered kit stylesheet
+// (66 -> 76.2 KB; budget 78). Login is unchanged.
+const BUDGET = { initialApp: 16.5 * 1024, initialLogin: 28 * 1024, lazyScreens: 36 * 1024, total: 78 * 1024 };
 const out = join(root, "dist/shell");
 const gz = (f) => gzipSync(readFileSync(join(out, f)), { level: 9 }).length;
 const staticImports = (f) => [...readFileSync(join(out, f), "utf8").matchAll(/(?:^|[;}])\s*(?:import|export)\s*(?:[^"'`;]*?from)?\s*"\.\/([^"]+\.js)"/g)].map((m) => m[1]);
