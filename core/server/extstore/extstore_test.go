@@ -94,25 +94,29 @@ func (r *pubRegistry) writeIndex() []byte {
 }
 
 type harness struct {
-	t     *testing.T
-	pub   *pubRegistry
-	svc   *Service
-	log   *audit.Log
-	ext   *extensions.Service
-	st    store.Store
-	ts    *httptest.Server
-	key   sign.SecretKey
-	dbDir string
-	cat   *manifest.Catalog
+	t      *testing.T
+	pub    *pubRegistry
+	svc    *Service
+	log    *audit.Log
+	ext    *extensions.Service
+	st     store.Store
+	ts     *httptest.Server
+	key    sign.SecretKey
+	dbDir  string
+	cat    *manifest.Catalog
+	cfgMod func(*Config)
 }
 
 func adminCtx(tn, user string) context.Context {
 	return tenant.WithPrincipal(context.Background(), tenant.Principal{TenantID: tn, UserID: user, Scopes: []string{"admin"}})
 }
 
-func newHarness(t *testing.T) *harness {
+func newHarness(t *testing.T) *harness { return newHarnessWith(t, nil) }
+
+// newHarnessWith lets a test change the service configuration (package store, sources, upload limits) before it opens.
+func newHarnessWith(t *testing.T, mod func(*Config)) *harness {
 	t.Helper()
-	h := &harness{t: t, pub: newPubRegistry(t), dbDir: t.TempDir(), st: store.NewMemory()}
+	h := &harness{t: t, pub: newPubRegistry(t), dbDir: t.TempDir(), st: store.NewMemory(), cfgMod: mod}
 	var err error
 	if h.log, err = audit.Open(h.dbDir); err != nil {
 		t.Fatal(err)
@@ -155,7 +159,11 @@ func (h *harness) open() {
 	if h.svc != nil {
 		h.svc.Close()
 	}
-	svc, err := OpenWithState(Config{DBDir: h.dbDir, Dir: filepath.Join(h.dbDir, "store"), Catalog: h.cat}, h.st, h.log, func(st registry.State) ([]*registry.Client, error) {
+	cfg := Config{DBDir: h.dbDir, Dir: filepath.Join(h.dbDir, "store"), Catalog: h.cat}
+	if h.cfgMod != nil {
+		h.cfgMod(&cfg)
+	}
+	svc, err := OpenWithState(cfg, h.st, h.log, func(st registry.State) ([]*registry.Client, error) {
 		c, err := registry.New("main", h.pub.dir, registry.Options{State: st})
 		return []*registry.Client{c}, err
 	})

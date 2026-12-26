@@ -21,10 +21,11 @@ export const ops = (api: Api) => ({
   extensions: () => all<Ext>(api, "/v1/extensions"),
   versions: (id: string) => api.get<ExtVersions>(`/v1/extensions/${enc(id)}/versions`),
   store: (q: string, category: string) => all<StoreEntry>(api, "/v1/store/extensions", { q, category }),
-  install: (id: string, allowUnsigned: boolean) => api.request<Ext>("POST", "/v1/extensions", { body: { id, allowUnsigned } }),
+  install: (id: string, allowUnsigned: boolean, deps: { withDependencies?: boolean; confirm?: string } = {}) => api.request<Ext>("POST", "/v1/extensions", { body: { id, allowUnsigned, ...deps } }),
+  plan: (body: { action: string; id: string; cascade?: boolean }) => api.request<import("./deps").Plan>("POST", "/v1/extensions/plan", { body }),
   approve: (id: string, policy: Policy, grantPermissions: string[]) => api.request<Ext>("PATCH", `/v1/extensions/${enc(id)}`, { body: { policy, grantPermissions } }),
   setPolicy: (id: string, policy: Policy) => api.request<Ext>("PATCH", `/v1/extensions/${enc(id)}`, { body: { policy } }),
-  uninstall: (id: string) => api.request<void>("DELETE", `/v1/extensions/${enc(id)}`),
+  uninstall: (id: string, opts: { cascade?: boolean; confirm?: string } = {}) => api.request<void>("DELETE", `/v1/extensions/${enc(id)}`, { query: opts.cascade ? { cascade: "true", confirm: opts.confirm } : undefined }),
   approveUpdate: (id: string, version: string, grantPermissions: string[]) =>
     api.request<ExtVersions>("POST", `/v1/extensions/${enc(id)}/update/approve`, { body: { version, grantPermissions } }),
   rollback: (id: string) => api.request<ExtVersions>("POST", `/v1/extensions/${enc(id)}/rollback`),

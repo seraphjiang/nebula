@@ -32,7 +32,7 @@ Design (verified 2026-12-26): public URL is behind an AWS ALB with OIDC auth (un
 - [x] H1 Trusted-proxy auth mode in nebula (loopback only, shared secret header, identity from gateway header, `NEBULA_ADMINS` allowlist; everyone admin only if unset, with a loud warning)
 - [x] H2 Base path `/host-app/nebula` (accept with or without prefix; generated URLs include it)
 - [x] H3 Reverse-proxy route inside host-app (`app/nebula_proxy.py`), tested in-process. LIVE: host-app restarted on 2026-12-26 with the user's go-ahead; verified on localhost:8200
-- [~] H4 Nebula runs as a background process of this session. Auto mode blocked installing a boot-persistent systemd unit (user never asked for one); unit is in `deploy/nebula.service.template`, waiting for the user to install it or say yes. [!] needs user: restart host-app, optionally install unit
+- [x] H4 Nebula runs as a systemd service `nebula` (user approved 2026-12-26): unit and env file are host-local (outside git), restart with `sudo systemctl restart nebula`; template stays in deploy/nebula.service.template
 - [x] H6 GATE before M4/M5: restrict admin to an allowlist and switch the hosted site to real login (M3); no vault or WASM upload on the open test tenant Done: empty --admins now means nobody is admin (proxy mode). Todo: switch the hosted site to real login (--auth) and set admins Capability merged (M3.5: proxy identity mapped to stored users, admins allowlist). Todo: switch the running test site to --auth after the login screens land DONE 2026-12-26: test site now runs with --auth plus proxy identity, admins allowlist set
 - [x] H5 docs/HOSTING.md
 - [x] H7 Verify ALB `x-amzn-oidc-data` JWT in nebula (stdlib ecdsa, pinned signer ARN `--alb-signer`, forwarded user must match the signed subject); mutation-tested. User confirmed (2026-12-26) port 8200 is reachable only from the ALB, so header forgery is not exposed; the ARN is now optional defence in depth (low priority)
@@ -261,3 +261,10 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 - [ ] X21.3 Shell: sidebar/top bar refinement, command palette (Ctrl/Cmd+K) with navigation, commands, extensions' actions and recent items, breadcrumbs, page headers, Home as a useful landing (recent, favorites, health, getting started), first-run onboarding
 - [ ] X21.4 Data experiences: Explorer, Metrics, Trace polish (layout, density, loading skeletons, charts finish, linked navigation between logs/metrics/traces, saved views), Settings and sign-in polish
 - [ ] X21.5 Visual QA: screenshot suite per screen and theme, reviewed against the design language by a separate critic agent; contrast, a11y, responsive checks; baselines under tests/ui snapshots
+
+## Reviewer follow-ups (triage 2026-12-26)
+- [ ] R21-01 M9: migration job SecretRef kinds `env`/`file` and the checkpoint path must be refused whenever a job originates from a tenant or the API (only operator CLI may use them); add a test and a guard in the job loader
+- [ ] R15-03 X16: ratio check for uploaded archives should stream-count from the first byte against the declared limit
+- [ ] R22-01/R22-02 M2b.4: provider base URL allowlist is port-aware and requires https for non-loopback hosts (with the M2b.4 owner)
+- [ ] R23-01/R23-02 M3.4: tokens of external owners die with deprovisioning; tenant-lowerable `identity.token_max_ttl` (with the M2b.4 owner)
+- [ ] X21.6 One Explore experience (user question 2026-12-26: why both `explore` and `explorer`?): `nebula.explorer` is the product; retire the early sample `nebula.explore` from the default nav and from the test site, keep it only as a clearly labelled developer example (not enabled by default) or delete it after moving its sample-extension test coverage; `/explore` redirects to `/explorer`; same check for any other duplicate (dashboards vs a future dashboard product, search)

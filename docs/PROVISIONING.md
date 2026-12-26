@@ -59,3 +59,16 @@ nebula provision --url "$NEBULA_URL" --token-file /run/secrets/nebula-admin --fi
 ```
 
 The tests (`cmd/nebula/provision_test.go`) start the real binary and cover install, approval, rerun, dry run, drift, a missing extension, a wrong or non-admin token, permission narrowing, unresolvable and literal secrets, and a base path.
+
+## Scoped API tokens (M3.4)
+
+`nebula provision --token-file F` takes any token that holds the `admin` scope. Prefer a short-lived scoped token over a long-lived admin credential:
+
+1. Create one (Settings, API tokens, or `POST /v1/tokens {"scopes":["admin"],"ttlSeconds":3600,"label":"provision"}` with your session). The secret `nbl_...` is shown once; write it to a file with mode 0600.
+2. Run `nebula provision --url ... --token-file F --file provision.yaml`.
+3. Rotate with `POST /v1/tokens/{id}/rotate` (old secret stops at once) or revoke with `DELETE /v1/tokens/{id}`.
+
+Rules (tested in `core/server/auth/tokens_test.go`): a token carries a subset of its creator's scopes and datasources, never more (`403 scope_escalation` / `datasource_escalation`); a token cannot mint or rotate tokens; it never outlives its creator's access (disabled user, reduced role, tenant fixed by the stored row); lifetime is capped by `identity.token_max_ttl` (a tenant may lower it for itself); tokens of users who come from an identity provider (OIDC, trusted proxy) live at most `identity.external_token_ttl` (default 24h) and stop working when the provider has not vouched for the owner (login or proxied request) within that window, so deprovisioning upstream takes effect within it; creation and rotation are limited by `identity.token_rate` per user per minute and `identity.token_max_active`; only the SHA-256 of the secret is stored; `lastUsedAt` is updated about once a minute; create, rotate, revoke and refused attempts are written to the audit log (`token.*`, no secrets). Over MCP only `listTokens` (read only) and `revokeToken` (needs approval) are tools; creating and rotating are deliberately not, so a secret never enters a model's context.
+## Required core extensions (X19.1)
+
+An extension whose manifest sets `"coreExtension": true` is part of every deployment although it ships separately from the binary (today `nebula.datasources`, the data source management page). The store listing (`GET /v1/store/extensions`) flags it with `core: true`. `nebula provision` adds every flagged extension that the file does not mention, installed with policy `default-on` and the permissions it requests (the datasources extension requests none); one that is already default-on or required is left alone, and an entry in the file always wins (to pin the version or block it). Signatures are checked as for any install: on a server that does not allow unsigned packages, sign the extension packages (X17.5); `--allow-unsigned-core` is for dev and unsigned deployments. `nebula dev` does the same for the dev tenant when the server is up, and the Playwright harness installs them with `installCoreExtensions` (tests/harness/server.mjs). The vanilla suite (`tests/vanilla`) deliberately installs nothing, so it shows the fallback ("Install the Datasources extension").

@@ -20,6 +20,7 @@ tags:
   - { name: auth }
   - { name: config }
   - { name: flags }
+  - { name: sampledata }
 paths:
   /healthz:
     get:
@@ -89,6 +90,10 @@ paths:
       x-nebula-scope: admin
       tags: [extensions]
       x-nebula-mcp: { readOnly: false, requiresApproval: true }
+      description: Refused with has_dependents while installed extensions require this one. cascade=true with confirm=<token from the refusal> removes them too (audited).
+      parameters:
+        - { name: cascade, in: query, schema: { type: boolean, default: false } }
+        - { name: confirm, in: query, schema: { type: string } }
       responses:
         "204": { description: Removed }
         default: { $ref: "#/components/responses/Error" }
@@ -101,7 +106,7 @@ paths:
       summary: Enable or disable an approved extension for the current user
       requestBody:
         required: true
-        content: { application/json: { schema: { type: object, required: [enabled], properties: { enabled: { type: boolean } } } } }
+        content: { application/json: { schema: { type: object, required: [enabled], properties: { enabled: { type: boolean }, cascade: { type: boolean, default: false }, confirm: { type: string } } } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Extension" } } } }
         default: { $ref: "#/components/responses/Error" }
@@ -295,6 +300,7 @@ paths:
       operationId: listTokens
       tags: [auth]
       summary: List your tokens (admins can pass all=true for the tenant). Secrets are never returned.
+      x-nebula-mcp: { readOnly: true }
       parameters: [ { name: all, in: query, schema: { type: boolean } } ]
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/TokenInfo" } } } } } } }
@@ -304,13 +310,54 @@ paths:
       x-nebula-scope: read
       tags: [auth]
       summary: Create a scoped, short-lived token for an agent or script
-      description: The token is shown once and stored only as a hash. It cannot carry scopes or datasources the caller lacks, and a token cannot create tokens.
+      description: The token is shown once and stored only as a hash. It cannot carry scopes or datasources the caller lacks, and a token cannot create tokens. Creating and rotating are limited per user per minute and audited. Not exposed over MCP on purpose, so a secret never enters a model's context.
       parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/TokenRequest" } } }
       responses:
         "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Token" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  # >>> paths:X15 (extension dependencies and extension points, docs/decisions/0001-extension-owned-interfaces.md)
+  /v1/extensions/plan:
+    post:
+      operationId: planExtensionChange
+      x-nebula-scope: admin
+      tags: [extensions]
+      summary: Dry-run an install, update, enable, disable or uninstall and return what it would change and what blocks it (admin)
+      description: >
+        Resolves the dependency graph of this tenant without changing anything and returns the ordered steps (dependencies first),
+        the problems that would refuse the change (missing dependency, version out of range, cycle, policy conflict, dependents,
+        invalid contribution to an extension point) and, for a cascade, the `confirm` token the real call must send.
+      x-nebula-mcp: { readOnly: true }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ExtensionPlanRequest" } } }
+      responses:
+        "200": { description: The plan. `ok` is false when problems is not empty., content: { application/json: { schema: { $ref: "#/components/schemas/ExtensionPlan" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/extensions/{id}/dependencies:
+    parameters: [ { $ref: "#/components/parameters/ExtensionId" } ]
+    get:
+      operationId: getExtensionDependencies
+      x-nebula-scope: read
+      tags: [extensions]
+      summary: Dependencies (with their state in this tenant), dependents and extension points of an installed or installable extension
+      x-nebula-mcp: { readOnly: true }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ExtensionDependencies" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/extension-points:
+    get:
+      operationId: listExtensionPoints
+      x-nebula-scope: read
+      tags: [extensions]
+      summary: Extension points provided by the extensions enabled for the caller, with the validated contributions each one receives
+      x-nebula-mcp: { readOnly: true }
+      parameters:
+        - { name: point, in: query, schema: { type: string }, description: Only this point id }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/ExtensionPoint" } } } } } } }
         default: { $ref: "#/components/responses/Error" }
   # >>> paths:M1b (extension store)
   /v1/audit:
@@ -464,6 +511,96 @@ paths:
       responses:
         "204": { description: Removed }
         default: { $ref: "#/components/responses/Error" }
+  /v1/extensions/upload:
+    post:
+      operationId: uploadExtension
+      x-nebula-scope: admin
+      tags: [store]
+      summary: Upload a .nebulaext package (admin). The package is fully validated (structure, limits, manifest, signature) and, unless dryRun=true, kept in the tenant's upload registry; it is NOT installed. The response is the review (permissions, dependencies, signature, what it would replace). Install it with installRegistryExtension and registry "upload".
+      parameters: [ { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [package]
+              properties:
+                package: { type: string, format: binary, description: "The .nebulaext archive (limit: config extensions.upload.max_bytes)" }
+                signature: { type: string, description: "Optional minisign signature text (the .minisig file contents)" }
+      responses:
+        "201": { description: Validated (and stored unless dryRun), content: { application/json: { schema: { $ref: "#/components/schemas/UploadReview" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/store/registry-types:
+    get:
+      operationId: listRegistryTypes
+      x-nebula-scope: admin
+      tags: [store]
+      summary: Registry types this server can use (static registry, S3 bucket, ...) with the JSON Schema of their settings (admin)
+      x-nebula-mcp: { readOnly: true }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/RegistryType" } } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/store/registries:
+    get:
+      operationId: listRegistries
+      x-nebula-scope: admin
+      tags: [store]
+      summary: Registries this tenant can install from - the upload registry, the operator's (platform) ones and the ones added by tenant admins (admin)
+      x-nebula-mcp: { readOnly: true }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/RegistryInfo" } } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: addRegistry
+      x-nebula-scope: admin
+      tags: [store]
+      summary: Add a tenant registry (admin). Settings are validated against the type's schema; credentials are a secretRef into the tenant vault, never a value. The registry is probed and the result returned.
+      x-nebula-mcp: { readOnly: false, requiresApproval: true }
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/AddRegistryRequest" } } }
+      responses:
+        "201": { description: Added, content: { application/json: { schema: { $ref: "#/components/schemas/AddRegistryResult" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/store/registries/{name}:
+    delete:
+      operationId: removeRegistry
+      x-nebula-scope: admin
+      tags: [store]
+      summary: Remove a tenant registry (admin). Installed extensions keep running; platform registries cannot be removed here.
+      x-nebula-mcp: { readOnly: false, requiresApproval: true }
+      parameters: [ { name: name, in: path, required: true, schema: { type: string, pattern: "^[a-z0-9][a-z0-9._-]{0,62}$" } }, { $ref: "#/components/parameters/DryRun" } ]
+      responses:
+        "204": { description: Removed }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/store/registries/{name}/credentials:
+    put:
+      operationId: setRegistryCredentials
+      x-nebula-scope: admin
+      tags: [store]
+      summary: Store the S3 credentials of a tenant registry in the vault (admin). Write only; reference them in the registry settings as credentialsRef vault:extsrc/<name>. Never exposed to agents.
+      parameters: [ { name: name, in: path, required: true, schema: { type: string, pattern: "^[a-z0-9][a-z0-9._-]{0,62}$" } }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [accessKeyId, secretAccessKey], additionalProperties: false, properties: { accessKeyId: { type: string, writeOnly: true }, secretAccessKey: { type: string, writeOnly: true }, sessionToken: { type: string, writeOnly: true } } } } }
+      responses:
+        "204": { description: Stored }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/store/registries/{name}/extensions:
+    get:
+      operationId: listRegistryExtensions
+      x-nebula-scope: admin
+      tags: [store]
+      summary: Extensions and versions one registry offers, with the permissions each version asks for (admin)
+      x-nebula-mcp: { readOnly: true }
+      parameters:
+        - { name: name, in: path, required: true, schema: { type: string, pattern: "^[a-z0-9][a-z0-9._-]{0,62}$" } }
+        - { name: q, in: query, schema: { type: string, maxLength: 200 } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/RegistryExtension" } } } } } } }
+        default: { $ref: "#/components/responses/Error" }
   # >>> paths:M2b (agent)
   /v1/agent/sessions/{id}:
     get:
@@ -486,9 +623,25 @@ paths:
         "204": { description: Cancelled or nothing to cancel }
         default: { $ref: "#/components/responses/Error" }
   # >>> paths:M3 (identity)
+  /v1/tokens/{id}/rotate:
+    post:
+      operationId: rotateToken
+      x-nebula-scope: read
+      tags: [auth]
+      summary: Replace one of your active tokens with a new secret (same scopes, datasources, label and lifetime); the old secret stops working at once
+      description: Only the owner can rotate. The new secret is shown once. Not exposed over MCP.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+        - { $ref: "#/components/parameters/DryRun" }
+      responses:
+        "201": { description: Rotated, content: { application/json: { schema: { $ref: "#/components/schemas/Token" } } } }
+        default: { $ref: "#/components/responses/Error" }
   /v1/tokens/{id}:
     delete:
       operationId: revokeToken
+      x-nebula-scope: read
+      x-nebula-mcp: { readOnly: false, requiresApproval: true }
       tags: [auth]
       summary: Revoke a token (own tokens; admins can revoke any token of the tenant)
       parameters: [ { name: id, in: path, required: true, schema: { type: string } } ]
@@ -681,6 +834,37 @@ paths:
       responses:
         "204": { description: Removed }
         default: { $ref: "#/components/responses/Error" }
+  /v1/agent/provider:
+    get:
+      operationId: getAgentProvider
+      x-nebula-scope: admin
+      tags: [agent]
+      summary: The model provider the agent of this tenant uses (settings from agent.* configuration; whether a key is stored; never the key) (admin)
+      x-nebula-mcp: { readOnly: true }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AgentProvider" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/agent/provider/key:
+    put:
+      operationId: putAgentProviderKey
+      x-nebula-scope: admin
+      tags: [agent]
+      summary: Store the tenant's model provider API key in the vault. Write only; it is never returned, logged or audited. (admin)
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [apiKey], properties: { apiKey: { type: string, minLength: 8, maxLength: 4096, writeOnly: true } } } } }
+      responses:
+        "200": { description: Stored, content: { application/json: { schema: { type: object, properties: { keySecret: { type: string }, keyStored: { type: boolean } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteAgentProviderKey
+      x-nebula-scope: admin
+      tags: [agent]
+      summary: Remove the tenant's stored model provider API key (admin)
+      responses:
+        "204": { description: Removed }
+        default: { $ref: "#/components/responses/Error" }
   # >>> paths:M1c (config, flags)
   /v1/config:
     get:
@@ -802,6 +986,84 @@ paths:
       responses:
         "204": { description: Deleted }
         default: { $ref: "#/components/responses/Error" }
+  # >>> paths:X18 (sample data)
+  /v1/sampledata/datasets:
+    get:
+      operationId: sampledataDatasets
+      x-nebula-scope: read
+      tags: [sampledata]
+      summary: What sample data can be installed (datasets, sizes, modes, supported datasource types and their options)
+      x-nebula-mcp: { readOnly: true }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/sampledata/plan:
+    post:
+      operationId: sampledataPlan
+      x-nebula-scope: admin
+      tags: [sampledata]
+      summary: Preview an install without writing anything (target names, counts, collisions) (admin)
+      x-nebula-mcp: { readOnly: true }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/SampleDataRequest" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SampleDataPlan" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/sampledata/install:
+    post:
+      operationId: sampledataInstall
+      x-nebula-scope: admin
+      tags: [sampledata]
+      summary: Install or refresh OpenTelemetry sample data in a datasource, as a background job (admin, needs confirm true). Installing again refreshes it and moves the time window to now. With dryRun it answers like plan.
+      x-nebula-mcp: { readOnly: false, requiresApproval: true }
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/SampleDataRequest" } } }
+      responses:
+        "202": { description: Accepted, the job runs in the background; poll status, content: { application/json: { schema: { $ref: "#/components/schemas/SampleDataInstall" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/sampledata/status:
+    get:
+      operationId: sampledataStatus
+      x-nebula-scope: admin
+      tags: [sampledata]
+      summary: Sample data installs of this tenant with their targets, seed, window and job progress (admin)
+      x-nebula-mcp: { readOnly: true }
+      parameters:
+        - { name: datasourceId, in: query, schema: { type: string, maxLength: 128 } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/SampleDataInstall" } } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/sampledata/remove:
+    post:
+      operationId: sampledataRemove
+      x-nebula-scope: admin
+      tags: [sampledata]
+      summary: Delete exactly what an install created (admin, destructive, needs confirm true). With dryRun it only shows the install.
+      x-nebula-mcp: { readOnly: false, requiresApproval: true }
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/SampleDataRemoveRequest" } } }
+      responses:
+        "202": { description: Accepted, the job runs in the background; poll status, content: { application/json: { schema: { $ref: "#/components/schemas/SampleDataInstall" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/sampledata/export:
+    get:
+      operationId: sampledataExport
+      x-nebula-scope: admin
+      tags: [sampledata]
+      summary: The sample metrics as an OpenMetrics file for a Prometheus that does not accept remote write (small preset only) (admin)
+      x-nebula-mcp: { readOnly: true }
+      parameters:
+        - { name: preset, in: query, schema: { type: string, enum: [small, medium], default: small } }
+        - { name: mode, in: query, schema: { type: string, enum: [deterministic, random] } }
+        - { name: seed, in: query, schema: { type: string, pattern: "^[0-9]{1,18}$" } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object } } } }
+        default: { $ref: "#/components/responses/Error" }
   /mcp:
     post:
       operationId: mcp
@@ -889,6 +1151,9 @@ components:
         registry: { type: string }
         allowUnsigned: { type: boolean, default: false }
         grantPermissions: { type: array, items: { type: string } }
+        withDependencies: { type: boolean, default: false, description: Install missing required dependencies first (each blocked, no grants). Needs `confirm`. Without both a missing dependency is refused with code dependencies_required and the list to install. }
+        confirm: { type: string, description: "The `confirm` token of planExtensionChange for this install. It covers every step's id, version, source and digest; a registry that changed after the plan invalidates it." }
+        sources: { type: object, additionalProperties: { type: string }, description: Extension id to source to use where several sources offer it }
     ExtensionPolicyPatch:
       type: object
       properties:
@@ -897,6 +1162,9 @@ components:
         channel: { enum: [stable, beta] }
         grantPermissions: { type: array, items: { type: string } }
         roles: { type: array, items: { type: string }, description: Limit availability to these roles }
+        withDependencies: { type: boolean, default: false, description: Raise required dependencies to the policy being set }
+        cascade: { type: boolean, default: false, description: When setting policy blocked, also block the extensions that require this one; needs `confirm` }
+        confirm: { type: string, description: The token a refusal or planExtensionChange returned for the cascade }
     StoreEntry:
       type: object
       required: [id, latestVersion, publisher]
@@ -910,6 +1178,7 @@ components:
         categories: { type: array, items: { type: string } }
         requestedPermissions: { type: array, items: { type: string } }
         installed: { type: boolean }
+        core: { type: boolean, description: "A required core extension (manifest coreExtension): provisioning installs it default-on." }
     StoreEntryPage:
       allOf: [ { $ref: "#/components/schemas/Page" }, { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/StoreEntry" } } } } ]
     Datasource:
@@ -1076,7 +1345,7 @@ components:
       properties:
         scopes: { type: array, items: { enum: [read, write, admin, query, agent] } }
         datasources: { type: array, items: { type: string }, description: Allowlist. Empty means none. }
-        ttlSeconds: { type: integer, minimum: 60, maximum: 86400, default: 3600 }
+        ttlSeconds: { type: integer, minimum: 60, maximum: 7776000, default: 3600, description: Lifetime in seconds; the server may enforce a lower maximum. }
         label: { type: string }
     Token:
       type: object
@@ -1088,6 +1357,123 @@ components:
         datasources: { type: array, items: { type: string } }
         label: { type: string }
         expiresAt: { type: string, format: date-time }
+    # >>> schemas:X15
+    ExtensionPlanRequest:
+      type: object
+      required: [action, id]
+      additionalProperties: false
+      properties:
+        action: { enum: [install, update, enable, disable, uninstall] }
+        id: { type: string, pattern: "^[a-z0-9]+(\\.[a-z0-9-]+)+$" }
+        policy: { enum: [opt-in, default-on, required], description: For enable; default opt-in }
+        cascade: { type: boolean, default: false, description: For disable and uninstall, include the extensions that require this one }
+        withDependencies: { type: boolean, default: false, description: For enable, raise the policy of required dependencies }
+        includeOptional: { type: boolean, default: false, description: For install, also install optional dependencies that are available }
+        sources: { type: object, additionalProperties: { type: string }, description: "Extension id to source (registry name) to use where several sources offer it; without it an id offered with different content is refused as ambiguous_source" }
+    ExtensionPlanStep:
+      type: object
+      required: [action, id]
+      properties:
+        action: { enum: [install, update, raise-policy, disable, uninstall] }
+        id: { type: string }
+        version: { type: string }
+        fromVersion: { type: string }
+        policy: { type: string }
+        reason: { type: string }
+        requiredBy: { type: array, items: { type: string } }
+        source: { type: string, description: For install steps, the registry the content comes from ("local" is the built-in registry) }
+        digest: { type: string, description: For install steps, the content digest the executor must find unchanged }
+        trust: { enum: [builtin, operator, tenant], description: Trust level of the source }
+        signed: { type: boolean }
+        signer: { type: string }
+    ExtensionPlanProblem:
+      type: object
+      required: [code, id, message]
+      properties:
+        code: { enum: [missing_dependency, version_out_of_range, missing_point, dependency_cycle, policy_conflict, has_dependents, already_installed, not_installed, not_found, point_conflict, point_owner_not_dependency, invalid_contribution, too_many_contributions, ambiguous_source, untrusted_source, graph_too_large, lookup_timeout] }
+        id: { type: string, description: The extension the problem is about }
+        message: { type: string }
+        hint: { type: string }
+        detail: { type: object, additionalProperties: true }
+    ExtensionPlan:
+      type: object
+      required: [action, id, ok, steps, problems, dependents]
+      properties:
+        action: { type: string }
+        id: { type: string }
+        ok: { type: boolean }
+        steps: { type: array, items: { $ref: "#/components/schemas/ExtensionPlanStep" }, description: In execution order, dependencies before dependents (removals: dependents first) }
+        problems: { type: array, items: { $ref: "#/components/schemas/ExtensionPlanProblem" } }
+        dependents: { type: array, items: { type: string }, description: Extensions that require this one, transitively }
+        optionalMissing: { type: array, items: { type: string } }
+        inertContributions: { type: array, items: { type: string }, description: '"<extension>:<point>" contributions to points no installed extension provides yet' }
+        requiresConfirmation: { type: boolean, description: The plan changes extensions other than the target }
+        confirm: { type: string, description: Value to send as `confirm` for a cascade }
+    ExtensionDependencies:
+      type: object
+      required: [id, version, dependencies, dependents, providesPoints, contributesTo]
+      properties:
+        id: { type: string }
+        version: { type: string }
+        apiVersion: { type: string }
+        dependencies:
+          type: array
+          items:
+            type: object
+            required: [id, optional, installed, satisfied]
+            properties:
+              id: { type: string }
+              range: { type: string }
+              api: { type: string }
+              optional: { type: boolean }
+              installed: { type: boolean }
+              version: { type: string }
+              satisfied: { type: boolean }
+        dependents:
+          type: array
+          items:
+            type: object
+            required: [id, version, policy, optional]
+            properties:
+              id: { type: string }
+              version: { type: string }
+              policy: { type: string }
+              range: { type: string }
+              optional: { type: boolean }
+        providesPoints:
+          type: array
+          items:
+            type: object
+            required: [id, version, schema]
+            properties:
+              id: { type: string }
+              version: { type: string }
+              title: { type: string }
+              description: { type: string }
+              schema: { type: object, additionalProperties: true }
+              maxContributions: { type: integer }
+        contributesTo: { type: array, items: { type: string } }
+    ExtensionPoint:
+      type: object
+      required: [id, version, owner, ownerVersion, schema, contributions]
+      properties:
+        id: { type: string }
+        version: { type: string }
+        owner: { type: string, description: Extension id that provides the point }
+        ownerVersion: { type: string }
+        title: { type: string }
+        description: { type: string }
+        schema: { type: object, additionalProperties: true }
+        contributions:
+          type: array
+          items:
+            type: object
+            required: [extension, version, index, data]
+            properties:
+              extension: { type: string }
+              version: { type: string }
+              index: { type: integer }
+              data: { type: object, additionalProperties: true }
     # >>> schemas:M1b
     RegistryInstallRequest:
       type: object
@@ -1097,6 +1483,9 @@ components:
         registry: { type: string, description: Registry name from the server configuration; default is the first }
         allowUnsigned: { type: boolean, default: false, description: Only honoured when the tenant policy allows unsigned extensions. A present but invalid signature is never overridden. }
         grantPermissions: { type: array, items: { type: string } }
+        withDependencies: { type: boolean, default: false, description: Install missing required dependencies first. Needs `confirm`. }
+        confirm: { type: string, description: The `confirm` token of planExtensionChange for this install (pins source and digest of every step) }
+        sources: { type: object, additionalProperties: { type: string }, description: Extension id to source to use where several sources offer it }
     StageUpdateRequest:
       type: object
       additionalProperties: false
@@ -1148,6 +1537,7 @@ components:
       required: [allowUnsigned, trustedKeys]
       properties:
         allowUnsigned: { type: boolean }
+        blockedByOperator: { type: boolean, description: The platform forbids unsigned extensions (config extensions.allow_unsigned); allowUnsigned is then always false and cannot be set }
         trustedKeys: { type: array, items: { $ref: "#/components/schemas/TrustedKey" } }
     Revocation:
       type: object
@@ -1181,6 +1571,71 @@ components:
         detail: { type: object, additionalProperties: true }
     AuditEventPage:
       allOf: [ { $ref: "#/components/schemas/Page" }, { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/AuditEvent" } } } } ]
+    UploadReview:
+      type: object
+      required: [id, version, permissions, dependencies, digest, size, files, source, signed, downgrade, warnings, stored]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        version: { type: string }
+        publisher: { type: string }
+        description: { type: string }
+        permissions: { type: array, items: { type: string } }
+        dependencies: { type: array, items: { type: object, required: [id], properties: { id: { type: string }, range: { type: string }, optional: { type: boolean } } } }
+        digest: { type: string, description: sha256 of the package }
+        size: { type: integer }
+        files: { type: integer }
+        source: { type: string, description: Registry name to pass to installRegistryExtension }
+        signed: { type: boolean }
+        signer: { type: string }
+        installedVersion: { type: string, description: Version of this extension already installed for the tenant }
+        downgrade: { type: boolean }
+        warnings: { type: array, items: { type: string } }
+        stored: { type: boolean, description: false for dryRun }
+    RegistryType:
+      type: object
+      required: [id, title, description, schema, platformOnly]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        description: { type: string }
+        schema: { type: object, additionalProperties: true, description: JSON Schema of the settings object }
+        platformOnly: { type: boolean, description: Only the operator can configure it (server configuration) }
+    RegistryInfo:
+      type: object
+      required: [name, type, scope, default]
+      properties:
+        name: { type: string }
+        type: { type: string }
+        scope: { enum: [platform, tenant] }
+        default: { type: boolean, description: Used when an install names no registry }
+        settings: { type: object, additionalProperties: true, description: Tenant registries only. Contains secretRefs, never secrets. }
+        createdBy: { type: string }
+        createdAt: { type: string, format: date-time }
+    AddRegistryRequest:
+      type: object
+      required: [name, type]
+      additionalProperties: false
+      properties:
+        name: { type: string, pattern: "^[a-z0-9][a-z0-9._-]{0,62}$" }
+        type: { type: string }
+        settings: { type: object, additionalProperties: true }
+    AddRegistryResult:
+      type: object
+      required: [registry, check]
+      properties:
+        registry: { $ref: "#/components/schemas/RegistryInfo" }
+        check: { type: object, required: [ok, extensions], properties: { ok: { type: boolean }, error: { type: string }, extensions: { type: integer } } }
+    RegistryExtension:
+      type: object
+      required: [id, versions]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        description: { type: string }
+        publisher: { type: string }
+        categories: { type: array, items: { type: string } }
+        versions: { type: array, items: { type: object, required: [version, permissions, digest, size], properties: { version: { type: string }, permissions: { type: array, items: { type: string } }, digest: { type: string }, size: { type: integer }, publishedAt: { type: string }, revoked: { type: boolean } } } }
     # >>> schemas:M2b
     AgentSessionDetail:
       type: object
@@ -1206,6 +1661,8 @@ components:
         createdAt: { type: string, format: date-time }
         expiresAt: { type: string, format: date-time }
         revoked: { type: boolean }
+        lastUsedAt: { type: string, format: date-time, description: Last time the token authenticated a request (precision about one minute). }
+        replacedBy: { type: string, description: Id of the token that replaced this one by rotation. }
     Role:
       type: object
       required: [name, scopes, datasources]
@@ -1264,6 +1721,17 @@ components:
         approval: { enum: [always, readOnlyAnnotated], default: always, description: "always: every call of this server's tools needs human approval. readOnlyAnnotated: tools annotated readOnlyHint run without approval." }
         enabled: { type: boolean, default: true }
         toolAllowlist: { type: array, items: { type: string }, description: "Only these tool names are offered to the agent. Empty means all." }
+    AgentProvider:
+      type: object
+      required: [provider, model, keyStored, ready]
+      properties:
+        provider: { type: string, description: "anthropic, openai (any OpenAI-compatible server), fake or empty" }
+        model: { type: string }
+        baseUrl: { type: string }
+        keySecret: { type: string, description: Name of the vault secret holding the key (a reference, not the key). }
+        keyStored: { type: boolean }
+        ready: { type: boolean, description: Whether a message would reach a configured provider. }
+        problem: { type: string, description: Error code explaining why not ready. }
     AgentMcpServer:
       type: object
       required: [name, url, approval, enabled]
@@ -1363,3 +1831,73 @@ components:
         key: { type: string }
         value: { description: Any JSON document }
         updatedAt: { type: string, format: date-time }
+    # >>> schemas:X18
+    SampleDataRequest:
+      type: object
+      required: [datasourceId, datasets]
+      additionalProperties: false
+      properties:
+        datasourceId: { type: string, maxLength: 128, description: The datasource that receives the data. Nothing is written anywhere else. }
+        datasets: { type: array, minItems: 1, uniqueItems: true, items: { enum: [logs, traces, metrics] } }
+        preset: { enum: [small, medium], default: small }
+        mode: { enum: [deterministic, random], default: deterministic, description: "deterministic: fixed seed, identical data on every run, only timestamps move. random: new random seed per run, reported in the answer." }
+        seed: { type: integer, minimum: 0, description: "Pins the seed. Deterministic mode: replaces the fixed default. Random mode: replays an earlier run. 0 or absent means the default or a fresh seed." }
+        options: { type: object, additionalProperties: { type: string, maxLength: 64 }, description: "Per datasource type: namespace (opensearch), database (clickhouse), prefix (prometheus). See sampledataDatasets." }
+        writeDatasourceId: { type: string, maxLength: 128, description: "Optional second datasource with the same type and URL whose vault credential may write. Credentials are never sent in the request." }
+        confirm: { type: boolean, description: "Must be true to install. Not needed for dryRun." }
+    SampleDataRemoveRequest:
+      type: object
+      required: [datasourceId]
+      additionalProperties: false
+      properties:
+        datasourceId: { type: string, maxLength: 128 }
+        confirm: { type: boolean, description: Must be true to delete. }
+        forget: { type: boolean, description: "Stop tracking the install without deleting anything (for a store that cannot delete, such as Prometheus without its admin API)." }
+    SampleDataPlan:
+      type: object
+      required: [kind, targets, blocked]
+      properties:
+        kind: { type: string }
+        mode: { type: string }
+        seed: { type: integer }
+        preset: { type: string }
+        from: { type: string, format: date-time }
+        to: { type: string, format: date-time }
+        blocked: { type: boolean }
+        warnings: { type: array, items: { type: string } }
+        targets:
+          type: array
+          items:
+            type: object
+            properties:
+              signal: { type: string }
+              kind: { type: string }
+              name: { type: string }
+              state: { enum: [absent, ours, foreign] }
+              action: { enum: [create, replace, refuse] }
+              rows: { type: integer }
+              note: { type: string }
+    SampleDataInstall:
+      type: object
+      required: [id, datasourceId, state, targets]
+      properties:
+        id: { type: string }
+        datasourceId: { type: string }
+        datasourceName: { type: string }
+        type: { type: string }
+        state: { enum: [installing, installed, failed, removing, remove_failed, forgotten] }
+        datasets: { type: array, items: { type: string } }
+        preset: { type: string }
+        mode: { enum: [deterministic, random] }
+        seed: { type: integer }
+        options: { type: object, additionalProperties: { type: string } }
+        writeDatasourceId: { type: string }
+        targets: { type: array, items: { type: object } }
+        rows: { type: integer }
+        from: { type: string }
+        to: { type: string }
+        progress: { type: object, properties: { stage: { type: string }, done: { type: integer }, total: { type: integer } } }
+        error: { type: string }
+        installedBy: { type: string }
+        createdAt: { type: string }
+        updatedAt: { type: string }

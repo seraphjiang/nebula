@@ -18,11 +18,13 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"nebula.dev/nebula/core/server/apierr"
+	"nebula.dev/nebula/core/server/audit"
 	"nebula.dev/nebula/core/server/httpapi"
 	"nebula.dev/nebula/core/server/store"
 	"nebula.dev/nebula/core/server/tenant"
@@ -49,17 +51,33 @@ type Config struct {
 	Log             *slog.Logger
 	Out             io.Writer // where the one-time setup token is printed (default os.Stdout)
 	Now             func() time.Time
+	// Audit receives token lifecycle events (create, rotate, revoke, refused escalation). Never receives secrets.
+	Audit interface {
+		Record(ctx context.Context, e audit.Entry) error
+	}
+	TokenMaxTTL time.Duration // longest token lifetime (default 90 days)
+	// TokenMaxTTLFor, when set, supplies the lifetime cap per call so a tenant's lowered override applies. It can only
+	// lower TokenMaxTTL.
+	TokenMaxTTLFor func(ctx context.Context) time.Duration
+	// ExternalTokenTTL bounds tokens of users who come from an identity provider (OIDC, trusted proxy): such a token is
+	// created with at most this lifetime and stops working once the owner was not vouched for by the identity source for
+	// this long, so deprovisioning at the provider takes effect here within the window (default 24h).
+	ExternalTokenTTL time.Duration
+	TokenRate        int // tokens a user may create or rotate per minute (default 10)
+	TokenMaxActive   int // active tokens per user (default 100)
 }
 
 // Service holds all identity state.
 type Service struct {
-	cfg  Config
-	db   *sql.DB
-	log  *slog.Logger
-	now  func() time.Time
-	hp   hashParams
-	sem  chan struct{} // bounds concurrent argon2 work (memory)
-	oidc *oidcClient
+	cfg     Config
+	db      *sql.DB
+	log     *slog.Logger
+	now     func() time.Time
+	hp      hashParams
+	tokRate map[string][]time.Time // user -> token mint times, for the per minute limit
+	tokSeen map[string]int64       // token id -> last_used_at written, to bound write amplification
+	sem     chan struct{}          // bounds concurrent argon2 work (memory)
+	oidc    *oidcClient
 
 	extraAuth  []httpapi.Authenticator // other authenticators (trusted proxy) that may identify the user at the consent screen
 	oauthForms map[string]oauthForm
@@ -96,6 +114,18 @@ func New(cfg Config) (*Service, error) {
 	if cfg.IPLimit == 0 {
 		cfg.IPLimit = 30
 	}
+	if cfg.TokenMaxTTL <= 0 {
+		cfg.TokenMaxTTL = 90 * 24 * time.Hour
+	}
+	if cfg.ExternalTokenTTL <= 0 {
+		cfg.ExternalTokenTTL = 24 * time.Hour
+	}
+	if cfg.TokenRate <= 0 {
+		cfg.TokenRate = 10
+	}
+	if cfg.TokenMaxActive <= 0 {
+		cfg.TokenMaxActive = 100
+	}
 	if cfg.Log == nil {
 		cfg.Log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
@@ -106,7 +136,7 @@ func New(cfg Config) (*Service, error) {
 		cfg.Now = time.Now
 	}
 	s := &Service{cfg: cfg, db: cfg.DB, log: cfg.Log, now: cfg.Now, hp: defaultHash, sem: make(chan struct{}, 4),
-		ipHits: map[string][]time.Time{}, touched: map[string]time.Time{}, oauthForms: map[string]oauthForm{}}
+		ipHits: map[string][]time.Time{}, tokRate: map[string][]time.Time{}, tokSeen: map[string]int64{}, touched: map[string]time.Time{}, oauthForms: map[string]oauthForm{}}
 	if cfg.HashParams != nil {
 		s.hp = *cfg.HashParams
 	}
@@ -709,20 +739,67 @@ func (s *Service) lookupSession(ctx context.Context, id string) (*sessionRow, er
 const tokenPrefix = "nbl_"
 
 type Token struct {
-	ID          string    `json:"id"`
-	Token       string    `json:"token,omitempty"` // only on creation
-	Label       string    `json:"label,omitempty"`
-	Scopes      []string  `json:"scopes"`
-	Datasources []string  `json:"datasources"`
-	CreatedAt   time.Time `json:"createdAt"`
-	ExpiresAt   time.Time `json:"expiresAt"`
-	Revoked     bool      `json:"revoked"`
-	Owner       string    `json:"owner,omitempty"`
+	ID          string     `json:"id"`
+	Token       string     `json:"token,omitempty"` // only on creation
+	Label       string     `json:"label,omitempty"`
+	Scopes      []string   `json:"scopes"`
+	Datasources []string   `json:"datasources"`
+	CreatedAt   time.Time  `json:"createdAt"`
+	ExpiresAt   time.Time  `json:"expiresAt"`
+	Revoked     bool       `json:"revoked"`
+	Owner       string     `json:"owner,omitempty"`
+	LastUsedAt  *time.Time `json:"lastUsedAt,omitempty"`
+	ReplacedBy  string     `json:"replacedBy,omitempty"`
 }
 
 // CreateToken mints a token for the calling principal. It can never exceed the caller's own scopes or datasource
 // access, and a token cannot mint further tokens (that would launder the expiry).
 func (s *Service) CreateToken(ctx context.Context, p tenant.Principal, scopes, datasources []string, ttl time.Duration, label string) (*Token, error) {
+	t, err := s.mint(ctx, p, scopes, datasources, ttl, label, true)
+	if err != nil {
+		s.auditTok(ctx, p, "token.create", "", "denied", map[string]any{"scopes": scopes, "datasources": datasources, "reason": errCode(err)})
+		return nil, err
+	}
+	s.auditTok(ctx, p, "token.create", t.ID, "ok", map[string]any{"scopes": t.Scopes, "datasources": t.Datasources, "label": t.Label, "expiresAt": t.ExpiresAt})
+	return t, nil
+}
+
+func errCode(err error) string {
+	var ae *apierr.Error
+	if errors.As(err, &ae) {
+		return ae.Code
+	}
+	return "error"
+}
+
+// ValidateToken runs every check of CreateToken without minting (dry run).
+func (s *Service) ValidateToken(ctx context.Context, p tenant.Principal, scopes, datasources []string, ttl time.Duration, label string) error {
+	_, err := s.mint(ctx, p, scopes, datasources, ttl, label, false)
+	return err
+}
+
+func (s *Service) allowTokenMint(user string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	hits := s.tokRate[user][:0:0]
+	for _, t := range s.tokRate[user] {
+		if now.Sub(t) < time.Minute {
+			hits = append(hits, t)
+		}
+	}
+	if len(hits) >= s.cfg.TokenRate {
+		s.tokRate[user] = hits
+		return false
+	}
+	s.tokRate[user] = append(hits, now)
+	if len(s.tokRate) > 10000 {
+		s.tokRate = map[string][]time.Time{user: s.tokRate[user]}
+	}
+	return true
+}
+
+func (s *Service) mint(ctx context.Context, p tenant.Principal, scopes, datasources []string, ttl time.Duration, label string, store bool) (*Token, error) {
 	if slices.Contains(p.Roles, "token") {
 		return nil, apierr.Forbidden("token_cannot_mint", "an API token cannot create other tokens", "Create the token with a user session.")
 	}
@@ -747,25 +824,85 @@ func (s *Service) CreateToken(ctx context.Context, p tenant.Principal, scopes, d
 	if ttl == 0 {
 		ttl = time.Hour
 	}
+	maxTTL := s.cfg.TokenMaxTTL
+	if s.cfg.TokenMaxTTLFor != nil {
+		if m := s.cfg.TokenMaxTTLFor(ctx); m > 0 && m < maxTTL {
+			maxTTL = m
+		}
+	}
+	if u, err := s.userByID(ctx, p.TenantID, p.UserID); err == nil && u != nil && u.External && s.cfg.ExternalTokenTTL < maxTTL {
+		maxTTL = s.cfg.ExternalTokenTTL // identity provider users: short tokens, see ExternalTokenTTL
+	}
+	if ttl < 0 || ttl > maxTTL {
+		return nil, apierr.Validation("ttlSeconds is out of range", fmt.Sprintf("Use at most %d seconds.", int(maxTTL.Seconds())))
+	}
 	if len(label) > 200 {
 		label = label[:200]
 	}
 	now := s.now()
 	t := &Token{ID: newID("tk_"), Token: tokenPrefix + randToken(32), Label: label, Scopes: uniq(scopes), Datasources: uniq(ds),
-		CreatedAt: now, ExpiresAt: now.Add(ttl)}
+		CreatedAt: now, ExpiresAt: now.Add(ttl), Owner: p.UserID}
+	if !store {
+		t.Token = ""
+		return t, nil
+	}
+	if !s.allowTokenMint(p.TenantID + "/" + p.UserID) {
+		return nil, apierr.RateLimited("too many tokens were created or rotated; the limit is "+strconv.Itoa(s.cfg.TokenRate)+" per minute", "Retry after the time in the Retry-After header.", time.Minute)
+	}
+	var active int
+	_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM tokens WHERE tenant_id=? AND owner_id=? AND revoked_at=0 AND expires_at>?`, p.TenantID, p.UserID, now.Unix()).Scan(&active)
+	if active >= s.cfg.TokenMaxActive {
+		return nil, apierr.Conflict("too_many_tokens", "you already have "+strconv.Itoa(active)+" active tokens", "Revoke tokens you no longer use.")
+	}
 	_, err := s.db.ExecContext(ctx, `INSERT INTO tokens(id,hash,tenant_id,owner_id,label,scopes,datasources,created_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?)`,
 		t.ID, hashSecret(t.Token), p.TenantID, p.UserID, label, jsonList(t.Scopes), jsonList(t.Datasources), now.Unix(), t.ExpiresAt.Unix())
 	return t, err
 }
 
+// RotateToken replaces an active token of the caller with a new secret carrying the same scopes, datasources,
+// label and lifetime. The old secret stops working at once. Only the owner can rotate (an admin who could would
+// learn the secret of someone else's identity); admins can revoke. The caller must still hold every scope: a token
+// never outlives the creator's rights.
+func (s *Service) RotateToken(ctx context.Context, p tenant.Principal, id string) (*Token, error) {
+	var sc, ds, label string
+	var created, exp int64
+	err := s.db.QueryRowContext(ctx, `SELECT scopes,datasources,label,created_at,expires_at FROM tokens WHERE id=? AND tenant_id=? AND owner_id=? AND revoked_at=0 AND expires_at>?`,
+		id, p.TenantID, p.UserID, s.unix()).Scan(&sc, &ds, &label, &created, &exp)
+	if err != nil {
+		return nil, apierr.NotFound("no such active token of yours", "List tokens with GET /v1/tokens. Only the owner can rotate a token.")
+	}
+	ttl := time.Duration(exp-created) * time.Second
+	t, err := s.mint(ctx, p, parseList(sc), parseList(ds), ttl, label, true)
+	if err != nil {
+		s.auditTok(ctx, p, "token.rotate", id, "denied", map[string]any{"reason": errCode(err)})
+		return nil, err
+	}
+	_, _ = s.db.ExecContext(ctx, `UPDATE tokens SET revoked_at=?, replaced_by=? WHERE id=? AND tenant_id=?`, s.unix(), t.ID, id, p.TenantID)
+	s.auditTok(ctx, p, "token.rotate", id, "ok", map[string]any{"newId": t.ID, "scopes": t.Scopes, "datasources": t.Datasources})
+	return t, nil
+}
+
+func (s *Service) auditTok(ctx context.Context, p tenant.Principal, action, target, outcome string, detail map[string]any) {
+	if s.cfg.Audit == nil {
+		return
+	}
+	actor := p.UserID
+	if slices.Contains(p.Roles, "token") {
+		actor = p.Name
+	}
+	if err := s.cfg.Audit.Record(ctx, audit.Entry{Tenant: p.TenantID, Actor: actor, Action: action, Target: target, Outcome: outcome, Detail: detail}); err != nil {
+		s.log.Warn("auth: token audit failed", "action", action, "err", err.Error())
+	}
+}
+
 func (s *Service) ListTokens(ctx context.Context, p tenant.Principal, all bool) ([]Token, error) {
-	q := `SELECT id,owner_id,label,scopes,datasources,created_at,expires_at,revoked_at FROM tokens WHERE tenant_id=?`
+	q := `SELECT id,owner_id,label,scopes,datasources,created_at,expires_at,revoked_at,last_used_at,replaced_by FROM tokens WHERE tenant_id=?`
 	args := []any{p.TenantID}
 	if !all {
 		q += ` AND owner_id=?`
 		args = append(args, p.UserID)
 	}
-	rows, err := s.db.QueryContext(ctx, q+` ORDER BY created_at DESC LIMIT 500`, args...)
+	rows, err := s.db.QueryContext(ctx, q+` ORDER BY created_at DESC, id LIMIT 500`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -774,12 +911,16 @@ func (s *Service) ListTokens(ctx context.Context, p tenant.Principal, all bool) 
 	for rows.Next() {
 		var t Token
 		var sc, ds string
-		var c, e, rv int64
-		if err := rows.Scan(&t.ID, &t.Owner, &t.Label, &sc, &ds, &c, &e, &rv); err != nil {
+		var c, e, rv, lu int64
+		if err := rows.Scan(&t.ID, &t.Owner, &t.Label, &sc, &ds, &c, &e, &rv, &lu, &t.ReplacedBy); err != nil {
 			return nil, err
 		}
 		t.Scopes, t.Datasources = parseList(sc), parseList(ds)
 		t.CreatedAt, t.ExpiresAt, t.Revoked = time.Unix(c, 0).UTC(), time.Unix(e, 0).UTC(), rv != 0
+		if lu != 0 {
+			u := time.Unix(lu, 0).UTC()
+			t.LastUsedAt = &u
+		}
 		out = append(out, t)
 	}
 	return out, rows.Err()
@@ -798,9 +939,27 @@ func (s *Service) RevokeToken(ctx context.Context, p tenant.Principal, id string
 		return err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
+		s.auditTok(ctx, p, "token.revoke", id, "denied", map[string]any{"reason": "not_found"})
 		return apierr.NotFound("no such active token", "List tokens with GET /v1/tokens.")
 	}
+	s.auditTok(ctx, p, "token.revoke", id, "ok", nil)
 	return nil
+}
+
+// touchToken records the last use of a token, at most once a minute per token.
+func (s *Service) touchToken(ctx context.Context, id string) {
+	now := s.unix()
+	s.mu.Lock()
+	if last := s.tokSeen[id]; now-last < 60 {
+		s.mu.Unlock()
+		return
+	}
+	if len(s.tokSeen) > 10000 {
+		s.tokSeen = map[string]int64{}
+	}
+	s.tokSeen[id] = now
+	s.mu.Unlock()
+	_, _ = s.db.ExecContext(ctx, `UPDATE tokens SET last_used_at=? WHERE id=?`, now, id)
 }
 
 // authToken resolves a bearer token. The tenant comes from the stored row, never from the request.
@@ -819,6 +978,9 @@ func (s *Service) authToken(ctx context.Context, raw string) (tenant.Principal, 
 		if u.Disabled {
 			return tenant.Principal{}, false
 		}
+		if u.External && !s.externalFresh(ctx, tid, u.ID) {
+			return tenant.Principal{}, false // the identity source has not vouched for the owner recently: possibly deprovisioned
+		}
 		if op, err := s.effective(ctx, u); err == nil {
 			p.Scopes = slices.DeleteFunc(p.Scopes, func(x string) bool { return !op.HasScope(x) })
 			p.Datasources = slices.DeleteFunc(p.Datasources, func(d string) bool { return d != "*" && !op.MayUseDatasource(d) })
@@ -830,6 +992,7 @@ func (s *Service) authToken(ctx context.Context, raw string) (tenant.Principal, 
 	if len(p.Scopes) == 0 {
 		return tenant.Principal{}, false
 	}
+	s.touchToken(ctx, id)
 	return p, true
 }
 
@@ -900,4 +1063,31 @@ func (s *Service) TenantForHost(host string) string {
 		return t
 	}
 	return s.cfg.DefaultTenant
+}
+
+// touchExternal records that the identity source vouched for an external user now (OIDC login, trusted proxy request).
+// At most one write per user per minute.
+func (s *Service) touchExternal(ctx context.Context, tid, id string) {
+	now := s.unix()
+	key := "ext/" + tid + "/" + id
+	s.mu.Lock()
+	if now-s.tokSeen[key] < 60 {
+		s.mu.Unlock()
+		return
+	}
+	if len(s.tokSeen) > 10000 {
+		s.tokSeen = map[string]int64{}
+	}
+	s.tokSeen[key] = now
+	s.mu.Unlock()
+	_, _ = s.db.ExecContext(ctx, `UPDATE users SET ext_seen_at=? WHERE tenant_id=? AND id=?`, now, tid, id)
+}
+
+// externalFresh reports whether an external user was vouched for within ExternalTokenTTL.
+func (s *Service) externalFresh(ctx context.Context, tid, id string) bool {
+	var seen int64
+	if err := s.db.QueryRowContext(ctx, `SELECT ext_seen_at FROM users WHERE tenant_id=? AND id=?`, tid, id).Scan(&seen); err != nil {
+		return false
+	}
+	return s.unix()-seen <= int64(s.cfg.ExternalTokenTTL.Seconds())
 }

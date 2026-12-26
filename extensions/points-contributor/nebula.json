@@ -1,0 +1,19 @@
+{
+  "id": "nebula.points-contributor",
+  "name": "Points contributor (sample)",
+  "version": "1.0.0",
+  "description": "Sample contributor: depends on nebula.points-owner and adds two greetings to its sample.greeting point.",
+  "engines": { "nebula": "^0.1.0", "sdk": "^0.1.0" },
+  "web": { "entry": "web/index.js", "isolation": "shadow" },
+  "dependencies": [
+    { "id": "nebula.points-owner", "range": "^1.0.0", "api": "^1.0.0", "points": { "sample.greeting": "^1.0.0" } }
+  ],
+  "contributes": {
+    "points": {
+      "sample.greeting": [
+        { "id": "hello", "text": "Hello from the contributor", "mood": "cheerful" },
+        { "id": "loud", "text": "Quiet please", "mood": "loud" }
+      ]
+    }
+  }
+}

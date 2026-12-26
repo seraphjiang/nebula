@@ -11,6 +11,9 @@ Nebula has two public surfaces from day 1. Both are versioned contracts. Changin
 | CLI | `nebula ext ...` | See below. |
 | Templates | `nebula ext new <name> --template react\|vanilla\|svelte\|wasm-go` | Working starting points. |
 
+### Required core extensions
+A manifest may set `coreExtension: true` (first-party extensions only). Such an extension ships separately from the binary but belongs to every deployment: the store listing flags it (`core: true`) and `nebula provision`, `nebula dev` and the test harness install it default-on (`docs/PROVISIONING.md`). The shell never names it; it only reads what it contributes (routes, navigation under the section "Settings") and shows a plain "install it" notice where a missing one would be expected.
+
 ### CLI contract
 | Command | Behavior |
 |---|---|
@@ -68,6 +71,16 @@ An extension may also contribute **query languages**, `contributes.queryLanguage
 - `table`: columns of any type, rows are records.
 - `timeseries`: first field `time`, then number fields; each number field is one series and its `labels` identify it.
 - `trace`: one row per span with `traceId, spanId, parentSpanId, serviceName, operation, startTime, durationMs, status, kind, attributes`; spans of a trace form a tree through `parentSpanId` (a missing parent makes a root). Ask for it with `shape: "trace"` (columns are matched by common names, or mapped with `traceColumns`).
+
+## 2b. Dependencies and extension points (X15)
+
+See `docs/EXTENSION-POINTS.md` for the full guide. Manifest: `dependencies[]` (`id`, `range`, `api`, `points`, `optional`), `provides` (`apiVersion`, `points[]`), `contributes.points`. API (additive): `POST /v1/extensions/plan` (dry run), `GET /v1/extensions/{id}/dependencies`, `GET /v1/extension-points`; installs take `withDependencies`, `confirm`, `sources`; policy patches and deletes take `cascade` and `confirm`. Refusals are 409 with a problem code (`dependencies_required`, `has_dependents`, `confirmation_required`, `plan_changed`, ...).
+
+**Extension sources and package storage** (`core/server/extsrc`) are two small interfaces; installing, updating, rolling back and the Settings screens only talk to them (ADR 0001: later contributable by extensions as extension points).
+- `Source` (read only): `Name`, `Type`, `List(Query)` (extensions with versions, permissions, sha256, size), `Get(id, version)` (version "" is the newest stable), `Fetch(id, version)` (bytes that match the listed digest), `Verify(package, trustedKeys)` (returns `Trust{signed|builtin|unsigned}` or a `TrustError` with code `bad_signature` or `untrusted_publisher`). Optional: `Revoker` (registries publish revocations), `Writer` (the upload source). Built in types: `registry` (http, https or a directory), `s3` (index and packages under a bucket prefix), `localdir` (operator listed directory), `builtin` (the shipped catalog), `uploads` (admin uploads, per tenant).
+- `PackageStore`: `Put(id, version, archive, signature)` (computes the sha256; content addressed, so two different archives of one version coexist), `Get(id, version, digest)` (re-hashes, `ErrIntegrity`), `List(id)`, `Delete`. Optional `Namespacer` (per tenant isolation). Types: `local` (versioned directory) and `s3`.
+- Both are registered by a type id with a JSON Schema for their settings (`extsrc.RegisterSourceType`, `RegisterStoreType`), selected by configuration (`extensions.sources`, `extensions.storage.type` and `.settings`), validated before use and never given a credential value, only a `credentialsRef`. A new kind of source (an HTTP API, OCI, git) is one new file that registers itself.
+- Every implementation must pass `core/server/extsrc/conformance` (`RunSource`, `RunStore`); the fakes used in tests run the same suites. Details, formats and trust rules: `docs/EXTENSION-SOURCES.md`.
 
 ## 3. How we keep the contracts honest
 - **Single source of truth.** `openapi.yaml` and the manifest schema are hand-written first. The Go server, the TypeScript client, MCP tools and docs are generated from them. A CI check fails if generated code is stale.

@@ -1,0 +1,13 @@
+{
+  "id": "nebula.datasources",
+  "name": "Data sources",
+  "version": "0.1.0",
+  "description": "Manage the connections Nebula reads from: list, add and edit with forms generated from each type's schema, test, set the default, delete. Credentials are write-only.",
+  "engines": { "nebula": "^0.1.0", "sdk": "^0.1.0" },
+  "coreExtension": true,
+  "web": { "entry": "web/index.js", "styles": ["web/index.css"], "isolation": "shadow" },
+  "contributes": {
+    "nav": [{ "id": "datasources", "title": "Data sources", "route": "/settings/datasources", "icon": "layers", "order": 905, "section": "Settings" }]
+  },
+  "permissions": []
+}

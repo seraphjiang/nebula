@@ -68,7 +68,7 @@ test.describe("developer tools", () => {
   test("page context panel shows the context JSON, the script block state and what was redacted", async ({ browser }) => {
     const { page, context } = await openTools(browser, srv);
     await tab(page, "commands");
-    await page.getByTestId("pick-datasource.create").click(); // a form with credential-looking inputs is on the page
+    await page.getByTestId("pick-extension.install").click(); // a run form is on the page
     await tab(page, "context");
     const json = await page.getByTestId("context-json").textContent();
     const ctx = JSON.parse(json);

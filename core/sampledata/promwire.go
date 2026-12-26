@@ -1,4 +1,4 @@
-package main
+package sampledata
 
 import (
 	"encoding/binary"
@@ -10,7 +10,8 @@ import (
 // Minimal Prometheus remote-write (v1) encoder: protobuf by hand plus an uncompressed snappy block, so the
 // tool needs no dependencies. Prometheus accepts literal-only snappy blocks.
 
-type promSeries struct {
+// PromSeries is one Prometheus series with its samples.
+type PromSeries struct {
 	Labels  [][2]string // sorted by name
 	TS      []int64
 	Samples []float64
@@ -24,7 +25,8 @@ func pbBytes(b []byte, field int, data []byte) []byte {
 	return append(b, data...)
 }
 
-func encodeWriteRequest(series []promSeries) []byte {
+// EncodeWriteRequest encodes series as a Prometheus remote-write v1 WriteRequest (protobuf).
+func EncodeWriteRequest(series []PromSeries) []byte {
 	var req []byte
 	for _, s := range series {
 		var ts []byte
@@ -47,8 +49,8 @@ func encodeWriteRequest(series []promSeries) []byte {
 	return req
 }
 
-// snappyLiteral wraps data in a valid snappy block that only contains literals.
-func snappyLiteral(data []byte) []byte {
+// SnappyLiteral wraps data in a valid snappy block that only contains literals.
+func SnappyLiteral(data []byte) []byte {
 	out := binary.AppendUvarint(nil, uint64(len(data)))
 	for len(data) > 0 {
 		n := len(data)
@@ -62,7 +64,7 @@ func snappyLiteral(data []byte) []byte {
 	return out
 }
 
-func sortedLabels(name string, labels map[string]string, extra ...[2]string) [][2]string {
+func sortedPromLabels(name string, labels map[string]string, extra ...[2]string) [][2]string {
 	ls := [][2]string{{"__name__", name}}
 	for k, v := range labels {
 		ls = append(ls, [2]string{k, v})
@@ -72,16 +74,16 @@ func sortedLabels(name string, labels map[string]string, extra ...[2]string) [][
 	return ls
 }
 
-// promSeriesOf flattens metrics into Prometheus series (histograms become _bucket/_sum/_count).
-func promSeriesOf(ms []Metric) []promSeries {
-	base := [][2]string{{"job", "demo"}}
-	var out []promSeries
+// PromSeriesOf flattens metrics into Prometheus series (histograms become _bucket/_sum/_count). Every series gets
+// job=<job>, an instance label, the extra labels, and the name prefix.
+func PromSeriesOf(ms []Metric, job, prefix string, extra ...[2]string) []PromSeries {
+	var out []PromSeries
 	for _, m := range ms {
-		inst := m.Labels["service"] + "-1"
-		ex := append([][2]string{{"instance", inst}}, base...)
+		name := prefix + m.Name
+		ex := append([][2]string{{"instance", m.Labels["service"] + "-1"}, {"job", job}}, extra...)
 		switch m.Kind {
 		case "gauge", "counter":
-			out = append(out, promSeries{Labels: sortedLabels(m.Name, m.Labels, ex...), TS: m.TS, Samples: m.Vals})
+			out = append(out, PromSeries{Labels: sortedPromLabels(name, m.Labels, ex...), TS: m.TS, Samples: m.Vals})
 		case "histogram":
 			for j := 0; j <= len(m.Bounds); j++ {
 				le := "+Inf"
@@ -92,10 +94,10 @@ func promSeriesOf(ms []Metric) []promSeries {
 				for i := range v {
 					v[i] = m.Buckets[i][j]
 				}
-				out = append(out, promSeries{Labels: sortedLabels(m.Name+"_bucket", m.Labels, append([][2]string{{"le", le}}, ex...)...), TS: m.TS, Samples: v})
+				out = append(out, PromSeries{Labels: sortedPromLabels(name+"_bucket", m.Labels, append([][2]string{{"le", le}}, ex...)...), TS: m.TS, Samples: v})
 			}
-			out = append(out, promSeries{Labels: sortedLabels(m.Name+"_sum", m.Labels, ex...), TS: m.TS, Samples: m.Sum},
-				promSeries{Labels: sortedLabels(m.Name+"_count", m.Labels, ex...), TS: m.TS, Samples: m.Count})
+			out = append(out, PromSeries{Labels: sortedPromLabels(name+"_sum", m.Labels, ex...), TS: m.TS, Samples: m.Sum},
+				PromSeries{Labels: sortedPromLabels(name+"_count", m.Labels, ex...), TS: m.TS, Samples: m.Count})
 		}
 	}
 	return out

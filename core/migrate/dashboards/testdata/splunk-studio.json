@@ -1,0 +1,36 @@
+{
+  "title": "Checkout health",
+  "description": "Dashboard Studio sample",
+  "inputs": {"input_env": {"type": "input.dropdown", "title": "Environment", "options": {"items": [{"label": "prod", "value": "prod"}], "token": "env", "defaultValue": "prod"}}},
+  "defaults": {"dataSources": {"ds.search": {"options": {"queryParameters": {"earliest": "-24h@h", "latest": "now"}}}}},
+  "dataSources": {
+    "ds_base": {"type": "ds.search", "name": "base", "options": {"query": "index=app sourcetype=checkout level=ERROR"}},
+    "ds_count": {"type": "ds.search", "name": "count", "options": {"query": "index=app level=ERROR | stats count", "queryParameters": {"earliest": "-1h", "latest": "now"}}},
+    "ds_chain": {"type": "ds.chain", "name": "by service", "options": {"extend": "ds_base", "query": "| stats count by service | sort -count"}},
+    "ds_ts": {"type": "ds.search", "name": "ts", "options": {"query": "index=app | timechart span=1m count"}},
+    "ds_join": {"type": "ds.search", "name": "joined", "options": {"query": "index=app | join user [search index=users | fields user tier]"}},
+    "ds_saved": {"type": "ds.savedSearch", "name": "saved", "options": {"ref": "My saved report"}}
+  },
+  "visualizations": {
+    "viz_single": {"type": "splunk.singlevalue", "title": "Errors (1h)", "dataSources": {"primary": "ds_count"}},
+    "viz_table": {"type": "splunk.table", "title": "Errors by service", "dataSources": {"primary": "ds_chain"}},
+    "viz_line": {"type": "splunk.line", "title": "Volume", "dataSources": {"primary": "ds_ts"}},
+    "viz_col": {"type": "splunk.column", "title": "Errors by service (bars)", "dataSources": {"primary": "ds_chain"}},
+    "viz_join": {"type": "splunk.table", "title": "By tier", "dataSources": {"primary": "ds_join"}},
+    "viz_saved": {"type": "splunk.table", "title": "Saved", "dataSources": {"primary": "ds_saved"}},
+    "viz_md": {"type": "splunk.markdown", "options": {"markdown": "Escalate to the on-call."}},
+    "viz_map": {"type": "splunk.map", "title": "Map", "dataSources": {"primary": "ds_count"}},
+    "viz_rect": {"type": "splunk.rectangle", "options": {}}
+  },
+  "layout": {"type": "absolute", "options": {"width": 1200, "height": 960}, "structure": [
+    {"item": "viz_single", "type": "block", "position": {"x": 0, "y": 0, "w": 300, "h": 150}},
+    {"item": "viz_line", "type": "block", "position": {"x": 300, "y": 0, "w": 900, "h": 300}},
+    {"item": "viz_table", "type": "block", "position": {"x": 0, "y": 300, "w": 600, "h": 300}},
+    {"item": "viz_col", "type": "block", "position": {"x": 600, "y": 300, "w": 600, "h": 300}},
+    {"item": "viz_join", "type": "block", "position": {"x": 0, "y": 600, "w": 600, "h": 300}},
+    {"item": "viz_saved", "type": "block", "position": {"x": 600, "y": 600, "w": 600, "h": 300}},
+    {"item": "viz_md", "type": "block", "position": {"x": 0, "y": 900, "w": 600, "h": 60}},
+    {"item": "viz_map", "type": "block", "position": {"x": 600, "y": 900, "w": 300, "h": 60}},
+    {"item": "viz_rect", "type": "block", "position": {"x": 900, "y": 900, "w": 300, "h": 60}}
+  ]}
+}

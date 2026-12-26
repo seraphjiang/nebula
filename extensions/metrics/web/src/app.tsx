@@ -95,7 +95,7 @@ function Results({ x, st }: { x: Metrics; st: State }) {
   );
 }
 
-export function MetricsApp({ x, navigate }: { x: Metrics; navigate: (p: string) => void }) {
+export function MetricsApp({ x, navigate, go }: { x: Metrics; navigate: (p: string) => void; go?: (p: string) => void }) {
   const st = useStore(x);
   const [name, setName] = useState("");
   const [copied, setCopied] = useState("");
@@ -107,7 +107,7 @@ export function MetricsApp({ x, navigate }: { x: Metrics; navigate: (p: string) 
   const save = () => x.save(name, st.savedScope).then(() => setName(""), (e) => x.setNotice(String(e.message ?? e)));
   if (st.loading) return <div class="mx" role="status" aria-label="Loading"><Skeleton lines={4} /></div>;
   if (st.setupError) return <div class="mx"><Alert tone="danger" title="Metrics could not start">{st.setupError}</Alert></div>;
-  if (!st.datasources.length) return <div class="mx"><h1 class="mx-h">Metrics</h1><EmptyState icon="inbox" title="No Prometheus data source" description="Metrics needs a Prometheus datasource. An administrator can add one under Admin: Data sources." /></div>;
+  if (!st.datasources.length) return <div class="mx"><h1 class="mx-h">Metrics</h1><EmptyState icon="inbox" title="No Prometheus data source" description="Metrics needs a Prometheus datasource. An administrator can add one under Settings, Data sources." actions={<Button data-testid="no-datasource-link" onClick={() => (go ?? navigate)("/settings/datasources")}>Open Data sources</Button>} /></div>;
   const hasText = st.queries.some((q) => q.text.trim());
   return (
     <div class="mx" data-testid="metrics">

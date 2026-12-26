@@ -3,7 +3,7 @@
 //   - dev stack suite: NEBULA_DEVDATA=1, against the live local stack (docs/DEVDATA.md: OpenSearch 19200, ClickHouse 18123), registered
 //     through the operator setting NEBULA_CONNECTORS_ALLOWED_RANGES=127.0.0.1/32. ClickHouse needs NEBULA_DEV_CH_PASSWORD (devdata.env).
 import { test, expect } from "../harness/fixtures.mjs";
-import { startServer, installExtension } from "../harness/server.mjs";
+import { startServer, installExtension, installCoreExtensions } from "../harness/server.mjs";
 import { httpLogin } from "../harness/auth.mjs";
 import { describe, runCommand, runWithPerson, openOn } from "../harness/agent.mjs";
 import { startFakeOpenSearch, ALLOW_LOOPBACK } from "../harness/fakedata.mjs";
@@ -19,6 +19,7 @@ async function boot(env) {
   const srv = await startServer({ env: { ...ALLOW_LOOPBACK, ...env }, extensions: ["explorer"] });
   const { token } = await httpLogin(srv.url, "admin", "acme");
   await installExtension(srv.url, token, "nebula.explorer", ["datasource:*", "kv"]);
+  await installCoreExtensions(srv.url, token); // the required core extensions (Data sources page), as provisioning installs them
   const api = async (method, path, body) => {
     const r = await fetch(srv.url + path, { method, headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", "Idempotency-Key": Math.random().toString(36).slice(2) }, body: body && JSON.stringify(body) });
     const t = await r.text();
@@ -39,8 +40,9 @@ test.describe("Explorer (fake OpenSearch)", () => {
     const { page, context } = await open(browser, env.srv);
     await expect(page.getByTestId("lang-ppl")).toHaveAttribute("aria-selected", "true");
     await expect(page.getByTestId("lang-sql")).toBeVisible();
-    // empty state before the first run
-    await expect(page.getByText("Run a query to see results")).toBeVisible();
+    // a fresh Explorer already holds a working query and shows its result
+    await expect(page.getByTestId("query-text")).toHaveValue("source=otel-logs-demo | head 100");
+    await expect(page.getByTestId("results-table")).toBeVisible();
     await page.getByTestId("query-text").fill("source=otel-logs-demo");
     await page.getByTestId("run").click();
     await expect(page.getByTestId("results-table")).toBeVisible();
@@ -151,6 +153,9 @@ test.describe("no datasource and bad setup", () => {
     try {
       const { page, context } = await openOn(browser, env.srv.url, "admin", "acme", "/explorer");
       await expect(page.getByText("No data source to explore")).toBeVisible();
+      await page.getByTestId("no-datasource-link").click(); // the hint links to the Data sources page
+      await expect(page).toHaveURL(/\/settings\/datasources$/);
+      await expect(page.getByRole("heading", { name: "Data sources", exact: true })).toBeVisible();
       await context.close();
     } finally { await env.srv.stop(); }
   });

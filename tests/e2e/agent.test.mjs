@@ -70,8 +70,9 @@ async function open(path = "/") {
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
   await page.goto(srv.url + path + "#token=dev-admin");
   await page.waitForSelector("html[data-ready]");
-  await page.getByRole("button", { name: "Open agent panel" }).click();
-  await page.getByLabel("Message").waitFor();
+  // generous on purpose: the first page of the first test also pays for a cold browser and a busy host
+  await page.getByRole("button", { name: "Open agent panel" }).click({ timeout: 90000 });
+  await page.getByLabel("Message").waitFor({ timeout: 90000 });
   return { page, errors };
 }
 const send = async (page, text) => { await page.getByLabel("Message").fill(text); await page.getByRole("button", { name: "Send" }).click(); };

@@ -14,6 +14,7 @@ import (
 
 	"nebula.dev/nebula/core/dev"
 	"nebula.dev/nebula/core/dev/graph"
+	"nebula.dev/nebula/core/provision"
 )
 
 // runDev is `nebula dev`: build what is stale, run the server, and keep both current as files change.
@@ -46,7 +47,8 @@ func runDev(args []string) error {
 	devDir := filepath.Join(abs, ".nebula", "dev")
 	sup := dev.New(dev.Config{
 		Root: abs, Graph: g, Hub: dev.NewHub(), Log: logf,
-		Exec: &dev.ShellExecutor{Root: abs, DevDir: devDir},
+		Exec:    &dev.ShellExecutor{Root: abs, DevDir: devDir},
+		OnReady: func(ctx context.Context, port int) { provisionCore(ctx, port, logf) },
 		Launcher: &dev.ProcessLauncher{
 			ExtensionsDir: filepath.Join(abs, "extensions"),
 			ShellDir:      filepath.Join(abs, "dist", "shell"),
@@ -84,4 +86,22 @@ func runDev(args []string) error {
 	sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	return hs.Shutdown(sctx)
+}
+
+// provisionCore installs the required core extensions (manifest coreExtension) default-on for the dev tenant, the way `nebula provision`
+// does on a deployment, so a fresh dev server already has the pages that no longer live in the shell. Idempotent; failures are only logged.
+func provisionCore(ctx context.Context, port int, logf func(string, ...any)) {
+	c, err := provision.NewClient(fmt.Sprintf("http://127.0.0.1:%d", port), "dev-admin", true)
+	if err != nil {
+		logf("core extensions: %v", err)
+		return
+	}
+	plan, err := c.BuildPlan(ctx, &provision.File{Version: 1}, provision.Options{AllowUnsignedCore: true})
+	if err != nil {
+		logf("core extensions: %v", err)
+		return
+	}
+	if err := plan.Apply(ctx, c, func(s provision.Step) { logf("core extensions: %s %s: %s", s.Kind, s.Target, s.Summary) }); err != nil {
+		logf("core extensions: %v", err)
+	}
 }

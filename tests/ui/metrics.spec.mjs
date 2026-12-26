@@ -3,7 +3,7 @@
 //   - dev stack suite: NEBULA_DEVDATA=1, against the live local Prometheus with backfilled demo metrics (docs/DEVDATA.md, port 19090),
 //     registered through the operator setting NEBULA_CONNECTORS_ALLOWED_RANGES=127.0.0.1/32
 import { test, expect } from "../harness/fixtures.mjs";
-import { startServer, installExtension } from "../harness/server.mjs";
+import { startServer, installExtension, installCoreExtensions } from "../harness/server.mjs";
 import { httpLogin } from "../harness/auth.mjs";
 import { describe, runCommand, runWithPerson, runAgent, openOn } from "../harness/agent.mjs";
 import { startFakeProm } from "../harness/fakeprom.mjs";
@@ -17,6 +17,7 @@ async function boot(env) {
   const srv = await startServer({ env: { ...ALLOW_LOOPBACK, ...env }, extensions: ["metrics"] });
   const { token } = await httpLogin(srv.url, "admin", "acme");
   await installExtension(srv.url, token, "nebula.metrics", ["datasource:*", "kv", "agent:contribute"]);
+  await installCoreExtensions(srv.url, token); // the required core extensions (Data sources page), as provisioning installs them
   const api = async (method, path, body) => {
     const r = await fetch(srv.url + path, { method, headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", "Idempotency-Key": Math.random().toString(36).slice(2) }, body: body && JSON.stringify(body) });
     const t = await r.text();
@@ -44,7 +45,8 @@ test.describe("Metrics (fake Prometheus)", () => {
 
   test("run a range query: chart with a series per service, legend toggles, tooltip, data table, status; accessible in both themes", async ({ browser, a11y }, testInfo) => {
     const { page, context } = await open(browser, env.srv);
-    await expect(page.getByText("Run a query to see a chart")).toBeVisible();
+    // a fresh Metrics page already runs `up`
+    await expect(page.getByTestId("metrics-chart")).toBeVisible();
     await type(page, "A", SUM);
     await page.getByTestId("run").click();
     await expect(page.getByTestId("metrics-chart")).toBeVisible();
@@ -64,6 +66,9 @@ test.describe("Metrics (fake Prometheus)", () => {
     // the table fallback carries the numbers
     await page.getByTestId("table-toggle").click();
     expect(await page.locator("[data-testid=data-table] tbody tr").count()).toBeGreaterThan(10);
+    // The kit sets its transition durations to 0 under reduced motion. Without it axe can sample colours in the middle of the 120 ms
+    // theme transition after the switch to dark (intermittent color-contrast failures on the outline buttons).
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await a11y(page);
     await runCommand(page, "theme.mode", { mode: "dark" });
     await a11y(page);
@@ -279,6 +284,9 @@ test.describe("no datasource", () => {
     try {
       const { page, context } = await openOn(browser, env.srv.url, "admin", "acme", "/metrics");
       await expect(page.getByText("No Prometheus data source")).toBeVisible();
+      await page.getByTestId("no-datasource-link").click(); // the hint links to the Data sources page
+      await expect(page).toHaveURL(/\/settings\/datasources$/);
+      await expect(page.getByRole("heading", { name: "Data sources", exact: true })).toBeVisible();
       await context.close();
     } finally { await env.srv.stop(); }
   });

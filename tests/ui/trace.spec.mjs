@@ -3,7 +3,7 @@
 //   - dev stack suite: NEBULA_DEVDATA=1, against the live local stack (docs/DEVDATA.md: OpenSearch 19200, ClickHouse 18123); ClickHouse needs
 //     NEBULA_DEV_CH_PASSWORD (devdata.env). Loopback is allowed through the operator setting NEBULA_CONNECTORS_ALLOWED_RANGES=127.0.0.1/32.
 import { test, expect } from "../harness/fixtures.mjs";
-import { startServer, installExtension } from "../harness/server.mjs";
+import { startServer, installExtension, installCoreExtensions } from "../harness/server.mjs";
 import { httpLogin } from "../harness/auth.mjs";
 import { describe, runCommand, runAgent, openOn } from "../harness/agent.mjs";
 import { startFakeTraces, T1, T2, T3 } from "../harness/faketrace.mjs";
@@ -21,6 +21,7 @@ async function boot(env) {
   const { token } = await httpLogin(srv.url, "admin", "acme");
   await installExtension(srv.url, token, "nebula.trace", ["datasource:*", "kv", "agent:contribute"]);
   await installExtension(srv.url, token, "nebula.explorer", ["datasource:*", "kv"]);
+  await installCoreExtensions(srv.url, token); // the required core extensions (Data sources page), as provisioning installs them
   const api = async (method, path, body) => {
     const r = await fetch(srv.url + path, { method, headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", "Idempotency-Key": Math.random().toString(36).slice(2) }, body: body && JSON.stringify(body) });
     const t = await r.text();
@@ -238,6 +239,9 @@ test.describe("no datasource", () => {
     try {
       const { page, context } = await openOn(browser, env.srv.url, "admin", "acme", "/traces");
       await expect(page.getByText("No data source with traces")).toBeVisible();
+      await page.getByTestId("no-datasource-link").click(); // the hint links to the Data sources page
+      await expect(page).toHaveURL(/\/settings\/datasources$/);
+      await expect(page.getByRole("heading", { name: "Data sources", exact: true })).toBeVisible();
       await context.close();
     } finally { await env.srv.stop(); }
   });

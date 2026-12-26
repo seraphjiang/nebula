@@ -18,7 +18,16 @@ import (
 
 // Config holds the guardrails and wiring of the gateway. Zero values get safe defaults.
 type Config struct {
-	Provider           Provider // nil: sendAgentMessage answers 503 until one is configured
+	Provider Provider // nil: sendAgentMessage answers 503 until one is configured
+	// Resolver, when set, picks the provider per tenant from configuration and takes precedence over Provider.
+	Resolver *Resolver
+	// Admit reserves budget for one model call (the cost guard). tokens is a pre-call estimate; the returned
+	// release runs when the call ends. A refusal is a 429 apierr and ends the run.
+	Admit func(ctx context.Context, tenantID, tokenID string, tokens int) (release func(), err error)
+	// KeyStore holds provider keys for putAgentProviderKey. Nil disables the endpoint (501).
+	KeyStore func() SecretStore
+	// ProviderSpec reports the tenant's effective provider settings for getAgentProvider.
+	ProviderSpec       func(ctx context.Context) ProviderSpec
 	Log                *slog.Logger
 	MaxSteps           int           // model calls per message (default 8)
 	MaxTokens          int           // max output tokens per model call (default 2048)
@@ -116,14 +125,17 @@ func (s *Service) Module() httpapi.Module {
 	return httpapi.Module{
 		Name: "agent",
 		Handlers: map[string]httpapi.Handler{
-			"createAgentSession":   s.createSession,
-			"getAgentSession":      s.getSession,
-			"sendAgentMessage":     s.sendMessage,
-			"cancelAgentRun":       s.cancelRun,
-			"resolveApproval":      s.resolveApproval,
-			"listAgentMcpServers":  s.listServers,
-			"putAgentMcpServer":    s.putServer,
-			"deleteAgentMcpServer": s.deleteServer,
+			"createAgentSession":     s.createSession,
+			"getAgentSession":        s.getSession,
+			"sendAgentMessage":       s.sendMessage,
+			"cancelAgentRun":         s.cancelRun,
+			"resolveApproval":        s.resolveApproval,
+			"listAgentMcpServers":    s.listServers,
+			"putAgentMcpServer":      s.putServer,
+			"deleteAgentMcpServer":   s.deleteServer,
+			"getAgentProvider":       s.getProvider,
+			"putAgentProviderKey":    s.putProviderKey,
+			"deleteAgentProviderKey": s.deleteProviderKey,
 		},
 		Bind: s.SetToolHost,
 	}

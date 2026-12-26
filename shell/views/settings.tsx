@@ -1,7 +1,8 @@
 // Settings (admin): Extensions, Data sources, Workspace, and a slot for pages that extensions contribute.
 // The extension manager itself (install, approve, policy, uninstall) stays in the shell: this page embeds the same screen, so
-// every button goes through the command registry (extension.*). Data sources are an extension-to-be (X19): this page only links
-// to the existing screen. Extensions add their own settings pages with a nav entry whose section is "Settings".
+// every button goes through the command registry (extension.*). Data sources are managed by a required core extension (X19): the tab
+// links to its page when it is installed, otherwise it says to install it. Extensions add their own settings pages with a nav entry
+// whose section is "Settings".
 import { useMemo } from "preact/hooks";
 import { Button, EmptyState, PageHeader, Table, Tabs } from "@nebula/ui";
 import type { Api } from "./api";
@@ -10,6 +11,7 @@ import { Alert, Loading, useAsync } from "./kit";
 import { ops } from "./ops";
 import { getCommands } from "../automation/instance";
 
+const DATASOURCES_PAGE = "/settings/datasources";
 export interface SettingsEntry { title: string; route: string; ext: string }
 interface Props { api: Api; tenant?: string; user: { id: string; name?: string; roles: string[]; scopes?: string[] }; navigate(to: string): void; entries: SettingsEntry[] }
 
@@ -38,8 +40,17 @@ function Workspace(p: Props) {
   );
 }
 
+/** The API tokens tab is its own lazy chunk (tokens.tsx), loaded only when the tab is opened. */
+function TokensTab(p: Props) {
+  const m = useAsync(() => import("./tokens"), []);
+  if (m.error) return <Alert>{m.error}</Alert>;
+  if (!m.data) return <Loading rows={2} />;
+  const T = m.data.Tokens;
+  return <T api={p.api} scopes={p.user.scopes ?? []} isAdmin />;
+}
+
 export function Settings(p: Props) {
-  const initial = (() => { try { const t = new URL(location.href).searchParams.get("tab"); return t && ["extensions", "datasources", "workspace", "more"].includes(t) ? t : "extensions"; } catch { return "extensions"; } })();
+  const initial = (() => { try { const t = new URL(location.href).searchParams.get("tab"); return t && ["extensions", "datasources", "workspace", "tokens", "more"].includes(t) ? t : "extensions"; } catch { return "extensions"; } })();
   return (
     <div class="nbv" data-view="settings">
       <PageHeader title="Settings" description="Administer this workspace: install and approve extensions, connect data sources. People turn on the approved extensions under My extensions." />
@@ -47,14 +58,17 @@ export function Settings(p: Props) {
         { id: "extensions", label: "Extensions", content: <AdminExtensions api={p.api} embedded /> },
         { id: "datasources", label: "Data sources", content: (
           <div data-testid="settings-datasources">
-            <p>Connections to OpenSearch, Prometheus, ClickHouse and other systems are managed on their own screen.</p>
-            <GoButton path="/admin/datasources" testid="settings-open-datasources">Open data sources</GoButton>
+            {p.entries.some((e) => e.route === DATASOURCES_PAGE)
+              ? <><p>Connections to OpenSearch, Prometheus, ClickHouse and other systems are managed on their own page.</p>
+                <GoButton path={DATASOURCES_PAGE} testid="settings-open-datasources">Open data sources</GoButton></>
+              : <p data-testid="settings-datasources-missing">Install the Datasources extension to manage data sources.</p>}
           </div>) },
         { id: "workspace", label: "Workspace", content: <Workspace {...p} /> },
         { id: "more", label: "From extensions", content: p.entries.length === 0
           ? <EmptyState icon="puzzle" title="No extension settings pages" description="An extension adds a page here with a navigation entry whose section is Settings." />
           : <ul data-testid="settings-extension-pages">{p.entries.map((e) => <li key={e.ext + e.route}><a href={e.route} data-testid={`settings-page-${e.ext}`} data-nebula-command="nav.go"
               onClick={(ev) => { ev.preventDefault(); getCommands().ui("nav.go", { path: e.route }).catch(() => {}); }}>{e.title}</a> <span class="nbv-muted">{e.ext}</span></li>)}</ul> },
+        { id: "tokens", label: "API tokens", content: <TokensTab {...p} /> },
       ]} />
     </div>
   );

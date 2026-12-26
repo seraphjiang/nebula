@@ -35,14 +35,22 @@ log:
 
 | Key | Type | Default | Env | Flag | Properties | Description |
 |---|---|---|---|---|---|---|
-| `agent.base_url` | string | `(empty)` | `NEBULA_AGENT_BASE_URL` | `--agent-base-url` |  | Provider base URL (default: the vendor API; set for local OpenAI-compatible servers). |
+| `agent.base_url` | string | `(empty)` | `NEBULA_AGENT_BASE_URL` | `--agent-base-url` | tenant | Provider base URL (default: the vendor API; set for local OpenAI-compatible servers). Its host must be the vendor's or listed in agent.base_url_allow_hosts; the destination is also checked by the connector network policy (SSRF). |
+| `agent.base_url_allow_hosts` | list | `(empty)` | `NEBULA_AGENT_BASE_URL_ALLOW_HOSTS` | `--agent-base-url-allow-hosts` |  | Hosts a provider base URL may point at (an entry without a port allows the default port only, host:port exactly that port; https required except for loopback), besides the vendors' own API hosts. Operator only; tenants cannot extend it. The platform agent.base_url host is always accepted. Loopback and private addresses additionally need connectors.allowed_address_ranges. |
+| `agent.call_timeout` | duration | `5m0s` |  |  |  | Time limit for one model call, including streaming. Applies at restart. |
+| `agent.guard.calls_per_minute` | int | `120` |  |  | tenant (tighten only), hot | Model calls one tenant may make per minute (cost guard). Over the limit the run ends with 429 rate_limited. A tenant may lower it, never raise it. |
+| `agent.guard.cost_per_minute` | int | `2000` |  |  | tenant (tighten only), hot | Estimated model cost one tenant may spend per minute, in units of 1000 tokens (input estimate plus the output cap of each call). A tenant may lower it, never raise it. |
+| `agent.guard.max_concurrent` | int | `8` |  |  | tenant (tighten only), hot | Model calls one tenant may have in flight at once. A tenant may lower it, never raise it. |
+| `agent.guard.token_calls_per_minute` | int | `60` |  |  | tenant (tighten only), hot | Model calls one bearer token may make per minute (cost guard). A tenant may lower it, never raise it. |
 | `agent.key_env` | string | `NEBULA_AGENT_API_KEY` |  | `--agent-key-env` |  | Name of the environment variable that holds the provider API key. The key itself is never a setting. |
 | `agent.key_file` | string | `(empty)` | `NEBULA_AGENT_KEY_FILE` | `--agent-key-file` |  | File holding the provider API key (mode 0600); overrides agent.key_env. |
+| `agent.key_secret` | string | `(empty)` |  |  | tenant | Name of the vault secret (secretRef, must start with agent/) that holds the provider API key; default agent/provider-key. Store the key with PUT /v1/agent/provider/key. The key is never a setting. |
 | `agent.max_steps` | int | `8` |  | `--agent-max-steps` | tenant (tighten only), hot | Max model calls per message. A tenant may lower it for itself, never raise it. |
 | `agent.max_tokens` | int | `2048` |  | `--agent-max-tokens` | tenant (tighten only), hot | Max output tokens per model call. A tenant may lower it for itself, never raise it. |
 | `agent.mcp_allow_hosts` | list | `(empty)` | `NEBULA_AGENT_MCP_ALLOW_HOSTS` | `--agent-mcp-allow-hosts` |  | Hosts (host or host:port) admins may configure as external MCP servers; empty allows none. |
-| `agent.model` | string | `(empty)` | `NEBULA_AGENT_MODEL` | `--agent-model` |  | Model name for the agent provider. |
-| `agent.provider` | string | `(empty)` | `NEBULA_AGENT_PROVIDER` | `--agent-provider` |  | Model provider for the agent: anthropic, openai (any OpenAI-compatible endpoint), fake (dev echo); empty disables the agent. |
+| `agent.model` | string | `(empty)` | `NEBULA_AGENT_MODEL` | `--agent-model` | tenant | Model name for the agent provider. A tenant admin may set its own. |
+| `agent.provider` | string | `(empty)` | `NEBULA_AGENT_PROVIDER` | `--agent-provider` | tenant | Model provider for the agent: anthropic (Messages API), openai (any OpenAI-compatible endpoint, including vLLM and Ollama), fake (dev echo); bedrock is reserved and answers 503 provider_unsupported in this build; empty disables the agent. A tenant admin may select its own provider. |
+| `agent.retries` | int | `2` |  |  |  | Retries of a failed model call (429, 5xx, transport) before any output was streamed, with exponential backoff and jitter that honours Retry-After. Applies at restart. |
 | `agent.session_budget` | int | `200000` |  | `--agent-session-budget` | tenant (tighten only), hot | Token budget per session. A tenant may lower it for itself, never raise it. |
 | `auth.admins` | list | `(empty)` | `NEBULA_ADMINS` | `--admins` |  | Comma-separated identities that are admins in proxy-auth mode (empty: nobody is admin, except with --dev where everyone is). |
 | `auth.alb_signer` | string | `(empty)` | `NEBULA_ALB_SIGNER` | `--alb-signer` |  | ARN of the load balancer to pin; requires its signed x-amzn-oidc-data token on every proxied request. |
@@ -56,7 +64,20 @@ log:
 | `connectors.extra_blocked_ranges` | list | `(empty)` | `NEBULA_CONNECTORS_EXTRA_BLOCKED_RANGES` |  | hot | CIDRs or IPs connectors must never reach, in addition to the built-in cloud metadata and link-local list. Cannot be overridden by connectors.allowed_address_ranges or by a datasource. |
 | `datasource.query_max_rows` | int | `10000` |  | `--query-max-rows` | tenant (tighten only), hot | Hard cap on rows any datasource query may return. A tenant may lower it for itself, never raise it. |
 | `datasource.query_timeout` | duration | `30s` |  | `--query-timeout` | tenant (tighten only), hot | Time limit for one datasource query or test. A tenant may shorten it for itself, never extend it. |
-| `extensions.allow_unsigned` | bool | `false` |  | `--allow-unsigned` |  | Allow installing unsigned extensions without per-request consent. |
+| `extensions.allow_unsigned` | bool | `false` |  | `--allow-unsigned` |  | Operator ceiling for unsigned extensions. Off: no tenant policy or request can install an unsigned package (uploads included, since extension server code runs on the shared host). On: the legacy local installer skips the per-request consent, and tenants may enable unsigned installs through their own policy. Dev mode allows it. |
+| `extensions.deps.lookup_timeout` | duration | `15s` |  |  |  | Deadline for all registry lookups made while planning one request. |
+| `extensions.deps.max_depth` | int | `16` |  |  |  | Longest dependency chain one plan may follow. |
+| `extensions.deps.max_steps` | int | `64` |  |  |  | Most extensions one install or update plan may install; a registry offering a larger dependency graph is refused with graph_too_large. |
+| `extensions.local_dirs` | list | `(empty)` | `NEBULA_EXTENSIONS_LOCAL_DIRS` |  |  | Server side directories of .nebulaext packages (each with an optional .minisig) offered as install sources named dir-<basename>. Only these directories can be used by a localdir source; packages are verified like any other source. Empty by default. |
+| `extensions.registries.tenant_enabled` | bool | `true` |  |  |  | Let tenant admins add their own extension registries (POST /v1/store/registries). Operator registries (registry.sources, extensions.sources) are unaffected. |
+| `extensions.sources` | json | `[]` | `NEBULA_EXTENSIONS_SOURCES` |  |  | Platform extension sources as a JSON list of {name, type, settings}. Types: registry (http, https or file registry), s3 (registry in a bucket prefix; credentialsRef env:<VAR> or file:<path>), localdir (a directory listed in extensions.local_dirs), builtin (the shipped catalog). `nebula config keys` and GET /v1/store/registry-types show each type's settings schema. Credentials are references only. Added to --registry sources; the first source overall is the default. |
+| `extensions.storage.settings` | json | `{}` | `NEBULA_EXTENSIONS_STORAGE_SETTINGS` |  |  | Settings of extensions.storage.type, validated against its schema. local: {"path": dir}. s3: {"bucket", "prefix", "region", "endpoint", "credentialsRef": "env:VAR" or "file:path"}. Never put credentials here. |
+| `extensions.storage.type` | string | `local` | `NEBULA_EXTENSIONS_STORAGE` |  |  | Where installed extension packages are kept: local (a versioned directory, default <server.home>/packages) or s3 (a bucket). Every version is kept for rollback and checked against its sha256 whenever it is loaded. |
+| `extensions.upload.enabled` | bool | `true` |  |  |  | Allow admins to upload extension packages (POST /v1/extensions/upload). |
+| `extensions.upload.max_bytes` | int | `33554432` |  |  |  | Largest accepted upload (compressed .nebulaext bytes). Larger bodies are refused with 413 while streaming. |
+| `extensions.upload.max_concurrent` | int | `2` |  |  |  | Uploads processed at once, server wide. An upload is held in memory while it is checked; extra uploads are refused with 429 and Retry-After. |
+| `extensions.upload.quota_bytes` | int | `268435456` |  |  |  | Bytes one tenant may keep in its upload registry. Over the quota the oldest uploads that no install references are pruned; if that is not enough the upload is refused with 413 upload_quota_exceeded. |
+| `extensions.upload.quota_versions` | int | `50` |  |  |  | Package versions one tenant may keep in its upload registry (same pruning and refusal as extensions.upload.quota_bytes). |
 | `extstorage.max_keys` | int | `2000` | `NEBULA_EXTSTORAGE_MAX_KEYS` |  | hot | Most keys one extension may keep per owner (per user, or per tenant for the shared scope). |
 | `extstorage.max_value_bytes` | int | `262144` | `NEBULA_EXTSTORAGE_MAX_VALUE_BYTES` |  | hot | Largest JSON value one extension storage key may hold, in bytes. |
 | `flags.defaults` | map | `(empty)` | `NEBULA_FLAGS_DEFAULTS` |  | hot | Overrides the default variant of flags declared in code, as key=variant pairs (for boolean flags on or off). |
@@ -64,9 +85,13 @@ log:
 | `flags.global` | json | `[]` | `NEBULA_FLAGS_GLOBAL` |  | hot | Platform flag definitions: a JSON list of flag objects (key, kind, variants, default, kill, rules). The only place rules can target other tenants. |
 | `flags.kill` | list | `(empty)` | `NEBULA_FLAGS_KILL` |  | hot | Flag keys to kill: each serves its kill variant (off for boolean flags) to everyone, whatever its rules say. |
 | `identity.enabled` | bool | `false` |  | `--auth` |  | Enable the identity module: local login, sessions, roles, API tokens (data in <db dir>/auth.db). Works together with trusted-proxy auth. |
+| `identity.external_token_ttl` | duration | `24h0m0s` |  |  |  | For users who sign in through an identity provider (OIDC or trusted proxy): the longest lifetime of their API tokens, and how long a token keeps working after the provider last vouched for its owner (a login or proxied request). Deprovisioning at the provider therefore takes effect within this window. |
 | `identity.insecure_cookies` | bool | `false` |  | `--auth-insecure-cookies` |  | Drop the Secure cookie flag (plain http on loopback only; implied by server.dev). |
 | `identity.tenant` | string | `default` | `NEBULA_AUTH_TENANT` | `--auth-tenant` |  | Tenant for local login when no identity.tenant_domains entry matches; receives the first admin. |
 | `identity.tenant_domains` | map | `(empty)` | `NEBULA_AUTH_TENANT_DOMAINS` | `--auth-tenant-domain` |  | host=tenant pairs: which tenant a login page on that host signs into. |
+| `identity.token_max_active` | int | `100` |  |  |  | Active (unrevoked, unexpired) API tokens one user may hold. |
+| `identity.token_max_ttl` | duration | `2160h0m0s` |  |  | tenant (tighten only), hot | Longest lifetime an API token may be created or rotated with (POST /v1/tokens). A tenant may lower it for itself, never raise it. |
+| `identity.token_rate` | int | `10` |  |  |  | API tokens one user may create or rotate per minute. |
 | `identity.trusted_origins` | list | `(empty)` | `NEBULA_AUTH_TRUSTED_ORIGINS` | `--auth-trusted-origins` |  | Extra Origins allowed on cookie-authenticated writes, as scheme://host. |
 | `log.level` | string | `info` | `NEBULA_LOG_LEVEL` | `--log-level` | hot | Log verbosity. Changes apply on reload. One of: debug, info, warn, error. |
 | `oauth.allowed_schemes` | list | `(empty)` | `NEBULA_OAUTH_ALLOWED_SCHEMES` |  |  | Private-use URI schemes native MCP clients may use as redirect URIs (besides https and loopback http); empty allows none. |
@@ -89,6 +114,8 @@ log:
 | `registry.index_key_file` | string | `(empty)` | `NEBULA_REGISTRY_INDEX_KEY` | `--registry-index-key` |  | Minisign public key file; when set every registry index must be signed by it. |
 | `registry.refresh` | duration | `15m0s` |  | `--registry-refresh` |  | How often to re-read registry indexes for revocations (0 disables). |
 | `registry.sources` | list | `(empty)` |  | `--registry` |  | Extension registries as name=URL (http, https, file or directory); the flag is repeatable and the first is the default. |
+| `sampledata.enabled` | bool | `true` | `NEBULA_SAMPLEDATA_ENABLED` |  | hot | Allow admins to install sample data into datasources (writes demo logs, traces and metrics to the datasource they choose). Turn it off on production deployments that must never receive demo data. |
+| `sampledata.job_timeout` | duration | `15m0s` | `NEBULA_SAMPLEDATA_JOB_TIMEOUT` |  | hot | Longest an install or remove job of sample data may run. |
 | `server.addr` | string | `127.0.0.1:8210` | `NEBULA_ADDR` | `--addr` |  | Listen address (host:port). |
 | `server.base_path` | string | `(empty)` | `NEBULA_BASE_PATH` | `--base-path` |  | URL prefix the app is served under when a proxy mounts it below the root, for example /nebula. |
 | `server.dev` | bool | `false` |  | `--dev` |  | Development mode: static dev tokens, unsigned extensions allowed; loopback only. |

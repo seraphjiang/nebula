@@ -8,7 +8,7 @@ import { NAV_LIMITS } from "../layout";
 export interface ShellDeps {
   layout: Layout;
   commands: Commands;
-  navigate(path: string): void;
+  navigate(path: string): void | Promise<void>;
   theme: ThemeManager;
   setMode(m: "system" | "light" | "dark"): void | Promise<void>;
   getDensity(): "default" | "compact" | "comfortable";
@@ -30,7 +30,7 @@ export function registerShellCommands(d: ShellDeps) {
   const agentReady = () => (d.agent() ? true : "the agent panel is not available (no agent configured, or still loading)");
   r({ id: "nav.go", description: "Go to a page inside Nebula by its path, for example /me/extensions or /admin/extensions. The page context lists the navigation entries.",
     input: obj({ path: { type: "string", maxLength: 512 } }, ["path"]),
-    run(i) { const p = i.path as string; if (!isSafePath(p)) throw new Error("path must be an absolute path inside the app"); d.navigate(p); return { path: p }; } });
+    async run(i) { const p = i.path as string; if (!isSafePath(p)) throw new Error("path must be an absolute path inside the app"); await d.navigate(p); return { path: p }; } });
   r({ id: "nav.drawer", description: "Open or close the navigation drawer (narrow screens). Without open it toggles.", input: obj({ open: { type: "boolean" } }),
     run(i) { d.setDrawer(i.open as boolean | undefined); return null; } });
   // ---- layout (docs/AUTOMATION.md): the same code the buttons, the separators and the shortcut use ----

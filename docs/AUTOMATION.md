@@ -33,6 +33,9 @@ Built in:
 | `extension.list` | installed extensions, state, policy, permissions | |
 | `extension.store {q?, category?}` | search the store | admin |
 | `extension.install {id, allowUnsigned?}` | install (starts blocked) | admin |
+| `extension.upload {packageBase64, signature?, dryRun?}` | validate and keep a .nebulaext for review; returns permissions, dependencies, signature state (install it with registry `upload`) | admin |
+| `registry.list` | registries and registry types with settings schemas | admin |
+| `registry.add {name, type, settings, dryRun?}`, `registry.remove {name}` | tenant extension registries (credentials are set by a person, never a command); remove is destructive | admin |
 | `extension.approve {id, policy, grantPermissions}` | approve and grant exactly these permissions | admin |
 | `extension.policy {id, policy}` | blocked, opt-in, default-on, required | admin |
 | `extension.uninstall {id}` | destructive | admin |
@@ -40,11 +43,11 @@ Built in:
 | `datasource.list`, `datasource.select {id}` | list; select the one the agent and extensions use | read |
 | `datasource.types` | datasource types with config/credential schemas, query languages and counts | read |
 | `datasource.get {id}` | one datasource (no secrets) | read |
-| `datasource.create {name, type, config?, default?, secretsFromUser?}` | create. Credentials are refused from automation (`secrets_not_allowed`, R7-01); `secretsFromUser: true` opens the add form prefilled for a person to type them | admin |
-| `datasource.update {id, name?, config?, default?, secrets?}` | change; automation may only remove a secret (`{field: null}`), never set one | admin |
-| `datasource.setDefault {id}` | make it the default of its type | admin |
-| `datasource.test {id}` | test the stored connection | query |
-| `datasource.delete {id}` | destructive | admin |
+| `ext.nebula.datasources.create {name, type, config?, default?, askPerson?}` | from the required core extension `nebula.datasources` (X19.1, `extensions/datasources`), offered to administrators only. Confirmed by a person (never `safe`). It has no field for credentials: a script sending `secrets` is rejected as `invalid_input` (R7-01). `askPerson: true` opens the add form prefilled (from module memory, nothing in the URL) for a person to check the address and type them | admin |
+| `ext.nebula.datasources.update {id, name?, config?, default?, removeStored?}` | change; `removeStored` lists credential fields to delete, setting one is not possible from automation | admin |
+| `ext.nebula.datasources.set-default {id}` | make it the default of its type | admin |
+| `ext.nebula.datasources.test {id}` | test the stored connection (`safe`) | admin |
+| `ext.nebula.datasources.delete {id}` | destructive | admin |
 | `datasource.query {id, query, maxRows?}` | read-only query, first rows back | query |
 | `session.signOut` | destructive; only for cookie sessions | |
 | `ext.<extension>.<name>` | commands and agent actions registered by extensions through the SDK (`registerCommand`, `agent.registerAction`); actions that are not declared `safe` count as destructive | |
@@ -103,4 +106,4 @@ const r = await page.evaluate(() => window.nebula.commands.run("extension.instal
 
 ## Settings (`/settings`, `/settings/me`)
 
-`/settings` is the admin page (`shell/views/settings.tsx`, a lazy chunk): tabs Extensions (the extension manager of `/admin/extensions`, embedded: install, approve with permission review, policy, uninstall, search and status chips), Data sources (a link to `/admin/datasources`, which moves into an extension later), a read-only Workspace tab, and "From extensions". Non-admins get a notice (`data-testid="admin-only"`); the API enforces admin scope regardless. `/settings/me` is the user screen where people turn on the extensions their admin made opt-in (same screen as `/me/extensions`). An extension adds its own settings page by contributing a nav entry with `"section": "Settings"` in `contributes.nav`; it is listed under "From extensions" (and in the nav). Every action is an `extension.*` command; `?tab=extensions|datasources|workspace|more` opens a tab.
+`/settings` is the admin page (`shell/views/settings.tsx`, a lazy chunk): tabs Extensions (the extension manager of `/admin/extensions`, embedded: install, approve with permission review, policy, uninstall, search and status chips), Data sources (a link to the page of the required core extension `nebula.datasources` at `/settings/datasources`; without it the tab says to install the Datasources extension, and `/admin/datasources` redirects to the page or shows the same message), a read-only Workspace tab, and "From extensions". Non-admins get a notice (`data-testid="admin-only"`); the API enforces admin scope regardless. `/settings/me` is the user screen where people turn on the extensions their admin made opt-in (same screen as `/me/extensions`). An extension adds its own settings page by contributing a nav entry with `"section": "Settings"` in `contributes.nav`; it is listed under "From extensions" (and in the nav). Every action is an `extension.*` command; `?tab=extensions|datasources|workspace|more` opens a tab.

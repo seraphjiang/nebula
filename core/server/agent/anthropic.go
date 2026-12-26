@@ -101,7 +101,7 @@ func (a *Anthropic) Chat(ctx context.Context, req ChatRequest, onDelta func(stri
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return nil, &ProviderError{Provider: "anthropic", Status: resp.StatusCode, Message: redact(errText(raw), a.apiKey), Retryable: resp.StatusCode == 429 || resp.StatusCode >= 500}
+		return nil, &ProviderError{Provider: "anthropic", Status: resp.StatusCode, Message: redact(errText(raw), a.apiKey), Retryable: resp.StatusCode == 429 || resp.StatusCode >= 500, RetryAfter: retryAfter(resp.Header)}
 	}
 
 	type block struct {

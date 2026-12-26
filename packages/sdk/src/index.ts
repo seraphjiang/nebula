@@ -1,6 +1,8 @@
 // @nebula/sdk — public extension API. Stability: 0.x = unstable, 1.0+ follows semver strictly.
 // Everything exported here is public contract. Anything not exported is private and may change.
 
+import type { PointsApi } from "./points";
+
 export const SDK_API_VERSION = "0.1.0";
 /**
  * Version of the agent extension points (ctx.agent.registerTool, registerContextProvider, registerRenderer, registerSlashCommand,
@@ -26,7 +28,7 @@ export const defineExtension = (m: ExtensionModule): ExtensionModule => m;
 export interface ExtensionContext {
   readonly extension: { readonly id: string; readonly version: string };
   readonly tenant: { readonly id: string };
-  readonly user: { readonly id: string; readonly roles: readonly string[] };
+  readonly user: { readonly id: string; readonly roles: readonly string[]; /** Effective scopes of the signed-in user (read, write, admin, ...); absent on hosts that predate it. */ readonly scopes?: readonly string[] };
   /** Aborted when the extension is disabled or unloaded. */
   readonly signal: AbortSignal;
   readonly ui: UiApi;
@@ -36,6 +38,8 @@ export interface ExtensionContext {
   readonly api: ApiClient;
   readonly events: EventsApi;
   readonly log: Logger;
+  /** Extension points: provide your own, receive contributions, attach implementations (ADR 0001). */
+  readonly points: PointsApi;
 }
 
 // ---------- UI (framework-agnostic micro-frontend contract) ----------
@@ -289,3 +293,4 @@ export interface Logger {
 }
 
 export * from "./frames";
+export type { PointsApi, PointContribution, PointHandler, ResolvedPointDTO, DeclaredPoints } from "./points";

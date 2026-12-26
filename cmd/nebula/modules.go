@@ -6,9 +6,11 @@ import (
 	"log/slog"
 	"net/http"
 
+	"nebula.dev/nebula/core/server/audit"
 	"nebula.dev/nebula/core/server/config"
 	"nebula.dev/nebula/core/server/datasource"
 	"nebula.dev/nebula/core/server/events"
+	"nebula.dev/nebula/core/server/extdeps"
 	"nebula.dev/nebula/core/server/extensions"
 	"nebula.dev/nebula/core/server/flags"
 	"nebula.dev/nebula/core/server/httpapi"
@@ -22,6 +24,9 @@ import (
 type Services struct {
 	Datasources *datasource.Service
 	Events      *events.Bus
+	Audit       *audit.Log // set by wire_extstore; nil until then
+	// Secrets is the credential vault (set by wire_vault.go). Modules built earlier must look it up lazily, at call time.
+	Secrets datasource.Secrets
 }
 
 type ServeEnv struct {
@@ -33,6 +38,7 @@ type ServeEnv struct {
 	Log      *slog.Logger
 	Store    store.Store
 	Cat      *manifest.Catalog   // runtime catalog, hot-loaded by the extension store
+	Deps     *extdeps.Service    // dependency resolver and extension point registry (ADR 0001)
 	Ext      *extensions.Service // lets a module attach hooks such as the revocation gate
 	Config   *config.Config      // resolved configuration (nil only in tests that build ServeEnv by hand)
 	Flags    *flags.Service      // feature flags: declare with Flags.Namespace("area.") and evaluate with Enabled(ctx, key)

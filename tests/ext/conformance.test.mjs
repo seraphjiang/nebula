@@ -19,6 +19,7 @@ const EXTENSIONS = [
   { dir: "hello-ext" },
   { dir: "explorer" },
   { dir: "devtools", route: "/devtools" },
+  { dir: "datasources", route: "/settings/datasources" },
 ];
 
 let browser;

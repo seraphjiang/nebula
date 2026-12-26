@@ -24,7 +24,10 @@ type provEnv struct {
 }
 
 // startProvisionServer builds the real binary and starts it with two fixture extensions in a scratch directory.
-func startProvisionServer(t *testing.T) *provEnv {
+func startProvisionServer(t *testing.T) *provEnv { return startProvisionServerWith(t, "") }
+
+// startProvisionServerWith adds one more fixture, nebula.core-fixture, marked coreExtension (empty means none).
+func startProvisionServerWith(t *testing.T, corePerms string) *provEnv {
 	t.Helper()
 	if testing.Short() {
 		t.Skip("builds a binary")
@@ -54,6 +57,13 @@ func startProvisionServer(t *testing.T) *provEnv {
 		{"multi", "nebula.multi", `"kv", "agent:invoke"`},
 	} {
 		write(filepath.Join(exts, e.dir, "nebula.json"), `{"id":"`+e.id+`","name":"`+e.id+`","version":"1.0.0","engines":{"nebula":"^0.1.0","sdk":"^0.1.0"},"web":{"entry":"web/index.js","isolation":"shadow"},"permissions":[`+e.perms+`]}`)
+	}
+	if corePerms != "-" && corePerms != "" || corePerms == "-" {
+		perms := corePerms
+		if perms == "-" {
+			perms = ""
+		}
+		write(filepath.Join(exts, "corefix", "nebula.json"), `{"id":"nebula.core-fixture","name":"core","version":"1.0.0","engines":{"nebula":"^0.1.0","sdk":"^0.1.0"},"coreExtension":true,"web":{"entry":"web/index.js","isolation":"shadow"},"permissions":[`+perms+`]}`)
 	}
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -312,4 +322,40 @@ func writeTok(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return p
+}
+
+// X19.1: an extension flagged coreExtension is installed default-on by provisioning even when the file does not mention it; a second run
+// changes nothing; an entry in the file wins; the store listing flags it.
+func TestProvisionCoreExtension(t *testing.T) {
+	e := startProvisionServerWith(t, "-")
+	f := e.file("version: 1\n")
+	code, so, se := e.run(e.admin, f, "--dry-run", "--allow-unsigned-core")
+	if code != 0 || !strings.Contains(so, "+ extension nebula.core-fixture: install 1.0.0; policy default-on") {
+		t.Fatalf("dry run: code %d\n%s\n%s", code, so, se)
+	}
+	if _, m := e.api("GET", "/v1/extensions", "dev-admin", nil); len(m["items"].([]any)) != 0 {
+		t.Fatalf("dry run changed something: %v", m)
+	}
+	if code, so, se = e.run(e.admin, f, "--allow-unsigned-core"); code != 0 || !strings.Contains(so, "done: 1 change(s) applied") {
+		t.Fatalf("apply: code %d\n%s\n%s", code, so, se)
+	}
+	_, m := e.api("GET", "/v1/extensions/nebula.core-fixture", "dev-admin", nil)
+	if m["policy"] != "default-on" || m["state"] != "enabled" {
+		t.Fatalf("core extension not default-on: %v", m)
+	}
+	if code, so, se = e.run(e.admin, f, "--allow-unsigned-core"); code != 0 || !strings.Contains(so, "no changes") {
+		t.Fatalf("second run: code %d\n%s\n%s", code, so, se)
+	}
+	// the store listing flags it; an entry of the file wins over the default
+	_, st := e.api("GET", "/v1/store/extensions", "dev-admin", nil)
+	if items := st["items"].([]any); len(items) == 0 || items[0].(map[string]any)["core"] != true {
+		t.Fatalf("store entry not flagged core: %v", st)
+	}
+	f2 := e.file("version: 1\nextensions:\n  - {id: nebula.core-fixture, policy: blocked, allowUnsigned: true}\n")
+	if code, so, se = e.run(e.admin, f2); code != 0 {
+		t.Fatalf("file entry: code %d\n%s\n%s", code, so, se)
+	}
+	if _, m := e.api("GET", "/v1/extensions/nebula.core-fixture", "dev-admin", nil); m["policy"] != "blocked" {
+		t.Fatalf("the file entry did not win: %v", m)
+	}
 }

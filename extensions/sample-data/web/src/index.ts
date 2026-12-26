@@ -1,0 +1,50 @@
+import { defineExtension } from "@nebula/sdk";
+import { h } from "preact";
+import { mountApp } from "../../../_shared/src/mount";
+import { SampleData } from "./app";
+import { createStore } from "./store";
+
+const str = (maxLength: number) => ({ type: "string", minLength: 1, maxLength });
+
+export default defineExtension({
+  activate(ctx) {
+    const x = createStore(ctx);
+    let inited: Promise<void> | undefined;
+    const ensure = () => (inited ??= x.init());
+
+    ctx.ui.registerRoute({ path: "/sample-data", mount: (props) => { void ensure(); return mountApp(props, () => h(SampleData, { x })); } });
+    ctx.ui.registerNav({ id: "sample-data", title: "Sample data", route: "/sample-data", icon: "layers", order: 80, section: "Admin" });
+    ctx.ui.registerCommand({ id: "nebula.sample-data.open", title: "Sample data: open", keywords: ["demo", "example", "opentelemetry", "install", "otel"], run: () => ctx.ui.navigate("/sample-data") });
+
+    // What the agent sees: names, counts, states. Never credentials.
+    let ctxD: { dispose(): void } | undefined;
+    const off = x.subscribe(() => { ctxD?.dispose(); ctxD = ctx.agent.publishContext("sample-data", x.summary()); });
+
+    // The page as commands (ext.nebula.sample-data.*, docs/AUTOMATION.md). Read-only ones are safe. Install, refresh, remove and
+    // stop-tracking are not: the shell asks the person, and the API additionally demands confirm:true and the admin scope.
+    const act = <I,>(id: string, description: string, schema: Record<string, unknown>, run: (i: I) => unknown | Promise<unknown>, safe = true) =>
+      ctx.agent.registerAction({ id, title: description, description, schema: { type: "object", additionalProperties: false, properties: {}, ...schema }, safe, run: async (i: I) => { await ensure(); return run(i); } });
+    const disp = [
+      act("get-state", "Describe the Sample data page: selected datasource, datasets, size, mode, seed, options, the last preview, and the installs with their state, seed, window and targets.", {}, () => ({ ...x.summary(), datasources: x.get().datasources.map((d) => ({ id: d.id, name: d.name, type: d.type })) })),
+      act<{ datasource: string }>("select-datasource", "Choose the datasource that receives the sample data (id or name). Only OpenSearch, ClickHouse and Prometheus datasources are offered.", { required: ["datasource"], properties: { datasource: str(200) } }, (i) => { x.select(i.datasource); return x.summary(); }),
+      act<{ datasets?: string[]; preset?: string; mode?: string; seed?: string; options?: Record<string, string>; writeDatasource?: string }>("configure",
+        "Set what to install: datasets (logs, traces, metrics), preset (small or medium), mode (deterministic: fixed seed, identical data every run; random: new seed every run), an optional seed (empty clears it; in random mode it replays a run), per type options (namespace for OpenSearch, database for ClickHouse, prefix for Prometheus) and an optional write datasource.",
+        { properties: { datasets: { type: "array", items: { type: "string", enum: ["logs", "traces", "metrics"] }, maxItems: 3 }, preset: { type: "string", enum: ["small", "medium"] }, mode: { type: "string", enum: ["deterministic", "random"] }, seed: { type: "string", maxLength: 18 }, options: { type: "object" }, writeDatasource: { type: "string", maxLength: 200 } } },
+        (i) => {
+          if (i.datasets) x.setDatasets(i.datasets);
+          if (i.preset) x.setPreset(i.preset);
+          if (i.mode) x.setMode(i.mode);
+          if (i.seed !== undefined) x.setSeed(i.seed);
+          for (const [k, v] of Object.entries(i.options ?? {})) x.setOption(k, String(v));
+          if (i.writeDatasource !== undefined) x.setWrite(i.writeDatasource ? x.get().datasources.find((d) => d.id === i.writeDatasource || d.name === i.writeDatasource)?.id ?? i.writeDatasource : "");
+          return x.summary();
+        }),
+      act("preview", "Show what an install would create in the selected datasource (target names, row counts, whether anything collides with existing data). Writes nothing.", {}, async () => { await x.preview(); return x.summary(); }),
+      act("install", "Install the configured sample data into the selected datasource, or refresh it when already installed (new time window; a new seed in random mode). Runs as a background job: poll get-state or status. Needs a person to confirm.", {}, async () => { await x.install(); return x.summary(); }, false),
+      act("status", "Reload and return the installs with state, progress, seed, window and the exact targets created.", {}, async () => { await x.refreshStatus(); return x.summary(); }),
+      act<{ datasource: string; forget?: boolean }>("remove", "Delete exactly the sample objects an install created in this datasource (forget: only stop tracking, for stores that cannot delete). Needs a person to confirm.", { required: ["datasource"], properties: { datasource: str(200), forget: { type: "boolean" } } },
+        async (i) => { const d = x.get().datasources.find((o) => o.id === i.datasource || o.name === i.datasource); await x.remove(d?.id ?? i.datasource, i.forget === true); return x.summary(); }, false),
+    ];
+    return { dispose() { off(); ctxD?.dispose(); disp.forEach((d) => d.dispose()); x.dispose(); } };
+  },
+});

@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { remoteBase, stateDir, tenants } from "./env.mjs";
-import { buildBinary, startServer, installExtension } from "./server.mjs";
+import { buildBinary, startServer, installExtension, installCoreExtensions } from "./server.mjs";
 import { httpLogin } from "./auth.mjs";
 
 let server, binDir;
@@ -25,6 +25,7 @@ export default async function globalSetup() {
   for (const t of tenants()) {
     const { token } = await httpLogin(server.url, "admin", t);
     await installExtension(server.url, token, "nebula.hello", ["kv"]);
+    await installCoreExtensions(server.url, token); // required core extensions (datasources): default-on, as `nebula provision` does
   }
   writeFileSync(join(stateDir, "server.json"), JSON.stringify({ url: server.url }));
   return async () => {

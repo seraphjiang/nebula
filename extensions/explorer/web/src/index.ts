@@ -8,12 +8,12 @@ const str = (maxLength: number) => ({ type: "string", minLength: 1, maxLength })
 
 export default defineExtension({
   activate(ctx) {
-    const x = createExplorer(ctx);
+    const x = createExplorer(ctx, { autoRun: true });
     let inited: Promise<void> | undefined;
     const ensure = () => (inited ??= x.init());
     const open = () => ctx.ui.navigate("/explorer");
 
-    ctx.ui.registerRoute({ path: "/explorer", mount: (props) => { inited ??= x.init(props.route.query); if (props.route.query.has("q")) void inited.then(() => x.init(props.route.query)); return mountApp(props, () => h(Explorer, { ctx, x, navigate: (p: string) => ctx.ui.navigate(p, { replace: true }) })); } });
+    ctx.ui.registerRoute({ path: "/explorer", mount: (props) => { inited ??= x.init(props.route.query); if (props.route.query.has("q")) void inited.then(() => x.init(props.route.query)); return mountApp(props, () => h(Explorer, { ctx, x, navigate: (p: string) => ctx.ui.navigate(p, { replace: true }), go: (p: string) => ctx.ui.navigate(p) })); } });
     ctx.ui.registerNav({ id: "explorer", title: "Explorer", route: "/explorer", icon: "search", order: 15 });
     ctx.ui.registerCommand({ id: "nebula.explorer.open", title: "Explorer: open", keywords: ["logs", "search", "ppl", "sql", "query"], run: open });
 

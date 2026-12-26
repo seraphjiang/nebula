@@ -1,7 +1,8 @@
 // M2e: themes, the command registry, page context for AI, automation safety, and a scripted model that drives the UI
 // only through window.nebula.commands and window.nebula.page.
 import { test, expect } from "../harness/fixtures.mjs";
-import { startServer } from "../harness/server.mjs";
+import { startServer, installCoreExtensions } from "../harness/server.mjs";
+import { httpLogin } from "../harness/auth.mjs";
 import { describe, runCommand, runWithPerson, runAgent, openOn } from "../harness/agent.mjs";
 import { writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,6 +10,7 @@ import { join } from "node:path";
 
 test.use({ allowedErrors: { any: [/\b404\b/, /\b403\b/] } });
 const ready = async (page, path = "/") => { await page.goto(path); await page.waitForSelector("html[data-ready]"); await page.locator(".nb-route-loading").waitFor({ state: "detached" }); };
+const CREATE = "ext.nebula.datasources.create", DELETE = "ext.nebula.datasources.delete";
 const ids = (ctx) => ctx.commands.map((c) => c.id);
 
 test.describe("page context", () => {
@@ -208,9 +210,11 @@ test.describe("a scripted model completes tasks through commands only", () => {
     const page = await asRole("admin", "acme");
     await ready(page);
     const name = "Demo " + Math.random().toString(36).slice(2, 6);
+    // creating is confirmed by a person (extension actions are never safe), so it happens outside the model's loop
+    const made = await runWithPerson(page, CREATE, { name, type: "static", config: {} });
+    expect(made.ok, JSON.stringify(made)).toBe(true);
     const out = await runAgent(page, (ctx, m) => {
-      if (!m.results["datasource.create"]) return { command: "datasource.create", input: { name, type: "static", config: {} } };
-      const ds = m.results["datasource.create"];
+      const ds = made.result;
       if (!m.results["datasource.select"]) return { command: "datasource.select", input: { id: ds.id } };
       if (!m.results["datasource.query"]) return { command: "datasource.query", input: { id: ds.id, query: { mode: "generate", rows: 5 }, maxRows: 5 } };
       return { done: true, answer: { selected: ctx.selected.datasource, id: ds.id, frame: m.results["datasource.query"].frames[0] } };
@@ -218,7 +222,7 @@ test.describe("a scripted model completes tasks through commands only", () => {
     expect(out.answer.selected).toBe(out.answer.id);
     expect(out.answer.frame.values[0]).toHaveLength(5);
     // clean up through the destructive command: a person has to agree in the shell's dialog
-    expect((await runWithPerson(page, "datasource.delete", { id: out.answer.id })).ok).toBe(true);
+    expect((await runWithPerson(page, DELETE, { id: out.answer.id })).ok).toBe(true);
   });
 
   test("browser-MCP style loop: only describe() and the accessibility tree, picking commands", async ({ asRole }) => {
@@ -243,12 +247,13 @@ test.describe("negative: permissions, confirmation, isolation and the switch", (
     const ctx = await describe(page);
     expect(ids(ctx)).toContain("extension.list");
     expect(ids(ctx)).not.toEqual(expect.arrayContaining(["extension.install"]));
-    expect(ids(ctx)).not.toContain("datasource.create");
+    expect(ids(ctx)).not.toContain(CREATE); // the Data sources extension offers its commands to administrators only
     const all = await page.evaluate(() => window.nebula.commands.listAll().filter((c) => !c.allowed).map((c) => c.id));
-    expect(all).toEqual(expect.arrayContaining(["extension.install", "extension.uninstall", "datasource.create"]));
-    for (const [id, input] of [["extension.install", { id: "nebula.hello" }], ["extension.uninstall", { id: "nebula.hello" }], ["datasource.create", { name: "x", type: "static" }]]) {
+    expect(all).toEqual(expect.arrayContaining(["extension.install", "extension.uninstall"]));
+    for (const [id, input] of [["extension.install", { id: "nebula.hello" }], ["extension.uninstall", { id: "nebula.hello" }]]) {
       expect(await runCommand(page, id, input, { confirm: true })).toMatchObject({ ok: false, code: "forbidden" });
     }
+    expect(await runCommand(page, CREATE, { name: "x", type: "static" }, { confirm: true })).toMatchObject({ ok: false, code: "unknown_command" });
     // and a model that picks a command the page did not offer is stopped by the loop itself
     await expect(runAgent(page, () => ({ command: "extension.install", input: { id: "nebula.hello" } }))).rejects.toThrow(/did not offer/);
   });
@@ -292,7 +297,7 @@ test.describe("negative: permissions, confirmation, isolation and the switch", (
   test("cross-tenant: another tenant's admin sees none of this tenant's data sources and cannot select one", async ({ asRole }) => {
     const a = await asRole("admin", "acme");
     await ready(a);
-    const made = await runCommand(a, "datasource.create", { name: "acme-only", type: "static", config: {} });
+    const made = await runWithPerson(a, CREATE, { name: "acme-only", type: "static", config: {} });
     expect(made.ok).toBe(true);
     const b = await asRole("admin", "globex");
     await ready(b);
@@ -302,16 +307,18 @@ test.describe("negative: permissions, confirmation, isolation and the switch", (
     expect(sel.ok).toBe(false);
     expect((await describe(b)).selected.datasource).toBeNull();
     expect((await runCommand(b, "datasource.query", { id: made.result.id, query: { mode: "echo", text: "x" } })).ok).toBe(false);
-    await runWithPerson(a, "datasource.delete", { id: made.result.id });
+    await runWithPerson(a, DELETE, { id: made.result.id });
   });
 
   test("with the test-mode flag ui.automation.auto_confirm, confirm:true pre-approves (headless runs); without it nothing does", async ({ browser }) => {
     const srv = await startServer({ env: { NEBULA_UI_AUTOCONFIRM: "1" } });
     try {
+      await installCoreExtensions(srv.url, (await httpLogin(srv.url, "admin", "acme")).token);
       const { page, context } = await openOn(browser, srv.url);
       expect(await page.evaluate(() => window.nebula.page.describe().automation.enabled)).toBe(true);
-      const made = await runCommand(page, "datasource.create", { name: "tmp", type: "static", config: {} });
-      expect((await runCommand(page, "datasource.delete", { id: made.result.id }, { confirm: true })).ok).toBe(true);
+      const made = await runCommand(page, CREATE, { name: "tmp", type: "static", config: {} }, { confirm: true });
+      expect(made.ok, JSON.stringify(made)).toBe(true);
+      expect((await runCommand(page, DELETE, { id: made.result.id }, { confirm: true })).ok).toBe(true);
       await context.close();
     } finally { await srv.stop(); }
   });

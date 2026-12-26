@@ -1,20 +1,17 @@
-// Admin > Data sources: list, add, test, edit, delete and set the default, many per type. The add/edit form is generated from the
-// type's configSchema and credentialSchema (GET /v1/datasource-types). Every change goes through the command registry
-// (datasource.create, .update, .setDefault, .test, .delete), so a click and a scripted call take the same path.
-// Secret fields are write-only: they sit in a data-nebula-redact container, are never prefilled and never leave the form.
+// Settings > Data sources (extension nebula.datasources): list, add, test, edit, delete and set the default, many per type. The add/edit form
+// is generated from the type's configSchema and credentialSchema (GET /v1/datasource-types). Every change goes through ./service, the
+// same functions the extension's commands use. Secret fields are write-only: they sit in a data-nebula-redact container, are never
+// prefilled and never leave the form.
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { Badge, Button, Dialog, EmptyState, Input, PageHeader, Select, Switch, Table, ToastProvider, useToast } from "@nebula/ui";
+import type { ComponentChildren } from "preact";
 import { describeError, type Api } from "./api";
 import { Alert, Confirm, Loading, useAsync } from "./kit";
-import { getCommands } from "../automation/instance";
-import { registerViewCommands } from "./commands";
+import { createService, type Ds, type DsType, type Service } from "./service";
 import { takePrefill, type Prefill } from "./prefill";
 import { buildSecrets, buildValue, conditionalRequired, fieldsOf, initialValues, type Field, type Values } from "./schemaform";
 
-export interface DsType { id: string; label: string; source?: string; configSchema: unknown; credentialSchema: unknown; queryLanguages?: string[]; capabilities?: string[]; testConnection?: boolean; datasourceCount?: number; defaultDatasourceId?: string }
-export interface Ds { id: string; name: string; type: string; default?: boolean; config?: Record<string, unknown>; queryLanguages?: string[] }
 
-const run = <T,>(id: string, input?: unknown) => getCommands().ui(id, input) as Promise<T>;
 const cfgSummary = (c: Record<string, unknown> | undefined) => {
   const v = c?.baseUrl ?? c?.url ?? c?.endpoint ?? c?.region ?? c?.bucket;
   return typeof v === "string" ? v : "";
@@ -45,7 +42,7 @@ function FieldInput(p: { f: Field; value: string | boolean; required: boolean; e
     autocomplete={p.secret ? "new-password" : "off"} placeholder={p.placeholder} value={String(p.value)} onInput={(e) => p.onChange((e.target as HTMLInputElement).value)} />;
 }
 
-function DatasourceDialog(p: { types: DsType[]; edit?: Ds; prefill?: Prefill; onClose(): void; onDone(msg: string): void }) {
+function DatasourceDialog(p: { svc: Service; types: DsType[]; edit?: Ds; prefill?: Prefill; onClose(): void; onDone(msg: string): void }) {
   const editing = !!p.edit;
   const [typeId, setTypeId] = useState(p.edit?.type ?? (p.prefill && p.types.some((t) => t.id === p.prefill!.type) ? p.prefill.type : p.types[0]?.id) ?? "");
   const type = p.types.find((t) => t.id === typeId);
@@ -89,10 +86,10 @@ function DatasourceDialog(p: { types: DsType[]; edit?: Ds; prefill?: Prefill; on
     try {
       const hasSecrets = Object.keys(s.secrets).length > 0;
       if (editing) {
-        await run("datasource.update", { id: p.edit!.id, name: name.trim(), config: c.value, ...(hasSecrets ? { secrets: s.secrets } : {}), ...(makeDefault ? { default: true } : {}) });
+        await p.svc.update(p.edit!.id, { name: name.trim(), config: c.value, ...(hasSecrets ? { secrets: s.secrets } : {}), ...(makeDefault ? { default: true } : {}) });
         p.onDone(`${name.trim()} saved.`);
       } else {
-        await run("datasource.create", { name: name.trim(), type: typeId, config: c.value, ...(hasSecrets ? { secrets: s.secrets } : {}), ...(makeDefault ? { default: true } : {}) });
+        await p.svc.create({ name: name.trim(), type: typeId, config: c.value, ...(hasSecrets ? { secrets: s.secrets } : {}), ...(makeDefault ? { default: true } : {}) });
         p.onDone(`${name.trim()} added.`);
       }
     } catch (e) { setFailure(describeError(e)); } finally { setBusy(false); }
@@ -144,7 +141,7 @@ function DatasourceDialog(p: { types: DsType[]; edit?: Ds; prefill?: Prefill; on
 }
 
 function Datasources(p: { api: Api }) {
-  useMemo(() => registerViewCommands(getCommands(), p.api), [p.api]); // no-op when the shell already registered them for this api
+  const svc = useMemo(() => createService(p.api), [p.api]);
   const { toast } = useToast();
   const types = useAsync(() => p.api.get<{ items: DsType[] }>("/v1/datasource-types").then((r) => r.items), []);
   const list = useAsync(async () => {
@@ -171,17 +168,17 @@ function Datasources(p: { api: Api }) {
 
   const test = async (d: Ds) => {
     setTesting(d.id);
-    try { const r = await run<{ ok: boolean; message?: string }>("datasource.test", { id: d.id }); setResults((x) => ({ ...x, [d.id]: { ok: r.ok, message: r.message ?? (r.ok ? "Connected." : "Failed.") } })); }
+    try { const r = await svc.test(d.id); setResults((x) => ({ ...x, [d.id]: { ok: r.ok, message: r.message ?? (r.ok ? "Connected." : "Failed.") } })); }
     catch (e) { setResults((x) => ({ ...x, [d.id]: { ok: false, message: describeError(e) } })); }
     finally { setTesting(undefined); }
   };
   const makeDefault = async (d: Ds) => {
-    try { await run("datasource.setDefault", { id: d.id }); toast({ title: `${d.name} is now the default ${typeOf(d.type)?.label ?? d.type}`, variant: "success" }); reload(); }
+    try { await svc.setDefault(d.id); toast({ title: `${d.name} is now the default ${typeOf(d.type)?.label ?? d.type}`, variant: "success" }); reload(); }
     catch (e) { toast({ title: "Could not change the default", description: describeError(e), variant: "error" }); }
   };
   const remove = async (d: Ds) => {
     setDelBusy(true); setDelErr(undefined);
-    try { await run("datasource.delete", { id: d.id }); setDlg(null); toast({ title: `${d.name} deleted`, variant: "success" }); reload(); }
+    try { await svc.remove(d.id); setDlg(null); toast({ title: `${d.name} deleted`, variant: "success" }); reload(); }
     catch (e) { setDelErr(describeError(e)); } finally { setDelBusy(false); }
   };
 
@@ -190,14 +187,14 @@ function Datasources(p: { api: Api }) {
   return (
     <div class="nbv" data-view="datasources">
       <PageHeader title="Data sources" description="Where Nebula reads logs, metrics and traces from. Add several of a type; one per type is the default."
-        actions={<Button data-testid="ds-add" data-nebula-command="datasource.create" disabled={!types.data?.length} onClick={() => setDlg({ kind: "add" })}>Add data source</Button>} />
+        actions={<Button data-testid="ds-add" disabled={!types.data?.length} onClick={() => setDlg({ kind: "add" })}>Add data source</Button>} />
       {(list.error || types.error) && <Alert>{list.error ?? types.error}</Alert>}
       {!ready && !list.error && !types.error ? <Loading /> : rows.length === 0 && !list.error ? (
         <EmptyState icon="layers" title="No data sources yet" description="Add OpenSearch, Prometheus, ClickHouse or any type an extension provides, then query it from Explorer."
           actions={<Button onClick={() => setDlg({ kind: "add" })} disabled={!types.data?.length}>Add data source</Button>} />
       ) : rows.length > 0 && (
         <div class="nbv-wrap"><Table caption="Data sources">
-          <thead><tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Languages</th><th scope="col">Connection</th><th scope="col">Actions</th></tr></thead>
+          <thead><tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Languages and capabilities</th><th scope="col">Connection</th><th scope="col">Health</th><th scope="col">Actions</th></tr></thead>
           <tbody>
             {rows.map((d) => {
               const r = results[d.id];
@@ -205,8 +202,11 @@ function Datasources(p: { api: Api }) {
                 <tr key={d.id} data-ds={d.id} data-testid={`ds-row-${d.name}`}>
                   <td><span class="nbv-title">{d.name}</span> {d.default && <Badge tone="primary">Default</Badge>}<span class="nbv-sub nbv-mono">{d.id}</span></td>
                   <td>{typeOf(d.type)?.label ?? d.type}</td>
-                  <td>{(d.queryLanguages ?? typeOf(d.type)?.queryLanguages ?? []).map((l) => <Badge key={l}>{l}</Badge>)}</td>
-                  <td><span class="nbv-mono">{cfgSummary(d.config)}</span>{r && <span class="nbv-sub" role="status" data-testid={`ds-test-result-${d.name}`}><Badge tone={r.ok ? "success" : "danger"} dot>{r.ok ? "OK" : "Failed"}</Badge> {r.message}</span>}</td>
+                  <td><div class="nbv-actions">{(d.queryLanguages ?? typeOf(d.type)?.queryLanguages ?? []).map((l) => <Badge key={"l" + l}>{l}</Badge>)}
+                    {(d.capabilities ?? typeOf(d.type)?.capabilities ?? []).filter((c) => c !== "query" && c !== "test").map((c) => <Badge key={"c" + c} tone="info">{c}</Badge>)}</div></td>
+                  <td><span class="nbv-mono">{cfgSummary(d.config)}</span></td>
+                  <td data-testid={`ds-health-${d.name}`}>{r ? <span role="status" data-testid={`ds-test-result-${d.name}`}><Badge tone={r.ok ? "success" : "danger"} dot>{r.ok ? "Healthy" : "Failing"}</Badge><span class="nbv-sub">{r.message}</span></span>
+                    : <Badge>{typeOf(d.type)?.testConnection === false ? "No test available" : "Not tested"}</Badge>}</td>
                   <td><div class="nbv-actions">
                     <Button size="sm" variant="outline" data-testid={`ds-test-${d.name}`} aria-label={`Test ${d.name}`} loading={testing === d.id} onClick={() => test(d)}>Test</Button>
                     <Button size="sm" variant="outline" data-testid={`ds-edit-${d.name}`} aria-label={`Edit ${d.name}`} onClick={() => setDlg({ kind: "edit", ds: d })}>Edit</Button>
@@ -219,8 +219,8 @@ function Datasources(p: { api: Api }) {
           </tbody>
         </Table></div>
       )}
-      {dlg?.kind === "add" && types.data && <DatasourceDialog types={types.data} prefill={prefill ?? undefined} onClose={() => setDlg(null)} onDone={(m) => { setDlg(null); toast({ title: m, variant: "success" }); reload(); }} />}
-      {dlg?.kind === "edit" && types.data && <DatasourceDialog types={types.data} edit={dlg.ds} onClose={() => setDlg(null)} onDone={(m) => { setDlg(null); toast({ title: m, variant: "success" }); setResults((x) => { const { [dlg.ds.id]: _, ...rest } = x; return rest; }); reload(); }} />}
+      {dlg?.kind === "add" && types.data && <DatasourceDialog svc={svc} types={types.data} prefill={prefill ?? undefined} onClose={() => setDlg(null)} onDone={(m) => { setDlg(null); toast({ title: m, variant: "success" }); reload(); }} />}
+      {dlg?.kind === "edit" && types.data && <DatasourceDialog svc={svc} types={types.data} edit={dlg.ds} onClose={() => setDlg(null)} onDone={(m) => { setDlg(null); toast({ title: m, variant: "success" }); setResults((x) => { const { [dlg.ds.id]: _, ...rest } = x; return rest; }); reload(); }} />}
       {dlg?.kind === "delete" && (
         <Dialog open onClose={() => setDlg(null)} title={`Delete ${dlg.ds.name}?`}
           description={`Dashboards and saved queries that use it stop working.${dlg.ds.default ? " It is the default of its type: the oldest remaining one takes over." : ""}`}
@@ -232,6 +232,12 @@ function Datasources(p: { api: Api }) {
   );
 }
 
-export function AdminDatasources(p: { api: Api }) {
+export function DatasourcesPage(p: { api: Api }) {
   return <ToastProvider><Datasources {...p} /></ToastProvider>;
+}
+
+/** The page is for administrators: the server decides every request, the client only shows a notice. */
+export function AdminGate(p: { admin: boolean; children?: ComponentChildren }) {
+  if (!p.admin) return <p role="alert" data-testid="admin-only" class="ds-missing">This page is for administrators.</p>;
+  return <>{p.children}</>;
 }

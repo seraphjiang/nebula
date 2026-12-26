@@ -53,6 +53,16 @@ var templatePlaceholders = map[string]any{
 	"query.guard.max_concurrent":         8,
 	"query.guard.tenant_cost_per_minute": 6000,
 	"query.guard.max_query_cost":         1000,
+	"agent.call_timeout":                 "5m",
+	"identity.token_max_ttl":             "2160h",
+	"identity.external_token_ttl":        "24h",
+	"agent.retries":                      2,
+	"agent.key_secret":                   "agent/provider-key",
+	"agent.base_url_allow_hosts":         []string{"<model-endpoint-host>"},
+	"agent.guard.calls_per_minute":       120,
+	"agent.guard.token_calls_per_minute": 60,
+	"agent.guard.cost_per_minute":        2000,
+	"agent.guard.max_concurrent":         8,
 	"agent.max_steps":                    8,
 	"agent.max_tokens":                   2048,
 	"agent.session_budget":               200000,
@@ -140,6 +150,9 @@ func templateValue(k *config.Key) any {
 	case config.JSON:
 		return json.RawMessage(`null`)
 	case config.Duration:
+		if d, ok := k.Default.(time.Duration); ok && k.Min != nil && *k.Min > 0 { // a bounded key must stay valid when the line is enabled
+			return d.String()
+		}
 		return time.Duration(0).String()
 	}
 	return ""

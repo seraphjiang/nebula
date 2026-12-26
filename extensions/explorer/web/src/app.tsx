@@ -203,7 +203,7 @@ function QueryBar({ x, st }: { x: Explorer; st: State }) {
   );
 }
 
-export function Explorer({ ctx, x, navigate }: { ctx: ExtensionContext; x: Explorer; navigate: (p: string) => void }) {
+export function Explorer({ ctx, x, navigate, go }: { ctx: ExtensionContext; x: Explorer; navigate: (p: string) => void; go?: (p: string) => void }) {
   const st = useStore(x);
   const [name, setName] = useState("");
   const [copied, setCopied] = useState("");
@@ -217,7 +217,7 @@ export function Explorer({ ctx, x, navigate }: { ctx: ExtensionContext; x: Explo
   if (st.loading) return <div class="ex" role="status" aria-label="Loading"><Skeleton lines={4} /></div>;
   if (st.setupError) return <div class="ex"><Alert tone="danger" title="Explorer could not start">{st.setupError}</Alert></div>;
   if (!st.datasources.length) {
-    return <div class="ex"><h1 class="ex-h">Explorer</h1><EmptyState icon="inbox" title="No data source to explore" description="Explorer needs an OpenSearch or ClickHouse datasource (PPL or SQL). An administrator can add one under Admin: Data sources." /></div>;
+    return <div class="ex"><h1 class="ex-h">Explorer</h1><EmptyState icon="inbox" title="No data source to explore" description="Explorer needs an OpenSearch or ClickHouse datasource (PPL or SQL). An administrator can add one under Settings, Data sources." actions={<Button data-testid="no-datasource-link" onClick={() => (go ?? navigate)("/settings/datasources")}>Open Data sources</Button>} /></div>;
   }
   return (
     <div class="ex" data-testid="explorer">

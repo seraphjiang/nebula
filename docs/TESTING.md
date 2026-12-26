@@ -40,7 +40,9 @@ Total: about 1050 tests. Only the dev stack ones need containers: the 6 Go and 3
 
 ## Vanilla Nebula (`tests/vanilla/`)
 
-The vanilla suite proves the platform stands alone: the server starts with an empty extension directory and nothing installed. It uses the same harness as `tests/ui` (fixtures, roles, error gate, axe) with its own config (`tests/vanilla/playwright.config.mjs`) and global setup. When the extension bootstrap list exists (X17.2) the setup must leave it empty.
+The vanilla suite proves the platform stands alone: the server starts with an empty extension directory and nothing installed. It uses the same harness as `tests/ui` (fixtures, roles, error gate, axe) with its own config (`tests/vanilla/playwright.config.mjs`) and global setup. When the extension bootstrap list exists (X17.2) the setup must leave it empty. With nothing installed, the Data sources entry is gone and `/admin/datasources` shows "Install the Datasources extension" (tests/vanilla/boot.spec.mjs); the full page is tested in `tests/ui/datasources.spec.mjs`.
+
+The `tests/ui` harness (`tests/harness/server.mjs`) is the opposite: `startServer` always puts the required core extensions (manifest `coreExtension: true`) into the registry and `installCoreExtensions(url, adminToken)` installs them default-on for a tenant, as `nebula provision` does on a deployment; the global setup does it for every test tenant, specs that start their own server call it themselves.
 
 | File | What it proves |
 |---|---|
