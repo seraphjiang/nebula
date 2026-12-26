@@ -631,6 +631,7 @@ func (s *Server) serveExtAsset(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, r, apierr.NotFound("no such extension asset", ""))
 		return
 	}
-	// A version's files are revalidated (the same version can be republished in development); hashed chunks are immutable.
-	serveAssetBytes(w, r, rest, data, true, false, false)
+	// An extension's files are always revalidated (the same version can be republished, and a tenant-uploaded extension may name a file
+	// like a hashed shell chunk): never mark them immutable (reviewer R13-02).
+	serveAssetBytes(w, r, rest, data, true, false, true)
 }
