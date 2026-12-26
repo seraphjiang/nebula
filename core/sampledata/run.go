@@ -2,6 +2,8 @@ package sampledata
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"time"
@@ -22,8 +24,18 @@ var Presets = []Preset{
 	{ID: "medium", Label: "Medium (24 hours, about 3000 traces)", Window: 24 * time.Hour, WindowHours: 24, Traces: 3000},
 }
 
-// SampleSeed is the generator seed of sample installs (the dev seeder uses the same).
+// SampleSeed is the seed of deterministic installs (the dev seeder uses the same).
 const SampleSeed = 42
+
+// Modes of the generator.
+const (
+	Deterministic = "deterministic" // fixed seed: the same documents, ids and values on every run
+	Random        = "random"        // a new random seed per install or refresh, reported so it can be replayed
+)
+
+// anchor is the fixed end of the window the generator builds before the data is shifted to now. Generating at a
+// fixed anchor and shifting is what makes two runs identical apart from the time base.
+var anchor = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 
 // PresetByID finds a preset.
 func PresetByID(id string) (Preset, bool) {
@@ -40,21 +52,62 @@ type Spec struct {
 	Signals []Signal
 	Options map[string]string
 	Preset  string
+	// Mode is Deterministic (default) or Random. Seed pins the seed: in deterministic mode it replaces the fixed
+	// default, in random mode it replays an earlier run. Zero means: default seed (deterministic) or a fresh one
+	// (random).
+	Mode string
+	Seed int64
 	// Now is the end of the time window; the data is relative to it. Refresh with a later Now moves the window.
 	Now time.Time
 }
 
-// Build generates the dataset of a spec.
+// Resolved fills in the mode and the seed, drawing a fresh seed in random mode. Call it once and keep the result,
+// so the seed that is reported is the seed that was used.
+func (sp Spec) Resolved() (Spec, error) {
+	switch sp.Mode {
+	case "":
+		sp.Mode = Deterministic
+	case Deterministic, Random:
+	default:
+		return sp, fmt.Errorf("unknown mode %q (use deterministic or random)", sp.Mode)
+	}
+	if sp.Seed < 0 {
+		return sp, errors.New("seed must not be negative")
+	}
+	if sp.Seed == 0 {
+		if sp.Mode == Random {
+			var b [8]byte
+			if _, err := rand.Read(b[:]); err != nil {
+				return sp, err
+			}
+			sp.Seed = int64(binary.BigEndian.Uint64(b[:]) >> 2) // positive, fits a JSON number exactly enough for display
+			if sp.Seed == 0 {
+				sp.Seed = 1
+			}
+		} else {
+			sp.Seed = SampleSeed
+		}
+	}
+	if sp.Now.IsZero() {
+		sp.Now = time.Now()
+	}
+	return sp, nil
+}
+
+// Build generates the dataset of a spec: at the fixed anchor with the resolved seed, then shifted so that the
+// window ends at Now (rounded down to the 30 second grid). The same preset and seed always give the same records.
 func (sp Spec) Build() (*Dataset, Preset, error) {
 	p, ok := PresetByID(sp.Preset)
 	if !ok {
 		return nil, p, fmt.Errorf("unknown size preset %q (use small or medium)", sp.Preset)
 	}
-	now := sp.Now
-	if now.IsZero() {
-		now = time.Now()
+	r, err := sp.Resolved()
+	if err != nil {
+		return nil, p, err
 	}
-	return Generate(now, p.Window, p.Traces, SampleSeed), p, nil
+	d := Generate(anchor, p.Window, p.Traces, r.Seed)
+	d.Shift(r.Now.UTC().Truncate(gridStep).Sub(anchor))
+	return d, p, nil
 }
 
 // PlannedTarget is one target of a plan.
@@ -69,6 +122,8 @@ type PlannedTarget struct {
 // Plan is what an install would do.
 type Plan struct {
 	Kind     string          `json:"kind"`
+	Mode     string          `json:"mode"`
+	Seed     int64           `json:"seed"`
 	Preset   string          `json:"preset"`
 	From     time.Time       `json:"from"`
 	To       time.Time       `json:"to"`
@@ -105,6 +160,10 @@ func Effective(s Sink, want []Signal) (use []Signal, skipped []Signal) {
 
 // BuildPlan inspects the store and says what Install would do. It writes nothing.
 func BuildPlan(ctx context.Context, s Sink, sp Spec) (*Plan, error) {
+	sp, err := sp.Resolved()
+	if err != nil {
+		return nil, err
+	}
 	d, p, err := sp.Build()
 	if err != nil {
 		return nil, err
@@ -117,7 +176,7 @@ func BuildPlan(ctx context.Context, s Sink, sp Spec) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	pl := &Plan{Kind: s.Kind(), Preset: p.ID, From: d.From, To: d.To}
+	pl := &Plan{Kind: s.Kind(), Mode: sp.Mode, Seed: sp.Seed, Preset: p.ID, From: d.From, To: d.To}
 	for _, g := range skipped {
 		pl.Warnings = append(pl.Warnings, fmt.Sprintf("%s cannot be stored in %s and is skipped", g, s.Kind()))
 	}
@@ -183,6 +242,8 @@ type Progress struct {
 
 // Result of a run.
 type Result struct {
+	Mode    string          `json:"mode"`
+	Seed    int64           `json:"seed"`
 	Targets []PlannedTarget `json:"targets"`
 	From    time.Time       `json:"from"`
 	To      time.Time       `json:"to"`
@@ -196,6 +257,10 @@ const chunk = 2000
 func Run(ctx context.Context, s Sink, sp Spec, on func(Progress)) (*Result, error) {
 	if on == nil {
 		on = func(Progress) {}
+	}
+	sp, err := sp.Resolved()
+	if err != nil {
+		return nil, err
 	}
 	d, _, err := sp.Build()
 	if err != nil {
@@ -219,7 +284,7 @@ func Run(ctx context.Context, s Sink, sp Spec, on func(Progress)) (*Result, erro
 			return nil, fmt.Errorf("%w: %s", ErrCollision, t.Name)
 		}
 	}
-	res := &Result{From: d.From, To: d.To}
+	res := &Result{From: d.From, To: d.To, Mode: sp.Mode, Seed: sp.Seed}
 	var total int64
 	for _, t := range ts {
 		pt := PlannedTarget{Target: t, Rows: RowsFor(d, s.Kind(), t)}

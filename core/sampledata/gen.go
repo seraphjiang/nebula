@@ -326,3 +326,22 @@ func ones(n int) []float64 {
 	}
 	return v
 }
+
+// Shift moves every timestamp of the dataset by delta. Keep delta a multiple of the 30 second grid so metric
+// samples stay on it. Nothing else changes: ids, values and relations are identical.
+func (d *Dataset) Shift(delta time.Duration) {
+	d.From, d.To = d.From.Add(delta), d.To.Add(delta)
+	for i := range d.Spans {
+		d.Spans[i].Start = d.Spans[i].Start.Add(delta)
+	}
+	for i := range d.Logs {
+		d.Logs[i].Time = d.Logs[i].Time.Add(delta)
+	}
+	for i := range d.Metrics {
+		ts := make([]int64, len(d.Metrics[i].TS))
+		for j, t := range d.Metrics[i].TS {
+			ts[j] = t + delta.Milliseconds()
+		}
+		d.Metrics[i].TS = ts
+	}
+}

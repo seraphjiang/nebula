@@ -3,7 +3,10 @@ package sampledata
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -243,5 +246,82 @@ func TestSpecBuildIsRelativeToNow(t *testing.T) {
 	}
 	if _, _, err := (Spec{Preset: "huge"}).Build(); err == nil {
 		t.Fatal("unknown preset accepted")
+	}
+}
+
+func dump(t *testing.T, d *Dataset) []byte {
+	var b bytes.Buffer
+	for i, l := range d.Logs {
+		j, _ := json.Marshal(OSLogDoc(l, true))
+		fmt.Fprintf(&b, "l%d %s\n", i, j)
+	}
+	for _, s := range d.Spans {
+		j, _ := json.Marshal(OSSpanDoc(s, true))
+		fmt.Fprintf(&b, "%s %s\n", s.SpanID, j)
+	}
+	for i, m := range d.Metrics {
+		OSMetricDocs(m, i, true, func(id string, doc map[string]any) error {
+			j, _ := json.Marshal(doc)
+			fmt.Fprintf(&b, "%s %s\n", id, j)
+			return nil
+		})
+	}
+	return b.Bytes()
+}
+
+func TestDeterministicModeIsByteIdenticalApartFromTheTimeBase(t *testing.T) {
+	a := spec(AllSignals...)
+	b := spec(AllSignals...)
+	da, _, _ := a.Build()
+	db, _, _ := b.Build()
+	if !bytes.Equal(dump(t, da), dump(t, db)) {
+		t.Fatal("two runs with the same time base must be byte identical")
+	}
+	later := spec(AllSignals...)
+	later.Now = later.Now.Add(26*time.Hour + 90*time.Second)
+	dl, _, _ := later.Build()
+	delta := dl.To.Sub(da.To)
+	if delta != 26*time.Hour+90*time.Second {
+		t.Fatalf("shift %v", delta)
+	}
+	dl.Shift(-delta)
+	if !reflect.DeepEqual(da, dl) {
+		t.Fatal("after undoing the shift the data must be identical: only the time base may differ")
+	}
+	r, _ := a.Resolved()
+	if r.Mode != Deterministic || r.Seed != SampleSeed {
+		t.Fatalf("defaults: %+v", r)
+	}
+}
+
+func TestRandomModeDiffersButReplaysFromTheSeed(t *testing.T) {
+	s1, s2 := spec(AllSignals...), spec(AllSignals...)
+	s1.Mode, s2.Mode = Random, Random
+	r1, _ := s1.Resolved()
+	r2, _ := s2.Resolved()
+	if r1.Seed == r2.Seed || r1.Seed <= 0 {
+		t.Fatalf("random seeds must differ: %d %d", r1.Seed, r2.Seed)
+	}
+	d1, _, _ := r1.Build()
+	d2, _, _ := r2.Build()
+	if bytes.Equal(dump(t, d1), dump(t, d2)) {
+		t.Fatal("random runs must produce different data")
+	}
+	replay := spec(AllSignals...)
+	replay.Mode, replay.Seed = Random, r1.Seed
+	d3, _, _ := replay.Build()
+	if !bytes.Equal(dump(t, d1), dump(t, d3)) {
+		t.Fatal("the reported seed must reproduce the run")
+	}
+	// a pinned seed in deterministic mode is honoured too, and differs from the default data
+	pin := spec(AllSignals...)
+	pin.Seed = 7
+	d4, _, _ := pin.Build()
+	d0, _, _ := spec(AllSignals...).Build()
+	if bytes.Equal(dump(t, d4), dump(t, d0)) {
+		t.Fatal("seed ignored")
+	}
+	if _, err := (Spec{Mode: "chaos"}).Resolved(); err == nil {
+		t.Fatal("unknown mode accepted")
 	}
 }
