@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -69,8 +70,8 @@ func ValidBaseURLShape(raw string) error { _, err := parseBaseURL(raw); return e
 var vendorHosts = map[string]string{"anthropic": "api.anthropic.com", "openai": "api.openai.com"}
 
 // CheckBaseURL validates a provider base URL. An empty URL means the vendor default. Otherwise the host (or
-// host:port) must be on the operator allowlist or be the vendor's own host; http is accepted only for hosts the
-// operator listed explicitly. Credentials, query strings and fragments in the URL are refused. The network
+// host:port) must be on the operator allowlist or be the vendor's own host; an entry without a port allows the default port of the URL's scheme only, one with a port exactly that port;
+// http is accepted only for loopback hosts the operator listed. Credentials, query strings and fragments in the URL are refused. The network
 // destination is checked again at dial time by the netguard policy (SSRF).
 func CheckBaseURL(provider, raw string, allow []string) error {
 	u, err := parseBaseURL(raw)
@@ -81,13 +82,29 @@ func CheckBaseURL(provider, raw string, allow []string) error {
 	if h := vendorHosts[provider]; h != "" && host == h && u.Scheme == "https" {
 		return nil
 	}
+	if u.Scheme == "http" && !isLoopbackHost(u.Hostname()) {
+		return errors.New("base URL must use https unless it points at the loopback interface (a key would cross the network in clear text)")
+	}
+	port := u.Port()
+	if port == "" {
+		port = map[string]string{"https": "443", "http": "80"}[u.Scheme]
+	}
+	name := strings.ToLower(u.Hostname())
 	for _, a := range allow {
 		a = strings.ToLower(strings.TrimSpace(a))
-		if a != "" && (a == host || a == strings.ToLower(u.Hostname())) {
+		if a == "" {
+			continue
+		}
+		// An entry with a port matches exactly that port; an entry without one matches the scheme's default port only.
+		if ah, ap, err := net.SplitHostPort(a); err == nil {
+			if ah == name && ap == port {
+				return nil
+			}
+		} else if strings.Trim(a, "[]") == name && port == map[string]string{"https": "443", "http": "80"}[u.Scheme] {
 			return nil
 		}
 	}
-	return errors.New("base URL host " + u.Hostname() + " is not on the operator allowlist (agent.base_url_allow_hosts)")
+	return errors.New("base URL host " + u.Hostname() + " is not on the operator allowlist (agent.base_url_allow_hosts), or its port is not the listed one")
 }
 
 // Resolver builds the Provider for the calling tenant from its effective configuration, caching adapters until

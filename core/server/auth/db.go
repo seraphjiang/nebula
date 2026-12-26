@@ -94,4 +94,6 @@ CREATE TABLE oauth_codes (
 `, `
 ALTER TABLE tokens ADD COLUMN last_used_at INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE tokens ADD COLUMN replaced_by TEXT NOT NULL DEFAULT '';
+`, `
+ALTER TABLE users ADD COLUMN ext_seen_at INTEGER NOT NULL DEFAULT 0;
 `}

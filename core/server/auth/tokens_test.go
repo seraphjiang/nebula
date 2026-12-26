@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"nebula.dev/nebula/core/server/audit"
+	"nebula.dev/nebula/core/server/tenant"
 )
 
 type recAudit struct {
@@ -309,4 +310,90 @@ func TestTokenOverMCP(t *testing.T) {
 	if x := e.do("POST", "/mcp", map[string]any{"jsonrpc": "2.0", "id": 3, "method": "tools/list"}, withBearer(tok)); x.Status != 401 {
 		t.Errorf("revoked token on /mcp: %d", x.Status)
 	}
+}
+
+// R23-01: tokens of identity-provider users cannot outlive the provider's vouching. They are short lived, and stop
+// working when the provider has not confirmed the owner within the window (deprovisioned upstream).
+func TestExternalOwnerTokensFollowTheIdentityProvider(t *testing.T) {
+	e, _, _ := tokenEnv(t, func(c *Config) { c.ExternalTokenTTL = 2 * time.Hour })
+	ctx := t.Context()
+	admin := e.adminSession()
+	e.s.db.Exec(`INSERT INTO users(tenant_id,id,username,pw_hash,roles,groups,ext_issuer,ext_sub,created_at,ext_seen_at) VALUES('acme','u_ext','alice','','["editor"]','[]','https://idp.example','sub-1',?,?)`, e.clk.Now().Unix(), e.clk.Now().Unix())
+	eff, err := e.s.effective(ctx, &User{Roles: []string{"editor"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := eff
+	p.TenantID, p.UserID = "acme", "u_ext"
+
+	// lifetime is capped for external owners (a local user may have 90 days)
+	if _, err := e.s.CreateToken(ctx, p, []string{"read"}, nil, 24*time.Hour, "long"); err == nil {
+		t.Fatal("external owner got a 24h token")
+	}
+	tk, err := e.s.CreateToken(ctx, p, []string{"read"}, nil, time.Hour, "short")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := e.s.authToken(ctx, tk.Token); !ok {
+		t.Fatal("fresh external token rejected")
+	}
+	// the provider stops vouching for the owner: a token must die at the window, not at its own expiry
+	tk2, err := e.s.CreateToken(ctx, p, []string{"read"}, nil, time.Hour, "second")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.clk.Add(2*time.Hour + time.Minute)                                                                // owner unseen for more than the window
+	e.s.db.Exec(`UPDATE tokens SET expires_at=? WHERE id=?`, e.clk.Now().Add(time.Hour).Unix(), tk2.ID) // isolate the freshness guard from expiry
+	if _, ok := e.s.authToken(ctx, tk2.Token); ok {
+		t.Fatal("token of an owner the identity provider stopped vouching for still works")
+	}
+	// a new vouching (login or proxied request) revives it
+	e.s.touchExternal(ctx, "acme", "u_ext")
+	if _, ok := e.s.authToken(ctx, tk2.Token); !ok {
+		t.Fatal("token not revived by a fresh confirmation")
+	}
+	// local users are unaffected by the window
+	e.mkUser(admin, "loc", "editor")
+	loc, _ := e.login("loc", "a-long-password-loc")
+	lt := e.do("POST", "/v1/tokens", map[string]any{"scopes": []string{"read"}, "ttlSeconds": 86400}, loc.opts()...)
+	if lt.Status != 201 {
+		t.Fatalf("local user: %d %s", lt.Status, lt.Raw)
+	}
+	e.clk.Add(10 * time.Hour)
+	if g := e.do("GET", "/v1/auth/me", nil, withBearer(lt.JSON["token"].(string))); g.Status != 200 {
+		t.Fatalf("local token: %d", g.Status)
+	}
+}
+
+// R23-02: a tenant can lower the token lifetime cap for itself, never raise it.
+func TestTenantCanLowerTokenMaxTTL(t *testing.T) {
+	var perTenant sync.Map
+	perTenant.Store("acme", 2*time.Hour)
+	e, _, _ := tokenEnv(t, func(c *Config) {
+		c.TokenMaxTTLFor = func(ctx context.Context) time.Duration {
+			if p, ok := tenantFrom(ctx); ok {
+				if d, ok := perTenant.Load(p); ok {
+					return d.(time.Duration)
+				}
+			}
+			return 0
+		}
+	})
+	admin := e.adminSession()
+	if r := e.do("POST", "/v1/tokens", map[string]any{"scopes": []string{"read"}, "ttlSeconds": 3 * 3600}, admin.opts()...); r.Status != 422 {
+		t.Fatalf("over the tenant cap: %d %s", r.Status, r.Raw)
+	}
+	if r := e.do("POST", "/v1/tokens", map[string]any{"scopes": []string{"read"}, "ttlSeconds": 3600}, admin.opts()...); r.Status != 201 {
+		t.Fatalf("within: %d %s", r.Status, r.Raw)
+	}
+	// a larger tenant value never raises the platform cap (90 days)
+	perTenant.Store("acme", 1000*24*time.Hour)
+	if r := e.do("POST", "/v1/tokens", map[string]any{"scopes": []string{"read"}, "ttlSeconds": 7776000}, admin.opts()...); r.Status != 201 {
+		t.Fatalf("platform cap: %d", r.Status)
+	}
+}
+
+func tenantFrom(ctx context.Context) (string, bool) {
+	p, ok := tenant.PrincipalFrom(ctx)
+	return p.TenantID, ok
 }

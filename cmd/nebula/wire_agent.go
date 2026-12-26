@@ -39,7 +39,7 @@ func init() {
 			Validate:    func(v any) error { return agent.ValidBaseURLShape(v.(string)) },
 			Description: "Provider base URL (default: the vendor API; set for local OpenAI-compatible servers). Its host must be the vendor's or listed in agent.base_url_allow_hosts; the destination is also checked by the connector network policy (SSRF)."},
 		config.Key{Name: "agent.base_url_allow_hosts", Type: config.List, Flag: "agent-base-url-allow-hosts", Env: "NEBULA_AGENT_BASE_URL_ALLOW_HOSTS",
-			Description: "Hosts (host or host:port) a provider base URL may point at, besides the vendors' own API hosts. Operator only; tenants cannot extend it. The platform agent.base_url host is always accepted. Loopback and private addresses additionally need connectors.allowed_address_ranges."},
+			Description: "Hosts a provider base URL may point at (an entry without a port allows the default port only, host:port exactly that port; https required except for loopback), besides the vendors' own API hosts. Operator only; tenants cannot extend it. The platform agent.base_url host is always accepted. Loopback and private addresses additionally need connectors.allowed_address_ranges."},
 		config.Key{Name: "agent.key_secret", Type: config.String, Tenant: true,
 			Validate: func(v any) error {
 				if s := v.(string); s != "" {
