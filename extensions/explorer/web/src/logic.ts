@@ -122,6 +122,41 @@ export function traceIdOf(row: Record<string, unknown>): string | undefined {
 export const TRACE_ROUTE = "/traces";
 export const traceLink = (id: string, ds?: string) => `${TRACE_ROUTE}/${encodeURIComponent(id)}${ds ? "?ds=" + encodeURIComponent(ds) : ""}`;
 
+/** Field names that carry a service name in OpenTelemetry-shaped logs and spans. */
+const SERVICE_KEYS = ["service", "service.name", "service_name", "ServiceName", "serviceName"];
+export function serviceOf(row: Record<string, unknown>): string | undefined {
+  for (const k of SERVICE_KEYS) { const v = row[k]; if (typeof v === "string" && /^[\w.\- /:]{1,128}$/.test(v)) return v; }
+  return undefined;
+}
+/** The Metrics page with a request-rate query for one service over the Explorer's time range (a PromQL label value is escaped, never concatenated raw). */
+export function metricsLink(service: string, range: Range): string {
+  const lit = service.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+  const p = new URLSearchParams({ q: `sum by (service) (rate(http_requests_total{service="${lit}"}[5m]))`, from: range.from, to: range.to });
+  return `/metrics?${p}`;
+}
+export interface Starter { label: string; text: string; lang: "ppl" | "sql" }
+/** One-click starter queries for a datasource type, built from the same source name as the example query. */
+export function startersFor(lang: string, example: string): Starter[] {
+  if (lang === "sql") {
+    const m = /FROM\s+([\w.\-]+)/i.exec(example);
+    if (!m) return [];
+    const t = m[1]!;
+    return [
+      { label: "Latest events", text: `SELECT * FROM ${t} LIMIT 100`, lang: "sql" },
+      { label: "Count by service", text: `SELECT service, count(*) AS events FROM ${t} GROUP BY service ORDER BY events DESC LIMIT 20`, lang: "sql" },
+    ];
+  }
+  const m = /source\s*=\s*([\w.*\-]+)/i.exec(example);
+  if (!m) return [];
+  const src = m[1]!;
+  return [
+    { label: "Latest events", text: `source=${src} | head 100`, lang: "ppl" },
+    { label: "Errors only", text: `source=${src} | where severity_text = 'ERROR' | head 100`, lang: "ppl" },
+    { label: "Count by service", text: `source=${src} | stats count() by service`, lang: "ppl" },
+    { label: "Errors by service", text: `source=${src} | where severity_text = 'ERROR' | stats count() by service`, lang: "ppl" },
+  ];
+}
+
 export interface SpanRow { traceId: string; spanId: string; parentSpanId: string; service: string; operation: string; startMs: number; durationMs: number; status: string; depth: number }
 /** Spans of a trace frame ordered as a tree (parents before children, by start time) with depth, for a simple waterfall. */
 export function spanRows(f: Frame, limit = 500): SpanRow[] {

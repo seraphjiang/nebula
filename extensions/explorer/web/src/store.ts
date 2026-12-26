@@ -3,7 +3,7 @@
 import type { ExtensionContext, Frame } from "@nebula/sdk";
 import {
   DEFAULT_RANGE, densify, intervalMs, traceLink, DEFAULT_TIME_FIELD, LANGS, SAVED_PREFIX, addFilter, bucketRows, bucketsFromStats, errMessage, fromParams, histogramQuery, intervalFor, newId, resolve, timeFieldOf, toParams,
-  canModify, type Bucket, type Range, type Saved, type SavedItem,
+  canModify, metricsLink, startersFor, type Bucket, type Range, type Saved, type SavedItem,
 } from "./logic";
 
 export interface Ds { id: string; name: string; type: string; default?: boolean; queryLanguages?: string[] }
@@ -57,6 +57,9 @@ export function createExplorer(ctx: ExtensionContext, opts: { analyzeDelayMs?: n
     get: () => s,
     subscribe(f: () => void) { subs.add(f); return () => void subs.delete(f); },
     ds, langsOf, exampleFor,
+    /** One-click starter queries for the selected datasource and language. */
+    starters: () => startersFor(s.lang, exampleFor(s.lang)),
+    async runText(text: string) { api.setText(text); await api.run(); },
 
     async init(params?: URLSearchParams) {
       try {
@@ -192,6 +195,8 @@ export function createExplorer(ctx: ExtensionContext, opts: { analyzeDelayMs?: n
     },
     /** Open the trace of a log line (the Trace extension, M8.8, owns the page). */
     openTrace(id: string) { ctx.ui.navigate(traceLink(id, s.dsId)); },
+    /** The Metrics page with the request rate of a service over this range. */
+    openMetrics(service: string) { ctx.ui.navigate(metricsLink(service, s.range)); },
     /** May the current user replace or delete this saved query? (the view hides the button when not) */
     canModify: (q: SavedItem) => canModify(q, ctx.user),
     setSavedScope(v: "user" | "tenant") { set({ savedScope: v }); },

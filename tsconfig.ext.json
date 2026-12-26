@@ -19,6 +19,9 @@
       "@nebula/ui/palette": [
         "packages/ui/src/palette.tsx"
       ],
+      "@nebula/ui/data": [
+        "packages/ui/src/data.ts"
+      ],
       "@nebula/ui/charts": [
         "packages/ui/src/charts.ts"
       ],
