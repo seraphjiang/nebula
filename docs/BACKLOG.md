@@ -218,3 +218,10 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 - [ ] M9.5 Verification: row/series counts and sample diffs between source and target; golden fixtures for each source (Splunk by fixtures, others against the local dev stack)
 - [ ] M9.6 Migration extension UI and agent tools (plan, run, track, review report); API in api/openapi.yaml; audit
 - [ ] M9.7 Extension model: core defines `migrationSource`, `migrationSink`, `translator` and `dashboardImporter` interfaces and manifest contributions (`contributes.migration.*`); the migration tool UI/agent tools are an extension (nebula.migrate); each source/sink type (splunk, clickhouse, prometheus, opensearch) and translator/importer set ships as its own extension (built-in reference implementations register through the same seam); a third party can add a source without a core change
+
+## X15 Extension dependencies and extension-owned interfaces (user request 2026-12-26, docs/decisions/0001-extension-owned-interfaces.md)
+- [ ] X15.1 Manifest: `dependencies[]` (id, semver range, optional), `provides.apiVersion`, `provides.points[]`, `contributes.points.<id>[]`; schema, validation, docs/INTERFACES.md
+- [ ] X15.2 Resolver in core: install/enable/update/uninstall/disable checks (missing, version, cycle, policy ordering, dependents), cascade with confirmation, per-tenant, audit; API changes in api/openapi.yaml (install plan/dry-run lists what would be installed)
+- [ ] X15.3 Extension-point registry (frontend SDK and server): owner extension receives validated contributions; versioned; isolation preserved
+- [ ] X15.4 Store/Settings UI: show dependencies, dependents, provided points; install-with-dependencies flow; provisioning supports it
+- [ ] X15.5 Migrate extension owns the migration points (M9.7 re-based on X15)
