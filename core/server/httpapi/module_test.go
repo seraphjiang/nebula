@@ -69,3 +69,29 @@ func TestModuleCannotStealAnotherHandler(t *testing.T) {
 		t.Fatal("a handler for an unknown operation must fail startup")
 	}
 }
+
+func TestIdentityOpsAnswer501WithoutTheAuthModule(t *testing.T) {
+	srv, err := moduleServer(t)
+	if err != nil {
+		t.Fatalf("a server without the auth module must still start: %v", err)
+	}
+	for _, c := range [][2]string{{"POST", "/v1/tokens"}, {"GET", "/v1/tokens"}, {"GET", "/v1/auth/me"}, {"GET", "/v1/auth/users"}} {
+		req := httptest.NewRequest(c[0], c[1], nil)
+		req.Header.Set("Authorization", "Bearer adm")
+		if c[0] == "POST" {
+			req.Body = http.NoBody
+		}
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		if rec.Code != 501 && rec.Code != 422 {
+			t.Errorf("%s %s: %d %s", c[0], c[1], rec.Code, rec.Body)
+		}
+	}
+	req := httptest.NewRequest("GET", "/v1/auth/me", nil)
+	req.Header.Set("Authorization", "Bearer adm")
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != 501 {
+		t.Errorf("getMe without module: %d", rec.Code)
+	}
+}

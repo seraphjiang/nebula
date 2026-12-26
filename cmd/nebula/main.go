@@ -93,7 +93,7 @@ func serve(args []string) error {
 	tokensFile := fs.String("tokens-file", envOr("NEBULA_TOKENS_FILE", ""), "JSON file of bearer token -> principal (mode 0600)")
 	secretFile := fs.String("proxy-secret-file", envOr("NEBULA_PROXY_SECRET_FILE", ""), "enable trusted-proxy auth with the shared secret in this file (mode 0600)")
 	proxyTenant := fs.String("proxy-tenant", envOr("NEBULA_PROXY_TENANT", "demo"), "tenant id for users authenticated by the trusted proxy")
-	admins := fs.String("admins", envOr("NEBULA_ADMINS", ""), "comma-separated identities that are admins in proxy-auth mode (empty: everyone)")
+	admins := fs.String("admins", envOr("NEBULA_ADMINS", ""), "comma-separated identities that are admins in proxy-auth mode (empty: nobody is admin, except with --dev where everyone is)")
 	dbPath := fs.String("db", envOr("NEBULA_DB", ""), "SQLite database file; empty keeps everything in memory (lost on restart)")
 	albSigner := fs.String("alb-signer", envOr("NEBULA_ALB_SIGNER", ""), "pin the ARN of the Application Load Balancer; requires its signed x-amzn-oidc-data token on every proxied request")
 	unsigned := fs.Bool("allow-unsigned", false, "allow installing unsigned extensions without per-request consent")
@@ -163,6 +163,9 @@ func serve(args []string) error {
 		if err != nil {
 			return err
 		}
+		if *dev {
+			pa.DevEveryoneAdmin()
+		}
 		if *albSigner != "" {
 			v, err := httpapi.NewALBVerifier(*albSigner)
 			if err != nil {
@@ -174,14 +177,12 @@ func serve(args []string) error {
 			log.Warn("proxy auth: --alb-signer is not set, the forwarded identity header is trusted as is; anyone who can reach the proxy port directly could forge it")
 		}
 		if pa.EveryoneIsAdmin() {
-			log.Warn("proxy auth: no --admins allowlist, every user the proxy lets through is an admin of tenant " + *proxyTenant + "; fine for a test site, not for real data")
+			log.Warn("proxy auth: --dev without --admins, every user the proxy lets through is an admin of tenant " + *proxyTenant)
+		} else if pa.NoAdmins() {
+			log.Warn("proxy auth: no --admins allowlist, so nobody is an admin of tenant " + *proxyTenant + "; proxied users get read, query and agent only. Set --admins (or NEBULA_ADMINS) to the admin emails or subjects")
 		}
 		auth = append(auth, pa)
 	}
-	if len(auth) == 0 {
-		return errors.New("no authentication configured: use --dev, --tokens-file or --proxy-secret-file")
-	}
-
 	sp, err := spec.Parse(api.Spec)
 	if err != nil {
 		return err
@@ -217,6 +218,9 @@ func serve(args []string) error {
 		}
 		mods = append(mods, mod)
 	}
+	if len(auth) == 0 && !hasModuleAuth(mods) {
+		return errors.New("no authentication configured: use --dev, --tokens-file, --proxy-secret-file or --auth")
+	}
 	srv, err := httpapi.New(httpapi.Config{Version: version, BasePath: *basePath, Auth: auth, Logger: log, Modules: mods}, sp, svc, cat)
 	if err != nil {
 		return err
@@ -244,4 +248,13 @@ func envOr(k, d string) string {
 		return v
 	}
 	return d
+}
+
+func hasModuleAuth(mods []httpapi.Module) bool {
+	for _, m := range mods {
+		if len(m.Authenticators) > 0 {
+			return true
+		}
+	}
+	return false
 }

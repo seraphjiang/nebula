@@ -57,9 +57,23 @@ func TestProxyAuthRules(t *testing.T) {
 	if !ok || p.HasScope("admin") || p.HasScope("write") || !p.HasScope("read") {
 		t.Errorf("non-admin: %+v %v", p, ok)
 	}
+	// H6: an empty allowlist means nobody is admin...
+	closed, _ := NewProxyAuth(testSecret, "demo", nil)
+	p, ok = closed.Authenticate(req(testSecret, "anyone"))
+	if !ok || p.HasScope("admin") || p.HasScope("write") || !closed.NoAdmins() || closed.EveryoneIsAdmin() {
+		t.Errorf("empty allowlist must not grant admin: %+v", p)
+	}
+	// ...unless dev mode asks for the old open behaviour
 	open, _ := NewProxyAuth(testSecret, "demo", nil)
+	open.DevEveryoneAdmin()
 	if p, _ := open.Authenticate(req(testSecret, "anyone")); !p.HasScope("admin") || !open.EveryoneIsAdmin() {
-		t.Error("no allowlist should mean everyone is admin")
+		t.Error("--dev with no allowlist should make everyone admin")
+	}
+	// an allowlist always wins, even in dev mode
+	both, _ := NewProxyAuth(testSecret, "demo", []string{"owner@x"})
+	both.DevEveryoneAdmin()
+	if p, _ := both.Authenticate(req(testSecret, "anyone")); p.HasScope("admin") {
+		t.Error("allowlist must be enforced even with --dev")
 	}
 }
 

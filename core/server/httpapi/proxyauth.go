@@ -21,7 +21,8 @@ const (
 type ProxyAuth struct {
 	secret []byte
 	tenant string
-	admins map[string]bool // nil means everyone the proxy lets through is an admin (test sites only)
+	admins map[string]bool // allowlist of identities that are admins; empty means nobody is admin
+	devAll bool            // --dev only: with no allowlist, everyone the proxy lets through is an admin
 	alb    *ALBVerifier    // optional: also require a valid signed load balancer token
 	log    *slog.Logger
 }
@@ -59,8 +60,34 @@ func NewProxyAuth(secret, tenantID string, admins []string) (*ProxyAuth, error) 
 	return p, nil
 }
 
-// EveryoneIsAdmin reports whether no admin allowlist is configured.
-func (p *ProxyAuth) EveryoneIsAdmin() bool { return p.admins == nil }
+// DevEveryoneAdmin makes an empty allowlist mean "everyone is admin". Only for --dev. Without it an empty
+// allowlist means nobody is admin (H6): everyone the proxy lets through is a plain user.
+func (p *ProxyAuth) DevEveryoneAdmin() *ProxyAuth { p.devAll = true; return p }
+
+// EveryoneIsAdmin reports whether every proxied user is an admin (dev mode with no allowlist).
+func (p *ProxyAuth) EveryoneIsAdmin() bool { return p.devAll && len(p.admins) == 0 }
+
+// NoAdmins reports whether nobody can be admin (empty allowlist outside dev mode).
+func (p *ProxyAuth) NoAdmins() bool { return !p.devAll && len(p.admins) == 0 }
+
+func (p *ProxyAuth) isAdmin(ids ...string) bool {
+	if p.EveryoneIsAdmin() {
+		return true
+	}
+	for _, id := range ids {
+		if id != "" && p.admins[id] {
+			return true
+		}
+	}
+	return false
+}
+
+func (p *ProxyAuth) principal(user, display string, admin bool) tenant.Principal {
+	if admin {
+		return tenant.Principal{TenantID: p.tenant, UserID: user, Name: display, Roles: []string{"admin"}, Scopes: []string{"admin"}}
+	}
+	return tenant.Principal{TenantID: p.tenant, UserID: user, Name: display, Roles: []string{"user"}, Scopes: []string{"read", "query", "agent"}}
+}
 
 func (p *ProxyAuth) Authenticate(r *http.Request) (tenant.Principal, bool) {
 	got := r.Header.Get(HeaderProxySecret)
@@ -87,15 +114,7 @@ func (p *ProxyAuth) Authenticate(r *http.Request) (tenant.Principal, bool) {
 		if id.Email != "" {
 			display = id.Email
 		}
-		if p.admins != nil && (p.admins[id.Email] || p.admins[id.Subject]) {
-			return tenant.Principal{TenantID: p.tenant, UserID: id.Subject, Name: display, Roles: []string{"admin"}, Scopes: []string{"admin"}}, true
-		}
-		if p.admins != nil {
-			return tenant.Principal{TenantID: p.tenant, UserID: id.Subject, Name: display, Roles: []string{"user"}, Scopes: []string{"read", "query", "agent"}}, true
-		}
+		return p.principal(id.Subject, display, p.isAdmin(id.Email, id.Subject)), true
 	}
-	if p.admins == nil || p.admins[user] {
-		return tenant.Principal{TenantID: p.tenant, UserID: user, Name: display, Roles: []string{"admin"}, Scopes: []string{"admin"}}, true
-	}
-	return tenant.Principal{TenantID: p.tenant, UserID: user, Name: display, Roles: []string{"user"}, Scopes: []string{"read", "query", "agent"}}, true
+	return p.principal(user, display, p.isAdmin(user)), true
 }

@@ -1,0 +1,891 @@
+// Package auth is Nebula's identity module: local login with argon2id, server-side sessions, roles and RBAC,
+// scoped API tokens and OIDC login. It plugs in through httpapi.Module and owns its own SQLite database.
+package auth
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"database/sql"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"regexp"
+	"slices"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"nebula.dev/nebula/core/server/apierr"
+	"nebula.dev/nebula/core/server/store"
+	"nebula.dev/nebula/core/server/tenant"
+)
+
+// Config configures the module. Zero values pick safe defaults.
+type Config struct {
+	DB            *sql.DB // from OpenDB
+	BasePath      string  // URL prefix, no trailing slash; also the cookie Path
+	DefaultTenant string  // tenant for local login when no domain matches; also receives the bootstrap admin
+	// TenantDomains maps the request Host (without port) to a tenant: how a login page picks its tenant.
+	TenantDomains map[string]string
+	// InsecureCookies drops the Secure flag. Only for plain-http loopback development.
+	InsecureCookies bool
+	TrustedOrigins  []string // extra Origin values accepted on cookie-authenticated writes (scheme://host)
+	SessionTTL      time.Duration
+	IdleTTL         time.Duration
+	MaxFailures     int           // failed logins per username before lockout (default 5)
+	LockoutFor      time.Duration // default 15m
+	IPLimit         int           // login attempts per IP per minute (default 30)
+	HashParams      *hashParams   // tests only
+	OIDC            *OIDCConfig
+	Log             *slog.Logger
+	Out             io.Writer // where the one-time setup token is printed (default os.Stdout)
+	Now             func() time.Time
+}
+
+// Service holds all identity state.
+type Service struct {
+	cfg  Config
+	db   *sql.DB
+	log  *slog.Logger
+	now  func() time.Time
+	hp   hashParams
+	sem  chan struct{} // bounds concurrent argon2 work (memory)
+	oidc *oidcClient
+
+	mu         sync.Mutex
+	setupHash  string // sha256 of the one-time setup token; empty when consumed or not needed
+	setupFails int
+	ipHits     map[string][]time.Time
+	touched    map[string]time.Time
+}
+
+// OpenDB opens the module database (named "auth") under dir. An empty dir means in-memory.
+func OpenDB(dir string) (*sql.DB, error) { return store.OpenModuleDB(dir, "auth", migrations) }
+
+func New(cfg Config) (*Service, error) {
+	if cfg.DB == nil {
+		return nil, errors.New("auth: DB is required")
+	}
+	if cfg.DefaultTenant == "" {
+		cfg.DefaultTenant = "default"
+	}
+	if cfg.SessionTTL == 0 {
+		cfg.SessionTTL = 24 * time.Hour
+	}
+	if cfg.IdleTTL == 0 {
+		cfg.IdleTTL = 4 * time.Hour
+	}
+	if cfg.MaxFailures == 0 {
+		cfg.MaxFailures = 5
+	}
+	if cfg.LockoutFor == 0 {
+		cfg.LockoutFor = 15 * time.Minute
+	}
+	if cfg.IPLimit == 0 {
+		cfg.IPLimit = 30
+	}
+	if cfg.Log == nil {
+		cfg.Log = slog.New(slog.NewTextHandler(io.Discard, nil))
+	}
+	if cfg.Out == nil {
+		cfg.Out = osStdout()
+	}
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
+	s := &Service{cfg: cfg, db: cfg.DB, log: cfg.Log, now: cfg.Now, hp: defaultHash, sem: make(chan struct{}, 4),
+		ipHits: map[string][]time.Time{}, touched: map[string]time.Time{}}
+	if cfg.HashParams != nil {
+		s.hp = *cfg.HashParams
+	}
+	if cfg.OIDC != nil {
+		c, err := newOIDCClient(*cfg.OIDC, s.now)
+		if err != nil {
+			return nil, err
+		}
+		s.oidc = c
+	}
+	if err := s.maybeIssueSetupToken(); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+// ---- helpers ----
+
+func hashSecret(v string) string { h := sha256.Sum256([]byte(v)); return hex.EncodeToString(h[:]) }
+
+func randToken(n int) string {
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
+		panic(err) // no entropy: nothing safe can continue
+	}
+	return base64.RawURLEncoding.EncodeToString(b)
+}
+
+func newID(prefix string) string {
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	return prefix + hex.EncodeToString(b)
+}
+
+func eq(a, b string) bool { return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }
+
+func (s *Service) unix() int64 { return s.now().Unix() }
+
+func jsonList(v []string) string {
+	if v == nil {
+		v = []string{}
+	}
+	b, _ := json.Marshal(v)
+	return string(b)
+}
+
+func parseList(s string) []string {
+	var v []string
+	_ = json.Unmarshal([]byte(s), &v)
+	if v == nil {
+		v = []string{}
+	}
+	return v
+}
+
+func uniq(v []string) []string {
+	out := []string{}
+	for _, x := range v {
+		if !slices.Contains(out, x) {
+			out = append(out, x)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func (s *Service) hash(pw string) (string, error) {
+	s.sem <- struct{}{}
+	defer func() { <-s.sem }()
+	return hashPassword(pw, s.hp)
+}
+
+func (s *Service) verify(pw, enc string) bool {
+	s.sem <- struct{}{}
+	defer func() { <-s.sem }()
+	return verifyPassword(pw, enc)
+}
+
+// ---- roles ----
+
+// KnownScopes are the scopes a role or token may carry.
+var KnownScopes = []string{"read", "write", "query", "agent", "admin", "approve:auto"}
+
+type Role struct {
+	Name        string   `json:"name"`
+	Scopes      []string `json:"scopes"`
+	Datasources []string `json:"datasources"` // ["*"] means all
+	Builtin     bool     `json:"builtin"`
+}
+
+var builtinRoles = map[string]Role{
+	"admin":  {Name: "admin", Scopes: []string{"admin"}, Datasources: []string{"*"}, Builtin: true},
+	"editor": {Name: "editor", Scopes: []string{"read", "write", "query", "agent"}, Datasources: []string{"*"}, Builtin: true},
+	"viewer": {Name: "viewer", Scopes: []string{"read", "query"}, Datasources: []string{"*"}, Builtin: true},
+}
+
+var nameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._@:-]{0,127}$`)
+
+func validName(n string) bool { return nameRe.MatchString(n) }
+
+func (s *Service) roleTable(ctx context.Context, tenantID string) (map[string]Role, error) {
+	m := map[string]Role{}
+	for k, v := range builtinRoles {
+		m[k] = v
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT name, scopes, datasources FROM roles WHERE tenant_id=?`, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var r Role
+		var sc, ds string
+		if err := rows.Scan(&r.Name, &sc, &ds); err != nil {
+			return nil, err
+		}
+		r.Scopes, r.Datasources = parseList(sc), parseList(ds)
+		m[r.Name] = r
+	}
+	return m, rows.Err()
+}
+
+func (s *Service) ListRoles(ctx context.Context, tenantID string) ([]Role, error) {
+	m, err := s.roleTable(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Role, 0, len(m))
+	for _, r := range m {
+		out = append(out, r)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}
+
+func checkScopes(scopes []string) error {
+	for _, sc := range scopes {
+		if !slices.Contains(KnownScopes, sc) {
+			return apierr.Validation("unknown scope "+sc, "Known scopes: "+strings.Join(KnownScopes, ", ")+".")
+		}
+	}
+	return nil
+}
+
+func (s *Service) PutRole(ctx context.Context, tenantID string, r Role) error {
+	if !validName(r.Name) {
+		return apierr.Validation("invalid role name", "Use letters, digits and . _ @ : - (max 128).")
+	}
+	if _, ok := builtinRoles[r.Name]; ok {
+		return apierr.Conflict("builtin_role", "the built-in roles admin, editor and viewer cannot be changed", "Create a custom role with another name.")
+	}
+	if err := checkScopes(r.Scopes); err != nil {
+		return err
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO roles(tenant_id,name,scopes,datasources) VALUES(?,?,?,?)
+		ON CONFLICT(tenant_id,name) DO UPDATE SET scopes=excluded.scopes, datasources=excluded.datasources`,
+		tenantID, r.Name, jsonList(uniq(r.Scopes)), jsonList(uniq(r.Datasources)))
+	return err
+}
+
+func (s *Service) DeleteRole(ctx context.Context, tenantID, name string) error {
+	if _, ok := builtinRoles[name]; ok {
+		return apierr.Conflict("builtin_role", "the built-in roles cannot be deleted", "")
+	}
+	res, err := s.db.ExecContext(ctx, `DELETE FROM roles WHERE tenant_id=? AND name=?`, tenantID, name)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return apierr.NotFound("no such role", "List roles with GET /v1/auth/roles.")
+	}
+	_, err = s.db.ExecContext(ctx, `DELETE FROM group_roles WHERE tenant_id=? AND role=?`, tenantID, name)
+	return err
+}
+
+// ---- group mapping ----
+
+type GroupMapping struct {
+	Group string `json:"group"`
+	Role  string `json:"role"`
+}
+
+func (s *Service) ListGroupMappings(ctx context.Context, tenantID string) ([]GroupMapping, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT grp, role FROM group_roles WHERE tenant_id=? ORDER BY grp, role`, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []GroupMapping{}
+	for rows.Next() {
+		var g GroupMapping
+		if err := rows.Scan(&g.Group, &g.Role); err != nil {
+			return nil, err
+		}
+		out = append(out, g)
+	}
+	return out, rows.Err()
+}
+
+func (s *Service) PutGroupMapping(ctx context.Context, tenantID, group, role string) error {
+	if group == "" || len(group) > 256 {
+		return apierr.Validation("invalid group", "")
+	}
+	roles, err := s.roleTable(ctx, tenantID)
+	if err != nil {
+		return err
+	}
+	if _, ok := roles[role]; !ok {
+		return apierr.Validation("unknown role "+role, "Create it first with PUT /v1/auth/roles/{name}.")
+	}
+	_, err = s.db.ExecContext(ctx, `INSERT OR IGNORE INTO group_roles(tenant_id,grp,role) VALUES(?,?,?)`, tenantID, group, role)
+	return err
+}
+
+func (s *Service) DeleteGroupMapping(ctx context.Context, tenantID, group, role string) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM group_roles WHERE tenant_id=? AND grp=? AND role=?`, tenantID, group, role)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return apierr.NotFound("no such group mapping", "")
+	}
+	return nil
+}
+
+// ---- users ----
+
+type User struct {
+	ID       string   `json:"id"`
+	Username string   `json:"username"`
+	Roles    []string `json:"roles"`
+	Groups   []string `json:"groups"`
+	Disabled bool     `json:"disabled"`
+	External bool     `json:"external"`
+	Created  int64    `json:"-"`
+	tenantID string
+	pwHash   string
+}
+
+const userCols = `id, username, pw_hash, roles, groups, disabled, ext_issuer, created_at`
+
+type scanner interface{ Scan(...any) error }
+
+func scanUser(sc scanner, tenantID string) (*User, error) {
+	var u User
+	var roles, groups, ext string
+	var dis int
+	if err := sc.Scan(&u.ID, &u.Username, &u.pwHash, &roles, &groups, &dis, &ext, &u.Created); err != nil {
+		return nil, err
+	}
+	u.Roles, u.Groups, u.Disabled, u.External, u.tenantID = parseList(roles), parseList(groups), dis != 0, ext != "", tenantID
+	return &u, nil
+}
+
+func (s *Service) userByID(ctx context.Context, tenantID, id string) (*User, error) {
+	u, err := scanUser(s.db.QueryRowContext(ctx, `SELECT `+userCols+` FROM users WHERE tenant_id=? AND id=?`, tenantID, id), tenantID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return u, err
+}
+
+func (s *Service) userByName(ctx context.Context, tenantID, name string) (*User, error) {
+	u, err := scanUser(s.db.QueryRowContext(ctx, `SELECT `+userCols+` FROM users WHERE tenant_id=? AND username=?`, tenantID, strings.ToLower(name)), tenantID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return u, err
+}
+
+func (s *Service) ListUsers(ctx context.Context, tenantID string) ([]User, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+userCols+` FROM users WHERE tenant_id=? ORDER BY username`, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []User{}
+	for rows.Next() {
+		u, err := scanUser(rows, tenantID)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *u)
+	}
+	return out, rows.Err()
+}
+
+func (s *Service) checkRoles(ctx context.Context, tenantID string, roles []string) error {
+	tab, err := s.roleTable(ctx, tenantID)
+	if err != nil {
+		return err
+	}
+	for _, r := range roles {
+		if _, ok := tab[r]; !ok {
+			return apierr.Validation("unknown role "+r, "List roles with GET /v1/auth/roles.")
+		}
+	}
+	return nil
+}
+
+// CreateUser adds a local user. Usernames are case-insensitive.
+func (s *Service) CreateUser(ctx context.Context, tenantID, username, password string, roles []string) (*User, error) {
+	username = strings.ToLower(strings.TrimSpace(username))
+	if !validName(username) {
+		return nil, apierr.Validation("invalid username", "Use letters, digits and . _ @ : - (max 128).")
+	}
+	if err := validatePassword(password, username); err != nil {
+		return nil, apierr.Validation(err.Error(), "")
+	}
+	if err := s.checkRoles(ctx, tenantID, roles); err != nil {
+		return nil, err
+	}
+	h, err := s.hash(password)
+	if err != nil {
+		return nil, err
+	}
+	u := &User{ID: newID("u_"), Username: username, Roles: uniq(roles), Groups: []string{}, tenantID: tenantID}
+	_, err = s.db.ExecContext(ctx, `INSERT INTO users(tenant_id,id,username,pw_hash,roles,groups,created_at) VALUES(?,?,?,?,?,'[]',?)`,
+		tenantID, u.ID, username, h, jsonList(u.Roles), s.unix())
+	if err != nil {
+		if strings.Contains(err.Error(), "UNIQUE") {
+			return nil, apierr.Conflict("user_exists", "a user with this name already exists", "")
+		}
+		return nil, err
+	}
+	return u, nil
+}
+
+type UserPatch struct {
+	Roles    *[]string
+	Disabled *bool
+	Password *string
+	Unlock   bool
+}
+
+func (s *Service) UpdateUser(ctx context.Context, tenantID, id string, p UserPatch) (*User, error) {
+	u, err := s.userByID(ctx, tenantID, id)
+	if err != nil {
+		return nil, err
+	}
+	if u == nil {
+		return nil, apierr.NotFound("no such user", "")
+	}
+	revoke := false
+	if p.Roles != nil {
+		if err := s.checkRoles(ctx, tenantID, *p.Roles); err != nil {
+			return nil, err
+		}
+		u.Roles = uniq(*p.Roles)
+	}
+	if p.Disabled != nil {
+		u.Disabled = *p.Disabled
+		revoke = revoke || u.Disabled
+	}
+	if p.Password != nil {
+		if u.External {
+			return nil, apierr.Validation("external users have no local password", "")
+		}
+		if err := validatePassword(*p.Password, u.Username); err != nil {
+			return nil, apierr.Validation(err.Error(), "")
+		}
+		if u.pwHash, err = s.hash(*p.Password); err != nil {
+			return nil, err
+		}
+		revoke = true
+	}
+	dis := 0
+	if u.Disabled {
+		dis = 1
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE users SET roles=?, disabled=?, pw_hash=? WHERE tenant_id=? AND id=?`,
+		jsonList(u.Roles), dis, u.pwHash, tenantID, id); err != nil {
+		return nil, err
+	}
+	if revoke { // a password reset or disable must end every live session of that user
+		if _, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE tenant_id=? AND user_id=?`, tenantID, id); err != nil {
+			return nil, err
+		}
+	}
+	if p.Unlock {
+		if _, err := s.db.ExecContext(ctx, `DELETE FROM login_failures WHERE tenant_id=? AND username=?`, tenantID, u.Username); err != nil {
+			return nil, err
+		}
+	}
+	return u, nil
+}
+
+// effective computes roles, scopes and datasource allowlist for a user. Group mappings apply on every request,
+// so removing a mapping takes effect immediately.
+func (s *Service) effective(ctx context.Context, u *User) (tenant.Principal, error) {
+	tab, err := s.roleTable(ctx, u.tenantID)
+	if err != nil {
+		return tenant.Principal{}, err
+	}
+	roles := append([]string{}, u.Roles...)
+	if len(u.Groups) > 0 {
+		rows, err := s.db.QueryContext(ctx, `SELECT grp, role FROM group_roles WHERE tenant_id=?`, u.tenantID)
+		if err != nil {
+			return tenant.Principal{}, err
+		}
+		for rows.Next() {
+			var g, r string
+			if err := rows.Scan(&g, &r); err != nil {
+				rows.Close()
+				return tenant.Principal{}, err
+			}
+			if slices.Contains(u.Groups, g) {
+				roles = append(roles, r)
+			}
+		}
+		rows.Close()
+	}
+	roles = uniq(roles)
+	var scopes, ds []string
+	for _, r := range roles {
+		role, ok := tab[r]
+		if !ok {
+			continue
+		}
+		scopes = append(scopes, role.Scopes...)
+		ds = append(ds, role.Datasources...)
+	}
+	scopes = uniq(scopes)
+	p := tenant.Principal{TenantID: u.tenantID, UserID: u.ID, Name: u.Username, Roles: roles, Scopes: scopes}
+	if slices.Contains(scopes, "admin") || slices.Contains(ds, "*") {
+		p.Datasources = nil // unrestricted
+	} else {
+		p.Datasources = uniq(ds)
+	}
+	return p, nil
+}
+
+// ---- lockout and rate limiting ----
+
+var errLocked = errors.New("locked")
+
+type lockedError struct{ until time.Time }
+
+func (e lockedError) Error() string { return "locked" }
+
+// checkLock returns a lockedError while the username is locked. It tracks unknown usernames too, so the
+// response never reveals whether an account exists.
+func (s *Service) checkLock(ctx context.Context, tenantID, username string) error {
+	var until int64
+	err := s.db.QueryRowContext(ctx, `SELECT locked_until FROM login_failures WHERE tenant_id=? AND username=?`, tenantID, username).Scan(&until)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if until > s.unix() {
+		return lockedError{time.Unix(until, 0)}
+	}
+	return nil
+}
+
+func (s *Service) recordFailure(ctx context.Context, tenantID, username string) {
+	now := s.unix()
+	// failures older than the lockout window start over; a lockout that has expired also restarts the count
+	_, err := s.db.ExecContext(ctx, `INSERT INTO login_failures(tenant_id,username,failures,locked_until,last_failure) VALUES(?,?,1,0,?)
+		ON CONFLICT(tenant_id,username) DO UPDATE SET
+		  failures = CASE WHEN last_failure < ? OR locked_until BETWEEN 1 AND ? THEN 1 ELSE failures+1 END,
+		  last_failure = ?`, tenantID, username, now, now-int64(s.cfg.LockoutFor.Seconds()), now, now)
+	if err != nil {
+		s.log.Error("auth: record failure", "err", err)
+		return
+	}
+	_, err = s.db.ExecContext(ctx, `UPDATE login_failures SET locked_until=? WHERE tenant_id=? AND username=? AND failures>=?`,
+		now+int64(s.cfg.LockoutFor.Seconds()), tenantID, username, s.cfg.MaxFailures)
+	if err != nil {
+		s.log.Error("auth: lock", "err", err)
+	}
+	// opportunistic cleanup keeps attacker-supplied usernames from growing the table forever
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM login_failures WHERE last_failure < ? AND locked_until < ?`, now-86400, now)
+}
+
+func (s *Service) clearFailures(ctx context.Context, tenantID, username string) {
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM login_failures WHERE tenant_id=? AND username=?`, tenantID, username)
+}
+
+// allowIP is a sliding one-minute window per client address.
+func (s *Service) allowIP(ip string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	hits := s.ipHits[ip][:0:0]
+	for _, t := range s.ipHits[ip] {
+		if now.Sub(t) < time.Minute {
+			hits = append(hits, t)
+		}
+	}
+	if len(hits) >= s.cfg.IPLimit {
+		s.ipHits[ip] = hits
+		return false
+	}
+	s.ipHits[ip] = append(hits, now)
+	if len(s.ipHits) > 10000 {
+		s.ipHits = map[string][]time.Time{ip: s.ipHits[ip]}
+	}
+	return true
+}
+
+var dummyHash = func() string { h, _ := hashPassword("not-a-real-password", defaultHash); return h }()
+
+// Login verifies a password. Failure modes are indistinguishable to the caller except for lockout, which applies
+// to every username alike.
+func (s *Service) Login(ctx context.Context, tenantID, username, password string) (*User, error) {
+	username = strings.ToLower(strings.TrimSpace(username))
+	if username == "" || len(username) > 128 || len(password) > maxPassword {
+		return nil, errBadLogin
+	}
+	if err := s.checkLock(ctx, tenantID, username); err != nil {
+		return nil, err
+	}
+	u, err := s.userByName(ctx, tenantID, username)
+	if err != nil {
+		return nil, err
+	}
+	hash := dummyHash // equal work for unknown users: no timing oracle for enumeration
+	if u != nil && u.pwHash != "" {
+		hash = u.pwHash
+	}
+	ok := s.verify(password, hash)
+	if !ok || u == nil || u.Disabled || u.External || u.pwHash == "" {
+		s.recordFailure(ctx, tenantID, username)
+		return nil, errBadLogin
+	}
+	s.clearFailures(ctx, tenantID, username)
+	return u, nil
+}
+
+var errBadLogin = errors.New("invalid username or password")
+
+// ---- sessions ----
+
+type Session struct {
+	ID        string // the secret cookie value; only its hash is stored
+	CSRF      string
+	ExpiresAt time.Time
+}
+
+// NewSession always mints a fresh random id; it never accepts one from the client (session fixation).
+func (s *Service) NewSession(ctx context.Context, tenantID, userID string) (Session, error) {
+	sess := Session{ID: randToken(32), CSRF: randToken(32), ExpiresAt: s.now().Add(s.cfg.SessionTTL)}
+	now := s.unix()
+	_, err := s.db.ExecContext(ctx, `INSERT INTO sessions(hash,csrf_hash,tenant_id,user_id,created_at,last_seen,expires_at) VALUES(?,?,?,?,?,?,?)`,
+		hashSecret(sess.ID), hashSecret(sess.CSRF), tenantID, userID, now, now, sess.ExpiresAt.Unix())
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM sessions WHERE expires_at < ?`, now)
+	return sess, err
+}
+
+func (s *Service) DeleteSession(ctx context.Context, id string) {
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM sessions WHERE hash=?`, hashSecret(id))
+}
+
+type sessionRow struct {
+	tenantID, userID, csrfHash string
+}
+
+// lookupSession returns the session or nil when missing, expired or idle for too long.
+func (s *Service) lookupSession(ctx context.Context, id string) (*sessionRow, error) {
+	h := hashSecret(id)
+	var r sessionRow
+	var last, exp int64
+	err := s.db.QueryRowContext(ctx, `SELECT tenant_id,user_id,csrf_hash,last_seen,expires_at FROM sessions WHERE hash=?`, h).Scan(&r.tenantID, &r.userID, &r.csrfHash, &last, &exp)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	now := s.unix()
+	if now >= exp || now-last >= int64(s.cfg.IdleTTL.Seconds()) {
+		_, _ = s.db.ExecContext(ctx, `DELETE FROM sessions WHERE hash=?`, h)
+		return nil, nil
+	}
+	s.mu.Lock()
+	t := s.touched[h]
+	due := s.now().Sub(t) > time.Minute
+	if due {
+		s.touched[h] = s.now()
+		if len(s.touched) > 10000 {
+			s.touched = map[string]time.Time{}
+		}
+	}
+	s.mu.Unlock()
+	if due {
+		_, _ = s.db.ExecContext(ctx, `UPDATE sessions SET last_seen=? WHERE hash=?`, now, h)
+	}
+	return &r, nil
+}
+
+// ---- tokens ----
+
+const tokenPrefix = "nbl_"
+
+type Token struct {
+	ID          string    `json:"id"`
+	Token       string    `json:"token,omitempty"` // only on creation
+	Label       string    `json:"label,omitempty"`
+	Scopes      []string  `json:"scopes"`
+	Datasources []string  `json:"datasources"`
+	CreatedAt   time.Time `json:"createdAt"`
+	ExpiresAt   time.Time `json:"expiresAt"`
+	Revoked     bool      `json:"revoked"`
+	Owner       string    `json:"owner,omitempty"`
+}
+
+// CreateToken mints a token for the calling principal. It can never exceed the caller's own scopes or datasource
+// access, and a token cannot mint further tokens (that would launder the expiry).
+func (s *Service) CreateToken(ctx context.Context, p tenant.Principal, scopes, datasources []string, ttl time.Duration, label string) (*Token, error) {
+	if slices.Contains(p.Roles, "token") {
+		return nil, apierr.Forbidden("token_cannot_mint", "an API token cannot create other tokens", "Create the token with a user session.")
+	}
+	if len(scopes) == 0 {
+		return nil, apierr.Validation("at least one scope is required", "")
+	}
+	if err := checkScopes(scopes); err != nil {
+		return nil, err
+	}
+	for _, sc := range scopes {
+		if !p.HasScope(sc) {
+			return nil, apierr.Forbidden("scope_escalation", "you cannot grant the '"+sc+"' scope because you do not hold it", "Request only scopes you have.")
+		}
+	}
+	ds := []string{}
+	for _, d := range datasources {
+		if !p.MayUseDatasource(d) {
+			return nil, apierr.Forbidden("datasource_escalation", "you cannot grant access to datasource '"+d+"'", "")
+		}
+		ds = append(ds, d)
+	}
+	if ttl == 0 {
+		ttl = time.Hour
+	}
+	if len(label) > 200 {
+		label = label[:200]
+	}
+	now := s.now()
+	t := &Token{ID: newID("tk_"), Token: tokenPrefix + randToken(32), Label: label, Scopes: uniq(scopes), Datasources: uniq(ds),
+		CreatedAt: now, ExpiresAt: now.Add(ttl)}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO tokens(id,hash,tenant_id,owner_id,label,scopes,datasources,created_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?)`,
+		t.ID, hashSecret(t.Token), p.TenantID, p.UserID, label, jsonList(t.Scopes), jsonList(t.Datasources), now.Unix(), t.ExpiresAt.Unix())
+	return t, err
+}
+
+func (s *Service) ListTokens(ctx context.Context, p tenant.Principal, all bool) ([]Token, error) {
+	q := `SELECT id,owner_id,label,scopes,datasources,created_at,expires_at,revoked_at FROM tokens WHERE tenant_id=?`
+	args := []any{p.TenantID}
+	if !all {
+		q += ` AND owner_id=?`
+		args = append(args, p.UserID)
+	}
+	rows, err := s.db.QueryContext(ctx, q+` ORDER BY created_at DESC LIMIT 500`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Token{}
+	for rows.Next() {
+		var t Token
+		var sc, ds string
+		var c, e, rv int64
+		if err := rows.Scan(&t.ID, &t.Owner, &t.Label, &sc, &ds, &c, &e, &rv); err != nil {
+			return nil, err
+		}
+		t.Scopes, t.Datasources = parseList(sc), parseList(ds)
+		t.CreatedAt, t.ExpiresAt, t.Revoked = time.Unix(c, 0).UTC(), time.Unix(e, 0).UTC(), rv != 0
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+// RevokeToken revokes by id inside the caller's tenant. Non-admins can only revoke their own tokens.
+func (s *Service) RevokeToken(ctx context.Context, p tenant.Principal, id string) error {
+	q := `UPDATE tokens SET revoked_at=? WHERE tenant_id=? AND id=? AND revoked_at=0`
+	args := []any{s.unix(), p.TenantID, id}
+	if !p.HasScope("admin") {
+		q += ` AND owner_id=?`
+		args = append(args, p.UserID)
+	}
+	res, err := s.db.ExecContext(ctx, q, args...)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return apierr.NotFound("no such active token", "List tokens with GET /v1/tokens.")
+	}
+	return nil
+}
+
+// authToken resolves a bearer token. The tenant comes from the stored row, never from the request.
+func (s *Service) authToken(ctx context.Context, raw string) (tenant.Principal, bool) {
+	var id, tid, owner, sc, ds string
+	var exp, rev int64
+	err := s.db.QueryRowContext(ctx, `SELECT id,tenant_id,owner_id,scopes,datasources,expires_at,revoked_at FROM tokens WHERE hash=?`, hashSecret(raw)).
+		Scan(&id, &tid, &owner, &sc, &ds, &exp, &rev)
+	if err != nil || rev != 0 || s.unix() >= exp {
+		return tenant.Principal{}, false
+	}
+	p := tenant.Principal{TenantID: tid, UserID: owner, Name: "token " + id, Roles: []string{"token"}, Scopes: parseList(sc), Datasources: parseList(ds)}
+	// if the owner is a local user, the token can never outlive their access: disabled users lose it, role
+	// reductions cap it
+	if u, err := s.userByID(ctx, tid, owner); err == nil && u != nil {
+		if u.Disabled {
+			return tenant.Principal{}, false
+		}
+		if op, err := s.effective(ctx, u); err == nil {
+			p.Scopes = slices.DeleteFunc(p.Scopes, func(x string) bool { return !op.HasScope(x) })
+			p.Datasources = slices.DeleteFunc(p.Datasources, func(d string) bool { return d != "*" && !op.MayUseDatasource(d) })
+			if slices.Contains(p.Datasources, "*") && op.Datasources != nil {
+				p.Datasources = append(slices.DeleteFunc(p.Datasources, func(d string) bool { return d == "*" }), op.Datasources...)
+			}
+		}
+	}
+	if len(p.Scopes) == 0 {
+		return tenant.Principal{}, false
+	}
+	return p, true
+}
+
+// ---- first-run bootstrap ----
+
+func (s *Service) hasUsers(ctx context.Context, tenantID string) (bool, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM users WHERE tenant_id=?`, tenantID).Scan(&n)
+	return n > 0, err
+}
+
+// maybeIssueSetupToken prints a one-time token on stdout when the default tenant has no users yet. There is
+// never a default password; the first admin is created by presenting this token.
+func (s *Service) maybeIssueSetupToken() error {
+	has, err := s.hasUsers(context.Background(), s.cfg.DefaultTenant)
+	if err != nil || has {
+		return err
+	}
+	tok := randToken(24)
+	s.setupHash = hashSecret(tok)
+	fmt.Fprintf(s.cfg.Out, "nebula: first-run setup. No users exist. Create the admin with:\n"+
+		"  POST %s/auth/setup  {\"token\":\"%s\",\"username\":\"...\",\"password\":\"...\"}\n"+
+		"  The token is valid once and only until this process stops.\n", s.cfg.BasePath, tok)
+	return nil
+}
+
+// SetupRequired reports whether first-run setup is still open.
+func (s *Service) SetupRequired() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.setupHash != ""
+}
+
+func (s *Service) Setup(ctx context.Context, token, username, password string) (*User, error) {
+	s.mu.Lock()
+	if s.setupHash == "" {
+		s.mu.Unlock()
+		return nil, apierr.Forbidden("setup_closed", "first-run setup is not available", "An admin already exists.")
+	}
+	if !eq(hashSecret(token), s.setupHash) {
+		s.setupFails++
+		if s.setupFails >= 10 { // someone is guessing: burn the token, a restart issues a new one
+			s.setupHash = ""
+			s.log.Warn("auth: setup token invalidated after repeated failures")
+		}
+		s.mu.Unlock()
+		return nil, apierr.Forbidden("bad_setup_token", "the setup token is wrong", "Use the token printed on the server's stdout.")
+	}
+	s.mu.Unlock()
+	u, err := s.CreateUser(ctx, s.cfg.DefaultTenant, username, password, []string{"admin"})
+	if err != nil {
+		return nil, err // token stays valid so a too-weak password can be corrected
+	}
+	s.mu.Lock()
+	s.setupHash = ""
+	s.mu.Unlock()
+	return u, nil
+}
+
+// ---- tenant resolution ----
+
+// TenantForHost maps a Host header (port ignored) to a tenant, falling back to the default tenant.
+func (s *Service) TenantForHost(host string) string {
+	if i := strings.LastIndex(host, ":"); i > 0 && !strings.Contains(host[i:], "]") {
+		host = host[:i]
+	}
+	if t, ok := s.cfg.TenantDomains[strings.ToLower(host)]; ok {
+		return t
+	}
+	return s.cfg.DefaultTenant
+}
