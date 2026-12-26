@@ -43,6 +43,9 @@ type Config struct {
 	Auth     []Authenticator
 	Logger   *slog.Logger
 	Modules  []Module // feature areas that plug in handlers, routes and authenticators
+	// AllowUnhandled is for tests that start a bare server without every module: spec operations with no handler
+	// answer 501 instead of failing startup. The real binary never sets it.
+	AllowUnhandled bool
 }
 
 type Request struct {
@@ -94,7 +97,7 @@ func New(cfg Config, sp *spec.Spec, ext *extensions.Service, cat *manifest.Catal
 	}
 	comp := jsonschema.NewCompiler()
 	for _, op := range sp.Ops {
-		if _, ok := s.handlers[op.ID]; !ok && Planned[op.ID] == "" && op.ID != "mcp" {
+		if _, ok := s.handlers[op.ID]; !ok && Planned[op.ID] == "" && op.ID != "mcp" && !cfg.AllowUnhandled {
 			return nil, fmt.Errorf("operation %q is in the spec but has no handler and is not listed in Planned", op.ID)
 		}
 		if err := s.compile(comp, op); err != nil {
@@ -538,8 +541,10 @@ func (s *Server) serveLLMs(w http.ResponseWriter, r *http.Request) {
 			}
 			line += "]"
 		}
-		if m, ok := Planned[op.ID]; ok {
-			line += " (planned, " + m + ")"
+		if _, impl := s.handlers[op.ID]; !impl {
+			if m, ok := Planned[op.ID]; ok {
+				line += " (planned, " + m + ")"
+			}
 		}
 		b.WriteString(line + "\n")
 	}

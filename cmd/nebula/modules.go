@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"nebula.dev/nebula/core/server/extensions"
 	"nebula.dev/nebula/core/server/httpapi"
 	"nebula.dev/nebula/core/server/store"
 )
@@ -18,6 +19,7 @@ type ServeEnv struct {
 	Dev      bool
 	Log      *slog.Logger
 	Store    store.Store
+	Ext      *extensions.Service // lets a module attach hooks such as the revocation gate
 }
 
 // ServeModule lets a feature area add its own flags and build an httpapi.Module without editing main.go.
