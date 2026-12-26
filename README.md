@@ -13,6 +13,7 @@ Lightweight, extension-first platform for visualization, analytics, observabilit
 Status: M0 (design and public contracts). See docs/PLAN.md, docs/INTERFACES.md, docs/DEV-AND-TEST.md. Run `npm install && npm test`.
 
 CI and public results: [docs/CI.md](docs/CI.md). Performance and load tests: [docs/PERF.md](docs/PERF.md) (`npm run perf:smoke`).
+Developer tools extension (requests, commands, page context, performance, config, theme): [docs/DEVTOOLS.md](docs/DEVTOOLS.md).
 
 ## License
 

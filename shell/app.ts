@@ -4,6 +4,7 @@ import { ICONS, iconEl } from "../packages/ui/src/icons";
 import { installViews } from "./views/install";
 import { createLayout } from "./layout";
 import { createThemeManager } from "./theme/manager";
+import { createDiagnostics } from "./diagnostics";
 import { initCommands } from "./automation/instance";
 import type { installAutomation as InstallAutomation } from "./automation/install";
 import type { Disposable, ExtensionModule, MountProps, ThemeApi } from "@nebula/sdk";
@@ -16,7 +17,7 @@ interface Boot {
   user: { id: string; roles: string[]; scopes?: string[] }; tenant: { id: string };
   importMap: { imports: Record<string, string> }; extensions: BootExt[];
   /** Look and automation policy of this tenant (config keys ui.theme and ui.automation.enabled). Absent on older servers. */
-  ui?: { theme?: string; automation?: { enabled?: boolean; autoConfirm?: boolean } };
+  ui?: { theme?: string; automation?: { enabled?: boolean; autoConfirm?: boolean }; devtools?: { enabled?: boolean } };
 }
 const G = (window as unknown as { __NEBULA__: { base: string; boot: Boot; headers(): Record<string, string> } }).__NEBULA__;
 const base = G.base, boot = G.boot;
@@ -29,6 +30,8 @@ const root = document.getElementById("nb-root")!;
 // ---- look and feel: a swappable theme file (shell/theme), applied before anything is drawn ----
 const themes = createThemeManager({ base, configured: boot.ui?.theme, tenant: boot.tenant.id });
 await themes.ready;
+// Diagnostics (docs/DEVTOOLS.md): only for administrators, only with config ui.devtools.enabled.
+const diag = createDiagnostics({ base, enabled: () => boot.ui?.devtools?.enabled === true && (boot.user.scopes ?? []).includes("admin") });
 const automationOn = () => boot.ui?.automation?.enabled === true;
 const commands = initCommands({ scopes: boot.user.scopes, automation: automationOn, ratePerMinute: 300, autoConfirm: () => boot.ui?.automation?.autoConfirm === true,
   // destructive scripted commands wait for a person (a lazy chunk, so first paint does not pay for it)
@@ -390,12 +393,15 @@ const extDisposables = new Map<string, Disposable>();
 async function loadExtension(e: BootExt, suffix = "") {
   const url = boot.importMap.imports["@ext/" + e.id];
   if (!url) return; // no web part
+  const t0 = performance.now();
   try {
     // Without a suffix the bare specifier is used so the import map decides; a suffix (dev hot swap) imports the
     // mapped URL with a query so the browser evaluates the rebuilt file as a new module.
     const mod = (await import(/* @vite-ignore */ suffix ? url + suffix : "@ext/" + e.id)) as { default?: ExtensionModule };
     if (!mod.default || typeof mod.default.activate !== "function") throw new Error("entry has no default export with activate()");
+    const importMs = Math.round(performance.now() - t0);
     const hc = createHostContext({
+      fetchImpl: diag.fetch(e.id),
       extension: { id: e.id, version: e.version }, grantedPermissions: e.grantedPermissions,
       tenant: boot.tenant, user: boot.user, basePath: base, headers: G.headers,
       registry, bus, navigate, notify, declared: e.manifest?.contributes?.agent,
@@ -404,8 +410,10 @@ async function loadExtension(e: BootExt, suffix = "") {
     try {
       const d = await mod.default.activate(hc.ctx);
       if (d) extDisposables.set(e.id, d);
+      diag.extension({ id: e.id, version: e.version, importMs, activateMs: Math.round(performance.now() - t0) - importMs, at: Date.now() });
     } catch (err) { hc.dispose(); active.delete(e.id); throw err; }
   } catch (err) {
+    diag.extension({ id: e.id, version: e.version, importMs: Math.round(performance.now() - t0), activateMs: 0, at: Date.now(), error: String((err as Error)?.message ?? err).slice(0, 300) });
     console.error("[nebula] extension failed to load", e.id, err);
     notify({ level: "error", title: `Extension ${e.id} failed to load`, body: String((err as Error).message ?? err) });
     throw err;
@@ -414,7 +422,7 @@ async function loadExtension(e: BootExt, suffix = "") {
 const loadExtensions = () => Promise.all(boot.extensions.map((e) => loadExtension(e).catch(() => undefined)));
 let selectedDatasource: string | null = null;
 bus.on("core.datasource.selected", (v) => { const x = typeof v === "string" ? v : (v as { id?: string } | null)?.id; selectedDatasource = x ? x.slice(0, 128) : null; });
-views = await installViews({ registry, nav, base, headers: G.headers, user: boot.user, tenant: boot.tenant.id, navigate, notify,
+views = await installViews({ fetchImpl: diag.fetch("shell"), registry, nav, base, headers: G.headers, user: boot.user, tenant: boot.tenant.id, navigate, notify,
   selectDatasource: (id) => bus.emit("core.datasource.selected", id), selectedDatasource: () => selectedDatasource, navItems: () => allNav().map((n) => ({ title: n.title, route: n.route, icon: iconOf(n) })) });
 await loadExtensions();
 renderNav();
@@ -458,7 +466,7 @@ const context = createContext({
   commands: () => commands.runnable(),
   roots: () => [root, ...(mounted ? [mounted.root] : []), ...(agentRoot() ? [agentRoot()!] : [])],
 });
-auto = installAutomation({ commands, describe: context.build, enabled: automationOn, theme: themes, indicator: automationBadge,
+auto = installAutomation({ diagnostics: diag, commands, describe: context.build, enabled: automationOn, theme: themes, indicator: automationBadge,
   observe: () => [root, ...(mounted ? [mounted.root] : []), ...(agentRoot() ? [agentRoot()!] : [])] });
 (window as unknown as { __NEBULA_READY__: boolean }).__NEBULA_READY__ = true;
 document.documentElement.dataset.ready = "1";

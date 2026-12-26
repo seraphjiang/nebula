@@ -8,7 +8,10 @@ import { fileURLToPath } from "node:url";
 // (needed for adoptStyles), and preact is an external peer so it is not counted.
 // M2.8 design system: tokens for two themes, ~35 components, 40 inline icons. Measured 16.6 KB / 7.4 KB gzip at the time of raising.
 // M2f SplitPane (separator behaviour, layout store, nav rail and split styles): 19.2 KB / 8.3 KB gzip at the time of raising.
-const BUDGET = { "dist/index.js": 19.5 * 1024, "dist/ui.css": 8.5 * 1024 };
+// M8.9 charts (TimeSeries, bars, stat, table, heatmap, FrameViz, unit formatting) are a separate entry, dist/charts.js, loaded only where a chart is
+// drawn, so the kit and the shell do not pay for them. It includes its own stylesheet and a second copy of DataTable. Measured 11.1 KB gzip; the
+// kit gained 8 --nb-series-N tokens per mode (about +0.3 KB in ui.css).
+const BUDGET = { "dist/index.js": 19.5 * 1024, "dist/ui.css": 8.5 * 1024, "dist/charts.js": 12 * 1024 };
 
 for (const [file, max] of Object.entries(BUDGET)) {
   test(`size budget: ${file} <= ${max} B gzip`, () => {
@@ -23,4 +26,9 @@ test("bundle keeps preact external (not inlined)", () => {
   const js = readFileSync(fileURLToPath(new URL("../dist/index.js", import.meta.url)), "utf8");
   assert.match(js, /from"preact/);
   assert.ok(!js.includes("__PREACT"), "preact runtime must not be bundled");
+});
+
+test("the charts are not in the kit bundle (lazy: separate entry)", () => {
+  const js = readFileSync(fileURLToPath(new URL("../dist/index.js", import.meta.url)), "utf8");
+  assert.ok(!js.includes("nbc-legend"), "chart styles belong to dist/charts.js");
 });
