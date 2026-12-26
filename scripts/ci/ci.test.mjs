@@ -119,9 +119,9 @@ test("the CI workflow runs every step of `npm test`, pins actions by major tag a
   const wf = readFileSync(new URL("../../.github/workflows/ci.yml", import.meta.url), "utf8");
   // If someone adds a step to `npm test`, this fails until ci.yml runs it too.
   const steps = [...pkg.scripts.test.matchAll(/npm run (\S+)/g)].map((m) => m[1]);
-  assert.deepEqual(steps, ["test:contract", "typecheck", "test:unit", "test:ui", "build:shell", "build:ext", "test:go", "test:e2e"]);
+  assert.deepEqual(steps, ["test:contract", "typecheck", "test:unit", "test:ui", "build:shell", "build:ext", "test:go", "test:e2e", "test:ui:e2e"]);
   const needle = { "test:contract": "tests/contract/check.mjs", typecheck: "npm run typecheck", "test:unit": "packages/sdk/test/host.test.mjs", "test:ui": "ui:test", "build:shell": "npm run build:shell",
-    "build:ext": "npm run build:ext", "test:go": "go test -race", "test:e2e": "tests/e2e/shell.test.mjs" };
+    "build:ext": "npm run build:ext", "test:go": "go test -race", "test:e2e": "tests/e2e/shell.test.mjs", "test:ui:e2e": "npm run test:ui:e2e" };
   for (const st of steps) assert.ok(wf.includes(needle[st]), `ci.yml must run ${st} (${needle[st]})`);
   assert.ok(wf.includes("go vet ./...") && wf.includes("gofmt -l"), "ci.yml must run the gofmt and vet checks of test:go");
   assert.ok(pkg.scripts["test:unit"].includes("scripts/ci/ci.test.mjs") && wf.includes("scripts/ci/ci.test.mjs"));

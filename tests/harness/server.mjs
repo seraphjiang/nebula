@@ -1,0 +1,105 @@
+// Build and launch the real nebula binary on an ephemeral loopback port. Used by the global setup and by tests
+// that need a second server (OIDC, remote-mode self test).
+import { spawn, execFileSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, cpSync, rmSync } from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { root } from "./env.mjs";
+import { buildShell, buildExt } from "../../scripts/build.mjs";
+
+export const freePort = () => new Promise((res, rej) => {
+  const s = createServer();
+  s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => res(p)); });
+  s.on("error", rej);
+});
+
+/** Build the shell (embedded into the binary) and the binary. NEBULA_BIN skips the build and uses that binary. */
+export async function buildBinary(dir) {
+  if (process.env.NEBULA_BIN) return process.env.NEBULA_BIN;
+  await buildShell();
+  const bin = join(dir, "nebula");
+  execFileSync("go", ["build", "-o", bin, "./cmd/nebula"], { cwd: root, stdio: "inherit" });
+  return bin;
+}
+
+/**
+ * Start `nebula serve`. Options: bin (default NEBULA_UI_BIN), basePath, args (extra flags, or a function of {port,url,origin} returning them), env (extra
+ * environment), testMode (default true: sets NEBULA_TEST_MODE=1), extensions (ids of directories under
+ * extensions/ to copy and prebuild into the server's registry).
+ */
+export async function startServer({ bin = process.env.NEBULA_UI_BIN, basePath = "", args = [], env = {}, testMode = true, extensions = [] } = {}) {
+  if (!bin) throw new Error("startServer: no binary (the global setup sets NEBULA_UI_BIN)");
+  const dir = mkdtempSync(join(tmpdir(), "nebula-ui-"));
+  const extDir = join(dir, "extensions");
+  mkdirSync(extDir, { recursive: true });
+  for (const id of extensions) {
+    await buildExt(`extensions/${id}`, root);
+    cpSync(join(root, "extensions", id), join(extDir, id), { recursive: true });
+  }
+  const port = await freePort();
+  const url = `http://127.0.0.1:${port}${basePath}`;
+  const extra = typeof args === "function" ? args({ port, url, origin: `http://127.0.0.1:${port}` }) : args; // a function when flags need the URL (OIDC redirect)
+  const full = ["serve", "--addr", `127.0.0.1:${port}`, "--home", dir, "--extensions", extDir, "--db", join(dir, "nebula.db"), "--allow-unsigned", ...(basePath ? ["--base-path", basePath] : []), ...extra];
+  const childEnv = { ...process.env, ...env };
+  if (testMode) childEnv.NEBULA_TEST_MODE = "1"; else delete childEnv.NEBULA_TEST_MODE;
+  const p = spawn(bin, full, { stdio: ["ignore", "pipe", "pipe"], env: childEnv });
+  let log = "", out = "";
+  p.stdout.on("data", (d) => (out += d)); // the auth module prints its one-time setup token here
+  p.stderr.on("data", (d) => (log += d));
+  for (let i = 0; ; i++) {
+    try { if ((await fetch(url + "/healthz")).ok) break; } catch { /* not up yet */ }
+    if (i > 150 || p.exitCode !== null) { p.kill("SIGTERM"); throw new Error("server did not start: " + log.slice(-2000)); }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return { url, dir, extDir, pid: p.pid, logs: () => log, stdout: () => out, stop: async () => { if (p.exitCode === null) { p.kill("SIGTERM"); await new Promise((r) => p.once("exit", r)); } rmSync(dir, { recursive: true, force: true }); } };
+}
+
+/** Install and enable an extension in a tenant through the real API. `token` must be an admin token of that tenant. */
+export async function installExtension(url, token, id, grant = []) {
+  const call = (method, path, body) => fetch(url + path, { method, headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", "Idempotency-Key": Math.random().toString(36).slice(2) }, body: JSON.stringify(body) });
+  let r = await call("POST", "/v1/extensions", { id, allowUnsigned: true });
+  if (r.status !== 201) throw new Error(`install ${id}: ${r.status} ${await r.text()}`);
+  r = await call("PATCH", "/v1/extensions/" + id, { policy: "default-on", grantPermissions: grant });
+  if (r.status !== 200) throw new Error(`enable ${id}: ${r.status} ${await r.text()}`);
+}
+
+/** Start the mock identity provider (core/server/auth/oidctest). Returns issuer, clientId, secretFile and control calls. */
+export async function startOidcMock() {
+  const dir = mkdtempSync(join(tmpdir(), "nebula-oidc-"));
+  const secretFile = join(dir, "client-secret");
+  const bin = join(dir, "oidcmock");
+  execFileSync("go", ["build", "-o", bin, "./tests/harness/oidcmock"], { cwd: root, stdio: "inherit" });
+  const p = spawn(bin, ["--secret-file", secretFile], { stdio: ["pipe", "pipe", "inherit"] });
+  const lines = [];
+  const waiters = [];
+  let buf = "";
+  p.stdout.on("data", (d) => {
+    buf += d;
+    let i;
+    while ((i = buf.indexOf("\n")) >= 0) {
+      const l = buf.slice(0, i); buf = buf.slice(i + 1);
+      const w = waiters.shift();
+      if (w) w(l); else lines.push(l);
+    }
+  });
+  const next = () => new Promise((res, rej) => {
+    if (lines.length) return res(lines.shift());
+    const t = setTimeout(() => rej(new Error("oidcmock did not answer")), 15000);
+    waiters.push((l) => { clearTimeout(t); res(l); });
+  });
+  const info = JSON.parse(await next());
+  const send = async (cmd, v) => {
+    p.stdin.write(cmd + " " + JSON.stringify(v) + "\n");
+    const r = await next();
+    if (r !== "ok") throw new Error("oidcmock: " + r);
+  };
+  return {
+    issuer: info.issuer, clientId: info.clientId, secretFile,
+    /** The identity the next browser login signs in as. */
+    setUser: (claims) => send("user", claims),
+    behave: (m) => send("behave", m),
+    stop: async () => { p.stdin.end(); await new Promise((r) => p.once("exit", r)); rmSync(dir, { recursive: true, force: true }); },
+  };
+}
+
