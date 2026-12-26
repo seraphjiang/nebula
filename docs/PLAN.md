@@ -58,6 +58,19 @@ docs/
 - **Auth for agents.** Scoped, short-lived tokens (OAuth 2.1 with PKCE and dynamic client registration for MCP). Every token is bound to a tenant, a role and a datasource allowlist. Every call is audited with its caller (user or agent) and its tool.
 - **Safety.** Read-only by default. Writes and destructive operations need an explicit scope. Query cost limits per token. Secrets are never returned to any caller, human or agent.
 
+## AI-native frontend experience
+The agent is a first-class user of the UI, not a chat widget bolted on the side.
+- **Agent surface in the shell (core slot).** A docked copilot panel, a natural-language command palette (`Cmd+K`), and "Ask about this" on any selection or panel. The shell owns the session, streaming and approvals. Extensions never build their own chat.
+- **View context protocol.** Each view publishes a small semantic snapshot of what the user sees: route, selected datasource, time range, query, selected rows, and visible panels. The agent receives it automatically, so "why did this spike?" needs no copy and paste. `ctx.agent.publishContext(snapshot)`.
+- **Frontend actions (tools the agent can call in the browser).** Extensions register typed actions such as `navigate`, `setTimeRange`, `runQuery`, `addPanel` and `openTrace`. They use the same JSON Schema definitions as the backend operations, so the agent drives the UI and the API with one vocabulary. `ctx.agent.registerAction(def, handler)`.
+- **Generative UI from a safe catalog.** The agent answers with structured blocks (chart, table, trace, log list, diff, form) that the shell renders from the registered component catalog. It never runs agent-written code in the page. Extensions add components to the catalog through `contributes.agentComponents`. Every block can be pinned to a dashboard or saved as a query.
+- **Human in the loop.** Reads run freely. Writes and destructive actions show a diff and need approval, with an optional "allow for this session". Every approval is audited.
+- **Transparent runs.** Streaming tokens and tool calls, with each step expandable. Citations link back to the source query, document or trace. The agent's own runs are stored as traces, so Nebula can observe the agents running inside it.
+- **Model-agnostic, bring your own key.** The model provider is configured per tenant (keys in the vault). The browser never sees keys: the shell talks to the Nebula agent gateway, which enforces quotas, redaction and audit.
+- **Wire protocol.** Server-sent events with a typed event stream (message, tool_call, tool_result, ui_block, approval_request, state). It is compatible in spirit with AG-UI, and we may adopt it directly.
+- **Agent-readable DOM.** Stable `data-nebula-*` roles and labels and accessible names throughout `@nebula/ui`, so external browser agents can operate the app reliably.
+- **Progressive AI.** Every feature works without a model configured. AI features appear when a model is set up.
+
 ## Multi-tenancy and AWS
 - Tenant ID flows in `context.Context` from authentication to the store. A store call without a tenant fails.
 - **Pooled mode:** shared process and database, with Postgres RLS. For small customers.
@@ -70,6 +83,7 @@ docs/
 - **M0** Scaffold, manifest schema, SDK types, ADRs (this commit).
 - **M1** Go server: config, SQLite/Postgres store with tenant-scoped API, extension registry, import-map endpoint, serves embedded shell, operation registry that generates REST, OpenAPI and an MCP server.
 - **M2** Shell: nav and routes, Shadow DOM sandbox, hello-ext loaded without rebuild (the proof).
+- **M2b** Shell agent panel and command palette, view-context protocol, frontend actions, generative-UI catalog, approval flow, SSE event stream. Backend agent gateway.
 - **M3** Auth (local + OIDC), orgs, RBAC, session.
 - **M4** Vault and datasource API. Connectors: Prometheus, OpenSearch first, then ClickHouse, S3, CloudWatch, Datadog.
 - **M5** WASM server-side extension host and permission model.

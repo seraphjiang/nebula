@@ -39,6 +39,9 @@
         "datasourceTypes": { "type": "array", "items": { "type": "string" } },
         "mcpTools": { "type": "array", "items": { "type": "object", "required": ["name", "description", "inputSchema"], "properties": { "name": {"type":"string"}, "description": {"type":"string"}, "inputSchema": {"type":"object"}, "outputSchema": {"type":"object"}, "readOnly": {"type":"boolean", "default": true} } } },
         "commands": { "type": "array", "items": { "type": "object" } },
+        "agentActions": { "type": "array", "description": "Browser-side tools the agent may call", "items": { "type": "object", "required": ["name", "description", "inputSchema"], "properties": { "name": {"type":"string"}, "description": {"type":"string"}, "inputSchema": {"type":"object"}, "requiresApproval": {"type":"boolean", "default": false} } } },
+        "agentComponents": { "type": "array", "description": "Render blocks the agent may emit (generative UI catalog)", "items": { "type": "object", "required": ["name", "propsSchema"], "properties": { "name": {"type":"string"}, "description": {"type":"string"}, "propsSchema": {"type":"object"} } } },
+        "agentContext": { "type": "array", "description": "Context keys this extension publishes to the agent", "items": { "type": "string" } },
         "settings": { "type": "object" }
       }
     },
