@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nebula.local/schema/extension.manifest.schema.json",
+  "title": "Nebula extension manifest (nebula.json)",
+  "type": "object",
+  "required": ["id", "version", "engines"],
+  "additionalProperties": false,
+  "properties": {
+    "id": { "type": "string", "pattern": "^[a-z0-9]+(\\.[a-z0-9-]+)+$", "description": "Reverse-dns style, e.g. nebula.search" },
+    "name": { "type": "string" },
+    "version": { "type": "string" },
+    "description": { "type": "string" },
+    "engines": {
+      "type": "object",
+      "required": ["nebula"],
+      "properties": { "nebula": { "type": "string", "description": "semver range" }, "sdk": { "type": "string" } }
+    },
+    "web": {
+      "type": "object",
+      "required": ["entry"],
+      "properties": {
+        "entry": { "type": "string", "description": "ESM entry, relative path" },
+        "styles": { "type": "array", "items": { "type": "string" } },
+        "isolation": { "enum": ["shadow", "iframe"], "default": "shadow" }
+      }
+    },
+    "server": {
+      "type": "object",
+      "required": ["wasm"],
+      "properties": {
+        "wasm": { "type": "string" },
+        "limits": { "type": "object", "properties": { "memoryMb": { "type": "integer" }, "timeoutMs": { "type": "integer" } } }
+      }
+    },
+    "contributes": {
+      "type": "object",
+      "properties": {
+        "nav": { "type": "array", "items": { "type": "object", "required": ["id", "title", "route"], "properties": { "id": {"type":"string"}, "title": {"type":"string"}, "icon": {"type":"string"}, "route": {"type":"string"}, "section": {"type":"string"} } } },
+        "datasourceTypes": { "type": "array", "items": { "type": "string" } },
+        "commands": { "type": "array", "items": { "type": "object" } },
+        "settings": { "type": "object" }
+      }
+    },
+    "permissions": {
+      "type": "array",
+      "items": { "type": "string", "pattern": "^(datasource:[a-z0-9-]+|http:[^\\s]+|kv|secret:[A-Za-z0-9_-]+|agent:invoke|mcp:[a-z0-9-]+)$" }
+    },
+    "dependencies": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Other Nebula extensions, by id" }
+  }
+}
