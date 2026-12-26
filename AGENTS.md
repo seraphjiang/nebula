@@ -26,7 +26,7 @@ A lightweight, extension-first rebuild of OpenSearch Dashboards for agentic syst
 |---|---|
 | `cmd/nebula` | The binary: `serve`, `dev`, `ext`, `config`, `keys`, `healthcheck`; `wire_*.go` register modules |
 | `cmd/nebula-bench`, `cmd/nebula-devdata` | Load driver; dev data seeder |
-| `core/server/<pkg>` | Backend packages (httpapi, auth, tenant, vault, datasource, connector, query, agent, extensions, extstore, config, flags, wasmhost, hygiene, testmode, ...) |
+| `core/server/<pkg>` | Backend packages (httpapi, auth, tenant, vault, datasource, connector, query, agent, extensions, extstore, extsrc, config, flags, wasmhost, hygiene, testmode, ...) |
 | `core/dev` | `nebula dev` supervisor, build graph, hot swap client |
 | `api/openapi.yaml` | The API contract (areas marked `# >>> paths:<area>`, `# >>> schemas:<area>`) |
 | `schema/` | Extension manifest JSON Schema |
@@ -95,6 +95,7 @@ Playwright UI tests start their own `nebula` on an ephemeral loopback port with 
 
 - **An extension**: copy `extensions/hello-ext` (or `extensions/explorer` for a larger one). Write `nebula.json` (valid against the schema; `npm run test:contract` validates every `extensions/*/nebula.json`), `web/src/index.ts` with `defineExtension`, a `tsconfig.json` extending `tsconfig.ext.json`. Add it to the `typecheck` and `build:ext` scripts in `package.json`, and a size budget in `tests/ext/size.test.mjs`. The dev graph discovers extensions on its own. Pack with `nebula ext pack <dir>` (`nebula ext keygen`, `verify`). Request the fewest permissions.
 - **A datasource type**: built in, implement `connector.Connector` and register it from `init()` in `core/server/connector` (see an existing one and `docs/INTERFACES.md` 2a). From an extension, declare `contributes.datasourceTypes[]` with config and credential JSON Schemas (`core/server/datasource/exttypes.go`). Credentials always live in the vault.
+- **An extension source or package store type**: implement `extsrc.Source` / `extsrc.PackageStore` in `core/server/extsrc`, register from `init()` with `RegisterSourceType` / `RegisterStoreType` (JSON Schema settings, credentials only as `credentialsRef`), and run `conformance.RunSource` / `RunStore` in its test (`docs/EXTENSION-SOURCES.md`). Install, update, rollback and Settings code must only use the interfaces.
 - **A query language**: implement `query.Language` (Validate, Normalize, Complete, Explain) in `core/server/query` and register in `init()` as `ppl.go` does; or declare `contributes.queryLanguages[]` in a manifest for keyword-level support. Name it in the datasource type's `queryLanguages`.
 - **An API operation**: add the path and schemas at your area marker in `api/openapi.yaml`; add the handler to your `httpapi.Module.Handlers` by operationId; remove it from `httpapi.Planned` if listed. Run `npm run test:contract` and the Go tests (the server refuses to start with an operation that has no handler).
 - **A config key or flag**: declare a `config.Key` (type, default, description, `Env`, `Secret`, `Tenant`, `Hot`) in your `wire_<area>.go` (example `cmd/nebula/wire_ui.go`), then regenerate `docs/CONFIG.md` (command in section 4). Feature flags: `Service.Declare(flags.Def{...})` (`docs/FLAGS.md`).

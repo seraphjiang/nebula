@@ -32,6 +32,9 @@ Built in:
 | `extension.list` | installed extensions, state, policy, permissions | |
 | `extension.store {q?, category?}` | search the store | admin |
 | `extension.install {id, allowUnsigned?}` | install (starts blocked) | admin |
+| `extension.upload {packageBase64, signature?, dryRun?}` | validate and keep a .nebulaext for review; returns permissions, dependencies, signature state (install it with registry `upload`) | admin |
+| `registry.list` | registries and registry types with settings schemas | admin |
+| `registry.add {name, type, settings, dryRun?}`, `registry.remove {name}` | tenant extension registries (credentials are set by a person, never a command); remove is destructive | admin |
 | `extension.approve {id, policy, grantPermissions}` | approve and grant exactly these permissions | admin |
 | `extension.policy {id, policy}` | blocked, opt-in, default-on, required | admin |
 | `extension.uninstall {id}` | destructive | admin |
