@@ -243,6 +243,49 @@ paths:
   # >>> paths:M3 (identity)
   # >>> paths:M4 (vault, datasources)
   # >>> paths:M5 (wasm)
+  /v1/x/{extId}/{path}:
+    parameters:
+      - { name: extId, in: path, required: true, schema: { type: string, pattern: "^[a-z0-9]+(\\.[a-z0-9-]+)+$" } }
+      - { name: path, in: path, required: true, description: "One path segment routed to the extension's sandboxed server handler (see docs: wasmhost ABI).", schema: { type: string, maxLength: 128 } }
+    get:
+      operationId: callExtensionGet
+      x-nebula-scope: read
+      tags: [extensions]
+      summary: Call a server-side (WASM) extension route with GET. Extensions only see what their manifest permissions grant.
+      responses:
+        "200": { description: Extension response body (JSON), content: { application/json: { schema: {} } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: callExtensionPost
+      x-nebula-scope: admin
+      tags: [extensions]
+      summary: Call a server-side (WASM) extension route with POST
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        content: { application/json: { schema: { type: object, additionalProperties: true } } }
+      responses:
+        "200": { description: Extension response body (JSON), content: { application/json: { schema: {} } } }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      operationId: callExtensionPut
+      x-nebula-scope: admin
+      tags: [extensions]
+      summary: Call a server-side (WASM) extension route with PUT
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        content: { application/json: { schema: { type: object, additionalProperties: true } } }
+      responses:
+        "200": { description: Extension response body (JSON), content: { application/json: { schema: {} } } }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: callExtensionDelete
+      x-nebula-scope: admin
+      tags: [extensions]
+      summary: Call a server-side (WASM) extension route with DELETE
+      parameters: [ { $ref: "#/components/parameters/DryRun" } ]
+      responses:
+        "200": { description: Extension response body (JSON), content: { application/json: { schema: {} } } }
+        default: { $ref: "#/components/responses/Error" }
   # >>> paths:M6 (integrations)
   /mcp:
     post:

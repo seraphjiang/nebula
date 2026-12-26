@@ -30,7 +30,19 @@ type Manifest struct {
 		Entry  string   `json:"entry"`
 		Styles []string `json:"styles"`
 	} `json:"web"`
-	Raw json.RawMessage `json:"-"`
+	Server *Server         `json:"server"`
+	Raw    json.RawMessage `json:"-"`
+}
+
+// Server is the optional sandboxed server-side part (WASM). Zero limits mean host defaults.
+type Server struct {
+	Wasm   string `json:"wasm"`
+	Limits struct {
+		MemoryMb      int `json:"memoryMb"`
+		TimeoutMs     int `json:"timeoutMs"`
+		MaxResponseKb int `json:"maxResponseKb"`
+		MaxConcurrent int `json:"maxConcurrent"`
+	} `json:"limits"`
 }
 
 var (

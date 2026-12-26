@@ -76,7 +76,8 @@ var Planned = map[string]string{
 	"listDatasources": "M4", "createDatasource": "M4", "getDatasource": "M4", "deleteDatasource": "M4",
 	"testDatasource": "M4", "getDatasourceType": "M4", "queryDatasource": "M4",
 	"createAgentSession": "M2b", "sendAgentMessage": "M2b", "resolveApproval": "M2b",
-	"createToken": "M3",
+	"createToken":      "M3",
+	"callExtensionGet": "M5", "callExtensionPost": "M5", "callExtensionPut": "M5", "callExtensionDelete": "M5", // served by wasmhost when enabled
 }
 
 func New(cfg Config, sp *spec.Spec, ext *extensions.Service, cat *manifest.Catalog) (*Server, error) {
