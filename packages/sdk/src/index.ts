@@ -1,0 +1,190 @@
+// @nebula/sdk — public extension API. Stability: 0.x = unstable, 1.0+ follows semver strictly.
+// Everything exported here is public contract. Anything not exported is private and may change.
+
+export const SDK_API_VERSION = "0.1.0";
+
+export interface Disposable {
+  dispose(): void;
+}
+
+/** An extension's web entry (ESM default export). */
+export interface ExtensionModule {
+  /** Called once when the extension is enabled for the current user. Register everything here. */
+  activate(ctx: ExtensionContext): void | Disposable | Promise<void | Disposable>;
+  /** Optional. Disposables registered through ctx are cleaned up automatically. */
+  deactivate?(): void | Promise<void>;
+}
+
+export const defineExtension = (m: ExtensionModule): ExtensionModule => m;
+
+export interface ExtensionContext {
+  readonly extension: { readonly id: string; readonly version: string };
+  readonly tenant: { readonly id: string };
+  readonly user: { readonly id: string; readonly roles: readonly string[] };
+  /** Aborted when the extension is disabled or unloaded. */
+  readonly signal: AbortSignal;
+  readonly ui: UiApi;
+  readonly data: DataApi;
+  readonly agent: AgentApi;
+  readonly storage: StorageApi;
+  readonly api: ApiClient;
+  readonly events: EventsApi;
+  readonly log: Logger;
+}
+
+// ---------- UI (framework-agnostic micro-frontend contract) ----------
+
+export interface MountProps {
+  /** Shadow root the extension renders into. Styles from the manifest are already attached. */
+  readonly root: ShadowRoot;
+  readonly route: { readonly path: string; readonly params: Record<string, string>; readonly query: URLSearchParams };
+  readonly theme: ThemeApi;
+  readonly signal: AbortSignal;
+}
+
+/** Any framework works: mount into props.root, return a Disposable to unmount. */
+export type MountFn = (props: MountProps) => Disposable | void | Promise<Disposable | void>;
+
+export interface RouteDef {
+  path: string; // e.g. "/search" or "/search/:id"
+  mount: MountFn;
+}
+export interface NavItem {
+  id: string;
+  title: string;
+  route: string;
+  icon?: string;
+  section?: string;
+  order?: number;
+}
+export interface CommandDef {
+  id: string;
+  title: string;
+  keywords?: string[];
+  run(): void | Promise<void>;
+}
+export type PanelSlot = "sidebar" | "bottom" | "inspector" | "dashboard-panel";
+export interface PanelDef {
+  id: string;
+  slot: PanelSlot;
+  title: string;
+  mount: MountFn;
+}
+export interface ThemeApi {
+  readonly mode: "light" | "dark";
+  /** CSS custom properties (design tokens) are always available in the shadow root. */
+  subscribe(fn: (mode: "light" | "dark") => void): Disposable;
+}
+
+export interface UiApi {
+  registerRoute(def: RouteDef): Disposable;
+  registerNav(item: NavItem): Disposable;
+  registerCommand(cmd: CommandDef): Disposable;
+  registerPanel(def: PanelDef): Disposable;
+  navigate(path: string, opts?: { replace?: boolean }): void;
+  notify(msg: { level: "info" | "success" | "warning" | "error"; title: string; body?: string }): void;
+}
+
+// ---------- Data ----------
+
+export interface Datasource {
+  id: string;
+  name: string;
+  type: string; // "opensearch" | "prometheus" | "s3" | "cloudwatch" | "clickhouse" | "datadog" | extension-defined
+  /** Credentials are never exposed. */
+  capabilities: string[];
+}
+
+export interface TimeRange {
+  from: string; // RFC 3339 or relative like "now-15m"
+  to: string;
+}
+
+export interface QueryRequest {
+  /** Datasource-specific query. Shape is described by the connector's JSON Schema. */
+  query: unknown;
+  timeRange?: TimeRange;
+  maxRows?: number;
+  signal?: AbortSignal;
+}
+
+export type FieldType = "string" | "number" | "boolean" | "time" | "json";
+export interface Field {
+  name: string;
+  type: FieldType;
+  unit?: string;
+  labels?: Record<string, string>;
+}
+/** Columnar frame: values[i] is the column for fields[i]. */
+export interface Frame {
+  name?: string;
+  fields: Field[];
+  values: unknown[][];
+  meta?: { truncated?: boolean; executedQuery?: string; stats?: Record<string, number> };
+}
+export interface QueryResult {
+  frames: Frame[];
+  warnings?: string[];
+}
+
+export interface DataApi {
+  listDatasources(opts?: { type?: string }): Promise<Datasource[]>;
+  query(datasourceId: string, req: QueryRequest): Promise<QueryResult>;
+}
+
+// ---------- Agent (AI-native) ----------
+
+export interface JsonSchema {
+  [k: string]: unknown;
+}
+
+export interface AgentActionDef<I = unknown, O = unknown> {
+  name: string;
+  description: string;
+  inputSchema: JsonSchema;
+  outputSchema?: JsonSchema;
+  requiresApproval?: boolean;
+  handler(input: I, signal: AbortSignal): O | Promise<O>;
+}
+export interface AgentComponentDef<P = unknown> {
+  name: string;
+  description: string;
+  propsSchema: JsonSchema;
+  /** Renders a block the agent emitted. Props are validated against propsSchema first. */
+  mount(props: MountProps & { props: P }): Disposable | void;
+}
+export interface AgentApi {
+  /** Publish a semantic snapshot of what the user is looking at. Replaces the previous value for the key. */
+  publishContext(key: string, snapshot: unknown): Disposable;
+  registerAction<I, O>(def: AgentActionDef<I, O>): Disposable;
+  registerComponent<P>(def: AgentComponentDef<P>): Disposable;
+  /** Open the agent panel with a prompt, optionally attaching context keys. */
+  ask(prompt: string, opts?: { contextKeys?: string[]; autoSend?: boolean }): void;
+}
+
+// ---------- Storage, API, events, logging ----------
+
+export interface StorageApi {
+  /** Scoped to this extension. "user" = current user, "tenant" = shared (needs admin role to write). */
+  get<T = unknown>(scope: "user" | "tenant", key: string): Promise<T | undefined>;
+  set(scope: "user" | "tenant", key: string, value: unknown): Promise<void>;
+  delete(scope: "user" | "tenant", key: string): Promise<void>;
+}
+
+export interface ApiClient {
+  /** Authenticated fetch to the Nebula API (/v1/...) or this extension's server routes (/x/<id>/...). */
+  fetch(path: string, init?: RequestInit): Promise<Response>;
+}
+
+export interface EventsApi {
+  emit(topic: string, payload?: unknown): void;
+  /** Topics from other extensions require a matching "events:<topic>" manifest permission. */
+  on(topic: string, fn: (payload: unknown) => void): Disposable;
+}
+
+export interface Logger {
+  debug(msg: string, fields?: Record<string, unknown>): void;
+  info(msg: string, fields?: Record<string, unknown>): void;
+  warn(msg: string, fields?: Record<string, unknown>): void;
+  error(msg: string, fields?: Record<string, unknown>): void;
+}

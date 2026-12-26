@@ -1,0 +1,400 @@
+openapi: 3.1.0
+info:
+  title: Nebula API
+  version: 0.1.0
+  description: >
+    Public runtime API. This file is the source of truth for REST. Every operation with `x-nebula-mcp`
+    is also exposed as an MCP tool with the same input and output schema. Errors are always `Error`.
+    Writes accept `Idempotency-Key` and `?dryRun=true`. Lists use cursor pagination.
+servers:
+  - url: /
+security:
+  - bearer: []
+tags:
+  - { name: boot }
+  - { name: extensions }
+  - { name: store }
+  - { name: datasources }
+  - { name: query }
+  - { name: agent }
+  - { name: auth }
+paths:
+  /healthz:
+    get:
+      operationId: getHealth
+      security: []
+      summary: Liveness and readiness
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [status, version], properties: { status: { enum: [ok, degraded] }, version: { type: string } } } } } }
+  /v1/boot:
+    get:
+      operationId: getBoot
+      tags: [boot]
+      summary: Everything the shell needs on load for the current user
+      description: Import map plus manifests of the extensions enabled for this user, nav, and feature flags.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Boot" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/extensions:
+    get:
+      operationId: listExtensions
+      tags: [extensions]
+      summary: List extensions installed in this tenant
+      x-nebula-mcp: { readOnly: true }
+      parameters: [ { $ref: "#/components/parameters/Cursor" }, { $ref: "#/components/parameters/Limit" } ]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ExtensionPage" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: installExtension
+      tags: [extensions]
+      summary: Install an extension version (admin)
+      x-nebula-mcp: { readOnly: false, requiresApproval: true }
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InstallRequest" }
+      responses:
+        "201": { description: Installed, content: { application/json: { schema: { $ref: "#/components/schemas/Extension" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/extensions/{id}:
+    parameters: [ { $ref: "#/components/parameters/ExtensionId" } ]
+    get:
+      operationId: getExtension
+      tags: [extensions]
+      x-nebula-mcp: { readOnly: true }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Extension" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    patch:
+      operationId: updateExtensionPolicy
+      tags: [extensions]
+      summary: Approve, set policy, pin version, grant permissions (admin)
+      x-nebula-mcp: { readOnly: false, requiresApproval: true }
+      parameters: [ { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ExtensionPolicyPatch" } } }
+      responses:
+        "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/Extension" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: uninstallExtension
+      tags: [extensions]
+      x-nebula-mcp: { readOnly: false, requiresApproval: true }
+      responses:
+        "204": { description: Removed }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/me/extensions/{id}:
+    parameters: [ { $ref: "#/components/parameters/ExtensionId" } ]
+    put:
+      operationId: setMyExtensionEnabled
+      tags: [extensions]
+      summary: Enable or disable an approved extension for the current user
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [enabled], properties: { enabled: { type: boolean } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Extension" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/store/extensions:
+    get:
+      operationId: searchStore
+      tags: [store]
+      summary: Search registries the tenant allows
+      x-nebula-mcp: { readOnly: true }
+      parameters:
+        - { name: q, in: query, schema: { type: string } }
+        - { name: category, in: query, schema: { type: string } }
+        - { $ref: "#/components/parameters/Cursor" }
+        - { $ref: "#/components/parameters/Limit" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/StoreEntryPage" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/datasources:
+    get:
+      operationId: listDatasources
+      tags: [datasources]
+      x-nebula-mcp: { readOnly: true }
+      parameters: [ { name: type, in: query, schema: { type: string } }, { $ref: "#/components/parameters/Cursor" }, { $ref: "#/components/parameters/Limit" } ]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DatasourcePage" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createDatasource
+      tags: [datasources]
+      x-nebula-mcp: { readOnly: false, requiresApproval: true }
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/DatasourceCreate" } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Datasource" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/datasources/{id}:
+    parameters: [ { name: id, in: path, required: true, schema: { type: string } } ]
+    get:
+      operationId: getDatasource
+      tags: [datasources]
+      x-nebula-mcp: { readOnly: true }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Datasource" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteDatasource
+      tags: [datasources]
+      x-nebula-mcp: { readOnly: false, requiresApproval: true }
+      responses:
+        "204": { description: Deleted }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/datasources/{id}/test:
+    post:
+      operationId: testDatasource
+      tags: [datasources]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string } } ]
+      x-nebula-mcp: { readOnly: true }
+      responses:
+        "200": { description: Result, content: { application/json: { schema: { type: object, required: [ok], properties: { ok: { type: boolean }, message: { type: string } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/datasource-types/{type}:
+    get:
+      operationId: getDatasourceType
+      tags: [datasources]
+      summary: Connector description. Includes JSON Schemas for config, secrets and query.
+      x-nebula-mcp: { readOnly: true }
+      parameters: [ { name: type, in: path, required: true, schema: { type: string } } ]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [type, configSchema, querySchema], properties: { type: { type: string }, configSchema: { type: object }, secretsSchema: { type: object }, querySchema: { type: object }, examples: { type: array, items: { type: object } } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/datasources/{id}/query:
+    post:
+      operationId: queryDatasource
+      tags: [query]
+      summary: Run a query. Always read-only and cost-limited.
+      x-nebula-mcp: { readOnly: true }
+      parameters: [ { name: id, in: path, required: true, schema: { type: string } } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/QueryRequest" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/QueryResult" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/agent/sessions:
+    post:
+      operationId: createAgentSession
+      tags: [agent]
+      requestBody:
+        content: { application/json: { schema: { type: object, properties: { context: { type: object, additionalProperties: true } } } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/AgentSession" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/agent/sessions/{id}/messages:
+    post:
+      operationId: sendAgentMessage
+      tags: [agent]
+      summary: Send a message. The response is a server-sent event stream of AgentEvent.
+      parameters: [ { name: id, in: path, required: true, schema: { type: string } } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [text], properties: { text: { type: string }, context: { type: object, additionalProperties: true } } } } }
+      responses:
+        "200": { description: Event stream, content: { text/event-stream: { schema: { $ref: "#/components/schemas/AgentEvent" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/agent/sessions/{id}/approvals/{approvalId}:
+    post:
+      operationId: resolveApproval
+      tags: [agent]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: approvalId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [decision], properties: { decision: { enum: [approve, deny] }, scope: { enum: [once, session] } } } } }
+      responses:
+        "204": { description: Recorded }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/tokens:
+    post:
+      operationId: createToken
+      tags: [auth]
+      summary: Create a scoped, short-lived token for an agent or script
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/TokenRequest" } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Token" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /mcp:
+    post:
+      operationId: mcp
+      summary: MCP server (streamable HTTP). Tools are generated from operations that have x-nebula-mcp.
+      responses:
+        "200": { description: MCP response }
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer }
+    oauth2:
+      type: oauth2
+      flows:
+        authorizationCode:
+          authorizationUrl: /oauth/authorize
+          tokenUrl: /oauth/token
+          scopes:
+            "read": Read data and config
+            "write": Change config
+            "admin": Manage extensions and tenant settings
+            "query": Run datasource queries
+            "agent": Use the agent gateway
+  parameters:
+    Cursor: { name: cursor, in: query, schema: { type: string } }
+    Limit: { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+    DryRun: { name: dryRun, in: query, schema: { type: boolean, default: false }, description: Validate and return the would-be result without changing anything }
+    IdempotencyKey: { name: Idempotency-Key, in: header, schema: { type: string, maxLength: 128 } }
+    ExtensionId: { name: id, in: path, required: true, schema: { type: string, pattern: "^[a-z0-9]+(\\.[a-z0-9-]+)+$" } }
+  responses:
+    Error: { description: Error, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  schemas:
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string, description: "Stable machine-readable code, e.g. permission_denied, not_found, validation_failed, rate_limited, approval_required" }
+        message: { type: string }
+        hint: { type: string, description: How to fix it, written for humans and agents }
+        details: { type: array, items: { type: object, properties: { path: { type: string }, issue: { type: string } } } }
+        requestId: { type: string }
+    Page:
+      type: object
+      properties:
+        nextCursor: { type: [string, "null"] }
+    Boot:
+      type: object
+      required: [apiVersion, user, tenant, importMap, extensions]
+      properties:
+        apiVersion: { type: string }
+        user: { type: object, required: [id, roles], properties: { id: { type: string }, name: { type: string }, roles: { type: array, items: { type: string } } } }
+        tenant: { type: object, required: [id], properties: { id: { type: string }, name: { type: string } } }
+        importMap: { type: object, properties: { imports: { type: object, additionalProperties: { type: string } } } }
+        extensions: { type: array, items: { $ref: "#/components/schemas/Extension" } }
+        features: { type: object, additionalProperties: { type: boolean } }
+    Extension:
+      type: object
+      required: [id, version, state, policy]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        version: { type: string }
+        state: { enum: [installed, approved, enabled, disabled, revoked] }
+        policy: { enum: [blocked, opt-in, default-on, required] }
+        publisher: { type: string }
+        verified: { type: boolean }
+        grantedPermissions: { type: array, items: { type: string } }
+        requestedPermissions: { type: array, items: { type: string } }
+        pendingPermissions: { type: array, items: { type: string }, description: New permissions awaiting admin approval after an update }
+        manifest: { type: object, additionalProperties: true, description: The nebula.json document }
+    ExtensionPage:
+      allOf: [ { $ref: "#/components/schemas/Page" }, { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/Extension" } } } } ]
+    InstallRequest:
+      type: object
+      required: [id]
+      properties:
+        id: { type: string }
+        version: { type: string }
+        registry: { type: string }
+        allowUnsigned: { type: boolean, default: false }
+        grantPermissions: { type: array, items: { type: string } }
+    ExtensionPolicyPatch:
+      type: object
+      properties:
+        policy: { enum: [blocked, opt-in, default-on, required] }
+        pinVersion: { type: string }
+        channel: { enum: [stable, beta] }
+        grantPermissions: { type: array, items: { type: string } }
+        roles: { type: array, items: { type: string }, description: Limit availability to these roles }
+    StoreEntry:
+      type: object
+      required: [id, latestVersion, publisher]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        description: { type: string }
+        latestVersion: { type: string }
+        publisher: { type: string }
+        verified: { type: boolean }
+        categories: { type: array, items: { type: string } }
+        requestedPermissions: { type: array, items: { type: string } }
+        installed: { type: boolean }
+    StoreEntryPage:
+      allOf: [ { $ref: "#/components/schemas/Page" }, { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/StoreEntry" } } } } ]
+    Datasource:
+      type: object
+      required: [id, name, type]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        type: { type: string }
+        capabilities: { type: array, items: { type: string } }
+        config: { type: object, additionalProperties: true, description: Non-secret settings. Secrets are never returned. }
+        createdAt: { type: string, format: date-time }
+    DatasourceCreate:
+      type: object
+      required: [name, type]
+      properties:
+        name: { type: string }
+        type: { type: string }
+        config: { type: object, additionalProperties: true }
+        secrets: { type: object, additionalProperties: { type: string }, writeOnly: true }
+    DatasourcePage:
+      allOf: [ { $ref: "#/components/schemas/Page" }, { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/Datasource" } } } } ]
+    TimeRange:
+      type: object
+      required: [from, to]
+      properties: { from: { type: string }, to: { type: string } }
+    QueryRequest:
+      type: object
+      required: [query]
+      properties:
+        query: { description: "Datasource-specific. The JSON Schema for it is published by the connector at GET /v1/datasource-types/{type}." }
+        timeRange: { $ref: "#/components/schemas/TimeRange" }
+        maxRows: { type: integer, minimum: 1, maximum: 100000, default: 1000 }
+    Frame:
+      type: object
+      required: [fields, values]
+      properties:
+        name: { type: string }
+        fields: { type: array, items: { type: object, required: [name, type], properties: { name: { type: string }, type: { enum: [string, number, boolean, time, json] }, unit: { type: string }, labels: { type: object, additionalProperties: { type: string } } } } }
+        values: { type: array, items: { type: array, items: {} } }
+        meta: { type: object, properties: { truncated: { type: boolean }, executedQuery: { type: string }, stats: { type: object, additionalProperties: { type: number } } } }
+    QueryResult:
+      type: object
+      required: [frames]
+      properties:
+        frames: { type: array, items: { $ref: "#/components/schemas/Frame" } }
+        warnings: { type: array, items: { type: string } }
+    AgentSession:
+      type: object
+      required: [id, createdAt]
+      properties: { id: { type: string }, createdAt: { type: string, format: date-time } }
+    AgentEvent:
+      description: Server-sent event. `event` field is the type.
+      oneOf:
+        - { type: object, required: [type, text], properties: { type: { const: message }, text: { type: string } } }
+        - { type: object, required: [type, id, name, input], properties: { type: { const: tool_call }, id: { type: string }, name: { type: string }, input: {} } }
+        - { type: object, required: [type, id], properties: { type: { const: tool_result }, id: { type: string }, output: {}, error: { $ref: "#/components/schemas/Error" } } }
+        - { type: object, required: [type, component, props], properties: { type: { const: ui_block }, component: { type: string }, props: {} } }
+        - { type: object, required: [type, approvalId, action], properties: { type: { const: approval_request }, approvalId: { type: string }, action: { type: string }, input: {}, diff: {} } }
+        - { type: object, required: [type], properties: { type: { const: done }, usage: { type: object } } }
+    TokenRequest:
+      type: object
+      required: [scopes]
+      properties:
+        scopes: { type: array, items: { enum: [read, write, admin, query, agent] } }
+        datasources: { type: array, items: { type: string }, description: Allowlist. Empty means none. }
+        ttlSeconds: { type: integer, minimum: 60, maximum: 86400, default: 3600 }
+        label: { type: string }
+    Token:
+      type: object
+      required: [token, expiresAt]
+      properties: { token: { type: string }, expiresAt: { type: string, format: date-time } }

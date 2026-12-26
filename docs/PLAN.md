@@ -14,6 +14,9 @@ Replaces the heavy OpenSearch Dashboards (OSD) model. **Core = platform only. Ev
 | Auth | Local login out of the box, OIDC/OAuth, SAML later |
 | v1 sample extensions | Explore, Dashboards, Search (public SDK only) |
 
+## Public interfaces (day 1)
+Build-time (manifest, SDK, UI kit, CLI) and run-time (REST/OpenAPI, MCP, agent event stream) contracts are defined before any implementation. See [INTERFACES.md](INTERFACES.md), `api/openapi.yaml`, `packages/sdk/src/index.ts` and `schema/`. Server, clients and MCP tools are generated from these files.
+
 ## Core responsibilities (and nothing more)
 1. Extension runtime: discover, install, enable, disable, version, load.
 2. Navigation shell: nav registry, routes, command palette, layout slots.
@@ -94,7 +97,7 @@ The agent is a first-class user of the UI, not a chat widget bolted on the side.
 - Extension code (WASM) is instantiated per tenant with its own memory and time limits. Web extensions are per-tenant config, so each customer can run a different set.
 
 ## Milestones
-- **M0** Scaffold, manifest schema, SDK types, ADRs (this commit).
+- **M0** Scaffold, manifest schema, SDK types, OpenAPI v1 draft, interface and versioning policy. Done.
 - **M1** Go server: config, SQLite/Postgres store with tenant-scoped API, extension registry, import-map endpoint, serves embedded shell, operation registry that generates REST, OpenAPI and an MCP server.
 - **M1b** Extension store backend: registry client, install, signature verification, per-tenant lifecycle (installed, approved, enabled), policy model, revocation, audit.
 - **M2** Shell: nav and routes, Shadow DOM sandbox, hello-ext loaded without rebuild (the proof).
