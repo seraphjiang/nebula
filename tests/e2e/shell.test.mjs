@@ -19,6 +19,8 @@ const pw = join(process.env.PLAYWRIGHT_BROWSERS_PATH ?? join(homedir(), ".cache/
 const chromeDir = existsSync(pw) ? readdirSync(pw).filter((d) => d.startsWith("chromium-")).sort().pop() : undefined;
 const chromePath = chromeDir && join(pw, chromeDir, "chrome-linux64/chrome");
 const skip = !chromePath || !existsSync(chromePath) ? "no Chromium found in ~/.cache/ms-playwright" : false;
+// CI sets NEBULA_REQUIRE_BROWSER=1 so a missing browser is a failure, never a silent skip.
+if (skip && process.env.NEBULA_REQUIRE_BROWSER) throw new Error(skip + " (NEBULA_REQUIRE_BROWSER is set)");
 
 const freePort = () => new Promise((res, rej) => {
   const s = createServer();

@@ -1,0 +1,85 @@
+# CI and public results (X7)
+
+GitHub Actions runs the same suite as `npm test`, produces machine-readable reports, and publishes a results page
+that anyone can read without logging in. Everything here uses synthetic data only. Nothing in the workflows or
+scripts names a real host, account or path: the repository slug always comes from `github.repository`.
+
+## What runs (`.github/workflows/ci.yml`)
+`npm test` is `contract, typecheck, unit, ui, build:shell, build:ext, go, e2e`. The `test` job runs exactly those
+steps, one by one, with `if: !cancelled()` so a red step never hides the others. A test in `scripts/ci/ci.test.mjs`
+fails when a step is added to `npm test` and not to `ci.yml`.
+
+| Step | Report |
+|---|---|
+| OpenAPI, manifest schema, SDK type contract | `reports/check-contract.xml` |
+| `tsc` on sdk, shell, extensions | `reports/check-typecheck.xml` |
+| Node unit tests (sdk host, perf tooling, CI tooling) | `reports/unit.xml` (`node --test --test-reporter=junit`) |
+| UI package tests | `reports/ui.xml` (via `NEBULA_JUNIT_FILE`, see `packages/ui/scripts/test.mjs`) |
+| Shell and sample extension build | `reports/check-build.xml` |
+| gofmt and `go vet` | `reports/check-go-lint.xml` |
+| Go tests with `-race`, atomic coverage | `reports/go.json` (`go test -json`) converted to `reports/go.xml` |
+| Browser e2e: real binary, headless Chromium (Playwright browser installed in the job) | `reports/e2e.xml` |
+
+`NEBULA_REQUIRE_BROWSER=1` is set in CI so a missing Chromium fails the e2e suite instead of skipping it.
+
+Also in `ci.yml`: `perf-smoke` (benchmarks, load driver and budget check, see `docs/PERF.md`), `govulncheck`
+(advisory), `build` (reproducible binaries), `docker`, `release` (tags only) and `pages`.
+
+### Reporting scripts (`scripts/ci/`, no dependencies, no downloads)
+- `gotest2junit.mjs` converts `go test -json` to JUnit. A package that fails without a failing test (compile error,
+  panic, timeout) becomes a `[package]` failure carrying its output, so it is never silent.
+- `run-check.mjs` records any command (typecheck, build, contract check) as a one-case JUnit report.
+- `summarize.mjs` merges all JUnit files and the Go coverage profile into `ci-results.json` and Markdown. In CI the
+  Markdown goes to `$GITHUB_STEP_SUMMARY`: pass/fail/skip counts per suite, failures with their first lines, slowest
+  tests, per-package statement coverage.
+- `site.mjs` builds the static results site. `lib.mjs` has the parsers, badge generator and history logic.
+- Reports and coverage are uploaded as the `ci-reports` artifact (30 days).
+
+## Results page (GitHub Pages)
+The `pages` job runs on pushes to `main` and also when tests failed, so failures are public. It:
+1. downloads the `ci-reports` artifact,
+2. fetches the data files of the currently published site (`data/ci-history.json`, `data/perf-history.json`, ...),
+3. appends the new run (one entry per commit, last 50 kept, `--max-history`),
+4. generates `index.html` (tests, coverage, failures, history), `perf.html` (metric table with trend sparklines),
+   `data/*.json` and `badges/*.svg`,
+5. deploys with `actions/upload-pages-artifact` and `actions/deploy-pages`.
+
+History therefore lives in the published site itself: no `gh-pages` branch, no extra token. If the first fetch finds
+nothing (new site) history starts empty. `perf.yml` publishes to the same site; both use the shared concurrency
+group `pages` (`cancel-in-progress: false`) so two publishes never interleave their read-modify-write of the history.
+
+One-time repository setting: Settings, Pages, Source: "GitHub Actions". The `github-pages` environment is created on
+first deploy.
+
+### Permissions (least privilege)
+The workflow default is `contents: read`. Only the `pages` job adds `pages: write` and `id-token: write`, and only
+`release` adds `contents: write`. Pull requests (including forks) get no Pages access and no secrets. Untrusted
+values (branch and tag names) reach scripts through `env:`, never by interpolation into the script text. Actions are
+pinned by major tag (`@v4`); a test enforces that no `uses:` is unpinned or points at a hard-coded repository.
+
+## Badges and README placeholders
+The site publishes `badges/tests.svg`, `badges/coverage.svg` and `badges/perf.svg` (generated, no third-party badge
+service). The workflow status badge is the built-in GitHub one. In `README.md` replace the placeholders once with
+the real slug (the publishing script of X9 can do it):
+
+| Placeholder | Meaning | Example (synthetic) |
+|---|---|---|
+| `OWNER` | account or organisation that owns the repository (`github.repository_owner`) | `example-org` |
+| `REPO` | repository name | `nebula` |
+
+```
+https://github.com/OWNER/REPO/actions/workflows/ci.yml/badge.svg      workflow status
+https://OWNER.github.io/REPO/badges/tests.svg                          tests
+https://OWNER.github.io/REPO/badges/coverage.svg                       Go coverage
+https://OWNER.github.io/REPO/badges/perf.svg                           performance budgets
+https://OWNER.github.io/REPO/                                          results page
+```
+With a custom Pages domain, use that domain instead of `OWNER.github.io/REPO`.
+
+## Running the same things locally
+```
+npm test                                       # the full suite
+go test -json ./... | node scripts/ci/gotest2junit.mjs reports/go.xml
+node scripts/ci/summarize.mjs --reports reports --coverage coverage.out --module nebula.dev/nebula
+node scripts/ci/site.mjs --out site --ci reports/ci-results.json && open site/index.html
+```

@@ -1,0 +1,97 @@
+name: perf
+
+# Nightly and on demand. Runs the benchmarks and the load driver, compares against the previously published run
+# (same runner class) and the absolute budgets, and publishes results and trend to the same Pages site as ci.yml.
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      full:
+        description: "Longer runs (steadier numbers, about 3 minutes)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perf-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build:shell
+      - run: npx playwright-core install --with-deps chromium
+      - name: Measure (the publish job holds the baseline, so no comparison here)
+        env:
+          FULL: ${{ inputs.full && '--full' || '' }}
+        run: node tests/perf/run.mjs --no-compare --out perf-results.json $FULL
+      - uses: actions/upload-artifact@v4
+        with:
+          name: perf-results
+          path: perf-results.json
+          retention-days: 90
+
+  publish:
+    needs: measure
+    if: ${{ github.ref == 'refs/heads/main' }} # the Pages environment only accepts the default branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    concurrency:
+      group: pages # shared with ci.yml
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/configure-pages@v5
+        id: pages
+      - uses: actions/download-artifact@v4
+        with:
+          name: perf-results
+      - name: Fetch the data of the currently published site (baseline and history)
+        env:
+          BASE_URL: ${{ steps.pages.outputs.base_url }}
+        run: |
+          mkdir -p prev
+          for f in ci-latest ci-history perf-latest perf-history perf-compare; do
+            curl -fsSL --retry 2 "$BASE_URL/data/$f.json" -o "prev/$f.json" || rm -f "prev/$f.json"
+          done
+      - name: Compare with budgets and the previous published run
+        id: compare
+        continue-on-error: true # still publish the failing numbers, then fail the run below
+        run: node tests/perf/compare.mjs --results perf-results.json --baseline prev/perf-latest.json --out compare.json
+      - name: Build the site
+        env:
+          BRANCH: ${{ github.ref_name }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node scripts/ci/site.mjs --out site --prev prev --perf perf-results.json --perf-compare compare.json --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --branch "$BRANCH" --run-url "$RUN_URL"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4
+      - name: Fail the run when a budget or the baseline comparison failed
+        if: ${{ steps.compare.outcome == 'failure' }}
+        run: exit 1

@@ -18,6 +18,9 @@ await build({
 const b = spawnSync(process.execPath, [join(root, "scripts/build.mjs")], { stdio: "inherit" });
 if (b.status) process.exit(b.status);
 const files = readdirSync(out).filter((f) => f.endsWith(".mjs")).map((f) => join(out, f));
-const r = spawnSync(process.execPath, ["--test", ...files], { stdio: "inherit", cwd: root });
+// CI sets NEBULA_JUNIT_FILE to also get a machine-readable report next to the normal console output.
+const junit = process.env.NEBULA_JUNIT_FILE;
+const reporters = junit ? ["--test-reporter=spec", "--test-reporter-destination=stdout", "--test-reporter=junit", `--test-reporter-destination=${junit}`] : [];
+const r = spawnSync(process.execPath, ["--test", ...reporters, ...files], { stdio: "inherit", cwd: root });
 rmSync(out, { recursive: true, force: true });
 process.exit(r.status ?? 1);
