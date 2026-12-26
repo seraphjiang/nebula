@@ -73,8 +73,6 @@ type Server struct {
 // Planned lists spec operations that are defined but not built yet, with the milestone that delivers them.
 // Every operation in the spec must be implemented, planned here, or special (mcp). Anything else fails startup.
 var Planned = map[string]string{
-	"listDatasources": "M4", "createDatasource": "M4", "getDatasource": "M4", "deleteDatasource": "M4",
-	"testDatasource": "M4", "getDatasourceType": "M4", "queryDatasource": "M4",
 	"createAgentSession": "M2b", "sendAgentMessage": "M2b", "resolveApproval": "M2b",
 	"createToken": "M3",
 }

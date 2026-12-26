@@ -14,6 +14,9 @@ type Principal struct {
 	Name     string   `json:"name,omitempty"`
 	Roles    []string `json:"roles"`
 	Scopes   []string `json:"scopes"`
+	// Datasources is a token's datasource allowlist. nil means unrestricted (an interactive session);
+	// a non-nil empty list means no datasource at all. Enforced by core/server/datasource.
+	Datasources []string `json:"datasources,omitempty"`
 }
 
 // impliedByAdmin are the scopes "admin" grants automatically. Anything else (for example "approve:auto",

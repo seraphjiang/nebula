@@ -64,7 +64,7 @@ func newEnv(t *testing.T, base string) *env {
 		"auto-a":  pr("A", "bot", "admin", ApproveAuto),
 		"ro-a":    pr("A", "ro", "read"),
 	}
-	srv, err := New(Config{Version: "test", BasePath: base, Auth: []Authenticator{auth}}, sp, svc, cat)
+	srv, err := New(Config{Version: "test", BasePath: base, Auth: []Authenticator{auth}, Modules: []Module{stubDatasources()}}, sp, svc, cat)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,9 +139,9 @@ func TestEverySpecOperationIsAccountedFor(t *testing.T) {
 
 func TestPlannedOperationsReturn501WithMilestone(t *testing.T) {
 	e := newEnv(t, "")
-	r := e.do("GET", "/v1/datasources", "admin-a", nil)
+	r := e.do("POST", "/v1/agent/sessions", "admin-a", map[string]any{})
 	e.want(r, 501, "not_implemented")
-	if !strings.Contains(r.JSON["hint"].(string), "M4") {
+	if !strings.Contains(r.JSON["hint"].(string), "M2b") {
 		t.Errorf("hint = %v", r.JSON["hint"])
 	}
 }
@@ -319,7 +319,7 @@ func TestDiscoveryDocuments(t *testing.T) {
 		t.Error("not OpenAPI 3.1")
 	}
 	l := e.do("GET", "/llms.txt", "", nil)
-	for _, want := range []string{"installExtension", "[MCP tool, needs approval]", "(planned, M4)", "/mcp"} {
+	for _, want := range []string{"installExtension", "[MCP tool, needs approval]", "(planned, M2b)", "/mcp"} {
 		if !strings.Contains(string(l.Raw), want) {
 			t.Errorf("llms.txt lacks %q", want)
 		}
