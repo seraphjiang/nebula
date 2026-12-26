@@ -99,9 +99,9 @@ func (s *Service) sendMessage(ctx context.Context, r *httpapi.Request) (any, err
 	if len(body.Context) > 8<<10 {
 		return nil, apierr.Validation("context is too large", "Keep the view context under 8 KiB.")
 	}
-	if s.cfg.Provider == nil {
-		return nil, apierr.New(http.StatusServiceUnavailable, "agent_not_configured", "no model provider is configured for the agent",
-			"An operator must start Nebula with --agent-provider (anthropic, openai or fake).")
+	prov, perr := s.provider(ctx)
+	if perr != nil {
+		return nil, perr
 	}
 	if sess.TokensUsed >= s.limits(ctx).SessionTokenBudget {
 		return nil, apierr.New(http.StatusTooManyRequests, "budget_exhausted", "this session used its token budget", "Start a new session.")
@@ -145,7 +145,7 @@ func (s *Service) sendMessage(ctx context.Context, r *httpapi.Request) (any, err
 				}
 			}
 		}()
-		s.run(runCtx, p, sess, em, body.Text, body.Context)
+		s.run(runCtx, p, sess, em, prov, body.Text, body.Context)
 	}), nil
 }
 
@@ -185,7 +185,7 @@ func estimateTokens(req ChatRequest, out string) Usage {
 	return Usage{InputTokens: n/4 + 1, OutputTokens: len(out)/4 + 1}
 }
 
-func (s *Service) run(ctx context.Context, p tenant.Principal, sess *sessionRow, em *emitter, text string, msgCtx json.RawMessage) {
+func (s *Service) run(ctx context.Context, p tenant.Principal, sess *sessionRow, em *emitter, prov Provider, text string, msgCtx json.RawMessage) {
 	pctx := persistCtx(p)
 	lim := s.limits(pctx)
 	var total Usage
@@ -234,7 +234,23 @@ func (s *Service) run(ctx context.Context, p tenant.Principal, sess *sessionRow,
 			break
 		}
 		req := ChatRequest{System: system, Messages: hist, Tools: tools.defs, MaxTokens: lim.MaxTokens}
-		turn, err := s.cfg.Provider.Chat(ctx, req, func(t string) { em.emit("message", map[string]any{"text": t}) })
+		release := func() {}
+		if s.cfg.Admit != nil {
+			est := estimateTokens(req, "")
+			rel, aerr := s.cfg.Admit(ctx, p.TenantID, p.TokenID, est.InputTokens+lim.MaxTokens)
+			if aerr != nil {
+				var ae *apierr.Error
+				if errors.As(aerr, &ae) {
+					fail(ae.Code, "rate_limited", ae.Message, ae.Hint)
+				} else {
+					fail("rate_limited", "rate_limited", "the agent is rate limited", "Retry shortly.")
+				}
+				break
+			}
+			release = rel
+		}
+		turn, err := prov.Chat(ctx, req, func(t string) { em.emit("message", map[string]any{"text": t}) })
+		release()
 		if err != nil {
 			if ctx.Err() != nil {
 				fail("cancelled", "cancelled", "the run was cancelled", "")
@@ -257,6 +273,8 @@ func (s *Service) run(ctx context.Context, p tenant.Principal, sess *sessionRow,
 		total.OutputTokens += u.OutputTokens
 		sess.TokensUsed += u.Total()
 		_ = s.db.addTokens(pctx, sess.ID, sess.TenantID, u.Total())
+		s.db.audit(pctx, s.cfg.Now(), sess.TenantID, sess.UserID, sess.ID, "model_call", map[string]any{
+			"provider": prov.Name(), "inputTokens": u.InputTokens, "outputTokens": u.OutputTokens, "stopReason": turn.StopReason, "step": step})
 		_ = s.db.addMessage(pctx, sess, Msg{Role: RoleAssistant, Text: turn.Text, ToolCalls: turn.ToolCalls}, s.cfg.Now())
 		if len(turn.ToolCalls) == 0 {
 			if turn.StopReason == "max_tokens" || turn.StopReason == "length" {

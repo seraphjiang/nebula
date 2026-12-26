@@ -296,6 +296,7 @@ paths:
       operationId: listTokens
       tags: [auth]
       summary: List your tokens (admins can pass all=true for the tenant). Secrets are never returned.
+      x-nebula-mcp: { readOnly: true }
       parameters: [ { name: all, in: query, schema: { type: boolean } } ]
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/TokenInfo" } } } } } } }
@@ -305,7 +306,7 @@ paths:
       x-nebula-scope: read
       tags: [auth]
       summary: Create a scoped, short-lived token for an agent or script
-      description: The token is shown once and stored only as a hash. It cannot carry scopes or datasources the caller lacks, and a token cannot create tokens.
+      description: The token is shown once and stored only as a hash. It cannot carry scopes or datasources the caller lacks, and a token cannot create tokens. Creating and rotating are limited per user per minute and audited. Not exposed over MCP on purpose, so a secret never enters a model's context.
       parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
       requestBody:
         required: true
@@ -577,9 +578,25 @@ paths:
         "204": { description: Cancelled or nothing to cancel }
         default: { $ref: "#/components/responses/Error" }
   # >>> paths:M3 (identity)
+  /v1/tokens/{id}/rotate:
+    post:
+      operationId: rotateToken
+      x-nebula-scope: read
+      tags: [auth]
+      summary: Replace one of your active tokens with a new secret (same scopes, datasources, label and lifetime); the old secret stops working at once
+      description: Only the owner can rotate. The new secret is shown once. Not exposed over MCP.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+        - { $ref: "#/components/parameters/DryRun" }
+      responses:
+        "201": { description: Rotated, content: { application/json: { schema: { $ref: "#/components/schemas/Token" } } } }
+        default: { $ref: "#/components/responses/Error" }
   /v1/tokens/{id}:
     delete:
       operationId: revokeToken
+      x-nebula-scope: read
+      x-nebula-mcp: { readOnly: false, requiresApproval: true }
       tags: [auth]
       summary: Revoke a token (own tokens; admins can revoke any token of the tenant)
       parameters: [ { name: id, in: path, required: true, schema: { type: string } } ]
@@ -769,6 +786,37 @@ paths:
       tags: [agent]
       summary: Remove an external MCP server (admin)
       parameters: [ { name: name, in: path, required: true, schema: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,30}$" } } ]
+      responses:
+        "204": { description: Removed }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/agent/provider:
+    get:
+      operationId: getAgentProvider
+      x-nebula-scope: admin
+      tags: [agent]
+      summary: The model provider the agent of this tenant uses (settings from agent.* configuration; whether a key is stored; never the key) (admin)
+      x-nebula-mcp: { readOnly: true }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AgentProvider" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/agent/provider/key:
+    put:
+      operationId: putAgentProviderKey
+      x-nebula-scope: admin
+      tags: [agent]
+      summary: Store the tenant's model provider API key in the vault. Write only; it is never returned, logged or audited. (admin)
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [apiKey], properties: { apiKey: { type: string, minLength: 8, maxLength: 4096, writeOnly: true } } } } }
+      responses:
+        "200": { description: Stored, content: { application/json: { schema: { type: object, properties: { keySecret: { type: string }, keyStored: { type: boolean } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteAgentProviderKey
+      x-nebula-scope: admin
+      tags: [agent]
+      summary: Remove the tenant's stored model provider API key (admin)
       responses:
         "204": { description: Removed }
         default: { $ref: "#/components/responses/Error" }
@@ -1245,7 +1293,7 @@ components:
       properties:
         scopes: { type: array, items: { enum: [read, write, admin, query, agent] } }
         datasources: { type: array, items: { type: string }, description: Allowlist. Empty means none. }
-        ttlSeconds: { type: integer, minimum: 60, maximum: 86400, default: 3600 }
+        ttlSeconds: { type: integer, minimum: 60, maximum: 7776000, default: 3600, description: Lifetime in seconds; the server may enforce a lower maximum. }
         label: { type: string }
     Token:
       type: object
@@ -1441,6 +1489,8 @@ components:
         createdAt: { type: string, format: date-time }
         expiresAt: { type: string, format: date-time }
         revoked: { type: boolean }
+        lastUsedAt: { type: string, format: date-time, description: Last time the token authenticated a request (precision about one minute). }
+        replacedBy: { type: string, description: Id of the token that replaced this one by rotation. }
     Role:
       type: object
       required: [name, scopes, datasources]
@@ -1499,6 +1549,17 @@ components:
         approval: { enum: [always, readOnlyAnnotated], default: always, description: "always: every call of this server's tools needs human approval. readOnlyAnnotated: tools annotated readOnlyHint run without approval." }
         enabled: { type: boolean, default: true }
         toolAllowlist: { type: array, items: { type: string }, description: "Only these tool names are offered to the agent. Empty means all." }
+    AgentProvider:
+      type: object
+      required: [provider, model, keyStored, ready]
+      properties:
+        provider: { type: string, description: "anthropic, openai (any OpenAI-compatible server), fake or empty" }
+        model: { type: string }
+        baseUrl: { type: string }
+        keySecret: { type: string, description: Name of the vault secret holding the key (a reference, not the key). }
+        keyStored: { type: boolean }
+        ready: { type: boolean, description: Whether a message would reach a configured provider. }
+        problem: { type: string, description: Error code explaining why not ready. }
     AgentMcpServer:
       type: object
       required: [name, url, approval, enabled]
