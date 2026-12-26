@@ -18,7 +18,7 @@ export interface ApiDeps {
   newKey?(): string;
 }
 
-export interface ReqOpts { body?: unknown; query?: Record<string, string | number | undefined>; signal?: AbortSignal }
+export interface ReqOpts { headers?: Record<string, string>; body?: unknown; query?: Record<string, string | number | undefined>; signal?: AbortSignal }
 
 export interface Api {
   request<T = unknown>(method: string, path: string, o?: ReqOpts): Promise<T>;
@@ -35,7 +35,7 @@ export function createApi(d: ApiDeps): Api {
     for (const [k, v] of Object.entries(o.query ?? {})) if (v !== undefined && v !== "") q.set(k, String(v));
     const qs = q.toString();
     const url = d.base + path + (qs ? "?" + qs : "");
-    const headers: Record<string, string> = { Accept: "application/json", ...d.headers() };
+    const headers: Record<string, string> = { Accept: "application/json", ...d.headers(), ...o.headers };
     let body: string | undefined;
     if (o.body !== undefined) { headers["Content-Type"] = "application/json"; body = JSON.stringify(o.body); }
     if (method !== "GET" && method !== "HEAD") headers["Idempotency-Key"] = (d.newKey ?? randomKey)();

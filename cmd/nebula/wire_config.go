@@ -111,5 +111,5 @@ type logConfigAuditor struct{ log *slog.Logger }
 
 func (a logConfigAuditor) Record(_ context.Context, e config.AuditEvent) {
 	a.log.Info("audit", "action", e.Action, "tenant", e.Tenant, "user", e.User, "target", e.Target,
-		"before", e.Before, "after", e.After, "outcome", e.Outcome)
+		"before", e.Before, "after", e.After, "outcome", e.Outcome, "source", e.Source)
 }

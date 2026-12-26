@@ -39,3 +39,12 @@ func TestIDRequiresPrincipalWithTenant(t *testing.T) {
 		t.Errorf("%q %v", id, err)
 	}
 }
+
+func TestSourceLabel(t *testing.T) {
+	if SourceFrom(context.Background()) != "" {
+		t.Fatal("no label by default")
+	}
+	if SourceFrom(WithSource(context.Background(), "automation")) != "automation" {
+		t.Fatal("label lost")
+	}
+}

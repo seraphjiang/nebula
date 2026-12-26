@@ -8,6 +8,11 @@ let shared: CSSStyleSheet | undefined;
 
 type Root = Document | ShadowRoot;
 
+// A theme (shell/theme) publishes one constructable sheet under this key; every root that adopts the kit follows it,
+// including an extension's own bundled copy of the kit, and a theme swap is one replaceSync() on that sheet.
+const THEME_SHEET = Symbol.for("nebula.ui.themeSheet");
+const themeSheet = (): CSSStyleSheet | undefined => (globalThis as unknown as Record<symbol, CSSStyleSheet | undefined>)[THEME_SHEET];
+
 /**
  * Install the kit's stylesheet into a document or shadow root. Uses a constructable
  * stylesheet when supported (one shared instance across roots), otherwise a <style> element.
@@ -22,9 +27,11 @@ export function adoptStyles(root: Root): () => void {
     try {
       if (!shared || !(shared instanceof Ctor)) { shared = new Ctor(); shared.replaceSync(cssText); }
       const sheet = shared;
-      root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
+      const t = themeSheet();
+      const mine = t && t instanceof Ctor ? [sheet, t] : [sheet];
+      root.adoptedStyleSheets = [...root.adoptedStyleSheets, ...mine];
       sheets.set(root, sheet);
-      return () => { root.adoptedStyleSheets = root.adoptedStyleSheets.filter((s) => s !== sheet); sheets.delete(root); };
+      return () => { root.adoptedStyleSheets = root.adoptedStyleSheets.filter((s) => !mine.includes(s)); sheets.delete(root); };
     } catch { /* fall through to <style> */ }
   }
   const el = doc.createElement("style");

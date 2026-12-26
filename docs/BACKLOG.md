@@ -150,16 +150,16 @@ Shell screens + store UI (M2.6, M2c.1-2) | agent panel UI (M2b.2, M2b.3, new M2b
 Merge with `npm test && git commit`; tests that build a partial server need Config.AllowUnhandled.
 
 ## M2e UI decoupling, automation and AI context (user request 2026-12-26)
-- [ ] M2e.1 Theme layer decoupled from logic: themes are plain token files plus an optional component-skin stylesheet, loaded by name from config (`ui.theme`), swappable at runtime and per tenant, with a theme contract test (any theme must define every token; contrast checked) and a second sample theme proving the swap needs no code change
-- [ ] M2e.2 Command registry: every UI action (navigate, open dialog, install/approve/enable extension, run query, save dashboard, switch theme, toggle agent panel...) is a registered command with a stable id and JSON-schema input, executed through one dispatcher that the buttons themselves call (so UI and automation share the same code path); exposed as `window.nebula.commands.list()/run(id, input)` and over a local automation bridge for Playwright / browser MCP
-- [ ] M2e.3 Page context for AI: `window.nebula.page.describe()` returns route, title, user and tenant, visible state, selected objects, available commands now (with schemas), and on-screen data summaries; mirrored in the DOM as a `<script type="application/nebula-context+json">` block, stable `data-testid` and `data-nebula-*` attributes, ARIA names/roles on every control, and `/llms.txt` style page hints; extensions contribute their own context and commands through the SDK
-- [ ] M2e.4 Automation safety: automation commands obey the same permissions, approvals and audit as clicks; a visible "automation active" indicator, rate limits, allowlist for destructive commands requiring confirmation, off by default in production unless `ui.automation.enabled` (config key, tenant-restrictable)
-- [ ] M2e.5 Tests where an AI agent acts: (a) scripted-model agent completes tasks through the agent panel and command registry (install extension and approve permissions, create a datasource and run a query in Explore, build and save a dashboard, find it in Search); (b) a browser-MCP style loop driven by Playwright that only sees `page.describe()` plus the accessibility tree and picks commands; (c) negative tests: injected page text cannot trigger commands, destructive commands need approval, cross-tenant attempts fail; reports published with the CI results
-- [ ] M2e.6 Docs: `docs/AUTOMATION.md` (commands, context format, how to drive Nebula from Playwright MCP, Chrome DevTools MCP and the in-app agent) and `docs/THEMING.md` (how to create a theme)
+- [x] M2e.1 Theme layer decoupled from logic: themes are plain token files plus an optional component-skin stylesheet, loaded by name from config (`ui.theme`), swappable at runtime and per tenant, with a theme contract test (any theme must define every token; contrast checked) and a second sample theme proving the swap needs no code change
+- [x] M2e.2 Command registry: every UI action (navigate, open dialog, install/approve/enable extension, run query, save dashboard, switch theme, toggle agent panel...) is a registered command with a stable id and JSON-schema input, executed through one dispatcher that the buttons themselves call (so UI and automation share the same code path); exposed as `window.nebula.commands.list()/run(id, input)` and over a local automation bridge for Playwright / browser MCP
+- [x] M2e.3 Page context for AI: `window.nebula.page.describe()` returns route, title, user and tenant, visible state, selected objects, available commands now (with schemas), and on-screen data summaries; mirrored in the DOM as a `<script type="application/nebula-context+json">` block, stable `data-testid` and `data-nebula-*` attributes, ARIA names/roles on every control, and `/llms.txt` style page hints; extensions contribute their own context and commands through the SDK
+- [x] M2e.4 Automation safety: automation commands obey the same permissions, approvals and audit as clicks; a visible "automation active" indicator, rate limits, allowlist for destructive commands requiring confirmation, off by default in production unless `ui.automation.enabled` (config key, tenant-restrictable)
+- [x] M2e.5 Tests where an AI agent acts: (a) scripted-model agent completes tasks through the agent panel and command registry (install extension and approve permissions, create a datasource and run a query in Explore, build and save a dashboard, find it in Search); (b) a browser-MCP style loop driven by Playwright that only sees `page.describe()` plus the accessibility tree and picks commands; (c) negative tests: injected page text cannot trigger commands, destructive commands need approval, cross-tenant attempts fail; reports published with the CI results
+- [x] M2e.6 Docs: `docs/AUTOMATION.md` (commands, context format, how to drive Nebula from Playwright MCP, Chrome DevTools MCP and the in-app agent) and `docs/THEMING.md` (how to create a theme)
 
 
 ## M8 Data experience: datasources, query languages, Explorer/Trace/Metric (user request 2026-12-26)
-- [ ] M8.1 Local dev data stack (docker, loopback only, containers named `nebula-dev-*`): OpenSearch, Prometheus, ClickHouse (+ OTel-style demo data generator for logs, traces, metrics), one-command up/down/seed, no secrets in git, docs/DEVDATA.md
+- [x] M8.1 Local dev data stack (docker, loopback only, containers named `nebula-dev-*`): OpenSearch, Prometheus, ClickHouse (+ OTel-style demo data generator for logs, traces, metrics), one-command up/down/seed, no secrets in git, docs/DEVDATA.md
 - [ ] M8.2 Credential encryption at rest: master key (KEK) from config/file/env, per-secret data keys (envelope), key id + rotation + re-encrypt command, tests, docs; no plaintext in DB, logs, API
 - [ ] M8.3 Core datasource-type interface: a datasource type is an extension (manifest contributes `datasourceType` with config schema, credential schema, test-connection, query languages); core routes queries to the type; connectors behave as built-in reference types
 - [ ] M8.4 Query-language layer in core: language registry (PPL, PromQL, SQL), parse/validate/autocomplete hooks, result frames contract (table, timeseries, trace), PPL against OpenSearch, PromQL against Prometheus, SQL against ClickHouse
@@ -171,3 +171,37 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 - [ ] M8.10 Dashboards integration: panels save query+language+datasource+viz, variables; e2e on the dev data stack
 - [ ] M8.11 Agent/MCP: query tools per language, schema discovery, explain results
 - [ ] M8.12 CI: integration tests against the dev stack (service containers), publish results
+
+## M2f Layout: collapsible nav and split panes (user request 2026-12-26)
+- [ ] M2f.1 Navigation bar hide/expand (icon-only rail or fully hidden), keyboard shortcut, state persisted per user, registered as commands (`layout.nav.toggle`)
+- [ ] M2f.2 Main page left/right split: resizable divider (mouse, touch, keyboard), min/max sizes, double-click reset, each pane hide/expand, sizes persisted per user and per view, commands (`layout.pane.toggle|resize`), ARIA separator semantics
+- [ ] M2f.3 @nebula/ui `SplitPane` component usable by extensions (Explorer: query left, results right; Trace: list and detail), theme tokens only, responsive collapse on narrow screens
+- [ ] M2f.4 Tests: e2e drag/keyboard resize, persistence, automation via commands, a11y; start after M2e merges (same shell files)
+
+## M2g Agent sidebar and agent extension points (user request 2026-12-26)
+- [ ] M2g.1 Right sidebar is the agent sidebar: open/close, resize, maximize/restore (commands `agent.panel.open|close|maximize|restore`), state persisted, builds on M2f panes and the existing agent panel (M2b)
+- [ ] M2g.2 Core agent experience in core: conversation, streaming, tool-call and approval cards, history, context chips (current page via `page.describe()`, selected datasource), cost/usage display, stop/retry
+- [ ] M2g.3 Extension interfaces (public, versioned, in @nebula/sdk): `agent.registerTool`, `registerContextProvider`, `registerRenderer` (result/frame renderers e.g. chart, trace), `registerAction`/slash commands, `registerSidePanelView`; manifest `contributes.agent.*`; sandboxed in shadow roots, scope-checked, audited
+- [ ] M2g.4 Reference use: Explorer/Metrics/Trace extensions contribute tools and renderers (query tool per language, chart renderer); sample extension shows each extension point
+- [ ] M2g.5 Tests: maximize/restore e2e, extension-contributed tool runs end to end with a scripted model, isolation (an extension cannot read other extensions' context), docs/AGENT-EXPERIENCE.md
+
+## X11 Reference review (user request 2026-12-26)
+- [x] X11.1 docs/REFERENCES.md: feature matrix vs OpenSearch Dashboards, extension/sandbox model vs VS Code, plugin and extension-point model vs Grafana (+ Backstage, Kibana, Perses, Jaeger UI, Superset); what we adopt, skip, and why; gap list
+- [ ] X11.2 Turn accepted gaps into backlog tasks (owner: coordinator); reviewer checks designs against REFERENCES.md
+
+## X11.2 Gaps from docs/REFERENCES.md (proposed G1-G15, accepted by coordinator 2026-12-26; acceptance criteria are in the doc)
+- [ ] G1 (P0) Frame contract and transform pipeline (typed table/timeseries/trace frames); extends M8.4, M8.9
+- [ ] G2 (P0) Query-language extension interface (`queryLanguages` contribution: parse/validate/suggest/execute, no grammar in core); extends M8.4
+- [ ] G3 (P0) Real iframe isolation with postMessage bridge as default for third-party extensions
+- [ ] G4 (P0) Extension points for links and components (`contributes.links|components`, named versioned points)
+- [ ] G5 (P1) Activation events (onRoute/onCommand/onDatasourceType) and deactivate contract
+- [ ] G6 (P1) Context keys and `when` expressions shared by commands, menus, views, `page.describe()` (ties to M2e)
+- [ ] G7 (P1) Provisioning: declarative datasources/dashboards/correlations from files, secretRef, dry-run, idempotent
+- [ ] G8 (P1) Correlations: trace/log/metric links across datasources
+- [ ] G9 (P1) Typed settings with tenant/user/datasource scopes and generated settings UI
+- [ ] G10 (P1) Shared typed object store with export/import (not the saved-object model)
+- [ ] G11 (P1) Dashboard format decision (incl. Perses) and variables; resolves M7.3 import question
+- [ ] G12 (P2) Alerting extension
+- [ ] G13 (P2) Entity catalog and application view
+- [ ] G14 (P2) Notebooks, CSV and scheduled report export
+- [ ] G15 (P2) API stability tiers, extension packs, CI running previous SDK major's samples

@@ -34,11 +34,15 @@ type Service struct {
 	cat  *manifest.Catalog
 	cfg  Config
 	now  func() time.Time
+	ui   func(ctx context.Context) BootUI
 }
 
 func New(st store.Store, cat *manifest.Catalog, cfg Config) *Service {
 	return &Service{st: st, cat: cat, cfg: cfg, now: time.Now}
 }
+
+// SetUI installs the provider of the UI settings that /v1/boot reports. Call it before the server starts.
+func (s *Service) SetUI(f func(ctx context.Context) BootUI) { s.ui = f }
 
 // SetGate installs the revocation gate. Call it before the server starts handling requests.
 func (s *Service) SetGate(g Gate) { s.gate = g }
@@ -112,6 +116,18 @@ type Boot struct {
 	ImportMap  ImportMap       `json:"importMap"`
 	Extensions []Extension     `json:"extensions"`
 	Features   map[string]bool `json:"features"`
+	UI         *BootUI         `json:"ui,omitempty"`
+}
+
+// BootUI is the look and automation policy the shell applies (config keys ui.theme and ui.automation.enabled, per tenant).
+type BootUI struct {
+	Theme      string       `json:"theme"`
+	Automation BootAutomate `json:"automation"`
+}
+type BootAutomate struct {
+	Enabled bool `json:"enabled"`
+	// AutoConfirm lets a scripted call pre-approve destructive commands with confirm:true. Test mode only (config ui.automation.auto_confirm).
+	AutoConfirm bool `json:"autoConfirm"`
 }
 type BootUser struct {
 	ID     string   `json:"id"`
@@ -490,6 +506,10 @@ func (s *Service) Boot(ctx context.Context) (Boot, error) {
 	b := Boot{APIVersion: "v1", User: BootUser{ID: p.UserID, Name: p.Name, Roles: nz(p.Roles), Scopes: nz(p.Scopes)},
 		Tenant: BootTenant{ID: p.TenantID, Name: p.TenantID}, ImportMap: ImportMap{Imports: map[string]string{}},
 		Extensions: []Extension{}, Features: map[string]bool{}}
+	if s.ui != nil {
+		u := s.ui(ctx)
+		b.UI = &u
+	}
 	for _, te := range all {
 		entry, ok := s.entryFor(ctx, te)
 		if !ok {

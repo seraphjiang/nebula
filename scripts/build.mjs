@@ -33,6 +33,17 @@ export async function buildShell(rootDir = root) {
   // shell.css = the design system's stylesheet (tokens + every .nb- component, so the light-DOM chrome and the shadow-DOM
   // views share one source of truth) followed by the few shell-only rules.
   writeFileSync(join(out, "shell.css"), readFileSync(join(rootDir, "packages/ui/src/styles.css"), "utf8") + "\n" + readFileSync(join(rootDir, "shell/shell.css"), "utf8"));
+  // Themes: every shell/theme/*.css is served as /_shell/themes/<id>.css; index.json lists them (plus the built-in default, which is the kit's own tokens).
+  const themes = [{ id: "nebula", label: "Nebula" }];
+  mkdirSync(join(out, "themes"), { recursive: true });
+  for (const f of readdirSync(join(rootDir, "shell/theme")).filter((n) => n.endsWith(".css")).sort()) {
+    const css = readFileSync(join(rootDir, "shell/theme", f), "utf8");
+    const m = /@theme\s+([a-z][a-z0-9-]*)\s+"([^"]{1,40})"/.exec(css);
+    if (!m || m[1] + ".css" !== f) throw new Error(`shell/theme/${f}: the first comment must declare /* @theme ${f.replace(/\.css$/, "")} "Label" */`);
+    copyFileSync(join(rootDir, "shell/theme", f), join(out, "themes", f));
+    themes.push({ id: m[1], label: m[2] });
+  }
+  writeFileSync(join(out, "themes/index.json"), JSON.stringify({ themes }));
   // Go embeds this copy (go:embed cannot reach outside the package directory).
   const emb = join(rootDir, "core/server/shellassets/dist");
   rmSync(emb, { recursive: true, force: true });

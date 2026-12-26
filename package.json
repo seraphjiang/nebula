@@ -17,13 +17,18 @@
     "test:e2e": "node --test --test-concurrency=1 tests/e2e/shell.test.mjs tests/e2e/agent.test.mjs tests/e2e/views.test.mjs tests/e2e/samples.test.mjs tests/e2e/isolation.test.mjs tests/e2e/dev.test.mjs",
     "test:ui:e2e": "playwright test -c tests/harness/playwright.config.mjs",
     "test:ui:e2e:update": "playwright test -c tests/harness/playwright.config.mjs --update-snapshots",
-    "test:unit": "node --test packages/sdk/test/host.test.mjs tests/unit/agent.test.mjs tests/perf/perf.test.mjs scripts/ci/ci.test.mjs tests/ext/logic.test.mjs tests/ext/size.test.mjs core/dev/test/client.test.mjs",
+    "test:unit": "node --test packages/sdk/test/host.test.mjs tests/unit/agent.test.mjs tests/unit/theme.test.mjs tests/perf/perf.test.mjs scripts/ci/ci.test.mjs tests/ext/logic.test.mjs tests/ext/size.test.mjs core/dev/test/client.test.mjs",
     "test:ui": "npm run ui:typecheck -w @nebula/ui && npm run ui:test -w @nebula/ui",
     "ui:build": "npm run ui:build -w @nebula/ui",
     "perf": "node tests/perf/run.mjs",
     "perf:smoke": "node tests/perf/run.mjs --out perf-results.json",
     "bench": "go test -run '^$' -bench . -benchmem ./core/...",
-    "test:views": "node tests/views/run.mjs && node --test tests/views/size.test.mjs"
+    "test:views": "node tests/views/run.mjs && node --test tests/views/size.test.mjs",
+    "devdata:up": "bash scripts/devdata.sh up",
+    "devdata:down": "bash scripts/devdata.sh down",
+    "devdata:seed": "bash scripts/devdata.sh seed",
+    "devdata:status": "bash scripts/devdata.sh status",
+    "test:devdata": "NEBULA_DEVDATA=1 go test -count=1 -v ./core/server/connector/devdata/..."
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",

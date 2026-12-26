@@ -103,3 +103,21 @@ Interpretation: (1) look and feel (themes, layout density, components' appearanc
 > we need to support explorer, trace and metric, you could create local opensearch domain, prometheus, clickhosue and any other database storage to help to provide data to frontend. we need to support store credential to connect, so need to add key to encryt credetnial in storage. build all multiple datasource experience. . we need to support visualziation with ppl and promt ql support. these ideally each datasource type should be an new extensio, the interface should be part of core nebula.
 
 Interpretation: a local dev data stack (OpenSearch, Prometheus, ClickHouse, plus others as useful) seeded with logs, traces and metrics; credentials stored encrypted with a managed key (envelope encryption, rotation); the core defines the datasource-type and query-language interfaces; each datasource type and each experience (Explorer for logs, Trace, Metrics) ships as an extension; PPL and PromQL (and SQL) query support with visualization.
+
+## Layout request (2026-12-26, verbatim)
+
+> negivate bar, could hide/expend. for the main page. it support left/right split, each session could be hide/expend and resize.
+
+Interpretation: the navigation bar can be hidden and expanded; the main page supports a left/right split, and each pane (section) can be hidden, expanded and resized. Like all UI actions these are commands (see M2e), persisted per user, keyboard accessible, themable.
+
+## Agent sidebar request (2026-12-26, verbatim)
+
+> right side bar could be agent side bar. it could maxizme. agent core experienc should be part of code while many feature should define interface and extended by extension.
+
+Interpretation: the right-hand sidebar is the agent sidebar; it can be maximized (and restored, hidden, resized like any pane, see M2f). The core agent experience (conversation, context, tool calls, approvals, history) ships in core; features are defined as interfaces (agent tools, context providers, message/result renderers, actions, slash commands, side-panel views) that extensions implement.
+
+## Reference projects (2026-12-26, verbatim)
+
+> take opensaerch-dashaords as referene(for feature, don't copy their legacy and heavy design if no good), do take vscode's hot extension/sandbox as reference. take grafana 's extension and any other opensource project as reference)
+
+Interpretation: OpenSearch Dashboards is the feature reference (not its legacy or heavy design); VS Code is the reference for hot-loadable extensions and sandboxing (extension host, activation events, contribution points, workspace trust, webview isolation); Grafana is the reference for plugin and extension points (plugin types, app plugins, extension points/links, provisioning, plugin signing); other open-source projects (Backstage, Kibana, Perses, Jaeger UI, Superset, Headlamp, etc.) as useful. Tracked in docs/REFERENCES.md.

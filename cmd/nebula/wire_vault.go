@@ -148,7 +148,7 @@ type logAuditor struct{ log *slog.Logger }
 
 func (a logAuditor) Record(ctx context.Context, e datasource.AuditEvent) {
 	a.log.Info("audit", "action", e.Action, "tenant", e.Tenant, "user", e.User, "datasource", e.DatasourceID, "type", e.Type,
-		"outcome", e.Outcome, "rows", e.Rows, "truncated", e.Truncated, "ms", e.Duration.Milliseconds(), "error", e.Error)
+		"outcome", e.Outcome, "rows", e.Rows, "truncated", e.Truncated, "ms", e.Duration.Milliseconds(), "error", e.Error, "source", e.Source)
 }
 
 func ptr[T any](v T) *T { return &v }

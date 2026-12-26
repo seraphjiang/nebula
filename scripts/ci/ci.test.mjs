@@ -131,3 +131,12 @@ test("the CI workflow runs every step of `npm test`, pins actions by major tag a
     assert.ok(!/github\.com\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+(?![\w/.-]*\$)/.test(t.replace(/\$\{\{[^}]*\}\}/g, "")), `${f} must not contain a hard-coded repository URL`);
   }
 });
+
+test("the datastack job runs the connector integration tests against service containers with the gate set", () => {
+  const wf = readFileSync(new URL("../../.github/workflows/ci.yml", import.meta.url), "utf8");
+  const job = wf.slice(wf.indexOf("\n  datastack:"), wf.indexOf("\n  perf-smoke:"));
+  assert.ok(job.length > 100, "datastack job missing");
+  for (const need of ['NEBULA_DEVDATA: "1"', "services:", "opensearchproject/opensearch", "clickhouse/clickhouse-server", "web.enable-remote-write-receiver", "./cmd/nebula-devdata seed", "./core/server/connector/devdata/"])
+    assert.ok(job.includes(need), `datastack job must include ${need}`);
+  assert.ok(!/password:\s*\S*[A-Za-z0-9]{8,}\s*$/im.test(job.replace(/\$\{\{[^}]*\}\}/g, "")), "no literal password in the job");
+});

@@ -6,7 +6,7 @@
 //                           NEBULA_UI_TEST_LOGIN=1 for a target that runs in test mode (loopback or a tunnel to it)
 // Secrets come from the environment only and are never written into reports (the token sidecar sits in reports/ui-state,
 // which is git ignored; CI uploads reports/ui-artifacts and the JUnit files, not ui-state).
-import { mkdirSync, writeFileSync, existsSync, readFileSync } from "node:fs";
+import { mkdirSync, writeFileSync, existsSync, readFileSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { stateDir, remoteBase } from "./env.mjs";
@@ -64,7 +64,8 @@ export async function ensureState(base, role, tenant) {
     mkdirSync(join(file, ".."), { recursive: true });
     // token sidecar first: parallel workers treat the existence of `file` as "state is complete"
     writeFileSync(file + ".token", token, { mode: 0o600 });
-    writeFileSync(file, JSON.stringify(storageState), { mode: 0o600 });
+    writeFileSync(file + ".tmp" + process.pid, JSON.stringify(storageState), { mode: 0o600 });
+    renameSync(file + ".tmp" + process.pid, file); // atomic: a parallel worker never reads a half written state file
   }
   return { file, token: readFileSync(file + ".token", "utf8") };
 }

@@ -1,0 +1,65 @@
+/* @theme paper "Paper": warm neutrals, a teal accent, softer corners, a serif heading feel through --nb-font.
+   A theme is this one file: a complete token block (light, dark and OS-dark) plus an optional skin. It never contains logic.
+   The contract test (tests/unit/theme.test.mjs) checks that every token of the kit is defined and that every colour pair
+   keeps WCAG AA contrast. See docs/THEMING.md. */
+@layer nb-base, nb-theme;
+@layer nb-theme {
+/* @tokens-start */
+:root, :host, .nb-root {
+  --nb-bg: #faf8f5; --nb-card: #ffffff; --nb-sidebar: #f3efe8; --nb-muted: #f1ece3; --nb-hover: #ece6da;
+  --nb-fg: #1f1b16; --nb-muted-fg: #5a5247;
+  --nb-border: #e4ddd0; --nb-border-strong: #d2c9b8; --nb-input: #857b6b;
+  --nb-primary: #0f766e; --nb-primary-hover: #115e59; --nb-primary-fg: #ffffff;
+  --nb-accent: #e6f4f1; --nb-accent-fg: #134e4a; --nb-link: #0f6b64; --nb-ring: #0d9488;
+  --nb-success: #15803d; --nb-success-bg: #f0fdf4; --nb-success-border: #bbf7d0;
+  --nb-warning: #9a4a07; --nb-warning-bg: #fffbeb; --nb-warning-border: #fde68a;
+  --nb-danger: #b91c1c; --nb-danger-bg: #fef2f2; --nb-danger-border: #fecaca; --nb-danger-solid: #b91c1c; --nb-danger-fg: #ffffff;
+  --nb-info: #0369a1; --nb-info-bg: #f0f9ff; --nb-info-border: #bae6fd;
+  --nb-overlay: rgba(31,27,22,.45);
+  --nb-space-1: 4px; --nb-space-2: 8px; --nb-space-3: 12px; --nb-space-4: 16px; --nb-space-5: 20px; --nb-space-6: 24px; --nb-space-8: 32px; --nb-space-10: 40px;
+  --nb-radius-sm: 6px; --nb-radius: 10px; --nb-radius-lg: 14px; --nb-radius-xl: 18px; --nb-radius-full: 999px;
+  --nb-shadow-1: 0 1px 2px rgba(60,40,10,.07); --nb-shadow-2: 0 6px 16px rgba(60,40,10,.10); --nb-shadow: 0 18px 44px rgba(60,40,10,.20);
+  --nb-font: ui-serif, Georgia, "Iowan Old Style", "Palatino Linotype", serif;
+  --nb-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --nb-font-size: 15px; --nb-text-xs: 12px; --nb-text-sm: 13px; --nb-text-md: 15px; --nb-text-lg: 17px; --nb-text-xl: 21px; --nb-text-2xl: 28px;
+  --nb-leading: 1.55; --nb-leading-tight: 1.25;
+  --nb-ease: cubic-bezier(.2, 0, 0, 1); --nb-dur-1: 120ms; --nb-dur-2: 200ms;
+  --nb-control-h: 36px; --nb-control-h-sm: 30px; --nb-control-h-lg: 42px; --nb-row-pad: 12px;
+  --nb-topbar-h: 56px; --nb-sidebar-w: 240px;
+  color-scheme: light;
+}
+:root[data-theme="dark"], :host([data-theme="dark"]), .nb-root[data-theme="dark"] {
+  --nb-bg: #17140f; --nb-card: #1f1b15; --nb-sidebar: #130f0b; --nb-muted: #2a251d; --nb-hover: #2e281f;
+  --nb-fg: #f5efe4; --nb-muted-fg: #b6ab98;
+  --nb-border: #382f23; --nb-border-strong: #4b4030; --nb-input: #8d826f;
+  --nb-primary: #2dd4bf; --nb-primary-hover: #5eead4; --nb-primary-fg: #04201c;
+  --nb-accent: #0b3a35; --nb-accent-fg: #99f6e4; --nb-link: #5eead4; --nb-ring: #2dd4bf;
+  --nb-success: #4ade80; --nb-success-bg: #06220f; --nb-success-border: #14532d;
+  --nb-warning: #fbbf24; --nb-warning-bg: #261a03; --nb-warning-border: #713f12;
+  --nb-danger: #f87171; --nb-danger-bg: #2a0c0c; --nb-danger-border: #7f1d1d; --nb-danger-solid: #ef4444; --nb-danger-fg: #17140f;
+  --nb-info: #38bdf8; --nb-info-bg: #072233; --nb-info-border: #0c4a6e;
+  --nb-overlay: rgba(0,0,0,.65);
+  --nb-shadow-1: 0 1px 2px rgba(0,0,0,.5); --nb-shadow-2: 0 6px 16px rgba(0,0,0,.5); --nb-shadow: 0 18px 44px rgba(0,0,0,.6);
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]), :host(:not([data-theme])), .nb-root:not([data-theme]) {
+    --nb-bg: #17140f; --nb-card: #1f1b15; --nb-sidebar: #130f0b; --nb-muted: #2a251d; --nb-hover: #2e281f;
+    --nb-fg: #f5efe4; --nb-muted-fg: #b6ab98;
+    --nb-border: #382f23; --nb-border-strong: #4b4030; --nb-input: #8d826f;
+    --nb-primary: #2dd4bf; --nb-primary-hover: #5eead4; --nb-primary-fg: #04201c;
+    --nb-accent: #0b3a35; --nb-accent-fg: #99f6e4; --nb-link: #5eead4; --nb-ring: #2dd4bf;
+    --nb-success: #4ade80; --nb-success-bg: #06220f; --nb-success-border: #14532d;
+    --nb-warning: #fbbf24; --nb-warning-bg: #261a03; --nb-warning-border: #713f12;
+    --nb-danger: #f87171; --nb-danger-bg: #2a0c0c; --nb-danger-border: #7f1d1d; --nb-danger-solid: #ef4444; --nb-danger-fg: #17140f;
+    --nb-info: #38bdf8; --nb-info-bg: #072233; --nb-info-border: #0c4a6e;
+    --nb-overlay: rgba(0,0,0,.65);
+    --nb-shadow-1: 0 1px 2px rgba(0,0,0,.5); --nb-shadow-2: 0 6px 16px rgba(0,0,0,.5); --nb-shadow: 0 18px 44px rgba(0,0,0,.6);
+    color-scheme: dark;
+  }
+}
+/* @tokens-end */
+/* optional skin: component rules, only presentation. The theme layer beats the kit at any specificity. */
+.nb-btn { text-transform: none; letter-spacing: .01em; }
+.nb-card { border-style: solid; }
+}
