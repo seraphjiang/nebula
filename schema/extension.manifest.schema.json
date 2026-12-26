@@ -37,6 +37,7 @@
       "properties": {
         "nav": { "type": "array", "items": { "type": "object", "required": ["id", "title", "route"], "properties": { "id": {"type":"string"}, "title": {"type":"string"}, "icon": {"type":"string"}, "route": {"type":"string"}, "section": {"type":"string"} } } },
         "datasourceTypes": { "type": "array", "items": { "type": "string" } },
+        "mcpTools": { "type": "array", "items": { "type": "object", "required": ["name", "description", "inputSchema"], "properties": { "name": {"type":"string"}, "description": {"type":"string"}, "inputSchema": {"type":"object"}, "outputSchema": {"type":"object"}, "readOnly": {"type":"boolean", "default": true} } } },
         "commands": { "type": "array", "items": { "type": "object" } },
         "settings": { "type": "object" }
       }
