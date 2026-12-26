@@ -126,7 +126,7 @@ export interface Frame {
   name?: string;
   fields: Field[];
   values: unknown[][];
-  meta?: { truncated?: boolean; executedQuery?: string; stats?: Record<string, number> };
+  meta?: { /** How to read the columns: table, timeseries (time first, one series per number field) or trace (one row per span). */ shape?: "table" | "timeseries" | "trace"; truncated?: boolean; executedQuery?: string; stats?: Record<string, number> };
 }
 export interface QueryResult {
   frames: Frame[];

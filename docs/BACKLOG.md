@@ -209,3 +209,48 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 ## X13 Review follow-ups (from the reviewer, triaged 2026-12-26)
 - [ ] X13.1 R2-03 command ids lowercase-only, R2-04 document `X-Nebula-Source` as a client label (docs/AUTOMATION.md); do with G6
 - [ ] X13.2 R5-01 declarative `forbidden` words are a hint, not a read-only control: document in docs/INTERFACES.md and ensure read-only is enforced by the connector/credentials
+
+## M9 Migration (user request 2026-12-26)
+- [ ] M9.1 Design doc docs/MIGRATION.md: scope, OTel mapping tables per source (Splunk, ClickHouse, Prometheus, OpenSearch), target stores, resumability, cutover plan, coverage matrix
+- [ ] M9.2 Migration engine and CLI `nebula migrate` (plan/dry-run/run/resume/verify): source readers (Splunk REST export, ClickHouse, Prometheus range/remote-read, OpenSearch search_after), OTel normalisation, sinks (OpenSearch bulk, ClickHouse insert), checkpoints, rate limits, SSRF-safe, credentials via vault/secretRef only
+- [ ] M9.3 Query translation: SPL subset to PPL/SQL, Lucene/DSL/KQL to PPL, ClickHouse SQL and PromQL passthrough/validate, with unsupported-construct report
+- [ ] M9.4 Visualization migration: Grafana, OpenSearch Dashboards saved objects and Splunk dashboards to Nebula dashboards (panel type map, queries translated), report
+- [ ] M9.5 Verification: row/series counts and sample diffs between source and target; golden fixtures for each source (Splunk by fixtures, others against the local dev stack)
+- [ ] M9.6 Migration extension UI and agent tools (plan, run, track, review report); API in api/openapi.yaml; audit
+- [ ] M9.7 Extension model: core defines `migrationSource`, `migrationSink`, `translator` and `dashboardImporter` interfaces and manifest contributions (`contributes.migration.*`); the migration tool UI/agent tools are an extension (nebula.migrate); each source/sink type (splunk, clickhouse, prometheus, opensearch) and translator/importer set ships as its own extension (built-in reference implementations register through the same seam); a third party can add a source without a core change
+
+## X15 Extension dependencies and extension-owned interfaces (user request 2026-12-26, docs/decisions/0001-extension-owned-interfaces.md)
+- [ ] X15.1 Manifest: `dependencies[]` (id, semver range, optional), `provides.apiVersion`, `provides.points[]`, `contributes.points.<id>[]`; schema, validation, docs/INTERFACES.md
+- [ ] X15.2 Resolver in core: install/enable/update/uninstall/disable checks (missing, version, cycle, policy ordering, dependents), cascade with confirmation, per-tenant, audit; API changes in api/openapi.yaml (install plan/dry-run lists what would be installed)
+- [ ] X15.3 Extension-point registry (frontend SDK and server): owner extension receives validated contributions; versioned; isolation preserved
+- [ ] X15.4 Store/Settings UI: show dependencies, dependents, provided points; install-with-dependencies flow; provisioning supports it
+- [ ] X15.5 Migrate extension owns the migration points (M9.7 re-based on X15)
+
+## X16 Extension sources and upload (user request 2026-12-26)
+- [ ] X16.1 Audit what exists (pkg pack/verify, registries, install API, versions/rollback) and write docs/EXTENSION-SOURCES.md: package format (manifest inside), registry index file format (local dir and S3 bucket), trust/signing per source
+- [ ] X16.2 Install from a local file path or an uploaded package: `POST /v1/extensions/upload` (multipart or presigned flow), size/type limits, zip-slip and manifest validation, sandboxed unpack, virus-safe handling, dry-run review before install, audit
+- [ ] X16.3 S3 registry source: configure a bucket/prefix as a registry (index file lists extensions and versions), read-only credentials via vault/secretRef, SSRF-safe, signature verification, cache and refresh; admin adds/removes registries in Settings
+- [ ] X16.4 Storage backends for installed packages: local versioned dir (sandbox, every version kept, rollback) and S3 backend (config), content-addressed, integrity checked on load
+- [ ] X16.5 Settings UI: upload package, add registry (local/S3), see versions and source of each extension; CLI `nebula ext install --file/--registry`; provisioning supports sources
+- [ ] X16.6 Tests: malicious packages (path traversal, huge, bad manifest, wrong signature), S3 via a local fake (and the dev stack if MinIO is added), version/rollback e2e
+
+## X17 Core extensions distributed separately (user request 2026-12-26)
+- [ ] X17.1 Build: `npm run dist:extensions` produces signed, versioned packages and a registry index for every in-repo extension; the Go binary and Docker image embed only the shell and platform, not extension bundles (size report shows the binary shrink)
+- [ ] X17.2 Bootstrap: config `extensions.bootstrap` (list of required extension ids/ranges, source registry); after the server is listening it installs missing ones and keeps them updated (background, retry, backoff, dependency order, per-tenant policy default), `/healthz` and `/v1/boot` expose `extensions.pending`, the shell shows a clear "installing required extensions" state
+- [ ] X17.3 Update channel: periodic check, staged update with approval policy (auto for platform-trusted channel, manual otherwise), rollback on failed activation, pinned versions for operators
+- [ ] X17.4 Offline/air-gapped path: bootstrap from a local directory or bundle file; Docker image variant that ships the packages as a separate layer/volume
+- [ ] X17.5 Release pipeline: CI publishes the extension packages and index (GitHub release or Pages/S3), signatures verified by the server's trust roots; tests for tampering and downgrade
+
+## X18 Example data extension (user request 2026-12-26)
+- [ ] X18.1 `extensions/sample-data` (nebula.sample-data): install/refresh/remove OpenTelemetry example data (logs, traces, metrics; the demo system from cmd/nebula-devdata as a reusable generator) into a selected datasource (OpenSearch, ClickHouse, Prometheus remote write), prefixed indices/tables, idempotent, tracked so removal deletes exactly what it created, admin only with explicit confirmation, write credentials by secretRef, SSRF-safe, audit
+- [ ] X18.2 Writes go through a sink interface (shared with migration sinks, M9), not ad-hoc code; datasets selectable (logs, traces, metrics, all), size presets, time window relative to now with refresh
+- [ ] X18.3 UI: Settings tab or extension page (pick datasource, preview what will be created, install, status, remove), commands/page context, scripted-model test; docs/SAMPLE-DATA.md
+
+## X19 Datasource management as an extension (user question 2026-12-26)
+- [ ] X19.1 Move the datasource management UI (shell/views/datasources.tsx, schemaform.ts, prefill.ts, the datasource.* commands) out of the shell into `extensions/datasources` (nebula.datasources): a required "core extension" (distributed separately per X17, listed in `extensions.bootstrap`), contributes its page under Settings, keeps the server API (`/v1/datasources`, types, query) in core; secret handling rules (write-only fields, no secrets in command input, endpoint confirmation) unchanged; old `/admin/datasources` route redirects
+- [ ] X19.2 Same review for the other built-in screens: what must stay in the shell (sign-in, nav, extension manager/Settings frame, command registry, agent panel) versus what becomes an extension (datasources, home/overview widgets); record the line in docs/DESIGN.md
+
+## X20 Vanilla core and extension testability (user request 2026-12-26)
+- [ ] X20.1 Named "vanilla" suite: server with NO extensions installed (and with the bootstrap list empty): boot, sign-in, empty nav state, Settings/extension manager, install of a first extension, API/OpenAPI conformance, a11y, size budgets; runs in CI as its own job; a test fails if core code needs a specific extension to boot
+- [ ] X20.2 Extension test kit (`@nebula/testkit`, `nebula ext test`): start a server with the extension under test (from a dir or package), install/approve via API, log in per role, page helpers that pierce closed roots in test mode, scripted-model helper (commands only), conformance checks (manifest schema, permissions, isolation/CSS leak, a11y, size budget, no secrets in commands, uninstall cleanup); used by every in-repo extension and documented for third parties
+- [ ] X20.3 Test inventory in docs/TESTING.md and the status script: counts per layer (Go, node unit/contract, e2e, Playwright incl. skipped/gated, live dev-stack), and which suites need the dev stack

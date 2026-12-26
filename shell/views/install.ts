@@ -23,6 +23,8 @@ export interface ViewDeps {
   /** Data source the agent and extensions work with (set by the datasource.select command). */
   selectDatasource?(id: string): void;
   selectedDatasource?(): string | null;
+  /** The fetch the views use (the shell passes its recording wrapper, shell/diagnostics.ts). */
+  fetchImpl?: typeof fetch;
 }
 export const SHELL_ID = "nebula.shell";
 const CSRF_COOKIE = "nebula_csrf";
@@ -39,7 +41,7 @@ export interface InstalledViews {
 
 export async function installViews(d: ViewDeps): Promise<InstalledViews> {
   let expiring = false;
-  const api: Api = createApi({ base: d.base, headers: d.headers, onUnauthorized: () => { if (!expiring) { expiring = true; expireSession(); } } });
+  const api: Api = createApi({ fetchImpl: d.fetchImpl, base: d.base, headers: d.headers, onUnauthorized: () => { if (!expiring) { expiring = true; expireSession(); } } });
   const go = (to: string) => { if (d.navigate) d.navigate(to); else { history.pushState(null, "", d.base + to); dispatchEvent(new PopStateEvent("popstate")); } };
   const hasSession = () => readCookie(document.cookie, CSRF_COOKIE) !== "";
   const { registerViewCommands } = await import("./commands"); // shared with the lazy screens, not part of first paint

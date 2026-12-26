@@ -42,6 +42,7 @@ export const PAIRS = [
     ["--nb-fg", `--nb-${t}-bg`, 4.5, `body text in a ${t} alert`],
   ]),
   ["--nb-input", "--nb-card", 3, "input border on card (1.4.11)"], ["--nb-input", "--nb-bg", 3, "input border on page (1.4.11)"],
+  ...[1, 2, 3, 4, 5, 6, 7, 8].flatMap((n) => [[`--nb-series-${n}`, "--nb-bg", 3, "chart series on page"], [`--nb-series-${n}`, "--nb-card", 3, "chart series on card"]]),
   ["--nb-ring", "--nb-bg", 3, "focus ring on page"], ["--nb-ring", "--nb-card", 3, "focus ring on card"], ["--nb-ring", "--nb-sidebar", 3, "focus ring on sidebar"],
 ];
 
