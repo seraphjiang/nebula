@@ -12,6 +12,9 @@ const BUDGET = { // gzip bytes: JS (includes its own copy of preact and the UI k
   "extensions/search": { js: 19_000, css: 2_200 }, // M2f: three more icons in the kit (panel-left, maximize, minimize) took search from 18.4 to 18.6 KB
   // M8.6 Explorer: query bar, field sidebar, histogram, doc table, saved queries, own copy of preact and the kit parts. Measured 30.5 KB JS, 2.5 KB CSS gzip.
   "extensions/explorer": { js: 32_000, css: 3_000 },
+  // M8.7 Metrics: PromQL editor, several queries, range and instant, saved and shared queries, agent tool and chart block, plus the kit and the charts entry
+  // (@nebula/ui/charts, about 11 KB of it) and its own copy of preact. Measured 35.1 KB JS, 1.9 KB CSS gzip.
+  "extensions/metrics": { js: 36_500, css: 2_500 },
 };
 for (const [dir, b] of Object.entries(BUDGET)) {
   test(`${dir} stays within its bundle budget`, async () => {
