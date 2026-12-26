@@ -534,3 +534,44 @@ func TestBuildErrorTypeMessage(t *testing.T) {
 		t.Error("BuildError does not carry its log")
 	}
 }
+
+// Undoing a broken edit returns the inputs to the last good build. The error must still clear (build-ok), or the
+// overlay would stay up over a working tree.
+func TestRevertingABrokenEditClearsTheError(t *testing.T) {
+	r := newRig(t)
+	const src = "extensions/hello-ext/web/src/index.ts"
+	r.ex.fail["ext:hello-ext:web"] = "syntax error"
+	r.change(src, "export default { broken: true")
+	if len(r.sup.Hub().LastErrors()) == 0 {
+		t.Fatal("setup: expected a build error")
+	}
+	delete(r.ex.fail, "ext:hello-ext:web")
+	r.change(src, "export default {}") // byte for byte the content of the last good build
+	if errs := r.sup.Hub().LastErrors(); len(errs) != 0 {
+		t.Fatalf("error still showing after the edit was undone: %+v", errs)
+	}
+}
+
+func TestDevProxyServesClientMarksDevAndStatus(t *testing.T) {
+	r := newRig(t)
+	resp, err := http.Get(r.ts.URL + "/__dev/client.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 || !strings.Contains(resp.Header.Get("Content-Type"), "javascript") || !strings.Contains(string(b), "createDevClient") {
+		t.Fatalf("client.js: %d %s", resp.StatusCode, resp.Header.Get("Content-Type"))
+	}
+	var marked bool
+	for _, c := range resp.Cookies() {
+		marked = marked || (c.Name == "nebula-dev" && c.Value == "1" && !c.HttpOnly)
+	}
+	if !marked {
+		t.Error("the dev proxy must mark itself with the nebula-dev cookie the shell looks for")
+	}
+	_, status := r.get("/__dev/status")
+	if !strings.Contains(status, `"dev":true`) {
+		t.Errorf("status: %s", status)
+	}
+}

@@ -139,6 +139,9 @@ func (s *Supervisor) apply(ctx context.Context, only map[string]bool, initial bo
 			msg = strings.TrimSpace(be.Log)
 		}
 		s.cfg.Log("%s failed", id)
+		// Forget the last good input hash: if the developer undoes the broken edit the inputs equal that last good
+		// build, and without this the target would look up to date, never rebuild, and the error would stay up.
+		delete(s.state.Inputs, id)
 		s.cfg.Hub.Publish(Event{Type: "build-error", Target: id, Message: tail(msg, 4000)})
 	}
 	var real []string

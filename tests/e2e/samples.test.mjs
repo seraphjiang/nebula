@@ -2,6 +2,7 @@
 // a synthetic `static` datasource created through the API, the three extensions installed, approved and enabled
 // through the API. Proves: each renders inside its own shadow root, runs a query and shows data, saves and
 // reloads a dashboard, finds it through search, and that CSS does not leak in either direction.
+import { captureRoots } from "./lib.mjs";
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
@@ -78,6 +79,7 @@ after(async () => {
 
 const openPage = async () => {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  await captureRoots(page, { forceOpen: true });
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   page.on("console", (m) => m.type() === "error" && errors.push(m.text() + " " + (m.location().url ?? "")));

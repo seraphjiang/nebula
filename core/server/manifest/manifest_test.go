@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
+	"sync"
 	"testing"
 )
 
@@ -65,5 +67,67 @@ func TestScanMissingDirIsEmpty(t *testing.T) {
 	c, errs := Scan(filepath.Join(t.TempDir(), "nope"))
 	if len(errs) != 0 || len(c.All()) != 0 {
 		t.Errorf("errs=%v n=%d", errs, len(c.All()))
+	}
+}
+
+func TestCatalogHotLoadIsConcurrencySafeAndPerTenant(t *testing.T) {
+	c := NewCatalog()
+	mk := func(version string) *Entry {
+		m, err := Parse([]byte(`{"id":"a.b","version":"` + version + `","engines":{"nebula":"^0.1.0"}}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &Entry{Manifest: m, Dir: "/x/" + version, Rev: version + "-d"}
+	}
+	if err := c.Put(&Entry{}); err == nil {
+		t.Fatal("empty entry accepted")
+	}
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(2)
+		go func(i int) {
+			defer wg.Done()
+			for j := 0; j < 200; j++ {
+				e := mk("1.0." + strconv.Itoa(j%5))
+				_ = c.Put(e)
+				c.Assign("t"+strconv.Itoa(i%3), "a.b", e.Rev)
+				c.Remove("a.b", "1.0."+strconv.Itoa((j+2)%5)+"-d")
+			}
+		}(i)
+		go func() {
+			defer wg.Done()
+			for j := 0; j < 200; j++ {
+				c.ForTenant("t0", "a.b", "1.0.1")
+				c.Content("a.b", "1.0.2-d")
+				c.All()
+			}
+		}()
+	}
+	wg.Wait()
+
+	c = NewCatalog()
+	e1, e2 := mk("1.0.0"), mk("2.0.0")
+	_ = c.Put(e1)
+	_ = c.Put(e2)
+	c.Assign("A", "a.b", e2.Rev)
+	c.Assign("B", "a.b", e1.Rev)
+	if e, ok := c.ForTenant("A", "a.b", "2.0.0"); !ok || e != e2 {
+		t.Fatal("A should run 2.0.0")
+	}
+	if _, ok := c.ForTenant("A", "a.b", "1.0.0"); ok {
+		t.Fatal("A must not resolve a version it does not run")
+	}
+	if e, ok := c.ForTenant("B", "a.b", "1.0.0"); !ok || e != e1 {
+		t.Fatal("B should run 1.0.0")
+	}
+	if _, ok := c.ForTenant("C", "a.b", "1.0.0"); ok {
+		t.Fatal("store content must not leak to an unassigned tenant")
+	}
+	if len(c.All()) != 0 {
+		t.Fatal("store content must not appear as a local-registry entry")
+	}
+	c.Remove("a.b", e2.Rev)
+	if _, ok := c.ForTenant("A", "a.b", "2.0.0"); ok {
+		t.Fatal("removed content still resolves")
 	}
 }

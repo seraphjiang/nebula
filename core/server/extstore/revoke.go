@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"nebula.dev/nebula/core/server/audit"
+	"nebula.dev/nebula/core/server/store"
 )
 
 func revKey(id, version string) string { return id + "@" + version }
@@ -120,6 +121,24 @@ func (s *Service) Refresh(ctx context.Context) (RefreshResult, error) {
 			}
 		}
 		rows.Close()
+		seen := map[string]bool{}
+		for _, h := range hits {
+			seen[h.tn+"|"+h.ver] = true
+		}
+		// Installs that did not come through the store (the local registry) have no version rows; find them in
+		// the tenant store so every affected tenant gets an audit row, not only registry installs.
+		if lister, ok := s.st.(store.AllTenantLister); ok {
+			all, err := lister.ListAllExt(ctx)
+			if err != nil {
+				return res, err
+			}
+			for _, ti := range all {
+				if ti.Ext.ID == id && (v == "*" || v == ti.Ext.Version) && !seen[ti.Tenant+"|"+ti.Ext.Version] {
+					seen[ti.Tenant+"|"+ti.Ext.Version] = true
+					hits = append(hits, hit{ti.Tenant, ti.Ext.Version, "installed"})
+				}
+			}
+		}
 		for _, h := range hits {
 			res.Affected = append(res.Affected, fmt.Sprintf("%s: %s@%s", h.tn, id, h.ver))
 			if err := s.audit.Record(ctx, audit.Entry{Tenant: h.tn, Actor: "system", Action: "extension.revoked", Target: revKey(id, h.ver), Detail: map[string]any{"reason": why, "status": h.status}}); err != nil {

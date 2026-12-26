@@ -143,6 +143,24 @@ func (s *SQLite) ListExt(ctx context.Context) ([]TenantExt, error) {
 	return out, rows.Err()
 }
 
+func (s *SQLite) ListAllExt(ctx context.Context) ([]TenantInstall, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT tenant, id, version, policy, granted, pin_version, installed_at FROM ext ORDER BY tenant, id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []TenantInstall
+	for rows.Next() {
+		var t string
+		e, err := scanExt(func(dest ...any) error { return rows.Scan(append([]any{&t}, dest...)...) })
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, TenantInstall{Tenant: t, Ext: e})
+	}
+	return out, rows.Err()
+}
+
 func (s *SQLite) PutExt(ctx context.Context, e TenantExt) error {
 	t, err := tenant.ID(ctx)
 	if err != nil {

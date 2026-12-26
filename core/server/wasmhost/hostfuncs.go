@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"nebula.dev/nebula/core/server/apierr"
 	"nebula.dev/nebula/core/server/connector"
 )
 
@@ -120,6 +121,15 @@ func (h *Host) runOp(ctx context.Context, st *callState, req HostRequest) (any, 
 			if len(a.Value) > maxValueLen {
 				return nil, badArg("value exceeds %d bytes", maxValueLen)
 			}
+			if q, ok := kv.(QuotaKV); ok {
+				if err := q.SetLimited(ctx, t, e, a.Key, a.Value, st.ext.lim.MaxKVKeys); err != nil {
+					if errors.Is(err, ErrKVQuota) {
+						return nil, &hostErr{"quota_exceeded", fmt.Sprintf("this extension already stores %d keys", st.ext.lim.MaxKVKeys)}
+					}
+					return nil, err
+				}
+				return struct{}{}, nil
+			}
 			return struct{}{}, kv.Set(ctx, t, e, a.Key, a.Value)
 		case "kv.delete":
 			return struct{}{}, kv.Delete(ctx, t, e, a.Key)
@@ -151,7 +161,13 @@ func (h *Host) runOp(ctx context.Context, st *callState, req HostRequest) (any, 
 		}
 		frames, err := h.opt.Datasources.Query(ctx, a.ID, connector.Request{Query: a.Query, MaxRows: a.MaxRows})
 		if err != nil {
-			return nil, &hostErr{"query_failed", err.Error()}
+			// keep the service's own code (datasource_not_allowed, insufficient_scope, rate_limited, ...) so the
+			// guest can tell a denial from a failure; messages come from the service and are already redacted
+			var ae *apierr.Error
+			if errors.As(err, &ae) {
+				return nil, &hostErr{ae.Code, ae.Message}
+			}
+			return nil, &hostErr{"query_failed", "the query failed"}
 		}
 		return map[string]any{"frames": frames}, nil
 
@@ -162,6 +178,9 @@ func (h *Host) runOp(ctx context.Context, st *callState, req HostRequest) (any, 
 		}
 		if err := json.Unmarshal(req.Args, &a); err != nil {
 			return nil, badArg("events.publish args")
+		}
+		if len(a.Topic) > 128 {
+			return nil, badArg("topic too long")
 		}
 		if !perms.Events[a.Topic] {
 			return nil, denied("this extension has no 'events:%s' permission", a.Topic)

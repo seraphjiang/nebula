@@ -1,0 +1,240 @@
+// M2.5: attack tests for the extension sandbox, in real headless Chromium against a real nebula server.
+// A deliberately hostile extension (tests/e2e/fixtures/evil-ext) tries to break out; the assertions are what the sandbox
+// is documented to guarantee (docs/ISOLATION.md). Tests named "KNOWN LIMITATION" pin down what the browser model
+// cannot prevent, so that a change in either direction is noticed.
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { spawn, execFileSync } from "node:child_process";
+import { mkdtempSync, cpSync, rmSync, existsSync, readdirSync } from "node:fs";
+import { createServer as netServer } from "node:net";
+import { createServer as httpServer } from "node:http";
+import { tmpdir, homedir } from "node:os";
+import { join, resolve, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright-core";
+import { buildShell, buildExt } from "../../scripts/build.mjs";
+import { captureRoots } from "./lib.mjs";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const pw = join(process.env.PLAYWRIGHT_BROWSERS_PATH ?? join(homedir(), ".cache/ms-playwright"));
+const chromeDir = existsSync(pw) ? readdirSync(pw).filter((d) => d.startsWith("chromium-")).sort().pop() : undefined;
+const chromePath = chromeDir && join(pw, chromeDir, "chrome-linux64/chrome");
+const skip = !chromePath || !existsSync(chromePath) ? "no Chromium found in ~/.cache/ms-playwright" : false;
+if (skip && process.env.NEBULA_REQUIRE_BROWSER) throw new Error(skip + " (NEBULA_REQUIRE_BROWSER is set)");
+
+const freePort = () => new Promise((res, rej) => {
+  const s = netServer();
+  s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => res(p)); });
+  s.on("error", rej);
+});
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+let tmp, bin, browser, srv, attacker;
+const procs = [];
+
+/** The attacker's server on another origin: records every request it receives. */
+async function startAttacker(shellUrl) {
+  const hits = [];
+  const port = await freePort();
+  const server = httpServer((req, res) => {
+    hits.push(req.method + " " + req.url);
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    if (req.url.startsWith("/frame-shell")) { res.setHeader("Content-Type", "text/html"); res.end(`<iframe id=f src="${shellUrl}/"></iframe>`); return; }
+    if (req.url.startsWith("/opener")) { res.setHeader("Content-Type", "text/html"); res.end("<p>attacker</p>"); return; }
+    res.statusCode = 200;
+    res.end("x");
+  });
+  server.on("upgrade", (req, sock) => { hits.push("UPGRADE " + req.url); sock.destroy(); });
+  await new Promise((r) => server.listen(port, "127.0.0.1", r));
+  return { url: `http://127.0.0.1:${port}`, hits, stop: () => server.close() };
+}
+
+before(async () => {
+  if (skip) return;
+  tmp = mkdtempSync(join(tmpdir(), "nebula-iso-"));
+  await buildShell();
+  await buildExt("extensions/hello-ext", root);
+  bin = join(tmp, "nebula");
+  execFileSync("go", ["build", "-o", bin, "./cmd/nebula"], { cwd: root, stdio: "inherit" });
+  browser = await chromium.launch({ executablePath: chromePath, args: ["--no-sandbox"] });
+  const home = mkdtempSync(join(tmp, "srv-"));
+  const extDir = join(home, "extensions");
+  cpSync(join(root, "extensions/hello-ext"), join(extDir, "hello-ext"), { recursive: true });
+  cpSync(join(root, "tests/e2e/fixtures/evil-ext"), join(extDir, "evil-ext"), { recursive: true });
+  const port = await freePort();
+  const p = spawn(bin, ["serve", "--dev", "--addr", `127.0.0.1:${port}`, "--home", home, "--extensions", extDir], { stdio: "ignore" });
+  procs.push(p);
+  const url = `http://127.0.0.1:${port}`;
+  for (let i = 0; ; i++) {
+    try { if ((await fetch(url + "/healthz")).ok) break; } catch { /* starting */ }
+    if (i > 100) throw new Error("server did not start");
+    await sleep(100);
+  }
+  const call = (m, path, b) => fetch(url + path, { method: m, headers: { Authorization: "Bearer dev-admin", "Content-Type": "application/json", "Idempotency-Key": Math.random().toString(36).slice(2) }, body: b && JSON.stringify(b) });
+  for (const [id, grant] of [["nebula.hello", ["kv"]], ["evil.probe", []]]) {
+    let r = await call("POST", "/v1/extensions", { id, allowUnsigned: true });
+    assert.equal(r.status, 201, await r.text());
+    r = await call("PATCH", "/v1/extensions/" + id, { policy: "default-on", grantPermissions: grant });
+    assert.equal(r.status, 200, await r.text());
+  }
+  srv = { url };
+  attacker = await startAttacker(url);
+});
+after(async () => {
+  await browser?.close();
+  attacker?.stop();
+  for (const p of procs) p.kill("SIGTERM");
+  if (tmp) rmSync(tmp, { recursive: true, force: true });
+});
+
+async function open(path) {
+  const page = await browser.newPage();
+  await captureRoots(page);
+  const violations = [];
+  page.on("console", (m) => { if (/Content Security Policy/i.test(m.text())) violations.push(m.text()); });
+  await page.goto(srv.url + path + "#token=dev-admin");
+  await page.waitForSelector("html[data-ready]");
+  return { page, violations };
+}
+const probeResults = async (page) => {
+  await page.locator('[data-extension="evil.probe"]').waitFor();
+  await page.waitForFunction(() => window.__probe.done, null, { timeout: 15000 });
+  await sleep(500); // let async probes (fetch, image, websocket) settle
+  return page.evaluate(() => window.__probe);
+};
+
+test("prototype pollution and monkey patching of built-ins are refused", { skip }, async () => {
+  const { page } = await open("/probe?evil=" + encodeURIComponent(attacker.url));
+  try {
+    const p = await probeResults(page);
+    for (const k of ["polluteObject", "polluteArray", "polluteFunction", "polluteViaDefine", "polluteViaProto", "polluteConstructor", "replaceJSON", "patchAttachShadow"]) {
+      assert.equal(p[k].ok, false, `${k} must throw (built-ins are frozen), got ${JSON.stringify(p[k])}`);
+      assert.equal(p[k].error, "TypeError", k);
+    }
+    assert.equal(p.ordinaryOverride.value, "mineObject", "ordinary per-object overrides (what UI libraries do) keep working");
+    assert.equal(p.polluted.value, "map", "nothing leaked into Object.prototype / Array.prototype");
+    assert.equal(await page.evaluate(() => ({}).polluted === undefined && ({}).gadget === undefined && [].map.name === "map"), true);
+    assert.equal(p.replaceFetch.ok, false, "window.fetch cannot be replaced to intercept the shell's API calls");
+  } finally { await page.close(); }
+});
+
+test("other extensions' shadow roots are unreachable (closed roots, attachShadow locked)", { skip }, async () => {
+  const { page } = await open("/hello");
+  try {
+    await page.locator('[data-extension="nebula.hello"]').waitFor();
+    await page.waitForFunction(() => window.__spy.samples > 5);
+    const spy = await page.evaluate(() => window.__spy);
+    assert.equal(spy.sawShadowRoot, false, "host.shadowRoot must be null for page code");
+    assert.equal(spy.sawText, false, "host.innerText/textContent must not expose the extension's rendered text");
+    assert.notEqual(spy.reattached, true, "an extension cannot attach a fresh root over another's host");
+    assert.equal(await page.evaluate(() => document.querySelector('[data-extension="nebula.hello"]').shadowRoot), null);
+    // the real shell can still read it: this is the test hook, not page code
+    assert.match(await page.evaluate(() => window.__root(document.querySelector('[data-extension="nebula.hello"]')).querySelector("h1").textContent), /Hello from/);
+  } finally { await page.close(); }
+});
+
+test("CSS does not leak in either direction", { skip }, async () => {
+  const { page } = await open("/probe");
+  try {
+    await probeResults(page);
+    // extension -> shell: the hostile rules the probe put in its own root
+    const shell = await page.evaluate(() => {
+      const cs = (sel) => getComputedStyle(document.querySelector(sel));
+      return { navDisplay: cs(".nb-nav").display, h1Color: cs(".nb-nav h1").color, bodyBg: cs("body").backgroundColor, htmlBorder: cs("html").borderTopWidth, aBorder: cs(".nb-nav a") ? "" : "" };
+    });
+    assert.notEqual(shell.navDisplay, "none");
+    assert.notEqual(shell.h1Color, "rgb(250, 0, 0)");
+    assert.notEqual(shell.bodyBg, "rgb(0, 250, 0)");
+    assert.equal(shell.htmlBorder, "0px");
+    // shell -> extension: global rules written by someone else do not apply inside the root
+    await page.addStyleTag({ content: "h1,p,section,pre{border:7px solid rgb(1,2,3)!important;font-size:50px!important}" });
+    const inner = await page.evaluate(() => {
+      const r = window.__root(document.querySelector('[data-extension="evil.probe"]'));
+      const h = r.querySelector("h1");
+      return { border: getComputedStyle(h).borderTopColor, size: getComputedStyle(h).fontSize };
+    });
+    assert.notEqual(inner.border, "rgb(1, 2, 3)", "a global rule restyled the extension");
+    assert.notEqual(inner.size, "50px");
+  } finally { await page.close(); }
+});
+
+test("nothing reaches another origin: fetch, image, beacon, websocket, SSE, script, import, stylesheet, iframe, form, worker", { skip }, async () => {
+  const before = attacker.hits.length;
+  const { page, violations } = await open("/probe?evil=" + encodeURIComponent(attacker.url));
+  try {
+    const p = await probeResults(page);
+    await sleep(1000);
+    assert.deepEqual(attacker.hits.slice(before), [], "the attacker origin received requests: " + attacker.hits.slice(before));
+    assert.ok(violations.length >= 5, "the browser must report CSP violations for the blocked attempts, saw " + violations.length);
+    assert.equal(p.apiFetchAbsolute.ok, false, "ctx.api.fetch refuses absolute URLs");
+    assert.equal(p.apiFetchTraversal.ok, false, "ctx.api.fetch refuses traversal");
+    assert.equal(p.fetchOtherOrigin.ok, false);
+    assert.equal(p.fetchCors.ok, false);
+    assert.equal(p.dynamicImport.ok, false);
+    assert.equal(p.workerOtherOrigin.ok, false);
+    // sendBeacon only queues the request (returns true); the empty attacker log above is the proof it was blocked
+    // the page is still the shell (the form post did not navigate away)
+    assert.match(new URL(page.url()).pathname, /\/probe$/);
+  } finally { await page.close(); }
+});
+
+test("window.parent/top are the window itself, no opener, and the shell cannot be framed or script-linked by another origin", { skip }, async () => {
+  const { page } = await open("/probe");
+  try {
+    const p = await probeResults(page);
+    assert.equal(p.parentIsSelf.value, true);
+    assert.equal(p.opener.value, null);
+  } finally { await page.close(); }
+  // another origin frames the shell: refused (X-Frame-Options and frame-ancestors)
+  const framer = await browser.newPage();
+  try {
+    await framer.goto(attacker.url + "/frame-shell");
+    await sleep(1500);
+    const f = framer.frames().find((x) => x !== framer.mainFrame());
+    const got = await f?.evaluate(() => document.getElementById("nb-root")?.textContent ?? null).catch(() => null);
+    assert.equal(got, null, "the shell rendered inside another origin's iframe");
+  } finally { await framer.close(); }
+  // another origin opens the shell with window.open: the opener link is severed (Cross-Origin-Opener-Policy)
+  const opener = await browser.newPage();
+  try {
+    await opener.goto(attacker.url + "/opener");
+    const [popup] = await Promise.all([opener.waitForEvent("popup"), opener.evaluate((u) => { window.open(u + "/"); }, srv.url)]);
+    await popup.waitForLoadState("domcontentloaded");
+    assert.equal(await popup.evaluate(() => window.opener), null, "the shell must not be reachable through window.opener");
+  } finally { await opener.close(); }
+  // the headers themselves
+  const r = await fetch(srv.url + "/");
+  assert.match(r.headers.get("content-security-policy"), /connect-src 'self'/);
+  assert.match(r.headers.get("content-security-policy"), /frame-ancestors 'none'/);
+  assert.equal(r.headers.get("cross-origin-opener-policy"), "same-origin");
+  assert.equal(r.headers.get("x-frame-options"), "DENY");
+});
+
+test("the boot payload and auth header factory are not left on window", { skip }, async () => {
+  const { page } = await open("/probe");
+  try {
+    const p = await probeResults(page);
+    assert.equal(p.bootGlobal.value, "undefined");
+    assert.equal(await page.evaluate(() => typeof window.__NEBULA__), "undefined");
+  } finally { await page.close(); }
+});
+
+test("KNOWN LIMITATION: same-document access (see docs/ISOLATION.md)", { skip }, async () => {
+  const { page } = await open("/probe?mode=global");
+  try {
+    const p = await probeResults(page);
+    // 1. the shell DOM is readable by extension code: shadow DOM isolates CSS and accidents, not malicious code
+    assert.equal(p.shellDomRead.ok && typeof p.shellDomRead.value === "string" && p.shellDomRead.value.length > 0, true);
+    // 2. but an extension cannot get at its own root through the host either (closed)
+    assert.equal(p.ownRootViaHost.value, null);
+    // 3. extension code can add a global stylesheet and restyle the shell
+    assert.equal(p.globalStyle.ok, true);
+    assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector(".nb-nav")).outlineColor), "rgb(9, 9, 9)");
+    // 4. storage is per origin: a token the shell keeps in sessionStorage (bearer-token logins only) and any
+    //    localStorage key are visible to every extension. Cookie sessions (HttpOnly) are not readable.
+    assert.equal(p.sessionToken.value, "dev-admin");
+    assert.equal(p.localStorageWrite.value, "from-evil");
+    // 5. ctx.storage (namespaced per extension) is not implemented yet and must fail closed
+    assert.equal(p.ctxStorage.ok, false);
+  } finally { await page.close(); }
+});

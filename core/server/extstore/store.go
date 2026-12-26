@@ -20,6 +20,7 @@ import (
 
 	"nebula.dev/nebula/core/server/apierr"
 	"nebula.dev/nebula/core/server/audit"
+	"nebula.dev/nebula/core/server/manifest"
 	"nebula.dev/nebula/core/server/pkg"
 	"nebula.dev/nebula/core/server/registry"
 	"nebula.dev/nebula/core/server/sign"
@@ -50,6 +51,9 @@ type Config struct {
 	DefaultAllowUnsigned bool
 	Registries           []*registry.Client // the first one is the default
 	Limits               pkg.Limits
+	// Catalog, when set, is hot-loaded: installs, approvals and rollbacks appear in boot and asset serving at
+	// once, and the active versions found in the database are loaded at startup.
+	Catalog *manifest.Catalog
 }
 
 type Service struct {
@@ -112,7 +116,58 @@ func OpenWithState(cfg Config, st store.Store, al *audit.Log, build func(registr
 		db.Close()
 		return nil, err
 	}
+	if err := s.loadCatalog(context.Background()); err != nil {
+		db.Close()
+		return nil, err
+	}
 	return s, nil
+}
+
+// publish hot-loads one extracted version into the runtime catalog and points the tenant at it. The dir name is
+// "<version>-<digest>", which is the content address used in asset URLs.
+func (s *Service) publish(tn, id, dir string) error {
+	if s.cfg.Catalog == nil {
+		return nil
+	}
+	m, err := manifest.Load(dir)
+	if err != nil {
+		return fmt.Errorf("catalog: %s: %w", dir, err)
+	}
+	if m.ID != id {
+		return fmt.Errorf("catalog: %s holds %s, expected %s", dir, m.ID, id)
+	}
+	if err := s.cfg.Catalog.Put(&manifest.Entry{Manifest: m, Dir: dir, Rev: filepath.Base(dir)}); err != nil {
+		return err
+	}
+	s.cfg.Catalog.Assign(tn, id, filepath.Base(dir))
+	return nil
+}
+
+// loadCatalog restores every tenant's active version into the catalog after a restart. A version whose files
+// are gone is skipped with the tenant left without content (it will not boot) rather than failing startup.
+func (s *Service) loadCatalog(ctx context.Context) error {
+	if s.cfg.Catalog == nil {
+		return nil
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT tenant, ext_id, dir FROM versions WHERE status = 'active'`)
+	if err != nil {
+		return err
+	}
+	type ent struct{ tn, id, dir string }
+	var all []ent
+	for rows.Next() {
+		var e ent
+		if err := rows.Scan(&e.tn, &e.id, &e.dir); err != nil {
+			rows.Close()
+			return err
+		}
+		all = append(all, e)
+	}
+	rows.Close()
+	for _, e := range all {
+		_ = s.publish(e.tn, e.id, e.dir)
+	}
+	return rows.Err()
 }
 
 // ---- API types ----
@@ -592,6 +647,9 @@ func (s *Service) Install(ctx context.Context, id string, req InstallRequest, dr
 			_ = s.st.DeleteExt(ctx, id)
 			return err
 		}
+		if err := s.publish(p.TenantID, id, dir); err != nil {
+			return err
+		}
 		out, err = s.view(ctx, p.TenantID, id)
 		return err
 	}()
@@ -764,6 +822,9 @@ func (s *Service) ApproveUpdate(ctx context.Context, id string, req ApproveReque
 			_ = s.st.PutExt(ctx, old)
 			return err
 		}
+		if err := s.publish(p.TenantID, id, pend.dir); err != nil {
+			return err
+		}
 		out, err = s.view(ctx, p.TenantID, id)
 		return err
 	}()
@@ -825,6 +886,9 @@ func (s *Service) Rollback(ctx context.Context, id string, dry bool) (ExtensionV
 		}
 		if err := tx.Commit(); err != nil {
 			_ = s.st.PutExt(ctx, old)
+			return err
+		}
+		if err := s.publish(p.TenantID, id, prev.dir); err != nil {
 			return err
 		}
 		out, err = s.view(ctx, p.TenantID, id)

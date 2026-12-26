@@ -28,6 +28,8 @@ func init() {
 			Description: "Listen address (host:port).", Validate: validateAddr},
 		config.Key{Name: "server.extensions_dir", Type: config.String, Flag: "extensions", DefaultDoc: "<server.home>/extensions",
 			Description: "Local extension registry directory."},
+		config.Key{Name: "server.shell_dir", Type: config.String, Flag: "shell-dir",
+			Description: "Serve the web shell from this directory instead of the build embedded in the binary. `nebula dev` sets it so a shell change needs no server rebuild."},
 		config.Key{Name: "server.base_path", Type: config.String, Flag: "base-path", Env: "NEBULA_BASE_PATH",
 			Description: "URL prefix the app is served under when a proxy mounts it below the root, for example /nebula."},
 		config.Key{Name: "server.dev", Type: config.Bool, Flag: "dev",

@@ -17,6 +17,9 @@ type Principal struct {
 	// Datasources restricts which data sources the principal may use. nil means unrestricted (subject to scopes);
 	// a non-nil slice, even an empty one, is an allowlist of datasource ids. "*" in the list allows all.
 	Datasources []string `json:"datasources"`
+	// TokenID identifies the credential a request came with (a hash prefix, never the secret). Empty for
+	// requests that were not made with a bearer token. Set by the HTTP layer; used for per-token budgets.
+	TokenID string `json:"-"`
 }
 
 // MayUseDatasource reports whether the datasource allowlist (if any) permits id. Datasource operations must call it.

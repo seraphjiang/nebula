@@ -1,6 +1,7 @@
 package dev
 
 import (
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"html"
@@ -43,6 +44,9 @@ func (u *upstream) drain(max time.Duration) {
 	}
 }
 
+//go:embed client.js
+var clientJS []byte
+
 func NewSwitch(hub *Hub) *Switch { return &Switch{hub: hub} }
 
 // Set points the proxy at a new server port (0 means none) and returns a function that waits for the requests still
@@ -69,9 +73,17 @@ func (s *Switch) Set(port int) (drainOld func(max time.Duration)) {
 func (s *Switch) Port() int { s.mu.RLock(); defer s.mu.RUnlock(); return s.port }
 
 func (s *Switch) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// Tells the shell, without any request, that it is served by `nebula dev` (see the dev feature-detect in shell/app.ts).
+	// Not HttpOnly on purpose: the shell reads it. It carries no data.
+	http.SetCookie(w, &http.Cookie{Name: "nebula-dev", Value: "1", Path: "/", SameSite: http.SameSiteLaxMode})
 	switch {
 	case r.URL.Path == "/__dev/events":
 		s.events(w, r)
+		return
+	case r.URL.Path == "/__dev/client.js":
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = w.Write(clientJS)
 		return
 	case r.URL.Path == "/__dev/status":
 		errs := s.hub.LastErrors()
@@ -85,7 +97,7 @@ func (s *Switch) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			list = append(list, errs[k])
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"serverPort": s.Port(), "ready": s.Port() != 0, "errors": list, "recent": s.hub.Recent()})
+		_ = json.NewEncoder(w).Encode(map[string]any{"dev": true, "serverPort": s.Port(), "ready": s.Port() != 0, "errors": list, "recent": s.hub.Recent()})
 		return
 	case strings.HasPrefix(r.URL.Path, "/__dev/"):
 		http.NotFound(w, r)

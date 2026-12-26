@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	"nebula.dev/nebula/core/server/config"
+	"nebula.dev/nebula/core/server/datasource"
 	"nebula.dev/nebula/core/server/httpapi"
 	"nebula.dev/nebula/core/server/manifest"
 	"nebula.dev/nebula/core/server/wasmhost"
@@ -43,9 +44,21 @@ func init() {
 			if env.DBDir != "" {
 				cache = filepath.Join(env.DBDir, "wasm-cache")
 			}
-			// Datasource and event services plug in here once M4 lands; until then those host operations
-			// answer "unavailable" and the matching permissions are inert.
-			h, err := wasmhost.New(wasmhost.Options{KV: kv, Logger: env.Log, CacheDir: cache})
+			// Datasource queries run as the calling principal through the datasource service (scopes, token
+			// allowlist, tenant, budgets and audit all apply); events go to the in-process bus, tenant scoped.
+			opt := wasmhost.Options{KV: kv, Logger: env.Log, CacheDir: cache}
+			if env.Services != nil {
+				if env.Services.Datasources != nil {
+					opt.Datasources = datasource.HostQuerier{S: env.Services.Datasources}
+				}
+				if env.Services.Events != nil {
+					opt.Events = env.Services.Events
+				}
+			}
+			if env.Ext != nil {
+				opt.Enabled = env.Ext.Enabled
+			}
+			h, err := wasmhost.New(opt)
 			if err != nil {
 				kv.Close()
 				return httpapi.Module{}, nil, err

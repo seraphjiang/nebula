@@ -2,6 +2,8 @@ package httpapi
 
 import (
 	"io/fs"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -52,4 +54,23 @@ func TestShellPlaceholderWithoutBuild(t *testing.T) {
 		t.Errorf("%d %s", r.Status, r.Raw)
 	}
 	e.want(e.do("GET", "/hello", "", nil, "Accept", "text/html"), 404, "not_found")
+}
+
+func TestShellDirServesFromDiskInsteadOfEmbedded(t *testing.T) {
+	withShell(t, fstest.MapFS{"index.html": {Data: []byte("embedded")}})
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "index.html"), []byte(`<meta content="__NEBULA_BASE__">live`), 0o644)
+	os.WriteFile(filepath.Join(dir, "app.js"), []byte("live-app"), 0o644)
+	e := newEnv(t, "/b")
+	e.srv.cfg.ShellDir = dir
+	if r := e.do("GET", "/b/", "", nil); r.Status != 200 || !strings.Contains(string(r.Raw), `content="/b"`) || !strings.HasSuffix(string(r.Raw), "live") {
+		t.Fatalf("index: %d %s", r.Status, r.Raw)
+	}
+	if r := e.do("GET", "/b/_shell/app.js", "", nil); r.Status != 200 || string(r.Raw) != "live-app" {
+		t.Fatalf("asset: %d %s", r.Status, r.Raw)
+	}
+	os.WriteFile(filepath.Join(dir, "app.js"), []byte("rebuilt"), 0o644) // no restart needed
+	if r := e.do("GET", "/b/_shell/app.js", "", nil); string(r.Raw) != "rebuilt" {
+		t.Fatalf("not live: %s", r.Raw)
+	}
 }

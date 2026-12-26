@@ -4,6 +4,7 @@ package apierr
 import (
 	"errors"
 	"net/http"
+	"time"
 )
 
 type Detail struct {
@@ -19,6 +20,8 @@ type Error struct {
 	Details   []Detail `json:"details,omitempty"`
 	RequestID string   `json:"requestId,omitempty"`
 	Status    int      `json:"-"`
+	// RetryAfter, when positive, is sent as the Retry-After header (whole seconds, rounded up).
+	RetryAfter time.Duration `json:"-"`
 }
 
 func (e *Error) Error() string { return e.Code + ": " + e.Message }
@@ -43,6 +46,14 @@ func NotImplemented(op, milestone string) *Error {
 		"operation "+op+" is defined in the API but not implemented yet",
 		"It is planned for milestone "+milestone+" (see docs/PLAN.md).")
 }
+
+// RateLimited is a 429 telling the client when to retry.
+func RateLimited(msg, hint string, retryAfter time.Duration) *Error {
+	e := New(http.StatusTooManyRequests, "rate_limited", msg, hint)
+	e.RetryAfter = retryAfter
+	return e
+}
+
 func Internal() *Error {
 	return New(http.StatusInternalServerError, "internal", "internal error", "Retry; if it persists report the requestId.")
 }
