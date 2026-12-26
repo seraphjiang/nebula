@@ -168,3 +168,7 @@ The spec is skipped unless `NEBULA_SHOTS` is set. The sign-in and setup pages ar
 | Whole shell (all files, includes the 7.9 KB `shell.css`) | 44 KB limit | 61.7 KB | 66 KB |
 
 The growth buys two themes, about 45 components and a real chrome; the biggest single cost is the stylesheet, embedded once as text for shadow roots and once as `shell.css` for the light DOM.
+
+## Data pages (X21.4)
+
+`@nebula/ui/data` holds the shared data-page parts: `DataToolbar`, `RangePicker` (presets plus a custom range), `Segmented`, `ChartPanel`, `Workbench` (split layout, resizable sidebar), `ErrorState` (retry), `Chips`, `KeyHint`. Tokens only, both themes, usable at 390 px. Budget: `dist/data.js` 10 KB gzip. Tabs have a `pill` variant for Settings.

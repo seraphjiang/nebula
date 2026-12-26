@@ -60,18 +60,39 @@ Foundation slice (X21.2 and X21.3). `docs/ux/after/` has 1440 light, 1440 dark a
 | # | Status |
 |---|---|
 | 1 Home | done (Home v2) |
-| 2 First result path | partly: checklist and empty-state actions; starter queries are X21.4 |
+| 2 First result path | done (starter chips in Explorer, Metrics and Traces) |
 | 3 Palette | done (palette v2, `@nebula/ui/palette`) |
 | 4 Typography | done (bundled Inter, five-step scale) |
 | 5 Navigation | done (neutral resting, current bar; root cause was an unlayered `a {}` rule) |
-| 6 Form controls | partly: flat inputs; extension toolbars (Traces, Metrics) are X21.4 |
+| 6 Form controls | done (data toolbar in Explorer, Metrics, Traces) |
 | 7 Destructive actions | done in Admin; apply the `nb-btn-quiet-danger` class elsewhere |
 | 8 Tables | partly: uppercase headers, 13 px text, compact density; status pills unchanged |
-| 9 Charts framing | X21.4 |
-| 10 Empty and error states | partly: new empty composition, Home actions; retry component pending |
+| 9 Charts framing | done (`ChartPanel`) |
+| 10 Empty and error states | done (`ErrorState` with retry, empty states with actions) |
 | 11 Density | done (default, compact, comfortable; menu and `density.set`) |
 | 12 Top bar | partly: search field restyled; workspace and user menu pending |
 | 13 Agent panel | pending |
 | 14 Motion | done for pages, menus, palette, progress; reduced motion honoured |
-| 15 Mobile | partly: Home and chrome verified at 390 with overflow and layout-shift tests |
+| 15 Mobile | partly: Home, chrome and the data pages verified at 390 with overflow tests |
 | 16 Icons | pending (distinct glyphs for Metrics and Dashboards) |
+
+## Data experiences (X21.4)
+
+`docs/ux/after2/` has 1440 light, 1440 dark and 390 light for Explorer, Metrics, Traces, trace detail, Settings, Admin and sign-in. Regenerate with `node scripts/ux-shots.mjs <dir>`. The shared pieces live in `@nebula/ui/data` (data toolbar, segmented range picker with presets and a custom range, chart panel, split workbench with a resizable sidebar, error state with retry, chips, key hints).
+
+| Screen | Before | After | What changed |
+|---|---|---|---|
+| Explorer | ![](ux/after/explorer-light-1440.webp) | ![](ux/after2/explorer-results-light-1440.webp) | One toolbar row, fields and saved queries beside the results, wide histogram with gridlines, starter chips, Ctrl/Cmd+Enter |
+| Explorer, dark | ![](ux/after/explorer-dark-1440.webp) | ![](ux/after2/explorer-results-dark-1440.webp) | Same in dark |
+| Explorer, 390 px | ![](ux/after/explorer-light-390.webp) | ![](ux/after2/explorer-results-light-390.webp) | Sidebar stacks under the results, no horizontal overflow |
+| Metrics | ![](ux/after/metrics-light-1440.webp) | ![](ux/after2/metrics-results-light-1440.webp) | Toolbar in two rows, chart panel with unit, reset zoom and service links to Traces |
+| Traces | ![](ux/after/traces-light-1440.webp) | ![](ux/after2/traces-results-light-1440.webp) | Filter staircase replaced by a toolbar plus a filter grid, quick filters, Metrics pivots |
+| Trace detail | n/a | ![](ux/after2/trace-detail-light-1440.webp) | Header with services, pivots to Metrics |
+| Settings | n/a | ![](ux/after2/settings-light-1440.webp) | Pill tabs |
+| Admin, Extensions | ![](ux/after/admin-installed-light-1440.webp) | ![](ux/after2/admin-installed-light-1440.webp) | Filter bar with counts, quiet signed state |
+| Admin, Store | n/a | ![](ux/after2/admin-store-light-1440.webp) | One search row |
+| Sign-in | ![](ux/after/signin-light-1440.webp) | ![](ux/after2/signin-light-1440.webp) | Larger card, focus on Username |
+
+Links between the pages: a trace id opens Trace, a service opens Metrics (and back to Traces). Pivots made inside the app run once (a one-shot mark in sessionStorage, `extensions/_shared/src/links.ts`); a pasted link only fills the form.
+
+Not done: restoring the last query, a password reveal on sign-in. Dashboards and Search still use the older shared `TimeRangePicker`.
