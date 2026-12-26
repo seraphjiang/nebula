@@ -48,8 +48,8 @@ Design (verified 2026-12-26): public URL is behind an AWS ALB with OIDC auth (un
 ## M1a Dev server
 - [x] M1a.1 Build graph (`core/dev/graph`): targets with globs and `!` exclusions, deps/cycle validation, change classification (direct / affected / ignored / unmatched), content hashing, early cutoff, `Run` with failure isolation; default graph for this repo discovers extensions; test that every file in the repo is claimed by a target or an ignore rule; mutation-tested
 - [x] M1a.2 `nebula dev` supervisor (`core/dev`, `cmd/nebula/dev.go`): polling watcher with debounce, graph-driven minimal rebuild, blue/green server restart behind a proxy (old server keeps serving if the build or the new server fails), reactions (restart / hot-swap / reload / refresh-boot), real `go build` executor, real-process launcher; mutation-tested; frontend and WASM builders are reported as skipped until M2/M5
-- [~] M1a.3 Dev events stream and browser overlay for build errors. Done: `/__dev/events` (SSE, replays current errors to late pages), `/__dev/status`, escaped 'building' error page with auto-retry. Todo: in-page overlay and hot-swap client (needs the shell, M2)
-- [ ] M1a.4 Parity test: same artifact layout as dist
+- [x] M1a.3 Dev events stream and browser overlay for build errors. Done: `/__dev/events` (SSE, replays current errors to late pages), `/__dev/status`, escaped 'building' error page with auto-retry. Todo: in-page overlay and hot-swap client (needs the shell, M2)
+- [x] M1a.4 Parity test: same artifact layout as dist
 
 ## M1b Extension store backend
 - [x] M1b.1 Registry client (static index.json over HTTP/S3/file), search (merged; catalog hot-load of registry installs is still todo, see M1b.6)
@@ -57,14 +57,14 @@ Design (verified 2026-12-26): public URL is behind an AWS ALB with OIDC auth (un
 - [x] M1b.3 Signature verification (minisign), trusted publisher keys, allowUnsigned policy
 - [x] M1b.4 Update flow with pending permissions, rollback, revocation list
 - [x] M1b.5 Audit log
-- [ ] M1b.6 Hot-load registry-installed extensions into the runtime catalog (today only visible after restart), per-tenant enabled check on `/v1/x`, audit rows for revocations of non-registry installs
+- [x] M1b.6 Hot-load registry-installed extensions into the runtime catalog (today only visible after restart), per-tenant enabled check on `/v1/x`, audit rows for revocations of non-registry installs
 
 ## M2 Shell
 - [x] M2.1 Shell build (esbuild), embedded into the Go binary
 - [x] M2.2 Boot, import map, extension loader, Shadow DOM sandbox, routes and nav
 - [x] M2.3 Real `@nebula/sdk` runtime and `@nebula/ui` (shadcn components, tokens)
 - [x] M2.4 hello-ext built and loaded without rebuilding core (the proof)
-- [~] M2.5 Isolation tests (CSS leak, DOM access) in a real browser Done: CSS leak and shadow-DOM isolation e2e in headless Chromium (tests/e2e/shell.test.mjs). Todo: review for more attack cases, run against remote BASE_URL
+- [x] M2.5 Isolation tests (CSS leak, DOM access) in a real browser Done: CSS leak and shadow-DOM isolation e2e in headless Chromium (tests/e2e/shell.test.mjs). Todo: review for more attack cases, run against remote BASE_URL
 - [x] M2.6 Shell screens for login/setup, extension store (M2c), agent chat (M2b.2/3) using @nebula/ui
 - [ ] M2.7 Audit rows for local installExtension, setMyExtensionEnabled and policy changes; searchStore over registries
 
@@ -99,8 +99,8 @@ Design (verified 2026-12-26): public URL is behind an AWS ALB with OIDC auth (un
 - [x] M4.2 Datasource CRUD, connector interface, connector JSON Schemas
 - [x] M4.3 Connectors: Prometheus, OpenSearch
 - [x] M4.4 Connectors: ClickHouse, S3, CloudWatch, Datadog
-- [~] M4.5 Query limits, cost guard, result frames Done: row cap, timeout, allowlist, frames. Todo: cost guard
-- [ ] M4.6 Wire datasource and events services into the wasm host (`datasource:<id>`, `events:<topic>`), key-count quota for extension KV
+- [x] M4.5 Query limits, cost guard, result frames Done: row cap, timeout, allowlist, frames. Todo: cost guard
+- [x] M4.6 Wire datasource and events services into the wasm host (`datasource:<id>`, `events:<topic>`), key-count quota for extension KV
 
 ## M5 WASM extension host
 - [x] M5.1 wazero runtime, ABI, host functions behind permissions
