@@ -4,7 +4,7 @@ info:
   version: 0.1.0
   description: >
     Public runtime API. This file is the source of truth for REST. Every operation with `x-nebula-mcp`
-    is also exposed as an MCP tool with the same input and output schema. Errors are always `Error`.
+    is also exposed as an MCP tool with the same input and output schema. Errors are always `Error`. Each operation needs one scope: `x-nebula-scope`, default `read` for GET and `write` otherwise; `admin` implies all scopes.
     Writes accept `Idempotency-Key` and `?dryRun=true`. Lists use cursor pagination.
 servers:
   - url: /
@@ -47,6 +47,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     post:
       operationId: installExtension
+      x-nebula-scope: admin
       tags: [extensions]
       summary: Install an extension version (admin)
       x-nebula-mcp: { readOnly: false, requiresApproval: true }
@@ -70,6 +71,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     patch:
       operationId: updateExtensionPolicy
+      x-nebula-scope: admin
       tags: [extensions]
       summary: Approve, set policy, pin version, grant permissions (admin)
       x-nebula-mcp: { readOnly: false, requiresApproval: true }
@@ -82,6 +84,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     delete:
       operationId: uninstallExtension
+      x-nebula-scope: admin
       tags: [extensions]
       x-nebula-mcp: { readOnly: false, requiresApproval: true }
       responses:
@@ -91,6 +94,7 @@ paths:
     parameters: [ { $ref: "#/components/parameters/ExtensionId" } ]
     put:
       operationId: setMyExtensionEnabled
+      x-nebula-scope: read
       tags: [extensions]
       summary: Enable or disable an approved extension for the current user
       requestBody:
@@ -124,6 +128,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     post:
       operationId: createDatasource
+      x-nebula-scope: admin
       tags: [datasources]
       x-nebula-mcp: { readOnly: false, requiresApproval: true }
       parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
@@ -144,6 +149,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     delete:
       operationId: deleteDatasource
+      x-nebula-scope: admin
       tags: [datasources]
       x-nebula-mcp: { readOnly: false, requiresApproval: true }
       responses:
@@ -152,6 +158,7 @@ paths:
   /v1/datasources/{id}/test:
     post:
       operationId: testDatasource
+      x-nebula-scope: query
       tags: [datasources]
       parameters: [ { name: id, in: path, required: true, schema: { type: string } } ]
       x-nebula-mcp: { readOnly: true }
@@ -171,6 +178,7 @@ paths:
   /v1/datasources/{id}/query:
     post:
       operationId: queryDatasource
+      x-nebula-scope: query
       tags: [query]
       summary: Run a query. Always read-only and cost-limited.
       x-nebula-mcp: { readOnly: true }
@@ -184,6 +192,7 @@ paths:
   /v1/agent/sessions:
     post:
       operationId: createAgentSession
+      x-nebula-scope: agent
       tags: [agent]
       requestBody:
         content: { application/json: { schema: { type: object, properties: { context: { type: object, additionalProperties: true } } } } }
@@ -193,6 +202,7 @@ paths:
   /v1/agent/sessions/{id}/messages:
     post:
       operationId: sendAgentMessage
+      x-nebula-scope: agent
       tags: [agent]
       summary: Send a message. The response is a server-sent event stream of AgentEvent.
       parameters: [ { name: id, in: path, required: true, schema: { type: string } } ]
@@ -205,6 +215,7 @@ paths:
   /v1/agent/sessions/{id}/approvals/{approvalId}:
     post:
       operationId: resolveApproval
+      x-nebula-scope: agent
       tags: [agent]
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
@@ -218,6 +229,7 @@ paths:
   /v1/tokens:
     post:
       operationId: createToken
+      x-nebula-scope: read
       tags: [auth]
       summary: Create a scoped, short-lived token for an agent or script
       requestBody:

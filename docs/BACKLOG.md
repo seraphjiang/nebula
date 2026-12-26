@@ -1,0 +1,117 @@
+# Nebula backlog
+
+Single source of truth for remaining work. The heartbeat (see bottom) reads this file, picks the first unchecked task in priority order and continues. Update it in the same commit as the work.
+
+Legend: `[x]` done, `[~]` in progress, `[ ]` todo, `[!]` blocked (reason on the line).
+
+## Working rules
+1. Tests first or alongside. `npm test` (contract and Go) must be green before every commit.
+2. One task per commit where possible. Commit message names the task id.
+3. New work discovered while doing a task goes into this file at once, with an id.
+4. Public contracts (`api/openapi.yaml`, `schema/`, `packages/sdk`) change first, then code is generated or written against them.
+5. Questions for the user go to "Needs user" and do not block: pick a documented default and continue.
+
+## M0 Scaffold and contracts
+- [x] M0.1 Repo, plan, requirements, interfaces, dev/test design
+- [x] M0.2 Manifest schema, OpenAPI v1 draft, SDK types, contract tests
+
+## M1 Go server
+- [x] M1.1 Go installed, module, openapi and schema embedded
+- [x] M1.2 apierr, tenant context, tenant-scoped memory store, manifest loader and catalog
+- [ ] M1.3 spec package: parse OpenAPI into operations, inline `$ref`s, derive MCP input schemas
+- [ ] M1.4 extensions service: install, policy, per-user enable, store search, boot payload
+- [ ] M1.5 httpapi: routes generated from the spec, auth (bearer tokens), scope checks, request validation, error shape, dryRun, idempotency
+- [ ] M1.6 MCP server at `/mcp` generated from `x-nebula` ops (JSON-RPC: initialize, tools/list, tools/call), approval gate
+- [ ] M1.7 Discovery: `/openapi.json`, `/llms.txt`, extension asset serving (`/ext/...`), placeholder shell page
+- [ ] M1.8 `cmd/nebula` (serve, flags, token file, dev tokens), base path support
+- [ ] M1.9 Tests: spec/handler coverage, lifecycle, tenant isolation, MCP parity with REST, path traversal; add `go test` to `npm test`
+- [ ] M1.10 SQLite store (tenant-scoped) behind the same interface; migrations
+
+## HOST Test site under host-app (user request)
+Design (verified 2026-12-26): public URL is behind an AWS ALB with OIDC auth (unauthenticated requests get 302 to the IdP). The ALB adds `x-amzn-oidc-identity` / `x-amzn-oidc-data` to authenticated requests. host-app (port 8200, no MM_TOKEN, not in git) has no auth of its own. Plan: add a proxy route in host-app that only forwards requests carrying `x-amzn-oidc-identity`, adds a shared secret + `X-Forwarded-User`, and sends them to nebula on 127.0.0.1:8210. Nebula in proxy-auth mode trusts only requests with the right secret. Assumption to flag to the user: port 8200 is reachable only from the ALB (security group not verifiable from here), and the ALB listener rule must route `/host-app/nebula/*` to this host.
+- [ ] H1 Trusted-proxy auth mode in nebula (loopback only, shared secret header, identity from gateway header, `NEBULA_ADMINS` allowlist; everyone admin only if unset, with a loud warning)
+- [ ] H2 Base path `/host-app/nebula` (accept with or without prefix; generated URLs include it)
+- [ ] H3 Reverse-proxy route inside host-app that forwards `/host-app/nebula/*` to nebula on loopback (streaming, SSE-safe)
+- [ ] H4 systemd unit for nebula, install, start, verify through localhost and (unauthenticated) public URL
+- [ ] H6 GATE before M4/M5: restrict admin to an allowlist and switch the hosted site to real login (M3); no vault or WASM upload on the open test tenant
+- [ ] H5 Document how to deploy and how auth is handled upstream
+
+## M1a Dev server
+- [ ] M1a.1 Build graph model: targets, inputs, outputs, content hashing
+- [ ] M1a.2 `nebula dev` supervisor: watch, classify change, rebuild minimal set, restart or hot-swap
+- [ ] M1a.3 Dev events stream and browser overlay for build errors
+- [ ] M1a.4 Parity test: same artifact layout as dist
+
+## M1b Extension store backend
+- [ ] M1b.1 Registry client (static index.json over HTTP/S3/file), search
+- [ ] M1b.2 Package format `.nebulaext`, hashes, pack and verify commands
+- [ ] M1b.3 Signature verification (minisign), trusted publisher keys, allowUnsigned policy
+- [ ] M1b.4 Update flow with pending permissions, rollback, revocation list
+- [ ] M1b.5 Audit log
+
+## M2 Shell
+- [ ] M2.1 Shell build (esbuild), embedded into the Go binary
+- [ ] M2.2 Boot, import map, extension loader, Shadow DOM sandbox, routes and nav
+- [ ] M2.3 Real `@nebula/sdk` runtime and `@nebula/ui` (shadcn components, tokens)
+- [ ] M2.4 hello-ext built and loaded without rebuilding core (the proof)
+- [ ] M2.5 Isolation tests (CSS leak, DOM access) in a real browser
+
+## M2c Store UI
+- [ ] M2c.1 Admin: browse, install, review permissions, approve, policy, uninstall
+- [ ] M2c.2 User: approved list, enable and disable
+
+## M2d Test harness
+- [ ] M2d.1 Playwright config, headless, `BASE_URL` for local or remote, install browsers
+- [ ] M2d.2 Auth fixtures per role and tenant, test-login endpoint behind `NEBULA_TEST_MODE`
+- [ ] M2d.3 Mock OIDC provider
+- [ ] M2d.4 Accessibility and visual checks, console-error gate
+- [ ] M2d.5 OpenTelemetry in server and browser, devtools extension, trace links in test failures
+
+## M2b Agent experience
+- [ ] M2b.1 Agent gateway: sessions, SSE event stream, model provider interface, scripted fake provider
+- [ ] M2b.2 Shell agent panel, command palette, view context, frontend actions
+- [ ] M2b.3 Generative UI catalog, approvals with diff
+- [ ] M2b.4 Provider adapters (Anthropic, OpenAI-compatible), keys from the vault
+
+## M3 Identity
+- [ ] M3.1 Local login, sessions, password hashing
+- [ ] M3.2 OIDC / OAuth login, OAuth 2.1 authorization server for MCP clients
+- [ ] M3.3 Orgs, roles, RBAC, per-datasource grants
+- [ ] M3.4 Scoped tokens (`createToken`), Postgres RLS store, tenant isolation tests in pooled mode
+
+## M4 Vault and data sources
+- [ ] M4.1 Credential vault, envelope encryption, KMS interface
+- [ ] M4.2 Datasource CRUD, connector interface, connector JSON Schemas
+- [ ] M4.3 Connectors: Prometheus, OpenSearch
+- [ ] M4.4 Connectors: ClickHouse, S3, CloudWatch, Datadog
+- [ ] M4.5 Query limits, cost guard, result frames
+
+## M5 WASM extension host
+- [ ] M5.1 wazero runtime, ABI, host functions behind permissions
+- [ ] M5.2 Memory and time limits, per-tenant instances
+- [ ] M5.3 Server-side route mounting at `/x/<id>/...`, sample wasm extension, sandbox escape tests
+
+## M6 Agents, MCP and integrations
+- [ ] M6.1 Agent and MCP server configuration
+- [ ] M6.2 Permissioned MCP client proxy with audit
+- [ ] M6.3 Outbound OAuth integrations and webhooks
+
+## M7 Sample extensions
+- [ ] M7.1 Search
+- [ ] M7.2 Explore
+- [ ] M7.3 Dashboards (+ OSD saved-object import decision)
+
+## Cross-cutting
+- [ ] X1 CI config, Docker image, release build with embedded shell
+- [ ] X2 Performance budgets (build time, bundle size, boot time)
+- [ ] X3 Silo deployment recipe for AWS (Terraform/CDK sketch), control plane stub
+- [ ] X4 Docs: getting started, extension author guide, API guide
+- [ ] X5 `nebula ext` CLI (new, dev, build, validate, pack, sign, publish)
+
+## Needs user (non-blocking, defaults in use)
+- Name "Nebula": trademark / collision check. Default: keep.
+- WASM guest language: the host ABI is language-neutral. Default: document TinyGo and Rust templates.
+- OSD saved-object import vs new dashboard format. Default: new format first, importer later.
+
+## Heartbeat
+A recurring heartbeat re-reads this file, runs the tests, continues with the next unfinished task and updates the status here. It is session-scoped and expires after 30 days.

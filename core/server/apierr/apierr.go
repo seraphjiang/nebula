@@ -1,0 +1,57 @@
+// Package apierr is the single error shape of the public API (see components/schemas/Error).
+package apierr
+
+import (
+	"errors"
+	"net/http"
+)
+
+type Detail struct {
+	Path  string `json:"path,omitempty"`
+	Issue string `json:"issue"`
+}
+
+// Error is returned by every operation. Code is stable and machine-readable; Hint says how to fix it.
+type Error struct {
+	Code      string   `json:"code"`
+	Message   string   `json:"message"`
+	Hint      string   `json:"hint,omitempty"`
+	Details   []Detail `json:"details,omitempty"`
+	RequestID string   `json:"requestId,omitempty"`
+	Status    int      `json:"-"`
+}
+
+func (e *Error) Error() string { return e.Code + ": " + e.Message }
+
+func New(status int, code, msg, hint string) *Error {
+	return &Error{Status: status, Code: code, Message: msg, Hint: hint}
+}
+
+func Unauthorized(msg string) *Error {
+	return New(http.StatusUnauthorized, "unauthenticated", msg, "Send 'Authorization: Bearer <token>'.")
+}
+func Forbidden(code, msg, hint string) *Error { return New(http.StatusForbidden, code, msg, hint) }
+func NotFound(msg, hint string) *Error        { return New(http.StatusNotFound, "not_found", msg, hint) }
+func Conflict(code, msg, hint string) *Error  { return New(http.StatusConflict, code, msg, hint) }
+func Validation(msg, hint string, d ...Detail) *Error {
+	e := New(http.StatusUnprocessableEntity, "validation_failed", msg, hint)
+	e.Details = d
+	return e
+}
+func NotImplemented(op, milestone string) *Error {
+	return New(http.StatusNotImplemented, "not_implemented",
+		"operation "+op+" is defined in the API but not implemented yet",
+		"It is planned for milestone "+milestone+" (see docs/PLAN.md).")
+}
+func Internal() *Error {
+	return New(http.StatusInternalServerError, "internal", "internal error", "Retry; if it persists report the requestId.")
+}
+
+// From converts any error into an *Error. Unknown errors become opaque internal errors.
+func From(err error) *Error {
+	var e *Error
+	if errors.As(err, &e) {
+		return e
+	}
+	return Internal()
+}
