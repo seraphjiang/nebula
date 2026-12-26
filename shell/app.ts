@@ -1,5 +1,6 @@
 // The Nebula shell: nav, router and Shadow DOM sandbox for extension routes.
 import { createHostContext, matchRoute, newBus, newRegistry, type HostContext } from "../packages/sdk/src/host";
+import { ICONS, iconEl } from "../packages/ui/src/icons";
 import { installViews } from "./views/install";
 import type { Disposable, ExtensionModule, MountProps, ThemeApi } from "@nebula/sdk";
 
@@ -15,12 +16,16 @@ const G = (window as unknown as { __NEBULA__: { base: string; boot: Boot; header
 const base = G.base, boot = G.boot;
 const root = document.getElementById("nb-root")!;
 
-// ---- theme ----
+// ---- theme: "system" (follow the OS), "light" or "dark"; the choice persists in localStorage ----
+type Pref = "system" | "light" | "dark";
 const mq = matchMedia("(prefers-color-scheme: dark)");
 const themeSubs = new Set<(m: "light" | "dark") => void>();
-const mode = (): "light" | "dark" => (mq.matches ? "dark" : "light");
+const readPref = (): Pref => { try { const v = localStorage.getItem("nebula.theme"); return v === "light" || v === "dark" ? v : "system"; } catch { return "system"; } };
+let pref = readPref();
+const mode = (): "light" | "dark" => (pref === "system" ? (mq.matches ? "dark" : "light") : pref);
 const applyTheme = () => { document.documentElement.dataset.theme = mode(); themeSubs.forEach((f) => f(mode())); };
-mq.addEventListener("change", applyTheme);
+const setPref = (p: Pref) => { pref = p; try { if (p === "system") localStorage.removeItem("nebula.theme"); else localStorage.setItem("nebula.theme", p); } catch { /* storage blocked */ } applyTheme(); };
+mq.addEventListener("change", () => { if (pref === "system") applyTheme(); });
 applyTheme();
 const theme: ThemeApi = {
   get mode() { return mode(); },
@@ -34,26 +39,137 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: 
   if (text !== undefined) e.textContent = text;
   return e;
 };
+const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+const iconButton = (icon: string, label: string, cls = "nb-iconbtn") => {
+  const b = el("button", cls);
+  b.type = "button";
+  b.setAttribute("aria-label", label);
+  b.append(iconEl(icon, 18));
+  return b;
+};
 root.textContent = "";
-const shellEl = el("div", "nb-shell");
-const nav = el("nav", "nb-nav");
+const app = el("div", "nb-app");
+const skip = el("a", "nb-skip", "Skip to content");
+skip.href = "#nb-main";
+skip.addEventListener("click", (ev) => { ev.preventDefault(); main.focus(); });
+const nav = el("nav", "nb-sidebar nb-nav");
+nav.id = "nb-nav";
 nav.setAttribute("aria-label", "Main");
-nav.append(el("h1", undefined, "Nebula"));
+const brand = el("h1", "nb-brand");
+const mark = el("span", "nb-brand-mark");
+mark.append(iconEl("sparkles", 15));
+brand.append(mark, document.createTextNode("Nebula"));
+const tenantBox = el("div", "nb-tenant");
+tenantBox.title = "Workspace";
+tenantBox.append(el("span", undefined, "Workspace"), el("strong", undefined, boot.tenant.id));
 const navList = el("div");
-nav.append(navList);
+nav.append(brand, tenantBox, navList);
+const scrim = el("div", "nb-scrim");
 const main = el("main", "nb-main");
+main.id = "nb-main";
+main.tabIndex = -1;
+main.style.outline = "none";
+
+// top bar: nav toggle (narrow screens), breadcrumb, command palette hint, agent toggle, theme menu
+const topbar = el("header", "nb-topbar");
+const navToggle = iconButton("menu", "Open navigation", "nb-iconbtn nb-navtoggle");
+navToggle.setAttribute("aria-controls", "nb-nav");
+navToggle.setAttribute("aria-expanded", "false");
+const crumbs = el("nav", "nb-crumbs");
+crumbs.setAttribute("aria-label", "Breadcrumb");
+const grow = el("div", "nb-topbar-grow");
+const palette = el("button", "nb-search-hint");
+palette.type = "button";
+palette.hidden = true; // shown once the agent chunk (which owns the palette) has loaded
+const hintText = el("span", "nb-grow", "Search or run a command");
+const kbd = el("kbd", "nb-kbd", isMac ? "⌘K" : "Ctrl K");
+palette.append(iconEl("search", 15), hintText, kbd);
+const agentBtn = iconButton("sparkles", "Open agent panel");
+agentBtn.hidden = true;
+agentBtn.setAttribute("aria-pressed", "false");
+const themeWrap = el("div", "nb-menu-wrap");
+const themeBtn = iconButton("sun", "Theme");
+themeBtn.setAttribute("aria-haspopup", "menu");
+themeBtn.setAttribute("aria-expanded", "false");
+themeWrap.append(themeBtn);
+topbar.append(navToggle, crumbs, grow, palette, agentBtn, themeWrap);
+
+const appMain = el("div", "nb-app-main");
+appMain.append(topbar, main);
 const toasts = el("div", "nb-toasts");
-shellEl.append(nav, main);
-root.append(shellEl, toasts);
+toasts.setAttribute("role", "region");
+toasts.setAttribute("aria-label", "Notifications");
+app.append(nav, scrim, appMain);
+root.append(skip, app, toasts);
+
+const setNavOpen = (open: boolean) => {
+  if (open) app.setAttribute("data-nav-open", "true"); else app.removeAttribute("data-nav-open");
+  navToggle.setAttribute("aria-expanded", String(open));
+};
+navToggle.addEventListener("click", () => setNavOpen(!app.hasAttribute("data-nav-open")));
+scrim.addEventListener("click", () => setNavOpen(false));
+addEventListener("keydown", (ev) => { if (ev.key === "Escape" && app.hasAttribute("data-nav-open")) { setNavOpen(false); navToggle.focus(); } });
+
+// theme menu
+const THEMES: { id: Pref; label: string; icon: string }[] = [{ id: "system", label: "System", icon: "monitor" }, { id: "light", label: "Light", icon: "sun" }, { id: "dark", label: "Dark", icon: "moon" }];
+let themeMenu: HTMLElement | null = null;
+const syncThemeBtn = () => {
+  themeBtn.setAttribute("aria-label", `Theme: ${THEMES.find((t) => t.id === pref)!.label}`);
+  themeBtn.replaceChildren(iconEl(mode() === "dark" ? "moon" : "sun", 18));
+};
+const closeThemeMenu = (focus = false) => {
+  themeMenu?.remove(); themeMenu = null;
+  themeBtn.setAttribute("aria-expanded", "false");
+  if (focus) themeBtn.focus();
+};
+themeBtn.addEventListener("click", () => {
+  if (themeMenu) { closeThemeMenu(); return; }
+  const m = el("div", "nb-menu");
+  m.setAttribute("role", "menu");
+  m.setAttribute("aria-label", "Theme");
+  for (const t of THEMES) {
+    const it = el("button", "nb-menu-item");
+    it.type = "button";
+    it.setAttribute("role", "menuitemradio");
+    it.setAttribute("aria-checked", String(pref === t.id));
+    it.append(iconEl(t.icon, 15), el("span", undefined, t.label));
+    it.addEventListener("click", () => { setPref(t.id); closeThemeMenu(true); });
+    m.append(it);
+  }
+  m.addEventListener("keydown", (ev) => {
+    const items = [...m.querySelectorAll<HTMLElement>("button")];
+    const i = items.indexOf(document.activeElement as HTMLElement);
+    if (ev.key === "Escape") { ev.preventDefault(); closeThemeMenu(true); }
+    else if (ev.key === "ArrowDown") { ev.preventDefault(); items[(i + 1) % items.length].focus(); }
+    else if (ev.key === "ArrowUp") { ev.preventDefault(); items[(i - 1 + items.length) % items.length].focus(); }
+  });
+  themeWrap.append(m);
+  themeMenu = m;
+  themeBtn.setAttribute("aria-expanded", "true");
+  (m.querySelector<HTMLElement>('[aria-checked="true"]') ?? (m.firstElementChild as HTMLElement)).focus();
+});
+document.addEventListener("pointerdown", (ev) => { if (themeMenu && !themeWrap.contains(ev.target as Node)) closeThemeMenu(); });
+themeSubs.add(syncThemeBtn);
+syncThemeBtn();
 
 const notify = (m: { level: string; title: string; body?: string }) => {
-  const t = el("div", "nb-toast", m.title + (m.body ? ": " + m.body : ""));
+  const t = el("div", "nb-toast");
   t.dataset.level = m.level;
+  t.setAttribute("role", m.level === "error" ? "alert" : "status");
+  const body = el("div", "nb-toast-body");
+  body.append(el("div", "nb-toast-title", m.title));
+  if (m.body) body.append(el("div", "nb-hint", m.body));
+  const close = iconButton("x", "Dismiss");
+  close.style.cssText = "width:24px;height:24px";
+  close.firstElementChild!.setAttribute("width", "14");
+  close.addEventListener("click", () => t.remove());
+  t.append(iconEl(m.level === "error" ? "alert-circle" : m.level === "success" ? "check-circle" : m.level === "warning" ? "alert-triangle" : "info", 18), body, close);
   toasts.append(t);
-  setTimeout(() => t.remove(), 5000);
+  setTimeout(() => t.remove(), 6000);
 };
 
 // ---- registry, routing ----
+const SHELL_EXT = "nebula.shell";
 const bus = newBus();
 const registry = newRegistry(() => { renderNav(); route(); });
 const currentPath = () => {
@@ -67,43 +183,100 @@ const navigate = (path: string, opts?: { replace?: boolean }) => {
 };
 addEventListener("popstate", () => route());
 
-const manifestNav: { id: string; title: string; route: string; order?: number; ext: string }[] = [];
+interface NavEntry { id: string; title: string; route: string; order?: number; ext: string; icon?: string; section?: string }
+const manifestNav: NavEntry[] = [];
 for (const e of boot.extensions) for (const n of e.manifest?.contributes?.nav ?? []) manifestNav.push({ ...n, ext: e.id });
+
+const allNav = (): NavEntry[] => {
+  const seen = new Set<string>();
+  return [...manifestNav.map((n) => ({ ...n })), ...[...registry.nav.values()].map((n) => ({ id: n.id, title: n.title, route: n.route, order: n.order, ext: n.extensionId, icon: n.icon, section: n.section }))]
+    .filter((n) => (seen.has(n.ext + ":" + n.id) ? false : (seen.add(n.ext + ":" + n.id), true)))
+    .sort((a, b) => (a.order ?? 100) - (b.order ?? 100) || a.title.localeCompare(b.title));
+};
+const sectionOf = (n: NavEntry) => n.section ?? (n.ext === SHELL_EXT ? (n.route.startsWith("/admin") ? "Administration" : "Account") : "Apps");
+const iconOf = (n: NavEntry) => (n.icon && n.icon in ICONS ? n.icon : n.route.startsWith("/admin") ? "shield" : n.route.startsWith("/me") ? "puzzle" : "layers");
+const isHere = (route: string, path: string) => path === route || (route !== "/" && path.startsWith(route + "/"));
+const navLink = (title: string, route: string, icon: string, ext?: string) => {
+  const a = el("a", "nb-nav-item");
+  a.append(iconEl(icon, 17), el("span", undefined, title));
+  a.href = base + route;
+  if (ext) a.dataset.ext = ext;
+  if (isHere(route, currentPath())) a.setAttribute("aria-current", "page");
+  a.addEventListener("click", (ev) => {
+    if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.button !== 0) return;
+    ev.preventDefault();
+    setNavOpen(false);
+    navigate(route);
+  });
+  return a;
+};
 
 function renderNav() {
   navList.textContent = "";
-  const seen = new Set<string>();
-  const items = [...manifestNav.map((n) => ({ ...n })), ...[...registry.nav.values()].map((n) => ({ id: n.id, title: n.title, route: n.route, order: n.order, ext: n.extensionId }))]
-    .filter((n) => (seen.has(n.ext + ":" + n.id) ? false : (seen.add(n.ext + ":" + n.id), true)))
-    .sort((a, b) => (a.order ?? 100) - (b.order ?? 100) || a.title.localeCompare(b.title));
-  for (const n of items) {
-    const a = el("a", undefined, n.title);
-    a.href = base + n.route;
-    a.dataset.ext = n.ext;
-    if (currentPath() === n.route) a.setAttribute("aria-current", "page");
-    a.addEventListener("click", (ev) => {
-      if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.button !== 0) return;
-      ev.preventDefault();
-      navigate(n.route);
-    });
-    navList.append(a);
+  const items = allNav();
+  const home = el("div", "nb-nav-list");
+  home.append(navLink("Home", "/", "home"));
+  navList.append(home);
+  const sections = new Map<string, NavEntry[]>();
+  for (const n of items) { const k = sectionOf(n); (sections.get(k) ?? sections.set(k, []).get(k)!).push(n); }
+  for (const [label, list] of sections) {
+    const g = el("div");
+    const h = el("div", "nb-nav-label", label);
+    h.setAttribute("aria-hidden", "true");
+    const l = el("div", "nb-nav-list");
+    for (const n of list) l.append(navLink(n.title, n.route, iconOf(n), n.ext));
+    g.append(h, l);
+    navList.append(g);
   }
+  renderCrumbs(items);
+}
+
+function renderCrumbs(items = allNav()) {
+  const path = currentPath();
+  const here = items.filter((n) => isHere(n.route, path)).sort((a, b) => b.route.length - a.route.length)[0];
+  const trail: { label: string; route?: string }[] = [{ label: "Home", route: "/" }];
+  if (path === "/") trail.length = 0, trail.push({ label: "Home" });
+  else if (here) {
+    const m = /^([^:]{2,24}):\s+(.+)$/.exec(here.title); // "Admin: Extensions" reads as Admin > Extensions
+    if (m) trail.push({ label: m[1] }, { label: m[2] }); else trail.push({ label: here.title });
+  } else trail.push({ label: "Not found" });
+  crumbs.textContent = "";
+  const ol = el("ol");
+  trail.forEach((c, i) => {
+    const li = el("li");
+    const last = i === trail.length - 1;
+    if (last) { const s = el("span", undefined, c.label); s.setAttribute("aria-current", "page"); li.append(s); }
+    else if (c.route) {
+      const a = el("a", undefined, c.label);
+      a.href = base + c.route;
+      a.addEventListener("click", (ev) => { if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.button !== 0) return; ev.preventDefault(); navigate(c.route!); });
+      li.append(a);
+    } else li.append(el("span", undefined, c.label));
+    if (!last) li.append(iconEl("chevron-right", 14));
+    ol.append(li);
+  });
+  crumbs.append(ol);
+  document.title = (path === "/" ? "" : trail[trail.length - 1].label + " · ") + "Nebula";
 }
 
 type Mounted = { path: string; key: string; host: HTMLElement; ac: AbortController; d?: Disposable };
 let mounted = null as Mounted | null;
 let routeSeq = 0;
+let views: Awaited<ReturnType<typeof installViews>> | undefined;
 const isCurrent = (r: unknown) => mounted === r;
 async function route() {
-  const seq = ++routeSeq;
   const path = currentPath();
   let hit: { def: ReturnType<typeof registry.routes.get>; params: Record<string, string> } | null = null;
   for (const def of registry.routes.values()) {
     const params = matchRoute(def.path, path);
     if (params) { hit = { def, params }; break; }
   }
-  const key = hit ? hit.def!.extensionId + "|" + hit.def!.path + "|" + location.pathname + location.search : "";
+  if (!hit && !views) return; // the built-in "not found" page is not ready yet; the final route() call below renders it
+  const key = hit ? hit.def!.extensionId + "|" + hit.def!.path + "|" + location.pathname + location.search : "404|" + location.pathname;
+  // Same page already shown (or still mounting): nothing to do. This must come before bumping the sequence, otherwise a second
+  // call made while the first is still loading would mark the first mount stale and leave the page blank.
   if (mounted && mounted.key === key) return;
+  const seq = ++routeSeq;
   if (mounted) {
     const m = mounted; mounted = null;
     m.ac.abort();
@@ -112,17 +285,13 @@ async function route() {
   }
   main.textContent = "";
   renderNav();
-  if (!hit) {
-    main.append(el("p", "nb-boot", path === "/" ? "Welcome to Nebula." : "Nothing here: " + path));
-    return;
-  }
-  const def = hit.def!;
+  const def = hit ? hit.def! : { path, extensionId: SHELL_EXT, mount: (p: MountProps) => views!.notFound(p) };
   const ext = boot.extensions.find((e) => e.id === def.extensionId);
   const host = el("div");
   host.dataset.extension = def.extensionId;
   const root2 = host.attachShadow({ mode: "open" });
   const hostStyle = document.createElement("style");
-  hostStyle.textContent = ":host{display:block;contain:content;color:var(--nb-fg);font:15px/1.5 system-ui,sans-serif}";
+  hostStyle.textContent = ":host{display:block;contain:content;color:var(--nb-fg);font:var(--nb-font-size)/var(--nb-leading) var(--nb-font)}";
   root2.append(hostStyle);
   for (const s of ext?.manifest?.web?.styles ?? []) {
     const l = document.createElement("link");
@@ -130,19 +299,29 @@ async function route() {
     l.href = `${base}/ext/${def.extensionId}/${ext!.version}/${s.replace(/^\.?\//, "")}`;
     root2.append(l);
   }
-  main.append(host);
+  const loading = el("div", "nb-route-loading");
+  loading.setAttribute("role", "status");
+  loading.setAttribute("aria-label", "Loading");
+  for (const w of ["40%", "100%", "100%", "70%"]) { const s = el("span", "nb-skeleton"); s.style.width = w; loading.append(s); }
+  main.append(host, loading);
+  window.scrollTo(0, 0);
   const ac = new AbortController();
   const rec = { path, key, host, ac } as Mounted;
   mounted = rec;
-  const props: MountProps = { root: root2, route: { path, params: hit.params, query: new URLSearchParams(location.search) }, theme, signal: ac.signal };
+  const props: MountProps = { root: root2, route: { path, params: hit?.params ?? {}, query: new URLSearchParams(location.search) }, theme, signal: ac.signal };
   try {
     const d = await def.mount(props);
     if (seq !== routeSeq || !isCurrent(rec)) { try { d?.dispose(); } catch { /* ignore */ } }
     else if (d) rec.d = d;
   } catch (e) {
     console.error("[nebula] extension route failed", def.extensionId, e);
-    root2.append(Object.assign(el("p", "nb-error", `Extension ${def.extensionId} failed to render.`), {}));
-  }
+    const err = el("div", "nb-alert nb-alert-danger");
+    err.setAttribute("role", "alert");
+    err.style.cssText = "display:flex;gap:10px;align-items:flex-start;border:1px solid var(--nb-danger-border);background:var(--nb-danger-bg);color:var(--nb-fg);border-radius:10px;padding:10px 14px";
+    err.append(iconEl("alert-circle", 18), el("div", undefined, `Extension ${def.extensionId} failed to render.`));
+    err.firstElementChild!.setAttribute("style", "color:var(--nb-danger);margin-top:2px");
+    root2.append(err);
+  } finally { if (seq === routeSeq) loading.remove(); }
 }
 
 // ---- extensions ----
@@ -170,11 +349,20 @@ async function loadExtensions() {
     }
   }));
 }
-await installViews({ registry, nav, base, headers: G.headers, user: boot.user, notify });
+views = await installViews({ registry, nav, base, headers: G.headers, user: boot.user, tenant: boot.tenant.id, navigate, notify, navItems: () => allNav().map((n) => ({ title: n.title, route: n.route, icon: iconOf(n) })) });
 await loadExtensions();
 renderNav();
 await route();
 (window as unknown as { __NEBULA_READY__: boolean }).__NEBULA_READY__ = true;
 document.documentElement.dataset.ready = "1";
+// The agent chunk owns the palette and the panel: its buttons in the top bar appear once it reports in.
+bus.on("core.agent.state", (v) => {
+  const open = !!(v as { open?: boolean } | null)?.open;
+  agentBtn.hidden = false; palette.hidden = false;
+  agentBtn.setAttribute("aria-pressed", String(open));
+  agentBtn.setAttribute("aria-label", open ? "Close agent panel" : "Open agent panel");
+});
+agentBtn.addEventListener("click", () => bus.emit("core.agent.toggle"));
+palette.addEventListener("click", () => bus.emit("core.palette.open"));
 // Agent panel + command palette (shell/agent): lazy chunk, failure never blocks the shell.
 import(/* @vite-ignore */ base + "/_shell/agent.js").then((m) => m.install({ base, headers: G.headers, boot, registry, bus, navigate, notify, currentPath })).catch((e) => console.error("[nebula] agent UI failed to load", e));

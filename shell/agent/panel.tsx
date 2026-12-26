@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, ChatPanel, CommandPalette, type Command } from "@nebula/ui";
+import { Button, ChatPanel, CommandPalette, Icon, IconButton, type Command } from "@nebula/ui";
 import type { HostRegistry } from "../../packages/sdk/src/host";
 import { ApprovalCard } from "./approval";
 import { componentNames, makeBlockRenderers } from "./blocks";
@@ -26,7 +26,7 @@ function ExtPanelHost(p: { def: HostRegistry["panels"] extends Map<string, infer
   }, [p.def]);
   return (
     <section class="nb-agent-ext" aria-label={p.def.title}>
-      <div class="nb-panel-head"><h3 class="nb-panel-title">{p.def.title}</h3><Button size="sm" variant="ghost" aria-label="Close panel" onClick={p.onClose}>x</Button></div>
+      <div class="nb-panel-head"><h3 class="nb-panel-title">{p.def.title}</h3><IconButton icon="x" label="Close panel" onClick={p.onClose} style="width:28px;height:28px" /></div>
       <div ref={el} />
     </section>
   );
@@ -45,17 +45,17 @@ export function Dock(p: {
   const extDef = ui.extPanel ? p.registry.panels.get(ui.extPanel) : undefined;
   return (
     <>
-      {!ui.open && <Button class="nb-agent-fab" aria-label="Open agent panel" onClick={() => p.setUi({ open: true })}>Agent</Button>}
       {ui.open && (
         <aside class="nb-agent-dock" aria-label="Agent" data-status={s.status}>
           <div class="nb-panel-head">
+            <span class="nb-agent-mark"><Icon name="sparkles" size={15} /></span>
             <h2 class="nb-panel-title">Agent</h2>
-            {streaming && <Button size="sm" variant="danger" data-testid="stop" onClick={() => void c.cancel()}>Stop</Button>}
-            <Button size="sm" variant="ghost" disabled={streaming} onClick={() => c.reset()}>New chat</Button>
-            <Button size="sm" variant="ghost" aria-label="Close agent panel" onClick={() => p.setUi({ open: false })}>x</Button>
+            {streaming && <Button size="sm" variant="danger" data-testid="stop" onClick={() => void c.cancel()}><Icon name="stop" size={12} />Stop</Button>}
+            <Button size="sm" variant="ghost" disabled={streaming} onClick={() => c.reset()}><Icon name="plus" size={13} />New chat</Button>
+            <IconButton icon="x" label="Close agent" onClick={() => p.setUi({ open: false })} style="width:28px;height:28px" />
           </div>
-          {s.status === "reconnecting" && <div class="nb-agent-note" role="status">Connection lost. Reconnecting...</div>}
-          {s.error && <div class="nb-agent-note nb-bad" role="alert" data-testid="agent-error">{s.error}</div>}
+          {s.status === "reconnecting" && <div class="nb-agent-note" role="status"><span class="nb-spinner" style="width:12px;height:12px;border-width:2px" />Connection lost. Reconnecting...</div>}
+          {s.error && <div class="nb-agent-note nb-bad" role="alert" data-testid="agent-error"><Icon name="alert-circle" size={14} />{s.error}</div>}
           {ui.suggestion && <div class="nb-agent-note">Suggested: <button type="button" class="nb-link" onClick={() => { const t = ui.suggestion!; p.setUi({ suggestion: null }); void c.send(t); }}>{ui.suggestion}</button></div>}
           <div class="nb-agent-chat">
             <ChatPanel events={s.entries} streaming={streaming} onSend={(t) => void c.send(t)} blocks={blocks}

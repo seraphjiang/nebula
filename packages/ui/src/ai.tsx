@@ -1,6 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { Button, Badge, cx } from "./primitives.js";
+import { Icon } from "./components.js";
 import { foldEvents, type ApiError, type ChatItem, type StreamEntry } from "./events.js";
 
 const pretty = (v: unknown) => { try { return typeof v === "string" ? v : JSON.stringify(v, null, 2) ?? ""; } catch { return String(v); } };
@@ -45,7 +46,7 @@ export function ToolCallCard(p: { name: string; input: unknown; status: "running
   const tone = p.status === "ok" ? "success" : p.status === "error" ? "danger" : "primary";
   return (
     <details class="nb-tool" data-status={p.status} open={p.status === "error"}>
-      <summary><code>{p.name}</code><Badge tone={tone}>{p.status === "running" ? "running" : p.status}</Badge></summary>
+      <summary><Icon name="bolt" size={14} /><code>{p.name}</code><Badge tone={tone} dot>{p.status === "running" ? "running" : p.status}</Badge></summary>
       <pre aria-label="Input">{pretty(p.input)}</pre>
       {p.status === "ok" && p.output !== undefined && <pre aria-label="Output">{pretty(p.output)}</pre>}
       {p.status === "error" && <pre aria-label="Error" role="alert">{p.error?.message ?? pretty(p.error)}</pre>}
@@ -61,11 +62,11 @@ export function ApprovalPrompt(p: {
   const id = useId();
   return (
     <div class="nb-approval" role="group" aria-labelledby={`${id}-t`} data-decision={p.decision}>
-      <div id={`${id}-t`}><strong>Approval needed:</strong> <code>{p.action}</code></div>
+      <div id={`${id}-t`} class="nb-approval-head"><Icon name="shield" size={16} /><strong>Approval needed:</strong> <code>{p.action}</code></div>
       {p.diff !== undefined && <pre aria-label="Proposed change">{pretty(p.diff)}</pre>}
       {p.input !== undefined && p.diff === undefined && <pre aria-label="Input">{pretty(p.input)}</pre>}
       {p.decision ? <Badge tone={p.decision === "approved" ? "success" : "danger"}>{p.decision}</Badge> : (
-        <div style="display:flex;gap:8px">
+        <div class="nb-approval-actions">
           <Button size="sm" onClick={() => p.onDecide?.(p.approvalId, "approved")}>Approve</Button>
           <Button size="sm" variant="outline" onClick={() => p.onDecide?.(p.approvalId, "denied")}>Deny</Button>
         </div>
@@ -118,12 +119,13 @@ export function ChatPanel(p: ChatPanelProps) {
   return (
     <div class={cx("nb-chat")}>
       <div class="nb-chat-log" ref={log} role="log" aria-label="Conversation" tabIndex={0}>
+        {!items.length && <div class="nb-chat-empty"><Icon name="sparkles" size={22} /><strong>Ask the agent</strong><span>It can look things up, propose changes and ask for your approval first.</span></div>}
         {items.map((it, i) => <div key={i} style="display:contents">{renderItem(it, i === items.length - 1, p)}</div>)}
       </div>
       <form class="nb-chat-form" onSubmit={send}>
         <input class="nb-input" aria-label="Message" placeholder={p.placeholder ?? "Ask the agent..."} value={text}
           onInput={(e) => setText((e.target as HTMLInputElement).value)} />
-        <Button type="submit" disabled={p.streaming || !text.trim()}>Send</Button>
+        <Button type="submit" disabled={p.streaming || !text.trim()}><Icon name="send" size={14} />Send</Button>
       </form>
     </div>
   );

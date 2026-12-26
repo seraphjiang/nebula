@@ -7,7 +7,7 @@ test.describe("shell @remote", () => {
     const page = await asRole("admin");
     await page.goto("/");
     await page.waitForSelector("html[data-ready]");
-    await expect(page.locator("nav")).toBeVisible();
+    await expect(page.locator("nav[aria-label=Main]")).toBeVisible();
     await expect(page.locator("main")).toBeVisible();
     await expect(page).toHaveTitle(/Nebula/);
   });

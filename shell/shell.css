@@ -1,19 +1,21 @@
-:root{--nb-bg:#fff;--nb-fg:#1b1f24;--nb-muted:#59636e;--nb-accent:#5b4bdb;--nb-border:#d8dee4;--nb-surface:#f6f8fa;--nb-radius:6px}
-:root[data-theme=dark]{--nb-bg:#0d1117;--nb-fg:#e6edf3;--nb-muted:#8b949e;--nb-accent:#8b7cf6;--nb-border:#30363d;--nb-surface:#161b22}
-*{box-sizing:border-box}
-body{margin:0;background:var(--nb-bg);color:var(--nb-fg);font:15px/1.5 system-ui,sans-serif}
-.nb-shell{display:grid;grid-template-columns:14rem 1fr;min-height:100vh}
-.nb-nav{background:var(--nb-surface);border-right:1px solid var(--nb-border);padding:1rem}
-.nb-nav h1{font-size:1.1rem;margin:0 0 1rem;color:var(--nb-accent)}
-.nb-nav a{display:block;padding:.35rem .6rem;border-radius:var(--nb-radius);color:var(--nb-fg);text-decoration:none}
-.nb-nav a[aria-current=page]{background:var(--nb-accent);color:#fff}
-.nb-main{padding:1.5rem;min-width:0}
-.nb-error,.nb-boot{padding:1rem;color:var(--nb-muted)}
-.nb-error{color:#c62828}
-.nb-toasts{position:fixed;right:1rem;bottom:1rem;display:grid;gap:.5rem}
-.nb-toast{background:var(--nb-surface);border:1px solid var(--nb-border);border-radius:var(--nb-radius);padding:.5rem .8rem}
-@media(max-width:700px){.nb-shell{grid-template-columns:1fr}.nb-nav{border-right:0;border-bottom:1px solid var(--nb-border)}}
-.nb-user{margin-top:1.5rem;padding-top:.75rem;border-top:1px solid var(--nb-border);font-size:13px}
-.nb-user-name{color:var(--nb-muted);margin-bottom:.4rem;overflow-wrap:anywhere}
-.nb-user button{font:inherit;color:var(--nb-fg);background:transparent;border:1px solid var(--nb-border);border-radius:var(--nb-radius);padding:.25rem .7rem;cursor:pointer}
-.nb-user button:focus-visible,.nb-nav a:focus-visible{outline:2px solid var(--nb-accent);outline-offset:2px}
+/* Shell-only rules. The design tokens and every .nb- component class come from packages/ui/src/styles.css, which the build
+   prepends to this file (scripts/build.mjs). Extensions live in shadow roots and only inherit the --nb-* custom properties. */
+*, *::before, *::after { box-sizing: border-box; }
+html { background: var(--nb-bg); }
+body { margin: 0; background: var(--nb-bg); color: var(--nb-fg); font: var(--nb-font-size)/var(--nb-leading) var(--nb-font); -webkit-font-smoothing: antialiased; }
+a { color: var(--nb-link); }
+.nb-splash { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 60vh; color: var(--nb-muted-fg); }
+.nb-fatal { max-width: 26rem; margin: 18vh auto; padding: 24px; border: 1px solid var(--nb-danger-border); border-radius: var(--nb-radius-xl); background: var(--nb-card); box-shadow: var(--nb-shadow-2); display: grid; gap: 10px; justify-items: start; }
+.nb-fatal h1 { margin: 0; font-size: var(--nb-text-xl); }
+.nb-fatal p { margin: 0; }
+.nb-error { color: var(--nb-danger); }
+.nb-boot { padding: 1rem; color: var(--nb-muted-fg); }
+.nb-route-loading { display: grid; gap: 14px; max-width: 40rem; padding-top: 6px; }
+.nb-route-loading .nb-skeleton:first-child { height: 28px; width: 40%; }
+.nb-sidebar-foot .nb-user { padding-bottom: 2px; }
+.nb-user-actions { display: flex; gap: 4px; }
+.nb-theme-btn { position: relative; }
+body { transition: padding-right var(--nb-dur-2) var(--nb-ease); }
+.nb-toasts .nb-toast .nb-icon { margin-top: 1px; }
+.nb-skip { position: absolute; left: 8px; top: -48px; z-index: 100; padding: 8px 12px; border-radius: var(--nb-radius); background: var(--nb-card); border: 1px solid var(--nb-border-strong); color: var(--nb-fg); }
+.nb-skip:focus { top: 8px; }

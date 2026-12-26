@@ -136,7 +136,7 @@ for (const basePath of ["", "/host-app/nebula"]) {
       // 7. navigating away unmounts; deep link works
       await page.locator("nav a", { hasText: "Hello" }).waitFor();
       await page.goBack();
-      assert.equal(await page.locator("[data-extension]").count(), 0, "extension host removed on navigation");
+      assert.equal(await page.locator(`[data-extension="nebula.hello"]`).count(), 0, "extension host removed on navigation");
       await page.goto(s.url + "/hello");
       await page.locator('[data-extension="nebula.hello"]').waitFor();
       assert.deepEqual(errors, []);

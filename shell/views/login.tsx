@@ -1,8 +1,8 @@
 // First-run setup and sign-in. Rendered by shell/login.ts when /v1/boot says 401.
 import { useState } from "preact/hooks";
-import { Button, Input } from "@nebula/ui";
+import { BrandMark, Button, Icon, Input } from "@nebula/ui";
 import { describeError, type Api } from "./api";
-import { Alert, useAsync } from "./kit";
+import { Alert, Loading, useAsync } from "./kit";
 
 export interface AuthStatus { setupRequired: boolean; localLogin: boolean; oidc: boolean }
 export const MIN_PASSWORD = 12; // mirrors the server's rule so the form can say so before a round trip
@@ -42,13 +42,12 @@ function Setup(p: { api: Api; onDone(): void }) {
   };
   return (
     <form onSubmit={submit} aria-labelledby="nbv-t" noValidate>
-      <p class="nbv-muted">No users exist yet. Create the first administrator with the one-time token printed on the server's standard output.</p>
       <Input label="Setup token" type="password" autocomplete="off" value={f.token} onInput={on("token")} error={errs.token} required />
       <Input label="Username" autocomplete="username" value={f.username} onInput={on("username")} error={errs.username} required />
       <Input label="Password" type="password" autocomplete="new-password" value={f.password} onInput={on("password")} error={errs.password} hint={`At least ${MIN_PASSWORD} characters.`} required />
       <Input label="Confirm password" type="password" autocomplete="new-password" value={f.confirm} onInput={on("confirm")} error={errs.confirm} required />
       {err && <Alert>{err}</Alert>}
-      <Button type="submit" disabled={busy}>{busy ? "Creating..." : "Create administrator"}</Button>
+      <Button type="submit" size="lg" block loading={busy}>{busy ? "Creating..." : "Create administrator"}</Button>
     </form>
   );
 }
@@ -65,18 +64,19 @@ function SignIn(p: { api: Api; base: string; status: AuthStatus; expired: boolea
     catch (x) { setErr(describeError(x)); setBusy(false); }
   };
   return (
-    <div>
+    <div style="display:grid;gap:14px">
       {p.expired && <Alert tone="info">Your session expired. Sign in again to continue.</Alert>}
       {p.status.localLogin && (
         <form onSubmit={submit} aria-labelledby="nbv-t" noValidate>
           <Input label="Username" autocomplete="username" value={f.username} onInput={(e) => setF({ ...f, username: (e.target as HTMLInputElement).value })} required />
           <Input label="Password" type="password" autocomplete="current-password" value={f.password} onInput={(e) => setF({ ...f, password: (e.target as HTMLInputElement).value })} required />
           {err && <Alert>{err}</Alert>}
-          <Button type="submit" disabled={busy}>{busy ? "Signing in..." : "Sign in"}</Button>
+          <Button type="submit" size="lg" block loading={busy}>{busy ? "Signing in..." : "Sign in"}</Button>
         </form>
       )}
+      {p.status.localLogin && p.status.oidc && <div class="nbv-divider" role="separator"><span>or</span></div>}
       {p.status.oidc && (
-        <p><a class="nb-btn nb-btn-outline" style="text-decoration:none" href={oidcUrl(p.base, location.pathname + location.search)}>Sign in with single sign-on</a></p>
+        <a class="nb-btn nb-btn-outline nb-btn-lg nb-btn-block" href={oidcUrl(p.base, location.pathname + location.search)}><Icon name="key" size={16} />Sign in with single sign-on</a>
       )}
       {!p.status.localLogin && !p.status.oidc && <Alert>No sign-in method is enabled. Ask your administrator.</Alert>}
     </div>
@@ -87,13 +87,20 @@ export function LoginApp(p: { api: Api; base: string; expired: boolean; done(): 
   const st = useAsync(() => p.api.get<AuthStatus>("/auth/status"), []);
   const [justSetup, setJustSetup] = useState(false);
   const status = st.data;
+  const setup = !!status?.setupRequired && !justSetup;
   return (
-    <main class="nbv-login" data-view="login">
-      <h1 id="nbv-t" style="font-size:22px;margin:0">{status?.setupRequired && !justSetup ? "Set up Nebula" : "Sign in to Nebula"}</h1>
-      {st.loading && !status ? <p role="status">Loading...</p>
-        : st.error ? <Alert>Sign-in is not available here. {st.error}</Alert>
-        : status!.setupRequired && !justSetup ? <Setup api={p.api} onDone={() => { setJustSetup(true); p.done(); }} />
-        : <SignIn api={p.api} base={p.base} status={status!} expired={p.expired} onDone={p.done} />}
+    <main class="nbv-auth" data-view="login">
+      <div class="nbv-auth-card">
+        <div class="nbv-auth-brand">
+          <BrandMark size={44} />
+          <h1 id="nbv-t" class="nbv-auth-title">{setup ? "Set up Nebula" : "Sign in to Nebula"}</h1>
+          <p class="nbv-auth-sub">{setup ? "No users exist yet. Create the first administrator with the one-time token printed on the server's standard output." : "Welcome back. Use your account to continue."}</p>
+        </div>
+        {st.loading && !status ? <Loading rows={3} />
+          : st.error ? <Alert>Sign-in is not available here. {st.error}</Alert>
+          : setup ? <Setup api={p.api} onDone={() => { setJustSetup(true); p.done(); }} />
+          : <SignIn api={p.api} base={p.base} status={status!} expired={p.expired} onDone={p.done} />}
+      </div>
     </main>
   );
 }

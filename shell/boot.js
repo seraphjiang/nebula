@@ -2,6 +2,12 @@
 // 1. fetch /v1/boot  2. install the import map (@nebula/sdk plus one @ext/<id> per enabled extension)  3. load the app.
 (function () {
   "use strict";
+  // Theme first, so the page never flashes the wrong colours: the saved choice (light | dark), else the OS setting.
+  try {
+    var pref = localStorage.getItem("nebula.theme");
+    var dark = pref === "dark" || (pref !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
+  } catch (e) { /* storage blocked: the stylesheet follows the OS */ }
   var base = (document.querySelector('meta[name="nebula-base"]') || {}).content || "";
   var token = "";
   try {
@@ -26,10 +32,21 @@
   var fail = function (msg) {
     var r = document.getElementById("nb-root");
     r.textContent = "";
+    var box = document.createElement("div");
+    box.className = "nb-fatal";
+    box.setAttribute("role", "alert");
+    var h = document.createElement("h1");
+    h.textContent = "Nebula could not start";
     var p = document.createElement("p");
     p.className = "nb-error";
     p.textContent = msg;
-    r.appendChild(p);
+    var b = document.createElement("button");
+    b.type = "button";
+    b.className = "nb-btn";
+    b.textContent = "Try again";
+    b.addEventListener("click", function () { location.reload(); });
+    box.append(h, p, b);
+    r.appendChild(box);
   };
   var needLogin = false;
   fetch(base + "/v1/boot", { headers: headers(), credentials: "same-origin" })

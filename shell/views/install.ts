@@ -3,6 +3,7 @@
 import type { Disposable, MountProps } from "@nebula/sdk";
 import type { HostRegistry } from "../../packages/sdk/src/host";
 import { createApi, readCookie, type Api } from "./api";
+import { iconEl } from "../../packages/ui/src/icons";
 import { isAdmin } from "./logic";
 import type { Me } from "./types";
 
@@ -12,6 +13,11 @@ export interface ViewDeps {
   base: string;
   headers(): Record<string, string>;
   user: { id: string; name?: string; roles: string[]; scopes?: string[] };
+  tenant?: string;
+  /** In-app navigation (the shell router). */
+  navigate?(path: string): void;
+  /** Pages the Home screen links to (the shell's navigation, without Home itself). */
+  navItems?: () => { title: string; route: string; icon?: string }[];
   notify(m: { level: "info" | "success" | "warning" | "error"; title: string; body?: string }): void;
 }
 export const SHELL_ID = "nebula.shell";
@@ -22,9 +28,15 @@ export function expireSession(): void {
   location.reload();
 }
 
-export async function installViews(d: ViewDeps): Promise<void> {
+export interface InstalledViews {
+  /** Mounts the branded "page not found" screen. */
+  notFound(p: MountProps): Promise<Disposable>;
+}
+
+export async function installViews(d: ViewDeps): Promise<InstalledViews> {
   let expiring = false;
   const api: Api = createApi({ base: d.base, headers: d.headers, onUnauthorized: () => { if (!expiring) { expiring = true; expireSession(); } } });
+  const go = (to: string) => { if (d.navigate) d.navigate(to); else { history.pushState(null, "", d.base + to); dispatchEvent(new PopStateEvent("popstate")); } };
   const hasSession = () => readCookie(document.cookie, CSRF_COOKIE) !== "";
   // The boot payload carries the roles and effective scopes (a custom role may carry the admin scope): no extra request.
   const admin = isAdmin({ roles: d.user.roles, scopes: d.user.scopes ?? [] });
@@ -36,6 +48,11 @@ export async function installViews(d: ViewDeps): Promise<void> {
   const route = (path: string, mount: (p: MountProps) => Promise<Disposable>) => d.registry.routes.set(path, { path, mount, extensionId: SHELL_ID });
   const nav = (id: string, title: string, to: string, order: number) => d.registry.nav.set(id, { id, title, route: to, order, extensionId: SHELL_ID });
 
+  const pages = (build: (a: { h: typeof import("preact").h; P: typeof import("./pages") }, p: MountProps) => import("preact").ComponentChildren) => async (p: MountProps): Promise<Disposable> => {
+    const [{ mountView }, P, { h }] = await Promise.all([import("./mountview"), import("./pages"), import("preact")]);
+    return mountView(p.root, build({ h, P }, p));
+  };
+  route("/", pages(({ h, P }) => h(P.Home, { items: d.navItems?.() ?? [], name: d.user.name || d.user.id, tenant: d.tenant, navigate: go })));
   route("/me/extensions", view(async (a) => {
     const [{ mountView }, { MyExtensions }, { h }] = await Promise.all([import("./mountview"), import("./mine"), import("preact")]);
     return (root) => mountView(root, h(MyExtensions, { api: a, isAdmin: admin, reload: () => location.reload() }));
@@ -52,8 +69,8 @@ export async function installViews(d: ViewDeps): Promise<void> {
     // Deep links to admin pages get a plain notice, never admin UI or data.
     route("/admin/extensions", async (p) => {
       const m = document.createElement("p");
-      m.className = "nb-error";
       m.setAttribute("role", "alert");
+      m.style.cssText = "margin:0;padding:14px 16px;border:1px solid var(--nb-warning-border);background:var(--nb-warning-bg);color:var(--nb-fg);border-radius:10px;max-width:40rem";
       m.textContent = "This page is for administrators.";
       p.root.append(m);
       return { dispose: () => m.remove() };
@@ -65,20 +82,40 @@ export async function installViews(d: ViewDeps): Promise<void> {
     // A tab left open past the session lifetime finds out when it becomes visible again.
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && hasSession()) api.get("/v1/auth/me").catch(() => {}); });
   }
+  return { notFound: pages(({ h, P }, p) => h(P.NotFound, { path: p.route.path, navigate: go })) };
 }
 
 function userMenu(d: ViewDeps, api: Api, hasSession: () => boolean) {
+  const foot = document.createElement("div");
+  foot.className = "nb-sidebar-foot";
   const box = document.createElement("div");
   box.className = "nb-user";
+  const name = d.user.name || d.user.id;
+  const av = document.createElement("span");
+  av.className = "nb-avatar";
+  av.setAttribute("aria-hidden", "true");
+  const parts = name.trim().split(/[\s._@-]+/).filter(Boolean);
+  av.textContent = ((parts[0]?.[0] ?? "?") + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase();
+  const meta = document.createElement("div");
+  meta.className = "nb-user-meta";
   const who = document.createElement("div");
   who.className = "nb-user-name";
-  who.textContent = d.user.name || d.user.id;
+  who.textContent = name;
   who.title = d.user.roles.join(", ");
-  box.append(who);
+  const role = document.createElement("div");
+  role.className = "nb-user-role";
+  role.textContent = d.user.roles.join(", ") || "member";
+  meta.append(who, role);
+  box.append(av, meta);
   if (hasSession()) {
     const b = document.createElement("button");
     b.type = "button";
-    b.textContent = "Sign out";
+    b.className = "nb-iconbtn";
+    b.title = "Sign out";
+    const t = document.createElement("span");
+    t.className = "nb-sr";
+    t.textContent = "Sign out";
+    b.append(iconEl("log-out", 17), t);
     b.addEventListener("click", async () => {
       b.disabled = true;
       try { await api.request("POST", "/auth/logout"); } catch { /* already gone */ }
@@ -86,5 +123,6 @@ function userMenu(d: ViewDeps, api: Api, hasSession: () => boolean) {
     });
     box.append(b);
   }
-  d.nav.append(box);
+  foot.append(box);
+  d.nav.append(foot);
 }

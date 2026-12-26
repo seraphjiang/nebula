@@ -1,5 +1,5 @@
 // Approval card: what the agent wants to run, the dryRun preview as a reviewable diff, and approve / session / deny.
-import { Badge, Button } from "@nebula/ui";
+import { Badge, Button, Icon } from "@nebula/ui";
 import { toDiffView } from "./diff";
 
 const pretty = (v: unknown) => { try { return JSON.stringify(v, null, 2) ?? ""; } catch { return String(v); } };
@@ -12,17 +12,17 @@ export function ApprovalCard(p: {
   const v = toDiffView(p.diff);
   return (
     <div class="nb-approval" role="group" aria-label={`Approval needed: ${p.action}`} data-approval={p.approvalId} data-decision={p.decision}>
-      <div><strong>Approval needed:</strong> <code>{p.action}</code></div>
+      <div class="nb-approval-head"><Icon name="shield" size={16} /><strong>Approval needed:</strong> <code>{p.action}</code></div>
       {p.input !== undefined && <details><summary>Input</summary><pre aria-label="Input">{pretty(p.input)}</pre></details>}
       {v.kind === "error" && <div role="alert" class="nb-hint" data-testid="dryrun-error">Preview failed: {v.message}</div>}
       {v.kind === "plan" && <pre aria-label="Proposed change" data-testid="plan">{v.text}</pre>}
       {v.kind === "lines" && (
         <pre aria-label="Proposed change" data-testid="diff" class="nb-diff">
-          {v.lines.map((l, i) => <div key={i} data-op={l.op} style={l.op === "+" ? "color:var(--nb-success)" : l.op === "-" ? "color:var(--nb-danger)" : ""}>{l.op + " " + l.text}</div>)}
+          {v.lines.map((l, i) => <div key={i} data-op={l.op} style={l.op === "+" ? "color:var(--nb-success);background:var(--nb-success-bg)" : l.op === "-" ? "color:var(--nb-danger);background:var(--nb-danger-bg)" : "color:var(--nb-muted-fg)"}>{l.op + " " + l.text}</div>)}
         </pre>)}
       {v.kind === "none" && <div class="nb-hint">No preview available for this action.</div>}
-      {p.decision ? <Badge tone={p.decision === "approved" ? "success" : "danger"}>{p.decision}</Badge> : (
-        <div style="display:flex;gap:8px;flex-wrap:wrap">
+      {p.decision ? <div><Badge tone={p.decision === "approved" ? "success" : "danger"} dot>{p.decision}</Badge></div> : (
+        <div class="nb-approval-actions">
           <Button size="sm" disabled={p.busy} onClick={() => p.onDecide(p.approvalId, "approve", "once")}>Approve</Button>
           <Button size="sm" variant="secondary" disabled={p.busy} title="Approve this and later calls to the same tool in this conversation" onClick={() => p.onDecide(p.approvalId, "approve", "session")}>Approve for session</Button>
           <Button size="sm" variant="outline" disabled={p.busy} onClick={() => p.onDecide(p.approvalId, "deny", "once")}>Deny</Button>
