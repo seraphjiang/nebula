@@ -240,3 +240,8 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 - [ ] X17.3 Update channel: periodic check, staged update with approval policy (auto for platform-trusted channel, manual otherwise), rollback on failed activation, pinned versions for operators
 - [ ] X17.4 Offline/air-gapped path: bootstrap from a local directory or bundle file; Docker image variant that ships the packages as a separate layer/volume
 - [ ] X17.5 Release pipeline: CI publishes the extension packages and index (GitHub release or Pages/S3), signatures verified by the server's trust roots; tests for tampering and downgrade
+
+## X18 Example data extension (user request 2026-12-26)
+- [ ] X18.1 `extensions/sample-data` (nebula.sample-data): install/refresh/remove OpenTelemetry example data (logs, traces, metrics; the demo system from cmd/nebula-devdata as a reusable generator) into a selected datasource (OpenSearch, ClickHouse, Prometheus remote write), prefixed indices/tables, idempotent, tracked so removal deletes exactly what it created, admin only with explicit confirmation, write credentials by secretRef, SSRF-safe, audit
+- [ ] X18.2 Writes go through a sink interface (shared with migration sinks, M9), not ad-hoc code; datasets selectable (logs, traces, metrics, all), size presets, time window relative to now with refresh
+- [ ] X18.3 UI: Settings tab or extension page (pick datasource, preview what will be created, install, status, remove), commands/page context, scripted-model test; docs/SAMPLE-DATA.md
