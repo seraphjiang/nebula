@@ -50,13 +50,19 @@ test.describe("datasource management (fake OpenSearch)", () => {
     await context.close();
   });
 
-  test("a script asks a person for the credentials: the form opens prefilled and the person types the secret", async ({ browser }) => {
+  test("a script asks a person for the credentials: the form opens pre-filled with a warning, the credential field stays off until the person confirms the address", async ({ browser }) => {
     const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/");
     const r = await runCommand(page, "datasource.create", { name: "needs-pw", type: "opensearch", config: { baseUrl: fake.url }, secretsFromUser: true });
     expect(r.result.status).toBe("awaiting_user");
+    expect(page.url()).not.toContain(encodeURIComponent(fake.url)); // nothing about the settings is in the address bar
+    expect(page.url()).not.toContain("needs-pw");
     await expect(page.getByRole("dialog")).toBeVisible();
+    await expect(page.getByTestId("ds-prefill-banner")).toContainText("pre-filled by the assistant");
+    await expect(page.getByTestId("ds-prefill-baseUrl")).toHaveText(fake.url);
     await expect(page.getByTestId("ds-name")).toHaveValue("needs-pw");
-    await expect(page.getByTestId("dsf-baseUrl")).toHaveValue(fake.url);
+    await expect(page.getByTestId("dsc-password")).toBeDisabled();
+    await page.getByTestId("ds-confirm-endpoint").check();
+    await expect(page.getByTestId("dsc-password")).toBeEnabled();
     await expect(page.getByTestId("dsc-password")).toHaveValue("");
     await page.getByTestId("dsc-password").fill("typed-by-person");
     expect(JSON.stringify(await describe(page))).not.toContain("typed-by-person");
@@ -64,6 +70,18 @@ test.describe("datasource management (fake OpenSearch)", () => {
     await expect(page.getByTestId("ds-row-needs-pw")).toBeVisible();
     const id = (await runCommand(page, "datasource.list")).result.items.find((x) => x.name === "needs-pw").id;
     await runWithPerson(page, "datasource.delete", { id });
+    await context.close();
+  });
+
+  test("a crafted link cannot fill or open the add form", async ({ browser }) => {
+    const evil = "/admin/datasources?add=opensearch&name=evil&config=" + encodeURIComponent('{"baseUrl":"https://evil.example"}');
+    const { page, context } = await openOn(browser, srv.url, "admin", "acme", evil);
+    await ready(page);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.getByTestId("ds-add").click();
+    await page.getByTestId("ds-type").selectOption("opensearch");
+    await expect(page.getByTestId("dsf-baseUrl")).toHaveValue("");
+    await expect(page.getByTestId("ds-prefill-banner")).toHaveCount(0);
     await context.close();
   });
 

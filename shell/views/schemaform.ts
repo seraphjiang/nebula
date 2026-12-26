@@ -13,6 +13,8 @@ export interface Field {
   min?: number; max?: number; minLength?: number; maxLength?: number; pattern?: string;
   /** Shown under "Advanced" when the form is long. */
   advanced: boolean;
+  /** Part of the connection target (a URL, host, region, auth or TLS setting): where a credential would be sent. The server binds stored secrets to these (R9-01). */
+  endpoint: boolean;
 }
 /** Raw form state: strings for inputs, booleans for switches. */
 export type Values = Record<string, string | boolean>;
@@ -49,12 +51,15 @@ export function fieldsOf(schema: unknown, opts: { basic?: number } = {}): Field[
       kind, options: en, required: req.has(key), default: raw.default,
       min: num(raw.minimum), max: num(raw.maximum), minLength: num(raw.minLength), maxLength: num(raw.maxLength),
       pattern: typeof raw.pattern === "string" ? raw.pattern : undefined,
-      advanced: !req.has(key) && i >= basic,
+      advanced: !req.has(key) && i >= basic, endpoint: isEndpoint(key, raw),
     });
     i++;
   }
   return out;
 }
+/** Same rule as the server: everything is part of the target except limits and the narrowing allowlist, unless the schema says `x-nebula-endpoint`. */
+const HARMLESS = new Set(["timeoutSeconds", "pageSize", "maxResponseBytes", "allowedAddressRanges", "maxRows"]);
+const isEndpoint = (key: string, raw: Obj) => (typeof raw["x-nebula-endpoint"] === "boolean" ? (raw["x-nebula-endpoint"] as boolean) : !HARMLESS.has(key));
 const num = (v: unknown) => (typeof v === "number" ? v : undefined);
 
 /** Keys that become required given the current values (the `if`/`then` blocks of allOf). Only `const` and `enum` conditions are understood. */
