@@ -3,7 +3,7 @@
 //   node scripts/build.mjs package sdk|ui   -> dist/<name>/index.js
 //   node scripts/build.mjs ext <dir>        -> <dir>/web/index.js (+ type check is separate: tsc-ext)
 import { build } from "esbuild";
-import { cpSync, mkdirSync, readdirSync, rmSync, statSync, existsSync, copyFileSync } from "node:fs";
+import { writeFileSync, cpSync, mkdirSync, readdirSync, rmSync, statSync, existsSync, copyFileSync } from "node:fs";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
@@ -31,6 +31,7 @@ export async function buildShell(rootDir = root) {
   const emb = join(rootDir, "core/server/shellassets/dist");
   rmSync(emb, { recursive: true, force: true });
   cpSync(out, emb, { recursive: true });
+  writeFileSync(join(emb, ".gitkeep"), ""); // keeps go:embed valid on a fresh checkout
   return sizes(out);
 }
 
