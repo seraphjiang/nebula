@@ -18,7 +18,8 @@ import { buildShell, root } from "../../scripts/build.mjs";
 // login 28 -> 28.8 (the kit stylesheet grew; budget 29.5), lazy 34.9 -> 38.1 (budget 39: the agent sidebar resize/maximize and layout commands), total 76.2 -> 83.3 (budget 84).
 // M8.5 (data sources screen: schema-generated form, dialogs, six commands): lazy 36 -> 42.3 KB gzip measured (budget 44), total 78 -> 84.0 KB (budget 86).
 // The first paint is unchanged (the screen is its own lazy chunk).
-const BUDGET = { initialApp: 18.5 * 1024, initialLogin: 29.5 * 1024, lazyScreens: 46 * 1024, total: 92 * 1024 };
+// M2g (agent extension points in the host context: gating, audit, five registration calls; validated layout store): initial app 18.0 -> 19.0 KB gzip (budget 19.5).
+const BUDGET = { initialApp: 19.5 * 1024, initialLogin: 29.5 * 1024, lazyScreens: 46 * 1024, total: 92 * 1024 };
 const out = join(root, "dist/shell");
 const gz = (f) => gzipSync(readFileSync(join(out, f)), { level: 9 }).length;
 const staticImports = (f) => [...readFileSync(join(out, f), "utf8").matchAll(/(?:^|[;}])\s*(?:import|export)\s*(?:[^"'`;]*?from)?\s*"\.\/([^"]+\.js)"/g)].map((m) => m[1]);

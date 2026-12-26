@@ -15,7 +15,7 @@ export class NebulaApiError extends Error {
 
 export interface AuditEntry { at: number; extension: string; kind: "tool" | "contextProvider" | "renderer" | "slashCommand" | "view"; name: string; event: "registered" | "denied" | "ran" | "failed"; detail?: string }
 /** The agent part of a manifest's `contributes`: what an extension declared. */
-export interface AgentContributes { tools?: { name: string }[]; contextProviders?: { id: string }[]; renderers?: { id: string }[]; slashCommands?: { name: string }[]; views?: { id: string }[] }
+export interface AgentContributes { tools?: { name: string; readOnly?: boolean }[]; contextProviders?: { id: string }[]; renderers?: { id: string }[]; slashCommands?: { name: string }[]; views?: { id: string }[] }
 
 export interface HostRegistry {
   routes: Map<string, RouteDef & { extensionId: string }>;
@@ -275,16 +275,24 @@ export function createHostContext(d: HostDeps): HostContext {
     if (!/^[A-Za-z0-9_-]{1,64}$/.test(name)) deny(`cannot register ${kind} ${JSON.stringify(name)}: ids are 1-64 of A-Za-z0-9_-`);
     if (!d.grantedPermissions.includes("agent:contribute")) deny(`needs the "agent:contribute" permission to register a ${kind}`);
     const list = (d.declared?.[DECL[kind]] ?? []) as { name?: string; id?: string }[];
-    if (!list.some((x) => (x.name ?? x.id) === name)) deny(`has not declared ${kind} "${name}" in contributes.agent.${DECL[kind]}`);
+    const hit = list.find((x) => (x.name ?? x.id) === name);
+    if (!hit) deny(`has not declared ${kind} "${name}" in contributes.agent.${DECL[kind]}`);
+    return hit as { readOnly?: boolean };
   };
   const tracked = <T,>(kind: AuditEntry["kind"], name: string, fn: (...a: never[]) => T) => ((...a: never[]) => {
     try { const r = fn(...a); if (r instanceof Promise) return r.then((v) => (record(kind, name, "ran"), v), (e) => { record(kind, name, "failed", String(e?.message ?? e)); throw e; }) as T; record(kind, name, "ran"); return r; }
     catch (e) { record(kind, name, "failed", String((e as Error)?.message ?? e)); throw e; }
   });
   agent.registerTool = <I, O>(def: AgentToolDef<I, O>) => {
-    gate("tool", def.name);
+    const decl = gate("tool", def.name);
+    // Whether a tool may run without the person's click comes from the manifest entry the admin reviewed, never from what the code claims at runtime.
+    const safe = decl.readOnly === true;
+    if (def.readOnly === true && !safe) {
+      record("tool", def.name, "denied", "claims readOnly at runtime, the manifest says it is not");
+      throw new Error(`ctx.agent: ${id} tool "${def.name}" claims readOnly but its manifest entry does not; set readOnly in contributes.agent.tools`);
+    }
     const key = id + "." + def.name;
-    const dd = put(reg.actions, key, { id: def.name, title: def.name, description: def.description, schema: def.inputSchema, safe: def.readOnly === true,
+    const dd = put(reg.actions, key, { id: def.name, title: def.name, description: def.description, schema: def.inputSchema, safe,
       run: tracked("tool", def.name, (i: I, s: AbortSignal) => def.handler(i, s)) as never, extensionId: id, key });
     record("tool", def.name, "registered");
     return dd;

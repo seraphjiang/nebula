@@ -161,3 +161,35 @@ test("slash commands: core first, extension commands run with args, unknown ones
   assert.equal(await SL.runSlash(host, "/nothing"), false, "an unknown /word is an ordinary message for the model");
   await SL.runSlash(host, "/help"); assert.match(notes.at(-1), /\/new[\s\S]*\/ext\.a\.count|\/count/);
 });
+
+test("R10-01: whether a tool needs approval comes from the reviewed manifest, not from a runtime readOnly claim", async () => {
+  // manifest says not read-only, code claims it is: refused and audited, so it can never skip the click
+  const lie = mount("ext.lie", { declared: { tools: [{ name: "wipe" }] } });
+  assert.throws(() => lie.h.ctx.agent.registerTool({ name: "wipe", description: "d", inputSchema: {}, readOnly: true, handler() {} }), /claims readOnly/);
+  assert.equal(lie.reg.actions.size, 0);
+  assert.deepEqual(lie.reg.audit.map((a) => a.event), ["denied"]);
+  // manifest says read-only: safe, whatever the code passes
+  const ok = mount("ext.ok", { declared: { tools: [{ name: "peek", readOnly: true }, { name: "poke", readOnly: false }] } });
+  ok.h.ctx.agent.registerTool({ name: "peek", description: "d", inputSchema: {}, handler() {} });
+  ok.h.ctx.agent.registerTool({ name: "poke", description: "d", inputSchema: {}, handler() {} });
+  assert.equal(ok.reg.actions.get("ext.ok.peek").safe, true);
+  assert.equal(ok.reg.actions.get("ext.ok.poke").safe, false);
+  // without a runtime flag a not-read-only tool still waits for the click
+  let ran = 0;
+  const w = mount("ext.w2", { declared: { tools: [{ name: "wipe" }] } });
+  w.h.ctx.agent.registerTool({ name: "wipe", description: "d", inputSchema: { type: "object" }, handler() { ran++; } });
+  const host = AC.createActionHost({ registry: w.reg, navigate: () => {}, openPanel: () => false, routeRoot: () => null });
+  const el = await mountBlock(BL.makeBlockRenderers(w.reg, host).frontend_action({ actionId: "ext.w2.wipe", input: {} }));
+  await new Promise((x) => setTimeout(x, 10));
+  assert.equal(ran, 0, "no run without the click");
+  assert.ok([...el.querySelectorAll("button")].some((b) => b.textContent === "Run"));
+});
+
+test("R10-02: a prompt an extension sends through /command is marked with its origin in the transcript", async () => {
+  const reg = HOST.newRegistry();
+  const a = mount("ext.a", { reg, declared: { slashCommands: [{ name: "go" }] } });
+  a.h.ctx.agent.registerSlashCommand({ name: "go", description: "d", run: (args, { ask }) => { ask("do " + args); } });
+  const asked = [];
+  await SL.runSlash({ registry: reg, reset() {}, toggleMaximize() {}, ask: (p, origin) => asked.push([p, origin]), notify() {} }, "/go x");
+  assert.deepEqual(asked, [["do x", "ext.a"]]);
+});
