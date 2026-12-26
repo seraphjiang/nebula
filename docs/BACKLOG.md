@@ -35,7 +35,7 @@ Design (verified 2026-12-26): public URL is behind an AWS ALB with OIDC auth (un
 - [~] H4 Nebula runs as a background process of this session. Auto mode blocked installing a boot-persistent systemd unit (user never asked for one); unit is in `deploy/nebula.service`, waiting for the user to install it or say yes. [!] needs user: restart host-app, optionally install unit
 - [ ] H6 GATE before M4/M5: restrict admin to an allowlist and switch the hosted site to real login (M3); no vault or WASM upload on the open test tenant
 - [x] H5 docs/HOSTING.md
-- [x] H7 Verify ALB `x-amzn-oidc-data` JWT in nebula (stdlib ecdsa, pinned signer ARN `--alb-signer`, forwarded user must match the signed subject); mutation-tested. [!] needs user: the ALB ARN to turn it on (not discoverable from this box without AWS credentials)
+- [x] H7 Verify ALB `x-amzn-oidc-data` JWT in nebula (stdlib ecdsa, pinned signer ARN `--alb-signer`, forwarded user must match the signed subject); mutation-tested. User confirmed (2026-12-26) port 8200 is reachable only from the ALB, so header forgery is not exposed; the ARN is now optional defence in depth (low priority)
 
 ## M1a Dev server
 - [x] M1a.1 Build graph (`core/dev/graph`): targets with globs and `!` exclusions, deps/cycle validation, change classification (direct / affected / ignored / unmatched), content hashing, early cutoff, `Run` with failure isolation; default graph for this repo discovers extensions; test that every file in the repo is claimed by a target or an ignore rule; mutation-tested
