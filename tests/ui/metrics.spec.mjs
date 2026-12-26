@@ -64,6 +64,9 @@ test.describe("Metrics (fake Prometheus)", () => {
     // the table fallback carries the numbers
     await page.getByTestId("table-toggle").click();
     expect(await page.locator("[data-testid=data-table] tbody tr").count()).toBeGreaterThan(10);
+    // The kit sets its transition durations to 0 under reduced motion. Without it axe can sample colours in the middle of the 120 ms
+    // theme transition after the switch to dark (intermittent color-contrast failures on the outline buttons).
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await a11y(page);
     await runCommand(page, "theme.mode", { mode: "dark" });
     await a11y(page);
