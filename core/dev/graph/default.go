@@ -9,13 +9,14 @@ import (
 // Targets for this repository. Extensions are discovered from extensions/*/nebula.json so adding one needs no edit here.
 //
 //	api/** and schema/**       embedded into the server (go:embed), so they rebuild it
+//	packages/testkit            test kit only: not part of any build, ignored
 //	packages/sdk, packages/ui   shared packages: rebuild them, then only TYPE-CHECK extensions (their bundles keep
 //	                            working because the SDK is supplied by the core at runtime through the import map)
 //	extensions/<id>/web/**      rebuild only that extension and hot-swap it
 //	extensions/<id>/server/**   rebuild only its WASM module and swap it in the runtime
 //	extensions/<id>/nebula.json validate and refresh the boot payload
 func DefaultTargets(root string) ([]Target, []string, error) {
-	goSrc := []string{"go.mod", "go.sum", "cmd/**", "core/server/**", "api/**", "schema/**", "!**/*_test.go", "!**/testdata/**"}
+	goSrc := []string{"go.mod", "go.sum", "cmd/**", "core/server/**", "core/provision/**", "core/migrate/**", "api/**", "schema/**", "!**/*_test.go", "!**/testdata/**"}
 	ts := []Target{
 		{ID: "contract", Kind: Check, Action: "contract-test",
 			Inputs: []string{"api/**", "schema/**", "tests/contract/**", "extensions/*/nebula.json", "packages/sdk/src/**"}},
@@ -57,7 +58,7 @@ func DefaultTargets(root string) ([]Target, []string, error) {
 				Inputs: []string{dir + "/nebula.json"}, Reaction: "refresh-boot"},
 		)
 	}
-	ignore := []string{"docs/**", "**/*.md", "tests/**", "README.md", ".gitignore", "package.json", "package-lock.json",
+	ignore := []string{"docs/**", "**/*.md", "tests/**", "packages/testkit/**", "README.md", ".gitignore", "package.json", "package-lock.json",
 		"deploy/**", "LICENSE", "tsconfig.ext.json", "extensions/*/web/index.js", "extensions/*/web/index.css", "Dockerfile", ".dockerignore", "docker-compose.yml", "Makefile", ".github/**", "scripts/ci/**", "scripts/devdata.sh", "scripts/record-size.sh", "scripts/size-backfill.mjs", "reports/**", "site/**", "prev/**", "coverage.out", "perf-results.json", "compare.json", ".git", "node_modules", "**/.gitkeep", "**/*_test.go", "**/testdata/**", "**/*.test.*", "**/*.spec.*", ".claude/**"}
 	return ts, ignore, nil
 }

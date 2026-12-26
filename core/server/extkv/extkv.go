@@ -73,6 +73,13 @@ func Open(dir string, limits Limits) (*Service, error) {
 
 func (s *Service) Close() error { return s.db.Close() }
 
+// PurgeExt deletes everything an extension stored in a tenant (user and tenant scope). The extensions service calls it
+// when the extension is uninstalled, so a later install of the same id starts empty.
+func (s *Service) PurgeExt(ctx context.Context, tenantID, ext string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM ext_kv WHERE tenant=? AND ext=?`, tenantID, ext)
+	return err
+}
+
 // Item is one stored document.
 type Item struct {
 	Key       string          `json:"key"`

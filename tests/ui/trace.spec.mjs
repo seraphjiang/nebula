@@ -1,0 +1,303 @@
+// M8.8 Trace extension, driven through commands (ext.nebula.trace.*) and through the UI.
+//   - fake-backed suite: always runs, against a fake OpenSearch that answers the trace queries (tests/harness/faketrace.mjs)
+//   - dev stack suite: NEBULA_DEVDATA=1, against the live local stack (docs/DEVDATA.md: OpenSearch 19200, ClickHouse 18123); ClickHouse needs
+//     NEBULA_DEV_CH_PASSWORD (devdata.env). Loopback is allowed through the operator setting NEBULA_CONNECTORS_ALLOWED_RANGES=127.0.0.1/32.
+import { test, expect } from "../harness/fixtures.mjs";
+import { startServer, installExtension } from "../harness/server.mjs";
+import { httpLogin } from "../harness/auth.mjs";
+import { describe, runCommand, runAgent, openOn } from "../harness/agent.mjs";
+import { startFakeTraces, T1, T2, T3 } from "../harness/faketrace.mjs";
+import { ALLOW_LOOPBACK } from "../harness/fakedata.mjs";
+import { readFileSync, existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+test.use({ allowedErrors: { any: [/\b40[034]\b/, /\b42[02]\b/, /\b50[234]\b/] } });
+const X = (name) => `ext.nebula.trace.${name}`;
+const sid = (n) => n.toString(16).padStart(16, "0");
+
+async function boot(env) {
+  const srv = await startServer({ env: { ...ALLOW_LOOPBACK, ...env }, extensions: ["trace", "explorer"] });
+  const { token } = await httpLogin(srv.url, "admin", "acme");
+  await installExtension(srv.url, token, "nebula.trace", ["datasource:*", "kv", "agent:contribute"]);
+  await installExtension(srv.url, token, "nebula.explorer", ["datasource:*", "kv"]);
+  const api = async (method, path, body) => {
+    const r = await fetch(srv.url + path, { method, headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", "Idempotency-Key": Math.random().toString(36).slice(2) }, body: body && JSON.stringify(body) });
+    const t = await r.text();
+    if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${t}`);
+    return t ? JSON.parse(t) : null;
+  };
+  return { srv, api };
+}
+const open = async (browser, srv, path = "/traces") => { const o = await openOn(browser, srv.url, "admin", "acme", path); await o.page.getByTestId(path.startsWith("/traces/") ? "trace-page" : "traces").waitFor(); return o; };
+const state = async (page) => (await runCommand(page, X("get-state"))).result;
+const rowIds = (page) => page.locator('[role="treeitem"]').evaluateAll((els) => els.map((e) => e.getAttribute("data-span")));
+
+test.describe("Traces (fake OpenSearch)", () => {
+  let env, fake, ds;
+  test.beforeAll(async () => { fake = await startFakeTraces(); env = await boot(); ds = (await env.api("POST", "/v1/datasources", { name: "fake-traces", type: "opensearch", config: { baseUrl: fake.url } })).id; });
+  test.afterAll(async () => { await env?.srv.stop(); await fake?.stop(); });
+
+  test("search: list with duration bars, filters narrow it, a bad filter never reaches the server", async ({ browser, a11y }) => {
+    const { page, context } = await open(browser, env.srv);
+    await expect(page.getByText("Search traces", { exact: true })).toBeVisible();
+    await page.getByTestId("search").click();
+    await expect(page.getByTestId("trace-results")).toBeVisible();
+    await expect(page.getByTestId("search-status")).toContainText("3 traces");
+    const rows = page.locator('[data-testid^="trace-row-"]');
+    expect(await rows.evaluateAll((r) => r.map((x) => x.getAttribute("data-trace")))).toEqual([T3, T2, T1]); // newest first
+    await expect(rows.nth(2)).toContainText("frontend");
+    await expect(rows.nth(2)).toContainText("GET /checkout");
+    await expect(rows.nth(2)).toContainText("400 ms");
+    await expect(rows.nth(2).locator("svg[role=img]")).toHaveAttribute("aria-label", "Duration 400 ms");
+    await expect(rows.nth(2).locator(".nb-badge-danger")).toHaveText("4".replace("4", "1")); // one error span
+    // filters: service + status, then a tag, then durations
+    await page.getByTestId("f-service").fill("payment");
+    await page.getByTestId("f-status").selectOption("error");
+    await page.getByTestId("search").click();
+    await expect(page.getByTestId("search-status")).toContainText("1 traces");
+    await expect(page.locator('[data-testid="trace-row-0"]')).toHaveAttribute("data-trace", T1);
+    await page.getByTestId("f-service").fill(""); await page.getByTestId("f-status").selectOption("any");
+    await page.getByTestId("f-tags").fill("http_route=/products");
+    await page.getByTestId("search").click();
+    await expect(page.locator('[data-testid="trace-row-0"]')).toHaveAttribute("data-trace", T2);
+    await expect(page.getByTestId("search-status")).toContainText("1 traces");
+    await page.getByTestId("f-tags").fill("");
+    await page.getByTestId("f-min").fill("500");
+    await page.getByTestId("search").click();
+    await expect(page.getByTestId("search-status")).toContainText("1 traces");
+    await expect(page.locator('[data-testid="trace-row-0"]')).toHaveAttribute("data-trace", T3);
+    // validation happens before any request
+    const before = fake.requests.length;
+    await page.getByTestId("f-min").fill("abc");
+    await page.getByTestId("search").click();
+    await expect(page.getByTestId("search-error")).toContainText("Min duration");
+    expect(fake.requests.length).toBe(before);
+    // a hostile value is sent as one quoted literal, not as query text
+    await page.getByTestId("f-min").fill("");
+    await page.getByTestId("f-service").fill("x' | head 1 | where 'a");
+    await page.getByTestId("search").click();
+    await expect(page.getByText("No traces match")).toBeVisible();
+    expect(fake.requests.at(-1).query).toContain("service = 'x'' | head 1 | where ''a'");
+    await a11y(page);
+    await context.close();
+  });
+
+  test("waterfall: tree from parent ids, errors and critical path marked, keyboard navigation, collapse, detail, events", async ({ browser, a11y }) => {
+    const { page, context } = await open(browser, env.srv);
+    await page.getByTestId("search").click();
+    await page.getByTestId("trace-open-2").click();
+    await expect(page.getByTestId("trace-page")).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`/traces/${T1}\\?ds=`));
+    await expect(page.getByTestId("trace-title")).toHaveText("frontend GET /checkout");
+    await expect(page.getByTestId("trace-meta")).toContainText("400 ms");
+    await expect(page.getByTestId("trace-meta")).toContainText("5 spans");
+    await expect(page.getByTestId("trace-meta")).toContainText("1 errors");
+    expect(await rowIds(page)).toEqual([sid(1), sid(2), sid(3), sid(4), sid(5)]);
+    const depth = (n) => page.getByTestId(`span-${sid(n)}`).getAttribute("data-depth");
+    expect([await depth(1), await depth(2), await depth(3), await depth(4), await depth(5)]).toEqual(["0", "1", "1", "2", "2"]);
+    // errors and the critical path (frontend -> checkout -> inventory) are marked in data and in the accessible name
+    await expect(page.getByTestId(`span-${sid(4)}`)).toHaveAttribute("data-error", "true");
+    await expect(page.getByTestId(`span-${sid(4)}`)).toHaveAttribute("aria-label", /payment charge 240 ms, error/);
+    for (const n of [1, 3, 5]) await expect(page.getByTestId(`span-${n === 0 ? 0 : sid(n)}`)).toHaveAttribute("data-critical", "true");
+    for (const n of [2, 4]) await expect(page.getByTestId(`span-${sid(n)}`)).not.toHaveAttribute("data-critical", "true");
+    // keyboard: focus the selected row, move, collapse, expand, select
+    await page.getByTestId(`span-${sid(1)}`).focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(page.getByTestId(`span-${sid(2)}`)).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(page.getByTestId(`span-${sid(3)}`)).toBeFocused();
+    await expect(page.getByTestId(`span-${sid(3)}`)).toHaveAttribute("aria-expanded", "true");
+    await page.keyboard.press("ArrowLeft"); // collapse checkout
+    expect(await rowIds(page)).toEqual([sid(1), sid(2), sid(3)]);
+    await expect(page.getByTestId(`span-${sid(3)}`)).toHaveAttribute("aria-expanded", "false");
+    await expect(page.getByTestId(`span-${sid(3)}`)).toHaveAttribute("aria-label", /360 ms \(\+2\), on the critical path, collapsed, 2 spans hidden/);
+    await page.keyboard.press("ArrowLeft"); // already collapsed: go to the parent
+    await expect(page.getByTestId(`span-${sid(1)}`)).toBeFocused();
+    await page.keyboard.press("End");
+    await expect(page.getByTestId(`span-${sid(3)}`)).toBeFocused();
+    await page.keyboard.press("ArrowRight"); // expand
+    expect(await rowIds(page)).toHaveLength(5);
+    await page.keyboard.press("ArrowRight"); // first child
+    await expect(page.getByTestId(`span-${sid(4)}`)).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId(`span-${sid(4)}`)).toHaveAttribute("aria-selected", "true");
+    // the detail panel follows the selection: attributes and events
+    const d = page.getByTestId("span-detail");
+    await expect(d).toContainText("charge");
+    await expect(page.getByTestId("d-service")).toHaveText("payment");
+    await expect(page.getByTestId("d-duration")).toContainText("240 ms");
+    await expect(page.getByTestId("d-attrs")).toContainText("http_route");
+    await expect(page.getByTestId("d-events")).toContainText("exception");
+    await expect(page.getByTestId("d-events")).toContainText("card declined");
+    // roving tabindex: exactly one row is tabbable
+    expect(await page.locator('[role="treeitem"][tabindex="0"]').count()).toBe(1);
+    // a click on the twisty collapses with the mouse
+    await page.getByTestId(`toggle-${sid(3)}`).click();
+    expect(await rowIds(page)).toEqual([sid(1), sid(2), sid(3)]);
+    await page.getByRole("button", { name: "Expand all" }).click();
+    expect(await rowIds(page)).toHaveLength(5);
+    await a11y(page);
+    // dark theme too
+    await runCommand(page, "theme.mode", { mode: "dark" });
+    await page.waitForFunction(() => document.documentElement.dataset.theme === "dark" && document.getAnimations().every((a) => a.playState === "finished")); // colours are mid-transition until then
+    await a11y(page);
+    await context.close();
+  });
+
+  test("linked logs: the trace's lines, only the selected span, and the Explorer link opens the same query", async ({ browser }) => {
+    const { page, context } = await open(browser, env.srv, `/traces/${T1}?ds=${ds}`);
+    await expect(page.getByTestId("logs-table")).toBeVisible();
+    await expect(page.getByTestId("logs-table").locator("tbody tr")).toHaveCount(3);
+    await expect(page.getByTestId("logs-table")).toContainText("card declined by issuer");
+    await page.getByTestId(`span-${sid(4)}`).click();
+    await page.getByTestId("logs-span-only").check();
+    await expect(page.getByTestId("logs-table").locator("tbody tr")).toHaveCount(1);
+    expect(fake.requests.at(-1).query).toBe(`source=otel-logs-demo | where trace_id = '${T1}' and span_id = '${sid(4)}' | sort @timestamp | head 200`);
+    await page.getByTestId("logs-span-only").uncheck();
+    await expect(page.getByTestId("logs-table").locator("tbody tr")).toHaveCount(3);
+    // a span with no log lines says so
+    await page.getByTestId(`span-${sid(2)}`).click();
+    await page.getByTestId("logs-span-only").check();
+    await expect(page.getByTestId("logs-empty")).toBeVisible();
+    // the Explorer opens with this query in its editor (it does not run it)
+    await page.getByTestId("logs-explorer").click();
+    await page.getByTestId("explorer").waitFor();
+    await expect(page.getByTestId("query-text")).toHaveValue(`source=otel-logs-demo | where trace_id = '${T1}' and span_id = '${sid(2)}' | sort @timestamp | head 200`);
+    await context.close();
+  });
+
+  test("services (rate, errors, latency) and dependencies", async ({ browser, a11y }) => {
+    const { page, context } = await open(browser, env.srv);
+    await page.getByRole("tab", { name: "Services" }).click();
+    await expect(page.getByTestId("red-table")).toBeVisible();
+    await expect(page.getByTestId("red-frontend")).toContainText("3"); // three server spans
+    await expect(page.getByTestId("red-payment")).toContainText("100.0%"); // its one request failed
+    await expect(page.getByTestId("red-payment")).toContainText("240 ms");
+    await expect(page.getByTestId("red-search")).toContainText("0%");
+    await a11y(page);
+    await page.getByRole("tab", { name: "Dependencies" }).click();
+    await expect(page.getByTestId("deps-table")).toBeVisible();
+    const edges = await page.locator('[data-testid^="dep-"]').evaluateAll((r) => r.map((x) => x.getAttribute("data-testid")).sort());
+    expect(edges).toEqual(["dep-checkout-inventory", "dep-checkout-payment", "dep-frontend-auth", "dep-frontend-checkout", "dep-frontend-inventory", "dep-frontend-search"]);
+    await expect(page.getByTestId("dep-checkout-payment")).toContainText("1");
+    await a11y(page);
+    // the service names feed the search form's suggestions
+    await page.getByRole("tab", { name: "Traces" }).click();
+    expect(await page.locator("#tr-services option").evaluateAll((o) => o.map((x) => x.value).sort())).toContain("payment");
+    await context.close();
+  });
+
+  test("deep links: a trace by id, a bad id, an unknown trace, an unknown datasource", async ({ browser }) => {
+    const { page, context } = await open(browser, env.srv, `/traces/${T3}?ds=${ds}`);
+    await expect(page.getByTestId("trace-title")).toHaveText("frontend GET /search");
+    expect(await rowIds(page)).toEqual([sid(32), sid(33)]);
+    const before = fake.requests.length;
+    await runCommand(page, "nav.go", { path: "/traces/not-a-trace-id%27%20OR" });
+    await expect(page.getByTestId("trace-error")).toContainText("is not a trace id");
+    expect(fake.requests.length).toBe(before);
+    await runCommand(page, "nav.go", { path: `/traces/ffffffffffffffff?ds=${ds}` });
+    await expect(page.getByTestId("trace-error")).toContainText("No spans found");
+    await runCommand(page, "nav.go", { path: `/traces/${T1}?ds=nope` });
+    await expect(page.getByTestId("trace-error")).toContainText("not available");
+    await context.close();
+  });
+
+  test("a scripted model finds the failing trace and names the failing service using only commands", async ({ browser }) => {
+    const { page, context } = await open(browser, env.srv);
+    const cmds = (await describe(page)).commands.map((c) => c.id);
+    expect(cmds).toEqual(expect.arrayContaining([X("search"), X("open-trace"), X("select-span"), X("toggle-span"), X("load-logs"), X("load-services"), X("load-dependencies"), X("get-state"), X("find_traces"), X("get_trace"), X("nebula.trace.open")]));
+    const run = await runAgent(page, (ctx, mem) => {
+      const offered = (id) => ctx.commands.some((c) => c.id === id);
+      if (!mem.results[X("search")]) return { command: X("search"), input: { status: "error", limit: 5 } };
+      const hit = mem.results[X("search")].search.top[0];
+      if (!hit) return { done: true, answer: "no failing traces" };
+      if (!mem.results[X("open-trace")]) return { command: X("open-trace"), input: { traceId: hit.traceId } };
+      const t = mem.results[X("open-trace")];
+      if (!mem.results[X("load-logs")] && offered(X("load-logs"))) return { command: X("load-logs"), input: {} };
+      const bad = t.errorSpans[0];
+      return { done: true, answer: { service: bad.service, operation: bad.operation, logs: mem.results[X("load-logs")].lines } };
+    });
+    expect(run.answer).toEqual({ service: "payment", operation: "charge", logs: 3 });
+    expect(run.trace.map((s) => s.command)).toEqual([X("search"), X("open-trace"), X("load-logs")]);
+    // the page followed the commands
+    await expect(page.getByTestId("trace-title")).toHaveText("frontend GET /checkout");
+    // selecting a span and collapsing through commands
+    expect((await runCommand(page, X("select-span"), { spanId: sid(4) })).result.trace.selected.service).toBe("payment");
+    expect((await runCommand(page, X("toggle-span"), { spanId: sid(3), open: false })).ok).toBe(true);
+    expect(await rowIds(page)).toEqual([sid(1), sid(2), sid(3)]);
+    expect((await runCommand(page, X("select-span"), { spanId: "nope" })).ok).toBe(false);
+    expect((await runCommand(page, X("open-trace"), { traceId: "x' OR 1" })).ok).toBe(false);
+    await context.close();
+  });
+});
+
+test.describe("no datasource", () => {
+  test("without a trace datasource the page explains what to do", async ({ browser }) => {
+    const env = await boot();
+    try {
+      const { page, context } = await openOn(browser, env.srv.url, "admin", "acme", "/traces");
+      await expect(page.getByText("No data source with traces")).toBeVisible();
+      await context.close();
+    } finally { await env.srv.stop(); }
+  });
+});
+
+// ---------------- live local dev stack ----------------
+const devEnv = () => {
+  const file = process.env.NEBULA_DEVDATA_ENV || join(homedir(), ".config/nebula/devdata.env");
+  const m = existsSync(file) ? /^NEBULA_DEV_CH_PASSWORD=(.*)$/m.exec(readFileSync(file, "utf8")) : null;
+  return { chPassword: m?.[1]?.trim() };
+};
+test.describe("Traces on the live dev data stack", () => {
+  test.skip(process.env.NEBULA_DEVDATA !== "1", "set NEBULA_DEVDATA=1 with the dev stack up (npm run devdata:up)");
+  let env;
+  test.beforeAll(async () => {
+    env = await boot();
+    const os = process.env.NEBULA_DEV_OS_PORT ?? "19200", ch = process.env.NEBULA_DEV_CH_HTTP_PORT ?? "18123";
+    await env.api("POST", "/v1/datasources", { name: "dev-opensearch", type: "opensearch", config: { baseUrl: `http://127.0.0.1:${os}` } });
+    const pw = devEnv().chPassword;
+    if (pw) await env.api("POST", "/v1/datasources", { name: "dev-clickhouse", type: "clickhouse", config: { url: `http://127.0.0.1:${ch}`, database: "otel", username: "nebula" }, secrets: { password: pw } });
+  });
+  test.afterAll(async () => { await env?.srv.stop(); });
+
+  for (const [label, dsName, needsPw] of [["OpenSearch", "dev-opensearch (opensearch)", false], ["ClickHouse", "dev-clickhouse (clickhouse)", true]]) {
+    test(`${label}: search, filters, waterfall of a real trace, linked logs, RED and dependencies`, async ({ browser, a11y }) => {
+      test.skip(needsPw && !devEnv().chPassword, "no NEBULA_DEV_CH_PASSWORD in the devdata env file");
+      const { page, context } = await open(browser, env.srv);
+      await page.getByTestId("ds-select").selectOption({ label: dsName });
+      expect((await runCommand(page, X("set-range"), { from: "now-7d", to: "now" })).ok).toBe(true); // the demo data was seeded some hours ago
+      await page.getByTestId("f-limit").fill("10");
+      await page.getByTestId("f-service").fill("frontend");
+      await page.getByTestId("search").click();
+      await expect(page.getByTestId("trace-results")).toBeVisible({ timeout: 30000 });
+      expect(await page.locator('[data-testid^="trace-row-"]').count()).toBeGreaterThan(1);
+      // status error: only traces that have an error span
+      await page.getByTestId("f-status").selectOption("error");
+      await page.getByTestId("search").click();
+      await expect(page.getByTestId("search-status")).toBeVisible({ timeout: 30000 });
+      const errCells = page.locator('[data-testid^="trace-row-"] td:nth-child(5)'); // the Errors column; the old rows stay until the new result arrives
+      await expect.poll(async () => { const t = await errCells.allTextContents(); return t.length > 0 && t.every((x) => Number(x) > 0); }, { timeout: 30000 }).toBe(true);
+      // the waterfall of the first one
+      await page.getByTestId("trace-open-0").click();
+      await expect(page.getByTestId("waterfall")).toBeVisible({ timeout: 30000 });
+      expect((await rowIds(page)).length).toBeGreaterThan(1);
+      await expect(page.locator('[role="treeitem"][data-depth="0"]')).toHaveCount(1);
+      await expect(page.locator('[data-error="true"]').first()).toBeVisible();
+      expect(await page.locator('[data-critical="true"]').count()).toBeGreaterThan(1);
+      await expect(page.getByTestId("span-detail")).toBeVisible();
+      await expect(page.getByTestId("logs-table")).toBeVisible({ timeout: 30000 });
+      await a11y(page);
+      // RED and dependencies of the demo services
+      await page.getByTestId("back").click();
+      await page.getByTestId("traces").waitFor();
+      await page.getByRole("tab", { name: "Services" }).click();
+      await expect(page.getByTestId("red-table")).toBeVisible({ timeout: 30000 });
+      for (const s of ["frontend", "checkout", "payment"]) await expect(page.getByTestId(`red-${s}`)).toBeVisible();
+      await page.getByRole("tab", { name: "Dependencies" }).click();
+      await expect(page.getByTestId("deps-table")).toBeVisible({ timeout: 30000 });
+      await expect(page.getByTestId("dep-frontend-checkout")).toBeVisible();
+      await context.close();
+    });
+  }
+});

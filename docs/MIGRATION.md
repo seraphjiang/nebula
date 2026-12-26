@@ -1,0 +1,251 @@
+# Migration to OpenTelemetry (M9)
+
+`nebula migrate` moves logs, traces and metrics from Splunk, ClickHouse, Prometheus and OpenSearch into the OpenTelemetry
+data model, stored in ClickHouse or OpenSearch. Queries and dashboards are translated by separate components
+(M9.3 `core/migrate/translate`, M9.4 `core/migrate/dashboards`) that plug into the same engine. Requirement text:
+`docs/REQUIREMENTS.md`, "Migration request".
+
+## 1. Architecture and extension ownership
+
+Per `docs/decisions/0001-extension-owned-interfaces.md` the migration interfaces are not core seams. The first-party
+`nebula.migrate` extension owns four versioned extension points (`APIVersion` 1):
+
+| Point | Go interface (`core/migrate/iface.go`) | Contribution |
+|---|---|---|
+| `migration.source` | `Source`, built by `SourceFactory` | `Descriptor` (id, label, configSchema, credentialSchema, signals, queryLanguage) |
+| `migration.sink` | `Sink`, built by `SinkFactory` | `Descriptor` |
+| `migration.translator` | `Translator` (query text, from, to -> text + `Report`) | `TranslatorInfo` |
+| `migration.dashboardImporter` | `DashboardImporter` (export file -> Nebula dashboards + `Report`) | `ImporterInfo` |
+
+Rules that keep this portable:
+
+- `core/migrate` (interfaces, record model, registry, engine) imports only the standard library and yaml. Every source and
+  sink is its own package (`core/migrate/sources/<name>`, `core/migrate/sinks/<name>`) that imports only `core/migrate`.
+  `core/migrate/builtin` registers the four reference sources and two reference sinks with owner `builtin`; they can be
+  shipped as separate extensions that depend on `nebula.migrate` and register the same factories through the generic
+  extension point mechanism (owner = extension id, per tenant enablement through `migrate.Allow`).
+- Outbound HTTP goes through `Params.HTTP`, supplied by the host: the connector grade client (`netguard`), so SSRF policy
+  is the operator's (`connectors.allowed_address_ranges`, ...). A job can only narrow it (`allowedAddressRanges`).
+- Credentials are never in `Params.Config`: `Params.Secret(name)` returns them, resolved by the host from `secretRef`.
+- Translators and importers are registered in the same `Registry` (`RegisterTranslator`, `RegisterImporter`); the engine
+  and the importers call them through `migrate.Translator`. The engine translates a job filter when its language differs
+  from the source's native one.
+
+### 1.1 Contribution descriptors (extension points, X15)
+The generic mechanism of ADR 0001 (`provides.points[]` with a JSON Schema of one contribution, `contributes.points.<pointId>[]`,
+`dependencies[]`; Go side `extdeps.Service.Points(ctx, pointID)`) is not wired in yet. The registry is shaped to match it: the
+`nebula.migrate` extension will provide four points with owner `nebula.migrate`, `version` 1, and a contribution is the declarative
+descriptor, the implementation is resolved by id from the in-process registry (`Registry.Source(id, allow)` and friends):
+
+| Point | Contribution fields (JSON) |
+|---|---|
+| `migration.source` | `id` (`^[a-z][a-z0-9-]{0,62}$`), `label`, `version`, `signals[]` (logs, traces, metrics), `queryLanguage`, `configSchema`, `credentialSchema` (the fields of `migrate.Descriptor`; `owner` is the contributing extension, filled by core) |
+| `migration.sink` | same, without `queryLanguage` |
+| `migration.translator` | `id`, `label`, `from`, `to` (`TranslatorInfo`) |
+| `migration.dashboardImporter` | `id`, `label`, `format` (`ImporterInfo`) |
+
+A contributing extension (for example `nebula.migrate-splunk`) lists `nebula.migrate` in `dependencies` (with the point and range), and
+registers the descriptor in its manifest; until the loader exists the built in package registers the same descriptor through
+`builtin.Register` with owner `builtin`. `Allow` maps to per tenant enablement of the owner.
+
+## 2. Canonical model (`core/migrate/model.go`)
+
+Every source emits `LogRecord`, `Span` and `MetricPoint` (OTel logs, traces and metrics data model); sinks consume only these.
+Attribute values are strings in v1 (typed attributes, arrays and nested bodies are flattened to strings, out of scope).
+Each record carries a deterministic `ID` (sha256 of source type, stream and the source's own identity, 32 hex). Time is UTC.
+
+Severity (`migrate.NormSeverity`): text is upper-cased and mapped to the OTel base number; numbers follow the OTel table
+(TRACE 1-4, DEBUG 5-8, INFO 9-12, WARN 13-16, ERROR 17-20, FATAL 21-24).
+
+| Source text | OTel text | Number |
+|---|---|---|
+| TRACE, VERBOSE, FINEST | TRACE | 1 |
+| DEBUG, FINE, DBG | DEBUG | 5 |
+| INFO, INFORMATION, NOTICE | INFO | 9 |
+| WARN, WARNING | WARN | 13 |
+| ERROR, ERR, SEVERE | ERROR | 17 |
+| CRITICAL, FATAL, ALERT, EMERG, EMERGENCY, PANIC | FATAL | 21 |
+| syslog 0-7 | 0,1,2 FATAL; 3 ERROR; 4 WARN; 5,6 INFO; 7 DEBUG | |
+
+An unparsable level keeps the original text and number 0 (unspecified). `trace_id` is normalised to 32 lower case hex
+digits (dashes removed, `0x` prefix stripped, left-padded if it is shorter hex; all zero means none), `span_id` to 16.
+
+## 3. Mapping tables per source
+
+### 3.1 Splunk (REST export, `sources/splunk`)
+Streams are Splunk indexes (`GET /services/data/indexes`: `totalEventCount`, `minTime`, `maxTime`). Reading uses
+`POST /services/search/jobs/export` with `search index="<idx>" <filter>`, `earliest_time` and `latest_time` (epoch seconds),
+`output_mode=json`, `adhoc_search_level=verbose`, streamed line by line (`{"preview":false,"result":{...}}`).
+
+| Splunk | OTel log record |
+|---|---|
+| `_time` | Time |
+| `_raw` | Body |
+| `host` | resource `host.name` |
+| `sourcetype` (override: `mapping.serviceField`) | resource `service.name`; also attribute `splunk.sourcetype` |
+| `index` | attribute `splunk.index` |
+| `source` | attribute `log.file.path` (and `splunk.source`) |
+| field `level`, `log_level`, `severity`, `loglevel`; else first level word in `_raw` | SeverityText / SeverityNumber |
+| field `trace_id`, `traceId`, `span_id`, `spanId`; else `trace_id=<hex>` / `"trace_id":"<hex>"` in `_raw` | TraceId / SpanId |
+| `_cd` (bucket:offset, unique per index) | ID = hash(index, `_cd`) |
+| any other extracted field not starting with `_` (and not in the skip list `punct`, `linecount`, `timestartpos`, `timeendpos`, `splunk_server`, `date_*`, `eventtype`, `tag`) | Attributes (same name) |
+
+Auth: `Authorization: Bearer <token>` (Splunk authentication token) or HTTP basic user and password. Splunk has no trace or
+metric export here: only logs (metric indexes through `mstats`, and HEC/Observability data, are out of scope).
+Splunk "events" are all logs; structured JSON events keep `_raw` as Body and their JSON fields become attributes when
+Splunk extracted them.
+**Validation status: developed against a fake HTTP server built from the documented REST shapes. Not validated against a real
+Splunk instance.**
+
+### 3.2 ClickHouse (`sources/clickhouse`)
+Streams are tables of one database (`system.tables`, `total_rows`). Default mode `otel` expects the OpenTelemetry ClickHouse
+exporter schema; `generic` maps arbitrary tables through `mapping`. The table's signal comes from its name
+(`otel_logs`, `otel_traces`, `otel_metrics_gauge|sum|histogram`, also with the exporter's prefixes) or from
+`mapping.tables.<name>.signal`. Rows are read with a window predicate on the time column and streamed as JSONEachRow
+(`readonly=2`). Column lookup is case insensitive; every logical field can be overridden with `mapping.tables.<name>.columns`.
+
+| Signal | Logical field -> default column (exporter schema) |
+|---|---|
+| logs | time `Timestamp`, traceId `TraceId`, spanId `SpanId`, severityText `SeverityText`, severityNumber `SeverityNumber`, body `Body`, resource `ResourceAttributes` (map), service `ServiceName` (resource `service.name` when missing), scope `ScopeName`, attributes `LogAttributes` (map) |
+| traces | time `Timestamp`, traceId, spanId, parentSpanId `ParentSpanId`, name `SpanName`, kind `SpanKind`, status `StatusCode`, message `StatusMessage`, duration `Duration` (ns, end = start + duration), resource `ResourceAttributes`, service `ServiceName`, attributes `SpanAttributes` |
+| metrics gauge | time `TimeUnix`, name `MetricName`, description `MetricDescription`, unit `MetricUnit`, value `Value`, resource, service, attributes `Attributes`, start `StartTimeUnix` |
+| metrics sum | gauge fields plus `IsMonotonic`, `AggregationTemporality` (1 delta, 2 cumulative, or text) |
+| metrics histogram | time, name, attributes, `Count`, `Sum`, `BucketCounts`, `ExplicitBounds` (len bounds + 1 counts) |
+
+Generic mode: `mapping.tables.<t>.columns` names the column for each logical field (`time` is required), `attributeColumns`
+lists columns copied to attributes, and `restAsAttributes: true` copies every unmapped column (attributes are stringified; a
+Map column is merged into attributes). Kinds and status codes accept the OTel names (`SPAN_KIND_SERVER`, `Server`, `STATUS_CODE_ERROR`) and are
+normalised to `SERVER`, `ERROR`, ... . Record ID: hash(database, table, the row's JSON); two completely identical
+rows collapse to one record.
+
+### 3.3 Prometheus (`sources/prometheus`)
+Streams are metric families (`/api/v1/label/__name__/values`, `/api/v1/metadata` for types). A family with
+`<n>_bucket`, `<n>_sum` and `<n>_count` is one histogram stream `<n>`. Data is read with `query_range` per window and chunk
+(at most 10000 steps per request, window boundaries aligned to the step so chunks neither overlap nor leave gaps).
+
+| Prometheus | OTel metric point |
+|---|---|
+| `counter` (metadata) or `_total` | sum, monotonic, cumulative; name unchanged (the `_total` suffix is kept so PromQL stays valid) |
+| `gauge`, unknown | gauge |
+| `histogram` | histogram: `_bucket{le}` cumulative counts are converted to per bucket counts, `ExplicitBounds` are the finite `le`s, `_count` -> Count, `_sum` -> Sum; points exist only where `_bucket`, `_count` and `_sum` all have a sample |
+| `summary` | `<n>{quantile}` gauge with attribute `quantile`; `<n>_sum`, `<n>_count` monotonic sums |
+| label `job` | resource `service.name` |
+| label `instance` | resource `service.instance.id` |
+| other labels (not `__name__`, `le`) | attributes |
+| metadata help, unit | Description, Unit |
+| sample timestamp | Time (step aligned); StartTime unset |
+
+Resolution is the job's `step` (default 60s): Prometheus is a sampled store and the migration re-samples at the step, it is not a
+raw sample copy (remote read is not used). Staleness: `query_range` already omits stale periods (a stale marker ends a
+series, no point is produced for a gap); explicit NaN and infinite samples are skipped and counted as a warning.
+Exemplars are out of scope for v1 (optional per the request). ID: hash(name, sorted labels, timestamp).
+
+### 3.4 OpenSearch (`sources/opensearch`)
+Streams are indices matching `selection.names` (`_cat/indices`, dot-indices skipped, `docs.count` as estimate). The schema
+of each index is detected from its mapping, or forced with `mapping.indices.<glob>.schema`:
+
+| Schema | Detection | Log fields | Span fields |
+|---|---|---|---|
+| `otel` (the dev stack and Nebula's own layout) | has `trace_id` or `severity_text`/`body` | `@timestamp`, `body`, `severity_text`, `severity_number`, `trace_id`, `span_id`, `service`, `host`, `resource.*`, `attributes.*` | `@timestamp` start, `end_time` or `duration_ms`, `trace_id`, `span_id`, `parent_span_id`, `name`, `kind`, `status_code`, `status_message`, `service` |
+| `ecs` | has `ecs.version` or `log.level` | `@timestamp`, `message` (Body), `log.level`, `trace.id`, `span.id`, `service.name`, `host.name`, `labels.*`, other fields | (APM spans: `span.id`, `parent.id`, `span.name`, `span.duration.us`, `transaction.*`: logs only in v1) |
+| `generic` | otherwise | `mapping.indices.<glob>.fields` names the source field of time (required), body, severity, traceId, spanId, service, host | name, spanId, parentSpanId, kind, status, start, end |
+
+A document is a trace span when `mapping.indices.<glob>.signal` is `traces`, or `span_id` plus one of `parent_span_id`,
+`end_time`, `duration_ms` exist. Other `_source` fields are flattened (`a.b.c`) into attributes (prefixes `attributes.` and
+`labels.` are stripped; `resource.*` goes to the resource). Service and host become resource `service.name`, `host.name`.
+Reading uses the scroll API with a time-sorted range query (`gte`, `lt`) plus an optional `query_string` filter;
+PIT with `search_after` is a possible later replacement (same interface). ID: hash(index, `_id`).
+
+Engine level mapping overrides apply to every source (`mapping:` in the job): `resource: {key: value}` adds resource attributes
+when absent, `attributeRename: {from: to}` renames attribute and resource keys (the dev data uses `http_route`, semantic
+convention is `http.route`), `dropAttributes: [keys]`.
+
+## 4. Targets
+
+### 4.1 ClickHouse sink (`sinks/clickhouse`)
+Tables (created when `createTables: true`, default), names configurable, defaults follow the OpenTelemetry ClickHouse exporter and
+the dev stack:
+
+| Table | Columns |
+|---|---|
+| `otel_logs` | `Timestamp DateTime64(9)`, `TraceId`, `SpanId`, `SeverityText`, `SeverityNumber`, `ServiceName`, `Body`, `ResourceAttributes Map(String,String)`, `ScopeName`, `LogAttributes Map`, `RecordId` |
+| `otel_traces` | `Timestamp DateTime64(9)`, `TraceId`, `SpanId`, `ParentSpanId`, `SpanName`, `SpanKind`, `ServiceName`, `ResourceAttributes`, `SpanAttributes`, `Duration UInt64` (ns), `StatusCode`, `StatusMessage`, `RecordId` |
+| `otel_metrics_gauge` | `TimeUnix DateTime64(9)`, `StartTimeUnix`, `MetricName`, `MetricDescription`, `MetricUnit`, `ServiceName`, `ResourceAttributes`, `Attributes`, `Value Float64`, `RecordId` |
+| `otel_metrics_sum` | gauge columns plus `IsMonotonic Bool`, `AggregationTemporality Int32` (2 cumulative, 1 delta) |
+| `otel_metrics_histogram` | gauge fields without `Value`, plus `Count UInt64`, `Sum Float64`, `BucketCounts Array(UInt64)`, `ExplicitBounds Array(Float64)`, `AggregationTemporality` |
+
+Engine `ReplacingMergeTree` ordered by (service, time, `RecordId`): replays collapse on merge, and `count` in verify uses
+`uniqExact(RecordId)`. Inserts are JSONEachRow with `input_format_skip_unknown_fields=1`, so an existing dev-stack style table
+without `RecordId` and the extra columns works too (then there is no replay protection and sample fetch is skipped).
+
+### 4.2 OpenSearch sink (`sinks/opensearch`)
+Indices `otel-logs-<ns>`, `otel-traces-<ns>`, `otel-metrics-<ns>` (`namespace`, default `migrated`; names are overridable).
+Documents (`index` op, `_id` = record ID, so replays overwrite):
+
+| Signal | Fields |
+|---|---|
+| logs | `@timestamp`, `trace_id`, `span_id`, `severity_text`, `severity_number`, `body`, `scope_name`, `service`, `host`, `resource{}`, `attributes{}` |
+| traces | `@timestamp` (start), `end_time`, `duration_ms`, `trace_id`, `span_id`, `parent_span_id`, `name`, `kind`, `status_code`, `status_message`, `service`, `resource{}`, `attributes{}` |
+| metrics | `@timestamp`, `name`, `type`, `unit`, `description`, `value`, `monotonic`, `temporality`, `count`, `sum`, `bounds`, `bucket_counts`, `service`, `resource{}`, `attributes{}` |
+
+`service` and `host` repeat `resource.service.name` / `resource.host.name` so the Explorer and the dev stack queries work
+unchanged. With `dataStream: true` the sink creates an index template with a data stream and uses the `create` op
+(409 on a replay is success). Strings are mapped as keywords by a dynamic template (timestamps as dates, body as text).
+Bulk: batches of `batchSize` documents, item errors are examined one by one: 429 and 5xx are retried with exponential
+backoff and jitter, other 4xx are permanent and reported (first reason plus count), never silently dropped.
+
+## 5. Jobs, resumability, idempotency
+
+Job file (yaml), `nebula migrate plan|run|resume|verify -f job.yaml`:
+```yaml
+version: 1
+name: ch-to-os
+source:
+  type: clickhouse                 # a registered source type
+  config: {url: "http://<host>:8123", database: otel, username: nebula}
+  secrets: {password: {env: CH_PASSWORD}}   # secretRef: env or file only
+  allowedAddressRanges: ["10.0.0.0/8"]      # optional, can only narrow operator policy
+sink:
+  type: opensearch
+  config: {baseUrl: "http://<host>:9200", namespace: migrated}
+selection: {names: ["otel_*"], from: "2026-12-01T00:00:00Z", to: "2026-12-02T00:00:00Z", filter: "ServiceName = 'checkout'"}
+mapping: {resource: {deployment.environment: prod}, attributeRename: {http_route: http.route}}
+run: {window: 1h, concurrency: 4, batchSize: 2000, recordsPerSecond: 0, retries: 3, checkpoint: ./job.checkpoint.json}
+```
+- Credentials: only `secretRef` (`env: NAME` or `file: /path`, file must not be group or world readable). Literal secrets
+  (a `password`, `token`, `secret`, `apiKey` key in `config`) fail validation; secrets never reach logs, plan output,
+  errors or the checkpoint (the job fingerprint hashes the spec without secret values).
+- Windows: the selected time range is cut into `run.window` slices. A task is (stream, window). Workers
+  (`run.concurrency`) read a task, normalise, write batches to the sink (rate limited by `recordsPerSecond`) and the task is marked done in the checkpoint
+  (JSON file, written atomically after each task) only after the sink accepted everything. A failing task retries
+  (`run.retries`, backoff) and is then marked failed; other tasks continue; the run exits non zero.
+- `resume` loads the checkpoint (same job fingerprint required, else refused), skips done tasks and retries failed ones.
+  `run` refuses an existing checkpoint unless `--restart`. A crash loses at most the in-flight tasks, which rerun.
+- Idempotency: record IDs are deterministic, the OpenSearch sink overwrites by `_id`, the ClickHouse sink collapses by `RecordId`
+  on merge. A re-run of any window gives the same final data.
+- `plan` is read only: discovers streams and estimated volumes (documents or rows, series times steps), windows, tasks and
+  warnings (schemas detected, unmapped columns, translated filters). Nothing is written, nothing is created in the sink.
+- `verify`: per signal (metrics: per metric) source count vs sink count over the job range, plus a sample of
+  `--sample N` (default 20) records per stream re-read from the source, fetched from the sink by ID and diffed field by field (time at
+  millisecond precision, ids, severity, body, resource, attributes). Exit 0 only when counts match and no diff exists.
+  The sink target should hold only the migrated data of that range, otherwise counts differ by design.
+
+## 6. Cutover plan
+1. `plan` the job, review volume and the mapping; run a one day pilot into a scratch target and `verify` it.
+2. Backfill history oldest to newest in windows; `resume` after any interruption; `verify` the range.
+3. Dual write: send new telemetry to old and new systems (collector with two exporters) from a chosen cutover time T.
+4. Run a final incremental migration for [last migrated, T) and `verify` it.
+5. Switch Nebula dashboards (translated, see M9.3, M9.4) and alerts to the new datasources, compare key panels side by side.
+6. Keep the old system read only for the retention period, then decommission.
+
+## 7. Limits and out of scope
+Typed attributes and nested bodies (strings only), Prometheus raw samples (re-sampled at `step`), exemplars, native
+histograms, Splunk metrics and HEC data, saved searches and alerts of Splunk (query translation covers searches),
+OpenSearch APM span documents in ECS, live tail migration (use dual write), deletes and updates in the source after a window
+was moved, ordering guarantees (sinks are unordered), and exactly-once on ClickHouse before merges. Splunk is validated
+against fixtures only (see 3.1).
+
+## 8. Testing
+Unit tests with fakes (`httptest` servers shaped like the documented APIs: Splunk, OpenSearch, Prometheus, ClickHouse) run
+always. Live tests (`NEBULA_DEVDATA=1`, dev stack of `docs/DEVDATA.md`, tables and indices prefixed `migrate_test_`, removed afterwards)
+migrate ClickHouse to OpenSearch, OpenSearch to ClickHouse and Prometheus to ClickHouse and run `verify`.

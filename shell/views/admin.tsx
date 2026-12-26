@@ -91,6 +91,7 @@ function InstalledTab(p: { o: Ops; version: number; changed(): void }) {
     return items.map((e, i) => ({ e, v: vs[i] }));
   }, [p.version]);
   const [dlg, setDlg] = useState<Dlg | null>(null);
+  const [filter, setFilter] = useState(""), [chip, setChip] = useState<"all" | "attention" | "active" | "blocked">("all");
   const done = (msg: string) => { setDlg(null); toast({ title: msg, variant: "success" }); p.changed(); list.reload(); };
   const revoked = (list.data ?? []).filter((r) => r.e.state === "revoked");
   const changePolicy = async (r: Row, policy: Policy) => {
@@ -100,13 +101,27 @@ function InstalledTab(p: { o: Ops; version: number; changed(): void }) {
   };
   if (list.loading && !list.data) return <Loading />;
   if (list.error) return <Alert>{list.error}</Alert>;
-  const rows = list.data ?? [];
+  const all = list.data ?? [];
+  const needle = filter.trim().toLowerCase();
+  const rows = all.filter((r) => (!needle || `${label(r.e)} ${r.e.id} ${r.e.publisher ?? ""}`.toLowerCase().includes(needle))
+    && (chip === "all" || (chip === "attention" ? needsAction(r.e, r.v) !== null : chip === "blocked" ? r.e.policy === "blocked" : r.e.policy !== "blocked" && needsAction(r.e, r.v) === null)));
+  const chips: [typeof chip, string, number][] = [["all", "All", all.length], ["attention", "Needs attention", all.filter((r) => needsAction(r.e, r.v) !== null).length],
+    ["active", "Approved", all.filter((r) => r.e.policy !== "blocked" && needsAction(r.e, r.v) === null).length], ["blocked", "Blocked", all.filter((r) => r.e.policy === "blocked").length]];
   return (
     <div>
+      {all.length > 0 && (
+        <div class="nbv-row" role="search">
+          <div class="nbv-grow"><Input label="Filter installed extensions" type="search" data-testid="installed-search" value={filter} onInput={(e) => setFilter((e.target as HTMLInputElement).value)} placeholder="Name, id or publisher" /></div>
+          <div class="nbv-actions" role="group" aria-label="Filter by status">
+            {chips.map(([k, text, n]) => <Button key={k} size="sm" variant={chip === k ? "primary" : "outline"} aria-pressed={chip === k} data-testid={`chip-${k}`} onClick={() => setChip(k)}>{text} ({n})</Button>)}
+          </div>
+        </div>
+      )}
       {revoked.map((r) => (
         <Alert key={r.e.id}><strong>{label(r.e)} {r.e.version} was revoked by its registry.</strong> It is disabled for everyone. Roll back or uninstall it.</Alert>
       ))}
-      {rows.length === 0 ? <EmptyState icon="puzzle" title="Nothing is installed yet" description="Use the Store tab to find and install an extension." /> : (
+      {all.length === 0 ? <EmptyState icon="puzzle" title="Nothing is installed yet" description="Use the Store tab to find and install an extension." />
+        : rows.length === 0 ? <EmptyState icon="search" title="No extensions match" description="Change the filter or choose All." /> : (
         <div class="nbv-wrap"><Table caption="Installed extensions">
           <thead><tr><th scope="col">Extension</th><th scope="col">Status</th><th scope="col">Policy</th><th scope="col">Actions</th></tr></thead>
           <tbody>
@@ -116,7 +131,8 @@ function InstalledTab(p: { o: Ops; version: number; changed(): void }) {
                 <tr key={r.e.id} data-ext={r.e.id}>
                   <td><span class="nbv-title">{label(r.e)}</span> <span class="nbv-muted nb-num">{r.e.version}</span> <Badge tone={sg.tone}>{sg.text}</Badge>
                     <span class="nbv-sub">{r.e.id}{r.e.publisher ? ` by ${r.e.publisher}` : ""}</span></td>
-                  <td><Badge tone={sb.tone} dot>{sb.text}</Badge>{r.v?.pending && <> <Badge tone="primary">Update {r.v.pending.version}</Badge></>}</td>
+                  <td><Badge tone={sb.tone} dot>{sb.text}</Badge>{r.v?.pending && <> <Badge tone="primary">Update {r.v.pending.version}</Badge></>}
+                    {(r.e.pendingPermissions?.length ?? 0) > 0 && <> <span data-testid={`pending-${r.e.id}`}><Badge tone="warning">{r.e.pendingPermissions!.length} permission{r.e.pendingPermissions!.length === 1 ? "" : "s"} to review</Badge></span></>}</td>
                   <td><Select class="nb-select-sm" data-testid={`policy-${r.e.id}`} aria-label={`Policy for ${label(r.e)}`} value={r.e.policy} onChange={(ev) => changePolicy(r, (ev.target as HTMLSelectElement).value as Policy)}
                     options={POLICIES.map((x) => ({ value: x, label: x }))} /></td>
                   <td><div class="nbv-actions" style="min-width:12rem">
@@ -286,7 +302,7 @@ function SettingsTab(p: { o: Ops }) {
   );
 }
 
-export function AdminExtensions(p: { api: Api; initialTab?: string }) {
+export function AdminExtensions(p: { api: Api; initialTab?: string; /** Inside Settings: the page already has a title. */ embedded?: boolean }) {
   const o = useMemo(() => uiOps(p.api), [p.api]);
   const [tab, setTab] = useState(p.initialTab ?? "installed");
   const [version, setVersion] = useState(0);
@@ -294,7 +310,7 @@ export function AdminExtensions(p: { api: Api; initialTab?: string }) {
   return (
     <ToastProvider>
       <div class="nbv" data-view="admin-extensions">
-        <PageHeader title="Extensions" description="Install, approve and control the extensions available in this workspace." />
+        {!p.embedded && <PageHeader title="Extensions" description="Install, approve and control the extensions available in this workspace." />}
         <Tabs label="Extension administration" value={tab} onChange={setTab} tabs={[
           { id: "installed", label: "Installed", content: <InstalledTab o={o} version={version} changed={bump} /> },
           { id: "store", label: "Store", content: <StoreTab o={o} version={version} onInstalled={() => { bump(); setTab("installed"); }} /> },
