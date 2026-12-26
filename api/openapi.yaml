@@ -227,11 +227,21 @@ paths:
         "204": { description: Recorded }
         default: { $ref: "#/components/responses/Error" }
   /v1/tokens:
+    get:
+      operationId: listTokens
+      tags: [auth]
+      summary: List your tokens (admins can pass all=true for the tenant). Secrets are never returned.
+      parameters: [ { name: all, in: query, schema: { type: boolean } } ]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/TokenInfo" } } } } } } }
+        default: { $ref: "#/components/responses/Error" }
     post:
       operationId: createToken
       x-nebula-scope: read
       tags: [auth]
       summary: Create a scoped, short-lived token for an agent or script
+      description: The token is shown once and stored only as a hash. It cannot carry scopes or datasources the caller lacks, and a token cannot create tokens.
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/TokenRequest" } } }
@@ -392,6 +402,121 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   # >>> paths:M2b (agent)
   # >>> paths:M3 (identity)
+  /v1/tokens/{id}:
+    delete:
+      operationId: revokeToken
+      tags: [auth]
+      summary: Revoke a token (own tokens; admins can revoke any token of the tenant)
+      parameters: [ { name: id, in: path, required: true, schema: { type: string } } ]
+      responses:
+        "204": { description: Revoked }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/auth/me:
+    get:
+      operationId: getMe
+      tags: [auth]
+      summary: The authenticated principal (user, roles, scopes, datasource allowlist)
+      x-nebula-mcp: { readOnly: true }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/auth/roles:
+    get:
+      operationId: listRoles
+      tags: [auth]
+      summary: List built-in and custom roles
+      x-nebula-mcp: { readOnly: true }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/RoleList" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/auth/roles/{name}:
+    put:
+      operationId: putRole
+      x-nebula-scope: admin
+      tags: [auth]
+      summary: Create or replace a custom role that maps to scopes and datasource grants (admin)
+      parameters: [ { name: name, in: path, required: true, schema: { type: string } }, { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/RoleInput" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Role" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteRole
+      x-nebula-scope: admin
+      tags: [auth]
+      summary: Delete a custom role (admin)
+      parameters: [ { name: name, in: path, required: true, schema: { type: string } } ]
+      responses:
+        "204": { description: Deleted }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/auth/group-mappings:
+    get:
+      operationId: listGroupMappings
+      x-nebula-scope: admin
+      tags: [auth]
+      summary: List identity-provider group to role mappings (admin)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/GroupMapping" } } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      operationId: putGroupMapping
+      x-nebula-scope: admin
+      tags: [auth]
+      summary: Map an identity-provider group to a role (admin)
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/GroupMapping" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/GroupMapping" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteGroupMapping
+      x-nebula-scope: admin
+      tags: [auth]
+      summary: Remove a group to role mapping (admin)
+      parameters:
+        - { name: group, in: query, required: true, schema: { type: string } }
+        - { name: role, in: query, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Deleted }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/auth/users:
+    get:
+      operationId: listUsers
+      x-nebula-scope: admin
+      tags: [auth]
+      summary: List users of the tenant (admin)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/AuthUser" } } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createUser
+      x-nebula-scope: admin
+      tags: [auth]
+      summary: Create a local user (admin)
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/UserCreate" } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/AuthUser" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/auth/users/{id}:
+    patch:
+      operationId: updateUser
+      x-nebula-scope: admin
+      tags: [auth]
+      summary: Change roles, disable, reset the password or unlock a user (admin)
+      parameters: [ { name: id, in: path, required: true, schema: { type: string } }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/UserPatch" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AuthUser" } } } }
+        default: { $ref: "#/components/responses/Error" }
   # >>> paths:M4 (vault, datasources)
   # >>> paths:M5 (wasm)
   # >>> paths:M6 (integrations)
@@ -566,7 +691,13 @@ components:
     Token:
       type: object
       required: [token, expiresAt]
-      properties: { token: { type: string }, expiresAt: { type: string, format: date-time } }
+      properties:
+        token: { type: string, description: Shown once. }
+        id: { type: string }
+        scopes: { type: array, items: { type: string } }
+        datasources: { type: array, items: { type: string } }
+        label: { type: string }
+        expiresAt: { type: string, format: date-time }
     # >>> schemas:M1b
     RegistryInstallRequest:
       type: object
@@ -662,6 +793,64 @@ components:
       allOf: [ { $ref: "#/components/schemas/Page" }, { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/AuditEvent" } } } } ]
     # >>> schemas:M2b
     # >>> schemas:M3
+    TokenInfo:
+      type: object
+      required: [id, scopes, expiresAt]
+      properties:
+        id: { type: string }
+        owner: { type: string }
+        label: { type: string }
+        scopes: { type: array, items: { type: string } }
+        datasources: { type: array, items: { type: string } }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        revoked: { type: boolean }
+    Role:
+      type: object
+      required: [name, scopes, datasources]
+      properties:
+        name: { type: string }
+        scopes: { type: array, items: { type: string } }
+        datasources: { type: array, items: { type: string }, description: 'Datasource ids; "*" means all.' }
+        builtin: { type: boolean }
+    RoleInput:
+      type: object
+      required: [scopes]
+      properties:
+        scopes: { type: array, items: { enum: [read, write, query, agent, admin, "approve:auto"] } }
+        datasources: { type: array, items: { type: string } }
+    RoleList:
+      type: object
+      required: [items]
+      properties: { items: { type: array, items: { $ref: "#/components/schemas/Role" } } }
+    GroupMapping:
+      type: object
+      required: [group, role]
+      properties: { group: { type: string }, role: { type: string } }
+    AuthUser:
+      type: object
+      required: [id, username, roles]
+      properties:
+        id: { type: string }
+        username: { type: string }
+        roles: { type: array, items: { type: string } }
+        groups: { type: array, items: { type: string } }
+        disabled: { type: boolean }
+        external: { type: boolean }
+    UserCreate:
+      type: object
+      required: [username, password]
+      properties:
+        username: { type: string }
+        password: { type: string, writeOnly: true }
+        roles: { type: array, items: { type: string } }
+    UserPatch:
+      type: object
+      properties:
+        roles: { type: array, items: { type: string } }
+        disabled: { type: boolean }
+        password: { type: string, writeOnly: true }
+        unlock: { type: boolean }
     # >>> schemas:M4
     # >>> schemas:M5
     # >>> schemas:M6

@@ -14,9 +14,17 @@ type Principal struct {
 	Name     string   `json:"name,omitempty"`
 	Roles    []string `json:"roles"`
 	Scopes   []string `json:"scopes"`
-	// Datasources is a token's datasource allowlist. nil means unrestricted (an interactive session);
-	// a non-nil empty list means no datasource at all. Enforced by core/server/datasource.
-	Datasources []string `json:"datasources,omitempty"`
+	// Datasources restricts which data sources the principal may use. nil means unrestricted (subject to scopes);
+	// a non-nil slice, even an empty one, is an allowlist of datasource ids. "*" in the list allows all.
+	Datasources []string `json:"datasources"`
+}
+
+// MayUseDatasource reports whether the datasource allowlist (if any) permits id. Datasource operations must call it.
+func (p Principal) MayUseDatasource(id string) bool {
+	if p.Datasources == nil {
+		return true
+	}
+	return slices.Contains(p.Datasources, "*") || slices.Contains(p.Datasources, id)
 }
 
 // impliedByAdmin are the scopes "admin" grants automatically. Anything else (for example "approve:auto",
