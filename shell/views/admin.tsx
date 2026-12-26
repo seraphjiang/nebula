@@ -281,9 +281,9 @@ function SettingsTab(p: { o: Ops }) {
   const d = pol.data;
   return (
     <div>
-      <label class="nbv-check"><input type="checkbox" role="switch" class="nb-switch" checked={d.allowUnsigned} disabled={act.busy}
+      <label class="nbv-check"><input type="checkbox" role="switch" class="nb-switch" checked={d.allowUnsigned} disabled={act.busy || d.blockedByOperator === true}
         onChange={(e) => { const v = (e.target as HTMLInputElement).checked; act.run(async () => { pol.set(await p.o.setAllowUnsigned(v)); toast({ title: v ? "Unsigned extensions allowed" : "Unsigned extensions refused", variant: "success" }); }); }} />
-        <span><strong>Allow installing unsigned extensions</strong><span class="nbv-sub">Unsigned extensions have no verified publisher. Leave this off unless you trust the source.</span></span></label>
+        <span><strong>Allow installing unsigned extensions</strong><span class="nbv-sub">Unsigned extensions have no verified publisher. Leave this off unless you trust the source.{d.blockedByOperator ? " This server's operator does not allow unsigned extensions." : ""}</span></span></label>
       <h3>Trusted publisher keys</h3>
       {d.trustedKeys.length === 0 ? <EmptyState icon="key" title="No trusted keys yet" description="Add a publisher's public key below to trust signed extensions from them." /> : (
         <div class="nbv-wrap"><Table caption="Trusted publisher keys"><thead><tr><th scope="col">Key id</th><th scope="col">Label</th><th scope="col"><span class="nb-sr">Remove</span></th></tr></thead>

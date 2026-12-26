@@ -32,6 +32,9 @@ import (
 
 const maxBody = 1 << 20
 
+// maxStream is the ceiling for non-JSON bodies (uploads). Handlers apply their own, usually lower, limit from config.
+const maxStream = 256 << 20
+
 // Authenticator maps a request to a principal. The first one that recognizes the request wins.
 type Authenticator interface {
 	Authenticate(r *http.Request) (tenant.Principal, bool)
@@ -59,6 +62,10 @@ type Request struct {
 	Body           json.RawMessage
 	DryRun         bool
 	IdempotencyKey string
+	// Stream and ContentType are set for operations whose body is not JSON (spec Operation.RawBody). The handler
+	// must bound what it reads: the server only enforces a generous ceiling (maxStream).
+	Stream      io.Reader
+	ContentType string
 }
 
 type Handler func(ctx context.Context, r *Request) (any, error)
@@ -300,7 +307,7 @@ func (s *Server) opHandler(op *spec.Operation) http.HandlerFunc {
 			s.writeErr(w, r, err)
 			return
 		}
-		if req.IdempotencyKey != "" && op.Method == http.MethodPost && authed && !op.SSE {
+		if req.IdempotencyKey != "" && op.Method == http.MethodPost && authed && !op.SSE && !op.RawBody {
 			status, body, replay := s.idem.do(p.TenantID, op.Method+" "+r.URL.Path, req.IdempotencyKey, req.Body, func() (int, []byte) {
 				return s.respondBytes(nil, ctx, r, op, req)
 			})
@@ -370,7 +377,10 @@ func (s *Server) requestFrom(op *spec.Operation, r *http.Request) (*Request, err
 		}
 	}
 	req.DryRun = req.Query.Get("dryRun") == "true"
-	if op.Body != nil && r.Body != nil {
+	if op.RawBody && r.Body != nil {
+		req.Stream = io.LimitReader(r.Body, maxStream)
+		req.ContentType = r.Header.Get("Content-Type")
+	} else if op.Body != nil && r.Body != nil {
 		b, err := io.ReadAll(io.LimitReader(r.Body, maxBody+1))
 		if err != nil {
 			return nil, apierr.Validation("could not read the request body", "")

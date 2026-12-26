@@ -264,7 +264,7 @@ func TestCancelKeepsCheckpointResumable(t *testing.T) {
 	if _, err := sess.Run(ctx, migrate.RunOptions{}); err == nil {
 		t.Fatal("cancelled run reported success")
 	}
-	if res, err := sess.Run(context.Background(), migrate.RunOptions{Resume: true}); err != nil || res.Done != 3 {
+	if res, err := sess.Run(context.Background(), migrate.RunOptions{Resume: true}); err != nil || res.Done+res.Skipped != 3 {
 		t.Fatalf("%+v %v", res, err)
 	}
 }

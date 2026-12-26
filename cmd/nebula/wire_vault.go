@@ -128,7 +128,7 @@ func init() {
 			}
 			if env.Services != nil {
 				env.Services.Datasources = svc
-				env.Services.Vault = v
+				env.Services.Secrets = v
 			}
 			env.Log.Info("vault ready", "provider", kp.CurrentKeyID(), "connectors", connector.Default.Types())
 			return svc.Module(), closers{svc, v}, nil

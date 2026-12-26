@@ -105,8 +105,8 @@ func init() {
 					BaseURL: v.String("agent.base_url"), KeySecret: v.String("agent.key_secret")}
 			}
 			vaultOf := func() agent.SecretStore {
-				if env.Services != nil && env.Services.Vault != nil {
-					return env.Services.Vault
+				if env.Services != nil && env.Services.Secrets != nil {
+					return env.Services.Secrets
 				}
 				return nil
 			}

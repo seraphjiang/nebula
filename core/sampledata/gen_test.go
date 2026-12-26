@@ -1,4 +1,4 @@
-package main
+package sampledata
 
 import (
 	"bytes"
@@ -94,13 +94,13 @@ func TestCountersAreMonotonicAndHistogramsConsistent(t *testing.T) {
 }
 
 func TestRemoteWriteEncoding(t *testing.T) {
-	raw := encodeWriteRequest([]promSeries{{Labels: [][2]string{{"__name__", "m"}}, TS: []int64{1000}, Samples: []float64{2}}})
+	raw := EncodeWriteRequest([]PromSeries{{Labels: [][2]string{{"__name__", "m"}}, TS: []int64{1000}, Samples: []float64{2}}})
 	// field 1 (timeseries), length-delimited, then a label (field 1) and a sample (field 2)
 	if raw[0] != 0x0a || !bytes.Contains(raw, []byte("__name__")) || !bytes.HasSuffix(raw, []byte{0x09, 0, 0, 0, 0, 0, 0, 0x00, 0x40, 0x10, 0xe8, 0x07}) {
 		t.Fatalf("unexpected protobuf: %x", raw)
 	}
 	big := bytes.Repeat([]byte("x"), 70000)
-	sn := snappyLiteral(big)
+	sn := SnappyLiteral(big)
 	n, k := binary.Uvarint(sn)
 	if int(n) != len(big) || sn[k] != 61<<2 {
 		t.Fatalf("bad snappy header: len %d, tag %x", n, sn[k])

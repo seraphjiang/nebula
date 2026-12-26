@@ -20,6 +20,14 @@ import (
 	"net/http"
 )
 
+// migrateSubcommands holds subcommands contributed by other files (queries, dashboards); see migrate_translate.go.
+var migrateSubcommands = map[string]func(args []string, stdout, stderr io.Writer) int{}
+
+// RegisterMigrateSubcommand adds a `nebula migrate <name>` subcommand handled outside runMigrate.
+func RegisterMigrateSubcommand(name string, h func(args []string, stdout, stderr io.Writer) int) {
+	migrateSubcommands[name] = h
+}
+
 // runMigrate implements `nebula migrate plan|run|resume|verify|types` (docs/MIGRATION.md). Outbound requests of
 // sources and sinks use the connector network guard under the operator policy from the platform configuration
 // (connectors.allowed_address_ranges and friends), exactly like datasources.
@@ -29,6 +37,9 @@ func runMigrate(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	cmd := args[0]
+	if h, ok := migrateSubcommands[cmd]; ok { // contributed subcommands, see RegisterMigrateSubcommand
+		return h(args[1:], stdout, stderr)
+	}
 	fs := flag.NewFlagSet("migrate "+cmd, flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	config.Default.BindFlags(fs)

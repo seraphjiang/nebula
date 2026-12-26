@@ -4,10 +4,9 @@ import (
 	"flag"
 	"io"
 	"log/slog"
-	"nebula.dev/nebula/core/server/audit"
-	"nebula.dev/nebula/core/server/vault"
 	"net/http"
 
+	"nebula.dev/nebula/core/server/audit"
 	"nebula.dev/nebula/core/server/config"
 	"nebula.dev/nebula/core/server/datasource"
 	"nebula.dev/nebula/core/server/events"
@@ -24,11 +23,9 @@ import (
 type Services struct {
 	Datasources *datasource.Service
 	Events      *events.Bus
-	// Vault is the credential vault (set by the datasource module). The agent reads it lazily, at request time,
-	// because its module is built first.
-	Vault *vault.Vault
-	// Audit is the append-only audit log (set by the extension store module; read lazily).
-	Audit *audit.Log
+	Audit       *audit.Log // set by wire_extstore; nil until then
+	// Secrets is the credential vault (set by wire_vault.go). Modules built earlier must look it up lazily, at call time.
+	Secrets datasource.Secrets
 }
 
 type ServeEnv struct {

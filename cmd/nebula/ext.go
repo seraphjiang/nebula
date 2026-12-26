@@ -12,7 +12,9 @@ import (
 	"nebula.dev/nebula/core/server/sign"
 )
 
-const extUsage = `usage:
+const extUsage = "usage:\n" + extLocalUsage + "\n" + extRemoteUsage
+
+const extLocalUsage = `
   nebula ext keygen --out <prefix>                          write <prefix>.key (secret, 0600) and <prefix>.pub
   nebula ext pack <dir> [--out file] [--key secret.key]     build a deterministic .nebulaext (and .minisig when --key)
   nebula ext verify <file.nebulaext> [--sig file.minisig] [--trust key.pub]...
@@ -31,6 +33,12 @@ func runExt(args []string, out io.Writer) error {
 		return extPack(args[1:], out)
 	case "verify":
 		return extVerify(args[1:], out)
+	case "upload":
+		return extUpload(args[1:], out)
+	case "install":
+		return extInstall(args[1:], out)
+	case "registries":
+		return extRegistries(args[1:], out)
 	case "test":
 		return extTest(args[1:], out)
 	}

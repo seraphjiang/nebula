@@ -18,7 +18,7 @@ export interface ApiDeps {
   newKey?(): string;
 }
 
-export interface ReqOpts { headers?: Record<string, string>; body?: unknown; query?: Record<string, string | number | undefined>; signal?: AbortSignal }
+export interface ReqOpts { headers?: Record<string, string>; body?: unknown; /** multipart body (uploads); mutually exclusive with body */ form?: FormData; query?: Record<string, string | number | undefined>; signal?: AbortSignal }
 
 export interface Api {
   request<T = unknown>(method: string, path: string, o?: ReqOpts): Promise<T>;
@@ -37,7 +37,8 @@ export function createApi(d: ApiDeps): Api {
     const url = d.base + path + (qs ? "?" + qs : "");
     const headers: Record<string, string> = { Accept: "application/json", ...d.headers(), ...o.headers };
     let body: string | undefined;
-    if (o.body !== undefined) { headers["Content-Type"] = "application/json"; body = JSON.stringify(o.body); }
+    if (o.form) { body = o.form as unknown as string; } // the browser sets the multipart boundary itself
+    else if (o.body !== undefined) { headers["Content-Type"] = "application/json"; body = JSON.stringify(o.body); }
     if (method !== "GET" && method !== "HEAD") headers["Idempotency-Key"] = (d.newKey ?? randomKey)();
     let res: Response;
     try { res = await f(url, { method, headers, body, credentials: "same-origin", signal: o.signal }); }

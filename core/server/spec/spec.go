@@ -32,11 +32,14 @@ type Operation struct {
 	Params       []Param
 	Body         map[string]any // inlined JSON Schema, nil if no body
 	BodyRequired bool
-	MCP          *MCPMeta
-	Scope        string
-	Public       bool
-	Success      int // lowest 2xx status declared
-	SSE          bool
+	// RawBody marks an operation whose request body is not JSON (multipart/form-data or application/octet-stream). The
+	// server does not buffer or validate it: the handler reads Request.Stream and enforces its own limits.
+	RawBody bool
+	MCP     *MCPMeta
+	Scope   string
+	Public  bool
+	Success int // lowest 2xx status declared
+	SSE     bool
 }
 
 type Spec struct {
@@ -142,6 +145,10 @@ func (s *Spec) operation(path, method string, ov map[string]any, shared []any) (
 					return nil, err
 				}
 				op.Body, _ = r.(map[string]any)
+			} else if _, mp := c["multipart/form-data"]; mp {
+				op.RawBody = true
+			} else if _, oc := c["application/octet-stream"]; oc {
+				op.RawBody = true
 			}
 		}
 	}

@@ -44,7 +44,8 @@ test.describe("Metrics (fake Prometheus)", () => {
 
   test("run a range query: chart with a series per service, legend toggles, tooltip, data table, status; accessible in both themes", async ({ browser, a11y }, testInfo) => {
     const { page, context } = await open(browser, env.srv);
-    await expect(page.getByText("Run a query to see a chart")).toBeVisible();
+    // a fresh Metrics page already runs `up`
+    await expect(page.getByTestId("metrics-chart")).toBeVisible();
     await type(page, "A", SUM);
     await page.getByTestId("run").click();
     await expect(page.getByTestId("metrics-chart")).toBeVisible();
@@ -64,6 +65,9 @@ test.describe("Metrics (fake Prometheus)", () => {
     // the table fallback carries the numbers
     await page.getByTestId("table-toggle").click();
     expect(await page.locator("[data-testid=data-table] tbody tr").count()).toBeGreaterThan(10);
+    // The kit sets its transition durations to 0 under reduced motion. Without it axe can sample colours in the middle of the 120 ms
+    // theme transition after the switch to dark (intermittent color-contrast failures on the outline buttons).
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await a11y(page);
     await runCommand(page, "theme.mode", { mode: "dark" });
     await a11y(page);

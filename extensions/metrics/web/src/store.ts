@@ -59,6 +59,7 @@ export function createMetrics(ctx: ExtensionContext, opts: { analyzeDelayMs?: nu
         if (Object.keys(p).length) set(p);
         void api.loadSaved();
         if (want.queries) api.analyzeSoon(0);
+        else if (s.dsId && s.status === "idle" && !Object.keys(s.results).length) void api.run();
       } catch (e) { set({ loading: false, ready: false, setupError: errMessage(e) }); }
     },
 
@@ -143,8 +144,9 @@ export function createMetrics(ctx: ExtensionContext, opts: { analyzeDelayMs?: nu
     async run() {
       const d = ds();
       if (!d) { set({ status: "error", error: "Pick a Prometheus datasource first." }); return; }
+      // `up` exists on every Prometheus, so an empty editor still shows something real.
+      if (!s.queries.some((q) => q.text.trim())) set({ queries: s.queries.map((q, i) => (i === 0 ? { ...q, text: "up" } : q)) });
       const todo = s.queries.filter((q) => q.text.trim());
-      if (!todo.length) { set({ status: "error", error: "Type a PromQL query first." }); return; }
       if (!rangeMs(s.range)) { set({ status: "error", error: "The time range is not valid." }); return; }
       runAbort?.abort();
       const ac = (runAbort = new AbortController());

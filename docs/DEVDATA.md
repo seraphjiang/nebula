@@ -53,6 +53,7 @@ Do this in a development tenant. The tests set the same allowance for themselves
 datasource that lists the range on its own, the guard blocks the connection.
 
 ## Demo data
+The generator lives in `core/sampledata` and is shared with the sample data extension, which an admin uses to install the same kind of data into any datasource from the UI (`docs/SAMPLE-DATA.md`).
 `cmd/nebula-devdata` generates a deterministic data set (seed 42) for the last 24 hours: five services (`frontend`,
 `checkout`, `payment`, `inventory`, `auth`), about 3000 traces / 11k spans with parent and child spans, a daily load curve,
 errors and slow requests, about 10k logs (levels DEBUG/INFO/WARN/ERROR, OTel-style fields) and metrics derived from the same
