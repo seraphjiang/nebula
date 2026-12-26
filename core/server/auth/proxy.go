@@ -34,6 +34,7 @@ func (s *Service) MapProxy(ctx context.Context, base tenant.Principal, id httpap
 	if u.Disabled {
 		return tenant.Principal{}, false
 	}
+	s.touchExternal(ctx, base.TenantID, u.ID)
 	eff, err := s.effective(ctx, u)
 	if err != nil {
 		s.log.Error("auth: proxy roles", "err", err)

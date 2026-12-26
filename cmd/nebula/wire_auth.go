@@ -26,8 +26,11 @@ func init() {
 			Description: "host=tenant pairs: which tenant a login page on that host signs into."},
 		config.Key{Name: "identity.insecure_cookies", Type: config.Bool, Flag: "auth-insecure-cookies",
 			Description: "Drop the Secure cookie flag (plain http on loopback only; implied by server.dev)."},
-		config.Key{Name: "identity.token_max_ttl", Type: config.Duration, Default: 90 * 24 * time.Hour, Min: ptr(int64(60)), Max: ptr(int64(366 * 86400)),
-			Description: "Longest lifetime an API token may be created or rotated with (POST /v1/tokens)."},
+		config.Key{Name: "identity.token_max_ttl", Type: config.Duration, Default: 90 * 24 * time.Hour, Min: ptr(int64(60)), Max: ptr(int64(366 * 86400)), Hot: true,
+			Tenant: true, TenantBound: "max",
+			Description: "Longest lifetime an API token may be created or rotated with (POST /v1/tokens). A tenant may lower it for itself, never raise it."},
+		config.Key{Name: "identity.external_token_ttl", Type: config.Duration, Default: 24 * time.Hour, Min: ptr(int64(60)), Max: ptr(int64(366 * 86400)),
+			Description: "For users who sign in through an identity provider (OIDC or trusted proxy): the longest lifetime of their API tokens, and how long a token keeps working after the provider last vouched for its owner (a login or proxied request). Deprovisioning at the provider therefore takes effect within this window."},
 		config.Key{Name: "identity.token_rate", Type: config.Int, Default: 10, Min: ptr(int64(1)), Max: ptr(int64(10000)),
 			Description: "API tokens one user may create or rotate per minute."},
 		config.Key{Name: "identity.token_max_active", Type: config.Int, Default: 100, Min: ptr(int64(1)), Max: ptr(int64(100000)),
@@ -86,6 +89,8 @@ func init() {
 			}
 			cfg.TrustedOrigins = c.List("identity.trusted_origins")
 			cfg.TokenMaxTTL, cfg.TokenRate, cfg.TokenMaxActive = c.Duration("identity.token_max_ttl"), int(c.Int("identity.token_rate")), int(c.Int("identity.token_max_active"))
+			cfg.ExternalTokenTTL = c.Duration("identity.external_token_ttl")
+			cfg.TokenMaxTTLFor = func(ctx context.Context) time.Duration { return c.For(ctx).Duration("identity.token_max_ttl") }
 			if env.Services != nil {
 				cfg.Audit = lazyAudit{env.Services} // the audit log is opened by a later module
 			}

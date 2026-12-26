@@ -55,9 +55,16 @@ type Config struct {
 	Audit interface {
 		Record(ctx context.Context, e audit.Entry) error
 	}
-	TokenMaxTTL    time.Duration // longest token lifetime (default 90 days)
-	TokenRate      int           // tokens a user may create or rotate per minute (default 10)
-	TokenMaxActive int           // active tokens per user (default 100)
+	TokenMaxTTL time.Duration // longest token lifetime (default 90 days)
+	// TokenMaxTTLFor, when set, supplies the lifetime cap per call so a tenant's lowered override applies. It can only
+	// lower TokenMaxTTL.
+	TokenMaxTTLFor func(ctx context.Context) time.Duration
+	// ExternalTokenTTL bounds tokens of users who come from an identity provider (OIDC, trusted proxy): such a token is
+	// created with at most this lifetime and stops working once the owner was not vouched for by the identity source for
+	// this long, so deprovisioning at the provider takes effect here within the window (default 24h).
+	ExternalTokenTTL time.Duration
+	TokenRate        int // tokens a user may create or rotate per minute (default 10)
+	TokenMaxActive   int // active tokens per user (default 100)
 }
 
 // Service holds all identity state.
@@ -109,6 +116,9 @@ func New(cfg Config) (*Service, error) {
 	}
 	if cfg.TokenMaxTTL <= 0 {
 		cfg.TokenMaxTTL = 90 * 24 * time.Hour
+	}
+	if cfg.ExternalTokenTTL <= 0 {
+		cfg.ExternalTokenTTL = 24 * time.Hour
 	}
 	if cfg.TokenRate <= 0 {
 		cfg.TokenRate = 10
@@ -814,8 +824,17 @@ func (s *Service) mint(ctx context.Context, p tenant.Principal, scopes, datasour
 	if ttl == 0 {
 		ttl = time.Hour
 	}
-	if ttl < 0 || ttl > s.cfg.TokenMaxTTL {
-		return nil, apierr.Validation("ttlSeconds is out of range", fmt.Sprintf("Use at most %d seconds.", int(s.cfg.TokenMaxTTL.Seconds())))
+	maxTTL := s.cfg.TokenMaxTTL
+	if s.cfg.TokenMaxTTLFor != nil {
+		if m := s.cfg.TokenMaxTTLFor(ctx); m > 0 && m < maxTTL {
+			maxTTL = m
+		}
+	}
+	if u, err := s.userByID(ctx, p.TenantID, p.UserID); err == nil && u != nil && u.External && s.cfg.ExternalTokenTTL < maxTTL {
+		maxTTL = s.cfg.ExternalTokenTTL // identity provider users: short tokens, see ExternalTokenTTL
+	}
+	if ttl < 0 || ttl > maxTTL {
+		return nil, apierr.Validation("ttlSeconds is out of range", fmt.Sprintf("Use at most %d seconds.", int(maxTTL.Seconds())))
 	}
 	if len(label) > 200 {
 		label = label[:200]
@@ -959,6 +978,9 @@ func (s *Service) authToken(ctx context.Context, raw string) (tenant.Principal, 
 		if u.Disabled {
 			return tenant.Principal{}, false
 		}
+		if u.External && !s.externalFresh(ctx, tid, u.ID) {
+			return tenant.Principal{}, false // the identity source has not vouched for the owner recently: possibly deprovisioned
+		}
 		if op, err := s.effective(ctx, u); err == nil {
 			p.Scopes = slices.DeleteFunc(p.Scopes, func(x string) bool { return !op.HasScope(x) })
 			p.Datasources = slices.DeleteFunc(p.Datasources, func(d string) bool { return d != "*" && !op.MayUseDatasource(d) })
@@ -1041,4 +1063,31 @@ func (s *Service) TenantForHost(host string) string {
 		return t
 	}
 	return s.cfg.DefaultTenant
+}
+
+// touchExternal records that the identity source vouched for an external user now (OIDC login, trusted proxy request).
+// At most one write per user per minute.
+func (s *Service) touchExternal(ctx context.Context, tid, id string) {
+	now := s.unix()
+	key := "ext/" + tid + "/" + id
+	s.mu.Lock()
+	if now-s.tokSeen[key] < 60 {
+		s.mu.Unlock()
+		return
+	}
+	if len(s.tokSeen) > 10000 {
+		s.tokSeen = map[string]int64{}
+	}
+	s.tokSeen[key] = now
+	s.mu.Unlock()
+	_, _ = s.db.ExecContext(ctx, `UPDATE users SET ext_seen_at=? WHERE tenant_id=? AND id=?`, now, tid, id)
+}
+
+// externalFresh reports whether an external user was vouched for within ExternalTokenTTL.
+func (s *Service) externalFresh(ctx context.Context, tid, id string) bool {
+	var seen int64
+	if err := s.db.QueryRowContext(ctx, `SELECT ext_seen_at FROM users WHERE tenant_id=? AND id=?`, tid, id).Scan(&seen); err != nil {
+		return false
+	}
+	return s.unix()-seen <= int64(s.cfg.ExternalTokenTTL.Seconds())
 }

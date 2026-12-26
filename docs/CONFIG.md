@@ -36,7 +36,7 @@ log:
 | Key | Type | Default | Env | Flag | Properties | Description |
 |---|---|---|---|---|---|---|
 | `agent.base_url` | string | `(empty)` | `NEBULA_AGENT_BASE_URL` | `--agent-base-url` | tenant | Provider base URL (default: the vendor API; set for local OpenAI-compatible servers). Its host must be the vendor's or listed in agent.base_url_allow_hosts; the destination is also checked by the connector network policy (SSRF). |
-| `agent.base_url_allow_hosts` | list | `(empty)` | `NEBULA_AGENT_BASE_URL_ALLOW_HOSTS` | `--agent-base-url-allow-hosts` |  | Hosts (host or host:port) a provider base URL may point at, besides the vendors' own API hosts. Operator only; tenants cannot extend it. The platform agent.base_url host is always accepted. Loopback and private addresses additionally need connectors.allowed_address_ranges. |
+| `agent.base_url_allow_hosts` | list | `(empty)` | `NEBULA_AGENT_BASE_URL_ALLOW_HOSTS` | `--agent-base-url-allow-hosts` |  | Hosts a provider base URL may point at (an entry without a port allows the default port only, host:port exactly that port; https required except for loopback), besides the vendors' own API hosts. Operator only; tenants cannot extend it. The platform agent.base_url host is always accepted. Loopback and private addresses additionally need connectors.allowed_address_ranges. |
 | `agent.call_timeout` | duration | `5m0s` |  |  |  | Time limit for one model call, including streaming. Applies at restart. |
 | `agent.guard.calls_per_minute` | int | `120` |  |  | tenant (tighten only), hot | Model calls one tenant may make per minute (cost guard). Over the limit the run ends with 429 rate_limited. A tenant may lower it, never raise it. |
 | `agent.guard.cost_per_minute` | int | `2000` |  |  | tenant (tighten only), hot | Estimated model cost one tenant may spend per minute, in units of 1000 tokens (input estimate plus the output cap of each call). A tenant may lower it, never raise it. |
@@ -82,11 +82,12 @@ log:
 | `flags.global` | json | `[]` | `NEBULA_FLAGS_GLOBAL` |  | hot | Platform flag definitions: a JSON list of flag objects (key, kind, variants, default, kill, rules). The only place rules can target other tenants. |
 | `flags.kill` | list | `(empty)` | `NEBULA_FLAGS_KILL` |  | hot | Flag keys to kill: each serves its kill variant (off for boolean flags) to everyone, whatever its rules say. |
 | `identity.enabled` | bool | `false` |  | `--auth` |  | Enable the identity module: local login, sessions, roles, API tokens (data in <db dir>/auth.db). Works together with trusted-proxy auth. |
+| `identity.external_token_ttl` | duration | `24h0m0s` |  |  |  | For users who sign in through an identity provider (OIDC or trusted proxy): the longest lifetime of their API tokens, and how long a token keeps working after the provider last vouched for its owner (a login or proxied request). Deprovisioning at the provider therefore takes effect within this window. |
 | `identity.insecure_cookies` | bool | `false` |  | `--auth-insecure-cookies` |  | Drop the Secure cookie flag (plain http on loopback only; implied by server.dev). |
 | `identity.tenant` | string | `default` | `NEBULA_AUTH_TENANT` | `--auth-tenant` |  | Tenant for local login when no identity.tenant_domains entry matches; receives the first admin. |
 | `identity.tenant_domains` | map | `(empty)` | `NEBULA_AUTH_TENANT_DOMAINS` | `--auth-tenant-domain` |  | host=tenant pairs: which tenant a login page on that host signs into. |
 | `identity.token_max_active` | int | `100` |  |  |  | Active (unrevoked, unexpired) API tokens one user may hold. |
-| `identity.token_max_ttl` | duration | `2160h0m0s` |  |  |  | Longest lifetime an API token may be created or rotated with (POST /v1/tokens). |
+| `identity.token_max_ttl` | duration | `2160h0m0s` |  |  | tenant (tighten only), hot | Longest lifetime an API token may be created or rotated with (POST /v1/tokens). A tenant may lower it for itself, never raise it. |
 | `identity.token_rate` | int | `10` |  |  |  | API tokens one user may create or rotate per minute. |
 | `identity.trusted_origins` | list | `(empty)` | `NEBULA_AUTH_TRUSTED_ORIGINS` | `--auth-trusted-origins` |  | Extra Origins allowed on cookie-authenticated writes, as scheme://host. |
 | `log.level` | string | `info` | `NEBULA_LOG_LEVEL` | `--log-level` | hot | Log verbosity. Changes apply on reload. One of: debug, info, warn, error. |

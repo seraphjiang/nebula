@@ -20,10 +20,11 @@ import (
 )
 
 func TestCheckBaseURL(t *testing.T) {
-	allow := []string{"llm.internal:8000", "ollama.local"}
+	allow := []string{"llm.internal:8000", "ollama.local", "127.0.0.1:11434", "[::1]:8000", "localhost"}
 	ok := []struct{ prov, u string }{
 		{"anthropic", ""}, {"anthropic", "https://api.anthropic.com"}, {"openai", "https://api.openai.com/v1"},
-		{"openai", "http://llm.internal:8000/v1"}, {"openai", "https://OLLAMA.local:11434/v1"},
+		{"openai", "https://llm.internal:8000/v1"}, {"openai", "https://OLLAMA.local/v1"}, {"openai", "https://ollama.local:443/v1"},
+		{"openai", "http://127.0.0.1:11434/v1"}, {"openai", "http://[::1]:8000/v1"}, {"openai", "http://localhost/v1"},
 	}
 	for _, c := range ok {
 		if err := CheckBaseURL(c.prov, c.u, allow); err != nil {
@@ -35,6 +36,10 @@ func TestCheckBaseURL(t *testing.T) {
 		{"openai", "https://api.openai.com@evil.example/v1"}, {"openai", "https://user:pw@ollama.local/v1"},
 		{"openai", "ftp://ollama.local"}, {"openai", "https://ollama.local/v1?x=1"}, {"anthropic", "https://api.openai.com"},
 		{"openai", "http://llm.internal:9999/v1"}, {"openai", "notaurl"},
+		// R22-01: a bare entry is the default port only, a host:port entry exactly that port
+		{"openai", "https://ollama.local:11434/v1"}, {"openai", "https://llm.internal/v1"}, {"openai", "https://llm.internal:443/v1"}, {"openai", "https://127.0.0.1:11435/v1"},
+		// R22-02: plain http only for listed loopback hosts, never for other allowlisted hosts
+		{"openai", "http://llm.internal:8000/v1"}, {"openai", "http://ollama.local/v1"}, {"openai", "http://127.0.0.1:9/v1"},
 	}
 	for _, c := range bad {
 		if err := CheckBaseURL(c.prov, c.u, allow); err == nil {
