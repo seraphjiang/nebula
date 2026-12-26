@@ -1,7 +1,8 @@
 // G9 Settings: the admin /settings page (extensions, data sources link, workspace), the user's /settings/me, and the guards around both.
 // Each test starts its own server so installing and uninstalling cannot disturb other specs.
 import { test, expect } from "../harness/fixtures.mjs";
-import { startServer } from "../harness/server.mjs";
+import { startServer, installCoreExtensions } from "../harness/server.mjs";
+import { httpLogin } from "../harness/auth.mjs";
 import { describe, runCommand, runAgent, openOn } from "../harness/agent.mjs";
 import { checkA11y, axePath } from "../harness/a11y.mjs";
 
@@ -17,7 +18,8 @@ const api = (page, method, path, body) => page.evaluate(async ([m, p, b]) => {
   const r = await fetch(p, { method: m, headers: { "Content-Type": "application/json", ...(t ? { Authorization: "Bearer " + t } : {}) }, body: b ? JSON.stringify(b) : undefined });
   return { status: r.status, body: await r.json().catch(() => null) };
 }, [method, path, body]);
-const withServer = async (fn) => { const srv = await startServer({ extensions: ["hello-ext"] }); try { await fn(srv); } finally { await srv.stop(); } };
+// `core: true` also installs the required core extensions (the Data sources page); the other specs here are about one extension and want a clean list
+const withServer = async (fn, { core = false } = {}) => { const srv = await startServer({ extensions: ["hello-ext"] }); try { if (core) await installCoreExtensions(srv.url, (await httpLogin(srv.url, "admin", "acme")).token); await fn(srv); } finally { await srv.stop(); } };
 
 test("admin installs, approves, filters, changes policy and uninstalls from /settings", async ({ browser }) => {
   await withServer(async (srv) => {
@@ -52,7 +54,7 @@ test("admin installs, approves, filters, changes policy and uninstalls from /set
     await a11yCheck(page);
     // other tabs
     await page.getByRole("tab", { name: "Data sources" }).click();
-    await expect(page.getByTestId("settings-open-datasources")).toBeVisible();
+    await expect(page.getByTestId("settings-datasources-missing")).toContainText("Install the Datasources extension"); // not installed on this server
     await page.getByRole("tab", { name: "Workspace" }).click();
     await expect(page.getByTestId("settings-workspace")).toContainText("acme");
     await page.getByRole("tab", { name: "From extensions" }).click();
@@ -70,13 +72,13 @@ test("admin installs, approves, filters, changes policy and uninstalls from /set
   });
 });
 
-test("the data sources tab links to the existing screen", async ({ browser }) => {
+test("the data sources tab links to the page of the Data sources extension", async ({ browser }) => {
   await withServer(async (srv) => {
     const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/settings?tab=datasources");
     await page.getByTestId("settings-open-datasources").click();
-    await expect(page).toHaveURL(/\/admin\/datasources$/);
+    await expect(page).toHaveURL(/\/settings\/datasources$/);
     await context.close();
-  });
+  }, { core: true });
 });
 
 test("a user enables and disables only what the admin made opt-in", async ({ browser }) => {

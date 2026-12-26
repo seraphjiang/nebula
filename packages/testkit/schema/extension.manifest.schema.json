@@ -23,6 +23,7 @@
       "required": ["nebula"],
       "properties": { "nebula": { "type": "string", "description": "semver range" }, "sdk": { "type": "string" } }
     },
+    "coreExtension": { "type": "boolean", "default": false, "description": "A required core extension: part of every deployment although it ships separately from the binary (docs/PROVISIONING.md). `nebula provision`, the dev server and the test harness install it with the default-on policy; bootstrap (X17.2) lists it. Only first-party extensions of the repository set it." },
     "web": {
       "type": "object",
       "required": ["entry"],

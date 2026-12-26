@@ -27,7 +27,9 @@ type Manifest struct {
 	Categories  []string `json:"categories"`
 	Keywords    []string `json:"keywords"`
 	Permissions []string `json:"permissions"`
-	Web         *struct {
+	// CoreExtension marks a required core extension (installed default-on by provisioning, the dev server and the test harness).
+	CoreExtension bool `json:"coreExtension"`
+	Web           *struct {
 		Entry  string   `json:"entry"`
 		Styles []string `json:"styles"`
 	} `json:"web"`

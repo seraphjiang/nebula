@@ -8,7 +8,7 @@ import { join, relative } from "node:path";
 import { root } from "../harness/env.mjs";
 
 // Ids of extensions that are planned but not in the repository yet (docs/BACKLOG.md X15 to X19).
-const PLANNED = ["nebula.datasources", "nebula.sample-data", "nebula.migrate", "nebula.migration"];
+const PLANNED = ["nebula.sample-data", "nebula.migrate", "nebula.migration"];
 // path -> reason. Empty on purpose: add an entry only with a reason a reviewer accepts.
 const ALLOW = {};
 

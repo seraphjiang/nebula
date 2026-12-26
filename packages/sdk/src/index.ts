@@ -28,7 +28,7 @@ export const defineExtension = (m: ExtensionModule): ExtensionModule => m;
 export interface ExtensionContext {
   readonly extension: { readonly id: string; readonly version: string };
   readonly tenant: { readonly id: string };
-  readonly user: { readonly id: string; readonly roles: readonly string[] };
+  readonly user: { readonly id: string; readonly roles: readonly string[]; /** Effective scopes of the signed-in user (read, write, admin, ...); absent on hosts that predate it. */ readonly scopes?: readonly string[] };
   /** Aborted when the extension is disabled or unloaded. */
   readonly signal: AbortSignal;
   readonly ui: UiApi;

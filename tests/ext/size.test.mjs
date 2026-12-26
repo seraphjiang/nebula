@@ -17,6 +17,8 @@ const BUDGET = { // gzip bytes: JS (includes its own copy of preact and the UI k
   "extensions/metrics": { js: 36_500, css: 2_500 },
   // M8.8 Trace: search form, results, waterfall (SVG tree), span detail, logs, RED and dependency tables, agent tool and renderer. Measured 33.7 KB JS, 2.2 KB CSS gzip (own copy of preact and the kit parts).
   "extensions/trace": { js: 34_500, css: 2_600 },
+  // X19.1 Datasources (required core extension): schema-generated form, dialogs, table, five commands, own copy of preact and the kit parts. Measured 26.6 KB JS, 2.0 KB CSS gzip.
+  "extensions/datasources": { js: 27_800, css: 2_200 },
   // M2d.5 developer tools: seven panels (tables, schema-generated run form, config, theme), plain nb- classes and no kit components. Measured 25.4 KB JS, 2.0 KB CSS gzip.
   "extensions/devtools": { js: 26_500, css: 2_500 },
   // X18 sample data: one form page (datasource, datasets, mode, options), plan table, installs with a remove dialog, seven commands; kit parts Alert, Badge, Button, Dialog, Input, Select. Measured 24.4 KB JS, 1.7 KB CSS gzip.

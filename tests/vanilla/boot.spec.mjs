@@ -22,7 +22,7 @@ test.describe("vanilla core", () => {
     await expect(page.getByText(/administrator can install and approve extensions/i)).toBeVisible();
     const links = await page.locator('nav[aria-label="Main"] a').evaluateAll((as) => as.map((a) => a.getAttribute("href")));
     // Home, My extensions and the admin screens: nothing from an extension
-    expect(links.sort()).toEqual(["/", "/admin/datasources", "/admin/extensions", "/me/extensions", "/settings"].sort());
+    expect(links.sort()).toEqual(["/", "/admin/extensions", "/me/extensions", "/settings"].sort());
     await expect(page).toHaveTitle(/Nebula/);
   });
 
@@ -43,6 +43,16 @@ test.describe("vanilla core", () => {
     const viewer = await asRole("viewer");
     await viewer.goto("/me/extensions");
     await expect(viewer.getByText(/Ask an administrator/)).toBeVisible();
+  });
+
+  test("data sources are managed by an extension: vanilla core says to install it, from the old route and from Settings", async ({ asRole }) => {
+    const page = await asRole("admin");
+    await page.goto("/admin/datasources");
+    await page.waitForSelector("html[data-ready]");
+    await expect(page.getByTestId("extension-missing")).toContainText("Install the Datasources extension");
+    await page.goto("/settings?tab=datasources");
+    await page.waitForSelector("html[data-ready]");
+    await expect(page.getByTestId("settings-datasources-missing")).toContainText("Install the Datasources extension");
   });
 
   test("the extension manager is reachable for an admin: installed, store, revocations, audit and settings tabs", async ({ asRole }) => {

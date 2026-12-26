@@ -85,7 +85,7 @@ export interface HostDeps {
   extension: { id: string; version: string };
   grantedPermissions: readonly string[];
   tenant: { id: string };
-  user: { id: string; roles: readonly string[] };
+  user: { id: string; roles: readonly string[]; scopes?: readonly string[] };
   /** URL prefix the app is served under, no trailing slash. */
   basePath: string;
   /** Extra headers (Authorization) for API calls. */
@@ -344,7 +344,7 @@ export function createHostContext(d: HostDeps): HostContext {
   const ctx: ExtensionContext = {
     extension: Object.freeze({ ...d.extension }),
     tenant: Object.freeze({ ...d.tenant }),
-    user: Object.freeze({ id: d.user.id, roles: Object.freeze([...d.user.roles]) }),
+    user: Object.freeze({ id: d.user.id, roles: Object.freeze([...d.user.roles]), scopes: Object.freeze([...(d.user.scopes ?? [])]) }),
     signal: ac.signal, ui, data, agent, storage, api, events, log,
     points: reg.points ? reg.points.api(id, d.declaredPoints, track) : noPoints(id),
   };

@@ -11,6 +11,9 @@ Nebula has two public surfaces from day 1. Both are versioned contracts. Changin
 | CLI | `nebula ext ...` | See below. |
 | Templates | `nebula ext new <name> --template react\|vanilla\|svelte\|wasm-go` | Working starting points. |
 
+### Required core extensions
+A manifest may set `coreExtension: true` (first-party extensions only). Such an extension ships separately from the binary but belongs to every deployment: the store listing flags it (`core: true`) and `nebula provision`, `nebula dev` and the test harness install it default-on (`docs/PROVISIONING.md`). The shell never names it; it only reads what it contributes (routes, navigation under the section "Settings") and shows a plain "install it" notice where a missing one would be expected.
+
 ### CLI contract
 | Command | Behavior |
 |---|---|

@@ -24,6 +24,8 @@ type Config struct {
 	Hub           *Hub
 	Log           func(format string, args ...any)
 	HealthTimeout time.Duration // how long a new server may take to become healthy (default 15s)
+	// OnReady runs after a new server is healthy and serving (once per start or restart); errors are its own to log.
+	OnReady func(ctx context.Context, port int)
 }
 
 type Supervisor struct {
@@ -275,6 +277,9 @@ func (s *Supervisor) restartServer(ctx context.Context, t *graph.Target) {
 		_ = old.Stop()
 	}
 	s.cfg.Hub.Publish(Event{Type: "server-restarted", Message: fmt.Sprintf("now on port %d", port)})
+	if s.cfg.OnReady != nil {
+		s.cfg.OnReady(ctx, port)
+	}
 }
 
 // Stop shuts down the server instance the supervisor started.

@@ -18,6 +18,8 @@ type Options struct {
 	AllowAllRequested bool
 	// RotateSecrets re-sends the secretRef values of datasources that already match (the server never returns secrets, so it cannot tell).
 	RotateSecrets bool
+	// AllowUnsignedCore installs the required core extensions (manifest coreExtension) without a signature check.
+	AllowUnsignedCore bool
 }
 
 // Step is one planned change, or an item that already matches (Change false).
@@ -54,6 +56,7 @@ type storeEntry struct {
 	ID                   string
 	LatestVersion        string
 	RequestedPermissions []string
+	Core                 bool
 }
 
 type dsView struct {
@@ -83,16 +86,20 @@ func (c *Client) CheckAdmin(ctx context.Context) error {
 func (c *Client) BuildPlan(ctx context.Context, f *File, o Options) (*Plan, error) {
 	p := &Plan{}
 	var problems []string
-	if len(f.Extensions) > 0 {
-		installed, err := list[extView](ctx, c, "/v1/extensions", nil)
-		if err != nil {
-			return nil, err
-		}
-		have := map[string]extView{}
-		for _, e := range installed {
-			have[e.ID] = e
-		}
-		for _, e := range f.Extensions {
+	installed, err := list[extView](ctx, c, "/v1/extensions", nil)
+	if err != nil {
+		return nil, err
+	}
+	have := map[string]extView{}
+	for _, e := range installed {
+		have[e.ID] = e
+	}
+	exts, err := c.withCoreExtensions(ctx, f.Extensions, have, o)
+	if err != nil {
+		return nil, err
+	}
+	if len(exts) > 0 {
+		for _, e := range exts {
 			step, warn, err := c.planExtension(ctx, e, have[e.ID], o)
 			if err != nil {
 				problems = append(problems, "extension "+e.ID+": "+err.Error())
@@ -124,6 +131,27 @@ func (c *Client) BuildPlan(ctx context.Context, f *File, o Options) (*Plan, erro
 		return nil, errors.New(strings.Join(problems, "\n"))
 	}
 	return p, nil
+}
+
+// withCoreExtensions adds the required core extensions (manifest coreExtension, flagged in the store listing) that the file does not
+// mention: they are installed default-on with the permissions they request (first-party extensions, which ship in the server's own
+// extensions directory). An entry in the file wins, so an operator can pin or narrow one. One that is already default-on or required is left alone.
+func (c *Client) withCoreExtensions(ctx context.Context, listed []Extension, have map[string]extView, o Options) ([]Extension, error) {
+	entries, err := list[storeEntry](ctx, c, "/v1/store/extensions", nil)
+	if err != nil {
+		return nil, err
+	}
+	out := slices.Clone(listed)
+	for _, e := range entries {
+		if !e.Core || slices.ContainsFunc(listed, func(x Extension) bool { return x.ID == e.ID }) {
+			continue
+		}
+		if cur, ok := have[e.ID]; ok && (cur.Policy == "default-on" || cur.Policy == "required") && len(missing(e.RequestedPermissions, cur.GrantedPermissions)) == 0 {
+			continue
+		}
+		out = append(out, Extension{ID: e.ID, Policy: "default-on", GrantPermissions: Grants{List: e.RequestedPermissions}, AllowUnsigned: o.AllowUnsignedCore})
+	}
+	return out, nil
 }
 
 func sorted(s []string) []string { s = slices.Clone(s); sort.Strings(s); return s }
