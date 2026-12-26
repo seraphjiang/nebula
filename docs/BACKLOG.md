@@ -38,7 +38,7 @@ Design (verified 2026-12-26): public URL is behind an AWS ALB with OIDC auth (un
 - [x] H7 Verify ALB `x-amzn-oidc-data` JWT in nebula (stdlib ecdsa, pinned signer ARN `--alb-signer`, forwarded user must match the signed subject); mutation-tested. [!] needs user: the ALB ARN to turn it on (not discoverable from this box without AWS credentials)
 
 ## M1a Dev server
-- [ ] M1a.1 Build graph model: targets, inputs, outputs, content hashing
+- [x] M1a.1 Build graph (`core/dev/graph`): targets with globs and `!` exclusions, deps/cycle validation, change classification (direct / affected / ignored / unmatched), content hashing, early cutoff, `Run` with failure isolation; default graph for this repo discovers extensions; test that every file in the repo is claimed by a target or an ignore rule; mutation-tested
 - [ ] M1a.2 `nebula dev` supervisor: watch, classify change, rebuild minimal set, restart or hot-swap
 - [ ] M1a.3 Dev events stream and browser overlay for build errors
 - [ ] M1a.4 Parity test: same artifact layout as dist
