@@ -1,6 +1,7 @@
 // End to end for the built-in screens: real binary with --auth, headless Chromium.
 // setup -> login -> install hello-ext -> approve -> a user enables it -> it renders; non-admins never see admin views; session expiry.
 // Run: node --test tests/e2e/views.test.mjs   (needs `go` and Chromium in ~/.cache/ms-playwright; otherwise skipped)
+import { captureRoots } from "./lib.mjs";
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
@@ -94,6 +95,7 @@ for (const basePath of ["", "/nebula-test"]) {
     };
     const adminCtx = await browser.newContext();
     const admin = await adminCtx.newPage();
+    await captureRoots(admin, { forceOpen: true });
     watch(admin);
     try {
       // 1. first run: setup form, validated, then signed in
@@ -153,6 +155,7 @@ for (const basePath of ["", "/nebula-test"]) {
       await call(adminCtx, s.url, "POST", "/v1/auth/users", { username: "alice", password: PASSWORD, roles: ["viewer"] });
       const userCtx = await browser.newContext();
       const user = await userCtx.newPage();
+      await captureRoots(user, { forceOpen: true });
       watch(user);
       // a wrong password stays on the form and explains
       await user.goto(s.url + "/");

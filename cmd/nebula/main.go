@@ -23,6 +23,7 @@ import (
 
 	"nebula.dev/nebula/api"
 	"nebula.dev/nebula/core/server/config"
+	"nebula.dev/nebula/core/server/events"
 	"nebula.dev/nebula/core/server/extensions"
 	"nebula.dev/nebula/core/server/httpapi"
 	"nebula.dev/nebula/core/server/manifest"
@@ -221,7 +222,7 @@ func serve(args []string) error {
 	if dbPath != "" {
 		dbDir = filepath.Dir(dbPath)
 	}
-	env := ServeEnv{Home: home, DBDir: dbDir, BasePath: basePath, Dev: dev, Log: log, Store: st, Ext: svc, Config: cfg, ProxyAuth: proxyAuth}
+	env := ServeEnv{Services: &Services{Events: events.New()}, Home: home, DBDir: dbDir, BasePath: basePath, Dev: dev, Log: log, Store: st, Cat: cat, Ext: svc, Config: cfg, ProxyAuth: proxyAuth}
 	var mods []httpapi.Module
 	cmod, fl, ccloser, err := openConfigModule(env)
 	if err != nil {
@@ -244,7 +245,7 @@ func serve(args []string) error {
 		return errors.New("no authentication configured: use --dev, --tokens-file, --proxy-secret-file or --auth")
 	}
 	auth = hooks.wrapAuth(auth)
-	srv, err := httpapi.New(httpapi.Config{Version: version, BasePath: basePath, Auth: auth, Logger: log, Modules: mods, ResourceMetadataURL: hooks.resourceMetadata}, sp, svc, cat)
+	srv, err := httpapi.New(httpapi.Config{Version: version, BasePath: basePath, ShellDir: cfg.String("server.shell_dir"), Auth: auth, Logger: log, Modules: mods, ResourceMetadataURL: hooks.resourceMetadata}, sp, svc, cat)
 	if err != nil {
 		return err
 	}

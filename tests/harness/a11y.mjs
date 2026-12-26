@@ -3,7 +3,7 @@
 import { createRequire } from "node:module";
 import { expect } from "@playwright/test";
 
-const axePath = createRequire(import.meta.url).resolve("axe-core/axe.min.js");
+export const axePath = createRequire(import.meta.url).resolve("axe-core/axe.min.js");
 
 /** Impact levels that fail a test. Lower levels are attached to the report but do not fail. */
 export const FAIL_ON = (process.env.NEBULA_UI_A11Y_FAIL_ON || "serious,critical").split(",");
@@ -14,7 +14,9 @@ export const FAIL_ON = (process.env.NEBULA_UI_A11Y_FAIL_ON || "serious,critical"
  * opts.failOn    impact levels that fail (default serious and critical)
  */
 export async function checkA11y(page, testInfo, { include, disable = [], failOn = FAIL_ON } = {}) {
-  await page.addScriptTag({ path: axePath });
+  // axe is preloaded by an init script (before the shell freezes the built-ins, which axe's setup cannot run under);
+  // pages without that preload get it injected here.
+  if (!(await page.evaluate(() => typeof window.axe === "object"))) await page.addScriptTag({ path: axePath });
   const result = await page.evaluate(async ({ include, disable }) => {
     // eslint-disable-next-line no-undef
     return await axe.run(include ? { include: [include] } : document, {

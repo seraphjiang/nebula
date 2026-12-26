@@ -34,15 +34,19 @@ type Limits struct {
 	MaxHostCalls     int // per call
 	MaxConcurrent    int // concurrent calls into this extension, across tenants; extra calls get 429
 	MaxInstances     int // live per-tenant instances; the least recently used idle one is evicted
+	MaxKVKeys        int // keys one extension may hold per tenant (kv.set beyond it fails with quota_exceeded)
 }
 
 func DefaultLimits() Limits {
 	return Limits{MemoryPages: 512, Timeout: 5 * time.Second, MaxRequestBytes: 1 << 20, MaxResponseBytes: 1 << 20,
-		MaxHTTPBytes: 1 << 20, MaxHostCalls: 64, MaxConcurrent: 8, MaxInstances: 64}
+		MaxHTTPBytes: 1 << 20, MaxHostCalls: 64, MaxConcurrent: 8, MaxInstances: 64, MaxKVKeys: 1000}
 }
 
 func (l Limits) withDefaults() Limits {
 	d := DefaultLimits()
+	if l.MaxKVKeys == 0 {
+		l.MaxKVKeys = d.MaxKVKeys
+	}
 	if l.MemoryPages == 0 {
 		l.MemoryPages = d.MemoryPages
 	}
@@ -72,12 +76,15 @@ func (l Limits) withDefaults() Limits {
 
 // Options configure a Host. Nil services make the matching host operations return "unavailable".
 type Options struct {
-	KV              KV
-	Datasources     DatasourceQuerier
-	Events          EventSink
-	Logger          *slog.Logger
-	CacheDir        string // persistent compile cache directory; empty keeps the cache in memory
-	AllowPrivateNet bool   // tests only: allow http.fetch to loopback/private addresses
+	KV          KV
+	Datasources DatasourceQuerier
+	Events      EventSink
+	Logger      *slog.Logger
+	CacheDir    string // persistent compile cache directory; empty keeps the cache in memory
+	// Enabled, when set, is asked on every /v1/x route call whether the extension is installed and enabled for
+	// the calling tenant and user; a "no" answers 404 exactly like an unknown extension.
+	Enabled         func(ctx context.Context, extID string) (bool, error)
+	AllowPrivateNet bool // tests only: allow http.fetch to loopback/private addresses
 }
 
 // Host owns the compile cache and the loaded extensions.

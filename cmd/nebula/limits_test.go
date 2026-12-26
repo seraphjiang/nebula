@@ -221,3 +221,36 @@ func TestConfigInitTemplate(t *testing.T) {
 		t.Errorf("generated file does not validate: %d %s", c, e.String())
 	}
 }
+
+// The query cost guard budgets come from the registry, apply per tenant, and a tenant may only lower them.
+func TestQueryGuardBudgetsAreConfigurableAndTenantsOnlyTighten(t *testing.T) {
+	ts, err := config.OpenTenantStore("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ts.Close()
+	cfg := loadWith(t, "query:\n  guard:\n    tenant_per_minute: 300\n    max_concurrent: 4\n", ts)
+	gl := guardLimits(cfg)
+	if l := gl(principalCtx("A")); l.TenantPerMinute != 300 || l.MaxConcurrent != 4 || l.TokenPerMinute != 120 || l.MaxQueryCost != 1000 {
+		t.Fatalf("platform budgets: %+v", l)
+	}
+	patch := func(tn string, set map[string]any) error {
+		_, err := cfg.PatchTenant(principalCtx(tn), config.Patch{Set: set}, false)
+		return err
+	}
+	if err := patch("A", map[string]any{"query.guard.tenant_per_minute": 301}); err == nil || !strings.Contains(err.Error(), "platform limit") {
+		t.Fatalf("raising a budget must be refused: %v", err)
+	}
+	if err := patch("A", map[string]any{"query.guard.max_concurrent": 0}); err == nil {
+		t.Fatal("0 would mean unlimited and must not be accepted as a tenant override")
+	}
+	if err := patch("A", map[string]any{"query.guard.tenant_per_minute": 10}); err != nil {
+		t.Fatal(err)
+	}
+	if l := gl(principalCtx("A")); l.TenantPerMinute != 10 {
+		t.Errorf("tenant A: %+v", l)
+	}
+	if l := gl(principalCtx("B")); l.TenantPerMinute != 300 {
+		t.Errorf("tenant B must be unaffected: %+v", l)
+	}
+}

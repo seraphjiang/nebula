@@ -91,6 +91,8 @@ type Config struct {
 	Log      *slog.Logger
 	HardCap  int           // largest row count any query may return
 	Timeout  time.Duration // per query and per test
+	// Guard, when set, enforces per-tenant and per-token query budgets (rate, concurrency, estimated cost).
+	Guard *Guard
 	// Limits, when set, replaces HardCap and Timeout on every call, so limits can follow a hot reloaded
 	// configuration and a tenant's tightened overrides. Non positive results fall back to HardCap and Timeout.
 	Limits func(ctx context.Context) (maxRows int, timeout time.Duration)
@@ -633,6 +635,15 @@ func (s *Service) Query(ctx context.Context, id string, req QueryRequest) (*Quer
 	hardCap, _ := s.limits(ctx)
 	limit = min(limit, hardCap)
 	cr.MaxRows = limit
+	if s.cfg.Guard != nil {
+		release, gerr := s.cfg.Guard.Admit(ctx, p.TenantID, p.TokenID, EstimateCost(limit, cr.From, cr.To))
+		if gerr != nil {
+			ev.Outcome, ev.Error = "denied", apierr.From(gerr).Code
+			s.audit(ctx, ev)
+			return nil, gerr
+		}
+		defer release()
+	}
 	start := time.Now()
 	frames, err := s.run(ctx, func(ctx context.Context) ([]connector.Frame, error) { return c.Query(ctx, in, cr) })
 	ev.Duration = time.Since(start)

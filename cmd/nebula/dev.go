@@ -49,6 +49,7 @@ func runDev(args []string) error {
 		Exec: &dev.ShellExecutor{Root: abs, DevDir: devDir},
 		Launcher: &dev.ProcessLauncher{
 			ExtensionsDir: filepath.Join(abs, "extensions"),
+			ShellDir:      filepath.Join(abs, "dist", "shell"),
 			DBPath:        filepath.Join(devDir, "dev.db"), // state survives server restarts
 			Log:           func(l string) { fmt.Fprintln(os.Stderr, "[server] "+l) },
 		},

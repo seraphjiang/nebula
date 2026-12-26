@@ -25,6 +25,7 @@ type Launcher interface {
 type ProcessLauncher struct {
 	ExtensionsDir string
 	DBPath        string
+	ShellDir      string // dist/shell: served live instead of the embedded copy
 	Log           func(line string)
 }
 
@@ -40,6 +41,9 @@ func (l *ProcessLauncher) Start(ctx context.Context, artifact string, port int) 
 	}
 	if l.DBPath != "" {
 		args = append(args, "--db", l.DBPath)
+	}
+	if l.ShellDir != "" {
+		args = append(args, "--shell-dir", l.ShellDir)
 	}
 	cmd := exec.Command(artifact, args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // Ctrl-C in the terminal reaches the supervisor, not the child directly

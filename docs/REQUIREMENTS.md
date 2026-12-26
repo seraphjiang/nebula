@@ -91,3 +91,9 @@ The core contains only the platform needed to run and manage extensions:
 > from environment practice, test is key, we have full testable tset since daay. especially, all ui test could be run local or remote. test cuould be run i headless mode. it could support authenticaiton. there should be a dev server mode. if any file (browser, extension, backend code) it will automatica decinde if need to rebuild, which to rebuld and assumble again. the dev compiled version and distro version should be less differnce . dev version could support telemey mode, which support help debugging. and profiling. it could alos enable open telemetry trace. for actual web running.
 
 > where is folder for project, have you created ? let's call it nebula , put all i shared into initial doc
+
+### Added 2026-12-26: design decoupling, automation and AI context (verbatim)
+> for design make sure, we could change the experience without impact logic. ealiser, make theme easy to decouple with core logic. every ui action could be automate without real ui input. but trigged by some playwright or browoswer mcp. make sure page provide context for ai to action as well test ai agent to action
+
+Interpretation: (1) look and feel (themes, layout density, components' appearance) lives in a replaceable theme layer; swapping or editing a theme never touches logic or tests of behaviour. (2) Every UI action is available as a programmatic command (stable ids, typed inputs) so Playwright, a browser MCP server or the in-app agent can run it without clicking or typing into the real controls. (3) Each page publishes machine-readable context (what page this is, its state, the actions available now, their input schemas, and the data on screen) plus good semantic markup, so an AI can act without guessing. (4) There are tests where an AI agent (scripted model, and a real browser-MCP style loop) completes tasks using only that context and those commands.
+

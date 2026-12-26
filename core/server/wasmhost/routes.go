@@ -30,6 +30,15 @@ func (h *Host) handler(method string) httpapi.Handler {
 		if !ok {
 			return nil, apierr.NotFound("no server extension "+r.Path["extId"], "Only extensions with a manifest 'server' entry have routes.")
 		}
+		if h.opt.Enabled != nil {
+			on, err := h.opt.Enabled(ctx, ext.id)
+			if err != nil {
+				return nil, err
+			}
+			if !on {
+				return nil, apierr.NotFound("no server extension "+r.Path["extId"], "Only extensions with a manifest 'server' entry have routes.")
+			}
+		}
 		gr, err := ext.Call(ctx, GuestRequest{Method: method, Path: r.Path["path"], Query: r.Query, Body: r.Body,
 			DryRun: r.DryRun, IdempotencyKey: r.IdempotencyKey})
 		if err != nil {

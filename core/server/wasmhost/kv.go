@@ -3,6 +3,7 @@ package wasmhost
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"sort"
 	"strings"
 	"sync"
@@ -17,6 +18,15 @@ type KV interface {
 	Set(ctx context.Context, tenant, ext, key, val string) error
 	Delete(ctx context.Context, tenant, ext, key string) error
 	List(ctx context.Context, tenant, ext, prefix string, limit int) ([]string, error)
+}
+
+// ErrKVQuota is returned by a QuotaKV when a new key would exceed the key-count limit.
+var ErrKVQuota = errors.New("kv key quota exceeded")
+
+// QuotaKV is a KV that can enforce a per-(tenant, extension) key-count limit atomically with the write.
+// Overwriting an existing key never counts against the quota.
+type QuotaKV interface {
+	SetLimited(ctx context.Context, tenant, ext, key, val string, maxKeys int) error
 }
 
 type kvKey struct{ tenant, ext, key string }
@@ -39,6 +49,24 @@ func (k *MemoryKV) Get(_ context.Context, t, e, key string) (string, bool, error
 func (k *MemoryKV) Set(_ context.Context, t, e, key, val string) error {
 	k.mu.Lock()
 	defer k.mu.Unlock()
+	k.m[kvKey{t, e, key}] = val
+	return nil
+}
+
+func (k *MemoryKV) SetLimited(_ context.Context, t, e, key, val string, maxKeys int) error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if _, exists := k.m[kvKey{t, e, key}]; !exists && maxKeys > 0 {
+		n := 0
+		for kk := range k.m {
+			if kk.tenant == t && kk.ext == e {
+				n++
+			}
+		}
+		if n >= maxKeys {
+			return ErrKVQuota
+		}
+	}
 	k.m[kvKey{t, e, key}] = val
 	return nil
 }
@@ -96,6 +124,20 @@ func (k *SQLiteKV) Set(ctx context.Context, t, e, key, val string) error {
 	_, err := k.db.ExecContext(ctx, `INSERT INTO wasm_kv (tenant, ext, k, v) VALUES (?,?,?,?)
 		ON CONFLICT(tenant, ext, k) DO UPDATE SET v=excluded.v`, t, e, key, val)
 	return err
+}
+
+func (k *SQLiteKV) SetLimited(ctx context.Context, t, e, key, val string, maxKeys int) error {
+	res, err := k.db.ExecContext(ctx, `INSERT INTO wasm_kv (tenant, ext, k, v)
+		SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM wasm_kv WHERE tenant=? AND ext=? AND k=?)
+		OR (SELECT COUNT(*) FROM wasm_kv WHERE tenant=? AND ext=?) < ?
+		ON CONFLICT(tenant, ext, k) DO UPDATE SET v=excluded.v`, t, e, key, val, t, e, key, t, e, maxKeys)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrKVQuota
+	}
+	return nil
 }
 
 func (k *SQLiteKV) Delete(ctx context.Context, t, e, key string) error {

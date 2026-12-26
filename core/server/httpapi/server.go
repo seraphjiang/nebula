@@ -43,6 +43,8 @@ type Config struct {
 	Auth     []Authenticator
 	Logger   *slog.Logger
 	Modules  []Module // feature areas that plug in handlers, routes and authenticators
+	// ShellDir serves the web shell from this directory instead of the embedded build (development only).
+	ShellDir string
 	// ResourceMetadataURL, when set, is advertised in the WWW-Authenticate header of 401 responses so OAuth clients
 	// (MCP) can discover the authorization server (RFC 9728).
 	ResourceMetadataURL string
@@ -260,6 +262,9 @@ func (s *Server) writeErr(w http.ResponseWriter, r *http.Request, err error) {
 		}
 		w.Header().Set("WWW-Authenticate", h)
 	}
+	if c.RetryAfter > 0 {
+		w.Header().Set("Retry-After", strconv.Itoa(int((c.RetryAfter+time.Second-1)/time.Second)))
+	}
 	s.writeJSON(w, c.Status, c)
 }
 
@@ -272,6 +277,10 @@ func (s *Server) opHandler(op *spec.Operation) http.HandlerFunc {
 		}
 		ctx := r.Context()
 		if authed {
+			if h := r.Header.Get("Authorization"); len(h) > 7 && strings.EqualFold(h[:7], "bearer ") {
+				sum := sha256.Sum256([]byte(strings.TrimSpace(h[7:])))
+				p.TokenID = hex.EncodeToString(sum[:8])
+			}
 			ctx = tenant.WithPrincipal(ctx, p)
 		}
 		r = r.WithContext(ctx)
@@ -290,7 +299,7 @@ func (s *Server) opHandler(op *spec.Operation) http.HandlerFunc {
 		}
 		if req.IdempotencyKey != "" && op.Method == http.MethodPost && authed && !op.SSE {
 			status, body, replay := s.idem.do(p.TenantID, op.Method+" "+r.URL.Path, req.IdempotencyKey, req.Body, func() (int, []byte) {
-				return s.respondBytes(ctx, r, op, req)
+				return s.respondBytes(nil, ctx, r, op, req)
 			})
 			if replay == errKeyReused {
 				s.writeErr(w, r, apierr.New(http.StatusUnprocessableEntity, "idempotency_key_reused",
@@ -311,13 +320,13 @@ func (s *Server) opHandler(op *spec.Operation) http.HandlerFunc {
 				st(w)
 				return
 			}
-			status, body := s.renderResult(r, op, out, err)
+			status, body := s.renderResult(w, r, op, out, err)
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(status)
 			_, _ = w.Write(body)
 			return
 		}
-		status, body := s.respondBytes(ctx, r, op, req)
+		status, body := s.respondBytes(w, ctx, r, op, req)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
 		_, _ = w.Write(body)
@@ -325,15 +334,18 @@ func (s *Server) opHandler(op *spec.Operation) http.HandlerFunc {
 }
 
 // respondBytes runs the operation and renders status + body, errors included.
-func (s *Server) respondBytes(ctx context.Context, r *http.Request, op *spec.Operation, req *Request) (int, []byte) {
+func (s *Server) respondBytes(w http.ResponseWriter, ctx context.Context, r *http.Request, op *spec.Operation, req *Request) (int, []byte) {
 	out, err := s.execute(ctx, op, req)
-	return s.renderResult(r, op, out, err)
+	return s.renderResult(w, r, op, out, err)
 }
 
-func (s *Server) renderResult(r *http.Request, op *spec.Operation, out any, err error) (int, []byte) {
+func (s *Server) renderResult(w http.ResponseWriter, r *http.Request, op *spec.Operation, out any, err error) (int, []byte) {
 	if err != nil {
 		e := *apierr.From(err)
 		e.RequestID = requestID(r.Context())
+		if w != nil && e.RetryAfter > 0 {
+			w.Header().Set("Retry-After", strconv.Itoa(int((e.RetryAfter+time.Second-1)/time.Second)))
+		}
 		if e.Status == http.StatusInternalServerError {
 			s.log.Error("internal error", "requestId", e.RequestID, "op", op.ID, "err", err)
 		}
@@ -586,8 +598,11 @@ func (s *Server) serveLLMs(w http.ResponseWriter, r *http.Request) {
 // serveExtAsset serves only the web/ subtree of a catalog extension. Server code and manifests are never served.
 func (s *Server) serveExtAsset(w http.ResponseWriter, r *http.Request) {
 	id, ver, rest := r.PathValue("id"), r.PathValue("version"), r.PathValue("path")
-	e, ok := s.cat.Get(id)
-	if !ok || e.Manifest.Version != ver || !strings.HasPrefix(rest, "web/") || strings.HasSuffix(rest, "/") {
+	e, ok := s.cat.Content(id, ver)
+	if ok && s.ext != nil && !s.ext.AssetAllowed(id, e.Manifest.Version) {
+		ok = false // revoked content stops being served as soon as the revocation is seen
+	}
+	if !ok || !strings.HasPrefix(rest, "web/") || strings.HasSuffix(rest, "/") {
 		s.writeErr(w, r, apierr.NotFound("no such extension asset", ""))
 		return
 	}

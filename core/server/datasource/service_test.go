@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -587,6 +588,43 @@ func otherAreasStub() httpapi.Module {
 		}
 	}
 	return httpapi.Module{Name: "other-areas-stub", Handlers: h}
+}
+
+func TestCostGuardReturns429WithRetryAfterPerTokenAndTenant(t *testing.T) {
+	e := newEnv(t, func(c *datasource.Config) {
+		c.Guard = datasource.NewGuard(func(context.Context) datasource.GuardLimits {
+			return datasource.GuardLimits{TokenPerMinute: 2, TenantPerMinute: 100}
+		})
+	})
+	id := e.create("admin-a", "main")
+	q := map[string]any{"query": map[string]any{"q": "x"}}
+	e.want(e.do("POST", "/v1/datasources/"+id+"/query", "user-a", q), 200, "")
+	e.want(e.do("POST", "/v1/datasources/"+id+"/query", "user-a", q), 200, "")
+
+	body, _ := json.Marshal(q)
+	req, _ := http.NewRequest("POST", e.ts.URL+"/v1/datasources/"+id+"/query", bytes.NewReader(body))
+	req.Header.Set("Authorization", "Bearer user-a")
+	req.Header.Set("Content-Type", "application/json")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var out map[string]any
+	_ = json.NewDecoder(res.Body).Decode(&out)
+	if res.StatusCode != 429 || out["code"] != "rate_limited" {
+		t.Fatalf("want 429 rate_limited, got %d %v", res.StatusCode, out)
+	}
+	if ra, _ := strconv.Atoi(res.Header.Get("Retry-After")); ra < 1 {
+		t.Fatalf("Retry-After = %q", res.Header.Get("Retry-After"))
+	}
+	if ev := e.aud.last(); ev.Outcome != "denied" || ev.Error != "rate_limited" {
+		t.Fatalf("refused query not audited: %+v", ev)
+	}
+	// a different token of the same tenant still works; tenant B is unaffected
+	e.want(e.do("POST", "/v1/datasources/"+id+"/query", "admin-a", q), 200, "")
+	idb := e.create("admin-b", "main")
+	e.want(e.do("POST", "/v1/datasources/"+idb+"/query", "admin-b", q), 200, "")
 }
 
 // Limits supplied through Config.Limits are read on every call, so a hot reloaded or tenant specific cap applies at

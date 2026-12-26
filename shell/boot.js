@@ -2,6 +2,48 @@
 // 1. fetch /v1/boot  2. install the import map (@nebula/sdk plus one @ext/<id> per enabled extension)  3. load the app.
 (function () {
   "use strict";
+  // Hardening, before any extension code can run (docs/ISOLATION.md). Extensions share this realm: freezing the
+  // built-ins stops prototype pollution and monkey patching of what the shell relies on; locking attachShadow and
+  // fetch stops an extension from capturing other extensions' shadow roots or intercepting the shell's API calls.
+  // Anything that assigns to a built-in (a polyfill) fails loudly instead of silently changing the shell.
+  try {
+    var G = typeof globalThis !== "undefined" ? globalThis : window;
+    // "Override mistake" repair (as in SES): frozen prototype properties are read only, which would make ordinary code
+    // such as `vnode.constructor = undefined` (Preact) or `obj.toString = f` throw on plain objects. Turn the
+    // prototype's own data properties into accessors whose setter defines the property on the receiver instead.
+    // Assigning to the prototype itself still throws.
+    ["Object", "Function", "Array", "Error", "TypeError", "RangeError"].forEach(function (n) {
+      var proto = G[n].prototype;
+      Object.getOwnPropertyNames(proto).forEach(function (k) {
+        var d = Object.getOwnPropertyDescriptor(proto, k);
+        if (!d || !("value" in d) || !d.configurable || k === "length" || k === "name" || k === "prototype") return;
+        var v = d.value;
+        Object.defineProperty(proto, k, {
+          get: function () { return v; },
+          set: function (x) {
+            if (this === proto) throw new TypeError("Cannot assign to read only property '" + k + "' of a built-in prototype");
+            Object.defineProperty(this, k, { value: x, writable: true, enumerable: true, configurable: true });
+          },
+          enumerable: false, configurable: false,
+        });
+      });
+    });
+    ["Object", "Function", "Array", "String", "Number", "Boolean", "Symbol", "BigInt", "Promise", "Map", "Set", "WeakMap", "WeakSet",
+      "RegExp", "Date", "Error", "TypeError", "RangeError", "JSON", "Math", "Reflect", "Proxy"].forEach(function (n) {
+      var c = G[n];
+      if (!c) return;
+      if (c.prototype) Object.freeze(c.prototype);
+      Object.freeze(c);
+    });
+    [Object.getPrototypeOf(Int8Array), Object.getPrototypeOf(Object.getPrototypeOf((function* () {})())), Object.getPrototypeOf(async function () {})]
+      .forEach(function (o) { if (o) Object.freeze(o.prototype || o); });
+    var lock = function (obj, key) {
+      var d = Object.getOwnPropertyDescriptor(obj, key);
+      if (d && d.configurable) Object.defineProperty(obj, key, { value: d.value, writable: false, configurable: false, enumerable: d.enumerable });
+    };
+    lock(Element.prototype, "attachShadow");
+    lock(window, "fetch");
+  } catch (e) { /* a hardening step that cannot apply must not stop the shell */ }
   var base = (document.querySelector('meta[name="nebula-base"]') || {}).content || "";
   var token = "";
   try {

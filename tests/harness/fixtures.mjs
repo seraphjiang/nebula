@@ -12,7 +12,7 @@
 import { test as base, expect as pwExpect } from "@playwright/test";
 import { ensureState, credentialKind } from "./auth.mjs";
 import { baseURL, roles } from "./env.mjs";
-import { checkA11y } from "./a11y.mjs";
+import { checkA11y, axePath } from "./a11y.mjs";
 
 export const DEFAULT_TENANT = "acme";
 
@@ -59,6 +59,7 @@ export const test = base.extend({
       const context = await browser.newContext({ baseURL: base, storageState: file });
       // The shell keeps a bearer token in sessionStorage, which storageState does not carry.
       if (token) await context.addInitScript((t) => { try { sessionStorage.setItem("nebula.token", t); } catch { /* blocked */ } }, token);
+      await context.addInitScript({ path: axePath }); // before shell/boot.js freezes the built-ins
       problems.hook(context);
       opened.push(context);
       return context.newPage();

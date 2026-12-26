@@ -172,6 +172,41 @@ func union(a, b []string) []string {
 	return out
 }
 
+// Catalog returns the runtime catalog (hot-loadable by the extension store).
+func (s *Service) Catalog() *manifest.Catalog { return s.cat }
+
+// entryFor resolves the manifest and files this tenant runs for an installed extension.
+func (s *Service) entryFor(ctx context.Context, te store.TenantExt) (*manifest.Entry, bool) {
+	p, ok := tenant.PrincipalFrom(ctx)
+	if !ok {
+		return nil, false
+	}
+	return s.cat.ForTenant(p.TenantID, te.ID, te.Version)
+}
+
+// Enabled reports whether the extension is installed and enabled for the calling tenant and user right now:
+// the check behind server-side routes, so a disabled, blocked, revoked or uninstalled extension is not reachable.
+func (s *Service) Enabled(ctx context.Context, id string) (bool, error) {
+	if _, err := principal(ctx); err != nil {
+		return false, err
+	}
+	te, ok, err := s.st.GetExt(ctx, id)
+	if err != nil || !ok {
+		return false, err
+	}
+	entry, _ := s.entryFor(ctx, te)
+	return s.effectiveEnabled(ctx, te, entry)
+}
+
+// AssetAllowed says whether the content behind a public /ext URL may still be served (not revoked).
+func (s *Service) AssetAllowed(id, version string) bool {
+	if s.gate == nil {
+		return true
+	}
+	_, r := s.gate.Revoked(id, version)
+	return !r
+}
+
 // effectiveEnabled says whether the extension loads for the current user.
 func (s *Service) effectiveEnabled(ctx context.Context, te store.TenantExt, entry *manifest.Entry) (bool, error) {
 	if entry == nil || te.Policy == "blocked" || s.revoked(te) || len(missing(entry.Manifest.Permissions, te.Granted)) > 0 {
@@ -190,7 +225,7 @@ func (s *Service) effectiveEnabled(ctx context.Context, te store.TenantExt, entr
 }
 
 func (s *Service) view(ctx context.Context, te store.TenantExt) (Extension, error) {
-	entry, _ := s.cat.Get(te.ID)
+	entry, _ := s.entryFor(ctx, te)
 	v := Extension{ID: te.ID, Version: te.Version, Policy: te.Policy, GrantedPermissions: nz(te.Granted),
 		RequestedPermissions: []string{}, PendingPermissions: []string{}, State: "installed"}
 	if entry != nil {
@@ -328,7 +363,10 @@ func (s *Service) Patch(ctx context.Context, id string, patch PolicyPatch, dryRu
 	if err := requireAdmin(p); err != nil {
 		return Extension{}, err
 	}
-	entry, ok := s.cat.Get(id)
+	entry, ok := s.entryFor(ctx, te)
+	if !ok {
+		entry, ok = s.cat.Get(id)
+	}
 	if !ok {
 		return Extension{}, apierr.Conflict("not_in_registry", id+" is no longer in the registry", "Uninstall it or restore it in the registry.")
 	}
@@ -366,7 +404,11 @@ func (s *Service) Uninstall(ctx context.Context, id string) error {
 	if err := requireAdmin(p); err != nil {
 		return err
 	}
-	return s.st.DeleteExt(ctx, id)
+	if err := s.st.DeleteExt(ctx, id); err != nil {
+		return err
+	}
+	s.cat.Unassign(p.TenantID, id)
+	return nil
 }
 
 // SetMine enables or disables an approved extension for the current user only.
@@ -426,6 +468,14 @@ func (s *Service) EntryURL(m *manifest.Manifest) string {
 	return s.cfg.BasePath + "/ext/" + m.ID + "/" + m.Version + "/" + path.Clean(m.Web.Entry)
 }
 
+// entryURL is the asset URL for resolved content (addressed by rev so store installs are content addressed).
+func (s *Service) entryURL(e *manifest.Entry) string {
+	if e.Manifest.Web == nil {
+		return ""
+	}
+	return s.cfg.BasePath + "/ext/" + e.Manifest.ID + "/" + e.Rev + "/" + path.Clean(e.Manifest.Web.Entry)
+}
+
 // Boot returns what the shell needs on load. Only extensions enabled for this user are included,
 // so unused extensions cost nothing in the browser.
 func (s *Service) Boot(ctx context.Context) (Boot, error) {
@@ -441,7 +491,7 @@ func (s *Service) Boot(ctx context.Context) (Boot, error) {
 		Tenant: BootTenant{ID: p.TenantID, Name: p.TenantID}, ImportMap: ImportMap{Imports: map[string]string{}},
 		Extensions: []Extension{}, Features: map[string]bool{}}
 	for _, te := range all {
-		entry, ok := s.cat.Get(te.ID)
+		entry, ok := s.entryFor(ctx, te)
 		if !ok {
 			continue
 		}
@@ -457,7 +507,7 @@ func (s *Service) Boot(ctx context.Context) (Boot, error) {
 			return Boot{}, err
 		}
 		b.Extensions = append(b.Extensions, v)
-		if u := s.EntryURL(entry.Manifest); u != "" {
+		if u := s.entryURL(entry); u != "" {
 			b.ImportMap.Imports["@ext/"+te.ID] = u
 		}
 	}

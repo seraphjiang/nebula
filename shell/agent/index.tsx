@@ -14,6 +14,8 @@ import { Dock, type UiState } from "./panel";
 import css from "./agent.css";
 
 export interface InstallDeps {
+  /** The mounted route's (closed) shadow root; only the shell holds it. */
+  routeRoot?(): ShadowRoot | null;
   base: string;
   headers(): Record<string, string>;
   boot: { extensions: { id: string; manifest?: { contributes?: { nav?: { id: string; title: string; route: string }[] } } }[] };
@@ -43,7 +45,7 @@ export function install(d: InstallDeps): Disposable & { controller: ReturnType<t
 
   const actions = createActionHost({
     registry: d.registry, navigate: d.navigate,
-    routeRoot: () => (document.querySelector("main [data-extension]") as HTMLElement | null)?.shadowRoot ?? null,
+    routeRoot: () => d.routeRoot?.() ?? null,
     openPanel(id) {
       if (id === "agent") { setUi({ open: true }); return true; }
       if (id === "palette") { setUi({ palette: true }); return true; }

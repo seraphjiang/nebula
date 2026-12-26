@@ -303,3 +303,37 @@ func TestListPagination(t *testing.T) {
 		t.Fatalf("%+v", b)
 	}
 }
+
+func TestEnabledIsPerTenantAndFollowsPolicyAndPrefs(t *testing.T) {
+	s := newSvc(t)
+	if on, err := s.Enabled(admin(), "t.plain"); err != nil || on {
+		t.Fatalf("not installed must be disabled: %v %v", on, err)
+	}
+	if _, err := s.Install(admin(), InstallRequest{ID: "t.plain"}, false); err != nil {
+		t.Fatal(err)
+	}
+	if on, _ := s.Enabled(admin(), "t.plain"); on {
+		t.Fatal("blocked after install")
+	}
+	if _, err := s.Patch(admin(), "t.plain", PolicyPatch{Policy: str("opt-in")}, false); err != nil {
+		t.Fatal(err)
+	}
+	if on, _ := s.Enabled(user1(), "t.plain"); on {
+		t.Fatal("opt-in without user choice is off")
+	}
+	if _, err := s.SetMine(user1(), "t.plain", true); err != nil {
+		t.Fatal(err)
+	}
+	if on, _ := s.Enabled(user1(), "t.plain"); !on {
+		t.Fatal("user opted in")
+	}
+	if on, _ := s.Enabled(user2(), "t.plain"); on {
+		t.Fatal("another user did not opt in")
+	}
+	if on, _ := s.Enabled(as("B", "x", "admin"), "t.plain"); on {
+		t.Fatal("tenant B has not installed it")
+	}
+	if _, err := s.Enabled(context.Background(), "t.plain"); err == nil {
+		t.Fatal("no principal must fail")
+	}
+}
