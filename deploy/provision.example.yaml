@@ -1,0 +1,25 @@
+# Example provisioning file for `nebula provision` (docs/PROVISIONING.md). All values are placeholders.
+#
+#   nebula provision --url https://<public-host>/<base-path> --token-file /path/to/admin.token \
+#     --file provision.yaml --dry-run
+#
+version: 1
+
+extensions:
+  # Pin the exact permissions: if a later version asks for more, the plan fails until you review them.
+  - id: nebula.explorer
+    policy: default-on          # blocked | opt-in | default-on | required (default opt-in)
+    grantPermissions: [kv]      # explicit list; or the word all-requested (needs --allow-all-requested)
+    # version: "0.1.0"          # optional pin; provisioning never changes the installed version
+    allowUnsigned: false        # true only when the server allows unsigned extensions and you trust the source
+
+datasources:
+  # Matched by name. Secrets are references, never values: {env: NAME} or {file: /path/to/file}.
+  - name: metrics
+    type: prometheus
+    default: true
+    config:
+      baseUrl: https://prometheus.example.com:9090
+      authType: bearer
+    secretRef:
+      bearerToken: { env: PROMETHEUS_TOKEN }

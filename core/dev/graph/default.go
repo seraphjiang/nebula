@@ -16,7 +16,7 @@ import (
 //	extensions/<id>/server/**   rebuild only its WASM module and swap it in the runtime
 //	extensions/<id>/nebula.json validate and refresh the boot payload
 func DefaultTargets(root string) ([]Target, []string, error) {
-	goSrc := []string{"go.mod", "go.sum", "cmd/**", "core/server/**", "api/**", "schema/**", "!**/*_test.go", "!**/testdata/**"}
+	goSrc := []string{"go.mod", "go.sum", "cmd/**", "core/server/**", "core/provision/**", "core/migrate/**", "api/**", "schema/**", "!**/*_test.go", "!**/testdata/**"}
 	ts := []Target{
 		{ID: "contract", Kind: Check, Action: "contract-test",
 			Inputs: []string{"api/**", "schema/**", "tests/contract/**", "extensions/*/nebula.json", "packages/sdk/src/**"}},
