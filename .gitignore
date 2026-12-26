@@ -15,7 +15,6 @@ extensions/search/web/index.css
 core/server/shellassets/dist/*
 !core/server/shellassets/dist/.gitkeep
 secrets/
-
 # CI and perf tooling output
 reports/
 site/
