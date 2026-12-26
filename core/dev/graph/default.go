@@ -58,7 +58,7 @@ func DefaultTargets(root string) ([]Target, []string, error) {
 		)
 	}
 	ignore := []string{"docs/**", "**/*.md", "tests/**", "README.md", ".gitignore", "package.json", "package-lock.json",
-		"deploy/**", "LICENSE", "**/.gitkeep", "**/*_test.go", "**/testdata/**"}
+		"deploy/**", "LICENSE", "**/.gitkeep", "**/*_test.go", "**/testdata/**", ".claude/**", ".git", "**/*.test.*", "**/*.spec.*"}
 	return ts, ignore, nil
 }
 
