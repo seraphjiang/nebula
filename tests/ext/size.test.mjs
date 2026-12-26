@@ -9,6 +9,8 @@ const BUDGET = { // gzip bytes: JS (includes its own copy of preact and the UI k
   "extensions/explore": { js: 24_500, css: 2_200 },
   "extensions/dashboards": { js: 27_500, css: 2_400 },
   "extensions/search": { js: 19_000, css: 2_200 }, // M2f: three more icons in the kit (panel-left, maximize, minimize) took search from 18.4 to 18.6 KB
+  // M8.6 Explorer: query bar, field sidebar, histogram, doc table, saved queries, own copy of preact and the kit parts. Measured 30.5 KB JS, 2.5 KB CSS gzip.
+  "extensions/explorer": { js: 32_000, css: 3_000 },
 };
 for (const [dir, b] of Object.entries(BUDGET)) {
   test(`${dir} stays within its bundle budget`, async () => {
