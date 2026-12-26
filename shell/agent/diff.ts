@@ -6,7 +6,8 @@ export type DiffView =
   | { kind: "lines"; lines: Line[] }
   | { kind: "plan"; text: string };
 
-const pretty = (v: unknown) => { try { return typeof v === "string" ? v : JSON.stringify(v, null, 2) ?? ""; } catch { return String(v); } };
+import { maskSecrets } from "../automation/mask";
+const pretty = (v: unknown) => { try { return typeof v === "string" ? v : JSON.stringify(maskSecrets(v), null, 2) ?? ""; } catch { return String(v); } };
 
 /** Longest-common-subsequence line diff. Inputs are capped so a huge dryRun result cannot freeze the page. */
 export function diffLines(a: string, b: string, cap = 400): Line[] {

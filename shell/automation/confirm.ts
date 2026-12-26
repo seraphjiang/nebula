@@ -1,6 +1,7 @@
 // The confirmation a scripted destructive command must pass. The dialog lives in a closed shadow root that the shell created,
 // and only a trusted user click (event.isTrusted) answers it: page scripts and extensions can neither read it nor click it.
 import type { ConfirmRequest } from "./commands";
+import { maskSecrets } from "./mask";
 
 const CSS = `:host{all:initial}.scrim{position:fixed;inset:0;z-index:2147483000;background:var(--nb-overlay,rgba(0,0,0,.5));display:grid;place-items:center;font:var(--nb-font-size,14px)/1.5 var(--nb-font,system-ui)}
 .box{max-width:30rem;width:calc(100% - 32px);background:var(--nb-card,#fff);color:var(--nb-fg,#111);border:1px solid var(--nb-border-strong,#ccc);border-radius:var(--nb-radius-lg,10px);box-shadow:var(--nb-shadow,0 8px 30px rgba(0,0,0,.3));padding:20px;display:grid;gap:12px}
@@ -25,7 +26,7 @@ export function createConfirm(deps: { base: string; attachShadow: (this: Element
     const h = document.createElement("h2"); h.id = "t"; h.textContent = "A script wants to run a destructive action";
     const p = document.createElement("p"); p.id = "d"; p.textContent = req.description.slice(0, 300);
     const id = document.createElement("code"); id.textContent = req.id;
-    const inp = document.createElement("pre"); inp.textContent = JSON.stringify(req.input, null, 2).slice(0, 600);
+    const inp = document.createElement("pre"); inp.textContent = JSON.stringify(maskSecrets(req.input), null, 2).slice(0, 600);
     const row = document.createElement("div"); row.className = "row";
     const mk = (label: string, cls: string, testid: string, ok: boolean) => {
       const b = document.createElement("button"); b.type = "button"; b.className = "nb-btn " + cls; b.textContent = label; b.dataset.testid = testid;
