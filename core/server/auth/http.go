@@ -387,10 +387,7 @@ func (s *Service) handlers() map[string]httpapi.Handler {
 				return nil, err
 			}
 			if r.DryRun { // validate without minting
-				if _, err := s.CreateToken(ctx, p, b.Scopes, b.Datasources, time.Duration(b.TTLSeconds)*time.Second, b.Label); err != nil {
-					return nil, err
-				}
-				return nil, nil
+				return nil, s.ValidateToken(ctx, p, b.Scopes, b.Datasources, time.Duration(b.TTLSeconds)*time.Second, b.Label)
 			}
 			return s.CreateToken(ctx, p, b.Scopes, b.Datasources, time.Duration(b.TTLSeconds)*time.Second, b.Label)
 		},
@@ -401,6 +398,16 @@ func (s *Service) handlers() map[string]httpapi.Handler {
 			}
 			items, err := s.ListTokens(ctx, p, p.HasScope("admin") && r.Query.Get("all") == "true")
 			return map[string]any{"items": items}, err
+		},
+		"rotateToken": func(ctx context.Context, r *httpapi.Request) (any, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, err
+			}
+			if r.DryRun {
+				return nil, nil
+			}
+			return s.RotateToken(ctx, p, r.Path["id"])
 		},
 		"revokeToken": func(ctx context.Context, r *httpapi.Request) (any, error) {
 			p, err := me(ctx)

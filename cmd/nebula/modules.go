@@ -4,6 +4,7 @@ import (
 	"flag"
 	"io"
 	"log/slog"
+	"nebula.dev/nebula/core/server/audit"
 	"nebula.dev/nebula/core/server/vault"
 	"net/http"
 
@@ -26,6 +27,8 @@ type Services struct {
 	// Vault is the credential vault (set by the datasource module). The agent reads it lazily, at request time,
 	// because its module is built first.
 	Vault *vault.Vault
+	// Audit is the append-only audit log (set by the extension store module; read lazily).
+	Audit *audit.Log
 }
 
 type ServeEnv struct {

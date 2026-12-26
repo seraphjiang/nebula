@@ -54,6 +54,7 @@ var templatePlaceholders = map[string]any{
 	"query.guard.tenant_cost_per_minute": 6000,
 	"query.guard.max_query_cost":         1000,
 	"agent.call_timeout":                 "5m",
+	"identity.token_max_ttl":             "2160h",
 	"agent.retries":                      2,
 	"agent.key_secret":                   "agent/provider-key",
 	"agent.base_url_allow_hosts":         []string{"<model-endpoint-host>"},

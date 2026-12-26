@@ -295,6 +295,7 @@ paths:
       operationId: listTokens
       tags: [auth]
       summary: List your tokens (admins can pass all=true for the tenant). Secrets are never returned.
+      x-nebula-mcp: { readOnly: true }
       parameters: [ { name: all, in: query, schema: { type: boolean } } ]
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/TokenInfo" } } } } } } }
@@ -304,7 +305,7 @@ paths:
       x-nebula-scope: read
       tags: [auth]
       summary: Create a scoped, short-lived token for an agent or script
-      description: The token is shown once and stored only as a hash. It cannot carry scopes or datasources the caller lacks, and a token cannot create tokens.
+      description: The token is shown once and stored only as a hash. It cannot carry scopes or datasources the caller lacks, and a token cannot create tokens. Creating and rotating are limited per user per minute and audited. Not exposed over MCP on purpose, so a secret never enters a model's context.
       parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
       requestBody:
         required: true
@@ -486,9 +487,25 @@ paths:
         "204": { description: Cancelled or nothing to cancel }
         default: { $ref: "#/components/responses/Error" }
   # >>> paths:M3 (identity)
+  /v1/tokens/{id}/rotate:
+    post:
+      operationId: rotateToken
+      x-nebula-scope: read
+      tags: [auth]
+      summary: Replace one of your active tokens with a new secret (same scopes, datasources, label and lifetime); the old secret stops working at once
+      description: Only the owner can rotate. The new secret is shown once. Not exposed over MCP.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+        - { $ref: "#/components/parameters/DryRun" }
+      responses:
+        "201": { description: Rotated, content: { application/json: { schema: { $ref: "#/components/schemas/Token" } } } }
+        default: { $ref: "#/components/responses/Error" }
   /v1/tokens/{id}:
     delete:
       operationId: revokeToken
+      x-nebula-scope: read
+      x-nebula-mcp: { readOnly: false, requiresApproval: true }
       tags: [auth]
       summary: Revoke a token (own tokens; admins can revoke any token of the tenant)
       parameters: [ { name: id, in: path, required: true, schema: { type: string } } ]
@@ -1107,7 +1124,7 @@ components:
       properties:
         scopes: { type: array, items: { enum: [read, write, admin, query, agent] } }
         datasources: { type: array, items: { type: string }, description: Allowlist. Empty means none. }
-        ttlSeconds: { type: integer, minimum: 60, maximum: 86400, default: 3600 }
+        ttlSeconds: { type: integer, minimum: 60, maximum: 7776000, default: 3600, description: Lifetime in seconds; the server may enforce a lower maximum. }
         label: { type: string }
     Token:
       type: object
@@ -1237,6 +1254,8 @@ components:
         createdAt: { type: string, format: date-time }
         expiresAt: { type: string, format: date-time }
         revoked: { type: boolean }
+        lastUsedAt: { type: string, format: date-time, description: Last time the token authenticated a request (precision about one minute). }
+        replacedBy: { type: string, description: Id of the token that replaced this one by rotation. }
     Role:
       type: object
       required: [name, scopes, datasources]

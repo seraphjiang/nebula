@@ -38,6 +38,9 @@ func init() {
 			if err != nil {
 				return httpapi.Module{}, nil, err
 			}
+			if env.Services != nil {
+				env.Services.Audit = al
+			}
 			var ring *sign.Keyring
 			if indexKey != "" {
 				raw, err := os.ReadFile(indexKey)

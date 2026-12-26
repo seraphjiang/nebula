@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"nebula.dev/nebula/core/server/audit"
 	"nebula.dev/nebula/core/server/auth"
 	"nebula.dev/nebula/core/server/config"
 	"nebula.dev/nebula/core/server/httpapi"
@@ -24,6 +26,12 @@ func init() {
 			Description: "host=tenant pairs: which tenant a login page on that host signs into."},
 		config.Key{Name: "identity.insecure_cookies", Type: config.Bool, Flag: "auth-insecure-cookies",
 			Description: "Drop the Secure cookie flag (plain http on loopback only; implied by server.dev)."},
+		config.Key{Name: "identity.token_max_ttl", Type: config.Duration, Default: 90 * 24 * time.Hour, Min: ptr(int64(60)), Max: ptr(int64(366 * 86400)),
+			Description: "Longest lifetime an API token may be created or rotated with (POST /v1/tokens)."},
+		config.Key{Name: "identity.token_rate", Type: config.Int, Default: 10, Min: ptr(int64(1)), Max: ptr(int64(10000)),
+			Description: "API tokens one user may create or rotate per minute."},
+		config.Key{Name: "identity.token_max_active", Type: config.Int, Default: 100, Min: ptr(int64(1)), Max: ptr(int64(100000)),
+			Description: "Active (unrevoked, unexpired) API tokens one user may hold."},
 		config.Key{Name: "identity.trusted_origins", Type: config.List, Flag: "auth-trusted-origins", Env: "NEBULA_AUTH_TRUSTED_ORIGINS",
 			Description: "Extra Origins allowed on cookie-authenticated writes, as scheme://host."},
 		config.Key{Name: "oauth.enabled", Type: config.Bool, Flag: "oauth",
@@ -77,6 +85,10 @@ func init() {
 				cfg.TenantDomains[strings.ToLower(h)] = t
 			}
 			cfg.TrustedOrigins = c.List("identity.trusted_origins")
+			cfg.TokenMaxTTL, cfg.TokenRate, cfg.TokenMaxActive = c.Duration("identity.token_max_ttl"), int(c.Int("identity.token_rate")), int(c.Int("identity.token_max_active"))
+			if env.Services != nil {
+				cfg.Audit = lazyAudit{env.Services} // the audit log is opened by a later module
+			}
 			if issuer != "" {
 				oc := &auth.OIDCConfig{Issuer: issuer, ClientID: c.String("oidc.client_id"), RedirectURL: c.String("oidc.redirect_url"),
 					GroupsClaim: c.String("oidc.groups_claim"), TenantClaim: c.String("oidc.tenant_claim"), DefaultRole: c.String("oidc.default_role")}
@@ -115,4 +127,14 @@ func splitList(s string) []string {
 		}
 	}
 	return out
+}
+
+// lazyAudit forwards to the audit log once the extension store module has opened it.
+type lazyAudit struct{ s *Services }
+
+func (l lazyAudit) Record(ctx context.Context, e audit.Entry) error {
+	if l.s.Audit == nil {
+		return nil
+	}
+	return l.s.Audit.Record(ctx, e)
 }

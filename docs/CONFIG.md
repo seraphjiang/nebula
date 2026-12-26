@@ -75,6 +75,9 @@ log:
 | `identity.insecure_cookies` | bool | `false` |  | `--auth-insecure-cookies` |  | Drop the Secure cookie flag (plain http on loopback only; implied by server.dev). |
 | `identity.tenant` | string | `default` | `NEBULA_AUTH_TENANT` | `--auth-tenant` |  | Tenant for local login when no identity.tenant_domains entry matches; receives the first admin. |
 | `identity.tenant_domains` | map | `(empty)` | `NEBULA_AUTH_TENANT_DOMAINS` | `--auth-tenant-domain` |  | host=tenant pairs: which tenant a login page on that host signs into. |
+| `identity.token_max_active` | int | `100` |  |  |  | Active (unrevoked, unexpired) API tokens one user may hold. |
+| `identity.token_max_ttl` | duration | `2160h0m0s` |  |  |  | Longest lifetime an API token may be created or rotated with (POST /v1/tokens). |
+| `identity.token_rate` | int | `10` |  |  |  | API tokens one user may create or rotate per minute. |
 | `identity.trusted_origins` | list | `(empty)` | `NEBULA_AUTH_TRUSTED_ORIGINS` | `--auth-trusted-origins` |  | Extra Origins allowed on cookie-authenticated writes, as scheme://host. |
 | `log.level` | string | `info` | `NEBULA_LOG_LEVEL` | `--log-level` | hot | Log verbosity. Changes apply on reload. One of: debug, info, warn, error. |
 | `oauth.allowed_schemes` | list | `(empty)` | `NEBULA_OAUTH_ALLOWED_SCHEMES` |  |  | Private-use URI schemes native MCP clients may use as redirect URIs (besides https and loopback http); empty allows none. |
