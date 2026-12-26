@@ -85,9 +85,19 @@ func CheckBaseURL(provider, raw string, allow []string) error {
 	if u.Scheme == "http" && !isLoopbackHost(u.Hostname()) {
 		return errors.New("base URL must use https unless it points at the loopback interface (a key would cross the network in clear text)")
 	}
+	if hostAllowed(u, allow) {
+		return nil
+	}
+	return errors.New("base URL host " + u.Hostname() + " is not on the operator allowlist (agent.base_url_allow_hosts), or its port is not the listed one")
+}
+
+// hostAllowed reports whether the URL's host and port are on an operator allowlist. An entry with a port matches exactly that port;
+// an entry without one matches the default port of the URL's scheme only (R22-01, R27-05).
+func hostAllowed(u *url.URL, allow []string) bool {
+	defPort := map[string]string{"https": "443", "http": "80"}[u.Scheme]
 	port := u.Port()
 	if port == "" {
-		port = map[string]string{"https": "443", "http": "80"}[u.Scheme]
+		port = defPort
 	}
 	name := strings.ToLower(u.Hostname())
 	for _, a := range allow {
@@ -95,16 +105,15 @@ func CheckBaseURL(provider, raw string, allow []string) error {
 		if a == "" {
 			continue
 		}
-		// An entry with a port matches exactly that port; an entry without one matches the scheme's default port only.
 		if ah, ap, err := net.SplitHostPort(a); err == nil {
 			if ah == name && ap == port {
-				return nil
+				return true
 			}
-		} else if strings.Trim(a, "[]") == name && port == map[string]string{"https": "443", "http": "80"}[u.Scheme] {
-			return nil
+		} else if strings.Trim(a, "[]") == name && port == defPort {
+			return true
 		}
 	}
-	return errors.New("base URL host " + u.Hostname() + " is not on the operator allowlist (agent.base_url_allow_hosts), or its port is not the listed one")
+	return false
 }
 
 // Resolver builds the Provider for the calling tenant from its effective configuration, caching adapters until

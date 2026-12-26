@@ -74,7 +74,7 @@ func init() {
 			Tenant: true, TenantBound: "max", Min: ptr(int64(1)), Max: ptr(int64(100000000)),
 			Description: "Token budget per session. A tenant may lower it for itself, never raise it."},
 		config.Key{Name: "agent.mcp_allow_hosts", Type: config.List, Flag: "agent-mcp-allow-hosts", Env: "NEBULA_AGENT_MCP_ALLOW_HOSTS",
-			Description: "Hosts (host or host:port) admins may configure as external MCP servers; empty allows none."},
+			Description: "Hosts admins may configure as external MCP servers; a bare host allows the default port of the scheme only (443 for https), host:port allows exactly that port; empty allows none."},
 	)
 	RegisterServeModule(ServeModule{Name: "agent", Flags: func(*flag.FlagSet) func(ServeEnv) (httpapi.Module, io.Closer, error) {
 		return func(env ServeEnv) (httpapi.Module, io.Closer, error) {

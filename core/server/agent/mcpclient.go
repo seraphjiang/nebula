@@ -40,7 +40,7 @@ func isLoopbackHost(h string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// checkMCPURL enforces the operator host allowlist. An entry is "host" (any port) or "host:port".
+// checkMCPURL enforces the operator host allowlist. An entry is "host" (the scheme's default port only) or "host:port" (exactly that port), the same rule as CheckBaseURL (R27-05).
 // https is required except for loopback. Credentials in the URL are refused. Runs on save and again on every connect.
 func checkMCPURL(raw string, allow []string) (*url.URL, error) {
 	u, err := url.Parse(raw)
@@ -54,13 +54,7 @@ func checkMCPURL(raw string, allow []string) (*url.URL, error) {
 	if u.Scheme != "https" && !(u.Scheme == "http" && isLoopbackHost(host)) {
 		return nil, errors.New("url must use https (http is only allowed for loopback)")
 	}
-	ok := false
-	for _, a := range allow {
-		a = strings.ToLower(strings.TrimSpace(a))
-		if a != "" && (a == host || a == strings.ToLower(u.Host)) {
-			ok = true
-		}
-	}
+	ok := hostAllowed(u, allow)
 	if !ok {
 		return nil, fmt.Errorf("host %q is not on the operator allowlist (--agent-mcp-allow-hosts)", host)
 	}

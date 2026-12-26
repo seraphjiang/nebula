@@ -90,9 +90,9 @@ func (f *fakeMCP) calls() []string {
 
 func TestCheckMCPURL(t *testing.T) {
 	allow := []string{"mcp.example.com", "127.0.0.1:9000"}
-	ok := []string{"https://mcp.example.com/mcp", "https://MCP.example.com:8443/x", "http://127.0.0.1:9000/mcp"}
+	ok := []string{"https://mcp.example.com/mcp", "https://MCP.example.com/x", "https://mcp.example.com:443/x", "http://127.0.0.1:9000/mcp"}
 	bad := []string{"http://mcp.example.com/mcp", "https://evil.example.com/mcp", "https://mcp.example.com@evil.com/", "https://user:pw@mcp.example.com/",
-		"http://127.0.0.1:9001/mcp", "ftp://mcp.example.com/", "/relative", "https://mcp.example.com.evil.com/", ""}
+		"http://127.0.0.1:9001/mcp", "https://mcp.example.com:8443/x", "https://mcp.example.com:22/", "http://127.0.0.1/mcp", "http://127.0.0.1:9000@evil.com/", "ftp://mcp.example.com/", "/relative", "https://mcp.example.com.evil.com/", ""}
 	for _, u := range ok {
 		if _, err := checkMCPURL(u, allow); err != nil {
 			t.Errorf("%s: %v", u, err)
