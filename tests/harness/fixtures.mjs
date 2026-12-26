@@ -12,7 +12,8 @@
 import { test as base, expect as pwExpect } from "@playwright/test";
 import { ensureState, credentialKind } from "./auth.mjs";
 import { baseURL, roles } from "./env.mjs";
-import { checkA11y } from "./a11y.mjs";
+import { checkA11y, axePath } from "./a11y.mjs";
+import { captureRoots } from "../e2e/lib.mjs";
 
 export const DEFAULT_TENANT = "acme";
 
@@ -33,6 +34,13 @@ export function watchPage(page, sink) {
 export const test = base.extend({
   allowedErrors: [[], { option: true }],
   baseURL: async ({}, use) => { await use(baseURL()); },
+
+  // The default context also gets axe (before boot.js freezes the built-ins) and open extension roots for locators.
+  context: async ({ context }, use) => {
+    await context.addInitScript({ path: axePath });
+    await captureRoots(context, { forceOpen: true });
+    await use(context);
+  },
 
   // The problems seen by every page of the test (default context and contexts made by asRole).
   problems: async ({ context }, use) => {
@@ -59,6 +67,10 @@ export const test = base.extend({
       const context = await browser.newContext({ baseURL: base, storageState: file });
       // The shell keeps a bearer token in sessionStorage, which storageState does not carry.
       if (token) await context.addInitScript((t) => { try { sessionStorage.setItem("nebula.token", t); } catch { /* blocked */ } }, token);
+      await context.addInitScript({ path: axePath }); // before shell/boot.js freezes the built-ins
+      // Extension roots are closed; Playwright locators and axe need to see inside. The isolation guarantees themselves
+      // are asserted by tests/e2e/isolation.test.mjs, which never uses forceOpen.
+      await captureRoots(context, { forceOpen: true });
       problems.hook(context);
       opened.push(context);
       return context.newPage();

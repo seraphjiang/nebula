@@ -77,6 +77,11 @@ log:
 | `oidc.issuer` | string | `(empty)` | `NEBULA_OIDC_ISSUER` | `--oidc-issuer` |  | OIDC issuer URL; enables OIDC login (needs identity.enabled). |
 | `oidc.redirect_url` | string | `(empty)` | `NEBULA_OIDC_REDIRECT_URL` | `--oidc-redirect-url` |  | Absolute URL of <public base>/auth/oidc/callback, as registered at the issuer. |
 | `oidc.tenant_claim` | string | `(empty)` | `NEBULA_OIDC_TENANT_CLAIM` | `--oidc-tenant-claim` |  | ID token claim that selects the tenant; logins without it are refused. |
+| `query.guard.max_concurrent` | int | `8` |  |  | tenant (tighten only), hot | Datasource queries one tenant may have running at once. A tenant may lower it for itself, never raise it. |
+| `query.guard.max_query_cost` | int | `1000` |  |  | tenant (tighten only), hot | Largest estimated cost of a single query; above it the query is refused with 422 query_too_expensive. A tenant may lower it for itself, never raise it. |
+| `query.guard.tenant_cost_per_minute` | int | `6000` |  |  | tenant (tighten only), hot | Estimated cost units one tenant may spend per minute. A query costs 1, plus 1 per 500 rows allowed, plus 1 per day of time range. A tenant may lower it for itself, never raise it. |
+| `query.guard.tenant_per_minute` | int | `600` |  |  | tenant (tighten only), hot | Datasource queries one tenant may run per minute. Over the limit: 429 rate_limited with Retry-After. A tenant may lower it for itself, never raise it. |
+| `query.guard.token_per_minute` | int | `120` |  |  | tenant (tighten only), hot | Datasource queries one bearer token may run per minute. A tenant may lower it for itself, never raise it. |
 | `registry.index_key_file` | string | `(empty)` | `NEBULA_REGISTRY_INDEX_KEY` | `--registry-index-key` |  | Minisign public key file; when set every registry index must be signed by it. |
 | `registry.refresh` | duration | `15m0s` |  | `--registry-refresh` |  | How often to re-read registry indexes for revocations (0 disables). |
 | `registry.sources` | list | `(empty)` |  | `--registry` |  | Extension registries as name=URL (http, https, file or directory); the flag is repeatable and the first is the default. |
@@ -85,6 +90,7 @@ log:
 | `server.dev` | bool | `false` |  | `--dev` |  | Development mode: static dev tokens, unsigned extensions allowed; loopback only. |
 | `server.extensions_dir` | string | `<server.home>/extensions` |  | `--extensions` |  | Local extension registry directory. |
 | `server.home` | string | `<HOME>/.nebula` | `NEBULA_HOME` | `--home` |  | Data directory. |
+| `server.shell_dir` | string | `(empty)` |  | `--shell-dir` |  | Serve the web shell from this directory instead of the build embedded in the binary. `nebula dev` sets it so a shell change needs no server rebuild. |
 | `store.db` | string | `(empty)` | `NEBULA_DB` | `--db` |  | SQLite database file; empty keeps everything in memory (lost on restart). |
 | `telemetry.enabled` | bool | `false` |  | `--telemetry` |  | Export request traces (OpenTelemetry OTLP/HTTP); needs telemetry.otlp_endpoint. |
 | `telemetry.no_tenant` | bool | `false` |  | `--telemetry-no-tenant` |  | Do not put the tenant id on spans. |

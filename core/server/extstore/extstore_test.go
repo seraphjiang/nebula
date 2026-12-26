@@ -103,6 +103,7 @@ type harness struct {
 	ts    *httptest.Server
 	key   sign.SecretKey
 	dbDir string
+	cat   *manifest.Catalog
 }
 
 func adminCtx(tn, user string) context.Context {
@@ -116,8 +117,7 @@ func newHarness(t *testing.T) *harness {
 	if h.log, err = audit.Open(h.dbDir); err != nil {
 		t.Fatal(err)
 	}
-	h.open()
-	// a local catalog entry with the same id so extensions.Service can render views
+	// a local catalog entry with the same id (version 1.0.0, the "local registry") for tenants that install locally
 	cdir := t.TempDir()
 	d := filepath.Join(cdir, "hello")
 	os.MkdirAll(filepath.Join(d, "web"), 0o755)
@@ -127,6 +127,8 @@ func newHarness(t *testing.T) *harness {
 	if len(errs) > 0 {
 		t.Fatal(errs)
 	}
+	h.cat = cat
+	h.open()
 	h.ext = extensions.New(h.st, cat, extensions.Config{})
 	h.ext.SetGate(h.svc)
 	sp, _ := spec.Parse(api.Spec)
@@ -153,7 +155,7 @@ func (h *harness) open() {
 	if h.svc != nil {
 		h.svc.Close()
 	}
-	svc, err := OpenWithState(Config{DBDir: h.dbDir, Dir: filepath.Join(h.dbDir, "store")}, h.st, h.log, func(st registry.State) ([]*registry.Client, error) {
+	svc, err := OpenWithState(Config{DBDir: h.dbDir, Dir: filepath.Join(h.dbDir, "store"), Catalog: h.cat}, h.st, h.log, func(st registry.State) ([]*registry.Client, error) {
 		c, err := registry.New("main", h.pub.dir, registry.Options{State: st})
 		return []*registry.Client{c}, err
 	})
@@ -405,7 +407,7 @@ func TestRevocationDisablesVersionFleetWideAndBlocksReinstall(t *testing.T) {
 	// publisher revokes 1.0.0
 	h.pub.revoke("1.0.0", "CVE-2026-0001")
 	r := h.do("POST", "/v1/store/revocations/refresh", "adm-a", nil)
-	if r.Status != 200 || len(r.Body["revoked"].([]any)) != 1 || len(r.Body["affected"].([]any)) != 1 {
+	if r.Status != 200 || len(r.Body["revoked"].([]any)) != 1 || len(r.Body["affected"].([]any)) != 2 {
 		t.Fatalf("refresh: %s", r.Raw)
 	}
 	if bootOn(adminCtx("B", "bob")) != 0 {
@@ -423,9 +425,13 @@ func TestRevocationDisablesVersionFleetWideAndBlocksReinstall(t *testing.T) {
 	if sub(v.Body, "previous")["revoked"] != true || v.Body["rollbackAvailable"] != false {
 		t.Fatalf("versions: %s", v.Raw)
 	}
-	// tenants with registry installs of the revoked version get an audit event
+	// every affected tenant gets an audit event: A through its registry install, B through a plain local install
 	if ev := h.audit("extension.revoked"); len(ev) != 1 || ev[0].Target != ext+"@1.0.0" || ev[0].Actor != "system" {
 		t.Fatalf("tenant A audit: %+v", ev)
+	}
+	pb, err := h.log.Query(adminCtx("B", "bob"), audit.Filter{Action: "extension.revoked", Limit: 10})
+	if err != nil || len(pb.Items) != 1 || pb.Items[0].Target != ext+"@1.0.0" {
+		t.Fatalf("tenant B audit (non-registry install): %+v %v", pb.Items, err)
 	}
 	if l := h.do("GET", "/v1/store/revocations", "adm-a", nil); len(l.Body["items"].([]any)) != 1 {
 		t.Fatalf("list: %s", l.Raw)
@@ -537,3 +543,96 @@ func TestInstalledStateIsTenantScoped(t *testing.T) {
 }
 
 func hexSum(b []byte) string { s := sha256.Sum256(b); return hex.EncodeToString(s[:]) }
+
+// ---- hot-loaded catalog (M1b.6) ----
+
+func bootImports(t *testing.T, h *harness, tn, user string) map[string]string {
+	t.Helper()
+	b, err := h.ext.Boot(adminCtx(tn, user))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b.ImportMap.Imports
+}
+
+func (h *harness) asset(rev string) int {
+	h.t.Helper()
+	resp, err := http.Get(h.ts.URL + "/ext/" + ext + "/" + rev + "/web/index.js")
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	resp.Body.Close()
+	return resp.StatusCode
+}
+
+func TestRegistryInstallsAreHotLoadedPerTenant(t *testing.T) {
+	h := newHarness(t)
+	h.pub.release("1.0.0", []string{"kv"}, &h.key)
+	h.pub.release("1.1.0", []string{"kv"}, &h.key)
+	// tenant B trusts the same key and installs 1.0.0 too
+	ctxA, ctxB := adminCtx("A", "alice"), adminCtx("B", "bob")
+	// B needs the publisher key: reuse the secret key's public half through the harness trust call
+	h.svc.AddTrustedKey(ctxB, h.key.Public().File(), "acme", false)
+
+	h.do("POST", "/v1/store/extensions/"+ext+"/install", "adm-a", map[string]any{"version": "1.0.0", "grantPermissions": []string{"kv"}})
+	h.do("POST", "/v1/store/extensions/"+ext+"/install", "adm-b", map[string]any{"version": "1.0.0", "grantPermissions": []string{"kv"}})
+	for _, c := range []context.Context{ctxA, ctxB} {
+		if _, err := h.ext.Patch(c, ext, extensions.PolicyPatch{Policy: ptr("required")}, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	imp := func(c string) string { return bootImports(t, h, c, "u")["@ext/"+ext] }
+	a0, b0 := imp("A"), imp("B")
+	if !strings.Contains(a0, "/ext/"+ext+"/1.0.0-") || a0 != b0 {
+		t.Fatalf("install is visible in boot without restart and is content addressed: %q %q", a0, b0)
+	}
+	rev0 := strings.Split(a0, "/")[3]
+	if h.asset(rev0) != 200 {
+		t.Fatal("installed asset not served without restart")
+	}
+	// A stages and approves 1.1.0; B must not change
+	h.do("POST", "/v1/extensions/"+ext+"/update", "adm-a", map[string]any{})
+	if imp("A") != a0 || h.asset("1.1.0") == 200 {
+		t.Fatal("a pending update changed what runs")
+	}
+	h.do("POST", "/v1/extensions/"+ext+"/update/approve", "adm-a", map[string]any{"version": "1.1.0"})
+	a1 := imp("A")
+	if !strings.Contains(a1, "/1.1.0-") || imp("B") != b0 {
+		t.Fatalf("after approve A=%s B=%s (B must stay on 1.0.0)", a1, imp("B"))
+	}
+	if h.asset(strings.Split(a1, "/")[3]) != 200 {
+		t.Fatal("approved version asset not served")
+	}
+	// the view reflects the tenant's own version
+	if v, _ := h.ext.Get(ctxB, ext); v.Version != "1.0.0" {
+		t.Fatalf("B view: %s", v.Version)
+	}
+	// rollback is immediate
+	h.do("POST", "/v1/extensions/"+ext+"/rollback", "adm-a", nil)
+	if imp("A") != a0 {
+		t.Fatalf("rollback not applied: %s", imp("A"))
+	}
+	// a revoked version's public assets stop being served immediately
+	rev1 := strings.Split(a1, "/")[3]
+	h.pub.revoke("1.1.0", "bad")
+	h.do("POST", "/v1/store/revocations/refresh", "adm-a", nil)
+	if h.asset(rev1) != 404 {
+		t.Fatal("revoked asset still served")
+	}
+	// restart: catalog is rebuilt from the database
+	h.cat = manifest.NewCatalog()
+	h.open()
+	h.ext = extensions.New(h.st, h.cat, extensions.Config{})
+	h.ext.SetGate(h.svc)
+	if imp("A") == "" || imp("B") == "" {
+		t.Fatal("catalog not restored after restart")
+	}
+	// revocation stops serving the assets and removes it from boot at once
+	h.pub.revoke("1.0.0", "bad")
+	if _, err := h.svc.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if imp("B") != "" {
+		t.Fatal("revoked version still in B's boot")
+	}
+}

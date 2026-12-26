@@ -17,6 +17,7 @@ import (
 	"nebula.dev/nebula/core/server/manifest"
 	"nebula.dev/nebula/core/server/spec"
 	"nebula.dev/nebula/core/server/store"
+	"nebula.dev/nebula/core/server/tenant"
 )
 
 // helloDir lays out a copy of the sample extension with a freshly built wasm, as nebula would find it.
@@ -149,5 +150,57 @@ func TestManifestLimitsApply(t *testing.T) {
 	}
 	if !e.Permissions().KV || len(e.Permissions().HTTP) != 0 {
 		t.Fatalf("permissions come from the manifest only: %+v", e.Permissions())
+	}
+}
+
+// A server route is reachable only where the extension is installed and enabled for the caller's tenant (M1b.6).
+func TestRoutesRequireInstalledEnabledExtensionPerTenant(t *testing.T) {
+	dir := helloDir(t)
+	cat, errs := manifest.Scan(filepath.Dir(dir))
+	if len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	svc := extensions.New(store.NewMemory(), cat, extensions.Config{AllowUnsigned: true})
+	h, _, _ := newHost(t, func(o *Options) { o.Enabled = svc.Enabled })
+	m, _ := manifest.Load(dir)
+	if _, err := h.LoadManifest(context.Background(), m, dir); err != nil {
+		t.Fatal(err)
+	}
+	sp, _ := spec.Parse(api.Spec)
+	auth := httpapi.TokenAuth{
+		"admin-a": {TenantID: "A", UserID: "u", Scopes: []string{"admin"}},
+		"admin-b": {TenantID: "B", UserID: "u", Scopes: []string{"admin"}},
+	}
+	srv, err := httpapi.New(httpapi.Config{AllowUnhandled: true, Version: "t", Auth: []httpapi.Authenticator{auth}, Modules: []httpapi.Module{h.Module()}}, sp, svc, cat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(srv)
+	defer ts.Close()
+	ctxA := tenant.WithPrincipal(context.Background(), tenant.Principal{TenantID: "A", UserID: "u", Scopes: []string{"admin"}})
+
+	if c, _ := do(t, ts, "POST", "/v1/x/nebula.hello/echo", "admin-a", `{}`); c != 404 {
+		t.Fatalf("not installed anywhere: want 404, got %d", c)
+	}
+	if _, err := svc.Install(ctxA, extensions.InstallRequest{ID: "nebula.hello", GrantPermissions: m.Permissions}, false); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := do(t, ts, "POST", "/v1/x/nebula.hello/echo", "admin-a", `{}`); c != 404 {
+		t.Fatalf("installed but blocked: want 404, got %d", c)
+	}
+	pol := "required"
+	if _, err := svc.Patch(ctxA, "nebula.hello", extensions.PolicyPatch{Policy: &pol}, false); err != nil {
+		t.Fatal(err)
+	}
+	if c, b := do(t, ts, "POST", "/v1/x/nebula.hello/echo", "admin-a", `{}`); c != 200 {
+		t.Fatalf("enabled in A: %d %s", c, b)
+	}
+	if c, _ := do(t, ts, "POST", "/v1/x/nebula.hello/echo", "admin-b", `{}`); c != 404 {
+		t.Fatalf("tenant B never installed it: want 404, got %d", c)
+	}
+	pol = "blocked"
+	_, _ = svc.Patch(ctxA, "nebula.hello", extensions.PolicyPatch{Policy: &pol}, false)
+	if c, _ := do(t, ts, "POST", "/v1/x/nebula.hello/echo", "admin-a", `{}`); c != 404 {
+		t.Fatalf("blocked again: want 404, got %d", c)
 	}
 }

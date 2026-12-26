@@ -7,20 +7,32 @@ import (
 	"net/http"
 
 	"nebula.dev/nebula/core/server/config"
+	"nebula.dev/nebula/core/server/datasource"
+	"nebula.dev/nebula/core/server/events"
 	"nebula.dev/nebula/core/server/extensions"
 	"nebula.dev/nebula/core/server/flags"
 	"nebula.dev/nebula/core/server/httpapi"
+	"nebula.dev/nebula/core/server/manifest"
 	"nebula.dev/nebula/core/server/store"
 )
 
 // ServeEnv is what feature modules receive when `nebula serve` starts.
+// Services are in-process services modules share. Modules are built in registration order (file name order), so
+// a producer's file must sort before its consumers': wire_vault.go (datasources) before wire_wasm.go.
+type Services struct {
+	Datasources *datasource.Service
+	Events      *events.Bus
+}
+
 type ServeEnv struct {
+	Services *Services
 	Home     string // data directory
 	DBDir    string // directory for per-module SQLite files; empty means in-memory (no --db)
 	BasePath string
 	Dev      bool
 	Log      *slog.Logger
 	Store    store.Store
+	Cat      *manifest.Catalog   // runtime catalog, hot-loaded by the extension store
 	Ext      *extensions.Service // lets a module attach hooks such as the revocation gate
 	Config   *config.Config      // resolved configuration (nil only in tests that build ServeEnv by hand)
 	Flags    *flags.Service      // feature flags: declare with Flags.Namespace("area.") and evaluate with Enabled(ctx, key)

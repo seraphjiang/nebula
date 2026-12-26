@@ -50,5 +50,5 @@ test("a clean shell passes the gate", async ({ asRole }) => {
   const page = await asRole("admin");
   await page.goto("/");
   await page.waitForSelector("html[data-ready]");
-  expect(await page.locator("nav").count()).toBe(1);
+  expect(await page.locator("nav[aria-label=Main]").count()).toBe(1);
 });

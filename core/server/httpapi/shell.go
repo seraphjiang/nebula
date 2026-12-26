@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"os"
 	"path"
 	"strings"
 
@@ -15,9 +16,30 @@ import (
 // shellFS is where the shell build comes from; tests replace it.
 var shellFS = shellassets.Files
 
+// shell returns the shell files: the directory configured with ShellDir (development: `nebula dev` serves the
+// freshly built dist/shell so a shell change needs no server rebuild), otherwise the build embedded in the binary.
+func (s *Server) shell() (fs.FS, bool) {
+	if s.cfg.ShellDir != "" {
+		d := os.DirFS(s.cfg.ShellDir)
+		if _, err := fs.Stat(d, "index.html"); err != nil {
+			return nil, false
+		}
+		return d, true
+	}
+	return shellFS()
+}
+
+// shellCSP confines everything running in the shell page, extensions included: no connection, image, font, frame,
+// worker, form post or script to another origin, no plugins, no <base> rewriting, no framing by others.
+// script-src needs 'unsafe-inline' only because the import map the shell builds from /v1/boot is an inline script
+// (import maps cannot be loaded from a URL); style-src needs it for the styles the shell and extensions set.
+// What this cannot stop (navigation, window.open, link clicks) is listed in docs/ISOLATION.md.
+const shellCSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; " +
+	"connect-src 'self'; frame-src 'none'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'; worker-src 'self'; manifest-src 'self'"
+
 // serveShell serves index.html with the base path filled in. Without a build it shows a placeholder.
 func (s *Server) serveShell(w http.ResponseWriter, r *http.Request) {
-	files, ok := shellFS()
+	files, ok := s.shell()
 	if !ok {
 		s.servePlaceholder(w)
 		return
@@ -31,6 +53,8 @@ func (s *Server) serveShell(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("X-Frame-Options", "DENY")
 	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Cross-Origin-Opener-Policy", "same-origin")
+	w.Header().Set("Content-Security-Policy", shellCSP)
 	_, _ = w.Write(bytes.ReplaceAll(raw, []byte("__NEBULA_BASE__"), []byte(htmlAttrEscape(s.cfg.BasePath))))
 }
 
@@ -40,7 +64,7 @@ func htmlAttrEscape(s string) string {
 
 // serveShellAsset serves /_shell/<file> (never index.html, which goes through serveShell).
 func (s *Server) serveShellAsset(w http.ResponseWriter, r *http.Request) {
-	files, ok := shellFS()
+	files, ok := s.shell()
 	name := r.PathValue("path")
 	if !ok || name == "" || name == "index.html" || strings.Contains(name, "..") || path.Clean(name) != name {
 		s.writeErr(w, r, apierr.NotFound("no such shell asset", ""))
@@ -65,7 +89,7 @@ func (s *Server) shellFallback(w http.ResponseWriter, r *http.Request) bool {
 			return false
 		}
 	}
-	if _, ok := shellFS(); !ok {
+	if _, ok := s.shell(); !ok {
 		return false
 	}
 	s.serveShell(w, r)

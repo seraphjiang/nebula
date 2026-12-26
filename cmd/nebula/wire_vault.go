@@ -17,6 +17,22 @@ import (
 	"nebula.dev/nebula/core/server/vault"
 )
 
+// Query budget keys (M4.5 cost guard). All hot reloadable. A tenant may lower its own budgets, never raise them;
+// the minimum is 1 because 0 would mean "unlimited" and a lower bound must not be a way around the limit.
+func init() {
+	one, big := int64(1), int64(10_000_000)
+	budget := func(name, desc string, def int) config.Key {
+		return config.Key{Name: name, Type: config.Int, Default: def, Hot: true, Tenant: true, TenantBound: "max", Min: &one, Max: &big, Description: desc}
+	}
+	config.Default.Register(
+		budget("query.guard.tenant_per_minute", "Datasource queries one tenant may run per minute. Over the limit: 429 rate_limited with Retry-After. A tenant may lower it for itself, never raise it.", 600),
+		budget("query.guard.token_per_minute", "Datasource queries one bearer token may run per minute. A tenant may lower it for itself, never raise it.", 120),
+		budget("query.guard.max_concurrent", "Datasource queries one tenant may have running at once. A tenant may lower it for itself, never raise it.", 8),
+		budget("query.guard.tenant_cost_per_minute", "Estimated cost units one tenant may spend per minute. A query costs 1, plus 1 per 500 rows allowed, plus 1 per day of time range. A tenant may lower it for itself, never raise it.", 6000),
+		budget("query.guard.max_query_cost", "Largest estimated cost of a single query; above it the query is refused with 422 query_too_expensive. A tenant may lower it for itself, never raise it.", 1000),
+	)
+}
+
 // Credential vault and datasource API (M4.1, M4.5).
 func init() {
 	config.Default.Register(
@@ -56,14 +72,19 @@ func init() {
 				}
 				env.Log.Info("vault master key rotated", "dataKeysRewrapped", n)
 			}
-			svc, err := datasource.Open(env.DBDir, datasource.Config{
+			dcfg := datasource.Config{
 				Registry: connector.Default, Secrets: v, Auditor: logAuditor{env.Log}, Log: env.Log,
 				HardCap: int(cf.Int("datasource.query_max_rows")), Timeout: cf.Duration("datasource.query_timeout"),
 				Limits: datasourceLimits(cf),
-			})
+				Guard:  datasource.NewGuard(guardLimits(cf)),
+			}
+			svc, err := datasource.Open(env.DBDir, dcfg)
 			if err != nil {
 				v.Close()
 				return httpapi.Module{}, nil, err
+			}
+			if env.Services != nil {
+				env.Services.Datasources = svc
 			}
 			env.Log.Info("vault ready", "keyFile", path, "connectors", connector.Default.Types())
 			return svc.Module(), closers{svc, v}, nil
@@ -98,5 +119,17 @@ func datasourceLimits(cf *config.Config) func(context.Context) (int, time.Durati
 	return func(ctx context.Context) (int, time.Duration) {
 		v := cf.For(ctx)
 		return int(v.Int("datasource.query_max_rows")), v.Duration("datasource.query_timeout")
+	}
+}
+
+// guardLimits reads the query budgets per call, so hot reload and the calling tenant's lowered overrides apply at once.
+func guardLimits(cf *config.Config) func(context.Context) datasource.GuardLimits {
+	return func(ctx context.Context) datasource.GuardLimits {
+		v := cf.For(ctx)
+		return datasource.GuardLimits{
+			TenantPerMinute: int(v.Int("query.guard.tenant_per_minute")), TokenPerMinute: int(v.Int("query.guard.token_per_minute")),
+			MaxConcurrent: int(v.Int("query.guard.max_concurrent")), TenantCostPerMinute: int(v.Int("query.guard.tenant_cost_per_minute")),
+			MaxQueryCost: int(v.Int("query.guard.max_query_cost")),
+		}
 	}
 }

@@ -30,6 +30,36 @@ type Store interface {
 	SetUserPref(ctx context.Context, extID string, enabled bool) error
 }
 
+// TenantInstall is one install row with its tenant, for system jobs that must look across tenants (revocation audit).
+type TenantInstall struct {
+	Tenant string
+	Ext    TenantExt
+}
+
+// AllTenantLister is implemented by stores that can list installs across tenants. It is for system jobs only:
+// request handlers must keep using the tenant-scoped methods.
+type AllTenantLister interface {
+	ListAllExt(ctx context.Context) ([]TenantInstall, error)
+}
+
+func (m *Memory) ListAllExt(ctx context.Context) ([]TenantInstall, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	var out []TenantInstall
+	for t, exts := range m.exts {
+		for _, e := range exts {
+			out = append(out, TenantInstall{Tenant: t, Ext: e})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Tenant != out[j].Tenant {
+			return out[i].Tenant < out[j].Tenant
+		}
+		return out[i].Ext.ID < out[j].Ext.ID
+	})
+	return out, nil
+}
+
 type Memory struct {
 	mu    sync.RWMutex
 	exts  map[string]map[string]TenantExt // tenant -> id

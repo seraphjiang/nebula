@@ -6,7 +6,8 @@ import { fileURLToPath } from "node:url";
 
 // Budgets in gzip bytes. Raise deliberately, never casually. The JS bundle already embeds the CSS
 // (needed for adoptStyles), and preact is an external peer so it is not counted.
-const BUDGET = { "dist/index.js": 10 * 1024, "dist/ui.css": 3 * 1024 };
+// M2.8 design system: tokens for two themes, ~35 components, 40 inline icons. Measured 16.6 KB / 7.4 KB gzip at the time of raising.
+const BUDGET = { "dist/index.js": 17 * 1024, "dist/ui.css": 8 * 1024 };
 
 for (const [file, max] of Object.entries(BUDGET)) {
   test(`size budget: ${file} <= ${max} B gzip`, () => {

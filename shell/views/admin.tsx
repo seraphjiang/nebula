@@ -1,8 +1,8 @@
 // Admin > Extensions: installed list, store, revocations, audit log, settings (unsigned policy, trusted keys).
 import { useMemo, useState } from "preact/hooks";
-import { Badge, Button, Dialog, Input, Select, Table, Tabs, ToastProvider, useToast } from "@nebula/ui";
+import { Badge, Button, Dialog, EmptyState, Input, PageHeader, Select, Table, Tabs, ToastProvider, useToast } from "@nebula/ui";
 import { describeError, type Api } from "./api";
-import { Alert, Confirm, PermList, useAsync } from "./kit";
+import { Alert, Confirm, Loading, PermList, useAsync } from "./kit";
 import { formatTime, needsAction, permDiff, signedBadge, stateBadge, storeCategories } from "./logic";
 import { ops, type Ops } from "./ops";
 import { POLICIES, type Ext, type ExtVersions, type Policy, type StoreEntry } from "./types";
@@ -97,7 +97,7 @@ function InstalledTab(p: { o: Ops; version: number; changed(): void }) {
     try { await p.o.setPolicy(r.e.id, policy); toast({ title: `${label(r.e)}: ${policy}`, variant: "success" }); p.changed(); list.reload(); }
     catch (e) { toast({ title: "Could not change policy", description: describeError(e), variant: "error" }); }
   };
-  if (list.loading && !list.data) return <p role="status">Loading...</p>;
+  if (list.loading && !list.data) return <Loading />;
   if (list.error) return <Alert>{list.error}</Alert>;
   const rows = list.data ?? [];
   return (
@@ -105,7 +105,7 @@ function InstalledTab(p: { o: Ops; version: number; changed(): void }) {
       {revoked.map((r) => (
         <Alert key={r.e.id}><strong>{label(r.e)} {r.e.version} was revoked by its registry.</strong> It is disabled for everyone. Roll back or uninstall it.</Alert>
       ))}
-      {rows.length === 0 ? <p class="nbv-muted">Nothing is installed yet. Use the Store tab to install an extension.</p> : (
+      {rows.length === 0 ? <EmptyState icon="puzzle" title="Nothing is installed yet" description="Use the Store tab to find and install an extension." /> : (
         <div class="nbv-wrap"><Table caption="Installed extensions">
           <thead><tr><th scope="col">Extension</th><th scope="col">Status</th><th scope="col">Policy</th><th scope="col">Actions</th></tr></thead>
           <tbody>
@@ -113,12 +113,12 @@ function InstalledTab(p: { o: Ops; version: number; changed(): void }) {
               const sb = stateBadge(r.e), sg = signedBadge(r.e.verified), act = needsAction(r.e, r.v);
               return (
                 <tr key={r.e.id} data-ext={r.e.id}>
-                  <td><strong>{label(r.e)}</strong> <span class="nbv-muted">{r.e.version}</span> <Badge tone={sg.tone}>{sg.text}</Badge>
+                  <td><span class="nbv-title">{label(r.e)}</span> <span class="nbv-muted nb-num">{r.e.version}</span> <Badge tone={sg.tone}>{sg.text}</Badge>
                     <span class="nbv-sub">{r.e.id}{r.e.publisher ? ` by ${r.e.publisher}` : ""}</span></td>
-                  <td><Badge tone={sb.tone}>{sb.text}</Badge>{r.v?.pending && <> <Badge tone="primary">Update {r.v.pending.version}</Badge></>}</td>
-                  <td><Select aria-label={`Policy for ${label(r.e)}`} value={r.e.policy} onChange={(ev) => changePolicy(r, (ev.target as HTMLSelectElement).value as Policy)}
+                  <td><Badge tone={sb.tone} dot>{sb.text}</Badge>{r.v?.pending && <> <Badge tone="primary">Update {r.v.pending.version}</Badge></>}</td>
+                  <td><Select class="nb-select-sm" aria-label={`Policy for ${label(r.e)}`} value={r.e.policy} onChange={(ev) => changePolicy(r, (ev.target as HTMLSelectElement).value as Policy)}
                     options={POLICIES.map((x) => ({ value: x, label: x }))} /></td>
-                  <td><div class="nbv-actions">
+                  <td><div class="nbv-actions" style="min-width:12rem">
                     {(act === "approve") && <Button size="sm" onClick={() => setDlg({ kind: "approve", row: r })}>Review and approve</Button>}
                     {r.v?.pending && <Button size="sm" onClick={() => setDlg({ kind: "update", row: r })}>Review update</Button>}
                     {r.v?.rollbackAvailable && <Button size="sm" variant="outline" onClick={() => setDlg({ kind: "rollback", row: r })}>Roll back</Button>}
@@ -176,17 +176,17 @@ function StoreTab(p: { o: Ops; version: number; onInstalled(): void }) {
         <Select label="Category" value={cat} onChange={(e) => setCat((e.target as HTMLSelectElement).value)} options={[{ value: "", label: "All categories" }, ...categories.map((c) => ({ value: c, label: c }))]} />
         <Button type="submit">Search</Button>
       </form>
-      {res.error ? <Alert>{res.error}</Alert> : res.loading && !res.data ? <p role="status">Loading...</p> : (res.data ?? []).length === 0 ? <p class="nbv-muted">No extensions match.</p> : (
+      {res.error ? <Alert>{res.error}</Alert> : res.loading && !res.data ? <Loading /> : (res.data ?? []).length === 0 ? <EmptyState icon="search" title="No extensions match" description="Try another search or choose All categories." /> : (
         <div class="nbv-wrap"><Table caption="Store">
           <thead><tr><th scope="col">Extension</th><th scope="col">Categories</th><th scope="col">Permissions</th><th scope="col"><span class="nb-sr">Install</span></th></tr></thead>
           <tbody>
             {res.data!.map((x) => (
               <tr key={x.id} data-store={x.id}>
-                <td><strong>{label(x)}</strong> <span class="nbv-muted">{x.latestVersion}</span> <Badge tone={signedBadge(x.verified).tone}>{signedBadge(x.verified).text}</Badge>
+                <td><span class="nbv-title">{label(x)}</span> <span class="nbv-muted nb-num">{x.latestVersion}</span> <Badge tone={signedBadge(x.verified).tone}>{signedBadge(x.verified).text}</Badge>
                   <span class="nbv-sub">{x.description}</span></td>
-                <td>{(x.categories ?? []).map((c) => <Badge key={c}>{c}</Badge>)}</td>
+                <td><div class="nbv-actions">{(x.categories ?? []).map((c) => <Badge key={c}>{c}</Badge>)}</div></td>
                 <td>{(x.requestedPermissions ?? []).length || "none"}</td>
-                <td>{x.installed ? <Badge tone="success">Installed</Badge> : <Button size="sm" aria-label={`Install ${label(x)}`} onClick={() => setPick(x)}>Install</Button>}</td>
+                <td>{x.installed ? <Badge tone="success" dot>Installed</Badge> : <Button size="sm" aria-label={`Install ${label(x)}`} onClick={() => setPick(x)}>Install</Button>}</td>
               </tr>
             ))}
           </tbody>
@@ -209,7 +209,7 @@ function RevocationsTab(p: { o: Ops }) {
           if (await act.run(async () => { r = await p.o.refreshRevocations(); })) { toast({ title: `Checked ${r!.registries} registries, ${r!.revoked.length} new revocations`, variant: "success" }); rev.reload(); }
         }}>Check registries now</Button></div>
       {act.error && <Alert>{act.error}</Alert>}
-      {rev.error ? <Alert>{rev.error}</Alert> : rev.loading && !rev.data ? <p role="status">Loading...</p> : (rev.data ?? []).length === 0 ? <p class="nbv-muted">No revocations.</p> : (
+      {rev.error ? <Alert>{rev.error}</Alert> : rev.loading && !rev.data ? <Loading /> : (rev.data ?? []).length === 0 ? <EmptyState icon="check-circle" title="No revocations" description="No registry has revoked any version you use." /> : (
         <div class="nbv-wrap"><Table caption="Revocations">
           <thead><tr><th scope="col">Extension</th><th scope="col">Version</th><th scope="col">Registry</th><th scope="col">Reason</th></tr></thead>
           <tbody>{rev.data!.map((r) => <tr key={r.registry + r.id + r.version}><td>{r.id}</td><td>{r.version === "*" ? "all versions" : r.version}</td><td>{r.registry}</td><td>{r.reason ?? ""}</td></tr>)}</tbody>
@@ -235,13 +235,13 @@ function AuditTab(p: { o: Ops }) {
         <Input label="Target" value={f.target} onInput={set("target")} />
         <Button type="submit">Filter</Button>
       </form>
-      {first.error ? <Alert>{first.error}</Alert> : first.loading && !first.data ? <p role="status">Loading...</p> : items.length === 0 ? <p class="nbv-muted">No events.</p> : (
+      {first.error ? <Alert>{first.error}</Alert> : first.loading && !first.data ? <Loading /> : items.length === 0 ? <EmptyState icon="clock" title="No events" description="Nothing matches these filters yet." /> : (
         <div class="nbv-wrap"><Table caption="Audit log, newest first">
           <thead><tr><th scope="col">Time</th><th scope="col">Actor</th><th scope="col">Action</th><th scope="col">Target</th><th scope="col">Outcome</th><th scope="col">Detail</th></tr></thead>
           <tbody>{items.map((a) => (
-            <tr key={a.seq}><td>{formatTime(a.time)}</td><td>{a.actor}</td><td><code>{a.action}</code></td><td>{a.target}</td>
-              <td><Badge tone={a.outcome === "ok" ? "success" : a.outcome === "denied" ? "warning" : "danger"}>{a.outcome}</Badge></td>
-              <td><details><summary>View</summary><pre>{JSON.stringify(a.detail, null, 2)}</pre></details></td></tr>
+            <tr key={a.seq}><td class="nb-num" style="white-space:nowrap">{formatTime(a.time)}</td><td>{a.actor}</td><td><code>{a.action}</code></td><td>{a.target}</td>
+              <td><Badge tone={a.outcome === "ok" ? "success" : a.outcome === "denied" ? "warning" : "danger"} dot>{a.outcome}</Badge></td>
+              <td><details class="nbv-detail"><summary>View</summary><pre>{JSON.stringify(a.detail, null, 2)}</pre></details></td></tr>
           ))}</tbody>
         </Table></div>
       )}
@@ -260,20 +260,20 @@ function SettingsTab(p: { o: Ops }) {
   const { toast } = useToast();
   const [key, setKey] = useState(""), [lbl, setLbl] = useState("");
   if (pol.error) return <Alert>{pol.error}</Alert>;
-  if (!pol.data) return <p role="status">Loading...</p>;
+  if (!pol.data) return <Loading />;
   const d = pol.data;
   return (
     <div>
-      <label class="nbv-check"><input type="checkbox" checked={d.allowUnsigned} disabled={act.busy}
+      <label class="nbv-check"><input type="checkbox" role="switch" class="nb-switch" checked={d.allowUnsigned} disabled={act.busy}
         onChange={(e) => { const v = (e.target as HTMLInputElement).checked; act.run(async () => { pol.set(await p.o.setAllowUnsigned(v)); toast({ title: v ? "Unsigned extensions allowed" : "Unsigned extensions refused", variant: "success" }); }); }} />
-        <span>Allow installing unsigned extensions</span></label>
+        <span><strong>Allow installing unsigned extensions</strong><span class="nbv-sub">Unsigned extensions have no verified publisher. Leave this off unless you trust the source.</span></span></label>
       <h3>Trusted publisher keys</h3>
-      {d.trustedKeys.length === 0 ? <p class="nbv-muted">No keys are trusted yet.</p> : (
-        <Table caption="Trusted publisher keys"><thead><tr><th scope="col">Key id</th><th scope="col">Label</th><th scope="col"><span class="nb-sr">Remove</span></th></tr></thead>
+      {d.trustedKeys.length === 0 ? <EmptyState icon="key" title="No trusted keys yet" description="Add a publisher's public key below to trust signed extensions from them." /> : (
+        <div class="nbv-wrap"><Table caption="Trusted publisher keys"><thead><tr><th scope="col">Key id</th><th scope="col">Label</th><th scope="col"><span class="nb-sr">Remove</span></th></tr></thead>
           <tbody>{d.trustedKeys.map((k) => (
             <tr key={k.keyId}><td><code>{k.keyId}</code></td><td>{k.label}</td>
               <td><Button size="sm" variant="outline" aria-label={`Stop trusting ${k.keyId}`} disabled={act.busy} onClick={() => act.run(async () => { await p.o.removeKey(k.keyId); pol.reload(); })}>Remove</Button></td></tr>
-          ))}</tbody></Table>
+          ))}</tbody></Table></div>
       )}
       <form class="nbv-row" onSubmit={(e) => { e.preventDefault(); act.run(async () => { await p.o.addKey(key, lbl); setKey(""); setLbl(""); pol.reload(); }); }}>
         <div class="nbv-grow"><Input label="Public key (contents of the .pub file)" value={key} onInput={(e) => setKey((e.target as HTMLInputElement).value)} required /></div>
@@ -293,8 +293,7 @@ export function AdminExtensions(p: { api: Api; initialTab?: string }) {
   return (
     <ToastProvider>
       <div class="nbv" data-view="admin-extensions">
-        <h2>Extensions</h2>
-        <p class="nbv-muted">Install, approve and control the extensions available in this workspace.</p>
+        <PageHeader title="Extensions" description="Install, approve and control the extensions available in this workspace." />
         <Tabs label="Extension administration" value={tab} onChange={setTab} tabs={[
           { id: "installed", label: "Installed", content: <InstalledTab o={o} version={version} changed={bump} /> },
           { id: "store", label: "Store", content: <StoreTab o={o} version={version} onInstalled={() => { bump(); setTab("installed"); }} /> },

@@ -97,17 +97,34 @@ func Load(dir string) (*Manifest, error) {
 	return Parse(raw)
 }
 
-// Entry is an extension available in the local registry.
+// Entry is an extension available to the server. Rev names the immutable content behind a URL: for scanned
+// (local) entries it is the manifest version, for registry installs "<version>-<digest>", so two tenants that
+// run the "same" version from different bytes can never be served each other's files.
 type Entry struct {
 	Manifest *Manifest
 	Dir      string
+	Rev      string
 }
 
-type Catalog struct{ entries map[string]*Entry }
+// Catalog holds the local registry (scanned from a directory, immutable after Scan) plus hot-loadable content
+// from the extension store. All methods are safe for concurrent use.
+type Catalog struct {
+	mu      sync.RWMutex
+	entries map[string]*Entry            // local registry by id
+	content map[string]*Entry            // id + "/" + rev -> entry (store installs, content addressed)
+	tenants map[string]map[string]string // tenant -> id -> rev of the store version that tenant runs
+}
+
+func newCatalog() *Catalog {
+	return &Catalog{entries: map[string]*Entry{}, content: map[string]*Entry{}, tenants: map[string]map[string]string{}}
+}
+
+// NewCatalog returns an empty catalog.
+func NewCatalog() *Catalog { return newCatalog() }
 
 // Scan reads every <dir>/*/nebula.json. Broken extensions are reported but do not stop the others.
 func Scan(dir string) (*Catalog, []error) {
-	c := &Catalog{entries: map[string]*Entry{}}
+	c := newCatalog()
 	var errs []error
 	ds, err := os.ReadDir(dir)
 	if err != nil {
@@ -133,21 +150,100 @@ func Scan(dir string) (*Catalog, []error) {
 			errs = append(errs, fmt.Errorf("%s: duplicate extension id %s (already at %s)", p, m.ID, prev.Dir))
 			continue
 		}
-		c.entries[m.ID] = &Entry{Manifest: m, Dir: p}
+		c.entries[m.ID] = &Entry{Manifest: m, Dir: p, Rev: m.Version}
 	}
 	return c, errs
 }
 
-func (c *Catalog) Get(id string) (*Entry, bool) { e, ok := c.entries[id]; return e, ok }
+// Get returns the local-registry entry for id (what the "local" store offers for install).
+func (c *Catalog) Get(id string) (*Entry, bool) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	e, ok := c.entries[id]
+	return e, ok
+}
 
-// All returns entries sorted by id.
+// All returns local-registry entries sorted by id.
 func (c *Catalog) All() []*Entry {
+	c.mu.RLock()
 	out := make([]*Entry, 0, len(c.entries))
 	for _, e := range c.entries {
 		out = append(out, e)
 	}
+	c.mu.RUnlock()
 	sort.Slice(out, func(i, j int) bool { return out[i].Manifest.ID < out[j].Manifest.ID })
 	return out
+}
+
+// Put makes store-installed content available by (id, rev) without restart. It never changes what any tenant
+// runs: use Assign for that. Putting the same rev again replaces the entry.
+func (c *Catalog) Put(e *Entry) error {
+	if e == nil || e.Manifest == nil || e.Rev == "" || e.Dir == "" {
+		return fmt.Errorf("catalog: entry needs manifest, rev and dir")
+	}
+	c.mu.Lock()
+	c.content[e.Manifest.ID+"/"+e.Rev] = e
+	c.mu.Unlock()
+	return nil
+}
+
+// Remove forgets store content (and any tenant assignment pointing at it).
+func (c *Catalog) Remove(id, rev string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.content, id+"/"+rev)
+	for _, m := range c.tenants {
+		if m[id] == rev {
+			delete(m, id)
+		}
+	}
+}
+
+// Assign records that tenant runs store content (id, rev). It is per tenant: other tenants are unaffected.
+func (c *Catalog) Assign(tenantID, id, rev string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.tenants[tenantID] == nil {
+		c.tenants[tenantID] = map[string]string{}
+	}
+	c.tenants[tenantID][id] = rev
+}
+
+// Unassign drops a tenant's store assignment (uninstall).
+func (c *Catalog) Unassign(tenantID, id string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.tenants[tenantID], id)
+}
+
+// Content returns store or local content by (id, rev); this is what asset URLs address.
+func (c *Catalog) Content(id, rev string) (*Entry, bool) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if e, ok := c.content[id+"/"+rev]; ok {
+		return e, true
+	}
+	if e, ok := c.entries[id]; ok && e.Rev == rev {
+		return e, true
+	}
+	return nil, false
+}
+
+// ForTenant resolves what tenant runs for id at the installed version: its assigned store content when that
+// matches the version, otherwise the local-registry entry with that version.
+func (c *Catalog) ForTenant(tenantID, id, version string) (*Entry, bool) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if rev, ok := c.tenants[tenantID][id]; ok {
+		if e, ok := c.content[id+"/"+rev]; ok && e.Manifest.Version == version {
+			return e, true
+		}
+		return nil, false
+	}
+	if e, ok := c.entries[id]; ok && e.Manifest.Version == version {
+		return e, true
+	}
+	return nil, false
 }
 
 func (m *Manifest) Matches(q string) bool {

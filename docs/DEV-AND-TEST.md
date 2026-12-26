@@ -72,3 +72,10 @@ Turned on with `nebula dev --telemetry`, or in any environment with `NEBULA_TELE
 - A feature is not done until its contract, tests and docs are in the same commit.
 - `npm test` is the one command that runs everything available locally, and it must stay fast.
 - Flaky tests are quarantined within a day and fixed or deleted within a week.
+
+## Dev server: browser overlay, hot swap, and parity with the release build
+
+- When the page is served by `nebula dev` (the proxy sets a `nebula-dev` cookie, the shell then probes `/__dev/status`), the shell loads `/__dev/client.js` from the dev proxy. That client opens `/__dev/events` and: shows an in-page overlay with the build error of any failing target (text only, never HTML; replayed to pages that load late; cleared by the next successful build, also when the edit is simply undone), re-activates a rebuilt extension in place without reloading the page (`hot-swap`; a failed swap falls back to a reload), and reloads the page for `reload-shell` and `refresh-boot`. A reload that arrives while a build is broken waits until it is fixed. A production server never serves or loads the client; the shell contains only the cookie check, the probe and two small hooks.
+- `nebula dev` serves the shell from `dist/shell` on disk (`--shell-dir`), so a shell change needs no server rebuild.
+- Parity: `core/dev/parity_test.go` builds a release layout (`scripts/build.mjs` plus `go build`) and a dev layout (the supervisor's executor) in two scratch copies and requires identical `dist/shell`, embedded shell, extension bundles and manifests, and identical bytes served by the release binary, the dev binary and the dev server with `--shell-dir`. The only allowed differences, each listed with its reason in the test: `dist/sdk` and `dist/ui` (package builds used for type checking), `.nebula/dev/bin/server-N` (unstripped dev binary instead of `bin/nebula`), `.nebula/dev/dev.db` (dev state).
+- Browser tests: `tests/e2e/dev.test.mjs` (real `nebula dev` on a scratch copy, real Chromium), `core/dev/test/client.test.mjs` (client logic).

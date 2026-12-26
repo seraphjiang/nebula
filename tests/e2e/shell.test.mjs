@@ -13,6 +13,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { chromium } from "playwright-core";
 import { buildShell, buildExt } from "../../scripts/build.mjs";
+import { captureRoots } from "./lib.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const pw = join(process.env.PLAYWRIGHT_BROWSERS_PATH ?? join(homedir(), ".cache/ms-playwright"));
@@ -75,6 +76,7 @@ for (const basePath of ["", "/host-app/nebula"]) {
     const binBefore = sha(bin);
     const s = await startServer(basePath);
     const page = await browser.newPage();
+    await captureRoots(page);
     const errors = [];
     page.on("pageerror", (e) => errors.push(String(e)));
     page.on("console", (m) => m.type() === "error" && errors.push(m.text() + " " + (m.location().url ?? "")));
@@ -108,15 +110,15 @@ for (const basePath of ["", "/host-app/nebula"]) {
       assert.equal(new URL(page.url()).pathname, basePath + "/hello");
 
       // 5. rendered inside an open shadow root
-      const inShadow = await host.evaluate((h) => h.shadowRoot?.querySelector("h1")?.textContent);
+      const inShadow = await host.evaluate((h) => window.__root(h)?.querySelector("h1")?.textContent);
       assert.equal(inShadow, "Hello from nebula.hello");
       assert.equal(await page.evaluate(() => document.querySelector("#hello-user")), null, "extension DOM must not be in the light DOM");
-      assert.match(await host.evaluate((h) => h.shadowRoot.querySelector("#hello-user").textContent), /dev-admin.*tenant dev/);
-      await page.waitForFunction(() => document.querySelector('[data-extension]').shadowRoot.querySelector("#hello-health").textContent.includes("reachable"));
+      assert.match(await host.evaluate((h) => window.__root(h).querySelector("#hello-user").textContent), /dev-admin.*tenant dev/);
+      await page.waitForFunction(() => window.__root(document.querySelector('[data-extension]')).querySelector("#hello-health").textContent.includes("reachable"));
 
       // 6. the extension's CSS applies inside the shadow root...
       const inner = await host.evaluate((h) => {
-        const sr = h.shadowRoot;
+        const sr = window.__root(h);
         return { h1: getComputedStyle(sr.querySelector("h1")).color, p: getComputedStyle(sr.querySelector("p")).backgroundColor, styles: sr.querySelectorAll("link[rel=stylesheet]").length };
       });
       assert.equal(inner.h1, "rgb(255, 0, 0)");
@@ -136,7 +138,7 @@ for (const basePath of ["", "/host-app/nebula"]) {
       // 7. navigating away unmounts; deep link works
       await page.locator("nav a", { hasText: "Hello" }).waitFor();
       await page.goBack();
-      assert.equal(await page.locator("[data-extension]").count(), 0, "extension host removed on navigation");
+      assert.equal(await page.locator(`[data-extension="nebula.hello"]`).count(), 0, "extension host removed on navigation");
       await page.goto(s.url + "/hello");
       await page.locator('[data-extension="nebula.hello"]').waitFor();
       assert.deepEqual(errors, []);
