@@ -63,3 +63,191 @@ test.describe("narrow screens (390 px)", () => {
     });
   }
 });
+
+const gstate = async (page, ext) => (await page.evaluate(async (id) => window.nebula.commands.run(id, {}), `ext.nebula.${ext}.get-state`));
+
+test.describe("toolbars and layout", () => {
+  for (const [name, path] of PAGES) {
+    test(`${name}: the main toolbar groups sit on one row at 1280 px`, async ({ browser }) => {
+      const { page, context } = await open(browser, path);
+      const tops = await page.locator(".nbd-toolbar-main > .nbd-group").evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
+      expect(tops.length).toBeGreaterThanOrEqual(2);
+      expect(Math.max(...tops) - Math.min(...tops), `group tops ${tops}`).toBeLessThanOrEqual(4);
+      await context.close();
+    });
+  }
+
+  test("explorer: the fields sidebar sits beside the results and its bar resizes with the keyboard", async ({ browser }) => {
+    const { page, context } = await open(browser, "/explorer");
+    await page.getByTestId("results-table").waitFor();
+    const side = await page.getByTestId("field-sidebar").boundingBox(), main = await page.getByTestId("histogram-panel").boundingBox();
+    expect(side.x + side.width, "sidebar ends before the results begin").toBeLessThanOrEqual(main.x + 1);
+    expect(Math.abs(side.y - main.y), "same top").toBeLessThan(40);
+    const bar = page.getByTestId("split-explorer.main");
+    const before = Number(await bar.getAttribute("aria-valuenow"));
+    await bar.focus(); await page.keyboard.press("ArrowRight"); await page.keyboard.press("ArrowRight");
+    expect(Number(await bar.getAttribute("aria-valuenow"))).toBeGreaterThan(before);
+    await context.close();
+  });
+
+  test("explorer: histogram is a real panel (wide, with a value axis) and the starter chips run a query", async ({ browser }) => {
+    const { page, context } = await open(browser, "/explorer");
+    await page.getByTestId("histogram").waitFor();
+    const b = await page.getByTestId("histogram").boundingBox();
+    expect(b.width).toBeGreaterThan(500); expect(b.height).toBeGreaterThan(100);
+    await expect(page.getByTestId("starters")).toBeVisible();
+    await page.getByTestId("starter-Errors_only").click();
+    await expect(page.getByTestId("query-text")).toHaveValue(/where severity_text = 'ERROR'/);
+    await expect(page.getByTestId("results-table")).toBeVisible();
+    await context.close();
+  });
+});
+
+test.describe("keyboard", () => {
+  test("explorer: Ctrl+Enter runs the query, and the hint is shown next to Run", async ({ browser }) => {
+    const { page, context } = await open(browser, "/explorer");
+    await page.getByTestId("results-table").waitFor();
+    await expect(page.locator(".nbd-toolbar-actions .nb-kbd").first()).toBeVisible();
+    await page.getByTestId("query-text").fill("source=otel-logs-demo | where severity_text = 'ERROR'");
+    await page.getByTestId("query-text").press("Control+Enter");
+    await expect(page.getByTestId("status")).toContainText("1 rows");
+    await context.close();
+  });
+  test("metrics: Ctrl+Enter runs; traces: Ctrl+Enter searches", async ({ browser }) => {
+    let o = await open(browser, "/metrics");
+    await o.page.getByTestId("query-text-A").fill("process_cpu_usage");
+    await o.page.getByTestId("query-text-A").press("Control+Enter");
+    await expect(o.page.getByTestId("status")).toContainText("3 series");
+    await o.context.close();
+    o = await open(browser, "/traces");
+    await o.page.getByTestId("f-service").press("Control+Enter");
+    await expect(o.page.getByTestId("trace-results")).toBeVisible();
+    await o.context.close();
+  });
+});
+
+test.describe("range picker", () => {
+  test("presets set the range, custom opens a form that validates and applies, Escape closes", async ({ browser }) => {
+    const { page, context } = await open(browser, "/explorer");
+    await page.getByTestId("results-table").waitFor();
+    await page.getByTestId("range-6h").click();
+    expect((await gstate(page, "explorer")).range).toEqual({ from: "now-6h", to: "now" });
+    await expect(page.getByTestId("range-6h")).toHaveAttribute("aria-pressed", "true");
+    await page.getByTestId("range-custom").click();
+    const pop = page.getByTestId("range-popover");
+    await expect(pop).toBeVisible();
+    await page.getByTestId("range-from").fill("yesterday-ish");
+    await expect(pop.getByRole("alert")).toBeVisible();
+    await expect(page.getByTestId("range-apply")).toBeDisabled();
+    await page.getByTestId("range-from").fill("now-3h");
+    await page.getByTestId("range-apply").click();
+    await expect(pop).toHaveCount(0);
+    expect((await gstate(page, "explorer")).range).toEqual({ from: "now-3h", to: "now" });
+    await expect(page.getByTestId("range-custom")).toContainText("now-3h");
+    await page.getByTestId("range-custom").click();
+    await page.keyboard.press("Escape");
+    await expect(pop).toHaveCount(0);
+    await expect(page.getByTestId("range-custom")).toBeFocused();
+    await context.close();
+  });
+});
+
+test.describe("linked navigation", () => {
+  test("a log row links to its trace and to the metrics of its service; metrics link back to traces of a service", async ({ browser }) => {
+    const { page, context } = await open(browser, "/explorer");
+    await page.getByTestId("results-table").waitFor();
+    await page.getByTestId("trace-link-0").click();
+    await expect(page).toHaveURL(new RegExp(`/traces/${T1}`));
+    await expect(page.getByTestId("trace-page")).toBeVisible();
+    await page.goBack();
+    await page.getByTestId("results-table").waitFor();
+    await page.getByTestId("metrics-link-0").click();
+    await expect(page).toHaveURL(/\/metrics\?q=/);
+    await expect(page.getByTestId("query-text-A")).toHaveValue(/service="frontend"/);
+    await expect(page.getByTestId("metrics-chart")).toBeVisible();
+    await context.close();
+  });
+  test("metrics: Traces for a service opens the trace search with that service filled and run", async ({ browser }) => {
+    const { page, context } = await open(browser, "/metrics");
+    await page.getByTestId("query-text-A").fill("sum by (service) (rate(http_requests_total[5m]))");
+    await page.getByTestId("run").click();
+    await page.getByTestId("traces-link-checkout").click();
+    await expect(page).toHaveURL(/\/traces\?service=checkout/);
+    await expect(page.getByTestId("f-service")).toHaveValue("checkout");
+    await expect(page.getByTestId("trace-results")).toBeVisible();
+    await context.close();
+  });
+  test("traces: the Services tab pivots to metrics", async ({ browser }) => {
+    const { page, context } = await open(browser, "/traces");
+    await page.getByRole("tab", { name: "Services" }).click();
+    await page.getByTestId("red-metrics-payment").click();
+    await expect(page).toHaveURL(/\/metrics\?q=.*payment/);
+    await context.close();
+  });
+});
+
+test.describe("loading, errors and empty states", () => {
+  test("explorer: a slow query shows a skeleton panel, a failing one an error state with Try again", async ({ browser }) => {
+    const { page, context } = await open(browser, "/explorer");
+    await page.getByTestId("results-table").waitFor();
+    await page.getByTestId("ds-select").selectOption({ index: 0 }); // resets the result: the next run is a first load
+    await page.route("**/v1/query", async (r) => { await new Promise((x) => setTimeout(x, 700)); await r.continue(); });
+    await page.getByTestId("run").click();
+    await expect(page.getByTestId("loading")).toBeVisible();
+    await expect(page.getByTestId("results-table")).toBeVisible();
+    await page.unroute("**/v1/query");
+    await page.getByTestId("query-text").fill("source=(((");
+    await page.getByTestId("run").click();
+    await expect(page.getByTestId("error")).toBeVisible();
+    await expect(page.getByTestId("retry")).toBeVisible();
+    await page.getByTestId("query-text").fill("source=otel-logs-demo");
+    await page.getByTestId("retry").click();
+    await expect(page.getByTestId("results-table")).toBeVisible();
+    await context.close();
+  });
+  test("metrics: an error shows Try again; traces: an empty search offers a way out", async ({ browser }) => {
+    let o = await open(browser, "/metrics");
+    await o.page.getByTestId("query-text-A").fill("boom");
+    await o.page.getByTestId("run").click();
+    await expect(o.page.getByTestId("error")).toContainText("parse error");
+    await expect(o.page.getByTestId("retry")).toBeVisible();
+    await o.context.close();
+    o = await open(browser, "/traces");
+    await o.page.getByTestId("f-service").fill("no-such-service");
+    await o.page.getByTestId("search").click();
+    await expect(o.page.getByText("No traces match")).toBeVisible();
+    await o.context.close();
+  });
+});
+
+test.describe("accessibility", () => {
+  for (const scheme of ["light", "dark"]) {
+    for (const [name, path] of PAGES) {
+      test(`${name} (${scheme}): no serious axe violations, idle and with results`, async ({ browser, a11y }) => {
+        const { page, context } = await open(browser, path, { scheme });
+        if (name === "explorer") await page.getByTestId("results-table").waitFor();
+        if (name === "metrics") await page.getByTestId("metrics-chart").waitFor();
+        await a11y(page);
+        if (name === "traces") { await page.getByTestId("search").click(); await page.getByTestId("trace-results").waitFor(); await a11y(page); }
+        if (name === "explorer") { await page.getByTestId("range-custom").click(); await a11y(page); }
+        await context.close();
+      });
+    }
+  }
+});
+
+test.describe("screenshot baselines", () => {
+  for (const scheme of ["light", "dark"]) {
+    for (const [name, path] of PAGES) {
+      test(`${name} ${scheme}: toolbar and query card`, async ({ browser }) => {
+        const { page, context } = await open(browser, path, { scheme });
+        if (name === "explorer") await page.getByTestId("results-table").waitFor();
+        if (name === "metrics") await page.getByTestId("metrics-chart").waitFor();
+        await page.waitForTimeout(300);
+        const region = name === "traces" ? page.locator(".nbd-toolbar").first() : page.locator(".nbd-toolbar").first();
+        await expect(region).toHaveScreenshot(`${name}-toolbar-${scheme}.png`, { maxDiffPixelRatio: 0.04 });
+        await context.close();
+      });
+    }
+  }
+});

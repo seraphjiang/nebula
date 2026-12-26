@@ -1,6 +1,7 @@
 // The Metrics page's state and behaviour, separate from the view: the page, the commands (agent actions) and the tests all drive this.
 // It lives as long as the extension is active, so leaving the page and coming back keeps the queries and results.
 import type { ExtensionContext } from "@nebula/sdk";
+import { markPivot, takePivot } from "../../../_shared/src/links";
 import { findDs, listProm, loadNames, loadValues, makeCall, runPromql, type Ds } from "./api";
 import {
   DEFAULT_RANGE, MAX_QUERIES, SAVED_PREFIX, UNIT_IDS, autoStep, contextAt, errMessage, fromParams, insertAt, isoRange, newId, queryId, rangeMs, seriesOf, shareLink, tracesLink, statsOf, stepOk, suggest, uniqueNames,
@@ -58,7 +59,7 @@ export function createMetrics(ctx: ExtensionContext, opts: { analyzeDelayMs?: nu
         if (want.kind) p.kind = want.kind;
         if (Object.keys(p).length) set(p);
         void api.loadSaved();
-        if (want.queries) api.analyzeSoon(0);
+        if (want.queries) { api.analyzeSoon(0); if (opts.autoRun && s.dsId && takePivot("metrics")) void api.run(); } // only a pivot made inside the app runs; a pasted link just fills the form
         else if (opts.autoRun && s.dsId && s.status === "idle" && !Object.keys(s.results).length) void api.run();
       } catch (e) { set({ loading: false, ready: false, setupError: errMessage(e) }); }
     },
@@ -223,7 +224,7 @@ export function createMetrics(ctx: ExtensionContext, opts: { analyzeDelayMs?: nu
     /** What the agent and tests see: small, never whole series. */
     /** Replace query A with `text` and run it (starter chips). */
     async runStarter(text: string) { api.setText("A", text); await api.run(); },
-    openTraces(service: string) { ctx.ui.navigate(tracesLink(service)); },
+    openTraces(service: string) { markPivot("traces"); ctx.ui.navigate(tracesLink(service)); },
     summary() {
       const res = Object.fromEntries(s.queries.map((q) => [q.id, s.results[q.id] ? { series: s.results[q.id]!.series.length, ms: s.results[q.id]!.ms, warnings: s.results[q.id]!.warnings, truncated: s.results[q.id]!.truncated } : null]));
       return { datasourceId: s.dsId, datasourceName: ds()?.name, queries: s.queries.map((q) => ({ id: q.id, text: q.text, valid: s.analyses[q.id]?.valid ?? null, errors: (s.analyses[q.id]?.diagnostics ?? []).filter((d) => d.severity === "error").map((d) => d.message) })),

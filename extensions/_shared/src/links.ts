@@ -17,3 +17,18 @@ export function metricsLink(service: string, range: LinkRange): string {
 }
 /** The Traces page filtered to one service (it reads `service` from the address). */
 export const tracesLink = (service: string, range?: LinkRange) => `/traces?${new URLSearchParams({ service, ...(range ? { from: range.from, to: range.to } : {}) })}`;
+
+// A link must never run a query by itself (a shared or hostile link only fills the form). A pivot made by the person inside the app is different:
+// the page they come from leaves a short-lived one-shot mark in this tab's sessionStorage, and the page they arrive on runs once if it finds it.
+// A pasted link, a new tab or a reload has no mark, so it fills the form and waits for Run.
+const PIVOT_KEY = "nebula.pivot";
+export function markPivot(target: "metrics" | "traces"): void {
+  try { sessionStorage.setItem(PIVOT_KEY, JSON.stringify({ target, t: Date.now() })); } catch { /* storage blocked: the pivot just waits for Run */ }
+}
+export function takePivot(target: "metrics" | "traces"): boolean {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(PIVOT_KEY) ?? "null") as { target?: string; t?: number } | null;
+    sessionStorage.removeItem(PIVOT_KEY);
+    return !!v && v.target === target && typeof v.t === "number" && Date.now() - v.t < 15000;
+  } catch { return false; }
+}

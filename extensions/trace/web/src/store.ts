@@ -2,7 +2,7 @@
 // It lives as long as the extension is active, so leaving a page and coming back keeps the last search and trace.
 import type { ExtensionContext, Frame } from "@nebula/sdk";
 import { frameLength } from "@nebula/sdk";
-import { metricsLink, validService } from "../../../_shared/src/links";
+import { markPivot, metricsLink, takePivot, validService } from "../../../_shared/src/links";
 import {
   buildTree, criticalPath, dependencyEdges, logRows, redRows, spansFromFrame, traceInfo, traceRows, visibleRows, selfTimeMs, TRACE_ID_RE,
   type Edge, type LogRow, type Node, type RedRow, type Span, type TraceInfo, type TraceRow,
@@ -93,7 +93,7 @@ export function createTrace(ctx: ExtensionContext) {
       if (!service && !from) return;
       if (from && to && validRange({ from, to })) set({ range: { from, to } });
       if (service && validService(service)) set({ form: { ...s.form, service } });
-      if (service && s.dsId) await api.search();
+      if (service && s.dsId && takePivot("traces")) await api.search(); // a pasted link only fills the form
     },
 
     setDatasource(id: string) {
@@ -216,7 +216,7 @@ export function createTrace(ctx: ExtensionContext) {
     navigate(path: string) { ctx.ui.navigate(path); },
     /** Open a link built by this extension (it only ever builds /explorer links). */
     /** The Metrics page with the request rate of a service over the search range. */
-    openMetrics(service: string) { ctx.ui.navigate(metricsLink(service, s.range)); },
+    openMetrics(service: string) { markPivot("metrics"); ctx.ui.navigate(metricsLink(service, s.range)); },
     openExternal(path: string) { if (path.startsWith("/explorer?")) ctx.ui.navigate(path); },
     setNotice(n: string) { set({ notice: n }); },
 
