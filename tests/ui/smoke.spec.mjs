@@ -1,0 +1,53 @@
+// Smoke tests of the current shell: boot, navigation, the sample extension in its shadow root, accessibility,
+// and one visual snapshot. Tagged @remote: they also run against a BASE_URL target that has the sample extension.
+import { test, expect } from "../harness/fixtures.mjs";
+
+test.describe("shell @remote", () => {
+  test("boots, shows the nav, and reports no console or network errors", async ({ asRole }) => {
+    const page = await asRole("admin");
+    await page.goto("/");
+    await page.waitForSelector("html[data-ready]");
+    await expect(page.locator("nav")).toBeVisible();
+    await expect(page.locator("main")).toBeVisible();
+    await expect(page).toHaveTitle(/Nebula/);
+  });
+
+  test("nav opens the sample extension inside an open shadow root, without CSS leaking out", async ({ asRole }) => {
+    const page = await asRole("admin");
+    await page.goto("/");
+    await page.waitForSelector("html[data-ready]");
+    await page.locator("nav a", { hasText: "Hello" }).click();
+    const host = page.locator('main [data-extension="nebula.hello"]');
+    await host.waitFor();
+    expect(new URL(page.url()).pathname).toBe("/hello");
+    expect(await host.evaluate((h) => h.shadowRoot?.querySelector("h1")?.textContent)).toBe("Hello from nebula.hello");
+    expect(await page.evaluate(() => document.querySelector("#hello-user"))).toBeNull(); // not in the light DOM
+    // the extension's red h1 must not restyle the shell's own heading
+    expect(await page.evaluate(() => getComputedStyle(document.querySelector(".nb-nav h1")).color)).not.toBe("rgb(255, 0, 0)");
+  });
+
+  test("shell and extension page have no serious accessibility violations", async ({ asRole, a11y }) => {
+    const page = await asRole("viewer");
+    await page.goto("/hello");
+    await page.locator('main [data-extension="nebula.hello"]').waitFor();
+    await a11y(page);
+  });
+
+  test("shell looks as expected (visual snapshot)", async ({ asRole }) => {
+    test.skip(!!process.env.BASE_URL && !process.env.NEBULA_UI_VISUAL, "visual baselines belong to the local build; set NEBULA_UI_VISUAL=1 to compare a remote target");
+    const page = await asRole("admin");
+    await page.goto("/");
+    await page.waitForSelector("html[data-ready]");
+    await expect(page.locator(".nb-nav")).toHaveScreenshot("nav.png");
+  });
+});
+
+test.describe("anonymous visitor", () => {
+  // The refused boot call is the expected behaviour here, so its 401 (and the browser's console line about it) is allowed.
+  test.use({ allowedErrors: [/\b401\b/] });
+  test("is told the boot was refused and sees no nav", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.locator(".nb-error")).toContainText("HTTP 401");
+    await expect(page.locator("nav")).toHaveCount(0);
+  });
+});

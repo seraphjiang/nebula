@@ -53,5 +53,6 @@ log:
 | `server.extensions_dir` | string | `<server.home>/extensions` |  | `--extensions` |  | Local extension registry directory. |
 | `server.home` | string | `<HOME>/.nebula` | `NEBULA_HOME` | `--home` |  | Data directory. |
 | `store.db` | string | `(empty)` | `NEBULA_DB` | `--db` |  | SQLite database file; empty keeps everything in memory (lost on restart). |
+| `testmode.enabled` | bool | `false` | `NEBULA_TEST_MODE` |  | bootstrap | Test mode: enables POST /_test/login (a session for a named role and tenant) so UI tests start logged in. Environment only; the server refuses to start with it unless it listens on a loopback IP. Never set in production. |
 
 Property legend: `secret` redacted everywhere; `tenant` tenants may override through the API; `hot` applies without restart; `bootstrap` read before the config file and not allowed inside it.

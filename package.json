@@ -6,7 +6,7 @@
     "packages/*"
   ],
   "scripts": {
-    "test": "npm run test:contract && npm run typecheck && npm run test:unit && npm run test:ui && npm run build:shell && npm run build:ext && npm run test:go && npm run test:e2e",
+    "test": "npm run test:contract && npm run typecheck && npm run test:unit && npm run test:ui && npm run build:shell && npm run build:ext && npm run test:go && npm run test:e2e && npm run test:ui:e2e",
     "test:contract": "node tests/contract/check.mjs",
     "typecheck": "tsc --noEmit -p packages/sdk && tsc --noEmit -p shell && tsc --noEmit -p extensions/hello-ext",
     "test:go": "gofmt -l cmd core api schema | (! grep .) && go vet ./... && go test -race -count=1 ./...",
@@ -15,6 +15,8 @@
     "build:shell": "node scripts/build.mjs shell",
     "build:ext": "node scripts/build.mjs ext extensions/hello-ext",
     "test:e2e": "node --test tests/e2e/shell.test.mjs",
+    "test:ui:e2e": "playwright test -c tests/harness/playwright.config.mjs",
+    "test:ui:e2e:update": "playwright test -c tests/harness/playwright.config.mjs --update-snapshots",
     "test:unit": "node --test packages/sdk/test/host.test.mjs tests/perf/perf.test.mjs scripts/ci/ci.test.mjs",
     "test:ui": "npm run ui:typecheck -w @nebula/ui && npm run ui:test -w @nebula/ui",
     "ui:build": "npm run ui:build -w @nebula/ui",
@@ -23,8 +25,10 @@
     "bench": "go test -run '^$' -bench . -benchmem ./core/..."
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "ajv": "8.17.1",
     "ajv-formats": "3.0.1",
+    "axe-core": "^4.14.1",
     "esbuild": "^0.28.2",
     "happy-dom": "^21.0.4",
     "playwright-core": "^1.66.1",
