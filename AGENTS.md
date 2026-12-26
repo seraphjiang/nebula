@@ -18,7 +18,7 @@ A lightweight, extension-first rebuild of OpenSearch Dashboards for agentic syst
 - **Config and flags**: every setting is declared once in code (`config.Key`, `core/server/config`); resolution is default, file, env, flag, tenant override. Reference is generated: `docs/CONFIG.md`. Feature flags: `core/server/flags`, `docs/FLAGS.md`.
 - **Credentials**: datasource secrets are envelope encrypted in the vault (`core/server/vault`, `docs/CREDENTIALS.md`), write-only through the API, never in logs, audit or command input.
 - **Isolation**: tenant comes from the credential (`tenant.PrincipalFrom(ctx)`), never from the request. Browser isolation is Shadow DOM plus frozen built-ins plus CSP, deliberately not a hostile-code boundary (`docs/ISOLATION.md`).
-- **Look and feel**: tokens in `packages/ui/src/styles.css`, swappable themes in `shell/theme/` (`docs/THEMING.md`, `docs/DESIGN.md`).
+- **Look and feel**: tokens in `packages/ui/src/styles.css`, swappable themes in `shell/theme/` (`docs/THEMING.md`), the design language (type, spacing, colour roles, motion, density, iconography, principles) in `docs/DESIGN.md`; the critique that drove it in `docs/UX-AUDIT.md` and `docs/UX-COMPARISON.md`. The UX bar is production quality: no proof-of-concept looks. UI work must keep both themes and density modes designed, use the kit classes (never raw `a {}` or unlayered element rules in `shell/shell.css`), and come with a screenshot review (`node scripts/ux-shots.mjs <dir>`) and `tests/ui/ux.spec.mjs` guards.
 
 ## 3. Repo map
 
@@ -32,10 +32,10 @@ A lightweight, extension-first rebuild of OpenSearch Dashboards for agentic syst
 | `core/dev` | `nebula dev` supervisor, build graph, hot swap client |
 | `api/openapi.yaml` | The API contract (areas marked `# >>> paths:<area>`, `# >>> schemas:<area>`) |
 | `schema/` | Extension manifest JSON Schema |
-| `shell/` | Browser shell: `app.ts`, `boot.js` (freezes built-ins), `agent/`, `automation/`, `theme/`, `views/` (admin, mine, `settings.tsx` for `/settings`) |
-| `packages/sdk`, `packages/ui`, `packages/testkit` | `@nebula/sdk`, `@nebula/ui` (kit; `@nebula/ui/charts` is a separate lazy entry with TimeSeries, BarChart, StatPanel, FrameTable, Heatmap, FrameViz, `docs/CHARTS.md`), `@nebula/testkit` (extension test kit: start a server, install, log in per role, open the extension, scripted model, conformance checks; `nebula ext test`) |
+| `shell/` | Browser shell: `app.ts`, `boot.js` (freezes built-ins), `agent/`, `automation/`, `theme/`, `fonts/` (bundled Inter, OFL), `views/` (admin, mine, `home.tsx` Home, `settings.tsx` for `/settings`) |
+| `packages/sdk`, `packages/ui`, `packages/testkit` | `@nebula/sdk`, `@nebula/ui` (kit; `@nebula/ui/palette` is the separate entry of the command palette v2 (fuzzy search, sections, recents, input forms from command schemas), loaded by the shell's lazy agent chunk; `@nebula/ui/charts` is a separate lazy entry with TimeSeries, BarChart, StatPanel, FrameTable, Heatmap, FrameViz, `docs/CHARTS.md`), `@nebula/testkit` (extension test kit: start a server, install, log in per role, open the extension, scripted model, conformance checks; `nebula ext test`) |
 | `extensions/` | `hello-ext` (sample plus WASM), `explore`, `dashboards`, `search`, `agent-sample`, `explorer` (log search), `trace` (trace search and waterfall), `metrics` (PromQL, `docs/METRICS.md`), `_shared` (shared viz code and the PPL scanner `ppl.ts`) |
-| `scripts/` | `build.mjs` (shell and extension builds), `ci/` (report tooling), `devdata.sh`, `record-size.sh` |
+| `scripts/` | `build.mjs` (shell and extension builds), `ci/` (report tooling), `devdata.sh`, `record-size.sh`, `ux-shots.mjs` (screenshots of every screen in both themes and three widths against the real binary and fake data), `ux-compare-grafana.mjs` (comparison screenshots of a local Grafana, `docs/UX-COMPARISON.md`) |
 | `tests/` | `contract`, `unit`, `ext`, `views`, `e2e` (node:test with the real binary), `ui` (Playwright specs), `vanilla` (core with no extensions), `harness` (Playwright fixtures), `perf` |
 | `deploy/`, `Dockerfile`, `docker-compose.yml`, `Makefile` | Packaging and hosting |
 | `docs/` | Design and operating docs; `docs/BACKLOG.md` is the work queue |
@@ -57,6 +57,7 @@ Setup: `npm install` (Go 1.27 and Node needed). In a fresh worktree you may syml
 | Vanilla Nebula, no extensions (Playwright, guard) | `npm run test:vanilla` |
 | Test one extension (conformance set) | `npm run ext:test -- extensions/<dir>` or `nebula ext test <dir>` (`packages/testkit`, `docs/TESTING.md`) |
 | Test counts per layer | `npm run test:inventory` |
+| UX screenshots for review (`docs/UX-AUDIT.md`) | `node scripts/ux-shots.mjs /tmp/shots [scene,...] [--widths=1440,390] [--themes=light]` (needs `bin/nebula`; `npm run build` first) |
 | Browser UI tests (Playwright) | `npm run test:ui:e2e`; one file `npm run test:ui:e2e -- tests/ui/auth.spec.mjs`; update snapshots `npm run test:ui:e2e:update` |
 | Build shell | `npm run build:shell` |
 | Build extensions | `npm run build:ext` |

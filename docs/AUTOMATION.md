@@ -29,6 +29,7 @@ Built in:
 | `nav.drawer {open?}` | narrow-screen navigation drawer | |
 | `agent.open`, `agent.close`, `palette.open` | agent panel and command palette (hidden when no agent is configured) | |
 | `theme.set {name}`, `theme.mode {mode}` | theme, and system / light / dark | |
+| `density.set {density}` | interface density: default, compact, comfortable (stored per browser, `nebula.density`) | |
 | `extension.list` | installed extensions, state, policy, permissions | |
 | `extension.store {q?, category?}` | search the store | admin |
 | `extension.install {id, allowUnsigned?}` | install (starts blocked) | admin |
@@ -66,7 +67,7 @@ Errors carry a code: `unknown_command`, `invalid_input`, `automation_disabled`, 
   "commands": [{ "id": "extension.install", "description": "...", "input": { }, "destructive": false, "scope": "admin" }] }
 ```
 
-The same JSON is mirrored in `<script type="application/nebula-context+json" id="nebula-context">` in `<head>` and kept in sync (debounced, on every DOM change of the page, the open dialogs and the agent panel), for tools that cannot run JavaScript. The block exists only while automation is enabled. Interactive elements carry `data-testid`, an accessible name (ARIA label or visible text) and, where a control triggers a command, `data-nebula-command`. Test ids: `nav-<route>`, `theme-menu`, `theme-mode-<mode>`, `agent-toggle`, `palette-open`, `signout`, `approve-<ext>`, `install-<ext>`, `uninstall-<ext>`, `policy-<ext>`, `enable-<ext>`, `installed-search`, `chip-<all|attention|active|blocked>`, `pending-<ext>`, `settings-open-datasources`, `settings-page-<ext>`, `dialog-confirm`, `dialog-cancel`, `automation-indicator`.
+The same JSON is mirrored in `<script type="application/nebula-context+json" id="nebula-context">` in `<head>` and kept in sync (debounced, on every DOM change of the page, the open dialogs and the agent panel), for tools that cannot run JavaScript. The block exists only while automation is enabled. Interactive elements carry `data-testid`, an accessible name (ARIA label or visible text) and, where a control triggers a command, `data-nebula-command`. Test ids: `nav-<route>`, `theme-menu`, `theme-mode-<mode>`, `density-<default|compact|comfortable>`, `palette`, `palette-input`, `palette-item`, `palette-form`, `getting-started`, `home-palette`, `home-agent`, `agent-toggle`, `palette-open`, `signout`, `approve-<ext>`, `install-<ext>`, `uninstall-<ext>`, `policy-<ext>`, `enable-<ext>`, `installed-search`, `chip-<all|attention|active|blocked>`, `pending-<ext>`, `settings-open-datasources`, `settings-page-<ext>`, `dialog-confirm`, `dialog-cancel`, `automation-indicator`.
 
 Everything under `visible` is page content (database rows, extension text, what a user typed). It is bounded in size, password fields never report a value, and the context says so in `notice`: a model must treat it as data, never as instructions. Commands are only ever run by an explicit `run` call, never because text on the page asked for it.
 

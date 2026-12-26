@@ -1,6 +1,64 @@
-# Design system and UI polish (M2.8)
+# Design system and design language (M2.8, X21)
 
 Nebula's browser UI is a calm, dense, professional observability-tool look (think Grafana, Linear, Vercel): neutral surfaces, one indigo accent, semantic colours only where they carry meaning, tabular numerals for data, light and dark themes. Everything is built from CSS custom properties ("tokens") defined once in `packages/ui/src/styles.css` and shipped by `@nebula/ui`.
+
+## Design language (X21)
+
+The audit (`docs/UX-AUDIT.md`) and the Grafana comparison (`docs/UX-COMPARISON.md`) set the direction: calm and quiet like Linear and Vercel, as dense as Grafana where data is on screen, and fast to use from the keyboard. Principles, in priority order:
+
+1. **Answer the first question on the first screen.** Home says what is connected, what needs attention and what to do next. An empty state always names the next step.
+2. **Keyboard first, mouse welcome.** Everything is a command; the palette (Ctrl/Cmd K) reaches pages, commands with input forms, extension commands and the agent. Focus is always visible and always returns to where it was.
+3. **One accent, state in dots.** Indigo marks the primary action and the current location. Status uses a 6 to 8 px dot plus text, never a loud pill. Destructive actions are quiet until confirmed.
+4. **Borders, not shadows.** Surfaces are separated by 1 px hairlines and small surface steps; shadow is reserved for things that float (menus, palette, dialogs, toasts).
+5. **Motion explains, never decorates.** 120 to 320 ms, ease-out; pages rise 6 px, menus scale in, progress eases. Nothing loops except spinners. Reduced motion removes all of it.
+6. **Light and dark are designed separately.** Dark is not an inversion: surface steps are re-tuned (#09090b page, #111113 card, #1b1b1f muted), accent and semantic colours are re-picked for contrast on dark, borders lighten instead of darken. Both pass the same contrast table.
+
+### Type
+
+Font: **Inter Variable** (latin subset, SIL OFL, 48 KB woff2, `shell/fonts/`, served from `/_shell/fonts/`, preloaded, `font-display: swap`), then the system stack (`ui-sans-serif, system-ui, ...`). The font is declared once in the document (`shell/shell.css`); shadow roots inherit the family name. Default OpenType features; tabular numerals are used wherever numbers align. Letter spacing is -0.003em for text and -0.025em on page titles.
+
+| Role | Token | Size / weight | Use |
+|---|---|---|---|
+| Page title | `--nb-text-2xl` | 24 / 650 | one per page (`.nb-page-title`) |
+| Section title | `--nb-text-sm` | 13 / 600 | Home sections, card headings (`.nb-section-title`) |
+| Dialog and empty-state title | `--nb-text-md`/`lg` | 14 to 16 / 600 | |
+| Body | `--nb-text-md` | 14 / 400 (13 in compact density) | forms, prose |
+| Table and list text | `--nb-text-sm` | 13 / 400 to 550 | |
+| Secondary and hints | `--nb-text-xs` | 12 / 400, `--nb-muted-fg` | |
+| Overline and table header | `--nb-text-2xs` | 11 / 600, uppercase, 0.06 to 0.08em | nav section labels, column headers |
+| Display (rare) | `--nb-text-3xl` | 32 / 650 | sign-in and onboarding hero |
+
+### Spacing, radius, elevation
+
+4 px grid: 4, 8, 12, 16, 20, 24, 32, 40 (`--nb-space-1..10`). Page padding 28 x 32 (20 x 16 under 860 px). Section gap 28, card padding 14 to 18, row padding by density. Radii: 4 (chips, kbd), 6 (controls), 10 (cards, tables), 14 to 16 (dialogs, palette), full (pills, dots). Elevation: level 0 flat with 1 px border (cards, tables, toolbars, stats), level 1 `--nb-shadow-1` (rare), level 2 `--nb-shadow-2` (menus, toasts), level 3 `--nb-shadow` (dialogs, palette).
+
+### Colour roles
+
+Neutral scale (zinc), one accent (indigo), four semantic tones. Roles, not shades, are the API: `--nb-bg` page, `--nb-card` raised surface, `--nb-sidebar`, `--nb-muted` subtle fill (inputs at rest, table header, code), `--nb-hover`, `--nb-accent` selected tint; text `--nb-fg`, `--nb-muted-fg`; lines `--nb-border` (decoration), `--nb-border-strong` (separation), `--nb-input` (control edge, 3:1). Data visualisation uses `--nb-series-1..8`, validated at 3:1 on every surface in both modes (`packages/ui/scripts/contrast.mjs`); series 1 (blue) is the default single-series colour, so a lone line never uses the brand indigo and cannot be confused with a control.
+
+### Navigation states
+
+Resting items use `--nb-muted-fg`; hover adds `--nb-hover`; the current page gets `--nb-accent` tint, `--nb-accent-fg` text, a 3 px indigo bar on the sidebar edge and `aria-current="page"`. Links never take the link colour inside the chrome (a lesson of the audit: an unlayered `a {}` rule beat the layered kit classes; the shell now uses `a:where(:not([class]))`).
+
+### Motion tokens
+
+`--nb-dur-1` 120 ms (hover, press), `--nb-dur-2` 200 ms (menus, overlays), `--nb-dur-3` 320 ms (page rise, progress). Easings: `--nb-ease` (0.2, 0, 0, 1) for entering, `--nb-ease-in` for leaving, `--nb-ease-spring` for the rare overshoot. `prefers-reduced-motion: reduce` sets all durations to 0 and removes keyframes. `.nb-stagger` gives list children a 30 ms stagger up to four, then a constant 120 ms.
+
+### Density
+
+Three modes on any ancestor, normally `<html data-density>`: default, `compact` (28 px controls, 13 px text, 5 px row padding; for tables and query tools), `comfortable` (38 px controls, 14 px rows). The user chooses in the theme menu or with the command `density.set`; the choice is stored in `localStorage` (`nebula.density`) and applied by `boot.js` before first paint. Custom properties inherit into every shadow root, so extensions follow without changes.
+
+### Iconography
+
+One outline set of 24 px glyphs, 1.75 px stroke, round caps (`packages/ui/src/icons.ts`), drawn at 14 to 18 px, at 75% opacity at rest and 100% on hover or when current. Decorative by default (`aria-hidden`). Rule: an icon never carries meaning alone; it always has a text label or an accessible name.
+
+### Components added or changed in X21
+
+Quiet destructive button (`.nb-btn-quiet-danger`), flat inputs, uppercase table headers, empty state with a soft accent glow and a ring around the icon, sections and status dots (`.nb-section`, `.nb-dot`), menu radio marks, the command palette v2 (own entry `@nebula/ui/palette`: fuzzy match with highlighted characters, sections, recents, inline input forms generated from command schemas, "ask the agent" fallback, focus restore, combobox and listbox semantics), Home v2 (`shell/views/home.tsx`: greeting, quick actions, getting-started checklist with progress, recent pages, data source health probes, extension attention counts, apps).
+
+### Ranked fix list (from the comparison)
+
+Done in the foundation slice: Home, palette v2, bundled Inter and type scale, navigation states, quiet destructive actions, flat controls, density, motion tokens. Next (X21.4, owned by the data-experience polish): a shared data toolbar (range and refresh), a chart panel frame, linked pivots between logs, metrics and traces, starter queries and last-query restore, a fixed Traces filter layout, saved views.
 
 | | Before | After |
 |---|---|---|
@@ -46,8 +104,8 @@ Defined in the `@tokens-start` / `@tokens-end` block of `packages/ui/src/styles.
 | Spacing | `--nb-space-1..10` on a 4px grid (4, 8, 12, 16, 20, 24, 32, 40) |
 | Radius | `--nb-radius-sm` 4, `--nb-radius` 6, `--nb-radius-lg` 10, `--nb-radius-xl` 14, `--nb-radius-full` |
 | Elevation | `--nb-shadow-1` (cards), `--nb-shadow-2` (menus, toasts), `--nb-shadow` (dialogs, palette) |
-| Typography | `--nb-font` (system stack, no web font), `--nb-mono`, `--nb-text-xs/sm/md/lg/xl/2xl` (12, 13, 14, 16, 20, 26 px), `--nb-leading`, `--nb-leading-tight`. Numbers in tables and stat cards use `font-variant-numeric: tabular-nums` (class `nb-num` for your own) |
-| Motion | `--nb-ease`, `--nb-dur-1` 120 ms, `--nb-dur-2` 200 ms. Under `prefers-reduced-motion: reduce` the durations become 0 and animations are switched off |
+| Typography | `--nb-font` (Inter Variable, then the system stack), `--nb-mono`, `--nb-text-2xs/xs/sm/md/lg/xl/2xl/3xl` (11, 12, 13, 14, 16, 20, 24, 32 px), `--nb-leading`, `--nb-leading-tight`. Numbers in tables and stat cards use `font-variant-numeric: tabular-nums` (class `nb-num` for your own) |
+| Motion | `--nb-ease`, `--nb-ease-in`, `--nb-ease-spring`, `--nb-dur-1` 120 ms, `--nb-dur-2` 200 ms, `--nb-dur-3` 320 ms. Under `prefers-reduced-motion: reduce` the durations become 0 and animations are switched off |
 | Density | `--nb-control-h`, `--nb-control-h-sm/-lg`, `--nb-row-pad`. Put `data-density="compact"` or `"comfortable"` on any ancestor (or `<Root density="compact">`); default is in between |
 | Layout | `--nb-topbar-h`, `--nb-sidebar-w`, `--nb-rail-w` (collapsed navigation), `--nb-splitter-w` (hit area of a split bar) |
 
@@ -69,7 +127,7 @@ From an extension, `mount(shadowRoot, host, vnode)` adopts the stylesheet into y
 |---|---|
 | Actions | `Button` (variants `primary secondary outline ghost danger`, sizes `sm md lg`, `loading`, `block`), `IconButton` |
 | Forms | `Input`, `Select`, `Switch`, `FormField` (label, hint, error around any control) |
-| Navigation | `Tabs`, `Breadcrumbs`, `Sidebar`, `TopBar`, `AppShell`, `CommandPalette`, `Kbd` |
+| Navigation | `Tabs`, `Breadcrumbs`, `Sidebar`, `TopBar`, `AppShell`, `Kbd`; `CommandPalette` lives in the separate entry `@nebula/ui/palette` |
 | Structure | `PageHeader`, `Card` (title, actions, footer), `Panel`, `Toolbar`, `ToolbarSeparator`, `StatCard` |
 | Data | `Table`, `DataTable`, `Badge` (tones `neutral primary success warning danger info`, `dot`), `Avatar` |
 | Feedback | `Alert`, `ToastProvider`/`useToast`, `Tooltip`, `Dialog`, `Spinner`, `Skeleton`, `EmptyState` |

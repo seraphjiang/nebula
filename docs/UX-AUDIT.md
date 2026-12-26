@@ -41,10 +41,37 @@ Details and side-by-side screenshots: `docs/UX-COMPARISON.md`. Target design lan
 
 ## Before and after
 
-Filled at the end of the foundation slice; see the table in the section below.
+Foundation slice (X21.2 and X21.3). `docs/ux/after/` has 1440 light, 1440 dark and 390 light for every scene; regenerate with `node scripts/ux-shots.mjs <dir>`. Traces, Explorer and Metrics internals are deliberately unchanged: the follow-up data-experience polish owns them (the Traces filter form is still a staircase, finding 6).
 
-| Screen | Before | After |
-|---|---|---|
-| Home | ![](ux/before/home-light-1440.webp) | pending |
-| Admin, Extensions | ![](ux/before/admin-installed-light-1440.webp) | pending |
-| Palette | ![](ux/before/palette-light-1440.webp) | pending |
+| Screen | Before | After | What changed |
+|---|---|---|---|
+| Home | ![](ux/before/home-light-1440.webp) | ![](ux/after/home-light-1440.webp) | Greeting, quick actions, getting-started checklist, recent pages, data source health, extension attention, apps |
+| Home, dark | ![](ux/before/home-dark-1440.webp) | ![](ux/after/home-dark-1440.webp) | Same as light |
+| Home, fresh workspace | ![](ux/before/home-empty-dark-1440.webp) | ![](ux/after/home-empty-dark-1440.webp) | Checklist and an empty state with a Connect action |
+| Home, 390 px | ![](ux/before/home-light-390.webp) | ![](ux/after/home-light-390.webp) | Stacked sections, buttons wrap under step text |
+| Command palette | ![](ux/before/palette-typed-light-1440.webp) | ![](ux/after/palette-typed-light-1440.webp) | Fuzzy match with highlights, sections, schema commands with input forms, agent fallback |
+| Admin, Extensions | ![](ux/before/admin-installed-light-1440.webp) | ![](ux/after/admin-installed-light-1440.webp) | Quiet destructive action, neutral nav with a current-page bar, Inter |
+| Explorer | ![](ux/before/explorer-light-1440.webp) | ![](ux/after/explorer-light-1440.webp) | Inter, flat inputs, same layout (data polish is X21.4) |
+| Agent maximised | ![](ux/before/agent-max-dark-1440.webp) | ![](ux/after/agent-max-dark-1440.webp) | Navigation states and type; panel redesign is next |
+| Sign-in | ![](ux/before/signin-light-1440.webp) | ![](ux/after/signin-light-1440.webp) | Type and control polish |
+
+## Status of the findings after the foundation slice
+
+| # | Status |
+|---|---|
+| 1 Home | done (Home v2) |
+| 2 First result path | partly: checklist and empty-state actions; starter queries are X21.4 |
+| 3 Palette | done (palette v2, `@nebula/ui/palette`) |
+| 4 Typography | done (bundled Inter, five-step scale) |
+| 5 Navigation | done (neutral resting, current bar; root cause was an unlayered `a {}` rule) |
+| 6 Form controls | partly: flat inputs; extension toolbars (Traces, Metrics) are X21.4 |
+| 7 Destructive actions | done in Admin; apply the `nb-btn-quiet-danger` class elsewhere |
+| 8 Tables | partly: uppercase headers, 13 px text, compact density; status pills unchanged |
+| 9 Charts framing | X21.4 |
+| 10 Empty and error states | partly: new empty composition, Home actions; retry component pending |
+| 11 Density | done (default, compact, comfortable; menu and `density.set`) |
+| 12 Top bar | partly: search field restyled; workspace and user menu pending |
+| 13 Agent panel | pending |
+| 14 Motion | done for pages, menus, palette, progress; reduced motion honoured |
+| 15 Mobile | partly: Home and chrome verified at 390 with overflow and layout-shift tests |
+| 16 Icons | pending (distinct glyphs for Metrics and Dashboards) |
