@@ -15,6 +15,8 @@ const BUDGET = { // gzip bytes: JS (includes its own copy of preact and the UI k
   // M8.7 Metrics: PromQL editor, several queries, range and instant, saved and shared queries, agent tool and chart block, plus the kit and the charts entry
   // (@nebula/ui/charts, about 11 KB of it) and its own copy of preact. Measured 35.1 KB JS, 1.9 KB CSS gzip.
   "extensions/metrics": { js: 36_500, css: 2_500 },
+  // M8.8 Trace: search form, results, waterfall (SVG tree), span detail, logs, RED and dependency tables, agent tool and renderer. Measured 33.7 KB JS, 2.2 KB CSS gzip (own copy of preact and the kit parts).
+  "extensions/trace": { js: 34_500, css: 2_600 },
   // M2d.5 developer tools: seven panels (tables, schema-generated run form, config, theme), plain nb- classes and no kit components. Measured 25.4 KB JS, 2.0 KB CSS gzip.
   "extensions/devtools": { js: 26_500, css: 2_500 },
 };

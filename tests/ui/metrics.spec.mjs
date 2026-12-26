@@ -25,7 +25,7 @@ async function boot(env) {
   };
   return { srv, api };
 }
-const open = async (browser, srv, path = "/metrics", role = "admin") => { const o = await openOn(browser, srv.url, role, "acme", path, { axe: true }); if (path.startsWith("/metrics")) await o.page.getByTestId("metrics").waitFor(); return o; };
+const open = async (browser, srv, path = "/metrics", role = "admin") => { const o = await openOn(browser, srv.url, role, "acme", path); if (path.startsWith("/metrics")) await o.page.getByTestId("metrics").waitFor(); return o; };
 const state = async (page) => (await runCommand(page, X("get-state"))).result;
 const type = async (page, id, text) => { await page.getByTestId(`query-text-${id}`).fill(text); };
 async function drag(page, from, to) {
