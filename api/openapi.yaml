@@ -18,6 +18,8 @@ tags:
   - { name: query }
   - { name: agent }
   - { name: auth }
+  - { name: config }
+  - { name: flags }
 paths:
   /healthz:
     get:
@@ -617,6 +619,77 @@ paths:
       responses:
         "204": { description: Removed }
         default: { $ref: "#/components/responses/Error" }
+  # >>> paths:M1c (config, flags)
+  /v1/config:
+    get:
+      operationId: listConfig
+      x-nebula-scope: admin
+      tags: [config]
+      summary: List effective configuration with the layer each value came from (secrets redacted; admin)
+      description: Shows the caller's tenant view, so tenant overrides are included. Keys marked tenantOverridable can be changed with PATCH.
+      x-nebula-mcp: { readOnly: true }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ConfigList" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    patch:
+      operationId: patchConfig
+      x-nebula-scope: admin
+      tags: [config]
+      summary: Set or remove this tenant's overrides of tenant-overridable keys (admin)
+      x-nebula-mcp: { readOnly: false, requiresApproval: true }
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ConfigPatch" } } }
+      responses:
+        "200": { description: Applied (or would be, with dryRun), content: { application/json: { schema: { $ref: "#/components/schemas/ConfigPatchResult" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/flags:
+    get:
+      operationId: listFlags
+      x-nebula-scope: admin
+      tags: [flags]
+      summary: List feature flags and the definition in force for this tenant (admin)
+      x-nebula-mcp: { readOnly: true }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/FlagList" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/flags/evaluate:
+    get:
+      operationId: evaluateFlags
+      x-nebula-scope: read
+      tags: [flags]
+      summary: Evaluate every flag for the caller (tenant, roles, user id); used by the UI shell
+      x-nebula-mcp: { readOnly: true }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/FlagEvaluation" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/flags/{key}:
+    parameters:
+      - { name: key, in: path, required: true, schema: { type: string, pattern: "^[a-z0-9][a-z0-9._-]{0,63}$" } }
+    put:
+      operationId: upsertFlag
+      x-nebula-scope: admin
+      tags: [flags]
+      summary: Create or replace this tenant's definition of a flag (admin)
+      x-nebula-mcp: { readOnly: false, requiresApproval: true }
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/FlagDefinition" } } }
+      responses:
+        "200": { description: Stored (or validated, with dryRun), content: { application/json: { schema: { $ref: "#/components/schemas/FlagInfo" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteFlag
+      x-nebula-scope: admin
+      tags: [flags]
+      summary: Remove this tenant's definition of a flag; the platform or code definition applies again (admin)
+      x-nebula-mcp: { readOnly: false, requiresApproval: true }
+      parameters: [ { $ref: "#/components/parameters/DryRun" } ]
+      responses:
+        "204": { description: Removed }
+        default: { $ref: "#/components/responses/Error" }
   /mcp:
     post:
       operationId: mcp
@@ -984,3 +1057,83 @@ components:
         enabled: { type: boolean }
         toolAllowlist: { type: array, items: { type: string } }
         updatedAt: { type: string, format: date-time }
+    # >>> schemas:M1c
+    ConfigEntry:
+      type: object
+      required: [key, type, value, source, description, secret, tenantOverridable, hotReloadable]
+      properties:
+        key: { type: string }
+        type: { enum: [string, bool, int, duration, list, map, json] }
+        value: { description: "Effective value; the string [redacted] for secrets" }
+        default: {}
+        source: { enum: [default, file, env, flag, tenant] }
+        origin: { type: string, description: Environment variable, flag or file that supplied the value }
+        description: { type: string }
+        secret: { type: boolean }
+        tenantOverridable: { type: boolean }
+        hotReloadable: { type: boolean }
+        env: { type: string }
+        flag: { type: string }
+    ConfigList:
+      type: object
+      required: [items]
+      properties: { items: { type: array, items: { $ref: "#/components/schemas/ConfigEntry" } } }
+    ConfigPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        set: { type: object, additionalProperties: true, description: "Key to new value; only tenantOverridable keys" }
+        unset: { type: array, items: { type: string }, description: Keys whose tenant override is removed }
+    ConfigChange:
+      type: object
+      required: [key, source]
+      properties: { key: { type: string }, before: {}, after: {}, source: { enum: [default, file, env, flag, tenant] } }
+    ConfigPatchResult:
+      type: object
+      required: [dryRun, changes]
+      properties: { dryRun: { type: boolean }, changes: { type: array, items: { $ref: "#/components/schemas/ConfigChange" } } }
+    FlagRule:
+      type: object
+      required: [serve]
+      additionalProperties: false
+      properties:
+        description: { type: string }
+        tenants: { type: array, items: { type: string }, maxItems: 200 }
+        roles: { type: array, items: { type: string }, maxItems: 200 }
+        users: { type: array, items: { type: string }, maxItems: 200 }
+        percent: { type: number, minimum: 0, maximum: 100, description: Stable percentage rollout of the matching subjects }
+        by: { enum: [user, tenant], default: user }
+        serve: { type: string, description: Variant served on match }
+    FlagDefinition:
+      type: object
+      required: [kind]
+      additionalProperties: false
+      properties:
+        description: { type: string }
+        kind: { enum: [boolean, variant] }
+        variants: { type: array, items: { type: string }, description: Variant flags only (at least two) }
+        default: { type: string, description: "Variant served when no rule matches; on or off for boolean flags (default off)" }
+        kill: { type: boolean, description: Kill switch, serves killVariant to everyone }
+        killVariant: { type: string }
+        rules: { type: array, maxItems: 50, items: { $ref: "#/components/schemas/FlagRule" } }
+    FlagInfo:
+      type: object
+      required: [key, source, definition]
+      properties:
+        key: { type: string }
+        source: { enum: [tenant, global, code] }
+        definition: { type: object, description: "The definition in force: the FlagDefinition fields plus key" }
+    FlagList:
+      type: object
+      required: [items]
+      properties: { items: { type: array, items: { $ref: "#/components/schemas/FlagInfo" } } }
+    FlagEvaluation:
+      type: object
+      required: [flags]
+      properties:
+        flags:
+          type: object
+          additionalProperties:
+            type: object
+            required: [enabled, variant, reason]
+            properties: { enabled: { type: boolean }, variant: { type: string }, reason: { type: string } }

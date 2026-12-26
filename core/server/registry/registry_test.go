@@ -240,7 +240,7 @@ func TestOversizeIndexAndBadIndexRejected(t *testing.T) {
 		"dup ids":       `{"schema":1,"serial":1,"extensions":[{"id":"a","versions":[]},{"id":"a","versions":[]}]}`,
 		"slash in id":   `{"schema":1,"serial":1,"extensions":[{"id":"a/b","versions":[]}]}`,
 		"no hash":       `{"schema":1,"serial":1,"extensions":[{"id":"a","versions":[{"version":"1.0.0"}]}]}`,
-		"huge size":     `{"schema":1,"serial":1,"extensions":[{"id":"a","versions":[{"version":"1.0.0","size":999999999999,"sha256":"` + strings.Repeat("a", 64) + `"}]}]}`,
+		"huge size":     `{"schema":1,"serial":1,"extensions":[{"id":"a","versions":[{"version":"1.0.0","size":99999999999,"sha256":"` + strings.Repeat("a", 64) + `"}]}]}`,
 		"traversal ver": `{"schema":1,"serial":1,"extensions":[{"id":"a","versions":[{"version":"..","size":5,"sha256":"` + strings.Repeat("a", 64) + `"}]}]}`,
 	} {
 		d := t.TempDir()

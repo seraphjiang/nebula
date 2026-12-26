@@ -122,7 +122,7 @@ Design (verified 2026-12-26): public URL is behind an AWS ALB with OIDC auth (un
 - [~] X6 Telemetry mode (OTLP traces, tenant attribute, no PII): groundwork merged (--telemetry); todo spans in handlers/store, metrics, profiling endpoints, shell-side tracing
 
 ## Needs user (non-blocking, defaults in use)
-- ALB ARN for `--alb-signer` (EC2 console > Load Balancers > the one serving nebula.example.com). Until set, the hosted site trusts the identity header as is.
+- ALB ARN for `--alb-signer` (EC2 console > Load Balancers > the one serving the public host; real values are in the maintainer's private hosting notes). Until set, the hosted site trusts the identity header as is.
 - Optionally install `deploy/nebula.service` (Nebula currently runs as a background process of the Claude session and stops when it ends).
 - Name "Nebula": trademark / collision check. Default: keep.
 - WASM guest language: the host ABI is language-neutral. Default: document TinyGo and Rust templates.

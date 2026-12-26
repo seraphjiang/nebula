@@ -1,0 +1,114 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"io"
+	"log/slog"
+	"net"
+	"os"
+	"path/filepath"
+
+	"nebula.dev/nebula/core/server/config"
+	"nebula.dev/nebula/core/server/flags"
+	"nebula.dev/nebula/core/server/httpapi"
+)
+
+// Settings of `nebula serve`. Everything environment specific is a key here, never a literal in code.
+// Flag names, environment variables and defaults are the long standing ones; nothing changed when they moved
+// into the registry.
+func init() {
+	config.Default.Register(
+		config.Key{Name: "config.file", Type: config.String, Flag: "config", Env: "NEBULA_CONFIG", Bootstrap: true,
+			Description: "Path of the YAML or JSON config file. Read before the file itself, so it can only be set by flag or environment."},
+		config.Key{Name: "server.home", Type: config.String, Flag: "home", Env: "NEBULA_HOME", DefaultDoc: "<HOME>/.nebula",
+			DefaultFunc: func() any { return filepath.Join(os.Getenv("HOME"), ".nebula") },
+			Description: "Data directory."},
+		config.Key{Name: "server.addr", Type: config.String, Flag: "addr", Env: "NEBULA_ADDR", Default: "127.0.0.1:8210",
+			Description: "Listen address (host:port).", Validate: validateAddr},
+		config.Key{Name: "server.extensions_dir", Type: config.String, Flag: "extensions", DefaultDoc: "<server.home>/extensions",
+			Description: "Local extension registry directory."},
+		config.Key{Name: "server.base_path", Type: config.String, Flag: "base-path", Env: "NEBULA_BASE_PATH",
+			Description: "URL prefix the app is served under when a proxy mounts it below the root, for example /nebula."},
+		config.Key{Name: "server.dev", Type: config.Bool, Flag: "dev",
+			Description: "Development mode: static dev tokens, unsigned extensions allowed; loopback only."},
+		config.Key{Name: "auth.tokens_file", Type: config.String, Flag: "tokens-file", Env: "NEBULA_TOKENS_FILE",
+			Description: "JSON file of bearer token to principal (mode 0600)."},
+		config.Key{Name: "auth.proxy_secret_file", Type: config.String, Flag: "proxy-secret-file", Env: "NEBULA_PROXY_SECRET_FILE",
+			Description: "Enable trusted-proxy auth with the shared secret in this file (mode 0600)."},
+		config.Key{Name: "auth.proxy_tenant", Type: config.String, Flag: "proxy-tenant", Env: "NEBULA_PROXY_TENANT", Default: "demo",
+			Description: "Tenant id for users authenticated by the trusted proxy."},
+		config.Key{Name: "auth.admins", Type: config.List, Flag: "admins", Env: "NEBULA_ADMINS",
+			Description: "Comma-separated identities that are admins in proxy-auth mode (empty: everyone)."},
+		config.Key{Name: "auth.alb_signer", Type: config.String, Flag: "alb-signer", Env: "NEBULA_ALB_SIGNER",
+			Description: "ARN of the load balancer to pin; requires its signed x-amzn-oidc-data token on every proxied request."},
+		config.Key{Name: "store.db", Type: config.String, Flag: "db", Env: "NEBULA_DB",
+			Description: "SQLite database file; empty keeps everything in memory (lost on restart)."},
+		config.Key{Name: "extensions.allow_unsigned", Type: config.Bool, Flag: "allow-unsigned",
+			Description: "Allow installing unsigned extensions without per-request consent."},
+		config.Key{Name: "log.level", Type: config.String, Default: "info", Env: "NEBULA_LOG_LEVEL", Flag: "log-level", Hot: true,
+			Enum: []string{"debug", "info", "warn", "error"}, Description: "Log verbosity. Changes apply on reload."},
+	)
+
+	RegisterServeModule(ServeModule{Name: "config", Flags: func(*flag.FlagSet) func(env ServeEnv) (httpapi.Module, io.Closer, error) {
+		return func(env ServeEnv) (httpapi.Module, io.Closer, error) {
+			cfg := env.Config
+			if cfg == nil {
+				return httpapi.Module{}, nil, errors.New("config module: ServeEnv.Config is not set")
+			}
+			aud := logConfigAuditor{env.Log}
+			ts, err := config.OpenTenantStore(env.DBDir)
+			if err != nil {
+				return httpapi.Module{}, nil, err
+			}
+			cfg.AttachTenantStore(ts)
+			cfg.SetAuditor(aud)
+			fl, err := flags.Open(env.DBDir, cfg, aud)
+			if err != nil {
+				ts.Close()
+				return httpapi.Module{}, nil, err
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			cfg.AutoReload(ctx, env.Log, 0) // SIGHUP and config file changes
+			mod := cfg.Module()
+			mod.Name = "config+flags"
+			for id, h := range fl.Module().Handlers {
+				mod.Handlers[id] = h
+			}
+			env.Log.Info("config ready", "file", cfg.FilePath())
+			return mod, closers{voidCloser(cancel), fl, ts}, nil
+		}
+	}})
+}
+
+type voidCloser func()
+
+func (f voidCloser) Close() error { f(); return nil }
+
+func validateAddr(v any) error {
+	s, _ := v.(string)
+	if s == "" {
+		return errors.New("must not be empty")
+	}
+	if _, _, err := net.SplitHostPort(s); err != nil {
+		return errors.New("must be host:port, for example 127.0.0.1:8210")
+	}
+	return nil
+}
+
+func parseLevel(s string) slog.Level {
+	var l slog.Level
+	if err := l.UnmarshalText([]byte(s)); err != nil {
+		return slog.LevelInfo
+	}
+	return l
+}
+
+// logConfigAuditor writes configuration and flag changes to the structured log until the audit module takes over.
+type logConfigAuditor struct{ log *slog.Logger }
+
+func (a logConfigAuditor) Record(_ context.Context, e config.AuditEvent) {
+	a.log.Info("audit", "action", e.Action, "tenant", e.Tenant, "user", e.User, "target", e.Target,
+		"before", e.Before, "after", e.After, "outcome", e.Outcome)
+}

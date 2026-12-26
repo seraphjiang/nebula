@@ -10,7 +10,9 @@ import (
 // Every handler answers 501 so these tests do not depend on the real service.
 func stubDatasources(except ...string) Module {
 	h := map[string]Handler{}
-	for _, id := range []string{"listDatasources", "createDatasource", "getDatasource", "deleteDatasource", "testDatasource", "getDatasourceType", "queryDatasource"} {
+	for _, id := range []string{"listDatasources", "createDatasource", "getDatasource", "deleteDatasource", "testDatasource", "getDatasourceType", "queryDatasource",
+		// config and flags modules (core/server/config and core/server/flags import this package)
+		"listConfig", "patchConfig", "listFlags", "evaluateFlags", "upsertFlag", "deleteFlag"} {
 		skip := false
 		for _, e := range except {
 			skip = skip || e == id
