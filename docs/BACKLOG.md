@@ -171,3 +171,9 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 - [ ] M8.10 Dashboards integration: panels save query+language+datasource+viz, variables; e2e on the dev data stack
 - [ ] M8.11 Agent/MCP: query tools per language, schema discovery, explain results
 - [ ] M8.12 CI: integration tests against the dev stack (service containers), publish results
+
+## M2f Layout: collapsible nav and split panes (user request 2026-12-26)
+- [ ] M2f.1 Navigation bar hide/expand (icon-only rail or fully hidden), keyboard shortcut, state persisted per user, registered as commands (`layout.nav.toggle`)
+- [ ] M2f.2 Main page left/right split: resizable divider (mouse, touch, keyboard), min/max sizes, double-click reset, each pane hide/expand, sizes persisted per user and per view, commands (`layout.pane.toggle|resize`), ARIA separator semantics
+- [ ] M2f.3 @nebula/ui `SplitPane` component usable by extensions (Explorer: query left, results right; Trace: list and detail), theme tokens only, responsive collapse on narrow screens
+- [ ] M2f.4 Tests: e2e drag/keyboard resize, persistence, automation via commands, a11y; start after M2e merges (same shell files)

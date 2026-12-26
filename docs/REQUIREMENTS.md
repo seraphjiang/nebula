@@ -103,3 +103,9 @@ Interpretation: (1) look and feel (themes, layout density, components' appearanc
 > we need to support explorer, trace and metric, you could create local opensearch domain, prometheus, clickhosue and any other database storage to help to provide data to frontend. we need to support store credential to connect, so need to add key to encryt credetnial in storage. build all multiple datasource experience. . we need to support visualziation with ppl and promt ql support. these ideally each datasource type should be an new extensio, the interface should be part of core nebula.
 
 Interpretation: a local dev data stack (OpenSearch, Prometheus, ClickHouse, plus others as useful) seeded with logs, traces and metrics; credentials stored encrypted with a managed key (envelope encryption, rotation); the core defines the datasource-type and query-language interfaces; each datasource type and each experience (Explorer for logs, Trace, Metrics) ships as an extension; PPL and PromQL (and SQL) query support with visualization.
+
+## Layout request (2026-12-26, verbatim)
+
+> negivate bar, could hide/expend. for the main page. it support left/right split, each session could be hide/expend and resize.
+
+Interpretation: the navigation bar can be hidden and expanded; the main page supports a left/right split, and each pane (section) can be hidden, expanded and resized. Like all UI actions these are commands (see M2e), persisted per user, keyboard accessible, themable.
