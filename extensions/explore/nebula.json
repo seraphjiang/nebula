@@ -1,0 +1,13 @@
+{
+  "id": "nebula.explore",
+  "name": "Explore",
+  "version": "0.1.0",
+  "description": "Run a query against any datasource, see a table and a time series chart, and save queries.",
+  "engines": { "nebula": "^0.1.0", "sdk": "^0.1.0" },
+  "web": { "entry": "web/index.js", "styles": ["web/index.css"], "isolation": "shadow" },
+  "contributes": {
+    "nav": [{ "id": "explore", "title": "Explore", "route": "/explore", "icon": "compass" }],
+    "agentContext": ["explore"]
+  },
+  "permissions": ["datasource:*", "kv"]
+}

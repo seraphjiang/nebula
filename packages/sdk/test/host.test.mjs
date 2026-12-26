@@ -74,3 +74,111 @@ test("matchRoute", () => {
   assert.equal(H.matchRoute("/s", "/t"), null);
   assert.deepEqual(H.matchRoute("/", "/"), {});
 });
+
+// ---- ctx.data, ctx.storage, frame helpers ----
+const ok = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
+const recorder = (routes) => {
+  const calls = [];
+  const fetchImpl = async (url, init = {}) => {
+    calls.push({ url, method: init.method ?? "GET", body: init.body && JSON.parse(init.body), headers: new Headers(init.headers) });
+    for (const [re, fn] of routes) if (re.test((init.method ?? "GET") + " " + url)) return fn(url, init);
+    return ok({ code: "not_found", message: "nope" }, 404);
+  };
+  return { calls, fetchImpl };
+};
+
+test("ctx.data lists datasources (all pages, filtered by granted type) and queries with a resolved time range", async () => {
+  const r = recorder([
+    [/GET \/base\/v1\/datasources\?/, (u) => u.includes("cursor=c2")
+      ? ok({ items: [{ id: "p1", name: "P", type: "prometheus" }] })
+      : ok({ items: [{ id: "s1", name: "S", type: "static" }], nextCursor: "c2" })],
+    [/POST \/base\/v1\/datasources\/s1\/query/, () => ok({ frames: [{ fields: [], values: [] }], warnings: ["w"] })],
+    [/GET \/base\/v1\/datasources\/s1$/, () => ok({ id: "s1", name: "S", type: "static" })],
+  ]);
+  const { hc } = mk({ grantedPermissions: ["datasource:static"], fetchImpl: r.fetchImpl });
+  const list = await hc.ctx.data.listDatasources();
+  assert.deepEqual(list.map((x) => x.id), ["s1"], "prometheus is not granted");
+  const res = await hc.ctx.data.query("s1", { query: { mode: "echo" }, timeRange: { from: "now-15m", to: "now" }, maxRows: 10 });
+  assert.deepEqual(res.warnings, ["w"]);
+  const q = r.calls.find((c) => c.method === "POST");
+  assert.deepEqual(q.body.query, { mode: "echo" });
+  assert.equal(q.body.maxRows, 10);
+  assert.match(q.body.timeRange.from, /^\d{4}-\d\d-\d\dT.*Z$/, "relative time must be resolved to RFC 3339");
+  assert.ok(Date.parse(q.body.timeRange.to) - Date.parse(q.body.timeRange.from) === 15 * 60000);
+  assert.equal(q.headers.get("authorization"), "Bearer x");
+});
+
+test("ctx.data without the permission rejects and never calls the API", async () => {
+  const r = recorder([]);
+  const { hc } = mk({ grantedPermissions: [], fetchImpl: r.fetchImpl });
+  await assert.rejects(hc.ctx.data.listDatasources(), /needs a "datasource/);
+  const { hc: h2 } = mk({ grantedPermissions: ["datasource:prometheus"], fetchImpl: recorder([[/GET \/base\/v1\/datasources\/s1$/, () => ok({ id: "s1", type: "static" })]]).fetchImpl });
+  await assert.rejects(h2.ctx.data.query("s1", { query: {} }), /datasource:static/);
+  assert.equal(r.calls.length, 0);
+});
+
+test("ctx.data surfaces API errors with status and code", async () => {
+  const r = recorder([[/GET \/base\/v1\/datasources\/x$/, () => ok({ id: "x", type: "static" })], [/POST/, () => ok({ code: "validation_failed", message: "bad query", hint: "fix it" }, 422)]]);
+  const { hc } = mk({ grantedPermissions: ["datasource:*"], fetchImpl: r.fetchImpl });
+  await assert.rejects(hc.ctx.data.query("x", { query: 1 }), (e) => e.status === 422 && e.code === "validation_failed" && e.hint === "fix it" && e.message === "bad query");
+});
+
+test("ctx.storage get/set/delete/list use this extension's namespace and need kv", async () => {
+  const mem = new Map();
+  const fetchImpl = async (url, init = {}) => {
+    const m = /\/v1\/ext-storage\/([^/]+)\/(user|tenant)(?:\/([^?]+))?(?:\?(.*))?/.exec(url);
+    const method = init.method ?? "GET";
+    if (!m) return ok({}, 404);
+    const [, ext, scope, rawKey, qs] = m;
+    const key = rawKey && decodeURIComponent(rawKey);
+    if (method === "PUT") { mem.set(`${ext}/${scope}/${key}`, JSON.parse(init.body).value); return ok({ key }); }
+    if (method === "DELETE") { mem.delete(`${ext}/${scope}/${key}`); return ok(null, 204); }
+    if (key) return mem.has(`${ext}/${scope}/${key}`) ? ok({ key, value: mem.get(`${ext}/${scope}/${key}`), updatedAt: "t" }) : ok({ code: "not_found", message: "no" }, 404);
+    const prefix = new URLSearchParams(qs).get("prefix") ?? "";
+    return ok({ items: [...mem].filter(([k]) => k.startsWith(`${ext}/${scope}/${prefix}`)).map(([k, v]) => ({ key: k.split("/").slice(2).join("/"), value: v, updatedAt: "t" })) });
+  };
+  const { hc } = mk({ grantedPermissions: ["kv", "kv:read:c.d"], fetchImpl });
+  const s = hc.ctx.storage;
+  assert.equal(await s.get("user", "a:1"), undefined);
+  await s.set("user", "a:1", { n: 1 });
+  await s.set("user", "b:1", 2);
+  assert.deepEqual(await s.get("user", "a:1"), { n: 1 });
+  assert.deepEqual((await s.list("user", "a:")).map((e) => e.key), ["a:1"]);
+  await s.delete("user", "a:1");
+  assert.equal(await s.get("user", "a:1"), undefined);
+  // another extension's data: only with kv:read:<id>, and only reading
+  mem.set("c.d/user/z", "zz");
+  assert.deepEqual((await s.listFrom("c.d", "user")).map((e) => e.value), ["zz"]);
+  await assert.rejects(s.listFrom("e.f", "user"), /kv:read:e\.f/);
+  const { hc: nokv } = mk({ grantedPermissions: [], fetchImpl });
+  await assert.rejects(nokv.ctx.storage.get("user", "k"), /"kv"/);
+  await assert.rejects(nokv.ctx.storage.set("user", "k", 1), /"kv"/);
+});
+
+test("api.fetch cannot reach another extension's storage", async () => {
+  const { hc } = mk();
+  assert.throws(() => hc.ctx.api.fetch("/v1/ext-storage/x.y/user/k"), /another extension/);
+  assert.throws(() => hc.ctx.api.fetch("/v1/ext-storage/x.y/user"), /another extension/);
+  const r = await hc.ctx.api.fetch("/v1/ext-storage/a.b/user/k");
+  assert.equal(r.url, "/base/v1/ext-storage/a.b/user/k");
+});
+
+test("frame helpers: series, objects, times", async () => {
+  const out = join(mkdtempSync(join(tmpdir(), "sdk-frames-")), "f.mjs");
+  await build({ entryPoints: [resolve(here, "../src/frames.ts")], outfile: out, bundle: true, format: "esm", logLevel: "silent" });
+  const F = await import(pathToFileURL(out).href);
+  const frame = { name: "s", fields: [{ name: "time", type: "time" }, { name: "value", type: "number", labels: { series: "demo" } }, { name: "bad", type: "number" }],
+    values: [["2026-01-01T00:00:00Z", "2026-01-01T00:01:00Z", "nonsense"], [1, "2", 3], [null, 5, 6]] };
+  const [a, b] = F.toSeries(frame);
+  assert.equal(a.name, 'value{series="demo"}');
+  assert.deepEqual(a.points.map((p) => p.v), [1, 2], "unparseable time dropped, numeric string coerced");
+  assert.deepEqual(b.points.map((p) => p.v), [5]);
+  assert.equal(F.frameLength(frame), 3);
+  assert.deepEqual(F.frameToObjects(frame, 1), [{ time: "2026-01-01T00:00:00Z", value: 1, bad: null }]);
+  assert.equal(F.isTimeSeries({ fields: [{ name: "t", type: "string" }], values: [["x"]] }), false);
+  assert.equal(F.toEpochMs(1700000000), 1700000000000);
+  assert.equal(F.resolveTime("now-1h", 10_000_000), 10_000_000 - 3_600_000);
+  assert.throws(() => F.resolveTime("yesterday"), /invalid time/);
+  assert.throws(() => F.resolveRange({ from: "now", to: "now-1h" }), /after/);
+  assert.deepEqual(F.uniqueNames([{ name: "a" }, { name: "a" }]), ["a", "a_2"]);
+});

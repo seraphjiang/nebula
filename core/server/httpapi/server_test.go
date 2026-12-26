@@ -64,7 +64,7 @@ func newEnv(t *testing.T, base string) *env {
 		"auto-a":  pr("A", "bot", "admin", ApproveAuto),
 		"ro-a":    pr("A", "ro", "read"),
 	}
-	srv, err := New(Config{Version: "test", BasePath: base, Auth: []Authenticator{auth}, Modules: []Module{stubDatasources()}}, sp, svc, cat)
+	srv, err := New(Config{Version: "test", AllowUnhandled: true, BasePath: base, Auth: []Authenticator{auth}, Modules: []Module{stubDatasources()}}, sp, svc, cat)
 	if err != nil {
 		t.Fatal(err)
 	}

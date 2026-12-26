@@ -1,0 +1,8 @@
+{
+  "extends": "../../tsconfig.ext.json",
+  "include": [
+    "web/src",
+    "../_shared/src",
+    "../../packages/ui/src/env.d.ts"
+  ]
+}

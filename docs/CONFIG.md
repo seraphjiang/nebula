@@ -42,6 +42,8 @@ log:
 | `auth.tokens_file` | string | `(empty)` | `NEBULA_TOKENS_FILE` | `--tokens-file` |  | JSON file of bearer token to principal (mode 0600). |
 | `config.file` | string | `(empty)` | `NEBULA_CONFIG` | `--config` | bootstrap | Path of the YAML or JSON config file. Read before the file itself, so it can only be set by flag or environment. |
 | `extensions.allow_unsigned` | bool | `false` |  | `--allow-unsigned` |  | Allow installing unsigned extensions without per-request consent. |
+| `extstorage.max_keys` | int | `2000` | `NEBULA_EXTSTORAGE_MAX_KEYS` |  | hot | Most keys one extension may keep per owner (per user, or per tenant for the shared scope). |
+| `extstorage.max_value_bytes` | int | `262144` | `NEBULA_EXTSTORAGE_MAX_VALUE_BYTES` |  | hot | Largest JSON value one extension storage key may hold, in bytes. |
 | `flags.defaults` | map | `(empty)` | `NEBULA_FLAGS_DEFAULTS` |  | hot | Overrides the default variant of flags declared in code, as key=variant pairs (for boolean flags on or off). |
 | `flags.enabled` | bool | `true` | `NEBULA_FLAGS_ENABLED` |  | hot | Master switch. When false every flag serves its default and rules are ignored. |
 | `flags.global` | json | `[]` | `NEBULA_FLAGS_GLOBAL` |  | hot | Platform flag definitions: a JSON list of flag objects (key, kind, variants, default, kill, rules). The only place rules can target other tenants. |

@@ -690,6 +690,56 @@ paths:
       responses:
         "204": { description: Removed }
         default: { $ref: "#/components/responses/Error" }
+  # >>> paths:M7 (extension storage for ctx.storage)
+  /v1/ext-storage/{extId}/{scope}:
+    parameters:
+      - { name: extId, in: path, required: true, schema: { type: string, pattern: "^[a-z0-9]+(\\.[a-z0-9-]+)+$" } }
+      - { name: scope, in: path, required: true, schema: { enum: [user, tenant] } }
+    get:
+      operationId: extStorageList
+      x-nebula-scope: read
+      tags: [extensions]
+      summary: List keys (with values) an extension stored for the caller (scope user) or the tenant (scope tenant)
+      parameters:
+        - { name: prefix, in: query, schema: { type: string, maxLength: 128 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 1000, default: 200 } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/ExtStorageItem" } } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/ext-storage/{extId}/{scope}/{key}:
+    parameters:
+      - { name: extId, in: path, required: true, schema: { type: string, pattern: "^[a-z0-9]+(\\.[a-z0-9-]+)+$" } }
+      - { name: scope, in: path, required: true, schema: { enum: [user, tenant] } }
+      - { name: key, in: path, required: true, schema: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" } }
+    get:
+      operationId: extStorageGet
+      x-nebula-scope: read
+      tags: [extensions]
+      summary: Read one stored document
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ExtStorageItem" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      operationId: extStoragePut
+      x-nebula-scope: write
+      tags: [extensions]
+      summary: Create or replace a stored document. Scope tenant needs the admin role.
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [value], properties: { value: { description: Any JSON document } } } } }
+      responses:
+        "200": { description: Stored (or validated, with dryRun), content: { application/json: { schema: { $ref: "#/components/schemas/ExtStorageItem" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: extStorageDelete
+      x-nebula-scope: write
+      tags: [extensions]
+      summary: Delete a stored document (idempotent)
+      parameters: [ { $ref: "#/components/parameters/DryRun" } ]
+      responses:
+        "204": { description: Deleted }
+        default: { $ref: "#/components/responses/Error" }
   /mcp:
     post:
       operationId: mcp
@@ -1137,3 +1187,11 @@ components:
             type: object
             required: [enabled, variant, reason]
             properties: { enabled: { type: boolean }, variant: { type: string }, reason: { type: string } }
+    # >>> schemas:M7
+    ExtStorageItem:
+      type: object
+      required: [key, value, updatedAt]
+      properties:
+        key: { type: string }
+        value: { description: Any JSON document }
+        updatedAt: { type: string, format: date-time }

@@ -1,0 +1,18 @@
+{
+  "id": "nebula.search",
+  "name": "Search",
+  "version": "0.1.0",
+  "description": "Ranked search over saved dashboards, saved queries and datasource metadata, with a structured action for the agent.",
+  "engines": { "nebula": "^0.1.0", "sdk": "^0.1.0" },
+  "web": { "entry": "web/index.js", "styles": ["web/index.css"], "isolation": "shadow" },
+  "contributes": {
+    "nav": [{ "id": "search", "title": "Search", "route": "/search", "icon": "search" }],
+    "agentActions": [{
+      "name": "search",
+      "description": "Full-text search over saved dashboards, saved queries and datasources. Returns ranked results with ids, kinds, UI routes and snippets.",
+      "inputSchema": { "type": "object", "required": ["text"], "properties": { "text": { "type": "string" }, "kinds": { "type": "array", "items": { "enum": ["dashboard", "query", "datasource"] } }, "limit": { "type": "integer", "minimum": 1, "maximum": 50 } } }
+    }],
+    "agentContext": ["search"]
+  },
+  "permissions": ["datasource:*", "kv:read:nebula.explore", "kv:read:nebula.dashboards", "agent:invoke"]
+}

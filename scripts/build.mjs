@@ -49,8 +49,17 @@ export async function buildExt(dir, rootDir = root) {
   const d = resolve(rootDir, dir);
   const entry = join(d, "web/src/index.ts");
   if (!existsSync(entry)) throw new Error(`${dir}/web/src/index.ts does not exist`);
-  await build({ ...common, entryPoints: [entry], outfile: join(d, "web/index.js"), external: ["@nebula/sdk", "@nebula/ui"] });
-  return sizes(join(d, "web")).filter((s) => s.file === "index.js");
+  // The runtime import map only supplies @nebula/sdk. @nebula/ui and preact are bundled into the extension that
+  // imports them (esbuild tree-shakes what it does not use), so each extension is self contained.
+  await build({
+    ...common, entryPoints: [entry], outfile: join(d, "web/index.js"), external: ["@nebula/sdk"],
+    jsx: "automatic", jsxImportSource: "preact", loader: { ".css": "text" },
+    alias: { "@nebula/ui": join(rootDir, "packages/ui/src/index.ts") },
+  });
+  // Own stylesheet: web/src/style.css (if present) -> web/index.css after the shared chart and form styles.
+  const own = join(d, "web/src/style.css");
+  if (existsSync(own)) writeFileSync(join(d, "web/index.css"), readFileSync(join(rootDir, "extensions/_shared/viz.css"), "utf8") + "\n" + readFileSync(own, "utf8"));
+  return sizes(join(d, "web")).filter((s) => s.file === "index.js" || (existsSync(own) && s.file === "index.css"));
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

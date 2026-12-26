@@ -155,7 +155,7 @@ func newEnv(t *testing.T, cfg func(*datasource.Config)) *env {
 		"admin-b":  pr("B", "adm", nil, "admin"),
 		"tok-none": pr("A", "bot", []string{}, "read", "query"),
 	}
-	srv, err := httpapi.New(httpapi.Config{Version: "t", Auth: []httpapi.Authenticator{auth}, Logger: log, Modules: []httpapi.Module{svc.Module(), otherAreasStub()}},
+	srv, err := httpapi.New(httpapi.Config{Version: "t", AllowUnhandled: true, Auth: []httpapi.Authenticator{auth}, Logger: log, Modules: []httpapi.Module{svc.Module(), otherAreasStub()}},
 		sp, extensions.New(store.NewMemory(), cat, extensions.Config{}), cat)
 	if err != nil {
 		t.Fatal(err)

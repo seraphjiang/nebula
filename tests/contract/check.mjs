@@ -40,6 +40,8 @@ if (validate) {
   ];
   for (const [n, m] of bad) check(`rejects manifest: ${n}`, !validate(m));
   check("accepts events:<topic> permission (used by SDK EventsApi)", validate({ id: "a.b", version: "1.0.0", engines: { nebula: "^0.1.0" }, permissions: ["events:nebula.search.opened"] }), JSON.stringify(validate.errors));
+  check("accepts datasource:* and kv:read:<extension id> permissions (sample extensions)", validate({ id: "a.b", version: "1.0.0", engines: { nebula: "^0.1.0" }, permissions: ["datasource:*", "kv", "kv:read:nebula.explore"] }), JSON.stringify(validate.errors));
+  check("rejects kv:read without an extension id and datasource:*x", !validate({ id: "a.b", version: "1.0.0", engines: { nebula: "^0.1.0" }, permissions: ["kv:read:"] }) && !validate({ id: "a.b", version: "1.0.0", engines: { nebula: "^0.1.0" }, permissions: ["datasource:*x"] }));
   check("accepts manifest with agent and mcp contributions", validate({
     id: "a.b", version: "1.0.0", engines: { nebula: "^0.1.0" }, permissions: ["datasource:prometheus", "http:api.example.com"],
     contributes: {
