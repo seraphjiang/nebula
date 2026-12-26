@@ -186,5 +186,22 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 - [ ] M2g.5 Tests: maximize/restore e2e, extension-contributed tool runs end to end with a scripted model, isolation (an extension cannot read other extensions' context), docs/AGENT-EXPERIENCE.md
 
 ## X11 Reference review (user request 2026-12-26)
-- [ ] X11.1 docs/REFERENCES.md: feature matrix vs OpenSearch Dashboards, extension/sandbox model vs VS Code, plugin and extension-point model vs Grafana (+ Backstage, Kibana, Perses, Jaeger UI, Superset); what we adopt, skip, and why; gap list
+- [x] X11.1 docs/REFERENCES.md: feature matrix vs OpenSearch Dashboards, extension/sandbox model vs VS Code, plugin and extension-point model vs Grafana (+ Backstage, Kibana, Perses, Jaeger UI, Superset); what we adopt, skip, and why; gap list
 - [ ] X11.2 Turn accepted gaps into backlog tasks (owner: coordinator); reviewer checks designs against REFERENCES.md
+
+## X11.2 Gaps from docs/REFERENCES.md (proposed G1-G15, accepted by coordinator 2026-12-26; acceptance criteria are in the doc)
+- [ ] G1 (P0) Frame contract and transform pipeline (typed table/timeseries/trace frames); extends M8.4, M8.9
+- [ ] G2 (P0) Query-language extension interface (`queryLanguages` contribution: parse/validate/suggest/execute, no grammar in core); extends M8.4
+- [ ] G3 (P0) Real iframe isolation with postMessage bridge as default for third-party extensions
+- [ ] G4 (P0) Extension points for links and components (`contributes.links|components`, named versioned points)
+- [ ] G5 (P1) Activation events (onRoute/onCommand/onDatasourceType) and deactivate contract
+- [ ] G6 (P1) Context keys and `when` expressions shared by commands, menus, views, `page.describe()` (ties to M2e)
+- [ ] G7 (P1) Provisioning: declarative datasources/dashboards/correlations from files, secretRef, dry-run, idempotent
+- [ ] G8 (P1) Correlations: trace/log/metric links across datasources
+- [ ] G9 (P1) Typed settings with tenant/user/datasource scopes and generated settings UI
+- [ ] G10 (P1) Shared typed object store with export/import (not the saved-object model)
+- [ ] G11 (P1) Dashboard format decision (incl. Perses) and variables; resolves M7.3 import question
+- [ ] G12 (P2) Alerting extension
+- [ ] G13 (P2) Entity catalog and application view
+- [ ] G14 (P2) Notebooks, CSV and scheduled report export
+- [ ] G15 (P2) API stability tiers, extension packs, CI running previous SDK major's samples
