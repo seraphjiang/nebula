@@ -907,6 +907,7 @@ components:
           properties:
             theme: { type: string, description: Name of the theme the shell loads by default }
             automation: { type: object, required: [enabled], properties: { enabled: { type: boolean, description: Whether window.nebula.commands and window.nebula.page are active }, autoConfirm: { type: boolean, description: "Test mode only: scripted commands may pre-approve destructive actions with confirm: true" } } }
+            devtools: { type: object, required: [enabled], properties: { enabled: { type: boolean, description: "Config ui.devtools.enabled: the shell publishes window.nebula.diagnostics (recent API calls, extension load timings) to administrators" } } }
     Extension:
       type: object
       required: [id, version, state, policy]

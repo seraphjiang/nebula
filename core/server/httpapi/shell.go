@@ -50,12 +50,11 @@ func (s *Server) serveShell(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("X-Frame-Options", "DENY")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("Cross-Origin-Opener-Policy", "same-origin")
 	w.Header().Set("Content-Security-Policy", shellCSP)
-	_, _ = w.Write(bytes.ReplaceAll(raw, []byte("__NEBULA_BASE__"), []byte(htmlAttrEscape(s.cfg.BasePath))))
+	serveAssetBytes(w, r, "index.html", bytes.ReplaceAll(raw, []byte("__NEBULA_BASE__"), []byte(htmlAttrEscape(s.cfg.BasePath))), s.cfg.ShellDir == "", true, true)
 }
 
 func htmlAttrEscape(s string) string {
@@ -70,12 +69,23 @@ func (s *Server) serveShellAsset(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, r, apierr.NotFound("no such shell asset", ""))
 		return
 	}
-	if fi, err := fs.Stat(files, name); err != nil || fi.IsDir() {
+	fi, err := fs.Stat(files, name)
+	if err != nil || fi.IsDir() {
 		s.writeErr(w, r, apierr.NotFound("no such shell asset", ""))
 		return
 	}
-	w.Header().Set("Cache-Control", "no-cache")
-	http.ServeFileFS(w, r, files, name)
+	if fi.Size() > compressMaxSize {
+		w.Header().Set("Cache-Control", "no-cache")
+		http.ServeFileFS(w, r, files, name)
+		return
+	}
+	data, err := fs.ReadFile(files, name)
+	if err != nil {
+		s.writeErr(w, r, apierr.NotFound("no such shell asset", ""))
+		return
+	}
+	// The development server (ShellDir) serves the freshly built files as they are: no encoder cost per rebuild.
+	serveAssetBytes(w, r, name, data, s.cfg.ShellDir == "", true, false)
 }
 
 // shellFallback serves the shell for browser navigations to client-side routes (e.g. /hello).

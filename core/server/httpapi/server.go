@@ -616,10 +616,21 @@ func (s *Server) serveExtAsset(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, r, apierr.NotFound("no such extension asset", ""))
 		return
 	}
-	if fi, err := os.Stat(real); err != nil || fi.IsDir() {
+	fi, err := os.Stat(real)
+	if err != nil || fi.IsDir() {
 		s.writeErr(w, r, apierr.NotFound("no such extension asset", ""))
 		return
 	}
-	w.Header().Set("Cache-Control", "no-cache")
-	http.ServeFile(w, r, real)
+	if fi.Size() > compressMaxSize {
+		w.Header().Set("Cache-Control", "no-cache")
+		http.ServeFile(w, r, real)
+		return
+	}
+	data, err := os.ReadFile(real)
+	if err != nil {
+		s.writeErr(w, r, apierr.NotFound("no such extension asset", ""))
+		return
+	}
+	// A version's files are revalidated (the same version can be republished in development); hashed chunks are immutable.
+	serveAssetBytes(w, r, rest, data, true, false, false)
 }

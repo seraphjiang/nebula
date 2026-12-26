@@ -111,3 +111,40 @@ func TestAutomationTenantCanOnlySwitchOffAndThemeIsPerTenant(t *testing.T) {
 		t.Error("a tenant override must never enable automation the platform keeps off")
 	}
 }
+
+// ui.devtools.enabled follows the rule of ui.automation.enabled: on by default in dev and test mode only, an explicit platform value wins,
+// and a tenant may only switch it off for itself.
+func TestDevtoolsEnabledTable(t *testing.T) {
+	ts, err := config.OpenTenantStore("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ts.Close()
+	n := 0
+	for _, plat := range []string{"unset", "false", "true"} {
+		for _, mode := range []string{"prod", "dev", "testmode"} {
+			for _, tn := range []string{"none", "false", "true"} {
+				n++
+				file, env := "", map[string]string{}
+				if plat != "unset" {
+					file = "ui:\n  devtools:\n    enabled: " + plat + "\n"
+				}
+				if mode == "testmode" {
+					env["NEBULA_TEST_MODE"] = "1"
+				}
+				cfg := loadEnv(t, file, env, ts)
+				tenantID := fmt.Sprintf("D%d", n)
+				if tn != "none" {
+					if _, err := cfg.PatchTenant(principalCtx(tenantID), config.Patch{Set: map[string]any{"ui.devtools.enabled": tn == "true"}}, false); err != nil {
+						t.Fatal(err)
+					}
+				}
+				platform := plat == "true" || (plat == "unset" && mode != "prod")
+				want := platform && tn != "false"
+				if got := devtoolsEnabled(cfg, principalCtx(tenantID), mode == "dev"); got != want {
+					t.Errorf("platform=%s mode=%s tenant=%s: got %v, want %v", plat, mode, tn, got, want)
+				}
+			}
+		}
+	}
+}
