@@ -34,7 +34,11 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build:shell
+      - run: npm run build:ext
+      - run: npm run ui:build
       - run: npx playwright-core install --with-deps chromium
+      - name: Sizes of the homepage, every bundle and the Go binary, plus browser metrics
+        run: node tests/perf/size-report.mjs --browser --json --no-check --out size-report.json
       - name: Measure (the publish job holds the baseline, so no comparison here)
         env:
           FULL: ${{ inputs.full && '--full' || '' }}
@@ -42,7 +46,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: perf-results
-          path: perf-results.json
+          path: |
+            perf-results.json
+            size-report.json
           retention-days: 90
 
   publish:
@@ -86,7 +92,7 @@ jobs:
         env:
           BRANCH: ${{ github.ref_name }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: node scripts/ci/site.mjs --out site --prev prev --perf perf-results.json --perf-compare compare.json --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --branch "$BRANCH" --run-url "$RUN_URL"
+        run: node scripts/ci/site.mjs --out site --prev prev --perf perf-results.json --size-history docs/perf/size-history.jsonl --size-report size-report.json --perf-compare compare.json --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --branch "$BRANCH" --run-url "$RUN_URL"
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site

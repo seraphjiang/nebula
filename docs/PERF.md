@@ -15,12 +15,15 @@ node tests/perf/compare.mjs --results perf-results.json [--baseline older.json]
 | Group | How | Metrics |
 |---|---|---|
 | Go benchmarks | `*_bench_test.go` next to the code: `spec.Parse`, `spec` input schemas, MCP `tools/list` round trip through the handler, `buildTools`, `GET /v1/extensions`, bearer token verify, trusted-proxy verify, vault AES-GCM seal+open, frame JSON encoding (10 and 1000 rows) | ns/op, B/op, allocs/op |
-| API load | `cmd/nebula-bench` builds (or takes `-bin`) the real binary, starts it on `127.0.0.1:0`, creates a static datasource, then N concurrent keep-alive clients hammer each endpoint for a fixed time: `healthz`, `listExtensions`, `queryStatic100Rows` (datasource query), `mcpToolsList`, `agentStream` | requests, rps, p50/p95/p99/max ms, error rate; server RSS start/peak/end, server CPU seconds, boot time |
+| API load | `cmd/nebula-bench` builds (or takes `-bin`) the real binary, starts it on `127.0.0.1:0`, creates a static datasource, then N concurrent keep-alive clients hammer each endpoint for a fixed time: `healthz`, `listExtensions`, `listDatasources`, `listDatasourceTypes`, `queryStatic100Rows` (native datasource query), `queryLangPromQLRange` and `queryLangPromQLInstant` (`POST /v1/query` through the language layer to a Prometheus datasource with a bearer secret, backed by an in-process fake HTTP server, so every call reads the credential from the vault), `analyzeQuery` (`POST /v1/query/analyze`), `mcpToolsList`, `agentStream` (SSE, built-in fake model) | requests, rps, p50/p95/p99/max ms, error rate; server RSS start/peak/end, server CPU seconds, boot time |
 | Shell | size of the embedded shell assets (gzip level 9) and boot time in headless Chromium (`tests/perf/shell-boot.mjs`: navigation start until `<html data-ready>`, fresh browser context per run, first run dropped) | gzip bytes, raw bytes, median/p95 boot ms |
 | Dev server | the real `core/dev` supervisor on a scratch copy of the repository (the checkout is never touched): cold start, edit a shell source until `reload-shell`, edit a Go constant until the restarted server is healthy | ms |
 
-`agentStream` is reported as skipped until the agent gateway (M2b) is wired: the driver probes
-`POST /v1/agent/sessions`, and when it answers 201 it automatically measures the SSE stream (read to EOF) as well.
+The server runs with the query cost guard lifted through a scratch config file (its defaults, 120 queries per token per
+minute and 8 concurrent, would turn the test into a rate-limit test; the guard has its own unit tests) and with
+`--agent-provider fake`. Connectors may reach the fake backend only through `NEBULA_CONNECTORS_ALLOWED_RANGES=127.0.0.1/32`.
+A static datasource has no query language, so `POST /v1/query` is measured against the Prometheus fake; the static
+connector is covered by `queryStatic100Rows`. Agent sessions rotate over a pool of 512 (a busy session answers 409).
 The boot-time and dev-rebuild parts report why they were skipped when node, Playwright's Chromium or `node_modules`
 is missing; budgets for them are not "required", so a skip never fails a run.
 
@@ -46,42 +49,96 @@ is missing; budgets for them are not "required", so a skip never fails a run.
   `perf-results` artifact for 90 days.
 
 ## Measured numbers (not CI-runner numbers)
-Machine: cloud VM, 16 vCPU (AMD EPYC), Linux, Go 1.27.5. The load driver and the server share the same 16 cores, so
+Machine: cloud VM, 16 vCPU (x86-64), Linux, Go 1.27.5. The load driver and the server share the same 16 cores, so
 throughput is a lower bound for the server alone. `--full` mode (32 clients x 8 s per endpoint, 3 benchmark
 repetitions, fastest kept). **A GitHub-hosted runner has fewer, slower, shared cores: expect roughly 3 to 10 times
 lower throughput and higher latency there. Use these numbers as a reference for this machine only; the published
-trend page shows the CI-runner numbers.**
+trend page shows the CI-runner numbers.** Run-to-run noise on this shared machine is 20 to 100% for the heavier
+endpoints (two consecutive runs gave 295 us and 627 us for the 1000-row frame encode), so read order of magnitude.
 
 | Go benchmark | Time/op | Bytes/op | Allocs/op |
 |---|---:|---:|---:|
-| `spec.Parse` (embedded OpenAPI) | 1.94 ms | 777,697 | 13,850 |
-| `spec` input schemas, all operations | 14.0 us | 22,096 | 163 |
-| MCP `tools/list` through the handler | 63.7 us | 18,635 | 242 |
-| `buildTools` | 20.3 us | 31,360 | 252 |
-| `GET /v1/extensions` through the handler | 7.9 us | 7,888 | 41 |
-| bearer token verify | 57 ns | 0 | 0 |
-| trusted-proxy verify | 135 ns | 32 | 2 |
-| vault seal + open (AES-256-GCM) | 2.4 us | 2,736 | 9 |
-| frame JSON encode, 10 rows | 4.2 us | 880 | 23 |
-| frame JSON encode, 1000 rows | 304 us | 51,668 | 2,003 |
+| `spec.Parse` (embedded OpenAPI) | 5.9 ms | 2,455,762 | 44,543 |
+| `spec` input schemas, all operations | 54 us | 77,376 | 572 |
+| MCP `tools/list` through the handler | 211 us | 43,385 | 573 |
+| `buildTools` | 77 us | 91,417 | 700 |
+| `GET /v1/extensions` through the handler | 9.1 us | 7,920 | 42 |
+| bearer token verify | 66 ns | 0 | 0 |
+| trusted-proxy verify | 165 ns | 32 | 2 |
+| vault seal + open (AES-256-GCM) | 1.8 us | 2,736 | 9 |
+| vault credential Get, data key cached | 25 us | 3,150 | 46 |
+| vault credential Get, cache off | 28 us | 4,499 | 51 |
+| vault credential Put (new data key, wrap, seal, store) | 63 us | 3,651 | 32 |
+| frame JSON encode, 10 rows | 4.3 us | 944 | 23 |
+| frame JSON encode, 1000 rows | 295 us | 51,742 | 2,004 |
+
+The vault Get is dominated by the SQLite read, not by key handling: with a local key provider the cache saves only about
+10% (25 vs 28 us). It matters with a KMS provider, where every uncached Get adds a network round trip. The OpenAPI document
+grew since the first measurement (spec parse 1.9 to 5.9 ms, 13,850 to 44,543 allocations), which is why those budgets were raised.
 
 | Endpoint (32 clients) | Requests/s | p50 ms | p95 ms | p99 ms | Errors |
 |---|---:|---:|---:|---:|---:|
-| `GET /healthz` | 72,114 | 0.32 | 1.08 | 1.85 | 0 |
-| `GET /v1/extensions` | 86,798 | 0.26 | 0.86 | 1.37 | 0 |
-| `POST /v1/datasources/{id}/query` (static, 100 rows) | 10,929 | 2.18 | 7.87 | 11.7 | 0 |
-| `POST /mcp` `tools/list` | 35,098 | 0.70 | 1.84 | 2.83 | 0 |
-| SSE agent stream | skipped: agent gateway not wired yet | | | | |
+| `GET /healthz` | 73,474 | 0.30 | 1.08 | 2.02 | 0 |
+| `GET /v1/extensions` | 63,456 | 0.34 | 1.25 | 2.53 | 0 |
+| `GET /v1/datasources` | 4,529 | 5.55 | 18.3 | 27.8 | 0 |
+| `GET /v1/datasource-types` | 4,691 | 4.76 | 19.9 | 31.4 | 0 |
+| `POST /v1/datasources/{id}/query` (static, 100 rows) | 8,704 | 2.65 | 10.2 | 15.9 | 0 |
+| `POST /v1/query` PromQL range (fake Prometheus, 2 series x 60 points, vault read per call) | 2,276 | 9.66 | 41.0 | 62.7 | 0 |
+| `POST /v1/query` PromQL instant (same) | 3,055 | 8.32 | 25.4 | 41.5 | 0 |
+| `POST /v1/query/analyze` (PromQL) | 8,537 | 2.38 | 12.1 | 20.1 | 0 |
+| `POST /mcp` `tools/list` | 7,275 | 3.45 | 11.4 | 18.3 | 0 |
+| SSE agent stream (fake model, one message to EOF) | 1,741 | 17.2 | 32.8 | 42.1 | 0 |
+
+With the default guard (120 queries per token per minute) the same endpoints answer 429 after two seconds of load: that is
+the product behaving as designed, and the reason the driver lifts it.
 
 | Other | Value |
 |---|---|
-| Server boot to healthy | 22 ms |
-| Server RSS start / peak under load | 18.5 MB / 31.8 MB |
-| Shell bundle (5 files) | 10,740 bytes raw, 5,163 bytes gzip (largest file `app.js`) |
-| Shell boot in headless Chromium, median of 10 (p95) | 45.7 ms (53.3 ms), local loopback |
-| Dev server cold start (all targets built, server up) | 3.2 s |
-| Dev server: edit shell source until reload event | 67 ms |
-| Dev server: edit Go source until new server healthy | 0.91 s |
+| Server boot to healthy | 76 ms |
+| Server RSS start / peak under load | 48.8 MB / 64.6 MB |
+| Shell bundle (33 files, whole build) | 250,524 bytes raw, 82,962 bytes gzip (largest file `chunk-UHUE64IJ.js`) |
+| Shell boot in headless Chromium, median of 10 (p95) | 134 ms (141 ms), local loopback |
+| Dev server cold start (all targets built, server up) | 10.3 s |
+| Dev server: edit shell source until reload event | 102 ms |
+| Dev server: edit Go source until new server healthy | 1.4 s |
 
 The first rows are what `tests/perf/budgets.json` was derived from. Re-measure with `npm run perf -- --full` after
 changing hardware class or after an intentional performance change, and update the table together with the budgets.
+
+## Size tracking
+Every build and iteration is measured and kept in git, so size growth is visible per commit.
+
+```
+npm run size                       # measure the current build (needs build:shell, build:ext, ui:build; add -- --build to run them), print the tables, run the gate
+npm run size -- --browser          # plus browser metrics from headless Chromium
+npm run size -- --record           # append a line to docs/perf/size-history.jsonl, regenerate docs/perf/SIZE.md
+npm run size:record                # = scripts/record-size.sh: build everything, measure with browser metrics, record
+node scripts/size-backfill.mjs --count 10   # seed the history from past commits (scratch worktrees; ones that fail to build are skipped)
+```
+What is measured (raw, gzip level 9, brotli quality 11):
+- **Homepage critical path** (`home.*`): `index.html`, `shell.css`, `boot.js`, `sdk.js`, `app.js` and every chunk it imports statically. Deterministic, this is what the gate uses.
+- **Homepage as loaded** (`homeLoaded.*`, with `--browser`): every file Chromium actually requested until the network was idle, including the chunks `app.js` imports dynamically before it reports ready and the agent panel.
+- **Sign-in path** (`login.*`), **whole shell** (`shell.*`, per-file table), **every extension bundle** (`ext.<id>.*`, JS plus CSS), **@nebula/ui** (`ui.*`) and the **Go binary** stripped with `-ldflags "-s -w"` (`go.bytes`, `go.gzip`).
+- **Browser** (`browser.*`, median of 5 cold-cache runs, loopback): ready time (navigation start to `<html data-ready>`), first contentful paint, requests and transferred bytes until ready and in total, long tasks over 50 ms and their summed time (`tests/perf/home-metrics.mjs`).
+
+Recording. `docs/perf/size-history.jsonl` holds one JSON line per run: `{v, sha, subject, ts, metrics}`; `docs/perf/SIZE.md` is generated from it (latest, delta versus the previous run and versus 10 runs ago, a 20-run sparkline). `scripts/record-size.sh` is the entry point for a git `post-commit` hook; nothing installs the hook for you, the script header shows the two lines to put in `.git/hooks/post-commit`. A repeated record of the same commit with the same numbers adds nothing. `perf.yml` measures on the runner and the Pages site gets a `size.html` page (history from git plus the published build) and `data/size-history.json` next to the performance trend; `ci.yml` job `perf-smoke` prints the tables into the job summary.
+
+Gate. The homepage critical path gzip may grow at most 10% versus the last recorded value (`tests/views/size.test.mjs`, also `npm run size` and the CI step). An intentional bigger growth: run with `NEBULA_SIZE_ALLOW_GROWTH=1`, then `npm run size:record` so the new value becomes the reference. The older absolute budgets in `tests/views/size.test.mjs` and `tests/ext/size.test.mjs` are unchanged.
+
+Measured now (commit that added the tool, this machine):
+
+| What | Raw | Gzip | Brotli |
+|---|---:|---:|---:|
+| Homepage critical path (12 files) | 94,571 | 31,023 | 27,160 |
+| Homepage as loaded by the browser (27 files) | 218,847 | 71,271 | 62,659 |
+| Sign-in path (11 files) | 141,190 | 40,673 | 35,581 |
+| Whole shell (33 files) | 250,524 | 83,096 | 72,966 |
+| Extension `explore` / `dashboards` / `search` / `hello-ext` | 86,540 / 97,203 / 69,604 / 740 | 26,015 / 29,275 / 20,245 / 448 | 22,970 / 25,897 / 17,631 / 368 |
+| `@nebula/ui` (JS + CSS) | 111,336 | 27,485 | 24,213 |
+| Go binary, stripped | 21,663,904 | 8,864,059 | |
+
+Browser, headless Chromium, cold cache, loopback, median of 5: ready 131 ms, first contentful paint 32 ms, 28 requests and
+225,967 bytes on the wire until ready (all of it until idle, the agent panel loads before ready), 0 long tasks.
+**Finding:** the server sends the shell assets uncompressed (no `Content-Encoding`), so the wire size is the raw size
+(about 226 KB, not 71 KB gzip or 62 KB brotli). Serving the pre-compressed assets (or gzip middleware for `/_shell/`) would cut the
+first load by about 70%; this is not done here.

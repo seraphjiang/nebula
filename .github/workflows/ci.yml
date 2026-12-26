@@ -47,7 +47,7 @@ jobs:
           node --test
           --test-reporter=spec --test-reporter-destination=stdout
           --test-reporter=junit --test-reporter-destination=reports/unit.xml
-          packages/sdk/test/host.test.mjs tests/perf/perf.test.mjs scripts/ci/ci.test.mjs
+          packages/sdk/test/host.test.mjs tests/perf/perf.test.mjs tests/perf/size-lib.test.mjs scripts/ci/ci.test.mjs
       - name: UI tests
         if: ${{ !cancelled() }}
         env:
@@ -176,7 +176,12 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build:shell
+      - run: npm run build:ext
+      - run: npm run ui:build
       - run: npx playwright-core install --with-deps chromium
+      - name: Sizes (homepage critical path, bundles, Go binary, browser metrics); fails when the homepage gzip grew more than 10%
+        shell: bash # explicit bash enables pipefail, so a failed gate is not hidden by tee
+        run: node tests/perf/size-report.mjs --browser | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Benchmarks, load driver, shell and dev-rebuild metrics, budget check
         run: node tests/perf/run.mjs --out perf-results.json # budget violations fail the job and print in the summary
       - uses: actions/upload-artifact@v4
