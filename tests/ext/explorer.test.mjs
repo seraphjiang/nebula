@@ -284,3 +284,39 @@ test("R11-02 saved queries record the owner; workspace queries are changed only 
   assert.equal([...storage.entries()].find(([k]) => k.startsWith("tenant|"))[1].createdBy, "u-admin", "replacing keeps the original owner");
   await bob.deleteSaved(mine.id);
 });
+
+// ---- X21.4: starters and links between logs, metrics and traces ----
+const LK = await load("extensions/_shared/src/links.ts");
+test("X21.4 starters are built from the example's source for PPL and SQL, nothing for an unknown shape", () => {
+  const ppl = L.startersFor("ppl", "source=otel-logs-demo | head 100");
+  assert.deepEqual(ppl.map((s) => s.label), ["Latest events", "Errors only", "Count by service", "Errors by service"]);
+  assert.ok(ppl.every((s) => s.text.startsWith("source=otel-logs-demo")));
+  const sql = L.startersFor("sql", "SELECT * FROM otel.otel_logs LIMIT 100");
+  assert.match(sql[1].text, /FROM otel\.otel_logs GROUP BY service/);
+  assert.deepEqual(L.startersFor("sql", "SELECT 1 AS ok"), []);
+});
+test("X21.4 metricsLink escapes the service into a PromQL label value; serviceOf accepts only plausible names", () => {
+  const link = LK.metricsLink('pay"ment\\x', { from: "now-6h", to: "now" });
+  const q = new URL("http://x" + link).searchParams;
+  assert.equal(q.get("from"), "now-6h");
+  assert.equal(q.get("q"), 'sum by (service) (rate(http_requests_total{service="pay\\"ment\\\\x"}[5m]))');
+  assert.equal(LK.serviceOf({ service: "checkout" }), "checkout");
+  assert.equal(LK.serviceOf({ "service.name": "a b" }), "a b");
+  assert.equal(LK.serviceOf({ service: "x".repeat(200) }), undefined);
+  assert.equal(LK.serviceOf({ service: "<script>" }), undefined);
+  assert.equal(LK.tracesLink("checkout", { from: "now-1h", to: "now" }), "/traces?service=checkout&from=now-1h&to=now");
+});
+test("X21.4 a pivot mark runs once, only for its target, and expires", () => {
+  const mem = new Map();
+  globalThis.sessionStorage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => void mem.set(k, v), removeItem: (k) => void mem.delete(k) };
+  assert.equal(LK.takePivot("metrics"), false, "nothing marked: a pasted link does not run");
+  LK.markPivot("metrics");
+  assert.equal(LK.takePivot("traces"), false, "another target");
+  assert.equal(LK.takePivot("metrics"), false, "the mark is consumed by the first look");
+  LK.markPivot("metrics");
+  assert.equal(LK.takePivot("metrics"), true);
+  assert.equal(LK.takePivot("metrics"), false, "once");
+  LK.markPivot("traces");
+  const real = Date.now; Date.now = () => real() + 60000;
+  try { assert.equal(LK.takePivot("traces"), false, "expired"); } finally { Date.now = real; }
+});
