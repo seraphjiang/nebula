@@ -8,6 +8,7 @@
 // Gate: the homepage critical path gzip may grow at most 10% versus the last recorded value, unless NEBULA_SIZE_ALLOW_GROWTH=1.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, readdirSync } from "node:fs";
+import { get as httpGet } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -69,12 +70,16 @@ const freePort = () => new Promise((res, rej) => { const s = createServer(); s.l
 /** Bytes on the wire (response bodies as sent, Content-Length) for the files the homepage requested, per Accept-Encoding the client offers. */
 export async function measureWire(base, urls) {
   const out = { identity: 0, gzip: 0, br: 0, encodings: {} };
+  const get = (u, ae) => new Promise((res, rej) => {
+    httpGet(base + u, { headers: { "Accept-Encoding": ae, Accept: u === "/" ? "text/html" : "*/*" } }, (r) => { // raw socket bytes: no decoding here
+      let n = 0; r.on("data", (c) => { n += c.length; }); r.on("end", () => res({ n, enc: r.headers["content-encoding"] ?? "none" })); r.on("error", rej);
+    }).on("error", rej);
+  });
   for (const u of urls.filter((u) => u === "/" || u.startsWith("/_shell/"))) {
     for (const [k, ae] of [["identity", "identity"], ["gzip", "gzip"], ["br", "br, gzip"]]) {
-      const res = await fetch(base + u, { headers: { "Accept-Encoding": ae, Accept: u === "/" ? "text/html" : "*/*" } });
-      const len = Number(res.headers.get("content-length") ?? (await res.arrayBuffer()).byteLength);
-      out[k] += len;
-      if (k === "br") out.encodings[res.headers.get("content-encoding") ?? "none"] = (out.encodings[res.headers.get("content-encoding") ?? "none"] ?? 0) + 1;
+      const { n, enc } = await get(u, ae);
+      out[k] += n;
+      if (k === "br") out.encodings[enc] = (out.encodings[enc] ?? 0) + 1;
     }
   }
   return out;

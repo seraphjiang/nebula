@@ -27,7 +27,7 @@ export async function buildShell(rootDir = root) {
   // app, login and the lazily loaded agent panel share Preact and the UI kit through code splitting; the admin and "my extensions" screens are lazy chunks.
   await build({ ...common, entryPoints: { app: join(rootDir, "shell/app.ts"), login: join(rootDir, "shell/login.ts"), agent: join(rootDir, "shell/agent/index.tsx") }, outdir: out, splitting: true, chunkNames: "chunk-[hash]",
     external: ["@nebula/sdk", "@ext/*"], supported: { "top-level-await": true }, sourcemap: false,
-    jsx: "automatic", jsxImportSource: "preact", loader: { ".css": "text" }, alias: { "@nebula/ui": join(rootDir, "packages/ui/src/index.ts") }, nodePaths: [join(rootDir, "node_modules")] });
+    jsx: "automatic", jsxImportSource: "preact", loader: { ".css": "text" }, alias: { "@nebula/ui/charts": join(rootDir, "packages/ui/src/charts.ts"), "@nebula/ui": join(rootDir, "packages/ui/src/index.ts") }, nodePaths: [join(rootDir, "node_modules")] });
   await build({ ...common, entryPoints: { sdk: join(rootDir, "packages/sdk/src/index.ts") }, outdir: out });
   for (const f of ["boot.js", "index.html"]) copyFileSync(join(rootDir, "shell", f), join(out, f));
   // shell.css = the design system's stylesheet (tokens + every .nb- component, so the light-DOM chrome and the shadow-DOM
@@ -73,7 +73,7 @@ export async function buildExt(dir, rootDir = root) {
   await build({
     ...common, entryPoints: [entry], outfile: join(d, "web/index.js"), external: ["@nebula/sdk"],
     jsx: "automatic", jsxImportSource: "preact", loader: { ".css": "text" },
-    alias: { "@nebula/ui": join(rootDir, "packages/ui/src/index.ts") },
+    alias: { "@nebula/ui/charts": join(rootDir, "packages/ui/src/charts.ts"), "@nebula/ui": join(rootDir, "packages/ui/src/index.ts") },
   });
   // Own stylesheet: web/src/style.css (if present) -> web/index.css after the shared chart and form styles.
   const own = join(d, "web/src/style.css");

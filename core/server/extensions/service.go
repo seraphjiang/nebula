@@ -123,6 +123,11 @@ type Boot struct {
 type BootUI struct {
 	Theme      string       `json:"theme"`
 	Automation BootAutomate `json:"automation"`
+	// Devtools: config key ui.devtools.enabled. Lets the shell publish window.nebula.diagnostics to administrators.
+	Devtools BootDevtools `json:"devtools"`
+}
+type BootDevtools struct {
+	Enabled bool `json:"enabled"`
 }
 type BootAutomate struct {
 	Enabled bool `json:"enabled"`
