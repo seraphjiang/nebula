@@ -32,7 +32,7 @@ A lightweight, extension-first rebuild of OpenSearch Dashboards for agentic syst
 | `schema/` | Extension manifest JSON Schema |
 | `shell/` | Browser shell: `app.ts`, `boot.js` (freezes built-ins), `agent/`, `automation/`, `theme/`, `views/` |
 | `packages/sdk`, `packages/ui` | `@nebula/sdk`, `@nebula/ui` (kit; `@nebula/ui/charts` is a separate lazy entry with TimeSeries, BarChart, StatPanel, FrameTable, Heatmap, FrameViz, `docs/CHARTS.md`) |
-| `extensions/` | `hello-ext` (sample plus WASM), `explore`, `dashboards`, `search`, `agent-sample`, `explorer` (log search), `_shared` (shared viz code) |
+| `extensions/` | `hello-ext` (sample plus WASM), `explore`, `dashboards`, `search`, `agent-sample`, `explorer` (log search), `metrics` (PromQL, `docs/METRICS.md`), `_shared` (shared viz code) |
 | `scripts/` | `build.mjs` (shell and extension builds), `ci/` (report tooling), `devdata.sh`, `record-size.sh` |
 | `tests/` | `contract`, `unit`, `ext`, `views`, `e2e` (node:test with the real binary), `ui` (Playwright specs), `harness` (Playwright fixtures), `perf` |
 | `deploy/`, `Dockerfile`, `docker-compose.yml`, `Makefile` | Packaging and hosting |
@@ -131,7 +131,7 @@ Playwright UI tests start their own `nebula` on an ephemeral loopback port with 
 | Public contracts | `docs/INTERFACES.md`, `api/openapi.yaml`, `schema/extension.manifest.schema.json` |
 | Config and flags | `docs/CONFIG.md` (generated), `docs/FLAGS.md` |
 | Tests, CI, perf | `docs/TESTING.md`, `docs/DEV-AND-TEST.md`, `docs/CI.md`, `docs/PERF.md` |
-| UI and automation | `docs/DESIGN.md`, `docs/THEMING.md`, `docs/CHARTS.md`, `docs/AUTOMATION.md`, `docs/AGENT-EXPERIENCE.md`, `docs/EXPLORER.md` |
+| UI and automation | `docs/DESIGN.md`, `docs/THEMING.md`, `docs/CHARTS.md`, `docs/AUTOMATION.md`, `docs/AGENT-EXPERIENCE.md`, `docs/EXPLORER.md`, `docs/METRICS.md` |
 | Security | `docs/ISOLATION.md`, `docs/CREDENTIALS.md` |
 | Hosting and data stack | `docs/HOSTING.md`, `docs/AWS.md`, `docs/DEVDATA.md` |
 | OpenSearch Dashboards study | `docs/REFERENCES.md`, `docs/DESIGN-OPTIONS.md` |
