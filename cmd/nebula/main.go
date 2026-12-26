@@ -24,6 +24,7 @@ import (
 	"nebula.dev/nebula/api"
 	"nebula.dev/nebula/core/server/config"
 	"nebula.dev/nebula/core/server/events"
+	"nebula.dev/nebula/core/server/extdeps"
 	"nebula.dev/nebula/core/server/extensions"
 	"nebula.dev/nebula/core/server/httpapi"
 	"nebula.dev/nebula/core/server/manifest"
@@ -220,11 +221,13 @@ func serve(args []string) error {
 		log.Info("using SQLite", "path", dbPath)
 	}
 	svc := extensions.New(st, cat, extensions.Config{AllowUnsigned: unsigned, BasePath: basePath})
+	deps := extdeps.New(st, cat)
+	svc.SetDeps(deps)
 	dbDir := ""
 	if dbPath != "" {
 		dbDir = filepath.Dir(dbPath)
 	}
-	env := ServeEnv{Services: &Services{Events: events.New()}, Home: home, DBDir: dbDir, BasePath: basePath, Dev: dev, Log: log, Store: st, Cat: cat, Ext: svc, Config: cfg, ProxyAuth: proxyAuth}
+	env := ServeEnv{Services: &Services{Events: events.New()}, Home: home, DBDir: dbDir, BasePath: basePath, Dev: dev, Log: log, Store: st, Cat: cat, Ext: svc, Deps: deps, Config: cfg, ProxyAuth: proxyAuth}
 	var mods []httpapi.Module
 	cmod, fl, ccloser, err := openConfigModule(env)
 	if err != nil {

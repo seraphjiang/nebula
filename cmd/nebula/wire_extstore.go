@@ -50,7 +50,7 @@ func init() {
 				}
 				ring = sign.NewKeyring(pk)
 			}
-			svc, err := extstore.OpenWithState(extstore.Config{DBDir: env.DBDir, Dir: filepath.Join(env.Home, "store"), DefaultAllowUnsigned: env.Dev, Catalog: env.Cat},
+			svc, err := extstore.OpenWithState(extstore.Config{DBDir: env.DBDir, Dir: filepath.Join(env.Home, "store"), DefaultAllowUnsigned: env.Dev, Catalog: env.Cat, Deps: env.Deps},
 				env.Store, al, func(st registry.State) ([]*registry.Client, error) {
 					var out []*registry.Client
 					for _, spec := range regs {
@@ -72,6 +72,9 @@ func init() {
 			}
 			if env.Ext != nil {
 				env.Ext.SetGate(svc)
+			}
+			if env.Deps != nil {
+				env.Deps.SetAudit(al)
 			}
 			stop := make(chan struct{})
 			var wg sync.WaitGroup

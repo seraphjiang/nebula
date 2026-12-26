@@ -93,13 +93,62 @@
           "views": { "type": "array", "items": { "type": "object", "required": ["id"], "properties": { "id": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,64}$"}, "title": {"type":"string"} } } }
         } },
         "agentContext": { "type": "array", "description": "Context keys this extension publishes to the agent", "items": { "type": "string" } },
-        "settings": { "type": "object" }
+        "settings": { "type": "object" },
+        "points": {
+          "type": "object",
+          "description": "Contributions to extension points owned by other extensions (or this one): point id -> list of contribution objects. Each is validated against the owner's provides.points[].schema; the owner must be a declared dependency.",
+          "propertyNames": { "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$" },
+          "additionalProperties": { "type": "array", "maxItems": 1000, "items": { "type": "object" } }
+        }
       }
     },
     "permissions": {
       "type": "array",
       "items": { "type": "string", "pattern": "^(datasource:(\\*|[a-z0-9-]+)|http:[^\\s]+|kv|kv:read:[a-z0-9]+(\\.[a-z0-9-]+)+|events:[A-Za-z0-9._-]+|secret:[A-Za-z0-9_-]+|agent:invoke|agent:contribute|mcp:[a-z0-9-]+)$" }
     },
-    "dependencies": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Other Nebula extensions, by id" }
+    "dependencies": {
+      "type": "array",
+      "uniqueItems": true,
+      "maxItems": 64,
+      "description": "Other Nebula extensions this one needs (ADR 0001). Core resolves them at install, enable, update, disable and uninstall; a missing required dependency refuses the install and lists what to install first.",
+      "items": {
+        "type": "object",
+        "required": ["id"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9]+(\\.[a-z0-9-]+)+$", "description": "Extension id of the dependency." },
+          "range": { "type": "string", "maxLength": 128, "description": "semver range the dependency's version must satisfy (^1.2.0, >=1 <3, 1.x, ...). Empty or omitted means any version." },
+          "api": { "type": "string", "maxLength": 128, "description": "semver range the dependency's provides.apiVersion must satisfy." },
+          "points": { "type": "object", "description": "Extension point id -> semver range of that point's version (provides.points[].version) the dependency must offer.", "additionalProperties": { "type": "string", "maxLength": 128 } },
+          "optional": { "type": "boolean", "default": false, "description": "An optional dependency never blocks install or enable; contributions to it only apply when it is present." }
+        }
+      }
+    },
+    "provides": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "What this extension offers to other extensions.",
+      "properties": {
+        "apiVersion": { "type": "string", "description": "semver of the interface this extension publishes. Dependents may require a range of it (dependencies[].api)." },
+        "points": {
+          "type": "array",
+          "maxItems": 64,
+          "description": "Extension points other extensions can contribute to with contributes.points.<id>.",
+          "items": {
+            "type": "object",
+            "required": ["id", "version", "schema"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$", "description": "Globally unique point id such as migration.source. A second extension cannot provide the same id in a tenant." },
+              "version": { "type": "string", "description": "semver of the point's contribution contract." },
+              "title": { "type": "string", "maxLength": 120 },
+              "description": { "type": "string", "maxLength": 1000 },
+              "schema": { "type": "object", "description": "JSON Schema (2020-12) every contribution to this point must satisfy. Core validates at install time; the owner receives only valid contributions." },
+              "maxContributions": { "type": "integer", "minimum": 1, "maximum": 1000, "description": "Cap on contributions per contributing extension (default 100)." }
+            }
+          }
+        }
+      }
+    }
   }
 }

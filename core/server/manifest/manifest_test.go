@@ -160,3 +160,51 @@ func TestDatasourceTypesContribution(t *testing.T) {
 		}
 	}
 }
+
+const gEng = `"engines":{"nebula":"^0.1.0"}`
+
+func TestGraphFieldsParse(t *testing.T) {
+	raw := `{"id":"a.owner","version":"1.2.0",` + gEng + `,
+	 "dependencies":[{"id":"a.base","range":"^1.0.0","api":">=1","points":{"base.thing":"^1"},"optional":true}],
+	 "provides":{"apiVersion":"1.1.0","points":[{"id":"owner.thing","version":"1.0.0","schema":{"type":"object","required":["id"]}}]},
+	 "contributes":{"points":{"base.thing":[{"id":"x"}]}}}`
+	m, err := Parse([]byte(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(m.Dependencies) != 1 || !m.Dependencies[0].Optional || m.Dependencies[0].Range != "^1.0.0" || m.Dependencies[0].Points["base.thing"] != "^1" {
+		t.Errorf("dependencies = %+v", m.Dependencies)
+	}
+	if m.Provides.APIVersion != "1.1.0" || len(m.Provides.Points) != 1 || m.Provides.Points[0].ID != "owner.thing" {
+		t.Errorf("provides = %+v", m.Provides)
+	}
+	if len(m.Contributes.Points["base.thing"]) != 1 {
+		t.Errorf("contributes.points = %+v", m.Contributes.Points)
+	}
+}
+
+func TestGraphFieldsRejected(t *testing.T) {
+	bad := map[string]string{
+		"old map form":           `"dependencies":{"a.base":"^1"}`,
+		"self dependency":        `"dependencies":[{"id":"a.me"}]`,
+		"duplicate dependency":   `"dependencies":[{"id":"a.base"},{"id":"a.base"}]`,
+		"bad range":              `"dependencies":[{"id":"a.base","range":"^"}]`,
+		"bad api range":          `"dependencies":[{"id":"a.base","api":"1.x.3"}]`,
+		"bad point range":        `"dependencies":[{"id":"a.base","points":{"x.y":"nope"}}]`,
+		"bad apiVersion":         `"provides":{"apiVersion":"1.0"}`,
+		"point without schema":   `"provides":{"points":[{"id":"a.pt","version":"1.0.0"}]}`,
+		"bad point id":           `"provides":{"points":[{"id":"Upper","version":"1.0.0","schema":{}}]}`,
+		"bad point version":      `"provides":{"points":[{"id":"a.pt","version":"v","schema":{}}]}`,
+		"duplicate point":        `"provides":{"points":[{"id":"a.pt","version":"1.0.0","schema":{}},{"id":"a.pt","version":"1.0.0","schema":{}}]}`,
+		"uncompilable schema":    `"provides":{"points":[{"id":"a.pt","version":"1.0.0","schema":{"type":"nonsense"}}]}`,
+		"contribution not obj":   `"contributes":{"points":{"a.pt":["x"]}}`,
+		"contribution bad id":    `"contributes":{"points":{"Bad":[{}]}}`,
+		"unknown provides key":   `"provides":{"nope":1}`,
+		"unknown dependency key": `"dependencies":[{"id":"a.base","nope":1}]`,
+	}
+	for name, frag := range bad {
+		if _, err := Parse([]byte(`{"id":"a.me","version":"1.0.0",` + gEng + `,` + frag + `}`)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}

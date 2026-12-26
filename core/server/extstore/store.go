@@ -20,6 +20,7 @@ import (
 
 	"nebula.dev/nebula/core/server/apierr"
 	"nebula.dev/nebula/core/server/audit"
+	"nebula.dev/nebula/core/server/extdeps"
 	"nebula.dev/nebula/core/server/manifest"
 	"nebula.dev/nebula/core/server/pkg"
 	"nebula.dev/nebula/core/server/registry"
@@ -54,6 +55,9 @@ type Config struct {
 	// Catalog, when set, is hot-loaded: installs, approvals and rollbacks appear in boot and asset serving at
 	// once, and the active versions found in the database are loaded at startup.
 	Catalog *manifest.Catalog
+	// Deps, when set, enforces extension dependencies on install, update and rollback and offers this
+	// store's registries as a source of dependencies to the planner.
+	Deps *extdeps.Service
 }
 
 type Service struct {
@@ -111,6 +115,9 @@ func OpenWithState(cfg Config, st store.Store, al *audit.Log, build func(registr
 	s := &Service{cfg: cfg, db: db, st: st, audit: al, regs: map[string]*registry.Client{}, now: time.Now}
 	for _, r := range cfg.Registries {
 		s.regs[r.Name()] = r
+	}
+	if cfg.Deps != nil {
+		cfg.Deps.AddSource(s.registryCandidate)
 	}
 	if err := s.loadRevocations(context.Background()); err != nil {
 		db.Close()
@@ -194,6 +201,8 @@ type ExtensionVersions struct {
 }
 
 type InstallRequest struct {
+	// WithDependencies confirms that missing required dependencies are installed first (blocked, no grants).
+	WithDependencies bool     `json:"withDependencies"`
 	Version          string   `json:"version"`
 	Registry         string   `json:"registry"`
 	AllowUnsigned    bool     `json:"allowUnsigned"`
@@ -623,10 +632,17 @@ func (s *Service) Install(ctx context.Context, id string, req InstallRequest, dr
 		if bad := missing(req.GrantPermissions, v.pkg.Manifest.Permissions); len(bad) > 0 {
 			return apierr.Validation("cannot grant permissions the extension does not request: "+strings.Join(bad, ", "), "Requested: "+strings.Join(v.pkg.Manifest.Permissions, ", ")+".")
 		}
+		deps, err := s.checkInstall(ctx, v.pkg.Manifest, req)
+		if err != nil {
+			return err
+		}
 		te := store.TenantExt{ID: id, Version: v.pkg.Manifest.Version, Policy: "blocked", Granted: union(nil, req.GrantPermissions), InstalledAt: s.now().UTC()}
 		if dry {
 			out = ExtensionVersions{ID: id, Active: &VersionInfo{Version: te.Version, Status: "active", Permissions: nzs(v.pkg.Manifest.Permissions), NewPermissions: nzs(missing(v.pkg.Manifest.Permissions, te.Granted)), Signed: v.signer != "", Signer: v.signer, Registry: r.Name(), Digest: v.pkg.Digest}}
 			return nil
+		}
+		if err := s.installDependencies(ctx, deps, req); err != nil {
+			return err
 		}
 		dir, err := s.materialize(v)
 		if err != nil {
@@ -719,6 +735,9 @@ func (s *Service) StageUpdate(ctx context.Context, id string, req UpdateRequest,
 		if act.signer != "" && v.signer == "" {
 			return apierr.Forbidden("signature_downgrade", "the installed version is signed but "+req.Version+" is not", "A signed extension cannot update to an unsigned release.")
 		}
+		if err := s.checkUpdate(ctx, id, v.pkg.Manifest); err != nil {
+			return err
+		}
 		info := &VersionInfo{Version: v.pkg.Manifest.Version, Status: "pending", Permissions: nzs(v.pkg.Manifest.Permissions), NewPermissions: nzs(missing(v.pkg.Manifest.Permissions, te.Granted)),
 			Digest: v.pkg.Digest, Signer: v.signer, Signed: v.signer != "", Registry: r.Name()}
 		if dry {
@@ -787,6 +806,12 @@ func (s *Service) ApproveUpdate(ctx context.Context, id string, req ApproveReque
 		granted := union(te.Granted, req.GrantPermissions)
 		if still := missing(pend.perms, granted); len(still) > 0 {
 			return apierr.Validation("the update needs new permissions that were not granted: "+strings.Join(still, ", "), "List them in grantPermissions to approve.")
+		}
+		if pm, merr := manifest.Load(pend.dir); merr == nil {
+			// The graph may have changed since the update was staged (a dependency was updated or removed).
+			if err := s.checkUpdate(ctx, id, pm); err != nil {
+				return err
+			}
 		}
 		if dry {
 			out, err = s.view(ctx, p.TenantID, id)
@@ -859,6 +884,11 @@ func (s *Service) Rollback(ctx context.Context, id string, dry bool) (ExtensionV
 		if rv, why := s.isRevoked(id, prev.version); rv {
 			return apierr.Forbidden("revoked", target+" is revoked: "+why, "")
 		}
+		if pm, merr := manifest.Load(prev.dir); merr == nil {
+			if err := s.checkUpdate(ctx, id, pm); err != nil { // going back changes the graph like any update
+				return err
+			}
+		}
 		if dry {
 			out, err = s.view(ctx, p.TenantID, id)
 			if err == nil && out.Previous != nil {
@@ -898,4 +928,105 @@ func (s *Service) Rollback(ctx context.Context, id string, dry bool) (ExtensionV
 		return out, err
 	}
 	return out, s.record(ctx, "extension.rollback", target, err, nil)
+}
+
+// ---- dependencies ----
+
+// registryCandidate offers the newest stable version of id from the configured registries as a dependency
+// candidate. It only reads the manifest; the real install verifies signature and policy again.
+func (s *Service) registryCandidate(ctx context.Context, id string) (*manifest.Manifest, bool) {
+	for _, r := range s.cfg.Registries {
+		dl, err := r.Fetch(ctx, id, "")
+		if err != nil {
+			continue
+		}
+		pk, err := pkg.Read(dl.Archive, s.cfg.Limits)
+		if err != nil {
+			continue
+		}
+		return pk.Manifest, true
+	}
+	return nil, false
+}
+
+// checkInstall plans the install of the verified manifest m. It returns the dependencies to install first.
+func (s *Service) checkInstall(ctx context.Context, m *manifest.Manifest, req InstallRequest) ([]extdeps.Step, error) {
+	if s.cfg.Deps == nil {
+		return nil, nil
+	}
+	root := func(ctx context.Context, id string) (*manifest.Manifest, bool) {
+		if id == m.ID {
+			return m, true
+		}
+		return s.cfg.Deps.Candidate(ctx, id)
+	}
+	u, err := s.cfg.Deps.Universe(ctx, root)
+	if err != nil {
+		return nil, err
+	}
+	plan := extdeps.PlanInstall(u, m.ID, false)
+	if perr := plan.Err(); perr != nil {
+		return nil, s.cfg.Deps.Record(ctx, "extension.install", m.ID, perr, map[string]any{"problems": plan.Problems})
+	}
+	need := plan.Steps[:len(plan.Steps)-1]
+	if len(need) > 0 && !req.WithDependencies {
+		e := apierr.Conflict("dependencies_required", m.ID+" needs other extensions installed first",
+			"Repeat the request with withDependencies=true to install them too (planExtensionChange shows the plan).")
+		for _, st := range need {
+			e.Details = append(e.Details, apierr.Detail{Path: st.ID, Issue: "install " + st.Version + " (" + st.Reason + ")"})
+		}
+		return nil, e
+	}
+	return need, nil
+}
+
+// installDependencies installs the planned dependencies, dependencies first, each blocked and without grants.
+func (s *Service) installDependencies(ctx context.Context, steps []extdeps.Step, req InstallRequest) error {
+	for _, st := range steps {
+		var e *manifest.Entry
+		if s.cfg.Catalog != nil {
+			e, _ = s.cfg.Catalog.Get(st.ID)
+		}
+		if e != nil {
+			// Offered by the local registry: same rows as the built-in installer writes.
+			if _, exists, err := s.st.GetExt(ctx, st.ID); err != nil || exists {
+				if err != nil {
+					return err
+				}
+				continue
+			}
+			if err := s.st.PutExt(ctx, store.TenantExt{ID: st.ID, Version: e.Manifest.Version, Policy: "blocked", InstalledAt: s.now().UTC()}); err != nil {
+				return err
+			}
+			continue
+		}
+		if _, err := s.Install(ctx, st.ID, InstallRequest{Registry: req.Registry, AllowUnsigned: req.AllowUnsigned}, false); err != nil {
+			return fmt.Errorf("installing dependency %s: %w", st.ID, err)
+		}
+	}
+	return nil
+}
+
+// checkUpdate re-checks the dependency graph for replacing id by next (stage, approve). An update that needs
+// new dependencies to be installed is refused: install them first.
+func (s *Service) checkUpdate(ctx context.Context, id string, next *manifest.Manifest) error {
+	if s.cfg.Deps == nil {
+		return nil
+	}
+	u, err := s.cfg.Deps.Universe(ctx, s.cfg.Deps.Candidate)
+	if err != nil {
+		return err
+	}
+	plan := extdeps.PlanUpdate(u, id, next)
+	if perr := plan.Err(); perr != nil {
+		return s.cfg.Deps.Record(ctx, "extension.update.check", id+"@"+next.Version, perr, map[string]any{"problems": plan.Problems})
+	}
+	if len(plan.Steps) > 1 {
+		e := apierr.Conflict("dependencies_required", id+"@"+next.Version+" needs other extensions installed first", "Install them (planExtensionChange action install), then retry.")
+		for _, st := range plan.Steps[:len(plan.Steps)-1] {
+			e.Details = append(e.Details, apierr.Detail{Path: st.ID, Issue: st.Action + " " + st.Version})
+		}
+		return e
+	}
+	return nil
 }

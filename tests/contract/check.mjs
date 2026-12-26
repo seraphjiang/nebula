@@ -46,6 +46,22 @@ if (validate) {
   const withTypes = (t) => ({ id: "a.b", version: "1.0.0", engines: { nebula: "^0.1.0" }, contributes: { datasourceTypes: t } });
   check("accepts contributes.datasourceTypes with schemas, capabilities and languages", validate(withTypes([dsType])), JSON.stringify(validate.errors));
   check("rejects datasourceTypes without configSchema, with a bad id or the old string form", !validate(withTypes([{ id: "a", label: "A" }])) && !validate(withTypes([{ ...dsType, id: "A/b" }])) && !validate(withTypes(["acme-db"])));
+  const gm = (x) => ({ id: "a.b", version: "1.0.0", engines: { nebula: "^0.1.0" }, ...x });
+  check("accepts dependencies, provides.points and contributes.points (ADR 0001)", validate(gm({
+    dependencies: [{ id: "nebula.migrate", range: "^1.0.0", api: ">=1", points: { "migration.source": "^1.0.0" }, optional: false }],
+    provides: { apiVersion: "1.0.0", points: [{ id: "a.thing", version: "1.0.0", schema: { type: "object" }, maxContributions: 5 }] },
+    contributes: { points: { "migration.source": [{ id: "splunk" }] } },
+  })), JSON.stringify(validate.errors));
+  for (const [n, m] of [
+    ["old dependencies map form", gm({ dependencies: { "a.c": "^1" } })],
+    ["dependency without id", gm({ dependencies: [{ range: "^1" }] })],
+    ["dependency with unknown key", gm({ dependencies: [{ id: "a.c", nope: 1 }] })],
+    ["bad dependency id", gm({ dependencies: [{ id: "NoDots" }] })],
+    ["point without schema", gm({ provides: { points: [{ id: "a.thing", version: "1.0.0" }] } })],
+    ["point id without a dot", gm({ provides: { points: [{ id: "thing", version: "1.0.0", schema: {} }] } })],
+    ["contribution that is not an object", gm({ contributes: { points: { "a.thing": ["x"] } } })],
+    ["contribution to a bad point id", gm({ contributes: { points: { Bad: [{}] } } })],
+  ]) check(`rejects manifest: ${n}`, !validate(m));
   check("accepts manifest with agent and mcp contributions", validate({
     id: "a.b", version: "1.0.0", engines: { nebula: "^0.1.0" }, permissions: ["datasource:prometheus", "http:api.example.com"],
     contributes: {
@@ -85,7 +101,7 @@ const mcp = ops.filter((o) => o.op["x-nebula-mcp"]);
 check(`MCP tools generated from ${mcp.length} operations`, mcp.length > 0);
 const writesWithoutApproval = mcp.filter((o) => o.op["x-nebula-mcp"].readOnly === false && !o.op["x-nebula-mcp"].requiresApproval);
 check("every non-read-only MCP tool requires approval", writesWithoutApproval.length === 0, writesWithoutApproval.map((o) => o.op.operationId).join(", "));
-const readOnlyMismatch = mcp.filter((o) => o.op["x-nebula-mcp"].readOnly === true && o.m !== "get" && !["queryDatasource", "testDatasource", "runQuery", "analyzeQuery"].includes(o.op.operationId));
+const readOnlyMismatch = mcp.filter((o) => o.op["x-nebula-mcp"].readOnly === true && o.m !== "get" && !["queryDatasource", "testDatasource", "runQuery", "analyzeQuery", "planExtensionChange"].includes(o.op.operationId));
 check("read-only MCP tools are GET (or reviewed exceptions)", readOnlyMismatch.length === 0, readOnlyMismatch.map((o) => o.op.operationId).join(", "));
 const creatorsWithoutIdem = ops.filter((o) => o.m === "post" && ["installExtension", "createDatasource"].includes(o.op.operationId))
   .filter((o) => !JSON.stringify(o.op.parameters).includes("IdempotencyKey"));
@@ -103,6 +119,23 @@ check("updateDatasource accepts Idempotency-Key and dryRun and requires approval
 check("DatasourceUpdate secrets are writeOnly", api.components.schemas.DatasourceUpdate.properties.secrets.writeOnly === true);
 check("Frame meta declares the three shapes", JSON.stringify(api.components.schemas.Frame.properties.meta.properties.shape.enum) === JSON.stringify(["table", "timeseries", "trace"]));
 check("secrets are writeOnly on create", api.components.schemas.DatasourceCreate.properties.secrets.writeOnly === true);
+
+// X15: extension dependencies and extension points are additive, scoped, MCP exposed and read-only where they plan
+for (const id of ["planExtensionChange", "getExtensionDependencies", "listExtensionPoints"]) {
+  const o = ops.find((x) => x.op.operationId === id);
+  check(`X15 operation ${id} exists with a scope and MCP exposure`, !!o && !!o.op["x-nebula-scope"] && o.op["x-nebula-mcp"]?.readOnly === true, id);
+}
+check("planExtensionChange needs the admin scope", ops.find((x) => x.op.operationId === "planExtensionChange").op["x-nebula-scope"] === "admin");
+check("install requests accept withDependencies", ["InstallRequest", "RegistryInstallRequest"].every((n) => api.components.schemas[n].properties.withDependencies?.type === "boolean"));
+check("policy patch accepts cascade, confirm and withDependencies", ["cascade", "confirm", "withDependencies"].every((k) => api.components.schemas.ExtensionPolicyPatch.properties[k]));
+check("uninstallExtension declares cascade and confirm", ["cascade", "confirm"].every((k) => ops.find((x) => x.op.operationId === "uninstallExtension").op.parameters.some((p) => p.name === k)));
+{
+  const goCodes = [...read("core/server/extdeps/resolver.go").matchAll(/^\tCode\w+\s+= "([a-z_]+)"/gm)].map((m) => m[1]);
+  const specCodes = api.components.schemas.ExtensionPlanProblem.properties.code.enum;
+  const diff = [...goCodes.filter((c) => !specCodes.includes(c)), ...specCodes.filter((c) => c !== "not_found" && !goCodes.includes(c))];
+  check("plan problem codes in the spec match the resolver", goCodes.length > 10 && diff.length === 0, diff.join(", "));
+}
+check("plan problem codes are an enum", Array.isArray(api.components.schemas.ExtensionPlanProblem.properties.code.enum));
 
 console.log(failures ? `\n${failures} check(s) failed` : "\nAll contract checks passed");
 process.exit(failures ? 1 : 0);
