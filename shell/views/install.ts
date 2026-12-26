@@ -23,6 +23,8 @@ export interface ViewDeps {
   /** Data source the agent and extensions work with (set by the datasource.select command). */
   selectDatasource?(id: string): void;
   selectedDatasource?(): string | null;
+  /** Pages extensions put in the Settings slot (a nav entry with section "Settings"). */
+  settingsEntries?: () => { title: string; route: string; ext: string }[];
 }
 export const SHELL_ID = "nebula.shell";
 const CSRF_COOKIE = "nebula_csrf";
@@ -55,7 +57,7 @@ export async function installViews(d: ViewDeps): Promise<InstalledViews> {
     return mountIt(p.root);
   };
   const route = (path: string, mount: (p: MountProps) => Promise<Disposable>) => d.registry.routes.set(path, { path, mount, extensionId: SHELL_ID });
-  const nav = (id: string, title: string, to: string, order: number) => d.registry.nav.set(id, { id, title, route: to, order, extensionId: SHELL_ID });
+  const nav = (id: string, title: string, to: string, order: number, extra: { icon?: string; section?: string } = {}) => d.registry.nav.set(id, { id, title, route: to, order, extensionId: SHELL_ID, ...extra });
 
   const pages = (build: (a: { h: typeof import("preact").h; P: typeof import("./pages") }, p: MountProps) => import("preact").ComponentChildren) => async (p: MountProps): Promise<Disposable> => {
     const [{ mountView }, P, { h }] = await Promise.all([import("./mountview"), import("./pages"), import("preact")]);
@@ -68,6 +70,27 @@ export async function installViews(d: ViewDeps): Promise<InstalledViews> {
   }));
   nav("shell.my-extensions", "My extensions", "/me/extensions", 900);
 
+  // Settings (lazy chunk, own file): /settings is admin only, /settings/me is the same "my extensions" screen every user has.
+  route("/settings/me", view(async (a) => {
+    const [{ mountView }, { MyExtensions }, { h }] = await Promise.all([import("./mountview"), import("./mine"), import("preact")]);
+    return (root) => mountView(root, h(MyExtensions, { api: a, isAdmin: admin, reload: () => location.reload() }));
+  }));
+  const notAdmin = async (p: MountProps): Promise<Disposable> => {
+    const m = document.createElement("p");
+    m.setAttribute("role", "alert");
+    m.dataset.testid = "admin-only";
+    m.style.cssText = "margin:0;padding:14px 16px;border:1px solid var(--nb-warning-border);background:var(--nb-warning-bg);color:var(--nb-fg);border-radius:10px;max-width:40rem";
+    m.textContent = "This page is for administrators.";
+    p.root.append(m);
+    return { dispose: () => m.remove() };
+  };
+  if (admin) {
+    route("/settings", view(async (a) => {
+      const [{ mountView }, { Settings }, { h }] = await Promise.all([import("./mountview"), import("./settings"), import("preact")]);
+      return (root) => mountView(root, h(Settings, { api: a, tenant: d.tenant, user: d.user, navigate: go, entries: d.settingsEntries?.() ?? [] }));
+    }));
+    nav("shell.settings", "Settings", "/settings", 895, { icon: "settings", section: "Administration" });
+  } else route("/settings", notAdmin);
   if (admin) {
     route("/admin/extensions", view(async (a) => {
       const [{ mountView }, { AdminExtensions }, { h }] = await Promise.all([import("./mountview"), import("./admin"), import("preact")]);
