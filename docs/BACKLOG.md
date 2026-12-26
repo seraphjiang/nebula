@@ -110,11 +110,12 @@ Design (verified 2026-12-26): public URL is behind an AWS ALB with OIDC auth (un
 - [ ] M7.3 Dashboards (+ OSD saved-object import decision)
 
 ## Cross-cutting
-- [ ] X1 CI config, Docker image, release build with embedded shell
+- [x] X1 CI config, Docker image, release build with embedded shell Done: Dockerfile (25 MB, nonroot, healthcheck, verified in Docker), compose, Makefile reproducible dist + checksums, CI workflow (never run on GitHub), binary smoke test
 - [ ] X2 Performance budgets (build time, bundle size, boot time)
-- [ ] X3 Silo deployment recipe for AWS (Terraform/CDK sketch), control plane stub
+- [~] X3 Silo deployment recipe for AWS (Terraform/CDK sketch), control plane stub Done: docs/AWS.md and deploy/aws/silo.yaml (cfn-lint clean, never deployed). Todo: Postgres store, KMS adapter, control plane
 - [ ] X4 Docs: getting started, extension author guide, API guide
 - [ ] X5 `nebula ext` CLI (new, dev, build, validate, pack, sign, publish)
+- [~] X6 Telemetry mode (OTLP traces, tenant attribute, no PII): groundwork merged (--telemetry); todo spans in handlers/store, metrics, profiling endpoints, shell-side tracing
 
 ## Needs user (non-blocking, defaults in use)
 - ALB ARN for `--alb-signer` (EC2 console > Load Balancers > the one serving nebula.example.com). Until set, the hosted site trusts the identity header as is.
