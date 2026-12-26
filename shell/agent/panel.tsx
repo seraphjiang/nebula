@@ -34,7 +34,7 @@ function ExtPanelHost(p: { def: HostRegistry["panels"] extends Map<string, infer
 
 export function Dock(p: {
   controller: Controller; registry: HostRegistry; actions: ActionHost; ui: UiState; setUi(u: Partial<UiState>, final?: boolean): void;
-  commands(): Command[]; minWidth: number; defaultWidth: number; maxWidth(): number;
+  commands(): Command[]; onSend(text: string): void; chips: string[]; minWidth: number; defaultWidth: number; maxWidth(): number;
 }) {
   useStore(p.controller.subscribe);
   useStore((fn) => { const x = p.registry.listen(fn); return () => x.dispose(); });
@@ -73,10 +73,11 @@ export function Dock(p: {
             <IconButton icon="x" label="Close agent" onClick={() => p.setUi({ open: false })} style="width:28px;height:28px" />
           </div>
           {s.status === "reconnecting" && <div class="nb-agent-note" role="status"><span class="nb-spinner" style="width:12px;height:12px;border-width:2px" />Connection lost. Reconnecting...</div>}
-          {s.error && <div class="nb-agent-note nb-bad" role="alert" data-testid="agent-error"><Icon name="alert-circle" size={14} />{s.error}</div>}
+          {s.error && <div class="nb-agent-note nb-bad" role="alert" data-testid="agent-error"><Icon name="alert-circle" size={14} />{s.error}{c.canRetry && <button type="button" class="nb-link" data-testid="agent-retry" onClick={() => void c.retry()}>Retry</button>}</div>}
+          {p.chips.length > 0 && <ul class="nb-agent-chips" aria-label="Context the agent receives" data-testid="agent-chips">{p.chips.map((t) => <li key={t} class="nb-badge">{t}</li>)}</ul>}
           {ui.suggestion && <div class="nb-agent-note">Suggested: <button type="button" class="nb-link" onClick={() => { const t = ui.suggestion!; p.setUi({ suggestion: null }); void c.send(t); }}>{ui.suggestion}</button></div>}
           <div class="nb-agent-chat">
-            <ChatPanel events={s.entries} streaming={streaming} onSend={(t) => void c.send(t)} blocks={blocks}
+            <ChatPanel events={s.entries} streaming={streaming} onSend={p.onSend} blocks={blocks}
               decisions={s.decisions}
               renderApproval={(it) => <ApprovalCard approvalId={it.approvalId} action={it.action} input={it.input} diff={it.diff}
                 decision={s.decisions[it.approvalId]} busy={!!s.answering[it.approvalId]} onDecide={(id, d, sc) => void c.decide(id, d, sc)} />} />

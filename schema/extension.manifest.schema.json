@@ -85,13 +85,20 @@
         "commands": { "type": "array", "items": { "type": "object" } },
         "agentActions": { "type": "array", "description": "Browser-side tools the agent may call", "items": { "type": "object", "required": ["name", "description", "inputSchema"], "properties": { "name": {"type":"string"}, "description": {"type":"string"}, "inputSchema": {"type":"object"}, "requiresApproval": {"type":"boolean", "default": false} } } },
         "agentComponents": { "type": "array", "description": "Render blocks the agent may emit (generative UI catalog)", "items": { "type": "object", "required": ["name", "propsSchema"], "properties": { "name": {"type":"string"}, "description": {"type":"string"}, "propsSchema": {"type":"object"} } } },
+        "agent": { "type": "object", "description": "Agent extension points (AGENT_API_VERSION 1). Each registration at runtime must match an entry here and the extension needs the agent:contribute permission.", "additionalProperties": false, "properties": {
+          "tools": { "type": "array", "items": { "type": "object", "required": ["name", "description", "inputSchema"], "properties": { "name": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,64}$"}, "description": {"type":"string"}, "inputSchema": {"type":"object"}, "readOnly": {"type":"boolean","default": false} } } },
+          "contextProviders": { "type": "array", "items": { "type": "object", "required": ["id"], "properties": { "id": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,64}$"}, "description": {"type":"string"} } } },
+          "renderers": { "type": "array", "items": { "type": "object", "required": ["id"], "properties": { "id": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,64}$"}, "description": {"type":"string"}, "propsSchema": {"type":"object"} } } },
+          "slashCommands": { "type": "array", "items": { "type": "object", "required": ["name"], "properties": { "name": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,64}$"}, "description": {"type":"string"} } } },
+          "views": { "type": "array", "items": { "type": "object", "required": ["id"], "properties": { "id": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,64}$"}, "title": {"type":"string"} } } }
+        } },
         "agentContext": { "type": "array", "description": "Context keys this extension publishes to the agent", "items": { "type": "string" } },
         "settings": { "type": "object" }
       }
     },
     "permissions": {
       "type": "array",
-      "items": { "type": "string", "pattern": "^(datasource:(\\*|[a-z0-9-]+)|http:[^\\s]+|kv|kv:read:[a-z0-9]+(\\.[a-z0-9-]+)+|events:[A-Za-z0-9._-]+|secret:[A-Za-z0-9_-]+|agent:invoke|mcp:[a-z0-9-]+)$" }
+      "items": { "type": "string", "pattern": "^(datasource:(\\*|[a-z0-9-]+)|http:[^\\s]+|kv|kv:read:[a-z0-9]+(\\.[a-z0-9-]+)+|events:[A-Za-z0-9._-]+|secret:[A-Za-z0-9_-]+|agent:invoke|agent:contribute|mcp:[a-z0-9-]+)$" }
     },
     "dependencies": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Other Nebula extensions, by id" }
   }
