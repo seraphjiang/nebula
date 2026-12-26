@@ -1,0 +1,93 @@
+# Nebula: requirements (initial doc)
+
+Source of truth for what was asked. Everything you shared is here, first as structured requirements and then verbatim in the appendix. Design responses live in [PLAN.md](PLAN.md), [INTERFACES.md](INTERFACES.md) and [DEV-AND-TEST.md](DEV-AND-TEST.md). Items marked *(assumption)* are mine and still need your confirmation.
+
+## 1. Vision
+Rebuild OpenSearch Dashboards (OSD) under a new name, **Nebula**: a web app for **visualization, analytics, observability and search** for the **agentic world**. OSD's architecture is too old and too heavy.
+
+## 2. Goals
+1. **Very fast build.** Bundling is easy and close to the build, not a separate heavy step.
+2. **Extensions without rebuilding the core.** An extension can be imported with no rebuild of the Nebula source and no re-bundle. (Today an OSD plugin must be rebuilt together with all of OSD and its dependencies.)
+3. **Extension independence.** An extension has its own CSS, modules and dependencies, and must not impact the core or other extensions.
+4. **Everything is an extension, like VS Code.** All key features are extensions. None of them are part of the core.
+5. **AI-native backend.** Good, AI-friendly schemas and APIs. MCP support out of the box.
+6. **AI-native frontend experience.**
+7. **Extension app store.** An admin installs extensions. A consumer (user) enables approved extensions if they want to.
+8. **Public interfaces from day 1,** with a good interface and API definition, for both build time and run time (the web API).
+9. **Fully testable from day 1.** UI tests run local or remote, headless, with authentication.
+10. **Dev server mode** with automatic change detection and rebuild of only what is needed, and a small gap between the dev and the distribution builds.
+11. **Telemetry mode** for debugging, profiling and OpenTelemetry tracing, working on the actual running web app.
+
+## 3. Core scope (platform capabilities only)
+The core contains only the platform needed to run and manage extensions:
+- Extension runtime: run, manage, install, enable
+- Navigation (core navigation)
+- Web sandbox
+- Connect to data sources
+- Manage credentials
+- Integration with other web services
+- Configure agents and MCP
+- OAuth support
+- Login out of the box
+
+**Data sources to support:** OpenSearch, Prometheus, S3, CloudWatch, ClickHouse, Datadog.
+
+## 4. Technical requirements
+- Micro-frontend architecture.
+- Support modern UI frameworks, for example shadcn.
+- Backend language: Rust or Go. *(Decided: Go.)*
+- Extensions load as prebuilt ES modules through import maps and a manifest. *(Decided.)*
+- Extensions may have server-side code, sandboxed. *(Decided: WASM.)*
+- Deployment: self-hosted, as a single binary or Docker image. *(Decided.)*
+- Tenancy: multi-tenant with RBAC. *(Decided.)*
+- Auth: local login, OIDC and OAuth, SAML later. *(Decided.)*
+- Sample extensions in v1: Explore, Dashboards, Search. *(Decided.)*
+- Eventually run in a **multi-tenant environment in AWS cloud for different customers**. You asked whether Go supports tenant isolation well. Answer: isolation comes from architecture (silo deployments, row-level security, per-tenant KMS keys, tenant in request context) and not from the language. See PLAN.md.
+
+## 5. AI-native requirements
+**Backend**
+- AI-friendly schema and API: typed operations with JSON Schema, one definition that generates REST, OpenAPI and MCP.
+- MCP server out of the box. Core can also use external MCP servers and agents.
+
+**Frontend**
+- The agent is a first-class UI user: copilot panel, command palette, "ask about this", view context shared with the agent, agent-callable UI actions, generative UI from a safe catalog, approvals.
+
+## 6. Extension store
+- Admin can install extensions.
+- Users can enable approved extensions if they want.
+- Further design: registries, signing, policies, revocation, audit (see PLAN.md).
+
+## 7. Public interfaces (day 1)
+- **Build time:** manifest, SDK, UI kit, CLI.
+- **Run time:** REST API (OpenAPI), MCP, agent event stream.
+- Both with good interface and API definitions.
+
+## 8. Testing and development
+- Test is key. Full testable test suite from day 1.
+- All UI tests can run **locally or remotely**, in **headless mode**, and **with authentication**.
+- **Dev server mode:** if any file changes (browser, extension or backend code), it decides automatically whether a rebuild is needed, which parts to rebuild, and assembles again.
+- Dev compiled version and distribution version should differ as little as possible.
+- Dev version supports a **telemetry mode** for debugging and **profiling**, and can enable **OpenTelemetry tracing**, for the actual running web app.
+
+## 9. Open questions
+- Is "Nebula" final? (Check for naming and trademark collisions.) *(open)*
+- Language for server-side extension authors: TinyGo, Rust or AssemblyScript? *(open)*
+- Dashboards: import OSD saved objects, or define a new format? *(open)*
+- Go is not installed on the build box. *(blocking M1)*
+
+## Appendix: your messages, verbatim
+> let's do one project, i want to rebuild a new osd we should call different name for agentic world web app for visualzation, analaytic and obserabilty and search. osd achitecture is too older and heavy. we need to rebuild. make build very fast, and bundle easy and close to build. make extendsion could be import without rebuild osd source code. or without rebundle. (today, plugin need to rebuild with all osd and osd dependencies), plugig could have its own css/ module, dependiesn, but shoudl not impact osd. all he key feature will dedvelip as plugin/extesion like vs code. it should not be part of core osd. core osd only contains platform capaoblity to run manage extension. navigation core. web sanbox. connect to datasource, manage cresential , integration with other webserice, configure agent, mpc, suport oauth , support login out of box. support connect to opensarch , promisues, s3, clw, clienthose, datadog. the technical support micro-frontend, and support model ui framework e.g. shadcn, let's plan and create a local git repo, ask me any qusiton to plan
+
+> Answers to my planning questions: stack = "Rust/Go backend + TS frontend"; extension loading = "Prebuilt ESM bundles + import maps + manifest"; server-side extensions = "Yes: sandboxed server-side extensions"; scope = "Single binary or Docker image, self-hosted", "Multi-tenant with RBAC", "Auth: OIDC/OAuth + local login, SAML later", "Include sample extensions: Explore, Dashboards, Search".
+
+> build for ai native, e.g. provide all ai frienly good schema api. provide mcp support out of box. does go support tenant isolation well. we will eventual run in multille tenent evnironkent in aws cloud for differnt cx
+
+> ai native backend, ai experience native on frontend
+
+> we should be able to have extension app store. allow admin to isntall extension, allow consume/user to enable approved extension if they want.
+
+> there should be public frontend interface for both buld time user, and run time webapi since day 1 with good interace and api definiton.
+
+> from environment practice, test is key, we have full testable tset since daay. especially, all ui test could be run local or remote. test cuould be run i headless mode. it could support authenticaiton. there should be a dev server mode. if any file (browser, extension, backend code) it will automatica decinde if need to rebuild, which to rebuld and assumble again. the dev compiled version and distro version should be less differnce . dev version could support telemey mode, which support help debugging. and profiling. it could alos enable open telemetry trace. for actual web running.
+
+> where is folder for project, have you created ? let's call it nebula , put all i shared into initial doc

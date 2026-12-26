@@ -1,5 +1,7 @@
 # Nebula — extension-first web platform for agentic-world observability
 
+Source requirements: [REQUIREMENTS.md](REQUIREMENTS.md).
+
 Replaces the heavy OpenSearch Dashboards (OSD) model. **Core = platform only. Every user-facing feature is an extension.**
 
 ## Decisions (confirmed)
