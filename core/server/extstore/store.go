@@ -69,6 +69,17 @@ type Config struct {
 	// Secrets gives access to the credential vault for registry credentials (looked up lazily: the vault module is
 	// built after this one). Nil or returning nil disables setRegistryCredentials.
 	Secrets func() extsrc.SecretStore
+	// ForbidUnsigned is the operator ceiling (config extensions.allow_unsigned false): no tenant policy can allow
+	// unsigned extensions. A tenant setting can only narrow what the platform allows.
+	ForbidUnsigned bool
+	// TenantRegistriesDisabled refuses addRegistry (config extensions.registries.tenant_enabled false).
+	TenantRegistriesDisabled bool
+	// MaxConcurrentUploads bounds uploads being read at once, server wide (default 2); the rest get 429.
+	MaxConcurrentUploads int
+	// UploadQuotaBytes and UploadQuotaVersions bound what one tenant keeps in its upload registry (defaults 256 MiB, 50).
+	// Beyond them the oldest versions that no install references are pruned; if that is not enough the upload is refused.
+	UploadQuotaBytes    int64
+	UploadQuotaVersions int
 	// UploadsDisabled turns off uploadExtension (config extensions.upload.enabled).
 	UploadsDisabled bool
 	// MaxUploadBytes bounds an uploaded package (compressed); 0 means 32 MiB.
@@ -87,6 +98,7 @@ type Service struct {
 	audit *audit.Log
 	mgr   *extsrc.Manager
 	pkgs  extsrc.PackageStore
+	upSem chan struct{}
 	now   func() time.Time
 
 	mu      sync.RWMutex
@@ -134,6 +146,17 @@ func OpenWithState(cfg Config, st store.Store, al *audit.Log, build func(registr
 		return nil, err
 	}
 	s := &Service{cfg: cfg, db: db, st: st, audit: al, now: time.Now}
+	if cfg.MaxConcurrentUploads <= 0 {
+		cfg.MaxConcurrentUploads = 2
+	}
+	if cfg.UploadQuotaBytes <= 0 {
+		cfg.UploadQuotaBytes = 256 << 20
+	}
+	if cfg.UploadQuotaVersions <= 0 {
+		cfg.UploadQuotaVersions = 50
+	}
+	s.cfg = cfg
+	s.upSem = make(chan struct{}, cfg.MaxConcurrentUploads)
 	if s.pkgs = cfg.Packages; s.pkgs == nil {
 		if s.pkgs, err = extsrc.NewLocalStore(filepath.Join(cfg.Dir, "_packages")); err != nil {
 			db.Close()
@@ -307,8 +330,10 @@ type TrustedKey struct {
 }
 
 type Policy struct {
-	AllowUnsigned bool         `json:"allowUnsigned"`
-	TrustedKeys   []TrustedKey `json:"trustedKeys"`
+	AllowUnsigned bool `json:"allowUnsigned"`
+	// BlockedByOperator is true when the platform forbids unsigned extensions (config extensions.allow_unsigned).
+	BlockedByOperator bool         `json:"blockedByOperator"`
+	TrustedKeys       []TrustedKey `json:"trustedKeys"`
 }
 
 type Revocation struct {
@@ -403,6 +428,9 @@ func union(a, b []string) []string {
 // ---- policy and trusted keys ----
 
 func (s *Service) allowUnsigned(ctx context.Context, tn string) bool {
+	if s.cfg.ForbidUnsigned {
+		return false // operator ceiling: a tenant can only narrow it
+	}
 	var v int
 	if err := s.db.QueryRowContext(ctx, `SELECT allow_unsigned FROM tenant_policy WHERE tenant = ?`, tn).Scan(&v); err != nil {
 		return s.cfg.DefaultAllowUnsigned
@@ -434,7 +462,7 @@ func (s *Service) GetPolicy(ctx context.Context) (Policy, error) {
 	if err != nil {
 		return Policy{}, err
 	}
-	pol := Policy{AllowUnsigned: s.allowUnsigned(ctx, p.TenantID), TrustedKeys: []TrustedKey{}}
+	pol := Policy{AllowUnsigned: s.allowUnsigned(ctx, p.TenantID), TrustedKeys: []TrustedKey{}, BlockedByOperator: s.cfg.ForbidUnsigned}
 	rows, err := s.db.QueryContext(ctx, `SELECT key_id, pubkey, label, added_by, added_at FROM trust_keys WHERE tenant = ? ORDER BY key_id`, p.TenantID)
 	if err != nil {
 		return pol, err
@@ -456,6 +484,9 @@ func (s *Service) SetAllowUnsigned(ctx context.Context, allow bool, dry bool) (P
 	p, err := admin(ctx)
 	if err != nil {
 		return Policy{}, err
+	}
+	if allow && s.cfg.ForbidUnsigned {
+		return Policy{}, s.record(ctx, "store.policy.set", "allowUnsigned", apierr.Forbidden("unsigned_blocked_by_operator", "this server does not allow unsigned extensions", "The operator can lift this with the config key extensions.allow_unsigned. Sign the package and trust the publisher's key instead."), nil)
 	}
 	if !dry {
 		if _, err := s.db.ExecContext(ctx, `INSERT INTO tenant_policy (tenant, allow_unsigned) VALUES (?,?)
@@ -569,7 +600,9 @@ func (s *Service) verify(ctx context.Context, tn string, src extsrc.Source, id, 
 	}
 	if trust.Level == extsrc.TrustUnsigned && !(allowUnsigned && s.allowUnsigned(ctx, tn)) {
 		hint := "Ask the publisher for a signed release."
-		if allowUnsigned {
+		if s.cfg.ForbidUnsigned {
+			hint = "This server's operator does not allow unsigned extensions at all (extensions.allow_unsigned). Sign the package and trust the publisher's key."
+		} else if allowUnsigned {
 			hint = "The tenant policy does not allow unsigned extensions (setStorePolicy)."
 		}
 		return nil, apierr.Forbidden("unsigned_extension", id+"@"+version+" is not signed", hint)

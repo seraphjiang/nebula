@@ -473,4 +473,15 @@ func (u *UploadSource) Put(ctx context.Context, archive []byte, signature string
 	return vm, nil
 }
 
+// Refs lists every stored upload.
+func (u *UploadSource) Refs(ctx context.Context) ([]Ref, error) { return u.store.List(ctx, "") }
+
+// Remove deletes one stored upload.
+func (u *UploadSource) Remove(ctx context.Context, r Ref) error {
+	u.mu.Lock()
+	delete(u.meta, r.Digest)
+	u.mu.Unlock()
+	return u.store.Delete(ctx, r.ID, r.Version, r.Digest)
+}
+
 var _ Writer = (*UploadSource)(nil)

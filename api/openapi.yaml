@@ -1238,6 +1238,7 @@ components:
       required: [allowUnsigned, trustedKeys]
       properties:
         allowUnsigned: { type: boolean }
+        blockedByOperator: { type: boolean, description: The platform forbids unsigned extensions (config extensions.allow_unsigned); allowUnsigned is then always false and cannot be set }
         trustedKeys: { type: array, items: { $ref: "#/components/schemas/TrustedKey" } }
     Revocation:
       type: object

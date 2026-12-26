@@ -7,10 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
 	"nebula.dev/nebula/core/server/apierr"
+	"nebula.dev/nebula/core/server/audit"
 	"nebula.dev/nebula/core/server/extsrc"
 	"nebula.dev/nebula/core/server/pkg"
 	"nebula.dev/nebula/core/server/registry"
@@ -134,6 +136,9 @@ func (s *Service) AddRegistry(ctx context.Context, req AddRegistryRequest, dry b
 	}
 	var res AddRegistryResult
 	err = func() error {
+		if s.cfg.TenantRegistriesDisabled {
+			return apierr.Forbidden("tenant_registries_disabled", "tenant registries are turned off on this server", "An operator can enable them with the config key extensions.registries.tenant_enabled.")
+		}
 		if len(req.Settings) == 0 {
 			req.Settings = json.RawMessage(`{}`)
 		}
@@ -317,6 +322,9 @@ type UploadReview struct {
 
 func (s *Service) uploadLimits() pkg.Limits {
 	l := s.cfg.Limits
+	if l.MaxTotalSize <= 0 {
+		l.MaxTotalSize = 64 << 20 // below the install default (128 MiB): an upload is held in memory while it is checked
+	}
 	l.MaxArchive = s.cfg.MaxUploadBytes
 	if l.MaxArchive <= 0 {
 		l.MaxArchive = 32 << 20
@@ -419,7 +427,9 @@ func (s *Service) Upload(ctx context.Context, archive []byte, signature string, 
 		}
 		rev.Signed, rev.Signer = trust.Level == extsrc.TrustSigned, trust.Signer
 		if !rev.Signed {
-			if s.allowUnsigned(ctx, p.TenantID) {
+			if s.cfg.ForbidUnsigned {
+				rev.Warnings = append(rev.Warnings, "unsigned: blocked by operator policy (extensions.allow_unsigned is off), it can never be installed on this server; sign it and trust the publisher's key")
+			} else if s.allowUnsigned(ctx, p.TenantID) {
 				rev.Warnings = append(rev.Warnings, "not signed: installing it needs allowUnsigned and your tenant policy allows that")
 			} else {
 				rev.Warnings = append(rev.Warnings, "not signed: your tenant policy does not allow unsigned extensions, so it cannot be installed until you trust a publisher key and upload the signature (setStorePolicy, addTrustedKey)")
@@ -451,6 +461,9 @@ func (s *Service) Upload(ctx context.Context, archive []byte, signature string, 
 		up, err := s.mgr.Uploads(ctx)
 		if err != nil {
 			return apierr.Conflict("uploads_disabled", err.Error(), "")
+		}
+		if err := s.makeRoom(ctx, up, p.TenantID, pk.Digest, int64(len(archive))); err != nil {
+			return err
 		}
 		if _, err := up.Put(ctx, archive, signature); err != nil {
 			if errors.Is(err, extsrc.ErrConflict) {
@@ -519,4 +532,83 @@ func (s *Service) SetRegistryCredentials(ctx context.Context, name string, creds
 		return err
 	}
 	return s.record(ctx, "registry.credentials.set", name, err, map[string]any{"fields": len(creds)})
+}
+
+// AcquireUpload reserves one of the server wide upload slots; the caller must call release. When all are busy the
+// request is refused at once with 429 instead of queueing archives in memory.
+func (s *Service) AcquireUpload() (release func(), err error) {
+	select {
+	case s.upSem <- struct{}{}:
+		return func() { <-s.upSem }, nil
+	default:
+		e := apierr.New(http.StatusTooManyRequests, "too_many_uploads", "too many uploads are being processed", "Retry in a few seconds.")
+		e.RetryAfter = 5 * time.Second
+		return nil, e
+	}
+}
+
+// makeRoom enforces the per tenant upload quota. Uploads that no install of this tenant references are pruned,
+// oldest version first, until the new package fits; if it still does not, the upload is refused with 413.
+func (s *Service) makeRoom(ctx context.Context, up *extsrc.UploadSource, tn, digest string, size int64) error {
+	refs, err := up.Refs(ctx)
+	if err != nil {
+		return err
+	}
+	for _, r := range refs {
+		if r.Digest == digest {
+			return nil // the same bytes again: no new storage
+		}
+	}
+	used := func() (int64, int) {
+		var b int64
+		for _, r := range refs {
+			b += r.Size
+		}
+		return b, len(refs)
+	}
+	over := func() bool {
+		b, n := used()
+		return b+size > s.cfg.UploadQuotaBytes || n+1 > s.cfg.UploadQuotaVersions
+	}
+	if !over() {
+		return nil
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT digest FROM versions WHERE tenant = ?`, tn)
+	if err != nil {
+		return err
+	}
+	referenced := map[string]bool{}
+	for rows.Next() {
+		var d string
+		if err := rows.Scan(&d); err != nil {
+			rows.Close()
+			return err
+		}
+		referenced[d] = true
+	}
+	rows.Close()
+	sort.SliceStable(refs, func(i, j int) bool { // oldest first: lowest version of each extension
+		if refs[i].ID == refs[j].ID {
+			return registry.CompareVersions(refs[i].Version, refs[j].Version) < 0
+		}
+		return refs[i].ID < refs[j].ID
+	})
+	for i := 0; i < len(refs) && over(); {
+		if referenced[refs[i].Digest] {
+			i++
+			continue
+		}
+		if err := up.Remove(ctx, refs[i]); err != nil {
+			return err
+		}
+		_ = s.audit.Record(ctx, audit.Entry{Action: "extension.upload.prune", Target: refs[i].ID + "@" + refs[i].Version, Outcome: "ok", Detail: map[string]any{"reason": "quota"}})
+		refs = append(refs[:i], refs[i+1:]...)
+	}
+	if over() {
+		b, n := used()
+		return apierr.New(http.StatusRequestEntityTooLarge, "upload_quota_exceeded",
+			fmt.Sprintf("this tenant's upload registry holds %d versions / %d bytes; adding this package would pass the quota (%d versions, %d bytes) and every kept version is installed", n, b, s.cfg.UploadQuotaVersions, s.cfg.UploadQuotaBytes),
+			"Uninstall or update extensions so old uploads are released, or ask the operator to raise extensions.upload.quota_bytes.")
+	}
+	return nil
 }

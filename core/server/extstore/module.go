@@ -159,6 +159,11 @@ func Module(s *Service, al *audit.Log) httpapi.Module {
 			if err := adminCheck(ctx); err != nil { // before reading a byte of the body
 				return nil, err
 			}
+			release, err := s.AcquireUpload()
+			if err != nil {
+				return nil, err
+			}
+			defer release()
 			archive, sig, err := readUpload(r, s.UploadLimit())
 			if err != nil {
 				return nil, err

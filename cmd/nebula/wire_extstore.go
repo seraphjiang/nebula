@@ -38,6 +38,14 @@ func init() {
 			Description: "Server side directories of .nebulaext packages (each with an optional .minisig) offered as install sources named dir-<basename>. Only these directories can be used by a localdir source; packages are verified like any other source. Empty by default."},
 		config.Key{Name: "extensions.upload.enabled", Type: config.Bool, Default: true,
 			Description: "Allow admins to upload extension packages (POST /v1/extensions/upload)."},
+		config.Key{Name: "extensions.registries.tenant_enabled", Type: config.Bool, Default: true,
+			Description: "Let tenant admins add their own extension registries (POST /v1/store/registries). Operator registries (registry.sources, extensions.sources) are unaffected."},
+		config.Key{Name: "extensions.upload.max_concurrent", Type: config.Int, Default: 2, Min: ptr(int64(1)), Max: ptr(int64(64)),
+			Description: "Uploads processed at once, server wide. An upload is held in memory while it is checked; extra uploads are refused with 429 and Retry-After."},
+		config.Key{Name: "extensions.upload.quota_bytes", Type: config.Int, Default: 256 << 20, Min: ptr(int64(1 << 20)),
+			Description: "Bytes one tenant may keep in its upload registry. Over the quota the oldest uploads that no install references are pruned; if that is not enough the upload is refused with 413 upload_quota_exceeded."},
+		config.Key{Name: "extensions.upload.quota_versions", Type: config.Int, Default: 50, Min: ptr(int64(1)),
+			Description: "Package versions one tenant may keep in its upload registry (same pruning and refusal as extensions.upload.quota_bytes)."},
 		config.Key{Name: "extensions.upload.max_bytes", Type: config.Int, Default: 32 << 20, Min: ptr(int64(1024)), Max: ptr(int64(256 << 20)),
 			Description: "Largest accepted upload (compressed .nebulaext bytes). Larger bodies are refused with 413 while streaming."},
 		config.Key{Name: "extensions.storage.type", Type: config.String, Default: "local", Env: "NEBULA_EXTENSIONS_STORAGE",
@@ -113,7 +121,10 @@ func init() {
 			}
 			ecfg := extstore.Config{DBDir: env.DBDir, Dir: filepath.Join(env.Home, "store"), DefaultAllowUnsigned: env.Dev, Catalog: env.Cat,
 				PlatformSources: platform, SourceEnv: senv, Packages: pkgs, Secrets: vaultSecrets,
-				MaxUploadBytes: env.Config.Int("extensions.upload.max_bytes"), UploadsDisabled: !env.Config.Bool("extensions.upload.enabled"),
+				MaxUploadBytes: env.Config.Int("extensions.upload.max_bytes"),
+				ForbidUnsigned: !(env.Config.Bool("extensions.allow_unsigned") || env.Dev), TenantRegistriesDisabled: !env.Config.Bool("extensions.registries.tenant_enabled"),
+				MaxConcurrentUploads: int(env.Config.Int("extensions.upload.max_concurrent")), UploadQuotaBytes: env.Config.Int("extensions.upload.quota_bytes"),
+				UploadQuotaVersions: int(env.Config.Int("extensions.upload.quota_versions")), UploadsDisabled: !env.Config.Bool("extensions.upload.enabled"),
 				Log: func(msg string, args ...any) { env.Log.Warn(msg, args...) }}
 			svc, err := extstore.OpenWithState(ecfg,
 				env.Store, al, func(st registry.State) ([]*registry.Client, error) {

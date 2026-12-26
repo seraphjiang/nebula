@@ -238,12 +238,15 @@ func Read(archive []byte, lim Limits) (*Package, error) {
 		if total += hd.Size; total > lim.MaxTotalSize {
 			return nil, fmt.Errorf("package expands beyond %d bytes", lim.MaxTotalSize)
 		}
-		if total > 1<<20 && total/int64(max(len(archive), 1)) > lim.MaxRatio {
-			return nil, fmt.Errorf("compression ratio over %d:1, refusing (possible zip bomb)", lim.MaxRatio)
-		}
 		b, err := io.ReadAll(io.LimitReader(tr, hd.Size+1))
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", hd.Name, err)
+		}
+		// Ratio of everything expanded so far to the compressed bytes consumed so far (the byte reader is read one
+		// byte at a time by the decompressor, so the position is exact). Checked after every entry, so one early huge
+		// entry in a tiny archive is caught, not averaged away over the whole file.
+		if consumed := int64(len(archive) - br.Len()); total > 256<<10 && total/max(consumed, 1) > lim.MaxRatio {
+			return nil, fmt.Errorf("compression ratio over %d:1, refusing (possible zip bomb)", lim.MaxRatio)
 		}
 		if int64(len(b)) != hd.Size {
 			return nil, fmt.Errorf("%s: truncated", hd.Name)
