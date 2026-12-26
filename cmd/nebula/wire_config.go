@@ -39,7 +39,7 @@ func init() {
 		config.Key{Name: "auth.proxy_tenant", Type: config.String, Flag: "proxy-tenant", Env: "NEBULA_PROXY_TENANT", Default: "demo",
 			Description: "Tenant id for users authenticated by the trusted proxy."},
 		config.Key{Name: "auth.admins", Type: config.List, Flag: "admins", Env: "NEBULA_ADMINS",
-			Description: "Comma-separated identities that are admins in proxy-auth mode (empty: everyone)."},
+			Description: "Comma-separated identities that are admins in proxy-auth mode (empty: nobody is admin, except with --dev where everyone is)."},
 		config.Key{Name: "auth.alb_signer", Type: config.String, Flag: "alb-signer", Env: "NEBULA_ALB_SIGNER",
 			Description: "ARN of the load balancer to pin; requires its signed x-amzn-oidc-data token on every proxied request."},
 		config.Key{Name: "store.db", Type: config.String, Flag: "db", Env: "NEBULA_DB",

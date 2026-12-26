@@ -44,7 +44,7 @@ log:
 | `agent.model` | string | `(empty)` | `NEBULA_AGENT_MODEL` | `--agent-model` |  | Model name for the agent provider. |
 | `agent.provider` | string | `(empty)` | `NEBULA_AGENT_PROVIDER` | `--agent-provider` |  | Model provider for the agent: anthropic, openai (any OpenAI-compatible endpoint), fake (dev echo); empty disables the agent. |
 | `agent.session_budget` | int | `200000` |  | `--agent-session-budget` | tenant (tighten only), hot | Token budget per session. A tenant may lower it for itself, never raise it. |
-| `auth.admins` | list | `(empty)` | `NEBULA_ADMINS` | `--admins` |  | Comma-separated identities that are admins in proxy-auth mode (empty: everyone). |
+| `auth.admins` | list | `(empty)` | `NEBULA_ADMINS` | `--admins` |  | Comma-separated identities that are admins in proxy-auth mode (empty: nobody is admin, except with --dev where everyone is). |
 | `auth.alb_signer` | string | `(empty)` | `NEBULA_ALB_SIGNER` | `--alb-signer` |  | ARN of the load balancer to pin; requires its signed x-amzn-oidc-data token on every proxied request. |
 | `auth.proxy_secret_file` | string | `(empty)` | `NEBULA_PROXY_SECRET_FILE` | `--proxy-secret-file` |  | Enable trusted-proxy auth with the shared secret in this file (mode 0600). |
 | `auth.proxy_tenant` | string | `demo` | `NEBULA_PROXY_TENANT` | `--proxy-tenant` |  | Tenant id for users authenticated by the trusted proxy. |
