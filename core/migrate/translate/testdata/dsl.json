@@ -1,0 +1,359 @@
+[
+  {
+    "name": "lucene_basic",
+    "from": "lucene",
+    "to": "ppl",
+    "text": "service:payment AND severity_text:(ERROR OR WARN) AND NOT body:\"timeout\"",
+    "hints": {
+      "index": "otel-logs-demo",
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | where match(service, 'payment') and match(severity_text, 'ERROR') or match(severity_text, 'WARN') and not match_phrase(body, 'timeout')",
+    "warnings": 0
+  },
+  {
+    "name": "lucene_range",
+    "from": "lucene",
+    "to": "ppl",
+    "text": "status:[500 TO 599] AND bytes:\u003e1000",
+    "hints": {
+      "index": "otel-logs-demo",
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | where status \u003e= 500 and status \u003c= 599 and bytes \u003e 1000",
+    "warnings": 0
+  },
+  {
+    "name": "lucene_wild",
+    "from": "lucene",
+    "to": "ppl",
+    "text": "service:pay* error",
+    "hints": {
+      "index": "otel-logs-demo",
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | where like(service, 'pay%') or match(body, 'error')",
+    "warnings": 2
+  },
+  {
+    "name": "lucene_exists",
+    "from": "lucene",
+    "to": "ppl",
+    "text": "_exists_:trace_id AND NOT _missing_:span_id",
+    "hints": {
+      "index": "otel-logs-demo",
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | where isnotnull(trace_id) and not isnull(span_id)",
+    "warnings": 0
+  },
+  {
+    "name": "lucene_regex",
+    "from": "lucene",
+    "to": "ppl",
+    "text": "body:/err.*/",
+    "hints": {
+      "index": "otel-logs-demo",
+      "defaultOtel": true
+    },
+    "expect": "",
+    "unsupported": [
+      "regular expression"
+    ],
+    "warnings": 0
+  },
+  {
+    "name": "lucene_fuzzy",
+    "from": "lucene",
+    "to": "ppl",
+    "text": "body:timeot~2",
+    "hints": {
+      "index": "otel-logs-demo",
+      "defaultOtel": true
+    },
+    "expect": "",
+    "unsupported": [
+      "fuzzy or proximity"
+    ],
+    "warnings": 0
+  },
+  {
+    "name": "lucene_boost",
+    "from": "lucene",
+    "to": "ppl",
+    "text": "body:error^2 body:fatal",
+    "hints": {
+      "index": "otel-logs-demo",
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | where match(body, 'error') or match(body, 'fatal')",
+    "warnings": 2
+  },
+  {
+    "name": "lucene_unbalanced",
+    "from": "lucene",
+    "to": "ppl",
+    "text": "(a AND b",
+    "hints": {
+      "index": "otel-logs-demo",
+      "defaultOtel": true
+    },
+    "expect": "",
+    "unsupported": [
+      "syntax"
+    ],
+    "warnings": 0
+  },
+  {
+    "name": "lucene_free",
+    "from": "lucene",
+    "to": "ppl",
+    "text": "connection refused",
+    "hints": {
+      "index": "otel-logs-demo",
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | where match(body, 'connection') or match(body, 'refused')",
+    "warnings": 2
+  },
+  {
+    "name": "lucene_dates",
+    "from": "lucene",
+    "to": "ppl",
+    "text": "@timestamp:[now-1h TO now]",
+    "hints": {
+      "index": "otel-logs-demo",
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | where `@timestamp` \u003e= date_sub(now(), interval 1 hour) and `@timestamp` \u003c= now()",
+    "warnings": 0
+  },
+  {
+    "name": "kql_basic",
+    "from": "kql",
+    "to": "ppl",
+    "text": "service:payment and not severity_text:INFO and severity_number \u003e= 17",
+    "hints": {
+      "index": "otel-logs-demo",
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | where match(service, 'payment') and not match(severity_text, 'INFO') and severity_number \u003e= 17",
+    "warnings": 0
+  },
+  {
+    "name": "kql_or_group",
+    "from": "kql",
+    "to": "ppl",
+    "text": "service:(payment or checkout) and level:error",
+    "hints": {
+      "index": "otel-logs-demo",
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | where match(service, 'payment') or match(service, 'checkout') and match(severity_text, 'error')",
+    "warnings": 0
+  },
+  {
+    "name": "kql_wild",
+    "from": "kql",
+    "to": "ppl",
+    "text": "message:time* and host.name:web-*",
+    "hints": {
+      "index": "otel-logs-demo",
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | where like(body, 'time%') and like(host, 'web-%')",
+    "warnings": 0
+  },
+  {
+    "name": "kql_exists",
+    "from": "kql",
+    "to": "ppl",
+    "text": "trace_id:*",
+    "hints": {
+      "index": "otel-logs-demo",
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | where isnotnull(trace_id)",
+    "warnings": 0
+  },
+  {
+    "name": "kql_free",
+    "from": "kql",
+    "to": "ppl",
+    "text": "error timeout",
+    "hints": {
+      "index": "otel-logs-demo",
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | where match(body, 'error') and match(body, 'timeout')",
+    "warnings": 1
+  },
+  {
+    "name": "dsl_bool",
+    "from": "dsl",
+    "to": "ppl",
+    "text": "{\"query\":{\"bool\":{\"must\":[{\"match\":{\"body\":\"error\"}},{\"term\":{\"service\":\"payment\"}}],\"filter\":[{\"range\":{\"@timestamp\":{\"gte\":\"now-15m\"}}}],\"must_not\":[{\"exists\":{\"field\":\"trace_id\"}}]}},\"size\":5,\"sort\":[{\"@timestamp\":\"desc\"}],\"_source\":[\"body\",\"service\"]}",
+    "hints": {
+      "index": "otel-logs-demo",
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | where match(body, 'error') and service = 'payment' and `@timestamp` \u003e= date_sub(now(), interval 15 minute) and not isnotnull(trace_id) | sort -`@timestamp` | fields body, service | head 5",
+    "warnings": 0
+  },
+  {
+    "name": "dsl_terms_wild",
+    "from": "dsl",
+    "to": "ppl",
+    "text": "{\"query\":{\"bool\":{\"filter\":[{\"terms\":{\"service\":[\"a\",\"b\"]}},{\"wildcard\":{\"host\":\"web-*\"}},{\"prefix\":{\"uri\":\"/api\"}}]}}}",
+    "hints": {
+      "index": "otel-logs-demo",
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | where service in ('a', 'b') and like(host, 'web-%') and like(uri, '/api%') | head 10",
+    "warnings": 1
+  },
+  {
+    "name": "dsl_should",
+    "from": "dsl",
+    "to": "ppl",
+    "text": "{\"query\":{\"bool\":{\"should\":[{\"match_phrase\":{\"body\":\"disk full\"}},{\"match\":{\"body\":{\"query\":\"oom killed\",\"operator\":\"and\"}}}]}}}",
+    "hints": {
+      "index": "otel-logs-demo",
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | where match_phrase(body, 'disk full') or match(body, 'oom killed', operator='AND') | head 10",
+    "warnings": 1
+  },
+  {
+    "name": "dsl_should_optional",
+    "from": "dsl",
+    "to": "ppl",
+    "text": "{\"query\":{\"bool\":{\"must\":[{\"term\":{\"a\":1}}],\"should\":[{\"term\":{\"b\":2}}]}}}",
+    "hints": {
+      "index": "otel-logs-demo",
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | where a = 1 | head 10",
+    "warnings": 2
+  },
+  {
+    "name": "dsl_query_string",
+    "from": "dsl",
+    "to": "ppl",
+    "text": "{\"query\":{\"query_string\":{\"query\":\"service:payment AND level:ERROR\",\"default_operator\":\"AND\"}}}",
+    "hints": {
+      "index": "otel-logs-demo",
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | where match(service, 'payment') and match(severity_text, 'ERROR') | head 10",
+    "warnings": 1
+  },
+  {
+    "name": "dsl_multi_match",
+    "from": "dsl",
+    "to": "ppl",
+    "text": "{\"query\":{\"multi_match\":{\"query\":\"timeout\",\"fields\":[\"body\",\"message\"]}}}",
+    "hints": {
+      "index": "otel-logs-demo",
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | where match(body, 'timeout') or match(body, 'timeout') | head 10",
+    "warnings": 2
+  },
+  {
+    "name": "dsl_agg_terms",
+    "from": "dsl",
+    "to": "ppl",
+    "text": "{\"size\":0,\"query\":{\"match_all\":{}},\"aggs\":{\"by_svc\":{\"terms\":{\"field\":\"service\",\"size\":5},\"aggs\":{\"avg_n\":{\"avg\":{\"field\":\"severity_number\"}}}}}}",
+    "hints": {
+      "index": "otel-logs-demo",
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | stats count() as doc_count, avg(severity_number) as avg_n by service | sort - doc_count | head 5",
+    "warnings": 0
+  },
+  {
+    "name": "dsl_agg_date_hist",
+    "from": "dsl",
+    "to": "ppl",
+    "text": "{\"size\":0,\"aggs\":{\"over_time\":{\"date_histogram\":{\"field\":\"@timestamp\",\"fixed_interval\":\"5m\"}}}}",
+    "hints": {
+      "index": "otel-logs-demo",
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | stats count() as doc_count by span(`@timestamp`, 5m) as `@timestamp_bucket` | sort +`@timestamp_bucket`",
+    "warnings": 0
+  },
+  {
+    "name": "dsl_agg_unsupported",
+    "from": "dsl",
+    "to": "ppl",
+    "text": "{\"size\":0,\"aggs\":{\"x\":{\"filters\":{\"filters\":{\"a\":{\"match_all\":{}}}}}}}",
+    "hints": {
+      "index": "otel-logs-demo",
+      "defaultOtel": true
+    },
+    "expect": "",
+    "unsupported": [
+      "filters"
+    ],
+    "warnings": 0
+  },
+  {
+    "name": "dsl_nested",
+    "from": "dsl",
+    "to": "ppl",
+    "text": "{\"query\":{\"nested\":{\"path\":\"a\",\"query\":{\"match_all\":{}}}}}",
+    "hints": {
+      "index": "otel-logs-demo",
+      "defaultOtel": true
+    },
+    "expect": "",
+    "unsupported": [
+      "nested"
+    ],
+    "warnings": 1
+  },
+  {
+    "name": "dsl_bare_clause",
+    "from": "dsl",
+    "to": "ppl",
+    "text": "{\"match\":{\"body\":\"error\"}}",
+    "hints": {
+      "index": "otel-logs-demo",
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | where match(body, 'error') | head 10",
+    "warnings": 1
+  },
+  {
+    "name": "dsl_bad_json",
+    "from": "dsl",
+    "to": "ppl",
+    "text": "{\"query\":",
+    "hints": {
+      "index": "otel-logs-demo",
+      "defaultOtel": true
+    },
+    "expect": "",
+    "unsupported": [
+      "syntax"
+    ],
+    "warnings": 0
+  },
+  {
+    "name": "dsl_from",
+    "from": "dsl",
+    "to": "ppl",
+    "text": "{\"query\":{\"match_all\":{}},\"from\":20,\"size\":10}",
+    "hints": {
+      "index": "otel-logs-demo",
+      "defaultOtel": true
+    },
+    "expect": "",
+    "unsupported": [
+      "from"
+    ],
+    "warnings": 0
+  }
+]
