@@ -25,7 +25,7 @@
   --nb-leading: 1.55; --nb-leading-tight: 1.25;
   --nb-ease: cubic-bezier(.2, 0, 0, 1); --nb-dur-1: 120ms; --nb-dur-2: 200ms;
   --nb-control-h: 36px; --nb-control-h-sm: 30px; --nb-control-h-lg: 42px; --nb-row-pad: 12px;
-  --nb-topbar-h: 56px; --nb-sidebar-w: 240px;
+  --nb-topbar-h: 56px; --nb-sidebar-w: 240px; --nb-rail-w: 56px; --nb-splitter-w: 6px;
   color-scheme: light;
 }
 :root[data-theme="dark"], :host([data-theme="dark"]), .nb-root[data-theme="dark"] {

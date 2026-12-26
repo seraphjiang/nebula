@@ -2,6 +2,7 @@
 import { createHostContext, matchRoute, newBus, newRegistry, type HostContext } from "../packages/sdk/src/host";
 import { ICONS, iconEl } from "../packages/ui/src/icons";
 import { installViews } from "./views/install";
+import { createLayout } from "./layout";
 import { createThemeManager } from "./theme/manager";
 import { initCommands } from "./automation/instance";
 import type { installAutomation as InstallAutomation } from "./automation/install";
@@ -125,7 +126,12 @@ automationBadge.hidden = true;
 automationBadge.dataset.testid = "automation-indicator";
 automationBadge.setAttribute("role", "status");
 automationBadge.textContent = "Automation active";
-topbar.append(navToggle, crumbs, grow, automationBadge, palette, agentBtn, themeWrap);
+// desktop: collapse the navigation to an icon rail and back (Ctrl/Cmd+B); the narrow-screen drawer button above stays separate
+const navCollapse = iconButton("panel-left", "Collapse navigation", "nb-iconbtn nb-navcollapse", "nav-collapse");
+navCollapse.dataset.nebulaCommand = "layout.nav.toggle";
+navCollapse.setAttribute("aria-controls", "nb-nav");
+navCollapse.setAttribute("aria-expanded", "true");
+topbar.append(navToggle, navCollapse, crumbs, grow, automationBadge, palette, agentBtn, themeWrap);
 
 const appMain = el("div", "nb-app-main");
 appMain.append(topbar, main);
@@ -135,6 +141,14 @@ toasts.setAttribute("aria-label", "Notifications");
 app.append(nav, scrim, appMain);
 root.append(skip, app, toasts);
 
+document.documentElement.dataset.nebulaScope = boot.tenant.id + ":" + boot.user.id; // scopes the persisted layout to this user
+const layout = createLayout({ app, onChange: (m) => {
+  navCollapse.setAttribute("aria-expanded", String(m === "expanded"));
+  navCollapse.setAttribute("aria-label", m === "expanded" ? "Collapse navigation" : "Expand navigation");
+  auto?.refresh();
+} });
+navCollapse.addEventListener("click", () => act("layout.nav.toggle"));
+addEventListener("keydown", (ev) => { if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && !ev.altKey && ev.key.toLowerCase() === "b") { ev.preventDefault(); act("layout.nav.toggle"); } });
 const setNavOpen = (open: boolean) => {
   if (open) app.setAttribute("data-nav-open", "true"); else app.removeAttribute("data-nav-open");
   navToggle.setAttribute("aria-expanded", String(open));
@@ -236,6 +250,7 @@ const isHere = (route: string, path: string) => path === route || (route !== "/"
 const navLink = (title: string, route: string, icon: string, ext?: string) => {
   const a = el("a", "nb-nav-item");
   a.append(iconEl(icon, 17), el("span", undefined, title));
+  a.title = title; a.setAttribute("aria-label", title); // the name survives the icon-only rail
   a.href = base + route;
   a.dataset.testid = "nav-" + (route === "/" ? "home" : route.slice(1).replace(/[^a-z0-9]+/gi, "-"));
   a.dataset.nebulaCommand = "nav.go";
@@ -408,9 +423,9 @@ await route();
 // the command definitions and the page-context builder load as their own chunk, so first paint does not pay for them
 const [{ registerShellCommands }, { createContext }, { installAutomation }] = await Promise.all([import("./automation/builtins"), import("./automation/context"), import("./automation/install")]);
 registerShellCommands({
-  commands, navigate: (p) => navigate(p), theme: themes, setMode: setPref,
+  layout, commands, navigate: (p) => navigate(p), theme: themes, setMode: setPref,
   setDrawer: (open) => setNavOpen(open === undefined ? !app.hasAttribute("data-nav-open") : open),
-  agent: () => agentState, toggleAgent: () => bus.emit("core.agent.toggle"), openPalette: () => bus.emit("core.palette.open"), routes: () => allNav().map((n) => n.route),
+  agent: () => agentState, agentLayout: (p) => bus.emit("core.agent.layout", p), toggleAgent: () => bus.emit("core.agent.toggle"), openPalette: () => bus.emit("core.palette.open"), routes: () => allNav().map((n) => n.route),
 });
 // Extension commands and agent actions become ext.<extension>.<name> commands; they run exactly what the palette or the agent would run.
 const extOff = new Map<string, { dispose(): void }>();
@@ -437,7 +452,8 @@ const context = createContext({
   view: () => ({ id: mounted?.key.split("|")[0] ?? "none", title: pageTitle }),
   user: boot.user, tenant: boot.tenant.id,
   theme: () => ({ name: themes.name, mode: mode() }),
-  agentOpen: () => !!agentState?.open, datasource: () => selectedDatasource,
+  layout: () => ({ nav: layout.mode(), navWidth: layout.width() }),
+  agentOpen: () => !!agentState?.open, agentPanel: () => ({ maximized: !!agentState?.maximized, width: agentState?.width ?? 0 }), datasource: () => selectedDatasource,
   nav: () => [{ title: "Home", route: "/" }, ...allNav().map((n) => ({ title: n.title, route: n.route }))],
   commands: () => commands.runnable(),
   roots: () => [root, ...(mounted ? [mounted.root] : []), ...(agentRoot() ? [agentRoot()!] : [])],
@@ -474,10 +490,11 @@ const devClientURL = "/__dev/client.js"; // not a literal: the bundler must not 
   .then((m) => m?.default?.(devHooks))
   .catch(() => undefined);
 // The agent chunk owns the palette and the panel: its buttons in the top bar appear once it reports in.
-let agentState: { open: boolean } | undefined;
+let agentState: { open: boolean; maximized: boolean; width: number } | undefined;
 bus.on("core.agent.state", (v) => {
-  const open = !!(v as { open?: boolean } | null)?.open;
-  agentState = { open };
+  const x = v as { open?: boolean; maximized?: boolean; width?: number } | null;
+  const open = !!x?.open;
+  agentState = { open, maximized: !!x?.maximized, width: x?.width ?? 0 };
   auto?.refresh();
   agentBtn.hidden = false; palette.hidden = false;
   agentBtn.setAttribute("aria-pressed", String(open));

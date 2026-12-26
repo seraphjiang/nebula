@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, ChatPanel, CommandPalette, Icon, IconButton, type Command } from "@nebula/ui";
+import { attachSeparator, Button, ChatPanel, CommandPalette, Icon, IconButton, type Command } from "@nebula/ui";
 import type { HostRegistry } from "../../packages/sdk/src/host";
 import { ApprovalCard } from "./approval";
 import { componentNames, makeBlockRenderers } from "./blocks";
 import type { ActionHost } from "./actions";
 import type { Controller } from "./controller";
 
-export interface UiState { open: boolean; palette: boolean; extPanel: string | null; suggestion: string | null }
+export interface UiState { open: boolean; palette: boolean; extPanel: string | null; suggestion: string | null; maximized: boolean; width: number }
 
 function useStore(sub: (fn: () => void) => () => void) {
   const [, set] = useState(0);
@@ -33,12 +33,27 @@ function ExtPanelHost(p: { def: HostRegistry["panels"] extends Map<string, infer
 }
 
 export function Dock(p: {
-  controller: Controller; registry: HostRegistry; actions: ActionHost; ui: UiState; setUi(u: Partial<UiState>): void;
-  commands(): Command[];
+  controller: Controller; registry: HostRegistry; actions: ActionHost; ui: UiState; setUi(u: Partial<UiState>, final?: boolean): void;
+  commands(): Command[]; minWidth: number; defaultWidth: number; maxWidth(): number;
 }) {
   useStore(p.controller.subscribe);
   useStore((fn) => { const x = p.registry.listen(fn); return () => x.dispose(); });
   const { controller: c, ui } = p;
+  const bar = useRef<HTMLDivElement>(null);
+  const live = useRef(p); live.current = p;
+  // The sidebar's left edge is a window splitter: drag, arrow keys, Home/End, double-click resets, Enter maximizes or restores.
+  useEffect(() => {
+    const el = bar.current; if (!el || !ui.open) return;
+    const a = attachSeparator(el, {
+      edge: -1,
+      get: () => ({ size: live.current.ui.width, min: live.current.minWidth, max: live.current.maxWidth() }),
+      set: (w, final) => live.current.setUi({ width: w }, final),
+      toggle: () => live.current.setUi({ maximized: !live.current.ui.maximized }),
+      reset: () => live.current.setUi({ width: live.current.defaultWidth }),
+    });
+    return a.dispose;
+  }, [ui.open, ui.maximized]);
+  useEffect(() => { bar.current?.setAttribute("aria-valuenow", String(ui.width)); }, [ui.width]);
   const s = c.state;
   const streaming = s.status !== "idle";
   const blocks = makeBlockRenderers(p.registry, p.actions);
@@ -46,12 +61,15 @@ export function Dock(p: {
   return (
     <>
       {ui.open && (
-        <aside class="nb-agent-dock" aria-label="Agent" data-status={s.status}>
+        <aside class="nb-agent-dock" id="nb-agent-dock" aria-label="Agent" data-status={s.status} data-maximized={ui.maximized ? "true" : undefined} style={{ "--nb-agent-w": ui.width + "px" } as never}>
+          {!ui.maximized && <div ref={bar} class="nb-agent-bar" data-testid="agent-resize" aria-label="Resize agent sidebar" aria-controls="nb-agent-dock" title="Drag to resize, double-click to reset, Enter to maximize" />}
           <div class="nb-panel-head">
             <span class="nb-agent-mark"><Icon name="sparkles" size={15} /></span>
             <h2 class="nb-panel-title">Agent</h2>
             {streaming && <Button size="sm" variant="danger" data-testid="stop" onClick={() => void c.cancel()}><Icon name="stop" size={12} />Stop</Button>}
             <Button size="sm" variant="ghost" disabled={streaming} onClick={() => c.reset()}><Icon name="plus" size={13} />New chat</Button>
+            <IconButton icon={ui.maximized ? "minimize" : "maximize"} label={ui.maximized ? "Restore agent size" : "Maximize agent"} pressed={ui.maximized} data-testid="agent-maximize" data-nebula-command={ui.maximized ? "agent.panel.restore" : "agent.panel.maximize"}
+              onClick={() => p.setUi({ maximized: !ui.maximized })} style="width:28px;height:28px" />
             <IconButton icon="x" label="Close agent" onClick={() => p.setUi({ open: false })} style="width:28px;height:28px" />
           </div>
           {s.status === "reconnecting" && <div class="nb-agent-note" role="status"><span class="nb-spinner" style="width:12px;height:12px;border-width:2px" />Connection lost. Reconnecting...</div>}

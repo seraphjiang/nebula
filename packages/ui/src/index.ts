@@ -4,3 +4,5 @@ export * from "./components.js";
 export { ICONS, iconEl, type IconName } from "./icons.js";
 export * from "./ai.js";
 export * from "./events.js";
+export * from "./split-core.js";
+export * from "./split.js";
