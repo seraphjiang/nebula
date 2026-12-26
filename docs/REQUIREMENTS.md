@@ -109,3 +109,9 @@ Interpretation: a local dev data stack (OpenSearch, Prometheus, ClickHouse, plus
 > negivate bar, could hide/expend. for the main page. it support left/right split, each session could be hide/expend and resize.
 
 Interpretation: the navigation bar can be hidden and expanded; the main page supports a left/right split, and each pane (section) can be hidden, expanded and resized. Like all UI actions these are commands (see M2e), persisted per user, keyboard accessible, themable.
+
+## Agent sidebar request (2026-12-26, verbatim)
+
+> right side bar could be agent side bar. it could maxizme. agent core experienc should be part of code while many feature should define interface and extended by extension.
+
+Interpretation: the right-hand sidebar is the agent sidebar; it can be maximized (and restored, hidden, resized like any pane, see M2f). The core agent experience (conversation, context, tool calls, approvals, history) ships in core; features are defined as interfaces (agent tools, context providers, message/result renderers, actions, slash commands, side-panel views) that extensions implement.
