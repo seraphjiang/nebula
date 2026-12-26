@@ -106,7 +106,6 @@ func (g *gen) renderBool(b *bnode, at *expr) string {
 	return b.RenderGrouped()
 }
 
-
 // boolOf lowers an eval expression to a bnode: and/or/not recurse, everything else is a rendered leaf.
 func (g *gen) boolOf(e *expr) *bnode {
 	switch {

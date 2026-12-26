@@ -2,5 +2,7 @@
 package all
 
 import (
+	_ "nebula.dev/nebula/core/migrate/translate/dsl"
+	_ "nebula.dev/nebula/core/migrate/translate/promql"
 	_ "nebula.dev/nebula/core/migrate/translate/spl"
 )
