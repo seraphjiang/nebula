@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"nebula.dev/nebula/core/server/apierr"
 	"nebula.dev/nebula/core/server/manifest"
 )
 
@@ -631,4 +632,16 @@ func TestExpiredLookupIsReportedNotTreatedAsMissing(t *testing.T) {
 	calls := 0
 	u.Expired = func() bool { calls++; return calls > 1 } // the root lookup is in time, the dependency's is not
 	wantCodes(t, PlanInstall(u, "a.app", false), "lookup_timeout:a.app")
+}
+
+func TestConfirmationNeedsBothTheFlagAndTheToken(t *testing.T) {
+	p := Plan{ID: "app", Confirm: "plan-x", Steps: []Step{{ID: "lib", Version: "1.0.0", Source: "local"}, {ID: "app", Version: "1.0.0", Source: "local"}}}
+	if CheckInstallConfirmation(p, true, "plan-x") != nil {
+		t.Fatal("flag and token must pass")
+	}
+	for name, e := range map[string]*apierr.Error{"no flag": CheckInstallConfirmation(p, false, "plan-x"), "wrong token": CheckInstallConfirmation(p, true, "plan-y"), "no token": CheckInstallConfirmation(p, true, "")} {
+		if e == nil {
+			t.Errorf("%s: must be refused", name)
+		}
+	}
 }
