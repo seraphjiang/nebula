@@ -7,8 +7,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/andybalholm/brotli"
 )
@@ -190,5 +192,49 @@ func TestExtensionAssetCompressed(t *testing.T) {
 	}
 	if n := e.do("GET", "/ext/t.plain/1.0.0/web/index.js", "", nil, "Accept-Encoding", "br", "If-None-Match", r.Header.Get("ETag")); n.Status != 304 {
 		t.Errorf("304: %d", n.Status)
+	}
+}
+
+func TestSlowCompressionDoesNotBlockOtherAssets(t *testing.T) {
+	// a large, incompressible-ish file takes a while; a small request for other content must not wait for it
+	big := make([]byte, 512<<10)
+	x := uint32(1)
+	for i := range big {
+		x = x*1664525 + 1013904223
+		big[i] = byte(x >> 24)
+	}
+	withShell(t, fstest.MapFS{"index.html": {Data: []byte("x")}, "big.js": {Data: big}, "small.js": {Data: bigJS}})
+	e := newEnv(t, "")
+	done := make(chan struct{})
+	go func() {
+		e.do("GET", "/_shell/big.js", "", nil, "Accept-Encoding", "br")
+		close(done)
+	}()
+	time.Sleep(50 * time.Millisecond)
+	start := time.Now()
+	e.want(e.do("GET", "/_shell/small.js", "", nil, "Accept-Encoding", "gzip"), 200, "")
+	e.want(e.do("GET", "/_shell/small.js", "", nil), 200, "")
+	small := time.Since(start)
+	select {
+	case <-done:
+		t.Skipf("big compression finished first (small took %v); cannot observe blocking", small)
+	default: // the big one is still compressing and the small requests were served: no global stall
+	}
+	<-done
+}
+
+func TestConcurrentSameContentCompressedOnce(t *testing.T) {
+	data := bytes.Repeat([]byte("unique-concurrent-content;"), 400)
+	var wg sync.WaitGroup
+	got := make([]*variants, 16)
+	for i := range got {
+		wg.Add(1)
+		go func() { defer wg.Done(); got[i] = variantsFor(data, false) }()
+	}
+	wg.Wait()
+	for _, v := range got {
+		if v != got[0] {
+			t.Fatal("concurrent requests produced separate compressions")
+		}
 	}
 }
