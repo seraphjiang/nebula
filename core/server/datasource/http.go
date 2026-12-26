@@ -47,6 +47,8 @@ func (s *Service) Module() httpapi.Module {
 			}
 			return s.Update(ctx, r.Path["id"], req, r.DryRun)
 		},
+		"getDatasourceHealth":     func(ctx context.Context, r *httpapi.Request) (any, error) { return s.Health(ctx) },
+		"refreshDatasourceHealth": func(ctx context.Context, r *httpapi.Request) (any, error) { return s.RefreshHealth(ctx, r.DryRun) },
 		"listDatasourceTypes": func(ctx context.Context, r *httpapi.Request) (any, error) {
 			items, err := s.Types(ctx)
 			if err != nil {

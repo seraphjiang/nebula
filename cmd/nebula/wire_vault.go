@@ -61,6 +61,16 @@ func init() {
 		config.Key{Name: "datasource.query_timeout", Type: config.Duration, Flag: "query-timeout", Default: datasource.DefaultTimeout, Hot: true,
 			Tenant: true, TenantBound: "max", Min: ptr(int64(1)), Max: ptr(int64(3600)),
 			Description: "Time limit for one datasource query or test. A tenant may shorten it for itself, never extend it."},
+		config.Key{Name: "datasource.health_interval", Type: config.Duration, Default: 5 * time.Minute, Hot: true, Min: ptr(int64(0)), Max: ptr(int64(86400)),
+			Description: "How often the server probes each datasource's connection in the background to keep GET /v1/datasources/health current. 0 turns the background probe off (statuses stay unknown until an administrator refreshes). Failing datasources are probed less often (exponential backoff, never more often than every 15 minutes)."},
+		config.Key{Name: "datasource.health_max_backoff", Type: config.Duration, Default: time.Hour, Hot: true, Min: ptr(int64(60)), Max: ptr(int64(604800)),
+			Description: "Longest wait between probes of a datasource that keeps failing."},
+		config.Key{Name: "datasource.health_concurrency", Type: config.Int, Default: 4, Hot: true, Min: ptr(int64(1)), Max: ptr(int64(64)),
+			Description: "Connection probes in flight at once across all tenants; one tenant may use at most 2 of them."},
+		config.Key{Name: "datasource.health_metered_types", Type: config.List, Hot: true,
+			Description: "Datasource types that bill or throttle per API call (cloudwatch, datadog, s3) which the background probe may nevertheless call. Empty (default): such types are never probed and report status skipped."},
+		config.Key{Name: "datasource.health_refresh_min_interval", Type: config.Duration, Default: 30 * time.Second, Hot: true, Min: ptr(int64(1)), Max: ptr(int64(3600)),
+			Description: "Least time between two administrator refreshes (POST /v1/datasources/health/refresh) of one tenant."},
 	)
 	RegisterServeModule(ServeModule{Name: "datasource", Flags: func(*flag.FlagSet) func(env ServeEnv) (httpapi.Module, io.Closer, error) {
 		return func(env ServeEnv) (httpapi.Module, io.Closer, error) {
@@ -106,6 +116,11 @@ func init() {
 				HardCap: int(cf.Int("datasource.query_max_rows")), Timeout: cf.Duration("datasource.query_timeout"),
 				Limits: datasourceLimits(cf),
 				Guard:  datasource.NewGuard(guardLimits(cf)),
+				Health: func() datasource.HealthSettings {
+					return datasource.HealthSettings{Interval: cf.Duration("datasource.health_interval"), MaxBackoff: cf.Duration("datasource.health_max_backoff"),
+						Concurrency: int(cf.Int("datasource.health_concurrency")), PerTenant: 2, MeteredOptIn: cf.List("datasource.health_metered_types"),
+						RefreshMin: cf.Duration("datasource.health_refresh_min_interval")}
+				},
 			}
 			// Datasource types contributed by extensions (contributes.datasourceTypes). They are visible only to
 			// tenants that have the extension enabled. A backend resolver for in-process or WASM implementations

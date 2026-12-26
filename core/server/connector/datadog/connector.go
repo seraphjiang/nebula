@@ -73,6 +73,9 @@ type queryDoc struct {
 }
 
 // Test validates the API key, then runs a tiny metrics query which also proves the application key.
+// MeteredBackend: every call is rate limited by the vendor, so the health probe skips this type unless opted in.
+func (*Connector) MeteredBackend() bool { return true }
+
 func (*Connector) Test(ctx context.Context, in connector.Instance) error {
 	s, err := newSession(in.Config, in.Secrets)
 	if err != nil {

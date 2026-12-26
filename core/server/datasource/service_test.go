@@ -43,6 +43,9 @@ type fake struct {
 	hang     atomic.Bool
 	err      error
 	panics   bool
+	// R27-01b: how often Test ran, how many ran at once at most, and an optional delay inside Test.
+	tests, inTest, maxTest atomic.Int32
+	testDelay              atomic.Int64
 }
 
 func (f *fake) Type() string  { return "fake" }
@@ -57,6 +60,18 @@ func (f *fake) QuerySchema() json.RawMessage {
 	return json.RawMessage(`{"type":"object","required":["q"],"properties":{"q":{"type":"string"}}}`)
 }
 func (f *fake) Test(ctx context.Context, in connector.Instance) error {
+	f.tests.Add(1)
+	n := f.inTest.Add(1)
+	defer f.inTest.Add(-1)
+	for {
+		m := f.maxTest.Load()
+		if n <= m || f.maxTest.CompareAndSwap(m, n) {
+			break
+		}
+	}
+	if d := f.testDelay.Load(); d > 0 {
+		time.Sleep(time.Duration(d))
+	}
 	if in.Secrets["password"] != canary {
 		return errors.New("auth failed")
 	}

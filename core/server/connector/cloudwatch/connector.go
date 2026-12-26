@@ -72,6 +72,9 @@ type queryDoc struct {
 	QueryString string        `json:"queryString"`
 }
 
+// MeteredBackend: every call is billed or throttled by the vendor, so the health probe skips this type unless opted in.
+func (*Connector) MeteredBackend() bool { return true }
+
 // Test lists metrics, which proves signing, region and cloudwatch:ListMetrics permission.
 func (*Connector) Test(ctx context.Context, in connector.Instance) error {
 	s, err := newSession(in.Config, in.Secrets)

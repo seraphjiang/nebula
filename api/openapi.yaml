@@ -145,6 +145,35 @@ paths:
       responses:
         "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Datasource" } } } }
         default: { $ref: "#/components/responses/Error" }
+  /v1/datasources/health:
+    get:
+      operationId: getDatasourceHealth
+      x-nebula-scope: query
+      tags: [datasources]
+      summary: Stored connection health of the tenant's datasources (last probe result per datasource)
+      description: >-
+        Reads the server-side health record; it never contacts a backend and writes no audit event, so it is cheap for every page to call. A background
+        probe refreshes it about every datasource.health_interval (default 5 minutes; 0 turns the probe off and every status stays unknown until an
+        administrator refreshes). Failing datasources are probed less often (exponential backoff, at least 15 minutes apart). Types that bill per call
+        (CloudWatch, Datadog, S3) report status skipped with reason metered unless the operator listed them in datasource.health_metered_types.
+      x-nebula-mcp: { readOnly: true }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DatasourceHealthReport" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/datasources/health/refresh:
+    post:
+      operationId: refreshDatasourceHealth
+      x-nebula-scope: admin
+      tags: [datasources]
+      summary: Probe the tenant's datasources now (the admin's "Check connections")
+      description: >-
+        Starts a probe of every datasource of the tenant (ignoring backoff, never the metered rule) and returns at once with the current record;
+        poll GET /v1/datasources/health for the new results. Limited to one call per tenant per datasource.health_refresh_min_interval (default 30s):
+        sooner answers 429 rate_limited with Retry-After. Audited. Not exposed over MCP: it makes backends do work.
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      responses:
+        "200": { description: Probes started, content: { application/json: { schema: { $ref: "#/components/schemas/DatasourceHealthReport" } } } }
+        default: { $ref: "#/components/responses/Error" }
   /v1/datasources/{id}:
     parameters: [ { name: id, in: path, required: true, schema: { type: string } } ]
     get:
@@ -1240,6 +1269,25 @@ components:
             title: { type: string, description: Same as label (older name). }
             secretsSchema: { type: object, additionalProperties: true, description: Same as credentialSchema (older name). }
             examples: { type: array, items: { type: object } }
+    DatasourceHealthReport:
+      type: object
+      required: [items, intervalSeconds]
+      properties:
+        intervalSeconds: { type: integer, description: Background probe interval; 0 means the background probe is off }
+        refreshing: { type: boolean, description: True on the answer to a refresh that has started probes }
+        items:
+          type: array
+          items:
+            type: object
+            required: [id, type, status]
+            properties:
+              id: { type: string }
+              type: { type: string }
+              status: { type: string, enum: [ok, error, unknown, skipped] }
+              reason: { type: string, enum: [metered, no_test], description: Why status is skipped }
+              message: { type: string, description: The connector's error with secrets removed, for status error }
+              checkedAt: { type: string, format: date-time }
+              nextCheckAt: { type: string, format: date-time }
     DatasourcePage:
       allOf: [ { $ref: "#/components/schemas/Page" }, { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/Datasource" } } } } ]
     TimeRange:

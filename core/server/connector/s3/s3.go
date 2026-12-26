@@ -272,6 +272,9 @@ func (c *Connector) do(ctx context.Context, t *target, u *url.URL) (*http.Respon
 	return resp, nil
 }
 
+// MeteredBackend: requests are billed by the provider, so the health probe skips this type unless opted in.
+func (*Connector) MeteredBackend() bool { return true }
+
 func (c *Connector) Test(ctx context.Context, in connector.Instance) error {
 	t, err := parseInstance(in)
 	if err != nil {

@@ -1,6 +1,6 @@
 // Home: a working surface, not a menu. Greeting, quick actions, a getting-started checklist while the workspace is new, recent pages,
 // the health of data sources and extensions, and the apps. All data comes from calls the user is allowed to make; every failure degrades to a quiet line.
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Badge, Button, EmptyState, Icon, Kbd, Skeleton } from "@nebula/ui";
 import type { Api } from "./api";
 import { getCommands } from "../automation/instance";
@@ -10,7 +10,13 @@ export interface HomeItem { title: string; route: string; icon?: string }
 interface Ds { id: string; name: string; type: string; default?: boolean }
 interface Ext { id: string; name?: string; state?: string; policy?: string; pendingPermissions?: string[] }
 interface Visit { route: string; title: string; at: number }
-type Health = { state: "checking" } | { state: "ok"; ms: number } | { state: "fail"; message: string } | { state: "unknown" };
+// The server keeps the connection health (GET /v1/datasources/health, refreshed by a rate limited background probe); Home only reads it (R27-01b).
+type Health = { state: "checking" } | { state: "ok"; at?: number } | { state: "fail"; message: string; at?: number } | { state: "skipped"; reason?: string } | { state: "unknown" };
+interface HealthItem { id: string; status: string; reason?: string; message?: string; checkedAt?: string }
+export const toHealth = (it: HealthItem): Health => {
+  const at = it.checkedAt ? Date.parse(it.checkedAt) : undefined;
+  return it.status === "ok" ? { state: "ok", at } : it.status === "error" ? { state: "fail", message: it.message || "Connection failed", at } : it.status === "skipped" ? { state: "skipped", reason: it.reason } : { state: "unknown" };
+};
 
 const SHELL_PREFIXES = ["/admin", "/me", "/settings"];
 export const isAppRoute = (r: string) => !SHELL_PREFIXES.some((c) => r === c || r.startsWith(c + "/"));
@@ -30,7 +36,8 @@ export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navi
   const [ds, setDs] = useState<Ds[] | null>(null);
   const [exts, setExts] = useState<Ext[] | null>(null);
   const [health, setHealth] = useState<Record<string, Health>>({});
-  const [probeRun, setProbeRun] = useState(0); // health probes call the backends (billing, lockouts, audit): only an admin's explicit click starts them (R27-01)
+  const [refreshing, setRefreshing] = useState(false); // an admin's explicit refresh (POST /v1/datasources/health/refresh), itself rate limited by the server
+  const [refreshNote, setRefreshNote] = useState("");
   const [dismissed, setDismissed] = useState(() => { try { return localStorage.getItem("nebula.onboarding.done") === "1"; } catch { return false; } });
 
   useEffect(() => {
@@ -43,23 +50,36 @@ export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navi
     return () => ac.abort();
   }, []);
 
+  const readHealth = async (signal?: AbortSignal) => {
+    const r = await p.api!.get<{ items: HealthItem[] }>("/v1/datasources/health", {}, signal);
+    setHealth(Object.fromEntries((r.items ?? []).map((it) => [it.id, toHealth(it)])));
+    return r.items ?? [];
+  };
+  // Reading the stored record makes no backend call, so every user who may query reads it on load.
   useEffect(() => {
-    if (!probeRun || !p.api || !p.isAdmin || !p.hasQuery || !ds) return;
+    if (!p.api || !p.hasQuery) return;
     const ac = new AbortController();
-    {
-      // Probe at most 6 sources, three at a time; a failed probe is information, not an error.
-      const queue = ds.slice(0, 6); const next = async (): Promise<void> => {
-        const d = queue.shift(); if (!d) return;
-        setHealth((h) => ({ ...h, [d.id]: { state: "checking" } }));
-        const t0 = performance.now();
-        try { const r2 = await p.api!.request<{ ok: boolean; message?: string }>("POST", `/v1/datasources/${encodeURIComponent(d.id)}/test`, { signal: ac.signal }); setHealth((h) => ({ ...h, [d.id]: r2.ok ? { state: "ok", ms: Math.round(performance.now() - t0) } : { state: "fail", message: r2.message ?? "Connection failed" } })); }
-        catch (e) { if ((e as Error)?.name !== "AbortError") setHealth((h) => ({ ...h, [d.id]: { state: "unknown" } })); }
-        await next();
-      };
-      void Promise.all([next(), next(), next()]);
-    }
+    readHealth(ac.signal).catch(() => undefined);
     return () => ac.abort();
-  }, [probeRun]);
+  }, []);
+  const alive = useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
+  const refresh = async () => {
+    if (!p.api || refreshing) return;
+    setRefreshing(true); setRefreshNote("");
+    try {
+      await p.api.request("POST", "/v1/datasources/health/refresh");
+      setHealth((h) => Object.fromEntries(Object.entries(h).map(([k, v]) => [k, v.state === "skipped" ? v : { state: "checking" } as Health])));
+      for (let i = 0; i < 8 && alive.current; i++) { // the server probes in the background: look a few times, then leave what it has
+        await new Promise((r) => setTimeout(r, 1500));
+        const items = await readHealth();
+        if (items.every((it) => it.status === "skipped" || (it.checkedAt && Date.now() - Date.parse(it.checkedAt) < 60000))) break;
+      }
+    } catch (e) {
+      setRefreshNote((e as { status?: number })?.status === 429 ? "Checked a moment ago. Showing the stored results." : "Could not start the check.");
+      await readHealth().catch(() => undefined);
+    } finally { if (alive.current) setRefreshing(false); }
+  };
 
   const usedPalette = (() => { try { return readRecents().length > 0; } catch { return false; } })();
   const steps = [
@@ -119,14 +139,15 @@ export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navi
         </section>
 
         <section class="nb-section" aria-labelledby="nbh-ds">
-          <div class="nb-section-head"><h2 class="nb-section-title" id="nbh-ds">Data sources</h2>{p.isAdmin && <span class="nb-section-sub">{ds && ds.length > 0 && p.hasQuery && <button type="button" class="nb-link" data-testid="home-check-connections" onClick={() => setProbeRun((n) => n + 1)}>Check connections</button>} <a class="nb-link" href="/admin/datasources" onClick={go("/admin/datasources")}>Manage</a></span>}</div>
+          <div class="nb-section-head"><h2 class="nb-section-title" id="nbh-ds">Data sources</h2>{p.isAdmin && <span class="nb-section-sub">{ds && ds.length > 0 && p.hasQuery && <button type="button" class="nb-link" data-testid="home-check-connections" disabled={refreshing} onClick={() => void refresh()}>{refreshing ? "Checking…" : "Check connections"}</button>} <a class="nb-link" href="/admin/datasources" onClick={go("/admin/datasources")}>Manage</a></span>}</div>
+          {refreshNote && <p class="nb-hint" role="status" data-testid="home-refresh-note">{refreshNote}</p>}
           {ds === null ? <Skeleton lines={3} /> : ds.length === 0
             ? <div class="nbh-empty"><Icon name="layers" size={18} /><div><strong>No data sources yet</strong><span>{p.isAdmin ? "Connect one to start exploring logs, metrics and traces." : "Ask an administrator to connect one."}</span></div>{p.isAdmin && <Button size="sm" onClick={() => p.navigate("/admin/datasources")}>Connect</Button>}</div>
             : <ul class="nbh-list nb-stagger" aria-label="Data sources">{ds.map((d) => {
               const h = health[d.id] ?? ({ state: "unknown" } as Health);
               const tone = h.state === "ok" ? "success" : h.state === "fail" ? "danger" : "neutral";
               return (<li key={d.id} data-testid={`ds-${d.name}`}><span class="nbh-row"><span class="nb-dot" data-tone={tone} aria-hidden="true" /><span class="nbh-main"><span class="nbh-title">{d.name}{d.default && <Badge>default</Badge>}</span><span class="nbh-sub">{d.type}</span></span>
-                <span class="nbh-meta" data-state={h.state} role="status">{h.state === "ok" ? `Connected · ${h.ms} ms` : h.state === "fail" ? h.message : h.state === "checking" ? "Checking…" : ""}</span></span></li>);
+                <span class="nbh-meta" data-state={h.state} role="status">{h.state === "ok" ? `Connected${h.at ? " · checked " + ago(h.at) : ""}` : h.state === "fail" ? h.message : h.state === "checking" ? "Checking…" : h.state === "skipped" ? (h.reason === "metered" ? "Not checked automatically (billed per call)" : "No connection test") : ""}</span></span></li>);
             })}</ul>}
         </section>
 

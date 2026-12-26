@@ -106,6 +106,12 @@ type Config struct {
 	// Languages is the query language registry POST /v1/query uses (default query.Default). Extension languages are
 	// registered into it, see RegisterManifestTypes.
 	Languages *query.Registry
+	// Health, when set, turns on the background connection probe and supplies its settings (read at every sweep). See health.go.
+	Health func() HealthSettings
+	// HealthTick is how often the probe looks for datasources that are due (default 30s). HealthFailureFloor is the least time between
+	// two probes of a failing datasource (default 15m). Now replaces the clock. All three exist for tests.
+	HealthTick, HealthFailureFloor time.Duration
+	Now                            func() time.Time
 }
 
 // limits returns the row cap and timeout in force for the caller.
@@ -128,6 +134,8 @@ type Service struct {
 	cfg     Config
 	schemas sync.Map // type|kind -> *jsonschema.Schema
 	log     *slog.Logger
+
+	hm *healthMonitor
 
 	routerOnce sync.Once
 	router     *query.Router
@@ -221,10 +229,12 @@ func Open(dir string, cfg Config) (*Service, error) {
 	if cfg.Log == nil {
 		cfg.Log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
-	return &Service{db: db, cfg: cfg, log: cfg.Log}, nil
+	s := &Service{db: db, cfg: cfg, log: cfg.Log, hm: newHealthMonitor()}
+	s.startHealth()
+	return s, nil
 }
 
-func (s *Service) Close() error { return s.db.Close() }
+func (s *Service) Close() error { s.stopHealth(); return s.db.Close() }
 
 func secretName(id string) string { return "datasource/" + id }
 
@@ -588,6 +598,7 @@ func (s *Service) Update(ctx context.Context, id string, req UpdateRequest, dryR
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
+	s.healthForget(p.TenantID, id, false)
 	s.audit(ctx, AuditEvent{Action: "update", DatasourceID: id, Type: cur.Type, Outcome: "ok"})
 	return &next, nil
 }
@@ -775,6 +786,7 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 	if err := s.cfg.Secrets.Delete(ctx, secretName(id)); err != nil {
 		return err
 	}
+	s.healthForget(tn, id, true)
 	s.audit(ctx, AuditEvent{Action: "delete", DatasourceID: id, Type: typ, Outcome: "ok"})
 	return nil
 }

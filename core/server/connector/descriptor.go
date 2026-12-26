@@ -206,3 +206,13 @@ func (r *Registry) Descriptors() []Descriptor {
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out
 }
+
+// Metered is optionally implemented by a Connector whose backend bills or throttles per API call (CloudWatch, Datadog, S3). The
+// background health probe (datasource.health_metered_types) never calls Test on such a type unless the operator opted the type in.
+type Metered interface{ MeteredBackend() bool }
+
+// IsMetered reports whether calling the connector's backend costs money or quota per call.
+func IsMetered(c Connector) bool {
+	m, ok := c.(Metered)
+	return ok && m.MeteredBackend()
+}
