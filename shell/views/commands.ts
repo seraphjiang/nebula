@@ -2,6 +2,7 @@
 // the automation API: one code path, one set of permission checks (the client checks the scope early, the server always decides).
 import type { Commands, Source } from "../automation/commands";
 import type { Api } from "./api";
+import { stashPrefill } from "./prefill";
 import { getCommands } from "../automation/instance";
 import { ops, type Ops } from "./ops";
 import type { Ext, Policy } from "./types";
@@ -81,10 +82,9 @@ export function registerViewCommands(c: Commands, api: Api, d: Partial<ViewComma
         if (cx.source === "automation") {
           refuseLiteralSecrets(i.secrets);
           if (i.secretsFromUser === true) {
-            const q = new URLSearchParams({ add: i.type as string, name: i.name as string, config: JSON.stringify(i.config ?? {}) });
-            if (i.default) q.set("default", "1");
-            d.navigate?.("/admin/datasources?" + q);
-            return { status: "awaiting_user", message: "The add form is open with the name and settings filled in. A person must type the credentials and press the button." };
+            stashPrefill({ type: i.type as string, name: i.name as string, config: (i.config as Record<string, unknown>) ?? {}, default: i.default === true });
+            d.navigate?.("/admin/datasources?add=1"); // the form reads the hand-off once; nothing about it is in the URL
+            return { status: "awaiting_user", message: "The add form is open with the name and settings filled in. The person must check the address, type the credentials and press the button." };
           }
         }
         return dsBrief(await A(cx).request<Ds>("POST", "/v1/datasources", { body: { name: i.name, type: i.type, config: i.config ?? {}, ...(i.secrets ? { secrets: i.secrets } : {}), ...(i.default ? { default: true } : {}) } }));

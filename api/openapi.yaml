@@ -154,7 +154,7 @@ paths:
       x-nebula-scope: admin
       tags: [datasources]
       summary: Change name, config, secrets or the default flag. The merged result is validated against the type's schemas.
-      description: Absent fields stay. `config` replaces the whole config. `secrets` are merged over the stored ones (a string sets, null removes). `default:true` makes it the default of its type; a default cannot be unset, make another one the default instead.
+      description: "Absent fields stay. `config` replaces the whole config. `secrets` are merged over the stored ones (a string sets, null removes). Credentials are bound to the connection target: when `config` changes any field that is part of the target (everything except limits such as timeoutSeconds and allowedAddressRanges, or fields a type marks `x-nebula-endpoint: false`), the stored secrets are not carried over. Send fresh `secrets` with the new config; if the new settings need credentials and none are sent the update is refused with `credential_required` and changes nothing, otherwise the stored secrets are removed and the answer has `credentialsDropped: true`. `default:true` makes it the default of its type; a default cannot be unset, make another one the default instead."
       x-nebula-mcp: { readOnly: false, requiresApproval: true }
       parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
       requestBody:
@@ -923,6 +923,7 @@ components:
         default: { type: boolean, description: The default datasource of its type for this tenant (exactly one per type). }
         config: { type: object, additionalProperties: true, description: Non-secret settings. Secrets are never returned. }
         createdAt: { type: string, format: date-time }
+        credentialsDropped: { type: boolean, description: "Only on the answer to an update that changed the connection target and sent no new credentials: the stored credentials were removed (they are bound to the target they were given for)." }
     DatasourceCreate:
       type: object
       required: [name, type]

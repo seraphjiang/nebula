@@ -14,6 +14,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -144,6 +145,9 @@ type Datasource struct {
 	Default   bool            `json:"default"`
 	Config    json.RawMessage `json:"config,omitempty"`
 	CreatedAt time.Time       `json:"createdAt"`
+	// CredentialsDropped is set on the answer to an update that changed the connection target: the stored credentials were not carried
+	// over to it (they are bound to the target they were given for), so the caller must send fresh ones.
+	CredentialsDropped bool `json:"credentialsDropped,omitempty"`
 }
 
 type CreateRequest struct {
@@ -513,8 +517,14 @@ func (s *Service) Update(ctx context.Context, id string, req UpdateRequest, dryR
 		return nil, gerr
 	}
 	sec := map[string]string{}
-	for k, v := range old {
-		sec[k] = v
+	// A credential belongs to the target it was given for. When the connection settings change (another URL, host, region, auth type,
+	// TLS trust, anything the type does not declare harmless), the stored secrets are NOT carried over: otherwise a config-only update
+	// could aim the stored token at a host the caller controls and read it back with a test or a query.
+	dropped := len(old) > 0 && connectionChanged(c, cur.Config, cfg)
+	if !dropped {
+		for k, v := range old {
+			sec[k] = v
+		}
 	}
 	for k, v := range req.Secrets {
 		if v == nil {
@@ -523,7 +533,17 @@ func (s *Service) Update(ctx context.Context, id string, req UpdateRequest, dryR
 			sec[k] = *v
 		}
 	}
-	det = append(det, s.validateSettings(c, cfg, sec)...)
+	vd := s.validateSettings(c, cfg, sec)
+	if dropped && len(vd) > 0 {
+		only := true // an invalid config is reported as such; credential_required is for a valid target that lacks its credentials
+		for _, d := range vd {
+			only = only && strings.HasPrefix(d.Path, "secrets")
+		}
+		if only {
+			return nil, credentialRequired(cur.Type, vd)
+		}
+	}
+	det = append(det, vd...)
 	if req.Default != nil && !*req.Default && cur.Default {
 		det = append(det, apierr.Detail{Path: "default", Issue: "a type always has a default; make another datasource the default instead"})
 	}
@@ -534,6 +554,7 @@ func (s *Service) Update(ctx context.Context, id string, req UpdateRequest, dryR
 		next.Default = true
 	}
 	s.decorate(&next)
+	next.CredentialsDropped = dropped && len(req.Secrets) == 0
 	if dryRun {
 		return &next, nil
 	}
@@ -554,7 +575,12 @@ func (s *Service) Update(ctx context.Context, id string, req UpdateRequest, dryR
 		}
 		return nil, err
 	}
-	if len(req.Secrets) > 0 {
+	switch {
+	case dropped && len(sec) == 0:
+		if err := s.cfg.Secrets.Delete(ctx, secretName(id)); err != nil && !errors.Is(err, vault.ErrNotFound) {
+			return nil, err
+		}
+	case len(req.Secrets) > 0 || dropped:
 		if err := s.cfg.Secrets.Put(ctx, secretName(id), sec); err != nil {
 			return nil, err
 		}
@@ -564,6 +590,53 @@ func (s *Service) Update(ctx context.Context, id string, req UpdateRequest, dryR
 	}
 	s.audit(ctx, AuditEvent{Action: "update", DatasourceID: id, Type: cur.Type, Outcome: "ok"})
 	return &next, nil
+}
+
+// harmlessConfigKeys are settings that cannot move a credential to another place: limits and the narrowing allowlist. A type may add to
+// the list, or take a key off it, with `"x-nebula-endpoint": false` / `true` on the property of its configSchema. Everything else counts
+// as part of the connection target, so an unknown field of an extension type fails closed.
+var harmlessConfigKeys = map[string]bool{"timeoutSeconds": true, "pageSize": true, "maxResponseBytes": true, "allowedAddressRanges": true, "maxRows": true}
+
+// connectionChanged reports whether the new config differs from the stored one in any field that is part of the connection target.
+func connectionChanged(c connector.Connector, oldCfg, newCfg []byte) bool {
+	var o, n map[string]any
+	if json.Unmarshal(oldCfg, &o) != nil || json.Unmarshal(newCfg, &n) != nil {
+		return true
+	}
+	var schema struct {
+		Properties map[string]struct {
+			Endpoint *bool `json:"x-nebula-endpoint"`
+		} `json:"properties"`
+	}
+	_ = json.Unmarshal(c.ConfigSchema(), &schema)
+	keys := map[string]bool{}
+	for k := range o {
+		keys[k] = true
+	}
+	for k := range n {
+		keys[k] = true
+	}
+	for k := range keys {
+		if reflect.DeepEqual(o[k], n[k]) {
+			continue
+		}
+		harmless := harmlessConfigKeys[k]
+		if p, ok := schema.Properties[k]; ok && p.Endpoint != nil {
+			harmless = !*p.Endpoint
+		}
+		if !harmless {
+			return true
+		}
+	}
+	return false
+}
+
+func credentialRequired(typ string, det []apierr.Detail) *apierr.Error {
+	e := apierr.New(http.StatusUnprocessableEntity, "credential_required",
+		"the connection target changed, so the stored credentials were not carried over and the new settings need credentials",
+		"Send the credentials again in secrets together with the new config (GET /v1/datasource-types/"+typ+" has the credential schema). Nothing was changed.")
+	e.Details = det
+	return e
 }
 
 // decorate fills the fields derived from the type: capabilities and query languages.

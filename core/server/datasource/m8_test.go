@@ -26,13 +26,14 @@ type langFake struct {
 	mu    sync.Mutex
 	last  json.RawMessage
 	req   connector.Request
+	inst  connector.Instance
 	out   []connector.Frame
 }
 
 func (l *langFake) Type() string  { return l.typ }
 func (l *langFake) Title() string { return l.typ }
 func (l *langFake) ConfigSchema() json.RawMessage {
-	return json.RawMessage(`{"type":"object","required":["url"],"additionalProperties":false,"properties":{"url":{"type":"string"}}}`)
+	return json.RawMessage(`{"type":"object","required":["url"],"additionalProperties":false,"properties":{"url":{"type":"string"},"timeoutSeconds":{"type":"integer"}}}`)
 }
 func (l *langFake) SecretsSchema() json.RawMessage {
 	return json.RawMessage(`{"type":"object","additionalProperties":false,"properties":{"password":{"type":"string"}}}`)
@@ -41,10 +42,10 @@ func (l *langFake) QuerySchema() json.RawMessage                   { return json
 func (l *langFake) Capabilities() []string                         { return l.caps }
 func (l *langFake) QueryLanguages() []string                       { return l.langs }
 func (l *langFake) Test(context.Context, connector.Instance) error { return nil }
-func (l *langFake) Query(_ context.Context, _ connector.Instance, r connector.Request) ([]connector.Frame, error) {
+func (l *langFake) Query(_ context.Context, in connector.Instance, r connector.Request) ([]connector.Frame, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.last, l.req = r.Query, r
+	l.last, l.req, l.inst = r.Query, r, in
 	if l.out != nil {
 		return l.out, nil
 	}
@@ -179,12 +180,14 @@ func TestUpdateDatasourceValidatesMergesSecretsAndNeverReturnsThem(t *testing.T)
 	id := e.create("admin-a", "main")
 	e.create("admin-a", "other")
 	// rename + config
-	r := e.do("PATCH", "/v1/datasources/"+id, "admin-a", map[string]any{"name": "renamed", "config": map[string]any{"url": "http://y"}})
+	// (R9-01) a changed URL does not inherit the stored secret: the caller sends the credentials again with it
+	e.want(e.do("PATCH", "/v1/datasources/"+id, "admin-a", map[string]any{"name": "renamed", "config": map[string]any{"url": "http://y"}}), 422, "credential_required")
+	r := e.do("PATCH", "/v1/datasources/"+id, "admin-a", map[string]any{"name": "renamed", "config": map[string]any{"url": "http://y"}, "secrets": map[string]any{"password": canary}})
 	e.want(r, 200, "")
 	if r.JSON["name"] != "renamed" || r.JSON["config"].(map[string]any)["url"] != "http://y" {
 		t.Fatalf("%s", r.Raw)
 	}
-	// the stored secret survived a config change and is still the one used
+	// the secret sent with the new target is the one used
 	tr := e.do("POST", "/v1/datasources/"+id+"/test", "user-a", nil)
 	e.want(tr, 200, "")
 	if tr.JSON["ok"] != true {

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { createCommands, CommandError } from "../../shell/automation/commands";
 import { registerViewCommands } from "../../shell/views/commands";
 import { maskSecrets } from "../../shell/automation/mask";
-import { prefillFromQuery } from "../../shell/views/datasources";
+import { takePrefill, PREFILL_KEY } from "../../shell/views/prefill";
 import { ApprovalCard } from "../../shell/agent/approval";
 import { fakeApi, mountShadow } from "./harness";
 
@@ -33,13 +33,23 @@ test("automation may remove a stored secret (null) and may update everything els
   assert.deepEqual(api.calls[0]!.body, { name: "renamed", secrets: { password: null } });
 });
 
-test("automation can ask a person to enter credentials: the add form opens prefilled, the URL carries no credential", async () => {
+test("automation can ask a person to enter credentials: the add form is handed over once through sessionStorage, the URL carries nothing", async () => {
   const { c, api, nav } = mk();
   const r = await c.automation("datasource.create", { name: "Prod logs", type: "opensearch", config: { baseUrl: "https://os.example:9200" }, secretsFromUser: true }) as { status: string };
   assert.equal(r.status, "awaiting_user");
   assert.equal(api.calls.length, 0, "nothing is created until the person submits the form");
-  assert.equal(nav.length, 1);
-  assert.deepEqual(prefillFromQuery(nav[0]!.slice(nav[0]!.indexOf("?"))), { type: "opensearch", name: "Prod logs", config: { baseUrl: "https://os.example:9200" }, default: false });
+  assert.deepEqual(nav, ["/admin/datasources?add=1"], "no name, address or settings in the URL (R9-03)");
+  assert.deepEqual(takePrefill(), { type: "opensearch", name: "Prod logs", config: { baseUrl: "https://os.example:9200" }, default: false });
+  assert.equal(takePrefill(), null, "one-shot");
+});
+
+test("the hand-off is bounded and validated; garbage is ignored", () => {
+  sessionStorage.setItem(PREFILL_KEY, "{not json"); assert.equal(takePrefill(), null);
+  sessionStorage.setItem(PREFILL_KEY, JSON.stringify({ type: "Evil Type!", name: "x", config: {} })); assert.equal(takePrefill(), null);
+  sessionStorage.setItem(PREFILL_KEY, JSON.stringify({ type: "opensearch", name: "n".repeat(500), config: [1] }));
+  const p = takePrefill()!;
+  assert.equal(p.name.length, 200); assert.deepEqual(p.config, {});
+  sessionStorage.setItem(PREFILL_KEY, "x".repeat(5000)); assert.equal(takePrefill(), null);
 });
 
 test("the form path (a click) still sends credentials", async () => {

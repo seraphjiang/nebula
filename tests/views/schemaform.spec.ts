@@ -24,6 +24,11 @@ test("fields get kinds, labels and the required flag from the schema", () => {
   assert.deepEqual(fieldsOf(undefined), []);
 });
 
+test("endpoint fields: everything is part of the target except limits, unless the schema says otherwise", () => {
+  const f = fieldsOf({ type: "object", properties: { baseUrl: { type: "string" }, timeoutSeconds: { type: "integer" }, region: { type: "string" }, note: { type: "string", "x-nebula-endpoint": false }, hook: { type: "string", "x-nebula-endpoint": true }, allowedAddressRanges: { type: "array", items: { type: "string" } } } });
+  assert.deepEqual(f.filter((x) => x.endpoint).map((x) => x.key), ["baseUrl", "region", "hook"]);
+});
+
 test("buildValue types values, leaves empty optionals out and reports field errors", () => {
   const f = fieldsOf(schema);
   const v = initialValues(f);

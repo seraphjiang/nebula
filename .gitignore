@@ -23,4 +23,6 @@ prev/
 coverage.out
 perf-results.json
 compare.json
+extensions/explorer/web/index.css
+# Playwright default output (the harness writes to reports/)
 test-results/

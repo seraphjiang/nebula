@@ -8,6 +8,7 @@ import { describeError, type Api } from "./api";
 import { Alert, Confirm, Loading, useAsync } from "./kit";
 import { getCommands } from "../automation/instance";
 import { registerViewCommands } from "./commands";
+import { takePrefill, type Prefill } from "./prefill";
 import { buildSecrets, buildValue, conditionalRequired, fieldsOf, initialValues, type Field, type Values } from "./schemaform";
 
 export interface DsType { id: string; label: string; source?: string; configSchema: unknown; credentialSchema: unknown; queryLanguages?: string[]; capabilities?: string[]; testConnection?: boolean; datasourceCount?: number; defaultDatasourceId?: string }
@@ -19,39 +20,29 @@ const cfgSummary = (c: Record<string, unknown> | undefined) => {
   return typeof v === "string" ? v : "";
 };
 
-function FieldInput(p: { f: Field; value: string | boolean; required: boolean; error?: string; secret?: boolean; placeholder?: string; onChange(v: string | boolean): void }) {
+function FieldInput(p: { f: Field; value: string | boolean; required: boolean; error?: string; secret?: boolean; disabled?: boolean; placeholder?: string; onChange(v: string | boolean): void }) {
   const { f } = p;
   const id = (p.secret ? "dsc-" : "dsf-") + f.key;
   const hint = f.description;
   const label = f.label + (p.required ? " *" : "");
   if (f.kind === "boolean") return <Switch label={f.label} checked={p.value === true} data-testid={id} onChange={(e) => p.onChange((e.target as HTMLInputElement).checked)} />;
   if (f.kind === "enum") {
-    return <Select label={label} id={id} data-testid={id} hint={hint} error={p.error} value={String(p.value)} onChange={(e) => p.onChange((e.target as HTMLSelectElement).value)}
+    return <Select label={label} id={id} data-testid={id} hint={hint} error={p.error} disabled={p.disabled} value={String(p.value)} onChange={(e) => p.onChange((e.target as HTMLSelectElement).value)}
       options={[...(p.required ? [] : [{ value: "", label: "(default)" }]), ...(f.options ?? []).map((o) => ({ value: o, label: o }))]} />;
   }
   if (f.kind === "textarea" || f.kind === "list" || f.kind === "json") {
     return (
       <label class="nb-field" for={id}>
         <span class="nb-label">{label}{f.kind === "list" ? " (one per line)" : ""}</span>
-        <textarea id={id} data-testid={id} class="nb-input nbv-ta" rows={f.kind === "textarea" ? 4 : 3} value={String(p.value)} placeholder={p.placeholder} autocomplete="off" spellcheck={false}
+        <textarea id={id} data-testid={id} disabled={p.disabled} class="nb-input nbv-ta" rows={f.kind === "textarea" ? 4 : 3} value={String(p.value)} placeholder={p.placeholder} autocomplete="off" spellcheck={false}
           aria-invalid={p.error ? "true" : undefined} onInput={(e) => p.onChange((e.target as HTMLTextAreaElement).value)} />
         {(p.error || hint) && <span class={p.error ? "nb-error" : "nb-hint"} role={p.error ? "alert" : undefined}>{p.error ?? hint}</span>}
       </label>
     );
   }
   const num = f.kind === "integer" || f.kind === "number";
-  return <Input label={label} id={id} data-testid={id} hint={hint} error={p.error} type={p.secret ? "password" : num ? "number" : "text"} min={f.min} max={f.max}
+  return <Input label={label} id={id} data-testid={id} hint={hint} error={p.error} disabled={p.disabled} type={p.secret ? "password" : num ? "number" : "text"} min={f.min} max={f.max}
     autocomplete={p.secret ? "new-password" : "off"} placeholder={p.placeholder} value={String(p.value)} onInput={(e) => p.onChange((e.target as HTMLInputElement).value)} />;
-}
-
-export interface Prefill { type: string; name: string; config: Record<string, unknown>; default: boolean }
-/** ?add=<type>&name=..&config=<json> opens the add form filled in (what datasource.create with secretsFromUser does). Never carries credentials. */
-export function prefillFromQuery(search: string): Prefill | null {
-  const q = new URLSearchParams(search), type = q.get("add");
-  if (!type) return null;
-  let config: Record<string, unknown> = {};
-  try { const c = JSON.parse(q.get("config") ?? "{}"); if (c && typeof c === "object" && !Array.isArray(c)) config = c; } catch { /* ignore a broken value */ }
-  return { type, name: (q.get("name") ?? "").slice(0, 200), config, default: q.get("default") === "1" };
 }
 
 function DatasourceDialog(p: { types: DsType[]; edit?: Ds; prefill?: Prefill; onClose(): void; onDone(msg: string): void }) {
@@ -61,7 +52,8 @@ function DatasourceDialog(p: { types: DsType[]; edit?: Ds; prefill?: Prefill; on
   const cfgFields = useMemo(() => fieldsOf(type?.configSchema), [type]);
   const credFields = useMemo(() => fieldsOf(type?.credentialSchema, { basic: 99 }), [type]);
   const [name, setName] = useState(p.edit?.name ?? p.prefill?.name ?? "");
-  const [cfg, setCfg] = useState<Values>(() => initialValues(fieldsOf(p.types.find((t) => t.id === typeId)?.configSchema), p.edit?.config ?? p.prefill?.config));
+  const [cfg, setCfgRaw] = useState<Values>(() => initialValues(fieldsOf(p.types.find((t) => t.id === typeId)?.configSchema), p.edit?.config ?? p.prefill?.config));
+  const setCfg = (v: Values) => { if (cfgFields.some((f) => f.endpoint && v[f.key] !== cfg[f.key])) setConfirmed(false); setCfgRaw(v); };
   const [cred, setCred] = useState<Values>({});
   const [remove, setRemove] = useState<Record<string, boolean>>({});
   const [makeDefault, setMakeDefault] = useState(p.prefill?.default === true);
@@ -69,10 +61,15 @@ function DatasourceDialog(p: { types: DsType[]; edit?: Ds; prefill?: Prefill; on
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string>();
   const [showAdv, setShowAdv] = useState(false);
+  // R9-02: a form filled in by a script or the assistant could aim a credential at a host of someone else's choosing. The person must see
+  // the address and confirm it before the credential fields work; changing the address asks again.
+  const preEndpoints = p.prefill ? cfgFields.filter((f) => f.endpoint && cfg[f.key] !== undefined && String(cfg[f.key]) !== "") : [];
+  const [confirmed, setConfirmed] = useState(false);
+  const locked = !!p.prefill && !confirmed;
 
   const pick = (id: string) => {
     setTypeId(id); setCred({}); setRemove({}); setErrors({});
-    setCfg(initialValues(fieldsOf(p.types.find((t) => t.id === id)?.configSchema)));
+    setCfgRaw(initialValues(fieldsOf(p.types.find((t) => t.id === id)?.configSchema)));
   };
   const needs = conditionalRequired(type?.configSchema, cfg);
   const credNeeds = conditionalRequired(type?.credentialSchema, cred);
@@ -84,6 +81,7 @@ function DatasourceDialog(p: { types: DsType[]; edit?: Ds; prefill?: Prefill; on
     if (!name.trim()) errs.name = "Required.";
     const c = buildValue(cfgFields, cfg, type?.configSchema);
     const s = buildSecrets(credFields, cred, remove, type?.credentialSchema, editing);
+    if (locked && Object.keys(s.secrets).length > 0) { setFailure("Confirm the address first: this form was pre-filled."); return; }
     Object.assign(errs, Object.fromEntries(Object.entries(c.errors).map(([k, v]) => ["c:" + k, v])), Object.fromEntries(Object.entries(s.errors).map(([k, v]) => ["s:" + k, v])));
     setErrors(errs);
     if (Object.keys(errs).length) { if (Object.keys(c.errors).some((k) => adv.some((f) => f.key === k))) setShowAdv(true); return; }
@@ -110,6 +108,14 @@ function DatasourceDialog(p: { types: DsType[]; edit?: Ds; prefill?: Prefill; on
             options={p.types.map((t) => ({ value: t.id, label: t.source && t.source !== "builtin" ? `${t.label} (${t.source})` : t.label }))} />
         )}
         <Input label="Name *" id="ds-name" data-testid="ds-name" value={name} error={errors.name} onInput={(e) => setName((e.target as HTMLInputElement).value)} placeholder="e.g. Production logs" />
+        {p.prefill && (
+          <div class="nbv-prefill" role="alert" data-testid="ds-prefill-banner">
+            <strong>This form was pre-filled by the assistant or a script.</strong> Check the address before you enter any credentials: they are sent to it.
+            <ul>{(preEndpoints.length ? preEndpoints : cfgFields.filter((f) => f.endpoint && f.required)).map((f) => <li key={f.key}><span class="nbv-muted">{f.label}:</span> <code data-testid={`ds-prefill-${f.key}`}>{String(cfg[f.key] ?? "")}</code></li>)}</ul>
+            <label class="nbv-check"><input type="checkbox" data-testid="ds-confirm-endpoint" checked={confirmed} onChange={(e) => setConfirmed((e.target as HTMLInputElement).checked)} />
+              <span>I checked the address. It is the server I mean.</span></label>
+          </div>
+        )}
         {type && basic.map((f) => <FieldInput key={typeId + f.key} f={f} value={cfg[f.key] ?? ""} required={f.required || needs.has(f.key)} error={errors["c:" + f.key]} onChange={(v) => setCfg({ ...cfg, [f.key]: v })} />)}
         {adv.length > 0 && (
           <details open={showAdv} onToggle={(e) => setShowAdv((e.target as HTMLDetailsElement).open)} class="nbv-detail">
@@ -122,7 +128,7 @@ function DatasourceDialog(p: { types: DsType[]; edit?: Ds; prefill?: Prefill; on
             <legend>Credentials <span class="nbv-muted">(write-only)</span></legend>
             {credFields.map((f) => (
               <div key={typeId + f.key} class="nbv-secret">
-                <FieldInput f={f} secret value={cred[f.key] ?? ""} required={f.required || credNeeds.has(f.key)} error={errors["s:" + f.key]} placeholder={editing ? "unchanged" : undefined}
+                <FieldInput f={f} secret disabled={locked} value={cred[f.key] ?? ""} required={f.required || credNeeds.has(f.key)} error={errors["s:" + f.key]} placeholder={editing ? "unchanged" : undefined}
                   onChange={(v) => setCred({ ...cred, [f.key]: v })} />
                 {editing && <label class="nbv-check nbv-inline"><input type="checkbox" checked={remove[f.key] === true} onChange={(e) => setRemove({ ...remove, [f.key]: (e.target as HTMLInputElement).checked })} /><span>Remove stored {f.label.toLowerCase()}</span></label>}
               </div>
@@ -152,7 +158,7 @@ function Datasources(p: { api: Api }) {
     }
     return out;
   }, []);
-  const [pre, setPre] = useState(() => prefillFromQuery(location.search));
+  const [pre, setPre] = useState<Prefill | null>(() => takePrefill()); // one-shot hand-off from datasource.create, never from the URL
   const prefill = pre;
   const [dlg, setDlg] = useState<{ kind: "add" } | { kind: "edit" | "delete"; ds: Ds } | null>(prefill ? { kind: "add" } : null);
   useEffect(() => { if (!dlg) setPre(null); }, [dlg]); // the prefill is for the first open only
