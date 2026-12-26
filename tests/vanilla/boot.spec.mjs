@@ -81,7 +81,9 @@ test.describe("vanilla core", () => {
 });
 
 // Measured 68.7 KB on the wire (29 requests: shell, kit styles, themes, boot calls) with no extension; headroom about 15%.
-const BUDGET_WIRE_BYTES = 80_000;
+// X21 UX pass: 126.1 KB measured = 77.6 KB of code and styles (kit stylesheet, Home v2, the lazy palette chunk loaded with the agent panel) plus the 48.4 KB bundled UI font
+// (shell/fonts/inter-latin.woff2, preloaded, cached for a year); budget 135 KB.
+const BUDGET_WIRE_BYTES = 135_000;
 
 test.describe("vanilla accessibility, light and dark", () => {
   const screens = [["home", "/"], ["my extensions", "/me/extensions"], ["installed", "/admin/extensions"], ["not found", "/no/such/page"]];

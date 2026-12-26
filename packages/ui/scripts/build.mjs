@@ -11,7 +11,7 @@ rmSync(dist, { recursive: true, force: true });
 mkdirSync(dist, { recursive: true });
 
 await build({
-  entryPoints: { index: join(root, "src/index.ts"), charts: join(root, "src/charts.ts") }, outdir: dist,
+  entryPoints: { index: join(root, "src/index.ts"), charts: join(root, "src/charts.ts"), palette: join(root, "src/palette.tsx") }, outdir: dist,
   bundle: true, format: "esm", target: "es2022", minify: true, sourcemap: true,
   external: ["preact", "preact/*"], jsx: "automatic", jsxImportSource: "preact",
   loader: { ".css": "text" }, legalComments: "none",

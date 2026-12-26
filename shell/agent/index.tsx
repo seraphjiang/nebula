@@ -2,7 +2,8 @@
 // Loaded lazily from app.ts (`/_shell/agent.js`) so it costs nothing until the shell has booted. It lives in its own
 // shadow root appended to <body>, so it cannot be styled or scripted by extension DOM.
 import { render } from "preact";
-import { Root, adoptStyles, clampSize, field, loadLayout, saveLayout, type Command } from "@nebula/ui";
+import { Root, adoptStyles, clampSize, field, loadLayout, saveLayout } from "@nebula/ui";
+import { fieldsFromSchema, type Command } from "@nebula/ui/palette";
 import type { Disposable } from "@nebula/sdk";
 import type { HostRegistry, Bus } from "../../packages/sdk/src/host";
 import { createActionHost } from "./actions";
@@ -27,6 +28,10 @@ export interface InstallDeps {
   navigate(path: string): void;
   notify(m: { level: "info" | "success" | "warning" | "error"; title: string; body?: string }): void;
   currentPath(): string;
+  /** Every navigation entry of the shell (apps, settings, admin, account) with its icon; the palette's "Go to" section. */
+  navEntries?(): { title: string; route: string; icon?: string }[];
+  /** The shell's command registry: the palette lists what can run now and runs it through the same dispatcher as a click. */
+  commands?: { runnable(): { id: string; description: string; input: Record<string, unknown>; destructive: boolean }[]; ui(id: string, input?: unknown): Promise<unknown> };
 }
 
 export function install(d: InstallDeps): Disposable & { controller: ReturnType<typeof createController> } {
@@ -97,25 +102,43 @@ export function install(d: InstallDeps): Disposable & { controller: ReturnType<t
     try { const r = fn(); if (r instanceof Promise) r.catch((e) => d.notify({ level: "error", title: "Command failed", body: String(e?.message ?? e) })); }
     catch (e) { d.notify({ level: "error", title: "Command failed", body: String((e as Error).message ?? e) }); }
   };
+  // ---- palette sources: navigation, shell commands (with input forms from their schemas), extension commands, agent, actions ----
+  const RECENT_KEY = "nebula.recent";
+  const recents = (): string[] => { try { const v = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]"); return Array.isArray(v) ? v.filter((x) => typeof x === "string").slice(0, 8) : []; } catch { return []; } };
+  const remember = (c: Command) => { try { localStorage.setItem(RECENT_KEY, JSON.stringify([c.id, ...recents().filter((x) => x !== c.id)].slice(0, 8))); } catch { /* storage blocked */ } uiSubs.forEach((f) => f()); };
+  const LABELS: Record<string, [string, string, string?]> = {
+    "theme.mode": ["Color mode: light, dark or system", "sun"], "density.set": ["Interface density", "menu"], "theme.set": ["Switch theme", "sparkles"],
+    "layout.nav.toggle": ["Toggle navigation", "panel-left", "Ctrl B"], "layout.nav.set": ["Set navigation: expanded, rail or hidden", "panel-left"], "layout.pane.reset": ["Reset a pane to its default size", "panel-left"],
+    "agent.panel.open": ["Open agent panel", "sparkles"], "agent.panel.close": ["Close agent panel", "sparkles"], "agent.panel.maximize": ["Maximize agent panel", "maximize"], "agent.panel.restore": ["Restore agent panel size", "minimize"],
+  };
+  const HIDDEN = new Set(["nav.go", "nav.drawer", "palette.open", "agent.open", "agent.close", "layout.pane.toggle", "layout.pane.resize"]);
+  const short = (s: string) => { const t = s.replace(/\s*\([^)]*\)/g, "").split(/[.:;] /)[0].replace(/\.$/, ""); return t.length > 64 ? t.slice(0, 61) + "..." : t; };
   const commands = (): Command[] => {
-    const cmds: Command[] = nav().map((n) => ({ id: "nav:" + n.route, label: "Go to " + n.title, hint: n.route, run: guard(() => d.navigate(n.route)) }));
-    for (const c of d.registry.commands.values()) cmds.push({ id: "cmd:" + c.extensionId + ":" + c.id, label: c.title, hint: c.extensionId, run: guard(() => c.run()) });
-    for (const [id, v] of d.registry.panels) if (v.slot === "sidebar") cmds.push({ id: "view:" + id, label: "Agent view: " + v.title, hint: v.extensionId, run: () => setUi({ open: true, extPanel: id }) });
-    for (const c of listSlash(d.registry)) if (c.source !== "core") cmds.push({ id: "slash:" + c.name, label: "/" + c.name, hint: c.description, run: () => setUi({ open: true, suggestion: "/" + c.name + " " }) });
-    cmds.push({ id: "agent:open", label: "Agent: open panel", run: () => setUi({ open: true }) });
-    cmds.push({ id: "agent:max", label: ui.maximized ? "Agent: restore panel size" : "Agent: maximize panel", run: () => setUi(ui.maximized ? { maximized: false } : { open: true, maximized: true }) });
-    cmds.push({ id: "agent:new", label: "Agent: new conversation", run: () => { controller.reset(); setUi({ open: true }); } });
+    const entries = d.navEntries?.() ?? nav().map((n) => ({ ...n, icon: undefined as string | undefined }));
+    const cmds: Command[] = entries.map((n) => ({ id: "nav:" + n.route, label: n.title, hint: n.route === "/" ? undefined : n.route, group: "Go to", icon: n.icon ?? (n.route === "/" ? "home" : "layers"), keywords: "go open navigate " + n.route, run: guard(() => d.navigate(n.route)) }));
+    const have = new Set<string>();
+    for (const c of d.registry.commands.values()) { have.add(c.id); cmds.push({ id: "cmd:" + c.extensionId + ":" + c.id, label: c.title, hint: c.extensionId, group: "Extensions", icon: "puzzle", run: guard(() => c.run()) }); }
+    for (const c of d.commands?.runnable() ?? []) {
+      if (HIDDEN.has(c.id) || c.destructive || c.id.startsWith("ext.")) continue;
+      const [label, icon, shortcut] = LABELS[c.id] ?? [short(c.description), "command"];
+      cmds.push({ id: "shell:" + c.id, label, hint: c.id, group: "Commands", icon, shortcut, keywords: c.id + " " + c.description, fields: fieldsFromSchema(c.input),
+        run: (input) => d.commands!.ui(c.id, input ?? {}).catch((e) => { if (input) throw e; d.notify({ level: "error", title: "Could not do that", body: String((e as Error)?.message ?? e) }); }) });
+    }
+    for (const [id, v] of d.registry.panels) if (v.slot === "sidebar") cmds.push({ id: "view:" + id, label: v.title, hint: "Agent view", group: "Agent", icon: "panel", run: () => setUi({ open: true, extPanel: id }) });
+    for (const c of listSlash(d.registry)) if (c.source !== "core") cmds.push({ id: "slash:" + c.name, label: "/" + c.name, hint: c.description, group: "Agent", icon: "command", run: () => setUi({ open: true, suggestion: "/" + c.name + " " }) });
+    cmds.push({ id: "agent:new", label: "New agent conversation", group: "Agent", icon: "plus", run: () => { controller.reset(); setUi({ open: true }); } });
     for (const a of actions.list()) {
       if (a.source === "core") continue; // built-ins need an input; the agent proposes those
       const required = Array.isArray(a.schema.required) && a.schema.required.length > 0;
       cmds.push({
-        id: "action:" + a.id, label: "Action: " + a.title, hint: a.source,
+        id: "action:" + a.id, label: a.title, hint: a.source, group: "Actions", icon: "sparkles",
         // Chosen by the user from the palette, so no extra confirmation. Actions that need input go through the agent.
         run: required ? () => { setUi({ open: true, suggestion: `Run the action ${a.id}` }); } : guard(() => a.run({}, new AbortController().signal)),
       });
     }
     return cmds;
   };
+  const fallback = (q: string): Command | undefined => (q.length > 2 ? { id: "agent:ask", label: `Ask the agent: ${q}`, group: "Agent", icon: "sparkles", run: () => { setUi({ open: true }); d.bus.emit("core.agent.ask", { prompt: q, autoSend: false }); } } : undefined);
 
   const onKey = (e: KeyboardEvent) => {
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "k") { e.preventDefault(); setUi({ palette: !ui.palette }); }
@@ -142,7 +165,7 @@ export function install(d: InstallDeps): Disposable & { controller: ReturnType<t
   const mq = matchMedia("(min-width:701px)");
   mq.addEventListener("change", syncPad);
   const rerender = () => render(
-    <Root><Dock onSend={onSend} chips={chips()} maxWidth={maxWidth} defaultWidth={AGENT_DEFAULT} minWidth={AGENT_MIN} controller={controller} registry={d.registry} actions={actions} ui={ui} setUi={setUi} commands={commands} /></Root>, mountEl);
+    <Root><Dock onSend={onSend} chips={chips()} maxWidth={maxWidth} defaultWidth={AGENT_DEFAULT} minWidth={AGENT_MIN} controller={controller} registry={d.registry} actions={actions} ui={ui} setUi={setUi} commands={commands} recent={recents} onRan={remember} fallback={fallback} /></Root>, mountEl);
   uiSubs.add(rerender);
   rerender();
   d.bus.emit("core.agent.state", { open: ui.open, maximized: ui.maximized, width: ui.width });

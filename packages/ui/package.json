@@ -7,6 +7,7 @@
   "types": "dist/index.d.ts",
   "exports": {
     ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
+    "./palette": { "types": "./dist/palette.d.ts", "default": "./dist/palette.js" },
     "./charts": { "types": "./dist/charts.d.ts", "default": "./dist/charts.js" },
     "./styles.css": "./dist/ui.css"
   },

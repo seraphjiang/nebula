@@ -10,7 +10,9 @@ export interface ShellDeps {
   commands: Commands;
   navigate(path: string): void;
   theme: ThemeManager;
-  setMode(m: "system" | "light" | "dark"): void;
+  setMode(m: "system" | "light" | "dark"): void | Promise<void>;
+  getDensity(): "default" | "compact" | "comfortable";
+  setDensity(d: "default" | "compact" | "comfortable"): void;
   setDrawer(open: boolean | undefined): void;
   /** Open or close the agent panel (and palette); undefined until the lazy agent chunk has reported in. */
   agent(): { open: boolean; maximized?: boolean; width?: number } | undefined;
@@ -59,6 +61,8 @@ export function registerShellCommands(d: ShellDeps) {
   r({ id: "palette.open", description: "Open the command palette.", input: obj(), available: agentReady, run() { d.openPalette(); return null; } });
   r({ id: "theme.set", description: "Switch the look and feel to another theme. Behaviour is unchanged.",
     input: obj({ name: { type: "string", enum: d.theme.list().map((t) => t.id) } }, ["name"]), run: async (i) => ({ theme: await d.theme.set(i.name as string) }) });
+  r({ id: "density.set", description: "Choose the interface density: default, compact (more rows per screen, for data views) or comfortable (more air).", input: obj({ density: { type: "string", enum: ["default", "compact", "comfortable"] } }, ["density"]),
+    run(i) { d.setDensity(i.density as "default" | "compact" | "comfortable"); return { density: d.getDensity() }; } });
   r({ id: "theme.mode", description: "Choose light, dark or follow the system colour scheme.", input: obj({ mode: { type: "string", enum: ["system", "light", "dark"] } }, ["mode"]),
-    run(i) { d.setMode(i.mode as "system" | "light" | "dark"); return null; } });
+    async run(i) { await d.setMode(i.mode as "system" | "light" | "dark"); return null; } });
 }

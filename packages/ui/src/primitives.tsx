@@ -222,45 +222,6 @@ export function ToastProvider(p: { children?: ComponentChildren }) {
   );
 }
 
-export interface Command { id: string; label: string; hint?: string; run: () => void }
-/** Filterable command palette (ARIA combobox + listbox). */
-export function CommandPalette(p: { open: boolean; onClose: () => void; commands: Command[]; placeholder?: string }) {
-  const [q, setQ] = useState(""); const [idx, setIdx] = useState(0);
-  const uid = useId();
-  const list = useMemo(() => {
-    const s = q.trim().toLowerCase();
-    return s ? p.commands.filter((c) => c.label.toLowerCase().includes(s)) : p.commands;
-  }, [q, p.commands]);
-  useEffect(() => { setIdx(0); }, [q]);
-  useEffect(() => { if (!p.open) setQ(""); }, [p.open]);
-  if (!p.open) return null;
-  const run = (c?: Command) => { if (!c) return; p.onClose(); c.run(); };
-  const onKey = (e: KeyboardEvent) => {
-    if (e.key === "ArrowDown") { e.preventDefault(); setIdx((i) => Math.min(i + 1, list.length - 1)); }
-    else if (e.key === "ArrowUp") { e.preventDefault(); setIdx((i) => Math.max(i - 1, 0)); }
-    else if (e.key === "Enter") { e.preventDefault(); run(list[idx]); }
-    else if (e.key === "Escape") { e.preventDefault(); p.onClose(); }
-  };
-  return (
-    <div class="nb-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) p.onClose(); }}>
-      <div class="nb-cmd" role="dialog" aria-modal="true" aria-label="Command palette">
-        <div class="nb-cmd-search"><Icon name="search" size={18} />
-        <input class="nb-input" autoFocus role="combobox" aria-expanded="true" aria-controls={`${uid}-l`} aria-autocomplete="list"
-          aria-activedescendant={list[idx] ? `${uid}-o-${list[idx].id}` : undefined} placeholder={p.placeholder ?? "Type a command..."}
-          value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} onKeyDown={onKey} /></div>
-        <ul class="nb-cmd-list" role="listbox" id={`${uid}-l`}>
-          {list.map((c, i) => (
-            <li key={c.id} id={`${uid}-o-${c.id}`} role="option" class="nb-cmd-item" aria-selected={i === idx}
-              onMouseEnter={() => setIdx(i)} onClick={() => run(c)}><span>{c.label}</span>{c.hint && <span class="nb-hint">{c.hint}</span>}</li>
-          ))}
-        </ul>
-        {!list.length && <div class="nb-cmd-empty" role="status">No results</div>}
-        <div class="nb-cmd-foot" aria-hidden="true"><span><kbd class="nb-kbd">↑</kbd><kbd class="nb-kbd">↓</kbd> navigate</span><span><kbd class="nb-kbd">↵</kbd> select</span><span><kbd class="nb-kbd">esc</kbd> close</span></div>
-      </div>
-    </div>
-  );
-}
-
 export interface Column<T> { key: string; header: string; width?: string; sortable?: boolean; render?: (row: T, index: number) => ComponentChildren; sortValue?: (row: T) => string | number }
 export interface Virtualization { rowHeight: number; height: number; overscan?: number }
 /** Pure windowing maths, exported so a caller (or test) can drive it without a DOM. */

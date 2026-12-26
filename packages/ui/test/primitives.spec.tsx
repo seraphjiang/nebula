@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { useState } from "preact/hooks";
-import { Button, Input, Select, Dialog, Tabs, Badge, Card, Tooltip, ToastProvider, useToast, CommandPalette, DataTable, Panel, windowRange } from "../src/index.js";
+import { Button, Input, Select, Dialog, Tabs, Badge, Card, Tooltip, ToastProvider, useToast, DataTable, Panel, windowRange } from "../src/index.js";
+import { CommandPalette } from "../src/palette.js";
 import { mountShadow, click, key, type, fire, act } from "./harness.js";
 
 test("Button: variants, disabled blocks click", async () => {

@@ -19,3 +19,24 @@
 @media(max-width:700px){.nb-agent-bar{display:none}}
 .nb-agent-chips{list-style:none;margin:0;padding:6px 14px;display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--nb-border)}
 .nb-agent-chips .nb-badge{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* command palette v2 (moved here from the kit sheet: extensions embed the kit, only the shell renders the palette): sections, icons, shortcuts, highlighted matches, an inline input form */
+.nb-cmd { width: min(640px, 100%); margin-top: 10vh; border-radius: 16px; }
+.nb-cmd-search { padding: 0 16px; }
+.nb-cmd .nb-input { height: 52px; font-size: var(--nb-text-lg); }
+.nb-cmd-list { max-height: min(430px, 56vh); padding: 4px 8px 8px; }
+.nb-cmd-group { list-style: none; padding: 10px 8px 4px; font-size: var(--nb-text-2xs); font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--nb-muted-fg); }
+.nb-cmd-item { gap: 10px; justify-content: flex-start; padding: 8px 10px; }
+.nb-cmd-item > .nb-icon { color: var(--nb-muted-fg); }
+.nb-cmd-item[aria-selected="true"] > .nb-icon { color: inherit; }
+.nb-cmd-main { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.nb-cmd-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--nb-text-md); }
+.nb-cmd-sub { font-size: var(--nb-text-xs); color: var(--nb-muted-fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nb-cmd-item[aria-selected="true"] .nb-cmd-sub { color: inherit; opacity: .8; }
+.nb-cmd-item .nb-kbd { margin-left: auto; flex: none; }
+.nb-cmd-mark { background: none; color: inherit; font-weight: 700; text-decoration: underline; text-decoration-color: var(--nb-primary); text-underline-offset: 3px; text-decoration-thickness: 2px; }
+.nb-cmd-form { display: grid; gap: 10px; padding: 14px 16px; border-top: 1px solid var(--nb-border); background: var(--nb-muted); }
+.nb-cmd-form .nb-formrow { align-items: flex-end; }
+.nb-cmd-form code { font-size: var(--nb-text-xs); }
+.nb-cmd-result { margin: 0; padding: 10px 12px; max-height: 160px; overflow: auto; font-family: var(--nb-mono); font-size: var(--nb-text-xs); background: var(--nb-card); border: 1px solid var(--nb-border); border-radius: var(--nb-radius); white-space: pre-wrap; }
+@media (max-width: 640px) { .nb-cmd { margin-top: 4vh; border-radius: 14px; } .nb-cmd-foot { display: none; } }

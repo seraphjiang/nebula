@@ -53,6 +53,8 @@
     var dark = pref === "dark" || (pref !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
     document.documentElement.dataset.theme = dark ? "dark" : "light";
   } catch (e) { /* storage blocked: the stylesheet follows the OS */ }
+  // Density (compact | comfortable; absent means the default) is applied before first paint for the same reason.
+  try { var dens = localStorage.getItem("nebula.density"); if (dens === "compact" || dens === "comfortable") document.documentElement.dataset.density = dens; } catch (e) { /* storage blocked */ }
   var base = (document.querySelector('meta[name="nebula-base"]') || {}).content || "";
   var token = "";
   try {

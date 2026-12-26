@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { attachSeparator, Button, ChatPanel, CommandPalette, Icon, IconButton, type Command } from "@nebula/ui";
+import { attachSeparator, Button, ChatPanel, Icon, IconButton } from "@nebula/ui";
+import { CommandPalette, type Command } from "@nebula/ui/palette";
 import type { HostRegistry } from "../../packages/sdk/src/host";
 import { ApprovalCard } from "./approval";
 import { componentNames, makeBlockRenderers } from "./blocks";
@@ -34,7 +35,7 @@ function ExtPanelHost(p: { def: HostRegistry["panels"] extends Map<string, infer
 
 export function Dock(p: {
   controller: Controller; registry: HostRegistry; actions: ActionHost; ui: UiState; setUi(u: Partial<UiState>, final?: boolean): void;
-  commands(): Command[]; onSend(text: string): void; chips: string[]; minWidth: number; defaultWidth: number; maxWidth(): number;
+  commands(): Command[]; recent(): string[]; onRan(c: Command): void; fallback(q: string): Command | undefined; onSend(text: string): void; chips: string[]; minWidth: number; defaultWidth: number; maxWidth(): number;
 }) {
   useStore(p.controller.subscribe);
   useStore((fn) => { const x = p.registry.listen(fn); return () => x.dispose(); });
@@ -85,7 +86,7 @@ export function Dock(p: {
           {extDef && <ExtPanelHost def={extDef} onClose={() => p.setUi({ extPanel: null })} />}
         </aside>
       )}
-      <CommandPalette open={ui.palette} onClose={() => p.setUi({ palette: false })} commands={p.commands()} placeholder="Go to, run a command, or ask the agent..." />
+      <CommandPalette open={ui.palette} onClose={() => p.setUi({ palette: false })} commands={p.commands()} recent={p.recent()} onRan={p.onRan} fallback={p.fallback} placeholder="Search pages, run a command, or ask the agent..." />
     </>
   );
 }

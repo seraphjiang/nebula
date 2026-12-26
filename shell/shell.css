@@ -1,9 +1,13 @@
+@font-face { font-family: "Inter Variable"; font-style: normal; font-weight: 100 900; font-display: swap; src: url(fonts/inter-latin.woff2) format("woff2-variations"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 /* Shell-only rules. The design tokens and every .nb- component class come from packages/ui/src/styles.css, which the build
    prepends to this file (scripts/build.mjs). Extensions live in shadow roots and only inherit the --nb-* custom properties. */
 *, *::before, *::after { box-sizing: border-box; }
+/* the hidden attribute must win over display rules of the kit (an author rule beats the user-agent [hidden]): the top bar buttons start hidden until the lazy agent chunk reports in */
+[hidden] { display: none !important; }
+html.nb-theme-switch *, html.nb-theme-switch *::before, html.nb-theme-switch *::after { transition: none !important; animation-duration: 0s !important; }
 html { background: var(--nb-bg); }
 body { margin: 0; background: var(--nb-bg); color: var(--nb-fg); font: var(--nb-font-size)/var(--nb-leading) var(--nb-font); -webkit-font-smoothing: antialiased; }
-a { color: var(--nb-link); }
+a:where(:not([class])) { color: var(--nb-link); } /* :where keeps this unlayered rule from beating the kit's layered link classes */
 .nb-splash { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 60vh; color: var(--nb-muted-fg); }
 .nb-fatal { max-width: 26rem; margin: 18vh auto; padding: 24px; border: 1px solid var(--nb-danger-border); border-radius: var(--nb-radius-xl); background: var(--nb-card); box-shadow: var(--nb-shadow-2); display: grid; gap: 10px; justify-items: start; }
 .nb-fatal h1 { margin: 0; font-size: var(--nb-text-xl); }

@@ -65,7 +65,7 @@ export async function installViews(d: ViewDeps): Promise<InstalledViews> {
     const [{ mountView }, P, { h }] = await Promise.all([import("./mountview"), import("./pages"), import("preact")]);
     return mountView(p.root, build({ h, P }, p));
   };
-  route("/", pages(({ h, P }) => h(P.Home, { items: d.navItems?.() ?? [], name: d.user.name || d.user.id, tenant: d.tenant, navigate: go })));
+  route("/", pages(({ h, P }) => h(P.Home, { items: d.navItems?.() ?? [], name: d.user.name || d.user.id, tenant: d.tenant, navigate: go, api, isAdmin: admin, hasQuery: (d.user.scopes ?? []).some((s) => s === "admin" || s === "query") || admin })));
   route("/me/extensions", view(async (a) => {
     const [{ mountView }, { MyExtensions }, { h }] = await Promise.all([import("./mountview"), import("./mine"), import("preact")]);
     return (root) => mountView(root, h(MyExtensions, { api: a, isAdmin: admin, reload: () => location.reload() }));

@@ -3,6 +3,6 @@
   "include": [".", "../packages/ui/src/env.d.ts"],
   "compilerOptions": {
     "baseUrl": "..", "allowJs": false, "jsx": "react-jsx", "jsxImportSource": "preact",
-    "paths": { "@nebula/sdk": ["packages/sdk/src/index.ts"], "@nebula/ui": ["packages/ui/src/index.ts"] }
+    "paths": { "@nebula/sdk": ["packages/sdk/src/index.ts"], "@nebula/ui/palette": ["packages/ui/src/palette.tsx"], "@nebula/ui": ["packages/ui/src/index.ts"] }
   }
 }

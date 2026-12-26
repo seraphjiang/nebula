@@ -1,35 +1,7 @@
 // Built-in pages that are not extensions: Home and the branded "not found" screen.
-import { Button, EmptyState, Icon, Kbd, PageHeader } from "@nebula/ui";
+import { Button, EmptyState } from "@nebula/ui";
 
-export interface HomeItem { title: string; route: string; icon?: string }
-
-export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navigate(to: string): void }) {
-  const mac = /Mac|iPhone|iPad/.test(navigator.platform || "");
-  return (
-    <div class="nbv" data-view="home">
-      <PageHeader title={`Welcome, ${p.name}`} description={p.tenant ? `You are working in the ${p.tenant} workspace.` : "Pick something to work on."} />
-      {p.items.length > 0 && !p.items.some((i) => !["/admin", "/me", "/settings"].some((c) => i.route === c || i.route.startsWith(c + "/"))) && (
-        <EmptyState icon="puzzle" title="No extension pages yet" description="Nothing is installed that adds pages. An administrator can install and approve extensions under Admin, Extensions." />
-      )}
-      {p.items.length === 0 ? (
-        <EmptyState icon="puzzle" title="Nothing here yet" description="No pages are available. Ask an administrator to install and approve an extension." />
-      ) : (
-        <ul class="nbv-tiles" aria-label="Pages">
-          {p.items.map((i) => (
-            <li key={i.route}>
-              <a class="nbv-tile" href={i.route} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); p.navigate(i.route); }}>
-                <span class="nbv-tile-icon"><Icon name={i.icon ?? "layers"} size={18} /></span>
-                <span class="nbv-tile-title">{i.title}</span>
-                <span class="nbv-sub nbv-mono">{i.route}</span>
-              </a>
-            </li>
-          ))}
-        </ul>
-      )}
-      <p class="nbv-muted nbv-tip"><Icon name="command" size={14} /> Press <Kbd>{mac ? "⌘" : "Ctrl"}</Kbd> <Kbd>K</Kbd> to jump anywhere or run a command.</p>
-    </div>
-  );
-}
+export { Home, type HomeItem } from "./home";
 
 export function NotFound(p: { path: string; navigate(to: string): void }) {
   return (

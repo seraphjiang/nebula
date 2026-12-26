@@ -139,7 +139,7 @@ function InstalledTab(p: { o: Ops; version: number; changed(): void }) {
                     {(act === "approve") && <Button size="sm" data-testid={`approve-${r.e.id}`} onClick={() => setDlg({ kind: "approve", row: r })}>Review and approve</Button>}
                     {r.v?.pending && <Button size="sm" onClick={() => setDlg({ kind: "update", row: r })}>Review update</Button>}
                     {r.v?.rollbackAvailable && <Button size="sm" variant="outline" onClick={() => setDlg({ kind: "rollback", row: r })}>Roll back</Button>}
-                    <Button size="sm" variant="danger" data-testid={`uninstall-${r.e.id}`} aria-label={`Uninstall ${label(r.e)}`} onClick={() => setDlg({ kind: "uninstall", row: r })}>Uninstall</Button>
+                    <Button size="sm" variant="outline" class="nb-btn-quiet-danger" data-testid={`uninstall-${r.e.id}`} aria-label={`Uninstall ${label(r.e)}`} onClick={() => setDlg({ kind: "uninstall", row: r })}>Uninstall</Button>
                   </div></td>
                 </tr>
               );

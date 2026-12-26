@@ -27,12 +27,15 @@ export async function buildShell(rootDir = root) {
   // app, login and the lazily loaded agent panel share Preact and the UI kit through code splitting; the admin and "my extensions" screens are lazy chunks.
   await build({ ...common, entryPoints: { app: join(rootDir, "shell/app.ts"), login: join(rootDir, "shell/login.ts"), agent: join(rootDir, "shell/agent/index.tsx") }, outdir: out, splitting: true, chunkNames: "chunk-[hash]",
     external: ["@nebula/sdk", "@ext/*"], supported: { "top-level-await": true }, sourcemap: false,
-    jsx: "automatic", jsxImportSource: "preact", loader: { ".css": "text" }, alias: { "@nebula/ui/charts": join(rootDir, "packages/ui/src/charts.ts"), "@nebula/ui": join(rootDir, "packages/ui/src/index.ts") }, nodePaths: [join(rootDir, "node_modules")] });
+    jsx: "automatic", jsxImportSource: "preact", loader: { ".css": "text" }, alias: { "@nebula/ui/palette": join(rootDir, "packages/ui/src/palette.tsx"), "@nebula/ui/charts": join(rootDir, "packages/ui/src/charts.ts"), "@nebula/ui": join(rootDir, "packages/ui/src/index.ts") }, nodePaths: [join(rootDir, "node_modules")] });
   await build({ ...common, entryPoints: { sdk: join(rootDir, "packages/sdk/src/index.ts") }, outdir: out });
   for (const f of ["boot.js", "index.html"]) copyFileSync(join(rootDir, "shell", f), join(out, f));
   // shell.css = the design system's stylesheet (tokens + every .nb- component, so the light-DOM chrome and the shadow-DOM
   // views share one source of truth) followed by the few shell-only rules.
   writeFileSync(join(out, "shell.css"), readFileSync(join(rootDir, "packages/ui/src/styles.css"), "utf8") + "\n" + readFileSync(join(rootDir, "shell/shell.css"), "utf8"));
+  // The bundled UI font (Inter, SIL OFL, latin subset, 48 KB woff2): same origin, referenced from shell.css with a relative URL.
+  mkdirSync(join(out, "fonts"), { recursive: true });
+  for (const f of readdirSync(join(rootDir, "shell/fonts"))) copyFileSync(join(rootDir, "shell/fonts", f), join(out, "fonts", f));
   // Themes: every shell/theme/*.css is served as /_shell/themes/<id>.css; index.json lists them (plus the built-in default, which is the kit's own tokens).
   const themes = [{ id: "nebula", label: "Nebula" }];
   mkdirSync(join(out, "themes"), { recursive: true });
@@ -73,7 +76,7 @@ export async function buildExt(dir, rootDir = root) {
   await build({
     ...common, entryPoints: [entry], outfile: join(d, "web/index.js"), external: ["@nebula/sdk"],
     jsx: "automatic", jsxImportSource: "preact", loader: { ".css": "text" },
-    alias: { "@nebula/ui/charts": join(rootDir, "packages/ui/src/charts.ts"), "@nebula/ui": join(rootDir, "packages/ui/src/index.ts") },
+    alias: { "@nebula/ui/palette": join(rootDir, "packages/ui/src/palette.tsx"), "@nebula/ui/charts": join(rootDir, "packages/ui/src/charts.ts"), "@nebula/ui": join(rootDir, "packages/ui/src/index.ts") },
   });
   // Own stylesheet: web/src/style.css (if present) -> web/index.css after the shared chart and form styles.
   const own = join(d, "web/src/style.css");

@@ -47,10 +47,27 @@ const themeSubs = new Set<(m: "light" | "dark") => void>();
 const readPref = (): Pref => { try { const v = localStorage.getItem("nebula.theme"); return v === "light" || v === "dark" ? v : "system"; } catch { return "system"; } };
 let pref = readPref();
 const mode = (): "light" | "dark" => (pref === "system" ? (mq.matches ? "dark" : "light") : pref);
-const applyTheme = () => { document.documentElement.dataset.theme = mode(); themeSubs.forEach((f) => f(mode())); };
-const setPref = (p: Pref) => { pref = p; try { if (p === "system") localStorage.removeItem("nebula.theme"); else localStorage.setItem("nebula.theme", p); } catch { /* storage blocked */ } applyTheme(); };
+const applyTheme = () => {
+  const h = document.documentElement; h.classList.add("nb-theme-switch"); // light DOM: no cross-fade of every surface
+  h.dataset.theme = mode(); themeSubs.forEach((f) => f(mode()));
+  requestAnimationFrame(() => requestAnimationFrame(() => h.classList.remove("nb-theme-switch")));
+  // Controls inside shadow roots still ease their colours over --nb-dur-1: the promise settles after that, so a script (or a contrast check) that awaits the command sees final colours.
+  return new Promise<void>((r) => setTimeout(r, matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 160));
+};
+const setPref = (p: Pref) => { pref = p; try { if (p === "system") localStorage.removeItem("nebula.theme"); else localStorage.setItem("nebula.theme", p); } catch { /* storage blocked */ } return applyTheme(); };
 mq.addEventListener("change", () => { if (pref === "system") applyTheme(); });
 applyTheme();
+// ---- density: "default", "compact" (data-dense views) or "comfortable"; custom properties inherit into every shadow root ----
+type Density = "default" | "compact" | "comfortable";
+const readDensity = (): Density => { try { const v = localStorage.getItem("nebula.density"); return v === "compact" || v === "comfortable" ? v : "default"; } catch { return "default"; } };
+let density: Density = readDensity();
+const densitySubs = new Set<() => void>();
+const setDensity = (d: Density) => {
+  density = d;
+  if (d === "default") delete document.documentElement.dataset.density; else document.documentElement.dataset.density = d;
+  try { if (d === "default") localStorage.removeItem("nebula.density"); else localStorage.setItem("nebula.density", d); } catch { /* storage blocked */ }
+  densitySubs.forEach((f) => f());
+};
 const theme: ThemeApi = {
   get mode() { return mode(); },
   subscribe(fn) { themeSubs.add(fn); return { dispose: () => void themeSubs.delete(fn) }; },
@@ -188,6 +205,18 @@ themeBtn.addEventListener("click", () => {
     it.addEventListener("click", () => { act("theme.mode", { mode: t.id }); closeThemeMenu(true); });
     m.append(it);
   }
+  m.append(el("div", "nb-menu-sep"), el("div", "nb-menu-label", "Density"));
+  for (const d of ["default", "compact", "comfortable"] as Density[]) {
+    const it = el("button", "nb-menu-item");
+    it.type = "button";
+    it.setAttribute("role", "menuitemradio");
+    it.dataset.testid = "density-" + d;
+    it.dataset.nebulaCommand = "density.set";
+    it.setAttribute("aria-checked", String(density === d));
+    it.append(iconEl(d === "compact" ? "menu" : d === "comfortable" ? "panel" : "layers", 15), el("span", undefined, d[0].toUpperCase() + d.slice(1)));
+    it.addEventListener("click", () => { act("density.set", { density: d }); closeThemeMenu(true); });
+    m.append(it);
+  }
   m.addEventListener("keydown", (ev) => {
     const items = [...m.querySelectorAll<HTMLElement>("button")];
     const i = items.indexOf(document.activeElement as HTMLElement);
@@ -315,6 +344,14 @@ function renderCrumbs(items = allNav()) {
   });
   crumbs.append(ol);
   pageTitle = trail[trail.length - 1].label;
+  // Recent pages for Home ("Jump back in"): per user and workspace, newest first, only real navigation entries.
+  if (path !== "/" && allNav().some((n) => n.route === path)) {
+    try {
+      const k = "nebula.pages:" + document.documentElement.dataset.nebulaScope;
+      const prev = (JSON.parse(localStorage.getItem(k) ?? "[]") as { route: string }[]).filter((x) => x && x.route !== path);
+      localStorage.setItem(k, JSON.stringify([{ route: path, title: pageTitle, at: Date.now() }, ...prev].slice(0, 8)));
+    } catch { /* storage blocked or corrupt: no history */ }
+  }
   document.title = (path === "/" ? "" : pageTitle + " · ") + "Nebula";
 }
 
@@ -432,7 +469,7 @@ await route();
 // the command definitions and the page-context builder load as their own chunk, so first paint does not pay for them
 const [{ registerShellCommands }, { createContext }, { installAutomation }] = await Promise.all([import("./automation/builtins"), import("./automation/context"), import("./automation/install")]);
 registerShellCommands({
-  layout, commands, navigate: (p) => navigate(p), theme: themes, setMode: setPref,
+  layout, commands, navigate: (p) => navigate(p), theme: themes, setMode: setPref, getDensity: () => density, setDensity,
   setDrawer: (open) => setNavOpen(open === undefined ? !app.hasAttribute("data-nav-open") : open),
   agent: () => agentState, agentLayout: (p) => bus.emit("core.agent.layout", p), toggleAgent: () => bus.emit("core.agent.toggle"), openPalette: () => bus.emit("core.palette.open"), routes: () => allNav().map((n) => n.route),
 });
@@ -512,4 +549,4 @@ bus.on("core.agent.state", (v) => {
 agentBtn.addEventListener("click", () => act(agentState?.open ? "agent.close" : "agent.open"));
 palette.addEventListener("click", () => act("palette.open"));
 // Agent panel + command palette (shell/agent): lazy chunk, failure never blocks the shell.
-import(/* @vite-ignore */ base + "/_shell/agent.js").then((m) => m.install({ routeRoot: () => mounted?.root ?? null, base, headers: G.headers, boot, registry, bus, navigate, notify, currentPath })).catch((e) => console.error("[nebula] agent UI failed to load", e));
+import(/* @vite-ignore */ base + "/_shell/agent.js").then((m) => m.install({ routeRoot: () => mounted?.root ?? null, base, headers: G.headers, boot, registry, bus, navigate, notify, currentPath, commands, navEntries: () => [{ title: "Home", route: "/", icon: "home" }, ...allNav().map((n) => ({ title: n.title, route: n.route, icon: iconOf(n) }))] })).catch((e) => console.error("[nebula] agent UI failed to load", e));
