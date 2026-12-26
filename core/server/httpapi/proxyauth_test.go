@@ -68,7 +68,7 @@ func TestProxyAuthOverHTTP(t *testing.T) {
 	pa, _ := NewProxyAuth(testSecret, "demo", []string{"owner@x"})
 	cat, _ := manifest.Scan(e.dir)
 	sp, _ := spec.Parse(api.Spec)
-	srv, err := New(Config{Version: "t", BasePath: "/host-app/nebula", Auth: []Authenticator{pa}},
+	srv, err := New(Config{Version: "t", BasePath: "/host-app/nebula", Auth: []Authenticator{pa}, Modules: []Module{stubDatasources()}},
 		sp, extensions.New(store.NewMemory(), cat, extensions.Config{AllowUnsigned: true, BasePath: "/host-app/nebula"}), cat)
 	if err != nil {
 		t.Fatal(err)

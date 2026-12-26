@@ -23,7 +23,7 @@ func moduleServer(t *testing.T, mods ...Module) (*Server, error) {
 	}
 	svc := extensions.New(store.NewMemory(), cat, extensions.Config{})
 	auth := TokenAuth{"adm": {TenantID: "A", UserID: "u", Scopes: []string{"admin"}}}
-	return New(Config{Version: "t", Auth: []Authenticator{auth}, Modules: mods}, sp, svc, cat)
+	return New(Config{Version: "t", Auth: []Authenticator{auth}, Modules: append([]Module{stubDatasources("listDatasources")}, mods...)}, sp, svc, cat)
 }
 
 func TestModuleHandlersAndRoutes(t *testing.T) {
