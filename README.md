@@ -14,3 +14,7 @@ Lightweight, extension-first platform for visualization, analytics, observabilit
 Status: M0 (design and public contracts). See docs/PLAN.md, docs/INTERFACES.md, docs/DEV-AND-TEST.md. Run `npm install && npm test`.
 
 CI and public results: [docs/CI.md](docs/CI.md). Performance and load tests: [docs/PERF.md](docs/PERF.md) (`npm run perf:smoke`).
+
+## License
+
+Apache License 2.0, see [LICENSE](LICENSE).
