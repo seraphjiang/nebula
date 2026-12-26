@@ -1,47 +1,54 @@
-# Hosting the test site under host-app
+# Hosting Nebula behind a reverse proxy and a load balancer
 
-Public URL: `https://nebula.example.com/host-app/nebula/`
+Public URL: `https://<public-host><proxy-prefix>/`
+
+Placeholders used in this document (this repository never records real values; keep yours in a private file outside the repo, for example `~/.config/nebula/hosting-local.md`):
+
+| Placeholder | Meaning |
+|---|---|
+| `<public-host>` | public host name of the load balancer |
+| `<proxy-prefix>` | URL prefix the app is mounted under, for example `/nebula` |
+| `<proxy-port>`, `<nebula-port>` | ports of the front proxy and of Nebula (Nebula listens on loopback only) |
+| `<repo>` | the checkout or install directory |
+| `<config-dir>` | directory with the Nebula config file and secret files |
 
 ## How a request flows
 ```
-browser -> ALB (OIDC login, adds x-amzn-oidc-identity) -> host-app :8200
-        -> app/nebula_proxy.py (needs the identity header; adds shared secret + X-Forwarded-User)
-        -> nebula 127.0.0.1:8210 (--base-path /host-app/nebula, trusted-proxy auth)
+browser -> load balancer (OIDC login, adds x-amzn-oidc-identity and x-amzn-oidc-data)
+        -> front proxy :<proxy-port>
+        -> reverse proxy route (needs the identity header; adds the shared secret + X-Forwarded-User)
+        -> nebula 127.0.0.1:<nebula-port> (server.base_path = <proxy-prefix>, trusted-proxy auth)
 ```
-- Auth is the ALB's. Nebula trusts identity only on requests that carry the shared secret (`~/.config/nebula/proxy.secret`, mode 600, read by both processes). It listens on loopback only and refuses to start in proxy mode on any other address.
-- Nebula accepts paths with or without the `/host-app/nebula` prefix and generates URLs with it.
-- Tenant for everyone who comes through the proxy: `demo` (in-memory, resets on restart). Without `NEBULA_ADMINS`, everyone the ALB lets through is an admin of that tenant. Fine for a test site with no data.
+- Authentication belongs to the load balancer. Nebula trusts identity only on requests that carry the shared secret (`<config-dir>/proxy.secret`, mode 600, read by both processes). It listens on loopback only and refuses to start in proxy mode on any other address.
+- Nebula accepts paths with or without the `<proxy-prefix>` and generates URLs with it.
+- Everyone who comes through the proxy lands in one tenant (`auth.proxy_tenant`, default `demo`). Without `auth.admins`, everyone the load balancer lets through is an admin of that tenant: fine for a test site with no data, not for real data.
+- The proxy route is a small reverse proxy in the front proxy application. It must drop client supplied `X-Nebula-Proxy-Secret` and `X-Forwarded-User` headers, stream request and response bodies, and forward the `x-amzn-oidc-data` header. Keep a backup of any file you edit there so you can roll back.
 
-## What was changed in host-app (not under git there)
-| File | Change |
-|---|---|
-| `app/nebula_proxy.py` | New. Reverse proxy for `/host-app/nebula/*` and `/nebula/*`. Streams request and response, drops client-supplied `X-Nebula-Proxy-Secret` and `X-Forwarded-User`. |
-| `app/main.py` | +9 lines after `app.include_router(agent_api.router)`: guarded import and `include_router`. A failure logs "nebula proxy disabled" and never stops the service. |
-| `app/main.py.bak-before-nebula-proxy` | Backup of the original `main.py`. |
+## Configuration
 
-Rollback: `cp app/main.py.bak-before-nebula-proxy app/main.py`, delete `app/nebula_proxy.py`, restart `host-app`.
-The existing 19 host-app tests pass with the change.
+Everything is configuration (see `docs/CONFIG.md`; `nebula config show` prints the effective values). A minimal file `<config-dir>/nebula.yaml`:
+
+```yaml
+server:
+  addr: 127.0.0.1:<nebula-port>
+  base_path: <proxy-prefix>
+  extensions_dir: <repo>/extensions
+auth:
+  proxy_secret_file: <config-dir>/proxy.secret
+  # admins: [alice@example.com]
+extensions:
+  allow_unsigned: true   # test site only
+```
 
 ## Run
 ```
-cd /home/nebula/wss/nebula && npm run build
-./bin/nebula serve --addr 127.0.0.1:8210 --base-path /host-app/nebula \
-  --extensions ./extensions --proxy-secret-file ~/.config/nebula/proxy.secret --allow-unsigned
+cd <repo> && npm run build
+./bin/nebula serve --config <config-dir>/nebula.yaml
 ```
-`deploy/nebula.service` is a ready unit file for a boot-persistent service. It is not installed.
+`deploy/nebula.service.template` is a systemd unit template with documented `@PLACEHOLDER@` variables for a boot-persistent service. It is not installed by anything in this repository.
 
-host-app was restarted on 2026-12-26 (with the owner's go-ahead; no jobs or agent runs were active) and now serves the route.
-
-## Verified
-Live on localhost:8200 after the restart: existing API unchanged (38 download records intact); `/host-app/nebula/*` returns 401 without the identity header and proxies correctly with it.
-
-In-process against the real proxy code with a simulated `x-amzn-oidc-identity` header: 401 without it, install/approve/boot/MCP/openapi flows, spoofed secret and user headers replaced, a 2 MiB body streamed upstream, and nebula's 422/404/413 errors passed through. Nebula refuses direct requests without the secret (401).
-
-## Not verified
-- Through the public URL (needs the ALB login).
-- That the ALB listener rule routes `/host-app/nebula/*` to this host. If the rule is `/host-app/api/*` only, add the nebula path.
-- That port 8200 is reachable only from the ALB. It listens on 0.0.0.0. The proxy checks only that the identity header is present, so anyone who can reach 8200 directly could forge it (see H7).
-
-## Follow-ups (backlog)
-- H6: before the vault (M4) or WASM uploads (M5), restrict admin to an allowlist and use real login.
-- H7 (built, not switched on): add `--alb-signer <ALB ARN>` to the nebula command. Nebula then requires the ALB's signed `x-amzn-oidc-data` token (ES256, key fetched from `public-keys.auth.elb.<region>.amazonaws.com`, pinned to your ALB's ARN), checks expiry, and requires the forwarded user to equal the signed subject. A forged identity header is then useless even if port 8200 is reachable directly. The host-app proxy already forwards the token header. `NEBULA_ADMINS` then matches the signed email or subject.
+## Hardening
+- Make sure the front proxy port is reachable only from the load balancer. The proxy route checks only that the identity header is present, so anyone who can reach the port directly could forge it.
+- Pin the load balancer: set `auth.alb_signer` to its ARN. Nebula then requires the load balancer's signed `x-amzn-oidc-data` token (ES256, key fetched from the load balancer's regional public key endpoint, pinned to your ARN), checks expiry, and requires the forwarded user to equal the signed subject. A forged identity header is then useless even if the port is reachable. `auth.admins` then matches the signed email or subject.
+- Before storing credentials in the vault or running uploaded extensions, restrict admin to an allowlist (`auth.admins`) and use real login.
+- Check that the load balancer listener rule routes `<proxy-prefix>/*` to this host.

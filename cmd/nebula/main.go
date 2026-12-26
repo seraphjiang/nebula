@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"nebula.dev/nebula/api"
+	"nebula.dev/nebula/core/server/config"
 	"nebula.dev/nebula/core/server/extensions"
 	"nebula.dev/nebula/core/server/httpapi"
 	"nebula.dev/nebula/core/server/manifest"
@@ -47,6 +48,8 @@ func main() {
 			fmt.Fprintln(os.Stderr, "nebula dev:", err)
 			os.Exit(1)
 		}
+	case "config":
+		os.Exit(runConfig(os.Args[2:], os.Stdout, os.Stderr))
 	case "version", "--version":
 		fmt.Println("nebula", version)
 	default:
@@ -56,7 +59,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: nebula serve [flags] | nebula dev [flags] | nebula version")
+	fmt.Fprintln(os.Stderr, "usage: nebula serve [flags] | nebula dev [flags] | nebula config show|validate|keys|docs | nebula version")
 }
 
 func readSecretFile(path string) (string, error) {
@@ -85,18 +88,7 @@ func isLoopback(addr string) bool {
 
 func serve(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
-	home := fs.String("home", envOr("NEBULA_HOME", filepath.Join(os.Getenv("HOME"), ".nebula")), "data directory")
-	addr := fs.String("addr", envOr("NEBULA_ADDR", "127.0.0.1:8210"), "listen address")
-	extDir := fs.String("extensions", "", "local extension registry directory (default <home>/extensions)")
-	basePath := fs.String("base-path", envOr("NEBULA_BASE_PATH", ""), "URL prefix the app is served under, e.g. /host-app/nebula")
-	dev := fs.Bool("dev", false, "development mode: static dev tokens, unsigned extensions allowed; loopback only")
-	tokensFile := fs.String("tokens-file", envOr("NEBULA_TOKENS_FILE", ""), "JSON file of bearer token -> principal (mode 0600)")
-	secretFile := fs.String("proxy-secret-file", envOr("NEBULA_PROXY_SECRET_FILE", ""), "enable trusted-proxy auth with the shared secret in this file (mode 0600)")
-	proxyTenant := fs.String("proxy-tenant", envOr("NEBULA_PROXY_TENANT", "demo"), "tenant id for users authenticated by the trusted proxy")
-	admins := fs.String("admins", envOr("NEBULA_ADMINS", ""), "comma-separated identities that are admins in proxy-auth mode (empty: everyone)")
-	dbPath := fs.String("db", envOr("NEBULA_DB", ""), "SQLite database file; empty keeps everything in memory (lost on restart)")
-	albSigner := fs.String("alb-signer", envOr("NEBULA_ALB_SIGNER", ""), "pin the ARN of the Application Load Balancer; requires its signed x-amzn-oidc-data token on every proxied request")
-	unsigned := fs.Bool("allow-unsigned", false, "allow installing unsigned extensions without per-request consent")
+	config.Default.BindFlags(fs) // every setting in the registry that has a flag name
 	var builders []func(env ServeEnv) (httpapi.Module, io.Closer, error)
 	for _, m := range serveModules {
 		builders = append(builders, m.Flags(fs))
@@ -104,21 +96,33 @@ func serve(args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
-	*basePath = strings.TrimRight(*basePath, "/")
-	if *basePath != "" && !strings.HasPrefix(*basePath, "/") {
+	cfg, err := config.Load(config.Options{Flags: config.FlagValues(fs)})
+	if err != nil {
+		return err
+	}
+	logLevel := new(slog.LevelVar)
+	log := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: logLevel}))
+	logLevel.Set(parseLevel(cfg.String("log.level")))
+	home, addr, extDir := cfg.String("server.home"), cfg.String("server.addr"), cfg.String("server.extensions_dir")
+	basePath, dev, unsigned := cfg.String("server.base_path"), cfg.Bool("server.dev"), cfg.Bool("extensions.allow_unsigned")
+	tokensFile, secretFile := cfg.String("auth.tokens_file"), cfg.String("auth.proxy_secret_file")
+	proxyTenant, admins, albSigner := cfg.String("auth.proxy_tenant"), cfg.List("auth.admins"), cfg.String("auth.alb_signer")
+	dbPath := cfg.String("store.db")
+	cfg.Watch(func(config.Change) { logLevel.Set(parseLevel(cfg.String("log.level"))) }, "log.level")
+	basePath = strings.TrimRight(basePath, "/")
+	if basePath != "" && !strings.HasPrefix(basePath, "/") {
 		return errors.New("--base-path must start with /")
 	}
-	if *extDir == "" {
-		*extDir = filepath.Join(*home, "extensions")
+	if extDir == "" {
+		extDir = filepath.Join(home, "extensions")
 	}
 
 	var auth []httpapi.Authenticator
-	if *dev {
-		if !isLoopback(*addr) {
-			return fmt.Errorf("--dev uses well-known tokens and must listen on loopback, not %s", *addr)
+	if dev {
+		if !isLoopback(addr) {
+			return fmt.Errorf("--dev uses well-known tokens and must listen on loopback, not %s", addr)
 		}
-		*unsigned = true
+		unsigned = true
 		auth = append(auth, httpapi.TokenAuth{
 			"dev-admin": {TenantID: "dev", UserID: "dev-admin", Roles: []string{"admin"}, Scopes: []string{"admin"}},
 			"dev-user":  {TenantID: "dev", UserID: "dev-user", Roles: []string{"user"}, Scopes: []string{"read", "query", "agent"}},
@@ -126,8 +130,8 @@ func serve(args []string) error {
 		})
 		log.Warn("dev mode: tokens dev-admin, dev-user (tenant dev) and dev-other (tenant other) are active")
 	}
-	if *tokensFile != "" {
-		raw, err := readSecretFile(*tokensFile)
+	if tokensFile != "" {
+		raw, err := readSecretFile(tokensFile)
 		if err != nil {
 			return fmt.Errorf("tokens file: %w", err)
 		}
@@ -145,36 +149,30 @@ func serve(args []string) error {
 		}
 		auth = append(auth, m)
 	}
-	if *secretFile != "" {
-		if !isLoopback(*addr) {
-			return fmt.Errorf("trusted-proxy auth requires a loopback listen address, not %s", *addr)
+	if secretFile != "" {
+		if !isLoopback(addr) {
+			return fmt.Errorf("trusted-proxy auth requires a loopback listen address, not %s", addr)
 		}
-		secret, err := readSecretFile(*secretFile)
+		secret, err := readSecretFile(secretFile)
 		if err != nil {
 			return fmt.Errorf("proxy secret: %w", err)
 		}
-		var list []string
-		for _, a := range strings.Split(*admins, ",") {
-			if a = strings.TrimSpace(a); a != "" {
-				list = append(list, a)
-			}
-		}
-		pa, err := httpapi.NewProxyAuth(secret, *proxyTenant, list)
+		pa, err := httpapi.NewProxyAuth(secret, proxyTenant, admins)
 		if err != nil {
 			return err
 		}
-		if *albSigner != "" {
-			v, err := httpapi.NewALBVerifier(*albSigner)
+		if albSigner != "" {
+			v, err := httpapi.NewALBVerifier(albSigner)
 			if err != nil {
 				return err
 			}
 			pa.WithALB(v, log)
-			log.Info("proxy auth: verifying signed load balancer tokens", "signer", *albSigner)
+			log.Info("proxy auth: verifying signed load balancer tokens", "signer", albSigner)
 		} else {
 			log.Warn("proxy auth: --alb-signer is not set, the forwarded identity header is trusted as is; anyone who can reach the proxy port directly could forge it")
 		}
 		if pa.EveryoneIsAdmin() {
-			log.Warn("proxy auth: no --admins allowlist, every user the proxy lets through is an admin of tenant " + *proxyTenant + "; fine for a test site, not for real data")
+			log.Warn("proxy auth: no --admins allowlist, every user the proxy lets through is an admin of tenant " + proxyTenant + "; fine for a test site, not for real data")
 		}
 		auth = append(auth, pa)
 	}
@@ -186,26 +184,26 @@ func serve(args []string) error {
 	if err != nil {
 		return err
 	}
-	cat, errs := manifest.Scan(*extDir)
+	cat, errs := manifest.Scan(extDir)
 	for _, e := range errs {
 		log.Warn("extension skipped", "err", e.Error())
 	}
 	var st store.Store = store.NewMemory()
-	if *dbPath != "" {
-		db, err := store.OpenSQLite(*dbPath)
+	if dbPath != "" {
+		db, err := store.OpenSQLite(dbPath)
 		if err != nil {
 			return fmt.Errorf("database: %w", err)
 		}
 		defer db.Close()
 		st = db
-		log.Info("using SQLite", "path", *dbPath)
+		log.Info("using SQLite", "path", dbPath)
 	}
-	svc := extensions.New(st, cat, extensions.Config{AllowUnsigned: *unsigned, BasePath: *basePath})
+	svc := extensions.New(st, cat, extensions.Config{AllowUnsigned: unsigned, BasePath: basePath})
 	dbDir := ""
-	if *dbPath != "" {
-		dbDir = filepath.Dir(*dbPath)
+	if dbPath != "" {
+		dbDir = filepath.Dir(dbPath)
 	}
-	env := ServeEnv{Home: *home, DBDir: dbDir, BasePath: *basePath, Dev: *dev, Log: log, Store: st}
+	env := ServeEnv{Home: home, DBDir: dbDir, BasePath: basePath, Dev: dev, Log: log, Store: st, Config: cfg}
 	var mods []httpapi.Module
 	for _, b := range builders {
 		mod, closer, err := b(env)
@@ -217,17 +215,17 @@ func serve(args []string) error {
 		}
 		mods = append(mods, mod)
 	}
-	srv, err := httpapi.New(httpapi.Config{Version: version, BasePath: *basePath, Auth: auth, Logger: log, Modules: mods}, sp, svc, cat)
+	srv, err := httpapi.New(httpapi.Config{Version: version, BasePath: basePath, Auth: auth, Logger: log, Modules: mods}, sp, svc, cat)
 	if err != nil {
 		return err
 	}
 
-	hs := &http.Server{Addr: *addr, Handler: srv, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
+	hs := &http.Server{Addr: addr, Handler: srv, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	errc := make(chan error, 1)
 	go func() { errc <- hs.ListenAndServe() }()
-	log.Info("listening", "addr", *addr, "basePath", *basePath, "extensions", len(cat.All()), "extensionsDir", *extDir, "version", version)
+	log.Info("listening", "addr", addr, "basePath", basePath, "extensions", len(cat.All()), "extensionsDir", extDir, "version", version)
 	select {
 	case err := <-errc:
 		return err

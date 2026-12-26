@@ -1,0 +1,39 @@
+# systemd unit TEMPLATE for running Nebula as a boot-persistent service. NOT installed automatically.
+#
+# Replace every @NAME@ placeholder, then install:
+#   sed -e 's|@NEBULA_USER@|svc-nebula|' -e 's|@NEBULA_ROOT@|/opt/nebula|' -e 's|@NEBULA_CONFIG_DIR@|/etc/nebula|' \
+#       deploy/nebula.service.template | sudo tee /etc/systemd/system/nebula.service
+#   sudo systemctl daemon-reload && sudo systemctl enable --now nebula
+#
+# Variables:
+#   @NEBULA_USER@       account that runs the service (must be able to read the config dir and write @NEBULA_ROOT@/data)
+#   @NEBULA_ROOT@       directory holding bin/nebula and extensions/ (the checkout or an install prefix)
+#   @NEBULA_CONFIG_DIR@ directory with nebula.yaml (see docs/CONFIG.md) and secret files (mode 0600), for example
+#                       the proxy secret referenced by auth.proxy_secret_file
+#
+# Everything else (listen address, base path, auth, admins, database, extension directory) is configuration:
+# put it in @NEBULA_CONFIG_DIR@/nebula.yaml or in the optional environment file below. Do not edit this unit for it.
+[Unit]
+Description=Nebula
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+User=@NEBULA_USER@
+WorkingDirectory=@NEBULA_ROOT@
+# Optional environment overrides (NEBULA_* variables, see docs/CONFIG.md). The leading "-" makes the file optional.
+EnvironmentFile=-@NEBULA_CONFIG_DIR@/nebula.env
+ExecStart=@NEBULA_ROOT@/bin/nebula serve --config @NEBULA_CONFIG_DIR@/nebula.yaml
+# SIGHUP reloads hot-reloadable settings without a restart.
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=@NEBULA_ROOT@/data
+
+[Install]
+WantedBy=multi-user.target

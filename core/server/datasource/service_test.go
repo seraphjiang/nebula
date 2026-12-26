@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"nebula.dev/nebula/api"
+	"nebula.dev/nebula/core/server/apierr"
 	"nebula.dev/nebula/core/server/connector"
 	"nebula.dev/nebula/core/server/datasource"
 	"nebula.dev/nebula/core/server/extensions"
@@ -154,7 +155,7 @@ func newEnv(t *testing.T, cfg func(*datasource.Config)) *env {
 		"admin-b":  pr("B", "adm", nil, "admin"),
 		"tok-none": pr("A", "bot", []string{}, "read", "query"),
 	}
-	srv, err := httpapi.New(httpapi.Config{Version: "t", Auth: []httpapi.Authenticator{auth}, Logger: log, Modules: []httpapi.Module{svc.Module()}},
+	srv, err := httpapi.New(httpapi.Config{Version: "t", Auth: []httpapi.Authenticator{auth}, Logger: log, Modules: []httpapi.Module{svc.Module(), otherAreasStub()}},
 		sp, extensions.New(store.NewMemory(), cat, extensions.Config{}), cat)
 	if err != nil {
 		t.Fatal(err)
@@ -575,4 +576,15 @@ func TestServiceEnforcesQueryScopeWithoutHTTP(t *testing.T) {
 	if _, err := e.svc.Query(context.Background(), id, datasource.QueryRequest{}); err == nil {
 		t.Fatal("query without a principal was allowed")
 	}
+}
+
+// otherAreasStub owns the config and flags operations so the server starts with only the datasource module mounted.
+func otherAreasStub() httpapi.Module {
+	h := map[string]httpapi.Handler{}
+	for _, id := range []string{"listConfig", "patchConfig", "listFlags", "evaluateFlags", "upsertFlag", "deleteFlag"} {
+		h[id] = func(context.Context, *httpapi.Request) (any, error) {
+			return nil, apierr.NotImplemented("stub", "test")
+		}
+	}
+	return httpapi.Module{Name: "other-areas-stub", Handlers: h}
 }
