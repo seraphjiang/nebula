@@ -149,3 +149,9 @@ Interpretation: extensions that the key features need (Explorer, Metrics, Trace,
 > great, could we create a example data extension, that could install open telemetry example data
 
 Interpretation: an extension (like OSD's sample data) that an admin can use to install, refresh and remove OpenTelemetry example data (logs, traces, metrics for a small demo system) into a chosen datasource (OpenSearch, ClickHouse, Prometheus), so a new workspace has something to explore; clearly labelled, removable, idempotent, written only to an explicitly selected datasource.
+
+## UX bar (2026-12-26, verbatim)
+
+> dont' just create poc , raise the bar for ux. build most elegant ux you can , right now is not good enough.
+
+Interpretation: production-grade, elegant UX across the shell and the first-party extensions (Explorer, Metrics, Trace, Settings, Home, sign-in): a coherent design language, polished typography, spacing and density, purposeful motion, excellent empty/loading/error states, keyboard-first flows with a command palette, responsive layouts, dark and light that both look designed, and visual QA by screenshot review. Proof-of-concept looks are not acceptable.
