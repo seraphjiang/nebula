@@ -2,10 +2,12 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"time"
 
@@ -39,7 +41,19 @@ func init() {
 		config.Key{Name: "vault.key_file", Type: config.String, Flag: "vault-key-file", Env: "NEBULA_VAULT_KEY_FILE", DefaultDoc: "<server.home>/vault.key",
 			Description: "Master key file for the credential vault (mode 0600, generated on first run)."},
 		config.Key{Name: "vault.rotate_master", Type: config.Bool, Flag: "vault-rotate-master",
-			Description: "Rotate the vault master key at startup and re-wrap every tenant data key, then continue."},
+			Description: "Rotate the vault master key at startup and re-wrap every data key, then continue. Same as running `nebula keys rotate` first. With vault.master_key it only re-wraps under the configured key (see docs/CREDENTIALS.md)."},
+		config.Key{Name: "vault.provider", Type: config.String, Default: "local", Env: "NEBULA_VAULT_PROVIDER",
+			Description: "Where the master key (KEK) lives: local (a static key from vault.master_key, else the key file vault.key_file) or the name of a KMS provider registered by the build (none ships in this binary; see docs/CREDENTIALS.md)."},
+		config.Key{Name: "vault.master_key", Type: config.String, Secret: true, Env: "NEBULA_VAULT_MASTER_KEY",
+			Description: "Master key as base64 of 32 random bytes (generate with `nebula keys init --print`). When set it wins over vault.key_file. Prefer the environment variable or a secret manager over the config file; never commit it."},
+		config.Key{Name: "vault.previous_master_keys", Type: config.List, Secret: true, Env: "NEBULA_VAULT_PREVIOUS_MASTER_KEYS",
+			Description: "Older base64 master keys that may still wrap data keys. Keep the previous key here while rotating with vault.master_key, run `nebula keys rotate`, then remove it."},
+		config.Key{Name: "vault.kms_key_id", Type: config.String, Env: "NEBULA_VAULT_KMS_KEY_ID",
+			Description: "Key id, ARN or alias for a KMS vault.provider. Ignored by the local provider."},
+		config.Key{Name: "vault.dek_cache_ttl", Type: config.Duration, Default: vault.DefaultDEKTTL,
+			Description: "How long an unwrapped data key may stay in memory so repeated credential reads do not call the key provider (a KMS round trip each). 0 disables the cache. Changes apply at restart."},
+		config.Key{Name: "vault.dek_cache_size", Type: config.Int, Default: vault.DefaultDEKCacheSize, Min: ptr(int64(1)), Max: ptr(int64(1000000)),
+			Description: "Most unwrapped data keys kept in memory at once."},
 		config.Key{Name: "datasource.query_max_rows", Type: config.Int, Flag: "query-max-rows", Default: datasource.DefaultHardCap, Hot: true,
 			Tenant: true, TenantBound: "max", Min: ptr(int64(1)), Max: ptr(int64(1000000)),
 			Description: "Hard cap on rows any datasource query may return. A tenant may lower it for itself, never raise it."},
@@ -50,25 +64,36 @@ func init() {
 	RegisterServeModule(ServeModule{Name: "datasource", Flags: func(*flag.FlagSet) func(env ServeEnv) (httpapi.Module, io.Closer, error) {
 		return func(env ServeEnv) (httpapi.Module, io.Closer, error) {
 			cf := env.Config
-			path := cf.String("vault.key_file")
-			if path == "" {
-				path = filepath.Join(env.Home, "vault.key")
-			}
-			prov, err := vault.OpenLocalProvider(path)
-			if err != nil {
-				return httpapi.Module{}, nil, err
-			}
-			v, err := vault.Open(env.DBDir, prov)
-			if err != nil {
-				return httpapi.Module{}, nil, err
-			}
-			if cf.Bool("vault.rotate_master") {
-				if err := prov.RotateMaster(); err != nil {
-					return httpapi.Module{}, nil, err
+			path := vaultKeyFile(cf, env.Home)
+			opts := vaultOptions(cf, path)
+			opts.CreateKeyFile = true
+			// A missing key file is only created on a fresh install. If the vault already holds secrets, a new
+			// key would silently strand them, so refuse and say what to do.
+			if opts.MasterKey == "" && (opts.Provider == "" || opts.Provider == "local") {
+				if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+					has, herr := vault.HasSecrets(env.DBDir)
+					if herr != nil {
+						return httpapi.Module{}, nil, herr
+					}
+					if has {
+						return httpapi.Module{}, nil, fmt.Errorf("vault key file %s is missing but the vault already holds encrypted credentials: restore the key file from backup, or set vault.master_key; a new key could not open them", path)
+					}
 				}
-				n, err := v.RewrapAll(context.Background())
+			}
+			kp, err := vault.OpenProvider(opts)
+			if err != nil {
+				return httpapi.Module{}, nil, err
+			}
+			v, err := vault.Open(env.DBDir, kp)
+			if err != nil {
+				return httpapi.Module{}, nil, err
+			}
+			v.SetDEKCache(cf.Duration("vault.dek_cache_ttl"), int(cf.Int("vault.dek_cache_size")))
+			if cf.Bool("vault.rotate_master") {
+				n, err := rotateMaster(context.Background(), kp, v)
 				if err != nil {
-					return httpapi.Module{}, nil, fmt.Errorf("vault rewrap: %w", err)
+					v.Close()
+					return httpapi.Module{}, nil, fmt.Errorf("vault rotate: %w", err)
 				}
 				env.Log.Info("vault master key rotated", "dataKeysRewrapped", n)
 			}
@@ -86,7 +111,7 @@ func init() {
 			if env.Services != nil {
 				env.Services.Datasources = svc
 			}
-			env.Log.Info("vault ready", "keyFile", path, "connectors", connector.Default.Types())
+			env.Log.Info("vault ready", "provider", kp.CurrentKeyID(), "connectors", connector.Default.Types())
 			return svc.Module(), closers{svc, v}, nil
 		}
 	}})
@@ -132,4 +157,41 @@ func guardLimits(cf *config.Config) func(context.Context) datasource.GuardLimits
 			MaxQueryCost: int(v.Int("query.guard.max_query_cost")),
 		}
 	}
+}
+
+// vaultKeyFile resolves the master key file: vault.key_file when set, else an existing <server.home>/vault.key,
+// else a key file `nebula keys init` put in the user's config directory, else <server.home>/vault.key (created
+// on a fresh install).
+func vaultKeyFile(cf *config.Config, home string) string {
+	if p := cf.String("vault.key_file"); p != "" {
+		return p
+	}
+	def := filepath.Join(home, "vault.key")
+	if _, err := os.Stat(def); err == nil {
+		return def
+	}
+	if p, err := vault.DefaultKeyFile(); err == nil {
+		if _, err := os.Stat(p); err == nil {
+			return p
+		}
+	}
+	return def
+}
+
+func vaultOptions(cf *config.Config, keyFile string) vault.Options {
+	return vault.Options{
+		Provider: cf.String("vault.provider"), MasterKey: cf.String("vault.master_key"),
+		PreviousMasterKeys: cf.List("vault.previous_master_keys"), KeyFile: keyFile, KMSKeyID: cf.String("vault.kms_key_id"),
+	}
+}
+
+// rotateMaster moves every data key under the provider's current master key. With a key file it first adds a
+// new master key; with a configured key (vault.master_key) the operator already changed it, so it only re-wraps.
+func rotateMaster(ctx context.Context, kp vault.KeyProvider, v *vault.Vault) (int, error) {
+	if lp, ok := kp.(*vault.LocalProvider); ok {
+		if err := lp.RotateMaster(); err != nil && !errors.Is(err, vault.ErrStaticRing) {
+			return 0, err
+		}
+	}
+	return v.RewrapAll(ctx)
 }

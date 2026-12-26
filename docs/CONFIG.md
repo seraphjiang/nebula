@@ -97,8 +97,14 @@ log:
 | `telemetry.otlp_endpoint` | string | `(empty)` | `OTEL_EXPORTER_OTLP_ENDPOINT` | `--otlp-endpoint` |  | OTLP/HTTP collector base URL, for example http://collector.example:4318. |
 | `telemetry.service_name` | string | `nebula` | `OTEL_SERVICE_NAME` |  |  | Service name reported on spans. |
 | `testmode.enabled` | bool | `false` | `NEBULA_TEST_MODE` |  | bootstrap | Test mode: enables POST /_test/login (a session for a named role and tenant) so UI tests start logged in. Environment only; the server refuses to start with it unless it listens on a loopback IP. Never set in production. |
+| `vault.dek_cache_size` | int | `1024` |  |  |  | Most unwrapped data keys kept in memory at once. |
+| `vault.dek_cache_ttl` | duration | `30s` |  |  |  | How long an unwrapped data key may stay in memory so repeated credential reads do not call the key provider (a KMS round trip each). 0 disables the cache. Changes apply at restart. |
 | `vault.key_file` | string | `<server.home>/vault.key` | `NEBULA_VAULT_KEY_FILE` | `--vault-key-file` |  | Master key file for the credential vault (mode 0600, generated on first run). |
-| `vault.rotate_master` | bool | `false` |  | `--vault-rotate-master` |  | Rotate the vault master key at startup and re-wrap every tenant data key, then continue. |
+| `vault.kms_key_id` | string | `(empty)` | `NEBULA_VAULT_KMS_KEY_ID` |  |  | Key id, ARN or alias for a KMS vault.provider. Ignored by the local provider. |
+| `vault.master_key` | string | `(empty)` | `NEBULA_VAULT_MASTER_KEY` |  | secret | Master key as base64 of 32 random bytes (generate with `nebula keys init --print`). When set it wins over vault.key_file. Prefer the environment variable or a secret manager over the config file; never commit it. |
+| `vault.previous_master_keys` | list | `(empty)` | `NEBULA_VAULT_PREVIOUS_MASTER_KEYS` |  | secret | Older base64 master keys that may still wrap data keys. Keep the previous key here while rotating with vault.master_key, run `nebula keys rotate`, then remove it. |
+| `vault.provider` | string | `local` | `NEBULA_VAULT_PROVIDER` |  |  | Where the master key (KEK) lives: local (a static key from vault.master_key, else the key file vault.key_file) or the name of a KMS provider registered by the build (none ships in this binary; see docs/CREDENTIALS.md). |
+| `vault.rotate_master` | bool | `false` |  | `--vault-rotate-master` |  | Rotate the vault master key at startup and re-wrap every data key, then continue. Same as running `nebula keys rotate` first. With vault.master_key it only re-wraps under the configured key (see docs/CREDENTIALS.md). |
 | `wasm.enabled` | bool | `false` |  | `--wasm` |  | Run sandboxed server-side (WASM) extensions found in the extensions directory. |
 | `wasm.extensions_dir` | string | `<server.home>/extensions` |  | `--wasm-extensions` |  | Directory scanned for extensions with a server entry. |
 
