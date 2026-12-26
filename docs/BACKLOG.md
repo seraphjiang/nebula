@@ -209,3 +209,11 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 ## X13 Review follow-ups (from the reviewer, triaged 2026-12-26)
 - [ ] X13.1 R2-03 command ids lowercase-only, R2-04 document `X-Nebula-Source` as a client label (docs/AUTOMATION.md); do with G6
 - [ ] X13.2 R5-01 declarative `forbidden` words are a hint, not a read-only control: document in docs/INTERFACES.md and ensure read-only is enforced by the connector/credentials
+
+## M9 Migration (user request 2026-12-26)
+- [ ] M9.1 Design doc docs/MIGRATION.md: scope, OTel mapping tables per source (Splunk, ClickHouse, Prometheus, OpenSearch), target stores, resumability, cutover plan, coverage matrix
+- [ ] M9.2 Migration engine and CLI `nebula migrate` (plan/dry-run/run/resume/verify): source readers (Splunk REST export, ClickHouse, Prometheus range/remote-read, OpenSearch search_after), OTel normalisation, sinks (OpenSearch bulk, ClickHouse insert), checkpoints, rate limits, SSRF-safe, credentials via vault/secretRef only
+- [ ] M9.3 Query translation: SPL subset to PPL/SQL, Lucene/DSL/KQL to PPL, ClickHouse SQL and PromQL passthrough/validate, with unsupported-construct report
+- [ ] M9.4 Visualization migration: Grafana, OpenSearch Dashboards saved objects and Splunk dashboards to Nebula dashboards (panel type map, queries translated), report
+- [ ] M9.5 Verification: row/series counts and sample diffs between source and target; golden fixtures for each source (Splunk by fixtures, others against the local dev stack)
+- [ ] M9.6 Migration extension UI and agent tools (plan, run, track, review report); API in api/openapi.yaml; audit

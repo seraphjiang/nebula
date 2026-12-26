@@ -121,3 +121,9 @@ Interpretation: the right-hand sidebar is the agent sidebar; it can be maximized
 > take opensaerch-dashaords as referene(for feature, don't copy their legacy and heavy design if no good), do take vscode's hot extension/sandbox as reference. take grafana 's extension and any other opensource project as reference)
 
 Interpretation: OpenSearch Dashboards is the feature reference (not its legacy or heavy design); VS Code is the reference for hot-loadable extensions and sandboxing (extension host, activation events, contribution points, workspace trust, webview isolation); Grafana is the reference for plugin and extension points (plugin types, app plugins, extension points/links, provisioning, plugin signing); other open-source projects (Backstage, Kibana, Perses, Jaeger UI, Superset, Headlamp, etc.) as useful. Tracked in docs/REFERENCES.md.
+
+## Migration request (2026-12-26, verbatim)
+
+> build a migraton tool that could migrate from splunk , or client house , promtheus and opensearch based on open telemetry schema. also support migate visualizaton, and query.
+
+Interpretation: a migration tool (CLI and API, later an extension UI) that moves data from Splunk, ClickHouse, Prometheus and OpenSearch, normalised to the OpenTelemetry schema (logs, traces, metrics; semantic-convention field names); and migrates visualizations/dashboards and saved queries (SPL, PromQL, Lucene/DSL/PPL, ClickHouse SQL) into Nebula's formats and query languages, with a report of what could and could not be converted.
