@@ -1,0 +1,60 @@
+<dashboard version="1.1">
+  <label>Web operations</label>
+  <description>Traffic and errors</description>
+  <search id="base"><query>index=web sourcetype=access_combined</query><earliest>-24h@h</earliest><latest>now</latest></search>
+  <row>
+    <panel>
+      <title>Requests over time</title>
+      <chart>
+        <search base="base"><query>| timechart span=5m count by status</query></search>
+        <option name="charting.chart">line</option>
+      </chart>
+    </panel>
+    <panel>
+      <title>Total errors</title>
+      <single>
+        <search><query>index=web status>=500 | stats count</query><earliest>-60m</earliest><latest>now</latest></search>
+      </single>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <title>Top clients</title>
+      <table>
+        <search><query>index=web | stats count by clientip | sort -count | head 10</query><earliest>-24h@h</earliest><latest>now</latest></search>
+      </table>
+    </panel>
+    <panel>
+      <title>Share by status</title>
+      <chart>
+        <search><query>index=web | stats count by status</query><earliest>-24h</earliest><latest>now</latest></search>
+        <option name="charting.chart">pie</option>
+      </chart>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <title>Geo</title>
+      <map>
+        <search><query>index=web | iplocation clientip | geostats count</query></search>
+      </map>
+    </panel>
+    <panel>
+      <title>Enriched</title>
+      <table>
+        <search><query>index=web | lookup geo ip AS clientip OUTPUT country | stats count by country</query></search>
+      </table>
+    </panel>
+    <panel>
+      <html><p>Owner: web team</p></html>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <title>Raw events</title>
+      <event>
+        <search><query>index=web error</query><earliest>-15m</earliest><latest>now</latest></search>
+      </event>
+    </panel>
+  </row>
+</dashboard>

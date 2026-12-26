@@ -1,0 +1,376 @@
+{
+  "dashboard": {
+    "id": "service-overview-626e1d",
+    "name": "Service overview",
+    "description": "RED metrics per service\n\nRunbook: see the wiki.",
+    "tags": [
+      "red",
+      "prod"
+    ],
+    "timeRange": {
+      "from": "now-6h",
+      "to": "now"
+    },
+    "panels": [
+      {
+        "id": "p1",
+        "title": "Request rate",
+        "datasourceId": "placeholder:DS_PROMETHEUS",
+        "query": {
+          "expr": "sum by (service) (rate(http_server_requests_total{service=~\"$job\"}[5m]))",
+          "type": "range"
+        },
+        "viz": "timeseries",
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 4,
+        "options": {
+          "legendFormat": "{{job}}",
+          "min": 0,
+          "unit": "reqps"
+        },
+        "migration": {
+          "source": "grafana",
+          "originalType": "timeseries",
+          "language": "promql",
+          "original": "sum by (job) (rate(http_server_requests_total{job=~\"$job\"}[$__rate_interval]))",
+          "status": "converted-with-warnings",
+          "notes": [
+            "$__rate_interval is replaced by 5m",
+            "template variables in the query text are not expanded by Nebula dashboards yet",
+            "2 queries: the panel shows the first, the others are kept in migration.extraQueries"
+          ],
+          "extraQueries": [
+            {
+              "expr": "sum(rate(http_server_requests_total{status=~\"5..\"}[5m]))",
+              "type": "range"
+            }
+          ]
+        }
+      },
+      {
+        "id": "p2",
+        "title": "Error ratio",
+        "datasourceId": "placeholder:DS_PROMETHEUS",
+        "query": {
+          "expr": "sum(rate(http_server_requests_total{status=~\"5..\"}[5m])) / sum(rate(http_server_requests_total[5m]))",
+          "type": "instant"
+        },
+        "viz": "stat",
+        "x": 6,
+        "y": 0,
+        "w": 3,
+        "h": 2,
+        "migration": {
+          "source": "grafana",
+          "originalType": "stat",
+          "language": "promql",
+          "original": "sum(rate(http_server_requests_total{status=~\"5..\"}[5m])) / sum(rate(http_server_requests_total[5m]))",
+          "status": "converted"
+        }
+      },
+      {
+        "id": "p3",
+        "title": "Memory",
+        "datasourceId": "placeholder:DS_PROMETHEUS",
+        "query": {
+          "expr": "process_resident_memory_bytes",
+          "type": "range"
+        },
+        "viz": "stat",
+        "x": 9,
+        "y": 0,
+        "w": 3,
+        "h": 2,
+        "vizHint": "gauge",
+        "migration": {
+          "source": "grafana",
+          "originalType": "gauge",
+          "language": "promql",
+          "original": "process_resident_memory_bytes",
+          "status": "converted-with-warnings",
+          "notes": [
+            "gauge is shown as a single value"
+          ]
+        }
+      },
+      {
+        "id": "p4",
+        "title": "Slowest routes",
+        "datasourceId": "placeholder:DS_PROMETHEUS",
+        "query": {
+          "expr": "topk(5, histogram_quantile(0.95, sum by (le, route) (rate(http_server_request_duration_seconds_bucket[5m]))))",
+          "type": "instant"
+        },
+        "viz": "table",
+        "x": 6,
+        "y": 2,
+        "w": 6,
+        "h": 3,
+        "migration": {
+          "source": "grafana",
+          "originalType": "table",
+          "language": "promql",
+          "original": "topk(5, histogram_quantile(0.95, sum by (le, route) (rate(http_server_request_duration_seconds_bucket[5m]))))",
+          "status": "converted"
+        }
+      },
+      {
+        "id": "p5",
+        "title": "Errors by service (ClickHouse)",
+        "datasourceId": "placeholder:ch1",
+        "query": {
+          "sql": "SELECT service, count() AS errors FROM logs WHERE level = 'ERROR' AND Timestamp \u003e= {from:DateTime64(3)} AND Timestamp \u003c= {to:DateTime64(3)} GROUP BY service ORDER BY errors DESC"
+        },
+        "viz": "table",
+        "x": 0,
+        "y": 4,
+        "w": 6,
+        "h": 4,
+        "vizHint": "bar",
+        "migration": {
+          "source": "grafana",
+          "originalType": "barchart",
+          "language": "clickhouse",
+          "original": "SELECT service, count() AS errors FROM logs WHERE level = 'ERROR' AND $__timeFilter(Timestamp) GROUP BY service ORDER BY errors DESC",
+          "status": "converted-with-warnings",
+          "notes": [
+            "bar chart is shown as a table until the dashboards extension can draw bars"
+          ]
+        }
+      },
+      {
+        "id": "p6",
+        "title": "Recent errors (OpenSearch)",
+        "datasourceId": "placeholder:os1",
+        "query": {
+          "query": "source=otel-logs-demo | where match(severity_text, 'ERROR') and not match(service, 'auth') | head 100",
+          "type": "ppl"
+        },
+        "viz": "table",
+        "x": 6,
+        "y": 5,
+        "w": 6,
+        "h": 4,
+        "vizHint": "logs",
+        "migration": {
+          "source": "grafana",
+          "originalType": "logs",
+          "language": "lucene",
+          "original": "severity_text:ERROR AND NOT service:auth",
+          "status": "converted-with-warnings",
+          "notes": [
+            "logs panel is shown as a table"
+          ]
+        }
+      },
+      {
+        "id": "p7",
+        "title": "Logs per minute (OpenSearch)",
+        "datasourceId": "placeholder:os1",
+        "query": {
+          "query": "source=otel-logs-demo | where match(service, 'payment') | stats count() as doc_count by span(`@timestamp`, 1m) as `@timestamp_bucket` | sort +`@timestamp_bucket`",
+          "type": "ppl"
+        },
+        "viz": "timeseries",
+        "x": 0,
+        "y": 8,
+        "w": 6,
+        "h": 4,
+        "migration": {
+          "source": "grafana",
+          "originalType": "timeseries",
+          "language": "lucene",
+          "original": "service:payment",
+          "status": "converted"
+        }
+      },
+      {
+        "id": "p8",
+        "title": "Latency heatmap",
+        "datasourceId": "placeholder:DS_PROMETHEUS",
+        "query": {
+          "expr": "sum by (le) (increase(http_server_request_duration_seconds_bucket[1m]))",
+          "type": "range"
+        },
+        "viz": "timeseries",
+        "x": 6,
+        "y": 9,
+        "w": 6,
+        "h": 4,
+        "vizHint": "heatmap",
+        "migration": {
+          "source": "grafana",
+          "originalType": "heatmap",
+          "language": "promql",
+          "original": "sum by (le) (increase(http_server_request_duration_seconds_bucket[$__interval]))",
+          "status": "converted-with-warnings",
+          "notes": [
+            "heatmap is shown as a time series",
+            "$__interval is replaced by 1m"
+          ]
+        }
+      },
+      {
+        "id": "p9",
+        "title": "Up",
+        "datasourceId": "placeholder:DS_PROMETHEUS",
+        "query": {
+          "expr": "sum(up)",
+          "type": "range"
+        },
+        "viz": "stat",
+        "x": 0,
+        "y": 20,
+        "w": 3,
+        "h": 2,
+        "migration": {
+          "source": "grafana",
+          "originalType": "stat",
+          "language": "promql",
+          "original": "sum(up)",
+          "status": "converted"
+        }
+      }
+    ],
+    "updatedAt": "2026-01-01T00:00:00Z",
+    "variables": [
+      {
+        "name": "job",
+        "label": "Job",
+        "type": "query",
+        "query": "label_values(up, job)",
+        "default": "demo",
+        "multi": true
+      },
+      {
+        "name": "ds",
+        "type": "datasource",
+        "query": "prometheus"
+      }
+    ],
+    "datasources": [
+      {
+        "name": "DS_PROMETHEUS",
+        "kind": "prometheus",
+        "source": "prometheus",
+        "placeholder": "placeholder:DS_PROMETHEUS"
+      },
+      {
+        "name": "ch1",
+        "kind": "clickhouse",
+        "source": "grafana-clickhouse-datasource",
+        "placeholder": "placeholder:ch1"
+      },
+      {
+        "name": "os1",
+        "kind": "opensearch",
+        "source": "grafana-opensearch-datasource",
+        "placeholder": "placeholder:os1"
+      }
+    ],
+    "migration": {
+      "source": "grafana",
+      "sourceId": "svc-overview",
+      "skipped": [
+        {
+          "title": "Topology",
+          "type": "nodeGraph",
+          "reason": "nodeGraph panels have no Nebula equivalent"
+        },
+        {
+          "title": "Loki logs",
+          "type": "timeseries",
+          "reason": "the datasource type is not Prometheus, ClickHouse or OpenSearch/Elasticsearch"
+        },
+        {
+          "title": "Broken PromQL",
+          "type": "timeseries",
+          "reason": "1:17 syntax expected , or )",
+          "query": "sum(rate(up[5m])"
+        }
+      ]
+    }
+  },
+  "kind": "nebula.dashboard",
+  "schemaVersion": 1
+}
+--- report
+[
+  {
+    "path": "dashboard:Service overview/panel:Request rate",
+    "status": "approximate",
+    "message": "$__rate_interval is replaced by 5m; template variables in the query text are not expanded by Nebula dashboards yet; 2 queries: the panel shows the first, the others are kept in migration.extraQueries"
+  },
+  {
+    "path": "dashboard:Service overview/panel:Error ratio",
+    "status": "exact",
+    "message": "converted"
+  },
+  {
+    "path": "dashboard:Service overview/panel:Memory",
+    "status": "approximate",
+    "message": "gauge is shown as a single value"
+  },
+  {
+    "path": "dashboard:Service overview/panel:Slowest routes",
+    "status": "exact",
+    "message": "converted"
+  },
+  {
+    "path": "dashboard:Service overview/panel:Errors by service (ClickHouse)",
+    "status": "approximate",
+    "message": "bar chart is shown as a table until the dashboards extension can draw bars"
+  },
+  {
+    "path": "dashboard:Service overview/panel:Recent errors (OpenSearch)",
+    "status": "approximate",
+    "message": "logs panel is shown as a table"
+  },
+  {
+    "path": "dashboard:Service overview/panel:Logs per minute (OpenSearch)",
+    "status": "exact",
+    "message": "converted"
+  },
+  {
+    "path": "dashboard:Service overview/panel:Latency heatmap",
+    "status": "approximate",
+    "message": "heatmap is shown as a time series; $__interval is replaced by 1m"
+  },
+  {
+    "path": "dashboard:Service overview/panel:Notes",
+    "status": "approximate",
+    "message": "text panel has no Nebula equivalent; its content was appended to the dashboard description"
+  },
+  {
+    "path": "dashboard:Service overview/panel:Topology",
+    "status": "unsupported",
+    "message": "skipped: nodeGraph panels have no Nebula equivalent"
+  },
+  {
+    "path": "dashboard:Service overview/panel:Loki logs",
+    "status": "unsupported",
+    "message": "skipped: the datasource type is not Prometheus, ClickHouse or OpenSearch/Elasticsearch"
+  },
+  {
+    "path": "dashboard:Service overview/panel:Broken PromQL",
+    "status": "unsupported",
+    "message": "skipped: 1:17 syntax expected , or ) (original query: sum(rate(up[5m]))"
+  },
+  {
+    "path": "dashboard:Service overview/panel:Up",
+    "status": "exact",
+    "message": "converted"
+  },
+  {
+    "path": "dashboard:Service overview/variables",
+    "status": "approximate",
+    "message": "2 template variables are carried over as data; Nebula dashboards do not expand them yet"
+  },
+  {
+    "path": "dashboard:Service overview",
+    "status": "approximate",
+    "message": "converted-with-warnings: 9 panels converted (5 with warnings), 3 skipped"
+  }
+]

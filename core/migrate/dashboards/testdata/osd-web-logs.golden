@@ -1,0 +1,211 @@
+{
+  "dashboard": {
+    "id": "web-logs-724737",
+    "name": "Web logs",
+    "description": "Logs of the demo services\n\nContact the platform team.",
+    "timeRange": {
+      "from": "now-24h",
+      "to": "now"
+    },
+    "panels": [
+      {
+        "id": "p1",
+        "title": "Logs over time",
+        "datasourceId": "placeholder:opensearch",
+        "query": {
+          "query": "source=otel-logs-demo | where match(service, 'payment') | stats count() as doc_count by span(`@timestamp`, 1h) as `@timestamp_bucket`, severity_text | sort +`@timestamp_bucket`",
+          "type": "ppl"
+        },
+        "viz": "timeseries",
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 4,
+        "migration": {
+          "source": "opensearch-dashboards",
+          "originalType": "line",
+          "language": "lucene",
+          "original": "service:payment",
+          "status": "converted-with-warnings",
+          "notes": [
+            "automatic histogram interval is fixed to 1h",
+            "the size of a nested terms aggregation is not applied per parent"
+          ]
+        }
+      },
+      {
+        "id": "p2",
+        "title": "Average severity",
+        "datasourceId": "placeholder:opensearch",
+        "query": {
+          "query": "source=otel-logs-demo | where match(severity_text, 'ERROR') or match(severity_text, 'WARN') | where not match_phrase(service, 'auth') | stats avg(severity_number) as avg_severity_number",
+          "type": "ppl"
+        },
+        "viz": "stat",
+        "x": 6,
+        "y": 0,
+        "w": 3,
+        "h": 4,
+        "migration": {
+          "source": "opensearch-dashboards",
+          "originalType": "metric",
+          "language": "kql",
+          "original": "severity_text:ERROR or severity_text:WARN",
+          "status": "converted"
+        }
+      },
+      {
+        "id": "p3",
+        "title": "Services",
+        "datasourceId": "placeholder:opensearch",
+        "query": {
+          "query": "source=otel-logs-demo | stats count() as doc_count by service | sort - doc_count | head 10",
+          "type": "ppl"
+        },
+        "viz": "table",
+        "x": 9,
+        "y": 0,
+        "w": 3,
+        "h": 4,
+        "migration": {
+          "source": "opensearch-dashboards",
+          "originalType": "table",
+          "language": "kql",
+          "status": "converted"
+        }
+      },
+      {
+        "id": "p4",
+        "title": "Severity share",
+        "datasourceId": "placeholder:opensearch",
+        "query": {
+          "query": "source=otel-logs-demo | stats count() as doc_count by severity_text | sort - doc_count | head 5",
+          "type": "ppl"
+        },
+        "viz": "table",
+        "x": 0,
+        "y": 4,
+        "w": 4,
+        "h": 4,
+        "vizHint": "pie",
+        "migration": {
+          "source": "opensearch-dashboards",
+          "originalType": "pie",
+          "language": "lucene",
+          "status": "converted-with-warnings",
+          "notes": [
+            "pie is shown as a table"
+          ]
+        }
+      },
+      {
+        "id": "p5",
+        "title": "Errors",
+        "datasourceId": "placeholder:opensearch",
+        "query": {
+          "query": "source=otel-logs-demo | where match(severity_text, 'ERROR') | sort -@timestamp | fields @timestamp, service, body | head 100",
+          "type": "ppl"
+        },
+        "viz": "table",
+        "x": 0,
+        "y": 8,
+        "w": 6,
+        "h": 4,
+        "maxRows": 100,
+        "migration": {
+          "source": "opensearch-dashboards",
+          "originalType": "search",
+          "language": "kql",
+          "original": "severity_text:ERROR",
+          "status": "converted"
+        }
+      }
+    ],
+    "updatedAt": "2026-01-01T00:00:00Z",
+    "datasources": [
+      {
+        "name": "opensearch",
+        "kind": "opensearch",
+        "source": "opensearch-dashboards",
+        "placeholder": "placeholder:opensearch"
+      }
+    ],
+    "migration": {
+      "source": "opensearch-dashboards",
+      "sourceId": "dash-web",
+      "skipped": [
+        {
+          "title": "Words",
+          "type": "tagcloud",
+          "reason": "visualization type tagcloud is not supported"
+        },
+        {
+          "title": "Max by host",
+          "type": "histogram",
+          "reason": "1:1 regular expression regular expression queries have no PPL equivalent",
+          "query": "/err.*/"
+        },
+        {
+          "title": "Panel 9",
+          "type": "visualization",
+          "reason": "the visualization \"vis-missing\" is not in the file; export the dashboard with its related objects"
+        }
+      ]
+    }
+  },
+  "kind": "nebula.dashboard",
+  "schemaVersion": 1
+}
+--- report
+[
+  {
+    "path": "dashboard:Web logs/panel:Logs over time",
+    "status": "approximate",
+    "message": "automatic histogram interval is fixed to 1h; the size of a nested terms aggregation is not applied per parent"
+  },
+  {
+    "path": "dashboard:Web logs/panel:Average severity",
+    "status": "exact",
+    "message": "converted"
+  },
+  {
+    "path": "dashboard:Web logs/panel:Services",
+    "status": "exact",
+    "message": "converted"
+  },
+  {
+    "path": "dashboard:Web logs/panel:Severity share",
+    "status": "approximate",
+    "message": "pie is shown as a table"
+  },
+  {
+    "path": "dashboard:Web logs/panel:Help",
+    "status": "approximate",
+    "message": "markdown has no Nebula panel type; its text was appended to the dashboard description"
+  },
+  {
+    "path": "dashboard:Web logs/panel:Words",
+    "status": "unsupported",
+    "message": "skipped: visualization type tagcloud is not supported"
+  },
+  {
+    "path": "dashboard:Web logs/panel:Errors",
+    "status": "exact",
+    "message": "converted"
+  },
+  {
+    "path": "dashboard:Web logs/panel:Max by host",
+    "status": "unsupported",
+    "message": "skipped: 1:1 regular expression regular expression queries have no PPL equivalent (original query: /err.*/)"
+  },
+  {
+    "path": "dashboard:Web logs/panel:Panel 9",
+    "status": "unsupported",
+    "message": "skipped: the visualization \"vis-missing\" is not in the file; export the dashboard with its related objects"
+  },
+  {
+    "path": "dashboard:Web logs",
+    "status": "approximate",
+    "message": "converted-with-warnings: 5 panels converted (2 with warnings), 3 skipped"
+  }
+]
