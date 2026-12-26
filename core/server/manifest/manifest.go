@@ -30,8 +30,24 @@ type Manifest struct {
 		Entry  string   `json:"entry"`
 		Styles []string `json:"styles"`
 	} `json:"web"`
-	Server *Server         `json:"server"`
-	Raw    json.RawMessage `json:"-"`
+	Server *Server `json:"server"`
+	// Contributes holds the contribution kinds core itself acts on; the rest stay in Raw for the shell.
+	Contributes struct {
+		DatasourceTypes []DatasourceType `json:"datasourceTypes"`
+	} `json:"contributes"`
+	Raw json.RawMessage `json:"-"`
+}
+
+// DatasourceType is one entry of contributes.datasourceTypes. It maps one to one to connector.Descriptor.
+type DatasourceType struct {
+	ID               string          `json:"id"`
+	Label            string          `json:"label"`
+	ConfigSchema     json.RawMessage `json:"configSchema"`
+	CredentialSchema json.RawMessage `json:"credentialSchema"`
+	QuerySchema      json.RawMessage `json:"querySchema"`
+	Capabilities     []string        `json:"capabilities"`
+	QueryLanguages   []string        `json:"queryLanguages"`
+	TestConnection   *bool           `json:"testConnection"`
 }
 
 // Server is the optional sandboxed server-side part (WASM). Zero limits mean host defaults.

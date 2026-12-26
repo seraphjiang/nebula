@@ -42,6 +42,10 @@ func New() *Connector { return &Connector{} }
 func (*Connector) Type() string  { return "clickhouse" }
 func (*Connector) Title() string { return "ClickHouse" }
 
+// Capabilities and QueryLanguages describe the type to GET /v1/datasource-types and the query router.
+func (*Connector) Capabilities() []string   { return []string{"logs", "metrics", "traces"} }
+func (*Connector) QueryLanguages() []string { return []string{"sql"} }
+
 func (*Connector) ConfigSchema() json.RawMessage {
 	return json.RawMessage(`{
  "$schema":"https://json-schema.org/draft/2020-12/schema",

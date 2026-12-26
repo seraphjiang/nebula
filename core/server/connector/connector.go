@@ -48,6 +48,11 @@ type Meta struct {
 	RowLimit      int      `json:"rowLimit,omitempty"`
 	Warnings      []string `json:"warnings,omitempty"`
 	DurationMs    int64    `json:"durationMs,omitempty"`
+	// Shape is table, timeseries or trace (see shape.go). Empty from a connector means "infer"; the query router
+	// always fills it before a frame reaches a client.
+	Shape string `json:"shape,omitempty"`
+	// Language and Datasource are set by the query router (POST /v1/query).
+	Language string `json:"language,omitempty"`
 }
 
 // Request is one query. Query is connector-specific JSON validated against QuerySchema.

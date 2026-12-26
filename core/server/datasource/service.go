@@ -23,6 +23,7 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"nebula.dev/nebula/core/server/apierr"
 	"nebula.dev/nebula/core/server/connector"
+	"nebula.dev/nebula/core/server/query"
 	"nebula.dev/nebula/core/server/store"
 	"nebula.dev/nebula/core/server/tenant"
 	"nebula.dev/nebula/core/server/vault"
@@ -96,6 +97,10 @@ type Config struct {
 	// Limits, when set, replaces HardCap and Timeout on every call, so limits can follow a hot reloaded
 	// configuration and a tenant's tightened overrides. Non positive results fall back to HardCap and Timeout.
 	Limits func(ctx context.Context) (maxRows int, timeout time.Duration)
+	// TypeGate, when set, decides whether the caller's tenant may use a datasource type. It is how a type
+	// contributed by an extension is available only where that extension is enabled. Built-in types always pass
+	// the gate's caller (the gate is only asked about types whose Source is not "builtin").
+	TypeGate func(ctx context.Context, d connector.Descriptor) bool
 }
 
 // limits returns the row cap and timeout in force for the caller.
@@ -118,16 +123,23 @@ type Service struct {
 	cfg     Config
 	schemas sync.Map // type|kind -> *jsonschema.Schema
 	log     *slog.Logger
+
+	routerOnce sync.Once
+	router     *query.Router
 }
 
 // Datasource is the API shape. It has no secret fields, by construction.
 type Datasource struct {
-	ID           string          `json:"id"`
-	Name         string          `json:"name"`
-	Type         string          `json:"type"`
-	Capabilities []string        `json:"capabilities,omitempty"`
-	Config       json.RawMessage `json:"config,omitempty"`
-	CreatedAt    time.Time       `json:"createdAt"`
+	ID           string   `json:"id"`
+	Name         string   `json:"name"`
+	Type         string   `json:"type"`
+	Capabilities []string `json:"capabilities,omitempty"`
+	// QueryLanguages are the languages POST /v1/query accepts for this datasource (from its type).
+	QueryLanguages []string `json:"queryLanguages"`
+	// Default marks the datasource experiences use when the user does not pick one: one per type and tenant.
+	Default   bool            `json:"default"`
+	Config    json.RawMessage `json:"config,omitempty"`
+	CreatedAt time.Time       `json:"createdAt"`
 }
 
 type CreateRequest struct {
@@ -135,6 +147,17 @@ type CreateRequest struct {
 	Type    string            `json:"type"`
 	Config  json.RawMessage   `json:"config"`
 	Secrets map[string]string `json:"secrets"`
+	// Default makes this the default datasource of its type. The first datasource of a type is the default anyway.
+	Default bool `json:"default"`
+}
+
+// UpdateRequest changes a datasource. Absent fields stay as they are. Config, when given, replaces the whole
+// config. Secrets are merged over the stored ones: a string sets the field, null removes it. The type cannot change.
+type UpdateRequest struct {
+	Name    *string            `json:"name"`
+	Config  json.RawMessage    `json:"config"`
+	Secrets map[string]*string `json:"secrets"`
+	Default *bool              `json:"default"`
 }
 
 type Page struct {
@@ -163,6 +186,10 @@ var migrations = []string{
 		tenant TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, type TEXT NOT NULL,
 		config TEXT NOT NULL, created_at TEXT NOT NULL,
 		UNIQUE (tenant, id), UNIQUE (tenant, name))`,
+	// M8.3: one default datasource per type and tenant. Existing rows: the oldest of each type becomes the default.
+	`ALTER TABLE datasources ADD COLUMN is_default INTEGER NOT NULL DEFAULT 0`,
+	`UPDATE datasources SET is_default = 1 WHERE seq IN (SELECT MIN(seq) FROM datasources GROUP BY tenant, type)`,
+	`CREATE UNIQUE INDEX datasources_default ON datasources (tenant, type) WHERE is_default = 1`,
 }
 
 // Open opens the datasource database in dir ("" means in memory).
@@ -272,8 +299,11 @@ func (s *Service) check(c connector.Connector, kind, path string, raw []byte) []
 	return out
 }
 
-func (s *Service) connectorFor(t string) (connector.Connector, error) {
+func (s *Service) connectorFor(ctx context.Context, t string) (connector.Connector, error) {
 	c, ok := s.cfg.Registry.Get(t)
+	if ok && !s.gated(ctx, c) {
+		ok = false
+	}
 	if !ok {
 		return nil, apierr.Validation("unknown datasource type "+strconv.Quote(t),
 			"Available types: "+strings.Join(s.cfg.Registry.Types(), ", "),
@@ -325,26 +355,19 @@ func notFound(id string) error {
 
 // ---- CRUD ----
 
-func (s *Service) Create(ctx context.Context, req CreateRequest, dryRun bool) (*Datasource, error) {
-	p, ok := tenant.PrincipalFrom(ctx)
-	if !ok {
-		return nil, apierr.Unauthorized("missing or invalid credentials")
+// gated reports whether the caller's tenant may use the type (an extension provided type needs its extension enabled).
+func (s *Service) gated(ctx context.Context, c connector.Connector) bool {
+	d := connector.Describe(c)
+	if d.Source == connector.SourceBuiltin || s.cfg.TypeGate == nil {
+		return true
 	}
-	var det []apierr.Detail
-	name := strings.TrimSpace(req.Name)
-	if name == "" || len(name) > 128 {
-		det = append(det, apierr.Detail{Path: "name", Issue: "must be 1 to 128 characters"})
-	}
-	c, err := s.connectorFor(req.Type)
-	if err != nil {
-		return nil, err
-	}
-	cfg := bytes.TrimSpace(req.Config)
-	if len(cfg) == 0 || string(cfg) == "null" {
-		cfg = []byte(`{}`)
-	}
-	det = append(det, s.check(c, "config", "config", cfg)...)
-	// A secret setting placed in config would be stored and returned in clear.
+	return s.cfg.TypeGate(ctx, d)
+}
+
+// validateSettings checks config and secrets against the type's schemas and the rule that a secret field must
+// never be placed in config. path prefixes are the JSON paths reported to the client.
+func (s *Service) validateSettings(c connector.Connector, cfg []byte, sec map[string]string) []apierr.Detail {
+	det := s.check(c, "config", "config", cfg)
 	var cm map[string]json.RawMessage
 	if json.Unmarshal(cfg, &cm) == nil {
 		for _, k := range s.secretKeys(c) {
@@ -353,17 +376,53 @@ func (s *Service) Create(ctx context.Context, req CreateRequest, dryRun bool) (*
 			}
 		}
 	}
-	sec := req.Secrets
 	if sec == nil {
 		sec = map[string]string{}
 	}
 	sb, _ := json.Marshal(sec)
-	det = append(det, s.check(c, "secrets", "secrets", sb)...)
+	return append(det, s.check(c, "secrets", "secrets", sb)...)
+}
+
+func normConfig(raw json.RawMessage) []byte {
+	cfg := bytes.TrimSpace(raw)
+	if len(cfg) == 0 || string(cfg) == "null" {
+		return []byte(`{}`)
+	}
+	return cfg
+}
+
+func validName(name string) *apierr.Detail {
+	if name == "" || len(name) > 128 {
+		return &apierr.Detail{Path: "name", Issue: "must be 1 to 128 characters"}
+	}
+	return nil
+}
+
+func (s *Service) Create(ctx context.Context, req CreateRequest, dryRun bool) (*Datasource, error) {
+	p, ok := tenant.PrincipalFrom(ctx)
+	if !ok {
+		return nil, apierr.Unauthorized("missing or invalid credentials")
+	}
+	var det []apierr.Detail
+	name := strings.TrimSpace(req.Name)
+	if d := validName(name); d != nil {
+		det = append(det, *d)
+	}
+	c, err := s.connectorFor(ctx, req.Type)
+	if err != nil {
+		return nil, err
+	}
+	cfg := normConfig(req.Config)
+	sec := req.Secrets
+	if sec == nil {
+		sec = map[string]string{}
+	}
+	det = append(det, s.validateSettings(c, cfg, sec)...)
 	if len(det) > 0 {
 		return nil, apierr.Validation("the datasource is invalid", "Fix the listed fields. GET /v1/datasource-types/"+req.Type+" has the schemas.", det...)
 	}
-	ds := &Datasource{ID: newID(), Name: name, Type: req.Type, Capabilities: []string{"query", "test"},
-		Config: json.RawMessage(cfg), CreatedAt: time.Now().UTC().Truncate(time.Second)}
+	ds := &Datasource{ID: newID(), Name: name, Type: req.Type, Config: json.RawMessage(cfg), CreatedAt: time.Now().UTC().Truncate(time.Second)}
+	s.decorate(ds)
 	if dryRun {
 		ds.ID = "dry-run"
 		return ds, nil
@@ -374,8 +433,29 @@ func (s *Service) Create(ctx context.Context, req CreateRequest, dryRun bool) (*
 			return nil, err
 		}
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO datasources (tenant, id, name, type, config, created_at) VALUES (?,?,?,?,?,?)`,
-		p.TenantID, ds.ID, ds.Name, ds.Type, string(cfg), ds.CreatedAt.Format(time.RFC3339))
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		_ = s.cfg.Secrets.Delete(ctx, secretName(ds.ID))
+		return nil, err
+	}
+	defer tx.Rollback()
+	var others int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM datasources WHERE tenant = ? AND type = ?`, p.TenantID, ds.Type).Scan(&others); err != nil {
+		_ = s.cfg.Secrets.Delete(ctx, secretName(ds.ID))
+		return nil, err
+	}
+	ds.Default = others == 0 || req.Default
+	if ds.Default {
+		if _, err := tx.ExecContext(ctx, `UPDATE datasources SET is_default = 0 WHERE tenant = ? AND type = ?`, p.TenantID, ds.Type); err != nil {
+			_ = s.cfg.Secrets.Delete(ctx, secretName(ds.ID))
+			return nil, err
+		}
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO datasources (tenant, id, name, type, config, created_at, is_default) VALUES (?,?,?,?,?,?,?)`,
+		p.TenantID, ds.ID, ds.Name, ds.Type, string(cfg), ds.CreatedAt.Format(time.RFC3339), b2i(ds.Default))
+	if err == nil {
+		err = tx.Commit()
+	}
 	if err != nil {
 		_ = s.cfg.Secrets.Delete(ctx, secretName(ds.ID))
 		if strings.Contains(err.Error(), "UNIQUE") {
@@ -388,19 +468,124 @@ func (s *Service) Create(ctx context.Context, req CreateRequest, dryRun bool) (*
 	return ds, nil
 }
 
-func scan(r interface{ Scan(...any) error }) (*Datasource, error) {
+func b2i(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// Update changes name, config, secrets or the default flag of a datasource. The merged result is validated
+// against the type's schemas exactly like a create. A secret is changed or removed by naming it; the others stay.
+func (s *Service) Update(ctx context.Context, id string, req UpdateRequest, dryRun bool) (*Datasource, error) {
+	p, ok := tenant.PrincipalFrom(ctx)
+	if !ok {
+		return nil, apierr.Unauthorized("missing or invalid credentials")
+	}
+	cur, err := s.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	c, err := s.connectorFor(ctx, cur.Type)
+	if err != nil {
+		return nil, err
+	}
+	var det []apierr.Detail
+	next := *cur
+	if req.Name != nil {
+		next.Name = strings.TrimSpace(*req.Name)
+		if d := validName(next.Name); d != nil {
+			det = append(det, *d)
+		}
+	}
+	cfg := []byte(cur.Config)
+	if len(bytes.TrimSpace(req.Config)) > 0 {
+		cfg = normConfig(req.Config)
+		next.Config = json.RawMessage(cfg)
+	}
+	old, gerr := s.cfg.Secrets.Get(ctx, secretName(id))
+	if gerr != nil && !errors.Is(gerr, vault.ErrNotFound) {
+		return nil, gerr
+	}
+	sec := map[string]string{}
+	for k, v := range old {
+		sec[k] = v
+	}
+	for k, v := range req.Secrets {
+		if v == nil {
+			delete(sec, k)
+		} else {
+			sec[k] = *v
+		}
+	}
+	det = append(det, s.validateSettings(c, cfg, sec)...)
+	if req.Default != nil && !*req.Default && cur.Default {
+		det = append(det, apierr.Detail{Path: "default", Issue: "a type always has a default; make another datasource the default instead"})
+	}
+	if len(det) > 0 {
+		return nil, apierr.Validation("the datasource is invalid", "Fix the listed fields. GET /v1/datasource-types/"+cur.Type+" has the schemas.", det...)
+	}
+	if req.Default != nil && *req.Default {
+		next.Default = true
+	}
+	s.decorate(&next)
+	if dryRun {
+		return &next, nil
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	if next.Default && !cur.Default {
+		if _, err := tx.ExecContext(ctx, `UPDATE datasources SET is_default = 0 WHERE tenant = ? AND type = ?`, p.TenantID, cur.Type); err != nil {
+			return nil, err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE datasources SET name = ?, config = ?, is_default = ? WHERE tenant = ? AND id = ?`,
+		next.Name, string(next.Config), b2i(next.Default), p.TenantID, id); err != nil {
+		if strings.Contains(err.Error(), "UNIQUE") {
+			return nil, apierr.Conflict("datasource_exists", "a datasource named "+strconv.Quote(next.Name)+" already exists", "Pick another name.")
+		}
+		return nil, err
+	}
+	if len(req.Secrets) > 0 {
+		if err := s.cfg.Secrets.Put(ctx, secretName(id), sec); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	s.audit(ctx, AuditEvent{Action: "update", DatasourceID: id, Type: cur.Type, Outcome: "ok"})
+	return &next, nil
+}
+
+// decorate fills the fields derived from the type: capabilities and query languages.
+func (s *Service) decorate(d *Datasource) {
+	d.Capabilities, d.QueryLanguages = []string{"query", "test"}, []string{}
+	if c, ok := s.cfg.Registry.Get(d.Type); ok {
+		desc := connector.Describe(c)
+		d.Capabilities, d.QueryLanguages = desc.Capabilities, desc.QueryLanguages
+	}
+}
+
+func (s *Service) scan(r interface{ Scan(...any) error }, extra ...any) (*Datasource, error) {
 	var d Datasource
 	var cfg, created string
-	if err := r.Scan(&d.ID, &d.Name, &d.Type, &cfg, &created); err != nil {
+	var def int
+	dest := append([]any{&d.ID, &d.Name, &d.Type, &cfg, &created, &def}, extra...)
+	if err := r.Scan(dest...); err != nil {
 		return nil, err
 	}
 	d.Config = json.RawMessage(cfg)
 	d.CreatedAt, _ = time.Parse(time.RFC3339, created)
-	d.Capabilities = []string{"query", "test"}
+	d.Default = def == 1
+	s.decorate(&d)
 	return &d, nil
 }
 
-const cols = `id, name, type, config, created_at`
+const cols = `id, name, type, config, created_at, is_default`
 
 func (s *Service) Get(ctx context.Context, id string) (*Datasource, error) {
 	tn, err := tenant.ID(ctx)
@@ -410,13 +595,15 @@ func (s *Service) Get(ctx context.Context, id string) (*Datasource, error) {
 	if !s.allowed(ctx, id) { // do not reveal whether a hidden datasource exists
 		return nil, notFound(id)
 	}
-	d, err := scan(s.db.QueryRowContext(ctx, `SELECT `+cols+` FROM datasources WHERE tenant = ? AND id = ?`, tn, id))
+	d, err := s.scan(s.db.QueryRowContext(ctx, `SELECT `+cols+` FROM datasources WHERE tenant = ? AND id = ?`, tn, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, notFound(id)
 	}
 	return d, err
 }
 
+// List returns the tenant's datasources, optionally of one type. Datasources of a type that is no longer
+// available to the tenant (its extension was disabled) are still listed so they can be edited or removed.
 func (s *Service) List(ctx context.Context, typ, cursor string, limit int) (*Page, error) {
 	tn, err := tenant.ID(ctx)
 	if err != nil {
@@ -459,10 +646,9 @@ func (s *Service) List(ctx context.Context, typ, cursor string, limit int) (*Pag
 	pg := &Page{Items: []Datasource{}}
 	var lastSeq int64
 	for rows.Next() {
-		var d Datasource
-		var cfg, created string
 		var seq int64
-		if err := rows.Scan(&d.ID, &d.Name, &d.Type, &cfg, &created, &seq); err != nil {
+		d, err := s.scan(rows, &seq)
+		if err != nil {
 			return nil, err
 		}
 		if len(pg.Items) == limit {
@@ -470,10 +656,7 @@ func (s *Service) List(ctx context.Context, typ, cursor string, limit int) (*Pag
 			pg.NextCursor = &c
 			break
 		}
-		d.Config = json.RawMessage(cfg)
-		d.CreatedAt, _ = time.Parse(time.RFC3339, created)
-		d.Capabilities = []string{"query", "test"}
-		pg.Items = append(pg.Items, d)
+		pg.Items = append(pg.Items, *d)
 		lastSeq = seq
 	}
 	return pg, rows.Err()
@@ -487,18 +670,50 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 	if !s.allowed(ctx, id) {
 		return notFound(id)
 	}
-	res, err := s.db.ExecContext(ctx, `DELETE FROM datasources WHERE tenant = ? AND id = ?`, tn, id)
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return notFound(id)
+	defer tx.Rollback()
+	var typ string
+	var def int
+	if err := tx.QueryRowContext(ctx, `SELECT type, is_default FROM datasources WHERE tenant = ? AND id = ?`, tn, id).Scan(&typ, &def); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return notFound(id)
+		}
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM datasources WHERE tenant = ? AND id = ?`, tn, id); err != nil {
+		return err
+	}
+	if def == 1 { // promote the oldest remaining datasource of the type
+		if _, err := tx.ExecContext(ctx, `UPDATE datasources SET is_default = 1 WHERE tenant = ? AND type = ? AND seq = (SELECT MIN(seq) FROM datasources WHERE tenant = ? AND type = ?)`, tn, typ, tn, typ); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
 	}
 	if err := s.cfg.Secrets.Delete(ctx, secretName(id)); err != nil {
 		return err
 	}
-	s.audit(ctx, AuditEvent{Action: "delete", DatasourceID: id, Outcome: "ok"})
+	s.audit(ctx, AuditEvent{Action: "delete", DatasourceID: id, Type: typ, Outcome: "ok"})
 	return nil
+}
+
+// DefaultFor returns the default datasource of a type for the caller's tenant ("" when there is none or the
+// token's allowlist does not include it).
+func (s *Service) DefaultFor(ctx context.Context, typ string) (string, error) {
+	tn, err := tenant.ID(ctx)
+	if err != nil {
+		return "", apierr.Unauthorized("missing or invalid credentials")
+	}
+	var id string
+	err = s.db.QueryRowContext(ctx, `SELECT id FROM datasources WHERE tenant = ? AND type = ? AND is_default = 1`, tn, typ).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && !s.allowed(ctx, id)) {
+		return "", nil
+	}
+	return id, err
 }
 
 // ---- connector calls ----
@@ -509,9 +724,12 @@ func (s *Service) instance(ctx context.Context, id string) (connector.Connector,
 		return nil, connector.Instance{}, nil, err
 	}
 	c, ok := s.cfg.Registry.Get(d.Type)
+	if ok && !s.gated(ctx, c) {
+		ok = false
+	}
 	if !ok {
 		return nil, connector.Instance{}, nil, apierr.New(http.StatusConflict, "connector_unavailable",
-			"the connector for type "+d.Type+" is not installed on this server", "Ask an admin to enable it.")
+			"the connector for type "+d.Type+" is not installed or not enabled", "Ask an admin to install or enable the extension that provides it.")
 	}
 	sec, err := s.cfg.Secrets.Get(ctx, secretName(id))
 	if errors.Is(err, vault.ErrNotFound) {
@@ -565,6 +783,9 @@ func (s *Service) mapErr(ctx context.Context, err error, secrets map[string]stri
 	if errors.As(err, &ae) {
 		return err
 	}
+	if errors.Is(err, connector.ErrBackendUnavailable) {
+		return apierr.New(http.StatusNotImplemented, "datasource_type_backend_unavailable", err.Error(), "Install or enable a build of the extension that includes its server component.")
+	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		return apierr.New(http.StatusGatewayTimeout, "query_timeout", "the datasource did not answer within "+timeoutOf(s, ctx).String(),
 			"Narrow the time range or the query.")
@@ -580,6 +801,9 @@ func (s *Service) Test(ctx context.Context, id string) (map[string]any, error) {
 	c, in, d, err := s.instance(ctx, id)
 	if err != nil {
 		return nil, err
+	}
+	if !connector.Describe(c).TestConnection {
+		return map[string]any{"ok": true, "message": "this datasource type has no connection test"}, nil
 	}
 	start := time.Now()
 	_, err = s.run(ctx, func(ctx context.Context) ([]connector.Frame, error) { return nil, c.Test(ctx, in) })
@@ -688,20 +912,64 @@ func redactAll(in []string, secrets map[string]string) []string {
 	return in
 }
 
-// TypeInfo describes a connector type for GET /v1/datasource-types/{type}.
-func (s *Service) TypeInfo(t string) (map[string]any, error) {
-	c, ok := s.cfg.Registry.Get(t)
-	if !ok {
-		return nil, apierr.NotFound("no such datasource type: "+t, "Available types: "+strings.Join(s.cfg.Registry.Types(), ", "))
+// TypeSummary is one entry of GET /v1/datasource-types: the type's descriptor plus what the tenant has of it.
+type TypeSummary struct {
+	connector.Descriptor
+	DatasourceCount     int    `json:"datasourceCount"`
+	DefaultDatasourceID string `json:"defaultDatasourceId,omitempty"`
+}
+
+// Types lists the datasource types available to the caller, with how many datasources the tenant has of each and
+// which one is the default. Types from extensions that are not enabled for the tenant are left out.
+func (s *Service) Types(ctx context.Context) ([]TypeSummary, error) {
+	tn, err := tenant.ID(ctx)
+	if err != nil {
+		return nil, apierr.Unauthorized("missing or invalid credentials")
 	}
-	obj := func(raw json.RawMessage) any {
-		if len(bytes.TrimSpace(raw)) == 0 {
-			return map[string]any{}
+	count, def := map[string]int{}, map[string]string{}
+	rows, err := s.db.QueryContext(ctx, `SELECT type, id, is_default FROM datasources WHERE tenant = ?`, tn)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var t, id string
+		var d int
+		if err := rows.Scan(&t, &id, &d); err != nil {
+			return nil, err
 		}
-		return raw
+		if !s.allowed(ctx, id) {
+			continue
+		}
+		count[t]++
+		if d == 1 {
+			def[t] = id
+		}
 	}
-	out := map[string]any{"type": c.Type(), "title": c.Title(),
-		"configSchema": obj(c.ConfigSchema()), "secretsSchema": obj(c.SecretsSchema()), "querySchema": obj(c.QuerySchema())}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	out := []TypeSummary{}
+	for _, d := range s.cfg.Registry.Descriptors() {
+		if c, ok := s.cfg.Registry.Get(d.ID); !ok || !s.gated(ctx, c) {
+			continue
+		}
+		out = append(out, TypeSummary{Descriptor: d, DatasourceCount: count[d.ID], DefaultDatasourceID: def[d.ID]})
+	}
+	return out, nil
+}
+
+// TypeInfo describes one type for GET /v1/datasource-types/{type}: the descriptor, plus the older field names
+// (type, title, secretsSchema) and the examples a connector may publish.
+func (s *Service) TypeInfo(ctx context.Context, t string) (map[string]any, error) {
+	c, err := s.connectorFor(ctx, t)
+	if err != nil {
+		return nil, apierr.NotFound("no such datasource type: "+t, "List the types with GET /v1/datasource-types.")
+	}
+	d := connector.Describe(c)
+	out := map[string]any{"id": d.ID, "label": d.Label, "source": d.Source, "type": d.ID, "title": d.Label,
+		"configSchema": d.ConfigSchema, "credentialSchema": d.CredentialSchema, "secretsSchema": d.CredentialSchema, "querySchema": d.QuerySchema,
+		"capabilities": d.Capabilities, "queryLanguages": d.QueryLanguages, "testConnection": d.TestConnection}
 	if e, ok := c.(interface{ Examples() []map[string]any }); ok {
 		out["examples"] = e.Examples()
 	}

@@ -50,6 +50,10 @@ func (c *Connector) ConfigSchema() json.RawMessage  { return c.cfgS.Raw }
 func (c *Connector) SecretsSchema() json.RawMessage { return c.secS.Raw }
 func (c *Connector) QuerySchema() json.RawMessage   { return c.qryS.Raw }
 
+// Capabilities and QueryLanguages describe the type to GET /v1/datasource-types and the query router.
+func (c *Connector) Capabilities() []string   { return []string{"logs", "traces"} }
+func (c *Connector) QueryLanguages() []string { return []string{"ppl", "sql"} }
+
 type config struct {
 	BaseURL               string   `json:"baseUrl"`
 	Flavor                string   `json:"flavor"`

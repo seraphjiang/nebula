@@ -103,6 +103,20 @@ func init() {
 				Limits: datasourceLimits(cf),
 				Guard:  datasource.NewGuard(guardLimits(cf)),
 			}
+			// Datasource types contributed by extensions (contributes.datasourceTypes). They are visible only to
+			// tenants that have the extension enabled. A backend resolver for in-process or WASM implementations
+			// plugs in here (nil: the type is validated and listed, and answers datasource_type_backend_unavailable).
+			if env.Cat != nil {
+				for _, err := range datasource.RegisterManifestTypes(connector.Default, env.Cat.All(), nil) {
+					env.Log.Warn("datasource type skipped", "err", err.Error())
+				}
+			}
+			if env.Ext != nil {
+				dcfg.TypeGate = func(ctx context.Context, d connector.Descriptor) bool {
+					ok, err := env.Ext.Enabled(ctx, d.Source)
+					return err == nil && ok
+				}
+			}
 			svc, err := datasource.Open(env.DBDir, dcfg)
 			if err != nil {
 				v.Close()

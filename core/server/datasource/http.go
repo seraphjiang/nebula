@@ -19,10 +19,10 @@ func decode[T any](body json.RawMessage) (T, error) {
 	return v, nil
 }
 
-// Module returns the httpapi module with the seven datasource operations.
+// Module returns the httpapi module with the datasource operations.
 // MCP exposure (tools, readOnly and approval annotations) comes from api/openapi.yaml, like every other operation.
 func (s *Service) Module() httpapi.Module {
-	return httpapi.Module{Name: "datasource", Handlers: map[string]httpapi.Handler{
+	h := map[string]httpapi.Handler{
 		"listDatasources": func(ctx context.Context, r *httpapi.Request) (any, error) {
 			n := 0
 			if v := r.Query.Get("limit"); v != "" {
@@ -40,8 +40,22 @@ func (s *Service) Module() httpapi.Module {
 		"getDatasource":    func(ctx context.Context, r *httpapi.Request) (any, error) { return s.Get(ctx, r.Path["id"]) },
 		"deleteDatasource": func(ctx context.Context, r *httpapi.Request) (any, error) { return nil, s.Delete(ctx, r.Path["id"]) },
 		"testDatasource":   func(ctx context.Context, r *httpapi.Request) (any, error) { return s.Test(ctx, r.Path["id"]) },
+		"updateDatasource": func(ctx context.Context, r *httpapi.Request) (any, error) {
+			req, err := decode[UpdateRequest](r.Body)
+			if err != nil {
+				return nil, err
+			}
+			return s.Update(ctx, r.Path["id"], req, r.DryRun)
+		},
+		"listDatasourceTypes": func(ctx context.Context, r *httpapi.Request) (any, error) {
+			items, err := s.Types(ctx)
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"items": items}, nil
+		},
 		"getDatasourceType": func(ctx context.Context, r *httpapi.Request) (any, error) {
-			return s.TypeInfo(r.Path["type"])
+			return s.TypeInfo(ctx, r.Path["type"])
 		},
 		"queryDatasource": func(ctx context.Context, r *httpapi.Request) (any, error) {
 			req, err := decode[QueryRequest](r.Body)
@@ -50,5 +64,9 @@ func (s *Service) Module() httpapi.Module {
 			}
 			return s.Query(ctx, r.Path["id"], req)
 		},
-	}}
+	}
+	for id, f := range s.queryHandlers() {
+		h[id] = f
+	}
+	return httpapi.Module{Name: "datasource", Handlers: h}
 }

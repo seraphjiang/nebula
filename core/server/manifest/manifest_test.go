@@ -131,3 +131,32 @@ func TestCatalogHotLoadIsConcurrencySafeAndPerTenant(t *testing.T) {
 		t.Fatal("removed content still resolves")
 	}
 }
+
+func TestDatasourceTypesContribution(t *testing.T) {
+	ok := `{"id":"a.b","version":"1.0.0","engines":{"nebula":"^0.1.0"},"contributes":{"datasourceTypes":[
+	  {"id":"acme-db","label":"Acme","configSchema":{"type":"object"},"credentialSchema":{"type":"object"},"capabilities":["logs","metrics"],"queryLanguages":["sql"],"testConnection":false}]}}`
+	m, err := Parse([]byte(ok))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dt := m.Contributes.DatasourceTypes
+	if len(dt) != 1 || dt[0].ID != "acme-db" || dt[0].QueryLanguages[0] != "sql" || dt[0].TestConnection == nil || *dt[0].TestConnection {
+		t.Fatalf("%+v", dt)
+	}
+	bad := map[string]string{
+		"old string form":    `["acme-db"]`,
+		"no label":           `[{"id":"a","configSchema":{}}]`,
+		"no configSchema":    `[{"id":"a","label":"A"}]`,
+		"upper case id":      `[{"id":"Acme","label":"A","configSchema":{}}]`,
+		"path in id":         `[{"id":"a/b","label":"A","configSchema":{}}]`,
+		"unknown field":      `[{"id":"a","label":"A","configSchema":{},"x":1}]`,
+		"unknown capability": `[{"id":"a","label":"A","configSchema":{},"capabilities":["root"]}]`,
+		"schema not object":  `[{"id":"a","label":"A","configSchema":"x"}]`,
+	}
+	for name, types := range bad {
+		raw := `{"id":"a.b","version":"1.0.0","engines":{"nebula":"^0.1.0"},"contributes":{"datasourceTypes":` + types + `}}`
+		if _, err := Parse([]byte(raw)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}

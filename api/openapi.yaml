@@ -149,6 +149,20 @@ paths:
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Datasource" } } } }
         default: { $ref: "#/components/responses/Error" }
+    patch:
+      operationId: updateDatasource
+      x-nebula-scope: admin
+      tags: [datasources]
+      summary: Change name, config, secrets or the default flag. The merged result is validated against the type's schemas.
+      description: Absent fields stay. `config` replaces the whole config. `secrets` are merged over the stored ones (a string sets, null removes). `default:true` makes it the default of its type; a default cannot be unset, make another one the default instead.
+      x-nebula-mcp: { readOnly: false, requiresApproval: true }
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/DatasourceUpdate" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Datasource" } } } }
+        default: { $ref: "#/components/responses/Error" }
     delete:
       operationId: deleteDatasource
       x-nebula-scope: admin
@@ -167,15 +181,26 @@ paths:
       responses:
         "200": { description: Result, content: { application/json: { schema: { type: object, required: [ok], properties: { ok: { type: boolean }, message: { type: string } } } } } }
         default: { $ref: "#/components/responses/Error" }
+  /v1/datasource-types:
+    get:
+      operationId: listDatasourceTypes
+      x-nebula-scope: read
+      tags: [datasources]
+      summary: Datasource types available to this tenant, with schemas, capabilities, query languages and the tenant's datasource count and default
+      description: Built-in connectors and types contributed by enabled extensions (manifest contributes.datasourceTypes) are described the same way.
+      x-nebula-mcp: { readOnly: true }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/DatasourceTypeSummary" } } } } } } }
+        default: { $ref: "#/components/responses/Error" }
   /v1/datasource-types/{type}:
     get:
       operationId: getDatasourceType
       tags: [datasources]
-      summary: Connector description. Includes JSON Schemas for config, secrets and query.
+      summary: One datasource type. Includes JSON Schemas for config, credentials and native query.
       x-nebula-mcp: { readOnly: true }
       parameters: [ { name: type, in: path, required: true, schema: { type: string } } ]
       responses:
-        "200": { description: OK, content: { application/json: { schema: { type: object, required: [type, configSchema, querySchema], properties: { type: { type: string }, configSchema: { type: object }, secretsSchema: { type: object }, querySchema: { type: object }, examples: { type: array, items: { type: object } } } } } } }
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DatasourceType" } } } }
         default: { $ref: "#/components/responses/Error" }
   /v1/datasources/{id}/query:
     post:
@@ -190,6 +215,43 @@ paths:
         content: { application/json: { schema: { $ref: "#/components/schemas/QueryRequest" } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/QueryResult" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/query:
+    post:
+      operationId: runQuery
+      x-nebula-scope: query
+      tags: [query]
+      summary: Run a PPL, PromQL or SQL query on a datasource. Always read-only and cost-limited; frames come back with a declared shape (table, timeseries, trace).
+      description: Same checks as the native datasource query (scope, token datasource allowlist, row cap, timeout, cost guard, audit). `datasource` may be omitted to use the default datasource of a type that accepts the language. `timeRange` accepts RFC 3339 or now-15m style times.
+      x-nebula-mcp: { readOnly: true }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/LanguageQuery" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/LanguageQueryResult" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/query/analyze:
+    post:
+      operationId: analyzeQuery
+      x-nebula-scope: read
+      tags: [query]
+      summary: Validate, normalize, explain and complete query text without running it
+      x-nebula-mcp: { readOnly: true }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/AnalyzeRequest" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AnalyzeResult" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/query-languages:
+    get:
+      operationId: listQueryLanguages
+      x-nebula-scope: read
+      tags: [query]
+      summary: Query languages the server understands (ppl, promql, sql) and which datasource types have a built-in route for each
+      x-nebula-mcp: { readOnly: true }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/QueryLanguage" } } } } } } }
         default: { $ref: "#/components/responses/Error" }
   /v1/agent/sessions:
     post:
@@ -849,7 +911,9 @@ components:
         id: { type: string }
         name: { type: string }
         type: { type: string }
-        capabilities: { type: array, items: { type: string } }
+        capabilities: { type: array, items: { type: string }, description: "What the type can serve: query, test and logs, metrics or traces." }
+        queryLanguages: { type: array, items: { type: string }, description: Languages POST /v1/query accepts for this datasource. }
+        default: { type: boolean, description: The default datasource of its type for this tenant (exactly one per type). }
         config: { type: object, additionalProperties: true, description: Non-secret settings. Secrets are never returned. }
         createdAt: { type: string, format: date-time }
     DatasourceCreate:
@@ -860,6 +924,44 @@ components:
         type: { type: string }
         config: { type: object, additionalProperties: true }
         secrets: { type: object, additionalProperties: { type: string }, writeOnly: true }
+        default: { type: boolean, description: Make it the default of its type. The first datasource of a type is the default anyway. }
+    DatasourceUpdate:
+      type: object
+      properties:
+        name: { type: string }
+        config: { type: object, additionalProperties: true, description: Replaces the whole config. }
+        secrets: { type: object, additionalProperties: { type: [string, "null"] }, writeOnly: true, description: "Merged over stored secrets: a string sets the field, null removes it." }
+        default: { type: boolean }
+    DatasourceTypeDescriptor:
+      type: object
+      required: [id, label, source, configSchema, credentialSchema, capabilities, queryLanguages, testConnection]
+      properties:
+        id: { type: string }
+        label: { type: string }
+        source: { type: string, description: "builtin, or the id of the extension that provides the type." }
+        configSchema: { type: object, additionalProperties: true, description: JSON Schema of the non-secret settings. }
+        credentialSchema: { type: object, additionalProperties: true, description: JSON Schema of the secret fields (stored encrypted, never returned). }
+        querySchema: { type: object, additionalProperties: true }
+        capabilities: { type: array, items: { type: string } }
+        queryLanguages: { type: array, items: { type: string } }
+        testConnection: { type: boolean }
+    DatasourceTypeSummary:
+      allOf:
+        - { $ref: "#/components/schemas/DatasourceTypeDescriptor" }
+        - type: object
+          required: [datasourceCount]
+          properties:
+            datasourceCount: { type: integer }
+            defaultDatasourceId: { type: string }
+    DatasourceType:
+      allOf:
+        - { $ref: "#/components/schemas/DatasourceTypeDescriptor" }
+        - type: object
+          properties:
+            type: { type: string, description: Same as id (older name). }
+            title: { type: string, description: Same as label (older name). }
+            secretsSchema: { type: object, additionalProperties: true, description: Same as credentialSchema (older name). }
+            examples: { type: array, items: { type: object } }
     DatasourcePage:
       allOf: [ { $ref: "#/components/schemas/Page" }, { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/Datasource" } } } } ]
     TimeRange:
@@ -880,7 +982,64 @@ components:
         name: { type: string }
         fields: { type: array, items: { type: object, required: [name, type], properties: { name: { type: string }, type: { enum: [string, number, boolean, time, json] }, unit: { type: string }, labels: { type: object, additionalProperties: { type: string } } } } }
         values: { type: array, items: { type: array, items: {} } }
-        meta: { type: object, properties: { truncated: { type: boolean }, executedQuery: { type: string }, stats: { type: object, additionalProperties: { type: number } } } }
+        meta:
+          type: object
+          properties:
+            truncated: { type: boolean }
+            executedQuery: { type: string }
+            rowLimit: { type: integer }
+            warnings: { type: array, items: { type: string } }
+            durationMs: { type: integer }
+            shape: { enum: [table, timeseries, trace], description: "How to read the frame. table: rows are records. timeseries: first field is time, the other fields are numbers, one series each (labels identify it). trace: one row per span with columns traceId, spanId, parentSpanId, serviceName, operation, startTime, durationMs, status, kind, attributes; spans of a trace form a tree through parentSpanId." }
+            language: { type: string }
+            stats: { type: object, additionalProperties: { type: number } }
+    LanguageQuery:
+      type: object
+      required: [language, text]
+      properties:
+        datasource: { type: string, description: Datasource id. Omit to use the default datasource of a type that accepts the language. }
+        language: { type: string, description: "ppl, promql or sql (GET /v1/query-languages)." }
+        text: { type: string, maxLength: 65536 }
+        timeRange: { type: object, required: [from, to], properties: { from: { type: string, description: "RFC 3339 or now-15m" }, to: { type: string, description: "RFC 3339 or now" } } }
+        step: { type: string, description: "PromQL range resolution, e.g. 15s or 1m. Omitted: derived from the range." }
+        mode: { enum: [range, instant], description: PromQL. Default range when timeRange is set, else instant. }
+        params: { type: object, additionalProperties: true, description: "Values for SQL {name:Type} placeholders (ClickHouse)." }
+        maxRows: { type: integer, minimum: 1, maximum: 100000 }
+        timeField: { type: string, description: "PPL: apply timeRange to this field with a where clause after the source command." }
+        shape: { enum: [table, timeseries, trace], description: "Ask for a result shape. trace reads span columns from a table result." }
+        traceColumns: { type: object, additionalProperties: { type: string }, description: "Canonical span column -> result column, when the names differ from the usual ones." }
+    LanguageQueryResult:
+      type: object
+      required: [frames, language, datasource, datasourceType, text]
+      properties:
+        frames: { type: array, items: { $ref: "#/components/schemas/Frame" } }
+        warnings: { type: array, items: { type: string } }
+        language: { type: string }
+        datasource: { type: string }
+        datasourceType: { type: string }
+        text: { type: string, description: The normalized text that was sent. }
+    QueryLanguage:
+      type: object
+      required: [id, label, datasourceTypes]
+      properties: { id: { type: string }, label: { type: string }, datasourceTypes: { type: array, items: { type: string } } }
+    AnalyzeRequest:
+      type: object
+      required: [language, text]
+      properties:
+        language: { type: string }
+        text: { type: string, maxLength: 65536 }
+        cursor: { type: integer, minimum: 0, description: Byte offset for completions. Default end of text. }
+        context: { type: object, properties: { fields: { type: array, items: { type: string } }, metrics: { type: array, items: { type: string } }, labels: { type: array, items: { type: string } }, tables: { type: array, items: { type: string } } } }
+    AnalyzeResult:
+      type: object
+      required: [language, valid, diagnostics, explanation, completions]
+      properties:
+        language: { type: string }
+        valid: { type: boolean }
+        diagnostics: { type: array, items: { type: object, required: [severity, message, pos], properties: { severity: { enum: [error, warning] }, message: { type: string }, pos: { type: object, properties: { offset: { type: integer }, line: { type: integer }, column: { type: integer } } }, length: { type: integer } } } }
+        normalized: { type: string }
+        explanation: { type: object, properties: { summary: { type: string }, steps: { type: array, items: { type: string } }, sources: { type: array, items: { type: string } }, fields: { type: array, items: { type: string } }, functions: { type: array, items: { type: string } }, notes: { type: array, items: { type: string } } } }
+        completions: { type: array, items: { type: object, required: [label, kind], properties: { label: { type: string }, kind: { type: string }, detail: { type: string }, insert: { type: string } } } }
     QueryResult:
       type: object
       required: [frames]
