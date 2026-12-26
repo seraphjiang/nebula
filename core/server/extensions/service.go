@@ -35,6 +35,8 @@ type Service struct {
 	cfg  Config
 	now  func() time.Time
 	ui   func(ctx context.Context) BootUI
+
+	onUninstall []func(ctx context.Context, tenantID, id string)
 }
 
 func New(st store.Store, cat *manifest.Catalog, cfg Config) *Service {
@@ -43,6 +45,12 @@ func New(st store.Store, cat *manifest.Catalog, cfg Config) *Service {
 
 // SetUI installs the provider of the UI settings that /v1/boot reports. Call it before the server starts.
 func (s *Service) SetUI(f func(ctx context.Context) BootUI) { s.ui = f }
+
+// OnUninstall registers a cleanup that runs after an extension was uninstalled in a tenant, so modules that keep data
+// for extensions (storage, preferences) delete it. Call it before the server starts handling requests. Hooks must not fail the uninstall.
+func (s *Service) OnUninstall(f func(ctx context.Context, tenantID, id string)) {
+	s.onUninstall = append(s.onUninstall, f)
+}
 
 // SetGate installs the revocation gate. Call it before the server starts handling requests.
 func (s *Service) SetGate(g Gate) { s.gate = g }
@@ -429,6 +437,9 @@ func (s *Service) Uninstall(ctx context.Context, id string) error {
 		return err
 	}
 	s.cat.Unassign(p.TenantID, id)
+	for _, f := range s.onUninstall {
+		f(ctx, p.TenantID, id)
+	}
 	return nil
 }
 
