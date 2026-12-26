@@ -238,6 +238,12 @@ paths:
       responses:
         "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Token" } } } }
         default: { $ref: "#/components/responses/Error" }
+  # >>> paths:M1b (extension store)
+  # >>> paths:M2b (agent)
+  # >>> paths:M3 (identity)
+  # >>> paths:M4 (vault, datasources)
+  # >>> paths:M5 (wasm)
+  # >>> paths:M6 (integrations)
   /mcp:
     post:
       operationId: mcp
@@ -410,3 +416,9 @@ components:
       type: object
       required: [token, expiresAt]
       properties: { token: { type: string }, expiresAt: { type: string, format: date-time } }
+    # >>> schemas:M1b
+    # >>> schemas:M2b
+    # >>> schemas:M3
+    # >>> schemas:M4
+    # >>> schemas:M5
+    # >>> schemas:M6

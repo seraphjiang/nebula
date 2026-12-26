@@ -10,6 +10,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -96,6 +97,10 @@ func serve(args []string) error {
 	dbPath := fs.String("db", envOr("NEBULA_DB", ""), "SQLite database file; empty keeps everything in memory (lost on restart)")
 	albSigner := fs.String("alb-signer", envOr("NEBULA_ALB_SIGNER", ""), "pin the ARN of the Application Load Balancer; requires its signed x-amzn-oidc-data token on every proxied request")
 	unsigned := fs.Bool("allow-unsigned", false, "allow installing unsigned extensions without per-request consent")
+	var builders []func(env ServeEnv) (httpapi.Module, io.Closer, error)
+	for _, m := range serveModules {
+		builders = append(builders, m.Flags(fs))
+	}
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -196,7 +201,23 @@ func serve(args []string) error {
 		log.Info("using SQLite", "path", *dbPath)
 	}
 	svc := extensions.New(st, cat, extensions.Config{AllowUnsigned: *unsigned, BasePath: *basePath})
-	srv, err := httpapi.New(httpapi.Config{Version: version, BasePath: *basePath, Auth: auth, Logger: log}, sp, svc, cat)
+	dbDir := ""
+	if *dbPath != "" {
+		dbDir = filepath.Dir(*dbPath)
+	}
+	env := ServeEnv{Home: *home, DBDir: dbDir, BasePath: *basePath, Dev: *dev, Log: log, Store: st}
+	var mods []httpapi.Module
+	for _, b := range builders {
+		mod, closer, err := b(env)
+		if err != nil {
+			return err
+		}
+		if closer != nil {
+			defer closer.Close()
+		}
+		mods = append(mods, mod)
+	}
+	srv, err := httpapi.New(httpapi.Config{Version: version, BasePath: *basePath, Auth: auth, Logger: log, Modules: mods}, sp, svc, cat)
 	if err != nil {
 		return err
 	}

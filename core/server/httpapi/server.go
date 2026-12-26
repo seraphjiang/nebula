@@ -42,6 +42,7 @@ type Config struct {
 	BasePath string // e.g. /host-app/nebula, no trailing slash
 	Auth     []Authenticator
 	Logger   *slog.Logger
+	Modules  []Module // feature areas that plug in handlers, routes and authenticators
 }
 
 type Request struct {
@@ -85,6 +86,9 @@ func New(cfg Config, sp *spec.Spec, ext *extensions.Service, cat *manifest.Catal
 		s.log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
 	s.handlers = s.buildHandlers()
+	if err := s.applyModules(); err != nil {
+		return nil, err
+	}
 	for id := range s.handlers {
 		if _, ok := sp.ByID[id]; !ok {
 			return nil, fmt.Errorf("handler %q has no operation in api/openapi.yaml", id)
@@ -107,6 +111,7 @@ func New(cfg Config, sp *spec.Spec, ext *extensions.Service, cat *manifest.Catal
 	if s.openapi, err = s.renderOpenAPI(); err != nil {
 		return nil, err
 	}
+	s.mountModuleRoutes()
 	s.mux.HandleFunc("GET /openapi.json", s.serveOpenAPI)
 	s.mux.HandleFunc("GET /llms.txt", s.serveLLMs)
 	s.mux.HandleFunc("GET /ext/{id}/{version}/{path...}", s.serveExtAsset)
