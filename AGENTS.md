@@ -31,7 +31,7 @@ A lightweight, extension-first rebuild of OpenSearch Dashboards for agentic syst
 | `core/dev` | `nebula dev` supervisor, build graph, hot swap client |
 | `api/openapi.yaml` | The API contract (areas marked `# >>> paths:<area>`, `# >>> schemas:<area>`) |
 | `schema/` | Extension manifest JSON Schema |
-| `shell/` | Browser shell: `app.ts`, `boot.js` (freezes built-ins), `agent/`, `automation/`, `theme/`, `views/` |
+| `shell/` | Browser shell: `app.ts`, `boot.js` (freezes built-ins), `agent/`, `automation/`, `theme/`, `views/` (admin, mine, `settings.tsx` for `/settings`) |
 | `packages/sdk`, `packages/ui` | `@nebula/sdk`, `@nebula/ui` (kit; `@nebula/ui/charts` is a separate lazy entry with TimeSeries, BarChart, StatPanel, FrameTable, Heatmap, FrameViz, `docs/CHARTS.md`) |
 | `extensions/` | `hello-ext` (sample plus WASM), `explore`, `dashboards`, `search`, `agent-sample`, `explorer` (log search), `_shared` (shared viz code) |
 | `scripts/` | `build.mjs` (shell and extension builds), `ci/` (report tooling), `devdata.sh`, `record-size.sh` |

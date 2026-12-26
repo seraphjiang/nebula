@@ -132,7 +132,7 @@ function InstalledTab(p: { o: Ops; version: number; changed(): void }) {
                   <td><span class="nbv-title">{label(r.e)}</span> <span class="nbv-muted nb-num">{r.e.version}</span> <Badge tone={sg.tone}>{sg.text}</Badge>
                     <span class="nbv-sub">{r.e.id}{r.e.publisher ? ` by ${r.e.publisher}` : ""}</span></td>
                   <td><Badge tone={sb.tone} dot>{sb.text}</Badge>{r.v?.pending && <> <Badge tone="primary">Update {r.v.pending.version}</Badge></>}
-                    {(r.e.pendingPermissions?.length ?? 0) > 0 && <> <Badge tone="warning" data-testid={`pending-${r.e.id}`}>{r.e.pendingPermissions!.length} permission{r.e.pendingPermissions!.length === 1 ? "" : "s"} to review</Badge></>}</td>
+                    {(r.e.pendingPermissions?.length ?? 0) > 0 && <> <span data-testid={`pending-${r.e.id}`}><Badge tone="warning">{r.e.pendingPermissions!.length} permission{r.e.pendingPermissions!.length === 1 ? "" : "s"} to review</Badge></span></>}</td>
                   <td><Select class="nb-select-sm" data-testid={`policy-${r.e.id}`} aria-label={`Policy for ${label(r.e)}`} value={r.e.policy} onChange={(ev) => changePolicy(r, (ev.target as HTMLSelectElement).value as Policy)}
                     options={POLICIES.map((x) => ({ value: x, label: x }))} /></td>
                   <td><div class="nbv-actions" style="min-width:12rem">

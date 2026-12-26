@@ -22,8 +22,8 @@ async function install(scopes: string[], roles: string[], cookie = "") {
 
 test("admins get the admin route and nav entry; everyone gets My extensions", async () => {
   const { registry } = await install(["admin", "read"], ["admin"]);
-  assert.deepEqual([...registry.nav.values()].map((n) => n.title).sort(), ["Admin: Data sources", "Admin: Extensions", "My extensions"]);
-  assert.ok(registry.routes.has("/admin/extensions") && registry.routes.has("/me/extensions"));
+  assert.deepEqual([...registry.nav.values()].map((n) => n.title).sort(), ["Admin: Data sources", "Admin: Extensions", "My extensions", "Settings"]);
+  assert.ok(registry.routes.has("/admin/extensions") && registry.routes.has("/me/extensions") && registry.routes.has("/settings") && registry.routes.has("/settings/me"));
   assert.equal(registry.routes.get("/admin/extensions")!.extensionId, "nebula.shell");
 });
 
