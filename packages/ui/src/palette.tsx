@@ -8,7 +8,9 @@ import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "./components.js";
 import { Button } from "./primitives.js";
 
-export interface CommandField { name: string; type: "string" | "number" | "integer" | "boolean" | "enum"; required?: boolean; description?: string; options?: string[]; default?: unknown }
+export interface CommandField { name: string; type: "string" | "number" | "integer" | "boolean" | "enum"; required?: boolean; description?: string; options?: string[]; default?: unknown;
+  /** A secret-like string (format password, writeOnly or a name that looks like a credential): masked, never autofilled, hidden from the page context, cleared after the run. */
+  secret?: boolean }
 export interface Command {
   id: string; label: string; hint?: string; run: (input?: Record<string, unknown>) => unknown | Promise<unknown>;
   /** Section title (Go to, Commands, Agent, ...). */
@@ -97,6 +99,7 @@ export function CommandPalette(p: {
       const r = await c.run(input);
       setForm((f) => (f ? { ...f, busy: false, out: r === undefined || r === null ? "Done." : typeof r === "string" ? r : JSON.stringify(r, null, 2) } : f));
     } catch (e) { setForm((f) => (f ? { ...f, busy: false, err: String((e as Error)?.message ?? e) } : f)); }
+    finally { setForm((f) => (f ? { ...f, vals: dropSecrets(f.c.fields ?? [], f.vals) } : f)); } // a secret is not kept in the field state
   };
   const choose = (c?: Command) => {
     if (!c) return;
@@ -148,7 +151,7 @@ export function CommandPalette(p: {
                     <label class="nb-label" for={id}>{f.name}{f.required && <span class="nb-req" aria-hidden="true">*</span>}</label>
                     {f.type === "enum" ? <select id={id} class="nb-select" autoFocus={i === 0} value={String(v ?? "")} onChange={(e) => set((e.target as HTMLSelectElement).value)}>{!f.required && <option value="" />}{(f.options ?? []).map((o) => <option value={o}>{o}</option>)}</select>
                       : f.type === "boolean" ? <input id={id} type="checkbox" class="nb-switch" autoFocus={i === 0} checked={v === true} onChange={(e) => set((e.target as HTMLInputElement).checked)} />
-                      : <input id={id} class="nb-input" autoFocus={i === 0} type={f.type === "string" ? "text" : "number"} value={v === undefined ? "" : String(v)} onInput={(e) => set((e.target as HTMLInputElement).value)} />}
+                      : <input id={id} class="nb-input" autoFocus={i === 0} type={f.secret ? "password" : f.type === "string" ? "text" : "number"} autoComplete={f.secret ? "new-password" : undefined} data-nebula-redact={f.secret ? "" : undefined} value={v === undefined ? "" : String(v)} onInput={(e) => set((e.target as HTMLInputElement).value)} />}
                     {f.description && <span class="nb-hint">{f.description}</span>}
                   </div>
                 );
@@ -164,6 +167,16 @@ export function CommandPalette(p: {
     </div>
   );
 }
+
+function dropSecrets(fields: CommandField[], vals: Record<string, unknown>): Record<string, unknown> {
+  const out = { ...vals };
+  for (const f of fields) if (f.secret) delete out[f.name];
+  return out;
+}
+
+// Same idea as the redaction rule of the page context (shell/automation/context.ts SECRET_NAME).
+const SECRET_NAME = /token|secret|key|passw|credential|bearer|connection.?string|dsn/i;
+const isSecretProp = (name: string, d: Record<string, unknown>) => d.format === "password" || d.writeOnly === true || SECRET_NAME.test(name);
 
 function coerce(fields: CommandField[], vals: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
@@ -183,7 +196,7 @@ export function fieldsFromSchema(schema: Record<string, unknown> | undefined): C
   for (const [name, d] of Object.entries(props)) {
     const t = d.type;
     if (Array.isArray(d.enum)) out.push({ name, type: "enum", options: (d.enum as unknown[]).map(String), required: req.has(name), description: d.description as string | undefined });
-    else if (t === "string" || t === "number" || t === "integer" || t === "boolean") out.push({ name, type: t, required: req.has(name), description: d.description as string | undefined });
+    else if (t === "string" || t === "number" || t === "integer" || t === "boolean") out.push({ name, type: t, ...(t === "string" && isSecretProp(name, d) ? { secret: true } : {}), required: req.has(name), description: d.description as string | undefined });
     else if (req.has(name)) return undefined; // a required structured input cannot be asked for here
   }
   return out.length ? out : undefined;

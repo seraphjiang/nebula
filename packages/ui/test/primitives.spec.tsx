@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { useState } from "preact/hooks";
 import { Button, Input, Select, Dialog, Tabs, Badge, Card, Tooltip, ToastProvider, useToast, DataTable, Panel, windowRange } from "../src/index.js";
-import { CommandPalette } from "../src/palette.js";
+import { CommandPalette, fieldsFromSchema } from "../src/palette.js";
 import { mountShadow, click, key, type, fire, act } from "./harness.js";
 
 test("Button: variants, disabled blocks click", async () => {
@@ -164,5 +164,29 @@ test("Panel: loading, error, empty and content states", async () => {
   assert.equal(ps[1].querySelector('[role="alert"]')!.textContent, "boom");
   assert.equal(ps[2].textContent!.includes("No data"), true);
   assert.ok(ps[3].querySelector("#chart"));
+  m.unmount();
+});
+
+test("R27-03 palette forms: secret-like string properties become masked, redacted, non-autofilled inputs and are dropped after the run", async () => {
+  const f = fieldsFromSchema({ type: "object", properties: {
+    plain: { type: "string" }, pw: { type: "string", format: "password" }, wo: { type: "string", writeOnly: true }, apiToken: { type: "string" }, n: { type: "integer" },
+  } })!;
+  assert.deepEqual(f.map((x) => [x.name, !!x.secret]), [["plain", false], ["pw", true], ["wo", true], ["apiToken", true], ["n", false]]);
+  const ran: unknown[] = [];
+  const m = await mountShadow(<CommandPalette open commands={[{ id: "c", label: "Cmd", fields: f, run: (i) => { ran.push(i); } }]} onClose={() => {}} />);
+  await key(m.q('[role="combobox"]'), "Enter");
+  const input = (n: string) => m.q<HTMLInputElement>(`input[id$="-f-${n}"]`);
+  assert.equal(input("plain").type, "text");
+  assert.equal(input("plain").hasAttribute("data-nebula-redact"), false);
+  for (const n of ["pw", "wo", "apiToken"]) {
+    assert.equal(input(n).type, "password", n);
+    assert.equal(input(n).getAttribute("autocomplete"), "new-password", n);
+    assert.ok(input(n).hasAttribute("data-nebula-redact"), n);
+  }
+  await type(input("pw"), "hunter2");
+  await fire(m.q("form"), "submit");
+  await act(() => new Promise<void>((r) => setTimeout(r, 20)));
+  assert.equal((ran[0] as { pw: string }).pw, "hunter2", "the command still receives the value");
+  assert.equal(input("pw").value, "", "the secret does not stay in the field state");
   m.unmount();
 });
