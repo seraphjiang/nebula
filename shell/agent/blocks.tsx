@@ -2,6 +2,7 @@
 // first; invalid props or unknown components fall back to a JSON view. Everything renders as Preact text nodes (no HTML
 // injection, no dangerouslySetInnerHTML), links only http(s). Extension components mount inside their own shadow root.
 import type { ComponentChildren } from "preact";
+import { maskSecrets } from "../automation/mask";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Badge, Button, Card, ToolCallCard, type BlockRenderers } from "@nebula/ui";
 import type { HostRegistry } from "../../packages/sdk/src/host";
@@ -99,7 +100,7 @@ export function FrontendActionBlock(p: { props: unknown; actions: ActionHost }) 
     <div class="nb-approval" role="group" aria-label={`Proposed action: ${spec.title}`} data-frontend-action={phase} data-action-id={spec.id}>
       <div><strong>The agent wants to:</strong> {spec.title} <code>{spec.id}</code></div>
       {typeof pr.reason === "string" && pr.reason && <div class="nb-hint">{pr.reason.slice(0, 500)}</div>}
-      <pre aria-label="Input">{JSON.stringify(pr.input ?? {}, null, 2)}</pre>
+      <pre aria-label="Input">{JSON.stringify(maskSecrets(pr.input ?? {}), null, 2)}</pre>
       {phase === "pending" && <div style="display:flex;gap:8px">
         <Button size="sm" onClick={() => run(spec)}>Run</Button>
         <Button size="sm" variant="outline" onClick={() => setPhase("dismissed")}>Dismiss</Button></div>}

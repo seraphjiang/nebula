@@ -2,7 +2,7 @@
 // type's configSchema and credentialSchema (GET /v1/datasource-types). Every change goes through the command registry
 // (datasource.create, .update, .setDefault, .test, .delete), so a click and a scripted call take the same path.
 // Secret fields are write-only: they sit in a data-nebula-redact container, are never prefilled and never leave the form.
-import { useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useState } from "preact/hooks";
 import { Badge, Button, Dialog, EmptyState, Input, PageHeader, Select, Switch, Table, ToastProvider, useToast } from "@nebula/ui";
 import { describeError, type Api } from "./api";
 import { Alert, Confirm, Loading, useAsync } from "./kit";
@@ -44,17 +44,27 @@ function FieldInput(p: { f: Field; value: string | boolean; required: boolean; e
     autocomplete={p.secret ? "new-password" : "off"} placeholder={p.placeholder} value={String(p.value)} onInput={(e) => p.onChange((e.target as HTMLInputElement).value)} />;
 }
 
-function DatasourceDialog(p: { types: DsType[]; edit?: Ds; onClose(): void; onDone(msg: string): void }) {
+export interface Prefill { type: string; name: string; config: Record<string, unknown>; default: boolean }
+/** ?add=<type>&name=..&config=<json> opens the add form filled in (what datasource.create with secretsFromUser does). Never carries credentials. */
+export function prefillFromQuery(search: string): Prefill | null {
+  const q = new URLSearchParams(search), type = q.get("add");
+  if (!type) return null;
+  let config: Record<string, unknown> = {};
+  try { const c = JSON.parse(q.get("config") ?? "{}"); if (c && typeof c === "object" && !Array.isArray(c)) config = c; } catch { /* ignore a broken value */ }
+  return { type, name: (q.get("name") ?? "").slice(0, 200), config, default: q.get("default") === "1" };
+}
+
+function DatasourceDialog(p: { types: DsType[]; edit?: Ds; prefill?: Prefill; onClose(): void; onDone(msg: string): void }) {
   const editing = !!p.edit;
-  const [typeId, setTypeId] = useState(p.edit?.type ?? p.types[0]?.id ?? "");
+  const [typeId, setTypeId] = useState(p.edit?.type ?? (p.prefill && p.types.some((t) => t.id === p.prefill!.type) ? p.prefill.type : p.types[0]?.id) ?? "");
   const type = p.types.find((t) => t.id === typeId);
   const cfgFields = useMemo(() => fieldsOf(type?.configSchema), [type]);
   const credFields = useMemo(() => fieldsOf(type?.credentialSchema, { basic: 99 }), [type]);
-  const [name, setName] = useState(p.edit?.name ?? "");
-  const [cfg, setCfg] = useState<Values>(() => initialValues(fieldsOf(p.types.find((t) => t.id === typeId)?.configSchema), p.edit?.config));
+  const [name, setName] = useState(p.edit?.name ?? p.prefill?.name ?? "");
+  const [cfg, setCfg] = useState<Values>(() => initialValues(fieldsOf(p.types.find((t) => t.id === typeId)?.configSchema), p.edit?.config ?? p.prefill?.config));
   const [cred, setCred] = useState<Values>({});
   const [remove, setRemove] = useState<Record<string, boolean>>({});
-  const [makeDefault, setMakeDefault] = useState(false);
+  const [makeDefault, setMakeDefault] = useState(p.prefill?.default === true);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string>();
@@ -142,7 +152,10 @@ function Datasources(p: { api: Api }) {
     }
     return out;
   }, []);
-  const [dlg, setDlg] = useState<{ kind: "add" } | { kind: "edit" | "delete"; ds: Ds } | null>(null);
+  const [pre, setPre] = useState(() => prefillFromQuery(location.search));
+  const prefill = pre;
+  const [dlg, setDlg] = useState<{ kind: "add" } | { kind: "edit" | "delete"; ds: Ds } | null>(prefill ? { kind: "add" } : null);
+  useEffect(() => { if (!dlg) setPre(null); }, [dlg]); // the prefill is for the first open only
   const [testing, setTesting] = useState<string>();
   const [results, setResults] = useState<Record<string, { ok: boolean; message: string }>>({});
   const [delErr, setDelErr] = useState<string>();
@@ -200,7 +213,7 @@ function Datasources(p: { api: Api }) {
           </tbody>
         </Table></div>
       )}
-      {dlg?.kind === "add" && types.data && <DatasourceDialog types={types.data} onClose={() => setDlg(null)} onDone={(m) => { setDlg(null); toast({ title: m, variant: "success" }); reload(); }} />}
+      {dlg?.kind === "add" && types.data && <DatasourceDialog types={types.data} prefill={prefill ?? undefined} onClose={() => setDlg(null)} onDone={(m) => { setDlg(null); toast({ title: m, variant: "success" }); reload(); }} />}
       {dlg?.kind === "edit" && types.data && <DatasourceDialog types={types.data} edit={dlg.ds} onClose={() => setDlg(null)} onDone={(m) => { setDlg(null); toast({ title: m, variant: "success" }); setResults((x) => { const { [dlg.ds.id]: _, ...rest } = x; return rest; }); reload(); }} />}
       {dlg?.kind === "delete" && (
         <Dialog open onClose={() => setDlg(null)} title={`Delete ${dlg.ds.name}?`}

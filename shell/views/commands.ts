@@ -17,7 +17,15 @@ interface DsType { id: string; label: string; source?: string; configSchema: unk
 const dsBrief = (x: Ds) => ({ id: x.id, name: x.name, type: x.type, default: x.default === true, config: x.config ?? {}, queryLanguages: x.queryLanguages ?? [] });
 const typeBrief = (t: DsType) => ({ id: t.id, label: t.label, source: t.source ?? "builtin", configSchema: t.configSchema, credentialSchema: t.credentialSchema, queryLanguages: t.queryLanguages ?? [], testConnection: t.testConnection === true, datasourceCount: t.datasourceCount ?? 0, defaultDatasourceId: t.defaultDatasourceId });
 
+/** Credentials must never travel through a scripted command: its input lands in an agent transcript, tool-call logs and approval diffs. */
+function refuseLiteralSecrets(secrets: unknown): void {
+  if (secrets && typeof secrets === "object" && Object.values(secrets as Record<string, unknown>).some((v) => v !== null)) {
+    throw new Error("secrets_not_allowed: credentials cannot be passed by a script or agent (they would end up in the transcript). Use secretsFromUser:true so a person types them into the redacted form, or remove one with {field: null}.");
+  }
+}
+
 export interface ViewCommandDeps {
+  navigate(path: string): void;
   hasSession(): boolean;
   signOut(): Promise<void>;
   selectDatasource(id: string): void;
@@ -66,12 +74,25 @@ export function registerViewCommands(c: Commands, api: Api, d: Partial<ViewComma
       run: async (_i, cx) => ({ items: (await A(cx).get<{ items: DsType[] }>("/v1/datasource-types")).items.map(typeBrief) }) }),
     r({ id: "datasource.get", description: "Read one data source (name, type, config, default flag). Secrets are never returned.", input: obj({ id }, ["id"]),
       run: async (i, cx) => dsBrief(await A(cx).get<Ds>(`/v1/datasources/${encodeURIComponent(i.id as string)}`)) }),
-    r({ id: "datasource.create", description: "Create a data source of a type from GET datasource.types. config follows the type's configSchema; secrets (write-only) follow its credentialSchema. A workspace can have many per type; the first one is the default.", scope: "admin",
-      input: obj({ name: { type: "string", minLength: 1, maxLength: 200 }, type: { type: "string", minLength: 1, maxLength: 100 }, config: { type: "object" }, secrets: { type: "object" }, default: { type: "boolean" } }, ["name", "type"]),
-      run: async (i, cx) => dsBrief(await A(cx).request<Ds>("POST", "/v1/datasources", { body: { name: i.name, type: i.type, config: i.config ?? {}, ...(i.secrets ? { secrets: i.secrets } : {}), ...(i.default ? { default: true } : {}) } })) }),
-    r({ id: "datasource.update", description: "Change a data source: name, config (replaces the whole config), secrets (merged: a string sets, null removes) or default.", scope: "admin",
-      input: obj({ id, name: { type: "string", minLength: 1, maxLength: 200 }, config: { type: "object" }, secrets: { type: "object" }, default: { type: "boolean" } }, ["id"]),
+    r({ id: "datasource.create", description: "Create a data source of a type from datasource.types. config follows the type's configSchema. Credentials are never accepted from scripts or agents (they would enter the transcript): pass secretsFromUser:true and a person types them into the redacted form that opens. A workspace can have many per type; the first one is the default.", scope: "admin",
+      input: obj({ name: { type: "string", minLength: 1, maxLength: 200 }, type: { type: "string", minLength: 1, maxLength: 100 }, config: { type: "object" },
+        secrets: { type: "object", description: "Write-only credentials. Accepted only from the on-screen form (a click), never from automation." }, secretsFromUser: { type: "boolean", description: "Automation: open the add form prefilled so a person enters the credentials." }, default: { type: "boolean" } }, ["name", "type"]),
       run: async (i, cx) => {
+        if (cx.source === "automation") {
+          refuseLiteralSecrets(i.secrets);
+          if (i.secretsFromUser === true) {
+            const q = new URLSearchParams({ add: i.type as string, name: i.name as string, config: JSON.stringify(i.config ?? {}) });
+            if (i.default) q.set("default", "1");
+            d.navigate?.("/admin/datasources?" + q);
+            return { status: "awaiting_user", message: "The add form is open with the name and settings filled in. A person must type the credentials and press the button." };
+          }
+        }
+        return dsBrief(await A(cx).request<Ds>("POST", "/v1/datasources", { body: { name: i.name, type: i.type, config: i.config ?? {}, ...(i.secrets ? { secrets: i.secrets } : {}), ...(i.default ? { default: true } : {}) } }));
+      } }),
+    r({ id: "datasource.update", description: "Change a data source: name, config (replaces the whole config) or default. A script or agent may remove a stored secret (secrets: {field: null}) but cannot set one: credentials are typed into the redacted edit form by a person.", scope: "admin",
+      input: obj({ id, name: { type: "string", minLength: 1, maxLength: 200 }, config: { type: "object" }, secrets: { type: "object", description: "Write-only. From automation only {field: null} (remove) is accepted." }, default: { type: "boolean" } }, ["id"]),
+      run: async (i, cx) => {
+        if (cx.source === "automation") refuseLiteralSecrets(i.secrets);
         const { id: ident, ...body } = i;
         return dsBrief(await A(cx).request<Ds>("PATCH", `/v1/datasources/${encodeURIComponent(ident as string)}`, { body }));
       } }),

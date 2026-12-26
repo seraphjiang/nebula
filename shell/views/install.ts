@@ -44,7 +44,7 @@ export async function installViews(d: ViewDeps): Promise<InstalledViews> {
   const hasSession = () => readCookie(document.cookie, CSRF_COOKIE) !== "";
   const { registerViewCommands } = await import("./commands"); // shared with the lazy screens, not part of first paint
   registerViewCommands(getCommands(), api, {
-    hasSession, selectDatasource: d.selectDatasource, selectedDatasource: d.selectedDatasource,
+    hasSession, navigate: d.navigate, selectDatasource: d.selectDatasource, selectedDatasource: d.selectedDatasource,
     async signOut() { try { await api.request("POST", "/auth/logout"); } catch { /* already gone */ } location.reload(); },
   });
   // The boot payload carries the roles and effective scopes (a custom role may carry the admin scope): no extra request.

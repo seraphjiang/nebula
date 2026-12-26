@@ -1,8 +1,9 @@
 // Approval card: what the agent wants to run, the dryRun preview as a reviewable diff, and approve / session / deny.
 import { Badge, Button, Icon } from "@nebula/ui";
+import { maskSecrets } from "../automation/mask";
 import { toDiffView } from "./diff";
 
-const pretty = (v: unknown) => { try { return JSON.stringify(v, null, 2) ?? ""; } catch { return String(v); } };
+const pretty = (v: unknown) => { try { return JSON.stringify(maskSecrets(v), null, 2) ?? ""; } catch { return String(v); } };
 
 export function ApprovalCard(p: {
   approvalId: string; action: string; input?: unknown; diff?: unknown;

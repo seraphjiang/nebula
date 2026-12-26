@@ -1,0 +1,138 @@
+// M8.5: datasource management in the shell (list, add, test, edit, default, delete), driven through commands and through the UI.
+// Runs against a fake OpenSearch started by the test (tests/harness/fakedata.mjs), so it always runs. The Explorer spec adds the
+// suite against the live dev stack (docs/DEVDATA.md, NEBULA_DEVDATA=1).
+import { test, expect } from "../harness/fixtures.mjs";
+import { startServer } from "../harness/server.mjs";
+import { describe, runCommand, runWithPerson, openOn } from "../harness/agent.mjs";
+import { startFakeOpenSearch, ALLOW_LOOPBACK } from "../harness/fakedata.mjs";
+
+test.use({ allowedErrors: { any: [/\b40[034]\b/, /\b42[02]\b/, /\b50[234]\b/] } });
+const ready = async (page) => { await page.waitForSelector("html[data-ready]"); await page.locator(".nb-route-loading").waitFor({ state: "detached" }); };
+
+test.describe("datasource management (fake OpenSearch)", () => {
+  let srv, fake;
+  test.beforeAll(async () => { fake = await startFakeOpenSearch(); srv = await startServer({ env: ALLOW_LOOPBACK }); });
+  test.afterAll(async () => { await srv?.stop(); await fake?.stop(); });
+
+  test("types come from the server; create, test, update, set default, delete, all as commands; scripts cannot pass secrets", async ({ browser }) => {
+    const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/admin/datasources");
+    await ready(page);
+    const types = await runCommand(page, "datasource.types");
+    expect(types.ok).toBe(true);
+    expect(types.result.items.map((t) => t.id)).toEqual(expect.arrayContaining(["opensearch", "prometheus", "clickhouse"]));
+    const os = types.result.items.find((t) => t.id === "opensearch");
+    expect(os.queryLanguages).toEqual(["ppl", "sql"]);
+    expect(os.configSchema.properties.baseUrl).toBeTruthy();
+
+    // R7-01: a script may not pass credentials (they would land in the model's transcript)
+    const refused = await runCommand(page, "datasource.create", { name: "nope", type: "opensearch", config: { baseUrl: fake.url }, secrets: { password: "s3cret-pw" } });
+    expect(refused.ok).toBe(false);
+    expect(refused.message).toContain("secrets_not_allowed");
+    expect(refused.message).not.toContain("s3cret-pw");
+    expect((await runCommand(page, "datasource.list")).result.items.map((x) => x.name)).not.toContain("nope");
+
+    const a = await runCommand(page, "datasource.create", { name: "fake-a", type: "opensearch", config: { baseUrl: fake.url } });
+    expect(a.ok, JSON.stringify(a)).toBe(true);
+    expect(a.result.default).toBe(true);
+    const b = await runCommand(page, "datasource.create", { name: "fake-b", type: "opensearch", config: { baseUrl: fake.url } });
+    expect(b.result.default).toBe(false);
+
+    expect((await runCommand(page, "datasource.test", { id: a.result.id })).result.ok).toBe(true);
+    expect((await runCommand(page, "datasource.setDefault", { id: b.result.id })).result.default).toBe(true);
+    const list = await runCommand(page, "datasource.list");
+    expect(list.result.items.filter((x) => x.type === "opensearch").map((x) => [x.name, x.default])).toEqual(expect.arrayContaining([["fake-a", false], ["fake-b", true]]));
+    expect((await runCommand(page, "datasource.update", { id: a.result.id, name: "fake-a2" })).result.name).toBe("fake-a2");
+    expect((await runCommand(page, "datasource.update", { id: a.result.id, secrets: { password: "x" } })).ok).toBe(false);
+    expect((await runCommand(page, "datasource.update", { id: a.result.id, config: { baseUrl: "not a url" } })).ok).toBe(false); // validated like a create
+    expect((await runWithPerson(page, "datasource.delete", { id: b.result.id })).ok).toBe(true); // deleting the default promotes the other
+    expect((await runCommand(page, "datasource.get", { id: a.result.id })).result.default).toBe(true);
+    expect((await runWithPerson(page, "datasource.delete", { id: a.result.id })).ok).toBe(true);
+    await context.close();
+  });
+
+  test("a script asks a person for the credentials: the form opens prefilled and the person types the secret", async ({ browser }) => {
+    const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/");
+    const r = await runCommand(page, "datasource.create", { name: "needs-pw", type: "opensearch", config: { baseUrl: fake.url }, secretsFromUser: true });
+    expect(r.result.status).toBe("awaiting_user");
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await expect(page.getByTestId("ds-name")).toHaveValue("needs-pw");
+    await expect(page.getByTestId("dsf-baseUrl")).toHaveValue(fake.url);
+    await expect(page.getByTestId("dsc-password")).toHaveValue("");
+    await page.getByTestId("dsc-password").fill("typed-by-person");
+    expect(JSON.stringify(await describe(page))).not.toContain("typed-by-person");
+    await page.getByTestId("dialog-confirm").click();
+    await expect(page.getByTestId("ds-row-needs-pw")).toBeVisible();
+    const id = (await runCommand(page, "datasource.list")).result.items.find((x) => x.name === "needs-pw").id;
+    await runWithPerson(page, "datasource.delete", { id });
+    await context.close();
+  });
+
+  test("the screen: add with a credential, secrets never reach the page context, test, second datasource, default, edit, delete", async ({ browser }) => {
+    const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/admin/datasources");
+    await ready(page);
+    await expect(page.getByText("No data sources yet")).toBeVisible();
+    await page.getByTestId("ds-add").click();
+    await page.getByTestId("ds-type").selectOption("opensearch");
+    await page.getByTestId("ds-name").fill("ui-one");
+    await page.getByTestId("dsf-baseUrl").fill(fake.url);
+    await page.getByTestId("dsc-password").fill("TOPSECRET-123");
+    const ctx = await describe(page);
+    expect(JSON.stringify(ctx)).not.toContain("TOPSECRET-123");
+    expect(ctx.visible.controls.find((c) => c.testid === "dsc-password")).toMatchObject({ redacted: true });
+    expect(ctx.visible.controls.find((c) => c.testid === "dsc-password").value).toBeUndefined();
+    expect(await page.evaluate(() => document.getElementById("nebula-context").textContent)).not.toContain("TOPSECRET-123");
+    await page.getByTestId("dialog-confirm").click();
+    await expect(page.getByTestId("ds-row-ui-one")).toContainText("Default");
+    await page.getByTestId("ds-test-ui-one").click();
+    await expect(page.getByTestId("ds-test-result-ui-one")).toContainText("OK");
+    await page.getByTestId("ds-add").click();
+    await page.getByTestId("ds-type").selectOption("opensearch");
+    await page.getByTestId("ds-name").fill("ui-two");
+    await page.getByTestId("dsf-baseUrl").fill(fake.url);
+    await page.getByTestId("dialog-confirm").click();
+    await expect(page.getByTestId("ds-row-ui-two")).toBeVisible();
+    await page.getByTestId("ds-default-ui-two").click();
+    await expect(page.getByTestId("ds-row-ui-two")).toContainText("Default");
+    await expect(page.getByTestId("ds-row-ui-one")).not.toContainText("Default");
+    await page.getByTestId("ds-edit-ui-one").click();
+    await expect(page.getByTestId("dsc-password")).toHaveValue("");
+    await page.getByTestId("ds-name").fill("ui-one-renamed");
+    await page.getByTestId("dialog-confirm").click();
+    await expect(page.getByTestId("ds-row-ui-one-renamed")).toBeVisible();
+    expect((await runCommand(page, "datasource.list")).result.items.map((x) => x.name)).toEqual(expect.arrayContaining(["ui-one-renamed", "ui-two"]));
+    await page.getByTestId("ds-delete-ui-two").click();
+    await page.getByTestId("dialog-confirm").click();
+    await expect(page.getByTestId("ds-row-ui-two")).toHaveCount(0);
+    await expect(page.getByTestId("ds-row-ui-one-renamed")).toContainText("Default");
+    await page.getByTestId("ds-delete-ui-one-renamed").click();
+    await page.getByTestId("dialog-confirm").click();
+    await expect(page.getByText("No data sources yet")).toBeVisible();
+    await context.close();
+  });
+
+  test("a failing connection and a server-side validation error are shown, not swallowed", async ({ browser }) => {
+    const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/admin/datasources");
+    await ready(page);
+    const dead = await runCommand(page, "datasource.create", { name: "dead", type: "opensearch", config: { baseUrl: "http://127.0.0.1:9" } });
+    await page.reload(); await ready(page);
+    await page.getByTestId("ds-test-dead").click();
+    await expect(page.getByTestId("ds-test-result-dead")).toContainText("Failed");
+    await page.getByTestId("ds-add").click();
+    await page.getByTestId("ds-type").selectOption("opensearch");
+    await page.getByTestId("ds-name").fill("badurl");
+    await page.getByTestId("dsf-baseUrl").fill("ftp://nope");
+    await page.getByTestId("dialog-confirm").click();
+    await expect(page.getByRole("dialog")).toContainText("format");
+    await page.getByTestId("dialog-cancel").click();
+    await runWithPerson(page, "datasource.delete", { id: dead.result.id });
+    await context.close();
+  });
+
+  test("viewers do not get the admin screen or the write commands", async ({ browser }) => {
+    const { page, context } = await openOn(browser, srv.url, "viewer", "acme", "/admin/datasources");
+    await ready(page);
+    await expect(page.getByText("This page is for administrators.")).toBeVisible();
+    expect((await runCommand(page, "datasource.update", { id: "x", name: "y" })).ok).toBe(false);
+    await context.close();
+  });
+});

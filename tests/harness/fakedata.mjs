@@ -1,0 +1,87 @@
+// A tiny fake OpenSearch for UI tests that must always run (no Docker): GET / (test connection) and the PPL and SQL endpoints,
+// over a deterministic set of log documents. It understands only what the tests send: `source=<index>`, `where f = 'v'`, `head N`,
+// `stats count() by span(@timestamp, 5m|1h|...)`, `stats count() by <field>`, `sort`, `fields`, and a couple of SQL shapes.
+// Loopback only; the nebula server under test needs NEBULA_CONNECTORS_ALLOWED_RANGES=127.0.0.1/32 to reach it (operator policy).
+import { createServer } from "node:http";
+
+const SERVICES = ["frontend", "checkout", "payment", "inventory", "auth"];
+const LEVELS = ["INFO", "INFO", "INFO", "WARN", "ERROR", "DEBUG"];
+
+/** 60 docs, one every 2 minutes ending at `end`; every ERROR carries a trace_id, other rows sometimes. */
+export function makeDocs(end = Date.now(), n = 60) {
+  const docs = [];
+  for (let i = 0; i < n; i++) {
+    const level = LEVELS[i % LEVELS.length], service = SERVICES[i % SERVICES.length];
+    const t = new Date(end - (n - i) * 120000);
+    docs.push({
+      "@timestamp": t.toISOString().replace("T", " ").replace("Z", ""), service, severity_text: level, severity_number: { DEBUG: 5, INFO: 9, WARN: 13, ERROR: 17 }[level],
+      body: `${service} handled request ${1000 + i} ${level === "ERROR" ? "failed with status 500" : "ok"}`,
+      trace_id: level === "ERROR" || i % 3 === 0 ? (0xabc000 + i).toString(16).padStart(32, "0") : null, span_id: (0x1000 + i).toString(16).padStart(16, "0"),
+      host: `${service}-${i % 3 + 1}`, attributes: { http_route: "/" + service, http_status: level === "ERROR" ? 500 : 200 },
+    });
+  }
+  return docs;
+}
+const COLS = [["@timestamp", "timestamp"], ["service", "keyword"], ["severity_text", "keyword"], ["severity_number", "integer"], ["body", "text"], ["trace_id", "keyword"], ["span_id", "keyword"], ["host", "keyword"], ["attributes", "struct"]];
+const asResult = (cols, rows) => ({ schema: cols.map(([name, type]) => ({ name, type })), datarows: rows, total: rows.length, size: rows.length });
+const SPAN_MS = { s: 1000, m: 60000, h: 3600000, d: 86400000 };
+const iso = (ms) => new Date(ms).toISOString().replace("T", " ").replace("Z", "");
+
+function runPPL(text, docs) {
+  const cmds = text.split("|").map((s) => s.trim());
+  if (!/^source\s*=/.test(cmds[0])) throw new Error("fake: PPL must start with source=");
+  let rows = docs;
+  for (const c of cmds.slice(1)) {
+    let m;
+    if ((m = /^where\s+`?([\w@.]+)`?\s*=\s*'([^']*)'$/i.exec(c))) rows = rows.filter((d) => String(d[m[1]]) === m[2]);
+    else if ((m = /^where\s+@timestamp\b/i.exec(c))) continue; // the server's time filter: the fake serves its whole window
+    else if ((m = /^head\s+(\d+)$/i.exec(c))) rows = rows.slice(0, Number(m[1]));
+    else if ((m = /^stats\s+count\(\)\s+by\s+span\(@timestamp,\s*(\d+)([smhd])\)$/i.exec(c))) {
+      const ms = Number(m[1]) * SPAN_MS[m[2]], by = new Map();
+      for (const d of rows) { const k = Math.floor(Date.parse(d["@timestamp"].replace(" ", "T") + "Z") / ms) * ms; by.set(k, (by.get(k) ?? 0) + 1); }
+      const keys = [...by.keys()].sort((a, b) => a - b);
+      return asResult([["count()", "integer"], [`span(@timestamp,${m[1]}${m[2]})`, "timestamp"]], keys.map((k) => [by.get(k), iso(k)]));
+    } else if ((m = /^stats\s+count\(\)\s+by\s+`?([\w.]+)`?$/i.exec(c))) {
+      const by = new Map();
+      for (const d of rows) by.set(String(d[m[1]]), (by.get(String(d[m[1]])) ?? 0) + 1);
+      return asResult([["count()", "integer"], [m[1], "keyword"]], [...by].map(([k, v]) => [v, k]));
+    } else if (/^sort\b/i.test(c) || /^fields\b/i.test(c)) { /* order and projection are not needed by the tests */ }
+    else throw new Error("fake: unsupported PPL command: " + c);
+  }
+  return asResult(COLS, rows.map((d) => COLS.map(([k]) => d[k] ?? null)));
+}
+function runSQL(text, docs) {
+  let m;
+  if ((m = /select\s+(\w+)\s*,\s*count\(\*\)\s+(?:as\s+)?(\w+)\s+from\s+\S+\s+group\s+by\s+\1/i.exec(text))) {
+    const by = new Map();
+    for (const d of docs) by.set(String(d[m[1]]), (by.get(String(d[m[1]])) ?? 0) + 1);
+    return asResult([[m[1], "keyword"], [m[2], "integer"]], [...by]);
+  }
+  if (/^select\s+\*\s+from\s+\S+/i.test(text)) { const l = /limit\s+(\d+)/i.exec(text); return asResult(COLS, docs.slice(0, l ? Number(l[1]) : docs.length).map((d) => COLS.map(([k]) => d[k] ?? null))); }
+  throw new Error("fake: unsupported SQL: " + text);
+}
+
+/** Start the fake. Returns { url, requests, docs, stop }. `requests` records { method, path, body } for assertions. */
+export async function startFakeOpenSearch({ docs = makeDocs() } = {}) {
+  const requests = [];
+  const srv = createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", () => {
+      const send = (code, j) => { res.writeHead(code, { "Content-Type": "application/json" }); res.end(JSON.stringify(j)); };
+      const url = req.url.split("?")[0];
+      let b = {};
+      try { b = body ? JSON.parse(body) : {}; } catch { /* not json */ }
+      requests.push({ method: req.method, path: url, body: b });
+      try {
+        if (req.method === "GET" && url === "/") return send(200, { name: "fake", version: { number: "2.17.0", distribution: "opensearch" } });
+        if (req.method === "POST" && url === "/_plugins/_ppl") return send(200, runPPL(String(b.query), docs));
+        if (req.method === "POST" && url === "/_plugins/_sql") return send(200, runSQL(String(b.query), docs));
+        return send(404, { error: "fake: no route " + req.method + " " + url });
+      } catch (e) { return send(400, { error: { reason: String(e.message) }, status: 400 }); }
+    });
+  });
+  await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+  return { url: `http://127.0.0.1:${srv.address().port}`, requests, docs, stop: () => new Promise((r) => srv.close(r)) };
+}
+export const ALLOW_LOOPBACK = { NEBULA_CONNECTORS_ALLOWED_RANGES: "127.0.0.1/32" };
