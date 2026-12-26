@@ -180,10 +180,10 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 
 ## M2g Agent sidebar and agent extension points (user request 2026-12-26)
 - [x] M2g.1 Right sidebar is the agent sidebar: open/close, resize, maximize/restore (commands `agent.panel.open|close|maximize|restore`), state persisted, builds on M2f panes and the existing agent panel (M2b)
-- [ ] M2g.2 Core agent experience in core: conversation, streaming, tool-call and approval cards, history, context chips (current page via `page.describe()`, selected datasource), cost/usage display, stop/retry
-- [ ] M2g.3 Extension interfaces (public, versioned, in @nebula/sdk): `agent.registerTool`, `registerContextProvider`, `registerRenderer` (result/frame renderers e.g. chart, trace), `registerAction`/slash commands, `registerSidePanelView`; manifest `contributes.agent.*`; sandboxed in shadow roots, scope-checked, audited
-- [ ] M2g.4 Reference use: Explorer/Metrics/Trace extensions contribute tools and renderers (query tool per language, chart renderer); sample extension shows each extension point
-- [ ] M2g.5 Tests: maximize/restore e2e, extension-contributed tool runs end to end with a scripted model, isolation (an extension cannot read other extensions' context), docs/AGENT-EXPERIENCE.md
+- [x] M2g.2 Core agent experience in core: conversation, streaming, tool-call and approval cards, history, context chips (current page via `page.describe()`, selected datasource), cost/usage display, stop/retry
+- [x] M2g.3 Extension interfaces (public, versioned, in @nebula/sdk): `agent.registerTool`, `registerContextProvider`, `registerRenderer` (result/frame renderers e.g. chart, trace), `registerAction`/slash commands, `registerSidePanelView`; manifest `contributes.agent.*`; sandboxed in shadow roots, scope-checked, audited
+- [x] M2g.4 Reference use: Explorer/Metrics/Trace extensions contribute tools and renderers (query tool per language, chart renderer); sample extension shows each extension point
+- [x] M2g.5 Tests: maximize/restore e2e, extension-contributed tool runs end to end with a scripted model, isolation (an extension cannot read other extensions' context), docs/AGENT-EXPERIENCE.md
 
 ## X11 Reference review (user request 2026-12-26)
 - [x] X11.1 docs/REFERENCES.md: feature matrix vs OpenSearch Dashboards, extension/sandbox model vs VS Code, plugin and extension-point model vs Grafana (+ Backstage, Kibana, Perses, Jaeger UI, Superset); what we adopt, skip, and why; gap list
