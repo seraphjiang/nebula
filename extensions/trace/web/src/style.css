@@ -44,7 +44,7 @@
 .wf-tick, .wf-dur { fill: var(--nb-muted-fg); font-variant-numeric: tabular-nums; }
 .wf-label { fill: var(--nb-fg); }
 .wf-svc { fill: var(--nb-muted-fg); font-weight: 600; }
-.wf-errmark { fill: var(--nb-danger); }
+.wf-errmark { fill: var(--nb-danger-solid); }
 .wf-twisty path { fill: var(--nb-muted-fg); }
 .wf-leaf { fill: var(--nb-border-strong); }
 .wf-bar { fill: var(--nb-info); }

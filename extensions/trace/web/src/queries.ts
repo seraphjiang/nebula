@@ -28,6 +28,8 @@ export interface Req {
   ranged: boolean;
 }
 const OS_TRACE_COLUMNS = { traceId: "trace_id", spanId: "span_id", parentSpanId: "parent_span_id", serviceName: "service", operation: "name", startTime: "@timestamp", durationMs: "duration_ms", status: "status_code", kind: "kind", attributes: "attributes" };
+// the dependency sample does not select the attributes column
+const { attributes: _omit, ...OS_SPAN_COLUMNS } = OS_TRACE_COLUMNS;
 const TIME_FIELD = "@timestamp";
 
 export function checkSource(b: Backend, s: string, what: string): string {
@@ -69,7 +71,7 @@ export function searchReq(b: Backend, src: Sources, filters: Filters): Req {
   if (b === "opensearch") {
     const c = pplConds(f);
     return { language: "ppl", timeField: TIME_FIELD, ranged: true, maxRows: f.limit, text: ppl([`source=${t}`, c.length ? `where ${c.join(" and ")}` : null,
-      "eval err = if(status_code = 'ERROR', 1, 0)", "stats count() as spans, sum(err) as errors, max(duration_ms) as durationMs, min(@timestamp) as startTime by trace_id",
+      "eval err = if(upper(status_code) = 'ERROR', 1, 0)", "stats count() as spans, sum(err) as errors, max(duration_ms) as durationMs, min(@timestamp) as startTime by trace_id",
       "rename trace_id as traceId", "sort - startTime", `head ${f.limit}`]) };
   }
   const conds = ["Timestamp >= {from:DateTime64(3)}", "Timestamp <= {to:DateTime64(3)}"], params: Record<string, Param> = {};
@@ -91,7 +93,7 @@ export function rootsReq(b: Backend, src: Sources, ids: string[]): Req | null {
   if (b !== "opensearch" || !good.length) return null;
   const t = checkSource(b, src.traces, "Trace source");
   const lits = good.slice(0, 200).map((id) => `trace_id = '${id}'`);
-  return { language: "ppl", timeField: TIME_FIELD, ranged: true, maxRows: good.length, text: ppl([`source=${t}`, `where parent_span_id = '' and (${lits.join(" or ")})`, "fields trace_id, service, name, duration_ms"]) };
+  return { language: "ppl", timeField: TIME_FIELD, ranged: true, maxRows: good.length, text: ppl([`source=${t}`, `where ${lits.join(" or ")}`, "where parent_span_id = ''", "fields trace_id, service, name, duration_ms"]) };
 }
 
 /** All spans of one trace as a trace-shaped frame. No time range: the id is enough. */
@@ -117,7 +119,7 @@ export function logsReq(b: Backend, src: Sources, id: string, spanId?: string, i
 /** Per service over the range: requests (server spans), errors, avg and percentiles of the duration in ms. */
 export function redReq(b: Backend, src: Sources): Req {
   const t = checkSource(b, src.traces, "Trace source");
-  if (b === "opensearch") return { language: "ppl", timeField: TIME_FIELD, ranged: true, maxRows: 100, text: ppl([`source=${t}`, "where kind = 'SERVER'", "eval err = if(status_code = 'ERROR', 1, 0)",
+  if (b === "opensearch") return { language: "ppl", timeField: TIME_FIELD, ranged: true, maxRows: 100, text: ppl([`source=${t}`, "where kind = 'SERVER'", "eval err = if(upper(status_code) = 'ERROR', 1, 0)",
     "stats count() as requests, sum(err) as errors, avg(duration_ms) as avgMs, percentile(duration_ms, 50) as p50, percentile(duration_ms, 95) as p95, percentile(duration_ms, 99) as p99 by service", "sort - requests"]) };
   return { language: "sql", ranged: true, maxRows: 100, text:
     `SELECT ServiceName AS service, count() AS requests, countIf(StatusCode = 'ERROR') AS errors, avg(Duration) / 1000000 AS avgMs, quantile(0.5)(Duration) / 1000000 AS p50, quantile(0.95)(Duration) / 1000000 AS p95, quantile(0.99)(Duration) / 1000000 AS p99 ` +
@@ -127,7 +129,7 @@ export function redReq(b: Backend, src: Sources): Req {
 /** The latest spans in the range, enough columns to see which service called which. */
 export function spansReq(b: Backend, src: Sources, limit = 5000): Req {
   const t = checkSource(b, src.traces, "Trace source"), n = Math.max(1, Math.min(10000, Math.floor(limit)));
-  if (b === "opensearch") return { language: "ppl", shape: "trace", traceColumns: OS_TRACE_COLUMNS, timeField: TIME_FIELD, ranged: true, maxRows: n, text: ppl([`source=${t}`, "sort - @timestamp", `head ${n}`, "fields trace_id, span_id, parent_span_id, service, name, @timestamp, duration_ms, status_code, kind"]) };
+  if (b === "opensearch") return { language: "ppl", shape: "trace", traceColumns: OS_SPAN_COLUMNS, timeField: TIME_FIELD, ranged: true, maxRows: n, text: ppl([`source=${t}`, "sort - @timestamp", `head ${n}`, "fields trace_id, span_id, parent_span_id, service, name, @timestamp, duration_ms, status_code, kind"]) };
   return { language: "sql", shape: "trace", ranged: true, maxRows: n, text:
     `SELECT TraceId AS traceId, SpanId AS spanId, ParentSpanId AS parentSpanId, ServiceName AS serviceName, SpanName AS operation, Timestamp AS startTime, Duration / 1000000 AS durationMs, StatusCode AS status, SpanKind AS kind ` +
     `FROM ${t} WHERE Timestamp >= {from:DateTime64(3)} AND Timestamp <= {to:DateTime64(3)} ORDER BY Timestamp DESC LIMIT ${n}` };

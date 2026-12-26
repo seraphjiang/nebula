@@ -66,7 +66,7 @@ export default defineExtension({
     ];
 
     let ctxD: { dispose(): void } | undefined;
-    const off = x.subscribe(() => { ctxD?.dispose(); ctxD = ctx.agent.publishContext("trace", x.summary()); });
+    const off = x.subscribe(() => { ctxD?.dispose(); ctxD = ctx.agent.publishContext("trace", x.brief()); });
 
     // Agent extension points (M2g): a tool pair, a context provider, a renderer and a slash command. A host without them just skips this part.
     const a = ctx.agent, ad: Disposable[] = [];
@@ -81,7 +81,7 @@ export default defineExtension({
         inputSchema: { type: "object", required: ["traceId"], properties: { traceId: str(64), datasource: str(200) } },
         async handler(i: { traceId: string; datasource?: string }) { await ensure(); await x.loadTrace(i.traceId, i.datasource); return describeTrace(x); },
       }));
-      ad.push(a.registerContextProvider!({ id: "trace_state", description: "The trace search, the open trace and the selected span.", provide: () => x.summary() }));
+      ad.push(a.registerContextProvider!({ id: "trace_state", description: "The trace search, the open trace and the selected span.", provide: () => x.brief() }));
       ad.push(a.registerRenderer!({
         id: "waterfall", description: "The span waterfall of one trace.",
         propsSchema: { type: "object", required: ["traceId"], properties: { traceId: str(64), datasource: str(200) } },

@@ -105,7 +105,7 @@ test("search (OpenSearch): structured PPL, literals escaped, injection stays ins
   const f = { ...Q.EMPTY_FILTERS, service: "front'end", operation: "GET | stats", minMs: 100, status: "error", tags: [{ key: "http.route", value: "/a'b\\" }] };
   const r = Q.searchReq("opensearch", SRC.opensearch, f);
   assert.equal(r.language, "ppl"); assert.equal(r.timeField, "@timestamp");
-  assert.equal(r.text, "source=otel-traces-demo | where service = 'front''end' and name = 'GET | stats' and duration_ms >= 100 and status_code = 'ERROR' and attributes.http.route = '/a''b\\\\' | eval err = if(status_code = 'ERROR', 1, 0) | stats count() as spans, sum(err) as errors, max(duration_ms) as durationMs, min(@timestamp) as startTime by trace_id | rename trace_id as traceId | sort - startTime | head 25");
+  assert.equal(r.text, "source=otel-traces-demo | where service = 'front''end' and name = 'GET | stats' and duration_ms >= 100 and status_code = 'ERROR' and attributes.http.route = '/a''b\\\\' | eval err = if(upper(status_code) = 'ERROR', 1, 0) | stats count() as spans, sum(err) as errors, max(duration_ms) as durationMs, min(@timestamp) as startTime by trace_id | rename trace_id as traceId | sort - startTime | head 25");
   assert.throws(() => Q.searchReq("opensearch", SRC.opensearch, { ...Q.EMPTY_FILTERS, service: "a\nb" }), /control characters/);
   assert.throws(() => Q.searchReq("opensearch", SRC.opensearch, { ...Q.EMPTY_FILTERS, tags: [{ key: "a b; drop", value: "x" }] }), /not a valid tag key/);
   assert.throws(() => Q.searchReq("opensearch", { traces: "x | head 1", logs: "l" }, Q.EMPTY_FILTERS), /not a valid index name/);
@@ -137,7 +137,7 @@ test("trace, logs, roots, red and spans requests", () => {
   assert.deepEqual(lc.params, { traceId: TID }); assert.match(lc.text, /WHERE TraceId = \{traceId:String\} ORDER BY/);
   assert.match(Q.logsReq("clickhouse", SRC.clickhouse, TID, undefined, true).text, new RegExp(`WHERE TraceId = '${TID}' ORDER`));
   assert.equal(Q.rootsReq("clickhouse", SRC.clickhouse, [TID]), null);
-  assert.match(Q.rootsReq("opensearch", SRC.opensearch, [TID, "abcdef0123"]).text, new RegExp(`where parent_span_id = '' and \\(trace_id = '${TID}' or trace_id = 'abcdef0123'\\)`));
+  assert.match(Q.rootsReq("opensearch", SRC.opensearch, [TID, "abcdef0123"]).text, new RegExp(`where trace_id = '${TID}' or trace_id = 'abcdef0123' \\| where parent_span_id = ''`));
   assert.match(Q.redReq("opensearch", SRC.opensearch).text, /where kind = 'SERVER'.*percentile\(duration_ms, 95\) as p95, .* by service/);
   assert.match(Q.redReq("clickhouse", SRC.clickhouse).text, /SpanKind = 'SERVER'.*GROUP BY ServiceName/);
   assert.match(Q.spansReq("opensearch", SRC.opensearch, 100).text, /sort - @timestamp \| head 100 \| fields trace_id, span_id/);

@@ -5,7 +5,6 @@ import { bounds, fmtMs, type Row } from "./model";
 import type { TraceStore } from "./store";
 
 const ROW_H = 26, LABEL_W = 330, BAR_X = LABEL_W + 10, BAR_W = 560, W = BAR_X + BAR_W + 90, HEAD = 26, INDENT = 14;
-const clip = (s: string, n: number) => (s.length > n ? s.slice(0, Math.max(1, n - 1)) + "\u2026" : s);
 
 export function Waterfall({ x, rows }: { x: TraceStore; rows: Row[] }) {
   const t = x.get().trace;
@@ -43,34 +42,39 @@ export function Waterfall({ x, rows }: { x: TraceStore; rows: Row[] }) {
   return (
     <figure class="tr-wf" data-testid="waterfall">
       <svg ref={ref} viewBox={`0 0 ${W} ${H}`} width="100%" role="tree" aria-label={`Span waterfall, ${t.spans.length} spans, ${fmtMs(b.durationMs)}`} onKeyDown={onKey}>
+        <defs><clipPath id="wf-clip"><rect x={0} y={0} width={LABEL_W} height={H} /></clipPath></defs>
         <g aria-hidden="true">
           {ticks.map((k) => <g key={k}><line class="wf-grid" x1={BAR_X + k * BAR_W} x2={BAR_X + k * BAR_W} y1={HEAD - 4} y2={H} /><text class="wf-tick" x={BAR_X + k * BAR_W} y={14} text-anchor={k === 1 ? "end" : k === 0 ? "start" : "middle"}>{fmtMs(k * dur)}</text></g>)}
         </g>
         {rows.map((r, i) => {
           const s = r.node.span, y = HEAD + i * ROW_H, crit = t.critical.has(s.spanId), sel = t.selected === s.spanId;
           const bx = xOf(s.startMs), bw = Math.max(2, (s.durationMs / dur) * BAR_W);
-          const label = `${s.service} ${s.operation}`;
-          const aria = `${s.service}, ${s.operation}, ${fmtMs(s.durationMs)}${s.isError ? ", error" : ""}${crit ? ", on the critical path" : ""}${r.hasChildren ? `, ${r.expanded ? "expanded" : `collapsed, ${r.hidden} spans hidden`}` : ""}`;
-          const labelRoom = Math.floor((LABEL_W - 26 - r.node.depth * INDENT) / 6.6);
+          // The row's name is the drawn text (service, operation, duration) plus what colour and shape show; the drawn pieces carry spaces so their concatenation equals the start of the name (axe label-content-name-mismatch).
+          const drawn = `${s.service} ${s.operation} ${fmtMs(s.durationMs)}${r.hidden ? ` (+${r.hidden})` : ""}`;
+          const aria = `${drawn}${s.isError ? ", error" : ""}${crit ? ", on the critical path" : ""}${r.hasChildren ? (r.expanded ? ", expanded" : `, collapsed, ${r.hidden} spans hidden`) : ""}`;
+          const cy = y + ROW_H / 2;
           return (
             <g key={s.spanId} role="treeitem" aria-level={r.node.depth + 1} aria-selected={sel} aria-expanded={r.hasChildren ? r.expanded : undefined} aria-label={aria}
               tabIndex={i === idx ? 0 : -1} data-span={s.spanId} data-testid={`span-${s.spanId}`} data-depth={r.node.depth} data-error={s.isError ? "true" : undefined} data-critical={crit ? "true" : undefined}
               class={`wf-row${sel ? " wf-sel" : ""}`} onFocus={() => setFocus(s.spanId)} onClick={() => { setFocus(s.spanId); x.selectSpan(s.spanId); }}>
               <rect class="wf-hit" x={0} y={y} width={W} height={ROW_H} />
-              <g transform={`translate(${6 + r.node.depth * INDENT} 0)`}>
-                {r.hasChildren
-                  ? <g class="wf-twisty" data-testid={`toggle-${s.spanId}`} onClick={(e) => { e.stopPropagation(); x.toggle(s.spanId); }}><rect x={0} y={y + 5} width={16} height={16} fill="transparent" /><path d={r.expanded ? `M3 ${y + 10} L13 ${y + 10} L8 ${y + 17} Z` : `M5 ${y + 6} L12 ${y + 13} L5 ${y + 20} Z`} /></g>
-                  : <circle class="wf-leaf" cx={8} cy={y + ROW_H / 2} r={2} />}
-                <text class="wf-label" x={22} y={y + 17}>{s.isError && <tspan class="wf-errmark">{"\u26A0 "}</tspan>}<tspan class="wf-svc">{clip(s.service, 14)}</tspan>{" "}{clip(s.operation, Math.max(4, labelRoom - 16))}<title>{label}</title></text>
+              <g clip-path="url(#wf-clip)">
+                <g transform={`translate(${6 + r.node.depth * INDENT} 0)`}>
+                  {r.hasChildren
+                    ? <g class="wf-twisty" data-testid={`toggle-${s.spanId}`} onClick={(e) => { e.stopPropagation(); x.toggle(s.spanId); }}><rect x={0} y={y + 5} width={16} height={16} fill="transparent" /><path d={r.expanded ? `M3 ${y + 10} L13 ${y + 10} L8 ${y + 17} Z` : `M5 ${y + 6} L12 ${y + 13} L5 ${y + 20} Z`} /></g>
+                    : <circle class="wf-leaf" cx={8} cy={cy} r={2} />}
+                  {s.isError && <path class="wf-errmark" aria-hidden="true" d={`M22 ${y + 19} L28 ${y + 7} L34 ${y + 19} Z`} />}
+                  <text class="wf-label" x={s.isError ? 40 : 22} y={y + 17}><tspan class="wf-svc">{s.service}</tspan>{" "}{s.operation}{" "}</text>
+                </g>
               </g>
-              <rect class={`wf-bar${s.isError ? " wf-err" : ""}${crit ? " wf-crit" : ""}`} x={bx} y={y + 6} width={bw} height={ROW_H - 12} rx={2}><title>{aria}</title></rect>
-              <text class="wf-dur" x={Math.min(bx + bw + 6, BAR_X + BAR_W + 4)} y={y + 17}>{fmtMs(s.durationMs)}{r.hidden ? ` (+${r.hidden})` : ""}</text>
+              <rect class={`wf-bar${s.isError ? " wf-err" : ""}${crit ? " wf-crit" : ""}`} x={bx} y={y + 6} width={bw} height={ROW_H - 12} rx={2} />
+              <text class="wf-dur" x={Math.min(bx + bw + 6, BAR_X + BAR_W + 4)} y={y + 17}>{" "}{fmtMs(s.durationMs)}{r.hidden ? ` (+${r.hidden})` : ""}</text>
             </g>
           );
         })}
       </svg>
       <figcaption class="nb-hint wf-legend">
-        <span><i class="wf-key wf-key-bar" /> span</span> <span><i class="wf-key wf-key-crit" /> critical path</span> <span><i class="wf-key wf-key-err" /> error {"\u26A0"}</span>
+        <span><i class="wf-key wf-key-bar" /> span</span> <span><i class="wf-key wf-key-crit" /> critical path</span> <span><i class="wf-key wf-key-err" /> error (triangle)</span>
         <span> Arrow keys move, Left/Right collapse and expand, Enter selects.</span>
       </figcaption>
     </figure>

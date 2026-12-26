@@ -220,6 +220,16 @@ export function createTrace(ctx: ExtensionContext) {
         dependencies: s.deps.edges.slice(0, 20).map((e) => `${e.caller} -> ${e.callee} (${e.calls})`),
       };
     },
+    /** The page snapshot for the agent context: well under 1 KB (the host cuts larger snapshots), no attribute values or log bodies. */
+    brief() {
+      const t = s.trace, r = s.search;
+      return {
+        datasource: dsOf(s.dsId)?.name, range: s.range,
+        search: { status: r.phase, traces: r.rows.length, newest: r.rows.slice(0, 3).map((x) => x.traceId), error: r.error ? r.error.slice(0, 120) : undefined },
+        trace: t.phase === "idle" ? null : { id: t.id, status: t.phase, spans: t.info?.spans, errors: t.info?.errors, durationMs: t.info ? Math.round(t.info.durationMs * 100) / 100 : undefined, selected: t.selected || undefined, error: t.error ? t.error.slice(0, 120) : undefined },
+        services: s.red.rows.length || undefined,
+      };
+    },
     dispose() { for (const k of Object.keys(seq) as (keyof typeof seq)[]) seq[k]++; subs.clear(); },
   };
   return api;
