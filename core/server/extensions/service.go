@@ -31,13 +31,14 @@ type Gate interface {
 }
 
 type Service struct {
-	gate Gate
-	st   store.Store
-	cat  *manifest.Catalog
-	cfg  Config
-	now  func() time.Time
-	ui   func(ctx context.Context) BootUI
-	deps *extdeps.Service
+	gate        Gate
+	st          store.Store
+	cat         *manifest.Catalog
+	cfg         Config
+	now         func() time.Time
+	ui          func(ctx context.Context) BootUI
+	deps        *extdeps.Service
+	onUninstall []func(ctx context.Context, tenantID, id string)
 }
 
 func New(st store.Store, cat *manifest.Catalog, cfg Config) *Service {
@@ -46,6 +47,12 @@ func New(st store.Store, cat *manifest.Catalog, cfg Config) *Service {
 
 // SetUI installs the provider of the UI settings that /v1/boot reports. Call it before the server starts.
 func (s *Service) SetUI(f func(ctx context.Context) BootUI) { s.ui = f }
+
+// OnUninstall registers a cleanup that runs after an extension was uninstalled in a tenant, so modules that keep data
+// for extensions (storage, preferences) delete it. Call it before the server starts handling requests. Hooks must not fail the uninstall.
+func (s *Service) OnUninstall(f func(ctx context.Context, tenantID, id string)) {
+	s.onUninstall = append(s.onUninstall, f)
+}
 
 // SetGate installs the revocation gate. Call it before the server starts handling requests.
 func (s *Service) SetGate(g Gate) { s.gate = g }
@@ -644,6 +651,11 @@ func (s *Service) UninstallCascade(ctx context.Context, id string, cascade bool,
 	}
 	if s.deps != nil {
 		return s.deps.Record(ctx, "extension.uninstall", id, nil, map[string]any{"removed": remove, "cascade": cascade})
+	}
+	for _, x := range remove {
+		for _, f := range s.onUninstall {
+			f(ctx, p.TenantID, x)
+		}
 	}
 	return nil
 }

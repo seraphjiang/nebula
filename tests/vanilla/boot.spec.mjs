@@ -1,0 +1,110 @@
+// Vanilla Nebula: the platform with no extensions. It must boot, sign people in, say clearly that there is nothing to show,
+// and keep its administration screens working and accessible. The error gate (any console error, failed request or HTTP
+// error fails a test) is on for every test here.
+import { test, expect } from "../harness/fixtures.mjs";
+
+test.describe("vanilla core", () => {
+  test("health and boot payload: no extensions, no import map entries", async ({ request, baseURL, apiAs }) => {
+    const h = await request.get(baseURL + "/healthz");
+    expect(h.ok()).toBe(true);
+    expect((await h.json()).status).toBe("ok");
+    const boot = await (await (await apiAs("admin")).get("/v1/boot")).json();
+    expect(boot.extensions).toEqual([]);
+    expect(boot.importMap.imports).toEqual({});
+    expect(boot.user.roles).toContain("admin");
+  });
+
+  test("home says there is nothing here yet, and the nav holds only core entries", async ({ asRole }) => {
+    const page = await asRole("admin");
+    await page.goto("/");
+    await page.waitForSelector("html[data-ready]");
+    await expect(page.getByText("No extension pages yet")).toBeVisible();
+    await expect(page.getByText(/administrator can install and approve extensions/i)).toBeVisible();
+    const links = await page.locator('nav[aria-label="Main"] a').evaluateAll((as) => as.map((a) => a.getAttribute("href")));
+    // Home, My extensions and the admin screens: nothing from an extension
+    expect(links.sort()).toEqual(["/", "/admin/datasources", "/admin/extensions", "/me/extensions", "/settings"].sort());
+    await expect(page).toHaveTitle(/Nebula/);
+  });
+
+  test("a viewer sees no administration entries", async ({ asRole }) => {
+    const page = await asRole("viewer");
+    await page.goto("/");
+    await page.waitForSelector("html[data-ready]");
+    const links = await page.locator('nav[aria-label="Main"] a').evaluateAll((as) => as.map((a) => a.getAttribute("href")));
+    expect(links.some((l) => l.startsWith("/admin"))).toBe(false);
+    await expect(page.getByText("No extension pages yet")).toBeVisible();
+  });
+
+  test("My extensions explains it (admin and viewer get different advice)", async ({ asRole }) => {
+    const admin = await asRole("admin");
+    await admin.goto("/me/extensions");
+    await expect(admin.getByText("No extensions yet")).toBeVisible();
+    await expect(admin.getByText(/Install and approve some under Extensions/)).toBeVisible();
+    const viewer = await asRole("viewer");
+    await viewer.goto("/me/extensions");
+    await expect(viewer.getByText(/Ask an administrator/)).toBeVisible();
+  });
+
+  test("the extension manager is reachable for an admin: installed, store, revocations, audit and settings tabs", async ({ asRole }) => {
+    const page = await asRole("admin");
+    await page.goto("/");
+    await page.waitForSelector("html[data-ready]");
+    await page.locator('nav a[href="/admin/extensions"]').click();
+    await expect(page.getByText("Nothing is installed yet")).toBeVisible();
+    for (const tab of ["Store", "Revocations", "Audit log", "Settings"]) {
+      await page.getByRole("tab", { name: tab }).click();
+      await expect(page.getByRole("tab", { name: tab, selected: true })).toBeVisible();
+    }
+    await expect(page.getByText("Trusted publisher keys")).toBeVisible();
+  });
+
+  test("an unknown page is a clear not-found, not a blank screen", async ({ asRole }) => {
+    const page = await asRole("admin");
+    await page.goto("/no/such/page");
+    await expect(page.getByText("Page not found")).toBeVisible();
+  });
+
+  test("the first paint loads no extension code and stays within the core size budget", async ({ asRole }) => {
+    const page = await asRole("admin");
+    const reqs = [];
+    page.on("response", async (r) => { const u = new URL(r.url()); if (u.origin === new URL(r.url()).origin) reqs.push({ path: u.pathname, req: r.request() }); });
+    await page.goto("/");
+    await page.waitForSelector("html[data-ready]");
+    await page.waitForLoadState("networkidle");
+    expect(reqs.filter((r) => /^\/(_ext|ext)\//.test(r.path)).map((r) => r.path), "no extension asset may be requested").toEqual([]);
+    let bytes = 0;
+    for (const r of reqs) { const s = await r.req.sizes().catch(() => null); if (s) bytes += s.responseBodySize; }
+    console.log(`# vanilla first paint: ${reqs.length} requests, ${bytes} B on the wire`);
+    // Compressed bytes on the wire; raise the budget deliberately, in the same commit as the change that needs it.
+    expect(bytes).toBeLessThanOrEqual(BUDGET_WIRE_BYTES);
+  });
+});
+
+// Measured 68.7 KB on the wire (29 requests: shell, kit styles, themes, boot calls) with no extension; headroom about 15%.
+const BUDGET_WIRE_BYTES = 80_000;
+
+test.describe("vanilla accessibility, light and dark", () => {
+  const screens = [["home", "/"], ["my extensions", "/me/extensions"], ["installed", "/admin/extensions"], ["not found", "/no/such/page"]];
+  for (const scheme of ["light", "dark"]) {
+    for (const [name, path] of screens) {
+      test(`${name} (${scheme}) has no serious axe violations`, async ({ asRole, a11y }) => {
+        const page = await asRole("admin");
+        await page.emulateMedia({ colorScheme: scheme });
+        await page.goto(path);
+        await page.waitForSelector("html[data-ready]");
+        await page.locator("main").waitFor();
+        await page.waitForTimeout(200);
+        await a11y(page);
+      });
+    }
+  }
+  test("the extension manager tabs have no serious axe violations", async ({ asRole, a11y }) => {
+    const page = await asRole("admin");
+    await page.goto("/admin/extensions");
+    for (const tab of ["Installed", "Store", "Revocations", "Audit log", "Settings"]) {
+      await page.getByRole("tab", { name: tab }).click();
+      await page.waitForTimeout(150);
+      await a11y(page);
+    }
+  });
+});

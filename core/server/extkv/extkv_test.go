@@ -148,3 +148,32 @@ func TestHTTP(t *testing.T) {
 	}
 
 }
+
+func TestPurgeExtDeletesOnlyThatExtensionInThatTenant(t *testing.T) {
+	s, _ := Open("", nil)
+	defer s.Close()
+	ctx := context.Background()
+	a, adm, b := pr("A", "u1", false), pr("A", "adm", true), pr("B", "u1", false)
+	put := func(p tenant.Principal, ext, scope string) {
+		if _, err := s.Put(ctx, p, ext, scope, "k", json.RawMessage(`1`)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(a, "x.y", "user")
+	put(adm, "x.y", "tenant")
+	put(a, "z.y", "user") // another extension, same tenant
+	put(b, "x.y", "user") // same extension, another tenant
+	if err := s.PurgeExt(ctx, "A", "x.y"); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		p          tenant.Principal
+		ext, scope string
+		want       bool
+	}{{a, "x.y", "user", false}, {a, "x.y", "tenant", false}, {a, "z.y", "user", true}, {b, "x.y", "user", true}} {
+		it, _ := s.Get(ctx, c.p, c.ext, c.scope, "k")
+		if (it != nil) != c.want {
+			t.Errorf("%s %s/%s: present=%v want %v", c.p.TenantID, c.ext, c.scope, it != nil, c.want)
+		}
+	}
+}

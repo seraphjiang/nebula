@@ -1,21 +1,77 @@
 # Testing guide
 
-How the suites are laid out, how to run subsets, and how the browser UI harness works. The design background is in `docs/DEV-AND-TEST.md`; CI is in `docs/CI.md`.
+How the suites are laid out, how many tests there are, how to run each layer (including vanilla Nebula and extensions), and how the browser UI harness works. The design background is in `docs/DEV-AND-TEST.md`; CI is in `docs/CI.md`.
+
+## What we have (run `npm run test:inventory` for the live numbers)
+
+Counts at the time of writing (X20.3). Go and node counts are declared tests (a test that loops over cases counts once); Playwright counts come from its own listing.
+
+| Layer | Tests | Run it | Needs |
+|---|---|---|---|
+| Go tests (41 packages; race detector in CI) | 551 (6 of them need the dev stack) | `npm run test:go`, one package `go test ./core/server/vault` | nothing |
+| Go benchmarks | 13 | `npm run bench` | nothing |
+| Contract: OpenAPI, manifests, SDK types | 38 checks | `npm run test:contract` | nothing |
+| Node unit: SDK host, perf and CI tooling, extension logic, agent, theme, doc guards | 103 | `npm run test:unit` | nothing |
+| UI kit (`@nebula/ui`) | 52 | `npm run test:ui` | nothing |
+| Shell views (happy-dom) and shell size budget | 81 | `npm run test:views` | nothing |
+| Node e2e: real binary and Chromium, plus the extension test kit and conformance of three extensions | 40 | `npm run test:e2e` | Go, Chromium |
+| Playwright UI harness (roles, OIDC mock, a11y, visual, extensions, automation) | 101 run by default, 3 gated by `NEBULA_DEVDATA=1`, 52 skipped unless asked (`NEBULA_SHOTS`) | `npm run test:ui:e2e` | Go, Chromium |
+| **Vanilla suite**: the platform with no extensions | 25 browser/API + 3 guard | `npm run test:vanilla` | Go, Chromium |
+
+Total: about 1050 tests. Only the dev stack ones need containers: the 6 Go and 3 Playwright tests gated by `NEBULA_DEVDATA=1` (`npm run devdata:up`, then `npm run test:devdata` for Go and `NEBULA_DEVDATA=1 npm run test:ui:e2e` for the browser ones; CI runs the Go ones in the `datastack` job). Everything else uses fakes on `127.0.0.1`.
+
+`npm test` runs everything except the dev stack ones, in order: contract, typecheck, unit, UI kit, builds, views, Go, node e2e, UI harness, vanilla.
 
 ## Suites and how to run subsets
-
-`npm test` runs everything in order: contract, typecheck, unit, UI component tests, builds, Go, the older shell e2e, and the UI harness. Run one part while you work:
 
 | What | Command | Time |
 |---|---|---|
 | Contract (OpenAPI, manifest, SDK types) | `npm run test:contract` | seconds |
-| Unit (SDK host, perf, CI scripts) | `npm run test:unit` | seconds |
+| Unit (SDK host, perf, CI scripts, inventory) | `npm run test:unit` | seconds |
 | Go, one package | `go test ./core/server/testmode` | seconds |
 | Go, everything with race detector | `npm run test:go` | about a minute |
-| Original shell e2e (node:test) | `npm run test:e2e` | about 15 s |
+| Node e2e (real binary, extension kit tests) | `npm run test:e2e` | about 1 minute |
 | **UI harness (Playwright)** | `npm run test:ui:e2e` | about 10 s warm |
 | One UI file or test | `npm run test:ui:e2e -- tests/ui/auth.spec.mjs` or `-g "viewer"` | seconds |
 | Only tests that can run on a remote target | `npm run test:ui:e2e -- --grep @remote` | seconds |
+| **Vanilla Nebula (no extensions)** | `npm run test:vanilla` | about 30 s |
+| **One extension: conformance** | `npm run ext:test -- extensions/hello-ext` or `nebula ext test <dir>` | about 5 s |
+| Test inventory (counts per layer) | `npm run test:inventory` (`-- --json`) | 4 s |
+
+## Vanilla Nebula (`tests/vanilla/`)
+
+The vanilla suite proves the platform stands alone: the server starts with an empty extension directory and nothing installed. It uses the same harness as `tests/ui` (fixtures, roles, error gate, axe) with its own config (`tests/vanilla/playwright.config.mjs`) and global setup. When the extension bootstrap list exists (X17.2) the setup must leave it empty.
+
+| File | What it proves |
+|---|---|
+| `boot.spec.mjs` | health and boot payload (no extensions, empty import map); Home says "No extension pages yet" and the nav holds only core entries; a viewer sees no admin entries; My extensions explains itself; the extension manager (installed, store, revocations, audit, settings) opens for an admin; a clear not-found; the first paint requests no extension code and stays within a wire-size budget; axe on core screens in light and dark; no console errors (the error gate is on) |
+| `signin.spec.mjs` | real local sign-in with no test mode: one-time setup token (works once), wrong password refused, right password lands in an empty shell |
+| `lifecycle.spec.mjs` | first extension: install from the Store tab, approve (default on), it appears in the nav and renders, uninstall, the nav and boot payload are empty again; the same through the API |
+| `openapi.spec.mjs` | OpenAPI conformance against the live server: every read operation without path parameters answers a documented status with a body that matches its schema; no credential is a documented 401, a viewer gets a documented 403 on admin operations; unknown extension is a documented 404; a bad body is a documented 422 |
+| `guard.test.mjs` | no code under `core`, `cmd`, `shell`, `packages/sdk/src` or `packages/ui/src` names an extension id in a string literal (ids from `extensions/*/nebula.json` plus the planned ones). The guard has its own negative test; add an exception only in the file's `ALLOW` table with a reason |
+
+CI runs it as the `vanilla` job (the `build` and `docker` jobs wait for it). Findings it already produced: `GET /v1/flags` answered `{"items":null}` when no flag existed (now `[]`), and the Home screen gave no hint that no extension pages exist.
+
+## Extension test kit (`packages/testkit`, `@nebula/testkit`)
+
+Plain ESM with types (`src/index.d.ts`), used by the in-repo extensions and meant for third parties (`npm i -D @nebula/testkit playwright-core`; needs a `nebula` binary: `NEBULA_BIN`, `nebula` on PATH, or the repository).
+
+```js
+import { startServer, launchBrowser, openExtension, runAgent, script, runConformance } from "@nebula/testkit";
+const server = await startServer({ extensionDir: "./dist-ext" });   // or { extensions: ["hello-ext"] } in this repo, or { package: "x.nebulaext" }; none = vanilla
+await server.installAndApprove("acme.thing", { policy: "default-on", grant: "requested" }); // or grant: [] / ["kv"]
+const admin = await server.loginAs("admin", "acme");                // { token, call(method, path, body) }
+const browser = await launchBrowser();
+const ext = await openExtension(browser, server, "acme.thing");    // pierces closed roots ONLY when the server is in test mode
+await ext.locator("h1").textContent();
+await runAgent(ext.page, script([{ command: "ext.acme.thing.refresh" }])); // a scripted model: sees window.nebula.page.describe() and commands only
+```
+
+`runConformance({ dir })` starts a server with the extension, installs and approves it, opens it and runs: `manifest` (schema valid, web files exist), `permissions` (warnings: wildcards, unused grants), `bundle-size` (gzip budget, defaults 60 KB JS and 8 KB CSS), `isolation` (shadow root, no light DOM, no stylesheet in the document, shell styles unchanged, hostile CSS inside the root does not restyle the shell), `a11y` (axe, serious and critical fail), `commands` (ids `ext.<id>.<name>` lowercase, descriptions, input schemas compile, no credential-looking fields), `no-secrets-in-commands` (a password field is refused and never echoed into history or page context), `no-console-errors`, and `uninstall-cleanup` (no stored documents, nav entry, commands or session keys left). Each check is also exported for use inside your own tests (`checkIsolation`, `checkA11y`, ...), and `assertConformance(results)` throws on any failure. Warnings never fail.
+
+From the command line: `nebula ext test <dir> [--skip a11y,isolation] [--js-budget N] [--route /path]` (finds `@nebula/testkit` in `node_modules`, or `packages/testkit` in a checkout, or `NEBULA_TESTKIT_CLI`; needs Node 22 on PATH; tests the binary you ran) or `npx nebula-ext-test <dir>`. Extensions that register their route at runtime (not in the manifest nav) need `--route`. Proven by `tests/ext/conformance.test.mjs` (hello-ext, explorer, devtools) and `tests/ext/testkit.test.mjs` (a deliberately bad extension fails the right checks); `tests/ui/devtools.spec.mjs` boots through the kit.
+
+Today the registry is read when the server starts, so an extension has to be in the extension directory before `startServer` returns; installing from a source at runtime is X16.
 
 ## UI harness (`tests/harness/`)
 

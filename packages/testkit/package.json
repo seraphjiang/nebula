@@ -1,0 +1,22 @@
+{
+  "name": "@nebula/testkit",
+  "version": "0.1.0",
+  "description": "Test kit for Nebula extensions: start a server, install and approve, log in per role, open the extension, drive it with a scripted model, and run the conformance checks.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "main": "./src/index.mjs",
+  "types": "./src/index.d.ts",
+  "exports": {
+    ".": { "types": "./src/index.d.ts", "default": "./src/index.mjs" }
+  },
+  "bin": { "nebula-ext-test": "./bin/nebula-ext-test.mjs" },
+  "files": ["src", "bin", "schema"],
+  "peerDependencies": {
+    "playwright-core": ">=1.40"
+  },
+  "dependencies": {
+    "ajv": "8.17.1",
+    "ajv-formats": "3.0.1",
+    "axe-core": "^4.14.1"
+  }
+}

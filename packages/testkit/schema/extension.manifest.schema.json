@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nebula.local/schema/extension.manifest.schema.json",
+  "title": "Nebula extension manifest (nebula.json)",
+  "type": "object",
+  "required": ["id", "version", "engines"],
+  "additionalProperties": false,
+  "properties": {
+    "id": { "type": "string", "pattern": "^[a-z0-9]+(\\.[a-z0-9-]+)+$", "description": "Reverse-dns style, e.g. nebula.search" },
+    "name": { "type": "string" },
+    "version": { "type": "string" },
+    "description": { "type": "string" },
+    "publisher": { "type": "string", "description": "Publisher id; must match the signing key's publisher" },
+    "license": { "type": "string", "description": "SPDX identifier" },
+    "homepage": { "type": "string" },
+    "repository": { "type": "string" },
+    "icon": { "type": "string" },
+    "screenshots": { "type": "array", "items": { "type": "string" } },
+    "categories": { "type": "array", "items": { "type": "string" } },
+    "keywords": { "type": "array", "items": { "type": "string" } },
+    "engines": {
+      "type": "object",
+      "required": ["nebula"],
+      "properties": { "nebula": { "type": "string", "description": "semver range" }, "sdk": { "type": "string" } }
+    },
+    "web": {
+      "type": "object",
+      "required": ["entry"],
+      "properties": {
+        "entry": { "type": "string", "description": "ESM entry, relative path" },
+        "styles": { "type": "array", "items": { "type": "string" } },
+        "isolation": { "enum": ["shadow", "iframe"], "default": "shadow" }
+      }
+    },
+    "server": {
+      "type": "object",
+      "required": ["wasm"],
+      "properties": {
+        "wasm": { "type": "string" },
+        "limits": { "type": "object", "properties": { "memoryMb": { "type": "integer", "minimum": 1 }, "timeoutMs": { "type": "integer", "minimum": 1 }, "maxResponseKb": { "type": "integer", "minimum": 1 }, "maxConcurrent": { "type": "integer", "minimum": 1 } } }
+      }
+    },
+    "contributes": {
+      "type": "object",
+      "properties": {
+        "nav": { "type": "array", "items": { "type": "object", "required": ["id", "title", "route"], "properties": { "id": {"type":"string"}, "title": {"type":"string"}, "icon": {"type":"string"}, "route": {"type":"string"}, "section": {"type":"string"} } } },
+        "datasourceTypes": {
+          "type": "array",
+          "description": "Datasource types this extension provides. Core validates every datasource of the type against these schemas and routes test and query calls to the extension's backend (see docs/INTERFACES.md, datasource types).",
+          "items": {
+            "type": "object",
+            "required": ["id", "label", "configSchema"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,62}$", "description": "Stable type id used in API paths and datasource records. Must not collide with a built-in type." },
+              "label": { "type": "string", "minLength": 1, "maxLength": 80 },
+              "configSchema": { "type": "object", "description": "JSON Schema (2020-12) of the non-secret connection settings." },
+              "credentialSchema": { "type": "object", "description": "JSON Schema of the secret fields. They are stored encrypted in the vault and never returned." },
+              "querySchema": { "type": "object", "description": "JSON Schema of the type's native query document." },
+              "capabilities": { "type": "array", "uniqueItems": true, "items": { "enum": ["logs", "metrics", "traces", "search", "sql"] }, "description": "What experiences may use it for. query and test are implied." },
+              "queryLanguages": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,30}$" }, "description": "Language ids from the core language registry (ppl, promql, sql) the type accepts through POST /v1/query." },
+              "testConnection": { "type": "boolean", "default": true, "description": "Whether the backend implements a connection test." }
+            }
+          }
+        },
+        "queryLanguages": {
+          "type": "array",
+          "description": "Query languages this extension adds to the core registry (built in: ppl, promql, sql). Declared in data: core validates size, brackets, quotes, allowed first words and forbidden words, and offers the keywords and functions as completions. Datasource types (contributes.datasourceTypes) name languages in their own queryLanguages.",
+          "items": {
+            "type": "object",
+            "required": ["id", "label"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,30}$" },
+              "label": { "type": "string", "minLength": 1, "maxLength": 80 },
+              "keywords": { "type": "array", "items": { "type": "string", "maxLength": 64 }, "maxItems": 500 },
+              "functions": { "type": "array", "items": { "type": "string", "maxLength": 64 }, "maxItems": 500 },
+              "startsWith": { "type": "array", "items": { "type": "string", "maxLength": 64 }, "maxItems": 50, "description": "The first word of a query must be one of these." },
+              "forbidden": { "type": "array", "items": { "type": "string", "maxLength": 64 }, "maxItems": 200, "description": "Words that are never allowed (for example write keywords)." },
+              "lineComments": { "type": "array", "items": { "type": "string", "maxLength": 4 }, "maxItems": 4 }
+            }
+          }
+        },
+        "mcpTools": { "type": "array", "items": { "type": "object", "required": ["name", "description", "inputSchema"], "properties": { "name": {"type":"string"}, "description": {"type":"string"}, "inputSchema": {"type":"object"}, "outputSchema": {"type":"object"}, "readOnly": {"type":"boolean", "default": true} } } },
+        "commands": { "type": "array", "items": { "type": "object" } },
+        "agentActions": { "type": "array", "description": "Browser-side tools the agent may call", "items": { "type": "object", "required": ["name", "description", "inputSchema"], "properties": { "name": {"type":"string"}, "description": {"type":"string"}, "inputSchema": {"type":"object"}, "requiresApproval": {"type":"boolean", "default": false} } } },
+        "agentComponents": { "type": "array", "description": "Render blocks the agent may emit (generative UI catalog)", "items": { "type": "object", "required": ["name", "propsSchema"], "properties": { "name": {"type":"string"}, "description": {"type":"string"}, "propsSchema": {"type":"object"} } } },
+        "agent": { "type": "object", "description": "Agent extension points (AGENT_API_VERSION 1). Each registration at runtime must match an entry here and the extension needs the agent:contribute permission.", "additionalProperties": false, "properties": {
+          "tools": { "type": "array", "items": { "type": "object", "required": ["name", "description", "inputSchema"], "properties": { "name": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,64}$"}, "description": {"type":"string"}, "inputSchema": {"type":"object"}, "readOnly": {"type":"boolean","default": false} } } },
+          "contextProviders": { "type": "array", "items": { "type": "object", "required": ["id"], "properties": { "id": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,64}$"}, "description": {"type":"string"} } } },
+          "renderers": { "type": "array", "items": { "type": "object", "required": ["id"], "properties": { "id": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,64}$"}, "description": {"type":"string"}, "propsSchema": {"type":"object"} } } },
+          "slashCommands": { "type": "array", "items": { "type": "object", "required": ["name"], "properties": { "name": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,64}$"}, "description": {"type":"string"} } } },
+          "views": { "type": "array", "items": { "type": "object", "required": ["id"], "properties": { "id": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,64}$"}, "title": {"type":"string"} } } }
+        } },
+        "agentContext": { "type": "array", "description": "Context keys this extension publishes to the agent", "items": { "type": "string" } },
+        "settings": { "type": "object" }
+      }
+    },
+    "permissions": {
+      "type": "array",
+      "items": { "type": "string", "pattern": "^(datasource:(\\*|[a-z0-9-]+)|http:[^\\s]+|kv|kv:read:[a-z0-9]+(\\.[a-z0-9-]+)+|events:[A-Za-z0-9._-]+|secret:[A-Za-z0-9_-]+|agent:invoke|agent:contribute|mcp:[a-z0-9-]+)$" }
+    },
+    "dependencies": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Other Nebula extensions, by id" }
+  }
+}
