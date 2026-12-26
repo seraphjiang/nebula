@@ -1,0 +1,24 @@
+{
+  "id": "nebula.trace",
+  "name": "Traces",
+  "version": "0.1.0",
+  "description": "Search distributed traces in OpenSearch or ClickHouse, read them as a span waterfall with critical path, span detail and linked logs, and see service latency, errors and dependencies.",
+  "engines": { "nebula": "^0.1.0", "sdk": "^0.1.0" },
+  "web": { "entry": "web/index.js", "styles": ["web/index.css"], "isolation": "shadow" },
+  "contributes": {
+    "nav": [{ "id": "traces", "title": "Traces", "route": "/traces", "icon": "clock", "order": 16 }],
+    "agentContext": ["trace"],
+    "agent": {
+      "tools": [
+        { "name": "find_traces", "description": "Search traces in the selected datasource by service, operation, duration range (ms), status (error or ok) and time range. Returns the matching traces, newest first.",
+          "inputSchema": { "type": "object", "properties": { "service": { "type": "string", "maxLength": 256 }, "operation": { "type": "string", "maxLength": 512 }, "minDurationMs": { "type": "number", "minimum": 0 }, "maxDurationMs": { "type": "number", "minimum": 0 }, "status": { "type": "string", "enum": ["any", "error", "ok"] }, "from": { "type": "string", "maxLength": 64 }, "to": { "type": "string", "maxLength": 64 }, "limit": { "type": "integer", "minimum": 1, "maximum": 50 } } }, "readOnly": true },
+        { "name": "get_trace", "description": "Load one trace by id and describe it: duration, services, error spans, the critical path and the slowest spans.",
+          "inputSchema": { "type": "object", "required": ["traceId"], "properties": { "traceId": { "type": "string", "minLength": 8, "maxLength": 64 }, "datasource": { "type": "string", "maxLength": 200 } } }, "readOnly": true }
+      ],
+      "contextProviders": [{ "id": "trace_state", "description": "The trace search, the open trace and the selected span." }],
+      "renderers": [{ "id": "waterfall", "description": "The span waterfall of one trace.", "propsSchema": { "type": "object", "required": ["traceId"], "properties": { "traceId": { "type": "string", "minLength": 8, "maxLength": 64 }, "datasource": { "type": "string", "maxLength": 200 } } } }],
+      "slashCommands": [{ "name": "trace", "description": "Open a trace by id: /trace <trace id>." }]
+    }
+  },
+  "permissions": ["datasource:*", "kv", "agent:contribute"]
+}
