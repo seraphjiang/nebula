@@ -36,5 +36,6 @@ test("local sign-in: setup token, then username and password, then an empty shel
     await expect(page.locator('nav[aria-label="Main"]')).toBeVisible();
     await expect(page.getByText("No extension pages yet")).toBeVisible();
     await expect(page.locator('nav a[href="/admin/extensions"]')).toBeVisible();
+    await page.waitForLoadState("networkidle"); // lazy chunks (agent panel) finish before the server goes away
   } finally { await s.stop(); }
 });
