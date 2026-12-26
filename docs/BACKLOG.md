@@ -261,3 +261,7 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 - [ ] X21.3 Shell: sidebar/top bar refinement, command palette (Ctrl/Cmd+K) with navigation, commands, extensions' actions and recent items, breadcrumbs, page headers, Home as a useful landing (recent, favorites, health, getting started), first-run onboarding
 - [ ] X21.4 Data experiences: Explorer, Metrics, Trace polish (layout, density, loading skeletons, charts finish, linked navigation between logs/metrics/traces, saved views), Settings and sign-in polish
 - [ ] X21.5 Visual QA: screenshot suite per screen and theme, reviewed against the design language by a separate critic agent; contrast, a11y, responsive checks; baselines under tests/ui snapshots
+
+## Reviewer follow-ups (triage 2026-12-26)
+- [ ] R21-01 M9: migration job SecretRef kinds `env`/`file` and the checkpoint path must be refused whenever a job originates from a tenant or the API (only operator CLI may use them); add a test and a guard in the job loader
+- [ ] R15-03 X16: ratio check for uploaded archives should stream-count from the first byte against the declared limit
