@@ -28,7 +28,7 @@ A lightweight, extension-first rebuild of OpenSearch Dashboards for agentic syst
 | `core/provision` | Client side of `nebula provision` (declarative extensions and data sources over the public API, `docs/PROVISIONING.md`) |
 | `cmd/nebula-bench`, `cmd/nebula-devdata` | Load driver; dev data seeder |
 | `core/server/<pkg>` | Backend packages (httpapi, auth, tenant, vault, datasource, connector, query, agent, extensions, extstore, config, flags, wasmhost, hygiene, testmode, ...) |
-| `core/migrate` | Migration engine and extension points (`docs/MIGRATION.md`): record model, `Source`/`Sink`/`Translator`/`DashboardImporter`, registry, engine, checkpoints, verify; `sources/<name>`, `sinks/<name>` (one package each, import only `core/migrate`), `builtin` registers them; `translate` and `dashboards` belong to M9.3/M9.4 |
+| `core/migrate` | Migration engine and extension points (`docs/MIGRATION.md`): record model, `Source`/`Sink`/`Translator`/`DashboardImporter`, registry, engine, checkpoints, verify; `sources/<name>`, `sinks/<name>` (one package each, import only `core/migrate`), `builtin` registers them; `translate` (query translators: spl, dsl, promql, clickhouse; `all` registers them) and `dashboards` (Grafana, OpenSearch Dashboards, Splunk importers) are M9.3/M9.4, see `docs/MIGRATION-QUERIES.md` |
 | `core/dev` | `nebula dev` supervisor, build graph, hot swap client |
 | `api/openapi.yaml` | The API contract (areas marked `# >>> paths:<area>`, `# >>> schemas:<area>`) |
 | `schema/` | Extension manifest JSON Schema |
@@ -64,6 +64,7 @@ Setup: `npm install` (Go 1.27 and Node needed). In a fresh worktree you may syml
 | Regenerate `docs/CONFIG.md` | `go test ./cmd/nebula -run TestConfigDocsUpToDate -update-docs` |
 | Dev data stack (OpenSearch, Prometheus, ClickHouse in containers, loopback) | `npm run devdata:up`, `devdata:seed`, `devdata:status`, `devdata:down`; integration tests `npm run test:devdata` (`docs/DEVDATA.md`) |
 | Migrate telemetry into OTel (ClickHouse, OpenSearch, Prometheus, Splunk sources) | `nebula migrate plan\|run\|resume\|verify -f job.yaml`, `nebula migrate types`; live tests `NEBULA_DEVDATA=1 go test ./core/migrate/builtin` (`docs/MIGRATION.md`) |
+| Translate queries or import dashboards (Splunk, Grafana, OpenSearch Dashboards) | `nebula migrate queries translate --from spl --to ppl --file q`, `nebula migrate dashboards import --from grafana --file d.json --out out.json`; live tests `NEBULA_DEVDATA=1 go test ./core/migrate/translate/all ./core/migrate/dashboards/all -run Live` (`docs/MIGRATION-QUERIES.md`) |
 | Size report (homepage critical path, bundles, binary) | `npm run size`; record to history `npm run size:record` (`docs/PERF.md`) |
 | Perf and load smoke | `npm run perf:smoke`; Go benchmarks `npm run bench` |
 | Status overview | `npm run status` |
@@ -139,6 +140,7 @@ Playwright UI tests start their own `nebula` on an ephemeral loopback port with 
 | UI and automation | `docs/DESIGN.md`, `docs/THEMING.md`, `docs/CHARTS.md`, `docs/AUTOMATION.md`, `docs/AGENT-EXPERIENCE.md`, `docs/EXPLORER.md`, `docs/TRACE.md` |
 | Security | `docs/ISOLATION.md`, `docs/CREDENTIALS.md` |
 | Migration to OpenTelemetry | `docs/MIGRATION.md` |
+| Query translation and dashboard import | `docs/MIGRATION-QUERIES.md` |
 | Provisioning after deploy | `docs/PROVISIONING.md`, `deploy/provision.example.yaml` |
 | Hosting and data stack | `docs/HOSTING.md`, `docs/AWS.md`, `docs/DEVDATA.md` |
 | OpenSearch Dashboards study | `docs/REFERENCES.md`, `docs/DESIGN-OPTIONS.md` |
