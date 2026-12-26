@@ -88,6 +88,7 @@ func serve(args []string) error {
 	secretFile := fs.String("proxy-secret-file", envOr("NEBULA_PROXY_SECRET_FILE", ""), "enable trusted-proxy auth with the shared secret in this file (mode 0600)")
 	proxyTenant := fs.String("proxy-tenant", envOr("NEBULA_PROXY_TENANT", "demo"), "tenant id for users authenticated by the trusted proxy")
 	admins := fs.String("admins", envOr("NEBULA_ADMINS", ""), "comma-separated identities that are admins in proxy-auth mode (empty: everyone)")
+	dbPath := fs.String("db", envOr("NEBULA_DB", ""), "SQLite database file; empty keeps everything in memory (lost on restart)")
 	unsigned := fs.Bool("allow-unsigned", false, "allow installing unsigned extensions without per-request consent")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -168,7 +169,17 @@ func serve(args []string) error {
 	for _, e := range errs {
 		log.Warn("extension skipped", "err", e.Error())
 	}
-	svc := extensions.New(store.NewMemory(), cat, extensions.Config{AllowUnsigned: *unsigned, BasePath: *basePath})
+	var st store.Store = store.NewMemory()
+	if *dbPath != "" {
+		db, err := store.OpenSQLite(*dbPath)
+		if err != nil {
+			return fmt.Errorf("database: %w", err)
+		}
+		defer db.Close()
+		st = db
+		log.Info("using SQLite", "path", *dbPath)
+	}
+	svc := extensions.New(st, cat, extensions.Config{AllowUnsigned: *unsigned, BasePath: *basePath})
 	srv, err := httpapi.New(httpapi.Config{Version: version, BasePath: *basePath, Auth: auth, Logger: log}, sp, svc, cat)
 	if err != nil {
 		return err

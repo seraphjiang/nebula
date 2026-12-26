@@ -33,11 +33,11 @@ type Store interface {
 type Memory struct {
 	mu    sync.RWMutex
 	exts  map[string]map[string]TenantExt // tenant -> id
-	prefs map[string]map[string]bool      // tenant|user|ext
+	prefs map[string]map[prefKey]bool     // tenant -> (user, ext)
 }
 
 func NewMemory() *Memory {
-	return &Memory{exts: map[string]map[string]TenantExt{}, prefs: map[string]map[string]bool{}}
+	return &Memory{exts: map[string]map[string]TenantExt{}, prefs: map[string]map[prefKey]bool{}}
 }
 
 func (m *Memory) GetExt(ctx context.Context, id string) (TenantExt, bool, error) {
@@ -88,26 +88,26 @@ func (m *Memory) DeleteExt(ctx context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.exts[t], id)
-	if pm := m.prefs[t]; pm != nil {
-		for k := range pm {
-			if len(k) > len(id) && k[len(k)-len(id)-1:] == "|"+id {
-				delete(pm, k)
-			}
+	for k := range m.prefs[t] {
+		if k.ext == id {
+			delete(m.prefs[t], k)
 		}
 	}
 	return nil
 }
 
-func prefKey(ctx context.Context, ext string) (string, string, error) {
+type prefKey struct{ user, ext string }
+
+func keyFor(ctx context.Context, ext string) (string, prefKey, error) {
 	p, ok := tenant.PrincipalFrom(ctx)
 	if !ok {
-		return "", "", tenant.ErrNoTenant
+		return "", prefKey{}, tenant.ErrNoTenant
 	}
-	return p.TenantID, p.UserID + "|" + ext, nil
+	return p.TenantID, prefKey{p.UserID, ext}, nil
 }
 
 func (m *Memory) UserPref(ctx context.Context, extID string) (bool, bool, error) {
-	t, k, err := prefKey(ctx, extID)
+	t, k, err := keyFor(ctx, extID)
 	if err != nil {
 		return false, false, err
 	}
@@ -118,14 +118,14 @@ func (m *Memory) UserPref(ctx context.Context, extID string) (bool, bool, error)
 }
 
 func (m *Memory) SetUserPref(ctx context.Context, extID string, enabled bool) error {
-	t, k, err := prefKey(ctx, extID)
+	t, k, err := keyFor(ctx, extID)
 	if err != nil {
 		return err
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.prefs[t] == nil {
-		m.prefs[t] = map[string]bool{}
+		m.prefs[t] = map[prefKey]bool{}
 	}
 	m.prefs[t][k] = enabled
 	return nil

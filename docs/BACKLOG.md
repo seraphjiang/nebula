@@ -25,7 +25,7 @@ Legend: `[x]` done, `[~]` in progress, `[ ]` todo, `[!]` blocked (reason on the 
 - [x] M1.7 Discovery: `/openapi.json`, `/llms.txt`, extension asset serving (`/ext/...`), placeholder shell page
 - [x] M1.8 `cmd/nebula` (serve, flags, token file, dev tokens), base path support
 - [x] M1.9 Tests: spec/handler coverage, lifecycle, tenant isolation, MCP parity with REST, path traversal; add `go test` to `npm test`
-- [ ] M1.10 SQLite store (tenant-scoped) behind the same interface; migrations
+- [x] M1.10 SQLite store (tenant-scoped, migrations, newer-schema guard) behind the same interface; shared conformance suite `store/storetest`; `--db` flag
 
 ## HOST Test site under host-app (user request)
 Design (verified 2026-12-26): public URL is behind an AWS ALB with OIDC auth (unauthenticated requests get 302 to the IdP). The ALB adds `x-amzn-oidc-identity` / `x-amzn-oidc-data` to authenticated requests. host-app (port 8200, no MM_TOKEN, not in git) has no auth of its own. Plan: add a proxy route in host-app that only forwards requests carrying `x-amzn-oidc-identity`, adds a shared secret + `X-Forwarded-User`, and sends them to nebula on 127.0.0.1:8210. Nebula in proxy-auth mode trusts only requests with the right secret. Assumption to flag to the user: port 8200 is reachable only from the ALB (security group not verifiable from here), and the ALB listener rule must route `/host-app/nebula/*` to this host.
