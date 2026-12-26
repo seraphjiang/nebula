@@ -118,7 +118,7 @@ export function Dialog(p: { open: boolean; onClose: () => void; title: string; d
 
 export interface TabDef { id: string; label: string; content: ComponentChildren; disabled?: boolean }
 /** WAI-ARIA tabs with roving tabindex and arrow/Home/End keys. Controlled or uncontrolled. */
-export function Tabs(p: { tabs: TabDef[]; value?: string; defaultValue?: string; onChange?: (id: string) => void; label?: string }) {
+export function Tabs(p: { tabs: TabDef[]; value?: string; defaultValue?: string; onChange?: (id: string) => void; label?: string; /** "pill": a quiet segmented bar for tabs nested inside another set of tabs */ variant?: "line" | "pill" }) {
   const uid = useId();
   const [inner, setInner] = useState(p.defaultValue ?? p.tabs[0]?.id);
   const cur = p.value ?? inner;
@@ -138,7 +138,7 @@ export function Tabs(p: { tabs: TabDef[]; value?: string; defaultValue?: string;
   };
   return (
     <div>
-      <div class="nb-tablist" role="tablist" aria-label={p.label} onKeyDown={onKey}>
+      <div class={cx("nb-tablist", p.variant === "pill" && "nb-tablist-pill")} role="tablist" aria-label={p.label} onKeyDown={onKey}>
         {p.tabs.map((t) => (
           <button key={t.id} type="button" role="tab" class="nb-tab" data-tab={t.id} id={`${uid}-t-${t.id}`} aria-controls={`${uid}-p-${t.id}`}
             aria-selected={t.id === cur} tabIndex={t.id === cur ? 0 : -1} disabled={t.disabled} onClick={() => select(t.id)}>{t.label}</button>

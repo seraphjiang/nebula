@@ -194,6 +194,9 @@
 .nb-tab[aria-selected="true"] { color: var(--nb-fg); border-bottom-color: var(--nb-primary); font-weight: 600; }
 .nb-tab:disabled { opacity: .5; cursor: not-allowed; }
 .nb-tabpanel { padding: 18px 0 4px; }
+.nb-tablist-pill { display: inline-flex; max-width: 100%; gap: 2px; padding: 3px; background: var(--nb-muted); border: 1px solid var(--nb-border); border-radius: var(--nb-radius-lg); }
+.nb-tablist-pill .nb-tab { margin: 0; border: 0; border-radius: var(--nb-radius); padding: 5px 12px; font-size: var(--nb-text-sm); white-space: nowrap; }
+.nb-tablist-pill .nb-tab[aria-selected="true"] { background: var(--nb-card); box-shadow: 0 0 0 1px var(--nb-border-strong); }
 .nb-tabpanel:focus { outline: none; }
 
 /* Table */

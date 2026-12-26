@@ -40,8 +40,11 @@ export const byText = (m: Mounted, sel: string, t: string | RegExp) => m.qa(sel)
 /** The input a <label> points at, the way assistive tech finds it. */
 export const field = (m: Mounted, label: string) => {
   const l = m.qa("label").find((x) => x.textContent === label);
-  if (!l) throw new Error("no label " + label);
-  return m.shadow.getElementById(l.getAttribute("for")!) as HTMLInputElement;
+  if (l) return m.shadow.getElementById(l.getAttribute("for")!) as HTMLInputElement;
+  // a control may carry its name as aria-label instead of a visible label (toolbar search fields)
+  const a = m.qa("input,select,textarea").find((x) => x.getAttribute("aria-label") === label);
+  if (!a) throw new Error("no label " + label);
+  return a as HTMLInputElement;
 };
 
 export type Handler = (o: ReqOpts & { method: string; path: string }) => unknown;

@@ -68,7 +68,7 @@ function SignIn(p: { api: Api; base: string; status: AuthStatus; expired: boolea
       {p.expired && <Alert tone="info">Your session expired. Sign in again to continue.</Alert>}
       {p.status.localLogin && (
         <form onSubmit={submit} aria-labelledby="nbv-t" noValidate>
-          <Input label="Username" autocomplete="username" value={f.username} onInput={(e) => setF({ ...f, username: (e.target as HTMLInputElement).value })} required />
+          <Input label="Username" autocomplete="username" autoFocus value={f.username} onInput={(e) => setF({ ...f, username: (e.target as HTMLInputElement).value })} required />
           <Input label="Password" type="password" autocomplete="current-password" value={f.password} onInput={(e) => setF({ ...f, password: (e.target as HTMLInputElement).value })} required />
           {err && <Alert>{err}</Alert>}
           <Button type="submit" size="lg" block loading={busy}>{busy ? "Signing in..." : "Sign in"}</Button>

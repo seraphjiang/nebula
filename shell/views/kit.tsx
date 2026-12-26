@@ -56,6 +56,14 @@ export const VIEWS_CSS = `
 .nbv-muted{color:var(--nb-muted-fg)}.nbv-mono{font-family:var(--nb-mono)}
 .nbv-row{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;margin:0 0 16px}
 .nbv-row>.nb-field{min-width:12rem}.nbv-grow{flex:1;min-width:12rem}
+.nbv-bar{display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap;margin:0 0 14px}
+.nbv-bar .nbv-grow{max-width:26rem}
+.nbv-bar .nb-input,.nbv-bar .nb-select{height:var(--nb-control-h-sm);font-size:var(--nb-text-sm)}
+.nbv-chips{margin-left:auto;gap:2px;padding:2px;border:1px solid var(--nb-border);border-radius:var(--nb-radius-lg);background:var(--nb-muted)}
+.nbv-chips .nb-btn{box-shadow:none}.nbv-chips .nb-btn[aria-pressed="true"]{background:var(--nb-card);box-shadow:0 0 0 1px var(--nb-border-strong)}
+.nbv-count{color:var(--nb-muted-fg);font-variant-numeric:tabular-nums;font-weight:500}
+.nbv-sig{display:inline-flex;align-items:center;gap:5px;margin-left:6px;white-space:nowrap}
+.nbv-sig .nb-dot{width:6px;height:6px;box-shadow:none!important}
 .nbv-perms{margin:6px 0;padding:0;list-style:none;display:grid;gap:6px}
 .nbv-perms li{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;padding:6px 10px;border:1px solid var(--nb-border);border-radius:var(--nb-radius);background:var(--nb-muted)}
 .nbv-check{display:flex;gap:8px;align-items:flex-start;margin:12px 0;cursor:pointer}
@@ -136,10 +144,10 @@ export const VIEWS_CSS = `
 .nbv-detail summary{cursor:pointer;color:var(--nb-link);font-size:var(--nb-text-sm)}
 /* sign-in and setup */
 .nbv-auth{min-height:100vh;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:24px 16px;background:radial-gradient(60rem 30rem at 50% -10%,color-mix(in srgb,var(--nb-primary) 14%,transparent),transparent),var(--nb-bg)}
-.nbv-auth-card{width:min(25rem,100%);padding:28px;border:1px solid var(--nb-border);border-radius:var(--nb-radius-xl);background:var(--nb-card);box-shadow:var(--nb-shadow-2);display:grid;gap:16px}
+.nbv-auth-card{width:min(26rem,100%);padding:32px;border:1px solid var(--nb-border);border-radius:var(--nb-radius-xl);background:var(--nb-card);box-shadow:var(--nb-shadow-2);display:grid;gap:16px}
 .nbv-auth-brand{display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center}
 .nbv-auth-brand .nb-brand-mark{width:44px;height:44px;border-radius:13px}
-.nbv-auth-title{margin:0;font-size:var(--nb-text-xl);font-weight:650;letter-spacing:-.015em}
+.nbv-auth-title{margin:0;font-size:var(--nb-text-2xl);font-weight:650;letter-spacing:-.025em}
 .nbv-auth-sub{margin:0;color:var(--nb-muted-fg);font-size:var(--nb-text-sm);max-width:30ch}
 .nbv-auth form{display:grid;gap:14px}
 .nbv-auth .nb-alert{margin:0}
