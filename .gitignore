@@ -11,3 +11,4 @@ data/
 extensions/*/web/index.js
 core/server/shellassets/dist/*
 !core/server/shellassets/dist/.gitkeep
+secrets/

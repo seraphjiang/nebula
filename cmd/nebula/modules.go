@@ -4,6 +4,7 @@ import (
 	"flag"
 	"io"
 	"log/slog"
+	"net/http"
 
 	"nebula.dev/nebula/core/server/httpapi"
 	"nebula.dev/nebula/core/server/store"
@@ -30,3 +31,26 @@ type ServeModule struct {
 var serveModules []ServeModule
 
 func RegisterServeModule(m ServeModule) { serveModules = append(serveModules, m) }
+
+// serveHooks lets a module wrap the whole server (for example request tracing) without editing main.go further.
+// Wrappers are applied in registration order. Both are no-ops until something registers.
+type serveHooks struct {
+	auth    []func([]httpapi.Authenticator) []httpapi.Authenticator
+	handler []func(http.Handler) http.Handler
+}
+
+var hooks serveHooks
+
+func (h *serveHooks) wrapAuth(a []httpapi.Authenticator) []httpapi.Authenticator {
+	for _, f := range h.auth {
+		a = f(a)
+	}
+	return a
+}
+
+func (h *serveHooks) wrapHandler(next http.Handler) http.Handler {
+	for _, f := range h.handler {
+		next = f(next)
+	}
+	return next
+}

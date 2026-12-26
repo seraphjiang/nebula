@@ -47,6 +47,11 @@ func main() {
 			fmt.Fprintln(os.Stderr, "nebula dev:", err)
 			os.Exit(1)
 		}
+	case "healthcheck":
+		if err := runHealthcheck(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "nebula healthcheck:", err)
+			os.Exit(1)
+		}
 	case "version", "--version":
 		fmt.Println("nebula", version)
 	default:
@@ -56,7 +61,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: nebula serve [flags] | nebula dev [flags] | nebula version")
+	fmt.Fprintln(os.Stderr, "usage: nebula serve [flags] | nebula dev [flags] | nebula healthcheck | nebula version")
 }
 
 func readSecretFile(path string) (string, error) {
@@ -217,12 +222,13 @@ func serve(args []string) error {
 		}
 		mods = append(mods, mod)
 	}
+	auth = hooks.wrapAuth(auth)
 	srv, err := httpapi.New(httpapi.Config{Version: version, BasePath: *basePath, Auth: auth, Logger: log, Modules: mods}, sp, svc, cat)
 	if err != nil {
 		return err
 	}
 
-	hs := &http.Server{Addr: *addr, Handler: srv, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
+	hs := &http.Server{Addr: *addr, Handler: hooks.wrapHandler(srv), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	errc := make(chan error, 1)

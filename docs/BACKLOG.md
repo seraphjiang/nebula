@@ -37,6 +37,13 @@ Design (verified 2026-12-26): public URL is behind an AWS ALB with OIDC auth (un
 - [x] H5 docs/HOSTING.md
 - [x] H7 Verify ALB `x-amzn-oidc-data` JWT in nebula (stdlib ecdsa, pinned signer ARN `--alb-signer`, forwarded user must match the signed subject); mutation-tested. User confirmed (2026-12-26) port 8200 is reachable only from the ALB, so header forgery is not exposed; the ARN is now optional defence in depth (low priority)
 
+## M1c Configuration, values and feature flags (user request 2026-12-26: early milestone, no hard-coded internal details anywhere)
+- [ ] M1c.1 Config system: typed schema registry, layered sources (defaults < file < env < flags < per-tenant override), validation, redaction of secrets, hot reload where safe, `nebula config show|validate`
+- [ ] M1c.2 Feature flags: boolean/variant flags with tenant, role, user and percentage targeting, kill switch, defaults from config, evaluation API for core, extensions and the UI shell
+- [ ] M1c.3 API and agent surface: `/v1/config` and `/v1/flags` in the spec (admin scope, MCP tools, audit), change history
+- [ ] M1c.4 Hygiene: scan that fails the build on hard-coded hostnames, account ids, absolute home paths, internal URLs; move existing ones (deploy unit, docs, defaults) into config/examples
+- [ ] M1c.5 Docs: `docs/CONFIG.md` listing every key, env var, default and who may change it
+
 ## M1a Dev server
 - [x] M1a.1 Build graph (`core/dev/graph`): targets with globs and `!` exclusions, deps/cycle validation, change classification (direct / affected / ignored / unmatched), content hashing, early cutoff, `Run` with failure isolation; default graph for this repo discovers extensions; test that every file in the repo is claimed by a target or an ignore rule; mutation-tested
 - [x] M1a.2 `nebula dev` supervisor (`core/dev`, `cmd/nebula/dev.go`): polling watcher with debounce, graph-driven minimal rebuild, blue/green server restart behind a proxy (old server keeps serving if the build or the new server fails), reactions (restart / hot-swap / reload / refresh-boot), real `go build` executor, real-process launcher; mutation-tested; frontend and WASM builders are reported as skipped until M2/M5
