@@ -33,7 +33,7 @@ Design (verified 2026-12-26): public URL is behind an AWS ALB with OIDC auth (un
 - [x] H2 Base path `/host-app/nebula` (accept with or without prefix; generated URLs include it)
 - [x] H3 Reverse-proxy route inside host-app (`app/nebula_proxy.py`), tested in-process. LIVE: host-app restarted on 2026-12-26 with the user's go-ahead; verified on localhost:8200
 - [~] H4 Nebula runs as a background process of this session. Auto mode blocked installing a boot-persistent systemd unit (user never asked for one); unit is in `deploy/nebula.service`, waiting for the user to install it or say yes. [!] needs user: restart host-app, optionally install unit
-- [ ] H6 GATE before M4/M5: restrict admin to an allowlist and switch the hosted site to real login (M3); no vault or WASM upload on the open test tenant
+- [~] H6 GATE before M4/M5: restrict admin to an allowlist and switch the hosted site to real login (M3); no vault or WASM upload on the open test tenant Done: empty --admins now means nobody is admin (proxy mode). Todo: switch the hosted site to real login (--auth) and set admins
 - [x] H5 docs/HOSTING.md
 - [x] H7 Verify ALB `x-amzn-oidc-data` JWT in nebula (stdlib ecdsa, pinned signer ARN `--alb-signer`, forwarded user must match the signed subject); mutation-tested. User confirmed (2026-12-26) port 8200 is reachable only from the ALB, so header forgery is not exposed; the ARN is now optional defence in depth (low priority)
 
@@ -51,11 +51,12 @@ Design (verified 2026-12-26): public URL is behind an AWS ALB with OIDC auth (un
 - [ ] M1a.4 Parity test: same artifact layout as dist
 
 ## M1b Extension store backend
-- [ ] M1b.1 Registry client (static index.json over HTTP/S3/file), search
-- [ ] M1b.2 Package format `.nebulaext`, hashes, pack and verify commands
-- [ ] M1b.3 Signature verification (minisign), trusted publisher keys, allowUnsigned policy
-- [ ] M1b.4 Update flow with pending permissions, rollback, revocation list
-- [ ] M1b.5 Audit log
+- [x] M1b.1 Registry client (static index.json over HTTP/S3/file), search (merged; catalog hot-load of registry installs is still todo, see M1b.6)
+- [x] M1b.2 Package format `.nebulaext`, hashes, pack and verify commands
+- [x] M1b.3 Signature verification (minisign), trusted publisher keys, allowUnsigned policy
+- [x] M1b.4 Update flow with pending permissions, rollback, revocation list
+- [x] M1b.5 Audit log
+- [ ] M1b.6 Hot-load registry-installed extensions into the runtime catalog (today only visible after restart), per-tenant enabled check on `/v1/x`, audit rows for revocations of non-registry installs
 
 ## M2 Shell
 - [x] M2.1 Shell build (esbuild), embedded into the Go binary
@@ -63,6 +64,7 @@ Design (verified 2026-12-26): public URL is behind an AWS ALB with OIDC auth (un
 - [x] M2.3 Real `@nebula/sdk` runtime and `@nebula/ui` (shadcn components, tokens)
 - [x] M2.4 hello-ext built and loaded without rebuilding core (the proof)
 - [~] M2.5 Isolation tests (CSS leak, DOM access) in a real browser Done: CSS leak and shadow-DOM isolation e2e in headless Chromium (tests/e2e/shell.test.mjs). Todo: review for more attack cases, run against remote BASE_URL
+- [ ] M2.6 Shell screens for login/setup, extension store (M2c), agent chat (M2b.2/3) using @nebula/ui
 
 ## M2c Store UI
 - [ ] M2c.1 Admin: browse, install, review permissions, approve, policy, uninstall
@@ -76,31 +78,33 @@ Design (verified 2026-12-26): public URL is behind an AWS ALB with OIDC auth (un
 - [ ] M2d.5 OpenTelemetry in server and browser, devtools extension, trace links in test failures
 
 ## M2b Agent experience
-- [ ] M2b.1 Agent gateway: sessions, SSE event stream, model provider interface, scripted fake provider
+- [x] M2b.1 Agent gateway: sessions, SSE event stream, model provider interface, scripted fake provider
 - [ ] M2b.2 Shell agent panel, command palette, view context, frontend actions
 - [ ] M2b.3 Generative UI catalog, approvals with diff
-- [ ] M2b.4 Provider adapters (Anthropic, OpenAI-compatible), keys from the vault
+- [~] M2b.4 Provider adapters (Anthropic, OpenAI-compatible), keys from the vault Done: adapters; Todo: keys from the vault (now env or key file)
 
 ## M3 Identity
-- [ ] M3.1 Local login, sessions, password hashing
-- [ ] M3.2 OIDC / OAuth login, OAuth 2.1 authorization server for MCP clients
-- [ ] M3.3 Orgs, roles, RBAC, per-datasource grants
-- [ ] M3.4 Scoped tokens (`createToken`), Postgres RLS store, tenant isolation tests in pooled mode
+- [x] M3.1 Local login, sessions, password hashing
+- [~] M3.2 OIDC / OAuth login, OAuth 2.1 authorization server for MCP clients Done: OIDC code+PKCE login. Todo: OAuth 2.1 authorization server for MCP clients
+- [x] M3.3 Orgs, roles, RBAC, per-datasource grants
+- [~] M3.4 Scoped tokens (`createToken`), Postgres RLS store, tenant isolation tests in pooled mode Done: scoped tokens. Todo: Postgres RLS store, pooled-mode isolation tests
+- [ ] M3.5 Hosted site on real login: `--auth` + `--admins`, plus using the identity module together with proxy auth
 
 ## M4 Vault and data sources
 - [x] M4.1 Credential vault, envelope encryption, KMS interface
 - [x] M4.2 Datasource CRUD, connector interface, connector JSON Schemas
-- [ ] M4.3 Connectors: Prometheus, OpenSearch (agent in flight)
+- [x] M4.3 Connectors: Prometheus, OpenSearch
 - [x] M4.4 Connectors: ClickHouse, S3, CloudWatch, Datadog
 - [~] M4.5 Query limits, cost guard, result frames Done: row cap, timeout, allowlist, frames. Todo: cost guard
+- [ ] M4.6 Wire datasource and events services into the wasm host (`datasource:<id>`, `events:<topic>`), key-count quota for extension KV
 
 ## M5 WASM extension host
-- [ ] M5.1 wazero runtime, ABI, host functions behind permissions
-- [ ] M5.2 Memory and time limits, per-tenant instances
-- [ ] M5.3 Server-side route mounting at `/x/<id>/...`, sample wasm extension, sandbox escape tests
+- [x] M5.1 wazero runtime, ABI, host functions behind permissions
+- [x] M5.2 Memory and time limits, per-tenant instances
+- [x] M5.3 Server-side route mounting at `/x/<id>/...`, sample wasm extension, sandbox escape tests
 
 ## M6 Agents, MCP and integrations
-- [ ] M6.1 Agent and MCP server configuration
+- [x] M6.1 Agent and MCP server configuration
 - [ ] M6.2 Permissioned MCP client proxy with audit
 - [ ] M6.3 Outbound OAuth integrations and webhooks
 
