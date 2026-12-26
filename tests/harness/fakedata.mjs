@@ -7,12 +7,12 @@ import { createServer } from "node:http";
 const SERVICES = ["frontend", "checkout", "payment", "inventory", "auth"];
 const LEVELS = ["INFO", "INFO", "INFO", "WARN", "ERROR", "DEBUG"];
 
-/** 60 docs, one every 2 minutes ending at `end`; every ERROR carries a trace_id, other rows sometimes. */
+/** 60 docs, one every 50 seconds, so all fall in the last hour ending at `end`; every ERROR carries a trace_id, other rows sometimes. */
 export function makeDocs(end = Date.now(), n = 60) {
   const docs = [];
   for (let i = 0; i < n; i++) {
     const level = LEVELS[i % LEVELS.length], service = SERVICES[i % SERVICES.length];
-    const t = new Date(end - (n - i) * 120000);
+    const t = new Date(end - (n - i) * 50000);
     docs.push({
       "@timestamp": t.toISOString().replace("T", " ").replace("Z", ""), service, severity_text: level, severity_number: { DEBUG: 5, INFO: 9, WARN: 13, ERROR: 17 }[level],
       body: `${service} handled request ${1000 + i} ${level === "ERROR" ? "failed with status 500" : "ok"}`,
@@ -34,7 +34,7 @@ function runPPL(text, docs) {
   for (const c of cmds.slice(1)) {
     let m;
     if ((m = /^where\s+`?([\w@.]+)`?\s*=\s*'([^']*)'$/i.exec(c))) rows = rows.filter((d) => String(d[m[1]]) === m[2]);
-    else if ((m = /^where\s+@timestamp\b/i.exec(c))) continue; // the server's time filter: the fake serves its whole window
+    else if (/^where\s+`?@timestamp`?\s*(>=|<|>|<=)/i.test(c)) continue; // the server's time filter: the fake serves its whole window
     else if ((m = /^head\s+(\d+)$/i.exec(c))) rows = rows.slice(0, Number(m[1]));
     else if ((m = /^stats\s+count\(\)\s+by\s+span\(@timestamp,\s*(\d+)([smhd])\)$/i.exec(c))) {
       const ms = Number(m[1]) * SPAN_MS[m[2]], by = new Map();

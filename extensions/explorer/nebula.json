@@ -1,0 +1,13 @@
+{
+  "id": "nebula.explorer",
+  "name": "Explorer",
+  "version": "0.1.0",
+  "description": "Search logs and tables with PPL or SQL: query bar with diagnostics, time range, field sidebar, histogram, expandable rows, saved and shared queries.",
+  "engines": { "nebula": "^0.1.0", "sdk": "^0.1.0" },
+  "web": { "entry": "web/index.js", "styles": ["web/index.css"], "isolation": "shadow" },
+  "contributes": {
+    "nav": [{ "id": "explorer", "title": "Explorer", "route": "/explorer", "icon": "search", "order": 15 }],
+    "agentContext": ["explorer"]
+  },
+  "permissions": ["datasource:*", "kv"]
+}

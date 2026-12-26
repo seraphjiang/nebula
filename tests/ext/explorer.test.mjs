@@ -1,0 +1,219 @@
+// Unit tests for the pure logic of the Explorer extension (field stats, histogram, query rewriting, share links, spans)
+// and for its store with a fake extension context (no browser).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { build } from "esbuild";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve, dirname } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const tmp = mkdtempSync(join(tmpdir(), "explorer-logic-"));
+const load = async (rel) => {
+  const out = join(tmp, rel.replace(/[/.]/g, "_") + ".mjs");
+  await build({ entryPoints: [join(root, rel)], outfile: out, bundle: true, format: "esm", logLevel: "silent", alias: { "@nebula/sdk": join(root, "packages/sdk/src/index.ts") } });
+  return import(pathToFileURL(out).href);
+};
+const L = await load("extensions/explorer/web/src/logic.ts");
+const S = await load("extensions/explorer/web/src/store.ts");
+
+const frame = (fields, values, meta) => ({ fields: fields.map(([name, type]) => ({ name, type })), values, meta });
+const logs = frame([["@timestamp", "time"], ["service", "string"], ["trace_id", "string"], ["attributes", "json"]], [
+  ["2026-12-26T10:00:00Z", "2026-12-26T10:10:00Z", "2026-12-26T10:20:00Z", "2026-12-26T10:50:00Z"],
+  ["a", "a", "b", "a"], ["t1", null, "t3", ""], [{ x: 1 }, { x: 2 }, null, null]]);
+
+test("fieldStats: top values with counts and percentages, nulls and empty ignored, objects not counted", () => {
+  const st = L.fieldStats(logs, 2);
+  const svc = st.find((s) => s.name === "service");
+  assert.deepEqual(svc.top, [{ value: "a", count: 3, pct: 75 }, { value: "b", count: 1, pct: 25 }]);
+  assert.equal(svc.distinct, 2);
+  const tr = st.find((s) => s.name === "trace_id");
+  assert.equal(tr.nonNull, 2); assert.equal(tr.samples, true);
+  assert.deepEqual(st.find((s) => s.name === "attributes").top, []);
+});
+
+test("buckets: rows counted per time bucket inside the range, stats frames read back in time order", () => {
+  const from = Date.parse("2026-12-26T10:00:00Z"), to = Date.parse("2026-12-26T11:00:00Z");
+  const b = L.bucketRows(logs, "@timestamp", from, to, 6);
+  assert.deepEqual(b.map((x) => x.count), [1, 1, 1, 0, 0, 1]);
+  const stats = frame([["count()", "number"], ["span(@timestamp,1h)", "time"]], [[5, 3], ["2026-12-26T11:00:00Z", "2026-12-26T10:00:00Z"]]);
+  assert.deepEqual(L.bucketsFromStats(stats).map((x) => x.count), [3, 5]);
+  assert.deepEqual(L.bucketRows(logs, "nope", from, to), []);
+});
+
+test("densify fills the empty buckets of a stats result across the range", () => {
+  const w = L.intervalMs("5m");
+  assert.equal(w, 300000);
+  const from = Date.parse("2026-12-26T10:00:00Z"), to = Date.parse("2026-12-26T10:30:00Z");
+  const d = L.densify([{ t: from + w, count: 7 }, { t: from + 3 * w, count: 2 }], from, to, w);
+  assert.deepEqual(d.map((x) => x.count), [0, 7, 0, 2, 0, 0, 0]);
+  assert.equal(L.densify([{ t: 1, count: 1 }], from, to, 0).length, 1, "an unknown interval leaves the data alone");
+});
+
+test("time parsing and interval choice", () => {
+  const now = Date.parse("2026-12-26T12:00:00Z");
+  assert.equal(L.parseTime("now-15m", now), now - 15 * 60000);
+  assert.ok(Number.isNaN(L.parseTime("yesterday", now)));
+  assert.equal(L.resolve({ from: "now", to: "now-1h" }, now), null, "from must be before to");
+  assert.equal(L.intervalFor(3600e3), "1m");
+  assert.equal(L.intervalFor(24 * 3600e3), "30m");
+  assert.equal(L.intervalFor(1e12), "1d");
+});
+
+test("histogramQuery only rewrites plain PPL searches", () => {
+  assert.equal(L.histogramQuery("ppl", "source=logs | where x = 1", "@timestamp", "5m"), "source=logs | where x = 1 | stats count() by span(@timestamp, 5m)");
+  assert.equal(L.histogramQuery("ppl", "source=logs |", "@timestamp", "5m"), "source=logs | stats count() by span(@timestamp, 5m)");
+  assert.equal(L.histogramQuery("ppl", "source=logs | stats count() by service", "@timestamp", "5m"), null);
+  assert.equal(L.histogramQuery("ppl", "source=logs | head 5", "@timestamp", "5m"), null);
+  assert.equal(L.histogramQuery("sql", "SELECT 1", "@timestamp", "5m"), null);
+  assert.match(L.histogramQuery("ppl", "source=logs", "event time", "5m"), /span\(`event time`, 5m\)/);
+});
+
+test("addFilter appends a where clause, escapes quotes, supports exclusion, and refuses SQL", () => {
+  assert.equal(L.addFilter("ppl", "source=l | head 5", "service", "a'b"), "source=l | head 5 | where service = 'a''b'");
+  assert.equal(L.addFilter("ppl", "source=l", "attributes.http route", "x", true), "source=l | where `attributes.http route` != 'x'");
+  assert.equal(L.addFilter("sql", "SELECT 1", "a", "b"), null);
+  assert.equal(L.addFilter("ppl", "  ", "a", "b"), null);
+});
+
+test("trace links: id recognised under common names and only when it looks like an id", () => {
+  assert.equal(L.traceIdOf({ trace_id: "abc123def4567890" }), "abc123def4567890");
+  assert.equal(L.traceIdOf({ TraceId: "abc123def4567890" }), "abc123def4567890");
+  assert.equal(L.traceIdOf({ trace_id: "not an id; drop table" }), undefined);
+  assert.equal(L.traceIdOf({ trace_id: null }), undefined);
+  assert.equal(L.traceLink("abcdef12", "ds 1"), "/traces/abcdef12?ds=ds%201");
+});
+
+test("spanRows orders a trace as a tree with depth", () => {
+  const f = frame([["traceId", "string"], ["spanId", "string"], ["parentSpanId", "string"], ["serviceName", "string"], ["operation", "string"], ["startTime", "time"], ["durationMs", "number"], ["status", "string"]], [
+    ["t", "t", "t"], ["c", "r", "g"], ["r", "", "c"], ["s2", "s1", "s3"], ["op", "op", "op"],
+    ["2026-12-26T10:00:00.100Z", "2026-12-26T10:00:00.000Z", "2026-12-26T10:00:00.200Z"], [50, 400, 10], ["OK", "OK", "ERROR"]]);
+  assert.deepEqual(L.spanRows(f).map((s) => [s.spanId, s.depth]), [["r", 0], ["c", 1], ["g", 2]]);
+});
+
+test("share links round-trip and reject garbage", () => {
+  const s = { datasourceId: "ds1", language: "ppl", text: "source=l | where a = 'b&c'", range: { from: "now-6h", to: "now" }, timeField: "ts" };
+  assert.deepEqual(L.fromParams(L.toParams(s)), s);
+  assert.deepEqual(L.fromParams(new URLSearchParams("lang=PPL%3B&from=x&to=y&q=")), {});
+  assert.equal(L.fromParams(new URLSearchParams("q=" + "x".repeat(10000))).text.length, L.MAX_SHARE_TEXT);
+});
+
+// ---- the store against a fake extension context ----
+function fakeCtx({ queryLog = [], fail } = {}) {
+  const storage = new Map();
+  const dsList = [{ id: "d-os", name: "Logs", type: "opensearch", queryLanguages: ["ppl", "sql"], default: true }, { id: "d-ch", name: "CH", type: "clickhouse", queryLanguages: ["sql"] }, { id: "d-pr", name: "Prom", type: "prometheus", queryLanguages: ["promql"] }];
+  const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
+  const ctx = {
+    data: { listDatasources: async () => dsList },
+    storage: {
+      list: async (scope, prefix) => [...storage].filter(([k]) => k.startsWith(scope + "|" + prefix)).map(([k, v]) => ({ key: k.split("|")[1], value: v, updatedAt: "" })),
+      set: async (scope, key, v) => void storage.set(scope + "|" + key, v), delete: async (scope, key) => void storage.delete(scope + "|" + key),
+    },
+    ui: { navigate: (p) => (ctx.navigated = p) },
+    api: { fetch: async (path, init) => {
+      const body = init.body ? JSON.parse(init.body) : undefined;
+      queryLog.push({ path, body });
+      if (path === "/v1/query-languages") return json({ items: [{ id: "ppl", label: "PPL", datasourceTypes: ["opensearch"] }, { id: "sql", label: "SQL", datasourceTypes: ["opensearch", "clickhouse"] }, { id: "promql", label: "PromQL", datasourceTypes: ["prometheus"] }] });
+      if (path === "/v1/query/analyze") return json({ language: body.language, valid: !/bad/.test(body.text), diagnostics: /bad/.test(body.text) ? [{ severity: "error", message: "unknown command", pos: { offset: 0, line: 1, column: 1 } }] : [], explanation: { summary: "ok" }, completions: [{ label: "head", kind: "command" }] });
+      if (path === "/v1/query") {
+        if (fail) return json({ code: "upstream_error", message: "boom", hint: "check it" }, 502);
+        if (/stats count\(\) by span/.test(body.text)) return json({ frames: [frame([["count()", "number"], ["span(@timestamp,1m)", "time"]], [[2, 3], ["2026-12-26T10:00:00Z", "2026-12-26T10:01:00Z"]])] });
+        return json({ frames: [logs], language: body.language, datasource: body.datasource, text: body.text, warnings: ["w1"] });
+      }
+      return json({ message: "no route" }, 404);
+    } },
+  };
+  return { ctx, storage, queryLog };
+}
+const fresh = async (o) => { const f = fakeCtx(o); const x = S.createExplorer(f.ctx, { analyzeDelayMs: 0 }); await x.init(); return { ...f, x }; };
+const tick = () => new Promise((r) => setTimeout(r, 10));
+
+test("store: init lists only PPL/SQL datasources, picks the default, offers the languages of that datasource", async () => {
+  const { x } = await fresh();
+  const st = x.get();
+  assert.deepEqual(st.datasources.map((d) => d.id), ["d-os", "d-ch"]);
+  assert.equal(st.dsId, "d-os");
+  assert.deepEqual(x.langsOf(x.ds()), ["ppl", "sql"]);
+  await x.setDatasource("d-ch");
+  assert.deepEqual(x.langsOf(x.ds()), ["sql"]);
+  assert.equal(x.get().lang, "sql", "the language follows the datasource");
+  assert.throws(() => x.setLanguage("ppl"));
+});
+
+test("store: run sends language, range and time field, then a histogram query; fills result, histogram and top values", async () => {
+  const { x, queryLog } = await fresh();
+  x.setText("source=logs"); x.setRange({ from: "now-1h", to: "now" });
+  await x.run();
+  const qs = queryLog.filter((q) => q.path === "/v1/query").map((q) => q.body);
+  assert.equal(qs.length, 2);
+  assert.deepEqual([qs[0].datasource, qs[0].language, qs[0].text, qs[0].timeField, qs[0].timeRange], ["d-os", "ppl", "source=logs", "@timestamp", { from: "now-1h", to: "now" }]);
+  assert.match(qs[1].text, /^source=logs \| stats count\(\) by span\(@timestamp, 1m\)$/);
+  const st = x.get();
+  assert.equal(st.status, "ok");
+  assert.equal(st.hist.source, "query");
+  assert.deepEqual(st.out.warnings, ["w1"]);
+  assert.equal(x.summary().rows[0].rows, 4);
+});
+
+test("store: SQL runs once, without the PPL-only time field; histogram falls back to the returned rows", async () => {
+  const { x, queryLog } = await fresh();
+  x.setLanguage("sql"); x.setText("SELECT * FROM logs"); x.setRange({ from: "2026-12-26T10:00:00Z", to: "2026-12-26T11:00:00Z" });
+  await x.run();
+  const qs = queryLog.filter((q) => q.path === "/v1/query");
+  assert.equal(qs.length, 1);
+  assert.equal(qs[0].body.timeField, undefined);
+  assert.equal(x.get().hist.source, "rows");
+});
+
+test("store: errors keep message and hint; empty text and bad ranges never reach the server", async () => {
+  const { x, queryLog } = await fresh({ fail: true });
+  await x.run();
+  assert.equal(x.get().status, "error"); assert.match(x.get().error, /Type a query/);
+  x.setText("source=l"); await x.run();
+  assert.deepEqual([x.get().status, x.get().error, x.get().errorHint], ["error", "boom", "check it"]);
+  assert.throws(() => x.setRange({ from: "now", to: "now-1h" }), /invalid time range/);
+  assert.equal(queryLog.filter((q) => q.path === "/v1/query").length, 2, "main + histogram of the one real run, none for the empty text");
+});
+
+test("store: diagnostics come from analyze and never block", async () => {
+  const { x } = await fresh();
+  x.setText("source=l | bad"); await tick();
+  assert.equal(x.get().analysis.valid, false);
+  assert.equal(x.get().analysis.diagnostics[0].message, "unknown command");
+  x.setText("source=l | head 1"); await tick();
+  assert.equal(x.get().analysis.valid, true);
+});
+
+test("store: sidebar filters edit the PPL text; SQL gets a note instead", async () => {
+  const { x } = await fresh();
+  x.setText("source=l"); x.addFilter("service", "a");
+  assert.equal(x.get().text, "source=l | where service = 'a'");
+  x.setLanguage("sql"); x.setText("SELECT 1");
+  assert.equal(x.addFilter("service", "a"), null);
+  assert.match(x.get().notice, /PPL/);
+});
+
+test("store: save, share (tenant), reopen, delete; share links restore state on a fresh store", async () => {
+  const { x, storage } = await fresh();
+  x.setText("source=l | where a = 1"); x.setRange({ from: "now-6h", to: "now" });
+  await x.save("Errors", "user"); await x.save("Team view", "tenant");
+  assert.deepEqual([...storage.keys()].map((k) => k.split("|")[0]).sort(), ["tenant", "user"]);
+  assert.deepEqual(x.get().saved.map((s) => [s.name, s.scope]), [["Errors", "user"], ["Team view", "tenant"]]);
+  x.setText("other"); x.setRange({ from: "now-5m", to: "now" });
+  await x.openSaved(x.get().saved[0].id);
+  assert.equal(x.get().text, "source=l | where a = 1"); assert.equal(x.get().range.from, "now-6h");
+  const link = x.shareLink();
+  const y = S.createExplorer(fakeCtx().ctx, { analyzeDelayMs: 0 });
+  await y.init(new URLSearchParams(link.slice(link.indexOf("?") + 1)));
+  assert.deepEqual([y.get().dsId, y.get().lang, y.get().text, y.get().range], ["d-os", "ppl", "source=l | where a = 1", { from: "now-6h", to: "now" }]);
+  await x.deleteSaved(x.get().saved[0].id);
+  assert.equal(x.get().saved.length, 1);
+  await assert.rejects(() => x.save("  "), /name/);
+});
+
+test("store: openTrace navigates to the trace route", async () => {
+  const f = fakeCtx(); const x = S.createExplorer(f.ctx); await x.init();
+  x.openTrace("abcdef0123456789");
+  assert.equal(f.ctx.navigated, "/traces/abcdef0123456789?ds=d-os");
+});
