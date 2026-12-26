@@ -45,3 +45,15 @@ test("whole shell build stays within budget", () => {
   console.log(`  total shell: ${n} B gzip across ${files.length} files`);
   assert.ok(n <= BUDGET.total);
 });
+
+// Regression gate on the homepage critical path (index.html + shell.css + boot.js + sdk.js + app.js and its static chunks):
+// gzip may grow at most 10% versus the last value recorded in docs/perf/size-history.jsonl. A deliberate, larger growth
+// is accepted with NEBULA_SIZE_ALLOW_GROWTH=1 and then recorded (`npm run size:record`) so it becomes the new reference.
+test("homepage critical path gzip did not grow more than 10% since the last recorded run", async () => {
+  const { measureShell, readHistory } = await import("../perf/size-report.mjs");
+  const { checkRegression, flattenReport } = await import("../perf/size-lib.mjs");
+  const cur = flattenReport(measureShell());
+  const r = checkRegression(cur, readHistory(), { allow: process.env.NEBULA_SIZE_ALLOW_GROWTH === "1" });
+  console.log("  " + r.note);
+  assert.ok(r.ok, r.note);
+});
