@@ -24,7 +24,8 @@ A lightweight, extension-first rebuild of OpenSearch Dashboards for agentic syst
 
 | Path | Purpose |
 |---|---|
-| `cmd/nebula` | The binary: `serve`, `dev`, `ext`, `config`, `keys`, `healthcheck`; `wire_*.go` register modules |
+| `cmd/nebula` | The binary: `serve`, `dev`, `ext`, `config`, `keys`, `provision`, `healthcheck`; `wire_*.go` register modules |
+| `core/provision` | Client side of `nebula provision` (declarative extensions and data sources over the public API, `docs/PROVISIONING.md`) |
 | `cmd/nebula-bench`, `cmd/nebula-devdata` | Load driver; dev data seeder |
 | `core/server/<pkg>` | Backend packages (httpapi, auth, tenant, vault, datasource, connector, query, agent, extensions, extstore, config, flags, wasmhost, hygiene, testmode, ...) |
 | `core/dev` | `nebula dev` supervisor, build graph, hot swap client |
@@ -58,6 +59,7 @@ Setup: `npm install` (Go 1.27 and Node needed). In a fresh worktree you may syml
 | Build everything and the binary | `npm run build` (writes `bin/nebula`) |
 | Dev server with hot reload | `go run ./cmd/nebula dev` (defaults to loopback 127.0.0.1:8300, well-known dev tokens) |
 | Run the server | `bin/nebula serve --help` for flags; `bin/nebula config keys` lists settings |
+| Install and approve extensions after a deploy | `bin/nebula provision --url <base> --token-file <file> --file provision.yaml [--dry-run]` (`docs/PROVISIONING.md`) |
 | Regenerate `docs/CONFIG.md` | `go test ./cmd/nebula -run TestConfigDocsUpToDate -update-docs` |
 | Dev data stack (OpenSearch, Prometheus, ClickHouse in containers, loopback) | `npm run devdata:up`, `devdata:seed`, `devdata:status`, `devdata:down`; integration tests `npm run test:devdata` (`docs/DEVDATA.md`) |
 | Size report (homepage critical path, bundles, binary) | `npm run size`; record to history `npm run size:record` (`docs/PERF.md`) |
@@ -133,5 +135,6 @@ Playwright UI tests start their own `nebula` on an ephemeral loopback port with 
 | Tests, CI, perf | `docs/TESTING.md`, `docs/DEV-AND-TEST.md`, `docs/CI.md`, `docs/PERF.md` |
 | UI and automation | `docs/DESIGN.md`, `docs/THEMING.md`, `docs/AUTOMATION.md`, `docs/AGENT-EXPERIENCE.md`, `docs/EXPLORER.md` |
 | Security | `docs/ISOLATION.md`, `docs/CREDENTIALS.md` |
+| Provisioning after deploy | `docs/PROVISIONING.md`, `deploy/provision.example.yaml` |
 | Hosting and data stack | `docs/HOSTING.md`, `docs/AWS.md`, `docs/DEVDATA.md` |
 | OpenSearch Dashboards study | `docs/REFERENCES.md`, `docs/DESIGN-OPTIONS.md` |
