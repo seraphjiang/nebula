@@ -46,6 +46,29 @@ Every command supports `--json` for machine-readable output, so agents and CI ca
 - Secrets are write-only. They never appear in any response.
 - Tenant is derived from the credential, never from a client-supplied header.
 
+## 2a. Datasource types and query languages (M8.3, M8.4)
+
+**A datasource type** is anything a datasource can be: OpenSearch, Prometheus, ClickHouse, S3 and so on. Built-in connectors (`core/server/connector`) and extensions describe a type the same way, `connector.Descriptor`:
+
+```
+id, label, source ("builtin" or the providing extension id),
+configSchema (JSON Schema), credentialSchema (JSON Schema; the fields are stored encrypted, never returned), querySchema,
+capabilities  (query, test, logs, metrics, traces, ...), queryLanguages (ppl, promql, sql), testConnection (bool)
+```
+
+An extension contributes types in its manifest, `contributes.datasourceTypes[]` with exactly those fields (the manifest schema validates them; ids are lowercase `a-z0-9-` and cannot collide with a built-in type or another extension's type). Core then (1) lists them in `GET /v1/datasource-types` for tenants that have the extension enabled, (2) validates every datasource of the type against its `configSchema` and `credentialSchema` on create and update, (3) stores the credentials in the vault, (4) routes `test` and `query` to the type's `connector.Backend` (`Test`, `Query` with the stored config and decrypted credentials), with the same scope, token allowlist, row cap, timeout, cost guard, redaction and audit as built-in types. A declared type without a loaded backend answers `501 datasource_type_backend_unavailable`. Backends are in-process Go today (`datasource.RegisterManifestTypes` takes a resolver); a resolver that calls the extension's WASM component through the wasm host plugs in at the same place. Extension types are registered when the server starts.
+
+Datasources: many per type, one **default per type and tenant** (`default: true`; the first of a type is the default, deleting the default promotes the oldest). `PATCH /v1/datasources/{id}` changes name, config, secrets (merge, `null` removes) and the default flag, validated like a create.
+
+**A query language** (`core/server/query`) is registered once and offers `Validate` (diagnostics with line and column), `Normalize`, `Complete` (hooks; the caller may pass known fields, metrics, labels, tables) and `Explain`. Built in: `ppl`, `promql`, `sql`. `POST /v1/query` takes `{datasource?, language, text, timeRange?, step?, mode?, params?, maxRows?, timeField?, shape?, traceColumns?}`, validates the text, routes it to the datasource type's native query (opensearch: ppl via `/_plugins/_ppl`, sql; prometheus: promql range or instant; clickhouse: sql with `{from}`/`{to}` bound; extension types with a declared language get the generic document `{language, text, mode, step, params, timeField}`), runs it through the datasource service and returns `{frames, warnings, language, datasource, datasourceType, text}`. `POST /v1/query/analyze` runs only the language hooks, `GET /v1/query-languages` lists the languages.
+
+An extension may also contribute **query languages**, `contributes.queryLanguages[]` (`id`, `label`, `keywords`, `functions`, `startsWith`, `forbidden`, `lineComments`). They go through the same `Language` interface and router as the built-in ones (validation, completion hints, explain), are registered per server, cannot replace a built-in language or another extension's, and a datasource type names them in its `queryLanguages`. A language that needs real parsing is Go code registered with `query.Registry.Replace(lang, extensionID)`. Outbound network access of connectors is operator policy (`connectors.allowed_address_ranges`, `connectors.block_private_ranges`, `connectors.extra_blocked_ranges`, `connectors.allow_insecure_tls`); a datasource can only narrow it with `allowedAddressRanges`, and cloud metadata addresses (including IPv6 forms that embed them: NAT64, 6to4, Teredo) are never reachable.
+
+**Frames** (`connector.Frame`) always carry `meta.shape`:
+- `table`: columns of any type, rows are records.
+- `timeseries`: first field `time`, then number fields; each number field is one series and its `labels` identify it.
+- `trace`: one row per span with `traceId, spanId, parentSpanId, serviceName, operation, startTime, durationMs, status, kind, attributes`; spans of a trace form a tree through `parentSpanId` (a missing parent makes a root). Ask for it with `shape: "trace"` (columns are matched by common names, or mapped with `traceColumns`).
+
 ## 3. How we keep the contracts honest
 - **Single source of truth.** `openapi.yaml` and the manifest schema are hand-written first. The Go server, the TypeScript client, MCP tools and docs are generated from them. A CI check fails if generated code is stale.
 - **Contract tests.** Each operation has a fixture. The same fixtures run against REST and MCP.
