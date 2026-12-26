@@ -31,7 +31,7 @@ Legend: `[x]` done, `[~]` in progress, `[ ]` todo, `[!]` blocked (reason on the 
 Design (verified 2026-12-26): public URL is behind an AWS ALB with OIDC auth (unauthenticated requests get 302 to the IdP). The ALB adds `x-amzn-oidc-identity` / `x-amzn-oidc-data` to authenticated requests. host-app (port 8200, no MM_TOKEN, not in git) has no auth of its own. Plan: add a proxy route in host-app that only forwards requests carrying `x-amzn-oidc-identity`, adds a shared secret + `X-Forwarded-User`, and sends them to nebula on 127.0.0.1:8210. Nebula in proxy-auth mode trusts only requests with the right secret. Assumption to flag to the user: port 8200 is reachable only from the ALB (security group not verifiable from here), and the ALB listener rule must route `/host-app/nebula/*` to this host.
 - [x] H1 Trusted-proxy auth mode in nebula (loopback only, shared secret header, identity from gateway header, `NEBULA_ADMINS` allowlist; everyone admin only if unset, with a loud warning)
 - [x] H2 Base path `/host-app/nebula` (accept with or without prefix; generated URLs include it)
-- [x] H3 Reverse-proxy route inside host-app (`app/nebula_proxy.py`), tested in-process. Takes effect after `host-app` restart, which needs the user's go-ahead (not our process)
+- [x] H3 Reverse-proxy route inside host-app (`app/nebula_proxy.py`), tested in-process. LIVE: host-app restarted on 2026-12-26 with the user's go-ahead; verified on localhost:8200
 - [~] H4 Nebula runs as a background process of this session. Auto mode blocked installing a boot-persistent systemd unit (user never asked for one); unit is in `deploy/nebula.service`, waiting for the user to install it or say yes. [!] needs user: restart host-app, optionally install unit
 - [ ] H6 GATE before M4/M5: restrict admin to an allowlist and switch the hosted site to real login (M3); no vault or WASM upload on the open test tenant
 - [x] H5 docs/HOSTING.md
@@ -111,7 +111,7 @@ Design (verified 2026-12-26): public URL is behind an AWS ALB with OIDC auth (un
 
 ## Needs user (non-blocking, defaults in use)
 - ALB ARN for `--alb-signer` (EC2 console > Load Balancers > the one serving nebula.example.com). Until set, the hosted site trusts the identity header as is.
-- Restart `host-app` so `/host-app/nebula` goes live; optionally install `deploy/nebula.service`.
+- Optionally install `deploy/nebula.service` (Nebula currently runs as a background process of the Claude session and stops when it ends).
 - Name "Nebula": trademark / collision check. Default: keep.
 - WASM guest language: the host ABI is language-neutral. Default: document TinyGo and Rust templates.
 - OSD saved-object import vs new dashboard format. Default: new format first, importer later.

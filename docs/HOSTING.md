@@ -30,9 +30,11 @@ cd /home/nebula/wss/nebula && npm run build
 ```
 `deploy/nebula.service` is a ready unit file for a boot-persistent service. It is not installed.
 
-The host-app service has to be restarted once to load the new route (`sudo systemctl restart host-app`).
+host-app was restarted on 2026-12-26 (with the owner's go-ahead; no jobs or agent runs were active) and now serves the route.
 
 ## Verified
+Live on localhost:8200 after the restart: existing API unchanged (38 download records intact); `/host-app/nebula/*` returns 401 without the identity header and proxies correctly with it.
+
 In-process against the real proxy code with a simulated `x-amzn-oidc-identity` header: 401 without it, install/approve/boot/MCP/openapi flows, spoofed secret and user headers replaced, a 2 MiB body streamed upstream, and nebula's 422/404/413 errors passed through. Nebula refuses direct requests without the secret (401).
 
 ## Not verified
