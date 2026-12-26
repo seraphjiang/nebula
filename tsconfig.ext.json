@@ -16,6 +16,9 @@
       "@nebula/sdk": [
         "packages/sdk/src/index.ts"
       ],
+      "@nebula/ui/charts": [
+        "packages/ui/src/charts.ts"
+      ],
       "@nebula/ui": [
         "packages/ui/src/index.ts"
       ]

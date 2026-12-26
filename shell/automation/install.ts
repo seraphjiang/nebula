@@ -2,10 +2,12 @@
 // Playwright, a browser MCP server and the in-app agent all use this one surface. See docs/AUTOMATION.md.
 import { CommandError, type Commands } from "./commands";
 import { toScriptJSON, type PageContext } from "./context";
+import type { Diagnostics } from "../diagnostics";
 import type { ThemeManager } from "../theme/manager";
 
 export interface InstallOpts {
   commands: Commands;
+  diagnostics: Diagnostics;
   describe(): PageContext;
   enabled(): boolean;
   theme: ThemeManager;
@@ -19,6 +21,7 @@ const BLOCK_ID = "nebula-context";
 export function installAutomation(o: InstallOpts) {
   const doc = document;
   const guard = () => { if (!o.enabled()) throw new CommandError("automation_disabled", "scripted control of the UI is switched off (config ui.automation.enabled)"); };
+  const dguard = () => { if (!o.diagnostics.enabled()) throw new CommandError("forbidden", "developer diagnostics are off or need an administrator (config ui.devtools.enabled)"); };
   // The block exists only while automation is allowed: with it off, the page publishes nothing extra.
   let timer: ReturnType<typeof setTimeout> | undefined;
   let watched: Node[] = [];
@@ -52,6 +55,13 @@ export function installAutomation(o: InstallOpts) {
       history() { guard(); return o.commands.history(); },
       /** Run a command. Destructive ones raise a confirmation dialog that a person must accept; { confirm: true } is honoured only in test mode (ui.automation.auto_confirm). Rejects with an Error whose message starts with a code, e.g. "forbidden: ...". */
       run(id: string, input?: unknown, opts?: { confirm?: boolean }) { return o.commands.automation(id, input, opts).finally(schedule); },
+    }),
+    // Read-only developer diagnostics (shell/diagnostics.ts): administrators and config ui.devtools.enabled only.
+    diagnostics: Object.freeze({
+      get enabled() { return o.diagnostics.enabled(); },
+      requests() { dguard(); return o.diagnostics.requests(); },
+      extensions() { dguard(); return o.diagnostics.extensions(); },
+      clear() { dguard(); o.diagnostics.clear(); },
     }),
     page: Object.freeze({ describe(): PageContext { guard(); return o.describe(); } }),
     theme: Object.freeze({
