@@ -22,7 +22,7 @@ fails when a step is added to `npm test` and not to `ci.yml`.
 
 `NEBULA_REQUIRE_BROWSER=1` is set in CI so a missing Chromium fails the e2e suite instead of skipping it.
 
-Also in `ci.yml`: `perf-smoke` (benchmarks, load driver and budget check, see `docs/PERF.md`), `govulncheck`
+Also in `ci.yml`: `perf-smoke` (size report with browser metrics and the 10% homepage gzip gate, then benchmarks, load driver and budget check, see `docs/PERF.md`; `perf.yml` also publishes `size.html` and `data/size-history.json` on the results site from `docs/perf/size-history.jsonl`), `govulncheck`
 (advisory), `datastack` (connector integration tests on OpenSearch, Prometheus and ClickHouse service containers, see `docs/DEVDATA.md`; run locally with `npm run test:devdata`), `build` (reproducible binaries), `docker`, `release` (tags only) and `pages`.
 
 ### Reporting scripts (`scripts/ci/`, no dependencies, no downloads)
