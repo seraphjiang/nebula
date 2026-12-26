@@ -23,7 +23,7 @@ fails when a step is added to `npm test` and not to `ci.yml`.
 `NEBULA_REQUIRE_BROWSER=1` is set in CI so a missing Chromium fails the e2e suite instead of skipping it.
 
 Also in `ci.yml`: `perf-smoke` (benchmarks, load driver and budget check, see `docs/PERF.md`), `govulncheck`
-(advisory), `build` (reproducible binaries), `docker`, `release` (tags only) and `pages`.
+(advisory), `datastack` (connector integration tests on OpenSearch, Prometheus and ClickHouse service containers, see `docs/DEVDATA.md`; run locally with `npm run test:devdata`), `build` (reproducible binaries), `docker`, `release` (tags only) and `pages`.
 
 ### Reporting scripts (`scripts/ci/`, no dependencies, no downloads)
 - `gotest2junit.mjs` converts `go test -json` to JUnit. A package that fails without a failing test (compile error,
