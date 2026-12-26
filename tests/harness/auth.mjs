@@ -62,8 +62,9 @@ export async function ensureState(base, role, tenant) {
   if (!existsSync(file)) {
     const { storageState, token } = await httpLogin(base, role, tenant);
     mkdirSync(join(file, ".."), { recursive: true });
-    writeFileSync(file, JSON.stringify(storageState), { mode: 0o600 });
+    // token sidecar first: parallel workers treat the existence of `file` as "state is complete"
     writeFileSync(file + ".token", token, { mode: 0o600 });
+    writeFileSync(file, JSON.stringify(storageState), { mode: 0o600 });
   }
   return { file, token: readFileSync(file + ".token", "utf8") };
 }

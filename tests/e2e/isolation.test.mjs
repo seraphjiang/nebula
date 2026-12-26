@@ -118,6 +118,22 @@ test("prototype pollution and monkey patching of built-ins are refused", { skip 
   } finally { await page.close(); }
 });
 
+test("hardening keeps ordinary Error subclasses working (regression: ApiError threw on `this.name = ...`, so a 401 never reached the sign-in redirect)", { skip }, async () => {
+  const { page } = await open("/probe?evil=" + encodeURIComponent(attacker.url));
+  try {
+    const r = await page.evaluate(() => {
+      const out = {};
+      for (const Base of [Error, TypeError, RangeError]) {
+        class E extends Base { constructor(m) { super(m); this.name = "E"; } }
+        const e = new E("x");
+        out[Base.name] = e.name + ":" + e.message + ":" + (e instanceof Base);
+      }
+      return out;
+    });
+    assert.deepEqual(r, { Error: "E:x:true", TypeError: "E:x:true", RangeError: "E:x:true" });
+  } finally { await page.close(); }
+});
+
 test("other extensions' shadow roots are unreachable (closed roots, attachShadow locked)", { skip }, async () => {
   const { page } = await open("/hello");
   try {

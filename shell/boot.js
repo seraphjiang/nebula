@@ -16,7 +16,10 @@
       var proto = G[n].prototype;
       Object.getOwnPropertyNames(proto).forEach(function (k) {
         var d = Object.getOwnPropertyDescriptor(proto, k);
-        if (!d || !("value" in d) || !d.configurable || k === "length" || k === "name" || k === "prototype") return;
+        if (!d || !("value" in d) || !d.configurable || k === "length" || k === "prototype") return;
+        // Function.prototype.name is not an inherited default anyone assigns; Error.prototype.name must stay assignable
+        // (`this.name = "ApiError"` in an Error subclass throws on a frozen read-only property otherwise).
+        if (k === "name" && proto === Function.prototype) return;
         var v = d.value;
         Object.defineProperty(proto, k, {
           get: function () { return v; },
