@@ -89,6 +89,7 @@ func serve(args []string) error {
 	proxyTenant := fs.String("proxy-tenant", envOr("NEBULA_PROXY_TENANT", "demo"), "tenant id for users authenticated by the trusted proxy")
 	admins := fs.String("admins", envOr("NEBULA_ADMINS", ""), "comma-separated identities that are admins in proxy-auth mode (empty: everyone)")
 	dbPath := fs.String("db", envOr("NEBULA_DB", ""), "SQLite database file; empty keeps everything in memory (lost on restart)")
+	albSigner := fs.String("alb-signer", envOr("NEBULA_ALB_SIGNER", ""), "pin the ARN of the Application Load Balancer; requires its signed x-amzn-oidc-data token on every proxied request")
 	unsigned := fs.Bool("allow-unsigned", false, "allow installing unsigned extensions without per-request consent")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -151,6 +152,16 @@ func serve(args []string) error {
 		pa, err := httpapi.NewProxyAuth(secret, *proxyTenant, list)
 		if err != nil {
 			return err
+		}
+		if *albSigner != "" {
+			v, err := httpapi.NewALBVerifier(*albSigner)
+			if err != nil {
+				return err
+			}
+			pa.WithALB(v, log)
+			log.Info("proxy auth: verifying signed load balancer tokens", "signer", *albSigner)
+		} else {
+			log.Warn("proxy auth: --alb-signer is not set, the forwarded identity header is trusted as is; anyone who can reach the proxy port directly could forge it")
 		}
 		if pa.EveryoneIsAdmin() {
 			log.Warn("proxy auth: no --admins allowlist, every user the proxy lets through is an admin of tenant " + *proxyTenant + "; fine for a test site, not for real data")

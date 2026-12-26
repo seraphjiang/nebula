@@ -42,4 +42,4 @@ In-process against the real proxy code with a simulated `x-amzn-oidc-identity` h
 
 ## Follow-ups (backlog)
 - H6: before the vault (M4) or WASM uploads (M5), restrict admin to an allowlist and use real login.
-- H7: verify the ALB's signed `x-amzn-oidc-data` JWT (ES256, public key from the ALB's regional endpoint) inside Nebula and pin the ALB signer ARN, so direct access to 8200 cannot forge an identity.
+- H7 (built, not switched on): add `--alb-signer <ALB ARN>` to the nebula command. Nebula then requires the ALB's signed `x-amzn-oidc-data` token (ES256, key fetched from `public-keys.auth.elb.<region>.amazonaws.com`, pinned to your ALB's ARN), checks expiry, and requires the forwarded user to equal the signed subject. A forged identity header is then useless even if port 8200 is reachable directly. The host-app proxy already forwards the token header. `NEBULA_ADMINS` then matches the signed email or subject.

@@ -35,7 +35,7 @@ Design (verified 2026-12-26): public URL is behind an AWS ALB with OIDC auth (un
 - [~] H4 Nebula runs as a background process of this session. Auto mode blocked installing a boot-persistent systemd unit (user never asked for one); unit is in `deploy/nebula.service`, waiting for the user to install it or say yes. [!] needs user: restart host-app, optionally install unit
 - [ ] H6 GATE before M4/M5: restrict admin to an allowlist and switch the hosted site to real login (M3); no vault or WASM upload on the open test tenant
 - [x] H5 docs/HOSTING.md
-- [ ] H7 Verify ALB `x-amzn-oidc-data` JWT in nebula (stdlib ecdsa), pin signer ARN (`--alb-signer`), reject direct 8200 forgeries
+- [x] H7 Verify ALB `x-amzn-oidc-data` JWT in nebula (stdlib ecdsa, pinned signer ARN `--alb-signer`, forwarded user must match the signed subject); mutation-tested. [!] needs user: the ALB ARN to turn it on (not discoverable from this box without AWS credentials)
 
 ## M1a Dev server
 - [ ] M1a.1 Build graph model: targets, inputs, outputs, content hashing
@@ -110,6 +110,8 @@ Design (verified 2026-12-26): public URL is behind an AWS ALB with OIDC auth (un
 - [ ] X5 `nebula ext` CLI (new, dev, build, validate, pack, sign, publish)
 
 ## Needs user (non-blocking, defaults in use)
+- ALB ARN for `--alb-signer` (EC2 console > Load Balancers > the one serving nebula.example.com). Until set, the hosted site trusts the identity header as is.
+- Restart `host-app` so `/host-app/nebula` goes live; optionally install `deploy/nebula.service`.
 - Name "Nebula": trademark / collision check. Default: keep.
 - WASM guest language: the host ABI is language-neutral. Default: document TinyGo and Rust templates.
 - OSD saved-object import vs new dashboard format. Default: new format first, importer later.

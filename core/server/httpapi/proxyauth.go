@@ -3,6 +3,7 @@ package httpapi
 import (
 	"crypto/subtle"
 	"fmt"
+	"log/slog"
 	"net/http"
 
 	"nebula.dev/nebula/core/server/tenant"
@@ -21,6 +22,23 @@ type ProxyAuth struct {
 	secret []byte
 	tenant string
 	admins map[string]bool // nil means everyone the proxy lets through is an admin (test sites only)
+	alb    *ALBVerifier    // optional: also require a valid signed load balancer token
+	log    *slog.Logger
+}
+
+// WithALB makes the authenticator require a valid, pinned load balancer token. The identity then comes from
+// the signed token, and the forwarded user header must agree with it, so a forged header is not enough even if
+// someone can reach the proxy's port directly.
+func (p *ProxyAuth) WithALB(v *ALBVerifier, log *slog.Logger) *ProxyAuth {
+	p.alb, p.log = v, log
+	return p
+}
+
+func (p *ProxyAuth) reject(reason string, err error) (tenant.Principal, bool) {
+	if p.log != nil {
+		p.log.Warn("proxy auth rejected", "reason", reason, "err", fmt.Sprint(err))
+	}
+	return tenant.Principal{}, false
 }
 
 // NewProxyAuth builds the authenticator. The secret must be long enough to be unguessable.
@@ -53,8 +71,31 @@ func (p *ProxyAuth) Authenticate(r *http.Request) (tenant.Principal, bool) {
 	if user == "" || len(user) > 256 {
 		return tenant.Principal{}, false
 	}
-	if p.admins == nil || p.admins[user] {
-		return tenant.Principal{TenantID: p.tenant, UserID: user, Name: user, Roles: []string{"admin"}, Scopes: []string{"admin"}}, true
+	display := user
+	if p.alb != nil {
+		tok := r.Header.Get(HeaderALBData)
+		if tok == "" {
+			return p.reject("missing "+HeaderALBData, nil)
+		}
+		id, err := p.alb.Verify(r.Context(), tok)
+		if err != nil {
+			return p.reject("token verification failed", err)
+		}
+		if id.Subject != user {
+			return p.reject("forwarded user does not match the signed token", nil)
+		}
+		if id.Email != "" {
+			display = id.Email
+		}
+		if p.admins != nil && (p.admins[id.Email] || p.admins[id.Subject]) {
+			return tenant.Principal{TenantID: p.tenant, UserID: id.Subject, Name: display, Roles: []string{"admin"}, Scopes: []string{"admin"}}, true
+		}
+		if p.admins != nil {
+			return tenant.Principal{TenantID: p.tenant, UserID: id.Subject, Name: display, Roles: []string{"user"}, Scopes: []string{"read", "query", "agent"}}, true
+		}
 	}
-	return tenant.Principal{TenantID: p.tenant, UserID: user, Name: user, Roles: []string{"user"}, Scopes: []string{"read", "query", "agent"}}, true
+	if p.admins == nil || p.admins[user] {
+		return tenant.Principal{TenantID: p.tenant, UserID: user, Name: display, Roles: []string{"admin"}, Scopes: []string{"admin"}}, true
+	}
+	return tenant.Principal{TenantID: p.tenant, UserID: user, Name: display, Roles: []string{"user"}, Scopes: []string{"read", "query", "agent"}}, true
 }
