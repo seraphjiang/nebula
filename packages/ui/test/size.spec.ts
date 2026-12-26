@@ -12,8 +12,9 @@ import { fileURLToPath } from "node:url";
 // drawn, so the kit and the shell do not pay for them. It includes its own stylesheet and a second copy of DataTable. Measured 11.1 KB gzip; the
 // X21 polish (flatter controls, quiet danger, designed nav states, palette and Home styles, motion tokens): ui.css 8.3 -> 9.9 KB gzip measured, budget 10 KB. The command palette (fuzzy match,
 // sections, input forms) is its own entry, dist/palette.js, so the kit entry stays at its old size and only the shell loads it (in the lazy agent chunk).
+// X21.4 dist/data.js (data toolbar, range picker, chart panel, workbench, error state, chips; own stylesheet, SplitPane included): 8.9 KB gzip measured, budget 10 KB.
 // kit gained 8 --nb-series-N tokens per mode (about +0.3 KB in ui.css).
-const BUDGET = { "dist/index.js": 20.5 * 1024, "dist/ui.css": 10 * 1024, "dist/charts.js": 12 * 1024, "dist/palette.js": 6 * 1024 };
+const BUDGET = { "dist/index.js": 20.5 * 1024, "dist/ui.css": 10 * 1024, "dist/charts.js": 12 * 1024, "dist/palette.js": 6 * 1024, "dist/data.js": 10 * 1024 };
 
 for (const [file, max] of Object.entries(BUDGET)) {
   test(`size budget: ${file} <= ${max} B gzip`, () => {

@@ -122,6 +122,30 @@ export function traceIdOf(row: Record<string, unknown>): string | undefined {
 export const TRACE_ROUTE = "/traces";
 export const traceLink = (id: string, ds?: string) => `${TRACE_ROUTE}/${encodeURIComponent(id)}${ds ? "?ds=" + encodeURIComponent(ds) : ""}`;
 
+export { metricsLink, serviceOf } from "../../../_shared/src/links";
+export interface Starter { label: string; text: string; lang: "ppl" | "sql" }
+/** One-click starter queries for a datasource type, built from the same source name as the example query. */
+export function startersFor(lang: string, example: string): Starter[] {
+  if (lang === "sql") {
+    const m = /FROM\s+([\w.\-]+)/i.exec(example);
+    if (!m) return [];
+    const t = m[1]!;
+    return [
+      { label: "Latest events", text: `SELECT * FROM ${t} LIMIT 100`, lang: "sql" },
+      { label: "Count by service", text: `SELECT service, count(*) AS events FROM ${t} GROUP BY service ORDER BY events DESC LIMIT 20`, lang: "sql" },
+    ];
+  }
+  const m = /source\s*=\s*([\w.*\-]+)/i.exec(example);
+  if (!m) return [];
+  const src = m[1]!;
+  return [
+    { label: "Latest events", text: `source=${src} | head 100`, lang: "ppl" },
+    { label: "Errors only", text: `source=${src} | where severity_text = 'ERROR' | head 100`, lang: "ppl" },
+    { label: "Count by service", text: `source=${src} | stats count() by service`, lang: "ppl" },
+    { label: "Errors by service", text: `source=${src} | where severity_text = 'ERROR' | stats count() by service`, lang: "ppl" },
+  ];
+}
+
 export interface SpanRow { traceId: string; spanId: string; parentSpanId: string; service: string; operation: string; startMs: number; durationMs: number; status: string; depth: number }
 /** Spans of a trace frame ordered as a tree (parents before children, by start time) with depth, for a simple waterfall. */
 export function spanRows(f: Frame, limit = 500): SpanRow[] {

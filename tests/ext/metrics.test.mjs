@@ -211,3 +211,12 @@ test("agent tool: summarises series without raw points, picks the datasource by 
   await assert.rejects(() => A.promqlTool(ctx, { expr: "boom" }), /parse error/);
   assert.match(A.summaryText(r), /^2 series:\nx\{service="a"\}: last 3/);
 });
+
+test("X21.4 starters follow the metric names the datasource reports; servicesOf lists distinct services", () => {
+  assert.deepEqual(L.startersFor(["up", "http_requests_total", "http_request_duration_seconds_bucket", "process_cpu_usage"]).map((s) => s.label),
+    ["Rate of http_requests", "http_requests by service", "p95 of http_request_duration_seconds", "process_cpu_usage", "Targets up"]);
+  assert.equal(L.startersFor([])[0].text, "up");
+  const s = (labels) => ({ labels });
+  assert.deepEqual(L.servicesOf([s({ service: "a" }), s({ service: "b" }), s({ service: "a" }), s({ job: "demo" }), s({ service: "bad<" })]), ["a", "b", "demo"]);
+  assert.equal(L.tracesLink("checkout"), "/traces?service=checkout");
+});

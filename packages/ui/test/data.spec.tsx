@@ -1,0 +1,88 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { ChartPanel, Chips, DataToolbar, ErrorState, KeyHint, RangePicker, Segmented, ToolbarGroup, RANGE_PRESETS, rangeLabel, dataCssText, adoptDataStyles } from "../src/data.js";
+import { mountShadow, key, click, type, act } from "./harness.js";
+
+test("RANGE_PRESETS and rangeLabel: presets read as words, anything else as from to to", () => {
+  assert.equal(RANGE_PRESETS.length, 5);
+  assert.equal(rangeLabel({ from: "now-1h", to: "now" }), "Last hour");
+  assert.equal(rangeLabel({ from: "now-3h", to: "now" }), "now-3h to now");
+  assert.equal(rangeLabel({ from: "2026-03-04T10:00:00Z", to: "now" }), "2026-03-04 10:00 to now");
+});
+
+test("Segmented: one pressed option, click and arrow keys change it, only the pressed one is in the tab order", async () => {
+  let v = "range";
+  const draw = () => <Segmented label="Mode" value={v} onChange={(x) => { v = x; }} options={[{ value: "range", label: "Range", testId: "r" }, { value: "instant", label: "Instant", testId: "i" }]} />;
+  const m = await mountShadow(draw());
+  const [a, b] = m.qa("button");
+  assert.equal(a!.getAttribute("aria-pressed"), "true");
+  assert.equal(b!.getAttribute("aria-pressed"), "false");
+  assert.equal(a!.getAttribute("tabindex"), "0");
+  assert.equal(b!.getAttribute("tabindex"), "-1");
+  await click(b!);
+  assert.equal(v, "instant");
+  await key(a!, "ArrowRight");
+  assert.equal(v, "instant");
+  m.unmount();
+});
+
+test("RangePicker: presets emit their range; Custom opens a form that refuses an invalid range and applies a valid one; Escape closes", async () => {
+  const seen: { from: string; to: string }[] = [];
+  const validate = (r: { from: string; to: string }) => (r.from === "bad" ? "not a time" : "");
+  const m = await mountShadow(<RangePicker value={{ from: "now-1h", to: "now" }} validate={validate} onChange={(r) => seen.push(r)} />);
+  assert.equal(m.q('[data-testid="range-1h"]').getAttribute("aria-pressed"), "true");
+  await click(m.q('[data-testid="range-6h"]'));
+  assert.deepEqual(seen.pop(), { from: "now-6h", to: "now" });
+  assert.equal(m.qa('[data-testid="range-popover"]').length, 0);
+  await click(m.q('[data-testid="range-custom"]'));
+  assert.equal(m.qa('[data-testid="range-popover"]').length, 1);
+  await type(m.q('[data-testid="range-from"]'), "bad");
+  assert.match(m.q('[data-testid="range-popover"]').textContent ?? "", /not a time/);
+  assert.equal((m.q('[data-testid="range-apply"]') as HTMLButtonElement).disabled, true);
+  await type(m.q('[data-testid="range-from"]'), "now-3h");
+  await click(m.q('[data-testid="range-apply"]'));
+  assert.deepEqual(seen.pop(), { from: "now-3h", to: "now" });
+  assert.equal(m.qa('[data-testid="range-popover"]').length, 0);
+  await click(m.q('[data-testid="range-custom"]'));
+  await key(m.q('[data-testid="range-from"]'), "Escape");
+  assert.equal(m.qa('[data-testid="range-popover"]').length, 0);
+  m.unmount();
+});
+
+test("ErrorState keeps the server's message visible and Try again calls back; ChartPanel shows a skeleton while loading and dims when busy", async () => {
+  let n = 0;
+  const m = await mountShadow(<><ErrorState title="The query failed" message="parse error at 1:4" testId="error" onRetry={() => { n++; }} /><ChartPanel title="Results" loading testId="p1" /><ChartPanel title="Chart" busy testId="p2" legend={[{ name: "a", series: 1 }]}><p>plot</p></ChartPanel></>);
+  assert.match(m.q('[data-testid="error"]').textContent ?? "", /parse error at 1:4/);
+  await click(m.q('[data-testid="retry"]'));
+  assert.equal(n, 1);
+  assert.equal(m.q('[data-testid="p1"]').getAttribute("aria-busy"), "true");
+  assert.ok(m.q('[data-testid="p1"] [role="status"]'));
+  assert.equal(m.q('[data-testid="p2"]').getAttribute("data-busy"), "true");
+  assert.match(m.q('[data-testid="p2"]').textContent ?? "", /plot/);
+  m.unmount();
+});
+
+test("Chips, KeyHint, DataToolbar: roles and labels", async () => {
+  const picked: string[] = [];
+  const m = await mountShadow(<DataToolbar label="Options" actions={<KeyHint keys={["Mod", "Enter"]} />}><ToolbarGroup label="Data source"><span>x</span></ToolbarGroup><Chips label="Starters" items={[{ label: "Latest", onPick: () => picked.push("latest") }]} /></DataToolbar>);
+  assert.equal(m.q('[role="toolbar"]').getAttribute("aria-label"), "Options");
+  assert.equal(m.q('[role="group"][aria-label="Data source"]').tagName, "DIV");
+  assert.equal(m.qa("kbd").length, 2);
+  await click(m.q('[role="group"][aria-label="Starters"] button'));
+  assert.deepEqual(picked, ["latest"]);
+  m.unmount();
+});
+
+test("the data stylesheet is adopted once per root and is tokens only", async () => {
+  assert.ok(!/#[0-9a-f]{3,8}\b/i.test(dataCssText.replace(/\/\*[\s\S]*?\*\//g, "")), "no literal colours in data.css");
+  const m = await mountShadow(<p>x</p>);
+  const count = () => ((m.shadow as unknown as { adoptedStyleSheets?: unknown[] }).adoptedStyleSheets?.length ?? 0) + m.shadow.querySelectorAll("style[data-nebula-data]").length;
+  const n0 = count();
+  adoptDataStyles(m.q("p"));
+  const n1 = count();
+  adoptDataStyles(m.q("p"));
+  assert.equal(n1, n0 + 1, "adopted once");
+  assert.equal(count(), n1, "not again");
+  void act;
+  m.unmount();
+});

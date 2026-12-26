@@ -120,10 +120,10 @@ function InstalledTab(p: { o: Ops; version: number; changed(): void }) {
   return (
     <div>
       {all.length > 0 && (
-        <div class="nbv-row" role="search">
-          <div class="nbv-grow"><Input label="Filter installed extensions" type="search" data-testid="installed-search" value={filter} onInput={(e) => setFilter((e.target as HTMLInputElement).value)} placeholder="Name, id or publisher" /></div>
-          <div class="nbv-actions" role="group" aria-label="Filter by status">
-            {chips.map(([k, text, n]) => <Button key={k} size="sm" variant={chip === k ? "primary" : "outline"} aria-pressed={chip === k} data-testid={`chip-${k}`} onClick={() => setChip(k)}>{text} ({n})</Button>)}
+        <div class="nbv-bar" role="search">
+          <div class="nbv-grow"><Input aria-label="Filter installed extensions" type="search" data-testid="installed-search" value={filter} onInput={(e) => setFilter((e.target as HTMLInputElement).value)} placeholder="Filter by name, id or publisher" /></div>
+          <div class="nbv-actions nbv-chips" role="group" aria-label="Filter by status">
+            {chips.map(([k, text, n]) => <Button key={k} size="sm" variant={chip === k ? "secondary" : "ghost"} aria-pressed={chip === k} data-testid={`chip-${k}`} onClick={() => setChip(k)}>{text} <span class="nbv-count">{n}</span></Button>)}
           </div>
         </div>
       )}
@@ -139,8 +139,8 @@ function InstalledTab(p: { o: Ops; version: number; changed(): void }) {
               const sb = stateBadge(r.e), sg = signedBadge(r.e.verified), act = needsAction(r.e, r.v);
               return (
                 <tr key={r.e.id} data-ext={r.e.id}>
-                  <td><span class="nbv-title">{label(r.e)}</span> <span class="nbv-muted nb-num">{r.e.version}</span> <Badge tone={sg.tone}>{sg.text}</Badge>
-                    <span class="nbv-sub">{r.e.id}{r.e.publisher ? ` by ${r.e.publisher}` : ""}</span></td>
+                  <td><span class="nbv-title">{label(r.e)}</span> <span class="nbv-muted nb-num">{r.e.version}</span>
+                    <span class="nbv-sub">{r.e.id}{r.e.publisher ? ` by ${r.e.publisher}` : ""} <span class="nbv-sig"><span class="nb-dot" data-tone={sg.tone === "success" ? "success" : "warning"} aria-hidden="true" />{sg.text}</span></span></td>
                   <td><Badge tone={sb.tone} dot>{sb.text}</Badge>{r.v?.pending && <> <Badge tone="primary">Update {r.v.pending.version}</Badge></>}
                     {(r.e.pendingPermissions?.length ?? 0) > 0 && <> <span data-testid={`pending-${r.e.id}`}><Badge tone="warning">{r.e.pendingPermissions!.length} permission{r.e.pendingPermissions!.length === 1 ? "" : "s"} to review</Badge></span></>}</td>
                   <td><Select class="nb-select-sm" data-testid={`policy-${r.e.id}`} aria-label={`Policy for ${label(r.e)}`} value={r.e.policy} onChange={(ev) => changePolicy(r, (ev.target as HTMLSelectElement).value as Policy)}
@@ -199,9 +199,9 @@ function StoreTab(p: { o: Ops; version: number; onInstalled(): void }) {
   const categories = useMemo(() => storeCategories(cats.data ?? []), [cats.data]);
   return (
     <div>
-      <form class="nbv-row" role="search" onSubmit={(e) => { e.preventDefault(); setApplied(q.trim()); }}>
-        <div class="nbv-grow"><Input label="Search the store" type="search" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} placeholder="Name, publisher or keyword" /></div>
-        <Select label="Category" value={cat} onChange={(e) => setCat((e.target as HTMLSelectElement).value)} options={[{ value: "", label: "All categories" }, ...categories.map((c) => ({ value: c, label: c }))]} />
+      <form class="nbv-bar" role="search" onSubmit={(e) => { e.preventDefault(); setApplied(q.trim()); }}>
+        <div class="nbv-grow"><Input aria-label="Search the store" type="search" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} placeholder="Search the store by name, publisher or keyword" /></div>
+        <Select aria-label="Category" value={cat} onChange={(e) => setCat((e.target as HTMLSelectElement).value)} options={[{ value: "", label: "All categories" }, ...categories.map((c) => ({ value: c, label: c }))]} />
         <Button type="submit">Search</Button>
       </form>
       {res.error ? <Alert>{res.error}</Alert> : res.loading && !res.data ? <Loading /> : (res.data ?? []).length === 0 ? <EmptyState icon="search" title="No extensions match" description="Try another search or choose All categories." /> : (
@@ -210,7 +210,7 @@ function StoreTab(p: { o: Ops; version: number; onInstalled(): void }) {
           <tbody>
             {res.data!.map((x) => (
               <tr key={x.id} data-store={x.id}>
-                <td><span class="nbv-title">{label(x)}</span> <span class="nbv-muted nb-num">{x.latestVersion}</span> <Badge tone={signedBadge(x.verified).tone}>{signedBadge(x.verified).text}</Badge>
+                <td><span class="nbv-title">{label(x)}</span> <span class="nbv-muted nb-num">{x.latestVersion}</span> <span class="nbv-sig"><span class="nb-dot" data-tone={x.verified ? "success" : "warning"} aria-hidden="true" />{signedBadge(x.verified).text}</span>
                   <span class="nbv-sub">{x.description}</span></td>
                 <td><div class="nbv-actions">{(x.categories ?? []).map((c) => <Badge key={c}>{c}</Badge>)}</div></td>
                 <td>{(x.requestedPermissions ?? []).length || "none"}</td>
@@ -322,7 +322,7 @@ export function AdminExtensions(p: { api: Api; initialTab?: string; /** Inside S
     <ToastProvider>
       <div class="nbv" data-view="admin-extensions">
         {!p.embedded && <PageHeader title="Extensions" description="Install, approve and control the extensions available in this workspace." />}
-        <Tabs label="Extension administration" value={tab} onChange={setTab} tabs={[
+        <Tabs label="Extension administration" variant={p.embedded ? "pill" : "line"} value={tab} onChange={setTab} tabs={[
           { id: "installed", label: "Installed", content: <InstalledTab o={o} version={version} changed={bump} /> },
           { id: "store", label: "Store", content: <StoreTab o={o} version={version} onInstalled={() => { bump(); setTab("installed"); }} /> },
           { id: "revocations", label: "Revocations", content: <RevocationsTab o={o} /> },

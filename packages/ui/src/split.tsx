@@ -49,6 +49,6 @@ export function SplitPane(p: SplitPaneProps) {
   const paneStyle = { flex: `0 0 ${dim}`, [vertical ? "width" : "height"]: dim };
   const sizedPane = <div class="nb-split-pane nb-split-sized" id={uid + "-s"} hidden={st.collapsed} style={paneStyle}>{sizedFirst ? p.first : p.second}</div>;
   const restPane = <div class="nb-split-pane nb-split-rest">{sizedFirst ? p.second : p.first}</div>;
-  const sep = <div ref={bar} class="nb-split-bar" data-testid={"split-" + p.id} aria-controls={uid + "-s"} aria-label={`Resize ${label}`} aria-expanded={!st.collapsed} title="Drag to resize, double-click to reset, Enter to hide or show" />;
+  const sep = <div ref={bar} class="nb-split-bar" data-testid={"split-" + p.id} aria-controls={uid + "-s"} aria-label={`Resize ${label}`} data-expanded={String(!st.collapsed)} title="Drag to resize, double-click to reset, Enter to hide or show" />;
   return <div class={cx("nb-split", vertical ? "nb-split-v" : "nb-split-h", p.class)} data-collapsed={st.collapsed ? "true" : undefined}>{sizedFirst ? <>{sizedPane}{sep}{restPane}</> : <>{restPane}{sep}{sizedPane}</>}</div>;
 }
