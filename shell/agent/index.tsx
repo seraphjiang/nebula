@@ -77,7 +77,7 @@ export function install(d: InstallDeps): Disposable & { controller: ReturnType<t
 
   const slashHost = {
     registry: d.registry, reset: () => controller.reset(), toggleMaximize: () => setUi(ui.maximized ? { maximized: false } : { open: true, maximized: true }),
-    ask: (p: string) => { setUi({ open: true }); void controller.send(p); },
+    ask: (p: string, origin: string) => { setUi({ open: true }); void controller.send(`[sent by extension ${origin}] ${p}`); },
     notify: (m: string) => d.notify({ level: "info", title: "Agent", body: m }),
   };
   const onSend = (t: string) => {

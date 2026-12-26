@@ -6,7 +6,8 @@ export interface SlashHost {
   registry: Pick<HostRegistry, "slash">;
   reset(): void;
   toggleMaximize(): void;
-  ask(prompt: string): void;
+  /** `origin` is the extension whose command asked: the shell marks the message so the transcript shows it was not typed by the person. */
+  ask(prompt: string, origin: string): void;
   notify(m: string): void;
 }
 export const CORE_SLASH = [
@@ -32,7 +33,7 @@ export async function runSlash(h: SlashHost, text: string): Promise<boolean> {
   const hit = all.find((c) => c.key === name) ?? (all.filter((c) => c.name === name).length === 1 ? all.find((c) => c.name === name) : undefined);
   // Not a command we know: it is an ordinary message that happens to start with a slash (the scripted test model and some prompts do), so it goes to the model.
   if (!hit) { if (all.filter((c) => c.name === name).length > 1) { h.notify(`/${name} is ambiguous: use /<extension>.${name}`); return true; } return false; }
-  try { const out = await hit.run(args, { ask: (p) => h.ask(String(p).slice(0, 4000)) }); if (typeof out === "string" && out) h.notify(out.slice(0, 2000)); }
+  try { const out = await hit.run(args, { ask: (p) => h.ask(String(p).slice(0, 4000), hit.extensionId) }); if (typeof out === "string" && out) h.notify(out.slice(0, 2000)); }
   catch (e) { h.notify(`/${name} failed: ${(e as Error).message ?? e}`); }
   return true;
 }
