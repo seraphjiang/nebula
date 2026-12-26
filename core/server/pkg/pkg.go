@@ -359,3 +359,44 @@ func (p *Package) Extract(dest string) error {
 // SignedComment is the trusted comment a publisher must put in a package signature. Binding the id and version
 // into the signed data stops a valid signature for one release being replayed on another (downgrade or swap).
 func SignedComment(id, version string) string { return "nebula id=" + id + " version=" + version }
+
+// VerifyDir checks that dir holds exactly the files of the package, byte for byte: no file missing, changed, added,
+// replaced by a symlink or special file. The installer runs it before a stored version is loaded, so an extracted
+// tree edited on disk after install is detected and restored from the package store.
+func (p *Package) VerifyDir(dir string) error {
+	seen := 0
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		rel, _ := filepath.Rel(dir, path)
+		rel = filepath.ToSlash(rel)
+		want, ok := p.Hashes.Files[rel]
+		if !ok {
+			return fmt.Errorf("%s: unexpected file", rel)
+		}
+		if !d.Type().IsRegular() {
+			return fmt.Errorf("%s: not a regular file", rel)
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		sum := sha256.Sum256(b)
+		if int64(len(b)) != want.Size || !strings.EqualFold(want.SHA256, hex.EncodeToString(sum[:])) {
+			return fmt.Errorf("%s: content differs from the package", rel)
+		}
+		seen++
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if seen != len(p.Hashes.Files) {
+		return fmt.Errorf("%d files are missing from %s", len(p.Hashes.Files)-seen, dir)
+	}
+	return nil
+}

@@ -20,6 +20,7 @@ import (
 
 	"nebula.dev/nebula/core/server/apierr"
 	"nebula.dev/nebula/core/server/audit"
+	"nebula.dev/nebula/core/server/extsrc"
 	"nebula.dev/nebula/core/server/manifest"
 	"nebula.dev/nebula/core/server/pkg"
 	"nebula.dev/nebula/core/server/registry"
@@ -42,6 +43,10 @@ CREATE TABLE revocations (
   registry TEXT NOT NULL, ext_id TEXT NOT NULL, version TEXT NOT NULL, reason TEXT NOT NULL,
   seen_at TEXT NOT NULL, PRIMARY KEY (registry, ext_id, version));
 CREATE TABLE registry_state (registry TEXT PRIMARY KEY, serial INTEGER NOT NULL, digest TEXT NOT NULL);
+`, `
+CREATE TABLE sources (
+  tenant TEXT NOT NULL, name TEXT NOT NULL, type TEXT NOT NULL, settings TEXT NOT NULL,
+  created_by TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (tenant, name));
 `}
 
 type Config struct {
@@ -49,8 +54,22 @@ type Config struct {
 	Dir   string // where verified packages are extracted (shared, content addressed). Required.
 	// DefaultAllowUnsigned is the tenant policy before an admin sets one (dev mode only).
 	DefaultAllowUnsigned bool
-	Registries           []*registry.Client // the first one is the default
+	Registries           []*registry.Client // wrapped as platform sources; the first one is the default
 	Limits               pkg.Limits
+	// PlatformSources are operator configured extension sources (config key extensions.sources), built through the
+	// source type registry after Registries; the first source overall is the default.
+	PlatformSources []extsrc.Config
+	// SourceEnv is what source factories may use (netguard HTTP client, secret resolver, allowed directories...).
+	// The service fills RegistryState, Uploads and Catalog.
+	SourceEnv extsrc.Env
+	// Packages keeps every installed package version (content addressed, integrity checked on load). Default: a local
+	// versioned directory below Dir. Uploads defaults to Packages (isolated per tenant by namespace).
+	Packages extsrc.PackageStore
+	Uploads  extsrc.PackageStore
+	// MaxUploadBytes bounds an uploaded package (compressed); 0 means 32 MiB.
+	MaxUploadBytes int64
+	// Log receives operational warnings (a stored version failed its integrity check at startup). Optional.
+	Log func(msg string, args ...any)
 	// Catalog, when set, is hot-loaded: installs, approvals and rollbacks appear in boot and asset serving at
 	// once, and the active versions found in the database are loaded at startup.
 	Catalog *manifest.Catalog
@@ -61,7 +80,8 @@ type Service struct {
 	db    *sql.DB
 	st    store.Store
 	audit *audit.Log
-	regs  map[string]*registry.Client
+	mgr   *extsrc.Manager
+	pkgs  extsrc.PackageStore
 	now   func() time.Time
 
 	mu      sync.RWMutex
@@ -108,9 +128,30 @@ func OpenWithState(cfg Config, st store.Store, al *audit.Log, build func(registr
 		db.Close()
 		return nil, err
 	}
-	s := &Service{cfg: cfg, db: db, st: st, audit: al, regs: map[string]*registry.Client{}, now: time.Now}
+	s := &Service{cfg: cfg, db: db, st: st, audit: al, now: time.Now}
+	if s.pkgs = cfg.Packages; s.pkgs == nil {
+		if s.pkgs, err = extsrc.NewLocalStore(filepath.Join(cfg.Dir, "_packages")); err != nil {
+			db.Close()
+			return nil, err
+		}
+	}
+	env := cfg.SourceEnv
+	env.RegistryState, env.Catalog = DBState{DB: db}, cfg.Catalog
+	if env.Uploads = cfg.Uploads; env.Uploads == nil {
+		env.Uploads = s.pkgs
+	}
+	s.mgr = extsrc.NewManager(env, s)
 	for _, r := range cfg.Registries {
-		s.regs[r.Name()] = r
+		if err := s.mgr.AddPlatform(extsrc.FromRegistry(r)); err != nil {
+			db.Close()
+			return nil, err
+		}
+	}
+	for _, c := range cfg.PlatformSources {
+		if err := s.mgr.BuildPlatform(c.Type, c.Name, c.Settings); err != nil {
+			db.Close()
+			return nil, err
+		}
 	}
 	if err := s.loadRevocations(context.Background()); err != nil {
 		db.Close()
@@ -143,21 +184,58 @@ func (s *Service) publish(tn, id, dir string) error {
 	return nil
 }
 
+// ensure makes sure dir holds exactly the stored package: it reads the package from the package store (digest
+// checked), and re-extracts when the directory is missing or differs. A version the store cannot vouch for is never
+// loaded. Installs made before package storage existed have no stored copy; their directory is used as is.
+func (s *Service) ensure(ctx context.Context, id, version, digest, dir string) error {
+	b, _, err := s.pkgs.Get(ctx, id, version, digest)
+	if errors.Is(err, extsrc.ErrNotFound) {
+		if _, serr := os.Stat(dir); serr == nil {
+			return nil
+		}
+		return fmt.Errorf("package %s@%s is missing from the package store and its directory is gone", id, version)
+	}
+	if err != nil {
+		return err
+	}
+	pk, err := pkg.Read(b, s.cfg.Limits)
+	if err != nil {
+		return err
+	}
+	if _, err := os.Lstat(dir); err == nil {
+		if pk.VerifyDir(dir) == nil {
+			return nil
+		}
+		if err := os.RemoveAll(dir); err != nil {
+			return err
+		}
+	}
+	return pk.Extract(dir)
+}
+
+// activate verifies the stored version, then points the tenant at it in the runtime catalog.
+func (s *Service) activate(ctx context.Context, tn, id, version, digest, dir string) error {
+	if err := s.ensure(ctx, id, version, digest, dir); err != nil {
+		return err
+	}
+	return s.publish(tn, id, dir)
+}
+
 // loadCatalog restores every tenant's active version into the catalog after a restart. A version whose files
 // are gone is skipped with the tenant left without content (it will not boot) rather than failing startup.
 func (s *Service) loadCatalog(ctx context.Context) error {
 	if s.cfg.Catalog == nil {
 		return nil
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT tenant, ext_id, dir FROM versions WHERE status = 'active'`)
+	rows, err := s.db.QueryContext(ctx, `SELECT tenant, ext_id, version, digest, dir FROM versions WHERE status = 'active'`)
 	if err != nil {
 		return err
 	}
-	type ent struct{ tn, id, dir string }
+	type ent struct{ tn, id, version, digest, dir string }
 	var all []ent
 	for rows.Next() {
 		var e ent
-		if err := rows.Scan(&e.tn, &e.id, &e.dir); err != nil {
+		if err := rows.Scan(&e.tn, &e.id, &e.version, &e.digest, &e.dir); err != nil {
 			rows.Close()
 			return err
 		}
@@ -165,7 +243,11 @@ func (s *Service) loadCatalog(ctx context.Context) error {
 	}
 	rows.Close()
 	for _, e := range all {
-		_ = s.publish(e.tn, e.id, e.dir)
+		if err := s.activate(ctx, e.tn, e.id, e.version, e.digest, e.dir); err != nil && s.cfg.Log != nil {
+			// The tenant is left without content for this extension (it will not boot) rather than running bytes
+			// that fail their integrity check.
+			s.cfg.Log("stored extension version not loaded", "tenant", e.tn, "id", e.id, "version", e.version, "err", err.Error())
+		}
 	}
 	return rows.Err()
 }
@@ -273,22 +355,24 @@ func (s *Service) record(ctx context.Context, action, target string, err error, 
 	return err
 }
 
-func (s *Service) reg(name string) (*registry.Client, error) {
+func (s *Service) src(ctx context.Context, name string) (extsrc.Source, error) {
 	if name == "local" {
-		return nil, apierr.Validation("the 'local' registry is installed with installExtension", "Pass a registry name from your server configuration.")
+		return nil, apierr.Validation("the 'local' registry is installed with installExtension", "Pass a registry name from your server configuration, or 'upload'.")
 	}
-	if name == "" {
-		if len(s.cfg.Registries) == 0 {
-			return nil, apierr.NotFound("no remote registry is configured", "Start the server with --registry name=URL.")
-		}
-		return s.cfg.Registries[0], nil
-	}
-	r, ok := s.regs[name]
-	if !ok {
-		return nil, apierr.NotFound("registry "+name+" is not configured", "")
+	r, err := s.mgr.Resolve(ctx, name)
+	switch {
+	case errors.Is(err, extsrc.ErrNotFound) && name == "":
+		return nil, apierr.NotFound("no remote registry is configured", "Start the server with --registry name=URL, or add one with addRegistry.")
+	case errors.Is(err, extsrc.ErrNotFound):
+		return nil, apierr.NotFound("registry "+name+" is not configured", "List the registries with listRegistries.")
+	case err != nil:
+		return nil, apierr.Validation("registry "+name+" is not usable: "+err.Error(), "")
 	}
 	return r, nil
 }
+
+// Manager exposes the source registry (platform sources, tenant sources, uploads).
+func (s *Service) Manager() *extsrc.Manager { return s.mgr }
 
 func missing(want, have []string) []string {
 	var out []string
@@ -440,44 +524,45 @@ func (s *Service) RemoveTrustedKey(ctx context.Context, keyID string, dry bool) 
 // ---- verification ----
 
 type verified struct {
-	pkg    *pkg.Package
-	signer string
-	dl     *registry.Download
+	pkg     *pkg.Package
+	signer  string
+	trust   extsrc.Trust
+	archive []byte
+	sig     string
 }
 
-func (s *Service) verify(ctx context.Context, tn string, r *registry.Client, id, version string, allowUnsigned bool) (*verified, error) {
-	dl, err := r.Fetch(ctx, id, version)
+// verify fetches one version from a source and applies every check, in this order: revocation, digest promised by
+// the source, signature (bytes from an unknown or wrong signer are never parsed), unsigned policy, package structure
+// and limits, manifest identity. Nothing a source returns is trusted without these.
+func (s *Service) verify(ctx context.Context, tn string, src extsrc.Source, id, version string, allowUnsigned bool) (*verified, error) {
+	dl, err := src.Fetch(ctx, id, version)
 	switch {
-	case errors.Is(err, registry.ErrNotFound):
-		return nil, apierr.NotFound(id+" "+version+" is not in registry "+r.Name(), "Use searchStore to see what is available.")
+	case errors.Is(err, extsrc.ErrNotFound):
+		return nil, apierr.NotFound(id+" "+version+" is not in registry "+src.Name(), "Use listRegistryExtensions to see what is available.")
+	case errors.Is(err, extsrc.ErrInvalid):
+		return nil, apierr.Validation(err.Error(), "")
 	case err != nil:
 		return nil, apierr.Conflict("registry_error", err.Error(), "Check the registry, or retry later.")
 	}
-	version = dl.Version.Version
+	version = dl.Version
 	if rv, why := s.isRevoked(id, version); rv {
 		return nil, apierr.Forbidden("revoked", id+"@"+version+" is revoked: "+why, "Choose another version.")
 	}
-	// Signature first: bytes from an unknown or wrong signer are never parsed at all.
-	signer := ""
-	if dl.Signature != "" {
-		ring, err := s.keyring(ctx, tn)
-		if err != nil {
-			return nil, err
-		}
-		sg, key, err := ring.Verify(dl.Archive, dl.Signature)
-		if err != nil {
-			code := "bad_signature"
-			if errors.Is(err, sign.ErrUnknownKey) {
-				code = "untrusted_publisher"
-			}
-			return nil, apierr.Forbidden(code, "signature check failed: "+err.Error(), "Trust the publisher's key (addTrustedKey) or choose a properly signed release. A bad signature is never overridden by allowUnsigned.")
-		}
-		if sg.TrustedComment != pkg.SignedComment(id, version) {
-			return nil, apierr.Forbidden("bad_signature", "the signature was made for a different release ("+sg.TrustedComment+")", "Signatures are bound to one id and version.")
-		}
-		signer = key.ID.String()
+	if dl.Meta.Digest != "" && extsrc.Digest(dl.Archive) != dl.Meta.Digest {
+		return nil, apierr.Conflict("registry_error", "the package from "+src.Name()+" does not match the digest it listed", "The source is inconsistent or was tampered with; nothing was installed.")
 	}
-	if signer == "" && !(allowUnsigned && s.allowUnsigned(ctx, tn)) {
+	ring, err := s.keyring(ctx, tn)
+	if err != nil {
+		return nil, err
+	}
+	trust, err := src.Verify(ctx, dl, ring)
+	var te *extsrc.TrustError
+	if errors.As(err, &te) {
+		return nil, apierr.Forbidden(te.Code, "signature check failed: "+te.Error(), "Trust the publisher's key (addTrustedKey) or choose a properly signed release. A bad signature is never overridden by allowUnsigned.")
+	} else if err != nil {
+		return nil, apierr.Conflict("registry_error", err.Error(), "")
+	}
+	if trust.Level == extsrc.TrustUnsigned && !(allowUnsigned && s.allowUnsigned(ctx, tn)) {
 		hint := "Ask the publisher for a signed release."
 		if allowUnsigned {
 			hint = "The tenant policy does not allow unsigned extensions (setStorePolicy)."
@@ -491,13 +576,24 @@ func (s *Service) verify(ctx context.Context, tn string, r *registry.Client, id,
 	if pk.Manifest.ID != id || pk.Manifest.Version != version {
 		return nil, apierr.Validation(fmt.Sprintf("package contains %s@%s but the registry listed %s@%s", pk.Manifest.ID, pk.Manifest.Version, id, version), "The registry entry does not match the package.")
 	}
-	return &verified{pkg: pk, signer: signer, dl: dl}, nil
+	return &verified{pkg: pk, signer: trust.Signer, trust: trust, archive: dl.Archive, sig: dl.Signature}, nil
 }
 
-func (s *Service) materialize(v *verified) (string, error) {
-	dir := filepath.Join(s.cfg.Dir, v.pkg.Manifest.ID, v.pkg.Manifest.Version+"-"+v.pkg.Digest[:16])
+// materialize stores the verified package (every version is kept) and extracts it to its content addressed
+// directory, which doubles as the run cache.
+func (s *Service) materialize(ctx context.Context, v *verified) (string, error) {
+	m := v.pkg.Manifest
+	if _, err := s.pkgs.Put(ctx, m.ID, m.Version, v.archive, v.sig); err != nil {
+		return "", fmt.Errorf("package store: %w", err)
+	}
+	dir := filepath.Join(s.cfg.Dir, m.ID, m.Version+"-"+v.pkg.Digest[:16])
 	if _, err := os.Lstat(dir); err == nil {
-		return dir, nil // content addressed: same digest, same bytes
+		if v.pkg.VerifyDir(dir) == nil {
+			return dir, nil // content addressed: same digest, same bytes
+		}
+		if err := os.RemoveAll(dir); err != nil {
+			return dir, err
+		}
 	}
 	return dir, v.pkg.Extract(dir)
 }
@@ -607,7 +703,7 @@ func (s *Service) Install(ctx context.Context, id string, req InstallRequest, dr
 	}
 	var out ExtensionVersions
 	err = func() error {
-		r, err := s.reg(req.Registry)
+		r, err := s.src(ctx, req.Registry)
 		if err != nil {
 			return err
 		}
@@ -628,7 +724,7 @@ func (s *Service) Install(ctx context.Context, id string, req InstallRequest, dr
 			out = ExtensionVersions{ID: id, Active: &VersionInfo{Version: te.Version, Status: "active", Permissions: nzs(v.pkg.Manifest.Permissions), NewPermissions: nzs(missing(v.pkg.Manifest.Permissions, te.Granted)), Signed: v.signer != "", Signer: v.signer, Registry: r.Name(), Digest: v.pkg.Digest}}
 			return nil
 		}
-		dir, err := s.materialize(v)
+		dir, err := s.materialize(ctx, v)
 		if err != nil {
 			return err
 		}
@@ -684,7 +780,7 @@ func (s *Service) StageUpdate(ctx context.Context, id string, req UpdateRequest,
 		if regName == "" {
 			regName = act.registry
 		}
-		r, err := s.reg(regName)
+		r, err := s.src(ctx, regName)
 		if err != nil {
 			return err
 		}
@@ -692,18 +788,13 @@ func (s *Service) StageUpdate(ctx context.Context, id string, req UpdateRequest,
 			return apierr.Conflict("version_pinned", id+" is pinned to "+te.PinVersion, "Unpin it with updateExtensionPolicy first.")
 		}
 		if req.Version == "" { // default to the registry's latest
-			hits, err := r.Search(ctx, id, "")
-			if err != nil {
+			_, latest, err := r.Get(ctx, id, "")
+			if errors.Is(err, extsrc.ErrNotFound) {
+				return apierr.NotFound(id+" has no installable version in "+r.Name(), "")
+			} else if err != nil {
 				return apierr.Conflict("registry_error", err.Error(), "")
 			}
-			for _, h := range hits {
-				if h.ID == id {
-					req.Version = h.Latest.Version
-				}
-			}
-			if req.Version == "" {
-				return apierr.NotFound(id+" has no installable version in "+r.Name(), "")
-			}
+			req.Version = latest.Version
 		}
 		if c := registry.CompareVersions(req.Version, act.version); c <= 0 {
 			code := "already_current"
@@ -727,7 +818,7 @@ func (s *Service) StageUpdate(ctx context.Context, id string, req UpdateRequest,
 			out = cur
 			return nil
 		}
-		dir, err := s.materialize(v)
+		dir, err := s.materialize(ctx, v)
 		if err != nil {
 			return err
 		}
@@ -822,7 +913,7 @@ func (s *Service) ApproveUpdate(ctx context.Context, id string, req ApproveReque
 			_ = s.st.PutExt(ctx, old)
 			return err
 		}
-		if err := s.publish(p.TenantID, id, pend.dir); err != nil {
+		if err := s.activate(ctx, p.TenantID, id, pend.version, pend.digest, pend.dir); err != nil {
 			return err
 		}
 		out, err = s.view(ctx, p.TenantID, id)
@@ -888,7 +979,7 @@ func (s *Service) Rollback(ctx context.Context, id string, dry bool) (ExtensionV
 			_ = s.st.PutExt(ctx, old)
 			return err
 		}
-		if err := s.publish(p.TenantID, id, prev.dir); err != nil {
+		if err := s.activate(ctx, p.TenantID, id, prev.version, prev.digest, prev.dir); err != nil {
 			return err
 		}
 		out, err = s.view(ctx, p.TenantID, id)
