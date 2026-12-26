@@ -1,7 +1,8 @@
 // Settings (admin): Extensions, Data sources, Workspace, and a slot for pages that extensions contribute.
 // The extension manager itself (install, approve, policy, uninstall) stays in the shell: this page embeds the same screen, so
-// every button goes through the command registry (extension.*). Data sources are an extension-to-be (X19): this page only links
-// to the existing screen. Extensions add their own settings pages with a nav entry whose section is "Settings".
+// every button goes through the command registry (extension.*). Data sources are managed by a required core extension (X19): the tab
+// links to its page when it is installed, otherwise it says to install it. Extensions add their own settings pages with a nav entry
+// whose section is "Settings".
 import { useMemo } from "preact/hooks";
 import { Button, EmptyState, PageHeader, Table, Tabs } from "@nebula/ui";
 import type { Api } from "./api";
@@ -10,6 +11,7 @@ import { Alert, Loading, useAsync } from "./kit";
 import { ops } from "./ops";
 import { getCommands } from "../automation/instance";
 
+const DATASOURCES_PAGE = "/settings/datasources";
 export interface SettingsEntry { title: string; route: string; ext: string }
 interface Props { api: Api; tenant?: string; user: { id: string; name?: string; roles: string[]; scopes?: string[] }; navigate(to: string): void; entries: SettingsEntry[] }
 
@@ -47,8 +49,10 @@ export function Settings(p: Props) {
         { id: "extensions", label: "Extensions", content: <AdminExtensions api={p.api} embedded /> },
         { id: "datasources", label: "Data sources", content: (
           <div data-testid="settings-datasources">
-            <p>Connections to OpenSearch, Prometheus, ClickHouse and other systems are managed on their own screen.</p>
-            <GoButton path="/admin/datasources" testid="settings-open-datasources">Open data sources</GoButton>
+            {p.entries.some((e) => e.route === DATASOURCES_PAGE)
+              ? <><p>Connections to OpenSearch, Prometheus, ClickHouse and other systems are managed on their own page.</p>
+                <GoButton path={DATASOURCES_PAGE} testid="settings-open-datasources">Open data sources</GoButton></>
+              : <p data-testid="settings-datasources-missing">Install the Datasources extension to manage data sources.</p>}
           </div>) },
         { id: "workspace", label: "Workspace", content: <Workspace {...p} /> },
         { id: "more", label: "From extensions", content: p.entries.length === 0

@@ -910,6 +910,7 @@ components:
         categories: { type: array, items: { type: string } }
         requestedPermissions: { type: array, items: { type: string } }
         installed: { type: boolean }
+        core: { type: boolean, description: "A required core extension (manifest coreExtension): provisioning installs it default-on." }
     StoreEntryPage:
       allOf: [ { $ref: "#/components/schemas/Page" }, { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/StoreEntry" } } } } ]
     Datasource:

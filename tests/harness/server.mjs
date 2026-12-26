@@ -1,7 +1,7 @@
 // Build and launch the real nebula binary on an ephemeral loopback port. Used by the global setup and by tests
 // that need a second server (OIDC, remote-mode self test).
 import { spawn, execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, cpSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, mkdirSync, cpSync, rmSync, statSync, readdirSync, readFileSync, existsSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,6 +13,15 @@ export const freePort = () => new Promise((res, rej) => {
   s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => res(p)); });
   s.on("error", rej);
 });
+
+/** Ids (directory names under extensions/) of the required core extensions: manifest `coreExtension: true`. */
+export function coreExtensions() {
+  const base = join(root, "extensions");
+  return readdirSync(base).filter((d) => {
+    const f = join(base, d, "nebula.json");
+    return existsSync(f) && JSON.parse(readFileSync(f, "utf8")).coreExtension === true;
+  });
+}
 
 /** A cross-process lock per extension (an atomic mkdir in the temp dir); stale locks older than two minutes are taken over. */
 async function buildLock(id) {
@@ -39,14 +48,15 @@ export async function buildBinary(dir) {
 /**
  * Start `nebula serve`. Options: bin (default NEBULA_UI_BIN), basePath, args (extra flags, or a function of {port,url,origin} returning them), env (extra
  * environment), testMode (default true: sets NEBULA_TEST_MODE=1), extensions (ids of directories under
- * extensions/ to copy and prebuild into the server's registry).
+ * extensions/ to copy and prebuild into the server's registry). The required core extensions (coreExtensions()) are always added to the
+ * registry, so installCoreExtensions() can install them; `core: false` leaves them out.
  */
-export async function startServer({ bin = process.env.NEBULA_UI_BIN, basePath = "", args = [], env = {}, testMode = true, extensions = [] } = {}) {
+export async function startServer({ bin = process.env.NEBULA_UI_BIN, basePath = "", args = [], env = {}, testMode = true, extensions = [], core = true } = {}) {
   if (!bin) throw new Error("startServer: no binary (the global setup sets NEBULA_UI_BIN)");
   const dir = mkdtempSync(join(tmpdir(), "nebula-ui-"));
   const extDir = join(dir, "extensions");
   mkdirSync(extDir, { recursive: true });
-  for (const id of extensions) {
+  for (const id of [...new Set([...(core ? coreExtensions() : []), ...extensions])]) {
     // Specs run in parallel workers and several build the same extension in the source tree: build and copy under a lock, so nobody copies a half written bundle.
     const release = await buildLock(id);
     try {
@@ -120,3 +130,12 @@ export async function startOidcMock() {
   };
 }
 
+
+/** Install the required core extensions default-on for the tenant of `token` (what `nebula provision` does on a real deployment). */
+export async function installCoreExtensions(url, token) {
+  for (const d of coreExtensions()) {
+    const id = JSON.parse(readFileSync(join(root, "extensions", d, "nebula.json"), "utf8")).id;
+    const perms = JSON.parse(readFileSync(join(root, "extensions", d, "nebula.json"), "utf8")).permissions ?? [];
+    await installExtension(url, token, id, perms);
+  }
+}

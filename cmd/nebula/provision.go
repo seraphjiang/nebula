@@ -22,6 +22,7 @@ flags:
   --token-file            file holding an admin API token (mode 0600)
   --file                  provisioning file (see deploy/provision.example.yaml)
   --dry-run               print the plan, change nothing
+  --allow-unsigned-core   install the required core extensions without a signature (dev servers and unsigned deployments)
   --allow-all-requested   let "grantPermissions: all-requested" grant everything an extension asks for
   --rotate-secrets        re-send secretRef values for data sources that already match
   --allow-insecure-http   allow sending the token over http to a non-loopback host
@@ -43,6 +44,7 @@ func runProvision(args []string, stdout, stderr io.Writer) int {
 	file := fs.String("file", "", "")
 	dry := fs.Bool("dry-run", false, "")
 	allowAll := fs.Bool("allow-all-requested", false, "")
+	allowUnsignedCore := fs.Bool("allow-unsigned-core", false, "")
 	rotate := fs.Bool("rotate-secrets", false, "")
 	insecure := fs.Bool("allow-insecure-http", false, "")
 	if err := fs.Parse(args); err != nil {
@@ -92,7 +94,7 @@ func runProvision(args []string, stdout, stderr io.Writer) int {
 	if err := c.CheckAdmin(ctx); err != nil {
 		return fail(err)
 	}
-	plan, err := c.BuildPlan(ctx, f, provision.Options{AllowAllRequested: *allowAll, RotateSecrets: *rotate})
+	plan, err := c.BuildPlan(ctx, f, provision.Options{AllowAllRequested: *allowAll, AllowUnsignedCore: *allowUnsignedCore, RotateSecrets: *rotate})
 	if err != nil {
 		fmt.Fprintln(stderr, "nebula provision: cannot plan, nothing was changed:")
 		fmt.Fprintln(stderr, err)

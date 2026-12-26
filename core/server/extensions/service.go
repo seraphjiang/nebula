@@ -94,6 +94,7 @@ type StoreEntry struct {
 	Categories           []string `json:"categories"`
 	RequestedPermissions []string `json:"requestedPermissions"`
 	Installed            bool     `json:"installed"`
+	Core                 bool     `json:"core,omitempty"` // a required core extension (manifest coreExtension)
 }
 
 type StorePage struct {
@@ -487,7 +488,7 @@ func (s *Service) Search(ctx context.Context, q, category, cursor string, limit 
 		}
 		page.Items = append(page.Items, StoreEntry{ID: m.ID, Name: m.Name, Description: m.Description,
 			LatestVersion: m.Version, Publisher: m.Publisher, Categories: nz(m.Categories),
-			RequestedPermissions: nz(m.Permissions), Installed: have[m.ID]})
+			RequestedPermissions: nz(m.Permissions), Installed: have[m.ID], Core: m.CoreExtension})
 	}
 	return page, nil
 }

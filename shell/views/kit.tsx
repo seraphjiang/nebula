@@ -81,14 +81,6 @@ export const VIEWS_CSS = `
 .nbv-ext-meta{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:8px}
 .nbv-detail pre{margin:6px 0 0;padding:8px 10px;max-width:36rem;overflow:auto;font-family:var(--nb-mono);font-size:var(--nb-text-xs);background:var(--nb-muted);border:1px solid var(--nb-border);border-radius:var(--nb-radius)}
 .nbv-detail summary{cursor:pointer;color:var(--nb-link);font-size:var(--nb-text-sm)}
-/* datasource form */
-.nbv-form{display:grid;gap:12px}
-.nbv-ta{font-family:var(--nb-mono);height:auto;min-height:4.5rem;resize:vertical}
-.nbv-secrets{border:1px dashed var(--nb-border-strong);border-radius:var(--nb-radius);padding:10px 12px;display:grid;gap:12px;margin:0}
-.nbv-secrets legend{font-size:var(--nb-text-sm);font-weight:600;padding:0 6px}
-.nbv-prefill{border:1px solid var(--nb-warning-border);background:var(--nb-warning-bg);border-radius:var(--nb-radius);padding:10px 12px;display:grid;gap:6px;font-size:var(--nb-text-sm)}
-.nbv-prefill ul{margin:0;padding-left:18px}.nbv-prefill code{font-family:var(--nb-mono);word-break:break-all}
-.nbv-inline{margin:4px 0 0;font-size:var(--nb-text-xs)}
 /* sign-in and setup */
 .nbv-auth{min-height:100vh;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:24px 16px;background:radial-gradient(60rem 30rem at 50% -10%,color-mix(in srgb,var(--nb-primary) 14%,transparent),transparent),var(--nb-bg)}
 .nbv-auth-card{width:min(25rem,100%);padding:28px;border:1px solid var(--nb-border);border-radius:var(--nb-radius-xl);background:var(--nb-card);box-shadow:var(--nb-shadow-2);display:grid;gap:16px}

@@ -1,8 +1,9 @@
-// M8.5: datasource management in the shell (list, add, test, edit, default, delete), driven through commands and through the UI.
+// M8.5 / X19.1: datasource management by the required core extension nebula.datasources (list, add, test, edit, default, delete), driven through commands and through the UI.
 // Runs against a fake OpenSearch started by the test (tests/harness/fakedata.mjs), so it always runs. The Explorer spec adds the
 // suite against the live dev stack (docs/DEVDATA.md, NEBULA_DEVDATA=1).
 import { test, expect } from "../harness/fixtures.mjs";
-import { startServer } from "../harness/server.mjs";
+import { startServer, installCoreExtensions } from "../harness/server.mjs";
+import { httpLogin } from "../harness/auth.mjs";
 import { describe, runCommand, runWithPerson, openOn } from "../harness/agent.mjs";
 import { startFakeOpenSearch, ALLOW_LOOPBACK } from "../harness/fakedata.mjs";
 
@@ -11,11 +12,11 @@ const ready = async (page) => { await page.waitForSelector("html[data-ready]"); 
 
 test.describe("datasource management (fake OpenSearch)", () => {
   let srv, fake;
-  test.beforeAll(async () => { fake = await startFakeOpenSearch(); srv = await startServer({ env: ALLOW_LOOPBACK }); });
+  test.beforeAll(async () => { fake = await startFakeOpenSearch(); srv = await startServer({ env: ALLOW_LOOPBACK }); await installCoreExtensions(srv.url, (await httpLogin(srv.url, "admin", "acme")).token); });
   test.afterAll(async () => { await srv?.stop(); await fake?.stop(); });
 
   test("types come from the server; create, test, update, set default, delete, all as commands; scripts cannot pass secrets", async ({ browser }) => {
-    const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/admin/datasources");
+    const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/settings/datasources");
     await ready(page);
     const types = await runCommand(page, "datasource.types");
     expect(types.ok).toBe(true);
@@ -25,34 +26,34 @@ test.describe("datasource management (fake OpenSearch)", () => {
     expect(os.configSchema.properties.baseUrl).toBeTruthy();
 
     // R7-01: a script may not pass credentials (they would land in the model's transcript)
-    const refused = await runCommand(page, "datasource.create", { name: "nope", type: "opensearch", config: { baseUrl: fake.url }, secrets: { password: "s3cret-pw" } });
+    const refused = await runWithPerson(page, "ext.nebula.datasources.create", { name: "nope", type: "opensearch", config: { baseUrl: fake.url }, secrets: { password: "s3cret-pw" } });
     expect(refused.ok).toBe(false);
     expect(refused.message).toContain("secrets_not_allowed");
     expect(refused.message).not.toContain("s3cret-pw");
     expect((await runCommand(page, "datasource.list")).result.items.map((x) => x.name)).not.toContain("nope");
 
-    const a = await runCommand(page, "datasource.create", { name: "fake-a", type: "opensearch", config: { baseUrl: fake.url } });
+    const a = await runWithPerson(page, "ext.nebula.datasources.create", { name: "fake-a", type: "opensearch", config: { baseUrl: fake.url } });
     expect(a.ok, JSON.stringify(a)).toBe(true);
     expect(a.result.default).toBe(true);
-    const b = await runCommand(page, "datasource.create", { name: "fake-b", type: "opensearch", config: { baseUrl: fake.url } });
+    const b = await runWithPerson(page, "ext.nebula.datasources.create", { name: "fake-b", type: "opensearch", config: { baseUrl: fake.url } });
     expect(b.result.default).toBe(false);
 
-    expect((await runCommand(page, "datasource.test", { id: a.result.id })).result.ok).toBe(true);
-    expect((await runCommand(page, "datasource.setDefault", { id: b.result.id })).result.default).toBe(true);
+    expect((await runCommand(page, "ext.nebula.datasources.test", { id: a.result.id })).result.ok).toBe(true);
+    expect((await runWithPerson(page, "ext.nebula.datasources.set-default", { id: b.result.id })).result.default).toBe(true);
     const list = await runCommand(page, "datasource.list");
     expect(list.result.items.filter((x) => x.type === "opensearch").map((x) => [x.name, x.default])).toEqual(expect.arrayContaining([["fake-a", false], ["fake-b", true]]));
-    expect((await runCommand(page, "datasource.update", { id: a.result.id, name: "fake-a2" })).result.name).toBe("fake-a2");
-    expect((await runCommand(page, "datasource.update", { id: a.result.id, secrets: { password: "x" } })).ok).toBe(false);
-    expect((await runCommand(page, "datasource.update", { id: a.result.id, config: { baseUrl: "not a url" } })).ok).toBe(false); // validated like a create
-    expect((await runWithPerson(page, "datasource.delete", { id: b.result.id })).ok).toBe(true); // deleting the default promotes the other
+    expect((await runWithPerson(page, "ext.nebula.datasources.update", { id: a.result.id, name: "fake-a2" })).result.name).toBe("fake-a2");
+    expect((await runWithPerson(page, "ext.nebula.datasources.update", { id: a.result.id, secrets: { password: "x" } })).ok).toBe(false);
+    expect((await runWithPerson(page, "ext.nebula.datasources.update", { id: a.result.id, config: { baseUrl: "not a url" } })).ok).toBe(false); // validated like a create
+    expect((await runWithPerson(page, "ext.nebula.datasources.delete", { id: b.result.id })).ok).toBe(true); // deleting the default promotes the other
     expect((await runCommand(page, "datasource.get", { id: a.result.id })).result.default).toBe(true);
-    expect((await runWithPerson(page, "datasource.delete", { id: a.result.id })).ok).toBe(true);
+    expect((await runWithPerson(page, "ext.nebula.datasources.delete", { id: a.result.id })).ok).toBe(true);
     await context.close();
   });
 
   test("a script asks a person for the credentials: the form opens pre-filled with a warning, the credential field stays off until the person confirms the address", async ({ browser }) => {
     const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/");
-    const r = await runCommand(page, "datasource.create", { name: "needs-pw", type: "opensearch", config: { baseUrl: fake.url }, secretsFromUser: true });
+    const r = await runWithPerson(page, "ext.nebula.datasources.create", { name: "needs-pw", type: "opensearch", config: { baseUrl: fake.url }, secretsFromUser: true });
     expect(r.result.status).toBe("awaiting_user");
     expect(page.url()).not.toContain(encodeURIComponent(fake.url)); // nothing about the settings is in the address bar
     expect(page.url()).not.toContain("needs-pw");
@@ -69,7 +70,7 @@ test.describe("datasource management (fake OpenSearch)", () => {
     await page.getByTestId("dialog-confirm").click();
     await expect(page.getByTestId("ds-row-needs-pw")).toBeVisible();
     const id = (await runCommand(page, "datasource.list")).result.items.find((x) => x.name === "needs-pw").id;
-    await runWithPerson(page, "datasource.delete", { id });
+    await runWithPerson(page, "ext.nebula.datasources.delete", { id });
     await context.close();
   });
 
@@ -86,7 +87,7 @@ test.describe("datasource management (fake OpenSearch)", () => {
   });
 
   test("the screen: add with a credential, secrets never reach the page context, test, second datasource, default, edit, delete", async ({ browser }) => {
-    const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/admin/datasources");
+    const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/settings/datasources");
     await ready(page);
     await expect(page.getByText("No data sources yet")).toBeVisible();
     await page.getByTestId("ds-add").click();
@@ -102,7 +103,7 @@ test.describe("datasource management (fake OpenSearch)", () => {
     await page.getByTestId("dialog-confirm").click();
     await expect(page.getByTestId("ds-row-ui-one")).toContainText("Default");
     await page.getByTestId("ds-test-ui-one").click();
-    await expect(page.getByTestId("ds-test-result-ui-one")).toContainText("OK");
+    await expect(page.getByTestId("ds-test-result-ui-one")).toContainText("Healthy");
     await page.getByTestId("ds-add").click();
     await page.getByTestId("ds-type").selectOption("opensearch");
     await page.getByTestId("ds-name").fill("ui-two");
@@ -129,12 +130,12 @@ test.describe("datasource management (fake OpenSearch)", () => {
   });
 
   test("a failing connection and a server-side validation error are shown, not swallowed", async ({ browser }) => {
-    const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/admin/datasources");
+    const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/settings/datasources");
     await ready(page);
-    const dead = await runCommand(page, "datasource.create", { name: "dead", type: "opensearch", config: { baseUrl: "http://127.0.0.1:9" } });
+    const dead = await runWithPerson(page, "ext.nebula.datasources.create", { name: "dead", type: "opensearch", config: { baseUrl: "http://127.0.0.1:9" } });
     await page.reload(); await ready(page);
     await page.getByTestId("ds-test-dead").click();
-    await expect(page.getByTestId("ds-test-result-dead")).toContainText("Failed");
+    await expect(page.getByTestId("ds-test-result-dead")).toContainText("Failing");
     await page.getByTestId("ds-add").click();
     await page.getByTestId("ds-type").selectOption("opensearch");
     await page.getByTestId("ds-name").fill("badurl");
@@ -142,15 +143,39 @@ test.describe("datasource management (fake OpenSearch)", () => {
     await page.getByTestId("dialog-confirm").click();
     await expect(page.getByRole("dialog")).toContainText("format");
     await page.getByTestId("dialog-cancel").click();
-    await runWithPerson(page, "datasource.delete", { id: dead.result.id });
+    await runWithPerson(page, "ext.nebula.datasources.delete", { id: dead.result.id });
     await context.close();
   });
 
   test("viewers do not get the admin screen or the write commands", async ({ browser }) => {
-    const { page, context } = await openOn(browser, srv.url, "viewer", "acme", "/admin/datasources");
+    const { page, context } = await openOn(browser, srv.url, "viewer", "acme", "/settings/datasources");
     await ready(page);
     await expect(page.getByText("This page is for administrators.")).toBeVisible();
-    expect((await runCommand(page, "datasource.update", { id: "x", name: "y" })).ok).toBe(false);
+    expect((await runWithPerson(page, "ext.nebula.datasources.update", { id: "x", name: "y" })).ok).toBe(false);
     await context.close();
+  });
+
+  test("the page is in the navigation and under Settings; the old /admin/datasources route redirects to it", async ({ browser }) => {
+    const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/admin/datasources");
+    await ready(page);
+    await expect(page).toHaveURL(/\/settings\/datasources$/);
+    await expect(page.getByRole("heading", { name: "Data sources", exact: true })).toBeVisible();
+    await expect(page.locator('nav[aria-label="Main"] a[href$="/settings/datasources"]')).toBeVisible();
+    await page.goto("/settings?tab=datasources"); await ready(page);
+    await page.getByTestId("settings-open-datasources").click();
+    await expect(page).toHaveURL(/\/settings\/datasources$/);
+    await context.close();
+  });
+
+  test("without the extension installed a plain 'install it' message shows instead of the page", async ({ browser }) => {
+    const bare = await startServer({ env: ALLOW_LOOPBACK });
+    try {
+      const { page, context } = await openOn(browser, bare.url, "admin", "acme", "/admin/datasources");
+      await ready(page);
+      await expect(page.getByTestId("extension-missing")).toContainText("Install the Datasources extension");
+      await page.goto("/settings?tab=datasources"); await ready(page);
+      await expect(page.getByTestId("settings-datasources-missing")).toContainText("Install the Datasources extension");
+      await context.close();
+    } finally { await bare.stop(); }
   });
 });
