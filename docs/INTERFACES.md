@@ -69,6 +69,10 @@ An extension may also contribute **query languages**, `contributes.queryLanguage
 - `timeseries`: first field `time`, then number fields; each number field is one series and its `labels` identify it.
 - `trace`: one row per span with `traceId, spanId, parentSpanId, serviceName, operation, startTime, durationMs, status, kind, attributes`; spans of a trace form a tree through `parentSpanId` (a missing parent makes a root). Ask for it with `shape: "trace"` (columns are matched by common names, or mapped with `traceColumns`).
 
+## 2b. Dependencies and extension points (X15)
+
+See `docs/EXTENSION-POINTS.md` for the full guide. Manifest: `dependencies[]` (`id`, `range`, `api`, `points`, `optional`), `provides` (`apiVersion`, `points[]`), `contributes.points`. API (additive): `POST /v1/extensions/plan` (dry run), `GET /v1/extensions/{id}/dependencies`, `GET /v1/extension-points`; installs take `withDependencies`, `confirm`, `sources`; policy patches and deletes take `cascade` and `confirm`. Refusals are 409 with a problem code (`dependencies_required`, `has_dependents`, `confirmation_required`, `plan_changed`, ...).
+
 ## 3. How we keep the contracts honest
 - **Single source of truth.** `openapi.yaml` and the manifest schema are hand-written first. The Go server, the TypeScript client, MCP tools and docs are generated from them. A CI check fails if generated code is stale.
 - **Contract tests.** Each operation has a fixture. The same fixtures run against REST and MCP.

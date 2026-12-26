@@ -13,6 +13,7 @@ Web parts of extensions run in the shell's own JavaScript realm, inside a Shadow
 | Sending data to another origin (fetch, image, beacon, WebSocket, EventSource, script, `import()`, stylesheet, iframe, form post, worker) | `Content-Security-Policy` on the shell page: `default-src 'self'`, `connect-src 'self'`, `img-src 'self' data:`, `frame-src 'none'`, `form-action 'self'`, `object-src 'none'`, `base-uri 'none'`. | `core/server/httpapi/shell.go` |
 | Open an absolute or traversing URL through the SDK | `ctx.api.fetch` accepts only `/v1/...` and the extension's own `/x/<id>/...`. | `packages/sdk/src/host.ts` |
 | Embedding the shell in another site (clickjacking), reaching it through `window.opener` | `X-Frame-Options: DENY`, `frame-ancestors 'none'`, `Cross-Origin-Opener-Policy: same-origin`. | shell response headers |
+| Reading another extension's private state through `ctx.points` | Extension points are the only channel. The owner receives only contributions that passed its JSON Schema and that its manifest declared; a contributor needs a declared `dependencies[].points` entry and the shell checks `provides` ownership. Handlers get frozen copies, never roots or contexts. The registry is lazy-loaded and refuses (`noPoints`) when no enabled extension declares points. The server re-validates every contribution. | `packages/sdk/src/points.ts`, `core/server/extdeps` |
 | Reading boot data and the auth header factory from `window` | `window.__NEBULA__` is deleted once the shell has read it. | `shell/app.ts` |
 
 ## What the browser model cannot prevent

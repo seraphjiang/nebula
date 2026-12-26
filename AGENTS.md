@@ -25,6 +25,7 @@ A lightweight, extension-first rebuild of OpenSearch Dashboards for agentic syst
 | Path | Purpose |
 |---|---|
 | `cmd/nebula` | The binary: `serve`, `dev`, `ext`, `config`, `keys`, `provision`, `healthcheck`; `wire_*.go` register modules |
+| `core/server/semver`, `core/server/extdeps` | npm-style range matcher (twin: `packages/sdk/src/semver.ts`, shared cases `tests/unit/fixtures/semver-cases.json`); the dependency resolver (`resolver.go`, pure), its tenant-aware service (`service.go`, `sources.go`) and the HTTP module (`depsapi/`). `docs/EXTENSION-POINTS.md` |
 | `core/provision` | Client side of `nebula provision` (declarative extensions and data sources over the public API, `docs/PROVISIONING.md`) |
 | `cmd/nebula-bench`, `cmd/nebula-devdata` | Load driver; dev data seeder |
 | `core/server/<pkg>` | Backend packages (httpapi, auth, tenant, vault, datasource, connector, query, agent, extensions, extstore, config, flags, wasmhost, hygiene, testmode, ...) |
@@ -33,7 +34,7 @@ A lightweight, extension-first rebuild of OpenSearch Dashboards for agentic syst
 | `schema/` | Extension manifest JSON Schema |
 | `shell/` | Browser shell: `app.ts`, `boot.js` (freezes built-ins), `agent/`, `automation/`, `theme/`, `views/` (admin, mine, `settings.tsx` for `/settings`) |
 | `packages/sdk`, `packages/ui` | `@nebula/sdk`, `@nebula/ui` (kit; `@nebula/ui/charts` is a separate lazy entry with TimeSeries, BarChart, StatPanel, FrameTable, Heatmap, FrameViz, `docs/CHARTS.md`) |
-| `extensions/` | `hello-ext` (sample plus WASM), `explore`, `dashboards`, `search`, `agent-sample`, `explorer` (log search), `trace` (trace search and waterfall), `metrics` (PromQL, `docs/METRICS.md`), `_shared` (shared viz code and the PPL scanner `ppl.ts`) |
+| `extensions/` | `hello-ext` (sample plus WASM), `explore`, `dashboards`, `search`, `agent-sample`, `explorer` (log search), `trace` (trace search and waterfall), `metrics` (PromQL, `docs/METRICS.md`), `points-owner` + `points-contributor` (sample extension-point pair with a dependency), `_shared` (shared viz code and the PPL scanner `ppl.ts`) |
 | `scripts/` | `build.mjs` (shell and extension builds), `ci/` (report tooling), `devdata.sh`, `record-size.sh` |
 | `tests/` | `contract`, `unit`, `ext`, `views`, `e2e` (node:test with the real binary), `ui` (Playwright specs), `harness` (Playwright fixtures), `perf` |
 | `deploy/`, `Dockerfile`, `docker-compose.yml`, `Makefile` | Packaging and hosting |
@@ -96,6 +97,7 @@ Playwright UI tests start their own `nebula` on an ephemeral loopback port with 
 ## 7. How to add things
 
 - **An extension**: copy `extensions/hello-ext` (or `extensions/explorer` for a larger one). Write `nebula.json` (valid against the schema; `npm run test:contract` validates every `extensions/*/nebula.json`), `web/src/index.ts` with `defineExtension`, a `tsconfig.json` extending `tsconfig.ext.json`. Add it to the `typecheck` and `build:ext` scripts in `package.json`, and a size budget in `tests/ext/size.test.mjs`. The dev graph discovers extensions on its own. Pack with `nebula ext pack <dir>` (`nebula ext keygen`, `verify`). Request the fewest permissions.
+- **A dependency or an extension point** (`docs/EXTENSION-POINTS.md`): declare `dependencies[]` in `nebula.json` (`id`, `range`, `api`, `points`, `optional`); an owner declares `provides.points[]` with a JSON Schema and a version, a contributor lists objects under `contributes.points.<pointId>` and may call `ctx.points.contribute`. Install, enable, disable, uninstall and update go through `extdeps` (plan with `POST /v1/extensions/plan`, confirm token for installs with dependencies and for cascades). Never resolve a dependency by id alone: sources carry trust and digest (R17). Limits are the `extensions.deps.*` config keys.
 - **A datasource type**: built in, implement `connector.Connector` and register it from `init()` in `core/server/connector` (see an existing one and `docs/INTERFACES.md` 2a). From an extension, declare `contributes.datasourceTypes[]` with config and credential JSON Schemas (`core/server/datasource/exttypes.go`). Credentials always live in the vault.
 - **A query language**: implement `query.Language` (Validate, Normalize, Complete, Explain) in `core/server/query` and register in `init()` as `ppl.go` does; or declare `contributes.queryLanguages[]` in a manifest for keyword-level support. Name it in the datasource type's `queryLanguages`.
 - **An API operation**: add the path and schemas at your area marker in `api/openapi.yaml`; add the handler to your `httpapi.Module.Handlers` by operationId; remove it from `httpapi.Planned` if listed. Run `npm run test:contract` and the Go tests (the server refuses to start with an operation that has no handler).
