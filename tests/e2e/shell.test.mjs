@@ -94,7 +94,7 @@ for (const basePath of ["", "/host-app/nebula"]) {
       // 3. install + enable via the API
       let r = await api(s.url, "dev-admin", "POST", "/v1/extensions", { id: "nebula.hello", allowUnsigned: true });
       assert.equal(r.status, 201, await r.text());
-      r = await api(s.url, "dev-admin", "PATCH", "/v1/extensions/nebula.hello", { policy: "default-on" });
+      r = await api(s.url, "dev-admin", "PATCH", "/v1/extensions/nebula.hello", { policy: "default-on", grantPermissions: ["kv"] });
       assert.equal(r.status, 200, await r.text());
 
       // 4. reload: nav shows Hello; click it

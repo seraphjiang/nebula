@@ -37,7 +37,7 @@
       "required": ["wasm"],
       "properties": {
         "wasm": { "type": "string" },
-        "limits": { "type": "object", "properties": { "memoryMb": { "type": "integer" }, "timeoutMs": { "type": "integer" } } }
+        "limits": { "type": "object", "properties": { "memoryMb": { "type": "integer", "minimum": 1 }, "timeoutMs": { "type": "integer", "minimum": 1 }, "maxResponseKb": { "type": "integer", "minimum": 1 }, "maxConcurrent": { "type": "integer", "minimum": 1 } } }
       }
     },
     "contributes": {

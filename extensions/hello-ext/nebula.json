@@ -2,8 +2,35 @@
   "id": "nebula.hello",
   "name": "Hello",
   "version": "0.1.0",
-  "engines": { "nebula": "^0.1.0", "sdk": "^0.1.0" },
-  "web": { "entry": "web/index.js", "styles": ["web/style.css"], "isolation": "shadow" },
-  "contributes": { "nav": [{ "id": "hello", "title": "Hello", "route": "/hello", "icon": "sparkles" }] },
-  "permissions": []
+  "engines": {
+    "nebula": "^0.1.0",
+    "sdk": "^0.1.0"
+  },
+  "web": {
+    "entry": "web/index.js",
+    "styles": [
+      "web/style.css"
+    ],
+    "isolation": "shadow"
+  },
+  "contributes": {
+    "nav": [
+      {
+        "id": "hello",
+        "title": "Hello",
+        "route": "/hello",
+        "icon": "sparkles"
+      }
+    ]
+  },
+  "permissions": [
+    "kv"
+  ],
+  "server": {
+    "wasm": "server/ext.wasm",
+    "limits": {
+      "memoryMb": 32,
+      "timeoutMs": 2000
+    }
+  }
 }

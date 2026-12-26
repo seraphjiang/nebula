@@ -80,6 +80,7 @@ var Planned = map[string]string{
 	// Provided by the agent module (core/server/agent) when it is loaded; listed so a server without it still starts.
 	"createAgentSession": "M2b", "sendAgentMessage": "M2b", "resolveApproval": "M2b", "getAgentSession": "M2b", "cancelAgentRun": "M2b",
 	"listAgentMcpServers": "M6", "putAgentMcpServer": "M6", "deleteAgentMcpServer": "M6",
+	"callExtensionGet": "M5", "callExtensionPost": "M5", "callExtensionPut": "M5", "callExtensionDelete": "M5", // served by wasmhost when enabled
 }
 
 func New(cfg Config, sp *spec.Spec, ext *extensions.Service, cat *manifest.Catalog) (*Server, error) {
