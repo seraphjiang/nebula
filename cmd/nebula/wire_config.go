@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"io"
 	"log/slog"
 	"net"
@@ -50,36 +49,36 @@ func init() {
 		config.Key{Name: "log.level", Type: config.String, Default: "info", Env: "NEBULA_LOG_LEVEL", Flag: "log-level", Hot: true,
 			Enum: []string{"debug", "info", "warn", "error"}, Description: "Log verbosity. Changes apply on reload."},
 	)
+}
 
-	RegisterServeModule(ServeModule{Name: "config", Flags: func(*flag.FlagSet) func(env ServeEnv) (httpapi.Module, io.Closer, error) {
-		return func(env ServeEnv) (httpapi.Module, io.Closer, error) {
-			cfg := env.Config
-			if cfg == nil {
-				return httpapi.Module{}, nil, errors.New("config module: ServeEnv.Config is not set")
-			}
-			aud := logConfigAuditor{env.Log}
-			ts, err := config.OpenTenantStore(env.DBDir)
-			if err != nil {
-				return httpapi.Module{}, nil, err
-			}
-			cfg.AttachTenantStore(ts)
-			cfg.SetAuditor(aud)
-			fl, err := flags.Open(env.DBDir, cfg, aud)
-			if err != nil {
-				ts.Close()
-				return httpapi.Module{}, nil, err
-			}
-			ctx, cancel := context.WithCancel(context.Background())
-			cfg.AutoReload(ctx, env.Log, 0) // SIGHUP and config file changes
-			mod := cfg.Module()
-			mod.Name = "config+flags"
-			for id, h := range fl.Module().Handlers {
-				mod.Handlers[id] = h
-			}
-			env.Log.Info("config ready", "file", cfg.FilePath())
-			return mod, closers{voidCloser(cancel), fl, ts}, nil
-		}
-	}})
+// openConfigModule starts the parts of the config system that need the data directory: per-tenant overrides, the
+// feature flag service and hot reload. serve calls it before every other module so they can use env.Flags.
+func openConfigModule(env ServeEnv) (httpapi.Module, *flags.Service, io.Closer, error) {
+	cfg := env.Config
+	if cfg == nil {
+		return httpapi.Module{}, nil, nil, errors.New("config module: ServeEnv.Config is not set")
+	}
+	aud := logConfigAuditor{env.Log}
+	ts, err := config.OpenTenantStore(env.DBDir)
+	if err != nil {
+		return httpapi.Module{}, nil, nil, err
+	}
+	cfg.AttachTenantStore(ts)
+	cfg.SetAuditor(aud)
+	fl, err := flags.Open(env.DBDir, cfg, aud)
+	if err != nil {
+		ts.Close()
+		return httpapi.Module{}, nil, nil, err
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cfg.AutoReload(ctx, env.Log, 0) // SIGHUP and config file changes
+	mod := cfg.Module()
+	mod.Name = "config+flags"
+	for id, h := range fl.Module().Handlers {
+		mod.Handlers[id] = h
+	}
+	env.Log.Info("config ready", "file", cfg.FilePath())
+	return mod, fl, closers{voidCloser(cancel), fl, ts}, nil
 }
 
 type voidCloser func()

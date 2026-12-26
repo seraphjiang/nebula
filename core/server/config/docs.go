@@ -41,7 +41,13 @@ func (r *Registry) Markdown() string {
 			props = append(props, "secret")
 		}
 		if k.Tenant {
-			props = append(props, "tenant")
+			if k.TenantBound == "max" {
+				props = append(props, "tenant (tighten only)")
+			} else if k.TenantBound == "min" {
+				props = append(props, "tenant (raise only)")
+			} else {
+				props = append(props, "tenant")
+			}
 		}
 		if k.Hot {
 			props = append(props, "hot")
@@ -56,7 +62,7 @@ func (r *Registry) Markdown() string {
 		fmt.Fprintf(&b, "| `%s` | %s | `%s` | %s | %s | %s | %s |\n", k.Name, k.Type, strings.ReplaceAll(def, "|", "\\|"),
 			code(k.Env), code(flagName(k.Flag)), strings.Join(props, ", "), desc)
 	}
-	b.WriteString("\nProperty legend: `secret` redacted everywhere; `tenant` tenants may override through the API; `hot` applies without restart; `bootstrap` read before the config file and not allowed inside it.\n")
+	b.WriteString("\nProperty legend: `secret` redacted everywhere; `tenant` tenants may override through the API (`tighten only`: never above the platform value; `raise only`: never below it); `hot` applies without restart; `bootstrap` read before the config file and not allowed inside it.\n")
 	return b.String()
 }
 

@@ -47,6 +47,10 @@ type ALBVerifier struct {
 	keys    map[string]*ecdsa.PublicKey
 }
 
+// SetKeyEndpoint overrides the base URL the signing keys are fetched from (default: the regional AWS endpoint). For
+// air gapped installs with a key mirror, and for tests that run a fake key server.
+func (v *ALBVerifier) SetKeyEndpoint(baseURL string) { v.keysURL = strings.TrimRight(baseURL, "/") }
+
 // NewALBVerifier pins the ARN of the load balancer, e.g.
 // arn:aws:elasticloadbalancing:us-west-2:123456789012:loadbalancer/app/name/50dc6c495c0c9188.
 func NewALBVerifier(signerARN string) (*ALBVerifier, error) {

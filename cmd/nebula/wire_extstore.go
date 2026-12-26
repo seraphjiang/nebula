@@ -13,31 +13,34 @@ import (
 	"time"
 
 	"nebula.dev/nebula/core/server/audit"
+	"nebula.dev/nebula/core/server/config"
 	"nebula.dev/nebula/core/server/extstore"
 	"nebula.dev/nebula/core/server/httpapi"
 	"nebula.dev/nebula/core/server/registry"
 	"nebula.dev/nebula/core/server/sign"
 )
 
-type multiFlag []string
-
-func (m *multiFlag) String() string     { return strings.Join(*m, ",") }
-func (m *multiFlag) Set(v string) error { *m = append(*m, v); return nil }
-
 func init() {
-	RegisterServeModule(ServeModule{Name: "extstore", Flags: func(fs *flag.FlagSet) func(ServeEnv) (httpapi.Module, io.Closer, error) {
-		var regs multiFlag
-		fs.Var(&regs, "registry", "extension registry as name=URL (http, https, file or directory); repeatable, the first is the default")
-		indexKey := fs.String("registry-index-key", envOr("NEBULA_REGISTRY_INDEX_KEY", ""), "minisign public key file; when set every registry index must be signed by it")
-		refresh := fs.Duration("registry-refresh", 15*time.Minute, "how often to re-read registry indexes for revocations (0 disables)")
+	config.Default.Register(
+		config.Key{Name: "registry.sources", Type: config.List, Repeat: true, Flag: "registry",
+			Description: "Extension registries as name=URL (http, https, file or directory); the flag is repeatable and the first is the default."},
+		config.Key{Name: "registry.index_key_file", Type: config.String, Flag: "registry-index-key", Env: "NEBULA_REGISTRY_INDEX_KEY",
+			Description: "Minisign public key file; when set every registry index must be signed by it."},
+		config.Key{Name: "registry.refresh", Type: config.Duration, Flag: "registry-refresh", Default: 15 * time.Minute, Min: ptr(int64(0)),
+			Description: "How often to re-read registry indexes for revocations (0 disables)."},
+	)
+	RegisterServeModule(ServeModule{Name: "extstore", Flags: func(*flag.FlagSet) func(ServeEnv) (httpapi.Module, io.Closer, error) {
 		return func(env ServeEnv) (httpapi.Module, io.Closer, error) {
+			regs := env.Config.List("registry.sources")
+			indexKey := env.Config.String("registry.index_key_file")
+			refresh := env.Config.Duration("registry.refresh")
 			al, err := audit.Open(env.DBDir)
 			if err != nil {
 				return httpapi.Module{}, nil, err
 			}
 			var ring *sign.Keyring
-			if *indexKey != "" {
-				raw, err := os.ReadFile(*indexKey)
+			if indexKey != "" {
+				raw, err := os.ReadFile(indexKey)
 				if err != nil {
 					return httpapi.Module{}, nil, fmt.Errorf("registry index key: %w", err)
 				}
@@ -72,11 +75,11 @@ func init() {
 			}
 			stop := make(chan struct{})
 			var wg sync.WaitGroup
-			if *refresh > 0 && len(regs) > 0 {
+			if refresh > 0 && len(regs) > 0 {
 				wg.Add(1)
 				go func() {
 					defer wg.Done()
-					t := time.NewTicker(*refresh)
+					t := time.NewTicker(refresh)
 					defer t.Stop()
 					for {
 						select {
@@ -106,3 +109,8 @@ func init() {
 type closerFunc func() error
 
 func (f closerFunc) Close() error { return f() }
+
+type multiFlag []string
+
+func (m *multiFlag) String() string     { return strings.Join(*m, ",") }
+func (m *multiFlag) Set(v string) error { *m = append(*m, v); return nil }

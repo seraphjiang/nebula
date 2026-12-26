@@ -118,6 +118,10 @@ func (r *Registry) BindFlags(fs *flag.FlagSet) {
 			fs.Bool(k.Flag, k.defaultValue().(bool), usage)
 			continue
 		}
+		if k.Repeat {
+			fs.Var(new(repeatFlag), k.Flag, usage+"; repeatable")
+			continue
+		}
 		def := ""
 		if !k.Secret && k.DefaultDoc == "" {
 			def = format(k.defaultValue())
@@ -347,7 +351,7 @@ func (c *Config) Describe(ctx context.Context) ([]Entry, error) {
 	for _, k := range c.reg.Keys() {
 		e, _ := c.entry(k.Name)
 		src, origin, val := e.src, e.origin, e.val
-		if ov, ok := over[k.Name]; ok && k.Tenant {
+		if ov, ok := over[k.Name]; ok && k.Tenant && !k.violatesBound(ov, val) {
 			src, origin, val = LayerTenant, "", ov
 		}
 		def := k.defaultValue()
@@ -428,6 +432,9 @@ func (v View) raw(name string, want Type) any {
 		panic(fmt.Sprintf("config: key %s is a %s, not a %s", name, k.Type, want))
 	}
 	if ov, ok := v.over[name]; ok && k.Tenant {
+		if k.violatesBound(ov, e.val) {
+			return e.val // the platform limit was lowered after the override was stored
+		}
 		return ov
 	}
 	return e.val
@@ -441,3 +448,9 @@ func (v View) List(name string) []string {
 	return append([]string(nil), v.raw(name, List).([]string)...)
 }
 func (v View) JSON(name string) JSONValue { return v.raw(name, JSON).(JSONValue) }
+
+// repeatFlag collects a flag given several times into one comma separated value.
+type repeatFlag []string
+
+func (r *repeatFlag) String() string     { return strings.Join(*r, ",") }
+func (r *repeatFlag) Set(v string) error { *r = append(*r, v); return nil }

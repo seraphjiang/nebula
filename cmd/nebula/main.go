@@ -69,7 +69,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: nebula serve [flags] | nebula dev [flags] | nebula config show|validate|keys|docs | nebula ext pack|verify|keygen|sign | nebula healthcheck | nebula version")
+	fmt.Fprintln(os.Stderr, "usage: nebula serve [flags] | nebula dev [flags] | nebula config show|validate|keys|docs|init | nebula ext pack|verify|keygen|sign | nebula healthcheck | nebula version")
 }
 
 func readSecretFile(path string) (string, error) {
@@ -99,12 +99,17 @@ func isLoopback(addr string) bool {
 func serve(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	config.Default.BindFlags(fs) // every setting in the registry that has a flag name
+	printTemplate := fs.Bool("print-config-template", false, "print a commented starter config file with placeholders and exit")
 	var builders []func(env ServeEnv) (httpapi.Module, io.Closer, error)
 	for _, m := range serveModules {
 		builders = append(builders, m.Flags(fs))
 	}
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if *printTemplate {
+		fmt.Print(ConfigTemplate(config.Default))
+		return nil
 	}
 	cfg, err := config.Load(config.Options{Flags: config.FlagValues(fs)})
 	if err != nil {
@@ -128,6 +133,7 @@ func serve(args []string) error {
 	}
 
 	var auth []httpapi.Authenticator
+	var proxyAuth *httpapi.ProxyAuth
 	if dev {
 		if !isLoopback(addr) {
 			return fmt.Errorf("--dev uses well-known tokens and must listen on loopback, not %s", addr)
@@ -174,6 +180,7 @@ func serve(args []string) error {
 		if dev {
 			pa.DevEveryoneAdmin()
 		}
+		proxyAuth = pa
 		if albSigner != "" {
 			v, err := httpapi.NewALBVerifier(albSigner)
 			if err != nil {
@@ -214,8 +221,15 @@ func serve(args []string) error {
 	if dbPath != "" {
 		dbDir = filepath.Dir(dbPath)
 	}
-	env := ServeEnv{Home: home, DBDir: dbDir, BasePath: basePath, Dev: dev, Log: log, Store: st, Ext: svc, Config: cfg}
+	env := ServeEnv{Home: home, DBDir: dbDir, BasePath: basePath, Dev: dev, Log: log, Store: st, Ext: svc, Config: cfg, ProxyAuth: proxyAuth}
 	var mods []httpapi.Module
+	cmod, fl, ccloser, err := openConfigModule(env)
+	if err != nil {
+		return err
+	}
+	defer ccloser.Close()
+	env.Flags = fl
+	mods = append(mods, cmod)
 	for _, b := range builders {
 		mod, closer, err := b(env)
 		if err != nil {
@@ -230,7 +244,7 @@ func serve(args []string) error {
 		return errors.New("no authentication configured: use --dev, --tokens-file, --proxy-secret-file or --auth")
 	}
 	auth = hooks.wrapAuth(auth)
-	srv, err := httpapi.New(httpapi.Config{Version: version, BasePath: basePath, Auth: auth, Logger: log, Modules: mods}, sp, svc, cat)
+	srv, err := httpapi.New(httpapi.Config{Version: version, BasePath: basePath, Auth: auth, Logger: log, Modules: mods, ResourceMetadataURL: hooks.resourceMetadata}, sp, svc, cat)
 	if err != nil {
 		return err
 	}

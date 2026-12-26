@@ -28,9 +28,12 @@ type Config struct {
 	ApprovalTTL        time.Duration // how long a human has to answer (default 5m)
 	KeepAlive          time.Duration // SSE comment interval while waiting (default 15s)
 	MCPAllowHosts      []string      // operator allowlist for external MCP servers
-	Now                func() time.Time
-	Getenv             func(string) string
-	HTTPClient         *http.Client // for external MCP servers
+	// Limits, when set, supplies the step, token and session budget limits per call so they can follow a hot
+	// reloaded configuration and a tenant's tightened overrides. Non positive fields fall back to the static values.
+	Limits     func(ctx context.Context) Limits
+	Now        func() time.Time
+	Getenv     func(string) string
+	HTTPClient *http.Client // for external MCP servers
 }
 
 func (c *Config) defaults() {
@@ -207,7 +210,7 @@ func (s *Service) getSession(ctx context.Context, r *httpapi.Request) (any, erro
 	s.mu.Lock()
 	_, running := s.running[sess.ID]
 	s.mu.Unlock()
-	return map[string]any{"id": sess.ID, "createdAt": sess.CreatedAt, "tokensUsed": sess.TokensUsed, "tokenBudget": s.cfg.SessionTokenBudget,
+	return map[string]any{"id": sess.ID, "createdAt": sess.CreatedAt, "tokensUsed": sess.TokensUsed, "tokenBudget": s.limits(ctx).SessionTokenBudget,
 		"running": running, "messages": outMsgs, "pendingApprovals": pa}, nil
 }
 
@@ -303,4 +306,26 @@ func (s *Service) wake(id string) {
 		default:
 		}
 	}
+}
+
+// Limits are the per message and per session guardrails.
+type Limits struct {
+	MaxSteps, MaxTokens, SessionTokenBudget int
+}
+
+func (s *Service) limits(ctx context.Context) Limits {
+	l := Limits{s.cfg.MaxSteps, s.cfg.MaxTokens, s.cfg.SessionTokenBudget}
+	if s.cfg.Limits != nil {
+		o := s.cfg.Limits(ctx)
+		if o.MaxSteps > 0 {
+			l.MaxSteps = o.MaxSteps
+		}
+		if o.MaxTokens > 0 {
+			l.MaxTokens = o.MaxTokens
+		}
+		if o.SessionTokenBudget > 0 {
+			l.SessionTokenBudget = o.SessionTokenBudget
+		}
+	}
+	return l
 }

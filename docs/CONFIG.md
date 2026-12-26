@@ -35,24 +35,63 @@ log:
 
 | Key | Type | Default | Env | Flag | Properties | Description |
 |---|---|---|---|---|---|---|
+| `agent.base_url` | string | `(empty)` | `NEBULA_AGENT_BASE_URL` | `--agent-base-url` |  | Provider base URL (default: the vendor API; set for local OpenAI-compatible servers). |
+| `agent.key_env` | string | `NEBULA_AGENT_API_KEY` |  | `--agent-key-env` |  | Name of the environment variable that holds the provider API key. The key itself is never a setting. |
+| `agent.key_file` | string | `(empty)` | `NEBULA_AGENT_KEY_FILE` | `--agent-key-file` |  | File holding the provider API key (mode 0600); overrides agent.key_env. |
+| `agent.max_steps` | int | `8` |  | `--agent-max-steps` | tenant (tighten only), hot | Max model calls per message. A tenant may lower it for itself, never raise it. |
+| `agent.max_tokens` | int | `2048` |  | `--agent-max-tokens` | tenant (tighten only), hot | Max output tokens per model call. A tenant may lower it for itself, never raise it. |
+| `agent.mcp_allow_hosts` | list | `(empty)` | `NEBULA_AGENT_MCP_ALLOW_HOSTS` | `--agent-mcp-allow-hosts` |  | Hosts (host or host:port) admins may configure as external MCP servers; empty allows none. |
+| `agent.model` | string | `(empty)` | `NEBULA_AGENT_MODEL` | `--agent-model` |  | Model name for the agent provider. |
+| `agent.provider` | string | `(empty)` | `NEBULA_AGENT_PROVIDER` | `--agent-provider` |  | Model provider for the agent: anthropic, openai (any OpenAI-compatible endpoint), fake (dev echo); empty disables the agent. |
+| `agent.session_budget` | int | `200000` |  | `--agent-session-budget` | tenant (tighten only), hot | Token budget per session. A tenant may lower it for itself, never raise it. |
 | `auth.admins` | list | `(empty)` | `NEBULA_ADMINS` | `--admins` |  | Comma-separated identities that are admins in proxy-auth mode (empty: everyone). |
 | `auth.alb_signer` | string | `(empty)` | `NEBULA_ALB_SIGNER` | `--alb-signer` |  | ARN of the load balancer to pin; requires its signed x-amzn-oidc-data token on every proxied request. |
 | `auth.proxy_secret_file` | string | `(empty)` | `NEBULA_PROXY_SECRET_FILE` | `--proxy-secret-file` |  | Enable trusted-proxy auth with the shared secret in this file (mode 0600). |
 | `auth.proxy_tenant` | string | `demo` | `NEBULA_PROXY_TENANT` | `--proxy-tenant` |  | Tenant id for users authenticated by the trusted proxy. |
 | `auth.tokens_file` | string | `(empty)` | `NEBULA_TOKENS_FILE` | `--tokens-file` |  | JSON file of bearer token to principal (mode 0600). |
 | `config.file` | string | `(empty)` | `NEBULA_CONFIG` | `--config` | bootstrap | Path of the YAML or JSON config file. Read before the file itself, so it can only be set by flag or environment. |
+| `datasource.query_max_rows` | int | `10000` |  | `--query-max-rows` | tenant (tighten only), hot | Hard cap on rows any datasource query may return. A tenant may lower it for itself, never raise it. |
+| `datasource.query_timeout` | duration | `30s` |  | `--query-timeout` | tenant (tighten only), hot | Time limit for one datasource query or test. A tenant may shorten it for itself, never extend it. |
 | `extensions.allow_unsigned` | bool | `false` |  | `--allow-unsigned` |  | Allow installing unsigned extensions without per-request consent. |
 | `flags.defaults` | map | `(empty)` | `NEBULA_FLAGS_DEFAULTS` |  | hot | Overrides the default variant of flags declared in code, as key=variant pairs (for boolean flags on or off). |
 | `flags.enabled` | bool | `true` | `NEBULA_FLAGS_ENABLED` |  | hot | Master switch. When false every flag serves its default and rules are ignored. |
 | `flags.global` | json | `[]` | `NEBULA_FLAGS_GLOBAL` |  | hot | Platform flag definitions: a JSON list of flag objects (key, kind, variants, default, kill, rules). The only place rules can target other tenants. |
 | `flags.kill` | list | `(empty)` | `NEBULA_FLAGS_KILL` |  | hot | Flag keys to kill: each serves its kill variant (off for boolean flags) to everyone, whatever its rules say. |
+| `identity.enabled` | bool | `false` |  | `--auth` |  | Enable the identity module: local login, sessions, roles, API tokens (data in <db dir>/auth.db). Works together with trusted-proxy auth. |
+| `identity.insecure_cookies` | bool | `false` |  | `--auth-insecure-cookies` |  | Drop the Secure cookie flag (plain http on loopback only; implied by server.dev). |
+| `identity.tenant` | string | `default` | `NEBULA_AUTH_TENANT` | `--auth-tenant` |  | Tenant for local login when no identity.tenant_domains entry matches; receives the first admin. |
+| `identity.tenant_domains` | map | `(empty)` | `NEBULA_AUTH_TENANT_DOMAINS` | `--auth-tenant-domain` |  | host=tenant pairs: which tenant a login page on that host signs into. |
+| `identity.trusted_origins` | list | `(empty)` | `NEBULA_AUTH_TRUSTED_ORIGINS` | `--auth-trusted-origins` |  | Extra Origins allowed on cookie-authenticated writes, as scheme://host. |
 | `log.level` | string | `info` | `NEBULA_LOG_LEVEL` | `--log-level` | hot | Log verbosity. Changes apply on reload. One of: debug, info, warn, error. |
+| `oauth.allowed_schemes` | list | `(empty)` | `NEBULA_OAUTH_ALLOWED_SCHEMES` |  |  | Private-use URI schemes native MCP clients may use as redirect URIs (besides https and loopback http); empty allows none. |
+| `oauth.enabled` | bool | `false` |  | `--oauth` |  | Serve the OAuth 2.1 authorization server for MCP clients (authorization code with PKCE, dynamic client registration). Needs identity.enabled and oauth.issuer. |
+| `oauth.issuer` | string | `(empty)` | `NEBULA_OAUTH_ISSUER` | `--oauth-issuer` |  | Public base URL of this deployment including the base path, for example https://<public-host>/<proxy-prefix>. Advertised in the OAuth metadata; never taken from the request. |
+| `oauth.max_clients` | int | `1000` |  |  | hot | Cap on dynamically registered OAuth clients (registration is open to anyone who can reach the server). |
+| `oauth.token_ttl` | duration | `1h0m0s` |  | `--oauth-token-ttl` | hot | Lifetime of access tokens issued through OAuth. |
+| `oidc.client_id` | string | `(empty)` | `NEBULA_OIDC_CLIENT_ID` | `--oidc-client-id` |  | OIDC client id. |
+| `oidc.client_secret_file` | string | `(empty)` | `NEBULA_OIDC_CLIENT_SECRET_FILE` | `--oidc-client-secret-file` |  | File (mode 0600) holding the OIDC client secret; omit for a public client. |
+| `oidc.default_role` | string | `viewer` | `NEBULA_OIDC_DEFAULT_ROLE` | `--oidc-default-role` |  | Role for new OIDC users ("-" for none: only group mappings grant access). |
+| `oidc.groups_claim` | string | `groups` | `NEBULA_OIDC_GROUPS_CLAIM` | `--oidc-groups-claim` |  | ID token claim that lists the user's groups. |
+| `oidc.issuer` | string | `(empty)` | `NEBULA_OIDC_ISSUER` | `--oidc-issuer` |  | OIDC issuer URL; enables OIDC login (needs identity.enabled). |
+| `oidc.redirect_url` | string | `(empty)` | `NEBULA_OIDC_REDIRECT_URL` | `--oidc-redirect-url` |  | Absolute URL of <public base>/auth/oidc/callback, as registered at the issuer. |
+| `oidc.tenant_claim` | string | `(empty)` | `NEBULA_OIDC_TENANT_CLAIM` | `--oidc-tenant-claim` |  | ID token claim that selects the tenant; logins without it are refused. |
+| `registry.index_key_file` | string | `(empty)` | `NEBULA_REGISTRY_INDEX_KEY` | `--registry-index-key` |  | Minisign public key file; when set every registry index must be signed by it. |
+| `registry.refresh` | duration | `15m0s` |  | `--registry-refresh` |  | How often to re-read registry indexes for revocations (0 disables). |
+| `registry.sources` | list | `(empty)` |  | `--registry` |  | Extension registries as name=URL (http, https, file or directory); the flag is repeatable and the first is the default. |
 | `server.addr` | string | `127.0.0.1:8210` | `NEBULA_ADDR` | `--addr` |  | Listen address (host:port). |
 | `server.base_path` | string | `(empty)` | `NEBULA_BASE_PATH` | `--base-path` |  | URL prefix the app is served under when a proxy mounts it below the root, for example /nebula. |
 | `server.dev` | bool | `false` |  | `--dev` |  | Development mode: static dev tokens, unsigned extensions allowed; loopback only. |
 | `server.extensions_dir` | string | `<server.home>/extensions` |  | `--extensions` |  | Local extension registry directory. |
 | `server.home` | string | `<HOME>/.nebula` | `NEBULA_HOME` | `--home` |  | Data directory. |
 | `store.db` | string | `(empty)` | `NEBULA_DB` | `--db` |  | SQLite database file; empty keeps everything in memory (lost on restart). |
+| `telemetry.enabled` | bool | `false` |  | `--telemetry` |  | Export request traces (OpenTelemetry OTLP/HTTP); needs telemetry.otlp_endpoint. |
+| `telemetry.no_tenant` | bool | `false` |  | `--telemetry-no-tenant` |  | Do not put the tenant id on spans. |
+| `telemetry.otlp_endpoint` | string | `(empty)` | `OTEL_EXPORTER_OTLP_ENDPOINT` | `--otlp-endpoint` |  | OTLP/HTTP collector base URL, for example http://collector.example:4318. |
+| `telemetry.service_name` | string | `nebula` | `OTEL_SERVICE_NAME` |  |  | Service name reported on spans. |
 | `testmode.enabled` | bool | `false` | `NEBULA_TEST_MODE` |  | bootstrap | Test mode: enables POST /_test/login (a session for a named role and tenant) so UI tests start logged in. Environment only; the server refuses to start with it unless it listens on a loopback IP. Never set in production. |
+| `vault.key_file` | string | `<server.home>/vault.key` | `NEBULA_VAULT_KEY_FILE` | `--vault-key-file` |  | Master key file for the credential vault (mode 0600, generated on first run). |
+| `vault.rotate_master` | bool | `false` |  | `--vault-rotate-master` |  | Rotate the vault master key at startup and re-wrap every tenant data key, then continue. |
+| `wasm.enabled` | bool | `false` |  | `--wasm` |  | Run sandboxed server-side (WASM) extensions found in the extensions directory. |
+| `wasm.extensions_dir` | string | `<server.home>/extensions` |  | `--wasm-extensions` |  | Directory scanned for extensions with a server entry. |
 
-Property legend: `secret` redacted everywhere; `tenant` tenants may override through the API; `hot` applies without restart; `bootstrap` read before the config file and not allowed inside it.
+Property legend: `secret` redacted everywhere; `tenant` tenants may override through the API (`tighten only`: never above the platform value; `raise only`: never below it); `hot` applies without restart; `bootstrap` read before the config file and not allowed inside it.

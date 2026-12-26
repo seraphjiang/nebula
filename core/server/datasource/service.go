@@ -91,6 +91,24 @@ type Config struct {
 	Log      *slog.Logger
 	HardCap  int           // largest row count any query may return
 	Timeout  time.Duration // per query and per test
+	// Limits, when set, replaces HardCap and Timeout on every call, so limits can follow a hot reloaded
+	// configuration and a tenant's tightened overrides. Non positive results fall back to HardCap and Timeout.
+	Limits func(ctx context.Context) (maxRows int, timeout time.Duration)
+}
+
+// limits returns the row cap and timeout in force for the caller.
+func (s *Service) limits(ctx context.Context) (int, time.Duration) {
+	rows, timeout := s.cfg.HardCap, s.cfg.Timeout
+	if s.cfg.Limits != nil {
+		r, t := s.cfg.Limits(ctx)
+		if r > 0 {
+			rows = r
+		}
+		if t > 0 {
+			timeout = t
+		}
+	}
+	return rows, timeout
 }
 
 type Service struct {
@@ -519,7 +537,8 @@ type result struct {
 
 // run calls f with the timeout enforced even when a connector ignores its context.
 func (s *Service) run(ctx context.Context, f func(ctx context.Context) ([]connector.Frame, error)) ([]connector.Frame, error) {
-	ctx, cancel := context.WithTimeout(ctx, s.cfg.Timeout)
+	_, timeout := s.limits(ctx)
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	ch := make(chan result, 1)
 	go func() {
@@ -539,13 +558,13 @@ func (s *Service) run(ctx context.Context, f func(ctx context.Context) ([]connec
 	}
 }
 
-func (s *Service) mapErr(err error, secrets map[string]string) error {
+func (s *Service) mapErr(ctx context.Context, err error, secrets map[string]string) error {
 	var ae *apierr.Error
 	if errors.As(err, &ae) {
 		return err
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
-		return apierr.New(http.StatusGatewayTimeout, "query_timeout", "the datasource did not answer within "+s.cfg.Timeout.String(),
+		return apierr.New(http.StatusGatewayTimeout, "query_timeout", "the datasource did not answer within "+timeoutOf(s, ctx).String(),
 			"Narrow the time range or the query.")
 	}
 	if errors.Is(err, context.Canceled) {
@@ -565,7 +584,7 @@ func (s *Service) Test(ctx context.Context, id string) (map[string]any, error) {
 	out := map[string]any{"ok": err == nil}
 	ev := AuditEvent{Action: "test", DatasourceID: id, Type: d.Type, Outcome: "ok", Duration: time.Since(start)}
 	if err != nil {
-		msg := s.mapErr(err, in.Secrets).(*apierr.Error).Message
+		msg := s.mapErr(ctx, err, in.Secrets).(*apierr.Error).Message
 		out["message"] = msg
 		ev.Outcome, ev.Error = "error", msg
 	}
@@ -611,13 +630,14 @@ func (s *Service) Query(ctx context.Context, id string, req QueryRequest) (*Quer
 	if limit <= 0 {
 		limit = DefaultRows
 	}
-	limit = min(limit, s.cfg.HardCap)
+	hardCap, _ := s.limits(ctx)
+	limit = min(limit, hardCap)
 	cr.MaxRows = limit
 	start := time.Now()
 	frames, err := s.run(ctx, func(ctx context.Context) ([]connector.Frame, error) { return c.Query(ctx, in, cr) })
 	ev.Duration = time.Since(start)
 	if err != nil {
-		err = s.mapErr(err, in.Secrets)
+		err = s.mapErr(ctx, err, in.Secrets)
 		ev.Outcome, ev.Error = "error", apierr.From(err).Message
 		s.audit(ctx, ev)
 		return nil, err
@@ -676,3 +696,5 @@ func (s *Service) TypeInfo(t string) (map[string]any, error) {
 	}
 	return out, nil
 }
+
+func timeoutOf(s *Service, ctx context.Context) time.Duration { _, t := s.limits(ctx); return t }

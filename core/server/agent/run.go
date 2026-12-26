@@ -103,7 +103,7 @@ func (s *Service) sendMessage(ctx context.Context, r *httpapi.Request) (any, err
 		return nil, apierr.New(http.StatusServiceUnavailable, "agent_not_configured", "no model provider is configured for the agent",
 			"An operator must start Nebula with --agent-provider (anthropic, openai or fake).")
 	}
-	if sess.TokensUsed >= s.cfg.SessionTokenBudget {
+	if sess.TokensUsed >= s.limits(ctx).SessionTokenBudget {
 		return nil, apierr.New(http.StatusTooManyRequests, "budget_exhausted", "this session used its token budget", "Start a new session.")
 	}
 	runCtx, cancel := context.WithCancel(ctx)
@@ -187,12 +187,13 @@ func estimateTokens(req ChatRequest, out string) Usage {
 
 func (s *Service) run(ctx context.Context, p tenant.Principal, sess *sessionRow, em *emitter, text string, msgCtx json.RawMessage) {
 	pctx := persistCtx(p)
+	lim := s.limits(pctx)
 	var total Usage
 	stop := "end_turn"
 	finish := func() {
 		em.emit("done", map[string]any{"stopReason": stop, "usage": map[string]any{
 			"inputTokens": total.InputTokens, "outputTokens": total.OutputTokens, "total": total.Total(),
-			"sessionTokensUsed": sess.TokensUsed, "sessionTokenBudget": s.cfg.SessionTokenBudget}})
+			"sessionTokensUsed": sess.TokensUsed, "sessionTokenBudget": lim.SessionTokenBudget}})
 	}
 	defer func() {
 		if v := recover(); v != nil {
@@ -219,11 +220,11 @@ func (s *Service) run(ctx context.Context, p tenant.Principal, sess *sessionRow,
 			fail("cancelled", "cancelled", "the run was cancelled", "")
 			break
 		}
-		if step >= s.cfg.MaxSteps {
-			fail("max_steps_exceeded", "max_steps", fmt.Sprintf("stopped after %d model calls", s.cfg.MaxSteps), "Ask a narrower question or continue with a new message.")
+		if step >= lim.MaxSteps {
+			fail("max_steps_exceeded", "max_steps", fmt.Sprintf("stopped after %d model calls", lim.MaxSteps), "Ask a narrower question or continue with a new message.")
 			break
 		}
-		if sess.TokensUsed >= s.cfg.SessionTokenBudget {
+		if sess.TokensUsed >= lim.SessionTokenBudget {
 			fail("budget_exhausted", "budget", "the session token budget is used up", "Start a new session.")
 			break
 		}
@@ -232,7 +233,7 @@ func (s *Service) run(ctx context.Context, p tenant.Principal, sess *sessionRow,
 			fail("internal", "error", "could not read history", "Retry.")
 			break
 		}
-		req := ChatRequest{System: system, Messages: hist, Tools: tools.defs, MaxTokens: s.cfg.MaxTokens}
+		req := ChatRequest{System: system, Messages: hist, Tools: tools.defs, MaxTokens: lim.MaxTokens}
 		turn, err := s.cfg.Provider.Chat(ctx, req, func(t string) { em.emit("message", map[string]any{"text": t}) })
 		if err != nil {
 			if ctx.Err() != nil {
