@@ -32,7 +32,7 @@ A lightweight, extension-first rebuild of OpenSearch Dashboards for agentic syst
 | `schema/` | Extension manifest JSON Schema |
 | `shell/` | Browser shell: `app.ts`, `boot.js` (freezes built-ins), `agent/`, `automation/`, `theme/`, `views/` |
 | `packages/sdk`, `packages/ui` | `@nebula/sdk`, `@nebula/ui` (kit; `@nebula/ui/charts` is a separate lazy entry with TimeSeries, BarChart, StatPanel, FrameTable, Heatmap, FrameViz, `docs/CHARTS.md`) |
-| `extensions/` | `hello-ext` (sample plus WASM), `explore`, `dashboards`, `search`, `agent-sample`, `explorer` (log search), `trace` (trace search and waterfall), `_shared` (shared viz code and the PPL scanner `ppl.ts`) |
+| `extensions/` | `hello-ext` (sample plus WASM), `explore`, `dashboards`, `search`, `agent-sample`, `explorer` (log search), `trace` (trace search and waterfall), `metrics` (PromQL, `docs/METRICS.md`), `_shared` (shared viz code and the PPL scanner `ppl.ts`) |
 | `scripts/` | `build.mjs` (shell and extension builds), `ci/` (report tooling), `devdata.sh`, `record-size.sh` |
 | `tests/` | `contract`, `unit`, `ext`, `views`, `e2e` (node:test with the real binary), `ui` (Playwright specs), `harness` (Playwright fixtures), `perf` |
 | `deploy/`, `Dockerfile`, `docker-compose.yml`, `Makefile` | Packaging and hosting |
