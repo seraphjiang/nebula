@@ -66,6 +66,20 @@ export function buildGo(rootDir = root) {
 
 const freePort = () => new Promise((res, rej) => { const s = createServer(); s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => res(p)); }); s.on("error", rej); });
 
+/** Bytes on the wire (response bodies as sent, Content-Length) for the files the homepage requested, per Accept-Encoding the client offers. */
+export async function measureWire(base, urls) {
+  const out = { identity: 0, gzip: 0, br: 0, encodings: {} };
+  for (const u of urls.filter((u) => u === "/" || u.startsWith("/_shell/"))) {
+    for (const [k, ae] of [["identity", "identity"], ["gzip", "gzip"], ["br", "br, gzip"]]) {
+      const res = await fetch(base + u, { headers: { "Accept-Encoding": ae, Accept: u === "/" ? "text/html" : "*/*" } });
+      const len = Number(res.headers.get("content-length") ?? (await res.arrayBuffer()).byteLength);
+      out[k] += len;
+      if (k === "br") out.encodings[res.headers.get("content-encoding") ?? "none"] = (out.encodings[res.headers.get("content-encoding") ?? "none"] ?? 0) + 1;
+    }
+  }
+  return out;
+}
+
 /** Starts the binary on an ephemeral loopback port with an in-memory store, runs home-metrics.mjs, stops only its own process. */
 export async function measureBrowser(bin, runs = 5, rootDir = root) {
   const port = await freePort(), home = mkdtempSync(join(tmpdir(), "nebula-size-home-"));
@@ -79,7 +93,10 @@ export async function measureBrowser(bin, runs = 5, rootDir = root) {
     }
     const r = spawnSync("node", [join(rootDir, "tests/perf/home-metrics.mjs"), base + "/#token=dev-user", String(runs)], { cwd: rootDir, encoding: "utf8", timeout: 120000 });
     if (r.status !== 0) return { skipped: "home-metrics.mjs: " + (r.stderr || "failed").trim().split("\n")[0] };
-    try { return JSON.parse(r.stdout.trim().split("\n").pop()); } catch { return { skipped: "home-metrics.mjs printed no JSON" }; }
+    let m;
+    try { m = JSON.parse(r.stdout.trim().split("\n").pop()); } catch { return { skipped: "home-metrics.mjs printed no JSON" }; }
+    if (m.requested) m.wire = await measureWire(base, m.requested);
+    return m;
   } finally {
     srv.kill("SIGTERM");
     rmSync(home, { recursive: true, force: true });
