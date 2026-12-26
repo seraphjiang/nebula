@@ -72,17 +72,19 @@ Design (verified 2026-12-26): public URL is behind an AWS ALB with OIDC auth (un
 - [ ] M2c.2 User: approved list, enable and disable
 
 ## M2d Test harness
-- [ ] M2d.1 Playwright config, headless, `BASE_URL` for local or remote, install browsers
-- [ ] M2d.2 Auth fixtures per role and tenant, test-login endpoint behind `NEBULA_TEST_MODE`
-- [ ] M2d.3 Mock OIDC provider
-- [ ] M2d.4 Accessibility and visual checks, console-error gate
-- [ ] M2d.5 OpenTelemetry in server and browser, devtools extension, trace links in test failures
+- [x] M2d.1 Playwright config, headless, `BASE_URL` for local or remote, install browsers
+- [x] M2d.2 Auth fixtures per role and tenant, test-login endpoint behind `NEBULA_TEST_MODE`
+- [x] M2d.3 Mock OIDC provider
+- [x] M2d.4 Accessibility and visual checks, console-error gate
+- [ ] M2d.5 OpenTelemetry in server and browser, devtools extension, trace links in test failures (harness merged; this one: OpenTelemetry in server and browser, devtools extension, trace links in test failures)
 
 ## M2b Agent experience
 - [x] M2b.1 Agent gateway: sessions, SSE event stream, model provider interface, scripted fake provider
-- [ ] M2b.2 Shell agent panel, command palette, view context, frontend actions
-- [ ] M2b.3 Generative UI catalog, approvals with diff
+- [x] M2b.2 Shell agent panel, command palette, view context, frontend actions
+- [x] M2b.3 Generative UI catalog, approvals with diff
 - [~] M2b.4 Provider adapters (Anthropic, OpenAI-compatible), keys from the vault Done: adapters; Todo: keys from the vault (now env or key file)
+- [x] M2b.5 Frontend actions, view context, generative UI catalog (render_ui tool; allowlisted actions always confirmed unless declared safe)
+- [ ] M2b.6 Agent panel follow-ups: draft prefill for ctx.agent.ask, shell sets the selected datasource, real panel slot layout, SSE Last-Event-ID resume on the server
 
 ## M3 Identity
 - [x] M3.1 Local login, sessions, password hashing
