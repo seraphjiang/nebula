@@ -1,0 +1,61 @@
+// Types of @nebula/testkit. Page and Browser come from playwright-core.
+import type { Browser, Page, BrowserContext, Locator } from "playwright-core";
+
+export type Role = "admin" | "editor" | "viewer";
+export interface Who { role: Role; tenant: string; token: string; storageState: object; headers: Record<string, string>; call(method: string, path: string, body?: unknown): Promise<Response> }
+export interface Server {
+  url: string; origin: string; basePath: string; dir: string; extDir: string; bin: string; testMode: boolean; ids: string[]; pid?: number;
+  logs(): string; stdout(): string; stop(): Promise<void>;
+  loginAs(role?: Role, tenant?: string): Promise<Who>;
+  installAndApprove(id: string, opts?: InstallOptions): Promise<unknown>;
+}
+export interface StartOptions {
+  /** ids of directories under extensions/ of the nebula repository (built first; in-repo only) */
+  extensions?: string[];
+  /** a built extension directory (holds nebula.json), or a directory of them */
+  extensionDir?: string | string[];
+  /** a .nebulaext package (see `nebula ext pack`) */
+  package?: string | string[];
+  bin?: string; basePath?: string; env?: Record<string, string>; testMode?: boolean;
+  args?: string[] | ((c: { port: number; url: string; origin: string }) => string[]);
+}
+export interface InstallOptions { policy?: "opt-in" | "default-on" | "required"; grant?: "requested" | string[]; role?: Role; tenant?: string }
+
+export function startServer(opts?: StartOptions): Promise<Server>;
+export function resolveBinary(bin?: string): Promise<string>;
+export function repoRoot(from?: string): string;
+export function loginAs(server: Server, role?: Role, tenant?: string): Promise<Who>;
+export function installAndApprove(server: Server, id: string, opts?: InstallOptions): Promise<unknown>;
+export const ROLES: Role[];
+
+export interface Opened { page: Page; context: BrowserContext; who: Who; problems: string[]; close(): Promise<void> }
+export interface OpenedExtension extends Opened { id: string; route: string; host: Locator; locator(selector: string): Locator }
+export function launchBrowser(): Promise<Browser>;
+export function openPage(browser: Browser, server: Server, opts?: { role?: Role; tenant?: string; path?: string; viewport?: { width: number; height: number }; who?: Who }): Promise<Opened>;
+/** Only for servers in test mode: opens extension shadow roots so locators can see inside. */
+export function openExtension(browser: Browser, server: Server, id: string, opts?: { role?: Role; tenant?: string; route?: string }): Promise<OpenedExtension>;
+export function captureRoots(target: Page | BrowserContext, opts?: { forceOpen?: boolean }): Promise<void>;
+export const axePath: string;
+
+export interface CommandInfo { id: string; description: string; input: Record<string, unknown>; scope: string | null; destructive: boolean; source: string; available: boolean; reason?: string; allowed: boolean }
+export type CommandResult = { ok: true; result: unknown } | { ok: false; code: string; message: string };
+export function describe(page: Page): Promise<{ route: { path: string }; commands: CommandInfo[]; [k: string]: unknown }>;
+export function runCommand(page: Page, id: string, input?: unknown, opts?: { confirm?: boolean }): Promise<CommandResult>;
+export function listCommands(page: Page, all?: boolean): Promise<CommandInfo[]>;
+export type Decision = { command: string; input?: unknown; confirm?: boolean } | { done: true; answer?: unknown };
+export function runAgent(page: Page, policy: (ctx: Awaited<ReturnType<typeof describe>>, memory: { results: Record<string, unknown>; last: unknown }) => Decision | Promise<Decision>, opts?: { maxSteps?: number }): Promise<{ answer: unknown; steps: number; trace: { command: string; ok: boolean; code?: string }[] }>;
+export function script(steps: { command: string; input?: unknown; confirm?: boolean }[]): Parameters<typeof runAgent>[1];
+
+export interface CheckResult { check: string; ok: boolean; errors: string[]; warnings: string[]; skipped?: string; [k: string]: unknown }
+export function checkManifest(dir: string): CheckResult;
+export function checkPermissions(dir: string): CheckResult;
+export function checkBundleBudget(dir: string, budget?: { js?: number; css?: number }): CheckResult;
+export function checkCommands(page: Page, id: string): Promise<CheckResult>;
+export function checkNoSecretsAccepted(page: Page, id: string): Promise<CheckResult>;
+export function checkIsolation(opened: OpenedExtension & { browser: Browser; server: Server; role: Role; tenant: string }): Promise<CheckResult>;
+export function checkA11y(opened: { page: Page }, opts?: { failOn?: string[]; disable?: string[] }): Promise<CheckResult>;
+export function checkUninstallCleanup(o: { server: Server; browser: Browser; id: string; role?: Role; tenant?: string; route?: string }): Promise<CheckResult>;
+export function runConformance(o: { dir: string; server?: Server; browser?: Browser; bin?: string; budget?: { js?: number; css?: number }; a11y?: { failOn?: string[]; disable?: string[] }; skip?: string[]; role?: Role; tenant?: string; route?: string }): Promise<CheckResult[]>;
+export function assertConformance(results: CheckResult[]): void;
+export function formatResults(results: CheckResult[]): string;
+export function readManifest(dir: string): Record<string, any>;
