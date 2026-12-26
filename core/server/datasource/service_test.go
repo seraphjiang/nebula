@@ -588,3 +588,39 @@ func otherAreasStub() httpapi.Module {
 	}
 	return httpapi.Module{Name: "other-areas-stub", Handlers: h}
 }
+
+// Limits supplied through Config.Limits are read on every call, so a hot reloaded or tenant specific cap applies at
+// once, and a connector that ignores its context is still cut off by the current timeout.
+func TestDynamicLimitsFollowTheCallerAndChangeAtRuntime(t *testing.T) {
+	var mu sync.Mutex
+	caps := map[string]int{"A": 100, "B": 100}
+	timeout := time.Second
+	e := newEnv(t, func(c *datasource.Config) {
+		c.Limits = func(ctx context.Context) (int, time.Duration) {
+			mu.Lock()
+			defer mu.Unlock()
+			p, _ := tenant.PrincipalFrom(ctx)
+			return caps[p.TenantID], timeout
+		}
+	})
+	id := e.create("admin-a", "main")
+	path := "/v1/datasources/" + id + "/query"
+	e.fake.rows = 150
+	rows := func() int {
+		r := e.do("POST", path, "user-a", map[string]any{"query": map[string]any{"q": "x"}, "maxRows": 5000})
+		e.want(r, 200, "")
+		return len(r.JSON["frames"].([]any)[0].(map[string]any)["values"].([]any)[0].([]any))
+	}
+	if n := rows(); n != 100 {
+		t.Fatalf("initial cap: %d rows", n)
+	}
+	mu.Lock()
+	caps["A"] = 20
+	mu.Unlock()
+	if n := rows(); n != 20 || e.fake.lastReq.MaxRows != 20 {
+		t.Fatalf("lowered cap not applied without restart: %d rows, connector %d", n, e.fake.lastReq.MaxRows)
+	}
+	if caps["B"] != 100 {
+		t.Fatal("tenant B changed")
+	}
+}

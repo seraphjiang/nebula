@@ -6,6 +6,7 @@ import (
 	"io"
 	"path/filepath"
 
+	"nebula.dev/nebula/core/server/config"
 	"nebula.dev/nebula/core/server/httpapi"
 	"nebula.dev/nebula/core/server/manifest"
 	"nebula.dev/nebula/core/server/wasmhost"
@@ -23,11 +24,15 @@ func (c wasmCloser) Close() error {
 }
 
 func init() {
-	RegisterServeModule(ServeModule{Name: "wasmhost", Flags: func(fs *flag.FlagSet) func(ServeEnv) (httpapi.Module, io.Closer, error) {
-		enable := fs.Bool("wasm", false, "run sandboxed server-side (WASM) extensions found in the extensions directory")
-		dir := fs.String("wasm-extensions", "", "directory scanned for extensions with a server entry (default <home>/extensions)")
+	config.Default.Register(
+		config.Key{Name: "wasm.enabled", Type: config.Bool, Flag: "wasm",
+			Description: "Run sandboxed server-side (WASM) extensions found in the extensions directory."},
+		config.Key{Name: "wasm.extensions_dir", Type: config.String, Flag: "wasm-extensions", DefaultDoc: "<server.home>/extensions",
+			Description: "Directory scanned for extensions with a server entry."},
+	)
+	RegisterServeModule(ServeModule{Name: "wasmhost", Flags: func(*flag.FlagSet) func(ServeEnv) (httpapi.Module, io.Closer, error) {
 		return func(env ServeEnv) (httpapi.Module, io.Closer, error) {
-			if !*enable {
+			if !env.Config.Bool("wasm.enabled") {
 				return httpapi.Module{Name: "wasmhost"}, nil, nil
 			}
 			kv, err := wasmhost.OpenSQLiteKV(env.DBDir)
@@ -45,7 +50,7 @@ func init() {
 				kv.Close()
 				return httpapi.Module{}, nil, err
 			}
-			root := *dir
+			root := env.Config.String("wasm.extensions_dir")
 			if root == "" {
 				root = filepath.Join(env.Home, "extensions")
 			}

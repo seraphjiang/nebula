@@ -55,6 +55,23 @@ func TestServeFlagsKeepNamesDefaultsAndEnv(t *testing.T) {
 		{"proxy-secret-file", "NEBULA_PROXY_SECRET_FILE", ""}, {"proxy-tenant", "NEBULA_PROXY_TENANT", "demo"},
 		{"admins", "NEBULA_ADMINS", ""}, {"db", "NEBULA_DB", ""}, {"alb-signer", "NEBULA_ALB_SIGNER", ""},
 		{"allow-unsigned", "", "false"},
+		// M1c.6: every flag that used to be declared by a wire_*.go file
+		{"vault-key-file", "NEBULA_VAULT_KEY_FILE", ""}, {"vault-rotate-master", "", "false"},
+		{"query-max-rows", "", "10000"}, {"query-timeout", "", "30s"},
+		{"agent-provider", "NEBULA_AGENT_PROVIDER", ""}, {"agent-model", "NEBULA_AGENT_MODEL", ""},
+		{"agent-base-url", "NEBULA_AGENT_BASE_URL", ""}, {"agent-key-env", "", "NEBULA_AGENT_API_KEY"},
+		{"agent-key-file", "NEBULA_AGENT_KEY_FILE", ""}, {"agent-max-steps", "", "8"}, {"agent-max-tokens", "", "2048"},
+		{"agent-session-budget", "", "200000"}, {"agent-mcp-allow-hosts", "NEBULA_AGENT_MCP_ALLOW_HOSTS", ""},
+		{"auth", "", "false"}, {"auth-tenant", "NEBULA_AUTH_TENANT", "default"},
+		{"auth-tenant-domain", "NEBULA_AUTH_TENANT_DOMAINS", ""}, {"auth-insecure-cookies", "", "false"},
+		{"auth-trusted-origins", "NEBULA_AUTH_TRUSTED_ORIGINS", ""},
+		{"oidc-issuer", "NEBULA_OIDC_ISSUER", ""}, {"oidc-client-id", "NEBULA_OIDC_CLIENT_ID", ""},
+		{"oidc-client-secret-file", "NEBULA_OIDC_CLIENT_SECRET_FILE", ""}, {"oidc-redirect-url", "NEBULA_OIDC_REDIRECT_URL", ""},
+		{"oidc-groups-claim", "NEBULA_OIDC_GROUPS_CLAIM", "groups"}, {"oidc-tenant-claim", "NEBULA_OIDC_TENANT_CLAIM", ""},
+		{"oidc-default-role", "NEBULA_OIDC_DEFAULT_ROLE", "viewer"},
+		{"wasm", "", "false"}, {"wasm-extensions", "", ""},
+		{"telemetry", "", "false"}, {"otlp-endpoint", "OTEL_EXPORTER_OTLP_ENDPOINT", ""}, {"telemetry-no-tenant", "", "false"},
+		{"registry", "", ""}, {"registry-index-key", "NEBULA_REGISTRY_INDEX_KEY", ""}, {"registry-refresh", "", "15m0s"},
 	}
 	byFlag := map[string]*config.Key{}
 	for _, k := range config.Default.Keys() {

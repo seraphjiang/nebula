@@ -1,10 +1,12 @@
 package httpapi
 
 import (
+	"context"
 	"crypto/subtle"
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"nebula.dev/nebula/core/server/tenant"
 )
@@ -13,7 +15,22 @@ import (
 const (
 	HeaderProxySecret = "X-Nebula-Proxy-Secret"
 	HeaderUser        = "X-Forwarded-User"
+	// HeaderGroups optionally carries the user's groups (comma separated), set by the proxy after it dropped any
+	// client supplied copy. With the identity module they feed the group to role mappings.
+	HeaderGroups = "X-Forwarded-Groups"
 )
+
+// ProxyIdentity is what the trusted proxy vouched for, handed to a ProxyMapper.
+type ProxyIdentity struct {
+	Subject string   // stable identity (the forwarded user, or the signed token subject)
+	Display string   // human readable name (email when known)
+	Groups  []string // from HeaderGroups
+	Admin   bool     // listed in the admin allowlist
+}
+
+// ProxyMapper turns the proxy principal into the principal of a stored user (the identity module). Returning false
+// refuses the request, for example because the user is disabled.
+type ProxyMapper func(ctx context.Context, base tenant.Principal, id ProxyIdentity) (tenant.Principal, bool)
 
 // ProxyAuth trusts identity supplied by a reverse proxy that has already authenticated the user upstream
 // (for example an ALB with OIDC). It only believes requests carrying the shared secret, so Nebula must also
@@ -24,6 +41,7 @@ type ProxyAuth struct {
 	admins map[string]bool // allowlist of identities that are admins; empty means nobody is admin
 	devAll bool            // --dev only: with no allowlist, everyone the proxy lets through is an admin
 	alb    *ALBVerifier    // optional: also require a valid signed load balancer token
+	mapper ProxyMapper     // optional: maps the proxy identity onto an identity module user
 	log    *slog.Logger
 }
 
@@ -34,6 +52,10 @@ func (p *ProxyAuth) WithALB(v *ALBVerifier, log *slog.Logger) *ProxyAuth {
 	p.alb, p.log = v, log
 	return p
 }
+
+// WithMapper makes the authenticator hand every accepted identity to the identity module, which provisions a user
+// for it and merges roles from the admin allowlist, stored roles and group mappings. Set it before serving.
+func (p *ProxyAuth) WithMapper(m ProxyMapper) *ProxyAuth { p.mapper = m; return p }
 
 func (p *ProxyAuth) reject(reason string, err error) (tenant.Principal, bool) {
 	if p.log != nil {
@@ -114,7 +136,26 @@ func (p *ProxyAuth) Authenticate(r *http.Request) (tenant.Principal, bool) {
 		if id.Email != "" {
 			display = id.Email
 		}
-		return p.principal(id.Subject, display, p.isAdmin(id.Email, id.Subject)), true
+		return p.finish(r, id.Subject, display, p.isAdmin(id.Email, id.Subject))
 	}
-	return p.principal(user, display, p.isAdmin(user)), true
+	return p.finish(r, user, display, p.isAdmin(user))
+}
+
+func (p *ProxyAuth) finish(r *http.Request, subject, display string, admin bool) (tenant.Principal, bool) {
+	base := p.principal(subject, display, admin)
+	if p.mapper == nil {
+		return base, true
+	}
+	var groups []string
+	if h := r.Header.Get(HeaderGroups); h != "" && len(h) <= 4096 {
+		for _, g := range strings.Split(h, ",") {
+			if g = strings.TrimSpace(g); g != "" && len(g) <= 256 {
+				groups = append(groups, g)
+			}
+		}
+		if len(groups) > 100 {
+			groups = groups[:100]
+		}
+	}
+	return p.mapper(r.Context(), base, ProxyIdentity{Subject: subject, Display: display, Groups: groups, Admin: admin})
 }

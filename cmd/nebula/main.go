@@ -128,6 +128,7 @@ func serve(args []string) error {
 	}
 
 	var auth []httpapi.Authenticator
+	var proxyAuth *httpapi.ProxyAuth
 	if dev {
 		if !isLoopback(addr) {
 			return fmt.Errorf("--dev uses well-known tokens and must listen on loopback, not %s", addr)
@@ -174,6 +175,7 @@ func serve(args []string) error {
 		if dev {
 			pa.DevEveryoneAdmin()
 		}
+		proxyAuth = pa
 		if albSigner != "" {
 			v, err := httpapi.NewALBVerifier(albSigner)
 			if err != nil {
@@ -214,8 +216,15 @@ func serve(args []string) error {
 	if dbPath != "" {
 		dbDir = filepath.Dir(dbPath)
 	}
-	env := ServeEnv{Home: home, DBDir: dbDir, BasePath: basePath, Dev: dev, Log: log, Store: st, Ext: svc, Config: cfg}
+	env := ServeEnv{Home: home, DBDir: dbDir, BasePath: basePath, Dev: dev, Log: log, Store: st, Ext: svc, Config: cfg, ProxyAuth: proxyAuth}
 	var mods []httpapi.Module
+	cmod, fl, ccloser, err := openConfigModule(env)
+	if err != nil {
+		return err
+	}
+	defer ccloser.Close()
+	env.Flags = fl
+	mods = append(mods, cmod)
 	for _, b := range builders {
 		mod, closer, err := b(env)
 		if err != nil {

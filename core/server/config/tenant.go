@@ -156,6 +156,14 @@ func (c *Config) PatchTenant(ctx context.Context, p Patch, dryRun bool) ([]Chang
 				issues = append(issues, Issue{Key: name, Message: err.Error()})
 				continue
 			}
+			if e, _ := c.entry(name); k.violatesBound(v, e.val) {
+				word := "at most"
+				if k.TenantBound == "min" {
+					word = "at least"
+				}
+				issues = append(issues, Issue{Key: name, Message: fmt.Sprintf("must be %s %s, the platform limit; a tenant can only tighten it", word, format(e.val))})
+				continue
+			}
 			typed[name] = v
 		}
 	}

@@ -8,27 +8,44 @@ import (
 	"strings"
 
 	"nebula.dev/nebula/core/server/auth"
+	"nebula.dev/nebula/core/server/config"
 	"nebula.dev/nebula/core/server/httpapi"
 )
 
 // Identity module (M3): local login, sessions, roles, API tokens, OIDC.
 func init() {
-	RegisterServeModule(ServeModule{Name: "auth", Flags: func(fs *flag.FlagSet) func(ServeEnv) (httpapi.Module, io.Closer, error) {
-		on := fs.Bool("auth", false, "enable the identity module: local login, sessions, roles, API tokens (data in <db dir>/auth.db)")
-		defTenant := fs.String("auth-tenant", envOr("NEBULA_AUTH_TENANT", "default"), "tenant for local login when no --auth-tenant-domain matches; receives the first admin")
-		domains := fs.String("auth-tenant-domain", envOr("NEBULA_AUTH_TENANT_DOMAINS", ""), "comma-separated host=tenant pairs: which tenant a login page on that host signs into")
-		insecure := fs.Bool("auth-insecure-cookies", false, "drop the Secure cookie flag (plain http on loopback only; implied by --dev)")
-		origins := fs.String("auth-trusted-origins", envOr("NEBULA_AUTH_TRUSTED_ORIGINS", ""), "extra comma-separated Origins allowed on cookie-authenticated writes")
-		issuer := fs.String("oidc-issuer", envOr("NEBULA_OIDC_ISSUER", ""), "OIDC issuer URL; enables OIDC login (needs --auth)")
-		clientID := fs.String("oidc-client-id", envOr("NEBULA_OIDC_CLIENT_ID", ""), "OIDC client id")
-		secretFile := fs.String("oidc-client-secret-file", envOr("NEBULA_OIDC_CLIENT_SECRET_FILE", ""), "file (mode 0600) holding the OIDC client secret; omit for a public client")
-		redirect := fs.String("oidc-redirect-url", envOr("NEBULA_OIDC_REDIRECT_URL", ""), "absolute URL of <public base>/auth/oidc/callback, as registered at the issuer")
-		groups := fs.String("oidc-groups-claim", envOr("NEBULA_OIDC_GROUPS_CLAIM", "groups"), "ID token claim that lists the user's groups")
-		tenantClaim := fs.String("oidc-tenant-claim", envOr("NEBULA_OIDC_TENANT_CLAIM", ""), "ID token claim that selects the tenant; logins without it are refused")
-		defRole := fs.String("oidc-default-role", envOr("NEBULA_OIDC_DEFAULT_ROLE", "viewer"), "role for new OIDC users (\"-\" for none: only group mappings grant access)")
+	config.Default.Register(
+		config.Key{Name: "identity.enabled", Type: config.Bool, Flag: "auth",
+			Description: "Enable the identity module: local login, sessions, roles, API tokens (data in <db dir>/auth.db). Works together with trusted-proxy auth."},
+		config.Key{Name: "identity.tenant", Type: config.String, Flag: "auth-tenant", Env: "NEBULA_AUTH_TENANT", Default: "default",
+			Description: "Tenant for local login when no identity.tenant_domains entry matches; receives the first admin."},
+		config.Key{Name: "identity.tenant_domains", Type: config.Map, Flag: "auth-tenant-domain", Env: "NEBULA_AUTH_TENANT_DOMAINS",
+			Description: "host=tenant pairs: which tenant a login page on that host signs into."},
+		config.Key{Name: "identity.insecure_cookies", Type: config.Bool, Flag: "auth-insecure-cookies",
+			Description: "Drop the Secure cookie flag (plain http on loopback only; implied by server.dev)."},
+		config.Key{Name: "identity.trusted_origins", Type: config.List, Flag: "auth-trusted-origins", Env: "NEBULA_AUTH_TRUSTED_ORIGINS",
+			Description: "Extra Origins allowed on cookie-authenticated writes, as scheme://host."},
+		config.Key{Name: "oidc.issuer", Type: config.String, Flag: "oidc-issuer", Env: "NEBULA_OIDC_ISSUER",
+			Description: "OIDC issuer URL; enables OIDC login (needs identity.enabled)."},
+		config.Key{Name: "oidc.client_id", Type: config.String, Flag: "oidc-client-id", Env: "NEBULA_OIDC_CLIENT_ID",
+			Description: "OIDC client id."},
+		config.Key{Name: "oidc.client_secret_file", Type: config.String, Flag: "oidc-client-secret-file", Env: "NEBULA_OIDC_CLIENT_SECRET_FILE",
+			Description: "File (mode 0600) holding the OIDC client secret; omit for a public client."},
+		config.Key{Name: "oidc.redirect_url", Type: config.String, Flag: "oidc-redirect-url", Env: "NEBULA_OIDC_REDIRECT_URL",
+			Description: "Absolute URL of <public base>/auth/oidc/callback, as registered at the issuer."},
+		config.Key{Name: "oidc.groups_claim", Type: config.String, Flag: "oidc-groups-claim", Env: "NEBULA_OIDC_GROUPS_CLAIM", Default: "groups",
+			Description: "ID token claim that lists the user's groups."},
+		config.Key{Name: "oidc.tenant_claim", Type: config.String, Flag: "oidc-tenant-claim", Env: "NEBULA_OIDC_TENANT_CLAIM",
+			Description: "ID token claim that selects the tenant; logins without it are refused."},
+		config.Key{Name: "oidc.default_role", Type: config.String, Flag: "oidc-default-role", Env: "NEBULA_OIDC_DEFAULT_ROLE", Default: "viewer",
+			Description: "Role for new OIDC users (\"-\" for none: only group mappings grant access)."},
+	)
+	RegisterServeModule(ServeModule{Name: "auth", Flags: func(*flag.FlagSet) func(ServeEnv) (httpapi.Module, io.Closer, error) {
 		return func(env ServeEnv) (httpapi.Module, io.Closer, error) {
-			if !*on {
-				if *issuer != "" {
+			c := env.Config
+			issuer := c.String("oidc.issuer")
+			if !c.Bool("identity.enabled") {
+				if issuer != "" {
 					return httpapi.Module{}, nil, errors.New("--oidc-issuer needs --auth")
 				}
 				return httpapi.Module{Name: "auth"}, nil, nil
@@ -40,21 +57,20 @@ func init() {
 			if env.DBDir == "" {
 				env.Log.Warn("auth: no --db, users and sessions live in memory and are lost on restart")
 			}
-			cfg := auth.Config{DB: db, BasePath: env.BasePath, DefaultTenant: *defTenant, Log: env.Log,
-				InsecureCookies: *insecure || env.Dev, TenantDomains: map[string]string{}}
-			for _, p := range splitList(*domains) {
-				h, t, ok := strings.Cut(p, "=")
-				if !ok || h == "" || t == "" {
-					return httpapi.Module{}, nil, fmt.Errorf("--auth-tenant-domain: %q is not host=tenant", p)
+			cfg := auth.Config{DB: db, BasePath: env.BasePath, DefaultTenant: c.String("identity.tenant"), Log: env.Log,
+				InsecureCookies: c.Bool("identity.insecure_cookies") || env.Dev, TenantDomains: map[string]string{}}
+			for h, t := range c.Map("identity.tenant_domains") {
+				if h == "" || t == "" {
+					return httpapi.Module{}, nil, fmt.Errorf("--auth-tenant-domain: %q is not host=tenant", h+"="+t)
 				}
 				cfg.TenantDomains[strings.ToLower(h)] = t
 			}
-			cfg.TrustedOrigins = splitList(*origins)
-			if *issuer != "" {
-				oc := &auth.OIDCConfig{Issuer: *issuer, ClientID: *clientID, RedirectURL: *redirect, GroupsClaim: *groups,
-					TenantClaim: *tenantClaim, DefaultRole: *defRole}
-				if *secretFile != "" {
-					if oc.ClientSecret, err = readSecretFile(*secretFile); err != nil {
+			cfg.TrustedOrigins = c.List("identity.trusted_origins")
+			if issuer != "" {
+				oc := &auth.OIDCConfig{Issuer: issuer, ClientID: c.String("oidc.client_id"), RedirectURL: c.String("oidc.redirect_url"),
+					GroupsClaim: c.String("oidc.groups_claim"), TenantClaim: c.String("oidc.tenant_claim"), DefaultRole: c.String("oidc.default_role")}
+				if secretFile := c.String("oidc.client_secret_file"); secretFile != "" {
+					if oc.ClientSecret, err = readSecretFile(secretFile); err != nil {
 						return httpapi.Module{}, nil, fmt.Errorf("oidc client secret: %w", err)
 					}
 				}
@@ -64,6 +80,10 @@ func init() {
 			if err != nil {
 				db.Close()
 				return httpapi.Module{}, nil, err
+			}
+			if env.ProxyAuth != nil {
+				env.ProxyAuth.WithMapper(svc.MapProxy) // proxied identities become stored users with roles
+				env.Log.Info("auth: trusted-proxy identities are mapped to identity module users")
 			}
 			return svc.Module(), db, nil
 		}

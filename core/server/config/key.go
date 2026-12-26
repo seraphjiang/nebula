@@ -55,8 +55,13 @@ type Key struct {
 	Flag        string // command-line flag name without dashes, empty for none
 	Secret      bool   // redacted everywhere; cannot be tenant overridable; never in generated docs defaults
 	Tenant      bool   // tenants (admins) may override it through the API
-	Hot         bool   // may change at runtime (SIGHUP, file change, tenant override); others need a restart
-	Bootstrap   bool   // read before the file is loaded (the config file path itself); not allowed in the file
+	// TenantBound limits what a tenant may set relative to the platform value: "max" means the override may not
+	// exceed it (limits a tenant can only tighten), "min" means it may not go below it. Needs Tenant, and Int or
+	// Duration. A stored override that violates the bound (the platform value was lowered later) is clamped on read.
+	TenantBound string
+	Repeat      bool // List only: the flag may be given several times and the values are joined
+	Hot         bool // may change at runtime (SIGHUP, file change, tenant override); others need a restart
+	Bootstrap   bool // read before the file is loaded (the config file path itself); not allowed in the file
 	Enum        []string
 	Min, Max    *int64            // inclusive bounds for Int (and seconds for Duration)
 	Validate    func(v any) error // extra check on the parsed value
@@ -122,6 +127,10 @@ func (r *Registry) Register(keys ...Key) {
 			panic("config: key " + k.Name + " has no description")
 		case k.Secret && k.Tenant:
 			panic("config: secret key " + k.Name + " cannot be tenant overridable")
+		case k.TenantBound != "" && (!k.Tenant || (k.Type != Int && k.Type != Duration) || (k.TenantBound != "max" && k.TenantBound != "min")):
+			panic("config: key " + k.Name + " has an invalid tenant bound")
+		case k.Repeat && k.Type != List:
+			panic("config: key " + k.Name + ": only list keys can repeat")
 		case k.Bootstrap && (k.Tenant || k.Hot):
 			panic("config: bootstrap key " + k.Name + " cannot be tenant overridable or hot")
 		}
@@ -194,4 +203,32 @@ func editDistance(a, b string) int {
 		prev = cur
 	}
 	return prev[len(b)]
+}
+
+// violatesBound reports whether a tenant value breaks the key's bound against the platform value.
+func (k *Key) violatesBound(tenantVal, platform any) bool {
+	if k.TenantBound == "" {
+		return false
+	}
+	var t, p int64
+	switch x := tenantVal.(type) {
+	case int64:
+		t = x
+	case time.Duration:
+		t = int64(x)
+	default:
+		return false
+	}
+	switch x := platform.(type) {
+	case int64:
+		p = x
+	case time.Duration:
+		p = int64(x)
+	default:
+		return false
+	}
+	if k.TenantBound == "max" {
+		return t > p
+	}
+	return t < p
 }

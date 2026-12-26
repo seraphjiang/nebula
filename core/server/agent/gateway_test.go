@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -417,5 +418,31 @@ func TestStaleApprovalsExpireOnRestart(t *testing.T) {
 	a, err := s2.db.getApproval(ctx, sess, "apr_1")
 	if err != nil || a.Status != "expired" {
 		t.Errorf("%v %v", a, err)
+	}
+}
+
+// Config.Limits is consulted for every message, so lowering the step limit takes effect on the next message.
+func TestDynamicLimitsApplyPerMessage(t *testing.T) {
+	var steps []Step
+	for i := 0; i < 10; i++ {
+		steps = append(steps, Step{Calls: []ToolCall{call("c"+string(rune('a'+i)), "listExtensions", map[string]any{})}, Usage: u(1, 1)})
+	}
+	var mu sync.Mutex
+	max := 5
+	e := newEnv(t, &Scripted{Steps: steps}, func(c *Config) {
+		c.Limits = func(context.Context) Limits { mu.Lock(); defer mu.Unlock(); return Limits{MaxSteps: max} }
+	})
+	sid := e.newSession("user-a")
+	e.send("user-a", sid, "loop").all()
+	if n := len(e.fake.Seen()); n != 5 {
+		t.Fatalf("first message ran %d steps, want 5", n)
+	}
+	mu.Lock()
+	max = 2
+	mu.Unlock()
+	before := len(e.fake.Seen())
+	evs := e.send("user-a", sid, "again").all()
+	if n := len(e.fake.Seen()) - before; n != 2 {
+		t.Fatalf("after lowering the limit the next message ran %d steps, want 2 (%s)", n, evs)
 	}
 }
