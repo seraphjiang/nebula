@@ -1,0 +1,128 @@
+import type { ComponentChildren } from "preact";
+import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { Button, Badge, cx } from "./primitives.js";
+import { foldEvents, type ApiError, type ChatItem, type StreamEntry } from "./events.js";
+
+const pretty = (v: unknown) => { try { return typeof v === "string" ? v : JSON.stringify(v, null, 2) ?? ""; } catch { return String(v); } };
+
+export interface Source { id: string | number; title: string; url?: string }
+
+export function Citation({ source, index }: { source: Source; index?: number }) {
+  const safe = source.url && /^https?:\/\//i.test(source.url) ? source.url : undefined; // never render javascript: URLs
+  const label = String(index ?? source.id);
+  return (
+    <sup class="nb-cite">
+      {safe ? <a href={safe} target="_blank" rel="noopener noreferrer" title={source.title} aria-label={`Source ${label}: ${source.title}`}>[{label}]</a>
+        : <button type="button" title={source.title} aria-label={`Source ${label}: ${source.title}`}>[{label}]</button>}
+    </sup>
+  );
+}
+
+/**
+ * Text that grows as stream chunks arrive. Plain text only (never HTML). `[n]` markers become
+ * Citation links when `sources` has a matching id. Announced politely; the caret is decorative.
+ */
+export function StreamingText(p: { text: string; streaming?: boolean; sources?: Source[] }) {
+  const parts: ComponentChildren[] = [];
+  if (p.sources?.length) {
+    const re = /\[(\d+)\]/g; let last = 0; let m: RegExpExecArray | null;
+    while ((m = re.exec(p.text))) {
+      const s = p.sources.find((x) => String(x.id) === m![1]);
+      if (!s) continue;
+      parts.push(p.text.slice(last, m.index), <Citation source={s} />);
+      last = m.index + m[0].length;
+    }
+    parts.push(p.text.slice(last));
+  } else parts.push(p.text);
+  return (
+    <span class="nb-stream" aria-live="polite" aria-busy={p.streaming ? "true" : undefined}>
+      {parts}{p.streaming && <span class="nb-caret" aria-hidden="true" data-testid="caret" />}
+    </span>
+  );
+}
+
+export function ToolCallCard(p: { name: string; input: unknown; status: "running" | "ok" | "error"; output?: unknown; error?: ApiError }) {
+  const tone = p.status === "ok" ? "success" : p.status === "error" ? "danger" : "primary";
+  return (
+    <details class="nb-tool" data-status={p.status} open={p.status === "error"}>
+      <summary><code>{p.name}</code><Badge tone={tone}>{p.status === "running" ? "running" : p.status}</Badge></summary>
+      <pre aria-label="Input">{pretty(p.input)}</pre>
+      {p.status === "ok" && p.output !== undefined && <pre aria-label="Output">{pretty(p.output)}</pre>}
+      {p.status === "error" && <pre aria-label="Error" role="alert">{p.error?.message ?? pretty(p.error)}</pre>}
+    </details>
+  );
+}
+
+export type ApprovalDecision = "approved" | "denied";
+export function ApprovalPrompt(p: {
+  approvalId: string; action: string; input?: unknown; diff?: unknown;
+  decision?: ApprovalDecision; onDecide?: (approvalId: string, d: ApprovalDecision) => void;
+}) {
+  const id = useId();
+  return (
+    <div class="nb-approval" role="group" aria-labelledby={`${id}-t`} data-decision={p.decision}>
+      <div id={`${id}-t`}><strong>Approval needed:</strong> <code>{p.action}</code></div>
+      {p.diff !== undefined && <pre aria-label="Proposed change">{pretty(p.diff)}</pre>}
+      {p.input !== undefined && p.diff === undefined && <pre aria-label="Input">{pretty(p.input)}</pre>}
+      {p.decision ? <Badge tone={p.decision === "approved" ? "success" : "danger"}>{p.decision}</Badge> : (
+        <div style="display:flex;gap:8px">
+          <Button size="sm" onClick={() => p.onDecide?.(p.approvalId, "approved")}>Approve</Button>
+          <Button size="sm" variant="outline" onClick={() => p.onDecide?.(p.approvalId, "denied")}>Deny</Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export type BlockRenderers = Record<string, (props: unknown) => ComponentChildren>;
+
+function renderItem(it: ChatItem, last: boolean, p: ChatPanelProps) {
+  switch (it.kind) {
+    case "user": return <div class="nb-msg nb-msg-user">{it.text}</div>;
+    case "agent": return <div class="nb-msg nb-msg-agent"><StreamingText text={it.text} streaming={last && p.streaming} sources={p.sources} /></div>;
+    case "tool": return <ToolCallCard name={it.name} input={it.input} status={it.status} output={it.output} error={it.error} />;
+    case "approval": return <ApprovalPrompt approvalId={it.approvalId} action={it.action} input={it.input} diff={it.diff}
+      decision={p.decisions?.[it.approvalId]} onDecide={p.onDecide} />;
+    case "block": {
+      const r = p.blocks?.[it.component];
+      return r ? <div class="nb-block">{r(it.props)}</div> : <ToolCallCard name={`ui:${it.component}`} input={it.props} status="ok" />;
+    }
+    case "done": return it.usage ? <div class="nb-chat-usage">{Object.entries(it.usage).map(([k, v]) => `${k}: ${String(v)}`).join(" | ")}</div> : null;
+  }
+}
+
+export interface ChatPanelProps {
+  /** AgentEvent stream so far, plus local `{type:"user"}` entries. */
+  events: readonly StreamEntry[];
+  onSend: (text: string) => void;
+  streaming?: boolean;
+  sources?: Source[];
+  blocks?: BlockRenderers;
+  decisions?: Record<string, ApprovalDecision>;
+  onDecide?: (approvalId: string, d: ApprovalDecision) => void;
+  placeholder?: string;
+}
+export function ChatPanel(p: ChatPanelProps) {
+  const [text, setText] = useState("");
+  const log = useRef<HTMLDivElement>(null);
+  const items = foldEvents(p.events);
+  useEffect(() => { const l = log.current; if (l) l.scrollTop = l.scrollHeight; }, [items.length, p.events.length]);
+  const send = (e: Event) => {
+    e.preventDefault();
+    const t = text.trim();
+    if (!t || p.streaming) return;
+    p.onSend(t); setText("");
+  };
+  return (
+    <div class={cx("nb-chat")}>
+      <div class="nb-chat-log" ref={log} role="log" aria-label="Conversation" tabIndex={0}>
+        {items.map((it, i) => <div key={i} style="display:contents">{renderItem(it, i === items.length - 1, p)}</div>)}
+      </div>
+      <form class="nb-chat-form" onSubmit={send}>
+        <input class="nb-input" aria-label="Message" placeholder={p.placeholder ?? "Ask the agent..."} value={text}
+          onInput={(e) => setText((e.target as HTMLInputElement).value)} />
+        <Button type="submit" disabled={p.streaming || !text.trim()}>Send</Button>
+      </form>
+    </div>
+  );
+}

@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>@nebula/ui gallery</title>
+<!-- Run `npm run ui:build -w @nebula/ui` first, then serve packages/ui over loopback:
+     cd packages/ui && python3 -m http.server 8765 --bind 127.0.0.1  -> /gallery/ -->
+<style>
+  body { margin: 0; font-family: system-ui, sans-serif; background: #f8fafc; color: #0f172a; }
+  body.dark { background: #05070f; color: #e5e7eb; }
+  header { padding: 12px 16px; display: flex; gap: 12px; align-items: center; border-bottom: 1px solid #8884; }
+  main { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; padding: 16px; }
+  #chat-host { height: 420px; }
+</style>
+</head>
+<body>
+<header><strong>@nebula/ui gallery</strong>
+  <label><input type="checkbox" id="dark"> dark</label>
+  <span>Each cell is its own shadow root: the page styles above must not affect them, and theirs must not leak out.</span>
+</header>
+<main id="grid"></main>
+<script type="importmap">{ "imports": { "preact": "https://esm.sh/preact@10.24.3", "preact/hooks": "https://esm.sh/preact@10.24.3/hooks", "preact/jsx-runtime": "https://esm.sh/preact@10.24.3/jsx-runtime" } }</script>
+<script type="module">
+import { h, render } from "preact";
+import { useState } from "preact/hooks";
+import * as U from "../dist/index.js";
+
+const cells = [];
+function cell(title, vnode, style = "") {
+  const host = document.createElement("div");
+  host.style.cssText = style;
+  document.getElementById("grid").append(host);
+  const sr = host.attachShadow({ mode: "open" });
+  U.adoptStyles(sr);
+  const mount = document.createElement("div");
+  mount.style.height = "100%";
+  sr.append(mount);
+  const draw = (theme) => render(h(U.Root, { theme, class: "g" }, h(U.Card, { title }, vnode)), mount);
+  cells.push(draw); draw(undefined);
+}
+
+cell("Buttons", h("div", { style: "display:flex;gap:8px;flex-wrap:wrap" },
+  ["primary", "secondary", "outline", "ghost", "danger"].map((v) => h(U.Button, { variant: v }, v)),
+  h(U.Button, { disabled: true }, "disabled"), h(U.Badge, { tone: "success" }, "ok"), h(U.Badge, { tone: "danger" }, "fail")));
+cell("Inputs", h("div", { style: "display:grid;gap:10px" },
+  h(U.Input, { label: "Name", hint: "Shown in the nav" }), h(U.Input, { label: "Port", error: "Must be a number", value: "abc" }),
+  h(U.Select, { label: "Kind", options: [{ value: "a", label: "Alpha" }, { value: "b", label: "Beta" }] })));
+cell("Tabs + Tooltip", h(U.Tabs, { label: "demo", tabs: [
+  { id: "a", label: "One", content: h(U.Tooltip, { text: "Tooltip text" }, h(U.Button, { variant: "outline" }, "Hover or focus me")) },
+  { id: "b", label: "Two", content: "Second panel" } ] }));
+function Dlg() {
+  const [o, setO] = useState(false), [p, setP] = useState(false);
+  const t = U.useToast();
+  return h("div", { style: "display:flex;gap:8px" },
+    h(U.Button, { onClick: () => setO(true) }, "Dialog"), h(U.Button, { variant: "secondary", onClick: () => setP(true) }, "Palette"),
+    h(U.Button, { variant: "outline", onClick: () => t.toast({ title: "Saved", variant: "success" }) }, "Toast"),
+    h(U.Dialog, { open: o, onClose: () => setO(false), title: "Delete dashboard?", description: "This cannot be undone.",
+      actions: [h(U.Button, { variant: "outline", onClick: () => setO(false) }, "Cancel"), h(U.Button, { variant: "danger", onClick: () => setO(false) }, "Delete")] }),
+    h(U.CommandPalette, { open: p, onClose: () => setP(false), commands: ["Open dashboard", "Open settings", "Toggle theme"].map((l, i) => ({ id: String(i), label: l, hint: "Ctrl+" + (i + 1), run: () => t.toast({ title: l }) })) }));
+}
+cell("Overlays", h(U.ToastProvider, null, h(Dlg)));
+
+const rows = Array.from({ length: 5000 }, (_, i) => ({ id: i, host: "node-" + i, cpu: (i * 37) % 100, state: i % 7 ? "up" : "down" }));
+cell("DataTable (5000 rows, virtualised)", h(U.DataTable, { caption: "Hosts", rows, rowKey: (r) => String(r.id), virtual: { rowHeight: 34, height: 240 },
+  columns: [{ key: "host", header: "Host", sortable: true }, { key: "cpu", header: "CPU %", sortable: true },
+    { key: "state", header: "State", render: (r) => h(U.Badge, { tone: r.state === "up" ? "success" : "danger" }, r.state) }] }));
+cell("Panel states", h("div", { style: "display:grid;gap:8px" },
+  h(U.Panel, { title: "Loading", loading: true, height: 70 }), h(U.Panel, { title: "Error", error: "query failed: timeout", height: 70 }),
+  h(U.Panel, { title: "Chart slot", height: 90 }, h("svg", { viewBox: "0 0 100 30", width: "100%", height: "100%" }, h("polyline", { points: "0,25 20,10 40,18 60,5 80,12 100,2", fill: "none", stroke: "#6366f1", "stroke-width": 2 })))));
+
+const stream = [
+  { type: "user", text: "Why did latency spike at 14:00?" },
+  { type: "message", text: "Checking the p99 series " }, { type: "message", text: "for the api service [1]." },
+  { type: "tool_call", id: "t1", name: "query_metrics", input: { expr: "p99{svc=api}", range: "1h" } },
+  { type: "tool_result", id: "t1", output: { frames: 1, peak: "2.4s" } },
+  { type: "tool_call", id: "t2", name: "restart_service", input: { svc: "api" } },
+  { type: "tool_result", id: "t2", error: { code: "forbidden", message: "scope write required" } },
+  { type: "ui_block", component: "stat", props: { label: "Peak p99", value: "2.4 s" } },
+  { type: "approval_request", approvalId: "ap1", action: "scale_deployment", diff: "- replicas: 3\n+ replicas: 6" },
+  { type: "done", usage: { tokens: 812 } },
+];
+function Chat() {
+  const [ev, setEv] = useState(stream); const [dec, setDec] = useState({}); const [live, setLive] = useState(false);
+  const send = (t) => { setEv((l) => [...l, { type: "user", text: t }]); setLive(true);
+    "Streaming reply, one chunk at a time.".split(" ").forEach((w, i, a) => setTimeout(() => { setEv((l) => [...l, { type: "message", text: w + " " }]); if (i === a.length - 1) setLive(false); }, 150 * (i + 1))); };
+  return h(U.ChatPanel, { events: ev, streaming: live, onSend: send, decisions: dec, onDecide: (id, d) => setDec((m) => ({ ...m, [id]: d })),
+    sources: [{ id: 1, title: "Latency runbook", url: "https://example.com/runbook" }],
+    blocks: { stat: (p) => h(U.Card, { title: p.label }, h("strong", { style: "font-size:24px" }, p.value)) } });
+}
+cell("ChatPanel (AgentEvent stream)", h("div", { style: "height:440px" }, h(Chat)), "grid-column: 1 / -1");
+
+document.getElementById("dark").addEventListener("change", (e) => {
+  document.body.classList.toggle("dark", e.target.checked);
+  cells.forEach((d) => d(e.target.checked ? "dark" : "light"));
+});
+</script>
+</body>
+</html>
