@@ -16,9 +16,16 @@ type Principal struct {
 	Scopes   []string `json:"scopes"`
 }
 
-// HasScope reports whether the principal may use a scope. "admin" implies every scope.
+// impliedByAdmin are the scopes "admin" grants automatically. Anything else (for example "approve:auto",
+// which lets an agent skip human approval) must be granted explicitly and is never implied.
+var impliedByAdmin = []string{"read", "write", "query", "agent", "admin"}
+
+// HasScope reports whether the principal may use a scope.
 func (p Principal) HasScope(scope string) bool {
-	return slices.Contains(p.Scopes, scope) || slices.Contains(p.Scopes, "admin")
+	if slices.Contains(p.Scopes, scope) {
+		return true
+	}
+	return slices.Contains(p.Scopes, "admin") && slices.Contains(impliedByAdmin, scope)
 }
 
 type ctxKey struct{}

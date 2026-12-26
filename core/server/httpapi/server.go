@@ -1,0 +1,575 @@
+// Package httpapi serves the Nebula REST API and MCP endpoint. Routes, scopes, request validation and MCP tools
+// are all derived from api/openapi.yaml, so REST and MCP behave identically.
+package httpapi
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/santhosh-tekuri/jsonschema/v6"
+	"nebula.dev/nebula/core/server/apierr"
+	"nebula.dev/nebula/core/server/extensions"
+	"nebula.dev/nebula/core/server/manifest"
+	"nebula.dev/nebula/core/server/spec"
+	"nebula.dev/nebula/core/server/tenant"
+)
+
+const maxBody = 1 << 20
+
+// Authenticator maps a request to a principal. The first one that recognizes the request wins.
+type Authenticator interface {
+	Authenticate(r *http.Request) (tenant.Principal, bool)
+}
+
+type Config struct {
+	Version  string
+	BasePath string // e.g. /host-app/nebula, no trailing slash
+	Auth     []Authenticator
+	Logger   *slog.Logger
+}
+
+type Request struct {
+	Path           map[string]string
+	Query          url.Values
+	Body           json.RawMessage
+	DryRun         bool
+	IdempotencyKey string
+}
+
+type Handler func(ctx context.Context, r *Request) (any, error)
+
+type Server struct {
+	cfg      Config
+	spec     *spec.Spec
+	ext      *extensions.Service
+	cat      *manifest.Catalog
+	mux      *http.ServeMux
+	handlers map[string]Handler
+	bodyVal  map[string]*jsonschema.Schema
+	paramVal map[string]map[string]*jsonschema.Schema
+	tools    []tool
+	openapi  []byte
+	idem     *idemCache
+	log      *slog.Logger
+}
+
+// Planned lists spec operations that are defined but not built yet, with the milestone that delivers them.
+// Every operation in the spec must be implemented, planned here, or special (mcp). Anything else fails startup.
+var Planned = map[string]string{
+	"listDatasources": "M4", "createDatasource": "M4", "getDatasource": "M4", "deleteDatasource": "M4",
+	"testDatasource": "M4", "getDatasourceType": "M4", "queryDatasource": "M4",
+	"createAgentSession": "M2b", "sendAgentMessage": "M2b", "resolveApproval": "M2b",
+	"createToken": "M3",
+}
+
+func New(cfg Config, sp *spec.Spec, ext *extensions.Service, cat *manifest.Catalog) (*Server, error) {
+	s := &Server{cfg: cfg, spec: sp, ext: ext, cat: cat, mux: http.NewServeMux(), idem: newIdemCache(), log: cfg.Logger,
+		bodyVal: map[string]*jsonschema.Schema{}, paramVal: map[string]map[string]*jsonschema.Schema{}}
+	if s.log == nil {
+		s.log = slog.New(slog.NewTextHandler(io.Discard, nil))
+	}
+	s.handlers = s.buildHandlers()
+	for id := range s.handlers {
+		if _, ok := sp.ByID[id]; !ok {
+			return nil, fmt.Errorf("handler %q has no operation in api/openapi.yaml", id)
+		}
+	}
+	comp := jsonschema.NewCompiler()
+	for _, op := range sp.Ops {
+		if _, ok := s.handlers[op.ID]; !ok && Planned[op.ID] == "" && op.ID != "mcp" {
+			return nil, fmt.Errorf("operation %q is in the spec but has no handler and is not listed in Planned", op.ID)
+		}
+		if err := s.compile(comp, op); err != nil {
+			return nil, err
+		}
+		s.mux.HandleFunc(op.Method+" "+op.Path, s.opHandler(op))
+	}
+	var err error
+	if s.tools, err = buildTools(sp); err != nil {
+		return nil, err
+	}
+	if s.openapi, err = s.renderOpenAPI(); err != nil {
+		return nil, err
+	}
+	s.mux.HandleFunc("GET /openapi.json", s.serveOpenAPI)
+	s.mux.HandleFunc("GET /llms.txt", s.serveLLMs)
+	s.mux.HandleFunc("GET /ext/{id}/{version}/{path...}", s.serveExtAsset)
+	s.mux.HandleFunc("GET /{$}", s.serveShell)
+	s.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		s.writeErr(w, r, apierr.NotFound("no such route: "+r.Method+" "+r.URL.Path, "See "+s.cfg.BasePath+"/openapi.json for the API."))
+	})
+	return s, nil
+}
+
+func (s *Server) compile(comp *jsonschema.Compiler, op *spec.Operation) error {
+	if op.Body != nil {
+		u := "op://" + op.ID + "/body"
+		if err := comp.AddResource(u, op.Body); err != nil {
+			return fmt.Errorf("%s body schema: %w", op.ID, err)
+		}
+		sch, err := comp.Compile(u)
+		if err != nil {
+			return fmt.Errorf("%s body schema: %w", op.ID, err)
+		}
+		s.bodyVal[op.ID] = sch
+	}
+	for _, p := range op.Params {
+		if p.Schema == nil || p.In == "header" {
+			continue
+		}
+		u := "op://" + op.ID + "/param/" + p.Name
+		if err := comp.AddResource(u, p.Schema); err != nil {
+			return fmt.Errorf("%s param %s: %w", op.ID, p.Name, err)
+		}
+		sch, err := comp.Compile(u)
+		if err != nil {
+			return fmt.Errorf("%s param %s: %w", op.ID, p.Name, err)
+		}
+		if s.paramVal[op.ID] == nil {
+			s.paramVal[op.ID] = map[string]*jsonschema.Schema{}
+		}
+		s.paramVal[op.ID][p.Name] = sch
+	}
+	return nil
+}
+
+// ---- request plumbing ----
+
+type ctxKey int
+
+const reqIDKey ctxKey = 1
+
+func requestID(ctx context.Context) string { v, _ := ctx.Value(reqIDKey).(string); return v }
+
+func newID() string {
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+type recorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (r *recorder) WriteHeader(c int) { r.status = c; r.ResponseWriter.WriteHeader(c) }
+func (r *recorder) Flush() {
+	if f, ok := r.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+func (s *Server) stripBase(r *http.Request) *http.Request {
+	b := s.cfg.BasePath
+	if b == "" {
+		return r
+	}
+	p := r.URL.Path
+	if p == b || strings.HasPrefix(p, b+"/") {
+		r2 := r.Clone(r.Context())
+		r2.URL.Path = strings.TrimPrefix(p, b)
+		if r2.URL.Path == "" {
+			r2.URL.Path = "/"
+		}
+		r2.RequestURI = ""
+		return r2
+	}
+	return r
+}
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	start := time.Now()
+	id := newID()
+	w.Header().Set("X-Request-Id", id)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	rec := &recorder{ResponseWriter: w, status: 200}
+	r = s.stripBase(r)
+	r = r.WithContext(context.WithValue(r.Context(), reqIDKey, id))
+	defer func() {
+		if v := recover(); v != nil {
+			s.log.Error("panic", "requestId", id, "panic", v)
+			s.writeErr(rec, r, apierr.Internal())
+		}
+		s.log.Info("request", "requestId", id, "method", r.Method, "path", r.URL.Path, "status", rec.status, "ms", time.Since(start).Milliseconds())
+	}()
+	s.mux.ServeHTTP(rec, r)
+}
+
+func (s *Server) authenticate(r *http.Request) (tenant.Principal, bool) {
+	for _, a := range s.cfg.Auth {
+		if p, ok := a.Authenticate(r); ok && p.TenantID != "" {
+			return p, true
+		}
+	}
+	return tenant.Principal{}, false
+}
+
+func (s *Server) writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	if v != nil && status != http.StatusNoContent {
+		_ = json.NewEncoder(w).Encode(v)
+	}
+}
+
+func (s *Server) writeErr(w http.ResponseWriter, r *http.Request, err error) {
+	e := apierr.From(err)
+	c := *e
+	c.RequestID = requestID(r.Context())
+	if c.Status == http.StatusUnauthorized {
+		w.Header().Set("WWW-Authenticate", `Bearer realm="nebula"`)
+	}
+	s.writeJSON(w, c.Status, c)
+}
+
+func (s *Server) opHandler(op *spec.Operation) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p, authed := s.authenticate(r)
+		if !op.Public && !authed {
+			s.writeErr(w, r, apierr.Unauthorized("missing or invalid credentials"))
+			return
+		}
+		ctx := r.Context()
+		if authed {
+			ctx = tenant.WithPrincipal(ctx, p)
+		}
+		r = r.WithContext(ctx)
+		if op.ID == "mcp" {
+			if !p.HasScope("read") {
+				s.writeErr(w, r, apierr.Forbidden("insufficient_scope", "the token has no scope for MCP", "Use a token with at least the read scope."))
+				return
+			}
+			s.serveMCP(w, r, p)
+			return
+		}
+		req, err := s.requestFrom(op, r)
+		if err != nil {
+			s.writeErr(w, r, err)
+			return
+		}
+		if req.IdempotencyKey != "" && op.Method == http.MethodPost && authed {
+			status, body, replay := s.idem.do(p.TenantID, op.Method+" "+r.URL.Path, req.IdempotencyKey, req.Body, func() (int, []byte) {
+				return s.respondBytes(ctx, r, op, req)
+			})
+			if replay == errKeyReused {
+				s.writeErr(w, r, apierr.New(http.StatusUnprocessableEntity, "idempotency_key_reused",
+					"this Idempotency-Key was already used with a different request", "Use a new key for a different request."))
+				return
+			}
+			if replay == replayed {
+				w.Header().Set("Idempotent-Replay", "true")
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(status)
+			_, _ = w.Write(body)
+			return
+		}
+		status, body := s.respondBytes(ctx, r, op, req)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = w.Write(body)
+	}
+}
+
+// respondBytes runs the operation and renders status + body, errors included.
+func (s *Server) respondBytes(ctx context.Context, r *http.Request, op *spec.Operation, req *Request) (int, []byte) {
+	out, err := s.execute(ctx, op, req)
+	if err != nil {
+		e := *apierr.From(err)
+		e.RequestID = requestID(r.Context())
+		if e.Status == http.StatusInternalServerError {
+			s.log.Error("internal error", "requestId", e.RequestID, "op", op.ID, "err", err)
+		}
+		b, _ := json.Marshal(e)
+		return e.Status, append(b, '\n')
+	}
+	if op.Success == http.StatusNoContent || out == nil {
+		return op.Success, nil
+	}
+	b, _ := json.Marshal(out)
+	return op.Success, append(b, '\n')
+}
+
+func (s *Server) requestFrom(op *spec.Operation, r *http.Request) (*Request, error) {
+	req := &Request{Path: map[string]string{}, Query: r.URL.Query(), IdempotencyKey: r.Header.Get("Idempotency-Key")}
+	for _, p := range op.Params {
+		if p.In == "path" {
+			req.Path[p.Name] = r.PathValue(p.Name)
+		}
+	}
+	req.DryRun = req.Query.Get("dryRun") == "true"
+	if op.Body != nil && r.Body != nil {
+		b, err := io.ReadAll(io.LimitReader(r.Body, maxBody+1))
+		if err != nil {
+			return nil, apierr.Validation("could not read the request body", "")
+		}
+		if len(b) > maxBody {
+			return nil, apierr.New(http.StatusRequestEntityTooLarge, "payload_too_large", "request body exceeds 1 MiB", "Send a smaller body.")
+		}
+		req.Body = bytes.TrimSpace(b)
+	}
+	return req, nil
+}
+
+// execute is the single dispatch path for REST and MCP: scope check, validation, handler.
+func (s *Server) execute(ctx context.Context, op *spec.Operation, req *Request) (any, error) {
+	if !op.Public {
+		p, ok := tenant.PrincipalFrom(ctx)
+		if !ok {
+			return nil, apierr.Unauthorized("missing or invalid credentials")
+		}
+		if !p.HasScope(op.Scope) {
+			return nil, apierr.Forbidden("insufficient_scope", "this operation needs the '"+op.Scope+"' scope",
+				"Use a token that has the "+op.Scope+" scope.")
+		}
+	}
+	if err := s.validate(op, req); err != nil {
+		return nil, err
+	}
+	h, ok := s.handlers[op.ID]
+	if !ok {
+		return nil, apierr.NotImplemented(op.ID, Planned[op.ID])
+	}
+	return h(ctx, req)
+}
+
+func coerce(schema map[string]any, raw string) any {
+	switch schema["type"] {
+	case "integer":
+		if n, err := strconv.ParseInt(raw, 10, 64); err == nil {
+			return float64(n)
+		}
+	case "number":
+		if n, err := strconv.ParseFloat(raw, 64); err == nil {
+			return n
+		}
+	case "boolean":
+		if b, err := strconv.ParseBool(raw); err == nil {
+			return b
+		}
+	}
+	return raw
+}
+
+func (s *Server) validate(op *spec.Operation, req *Request) error {
+	var details []apierr.Detail
+	for _, p := range op.Params {
+		var raw string
+		var have bool
+		switch p.In {
+		case "path":
+			raw, have = req.Path[p.Name], req.Path[p.Name] != ""
+		case "query":
+			have = req.Query.Has(p.Name)
+			raw = req.Query.Get(p.Name)
+		default:
+			continue
+		}
+		if !have {
+			if p.Required {
+				details = append(details, apierr.Detail{Path: p.Name, Issue: "required " + p.In + " parameter is missing"})
+			}
+			continue
+		}
+		if sch := s.paramVal[op.ID][p.Name]; sch != nil {
+			if err := sch.Validate(coerce(p.Schema, raw)); err != nil {
+				details = append(details, apierr.Detail{Path: p.Name, Issue: firstIssue(err)})
+			}
+		}
+	}
+	if op.Body != nil {
+		if len(req.Body) == 0 {
+			if op.BodyRequired {
+				details = append(details, apierr.Detail{Path: "body", Issue: "a JSON body is required"})
+			}
+		} else {
+			inst, err := jsonschema.UnmarshalJSON(bytes.NewReader(req.Body))
+			if err != nil {
+				return apierr.Validation("the request body is not valid JSON", "Send a JSON object with Content-Type: application/json.")
+			}
+			if err := s.bodyVal[op.ID].Validate(inst); err != nil {
+				details = append(details, issues(err)...)
+			}
+		}
+	}
+	if len(details) > 0 {
+		return apierr.Validation("the request is invalid", "Fix the listed fields; see details and /openapi.json.", details...)
+	}
+	return nil
+}
+
+func issues(err error) []apierr.Detail {
+	ve, ok := err.(*jsonschema.ValidationError)
+	if !ok {
+		return []apierr.Detail{{Issue: err.Error()}}
+	}
+	var out []apierr.Detail
+	var walk func(u jsonschema.OutputUnit)
+	walk = func(u jsonschema.OutputUnit) {
+		if len(u.Errors) == 0 && u.Error != nil {
+			out = append(out, apierr.Detail{Path: strings.TrimPrefix(u.InstanceLocation, "/"), Issue: u.Error.String()})
+		}
+		for _, c := range u.Errors {
+			walk(c)
+		}
+	}
+	walk(*ve.BasicOutput())
+	sort.Slice(out, func(i, j int) bool { return out[i].Path+out[i].Issue < out[j].Path+out[j].Issue })
+	if len(out) == 0 {
+		out = append(out, apierr.Detail{Issue: ve.Error()})
+	}
+	return out
+}
+
+func firstIssue(err error) string { return issues(err)[0].Issue }
+
+// ---- idempotency ----
+
+type replayKind int
+
+const (
+	fresh replayKind = iota
+	replayed
+	errKeyReused
+)
+
+type idemEntry struct {
+	done   chan struct{}
+	hash   [32]byte
+	status int
+	body   []byte
+}
+
+type idemCache struct {
+	mu sync.Mutex
+	m  map[string]*idemEntry
+}
+
+func newIdemCache() *idemCache { return &idemCache{m: map[string]*idemEntry{}} }
+
+// do runs fn once per (tenant, route, key). Concurrent and later calls with the same key and body get the same
+// response; the same key with a different body is rejected. Entries live in memory only (M1).
+func (c *idemCache) do(tenantID, route, key string, body []byte, fn func() (int, []byte)) (int, []byte, replayKind) {
+	k := tenantID + "|" + route + "|" + key
+	h := sha256.Sum256(body)
+	c.mu.Lock()
+	if e, ok := c.m[k]; ok {
+		c.mu.Unlock()
+		<-e.done
+		if e.hash != h {
+			return 0, nil, errKeyReused
+		}
+		return e.status, e.body, replayed
+	}
+	if len(c.m) >= 10000 {
+		c.m = map[string]*idemEntry{}
+	}
+	e := &idemEntry{done: make(chan struct{}), hash: h}
+	c.m[k] = e
+	c.mu.Unlock()
+	e.status, e.body = fn()
+	if e.status >= 500 {
+		c.mu.Lock()
+		delete(c.m, k)
+		c.mu.Unlock()
+	}
+	close(e.done)
+	return e.status, e.body, fresh
+}
+
+// ---- discovery and static ----
+
+func (s *Server) renderOpenAPI() ([]byte, error) {
+	doc := map[string]any{}
+	for k, v := range s.spec.Raw {
+		doc[k] = v
+	}
+	base := s.cfg.BasePath
+	if base == "" {
+		base = "/"
+	}
+	doc["servers"] = []any{map[string]any{"url": base}}
+	return json.MarshalIndent(doc, "", "  ")
+}
+
+func (s *Server) serveOpenAPI(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(s.openapi)
+}
+
+func (s *Server) serveLLMs(w http.ResponseWriter, r *http.Request) {
+	var b strings.Builder
+	b.WriteString("# Nebula\n\n> Extension-first platform for observability, analytics and search. Everything here is also available as MCP tools at " + s.cfg.BasePath + "/mcp.\n\n")
+	b.WriteString("- OpenAPI 3.1: " + s.cfg.BasePath + "/openapi.json\n- MCP (streamable HTTP, JSON-RPC): POST " + s.cfg.BasePath + "/mcp\n")
+	b.WriteString("- Auth: Authorization: Bearer <token>. Errors are JSON {code,message,hint,requestId}.\n")
+	b.WriteString("- Writes accept ?dryRun=true and an Idempotency-Key header. Lists use ?cursor= and ?limit=.\n\n## Operations\n\n")
+	for _, op := range s.spec.Ops {
+		line := fmt.Sprintf("- %s %s%s (%s, scope %s)", op.Method, s.cfg.BasePath, op.Path, op.ID, op.Scope)
+		if op.Summary != "" {
+			line += ": " + op.Summary
+		}
+		if op.MCP != nil {
+			line += " [MCP tool"
+			if op.MCP.RequiresApproval {
+				line += ", needs approval"
+			}
+			line += "]"
+		}
+		if m, ok := Planned[op.ID]; ok {
+			line += " (planned, " + m + ")"
+		}
+		b.WriteString(line + "\n")
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	_, _ = w.Write([]byte(b.String()))
+}
+
+func (s *Server) serveShell(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	fmt.Fprintf(w, `<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>Nebula</title>
+<style>body{font:16px/1.5 system-ui,sans-serif;max-width:40rem;margin:4rem auto;padding:0 1rem;color:#222}code{background:#eee;padding:.1em .3em;border-radius:3px}@media(prefers-color-scheme:dark){body{background:#111;color:#ddd}code{background:#333}}</style>
+<h1>Nebula</h1>
+<p>The API is running (version %s). The web shell is not built yet (milestone M2).</p>
+<ul><li><a href="%s/openapi.json">openapi.json</a></li><li><a href="%s/llms.txt">llms.txt</a></li><li><code>POST %s/mcp</code> (MCP)</li><li><code>GET %s/healthz</code></li></ul>`,
+		s.cfg.Version, s.cfg.BasePath, s.cfg.BasePath, s.cfg.BasePath, s.cfg.BasePath)
+}
+
+// serveExtAsset serves only the web/ subtree of a catalog extension. Server code and manifests are never served.
+func (s *Server) serveExtAsset(w http.ResponseWriter, r *http.Request) {
+	id, ver, rest := r.PathValue("id"), r.PathValue("version"), r.PathValue("path")
+	e, ok := s.cat.Get(id)
+	if !ok || e.Manifest.Version != ver || !strings.HasPrefix(rest, "web/") || strings.HasSuffix(rest, "/") {
+		s.writeErr(w, r, apierr.NotFound("no such extension asset", ""))
+		return
+	}
+	full := filepath.Join(e.Dir, filepath.FromSlash(rest))
+	real, err := filepath.EvalSymlinks(full)
+	root, rerr := filepath.EvalSymlinks(filepath.Join(e.Dir, "web"))
+	if err != nil || rerr != nil || !strings.HasPrefix(real, root+string(os.PathSeparator)) {
+		s.writeErr(w, r, apierr.NotFound("no such extension asset", ""))
+		return
+	}
+	if fi, err := os.Stat(real); err != nil || fi.IsDir() {
+		s.writeErr(w, r, apierr.NotFound("no such extension asset", ""))
+		return
+	}
+	w.Header().Set("Cache-Control", "no-cache")
+	http.ServeFile(w, r, real)
+}

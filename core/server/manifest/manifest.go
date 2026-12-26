@@ -18,14 +18,14 @@ import (
 const FileName = "nebula.json"
 
 type Manifest struct {
-	ID          string          `json:"id"`
-	Name        string          `json:"name"`
-	Version     string          `json:"version"`
-	Description string          `json:"description"`
-	Publisher   string          `json:"publisher"`
-	Categories  []string        `json:"categories"`
-	Keywords    []string        `json:"keywords"`
-	Permissions []string        `json:"permissions"`
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Version     string   `json:"version"`
+	Description string   `json:"description"`
+	Publisher   string   `json:"publisher"`
+	Categories  []string `json:"categories"`
+	Keywords    []string `json:"keywords"`
+	Permissions []string `json:"permissions"`
 	Web         *struct {
 		Entry  string   `json:"entry"`
 		Styles []string `json:"styles"`
@@ -34,9 +34,9 @@ type Manifest struct {
 }
 
 var (
-	once    sync.Once
+	once     sync.Once
 	compiled *jsonschema.Schema
-	compErr error
+	compErr  error
 )
 
 func compiledSchema() (*jsonschema.Schema, error) {
