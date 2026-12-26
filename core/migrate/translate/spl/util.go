@@ -50,3 +50,5 @@ func likePattern(s string) string {
 	}
 	return sb.String()
 }
+
+func itoa(n int) string { return strconv.Itoa(n) }

@@ -91,6 +91,8 @@ func HintsFromMap(m map[string]string) Hints {
 			h.BodyField = v
 		case "dialect":
 			h.Dialect = v
+		case "pplParens":
+			h.PPLParens = v == "true" || v == "1"
 		case "defaultOtel":
 			h.DefaultOTel = v == "true" || v == "1"
 		case "fieldMap":

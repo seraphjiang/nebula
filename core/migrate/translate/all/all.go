@@ -1,0 +1,6 @@
+// Package all registers every built in translator with translate.Default and migrate.Default.
+package all
+
+import (
+	_ "nebula.dev/nebula/core/migrate/translate/spl"
+)

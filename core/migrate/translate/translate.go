@@ -55,6 +55,9 @@ type Hints struct {
 	BodyField string `json:"bodyField,omitempty"`
 	// Dialect selects SQL flavour for ToLanguage sql: "opensearch" (default) or "clickhouse".
 	Dialect string `json:"dialect,omitempty"`
+	// PPLParens says the target PPL engine accepts parentheses in where conditions (OpenSearch 3.x). The default
+	// (false) targets 2.x, which does not: conditions are then rewritten without grouping (disjunctive normal form).
+	PPLParens bool `json:"pplParens,omitempty"`
 	// DefaultOTel applies DefaultFieldMap(FromLanguage) underneath FieldMap.
 	DefaultOTel bool `json:"defaultOtel,omitempty"`
 }
