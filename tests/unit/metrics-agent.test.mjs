@@ -21,7 +21,7 @@ process.on("exit", () => rmSync(out, { recursive: true, force: true }));
 async function load(entry) {
   const outfile = join(out, entry.replace(/[\\/.]/g, "_") + ".mjs");
   await build({ entryPoints: [join(root, entry)], outfile, bundle: true, format: "esm", platform: "node", logLevel: "silent", jsx: "automatic", jsxImportSource: "preact", loader: { ".css": "text" },
-    alias: { "@nebula/ui/charts": join(root, "packages/ui/src/charts.ts"), "@nebula/ui": join(root, "packages/ui/src/index.ts"), "@nebula/sdk": join(root, "packages/sdk/src/index.ts") }, external: ["happy-dom", "preact", "preact/*"] });
+    alias: { "@nebula/ui/charts": join(root, "packages/ui/src/charts.ts"), "@nebula/ui/data": join(root, "packages/ui/src/data.ts"), "@nebula/ui": join(root, "packages/ui/src/index.ts"), "@nebula/sdk": join(root, "packages/sdk/src/index.ts") }, external: ["happy-dom", "preact", "preact/*"] });
   return import(pathToFileURL(outfile).href);
 }
 const HOST = await load("packages/sdk/src/host.ts");
