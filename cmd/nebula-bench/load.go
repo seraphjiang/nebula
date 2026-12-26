@@ -263,9 +263,9 @@ func scenarios(base, fakeURL string) ([]Scenario, error) {
 			return call(ctx, c, "POST", base+"/mcp", adminToken, mcpBody, 200)
 		}},
 	}
-	// SSE agent stream against the built-in fake model. A session has a token budget, so requests rotate over a pool.
+	// SSE agent stream against the built-in fake model. A session has a token budget, so requests rotate over a large pool (a busy session answers 409).
 	var ids []string
-	for i := 0; i < 64; i++ {
+	for i := 0; i < 512; i++ {
 		var sess struct {
 			ID string `json:"id"`
 		}
