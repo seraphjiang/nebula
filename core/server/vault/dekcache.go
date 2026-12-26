@@ -59,7 +59,7 @@ func (c *dekCache) get(k string) ([]byte, bool) {
 		return nil, false
 	}
 	c.hits++
-	return e.key, true
+	return append([]byte(nil), e.key...), true // a copy: a concurrent clear() must not zero a key a reader holds
 }
 
 func (c *dekCache) put(k string, key []byte) {
@@ -84,7 +84,7 @@ func (c *dekCache) put(k string, key []byte) {
 			delete(c.m, kk)
 		}
 	}
-	c.m[k] = dekEntry{key: key, expires: c.now().Add(c.ttl)}
+	c.m[k] = dekEntry{key: append([]byte(nil), key...), expires: c.now().Add(c.ttl)}
 }
 
 // clear forgets (and zeroes) every cached key. Called on every write, delete and rotation.

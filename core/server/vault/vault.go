@@ -171,6 +171,7 @@ func (v *Vault) openRow(ctx context.Context, q querier, tn, name string, ver int
 	if wrapped != nil {
 		ck := cacheKey(tn, name, keyID, wrapped)
 		dek, ok := v.dek.get(ck)
+		defer func() { clear(dek) }() // dek is this call's own copy
 		if !ok {
 			var err error
 			if dek, err = v.prov.Unwrap(ctx, wrapped, keyID, dekAAD(tn, name)); err != nil {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"regexp"
 	"sort"
 )
@@ -162,6 +163,9 @@ func (e *extConnector) Query(ctx context.Context, in Instance, req Request) ([]F
 // Replace registers c, replacing a previous connector of the same type that came from the same source. It is for
 // extension types, which can be reloaded; a built-in or another extension's type is never overwritten.
 func (r *Registry) Replace(c Connector) error {
+	if err := Describe(c).Validate(); err != nil {
+		return fmt.Errorf("datasource type %q: %w", c.Type(), err)
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if old, ok := r.m[c.Type()]; ok {

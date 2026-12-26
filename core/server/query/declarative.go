@@ -121,6 +121,9 @@ func (d *declared) Complete(text string, pos int, cx CompleteContext) []Completi
 func (r *Registry) Replace(l Language, source string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if !langIDPattern.MatchString(l.ID()) || l.Label() == "" {
+		return errors.New("a query language needs a lowercase id (letters, digits, dashes) and a label")
+	}
 	if source == "" {
 		return errors.New("an extension language needs its extension id as source")
 	}

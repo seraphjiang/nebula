@@ -13,6 +13,7 @@
 package netguard
 
 import (
+	"bytes"
 	"crypto/tls"
 	"errors"
 	"fmt"
@@ -37,6 +38,9 @@ type Policy struct {
 	BlockPrivate bool
 	// AllowInsecureTLS lets a datasource turn TLS verification off (tlsInsecureSkipVerify). Off by default.
 	AllowInsecureTLS bool
+	// ExtraBlocked extends the built-in metadata list (operator config connectors.extra_blocked_ranges). Like the
+	// built-in entries it can never be overridden by Allowed or by a datasource.
+	ExtraBlocked []netip.Prefix
 }
 
 // DefaultPolicy is what applies until the operator configures something: secure.
@@ -52,16 +56,38 @@ func SetPlatform(p Policy) { platform.Store(&p) }
 // Platform returns the policy in force.
 func Platform() Policy { return *platform.Load() }
 
-// metadata addresses and ranges: blocked for everyone, even when listed in Allowed.
+// metadata addresses and ranges: blocked for everyone, even when listed in Allowed. Only endpoints documented by
+// their providers are listed; operators add others with connectors.extra_blocked_ranges.
 var metadata = []netip.Prefix{
-	netip.MustParsePrefix("169.254.0.0/16"),     // AWS, GCP, Azure, DigitalOcean link-local metadata (169.254.169.254, .170.2 ECS)
+	netip.MustParsePrefix("169.254.0.0/16"),     // link-local: AWS/GCP/Azure/DO 169.254.169.254, AWS ECS 169.254.170.2
 	netip.MustParsePrefix("fd00:ec2::/32"),      // AWS IPv6 metadata (fd00:ec2::254)
 	netip.MustParsePrefix("100.100.100.200/32"), // Alibaba Cloud
 	netip.MustParsePrefix("192.0.0.192/32"),     // Oracle Cloud
 	netip.MustParsePrefix("168.63.129.16/32"),   // Azure wire server
-	netip.MustParsePrefix("100.96.0.0/16"),      // Tencent Cloud metadata range
-	netip.MustParsePrefix("192.88.99.254/32"),   // OpenStack / misc metadata alias
 	netip.MustParsePrefix("fe80::/10"),          // IPv6 link-local
+}
+
+// embedded returns the IPv4 address carried inside an IPv6 transition address (NAT64 64:ff9b::/96, 6to4 2002::/16,
+// Teredo 2001::/32 (server and obfuscated client), IPv4-compatible ::a.b.c.d), so policy is applied to what the
+// packet can actually reach on a dual stack or NAT64 host.
+func embedded(ip netip.Addr) (netip.Addr, bool) {
+	if !ip.Is6() {
+		return netip.Addr{}, false
+	}
+	b := ip.As16()
+	switch {
+	case ip.Is4In6():
+		return ip.Unmap(), true
+	case bytes.HasPrefix(b[:], []byte{0, 0x64, 0xff, 0x9b, 0, 0, 0, 0, 0, 0, 0, 0}): // 64:ff9b::/96
+		return netip.AddrFrom4([4]byte(b[12:16])), true
+	case b[0] == 0x20 && b[1] == 0x02: // 6to4
+		return netip.AddrFrom4([4]byte(b[2:6])), true
+	case b[0] == 0x20 && b[1] == 0x01 && b[2] == 0 && b[3] == 0: // Teredo: server in 4..8, client obfuscated in 12..16
+		return netip.AddrFrom4([4]byte(b[4:8])), true
+	case bytes.Equal(b[:12], make([]byte, 12)) && !ip.IsUnspecified() && !ip.IsLoopback(): // IPv4-compatible
+		return netip.AddrFrom4([4]byte(b[12:16])), true
+	}
+	return netip.Addr{}, false
 }
 
 var private = []netip.Prefix{
@@ -100,7 +126,19 @@ func contains(ps []netip.Prefix, ip netip.Addr) bool {
 // httptest servers; it is never set from configuration.
 func Check(ip netip.Addr, p Policy, narrow []netip.Prefix, testLoopback bool) error {
 	ip = ip.Unmap()
-	if contains(metadata, ip) {
+	if e, ok := embedded(ip); ok {
+		if err := Check(e, p, narrow, testLoopback); err != nil {
+			return err
+		}
+		if b := ip.As16(); b[0] == 0x20 && b[1] == 0x01 && b[2] == 0 && b[3] == 0 { // Teredo: also the obfuscated client
+			c := netip.AddrFrom4([4]byte{^b[12], ^b[13], ^b[14], ^b[15]})
+			if err := Check(c, p, narrow, testLoopback); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if contains(metadata, ip) || contains(p.ExtraBlocked, ip) {
 		return fmt.Errorf("%w: %s is a cloud metadata or link-local address and is never allowed", ErrBlocked, ip)
 	}
 	if len(narrow) > 0 && !contains(narrow, ip) {

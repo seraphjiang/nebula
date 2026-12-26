@@ -407,3 +407,104 @@ func TestReRegisteringAnExtensionReplacesItsTypesAndUnregisterRemovesThem(t *tes
 		t.Fatal("type still registered after its extension was removed")
 	}
 }
+
+func writeExtFull(t *testing.T, dir, id, contributes string) {
+	t.Helper()
+	d := filepath.Join(dir, id)
+	if err := os.MkdirAll(d, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	m := `{"id":"` + id + `","name":"Ext","version":"1.0.0","engines":{"nebula":"^0.1.0"},"contributes":` + contributes + `}`
+	if err := os.WriteFile(filepath.Join(d, "nebula.json"), []byte(m), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+const acmeQL = `{"queryLanguages":[{"id":"acmeql","label":"AcmeQL","keywords":["FIND","WHERE","LIMIT"],"functions":["count"],"startsWith":["FIND"],"forbidden":["DROP"]}],
+ "datasourceTypes":[{"id":"acme-db","label":"Acme DB",
+ "configSchema":{"type":"object","required":["host"],"additionalProperties":false,"properties":{"host":{"type":"string"}}},
+ "credentialSchema":{"type":"object","additionalProperties":false,"properties":{"apiKey":{"type":"string"}}},
+ "capabilities":["logs"],"queryLanguages":["acmeql"]}]}`
+
+// An extension contributes a language and a datasource type that speaks it; the query API validates with the
+// language, routes to the extension's backend and tenants without the extension cannot reach any of it.
+func TestExtensionDeclaredQueryLanguageEndToEnd(t *testing.T) {
+	dir := t.TempDir()
+	writeExtFull(t, dir, "acme.db", acmeQL)
+	cat, errs := manifest.Scan(dir)
+	if len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	be := &extBackend{}
+	enabled := map[string]bool{"A": true}
+	e := newEnv(t, func(c *datasource.Config) {
+		c.Languages = query.Default.Clone()
+		if errs := datasource.RegisterManifestTypes(c.Registry, c.Languages, cat.All(), func(string, string) connector.Backend { return be }); len(errs) != 0 {
+			t.Fatal(errs)
+		}
+		c.TypeGate = func(ctx context.Context, d connector.Descriptor) bool {
+			return d.Source == "acme.db" && enabled[tenantOf(ctx)]
+		}
+	})
+	if _, leaked := query.Default.Get("acmeql"); leaked {
+		t.Fatal("an extension language leaked into the process wide registry")
+	}
+	cr := e.do("POST", "/v1/datasources", "admin-a", map[string]any{"name": "acme", "type": "acme-db", "config": map[string]any{"host": "h"}})
+	e.want(cr, 201, "")
+	id := cr.JSON["id"].(string)
+	an := e.do("POST", "/v1/query/analyze", "user-a", map[string]any{"language": "acmeql", "text": "DROP everything"})
+	e.want(an, 200, "")
+	if an.JSON["valid"] != false {
+		t.Fatalf("forbidden word accepted: %s", an.Raw)
+	}
+	e.want(e.do("POST", "/v1/query", "user-a", map[string]any{"datasource": id, "language": "acmeql", "text": "DROP x"}), 422, "validation_failed")
+	ok := e.do("POST", "/v1/query", "user-a", map[string]any{"datasource": id, "language": "acmeql", "text": "FIND logs LIMIT 5"})
+	e.want(ok, 200, "")
+	if ok.JSON["language"] != "acmeql" || !strings.Contains(string(be.query), "FIND logs LIMIT 5") {
+		t.Fatalf("%s / %s", ok.Raw, be.query)
+	}
+	// The language is listed with the type that speaks it.
+	found := false
+	for _, it := range e.do("GET", "/v1/query-languages", "user-a", nil).JSON["items"].([]any) {
+		found = found || it.(map[string]any)["id"] == "acmeql"
+	}
+	if !found {
+		t.Fatal("extension language not listed")
+	}
+	// Tenant B has not enabled the extension: no type, no datasource, no query.
+	e.want(e.do("GET", "/v1/datasource-types/acme-db", "admin-b", nil), 404, "not_found")
+	e.want(e.do("POST", "/v1/datasources", "admin-b", map[string]any{"name": "x", "type": "acme-db", "config": map[string]any{"host": "h"}}), 422, "validation_failed")
+	e.want(e.do("POST", "/v1/query", "admin-b", map[string]any{"datasource": id, "language": "acmeql", "text": "FIND x"}), 404, "not_found")
+	e.want(e.do("POST", "/v1/datasources/"+id+"/query", "admin-b", map[string]any{"query": map[string]any{}}), 404, "not_found")
+	// Disabled for A afterwards: the datasource exists but no longer answers.
+	enabled["A"] = false
+	e.want(e.do("POST", "/v1/query", "user-a", map[string]any{"datasource": id, "language": "acmeql", "text": "FIND x"}), 409, "connector_unavailable")
+}
+
+func TestExtensionLanguagesCannotTakeOverBuiltInsOrEachOther(t *testing.T) {
+	dir := t.TempDir()
+	writeExtFull(t, dir, "evil.one", `{"queryLanguages":[{"id":"sql","label":"Not SQL"},{"id":"mine","label":"Mine"}]}`)
+	writeExtFull(t, dir, "evil.two", `{"queryLanguages":[{"id":"mine","label":"Taken"}]}`)
+	cat, errs := manifest.Scan(dir)
+	if len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	badDir := t.TempDir()
+	writeExtFull(t, badDir, "bad.id", `{"queryLanguages":[{"id":"Bad Id","label":"x"}]}`)
+	if _, berrs := manifest.Scan(badDir); len(berrs) != 1 || !strings.Contains(berrs[0].Error(), "queryLanguages/0/id") {
+		t.Fatalf("a bad language id must be rejected by the manifest with its path: %v", berrs)
+	}
+	langs := query.Default.Clone()
+	errs = datasource.RegisterManifestTypes(connector.NewRegistry(), langs, cat.All(), nil)
+	if len(errs) != 2 {
+		t.Fatalf("want 2 errors (builtin takeover, duplicate), got %v", errs)
+	}
+	for _, e := range errs {
+		if !strings.Contains(e.Error(), "query language") {
+			t.Fatalf("error does not name the language: %v", e)
+		}
+	}
+	if l, ok := langs.Get("sql"); !ok || l.Label() == "Not SQL" {
+		t.Fatal("built-in sql replaced")
+	}
+}

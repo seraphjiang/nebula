@@ -185,3 +185,38 @@ func TestClientDoesNotFollowRedirects(t *testing.T) {
 		t.Fatalf("status %d", resp.StatusCode)
 	}
 }
+
+func TestEmbeddedIPv4Forms(t *testing.T) {
+	p := Policy{BlockPrivate: true, Allowed: []netip.Prefix{netip.MustParsePrefix("::/0"), netip.MustParsePrefix("0.0.0.0/0")}}
+	for _, s := range []string{
+		"64:ff9b::a9fe:a9fe", "2002:a9fe:a9fe::1", "::a9fe:a9fe", "::ffff:169.254.169.254",
+		"2001:0:a9fe:a9fe::1",      // Teredo server is metadata
+		"2001:0:1:2:0:0:5601:5601", // Teredo client obfuscated: ^0x5601 = a9fe
+	} {
+		if err := Check(netip.MustParseAddr(s), p, nil, false); err == nil {
+			t.Errorf("%s reaches metadata and must be blocked even when allowed", s)
+		}
+	}
+	// private IPv4 embedded in NAT64 follows the private policy
+	d := Policy{BlockPrivate: true}
+	if err := Check(netip.MustParseAddr("64:ff9b::a00:1"), d, nil, false); err == nil {
+		t.Error("NAT64 embedded 10.0.0.1 must be blocked")
+	}
+	if err := Check(netip.MustParseAddr("64:ff9b::808:808"), d, nil, false); err != nil {
+		t.Errorf("NAT64 embedded public address must pass: %v", err)
+	}
+}
+
+func TestExtraBlockedRanges(t *testing.T) {
+	p := Policy{ExtraBlocked: []netip.Prefix{netip.MustParsePrefix("203.0.113.0/24")}, Allowed: []netip.Prefix{netip.MustParsePrefix("203.0.113.0/24")}}
+	if err := Check(netip.MustParseAddr("203.0.113.5"), p, nil, false); err == nil {
+		t.Error("operator extra blocked range must win over allowed")
+	}
+	if err := Check(netip.MustParseAddr("100.96.0.1"), DefaultPolicy(), nil, false); err == nil {
+		// 100.96/16 is shared space: blocked only as private, and allowed once the operator allows it
+		t.Log("blocked as private by default")
+	}
+	if err := Check(netip.MustParseAddr("100.96.0.1"), Policy{}, nil, false); err != nil {
+		t.Errorf("100.96/16 is not metadata: %v", err)
+	}
+}

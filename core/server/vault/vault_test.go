@@ -787,3 +787,37 @@ func TestRowCopiedToAnotherNameOrTenantFails(t *testing.T) {
 		}
 	}
 }
+
+// A cached data key must stay valid for a reader while writers clear the cache (run with -race).
+func TestDEKCacheConcurrentClear(t *testing.T) {
+	c := newDEKCache(time.Minute, 8)
+	key := bytes.Repeat([]byte{7}, 32)
+	c.put("k", key)
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			for j := 0; j < 500; j++ {
+				if k, ok := c.get("k"); ok {
+					if !bytes.Equal(k, key) {
+						t.Error("reader saw a zeroed or altered key")
+						return
+					}
+					for x := 0; x < 32; x++ {
+						_ = k[x]
+					}
+					clear(k)
+				}
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			for j := 0; j < 500; j++ {
+				c.clear()
+				c.put("k", key)
+			}
+		}()
+	}
+	wg.Wait()
+}

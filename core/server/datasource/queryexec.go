@@ -61,7 +61,12 @@ func (a execAdapter) Run(ctx context.Context, id string, n query.Native) (*query
 
 // Router returns the language router bound to this service.
 func (s *Service) Router() *query.Router {
-	s.routerOnce.Do(func() { s.router = query.NewRouter(execAdapter{s}) })
+	s.routerOnce.Do(func() {
+		s.router = query.NewRouter(execAdapter{s})
+		if s.cfg.Languages != nil {
+			s.router.Langs = s.cfg.Languages
+		}
+	})
 	return s.router
 }
 
