@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,6 +17,7 @@ import (
 
 	"nebula.dev/nebula/core/server/connector"
 	"nebula.dev/nebula/core/server/connector/clickhouse"
+	"nebula.dev/nebula/core/server/connector/netguard"
 	"nebula.dev/nebula/core/server/connector/opensearch"
 	"nebula.dev/nebula/core/server/connector/prometheus"
 )
@@ -27,11 +29,21 @@ func env(k, def string) string {
 	return def
 }
 
+// allowDevStack is what an operator does with connectors.allowed_address_ranges: allow exactly the dev stack's
+// address, and nothing wider. The datasources themselves carry no network allowance.
+func allowDevStack(t *testing.T) {
+	t.Helper()
+	old := netguard.Platform()
+	t.Cleanup(func() { netguard.SetPlatform(old) })
+	netguard.SetPlatform(netguard.Policy{BlockPrivate: true, Allowed: []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}})
+}
+
 func setup(t *testing.T) {
 	t.Helper()
 	if os.Getenv("NEBULA_DEVDATA") != "1" {
 		t.Skip("set NEBULA_DEVDATA=1 and run `npm run devdata:up` to run the dev data stack integration tests")
 	}
+	allowDevStack(t)
 	p := os.Getenv("NEBULA_DEVDATA_ENV")
 	if p == "" {
 		h, _ := os.UserHomeDir()
@@ -50,9 +62,6 @@ func setup(t *testing.T) {
 
 func inst(t *testing.T, cfg map[string]any, secrets map[string]string) connector.Instance {
 	t.Helper()
-	if _, ok := cfg["allowLoopback"]; !ok { // clickhouse has its own switch; the others take an explicit dev range
-		cfg["allowedAddressRanges"] = []string{"127.0.0.1/32"}
-	}
 	b, err := json.Marshal(cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -67,7 +76,7 @@ func promInst(t *testing.T) connector.Instance {
 	return inst(t, map[string]any{"baseUrl": "http://127.0.0.1:" + env("NEBULA_DEV_PROM_PORT", "19090")}, nil)
 }
 func chInst(t *testing.T, password string) connector.Instance {
-	return inst(t, map[string]any{"url": "http://127.0.0.1:" + env("NEBULA_DEV_CH_HTTP_PORT", "18123"), "database": "otel", "username": "nebula", "allowLoopback": true},
+	return inst(t, map[string]any{"url": "http://127.0.0.1:" + env("NEBULA_DEV_CH_HTTP_PORT", "18123"), "database": "otel", "username": "nebula"},
 		map[string]string{"password": password})
 }
 
@@ -173,11 +182,13 @@ func TestOpenSearch(t *testing.T) {
 			t.Fatal("expected an error")
 		}
 	})
-	t.Run("loopback without the dev allowlist is blocked by the SSRF guard", func(t *testing.T) {
+	t.Run("loopback without the operator allowance is blocked, and the datasource cannot allow it itself", func(t *testing.T) {
+		netguard.SetPlatform(netguard.DefaultPolicy())
+		defer allowDevStack(t)
 		in := osInst(t)
-		in.Config = json.RawMessage(strings.Replace(string(in.Config), `"allowedAddressRanges":["127.0.0.1/32"]`, `"allowedAddressRanges":[]`, 1))
+		in.Config = json.RawMessage(strings.Replace(string(in.Config), `}`, `,"allowedAddressRanges":["127.0.0.1/32"]}`, 1))
 		if err := c.Test(ctx(t), in); err == nil {
-			t.Fatal("loopback must need an explicit allowlist")
+			t.Fatal("loopback must need the operator's connectors.allowed_address_ranges")
 		}
 	})
 }

@@ -36,15 +36,21 @@ and the data is synthetic, but any local process, or a web page issuing simple r
 Never publish these ports, never put real data in them.
 
 ## Registering them in Nebula (SSRF guard)
-Nebula's connectors refuse loopback addresses by default. Register the dev sources with an explicit, narrow allowlist
-and never with a blanket loopback allow:
-- OpenSearch: `{"baseUrl":"http://127.0.0.1:19200","allowedAddressRanges":["127.0.0.1/32"]}` (type `opensearch`)
-- Prometheus: `{"baseUrl":"http://127.0.0.1:19090","allowedAddressRanges":["127.0.0.1/32"]}` (type `prometheus`)
-- ClickHouse: `{"url":"http://127.0.0.1:18123","database":"otel","username":"nebula","allowLoopback":true}` plus secret
-  `password` from the env file (type `clickhouse`)
+Connectors refuse loopback addresses by default, and what a connector may reach is decided by the **operator**, never by
+a datasource: a datasource's `allowedAddressRanges` can only narrow, and the old `allowLoopback` flag is ignored. To use
+the dev stack, allow exactly its address in the platform configuration (not in the datasources):
+```
+NEBULA_CONNECTORS_ALLOWED_RANGES=127.0.0.1/32      # or connectors.allowed_address_ranges: ["127.0.0.1/32"]
+```
+`nebula serve --dev` also turns `connectors.block_private_ranges` off by default; cloud metadata and link-local addresses
+can never be allowed. Then create the datasources with plain config:
+- OpenSearch: `{"baseUrl":"http://127.0.0.1:19200"}` (type `opensearch`)
+- Prometheus: `{"baseUrl":"http://127.0.0.1:19090"}` (type `prometheus`)
+- ClickHouse: `{"url":"http://127.0.0.1:18123","database":"otel","username":"nebula"}` plus secret `password` from the env
+  file (type `clickhouse`)
 
-Do this per dev datasource, in a development tenant. The tests assert that without the allowlist the guard blocks the
-connection.
+Do this in a development tenant. The tests set the same allowance for themselves and assert that without it, and with a
+datasource that lists the range on its own, the guard blocks the connection.
 
 ## Demo data
 `cmd/nebula-devdata` generates a deterministic data set (seed 42) for the last 24 hours: five services (`frontend`,

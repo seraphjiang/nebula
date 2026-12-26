@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"sync"
 	"testing"
@@ -15,6 +16,7 @@ import (
 
 	"nebula.dev/nebula/core/server/connector"
 	"nebula.dev/nebula/core/server/connector/internal/cx"
+	"nebula.dev/nebula/core/server/connector/netguard"
 )
 
 // Fixtures copied from real OpenSearch 2.x responses.
@@ -560,9 +562,26 @@ func TestSSRF(t *testing.T) {
 	if err := prod.Test(context.Background(), in); !errors.Is(err, cx.ErrBlocked) {
 		t.Fatalf("loopback blocked by default: %v", err)
 	}
+	// A datasource listing the range does not open it: only the operator can.
 	in.Config = json.RawMessage(`{"baseUrl":"` + srv.URL + `","allowedAddressRanges":["127.0.0.1"]}`)
+	if err := prod.Test(context.Background(), in); !errors.Is(err, cx.ErrBlocked) {
+		t.Fatalf("a datasource must not open loopback for itself: %v", err)
+	}
+	old := netguard.Platform()
+	t.Cleanup(func() { netguard.SetPlatform(old) })
+	netguard.SetPlatform(netguard.Policy{BlockPrivate: true, Allowed: []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}})
 	if err := prod.Test(context.Background(), in); err != nil {
-		t.Fatalf("explicit opt-in: %v", err)
+		t.Fatalf("operator allowance: %v", err)
+	}
+	// ... and the datasource list narrows what the operator opened
+	in.Config = json.RawMessage(`{"baseUrl":"` + srv.URL + `","allowedAddressRanges":["203.0.113.0/24"]}`)
+	if err := prod.Test(context.Background(), in); !errors.Is(err, cx.ErrBlocked) {
+		t.Fatalf("narrowing: %v", err)
+	}
+	// TLS verification cannot be turned off by the datasource
+	in.Config = json.RawMessage(`{"baseUrl":"` + srv.URL + `","tlsInsecureSkipVerify":true}`)
+	if err := prod.Test(context.Background(), in); err == nil || !strings.Contains(err.Error(), "allow_insecure_tls") {
+		t.Fatalf("insecure TLS: %v", err)
 	}
 	meta := connector.Instance{Config: json.RawMessage(`{"baseUrl":"http://169.254.169.254","allowedAddressRanges":["169.254.0.0/16"],"timeoutSeconds":2}`)}
 	if err := New(Options{AllowLoopback: true}).Test(context.Background(), meta); !errors.Is(err, cx.ErrBlocked) {

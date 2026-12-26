@@ -24,6 +24,10 @@ type Connector struct{}
 func (*Connector) Type() string  { return "datadog" }
 func (*Connector) Title() string { return "Datadog" }
 
+// Capabilities describes the type to GET /v1/datasource-types. It accepts native queries only (no shared language).
+func (*Connector) Capabilities() []string   { return []string{"logs", "metrics", "traces"} }
+func (*Connector) QueryLanguages() []string { return nil }
+
 func (*Connector) ConfigSchema() json.RawMessage {
 	return json.RawMessage(`{
  "$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","additionalProperties":false,

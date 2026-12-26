@@ -15,70 +15,34 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"nebula.dev/nebula/core/server/connector/netguard"
 )
 
-// NetPolicy is the SSRF policy applied at dial time, to the IP actually being connected to
-// (so DNS rebinding and hostnames resolving to internal addresses are covered).
-//
-// Always blocked: the cloud metadata addresses 169.254.169.254 and fd00:ec2::254.
-// Blocked by default: loopback, link-local, unspecified (0.0.0.0/8, ::) and multicast.
-// Private RFC 1918 ranges are allowed, since on-prem datasources live there.
-// AllowedRanges re-opens specific blocked ranges (explicit operator opt-in).
-// AllowLoopback is a test option and opens 127.0.0.0/8 and ::1 only.
+// NetPolicy is the per datasource part of the SSRF policy. What may be reached at all is decided by the operator
+// (netguard.Platform, from platform configuration); a datasource can only narrow it with allowedAddressRanges.
+// The check runs at dial time on the IP actually being connected to, so DNS rebinding and hostnames that resolve to
+// internal addresses are covered. Cloud metadata addresses are never allowed.
 type NetPolicy struct {
-	AllowedRanges []netip.Prefix
+	// Narrow limits the datasource to these ranges (config.allowedAddressRanges). Empty: no extra restriction.
+	Narrow []netip.Prefix
+	// AllowLoopback is a unit test switch (httptest servers) and is never set from configuration.
 	AllowLoopback bool
 }
 
-var metadataAddrs = []netip.Addr{netip.MustParseAddr("169.254.169.254"), netip.MustParseAddr("fd00:ec2::254")}
-
-var blockedPrefixes = []netip.Prefix{netip.MustParsePrefix("0.0.0.0/8")}
-
 // ParseRanges parses CIDRs (or bare IPs) from config.
 func ParseRanges(in []string) ([]netip.Prefix, error) {
-	var out []netip.Prefix
-	for _, s := range in {
-		if p, err := netip.ParsePrefix(s); err == nil {
-			out = append(out, p.Masked())
-			continue
-		}
-		a, err := netip.ParseAddr(s)
-		if err != nil {
-			return nil, Errf(KindBadRequest, "allowedAddressRanges: %q is not a CIDR or IP", s)
-		}
-		out = append(out, netip.PrefixFrom(a, a.BitLen()))
+	out, err := netguard.ParseRanges(in)
+	if err != nil {
+		return nil, Errf(KindBadRequest, "allowedAddressRanges: %v", err)
 	}
 	return out, nil
 }
 
 // Check reports whether connecting to ip is allowed.
 func (p NetPolicy) Check(ip netip.Addr) error {
-	ip = ip.Unmap()
-	for _, m := range metadataAddrs {
-		if ip == m {
-			return Errf(KindBlocked, "destination %s is a cloud metadata address and is never allowed", ip)
-		}
-	}
-	for _, r := range p.AllowedRanges {
-		if r.Contains(ip) {
-			return nil
-		}
-	}
-	if ip.IsLoopback() {
-		if p.AllowLoopback {
-			return nil
-		}
-		return Errf(KindBlocked, "destination %s is loopback; add it to allowedAddressRanges to opt in", ip)
-	}
-	blocked := ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsInterfaceLocalMulticast() ||
-		ip.IsMulticast() || ip.IsUnspecified()
-	for _, b := range blockedPrefixes {
-		if b.Contains(ip) {
-			blocked = true
-		}
-	}
-	if blocked {
-		return Errf(KindBlocked, "destination %s is in a blocked address range; add it to allowedAddressRanges to opt in", ip)
+	if err := netguard.Check(ip, netguard.Platform(), p.Narrow, p.AllowLoopback); err != nil {
+		return Errf(KindBlocked, "%v", err)
 	}
 	return nil
 }
@@ -94,6 +58,9 @@ type TLSOptions struct {
 
 // NewClient builds a one-shot client: no proxy from the environment, no redirects, dial-time SSRF check.
 func NewClient(p NetPolicy, t TLSOptions) (*http.Client, error) {
+	if t.InsecureSkip && !netguard.Platform().AllowInsecureTLS {
+		return nil, Errf(KindBadRequest, "tlsInsecureSkipVerify is disabled by the operator (connectors.allow_insecure_tls); install the CA in tlsCaPem instead")
+	}
 	cfg := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: t.ServerName, InsecureSkipVerify: t.InsecureSkip} //nolint:gosec // explicit operator opt-in
 	if t.CAPEM != "" {
 		pool := x509.NewCertPool()

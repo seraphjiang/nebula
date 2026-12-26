@@ -160,9 +160,9 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 
 ## M8 Data experience: datasources, query languages, Explorer/Trace/Metric (user request 2026-12-26)
 - [x] M8.1 Local dev data stack (docker, loopback only, containers named `nebula-dev-*`): OpenSearch, Prometheus, ClickHouse (+ OTel-style demo data generator for logs, traces, metrics), one-command up/down/seed, no secrets in git, docs/DEVDATA.md
-- [ ] M8.2 Credential encryption at rest: master key (KEK) from config/file/env, per-secret data keys (envelope), key id + rotation + re-encrypt command, tests, docs; no plaintext in DB, logs, API
-- [ ] M8.3 Core datasource-type interface: a datasource type is an extension (manifest contributes `datasourceType` with config schema, credential schema, test-connection, query languages); core routes queries to the type; connectors behave as built-in reference types
-- [ ] M8.4 Query-language layer in core: language registry (PPL, PromQL, SQL), parse/validate/autocomplete hooks, result frames contract (table, timeseries, trace), PPL against OpenSearch, PromQL against Prometheus, SQL against ClickHouse
+- [x] M8.2 Credential encryption at rest: master key (KEK) from config/file/env, per-secret data keys (envelope), key id + rotation + re-encrypt command, tests, docs; no plaintext in DB, logs, API
+- [~] M8.3 Core datasource-type interface: a datasource type is an extension (manifest contributes `datasourceType` with config schema, credential schema, test-connection, query languages); core routes queries to the type; connectors behave as built-in reference types
+- [x] M8.4 Query-language layer in core: language registry (PPL, PromQL, SQL), parse/validate/autocomplete hooks, result frames contract (table, timeseries, trace), PPL against OpenSearch, PromQL against Prometheus, SQL against ClickHouse
 - [ ] M8.5 Datasource management UI: add/test/edit/delete datasources per type with credential form, multiple datasources per type, default selection
 - [ ] M8.6 Explorer extension (logs/search with PPL and SQL, field sidebar, histogram, table)
 - [ ] M8.7 Metrics extension (PromQL editor, instant/range, charts, multiple series, step/range controls)
@@ -173,13 +173,13 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 - [ ] M8.12 CI: integration tests against the dev stack (service containers), publish results
 
 ## M2f Layout: collapsible nav and split panes (user request 2026-12-26)
-- [ ] M2f.1 Navigation bar hide/expand (icon-only rail or fully hidden), keyboard shortcut, state persisted per user, registered as commands (`layout.nav.toggle`)
-- [ ] M2f.2 Main page left/right split: resizable divider (mouse, touch, keyboard), min/max sizes, double-click reset, each pane hide/expand, sizes persisted per user and per view, commands (`layout.pane.toggle|resize`), ARIA separator semantics
-- [ ] M2f.3 @nebula/ui `SplitPane` component usable by extensions (Explorer: query left, results right; Trace: list and detail), theme tokens only, responsive collapse on narrow screens
-- [ ] M2f.4 Tests: e2e drag/keyboard resize, persistence, automation via commands, a11y; start after M2e merges (same shell files)
+- [x] M2f.1 Navigation bar hide/expand (icon-only rail or fully hidden), keyboard shortcut, state persisted per user, registered as commands (`layout.nav.toggle`)
+- [x] M2f.2 Main page left/right split: resizable divider (mouse, touch, keyboard), min/max sizes, double-click reset, each pane hide/expand, sizes persisted per user and per view, commands (`layout.pane.toggle|resize`), ARIA separator semantics
+- [x] M2f.3 @nebula/ui `SplitPane` component usable by extensions (Explorer: query left, results right; Trace: list and detail), theme tokens only, responsive collapse on narrow screens
+- [x] M2f.4 Tests: e2e drag/keyboard resize, persistence, automation via commands, a11y; start after M2e merges (same shell files)
 
 ## M2g Agent sidebar and agent extension points (user request 2026-12-26)
-- [ ] M2g.1 Right sidebar is the agent sidebar: open/close, resize, maximize/restore (commands `agent.panel.open|close|maximize|restore`), state persisted, builds on M2f panes and the existing agent panel (M2b)
+- [x] M2g.1 Right sidebar is the agent sidebar: open/close, resize, maximize/restore (commands `agent.panel.open|close|maximize|restore`), state persisted, builds on M2f panes and the existing agent panel (M2b)
 - [ ] M2g.2 Core agent experience in core: conversation, streaming, tool-call and approval cards, history, context chips (current page via `page.describe()`, selected datasource), cost/usage display, stop/retry
 - [ ] M2g.3 Extension interfaces (public, versioned, in @nebula/sdk): `agent.registerTool`, `registerContextProvider`, `registerRenderer` (result/frame renderers e.g. chart, trace), `registerAction`/slash commands, `registerSidePanelView`; manifest `contributes.agent.*`; sandboxed in shadow roots, scope-checked, audited
 - [ ] M2g.4 Reference use: Explorer/Metrics/Trace extensions contribute tools and renderers (query tool per language, chart renderer); sample extension shows each extension point
@@ -205,3 +205,7 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 - [ ] G13 (P2) Entity catalog and application view
 - [ ] G14 (P2) Notebooks, CSV and scheduled report export
 - [ ] G15 (P2) API stability tiers, extension packs, CI running previous SDK major's samples
+
+## X13 Review follow-ups (from the reviewer, triaged 2026-12-26)
+- [ ] X13.1 R2-03 command ids lowercase-only, R2-04 document `X-Nebula-Source` as a client label (docs/AUTOMATION.md); do with G6
+- [ ] X13.2 R5-01 declarative `forbidden` words are a hint, not a read-only control: document in docs/INTERFACES.md and ensure read-only is enforced by the connector/credentials

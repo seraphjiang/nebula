@@ -52,6 +52,10 @@ func (c *Connector) ConfigSchema() json.RawMessage  { return c.cfgS.Raw }
 func (c *Connector) SecretsSchema() json.RawMessage { return c.secS.Raw }
 func (c *Connector) QuerySchema() json.RawMessage   { return c.qryS.Raw }
 
+// Capabilities and QueryLanguages describe the type to GET /v1/datasource-types and the query router.
+func (c *Connector) Capabilities() []string   { return []string{"metrics"} }
+func (c *Connector) QueryLanguages() []string { return []string{"promql"} }
+
 type config struct {
 	BaseURL               string   `json:"baseUrl"`
 	AuthType              string   `json:"authType"`
@@ -128,7 +132,7 @@ func (c *Connector) open(in connector.Instance) (*session, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.client, err = cx.NewClient(cx.NetPolicy{AllowedRanges: ranges, AllowLoopback: c.opt.AllowLoopback}, cx.TLSOptions{
+	s.client, err = cx.NewClient(cx.NetPolicy{Narrow: ranges, AllowLoopback: c.opt.AllowLoopback}, cx.TLSOptions{
 		CAPEM: s.cfg.TLSCaPem, ServerName: s.cfg.TLSServerName, InsecureSkip: s.cfg.TLSInsecureSkipVerify,
 		CertPEM: s.sec.TLSClientCert, KeyPEM: s.sec.TLSClientKey,
 	})

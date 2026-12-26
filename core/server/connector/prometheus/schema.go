@@ -15,8 +15,8 @@ const configSchema = `{
     "maxResponseBytes": {"type": "integer", "minimum": 1024, "maximum": 268435456, "default": 33554432},
     "tlsCaPem": {"type": "string", "maxLength": 65536, "description": "PEM CA bundle to trust (public certificate, not secret)."},
     "tlsServerName": {"type": "string", "maxLength": 253},
-    "tlsInsecureSkipVerify": {"type": "boolean", "default": false},
-    "allowedAddressRanges": {"type": "array", "maxItems": 64, "items": {"type": "string", "maxLength": 64}, "description": "CIDRs or IPs the server may connect to even though they are blocked by default (loopback, link-local). Cloud metadata 169.254.169.254 can never be allowed."}
+    "tlsInsecureSkipVerify": {"type": "boolean", "default": false, "description": "Skip TLS verification. Refused unless the operator enabled connectors.allow_insecure_tls; prefer tlsCaPem."},
+    "allowedAddressRanges": {"type": "array", "maxItems": 64, "items": {"type": "string", "maxLength": 64}, "description": "Narrows this datasource to these CIDRs or IPs (it can never widen what the operator allows; the operator opens ranges with connectors.allowed_address_ranges). Cloud metadata addresses are never reachable."}
   },
   "allOf": [
     {"if": {"properties": {"authType": {"const": "basic"}}, "required": ["authType"]}, "then": {"required": ["username"]}}
