@@ -15,7 +15,7 @@ func TestTry(t *testing.T) {
 		t.Skip()
 	}
 	r, err := translate.Default.Translate(context.Background(), translate.TranslateRequest{FromLanguage: os.Getenv("FROM"), ToLanguage: os.Getenv("TO"), Text: q,
-		Hints: translate.Hints{Index: "otel-logs-demo", Table: "otel.otel_logs", DefaultOTel: os.Getenv("OTEL") != "", FieldMap: map[string]string{"host": "host", "service": "service"}}})
+		Hints: translate.Hints{Index: "otel-logs-demo", Table: "otel.otel_logs", DefaultOTel: os.Getenv("OTEL") != "", FieldMap: map[string]string{"service": "ServiceName", "level": "SeverityText"}, TableMap: map[string]string{"logs": "otel.otel_logs"}}})
 	fmt.Println("ERR", err)
 	fmt.Println(r.Text)
 	for _, w := range r.Warnings {
