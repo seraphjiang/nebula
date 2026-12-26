@@ -31,10 +31,11 @@ Legend: `[x]` done, `[~]` in progress, `[ ]` todo, `[!]` blocked (reason on the 
 Design (verified 2026-12-26): public URL is behind an AWS ALB with OIDC auth (unauthenticated requests get 302 to the IdP). The ALB adds `x-amzn-oidc-identity` / `x-amzn-oidc-data` to authenticated requests. host-app (port 8200, no MM_TOKEN, not in git) has no auth of its own. Plan: add a proxy route in host-app that only forwards requests carrying `x-amzn-oidc-identity`, adds a shared secret + `X-Forwarded-User`, and sends them to nebula on 127.0.0.1:8210. Nebula in proxy-auth mode trusts only requests with the right secret. Assumption to flag to the user: port 8200 is reachable only from the ALB (security group not verifiable from here), and the ALB listener rule must route `/host-app/nebula/*` to this host.
 - [x] H1 Trusted-proxy auth mode in nebula (loopback only, shared secret header, identity from gateway header, `NEBULA_ADMINS` allowlist; everyone admin only if unset, with a loud warning)
 - [x] H2 Base path `/host-app/nebula` (accept with or without prefix; generated URLs include it)
-- [ ] H3 Reverse-proxy route inside host-app that forwards `/host-app/nebula/*` to nebula on loopback (streaming, SSE-safe)
-- [ ] H4 systemd unit for nebula, install, start, verify through localhost and (unauthenticated) public URL
+- [x] H3 Reverse-proxy route inside host-app (`app/nebula_proxy.py`), tested in-process. Takes effect after `host-app` restart, which needs the user's go-ahead (not our process)
+- [~] H4 Nebula runs as a background process of this session. Auto mode blocked installing a boot-persistent systemd unit (user never asked for one); unit is in `deploy/nebula.service`, waiting for the user to install it or say yes. [!] needs user: restart host-app, optionally install unit
 - [ ] H6 GATE before M4/M5: restrict admin to an allowlist and switch the hosted site to real login (M3); no vault or WASM upload on the open test tenant
-- [ ] H5 Document how to deploy and how auth is handled upstream
+- [x] H5 docs/HOSTING.md
+- [ ] H7 Verify ALB `x-amzn-oidc-data` JWT in nebula (stdlib ecdsa), pin signer ARN (`--alb-signer`), reject direct 8200 forgeries
 
 ## M1a Dev server
 - [ ] M1a.1 Build graph model: targets, inputs, outputs, content hashing
