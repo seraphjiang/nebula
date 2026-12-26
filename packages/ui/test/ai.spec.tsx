@@ -113,3 +113,11 @@ test("ChatPanel live: appending stream events re-renders", async () => {
   assert.equal(m.q(".nb-msg-agent").textContent, "ab");
   m.unmount();
 });
+
+test("ChatPanel: renderApproval replaces the default approval card", async () => {
+  const m = await mountShadow(<ChatPanel events={[{ type: "approval_request", approvalId: "a1", action: "doIt", diff: { x: 1 } }]} onSend={() => {}}
+    renderApproval={(it) => <div data-testid="custom">custom {it.approvalId} {it.action}</div>} />);
+  assert.match(m.q('[data-testid="custom"]').textContent ?? "", /custom a1 doIt/);
+  assert.equal(m.qa(".nb-approval").length, 0, "default card not rendered");
+  m.unmount();
+});

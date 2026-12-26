@@ -22,7 +22,7 @@ func scratchFrontend(t *testing.T) string {
 		t.Skip("npm install has not been run")
 	}
 	root := t.TempDir()
-	for _, p := range []string{"scripts", "shell", "packages/sdk", "extensions/hello-ext", "tsconfig.ext.json", "package.json"} {
+	for _, p := range []string{"scripts", "shell", "packages/sdk", "packages/ui/src", "extensions/hello-ext", "tsconfig.ext.json", "package.json"} {
 		if err := os.MkdirAll(filepath.Join(root, filepath.Dir(p)), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -61,8 +61,12 @@ func TestShellExecutorRunsRealEsbuildAndTsc(t *testing.T) {
 	if o, err = run("sdk", "esbuild-package"); err != nil || o.Skipped || o.Hash == "" {
 		t.Fatalf("sdk package: %+v %v", o, err)
 	}
-	if o, err = run("ui", "esbuild-package"); err != nil || !o.Skipped {
-		t.Errorf("ui has no source yet and must be reported as skipped: %+v %v", o, err)
+	if o, err = run("ui", "esbuild-package"); err != nil || o.Skipped || o.Hash == "" {
+		t.Errorf("ui has sources (the shell agent panel imports them) and must build: %+v %v", o, err)
+	}
+	// a package without sources is still reported as skipped, not failed
+	if o, err = run("nosuchpkg", "esbuild-package"); err != nil || !o.Skipped {
+		t.Errorf("a package without src must be skipped: %+v %v", o, err)
 	}
 
 	web := filepath.Join(root, "extensions/hello-ext/web")

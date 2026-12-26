@@ -153,10 +153,27 @@ export interface AgentComponentDef<P = unknown> {
   /** Renders a block the agent emitted. Props are validated against propsSchema first. */
   mount(props: MountProps & { props: P }): Disposable | void;
 }
+/**
+ * A browser-side action the agent may propose. It runs in the user's browser with the user's session, only after the
+ * user confirms (unless `safe` is true: read-only, no side effect beyond the UI). Input is validated against `schema`.
+ */
+export interface FrontendActionDef<I = unknown, O = unknown> {
+  /** Unique within the extension; the agent sees it as "<extensionId>.<id>". */
+  id: string;
+  title?: string;
+  description?: string;
+  /** JSON Schema (subset: type, properties, required, enum, minimum, maximum, minLength, maxLength, items). */
+  schema: JsonSchema;
+  /** Declare true only for actions with no side effects. Everything else is confirmed by the user every time. */
+  safe?: boolean;
+  run(input: I, signal: AbortSignal): O | Promise<O>;
+}
 export interface AgentApi {
   /** Publish a semantic snapshot of what the user is looking at. Replaces the previous value for the key. */
   publishContext(key: string, snapshot: unknown): Disposable;
-  registerAction<I, O>(def: AgentActionDef<I, O>): Disposable;
+  /** Same as publishContext; the snapshot is sent to the agent with the next message (kept small, treated as untrusted data). */
+  setContext(key: string, snapshot: unknown): Disposable;
+  registerAction<I, O>(def: FrontendActionDef<I, O> | AgentActionDef<I, O>): Disposable;
   registerComponent<P>(def: AgentComponentDef<P>): Disposable;
   /** Open the agent panel with a prompt, optionally attaching context keys. */
   ask(prompt: string, opts?: { contextKeys?: string[]; autoSend?: boolean }): void;

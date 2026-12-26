@@ -174,3 +174,5 @@ renderNav();
 await route();
 (window as unknown as { __NEBULA_READY__: boolean }).__NEBULA_READY__ = true;
 document.documentElement.dataset.ready = "1";
+// Agent panel + command palette (shell/agent): lazy chunk, failure never blocks the shell.
+import(/* @vite-ignore */ base + "/_shell/agent.js").then((m) => m.install({ base, headers: G.headers, boot, registry, bus, navigate, notify, currentPath })).catch((e) => console.error("[nebula] agent UI failed to load", e));

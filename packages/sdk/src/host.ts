@@ -1,7 +1,7 @@
 // Host side of @nebula/sdk: builds the ExtensionContext that the shell hands to an extension's activate().
 // Extensions never import this file; the shell does. Zero dependencies, no DOM access beyond what is passed in.
 import type {
-  AgentApi, ApiClient, CommandDef, DataApi, Disposable, EventsApi, ExtensionContext, Logger, MountFn, NavItem,
+  AgentActionDef, AgentApi, AgentComponentDef, ApiClient, CommandDef, FrontendActionDef, DataApi, Disposable, EventsApi, ExtensionContext, Logger, MountFn, NavItem,
   PanelDef, RouteDef, StorageApi, UiApi,
 } from "./index";
 
@@ -10,13 +10,30 @@ export interface HostRegistry {
   nav: Map<string, NavItem & { extensionId: string }>;
   commands: Map<string, CommandDef & { extensionId: string }>;
   panels: Map<string, PanelDef & { extensionId: string; mount: MountFn }>;
+  /** Frontend actions the agent may propose, keyed "<extensionId>.<id>". */
+  actions: Map<string, FrontendActionDef & { extensionId: string; key: string }>;
+  /** Generative UI components extensions contribute, keyed "<extensionId>.<name>". */
+  components: Map<string, AgentComponentDef & { extensionId: string; key: string }>;
+  /** View context snapshots, keyed "<extensionId>:<key>". */
+  contexts: Map<string, { extensionId: string; key: string; snapshot: unknown }>;
   /** Called after any registry change so the shell can re-render. */
   onChange(): void;
+  /** Extra subscribers (the agent panel); onChange notifies them too. */
+  listen(fn: () => void): Disposable;
 }
 
-export const newRegistry = (onChange: () => void = () => {}): HostRegistry => ({
-  routes: new Map(), nav: new Map(), commands: new Map(), panels: new Map(), onChange,
-});
+export const newRegistry = (onChange: () => void = () => {}): HostRegistry => {
+  const subs = new Set<() => void>();
+  return {
+    routes: new Map(), nav: new Map(), commands: new Map(), panels: new Map(),
+    actions: new Map(), components: new Map(), contexts: new Map(),
+    onChange() {
+      onChange();
+      for (const f of [...subs]) { try { f(); } catch (e) { console.error("[nebula] registry listener failed", e); } }
+    },
+    listen(fn) { subs.add(fn); return { dispose: () => void subs.delete(fn) }; },
+  };
+};
 
 export interface Bus {
   emit(topic: string, payload?: unknown): void;
@@ -129,15 +146,30 @@ export function createHostContext(d: HostDeps): HostContext {
   const notYet = (what: string) => () => Promise.reject(new Error(`${what} is not available yet`));
   const data: DataApi = { listDatasources: notYet("ctx.data.listDatasources"), query: notYet("ctx.data.query") };
   const storage: StorageApi = { get: notYet("ctx.storage") as never, set: notYet("ctx.storage"), delete: notYet("ctx.storage") };
-  const contexts = new Map<string, unknown>();
+  const setContext: AgentApi["setContext"] = (key, snap) => {
+    const k = id + ":" + key;
+    const v = { extensionId: id, key, snapshot: snap };
+    reg.contexts.set(k, v);
+    reg.onChange();
+    return track({ dispose() { if (reg.contexts.get(k) === v) { reg.contexts.delete(k); reg.onChange(); } } });
+  };
   const agent: AgentApi = {
-    publishContext(key, snap) {
-      contexts.set(id + ":" + key, snap);
-      return track({ dispose: () => void contexts.delete(id + ":" + key) });
+    publishContext: setContext,
+    setContext,
+    registerAction(def: FrontendActionDef | AgentActionDef) {
+      // The older AgentActionDef shape maps onto the new one; it is never "safe" (always confirmed).
+      const fa: FrontendActionDef = "id" in def ? def : {
+        id: def.name, title: def.name, description: def.description, schema: def.inputSchema, run: (i, s) => def.handler(i, s),
+      };
+      if (!/^[A-Za-z0-9_-]{1,64}$/.test(fa.id)) throw new Error(`agent.registerAction: invalid id ${JSON.stringify(fa.id)}`);
+      const key = id + "." + fa.id;
+      return put(reg.actions, key, { ...fa, safe: "id" in def && def.safe === true, extensionId: id, key });
     },
-    registerAction: () => track({ dispose() {} }),
-    registerComponent: () => track({ dispose() {} }),
-    ask: (prompt) => d.bus.emit("core.agent.ask", { from: id, prompt }),
+    registerComponent(def) {
+      const key = id + "." + def.name;
+      return put(reg.components, key, { ...(def as AgentComponentDef), extensionId: id, key });
+    },
+    ask: (prompt, opts) => d.bus.emit("core.agent.ask", { from: id, prompt, ...opts }),
   };
 
   const ctx: ExtensionContext = {

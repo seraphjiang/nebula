@@ -25,6 +25,9 @@ export async function buildShell(rootDir = root) {
   mkdirSync(out, { recursive: true });
   // @nebula/sdk is supplied through the import map: one instance for the shell and every extension.
   await build({ ...common, entryPoints: { app: join(rootDir, "shell/app.ts") }, outdir: out, external: ["@nebula/sdk", "@ext/*"], supported: { "top-level-await": true }, sourcemap: false });
+  // The agent panel (Preact + @nebula/ui) is a separate, lazily imported chunk so the core shell stays tiny.
+  await build({ ...common, entryPoints: { agent: join(rootDir, "shell/agent/index.tsx") }, outdir: out, external: ["@nebula/sdk"],
+    jsx: "automatic", jsxImportSource: "preact", loader: { ".css": "text" }, alias: { "@nebula/ui": join(rootDir, "packages/ui/src/index.ts") } });
   await build({ ...common, entryPoints: { sdk: join(rootDir, "packages/sdk/src/index.ts") }, outdir: out });
   for (const f of ["boot.js", "shell.css", "index.html"]) copyFileSync(join(rootDir, "shell", f), join(out, f));
   // Go embeds this copy (go:embed cannot reach outside the package directory).
@@ -40,7 +43,8 @@ export async function buildPackage(name, rootDir = root) {
   if (!existsSync(entry)) throw new Error(`packages/${name}/src/index.ts does not exist`);
   const out = join(rootDir, "dist", name);
   rmSync(out, { recursive: true, force: true });
-  await build({ ...common, entryPoints: { index: entry }, outdir: out, external: ["@nebula/sdk"] });
+  await build({ ...common, entryPoints: { index: entry }, outdir: out, external: ["@nebula/sdk", "preact", "preact/*"],
+    jsx: "automatic", jsxImportSource: "preact", loader: { ".css": "text" } });
   return sizes(out);
 }
 

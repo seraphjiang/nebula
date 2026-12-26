@@ -21,6 +21,18 @@ type toolRef struct {
 	server        string
 	needsApproval bool
 	supportsDry   bool
+	builtin       bool // handled inside the gateway (render_ui)
+}
+
+// renderUIDef is the one built-in tool: it asks the user's browser to render a generative UI block or to propose
+// a frontend action. The browser decides what is allowed (catalog and allowlist); nothing here runs code.
+var renderUIDef = ToolDef{
+	Name: "render_ui",
+	Description: "Show a UI block in the user's chat panel. component is a catalog name (for example table, stat, callout, " +
+		"link_list, json) or \"frontend_action\" to propose a browser action; for frontend_action props is {actionId, input, reason}. " +
+		"The user confirms frontend actions. Unknown components are shown as JSON.",
+	InputSchema: map[string]any{"type": "object", "required": []string{"component"}, "properties": map[string]any{
+		"component": map[string]any{"type": "string"}, "props": map[string]any{}}},
 }
 
 type toolSet struct {
@@ -49,6 +61,7 @@ func (s *Service) buildToolSet(ctx context.Context, p tenant.Principal) *toolSet
 		ts.by[r.def.Name] = r
 		ts.defs = append(ts.defs, r.def)
 	}
+	add(&toolRef{def: renderUIDef, builtin: true})
 	if s.host != nil {
 		for _, t := range s.host.ListTools(p) {
 			add(&toolRef{def: ToolDef{Name: t.Name, Description: t.Description, InputSchema: t.InputSchema}, internal: true,
