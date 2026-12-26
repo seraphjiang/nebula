@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Switch is the stable front door of the dev server. It forwards to the current server instance, so a restart is
@@ -18,20 +19,42 @@ import (
 type Switch struct {
 	mu   sync.RWMutex
 	port int
-	rp   *httputil.ReverseProxy
+	up   *upstream
 	hub  *Hub
+}
+
+// upstream is one server instance behind the proxy, with a count of requests still being served by it.
+type upstream struct {
+	rp *httputil.ReverseProxy
+	wg sync.WaitGroup
+}
+
+// drain waits for requests in flight to this instance, but not longer than max: long-lived streams must not hold
+// a restart hostage (their clients reconnect to the new instance).
+func (u *upstream) drain(max time.Duration) {
+	if u == nil {
+		return
+	}
+	done := make(chan struct{})
+	go func() { u.wg.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(max):
+	}
 }
 
 func NewSwitch(hub *Hub) *Switch { return &Switch{hub: hub} }
 
-// Set points the proxy at a new server port. Port 0 means none.
-func (s *Switch) Set(port int) {
+// Set points the proxy at a new server port (0 means none) and returns a function that waits for the requests still
+// running against the previous instance. Stop the old instance only after calling it, or in-flight requests are cut.
+func (s *Switch) Set(port int) (drainOld func(max time.Duration)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	old := s.up
 	s.port = port
 	if port == 0 {
-		s.rp = nil
-		return
+		s.up = nil
+		return old.drain
 	}
 	u := &url.URL{Scheme: "http", Host: fmt.Sprintf("127.0.0.1:%d", port)}
 	rp := httputil.NewSingleHostReverseProxy(u)
@@ -39,7 +62,8 @@ func (s *Switch) Set(port int) {
 	rp.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
 		s.page(w, http.StatusBadGateway, "The dev server is restarting")
 	}
-	s.rp = rp
+	s.up = &upstream{rp: rp}
+	return old.drain
 }
 
 func (s *Switch) Port() int { s.mu.RLock(); defer s.mu.RUnlock(); return s.port }
@@ -68,13 +92,17 @@ func (s *Switch) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.mu.RLock()
-	rp := s.rp
+	up := s.up
+	if up != nil {
+		up.wg.Add(1) // counted under the read lock, so Set cannot swap and drain between choosing and counting
+	}
 	s.mu.RUnlock()
-	if rp == nil {
+	if up == nil {
 		s.page(w, http.StatusServiceUnavailable, "Nebula is building")
 		return
 	}
-	rp.ServeHTTP(w, r)
+	defer up.wg.Done()
+	up.rp.ServeHTTP(w, r)
 }
 
 func (s *Switch) events(w http.ResponseWriter, r *http.Request) {

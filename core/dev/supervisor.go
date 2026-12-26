@@ -266,8 +266,9 @@ func (s *Supervisor) restartServer(ctx context.Context, t *graph.Target) {
 	}
 	old := s.child
 	s.child, s.runningHash = child, out.Hash
-	s.sw.Set(port)
+	drain := s.sw.Set(port)
 	if old != nil {
+		drain(5 * time.Second) // let requests already sent to the old instance finish
 		_ = old.Stop()
 	}
 	s.cfg.Hub.Publish(Event{Type: "server-restarted", Message: fmt.Sprintf("now on port %d", port)})
@@ -277,7 +278,7 @@ func (s *Supervisor) restartServer(ctx context.Context, t *graph.Target) {
 func (s *Supervisor) Stop() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.sw.Set(0)
+	s.sw.Set(0)(2 * time.Second)
 	if s.child != nil {
 		_ = s.child.Stop()
 		s.child = nil
