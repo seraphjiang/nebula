@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "preact/hooks";
 import { Badge, Button, EmptyState, Icon, Kbd, Skeleton } from "@nebula/ui";
 import type { Api } from "./api";
 import { getCommands } from "../automation/instance";
+import { readRecents } from "../recent";
 
 export interface HomeItem { title: string; route: string; icon?: string }
 interface Ds { id: string; name: string; type: string; default?: boolean }
@@ -60,7 +61,7 @@ export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navi
     return () => ac.abort();
   }, [probeRun]);
 
-  const usedPalette = (() => { try { return (JSON.parse(localStorage.getItem("nebula.recent") ?? "[]") as unknown[]).length > 0; } catch { return false; } })();
+  const usedPalette = (() => { try { return readRecents().length > 0; } catch { return false; } })();
   const steps = [
     { id: "ds", done: (ds?.length ?? 0) > 0, title: "Connect a data source", text: "Point Nebula at OpenSearch, Prometheus or ClickHouse. Credentials are encrypted at rest.", to: "/admin/datasources", cta: "Add data source", admin: true },
     { id: "ext", done: apps.length > 0, title: "Install an app", text: "Explorer, Metrics and Traces are extensions. Approve them under Extensions.", to: "/admin/extensions", cta: "Open extensions", admin: true },

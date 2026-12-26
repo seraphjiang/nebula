@@ -11,6 +11,8 @@ import { componentNames } from "./blocks";
 import { createAgentClient } from "./client";
 import { buildContext } from "./context";
 import { createController } from "./controller";
+import { runPaletteAction, type PaletteConfirm } from "./palette-actions";
+import { readRecents, writeRecents } from "../recent";
 import { listSlash, runSlash } from "./slash";
 import { Dock, type UiState } from "./panel";
 import css from "./agent.css";
@@ -18,6 +20,8 @@ import css from "./agent.css";
 const AGENT_MIN = 320, AGENT_DEFAULT = 380;
 
 export interface InstallDeps {
+  /** The shell-owned confirm dialog (same one destructive scripted commands use). Without it, actions that are not safe are not run from the palette. */
+  confirm?: PaletteConfirm;
   /** The mounted route's (closed) shadow root; only the shell holds it. */
   routeRoot?(): ShadowRoot | null;
   base: string;
@@ -103,9 +107,8 @@ export function install(d: InstallDeps): Disposable & { controller: ReturnType<t
     catch (e) { d.notify({ level: "error", title: "Command failed", body: String((e as Error).message ?? e) }); }
   };
   // ---- palette sources: navigation, shell commands (with input forms from their schemas), extension commands, agent, actions ----
-  const RECENT_KEY = "nebula.recent";
-  const recents = (): string[] => { try { const v = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]"); return Array.isArray(v) ? v.filter((x) => typeof x === "string").slice(0, 8) : []; } catch { return []; } };
-  const remember = (c: Command) => { try { localStorage.setItem(RECENT_KEY, JSON.stringify([c.id, ...recents().filter((x) => x !== c.id)].slice(0, 8))); } catch { /* storage blocked */ } uiSubs.forEach((f) => f()); };
+  const recents = (): string[] => readRecents();
+  const remember = (c: Command) => { writeRecents([c.id, ...recents().filter((x) => x !== c.id)]); uiSubs.forEach((f) => f()); };
   const LABELS: Record<string, [string, string, string?]> = {
     "theme.mode": ["Color mode: light, dark or system", "sun"], "density.set": ["Interface density", "menu"], "theme.set": ["Switch theme", "sparkles"],
     "layout.nav.toggle": ["Toggle navigation", "panel-left", "Ctrl B"], "layout.nav.set": ["Set navigation: expanded, rail or hidden", "panel-left"], "layout.pane.reset": ["Reset a pane to its default size", "panel-left"],
@@ -132,8 +135,8 @@ export function install(d: InstallDeps): Disposable & { controller: ReturnType<t
       const required = Array.isArray(a.schema.required) && a.schema.required.length > 0;
       cmds.push({
         id: "action:" + a.id, label: a.title, hint: a.source, group: "Actions", icon: "sparkles",
-        // Chosen by the user from the palette, so no extra confirmation. Actions that need input go through the agent.
-        run: required ? () => { setUi({ open: true, suggestion: `Run the action ${a.id}` }); } : guard(() => a.run({}, new AbortController().signal)),
+        // Actions that need input go through the agent. The rest run on a click, but only after the shell confirm dialog unless the action is declared safe (R27-02).
+        run: required ? () => { setUi({ open: true, suggestion: `Run the action ${a.id}` }); } : guard(() => runPaletteAction(a, d.confirm, new AbortController().signal)),
       });
     }
     return cmds;

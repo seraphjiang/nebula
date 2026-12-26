@@ -35,8 +35,9 @@ const diag = createDiagnostics({ base, enabled: () => boot.ui?.devtools?.enabled
 const automationOn = () => boot.ui?.automation?.enabled === true;
 const commands = initCommands({ scopes: boot.user.scopes, automation: automationOn, ratePerMinute: 300, autoConfirm: () => boot.ui?.automation?.autoConfirm === true,
   // destructive scripted commands wait for a person (a lazy chunk, so first paint does not pay for it)
-  confirm: (r) => import("./automation/confirm").then((m) => (confirmDialog ??= m.createConfirm({ base, attachShadow }))(r)), onAutomation: () => { if (automationOn()) auto?.flash(); } });
+  confirm: (r) => confirmReq(r), onAutomation: () => { if (automationOn()) auto?.flash(); } });
 let auto: ReturnType<typeof InstallAutomation> | undefined;
+const confirmReq = (r: import("./automation/commands").ConfirmRequest) => import("./automation/confirm").then((m) => (confirmDialog ??= m.createConfirm({ base, attachShadow }))(r));
 let confirmDialog: ((r: import("./automation/commands").ConfirmRequest) => Promise<boolean>) | undefined;
 const act = (id: string, input?: unknown) => { commands.ui(id, input).catch((e) => notify({ level: "error", title: "Could not do that", body: String(e?.message ?? e) })); };
 
@@ -562,4 +563,4 @@ bus.on("core.agent.state", (v) => {
 agentBtn.addEventListener("click", () => act(agentState?.open ? "agent.close" : "agent.open"));
 palette.addEventListener("click", () => act("palette.open"));
 // Agent panel + command palette (shell/agent): lazy chunk, failure never blocks the shell.
-import(/* @vite-ignore */ base + "/_shell/agent.js").then((m) => m.install({ routeRoot: () => mounted?.root ?? null, base, headers: G.headers, boot, registry, bus, navigate, notify, currentPath, commands, navEntries: () => [{ title: "Home", route: "/", icon: "home" }, ...allNav().map((n) => ({ title: n.title, route: n.route, icon: iconOf(n) }))] })).catch((e) => console.error("[nebula] agent UI failed to load", e));
+import(/* @vite-ignore */ base + "/_shell/agent.js").then((m) => m.install({ confirm: confirmReq, routeRoot: () => mounted?.root ?? null, base, headers: G.headers, boot, registry, bus, navigate, notify, currentPath, commands, navEntries: () => [{ title: "Home", route: "/", icon: "home" }, ...allNav().map((n) => ({ title: n.title, route: n.route, icon: iconOf(n) }))] })).catch((e) => console.error("[nebula] agent UI failed to load", e));
