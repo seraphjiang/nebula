@@ -29,16 +29,25 @@ export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navi
   const [ds, setDs] = useState<Ds[] | null>(null);
   const [exts, setExts] = useState<Ext[] | null>(null);
   const [health, setHealth] = useState<Record<string, Health>>({});
+  const [probeRun, setProbeRun] = useState(0); // health probes call the backends (billing, lockouts, audit): only an admin's explicit click starts them (R27-01)
   const [dismissed, setDismissed] = useState(() => { try { return localStorage.getItem("nebula.onboarding.done") === "1"; } catch { return false; } });
 
   useEffect(() => {
     const ac = new AbortController();
     if (!p.api) { setDs([]); return; }
     p.api.get<{ items: Ds[] }>("/v1/datasources", { limit: 50 }, ac.signal).then((r) => {
-      const items = r.items ?? []; setDs(items);
-      if (!p.hasQuery) return;
+      setDs(r.items ?? []);
+    }).catch(() => { if (!ac.signal.aborted) setDs([]); });
+    if (p.isAdmin) p.api.get<{ items: Ext[] }>("/v1/extensions", { limit: 100 }, ac.signal).then((r) => setExts(r.items ?? [])).catch(() => setExts([]));
+    return () => ac.abort();
+  }, []);
+
+  useEffect(() => {
+    if (!probeRun || !p.api || !p.isAdmin || !p.hasQuery || !ds) return;
+    const ac = new AbortController();
+    {
       // Probe at most 6 sources, three at a time; a failed probe is information, not an error.
-      const queue = items.slice(0, 6); const next = async (): Promise<void> => {
+      const queue = ds.slice(0, 6); const next = async (): Promise<void> => {
         const d = queue.shift(); if (!d) return;
         setHealth((h) => ({ ...h, [d.id]: { state: "checking" } }));
         const t0 = performance.now();
@@ -47,10 +56,9 @@ export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navi
         await next();
       };
       void Promise.all([next(), next(), next()]);
-    }).catch(() => { if (!ac.signal.aborted) setDs([]); });
-    if (p.isAdmin) p.api.get<{ items: Ext[] }>("/v1/extensions", { limit: 100 }, ac.signal).then((r) => setExts(r.items ?? [])).catch(() => setExts([]));
+    }
     return () => ac.abort();
-  }, []);
+  }, [probeRun]);
 
   const usedPalette = (() => { try { return (JSON.parse(localStorage.getItem("nebula.recent") ?? "[]") as unknown[]).length > 0; } catch { return false; } })();
   const steps = [
@@ -110,11 +118,11 @@ export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navi
         </section>
 
         <section class="nb-section" aria-labelledby="nbh-ds">
-          <div class="nb-section-head"><h2 class="nb-section-title" id="nbh-ds">Data sources</h2>{p.isAdmin && <a class="nb-section-sub nb-link" href="/admin/datasources" onClick={go("/admin/datasources")}>Manage</a>}</div>
+          <div class="nb-section-head"><h2 class="nb-section-title" id="nbh-ds">Data sources</h2>{p.isAdmin && <span class="nb-section-sub">{ds && ds.length > 0 && p.hasQuery && <button type="button" class="nb-link" data-testid="home-check-connections" onClick={() => setProbeRun((n) => n + 1)}>Check connections</button>} <a class="nb-link" href="/admin/datasources" onClick={go("/admin/datasources")}>Manage</a></span>}</div>
           {ds === null ? <Skeleton lines={3} /> : ds.length === 0
             ? <div class="nbh-empty"><Icon name="layers" size={18} /><div><strong>No data sources yet</strong><span>{p.isAdmin ? "Connect one to start exploring logs, metrics and traces." : "Ask an administrator to connect one."}</span></div>{p.isAdmin && <Button size="sm" onClick={() => p.navigate("/admin/datasources")}>Connect</Button>}</div>
             : <ul class="nbh-list nb-stagger" aria-label="Data sources">{ds.map((d) => {
-              const h = health[d.id] ?? (p.hasQuery ? { state: "checking" } : { state: "unknown" }) as Health;
+              const h = health[d.id] ?? ({ state: "unknown" } as Health);
               const tone = h.state === "ok" ? "success" : h.state === "fail" ? "danger" : "neutral";
               return (<li key={d.id} data-testid={`ds-${d.name}`}><span class="nbh-row"><span class="nb-dot" data-tone={tone} aria-hidden="true" /><span class="nbh-main"><span class="nbh-title">{d.name}{d.default && <Badge>default</Badge>}</span><span class="nbh-sub">{d.type}</span></span>
                 <span class="nbh-meta" data-state={h.state} role="status">{h.state === "ok" ? `Connected · ${h.ms} ms` : h.state === "fail" ? h.message : h.state === "checking" ? "Checking…" : ""}</span></span></li>);

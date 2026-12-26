@@ -268,3 +268,9 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 - [ ] R22-01/R22-02 M2b.4: provider base URL allowlist is port-aware and requires https for non-loopback hosts (with the M2b.4 owner)
 - [ ] R23-01/R23-02 M3.4: tokens of external owners die with deprovisioning; tenant-lowerable `identity.token_max_ttl` (with the M2b.4 owner)
 - [x] X21.6 One Explore experience (user question 2026-12-26: why both `explore` and `explorer`?): `nebula.explorer` is the product; retire the early sample `nebula.explore` from the default nav and from the test site, keep it only as a clearly labelled developer example (not enabled by default) or delete it after moving its sample-extension test coverage; `/explore` redirects to `/explorer`; same check for any other duplicate (dashboards vs a future dashboard product, search)
+- [x] R27-01 X21.3: Home no longer probes datasources on load; an admin's "Check connections" click starts them (interim)
+- [ ] R27-01b Server-side datasource health record: rate-limited background probe (about 5 min, backoff on failure, never for sources whose type is metered unless opted in), `GET /v1/datasources/health`, Home only reads it
+- [ ] R27-02 Palette: destructive extension actions (`safe` not true) show the shell confirm dialog (or are hidden), with a test that a safe:false action does not run before confirmation
+- [ ] R27-03 Palette forms: `format: password`, `writeOnly` and redaction-regex names become masked inputs with data-nebula-redact and autocomplete=new-password, unit test
+- [ ] R27-04 `nebula.recent` key scoped by tenant and user, cleared on sign out
+- [ ] R27-05 MCP client allowlist (core/server/agent/mcpclient.go) follows the R22-01 port rule
