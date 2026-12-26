@@ -648,14 +648,12 @@ func (s *Service) UninstallCascade(ctx context.Context, id string, cascade bool,
 			return err
 		}
 		s.cat.Unassign(p.TenantID, x)
-	}
-	if s.deps != nil {
-		return s.deps.Record(ctx, "extension.uninstall", id, nil, map[string]any{"removed": remove, "cascade": cascade})
-	}
-	for _, x := range remove {
 		for _, f := range s.onUninstall {
 			f(ctx, p.TenantID, x)
 		}
+	}
+	if s.deps != nil {
+		return s.deps.Record(ctx, "extension.uninstall", id, nil, map[string]any{"removed": remove, "cascade": cascade})
 	}
 	return nil
 }
