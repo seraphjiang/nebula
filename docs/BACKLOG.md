@@ -274,3 +274,6 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 - [ ] R27-03 Palette forms: `format: password`, `writeOnly` and redaction-regex names become masked inputs with data-nebula-redact and autocomplete=new-password, unit test
 - [ ] R27-04 `nebula.recent` key scoped by tenant and user, cleared on sign out
 - [ ] R27-05 MCP client allowlist (core/server/agent/mcpclient.go) follows the R22-01 port rule
+- [ ] R28-01 health items: non-admin readers get a stable code and generic text only, never raw connector errors (internal hostnames/IPs)
+- [ ] R28-02 health record signature includes a secret version (or resets on a credentials update) so replacing a credential re-probes at once
+- [ ] R28-03 pivot mark in extensions/_shared/src/links.ts bound to a hash of the exact target path+query and consumed on any arrival
