@@ -100,8 +100,8 @@ func TestImpactTable(t *testing.T) {
 		{"manifest schema", "schema/extension.manifest.schema.json", []string{"contract", "server"}, []string{"server"}, nil},
 		{"sdk source", "packages/sdk/src/index.ts", []string{"contract", "sdk"}, []string{"sdk", "ui", "shell", hello + "types"}, []string{hello + "web", hello + "wasm", "server"}},
 		{"ui source", "packages/ui/src/button.tsx", []string{"ui"}, []string{"ui", "shell", hello + "types"}, []string{"sdk", hello + "web"}},
-		{"shell source", "core/web/shell/main.ts", []string{"shell"}, []string{"shell"}, []string{"ui", "server", hello + "web"}},
-		{"extension web code", "extensions/hello-ext/web/index.js", []string{hello + "types", hello + "web"}, []string{hello + "web"}, []string{"server", "shell", hello + "wasm"}},
+		{"shell source", "shell/app.ts", []string{"shell"}, []string{"shell"}, []string{"ui", "server", hello + "web"}},
+		{"extension web code", "extensions/hello-ext/web/src/index.ts", []string{hello + "types", hello + "web"}, []string{hello + "web"}, []string{"server", "shell", hello + "wasm"}},
 		{"extension server code", "extensions/hello-ext/server/main.go", []string{hello + "wasm"}, []string{hello + "wasm"}, []string{hello + "web", "server"}},
 		{"extension manifest", "extensions/hello-ext/nebula.json", []string{"contract", hello + "manifest"}, []string{hello + "manifest"}, []string{hello + "web", "server"}},
 		{"supervisor code", "core/dev/graph/graph.go", []string{"supervisor"}, []string{"supervisor"}, []string{"server", "shell"}},
@@ -157,6 +157,9 @@ func TestEveryFileInTheRepoIsAccountedFor(t *testing.T) {
 			if skipDirs[d.Name()] && p != root {
 				return filepath.SkipDir
 			}
+			return nil
+		}
+		if skipDirs[d.Name()] { // e.g. the .git file of a linked worktree
 			return nil
 		}
 		rel, _ := filepath.Rel(root, p)

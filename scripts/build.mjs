@@ -1,0 +1,65 @@
+// Build driver (esbuild, pure Node). Usage:
+//   node scripts/build.mjs shell            -> dist/shell/** (and the copy the Go binary embeds)
+//   node scripts/build.mjs package sdk|ui   -> dist/<name>/index.js
+//   node scripts/build.mjs ext <dir>        -> <dir>/web/index.js (+ type check is separate: tsc-ext)
+import { build } from "esbuild";
+import { cpSync, mkdirSync, readdirSync, rmSync, statSync, existsSync, copyFileSync } from "node:fs";
+import { join, dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { gzipSync } from "node:zlib";
+import { readFileSync } from "node:fs";
+
+export const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const common = { bundle: true, format: "esm", target: "es2022", minify: true, legalComments: "none", logLevel: "silent" };
+
+export function sizes(dir) {
+  const out = [];
+  const walk = (d) => { for (const n of readdirSync(d)) { const p = join(d, n); statSync(p).isDirectory() ? walk(p) : out.push(p); } };
+  walk(dir);
+  return out.map((p) => ({ file: p.slice(dir.length + 1), bytes: statSync(p).size, gzip: gzipSync(readFileSync(p)).length }));
+}
+
+export async function buildShell(rootDir = root) {
+  const out = join(rootDir, "dist/shell");
+  rmSync(out, { recursive: true, force: true });
+  mkdirSync(out, { recursive: true });
+  // @nebula/sdk is supplied through the import map: one instance for the shell and every extension.
+  await build({ ...common, entryPoints: { app: join(rootDir, "shell/app.ts") }, outdir: out, external: ["@nebula/sdk", "@ext/*"], supported: { "top-level-await": true }, sourcemap: false });
+  await build({ ...common, entryPoints: { sdk: join(rootDir, "packages/sdk/src/index.ts") }, outdir: out });
+  for (const f of ["boot.js", "shell.css", "index.html"]) copyFileSync(join(rootDir, "shell", f), join(out, f));
+  // Go embeds this copy (go:embed cannot reach outside the package directory).
+  const emb = join(rootDir, "core/server/shellassets/dist");
+  rmSync(emb, { recursive: true, force: true });
+  cpSync(out, emb, { recursive: true });
+  return sizes(out);
+}
+
+export async function buildPackage(name, rootDir = root) {
+  const entry = join(rootDir, "packages", name, "src/index.ts");
+  if (!existsSync(entry)) throw new Error(`packages/${name}/src/index.ts does not exist`);
+  const out = join(rootDir, "dist", name);
+  rmSync(out, { recursive: true, force: true });
+  await build({ ...common, entryPoints: { index: entry }, outdir: out, external: ["@nebula/sdk"] });
+  return sizes(out);
+}
+
+/** Bundles extensions/<x>/web/src/index.ts to web/index.js. @nebula/sdk stays external (import map at runtime). */
+export async function buildExt(dir, rootDir = root) {
+  const d = resolve(rootDir, dir);
+  const entry = join(d, "web/src/index.ts");
+  if (!existsSync(entry)) throw new Error(`${dir}/web/src/index.ts does not exist`);
+  await build({ ...common, entryPoints: [entry], outfile: join(d, "web/index.js"), external: ["@nebula/sdk", "@nebula/ui"] });
+  return sizes(join(d, "web")).filter((s) => s.file === "index.js");
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const [cmd, arg] = process.argv.slice(2);
+  try {
+    const r = cmd === "shell" ? await buildShell() : cmd === "package" ? await buildPackage(arg) : cmd === "ext" ? await buildExt(arg) : null;
+    if (!r) throw new Error("usage: build.mjs shell | package <name> | ext <dir>");
+    for (const s of r) console.log(`${s.file.padEnd(14)} ${String(s.bytes).padStart(7)} B  ${String(s.gzip).padStart(6)} B gzip`);
+  } catch (e) {
+    console.error(e.message ?? e);
+    process.exit(1);
+  }
+}

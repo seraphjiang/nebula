@@ -291,6 +291,7 @@ func TestAssetServingIsLocked(t *testing.T) {
 }
 
 func TestBasePath(t *testing.T) {
+	withShell(t, nil) // the placeholder page links the API under the base path; the real shell is tested in shell_test.go
 	e := newEnv(t, "/host-app/nebula")
 	e.want(e.do("GET", "/host-app/nebula/healthz", "", nil), 200, "")
 	e.want(e.do("GET", "/healthz", "", nil), 200, "") // also reachable without the prefix

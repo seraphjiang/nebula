@@ -29,7 +29,7 @@ func DefaultTargets(root string) ([]Target, []string, error) {
 		{ID: "ui", Action: "esbuild-package", Outputs: []string{"dist/ui"}, Deps: []string{"sdk"},
 			Inputs: []string{"packages/ui/**", "!packages/ui/**/*.test.*"}, Reaction: "reload-shell"},
 		{ID: "shell", Action: "esbuild-shell", Outputs: []string{"dist/shell"}, Deps: []string{"sdk", "ui"},
-			Inputs: []string{"core/web/shell/**", "!core/web/shell/**/*.test.*"}, Reaction: "reload-shell"},
+			Inputs: []string{"shell/**", "scripts/build.mjs", "!shell/**/*.test.*"}, Reaction: "reload-shell"},
 	}
 	dirs, err := os.ReadDir(filepath.Join(root, "extensions"))
 	if err != nil && !os.IsNotExist(err) {
@@ -47,10 +47,10 @@ func DefaultTargets(root string) ([]Target, []string, error) {
 	for _, n := range names {
 		dir := "extensions/" + n
 		ts = append(ts,
-			Target{ID: "ext:" + n + ":web", Action: "esbuild-ext", Args: []string{dir}, Outputs: []string{dir + "/dist/web"},
-				Inputs: []string{dir + "/web/**", dir + "/package.json", dir + "/tsconfig.json", "!" + dir + "/web/**/*.test.*"}, Reaction: "hot-swap-extension"},
+			Target{ID: "ext:" + n + ":web", Action: "esbuild-ext", Args: []string{dir}, Outputs: []string{dir + "/web/index.js"},
+				Inputs: []string{dir + "/web/**", dir + "/package.json", dir + "/tsconfig.json", "scripts/build.mjs", "!" + dir + "/web/index.js", "!" + dir + "/web/**/*.test.*"}, Reaction: "hot-swap-extension"},
 			Target{ID: "ext:" + n + ":types", Kind: Check, Action: "tsc-ext", Args: []string{dir}, Deps: []string{"sdk", "ui"},
-				Inputs: []string{dir + "/web/**", dir + "/tsconfig.json"}},
+				Inputs: []string{dir + "/web/**", dir + "/tsconfig.json", "!" + dir + "/web/index.js"}},
 			Target{ID: "ext:" + n + ":wasm", Action: "build-wasm", Args: []string{dir}, Outputs: []string{dir + "/dist/server/ext.wasm"},
 				Inputs: []string{dir + "/server/**"}, Reaction: "swap-wasm"},
 			Target{ID: "ext:" + n + ":manifest", Kind: Check, Action: "validate-manifest", Args: []string{dir},
@@ -58,7 +58,7 @@ func DefaultTargets(root string) ([]Target, []string, error) {
 		)
 	}
 	ignore := []string{"docs/**", "**/*.md", "tests/**", "README.md", ".gitignore", "package.json", "package-lock.json",
-		"deploy/**", "LICENSE", "**/.gitkeep", "**/*_test.go", "**/testdata/**", ".claude/**", ".git", "**/*.test.*", "**/*.spec.*"}
+		"deploy/**", "LICENSE", "tsconfig.ext.json", "extensions/*/web/index.js", "**/.gitkeep", "**/*_test.go", "**/testdata/**", "**/*.test.*", "**/*.spec.*", ".claude/**", ".git"}
 	return ts, ignore, nil
 }
 

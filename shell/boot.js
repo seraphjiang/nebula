@@ -1,0 +1,40 @@
+// Classic script on purpose: the import map must exist before the first module is loaded.
+// 1. fetch /v1/boot  2. install the import map (@nebula/sdk plus one @ext/<id> per enabled extension)  3. load the app.
+(function () {
+  "use strict";
+  var base = (document.querySelector('meta[name="nebula-base"]') || {}).content || "";
+  var token = "";
+  try {
+    var m = /(?:^|[#&])token=([^&]+)/.exec(location.hash);
+    if (m) {
+      sessionStorage.setItem("nebula.token", decodeURIComponent(m[1]));
+      history.replaceState(null, "", location.pathname + location.search);
+    }
+    token = sessionStorage.getItem("nebula.token") || "";
+  } catch (e) { /* storage blocked: rely on cookie/proxy auth */ }
+  var headers = function () { return token ? { Authorization: "Bearer " + token } : {}; };
+  var fail = function (msg) {
+    var r = document.getElementById("nb-root");
+    r.textContent = "";
+    var p = document.createElement("p");
+    p.className = "nb-error";
+    p.textContent = msg;
+    r.appendChild(p);
+  };
+  fetch(base + "/v1/boot", { headers: headers(), credentials: "same-origin" })
+    .then(function (res) {
+      if (!res.ok) throw new Error("boot failed: HTTP " + res.status);
+      return res.json();
+    })
+    .then(function (boot) {
+      var imports = Object.assign({}, boot.importMap && boot.importMap.imports);
+      imports["@nebula/sdk"] = base + "/_shell/sdk.js";
+      var s = document.createElement("script");
+      s.type = "importmap";
+      s.textContent = JSON.stringify({ imports: imports });
+      document.head.appendChild(s);
+      window.__NEBULA__ = { base: base, boot: boot, headers: headers };
+      return import(base + "/_shell/app.js");
+    })
+    .catch(function (e) { fail(String(e && e.message || e)); });
+})();
