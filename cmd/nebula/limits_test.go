@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"flag"
 	"os"
@@ -156,5 +157,67 @@ func TestRegistryFlagRepeats(t *testing.T) {
 	}
 	if got := strings.Join(cfg.List("registry.sources"), "|"); got != "a=file:///x|b=file:///y" {
 		t.Errorf("registries: %q", got)
+	}
+}
+
+func TestConfigInitTemplate(t *testing.T) {
+	text := ConfigTemplate(config.Default)
+	// every non-bootstrap key appears, and nothing in the file is active until the operator uncomments it
+	for _, k := range config.Default.Keys() {
+		if k.Bootstrap {
+			continue
+		}
+		_, leaf, _ := strings.Cut(k.Name, ".")
+		if !strings.Contains(text, "#   "+leaf+": ") || !strings.Contains(text, k.Description) {
+			t.Errorf("%s missing from the template", k.Name)
+		}
+	}
+	p := filepath.Join(t.TempDir(), "all-off.yaml")
+	os.WriteFile(p, []byte(text), 0o600)
+	if _, err := config.Load(config.Options{Flags: map[string]string{"config": p}, Env: func(string) string { return "" }}); err != nil {
+		t.Fatalf("the template as written is not a valid config: %v", err)
+	}
+	// uncommenting every setting still yields a valid file: the placeholders have the right types
+	var on []string
+	for _, line := range strings.Split(text, "\n") {
+		switch {
+		case strings.HasPrefix(line, "## "):
+		case strings.HasPrefix(line, "#   "):
+			on = append(on, "  "+strings.TrimPrefix(line, "#   "))
+		case strings.HasPrefix(line, "# "):
+			on = append(on, strings.TrimPrefix(line, "# "))
+		}
+	}
+	p2 := filepath.Join(t.TempDir(), "all-on.yaml")
+	os.WriteFile(p2, []byte(strings.Join(on, "\n")+"\n"), 0o600)
+	if _, err := config.Load(config.Options{Flags: map[string]string{"config": p2}, Env: func(string) string { return "" }}); err != nil {
+		t.Fatalf("template with everything enabled does not validate: %v", err)
+	}
+	// placeholders only: no scheme://host without angle brackets except the documentation domain
+	for _, line := range strings.Split(text, "\n") {
+		if strings.HasPrefix(line, "## ") {
+			continue
+		}
+		if strings.Contains(line, "://") && !strings.Contains(line, "<") && !strings.Contains(line, "127.0.0.1") && !strings.Contains(line, "example.") {
+			t.Errorf("template line looks like a real endpoint: %s", line)
+		}
+	}
+	// the CLI writes it with 0600 and does not clobber an existing file
+	out := filepath.Join(t.TempDir(), "nebula.yaml")
+	var o, e bytes.Buffer
+	if c := runConfig([]string{"init", "--out", out}, &o, &e); c != 0 {
+		t.Fatalf("init: %d %s", c, e.String())
+	}
+	if fi, err := os.Stat(out); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Errorf("template file: %v %v", fi, err)
+	}
+	if c := runConfig([]string{"init", "--out", out}, &o, &e); c != 1 || !strings.Contains(e.String(), "already exists") {
+		t.Errorf("overwrite must be refused: %d %s", c, e.String())
+	}
+	if c := runConfig([]string{"init", "--out", out, "--force"}, &o, &e); c != 0 {
+		t.Errorf("--force: %d", c)
+	}
+	if c := runConfig([]string{"validate", "--config", out}, &o, &e); c != 0 {
+		t.Errorf("generated file does not validate: %d %s", c, e.String())
 	}
 }

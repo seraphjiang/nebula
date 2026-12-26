@@ -45,6 +45,9 @@ func (c *Config) readFile(path string) (map[string]any, fileStamp, []Issue) {
 	} else if err := yaml.Unmarshal(b, &doc); err != nil {
 		return nil, stamp, []Issue{{Key: "config.file", Source: src, Message: "invalid YAML: " + err.Error()}}
 	}
+	if doc == nil {
+		return map[string]any{}, stamp, nil // only comments (a fresh starter file): no settings
+	}
 	root, ok := doc.(map[string]any)
 	if !ok {
 		return nil, stamp, []Issue{{Key: "config.file", Source: src, Message: "the top level must be a mapping of settings"}}

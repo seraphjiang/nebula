@@ -40,6 +40,38 @@ extensions:
   allow_unsigned: true   # test site only
 ```
 
+## Real login next to the proxy (identity module + trusted-proxy auth)
+
+Hosted deployments can run both authenticators at once: the load balancer's login for people who come through the proxy, and the identity module for local accounts, roles, API tokens and cookie sessions. Turn it on with `identity.enabled: true` (flag `--auth`) in addition to the proxy settings:
+
+```yaml
+server:
+  addr: 127.0.0.1:<nebula-port>
+  base_path: <proxy-prefix>
+store:
+  db: <data-dir>/nebula.db          # the identity module keeps users and sessions beside it
+auth:
+  proxy_secret_file: <config-dir>/proxy.secret
+  proxy_tenant: <proxy-tenant>
+  admins: [admin@example.com]       # allowlist for the admin role of proxied users
+  alb_signer: arn:aws:elasticloadbalancing:<region>:<account-id>:loadbalancer/app/<name>/<id>   # optional, recommended
+identity:
+  enabled: true
+  tenant: <local-tenant>            # tenant for local login and the first local admin
+```
+
+How a request is authenticated, in order: the proxy authenticator (needs `X-Nebula-Proxy-Secret`), then bearer API tokens, then the cookie session. The first that recognises the request wins, so a browser cookie never turns into a proxy identity and a forged identity header without the secret is ignored.
+
+What a proxied identity becomes:
+- A stored user in tenant `auth.proxy_tenant`, created on first sight and keyed by the identity (the signed token subject when `auth.alb_signer` is set, otherwise `X-Forwarded-User`). Admins see it under `GET /v1/auth/users` and can assign roles or disable it. A disabled user is refused even though the proxy vouches for them. API tokens it creates are capped by its roles.
+- Roles are the union of the baseline (read, query, agent), the stored roles, and roles mapped from groups. Group names come from the optional `X-Forwarded-Groups` header (comma separated) that the proxy sets after dropping any client supplied copy; map them with `PUT /v1/auth/group-mappings`. A role that came from a group disappears with the next request that no longer carries the group.
+- `auth.admins` is the source of truth for the admin role of proxied users: being listed grants it on the next request, being removed revokes it. Roles you assigned by hand other than admin are kept.
+- A proxied identity never merges with a local account that has the same name; the stored name is disambiguated.
+
+Local login and cookie sessions work behind the base path: the session cookie is scoped to `<proxy-prefix>/`, writes need the CSRF header and a same-origin `Origin`. Behind TLS terminated at the load balancer keep cookies `Secure` (the default); only set `identity.insecure_cookies` for plain http on loopback. Add the public origin to `identity.trusted_origins` if the browser's `Origin` differs from the `Host` Nebula sees. The first local admin is created with the one time token printed at start (`POST <proxy-prefix>/auth/setup`); do that before exposing the route, or keep the local login route closed at the proxy and use proxied admins only.
+
+`nebula config init --out <config-dir>/nebula.yaml` writes a commented starter file for every setting with placeholders only; `nebula serve --print-config-template` prints the same text.
+
 ## Run
 ```
 cd <repo> && npm run build

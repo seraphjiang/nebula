@@ -69,7 +69,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: nebula serve [flags] | nebula dev [flags] | nebula config show|validate|keys|docs | nebula ext pack|verify|keygen|sign | nebula healthcheck | nebula version")
+	fmt.Fprintln(os.Stderr, "usage: nebula serve [flags] | nebula dev [flags] | nebula config show|validate|keys|docs|init | nebula ext pack|verify|keygen|sign | nebula healthcheck | nebula version")
 }
 
 func readSecretFile(path string) (string, error) {
@@ -99,12 +99,17 @@ func isLoopback(addr string) bool {
 func serve(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	config.Default.BindFlags(fs) // every setting in the registry that has a flag name
+	printTemplate := fs.Bool("print-config-template", false, "print a commented starter config file with placeholders and exit")
 	var builders []func(env ServeEnv) (httpapi.Module, io.Closer, error)
 	for _, m := range serveModules {
 		builders = append(builders, m.Flags(fs))
 	}
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if *printTemplate {
+		fmt.Print(ConfigTemplate(config.Default))
+		return nil
 	}
 	cfg, err := config.Load(config.Options{Flags: config.FlagValues(fs)})
 	if err != nil {

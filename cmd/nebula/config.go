@@ -20,6 +20,7 @@ const configUsage = `usage: nebula config <command> [serve flags]
   show       print the effective values and the layer each came from (secrets redacted)
   validate   check the config file, environment and flags without starting the server
   docs       print the configuration reference (docs/CONFIG.md is generated from it)
+  init       write a commented starter config file with placeholders (--out FILE, default stdout; --force overwrites)
 
 The commands accept the same flags as nebula serve (--config, --addr, ...) and read the same environment.`
 
@@ -33,8 +34,10 @@ func runConfig(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("config "+cmd, flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	asJSON := fs.Bool("json", false, "show: machine readable output")
+	initOut := fs.String("out", "", "init: file to write (default stdout)")
+	initForce := fs.Bool("force", false, "init: overwrite an existing file")
 	config.Default.BindFlags(fs)
-	if cmd != "keys" && cmd != "show" && cmd != "validate" && cmd != "docs" {
+	if cmd != "keys" && cmd != "show" && cmd != "validate" && cmd != "docs" && cmd != "init" {
 		fmt.Fprintln(stderr, configUsage)
 		return 2
 	}
@@ -68,6 +71,17 @@ func runConfig(args []string, stdout, stderr io.Writer) int {
 		return 0
 	case "docs":
 		fmt.Fprint(stdout, config.Default.Markdown())
+		return 0
+	case "init":
+		if *initOut == "" || *initOut == "-" {
+			fmt.Fprint(stdout, ConfigTemplate(config.Default))
+			return 0
+		}
+		if err := writeConfigTemplate(*initOut, *initForce); err != nil {
+			fmt.Fprintln(stderr, "nebula config:", err)
+			return 1
+		}
+		fmt.Fprintln(stdout, "wrote", *initOut, "(mode 0600); replace the <placeholders> and enable what you need")
 		return 0
 	}
 	cfg, err := config.Load(config.Options{Flags: config.FlagValues(fs)})
