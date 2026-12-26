@@ -54,7 +54,7 @@ test("admin installs, approves, filters, changes policy and uninstalls from /set
     await a11yCheck(page);
     // other tabs
     await page.getByRole("tab", { name: "Data sources" }).click();
-    await expect(page.getByTestId("settings-open-datasources")).toBeVisible();
+    await expect(page.getByTestId("settings-datasources-missing")).toContainText("Install the Datasources extension"); // not installed on this server
     await page.getByRole("tab", { name: "Workspace" }).click();
     await expect(page.getByTestId("settings-workspace")).toContainText("acme");
     await page.getByRole("tab", { name: "From extensions" }).click();

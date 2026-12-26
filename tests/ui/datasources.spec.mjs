@@ -150,7 +150,7 @@ test.describe("datasource management (fake OpenSearch)", () => {
     const { page, context } = await openOn(browser, srv.url, "viewer", "acme", "/settings/datasources");
     await ready(page);
     await expect(page.getByText("This page is for administrators.")).toBeVisible();
-    expect((await runWithPerson(page, "ext.nebula.datasources.update", { id: "x", name: "y" })).ok).toBe(false);
+    expect(await runCommand(page, "ext.nebula.datasources.update", { id: "x", name: "y" })).toMatchObject({ ok: false, code: "unknown_command" }); // not offered to a viewer
     await context.close();
   });
 
