@@ -26,15 +26,16 @@ A lightweight, extension-first rebuild of OpenSearch Dashboards for agentic syst
 |---|---|
 | `cmd/nebula` | The binary: `serve`, `dev`, `ext`, `config`, `keys`, `provision`, `migrate`, `healthcheck`; `wire_*.go` register modules |
 | `core/provision` | Client side of `nebula provision` (declarative extensions and data sources over the public API, `docs/PROVISIONING.md`) |
-| `cmd/nebula-bench`, `cmd/nebula-devdata` | Load driver; dev data seeder |
+| `cmd/nebula-bench`, `cmd/nebula-devdata` | Load driver; dev data seeder (uses `core/sampledata`) |
 | `core/server/<pkg>` | Backend packages (httpapi, auth, tenant, vault, datasource, connector, query, agent, extensions, extstore, config, flags, wasmhost, hygiene, testmode, ...) |
 | `core/migrate` | Migration engine and extension points (`docs/MIGRATION.md`): record model, `Source`/`Sink`/`Translator`/`DashboardImporter`, registry, engine, checkpoints, verify; `sources/<name>`, `sinks/<name>` (one package each, import only `core/migrate`), `builtin` registers them; `translate` (query translators: spl, dsl, promql, clickhouse; `all` registers them) and `dashboards` (Grafana, OpenSearch Dashboards, Splunk importers) are M9.3/M9.4, see `docs/MIGRATION-QUERIES.md` |
+| `core/sampledata` | Deterministic OTel demo data generator, `Sink` interface and sinks (OpenSearch, ClickHouse, Prometheus), shared by `cmd/nebula-devdata` and `core/server/sampledata` (`docs/SAMPLE-DATA.md`) |
 | `core/dev` | `nebula dev` supervisor, build graph, hot swap client |
 | `api/openapi.yaml` | The API contract (areas marked `# >>> paths:<area>`, `# >>> schemas:<area>`) |
 | `schema/` | Extension manifest JSON Schema |
 | `shell/` | Browser shell: `app.ts`, `boot.js` (freezes built-ins), `agent/`, `automation/`, `theme/`, `views/` (admin, mine, `settings.tsx` for `/settings`) |
 | `packages/sdk`, `packages/ui`, `packages/testkit` | `@nebula/sdk`, `@nebula/ui` (kit; `@nebula/ui/charts` is a separate lazy entry with TimeSeries, BarChart, StatPanel, FrameTable, Heatmap, FrameViz, `docs/CHARTS.md`), `@nebula/testkit` (extension test kit: start a server, install, log in per role, open the extension, scripted model, conformance checks; `nebula ext test`) |
-| `extensions/` | `hello-ext` (sample plus WASM), `explore`, `dashboards`, `search`, `agent-sample`, `explorer` (log search), `trace` (trace search and waterfall), `metrics` (PromQL, `docs/METRICS.md`), `_shared` (shared viz code and the PPL scanner `ppl.ts`) |
+| `extensions/` | `hello-ext` (sample plus WASM), `explore`, `dashboards`, `search`, `agent-sample`, `explorer` (log search), `trace` (trace search and waterfall), `metrics` (PromQL, `docs/METRICS.md`), `sample-data` (admin: install OTel example data into a datasource, `docs/SAMPLE-DATA.md`), `_shared` (shared viz code and the PPL scanner `ppl.ts`) |
 | `scripts/` | `build.mjs` (shell and extension builds), `ci/` (report tooling), `devdata.sh`, `record-size.sh` |
 | `tests/` | `contract`, `unit`, `ext`, `views`, `e2e` (node:test with the real binary), `ui` (Playwright specs), `vanilla` (core with no extensions), `harness` (Playwright fixtures), `perf` |
 | `deploy/`, `Dockerfile`, `docker-compose.yml`, `Makefile` | Packaging and hosting |
@@ -145,5 +146,5 @@ Playwright UI tests start their own `nebula` on an ephemeral loopback port with 
 | Migration to OpenTelemetry | `docs/MIGRATION.md` |
 | Query translation and dashboard import | `docs/MIGRATION-QUERIES.md` |
 | Provisioning after deploy | `docs/PROVISIONING.md`, `deploy/provision.example.yaml` |
-| Hosting and data stack | `docs/HOSTING.md`, `docs/AWS.md`, `docs/DEVDATA.md` |
+| Hosting and data stack | `docs/HOSTING.md`, `docs/AWS.md`, `docs/DEVDATA.md`, `docs/SAMPLE-DATA.md` |
 | OpenSearch Dashboards study | `docs/REFERENCES.md`, `docs/DESIGN-OPTIONS.md` |

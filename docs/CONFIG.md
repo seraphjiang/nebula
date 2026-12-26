@@ -89,6 +89,8 @@ log:
 | `registry.index_key_file` | string | `(empty)` | `NEBULA_REGISTRY_INDEX_KEY` | `--registry-index-key` |  | Minisign public key file; when set every registry index must be signed by it. |
 | `registry.refresh` | duration | `15m0s` |  | `--registry-refresh` |  | How often to re-read registry indexes for revocations (0 disables). |
 | `registry.sources` | list | `(empty)` |  | `--registry` |  | Extension registries as name=URL (http, https, file or directory); the flag is repeatable and the first is the default. |
+| `sampledata.enabled` | bool | `true` | `NEBULA_SAMPLEDATA_ENABLED` |  | hot | Allow admins to install sample data into datasources (writes demo logs, traces and metrics to the datasource they choose). Turn it off on production deployments that must never receive demo data. |
+| `sampledata.job_timeout` | duration | `15m0s` | `NEBULA_SAMPLEDATA_JOB_TIMEOUT` |  | hot | Longest an install or remove job of sample data may run. |
 | `server.addr` | string | `127.0.0.1:8210` | `NEBULA_ADDR` | `--addr` |  | Listen address (host:port). |
 | `server.base_path` | string | `(empty)` | `NEBULA_BASE_PATH` | `--base-path` |  | URL prefix the app is served under when a proxy mounts it below the root, for example /nebula. |
 | `server.dev` | bool | `false` |  | `--dev` |  | Development mode: static dev tokens, unsigned extensions allowed; loopback only. |

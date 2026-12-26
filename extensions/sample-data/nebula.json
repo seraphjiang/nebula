@@ -1,0 +1,13 @@
+{
+  "id": "nebula.sample-data",
+  "name": "Sample data",
+  "version": "0.1.0",
+  "description": "Install, refresh and remove OpenTelemetry example data (logs, traces, metrics of a small shop) in an OpenSearch, ClickHouse or Prometheus datasource that an admin selects. Deterministic or random, clearly marked, removable.",
+  "engines": { "nebula": "^0.1.0", "sdk": "^0.1.0" },
+  "web": { "entry": "web/index.js", "styles": ["web/index.css"], "isolation": "shadow" },
+  "contributes": {
+    "nav": [{ "id": "sample-data", "title": "Sample data", "route": "/sample-data", "icon": "layers", "order": 80, "section": "Admin" }],
+    "agentContext": ["sample-data"]
+  },
+  "permissions": ["datasource:*"]
+}
