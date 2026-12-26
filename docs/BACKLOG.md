@@ -208,3 +208,4 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 
 ## X13 Review follow-ups (from the reviewer, triaged 2026-12-26)
 - [ ] X13.1 R2-03 command ids lowercase-only, R2-04 document `X-Nebula-Source` as a client label (docs/AUTOMATION.md); do with G6
+- [ ] X13.2 R5-01 declarative `forbidden` words are a hint, not a read-only control: document in docs/INTERFACES.md and ensure read-only is enforced by the connector/credentials
