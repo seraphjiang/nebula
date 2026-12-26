@@ -66,6 +66,11 @@ type Config struct {
 	// versioned directory below Dir. Uploads defaults to Packages (isolated per tenant by namespace).
 	Packages extsrc.PackageStore
 	Uploads  extsrc.PackageStore
+	// Secrets gives access to the credential vault for registry credentials (looked up lazily: the vault module is
+	// built after this one). Nil or returning nil disables setRegistryCredentials.
+	Secrets func() extsrc.SecretStore
+	// UploadsDisabled turns off uploadExtension (config extensions.upload.enabled).
+	UploadsDisabled bool
 	// MaxUploadBytes bounds an uploaded package (compressed); 0 means 32 MiB.
 	MaxUploadBytes int64
 	// Log receives operational warnings (a stored version failed its integrity check at startup). Optional.
@@ -137,7 +142,7 @@ func OpenWithState(cfg Config, st store.Store, al *audit.Log, build func(registr
 	}
 	env := cfg.SourceEnv
 	env.RegistryState, env.Catalog = DBState{DB: db}, cfg.Catalog
-	if env.Uploads = cfg.Uploads; env.Uploads == nil {
+	if env.Uploads = cfg.Uploads; env.Uploads == nil && !cfg.UploadsDisabled {
 		env.Uploads = s.pkgs
 	}
 	s.mgr = extsrc.NewManager(env, s)

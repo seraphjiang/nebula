@@ -2,10 +2,12 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +16,8 @@ import (
 
 	"nebula.dev/nebula/core/server/audit"
 	"nebula.dev/nebula/core/server/config"
+	"nebula.dev/nebula/core/server/connector/netguard"
+	"nebula.dev/nebula/core/server/extsrc"
 	"nebula.dev/nebula/core/server/extstore"
 	"nebula.dev/nebula/core/server/httpapi"
 	"nebula.dev/nebula/core/server/registry"
@@ -28,6 +32,18 @@ func init() {
 			Description: "Minisign public key file; when set every registry index must be signed by it."},
 		config.Key{Name: "registry.refresh", Type: config.Duration, Flag: "registry-refresh", Default: 15 * time.Minute, Min: ptr(int64(0)),
 			Description: "How often to re-read registry indexes for revocations (0 disables)."},
+		config.Key{Name: "extensions.sources", Type: config.JSON, Default: "[]", Env: "NEBULA_EXTENSIONS_SOURCES",
+			Description: "Platform extension sources as a JSON list of {name, type, settings}. Types: registry (http, https or file registry), s3 (registry in a bucket prefix; credentialsRef env:<VAR> or file:<path>), localdir (a directory listed in extensions.local_dirs), builtin (the shipped catalog). `nebula config keys` and GET /v1/store/registry-types show each type's settings schema. Credentials are references only. Added to --registry sources; the first source overall is the default."},
+		config.Key{Name: "extensions.local_dirs", Type: config.List, Env: "NEBULA_EXTENSIONS_LOCAL_DIRS",
+			Description: "Server side directories of .nebulaext packages (each with an optional .minisig) offered as install sources named dir-<basename>. Only these directories can be used by a localdir source; packages are verified like any other source. Empty by default."},
+		config.Key{Name: "extensions.upload.enabled", Type: config.Bool, Default: true,
+			Description: "Allow admins to upload extension packages (POST /v1/extensions/upload)."},
+		config.Key{Name: "extensions.upload.max_bytes", Type: config.Int, Default: 32 << 20, Min: ptr(int64(1024)), Max: ptr(int64(256 << 20)),
+			Description: "Largest accepted upload (compressed .nebulaext bytes). Larger bodies are refused with 413 while streaming."},
+		config.Key{Name: "extensions.storage.type", Type: config.String, Default: "local", Env: "NEBULA_EXTENSIONS_STORAGE",
+			Description: "Where installed extension packages are kept: local (a versioned directory, default <server.home>/packages) or s3 (a bucket). Every version is kept for rollback and checked against its sha256 whenever it is loaded."},
+		config.Key{Name: "extensions.storage.settings", Type: config.JSON, Default: "{}", Env: "NEBULA_EXTENSIONS_STORAGE_SETTINGS",
+			Description: "Settings of extensions.storage.type, validated against its schema. local: {\"path\": dir}. s3: {\"bucket\", \"prefix\", \"region\", \"endpoint\", \"credentialsRef\": \"env:VAR\" or \"file:path\"}. Never put credentials here."},
 	)
 	RegisterServeModule(ServeModule{Name: "extstore", Flags: func(*flag.FlagSet) func(ServeEnv) (httpapi.Module, io.Closer, error) {
 		return func(env ServeEnv) (httpapi.Module, io.Closer, error) {
@@ -50,7 +66,56 @@ func init() {
 				}
 				ring = sign.NewKeyring(pk)
 			}
-			svc, err := extstore.OpenWithState(extstore.Config{DBDir: env.DBDir, Dir: filepath.Join(env.Home, "store"), DefaultAllowUnsigned: env.Dev, Catalog: env.Cat},
+			var platform []extsrc.Config
+			if raw := string(env.Config.JSON("extensions.sources")); raw != "" && raw != "null" {
+				var list []struct {
+					Name     string          `json:"name"`
+					Type     string          `json:"type"`
+					Settings json.RawMessage `json:"settings"`
+				}
+				if err := json.Unmarshal([]byte(raw), &list); err != nil {
+					return httpapi.Module{}, nil, fmt.Errorf("extensions.sources: %w", err)
+				}
+				for _, e := range list {
+					platform = append(platform, extsrc.Config{Name: e.Name, Type: e.Type, Settings: e.Settings, Scope: extsrc.ScopePlatform})
+				}
+			}
+			localDirs := env.Config.List("extensions.local_dirs")
+			used := map[string]bool{}
+			for _, d := range localDirs {
+				name := dirSourceName(d, used)
+				platform = append(platform, extsrc.Config{Name: name, Type: "localdir", Scope: extsrc.ScopePlatform, Settings: json.RawMessage(fmt.Sprintf(`{"path":%q}`, d))})
+			}
+			var vaultSecrets func() extsrc.SecretStore = func() extsrc.SecretStore {
+				if env.Services == nil || env.Services.Secrets == nil {
+					return nil
+				}
+				return env.Services.Secrets
+			}
+			senv := extsrc.Env{
+				Home: env.Home, AllowedDirs: localDirs,
+				HTTP: func() *http.Client { return netguard.NewClient(netguard.Options{}) },
+				Secret: func(ctx context.Context, sc extsrc.Scope, ref string) (map[string]string, error) {
+					return extsrc.ResolveSecret(ctx, vaultSecrets, sc, ref)
+				},
+				IndexKeys: ring, Scope: extsrc.ScopePlatform,
+			}
+			var pkgs extsrc.PackageStore
+			if typ := env.Config.String("extensions.storage.type"); typ != "local" || string(env.Config.JSON("extensions.storage.settings")) != "{}" {
+				settings := json.RawMessage(env.Config.JSON("extensions.storage.settings"))
+				if pkgs, err = extsrc.NewStore(senv, typ, settings); err != nil {
+					al.Close()
+					return httpapi.Module{}, nil, fmt.Errorf("extensions.storage: %w", err)
+				}
+			} else if pkgs, err = extsrc.NewStore(senv, "local", nil); err != nil {
+				al.Close()
+				return httpapi.Module{}, nil, err
+			}
+			ecfg := extstore.Config{DBDir: env.DBDir, Dir: filepath.Join(env.Home, "store"), DefaultAllowUnsigned: env.Dev, Catalog: env.Cat,
+				PlatformSources: platform, SourceEnv: senv, Packages: pkgs, Secrets: vaultSecrets,
+				MaxUploadBytes: env.Config.Int("extensions.upload.max_bytes"), UploadsDisabled: !env.Config.Bool("extensions.upload.enabled"),
+				Log: func(msg string, args ...any) { env.Log.Warn(msg, args...) }}
+			svc, err := extstore.OpenWithState(ecfg,
 				env.Store, al, func(st registry.State) ([]*registry.Client, error) {
 					var out []*registry.Client
 					for _, spec := range regs {
@@ -75,7 +140,7 @@ func init() {
 			}
 			stop := make(chan struct{})
 			var wg sync.WaitGroup
-			if refresh > 0 && len(regs) > 0 {
+			if refresh > 0 && len(svc.Manager().Platform()) > 0 {
 				wg.Add(1)
 				go func() {
 					defer wg.Done()
@@ -114,3 +179,25 @@ type multiFlag []string
 
 func (m *multiFlag) String() string     { return strings.Join(*m, ",") }
 func (m *multiFlag) Set(v string) error { *m = append(*m, v); return nil }
+
+// dirSourceName names the source of a local directory dir-<basename>, made unique and valid.
+func dirSourceName(dir string, used map[string]bool) string {
+	base := strings.ToLower(filepath.Base(filepath.Clean(dir)))
+	var b strings.Builder
+	for _, r := range base {
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '_' {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte('-')
+		}
+	}
+	name := "dir-" + strings.Trim(b.String(), "-")
+	if len(name) > 40 {
+		name = name[:40]
+	}
+	for n, base := 2, name; used[name]; n++ {
+		name = fmt.Sprintf("%s-%d", base, n)
+	}
+	used[name] = true
+	return name
+}

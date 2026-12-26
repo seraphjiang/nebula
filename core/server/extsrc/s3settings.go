@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"nebula.dev/nebula/core/server/connector/netguard"
 	"nebula.dev/nebula/core/server/connector/s3"
@@ -38,6 +39,15 @@ func s3ClientFromSettings(env Env, settings json.RawMessage) (*S3Client, error) 
 	}
 	cfg := S3Config{Endpoint: s.Endpoint, Bucket: s.Bucket, Region: s.Region, Prefix: s.Prefix}
 	if s.CredentialsRef != "" {
+		// A tenant admin may only point at its own vault; env: and file: read the operator's machine and are for
+		// operator configuration alone. Without this a tenant could read any environment variable as "credentials".
+		scheme, _, _ := strings.Cut(s.CredentialsRef, ":")
+		if (env.Scope == ScopeTenant && scheme != "vault") || (env.Scope == ScopePlatform && scheme == "vault") {
+			return nil, fmt.Errorf("%w: credentialsRef %q: %s sources use %s", ErrInvalid, scheme+":...", env.Scope, map[Scope]string{ScopeTenant: "vault:extsrc/<name>", ScopePlatform: "env:<VAR> or file:<path>"}[env.Scope])
+		}
+		if env.Scope == ScopeTenant && !strings.HasPrefix(s.CredentialsRef, "vault:"+VaultPrefix) {
+			return nil, fmt.Errorf("%w: credentialsRef must be vault:%s<name>", ErrInvalid, VaultPrefix)
+		}
 		if env.Secret == nil {
 			return nil, fmt.Errorf("%w: credentialsRef is set but this server has no secret resolver", ErrInvalid)
 		}

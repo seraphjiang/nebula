@@ -244,8 +244,13 @@ func (s *Service) RemoveRegistry(ctx context.Context, name string, dry bool) err
 		if dry {
 			return nil
 		}
-		_, err := s.db.ExecContext(ctx, `DELETE FROM sources WHERE tenant = ? AND name = ?`, p.TenantID, name)
-		return err
+		if _, err := s.db.ExecContext(ctx, `DELETE FROM sources WHERE tenant = ? AND name = ?`, p.TenantID, name); err != nil {
+			return err
+		}
+		if sec := s.secrets(); sec != nil {
+			_ = sec.Delete(ctx, extsrc.VaultName(name)) // absent is fine
+		}
+		return nil
 	}()
 	if dry {
 		return err
@@ -377,6 +382,9 @@ func (s *Service) Upload(ctx context.Context, archive []byte, signature string, 
 	var rev UploadReview
 	target := ""
 	err = func() error {
+		if s.cfg.UploadsDisabled {
+			return apierr.Forbidden("uploads_disabled", "package uploads are turned off on this server", "An operator can enable them with the config key extensions.upload.enabled.")
+		}
 		if len(archive) == 0 {
 			return apierr.Validation("no package was sent", "Send the .nebulaext file in the multipart field 'package'.")
 		}
@@ -458,4 +466,57 @@ func (s *Service) Upload(ctx context.Context, archive []byte, signature string, 
 	}
 	detail := map[string]any{"digest": rev.Digest, "size": rev.Size, "signed": rev.Signed, "signer": rev.Signer, "warnings": len(rev.Warnings)}
 	return rev, s.record(ctx, "extension.upload", target, err, detail)
+}
+
+func (s *Service) secrets() extsrc.SecretStore {
+	if s.cfg.Secrets == nil {
+		return nil
+	}
+	return s.cfg.Secrets()
+}
+
+// SetRegistryCredentials stores the S3 style credentials of a tenant registry in the vault, write only: they are
+// never returned, logged or audited (the audit row names the registry and which fields were set). Registry settings
+// reference them as credentialsRef "vault:extsrc/<name>".
+func (s *Service) SetRegistryCredentials(ctx context.Context, name string, creds map[string]string, dry bool) error {
+	p, err := s.adminAudited(ctx, "registry.credentials.set", name)
+	if err != nil {
+		return err
+	}
+	err = func() error {
+		allowed := map[string]bool{"accessKeyId": true, "secretAccessKey": true, "sessionToken": true}
+		var fields []string
+		for k, v := range creds {
+			if !allowed[k] || v == "" || len(v) > 4096 {
+				return apierr.Validation("credentials accept accessKeyId, secretAccessKey and sessionToken as non-empty strings", "")
+			}
+			fields = append(fields, k)
+		}
+		if creds["accessKeyId"] == "" || creds["secretAccessKey"] == "" {
+			return apierr.Validation("accessKeyId and secretAccessKey are required", "")
+		}
+		cfgs, err := s.ListTenantSources(ctx, p.TenantID)
+		if err != nil {
+			return err
+		}
+		found := false
+		for _, c := range cfgs {
+			found = found || c.Name == name
+		}
+		if !found {
+			return apierr.NotFound("registry "+name+" does not exist", "Add the registry first, then set its credentials.")
+		}
+		sec := s.secrets()
+		if sec == nil {
+			return apierr.Conflict("vault_unavailable", "the credential vault is not available", "")
+		}
+		if dry {
+			return nil
+		}
+		return sec.Put(ctx, extsrc.VaultName(name), creds)
+	}()
+	if dry {
+		return err
+	}
+	return s.record(ctx, "registry.credentials.set", name, err, map[string]any{"fields": len(creds)})
 }
