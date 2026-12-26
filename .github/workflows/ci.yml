@@ -77,7 +77,7 @@ jobs:
           node --test --test-concurrency=1
           --test-reporter=spec --test-reporter-destination=stdout
           --test-reporter=junit --test-reporter-destination=reports/e2e.xml
-          tests/e2e/shell.test.mjs tests/e2e/agent.test.mjs tests/e2e/views.test.mjs tests/e2e/samples.test.mjs tests/e2e/isolation.test.mjs tests/e2e/dev.test.mjs
+          tests/e2e/shell.test.mjs tests/e2e/agent.test.mjs tests/e2e/views.test.mjs tests/e2e/samples.test.mjs tests/e2e/isolation.test.mjs tests/e2e/dev.test.mjs tests/ext/testkit.test.mjs tests/ext/conformance.test.mjs
       - name: UI harness end-to-end (Playwright, headless, authenticated roles, mock OIDC, a11y, visual)
         if: ${{ !cancelled() }}
         run: npm run test:ui:e2e # writes reports/ui-e2e.xml (JUnit); traces and videos of failures land in reports/ui-artifacts

@@ -14,7 +14,7 @@
     "status": "node tests/status.mjs",
     "build:shell": "node scripts/build.mjs shell",
     "build:ext": "node scripts/build.mjs ext extensions/hello-ext && node scripts/build.mjs ext extensions/explore && node scripts/build.mjs ext extensions/dashboards && node scripts/build.mjs ext extensions/search && node scripts/build.mjs ext extensions/agent-sample && node scripts/build.mjs ext extensions/explorer && node scripts/build.mjs ext extensions/devtools",
-    "test:e2e": "node --test --test-concurrency=1 tests/e2e/shell.test.mjs tests/e2e/agent.test.mjs tests/e2e/views.test.mjs tests/e2e/samples.test.mjs tests/e2e/isolation.test.mjs tests/e2e/dev.test.mjs",
+    "test:e2e": "node --test --test-concurrency=1 tests/e2e/shell.test.mjs tests/e2e/agent.test.mjs tests/e2e/views.test.mjs tests/e2e/samples.test.mjs tests/e2e/isolation.test.mjs tests/e2e/dev.test.mjs tests/ext/testkit.test.mjs tests/ext/conformance.test.mjs",
     "test:ui:e2e": "playwright test -c tests/harness/playwright.config.mjs",
     "test:ui:e2e:update": "playwright test -c tests/harness/playwright.config.mjs --update-snapshots",
     "test:unit": "node --test packages/sdk/test/host.test.mjs tests/unit/agent.test.mjs tests/unit/theme.test.mjs tests/unit/agent-extension.test.mjs tests/unit/agents-doc.test.mjs tests/perf/perf.test.mjs tests/perf/size-lib.test.mjs scripts/ci/ci.test.mjs tests/ext/logic.test.mjs tests/ext/size.test.mjs core/dev/test/client.test.mjs tests/ext/devtools.test.mjs",
@@ -30,7 +30,8 @@
     "devdata:down": "bash scripts/devdata.sh down",
     "devdata:seed": "bash scripts/devdata.sh seed",
     "devdata:status": "bash scripts/devdata.sh status",
-    "test:devdata": "NEBULA_DEVDATA=1 go test -count=1 -v ./core/server/connector/devdata/..."
+    "test:devdata": "NEBULA_DEVDATA=1 go test -count=1 -v ./core/server/connector/devdata/...",
+    "ext:test": "node packages/testkit/bin/nebula-ext-test.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",
