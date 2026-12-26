@@ -14,6 +14,8 @@ const BUDGET = { // gzip bytes: JS (includes its own copy of preact and the UI k
   "extensions/explorer": { js: 32_000, css: 3_000 },
   // M2d.5 developer tools: seven panels (tables, schema-generated run form, config, theme), plain nb- classes and no kit components. Measured 25.4 KB JS, 2.0 KB CSS gzip.
   "extensions/devtools": { js: 26_500, css: 2_500 },
+  // X18 sample data: one form page (datasource, datasets, mode, options), plan table, installs with a remove dialog, seven commands; kit parts Alert, Badge, Button, Dialog, Input, Select. Measured 24.4 KB JS, 1.7 KB CSS gzip.
+  "extensions/sample-data": { js: 25_500, css: 2_200 },
 };
 for (const [dir, b] of Object.entries(BUDGET)) {
   test(`${dir} stays within its bundle budget`, async () => {

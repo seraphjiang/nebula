@@ -25,14 +25,15 @@ A lightweight, extension-first rebuild of OpenSearch Dashboards for agentic syst
 | Path | Purpose |
 |---|---|
 | `cmd/nebula` | The binary: `serve`, `dev`, `ext`, `config`, `keys`, `healthcheck`; `wire_*.go` register modules |
-| `cmd/nebula-bench`, `cmd/nebula-devdata` | Load driver; dev data seeder |
+| `cmd/nebula-bench`, `cmd/nebula-devdata` | Load driver; dev data seeder (uses `core/sampledata`) |
 | `core/server/<pkg>` | Backend packages (httpapi, auth, tenant, vault, datasource, connector, query, agent, extensions, extstore, config, flags, wasmhost, hygiene, testmode, ...) |
+| `core/sampledata` | Deterministic OTel demo data generator, `Sink` interface and sinks (OpenSearch, ClickHouse, Prometheus), shared by `cmd/nebula-devdata` and `core/server/sampledata` (`docs/SAMPLE-DATA.md`) |
 | `core/dev` | `nebula dev` supervisor, build graph, hot swap client |
 | `api/openapi.yaml` | The API contract (areas marked `# >>> paths:<area>`, `# >>> schemas:<area>`) |
 | `schema/` | Extension manifest JSON Schema |
 | `shell/` | Browser shell: `app.ts`, `boot.js` (freezes built-ins), `agent/`, `automation/`, `theme/`, `views/` |
 | `packages/sdk`, `packages/ui` | `@nebula/sdk`, `@nebula/ui` (kit; `@nebula/ui/charts` is a separate lazy entry with TimeSeries, BarChart, StatPanel, FrameTable, Heatmap, FrameViz, `docs/CHARTS.md`) |
-| `extensions/` | `hello-ext` (sample plus WASM), `explore`, `dashboards`, `search`, `agent-sample`, `explorer` (log search), `_shared` (shared viz code) |
+| `extensions/` | `hello-ext` (sample plus WASM), `explore`, `dashboards`, `search`, `agent-sample`, `explorer` (log search), `sample-data` (admin: install OTel example data into a datasource), `_shared` (shared viz code) |
 | `scripts/` | `build.mjs` (shell and extension builds), `ci/` (report tooling), `devdata.sh`, `record-size.sh` |
 | `tests/` | `contract`, `unit`, `ext`, `views`, `e2e` (node:test with the real binary), `ui` (Playwright specs), `harness` (Playwright fixtures), `perf` |
 | `deploy/`, `Dockerfile`, `docker-compose.yml`, `Makefile` | Packaging and hosting |
@@ -133,5 +134,5 @@ Playwright UI tests start their own `nebula` on an ephemeral loopback port with 
 | Tests, CI, perf | `docs/TESTING.md`, `docs/DEV-AND-TEST.md`, `docs/CI.md`, `docs/PERF.md` |
 | UI and automation | `docs/DESIGN.md`, `docs/THEMING.md`, `docs/CHARTS.md`, `docs/AUTOMATION.md`, `docs/AGENT-EXPERIENCE.md`, `docs/EXPLORER.md` |
 | Security | `docs/ISOLATION.md`, `docs/CREDENTIALS.md` |
-| Hosting and data stack | `docs/HOSTING.md`, `docs/AWS.md`, `docs/DEVDATA.md` |
+| Hosting and data stack | `docs/HOSTING.md`, `docs/AWS.md`, `docs/DEVDATA.md`, `docs/SAMPLE-DATA.md` |
 | OpenSearch Dashboards study | `docs/REFERENCES.md`, `docs/DESIGN-OPTIONS.md` |

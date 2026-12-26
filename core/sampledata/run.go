@@ -80,7 +80,7 @@ func (sp Spec) Resolved() (Spec, error) {
 			if _, err := rand.Read(b[:]); err != nil {
 				return sp, err
 			}
-			sp.Seed = int64(binary.BigEndian.Uint64(b[:]) >> 2) // positive, fits a JSON number exactly enough for display
+			sp.Seed = int64(binary.BigEndian.Uint64(b[:]) >> 11) // 53 bits: exact as a JSON number in a browser
 			if sp.Seed == 0 {
 				sp.Seed = 1
 			}
