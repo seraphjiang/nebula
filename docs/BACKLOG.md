@@ -225,3 +225,11 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 - [ ] X15.3 Extension-point registry (frontend SDK and server): owner extension receives validated contributions; versioned; isolation preserved
 - [ ] X15.4 Store/Settings UI: show dependencies, dependents, provided points; install-with-dependencies flow; provisioning supports it
 - [ ] X15.5 Migrate extension owns the migration points (M9.7 re-based on X15)
+
+## X16 Extension sources and upload (user request 2026-12-26)
+- [ ] X16.1 Audit what exists (pkg pack/verify, registries, install API, versions/rollback) and write docs/EXTENSION-SOURCES.md: package format (manifest inside), registry index file format (local dir and S3 bucket), trust/signing per source
+- [ ] X16.2 Install from a local file path or an uploaded package: `POST /v1/extensions/upload` (multipart or presigned flow), size/type limits, zip-slip and manifest validation, sandboxed unpack, virus-safe handling, dry-run review before install, audit
+- [ ] X16.3 S3 registry source: configure a bucket/prefix as a registry (index file lists extensions and versions), read-only credentials via vault/secretRef, SSRF-safe, signature verification, cache and refresh; admin adds/removes registries in Settings
+- [ ] X16.4 Storage backends for installed packages: local versioned dir (sandbox, every version kept, rollback) and S3 backend (config), content-addressed, integrity checked on load
+- [ ] X16.5 Settings UI: upload package, add registry (local/S3), see versions and source of each extension; CLI `nebula ext install --file/--registry`; provisioning supports sources
+- [ ] X16.6 Tests: malicious packages (path traversal, huge, bad manifest, wrong signature), S3 via a local fake (and the dev stack if MinIO is added), version/rollback e2e
