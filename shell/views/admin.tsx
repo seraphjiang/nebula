@@ -1,0 +1,308 @@
+// Admin > Extensions: installed list, store, revocations, audit log, settings (unsigned policy, trusted keys).
+import { useMemo, useState } from "preact/hooks";
+import { Badge, Button, Dialog, Input, Select, Table, Tabs, ToastProvider, useToast } from "@nebula/ui";
+import { describeError, type Api } from "./api";
+import { Alert, Confirm, PermList, useAsync } from "./kit";
+import { formatTime, needsAction, permDiff, signedBadge, stateBadge, storeCategories } from "./logic";
+import { ops, type Ops } from "./ops";
+import { POLICIES, type Ext, type ExtVersions, type Policy, type StoreEntry } from "./types";
+
+type Row = { e: Ext; v: ExtVersions | null };
+const label = (e: { name?: string; id: string }) => e.name || e.id;
+const APPROVE_POLICIES = POLICIES.filter((p) => p !== "blocked");
+const POLICY_HELP: Record<Policy, string> = {
+  blocked: "Blocked: nobody can use it",
+  "opt-in": "Opt-in: users turn it on themselves",
+  "default-on": "Default on: on for everyone, users may turn it off",
+  required: "Required: on for everyone, cannot be turned off",
+};
+
+/** Runs an action with a busy flag and inline error; returns true when it succeeded. */
+function useAction() {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  return { busy, error, clear: () => setError(undefined),
+    async run(fn: () => Promise<unknown>): Promise<boolean> {
+      setBusy(true); setError(undefined);
+      try { await fn(); return true; } catch (e) { setError(describeError(e)); return false; } finally { setBusy(false); }
+    } };
+}
+
+function ApproveDialog(p: { ext: Ext; o: Ops; onClose(): void; onDone(msg: string): void }) {
+  const { ext } = p;
+  const [policy, setPolicy] = useState<Policy>(ext.policy === "blocked" ? "opt-in" : ext.policy);
+  const act = useAction();
+  const pending = ext.pendingPermissions ?? [];
+  const requested = ext.requestedPermissions ?? [];
+  return (
+    <Dialog open onClose={p.onClose} title={`Review and approve ${label(ext)}`} description={`Version ${ext.version} by ${ext.publisher || "an unknown publisher"}.`}
+      actions={<Confirm busy={act.busy} onCancel={p.onClose} ok="Approve and grant" onOk={async () => {
+        if (await act.run(() => p.o.approve(ext.id, policy, pending))) p.onDone(`${label(ext)} approved (${policy}).`);
+      }} />}>
+      <p><Badge tone={signedBadge(ext.verified).tone}>{signedBadge(ext.verified).text}</Badge></p>
+      <h3 id="perm-h">Permissions it asks for</h3>
+      <PermList perms={requested} mark={pending} />
+      <Select label="Who can use it" value={policy} onChange={(e) => setPolicy((e.target as HTMLSelectElement).value as Policy)}
+        options={APPROVE_POLICIES.map((x) => ({ value: x, label: POLICY_HELP[x] }))} />
+      {act.error && <Alert>{act.error}</Alert>}
+    </Dialog>
+  );
+}
+
+function UpdateDialog(p: { ext: Ext; v: ExtVersions; o: Ops; onClose(): void; onDone(msg: string): void }) {
+  const { ext, v } = p;
+  const pend = v.pending!;
+  const act = useAction();
+  const diff = permDiff(v.active?.permissions, pend.permissions);
+  return (
+    <Dialog open onClose={p.onClose} title={`Update ${label(ext)} to ${pend.version}`} description={`Currently ${v.active?.version ?? ext.version}. Users keep the current version until you approve.`}
+      actions={<Confirm busy={act.busy} onCancel={p.onClose} ok="Approve update" disabled={pend.revoked} onOk={async () => {
+        if (await act.run(() => p.o.approveUpdate(ext.id, pend.version, pend.newPermissions))) p.onDone(`${label(ext)} updated to ${pend.version}.`);
+      }} />}>
+      <p><Badge tone={signedBadge(pend.signed).tone}>{signedBadge(pend.signed).text}</Badge>{pend.revoked && <> <Badge tone="danger">Revoked</Badge></>}</p>
+      <h3>New permissions (need your approval)</h3>
+      <PermList perms={diff.added} empty="This update asks for no new permissions." mark={diff.added} />
+      {diff.removed.length > 0 && <><h3>No longer requested</h3><PermList perms={diff.removed} /></>}
+      <h3>Unchanged</h3>
+      <PermList perms={diff.kept} empty="None." />
+      {act.error && <Alert>{act.error}</Alert>}
+    </Dialog>
+  );
+}
+
+function SimpleConfirm(p: { title: string; text: string; ok: string; danger?: boolean; run(): Promise<unknown>; onClose(): void; onDone(): void }) {
+  const act = useAction();
+  return (
+    <Dialog open onClose={p.onClose} title={p.title} description={p.text}
+      actions={<Confirm busy={act.busy} danger={p.danger} ok={p.ok} onCancel={p.onClose} onOk={async () => { if (await act.run(p.run)) p.onDone(); }} />}>
+      {act.error && <Alert>{act.error}</Alert>}
+    </Dialog>
+  );
+}
+
+type Dlg = { kind: "approve" | "update" | "rollback" | "uninstall"; row: Row };
+
+function InstalledTab(p: { o: Ops; version: number; changed(): void }) {
+  const { toast } = useToast();
+  const list = useAsync<Row[]>(async () => {
+    const items = await p.o.extensions();
+    const vs = await Promise.all(items.map((e) => p.o.versions(e.id).catch(() => null)));
+    return items.map((e, i) => ({ e, v: vs[i] }));
+  }, [p.version]);
+  const [dlg, setDlg] = useState<Dlg | null>(null);
+  const done = (msg: string) => { setDlg(null); toast({ title: msg, variant: "success" }); p.changed(); list.reload(); };
+  const revoked = (list.data ?? []).filter((r) => r.e.state === "revoked");
+  const changePolicy = async (r: Row, policy: Policy) => {
+    if (policy !== "blocked" && (r.e.pendingPermissions?.length ?? 0) > 0) { setDlg({ kind: "approve", row: r }); return; }
+    try { await p.o.setPolicy(r.e.id, policy); toast({ title: `${label(r.e)}: ${policy}`, variant: "success" }); p.changed(); list.reload(); }
+    catch (e) { toast({ title: "Could not change policy", description: describeError(e), variant: "error" }); }
+  };
+  if (list.loading && !list.data) return <p role="status">Loading...</p>;
+  if (list.error) return <Alert>{list.error}</Alert>;
+  const rows = list.data ?? [];
+  return (
+    <div>
+      {revoked.map((r) => (
+        <Alert key={r.e.id}><strong>{label(r.e)} {r.e.version} was revoked by its registry.</strong> It is disabled for everyone. Roll back or uninstall it.</Alert>
+      ))}
+      {rows.length === 0 ? <p class="nbv-muted">Nothing is installed yet. Use the Store tab to install an extension.</p> : (
+        <div class="nbv-wrap"><Table caption="Installed extensions">
+          <thead><tr><th scope="col">Extension</th><th scope="col">Status</th><th scope="col">Policy</th><th scope="col">Actions</th></tr></thead>
+          <tbody>
+            {rows.map((r) => {
+              const sb = stateBadge(r.e), sg = signedBadge(r.e.verified), act = needsAction(r.e, r.v);
+              return (
+                <tr key={r.e.id} data-ext={r.e.id}>
+                  <td><strong>{label(r.e)}</strong> <span class="nbv-muted">{r.e.version}</span> <Badge tone={sg.tone}>{sg.text}</Badge>
+                    <span class="nbv-sub">{r.e.id}{r.e.publisher ? ` by ${r.e.publisher}` : ""}</span></td>
+                  <td><Badge tone={sb.tone}>{sb.text}</Badge>{r.v?.pending && <> <Badge tone="primary">Update {r.v.pending.version}</Badge></>}</td>
+                  <td><Select aria-label={`Policy for ${label(r.e)}`} value={r.e.policy} onChange={(ev) => changePolicy(r, (ev.target as HTMLSelectElement).value as Policy)}
+                    options={POLICIES.map((x) => ({ value: x, label: x }))} /></td>
+                  <td><div class="nbv-actions">
+                    {(act === "approve") && <Button size="sm" onClick={() => setDlg({ kind: "approve", row: r })}>Review and approve</Button>}
+                    {r.v?.pending && <Button size="sm" onClick={() => setDlg({ kind: "update", row: r })}>Review update</Button>}
+                    {r.v?.rollbackAvailable && <Button size="sm" variant="outline" onClick={() => setDlg({ kind: "rollback", row: r })}>Roll back</Button>}
+                    <Button size="sm" variant="danger" aria-label={`Uninstall ${label(r.e)}`} onClick={() => setDlg({ kind: "uninstall", row: r })}>Uninstall</Button>
+                  </div></td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </Table></div>
+      )}
+      {dlg?.kind === "approve" && <ApproveDialog ext={dlg.row.e} o={p.o} onClose={() => setDlg(null)} onDone={done} />}
+      {dlg?.kind === "update" && dlg.row.v?.pending && <UpdateDialog ext={dlg.row.e} v={dlg.row.v} o={p.o} onClose={() => setDlg(null)} onDone={done} />}
+      {dlg?.kind === "rollback" && <SimpleConfirm title={`Roll back ${label(dlg.row.e)}?`} text={`Return to ${dlg.row.v?.previous?.version ?? "the previous version"}. Users switch immediately.`} ok="Roll back"
+        run={() => p.o.rollback(dlg.row.e.id)} onClose={() => setDlg(null)} onDone={() => done(`${label(dlg.row.e)} rolled back.`)} />}
+      {dlg?.kind === "uninstall" && <SimpleConfirm danger title={`Uninstall ${label(dlg.row.e)}?`} text="It stops loading for every user. Their saved preferences for it are lost." ok="Uninstall"
+        run={() => p.o.uninstall(dlg.row.e.id)} onClose={() => setDlg(null)} onDone={() => done(`${label(dlg.row.e)} uninstalled.`)} />}
+    </div>
+  );
+}
+
+function InstallDialog(p: { entry: StoreEntry; o: Ops; onClose(): void; onDone(msg: string): void }) {
+  const { entry } = p;
+  const signed = !!entry.verified;
+  const [accept, setAccept] = useState(false);
+  const act = useAction();
+  return (
+    <Dialog open onClose={p.onClose} title={`Install ${label(entry)}`} description={`Version ${entry.latestVersion} by ${entry.publisher || "an unknown publisher"}. It starts blocked: nothing runs until you approve it.`}
+      actions={<Confirm busy={act.busy} onCancel={p.onClose} ok="Install" disabled={!signed && !accept}
+        onOk={async () => { if (await act.run(() => p.o.install(entry.id, !signed))) p.onDone(`${label(entry)} installed. Approve it to make it available.`); }} />}>
+      <p><Badge tone={signedBadge(signed).tone}>{signedBadge(signed).text}</Badge></p>
+      {entry.description && <p>{entry.description}</p>}
+      <h3>Permissions it will ask for</h3>
+      <PermList perms={entry.requestedPermissions ?? []} />
+      {!signed && (
+        <label class="nbv-check"><input type="checkbox" checked={accept} onChange={(e) => setAccept((e.target as HTMLInputElement).checked)} />
+          <span>I understand this extension is not signed by a trusted publisher.</span></label>
+      )}
+      {act.error && <Alert>{act.error}</Alert>}
+    </Dialog>
+  );
+}
+
+function StoreTab(p: { o: Ops; version: number; onInstalled(): void }) {
+  const [q, setQ] = useState(""), [applied, setApplied] = useState(""), [cat, setCat] = useState("");
+  const cats = useAsync(() => p.o.store("", ""), [p.version]);
+  const res = useAsync(() => p.o.store(applied, cat), [applied, cat, p.version]);
+  const [pick, setPick] = useState<StoreEntry | null>(null);
+  const { toast } = useToast();
+  const categories = useMemo(() => storeCategories(cats.data ?? []), [cats.data]);
+  return (
+    <div>
+      <form class="nbv-row" role="search" onSubmit={(e) => { e.preventDefault(); setApplied(q.trim()); }}>
+        <div class="nbv-grow"><Input label="Search the store" type="search" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} placeholder="Name, publisher or keyword" /></div>
+        <Select label="Category" value={cat} onChange={(e) => setCat((e.target as HTMLSelectElement).value)} options={[{ value: "", label: "All categories" }, ...categories.map((c) => ({ value: c, label: c }))]} />
+        <Button type="submit">Search</Button>
+      </form>
+      {res.error ? <Alert>{res.error}</Alert> : res.loading && !res.data ? <p role="status">Loading...</p> : (res.data ?? []).length === 0 ? <p class="nbv-muted">No extensions match.</p> : (
+        <div class="nbv-wrap"><Table caption="Store">
+          <thead><tr><th scope="col">Extension</th><th scope="col">Categories</th><th scope="col">Permissions</th><th scope="col"><span class="nb-sr">Install</span></th></tr></thead>
+          <tbody>
+            {res.data!.map((x) => (
+              <tr key={x.id} data-store={x.id}>
+                <td><strong>{label(x)}</strong> <span class="nbv-muted">{x.latestVersion}</span> <Badge tone={signedBadge(x.verified).tone}>{signedBadge(x.verified).text}</Badge>
+                  <span class="nbv-sub">{x.description}</span></td>
+                <td>{(x.categories ?? []).map((c) => <Badge key={c}>{c}</Badge>)}</td>
+                <td>{(x.requestedPermissions ?? []).length || "none"}</td>
+                <td>{x.installed ? <Badge tone="success">Installed</Badge> : <Button size="sm" aria-label={`Install ${label(x)}`} onClick={() => setPick(x)}>Install</Button>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </Table></div>
+      )}
+      {pick && <InstallDialog entry={pick} o={p.o} onClose={() => setPick(null)} onDone={(m) => { setPick(null); toast({ title: m, variant: "success" }); p.onInstalled(); res.reload(); }} />}
+    </div>
+  );
+}
+
+function RevocationsTab(p: { o: Ops }) {
+  const rev = useAsync(() => p.o.revocations(), []);
+  const act = useAction();
+  const { toast } = useToast();
+  return (
+    <div>
+      <div class="nbv-row"><p class="nbv-grow nbv-muted">Registries can revoke a version. A revoked version is disabled everywhere.</p>
+        <Button variant="outline" disabled={act.busy} onClick={async () => {
+          let r: Awaited<ReturnType<Ops["refreshRevocations"]>> | undefined;
+          if (await act.run(async () => { r = await p.o.refreshRevocations(); })) { toast({ title: `Checked ${r!.registries} registries, ${r!.revoked.length} new revocations`, variant: "success" }); rev.reload(); }
+        }}>Check registries now</Button></div>
+      {act.error && <Alert>{act.error}</Alert>}
+      {rev.error ? <Alert>{rev.error}</Alert> : rev.loading && !rev.data ? <p role="status">Loading...</p> : (rev.data ?? []).length === 0 ? <p class="nbv-muted">No revocations.</p> : (
+        <div class="nbv-wrap"><Table caption="Revocations">
+          <thead><tr><th scope="col">Extension</th><th scope="col">Version</th><th scope="col">Registry</th><th scope="col">Reason</th></tr></thead>
+          <tbody>{rev.data!.map((r) => <tr key={r.registry + r.id + r.version}><td>{r.id}</td><td>{r.version === "*" ? "all versions" : r.version}</td><td>{r.registry}</td><td>{r.reason ?? ""}</td></tr>)}</tbody>
+        </Table></div>
+      )}
+    </div>
+  );
+}
+
+function AuditTab(p: { o: Ops }) {
+  const [f, setF] = useState({ action: "", actor: "", target: "" }), [applied, setApplied] = useState(f);
+  const [extra, setExtra] = useState<{ items: import("./types").AuditEvent[]; next?: string | null }>({ items: [] });
+  const first = useAsync(() => { setExtra({ items: [] }); return p.o.audit(applied); }, [applied]);
+  const more = useAction();
+  const items = [...(first.data?.items ?? []), ...extra.items];
+  const next = extra.items.length ? extra.next : first.data?.nextCursor;
+  const set = (k: keyof typeof f) => (e: Event) => setF({ ...f, [k]: (e.target as HTMLInputElement).value });
+  return (
+    <div>
+      <form class="nbv-row" role="search" onSubmit={(e) => { e.preventDefault(); setApplied({ ...f }); }}>
+        <Input label="Action" value={f.action} onInput={set("action")} placeholder="extension.install" />
+        <Input label="Actor" value={f.actor} onInput={set("actor")} />
+        <Input label="Target" value={f.target} onInput={set("target")} />
+        <Button type="submit">Filter</Button>
+      </form>
+      {first.error ? <Alert>{first.error}</Alert> : first.loading && !first.data ? <p role="status">Loading...</p> : items.length === 0 ? <p class="nbv-muted">No events.</p> : (
+        <div class="nbv-wrap"><Table caption="Audit log, newest first">
+          <thead><tr><th scope="col">Time</th><th scope="col">Actor</th><th scope="col">Action</th><th scope="col">Target</th><th scope="col">Outcome</th><th scope="col">Detail</th></tr></thead>
+          <tbody>{items.map((a) => (
+            <tr key={a.seq}><td>{formatTime(a.time)}</td><td>{a.actor}</td><td><code>{a.action}</code></td><td>{a.target}</td>
+              <td><Badge tone={a.outcome === "ok" ? "success" : a.outcome === "denied" ? "warning" : "danger"}>{a.outcome}</Badge></td>
+              <td><details><summary>View</summary><pre>{JSON.stringify(a.detail, null, 2)}</pre></details></td></tr>
+          ))}</tbody>
+        </Table></div>
+      )}
+      {more.error && <Alert>{more.error}</Alert>}
+      {next && <p><Button variant="outline" disabled={more.busy} onClick={() => more.run(async () => {
+        const page = await p.o.audit(applied, next);
+        setExtra((x) => ({ items: [...x.items, ...page.items], next: page.nextCursor }));
+      })}>Load more</Button></p>}
+    </div>
+  );
+}
+
+function SettingsTab(p: { o: Ops }) {
+  const pol = useAsync(() => p.o.storePolicy(), []);
+  const act = useAction();
+  const { toast } = useToast();
+  const [key, setKey] = useState(""), [lbl, setLbl] = useState("");
+  if (pol.error) return <Alert>{pol.error}</Alert>;
+  if (!pol.data) return <p role="status">Loading...</p>;
+  const d = pol.data;
+  return (
+    <div>
+      <label class="nbv-check"><input type="checkbox" checked={d.allowUnsigned} disabled={act.busy}
+        onChange={(e) => { const v = (e.target as HTMLInputElement).checked; act.run(async () => { pol.set(await p.o.setAllowUnsigned(v)); toast({ title: v ? "Unsigned extensions allowed" : "Unsigned extensions refused", variant: "success" }); }); }} />
+        <span>Allow installing unsigned extensions</span></label>
+      <h3>Trusted publisher keys</h3>
+      {d.trustedKeys.length === 0 ? <p class="nbv-muted">No keys are trusted yet.</p> : (
+        <Table caption="Trusted publisher keys"><thead><tr><th scope="col">Key id</th><th scope="col">Label</th><th scope="col"><span class="nb-sr">Remove</span></th></tr></thead>
+          <tbody>{d.trustedKeys.map((k) => (
+            <tr key={k.keyId}><td><code>{k.keyId}</code></td><td>{k.label}</td>
+              <td><Button size="sm" variant="outline" aria-label={`Stop trusting ${k.keyId}`} disabled={act.busy} onClick={() => act.run(async () => { await p.o.removeKey(k.keyId); pol.reload(); })}>Remove</Button></td></tr>
+          ))}</tbody></Table>
+      )}
+      <form class="nbv-row" onSubmit={(e) => { e.preventDefault(); act.run(async () => { await p.o.addKey(key, lbl); setKey(""); setLbl(""); pol.reload(); }); }}>
+        <div class="nbv-grow"><Input label="Public key (contents of the .pub file)" value={key} onInput={(e) => setKey((e.target as HTMLInputElement).value)} required /></div>
+        <Input label="Label" value={lbl} onInput={(e) => setLbl((e.target as HTMLInputElement).value)} />
+        <Button type="submit" disabled={act.busy || !key.trim()}>Trust key</Button>
+      </form>
+      {act.error && <Alert>{act.error}</Alert>}
+    </div>
+  );
+}
+
+export function AdminExtensions(p: { api: Api; initialTab?: string }) {
+  const o = useMemo(() => ops(p.api), [p.api]);
+  const [tab, setTab] = useState(p.initialTab ?? "installed");
+  const [version, setVersion] = useState(0);
+  const bump = () => setVersion((v) => v + 1);
+  return (
+    <ToastProvider>
+      <div class="nbv" data-view="admin-extensions">
+        <h2>Extensions</h2>
+        <p class="nbv-muted">Install, approve and control the extensions available in this workspace.</p>
+        <Tabs label="Extension administration" value={tab} onChange={setTab} tabs={[
+          { id: "installed", label: "Installed", content: <InstalledTab o={o} version={version} changed={bump} /> },
+          { id: "store", label: "Store", content: <StoreTab o={o} version={version} onInstalled={() => { bump(); setTab("installed"); }} /> },
+          { id: "revocations", label: "Revocations", content: <RevocationsTab o={o} /> },
+          { id: "audit", label: "Audit log", content: <AuditTab o={o} /> },
+          { id: "settings", label: "Settings", content: <SettingsTab o={o} /> },
+        ]} />
+      </div>
+    </ToastProvider>
+  );
+}

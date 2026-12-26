@@ -22,7 +22,7 @@ func scratchFrontend(t *testing.T) string {
 		t.Skip("npm install has not been run")
 	}
 	root := t.TempDir()
-	for _, p := range []string{"scripts", "shell", "packages/sdk", "packages/ui/src", "extensions/hello-ext", "tsconfig.ext.json", "package.json"} {
+	for _, p := range []string{"scripts", "shell", "packages/sdk", "packages/ui/src", "packages/ui/package.json", "extensions/hello-ext", "tsconfig.ext.json", "package.json"} {
 		if err := os.MkdirAll(filepath.Join(root, filepath.Dir(p)), 0o755); err != nil {
 			t.Fatal(err)
 		}

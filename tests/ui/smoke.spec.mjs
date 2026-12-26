@@ -43,11 +43,12 @@ test.describe("shell @remote", () => {
 });
 
 test.describe("anonymous visitor", () => {
-  // The refused boot call is the expected behaviour here, so its 401 (and the browser's console line about it) is allowed.
-  test.use({ allowedErrors: [/\b401\b/] });
-  test("is told the boot was refused and sees no nav", async ({ page }) => {
+  // The refused boot call (401) and the missing sign-in status route (404, this server has no identity module) are the
+  // expected behaviour here, so they and the browser's console lines about them are allowed.
+  test.use({ allowedErrors: { any: [/\b401\b/, /\b404\b/] } });
+  test("is sent to the sign-in page and sees no nav", async ({ page }) => {
     await page.goto("/");
-    await expect(page.locator(".nb-error")).toContainText("HTTP 401");
+    await expect(page.getByRole("heading", { name: /Sign in to Nebula/ })).toBeVisible();
     await expect(page.locator("nav")).toHaveCount(0);
   });
 });

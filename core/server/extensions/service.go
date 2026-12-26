@@ -114,9 +114,10 @@ type Boot struct {
 	Features   map[string]bool `json:"features"`
 }
 type BootUser struct {
-	ID    string   `json:"id"`
-	Name  string   `json:"name,omitempty"`
-	Roles []string `json:"roles"`
+	ID     string   `json:"id"`
+	Name   string   `json:"name,omitempty"`
+	Roles  []string `json:"roles"`
+	Scopes []string `json:"scopes"` // effective scopes, so the shell can decide what to show without another call
 }
 type BootTenant struct {
 	ID   string `json:"id"`
@@ -436,7 +437,7 @@ func (s *Service) Boot(ctx context.Context) (Boot, error) {
 	if err != nil {
 		return Boot{}, err
 	}
-	b := Boot{APIVersion: "v1", User: BootUser{ID: p.UserID, Name: p.Name, Roles: nz(p.Roles)},
+	b := Boot{APIVersion: "v1", User: BootUser{ID: p.UserID, Name: p.Name, Roles: nz(p.Roles), Scopes: nz(p.Scopes)},
 		Tenant: BootTenant{ID: p.TenantID, Name: p.TenantID}, ImportMap: ImportMap{Imports: map[string]string{}},
 		Extensions: []Extension{}, Features: map[string]bool{}}
 	for _, te := range all {

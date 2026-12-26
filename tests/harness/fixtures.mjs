@@ -5,7 +5,7 @@
 //   asRole(role, tenant?)  a Page that is already logged in as admin | editor | viewer in that tenant
 //                      (own browser context, storageState cached per role and tenant, closed after the test)
 //   apiAs(role, tenant?)   an authenticated APIRequestContext (bearer token or cookie) for setup and assertions
-//   allowedErrors      option, RegExp[]: console errors, page errors and failed requests that are expected in this test
+//   allowedErrors      option, RegExp or { any: RegExp[] }: console errors, page errors and failed requests that are expected in this test
 //   a11y(page, opts)   runs axe-core and fails on serious or critical violations
 //   An automatic gate: any console.error, uncaught page error, failed request or HTTP >= 400 response in any page
 //   of the test fails the test, unless it matches allowedErrors.
@@ -45,7 +45,9 @@ export const test = base.extend({
   // Automatic: fails the test after it ran when anything unexpected was seen.
   errorGate: [async ({ problems, allowedErrors }, use) => {
     await use();
-    const bad = problems.filter((p) => !allowedErrors.some((re) => re.test(p)));
+    // Playwright reads an array given to test.use() as [value, options], so several patterns go in as { any: [...] }.
+    const allowed = Array.isArray(allowedErrors) ? allowedErrors : allowedErrors?.any ?? (allowedErrors ? [allowedErrors] : []);
+    const bad = problems.filter((p) => !allowed.some((re) => re.test(p)));
     pwExpect(bad, "console errors, page errors or failed requests (allow them with test.use({ allowedErrors: [/.../] }))").toEqual([]);
   }, { auto: true }],
 

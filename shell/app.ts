@@ -1,5 +1,6 @@
 // The Nebula shell: nav, router and Shadow DOM sandbox for extension routes.
 import { createHostContext, matchRoute, newBus, newRegistry, type HostContext } from "../packages/sdk/src/host";
+import { installViews } from "./views/install";
 import type { Disposable, ExtensionModule, MountProps, ThemeApi } from "@nebula/sdk";
 
 interface BootExt {
@@ -7,7 +8,7 @@ interface BootExt {
   manifest?: { web?: { styles?: string[]; entry?: string }; contributes?: { nav?: { id: string; title: string; route: string; order?: number }[] } };
 }
 interface Boot {
-  user: { id: string; roles: string[] }; tenant: { id: string };
+  user: { id: string; roles: string[]; scopes?: string[] }; tenant: { id: string };
   importMap: { imports: Record<string, string> }; extensions: BootExt[];
 }
 const G = (window as unknown as { __NEBULA__: { base: string; boot: Boot; headers(): Record<string, string> } }).__NEBULA__;
@@ -169,6 +170,7 @@ async function loadExtensions() {
     }
   }));
 }
+await installViews({ registry, nav, base, headers: G.headers, user: boot.user, notify });
 await loadExtensions();
 renderNav();
 await route();

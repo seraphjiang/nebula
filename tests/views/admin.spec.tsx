@@ -1,0 +1,146 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { ApiError } from "../../shell/views/api";
+import { AdminExtensions } from "../../shell/views/admin";
+import { byText, click, fakeApi, forbidden, mountShadow, settle, type, field, fire } from "./harness";
+
+const hello = { id: "nebula.hello", name: "Hello", version: "0.1.0", state: "installed", policy: "blocked", verified: false, requestedPermissions: ["kv", "datasource:logs"], pendingPermissions: ["kv", "datasource:logs"], grantedPermissions: [] };
+const page = (items: unknown[]) => ({ items, nextCursor: null });
+const noVersions = () => { throw new ApiError(404, "not_found", "no versions"); };
+
+test("installed tab lists extensions with status and signed badges and an approve action", async () => {
+  const api = fakeApi({ "GET /v1/extensions": page([hello]), "GET /v1/extensions/nebula.hello/versions": noVersions });
+  const m = await mountShadow(<AdminExtensions api={api} />);
+  const row = m.q('tr[data-ext="nebula.hello"]');
+  assert.match(row.textContent!, /Awaiting approval/);
+  assert.match(row.textContent!, /Unsigned/);
+  assert.ok(byText(m, "button", "Review and approve"));
+  assert.ok(m.qa("select").some((s) => s.getAttribute("aria-label") === "Policy for Hello"), "policy select is labelled");
+  m.unmount();
+});
+
+test("approve dialog shows each permission, marks new ones, and PATCHes policy plus exactly the missing grants", async () => {
+  const api = fakeApi({ "GET /v1/extensions": page([hello]), "GET /v1/extensions/nebula.hello/versions": noVersions, "PATCH /v1/extensions/nebula.hello": { ...hello, policy: "default-on", state: "enabled" } });
+  const m = await mountShadow(<AdminExtensions api={api} />);
+  await click(byText(m, "button", "Review and approve")!);
+  const dlg = m.q('[role="dialog"]');
+  assert.match(dlg.textContent!, /kv/);
+  assert.match(dlg.textContent!, /datasource:logs/);
+  assert.equal(m.qa(".nb-badge").filter((b) => b.textContent === "new").length, 2);
+  const sel = field(m, "Who can use it") as unknown as HTMLSelectElement;
+  sel.value = "default-on"; await fire(sel, "change");
+  await click(byText(m, "button", "Approve and grant")!);
+  assert.deepEqual(api.calls.find((c) => c.method === "PATCH")!.body, { policy: "default-on", grantPermissions: ["kv", "datasource:logs"] });
+  m.unmount();
+});
+
+test("pending update shows a permission diff and approves exactly the new permissions at that version", async () => {
+  const active = { ...hello, state: "enabled", policy: "opt-in", pendingPermissions: [], grantedPermissions: ["kv"], requestedPermissions: ["kv"], verified: true };
+  const versions = { id: "nebula.hello", rollbackAvailable: true, previous: null,
+    active: { version: "0.1.0", status: "active", permissions: ["kv"], newPermissions: [], signed: true, revoked: false },
+    pending: { version: "0.2.0", status: "pending", permissions: ["kv", "http:api.example.test"], newPermissions: ["http:api.example.test"], signed: true, revoked: false } };
+  const api = fakeApi({ "GET /v1/extensions": page([active]), "GET /v1/extensions/nebula.hello/versions": versions,
+    "POST /v1/extensions/nebula.hello/update/approve": versions, "POST /v1/extensions/nebula.hello/rollback": versions });
+  const m = await mountShadow(<AdminExtensions api={api} />);
+  assert.match(m.text(), /Update 0\.2\.0/);
+  assert.ok(byText(m, "button", "Roll back"), "rollback offered when available");
+  await click(byText(m, "button", "Review update")!);
+  const dlg = m.q('[role="dialog"]');
+  assert.match(dlg.textContent!, /http:api\.example\.test/);
+  assert.equal(dlg.querySelectorAll(".nb-badge").length >= 2, true);
+  await click(byText(m, "button", "Approve update")!);
+  const call = api.calls.find((c) => c.path.endsWith("/update/approve"))!;
+  assert.deepEqual(call.body, { version: "0.2.0", grantPermissions: ["http:api.example.test"] });
+  m.unmount();
+});
+
+test("uninstall asks first, rollback is a separate confirmed action", async () => {
+  const api = fakeApi({ "GET /v1/extensions": page([{ ...hello, policy: "opt-in", state: "approved", pendingPermissions: [] }]),
+    "GET /v1/extensions/nebula.hello/versions": noVersions, "DELETE /v1/extensions/nebula.hello": undefined });
+  const m = await mountShadow(<AdminExtensions api={api} />);
+  await click(byText(m, "button", "Uninstall")!);
+  assert.equal(api.calls.some((c) => c.method === "DELETE"), false, "nothing deleted before confirming");
+  assert.match(m.q('[role="dialog"]').textContent!, /Uninstall Hello\?/);
+  await click(m.qa('[role="dialog"] button').find((b) => b.textContent === "Uninstall")!);
+  assert.equal(api.calls.filter((c) => c.method === "DELETE").length, 1);
+  m.unmount();
+});
+
+test("revoked extensions raise a visible notice", async () => {
+  const api = fakeApi({ "GET /v1/extensions": page([{ ...hello, state: "revoked", policy: "opt-in" }]), "GET /v1/extensions/nebula.hello/versions": noVersions });
+  const m = await mountShadow(<AdminExtensions api={api} />);
+  assert.match(m.q('[role="alert"]').textContent!, /Hello 0\.1\.0 was revoked/);
+  m.unmount();
+});
+
+test("store tab: unsigned installs need an explicit acknowledgement; signed ones do not", async () => {
+  const entries = [
+    { id: "a.unsigned", name: "Unsigned one", latestVersion: "1.0.0", publisher: "p", verified: false, categories: ["tools"], requestedPermissions: ["kv"] },
+    { id: "b.signed", name: "Signed one", latestVersion: "1.0.0", publisher: "p", verified: true, categories: ["data"], requestedPermissions: [] },
+  ];
+  const api = fakeApi({ "GET /v1/extensions": page([]), "GET /v1/store/extensions": (o) => page(entries.filter((e) => !o.query?.category || e.categories.includes(String(o.query.category)))),
+    "POST /v1/extensions": { ...hello } });
+  const m = await mountShadow(<AdminExtensions api={api} initialTab="store" />);
+  assert.deepEqual(m.qa("select option").map((o) => o.textContent), ["All categories", "data", "tools"]);
+  await click(m.qa("button").find((b) => b.getAttribute("aria-label") === "Install Unsigned one")!);
+  const install = () => m.qa('[role="dialog"] button').find((b) => b.textContent === "Install") as HTMLButtonElement;
+  assert.equal(install().disabled, true);
+  const box = m.q<HTMLInputElement>('[role="dialog"] input[type="checkbox"]');
+  box.checked = true; await fire(box, "change");
+  assert.equal(install().disabled, false);
+  await click(install());
+  assert.deepEqual(api.calls.find((c) => c.method === "POST")!.body, { id: "a.unsigned", allowUnsigned: true });
+  m.unmount();
+
+  const m2 = await mountShadow(<AdminExtensions api={api} initialTab="store" />);
+  await click(m2.qa("button").find((b) => b.getAttribute("aria-label") === "Install Signed one")!);
+  assert.equal(m2.qa('[role="dialog"] input[type="checkbox"]').length, 0, "no acknowledgement for signed extensions");
+  await click(m2.qa('[role="dialog"] button').find((b) => b.textContent === "Install")!);
+  assert.deepEqual(api.calls.filter((c) => c.method === "POST").at(-1)!.body, { id: "b.signed", allowUnsigned: false });
+  m2.unmount();
+});
+
+test("search sends the query", async () => {
+  const api = fakeApi({ "GET /v1/extensions": page([]), "GET /v1/store/extensions": page([]) });
+  const m = await mountShadow(<AdminExtensions api={api} initialTab="store" />);
+  await type(field(m, "Search the store"), "hello");
+  await fire(m.q("form"), "submit"); await settle();
+  assert.equal(api.calls.filter((c) => c.path === "/v1/store/extensions").at(-1)!.query!.q, "hello");
+  assert.match(m.text(), /No extensions match/);
+  m.unmount();
+});
+
+test("403s render a plain message in every tab instead of crashing", async () => {
+  const deny = { "GET /v1/extensions": forbidden, "GET /v1/store/extensions": forbidden, "GET /v1/store/revocations": forbidden, "GET /v1/audit": forbidden, "GET /v1/store/policy": forbidden };
+  for (const tab of ["installed", "store", "revocations", "audit", "settings"]) {
+    const m = await mountShadow(<AdminExtensions api={fakeApi(deny)} initialTab={tab} />);
+    await settle();
+    assert.match(m.q('[role="alert"]').textContent!, /role does not allow this/, tab);
+    m.unmount();
+  }
+});
+
+test("audit tab filters by action and pages with a cursor", async () => {
+  const ev = (seq: number) => ({ seq, time: "2026-01-02T03:04:05Z", actor: "root", action: "extension.install", target: "a@1", outcome: "ok", detail: {} });
+  const api = fakeApi({ "GET /v1/audit": (o) => (o.query?.cursor ? { items: [ev(1)], nextCursor: null } : { items: [ev(2)], nextCursor: "c1" }) });
+  const m = await mountShadow(<AdminExtensions api={api} initialTab="audit" />);
+  assert.equal(m.qa("tbody tr").length, 1);
+  assert.match(m.text(), /2026-01-02 03:04:05Z/);
+  await click(byText(m, "button", "Load more")!);
+  assert.equal(m.qa("tbody tr").length, 2);
+  assert.equal(byText(m, "button", "Load more"), undefined);
+  await type(field(m, "Action"), "extension.install");
+  await fire(m.qa("form")[0]!, "submit"); await settle();
+  assert.equal(api.calls.at(-1)!.query!.action, "extension.install");
+  m.unmount();
+});
+
+test("tabs follow the WAI-ARIA pattern (roving tabindex, arrow keys)", async () => {
+  const api = fakeApi({ "GET /v1/extensions": page([]), "GET /v1/store/extensions": page([]) });
+  const m = await mountShadow(<AdminExtensions api={api} />);
+  const tabs = m.qa('[role="tab"]');
+  assert.deepEqual(tabs.map((t) => t.getAttribute("tabindex")), ["0", "-1", "-1", "-1", "-1"]);
+  await fire(tabs[0]!.parentElement!, "keydown", { key: "ArrowRight" }); await settle();
+  assert.equal(m.qa('[role="tab"]')[1]!.getAttribute("aria-selected"), "true");
+  m.unmount();
+});

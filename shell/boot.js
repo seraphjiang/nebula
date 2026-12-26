@@ -12,7 +12,17 @@
     }
     token = sessionStorage.getItem("nebula.token") || "";
   } catch (e) { /* storage blocked: rely on cookie/proxy auth */ }
-  var headers = function () { return token ? { Authorization: "Bearer " + token } : {}; };
+  var cookie = function (name) {
+    var m = new RegExp("(?:^|; )" + name + "=([^;]*)").exec(document.cookie);
+    return m ? decodeURIComponent(m[1]) : "";
+  };
+  // Bearer token when one was handed over; the CSRF header for cookie sessions (the server only checks it on writes).
+  var headers = function () {
+    var h = token ? { Authorization: "Bearer " + token } : {};
+    var c = cookie("nebula_csrf");
+    if (c) h["X-CSRF-Token"] = c;
+    return h;
+  };
   var fail = function (msg) {
     var r = document.getElementById("nb-root");
     r.textContent = "";
@@ -21,12 +31,18 @@
     p.textContent = msg;
     r.appendChild(p);
   };
+  var needLogin = false;
   fetch(base + "/v1/boot", { headers: headers(), credentials: "same-origin" })
     .then(function (res) {
+      if (res.status === 401) { needLogin = true; return null; } // not signed in: show setup or sign-in
       if (!res.ok) throw new Error("boot failed: HTTP " + res.status);
       return res.json();
     })
     .then(function (boot) {
+      if (needLogin) {
+        window.__NEBULA__ = { base: base, boot: null, headers: headers };
+        return import(base + "/_shell/login.js");
+      }
       var imports = Object.assign({}, boot.importMap && boot.importMap.imports);
       imports["@nebula/sdk"] = base + "/_shell/sdk.js";
       var s = document.createElement("script");

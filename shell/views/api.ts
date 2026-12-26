@@ -1,0 +1,83 @@
+// Browser API client for the built-in views. Cookie sessions (credentials + CSRF header), bearer tokens, base path
+// aware, and one error type that carries the server's apierr shape. No DOM access: everything is injected.
+
+export class ApiError extends Error {
+  constructor(public status: number, public code: string, message: string, public hint?: string) { super(message); this.name = "ApiError"; }
+  get forbidden() { return this.status === 403; }
+  get unauthenticated() { return this.status === 401; }
+}
+
+export interface ApiDeps {
+  /** URL prefix the app is served under, no trailing slash. */
+  base: string;
+  /** Extra headers per request: Authorization for token mode, X-CSRF-Token for cookie sessions. */
+  headers(): Record<string, string>;
+  fetchImpl?: typeof fetch;
+  /** Called when the server says the session is gone (401). */
+  onUnauthorized?(): void;
+  newKey?(): string;
+}
+
+export interface ReqOpts { body?: unknown; query?: Record<string, string | number | undefined>; signal?: AbortSignal }
+
+export interface Api {
+  request<T = unknown>(method: string, path: string, o?: ReqOpts): Promise<T>;
+  get<T = unknown>(path: string, query?: ReqOpts["query"], signal?: AbortSignal): Promise<T>;
+}
+
+const randomKey = () => (globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2) + Date.now().toString(36));
+
+export function createApi(d: ApiDeps): Api {
+  const f = d.fetchImpl ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
+  async function request<T>(method: string, path: string, o: ReqOpts = {}): Promise<T> {
+    if (!path.startsWith("/") || path.startsWith("//")) throw new Error("api: path must be absolute within the app");
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(o.query ?? {})) if (v !== undefined && v !== "") q.set(k, String(v));
+    const qs = q.toString();
+    const url = d.base + path + (qs ? "?" + qs : "");
+    const headers: Record<string, string> = { Accept: "application/json", ...d.headers() };
+    let body: string | undefined;
+    if (o.body !== undefined) { headers["Content-Type"] = "application/json"; body = JSON.stringify(o.body); }
+    if (method !== "GET" && method !== "HEAD") headers["Idempotency-Key"] = (d.newKey ?? randomKey)();
+    let res: Response;
+    try { res = await f(url, { method, headers, body, credentials: "same-origin", signal: o.signal }); }
+    catch (e) {
+      if ((e as Error)?.name === "AbortError") throw e;
+      throw new ApiError(0, "network", "Cannot reach the server.", "Check your connection and try again.");
+    }
+    if (res.status === 204) return undefined as T;
+    let data: unknown = null;
+    const text = await res.text();
+    if (text) { try { data = JSON.parse(text); } catch { /* not JSON */ } }
+    if (!res.ok) {
+      const e = (data ?? {}) as { code?: string; message?: string; hint?: string };
+      const err = new ApiError(res.status, e.code ?? "http_" + res.status, e.message ?? "Request failed (HTTP " + res.status + ").", e.hint);
+      if (res.status === 401) d.onUnauthorized?.();
+      throw err;
+    }
+    return data as T;
+  }
+  return { request, get: (path, query, signal) => request("GET", path, { query, signal }) };
+}
+
+/** Reads one cookie out of a document.cookie string. */
+export function readCookie(cookies: string, name: string): string {
+  for (const part of cookies.split(";")) {
+    const i = part.indexOf("=");
+    if (i > 0 && part.slice(0, i).trim() === name) { try { return decodeURIComponent(part.slice(i + 1).trim()); } catch { return ""; } }
+  }
+  return "";
+}
+
+/** Server codes that mean "your role lacks the scope" (other 403s, like a wrong setup token, keep their own message). */
+const ROLE_CODES = new Set(["permission_denied", "forbidden", "insufficient_scope", "admin_required", "scope_escalation"]);
+
+/** A message a person can act on. 403s are an expected outcome for non-admins, not a crash. */
+export function describeError(e: unknown): string {
+  if (e instanceof ApiError) {
+    if (e.status === 403 && ROLE_CODES.has(e.code)) return "Your role does not allow this." + (e.hint ? " " + e.hint : "");
+    if (e.status === 401 && e.code === "unauthenticated") return "Your session has ended. Sign in again.";
+    return e.message + (e.hint ? " " + e.hint : "");
+  }
+  return e instanceof Error ? e.message : String(e);
+}

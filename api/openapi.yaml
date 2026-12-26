@@ -738,7 +738,7 @@ components:
       required: [apiVersion, user, tenant, importMap, extensions]
       properties:
         apiVersion: { type: string }
-        user: { type: object, required: [id, roles], properties: { id: { type: string }, name: { type: string }, roles: { type: array, items: { type: string } } } }
+        user: { type: object, required: [id, roles], properties: { id: { type: string }, name: { type: string }, roles: { type: array, items: { type: string } }, scopes: { type: array, items: { type: string }, description: Effective scopes of the caller } } }
         tenant: { type: object, required: [id], properties: { id: { type: string }, name: { type: string } } }
         importMap: { type: object, properties: { imports: { type: object, additionalProperties: { type: string } } } }
         extensions: { type: array, items: { $ref: "#/components/schemas/Extension" } }

@@ -1,0 +1,39 @@
+// Size budget for the shell bundle. "Initial" = an entry file plus the chunks it imports statically (what a first paint costs);
+// the admin and "my extensions" screens are lazy chunks, budgeted separately. Budgets are gzip bytes: raise them deliberately.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { gzipSync } from "node:zlib";
+import { join } from "node:path";
+import { buildShell, root } from "../../scripts/build.mjs";
+
+// Raised after the agent panel joined the shell build and shares Preact with the screens (whole shell 40.7 KB gzip measured).
+const BUDGET = { initialApp: 7 * 1024, initialLogin: 19 * 1024, lazyScreens: 22 * 1024, total: 44 * 1024 };
+const out = join(root, "dist/shell");
+const gz = (f) => gzipSync(readFileSync(join(out, f)), { level: 9 }).length;
+const staticImports = (f) => [...readFileSync(join(out, f), "utf8").matchAll(/(?:^|[;}])\s*(?:import|export)\s*(?:[^"'`;]*?from)?\s*"\.\/([^"]+\.js)"/g)].map((m) => m[1]);
+const dynamicImports = (f) => [...readFileSync(join(out, f), "utf8").matchAll(/import\("\.\/([^"]+\.js)"\)/g)].map((m) => m[1]);
+function closure(f, seen = new Set()) { if (seen.has(f)) return seen; seen.add(f); for (const c of staticImports(f)) closure(c, seen); return seen; }
+
+const files = await buildShell();
+const report = (name, set) => { const n = [...set].reduce((a, f) => a + gz(f), 0); console.log(`  ${name}: ${n} B gzip (${[...set].join(", ")})`); return n; };
+
+test("initial load of the app stays within budget", () => {
+  assert.ok(report("app", closure("app.js")) <= BUDGET.initialApp);
+});
+test("initial load of the sign-in page stays within budget", () => {
+  assert.ok(report("login", closure("login.js")) <= BUDGET.initialLogin);
+});
+test("the heavy screens are lazy chunks, not part of the initial app", () => {
+  const initial = closure("app.js");
+  const lazy = new Set(dynamicImports("app.js").flatMap((f) => [...closure(f)]).filter((f) => !initial.has(f)));
+  assert.ok(lazy.size > 0, "app.js must load the screens through dynamic import");
+  assert.ok(report("lazy screens (beyond app)", lazy) <= BUDGET.lazyScreens);
+  const admin = [...lazy].find((f) => /Install and approve|Audit log/.test(readFileSync(join(out, f), "utf8")));
+  assert.ok(admin, "admin screens live in a lazy chunk");
+});
+test("whole shell build stays within budget", () => {
+  const n = files.reduce((a, f) => a + f.gzip, 0);
+  console.log(`  total shell: ${n} B gzip across ${files.length} files`);
+  assert.ok(n <= BUDGET.total);
+});
