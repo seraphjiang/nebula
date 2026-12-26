@@ -100,11 +100,11 @@ test("share links round-trip and reject garbage", () => {
 });
 
 // ---- the store against a fake extension context ----
-function fakeCtx({ queryLog = [], fail } = {}) {
-  const storage = new Map();
+function fakeCtx({ queryLog = [], fail, user = { id: "u-alice", roles: ["admin"] }, storage = new Map() } = {}) {
   const dsList = [{ id: "d-os", name: "Logs", type: "opensearch", queryLanguages: ["ppl", "sql"], default: true }, { id: "d-ch", name: "CH", type: "clickhouse", queryLanguages: ["sql"] }, { id: "d-pr", name: "Prom", type: "prometheus", queryLanguages: ["promql"] }];
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
   const ctx = {
+    user,
     data: { listDatasources: async () => dsList },
     storage: {
       list: async (scope, prefix) => [...storage].filter(([k]) => k.startsWith(scope + "|" + prefix)).map(([k, v]) => ({ key: k.split("|")[1], value: v, updatedAt: "" })),
@@ -216,4 +216,70 @@ test("store: openTrace navigates to the trace route", async () => {
   const f = fakeCtx(); const x = S.createExplorer(f.ctx); await x.init();
   x.openTrace("abcdef0123456789");
   assert.equal(f.ctx.navigated, "/traces/abcdef0123456789?ds=d-os");
+});
+
+// ---- R11-01: queries are built from the scanner, not regex surgery on user text ----
+const HQ = (t) => L.histogramQuery("ppl", t, "@timestamp", "5m");
+test("R11-01 histogram: quotes, pipes in strings, comments, unterminated text and non row-preserving commands", () => {
+  assert.equal(HQ("source=l | where msg = 'a | stats b'"), "source=l | where msg = 'a | stats b' | stats count() by span(@timestamp, 5m)", "a pipe inside a string is not a command");
+  assert.equal(HQ("source=l | where msg = 'it''s | head 1'"), "source=l | where msg = 'it''s | head 1' | stats count() by span(@timestamp, 5m)");
+  assert.equal(HQ("source=l | where msg = 'a\\\\'"), "source=l | where msg = 'a\\\\' | stats count() by span(@timestamp, 5m)", "an escaped backslash closes the string");
+  assert.equal(HQ("source=l | where msg = 'a\\'"), null, "a backslash-quote does not close it");
+  assert.equal(HQ("source=l | where x = 'abc"), null, "unterminated string");
+  assert.equal(HQ("source=l | where a = 1 // note"), null, "trailing line comment would swallow the appended stats");
+  assert.equal(HQ("source=l | where a = 1 -- note"), null);
+  assert.equal(HQ("source=l /* x */ | where a = 1"), null);
+  assert.equal(HQ("source=l | head 5"), null);
+  assert.equal(HQ("source=l | eval x=1 | head 5"), null);
+  assert.equal(HQ("source=l | join left=a right=b ON a.id = b.id [ source=o ]"), null, "join is not row preserving");
+  assert.equal(HQ("source=l | where a in (1, 2) | sort - a | fields a, b"), "source=l | where a in (1, 2) | sort - a | fields a, b | stats count() by span(@timestamp, 5m)");
+  assert.equal(HQ("source=l | where (a = 1"), null, "unbalanced brackets");
+  assert.equal(HQ("source=l | | where a = 1"), null, "empty command");
+  assert.equal(HQ("stats count() by a"), null);
+  assert.equal(L.histogramQuery("ppl", "source=l", "ts`; drop", "5m"), null, "a time field with a backtick cannot be quoted");
+  assert.equal(L.histogramQuery("ppl", "source=l", "@timestamp", "5m); x"), null, "the interval is validated too");
+});
+test("R11-01 addFilter: values with quote, backslash, pipe, backtick, newline, comment markers", () => {
+  const F = (v, f = "service") => L.addFilter("ppl", "source=l", f, v);
+  assert.equal(F("a|b"), "source=l | where service = 'a|b'");
+  assert.equal(F("a`b"), "source=l | where service = 'a`b'");
+  assert.equal(F("--x // /* y"), "source=l | where service = '--x // /* y'");
+  assert.equal(F("a'b"), "source=l | where service = 'a''b'");
+  assert.equal(F("end\\"), "source=l | where service = 'end\\\\'", "a trailing backslash is doubled so it cannot escape the closing quote");
+  assert.equal(F("x' | eval y=1 | where 'a"), "source=l | where service = 'x'' | eval y=1 | where ''a'", "an injection attempt stays inside one literal");
+  assert.equal(F("line1\nline2"), null, "control characters are refused, not guessed");
+  assert.equal(F("v", "a`b"), null);
+  assert.equal(F("v", "x y"), "source=l | where `x y` = 'v'");
+  // the scanner agrees with itself: what addFilter produced is one more segment, the injected pipes are inside the literal
+  const out = L.addFilter("ppl", "source=l", "service", "x' | eval y=1 | where 'a");
+  assert.equal(L.splitPipes(out).length, 2);
+  assert.equal(L.addFilter("ppl", "source=l | where a = 'unterminated", "s", "v"), null);
+  assert.equal(L.addFilter("ppl", "source=l // c", "s", "v"), null, "a comment would swallow the filter");
+  assert.equal(L.addFilter("ppl", "select 1", "s", "v"), null);
+});
+
+// ---- R11-02: saved query owner and who may change it ----
+test("R11-02 saved queries record the owner; workspace queries are changed only by owner or admin; private ones are mine", async () => {
+  const storage = new Map();
+  const mk = async (user) => { const f = fakeCtx({ user, storage }); const x = S.createExplorer(f.ctx, { analyzeDelayMs: 0 }); await x.init(); x.setText("source=l"); return x; };
+  const admin = await mk({ id: "u-admin", roles: ["admin"] });
+  await admin.save("Team", "tenant");
+  assert.equal([...storage.entries()].find(([k]) => k.startsWith("tenant|"))[1].createdBy, "u-admin");
+  const bob = await mk({ id: "u-bob", roles: ["member"] });
+  await bob.loadSaved();
+  const team = bob.get().saved.find((q) => q.name === "Team");
+  assert.equal(team.createdBy, "u-admin");
+  assert.equal(bob.canModify(team), false);
+  await assert.rejects(() => bob.deleteSaved(team.id), /owner or an administrator/);
+  await assert.rejects(() => bob.save("Team", "tenant"), /owner or an administrator/);
+  assert.equal([...storage.keys()].filter((k) => k.startsWith("tenant|")).length, 1, "nothing changed");
+  await bob.save("Mine", "user");
+  const mine = bob.get().saved.find((q) => q.name === "Mine");
+  assert.equal(bob.canModify(mine), true);
+  const other = await mk({ id: "u-admin2", roles: ["admin"] });
+  await other.loadSaved();
+  assert.equal(other.canModify(other.get().saved.find((q) => q.name === "Team")), true, "an administrator may");
+  await other.save("Team", "tenant");
+  assert.equal([...storage.entries()].find(([k]) => k.startsWith("tenant|"))[1].createdBy, "u-admin", "replacing keeps the original owner");
+  await bob.deleteSaved(mine.id);
 });
