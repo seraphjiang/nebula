@@ -1,0 +1,42 @@
+{
+  "id": "nebula.metrics",
+  "name": "Metrics",
+  "version": "0.1.0",
+  "description": "Explore Prometheus metrics with PromQL: editor with diagnostics and completions, instant and range queries, several queries and series, units, saved and shared queries, and an agent tool and chart for PromQL.",
+  "engines": { "nebula": "^0.1.0", "sdk": "^0.1.0" },
+  "web": { "entry": "web/index.js", "styles": ["web/index.css"], "isolation": "shadow" },
+  "contributes": {
+    "nav": [{ "id": "metrics", "title": "Metrics", "route": "/metrics", "icon": "layers", "order": 16 }],
+    "agentContext": ["metrics"],
+    "agent": {
+      "tools": [{
+        "name": "promql_query",
+        "description": "Run a read-only PromQL query on a Prometheus datasource and return a summary per series (points, min, max, last, average). Range by default; mode instant gives the latest value of each series.",
+        "inputSchema": { "type": "object", "required": ["expr"], "additionalProperties": false, "properties": {
+          "expr": { "type": "string", "minLength": 1, "maxLength": 8192 },
+          "datasource": { "type": "string", "maxLength": 200, "description": "Datasource id or name. Default: the default Prometheus datasource." },
+          "mode": { "enum": ["range", "instant"] },
+          "from": { "type": "string", "maxLength": 64, "description": "RFC 3339 or now-1h. Default now-1h." },
+          "to": { "type": "string", "maxLength": 64, "description": "RFC 3339 or now. Default now." },
+          "step": { "type": "string", "maxLength": 16, "description": "Resolution such as 30s or 5m. Default: derived from the range." }
+        } },
+        "readOnly": true
+      }],
+      "renderers": [{
+        "id": "chart",
+        "description": "A time series chart. Give `expr` (the chart queries Prometheus itself) or ready `series` with [epoch ms, value] points.",
+        "propsSchema": { "type": "object", "additionalProperties": false, "properties": {
+          "title": { "type": "string", "maxLength": 120 },
+          "expr": { "type": "string", "maxLength": 8192 },
+          "datasource": { "type": "string", "maxLength": 200 },
+          "from": { "type": "string", "maxLength": 64 }, "to": { "type": "string", "maxLength": 64 }, "step": { "type": "string", "maxLength": 16 },
+          "unit": { "type": "string", "maxLength": 24 },
+          "kind": { "enum": ["line", "area", "bars"] },
+          "series": { "type": "array", "maxItems": 24, "items": { "type": "object", "required": ["name", "points"], "properties": { "name": { "type": "string", "maxLength": 200 }, "points": { "type": "array", "maxItems": 2000, "items": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 } } } } }
+        } }
+      }],
+      "slashCommands": [{ "name": "promql", "description": "Run a PromQL expression and show a summary of the series." }]
+    }
+  },
+  "permissions": ["datasource:*", "kv", "agent:contribute"]
+}

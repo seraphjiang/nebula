@@ -1,0 +1,254 @@
+[
+  {
+    "name": "basic",
+    "from": "clickhouse",
+    "to": "sql",
+    "text": "SELECT service, count() AS n FROM logs WHERE level = 'ERROR' AND Timestamp \u003e now() - INTERVAL 1 HOUR GROUP BY service ORDER BY n DESC LIMIT 5",
+    "hints": {
+      "tableMap": {
+        "logs": "otel.otel_logs",
+        "otel_traces": "otel.otel_traces"
+      },
+      "fieldMap": {
+        "level": "SeverityText",
+        "service": "ServiceName"
+      }
+    },
+    "expect": "SELECT ServiceName, count() AS n FROM otel.otel_logs WHERE SeverityText = 'ERROR' AND Timestamp \u003e now() - INTERVAL 1 HOUR GROUP BY ServiceName ORDER BY n DESC LIMIT 5",
+    "warnings": 0
+  },
+  {
+    "name": "alias_join",
+    "from": "clickhouse",
+    "to": "sql",
+    "text": "SELECT l.service, t.SpanName FROM logs l JOIN otel_traces t ON l.TraceId = t.TraceId WHERE l.level = 'WARN'",
+    "hints": {
+      "tableMap": {
+        "logs": "otel.otel_logs",
+        "otel_traces": "otel.otel_traces"
+      },
+      "fieldMap": {
+        "level": "SeverityText",
+        "service": "ServiceName"
+      }
+    },
+    "expect": "SELECT l.ServiceName, t.SpanName FROM otel.otel_logs l JOIN otel.otel_traces t ON l.TraceId = t.TraceId WHERE l.SeverityText = 'WARN'",
+    "warnings": 0
+  },
+  {
+    "name": "format_clause",
+    "from": "clickhouse",
+    "to": "sql",
+    "text": "SELECT 1 FROM logs FORMAT JSON",
+    "hints": {
+      "tableMap": {
+        "logs": "otel.otel_logs",
+        "otel_traces": "otel.otel_traces"
+      },
+      "fieldMap": {
+        "level": "SeverityText",
+        "service": "ServiceName"
+      }
+    },
+    "expect": "SELECT 1 FROM otel.otel_logs",
+    "warnings": 1
+  },
+  {
+    "name": "insert",
+    "from": "clickhouse",
+    "to": "sql",
+    "text": "INSERT INTO logs VALUES (1)",
+    "hints": {
+      "tableMap": {
+        "logs": "otel.otel_logs",
+        "otel_traces": "otel.otel_traces"
+      },
+      "fieldMap": {
+        "level": "SeverityText",
+        "service": "ServiceName"
+      }
+    },
+    "expect": "",
+    "unsupported": [
+      "statement"
+    ],
+    "warnings": 0
+  },
+  {
+    "name": "drop",
+    "from": "clickhouse",
+    "to": "sql",
+    "text": "DROP TABLE logs",
+    "hints": {
+      "tableMap": {
+        "logs": "otel.otel_logs",
+        "otel_traces": "otel.otel_traces"
+      },
+      "fieldMap": {
+        "level": "SeverityText",
+        "service": "ServiceName"
+      }
+    },
+    "expect": "",
+    "unsupported": [
+      "statement"
+    ],
+    "warnings": 0
+  },
+  {
+    "name": "two_statements",
+    "from": "clickhouse",
+    "to": "sql",
+    "text": "SELECT 1; SELECT 2",
+    "hints": {
+      "tableMap": {
+        "logs": "otel.otel_logs",
+        "otel_traces": "otel.otel_traces"
+      },
+      "fieldMap": {
+        "level": "SeverityText",
+        "service": "ServiceName"
+      }
+    },
+    "expect": "",
+    "unsupported": [
+      "statement"
+    ],
+    "warnings": 0
+  },
+  {
+    "name": "outfile",
+    "from": "clickhouse",
+    "to": "sql",
+    "text": "SELECT * FROM logs INTO OUTFILE '/tmp/x'",
+    "hints": {
+      "tableMap": {
+        "logs": "otel.otel_logs",
+        "otel_traces": "otel.otel_traces"
+      },
+      "fieldMap": {
+        "level": "SeverityText",
+        "service": "ServiceName"
+      }
+    },
+    "expect": "",
+    "unsupported": [
+      "INTO OUTFILE"
+    ],
+    "warnings": 0
+  },
+  {
+    "name": "placeholders",
+    "from": "clickhouse",
+    "to": "sql",
+    "text": "SELECT count() FROM logs WHERE Timestamp \u003e= {from:DateTime64(3)} AND level = {lvl:String}",
+    "hints": {
+      "tableMap": {
+        "logs": "otel.otel_logs",
+        "otel_traces": "otel.otel_traces"
+      },
+      "fieldMap": {
+        "level": "SeverityText",
+        "service": "ServiceName"
+      }
+    },
+    "expect": "SELECT count() FROM otel.otel_logs WHERE Timestamp \u003e= {from:DateTime64(3)} AND SeverityText = {lvl:String}",
+    "warnings": 0
+  },
+  {
+    "name": "cte",
+    "from": "clickhouse",
+    "to": "sql",
+    "text": "WITH e AS (SELECT service FROM logs WHERE level='ERROR') SELECT service, count() FROM e GROUP BY service",
+    "hints": {
+      "tableMap": {
+        "logs": "otel.otel_logs",
+        "otel_traces": "otel.otel_traces"
+      },
+      "fieldMap": {
+        "level": "SeverityText",
+        "service": "ServiceName"
+      }
+    },
+    "expect": "WITH e AS (SELECT ServiceName FROM otel.otel_logs WHERE SeverityText='ERROR') SELECT ServiceName, count() FROM e GROUP BY ServiceName",
+    "warnings": 0
+  },
+  {
+    "name": "unterminated",
+    "from": "clickhouse",
+    "to": "sql",
+    "text": "SELECT 'abc FROM logs",
+    "hints": {
+      "tableMap": {
+        "logs": "otel.otel_logs",
+        "otel_traces": "otel.otel_traces"
+      },
+      "fieldMap": {
+        "level": "SeverityText",
+        "service": "ServiceName"
+      }
+    },
+    "expect": "",
+    "unsupported": [
+      "syntax"
+    ],
+    "warnings": 0
+  },
+  {
+    "name": "unbalanced",
+    "from": "clickhouse",
+    "to": "sql",
+    "text": "SELECT count( FROM logs",
+    "hints": {
+      "tableMap": {
+        "logs": "otel.otel_logs",
+        "otel_traces": "otel.otel_traces"
+      },
+      "fieldMap": {
+        "level": "SeverityText",
+        "service": "ServiceName"
+      }
+    },
+    "expect": "",
+    "unsupported": [
+      "syntax"
+    ],
+    "warnings": 0
+  },
+  {
+    "name": "type_cast",
+    "from": "clickhouse",
+    "to": "sql",
+    "text": "SELECT toString(service)::String, CAST(level AS String) FROM logs",
+    "hints": {
+      "tableMap": {
+        "logs": "otel.otel_logs",
+        "otel_traces": "otel.otel_traces"
+      },
+      "fieldMap": {
+        "level": "SeverityText",
+        "service": "ServiceName"
+      }
+    },
+    "expect": "SELECT toString(ServiceName)::String, CAST(SeverityText AS String) FROM otel.otel_logs",
+    "warnings": 0
+  },
+  {
+    "name": "map_access",
+    "from": "clickhouse",
+    "to": "sql",
+    "text": "SELECT LogAttributes['http.route'], service FROM logs",
+    "hints": {
+      "tableMap": {
+        "logs": "otel.otel_logs",
+        "otel_traces": "otel.otel_traces"
+      },
+      "fieldMap": {
+        "level": "SeverityText",
+        "service": "ServiceName"
+      }
+    },
+    "expect": "SELECT LogAttributes['http.route'], ServiceName FROM otel.otel_logs",
+    "warnings": 0
+  }
+]

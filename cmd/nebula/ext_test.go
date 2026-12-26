@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -71,5 +72,32 @@ func TestExtPackSignVerifyCLI(t *testing.T) {
 	}
 	if err := runExt(nil, &out); err == nil {
 		t.Fatal("no subcommand")
+	}
+}
+
+func TestExtTestFindsKitAndReportsMissingNode(t *testing.T) {
+	var out strings.Builder
+	t.Setenv("NEBULA_TESTKIT_CLI", "")
+	dir := t.TempDir()
+	t.Chdir(dir)
+	if err := runExt([]string{"test", "."}, &out); err == nil || !strings.Contains(err.Error(), "test kit was not found") {
+		t.Fatalf("no kit: %v", err)
+	}
+	cli := filepath.Join(dir, "cli.mjs")
+	if err := os.WriteFile(cli, []byte("console.log('args', process.argv.slice(2).join(' '), process.env.NEBULA_BIN ? 'bin' : 'nobin'); process.exit(process.argv.includes('fail') ? 1 : 0)"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("NEBULA_TESTKIT_CLI", cli)
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("node not installed")
+	}
+	if err := runExt([]string{"test", "somedir", "--skip", "a11y"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "args somedir --skip a11y bin") {
+		t.Errorf("arguments and NEBULA_BIN not passed on: %q", out.String())
+	}
+	if err := runExt([]string{"test", "fail"}, &out); err == nil {
+		t.Error("a failing kit run must fail the command")
 	}
 }

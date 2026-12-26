@@ -8,6 +8,9 @@ export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navi
   return (
     <div class="nbv" data-view="home">
       <PageHeader title={`Welcome, ${p.name}`} description={p.tenant ? `You are working in the ${p.tenant} workspace.` : "Pick something to work on."} />
+      {p.items.length > 0 && !p.items.some((i) => !["/admin", "/me", "/settings"].some((c) => i.route === c || i.route.startsWith(c + "/"))) && (
+        <EmptyState icon="puzzle" title="No extension pages yet" description="Nothing is installed that adds pages. An administrator can install and approve extensions under Admin, Extensions." />
+      )}
       {p.items.length === 0 ? (
         <EmptyState icon="puzzle" title="Nothing here yet" description="No pages are available. Ask an administrator to install and approve an extension." />
       ) : (

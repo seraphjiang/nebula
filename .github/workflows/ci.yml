@@ -77,7 +77,7 @@ jobs:
           node --test --test-concurrency=1
           --test-reporter=spec --test-reporter-destination=stdout
           --test-reporter=junit --test-reporter-destination=reports/e2e.xml
-          tests/e2e/shell.test.mjs tests/e2e/agent.test.mjs tests/e2e/views.test.mjs tests/e2e/samples.test.mjs tests/e2e/isolation.test.mjs tests/e2e/dev.test.mjs
+          tests/e2e/shell.test.mjs tests/e2e/agent.test.mjs tests/e2e/views.test.mjs tests/e2e/samples.test.mjs tests/e2e/isolation.test.mjs tests/e2e/dev.test.mjs tests/ext/testkit.test.mjs tests/ext/conformance.test.mjs
       - name: UI harness end-to-end (Playwright, headless, authenticated roles, mock OIDC, a11y, visual)
         if: ${{ !cancelled() }}
         run: npm run test:ui:e2e # writes reports/ui-e2e.xml (JUnit); traces and videos of failures land in reports/ui-artifacts
@@ -94,6 +94,36 @@ jobs:
           path: |
             reports/
             coverage.out
+          retention-days: 30
+          if-no-files-found: warn
+
+  # Vanilla Nebula: the platform alone, no extensions installed or in the registry (tests/vanilla): boot, sign-in, empty
+  # state, extension manager, first install and removal, OpenAPI conformance against the live server, accessibility, size
+  # budget, and the guard that fails when core code names an extension id. Its own job so its result is visible on its own.
+  vanilla:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NEBULA_REQUIRE_BROWSER: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright-core install --with-deps chromium
+      - run: mkdir -p reports
+      - name: Vanilla suite (no extensions)
+        run: npm run test:vanilla # writes reports/vanilla-e2e.xml
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: vanilla-reports
+          path: reports/
           retention-days: 30
           if-no-files-found: warn
 
@@ -256,7 +286,7 @@ jobs:
       - run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
 
   build:
-    needs: test
+    needs: [test, vanilla]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -287,7 +317,7 @@ jobs:
           if-no-files-found: error
 
   docker:
-    needs: test
+    needs: [test, vanilla]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

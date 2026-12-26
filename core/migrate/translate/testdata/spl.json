@@ -1,0 +1,1474 @@
+[
+  {
+    "name": "simple_search_ppl",
+    "from": "spl",
+    "to": "ppl",
+    "text": "index=web error",
+    "hints": {
+      "index": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | where match(body, 'error')",
+    "warnings": 2
+  },
+  {
+    "name": "field_filters_ppl",
+    "from": "spl",
+    "to": "ppl",
+    "text": "index=web level=ERROR service=payment status\u003e=500",
+    "hints": {
+      "index": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | where severity_text = 'ERROR' and service = 'payment' and status \u003e= 500",
+    "warnings": 2
+  },
+  {
+    "name": "time_relative_ppl",
+    "from": "spl",
+    "to": "ppl",
+    "text": "index=web error earliest=-15m latest=now",
+    "hints": {
+      "index": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | where match(body, 'error') and `@timestamp` \u003e= date_sub(now(), interval 15 minute) and `@timestamp` \u003c now()",
+    "warnings": 2
+  },
+  {
+    "name": "time_epoch_ppl",
+    "from": "spl",
+    "to": "ppl",
+    "text": "index=web earliest=1700000000 latest=1700003600",
+    "hints": {
+      "index": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | where `@timestamp` \u003e= from_unixtime(1700000000) and `@timestamp` \u003c from_unixtime(1700003600)",
+    "warnings": 1
+  },
+  {
+    "name": "time_snap_ppl",
+    "from": "spl",
+    "to": "ppl",
+    "text": "index=web earliest=-7d@d latest=@d",
+    "hints": {
+      "index": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | where `@timestamp` \u003e= date_sub(now(), interval 7 day) and `@timestamp` \u003c now()",
+    "warnings": 3
+  },
+  {
+    "name": "or_group_ppl",
+    "from": "spl",
+    "to": "ppl",
+    "text": "index=web (status=500 OR status=503) host=web*",
+    "hints": {
+      "index": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | where status = 500 or status = 503 and like(host, 'web%')",
+    "warnings": 1
+  },
+  {
+    "name": "not_term_ppl",
+    "from": "spl",
+    "to": "ppl",
+    "text": "index=web NOT status=200 NOT debug",
+    "hints": {
+      "index": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | where not status = 200 and not match(body, 'debug')",
+    "warnings": 2
+  },
+  {
+    "name": "neq_missing_ppl",
+    "from": "spl",
+    "to": "ppl",
+    "text": "index=web status!=200",
+    "hints": {
+      "index": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | where isnull(status) or not status = 200",
+    "warnings": 1
+  },
+  {
+    "name": "in_list_ppl",
+    "from": "spl",
+    "to": "ppl",
+    "text": "index=web status IN (500, 502, 503)",
+    "hints": {
+      "index": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | where status = 500 or status = 502 or status = 503",
+    "warnings": 1
+  },
+  {
+    "name": "wildcard_value_ppl",
+    "from": "spl",
+    "to": "ppl",
+    "text": "index=web uri_path=\"/api/*\"",
+    "hints": {
+      "index": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | where like(uri_path, '/api/%')",
+    "warnings": 1
+  },
+  {
+    "name": "phrase_ppl",
+    "from": "spl",
+    "to": "ppl",
+    "text": "index=web \"connection refused\"",
+    "hints": {
+      "index": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | where match_phrase(body, 'connection refused')",
+    "warnings": 2
+  },
+  {
+    "name": "sourcetype_unmapped_ppl",
+    "from": "spl",
+    "to": "ppl",
+    "text": "index=web sourcetype=access_combined",
+    "hints": {
+      "index": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | where sourcetype = 'access_combined'",
+    "warnings": 3
+  },
+  {
+    "name": "sourcetype_mapped_ppl",
+    "from": "spl",
+    "to": "ppl",
+    "text": "sourcetype=access_combined status=404",
+    "hints": {
+      "sourceTypeMap": {
+        "access_combined": "otel-logs-demo"
+      },
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | where status = 404",
+    "warnings": 0
+  },
+  {
+    "name": "index_map_ppl",
+    "from": "spl",
+    "to": "ppl",
+    "text": "index=prod_web error",
+    "hints": {
+      "indexMap": {
+        "prod_web": "otel-logs-demo"
+      }
+    },
+    "expect": "source=otel-logs-demo | where match(body, 'error')",
+    "warnings": 2
+  },
+  {
+    "name": "stats_count_by_ppl",
+    "from": "spl",
+    "to": "ppl",
+    "text": "index=web | stats count by host",
+    "hints": {
+      "index": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | stats count() as count by host",
+    "warnings": 2
+  },
+  {
+    "name": "stats_multi_ppl",
+    "from": "spl",
+    "to": "ppl",
+    "text": "index=web | stats count, avg(bytes) as avg_bytes, max(bytes), dc(clientip) by host, status",
+    "hints": {
+      "index": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | stats count() as count, avg(bytes) as avg_bytes, max(bytes), distinct_count(clientip) as `dc(clientip)` by host, status",
+    "warnings": 2
+  },
+  {
+    "name": "stats_percentiles_ppl",
+    "from": "spl",
+    "to": "ppl",
+    "text": "index=web | stats p95(response_time) as p95, median(response_time) by host",
+    "hints": {
+      "index": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | stats percentile(response_time, 95) as p95, percentile(response_time, 50) as `median(response_time)` by host",
+    "warnings": 2
+  },
+  {
+    "name": "stats_values_ppl",
+    "from": "spl",
+    "to": "ppl",
+    "text": "index=web | stats values(user) by host",
+    "hints": {
+      "index": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo",
+    "unsupported": [
+      "values(user)"
+    ],
+    "warnings": 2
+  },
+  {
+    "name": "stats_eval_arg_ppl",
+    "from": "spl",
+    "to": "ppl",
+    "text": "index=web | stats count(eval(status\u003e=500)) as errors",
+    "hints": {
+      "index": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo",
+    "unsupported": [
+      "count(eval(status\u003e=500))"
+    ],
+    "warnings": 1
+  },
+  {
+    "name": "timechart_span_ppl",
+    "from": "spl",
+    "to": "ppl",
+    "text": "index=web | timechart span=5m count by host",
+    "hints": {
+      "index": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | stats count() as count by span(`@timestamp`, 5m) as _time, host | sort _time",
+    "warnings": 3
+  },
+  {
+    "name": "timechart_nospan_ppl",
+    "from": "spl",
+    "to": "ppl",
+    "text": "index=web | timechart avg(bytes)",
+    "hints": {
+      "index": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | stats avg(bytes) by span(`@timestamp`, 1h) as _time | sort _time",
+    "warnings": 2
+  },
+  {
+    "name": "top_ppl",
+    "from": "spl",
+    "to": "ppl",
+    "text": "index=web | top limit=5 clientip",
+    "hints": {
+      "index": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | top 5 clientip",
+    "warnings": 2
+  },
+  {
+    "name": "rare_by_ppl",
+    "from": "spl",
+    "to": "ppl",
+    "text": "index=web | rare uri_path by host",
+    "hints": {
+      "index": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | rare uri_path by host",
+    "warnings": 2
+  },
+  {
+    "name": "sort_head_ppl",
+    "from": "spl",
+    "to": "ppl",
+    "text": "index=web | stats count by host | sort - count | head 10",
+    "hints": {
+      "index": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | stats count() as count by host | sort -count | head 10",
+    "warnings": 2
+  },
+  {
+    "name": "sort_multi_ppl",
+    "from": "spl",
+    "to": "ppl",
+    "text": "index=web | sort -bytes, +host",
+    "hints": {
+      "index": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | sort -bytes, +host",
+    "warnings": 1
+  },
+  {
+    "name": "tail_ppl",
+    "from": "spl",
+    "to": "ppl",
+    "text": "index=web | tail 5",
+    "hints": {
+      "index": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo",
+    "unsupported": [
+      "tail"
+    ],
+    "warnings": 1
+  },
+  {
+    "name": "table_rename_ppl",
+    "from": "spl",
+    "to": "ppl",
+    "text": "index=web | table _time host status | rename host as server",
+    "hints": {
+      "index": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | fields `@timestamp`, host, status | rename host as server",
+    "warnings": 1
+  },
+  {
+    "name": "fields_remove_ppl",
+    "from": "spl",
+    "to": "ppl",
+    "text": "index=web | fields - _raw, bytes",
+    "hints": {
+      "index": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | fields - body, bytes",
+    "warnings": 1
+  },
+  {
+    "name": "dedup_ppl",
+    "from": "spl",
+    "to": "ppl",
+    "text": "index=web | dedup host, status",
+    "hints": {
+      "index": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | dedup host, status",
+    "warnings": 1
+  },
+  {
+    "name": "eval_math_ppl",
+    "from": "spl",
+    "to": "ppl",
+    "text": "index=web | eval kb=round(bytes/1024,2), ok=if(status\u003c400,\"yes\",\"no\") | where kb \u003e 10",
+    "hints": {
+      "index": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | eval kb = round(bytes / 1024, 2), ok = if(status \u003c 400, 'yes', 'no') | where kb \u003e 10",
+    "warnings": 1
+  },
+  {
+    "name": "eval_concat_ppl",
+    "from": "spl",
+    "to": "ppl",
+    "text": "index=web | eval who=user.\"@\".host",
+    "hints": {
+      "index": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | eval who = concat(user, '@', host)",
+    "warnings": 2
+  },
+  {
+    "name": "eval_case_ppl",
+    "from": "spl",
+    "to": "ppl",
+    "text": "index=web | eval class=case(status\u003c300,\"ok\",status\u003c500,\"client\",true(),\"server\")",
+    "hints": {
+      "index": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo",
+    "unsupported": [
+      "case"
+    ],
+    "warnings": 1
+  },
+  {
+    "name": "eval_strftime_ppl",
+    "from": "spl",
+    "to": "ppl",
+    "text": "index=web | eval day=strftime(_time,\"%Y-%m-%d %H:%M\")",
+    "hints": {
+      "index": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | eval day = date_format(`@timestamp`, '%Y-%m-%d %H:%i')",
+    "warnings": 2
+  },
+  {
+    "name": "eval_unknown_fn_ppl",
+    "from": "spl",
+    "to": "ppl",
+    "text": "index=web | eval x=mvcount(tags)",
+    "hints": {
+      "index": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo",
+    "unsupported": [
+      "mvcount"
+    ],
+    "warnings": 1
+  },
+  {
+    "name": "where_complex_ppl",
+    "from": "spl",
+    "to": "ppl",
+    "text": "index=web | where (status\u003e=500 OR status=404) AND NOT like(uri,\"/health%\")",
+    "hints": {
+      "index": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | where status \u003e= 500 or status = 404 and not like(uri, '/health%')",
+    "warnings": 1
+  },
+  {
+    "name": "where_cidr_ppl",
+    "from": "spl",
+    "to": "ppl",
+    "text": "index=web | where cidrmatch(\"10.0.0.0/8\", clientip)",
+    "hints": {
+      "index": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | where cidrmatch(clientip, '10.0.0.0/8')",
+    "warnings": 1
+  },
+  {
+    "name": "rex_named_ppl",
+    "from": "spl",
+    "to": "ppl",
+    "text": "index=web | rex field=_raw \"user=(?\u003cusername\u003e\\w+)\" | stats count by username",
+    "hints": {
+      "index": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | parse body 'user=(?\u003cusername\u003e\\w+)' | stats count() as count by username",
+    "warnings": 3
+  },
+  {
+    "name": "rex_underscore_ppl",
+    "from": "spl",
+    "to": "ppl",
+    "text": "index=web | rex \"(?\u003cuser_name\u003e\\w+)\"",
+    "hints": {
+      "index": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo",
+    "unsupported": [
+      "rex"
+    ],
+    "warnings": 2
+  },
+  {
+    "name": "rex_sed_ppl",
+    "from": "spl",
+    "to": "ppl",
+    "text": "index=web | rex mode=sed \"s/a/b/g\"",
+    "hints": {
+      "index": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo",
+    "unsupported": [
+      "rex mode"
+    ],
+    "warnings": 1
+  },
+  {
+    "name": "lookup_ppl",
+    "from": "spl",
+    "to": "ppl",
+    "text": "index=web | lookup geo ip OUTPUT country | stats count by country",
+    "hints": {
+      "index": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo",
+    "unsupported": [
+      "lookup"
+    ],
+    "warnings": 1
+  },
+  {
+    "name": "join_ppl",
+    "from": "spl",
+    "to": "ppl",
+    "text": "index=web | join host [search index=hosts | fields host owner]",
+    "hints": {
+      "index": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo",
+    "unsupported": [
+      "subsearch"
+    ],
+    "warnings": 1
+  },
+  {
+    "name": "subsearch_ppl",
+    "from": "spl",
+    "to": "ppl",
+    "text": "index=web [search index=bad | fields clientip]",
+    "hints": {
+      "index": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "",
+    "unsupported": [
+      "subsearch"
+    ],
+    "warnings": 0
+  },
+  {
+    "name": "transaction_ppl",
+    "from": "spl",
+    "to": "ppl",
+    "text": "index=web | transaction session maxspan=5m",
+    "hints": {
+      "index": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo",
+    "unsupported": [
+      "transaction"
+    ],
+    "warnings": 1
+  },
+  {
+    "name": "bin_stats_ppl",
+    "from": "spl",
+    "to": "ppl",
+    "text": "index=web | bin _time span=1h | stats count by _time",
+    "hints": {
+      "index": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | stats count() as count by span(`@timestamp`, 1h) as _time",
+    "warnings": 2
+  },
+  {
+    "name": "bin_alone_ppl",
+    "from": "spl",
+    "to": "ppl",
+    "text": "index=web | bin _time span=1h | head 3",
+    "hints": {
+      "index": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo",
+    "unsupported": [
+      "bin"
+    ],
+    "warnings": 1
+  },
+  {
+    "name": "eventstats_ppl",
+    "from": "spl",
+    "to": "ppl",
+    "text": "index=web | eventstats avg(bytes) as m",
+    "hints": {
+      "index": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo",
+    "unsupported": [
+      "eventstats"
+    ],
+    "warnings": 1
+  },
+  {
+    "name": "generating_ppl",
+    "from": "spl",
+    "to": "ppl",
+    "text": "| tstats count where index=web by host",
+    "hints": {
+      "index": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "",
+    "unsupported": [
+      "tstats"
+    ],
+    "warnings": 0
+  },
+  {
+    "name": "no_index_ppl",
+    "from": "spl",
+    "to": "ppl",
+    "text": "error | stats count",
+    "hints": {
+      "index": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | where match(body, 'error') | stats count() as count",
+    "warnings": 1
+  },
+  {
+    "name": "syntax_unbalanced_ppl",
+    "from": "spl",
+    "to": "ppl",
+    "text": "index=web (status=500 | stats count",
+    "hints": {
+      "index": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "",
+    "unsupported": [
+      "syntax"
+    ],
+    "warnings": 0
+  },
+  {
+    "name": "unterminated_string_ppl",
+    "from": "spl",
+    "to": "ppl",
+    "text": "index=web \"abc | head 1",
+    "hints": {
+      "index": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "",
+    "unsupported": [
+      "syntax"
+    ],
+    "warnings": 0
+  },
+  {
+    "name": "full_pipeline_ppl",
+    "from": "spl",
+    "to": "ppl",
+    "text": "index=web level=ERROR earliest=-1h | eval sec=bytes/1000 | stats count, avg(sec) as avg_sec by service | where count\u003e10 | sort - count | head 20 | rename service as svc",
+    "hints": {
+      "index": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "source=otel-logs-demo | where severity_text = 'ERROR' and `@timestamp` \u003e= date_sub(now(), interval 1 hour) | eval sec = bytes / 1000 | stats count() as count, avg(sec) as avg_sec by service | where count \u003e 10 | sort -count | head 20 | rename service as svc",
+    "warnings": 3
+  },
+  {
+    "name": "simple_search_sql",
+    "from": "spl",
+    "to": "sql",
+    "text": "index=web error",
+    "hints": {
+      "index": "otel-logs-demo",
+      "table": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "SELECT * FROM `otel-logs-demo` WHERE match(body, 'error')",
+    "warnings": 2
+  },
+  {
+    "name": "field_filters_sql",
+    "from": "spl",
+    "to": "sql",
+    "text": "index=web level=ERROR service=payment status\u003e=500",
+    "hints": {
+      "index": "otel-logs-demo",
+      "table": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "SELECT * FROM `otel-logs-demo` WHERE severity_text = 'ERROR' and service = 'payment' and status \u003e= 500",
+    "warnings": 2
+  },
+  {
+    "name": "time_relative_sql",
+    "from": "spl",
+    "to": "sql",
+    "text": "index=web error earliest=-15m latest=now",
+    "hints": {
+      "index": "otel-logs-demo",
+      "table": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "SELECT * FROM `otel-logs-demo` WHERE match(body, 'error') and `@timestamp` \u003e= date_sub(now(), interval 15 minute) and `@timestamp` \u003c now()",
+    "warnings": 2
+  },
+  {
+    "name": "time_epoch_sql",
+    "from": "spl",
+    "to": "sql",
+    "text": "index=web earliest=1700000000 latest=1700003600",
+    "hints": {
+      "index": "otel-logs-demo",
+      "table": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "SELECT * FROM `otel-logs-demo` WHERE `@timestamp` \u003e= from_unixtime(1700000000) and `@timestamp` \u003c from_unixtime(1700003600)",
+    "warnings": 1
+  },
+  {
+    "name": "time_snap_sql",
+    "from": "spl",
+    "to": "sql",
+    "text": "index=web earliest=-7d@d latest=@d",
+    "hints": {
+      "index": "otel-logs-demo",
+      "table": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "SELECT * FROM `otel-logs-demo` WHERE `@timestamp` \u003e= date_sub(now(), interval 7 day) and `@timestamp` \u003c now()",
+    "warnings": 3
+  },
+  {
+    "name": "or_group_sql",
+    "from": "spl",
+    "to": "sql",
+    "text": "index=web (status=500 OR status=503) host=web*",
+    "hints": {
+      "index": "otel-logs-demo",
+      "table": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "SELECT * FROM `otel-logs-demo` WHERE (status = 500 or status = 503) and host LIKE 'web%'",
+    "warnings": 1
+  },
+  {
+    "name": "not_term_sql",
+    "from": "spl",
+    "to": "sql",
+    "text": "index=web NOT status=200 NOT debug",
+    "hints": {
+      "index": "otel-logs-demo",
+      "table": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "SELECT * FROM `otel-logs-demo` WHERE not status = 200 and not match(body, 'debug')",
+    "warnings": 2
+  },
+  {
+    "name": "neq_missing_sql",
+    "from": "spl",
+    "to": "sql",
+    "text": "index=web status!=200",
+    "hints": {
+      "index": "otel-logs-demo",
+      "table": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "SELECT * FROM `otel-logs-demo` WHERE isnull(status) or not status = 200",
+    "warnings": 1
+  },
+  {
+    "name": "in_list_sql",
+    "from": "spl",
+    "to": "sql",
+    "text": "index=web status IN (500, 502, 503)",
+    "hints": {
+      "index": "otel-logs-demo",
+      "table": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "SELECT * FROM `otel-logs-demo` WHERE status = 500 or status = 502 or status = 503",
+    "warnings": 1
+  },
+  {
+    "name": "wildcard_value_sql",
+    "from": "spl",
+    "to": "sql",
+    "text": "index=web uri_path=\"/api/*\"",
+    "hints": {
+      "index": "otel-logs-demo",
+      "table": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "SELECT * FROM `otel-logs-demo` WHERE uri_path LIKE '/api/%'",
+    "warnings": 1
+  },
+  {
+    "name": "phrase_sql",
+    "from": "spl",
+    "to": "sql",
+    "text": "index=web \"connection refused\"",
+    "hints": {
+      "index": "otel-logs-demo",
+      "table": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "SELECT * FROM `otel-logs-demo` WHERE match_phrase(body, 'connection refused')",
+    "warnings": 2
+  },
+  {
+    "name": "sourcetype_unmapped_sql",
+    "from": "spl",
+    "to": "sql",
+    "text": "index=web sourcetype=access_combined",
+    "hints": {
+      "index": "otel-logs-demo",
+      "table": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "SELECT * FROM `otel-logs-demo` WHERE sourcetype = 'access_combined'",
+    "warnings": 3
+  },
+  {
+    "name": "sourcetype_mapped_sql",
+    "from": "spl",
+    "to": "sql",
+    "text": "sourcetype=access_combined status=404",
+    "hints": {
+      "table": "otel-logs-demo",
+      "sourceTypeMap": {
+        "access_combined": "otel-logs-demo"
+      },
+      "defaultOtel": true
+    },
+    "expect": "SELECT * FROM `otel-logs-demo` WHERE status = 404",
+    "warnings": 0
+  },
+  {
+    "name": "index_map_sql",
+    "from": "spl",
+    "to": "sql",
+    "text": "index=prod_web error",
+    "hints": {
+      "table": "otel-logs-demo",
+      "indexMap": {
+        "prod_web": "otel-logs-demo"
+      }
+    },
+    "expect": "SELECT * FROM `otel-logs-demo` WHERE match(body, 'error')",
+    "warnings": 2
+  },
+  {
+    "name": "stats_count_by_sql",
+    "from": "spl",
+    "to": "sql",
+    "text": "index=web | stats count by host",
+    "hints": {
+      "index": "otel-logs-demo",
+      "table": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "SELECT host, COUNT(*) AS count FROM `otel-logs-demo` GROUP BY host",
+    "warnings": 2
+  },
+  {
+    "name": "stats_multi_sql",
+    "from": "spl",
+    "to": "sql",
+    "text": "index=web | stats count, avg(bytes) as avg_bytes, max(bytes), dc(clientip) by host, status",
+    "hints": {
+      "index": "otel-logs-demo",
+      "table": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "SELECT host, status, COUNT(*) AS count, AVG(bytes) AS avg_bytes, MAX(bytes) AS `max(bytes)`, COUNT(DISTINCT clientip) AS `dc(clientip)` FROM `otel-logs-demo` GROUP BY host, status",
+    "warnings": 2
+  },
+  {
+    "name": "stats_percentiles_sql",
+    "from": "spl",
+    "to": "sql",
+    "text": "index=web | stats p95(response_time) as p95, median(response_time) by host",
+    "hints": {
+      "index": "otel-logs-demo",
+      "table": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "SELECT host, PERCENTILE(response_time, 95) AS p95, PERCENTILE(response_time, 50) AS `median(response_time)` FROM `otel-logs-demo` GROUP BY host",
+    "warnings": 2
+  },
+  {
+    "name": "stats_values_sql",
+    "from": "spl",
+    "to": "sql",
+    "text": "index=web | stats values(user) by host",
+    "hints": {
+      "index": "otel-logs-demo",
+      "table": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "SELECT * FROM `otel-logs-demo`",
+    "unsupported": [
+      "values(user)"
+    ],
+    "warnings": 2
+  },
+  {
+    "name": "stats_eval_arg_sql",
+    "from": "spl",
+    "to": "sql",
+    "text": "index=web | stats count(eval(status\u003e=500)) as errors",
+    "hints": {
+      "index": "otel-logs-demo",
+      "table": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "SELECT * FROM `otel-logs-demo`",
+    "unsupported": [
+      "count(eval(status\u003e=500))"
+    ],
+    "warnings": 1
+  },
+  {
+    "name": "timechart_span_sql",
+    "from": "spl",
+    "to": "sql",
+    "text": "index=web | timechart span=5m count by host",
+    "hints": {
+      "index": "otel-logs-demo",
+      "table": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "SELECT from_unixtime(floor(unix_timestamp(`@timestamp`) / 300) * 300) AS _time, host, COUNT(*) AS count FROM `otel-logs-demo` GROUP BY from_unixtime(floor(unix_timestamp(`@timestamp`) / 300) * 300), host ORDER BY _time",
+    "warnings": 3
+  },
+  {
+    "name": "timechart_nospan_sql",
+    "from": "spl",
+    "to": "sql",
+    "text": "index=web | timechart avg(bytes)",
+    "hints": {
+      "index": "otel-logs-demo",
+      "table": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "SELECT from_unixtime(floor(unix_timestamp(`@timestamp`) / 3600) * 3600) AS _time, AVG(bytes) AS `avg(bytes)` FROM `otel-logs-demo` GROUP BY from_unixtime(floor(unix_timestamp(`@timestamp`) / 3600) * 3600) ORDER BY _time",
+    "warnings": 2
+  },
+  {
+    "name": "top_sql",
+    "from": "spl",
+    "to": "sql",
+    "text": "index=web | top limit=5 clientip",
+    "hints": {
+      "index": "otel-logs-demo",
+      "table": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "SELECT clientip, COUNT(*) AS count FROM `otel-logs-demo` GROUP BY clientip ORDER BY count DESC LIMIT 5",
+    "warnings": 2
+  },
+  {
+    "name": "rare_by_sql",
+    "from": "spl",
+    "to": "sql",
+    "text": "index=web | rare uri_path by host",
+    "hints": {
+      "index": "otel-logs-demo",
+      "table": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "SELECT * FROM `otel-logs-demo`",
+    "unsupported": [
+      "rare"
+    ],
+    "warnings": 2
+  },
+  {
+    "name": "sort_head_sql",
+    "from": "spl",
+    "to": "sql",
+    "text": "index=web | stats count by host | sort - count | head 10",
+    "hints": {
+      "index": "otel-logs-demo",
+      "table": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "SELECT host, COUNT(*) AS count FROM `otel-logs-demo` GROUP BY host ORDER BY count DESC LIMIT 10",
+    "warnings": 2
+  },
+  {
+    "name": "sort_multi_sql",
+    "from": "spl",
+    "to": "sql",
+    "text": "index=web | sort -bytes, +host",
+    "hints": {
+      "index": "otel-logs-demo",
+      "table": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "SELECT * FROM `otel-logs-demo` ORDER BY bytes DESC, host ASC",
+    "warnings": 1
+  },
+  {
+    "name": "tail_sql",
+    "from": "spl",
+    "to": "sql",
+    "text": "index=web | tail 5",
+    "hints": {
+      "index": "otel-logs-demo",
+      "table": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "SELECT * FROM `otel-logs-demo`",
+    "unsupported": [
+      "tail"
+    ],
+    "warnings": 1
+  },
+  {
+    "name": "table_rename_sql",
+    "from": "spl",
+    "to": "sql",
+    "text": "index=web | table _time host status | rename host as server",
+    "hints": {
+      "index": "otel-logs-demo",
+      "table": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "SELECT `@timestamp`, host AS server, status FROM (SELECT `@timestamp`, host, status FROM `otel-logs-demo`) AS t1",
+    "warnings": 1
+  },
+  {
+    "name": "fields_remove_sql",
+    "from": "spl",
+    "to": "sql",
+    "text": "index=web | fields - _raw, bytes",
+    "hints": {
+      "index": "otel-logs-demo",
+      "table": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "SELECT * FROM `otel-logs-demo`",
+    "unsupported": [
+      "fields -"
+    ],
+    "warnings": 1
+  },
+  {
+    "name": "dedup_sql",
+    "from": "spl",
+    "to": "sql",
+    "text": "index=web | dedup host, status",
+    "hints": {
+      "index": "otel-logs-demo",
+      "table": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "SELECT * FROM `otel-logs-demo`",
+    "unsupported": [
+      "dedup"
+    ],
+    "warnings": 1
+  },
+  {
+    "name": "eval_math_sql",
+    "from": "spl",
+    "to": "sql",
+    "text": "index=web | eval kb=round(bytes/1024,2), ok=if(status\u003c400,\"yes\",\"no\") | where kb \u003e 10",
+    "hints": {
+      "index": "otel-logs-demo",
+      "table": "otel-logs-demo",
+      "fieldMap": {
+        "app": "service",
+        "level": "severity_text"
+      },
+      "defaultOtel": true
+    },
+    "expect": "SELECT *, round(bytes / 1024, 2) AS kb, if(status \u003c 400, 'yes', 'no') AS ok FROM `otel-logs-demo` WHERE (round(bytes / 1024, 2)) \u003e 10",
+    "warnings": 1
+  },
+  {
+    "name": "ch_time_relative",
+    "from": "spl",
+    "to": "sql",
+    "text": "index=web error earliest=-15m latest=now",
+    "hints": {
+      "table": "otel.otel_logs",
+      "fieldMap": {
+        "service": "ServiceName"
+      },
+      "dialect": "clickhouse"
+    },
+    "expect": "SELECT * FROM otel.otel_logs WHERE body ILIKE '%error%' and `@timestamp` \u003e= now() - INTERVAL 15 MINUTE and `@timestamp` \u003c now()",
+    "warnings": 1
+  },
+  {
+    "name": "ch_stats_count_by",
+    "from": "spl",
+    "to": "sql",
+    "text": "index=web | stats count by host",
+    "hints": {
+      "table": "otel.otel_logs",
+      "fieldMap": {
+        "service": "ServiceName"
+      },
+      "dialect": "clickhouse"
+    },
+    "expect": "SELECT host, COUNT(*) AS count FROM otel.otel_logs GROUP BY host",
+    "warnings": 1
+  },
+  {
+    "name": "ch_stats_multi",
+    "from": "spl",
+    "to": "sql",
+    "text": "index=web | stats count, avg(bytes) as avg_bytes, max(bytes), dc(clientip) by host, status",
+    "hints": {
+      "table": "otel.otel_logs",
+      "fieldMap": {
+        "service": "ServiceName"
+      },
+      "dialect": "clickhouse"
+    },
+    "expect": "SELECT host, status, COUNT(*) AS count, AVG(bytes) AS avg_bytes, MAX(bytes) AS `max(bytes)`, uniqExact(clientip) AS `dc(clientip)` FROM otel.otel_logs GROUP BY host, status",
+    "warnings": 1
+  },
+  {
+    "name": "ch_timechart_span",
+    "from": "spl",
+    "to": "sql",
+    "text": "index=web | timechart span=5m count by host",
+    "hints": {
+      "table": "otel.otel_logs",
+      "fieldMap": {
+        "service": "ServiceName"
+      },
+      "dialect": "clickhouse"
+    },
+    "expect": "SELECT toStartOfInterval(`@timestamp`, INTERVAL 5 MINUTE) AS _time, host, COUNT(*) AS count FROM otel.otel_logs GROUP BY toStartOfInterval(`@timestamp`, INTERVAL 5 MINUTE), host ORDER BY _time",
+    "warnings": 2
+  },
+  {
+    "name": "ch_eval_math",
+    "from": "spl",
+    "to": "sql",
+    "text": "index=web | eval kb=round(bytes/1024,2), ok=if(status\u003c400,\"yes\",\"no\") | where kb \u003e 10",
+    "hints": {
+      "table": "otel.otel_logs",
+      "fieldMap": {
+        "service": "ServiceName"
+      },
+      "dialect": "clickhouse"
+    },
+    "expect": "SELECT *, round(bytes / 1024, 2) AS kb, if(status \u003c 400, 'yes', 'no') AS ok FROM otel.otel_logs WHERE (round(bytes / 1024, 2)) \u003e 10",
+    "warnings": 0
+  },
+  {
+    "name": "ch_eval_case",
+    "from": "spl",
+    "to": "sql",
+    "text": "index=web | eval class=case(status\u003c300,\"ok\",status\u003c500,\"client\",true(),\"server\")",
+    "hints": {
+      "table": "otel.otel_logs",
+      "fieldMap": {
+        "service": "ServiceName"
+      },
+      "dialect": "clickhouse"
+    },
+    "expect": "SELECT *, CASE WHEN status \u003c 300 THEN 'ok' WHEN status \u003c 500 THEN 'client' ELSE 'server' END AS class FROM otel.otel_logs",
+    "warnings": 0
+  }
+]

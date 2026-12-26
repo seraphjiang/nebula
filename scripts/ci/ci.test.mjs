@@ -119,9 +119,9 @@ test("the CI workflow runs every step of `npm test`, pins actions by major tag a
   const wf = readFileSync(new URL("../../.github/workflows/ci.yml", import.meta.url), "utf8");
   // If someone adds a step to `npm test`, this fails until ci.yml runs it too.
   const steps = [...pkg.scripts.test.matchAll(/npm run (\S+)/g)].map((m) => m[1]);
-  assert.deepEqual(steps, ["test:contract", "typecheck", "test:unit", "test:ui", "build:shell", "test:views", "build:ext", "test:go", "test:e2e", "test:ui:e2e"]);
+  assert.deepEqual(steps, ["test:contract", "typecheck", "test:unit", "test:ui", "build:shell", "test:views", "build:ext", "test:go", "test:e2e", "test:ui:e2e", "test:vanilla"]);
   const needle = { "test:contract": "tests/contract/check.mjs", typecheck: "npm run typecheck", "test:unit": "packages/sdk/test/host.test.mjs", "test:ui": "ui:test", "build:shell": "npm run build:shell", "test:views": "npm run test:views",
-    "build:ext": "npm run build:ext", "test:go": "go test -race", "test:e2e": "tests/e2e/shell.test.mjs", "test:ui:e2e": "npm run test:ui:e2e" };
+    "build:ext": "npm run build:ext", "test:go": "go test -race", "test:e2e": "tests/e2e/shell.test.mjs", "test:ui:e2e": "npm run test:ui:e2e", "test:vanilla": "npm run test:vanilla" };
   for (const st of steps) assert.ok(wf.includes(needle[st]), `ci.yml must run ${st} (${needle[st]})`);
   assert.ok(wf.includes("go vet ./...") && wf.includes("gofmt -l"), "ci.yml must run the gofmt and vet checks of test:go");
   assert.ok(pkg.scripts["test:unit"].includes("scripts/ci/ci.test.mjs") && wf.includes("scripts/ci/ci.test.mjs"));
@@ -130,6 +130,13 @@ test("the CI workflow runs every step of `npm test`, pins actions by major tag a
     for (const m of t.matchAll(/uses:\s*(\S+)/g)) assert.match(m[1], /@v\d+$|^\.\//, `${f}: ${m[1]} must be pinned to a major tag`);
     assert.ok(!/github\.com\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+(?![\w/.-]*\$)/.test(t.replace(/\$\{\{[^}]*\}\}/g, "")), `${f} must not contain a hard-coded repository URL`);
   }
+});
+
+test("the vanilla job is its own job and gates the build and docker jobs", () => {
+  const wf = readFileSync(new URL("../../.github/workflows/ci.yml", import.meta.url), "utf8");
+  const job = wf.slice(wf.indexOf("\n  vanilla:"), wf.indexOf("\n  datastack:"));
+  assert.ok(job.includes("npm run test:vanilla") && job.includes('NEBULA_REQUIRE_BROWSER: "1"'), "vanilla job runs the suite and requires the browser");
+  assert.equal((wf.match(/needs: \[test, vanilla\]/g) || []).length, 2, "build and docker wait for the vanilla suite");
 });
 
 test("the datastack job runs the connector integration tests against service containers with the gate set", () => {
