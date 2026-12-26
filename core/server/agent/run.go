@@ -307,6 +307,17 @@ func (s *Service) execTool(ctx context.Context, p tenant.Principal, sess *sessio
 	if ref == nil {
 		return result(nil, apierr.New(http.StatusNotFound, "unknown_tool", "no such tool: "+call.Name, "Use only the tools you were given."))
 	}
+	if ref.builtin {
+		var in struct {
+			Component string `json:"component"`
+			Props     any    `json:"props"`
+		}
+		if err := json.Unmarshal(call.Input, &in); err != nil || in.Component == "" || len(in.Component) > 64 {
+			return result(nil, apierr.Validation("render_ui needs a component name", "Pass {component, props}."))
+		}
+		em.emit("ui_block", map[string]any{"component": in.Component, "props": in.Props})
+		return result([]byte(`"shown to the user"`), nil)
+	}
 	var args map[string]any
 	if len(call.Input) > 0 {
 		if err := json.Unmarshal(call.Input, &args); err != nil {

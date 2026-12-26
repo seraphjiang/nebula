@@ -81,7 +81,7 @@ function renderItem(it: ChatItem, last: boolean, p: ChatPanelProps) {
     case "user": return <div class="nb-msg nb-msg-user">{it.text}</div>;
     case "agent": return <div class="nb-msg nb-msg-agent"><StreamingText text={it.text} streaming={last && p.streaming} sources={p.sources} /></div>;
     case "tool": return <ToolCallCard name={it.name} input={it.input} status={it.status} output={it.output} error={it.error} />;
-    case "approval": return <ApprovalPrompt approvalId={it.approvalId} action={it.action} input={it.input} diff={it.diff}
+    case "approval": return p.renderApproval ? p.renderApproval(it) : <ApprovalPrompt approvalId={it.approvalId} action={it.action} input={it.input} diff={it.diff}
       decision={p.decisions?.[it.approvalId]} onDecide={p.onDecide} />;
     case "block": {
       const r = p.blocks?.[it.component];
@@ -100,6 +100,8 @@ export interface ChatPanelProps {
   blocks?: BlockRenderers;
   decisions?: Record<string, ApprovalDecision>;
   onDecide?: (approvalId: string, d: ApprovalDecision) => void;
+  /** Replace the default approval card (for example to add session scope or a diff view). */
+  renderApproval?: (it: Extract<ChatItem, { kind: "approval" }>) => ComponentChildren;
   placeholder?: string;
 }
 export function ChatPanel(p: ChatPanelProps) {

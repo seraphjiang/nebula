@@ -1,0 +1,303 @@
+// Unit tests for the shell agent panel logic: SSE parsing, client resume, conversation reducer, schema checks,
+// frontend action allowlist, view context, diff, and generative UI rendering safety (happy-dom + preact).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { build } from "esbuild";
+import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
+import { join, resolve, dirname } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { Window } from "happy-dom";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const win = new Window({ url: "http://localhost/" });
+for (const k of ["document", "Node", "Element", "HTMLElement", "HTMLInputElement", "HTMLTextAreaElement", "HTMLSelectElement", "Event", "KeyboardEvent", "MouseEvent", "CSSStyleSheet", "requestAnimationFrame"]) {
+  try { globalThis[k] = win[k]; } catch { /* read-only */ }
+}
+globalThis.window = win;
+
+// Inside the repo (dist/ is gitignored) so the bundles can resolve the external `preact`.
+mkdirSync(join(root, "dist"), { recursive: true });
+const out = mkdtempSync(join(root, "dist/agent-unit-"));
+process.on("exit", () => rmSync(out, { recursive: true, force: true }));
+async function load(entry) {
+  const outfile = join(out, entry.replace(/[\\/.]/g, "_") + ".mjs");
+  await build({
+    entryPoints: [join(root, entry)], outfile, bundle: true, format: "esm", platform: "node", logLevel: "silent",
+    jsx: "automatic", jsxImportSource: "preact", loader: { ".css": "text" },
+    alias: { "@nebula/ui": join(root, "packages/ui/src/index.ts") }, external: ["happy-dom", "preact", "preact/*"],
+  });
+  return import(pathToFileURL(outfile).href);
+}
+const SSE = await load("shell/agent/sse.ts");
+const CL = await load("shell/agent/client.ts");
+const ST = await load("shell/agent/state.ts");
+const SC = await load("shell/agent/schema.ts");
+const AC = await load("shell/agent/actions.ts");
+const CX = await load("shell/agent/context.ts");
+const DF = await load("shell/agent/diff.ts");
+const CT = await load("shell/agent/controller.ts");
+const BL = await load("shell/agent/blocks.tsx");
+const HOST = await load("packages/sdk/src/host.ts");
+const { render } = await import("preact");
+const { act } = await import("preact/test-utils");
+
+// ---------- SSE ----------
+test("sse parser: chunk boundaries, CRLF, comments, multi-line data, ids", () => {
+  const got = [];
+  const p = new SSE.SseParser((m) => got.push(m));
+  const wire = "id: 1\nevent: message\ndata: {\"a\":1}\n\n: keepalive\n\r\nid: 2\r\nevent: x\r\ndata: l1\r\ndata: l2\r\n\r\n";
+  for (const ch of wire) p.push(ch); // one byte at a time
+  assert.deepEqual(got, [{ id: "1", event: "message", data: '{"a":1}' }, { id: "2", event: "x", data: "l1\nl2" }]);
+});
+test("sse parser: an unterminated final event is dropped, huge events rejected", () => {
+  const got = [];
+  const p = new SSE.SseParser((m) => got.push(m));
+  p.push("event: done\ndata: {}\n");
+  p.end();
+  assert.equal(got.length, 0);
+  assert.throws(() => new SSE.SseParser(() => {}).push("data: " + "x".repeat(5 << 20)), /too large/);
+});
+
+// ---------- client ----------
+const streamOf = (chunks) => new ReadableStream({ start(c) { for (const x of chunks) c.enqueue(new TextEncoder().encode(x)); c.close(); } });
+const resp = (body, status = 200) => new Response(body, { status, headers: { "Content-Type": typeof body === "string" ? "application/json" : "text/event-stream" } });
+const ev = (o) => `event: ${o.type}\ndata: ${JSON.stringify(o)}\n\n`;
+
+test("client.send: events in order, done => 'done'; no done => 'dropped'; bad json skipped", async () => {
+  const mk = (body) => CL.createAgentClient({ base: "/b", headers: () => ({ Authorization: "Bearer t" }), fetchImpl: async (u, init) => { assert.equal(u, "/b/v1/agent/sessions/s1/messages"); assert.equal(init.headers.Authorization, "Bearer t"); return resp(body); } });
+  const seen = [];
+  let r = await mk(streamOf([ev({ type: "message", text: "hi" }), "event: message\ndata: {oops\n\n", ev({ type: "done" })])).send("s1", "q", undefined, (e) => seen.push(e.type));
+  assert.equal(r, "done"); assert.deepEqual(seen, ["message", "done"]);
+  r = await mk(streamOf([ev({ type: "message", text: "hi" })])).send("s1", "q", undefined, () => {});
+  assert.equal(r, "dropped");
+  const broken = new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode(ev({ type: "message", text: "a" }))); c.error(new Error("reset")); } });
+  assert.equal(await mk(broken).send("s1", "q", undefined, () => {}), "dropped");
+});
+test("client.send: HTTP errors keep status and code", async () => {
+  const c = CL.createAgentClient({ base: "", headers: () => ({}), fetchImpl: async () => resp(JSON.stringify({ code: "agent_unavailable", message: "no provider" }), 503) });
+  await assert.rejects(c.send("s", "q", undefined, () => {}), (e) => e instanceof CL.AgentHttpError && e.failure.status === 503 && e.failure.code === "agent_unavailable");
+});
+test("client.resume: polls until not running, backs off on failures, stops on 4xx and on abort", async () => {
+  const states = [{ running: true }, "fail", "fail", { running: true }, { running: false, messages: [], pendingApprovals: [] }];
+  const sleeps = [];
+  let n = 0;
+  const c = CL.createAgentClient({ base: "", headers: () => ({}), sleep: async (ms) => { sleeps.push(ms); },
+    fetchImpl: async () => { const s = states[n++]; return s === "fail" ? resp("{}", 502) : resp(JSON.stringify(s)); } });
+  const snaps = [];
+  const last = await c.resume("s", (s) => snaps.push(s.running), { baseDelayMs: 100, maxDelayMs: 1000 });
+  assert.equal(last.running, false); assert.deepEqual(snaps, [true, true, false]);
+  assert.equal(sleeps[1] > sleeps[0] && sleeps[1] <= 1000, true, "backoff grows: " + sleeps);
+  const dead = CL.createAgentClient({ base: "", headers: () => ({}), sleep: async () => {}, fetchImpl: async () => resp("{}", 500) });
+  await assert.rejects(dead.resume("s", () => {}, { attempts: 3 }));
+  const gone = CL.createAgentClient({ base: "", headers: () => ({}), sleep: async () => {}, fetchImpl: async () => { n++; return resp(JSON.stringify({ code: "not_found", message: "x" }), 404); } });
+  n = 0; await assert.rejects(gone.resume("s", () => {}, { attempts: 5 })); assert.equal(n, 1, "4xx is not retried");
+  const ac = new AbortController(); ac.abort();
+  await assert.rejects(c.resume("s", () => {}, { signal: ac.signal }));
+});
+
+// ---------- reducer ----------
+test("reducer: stream folds into entries, approval_resolved sets decisions, unknown events ignored, error kept", () => {
+  let s = ST.initialState;
+  const ev2 = (event) => (s = ST.reduce(s, { type: "event", event }));
+  s = ST.reduce(s, { type: "user_sent", text: "hi" });
+  assert.equal(s.status, "streaming");
+  ev2({ type: "message", text: "a" }); ev2({ type: "message", text: "b" });
+  ev2({ type: "future_thing", x: 1 });
+  ev2({ type: "approval_request", approvalId: "ap1", action: "installExtension", diff: {} });
+  s = ST.reduce(s, { type: "answering", approvalId: "ap1" });
+  assert.equal(s.answering.ap1, true);
+  ev2({ type: "approval_resolved", approvalId: "ap1", decision: "approve" });
+  assert.equal(s.decisions.ap1, "approved"); assert.equal(s.answering.ap1, undefined);
+  ev2({ type: "approval_resolved", approvalId: "ap2", decision: "expired" });
+  assert.equal(s.decisions.ap2, "denied");
+  ev2({ type: "error", error: { message: "boom" } });
+  assert.equal(s.error, "boom");
+  ev2({ type: "done", usage: { total: 3 } });
+  assert.equal(s.status, "idle");
+  assert.deepEqual(s.entries.map((e) => e.type), ["user", "message", "message", "approval_request", "done"]);
+});
+test("reducer: snapshot after a dropped stream rebuilds the run and surfaces pending approvals", () => {
+  let s = ST.initialState;
+  s = ST.reduce(s, { type: "user_sent", text: "first" });
+  s = ST.reduce(s, { type: "event", event: { type: "done" } });
+  s = ST.reduce(s, { type: "user_sent", text: "second" });
+  s = ST.reduce(s, { type: "event", event: { type: "message", text: "par" } });
+  s = ST.reduce(s, { type: "snapshot", detail: { running: true, messages: [
+    { role: "user", text: "first" }, { role: "assistant", text: "one" }, { role: "user", text: "second" },
+    { role: "assistant", text: "partial answer", toolCalls: [{ id: "c1", name: "listExtensions", input: {} }] },
+    { role: "tool", toolCallId: "c1", text: "<tool_result>x</tool_result>" }], pendingApprovals: [{ approvalId: "a9", action: "installExtension", input: {}, diff: { before: 1, after: 2 }, expiresAt: "" }] } });
+  assert.equal(s.status, "reconnecting");
+  assert.deepEqual(s.entries.map((e) => e.type), ["user", "done", "user", "message", "tool_call", "tool_result", "approval_request"]);
+  s = ST.reduce(s, { type: "snapshot", detail: { running: false, messages: [{ role: "user", text: "second" }, { role: "assistant", text: "final" }], pendingApprovals: [] } });
+  assert.equal(s.status, "idle");
+  assert.equal(s.entries.at(-2).text, "final"); assert.equal(s.entries.at(-1).type, "done");
+});
+
+// ---------- controller ----------
+function fakeClient(over = {}) {
+  const calls = [];
+  return { calls, createSession: async () => (calls.push("create"), { id: "s1" }), cancel: async () => calls.push("cancel"),
+    resolveApproval: async (...a) => calls.push(["resolve", ...a]), resume: async (_i, onSnap) => { calls.push("resume"); const d = { running: false, messages: [{ role: "user", text: "q" }, { role: "assistant", text: "recovered" }], pendingApprovals: [] }; onSnap(d); return d; },
+    send: async (_id, _t, _c, onEvent) => { onEvent({ type: "message", text: "hello" }); onEvent({ type: "done" }); return "done"; }, ...over };
+}
+test("controller: send streams, reuses the session, passes fresh context; dropped stream resumes", async () => {
+  const fc = fakeClient();
+  const ctxs = [];
+  const c = CT.createController({ client: fc, getContext: () => (ctxs.push(1), { n: ctxs.length }) });
+  await c.send("q");
+  assert.equal(c.state.status, "idle"); assert.equal(c.state.entries.length, 3);
+  await c.send("q2");
+  assert.equal(fc.calls.filter((x) => x === "create").length, 1); assert.equal(ctxs.length, 2);
+  const fd = fakeClient({ send: async (_i, _t, _c, on) => { on({ type: "message", text: "par" }); return "dropped"; } });
+  const c2 = CT.createController({ client: fd, getContext: () => ({}) });
+  await c2.send("q");
+  assert.ok(fd.calls.includes("resume")); assert.equal(c2.state.status, "idle");
+  assert.equal(c2.state.entries.find((e) => e.type === "message").text, "recovered");
+});
+test("controller: HTTP failure shows a message; cancel and decide call the API; double decide is ignored", async () => {
+  const fc = fakeClient({ send: async () => { throw new CL.AgentHttpError({ status: 503, code: "x", message: "m" }); } });
+  const c = CT.createController({ client: fc, getContext: () => ({}) });
+  await c.send("q");
+  assert.match(c.state.error, /not configured/); assert.equal(c.state.status, "idle");
+  const slow = fakeClient({ send: () => new Promise(() => {}) });
+  const c2 = CT.createController({ client: slow, getContext: () => ({}) });
+  void c2.send("q"); await new Promise((r) => setTimeout(r, 5));
+  await c2.cancel(); assert.ok(slow.calls.includes("cancel"));
+  await c2.decide("a1", "approve", "session"); await c2.decide("a1", "deny");
+  assert.deepEqual(slow.calls.filter((x) => Array.isArray(x)), [["resolve", "s1", "a1", "approve", "session"]]);
+});
+
+// ---------- schema / actions / context / diff ----------
+test("schema validator subset", () => {
+  const s = { type: "object", required: ["path"], additionalProperties: false, properties: { path: { type: "string", maxLength: 5 }, n: { type: "integer", minimum: 1 }, k: { enum: ["a"] } } };
+  assert.deepEqual(SC.validate(s, { path: "/a" }), []);
+  assert.equal(SC.validate(s, {}).length, 1);
+  assert.equal(SC.validate(s, { path: "/toolong" }).length, 1);
+  assert.equal(SC.validate(s, { path: "/a", extra: 1 }).length, 1);
+  assert.equal(SC.validate(s, { path: "/a", n: 0, k: "b" }).length, 2);
+  assert.equal(SC.validate(s, "x").length, 1);
+});
+test("isSafePath rejects anything but app-internal absolute paths", () => {
+  for (const ok of ["/", "/hello", "/a/b?x=1"]) assert.ok(AC.isSafePath(ok), ok);
+  for (const bad of ["//evil.com", "http://x", "javascript:alert(1)", "hello", "/a/../b", "/..", "/a\\b", "/a\nb", "", 5, "/" + "x".repeat(600)]) assert.ok(!AC.isSafePath(bad), String(bad));
+});
+const mkActions = (extra = {}) => {
+  const reg = HOST.newRegistry();
+  const nav = [], panels = [];
+  const h = HOST.createHostContext({ extension: { id: "ext.a", version: "1" }, grantedPermissions: [], tenant: { id: "t" }, user: { id: "u", roles: [] }, basePath: "", headers: () => ({}), registry: reg, bus: HOST.newBus(), navigate: () => {}, notify: () => {} });
+  const host = AC.createActionHost({ registry: reg, navigate: (p) => nav.push(p), openPanel: (id) => (panels.push(id), id === "agent"), routeRoot: () => extra.root ?? null });
+  return { reg, h, host, nav, panels };
+};
+test("action allowlist: unknown ids blocked, input validated, built-ins never safe, extension actions namespaced", async () => {
+  const { h, host, nav } = mkActions();
+  let ran = 0;
+  h.ctx.agent.registerAction({ id: "count", title: "Count", schema: { type: "object", required: ["n"], properties: { n: { type: "number" } } }, safe: true, run: (i) => (ran++, i.n) });
+  h.ctx.agent.registerAction({ id: "danger", schema: {}, run: () => 1 });
+  assert.equal(host.check("shell.exec", {}).ok, false);
+  assert.equal(host.check("__proto__", {}).ok, false);
+  assert.equal(host.check("ext.a.count", {}).ok, false, "schema violation");
+  const good = host.check("ext.a.count", { n: 2 });
+  assert.ok(good.ok && good.spec.safe);
+  assert.equal(host.check("ext.a.danger", {}).spec.safe, false, "safe must be declared");
+  assert.ok(host.list().filter((a) => a.source === "core").every((a) => !a.safe));
+  assert.equal(await host.run(good.spec, { n: 2 }, new AbortController().signal), 2);
+  const navSpec = host.check("core.navigate", { path: "/hello" }).spec;
+  await host.run(navSpec, { path: "/hello" }, new AbortController().signal);
+  assert.deepEqual(nav, ["/hello"]);
+  assert.equal(host.check("core.navigate", { path: "//evil.com" }).ok, true, "schema alone passes; run() must still refuse");
+  await assert.rejects(host.run(navSpec, { path: "//evil.com" }, new AbortController().signal), /inside the app/);
+  await assert.rejects(host.run(navSpec, { path: "https://evil.com" }, new AbortController().signal));
+  assert.deepEqual(nav, ["/hello"]);
+  await assert.rejects(host.run(host.get("core.open_panel"), { panel: "nope" }, new AbortController().signal), /no such panel/);
+});
+test("legacy registerAction shape still works (never safe) and setContext/publishContext land in the registry", () => {
+  const { reg, h } = mkActions();
+  h.ctx.agent.registerAction({ name: "old", description: "d", inputSchema: {}, handler: () => 1 });
+  const a = reg.actions.get("ext.a.old");
+  assert.ok(a && a.safe === false && a.description === "d");
+  const d1 = h.ctx.agent.setContext("view", { q: 1 }); h.ctx.agent.publishContext("view2", 2);
+  assert.equal(reg.contexts.get("ext.a:view").snapshot.q, 1);
+  d1.dispose(); assert.equal(reg.contexts.has("ext.a:view"), false);
+  h.dispose(); assert.equal(reg.contexts.size, 0); assert.equal(reg.actions.size, 0);
+  assert.throws(() => mkActions().h.ctx.agent.registerAction({ id: "bad id!", schema: {}, run() {} }), /invalid id/);
+});
+test("fill_form fills only whitelisted field kinds inside the given root", async () => {
+  const doc = win.document;
+  const host = doc.createElement("div"); doc.body.append(host);
+  const root = host.attachShadow({ mode: "open" });
+  root.innerHTML = '<input name="q"><input type="password" name="pw"><textarea id="note"></textarea><input name="ro" readonly><input type="checkbox" name="on">';
+  const seen = [];
+  root.querySelector("input[name=q]").addEventListener("input", () => seen.push("input"));
+  const { host: ah } = mkActions({ root });
+  const r = await ah.run(ah.get("core.fill_form"), { fields: [{ name: "q", value: "abc" }, { name: "pw", value: "x" }, { name: "note", value: "n" }, { name: "ro", value: "x" }, { name: "on", value: true }] }, new AbortController().signal);
+  assert.deepEqual(r.filled.sort(), ["note", "on", "q"]); assert.deepEqual(r.notFound.sort(), ["pw", "ro"]);
+  assert.equal(root.querySelector("[name=q]").value, "abc"); assert.equal(root.querySelector("[name=pw]").value, ""); assert.equal(root.querySelector("[name=on]").checked, true);
+  assert.deepEqual(seen, ["input"]);
+  await assert.rejects(ah.run(ah.get("core.fill_form"), { fields: [{ name: "q", value: { x: 1 } }] }, new AbortController().signal));
+  host.remove();
+});
+test("view context: includes route, datasource, snapshots, actions; stays under the gateway's 4 KiB cap", () => {
+  const { reg, h, host } = mkActions();
+  h.ctx.agent.setContext("sel", { rows: 3 });
+  const c = CX.buildContext({ path: "/hello", query: "a=1", datasource: "ds1", registry: reg, actions: host.list(), components: ["table"] });
+  assert.equal(c.route.path, "/hello"); assert.equal(c.selectedDatasource, "ds1"); assert.equal(c.extensions["ext.a:sel"].rows, 3);
+  assert.ok(c.frontendActions.some((a) => a.id === "core.navigate"));
+  h.ctx.agent.setContext("big", "x".repeat(10000));
+  const big = CX.buildContext({ path: "/hello", query: "", registry: reg, actions: host.list(), components: [] });
+  assert.ok(JSON.stringify(big).length <= CX.MAX_CONTEXT_CHARS); assert.equal(big.route.path, "/hello");
+});
+test("diff view: before/after line diff, plain plan, dryRun error", () => {
+  const v = DF.toDiffView({ before: { a: 1, b: 2 }, after: { a: 1, b: 3 } });
+  assert.equal(v.kind, "lines");
+  assert.deepEqual(v.lines.filter((l) => l.op !== " ").map((l) => l.op + l.text.trim()), ['-"b": 2', '+"b": 3']);
+  assert.equal(DF.toDiffView({ would: "install" }).kind, "plan");
+  assert.deepEqual(DF.toDiffView({ dryRunError: { message: "nope" } }), { kind: "error", message: "nope" });
+  assert.equal(DF.toDiffView(undefined).kind, "none");
+  assert.ok(DF.diffLines("a\n".repeat(5000), "b\n".repeat(5000)).length <= 800, "capped");
+});
+
+// ---------- generative UI (rendering) ----------
+const mountBlock = async (vnode) => {
+  const host = win.document.createElement("div"); win.document.body.append(host);
+  await act(() => { render(vnode, host); });
+  return host;
+};
+test("catalog renders model text as text only and blocks unsafe links", async () => {
+  const actions = mkActions().host;
+  const r = BL.makeBlockRenderers({ components: new Map() }, actions);
+  const evil = '<img src=x onerror="alert(1)"><script>alert(1)</script>';
+  let h = await mountBlock(r.table({ columns: [evil], rows: [[evil, 2]] }));
+  assert.equal(h.querySelector("img"), null); assert.equal(h.querySelector("script"), null);
+  assert.ok(h.textContent.includes(evil), "shown literally");
+  h = await mountBlock(r.callout({ text: evil, title: evil, tone: "warning" }));
+  assert.equal(h.querySelector("img"), null);
+  h = await mountBlock(r.link_list({ links: [{ title: "bad", url: "javascript:alert(1)" }, { title: "data", url: "data:text/html,x" }, { title: "ok", url: "https://example.com/a" }] }));
+  const anchors = [...h.querySelectorAll("a")];
+  assert.deepEqual(anchors.map((a) => a.getAttribute("href")), ["https://example.com/a"]);
+  assert.equal(anchors[0].getAttribute("rel"), "noopener noreferrer");
+  assert.equal(BL.safeUrl("JaVaScRiPt:1"), undefined); assert.equal(BL.safeUrl("//x.y"), undefined);
+  h = await mountBlock(r.stat({ label: "n" })); // missing value
+  assert.match(h.textContent, /Invalid props/);
+  assert.equal(r.nonexistent, undefined, "unknown components are left to the JSON fallback");
+});
+test("frontend_action block: unknown action blocked, unsafe waits for a click, safe runs once", async () => {
+  const { h, host, nav } = mkActions();
+  let safeRuns = 0;
+  h.ctx.agent.registerAction({ id: "peek", schema: {}, safe: true, run: () => { safeRuns++; } });
+  const r = BL.makeBlockRenderers({ components: new Map() }, host);
+  let el = await mountBlock(r.frontend_action({ actionId: "exec", input: {} }));
+  assert.equal(el.querySelector("[data-frontend-action]").dataset.frontendAction, "blocked");
+  el = await mountBlock(r.frontend_action({ actionId: "core.navigate", input: { path: "/x" }, reason: "to look" }));
+  assert.equal(nav.length, 0, "must not run before the user clicks");
+  const btn = [...el.querySelectorAll("button")].find((b) => b.textContent === "Run");
+  await act(() => { btn.click(); });
+  await new Promise((r2) => setTimeout(r2, 5));
+  assert.deepEqual(nav, ["/x"]);
+  el = await mountBlock(r.frontend_action({ actionId: "ext.a.peek", input: {} }));
+  await new Promise((r2) => setTimeout(r2, 5));
+  assert.equal(safeRuns, 1);
+  el = await mountBlock(r.frontend_action({ actionId: "core.navigate", input: { path: "/y" } }));
+  const dismiss = [...el.querySelectorAll("button")].find((b) => b.textContent === "Dismiss");
+  await act(() => { dismiss.click(); });
+  assert.deepEqual(nav, ["/x"], "dismissed action does not run");
+});

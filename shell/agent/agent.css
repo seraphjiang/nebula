@@ -1,0 +1,10 @@
+:host{all:initial}
+.nb-agent-fab{position:fixed;right:16px;bottom:16px;z-index:40;box-shadow:var(--nb-shadow);border-radius:999px;padding:0 18px}
+.nb-agent-dock{position:fixed;top:0;right:0;bottom:0;width:var(--nb-agent-w,380px);max-width:100vw;z-index:40;display:flex;flex-direction:column;background:var(--nb-bg);color:var(--nb-fg);border-left:1px solid var(--nb-border);box-shadow:var(--nb-shadow)}
+.nb-agent-chat{flex:1;min-height:0}
+.nb-agent-note{padding:6px 12px;font-size:12px;color:var(--nb-muted-fg);border-bottom:1px solid var(--nb-border)}
+.nb-agent-note.nb-bad{color:var(--nb-danger)}
+.nb-agent-ext{border-top:1px solid var(--nb-border);max-height:40%;overflow:auto}
+.nb-link{background:none;border:0;padding:0;font:inherit;color:var(--nb-primary);cursor:pointer;text-decoration:underline}
+.nb-diff div{white-space:pre-wrap}
+@media(max-width:700px){.nb-agent-dock{width:100vw}}

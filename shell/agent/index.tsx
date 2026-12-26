@@ -1,0 +1,121 @@
+// Agent experience for the shell: docked chat panel, command palette (Ctrl/Cmd+K), view context, frontend actions.
+// Loaded lazily from app.ts (`/_shell/agent.js`) so it costs nothing until the shell has booted. It lives in its own
+// shadow root appended to <body>, so it cannot be styled or scripted by extension DOM.
+import { render } from "preact";
+import { Root, adoptStyles, type Command } from "@nebula/ui";
+import type { Disposable } from "@nebula/sdk";
+import type { HostRegistry, Bus } from "../../packages/sdk/src/host";
+import { createActionHost } from "./actions";
+import { componentNames } from "./blocks";
+import { createAgentClient } from "./client";
+import { buildContext } from "./context";
+import { createController } from "./controller";
+import { Dock, type UiState } from "./panel";
+import css from "./agent.css";
+
+export interface InstallDeps {
+  base: string;
+  headers(): Record<string, string>;
+  boot: { extensions: { id: string; manifest?: { contributes?: { nav?: { id: string; title: string; route: string }[] } } }[] };
+  registry: HostRegistry;
+  bus: Bus;
+  navigate(path: string): void;
+  notify(m: { level: "info" | "success" | "warning" | "error"; title: string; body?: string }): void;
+  currentPath(): string;
+}
+
+export function install(d: InstallDeps): Disposable & { controller: ReturnType<typeof createController> } {
+  const host = document.createElement("div");
+  host.id = "nb-agent";
+  const shadow = host.attachShadow({ mode: "open" });
+  const releaseUi = adoptStyles(shadow);
+  const own = document.createElement("style");
+  own.textContent = css;
+  const mountEl = document.createElement("div");
+  shadow.append(own, mountEl);
+  document.body.append(host);
+
+  let ui: UiState = { open: false, palette: false, extPanel: null, suggestion: null };
+  const uiSubs = new Set<() => void>();
+  let datasource: string | undefined;
+  const syncPad = () => { document.body.style.paddingRight = ui.open && matchMedia("(min-width:701px)").matches ? "380px" : ""; };
+  const setUi = (u: Partial<UiState>) => { ui = { ...ui, ...u }; syncPad(); uiSubs.forEach((f) => f()); };
+
+  const actions = createActionHost({
+    registry: d.registry, navigate: d.navigate,
+    routeRoot: () => (document.querySelector("main [data-extension]") as HTMLElement | null)?.shadowRoot ?? null,
+    openPanel(id) {
+      if (id === "agent") { setUi({ open: true }); return true; }
+      if (id === "palette") { setUi({ palette: true }); return true; }
+      if (d.registry.panels.has(id)) { setUi({ open: true, extPanel: id }); return true; }
+      return false;
+    },
+  });
+  const client = createAgentClient({ base: d.base, headers: d.headers });
+  const controller = createController({
+    client,
+    getContext: () => buildContext({
+      path: d.currentPath(), query: location.search.slice(1, 200), datasource,
+      registry: d.registry, actions: actions.list(), components: componentNames(d.registry),
+    }),
+  });
+
+  const nav = () => {
+    const seen = new Set<string>();
+    const out: { title: string; route: string }[] = [{ title: "Home", route: "/" }];
+    for (const e of d.boot.extensions) for (const n of e.manifest?.contributes?.nav ?? []) out.push({ title: n.title, route: n.route });
+    for (const n of d.registry.nav.values()) out.push({ title: n.title, route: n.route });
+    return out.filter((n) => (seen.has(n.route) ? false : (seen.add(n.route), true)));
+  };
+  const guard = (fn: () => unknown) => () => {
+    try { const r = fn(); if (r instanceof Promise) r.catch((e) => d.notify({ level: "error", title: "Command failed", body: String(e?.message ?? e) })); }
+    catch (e) { d.notify({ level: "error", title: "Command failed", body: String((e as Error).message ?? e) }); }
+  };
+  const commands = (): Command[] => {
+    const cmds: Command[] = nav().map((n) => ({ id: "nav:" + n.route, label: "Go to " + n.title, hint: n.route, run: guard(() => d.navigate(n.route)) }));
+    for (const c of d.registry.commands.values()) cmds.push({ id: "cmd:" + c.extensionId + ":" + c.id, label: c.title, hint: c.extensionId, run: guard(() => c.run()) });
+    cmds.push({ id: "agent:open", label: "Agent: open panel", run: () => setUi({ open: true }) });
+    cmds.push({ id: "agent:new", label: "Agent: new conversation", run: () => { controller.reset(); setUi({ open: true }); } });
+    for (const a of actions.list()) {
+      if (a.source === "core") continue; // built-ins need an input; the agent proposes those
+      const required = Array.isArray(a.schema.required) && a.schema.required.length > 0;
+      cmds.push({
+        id: "action:" + a.id, label: "Action: " + a.title, hint: a.source,
+        // Chosen by the user from the palette, so no extra confirmation. Actions that need input go through the agent.
+        run: required ? () => { setUi({ open: true, suggestion: `Run the action ${a.id}` }); } : guard(() => a.run({}, new AbortController().signal)),
+      });
+    }
+    return cmds;
+  };
+
+  const onKey = (e: KeyboardEvent) => {
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "k") { e.preventDefault(); setUi({ palette: !ui.palette }); }
+  };
+  document.addEventListener("keydown", onKey, true);
+  const subs: Disposable[] = [
+    d.bus.on("core.agent.ask", (v) => {
+      const p = v as { prompt?: unknown; autoSend?: unknown };
+      if (typeof p?.prompt !== "string") return;
+      setUi({ open: true, suggestion: p.autoSend === true ? null : p.prompt.slice(0, 500) });
+      if (p.autoSend === true) void controller.send(p.prompt.slice(0, 4000));
+    }),
+    d.bus.on("core.datasource.selected", (v) => { datasource = typeof v === "string" ? v.slice(0, 128) : (v as { id?: string } | null)?.id?.slice(0, 128); }),
+  ];
+
+  const mq = matchMedia("(min-width:701px)");
+  mq.addEventListener("change", syncPad);
+  const rerender = () => render(
+    <Root><Dock controller={controller} registry={d.registry} actions={actions} ui={ui} setUi={setUi} commands={commands} /></Root>, mountEl);
+  uiSubs.add(rerender);
+  rerender();
+
+  return {
+    controller,
+    dispose() {
+      document.removeEventListener("keydown", onKey, true);
+      mq.removeEventListener("change", syncPad);
+      subs.forEach((s) => s.dispose());
+      render(null, mountEl); releaseUi(); host.remove(); document.body.style.paddingRight = "";
+    },
+  };
+}

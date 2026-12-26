@@ -419,3 +419,25 @@ func TestStaleApprovalsExpireOnRestart(t *testing.T) {
 		t.Errorf("%v %v", a, err)
 	}
 }
+
+func TestRenderUIEmitsBlockWithoutApproval(t *testing.T) {
+	fake := &Scripted{Steps: []Step{
+		{Text: "Here. ", Calls: []ToolCall{call("u1", "render_ui", map[string]any{"component": "stat", "props": map[string]any{"label": "n", "value": 3}}),
+			call("u2", "render_ui", map[string]any{"props": 1})}, Usage: u(5, 5)},
+		{Text: "Done.", Usage: u(5, 5)},
+	}}
+	e := newEnv(t, fake)
+	sid := e.newSession("user-a")
+	evs := e.send("user-a", sid, "show").all()
+	if len(find(evs, "approval_request")) != 0 {
+		t.Fatal("render_ui must not need approval")
+	}
+	blocks := find(evs, "ui_block")
+	if len(blocks) != 1 || blocks[0]["component"] != "stat" {
+		t.Fatalf("blocks %v", blocks)
+	}
+	res := find(evs, "tool_result")
+	if len(res) != 2 || res[0]["error"] != nil || res[1]["error"] == nil {
+		t.Fatalf("results %v", res)
+	}
+}
