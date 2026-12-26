@@ -2,6 +2,7 @@ package datasource_test
 
 import (
 	"bufio"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,6 +10,7 @@ import (
 
 	"nebula.dev/nebula/core/server/connector"
 	_ "nebula.dev/nebula/core/server/connector/clickhouse"
+	"nebula.dev/nebula/core/server/connector/netguard"
 	_ "nebula.dev/nebula/core/server/connector/opensearch"
 	_ "nebula.dev/nebula/core/server/connector/prometheus"
 	"nebula.dev/nebula/core/server/datasource"
@@ -21,6 +23,9 @@ func devEnv(t *testing.T) *env {
 	if os.Getenv("NEBULA_DEVDATA") != "1" {
 		t.Skip("set NEBULA_DEVDATA=1 with the dev stack running (npm run devdata:up)")
 	}
+	old := netguard.Platform()
+	t.Cleanup(func() { netguard.SetPlatform(old) })
+	netguard.SetPlatform(netguard.Policy{BlockPrivate: true, Allowed: []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}}) // the operator's allowance
 	return newEnv(t, func(c *datasource.Config) { c.Registry = connector.Default; c.HardCap = 5000 })
 }
 
@@ -73,7 +78,7 @@ func colIndex(fr map[string]any, name string) int {
 
 func TestDevDataPPLAndTraceShapeAgainstOpenSearch(t *testing.T) {
 	e := devEnv(t)
-	id := createDev(e, "opensearch", "dev-os", map[string]any{"baseUrl": "http://127.0.0.1:" + devPort("NEBULA_DEV_OS_PORT", "19200"), "allowedAddressRanges": []string{"127.0.0.1/32"}}, nil)
+	id := createDev(e, "opensearch", "dev-os", map[string]any{"baseUrl": "http://127.0.0.1:" + devPort("NEBULA_DEV_OS_PORT", "19200")}, nil)
 	e.want(e.do("POST", "/v1/datasources/"+id+"/test", "user-a", nil), 200, "")
 	r := e.do("POST", "/v1/query", "user-a", map[string]any{"datasource": id, "language": "ppl", "text": "source=otel-logs-demo | stats count() as n by service | sort - n"})
 	e.want(r, 200, "")
@@ -112,7 +117,7 @@ func TestDevDataPPLAndTraceShapeAgainstOpenSearch(t *testing.T) {
 
 func TestDevDataPromQLAgainstPrometheus(t *testing.T) {
 	e := devEnv(t)
-	id := createDev(e, "prometheus", "dev-prom", map[string]any{"baseUrl": "http://127.0.0.1:" + devPort("NEBULA_DEV_PROM_PORT", "19090"), "allowedAddressRanges": []string{"127.0.0.1/32"}}, nil)
+	id := createDev(e, "prometheus", "dev-prom", map[string]any{"baseUrl": "http://127.0.0.1:" + devPort("NEBULA_DEV_PROM_PORT", "19090")}, nil)
 	rng := e.do("POST", "/v1/query", "user-a", map[string]any{"datasource": id, "language": "promql", "step": "5m",
 		"text": "sum by (service) (rate(http_server_requests_total[5m]))", "timeRange": map[string]any{"from": "now-6h", "to": "now"}})
 	e.want(rng, 200, "")
@@ -132,7 +137,7 @@ func TestDevDataPromQLAgainstPrometheus(t *testing.T) {
 func TestDevDataSQLAgainstClickHouse(t *testing.T) {
 	e := devEnv(t)
 	pw := devPassword(t)
-	id := createDev(e, "clickhouse", "dev-ch", map[string]any{"url": "http://127.0.0.1:" + devPort("NEBULA_DEV_CH_HTTP_PORT", "18123"), "database": "otel", "username": "nebula", "allowLoopback": true}, map[string]any{"password": pw})
+	id := createDev(e, "clickhouse", "dev-ch", map[string]any{"url": "http://127.0.0.1:" + devPort("NEBULA_DEV_CH_HTTP_PORT", "18123"), "database": "otel", "username": "nebula"}, map[string]any{"password": pw})
 	r := e.do("POST", "/v1/query", "user-a", map[string]any{"datasource": id, "language": "sql",
 		"text":      "SELECT ServiceName, count() AS n FROM otel.otel_logs WHERE Timestamp >= {from:DateTime64(3)} AND Timestamp < {to:DateTime64(3)} GROUP BY ServiceName ORDER BY n DESC",
 		"timeRange": map[string]any{"from": "now-48h", "to": "now"}})

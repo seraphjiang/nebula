@@ -132,7 +132,7 @@ func (c *Connector) open(in connector.Instance) (*session, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.client, err = cx.NewClient(cx.NetPolicy{AllowedRanges: ranges, AllowLoopback: c.opt.AllowLoopback}, cx.TLSOptions{
+	s.client, err = cx.NewClient(cx.NetPolicy{Narrow: ranges, AllowLoopback: c.opt.AllowLoopback}, cx.TLSOptions{
 		CAPEM: s.cfg.TLSCaPem, ServerName: s.cfg.TLSServerName, InsecureSkip: s.cfg.TLSInsecureSkipVerify,
 		CertPEM: s.sec.TLSClientCert, KeyPEM: s.sec.TLSClientKey,
 	})

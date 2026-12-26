@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"sync"
 	"testing"
@@ -14,6 +15,7 @@ import (
 
 	"nebula.dev/nebula/core/server/connector"
 	"nebula.dev/nebula/core/server/connector/internal/cx"
+	"nebula.dev/nebula/core/server/connector/netguard"
 )
 
 // Fixtures copied from real Prometheus 2.5x responses.
@@ -388,12 +390,19 @@ func TestSSRFProtection(t *testing.T) {
 	if err := prod.Test(context.Background(), cfg("")); !errors.Is(err, cx.ErrBlocked) {
 		t.Fatalf("loopback must be blocked by default: %v", err)
 	}
-	if err := prod.Test(context.Background(), cfg(`,"allowedAddressRanges":["127.0.0.0/8"]`)); err != nil {
-		t.Fatalf("explicit opt-in must work: %v", err)
+	if err := prod.Test(context.Background(), cfg(`,"allowedAddressRanges":["127.0.0.0/8"]`)); !errors.Is(err, cx.ErrBlocked) {
+		t.Fatalf("a datasource must not open loopback for itself: %v", err)
+	}
+	old := netguard.Platform()
+	t.Cleanup(func() { netguard.SetPlatform(old) })
+	netguard.SetPlatform(netguard.Policy{BlockPrivate: true, Allowed: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}})
+	if err := prod.Test(context.Background(), cfg("")); err != nil {
+		t.Fatalf("operator allowance must work: %v", err)
 	}
 	if err := prod.Test(context.Background(), cfg(`,"allowedAddressRanges":["10.0.0.0/8"]`)); !errors.Is(err, cx.ErrBlocked) {
-		t.Fatalf("unrelated range must not open loopback: %v", err)
+		t.Fatalf("a datasource range that excludes loopback narrows it away: %v", err)
 	}
+	netguard.SetPlatform(netguard.DefaultPolicy())
 	// metadata can never be allowed, even with an explicit range and AllowLoopback
 	for _, host := range []string{"169.254.169.254", "[::ffff:169.254.169.254]", "[fd00:ec2::254]", "0.0.0.0", "[::1]"} {
 		in := connector.Instance{Config: json.RawMessage(`{"baseUrl":"http://` + host + `:` + itoa(port) + `","allowedAddressRanges":["169.254.0.0/16","fd00:ec2::/32"],"timeoutSeconds":2}`)}

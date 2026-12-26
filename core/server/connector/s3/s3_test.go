@@ -16,6 +16,7 @@ import (
 
 	"nebula.dev/nebula/core/server/apierr"
 	"nebula.dev/nebula/core/server/connector"
+	"nebula.dev/nebula/core/server/connector/netguard"
 )
 
 const listBucketsXML = `<?xml version="1.0" encoding="UTF-8"?>
@@ -376,9 +377,15 @@ func TestSSRFAndConfig(t *testing.T) {
 	run := func(cfg string, sec map[string]string) error {
 		return New().Test(context.Background(), connector.Instance{Config: json.RawMessage(cfg), Secrets: sec})
 	}
-	if err := run(`{"endpoint":"`+srv.URL+`"}`, nil); code(err) != "datasource_address_blocked" {
-		t.Errorf("loopback without opt-in: %v", err)
+	old := netguard.Platform()
+	t.Cleanup(func() { netguard.SetPlatform(old) })
+	netguard.SetPlatform(netguard.DefaultPolicy())
+	for _, cfg := range []string{`{"endpoint":"` + srv.URL + `"}`, `{"endpoint":"` + srv.URL + `","allowLoopback":true}`} {
+		if err := run(cfg, nil); code(err) != "datasource_address_blocked" {
+			t.Errorf("loopback without operator allowance (%s): %v", cfg, err)
+		}
 	}
+	netguard.SetPlatform(old)
 	if err := run(`{"endpoint":"http://169.254.169.254","allowLoopback":true}`, nil); code(err) != "datasource_address_blocked" {
 		t.Errorf("metadata: %v", err)
 	}

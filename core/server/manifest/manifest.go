@@ -34,8 +34,20 @@ type Manifest struct {
 	// Contributes holds the contribution kinds core itself acts on; the rest stay in Raw for the shell.
 	Contributes struct {
 		DatasourceTypes []DatasourceType `json:"datasourceTypes"`
+		QueryLanguages  []QueryLanguage  `json:"queryLanguages"`
 	} `json:"contributes"`
 	Raw json.RawMessage `json:"-"`
+}
+
+// QueryLanguage is one entry of contributes.queryLanguages (a language declared in data, see core/server/query.Spec).
+type QueryLanguage struct {
+	ID           string   `json:"id"`
+	Label        string   `json:"label"`
+	Keywords     []string `json:"keywords"`
+	Functions    []string `json:"functions"`
+	StartsWith   []string `json:"startsWith"`
+	Forbidden    []string `json:"forbidden"`
+	LineComments []string `json:"lineComments"`
 }
 
 // DatasourceType is one entry of contributes.datasourceTypes. It maps one to one to connector.Descriptor.

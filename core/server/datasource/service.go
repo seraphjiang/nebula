@@ -102,6 +102,9 @@ type Config struct {
 	// contributed by an extension is available only where that extension is enabled. Built-in types always pass
 	// the gate's caller (the gate is only asked about types whose Source is not "builtin").
 	TypeGate func(ctx context.Context, d connector.Descriptor) bool
+	// Languages is the query language registry POST /v1/query uses (default query.Default). Extension languages are
+	// registered into it, see RegisterManifestTypes.
+	Languages *query.Registry
 }
 
 // limits returns the row cap and timeout in force for the caller.

@@ -56,7 +56,7 @@ func (*Connector) ConfigSchema() json.RawMessage {
   "username":{"type":"string","default":"default"},
   "maxExecutionTimeSeconds":{"type":"integer","minimum":1,"maximum":300,"default":30},
   "maxRows":{"type":"integer","minimum":1,"maximum":100000,"default":100000,"description":"Upper bound on rows per query for this datasource."},
-  "allowLoopback":{"type":"boolean","default":false,"description":"Allow connecting to 127.0.0.0/8 or ::1 (development only). Link-local and metadata addresses are always blocked."}
+  "allowLoopback":{"type":"boolean","default":false,"description":"Deprecated and ignored: what a datasource may reach is set by the operator (connectors.allowed_address_ranges), never by the datasource."}
  }}`)
 }
 
@@ -132,8 +132,7 @@ func (c *Connector) httpClient(cfg config) *http.Client {
 		return c.client
 	}
 	return netguard.NewClient(netguard.Options{
-		AllowLoopback: cfg.AllowLoopback,
-		Timeout:       time.Duration(cfg.MaxExecSecs+15) * time.Second,
+		Timeout: time.Duration(cfg.MaxExecSecs+15) * time.Second,
 	})
 }
 
@@ -379,7 +378,7 @@ func mapTransportError(ctx context.Context, err error) error {
 	switch {
 	case errors.Is(err, netguard.ErrBlocked):
 		return apierr.Forbidden("datasource_address_blocked", "the datasource address is not allowed",
-			"Link-local and metadata addresses are always blocked; set config.allowLoopback for local development.")
+			"Link-local and metadata addresses are always blocked; an operator can allow a range with connectors.allowed_address_ranges.")
 	case errors.Is(err, context.DeadlineExceeded), ctx.Err() == context.DeadlineExceeded:
 		return apierr.New(http.StatusGatewayTimeout, "datasource_timeout", "ClickHouse did not answer in time", "Narrow the query or raise maxExecutionTimeSeconds.")
 	case errors.Is(err, context.Canceled):

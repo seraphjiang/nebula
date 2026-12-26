@@ -16,6 +16,7 @@ import (
 	_ "nebula.dev/nebula/core/server/connector/static" // demo connector, registers itself
 	"nebula.dev/nebula/core/server/datasource"
 	"nebula.dev/nebula/core/server/httpapi"
+	"nebula.dev/nebula/core/server/query"
 	"nebula.dev/nebula/core/server/vault"
 )
 
@@ -64,6 +65,9 @@ func init() {
 	RegisterServeModule(ServeModule{Name: "datasource", Flags: func(*flag.FlagSet) func(env ServeEnv) (httpapi.Module, io.Closer, error) {
 		return func(env ServeEnv) (httpapi.Module, io.Closer, error) {
 			cf := env.Config
+			if err := applyNetguard(cf, env.Log); err != nil {
+				return httpapi.Module{}, nil, err
+			}
 			path := vaultKeyFile(cf, env.Home)
 			opts := vaultOptions(cf, path)
 			opts.CreateKeyFile = true
@@ -107,7 +111,7 @@ func init() {
 			// tenants that have the extension enabled. A backend resolver for in-process or WASM implementations
 			// plugs in here (nil: the type is validated and listed, and answers datasource_type_backend_unavailable).
 			if env.Cat != nil {
-				for _, err := range datasource.RegisterManifestTypes(connector.Default, env.Cat.All(), nil) {
+				for _, err := range datasource.RegisterManifestTypes(connector.Default, query.Default, env.Cat.All(), nil) {
 					env.Log.Warn("datasource type skipped", "err", err.Error())
 				}
 			}

@@ -63,6 +63,24 @@
             }
           }
         },
+        "queryLanguages": {
+          "type": "array",
+          "description": "Query languages this extension adds to the core registry (built in: ppl, promql, sql). Declared in data: core validates size, brackets, quotes, allowed first words and forbidden words, and offers the keywords and functions as completions. Datasource types (contributes.datasourceTypes) name languages in their own queryLanguages.",
+          "items": {
+            "type": "object",
+            "required": ["id", "label"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,30}$" },
+              "label": { "type": "string", "minLength": 1, "maxLength": 80 },
+              "keywords": { "type": "array", "items": { "type": "string", "maxLength": 64 }, "maxItems": 500 },
+              "functions": { "type": "array", "items": { "type": "string", "maxLength": 64 }, "maxItems": 500 },
+              "startsWith": { "type": "array", "items": { "type": "string", "maxLength": 64 }, "maxItems": 50, "description": "The first word of a query must be one of these." },
+              "forbidden": { "type": "array", "items": { "type": "string", "maxLength": 64 }, "maxItems": 200, "description": "Words that are never allowed (for example write keywords)." },
+              "lineComments": { "type": "array", "items": { "type": "string", "maxLength": 4 }, "maxItems": 4 }
+            }
+          }
+        },
         "mcpTools": { "type": "array", "items": { "type": "object", "required": ["name", "description", "inputSchema"], "properties": { "name": {"type":"string"}, "description": {"type":"string"}, "inputSchema": {"type":"object"}, "outputSchema": {"type":"object"}, "readOnly": {"type":"boolean", "default": true} } } },
         "commands": { "type": "array", "items": { "type": "object" } },
         "agentActions": { "type": "array", "description": "Browser-side tools the agent may call", "items": { "type": "object", "required": ["name", "description", "inputSchema"], "properties": { "name": {"type":"string"}, "description": {"type":"string"}, "inputSchema": {"type":"object"}, "requiresApproval": {"type":"boolean", "default": false} } } },

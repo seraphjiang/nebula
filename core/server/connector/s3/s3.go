@@ -58,7 +58,7 @@ func (*Connector) ConfigSchema() json.RawMessage {
   "maxObjectBytes":{"type":"integer","minimum":1024,"maximum":268435456,"default":33554432,"description":"Maximum bytes read (after decompression) per object."},
   "maxRows":{"type":"integer","minimum":1,"maximum":100000,"default":100000},
   "timeoutSeconds":{"type":"integer","minimum":1,"maximum":300,"default":60},
-  "allowLoopback":{"type":"boolean","default":false,"description":"Allow loopback endpoints (development, MinIO on localhost). Link-local and metadata addresses are always blocked."}
+  "allowLoopback":{"type":"boolean","default":false,"description":"Deprecated and ignored: what a datasource may reach is set by the operator (connectors.allowed_address_ranges), never by the datasource."}
  }}`)
 }
 
@@ -258,7 +258,7 @@ func (c *Connector) do(ctx context.Context, t *target, u *url.URL) (*http.Respon
 	}
 	client := c.client
 	if client == nil {
-		client = netguard.NewClient(netguard.Options{AllowLoopback: t.cfg.AllowLoopback, Timeout: time.Duration(t.cfg.TimeoutSeconds) * time.Second})
+		client = netguard.NewClient(netguard.Options{Timeout: time.Duration(t.cfg.TimeoutSeconds) * time.Second})
 	}
 	resp, err := client.Do(req)
 	if err != nil {
@@ -484,7 +484,7 @@ func mapTransportError(ctx context.Context, err error) error {
 	switch {
 	case errors.Is(err, netguard.ErrBlocked):
 		return apierr.Forbidden("datasource_address_blocked", "the datasource address is not allowed",
-			"Link-local and metadata addresses are always blocked; set config.allowLoopback for local development.")
+			"Link-local and metadata addresses are always blocked; an operator can allow a range with connectors.allowed_address_ranges.")
 	case errors.Is(err, context.DeadlineExceeded), ctx.Err() == context.DeadlineExceeded:
 		return apierr.New(http.StatusGatewayTimeout, "datasource_timeout", "S3 did not answer in time", "Use a smaller object or raise timeoutSeconds.")
 	case errors.Is(err, context.Canceled):

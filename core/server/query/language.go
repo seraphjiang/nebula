@@ -78,14 +78,30 @@ type Language interface {
 
 // Registry holds languages by id.
 type Registry struct {
-	mu sync.RWMutex
-	m  map[string]Language
+	mu  sync.RWMutex
+	m   map[string]Language
+	src map[string]string // language id -> providing extension id (absent: built in)
 }
 
-func NewRegistry() *Registry { return &Registry{m: map[string]Language{}} }
+func NewRegistry() *Registry { return &Registry{m: map[string]Language{}, src: map[string]string{}} }
 
 // Default holds the languages registered by this package's init functions: ppl, promql, sql.
 var Default = NewRegistry()
+
+// Clone returns an independent copy (built-ins and extension languages), for a server instance or a test that must
+// not share extension languages with others.
+func (r *Registry) Clone() *Registry {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	c := NewRegistry()
+	for id, l := range r.m {
+		c.m[id] = l
+	}
+	for id, s := range r.src {
+		c.src[id] = s
+	}
+	return c
+}
 
 func (r *Registry) Register(l Language) {
 	r.mu.Lock()

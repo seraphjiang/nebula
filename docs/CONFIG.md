@@ -50,6 +50,9 @@ log:
 | `auth.proxy_tenant` | string | `demo` | `NEBULA_PROXY_TENANT` | `--proxy-tenant` |  | Tenant id for users authenticated by the trusted proxy. |
 | `auth.tokens_file` | string | `(empty)` | `NEBULA_TOKENS_FILE` | `--tokens-file` |  | JSON file of bearer token to principal (mode 0600). |
 | `config.file` | string | `(empty)` | `NEBULA_CONFIG` | `--config` | bootstrap | Path of the YAML or JSON config file. Read before the file itself, so it can only be set by flag or environment. |
+| `connectors.allow_insecure_tls` | bool | `false` |  |  | hot | Let a datasource turn TLS verification off (tlsInsecureSkipVerify). Off by default; a datasource cannot enable it for itself. |
+| `connectors.allowed_address_ranges` | list | `(empty)` | `NEBULA_CONNECTORS_ALLOWED_RANGES` |  | hot | CIDRs or IPs connectors may reach although blocked by default (loopback, unspecified, multicast, and private ranges when connectors.block_private_ranges is on). Empty by default. Example for a local dev stack: 127.0.0.1/32. Cloud metadata and link-local addresses can never be allowed. |
+| `connectors.block_private_ranges` | bool | `true` |  |  | hot | Block RFC 1918 (10/8, 172.16/12, 192.168/16), unique local (fc00::/7) and shared (100.64/10) addresses for connectors, except ranges in connectors.allowed_address_ranges. On by default; in dev mode (server.dev) it is off unless set explicitly. |
 | `datasource.query_max_rows` | int | `10000` |  | `--query-max-rows` | tenant (tighten only), hot | Hard cap on rows any datasource query may return. A tenant may lower it for itself, never raise it. |
 | `datasource.query_timeout` | duration | `30s` |  | `--query-timeout` | tenant (tighten only), hot | Time limit for one datasource query or test. A tenant may shorten it for itself, never extend it. |
 | `extensions.allow_unsigned` | bool | `false` |  | `--allow-unsigned` |  | Allow installing unsigned extensions without per-request consent. |

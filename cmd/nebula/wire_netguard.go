@@ -1,0 +1,51 @@
+package main
+
+import (
+	"fmt"
+
+	"nebula.dev/nebula/core/server/config"
+	"nebula.dev/nebula/core/server/connector/netguard"
+)
+
+// Outbound network policy for connectors (SSRF). These are platform (operator) keys only: no tenant override, and a
+// datasource's own config can only narrow what they allow, never widen it.
+func init() {
+	config.Default.Register(
+		config.Key{Name: "connectors.allowed_address_ranges", Type: config.List, Env: "NEBULA_CONNECTORS_ALLOWED_RANGES", Hot: true,
+			Description: "CIDRs or IPs connectors may reach although blocked by default (loopback, unspecified, multicast, and private ranges when connectors.block_private_ranges is on). Empty by default. Example for a local dev stack: 127.0.0.1/32. Cloud metadata and link-local addresses can never be allowed."},
+		config.Key{Name: "connectors.block_private_ranges", Type: config.Bool, Default: true, Hot: true,
+			Description: "Block RFC 1918 (10/8, 172.16/12, 192.168/16), unique local (fc00::/7) and shared (100.64/10) addresses for connectors, except ranges in connectors.allowed_address_ranges. On by default; in dev mode (server.dev) it is off unless set explicitly."},
+		config.Key{Name: "connectors.allow_insecure_tls", Type: config.Bool, Default: false, Hot: true,
+			Description: "Let a datasource turn TLS verification off (tlsInsecureSkipVerify). Off by default; a datasource cannot enable it for itself."},
+	)
+}
+
+// netguardPolicy resolves the connector network policy from configuration.
+func netguardPolicy(cf *config.Config) (netguard.Policy, error) {
+	ranges, err := netguard.ParseRanges(cf.List("connectors.allowed_address_ranges"))
+	if err != nil {
+		return netguard.Policy{}, fmt.Errorf("connectors.allowed_address_ranges: %w", err)
+	}
+	block := cf.Bool("connectors.block_private_ranges")
+	if cf.Bool("server.dev") && cf.Source("connectors.block_private_ranges") == config.LayerDefault {
+		block = false
+	}
+	return netguard.Policy{Allowed: ranges, BlockPrivate: block, AllowInsecureTLS: cf.Bool("connectors.allow_insecure_tls")}, nil
+}
+
+// applyNetguard installs the policy now and again whenever one of its keys changes.
+func applyNetguard(cf *config.Config, log interface{ Warn(string, ...any) }) error {
+	p, err := netguardPolicy(cf)
+	if err != nil {
+		return err
+	}
+	netguard.SetPlatform(p)
+	cf.Watch(func(config.Change) {
+		if np, err := netguardPolicy(cf); err != nil {
+			log.Warn("connector network policy not updated", "err", err.Error())
+		} else {
+			netguard.SetPlatform(np)
+		}
+	}, "connectors.allowed_address_ranges", "connectors.block_private_ranges", "connectors.allow_insecure_tls")
+	return nil
+}

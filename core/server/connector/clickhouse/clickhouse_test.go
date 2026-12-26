@@ -14,6 +14,7 @@ import (
 
 	"nebula.dev/nebula/core/server/apierr"
 	"nebula.dev/nebula/core/server/connector"
+	"nebula.dev/nebula/core/server/connector/netguard"
 )
 
 // Realistic JSONCompact output of ClickHouse 24.x.
@@ -201,15 +202,19 @@ func TestErrorMapping(t *testing.T) {
 }
 
 func TestTransportAndSSRF(t *testing.T) {
-	// loopback without opt-in is blocked
+	// loopback is blocked unless the operator allows it; the datasource's own allowLoopback flag does nothing
 	srv, _ := server(t, 200, fixture)
-	in := connector.Instance{Config: json.RawMessage(`{"url":"` + srv.URL + `"}`)}
+	old := netguard.Platform()
+	t.Cleanup(func() { netguard.SetPlatform(old) })
+	netguard.SetPlatform(netguard.DefaultPolicy())
+	in := connector.Instance{Config: json.RawMessage(`{"url":"` + srv.URL + `","allowLoopback":true}`)}
 	_, err := New().Query(context.Background(), in, connector.Request{Query: json.RawMessage(`{"sql":"SELECT 1"}`)})
 	var ae *apierr.Error
 	if !errors.As(err, &ae) || ae.Code != "datasource_address_blocked" {
 		t.Fatalf("loopback: %v", err)
 	}
-	// metadata IP is blocked even with allowLoopback
+	netguard.SetPlatform(old)
+	// metadata IP is blocked even when the operator allows loopback
 	in = inst("http://169.254.169.254", "")
 	_, err = New().Query(context.Background(), in, connector.Request{Query: json.RawMessage(`{"sql":"SELECT 1"}`)})
 	if !errors.As(err, &ae) || ae.Code != "datasource_address_blocked" {

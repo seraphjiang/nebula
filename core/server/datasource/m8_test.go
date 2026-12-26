@@ -13,6 +13,7 @@ import (
 	"nebula.dev/nebula/core/server/connector"
 	"nebula.dev/nebula/core/server/datasource"
 	"nebula.dev/nebula/core/server/manifest"
+	"nebula.dev/nebula/core/server/query"
 	"nebula.dev/nebula/core/server/tenant"
 )
 
@@ -281,7 +282,8 @@ func TestExtensionContributedDatasourceType(t *testing.T) {
 	be := &extBackend{}
 	enabledFor := map[string]bool{"A": true}
 	e := newEnv(t, func(c *datasource.Config) {
-		if errs := datasource.RegisterManifestTypes(c.Registry, cat.All(), func(ext, typ string) connector.Backend {
+		c.Languages = query.Default.Clone()
+		if errs := datasource.RegisterManifestTypes(c.Registry, c.Languages, cat.All(), func(ext, typ string) connector.Backend {
 			if ext == "acme.db" && typ == "acme-db" {
 				return be
 			}
@@ -359,7 +361,8 @@ func TestExtensionTypeWithoutBackendAnswers501AndBadTypesAreRejected(t *testing.
 	}
 	var regErrs []error
 	e := newEnv(t, func(c *datasource.Config) {
-		regErrs = datasource.RegisterManifestTypes(c.Registry, cat.All(), nil)
+		c.Languages = query.Default.Clone()
+		regErrs = datasource.RegisterManifestTypes(c.Registry, c.Languages, cat.All(), nil)
 	})
 	if len(regErrs) != 3 {
 		t.Fatalf("want 3 skipped types, got %v", regErrs)
@@ -393,10 +396,10 @@ func TestReRegisteringAnExtensionReplacesItsTypesAndUnregisterRemovesThem(t *tes
 	writeExt(t, dir, "acme.db", acmeType)
 	cat, _ := manifest.Scan(dir)
 	reg := connector.NewRegistry()
-	if errs := datasource.RegisterManifestTypes(reg, cat.All(), nil); len(errs) != 0 {
+	if errs := datasource.RegisterManifestTypes(reg, query.Default.Clone(), cat.All(), nil); len(errs) != 0 {
 		t.Fatal(errs)
 	}
-	if errs := datasource.RegisterManifestTypes(reg, cat.All(), nil); len(errs) != 0 {
+	if errs := datasource.RegisterManifestTypes(reg, query.Default.Clone(), cat.All(), nil); len(errs) != 0 {
 		t.Fatalf("reload must replace, not collide: %v", errs)
 	}
 	reg.UnregisterSource("acme.db")
