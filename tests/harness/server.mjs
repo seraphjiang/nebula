@@ -1,7 +1,7 @@
 // Build and launch the real nebula binary on an ephemeral loopback port. Used by the global setup and by tests
 // that need a second server (OIDC, remote-mode self test).
 import { spawn, execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, cpSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, cpSync, rmSync, statSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,6 +13,19 @@ export const freePort = () => new Promise((res, rej) => {
   s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => res(p)); });
   s.on("error", rej);
 });
+
+/** A cross-process lock per extension (an atomic mkdir in the temp dir); stale locks older than two minutes are taken over. */
+async function buildLock(id) {
+  const lock = join(tmpdir(), `nebula-ui-build-${id}.lock`);
+  for (let i = 0; ; i++) {
+    try { mkdirSync(lock); return () => rmSync(lock, { recursive: true, force: true }); } catch (e) {
+      if (e.code !== "EEXIST") throw e;
+      try { if (Date.now() - statSync(lock).mtimeMs > 120000) rmSync(lock, { recursive: true, force: true }); } catch { /* released meanwhile */ }
+      if (i > 1200) throw new Error("timed out waiting for the build lock of " + id);
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  }
+}
 
 /** Build the shell (embedded into the binary) and the binary. NEBULA_BIN skips the build and uses that binary. */
 export async function buildBinary(dir) {
@@ -34,8 +47,12 @@ export async function startServer({ bin = process.env.NEBULA_UI_BIN, basePath = 
   const extDir = join(dir, "extensions");
   mkdirSync(extDir, { recursive: true });
   for (const id of extensions) {
-    await buildExt(`extensions/${id}`, root);
-    cpSync(join(root, "extensions", id), join(extDir, id), { recursive: true });
+    // Specs run in parallel workers and several build the same extension in the source tree: build and copy under a lock, so nobody copies a half written bundle.
+    const release = await buildLock(id);
+    try {
+      await buildExt(`extensions/${id}`, root);
+      cpSync(join(root, "extensions", id), join(extDir, id), { recursive: true });
+    } finally { release(); }
   }
   const port = await freePort();
   const url = `http://127.0.0.1:${port}${basePath}`;

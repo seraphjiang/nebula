@@ -3,6 +3,7 @@
 // commands it ran. It cannot touch selectors, the DOM or the API. Every decision is checked against the commands the page offered.
 import { captureRoots } from "../e2e/lib.mjs";
 import { httpLogin } from "./auth.mjs";
+import { axePath } from "./a11y.mjs";
 
 export const describe = (page) => page.evaluate(() => window.nebula.page.describe());
 
@@ -51,6 +52,7 @@ export async function openOn(browser, url, role = "admin", tenant = "acme", path
   const { storageState, token } = await httpLogin(url, role, tenant);
   const context = await browser.newContext({ baseURL: url, storageState, viewport: { width: 1280, height: 800 } });
   if (token) await context.addInitScript((t) => { try { sessionStorage.setItem("nebula.token", t); } catch { /* blocked */ } }, token);
+  await context.addInitScript({ path: axePath }); // before shell/boot.js freezes the built-ins, so a11y(page) works on these pages too
   await captureRoots(context, { forceOpen: true });
   const page = await context.newPage();
   await page.goto(url + path);
