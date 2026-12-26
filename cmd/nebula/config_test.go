@@ -204,7 +204,7 @@ func newAPIEnv(t *testing.T, envVars map[string]string) *apiEnv {
 	pr := func(tn, u string, scopes ...string) tenant.Principal {
 		return tenant.Principal{TenantID: tn, UserID: u, Roles: []string{"member"}, Scopes: scopes}
 	}
-	srv, err := httpapi.New(httpapi.Config{Version: "t", Modules: []httpapi.Module{mod, ds.Module()}, Auth: []httpapi.Authenticator{httpapi.TokenAuth{
+	srv, err := httpapi.New(httpapi.Config{Version: "t", AllowUnhandled: true, Modules: []httpapi.Module{mod, ds.Module()}, Auth: []httpapi.Authenticator{httpapi.TokenAuth{
 		"admin-a": pr("A", "adm", "admin"), "user-a": pr("A", "u1", "read"), "admin-b": pr("B", "adm", "admin"),
 	}}}, sp, extensions.New(store.NewMemory(), cat, extensions.Config{}), cat)
 	if err != nil {

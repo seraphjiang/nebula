@@ -92,10 +92,8 @@ function renderNav() {
 
 type Mounted = { path: string; key: string; host: HTMLElement; ac: AbortController; d?: Disposable };
 let mounted = null as Mounted | null;
-let routeSeq = 0;
 const isCurrent = (r: unknown) => mounted === r;
 async function route() {
-  const seq = ++routeSeq;
   const path = currentPath();
   let hit: { def: ReturnType<typeof registry.routes.get>; params: Record<string, string> } | null = null;
   for (const def of registry.routes.values()) {
@@ -137,7 +135,9 @@ async function route() {
   const props: MountProps = { root: root2, route: { path, params: hit.params, query: new URLSearchParams(location.search) }, theme, signal: ac.signal };
   try {
     const d = await def.mount(props);
-    if (seq !== routeSeq || !isCurrent(rec)) { try { d?.dispose(); } catch { /* ignore */ } }
+    // Dispose only when this mount was replaced. A newer route() call that resolved to the same key returns early and leaves
+    // this mount as the current one (an extension that registers a nav item right after its route triggers exactly that).
+    if (!isCurrent(rec)) { try { d?.dispose(); } catch { /* ignore */ } }
     else if (d) rec.d = d;
   } catch (e) {
     console.error("[nebula] extension route failed", def.extensionId, e);

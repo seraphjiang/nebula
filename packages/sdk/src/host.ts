@@ -1,9 +1,15 @@
 // Host side of @nebula/sdk: builds the ExtensionContext that the shell hands to an extension's activate().
 // Extensions never import this file; the shell does. Zero dependencies, no DOM access beyond what is passed in.
 import type {
-  AgentActionDef, AgentApi, AgentComponentDef, ApiClient, CommandDef, FrontendActionDef, DataApi, Disposable, EventsApi, ExtensionContext, Logger, MountFn, NavItem,
-  PanelDef, RouteDef, StorageApi, UiApi,
+  AgentActionDef, AgentApi, AgentComponentDef, ApiClient, CommandDef, FrontendActionDef, DataApi, Datasource, DatasourceType, Disposable, EventsApi, ExtensionContext, Logger, MountFn,
+  NavItem, PanelDef, QueryResult, RouteDef, StorageApi, StorageEntry, StorageScope, UiApi,
 } from "./index";
+import { resolveRange } from "./frames";
+
+/** Thrown by ctx.data and ctx.storage when the API answers with an error (shape: apierr). */
+export class NebulaApiError extends Error {
+  constructor(public status: number, public code: string, message: string, public hint?: string) { super(message); this.name = "NebulaApiError"; }
+}
 
 export interface HostRegistry {
   routes: Map<string, RouteDef & { extensionId: string }>;
@@ -86,6 +92,11 @@ export function resolveApiPath(basePath: string, extId: string, path: string): s
   if (!(path.startsWith("/v1/") || path.startsWith(`/x/${extId}/`))) {
     throw new Error(`ctx.api.fetch: ${path} is outside /v1/ and /x/${extId}/`);
   }
+  // Extension storage is per extension: ctx.api may only reach this extension's own namespace.
+  // (Cross-extension reads go through ctx.storage.listFrom, which checks the kv:read:<id> permission.)
+  if (path.startsWith("/v1/ext-storage/") && path.split("?")[0]!.split("/")[3] !== extId) {
+    throw new Error(`ctx.api.fetch: ${path} is another extension's storage; use ctx.storage.listFrom with the kv:read:<id> permission`);
+  }
   return basePath + path;
 }
 
@@ -119,13 +130,82 @@ export function createHostContext(d: HostDeps): HostContext {
   };
 
   const f = d.fetchImpl ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
-  const api: ApiClient = {
-    fetch(path, init) {
-      const url = resolveApiPath(d.basePath, id, path);
-      const headers = new Headers(init?.headers);
-      for (const [k, v] of Object.entries(d.headers())) if (!headers.has(k)) headers.set(k, v);
-      const signal = init?.signal ? AbortSignal.any([init.signal, ac.signal]) : ac.signal;
-      return f(url, { ...init, headers, signal, credentials: "same-origin" });
+  const send = (url: string, init?: RequestInit) => {
+    const headers = new Headers(init?.headers);
+    for (const [k, v] of Object.entries(d.headers())) if (!headers.has(k)) headers.set(k, v);
+    const signal = init?.signal ? AbortSignal.any([init.signal, ac.signal]) : ac.signal;
+    return f(url, { ...init, headers, signal, credentials: "same-origin" });
+  };
+  const api: ApiClient = { fetch: (path, init) => send(resolveApiPath(d.basePath, id, path), init) };
+  // Internal JSON calls for ctx.data and ctx.storage: fixed paths built here, never extension-chosen URLs.
+  const json = async <T,>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T | undefined> => {
+    const r = await send(d.basePath + path, {
+      method, signal, headers: body === undefined ? {} : { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    if (r.status === 204) return undefined;
+    let j: any = undefined; // eslint-disable-line @typescript-eslint/no-explicit-any
+    try { j = await r.json(); } catch { /* not JSON */ }
+    if (!r.ok) throw new NebulaApiError(r.status, j?.code ?? "http_" + r.status, j?.message ?? `request failed (${r.status})`, j?.hint);
+    return j as T;
+  };
+  const enc = encodeURIComponent;
+  const may = (type: string) => d.grantedPermissions.includes("datasource:*") || d.grantedPermissions.includes("datasource:" + type);
+  const need = (perm: string, what: string) => {
+    if (!d.grantedPermissions.includes(perm)) throw new Error(`${what}: ${id} needs the "${perm}" permission`);
+  };
+
+  const typeOf = new Map<string, string>();
+  const data: DataApi = {
+    async listDatasources(opts) {
+      if (!d.grantedPermissions.some((p) => p.startsWith("datasource:"))) throw new Error(`ctx.data.listDatasources: ${id} needs a "datasource:*" or "datasource:<type>" permission`);
+      const out: Datasource[] = [];
+      let cursor = "";
+      for (let page = 0; page < 50; page++) {
+        const q = new URLSearchParams({ limit: "200" });
+        if (opts?.type) q.set("type", opts.type);
+        if (cursor) q.set("cursor", cursor);
+        const r = (await json<{ items: Datasource[]; nextCursor?: string }>("GET", "/v1/datasources?" + q))!;
+        for (const x of r.items ?? []) { typeOf.set(x.id, x.type); if (may(x.type)) out.push({ ...x, capabilities: x.capabilities ?? [] }); }
+        if (!r.nextCursor) break;
+        cursor = r.nextCursor;
+      }
+      return out;
+    },
+    async query(datasourceId, req) {
+      let type = typeOf.get(datasourceId);
+      if (!type) { type = (await json<Datasource>("GET", "/v1/datasources/" + enc(datasourceId), undefined, req.signal))!.type; typeOf.set(datasourceId, type); }
+      if (!may(type)) throw new Error(`ctx.data.query: ${id} needs the "datasource:${type}" (or "datasource:*") permission`);
+      const body: Record<string, unknown> = { query: req.query };
+      if (req.timeRange) body.timeRange = resolveRange(req.timeRange);
+      if (req.maxRows) body.maxRows = req.maxRows;
+      const r = (await json<QueryResult>("POST", `/v1/datasources/${enc(datasourceId)}/query`, body, req.signal))!;
+      return { frames: r.frames ?? [], warnings: r.warnings };
+    },
+    async datasourceType(type) {
+      if (!may(type)) throw new Error(`ctx.data.datasourceType: ${id} needs the "datasource:${type}" (or "datasource:*") permission`);
+      return (await json<DatasourceType>("GET", "/v1/datasource-types/" + enc(type)))!;
+    },
+  };
+
+  const listStore = async <T,>(ext: string, scope: StorageScope, prefix = "", limit = 200): Promise<StorageEntry<T>[]> => {
+    const q = new URLSearchParams({ limit: String(limit) });
+    if (prefix) q.set("prefix", prefix);
+    return (await json<{ items: StorageEntry<T>[] }>("GET", `/v1/ext-storage/${enc(ext)}/${scope}?${q}`))!.items;
+  };
+  const storage: StorageApi = {
+    async get<T>(scope: StorageScope, key: string) {
+      need("kv", "ctx.storage");
+      try { return (await json<StorageEntry<T>>("GET", `/v1/ext-storage/${enc(id)}/${scope}/${enc(key)}`))!.value; }
+      catch (e) { if (e instanceof NebulaApiError && e.status === 404) return undefined; throw e; }
+    },
+    async set(scope, key, value) { need("kv", "ctx.storage"); await json("PUT", `/v1/ext-storage/${enc(id)}/${scope}/${enc(key)}`, { value }); },
+    async delete(scope, key) { need("kv", "ctx.storage"); await json("DELETE", `/v1/ext-storage/${enc(id)}/${scope}/${enc(key)}`); },
+    async list(scope, prefix, limit) { need("kv", "ctx.storage"); return listStore(id, scope, prefix, limit); },
+    async listFrom(ext, scope, prefix, limit) {
+      if (ext !== id) need("kv:read:" + ext, "ctx.storage.listFrom");
+      else need("kv", "ctx.storage");
+      return listStore(ext, scope, prefix, limit);
     },
   };
 
@@ -143,9 +223,6 @@ export function createHostContext(d: HostDeps): HostContext {
     (console[lvl === "debug" ? "debug" : lvl] as (...a: unknown[]) => void)(`[${id}]`, msg, fields ?? "");
   const log: Logger = { debug: mk("debug"), info: mk("info"), warn: mk("warn"), error: mk("error") };
 
-  const notYet = (what: string) => () => Promise.reject(new Error(`${what} is not available yet`));
-  const data: DataApi = { listDatasources: notYet("ctx.data.listDatasources"), query: notYet("ctx.data.query") };
-  const storage: StorageApi = { get: notYet("ctx.storage") as never, set: notYet("ctx.storage"), delete: notYet("ctx.storage") };
   const setContext: AgentApi["setContext"] = (key, snap) => {
     const k = id + ":" + key;
     const v = { extensionId: id, key, snapshot: snap };

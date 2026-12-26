@@ -127,9 +127,27 @@ export interface QueryResult {
   warnings?: string[];
 }
 
+/** What a connector type publishes: JSON Schemas for its config and queries, plus ready-made example queries. */
+export interface DatasourceType {
+  type: string;
+  configSchema: JsonSchema;
+  secretsSchema?: JsonSchema;
+  /** JSON Schema of the `query` a datasource of this type accepts. Drives query forms and validation. */
+  querySchema: JsonSchema;
+  examples?: { name: string; query: unknown }[];
+}
+
 export interface DataApi {
+  /** Needs the manifest permission `datasource:*` or `datasource:<type>` (results are filtered to the granted types). */
   listDatasources(opts?: { type?: string }): Promise<Datasource[]>;
+  /**
+   * Run a read-only query. `timeRange` may use relative times ("now-15m", "now"); they are resolved to RFC 3339
+   * before the call because the server only accepts absolute times. Rejects with an Error carrying `.status` and
+   * `.code` when the API answers with an error. `req.signal` aborts the call.
+   */
   query(datasourceId: string, req: QueryRequest): Promise<QueryResult>;
+  /** Connector description (query schema, examples) for a datasource type. */
+  datasourceType(type: string): Promise<DatasourceType>;
 }
 
 // ---------- Agent (AI-native) ----------
@@ -181,11 +199,18 @@ export interface AgentApi {
 
 // ---------- Storage, API, events, logging ----------
 
+export type StorageScope = "user" | "tenant";
+export interface StorageEntry<T = unknown> { key: string; value: T; updatedAt: string }
+
 export interface StorageApi {
-  /** Scoped to this extension. "user" = current user, "tenant" = shared (needs admin role to write). */
+  /** Scoped to this extension. "user" = current user, "tenant" = shared (needs admin role to write). Needs permission `kv`. */
   get<T = unknown>(scope: "user" | "tenant", key: string): Promise<T | undefined>;
   set(scope: "user" | "tenant", key: string, value: unknown): Promise<void>;
   delete(scope: "user" | "tenant", key: string): Promise<void>;
+  /** Keys are 1-128 chars of A-Za-z0-9._:- starting with a letter or digit. Entries are sorted by key. */
+  list<T = unknown>(scope: StorageScope, prefix?: string, limit?: number): Promise<StorageEntry<T>[]>;
+  /** Read (never write) another extension's storage. Needs the manifest permission `kv:read:<extension id>`. */
+  listFrom<T = unknown>(extensionId: string, scope: StorageScope, prefix?: string, limit?: number): Promise<StorageEntry<T>[]>;
 }
 
 export interface ApiClient {
@@ -205,3 +230,5 @@ export interface Logger {
   warn(msg: string, fields?: Record<string, unknown>): void;
   error(msg: string, fields?: Record<string, unknown>): void;
 }
+
+export * from "./frames";

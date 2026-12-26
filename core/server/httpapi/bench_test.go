@@ -22,7 +22,7 @@ func benchServer(b *testing.B) (*Server, *spec.Spec) {
 	cat, _ := manifest.Scan(b.TempDir())
 	svc := extensions.New(store.NewMemory(), cat, extensions.Config{AllowUnsigned: true})
 	auth := TokenAuth{"bench-token-0123456789abcdef": {TenantID: "bench", UserID: "u", Roles: []string{"admin"}, Scopes: []string{"admin"}}}
-	srv, err := New(Config{Version: "bench", Auth: []Authenticator{auth}, Modules: []Module{stubDatasources()}}, sp, svc, cat)
+	srv, err := New(Config{Version: "bench", AllowUnhandled: true, Auth: []Authenticator{auth}, Modules: []Module{stubDatasources()}}, sp, svc, cat)
 	if err != nil {
 		b.Fatal(err)
 	}

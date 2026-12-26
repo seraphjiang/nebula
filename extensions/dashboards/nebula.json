@@ -1,0 +1,13 @@
+{
+  "id": "nebula.dashboards",
+  "name": "Dashboards",
+  "version": "0.1.0",
+  "description": "Grid dashboards of query panels with a shared time range, keyboard accessible layout editing, and JSON export and import.",
+  "engines": { "nebula": "^0.1.0", "sdk": "^0.1.0" },
+  "web": { "entry": "web/index.js", "styles": ["web/index.css"], "isolation": "shadow" },
+  "contributes": {
+    "nav": [{ "id": "dashboards", "title": "Dashboards", "route": "/dashboards", "icon": "layout-grid" }],
+    "agentContext": ["dashboard"]
+  },
+  "permissions": ["datasource:*", "kv"]
+}

@@ -117,6 +117,15 @@ func templateValue(k *config.Key) any {
 	case config.Bool:
 		return false
 	case config.Int:
+		switch d := k.Default.(type) { // the real default keeps bounded keys valid when the line is enabled
+		case int:
+			return d
+		case int64:
+			return d
+		}
+		if k.Min != nil {
+			return *k.Min
+		}
 		return 0
 	case config.List:
 		return []string{}

@@ -7,8 +7,8 @@ import { gzipSync } from "node:zlib";
 import { join } from "node:path";
 import { buildShell, root } from "../../scripts/build.mjs";
 
-// Raised after the agent panel joined the shell build and shares Preact with the screens (whole shell 40.7 KB gzip measured).
-const BUDGET = { initialApp: 7 * 1024, initialLogin: 19 * 1024, lazyScreens: 22 * 1024, total: 44 * 1024 };
+// Raised after the agent panel joined the shell build and shares Preact with the screens (whole shell 42.9 KB gzip; app 7.4 KB once the SDK runtime gained data and storage).
+const BUDGET = { initialApp: 8 * 1024, initialLogin: 19 * 1024, lazyScreens: 22 * 1024, total: 44 * 1024 };
 const out = join(root, "dist/shell");
 const gz = (f) => gzipSync(readFileSync(join(out, f)), { level: 9 }).length;
 const staticImports = (f) => [...readFileSync(join(out, f), "utf8").matchAll(/(?:^|[;}])\s*(?:import|export)\s*(?:[^"'`;]*?from)?\s*"\.\/([^"]+\.js)"/g)].map((m) => m[1]);

@@ -1,0 +1,22 @@
+// Turns saved dashboards, saved queries and datasource metadata into searchable documents. Pure.
+import type { Datasource, DatasourceType } from "@nebula/sdk";
+import type { Dashboard, SavedQuery } from "../../../_shared/src/models";
+import type { Doc } from "../../../_shared/src/search-core";
+
+const json = (v: unknown) => { try { return JSON.stringify(v) ?? ""; } catch { return ""; } };
+
+export function dashboardDoc(d: Dashboard): Doc {
+  const body = [d.description ?? "", ...d.panels.map((p) => `${p.title} ${p.viz} ${p.datasourceId} ${json(p.query)}`)].join("\n");
+  return { id: d.id, kind: "dashboard", title: d.name, body, tags: d.tags, url: `/dashboards/${encodeURIComponent(d.id)}`, meta: { panels: d.panels.length, timeRange: d.timeRange, updatedAt: d.updatedAt } };
+}
+
+export function queryDoc(q: SavedQuery, ds?: Datasource): Doc {
+  return { id: q.id, kind: "query", title: q.name, body: `${ds ? ds.name + " " + ds.type : q.datasourceId}\n${json(q.query)}`, url: `/explore?q=${encodeURIComponent(q.id)}`, meta: { datasourceId: q.datasourceId, datasourceType: ds?.type, updatedAt: q.updatedAt } };
+}
+
+export function datasourceDoc(ds: Datasource, t?: DatasourceType): Doc {
+  const props = Object.entries((t?.querySchema?.properties ?? {}) as Record<string, { description?: string; enum?: unknown[] }>)
+    .map(([k, p]) => `${k} ${p.description ?? ""} ${(p.enum ?? []).join(" ")}`);
+  const ex = (t?.examples ?? []).map((e) => e.name);
+  return { id: ds.id, kind: "datasource", title: ds.name, body: [ds.type, ...(ds.capabilities ?? []), ...props, ...ex].join("\n"), tags: [ds.type], url: `/explore?ds=${encodeURIComponent(ds.id)}`, meta: { type: ds.type, capabilities: ds.capabilities } };
+}
