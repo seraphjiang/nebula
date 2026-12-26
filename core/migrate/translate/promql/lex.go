@@ -76,6 +76,9 @@ func lex(s string) ([]token, *lexError) {
 				return out, &lexError{i, "bad number or duration " + t}
 			}
 			i = j
+		case c == ':' && !(i+1 < len(s) && (isIdentStart(s[i+1]) || s[i+1] == ':')):
+			out = append(out, token{tOp, ":", i, i + 1})
+			i++
 		case isIdentStart(c):
 			j := i + 1
 			for j < len(s) && isIdentByte(s[j]) {

@@ -280,6 +280,9 @@ func (c *ctx) parseStats(s segment, timechart bool) {
 		if strings.HasPrefix(a.fn, "perc") || (strings.HasPrefix(a.fn, "p") && len(a.fn) > 1 && a.fn[1] >= '0' && a.fn[1] <= '9') || strings.HasPrefix(a.fn, "exactperc") || strings.HasPrefix(a.fn, "upperperc") {
 			a.param = strings.TrimLeft(a.fn, "abcdefghijklmnopqrstuvwxyz")
 			a.fn = "perc"
+			if !numRe.MatchString(a.param) {
+				a.fn, a.param = "?"+a.fn, ""
+			}
 		}
 		if n := p.peek(); p.isKw(n, "as") {
 			p.next()
@@ -364,6 +367,9 @@ func splitWords(src string, off, end int) ([]word, *lexErr) {
 			var sb strings.Builder
 			for j < end && src[j] != c {
 				if src[j] == '\\' && j+1 < end {
+					if src[j+1] != c { // keep the backslash (regular expressions); only an escaped quote is unescaped
+						sb.WriteByte('\\')
+					}
 					j++
 				}
 				sb.WriteByte(src[j])

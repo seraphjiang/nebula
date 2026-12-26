@@ -237,6 +237,11 @@ func str(v any) (string, bool) {
 
 // query lowers a query clause.
 func (r *ppl) query(v any, pos int) *translate.Bool {
+	r.depth++
+	defer func() { r.depth-- }()
+	if r.depth > 64 {
+		return r.fail("query", pos, 1, "the query is nested too deeply")
+	}
 	o, ok := v.(obj)
 	if !ok || len(o) != 1 {
 		r.failed = true
@@ -396,12 +401,12 @@ func (r *ppl) matchQuery(name string, arg any, pos, ln int) *translate.Bool {
 		return r.fail(name, pos, ln, "%s has no PPL equivalent", name)
 	}
 	if name == "match_phrase" {
-		return translate.Leaf("match_phrase(" + r.field(f) + ", " + translate.PPLString(q) + ")")
+		return translate.Leaf("match_phrase(" + r.field(f) + ", " + r.str(q) + ")")
 	}
 	if op == "AND" {
-		return translate.Leaf("match(" + r.field(f) + ", " + translate.PPLString(q) + ", operator='AND')")
+		return translate.Leaf("match(" + r.field(f) + ", " + r.str(q) + ", operator='AND')")
 	}
-	return translate.Leaf("match(" + r.field(f) + ", " + translate.PPLString(q) + ")")
+	return translate.Leaf("match(" + r.field(f) + ", " + r.str(q) + ")")
 }
 
 func (r *ppl) termLevel(name string, arg any, pos, ln int) *translate.Bool {
@@ -465,7 +470,7 @@ func (r *ppl) termLevel(name string, arg any, pos, ln int) *translate.Bool {
 		if name == "prefix" {
 			pat = strings.NewReplacer("*", "\\*", "?", "\\?").Replace(pat) + "*"
 		}
-		return translate.Leaf("like(" + fld + ", " + translate.PPLString(translate.LikePattern(pat)) + ")")
+		return translate.Leaf("like(" + fld + ", " + r.str(translate.LikePattern(pat)) + ")")
 	case "range":
 		t, ok := spec.(obj)
 		if !ok {
@@ -523,7 +528,7 @@ func (r *ppl) multiMatch(arg any, pos, ln int) *translate.Bool {
 	r.col.Warn(pos, ln, "multi_match is written as an OR of match() over the listed fields; scoring and per-field analysis differ")
 	var out *translate.Bool
 	for _, f := range fs {
-		b := translate.Leaf("match(" + r.field(f) + ", " + translate.PPLString(q) + ")")
+		b := translate.Leaf("match(" + r.field(f) + ", " + r.str(q) + ")")
 		if out == nil {
 			out = b
 		} else {

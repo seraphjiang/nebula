@@ -99,10 +99,12 @@ var knownCommands = map[string]bool{
 // ---- search expressions ----
 
 type sparser struct {
-	text string // the whole source; scanning is bounded to [i, end)
-	i    int
-	end  int
-	err  *lexErr
+	text  string // the whole source; scanning is bounded to [i, end)
+	i     int
+	end   int
+	err   *lexErr
+	depth int
+	terms int
 }
 
 func (p *sparser) skip() {
@@ -167,6 +169,12 @@ func (p *sparser) parseNot() *expr {
 	if p.kw("NOT") {
 		off := p.i
 		p.i += 3
+		p.depth++
+		defer func() { p.depth-- }()
+		if p.depth > maxDepth {
+			p.err = &lexErr{off, "search expression is nested too deeply"}
+			return nil
+		}
 		x := p.parseAtom()
 		if x == nil {
 			if p.err == nil {
@@ -263,9 +271,19 @@ func (p *sparser) parseAtom() *expr {
 	}
 	st := p.i
 	c := p.text[p.i]
+	if p.terms++; p.terms > maxTerms {
+		p.err = &lexErr{st, "search has too many terms"}
+		return nil
+	}
 	switch {
 	case c == '(':
 		p.i++
+		p.depth++
+		defer func() { p.depth-- }()
+		if p.depth > maxDepth {
+			p.err = &lexErr{st, "search expression is nested too deeply"}
+			return nil
+		}
 		x := p.parseAnd()
 		p.skip()
 		if p.err == nil && (p.i >= p.end || p.text[p.i] != ')') {

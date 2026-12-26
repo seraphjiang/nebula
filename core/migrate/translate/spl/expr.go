@@ -161,10 +161,12 @@ func parseNum(s string) (float64, bool) {
 // ---- parser ----
 
 type parser struct {
-	toks []tok
-	p    int
-	end  int // end offset of the whole text (for EOF errors)
-	err  *lexErr
+	toks  []tok
+	p     int
+	end   int // end offset of the whole text (for EOF errors)
+	err   *lexErr
+	depth int
+	nodes int
 }
 
 func (p *parser) peek() tok {
@@ -185,7 +187,19 @@ func (p *parser) isKw(t tok, kw string) bool {
 func (p *parser) isOp(s string) bool { t := p.peek(); return t.k == tOp && t.s == s }
 
 // parseExpr parses an eval expression with the usual precedence: or < and < not < comparison < concat/+/- < * / % < unary.
-func (p *parser) parseExpr() *expr { return p.parseOr() }
+func (p *parser) parseExpr() *expr {
+	p.depth++
+	defer func() { p.depth-- }()
+	if p.depth > maxDepth {
+		p.fail(p.peek(), "expression is nested too deeply")
+		return &expr{k: kNum, s: "0"}
+	}
+	return p.parseOr()
+}
+
+const maxDepth = 100
+
+const maxTerms = 500
 
 func (p *parser) parseOr() *expr {
 	l := p.parseAnd()
@@ -216,6 +230,12 @@ func (p *parser) parseNot() *expr {
 	t := p.peek()
 	if p.isKw(t, "not") {
 		p.next()
+		p.depth++
+		defer func() { p.depth-- }()
+		if p.depth > maxDepth {
+			p.fail(t, "expression is nested too deeply")
+			return &expr{k: kNum, s: "0"}
+		}
 		x := p.parseNot()
 		return &expr{k: kNot, args: []*expr{x}, off: t.off, end: x.end}
 	}
@@ -283,6 +303,12 @@ func (p *parser) parseUnary() *expr {
 	t := p.peek()
 	if t.k == tOp && t.s == "-" {
 		p.next()
+		p.depth++
+		defer func() { p.depth-- }()
+		if p.depth > maxDepth {
+			p.fail(t, "expression is nested too deeply")
+			return &expr{k: kNum, s: "0"}
+		}
 		x := p.parseUnary()
 		return &expr{k: kNeg, args: []*expr{x}, off: t.off, end: x.end}
 	}
@@ -291,6 +317,10 @@ func (p *parser) parseUnary() *expr {
 
 func (p *parser) parsePrimary() *expr {
 	t := p.next()
+	if p.nodes++; p.nodes > 4*maxTerms {
+		p.fail(t, "expression has too many terms")
+		return &expr{k: kNum, s: "0", off: t.off, end: t.end}
+	}
 	switch {
 	case t.k == tNum:
 		return &expr{k: kNum, s: t.s, off: t.off, end: t.end}

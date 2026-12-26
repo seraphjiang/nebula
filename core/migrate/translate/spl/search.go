@@ -133,7 +133,7 @@ func (g *gen) likeText(f, pat string) string {
 }
 
 func (g *gen) searchCmp(e *expr) *bnode {
-	f, v := e.args[0], e.args[1]
+	f := e.args[0]
 	if fieldIs(f, "index", "sourcetype") {
 		g.fail(e, f.s, "%s inside a nested condition is not supported; use it at the top level of the search", f.s)
 		return leaf("?")
@@ -142,6 +142,11 @@ func (g *gen) searchCmp(e *expr) *bnode {
 		g.fail(e, f.s, "write %s= with =", f.s)
 		return leaf("?")
 	}
+	return g.cmpLeaf(e)
+}
+
+func (g *gen) cmpLeaf(e *expr) *bnode {
+	f, v := e.args[0], e.args[1]
 	fn := g.fieldName(f.s)
 	switch e.s {
 	case "=", "!=":

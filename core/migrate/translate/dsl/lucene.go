@@ -5,6 +5,8 @@ import (
 )
 
 // lnode is a node of a parsed Lucene or KQL query.
+const maxTerms = 500
+
 type lnode struct {
 	op       string // and | or | not | leaf
 	kind     string // term phrase wild range exists missing cmp regex fuzzy
@@ -28,6 +30,8 @@ type lparser struct {
 	boosts   []int
 	implAnd  bool
 	usedImpl bool
+	depth    int
+	clauses  int
 }
 
 type perr struct {
@@ -146,6 +150,16 @@ func (p *lparser) parseSeq() *lnode {
 }
 
 func (p *lparser) parseClause() *lnode {
+	p.depth++
+	defer func() { p.depth-- }()
+	if p.depth > 100 {
+		p.fail("query is nested too deeply")
+		return nil
+	}
+	if p.clauses++; p.clauses > maxTerms {
+		p.fail("query has too many terms")
+		return nil
+	}
 	p.skip()
 	if p.i >= p.end {
 		return nil

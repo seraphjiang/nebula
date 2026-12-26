@@ -19,6 +19,9 @@ import (
 	"sync"
 )
 
+// MaxReported bounds the warnings and unsupported constructs kept per translation.
+const MaxReported = 100
+
 // MaxTextBytes bounds the text of a query that is translated.
 const MaxTextBytes = 64 * 1024
 
@@ -262,6 +265,12 @@ func PosOf(text string, off int) Position {
 
 // Warn records a warning once per (offset, message).
 func (c *Collector) Warn(off, length int, format string, a ...any) {
+	if len(c.Warnings) >= MaxReported {
+		if len(c.Warnings) == MaxReported {
+			c.Warnings = append(c.Warnings, Warning{Message: "further warnings are not listed", Pos: c.Pos(off)})
+		}
+		return
+	}
 	m := fmt.Sprintf(format, a...)
 	k := fmt.Sprintf("w%d:%s", off, m)
 	if c.seen[k] {
@@ -283,6 +292,9 @@ func (c *Collector) WarnOnce(format string, a ...any) {
 
 // Unsupp records an unsupported construct. The text shown is the source slice [off, off+length).
 func (c *Collector) Unsupp(name string, off, length int, format string, a ...any) {
+	if len(c.Unsupported) >= MaxReported {
+		return
+	}
 	off = max(0, min(off, len(c.Src)))
 	end := max(off, min(off+length, len(c.Src)))
 	txt := strings.TrimSpace(c.Src[off:end])

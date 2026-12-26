@@ -1,0 +1,222 @@
+[
+  {
+    "name": "rate_by",
+    "from": "promql",
+    "to": "promql",
+    "text": "sum by (job, le) (rate(http_server_requests_total{job=\"demo\", status=~\"5..\"}[5m]))",
+    "hints": {
+      "defaultOtel": true
+    },
+    "expect": "sum by (service, le) (rate(http_server_requests_total{service=\"demo\", status=~\"5..\"}[5m]))",
+    "warnings": 0
+  },
+  {
+    "name": "division",
+    "from": "promql",
+    "to": "promql",
+    "text": "sum(rate(errors_total[5m])) / sum(rate(requests_total[5m]))",
+    "hints": {
+      "defaultOtel": true
+    },
+    "expect": "sum(rate(errors_total[5m])) / sum(rate(requests_total[5m]))",
+    "warnings": 0
+  },
+  {
+    "name": "hist_quantile",
+    "from": "promql",
+    "to": "promql",
+    "text": "histogram_quantile(0.95, sum by (le, instance) (rate(x_bucket[1h]))) offset 5m",
+    "hints": {
+      "defaultOtel": true
+    },
+    "expect": "histogram_quantile(0.95, sum by (le, host) (rate(x_bucket[1h]))) offset 5m",
+    "warnings": 0
+  },
+  {
+    "name": "vector_match",
+    "from": "promql",
+    "to": "promql",
+    "text": "a / on(job) group_left(instance) b",
+    "hints": {
+      "defaultOtel": true
+    },
+    "expect": "a / on(service) group_left(host) b",
+    "warnings": 0
+  },
+  {
+    "name": "topk",
+    "from": "promql",
+    "to": "promql",
+    "text": "topk(5, sum by (instance) (rate(cpu_seconds_total[1m])))",
+    "hints": {
+      "defaultOtel": true
+    },
+    "expect": "topk(5, sum by (host) (rate(cpu_seconds_total[1m])))",
+    "warnings": 0
+  },
+  {
+    "name": "label_replace",
+    "from": "promql",
+    "to": "promql",
+    "text": "label_replace(up, \"svc\", \"$1\", \"job\", \"(.*)\")",
+    "hints": {
+      "defaultOtel": true
+    },
+    "expect": "label_replace(up, \"svc\", \"$1\", \"service\", \"(.*)\")",
+    "warnings": 0
+  },
+  {
+    "name": "subquery",
+    "from": "promql",
+    "to": "promql",
+    "text": "max_over_time(rate(x[5m])[1h:1m])",
+    "hints": {
+      "defaultOtel": true
+    },
+    "expect": "max_over_time(rate(x[5m])[1h:1m])",
+    "warnings": 0
+  },
+  {
+    "name": "at_modifier",
+    "from": "promql",
+    "to": "promql",
+    "text": "x @ 1700000000",
+    "hints": {
+      "defaultOtel": true
+    },
+    "expect": "x @ 1700000000",
+    "warnings": 0
+  },
+  {
+    "name": "unknown_function",
+    "from": "promql",
+    "to": "promql",
+    "text": "foo_bar(up{job=\"a\"})",
+    "hints": {
+      "defaultOtel": true
+    },
+    "expect": "foo_bar(up{service=\"a\"})",
+    "unsupported": [
+      "function foo_bar"
+    ],
+    "warnings": 0
+  },
+  {
+    "name": "experimental",
+    "from": "promql",
+    "to": "promql",
+    "text": "limitk(2, up)",
+    "hints": {
+      "defaultOtel": true
+    },
+    "expect": "limitk(2, up)",
+    "warnings": 1
+  },
+  {
+    "name": "empty_selector",
+    "from": "promql",
+    "to": "promql",
+    "text": "{job=~\".*\"}",
+    "hints": {
+      "defaultOtel": true
+    },
+    "expect": "",
+    "unsupported": [
+      "syntax"
+    ],
+    "warnings": 0
+  },
+  {
+    "name": "unclosed",
+    "from": "promql",
+    "to": "promql",
+    "text": "sum(rate(up{job=\"a\"}[5m])",
+    "hints": {
+      "defaultOtel": true
+    },
+    "expect": "",
+    "unsupported": [
+      "syntax"
+    ],
+    "warnings": 0
+  },
+  {
+    "name": "bad_matcher",
+    "from": "promql",
+    "to": "promql",
+    "text": "up{job~\"a\"}",
+    "hints": {
+      "defaultOtel": true
+    },
+    "expect": "",
+    "unsupported": [
+      "syntax"
+    ],
+    "warnings": 0
+  },
+  {
+    "name": "metric_map",
+    "from": "promql",
+    "to": "promql",
+    "text": "http_requests_total{job=\"a\"}",
+    "hints": {
+      "metricMap": {
+        "http_requests_total": "http_server_request_duration_seconds_count"
+      },
+      "defaultOtel": true
+    },
+    "expect": "http_server_request_duration_seconds_count{service=\"a\"}",
+    "warnings": 0
+  },
+  {
+    "name": "utf8_names",
+    "from": "promql",
+    "to": "promql",
+    "text": "sum by (job) (up)",
+    "hints": {
+      "fieldMap": {
+        "job": "service.name"
+      }
+    },
+    "expect": "sum by (\"service.name\") (up)",
+    "warnings": 1
+  },
+  {
+    "name": "utf8_metric",
+    "from": "promql",
+    "to": "promql",
+    "text": "up{job=\"a\"}",
+    "hints": {
+      "metricMap": {
+        "up": "process.up"
+      }
+    },
+    "expect": "{\"process.up\", job=\"a\"}",
+    "warnings": 1
+  },
+  {
+    "name": "arity",
+    "from": "promql",
+    "to": "promql",
+    "text": "rate(a, b)",
+    "hints": {
+      "defaultOtel": true
+    },
+    "expect": "",
+    "unsupported": [
+      "syntax"
+    ],
+    "warnings": 0
+  },
+  {
+    "name": "comments",
+    "from": "promql",
+    "to": "promql",
+    "text": "up # all up\n",
+    "hints": {
+      "defaultOtel": true
+    },
+    "expect": "up # all up\n",
+    "warnings": 0
+  }
+]

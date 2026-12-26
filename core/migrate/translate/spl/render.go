@@ -29,6 +29,7 @@ type gen struct {
 	evals   map[string]string // SQL: eval name -> rendered expression
 	cased   bool
 	partial bool
+	curOff  int
 }
 
 func (g *gen) fail(e *expr, name, format string, a ...any) string {
@@ -66,17 +67,28 @@ func (g *gen) ident(t string) string {
 	if simple {
 		return t
 	}
-	return "`" + strings.ReplaceAll(t, "`", "") + "`"
+	return "`" + strings.NewReplacer("`", "", `\`, "").Replace(t) + "`"
 }
 
-func (g *gen) str(s string) string {
+func (g *gen) quoteStyle() string {
 	switch g.d {
 	case dPPL:
-		return quoteStr(s)
+		return translate.QuotePPL
 	case dCH:
-		return "'" + strings.NewReplacer(`\`, `\\`, `'`, `\'`, "\n", `\n`).Replace(s) + "'"
+		return translate.QuoteClickHouse
 	}
-	return "'" + strings.NewReplacer(`'`, `''`).Replace(s) + "'"
+	return translate.QuoteOpenSearch
+}
+
+// str writes a string literal for the target, or fails the command when the value cannot be quoted safely.
+func (g *gen) str(s string) string {
+	q, err := translate.QuoteString(g.quoteStyle(), s)
+	if err != nil {
+		g.failed = true
+		g.c.col.Unsupp("string literal", g.curOff, 1, "%v", err)
+		return "?"
+	}
+	return q
 }
 
 func (g *gen) num(s string) string { return s }
@@ -509,8 +521,9 @@ func (g *gen) timeValue(v *expr) string {
 		snap = s[i:]
 		s = s[:i]
 	}
-	if s == "" {
-		s = "+0s"
+	if s == "" { // a bare snap such as @d
+		g.c.col.Warn(v.off, v.end-v.off, "snap-to %q is ignored: the boundary is now instead of aligned to the snapped unit", snap)
+		return now
 	}
 	sign := byte('-')
 	if s[0] == '-' || s[0] == '+' {

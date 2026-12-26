@@ -13,6 +13,7 @@ type ppl struct {
 	m      *translate.Mapper
 	h      translate.Hints
 	failed bool
+	depth  int
 }
 
 func (r *ppl) fail(name string, off, length int, format string, a ...any) *translate.Bool {
@@ -49,7 +50,7 @@ func (r *ppl) value(s string, off, length int) string {
 		}
 		return e
 	}
-	return translate.PPLString(s)
+	return r.str(s)
 }
 
 // lucene lowers a parsed Lucene/KQL tree.
@@ -110,20 +111,20 @@ func (r *ppl) lucene(n *lnode) *translate.Bool {
 		case "wild":
 			r.col.Warn(n.off, length, "wildcard term %q is matched as a substring of %s", n.val, r.m.Body)
 			p := strings.ReplaceAll("%"+translate.LikePattern(n.val)+"%", "%%", "%")
-			return translate.Leaf("like(" + f + ", " + translate.PPLString(p) + ")")
+			return translate.Leaf("like(" + f + ", " + r.str(p) + ")")
 		case "phrase":
-			return translate.Leaf("match_phrase(" + f + ", " + translate.PPLString(n.val) + ")")
+			return translate.Leaf("match_phrase(" + f + ", " + r.str(n.val) + ")")
 		}
-		return translate.Leaf("match(" + f + ", " + translate.PPLString(n.val) + ")")
+		return translate.Leaf("match(" + f + ", " + r.str(n.val) + ")")
 	}
 	switch n.kind {
 	case "wild":
 		if strings.Trim(n.val, "*") == "" {
 			return translate.Leaf("isnotnull(" + f + ")")
 		}
-		return translate.Leaf("like(" + f + ", " + translate.PPLString(translate.LikePattern(n.val)) + ")")
+		return translate.Leaf("like(" + f + ", " + r.str(translate.LikePattern(n.val)) + ")")
 	case "phrase":
-		return translate.Leaf("match_phrase(" + f + ", " + translate.PPLString(n.val) + ")")
+		return translate.Leaf("match_phrase(" + f + ", " + r.str(n.val) + ")")
 	}
 	if isNumber(n.val) {
 		return translate.Leaf(f + " = " + n.val)
@@ -131,7 +132,7 @@ func (r *ppl) lucene(n *lnode) *translate.Bool {
 	if n.val == "true" || n.val == "false" {
 		return translate.Leaf(f + " = " + n.val)
 	}
-	return translate.Leaf("match(" + f + ", " + translate.PPLString(n.val) + ")")
+	return translate.Leaf("match(" + f + ", " + r.str(n.val) + ")")
 }
 
 func (r *ppl) render(b *translate.Bool, off, length int) string {
@@ -144,4 +145,15 @@ func (r *ppl) render(b *translate.Bool, off, length int) string {
 		return "?"
 	}
 	return s
+}
+
+// str writes a PPL string literal or records the value as unsupported.
+func (r *ppl) str(s string) string {
+	q, err := translate.QuoteString(translate.QuotePPL, s)
+	if err != nil {
+		r.failed = true
+		r.col.Unsupp("string literal", 0, 1, "%v", err)
+		return "?"
+	}
+	return q
 }

@@ -2,13 +2,16 @@ package spl
 
 import (
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 )
 
+var numRe = regexp.MustCompile(`^[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?$|^\.[0-9]+$`)
+
 func sscanFloat(s string, f *float64, rest *string) (int, error) {
 	v, err := strconv.ParseFloat(s, 64)
-	if err != nil {
+	if err != nil || !numRe.MatchString(s) {
 		*rest = s
 		return 0, fmt.Errorf("not a number")
 	}
@@ -27,11 +30,6 @@ func isSimpleIdent(s string) bool {
 		}
 	}
 	return true
-}
-
-func quoteStr(s string) string {
-	r := strings.NewReplacer(`\`, `\\`, `'`, `\'`, "\n", `\n`)
-	return "'" + r.Replace(s) + "'"
 }
 
 // likePattern converts a Splunk wildcard (*) value into a SQL/PPL LIKE pattern, escaping % and _.

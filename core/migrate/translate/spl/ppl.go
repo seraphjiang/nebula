@@ -46,7 +46,7 @@ func (g *gen) resolveSource(sp searchParts, at segment) (idx []string, extra []*
 			continue
 		}
 		g.c.col.Warn(v.off, v.end-v.off, "sourcetype %q has no mapping (sourceTypeMap); it stays a filter on the field sourcetype", v.s)
-		extra = append(extra, g.searchCmp(&expr{k: kBin, s: "=", args: []*expr{{k: kField, s: "sourcetype"}, v}, off: v.off, end: v.end}))
+		extra = append(extra, g.cmpLeaf(&expr{k: kBin, s: "=", args: []*expr{{k: kField, s: "sourcetype"}, v}, off: v.off, end: v.end}))
 	}
 	if len(idx) == 0 {
 		switch {
@@ -128,7 +128,7 @@ func aliasText(g *gen, s string) string {
 	if isSimpleIdent(s) && !strings.HasPrefix(s, "@") {
 		return s
 	}
-	return "`" + strings.ReplaceAll(s, "`", "") + "`"
+	return "`" + strings.NewReplacer("`", "", `\`, "").Replace(s) + "`"
 }
 
 func (g *gen) statsPPL(k cmd, bin *cmd) string {
@@ -203,8 +203,10 @@ func (g *gen) ppl() string {
 		before := len(parts)
 		g.failed = false
 		k := c.cmds[i]
+		g.curOff = k.seg.off
 		if bin != nil && k.kind != "stats" && k.kind != "timechart" {
 			c.unsupp(bin.seg, "bin", "bin is supported only directly before stats grouped by the binned field")
+			bin = nil
 			g.failed = true
 			break
 		}
@@ -256,7 +258,12 @@ func (g *gen) ppl() string {
 				lim = 10000
 				c.col.Warn(k.seg.off, k.seg.end-k.seg.off, "limit=0 (all values) is written as 10000")
 			}
-			s += itoa(lim) + " " + strings.Join(f, ", ")
+			if k.kind == "top" {
+				s += itoa(lim) + " "
+			} else if k.hasLim && lim != 10 {
+				c.col.Warn(k.seg.off, k.seg.end-k.seg.off, "PPL rare takes no limit; the limit %d is not applied", lim)
+			}
+			s += strings.Join(f, ", ")
 			if len(k.by) > 0 {
 				var b []string
 				for _, x := range k.by {
@@ -319,7 +326,7 @@ func (g *gen) ppl() string {
 			}
 			c.col.Warn(k.patOff, len(k.pat), "rex is translated to PPL parse (Java regular expressions); syntax differences from PCRE are possible")
 			if !g.failed {
-				parts = append(parts, "parse "+g.fieldName(k.field)+" "+quoteStr(pat))
+				parts = append(parts, "parse "+g.fieldName(k.field)+" "+g.str(pat))
 			}
 		default:
 			c.unsupp(k.seg, k.kind, "not translated")

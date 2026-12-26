@@ -144,7 +144,7 @@ func (p *parser) labelEdit(t token, inString bool) {
 		q := t.s[:1]
 		txt = q + to + q
 	case !labelRe.MatchString(to):
-		txt = `"` + strings.ReplaceAll(to, `"`, `\"`) + `"`
+		txt = `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(to) + `"`
 		p.col.Warn(t.off, t.end-t.off, "label %q is written as the UTF-8 quoted name %q, which needs Prometheus 3 (or the utf8-names feature)", name, to)
 	}
 	p.edits = append(p.edits, edit{t.off, t.end, txt})
@@ -492,12 +492,12 @@ func (p *parser) metricEdit(t token, quoted bool, brace *token, hasMatchers *boo
 	}
 	switch {
 	case quoted:
-		p.edits = append(p.edits, edit{t.off, t.end, `"` + strings.ReplaceAll(to, `"`, `\"`) + `"`})
+		p.edits = append(p.edits, edit{t.off, t.end, `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(to) + `"`})
 	case metricRe.MatchString(to):
 		p.edits = append(p.edits, edit{t.off, t.end, to})
 	default:
 		p.col.Warn(t.off, t.end-t.off, "metric %q is written as the UTF-8 quoted name %q, which needs Prometheus 3 (or the utf8-names feature)", name, to)
-		q := `"` + strings.ReplaceAll(to, `"`, `\"`) + `"`
+		q := `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(to) + `"`
 		if brace == nil {
 			p.edits = append(p.edits, edit{t.off, t.end, "{" + q + "}"})
 			return

@@ -151,12 +151,14 @@ func (g *gen) sql() string {
 		before := snapshot()
 		g.failed = false
 		k := c.cmds[i]
+		g.curOff = k.seg.off
 		if q == nil && k.kind != "search" {
 			c.unsupp(k.seg, k.kind, "the pipeline has no source")
 			break
 		}
 		if bin != nil && k.kind != "stats" && k.kind != "timechart" {
 			c.unsupp(bin.seg, "bin", "bin is supported only directly before stats grouped by the binned field")
+			bin = nil
 			g.failed = true
 		}
 		switch k.kind {
@@ -366,10 +368,10 @@ func (g *gen) sql() string {
 			var sel, cols []string
 			for _, x := range q.cols {
 				if to, ok := ren[x]; ok {
-					sel = append(sel, g.ident(x)+" AS "+g.ident(to))
+					sel = append(sel, g.fieldName(x)+" AS "+g.ident(to))
 					cols = append(cols, to)
 				} else {
-					sel = append(sel, g.ident(x))
+					sel = append(sel, g.fieldName(x))
 					cols = append(cols, x)
 				}
 			}

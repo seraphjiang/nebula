@@ -3,7 +3,7 @@ package translate
 import "strings"
 
 // Bool is a boolean condition tree whose leaves are already rendered predicates. OpenSearch 2.x PPL does not
-// accept parentheses in a where condition, so Render can flatten the tree to disjunctive normal form.
+// accept parentheses in a where condition, so RenderFlat writes the tree in the normal form that engine reads correctly.
 type Bool struct {
 	Op   string // and | or | not | leaf
 	Kids []*Bool
@@ -37,12 +37,14 @@ type lit struct {
 	neg  bool
 }
 
-func dnf(b *Bool, neg bool, limit int) ([][]lit, bool) {
+// norm puts b into a normal form whose outer operator is outer ("and": conjunction of disjunctions, CNF; "or": DNF),
+// negation pushed to the leaves. Each inner slice is one group.
+func norm(b *Bool, neg bool, outer string, limit int) ([][]lit, bool) {
 	switch b.Op {
 	case "leaf":
 		return [][]lit{{{b.Text, neg}}}, true
 	case "not":
-		return dnf(b.Kids[0], !neg, limit)
+		return norm(b.Kids[0], !neg, outer, limit)
 	}
 	op := b.Op
 	if neg {
@@ -52,15 +54,15 @@ func dnf(b *Bool, neg bool, limit int) ([][]lit, bool) {
 			op = "and"
 		}
 	}
-	l, ok := dnf(b.Kids[0], neg, limit)
+	l, ok := norm(b.Kids[0], neg, outer, limit)
 	if !ok {
 		return nil, false
 	}
-	r, ok := dnf(b.Kids[1], neg, limit)
+	r, ok := norm(b.Kids[1], neg, outer, limit)
 	if !ok {
 		return nil, false
 	}
-	if op == "or" {
+	if op == outer {
 		return append(l, r...), len(l)+len(r) <= limit
 	}
 	if len(l)*len(r) > limit {
@@ -75,26 +77,28 @@ func dnf(b *Bool, neg bool, limit int) ([][]lit, bool) {
 	return out, true
 }
 
-// RenderFlat writes the tree without parentheses (or, and, not on leaves only). ok is false when the
-// normal form would exceed 32 terms.
+// RenderFlat writes the tree without parentheses for OpenSearch 2.x PPL. That grammar has no grouping and, as
+// measured against 2.17, binds `or` tighter than `and` (and `not` tighter than both), so a condition is written
+// as a conjunction of disjunction groups: `a or b and c or d` means (a or b) and (c or d). ok is false when the
+// normal form would exceed 32 groups.
 func (b *Bool) RenderFlat() (string, bool) {
-	terms, ok := dnf(b, false, 32)
+	groups, ok := norm(b, false, "and", 32)
 	if !ok {
 		return "", false
 	}
-	var ors []string
-	for _, t := range terms {
-		var ands []string
-		for _, l := range t {
+	var ands []string
+	for _, g := range groups {
+		var ors []string
+		for _, l := range g {
 			if l.neg {
-				ands = append(ands, "not "+l.text)
+				ors = append(ors, "not "+l.text)
 			} else {
-				ands = append(ands, l.text)
+				ors = append(ors, l.text)
 			}
 		}
-		ors = append(ors, strings.Join(ands, " and "))
+		ands = append(ands, strings.Join(ors, " or "))
 	}
-	return strings.Join(ors, " or "), true
+	return strings.Join(ands, " and "), true
 }
 
 // RenderGrouped writes the tree with parentheses where precedence needs them.

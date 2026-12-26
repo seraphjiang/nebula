@@ -200,7 +200,7 @@ func (Translator) Translate(ctx context.Context, req translate.TranslateRequest)
 		if simple {
 			return s
 		}
-		return "`" + strings.ReplaceAll(s, "`", "") + "`"
+		return "`" + strings.NewReplacer("`", "", `\`, "").Replace(s) + "`"
 	}
 	name := func(t tk) string { return strings.Trim(t.s, "`\"") }
 	skip := map[int]bool{}
