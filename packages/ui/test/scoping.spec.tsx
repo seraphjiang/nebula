@@ -11,7 +11,8 @@ test("kit CSS never targets global elements: every rule is :host, .nb-root or .n
   assert.ok(preludes.length > 50);
   for (const sel of preludes.flatMap((s) => s.split(","))) {
     const s = sel.trim();
-    assert.match(s, /^(:host|\.nb-)/, `unscoped selector: ${s}`);
+    // :root and [data-density] appear only in the token block: they set custom properties, never styles on real elements.
+    assert.match(s, /^(:host|:root|\[data-density=|\.nb-)/, `unscoped selector: ${s}`);
   }
 });
 
@@ -56,8 +57,8 @@ test("fallback path: <style> element when constructable sheets are unavailable",
 });
 
 test("tokens: light by default, dark via data-theme on the Root", async () => {
-  assert.match(cssText, /--nb-bg: #ffffff/);
-  assert.match(cssText, /\[data-theme="dark"\][^{]*\{[^}]*--nb-bg: #0b1020/);
+  assert.match(cssText, /--nb-card: #ffffff/);
+  assert.match(cssText, /\[data-theme="dark"\][^{]*\{[^}]*--nb-bg: #09090b/);
   const m = await mountShadow(<span>x</span>, "dark");
   assert.equal(m.q(".nb-root").getAttribute("data-theme"), "dark");
   m.unmount();

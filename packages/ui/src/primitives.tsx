@@ -2,12 +2,26 @@ import type { ComponentChildren, JSX } from "preact";
 import { createContext, render } from "preact";
 import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import { adoptStyles } from "./styles.js";
+import { Icon, Spinner } from "./components.js";
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 
 /** Token scope for use outside a shadow root (or inside, to force a theme). */
-export function Root(p: { theme?: "light" | "dark"; children?: ComponentChildren; class?: string }) {
-  return <div class={cx("nb-root", p.class)} data-theme={p.theme}>{p.children}</div>;
+export function Root(p: { theme?: "light" | "dark"; density?: "compact" | "comfortable"; children?: ComponentChildren; class?: string }) {
+  // Without an explicit theme follow the page: the shell keeps <html data-theme> in step with the user's choice.
+  const [docTheme, setDocTheme] = useState(readDocTheme);
+  useEffect(() => {
+    if (p.theme || typeof MutationObserver === "undefined" || typeof document === "undefined") return;
+    const mo = new MutationObserver(() => setDocTheme(readDocTheme()));
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    setDocTheme(readDocTheme());
+    return () => mo.disconnect();
+  }, [p.theme]);
+  return <div class={cx("nb-root", p.class)} data-theme={p.theme ?? docTheme} data-density={p.density}>{p.children}</div>;
+}
+function readDocTheme(): "light" | "dark" | undefined {
+  const t = typeof document === "undefined" ? undefined : document.documentElement?.dataset?.theme;
+  return t === "dark" || t === "light" ? t : undefined;
 }
 
 /** Adopt styles into `root`, render `vnode` inside a Root. Returns an unmount function. */
@@ -17,13 +31,29 @@ export function mount(root: ShadowRoot | Document, host: Element, vnode: Compone
   return () => { render(null, host); release(); };
 }
 
-type BtnProps = Omit<JSX.HTMLAttributes<HTMLButtonElement>, "size"> & { variant?: "primary" | "secondary" | "outline" | "ghost" | "danger"; size?: "sm" | "md" | "lg" };
-export function Button({ variant = "primary", size = "md", class: c, type = "button", onClick, ...rest }: BtnProps) {
-  return <button type={type} class={cx("nb-btn", variant !== "primary" && `nb-btn-${variant}`, size !== "md" && `nb-btn-${size}`, c as string)}
-    onClick={onClick && ((e) => { if (!rest.disabled) (onClick as (e: MouseEvent) => void)(e as MouseEvent); })} {...rest} />;
+type BtnProps = Omit<JSX.HTMLAttributes<HTMLButtonElement>, "size" | "loading"> & { variant?: "primary" | "secondary" | "outline" | "ghost" | "danger"; size?: "sm" | "md" | "lg"; loading?: boolean; block?: boolean };
+export function Button({ variant = "primary", size = "md", class: c, type = "button", onClick, loading, block, children, ...rest }: BtnProps) {
+  return <button type={type} class={cx("nb-btn", variant !== "primary" && `nb-btn-${variant}`, size !== "md" && `nb-btn-${size}`, block && "nb-btn-block", c as string)}
+    onClick={onClick && ((e) => { if (!rest.disabled && !loading) (onClick as (e: MouseEvent) => void)(e as MouseEvent); })}
+    aria-busy={loading ? "true" : undefined} {...rest} disabled={rest.disabled || loading}>{loading && <Spinner />}{children}</button>;
+}
+
+/** Square icon-only button (needs an aria-label). */
+export function IconButton({ icon, label, class: c, pressed, ...rest }: Omit<JSX.HTMLAttributes<HTMLButtonElement>, "size"> & { icon: string; label: string; pressed?: boolean }) {
+  return <button type="button" class={cx("nb-iconbtn", c as string)} aria-label={label} aria-pressed={pressed} {...rest}><Icon name={icon} /></button>;
 }
 
 type FieldProps = { label?: string; hint?: string; error?: string };
+/** Label + control + hint/error wiring for any control: `<FormField label="Name" hint="..."><input .../></FormField>`. The control gets no ids; use Input/Select for that. */
+export function FormField(p: { label: string; hint?: string; error?: string; required?: boolean; htmlFor?: string; children?: ComponentChildren }) {
+  return (
+    <div class="nb-field">
+      <label class="nb-label" for={p.htmlFor}>{p.label}{p.required && <span class="nb-req" aria-hidden="true">*</span>}</label>
+      {p.children}
+      {(p.error || p.hint) && <span class={p.error ? "nb-error" : "nb-hint"} role={p.error ? "alert" : undefined}>{p.error ?? p.hint}</span>}
+    </div>
+  );
+}
 export function Input({ label, hint, error, id, class: c, ...rest }: FieldProps & JSX.HTMLAttributes<HTMLInputElement>) {
   const uid = useId(); const iid = id ?? uid;
   return (
@@ -126,15 +156,16 @@ export function Table(p: JSX.HTMLAttributes<HTMLTableElement> & { caption?: stri
   return <table class={cx("nb-table", c as string)} {...rest}>{caption && <caption class="nb-sr">{caption}</caption>}{children}</table>;
 }
 
-export function Badge({ tone = "neutral", ...rest }: { tone?: "neutral" | "primary" | "success" | "warning" | "danger"; children?: ComponentChildren }) {
-  return <span class={cx("nb-badge", tone !== "neutral" && `nb-badge-${tone}`)}>{rest.children}</span>;
+export function Badge({ tone = "neutral", dot, ...rest }: { tone?: "neutral" | "primary" | "success" | "warning" | "danger" | "info"; dot?: boolean; children?: ComponentChildren }) {
+  return <span class={cx("nb-badge", tone !== "neutral" && `nb-badge-${tone}`, dot && "nb-badge-dot")}>{rest.children}</span>;
 }
 
-export function Card(p: { title?: ComponentChildren; actions?: ComponentChildren; children?: ComponentChildren; class?: string }) {
+export function Card(p: { title?: ComponentChildren; actions?: ComponentChildren; footer?: ComponentChildren; children?: ComponentChildren; class?: string }) {
   return (
     <section class={cx("nb-card", p.class)}>
       {(p.title || p.actions) && <header class="nb-card-header"><span style="flex:1">{p.title}</span>{p.actions}</header>}
       <div class="nb-card-body">{p.children}</div>
+      {p.footer && <footer class="nb-card-footer">{p.footer}</footer>}
     </section>
   );
 }
@@ -181,8 +212,9 @@ export function ToastProvider(p: { children?: ComponentChildren }) {
       <div class="nb-toasts" role="region" aria-label="Notifications" aria-live="polite">
         {items.map((t) => (
           <div key={t.id} class={cx("nb-toast", t.variant && t.variant !== "default" && `nb-toast-${t.variant}`)} role={t.variant === "error" ? "alert" : "status"}>
-            <div style="flex:1"><strong>{t.title}</strong>{t.description && <div class="nb-hint">{t.description}</div>}</div>
-            <Button size="sm" variant="ghost" aria-label="Dismiss" onClick={() => dismiss(t.id)}>x</Button>
+            <Icon name={t.variant === "success" ? "check-circle" : t.variant === "error" ? "alert-circle" : "info"} size={18} />
+            <div class="nb-toast-body"><div class="nb-toast-title">{t.title}</div>{t.description && <div class="nb-hint">{t.description}</div>}</div>
+            <button type="button" class="nb-iconbtn" style="width:24px;height:24px" aria-label="Dismiss" onClick={() => dismiss(t.id)}><Icon name="x" size={14} /></button>
           </div>
         ))}
       </div>
@@ -212,9 +244,10 @@ export function CommandPalette(p: { open: boolean; onClose: () => void; commands
   return (
     <div class="nb-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) p.onClose(); }}>
       <div class="nb-cmd" role="dialog" aria-modal="true" aria-label="Command palette">
+        <div class="nb-cmd-search"><Icon name="search" size={18} />
         <input class="nb-input" autoFocus role="combobox" aria-expanded="true" aria-controls={`${uid}-l`} aria-autocomplete="list"
           aria-activedescendant={list[idx] ? `${uid}-o-${list[idx].id}` : undefined} placeholder={p.placeholder ?? "Type a command..."}
-          value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} onKeyDown={onKey} />
+          value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} onKeyDown={onKey} /></div>
         <ul class="nb-cmd-list" role="listbox" id={`${uid}-l`}>
           {list.map((c, i) => (
             <li key={c.id} id={`${uid}-o-${c.id}`} role="option" class="nb-cmd-item" aria-selected={i === idx}
@@ -222,6 +255,7 @@ export function CommandPalette(p: { open: boolean; onClose: () => void; commands
           ))}
         </ul>
         {!list.length && <div class="nb-cmd-empty" role="status">No results</div>}
+        <div class="nb-cmd-foot" aria-hidden="true"><span><kbd class="nb-kbd">↑</kbd><kbd class="nb-kbd">↓</kbd> navigate</span><span><kbd class="nb-kbd">↵</kbd> select</span><span><kbd class="nb-kbd">esc</kbd> close</span></div>
       </div>
     </div>
   );
@@ -295,7 +329,7 @@ export function DataTable<T>(p: {
 /** Chart-agnostic frame: title, actions, loading/error/empty states. The visual goes in children. */
 export function Panel(p: { title: string; actions?: ComponentChildren; loading?: boolean; error?: string; empty?: boolean; emptyText?: string; height?: number | string; children?: ComponentChildren }) {
   const state = p.error ? <div class="nb-panel-state nb-bad" role="alert">{p.error}</div>
-    : p.loading ? <div class="nb-panel-state" role="status">Loading...</div>
+    : p.loading ? <div class="nb-panel-state" role="status"><Spinner /> Loading...</div>
     : p.empty ? <div class="nb-panel-state">{p.emptyText ?? "No data"}</div> : null;
   return (
     <section class="nb-panel" aria-label={p.title} aria-busy={p.loading ? "true" : undefined}>

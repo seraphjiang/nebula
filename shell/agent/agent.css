@@ -1,10 +1,14 @@
 :host{all:initial}
-.nb-agent-fab{position:fixed;right:16px;bottom:16px;z-index:40;box-shadow:var(--nb-shadow);border-radius:999px;padding:0 18px}
-.nb-agent-dock{position:fixed;top:0;right:0;bottom:0;width:var(--nb-agent-w,380px);max-width:100vw;z-index:40;display:flex;flex-direction:column;background:var(--nb-bg);color:var(--nb-fg);border-left:1px solid var(--nb-border);box-shadow:var(--nb-shadow)}
+.nb-agent-dock{position:fixed;top:0;right:0;bottom:0;width:var(--nb-agent-w,380px);max-width:100vw;z-index:40;display:flex;flex-direction:column;background:var(--nb-bg);color:var(--nb-fg);border-left:1px solid var(--nb-border);box-shadow:var(--nb-shadow);animation:nb-slide var(--nb-dur-2) var(--nb-ease)}
+@keyframes nb-slide{from{transform:translateX(24px);opacity:0}}
+@media (prefers-reduced-motion:reduce){.nb-agent-dock{animation:none}}
+.nb-agent-dock>.nb-panel-head{height:var(--nb-topbar-h);padding:0 12px;background:var(--nb-card);gap:6px;flex:none}
+.nb-agent-mark{width:26px;height:26px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;background:var(--nb-accent);color:var(--nb-accent-fg);flex:none}
+.nb-agent-dock .nb-panel-title{font-size:var(--nb-text-md)}
 .nb-agent-chat{flex:1;min-height:0}
-.nb-agent-note{padding:6px 12px;font-size:12px;color:var(--nb-muted-fg);border-bottom:1px solid var(--nb-border)}
-.nb-agent-note.nb-bad{color:var(--nb-danger)}
+.nb-agent-note{display:flex;gap:6px;align-items:center;padding:8px 14px;font-size:var(--nb-text-xs);color:var(--nb-muted-fg);border-bottom:1px solid var(--nb-border);background:var(--nb-muted)}
+.nb-agent-note.nb-bad{color:var(--nb-danger);background:var(--nb-danger-bg);border-color:var(--nb-danger-border)}
 .nb-agent-ext{border-top:1px solid var(--nb-border);max-height:40%;overflow:auto}
-.nb-link{background:none;border:0;padding:0;font:inherit;color:var(--nb-primary);cursor:pointer;text-decoration:underline}
-.nb-diff div{white-space:pre-wrap}
+.nb-link{background:none;border:0;padding:0;font:inherit;color:var(--nb-link);cursor:pointer;text-decoration:underline}
+.nb-diff div{white-space:pre-wrap;padding:0 4px;border-radius:2px}
 @media(max-width:700px){.nb-agent-dock{width:100vw}}

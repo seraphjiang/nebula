@@ -300,7 +300,7 @@ test("CSS isolation: extension styles do not leak out and page styles do not lea
     // inside -> out: a light DOM element using the extension's class names is not styled by the extension
     const leak = await page.evaluate(() => {
       const probe = document.createElement("div");
-      probe.className = "gp gp-head db-bar sx-chip ex-chip viz-tip nb-card";
+      probe.className = "gp gp-head db-bar sx-chip ex-chip viz-tip"; // nb-card is no longer probed: the design system's shell.css legitimately styles it in the light DOM
       document.body.append(probe);
       const cs = getComputedStyle(probe);
       const r = { position: cs.position, border: cs.borderTopWidth, radius: cs.borderTopLeftRadius };

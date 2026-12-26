@@ -3,10 +3,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildExt } from "../../scripts/build.mjs";
 
+// Raised with the M2.8 design system (was explore 20000, dashboards 24000, search 14000 JS): @nebula/ui components grew and each
+// extension bundles its own copy. Measured 23.5 / 26.5 / 17.7 KB JS and 1.7 / 1.9 / 1.7 KB CSS gzip at the time of raising.
 const BUDGET = { // gzip bytes: JS (includes its own copy of preact and the UI kit parts it uses) and CSS
-  "extensions/explore": { js: 20_000, css: 2_200 },
-  "extensions/dashboards": { js: 24_000, css: 2_400 },
-  "extensions/search": { js: 14_000, css: 2_200 },
+  "extensions/explore": { js: 24_500, css: 2_200 },
+  "extensions/dashboards": { js: 27_500, css: 2_400 },
+  "extensions/search": { js: 18_500, css: 2_200 },
 };
 for (const [dir, b] of Object.entries(BUDGET)) {
   test(`${dir} stays within its bundle budget`, async () => {

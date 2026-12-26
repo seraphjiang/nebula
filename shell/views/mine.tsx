@@ -1,8 +1,8 @@
 // User > My extensions: what the admin approved, with an on/off switch per extension.
 import { useMemo, useState } from "preact/hooks";
-import { Badge, Button, Card, ToastProvider, useToast } from "@nebula/ui";
+import { Alert as UiAlert, Badge, Button, Card, EmptyState, PageHeader, ToastProvider, useToast } from "@nebula/ui";
 import { describeError, type Api } from "./api";
-import { Alert, useAsync } from "./kit";
+import { Alert, Loading, useAsync } from "./kit";
 import { canToggle, isEnabled, myExtensions, signedBadge } from "./logic";
 import { ops } from "./ops";
 
@@ -24,28 +24,30 @@ function Mine(p: { api: Api; isAdmin: boolean; reload(): void }) {
   };
   return (
     <div class="nbv" data-view="my-extensions">
-      <h2>My extensions</h2>
-      <p class="nbv-muted">Extensions your administrator approved. Turn on the ones you want.</p>
-      {changed && <div class="nbv-alert nbv-info" role="status">Your changes apply after the page reloads. <Button size="sm" onClick={p.reload}>Reload now</Button></div>}
-      {list.error ? <Alert>{list.error}</Alert> : list.loading && !list.data ? <p role="status">Loading...</p> : (list.data ?? []).length === 0 ? (
-        <p class="nbv-muted">No extensions have been approved for you yet.{p.isAdmin ? " Install and approve some under Extensions." : " Ask an administrator."}</p>
+      <PageHeader title="My extensions" description="Extensions your administrator approved. Turn on the ones you want." />
+      {changed && <UiAlert tone="info" actions={<Button size="sm" onClick={p.reload}>Reload now</Button>}>Your changes apply after the page reloads.</UiAlert>}
+      {list.error ? <Alert>{list.error}</Alert> : list.loading && !list.data ? <Loading rows={5} /> : (list.data ?? []).length === 0 ? (
+        <EmptyState icon="puzzle" title="No extensions yet"
+          description={p.isAdmin ? "No extensions have been approved for you yet. Install and approve some under Extensions." : "No extensions have been approved for you yet. Ask an administrator."} />
       ) : (
-        <div style="display:grid;gap:12px">
+        <div class="nbv-ext-grid">
           {list.data!.map((e) => {
             const name = e.name || e.id;
             const fixed = !canToggle(e);
             const lid = "sw-" + e.id.replace(/[^a-z0-9]/gi, "-");
             return (
-              <Card key={e.id} title={<span>{name} <span class="nbv-muted">{e.version}</span></span>}
-                actions={<label class="nbv-check" for={lid} style="margin:0">
-                  <input id={lid} type="checkbox" role="switch" checked={isEnabled(e)} disabled={fixed || busy === e.id}
+              <Card key={e.id} title={<span>{name} <span class="nb-muted nb-num" style="font-weight:400">{e.version}</span></span>}
+                actions={<label class="nb-switch-row" for={lid}>
+                  <input id={lid} type="checkbox" role="switch" class="nb-switch" checked={isEnabled(e)} disabled={fixed || busy === e.id}
                     onChange={(ev) => toggle(e.id, name, (ev.target as HTMLInputElement).checked)} />
                   <span>{fixed ? "Always on" : isEnabled(e) ? "On" : "Off"}<span class="nb-sr"> for {name}</span></span></label>}>
                 <div data-ext={e.id}>
-                  {e.manifest?.description && <p>{e.manifest.description}</p>}
-                  <Badge tone={signedBadge(e.verified).tone}>{signedBadge(e.verified).text}</Badge>{" "}
-                  {e.policy === "required" && <Badge tone="primary">Required by your admin</Badge>}
-                  {e.policy === "default-on" && <Badge>On by default</Badge>}
+                  {e.manifest?.description && <p style="margin:0">{e.manifest.description}</p>}
+                  <div class="nbv-ext-meta">
+                    <Badge tone={signedBadge(e.verified).tone}>{signedBadge(e.verified).text}</Badge>
+                    {e.policy === "required" && <Badge tone="primary">Required by your admin</Badge>}
+                    {e.policy === "default-on" && <Badge>On by default</Badge>}
+                  </div>
                   <span class="nbv-sub">{e.id}{e.publisher ? ` by ${e.publisher}` : ""}</span>
                 </div>
               </Card>

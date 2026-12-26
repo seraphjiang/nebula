@@ -29,7 +29,10 @@ export async function buildShell(rootDir = root) {
     external: ["@nebula/sdk", "@ext/*"], supported: { "top-level-await": true }, sourcemap: false,
     jsx: "automatic", jsxImportSource: "preact", loader: { ".css": "text" }, alias: { "@nebula/ui": join(rootDir, "packages/ui/src/index.ts") }, nodePaths: [join(rootDir, "node_modules")] });
   await build({ ...common, entryPoints: { sdk: join(rootDir, "packages/sdk/src/index.ts") }, outdir: out });
-  for (const f of ["boot.js", "shell.css", "index.html"]) copyFileSync(join(rootDir, "shell", f), join(out, f));
+  for (const f of ["boot.js", "index.html"]) copyFileSync(join(rootDir, "shell", f), join(out, f));
+  // shell.css = the design system's stylesheet (tokens + every .nb- component, so the light-DOM chrome and the shadow-DOM
+  // views share one source of truth) followed by the few shell-only rules.
+  writeFileSync(join(out, "shell.css"), readFileSync(join(rootDir, "packages/ui/src/styles.css"), "utf8") + "\n" + readFileSync(join(rootDir, "shell/shell.css"), "utf8"));
   // Go embeds this copy (go:embed cannot reach outside the package directory).
   const emb = join(rootDir, "core/server/shellassets/dist");
   rmSync(emb, { recursive: true, force: true });

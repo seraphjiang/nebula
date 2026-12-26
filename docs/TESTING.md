@@ -57,6 +57,9 @@ Tests: `core/server/testmode/testmode_test.go` and `cmd/nebula/wire_testmode_tes
 ### Mock OIDC provider
 `tests/harness/oidcmock` wraps `core/server/auth/oidctest` as a process; `startOidcMock()` in `server.mjs` starts it and returns `setUser(claims)` (who the next login signs in as) and `behave({Expired:true})` (misbehaviour switches). `tests/ui/oidc.spec.mjs` starts a server with `--auth --oidc-*` flags against it and runs the real browser login, including a refused expired token. No real identity provider is involved.
 
+### Design screenshots and the design suite
+`tests/ui/screens.spec.mjs` captures the documentation screenshots (only with `NEBULA_SHOTS=<dir>`), `tests/ui/design.spec.mjs` runs axe on every screen in light and dark and tests the theme toggle, the narrow-screen drawer and token inheritance. See `docs/DESIGN.md`.
+
 ### Gates and checks
 - **Error gate (automatic, on by default).** Any `console.error`, uncaught page error, failed request or HTTP status 400 or above seen by any page of the test fails it. Allow expected noise per test or file with `test.use({ allowedErrors: [/401/] })`. `tests/ui/error-gate.spec.mjs` proves the gate fires.
 - **Accessibility.** `await a11y(page, { include?, disable?, failOn? })` injects `axe-core` from `node_modules` (no CDN) and fails on `serious` and `critical` violations (`NEBULA_UI_A11Y_FAIL_ON` changes the levels). All violations are attached to the report as `axe-violations.json`. Disable a rule only with a comment saying why.

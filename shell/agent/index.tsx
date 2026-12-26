@@ -41,7 +41,11 @@ export function install(d: InstallDeps): Disposable & { controller: ReturnType<t
   const uiSubs = new Set<() => void>();
   let datasource: string | undefined;
   const syncPad = () => { document.body.style.paddingRight = ui.open && matchMedia("(min-width:701px)").matches ? "380px" : ""; };
-  const setUi = (u: Partial<UiState>) => { ui = { ...ui, ...u }; syncPad(); uiSubs.forEach((f) => f()); };
+  const setUi = (u: Partial<UiState>) => {
+    const was = ui.open;
+    ui = { ...ui, ...u }; syncPad(); uiSubs.forEach((f) => f());
+    if (was !== ui.open) d.bus.emit("core.agent.state", { open: ui.open }); // the top bar button mirrors this
+  };
 
   const actions = createActionHost({
     registry: d.registry, navigate: d.navigate,
@@ -95,6 +99,8 @@ export function install(d: InstallDeps): Disposable & { controller: ReturnType<t
   };
   document.addEventListener("keydown", onKey, true);
   const subs: Disposable[] = [
+    d.bus.on("core.agent.toggle", () => setUi({ open: !ui.open })),
+    d.bus.on("core.palette.open", () => setUi({ palette: true })),
     d.bus.on("core.agent.ask", (v) => {
       const p = v as { prompt?: unknown; autoSend?: unknown };
       if (typeof p?.prompt !== "string") return;
@@ -110,6 +116,7 @@ export function install(d: InstallDeps): Disposable & { controller: ReturnType<t
     <Root><Dock controller={controller} registry={d.registry} actions={actions} ui={ui} setUi={setUi} commands={commands} /></Root>, mountEl);
   uiSubs.add(rerender);
   rerender();
+  d.bus.emit("core.agent.state", { open: ui.open });
 
   return {
     controller,
