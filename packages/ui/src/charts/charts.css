@@ -1,0 +1,55 @@
+/* @nebula/ui/charts: styles of the chart components. Loaded only with the charts entry (kept out of the kit sheet so the shell's
+   critical path does not pay for them). Colours are kit tokens only; series use --nb-series-1..8 (docs/THEMING.md). */
+@layer nb-base {
+.nbc { position: relative; width: 100%; color: var(--nb-fg); font-size: var(--nb-text-sm); }
+.nbc-plot { position: relative; border-radius: var(--nb-radius-sm); }
+.nbc-plot:focus-visible { outline: 2px solid var(--nb-ring); outline-offset: 2px; }
+.nbc svg { display: block; max-width: 100%; touch-action: pan-y; user-select: none; }
+.nbc-grid { stroke: var(--nb-border); stroke-width: 1; }
+.nbc-axis { stroke: var(--nb-input); stroke-width: 1; }
+.nbc-tick { fill: var(--nb-muted-fg); font-size: 11px; font-variant-numeric: tabular-nums; }
+.nbc-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.nbc-area { stroke: none; opacity: .16; }
+.nbc-cross { stroke: var(--nb-muted-fg); stroke-width: 1; stroke-dasharray: 3 3; }
+.nbc-dot { stroke: var(--nb-card); stroke-width: 2; }
+.nbc-sel { fill: var(--nb-primary); opacity: .15; stroke: var(--nb-primary); stroke-width: 1; }
+.nbc-anchor { stroke: var(--nb-primary); stroke-width: 1.5; }
+.nbc-tip { position: absolute; top: 8px; min-width: 150px; max-width: 280px; pointer-events: none; background: var(--nb-card); color: var(--nb-fg); border: 1px solid var(--nb-border); border-radius: var(--nb-radius); box-shadow: var(--nb-shadow-2); padding: 6px 8px; font-size: var(--nb-text-xs); z-index: 2; }
+.nbc-tip-time { color: var(--nb-muted-fg); margin-bottom: 2px; font-variant-numeric: tabular-nums; }
+.nbc-tip-row { display: flex; gap: 6px; align-items: center; }
+.nbc-tip-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nbc-tip-val { font-variant-numeric: tabular-nums; font-weight: 600; }
+.nbc-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; flex: none; }
+.nbc-legend { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 2px 8px; font-size: var(--nb-text-xs); }
+.nbc-legend button { display: inline-flex; align-items: center; gap: 6px; font: inherit; color: var(--nb-fg); background: none; border: 1px solid transparent; border-radius: var(--nb-radius-sm); padding: 1px 6px; cursor: pointer; max-width: 320px; }
+.nbc-legend button:hover { background: var(--nb-hover); }
+.nbc-legend button:focus-visible { outline: 2px solid var(--nb-ring); }
+.nbc-legend button[aria-pressed="false"] { color: var(--nb-muted-fg); text-decoration: line-through; }
+.nbc-legend button[aria-pressed="false"] .nbc-swatch { opacity: .35; }
+.nbc-legend-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nbc-foot { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin-top: 4px; color: var(--nb-muted-fg); font-size: var(--nb-text-xs); }
+.nbc-link { font: inherit; color: var(--nb-link); background: none; border: 0; padding: 2px 4px; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.nbc-link:focus-visible { outline: 2px solid var(--nb-ring); }
+.nbc-empty, .nbc-note { color: var(--nb-muted-fg); font-size: var(--nb-text-sm); margin: 8px 0; }
+.nbc-tablewrap { max-height: 260px; overflow: auto; border: 1px solid var(--nb-border); border-radius: var(--nb-radius); margin-top: 6px; }
+.nbc-table { width: 100%; border-collapse: collapse; font-size: var(--nb-text-xs); font-variant-numeric: tabular-nums; }
+.nbc-table th, .nbc-table td { text-align: left; padding: 3px 8px; border-bottom: 1px solid var(--nb-border); white-space: nowrap; }
+.nbc-table th { position: sticky; top: 0; background: var(--nb-muted); color: var(--nb-muted-fg); font-weight: 550; }
+.nbc-table td.num, .nbc-table th.num { text-align: right; }
+.nbc-bars { width: 100%; border-collapse: collapse; }
+.nbc-bars th { text-align: left; font-weight: 450; padding: 3px 8px 3px 0; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nbc-bars td { padding: 3px 0; }
+.nbc-bars td.v { text-align: right; padding-left: 8px; font-variant-numeric: tabular-nums; white-space: nowrap; width: 1%; }
+.nbc-bar-track { background: var(--nb-muted); border-radius: var(--nb-radius-sm); height: 14px; }
+.nbc-bar { height: 100%; border-radius: var(--nb-radius-sm); background: var(--nb-series-1); min-width: 2px; }
+.nbc-stat { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 90px; text-align: center; }
+.nbc-stat-v { font-size: var(--nb-text-2xl); font-weight: 650; letter-spacing: -.02em; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.nbc-stat-l { color: var(--nb-muted-fg); font-size: var(--nb-text-xs); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nbc-stat[data-tone="success"] .nbc-stat-v { color: var(--nb-success); } .nbc-stat[data-tone="warning"] .nbc-stat-v { color: var(--nb-warning); } .nbc-stat[data-tone="danger"] .nbc-stat-v { color: var(--nb-danger); }
+.nbc-spark { fill: none; stroke: var(--nb-series-1); stroke-width: 1.5; }
+.nbc-cell { stroke: var(--nb-card); stroke-width: 1; }
+.nbc-viz-switch { display: inline-flex; gap: 2px; margin-bottom: 6px; }
+.nbc-viz-switch button { font: inherit; font-size: var(--nb-text-xs); background: none; color: var(--nb-muted-fg); border: 1px solid var(--nb-border); border-radius: var(--nb-radius-sm); padding: 1px 8px; cursor: pointer; }
+.nbc-viz-switch button[aria-pressed="true"] { background: var(--nb-accent); color: var(--nb-accent-fg); border-color: var(--nb-primary); }
+.nbc-viz-switch button:focus-visible { outline: 2px solid var(--nb-ring); }
+}
