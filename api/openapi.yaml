@@ -20,6 +20,7 @@ tags:
   - { name: auth }
   - { name: config }
   - { name: flags }
+  - { name: sampledata }
 paths:
   /healthz:
     get:
@@ -802,6 +803,84 @@ paths:
       responses:
         "204": { description: Deleted }
         default: { $ref: "#/components/responses/Error" }
+  # >>> paths:X18 (sample data)
+  /v1/sampledata/datasets:
+    get:
+      operationId: sampledataDatasets
+      x-nebula-scope: read
+      tags: [sampledata]
+      summary: What sample data can be installed (datasets, sizes, modes, supported datasource types and their options)
+      x-nebula-mcp: { readOnly: true }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/sampledata/plan:
+    post:
+      operationId: sampledataPlan
+      x-nebula-scope: admin
+      tags: [sampledata]
+      summary: Preview an install without writing anything (target names, counts, collisions) (admin)
+      x-nebula-mcp: { readOnly: true }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/SampleDataRequest" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SampleDataPlan" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/sampledata/install:
+    post:
+      operationId: sampledataInstall
+      x-nebula-scope: admin
+      tags: [sampledata]
+      summary: Install or refresh OpenTelemetry sample data in a datasource, as a background job (admin, needs confirm true). Installing again refreshes it and moves the time window to now. With dryRun it answers like plan.
+      x-nebula-mcp: { readOnly: false, requiresApproval: true }
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/SampleDataRequest" } } }
+      responses:
+        "202": { description: Accepted, the job runs in the background; poll status, content: { application/json: { schema: { $ref: "#/components/schemas/SampleDataInstall" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/sampledata/status:
+    get:
+      operationId: sampledataStatus
+      x-nebula-scope: admin
+      tags: [sampledata]
+      summary: Sample data installs of this tenant with their targets, seed, window and job progress (admin)
+      x-nebula-mcp: { readOnly: true }
+      parameters:
+        - { name: datasourceId, in: query, schema: { type: string, maxLength: 128 } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/SampleDataInstall" } } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/sampledata/remove:
+    post:
+      operationId: sampledataRemove
+      x-nebula-scope: admin
+      tags: [sampledata]
+      summary: Delete exactly what an install created (admin, destructive, needs confirm true). With dryRun it only shows the install.
+      x-nebula-mcp: { readOnly: false, requiresApproval: true }
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/SampleDataRemoveRequest" } } }
+      responses:
+        "202": { description: Accepted, the job runs in the background; poll status, content: { application/json: { schema: { $ref: "#/components/schemas/SampleDataInstall" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/sampledata/export:
+    get:
+      operationId: sampledataExport
+      x-nebula-scope: admin
+      tags: [sampledata]
+      summary: The sample metrics as an OpenMetrics file for a Prometheus that does not accept remote write (small preset only) (admin)
+      x-nebula-mcp: { readOnly: true }
+      parameters:
+        - { name: preset, in: query, schema: { type: string, enum: [small, medium], default: small } }
+        - { name: mode, in: query, schema: { type: string, enum: [deterministic, random] } }
+        - { name: seed, in: query, schema: { type: string, pattern: "^[0-9]{1,18}$" } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object } } } }
+        default: { $ref: "#/components/responses/Error" }
   /mcp:
     post:
       operationId: mcp
@@ -1363,3 +1442,73 @@ components:
         key: { type: string }
         value: { description: Any JSON document }
         updatedAt: { type: string, format: date-time }
+    # >>> schemas:X18
+    SampleDataRequest:
+      type: object
+      required: [datasourceId, datasets]
+      additionalProperties: false
+      properties:
+        datasourceId: { type: string, maxLength: 128, description: The datasource that receives the data. Nothing is written anywhere else. }
+        datasets: { type: array, minItems: 1, uniqueItems: true, items: { enum: [logs, traces, metrics] } }
+        preset: { enum: [small, medium], default: small }
+        mode: { enum: [deterministic, random], default: deterministic, description: "deterministic: fixed seed, identical data on every run, only timestamps move. random: new random seed per run, reported in the answer." }
+        seed: { type: integer, minimum: 0, description: "Pins the seed. Deterministic mode: replaces the fixed default. Random mode: replays an earlier run. 0 or absent means the default or a fresh seed." }
+        options: { type: object, additionalProperties: { type: string, maxLength: 64 }, description: "Per datasource type: namespace (opensearch), database (clickhouse), prefix (prometheus). See sampledataDatasets." }
+        writeDatasourceId: { type: string, maxLength: 128, description: "Optional second datasource with the same type and URL whose vault credential may write. Credentials are never sent in the request." }
+        confirm: { type: boolean, description: "Must be true to install. Not needed for dryRun." }
+    SampleDataRemoveRequest:
+      type: object
+      required: [datasourceId]
+      additionalProperties: false
+      properties:
+        datasourceId: { type: string, maxLength: 128 }
+        confirm: { type: boolean, description: Must be true to delete. }
+        forget: { type: boolean, description: "Stop tracking the install without deleting anything (for a store that cannot delete, such as Prometheus without its admin API)." }
+    SampleDataPlan:
+      type: object
+      required: [kind, targets, blocked]
+      properties:
+        kind: { type: string }
+        mode: { type: string }
+        seed: { type: integer }
+        preset: { type: string }
+        from: { type: string, format: date-time }
+        to: { type: string, format: date-time }
+        blocked: { type: boolean }
+        warnings: { type: array, items: { type: string } }
+        targets:
+          type: array
+          items:
+            type: object
+            properties:
+              signal: { type: string }
+              kind: { type: string }
+              name: { type: string }
+              state: { enum: [absent, ours, foreign] }
+              action: { enum: [create, replace, refuse] }
+              rows: { type: integer }
+              note: { type: string }
+    SampleDataInstall:
+      type: object
+      required: [id, datasourceId, state, targets]
+      properties:
+        id: { type: string }
+        datasourceId: { type: string }
+        datasourceName: { type: string }
+        type: { type: string }
+        state: { enum: [installing, installed, failed, removing, remove_failed, forgotten] }
+        datasets: { type: array, items: { type: string } }
+        preset: { type: string }
+        mode: { enum: [deterministic, random] }
+        seed: { type: integer }
+        options: { type: object, additionalProperties: { type: string } }
+        writeDatasourceId: { type: string }
+        targets: { type: array, items: { type: object } }
+        rows: { type: integer }
+        from: { type: string }
+        to: { type: string }
+        progress: { type: object, properties: { stage: { type: string }, done: { type: integer }, total: { type: integer } } }
+        error: { type: string }
+        installedBy: { type: string }
+        createdAt: { type: string }
+        updatedAt: { type: string }

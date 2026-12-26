@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"nebula.dev/nebula/core/server/audit"
 	"nebula.dev/nebula/core/server/config"
 	"nebula.dev/nebula/core/server/datasource"
 	"nebula.dev/nebula/core/server/events"
@@ -22,6 +23,7 @@ import (
 type Services struct {
 	Datasources *datasource.Service
 	Events      *events.Bus
+	Audit       *audit.Log // set by wire_extstore; nil until then
 }
 
 type ServeEnv struct {

@@ -205,6 +205,8 @@ func (f *fakeProm) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		b, _ := json.Marshal(map[string]any{"status": "success", "data": out})
 		w.Write(b)
+	case "/api/v1/query":
+		io.WriteString(w, `{"status":"success","data":{"result":[]}}`)
 	case "/api/v1/write":
 		if !f.receiver {
 			http.NotFound(w, r)
