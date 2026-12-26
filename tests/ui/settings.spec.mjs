@@ -1,0 +1,144 @@
+// G9 Settings: the admin /settings page (extensions, data sources link, workspace), the user's /settings/me, and the guards around both.
+// Each test starts its own server so installing and uninstalling cannot disturb other specs.
+import { test, expect } from "../harness/fixtures.mjs";
+import { startServer } from "../harness/server.mjs";
+import { describe, runCommand, runAgent, openOn } from "../harness/agent.mjs";
+import { checkA11y, axePath } from "../harness/a11y.mjs";
+
+test.use({ allowedErrors: { any: [/\b404\b/, /\b403\b/] } });
+// openOn pages have no axe preloaded (it must run before the shell freezes the built-ins): add it and reload once per page.
+const armed = new WeakSet();
+const a11yCheck = async (page) => {
+  if (!armed.has(page)) { armed.add(page); await page.context().addInitScript({ path: axePath }); await page.reload(); await page.waitForSelector("html[data-ready]"); }
+  await checkA11y(page, test.info());
+};
+const api = (page, method, path, body) => page.evaluate(async ([m, p, b]) => {
+  const t = sessionStorage.getItem("nebula.token");
+  const r = await fetch(p, { method: m, headers: { "Content-Type": "application/json", ...(t ? { Authorization: "Bearer " + t } : {}) }, body: b ? JSON.stringify(b) : undefined });
+  return { status: r.status, body: await r.json().catch(() => null) };
+}, [method, path, body]);
+const withServer = async (fn) => { const srv = await startServer({ extensions: ["hello-ext"] }); try { await fn(srv); } finally { await srv.stop(); } };
+
+test("admin installs, approves, filters, changes policy and uninstalls from /settings", async ({ browser }) => {
+  await withServer(async (srv) => {
+    const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/settings");
+    await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
+    await expect(page.getByTestId("nav-settings")).toBeVisible();
+    // install from the store tab: it starts blocked
+    await page.getByRole("tab", { name: "Store" }).click();
+    await page.getByTestId("install-nebula.hello").click();
+    await page.getByRole("checkbox").check(); // unsigned: the admin accepts the risk
+    await page.getByRole("button", { name: "Install", exact: true }).click();
+    await expect(page.getByRole("tab", { name: "Installed" })).toHaveAttribute("aria-selected", "true");
+    const row = page.locator('tr[data-ext="nebula.hello"]');
+    await expect(row).toContainText("Awaiting approval");
+    // review the permissions, then approve
+    await page.getByTestId("approve-nebula.hello").click();
+    const dlg = page.getByRole("dialog");
+    await expect(dlg).toContainText("kv");
+    await dlg.getByRole("button", { name: "Approve and grant" }).click();
+    await expect(row).not.toContainText("Awaiting approval");
+    // search and status chips
+    await page.getByTestId("installed-search").fill("zzz-no-match");
+    await expect(page.getByText("No extensions match")).toBeVisible();
+    await page.getByTestId("installed-search").fill("hello");
+    await expect(row).toBeVisible();
+    await page.getByTestId("chip-blocked").click();
+    await expect(page.getByText("No extensions match")).toBeVisible();
+    await page.getByTestId("chip-all").click();
+    // policy change
+    await page.getByTestId("policy-nebula.hello").selectOption("required");
+    await expect.poll(async () => (await api(page, "GET", "/v1/extensions/nebula.hello")).body?.policy).toBe("required");
+    await a11yCheck(page);
+    // other tabs
+    await page.getByRole("tab", { name: "Data sources" }).click();
+    await expect(page.getByTestId("settings-open-datasources")).toBeVisible();
+    await page.getByRole("tab", { name: "Workspace" }).click();
+    await expect(page.getByTestId("settings-workspace")).toContainText("acme");
+    await page.getByRole("tab", { name: "From extensions" }).click();
+    await expect(page.getByText("No extension settings pages")).toBeVisible();
+    await a11yCheck(page);
+    // uninstall asks first
+    await page.getByRole("tab", { name: "Extensions", exact: true }).click();
+    await page.getByTestId("uninstall-nebula.hello").click();
+    await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+    await expect(row).toBeVisible();
+    await page.getByTestId("uninstall-nebula.hello").click();
+    await page.getByRole("dialog").getByRole("button", { name: "Uninstall", exact: true }).click();
+    await expect(row).toHaveCount(0);
+    await context.close();
+  });
+});
+
+test("the data sources tab links to the existing screen", async ({ browser }) => {
+  await withServer(async (srv) => {
+    const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/settings?tab=datasources");
+    await page.getByTestId("settings-open-datasources").click();
+    await expect(page).toHaveURL(/\/admin\/datasources$/);
+    await context.close();
+  });
+});
+
+test("a user enables and disables only what the admin made opt-in", async ({ browser }) => {
+  await withServer(async (srv) => {
+    const admin = await openOn(browser, srv.url, "admin", "acme");
+    expect((await api(admin.page, "POST", "/v1/extensions", { id: "nebula.hello", allowUnsigned: true })).status).toBe(201);
+    const user = await openOn(browser, srv.url, "viewer", "acme", "/settings/me");
+    // still blocked: nothing to enable
+    await expect(user.page.getByText("No extensions yet")).toBeVisible();
+    expect((await api(admin.page, "PATCH", "/v1/extensions/nebula.hello", { policy: "opt-in", grantPermissions: ["kv"] })).status).toBe(200);
+    await user.page.goto(srv.url + "/settings/me"); await user.page.waitForSelector("html[data-ready]");
+    const sw = user.page.getByTestId("enable-nebula.hello");
+    await expect(sw).not.toBeChecked();
+    await a11yCheck(user.page);
+    await sw.click(); await expect(sw).toBeChecked();
+    await expect(user.page.getByText("Hello enabled")).toBeVisible();
+    await expect.poll(async () => (await api(user.page, "GET", "/v1/extensions/nebula.hello")).body?.state).toBe("enabled");
+    await sw.click(); await expect(sw).not.toBeChecked();
+    await expect.poll(async () => (await api(user.page, "GET", "/v1/extensions/nebula.hello")).body?.state).not.toBe("enabled");
+    // required: cannot be turned off
+    await api(admin.page, "PATCH", "/v1/extensions/nebula.hello", { policy: "required" });
+    await user.page.reload(); await user.page.waitForSelector("html[data-ready]");
+    await expect(user.page.getByTestId("enable-nebula.hello")).toBeDisabled();
+    await admin.context.close(); await user.context.close();
+  });
+});
+
+test("a non-admin sees no admin settings, in the client and at the server", async ({ browser }) => {
+  await withServer(async (srv) => {
+    const admin = await openOn(browser, srv.url, "admin", "acme");
+    await api(admin.page, "POST", "/v1/extensions", { id: "nebula.hello", allowUnsigned: true });
+    const { page, context } = await openOn(browser, srv.url, "viewer", "acme", "/settings");
+    await expect(page.getByTestId("admin-only")).toHaveText("This page is for administrators.");
+    await expect(page.getByRole("tab", { name: "Extensions", exact: true })).toHaveCount(0);
+    await expect(page.getByTestId("nav-settings")).toHaveCount(0);
+    const ctx = await describe(page);
+    expect(ctx.commands.map((c) => c.id)).not.toContain("extension.install");
+    expect(await runCommand(page, "extension.approve", { id: "nebula.hello", policy: "opt-in", grantPermissions: ["kv"] })).toMatchObject({ ok: false });
+    // a forged client is still refused by the API
+    expect((await api(page, "PATCH", "/v1/extensions/nebula.hello", { policy: "opt-in", grantPermissions: ["kv"] })).status).toBe(403);
+    expect((await api(page, "DELETE", "/v1/extensions/nebula.hello")).status).toBe(403);
+    expect((await api(admin.page, "GET", "/v1/extensions/nebula.hello")).body.policy).toBe("blocked");
+    await admin.context.close(); await context.close();
+  });
+});
+
+test("a scripted model administers extensions through commands only", async ({ browser }) => {
+  await withServer(async (srv) => {
+    const { page, context } = await openOn(browser, srv.url, "admin", "acme");
+    const out = await runAgent(page, (ctx, m) => {
+      if (!m.results["extension.install"]) return { command: "extension.install", input: { id: "nebula.hello", allowUnsigned: true } };
+      if (!m.results["extension.approve"]) return { command: "extension.approve", input: { id: "nebula.hello", policy: "opt-in", grantPermissions: m.results["extension.install"].pendingPermissions ?? ["kv"] } };
+      if (ctx.route.path !== "/settings") return { command: "nav.go", input: { path: "/settings" } };
+      return { done: true, answer: ctx };
+    });
+    expect(out.trace.map((t) => t.command)).toEqual(["extension.install", "extension.approve", "nav.go"]);
+    await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
+    const ctx = await describe(page);
+    expect(ctx.visible.headings).toContain("Settings");
+    expect(ctx.navigation.some((n) => n.route === "/settings")).toBe(true);
+    await expect(page.locator('tr[data-ext="nebula.hello"]')).toContainText("Approved");
+    expect((await api(page, "GET", "/v1/extensions/nebula.hello")).body).toMatchObject({ policy: "opt-in", grantedPermissions: ["kv"] });
+    await context.close();
+  });
+});

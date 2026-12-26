@@ -1,7 +1,7 @@
 // Pure logic of the Explorer: field statistics, histogram buckets, query rewriting, share links, saved query model.
 // No DOM and no network, so everything here is unit tested (tests/ext/explorer.test.mjs).
-export { splitPipes } from "./ppl";
-import { histogram as pplHistogram, filter as pplFilter } from "./ppl";
+export { splitPipes } from "../../../_shared/src/ppl";
+import { histogram as pplHistogram, filter as pplFilter } from "../../../_shared/src/ppl";
 import { cellText, frameLength, type Frame } from "@nebula/sdk";
 
 export const LANGS = ["ppl", "sql"] as const;
