@@ -98,8 +98,11 @@ The agent is a first-class user of the UI, not a chat widget bolted on the side.
 
 ## Milestones
 - **M0** Scaffold, manifest schema, SDK types, OpenAPI v1 draft, interface and versioning policy. Done.
+- **M0b** Contract tests (`npm test`) running. Done.
+- **M1a** `nebula dev` supervisor and build graph, see [DEV-AND-TEST.md](DEV-AND-TEST.md).
 - **M1** Go server: config, SQLite/Postgres store with tenant-scoped API, extension registry, import-map endpoint, serves embedded shell, operation registry that generates REST, OpenAPI and an MCP server.
 - **M1b** Extension store backend: registry client, install, signature verification, per-tenant lifecycle (installed, approved, enabled), policy model, revocation, audit.
+- **M2d** Playwright e2e harness (headless, local or remote, auth fixtures, mock IdP), OTel and devtools extension.
 - **M2** Shell: nav and routes, Shadow DOM sandbox, hello-ext loaded without rebuild (the proof).
 - **M2c** Store UI: admin install and approval screens, user store (enable or disable), permission review.
 - **M2b** Shell agent panel and command palette, view-context protocol, frontend actions, generative-UI catalog, approval flow, SSE event stream. Backend agent gateway.

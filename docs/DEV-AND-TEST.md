@@ -1,0 +1,74 @@
+# Testing, dev server and telemetry
+
+Principle: **if it ships, it is tested the way it ships.** Dev and distribution builds use the same build functions, the same artifact layout and the same instrumentation. They differ only in watch mode and sourcemaps.
+
+## 1. Test layers
+| Layer | Tooling | Runs | Status |
+|---|---|---|---|
+| Contract: manifest schema, OpenAPI, SDK types, example manifests | Node script (`tests/contract`) | On every change, < 5s | **Running now** (`npm test`) |
+| Go unit and integration | `go test`, ephemeral SQLite and Postgres (containers) | Local and CI | M1 |
+| Frontend unit | Vitest + Testing Library | Local and CI | M2 |
+| API conformance | The same fixtures run against REST and MCP | CI | M1 |
+| Extension runtime: load, isolate, unload | Real browser, reference extensions built against older SDKs | CI | M2 |
+| UI end to end | Playwright | Local, CI, remote | M2 |
+| Agent flows | Scripted fake model provider (deterministic) | CI | M2b |
+| Agent quality evals | Real models, scored | Scheduled, never blocks merges | M2b+ |
+| Tenant isolation | Cross-tenant negative tests in pooled and silo mode | CI, required | M3 |
+| Sandbox security | CSS leak, DOM escape, permission denial, WASM limits | CI, required | M2 and M5 |
+| Performance budgets | Build time, bundle size, boot time, activation time | CI | M2 |
+| Parity | The same e2e suite against `nebula dev` and the dist binary | CI | M2 |
+
+## 2. UI tests: headless, local or remote, with authentication
+- **One suite, any target.** `BASE_URL` selects the target. Default: start a local server. Set it to run the same tests against a remote or staging environment.
+- **Headless by default** (Chromium, with Firefox and WebKit in CI). `--headed`, Playwright UI mode and trace viewer for debugging. Remote browsers via a Playwright server or a browser grid (e.g. on AWS).
+- **Authentication without clicking through login every time.**
+  - A setup project logs in once per role (`admin`, `user`, `viewer`) and per tenant, then saves `storageState` for the tests to reuse.
+  - Local and CI: the server runs with `NEBULA_TEST_MODE=1`, which enables `POST /v1/test/login` (issues a session for a named test user and role). The endpoint does not exist in normal builds, and a startup check refuses test mode with a non-local database.
+  - Remote: a service account with a scoped token, or a login against a real test tenant.
+  - The real login flow (local password and OIDC) is tested separately against a bundled mock identity provider, so the happy path and failure paths are covered once, not in every test.
+- **Stable selectors.** Tests use roles, accessible names and `data-nebula-*` attributes, which are the same hooks external browser agents use.
+- **Built-in checks.** Accessibility (axe) and visual snapshots on key screens. Console errors fail a test unless allowlisted.
+- **Failure artifacts.** Trace, video, screenshot and the matching OpenTelemetry trace ID.
+
+## 3. Dev server (`nebula dev`)
+One command runs everything. A supervisor watches all sources and a **build graph** decides what to rebuild.
+
+### Build graph
+Every target declares its inputs and outputs, and the supervisor hashes inputs. A change selects only the affected targets and everything downstream, and skips anything whose input hash did not change. The result is assembled into the same layout the distribution uses.
+
+| Changed | Rebuild | What happens in the running app |
+|---|---|---|
+| `core/server/**/*.go` | Go server (incremental) | Server restarts. DB, sessions and installed extensions are kept. The browser reconnects. |
+| `api/openapi.yaml` | Regenerate Go stubs, TS client, MCP tool definitions, docs, then the targets that depend on them | Server restarts, shell reloads |
+| `schema/**` | Regenerate types, revalidate every manifest | Errors show in the dev overlay |
+| `packages/sdk/**`, `packages/ui/**` | Rebuild package, type-check all extensions | Import map hash changes, page reloads. Extensions do not need a rebuild unless types fail. |
+| `core/web/shell/**` | Shell bundle | Hot update, or page reload |
+| `extensions/<x>/web/**` | Only extension x | Extension x is deactivated and activated again in place. No page reload and no other extension is touched. |
+| `extensions/<x>/server/**` | Only the WASM module of x | The module is swapped in the runtime. No server restart. |
+| `extensions/<x>/nebula.json` | Validate and refresh the boot payload | Nav and permissions update live |
+| Tests, docs | Nothing | |
+| Unknown path | Conservative full check, and a log line saying which rule was missing | |
+
+Build errors are shown in a browser overlay and in the terminal, and the last good build stays running.
+
+### Dev and distribution parity
+- Same bundler and the same configuration for dev and dist. Extensions are always bundled, never served as raw unbundled modules, so what runs in dev is what ships.
+- Same artifact layout, same import map mechanism, same manifest loading, same sandbox.
+- Differences are limited to: watch and live-reload, unminified output with inline sourcemaps, and dev-only extensions (devtools).
+- CI runs the e2e suite against both modes. A failure in only one of them is a parity bug.
+
+## 4. Telemetry mode (also works on a real running deployment)
+Turned on with `nebula dev --telemetry`, or in any environment with `NEBULA_TELEMETRY=debug` or config. The code is in the distribution too, but it is off by default and costs nothing when off.
+
+- **OpenTelemetry traces end to end.** Browser (document load, fetch, user interaction, route changes) to server to datasource calls to WASM extension calls. W3C `traceparent` is propagated across all of it. Spans carry `nebula.tenant`, `nebula.extension.id` and `nebula.user` (configurable and PII-scrubbed). Exported over OTLP to any collector, with sampling controls.
+- **Local trace viewer.** `nebula dev` can start an embedded viewer, or send to Jaeger or Tempo.
+- **Profiling.** Go `pprof` and runtime metrics (admin-only), optional continuous profiling. In the browser: User Timing marks for extension activate, route mount and query, Long Tasks and Web Vitals, plus a per-extension cost report (bundle size, activation time, memory). `nebula dev profile` captures a CPU profile.
+- **Devtools extension (`nebula.devtools`).** An ordinary extension, enabled only in dev or telemetry mode. It shows loaded extensions and versions, build status, the context snapshot the agent receives, agent tool calls, the event bus, slow renders, and links from each request to its trace.
+- **Sourcemaps.** Shipped with the distribution but served only to authorized admins or developers.
+- **Tests and traces meet.** E2E runs tag requests with a test-run ID, so a failed test links to its trace.
+- **Agents debug too.** Traces and profiles are available through MCP in telemetry mode, so an agent can answer "why is this page slow?".
+
+## 5. Rules
+- A feature is not done until its contract, tests and docs are in the same commit.
+- `npm test` is the one command that runs everything available locally, and it must stay fast.
+- Flaky tests are quarantined within a day and fixed or deleted within a week.
