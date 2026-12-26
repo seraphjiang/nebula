@@ -21,16 +21,32 @@ for (const line of lines) {
 }
 
 const withTasks = sections.filter((s) => s.tasks.length);
-let done = 0, total = 0;
-console.log("Nebula progress\n");
+// "M2e UI decoupling, ..." -> key "M2e", label "UI decoupling, ..."; a section without a leading id keeps its full name.
+const keyOf = (name) => {
+  const m = /^(\S+)\s+(.*)$/.exec(name);
+  return m && /^[A-Z][A-Za-z0-9]*$/.test(m[1]) ? { key: m[1], label: m[2] } : { key: "", label: name };
+};
+const clip = (str, n) => (str.length > n ? str.slice(0, n - 1) + "…" : str.padEnd(n));
+let done = 0, total = 0, active = 0;
+console.log("Nebula progress per milestone\n");
+console.log(`${"milestone".padEnd(7)} ${"title".padEnd(40)} ${"progress".padEnd(12)}  done  wip  todo  %`);
 for (const s of withTasks) {
+  const n = s.tasks.length;
   const d = s.tasks.filter((t) => t.mark === "x").length;
+  const w = s.tasks.filter((t) => t.mark === "~").length;
   done += d;
-  total += s.tasks.length;
-  const bar = "#".repeat(Math.round((10 * d) / s.tasks.length)).padEnd(10, ".");
-  console.log(`${s.name.padEnd(42).slice(0, 42)} [${bar}] ${d}/${s.tasks.length}`);
+  active += w;
+  total += n;
+  const { key, label } = keyOf(s.name);
+  const filled = Math.round((10 * d) / n);
+  const part = !filled && w ? "+" : "";
+  const bar = ("#".repeat(filled) + part).padEnd(10, ".");
+  const pct = String(Math.round((100 * d) / n)).padStart(3);
+  console.log(
+    `${key.padEnd(7)} ${clip(label, 40)} [${bar}] ${String(d).padStart(4)} ${String(w).padStart(4)} ${String(n - d - w).padStart(5)} ${pct}%`,
+  );
 }
-console.log(`\nTotal: ${done}/${total} tasks done (${Math.round((100 * done) / total)}%)`);
+console.log(`\nTotal: ${done}/${total} tasks done (${Math.round((100 * done) / total)}%), ${active} in progress`);
 
 const short = (s) => s.replace(/`/g, "").split(/\. |\(|\[!\]/)[0].trim().slice(0, 110);
 const inProgress = withTasks.flatMap((s) => s.tasks.filter((t) => t.mark === "~"));
