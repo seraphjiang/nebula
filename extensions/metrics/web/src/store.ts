@@ -3,7 +3,7 @@
 import type { ExtensionContext } from "@nebula/sdk";
 import { findDs, listProm, loadNames, loadValues, makeCall, runPromql, type Ds } from "./api";
 import {
-  DEFAULT_RANGE, MAX_QUERIES, SAVED_PREFIX, UNIT_IDS, autoStep, contextAt, errMessage, fromParams, insertAt, isoRange, newId, queryId, rangeMs, seriesOf, shareLink, statsOf, stepOk, suggest, uniqueNames,
+  DEFAULT_RANGE, MAX_QUERIES, SAVED_PREFIX, UNIT_IDS, autoStep, contextAt, errMessage, fromParams, insertAt, isoRange, newId, queryId, rangeMs, seriesOf, shareLink, tracesLink, statsOf, stepOk, suggest, uniqueNames,
   type Kind, type Mode, type Range, type Saved, type Ser, type Shareable,
 } from "./logic";
 
@@ -221,6 +221,9 @@ export function createMetrics(ctx: ExtensionContext, opts: { analyzeDelayMs?: nu
     promql(id?: string): string { return (s.queries.find((q) => q.id === (id ?? s.active)) ?? s.queries[0]!).text; },
 
     /** What the agent and tests see: small, never whole series. */
+    /** Replace query A with `text` and run it (starter chips). */
+    async runStarter(text: string) { api.setText("A", text); await api.run(); },
+    openTraces(service: string) { ctx.ui.navigate(tracesLink(service)); },
     summary() {
       const res = Object.fromEntries(s.queries.map((q) => [q.id, s.results[q.id] ? { series: s.results[q.id]!.series.length, ms: s.results[q.id]!.ms, warnings: s.results[q.id]!.warnings, truncated: s.results[q.id]!.truncated } : null]));
       return { datasourceId: s.dsId, datasourceName: ds()?.name, queries: s.queries.map((q) => ({ id: q.id, text: q.text, valid: s.analyses[q.id]?.valid ?? null, errors: (s.analyses[q.id]?.diagnostics ?? []).filter((d) => d.severity === "error").map((d) => d.message) })),

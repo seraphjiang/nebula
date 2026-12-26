@@ -2,6 +2,7 @@
 // It lives as long as the extension is active, so leaving a page and coming back keeps the last search and trace.
 import type { ExtensionContext, Frame } from "@nebula/sdk";
 import { frameLength } from "@nebula/sdk";
+import { metricsLink, validService } from "../../../_shared/src/links";
 import {
   buildTree, criticalPath, dependencyEdges, logRows, redRows, spansFromFrame, traceInfo, traceRows, visibleRows, selfTimeMs, TRACE_ID_RE,
   type Edge, type LogRow, type Node, type RedRow, type Span, type TraceInfo, type TraceRow,
@@ -84,6 +85,15 @@ export function createTrace(ctx: ExtensionContext) {
         const first = usable.find((d) => d.id === (want || s.dsId)) ?? usable.find((d) => d.default) ?? usable[0];
         set({ datasources: usable, sources, ready: true, loading: false, setupError: "", dsId: first?.id ?? "", logDsId: s.logDsId && usable.some((d) => d.id === s.logDsId) ? s.logDsId : first?.id ?? "" });
       } catch (e) { set({ loading: false, ready: false, setupError: errMessage(e) }); }
+    },
+
+    /** Open the search from a link (`/traces?service=checkout&from=now-6h&to=now`): fill the service and the range, then search. Anything invalid is ignored. */
+    async applyLink(params: URLSearchParams) {
+      const service = params.get("service")?.trim(), from = params.get("from"), to = params.get("to");
+      if (!service && !from) return;
+      if (from && to && validRange({ from, to })) set({ range: { from, to } });
+      if (service && validService(service)) set({ form: { ...s.form, service } });
+      if (service && s.dsId) await api.search();
     },
 
     setDatasource(id: string) {
@@ -205,6 +215,8 @@ export function createTrace(ctx: ExtensionContext) {
     openTrace(id: string) { ctx.ui.navigate(`/traces/${encodeURIComponent(id)}?ds=${encodeURIComponent(s.dsId)}`); },
     navigate(path: string) { ctx.ui.navigate(path); },
     /** Open a link built by this extension (it only ever builds /explorer links). */
+    /** The Metrics page with the request rate of a service over the search range. */
+    openMetrics(service: string) { ctx.ui.navigate(metricsLink(service, s.range)); },
     openExternal(path: string) { if (path.startsWith("/explorer?")) ctx.ui.navigate(path); },
     setNotice(n: string) { set({ notice: n }); },
 

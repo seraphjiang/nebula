@@ -33,10 +33,10 @@ test("SplitPane: separator ARIA, keyboard resize, Home/End, Enter hides, double-
   assert.ok(ls.get("nebula.layout.acme:u1.split.t.main")?.includes('"size":100'));
   await key(bar, "Enter");
   assert.equal(bar.getAttribute("aria-valuenow"), "0");
-  assert.equal(bar.getAttribute("aria-expanded"), "false");
+  assert.equal(bar.getAttribute("data-expanded"), "false");
   assert.equal(m.q(".nb-split-sized").hasAttribute("hidden"), true);
   await key(bar, "Enter");
-  assert.equal(bar.getAttribute("aria-expanded"), "true");
+  assert.equal(bar.getAttribute("data-expanded"), "true");
   await fire(bar, "dblclick");
   assert.equal(bar.getAttribute("aria-valuenow"), "300");
   assert.ok(seen.length >= 5);

@@ -29,7 +29,7 @@ export default defineExtension({
     const ensure = (p?: URLSearchParams) => (inited ??= x.init(p));
     const nav = (p: string) => ctx.ui.navigate(p);
 
-    ctx.ui.registerRoute({ path: "/traces", mount: (props) => { void ensure(props.route.query); return mountApp(props, () => h(SearchPage, { x })); } });
+    ctx.ui.registerRoute({ path: "/traces", mount: (props) => { void ensure(props.route.query).then(() => x.applyLink(props.route.query)); return mountApp(props, () => h(SearchPage, { x })); } });
     // /traces/<id>?ds=<datasource>: the deep link the Explorer and the agent use
     ctx.ui.registerRoute({ path: "/traces/:id", mount: (props) => { void ensure(props.route.query); return mountApp(props, () => h(TracePage, { x, id: props.route.params.id ?? "", ds: props.route.query.get("ds") ?? undefined })); } });
     ctx.ui.registerNav({ id: "traces", title: "Traces", route: "/traces", icon: "clock", order: 16 });

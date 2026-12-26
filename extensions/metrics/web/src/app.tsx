@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Alert, Badge, Button, EmptyState, Input, Select, Skeleton } from "@nebula/ui";
+import { Badge, Button, EmptyState, Icon, Input, PageHeader, Select, Skeleton } from "@nebula/ui";
 import { BarChart, TimeSeries } from "@nebula/ui/charts";
-import { TimeRangePicker } from "../../../_shared/src/timerange";
-import { STEPS, UNITS, rangeMs, suggest, type Kind, type Mode } from "./logic";
+import { ChartPanel, Chips, DataToolbar, ErrorState, KeyHint, RangePicker, Segmented, SidePanel, ToolbarGroup, Workbench } from "@nebula/ui/data";
+import { rangeError } from "../../../_shared/src/timerange";
+import { STEPS, UNITS, rangeMs, servicesOf, startersFor, suggest, tracesLink, type Kind, type Mode } from "./logic";
 import type { Metrics, State } from "./store";
 
 const tid = (s: string) => s.replace(/[^a-z0-9_-]/gi, "_");
@@ -31,10 +32,10 @@ function QueryRow({ x, st, id, text, canRemove }: { x: Metrics; st: State; id: s
           {errs.map((d, i) => <p key={i} class="nb-error" role="alert">Line {d.line}, column {d.column}: {d.message}</p>)}
           {warns.map((d, i) => <p key={"w" + i} class="nb-hint">Line {d.line}, column {d.column}: {d.message}</p>)}
           {an?.valid && !errs.length && an.summary && <p class="nb-hint" data-testid={`summary-${id}`}>{an.summary}</p>}
-          {err && <p class="nb-error" role="alert" data-testid={`error-${id}`}>{err}</p>}
+          {err && st.queries.length > 1 && <p class="nb-error" role="alert" data-testid={`error-${id}`}>{err}</p>}
         </div>
       </div>
-      {canRemove && <button type="button" class="mx-x" aria-label={`Remove query ${id}`} data-testid={`remove-${id}`} onClick={() => x.removeQuery(id)}>x</button>}
+      {canRemove && <button type="button" class="mx-x" aria-label={`Remove query ${id}`} data-testid={`remove-${id}`} onClick={() => x.removeQuery(id)}><Icon name="x" size={14} /></button>}
     </div>
   );
 }
@@ -43,20 +44,11 @@ function Suggestions({ x, st }: { x: Metrics; st: State }) {
   const q = st.queries.find((c) => c.id === st.active);
   if (!q || !q.text.trim() && !st.metrics.length) return null;
   if (st.values && st.values.items.length) {
-    return (
-      <p class="mx-comps" aria-label={`Values of ${st.values.label}`} data-testid="value-suggestions">
-        <span class="nb-hint">{st.values.label}:</span>
-        {st.values.items.map((v) => <button key={v} type="button" class="mx-chip" onClick={() => x.complete(v, true)}>{v}</button>)}
-      </p>
-    );
+    return <Chips label={`Values of ${st.values.label}`} lead={`${st.values.label}:`} mono testId="value-suggestions" items={st.values.items.map((v) => ({ label: v, onPick: () => x.complete(v, true) }))} />;
   }
   const comps = st.analyses[st.active]?.completions ?? [];
   if (!comps.length || !q.text.trim()) return null;
-  return (
-    <p class="mx-comps" aria-label="Suggestions" data-testid="completions">
-      {comps.slice(0, 14).map((c) => <button key={c.kind + c.label} type="button" class="mx-chip" title={`${c.kind}${c.detail ? ": " + c.detail : ""}`} data-kind={c.kind} onClick={() => x.complete(c.insert ?? c.label)}>{c.label}</button>)}
-    </p>
-  );
+  return <Chips label="Suggestions" mono testId="completions" items={comps.slice(0, 14).map((c) => ({ key: c.kind + c.label, label: c.label, title: `${c.kind}${c.detail ? ": " + c.detail : ""}`, onPick: () => x.complete(c.insert ?? c.label) }))} />;
 }
 
 function MetricBrowser({ x, st }: { x: Metrics; st: State }) {
@@ -67,31 +59,46 @@ function MetricBrowser({ x, st }: { x: Metrics; st: State }) {
     <details class="mx-browse" data-testid="metric-browser">
       <summary>Metrics ({st.metrics.length})</summary>
       <Input aria-label="Filter metrics" placeholder="Filter metrics" value={q} onInput={(e) => setQ((e.currentTarget as HTMLInputElement).value)} />
-      <p class="mx-comps">{list.map((m) => <button key={m} type="button" class="mx-chip" data-testid={`metric-${tid(m)}`} onClick={() => x.complete(m)}>{m}</button>)}</p>
+      <Chips label="Metric names" mono items={list.map((m) => ({ label: m, testId: `metric-${tid(m)}`, onPick: () => x.complete(m) }))} />
       {st.labels.length > 0 && <p class="nb-hint">Labels: {st.labels.join(", ")}</p>}
     </details>
   );
 }
 
 // ---------- results ----------
+function Starters({ x, st }: { x: Metrics; st: State }) {
+  const items = startersFor(st.metrics);
+  return <Chips label="Starter queries" lead="Try" testId="starters" items={items.map((i) => ({ label: i.label, title: i.text, testId: `starter-${tid(i.label)}`, onPick: () => void x.runStarter(i.text) }))} />;
+}
+
 function Results({ x, st }: { x: Metrics; st: State }) {
-  if (st.status === "running" && !Object.keys(st.results).length) return <div role="status" aria-label="Running query" data-testid="loading"><Skeleton lines={6} /></div>;
-  if (st.status === "error") return <Alert tone="danger" title="The query failed"><span data-testid="error">{st.error}</span></Alert>;
-  if (st.status === "idle") return <EmptyState icon="search" title="Run a query to see a chart" description="Type PromQL above (or pick a metric), choose a time range and press Run (Ctrl+Enter)." />;
+  if (st.status === "running" && !Object.keys(st.results).length) return <ChartPanel title="Chart" loading skeletonHeight={240} testId="loading" />;
+  if (st.status === "error") return <ErrorState title="The query failed" message={st.error} testId="error" onRetry={() => void x.run()} />;
+  if (st.status === "idle") return <EmptyState icon="search" title="Run a query to see a chart" description="Type PromQL above, pick a metric or start with one of these, then run it." actions={<><Starters x={x} st={st} /><span class="mx-run-hint"><KeyHint keys={["Mod", "Enter"]} />&nbsp;to run</span></>} />;
   const series = x.allSeries();
   const warns = st.queries.flatMap((q) => st.results[q.id]?.warnings ?? []);
   const note = (<>{Object.keys(st.errors).length > 0 && st.status === "ok" && <p class="nb-error" role="alert" data-testid="partial-error">{st.error}</p>}{warns.map((w) => <p key={w} class="nb-hint" role="status">{w}</p>)}</>);
-  if (!series.length) return <div>{note}<EmptyState icon="inbox" title="No data" description="The query ran but returned no series in this range. Widen the range, check the metric name or relax a label filter." /></div>;
+  if (!series.length) return <div>{note}<EmptyState icon="inbox" title="No data" description="The query ran but returned no series in this range. Widen the range, check the metric name or relax a label filter." actions={<Button variant="outline" size="sm" onClick={() => x.setRange({ from: "now-24h", to: "now" })}>Try the last 24 hours</Button>} /></div>;
+  const services = servicesOf(series);
+  const links = services.length > 0 && (
+    <span class="mx-links" data-testid="trace-links">Traces for {services.map((v) => <a key={v} class="mx-link" href={tracesLink(v)} data-testid={`traces-link-${tid(v)}`} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); x.openTraces(v); }}>{v}</a>)}</span>
+  );
+  const unit = st.unit || series[0]?.unit;
   if (st.mode === "instant") {
-    return <div data-busy={st.status === "running"}>{note}<div data-testid="instant"><BarChart label="Latest value per series" items={series.map((s) => ({ label: s.name, value: s.points[s.points.length - 1]!.v }))} unit={st.unit || series[0]?.unit} limit={60} testId="instant-bars" /></div></div>;
+    return (
+      <ChartPanel title="Latest value per series" subtitle={<>{series.length} series</>} busy={st.status === "running"} footer={links || undefined}>
+        {note}<div data-testid="instant"><BarChart label="Latest value per series" items={series.map((s) => ({ label: s.name, value: s.points[s.points.length - 1]!.v }))} unit={unit} limit={60} testId="instant-bars" /></div>
+      </ChartPanel>
+    );
   }
   const r = rangeMs(st.range);
   return (
-    <div data-busy={st.status === "running"} data-testid="chart-area">
+    <ChartPanel title="Chart" subtitle={<>{series.length} series{st.step ? ` · step ${st.step}` : ` · step about ${x.autoStepLabel()}`}</>} busy={st.status === "running"} testId="chart-area" footer={links || undefined}
+      actions={st.zoomStack.length > 0 ? <Button variant="outline" size="sm" data-testid="reset-zoom" onClick={() => void x.resetZoom()}>Reset zoom</Button> : undefined}>
       {note}
       <TimeSeries series={series} label={st.queries.length > 1 ? "Metrics, queries " + st.queries.map((q) => q.id).join(" and ") : "Metrics"} kind={st.kind} unit={st.unit || undefined} range={r ?? undefined} height={260}
         onZoom={(z) => void x.zoom(z)} testId="metrics-chart" />
-    </div>
+    </ChartPanel>
   );
 }
 
@@ -106,65 +113,67 @@ export function MetricsApp({ x, navigate, go }: { x: Metrics; navigate: (p: stri
   };
   const save = () => x.save(name, st.savedScope).then(() => setName(""), (e) => x.setNotice(String(e.message ?? e)));
   if (st.loading) return <div class="mx" role="status" aria-label="Loading"><Skeleton lines={4} /></div>;
-  if (st.setupError) return <div class="mx"><Alert tone="danger" title="Metrics could not start">{st.setupError}</Alert></div>;
-  if (!st.datasources.length) return <div class="mx"><h1 class="mx-h">Metrics</h1><EmptyState icon="inbox" title="No Prometheus data source" description="Metrics needs a Prometheus datasource. An administrator can add one under Settings, Data sources." actions={<Button data-testid="no-datasource-link" onClick={() => (go ?? navigate)("/settings/datasources")}>Open Data sources</Button>} /></div>;
+  if (st.setupError) return <div class="mx"><ErrorState title="Metrics could not start" message={st.setupError} onRetry={() => void x.init()} /></div>;
+  if (!st.datasources.length) return <div class="mx"><PageHeader title="Metrics" /><EmptyState icon="inbox" title="No Prometheus data source" description="Metrics needs a Prometheus datasource. An administrator can add one under Settings, Data sources." actions={<Button data-testid="no-datasource-link" onClick={() => (go ?? navigate)("/settings/datasources")}>Open Data sources</Button>} /></div>;
   const hasText = st.queries.some((q) => q.text.trim());
+  const fresh = !hasText || st.queries.length === 1 && st.queries[0]!.text.trim() === "up";
   return (
     <div class="mx" data-testid="metrics">
-      <h1 class="mx-h">Metrics</h1>
-      <div class="mx-bar">
-        <Select label="Data source" data-testid="ds-select" value={st.dsId} onChange={(e) => void x.setDatasource((e.currentTarget as HTMLSelectElement).value)} options={st.datasources.map((d) => ({ value: d.id, label: `${d.name} (${d.type})` }))} />
-        <div class="mx-modes" role="group" aria-label="Query type">
-          {(["range", "instant"] as Mode[]).map((m) => <button key={m} type="button" class="mx-mode" aria-pressed={st.mode === m} data-testid={`mode-${m}`} onClick={() => x.setMode(m)}>{m === "range" ? "Range" : "Instant"}</button>)}
-        </div>
-        <TimeRangePicker value={st.range} onChange={(r) => x.setRange(r)} label={st.mode === "instant" ? "Evaluate at the end of" : "Time range"} />
-        {st.mode === "range" && <Select label="Step" data-testid="step-select" value={st.step} onChange={(e) => x.setStep((e.currentTarget as HTMLSelectElement).value)} options={STEPS.map((s) => ({ value: s, label: s || `Auto (about ${x.autoStepLabel()})` }))} />}
-        <Select label="Unit" data-testid="unit-select" value={st.unit} onChange={(e) => x.setUnit((e.currentTarget as HTMLSelectElement).value)} options={UNITS.map((u) => ({ value: u.id, label: u.label }))} />
-        {st.mode === "range" && <Select label="Chart" data-testid="kind-select" value={st.kind} onChange={(e) => x.setKind((e.currentTarget as HTMLSelectElement).value as Kind)} options={[{ value: "line", label: "Lines" }, { value: "area", label: "Area" }, { value: "bars", label: "Bars" }]} />}
+      <PageHeader title="Metrics" description="Query Prometheus with PromQL, compare queries on one chart and jump to the traces behind a service." />
+      <DataToolbar label="Metrics options" secondary={<>
+        {st.mode === "range" && <ToolbarGroup label="Step" inline><Select aria-label="Step" data-testid="step-select" value={st.step} onChange={(e) => x.setStep((e.currentTarget as HTMLSelectElement).value)} options={STEPS.map((v) => ({ value: v, label: v || `Auto (about ${x.autoStepLabel()})` }))} /></ToolbarGroup>}
+        <ToolbarGroup label="Unit" inline><Select aria-label="Unit" data-testid="unit-select" value={st.unit} onChange={(e) => x.setUnit((e.currentTarget as HTMLSelectElement).value)} options={UNITS.map((u) => ({ value: u.id, label: u.label }))} /></ToolbarGroup>
+        {st.mode === "range" && <ToolbarGroup label="Chart"><Segmented label="Chart type" value={st.kind} onChange={(k) => x.setKind(k as Kind)} options={[{ value: "line", label: "Lines", testId: "kind-line" }, { value: "area", label: "Area", testId: "kind-area" }, { value: "bars", label: "Bars", testId: "kind-bars" }]} /></ToolbarGroup>}
+      </>} actions={<>
+        <span class="mx-run-hint"><KeyHint keys={["Mod", "Enter"]} label="Run the queries" /></span>
         <Button data-testid="run" onClick={() => void x.run()} loading={st.status === "running"}>Run</Button>
-        {st.zoomStack.length > 0 && <Button variant="outline" data-testid="reset-zoom" onClick={() => void x.resetZoom()}>Reset zoom</Button>}
-      </div>
+      </>}>
+        <ToolbarGroup label="Data source"><Select aria-label="Data source" data-testid="ds-select" value={st.dsId} onChange={(e) => void x.setDatasource((e.currentTarget as HTMLSelectElement).value)} options={st.datasources.map((d) => ({ value: d.id, label: `${d.name} (${d.type})` }))} /></ToolbarGroup>
+        <ToolbarGroup label="Query type">
+          <Segmented label="Query type" value={st.mode} onChange={(m) => x.setMode(m as Mode)} options={[{ value: "range", label: "Range", testId: "mode-range" }, { value: "instant", label: "Instant", testId: "mode-instant" }]} />
+        </ToolbarGroup>
+        <ToolbarGroup label={st.mode === "instant" ? "Evaluate at the end of" : "Time range"}><RangePicker value={st.range} validate={rangeError} onChange={(r) => x.setRange(r)} label={st.mode === "instant" ? "Evaluate at the end of" : "Time range"} /></ToolbarGroup>
+      </DataToolbar>
       <div class="mx-queries">
         {st.queries.map((q) => <QueryRow key={q.id} x={x} st={st} id={q.id} text={q.text} canRemove={st.queries.length > 1} />)}
+        {fresh && <Starters x={x} st={st} />}
         <Suggestions x={x} st={st} />
         <div class="mx-qactions">
-          <Button size="sm" variant="outline" data-testid="add-query" disabled={st.queries.length >= 6} onClick={() => x.addQuery()}>Add query</Button>
-          <Button size="sm" variant="ghost" data-testid="copy-promql" disabled={!st.queries.find((q) => q.id === st.active)?.text.trim()} onClick={() => void copy("promql")}>Copy as PromQL</Button>
-          <Button size="sm" variant="ghost" data-testid="share" disabled={!hasText} onClick={() => void copy("link")}>Copy link</Button>
+          <Button size="sm" variant="outline" data-testid="add-query" disabled={st.queries.length >= 6} onClick={() => x.addQuery()}><Icon name="plus" size={14} />Add query</Button>
+          <Button size="sm" variant="ghost" data-testid="copy-promql" disabled={!st.queries.find((q) => q.id === st.active)?.text.trim()} onClick={() => void copy("promql")}><Icon name="copy" size={14} />Copy as PromQL</Button>
+          <Button size="sm" variant="ghost" data-testid="share" disabled={!hasText} onClick={() => void copy("link")}><Icon name="external" size={14} />Copy link</Button>
           {copied && <span class="nb-hint" data-testid="copied">{copied}</span>}
         </div>
-        <MetricBrowser x={x} st={st} />
       </div>
       <div class="mx-status" aria-live="polite">
-        {st.status === "ok" && <p class="nb-hint" data-testid="status"><Badge tone="success">ok</Badge> {x.allSeries().length} series in {Math.max(0, ...Object.values(st.results).map((r) => r.ms))} ms</p>}
+        {st.status === "ok" && <p class="nb-hint" data-testid="status"><Badge tone="success" dot>ok</Badge> {x.allSeries().length} series in {Math.max(0, ...Object.values(st.results).map((r) => r.ms))} ms</p>}
         {st.notice && <p class="nb-hint" data-testid="notice">{st.notice}</p>}
       </div>
-      <div class="mx-grid">
-        <main class="mx-main" aria-label="Results"><Results x={x} st={st} /></main>
-        <aside class="mx-side">
-          <section aria-label="Saved queries" data-testid="saved">
-            <h2 class="mx-h2">Saved queries</h2>
-            <div class="mx-save">
-              <Input aria-label="Name for this query" data-testid="save-name" placeholder="Name" value={name} onInput={(e) => setName((e.currentTarget as HTMLInputElement).value)} />
-              <select class="nb-select" aria-label="Who can see it" value={st.savedScope} onChange={(e) => x.setSavedScope((e.currentTarget as HTMLSelectElement).value as "user" | "tenant")}>
-                <option value="user">Only me</option><option value="tenant">Workspace (admin)</option>
-              </select>
-              <Button size="sm" variant="outline" data-testid="save" disabled={!name.trim() || !hasText} onClick={() => void save()}>Save</Button>
-            </div>
-            {!st.saved.length ? <p class="nb-hint">None yet.</p> : (
-              <ul class="mx-saved">
-                {st.saved.map((q) => (
-                  <li key={q.scope + q.id}>
-                    <button type="button" class="mx-open" data-testid={`saved-${tid(q.name)}`} onClick={() => void x.openSaved(q.id)}>{q.name}{q.scope === "tenant" && <Badge tone="info">shared</Badge>}</button>
-                    <span class="nb-hint" data-testid={`owner-${tid(q.name)}`}>by {q.owner || "unknown"}</span>
-                    <button type="button" class="mx-x" aria-label={`Delete ${q.name}`} onClick={() => void x.deleteSaved(q.id)}>x</button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-        </aside>
-      </div>
+      <Workbench id="metrics.main" sidebarLabel="saved queries" defaultSize={256} sidebar={<>
+        <MetricBrowser x={x} st={st} />
+        <SidePanel title="Saved queries" count={st.saved.length} testId="saved" label="Saved queries">
+          <form class="mx-save" onSubmit={(e) => { e.preventDefault(); if (name.trim() && hasText) void save(); }}>
+            <Input aria-label="Name for this query" data-testid="save-name" placeholder="Name this query" value={name} onInput={(e) => setName((e.currentTarget as HTMLInputElement).value)} />
+            <Button size="sm" variant="outline" type="submit" data-testid="save" disabled={!name.trim() || !hasText}>Save</Button>
+            <select class="nb-select nb-select-sm mx-scope" aria-label="Who can see it" value={st.savedScope} onChange={(e) => x.setSavedScope((e.currentTarget as HTMLSelectElement).value as "user" | "tenant")}>
+              <option value="user">Only me</option><option value="tenant">Workspace (admin)</option>
+            </select>
+          </form>
+          {!st.saved.length ? <p class="nb-hint mx-sidehint">Nothing saved yet. Name the current queries above to keep them, or share them with the workspace.</p> : (
+            <ul class="mx-saved">
+              {st.saved.map((q) => (
+                <li key={q.scope + q.id}>
+                  <button type="button" class="mx-open" data-testid={`saved-${tid(q.name)}`} onClick={() => void x.openSaved(q.id)}><span class="mx-open-name">{q.name}</span>{q.scope === "tenant" && <Badge tone="info">shared</Badge>}</button>
+                  <button type="button" class="mx-del" aria-label={`Delete ${q.name}`} onClick={() => void x.deleteSaved(q.id)}><Icon name="trash" size={14} /></button>
+                  <span class="nb-hint mx-owner" data-testid={`owner-${tid(q.name)}`}>by {q.owner || "unknown"}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </SidePanel>
+      </>}>
+        <Results x={x} st={st} />
+      </Workbench>
     </div>
   );
 }

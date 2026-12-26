@@ -122,18 +122,7 @@ export function traceIdOf(row: Record<string, unknown>): string | undefined {
 export const TRACE_ROUTE = "/traces";
 export const traceLink = (id: string, ds?: string) => `${TRACE_ROUTE}/${encodeURIComponent(id)}${ds ? "?ds=" + encodeURIComponent(ds) : ""}`;
 
-/** Field names that carry a service name in OpenTelemetry-shaped logs and spans. */
-const SERVICE_KEYS = ["service", "service.name", "service_name", "ServiceName", "serviceName"];
-export function serviceOf(row: Record<string, unknown>): string | undefined {
-  for (const k of SERVICE_KEYS) { const v = row[k]; if (typeof v === "string" && /^[\w.\- /:]{1,128}$/.test(v)) return v; }
-  return undefined;
-}
-/** The Metrics page with a request-rate query for one service over the Explorer's time range (a PromQL label value is escaped, never concatenated raw). */
-export function metricsLink(service: string, range: Range): string {
-  const lit = service.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
-  const p = new URLSearchParams({ q: `sum by (service) (rate(http_requests_total{service="${lit}"}[5m]))`, from: range.from, to: range.to });
-  return `/metrics?${p}`;
-}
+export { metricsLink, serviceOf } from "../../../_shared/src/links";
 export interface Starter { label: string; text: string; lang: "ppl" | "sql" }
 /** One-click starter queries for a datasource type, built from the same source name as the example query. */
 export function startersFor(lang: string, example: string): Starter[] {

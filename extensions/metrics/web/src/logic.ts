@@ -132,3 +132,24 @@ export function fromParams(p: URLSearchParams): Partial<Shareable> {
 }
 export const SHARE_PATH = "/metrics";
 export const shareLink = (s: Shareable) => `${SHARE_PATH}?${toParams(s)}`;
+
+// ---------- starters and links ----------
+export interface Starter { label: string; text: string }
+/** One-click starter queries built from the metric names the datasource reports (counters become rates, histograms a p95), or a harmless default. */
+export function startersFor(metrics: string[]): Starter[] {
+  const out: Starter[] = [];
+  const counter = metrics.find((m) => /_total$/.test(m)), bucket = metrics.find((m) => /_bucket$/.test(m)), gauge = metrics.find((m) => !/_(total|bucket|sum|count|created)$/.test(m) && m !== "up");
+  if (counter) out.push({ label: `Rate of ${counter.replace(/_total$/, "")}`, text: `sum by (service) (rate(${counter}[5m]))`.replace("by (service) ", "") });
+  if (counter) out.push({ label: `${counter.replace(/_total$/, "")} by service`, text: `sum by (service) (rate(${counter}[5m]))` });
+  if (bucket) out.push({ label: `p95 of ${bucket.replace(/_bucket$/, "")}`, text: `histogram_quantile(0.95, sum by (le) (rate(${bucket}[5m])))` });
+  if (gauge) out.push({ label: gauge, text: gauge });
+  if (metrics.includes("up") || !out.length) out.push({ label: "Targets up", text: "up" });
+  return out.slice(0, 5);
+}
+export { tracesLink } from "../../../_shared/src/links";
+/** Distinct service names in the labels of the series, in order of appearance. */
+export function servicesOf(list: { labels: Record<string, string> }[], max = 4): string[] {
+  const seen = new Set<string>();
+  for (const s of list) { const v = s.labels.service ?? s.labels.service_name ?? s.labels.job; if (v && /^[\w.\- /:]{1,128}$/.test(v)) seen.add(v); if (seen.size >= max) break; }
+  return [...seen];
+}
