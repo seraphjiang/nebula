@@ -4,3 +4,4 @@ bin/
 *.wasm
 .env
 data/
+.nebula/

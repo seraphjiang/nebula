@@ -19,11 +19,18 @@ func (r Result) OK() bool { return len(r.Failed) == 0 }
 // identical output, its dependents see no change and are skipped too. A failed target leaves its previous
 // recorded state untouched, so the last good build stays valid; its dependents are skipped, while independent
 // targets still run.
-func (g *Graph) Run(st *State, build BuildFunc) (Result, error) {
+func (g *Graph) Run(st *State, build BuildFunc) (Result, error) { return g.RunSubset(st, nil, build) }
+
+// RunSubset is Run restricted to the given targets (nil means all). Targets outside the subset are not even hashed,
+// which keeps a one-file change from re-reading the whole repository. Their recorded state is assumed current.
+func (g *Graph) RunSubset(st *State, only map[string]bool, build BuildFunc) (Result, error) {
 	res := Result{Failed: map[string]error{}, Skipped: map[string]string{}}
 	blocked := map[string]string{}
 	memo := map[string]string{}
 	for _, id := range g.order {
+		if only != nil && !only[id] {
+			continue
+		}
 		t := g.targets[id]
 		var by string
 		for _, d := range t.Deps {

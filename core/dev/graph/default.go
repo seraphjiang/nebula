@@ -22,7 +22,7 @@ func DefaultTargets(root string) ([]Target, []string, error) {
 		{ID: "server", Action: "go-build", Args: []string{"./cmd/nebula"}, Outputs: []string{"bin/nebula"},
 			Inputs: goSrc, Reaction: "restart-server"},
 		// the supervisor is part of the same binary but cannot restart itself: it asks the user to
-		{ID: "supervisor", Action: "go-build", Args: []string{"./cmd/nebula"}, Outputs: []string{"bin/nebula"},
+		{ID: "supervisor", Action: "go-check", Args: []string{"./cmd/nebula"},
 			Inputs: []string{"core/dev/**", "!**/*_test.go"}, Reaction: "restart-supervisor"},
 		{ID: "sdk", Action: "esbuild-package", Outputs: []string{"dist/sdk"},
 			Inputs: []string{"packages/sdk/**", "!packages/sdk/**/*.test.*"}, Reaction: "reload-shell"},

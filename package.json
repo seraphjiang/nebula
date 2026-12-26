@@ -10,7 +10,8 @@
     "test:contract": "node tests/contract/check.mjs",
     "typecheck": "tsc --noEmit -p packages/sdk",
     "test:go": "gofmt -l cmd core api schema | (! grep .) && go vet ./... && go test -race -count=1 ./...",
-    "build": "go build -ldflags \"-s -w\" -o bin/nebula ./cmd/nebula"
+    "build": "go build -ldflags \"-s -w\" -o bin/nebula ./cmd/nebula",
+    "status": "node tests/status.mjs"
   },
   "devDependencies": {
     "ajv": "8.17.1",

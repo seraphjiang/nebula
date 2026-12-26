@@ -50,6 +50,9 @@ type Graph struct {
 // Skipped directories are never walked or hashed.
 var skipDirs = map[string]bool{".git": true, "node_modules": true, "dist": true, "bin": true, ".nebula": true}
 
+// SkipDir reports whether a directory name is never watched, walked or hashed.
+func SkipDir(name string) bool { return skipDirs[name] }
+
 func New(root string, targets []Target, ignore []string) (*Graph, error) {
 	g := &Graph{root: root, targets: map[string]*Target{}, dependents: map[string][]string{}, ignore: ignore}
 	for i := range targets {

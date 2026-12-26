@@ -41,6 +41,11 @@ func main() {
 			fmt.Fprintln(os.Stderr, "nebula:", err)
 			os.Exit(1)
 		}
+	case "dev":
+		if err := runDev(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "nebula dev:", err)
+			os.Exit(1)
+		}
 	case "version", "--version":
 		fmt.Println("nebula", version)
 	default:
@@ -50,7 +55,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: nebula serve [flags] | nebula version")
+	fmt.Fprintln(os.Stderr, "usage: nebula serve [flags] | nebula dev [flags] | nebula version")
 }
 
 func readSecretFile(path string) (string, error) {

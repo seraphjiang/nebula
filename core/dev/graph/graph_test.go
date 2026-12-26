@@ -390,3 +390,23 @@ func TestSkipDirsAreNeverHashed(t *testing.T) {
 		t.Error("node_modules, .git or dist influenced the hash")
 	}
 }
+
+func TestRunSubsetOnlyTouchesTheSubset(t *testing.T) {
+	root, g := scratch(t)
+	st, b := NewState(), &builder{}
+	g.Run(st, b.build)
+	write(t, root, "lib/a.txt", "lib v2")
+	write(t, root, "unrelated/x.txt", "x v2")
+	b.ran = nil
+	// only "other" is in the subset: lib's change must not be noticed (it was not hashed), app untouched
+	res, _ := g.RunSubset(st, map[string]bool{"other": true}, b.build)
+	if !slices.Equal(b.ran, []string{"other"}) || len(res.Fresh) != 0 {
+		t.Errorf("ran %v fresh %v", b.ran, res.Fresh)
+	}
+	b.ran = nil
+	b.outputs = map[string]string{"lib": "lib-changed"} // lib's output really differs, so app must follow
+	g.RunSubset(st, map[string]bool{"lib": true, "app": true}, b.build)
+	if !slices.Equal(b.ran, []string{"lib", "app"}) {
+		t.Errorf("ran %v", b.ran)
+	}
+}

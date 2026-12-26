@@ -39,8 +39,8 @@ Design (verified 2026-12-26): public URL is behind an AWS ALB with OIDC auth (un
 
 ## M1a Dev server
 - [x] M1a.1 Build graph (`core/dev/graph`): targets with globs and `!` exclusions, deps/cycle validation, change classification (direct / affected / ignored / unmatched), content hashing, early cutoff, `Run` with failure isolation; default graph for this repo discovers extensions; test that every file in the repo is claimed by a target or an ignore rule; mutation-tested
-- [ ] M1a.2 `nebula dev` supervisor: watch, classify change, rebuild minimal set, restart or hot-swap
-- [ ] M1a.3 Dev events stream and browser overlay for build errors
+- [x] M1a.2 `nebula dev` supervisor (`core/dev`, `cmd/nebula/dev.go`): polling watcher with debounce, graph-driven minimal rebuild, blue/green server restart behind a proxy (old server keeps serving if the build or the new server fails), reactions (restart / hot-swap / reload / refresh-boot), real `go build` executor, real-process launcher; mutation-tested; frontend and WASM builders are reported as skipped until M2/M5
+- [~] M1a.3 Dev events stream and browser overlay for build errors. Done: `/__dev/events` (SSE, replays current errors to late pages), `/__dev/status`, escaped 'building' error page with auto-retry. Todo: in-page overlay and hot-swap client (needs the shell, M2)
 - [ ] M1a.4 Parity test: same artifact layout as dist
 
 ## M1b Extension store backend
@@ -117,4 +117,5 @@ Design (verified 2026-12-26): public URL is behind an AWS ALB with OIDC auth (un
 - OSD saved-object import vs new dashboard format. Default: new format first, importer later.
 
 ## Heartbeat
+Every heartbeat ends with a status update: `npm run status` counts, what is done, what is next, and what needs the user.
 A recurring heartbeat re-reads this file, runs the tests, continues with the next unfinished task and updates the status here. It is session-scoped and expires after 30 days.
