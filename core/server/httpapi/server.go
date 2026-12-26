@@ -43,6 +43,9 @@ type Config struct {
 	Auth     []Authenticator
 	Logger   *slog.Logger
 	Modules  []Module // feature areas that plug in handlers, routes and authenticators
+	// ResourceMetadataURL, when set, is advertised in the WWW-Authenticate header of 401 responses so OAuth clients
+	// (MCP) can discover the authorization server (RFC 9728).
+	ResourceMetadataURL string
 	// AllowUnhandled is for tests that start a bare server without every module: spec operations with no handler
 	// answer 501 instead of failing startup. The real binary never sets it.
 	AllowUnhandled bool
@@ -251,7 +254,11 @@ func (s *Server) writeErr(w http.ResponseWriter, r *http.Request, err error) {
 	c := *e
 	c.RequestID = requestID(r.Context())
 	if c.Status == http.StatusUnauthorized {
-		w.Header().Set("WWW-Authenticate", `Bearer realm="nebula"`)
+		h := `Bearer realm="nebula"`
+		if s.cfg.ResourceMetadataURL != "" {
+			h += `, resource_metadata="` + s.cfg.ResourceMetadataURL + `"`
+		}
+		w.Header().Set("WWW-Authenticate", h)
 	}
 	s.writeJSON(w, c.Status, c)
 }

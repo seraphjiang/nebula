@@ -62,7 +62,7 @@ func TestHostedModeThroughTheRealBinary(t *testing.T) {
 	var stdout, stderr lockedBuf
 	srv := exec.Command(bin, "serve", "--addr", addr, "--home", dir, "--db", filepath.Join(dir, "nebula.db"), "--base-path", base,
 		"--proxy-secret-file", secretFile, "--proxy-tenant", "demo", "--admins", "boss@example.com",
-		"--auth", "--auth-tenant", "local", "--auth-insecure-cookies")
+		"--auth", "--auth-tenant", "local", "--auth-insecure-cookies", "--oauth", "--oauth-issuer", "http://"+addr+base)
 	srv.Stdout, srv.Stderr = &stdout, &stderr
 	if err := srv.Start(); err != nil {
 		t.Fatal(err)
@@ -143,6 +143,23 @@ func TestHostedModeThroughTheRealBinary(t *testing.T) {
 			h[extra[i]] = extra[i+1]
 		}
 		return h
+	}
+
+	// OAuth for MCP clients: metadata is public and 401s point at it
+	if r := do("GET", "/.well-known/oauth-authorization-server", nil, nil); r.status != 200 || r.body["issuer"] != "http://"+addr+base {
+		t.Errorf("oauth metadata: %d %s", r.status, r.raw)
+	}
+	if res, err := http.Get("http://" + addr + base + "/v1/auth/me"); err != nil || res.StatusCode != 401 ||
+		!strings.Contains(res.Header.Get("WWW-Authenticate"), `resource_metadata="http://`+addr+base+`/.well-known/oauth-protected-resource"`) {
+		t.Errorf("401 does not advertise the resource metadata: %v %v", res, err)
+	}
+	// a proxied plain user can mint an API token and it keeps working (roles cap it, the baseline role is stored)
+	if r := do("POST", "/v1/tokens", map[string]any{"scopes": []string{"read"}, "label": "t"}, proxied("pat@example.com")); r.status != 201 && r.status != 200 {
+		t.Fatalf("proxied user token: %d %s", r.status, r.raw)
+	} else if tok, _ := r.body["token"].(string); tok == "" {
+		t.Fatalf("no token: %s", r.raw)
+	} else if m := do("GET", "/v1/auth/me", nil, map[string]string{"Authorization": "Bearer " + tok}); m.status != 200 || m.body["tenant"] != "demo" {
+		t.Errorf("token of a proxied user: %d %s", m.status, m.raw)
 	}
 
 	// proxy: admin allowlist, plain user, forged and missing secrets

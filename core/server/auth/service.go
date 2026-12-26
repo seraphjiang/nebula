@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"nebula.dev/nebula/core/server/apierr"
+	"nebula.dev/nebula/core/server/httpapi"
 	"nebula.dev/nebula/core/server/store"
 	"nebula.dev/nebula/core/server/tenant"
 )
@@ -44,6 +45,7 @@ type Config struct {
 	IPLimit         int           // login attempts per IP per minute (default 30)
 	HashParams      *hashParams   // tests only
 	OIDC            *OIDCConfig
+	OAuth           *OAuthConfig // OAuth 2.1 authorization server for MCP clients; nil disables it
 	Log             *slog.Logger
 	Out             io.Writer // where the one-time setup token is printed (default os.Stdout)
 	Now             func() time.Time
@@ -58,6 +60,9 @@ type Service struct {
 	hp   hashParams
 	sem  chan struct{} // bounds concurrent argon2 work (memory)
 	oidc *oidcClient
+
+	extraAuth  []httpapi.Authenticator // other authenticators (trusted proxy) that may identify the user at the consent screen
+	oauthForms map[string]oauthForm
 
 	mu         sync.Mutex
 	setupHash  string // sha256 of the one-time setup token; empty when consumed or not needed
@@ -101,7 +106,7 @@ func New(cfg Config) (*Service, error) {
 		cfg.Now = time.Now
 	}
 	s := &Service{cfg: cfg, db: cfg.DB, log: cfg.Log, now: cfg.Now, hp: defaultHash, sem: make(chan struct{}, 4),
-		ipHits: map[string][]time.Time{}, touched: map[string]time.Time{}}
+		ipHits: map[string][]time.Time{}, touched: map[string]time.Time{}, oauthForms: map[string]oauthForm{}}
 	if cfg.HashParams != nil {
 		s.hp = *cfg.HashParams
 	}
@@ -111,6 +116,11 @@ func New(cfg Config) (*Service, error) {
 			return nil, err
 		}
 		s.oidc = c
+	}
+	if cfg.OAuth != nil {
+		if err := cfg.OAuth.check(); err != nil {
+			return nil, err
+		}
 	}
 	if err := s.maybeIssueSetupToken(); err != nil {
 		return nil, err
@@ -195,6 +205,8 @@ type Role struct {
 var builtinRoles = map[string]Role{
 	"admin":  {Name: "admin", Scopes: []string{"admin"}, Datasources: []string{"*"}, Builtin: true},
 	"editor": {Name: "editor", Scopes: []string{"read", "write", "query", "agent"}, Datasources: []string{"*"}, Builtin: true},
+	// member is what a user vouched for by the trusted proxy starts with: the same access proxied users have always had.
+	"member": {Name: "member", Scopes: []string{"read", "query", "agent"}, Datasources: []string{"*"}, Builtin: true},
 	"viewer": {Name: "viewer", Scopes: []string{"read", "query"}, Datasources: []string{"*"}, Builtin: true},
 }
 

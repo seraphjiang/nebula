@@ -83,9 +83,9 @@ func (s *Service) proxyUser(ctx context.Context, tid string, id httpapi.ProxyIde
 		if exists, _ := s.userByName(ctx, tid, name); exists != nil {
 			name = name + "#" + newID("")[:6] // never merge with an existing account of the same name
 		}
-		var roles []string
+		roles := []string{"member"} // keeps API tokens of plain proxied users within their caps
 		if id.Admin {
-			roles = []string{"admin"}
+			roles = append(roles, "admin")
 		}
 		nu := &User{ID: newID("u_"), Username: name, Roles: roles, Groups: groups, External: true, tenantID: tid}
 		if _, err := s.db.ExecContext(ctx, `INSERT INTO users(tenant_id,id,username,pw_hash,roles,groups,ext_issuer,ext_sub,created_at) VALUES(?,?,?,?,?,?,?,?,?)`,

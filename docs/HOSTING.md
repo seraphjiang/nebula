@@ -64,11 +64,21 @@ How a request is authenticated, in order: the proxy authenticator (needs `X-Nebu
 
 What a proxied identity becomes:
 - A stored user in tenant `auth.proxy_tenant`, created on first sight and keyed by the identity (the signed token subject when `auth.alb_signer` is set, otherwise `X-Forwarded-User`). Admins see it under `GET /v1/auth/users` and can assign roles or disable it. A disabled user is refused even though the proxy vouches for them. API tokens it creates are capped by its roles.
-- Roles are the union of the baseline (read, query, agent), the stored roles, and roles mapped from groups. Group names come from the optional `X-Forwarded-Groups` header (comma separated) that the proxy sets after dropping any client supplied copy; map them with `PUT /v1/auth/group-mappings`. A role that came from a group disappears with the next request that no longer carries the group.
+- Roles are the union of the baseline (read, query, agent; new proxied users also get the stored built-in role `member` with the same scopes, so their API tokens stay within their caps), the stored roles, and roles mapped from groups. Group names come from the optional `X-Forwarded-Groups` header (comma separated) that the proxy sets after dropping any client supplied copy; map them with `PUT /v1/auth/group-mappings`. A role that came from a group disappears with the next request that no longer carries the group.
 - `auth.admins` is the source of truth for the admin role of proxied users: being listed grants it on the next request, being removed revokes it. Roles you assigned by hand other than admin are kept.
 - A proxied identity never merges with a local account that has the same name; the stored name is disambiguated.
 
 Local login and cookie sessions work behind the base path: the session cookie is scoped to `<proxy-prefix>/`, writes need the CSRF header and a same-origin `Origin`. Behind TLS terminated at the load balancer keep cookies `Secure` (the default); only set `identity.insecure_cookies` for plain http on loopback. Add the public origin to `identity.trusted_origins` if the browser's `Origin` differs from the `Host` Nebula sees. The first local admin is created with the one time token printed at start (`POST <proxy-prefix>/auth/setup`); do that before exposing the route, or keep the local login route closed at the proxy and use proxied admins only.
+
+### OAuth for MCP clients
+
+With `oauth.enabled: true` and `oauth.issuer: https://<public-host>/<proxy-prefix>` (the public base URL, never derived from a request), Nebula is an OAuth 2.1 authorization server for MCP clients, following the MCP authorization specification:
+
+- `GET <proxy-prefix>/.well-known/oauth-authorization-server` and `/.well-known/oauth-protected-resource` publish the metadata; 401 responses carry `resource_metadata="..."` so a client can discover it. The path-suffixed forms (RFC 8414) work too. If the proxy only forwards `<proxy-prefix>/*`, also forward the root `/.well-known/oauth-*` paths or rely on clients that try the prefixed forms.
+- `POST /oauth/register` is open dynamic client registration for public clients (no client secrets). Redirect URIs must be https, loopback http (any port) or a private-use scheme listed in `oauth.allowed_schemes`; fragments, credentials, wildcards and `javascript:`/`data:`/`file:` are refused. Registration is rate limited and capped by `oauth.max_clients`.
+- `GET /oauth/authorize` needs PKCE with `S256` (plain and missing challenges are refused), shows a small HTML consent page that works without the web shell (sign in with a local account or SSO first, or with the proxy identity), and redirects with a one-minute single-use code plus `iss`. A redirect URI that does not match a registered one is never redirected to.
+- `POST /oauth/token` redeems the code with the PKCE verifier for an ordinary scoped Nebula token (`oauth.token_ttl`, default 1h, hot reloadable). It never exceeds the user's own scopes, appears in `GET /v1/tokens` and can be revoked there. Redeeming a code twice revokes the token issued from it. There are no refresh tokens: the client repeats the authorization after expiry.
+- Tokens, codes and consent forms are tied to the tenant and user that approved; a form shown to one user cannot be completed by another session.
 
 `nebula config init --out <config-dir>/nebula.yaml` writes a commented starter file for every setting with placeholders only; `nebula serve --print-config-template` prints the same text.
 

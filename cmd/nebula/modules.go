@@ -46,6 +46,8 @@ func RegisterServeModule(m ServeModule) { serveModules = append(serveModules, m)
 type serveHooks struct {
 	auth    []func([]httpapi.Authenticator) []httpapi.Authenticator
 	handler []func(http.Handler) http.Handler
+	// resourceMetadata is the OAuth protected resource metadata URL advertised on 401 responses ("" when OAuth is off).
+	resourceMetadata string
 }
 
 var hooks serveHooks

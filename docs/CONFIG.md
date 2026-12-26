@@ -63,6 +63,11 @@ log:
 | `identity.tenant_domains` | map | `(empty)` | `NEBULA_AUTH_TENANT_DOMAINS` | `--auth-tenant-domain` |  | host=tenant pairs: which tenant a login page on that host signs into. |
 | `identity.trusted_origins` | list | `(empty)` | `NEBULA_AUTH_TRUSTED_ORIGINS` | `--auth-trusted-origins` |  | Extra Origins allowed on cookie-authenticated writes, as scheme://host. |
 | `log.level` | string | `info` | `NEBULA_LOG_LEVEL` | `--log-level` | hot | Log verbosity. Changes apply on reload. One of: debug, info, warn, error. |
+| `oauth.allowed_schemes` | list | `(empty)` | `NEBULA_OAUTH_ALLOWED_SCHEMES` |  |  | Private-use URI schemes native MCP clients may use as redirect URIs (besides https and loopback http); empty allows none. |
+| `oauth.enabled` | bool | `false` |  | `--oauth` |  | Serve the OAuth 2.1 authorization server for MCP clients (authorization code with PKCE, dynamic client registration). Needs identity.enabled and oauth.issuer. |
+| `oauth.issuer` | string | `(empty)` | `NEBULA_OAUTH_ISSUER` | `--oauth-issuer` |  | Public base URL of this deployment including the base path, for example https://<public-host>/<proxy-prefix>. Advertised in the OAuth metadata; never taken from the request. |
+| `oauth.max_clients` | int | `1000` |  |  | hot | Cap on dynamically registered OAuth clients (registration is open to anyone who can reach the server). |
+| `oauth.token_ttl` | duration | `1h0m0s` |  | `--oauth-token-ttl` | hot | Lifetime of access tokens issued through OAuth. |
 | `oidc.client_id` | string | `(empty)` | `NEBULA_OIDC_CLIENT_ID` | `--oidc-client-id` |  | OIDC client id. |
 | `oidc.client_secret_file` | string | `(empty)` | `NEBULA_OIDC_CLIENT_SECRET_FILE` | `--oidc-client-secret-file` |  | File (mode 0600) holding the OIDC client secret; omit for a public client. |
 | `oidc.default_role` | string | `viewer` | `NEBULA_OIDC_DEFAULT_ROLE` | `--oidc-default-role` |  | Role for new OIDC users ("-" for none: only group mappings grant access). |

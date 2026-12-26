@@ -57,6 +57,10 @@ var templatePlaceholders = map[string]any{
 	"oidc.default_role":         "viewer",
 	"log.level":                 "info",
 	"server.addr":               "127.0.0.1:8210",
+	"oauth.issuer":              "https://<public-host>/<proxy-prefix>",
+	"oauth.token_ttl":           "1h",
+	"oauth.max_clients":         1000,
+	"oauth.allowed_schemes":     []string{"<app-scheme>"},
 	"flags.enabled":             true,
 }
 

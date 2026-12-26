@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"nebula.dev/nebula/core/server/auth"
 	"nebula.dev/nebula/core/server/config"
@@ -25,6 +26,16 @@ func init() {
 			Description: "Drop the Secure cookie flag (plain http on loopback only; implied by server.dev)."},
 		config.Key{Name: "identity.trusted_origins", Type: config.List, Flag: "auth-trusted-origins", Env: "NEBULA_AUTH_TRUSTED_ORIGINS",
 			Description: "Extra Origins allowed on cookie-authenticated writes, as scheme://host."},
+		config.Key{Name: "oauth.enabled", Type: config.Bool, Flag: "oauth",
+			Description: "Serve the OAuth 2.1 authorization server for MCP clients (authorization code with PKCE, dynamic client registration). Needs identity.enabled and oauth.issuer."},
+		config.Key{Name: "oauth.issuer", Type: config.String, Flag: "oauth-issuer", Env: "NEBULA_OAUTH_ISSUER",
+			Description: "Public base URL of this deployment including the base path, for example https://<public-host>/<proxy-prefix>. Advertised in the OAuth metadata; never taken from the request."},
+		config.Key{Name: "oauth.token_ttl", Type: config.Duration, Flag: "oauth-token-ttl", Default: time.Hour, Hot: true, Min: ptr(int64(60)), Max: ptr(int64(7 * 24 * 3600)),
+			Description: "Lifetime of access tokens issued through OAuth."},
+		config.Key{Name: "oauth.max_clients", Type: config.Int, Default: 1000, Hot: true, Min: ptr(int64(1)), Max: ptr(int64(1000000)),
+			Description: "Cap on dynamically registered OAuth clients (registration is open to anyone who can reach the server)."},
+		config.Key{Name: "oauth.allowed_schemes", Type: config.List, Env: "NEBULA_OAUTH_ALLOWED_SCHEMES",
+			Description: "Private-use URI schemes native MCP clients may use as redirect URIs (besides https and loopback http); empty allows none."},
 		config.Key{Name: "oidc.issuer", Type: config.String, Flag: "oidc-issuer", Env: "NEBULA_OIDC_ISSUER",
 			Description: "OIDC issuer URL; enables OIDC login (needs identity.enabled)."},
 		config.Key{Name: "oidc.client_id", Type: config.String, Flag: "oidc-client-id", Env: "NEBULA_OIDC_CLIENT_ID",
@@ -76,15 +87,21 @@ func init() {
 				}
 				cfg.OIDC = oc
 			}
+			if c.Bool("oauth.enabled") {
+				cfg.OAuth = &auth.OAuthConfig{Issuer: c.String("oauth.issuer"), MaxClients: int(c.Int("oauth.max_clients")),
+					AllowedSchemes: c.List("oauth.allowed_schemes"), TokenTTL: func() time.Duration { return c.Duration("oauth.token_ttl") }}
+			}
 			svc, err := auth.New(cfg)
 			if err != nil {
 				db.Close()
 				return httpapi.Module{}, nil, err
 			}
 			if env.ProxyAuth != nil {
+				svc.AddAuthenticator(env.ProxyAuth)    // proxied users can approve OAuth consents too
 				env.ProxyAuth.WithMapper(svc.MapProxy) // proxied identities become stored users with roles
 				env.Log.Info("auth: trusted-proxy identities are mapped to identity module users")
 			}
+			hooks.resourceMetadata = svc.ResourceMetadataURL()
 			return svc.Module(), db, nil
 		}
 	}})

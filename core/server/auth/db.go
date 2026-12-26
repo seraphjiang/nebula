@@ -70,4 +70,25 @@ CREATE TABLE oidc_flows (
   return_to TEXT NOT NULL,
   expires_at INTEGER NOT NULL
 );
+`, `
+CREATE TABLE oauth_clients (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  redirect_uris TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE oauth_codes (
+  hash TEXT PRIMARY KEY,
+  client_id TEXT NOT NULL,
+  tenant_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  redirect_uri TEXT NOT NULL,
+  challenge TEXT NOT NULL,
+  scopes TEXT NOT NULL,
+  datasources TEXT NOT NULL,
+  resource TEXT NOT NULL DEFAULT '',
+  expires_at INTEGER NOT NULL,
+  used INTEGER NOT NULL DEFAULT 0,
+  token_id TEXT NOT NULL DEFAULT ''
+);
 `}

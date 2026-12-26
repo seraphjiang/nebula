@@ -162,6 +162,7 @@ func (s *Service) routes(mux *http.ServeMux, base string) {
 		mux.HandleFunc("GET /auth/oidc/login", s.hOIDCLogin)
 		mux.HandleFunc("GET /auth/oidc/callback", s.hOIDCCallback)
 	}
+	s.oauthRoutes(mux)
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
