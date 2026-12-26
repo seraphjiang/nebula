@@ -1,0 +1,55 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { canToggle, describePermission, isAdmin, myExtensions, needsAction, permDiff, signedBadge, stateBadge, storeCategories } from "../../shell/views/logic";
+import type { Ext } from "../../shell/views/types";
+
+const ext = (o: Partial<Ext>): Ext => ({ id: "a.b", version: "1.0.0", state: "approved", policy: "opt-in", ...o });
+
+test("isAdmin reads scopes first and roles second, never trusts a missing principal", () => {
+  assert.equal(isAdmin({ roles: [], scopes: ["admin"] }), true);
+  assert.equal(isAdmin({ roles: ["admin"], scopes: [] }), true);
+  assert.equal(isAdmin({ roles: ["viewer"], scopes: ["read", "query"] }), false);
+  assert.equal(isAdmin(null), false);
+  assert.equal(isAdmin(undefined), false);
+});
+
+test("permDiff splits added, kept and removed permissions", () => {
+  assert.deepEqual(permDiff(["kv", "old"], ["kv", "datasource:logs"]), { added: ["datasource:logs"], kept: ["kv"], removed: ["old"] });
+  assert.deepEqual(permDiff(undefined, ["kv"]), { added: ["kv"], kept: [], removed: [] });
+});
+
+test("describePermission explains known permissions and flags unknown ones", () => {
+  assert.match(describePermission("datasource:logs"), /"logs"/);
+  assert.match(describePermission("kv"), /key\/value/);
+  assert.equal(describePermission("weird"), "Unknown permission");
+});
+
+test("stateBadge: revoked beats everything, blocked is awaiting approval, pending permissions need review", () => {
+  assert.equal(stateBadge(ext({ state: "revoked", policy: "default-on" })).text, "Revoked");
+  assert.equal(stateBadge(ext({ state: "installed", policy: "blocked" })).text, "Awaiting approval");
+  assert.equal(stateBadge(ext({ pendingPermissions: ["kv"] })).text, "Needs permission review");
+  assert.equal(stateBadge(ext({ state: "enabled" })).tone, "success");
+  assert.equal(stateBadge(ext({})).text, "Approved");
+});
+
+test("needsAction orders revoked, update, approve", () => {
+  const v = { id: "a.b", active: null, pending: { version: "2", status: "pending", permissions: [], newPermissions: [], signed: true, revoked: false }, previous: null, rollbackAvailable: false } as const;
+  assert.equal(needsAction(ext({ state: "revoked" }), v), "revoked");
+  assert.equal(needsAction(ext({}), v), "update");
+  assert.equal(needsAction(ext({ policy: "blocked", state: "installed" }), null), "approve");
+  assert.equal(needsAction(ext({ pendingPermissions: ["x"] }), null), "approve");
+  assert.equal(needsAction(ext({}), null), null);
+});
+
+test("signed badge and categories", () => {
+  assert.equal(signedBadge(true).text, "Signed");
+  assert.equal(signedBadge(undefined).text, "Unsigned");
+  assert.deepEqual(storeCategories([{ id: "a", latestVersion: "1", publisher: "p", categories: ["z", "a"] }, { id: "b", latestVersion: "1", publisher: "p", categories: ["a"] }]), ["a", "z"]);
+});
+
+test("myExtensions lists approved ones only, sorted; required cannot be toggled", () => {
+  const l = myExtensions([ext({ id: "z", name: "Zed" }), ext({ id: "b", policy: "blocked" }), ext({ id: "r", state: "revoked" }), ext({ id: "a", name: "Alpha", policy: "required" })]);
+  assert.deepEqual(l.map((e) => e.id), ["a", "z"]);
+  assert.equal(canToggle(l[0]!), false);
+  assert.equal(canToggle(l[1]!), true);
+});

@@ -56,6 +56,11 @@ jobs:
       - name: Build shell and sample extension
         if: ${{ !cancelled() }}
         run: node scripts/ci/run-check.mjs build reports/check-build.xml -- bash -c "npm run build:shell && npm run build:ext"
+      - name: Shell view tests and bundle size budget
+        if: ${{ !cancelled() }}
+        env:
+          NEBULA_JUNIT_FILE: ${{ github.workspace }}/reports/views.xml
+        run: npm run test:views
       - name: Go format and vet
         if: ${{ !cancelled() }}
         run: node scripts/ci/run-check.mjs go-lint reports/check-go-lint.xml -- bash -c 'out=$(gofmt -l cmd core api schema); if [ -n "$out" ]; then echo "gofmt needed:"; echo "$out"; exit 1; fi; go vet ./...'
@@ -69,10 +74,10 @@ jobs:
       - name: Browser end-to-end (headless Chromium, real binary)
         if: ${{ !cancelled() }}
         run: >
-          node --test
+          node --test --test-concurrency=1
           --test-reporter=spec --test-reporter-destination=stdout
           --test-reporter=junit --test-reporter-destination=reports/e2e.xml
-          tests/e2e/shell.test.mjs
+          tests/e2e/shell.test.mjs tests/e2e/views.test.mjs
 
       - name: Summarize
         if: ${{ !cancelled() }}

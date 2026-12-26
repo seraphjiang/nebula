@@ -1,0 +1,61 @@
+// Pure view logic: no DOM, no network. Unit tested in tests/views.
+import type { Ext, ExtVersions, Me, StoreEntry } from "./types";
+
+/** Role-aware gating. The server enforces; this only decides what to show. */
+export const isAdmin = (me: Pick<Me, "roles" | "scopes"> | null | undefined): boolean =>
+  !!me && (me.scopes?.includes("admin") || me.roles?.includes("admin") || false);
+
+export interface Diff { added: string[]; kept: string[]; removed: string[] }
+/** Compare the permissions already granted with those an extension (or a new version) asks for. */
+export function permDiff(granted: readonly string[] = [], requested: readonly string[] = []): Diff {
+  const g = new Set(granted), r = new Set(requested);
+  return { added: [...r].filter((p) => !g.has(p)).sort(), kept: [...r].filter((p) => g.has(p)).sort(), removed: [...g].filter((p) => !r.has(p)).sort() };
+}
+
+const PERM_TEXT: [RegExp, (m: RegExpExecArray) => string][] = [
+  [/^kv$/, () => "Keep its own small key/value data"],
+  [/^datasource:(.+)$/, (m) => `Query the data source "${m[1]}"`],
+  [/^http:(.+)$/, (m) => `Call ${m[1]} over the network`],
+  [/^events:(.+)$/, (m) => `Listen to the "${m[1]}" event`],
+  [/^secret:(.+)$/, (m) => `Use the stored secret "${m[1]}"`],
+  [/^agent:invoke$/, () => "Ask the AI assistant to act"],
+  [/^mcp:(.+)$/, (m) => `Use the MCP server "${m[1]}"`],
+];
+export function describePermission(p: string): string {
+  for (const [re, f] of PERM_TEXT) { const m = re.exec(p); if (m) return f(m); }
+  return "Unknown permission";
+}
+
+export type Tone = "neutral" | "primary" | "success" | "warning" | "danger";
+export function stateBadge(e: Pick<Ext, "state" | "policy" | "pendingPermissions">): { text: string; tone: Tone } {
+  if (e.state === "revoked") return { text: "Revoked", tone: "danger" };
+  if (e.policy === "blocked") return { text: "Awaiting approval", tone: "warning" };
+  if ((e.pendingPermissions?.length ?? 0) > 0) return { text: "Needs permission review", tone: "warning" };
+  if (e.state === "enabled") return { text: "Active", tone: "success" };
+  return { text: "Approved", tone: "primary" };
+}
+export const signedBadge = (verified: boolean | undefined): { text: string; tone: Tone } =>
+  verified ? { text: "Signed", tone: "success" } : { text: "Unsigned", tone: "warning" };
+
+/** What the admin still has to do for this extension. */
+export function needsAction(e: Ext, v?: ExtVersions | null): "update" | "approve" | "revoked" | null {
+  if (e.state === "revoked") return "revoked";
+  if (v?.pending) return "update";
+  if (e.policy === "blocked" || (e.pendingPermissions?.length ?? 0) > 0) return "approve";
+  return null;
+}
+
+export function storeCategories(items: readonly StoreEntry[]): string[] {
+  return [...new Set(items.flatMap((i) => i.categories ?? []))].sort((a, b) => a.localeCompare(b));
+}
+
+/** The user-facing list: approved extensions only, newest decisions first by name. */
+export const myExtensions = (all: readonly Ext[]): Ext[] =>
+  all.filter((e) => e.policy !== "blocked" && e.state !== "revoked").sort((a, b) => (a.name ?? a.id).localeCompare(b.name ?? b.id));
+export const isEnabled = (e: Pick<Ext, "state">) => e.state === "enabled";
+export const canToggle = (e: Pick<Ext, "policy">) => e.policy !== "required";
+
+export function formatTime(iso: string): string {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? iso : d.toISOString().replace("T", " ").slice(0, 19) + "Z";
+}

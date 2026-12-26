@@ -1,0 +1,20 @@
+// Wire shapes used by the views (a subset of api/openapi.yaml).
+export type Policy = "blocked" | "opt-in" | "default-on" | "required";
+export const POLICIES: Policy[] = ["blocked", "opt-in", "default-on", "required"];
+export interface Ext {
+  id: string; name?: string; version: string; state: "installed" | "approved" | "enabled" | "disabled" | "revoked"; policy: Policy;
+  publisher?: string; verified?: boolean; grantedPermissions?: string[]; requestedPermissions?: string[]; pendingPermissions?: string[];
+  manifest?: { description?: string };
+}
+export interface StoreEntry {
+  id: string; name?: string; description?: string; latestVersion: string; publisher: string; verified?: boolean;
+  categories?: string[]; requestedPermissions?: string[]; installed?: boolean;
+}
+export interface VersionInfo { version: string; status: "active" | "pending" | "previous"; permissions: string[]; newPermissions: string[]; signed: boolean; signer?: string; revoked: boolean; registry?: string }
+export interface ExtVersions { id: string; active: VersionInfo | null; pending: VersionInfo | null; previous: VersionInfo | null; rollbackAvailable: boolean }
+export interface Revocation { registry: string; id: string; version: string; reason?: string; seenAt?: string }
+export interface TrustedKey { keyId: string; publicKey: string; label?: string; addedBy?: string; addedAt?: string }
+export interface StorePolicy { allowUnsigned: boolean; trustedKeys: TrustedKey[] }
+export interface AuditEvent { seq: number; time: string; actor: string; action: string; target: string; outcome: "ok" | "denied" | "failed"; detail: Record<string, unknown> }
+export interface Me { id: string; name?: string; tenant?: string; roles: string[]; scopes: string[] }
+export interface Page<T> { items: T[]; nextCursor?: string | null }

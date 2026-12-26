@@ -1,5 +1,6 @@
 // The Nebula shell: nav, router and Shadow DOM sandbox for extension routes.
 import { createHostContext, matchRoute, newBus, newRegistry, type HostContext } from "../packages/sdk/src/host";
+import { installViews } from "./views/install";
 import type { Disposable, ExtensionModule, MountProps, ThemeApi } from "@nebula/sdk";
 
 interface BootExt {
@@ -169,6 +170,7 @@ async function loadExtensions() {
     }
   }));
 }
+await installViews({ registry, nav, base, headers: G.headers, user: boot.user, notify });
 await loadExtensions();
 renderNav();
 await route();
