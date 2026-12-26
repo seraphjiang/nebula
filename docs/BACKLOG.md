@@ -233,3 +233,24 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 - [ ] X16.4 Storage backends for installed packages: local versioned dir (sandbox, every version kept, rollback) and S3 backend (config), content-addressed, integrity checked on load
 - [ ] X16.5 Settings UI: upload package, add registry (local/S3), see versions and source of each extension; CLI `nebula ext install --file/--registry`; provisioning supports sources
 - [ ] X16.6 Tests: malicious packages (path traversal, huge, bad manifest, wrong signature), S3 via a local fake (and the dev stack if MinIO is added), version/rollback e2e
+
+## X17 Core extensions distributed separately (user request 2026-12-26)
+- [ ] X17.1 Build: `npm run dist:extensions` produces signed, versioned packages and a registry index for every in-repo extension; the Go binary and Docker image embed only the shell and platform, not extension bundles (size report shows the binary shrink)
+- [ ] X17.2 Bootstrap: config `extensions.bootstrap` (list of required extension ids/ranges, source registry); after the server is listening it installs missing ones and keeps them updated (background, retry, backoff, dependency order, per-tenant policy default), `/healthz` and `/v1/boot` expose `extensions.pending`, the shell shows a clear "installing required extensions" state
+- [ ] X17.3 Update channel: periodic check, staged update with approval policy (auto for platform-trusted channel, manual otherwise), rollback on failed activation, pinned versions for operators
+- [ ] X17.4 Offline/air-gapped path: bootstrap from a local directory or bundle file; Docker image variant that ships the packages as a separate layer/volume
+- [ ] X17.5 Release pipeline: CI publishes the extension packages and index (GitHub release or Pages/S3), signatures verified by the server's trust roots; tests for tampering and downgrade
+
+## X18 Example data extension (user request 2026-12-26)
+- [ ] X18.1 `extensions/sample-data` (nebula.sample-data): install/refresh/remove OpenTelemetry example data (logs, traces, metrics; the demo system from cmd/nebula-devdata as a reusable generator) into a selected datasource (OpenSearch, ClickHouse, Prometheus remote write), prefixed indices/tables, idempotent, tracked so removal deletes exactly what it created, admin only with explicit confirmation, write credentials by secretRef, SSRF-safe, audit
+- [ ] X18.2 Writes go through a sink interface (shared with migration sinks, M9), not ad-hoc code; datasets selectable (logs, traces, metrics, all), size presets, time window relative to now with refresh
+- [ ] X18.3 UI: Settings tab or extension page (pick datasource, preview what will be created, install, status, remove), commands/page context, scripted-model test; docs/SAMPLE-DATA.md
+
+## X19 Datasource management as an extension (user question 2026-12-26)
+- [ ] X19.1 Move the datasource management UI (shell/views/datasources.tsx, schemaform.ts, prefill.ts, the datasource.* commands) out of the shell into `extensions/datasources` (nebula.datasources): a required "core extension" (distributed separately per X17, listed in `extensions.bootstrap`), contributes its page under Settings, keeps the server API (`/v1/datasources`, types, query) in core; secret handling rules (write-only fields, no secrets in command input, endpoint confirmation) unchanged; old `/admin/datasources` route redirects
+- [ ] X19.2 Same review for the other built-in screens: what must stay in the shell (sign-in, nav, extension manager/Settings frame, command registry, agent panel) versus what becomes an extension (datasources, home/overview widgets); record the line in docs/DESIGN.md
+
+## X20 Vanilla core and extension testability (user request 2026-12-26)
+- [ ] X20.1 Named "vanilla" suite: server with NO extensions installed (and with the bootstrap list empty): boot, sign-in, empty nav state, Settings/extension manager, install of a first extension, API/OpenAPI conformance, a11y, size budgets; runs in CI as its own job; a test fails if core code needs a specific extension to boot
+- [ ] X20.2 Extension test kit (`@nebula/testkit`, `nebula ext test`): start a server with the extension under test (from a dir or package), install/approve via API, log in per role, page helpers that pierce closed roots in test mode, scripted-model helper (commands only), conformance checks (manifest schema, permissions, isolation/CSS leak, a11y, size budget, no secrets in commands, uninstall cleanup); used by every in-repo extension and documented for third parties
+- [ ] X20.3 Test inventory in docs/TESTING.md and the status script: counts per layer (Go, node unit/contract, e2e, Playwright incl. skipped/gated, live dev-stack), and which suites need the dev stack

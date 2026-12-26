@@ -137,3 +137,15 @@ Interpretation (2026-12-26): the migration tool itself is an extension, and each
 > for extension, it support load extension from local file. or specific s3 store. with menifihested file defined in file. admin user culd upload , it will upload to server (sndbox , version controled, or s3)
 
 Interpretation: extensions can be installed from (1) a local file/package on the machine or uploaded by the admin through the UI/API, (2) a specific S3 store/bucket (a registry defined by a manifest/index file), and (3) the built-in catalog. The package carries its manifest. An admin upload lands in the server's extension storage: sandboxed, version-controlled (every version kept, rollback), or in S3 as the storage backend. Signing/trust, permissions review and dependency checks apply to every source.
+
+## Core extensions are not bundled (2026-12-26, verbatim)
+
+> if core extension is necesary to run all key feature, still manage code in our repo, but build and distribute will not bundle, it alaywas need to update. after server loaded.
+
+Interpretation: extensions that the key features need (Explorer, Metrics, Trace, Dashboards, datasource types, ...) stay in this repo and are versioned with it, but the server binary/image does not embed them. They are built and distributed as separate signed packages, and the server installs and updates them after it has started, from a configured source (registry, S3, local directory). A fresh server is usable (shell, login, settings) and reports which required extensions are still being installed; updates keep arriving without a server release.
+
+## Example data extension (2026-12-26, verbatim)
+
+> great, could we create a example data extension, that could install open telemetry example data
+
+Interpretation: an extension (like OSD's sample data) that an admin can use to install, refresh and remove OpenTelemetry example data (logs, traces, metrics for a small demo system) into a chosen datasource (OpenSearch, ClickHouse, Prometheus), so a new workspace has something to explore; clearly labelled, removable, idempotent, written only to an explicitly selected datasource.
