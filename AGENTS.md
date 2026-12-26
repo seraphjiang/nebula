@@ -24,16 +24,17 @@ A lightweight, extension-first rebuild of OpenSearch Dashboards for agentic syst
 
 | Path | Purpose |
 |---|---|
-| `cmd/nebula` | The binary: `serve`, `dev`, `ext`, `config`, `keys`, `migrate`, `healthcheck`; `wire_*.go` register modules |
+| `cmd/nebula` | The binary: `serve`, `dev`, `ext`, `config`, `keys`, `provision`, `migrate`, `healthcheck`; `wire_*.go` register modules |
+| `core/provision` | Client side of `nebula provision` (declarative extensions and data sources over the public API, `docs/PROVISIONING.md`) |
 | `cmd/nebula-bench`, `cmd/nebula-devdata` | Load driver; dev data seeder |
 | `core/server/<pkg>` | Backend packages (httpapi, auth, tenant, vault, datasource, connector, query, agent, extensions, extstore, config, flags, wasmhost, hygiene, testmode, ...) |
 | `core/migrate` | Migration engine and extension points (`docs/MIGRATION.md`): record model, `Source`/`Sink`/`Translator`/`DashboardImporter`, registry, engine, checkpoints, verify; `sources/<name>`, `sinks/<name>` (one package each, import only `core/migrate`), `builtin` registers them; `translate` and `dashboards` belong to M9.3/M9.4 |
 | `core/dev` | `nebula dev` supervisor, build graph, hot swap client |
 | `api/openapi.yaml` | The API contract (areas marked `# >>> paths:<area>`, `# >>> schemas:<area>`) |
 | `schema/` | Extension manifest JSON Schema |
-| `shell/` | Browser shell: `app.ts`, `boot.js` (freezes built-ins), `agent/`, `automation/`, `theme/`, `views/` |
+| `shell/` | Browser shell: `app.ts`, `boot.js` (freezes built-ins), `agent/`, `automation/`, `theme/`, `views/` (admin, mine, `settings.tsx` for `/settings`) |
 | `packages/sdk`, `packages/ui` | `@nebula/sdk`, `@nebula/ui` (kit; `@nebula/ui/charts` is a separate lazy entry with TimeSeries, BarChart, StatPanel, FrameTable, Heatmap, FrameViz, `docs/CHARTS.md`) |
-| `extensions/` | `hello-ext` (sample plus WASM), `explore`, `dashboards`, `search`, `agent-sample`, `explorer` (log search), `trace` (trace search and waterfall), `_shared` (shared viz code and the PPL scanner `ppl.ts`) |
+| `extensions/` | `hello-ext` (sample plus WASM), `explore`, `dashboards`, `search`, `agent-sample`, `explorer` (log search), `trace` (trace search and waterfall), `metrics` (PromQL, `docs/METRICS.md`), `_shared` (shared viz code and the PPL scanner `ppl.ts`) |
 | `scripts/` | `build.mjs` (shell and extension builds), `ci/` (report tooling), `devdata.sh`, `record-size.sh` |
 | `tests/` | `contract`, `unit`, `ext`, `views`, `e2e` (node:test with the real binary), `ui` (Playwright specs), `harness` (Playwright fixtures), `perf` |
 | `deploy/`, `Dockerfile`, `docker-compose.yml`, `Makefile` | Packaging and hosting |
@@ -59,6 +60,7 @@ Setup: `npm install` (Go 1.27 and Node needed). In a fresh worktree you may syml
 | Build everything and the binary | `npm run build` (writes `bin/nebula`) |
 | Dev server with hot reload | `go run ./cmd/nebula dev` (defaults to loopback 127.0.0.1:8300, well-known dev tokens) |
 | Run the server | `bin/nebula serve --help` for flags; `bin/nebula config keys` lists settings |
+| Install and approve extensions after a deploy | `bin/nebula provision --url <base> --token-file <file> --file provision.yaml [--dry-run]` (`docs/PROVISIONING.md`) |
 | Regenerate `docs/CONFIG.md` | `go test ./cmd/nebula -run TestConfigDocsUpToDate -update-docs` |
 | Dev data stack (OpenSearch, Prometheus, ClickHouse in containers, loopback) | `npm run devdata:up`, `devdata:seed`, `devdata:status`, `devdata:down`; integration tests `npm run test:devdata` (`docs/DEVDATA.md`) |
 | Migrate telemetry into OTel (ClickHouse, OpenSearch, Prometheus, Splunk sources) | `nebula migrate plan\|run\|resume\|verify -f job.yaml`, `nebula migrate types`; live tests `NEBULA_DEVDATA=1 go test ./core/migrate/builtin` (`docs/MIGRATION.md`) |
@@ -137,5 +139,6 @@ Playwright UI tests start their own `nebula` on an ephemeral loopback port with 
 | UI and automation | `docs/DESIGN.md`, `docs/THEMING.md`, `docs/CHARTS.md`, `docs/AUTOMATION.md`, `docs/AGENT-EXPERIENCE.md`, `docs/EXPLORER.md`, `docs/TRACE.md` |
 | Security | `docs/ISOLATION.md`, `docs/CREDENTIALS.md` |
 | Migration to OpenTelemetry | `docs/MIGRATION.md` |
+| Provisioning after deploy | `docs/PROVISIONING.md`, `deploy/provision.example.yaml` |
 | Hosting and data stack | `docs/HOSTING.md`, `docs/AWS.md`, `docs/DEVDATA.md` |
 | OpenSearch Dashboards study | `docs/REFERENCES.md`, `docs/DESIGN-OPTIONS.md` |

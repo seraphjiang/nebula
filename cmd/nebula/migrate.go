@@ -8,11 +8,13 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
 	"nebula.dev/nebula/core/migrate"
 	"nebula.dev/nebula/core/migrate/builtin"
+	_ "nebula.dev/nebula/core/migrate/translate/all"
 	"nebula.dev/nebula/core/server/config"
 	"nebula.dev/nebula/core/server/connector/netguard"
 	"net/http"
@@ -51,8 +53,8 @@ func runMigrate(args []string, stdout, stderr io.Writer) int {
 		return fail(err)
 	}
 	netguard.SetPlatform(pol)
-	reg := migrate.NewRegistry()
-	if err := builtin.Register(reg); err != nil {
+	reg := migrate.Default // translators (core/migrate/translate/all) register themselves here
+	if err := builtin.Register(reg); err != nil && !strings.Contains(err.Error(), "already provided") {
 		return fail(err)
 	}
 	out := func(v any, text func()) {

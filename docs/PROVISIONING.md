@@ -1,0 +1,61 @@
+# Provisioning
+
+`nebula provision` makes a running server match a declarative file: which extensions are installed, approved and with what policy, and which data sources exist. It is a client of the public `/v1` API only (no new endpoint), so authentication, scopes, validation, tenant isolation and audit apply unchanged. This is the G7 slice of `docs/REFERENCES.md` (extensions and data sources; dashboards and correlations come later).
+
+```
+nebula provision --url https://<public-host>/<base-path> --token-file /path/to/admin.token --file provision.yaml [--dry-run]
+```
+
+Run it after every deploy (the file is the source of truth for what must be installed). Run it with `--dry-run` first to see the plan.
+
+## Flags
+
+| Flag | Meaning |
+|---|---|
+| `--url` | Base URL of the server including the base path (`docs/HOSTING.md`). Plain `http` is accepted only for loopback unless `--allow-insecure-http`. Redirects are never followed (the token is not forwarded). |
+| `--token-file` | File with an admin API token, mode 0600 (same rule as the other secret files). The token is never accepted on the command line or printed. |
+| `--file` | The provisioning file. |
+| `--dry-run` | Reads the server, prints the plan, changes nothing. Secret references are still resolved, so a missing variable fails the dry run too. |
+| `--allow-all-requested` | Required for `grantPermissions: all-requested`. |
+| `--rotate-secrets` | Re-send `secretRef` values for data sources that already match. |
+
+Exit codes: `0` done, nothing to do, or dry run; `1` the plan or an apply step failed (nothing is applied when planning fails); `2` usage or invalid file; `3` the token was rejected or is not an admin.
+
+## The file
+
+```yaml
+version: 1
+extensions:
+  - id: nebula.explorer
+    version: "0.1.0"            # optional: must equal what is installed or offered; provisioning never changes versions
+    policy: default-on          # blocked | opt-in (default) | default-on | required
+    grantPermissions: [kv]      # or: all-requested (needs --allow-all-requested)
+    allowUnsigned: false        # only honoured when the server's policy allows unsigned extensions
+datasources:
+  - name: metrics               # the identity: matched by name
+    type: prometheus
+    default: true
+    config: { baseUrl: "https://prometheus.example.com:9090", authType: bearer }
+    secretRef:
+      bearerToken: { env: PROMETHEUS_TOKEN }     # or { file: /path/to/secret }
+```
+
+Unknown keys are errors. A literal secret in `secretRef` is an error (the message never repeats it). `deploy/provision.example.yaml` is a generic starting point.
+
+## Behaviour
+
+- **Idempotent.** The plan compares the file with `GET /v1/extensions`, `/v1/store/extensions` and `/v1/datasources`. Items that match print `=`, changes print `+`. A second run prints `no changes: the server already matches the file`.
+- **Extensions.** Not installed: install (starts blocked), then one `PATCH` that grants and sets the policy. Installed: only the missing grants and a different policy are changed. An extension that is not offered by the store is an error naming it.
+- **Permissions are never widened by accident.** The server only lets an extension leave `blocked` when every requested permission is granted. A file that lists fewer, with a policy other than `blocked`, fails at planning time naming the missing permissions. Granting something the extension does not request fails too. `all-requested` is an explicit flag so a file alone cannot approve permissions a later version adds. Grants cannot be revoked through the API: a server that has more than the file says gets a `!` warning (uninstall and reinstall to narrow).
+- **Data sources.** Created when the name does not exist (secrets resolved from the references and sent once, write-only). When one exists the non-secret `config` of the file must be contained in the server's (server defaults are ignored) and `default: true` must hold; otherwise it is updated. The server never returns secrets, so secrets of an existing data source that did not change are not re-sent (that would not be idempotent); changing `config` re-sends them because the API drops credentials when the connection target changes, and `--rotate-secrets` forces it. A type cannot change.
+- **Secrets.** Only references (`env`, `file`) are allowed. Values are read at apply time, sent in the request body and never printed, logged or put in error messages (only the reference name is). The requests carry `X-Nebula-Source: provision`.
+- **Order and failure.** Everything is planned (reads only) before anything changes; apply then runs in file order and stops at the first failure, so a rerun continues where it stopped.
+
+## In a deploy
+
+```
+bin/nebula serve ... &            # or the container
+nebula provision --url "$NEBULA_URL" --token-file /run/secrets/nebula-admin --file provision.yaml
+```
+
+The tests (`cmd/nebula/provision_test.go`) start the real binary and cover install, approval, rerun, dry run, drift, a missing extension, a wrong or non-admin token, permission narrowing, unresolvable and literal secrets, and a base path.
