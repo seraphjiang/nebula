@@ -14,7 +14,9 @@ import { buildShell, root } from "../../scripts/build.mjs";
 // first paint (initial app 10.5 -> 15.8 KB; budget 16.5); the command definitions, the context builder and the automation install are lazy chunks
 // loaded before the app reports ready (lazy 29.1 -> 34.9 KB; budget 36); the total also carries two theme files and the layered kit stylesheet
 // (66 -> 76.2 KB; budget 78). Login is unchanged.
-const BUDGET = { initialApp: 16.5 * 1024, initialLogin: 28 * 1024, lazyScreens: 36 * 1024, total: 78 * 1024 };
+// M8.5 (data sources screen: schema-generated form, dialogs, six commands): lazy 36 -> 42.3 KB gzip measured (budget 44), total 78 -> 84.0 KB (budget 86).
+// The first paint is unchanged (the screen is its own lazy chunk).
+const BUDGET = { initialApp: 16.5 * 1024, initialLogin: 28 * 1024, lazyScreens: 44 * 1024, total: 86 * 1024 };
 const out = join(root, "dist/shell");
 const gz = (f) => gzipSync(readFileSync(join(out, f)), { level: 9 }).length;
 const staticImports = (f) => [...readFileSync(join(out, f), "utf8").matchAll(/(?:^|[;}])\s*(?:import|export)\s*(?:[^"'`;]*?from)?\s*"\.\/([^"]+\.js)"/g)].map((m) => m[1]);

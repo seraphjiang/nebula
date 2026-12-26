@@ -12,6 +12,11 @@ const POLICIES = ["opt-in", "default-on", "required"];
 const brief = (e: Ext) => ({ id: e.id, name: e.name ?? e.id, version: e.version, state: e.state, policy: e.policy, signed: !!e.verified,
   requestedPermissions: e.requestedPermissions ?? [], pendingPermissions: e.pendingPermissions ?? [], grantedPermissions: e.grantedPermissions ?? [] });
 
+interface Ds { id: string; name: string; type: string; default?: boolean; config?: Record<string, unknown>; queryLanguages?: string[] }
+interface DsType { id: string; label: string; source?: string; configSchema: unknown; credentialSchema: unknown; capabilities?: string[]; queryLanguages?: string[]; testConnection?: boolean; datasourceCount?: number; defaultDatasourceId?: string }
+const dsBrief = (x: Ds) => ({ id: x.id, name: x.name, type: x.type, default: x.default === true, config: x.config ?? {}, queryLanguages: x.queryLanguages ?? [] });
+const typeBrief = (t: DsType) => ({ id: t.id, label: t.label, source: t.source ?? "builtin", configSchema: t.configSchema, credentialSchema: t.credentialSchema, queryLanguages: t.queryLanguages ?? [], testConnection: t.testConnection === true, datasourceCount: t.datasourceCount ?? 0, defaultDatasourceId: t.defaultDatasourceId });
+
 export interface ViewCommandDeps {
   hasSession(): boolean;
   signOut(): Promise<void>;
@@ -52,14 +57,28 @@ export function registerViewCommands(c: Commands, api: Api, d: Partial<ViewComma
     r({ id: "extension.enable", description: "Turn an approved extension on or off for the current user.",
       input: obj({ id, enabled: { type: "boolean" } }, ["id", "enabled"]), run: async (i, cx) => ops(A(cx)).setMine(i.id as string, i.enabled as boolean) }),
     r({ id: "datasource.list", description: "List the data sources of this workspace.", input: obj(), run: async (_i, cx) => {
-      const p = await A(cx).get<{ items: { id: string; name: string; type: string }[] }>("/v1/datasources", { limit: 200 });
-      return { items: p.items.map((x) => ({ id: x.id, name: x.name, type: x.type })), selected: d.selectedDatasource?.() ?? null };
+      const p = await A(cx).get<{ items: Ds[] }>("/v1/datasources", { limit: 200 });
+      return { items: p.items.map((x) => ({ id: x.id, name: x.name, type: x.type, default: x.default === true })), selected: d.selectedDatasource?.() ?? null };
     } }),
     r({ id: "datasource.select", description: "Select the data source the agent and the extensions work with.",
       input: obj({ id }, ["id"]), run: async (i, cx) => { const x = await A(cx).get<{ id: string; name: string }>(`/v1/datasources/${encodeURIComponent(i.id as string)}`); d.selectDatasource?.(x.id); return { selected: x.id, name: x.name }; } }),
-    r({ id: "datasource.create", description: "Create a data source. Secrets are write-only; config and query shapes come from GET /v1/datasource-types/<type>.", scope: "admin",
-      input: obj({ name: { type: "string", minLength: 1, maxLength: 200 }, type: { type: "string", minLength: 1, maxLength: 100 }, config: { type: "object" } }, ["name", "type"]),
-      run: (i, cx) => A(cx).request("POST", "/v1/datasources", { body: { name: i.name, type: i.type, config: i.config ?? {} } }) }),
+    r({ id: "datasource.types", description: "List the datasource types (opensearch, prometheus, clickhouse, ...) with their config and credential schemas, query languages, and how many datasources of each exist.", input: obj(),
+      run: async (_i, cx) => ({ items: (await A(cx).get<{ items: DsType[] }>("/v1/datasource-types")).items.map(typeBrief) }) }),
+    r({ id: "datasource.get", description: "Read one data source (name, type, config, default flag). Secrets are never returned.", input: obj({ id }, ["id"]),
+      run: async (i, cx) => dsBrief(await A(cx).get<Ds>(`/v1/datasources/${encodeURIComponent(i.id as string)}`)) }),
+    r({ id: "datasource.create", description: "Create a data source of a type from GET datasource.types. config follows the type's configSchema; secrets (write-only) follow its credentialSchema. A workspace can have many per type; the first one is the default.", scope: "admin",
+      input: obj({ name: { type: "string", minLength: 1, maxLength: 200 }, type: { type: "string", minLength: 1, maxLength: 100 }, config: { type: "object" }, secrets: { type: "object" }, default: { type: "boolean" } }, ["name", "type"]),
+      run: async (i, cx) => dsBrief(await A(cx).request<Ds>("POST", "/v1/datasources", { body: { name: i.name, type: i.type, config: i.config ?? {}, ...(i.secrets ? { secrets: i.secrets } : {}), ...(i.default ? { default: true } : {}) } })) }),
+    r({ id: "datasource.update", description: "Change a data source: name, config (replaces the whole config), secrets (merged: a string sets, null removes) or default.", scope: "admin",
+      input: obj({ id, name: { type: "string", minLength: 1, maxLength: 200 }, config: { type: "object" }, secrets: { type: "object" }, default: { type: "boolean" } }, ["id"]),
+      run: async (i, cx) => {
+        const { id: ident, ...body } = i;
+        return dsBrief(await A(cx).request<Ds>("PATCH", `/v1/datasources/${encodeURIComponent(ident as string)}`, { body }));
+      } }),
+    r({ id: "datasource.setDefault", description: "Make a data source the default of its type (used when a query names no data source).", scope: "admin", input: obj({ id }, ["id"]),
+      run: async (i, cx) => dsBrief(await A(cx).request<Ds>("PATCH", `/v1/datasources/${encodeURIComponent(i.id as string)}`, { body: { default: true } })) }),
+    r({ id: "datasource.test", description: "Test the connection of a saved data source.", scope: "query", input: obj({ id }, ["id"]),
+      run: (i, cx) => A(cx).request<{ ok: boolean; message?: string }>("POST", `/v1/datasources/${encodeURIComponent(i.id as string)}/test`) }),
     r({ id: "datasource.delete", description: "Delete a data source. Destructive.", scope: "admin", destructive: true,
       input: obj({ id }, ["id"]), run: async (i, cx) => { await A(cx).request("DELETE", `/v1/datasources/${encodeURIComponent(i.id as string)}`); return { deleted: i.id }; } }),
     r({ id: "datasource.query", description: "Run a read-only query against a data source and get the first rows back.", scope: "query",
