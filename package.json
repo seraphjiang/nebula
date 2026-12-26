@@ -23,7 +23,12 @@
     "perf": "node tests/perf/run.mjs",
     "perf:smoke": "node tests/perf/run.mjs --out perf-results.json",
     "bench": "go test -run '^$' -bench . -benchmem ./core/...",
-    "test:views": "node tests/views/run.mjs && node --test tests/views/size.test.mjs"
+    "test:views": "node tests/views/run.mjs && node --test tests/views/size.test.mjs",
+    "devdata:up": "bash scripts/devdata.sh up",
+    "devdata:down": "bash scripts/devdata.sh down",
+    "devdata:seed": "bash scripts/devdata.sh seed",
+    "devdata:status": "bash scripts/devdata.sh status",
+    "test:devdata": "NEBULA_DEVDATA=1 go test -count=1 -v ./core/server/connector/devdata/..."
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",

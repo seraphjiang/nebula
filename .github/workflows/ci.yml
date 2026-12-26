@@ -97,6 +97,69 @@ jobs:
           retention-days: 30
           if-no-files-found: warn
 
+  # Integration tests of the data-source connectors against real OpenSearch, Prometheus and ClickHouse (service
+  # containers, loopback ports like the local dev stack, see docs/DEVDATA.md). The ClickHouse password is
+  # derived from the run id: it only protects a container that lives for this job.
+  datastack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NEBULA_DEVDATA: "1"
+      NEBULA_DEV_OS_PORT: "9200"
+      NEBULA_DEV_PROM_PORT: "9090"
+      NEBULA_DEV_CH_HTTP_PORT: "8123"
+      NEBULA_DEV_CH_PASSWORD: ci-${{ github.run_id }}-${{ github.run_attempt }}
+      NEBULA_DEVDATA_ENV: /nonexistent
+    services:
+      opensearch:
+        image: opensearchproject/opensearch:2.17.1
+        env:
+          discovery.type: single-node
+          DISABLE_SECURITY_PLUGIN: "true"
+          DISABLE_INSTALL_DEMO_CONFIG: "true"
+          OPENSEARCH_JAVA_OPTS: -Xms512m -Xmx512m
+        ports: ["9200:9200"]
+        options: >-
+          --health-cmd "curl -sf http://127.0.0.1:9200/_cluster/health"
+          --health-interval 5s --health-timeout 5s --health-retries 40
+      clickhouse:
+        image: clickhouse/clickhouse-server:24.8
+        env:
+          CLICKHOUSE_USER: nebula
+          CLICKHOUSE_PASSWORD: ci-${{ github.run_id }}-${{ github.run_attempt }}
+          CLICKHOUSE_DB: otel
+        ports: ["8123:8123"]
+        options: >-
+          --health-cmd "wget -qO- http://127.0.0.1:8123/ping"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      # Service containers cannot take command-line flags, so Prometheus (remote-write receiver) is a plain docker run.
+      - name: Start Prometheus
+        run: |
+          docker run -d --name prom -p 127.0.0.1:9090:9090 \
+            -v "$PWD/deploy/dev/datastack/prometheus.yml:/etc/prometheus/prometheus.yml:ro" \
+            prom/prometheus:v2.55.1 --config.file=/etc/prometheus/prometheus.yml --web.enable-remote-write-receiver
+          for i in $(seq 40); do curl -sf http://127.0.0.1:9090/-/ready && break; sleep 2; done
+      - name: Seed demo data
+        run: go run ./cmd/nebula-devdata seed
+      - name: Connector integration tests
+        shell: bash
+        run: |
+          mkdir -p reports
+          go test -count=1 -json ./core/server/connector/devdata/... | tee reports/devdata.json
+          node scripts/ci/gotest2junit.mjs reports/devdata.xml reports/devdata.json
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: devdata-reports
+          path: reports/
+          retention-days: 30
+          if-no-files-found: warn
+
   # Quick performance smoke with the generous absolute budgets (tests/perf/budgets.json). The nightly workflow
   # (perf.yml) adds the baseline comparison and the trend page.
   perf-smoke:
