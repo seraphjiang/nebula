@@ -23,14 +23,14 @@ Legend: `[x]` done, `[~]` in progress, `[ ]` todo, `[!]` blocked (reason on the 
 - [x] M1.5 httpapi: routes generated from the spec, auth (bearer tokens), scope checks, request validation, error shape, dryRun, idempotency
 - [x] M1.6 MCP server at `/mcp` generated from `x-nebula-mcp` ops (JSON-RPC: initialize, tools/list, tools/call), approval gate
 - [x] M1.7 Discovery: `/openapi.json`, `/llms.txt`, extension asset serving (`/ext/...`), placeholder shell page
-- [ ] M1.8 `cmd/nebula` (serve, flags, token file, dev tokens), base path support
-- [ ] M1.9 Tests: spec/handler coverage, lifecycle, tenant isolation, MCP parity with REST, path traversal; add `go test` to `npm test`
+- [x] M1.8 `cmd/nebula` (serve, flags, token file, dev tokens), base path support
+- [x] M1.9 Tests: spec/handler coverage, lifecycle, tenant isolation, MCP parity with REST, path traversal; add `go test` to `npm test`
 - [ ] M1.10 SQLite store (tenant-scoped) behind the same interface; migrations
 
 ## HOST Test site under host-app (user request)
 Design (verified 2026-12-26): public URL is behind an AWS ALB with OIDC auth (unauthenticated requests get 302 to the IdP). The ALB adds `x-amzn-oidc-identity` / `x-amzn-oidc-data` to authenticated requests. host-app (port 8200, no MM_TOKEN, not in git) has no auth of its own. Plan: add a proxy route in host-app that only forwards requests carrying `x-amzn-oidc-identity`, adds a shared secret + `X-Forwarded-User`, and sends them to nebula on 127.0.0.1:8210. Nebula in proxy-auth mode trusts only requests with the right secret. Assumption to flag to the user: port 8200 is reachable only from the ALB (security group not verifiable from here), and the ALB listener rule must route `/host-app/nebula/*` to this host.
-- [ ] H1 Trusted-proxy auth mode in nebula (loopback only, shared secret header, identity from gateway header, `NEBULA_ADMINS` allowlist; everyone admin only if unset, with a loud warning)
-- [ ] H2 Base path `/host-app/nebula` (accept with or without prefix; generated URLs include it)
+- [x] H1 Trusted-proxy auth mode in nebula (loopback only, shared secret header, identity from gateway header, `NEBULA_ADMINS` allowlist; everyone admin only if unset, with a loud warning)
+- [x] H2 Base path `/host-app/nebula` (accept with or without prefix; generated URLs include it)
 - [ ] H3 Reverse-proxy route inside host-app that forwards `/host-app/nebula/*` to nebula on loopback (streaming, SSE-safe)
 - [ ] H4 systemd unit for nebula, install, start, verify through localhost and (unauthenticated) public URL
 - [ ] H6 GATE before M4/M5: restrict admin to an allowlist and switch the hosted site to real login (M3); no vault or WASM upload on the open test tenant
