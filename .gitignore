@@ -12,3 +12,11 @@ extensions/*/web/index.js
 core/server/shellassets/dist/*
 !core/server/shellassets/dist/.gitkeep
 secrets/
+
+# CI and perf tooling output
+reports/
+site/
+prev/
+coverage.out
+perf-results.json
+compare.json

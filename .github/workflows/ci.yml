@@ -6,7 +6,7 @@ on:
     tags: ["v*"]
   pull_request:
 
-# Least privilege by default; the release job raises it for itself only.
+# Least privilege by default. Only `pages` (deploy) and `release` raise it, each for itself.
 permissions:
   contents: read
 
@@ -15,9 +15,14 @@ concurrency:
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
+  # The same suite as `npm test`, but split into steps so every part always runs and reports, even after a
+  # failure. Each step writes a JUnit report into reports/; the summary step turns them into the job summary,
+  # results.json (for the results page) and an uploaded artifact.
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
+    env:
+      NEBULA_REQUIRE_BROWSER: "1" # the e2e suite must fail, not skip, when Chromium is missing
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -28,8 +33,139 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      # gofmt, go vet, go test -race, OpenAPI contract check and SDK typecheck (see package.json).
-      - run: npm test
+      - run: mkdir -p reports
+
+      - name: Contract (OpenAPI, manifest schema, SDK types)
+        if: ${{ !cancelled() }}
+        run: node scripts/ci/run-check.mjs contract reports/check-contract.xml -- node tests/contract/check.mjs
+      - name: Typecheck (sdk, shell, extensions)
+        if: ${{ !cancelled() }}
+        run: node scripts/ci/run-check.mjs typecheck reports/check-typecheck.xml -- npm run typecheck
+      - name: Unit tests
+        if: ${{ !cancelled() }}
+        run: >
+          node --test
+          --test-reporter=spec --test-reporter-destination=stdout
+          --test-reporter=junit --test-reporter-destination=reports/unit.xml
+          packages/sdk/test/host.test.mjs tests/perf/perf.test.mjs scripts/ci/ci.test.mjs
+      - name: UI tests
+        if: ${{ !cancelled() }}
+        env:
+          NEBULA_JUNIT_FILE: ${{ github.workspace }}/reports/ui.xml
+        run: npm run ui:typecheck -w @nebula/ui && npm run ui:test -w @nebula/ui
+      - name: Build shell and sample extension
+        if: ${{ !cancelled() }}
+        run: node scripts/ci/run-check.mjs build reports/check-build.xml -- bash -c "npm run build:shell && npm run build:ext"
+      - name: Go format and vet
+        if: ${{ !cancelled() }}
+        run: node scripts/ci/run-check.mjs go-lint reports/check-go-lint.xml -- bash -c 'out=$(gofmt -l cmd core api schema); if [ -n "$out" ]; then echo "gofmt needed:"; echo "$out"; exit 1; fi; go vet ./...'
+      - name: Go tests (race detector, coverage)
+        if: ${{ !cancelled() }}
+        shell: bash # -o pipefail: a failing `go test` must fail the step even through tee
+        run: go test -race -count=1 -covermode=atomic -coverprofile=coverage.out -json ./... | tee reports/go.json
+      - name: Install headless Chromium
+        if: ${{ !cancelled() }}
+        run: npx playwright-core install --with-deps chromium
+      - name: Browser end-to-end (headless Chromium, real binary)
+        if: ${{ !cancelled() }}
+        run: >
+          node --test
+          --test-reporter=spec --test-reporter-destination=stdout
+          --test-reporter=junit --test-reporter-destination=reports/e2e.xml
+          tests/e2e/shell.test.mjs
+
+      - name: Summarize
+        if: ${{ !cancelled() }}
+        run: |
+          [ -f reports/go.json ] && node scripts/ci/gotest2junit.mjs reports/go.xml reports/go.json
+          node scripts/ci/summarize.mjs --reports reports --coverage coverage.out --module "$(go list -m)" --json reports/ci-results.json --md reports/summary.md
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: ci-reports
+          path: |
+            reports/
+            coverage.out
+          retention-days: 30
+          if-no-files-found: warn
+
+  # Quick performance smoke with the generous absolute budgets (tests/perf/budgets.json). The nightly workflow
+  # (perf.yml) adds the baseline comparison and the trend page.
+  perf-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build:shell
+      - run: npx playwright-core install --with-deps chromium
+      - name: Benchmarks, load driver, shell and dev-rebuild metrics, budget check
+        run: node tests/perf/run.mjs --out perf-results.json # budget violations fail the job and print in the summary
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: perf-smoke-results
+          path: perf-results.json
+          retention-days: 30
+
+  # Publish the results page to GitHub Pages (main only, also when tests failed, so failures are visible without
+  # logging in). History lives in the published site itself: the previous data files are fetched, extended and
+  # republished, so no extra branch is needed. Pages must be enabled with source "GitHub Actions".
+  pages:
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    needs: [test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write # deploy-pages
+      id-token: write # deploy-pages proves the deployment comes from this workflow
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    concurrency:
+      group: pages # shared with perf.yml: two publishes never interleave their read-modify-write of the history
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/configure-pages@v5
+        id: pages
+      - uses: actions/download-artifact@v4
+        with:
+          name: ci-reports
+          path: ci-reports
+      - name: Fetch the data of the currently published site (history)
+        env:
+          BASE_URL: ${{ steps.pages.outputs.base_url }}
+        run: |
+          mkdir -p prev
+          for f in ci-latest ci-history perf-latest perf-history perf-compare; do
+            curl -fsSL --retry 2 "$BASE_URL/data/$f.json" -o "prev/$f.json" || rm -f "prev/$f.json"
+          done
+      - name: Build the site
+        env:
+          BRANCH: ${{ github.ref_name }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          args=(--out site --prev prev --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --branch "$BRANCH" --run-url "$RUN_URL")
+          [ -f ci-reports/reports/ci-results.json ] && args+=(--ci ci-reports/reports/ci-results.json)
+          # Performance data is published by perf.yml only, so the trend history stays one kind of run on one kind of machine.
+          node scripts/ci/site.mjs "${args[@]}"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4
 
   govulncheck:
     runs-on: ubuntu-latest
