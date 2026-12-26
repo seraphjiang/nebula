@@ -250,9 +250,10 @@ export function Explorer({ ctx, x, navigate }: { ctx: ExtensionContext; x: Explo
             {!st.saved.length ? <p class="nb-hint">None yet.</p> : (
               <ul class="ex-saved">
                 {st.saved.map((q) => (
-                  <li key={(q as { scope?: string }).scope + q.id}>
-                    <button type="button" class="ex-open" data-testid={`saved-${tid(q.name)}`} onClick={() => void x.openSaved(q.id)}>{q.name} <Badge>{q.language}</Badge>{(q as { scope?: string }).scope === "tenant" && <Badge tone="info">shared</Badge>}</button>
-                    <button type="button" class="ex-del" aria-label={`Delete ${q.name}`} onClick={() => void x.deleteSaved(q.id)}>x</button>
+                  <li key={q.scope + q.id}>
+                    <button type="button" class="ex-open" data-testid={`saved-${tid(q.name)}`} onClick={() => void x.openSaved(q.id)}>{q.name} <Badge>{q.language}</Badge>{q.scope === "tenant" ? <Badge tone="info">shared</Badge> : <Badge>private</Badge>}</button>
+                    {q.scope === "tenant" && <span class="nb-hint ex-owner" data-testid={`owner-${tid(q.name)}`}>by {q.createdBy ?? "unknown"}</span>}
+                    {x.canModify(q) && <button type="button" class="ex-del" aria-label={`Delete ${q.name}`} onClick={() => void x.deleteSaved(q.id).catch((e) => x.setNotice(String(e.message ?? e)))}>x</button>}
                   </li>
                 ))}
               </ul>

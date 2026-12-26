@@ -1,5 +1,7 @@
 // Pure logic of the Explorer: field statistics, histogram buckets, query rewriting, share links, saved query model.
 // No DOM and no network, so everything here is unit tested (tests/ext/explorer.test.mjs).
+export { splitPipes } from "./ppl";
+import { histogram as pplHistogram, filter as pplFilter } from "./ppl";
 import { cellText, frameLength, type Frame } from "@nebula/sdk";
 
 export const LANGS = ["ppl", "sql"] as const;
@@ -101,19 +103,14 @@ export function densify(b: Bucket[], from: number, to: number, width: number, ca
 }
 
 // ---------- query rewriting ----------
-/** The count-by-time query for a PPL search, or null when the text is not a plain search (it already aggregates or cuts rows). */
+// Done by the scanner in ppl.ts (quotes, brackets, comments understood), never by regex on the user's text.
+/** The count-by-time query for a PPL search, or null when the text is not a plain search (it already aggregates or cuts rows, has comments, ...). */
 export function histogramQuery(lang: string, text: string, timeField: string, interval: string): string | null {
-  if (lang !== "ppl" || !text.trim() || !/^\s*(source|search\s+source)\s*=/i.test(text)) return null;
-  if (/\|\s*(stats|head|top|rare|dedup|eventstats|trendline|fieldsummary|describe|ad|kmeans|ml)\b/i.test(text)) return null;
-  const tf = /^[\w@.]+$/.test(timeField) ? timeField : "`" + timeField.replace(/`/g, "") + "`";
-  return `${text.trim().replace(/\s*\|\s*$/, "")} | stats count() by span(${tf}, ${interval})`;
+  return lang === "ppl" ? pplHistogram(text, timeField, interval) : null;
 }
-const esc = (v: string) => v.replace(/\\/g, "\\\\").replace(/'/g, "''");
-/** Add `field = 'value'` (or !=) to a PPL search. Other languages return null: the filter is typed by hand. */
+/** Add `field = 'value'` (or !=) to a PPL search. Other languages, and text or values that cannot be quoted safely, return null: the filter is typed by hand. */
 export function addFilter(lang: string, text: string, field: string, value: string, negate = false): string | null {
-  if (lang !== "ppl" || !text.trim()) return null;
-  const f = /^[\w@.]+$/.test(field) ? field : "`" + field.replace(/`/g, "") + "`";
-  return `${text.trim().replace(/\s*\|\s*$/, "")} | where ${f} ${negate ? "!=" : "="} '${esc(value)}'`;
+  return lang === "ppl" ? pplFilter(text, field, value, negate) : null;
 }
 
 // ---------- rows ----------
@@ -149,7 +146,12 @@ export function spanRows(f: Frame, limit = 500): SpanRow[] {
 
 // ---------- saved and shared queries ----------
 export const SAVED_PREFIX = "explorer.q:";
-export interface Saved { id: string; name: string; datasourceId: string; language: string; text: string; range: Range; timeField?: string; updatedAt: string }
+export interface Saved { id: string; name: string; datasourceId: string; language: string; text: string; range: Range; timeField?: string; updatedAt: string; createdBy?: string }
+/** A saved query as listed: where it lives decides who may change it. */
+export interface SavedItem extends Saved { scope: "user" | "tenant" }
+/** Private queries belong to their user. A workspace query may be changed or deleted by its owner or an administrator (the server also requires admin to write the tenant scope). */
+export const canModify = (q: SavedItem, user: { id: string; roles: readonly string[] }): boolean =>
+  q.scope === "user" || user.roles.includes("admin") || (!!q.createdBy && q.createdBy === user.id);
 export function newId(name: string, rnd: () => number = Math.random): string {
   const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 24);
   const r = Math.floor(rnd() * 36 ** 6).toString(36).padStart(6, "0");
