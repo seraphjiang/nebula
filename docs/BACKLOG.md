@@ -51,11 +51,11 @@ Design (verified 2026-12-26): public URL is behind an AWS ALB with OIDC auth (un
 - [ ] M1b.5 Audit log
 
 ## M2 Shell
-- [ ] M2.1 Shell build (esbuild), embedded into the Go binary
-- [ ] M2.2 Boot, import map, extension loader, Shadow DOM sandbox, routes and nav
-- [ ] M2.3 Real `@nebula/sdk` runtime and `@nebula/ui` (shadcn components, tokens)
-- [ ] M2.4 hello-ext built and loaded without rebuilding core (the proof)
-- [ ] M2.5 Isolation tests (CSS leak, DOM access) in a real browser
+- [x] M2.1 Shell build (esbuild), embedded into the Go binary
+- [x] M2.2 Boot, import map, extension loader, Shadow DOM sandbox, routes and nav
+- [x] M2.3 Real `@nebula/sdk` runtime and `@nebula/ui` (shadcn components, tokens)
+- [x] M2.4 hello-ext built and loaded without rebuilding core (the proof)
+- [~] M2.5 Isolation tests (CSS leak, DOM access) in a real browser Done: CSS leak and shadow-DOM isolation e2e in headless Chromium (tests/e2e/shell.test.mjs). Todo: review for more attack cases, run against remote BASE_URL
 
 ## M2c Store UI
 - [ ] M2c.1 Admin: browse, install, review permissions, approve, policy, uninstall
@@ -81,11 +81,11 @@ Design (verified 2026-12-26): public URL is behind an AWS ALB with OIDC auth (un
 - [ ] M3.4 Scoped tokens (`createToken`), Postgres RLS store, tenant isolation tests in pooled mode
 
 ## M4 Vault and data sources
-- [ ] M4.1 Credential vault, envelope encryption, KMS interface
-- [ ] M4.2 Datasource CRUD, connector interface, connector JSON Schemas
-- [ ] M4.3 Connectors: Prometheus, OpenSearch
-- [ ] M4.4 Connectors: ClickHouse, S3, CloudWatch, Datadog
-- [ ] M4.5 Query limits, cost guard, result frames
+- [x] M4.1 Credential vault, envelope encryption, KMS interface
+- [x] M4.2 Datasource CRUD, connector interface, connector JSON Schemas
+- [ ] M4.3 Connectors: Prometheus, OpenSearch (agent in flight)
+- [x] M4.4 Connectors: ClickHouse, S3, CloudWatch, Datadog
+- [~] M4.5 Query limits, cost guard, result frames Done: row cap, timeout, allowlist, frames. Todo: cost guard
 
 ## M5 WASM extension host
 - [ ] M5.1 wazero runtime, ABI, host functions behind permissions
