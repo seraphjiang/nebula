@@ -1,4 +1,7 @@
-package main
+// Package sampledata generates deterministic OpenTelemetry-style demo data (logs, traces, metrics for a small
+// five-service shop) and writes it to datastores through the Sink interface. It is shared by the dev data seeder
+// (cmd/nebula-devdata) and the sample data extension API (core/server/sampledata). See docs/SAMPLE-DATA.md.
+package sampledata
 
 import (
 	"fmt"
