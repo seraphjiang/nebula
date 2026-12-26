@@ -632,5 +632,5 @@ func (s *Server) serveExtAsset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A version's files are revalidated (the same version can be republished in development); hashed chunks are immutable.
-	serveAssetBytes(w, r, rest, data, true, false)
+	serveAssetBytes(w, r, rest, data, true, false, false)
 }

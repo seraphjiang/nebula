@@ -54,7 +54,7 @@ func (s *Server) serveShell(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("Cross-Origin-Opener-Policy", "same-origin")
 	w.Header().Set("Content-Security-Policy", shellCSP)
-	serveAssetBytes(w, r, "index.html", bytes.ReplaceAll(raw, []byte("__NEBULA_BASE__"), []byte(htmlAttrEscape(s.cfg.BasePath))), s.cfg.ShellDir == "", true)
+	serveAssetBytes(w, r, "index.html", bytes.ReplaceAll(raw, []byte("__NEBULA_BASE__"), []byte(htmlAttrEscape(s.cfg.BasePath))), s.cfg.ShellDir == "", true, true)
 }
 
 func htmlAttrEscape(s string) string {
@@ -85,7 +85,7 @@ func (s *Server) serveShellAsset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The development server (ShellDir) serves the freshly built files as they are: no encoder cost per rebuild.
-	serveAssetBytes(w, r, name, data, s.cfg.ShellDir == "", false)
+	serveAssetBytes(w, r, name, data, s.cfg.ShellDir == "", true, false)
 }
 
 // shellFallback serves the shell for browser navigations to client-side routes (e.g. /hello).
