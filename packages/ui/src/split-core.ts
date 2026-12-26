@@ -75,8 +75,22 @@ export function attachSeparator(el: HTMLElement, o: SeparatorOpts): { sync(): vo
 // <html data-nebula-scope="tenant:user">), so one person's layout never shows up for another. Failure to read or write is silent.
 const scope = () => { try { return document.documentElement.dataset.nebulaScope || "anon"; } catch { return "anon"; } };
 const lkey = (id: string) => `nebula.layout.${scope()}.${id}`;
-export function loadLayout<T = Record<string, unknown>>(id: string): T | null {
-  try { const v = localStorage.getItem(lkey(id)); const j = v ? JSON.parse(v) : null; return j && typeof j === "object" ? (j as T) : null; } catch { return null; }
+/** Field validators for loadLayout: each returns the clean value or undefined (field dropped, caller's default applies). */
+export const field = {
+  int: (min: number, max: number) => (v: unknown) => (typeof v === "number" && Number.isFinite(v) && Number.isInteger(v) && v >= min && v <= max ? v : undefined),
+  bool: (v: unknown) => (typeof v === "boolean" ? v : undefined),
+  oneOf: <T extends string>(...ok: T[]) => (v: unknown) => (typeof v === "string" && (ok as string[]).includes(v) ? (v as T) : undefined),
+};
+type Spec = Record<string, (v: unknown) => unknown>;
+/** Read a stored layout, field by field: unknown keys are dropped, a field of the wrong type or range is dropped alone and the rest is kept. Never throws. */
+export function loadLayout<S extends Spec>(id: string, spec: S): { [K in keyof S]?: Exclude<ReturnType<S[K]>, undefined> } {
+  const out: Record<string, unknown> = {};
+  try {
+    const raw = localStorage.getItem(lkey(id));
+    const j = raw ? JSON.parse(raw) : null;
+    if (j && typeof j === "object" && !Array.isArray(j)) for (const k of Object.keys(spec)) { const v = Object.prototype.hasOwnProperty.call(j, k) ? spec[k](j[k]) : undefined; if (v !== undefined) out[k] = v; }
+  } catch { /* unreadable or blocked: defaults */ }
+  return out as never;
 }
 export function saveLayout(id: string, value: unknown | null): void {
   try { if (value === null) localStorage.removeItem(lkey(id)); else localStorage.setItem(lkey(id), JSON.stringify(value)); } catch { /* storage blocked */ }

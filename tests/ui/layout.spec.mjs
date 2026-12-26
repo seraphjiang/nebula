@@ -149,3 +149,23 @@ test.describe("agent sidebar", () => {
     await expect(page.locator(".nb-app")).toHaveAttribute("data-nav", "expanded");
   });
 });
+
+test.describe("agent sidebar: core experience", () => {
+  test("context chips show the page, slash commands run locally (/help, /max, /new)", async ({ asRole }) => {
+    const page = await asRole("admin");
+    await ready(page, "/me/extensions");
+    await page.getByTestId("agent-toggle").waitFor();
+    await runCommand(page, "agent.panel.open", {});
+    const agent = page.locator("#nb-agent");
+    await expect(agent.getByTestId("agent-chips")).toContainText("/me/extensions");
+    const box = agent.getByLabel("Message");
+    await box.fill("/help");
+    await box.press("Enter");
+    await expect(page.locator(".nb-toast")).toContainText("/new - Start a new conversation");
+    await box.fill("/max");
+    await box.press("Enter");
+    await expect(dock(page)).toHaveAttribute("data-maximized", "true");
+    // none of the slash commands reached the server as a message
+    await expect(agent.getByText("/help", { exact: true })).toHaveCount(0);
+  });
+});

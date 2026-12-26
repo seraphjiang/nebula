@@ -2,16 +2,16 @@
 // the app element as data-nav plus the --nb-nav-cur custom property, and operated by the layout.* commands (automation/builtins.ts),
 // by the separator on the nav's edge and by the top bar button. Look (colours, spacing) stays in the theme; this file holds no style values
 // except the numeric limits of a resize, which are behaviour.
-import { attachSeparator, clampSize, loadLayout, saveLayout } from "../packages/ui/src/split-core";
+import { attachSeparator, clampSize, field, loadLayout, saveLayout } from "../packages/ui/src/split-core";
 
 export type NavMode = "expanded" | "rail" | "hidden";
 export const NAV_LIMITS = { min: 180, max: 420, def: 248, rail: 56 };
 const MODES: NavMode[] = ["expanded", "rail", "hidden"];
 
 export function createLayout(o: { app: HTMLElement; onChange(mode: NavMode): void }) {
-  const saved = loadLayout<{ nav?: string; navW?: number }>("shell");
-  let mode: NavMode = MODES.includes(saved?.nav as NavMode) ? (saved!.nav as NavMode) : "expanded";
-  let width = clampSize(typeof saved?.navW === "number" ? saved.navW : NAV_LIMITS.def, NAV_LIMITS.min, NAV_LIMITS.max);
+  const saved = loadLayout("shell", { nav: field.oneOf<NavMode>(...MODES), navW: field.int(NAV_LIMITS.min, NAV_LIMITS.max) });
+  let mode: NavMode = saved.nav ?? "expanded";
+  let width = saved.navW ?? NAV_LIMITS.def;
   const bar = document.createElement("div");
   bar.className = "nb-nav-bar";
   bar.dataset.testid = "nav-resize";

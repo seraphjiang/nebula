@@ -10,7 +10,7 @@ import type { Disposable, ExtensionModule, MountProps, ThemeApi } from "@nebula/
 
 interface BootExt {
   id: string; version: string; name?: string; grantedPermissions: string[];
-  manifest?: { web?: { styles?: string[]; entry?: string }; contributes?: { nav?: { id: string; title: string; route: string; order?: number }[] } };
+  manifest?: { web?: { styles?: string[]; entry?: string }; contributes?: { nav?: { id: string; title: string; route: string; order?: number }[]; agent?: import("../packages/sdk/src/host").AgentContributes } };
 }
 interface Boot {
   user: { id: string; roles: string[]; scopes?: string[] }; tenant: { id: string };
@@ -398,7 +398,7 @@ async function loadExtension(e: BootExt, suffix = "") {
     const hc = createHostContext({
       extension: { id: e.id, version: e.version }, grantedPermissions: e.grantedPermissions,
       tenant: boot.tenant, user: boot.user, basePath: base, headers: G.headers,
-      registry, bus, navigate, notify,
+      registry, bus, navigate, notify, declared: e.manifest?.contributes?.agent,
     });
     active.set(e.id, hc);
     try {

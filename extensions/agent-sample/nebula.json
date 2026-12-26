@@ -1,0 +1,18 @@
+{
+  "id": "nebula.agent-sample",
+  "name": "Agent extension points sample",
+  "version": "0.1.0",
+  "description": "Shows every agent extension point: a tool, a context provider, a renderer, a slash command and a sidebar view.",
+  "engines": { "nebula": "^0.1.0", "sdk": "^0.1.0" },
+  "web": { "entry": "web/index.js", "styles": ["web/index.css"], "isolation": "shadow" },
+  "contributes": {
+    "agent": {
+      "tools": [{ "name": "word_count", "description": "Count the words and characters of a text.", "inputSchema": { "type": "object", "required": ["text"], "properties": { "text": { "type": "string", "maxLength": 10000 } } }, "readOnly": true }],
+      "contextProviders": [{ "id": "sample_state", "description": "How many times the sample tool ran." }],
+      "renderers": [{ "id": "counter", "description": "A big number with a label.", "propsSchema": { "type": "object", "required": ["label", "value"], "properties": { "label": { "type": "string", "maxLength": 80 }, "value": { "type": "number" } } } }],
+      "slashCommands": [{ "name": "count", "description": "Count the words of the text after the command." }],
+      "views": [{ "id": "notes", "title": "Sample notes" }]
+    }
+  },
+  "permissions": ["agent:contribute"]
+}

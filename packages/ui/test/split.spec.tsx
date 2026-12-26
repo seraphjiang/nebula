@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { SplitPane, attachSeparator, clampSize } from "../src/index.js";
+import { SplitPane, attachSeparator, clampSize, field, loadLayout } from "../src/index.js";
 import { mountShadow, key, fire, click, win, act } from "./harness.js";
 
 const ls = new Map<string, string>();
@@ -71,4 +71,19 @@ test("attachSeparator: pointer drag reports non-final then final sizes; a collap
   size = 0; calls.length = 0;
   await ev("pointerdown", 0); await ev("pointermove", 50);
   assert.equal(calls.length, 0);
+});
+
+test("loadLayout validates field by field: corrupt JSON, wrong types, out of range and unknown keys fall back to defaults alone", () => {
+  document.documentElement.dataset.nebulaScope = "acme:u9";
+  const spec = { nav: field.oneOf("expanded", "rail", "hidden"), navW: field.int(180, 420), on: field.bool };
+  const put = (v: string) => ls.set("nebula.layout.acme:u9.shell", v);
+  put("{not json"); assert.deepEqual(loadLayout("shell", spec), {});
+  put("[1,2]"); assert.deepEqual(loadLayout("shell", spec), {});
+  put("null"); assert.deepEqual(loadLayout("shell", spec), {});
+  put(JSON.stringify({ nav: "sideways", navW: "300", on: "yes", extra: 1 })); assert.deepEqual(loadLayout("shell", spec), {});
+  put(JSON.stringify({ nav: "rail", navW: 99999, on: true })); assert.deepEqual(loadLayout("shell", spec), { nav: "rail", on: true }, "only the bad field is dropped");
+  put(JSON.stringify({ nav: "rail", navW: 200.5 })); assert.deepEqual(loadLayout("shell", spec), { nav: "rail" });
+  put(JSON.stringify({ navW: 1e999, ["__proto__"]: { nav: "hidden" } })); assert.deepEqual(loadLayout("shell", spec), {});
+  put(JSON.stringify({ nav: "hidden", navW: 250, on: false })); assert.deepEqual(loadLayout("shell", spec), { nav: "hidden", navW: 250, on: false });
+  ls.delete("nebula.layout.acme:u9.shell"); assert.deepEqual(loadLayout("shell", spec), {});
 });
