@@ -119,3 +119,8 @@ Design (verified 2026-12-26): public URL is behind an AWS ALB with OIDC auth (un
 ## Heartbeat
 Every heartbeat ends with a status update: `npm run status` counts, what is done, what is next, and what needs the user.
 A recurring heartbeat re-reads this file, runs the tests, continues with the next unfinished task and updates the status here. It is session-scoped and expires after 30 days.
+
+## Parallel wave 1 (started 2026-12-26; each agent works in its own git worktree, coordinator merges)
+In flight, do NOT start these by hand: shell+runtime (M2.1, M2.2, M2.4, esbuild executor), `@nebula/ui` (M2.3), store backend (M1b.1-5), identity (M3.1-4, H6), vault+datasource API (M4.1, M4.5), connectors Prometheus+OpenSearch (M4.2), ClickHouse+S3 (M4.3), CloudWatch+Datadog (M4.4), WASM host (M5.1-3), agent gateway + MCP client (M2b.1-4, M6.1), deploy (X1, X3, X2 groundwork).
+Base for the wave: seams commit (httpapi.Module, serve module hooks, per-module SQLite, connector interface, spec markers) + docs/AGENT-BRIEF.md.
+Next wave (after merges): M2c store UI, M2d Playwright harness, M2b UI, M6.2-3, M7 sample extensions, X5 `nebula ext` CLI, M1a.3/M1a.4.
