@@ -45,7 +45,7 @@ async function mockAgent(page) {
   ]) }));
 }
 
-const EXTS = ["hello-ext", "explore", "dashboards", "search", "agent-sample", "explorer", "trace", "metrics"];
+const EXTS = ["hello-ext", "dashboards", "search", "agent-sample", "explorer", "trace", "metrics"];
 const IDS = { "hello-ext": "nebula.hello", explore: "nebula.explore", dashboards: "nebula.dashboards", search: "nebula.search", "agent-sample": "nebula.agent-sample", explorer: "nebula.explorer", trace: "nebula.trace", metrics: "nebula.metrics" };
 const grants = (e) => JSON.parse(readFileSync(join(root, "extensions", e, "nebula.json"), "utf8")).permissions ?? [];
 
@@ -85,7 +85,6 @@ const scenes = {
   async "metrics-results"(c) { return c.page("/metrics", async (p) => { await p.getByTestId("query-text-A").fill("sum by (service) (rate(http_requests_total[5m]))").catch(() => {}); await p.keyboard.press("Control+Enter").catch(() => {}); await p.waitForTimeout(1200); }); },
   async traces(c) { return c.page("/traces"); },
   async dashboards(c) { return c.page("/dashboards"); },
-  async explore(c) { return c.page("/explore"); },
   async search(c) { return c.page("/search"); },
   async hello(c) { return c.page("/hello"); },
   async "not-found"(c) { return c.page("/no/such/page"); },

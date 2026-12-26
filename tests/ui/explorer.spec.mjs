@@ -36,6 +36,13 @@ test.describe("Explorer (fake OpenSearch)", () => {
   test.beforeAll(async () => { fake = await startFakeOpenSearch(); env = await boot(); await env.api("POST", "/v1/datasources", { name: "fake-logs", type: "opensearch", config: { baseUrl: fake.url } }); });
   test.afterAll(async () => { await env?.srv.stop(); await fake?.stop(); });
 
+  test("X21.6: /explore redirects to /explorer and keeps the query string", async ({ browser }) => {
+    const { page, context } = await open(browser, env.srv, "/explore?q=source%3Dotel-logs-demo");
+    await page.waitForURL(/\/explorer\?q=source%3Dotel-logs-demo/);
+    await expect(page.getByTestId("explorer")).toBeVisible();
+    await context.close();
+  });
+
   test("run a PPL query: table, histogram, field sidebar with top values, expandable JSON row, trace link, status", async ({ browser }) => {
     const { page, context } = await open(browser, env.srv);
     await expect(page.getByTestId("lang-ppl")).toHaveAttribute("aria-selected", "true");

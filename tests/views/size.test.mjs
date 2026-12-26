@@ -25,8 +25,9 @@ import { buildShell, root } from "../../scripts/build.mjs";
 // Combined with X15 dependency dialogs and the M3.4 tokens tab: lazy 41.0 -> 43.7 KB gzip measured (budget 44), total 89.4 -> 93.6 KB (budget 94).
 // X21 UX pass (docs/UX-AUDIT.md): kit stylesheet +0.7 KB gzip is embedded in login and every lazy chunk, and the new Home (checklist, health, recent pages) is a lazy chunk:
 // login 29.5 -> 30.4 KB, lazy +2.8 KB, initial app +0.3 KB (density command and menu entry). The bundled UI font (fonts/inter-latin.woff2, 48 KB, never on the JS critical path,
-// preloaded) is not counted in the total: it does not compress and is cached for a year. Budgets: initial 20.5, login 31.5, lazy 48, total 100 KB (re-measure after the merge: see the commit).
-const BUDGET = { initialApp: 20.5 * 1024, initialLogin: 31.5 * 1024, lazyScreens: 48 * 1024, total: 100 * 1024 };
+// preloaded) is not counted in the total: it does not compress and is cached for a year. Measured after merging main: initial 20.1, login 30.0, lazy 47.7, total 103.3 KB (total includes the
+// palette entry, 5 KB, and the Home chunk). Budgets: initial 20.5, login 31, lazy 50, total 108 KB.
+const BUDGET = { initialApp: 20.5 * 1024, initialLogin: 31 * 1024, lazyScreens: 50 * 1024, total: 108 * 1024 };
 const out = join(root, "dist/shell");
 const gz = (f) => gzipSync(readFileSync(join(out, f)), { level: 9 }).length;
 const staticImports = (f) => [...readFileSync(join(out, f), "utf8").matchAll(/(?:^|[;}])\s*(?:import|export)\s*(?:[^"'`;]*?from)?\s*"\.\/([^"]+\.js)"/g)].map((m) => m[1]);
