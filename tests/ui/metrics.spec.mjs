@@ -44,7 +44,8 @@ test.describe("Metrics (fake Prometheus)", () => {
 
   test("run a range query: chart with a series per service, legend toggles, tooltip, data table, status; accessible in both themes", async ({ browser, a11y }, testInfo) => {
     const { page, context } = await open(browser, env.srv);
-    await expect(page.getByText("Run a query to see a chart")).toBeVisible();
+    // a fresh Metrics page already runs `up`
+    await expect(page.getByTestId("metrics-chart")).toBeVisible();
     await type(page, "A", SUM);
     await page.getByTestId("run").click();
     await expect(page.getByTestId("metrics-chart")).toBeVisible();

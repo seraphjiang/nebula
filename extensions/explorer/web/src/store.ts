@@ -47,7 +47,11 @@ export function createExplorer(ctx: ExtensionContext, opts: { analyzeDelayMs?: n
     const have = new Set(d.queryLanguages ?? []);
     return LANGS.filter((l) => have.has(l) && s.languages.some((x) => x.id === l && x.datasourceTypes.includes(d.type)));
   };
-  const exampleFor = (lang: string) => (lang === "sql" ? "SELECT * FROM <table> LIMIT 100" : "source=<index> | head 100");
+  /** A query that runs as-is against the example data (and a harmless one elsewhere), so a fresh Explorer is never empty. */
+  const exampleFor = (lang: string, type = ds()?.type ?? "") =>
+    lang === "sql"
+      ? (/clickhouse/i.test(type) ? "SELECT * FROM otel.otel_logs LIMIT 100" : /opensearch|elastic/i.test(type) ? "SELECT * FROM otel-logs-demo LIMIT 100" : "SELECT 1 AS ok")
+      : "source=otel-logs-demo | head 100";
 
   const api = {
     get: () => s,
@@ -68,6 +72,7 @@ export function createExplorer(ctx: ExtensionContext, opts: { analyzeDelayMs?: n
         if (want.timeField) set({ timeField: want.timeField });
         void api.loadSaved();
         if (want.text) { api.analyzeSoon(0); }
+        else if (s.dsId && !s.out && s.status === "idle") void api.run();
       } catch (e) { set({ loading: false, ready: false, setupError: errMessage(e) }); }
     },
 
@@ -76,7 +81,7 @@ export function createExplorer(ctx: ExtensionContext, opts: { analyzeDelayMs?: n
       if (!d) throw new Error(`unknown datasource ${id}`);
       const langs = langsOf(d);
       const lang = langs.includes(s.lang as never) ? s.lang : langs[0] ?? "ppl";
-      set({ dsId: id, lang, text: o.keepText && s.text ? s.text : "", out: null, hist: null, status: "idle", error: "", errorHint: "", analysis: null, expanded: [], notice: "" });
+      set({ dsId: id, lang, text: o.keepText && s.text ? s.text : exampleFor(lang, d.type), out: null, hist: null, status: "idle", error: "", errorHint: "", analysis: null, expanded: [], notice: "" });
     },
     setLanguage(lang: string) {
       if (!langsOf(ds()).includes(lang as never)) throw new Error(`${lang} is not available for this datasource`);
@@ -105,7 +110,7 @@ export function createExplorer(ctx: ExtensionContext, opts: { analyzeDelayMs?: n
     async run() {
       const d = ds();
       if (!d) { set({ status: "error", error: "Pick a datasource first.", errorHint: "" }); return; }
-      if (!s.text.trim()) { set({ status: "error", error: "Type a query first.", errorHint: "" }); return; }
+      if (!s.text.trim()) set({ text: exampleFor(s.lang) });
       const res = resolve(s.range);
       if (!res) { set({ status: "error", error: "The time range is not valid.", errorHint: "" }); return; }
       runAbort?.abort();
