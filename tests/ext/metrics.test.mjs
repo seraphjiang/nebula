@@ -117,7 +117,8 @@ test("store: range run sends language, range, step and mode; instant omits the s
 
 test("store: a failing query does not hide the others; errors keep message and hint; empty and invalid input never reach the server", async () => {
   const { x, log } = await fresh();
-  await x.run(); assert.match(x.get().error, /Type a PromQL query/);
+  await x.run(); assert.equal(x.get().queries[0].text, "up", "an empty editor runs `up`");
+  log.length = 0;
   x.setText("A", "up"); x.setRange({ from: "now-1h", to: "now" });
   assert.throws(() => x.setRange({ from: "now", to: "now-1h" }), /invalid time range/);
   assert.throws(() => x.setStep("banana"), /invalid step/);

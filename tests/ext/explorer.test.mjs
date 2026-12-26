@@ -168,12 +168,13 @@ test("store: SQL runs once, without the PPL-only time field; histogram falls bac
 
 test("store: errors keep message and hint; empty text and bad ranges never reach the server", async () => {
   const { x, queryLog } = await fresh({ fail: true });
-  await x.run();
-  assert.equal(x.get().status, "error"); assert.match(x.get().error, /Type a query/);
+  x.setText(""); await x.run();
+  assert.equal(x.get().text, x.exampleFor(x.get().lang), "an empty editor runs the default query");
+  assert.equal(x.get().status, "error");
   x.setText("source=l"); await x.run();
   assert.deepEqual([x.get().status, x.get().error, x.get().errorHint], ["error", "boom", "check it"]);
   assert.throws(() => x.setRange({ from: "now", to: "now-1h" }), /invalid time range/);
-  assert.equal(queryLog.filter((q) => q.path === "/v1/query").length, 2, "main + histogram of the one real run, none for the empty text");
+  assert.equal(queryLog.filter((q) => q.path === "/v1/query").length, 3, "the default run and the real run each reach the server (the failing histogram is skipped)");
 });
 
 test("store: diagnostics come from analyze and never block", async () => {

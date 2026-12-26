@@ -27,7 +27,7 @@ const initial: State = {
   saved: [], savedScope: "user", notice: "", zoomStack: [], runAt: 0,
 };
 
-export function createMetrics(ctx: ExtensionContext, opts: { analyzeDelayMs?: number } = {}) {
+export function createMetrics(ctx: ExtensionContext, opts: { analyzeDelayMs?: number; autoRun?: boolean } = {}) {
   let s: State = { ...initial };
   const subs = new Set<() => void>();
   const set = (p: Partial<State>) => { s = { ...s, ...p }; for (const f of [...subs]) f(); };
@@ -59,7 +59,7 @@ export function createMetrics(ctx: ExtensionContext, opts: { analyzeDelayMs?: nu
         if (Object.keys(p).length) set(p);
         void api.loadSaved();
         if (want.queries) api.analyzeSoon(0);
-        else if (s.dsId && s.status === "idle" && !Object.keys(s.results).length) void api.run();
+        else if (opts.autoRun && s.dsId && s.status === "idle" && !Object.keys(s.results).length) void api.run();
       } catch (e) { set({ loading: false, ready: false, setupError: errMessage(e) }); }
     },
 
