@@ -2,6 +2,7 @@ package flags
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -315,4 +316,17 @@ func TestAuditAndNamespace(t *testing.T) {
 		}
 	}()
 	ns.Declare(Def{Key: "core.steal", Kind: Boolean})
+}
+
+// OpenAPI conformance (found by the vanilla suite): the list is a JSON array even when no flag is declared.
+func TestListWithNoFlagsIsAnEmptyArrayNotNull(t *testing.T) {
+	s, _ := newSvc(t, nil)
+	items, err := s.List(who("t1", "u1", "admin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(map[string]any{"items": items})
+	if string(b) != `{"items":[]}` {
+		t.Errorf("got %s", b)
+	}
 }

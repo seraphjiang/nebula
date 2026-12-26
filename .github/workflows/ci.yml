@@ -97,6 +97,36 @@ jobs:
           retention-days: 30
           if-no-files-found: warn
 
+  # Vanilla Nebula: the platform alone, no extensions installed or in the registry (tests/vanilla): boot, sign-in, empty
+  # state, extension manager, first install and removal, OpenAPI conformance against the live server, accessibility, size
+  # budget, and the guard that fails when core code names an extension id. Its own job so its result is visible on its own.
+  vanilla:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NEBULA_REQUIRE_BROWSER: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright-core install --with-deps chromium
+      - run: mkdir -p reports
+      - name: Vanilla suite (no extensions)
+        run: npm run test:vanilla # writes reports/vanilla-e2e.xml
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: vanilla-reports
+          path: reports/
+          retention-days: 30
+          if-no-files-found: warn
+
   # Integration tests of the data-source connectors against real OpenSearch, Prometheus and ClickHouse (service
   # containers, loopback ports like the local dev stack, see docs/DEVDATA.md). The ClickHouse password is
   # derived from the run id: it only protects a container that lives for this job.
@@ -256,7 +286,7 @@ jobs:
       - run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
 
   build:
-    needs: test
+    needs: [test, vanilla]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -287,7 +317,7 @@ jobs:
           if-no-files-found: error
 
   docker:
-    needs: test
+    needs: [test, vanilla]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

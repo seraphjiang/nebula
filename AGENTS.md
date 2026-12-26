@@ -31,10 +31,10 @@ A lightweight, extension-first rebuild of OpenSearch Dashboards for agentic syst
 | `api/openapi.yaml` | The API contract (areas marked `# >>> paths:<area>`, `# >>> schemas:<area>`) |
 | `schema/` | Extension manifest JSON Schema |
 | `shell/` | Browser shell: `app.ts`, `boot.js` (freezes built-ins), `agent/`, `automation/`, `theme/`, `views/` |
-| `packages/sdk`, `packages/ui` | `@nebula/sdk`, `@nebula/ui` (kit; `@nebula/ui/charts` is a separate lazy entry with TimeSeries, BarChart, StatPanel, FrameTable, Heatmap, FrameViz, `docs/CHARTS.md`) |
+| `packages/sdk`, `packages/ui`, `packages/testkit` | `@nebula/sdk`, `@nebula/ui` (kit; `@nebula/ui/charts` is a separate lazy entry with TimeSeries, BarChart, StatPanel, FrameTable, Heatmap, FrameViz, `docs/CHARTS.md`), `@nebula/testkit` (extension test kit: start a server, install, log in per role, open the extension, scripted model, conformance checks; `nebula ext test`) |
 | `extensions/` | `hello-ext` (sample plus WASM), `explore`, `dashboards`, `search`, `agent-sample`, `explorer` (log search), `_shared` (shared viz code) |
 | `scripts/` | `build.mjs` (shell and extension builds), `ci/` (report tooling), `devdata.sh`, `record-size.sh` |
-| `tests/` | `contract`, `unit`, `ext`, `views`, `e2e` (node:test with the real binary), `ui` (Playwright specs), `harness` (Playwright fixtures), `perf` |
+| `tests/` | `contract`, `unit`, `ext`, `views`, `e2e` (node:test with the real binary), `ui` (Playwright specs), `vanilla` (core with no extensions), `harness` (Playwright fixtures), `perf` |
 | `deploy/`, `Dockerfile`, `docker-compose.yml`, `Makefile` | Packaging and hosting |
 | `docs/` | Design and operating docs; `docs/BACKLOG.md` is the work queue |
 
@@ -52,6 +52,9 @@ Setup: `npm install` (Go 1.27 and Node needed). In a fresh worktree you may syml
 | Views (shell screens) | `npm run test:views` |
 | Go (gofmt, vet, race) | `npm run test:go`; one package: `go test ./core/server/vault` |
 | Shell e2e (node:test, real binary) | `npm run test:e2e` |
+| Vanilla Nebula, no extensions (Playwright, guard) | `npm run test:vanilla` |
+| Test one extension (conformance set) | `npm run ext:test -- extensions/<dir>` or `nebula ext test <dir>` (`packages/testkit`, `docs/TESTING.md`) |
+| Test counts per layer | `npm run test:inventory` |
 | Browser UI tests (Playwright) | `npm run test:ui:e2e`; one file `npm run test:ui:e2e -- tests/ui/auth.spec.mjs`; update snapshots `npm run test:ui:e2e:update` |
 | Build shell | `npm run build:shell` |
 | Build extensions | `npm run build:ext` |
@@ -93,7 +96,7 @@ Playwright UI tests start their own `nebula` on an ephemeral loopback port with 
 
 ## 7. How to add things
 
-- **An extension**: copy `extensions/hello-ext` (or `extensions/explorer` for a larger one). Write `nebula.json` (valid against the schema; `npm run test:contract` validates every `extensions/*/nebula.json`), `web/src/index.ts` with `defineExtension`, a `tsconfig.json` extending `tsconfig.ext.json`. Add it to the `typecheck` and `build:ext` scripts in `package.json`, and a size budget in `tests/ext/size.test.mjs`. The dev graph discovers extensions on its own. Pack with `nebula ext pack <dir>` (`nebula ext keygen`, `verify`). Request the fewest permissions.
+- **An extension**: copy `extensions/hello-ext` (or `extensions/explorer` for a larger one). Write `nebula.json` (valid against the schema; `npm run test:contract` validates every `extensions/*/nebula.json`), `web/src/index.ts` with `defineExtension`, a `tsconfig.json` extending `tsconfig.ext.json`. Add it to the `typecheck` and `build:ext` scripts in `package.json`, and a size budget in `tests/ext/size.test.mjs`. The dev graph discovers extensions on its own. Pack with `nebula ext pack <dir>` (`nebula ext keygen`, `verify`). Request the fewest permissions. Add it to `EXTENSIONS` in `tests/ext/conformance.test.mjs` (the kit's conformance set: manifest, isolation, a11y, commands, no secrets, uninstall cleanup) and run `npm run ext:test -- extensions/<dir>` while you work. Core and the shell must never name an extension id (`tests/vanilla/guard.test.mjs`).
 - **A datasource type**: built in, implement `connector.Connector` and register it from `init()` in `core/server/connector` (see an existing one and `docs/INTERFACES.md` 2a). From an extension, declare `contributes.datasourceTypes[]` with config and credential JSON Schemas (`core/server/datasource/exttypes.go`). Credentials always live in the vault.
 - **A query language**: implement `query.Language` (Validate, Normalize, Complete, Explain) in `core/server/query` and register in `init()` as `ppl.go` does; or declare `contributes.queryLanguages[]` in a manifest for keyword-level support. Name it in the datasource type's `queryLanguages`.
 - **An API operation**: add the path and schemas at your area marker in `api/openapi.yaml`; add the handler to your `httpapi.Module.Handlers` by operationId; remove it from `httpapi.Planned` if listed. Run `npm run test:contract` and the Go tests (the server refuses to start with an operation that has no handler).
