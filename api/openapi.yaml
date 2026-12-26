@@ -934,7 +934,9 @@ components:
         registry: { type: string }
         allowUnsigned: { type: boolean, default: false }
         grantPermissions: { type: array, items: { type: string } }
-        withDependencies: { type: boolean, default: false, description: Install missing required dependencies first (each blocked, no grants). Without it a missing dependency is refused with code dependencies_required and the list to install. }
+        withDependencies: { type: boolean, default: false, description: Install missing required dependencies first (each blocked, no grants). Needs `confirm`. Without both a missing dependency is refused with code dependencies_required and the list to install. }
+        confirm: { type: string, description: "The `confirm` token of planExtensionChange for this install. It covers every step's id, version, source and digest; a registry that changed after the plan invalidates it." }
+        sources: { type: object, additionalProperties: { type: string }, description: Extension id to source to use where several sources offer it }
     ExtensionPolicyPatch:
       type: object
       properties:
@@ -1149,6 +1151,7 @@ components:
         cascade: { type: boolean, default: false, description: For disable and uninstall, include the extensions that require this one }
         withDependencies: { type: boolean, default: false, description: For enable, raise the policy of required dependencies }
         includeOptional: { type: boolean, default: false, description: For install, also install optional dependencies that are available }
+        sources: { type: object, additionalProperties: { type: string }, description: "Extension id to source (registry name) to use where several sources offer it; without it an id offered with different content is refused as ambiguous_source" }
     ExtensionPlanStep:
       type: object
       required: [action, id]
@@ -1160,11 +1163,16 @@ components:
         policy: { type: string }
         reason: { type: string }
         requiredBy: { type: array, items: { type: string } }
+        source: { type: string, description: For install steps, the registry the content comes from ("local" is the built-in registry) }
+        digest: { type: string, description: For install steps, the content digest the executor must find unchanged }
+        trust: { enum: [builtin, operator, tenant], description: Trust level of the source }
+        signed: { type: boolean }
+        signer: { type: string }
     ExtensionPlanProblem:
       type: object
       required: [code, id, message]
       properties:
-        code: { enum: [missing_dependency, version_out_of_range, missing_point, dependency_cycle, policy_conflict, has_dependents, already_installed, not_installed, not_found, point_conflict, point_owner_not_dependency, invalid_contribution, too_many_contributions] }
+        code: { enum: [missing_dependency, version_out_of_range, missing_point, dependency_cycle, policy_conflict, has_dependents, already_installed, not_installed, not_found, point_conflict, point_owner_not_dependency, invalid_contribution, too_many_contributions, ambiguous_source, untrusted_source, graph_too_large, lookup_timeout] }
         id: { type: string, description: The extension the problem is about }
         message: { type: string }
         hint: { type: string }
@@ -1257,7 +1265,9 @@ components:
         registry: { type: string, description: Registry name from the server configuration; default is the first }
         allowUnsigned: { type: boolean, default: false, description: Only honoured when the tenant policy allows unsigned extensions. A present but invalid signature is never overridden. }
         grantPermissions: { type: array, items: { type: string } }
-        withDependencies: { type: boolean, default: false, description: Install missing required dependencies first, from the same registry }
+        withDependencies: { type: boolean, default: false, description: Install missing required dependencies first. Needs `confirm`. }
+        confirm: { type: string, description: The `confirm` token of planExtensionChange for this install (pins source and digest of every step) }
+        sources: { type: object, additionalProperties: { type: string }, description: Extension id to source to use where several sources offer it }
     StageUpdateRequest:
       type: object
       additionalProperties: false

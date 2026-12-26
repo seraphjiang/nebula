@@ -117,7 +117,9 @@ func OpenWithState(cfg Config, st store.Store, al *audit.Log, build func(registr
 		s.regs[r.Name()] = r
 	}
 	if cfg.Deps != nil {
-		cfg.Deps.AddSource(s.registryCandidate)
+		for _, r := range cfg.Registries { // operator configured registries: more trusted than anything a tenant adds
+			cfg.Deps.AddSource(extdeps.Source{Name: r.Name(), Trust: extdeps.TrustOperator, Offers: s.registryOffers(r)})
+		}
 	}
 	if err := s.loadRevocations(context.Background()); err != nil {
 		db.Close()
@@ -202,11 +204,14 @@ type ExtensionVersions struct {
 
 type InstallRequest struct {
 	// WithDependencies confirms that missing required dependencies are installed first (blocked, no grants).
-	WithDependencies bool     `json:"withDependencies"`
-	Version          string   `json:"version"`
-	Registry         string   `json:"registry"`
-	AllowUnsigned    bool     `json:"allowUnsigned"`
-	GrantPermissions []string `json:"grantPermissions"`
+	WithDependencies bool              `json:"withDependencies"`
+	Confirm          string            `json:"confirm"` // the plan token (see extdeps.InstallToken)
+	Sources          map[string]string `json:"sources"` // extension id -> source where several offer it
+	ExpectDigest     string            `json:"-"`       // set by the dependency installer: the digest the plan pinned
+	Version          string            `json:"version"`
+	Registry         string            `json:"registry"`
+	AllowUnsigned    bool              `json:"allowUnsigned"`
+	GrantPermissions []string          `json:"grantPermissions"`
 }
 
 type UpdateRequest struct {
@@ -632,7 +637,10 @@ func (s *Service) Install(ctx context.Context, id string, req InstallRequest, dr
 		if bad := missing(req.GrantPermissions, v.pkg.Manifest.Permissions); len(bad) > 0 {
 			return apierr.Validation("cannot grant permissions the extension does not request: "+strings.Join(bad, ", "), "Requested: "+strings.Join(v.pkg.Manifest.Permissions, ", ")+".")
 		}
-		deps, err := s.checkInstall(ctx, v.pkg.Manifest, req)
+		if req.ExpectDigest != "" && v.pkg.Digest != req.ExpectDigest {
+			return apierr.Conflict("plan_changed", id+" from "+r.Name()+" is not the content the plan pinned", "Plan again and confirm the new plan.")
+		}
+		deps, err := s.checkInstall(ctx, v, r, req)
 		if err != nil {
 			return err
 		}
@@ -932,35 +940,36 @@ func (s *Service) Rollback(ctx context.Context, id string, dry bool) (ExtensionV
 
 // ---- dependencies ----
 
-// registryCandidate offers the newest stable version of id from the configured registries as a dependency
-// candidate. It only reads the manifest; the real install verifies signature and policy again.
-func (s *Service) registryCandidate(ctx context.Context, id string) (*manifest.Manifest, bool) {
-	for _, r := range s.cfg.Registries {
-		dl, err := r.Fetch(ctx, id, "")
-		if err != nil {
-			continue
+// registryOffers is the Source of one registry: the newest stable version, fully verified (signature, trust
+// keys, tenant unsigned policy, revocation) exactly like an install would, so a plan never offers what the real
+// install would refuse. Only the manifest, digest and signer leave this function.
+func (s *Service) registryOffers(r *registry.Client) extdeps.OfferFunc {
+	return func(ctx context.Context, id string) []extdeps.Offer {
+		p, ok := tenant.PrincipalFrom(ctx)
+		if !ok {
+			return nil
 		}
-		pk, err := pkg.Read(dl.Archive, s.cfg.Limits)
+		v, err := s.verify(ctx, p.TenantID, r, id, "", true)
 		if err != nil {
-			continue
+			return nil
 		}
-		return pk.Manifest, true
+		return []extdeps.Offer{{Manifest: v.pkg.Manifest, Digest: v.pkg.Digest, Signed: v.signer != "", Signer: v.signer}}
 	}
-	return nil, false
 }
 
-// checkInstall plans the install of the verified manifest m. It returns the dependencies to install first.
-func (s *Service) checkInstall(ctx context.Context, m *manifest.Manifest, req InstallRequest) ([]extdeps.Step, error) {
+// checkInstall plans the install of the verified package v from r. It returns the steps to run first.
+func (s *Service) checkInstall(ctx context.Context, v *verified, r *registry.Client, req InstallRequest) ([]extdeps.Step, error) {
 	if s.cfg.Deps == nil {
 		return nil, nil
 	}
-	root := func(ctx context.Context, id string) (*manifest.Manifest, bool) {
-		if id == m.ID {
-			return m, true
+	m := v.pkg.Manifest
+	root := func(ctx context.Context, id string) []extdeps.Offer {
+		if id == m.ID { // exactly what was verified, not a second lookup that could answer differently
+			return []extdeps.Offer{{Manifest: m, Source: r.Name(), Trust: extdeps.TrustOperator, Digest: v.pkg.Digest, Signed: v.signer != "", Signer: v.signer}}
 		}
-		return s.cfg.Deps.Candidate(ctx, id)
+		return s.cfg.Deps.Offers(ctx, id)
 	}
-	u, err := s.cfg.Deps.Universe(ctx, root)
+	u, err := s.cfg.Deps.Universe(ctx, root, req.Sources)
 	if err != nil {
 		return nil, err
 	}
@@ -968,39 +977,33 @@ func (s *Service) checkInstall(ctx context.Context, m *manifest.Manifest, req In
 	if perr := plan.Err(); perr != nil {
 		return nil, s.cfg.Deps.Record(ctx, "extension.install", m.ID, perr, map[string]any{"problems": plan.Problems})
 	}
-	need := plan.Steps[:len(plan.Steps)-1]
-	if len(need) > 0 && !req.WithDependencies {
-		e := apierr.Conflict("dependencies_required", m.ID+" needs other extensions installed first",
-			"Repeat the request with withDependencies=true to install them too (planExtensionChange shows the plan).")
-		for _, st := range need {
-			e.Details = append(e.Details, apierr.Detail{Path: st.ID, Issue: "install " + st.Version + " (" + st.Reason + ")"})
-		}
-		return nil, e
+	if cerr := extdeps.CheckInstallConfirmation(plan, req.WithDependencies, req.Confirm); cerr != nil {
+		return nil, s.cfg.Deps.Record(ctx, "extension.install", m.ID, cerr, map[string]any{"plan": plan.Steps})
 	}
-	return need, nil
+	return plan.Steps[:len(plan.Steps)-1], nil
 }
 
-// installDependencies installs the planned dependencies, dependencies first, each blocked and without grants.
+// installDependencies installs the planned dependencies, dependencies first, each blocked and without grants,
+// each exactly the source and digest the plan pinned (anything else fails: the registry changed after the plan).
 func (s *Service) installDependencies(ctx context.Context, steps []extdeps.Step, req InstallRequest) error {
 	for _, st := range steps {
-		var e *manifest.Entry
-		if s.cfg.Catalog != nil {
-			e, _ = s.cfg.Catalog.Get(st.ID)
-		}
-		if e != nil {
-			// Offered by the local registry: same rows as the built-in installer writes.
+		if st.Source == "local" {
+			offers := s.cfg.Deps.LocalOffers(ctx, st.ID)
+			if len(offers) != 1 || offers[0].Digest != st.Digest {
+				return apierr.Conflict("plan_changed", "the local copy of "+st.ID+" changed since the plan was made", "Plan again and confirm the new plan.")
+			}
 			if _, exists, err := s.st.GetExt(ctx, st.ID); err != nil || exists {
 				if err != nil {
 					return err
 				}
 				continue
 			}
-			if err := s.st.PutExt(ctx, store.TenantExt{ID: st.ID, Version: e.Manifest.Version, Policy: "blocked", InstalledAt: s.now().UTC()}); err != nil {
+			if err := s.st.PutExt(ctx, store.TenantExt{ID: st.ID, Version: offers[0].Manifest.Version, Policy: "blocked", InstalledAt: s.now().UTC()}); err != nil {
 				return err
 			}
 			continue
 		}
-		if _, err := s.Install(ctx, st.ID, InstallRequest{Registry: req.Registry, AllowUnsigned: req.AllowUnsigned}, false); err != nil {
+		if _, err := s.Install(ctx, st.ID, InstallRequest{Registry: st.Source, AllowUnsigned: req.AllowUnsigned, ExpectDigest: st.Digest}, false); err != nil {
 			return fmt.Errorf("installing dependency %s: %w", st.ID, err)
 		}
 	}
@@ -1013,7 +1016,7 @@ func (s *Service) checkUpdate(ctx context.Context, id string, next *manifest.Man
 	if s.cfg.Deps == nil {
 		return nil
 	}
-	u, err := s.cfg.Deps.Universe(ctx, s.cfg.Deps.Candidate)
+	u, err := s.cfg.Deps.Universe(ctx, s.cfg.Deps.Offers, nil)
 	if err != nil {
 		return err
 	}

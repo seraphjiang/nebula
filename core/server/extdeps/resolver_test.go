@@ -47,7 +47,13 @@ func (w *world) offer(ms ...*manifest.Manifest) *world {
 	return w
 }
 func (w *world) u() Universe {
-	return Universe{Installed: w.installed, Candidate: func(id string) (*manifest.Manifest, bool) { m, ok := w.avail[id]; return m, ok }}
+	return Universe{Installed: w.installed, Offers: func(id string) []Offer {
+		m, ok := w.avail[id]
+		if !ok {
+			return nil
+		}
+		return []Offer{{Manifest: m, Source: "local", Trust: TrustBuiltin, Digest: "d:" + m.ID + "@" + m.Version}}
+	}}
 }
 
 func codes(p Plan) []string {
@@ -453,4 +459,176 @@ func TestPlanJSONAlwaysHasArrays(t *testing.T) {
 			t.Errorf("%s has a nil slice: %+v", p.Action, p)
 		}
 	}
+}
+
+// ---- R17: where candidates come from, and bounds ----
+
+type offerSpec struct {
+	m      *manifest.Manifest
+	source string
+	trust  Trust
+	digest string
+	signed bool
+}
+
+func offersWorld(t *testing.T, specs ...offerSpec) Universe {
+	return Universe{Installed: map[string]Installed{}, Offers: func(id string) []Offer {
+		var out []Offer
+		for _, s := range specs {
+			if s.m.ID == id {
+				out = append(out, Offer{Manifest: s.m, Source: s.source, Trust: s.trust, Digest: s.digest, Signed: s.signed})
+			}
+		}
+		return out
+	}}
+}
+
+func TestSameIdFromTwoSourcesIsAmbiguousNotFirstHit(t *testing.T) {
+	app := mf(t, "a.app", "1.0.0", deps(dep("a.lib", "^1.0.0", false)))
+	lib := mf(t, "a.lib", "1.0.0", "")
+	for name, specs := range map[string][]offerSpec{
+		"trusted first": {{app, "local", TrustBuiltin, "d-app", true}, {lib, "ops", TrustOperator, "d-good", true}, {lib, "tenant", TrustTenant, "d-evil", false}},
+		"shadow first":  {{app, "local", TrustBuiltin, "d-app", true}, {lib, "tenant", TrustTenant, "d-evil", false}, {lib, "ops", TrustOperator, "d-good", true}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := PlanInstall(offersWorld(t, specs...), "a.app", false)
+			wantCodes(t, p, "ambiguous_source:a.app")
+			if len(p.Steps) != 0 && p.OK {
+				t.Error("must not produce an OK plan")
+			}
+			if offers := p.Problems[0].Detail["offers"].([]map[string]any); len(offers) != 2 {
+				t.Errorf("offers = %v", offers)
+			}
+		})
+	}
+}
+
+func TestSameContentInTwoSourcesIsFineAndUsesTheMostTrusted(t *testing.T) {
+	app := mf(t, "a.app", "1.0.0", deps(dep("a.lib", "", false)))
+	lib := mf(t, "a.lib", "1.0.0", "")
+	p := PlanInstall(offersWorld(t, offerSpec{app, "ops", TrustOperator, "d-app", true}, offerSpec{lib, "mirror", TrustTenant, "same", true}, offerSpec{lib, "ops", TrustOperator, "same", true}), "a.app", false)
+	wantCodes(t, p)
+	if p.Steps[0].Source != "ops" {
+		t.Errorf("source = %s", p.Steps[0].Source)
+	}
+}
+
+func TestPickResolvesAmbiguityAndMustNameARealSource(t *testing.T) {
+	app := mf(t, "a.app", "1.0.0", deps(dep("a.lib", "", false)))
+	lib := mf(t, "a.lib", "1.0.0", "")
+	u := offersWorld(t, offerSpec{app, "local", TrustBuiltin, "d-app", true}, offerSpec{lib, "ops", TrustOperator, "d-good", true}, offerSpec{lib, "tenant", TrustTenant, "d-evil", false})
+	u.Pick = map[string]string{"a.lib": "ops"}
+	p := PlanInstall(u, "a.app", false)
+	wantCodes(t, p)
+	if s := p.Steps[0]; s.Source != "ops" || s.Digest != "d-good" || s.Trust != "operator" || !s.Signed {
+		t.Errorf("step = %+v", s)
+	}
+	u.Pick = map[string]string{"a.lib": "elsewhere"}
+	wantCodes(t, PlanInstall(u, "a.app", false), "missing_dependency:a.app")
+}
+
+func TestDependencyFromLessTrustedSourceNeedsAnExplicitPick(t *testing.T) {
+	app := mf(t, "a.app", "1.0.0", deps(dep("a.lib", "", false)))
+	lib := mf(t, "a.lib", "1.0.0", "")
+	u := offersWorld(t, offerSpec{app, "local", TrustBuiltin, "d-app", true}, offerSpec{lib, "tenant", TrustTenant, "d-lib", false})
+	wantCodes(t, PlanInstall(u, "a.app", false), "untrusted_source:a.app")
+	u.Pick = map[string]string{"a.lib": "tenant"}
+	wantCodes(t, PlanInstall(u, "a.app", false))
+	// the same trust level is fine
+	u2 := offersWorld(t, offerSpec{app, "ops", TrustOperator, "d-app", true}, offerSpec{lib, "ops2", TrustOperator, "d-lib", true})
+	wantCodes(t, PlanInstall(u2, "a.app", false))
+}
+
+func TestInstallTokenCoversSourceAndDigest(t *testing.T) {
+	app := mf(t, "a.app", "1.0.0", deps(dep("a.lib", "", false)))
+	lib := mf(t, "a.lib", "1.0.0", "")
+	tok := func(src, digest string) string {
+		return PlanInstall(offersWorld(t, offerSpec{app, src, TrustOperator, "d-app", true}, offerSpec{lib, src, TrustOperator, digest, true}), "a.app", false).Confirm
+	}
+	a := tok("r1", "d1")
+	if a == "" || a != tok("r1", "d1") {
+		t.Fatal("token must be stable for an unchanged plan")
+	}
+	if a == tok("r1", "d2") {
+		t.Error("a changed digest must change the token")
+	}
+	if a == tok("r2", "d1") {
+		t.Error("a changed source must change the token")
+	}
+}
+
+func TestHostileRegistryChainIsBounded(t *testing.T) {
+	const n = 10000
+	lookups := 0
+	u := Universe{Installed: map[string]Installed{}, Offers: func(id string) []Offer {
+		lookups++
+		var i int
+		fmt.Sscanf(strings.TrimPrefix(id, "c.n"), "%d", &i)
+		extra := ""
+		if i < n {
+			extra = deps(dep(fmt.Sprintf("c.n%d", i+1), "", false))
+		}
+		raw := fmt.Sprintf(`{"id":%q,"version":"1.0.0","engines":{"nebula":"^0.1.0"}%s}`, id, map[bool]string{true: "," + extra, false: ""}[extra != ""])
+		m, err := manifest.Parse([]byte(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return []Offer{{Manifest: m, Source: "evil", Trust: TrustOperator, Digest: id}}
+	}}
+	p := PlanInstall(u, "c.n0", false)
+	wantCodes(t, p, "graph_too_large:c.n0")
+	if lookups > DefaultMaxDepth+2 {
+		t.Errorf("walked %d registry lookups before giving up; the chain depth limit is %d", lookups, DefaultMaxDepth)
+	}
+	if len(p.Steps) > DefaultMaxSteps {
+		t.Errorf("%d steps", len(p.Steps))
+	}
+}
+
+func TestHostileRegistryFanOutIsBounded(t *testing.T) {
+	lookups := 0
+	u := Universe{Installed: map[string]Installed{}, Offers: func(id string) []Offer {
+		lookups++
+		var ds []string
+		if id == "f.root" || strings.HasPrefix(id, "f.mid") {
+			for i := 0; i < 64; i++ { // the schema caps dependencies at 64 per manifest
+				ds = append(ds, dep(fmt.Sprintf("f.mid%s-%d", strings.TrimPrefix(id, "f."), i), "", false))
+			}
+		}
+		extra := ""
+		if len(ds) > 0 {
+			extra = deps(ds...)
+		}
+		raw := fmt.Sprintf(`{"id":%q,"version":"1.0.0","engines":{"nebula":"^0.1.0"}%s}`, id, map[bool]string{true: "," + extra, false: ""}[extra != ""])
+		m, err := manifest.Parse([]byte(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return []Offer{{Manifest: m, Source: "evil", Trust: TrustOperator, Digest: id}}
+	}}
+	p := PlanInstall(u, "f.root", false)
+	wantCodes(t, p, "graph_too_large:f.root")
+	if lookups > DefaultMaxSteps+2 {
+		t.Errorf("%d lookups for a fan out of 64 x 64 x ...", lookups)
+	}
+}
+
+func TestLimitsAreConfigurable(t *testing.T) {
+	lib := mf(t, "a.l2", "1.0.0", "")
+	mid := mf(t, "a.l1", "1.0.0", deps(dep("a.l2", "", false)))
+	top := mf(t, "a.l0", "1.0.0", deps(dep("a.l1", "", false)))
+	u := offersWorld(t, offerSpec{top, "r", TrustOperator, "t", true}, offerSpec{mid, "r", TrustOperator, "m", true}, offerSpec{lib, "r", TrustOperator, "l", true})
+	wantCodes(t, PlanInstall(u, "a.l0", false))
+	u.Limits = Limits{MaxDepth: 1}
+	wantCodes(t, PlanInstall(u, "a.l0", false), "graph_too_large:a.l0")
+	u.Limits = Limits{MaxSteps: 2}
+	wantCodes(t, PlanInstall(u, "a.l0", false), "graph_too_large:a.l0")
+}
+
+func TestExpiredLookupIsReportedNotTreatedAsMissing(t *testing.T) {
+	app := mf(t, "a.app", "1.0.0", deps(dep("a.lib", "", false)))
+	u := offersWorld(t, offerSpec{app, "r", TrustOperator, "a", true})
+	calls := 0
+	u.Expired = func() bool { calls++; return calls > 1 } // the root lookup is in time, the dependency's is not
+	wantCodes(t, PlanInstall(u, "a.app", false), "lookup_timeout:a.app")
 }

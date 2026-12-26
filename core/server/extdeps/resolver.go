@@ -8,6 +8,8 @@ package extdeps
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -33,6 +35,10 @@ const (
 	CodePointNotDependency  = "point_owner_not_dependency" // contributes to a point whose owner is not a declared dependency
 	CodeInvalidContribution = "invalid_contribution"       // a contribution does not match the point schema
 	CodeTooManyContribs     = "too_many_contributions"     // more contributions than the point allows
+	CodeAmbiguousSource     = "ambiguous_source"           // several sources offer the id with different content: the caller must pick one
+	CodeUntrustedSource     = "untrusted_source"           // a dependency would come from a less trusted source than its dependent
+	CodeGraphTooLarge       = "graph_too_large"            // the plan needs more extensions or a deeper chain than the limits allow
+	CodeLookupTimeout       = "lookup_timeout"             // asking the registries took longer than the deadline
 )
 
 // Problem is one reason a plan cannot proceed.
@@ -57,6 +63,13 @@ type Step struct {
 	Policy      string   `json:"policy,omitempty"`
 	Reason      string   `json:"reason,omitempty"`
 	RequiredBy  []string `json:"requiredBy,omitempty"`
+	// Where an install comes from, pinned: the executor installs exactly this digest from this source and fails
+	// when either changed since the plan (the confirm token covers them).
+	Source string `json:"source,omitempty"`
+	Digest string `json:"digest,omitempty"`
+	Trust  string `json:"trust,omitempty"`
+	Signed bool   `json:"signed,omitempty"`
+	Signer string `json:"signer,omitempty"`
 }
 
 // Plan is the answer to "what would happen if". OK is true when there are no problems and the plan can run
@@ -83,11 +96,146 @@ type Installed struct {
 	Manifest *manifest.Manifest
 }
 
+// Trust orders the places an extension can come from. A dependency must come from a source at least as trusted
+// as its dependent unless the caller names the source explicitly (Universe.Pick).
+type Trust int
+
+const (
+	TrustTenant   Trust = 1 // added by a tenant admin (their own registry, uploads)
+	TrustOperator Trust = 2 // configured by the operator of the server (--registry)
+	TrustBuiltin  Trust = 3 // the local registry shipped with the server
+)
+
+func (t Trust) String() string {
+	switch t {
+	case TrustBuiltin:
+		return "builtin"
+	case TrustOperator:
+		return "operator"
+	}
+	return "tenant"
+}
+
+// Offer is one installable version of an extension from one source.
+type Offer struct {
+	Manifest *manifest.Manifest
+	Source   string // registry name; "local" for the built-in registry
+	Trust    Trust
+	Digest   string // content digest of what would be installed
+	Signed   bool
+	Signer   string
+}
+
+// Limits bound the graph a registry can make a plan walk. Zero values mean the defaults.
+type Limits struct {
+	MaxSteps int // extensions one plan may install (default 64)
+	MaxDepth int // longest dependency chain (default 16)
+}
+
+const (
+	DefaultMaxSteps = 64
+	DefaultMaxDepth = 16
+)
+
+func (l Limits) steps() int {
+	if l.MaxSteps > 0 {
+		return l.MaxSteps
+	}
+	return DefaultMaxSteps
+}
+func (l Limits) depth() int {
+	if l.MaxDepth > 0 {
+		return l.MaxDepth
+	}
+	return DefaultMaxDepth
+}
+
 // Universe is the state a plan is computed against.
 type Universe struct {
 	Installed map[string]Installed
-	// Candidate returns the manifest an install or update of id would use (the newest installable version).
-	Candidate func(id string) (*manifest.Manifest, bool)
+	// Offers returns every source's installable version of id (all of them: the resolver, not the lookup, decides).
+	Offers func(id string) []Offer
+	// Pick names, per extension id, the source the caller chose where several offer it.
+	Pick   map[string]string
+	Limits Limits
+	// Expired reports that the lookup deadline passed; offers answered after that are not trusted.
+	Expired func() bool
+}
+
+func (u Universe) offers(id string) []Offer {
+	if u.Offers == nil {
+		return nil
+	}
+	return u.Offers(id)
+}
+
+// choose picks the offer for id. It returns a problem instead of guessing: ids offered by several sources with
+// different content need the caller's choice, and a pick must name a source that really offers the id.
+func (u Universe) choose(id, requiredBy string) (Offer, *Problem) {
+	all := u.offers(id)
+	if u.Expired != nil && u.Expired() {
+		return Offer{}, &Problem{Code: CodeLookupTimeout, ID: requiredBy, Message: "looking up " + id + " in the registries timed out",
+			Hint: "Retry; if a registry is slow or hostile, remove it.", Detail: map[string]any{"dependency": id}}
+	}
+	if len(all) == 0 {
+		return Offer{}, nil
+	}
+	if want, ok := u.Pick[id]; ok {
+		for _, o := range all {
+			if o.Source == want {
+				return o, nil
+			}
+		}
+		return Offer{}, &Problem{Code: CodeMissingDependency, ID: requiredBy, Message: fmt.Sprintf("the source %q you picked for %s does not offer it", want, id),
+			Hint: "Pick one of: " + strings.Join(sourcesOf(all), ", ") + ".", Detail: map[string]any{"dependency": id, "sources": sourcesOf(all)}}
+	}
+	digests := map[string]bool{}
+	for _, o := range all {
+		digests[o.Digest] = true
+	}
+	if len(digests) > 1 {
+		var offered []map[string]any
+		for _, o := range all {
+			offered = append(offered, map[string]any{"source": o.Source, "version": o.Manifest.Version, "digest": o.Digest, "trust": o.Trust.String(), "signed": o.Signed})
+		}
+		return Offer{}, &Problem{Code: CodeAmbiguousSource, ID: requiredBy, Message: fmt.Sprintf("%s is offered by several sources with different content: %s", id, strings.Join(sourcesOf(all), ", ")),
+			Hint: "Choose the source explicitly (sources: {\"" + id + "\": \"<source>\"}). Nebula never picks one silently.", Detail: map[string]any{"dependency": id, "offers": offered}}
+	}
+	best := all[0]
+	for _, o := range all[1:] {
+		if o.Trust > best.Trust {
+			best = o
+		}
+	}
+	return best, nil
+}
+
+func sourcesOf(os []Offer) []string {
+	var out []string
+	for _, o := range os {
+		out = append(out, o.Source)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func stepOf(o Offer, requiredBy string) Step {
+	st := Step{Action: "install", ID: o.Manifest.ID, Version: o.Manifest.Version, Source: o.Source, Digest: o.Digest, Trust: o.Trust.String(), Signed: o.Signed, Signer: o.Signer}
+	if requiredBy != "" {
+		st.RequiredBy = []string{requiredBy}
+		st.Reason = "required by " + requiredBy
+	}
+	return st
+}
+
+// InstallToken is what a caller sends as `confirm` to run an install that pulls in other extensions. It covers
+// every step's id, version, source and digest, so a registry that changed content after the plan invalidates it.
+func InstallToken(steps []Step) string {
+	h := sha256.New()
+	for _, st := range steps {
+		fmt.Fprintf(h, "%s|%s|%s|%s|%s\n", st.Action, st.ID, st.Version, st.Source, st.Digest)
+	}
+	return "plan-" + hex.EncodeToString(h.Sum(nil))[:24]
 }
 
 // PolicyRank orders policies: a dependency must rank at least as high as a dependent that is not blocked.
@@ -429,6 +577,31 @@ func newProblems(before, after []Problem) []Problem {
 	return out
 }
 
+// suppressFollowOns drops the missing_dependency the state check reports for something the planner already
+// reported a better problem for (a dependency it refused to pick, an ambiguous source, a graph it gave up on).
+func suppressFollowOns(extra, found []Problem) []Problem {
+	all, pair := false, map[string]bool{}
+	for _, e := range extra {
+		if e.Code == CodeGraphTooLarge || e.Code == CodeLookupTimeout && e.Detail["dependency"] == nil {
+			all = true
+		}
+		if d, ok := e.Detail["dependency"].(string); ok {
+			pair[e.ID+"|"+d] = true
+		}
+	}
+	var out []Problem
+	for _, f := range found {
+		if f.Code == CodeMissingDependency {
+			d, _ := f.Detail["dependency"].(string)
+			if all || pair[f.ID+"|"+d] {
+				continue
+			}
+		}
+		out = append(out, f)
+	}
+	return out
+}
+
 // empty fills the slices a refused plan leaves nil so the JSON always has arrays.
 func (p *Plan) empty() {
 	p.Steps, p.Dependents, p.OptionalMissing, p.Inert = []Step{}, []string{}, []string{}, []string{}
@@ -438,7 +611,7 @@ func (p *Plan) empty() {
 }
 
 func finish(p *Plan, before, after state, extra []Problem) {
-	p.Problems = append(extra, newProblems(before.check(), after.check())...)
+	p.Problems = append(extra, suppressFollowOns(extra, newProblems(before.check(), after.check()))...)
 	if p.Problems == nil {
 		p.Problems = []Problem{}
 	}
@@ -488,7 +661,7 @@ func (s state) dependentsOf(id string, includeBlocked bool) []string {
 
 // PlanInstall plans an install of id, with every missing required dependency (and, with
 // includeOptional, missing optional ones that are installable) before it. New installs are blocked until an
-// admin approves them, so policy ordering is not in play here.
+// admin approves them, so policy ordering is not in play here. Each install step pins its source and digest.
 func PlanInstall(u Universe, id string, includeOptional bool) Plan {
 	plan := Plan{Action: "install", ID: id}
 	before := u.state()
@@ -497,33 +670,59 @@ func PlanInstall(u Universe, id string, includeOptional bool) Plan {
 		plan.empty()
 		return plan
 	}
-	m, ok := u.Candidate(id)
-	if !ok {
+	root, prob := u.choose(id, id)
+	if prob != nil {
+		plan.Problems = []Problem{*prob}
+		plan.empty()
+		return plan
+	}
+	if root.Manifest == nil {
 		plan.Problems = []Problem{{Code: "not_found", ID: id, Message: id + " is not in any registry", Hint: "Use searchStore to find installable extensions."}}
 		plan.empty()
 		return plan
 	}
 	after := before.clone()
 	var steps []Step
-	visiting := map[string]bool{}
 	var extra []Problem
-	var add func(m *manifest.Manifest, requiredBy string)
-	add = func(m *manifest.Manifest, requiredBy string) {
-		if visiting[m.ID] {
-			return
-		}
+	requiredBy := map[string][]string{}
+	visiting := map[string]bool{}
+	tooLarge := false
+	planned := 1 // the root counts
+	var add func(o Offer, depth int)
+	add = func(o Offer, depth int) {
+		m := o.Manifest
 		visiting[m.ID] = true
 		after[m.ID] = &node{id: m.ID, version: m.Version, policy: "blocked", m: m}
 		for _, d := range m.Dependencies {
-			if _, have := after[d.ID]; have {
-				continue // installed already, or planned earlier (a diamond; a cycle is reported by check)
-			}
 			if d.Optional && !includeOptional {
-				plan.OptionalMissing = append(plan.OptionalMissing, d.ID)
+				if _, have := after[d.ID]; !have {
+					plan.OptionalMissing = append(plan.OptionalMissing, d.ID)
+				}
 				continue
 			}
-			dm, found := u.Candidate(d.ID)
-			if !found {
+			if _, have := after[d.ID]; have {
+				if !d.Optional && visiting[d.ID] {
+					requiredBy[d.ID] = append(requiredBy[d.ID], m.ID) // a diamond: the shared step knows every dependent
+				}
+				continue
+			}
+			if tooLarge {
+				return
+			}
+			if depth+1 > u.Limits.depth() || planned >= u.Limits.steps() {
+				tooLarge = true
+				extra = append(extra, Problem{Code: CodeGraphTooLarge, ID: id,
+					Message: fmt.Sprintf("installing %s needs more than %d extensions or a dependency chain deeper than %d", id, u.Limits.steps(), u.Limits.depth()),
+					Hint:    "A registry offered an unusually large graph; refuse it or raise extensions.deps.max_steps and extensions.deps.max_depth.",
+					Detail:  map[string]any{"maxSteps": u.Limits.steps(), "maxDepth": u.Limits.depth()}})
+				return
+			}
+			dep, p := u.choose(d.ID, m.ID)
+			if p != nil {
+				extra = append(extra, *p)
+				continue
+			}
+			if dep.Manifest == nil {
 				if !d.Optional {
 					extra = append(extra, Problem{Code: CodeMissingDependency, ID: m.ID, Message: fmt.Sprintf("%s requires %s%s, which is neither installed nor available in a registry", m.ID, d.ID, rangeSuffix(d.Range)),
 						Hint: "Publish or add " + d.ID + " to a registry, then retry.", Detail: map[string]any{"dependency": d.ID, "range": d.Range}})
@@ -532,36 +731,44 @@ func PlanInstall(u Universe, id string, includeOptional bool) Plan {
 				}
 				continue
 			}
-			add(dm, m.ID)
-		}
-		step := Step{Action: "install", ID: m.ID, Version: m.Version}
-		if requiredBy != "" {
-			step.RequiredBy = []string{requiredBy}
-			step.Reason = "required by " + requiredBy
-		}
-		steps = append(steps, step) // post-order: dependencies before dependents
-	}
-	add(m, "")
-	// Diamond dependencies: record every dependent on the shared step.
-	for i := range steps {
-		for _, other := range steps {
-			if other.ID == steps[i].ID {
+			if _, picked := u.Pick[d.ID]; !picked && dep.Trust < o.Trust {
+				extra = append(extra, Problem{Code: CodeUntrustedSource, ID: m.ID,
+					Message: fmt.Sprintf("%s (%s) would get its dependency %s from %s, a less trusted source (%s)", m.ID, o.Trust, d.ID, dep.Source, dep.Trust),
+					Hint:    "If you trust that source, name it explicitly with sources: {\"" + d.ID + "\": \"" + dep.Source + "\"}.", Detail: map[string]any{"dependency": d.ID, "source": dep.Source}})
 				continue
 			}
-			if nm := after[other.ID].m; nm != nil && declaresRequired(nm, steps[i].ID) && !slices.Contains(steps[i].RequiredBy, other.ID) {
-				steps[i].RequiredBy = append(steps[i].RequiredBy, other.ID)
-				sort.Strings(steps[i].RequiredBy)
-			}
+			requiredBy[d.ID] = append(requiredBy[d.ID], m.ID)
+			planned++
+			add(dep, depth+1)
+		}
+		st := stepOf(o, "")
+		steps = append(steps, st) // post-order: dependencies before dependents
+	}
+	add(root, 0)
+	for i := range steps {
+		rb := slices.Compact(sortedCopy(requiredBy[steps[i].ID]))
+		if len(rb) > 0 {
+			steps[i].RequiredBy = rb
+			steps[i].Reason = "required by " + strings.Join(rb, ", ")
 		}
 	}
 	plan.Steps = steps
 	plan.RequiresConfirmation = len(steps) > 1
+	if plan.RequiresConfirmation {
+		plan.Confirm = InstallToken(steps)
+	}
 	finish(&plan, before, after, extra)
 	plan.Problems = dedupe(plan.Problems)
 	plan.OK = len(plan.Problems) == 0
 	sort.Strings(plan.OptionalMissing)
 	plan.OptionalMissing = slices.Compact(plan.OptionalMissing)
 	return plan
+}
+
+func sortedCopy(in []string) []string {
+	out := slices.Clone(in)
+	sort.Strings(out)
+	return out
 }
 
 func declaresRequired(m *manifest.Manifest, id string) bool {
@@ -603,10 +810,12 @@ func PlanUpdate(u Universe, id string, next *manifest.Manifest) Plan {
 	var steps []Step
 	var extra []Problem
 	visiting := map[string]bool{id: true}
-	var add func(m *manifest.Manifest)
-	add = func(m *manifest.Manifest) {
+	tooLarge := false
+	planned := 1
+	var add func(m *manifest.Manifest, depth int)
+	add = func(m *manifest.Manifest, depth int) {
 		for _, d := range m.Dependencies {
-			if _, have := after[d.ID]; have || (d.Optional) {
+			if _, have := after[d.ID]; have || d.Optional {
 				if d.Optional {
 					if _, have := after[d.ID]; !have {
 						plan.OptionalMissing = append(plan.OptionalMissing, d.ID)
@@ -614,30 +823,42 @@ func PlanUpdate(u Universe, id string, next *manifest.Manifest) Plan {
 				}
 				continue
 			}
-			dm, found := u.Candidate(d.ID)
-			if !found {
+			if tooLarge {
+				return
+			}
+			if depth+1 > u.Limits.depth() || planned >= u.Limits.steps() {
+				tooLarge = true
+				extra = append(extra, Problem{Code: CodeGraphTooLarge, ID: id, Message: fmt.Sprintf("updating %s needs more than %d new extensions or a chain deeper than %d", id, u.Limits.steps(), u.Limits.depth()),
+					Hint: "A registry offered an unusually large graph.", Detail: map[string]any{"maxSteps": u.Limits.steps(), "maxDepth": u.Limits.depth()}})
+				return
+			}
+			dep, p := u.choose(d.ID, m.ID)
+			if p != nil {
+				extra = append(extra, *p)
+				continue
+			}
+			if dep.Manifest == nil {
 				extra = append(extra, Problem{Code: CodeMissingDependency, ID: m.ID, Message: fmt.Sprintf("%s %s requires %s%s, which is neither installed nor available", m.ID, m.Version, d.ID, rangeSuffix(d.Range)),
 					Hint: "Publish or add " + d.ID + ", or stay on the current version.", Detail: map[string]any{"dependency": d.ID, "range": d.Range}})
 				continue
 			}
+			dm := dep.Manifest
 			if visiting[dm.ID] {
 				continue
 			}
 			visiting[dm.ID] = true
+			planned++
 			// A new dependency of an approved extension is installed and raised to the dependent's policy in one go.
 			pol := after[m.ID].policy
-			if d.Optional {
-				pol = "blocked"
-			}
 			after[dm.ID] = &node{id: dm.ID, version: dm.Version, policy: pol, m: dm}
-			add(dm)
-			steps = append(steps, Step{Action: "install", ID: dm.ID, Version: dm.Version, RequiredBy: []string{m.ID}, Reason: "required by " + m.ID + " " + m.Version})
+			add(dm, depth+1)
+			steps = append(steps, stepOf(dep, m.ID))
 			if pol != "blocked" {
 				steps = append(steps, Step{Action: "raise-policy", ID: dm.ID, Policy: pol, RequiredBy: []string{m.ID}, Reason: "required by " + m.ID + " (" + pol + ")"})
 			}
 		}
 	}
-	add(next)
+	add(next, 0)
 	steps = append(steps, Step{Action: "update", ID: id, Version: next.Version, FromVersion: cur.version})
 	plan.Steps = steps
 	plan.Dependents = before.dependentsOf(id, true)

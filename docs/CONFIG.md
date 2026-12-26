@@ -57,6 +57,9 @@ log:
 | `datasource.query_max_rows` | int | `10000` |  | `--query-max-rows` | tenant (tighten only), hot | Hard cap on rows any datasource query may return. A tenant may lower it for itself, never raise it. |
 | `datasource.query_timeout` | duration | `30s` |  | `--query-timeout` | tenant (tighten only), hot | Time limit for one datasource query or test. A tenant may shorten it for itself, never extend it. |
 | `extensions.allow_unsigned` | bool | `false` |  | `--allow-unsigned` |  | Allow installing unsigned extensions without per-request consent. |
+| `extensions.deps.lookup_timeout` | duration | `15s` |  |  |  | Deadline for all registry lookups made while planning one request. |
+| `extensions.deps.max_depth` | int | `16` |  |  |  | Longest dependency chain one plan may follow. |
+| `extensions.deps.max_steps` | int | `64` |  |  |  | Most extensions one install or update plan may install; a registry offering a larger dependency graph is refused with graph_too_large. |
 | `extstorage.max_keys` | int | `2000` | `NEBULA_EXTSTORAGE_MAX_KEYS` |  | hot | Most keys one extension may keep per owner (per user, or per tenant for the shared scope). |
 | `extstorage.max_value_bytes` | int | `262144` | `NEBULA_EXTSTORAGE_MAX_VALUE_BYTES` |  | hot | Largest JSON value one extension storage key may hold, in bytes. |
 | `flags.defaults` | map | `(empty)` | `NEBULA_FLAGS_DEFAULTS` |  | hot | Overrides the default variant of flags declared in code, as key=variant pairs (for boolean flags on or off). |

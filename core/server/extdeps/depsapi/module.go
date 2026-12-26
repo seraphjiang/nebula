@@ -22,14 +22,14 @@ func Module(s *extdeps.Service) httpapi.Module {
 			if err := dec.Decode(&req); err != nil {
 				return nil, apierr.Validation("the request body does not match the schema: "+err.Error(), "")
 			}
-			p, err := s.Plan(ctx, req, s.Candidate)
+			p, err := s.Plan(ctx, req, s.Offers)
 			if err != nil {
 				return nil, err
 			}
 			return p, s.Record(ctx, "extension.plan", req.Action+" "+req.ID, nil, map[string]any{"ok": p.OK, "problems": len(p.Problems)})
 		},
 		"getExtensionDependencies": func(ctx context.Context, r *httpapi.Request) (any, error) {
-			return s.Describe(ctx, r.Path["id"], s.Candidate)
+			return s.Describe(ctx, r.Path["id"], s.Offers)
 		},
 		"listExtensionPoints": func(ctx context.Context, r *httpapi.Request) (any, error) {
 			items, err := s.Points(ctx, r.Query.Get("point"))

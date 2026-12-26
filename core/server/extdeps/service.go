@@ -2,12 +2,15 @@ package extdeps
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"nebula.dev/nebula/core/server/apierr"
 	"nebula.dev/nebula/core/server/audit"
@@ -17,8 +20,15 @@ import (
 	"nebula.dev/nebula/core/server/tenant"
 )
 
-// CandidateFunc finds the manifest an install or update of an extension would use.
-type CandidateFunc func(ctx context.Context, id string) (*manifest.Manifest, bool)
+// OfferFunc returns every installable version of id this source has (usually zero or one).
+type OfferFunc func(ctx context.Context, id string) []Offer
+
+// Source is a place extensions can be installed from.
+type Source struct {
+	Name   string
+	Trust  Trust
+	Offers OfferFunc
+}
 
 // Service computes plans against one tenant's installed set, records audit events and answers dependency and
 // extension point queries. It never changes the installed set itself: the extensions and extstore services
@@ -30,7 +40,9 @@ type Service struct {
 	mu      sync.RWMutex
 	audit   *audit.Log
 	enabled func(ctx context.Context, id string) (bool, error)
-	sources []CandidateFunc
+	sources []Source
+	limits  Limits
+	timeout time.Duration
 }
 
 func New(st store.Store, cat *manifest.Catalog) *Service { return &Service{st: st, cat: cat} }
@@ -45,13 +57,21 @@ func (s *Service) SetEnabled(f func(ctx context.Context, id string) (bool, error
 	s.mu.Unlock()
 }
 
-// LocalCandidate offers what the local registry (the scanned catalog) has.
-func (s *Service) LocalCandidate(_ context.Context, id string) (*manifest.Manifest, bool) {
+// SetLimits bounds the graph one plan may walk and how long registry lookups of one request may take.
+func (s *Service) SetLimits(l Limits, lookupTimeout time.Duration) {
+	s.mu.Lock()
+	s.limits, s.timeout = l, lookupTimeout
+	s.mu.Unlock()
+}
+
+// LocalOffers offers what the local registry (the scanned catalog) has. Its digest is the manifest's.
+func (s *Service) LocalOffers(_ context.Context, id string) []Offer {
 	e, ok := s.cat.Get(id)
 	if !ok {
-		return nil, false
+		return nil
 	}
-	return e.Manifest, true
+	sum := sha256.Sum256(e.Manifest.Raw)
+	return []Offer{{Manifest: e.Manifest, Source: "local", Trust: TrustBuiltin, Digest: "manifest-sha256:" + hex.EncodeToString(sum[:])}}
 }
 
 func admin(ctx context.Context) (tenant.Principal, error) {
@@ -65,8 +85,12 @@ func admin(ctx context.Context) (tenant.Principal, error) {
 	return p, nil
 }
 
-// Universe reads the calling tenant's installed extensions. candidate may be nil (nothing is installable).
-func (s *Service) Universe(ctx context.Context, candidate CandidateFunc) (Universe, error) {
+// DefaultLookupTimeout bounds all registry lookups made for one request.
+const DefaultLookupTimeout = 15 * time.Second
+
+// Universe reads the calling tenant's installed extensions. offers may be nil (nothing is installable); pick
+// names, per id, the source the caller chose where several offer it.
+func (s *Service) Universe(ctx context.Context, offers OfferFunc, pick map[string]string) (Universe, error) {
 	p, ok := tenant.PrincipalFrom(ctx)
 	if !ok {
 		return Universe{}, apierr.Unauthorized("no authenticated principal")
@@ -75,7 +99,13 @@ func (s *Service) Universe(ctx context.Context, candidate CandidateFunc) (Univer
 	if err != nil {
 		return Universe{}, err
 	}
-	u := Universe{Installed: map[string]Installed{}, Candidate: func(string) (*manifest.Manifest, bool) { return nil, false }}
+	s.mu.RLock()
+	limits, timeout := s.limits, s.timeout
+	s.mu.RUnlock()
+	if timeout <= 0 {
+		timeout = DefaultLookupTimeout
+	}
+	u := Universe{Installed: map[string]Installed{}, Pick: pick, Limits: limits}
 	for _, te := range all {
 		in := Installed{ID: te.ID, Version: te.Version, Policy: te.Policy}
 		if e, ok := s.cat.ForTenant(p.TenantID, te.ID, te.Version); ok {
@@ -83,23 +113,22 @@ func (s *Service) Universe(ctx context.Context, candidate CandidateFunc) (Univer
 		}
 		u.Installed[te.ID] = in
 	}
-	if candidate != nil {
-		cache := map[string]*manifest.Manifest{}
-		miss := map[string]bool{}
-		u.Candidate = func(id string) (*manifest.Manifest, bool) {
-			if m, ok := cache[id]; ok {
-				return m, true
+	if offers != nil {
+		// One deadline for everything this request asks the registries; offers are memoised per id.
+		lctx, cancel := context.WithTimeout(ctx, timeout)
+		context.AfterFunc(lctx, cancel)
+		cache := map[string][]Offer{}
+		u.Expired = func() bool { return lctx.Err() != nil }
+		u.Offers = func(id string) []Offer {
+			if o, ok := cache[id]; ok {
+				return o
 			}
-			if miss[id] {
-				return nil, false
+			if lctx.Err() != nil {
+				return nil
 			}
-			m, ok := candidate(ctx, id)
-			if !ok {
-				miss[id] = true
-				return nil, false
-			}
-			cache[id] = m
-			return m, true
+			o := offers(lctx, id)
+			cache[id] = o
+			return o
 		}
 	}
 	return u, nil
@@ -113,14 +142,16 @@ type PlanRequest struct {
 	Cascade          bool   `json:"cascade"`          // include dependents (disable, uninstall)
 	WithDependencies bool   `json:"withDependencies"` // enable: raise dependencies; install: informational
 	IncludeOptional  bool   `json:"includeOptional"`  // install: also install optional dependencies
+	// Sources picks, per extension id, the source (registry name) to use where several offer it.
+	Sources map[string]string `json:"sources"`
 }
 
 // Plan answers planExtensionChange without changing anything. candidate finds installable manifests.
-func (s *Service) Plan(ctx context.Context, req PlanRequest, candidate CandidateFunc) (Plan, error) {
+func (s *Service) Plan(ctx context.Context, req PlanRequest, offers OfferFunc) (Plan, error) {
 	if _, err := admin(ctx); err != nil {
 		return Plan{}, err
 	}
-	u, err := s.Universe(ctx, candidate)
+	u, err := s.Universe(ctx, offers, req.Sources)
 	if err != nil {
 		return Plan{}, err
 	}
@@ -128,13 +159,16 @@ func (s *Service) Plan(ctx context.Context, req PlanRequest, candidate Candidate
 	case "install":
 		return PlanInstall(u, req.ID, req.IncludeOptional), nil
 	case "update":
-		next, ok := u.Candidate(req.ID)
-		if !ok {
+		next, prob := u.choose(req.ID, req.ID)
+		if prob != nil || next.Manifest == nil {
 			p := Plan{Action: "update", ID: req.ID, Problems: []Problem{{Code: "not_found", ID: req.ID, Message: "no newer version of " + req.ID + " is available"}}}
+			if prob != nil {
+				p.Problems = []Problem{*prob}
+			}
 			p.empty()
 			return p, nil
 		}
-		return PlanUpdate(u, req.ID, next), nil
+		return PlanUpdate(u, req.ID, next.Manifest), nil
 	case "enable":
 		pol := req.Policy
 		if pol == "" {
@@ -183,6 +217,28 @@ func NeedConfirmation(p Plan, flag string) *apierr.Error {
 	}
 	for _, st := range p.Steps {
 		e.Details = append(e.Details, apierr.Detail{Path: st.ID, Issue: st.Action + " " + st.Version + " " + st.Reason})
+	}
+	return e
+}
+
+// CheckInstallConfirmation is the gate every install that pulls in other extensions goes through. The caller
+// must have asked for dependencies (withDependencies) and echo the plan's token, which covers each step's id,
+// version, source and digest: a registry that changed after the admin looked invalidates the token.
+func CheckInstallConfirmation(p Plan, withDependencies bool, confirm string) *apierr.Error {
+	if len(p.Steps) <= 1 {
+		return nil
+	}
+	if withDependencies && confirm == p.Confirm {
+		return nil
+	}
+	var names []string
+	for _, st := range p.Steps[:len(p.Steps)-1] {
+		names = append(names, st.ID+"@"+st.Version+" from "+st.Source)
+	}
+	e := apierr.Conflict("dependencies_required", p.ID+" needs other extensions installed first: "+strings.Join(names, ", "),
+		"Repeat the request with withDependencies=true and confirm="+p.Confirm+" (planExtensionChange shows the plan and the token). A stale token means a source changed since the plan.")
+	for _, st := range p.Steps[:len(p.Steps)-1] {
+		e.Details = append(e.Details, apierr.Detail{Path: st.ID, Issue: "install " + st.Version + " from " + st.Source + " (" + st.Digest + ")"})
 	}
 	return e
 }
@@ -258,8 +314,8 @@ type DependentInfo struct {
 
 // Describe reports dependencies, dependents and points of an installed extension, or of an installable one
 // (candidate) when it is not installed yet.
-func (s *Service) Describe(ctx context.Context, id string, candidate CandidateFunc) (Dependencies, error) {
-	u, err := s.Universe(ctx, candidate)
+func (s *Service) Describe(ctx context.Context, id string, offers OfferFunc) (Dependencies, error) {
+	u, err := s.Universe(ctx, offers, nil)
 	if err != nil {
 		return Dependencies{}, err
 	}
@@ -267,8 +323,14 @@ func (s *Service) Describe(ctx context.Context, id string, candidate CandidateFu
 	version := ""
 	if in, ok := u.Installed[id]; ok {
 		m, version = in.Manifest, in.Version
-	} else if c, ok := u.Candidate(id); ok {
-		m, version = c, c.Version
+	} else if os := u.offers(id); len(os) > 0 {
+		best := os[0] // read-only view: the most trusted offer
+		for _, o := range os[1:] {
+			if o.Trust > best.Trust {
+				best = o
+			}
+		}
+		m, version = best.Manifest, best.Manifest.Version
 	} else {
 		return Dependencies{}, apierr.NotFound("extension "+id+" is neither installed nor available", "List installed extensions with listExtensions, or search the store.")
 	}
@@ -350,7 +412,7 @@ type ResolvedPoint struct {
 // whatever happened at install time. This is also the server-side API for backend code that needs the
 // contributions (for example an engine hosted by the server).
 func (s *Service) Points(ctx context.Context, pointID string) ([]ResolvedPoint, error) {
-	u, err := s.Universe(ctx, nil)
+	u, err := s.Universe(ctx, nil, nil)
 	if err != nil {
 		return nil, err
 	}

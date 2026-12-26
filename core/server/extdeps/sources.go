@@ -2,30 +2,38 @@ package extdeps
 
 import (
 	"context"
-
-	"nebula.dev/nebula/core/server/manifest"
+	"sort"
 )
 
-// AddSource registers another place installable manifests come from (the extension store adds its registries).
-// Sources are asked in order after the local catalog.
-func (s *Service) AddSource(f CandidateFunc) {
+// AddSource registers a place extensions can be installed from. Offers of every source are always collected: the
+// resolver reports ambiguous_source instead of letting registration order decide.
+func (s *Service) AddSource(src Source) {
 	s.mu.Lock()
-	s.sources = append(s.sources, f)
+	s.sources = append(s.sources, src)
 	s.mu.Unlock()
 }
 
-// Candidate looks an installable manifest up in the local catalog, then in every registered source.
-func (s *Service) Candidate(ctx context.Context, id string) (*manifest.Manifest, bool) {
-	if m, ok := s.LocalCandidate(ctx, id); ok {
-		return m, true
-	}
+// Offers asks the local catalog and every registered source. The result is ordered by trust (highest first),
+// then source name, so output is deterministic; it is never "the first hit".
+func (s *Service) Offers(ctx context.Context, id string) []Offer {
+	out := s.LocalOffers(ctx, id)
 	s.mu.RLock()
-	src := append([]CandidateFunc(nil), s.sources...)
+	src := append([]Source(nil), s.sources...)
 	s.mu.RUnlock()
-	for _, f := range src {
-		if m, ok := f(ctx, id); ok {
-			return m, true
+	for _, x := range src {
+		if ctx.Err() != nil {
+			break
+		}
+		for _, o := range x.Offers(ctx, id) {
+			o.Source, o.Trust = x.Name, x.Trust // a source cannot claim a higher trust than it was registered with
+			out = append(out, o)
 		}
 	}
-	return nil, false
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Trust != out[j].Trust {
+			return out[i].Trust > out[j].Trust
+		}
+		return out[i].Source < out[j].Source
+	})
+	return out
 }

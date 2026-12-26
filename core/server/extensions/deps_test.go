@@ -62,9 +62,18 @@ func actions(t *testing.T, al *audit.Log) []string {
 
 func installChain(t *testing.T, s *Service) {
 	t.Helper()
-	if _, err := s.Install(admin(), InstallRequest{ID: "x.top", WithDependencies: true}, false); err != nil {
+	if _, err := s.Install(admin(), InstallRequest{ID: "x.top", WithDependencies: true, Confirm: planToken(t, s, "x.top")}, false); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func planToken(t *testing.T, s *Service, id string) string {
+	t.Helper()
+	p, err := s.deps.Plan(admin(), extdeps.PlanRequest{Action: "install", ID: id}, s.deps.Offers)
+	if err != nil || !p.OK {
+		t.Fatalf("plan %s: %+v %v", id, p, err)
+	}
+	return p.Confirm
 }
 
 func TestInstallRefusedWithoutDependenciesThenAccepted(t *testing.T) {
@@ -77,7 +86,7 @@ func TestInstallRefusedWithoutDependenciesThenAccepted(t *testing.T) {
 		t.Error("a refused install must not install anything")
 	}
 	// A dry run with the confirmation changes nothing either.
-	if _, err := s.Install(admin(), InstallRequest{ID: "x.top", WithDependencies: true}, true); err != nil {
+	if _, err := s.Install(admin(), InstallRequest{ID: "x.top", WithDependencies: true, Confirm: planToken(t, s, "x.top")}, true); err != nil {
 		t.Fatal(err)
 	}
 	if p, _ := s.List(admin(), "", 0); len(p.Items) != 0 {
@@ -103,10 +112,10 @@ func TestInstallRangeAndNonAdmin(t *testing.T) {
 	if _, err := s.Install(admin(), InstallRequest{ID: "x.base"}, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Install(admin(), InstallRequest{ID: "x.old", WithDependencies: true}, false); code(err) != "version_out_of_range" {
+	if _, err := s.Install(admin(), InstallRequest{ID: "x.old", WithDependencies: true, Confirm: "x"}, false); code(err) != "version_out_of_range" {
 		t.Errorf("out of range: %v", err)
 	}
-	if _, err := s.Install(user1(), InstallRequest{ID: "x.mid", WithDependencies: true}, false); code(err) != "admin_required" {
+	if _, err := s.Install(user1(), InstallRequest{ID: "x.mid", WithDependencies: true, Confirm: "x"}, false); code(err) != "admin_required" {
 		t.Errorf("non admin: %v", err)
 	}
 }
@@ -353,20 +362,20 @@ func TestPointsServerSideResolution(t *testing.T) {
 func TestPlanThroughService(t *testing.T) {
 	s, _ := newDepsSvc(t)
 	d := s.deps
-	if _, err := d.Plan(user1(), extdeps.PlanRequest{Action: "install", ID: "x.top"}, d.Candidate); code(err) != "admin_required" {
+	if _, err := d.Plan(user1(), extdeps.PlanRequest{Action: "install", ID: "x.top"}, d.Offers); code(err) != "admin_required" {
 		t.Errorf("plan needs admin: %v", err)
 	}
-	p, err := d.Plan(admin(), extdeps.PlanRequest{Action: "install", ID: "x.top"}, d.Candidate)
+	p, err := d.Plan(admin(), extdeps.PlanRequest{Action: "install", ID: "x.top"}, d.Offers)
 	if err != nil || !p.OK || len(p.Steps) != 3 || p.Steps[0].ID != "x.base" {
 		t.Errorf("plan = %+v %v", p, err)
 	}
-	if _, err := d.Plan(admin(), extdeps.PlanRequest{Action: "frobnicate", ID: "x.top"}, d.Candidate); code(err) != "validation_failed" {
+	if _, err := d.Plan(admin(), extdeps.PlanRequest{Action: "frobnicate", ID: "x.top"}, d.Offers); code(err) != "validation_failed" {
 		t.Errorf("unknown action: %v", err)
 	}
 	if p, _ := s.List(admin(), "", 0); len(p.Items) != 0 {
 		t.Error("planning installed something")
 	}
-	info, err := d.Describe(admin(), "x.top", d.Candidate)
+	info, err := d.Describe(admin(), "x.top", d.Offers)
 	if err != nil || len(info.Dependencies) != 2 || info.Dependencies[0].Installed {
 		t.Errorf("describe = %+v %v", info, err)
 	}

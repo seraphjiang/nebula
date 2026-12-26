@@ -110,8 +110,11 @@ type InstallRequest struct {
 	Registry         string   `json:"registry"`
 	AllowUnsigned    bool     `json:"allowUnsigned"`
 	GrantPermissions []string `json:"grantPermissions"`
-	// WithDependencies confirms that missing required dependencies are installed first (blocked, like any install).
-	WithDependencies bool `json:"withDependencies"`
+	// WithDependencies asks for missing required dependencies to be installed first (blocked, like any install).
+	// Confirm must then be the token of the plan (planExtensionChange): it pins every source and digest.
+	WithDependencies bool              `json:"withDependencies"`
+	Confirm          string            `json:"confirm"`
+	Sources          map[string]string `json:"sources"` // extension id -> source to use where several offer it
 }
 
 type PolicyPatch struct {
@@ -412,7 +415,7 @@ func (s *Service) Install(ctx context.Context, req InstallRequest, dryRun bool) 
 	}
 	var plan extdeps.Plan
 	if s.deps != nil {
-		u, err := s.deps.Universe(ctx, s.deps.LocalCandidate)
+		u, err := s.deps.Universe(ctx, s.deps.LocalOffers, req.Sources)
 		if err != nil {
 			return Extension{}, err
 		}
@@ -420,27 +423,20 @@ func (s *Service) Install(ctx context.Context, req InstallRequest, dryRun bool) 
 		if perr := plan.Err(); perr != nil {
 			return Extension{}, s.deps.Record(ctx, "extension.install", req.ID, perr, map[string]any{"problems": plan.Problems})
 		}
-		if len(plan.Steps) > 1 && !req.WithDependencies {
-			var names []string
-			for _, st := range plan.Steps[:len(plan.Steps)-1] {
-				names = append(names, st.ID+"@"+st.Version)
-			}
-			e := apierr.Conflict("dependencies_required", req.ID+" needs other extensions installed first: "+strings.Join(names, ", "),
-				"Repeat the request with withDependencies=true to install them too (planExtensionChange shows the plan).")
-			for _, st := range plan.Steps[:len(plan.Steps)-1] {
-				e.Details = append(e.Details, apierr.Detail{Path: st.ID, Issue: "install " + st.Version + " (" + st.Reason + ")"})
-			}
-			return Extension{}, s.deps.Record(ctx, "extension.install", req.ID, e, map[string]any{"plan": plan.Steps})
+		if cerr := extdeps.CheckInstallConfirmation(plan, req.WithDependencies, req.Confirm); cerr != nil {
+			return Extension{}, s.deps.Record(ctx, "extension.install", req.ID, cerr, map[string]any{"plan": plan.Steps})
 		}
 	}
 	if !dryRun {
 		if s.deps != nil {
-			// Dependencies first, in plan order. Each is installed blocked and without extra grants, like any install.
+			// Dependencies first, in plan order. Each is installed blocked and without extra grants, like any install,
+			// and only if it is still exactly what the plan pinned.
 			for _, st := range plan.Steps[:len(plan.Steps)-1] {
-				dep, ok := s.cat.Get(st.ID)
-				if !ok {
-					return Extension{}, apierr.NotFound("dependency "+st.ID+" vanished from the registry", "Retry the install.")
+				offers := s.deps.LocalOffers(ctx, st.ID)
+				if len(offers) != 1 || offers[0].Digest != st.Digest || st.Source != "local" {
+					return Extension{}, s.deps.Record(ctx, "extension.install", req.ID, apierr.Conflict("plan_changed", "the source of "+st.ID+" changed since the plan was made", "Plan again and confirm the new plan."), map[string]any{"step": st})
 				}
+				dep, _ := s.cat.Get(st.ID)
 				if !s.cfg.AllowUnsigned && !req.AllowUnsigned {
 					return Extension{}, apierr.Forbidden("unsigned_extension", st.ID+" is not signed", "An admin can accept the risk with allowUnsigned=true.")
 				}
@@ -559,7 +555,7 @@ func (s *Service) planPolicy(ctx context.Context, te store.TenantExt, policy str
 	if cur, ok, err := s.st.GetExt(ctx, te.ID); err != nil || (ok && cur.Policy == policy) {
 		return nil, err // unchanged policy: nothing to resolve (te already carries the new value)
 	}
-	u, err := s.deps.Universe(ctx, s.deps.Candidate)
+	u, err := s.deps.Universe(ctx, s.deps.Offers, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -624,7 +620,7 @@ func (s *Service) UninstallCascade(ctx context.Context, id string, cascade bool,
 	}
 	remove := []string{id}
 	if s.deps != nil {
-		u, err := s.deps.Universe(ctx, nil)
+		u, err := s.deps.Universe(ctx, nil, nil)
 		if err != nil {
 			return err
 		}
@@ -672,7 +668,7 @@ func (s *Service) SetMineCascade(ctx context.Context, id string, enabled bool, c
 		return Extension{}, apierr.Conflict("required_extension", id+" is required by your admin and cannot be disabled", "")
 	}
 	if s.deps != nil {
-		u, err := s.deps.Universe(ctx, nil)
+		u, err := s.deps.Universe(ctx, nil, nil)
 		if err != nil {
 			return Extension{}, err
 		}
