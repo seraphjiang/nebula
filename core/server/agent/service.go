@@ -1,0 +1,306 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"os"
+	"sync"
+	"time"
+
+	"nebula.dev/nebula/core/server/apierr"
+	"nebula.dev/nebula/core/server/httpapi"
+	"nebula.dev/nebula/core/server/store"
+)
+
+// Config holds the guardrails and wiring of the gateway. Zero values get safe defaults.
+type Config struct {
+	Provider           Provider // nil: sendAgentMessage answers 503 until one is configured
+	Log                *slog.Logger
+	MaxSteps           int           // model calls per message (default 8)
+	MaxTokens          int           // max output tokens per model call (default 2048)
+	SessionTokenBudget int           // input+output tokens per session over its lifetime (default 200000)
+	MaxToolOutputBytes int           // tool output kept per call (default 32768)
+	MaxMessageBytes    int           // user message size (default 16384)
+	ApprovalTTL        time.Duration // how long a human has to answer (default 5m)
+	KeepAlive          time.Duration // SSE comment interval while waiting (default 15s)
+	MCPAllowHosts      []string      // operator allowlist for external MCP servers
+	Now                func() time.Time
+	Getenv             func(string) string
+	HTTPClient         *http.Client // for external MCP servers
+}
+
+func (c *Config) defaults() {
+	if c.Log == nil {
+		c.Log = slog.New(slog.NewTextHandler(io.Discard, nil))
+	}
+	if c.MaxSteps <= 0 {
+		c.MaxSteps = 8
+	}
+	if c.MaxTokens <= 0 {
+		c.MaxTokens = 2048
+	}
+	if c.SessionTokenBudget <= 0 {
+		c.SessionTokenBudget = 200000
+	}
+	if c.MaxToolOutputBytes <= 0 {
+		c.MaxToolOutputBytes = 32 << 10
+	}
+	if c.MaxMessageBytes <= 0 {
+		c.MaxMessageBytes = 16 << 10
+	}
+	if c.ApprovalTTL <= 0 {
+		c.ApprovalTTL = 5 * time.Minute
+	}
+	if c.KeepAlive <= 0 {
+		c.KeepAlive = 15 * time.Second
+	}
+	if c.Now == nil {
+		c.Now = time.Now
+	}
+	if c.Getenv == nil {
+		c.Getenv = os.Getenv
+	}
+}
+
+// Service is the agent gateway.
+type Service struct {
+	cfg  Config
+	db   *db
+	log  *slog.Logger
+	host httpapi.ToolHost
+
+	mu      sync.Mutex
+	running map[string]*runState // session id -> run
+	waiters map[string]chan struct{}
+}
+
+type runState struct{ cancel context.CancelFunc }
+
+// New opens the module database in dir (empty: in-memory) and returns the service.
+func New(dir string, cfg Config) (*Service, error) {
+	cfg.defaults()
+	sdb, err := store.OpenModuleDB(dir, "agent", migrations)
+	if err != nil {
+		return nil, err
+	}
+	d := &db{sql: sdb}
+	if err := d.expireStale(context.Background(), cfg.Now()); err != nil {
+		sdb.Close()
+		return nil, err
+	}
+	return &Service{cfg: cfg, db: d, log: cfg.Log, running: map[string]*runState{}, waiters: map[string]chan struct{}{}}, nil
+}
+
+func (s *Service) Close() error { return s.db.sql.Close() }
+
+// SetToolHost gives the service in-process access to Nebula's MCP tools (see httpapi.Module.Bind).
+func (s *Service) SetToolHost(h httpapi.ToolHost) { s.host = h }
+
+// SetProvider replaces the model provider (tests, hot reconfiguration).
+func (s *Service) SetProvider(p Provider) { s.cfg.Provider = p }
+
+// Audit returns the audit trail of a tenant, oldest first.
+func (s *Service) Audit(ctx context.Context, tenantID string) ([]AuditEntry, error) {
+	return s.db.auditList(ctx, tenantID)
+}
+
+// Module is the httpapi module for the agent operations (M2b) and the MCP server configuration (M6.1).
+func (s *Service) Module() httpapi.Module {
+	return httpapi.Module{
+		Name: "agent",
+		Handlers: map[string]httpapi.Handler{
+			"createAgentSession":   s.createSession,
+			"getAgentSession":      s.getSession,
+			"sendAgentMessage":     s.sendMessage,
+			"cancelAgentRun":       s.cancelRun,
+			"resolveApproval":      s.resolveApproval,
+			"listAgentMcpServers":  s.listServers,
+			"putAgentMcpServer":    s.putServer,
+			"deleteAgentMcpServer": s.deleteServer,
+		},
+		Bind: s.SetToolHost,
+	}
+}
+
+func notFoundSession() error {
+	return apierr.NotFound("no such agent session", "Create one with createAgentSession; sessions belong to the user who created them.")
+}
+
+func (s *Service) session(ctx context.Context, id string) (*sessionRow, error) {
+	sess, err := s.db.getSession(ctx, id)
+	if errors.Is(err, errNotFound) {
+		return nil, notFoundSession()
+	}
+	return sess, err
+}
+
+func (s *Service) createSession(ctx context.Context, r *httpapi.Request) (any, error) {
+	body, err := decodeBody[struct {
+		Context json.RawMessage `json:"context"`
+	}](r.Body)
+	if err != nil {
+		return nil, err
+	}
+	if len(body.Context) > 8<<10 {
+		return nil, apierr.Validation("context is too large", "Keep the view context under 8 KiB.")
+	}
+	id := newRandID("ses_")
+	now := s.cfg.Now()
+	if r.DryRun {
+		return map[string]any{"id": id, "createdAt": now}, nil
+	}
+	sess, err := s.db.createSession(ctx, id, now, body.Context)
+	if err != nil {
+		return nil, err
+	}
+	s.db.audit(ctx, now, sess.TenantID, sess.UserID, id, "session_created", nil)
+	return map[string]any{"id": id, "createdAt": sess.CreatedAt}, nil
+}
+
+func decodeBody[T any](b json.RawMessage) (T, error) {
+	var v T
+	if len(b) == 0 {
+		return v, nil
+	}
+	if err := json.Unmarshal(b, &v); err != nil {
+		return v, apierr.Validation("the request body does not match the schema", err.Error())
+	}
+	return v, nil
+}
+
+func (s *Service) getSession(ctx context.Context, r *httpapi.Request) (any, error) {
+	sess, err := s.session(ctx, r.Path["id"])
+	if err != nil {
+		return nil, err
+	}
+	msgs, err := s.db.messages(ctx, sess)
+	if err != nil {
+		return nil, err
+	}
+	pend, err := s.db.pendingApprovals(ctx, sess)
+	if err != nil {
+		return nil, err
+	}
+	outMsgs := []map[string]any{}
+	for _, m := range msgs {
+		o := map[string]any{"role": m.Role}
+		if m.Text != "" {
+			o["text"] = m.Text
+		}
+		if len(m.ToolCalls) > 0 {
+			o["toolCalls"] = m.ToolCalls
+		}
+		if m.ToolCallID != "" {
+			o["toolCallId"] = m.ToolCallID
+			o["isError"] = m.IsError
+		}
+		outMsgs = append(outMsgs, o)
+	}
+	pa := []map[string]any{}
+	for _, a := range pend {
+		pa = append(pa, map[string]any{"approvalId": a.ID, "action": a.Tool, "input": a.Input, "diff": a.Diff, "expiresAt": a.ExpiresAt})
+	}
+	s.mu.Lock()
+	_, running := s.running[sess.ID]
+	s.mu.Unlock()
+	return map[string]any{"id": sess.ID, "createdAt": sess.CreatedAt, "tokensUsed": sess.TokensUsed, "tokenBudget": s.cfg.SessionTokenBudget,
+		"running": running, "messages": outMsgs, "pendingApprovals": pa}, nil
+}
+
+func (s *Service) cancelRun(ctx context.Context, r *httpapi.Request) (any, error) {
+	sess, err := s.session(ctx, r.Path["id"])
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	run := s.running[sess.ID]
+	s.mu.Unlock()
+	if run != nil {
+		s.db.audit(ctx, s.cfg.Now(), sess.TenantID, sess.UserID, sess.ID, "run_cancel_requested", nil)
+		run.cancel()
+	}
+	return nil, nil
+}
+
+// ---- approvals ----
+
+func (s *Service) resolveApproval(ctx context.Context, r *httpapi.Request) (any, error) {
+	sess, err := s.session(ctx, r.Path["id"])
+	if err != nil {
+		return nil, err
+	}
+	body, err := decodeBody[struct {
+		Decision string `json:"decision"`
+		Scope    string `json:"scope"`
+	}](r.Body)
+	if err != nil {
+		return nil, err
+	}
+	want := map[string]string{"approve": "approved", "deny": "denied"}[body.Decision]
+	if want == "" {
+		return nil, apierr.Validation("decision must be approve or deny", "")
+	}
+	scope := body.Scope
+	if scope == "" {
+		scope = "once"
+	}
+	for attempt := 0; attempt < 2; attempt++ {
+		a, err := s.db.getApproval(ctx, sess, r.Path["approvalId"])
+		if errors.Is(err, errNotFound) {
+			return nil, apierr.NotFound("no such approval", "Approvals are listed in getAgentSession (pendingApprovals).")
+		}
+		if err != nil {
+			return nil, err
+		}
+		if a.Status != "pending" {
+			if a.Status == want {
+				return nil, nil // idempotent: same decision again
+			}
+			code := "approval_already_resolved"
+			if a.Status == "expired" || a.Status == "cancelled" {
+				code = "approval_" + a.Status
+			}
+			return nil, apierr.Conflict(code, "this approval was already "+a.Status, "Ask the agent to try again; a new approval request will be created.")
+		}
+		now := s.cfg.Now()
+		if !now.Before(a.ExpiresAt) {
+			if ok, _ := s.db.transitionApproval(ctx, a.ID, a.TenantID, "expired", "once", "", now); ok {
+				s.db.audit(ctx, now, a.TenantID, a.UserID, a.SessionID, "approval_expired", map[string]any{"approvalId": a.ID, "tool": a.Tool})
+				s.wake(a.ID)
+			}
+			continue
+		}
+		ok, err := s.db.transitionApproval(ctx, a.ID, a.TenantID, want, scope, a.UserID, now)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			continue // lost a race, re-read the winner
+		}
+		s.db.audit(ctx, now, a.TenantID, a.UserID, a.SessionID, "approval_resolved", map[string]any{"approvalId": a.ID, "tool": a.Tool, "decision": want, "scope": scope})
+		if want == "approved" && scope == "session" {
+			if err := s.db.allowTool(ctx, sess, a.Tool); err != nil {
+				return nil, err
+			}
+		}
+		s.wake(a.ID)
+		return nil, nil
+	}
+	return nil, apierr.Conflict("approval_expired", "this approval expired", "Ask the agent to try again.")
+}
+
+func (s *Service) wake(id string) {
+	s.mu.Lock()
+	ch := s.waiters[id]
+	s.mu.Unlock()
+	if ch != nil {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
+}

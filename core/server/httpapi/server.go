@@ -76,8 +76,10 @@ type Server struct {
 // Planned lists spec operations that are defined but not built yet, with the milestone that delivers them.
 // Every operation in the spec must be implemented, planned here, or special (mcp). Anything else fails startup.
 var Planned = map[string]string{
-	"createAgentSession": "M2b", "sendAgentMessage": "M2b", "resolveApproval": "M2b",
 	"createToken": "M3",
+	// Provided by the agent module (core/server/agent) when it is loaded; listed so a server without it still starts.
+	"createAgentSession": "M2b", "sendAgentMessage": "M2b", "resolveApproval": "M2b", "getAgentSession": "M2b", "cancelAgentRun": "M2b",
+	"listAgentMcpServers": "M6", "putAgentMcpServer": "M6", "deleteAgentMcpServer": "M6",
 }
 
 func New(cfg Config, sp *spec.Spec, ext *extensions.Service, cat *manifest.Catalog) (*Server, error) {
@@ -113,6 +115,11 @@ func New(cfg Config, sp *spec.Spec, ext *extensions.Service, cat *manifest.Catal
 		return nil, err
 	}
 	s.mountModuleRoutes()
+	for _, m := range cfg.Modules {
+		if m.Bind != nil {
+			m.Bind(s)
+		}
+	}
 	s.mux.HandleFunc("GET /openapi.json", s.serveOpenAPI)
 	s.mux.HandleFunc("GET /llms.txt", s.serveLLMs)
 	s.mux.HandleFunc("GET /ext/{id}/{version}/{path...}", s.serveExtAsset)
@@ -273,7 +280,7 @@ func (s *Server) opHandler(op *spec.Operation) http.HandlerFunc {
 			s.writeErr(w, r, err)
 			return
 		}
-		if req.IdempotencyKey != "" && op.Method == http.MethodPost && authed {
+		if req.IdempotencyKey != "" && op.Method == http.MethodPost && authed && !op.SSE {
 			status, body, replay := s.idem.do(p.TenantID, op.Method+" "+r.URL.Path, req.IdempotencyKey, req.Body, func() (int, []byte) {
 				return s.respondBytes(ctx, r, op, req)
 			})
@@ -290,6 +297,18 @@ func (s *Server) opHandler(op *spec.Operation) http.HandlerFunc {
 			_, _ = w.Write(body)
 			return
 		}
+		if op.SSE { // streaming operations return a Streamed that writes the response itself
+			out, err := s.execute(ctx, op, req)
+			if st, ok := out.(Streamed); ok && err == nil {
+				st(w)
+				return
+			}
+			status, body := s.renderResult(r, op, out, err)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(status)
+			_, _ = w.Write(body)
+			return
+		}
 		status, body := s.respondBytes(ctx, r, op, req)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
@@ -300,6 +319,10 @@ func (s *Server) opHandler(op *spec.Operation) http.HandlerFunc {
 // respondBytes runs the operation and renders status + body, errors included.
 func (s *Server) respondBytes(ctx context.Context, r *http.Request, op *spec.Operation, req *Request) (int, []byte) {
 	out, err := s.execute(ctx, op, req)
+	return s.renderResult(r, op, out, err)
+}
+
+func (s *Server) renderResult(r *http.Request, op *spec.Operation, out any, err error) (int, []byte) {
 	if err != nil {
 		e := *apierr.From(err)
 		e.RequestID = requestID(r.Context())

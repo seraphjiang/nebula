@@ -14,7 +14,13 @@ type Module struct {
 	Handlers       map[string]Handler                    // operationId -> handler; must exist in api/openapi.yaml
 	Routes         func(mux *http.ServeMux, base string) // optional routes outside the spec; base is the base path
 	Authenticators []Authenticator                       // appended after the built-in ones
+	Bind           func(ToolHost)                        // optional; called once the server is built, to give the module in-process access to the MCP tools
 }
+
+// Streamed is returned by the handler of a streaming operation (spec response text/event-stream).
+// The server calls it with the response writer after auth, validation and the handler's own checks passed;
+// errors found before returning it become normal JSON error responses.
+type Streamed func(w http.ResponseWriter)
 
 // applyModules merges module handlers into the server's handler table and mounts extra routes.
 // Duplicate operation ids are a startup error: two areas must never own the same operation.
