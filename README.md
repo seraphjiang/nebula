@@ -1,11 +1,10 @@
 # Nebula
 
-[![ci](https://github.com/OWNER/REPO/actions/workflows/ci.yml/badge.svg)](https://github.com/OWNER/REPO/actions/workflows/ci.yml)
-[![tests](https://OWNER.github.io/REPO/badges/tests.svg)](https://OWNER.github.io/REPO/)
-[![coverage](https://OWNER.github.io/REPO/badges/coverage.svg)](https://OWNER.github.io/REPO/)
-[![perf budgets](https://OWNER.github.io/REPO/badges/perf.svg)](https://OWNER.github.io/REPO/perf.html)
+[![ci](https://github.com/seraphjiang/nebula/actions/workflows/ci.yml/badge.svg)](https://github.com/seraphjiang/nebula/actions/workflows/ci.yml)
+[![tests](https://seraphjiang.github.io/nebula/badges/tests.svg)](https://seraphjiang.github.io/nebula/)
+[![coverage](https://seraphjiang.github.io/nebula/badges/coverage.svg)](https://seraphjiang.github.io/nebula/)
+[![perf budgets](https://seraphjiang.github.io/nebula/badges/perf.svg)](https://seraphjiang.github.io/nebula/perf.html)
 
-<!-- OWNER and REPO are placeholders, see docs/CI.md -->
 
 Requirements: [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md).
 
