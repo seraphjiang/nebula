@@ -23,15 +23,32 @@ type Config struct {
 	BasePath string
 }
 
+// Gate lets another module veto an installed version, for example because it was revoked fleet-wide.
+type Gate interface {
+	Revoked(id, version string) (reason string, revoked bool)
+}
+
 type Service struct {
-	st  store.Store
-	cat *manifest.Catalog
-	cfg Config
-	now func() time.Time
+	gate Gate
+	st   store.Store
+	cat  *manifest.Catalog
+	cfg  Config
+	now  func() time.Time
 }
 
 func New(st store.Store, cat *manifest.Catalog, cfg Config) *Service {
 	return &Service{st: st, cat: cat, cfg: cfg, now: time.Now}
+}
+
+// SetGate installs the revocation gate. Call it before the server starts handling requests.
+func (s *Service) SetGate(g Gate) { s.gate = g }
+
+func (s *Service) revoked(te store.TenantExt) bool {
+	if s.gate == nil {
+		return false
+	}
+	_, r := s.gate.Revoked(te.ID, te.Version)
+	return r
 }
 
 // ---- API types (shapes follow api/openapi.yaml) ----
@@ -156,7 +173,7 @@ func union(a, b []string) []string {
 
 // effectiveEnabled says whether the extension loads for the current user.
 func (s *Service) effectiveEnabled(ctx context.Context, te store.TenantExt, entry *manifest.Entry) (bool, error) {
-	if entry == nil || te.Policy == "blocked" || len(missing(entry.Manifest.Permissions, te.Granted)) > 0 {
+	if entry == nil || te.Policy == "blocked" || s.revoked(te) || len(missing(entry.Manifest.Permissions, te.Granted)) > 0 {
 		return false, nil
 	}
 	switch te.Policy {
@@ -186,6 +203,8 @@ func (s *Service) view(ctx context.Context, te store.TenantExt) (Extension, erro
 		return v, err
 	}
 	switch {
+	case s.revoked(te):
+		v.State = "revoked"
 	case on:
 		v.State = "enabled"
 	case te.Policy != "blocked":

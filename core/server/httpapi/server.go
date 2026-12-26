@@ -536,8 +536,10 @@ func (s *Server) serveLLMs(w http.ResponseWriter, r *http.Request) {
 			}
 			line += "]"
 		}
-		if m, ok := Planned[op.ID]; ok {
-			line += " (planned, " + m + ")"
+		if _, impl := s.handlers[op.ID]; !impl {
+			if m, ok := Planned[op.ID]; ok {
+				line += " (planned, " + m + ")"
+			}
 		}
 		b.WriteString(line + "\n")
 	}

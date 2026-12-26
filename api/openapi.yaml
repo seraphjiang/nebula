@@ -239,6 +239,157 @@ paths:
         "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Token" } } } }
         default: { $ref: "#/components/responses/Error" }
   # >>> paths:M1b (extension store)
+  /v1/audit:
+    get:
+      operationId: listAuditEvents
+      x-nebula-scope: admin
+      tags: [store]
+      summary: Query the append-only audit log of this tenant (admin). Newest first.
+      x-nebula-mcp: { readOnly: true }
+      parameters:
+        - { name: action, in: query, schema: { type: string }, description: "Exact action, e.g. extension.install, extension.update.approve, extension.rollback, store.trust.add" }
+        - { name: target, in: query, schema: { type: string } }
+        - { name: actor, in: query, schema: { type: string } }
+        - { name: since, in: query, schema: { type: string, format: date-time } }
+        - { name: until, in: query, schema: { type: string, format: date-time } }
+        - { $ref: "#/components/parameters/Cursor" }
+        - { $ref: "#/components/parameters/Limit" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AuditEventPage" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/store/extensions/{id}/install:
+    post:
+      operationId: installRegistryExtension
+      x-nebula-scope: admin
+      tags: [store]
+      summary: Install an extension from a configured registry after signature, hash and policy checks (admin). It starts blocked.
+      x-nebula-mcp: { readOnly: false, requiresApproval: true }
+      parameters: [ { $ref: "#/components/parameters/ExtensionId" }, { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/RegistryInstallRequest" } } }
+      responses:
+        "201": { description: Installed, content: { application/json: { schema: { $ref: "#/components/schemas/ExtensionVersions" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/extensions/{id}/versions:
+    parameters: [ { $ref: "#/components/parameters/ExtensionId" } ]
+    get:
+      operationId: listExtensionVersions
+      x-nebula-scope: admin
+      tags: [store]
+      summary: Active, pending and previous version of a registry-installed extension, with permissions awaiting approval (admin)
+      x-nebula-mcp: { readOnly: true }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ExtensionVersions" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/extensions/{id}/update:
+    post:
+      operationId: stageExtensionUpdate
+      x-nebula-scope: admin
+      tags: [store]
+      summary: Fetch and verify a newer version and hold it as pending. Nothing changes for users until it is approved (admin).
+      x-nebula-mcp: { readOnly: false, requiresApproval: true }
+      parameters: [ { $ref: "#/components/parameters/ExtensionId" }, { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/StageUpdateRequest" } } }
+      responses:
+        "200": { description: Staged, content: { application/json: { schema: { $ref: "#/components/schemas/ExtensionVersions" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/extensions/{id}/update/approve:
+    post:
+      operationId: approveExtensionUpdate
+      x-nebula-scope: admin
+      tags: [store]
+      summary: Approve the pending version and grant the permissions it adds (admin)
+      x-nebula-mcp: { readOnly: false, requiresApproval: true }
+      parameters: [ { $ref: "#/components/parameters/ExtensionId" }, { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ApproveUpdateRequest" } } }
+      responses:
+        "200": { description: Approved, content: { application/json: { schema: { $ref: "#/components/schemas/ExtensionVersions" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/extensions/{id}/rollback:
+    post:
+      operationId: rollbackExtension
+      x-nebula-scope: admin
+      tags: [store]
+      summary: Return to the previously installed version (admin)
+      x-nebula-mcp: { readOnly: false, requiresApproval: true }
+      parameters: [ { $ref: "#/components/parameters/ExtensionId" }, { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      responses:
+        "200": { description: Rolled back, content: { application/json: { schema: { $ref: "#/components/schemas/ExtensionVersions" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/store/revocations:
+    get:
+      operationId: listRevocations
+      x-nebula-scope: admin
+      tags: [store]
+      summary: Revoked extension versions known from registries. A revoked version is disabled for every tenant.
+      x-nebula-mcp: { readOnly: true }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/Revocation" } } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/store/revocations/refresh:
+    post:
+      operationId: refreshRevocations
+      x-nebula-scope: admin
+      tags: [store]
+      summary: Re-read the registry indexes now and apply new revocations (admin)
+      x-nebula-mcp: { readOnly: false, requiresApproval: true }
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" } ]
+      responses:
+        "200": { description: Refreshed, content: { application/json: { schema: { $ref: "#/components/schemas/RefreshResult" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/store/policy:
+    get:
+      operationId: getStorePolicy
+      x-nebula-scope: admin
+      tags: [store]
+      summary: Unsigned-extension policy and trusted publisher keys of this tenant (admin)
+      x-nebula-mcp: { readOnly: true }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/StorePolicy" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      operationId: setStorePolicy
+      x-nebula-scope: admin
+      tags: [store]
+      summary: Set whether unsigned extensions may be installed at all (admin)
+      x-nebula-mcp: { readOnly: false, requiresApproval: true }
+      parameters: [ { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [allowUnsigned], additionalProperties: false, properties: { allowUnsigned: { type: boolean } } } } }
+      responses:
+        "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/StorePolicy" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/store/trust:
+    post:
+      operationId: addTrustedKey
+      x-nebula-scope: admin
+      tags: [store]
+      summary: Trust a publisher's minisign public key for this tenant (admin)
+      x-nebula-mcp: { readOnly: false, requiresApproval: true }
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [publicKey], additionalProperties: false, properties: { publicKey: { type: string, description: Contents of the publisher's .pub file, or its base64 line }, label: { type: string, maxLength: 200 } } } } }
+      responses:
+        "201": { description: Trusted, content: { application/json: { schema: { $ref: "#/components/schemas/TrustedKey" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/store/trust/{keyId}:
+    delete:
+      operationId: removeTrustedKey
+      x-nebula-scope: admin
+      tags: [store]
+      summary: Stop trusting a publisher key (admin). Installed versions keep running; new installs and updates signed by it are refused.
+      x-nebula-mcp: { readOnly: false, requiresApproval: true }
+      parameters: [ { name: keyId, in: path, required: true, schema: { type: string, pattern: "^[0-9A-Fa-f]{16}$" } }, { $ref: "#/components/parameters/DryRun" } ]
+      responses:
+        "204": { description: Removed }
+        default: { $ref: "#/components/responses/Error" }
   # >>> paths:M2b (agent)
   # >>> paths:M3 (identity)
   # >>> paths:M4 (vault, datasources)
@@ -417,6 +568,98 @@ components:
       required: [token, expiresAt]
       properties: { token: { type: string }, expiresAt: { type: string, format: date-time } }
     # >>> schemas:M1b
+    RegistryInstallRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        version: { type: string, description: Default is the latest stable }
+        registry: { type: string, description: Registry name from the server configuration; default is the first }
+        allowUnsigned: { type: boolean, default: false, description: Only honoured when the tenant policy allows unsigned extensions. A present but invalid signature is never overridden. }
+        grantPermissions: { type: array, items: { type: string } }
+    StageUpdateRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        version: { type: string, description: Default is the latest stable. Must be newer than the installed version. }
+        registry: { type: string }
+        allowUnsigned: { type: boolean, default: false }
+    ApproveUpdateRequest:
+      type: object
+      required: [version]
+      additionalProperties: false
+      properties:
+        version: { type: string, description: The pending version the admin reviewed }
+        grantPermissions: { type: array, items: { type: string }, description: Must include every permission in pending.newPermissions }
+    VersionInfo:
+      type: object
+      required: [version, status, permissions, newPermissions, signed, revoked]
+      properties:
+        version: { type: string }
+        status: { enum: [active, pending, previous] }
+        permissions: { type: array, items: { type: string } }
+        newPermissions: { type: array, items: { type: string }, description: Requested but not yet granted }
+        digest: { type: string, description: sha256 of the package }
+        signer: { type: string, description: Key id of the verified publisher signature }
+        signed: { type: boolean }
+        registry: { type: string }
+        revoked: { type: boolean }
+        createdAt: { type: string, format: date-time }
+    ExtensionVersions:
+      type: object
+      required: [id, active, pending, previous, rollbackAvailable]
+      properties:
+        id: { type: string }
+        active: { oneOf: [ { $ref: "#/components/schemas/VersionInfo" }, { type: "null" } ] }
+        pending: { oneOf: [ { $ref: "#/components/schemas/VersionInfo" }, { type: "null" } ] }
+        previous: { oneOf: [ { $ref: "#/components/schemas/VersionInfo" }, { type: "null" } ] }
+        rollbackAvailable: { type: boolean }
+    TrustedKey:
+      type: object
+      required: [keyId, publicKey]
+      properties:
+        keyId: { type: string }
+        publicKey: { type: string }
+        label: { type: string }
+        addedBy: { type: string }
+        addedAt: { type: string, format: date-time }
+    StorePolicy:
+      type: object
+      required: [allowUnsigned, trustedKeys]
+      properties:
+        allowUnsigned: { type: boolean }
+        trustedKeys: { type: array, items: { $ref: "#/components/schemas/TrustedKey" } }
+    Revocation:
+      type: object
+      required: [registry, id, version]
+      properties:
+        registry: { type: string }
+        id: { type: string }
+        version: { type: string, description: A version or * for all }
+        reason: { type: string }
+        seenAt: { type: string, format: date-time }
+    RefreshResult:
+      type: object
+      required: [registries, errors, revoked, affected]
+      properties:
+        registries: { type: integer }
+        errors: { type: array, items: { type: string } }
+        revoked: { type: array, items: { $ref: "#/components/schemas/Revocation" }, description: Newly revoked }
+        affected: { type: array, items: { type: string }, description: "Installs disabled by the new revocations, as 'tenant: id@version'" }
+    AuditEvent:
+      type: object
+      required: [seq, time, tenant, actor, requestId, action, target, outcome, detail]
+      properties:
+        seq: { type: integer }
+        time: { type: string, format: date-time }
+        tenant: { type: string }
+        actor: { type: string }
+        requestId: { type: string }
+        action: { type: string }
+        target: { type: string }
+        outcome: { enum: [ok, denied, failed] }
+        detail: { type: object, additionalProperties: true }
+    AuditEventPage:
+      allOf: [ { $ref: "#/components/schemas/Page" }, { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/AuditEvent" } } } } ]
     # >>> schemas:M2b
     # >>> schemas:M3
     # >>> schemas:M4

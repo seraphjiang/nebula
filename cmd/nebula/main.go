@@ -47,6 +47,11 @@ func main() {
 			fmt.Fprintln(os.Stderr, "nebula dev:", err)
 			os.Exit(1)
 		}
+	case "ext":
+		if err := runExt(os.Args[2:], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "nebula ext:", err)
+			os.Exit(1)
+		}
 	case "version", "--version":
 		fmt.Println("nebula", version)
 	default:
@@ -56,7 +61,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: nebula serve [flags] | nebula dev [flags] | nebula version")
+	fmt.Fprintln(os.Stderr, "usage: nebula serve [flags] | nebula dev [flags] | nebula ext pack|verify|keygen|sign | nebula version")
 }
 
 func readSecretFile(path string) (string, error) {
@@ -205,7 +210,7 @@ func serve(args []string) error {
 	if *dbPath != "" {
 		dbDir = filepath.Dir(*dbPath)
 	}
-	env := ServeEnv{Home: *home, DBDir: dbDir, BasePath: *basePath, Dev: *dev, Log: log, Store: st}
+	env := ServeEnv{Home: *home, DBDir: dbDir, BasePath: *basePath, Dev: *dev, Log: log, Store: st, Ext: svc}
 	var mods []httpapi.Module
 	for _, b := range builders {
 		mod, closer, err := b(env)
