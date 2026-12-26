@@ -17,7 +17,8 @@ export function readTokens(css = readFileSync(CSS_PATH, "utf8")) {
   const darkStart = body.indexOf(':root[data-theme="dark"]');
   const dark = { ...light, ...decls(body.slice(darkStart, body.indexOf("@media (prefers-color-scheme: dark)"))) };
   const mediaStart = body.indexOf("@media (prefers-color-scheme: dark)");
-  const dark2 = { ...light, ...decls(body.slice(mediaStart, body.indexOf(":root[data-density")) ) };
+  const densityStart = body.indexOf(":root[data-density"); // a theme file has no density block: its token block ends at the marker
+  const dark2 = { ...light, ...decls(body.slice(mediaStart, densityStart > mediaStart ? densityStart : undefined)) };
   return { light, dark, osDark: dark2 };
 }
 

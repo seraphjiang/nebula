@@ -6,6 +6,7 @@ import { createApi, readCookie, type Api } from "./api";
 import { iconEl } from "../../packages/ui/src/icons";
 import { isAdmin } from "./logic";
 import type { Me } from "./types";
+import { getCommands } from "../automation/instance";
 
 export interface ViewDeps {
   registry: HostRegistry;
@@ -19,6 +20,9 @@ export interface ViewDeps {
   /** Pages the Home screen links to (the shell's navigation, without Home itself). */
   navItems?: () => { title: string; route: string; icon?: string }[];
   notify(m: { level: "info" | "success" | "warning" | "error"; title: string; body?: string }): void;
+  /** Data source the agent and extensions work with (set by the datasource.select command). */
+  selectDatasource?(id: string): void;
+  selectedDatasource?(): string | null;
 }
 export const SHELL_ID = "nebula.shell";
 const CSRF_COOKIE = "nebula_csrf";
@@ -38,6 +42,11 @@ export async function installViews(d: ViewDeps): Promise<InstalledViews> {
   const api: Api = createApi({ base: d.base, headers: d.headers, onUnauthorized: () => { if (!expiring) { expiring = true; expireSession(); } } });
   const go = (to: string) => { if (d.navigate) d.navigate(to); else { history.pushState(null, "", d.base + to); dispatchEvent(new PopStateEvent("popstate")); } };
   const hasSession = () => readCookie(document.cookie, CSRF_COOKIE) !== "";
+  const { registerViewCommands } = await import("./commands"); // shared with the lazy screens, not part of first paint
+  registerViewCommands(getCommands(), api, {
+    hasSession, selectDatasource: d.selectDatasource, selectedDatasource: d.selectedDatasource,
+    async signOut() { try { await api.request("POST", "/auth/logout"); } catch { /* already gone */ } location.reload(); },
+  });
   // The boot payload carries the roles and effective scopes (a custom role may carry the admin scope): no extra request.
   const admin = isAdmin({ roles: d.user.roles, scopes: d.user.scopes ?? [] });
 
@@ -112,14 +121,15 @@ function userMenu(d: ViewDeps, api: Api, hasSession: () => boolean) {
     b.type = "button";
     b.className = "nb-iconbtn";
     b.title = "Sign out";
+    b.dataset.testid = "signout";
+    b.dataset.nebulaCommand = "session.signOut";
     const t = document.createElement("span");
     t.className = "nb-sr";
     t.textContent = "Sign out";
     b.append(iconEl("log-out", 17), t);
-    b.addEventListener("click", async () => {
+    b.addEventListener("click", () => {
       b.disabled = true;
-      try { await api.request("POST", "/auth/logout"); } catch { /* already gone */ }
-      location.reload();
+      getCommands().ui("session.signOut").catch(() => { b.disabled = false; });
     });
     box.append(b);
   }

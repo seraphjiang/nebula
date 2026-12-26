@@ -4,10 +4,10 @@ import { Alert as UiAlert, Badge, Button, Card, EmptyState, PageHeader, ToastPro
 import { describeError, type Api } from "./api";
 import { Alert, Loading, useAsync } from "./kit";
 import { canToggle, isEnabled, myExtensions, signedBadge } from "./logic";
-import { ops } from "./ops";
+import { uiOps } from "./commands";
 
 function Mine(p: { api: Api; isAdmin: boolean; reload(): void }) {
-  const o = useMemo(() => ops(p.api), [p.api]);
+  const o = useMemo(() => uiOps(p.api), [p.api]);
   const list = useAsync(() => o.extensions().then(myExtensions), []);
   const { toast } = useToast();
   const [busy, setBusy] = useState<string>();
@@ -38,7 +38,7 @@ function Mine(p: { api: Api; isAdmin: boolean; reload(): void }) {
             return (
               <Card key={e.id} title={<span>{name} <span class="nb-muted nb-num" style="font-weight:400">{e.version}</span></span>}
                 actions={<label class="nb-switch-row" for={lid}>
-                  <input id={lid} type="checkbox" role="switch" class="nb-switch" checked={isEnabled(e)} disabled={fixed || busy === e.id}
+                  <input id={lid} type="checkbox" role="switch" class="nb-switch" data-testid={`enable-${e.id}`} checked={isEnabled(e)} disabled={fixed || busy === e.id}
                     onChange={(ev) => toggle(e.id, name, (ev.target as HTMLInputElement).checked)} />
                   <span>{fixed ? "Always on" : isEnabled(e) ? "On" : "Off"}<span class="nb-sr"> for {name}</span></span></label>}>
                 <div data-ext={e.id}>

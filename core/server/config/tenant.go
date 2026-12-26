@@ -214,7 +214,7 @@ func (c *Config) PatchTenant(ctx context.Context, p Patch, dryRun bool) ([]Chang
 		}
 		changes = append(changes, Change{Key: name, Source: LayerTenant, Tenant: pr.TenantID})
 		c.aud.Record(ctx, AuditEvent{Time: time.Now().UTC(), Tenant: pr.TenantID, User: pr.UserID, Action: "config.set", Target: name,
-			Before: format(valueOf(res, name, true)), After: format(v), Outcome: "ok"})
+			Before: format(valueOf(res, name, true)), After: format(v), Outcome: "ok", Source: tenant.SourceFrom(ctx)})
 	}
 	for _, name := range unset {
 		if _, err := c.tstore.Delete(ctx, pr.TenantID, name); err != nil {
@@ -222,7 +222,7 @@ func (c *Config) PatchTenant(ctx context.Context, p Patch, dryRun bool) ([]Chang
 		}
 		changes = append(changes, Change{Key: name, Source: LayerTenant, Tenant: pr.TenantID})
 		c.aud.Record(ctx, AuditEvent{Time: time.Now().UTC(), Tenant: pr.TenantID, User: pr.UserID, Action: "config.unset", Target: name,
-			Before: format(valueOf(res, name, true)), Outcome: "ok"})
+			Before: format(valueOf(res, name, true)), Outcome: "ok", Source: tenant.SourceFrom(ctx)})
 	}
 	c.dropCache(pr.TenantID)
 	c.notify(changes)

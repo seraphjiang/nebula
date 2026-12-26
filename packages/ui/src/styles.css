@@ -1,6 +1,10 @@
 /* @nebula/ui: single stylesheet. Every rule is under :host, :root (tokens only), .nb-root or an .nb- class.
    Tokens are CSS custom properties, so they inherit through shadow roots: an extension that never adopts this sheet
    still gets the shell's theme by writing var(--nb-fg), var(--nb-card), ... See docs/DESIGN.md. */
+/* Cascade layers make themes swappable: the kit lives in nb-base, a theme (docs/THEMING.md) in nb-theme, and nb-theme wins whatever the
+   order the sheets were adopted in or the specificity of the selectors. */
+@layer nb-base, nb-theme;
+@layer nb-base {
 /* @tokens-start */
 :root, :host, .nb-root {
   /* neutral surfaces and text */
@@ -380,3 +384,4 @@
 .nb-approval-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .nb-cite { font-size: 11px; vertical-align: super; line-height: 0; }
 .nb-cite a, .nb-cite button { color: var(--nb-link); font: inherit; background: none; border: 0; padding: 0 1px; cursor: pointer; text-decoration: none; }
+}

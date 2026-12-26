@@ -63,3 +63,15 @@ func ID(ctx context.Context) (string, error) {
 	}
 	return p.TenantID, nil
 }
+
+type sourceKey struct{}
+
+// WithSource records how a request was triggered. The only value the HTTP layer accepts is "automation" (the browser
+// shell sets X-Nebula-Source for API calls made while it runs a scripted command), so audit events can tell it apart
+// from a click. It is a label for audit, never an authorization input.
+func WithSource(ctx context.Context, s string) context.Context {
+	return context.WithValue(ctx, sourceKey{}, s)
+}
+
+// SourceFrom returns the label set by WithSource, or "" for an ordinary request.
+func SourceFrom(ctx context.Context) string { s, _ := ctx.Value(sourceKey{}).(string); return s }

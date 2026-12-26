@@ -44,8 +44,8 @@ export function PermList(p: { perms: readonly string[]; mark?: readonly string[]
 
 export function Confirm(p: { busy?: boolean; onCancel(): void; onOk(): void; ok: string; danger?: boolean; disabled?: boolean }) {
   return <>
-    <Button variant="outline" onClick={p.onCancel} disabled={p.busy}>Cancel</Button>
-    <Button variant={p.danger ? "danger" : "primary"} onClick={p.onOk} disabled={p.busy || p.disabled}>{p.busy ? "Working..." : p.ok}</Button>
+    <Button variant="outline" data-testid="dialog-cancel" onClick={p.onCancel} disabled={p.busy}>Cancel</Button>
+    <Button variant={p.danger ? "danger" : "primary"} data-testid="dialog-confirm" onClick={p.onOk} disabled={p.busy || p.disabled}>{p.busy ? "Working..." : p.ok}</Button>
   </>;
 }
 

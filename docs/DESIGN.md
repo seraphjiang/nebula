@@ -8,6 +8,8 @@ Nebula's browser UI is a calm, dense, professional observability-tool look (thin
 | Shell and extension page | ![](screenshots/before/hello-light-desktop.webp) | ![](screenshots/hello-light-desktop.webp) |
 | Agent panel | ![](screenshots/before/agent-approval-light-desktop.webp) | ![](screenshots/agent-approval-light-desktop.webp) |
 
+The tokens below are the default theme. A theme is a swappable CSS file in the `nb-theme` cascade layer (the kit lives in `nb-base`), selected by config key `ui.theme` or at runtime: see `docs/THEMING.md`. Every UI action is also a command and every page describes itself for AI: see `docs/AUTOMATION.md`.
+
 ## Screenshots
 
 All captured by `tests/ui/screens.spec.mjs` against the real binary (see "Regenerating" below). Naming: `<screen>-<light|dark>-<desktop|mobile>.webp`; desktop is 1280x800, mobile is 390x800.

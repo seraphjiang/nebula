@@ -793,6 +793,13 @@ components:
         importMap: { type: object, properties: { imports: { type: object, additionalProperties: { type: string } } } }
         extensions: { type: array, items: { $ref: "#/components/schemas/Extension" } }
         features: { type: object, additionalProperties: { type: boolean } }
+        ui:
+          type: object
+          description: Look and automation policy for this tenant (config keys ui.theme and ui.automation.enabled).
+          required: [theme, automation]
+          properties:
+            theme: { type: string, description: Name of the theme the shell loads by default }
+            automation: { type: object, required: [enabled], properties: { enabled: { type: boolean, description: Whether window.nebula.commands and window.nebula.page are active }, autoConfirm: { type: boolean, description: "Test mode only: scripted commands may pre-approve destructive actions with confirm: true" } } }
     Extension:
       type: object
       required: [id, version, state, policy]
