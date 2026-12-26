@@ -4,7 +4,7 @@ import { mountApp } from "../../../_shared/src/mount";
 import { createApi } from "./api";
 import { AdminGate, DatasourcesPage } from "./app";
 import { stashPrefill } from "./prefill";
-import { brief, createService } from "./service";
+import { brief, createService, isAdmin } from "./service";
 
 const PAGE = "/settings/datasources";
 const OLD_PAGE = "/admin/datasources"; // the route of the screen before it became an extension: it redirects
@@ -15,10 +15,11 @@ export default defineExtension({
   activate(ctx) {
     const api = createApi((p, init) => ctx.api.fetch(p, init));
     const svc = createService(api);
+    const admin = isAdmin(ctx.user);
 
     ctx.ui.registerRoute({
       path: PAGE,
-      mount: (props) => mountApp(props, () => h(AdminGate, { api, children: h(DatasourcesPage, { api }) })),
+      mount: (props) => mountApp(props, () => h(AdminGate, { admin, children: h(DatasourcesPage, { api }) })),
     });
     ctx.ui.registerRoute({ path: OLD_PAGE, mount: () => { ctx.ui.navigate(PAGE + location.search, { replace: true }); } });
     ctx.ui.registerNav({ id: "datasources", title: "Data sources", route: PAGE, icon: "layers", order: 905, section: "Settings" });
@@ -51,11 +52,9 @@ export default defineExtension({
       act<{ id: string }>("test", "Test the connection of a saved data source.", { required: ["id"], properties: idProp }, (i) => svc.test(i.id), true),
       act<{ id: string }>("delete", "Delete a data source. Destructive: dashboards and saved queries that use it stop working.", { required: ["id"], properties: idProp }, (i) => svc.remove(i.id)),
     ];
-    // Only administrators are offered the commands (the server decides; an admin-only read answers 403 to anyone else), so a viewer's page
-    // context does not list commands that can only fail. The page itself shows its own notice (AdminGate).
-    const disposables: { dispose(): void }[] = [];
-    let gone = false;
-    void api.get("/v1/store/policy").then(() => { if (!gone) disposables.push(...register()); }, () => { /* not an administrator: no commands */ });
-    return { dispose() { gone = true; for (const d of disposables) d.dispose(); } };
+    // Only administrators are offered the commands (the server decides every request anyway), so a viewer's page context does not list
+    // commands that can only fail. The page itself shows its own notice (AdminGate).
+    const disposables = admin ? register() : [];
+    return { dispose() { for (const d of disposables) d.dispose(); } };
   },
 });

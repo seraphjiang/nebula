@@ -6,6 +6,10 @@
 version: 1
 
 extensions:
+  # Required core extensions (manifest coreExtension: true, today nebula.datasources) are added automatically as default-on when they are
+  # not listed here. List one only to pin or narrow it, for example:
+  #   - id: nebula.datasources
+  #     policy: required
   # Pin the exact permissions: if a later version asks for more, the plan fails until you review them.
   - id: nebula.explorer
     policy: default-on          # blocked | opt-in | default-on | required (default opt-in)

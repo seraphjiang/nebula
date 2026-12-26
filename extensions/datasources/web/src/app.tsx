@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { Badge, Button, Dialog, EmptyState, Input, PageHeader, Select, Switch, Table, ToastProvider, useToast } from "@nebula/ui";
 import type { ComponentChildren } from "preact";
-import { ApiError, describeError, type Api } from "./api";
+import { describeError, type Api } from "./api";
 import { Alert, Confirm, Loading, useAsync } from "./kit";
 import { createService, type Ds, type DsType, type Service } from "./service";
 import { takePrefill, type Prefill } from "./prefill";
@@ -236,10 +236,8 @@ export function DatasourcesPage(p: { api: Api }) {
   return <ToastProvider><Datasources {...p} /></ToastProvider>;
 }
 
-/** The page is for administrators: the server decides (an admin-only read answers 403 to anyone else), the client only shows a notice. */
-export function AdminGate(p: { api: Api; children?: ComponentChildren }) {
-  const probe = useAsync(() => p.api.get("/v1/store/policy").then(() => true, (e) => { if (e instanceof ApiError && e.status === 403) return false; throw e; }), []);
-  if (probe.loading) return <Loading />;
-  if (probe.data === false) return <p role="alert" data-testid="admin-only" class="ds-missing">This page is for administrators.</p>;
-  return <>{probe.error && <Alert>{probe.error}</Alert>}{p.children}</>;
+/** The page is for administrators: the server decides every request, the client only shows a notice. */
+export function AdminGate(p: { admin: boolean; children?: ComponentChildren }) {
+  if (!p.admin) return <p role="alert" data-testid="admin-only" class="ds-missing">This page is for administrators.</p>;
+  return <>{p.children}</>;
 }

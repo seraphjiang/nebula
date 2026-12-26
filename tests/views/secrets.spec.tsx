@@ -15,9 +15,8 @@ const mk = async (admin = true) => {
   const actions = new Map<string, Action>();
   const nav: string[] = [];
   const ctx = {
-    user: { id: "u", roles: ["admin"] }, tenant: { id: "t" },
-    api: { fetch: async (path: string, init?: RequestInit) => { calls.push({ method: init?.method ?? "GET", path, body: init?.body ? JSON.parse(String(init.body)) : undefined }); if (!admin) return new Response(JSON.stringify({ code: "permission_denied", message: "admin scope required" }), { status: 403 });
-      return new Response(JSON.stringify({ id: "d1", name: "x", type: "opensearch", default: true }), { status: 200 }); } },
+    user: { id: "u", roles: admin ? ["admin"] : ["viewer"], scopes: admin ? ["admin"] : ["read"] }, tenant: { id: "t" },
+    api: { fetch: async (path: string, init?: RequestInit) => { calls.push({ method: init?.method ?? "GET", path, body: init?.body ? JSON.parse(String(init.body)) : undefined }); return new Response(JSON.stringify({ id: "d1", name: "x", type: "opensearch", default: true }), { status: 200 }); } },
     ui: { registerRoute: () => ({ dispose() {} }), registerNav: () => ({ dispose() {} }), registerCommand: () => ({ dispose() {} }), navigate: (p: string) => nav.push(p) },
     agent: { registerAction: (a: Action) => { actions.set(a.id, a); return { dispose() {} }; } },
   };
@@ -47,7 +46,7 @@ test("the actions are confirmed by a person except the read-only test", async ()
   for (const a of actions.values()) assert.equal(a.schema.additionalProperties, false, a.id + " rejects unknown input");
 });
 
-test("a person without the admin scope is offered no commands (the server's 403 on an admin-only read decides)", async () => {
+test("a person without the admin scope is offered no commands (the scopes of ctx.user)", async () => {
   const { actions, calls } = await mk(false);
   assert.equal(actions.size, 0);
   assert.deepEqual(calls.map((c) => c.path), [], "only the probe was sent");

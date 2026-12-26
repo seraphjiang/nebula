@@ -59,3 +59,7 @@ nebula provision --url "$NEBULA_URL" --token-file /run/secrets/nebula-admin --fi
 ```
 
 The tests (`cmd/nebula/provision_test.go`) start the real binary and cover install, approval, rerun, dry run, drift, a missing extension, a wrong or non-admin token, permission narrowing, unresolvable and literal secrets, and a base path.
+
+## Required core extensions (X19.1)
+
+An extension whose manifest sets `"coreExtension": true` is part of every deployment although it ships separately from the binary (today `nebula.datasources`, the data source management page). The store listing (`GET /v1/store/extensions`) flags it with `core: true`. `nebula provision` adds every flagged extension that the file does not mention, installed with policy `default-on` and the permissions it requests (the datasources extension requests none); one that is already default-on or required is left alone, and an entry in the file always wins (to pin the version or block it). Signatures are checked as for any install: on a server that does not allow unsigned packages, sign the extension packages (X17.5); `--allow-unsigned-core` is for dev and unsigned deployments. `nebula dev` does the same for the dev tenant when the server is up, and the Playwright harness installs them with `installCoreExtensions` (tests/harness/server.mjs). The vanilla suite (`tests/vanilla`) deliberately installs nothing, so it shows the fallback ("Install the Datasources extension").

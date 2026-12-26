@@ -20,3 +20,6 @@ export function createService(api: Api) {
   };
 }
 export type Service = ReturnType<typeof createService>;
+
+/** Whether the signed-in user holds the admin scope (a custom role may carry it). The server decides every request anyway. */
+export const isAdmin = (u: { roles: readonly string[]; scopes?: readonly string[] }) => u.roles.includes("admin") || (u.scopes ?? []).includes("admin");
