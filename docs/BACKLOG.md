@@ -205,3 +205,6 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 - [ ] G13 (P2) Entity catalog and application view
 - [ ] G14 (P2) Notebooks, CSV and scheduled report export
 - [ ] G15 (P2) API stability tiers, extension packs, CI running previous SDK major's samples
+
+## X13 Review follow-ups (from the reviewer, triaged 2026-12-26)
+- [ ] X13.1 R2-03 command ids lowercase-only, R2-04 document `X-Nebula-Source` as a client label (docs/AUTOMATION.md); do with G6
