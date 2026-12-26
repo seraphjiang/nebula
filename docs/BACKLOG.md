@@ -173,13 +173,13 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 - [ ] M8.12 CI: integration tests against the dev stack (service containers), publish results
 
 ## M2f Layout: collapsible nav and split panes (user request 2026-12-26)
-- [ ] M2f.1 Navigation bar hide/expand (icon-only rail or fully hidden), keyboard shortcut, state persisted per user, registered as commands (`layout.nav.toggle`)
-- [ ] M2f.2 Main page left/right split: resizable divider (mouse, touch, keyboard), min/max sizes, double-click reset, each pane hide/expand, sizes persisted per user and per view, commands (`layout.pane.toggle|resize`), ARIA separator semantics
-- [ ] M2f.3 @nebula/ui `SplitPane` component usable by extensions (Explorer: query left, results right; Trace: list and detail), theme tokens only, responsive collapse on narrow screens
-- [ ] M2f.4 Tests: e2e drag/keyboard resize, persistence, automation via commands, a11y; start after M2e merges (same shell files)
+- [x] M2f.1 Navigation bar hide/expand (icon-only rail or fully hidden), keyboard shortcut, state persisted per user, registered as commands (`layout.nav.toggle`)
+- [x] M2f.2 Main page left/right split: resizable divider (mouse, touch, keyboard), min/max sizes, double-click reset, each pane hide/expand, sizes persisted per user and per view, commands (`layout.pane.toggle|resize`), ARIA separator semantics
+- [x] M2f.3 @nebula/ui `SplitPane` component usable by extensions (Explorer: query left, results right; Trace: list and detail), theme tokens only, responsive collapse on narrow screens
+- [x] M2f.4 Tests: e2e drag/keyboard resize, persistence, automation via commands, a11y; start after M2e merges (same shell files)
 
 ## M2g Agent sidebar and agent extension points (user request 2026-12-26)
-- [ ] M2g.1 Right sidebar is the agent sidebar: open/close, resize, maximize/restore (commands `agent.panel.open|close|maximize|restore`), state persisted, builds on M2f panes and the existing agent panel (M2b)
+- [x] M2g.1 Right sidebar is the agent sidebar: open/close, resize, maximize/restore (commands `agent.panel.open|close|maximize|restore`), state persisted, builds on M2f panes and the existing agent panel (M2b)
 - [ ] M2g.2 Core agent experience in core: conversation, streaming, tool-call and approval cards, history, context chips (current page via `page.describe()`, selected datasource), cost/usage display, stop/retry
 - [ ] M2g.3 Extension interfaces (public, versioned, in @nebula/sdk): `agent.registerTool`, `registerContextProvider`, `registerRenderer` (result/frame renderers e.g. chart, trace), `registerAction`/slash commands, `registerSidePanelView`; manifest `contributes.agent.*`; sandboxed in shadow roots, scope-checked, audited
 - [ ] M2g.4 Reference use: Explorer/Metrics/Trace extensions contribute tools and renderers (query tool per language, chart renderer); sample extension shows each extension point
