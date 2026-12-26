@@ -8,7 +8,7 @@ import { buildExt } from "../../scripts/build.mjs";
 const BUDGET = { // gzip bytes: JS (includes its own copy of preact and the UI kit parts it uses) and CSS
   "extensions/explore": { js: 24_500, css: 2_200 },
   "extensions/dashboards": { js: 27_500, css: 2_400 },
-  "extensions/search": { js: 18_500, css: 2_200 },
+  "extensions/search": { js: 19_000, css: 2_200 }, // M2f: three more icons in the kit (panel-left, maximize, minimize) took search from 18.4 to 18.6 KB
 };
 for (const [dir, b] of Object.entries(BUDGET)) {
   test(`${dir} stays within its bundle budget`, async () => {

@@ -2,7 +2,7 @@
 // Loaded lazily from app.ts (`/_shell/agent.js`) so it costs nothing until the shell has booted. It lives in its own
 // shadow root appended to <body>, so it cannot be styled or scripted by extension DOM.
 import { render } from "preact";
-import { Root, adoptStyles, type Command } from "@nebula/ui";
+import { Root, adoptStyles, clampSize, loadLayout, saveLayout, type Command } from "@nebula/ui";
 import type { Disposable } from "@nebula/sdk";
 import type { HostRegistry, Bus } from "../../packages/sdk/src/host";
 import { createActionHost } from "./actions";
@@ -12,6 +12,8 @@ import { buildContext } from "./context";
 import { createController } from "./controller";
 import { Dock, type UiState } from "./panel";
 import css from "./agent.css";
+
+const AGENT_MIN = 320, AGENT_DEFAULT = 380;
 
 export interface InstallDeps {
   /** The mounted route's (closed) shadow root; only the shell holds it. */
@@ -37,14 +39,20 @@ export function install(d: InstallDeps): Disposable & { controller: ReturnType<t
   shadow.append(own, mountEl);
   document.body.append(host);
 
-  let ui: UiState = { open: false, palette: false, extPanel: null, suggestion: null };
+  // Docked width and maximized state persist per user (open does not: the sidebar starts closed).
+  const saved = loadLayout<{ width?: number; maximized?: boolean }>("agent");
+  const maxWidth = () => Math.max(AGENT_MIN, Math.floor(innerWidth * 0.7));
+  let ui: UiState = { open: false, palette: false, extPanel: null, suggestion: null, maximized: saved?.maximized === true,
+    width: clampSize(typeof saved?.width === "number" ? saved.width : AGENT_DEFAULT, AGENT_MIN, maxWidth()) };
   const uiSubs = new Set<() => void>();
   let datasource: string | undefined;
-  const syncPad = () => { document.body.style.paddingRight = ui.open && matchMedia("(min-width:701px)").matches ? "380px" : ""; };
-  const setUi = (u: Partial<UiState>) => {
-    const was = ui.open;
-    ui = { ...ui, ...u }; syncPad(); uiSubs.forEach((f) => f());
-    if (was !== ui.open) d.bus.emit("core.agent.state", { open: ui.open }); // the top bar button mirrors this
+  // The docked sidebar pushes the page aside by its width; maximized, it covers the page (the navigation stays) and pushes nothing.
+  const syncPad = () => { document.body.style.paddingRight = ui.open && !ui.maximized && matchMedia("(min-width:701px)").matches ? ui.width + "px" : ""; };
+  const setUi = (u: Partial<UiState>, final = true) => {
+    const was = `${ui.open}|${ui.maximized}|${ui.width}`;
+    ui = { ...ui, ...u, width: clampSize(u.width ?? ui.width, AGENT_MIN, maxWidth()) }; syncPad(); uiSubs.forEach((f) => f());
+    if (final && ("width" in u || "maximized" in u)) saveLayout("agent", { width: ui.width, maximized: ui.maximized });
+    if (was !== `${ui.open}|${ui.maximized}|${ui.width}`) d.bus.emit("core.agent.state", { open: ui.open, maximized: ui.maximized, width: ui.width }); // the top bar button and the page context mirror this
   };
 
   const actions = createActionHost({
@@ -81,6 +89,7 @@ export function install(d: InstallDeps): Disposable & { controller: ReturnType<t
     const cmds: Command[] = nav().map((n) => ({ id: "nav:" + n.route, label: "Go to " + n.title, hint: n.route, run: guard(() => d.navigate(n.route)) }));
     for (const c of d.registry.commands.values()) cmds.push({ id: "cmd:" + c.extensionId + ":" + c.id, label: c.title, hint: c.extensionId, run: guard(() => c.run()) });
     cmds.push({ id: "agent:open", label: "Agent: open panel", run: () => setUi({ open: true }) });
+    cmds.push({ id: "agent:max", label: ui.maximized ? "Agent: restore panel size" : "Agent: maximize panel", run: () => setUi(ui.maximized ? { maximized: false } : { open: true, maximized: true }) });
     cmds.push({ id: "agent:new", label: "Agent: new conversation", run: () => { controller.reset(); setUi({ open: true }); } });
     for (const a of actions.list()) {
       if (a.source === "core") continue; // built-ins need an input; the agent proposes those
@@ -100,6 +109,12 @@ export function install(d: InstallDeps): Disposable & { controller: ReturnType<t
   document.addEventListener("keydown", onKey, true);
   const subs: Disposable[] = [
     d.bus.on("core.agent.toggle", () => setUi({ open: !ui.open })),
+    d.bus.on("core.agent.layout", (v) => {
+      const p = (v ?? {}) as { width?: unknown; maximized?: unknown; reset?: unknown };
+      if (p.reset === true) setUi({ width: AGENT_DEFAULT, maximized: false });
+      if (typeof p.width === "number" && Number.isFinite(p.width)) setUi({ width: p.width, maximized: false });
+      if (typeof p.maximized === "boolean") setUi(p.maximized ? { open: true, maximized: true } : { maximized: false });
+    }),
     d.bus.on("core.palette.open", () => setUi({ palette: true })),
     d.bus.on("core.agent.ask", (v) => {
       const p = v as { prompt?: unknown; autoSend?: unknown };
@@ -113,10 +128,10 @@ export function install(d: InstallDeps): Disposable & { controller: ReturnType<t
   const mq = matchMedia("(min-width:701px)");
   mq.addEventListener("change", syncPad);
   const rerender = () => render(
-    <Root><Dock controller={controller} registry={d.registry} actions={actions} ui={ui} setUi={setUi} commands={commands} /></Root>, mountEl);
+    <Root><Dock maxWidth={maxWidth} defaultWidth={AGENT_DEFAULT} minWidth={AGENT_MIN} controller={controller} registry={d.registry} actions={actions} ui={ui} setUi={setUi} commands={commands} /></Root>, mountEl);
   uiSubs.add(rerender);
   rerender();
-  d.bus.emit("core.agent.state", { open: ui.open });
+  d.bus.emit("core.agent.state", { open: ui.open, maximized: ui.maximized, width: ui.width });
 
   return {
     controller,
