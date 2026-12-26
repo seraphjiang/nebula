@@ -1,0 +1,25 @@
+# Local use only. Run `make compose-init` once (creates ./data and ./secrets/tokens.json, mode 0600, and .env),
+# then `docker compose up --build`. The port is published on host loopback only.
+services:
+  nebula:
+    build:
+      context: .
+      args:
+        VERSION: ${NEBULA_VERSION:-local}
+    image: nebula:local
+    # Run as your own uid so the 0600 token file and ./data are readable/writable (set by make compose-init).
+    user: "${NEBULA_UID:-65532}:${NEBULA_GID:-65532}"
+    command: ["serve", "--tokens-file", "/run/secrets/nebula_tokens"]
+    ports:
+      - "127.0.0.1:8210:8210"
+    volumes:
+      - ./data:/data
+    secrets:
+      - nebula_tokens
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+secrets:
+  nebula_tokens:
+    file: ./secrets/tokens.json
