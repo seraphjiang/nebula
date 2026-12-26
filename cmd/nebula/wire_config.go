@@ -47,7 +47,7 @@ func init() {
 		config.Key{Name: "store.db", Type: config.String, Flag: "db", Env: "NEBULA_DB",
 			Description: "SQLite database file; empty keeps everything in memory (lost on restart)."},
 		config.Key{Name: "extensions.allow_unsigned", Type: config.Bool, Flag: "allow-unsigned",
-			Description: "Allow installing unsigned extensions without per-request consent."},
+			Description: "Operator ceiling for unsigned extensions. Off: no tenant policy or request can install an unsigned package (uploads included, since extension server code runs on the shared host). On: the legacy local installer skips the per-request consent, and tenants may enable unsigned installs through their own policy. Dev mode allows it."},
 		config.Key{Name: "log.level", Type: config.String, Default: "info", Env: "NEBULA_LOG_LEVEL", Flag: "log-level", Hot: true,
 			Enum: []string{"debug", "info", "warn", "error"}, Description: "Log verbosity. Changes apply on reload."},
 	)

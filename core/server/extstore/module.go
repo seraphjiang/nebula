@@ -4,7 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
+	"mime"
+	"mime/multipart"
+	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"nebula.dev/nebula/core/server/apierr"
@@ -23,6 +28,68 @@ func decode[T any](b json.RawMessage) (T, error) {
 		return v, apierr.Validation("the request body does not match the schema: "+err.Error(), "")
 	}
 	return v, nil
+}
+
+func adminCheck(ctx context.Context) error {
+	_, err := admin(ctx)
+	return err
+}
+
+// readUpload reads the multipart body as a stream: the package part is capped at max bytes (413 beyond it), the
+// optional signature part at 8 KiB, and unknown or repeated parts are refused. Nothing is written to disk.
+func readUpload(r *httpapi.Request, max int64) (archive []byte, sig string, err error) {
+	mt, params, perr := mime.ParseMediaType(r.ContentType)
+	if perr != nil || mt != "multipart/form-data" || params["boundary"] == "" {
+		return nil, "", apierr.New(http.StatusUnsupportedMediaType, "unsupported_media_type", "send multipart/form-data with a 'package' part", "Example: curl -F package=@my.nebulaext")
+	}
+	if r.Stream == nil {
+		return nil, "", apierr.Validation("no body", "")
+	}
+	mr := multipart.NewReader(io.LimitReader(r.Stream, max+(256<<10)), params["boundary"])
+	seen := map[string]bool{}
+	for {
+		part, perr := mr.NextPart()
+		if perr == io.EOF {
+			break
+		}
+		if perr != nil {
+			return nil, "", apierr.Validation("the upload is not valid multipart data: "+perr.Error(), "")
+		}
+		name := part.FormName()
+		if seen[name] {
+			return nil, "", apierr.Validation("part "+name+" was sent twice", "")
+		}
+		seen[name] = true
+		switch name {
+		case "package":
+			if fn := part.FileName(); fn != "" && !strings.HasSuffix(fn, ".nebulaext") {
+				return nil, "", apierr.New(http.StatusUnsupportedMediaType, "unsupported_media_type", "the package file must be named *.nebulaext", "Build it with `nebula ext pack`.")
+			}
+			b, rerr := io.ReadAll(io.LimitReader(part, max+1))
+			if rerr != nil {
+				return nil, "", apierr.Validation("the package part could not be read: "+rerr.Error(), "")
+			}
+			if int64(len(b)) > max {
+				return nil, "", apierr.New(http.StatusRequestEntityTooLarge, "payload_too_large", "the package is larger than "+strconv.FormatInt(max, 10)+" bytes", "The limit is the config key extensions.upload.max_bytes.")
+			}
+			if len(b) < 2 || b[0] != 0x1f || b[1] != 0x8b {
+				return nil, "", apierr.New(http.StatusUnsupportedMediaType, "unsupported_media_type", "the package is not a gzip archive", "A .nebulaext is a tar.gz built by `nebula ext pack`.")
+			}
+			archive = b
+		case "signature":
+			b, _ := io.ReadAll(io.LimitReader(part, 8<<10+1))
+			if len(b) > 8<<10 {
+				return nil, "", apierr.New(http.StatusRequestEntityTooLarge, "payload_too_large", "the signature is larger than 8 KiB", "")
+			}
+			sig = string(b)
+		default:
+			return nil, "", apierr.Validation("unknown part "+strconv.Quote(name), "Send 'package' and optionally 'signature'.")
+		}
+	}
+	if archive == nil {
+		return nil, "", apierr.Validation("the multipart body has no 'package' part", "")
+	}
+	return archive, sig, nil
 }
 
 func parseTime(s string) (time.Time, error) {
@@ -87,6 +154,50 @@ func Module(s *Service, al *audit.Log) httpapi.Module {
 		}),
 		"rollbackExtension": w(func(ctx context.Context, r *httpapi.Request) (any, error) {
 			return s.Rollback(ctx, r.Path["id"], r.DryRun)
+		}),
+		"uploadExtension": w(func(ctx context.Context, r *httpapi.Request) (any, error) {
+			if err := adminCheck(ctx); err != nil { // before reading a byte of the body
+				return nil, err
+			}
+			release, err := s.AcquireUpload()
+			if err != nil {
+				return nil, err
+			}
+			defer release()
+			archive, sig, err := readUpload(r, s.UploadLimit())
+			if err != nil {
+				return nil, err
+			}
+			return s.Upload(ctx, archive, sig, r.DryRun)
+		}),
+		"listRegistryTypes": w(func(ctx context.Context, r *httpapi.Request) (any, error) {
+			items, err := s.RegistryTypes(ctx)
+			return map[string]any{"items": items}, err
+		}),
+		"listRegistries": w(func(ctx context.Context, r *httpapi.Request) (any, error) {
+			items, err := s.ListRegistries(ctx)
+			return map[string]any{"items": items}, err
+		}),
+		"addRegistry": w(func(ctx context.Context, r *httpapi.Request) (any, error) {
+			req, err := decode[AddRegistryRequest](r.Body)
+			if err != nil {
+				return nil, err
+			}
+			return s.AddRegistry(ctx, req, r.DryRun)
+		}),
+		"removeRegistry": w(func(ctx context.Context, r *httpapi.Request) (any, error) {
+			return nil, s.RemoveRegistry(ctx, r.Path["name"], r.DryRun)
+		}),
+		"setRegistryCredentials": w(func(ctx context.Context, r *httpapi.Request) (any, error) {
+			creds, err := decode[map[string]string](r.Body)
+			if err != nil {
+				return nil, err
+			}
+			return nil, s.SetRegistryCredentials(ctx, r.Path["name"], creds, r.DryRun)
+		}),
+		"listRegistryExtensions": w(func(ctx context.Context, r *httpapi.Request) (any, error) {
+			items, err := s.ListRegistryExtensions(ctx, r.Path["name"], r.Query.Get("q"))
+			return map[string]any{"items": items}, err
 		}),
 		"listRevocations": w(func(ctx context.Context, r *httpapi.Request) (any, error) {
 			items, err := s.ListRevocations(ctx)

@@ -139,7 +139,15 @@ func (s *memState) Record(_ context.Context, r string, serial int64, digest stri
 	return nil
 }
 
+// Fetcher lets a registry live somewhere other than http(s) or a directory (an S3 bucket): it returns the bytes of a
+// registry-relative path, at most limit of them. With a non-empty etag it may answer notModified. A missing object
+// must return an error wrapping ErrNotFound. When set, Options.HTTP is unused.
+type Fetcher interface {
+	Fetch(ctx context.Context, rel string, limit int64, etag string) (body []byte, newETag string, notModified bool, err error)
+}
+
 type Options struct {
+	Fetcher   Fetcher
 	HTTP      *http.Client
 	IndexKeys *sign.Keyring // when non-nil and non-empty, index.json must carry a valid signature from one of them
 	State     State
@@ -157,6 +165,14 @@ type Client struct {
 	etag   string
 	digest string
 	at     time.Time
+}
+
+// NewFetched opens a registry whose objects come from a Fetcher.
+func NewFetched(name string, f Fetcher, opt Options) *Client {
+	opt.Fetcher = f
+	c, _ := New(name, "file:///fetcher/", opt)
+	c.base = &url.URL{Scheme: "fetcher", Path: "/"}
+	return c
 }
 
 // New opens a registry. name is the identifier used in state and audit; base is a URL or a directory.
@@ -217,6 +233,13 @@ type fetched struct {
 }
 
 func (c *Client) get(ctx context.Context, u *url.URL, limit int64, etag string) (fetched, error) {
+	if c.opt.Fetcher != nil {
+		b, et, nm, err := c.opt.Fetcher.Fetch(ctx, strings.TrimPrefix(u.Path, "/"), limit, etag)
+		if err != nil {
+			return fetched{}, err
+		}
+		return fetched{body: b, etag: et, notModified: nm}, nil
+	}
 	if u.Scheme == "file" {
 		f, err := os.Open(filepath.FromSlash(u.Path))
 		if err != nil {

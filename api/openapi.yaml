@@ -465,6 +465,96 @@ paths:
       responses:
         "204": { description: Removed }
         default: { $ref: "#/components/responses/Error" }
+  /v1/extensions/upload:
+    post:
+      operationId: uploadExtension
+      x-nebula-scope: admin
+      tags: [store]
+      summary: Upload a .nebulaext package (admin). The package is fully validated (structure, limits, manifest, signature) and, unless dryRun=true, kept in the tenant's upload registry; it is NOT installed. The response is the review (permissions, dependencies, signature, what it would replace). Install it with installRegistryExtension and registry "upload".
+      parameters: [ { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [package]
+              properties:
+                package: { type: string, format: binary, description: "The .nebulaext archive (limit: config extensions.upload.max_bytes)" }
+                signature: { type: string, description: "Optional minisign signature text (the .minisig file contents)" }
+      responses:
+        "201": { description: Validated (and stored unless dryRun), content: { application/json: { schema: { $ref: "#/components/schemas/UploadReview" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/store/registry-types:
+    get:
+      operationId: listRegistryTypes
+      x-nebula-scope: admin
+      tags: [store]
+      summary: Registry types this server can use (static registry, S3 bucket, ...) with the JSON Schema of their settings (admin)
+      x-nebula-mcp: { readOnly: true }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/RegistryType" } } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/store/registries:
+    get:
+      operationId: listRegistries
+      x-nebula-scope: admin
+      tags: [store]
+      summary: Registries this tenant can install from - the upload registry, the operator's (platform) ones and the ones added by tenant admins (admin)
+      x-nebula-mcp: { readOnly: true }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/RegistryInfo" } } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: addRegistry
+      x-nebula-scope: admin
+      tags: [store]
+      summary: Add a tenant registry (admin). Settings are validated against the type's schema; credentials are a secretRef into the tenant vault, never a value. The registry is probed and the result returned.
+      x-nebula-mcp: { readOnly: false, requiresApproval: true }
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/AddRegistryRequest" } } }
+      responses:
+        "201": { description: Added, content: { application/json: { schema: { $ref: "#/components/schemas/AddRegistryResult" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/store/registries/{name}:
+    delete:
+      operationId: removeRegistry
+      x-nebula-scope: admin
+      tags: [store]
+      summary: Remove a tenant registry (admin). Installed extensions keep running; platform registries cannot be removed here.
+      x-nebula-mcp: { readOnly: false, requiresApproval: true }
+      parameters: [ { name: name, in: path, required: true, schema: { type: string, pattern: "^[a-z0-9][a-z0-9._-]{0,62}$" } }, { $ref: "#/components/parameters/DryRun" } ]
+      responses:
+        "204": { description: Removed }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/store/registries/{name}/credentials:
+    put:
+      operationId: setRegistryCredentials
+      x-nebula-scope: admin
+      tags: [store]
+      summary: Store the S3 credentials of a tenant registry in the vault (admin). Write only; reference them in the registry settings as credentialsRef vault:extsrc/<name>. Never exposed to agents.
+      parameters: [ { name: name, in: path, required: true, schema: { type: string, pattern: "^[a-z0-9][a-z0-9._-]{0,62}$" } }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [accessKeyId, secretAccessKey], additionalProperties: false, properties: { accessKeyId: { type: string, writeOnly: true }, secretAccessKey: { type: string, writeOnly: true }, sessionToken: { type: string, writeOnly: true } } } } }
+      responses:
+        "204": { description: Stored }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/store/registries/{name}/extensions:
+    get:
+      operationId: listRegistryExtensions
+      x-nebula-scope: admin
+      tags: [store]
+      summary: Extensions and versions one registry offers, with the permissions each version asks for (admin)
+      x-nebula-mcp: { readOnly: true }
+      parameters:
+        - { name: name, in: path, required: true, schema: { type: string, pattern: "^[a-z0-9][a-z0-9._-]{0,62}$" } }
+        - { name: q, in: query, schema: { type: string, maxLength: 200 } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/RegistryExtension" } } } } } } }
+        default: { $ref: "#/components/responses/Error" }
   # >>> paths:M2b (agent)
   /v1/agent/sessions/{id}:
     get:
@@ -1227,6 +1317,7 @@ components:
       required: [allowUnsigned, trustedKeys]
       properties:
         allowUnsigned: { type: boolean }
+        blockedByOperator: { type: boolean, description: The platform forbids unsigned extensions (config extensions.allow_unsigned); allowUnsigned is then always false and cannot be set }
         trustedKeys: { type: array, items: { $ref: "#/components/schemas/TrustedKey" } }
     Revocation:
       type: object
@@ -1260,6 +1351,71 @@ components:
         detail: { type: object, additionalProperties: true }
     AuditEventPage:
       allOf: [ { $ref: "#/components/schemas/Page" }, { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/AuditEvent" } } } } ]
+    UploadReview:
+      type: object
+      required: [id, version, permissions, dependencies, digest, size, files, source, signed, downgrade, warnings, stored]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        version: { type: string }
+        publisher: { type: string }
+        description: { type: string }
+        permissions: { type: array, items: { type: string } }
+        dependencies: { type: array, items: { type: object, required: [id], properties: { id: { type: string }, range: { type: string }, optional: { type: boolean } } } }
+        digest: { type: string, description: sha256 of the package }
+        size: { type: integer }
+        files: { type: integer }
+        source: { type: string, description: Registry name to pass to installRegistryExtension }
+        signed: { type: boolean }
+        signer: { type: string }
+        installedVersion: { type: string, description: Version of this extension already installed for the tenant }
+        downgrade: { type: boolean }
+        warnings: { type: array, items: { type: string } }
+        stored: { type: boolean, description: false for dryRun }
+    RegistryType:
+      type: object
+      required: [id, title, description, schema, platformOnly]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        description: { type: string }
+        schema: { type: object, additionalProperties: true, description: JSON Schema of the settings object }
+        platformOnly: { type: boolean, description: Only the operator can configure it (server configuration) }
+    RegistryInfo:
+      type: object
+      required: [name, type, scope, default]
+      properties:
+        name: { type: string }
+        type: { type: string }
+        scope: { enum: [platform, tenant] }
+        default: { type: boolean, description: Used when an install names no registry }
+        settings: { type: object, additionalProperties: true, description: Tenant registries only. Contains secretRefs, never secrets. }
+        createdBy: { type: string }
+        createdAt: { type: string, format: date-time }
+    AddRegistryRequest:
+      type: object
+      required: [name, type]
+      additionalProperties: false
+      properties:
+        name: { type: string, pattern: "^[a-z0-9][a-z0-9._-]{0,62}$" }
+        type: { type: string }
+        settings: { type: object, additionalProperties: true }
+    AddRegistryResult:
+      type: object
+      required: [registry, check]
+      properties:
+        registry: { $ref: "#/components/schemas/RegistryInfo" }
+        check: { type: object, required: [ok, extensions], properties: { ok: { type: boolean }, error: { type: string }, extensions: { type: integer } } }
+    RegistryExtension:
+      type: object
+      required: [id, versions]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        description: { type: string }
+        publisher: { type: string }
+        categories: { type: array, items: { type: string } }
+        versions: { type: array, items: { type: object, required: [version, permissions, digest, size], properties: { version: { type: string }, permissions: { type: array, items: { type: string } }, digest: { type: string }, size: { type: integer }, publishedAt: { type: string }, revoked: { type: boolean } } } }
     # >>> schemas:M2b
     AgentSessionDetail:
       type: object

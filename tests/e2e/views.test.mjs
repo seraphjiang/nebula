@@ -49,7 +49,7 @@ async function startServer(basePath = "") {
   const extDir = join(dir, "extensions");
   cpSync(join(root, "extensions/hello-ext"), join(extDir, "hello-ext"), { recursive: true });
   const port = await freePort();
-  const args = ["serve", "--auth", "--auth-insecure-cookies", "--addr", `127.0.0.1:${port}`, "--home", dir, "--extensions", extDir];
+  const args = ["serve", "--auth", "--auth-insecure-cookies", "--addr", `127.0.0.1:${port}`, "--home", dir, "--extensions", extDir, "--allow-unsigned"]; // operator ceiling for unsigned extensions: the settings test flips the tenant policy
   if (basePath) args.push("--base-path", basePath);
   const p = spawn(bin, args, { stdio: ["ignore", "pipe", "pipe"] });
   procs.push(p);
