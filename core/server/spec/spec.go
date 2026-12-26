@@ -1,0 +1,285 @@
+// Package spec turns api/openapi.yaml into an operation table. REST routes, request validation,
+// scopes and MCP tools are all derived from this table, so they cannot drift from the published contract.
+package spec
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+)
+
+type Param struct {
+	Name     string
+	In       string // path | query | header
+	Required bool
+	Schema   map[string]any
+}
+
+type MCPMeta struct {
+	ReadOnly         bool
+	RequiresApproval bool
+}
+
+type Operation struct {
+	ID           string
+	Method       string // upper case
+	Path         string // OpenAPI template, e.g. /v1/extensions/{id}
+	Summary      string
+	Description  string
+	Tags         []string
+	Params       []Param
+	Body         map[string]any // inlined JSON Schema, nil if no body
+	BodyRequired bool
+	MCP          *MCPMeta
+	Scope        string
+	Public       bool
+	Success      int // lowest 2xx status declared
+	SSE          bool
+}
+
+type Spec struct {
+	Raw  map[string]any
+	Ops  []*Operation
+	ByID map[string]*Operation
+}
+
+var methods = []string{"get", "post", "put", "patch", "delete"}
+
+func Parse(b []byte) (*Spec, error) {
+	var root map[string]any
+	if err := yaml.Unmarshal(b, &root); err != nil {
+		return nil, fmt.Errorf("openapi: %w", err)
+	}
+	s := &Spec{Raw: root, ByID: map[string]*Operation{}}
+	paths, _ := root["paths"].(map[string]any)
+	if len(paths) == 0 {
+		return nil, fmt.Errorf("openapi: no paths")
+	}
+	for path, pv := range paths {
+		item, _ := pv.(map[string]any)
+		shared, _ := item["parameters"].([]any)
+		for _, m := range methods {
+			ov, ok := item[m].(map[string]any)
+			if !ok {
+				continue
+			}
+			op, err := s.operation(path, m, ov, shared)
+			if err != nil {
+				return nil, fmt.Errorf("openapi %s %s: %w", strings.ToUpper(m), path, err)
+			}
+			if _, dup := s.ByID[op.ID]; dup {
+				return nil, fmt.Errorf("openapi: duplicate operationId %q", op.ID)
+			}
+			s.ByID[op.ID] = op
+			s.Ops = append(s.Ops, op)
+		}
+	}
+	sort.Slice(s.Ops, func(i, j int) bool {
+		if s.Ops[i].Path != s.Ops[j].Path {
+			return s.Ops[i].Path < s.Ops[j].Path
+		}
+		return s.Ops[i].Method < s.Ops[j].Method
+	})
+	return s, nil
+}
+
+func str(v any) string { s, _ := v.(string); return s }
+
+func (s *Spec) operation(path, method string, ov map[string]any, shared []any) (*Operation, error) {
+	op := &Operation{
+		ID:          str(ov["operationId"]),
+		Method:      strings.ToUpper(method),
+		Path:        path,
+		Summary:     str(ov["summary"]),
+		Description: strings.TrimSpace(str(ov["description"])),
+	}
+	if op.ID == "" {
+		return nil, fmt.Errorf("missing operationId")
+	}
+	for _, t := range asSlice(ov["tags"]) {
+		op.Tags = append(op.Tags, str(t))
+	}
+	// Scope: explicit extension, else read for GET and write otherwise.
+	op.Scope = str(ov["x-nebula-scope"])
+	if op.Scope == "" {
+		if method == "get" {
+			op.Scope = "read"
+		} else {
+			op.Scope = "write"
+		}
+	}
+	if sec, ok := ov["security"].([]any); ok && len(sec) == 0 {
+		op.Public = true
+	}
+	if m, ok := ov["x-nebula-mcp"].(map[string]any); ok {
+		meta := &MCPMeta{}
+		meta.ReadOnly, _ = m["readOnly"].(bool)
+		meta.RequiresApproval, _ = m["requiresApproval"].(bool)
+		op.MCP = meta
+	}
+	for _, pv := range append(append([]any{}, shared...), asSlice(ov["parameters"])...) {
+		r, err := s.resolve(pv, 0)
+		if err != nil {
+			return nil, err
+		}
+		pm, _ := r.(map[string]any)
+		p := Param{Name: str(pm["name"]), In: str(pm["in"])}
+		p.Required, _ = pm["required"].(bool)
+		p.Schema, _ = pm["schema"].(map[string]any)
+		if p.In == "path" {
+			p.Required = true
+		}
+		op.Params = append(op.Params, p)
+	}
+	if rb, ok := ov["requestBody"].(map[string]any); ok {
+		op.BodyRequired, _ = rb["required"].(bool)
+		if c, ok := rb["content"].(map[string]any); ok {
+			if js, ok := c["application/json"].(map[string]any); ok {
+				r, err := s.resolve(js["schema"], 0)
+				if err != nil {
+					return nil, err
+				}
+				op.Body, _ = r.(map[string]any)
+			}
+		}
+	}
+	best := 0
+	if resp, ok := ov["responses"].(map[string]any); ok {
+		for code, rv := range resp {
+			var n int
+			if _, err := fmt.Sscanf(code, "%d", &n); err == nil && n >= 200 && n < 300 && (best == 0 || n < best) {
+				best = n
+				if rm, ok := rv.(map[string]any); ok {
+					if c, ok := rm["content"].(map[string]any); ok {
+						_, op.SSE = c["text/event-stream"]
+					}
+				}
+			}
+		}
+	}
+	op.Success = best
+	if op.Success == 0 {
+		op.Success = 200
+	}
+	return op, nil
+}
+
+func asSlice(v any) []any { s, _ := v.([]any); return s }
+
+// resolve returns a deep copy of v with every local $ref inlined. Cycles are rejected.
+func (s *Spec) resolve(v any, depth int) (any, error) {
+	if depth > 20 {
+		return nil, fmt.Errorf("$ref nesting too deep (cycle?)")
+	}
+	switch x := v.(type) {
+	case map[string]any:
+		if ref, ok := x["$ref"].(string); ok {
+			target, err := s.lookup(ref)
+			if err != nil {
+				return nil, err
+			}
+			return s.resolve(target, depth+1)
+		}
+		out := make(map[string]any, len(x))
+		for k, vv := range x {
+			r, err := s.resolve(vv, depth+1)
+			if err != nil {
+				return nil, err
+			}
+			out[k] = r
+		}
+		return out, nil
+	case []any:
+		out := make([]any, len(x))
+		for i, vv := range x {
+			r, err := s.resolve(vv, depth+1)
+			if err != nil {
+				return nil, err
+			}
+			out[i] = r
+		}
+		return out, nil
+	default:
+		return v, nil
+	}
+}
+
+func (s *Spec) lookup(ref string) (any, error) {
+	if !strings.HasPrefix(ref, "#/") {
+		return nil, fmt.Errorf("only local $ref supported: %s", ref)
+	}
+	var cur any = s.Raw
+	for _, part := range strings.Split(ref[2:], "/") {
+		m, ok := cur.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("unresolved $ref %s", ref)
+		}
+		if cur, ok = m[part]; !ok {
+			return nil, fmt.Errorf("unresolved $ref %s", ref)
+		}
+	}
+	return cur, nil
+}
+
+// InputSchema builds the MCP tool input schema: path and query parameters plus the flattened body properties.
+// Header parameters (Idempotency-Key) are transport details and are not exposed to tools.
+func (o *Operation) InputSchema() (map[string]any, error) {
+	props := map[string]any{}
+	var required []string
+	for _, p := range o.Params {
+		if p.In == "header" {
+			continue
+		}
+		sch := map[string]any{}
+		for k, v := range p.Schema {
+			sch[k] = v
+		}
+		props[p.Name] = sch
+		if p.Required {
+			required = append(required, p.Name)
+		}
+	}
+	if o.Body != nil {
+		bp, _ := o.Body["properties"].(map[string]any)
+		for k, v := range bp {
+			if _, clash := props[k]; clash {
+				return nil, fmt.Errorf("operation %s: body field %q clashes with a parameter", o.ID, k)
+			}
+			props[k] = v
+		}
+		if o.BodyRequired {
+			for _, r := range asSlice(o.Body["required"]) {
+				required = append(required, str(r))
+			}
+		}
+	}
+	sort.Strings(required)
+	out := map[string]any{"type": "object", "properties": props, "additionalProperties": false}
+	if len(required) > 0 {
+		out["required"] = required
+	}
+	return out, nil
+}
+
+// SplitArgs splits flat tool arguments back into path values, query values and a body object.
+func (o *Operation) SplitArgs(args map[string]any) (path map[string]string, query map[string][]string, body map[string]any) {
+	path, query, body = map[string]string{}, map[string][]string{}, map[string]any{}
+	known := map[string]string{}
+	for _, p := range o.Params {
+		known[p.Name] = p.In
+	}
+	for k, v := range args {
+		switch known[k] {
+		case "path":
+			path[k] = fmt.Sprint(v)
+		case "query":
+			query[k] = []string{fmt.Sprint(v)}
+		case "header":
+		default:
+			body[k] = v
+		}
+	}
+	return
+}

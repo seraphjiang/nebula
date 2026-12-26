@@ -18,10 +18,10 @@ Legend: `[x]` done, `[~]` in progress, `[ ]` todo, `[!]` blocked (reason on the 
 ## M1 Go server
 - [x] M1.1 Go installed, module, openapi and schema embedded
 - [x] M1.2 apierr, tenant context, tenant-scoped memory store, manifest loader and catalog
-- [ ] M1.3 spec package: parse OpenAPI into operations, inline `$ref`s, derive MCP input schemas
-- [ ] M1.4 extensions service: install, policy, per-user enable, store search, boot payload
+- [x] M1.3 spec package: parse OpenAPI into operations, inline `$ref`s, derive MCP input schemas
+- [x] M1.4 extensions service: install, policy, per-user enable, store search, boot payload
 - [ ] M1.5 httpapi: routes generated from the spec, auth (bearer tokens), scope checks, request validation, error shape, dryRun, idempotency
-- [ ] M1.6 MCP server at `/mcp` generated from `x-nebula` ops (JSON-RPC: initialize, tools/list, tools/call), approval gate
+- [ ] M1.6 MCP server at `/mcp` generated from `x-nebula-mcp` ops (JSON-RPC: initialize, tools/list, tools/call), approval gate
 - [ ] M1.7 Discovery: `/openapi.json`, `/llms.txt`, extension asset serving (`/ext/...`), placeholder shell page
 - [ ] M1.8 `cmd/nebula` (serve, flags, token file, dev tokens), base path support
 - [ ] M1.9 Tests: spec/handler coverage, lifecycle, tenant isolation, MCP parity with REST, path traversal; add `go test` to `npm test`
