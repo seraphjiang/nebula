@@ -1,0 +1,50 @@
+# UX audit (X21.1)
+
+Method: the real binary with eight first-party extensions and fake data sources (`node scripts/ux-shots.mjs <dir>`), every screen in light and dark at 1440, 1024 and 390 px wide, viewed one by one. 144 screenshots were taken; the committed set (`docs/ux/before/`, WebP) is 1440 light, 1440 dark and 390 light. The same screens in a local open-source Grafana are in `docs/ux/compare/` and discussed in `docs/UX-COMPARISON.md`. Findings are ranked by impact on the first minute of use.
+
+Verdict: the foundation (tokens, theming, a11y, automation) is sound and the chrome is tidy, but the product reads as a proof of concept. It is a set of correct components, not a designed product. Nothing is ugly; nothing is memorable or fast to use either.
+
+## Ranked critique
+
+| # | Impact | Finding | Where | Evidence |
+|---|---|---|---|---|
+| 1 | Critical | **Home is a link grid.** Eleven identical tiles with a route in monospace (`/explorer`), no hierarchy, no recent items, no data source or extension health, no first-run guidance. A user with no data sources sees the same page as one with ten. The empty workspace shows four admin tiles and a keyboard tip. | Home | `before/home-light-1440`, `home-empty-dark-1440` |
+| 2 | Critical | **No visible path from "empty" to "first result".** Nothing says "connect a data source, then open Explorer". Speed to first useful result is the main product metric (Grafana's home has the same flaw, but its Explore auto-runs and Datadog and Honeycomb start on data). | Home, Explorer, Metrics, Traces | `explorer-light-1440`, `metrics-light-1440` |
+| 3 | High | **The command palette lists only "Go to X" rows** (hint is a monospace route), is clipped at a fixed 340 px, has no sections, no recent items, no fuzzy match (substring only), no shortcuts and cannot run a command that needs input. Commands registered by extensions are one flat list with the extension id as a hint. Linear and Vercel make this the primary way to move. | Palette | `palette-light-1440` |
+| 4 | High | **Typography falls back to a default system face.** The stack is `ui-sans-serif, system-ui, ...`; on a Linux or CI box without those, text renders in DejaVu Sans: wide, heavy, uneven. Every screenshot looks cheaper than it is, and visual baselines differ per machine. Headings are 26 px bold with no scale step between 16 and 20, so pages have two levels of hierarchy. | everywhere | any screenshot |
+| 5 | High | **Navigation reads as a list of links.** All sidebar items are indigo (link colour) in light mode, not just the active one, so there is no "you are here". Section labels are tiny uppercase, the tenant is an input-looking box that does nothing, and the active row has the same tint as every hover. Items "Admin: Extensions" and "Settings" repeat the same page twice. | Sidebar | `home-light-1440` |
+| 6 | High | **Form controls are heavy and inconsistent.** Inputs use a 3:1 mid-grey edge plus a drop shadow, selects and buttons mix heights (34 px controls beside 28 px "Apply"), labels sometimes above, sometimes beside, "Name" fields have a different border than the selects next to them (Explorer saved queries). A toolbar of five fields wraps without alignment; Traces filters wrap into a staircase. | Explorer, Metrics, Traces | `explorer-light-1440`, `traces-dark-1440` |
+| 7 | High | **Destructive actions shout.** Every row in the extensions table carries a solid red Uninstall; the eye goes to the least frequent action. Primary Run buttons and tabs share the same indigo. | Admin/Extensions | `admin-installed-light-1440` |
+| 8 | Medium | **Tables lack craft.** Header is a flat grey bar with sentence-case 12 px text, rows are 63 px tall because of a second line, no zebra or hover affordance beyond a faint fill, no column alignment of numbers, no sticky header in the page, status pills duplicate the row meaning ("Unsigned" next to every name, "Active" in every row). | Admin, Explorer | `admin-installed-light-1440` |
+| 9 | Medium | **Charts and results float with no frame.** Explorer's histogram is a blue block in white space, Metrics' chart has no card, legend and hint text trail underneath; side panels (Saved queries) hang beside the chart with controls at default size. Dark-mode series colours are good; light-mode ones are fine; the structure around them is not. | Explorer, Metrics | `explorer-results-light-1440`, `metrics-results-dark-1440` |
+| 10 | Medium | **Empty and error states are generic.** One icon, one sentence, one dashed box. No next-step action (open a data source, load example data), no keyboard hint, no retry on a failed query; errors appear as plain red text. | all | `explorer-error-light-1440`, `admin-empty-light-1440` |
+| 11 | Medium | **Density is one setting.** The tokens exist (compact and comfortable) but nothing exposes them. Observability users want compact tables; first-time users want air. | all | n/a |
+| 12 | Medium | **Top bar carries little.** A breadcrumb that repeats the page title two lines below, a search box, a sparkle button and a theme toggle. No workspace switcher, no user menu, no help, no time or refresh affordance where a data page needs it. | Top bar | any |
+| 13 | Medium | **Agent panel is a blank column.** Context chips at the top are raw ids (`nebula.trace: trace_state`), the empty state is generic, and maximised it is a single very wide column with a tiny composer. | Agent | `agent-max-light-1440` |
+| 14 | Low | **Motion is incidental.** Hover fades exist, but panel open/close, route change, tab switch, list entry, palette open have no purposeful motion; a route change shows a bare skeleton. | all | n/a |
+| 15 | Low | **Mobile (390) is functional, not designed.** The drawer works; pages stack but toolbars become long vertical forms, home tiles are full-width rows, tables scroll sideways with no cue. | all at 390 | `home-light-390` |
+| 16 | Low | **Iconography is consistent but thin.** One outline set, good. Some meanings are weak (Metrics and Dashboards share the "layers" icon; Search and Explorer both use a magnifier). | Sidebar | `home-light-1440` |
+
+## What is already good (keep)
+
+Token architecture and the theme layer; axe-clean pages; tabular numerals; a single accent; skeletons; keyboard-reachable chrome; the 4 px spacing grid; dark mode values that are designed rather than inverted (surface steps are right; text contrast is checked).
+
+## Benchmarks: what they do that we do not
+
+- **Linear**: one typeface used at four sizes with strict weights; a ruthless neutral palette where colour marks state only; everything is a command (`Cmd+K`, plus single-key shortcuts shown inline); lists are dense rows with hover actions; animations under 150 ms that reinforce position (panel slides, menu scale-in).
+- **Vercel**: wide breathing room, 1 px borders instead of shadows, one primary action per page, status as small dots rather than pills, a project overview that answers "is it healthy" at a glance, and a first-run checklist.
+- **Grafana**: time range and refresh always in the same place on data pages, a query editor with a builder/code toggle and an inspector, panels as the unit of composition, a left nav that is grouped by task not by extension. Weaknesses we should avoid: a heavy home page full of marketing, many chrome rows before content.
+- **Datadog**: a faceted left rail that filters, tabular data with column chooser and density, linked pivots (log to trace to metric), side panels that keep context.
+- **Honeycomb**: query first, results as one coherent canvas (chart over table), "BubbleUp" style guided exploration, query history as a first-class list.
+
+Details and side-by-side screenshots: `docs/UX-COMPARISON.md`. Target design language and the fix list: `docs/DESIGN.md`.
+
+## Before and after
+
+Filled at the end of the foundation slice; see the table in the section below.
+
+| Screen | Before | After |
+|---|---|---|
+| Home | ![](ux/before/home-light-1440.webp) | pending |
+| Admin, Extensions | ![](ux/before/admin-installed-light-1440.webp) | pending |
+| Palette | ![](ux/before/palette-light-1440.webp) | pending |
