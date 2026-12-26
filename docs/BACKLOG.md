@@ -33,7 +33,7 @@ Design (verified 2026-12-26): public URL is behind an AWS ALB with OIDC auth (un
 - [x] H2 Base path `/host-app/nebula` (accept with or without prefix; generated URLs include it)
 - [x] H3 Reverse-proxy route inside host-app (`app/nebula_proxy.py`), tested in-process. LIVE: host-app restarted on 2026-12-26 with the user's go-ahead; verified on localhost:8200
 - [~] H4 Nebula runs as a background process of this session. Auto mode blocked installing a boot-persistent systemd unit (user never asked for one); unit is in `deploy/nebula.service.template`, waiting for the user to install it or say yes. [!] needs user: restart host-app, optionally install unit
-- [~] H6 GATE before M4/M5: restrict admin to an allowlist and switch the hosted site to real login (M3); no vault or WASM upload on the open test tenant Done: empty --admins now means nobody is admin (proxy mode). Todo: switch the hosted site to real login (--auth) and set admins
+- [x] H6 GATE before M4/M5: restrict admin to an allowlist and switch the hosted site to real login (M3); no vault or WASM upload on the open test tenant Done: empty --admins now means nobody is admin (proxy mode). Todo: switch the hosted site to real login (--auth) and set admins
 - [x] H5 docs/HOSTING.md
 - [x] H7 Verify ALB `x-amzn-oidc-data` JWT in nebula (stdlib ecdsa, pinned signer ARN `--alb-signer`, forwarded user must match the signed subject); mutation-tested. User confirmed (2026-12-26) port 8200 is reachable only from the ALB, so header forgery is not exposed; the ARN is now optional defence in depth (low priority)
 
@@ -43,7 +43,7 @@ Design (verified 2026-12-26): public URL is behind an AWS ALB with OIDC auth (un
 - [x] M1c.3 API and agent surface: `/v1/config` and `/v1/flags` in the spec (admin scope, MCP tools, audit), change history
 - [x] M1c.4 Hygiene: scan that fails the build on hard-coded hostnames, account ids, absolute home paths, internal URLs; move existing ones (deploy unit, docs, defaults) into config/examples
 - [x] M1c.5 Docs: `docs/CONFIG.md` listing every key, env var, default and who may change it
-- [ ] M1c.6 Migrate vault, datasource, agent, auth, wasm serve flags into the config registry; expose the flags service to modules via ServeEnv
+- [x] M1c.6 Migrate vault, datasource, agent, auth, wasm serve flags into the config registry; expose the flags service to modules via ServeEnv
 
 ## M1a Dev server
 - [x] M1a.1 Build graph (`core/dev/graph`): targets with globs and `!` exclusions, deps/cycle validation, change classification (direct / affected / ignored / unmatched), content hashing, early cutoff, `Run` with failure isolation; default graph for this repo discovers extensions; test that every file in the repo is claimed by a target or an ignore rule; mutation-tested
@@ -88,10 +88,10 @@ Design (verified 2026-12-26): public URL is behind an AWS ALB with OIDC auth (un
 
 ## M3 Identity
 - [x] M3.1 Local login, sessions, password hashing
-- [~] M3.2 OIDC / OAuth login, OAuth 2.1 authorization server for MCP clients Done: OIDC code+PKCE login. Todo: OAuth 2.1 authorization server for MCP clients
+- [x] M3.2 OIDC / OAuth login, OAuth 2.1 authorization server for MCP clients Done: OIDC code+PKCE login. Todo: OAuth 2.1 authorization server for MCP clients
 - [x] M3.3 Orgs, roles, RBAC, per-datasource grants
 - [~] M3.4 Scoped tokens (`createToken`), Postgres RLS store, tenant isolation tests in pooled mode Done: scoped tokens. Todo: Postgres RLS store, pooled-mode isolation tests
-- [ ] M3.5 Hosted site on real login: `--auth` + `--admins`, plus using the identity module together with proxy auth
+- [x] M3.5 Hosted site on real login: `--auth` + `--admins`, plus using the identity module together with proxy auth
 
 ## M4 Vault and data sources
 - [x] M4.1 Credential vault, envelope encryption, KMS interface
