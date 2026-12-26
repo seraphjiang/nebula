@@ -318,7 +318,8 @@ func (s *sink) Write(ctx context.Context, b migrate.Batch) error {
 			return fmt.Errorf("bulk response unreadable: %w", err)
 		}
 		if !r.Errors {
-			return nil
+			pending = nil
+			break
 		}
 		var retry []item
 		for i, m := range r.Items {

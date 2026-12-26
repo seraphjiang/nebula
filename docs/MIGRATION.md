@@ -31,6 +31,23 @@ Rules that keep this portable:
   and the importers call them through `migrate.Translator`. The engine translates a job filter when its language differs
   from the source's native one.
 
+### 1.1 Contribution descriptors (extension points, X15)
+The generic mechanism of ADR 0001 (`provides.points[]` with a JSON Schema of one contribution, `contributes.points.<pointId>[]`,
+`dependencies[]`; Go side `extdeps.Service.Points(ctx, pointID)`) is not wired in yet. The registry is shaped to match it: the
+`nebula.migrate` extension will provide four points with owner `nebula.migrate`, `version` 1, and a contribution is the declarative
+descriptor, the implementation is resolved by id from the in-process registry (`Registry.Source(id, allow)` and friends):
+
+| Point | Contribution fields (JSON) |
+|---|---|
+| `migration.source` | `id` (`^[a-z][a-z0-9-]{0,62}$`), `label`, `version`, `signals[]` (logs, traces, metrics), `queryLanguage`, `configSchema`, `credentialSchema` (the fields of `migrate.Descriptor`; `owner` is the contributing extension, filled by core) |
+| `migration.sink` | same, without `queryLanguage` |
+| `migration.translator` | `id`, `label`, `from`, `to` (`TranslatorInfo`) |
+| `migration.dashboardImporter` | `id`, `label`, `format` (`ImporterInfo`) |
+
+A contributing extension (for example `nebula.migrate-splunk`) lists `nebula.migrate` in `dependencies` (with the point and range), and
+registers the descriptor in its manifest; until the loader exists the built in package registers the same descriptor through
+`builtin.Register` with owner `builtin`. `Allow` maps to per tenant enablement of the owner.
+
 ## 2. Canonical model (`core/migrate/model.go`)
 
 Every source emits `LogRecord`, `Span` and `MetricPoint` (OTel logs, traces and metrics data model); sinks consume only these.
