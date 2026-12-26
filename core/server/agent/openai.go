@@ -93,7 +93,7 @@ func (o *OpenAICompat) Chat(ctx context.Context, req ChatRequest, onDelta func(s
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return nil, &ProviderError{Provider: "openai-compatible", Status: resp.StatusCode, Message: redact(errText(raw), o.apiKey), Retryable: resp.StatusCode == 429 || resp.StatusCode >= 500}
+		return nil, &ProviderError{Provider: "openai-compatible", Status: resp.StatusCode, Message: redact(errText(raw), o.apiKey), Retryable: resp.StatusCode == 429 || resp.StatusCode >= 500, RetryAfter: retryAfter(resp.Header)}
 	}
 	type acc struct {
 		id, name string

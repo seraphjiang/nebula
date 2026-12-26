@@ -681,6 +681,37 @@ paths:
       responses:
         "204": { description: Removed }
         default: { $ref: "#/components/responses/Error" }
+  /v1/agent/provider:
+    get:
+      operationId: getAgentProvider
+      x-nebula-scope: admin
+      tags: [agent]
+      summary: The model provider the agent of this tenant uses (settings from agent.* configuration; whether a key is stored; never the key) (admin)
+      x-nebula-mcp: { readOnly: true }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AgentProvider" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/agent/provider/key:
+    put:
+      operationId: putAgentProviderKey
+      x-nebula-scope: admin
+      tags: [agent]
+      summary: Store the tenant's model provider API key in the vault. Write only; it is never returned, logged or audited. (admin)
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [apiKey], properties: { apiKey: { type: string, minLength: 8, maxLength: 4096, writeOnly: true } } } } }
+      responses:
+        "200": { description: Stored, content: { application/json: { schema: { type: object, properties: { keySecret: { type: string }, keyStored: { type: boolean } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteAgentProviderKey
+      x-nebula-scope: admin
+      tags: [agent]
+      summary: Remove the tenant's stored model provider API key (admin)
+      responses:
+        "204": { description: Removed }
+        default: { $ref: "#/components/responses/Error" }
   # >>> paths:M1c (config, flags)
   /v1/config:
     get:
@@ -1264,6 +1295,17 @@ components:
         approval: { enum: [always, readOnlyAnnotated], default: always, description: "always: every call of this server's tools needs human approval. readOnlyAnnotated: tools annotated readOnlyHint run without approval." }
         enabled: { type: boolean, default: true }
         toolAllowlist: { type: array, items: { type: string }, description: "Only these tool names are offered to the agent. Empty means all." }
+    AgentProvider:
+      type: object
+      required: [provider, model, keyStored, ready]
+      properties:
+        provider: { type: string, description: "anthropic, openai (any OpenAI-compatible server), fake or empty" }
+        model: { type: string }
+        baseUrl: { type: string }
+        keySecret: { type: string, description: Name of the vault secret holding the key (a reference, not the key). }
+        keyStored: { type: boolean }
+        ready: { type: boolean, description: Whether a message would reach a configured provider. }
+        problem: { type: string, description: Error code explaining why not ready. }
     AgentMcpServer:
       type: object
       required: [name, url, approval, enabled]

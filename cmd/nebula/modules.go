@@ -4,6 +4,7 @@ import (
 	"flag"
 	"io"
 	"log/slog"
+	"nebula.dev/nebula/core/server/vault"
 	"net/http"
 
 	"nebula.dev/nebula/core/server/config"
@@ -22,6 +23,9 @@ import (
 type Services struct {
 	Datasources *datasource.Service
 	Events      *events.Bus
+	// Vault is the credential vault (set by the datasource module). The agent reads it lazily, at request time,
+	// because its module is built first.
+	Vault *vault.Vault
 }
 
 type ServeEnv struct {

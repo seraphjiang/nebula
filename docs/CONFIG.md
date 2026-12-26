@@ -35,14 +35,22 @@ log:
 
 | Key | Type | Default | Env | Flag | Properties | Description |
 |---|---|---|---|---|---|---|
-| `agent.base_url` | string | `(empty)` | `NEBULA_AGENT_BASE_URL` | `--agent-base-url` |  | Provider base URL (default: the vendor API; set for local OpenAI-compatible servers). |
+| `agent.base_url` | string | `(empty)` | `NEBULA_AGENT_BASE_URL` | `--agent-base-url` | tenant | Provider base URL (default: the vendor API; set for local OpenAI-compatible servers). Its host must be the vendor's or listed in agent.base_url_allow_hosts; the destination is also checked by the connector network policy (SSRF). |
+| `agent.base_url_allow_hosts` | list | `(empty)` | `NEBULA_AGENT_BASE_URL_ALLOW_HOSTS` | `--agent-base-url-allow-hosts` |  | Hosts (host or host:port) a provider base URL may point at, besides the vendors' own API hosts. Operator only; tenants cannot extend it. The platform agent.base_url host is always accepted. Loopback and private addresses additionally need connectors.allowed_address_ranges. |
+| `agent.call_timeout` | duration | `5m0s` |  |  |  | Time limit for one model call, including streaming. Applies at restart. |
+| `agent.guard.calls_per_minute` | int | `120` |  |  | tenant (tighten only), hot | Model calls one tenant may make per minute (cost guard). Over the limit the run ends with 429 rate_limited. A tenant may lower it, never raise it. |
+| `agent.guard.cost_per_minute` | int | `2000` |  |  | tenant (tighten only), hot | Estimated model cost one tenant may spend per minute, in units of 1000 tokens (input estimate plus the output cap of each call). A tenant may lower it, never raise it. |
+| `agent.guard.max_concurrent` | int | `8` |  |  | tenant (tighten only), hot | Model calls one tenant may have in flight at once. A tenant may lower it, never raise it. |
+| `agent.guard.token_calls_per_minute` | int | `60` |  |  | tenant (tighten only), hot | Model calls one bearer token may make per minute (cost guard). A tenant may lower it, never raise it. |
 | `agent.key_env` | string | `NEBULA_AGENT_API_KEY` |  | `--agent-key-env` |  | Name of the environment variable that holds the provider API key. The key itself is never a setting. |
 | `agent.key_file` | string | `(empty)` | `NEBULA_AGENT_KEY_FILE` | `--agent-key-file` |  | File holding the provider API key (mode 0600); overrides agent.key_env. |
+| `agent.key_secret` | string | `(empty)` |  |  | tenant | Name of the vault secret (secretRef, must start with agent/) that holds the provider API key; default agent/provider-key. Store the key with PUT /v1/agent/provider/key. The key is never a setting. |
 | `agent.max_steps` | int | `8` |  | `--agent-max-steps` | tenant (tighten only), hot | Max model calls per message. A tenant may lower it for itself, never raise it. |
 | `agent.max_tokens` | int | `2048` |  | `--agent-max-tokens` | tenant (tighten only), hot | Max output tokens per model call. A tenant may lower it for itself, never raise it. |
 | `agent.mcp_allow_hosts` | list | `(empty)` | `NEBULA_AGENT_MCP_ALLOW_HOSTS` | `--agent-mcp-allow-hosts` |  | Hosts (host or host:port) admins may configure as external MCP servers; empty allows none. |
-| `agent.model` | string | `(empty)` | `NEBULA_AGENT_MODEL` | `--agent-model` |  | Model name for the agent provider. |
-| `agent.provider` | string | `(empty)` | `NEBULA_AGENT_PROVIDER` | `--agent-provider` |  | Model provider for the agent: anthropic, openai (any OpenAI-compatible endpoint), fake (dev echo); empty disables the agent. |
+| `agent.model` | string | `(empty)` | `NEBULA_AGENT_MODEL` | `--agent-model` | tenant | Model name for the agent provider. A tenant admin may set its own. |
+| `agent.provider` | string | `(empty)` | `NEBULA_AGENT_PROVIDER` | `--agent-provider` | tenant | Model provider for the agent: anthropic (Messages API), openai (any OpenAI-compatible endpoint, including vLLM and Ollama), fake (dev echo); bedrock is reserved and answers 503 provider_unsupported in this build; empty disables the agent. A tenant admin may select its own provider. |
+| `agent.retries` | int | `2` |  |  |  | Retries of a failed model call (429, 5xx, transport) before any output was streamed, with exponential backoff and jitter that honours Retry-After. Applies at restart. |
 | `agent.session_budget` | int | `200000` |  | `--agent-session-budget` | tenant (tighten only), hot | Token budget per session. A tenant may lower it for itself, never raise it. |
 | `auth.admins` | list | `(empty)` | `NEBULA_ADMINS` | `--admins` |  | Comma-separated identities that are admins in proxy-auth mode (empty: nobody is admin, except with --dev where everyone is). |
 | `auth.alb_signer` | string | `(empty)` | `NEBULA_ALB_SIGNER` | `--alb-signer` |  | ARN of the load balancer to pin; requires its signed x-amzn-oidc-data token on every proxied request. |
