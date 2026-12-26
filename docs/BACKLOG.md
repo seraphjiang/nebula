@@ -184,3 +184,7 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 - [ ] M2g.3 Extension interfaces (public, versioned, in @nebula/sdk): `agent.registerTool`, `registerContextProvider`, `registerRenderer` (result/frame renderers e.g. chart, trace), `registerAction`/slash commands, `registerSidePanelView`; manifest `contributes.agent.*`; sandboxed in shadow roots, scope-checked, audited
 - [ ] M2g.4 Reference use: Explorer/Metrics/Trace extensions contribute tools and renderers (query tool per language, chart renderer); sample extension shows each extension point
 - [ ] M2g.5 Tests: maximize/restore e2e, extension-contributed tool runs end to end with a scripted model, isolation (an extension cannot read other extensions' context), docs/AGENT-EXPERIENCE.md
+
+## X11 Reference review (user request 2026-12-26)
+- [ ] X11.1 docs/REFERENCES.md: feature matrix vs OpenSearch Dashboards, extension/sandbox model vs VS Code, plugin and extension-point model vs Grafana (+ Backstage, Kibana, Perses, Jaeger UI, Superset); what we adopt, skip, and why; gap list
+- [ ] X11.2 Turn accepted gaps into backlog tasks (owner: coordinator); reviewer checks designs against REFERENCES.md

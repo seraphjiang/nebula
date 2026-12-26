@@ -115,3 +115,9 @@ Interpretation: the navigation bar can be hidden and expanded; the main page sup
 > right side bar could be agent side bar. it could maxizme. agent core experienc should be part of code while many feature should define interface and extended by extension.
 
 Interpretation: the right-hand sidebar is the agent sidebar; it can be maximized (and restored, hidden, resized like any pane, see M2f). The core agent experience (conversation, context, tool calls, approvals, history) ships in core; features are defined as interfaces (agent tools, context providers, message/result renderers, actions, slash commands, side-panel views) that extensions implement.
+
+## Reference projects (2026-12-26, verbatim)
+
+> take opensaerch-dashaords as referene(for feature, don't copy their legacy and heavy design if no good), do take vscode's hot extension/sandbox as reference. take grafana 's extension and any other opensource project as reference)
+
+Interpretation: OpenSearch Dashboards is the feature reference (not its legacy or heavy design); VS Code is the reference for hot-loadable extensions and sandboxing (extension host, activation events, contribution points, workspace trust, webview isolation); Grafana is the reference for plugin and extension points (plugin types, app plugins, extension points/links, provisioning, plugin signing); other open-source projects (Backstage, Kibana, Perses, Jaeger UI, Superset, Headlamp, etc.) as useful. Tracked in docs/REFERENCES.md.
