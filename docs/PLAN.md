@@ -58,6 +58,20 @@ docs/
 - **Auth for agents.** Scoped, short-lived tokens (OAuth 2.1 with PKCE and dynamic client registration for MCP). Every token is bound to a tenant, a role and a datasource allowlist. Every call is audited with its caller (user or agent) and its tool.
 - **Safety.** Read-only by default. Writes and destructive operations need an explicit scope. Query cost limits per token. Secrets are never returned to any caller, human or agent.
 
+## Extension store (marketplace)
+Managing extensions is a core capability, so the store UI and API live in core. The content comes from registries.
+- **Registries.** Sources of extensions: the public Nebula registry, private registries (a static `index.json` plus `.nebulaext` files on S3 or HTTP, or OCI), and direct upload by an admin. Each tenant has an allowlist of registries. Air-gapped and silo deployments can mirror a registry.
+- **Lifecycle per tenant:** `available` (in a registry) -> `installed` (an admin put it on the server) -> `approved` (an admin made it available to users, with a policy) -> `enabled` (a user turned it on for themselves).
+- **Admin policies per extension:** `blocked`, `opt-in` (approved, off by default), `default-on` (users can turn it off), `required` (on for everyone). Admins can also scope an approval to roles or groups.
+- **Admin flow:** browse the store, review the manifest and the permission list, install a version, grant the requested permissions, approve it for users. Pin a version or pick an update channel. An update that asks for new permissions needs re-approval and is held until then. Rollback is one click.
+- **User flow:** the store shows only approved extensions. A user can enable or disable them and set personal settings. A user can never gain permissions that the admin did not grant.
+- **Loading.** The import map and the boot payload include only the extensions that are enabled for that user, so unused extensions cost nothing. Install, enable and update need no restart and no rebuild. Updates apply on the next page load, or live if the extension supports it.
+- **Trust and supply chain.** Packages are signed (Sigstore/cosign or minisign). The server verifies the signature and the content hash against trusted publisher keys before install. Unsigned extensions are allowed only if an admin turns that on. A revocation list is a kill switch: a revoked extension is disabled everywhere. Extensions ship an SBOM, and the registry can run scans. Server-side code stays inside the WASM sandbox, and web code stays inside its Shadow DOM or iframe.
+- **Multi-tenant.** The catalog is global (control plane). Install, approval and enablement are per tenant. In silo mode each customer controls its own set.
+- **AI.** The store is exposed through MCP and the agent gateway: search, describe, compare permissions, and request install. Install and approve need admin scope plus explicit approval, and the agent can only suggest them to a regular user.
+- **CLI.** `nebula ext search|install|update|remove|pack|publish|verify`.
+- **Audit.** Every install, approval, enablement, update and revocation is logged with who and when.
+
 ## AI-native frontend experience
 The agent is a first-class user of the UI, not a chat widget bolted on the side.
 - **Agent surface in the shell (core slot).** A docked copilot panel, a natural-language command palette (`Cmd+K`), and "Ask about this" on any selection or panel. The shell owns the session, streaming and approvals. Extensions never build their own chat.
@@ -82,7 +96,9 @@ The agent is a first-class user of the UI, not a chat widget bolted on the side.
 ## Milestones
 - **M0** Scaffold, manifest schema, SDK types, ADRs (this commit).
 - **M1** Go server: config, SQLite/Postgres store with tenant-scoped API, extension registry, import-map endpoint, serves embedded shell, operation registry that generates REST, OpenAPI and an MCP server.
+- **M1b** Extension store backend: registry client, install, signature verification, per-tenant lifecycle (installed, approved, enabled), policy model, revocation, audit.
 - **M2** Shell: nav and routes, Shadow DOM sandbox, hello-ext loaded without rebuild (the proof).
+- **M2c** Store UI: admin install and approval screens, user store (enable or disable), permission review.
 - **M2b** Shell agent panel and command palette, view-context protocol, frontend actions, generative-UI catalog, approval flow, SSE event stream. Backend agent gateway.
 - **M3** Auth (local + OIDC), orgs, RBAC, session.
 - **M4** Vault and datasource API. Connectors: Prometheus, OpenSearch first, then ClickHouse, S3, CloudWatch, Datadog.
