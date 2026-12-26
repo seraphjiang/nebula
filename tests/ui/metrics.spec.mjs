@@ -3,7 +3,7 @@
 //   - dev stack suite: NEBULA_DEVDATA=1, against the live local Prometheus with backfilled demo metrics (docs/DEVDATA.md, port 19090),
 //     registered through the operator setting NEBULA_CONNECTORS_ALLOWED_RANGES=127.0.0.1/32
 import { test, expect } from "../harness/fixtures.mjs";
-import { startServer, installExtension } from "../harness/server.mjs";
+import { startServer, installExtension, installCoreExtensions } from "../harness/server.mjs";
 import { httpLogin } from "../harness/auth.mjs";
 import { describe, runCommand, runWithPerson, runAgent, openOn } from "../harness/agent.mjs";
 import { startFakeProm } from "../harness/fakeprom.mjs";
@@ -17,6 +17,7 @@ async function boot(env) {
   const srv = await startServer({ env: { ...ALLOW_LOOPBACK, ...env }, extensions: ["metrics"] });
   const { token } = await httpLogin(srv.url, "admin", "acme");
   await installExtension(srv.url, token, "nebula.metrics", ["datasource:*", "kv", "agent:contribute"]);
+  await installCoreExtensions(srv.url, token); // the required core extensions (Data sources page), as provisioning installs them
   const api = async (method, path, body) => {
     const r = await fetch(srv.url + path, { method, headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", "Idempotency-Key": Math.random().toString(36).slice(2) }, body: body && JSON.stringify(body) });
     const t = await r.text();
@@ -279,6 +280,9 @@ test.describe("no datasource", () => {
     try {
       const { page, context } = await openOn(browser, env.srv.url, "admin", "acme", "/metrics");
       await expect(page.getByText("No Prometheus data source")).toBeVisible();
+      await page.getByTestId("no-datasource-link").click(); // the hint links to the Data sources page
+      await expect(page).toHaveURL(/\/settings\/datasources$/);
+      await expect(page.getByRole("heading", { name: "Data sources", exact: true })).toBeVisible();
       await context.close();
     } finally { await env.srv.stop(); }
   });

@@ -1,61 +1,88 @@
 // R7-01: credentials never travel through a scripted command, and the places that show an action's input mask them.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createCommands, CommandError } from "../../shell/automation/commands";
-import { registerViewCommands } from "../../shell/views/commands";
+import ext from "../../extensions/datasources/web/src/index";
+import { createService } from "../../extensions/datasources/web/src/service";
 import { maskSecrets } from "../../shell/automation/mask";
-import { takePrefill, PREFILL_KEY } from "../../shell/views/prefill";
+import { takePrefill, stashPrefill } from "../../extensions/datasources/web/src/prefill";
 import { ApprovalCard } from "../../shell/agent/approval";
-import { fakeApi, mountShadow } from "./harness";
+import { fakeApi, mountShadow, settle } from "./harness";
 
-const mk = () => {
-  const c = createCommands({ scopes: ["admin"], automation: () => true });
-  const api = fakeApi({ "POST /v1/datasources": { id: "d1", name: "x", type: "opensearch", default: true }, "PATCH /v1/datasources/d1": { id: "d1", name: "x", type: "opensearch" } });
+// The extension's actions (ext.nebula.datasources.*) run against a fake ctx whose api records the requests.
+type Action = { id: string; safe?: boolean; schema: { additionalProperties?: boolean; properties: Record<string, unknown> }; run(i: Record<string, unknown>): Promise<unknown> };
+const mk = async (admin = true) => {
+  const calls: { method: string; path: string; body?: unknown }[] = [];
+  const actions = new Map<string, Action>();
   const nav: string[] = [];
-  registerViewCommands(c, api, { navigate: (p) => nav.push(p) });
-  return { c, api, nav };
+  const ctx = {
+    user: { id: "u", roles: ["admin"] }, tenant: { id: "t" },
+    api: { fetch: async (path: string, init?: RequestInit) => { calls.push({ method: init?.method ?? "GET", path, body: init?.body ? JSON.parse(String(init.body)) : undefined }); if (!admin) return new Response(JSON.stringify({ code: "permission_denied", message: "admin scope required" }), { status: 403 });
+      return new Response(JSON.stringify({ id: "d1", name: "x", type: "opensearch", default: true }), { status: 200 }); } },
+    ui: { registerRoute: () => ({ dispose() {} }), registerNav: () => ({ dispose() {} }), registerCommand: () => ({ dispose() {} }), navigate: (p: string) => nav.push(p) },
+    agent: { registerAction: (a: Action) => { actions.set(a.id, a); return { dispose() {} }; } },
+  };
+  (ext as unknown as { activate(c: unknown): unknown }).activate(ctx);
+  await settle(); // the commands are registered once the admin probe answers
+  calls.length = 0;
+  const c = { automation: (id: string, input: Record<string, unknown>) => actions.get(id)!.run(input) };
+  return { c, calls, nav, actions };
 };
-const code = async (p: Promise<unknown>) => { try { await p; return "ok"; } catch (e) { return e instanceof CommandError ? e.code + "|" + e.message : String(e); } };
+const code = async (p: Promise<unknown>) => { try { await p; return "ok"; } catch (e) { return e instanceof Error ? e.message : String(e); } };
 
-test("automation cannot set a literal secret on create or update; nothing reaches the API", async () => {
-  const { c, api } = mk();
-  const r1 = await code(c.automation("datasource.create", { name: "x", type: "opensearch", config: { baseUrl: "http://a.example" }, secrets: { password: "hunter2" } }));
-  assert.match(r1, /^failed\|.*secrets_not_allowed/);
-  assert.doesNotMatch(r1, /hunter2/, "the refusal does not echo the secret");
-  const r2 = await code(c.automation("datasource.update", { id: "d1", secrets: { password: "hunter2", apiKey: null } }));
-  assert.match(r2, /secrets_not_allowed/);
-  assert.equal(api.calls.length, 0);
+test("the commands have no field for a credential: a literal secret is refused by the schema and nothing reaches the API", async () => {
+  const { actions, calls } = await mk();
+  for (const [id, input] of [["create", { name: "x", type: "opensearch", config: {}, secrets: { password: "hunter2" } }], ["update", { id: "d1", secrets: { password: "hunter2" } }]] as const) {
+    const a = actions.get(id)!;
+    assert.equal(a.schema.additionalProperties, false);
+    assert.ok(!("secrets" in a.schema.properties), id + " declares no secrets field");
+    assert.ok(Object.keys(input).some((k) => !(k in a.schema.properties)), "the shell validator rejects the unknown field before the handler runs");
+  }
+  assert.equal(calls.length, 0);
 });
 
-test("automation may remove a stored secret (null) and may update everything else", async () => {
-  const { c, api } = mk();
-  await c.automation("datasource.update", { id: "d1", name: "renamed", secrets: { password: null } });
-  assert.deepEqual(api.calls[0]!.body, { name: "renamed", secrets: { password: null } });
+test("the actions are confirmed by a person except the read-only test", async () => {
+  const { actions } = await mk();
+  assert.deepEqual([...actions.values()].filter((a) => a.safe).map((a) => a.id), ["test"]);
+  assert.deepEqual([...actions.keys()].sort(), ["create", "delete", "set-default", "test", "update"]);
+  for (const a of actions.values()) assert.equal(a.schema.additionalProperties, false, a.id + " rejects unknown input");
 });
 
-test("automation can ask a person to enter credentials: the add form is handed over once through sessionStorage, the URL carries nothing", async () => {
-  const { c, api, nav } = mk();
-  const r = await c.automation("datasource.create", { name: "Prod logs", type: "opensearch", config: { baseUrl: "https://os.example:9200" }, secretsFromUser: true }) as { status: string };
+test("a person without the admin scope is offered no commands (the server's 403 on an admin-only read decides)", async () => {
+  const { actions, calls } = await mk(false);
+  assert.equal(actions.size, 0);
+  assert.deepEqual(calls.map((c) => c.path), [], "only the probe was sent");
+});
+
+test("automation may remove a stored credential (removeStored) and may update everything else", async () => {
+  const { c, calls } = await mk();
+  await c.automation("update", { id: "d1", name: "renamed", removeStored: ["password"] });
+  assert.deepEqual(calls[0]!.body, { name: "renamed", secrets: { password: null } });
+});
+
+test("automation can ask a person to enter credentials: the add form is handed over once from memory, the URL carries nothing", async () => {
+  const { c, calls, nav } = await mk();
+  const r = await c.automation("create", { name: "Prod logs", type: "opensearch", config: { baseUrl: "https://os.example:9200" }, askPerson: true }) as { status: string };
   assert.equal(r.status, "awaiting_user");
-  assert.equal(api.calls.length, 0, "nothing is created until the person submits the form");
-  assert.deepEqual(nav, ["/admin/datasources?add=1"], "no name, address or settings in the URL (R9-03)");
+  assert.equal(calls.length, 0, "nothing is created until the person submits the form");
+  assert.deepEqual(nav, ["/settings/datasources?add=1"], "no name, address or settings in the URL (R9-03)");
   assert.deepEqual(takePrefill(), { type: "opensearch", name: "Prod logs", config: { baseUrl: "https://os.example:9200" }, default: false });
   assert.equal(takePrefill(), null, "one-shot");
+  assert.equal(sessionStorage.length, 0, "nothing is written to browser storage");
 });
 
-test("the hand-off is bounded and validated; garbage is ignored", () => {
-  sessionStorage.setItem(PREFILL_KEY, "{not json"); assert.equal(takePrefill(), null);
-  sessionStorage.setItem(PREFILL_KEY, JSON.stringify({ type: "Evil Type!", name: "x", config: {} })); assert.equal(takePrefill(), null);
-  sessionStorage.setItem(PREFILL_KEY, JSON.stringify({ type: "opensearch", name: "n".repeat(500), config: [1] }));
+test("the hand-off is bounded and validated", () => {
+  assert.throws(() => stashPrefill({ type: "Evil Type!", name: "x", config: {}, default: false }));
+  assert.throws(() => stashPrefill({ type: "opensearch", name: "x", config: { big: "x".repeat(5000) }, default: false }));
+  stashPrefill({ type: "opensearch", name: "n".repeat(500), config: [1] as unknown as Record<string, unknown>, default: false });
   const p = takePrefill()!;
   assert.equal(p.name.length, 200); assert.deepEqual(p.config, {});
-  sessionStorage.setItem(PREFILL_KEY, "x".repeat(5000)); assert.equal(takePrefill(), null);
 });
 
 test("the form path (a click) still sends credentials", async () => {
-  const { c, api } = mk();
-  await c.ui("datasource.create", { name: "x", type: "opensearch", config: {}, secrets: { password: "typed-by-a-person" } });
-  assert.deepEqual((api.calls[0]!.body as { secrets: unknown }).secrets, { password: "typed-by-a-person" });
+  const calls: { body?: unknown }[] = [];
+  const svc = createService(fakeApi({ "POST /v1/datasources": (o) => { calls.push({ body: o.body }); return { id: "d1", name: "x", type: "opensearch" }; } }));
+  await svc.create({ name: "x", type: "opensearch", config: {}, secrets: { password: "typed-by-a-person" } });
+  assert.deepEqual((calls[0]!.body as { secrets: unknown }).secrets, { password: "typed-by-a-person" });
 });
 
 test("maskSecrets hides values under secret-looking keys, keeps keys and nulls, does not touch other data", () => {

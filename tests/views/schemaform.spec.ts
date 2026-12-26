@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildSecrets, buildValue, conditionalRequired, fieldsOf, initialValues } from "../../shell/views/schemaform";
+import { buildSecrets, buildValue, conditionalRequired, fieldsOf, initialValues } from "../../extensions/datasources/web/src/schemaform";
 
 const schema = {
   type: "object", required: ["baseUrl"],

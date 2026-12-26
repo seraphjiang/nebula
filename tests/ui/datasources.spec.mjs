@@ -26,9 +26,8 @@ test.describe("datasource management (fake OpenSearch)", () => {
     expect(os.configSchema.properties.baseUrl).toBeTruthy();
 
     // R7-01: a script may not pass credentials (they would land in the model's transcript)
-    const refused = await runWithPerson(page, "ext.nebula.datasources.create", { name: "nope", type: "opensearch", config: { baseUrl: fake.url }, secrets: { password: "s3cret-pw" } });
-    expect(refused.ok).toBe(false);
-    expect(refused.message).toContain("secrets_not_allowed");
+    const refused = await runCommand(page, "ext.nebula.datasources.create", { name: "nope", type: "opensearch", config: { baseUrl: fake.url }, secrets: { password: "s3cret-pw" } });
+    expect(refused).toMatchObject({ ok: false, code: "invalid_input" }); // no field for a credential: rejected before anything runs
     expect(refused.message).not.toContain("s3cret-pw");
     expect((await runCommand(page, "datasource.list")).result.items.map((x) => x.name)).not.toContain("nope");
 
@@ -43,7 +42,7 @@ test.describe("datasource management (fake OpenSearch)", () => {
     const list = await runCommand(page, "datasource.list");
     expect(list.result.items.filter((x) => x.type === "opensearch").map((x) => [x.name, x.default])).toEqual(expect.arrayContaining([["fake-a", false], ["fake-b", true]]));
     expect((await runWithPerson(page, "ext.nebula.datasources.update", { id: a.result.id, name: "fake-a2" })).result.name).toBe("fake-a2");
-    expect((await runWithPerson(page, "ext.nebula.datasources.update", { id: a.result.id, secrets: { password: "x" } })).ok).toBe(false);
+    expect(await runCommand(page, "ext.nebula.datasources.update", { id: a.result.id, secrets: { password: "x" } })).toMatchObject({ ok: false, code: "invalid_input" });
     expect((await runWithPerson(page, "ext.nebula.datasources.update", { id: a.result.id, config: { baseUrl: "not a url" } })).ok).toBe(false); // validated like a create
     expect((await runWithPerson(page, "ext.nebula.datasources.delete", { id: b.result.id })).ok).toBe(true); // deleting the default promotes the other
     expect((await runCommand(page, "datasource.get", { id: a.result.id })).result.default).toBe(true);
@@ -53,7 +52,7 @@ test.describe("datasource management (fake OpenSearch)", () => {
 
   test("a script asks a person for the credentials: the form opens pre-filled with a warning, the credential field stays off until the person confirms the address", async ({ browser }) => {
     const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/");
-    const r = await runWithPerson(page, "ext.nebula.datasources.create", { name: "needs-pw", type: "opensearch", config: { baseUrl: fake.url }, secretsFromUser: true });
+    const r = await runWithPerson(page, "ext.nebula.datasources.create", { name: "needs-pw", type: "opensearch", config: { baseUrl: fake.url }, askPerson: true });
     expect(r.result.status).toBe("awaiting_user");
     expect(page.url()).not.toContain(encodeURIComponent(fake.url)); // nothing about the settings is in the address bar
     expect(page.url()).not.toContain("needs-pw");

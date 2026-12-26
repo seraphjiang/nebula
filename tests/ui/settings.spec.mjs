@@ -1,7 +1,8 @@
 // G9 Settings: the admin /settings page (extensions, data sources link, workspace), the user's /settings/me, and the guards around both.
 // Each test starts its own server so installing and uninstalling cannot disturb other specs.
 import { test, expect } from "../harness/fixtures.mjs";
-import { startServer } from "../harness/server.mjs";
+import { startServer, installCoreExtensions } from "../harness/server.mjs";
+import { httpLogin } from "../harness/auth.mjs";
 import { describe, runCommand, runAgent, openOn } from "../harness/agent.mjs";
 import { checkA11y, axePath } from "../harness/a11y.mjs";
 
@@ -17,7 +18,7 @@ const api = (page, method, path, body) => page.evaluate(async ([m, p, b]) => {
   const r = await fetch(p, { method: m, headers: { "Content-Type": "application/json", ...(t ? { Authorization: "Bearer " + t } : {}) }, body: b ? JSON.stringify(b) : undefined });
   return { status: r.status, body: await r.json().catch(() => null) };
 }, [method, path, body]);
-const withServer = async (fn) => { const srv = await startServer({ extensions: ["hello-ext"] }); try { await fn(srv); } finally { await srv.stop(); } };
+const withServer = async (fn) => { const srv = await startServer({ extensions: ["hello-ext"] }); try { await installCoreExtensions(srv.url, (await httpLogin(srv.url, "admin", "acme")).token); await fn(srv); } finally { await srv.stop(); } };
 
 test("admin installs, approves, filters, changes policy and uninstalls from /settings", async ({ browser }) => {
   await withServer(async (srv) => {
@@ -74,7 +75,7 @@ test("the data sources tab links to the existing screen", async ({ browser }) =>
   await withServer(async (srv) => {
     const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/settings?tab=datasources");
     await page.getByTestId("settings-open-datasources").click();
-    await expect(page).toHaveURL(/\/admin\/datasources$/);
+    await expect(page).toHaveURL(/\/settings\/datasources$/);
     await context.close();
   });
 });

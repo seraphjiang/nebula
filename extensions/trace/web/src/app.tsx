@@ -150,7 +150,7 @@ export function SearchPage({ x }: { x: TraceStore }) {
   const [tab, setTab] = useState("traces");
   if (st.loading) return <div class="tr" role="status" aria-label="Loading"><Skeleton lines={4} /></div>;
   if (st.setupError) return <div class="tr"><Alert tone="danger" title="Traces could not start">{st.setupError}</Alert></div>;
-  if (!st.datasources.length) return <div class="tr"><h1 class="tr-h">Traces</h1><EmptyState icon="inbox" title="No data source with traces" description="Traces needs an OpenSearch or ClickHouse datasource holding OpenTelemetry spans. An administrator can add one under Admin: Data sources." /></div>;
+  if (!st.datasources.length) return <div class="tr"><h1 class="tr-h">Traces</h1><EmptyState icon="inbox" title="No data source with traces" description="Traces needs an OpenSearch or ClickHouse datasource holding OpenTelemetry spans. An administrator can add one under Settings, Data sources." actions={<Button data-testid="no-datasource-link" onClick={() => x.navigate("/settings/datasources")}>Open Data sources</Button>} /></div>;
   return (
     <div class="tr" data-testid="traces">
       <h1 class="tr-h">Traces</h1>
