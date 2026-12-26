@@ -5,6 +5,7 @@
 // and keeps every extension on its own side: an owner sees contributions to its own points, a contributor can
 // attach implementations only to its own declared contributions, nobody can enumerate anyone else's state.
 import type { Disposable } from "./index";
+import type { HostRegistry } from "./host";
 import { validateJsonSchema } from "./jsonschema";
 
 /** One contribution, as delivered to the owner of the point. */
@@ -160,4 +161,13 @@ export class PointRegistry {
       version: (pointId) => (declared?.provides?.includes(pointId) ? reg.points.get(pointId)?.version : undefined),
     };
   }
+}
+
+/** Creates the point registry of a host registry and routes its audit trail into it. The shell calls it on demand. */
+export function attachPoints(reg: HostRegistry): PointRegistry {
+  reg.points = new PointRegistry((extension, name, event, detail) => {
+    reg.audit.push({ at: Date.now(), extension, kind: "point", name, event, ...(detail ? { detail: detail.slice(0, 200) } : {}) });
+    if (reg.audit.length > 200) reg.audit.splice(0, reg.audit.length - 200);
+  }, () => reg.onChange());
+  return reg.points;
 }

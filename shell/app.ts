@@ -422,10 +422,13 @@ async function loadExtension(e: BootExt, suffix = "") {
 }
 // Extension points (ADR 0001): only fetched when an enabled extension provides one, so a deployment without owners pays nothing.
 async function loadExtensionPoints() {
-  if (!boot.extensions.some((e) => (e.manifest?.provides?.points ?? []).length > 0)) return;
+  if (!boot.extensions.some((e) => (e.manifest?.provides?.points ?? []).length > 0 || Object.keys(e.manifest?.contributes?.points ?? {}).length > 0)) return;
   try {
+    const { attachPoints } = await import("../packages/sdk/src/points");
+    const points = attachPoints(registry);
+    if (!boot.extensions.some((e) => (e.manifest?.provides?.points ?? []).length > 0)) return; // contributors only: nothing to resolve
     const r = await fetch(base + "/v1/extension-points", { headers: G.headers(), credentials: "same-origin" });
-    if (r.ok) registry.points.setResolved(((await r.json()) as { items: import("../packages/sdk/src/points").ResolvedPointDTO[] }).items);
+    if (r.ok) points.setResolved(((await r.json()) as { items: import("../packages/sdk/src/points").ResolvedPointDTO[] }).items);
   } catch (err) { console.error("[nebula] extension points failed to load", err); }
 }
 const loadExtensions = () => Promise.all(boot.extensions.map((e) => loadExtension(e).catch(() => undefined)));

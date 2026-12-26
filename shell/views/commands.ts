@@ -55,14 +55,16 @@ export function registerViewCommands(c: Commands, api: Api, d: Partial<ViewComma
       input: obj({ q: { type: "string", maxLength: 200 }, category: { type: "string", maxLength: 100 } }),
       run: async (i, cx) => ({ items: (await ops(A(cx)).store((i.q as string) ?? "", (i.category as string) ?? "")).map((s) => ({ id: s.id, name: s.name ?? s.id, version: s.latestVersion, publisher: s.publisher, signed: !!s.verified, requestedPermissions: s.requestedPermissions ?? [], installed: !!s.installed })) }) }),
     r({ id: "extension.install", description: "Install an extension from the store. It starts blocked: it needs extension.approve before anyone can use it. Unsigned extensions need allowUnsigned: true.", scope: "admin",
-      input: obj({ id, allowUnsigned: { type: "boolean" } }, ["id"]), run: async (i, cx) => ops(A(cx)).install(i.id as string, i.allowUnsigned === true) }),
+      input: obj({ id, allowUnsigned: { type: "boolean" }, withDependencies: { type: "boolean" }, confirm: { type: "string", maxLength: 200 } }, ["id"]),
+      run: async (i, cx) => ops(A(cx)).install(i.id as string, i.allowUnsigned === true, i.withDependencies === true ? { withDependencies: true, confirm: i.confirm as string | undefined } : {}) }),
     r({ id: "extension.approve", description: "Approve an installed extension: choose who can use it and grant the listed permissions (use the pendingPermissions from extension.list).", scope: "admin",
       input: obj({ id, policy: { type: "string", enum: POLICIES }, grantPermissions: { type: "array", maxItems: 50, items: { type: "string", maxLength: 200 } } }, ["id", "policy", "grantPermissions"]),
       run: async (i, cx) => ops(A(cx)).approve(i.id as string, i.policy as Policy, i.grantPermissions as string[]) }),
     r({ id: "extension.policy", description: "Change who can use an installed extension (blocked, opt-in, default-on or required).", scope: "admin",
       input: obj({ id, policy: { type: "string", enum: ["blocked", ...POLICIES] } }, ["id", "policy"]), run: async (i, cx) => ops(A(cx)).setPolicy(i.id as string, i.policy as Policy) }),
     r({ id: "extension.uninstall", description: "Uninstall an extension for every user of this workspace. Destructive.", scope: "admin", destructive: true,
-      input: obj({ id }, ["id"]), run: async (i, cx) => { await ops(A(cx)).uninstall(i.id as string); return { uninstalled: i.id }; } }),
+      input: obj({ id, cascade: { type: "boolean" }, confirm: { type: "string", maxLength: 200 } }, ["id"]),
+      run: async (i, cx) => { await ops(A(cx)).uninstall(i.id as string, i.cascade === true ? { cascade: true, confirm: i.confirm as string | undefined } : {}); return { uninstalled: i.id }; } }),
     r({ id: "extension.enable", description: "Turn an approved extension on or off for the current user.",
       input: obj({ id, enabled: { type: "boolean" } }, ["id", "enabled"]), run: async (i, cx) => ops(A(cx)).setMine(i.id as string, i.enabled as boolean) }),
     r({ id: "datasource.list", description: "List the data sources of this workspace.", input: obj(), run: async (_i, cx) => {
@@ -121,10 +123,10 @@ export function uiOps(api: Api): Ops {
   const run = <T>(id: string, input: Record<string, unknown>) => c.ui(id, input) as Promise<T>;
   return {
     ...ops(api),
-    install: (id, allowUnsigned) => run("extension.install", { id, allowUnsigned }),
+    install: (id, allowUnsigned, deps = {}) => run("extension.install", { id, allowUnsigned, ...deps }),
     approve: (id, policy, grantPermissions) => run("extension.approve", { id, policy, grantPermissions }),
     setPolicy: (id, policy) => run("extension.policy", { id, policy }),
-    uninstall: (id) => run("extension.uninstall", { id }),
+    uninstall: (id, o = {}) => run("extension.uninstall", { id, ...o }),
     setMine: (id, enabled) => run("extension.enable", { id, enabled }),
   };
 }

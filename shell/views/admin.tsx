@@ -6,6 +6,7 @@ import { Alert, Confirm, Loading, PermList, useAsync } from "./kit";
 import { formatTime, needsAction, permDiff, signedBadge, stateBadge, storeCategories } from "./logic";
 import { type Ops } from "./ops";
 import { uiOps } from "./commands";
+import { InstallDeps, RemoveDeps, installOptions, removeOptions, useInstallPlan, useRemovePlan } from "./deps";
 import { POLICIES, type Ext, type ExtVersions, type Policy, type StoreEntry } from "./types";
 
 type Row = { e: Ext; v: ExtVersions | null };
@@ -71,13 +72,22 @@ function UpdateDialog(p: { ext: Ext; v: ExtVersions; o: Ops; onClose(): void; on
   );
 }
 
-function SimpleConfirm(p: { title: string; text: string; ok: string; danger?: boolean; run(): Promise<unknown>; onClose(): void; onDone(): void }) {
+function SimpleConfirm(p: { title: string; text: string; ok: string; danger?: boolean; run(): Promise<unknown>; onClose(): void; onDone(): void; children?: import("preact").ComponentChildren }) {
   const act = useAction();
   return (
     <Dialog open onClose={p.onClose} title={p.title} description={p.text}
       actions={<Confirm busy={act.busy} danger={p.danger} ok={p.ok} onCancel={p.onClose} onOk={async () => { if (await act.run(p.run)) p.onDone(); }} />}>
+      {p.children}
       {act.error && <Alert>{act.error}</Alert>}
     </Dialog>
+  );
+}
+
+function UninstallDialog(p: { o: Ops; row: Row; onClose(): void; onDone(): void }) {
+  const plan = useRemovePlan(p.o, p.row.e.id);
+  return (
+    <SimpleConfirm danger title={`Uninstall ${label(p.row.e)}?`} text="It stops loading for every user. Their saved preferences for it are lost." ok="Uninstall"
+      run={() => p.o.uninstall(p.row.e.id, removeOptions(plan.data))} onClose={p.onClose} onDone={p.onDone}><RemoveDeps plan={plan} /></SimpleConfirm>
   );
 }
 
@@ -151,8 +161,7 @@ function InstalledTab(p: { o: Ops; version: number; changed(): void }) {
       {dlg?.kind === "update" && dlg.row.v?.pending && <UpdateDialog ext={dlg.row.e} v={dlg.row.v} o={p.o} onClose={() => setDlg(null)} onDone={done} />}
       {dlg?.kind === "rollback" && <SimpleConfirm title={`Roll back ${label(dlg.row.e)}?`} text={`Return to ${dlg.row.v?.previous?.version ?? "the previous version"}. Users switch immediately.`} ok="Roll back"
         run={() => p.o.rollback(dlg.row.e.id)} onClose={() => setDlg(null)} onDone={() => done(`${label(dlg.row.e)} rolled back.`)} />}
-      {dlg?.kind === "uninstall" && <SimpleConfirm danger title={`Uninstall ${label(dlg.row.e)}?`} text="It stops loading for every user. Their saved preferences for it are lost." ok="Uninstall"
-        run={() => p.o.uninstall(dlg.row.e.id)} onClose={() => setDlg(null)} onDone={() => done(`${label(dlg.row.e)} uninstalled.`)} />}
+      {dlg?.kind === "uninstall" && <UninstallDialog o={p.o} row={dlg.row} onClose={() => setDlg(null)} onDone={() => done(`${label(dlg.row.e)} uninstalled.`)} />}
     </div>
   );
 }
@@ -162,14 +171,16 @@ function InstallDialog(p: { entry: StoreEntry; o: Ops; onClose(): void; onDone(m
   const signed = !!entry.verified;
   const [accept, setAccept] = useState(false);
   const act = useAction();
+  const plan = useInstallPlan(p.o, entry.id);
   return (
     <Dialog open onClose={p.onClose} title={`Install ${label(entry)}`} description={`Version ${entry.latestVersion} by ${entry.publisher || "an unknown publisher"}. It starts blocked: nothing runs until you approve it.`}
-      actions={<Confirm busy={act.busy} onCancel={p.onClose} ok="Install" disabled={!signed && !accept}
-        onOk={async () => { if (await act.run(() => p.o.install(entry.id, !signed))) p.onDone(`${label(entry)} installed. Approve it to make it available.`); }} />}>
+      actions={<Confirm busy={act.busy} onCancel={p.onClose} ok={plan.data && plan.data.steps.length > 1 ? `Install with ${plan.data.steps.length - 1} dependenc${plan.data.steps.length === 2 ? "y" : "ies"}` : "Install"} disabled={(!signed && !accept) || plan.loading || !plan.data?.ok}
+        onOk={async () => { if (await act.run(() => p.o.install(entry.id, !signed, installOptions(plan.data)))) p.onDone(`${label(entry)} installed. Approve it to make it available.`); }} />}>
       <p><Badge tone={signedBadge(signed).tone}>{signedBadge(signed).text}</Badge></p>
       {entry.description && <p>{entry.description}</p>}
       <h3>Permissions it will ask for</h3>
       <PermList perms={entry.requestedPermissions ?? []} />
+      <InstallDeps plan={plan} />
       {!signed && (
         <label class="nbv-check"><input type="checkbox" checked={accept} onChange={(e) => setAccept((e.target as HTMLInputElement).checked)} />
           <span>I understand this extension is not signed by a trusted publisher.</span></label>

@@ -9,7 +9,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const out = join(mkdtempSync(join(tmpdir(), "sdk-points-")), "host.mjs");
-await build({ entryPoints: [resolve(here, "../src/host.ts")], outfile: out, bundle: true, format: "esm", logLevel: "silent" });
+await build({ stdin: { contents: 'export * from "./host"; export * from "./points";', resolveDir: resolve(here, "../src"), loader: "ts" }, outfile: out, bundle: true, format: "esm", logLevel: "silent" });
 const H = await import(pathToFileURL(out).href);
 
 const SCHEMA = { type: "object", required: ["id", "kind"], properties: { id: { type: "string" }, kind: { enum: ["logs", "metrics"] } }, additionalProperties: false };
@@ -18,6 +18,7 @@ const contrib = (extension, index, data, version = "1.0.0") => ({ extension, ver
 
 function world() {
   const registry = H.newRegistry(() => {});
+  H.attachPoints(registry);
   const mk = (id, declaredPoints) => H.createHostContext({
     extension: { id, version: "1.0.0" }, grantedPermissions: [], tenant: { id: "t" }, user: { id: "u", roles: [] }, basePath: "", headers: () => ({}),
     registry, bus: H.newBus(), navigate: () => {}, notify: () => {}, declaredPoints, fetchImpl: async () => ({}),

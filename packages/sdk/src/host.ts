@@ -6,7 +6,7 @@ import type {
   NavItem, PanelDef, QueryResult, RouteDef, StorageApi, StorageEntry, StorageScope, UiApi,
 } from "./index";
 import { resolveRange } from "./frames";
-import { PointRegistry, type DeclaredPoints } from "./points";
+import type { PointRegistry, DeclaredPoints, PointsApi } from "./points";
 import { AGENT_API_VERSION } from "./index";
 
 /** Thrown by ctx.data and ctx.storage when the API answers with an error (shape: apierr). */
@@ -33,8 +33,12 @@ export interface HostRegistry {
   providers: Map<string, ContextProviderDef & { extensionId: string; key: string }>;
   /** Slash commands, keyed "<extensionId>.<name>". */
   slash: Map<string, SlashCommandDef & { extensionId: string; key: string }>;
-  /** Extension points (ADR 0001): declared by one extension, fed with validated contributions of others. The shell calls points.setResolved with GET /v1/extension-points. */
-  points: PointRegistry;
+  /**
+   * Extension points (ADR 0001): declared by one extension, fed with validated contributions of others. The shell attaches it
+   * (attachPoints in ./points, loaded on demand so the first paint does not pay for it) only when an enabled extension declares
+   * points, and calls points.setResolved with GET /v1/extension-points. Without it every ctx.points call is refused.
+   */
+  points?: PointRegistry;
   /** What extensions registered and ran through the agent extension points (newest last, at most 200). Never contains inputs or outputs. */
   audit: AuditEntry[];
   /** Called after any registry change so the shell can re-render. */
@@ -45,15 +49,9 @@ export interface HostRegistry {
 
 export const newRegistry = (onChange: () => void = () => {}): HostRegistry => {
   const subs = new Set<() => void>();
-  const audit: AuditEntry[] = [];
-  const points = new PointRegistry((extension, name, event, detail) => {
-    audit.push({ at: Date.now(), extension, kind: "point", name, event, ...(detail ? { detail: detail.slice(0, 200) } : {}) });
-    if (audit.length > 200) audit.splice(0, audit.length - 200);
-  });
   return {
-    points,
     routes: new Map(), nav: new Map(), commands: new Map(), panels: new Map(),
-    actions: new Map(), components: new Map(), contexts: new Map(), providers: new Map(), slash: new Map(), audit,
+    actions: new Map(), components: new Map(), contexts: new Map(), providers: new Map(), slash: new Map(), audit: [],
     onChange() {
       onChange();
       for (const f of [...subs]) { try { f(); } catch (e) { console.error("[nebula] registry listener failed", e); } }
@@ -124,6 +122,12 @@ export function resolveApiPath(basePath: string, extId: string, path: string): s
   }
   return basePath + path;
 }
+
+/** ctx.points on a host that has no extension points loaded: nothing is declared anywhere, so every call is refused. */
+const noPoints = (id: string): PointsApi => {
+  const no = (): never => { throw new Error(`ctx.points: ${id} does not declare any extension point (no enabled extension provides one)`); };
+  return { provide: no, contribute: no, version: () => undefined };
+};
 
 export function createHostContext(d: HostDeps): HostContext {
   const id = d.extension.id;
@@ -342,7 +346,7 @@ export function createHostContext(d: HostDeps): HostContext {
     tenant: Object.freeze({ ...d.tenant }),
     user: Object.freeze({ id: d.user.id, roles: Object.freeze([...d.user.roles]) }),
     signal: ac.signal, ui, data, agent, storage, api, events, log,
-    points: reg.points.api(id, d.declaredPoints, track),
+    points: reg.points ? reg.points.api(id, d.declaredPoints, track) : noPoints(id),
   };
   return {
     ctx,
