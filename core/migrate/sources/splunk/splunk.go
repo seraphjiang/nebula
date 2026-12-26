@@ -105,7 +105,7 @@ func (s *source) request(ctx context.Context, method, path string, form url.Valu
 	}
 	resp, err := s.http.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("splunk request failed: %s", strings.NewReplacer(s.pass, "***", s.token, "***").Replace(err.Error()))
+		return nil, fmt.Errorf("splunk request failed: %s", migrate.Scrub(err.Error(), s.pass, s.token))
 	}
 	if resp.StatusCode >= 300 {
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))

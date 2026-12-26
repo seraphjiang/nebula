@@ -99,7 +99,7 @@ func (s *source) do(ctx context.Context, method, path string, body any) ([]byte,
 	}
 	resp, err := s.http.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("opensearch request failed: %s", strings.ReplaceAll(err.Error(), s.pass, "***"))
+		return nil, fmt.Errorf("opensearch request failed: %s", migrate.Scrub(err.Error(), s.pass, s.token))
 	}
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(resp.Body, 256<<20))

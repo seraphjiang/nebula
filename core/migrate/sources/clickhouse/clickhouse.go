@@ -104,7 +104,7 @@ func (s *source) query(ctx context.Context, q string) (io.ReadCloser, error) {
 	}
 	resp, err := s.http.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("clickhouse request failed: %s", strings.ReplaceAll(err.Error(), s.pass+"@", "***@"))
+		return nil, fmt.Errorf("clickhouse request failed: %s", migrate.Scrub(err.Error(), s.pass))
 	}
 	if resp.StatusCode != http.StatusOK {
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))

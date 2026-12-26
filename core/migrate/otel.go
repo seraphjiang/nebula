@@ -220,3 +220,14 @@ func Chunk(from, to time.Time, d time.Duration) []Window {
 	}
 	return out
 }
+
+// Scrub replaces every non empty secret in msg with ***. Sources and sinks run error text from remote systems and
+// the network layer through it before returning it.
+func Scrub(msg string, secrets ...string) string {
+	for _, s := range secrets {
+		if s != "" {
+			msg = strings.ReplaceAll(msg, s, "***")
+		}
+	}
+	return msg
+}

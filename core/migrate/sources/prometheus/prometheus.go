@@ -104,7 +104,7 @@ func (s *source) call(ctx context.Context, path string, form url.Values) (json.R
 	}
 	resp, err := s.http.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("prometheus request failed: %s", strings.ReplaceAll(err.Error(), s.pass, "***"))
+		return nil, fmt.Errorf("prometheus request failed: %s", migrate.Scrub(err.Error(), s.pass, s.token))
 	}
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(resp.Body, 256<<20))
