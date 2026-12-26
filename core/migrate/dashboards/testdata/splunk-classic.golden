@@ -1,0 +1,243 @@
+{
+  "dashboard": {
+    "id": "web-operations-9de85e",
+    "name": "Web operations",
+    "description": "Traffic and errors\n\nOwner: web team",
+    "timeRange": {
+      "from": "now-6h",
+      "to": "now"
+    },
+    "panels": [
+      {
+        "id": "p1",
+        "title": "Requests over time",
+        "datasourceId": "placeholder:splunk",
+        "query": {
+          "query": "source=otel-logs-demo | where sourcetype = 'access_combined' | stats count() as count by span(`@timestamp`, 5m) as _time, status | sort _time",
+          "type": "ppl"
+        },
+        "viz": "timeseries",
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 4,
+        "timeRange": {
+          "from": "now-24h",
+          "to": "now"
+        },
+        "migration": {
+          "source": "splunk",
+          "originalType": "chart",
+          "language": "spl",
+          "original": "index=web sourcetype=access_combined | timechart span=5m count by status",
+          "status": "converted-with-warnings",
+          "notes": [
+            "index \"web\" has no mapping; the hint index \"otel-logs-demo\" is used",
+            "sourcetype \"access_combined\" has no mapping (sourceTypeMap); it stays a filter on the field sourcetype",
+            "Splunk matches field values case-insensitively; the target compares text case-sensitively",
+            "SPL drops events where a by field is missing; PPL groups them under null",
+            "timechart ... by \u003cfield\u003e returns one row per time and value instead of one column per value",
+            "snap-to @h is ignored in the time range"
+          ]
+        }
+      },
+      {
+        "id": "p2",
+        "title": "Total errors",
+        "datasourceId": "placeholder:splunk",
+        "query": {
+          "query": "source=otel-logs-demo | where status \u003e= 500 | stats count() as count",
+          "type": "ppl"
+        },
+        "viz": "stat",
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 4,
+        "timeRange": {
+          "from": "now-60m",
+          "to": "now"
+        },
+        "migration": {
+          "source": "splunk",
+          "originalType": "single",
+          "language": "spl",
+          "original": "index=web status\u003e=500 | stats count",
+          "status": "converted-with-warnings",
+          "notes": [
+            "index \"web\" has no mapping; the hint index \"otel-logs-demo\" is used"
+          ]
+        }
+      },
+      {
+        "id": "p3",
+        "title": "Top clients",
+        "datasourceId": "placeholder:splunk",
+        "query": {
+          "query": "source=otel-logs-demo | stats count() as count by clientip | sort -count | head 10",
+          "type": "ppl"
+        },
+        "viz": "table",
+        "x": 0,
+        "y": 4,
+        "w": 6,
+        "h": 4,
+        "timeRange": {
+          "from": "now-24h",
+          "to": "now"
+        },
+        "migration": {
+          "source": "splunk",
+          "originalType": "table",
+          "language": "spl",
+          "original": "index=web | stats count by clientip | sort -count | head 10",
+          "status": "converted-with-warnings",
+          "notes": [
+            "index \"web\" has no mapping; the hint index \"otel-logs-demo\" is used",
+            "SPL drops events where a by field is missing; PPL groups them under null",
+            "snap-to @h is ignored in the time range"
+          ]
+        }
+      },
+      {
+        "id": "p4",
+        "title": "Share by status",
+        "datasourceId": "placeholder:splunk",
+        "query": {
+          "query": "source=otel-logs-demo | stats count() as count by status",
+          "type": "ppl"
+        },
+        "viz": "table",
+        "x": 6,
+        "y": 4,
+        "w": 6,
+        "h": 4,
+        "timeRange": {
+          "from": "now-24h",
+          "to": "now"
+        },
+        "vizHint": "pie",
+        "migration": {
+          "source": "splunk",
+          "originalType": "chart",
+          "language": "spl",
+          "original": "index=web | stats count by status",
+          "status": "converted-with-warnings",
+          "notes": [
+            "pie is shown as a table",
+            "index \"web\" has no mapping; the hint index \"otel-logs-demo\" is used",
+            "SPL drops events where a by field is missing; PPL groups them under null"
+          ]
+        }
+      },
+      {
+        "id": "p5",
+        "title": "Raw events",
+        "datasourceId": "placeholder:splunk",
+        "query": {
+          "query": "source=otel-logs-demo | where match(body, 'error')",
+          "type": "ppl"
+        },
+        "viz": "table",
+        "x": 0,
+        "y": 12,
+        "w": 12,
+        "h": 4,
+        "timeRange": {
+          "from": "now-15m",
+          "to": "now"
+        },
+        "vizHint": "logs",
+        "migration": {
+          "source": "splunk",
+          "originalType": "event",
+          "language": "spl",
+          "original": "index=web error",
+          "status": "converted-with-warnings",
+          "notes": [
+            "events are shown as a table",
+            "index \"web\" has no mapping; the hint index \"otel-logs-demo\" is used",
+            "bare search terms are matched against the body field as full text; Splunk searches the raw event, which may include other fields"
+          ]
+        }
+      }
+    ],
+    "updatedAt": "2026-01-01T00:00:00Z",
+    "datasources": [
+      {
+        "name": "splunk",
+        "kind": "opensearch",
+        "source": "splunk",
+        "placeholder": "placeholder:splunk"
+      }
+    ],
+    "migration": {
+      "source": "splunk",
+      "sourceId": "Web operations",
+      "skipped": [
+        {
+          "title": "Geo",
+          "type": "map",
+          "reason": "element \u003cmap\u003e (chart type \"\") is not supported",
+          "query": "index=web | iplocation clientip | geostats count"
+        },
+        {
+          "title": "Enriched",
+          "type": "table",
+          "reason": "1:13 lookup lookup combines another dataset; PPL has no equivalent that preserves the behaviour, translate the other search separately",
+          "query": "index=web | lookup geo ip AS clientip OUTPUT country | stats count by country"
+        }
+      ]
+    }
+  },
+  "kind": "nebula.dashboard",
+  "schemaVersion": 1
+}
+--- report
+[
+  {
+    "path": "dashboard:Web operations/panel:Requests over time",
+    "status": "approximate",
+    "message": "index \"web\" has no mapping; the hint index \"otel-logs-demo\" is used; sourcetype \"access_combined\" has no mapping (sourceTypeMap); it stays a filter on the field sourcetype; Splunk matches field values case-insensitively; the target compares text case-sensitively; SPL drops events where a by field is missing; PPL groups them under null; timechart ... by \u003cfield\u003e returns one row per time and value instead of one column per value; snap-to @h is ignored in the time range"
+  },
+  {
+    "path": "dashboard:Web operations/panel:Total errors",
+    "status": "approximate",
+    "message": "index \"web\" has no mapping; the hint index \"otel-logs-demo\" is used"
+  },
+  {
+    "path": "dashboard:Web operations/panel:Top clients",
+    "status": "approximate",
+    "message": "index \"web\" has no mapping; the hint index \"otel-logs-demo\" is used; SPL drops events where a by field is missing; PPL groups them under null; snap-to @h is ignored in the time range"
+  },
+  {
+    "path": "dashboard:Web operations/panel:Share by status",
+    "status": "approximate",
+    "message": "pie is shown as a table; index \"web\" has no mapping; the hint index \"otel-logs-demo\" is used; SPL drops events where a by field is missing; PPL groups them under null"
+  },
+  {
+    "path": "dashboard:Web operations/panel:Geo",
+    "status": "unsupported",
+    "message": "skipped: element \u003cmap\u003e (chart type \"\") is not supported (original query: index=web | iplocation clientip | geostats count)"
+  },
+  {
+    "path": "dashboard:Web operations/panel:Enriched",
+    "status": "unsupported",
+    "message": "skipped: 1:13 lookup lookup combines another dataset; PPL has no equivalent that preserves the behaviour, translate the other search separately (original query: index=web | lookup geo ip AS clientip OUTPUT country | stats count by country)"
+  },
+  {
+    "path": "dashboard:Web operations/panel:html 7",
+    "status": "approximate",
+    "message": "html panel has no Nebula equivalent; its text was appended to the dashboard description"
+  },
+  {
+    "path": "dashboard:Web operations/panel:Raw events",
+    "status": "approximate",
+    "message": "events are shown as a table; index \"web\" has no mapping; the hint index \"otel-logs-demo\" is used; bare search terms are matched against the body field as full text; Splunk searches the raw event, which may include other fields"
+  },
+  {
+    "path": "dashboard:Web operations",
+    "status": "approximate",
+    "message": "converted-with-warnings: 5 panels converted (5 with warnings), 2 skipped"
+  }
+]

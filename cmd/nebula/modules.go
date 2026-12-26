@@ -24,6 +24,8 @@ type Services struct {
 	Datasources *datasource.Service
 	Events      *events.Bus
 	Audit       *audit.Log // set by wire_extstore; nil until then
+	// Secrets is the credential vault (set by wire_vault.go). Modules built earlier must look it up lazily, at call time.
+	Secrets datasource.Secrets
 }
 
 type ServeEnv struct {

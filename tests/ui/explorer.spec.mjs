@@ -39,8 +39,9 @@ test.describe("Explorer (fake OpenSearch)", () => {
     const { page, context } = await open(browser, env.srv);
     await expect(page.getByTestId("lang-ppl")).toHaveAttribute("aria-selected", "true");
     await expect(page.getByTestId("lang-sql")).toBeVisible();
-    // empty state before the first run
-    await expect(page.getByText("Run a query to see results")).toBeVisible();
+    // a fresh Explorer already holds a working query and shows its result
+    await expect(page.getByTestId("query-text")).toHaveValue("source=otel-logs-demo | head 100");
+    await expect(page.getByTestId("results-table")).toBeVisible();
     await page.getByTestId("query-text").fill("source=otel-logs-demo");
     await page.getByTestId("run").click();
     await expect(page.getByTestId("results-table")).toBeVisible();
