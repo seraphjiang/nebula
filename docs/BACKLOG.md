@@ -157,3 +157,17 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 - [ ] M2e.5 Tests where an AI agent acts: (a) scripted-model agent completes tasks through the agent panel and command registry (install extension and approve permissions, create a datasource and run a query in Explore, build and save a dashboard, find it in Search); (b) a browser-MCP style loop driven by Playwright that only sees `page.describe()` plus the accessibility tree and picks commands; (c) negative tests: injected page text cannot trigger commands, destructive commands need approval, cross-tenant attempts fail; reports published with the CI results
 - [ ] M2e.6 Docs: `docs/AUTOMATION.md` (commands, context format, how to drive Nebula from Playwright MCP, Chrome DevTools MCP and the in-app agent) and `docs/THEMING.md` (how to create a theme)
 
+
+## M8 Data experience: datasources, query languages, Explorer/Trace/Metric (user request 2026-12-26)
+- [ ] M8.1 Local dev data stack (docker, loopback only, containers named `nebula-dev-*`): OpenSearch, Prometheus, ClickHouse (+ OTel-style demo data generator for logs, traces, metrics), one-command up/down/seed, no secrets in git, docs/DEVDATA.md
+- [ ] M8.2 Credential encryption at rest: master key (KEK) from config/file/env, per-secret data keys (envelope), key id + rotation + re-encrypt command, tests, docs; no plaintext in DB, logs, API
+- [ ] M8.3 Core datasource-type interface: a datasource type is an extension (manifest contributes `datasourceType` with config schema, credential schema, test-connection, query languages); core routes queries to the type; connectors behave as built-in reference types
+- [ ] M8.4 Query-language layer in core: language registry (PPL, PromQL, SQL), parse/validate/autocomplete hooks, result frames contract (table, timeseries, trace), PPL against OpenSearch, PromQL against Prometheus, SQL against ClickHouse
+- [ ] M8.5 Datasource management UI: add/test/edit/delete datasources per type with credential form, multiple datasources per type, default selection
+- [ ] M8.6 Explorer extension (logs/search with PPL and SQL, field sidebar, histogram, table)
+- [ ] M8.7 Metrics extension (PromQL editor, instant/range, charts, multiple series, step/range controls)
+- [ ] M8.8 Trace extension (trace search, waterfall/span detail, service map/latency, linked logs)
+- [ ] M8.9 Visualization components in @nebula/ui (time series, bar, table, stat, heatmap, trace waterfall) driven by frames, usable by dashboards
+- [ ] M8.10 Dashboards integration: panels save query+language+datasource+viz, variables; e2e on the dev data stack
+- [ ] M8.11 Agent/MCP: query tools per language, schema discovery, explain results
+- [ ] M8.12 CI: integration tests against the dev stack (service containers), publish results

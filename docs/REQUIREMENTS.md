@@ -97,3 +97,9 @@ The core contains only the platform needed to run and manage extensions:
 
 Interpretation: (1) look and feel (themes, layout density, components' appearance) lives in a replaceable theme layer; swapping or editing a theme never touches logic or tests of behaviour. (2) Every UI action is available as a programmatic command (stable ids, typed inputs) so Playwright, a browser MCP server or the in-app agent can run it without clicking or typing into the real controls. (3) Each page publishes machine-readable context (what page this is, its state, the actions available now, their input schemas, and the data on screen) plus good semantic markup, so an AI can act without guessing. (4) There are tests where an AI agent (scripted model, and a real browser-MCP style loop) completes tasks using only that context and those commands.
 
+
+## Data experience request (2026-12-26, verbatim)
+
+> we need to support explorer, trace and metric, you could create local opensearch domain, prometheus, clickhosue and any other database storage to help to provide data to frontend. we need to support store credential to connect, so need to add key to encryt credetnial in storage. build all multiple datasource experience. . we need to support visualziation with ppl and promt ql support. these ideally each datasource type should be an new extensio, the interface should be part of core nebula.
+
+Interpretation: a local dev data stack (OpenSearch, Prometheus, ClickHouse, plus others as useful) seeded with logs, traces and metrics; credentials stored encrypted with a managed key (envelope encryption, rotation); the core defines the datasource-type and query-language interfaces; each datasource type and each experience (Explorer for logs, Trace, Metrics) ships as an extension; PPL and PromQL (and SQL) query support with visualization.
