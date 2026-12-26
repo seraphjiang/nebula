@@ -423,7 +423,8 @@ const loadExtensions = () => Promise.all(boot.extensions.map((e) => loadExtensio
 let selectedDatasource: string | null = null;
 bus.on("core.datasource.selected", (v) => { const x = typeof v === "string" ? v : (v as { id?: string } | null)?.id; selectedDatasource = x ? x.slice(0, 128) : null; });
 views = await installViews({ fetchImpl: diag.fetch("shell"), registry, nav, base, headers: G.headers, user: boot.user, tenant: boot.tenant.id, navigate, notify,
-  selectDatasource: (id) => bus.emit("core.datasource.selected", id), selectedDatasource: () => selectedDatasource, navItems: () => allNav().map((n) => ({ title: n.title, route: n.route, icon: iconOf(n) })) });
+  selectDatasource: (id) => bus.emit("core.datasource.selected", id), selectedDatasource: () => selectedDatasource, navItems: () => allNav().map((n) => ({ title: n.title, route: n.route, icon: iconOf(n) })),
+  settingsEntries: () => allNav().filter((n) => n.ext !== SHELL_EXT && n.section?.toLowerCase() === "settings").map((n) => ({ title: n.title, route: n.route, ext: n.ext })) });
 await loadExtensions();
 renderNav();
 await route();

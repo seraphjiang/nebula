@@ -77,7 +77,7 @@ Design (verified 2026-12-26): public URL is behind an AWS ALB with OIDC auth (un
 - [x] M2d.2 Auth fixtures per role and tenant, test-login endpoint behind `NEBULA_TEST_MODE`
 - [x] M2d.3 Mock OIDC provider
 - [x] M2d.4 Accessibility and visual checks, console-error gate
-- [ ] M2d.5 OpenTelemetry in server and browser, devtools extension, trace links in test failures (harness merged; this one: OpenTelemetry in server and browser, devtools extension, trace links in test failures)
+- [x] M2d.5 OpenTelemetry in server and browser, devtools extension, trace links in test failures (harness merged; this one: OpenTelemetry in server and browser, devtools extension, trace links in test failures)
 
 ## M2b Agent experience
 - [x] M2b.1 Agent gateway: sessions, SSE event stream, model provider interface, scripted fake provider
@@ -166,7 +166,7 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 - [x] M8.5 Datasource management UI: add/test/edit/delete datasources per type with credential form, multiple datasources per type, default selection
 - [x] M8.6 Explorer extension (logs/search with PPL and SQL, field sidebar, histogram, table)
 - [ ] M8.7 Metrics extension (PromQL editor, instant/range, charts, multiple series, step/range controls)
-- [ ] M8.8 Trace extension (trace search, waterfall/span detail, service map/latency, linked logs)
+- [x] M8.8 Trace extension (trace search, waterfall/span detail, service map/latency, linked logs)
 - [ ] M8.9 Visualization components in @nebula/ui (time series, bar, table, stat, heatmap, trace waterfall) driven by frames, usable by dashboards
 - [ ] M8.10 Dashboards integration: panels save query+language+datasource+viz, variables; e2e on the dev data stack
 - [ ] M8.11 Agent/MCP: query tools per language, schema discovery, explain results

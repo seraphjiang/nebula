@@ -1,0 +1,21 @@
+# Sample used by the provisioning tests (placeholders only).
+version: 1
+extensions:
+  - id: nebula.hello
+    policy: opt-in
+    grantPermissions: [kv]
+    allowUnsigned: true
+  - id: nebula.multi
+    version: "1.0.0"
+    policy: default-on
+    grantPermissions: all-requested
+    allowUnsigned: true
+datasources:
+  - name: demo-metrics
+    type: prometheus
+    default: true
+    config:
+      baseUrl: https://prometheus.example.com:9090
+      authType: bearer
+    secretRef:
+      bearerToken: { env: NEBULA_PROVISION_TEST_TOKEN }
