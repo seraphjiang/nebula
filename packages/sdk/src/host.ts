@@ -1,15 +1,21 @@
 // Host side of @nebula/sdk: builds the ExtensionContext that the shell hands to an extension's activate().
 // Extensions never import this file; the shell does. Zero dependencies, no DOM access beyond what is passed in.
 import type {
+  AgentToolDef, ContextProviderDef, RendererDef, SlashCommandDef, SidePanelViewDef,
   AgentActionDef, AgentApi, AgentComponentDef, ApiClient, CommandDef, FrontendActionDef, DataApi, Datasource, DatasourceType, Disposable, EventsApi, ExtensionContext, Logger, MountFn,
   NavItem, PanelDef, QueryResult, RouteDef, StorageApi, StorageEntry, StorageScope, UiApi,
 } from "./index";
 import { resolveRange } from "./frames";
+import { AGENT_API_VERSION } from "./index";
 
 /** Thrown by ctx.data and ctx.storage when the API answers with an error (shape: apierr). */
 export class NebulaApiError extends Error {
   constructor(public status: number, public code: string, message: string, public hint?: string) { super(message); this.name = "NebulaApiError"; }
 }
+
+export interface AuditEntry { at: number; extension: string; kind: "tool" | "contextProvider" | "renderer" | "slashCommand" | "view"; name: string; event: "registered" | "denied" | "ran" | "failed"; detail?: string }
+/** The agent part of a manifest's `contributes`: what an extension declared. */
+export interface AgentContributes { tools?: { name: string }[]; contextProviders?: { id: string }[]; renderers?: { id: string }[]; slashCommands?: { name: string }[]; views?: { id: string }[] }
 
 export interface HostRegistry {
   routes: Map<string, RouteDef & { extensionId: string }>;
@@ -22,6 +28,12 @@ export interface HostRegistry {
   components: Map<string, AgentComponentDef & { extensionId: string; key: string }>;
   /** View context snapshots, keyed "<extensionId>:<key>". */
   contexts: Map<string, { extensionId: string; key: string; snapshot: unknown }>;
+  /** Context providers of extensions, keyed "<extensionId>.<id>". Only the shell reads them (at send time); no extension API returns them. */
+  providers: Map<string, ContextProviderDef & { extensionId: string; key: string }>;
+  /** Slash commands, keyed "<extensionId>.<name>". */
+  slash: Map<string, SlashCommandDef & { extensionId: string; key: string }>;
+  /** What extensions registered and ran through the agent extension points (newest last, at most 200). Never contains inputs or outputs. */
+  audit: AuditEntry[];
   /** Called after any registry change so the shell can re-render. */
   onChange(): void;
   /** Extra subscribers (the agent panel); onChange notifies them too. */
@@ -32,7 +44,7 @@ export const newRegistry = (onChange: () => void = () => {}): HostRegistry => {
   const subs = new Set<() => void>();
   return {
     routes: new Map(), nav: new Map(), commands: new Map(), panels: new Map(),
-    actions: new Map(), components: new Map(), contexts: new Map(),
+    actions: new Map(), components: new Map(), contexts: new Map(), providers: new Map(), slash: new Map(), audit: [],
     onChange() {
       onChange();
       for (const f of [...subs]) { try { f(); } catch (e) { console.error("[nebula] registry listener failed", e); } }
@@ -75,6 +87,8 @@ export interface HostDeps {
   bus: Bus;
   navigate(path: string, opts?: { replace?: boolean }): void;
   notify: UiApi["notify"];
+  /** The manifest's contributes.agent: the agent extension points refuse anything not declared there. */
+  declared?: AgentContributes;
   fetchImpl?: typeof fetch;
 }
 
@@ -230,7 +244,7 @@ export function createHostContext(d: HostDeps): HostContext {
     reg.onChange();
     return track({ dispose() { if (reg.contexts.get(k) === v) { reg.contexts.delete(k); reg.onChange(); } } });
   };
-  const agent: AgentApi = {
+  const agent: { -readonly [K in keyof AgentApi]: AgentApi[K] } = {
     publishContext: setContext,
     setContext,
     registerAction(def: FrontendActionDef | AgentActionDef) {
@@ -247,6 +261,60 @@ export function createHostContext(d: HostDeps): HostContext {
       return put(reg.components, key, { ...(def as AgentComponentDef), extensionId: id, key });
     },
     ask: (prompt, opts) => d.bus.emit("core.agent.ask", { from: id, prompt, ...opts }),
+    apiVersion: AGENT_API_VERSION,
+  };
+  // ---- agent extension points: each needs the permission agent:contribute AND a declaration in the manifest ----
+  const record = (kind: AuditEntry["kind"], name: string, event: AuditEntry["event"], detail?: string) => {
+    reg.audit.push({ at: Date.now(), extension: id, kind, name, event, ...(detail ? { detail: detail.slice(0, 200) } : {}) });
+    if (reg.audit.length > 200) reg.audit.splice(0, reg.audit.length - 200);
+    d.bus.emit("core.agent.audit", { extension: id, kind, name, event });
+  };
+  const DECL: Record<AuditEntry["kind"], keyof AgentContributes> = { tool: "tools", contextProvider: "contextProviders", renderer: "renderers", slashCommand: "slashCommands", view: "views" };
+  const gate = (kind: AuditEntry["kind"], name: string) => {
+    const deny = (why: string): never => { record(kind, name, "denied", why); throw new Error(`ctx.agent: ${id} ${why}`); };
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(name)) deny(`cannot register ${kind} ${JSON.stringify(name)}: ids are 1-64 of A-Za-z0-9_-`);
+    if (!d.grantedPermissions.includes("agent:contribute")) deny(`needs the "agent:contribute" permission to register a ${kind}`);
+    const list = (d.declared?.[DECL[kind]] ?? []) as { name?: string; id?: string }[];
+    if (!list.some((x) => (x.name ?? x.id) === name)) deny(`has not declared ${kind} "${name}" in contributes.agent.${DECL[kind]}`);
+  };
+  const tracked = <T,>(kind: AuditEntry["kind"], name: string, fn: (...a: never[]) => T) => ((...a: never[]) => {
+    try { const r = fn(...a); if (r instanceof Promise) return r.then((v) => (record(kind, name, "ran"), v), (e) => { record(kind, name, "failed", String(e?.message ?? e)); throw e; }) as T; record(kind, name, "ran"); return r; }
+    catch (e) { record(kind, name, "failed", String((e as Error)?.message ?? e)); throw e; }
+  });
+  agent.registerTool = <I, O>(def: AgentToolDef<I, O>) => {
+    gate("tool", def.name);
+    const key = id + "." + def.name;
+    const dd = put(reg.actions, key, { id: def.name, title: def.name, description: def.description, schema: def.inputSchema, safe: def.readOnly === true,
+      run: tracked("tool", def.name, (i: I, s: AbortSignal) => def.handler(i, s)) as never, extensionId: id, key });
+    record("tool", def.name, "registered");
+    return dd;
+  };
+  agent.registerContextProvider = (def) => {
+    gate("contextProvider", def.id);
+    const key = id + "." + def.id;
+    const dd = put(reg.providers, key, { ...def, extensionId: id, key });
+    record("contextProvider", def.id, "registered");
+    return dd;
+  };
+  agent.registerRenderer = <P,>(def: RendererDef<P>) => {
+    gate("renderer", def.id);
+    const key = id + "." + def.id;
+    const dd = put(reg.components, key, { name: def.id, description: def.description, propsSchema: def.propsSchema, mount: def.mount as never, extensionId: id, key });
+    record("renderer", def.id, "registered");
+    return dd;
+  };
+  agent.registerSlashCommand = (def) => {
+    gate("slashCommand", def.name);
+    const key = id + "." + def.name;
+    const dd = put(reg.slash, key, { ...def, run: tracked("slashCommand", def.name, def.run as never) as never, extensionId: id, key });
+    record("slashCommand", def.name, "registered");
+    return dd;
+  };
+  agent.registerSidePanelView = (def) => {
+    gate("view", def.id);
+    const dd = put(reg.panels, id + "." + def.id, { id: def.id, slot: "sidebar", title: def.title, mount: def.mount, extensionId: id });
+    record("view", def.id, "registered");
+    return dd;
   };
 
   const ctx: ExtensionContext = {

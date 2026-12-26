@@ -163,7 +163,7 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 - [x] M8.2 Credential encryption at rest: master key (KEK) from config/file/env, per-secret data keys (envelope), key id + rotation + re-encrypt command, tests, docs; no plaintext in DB, logs, API
 - [~] M8.3 Core datasource-type interface: a datasource type is an extension (manifest contributes `datasourceType` with config schema, credential schema, test-connection, query languages); core routes queries to the type; connectors behave as built-in reference types
 - [x] M8.4 Query-language layer in core: language registry (PPL, PromQL, SQL), parse/validate/autocomplete hooks, result frames contract (table, timeseries, trace), PPL against OpenSearch, PromQL against Prometheus, SQL against ClickHouse
-- [ ] M8.5 Datasource management UI: add/test/edit/delete datasources per type with credential form, multiple datasources per type, default selection
+- [x] M8.5 Datasource management UI: add/test/edit/delete datasources per type with credential form, multiple datasources per type, default selection
 - [ ] M8.6 Explorer extension (logs/search with PPL and SQL, field sidebar, histogram, table)
 - [ ] M8.7 Metrics extension (PromQL editor, instant/range, charts, multiple series, step/range controls)
 - [ ] M8.8 Trace extension (trace search, waterfall/span detail, service map/latency, linked logs)

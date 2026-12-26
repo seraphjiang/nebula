@@ -9,12 +9,14 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -45,9 +47,18 @@ func startServer(bin, home string) (*serverProc, error) {
 		return nil, err
 	}
 	s := &serverProc{Addr: addr, Base: "http://" + addr}
+	// The query cost guard (120 queries per token per minute, 8 concurrent) would turn a load test into a rate-limit test.
+	// Lift it for the measurement; the guard itself is covered by its own unit tests.
+	cfg := filepath.Join(home, "bench-config.json")
+	guard := `{"query":{"guard":{"tenant_per_minute":10000000,"token_per_minute":10000000,"max_concurrent":10000,"tenant_cost_per_minute":10000000,"max_query_cost":10000}}}`
+	if err := os.WriteFile(cfg, []byte(guard), 0o600); err != nil {
+		return nil, err
+	}
 	// No --db: the store is in memory, so a run never leaves state behind and never touches a real database.
-	s.cmd = exec.Command(bin, "serve", "--dev", "--addr", addr, "--home", home, "--extensions", filepath.Join(home, "extensions"))
+	s.cmd = exec.Command(bin, "serve", "--dev", "--agent-provider", "fake", "--config", cfg, "--addr", addr, "--home", home, "--extensions", filepath.Join(home, "extensions"))
 	s.cmd.Stderr = &s.log
+	// the fake connector backend listens on loopback; connectors may reach it only when the operator allows it
+	s.cmd.Env = append(os.Environ(), "NEBULA_CONNECTORS_ALLOWED_RANGES=127.0.0.1/32")
 	if err := s.cmd.Start(); err != nil {
 		return nil, err
 	}
@@ -177,8 +188,30 @@ func jsonCall(c *http.Client, method, url, token string, in, out any) (int, erro
 	return resp.StatusCode, nil
 }
 
-// scenarios prepares synthetic data (one static datasource) and returns what to measure.
-func scenarios(base string) ([]Scenario, error) {
+// fakePrometheus answers the two query endpoints with a fixed 60-point series, so /v1/query can be measured end to end
+// (language layer, datasource lookup, credential read, connector call, frame shaping) without a real data source.
+func fakePrometheus() *httptest.Server {
+	var pts strings.Builder
+	for i := 0; i < 60; i++ {
+		if i > 0 {
+			pts.WriteByte(',')
+		}
+		fmt.Fprintf(&pts, "[%d,\"%d\"]", 1735689600+i*15, i%7)
+	}
+	matrix := `{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"job":"api"},"values":[` + pts.String() + `]},{"metric":{"job":"web"},"values":[` + pts.String() + `]}]}}`
+	vector := `{"status":"success","data":{"resultType":"vector","result":[{"metric":{"job":"api"},"value":[1735689600,"1"]}]}}`
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "/query_range") {
+			_, _ = io.WriteString(w, matrix)
+			return
+		}
+		_, _ = io.WriteString(w, vector)
+	}))
+}
+
+// scenarios prepares synthetic data (a static datasource and one Prometheus datasource backed by the fake) and returns what to measure.
+func scenarios(base, fakeURL string) ([]Scenario, error) {
 	c := &http.Client{Timeout: 10 * time.Second}
 	var ds struct {
 		ID string `json:"id"`
@@ -187,7 +220,19 @@ func scenarios(base string) ([]Scenario, error) {
 	if err != nil || st != 201 || ds.ID == "" {
 		return nil, fmt.Errorf("create static datasource: status %d err %v", st, err)
 	}
+	var pds struct {
+		ID string `json:"id"`
+	}
+	// bearer auth on purpose: every query reads the credential from the vault (the data key cache is on that path)
+	st, err = jsonCall(c, "POST", base+"/v1/datasources", adminToken, map[string]any{"name": "bench-prom", "type": "prometheus",
+		"config": map[string]any{"baseUrl": fakeURL, "authType": "bearer"}, "secrets": map[string]string{"bearerToken": "synthetic-token-0123456789"}}, &pds)
+	if err != nil || st != 201 || pds.ID == "" {
+		return nil, fmt.Errorf("create prometheus datasource: status %d err %v", st, err)
+	}
 	queryBody := []byte(`{"query":{"mode":"generate","rows":100}}`)
+	rangeBody := []byte(`{"datasource":"` + pds.ID + `","language":"promql","text":"sum(rate(http_requests_total[5m])) by (job)","timeRange":{"from":"2025-01-01T00:00:00Z","to":"2025-01-01T00:15:00Z"},"step":"15s"}`)
+	instantBody := []byte(`{"datasource":"` + pds.ID + `","language":"promql","text":"up"}`)
+	analyzeBody := []byte(`{"language":"promql","text":"sum(rate(http_requests_total[5m])) by (job)"}`)
 	mcpBody := []byte(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
 	out := []Scenario{
 		{"healthz", func(ctx context.Context, c *http.Client) error {
@@ -199,19 +244,44 @@ func scenarios(base string) ([]Scenario, error) {
 		{"queryStatic100Rows", func(ctx context.Context, c *http.Client) error {
 			return call(ctx, c, "POST", base+"/v1/datasources/"+ds.ID+"/query", adminToken, queryBody, 200)
 		}},
+		{"listDatasources", func(ctx context.Context, c *http.Client) error {
+			return call(ctx, c, "GET", base+"/v1/datasources", adminToken, nil, 200)
+		}},
+		{"listDatasourceTypes", func(ctx context.Context, c *http.Client) error {
+			return call(ctx, c, "GET", base+"/v1/datasource-types", adminToken, nil, 200)
+		}},
+		{"queryLangPromQLRange", func(ctx context.Context, c *http.Client) error {
+			return call(ctx, c, "POST", base+"/v1/query", adminToken, rangeBody, 200)
+		}},
+		{"queryLangPromQLInstant", func(ctx context.Context, c *http.Client) error {
+			return call(ctx, c, "POST", base+"/v1/query", adminToken, instantBody, 200)
+		}},
+		{"analyzeQuery", func(ctx context.Context, c *http.Client) error {
+			return call(ctx, c, "POST", base+"/v1/query/analyze", adminToken, analyzeBody, 200)
+		}},
 		{"mcpToolsList", func(ctx context.Context, c *http.Client) error {
 			return call(ctx, c, "POST", base+"/mcp", adminToken, mcpBody, 200)
 		}},
 	}
-	// SSE agent stream: only when the agent gateway is wired (it answers 501 until then).
-	var sess struct {
-		ID string `json:"id"`
+	// SSE agent stream against the built-in fake model. A session has a token budget, so requests rotate over a pool.
+	var ids []string
+	for i := 0; i < 64; i++ {
+		var sess struct {
+			ID string `json:"id"`
+		}
+		st, err = jsonCall(c, "POST", base+"/v1/agent/sessions", adminToken, map[string]any{}, &sess)
+		if err != nil || st != 201 || sess.ID == "" {
+			ids = nil
+			break
+		}
+		ids = append(ids, sess.ID)
 	}
-	st, err = jsonCall(c, "POST", base+"/v1/agent/sessions", adminToken, map[string]any{}, &sess)
-	if err == nil && st == 201 && sess.ID != "" {
+	if len(ids) > 0 {
 		msg := []byte(`{"text":"benchmark ping"}`)
+		var n atomic.Uint64
 		out = append(out, Scenario{"agentStream", func(ctx context.Context, c *http.Client) error {
-			return call(ctx, c, "POST", base+"/v1/agent/sessions/"+sess.ID+"/messages", adminToken, msg, 200) // body is read to EOF
+			id := ids[n.Add(1)%uint64(len(ids))]
+			return call(ctx, c, "POST", base+"/v1/agent/sessions/"+id+"/messages", adminToken, msg, 200) // body is read to EOF
 		}})
 	} else {
 		out = append(out, Scenario{Name: "agentStream", Do: nil})
@@ -222,7 +292,7 @@ func scenarios(base string) ([]Scenario, error) {
 // runScenario drives n concurrent clients in a closed loop for d.
 func runScenario(sc Scenario, n int, d time.Duration) Stat {
 	if sc.Do == nil {
-		return Stat{Skipped: "agent gateway is not wired in this build (createAgentSession is not implemented)"}
+		return Stat{Skipped: "agent gateway is not available in this build"}
 	}
 	tr := &http.Transport{MaxIdleConnsPerHost: n, MaxConnsPerHost: n, DisableCompression: true}
 	defer tr.CloseIdleConnections()
@@ -296,7 +366,9 @@ func runLoad(bin string, clients int, d time.Duration) (*LoadResult, error) {
 	res := &LoadResult{Clients: clients, DurationS: d.Seconds(), Endpoints: map[string]Stat{}}
 	res.Server.BootMs = ms(time.Since(t0))
 	res.Server.RSSStartKB = rssKB(s.pid())
-	scs, err := scenarios(s.Base)
+	fake := fakePrometheus()
+	defer fake.Close()
+	scs, err := scenarios(s.Base, fake.URL)
 	if err != nil {
 		return nil, err
 	}

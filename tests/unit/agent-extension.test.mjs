@@ -1,0 +1,163 @@
+// M2g: the agent extension points (registerTool, registerContextProvider, registerRenderer, registerSlashCommand,
+// registerSidePanelView): gating by permission and manifest declaration, audit, isolation between extensions, and a scripted
+// model that completes a task using only the context the shell builds and the blocks it renders.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { build } from "esbuild";
+import { mkdtempSync, mkdirSync, rmSync, readFileSync } from "node:fs";
+import { join, resolve, dirname } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { Window } from "happy-dom";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const win = new Window({ url: "http://localhost/" });
+for (const k of ["document", "Node", "Element", "HTMLElement", "HTMLInputElement", "HTMLTextAreaElement", "HTMLSelectElement", "Event", "KeyboardEvent", "MouseEvent", "CSSStyleSheet", "requestAnimationFrame"]) {
+  try { globalThis[k] = win[k]; } catch { /* read-only */ }
+}
+globalThis.window = win;
+mkdirSync(join(root, "dist"), { recursive: true });
+const out = mkdtempSync(join(root, "dist/agent-ext-unit-"));
+process.on("exit", () => rmSync(out, { recursive: true, force: true }));
+async function load(entry) {
+  const outfile = join(out, entry.replace(/[\\/.]/g, "_") + ".mjs");
+  await build({ entryPoints: [join(root, entry)], outfile, bundle: true, format: "esm", platform: "node", logLevel: "silent", jsx: "automatic", jsxImportSource: "preact", loader: { ".css": "text" },
+    alias: { "@nebula/ui": join(root, "packages/ui/src/index.ts"), "@nebula/sdk": join(root, "packages/sdk/src/index.ts") }, external: ["happy-dom", "preact", "preact/*"] });
+  return import(pathToFileURL(outfile).href);
+}
+const HOST = await load("packages/sdk/src/host.ts");
+const AC = await load("shell/agent/actions.ts");
+const CX = await load("shell/agent/context.ts");
+const BL = await load("shell/agent/blocks.tsx");
+const SL = await load("shell/agent/slash.ts");
+const SAMPLE = await load("extensions/agent-sample/web/src/index.ts");
+const { render } = await import("preact");
+const { act } = await import("preact/test-utils");
+const manifest = JSON.parse(readFileSync(join(root, "extensions/agent-sample/nebula.json"), "utf8"));
+
+const mount = (id, { perms = ["agent:contribute"], declared = manifest.contributes.agent, reg = HOST.newRegistry() } = {}) => {
+  const bus = HOST.newBus(); const events = [];
+  bus.on("core.agent.audit", (e) => events.push(e));
+  const h = HOST.createHostContext({ extension: { id, version: "1" }, grantedPermissions: perms, declared, tenant: { id: "t" }, user: { id: "u", roles: [] }, basePath: "", headers: () => ({}), registry: reg, bus, navigate: () => {}, notify: () => {} });
+  return { reg, h, events };
+};
+const mountBlock = async (vnode) => { const host = win.document.createElement("div"); win.document.body.append(host); await act(() => { render(vnode, host); }); return host; };
+
+test("gating: needs the agent:contribute permission and a declaration in the manifest; denials are audited", () => {
+  const noPerm = mount("ext.a", { perms: [] });
+  assert.throws(() => noPerm.h.ctx.agent.registerTool({ name: "word_count", description: "d", inputSchema: {}, handler() {} }), /agent:contribute/);
+  const undeclared = mount("ext.a");
+  assert.throws(() => undeclared.h.ctx.agent.registerTool({ name: "sneaky", description: "d", inputSchema: {}, handler() {} }), /has not declared tool "sneaky"/);
+  assert.throws(() => undeclared.h.ctx.agent.registerSlashCommand({ name: "nope", description: "d", run() {} }), /slashCommands/);
+  assert.throws(() => mount("ext.a", { declared: null }).h.ctx.agent.registerRenderer({ id: "counter", description: "d", propsSchema: {}, mount() {} }), /has not declared/);
+  assert.throws(() => undeclared.h.ctx.agent.registerTool({ name: "bad name!", description: "d", inputSchema: {}, handler() {} }), /ids are 1-64/);
+  assert.equal(undeclared.reg.actions.size, 0);
+  assert.deepEqual(undeclared.reg.audit.map((a) => [a.kind, a.event]), [["tool", "denied"], ["slashCommand", "denied"], ["tool", "denied"]]);
+  assert.equal(noPerm.reg.audit[0].event, "denied");
+  assert.equal(noPerm.h.ctx.agent.apiVersion, 1);
+});
+
+test("the sample extension registers every extension point; audit records registration and runs, never inputs", async () => {
+  const { reg, h, events } = mount("nebula.agent-sample");
+  const d = await SAMPLE.default.activate(h.ctx);
+  assert.deepEqual([reg.actions.size, reg.providers.size, reg.components.size, reg.slash.size, reg.panels.size], [1, 1, 1, 1, 1]);
+  assert.equal(reg.panels.get("nebula.agent-sample.notes").slot, "sidebar");
+  const act1 = reg.actions.get("nebula.agent-sample.word_count");
+  assert.equal(act1.safe, true, "readOnly tools run without asking");
+  await act1.run({ text: "secret words here" }, new AbortController().signal);
+  const log = reg.audit.map((a) => `${a.kind}:${a.name}:${a.event}`);
+  assert.ok(log.includes("tool:word_count:registered") && log.includes("tool:word_count:ran"));
+  assert.ok(!JSON.stringify(reg.audit).includes("secret words"), "inputs are not audited");
+  assert.ok(events.some((e) => e.event === "ran"));
+  d.dispose(); h.dispose();
+  assert.deepEqual([reg.actions.size, reg.providers.size, reg.components.size, reg.slash.size, reg.panels.size], [0, 0, 0, 0, 0]);
+});
+
+test("scripted model: finds the extension tool in the context, proposes it, the block runs it, the provider reflects the run", async () => {
+  const { reg, h } = mount("nebula.agent-sample");
+  await SAMPLE.default.activate(h.ctx);
+  const host = AC.createActionHost({ registry: reg, navigate: () => {}, openPanel: () => false, routeRoot: () => null });
+  const ctxOf = () => CX.buildContext({ path: "/x", query: "", registry: reg, actions: host.list(), components: BL.componentNames(reg) });
+  // The model sees only this JSON. It picks the tool by its description, and the renderer from the component list.
+  const model = (ctx) => {
+    const tool = ctx.frontendActions.find((a) => /words/i.test(a.description));
+    assert.ok(tool, "tool visible to the model");
+    assert.ok(ctx.uiComponents.includes("ext:nebula.agent-sample.counter"));
+    return { actionId: tool.id, input: { text: "one two three four" } };
+  };
+  const before = ctxOf();
+  assert.deepEqual(before.extensions["nebula.agent-sample:sample_state"], { wordCountRuns: 0 });
+  const call = model(before);
+  const r = BL.makeBlockRenderers(reg, host);
+  let el = await mountBlock(r.frontend_action(call));
+  await new Promise((x) => setTimeout(x, 10)); // safe: runs by itself, once
+  assert.match(el.textContent, /done/);
+  assert.equal(ctxOf().extensions["nebula.agent-sample:sample_state"].wordCountRuns, 1);
+  // a result renderer from the extension
+  el = await mountBlock(r["ext:nebula.agent-sample.counter"]({ label: "words", value: 4 }));
+  assert.ok(el.querySelector("[data-ext-block='nebula.agent-sample.counter']"));
+  el = await mountBlock(r["ext:nebula.agent-sample.counter"]({ label: "words", value: "four" }));
+  assert.match(el.textContent, /Invalid props/);
+  // a bad input to the tool is refused before it runs
+  el = await mountBlock(r.frontend_action({ actionId: call.actionId, input: { text: 5 } }));
+  assert.equal(el.querySelector("[data-frontend-action]").dataset.frontendAction, "blocked");
+  assert.equal(ctxOf().extensions["nebula.agent-sample:sample_state"].wordCountRuns, 1);
+});
+
+test("a non-readOnly tool waits for the user's click", async () => {
+  const { reg, h } = mount("ext.w", { declared: { tools: [{ name: "wipe" }] } });
+  let ran = 0;
+  h.ctx.agent.registerTool({ name: "wipe", description: "d", inputSchema: { type: "object" }, handler() { ran++; } });
+  const host = AC.createActionHost({ registry: reg, navigate: () => {}, openPanel: () => false, routeRoot: () => null });
+  const el = await mountBlock(BL.makeBlockRenderers(reg, host).frontend_action({ actionId: "ext.w.wipe", input: {} }));
+  await new Promise((x) => setTimeout(x, 10));
+  assert.equal(ran, 0);
+  await act(() => { [...el.querySelectorAll("button")].find((b) => b.textContent === "Run").click(); });
+  await new Promise((x) => setTimeout(x, 10));
+  assert.equal(ran, 1);
+});
+
+test("isolation: providers are keyed by their owner, cannot be read through ctx, failures and big output are contained", () => {
+  const reg = HOST.newRegistry();
+  const a = mount("ext.a", { reg, declared: { contextProviders: [{ id: "p" }], tools: [{ name: "t" }] } });
+  const b = mount("ext.b", { reg, declared: { contextProviders: [{ id: "p" }, { id: "boom" }, { id: "big" }], tools: [{ name: "t" }] } });
+  a.h.ctx.agent.registerContextProvider({ id: "p", description: "d", provide: () => ({ mine: "A-private" }) });
+  b.h.ctx.agent.registerContextProvider({ id: "p", description: "d", provide: () => ({ mine: "B-private" }) });
+  b.h.ctx.agent.registerContextProvider({ id: "boom", description: "d", provide() { throw new Error("x"); } });
+  b.h.ctx.agent.registerContextProvider({ id: "big", description: "d", provide: () => "y".repeat(5000) });
+  const ctx = CX.buildContext({ path: "/", query: "", registry: reg, actions: [], components: [] });
+  assert.deepEqual(ctx.extensions["ext.a:p"], { mine: "A-private" });
+  assert.deepEqual(ctx.extensions["ext.b:p"], { mine: "B-private" });
+  assert.equal(ctx.extensions["ext.b:boom"], "(provider failed)");
+  assert.ok(JSON.stringify(ctx).length <= CX.MAX_CONTEXT_CHARS + 600 || ctx.note);
+  // tool names are namespaced by extension: the same name does not collide and cannot replace the other's
+  a.h.ctx.agent.registerTool({ name: "t", description: "A", inputSchema: {}, handler: () => "a" });
+  b.h.ctx.agent.registerTool({ name: "t", description: "B", inputSchema: {}, handler: () => "b" });
+  assert.deepEqual([...reg.actions.keys()].sort(), ["ext.a.t", "ext.b.t"]);
+  // nothing on ctx returns registry data
+  for (const k of Object.keys(a.h.ctx.agent)) assert.ok(!/^(get|list|read|contexts|providers)/i.test(k), "no read API: " + k);
+  assert.ok(!("registry" in a.h.ctx));
+  // disposing one extension leaves the other's registrations
+  a.h.dispose();
+  assert.ok(reg.providers.has("ext.b.p") && !reg.providers.has("ext.a.p"));
+});
+
+test("slash commands: core first, extension commands run with args, unknown ones go to the model, ambiguous are explained, failures are contained", async () => {
+  const reg = HOST.newRegistry();
+  const a = mount("ext.a", { reg, declared: { slashCommands: [{ name: "count" }, { name: "boom" }, { name: "new" }] } });
+  const b = mount("ext.b", { reg, declared: { slashCommands: [{ name: "count" }] } });
+  const asked = [], notes = []; let resets = 0, maxes = 0;
+  const host = { registry: reg, reset: () => resets++, toggleMaximize: () => maxes++, ask: (p) => asked.push(p), notify: (m) => notes.push(m) };
+  a.h.ctx.agent.registerSlashCommand({ name: "count", description: "A count", run: (args, { ask }) => { ask("explain: " + args); return "A:" + args; } });
+  a.h.ctx.agent.registerSlashCommand({ name: "boom", description: "d", run() { throw new Error("kaput"); } });
+  a.h.ctx.agent.registerSlashCommand({ name: "new", description: "must not shadow core", run: () => "bad" });
+  assert.equal(await SL.runSlash(host, "hello there"), false, "plain text is not a command");
+  assert.equal(await SL.runSlash(host, "/new"), true); assert.equal(resets, 1, "core wins over an extension with the same name");
+  assert.equal(await SL.runSlash(host, "/max"), true); assert.equal(maxes, 1);
+  assert.equal(await SL.runSlash(host, "/boom"), true); assert.match(notes.at(-1), /failed: kaput/);
+  b.h.ctx.agent.registerSlashCommand({ name: "count", description: "B count", run: (args) => "B:" + args });
+  await SL.runSlash(host, "/count 1 2"); assert.match(notes.at(-1), /ambiguous/);
+  await SL.runSlash(host, "/ext.a.count 1 2"); assert.equal(notes.at(-1), "A:1 2"); assert.deepEqual(asked, ["explain: 1 2"]);
+  await SL.runSlash(host, "/ext.b.count x"); assert.equal(notes.at(-1), "B:x");
+  assert.equal(await SL.runSlash(host, "/nothing"), false, "an unknown /word is an ordinary message for the model");
+  await SL.runSlash(host, "/help"); assert.match(notes.at(-1), /\/new[\s\S]*\/ext\.a\.count|\/count/);
+});

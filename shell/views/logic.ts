@@ -19,6 +19,7 @@ const PERM_TEXT: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^events:(.+)$/, (m) => `Listen to the "${m[1]}" event`],
   [/^secret:(.+)$/, (m) => `Use the stored secret "${m[1]}"`],
   [/^agent:invoke$/, () => "Ask the AI assistant to act"],
+  [/^agent:contribute$/, () => "Add tools, context, renderers, commands or views to the agent sidebar"],
   [/^mcp:(.+)$/, (m) => `Use the MCP server "${m[1]}"`],
 ];
 export function describePermission(p: string): string {

@@ -2,6 +2,12 @@
 // Everything exported here is public contract. Anything not exported is private and may change.
 
 export const SDK_API_VERSION = "0.1.0";
+/**
+ * Version of the agent extension points (ctx.agent.registerTool, registerContextProvider, registerRenderer, registerSlashCommand,
+ * registerSidePanelView). Additive: a bump of the integer means a breaking change, new optional fields do not bump it.
+ * Check `ctx.agent.apiVersion` before using them on an older host.
+ */
+export const AGENT_API_VERSION = 1;
 
 export interface Disposable {
   dispose(): void;
@@ -186,7 +192,58 @@ export interface FrontendActionDef<I = unknown, O = unknown> {
   safe?: boolean;
   run(input: I, signal: AbortSignal): O | Promise<O>;
 }
+/** A tool the agent can call, run in the user's browser by the extension. Declared in the manifest at contributes.agent.tools[].name. */
+export interface AgentToolDef<I = unknown, O = unknown> {
+  /** Unique within the extension; the agent sees "<extensionId>.<name>". */
+  name: string;
+  description: string;
+  inputSchema: JsonSchema;
+  outputSchema?: JsonSchema;
+  /** true: no side effect, runs without asking. Anything else is confirmed by the user every time. */
+  readOnly?: boolean;
+  handler(input: I, signal: AbortSignal): O | Promise<O>;
+}
+/** Adds a snapshot of what the extension knows to the context sent with each message. Declared at contributes.agent.contextProviders[].id. */
+export interface ContextProviderDef {
+  id: string;
+  description: string;
+  /** Called synchronously when a message is sent. Keep it small (output over 1 KB is cut) and free of secrets; it is untrusted data for the model. */
+  provide(): unknown;
+}
+/** Renders a block the agent emits (a chart, a trace, a frame). The model names it as component "ext:<extensionId>.<id>". Declared at contributes.agent.renderers[].id. */
+export interface RendererDef<P = unknown> {
+  id: string;
+  description: string;
+  /** Props are validated against this schema before mount() runs. */
+  propsSchema: JsonSchema;
+  mount(props: MountProps & { props: P }): Disposable | void;
+}
+/** A "/name args" command typed in the agent input. Declared at contributes.agent.slashCommands[].name. */
+export interface SlashCommandDef {
+  name: string;
+  description: string;
+  /** Receives the text after the command. Return a string to show it to the user; use ask() to send a prompt to the agent. */
+  run(args: string, helpers: { ask(prompt: string): void }): string | void | Promise<string | void>;
+}
+/** A view shown inside the agent sidebar (below the conversation). Declared at contributes.agent.views[].id. */
+export interface SidePanelViewDef {
+  id: string;
+  title: string;
+  mount: MountFn;
+}
 export interface AgentApi {
+  /** Version of the agent extension points (AGENT_API_VERSION); undefined on hosts that predate them. */
+  readonly apiVersion?: number;
+  /** Needs the permission "agent:contribute" and a matching entry in contributes.agent.tools. */
+  registerTool?<I, O>(def: AgentToolDef<I, O>): Disposable;
+  /** Needs "agent:contribute" and contributes.agent.contextProviders. */
+  registerContextProvider?(def: ContextProviderDef): Disposable;
+  /** Needs "agent:contribute" and contributes.agent.renderers. */
+  registerRenderer?<P>(def: RendererDef<P>): Disposable;
+  /** Needs "agent:contribute" and contributes.agent.slashCommands. */
+  registerSlashCommand?(def: SlashCommandDef): Disposable;
+  /** Needs "agent:contribute" and contributes.agent.views. */
+  registerSidePanelView?(def: SidePanelViewDef): Disposable;
   /** Publish a semantic snapshot of what the user is looking at. Replaces the previous value for the key. */
   publishContext(key: string, snapshot: unknown): Disposable;
   /** Same as publishContext; the snapshot is sent to the agent with the next message (kept small, treated as untrusted data). */

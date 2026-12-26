@@ -24,12 +24,14 @@ export function createController(d: ControllerDeps) {
   let state: ChatState = initialState;
   let sessionId: string | undefined;
   let ac: AbortController | undefined;
+  let lastText = "";
   const subs = new Set<() => void>();
   const dispatch = (a: Action) => { const n = reduce(state, a); if (n !== state) { state = n; subs.forEach((f) => f()); } };
 
   async function send(text: string): Promise<void> {
     text = text.trim();
     if (!text || state.status !== "idle") return;
+    lastText = text;
     dispatch({ type: "user_sent", text });
     const run = (ac = new AbortController());
     try {
@@ -55,6 +57,9 @@ export function createController(d: ControllerDeps) {
     get sessionId() { return sessionId; },
     subscribe(fn: () => void) { subs.add(fn); return () => void subs.delete(fn); },
     send,
+    /** Send the last message again (after a failure). */
+    retry(): Promise<void> { return lastText ? send(lastText) : Promise.resolve(); },
+    get canRetry() { return !!lastText && state.status === "idle"; },
     /** Stop the run. The server ends the stream with an error + done event; if it cannot be reached we stop listening. */
     async cancel(): Promise<void> {
       if (!sessionId || state.status === "idle") return;

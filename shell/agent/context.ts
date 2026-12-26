@@ -5,16 +5,26 @@ import type { HostRegistry } from "../../packages/sdk/src/host";
 import type { ActionSpec } from "./actions";
 
 export const MAX_CONTEXT_CHARS = 3600;
+export const PROVIDER_MAX = 1000;
 
 export interface ContextInput {
   path: string; query: string; datasource?: string;
-  registry: Pick<HostRegistry, "contexts">;
+  registry: Pick<HostRegistry, "contexts"> & Partial<Pick<HostRegistry, "providers">>;
   actions: ActionSpec[]; components: string[];
 }
 
 export function buildContext(i: ContextInput): Record<string, unknown> {
   const extensions: Record<string, unknown> = {};
   for (const c of i.registry.contexts.values()) extensions[c.extensionId + ":" + c.key] = c.snapshot;
+  // Context providers run now, one at a time, each isolated: a provider that throws or returns too much is skipped or cut.
+  // The result is keyed by the owning extension; no extension receives another's output (only the shell calls provide()).
+  for (const p of i.registry.providers?.values() ?? []) {
+    try {
+      const v = p.provide();
+      const j = JSON.stringify(v);
+      extensions[p.extensionId + ":" + p.id] = j === undefined ? null : j.length > PROVIDER_MAX ? { truncated: j.slice(0, PROVIDER_MAX) } : v;
+    } catch { extensions[p.extensionId + ":" + p.id] = "(provider failed)"; }
+  }
   const full = {
     route: { path: i.path, ...(i.query ? { query: i.query } : {}) },
     ...(i.datasource ? { selectedDatasource: i.datasource } : {}),

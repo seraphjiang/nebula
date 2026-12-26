@@ -1,6 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { attachSeparator, clampSize, loadLayout, saveLayout } from "./split-core.js";
+import { attachSeparator, clampSize, field, loadLayout, saveLayout } from "./split-core.js";
 import { cx } from "./primitives.js";
 
 export interface SplitState { size: number; collapsed: boolean }
@@ -27,7 +27,7 @@ export function SplitPane(p: SplitPaneProps) {
   const vertical = (p.orientation ?? "vertical") === "vertical";
   const min = p.min ?? 120, max = p.max ?? 960, def = p.defaultSize ?? 320;
   const persist = p.persist !== false;
-  const [st, setSt] = useState<SplitState>(() => { const s = persist ? loadLayout<Partial<SplitState>>("split." + p.id) : null; return { size: clampSize(typeof s?.size === "number" ? s.size : def, min, max), collapsed: s?.collapsed === true }; });
+  const [st, setSt] = useState<SplitState>(() => { const s = persist ? loadLayout("split." + p.id, { size: field.int(0, 10000), collapsed: field.bool }) : {}; return { size: clampSize(s.size ?? def, min, max), collapsed: s.collapsed === true }; });
   const ref = useRef(st); ref.current = st;
   const bar = useRef<HTMLDivElement>(null);
   const uid = useId();
