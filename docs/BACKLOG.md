@@ -233,3 +233,10 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 - [ ] X16.4 Storage backends for installed packages: local versioned dir (sandbox, every version kept, rollback) and S3 backend (config), content-addressed, integrity checked on load
 - [ ] X16.5 Settings UI: upload package, add registry (local/S3), see versions and source of each extension; CLI `nebula ext install --file/--registry`; provisioning supports sources
 - [ ] X16.6 Tests: malicious packages (path traversal, huge, bad manifest, wrong signature), S3 via a local fake (and the dev stack if MinIO is added), version/rollback e2e
+
+## X17 Core extensions distributed separately (user request 2026-12-26)
+- [ ] X17.1 Build: `npm run dist:extensions` produces signed, versioned packages and a registry index for every in-repo extension; the Go binary and Docker image embed only the shell and platform, not extension bundles (size report shows the binary shrink)
+- [ ] X17.2 Bootstrap: config `extensions.bootstrap` (list of required extension ids/ranges, source registry); after the server is listening it installs missing ones and keeps them updated (background, retry, backoff, dependency order, per-tenant policy default), `/healthz` and `/v1/boot` expose `extensions.pending`, the shell shows a clear "installing required extensions" state
+- [ ] X17.3 Update channel: periodic check, staged update with approval policy (auto for platform-trusted channel, manual otherwise), rollback on failed activation, pinned versions for operators
+- [ ] X17.4 Offline/air-gapped path: bootstrap from a local directory or bundle file; Docker image variant that ships the packages as a separate layer/volume
+- [ ] X17.5 Release pipeline: CI publishes the extension packages and index (GitHub release or Pages/S3), signatures verified by the server's trust roots; tests for tampering and downgrade
