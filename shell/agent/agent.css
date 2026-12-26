@@ -12,3 +12,8 @@
 .nb-link{background:none;border:0;padding:0;font:inherit;color:var(--nb-link);cursor:pointer;text-decoration:underline}
 .nb-diff div{white-space:pre-wrap;padding:0 4px;border-radius:2px}
 @media(max-width:700px){.nb-agent-dock{width:100vw}}
+.nb-agent-bar{position:absolute;top:0;bottom:0;left:calc(var(--nb-splitter-w,6px)/-2);width:var(--nb-splitter-w,6px);cursor:col-resize;touch-action:none;z-index:1;background:linear-gradient(transparent,transparent) center/2px 100% no-repeat}
+.nb-agent-bar:hover,.nb-agent-bar[data-dragging="true"],.nb-agent-bar:focus-visible{background:linear-gradient(var(--nb-ring),var(--nb-ring)) center/2px 100% no-repeat}
+.nb-agent-bar:focus-visible{outline:2px solid var(--nb-ring);outline-offset:-2px}
+@media(min-width:861px){.nb-agent-dock[data-maximized="true"]{left:var(--nb-nav-cur,0px);width:auto;max-width:none;box-shadow:none}}
+@media(max-width:700px){.nb-agent-bar{display:none}}

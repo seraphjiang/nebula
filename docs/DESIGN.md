@@ -49,7 +49,7 @@ Defined in the `@tokens-start` / `@tokens-end` block of `packages/ui/src/styles.
 | Typography | `--nb-font` (system stack, no web font), `--nb-mono`, `--nb-text-xs/sm/md/lg/xl/2xl` (12, 13, 14, 16, 20, 26 px), `--nb-leading`, `--nb-leading-tight`. Numbers in tables and stat cards use `font-variant-numeric: tabular-nums` (class `nb-num` for your own) |
 | Motion | `--nb-ease`, `--nb-dur-1` 120 ms, `--nb-dur-2` 200 ms. Under `prefers-reduced-motion: reduce` the durations become 0 and animations are switched off |
 | Density | `--nb-control-h`, `--nb-control-h-sm/-lg`, `--nb-row-pad`. Put `data-density="compact"` or `"comfortable"` on any ancestor (or `<Root density="compact">`); default is in between |
-| Layout | `--nb-topbar-h`, `--nb-sidebar-w` |
+| Layout | `--nb-topbar-h`, `--nb-sidebar-w`, `--nb-rail-w` (collapsed navigation), `--nb-splitter-w` (hit area of a split bar) |
 
 Focus: every interactive element shows a 2px `--nb-ring` outline with 2px offset on keyboard focus (`:focus-visible`), and text fields add a soft halo.
 

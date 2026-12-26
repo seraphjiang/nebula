@@ -160,9 +160,9 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 
 ## M8 Data experience: datasources, query languages, Explorer/Trace/Metric (user request 2026-12-26)
 - [x] M8.1 Local dev data stack (docker, loopback only, containers named `nebula-dev-*`): OpenSearch, Prometheus, ClickHouse (+ OTel-style demo data generator for logs, traces, metrics), one-command up/down/seed, no secrets in git, docs/DEVDATA.md
-- [ ] M8.2 Credential encryption at rest: master key (KEK) from config/file/env, per-secret data keys (envelope), key id + rotation + re-encrypt command, tests, docs; no plaintext in DB, logs, API
-- [ ] M8.3 Core datasource-type interface: a datasource type is an extension (manifest contributes `datasourceType` with config schema, credential schema, test-connection, query languages); core routes queries to the type; connectors behave as built-in reference types
-- [ ] M8.4 Query-language layer in core: language registry (PPL, PromQL, SQL), parse/validate/autocomplete hooks, result frames contract (table, timeseries, trace), PPL against OpenSearch, PromQL against Prometheus, SQL against ClickHouse
+- [x] M8.2 Credential encryption at rest: master key (KEK) from config/file/env, per-secret data keys (envelope), key id + rotation + re-encrypt command, tests, docs; no plaintext in DB, logs, API
+- [~] M8.3 Core datasource-type interface: a datasource type is an extension (manifest contributes `datasourceType` with config schema, credential schema, test-connection, query languages); core routes queries to the type; connectors behave as built-in reference types
+- [x] M8.4 Query-language layer in core: language registry (PPL, PromQL, SQL), parse/validate/autocomplete hooks, result frames contract (table, timeseries, trace), PPL against OpenSearch, PromQL against Prometheus, SQL against ClickHouse
 - [ ] M8.5 Datasource management UI: add/test/edit/delete datasources per type with credential form, multiple datasources per type, default selection
 - [ ] M8.6 Explorer extension (logs/search with PPL and SQL, field sidebar, histogram, table)
 - [ ] M8.7 Metrics extension (PromQL editor, instant/range, charts, multiple series, step/range controls)
@@ -208,3 +208,4 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 
 ## X13 Review follow-ups (from the reviewer, triaged 2026-12-26)
 - [ ] X13.1 R2-03 command ids lowercase-only, R2-04 document `X-Nebula-Source` as a client label (docs/AUTOMATION.md); do with G6
+- [ ] X13.2 R5-01 declarative `forbidden` words are a hint, not a read-only control: document in docs/INTERFACES.md and ensure read-only is enforced by the connector/credentials

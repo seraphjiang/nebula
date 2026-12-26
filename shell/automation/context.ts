@@ -18,7 +18,8 @@ export interface PageContext {
   user: { id: string; roles: string[]; scopes: string[] };
   tenant: string;
   theme: { name: string; mode: string };
-  agentPanel: { open: boolean };
+  layout: { nav: string; navWidth: number };
+  agentPanel: { open: boolean; maximized: boolean; width: number };
   selected: { datasource: string | null };
   navigation: { title: string; route: string; current: boolean }[];
   visible: Visible;
@@ -106,7 +107,9 @@ export interface ContextDeps {
   user: { id: string; roles: string[]; scopes?: string[] };
   tenant: string;
   theme(): { name: string; mode: string };
+  layout(): { nav: string; navWidth: number };
   agentOpen(): boolean;
+  agentPanel(): { maximized: boolean; width: number };
   datasource(): string | null;
   nav(): { title: string; route: string }[];
   commands(): CommandInfo[];
@@ -128,7 +131,8 @@ export function createContext(d: ContextDeps) {
       user: { id: d.user.id, roles: d.user.roles, scopes: d.user.scopes ?? [] },
       tenant: d.tenant,
       theme: d.theme(),
-      agentPanel: { open: d.agentOpen() },
+      layout: d.layout(),
+      agentPanel: { open: d.agentOpen(), ...d.agentPanel() },
       selected: { datasource: d.datasource() },
       navigation: d.nav().map((n) => ({ ...n, current: n.route === "/" ? path === "/" : path === n.route || path.startsWith(n.route + "/") })),
       visible: v,
