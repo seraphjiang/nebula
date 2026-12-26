@@ -214,9 +214,15 @@ func TestProcessLauncherStartsAndStopsTheRealServer(t *testing.T) {
 	if err := s.waitHealthy(context.Background(), port, c); err != nil {
 		t.Fatalf("never healthy: %v\nlogs: %v", err, lines)
 	}
-	resp, err := http.Get("http://127.0.0.1:" + strconv.Itoa(port) + "/v1/extensions")
+	// No keep-alive and a closed body: a lingering idle connection would make the
+	// server's graceful shutdown wait and push Stop past its SIGTERM timeout.
+	hc := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: 5 * time.Second}
+	resp, err := hc.Get("http://127.0.0.1:" + strconv.Itoa(port) + "/v1/extensions")
 	if err != nil || resp.StatusCode != http.StatusUnauthorized {
 		t.Errorf("unauthenticated request: %v %v", resp, err)
+	}
+	if resp != nil {
+		resp.Body.Close()
 	}
 	start := time.Now()
 	_ = c.Stop()
@@ -228,7 +234,8 @@ func TestProcessLauncherStartsAndStopsTheRealServer(t *testing.T) {
 	default:
 		t.Error("process still running after Stop")
 	}
-	if _, err := http.Get("http://127.0.0.1:" + strconv.Itoa(port) + "/healthz"); err == nil {
+	if r, err := hc.Get("http://127.0.0.1:" + strconv.Itoa(port) + "/healthz"); err == nil {
+		r.Body.Close()
 		t.Error("port still answering after Stop")
 	}
 	if !strings.Contains(strings.Join(lines, "\n"), "dev mode") {
