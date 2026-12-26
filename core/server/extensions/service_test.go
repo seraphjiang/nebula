@@ -337,3 +337,20 @@ func TestEnabledIsPerTenantAndFollowsPolicyAndPrefs(t *testing.T) {
 		t.Fatal("no principal must fail")
 	}
 }
+
+func TestOnUninstallHookRunsOnlyAfterASuccessfulUninstall(t *testing.T) {
+	s := newSvc(t)
+	var got []string
+	s.OnUninstall(func(_ context.Context, tenantID, id string) { got = append(got, tenantID+"/"+id) })
+	_, _ = s.Install(admin(), InstallRequest{ID: "t.plain"}, false)
+	_ = s.Uninstall(user1(), "t.plain") // refused: not an admin
+	if len(got) != 0 {
+		t.Fatalf("hook ran for a refused uninstall: %v", got)
+	}
+	if err := s.Uninstall(admin(), "t.plain"); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0] != "A/t.plain" {
+		t.Errorf("hook calls: %v", got)
+	}
+}
