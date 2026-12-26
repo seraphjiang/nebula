@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -37,7 +38,7 @@ type fake struct {
 	lastReq  connector.Request
 	lastInst connector.Instance
 	rows     int
-	hang     bool
+	hang     atomic.Bool
 	err      error
 	panics   bool
 }
@@ -69,7 +70,7 @@ func (f *fake) Query(ctx context.Context, in connector.Instance, req connector.R
 	if f.panics {
 		panic("boom " + in.Secrets["password"])
 	}
-	if f.hang {
+	if f.hang.Load() {
 		time.Sleep(3 * time.Second) // ignores ctx on purpose
 	}
 	if f.err != nil {
@@ -478,7 +479,7 @@ func TestQueryValidationRowCapTimeoutAndAudit(t *testing.T) {
 		t.Fatalf("time range not passed: %+v", e.fake.lastReq)
 	}
 	// Timeout, even though the connector ignores its context.
-	e.fake.hang = true
+	e.fake.hang.Store(true)
 	start := time.Now()
 	r = e.do("POST", path, "user-a", map[string]any{"query": map[string]any{"q": "x"}})
 	e.want(r, 504, "query_timeout")
@@ -488,7 +489,7 @@ func TestQueryValidationRowCapTimeoutAndAudit(t *testing.T) {
 	if ev := e.aud.last(); ev.Outcome != "error" {
 		t.Fatalf("timeout not audited: %+v", ev)
 	}
-	e.fake.hang = false
+	e.fake.hang.Store(false)
 }
 
 func TestAuditOnCreateDelete(t *testing.T) {
