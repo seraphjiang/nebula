@@ -133,7 +133,7 @@ func scratchRepo(t *testing.T) string {
 		"go.mod": "module x", "go.sum": "", "cmd/nebula/main.go": "package main", "core/server/a.go": "package a",
 		"api/openapi.yaml": "openapi: 3.1.0", "schema/s.json": "{}", "packages/sdk/src/index.ts": "export {}",
 		"packages/ui/src/a.tsx": "export {}", "core/web/shell/main.ts": "export {}",
-		"extensions/hello-ext/web/index.js": "export default {}", "extensions/hello-ext/server/main.go": "package main",
+		"extensions/hello-ext/web/src/index.ts": "export default {}", "extensions/hello-ext/server/main.go": "package main",
 		"extensions/hello-ext/nebula.json": `{"id":"nebula.hello","version":"0.1.0","engines":{"nebula":"^0.1.0"}}`,
 		"docs/x.md":                        "# docs", "tests/contract/check.mjs": "//", "core/dev/x.go": "package dev",
 	} {
@@ -352,7 +352,7 @@ func TestServerThatExitsImmediatelyIsReported(t *testing.T) {
 func TestExtensionWebChangeHotSwapsOnlyThatExtension(t *testing.T) {
 	r := newRig(t)
 	r.ex.take()
-	r.change("extensions/hello-ext/web/index.js", "export default { v: 2 }")
+	r.change("extensions/hello-ext/web/src/index.ts", "export default { v: 2 }")
 	ran := r.ex.take()
 	slices.Sort(ran)
 	if !slices.Equal(ran, []string{"ext:hello-ext:types", "ext:hello-ext:web"}) {
@@ -411,7 +411,7 @@ func TestUnknownFileIsReportedAndNothingBreaks(t *testing.T) {
 func TestSkippedTargetsFireNoReactions(t *testing.T) {
 	r := newRig(t)
 	r.ex.skip["ext:hello-ext:web"] = true
-	r.change("extensions/hello-ext/web/index.js", "export default { v: 3 }")
+	r.change("extensions/hello-ext/web/src/index.ts", "export default { v: 3 }")
 	if len(r.events("hot-swap")) != 0 {
 		t.Error("hot-swap announced for a build that never happened")
 	}

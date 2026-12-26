@@ -1,0 +1,5 @@
+{
+  "extends": "../tsconfig.ext.json",
+  "include": ["."],
+  "compilerOptions": { "baseUrl": "..", "paths": { "@nebula/sdk": ["packages/sdk/src/index.ts"] }, "allowJs": false }
+}

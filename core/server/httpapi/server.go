@@ -116,7 +116,11 @@ func New(cfg Config, sp *spec.Spec, ext *extensions.Service, cat *manifest.Catal
 	s.mux.HandleFunc("GET /llms.txt", s.serveLLMs)
 	s.mux.HandleFunc("GET /ext/{id}/{version}/{path...}", s.serveExtAsset)
 	s.mux.HandleFunc("GET /{$}", s.serveShell)
+	s.mux.HandleFunc("GET /_shell/{path...}", s.serveShellAsset)
 	s.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if s.shellFallback(w, r) {
+			return
+		}
 		s.writeErr(w, r, apierr.NotFound("no such route: "+r.Method+" "+r.URL.Path, "See "+s.cfg.BasePath+"/openapi.json for the API."))
 	})
 	return s, nil
@@ -543,17 +547,6 @@ func (s *Server) serveLLMs(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	_, _ = w.Write([]byte(b.String()))
-}
-
-func (s *Server) serveShell(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	fmt.Fprintf(w, `<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
-<title>Nebula</title>
-<style>body{font:16px/1.5 system-ui,sans-serif;max-width:40rem;margin:4rem auto;padding:0 1rem;color:#222}code{background:#eee;padding:.1em .3em;border-radius:3px}@media(prefers-color-scheme:dark){body{background:#111;color:#ddd}code{background:#333}}</style>
-<h1>Nebula</h1>
-<p>The API is running (version %s). The web shell is not built yet (milestone M2).</p>
-<ul><li><a href="%s/openapi.json">openapi.json</a></li><li><a href="%s/llms.txt">llms.txt</a></li><li><code>POST %s/mcp</code> (MCP)</li><li><code>GET %s/healthz</code></li></ul>`,
-		s.cfg.Version, s.cfg.BasePath, s.cfg.BasePath, s.cfg.BasePath, s.cfg.BasePath)
 }
 
 // serveExtAsset serves only the web/ subtree of a catalog extension. Server code and manifests are never served.
