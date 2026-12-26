@@ -3,7 +3,7 @@
 import type { ExtensionContext, Frame } from "@nebula/sdk";
 import {
   DEFAULT_RANGE, densify, intervalMs, traceLink, DEFAULT_TIME_FIELD, LANGS, SAVED_PREFIX, addFilter, bucketRows, bucketsFromStats, errMessage, fromParams, histogramQuery, intervalFor, newId, resolve, timeFieldOf, toParams,
-  type Bucket, type Range, type Saved,
+  canModify, type Bucket, type Range, type Saved, type SavedItem,
 } from "./logic";
 
 export interface Ds { id: string; name: string; type: string; default?: boolean; queryLanguages?: string[] }
@@ -17,7 +17,7 @@ export interface State {
   datasources: Ds[]; languages: { id: string; label: string; datasourceTypes: string[] }[];
   dsId: string; lang: string; text: string; range: Range; timeField: string; maxRows: number;
   status: "idle" | "running" | "ok" | "error"; error: string; errorHint: string; out: Outcome | null; hist: Hist | null; histNote: string;
-  analysis: Analysis | null; saved: Saved[]; notice: string; expanded: number[]; savedScope: "user" | "tenant";
+  analysis: Analysis | null; saved: SavedItem[]; notice: string; expanded: number[]; savedScope: "user" | "tenant";
 }
 
 type Json = Record<string, unknown>;
@@ -149,8 +149,8 @@ export function createExplorer(ctx: ExtensionContext, opts: { analyzeDelayMs?: n
       try {
         const get = (scope: "user" | "tenant") => ctx.storage.list<Saved>(scope, SAVED_PREFIX).catch(() => []);
         const [u, t] = await Promise.all([get("user"), get("tenant")]);
-        const mark = (l: { value: Saved }[], scope: "user" | "tenant") => l.map((e) => ({ ...e.value, scope }));
-        const all = [...mark(u, "user"), ...mark(t, "tenant")] as (Saved & { scope: "user" | "tenant" })[];
+        const mark = (l: { value: Saved }[], scope: "user" | "tenant"): SavedItem[] => l.map((e) => ({ ...e.value, scope }));
+        const all = [...mark(u, "user"), ...mark(t, "tenant")];
         set({ saved: all.sort((a, b) => a.name.localeCompare(b.name)) });
       } catch (e) { set({ notice: "Could not load saved queries: " + errMessage(e) }); }
     },
@@ -158,8 +158,9 @@ export function createExplorer(ctx: ExtensionContext, opts: { analyzeDelayMs?: n
       const nm = name.trim();
       if (!nm) throw new Error("name the query first");
       if (!s.dsId || !s.text.trim()) throw new Error("nothing to save yet");
-      const prev = (s.saved as (Saved & { scope?: string })[]).find((x) => x.name === nm && (x.scope ?? "user") === scope);
-      const q: Saved = { id: prev?.id ?? newId(nm), name: nm, datasourceId: s.dsId, language: s.lang, text: s.text, range: s.range, timeField: s.timeField, updatedAt: new Date().toISOString() };
+      const prev = s.saved.find((x) => x.name === nm && x.scope === scope);
+      if (prev && !canModify(prev, ctx.user)) throw new Error(`"${nm}" is shared by ${prev.createdBy ?? "someone else"}; only its owner or an administrator can replace it`);
+      const q: Saved = { id: prev?.id ?? newId(nm), createdBy: prev?.createdBy ?? ctx.user.id, name: nm, datasourceId: s.dsId, language: s.lang, text: s.text, range: s.range, timeField: s.timeField, updatedAt: new Date().toISOString() };
       await ctx.storage.set(scope, SAVED_PREFIX + q.id, q);
       await api.loadSaved();
       set({ notice: `Saved "${nm}"${scope === "tenant" ? " for everyone in the workspace" : ""}.` });
@@ -173,9 +174,10 @@ export function createExplorer(ctx: ExtensionContext, opts: { analyzeDelayMs?: n
       api.analyzeSoon();
     },
     async deleteSaved(id: string) {
-      const q = (s.saved as (Saved & { scope?: "user" | "tenant" })[]).find((x) => x.id === id);
+      const q = s.saved.find((x) => x.id === id);
       if (!q) return;
-      await ctx.storage.delete(q.scope ?? "user", SAVED_PREFIX + id);
+      if (!canModify(q, ctx.user)) throw new Error(`"${q.name}" is shared by ${q.createdBy ?? "someone else"}; only its owner or an administrator can delete it`);
+      await ctx.storage.delete(q.scope, SAVED_PREFIX + id);
       await api.loadSaved();
       set({ notice: `Deleted "${q.name}".` });
     },
@@ -185,6 +187,8 @@ export function createExplorer(ctx: ExtensionContext, opts: { analyzeDelayMs?: n
     },
     /** Open the trace of a log line (the Trace extension, M8.8, owns the page). */
     openTrace(id: string) { ctx.ui.navigate(traceLink(id, s.dsId)); },
+    /** May the current user replace or delete this saved query? (the view hides the button when not) */
+    canModify: (q: SavedItem) => canModify(q, ctx.user),
     setSavedScope(v: "user" | "tenant") { set({ savedScope: v }); },
     setNotice(n: string) { set({ notice: n }); },
     /** What the agent and tests see: small, no raw rows beyond a few. */

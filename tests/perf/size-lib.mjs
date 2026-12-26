@@ -66,6 +66,7 @@ export function flattenReport(r) {
   if (b && !b.skipped) {
     put("browser.readyMs", b.readyMs); put("browser.fcpMs", b.fcpMs); put("browser.requestsToReady", b.requestsToReady); put("browser.transferToReady", b.transferToReady);
     put("browser.requestsTotal", b.requestsTotal); put("browser.transferTotal", b.transferTotal); put("browser.longTasks", b.longTasks); put("browser.longTaskMs", b.longTaskMs);
+    if (b.wire) { put("browser.wireIdentity", b.wire.identity); put("browser.wireGzip", b.wire.gzip); put("browser.wireBrotli", b.wire.br); }
   }
   return f;
 }
@@ -100,7 +101,7 @@ export function sparkline(xs) {
 }
 
 const fmtBytes = (n) => (n >= 10240 ? (n / 1024).toFixed(1) + " KiB" : n + " B");
-const fmtVal = (k, v) => (v === undefined ? "" : /(Bytes|bytes|\.raw|\.gzip|\.brotli|transfer)/i.test(k) ? fmtBytes(v) : /Ms$/.test(k) ? v.toFixed(1) + " ms" : String(Math.round(v * 10) / 10));
+const fmtVal = (k, v) => (v === undefined ? "" : /(Bytes|bytes|\.raw|\.gzip|\.brotli|transfer|wire)/i.test(k) ? fmtBytes(v) : /Ms$/.test(k) ? v.toFixed(1) + " ms" : String(Math.round(v * 10) / 10));
 const fmtDelta = (k, d) => (d === undefined ? "" : d === 0 ? "0" : (d > 0 ? "+" : "-") + fmtVal(k, Math.abs(d)));
 
 export const TREND_GROUPS = [
@@ -156,7 +157,9 @@ export function reportMarkdown(r) {
       const b = r.browser;
       out.push("| Metric | Value |", "|---|---:|", `| runs (median) | ${b.runs} |`, `| ready (navigation start to data-ready) | ${b.readyMs} ms |`, `| first contentful paint | ${b.fcpMs ?? "n/a"} ms |`,
         `| requests until ready | ${b.requestsToReady} |`, `| transfer until ready | ${b.transferToReady} B |`, `| requests total (network idle) | ${b.requestsTotal} |`, `| transfer total | ${b.transferTotal} B |`,
-        `| long tasks (over 50 ms) | ${b.longTasks} (${b.longTaskMs} ms) |`, "");
+        `| long tasks (over 50 ms) | ${b.longTasks} (${b.longTaskMs} ms) |`);
+      if (b.wire) out.push(`| wire bytes, no Accept-Encoding / gzip / br (same files, server negotiated) | ${b.wire.identity} / ${b.wire.gzip} / ${b.wire.br} B |`);
+      out.push("");
     }
   }
   return out.join("\n");

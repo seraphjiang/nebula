@@ -11,7 +11,7 @@ A lightweight, extension-first rebuild of OpenSearch Dashboards for agentic syst
 - **Core (Go, `core/server/*`, one binary `cmd/nebula`)**: HTTP API, auth and tenants, extension registry and store, vault, datasources and connectors, query languages, agent gateway, config and flags, WASM host for server-side extension code. Pure Go, no cgo, SQLite per module.
 - **Spec-driven API**: `api/openapi.yaml` (OpenAPI 3.1, `/v1`) is the single source of truth. REST routes, scopes (`x-nebula-scope`), MCP tools (`x-nebula-mcp`, served at `/mcp`) and request validation derive from it (`core/server/spec`, `core/server/httpapi`). Contract: `docs/INTERFACES.md`.
 - **Modules, not edits to the server**: a feature area plugs in with `httpapi.Module` (`core/server/httpapi/module.go`: handlers by operationId, extra routes, authenticators), registered from an `init()` in its own `cmd/nebula/wire_<area>.go` (`cmd/nebula/modules.go`). Each module gets its own SQLite file via `store.OpenModuleDB`.
-- **Shell (`shell/`, TypeScript)**: the small browser host. It boots from `/v1/boot`, builds the chrome (nav, top bar, theme, command palette, agent panel), loads extensions and exposes `window.nebula` (commands and page context, `docs/AUTOMATION.md`). Embedded into the binary through `core/server/shellassets`; `core/web/shell` holds served shell parts.
+- **Shell (`shell/`, TypeScript)**: the small browser host. It boots from `/v1/boot`, builds the chrome (nav, top bar, theme, command palette, agent panel), loads extensions and exposes `window.nebula` (commands and page context, `docs/AUTOMATION.md`). Embedded into the binary through `core/server/shellassets` and served (brotli/gzip negotiation, ETag, cache headers) by `core/server/httpapi/assets.go`; `core/web/shell` holds served shell parts.
 - **Extensions (`extensions/<name>/`)**: a manifest `nebula.json` (schema: `schema/extension.manifest.schema.json`), a web bundle rendered into a closed Shadow DOM root, optionally a WASM server part (`server/`, host in `core/server/wasmhost`). They use only `@nebula/sdk` for data, storage and the agent. Install flow: signed pack, admin approval of permissions, revocation (`core/server/extstore`, `core/server/sign`).
 - **SDK and UI kit (`packages/sdk`, `packages/ui`)**: `@nebula/sdk` (types plus host implementation; zero runtime deps) and `@nebula/ui` (components and design tokens). Core supplies both to extensions through an import map, so extensions do not bundle the SDK.
 - **Seams that make extensions powerful**: datasource types (`connector.Descriptor`, `core/server/connector`; extensions add types via `contributes.datasourceTypes`), query languages (`core/server/query`; `contributes.queryLanguages`), frames (`connector.Frame`, shapes table/timeseries/trace), agent extension points (tools, context providers, renderers, slash commands, side panels), UI commands (`registerCommand`, `agent.registerAction`). Details: `docs/INTERFACES.md` section 2a, `docs/AGENT-EXPERIENCE.md`.
@@ -32,7 +32,7 @@ A lightweight, extension-first rebuild of OpenSearch Dashboards for agentic syst
 | `api/openapi.yaml` | The API contract (areas marked `# >>> paths:<area>`, `# >>> schemas:<area>`) |
 | `schema/` | Extension manifest JSON Schema |
 | `shell/` | Browser shell: `app.ts`, `boot.js` (freezes built-ins), `agent/`, `automation/`, `theme/`, `views/` |
-| `packages/sdk`, `packages/ui` | `@nebula/sdk`, `@nebula/ui` |
+| `packages/sdk`, `packages/ui` | `@nebula/sdk`, `@nebula/ui` (kit; `@nebula/ui/charts` is a separate lazy entry with TimeSeries, BarChart, StatPanel, FrameTable, Heatmap, FrameViz, `docs/CHARTS.md`) |
 | `extensions/` | `hello-ext` (sample plus WASM), `explore`, `dashboards`, `search`, `agent-sample`, `explorer` (log search), `_shared` (shared viz code) |
 | `scripts/` | `build.mjs` (shell and extension builds), `ci/` (report tooling), `devdata.sh`, `record-size.sh` |
 | `tests/` | `contract`, `unit`, `ext`, `views`, `e2e` (node:test with the real binary), `ui` (Playwright specs), `harness` (Playwright fixtures), `perf` |
@@ -133,7 +133,7 @@ Playwright UI tests start their own `nebula` on an ephemeral loopback port with 
 | Public contracts | `docs/INTERFACES.md`, `api/openapi.yaml`, `schema/extension.manifest.schema.json` |
 | Config and flags | `docs/CONFIG.md` (generated), `docs/FLAGS.md` |
 | Tests, CI, perf | `docs/TESTING.md`, `docs/DEV-AND-TEST.md`, `docs/CI.md`, `docs/PERF.md` |
-| UI and automation | `docs/DESIGN.md`, `docs/THEMING.md`, `docs/AUTOMATION.md`, `docs/AGENT-EXPERIENCE.md`, `docs/EXPLORER.md` |
+| UI and automation | `docs/DESIGN.md`, `docs/THEMING.md`, `docs/CHARTS.md`, `docs/AUTOMATION.md`, `docs/AGENT-EXPERIENCE.md`, `docs/EXPLORER.md` |
 | Security | `docs/ISOLATION.md`, `docs/CREDENTIALS.md` |
 | Provisioning after deploy | `docs/PROVISIONING.md`, `deploy/provision.example.yaml` |
 | Hosting and data stack | `docs/HOSTING.md`, `docs/AWS.md`, `docs/DEVDATA.md` |
