@@ -127,3 +127,7 @@ Interpretation: OpenSearch Dashboards is the feature reference (not its legacy o
 > build a migraton tool that could migrate from splunk , or client house , promtheus and opensearch based on open telemetry schema. also support migate visualizaton, and query.
 
 Interpretation: a migration tool (CLI and API, later an extension UI) that moves data from Splunk, ClickHouse, Prometheus and OpenSearch, normalised to the OpenTelemetry schema (logs, traces, metrics; semantic-convention field names); and migrates visualizations/dashboards and saved queries (SPL, PromQL, Lucene/DSL/PPL, ClickHouse SQL) into Nebula's formats and query languages, with a report of what could and could not be converted.
+
+> these migration adn each type also are  extension
+
+Interpretation (2026-12-26): the migration tool itself is an extension, and each migration source/target type (Splunk, ClickHouse, Prometheus, OpenSearch, and any later one) and each query/dashboard translator is its own extension too. The core defines only the interfaces (migration source, sink, translator, dashboard importer) and the engine seam, like datasource types and query languages.
