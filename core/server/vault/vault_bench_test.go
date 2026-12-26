@@ -56,3 +56,25 @@ func benchGet(b *testing.B, ttl time.Duration) {
 
 func BenchmarkGetCached(b *testing.B)   { benchGet(b, time.Minute) }
 func BenchmarkGetUncached(b *testing.B) { benchGet(b, 0) }
+
+// BenchmarkPut is one credential write: a fresh data key wrapped by the provider, the document sealed and stored.
+func BenchmarkPut(b *testing.B) {
+	p, err := OpenLocalProvider(filepath.Join(b.TempDir(), "k"))
+	if err != nil {
+		b.Fatal(err)
+	}
+	v, err := Open(b.TempDir(), p)
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer v.Close()
+	ctx := tenant.WithPrincipal(context.Background(), tenant.Principal{TenantID: "t", UserID: "u"})
+	doc := map[string]string{"token": "synthetic-secret-value-0123456789"}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if err := v.Put(ctx, "ds/1", doc); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

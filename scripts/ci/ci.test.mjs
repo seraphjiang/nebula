@@ -140,3 +140,14 @@ test("the datastack job runs the connector integration tests against service con
     assert.ok(job.includes(need), `datastack job must include ${need}`);
   assert.ok(!/password:\s*\S*[A-Za-z0-9]{8,}\s*$/im.test(job.replace(/\$\{\{[^}]*\}\}/g, "")), "no literal password in the job");
 });
+
+test("site: size page is built from the git-kept history plus the measured build, and escapes subjects", () => {
+  const line = (sha, subject, gz) => JSON.stringify({ v: 1, sha, subject, ts: "2026-01-01T00:00:00Z", metrics: { "home.gzip": gz, "ext.explore.gzip": 5000 } });
+  const sizeHistory = [line("aaa1111", "first", 28000), line("bbb2222", "<img src=x onerror=alert(1)>", 28500)].join("\n") + "\n";
+  const s = buildSite({ prev: {}, commit: "ccc3333444", maxHistory: 50, sizeHistory, sizeReport: { sha: "ccc3333", metrics: { "home.gzip": 29000, "ext.explore.gzip": 5000 } } });
+  assert.equal(s["data/size-history.json"].length, 3, "the published build is appended after the recorded runs");
+  assert.match(s["size.html"], /home\.gzip/);
+  assert.match(s["size.html"], /<polyline/);
+  assert.ok(!s["size.html"].includes("<img src=x"), "subjects must be escaped");
+  assert.equal(buildSite({ prev: {}, maxHistory: 5 })["size.html"], undefined, "no size data, no page");
+});

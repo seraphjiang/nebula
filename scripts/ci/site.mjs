@@ -3,11 +3,13 @@
 // filled with the files of the currently published site, missing files are fine).
 //
 //   node scripts/ci/site.mjs --out site [--ci ci-results.json] [--perf perf-results.json] [--perf-compare compare.json]
+//        [--size-history docs/perf/size-history.jsonl] [--size-report size-report.json]
 //        [--prev prev-data] [--repo owner/name] [--commit SHA] [--branch main] [--run-url URL] [--max-history 50]
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { badgeSvg, covColor, htmlEsc, pushHistory } from "./lib.mjs";
 import { flatten } from "../../tests/perf/lib.mjs";
+import { parseHistory, TREND_GROUPS } from "../../tests/perf/size-lib.mjs";
 
 const argv = process.argv.slice(2);
 const val = (n, d) => { const i = argv.indexOf("--" + n); return i >= 0 ? argv[i + 1] : d; };
@@ -42,6 +44,8 @@ export function buildSite(o) {
 
   files["index.html"] = page("Nebula CI results", "ci", ciPage(ciLatest, ciHist, o));
   files["perf.html"] = page("Nebula performance", "perf", perfPage(perfLatest, perfCmp, perfHist, o));
+  const sizeHist = sizeEntries(o);
+  if (sizeHist.length) { files["data/size-history.json"] = sizeHist; files["size.html"] = page("Nebula bundle and homepage size", "size", sizePage(sizeHist, o)); }
   files[".nojekyll"] = "";
   return files;
 }
@@ -93,6 +97,32 @@ ${viol}
 <p class="meta">Units: nsPerOp nanoseconds, *Ms milliseconds, rps requests per second, *Bytes bytes, rssPeakKB kilobytes.</p>`;
 }
 
+/** The git-kept size history plus, when this run measured one, a final entry for the published commit (not written back to git). */
+function sizeEntries(o) {
+  const hist = o.sizeHistory ? parseHistory(o.sizeHistory) : [];
+  const m = o.sizeReport?.metrics;
+  if (m) {
+    const sha = (o.commit ?? o.sizeReport.sha ?? "").slice(0, 7);
+    if (hist.at(-1)?.sha !== sha || JSON.stringify(hist.at(-1)?.metrics) !== JSON.stringify(m)) hist.push({ v: 1, sha, subject: "published build", ts: new Date().toISOString(), metrics: m });
+  }
+  return hist;
+}
+
+const sizeFmt = (k, v) => (typeof v !== "number" ? "" : /\.(raw|gzip|brotli|bytes)$|transfer/i.test(k) ? (v >= 10240 ? (v / 1024).toFixed(1) + " KiB" : v + " B") : /Ms$/.test(k) ? v.toFixed(1) + " ms" : String(Math.round(v * 10) / 10));
+function sizePage(hist, o) {
+  const last = hist.at(-1), prev = hist.at(-2), ten = hist.length > 10 ? hist.at(-11) : hist[0];
+  const keys = [...new Set(hist.flatMap((e) => Object.keys(e.metrics)))];
+  const delta = (k, ref) => (ref && typeof ref.metrics[k] === "number" && typeof last.metrics[k] === "number" ? last.metrics[k] - ref.metrics[k] : null);
+  const dfmt = (k, d) => (d === null ? "" : d === 0 ? "0" : (d > 0 ? "+" : "-") + sizeFmt(k, Math.abs(d)));
+  const sections = TREND_GROUPS.map(([title, re]) => {
+    const ks = keys.filter((k) => re.test(k) && !/\.files$/.test(k) && (!/\.raw$/.test(k) || /^(home|homeLoaded|login|shell)\./.test(k)));
+    if (!ks.length) return "";
+    const rows = ks.map((k) => `<tr><td><code>${htmlEsc(k)}</code></td><td class="n">${sizeFmt(k, last.metrics[k])}</td><td class="n">${dfmt(k, delta(k, prev))}</td><td class="n">${dfmt(k, delta(k, ten))}</td><td>${sparkline(hist.slice(-30).map((e) => e.metrics[k]))}</td></tr>`).join("");
+    return `<h2>${htmlEsc(title)}</h2><table><thead><tr><th>Metric</th><th class="n">Latest</th><th class="n">vs previous</th><th class="n">vs 10 runs ago</th><th>Trend</th></tr></thead><tbody>${rows}</tbody></table>`;
+  }).join("");
+  return `<p class="meta">${hist.length} run(s). Latest ${commitLink(o, last.sha)} ${htmlEsc(last.subject ?? "")}, ${ago(last.ts)}. Gzip level 9, brotli quality 11. Browser numbers are headless Chromium on loopback with a cold cache. Raw data: <a href="data/size-history.json">size-history.json</a>.</p>${sections}`;
+}
+
 function page(title, active, body) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${htmlEsc(title)}</title>
 <style>
@@ -104,7 +134,7 @@ h1{font-size:22px;margin:16px 0 4px}h2{font-size:17px;margin:28px 0 8px}table{bo
 th,td{padding:5px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}th{color:var(--mut);font-weight:600}.n{text-align:right;font-variant-numeric:tabular-nums}
 .status{font-size:18px;font-weight:600}.good{color:var(--good)}.bad{color:var(--bad)}.badrow{background:color-mix(in srgb,var(--bad) 12%,transparent)}.meta{color:var(--mut)}
 pre{background:var(--card);padding:10px;overflow-x:auto;border-radius:6px}code{font-size:13px}.spark{vertical-align:middle;color:var(--mut)}details{margin:6px 0}
-</style></head><body><main><nav><a href="index.html"${active === "ci" ? ' class="on"' : ""}>Tests</a><a href="perf.html"${active === "perf" ? ' class="on"' : ""}>Performance</a></nav><h1>${htmlEsc(title)}</h1>${body}</main></body></html>`;
+</style></head><body><main><nav><a href="index.html"${active === "ci" ? ' class="on"' : ""}>Tests</a><a href="perf.html"${active === "perf" ? ' class="on"' : ""}>Performance</a><a href="size.html"${active === "size" ? ' class="on"' : ""}>Size</a></nav><h1>${htmlEsc(title)}</h1>${body}</main></body></html>`;
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
@@ -114,6 +144,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     ci: readJson(val("ci")), perf: readJson(val("perf")), perfCompare: readJson(val("perf-compare")),
     prev: { ciLatest: p("ci-latest.json"), ciHistory: p("ci-history.json"), perfLatest: p("perf-latest.json"), perfHistory: p("perf-history.json"), perfCompare: p("perf-compare.json") },
     repo: val("repo", process.env.GITHUB_REPOSITORY), commit: val("commit", process.env.GITHUB_SHA), branch: val("branch", process.env.GITHUB_REF_NAME),
+    sizeHistory: (() => { try { return val("size-history") ? readFileSync(val("size-history"), "utf8") : null; } catch { return null; } })(), sizeReport: readJson(val("size-report")),
     runUrl: val("run-url", ""), maxHistory: Number(val("max-history", "50")),
   });
   const out = val("out", "site");
