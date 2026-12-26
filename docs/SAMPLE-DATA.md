@@ -12,7 +12,7 @@ derived from the same requests, so the three signals tell one story. It is the s
 | Datasource type | What is written | Marker |
 |---|---|---|
 | OpenSearch | indices `otel-logs-<ns>`, `otel-traces-<ns>`, `otel-metrics-<ns>`, default namespace `nebula-sample` | index `_meta."nebula-sample"` and a `nebula_sample: true` field on every document |
-| ClickHouse | database `nebula_sample` (option `database`, created if missing) with the OTel exporter tables `otel_logs`, `otel_traces`, `otel_metrics_gauge`, `otel_metrics_sum`, `otel_metrics_histogram` | table comment `nebula-sample:nebula.sample-data`; the database carries it too when we created it |
+| ClickHouse | database `nebula_sample` (option `database`, created if missing) with the OTel exporter tables `otel_logs`, `otel_traces`, `otel_metrics_gauge`, `otel_metrics_sum`, `otel_metrics_histogram` | table comment `nebula-sample:sample-data`; the database carries it too when we created it |
 | Prometheus | remote write of the metrics, name prefix `sample_` (option `prefix`), labels `job="nebula-sample"` and `nebula_sample="true"` | the labels |
 
 The namespace, database and prefix must contain the word `sample`; anything else is refused before a request is made.
