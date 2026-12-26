@@ -230,10 +230,10 @@ const currentPath = () => {
   const p = location.pathname.startsWith(base) ? location.pathname.slice(base.length) : location.pathname;
   return p === "" ? "/" : p;
 };
-const navigate = (path: string, opts?: { replace?: boolean }) => {
+const navigate = (path: string, opts?: { replace?: boolean }): Promise<void> => {
   if (!path.startsWith("/") || path.startsWith("//")) throw new Error("navigate: path must be absolute within the app");
   (opts?.replace ? history.replaceState : history.pushState).call(history, null, "", base + path);
-  route();
+  return route(); // resolves once the page is mounted, so automation (nav.go) sees the new page when it returns
 };
 addEventListener("popstate", () => route());
 
