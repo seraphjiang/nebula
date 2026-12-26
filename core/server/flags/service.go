@@ -367,7 +367,7 @@ func (s *Service) List(ctx context.Context) ([]Info, error) {
 	if err != nil {
 		return nil, err
 	}
-	var out []Info
+	out := []Info{} // never nil: an empty list is [] in the API, not null
 	for _, k := range s.keys(tdefs) {
 		if r, ok := s.resolve(k, tdefs); ok {
 			out = append(out, Info{Key: k, Source: r.src, Definition: r.def})

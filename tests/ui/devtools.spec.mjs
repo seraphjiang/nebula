@@ -2,31 +2,21 @@
 // only sees window.nebula.page.describe()), a11y, admin only, off by config, and the redaction and secrecy promises.
 // Each test starts its own server so installing the extension and the config switch do not touch other suites.
 import { test, expect } from "../harness/fixtures.mjs";
-import { startServer, installExtension } from "../harness/server.mjs";
+import { startServer, installAndApprove, openPage } from "../../packages/testkit/src/index.mjs"; // the extension test kit (X20.2)
 import { httpLogin } from "../harness/auth.mjs";
 import { runCommand, runAgent } from "../harness/agent.mjs";
-import { axePath } from "../harness/a11y.mjs";
-import { captureRoots } from "../e2e/lib.mjs";
 
 test.use({ allowedErrors: { any: [/\b40[34]\b/] } });
 const X = (name) => `ext.nebula.devtools.${name}`;
 
 async function boot(env = {}) {
   const srv = await startServer({ env, extensions: ["devtools"] });
-  const { token } = await httpLogin(srv.url, "admin", "acme");
-  await installExtension(srv.url, token, "nebula.devtools", []);
+  await installAndApprove(srv, "nebula.devtools", { grant: [] });
   return srv;
 }
-// A signed-in page on this server. axe is preloaded before the shell freezes the built-ins; extension roots are open so locators can see inside.
+// A signed-in page on this server (kit: axe preloaded before the shell freezes the built-ins, extension roots open in test mode).
 const openTools = async (browser, srv, role = "admin", path = "/devtools") => {
-  const { storageState, token } = await httpLogin(srv.url, role, "acme");
-  const context = await browser.newContext({ baseURL: srv.url, storageState, viewport: { width: 1280, height: 800 } });
-  if (token) await context.addInitScript((t) => { try { sessionStorage.setItem("nebula.token", t); } catch { /* blocked */ } }, token);
-  await context.addInitScript({ path: axePath });
-  await captureRoots(context, { forceOpen: true });
-  const page = await context.newPage();
-  await page.goto(srv.url + path);
-  await page.waitForSelector("html[data-ready]");
+  const { page, context } = await openPage(browser, srv, { role, path });
   return { page, context };
 };
 const tab = (page, p) => page.getByTestId(`tab-${p}`).click();
