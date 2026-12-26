@@ -26,7 +26,7 @@ const initial: State = {
   status: "idle", error: "", errorHint: "", out: null, hist: null, histNote: "", analysis: null, saved: [], notice: "", expanded: [], savedScope: "user",
 };
 
-export function createExplorer(ctx: ExtensionContext, opts: { analyzeDelayMs?: number } = {}) {
+export function createExplorer(ctx: ExtensionContext, opts: { analyzeDelayMs?: number; autoRun?: boolean } = {}) {
   let s: State = { ...initial };
   const subs = new Set<() => void>();
   const set = (p: Partial<State>) => { s = { ...s, ...p }; for (const f of [...subs]) f(); };
@@ -72,7 +72,7 @@ export function createExplorer(ctx: ExtensionContext, opts: { analyzeDelayMs?: n
         if (want.timeField) set({ timeField: want.timeField });
         void api.loadSaved();
         if (want.text) { api.analyzeSoon(0); }
-        else if (s.dsId && !s.out && s.status === "idle") void api.run();
+        else if (opts.autoRun && s.dsId && !s.out && s.status === "idle") void api.run();
       } catch (e) { set({ loading: false, ready: false, setupError: errMessage(e) }); }
     },
 

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Role of a chat message.
@@ -76,10 +77,11 @@ type Provider interface {
 
 // ProviderError is a sanitized upstream failure.
 type ProviderError struct {
-	Provider  string
-	Status    int // HTTP status, 0 for transport errors
-	Message   string
-	Retryable bool
+	Provider   string
+	Status     int // HTTP status, 0 for transport errors
+	Message    string
+	Retryable  bool
+	RetryAfter time.Duration // server hint (Retry-After), 0 when absent
 }
 
 func (e *ProviderError) Error() string {

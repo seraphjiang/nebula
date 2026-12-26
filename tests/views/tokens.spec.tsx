@@ -1,0 +1,61 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { Tokens } from "../../shell/views/tokens";
+import { click, fakeApi, mountShadow, settle } from "./harness";
+
+const future = new Date(Date.now() + 3600_000).toISOString();
+const tk = (id: string, over: Record<string, unknown> = {}) => ({ id, label: id, scopes: ["read"], datasources: [], expiresAt: future, ...over });
+const SECRET = "nbl_SECRET-VALUE-0123456789abcdef";
+
+test("tokens: list, create shows the secret once in a redacted field, rotate and revoke", async () => {
+  let items = [tk("tk_a", { lastUsedAt: new Date().toISOString() }), tk("tk_old", { revoked: true })];
+  const api = fakeApi({
+    "GET /v1/tokens": () => ({ items }),
+    "POST /v1/tokens": (o) => { const b = o.body as { scopes: string[] }; items = [tk("tk_new", { scopes: b.scopes }), ...items]; return { ...tk("tk_new", { scopes: b.scopes }), token: SECRET }; },
+    "POST /v1/tokens/tk_a/rotate": () => ({ ...tk("tk_a2"), token: SECRET }),
+    "DELETE /v1/tokens/tk_a": () => { items = items.filter((t) => t.id !== "tk_a"); },
+  });
+  const m = await mountShadow(<Tokens api={api} scopes={["read", "query"]} />);
+  assert.equal(m.qa("tr[data-token]").length, 2);
+  assert.match(m.q('tr[data-token="tk_old"]').textContent!, /revoked/);
+  assert.equal(m.qa('[data-testid="rotate-tk_old"]').length, 0, "no actions on a revoked token");
+  assert.equal(m.qa('[data-testid="token-all"]').length, 0, "only admins see everyone's tokens");
+
+  await click(m.q('[data-testid="token-new"]'));
+  assert.equal(m.qa('[data-testid="scope-admin"]').length, 0, "only offers scopes the user has");
+  await click(m.q('[data-testid="scope-query"]'));
+  await click(m.q('[data-testid="dialog-confirm"]'));
+  const create = api.calls.find((c) => c.method === "POST" && c.path === "/v1/tokens")!;
+  assert.deepEqual((create.body as { scopes: string[] }).scopes, ["read", "query"]);
+  const field = m.q<HTMLInputElement>('[data-testid="token-secret"]');
+  assert.equal(field.value, SECRET);
+  assert.ok(field.closest("[data-nebula-redact]"), "secret sits in a redacted container");
+  assert.ok(!m.text().includes(SECRET), "secret is not part of the visible text");
+  await click(m.q('[data-testid="token-done"]'));
+  assert.equal(m.qa('[data-testid="token-secret"]').length, 0);
+  assert.ok(!m.host.outerHTML.includes(SECRET) && !m.text().includes(SECRET), "secret gone after closing");
+
+  await click(m.q('[data-testid="rotate-tk_a"]'));
+  await click(m.q('[data-testid="dialog-confirm"]'));
+  assert.equal(m.q<HTMLInputElement>('[data-testid="token-secret"]').value, SECRET);
+  await click(m.q('[data-testid="token-done"]'));
+
+  await click(m.q('[data-testid="revoke-tk_a"]'));
+  await click(m.q('[data-testid="dialog-confirm"]'));
+  await settle();
+  assert.ok(api.calls.some((c) => c.method === "DELETE" && c.path === "/v1/tokens/tk_a"));
+  assert.equal(m.qa('tr[data-token="tk_a"]').length, 0);
+  m.unmount();
+});
+
+test("tokens: a server refusal is shown and nothing is created", async () => {
+  const { ApiError } = await import("../../shell/views/api");
+  const api = fakeApi({ "GET /v1/tokens": { items: [] }, "POST /v1/tokens": () => { throw new ApiError(403, "scope_escalation", "you cannot grant the 'admin' scope"); } });
+  const m = await mountShadow(<Tokens api={api} scopes={["read"]} />);
+  assert.match(m.text(), /No tokens yet/);
+  await click(m.q('[data-testid="token-new"]'));
+  await click(m.q('[data-testid="dialog-confirm"]'));
+  assert.match(m.text(), /cannot grant/);
+  assert.equal(m.qa('[data-testid="token-secret"]').length, 0);
+  m.unmount();
+});

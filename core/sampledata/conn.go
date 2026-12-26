@@ -23,8 +23,8 @@ import (
 // MarkerName is the marker every sample object carries (index _meta key, table comment prefix, series label).
 const MarkerName = "nebula-sample"
 
-// ExtensionID owns the sample data.
-const ExtensionID = "nebula.sample-data"
+// ExtensionID names the owner stored in the markers. It is deliberately not an extension id: core must not name one.
+const ExtensionID = "sample-data"
 
 func regexpMatch(pattern, v string) bool {
 	if pattern == "" {

@@ -10,7 +10,7 @@ const str = (maxLength: number) => ({ type: "string", minLength: 1, maxLength })
 
 export default defineExtension({
   activate(ctx) {
-    const x = createMetrics(ctx);
+    const x = createMetrics(ctx, { autoRun: true });
     let inited: Promise<void> | undefined;
     const ensure = () => (inited ??= x.init());
 
