@@ -294,4 +294,3 @@ export interface Logger {
 
 export * from "./frames";
 export type { PointsApi, PointContribution, PointHandler, ResolvedPointDTO, DeclaredPoints } from "./points";
-export { satisfies, parseRange, parseVersion, compareStrings } from "./semver";
