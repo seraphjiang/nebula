@@ -267,3 +267,4 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 - [ ] R15-03 X16: ratio check for uploaded archives should stream-count from the first byte against the declared limit
 - [ ] R22-01/R22-02 M2b.4: provider base URL allowlist is port-aware and requires https for non-loopback hosts (with the M2b.4 owner)
 - [ ] R23-01/R23-02 M3.4: tokens of external owners die with deprovisioning; tenant-lowerable `identity.token_max_ttl` (with the M2b.4 owner)
+- [ ] X21.6 One Explore experience (user question 2026-12-26: why both `explore` and `explorer`?): `nebula.explorer` is the product; retire the early sample `nebula.explore` from the default nav and from the test site, keep it only as a clearly labelled developer example (not enabled by default) or delete it after moving its sample-extension test coverage; `/explore` redirects to `/explorer`; same check for any other duplicate (dashboards vs a future dashboard product, search)
