@@ -279,3 +279,34 @@ func TestTokensArePerTenant(t *testing.T) {
 		t.Errorf("host header moved a token across tenants: %v", me.JSON["tenant"])
 	}
 }
+
+// A scoped token works over MCP: it sees only tools its scopes allow, can list tokens (without secrets), and the
+// secret-minting operations are not exposed as tools at all.
+func TestTokenOverMCP(t *testing.T) {
+	e, _, _ := tokenEnv(t, nil)
+	admin := e.adminSession()
+	r := e.do("POST", "/v1/tokens", map[string]any{"scopes": []string{"read"}}, admin.opts()...)
+	tok := r.JSON["token"].(string)
+	m := e.do("POST", "/mcp", map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, withBearer(tok))
+	if m.Status != 200 {
+		t.Fatalf("%d %s", m.Status, m.Raw)
+	}
+	body := string(m.Raw)
+	if !strings.Contains(body, `"listTokens"`) {
+		t.Errorf("listTokens tool missing: %s", body)
+	}
+	for _, no := range []string{`"createToken"`, `"rotateToken"`} {
+		if strings.Contains(body, no) {
+			t.Errorf("%s must not be an MCP tool", no)
+		}
+	}
+	call := e.do("POST", "/mcp", map[string]any{"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": map[string]any{"name": "listTokens", "arguments": map[string]any{}}}, withBearer(tok))
+	if call.Status != 200 || strings.Contains(string(call.Raw), tok) || !strings.Contains(string(call.Raw), r.JSON["id"].(string)) {
+		t.Errorf("tools/call listTokens: %d %s", call.Status, call.Raw)
+	}
+	// a revoked token is rejected by /mcp too
+	e.do("DELETE", "/v1/tokens/"+r.JSON["id"].(string), nil, admin.opts()...)
+	if x := e.do("POST", "/mcp", map[string]any{"jsonrpc": "2.0", "id": 3, "method": "tools/list"}, withBearer(tok)); x.Status != 401 {
+		t.Errorf("revoked token on /mcp: %d", x.Status)
+	}
+}

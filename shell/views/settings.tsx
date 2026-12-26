@@ -38,8 +38,17 @@ function Workspace(p: Props) {
   );
 }
 
+/** The API tokens tab is its own lazy chunk (tokens.tsx), loaded only when the tab is opened. */
+function TokensTab(p: Props) {
+  const m = useAsync(() => import("./tokens"), []);
+  if (m.error) return <Alert>{m.error}</Alert>;
+  if (!m.data) return <Loading rows={2} />;
+  const T = m.data.Tokens;
+  return <T api={p.api} scopes={p.user.scopes ?? []} isAdmin />;
+}
+
 export function Settings(p: Props) {
-  const initial = (() => { try { const t = new URL(location.href).searchParams.get("tab"); return t && ["extensions", "datasources", "workspace", "more"].includes(t) ? t : "extensions"; } catch { return "extensions"; } })();
+  const initial = (() => { try { const t = new URL(location.href).searchParams.get("tab"); return t && ["extensions", "datasources", "workspace", "tokens", "more"].includes(t) ? t : "extensions"; } catch { return "extensions"; } })();
   return (
     <div class="nbv" data-view="settings">
       <PageHeader title="Settings" description="Administer this workspace: install and approve extensions, connect data sources. People turn on the approved extensions under My extensions." />
@@ -55,6 +64,7 @@ export function Settings(p: Props) {
           ? <EmptyState icon="puzzle" title="No extension settings pages" description="An extension adds a page here with a navigation entry whose section is Settings." />
           : <ul data-testid="settings-extension-pages">{p.entries.map((e) => <li key={e.ext + e.route}><a href={e.route} data-testid={`settings-page-${e.ext}`} data-nebula-command="nav.go"
               onClick={(ev) => { ev.preventDefault(); getCommands().ui("nav.go", { path: e.route }).catch(() => {}); }}>{e.title}</a> <span class="nbv-muted">{e.ext}</span></li>)}</ul> },
+        { id: "tokens", label: "API tokens", content: <TokensTab {...p} /> },
       ]} />
     </div>
   );
