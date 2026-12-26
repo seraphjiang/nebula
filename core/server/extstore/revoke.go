@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"nebula.dev/nebula/core/server/audit"
+	"nebula.dev/nebula/core/server/extsrc"
 	"nebula.dev/nebula/core/server/store"
 )
 
@@ -62,8 +63,12 @@ func (s *Service) Refresh(ctx context.Context) (RefreshResult, error) {
 		before[k] = true
 	}
 	s.mu.RUnlock()
-	for _, r := range s.cfg.Registries {
-		idx, err := r.Index(ctx)
+	for _, r := range s.mgr.Platform() { // only operator sources can revoke fleet-wide; a tenant's own registry cannot affect others
+		rv, ok := r.(extsrc.Revoker)
+		if !ok {
+			continue
+		}
+		revs, err := rv.Revocations(ctx)
 		if err != nil {
 			res.Errors = append(res.Errors, err.Error())
 			continue
@@ -78,7 +83,7 @@ func (s *Service) Refresh(ctx context.Context) (RefreshResult, error) {
 			tx.Rollback()
 			return res, err
 		}
-		for _, rv := range idx.Revoked {
+		for _, rv := range revs {
 			if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO revocations (registry, ext_id, version, reason, seen_at) VALUES (?,?,?,?,?)`, r.Name(), rv.ID, rv.Version, rv.Reason, now); err != nil {
 				tx.Rollback()
 				return res, err

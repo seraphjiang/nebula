@@ -37,12 +37,13 @@ type Service struct {
 	st  store.Store
 	cat *manifest.Catalog
 
-	mu      sync.RWMutex
-	audit   *audit.Log
-	enabled func(ctx context.Context, id string) (bool, error)
-	sources []Source
-	limits  Limits
-	timeout time.Duration
+	mu       sync.RWMutex
+	audit    *audit.Log
+	enabled  func(ctx context.Context, id string) (bool, error)
+	sources  []Source
+	provider func(ctx context.Context) []Source
+	limits   Limits
+	timeout  time.Duration
 }
 
 func New(st store.Store, cat *manifest.Catalog) *Service { return &Service{st: st, cat: cat} }

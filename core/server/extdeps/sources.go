@@ -13,13 +13,24 @@ func (s *Service) AddSource(src Source) {
 	s.mu.Unlock()
 }
 
+// SetSourceProvider adds sources that depend on the caller (per tenant: their own registries and uploads).
+func (s *Service) SetSourceProvider(f func(ctx context.Context) []Source) {
+	s.mu.Lock()
+	s.provider = f
+	s.mu.Unlock()
+}
+
 // Offers asks the local catalog and every registered source. The result is ordered by trust (highest first),
 // then source name, so output is deterministic; it is never "the first hit".
 func (s *Service) Offers(ctx context.Context, id string) []Offer {
 	out := s.LocalOffers(ctx, id)
 	s.mu.RLock()
 	src := append([]Source(nil), s.sources...)
+	prov := s.provider
 	s.mu.RUnlock()
+	if prov != nil {
+		src = append(src, prov(ctx)...)
+	}
 	for _, x := range src {
 		if ctx.Err() != nil {
 			break

@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"nebula.dev/nebula/core/sampledata"
 )
 
 func loadEnvFile() {
@@ -74,9 +76,9 @@ func main() {
 				return
 			}
 		}
-		d := Generate(time.Now(), 24*time.Hour, *traces, 42)
+		d := sampledata.Generate(time.Now(), 24*time.Hour, *traces, 42)
 		fmt.Printf("generated %d spans, %d logs, %d metric series\n", len(d.Spans), len(d.Logs), len(d.Metrics))
-		for name, fn := range map[string]func(context.Context, *Dataset) error{"opensearch": e.seedOpenSearch, "clickhouse": e.seedClickHouse, "prometheus": e.seedPrometheus} {
+		for name, fn := range map[string]func(context.Context, *sampledata.Dataset) error{"opensearch": e.seedOpenSearch, "clickhouse": e.seedClickHouse, "prometheus": e.seedPrometheus} {
 			if err := fn(ctx, d); err != nil {
 				fmt.Fprintf(os.Stderr, "seed %s failed: %v\n", name, err)
 				os.Exit(1)

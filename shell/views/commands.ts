@@ -67,6 +67,24 @@ export function registerViewCommands(c: Commands, api: Api, d: Partial<ViewComma
       run: async (i, cx) => { await ops(A(cx)).uninstall(i.id as string, i.cascade === true ? { cascade: true, confirm: i.confirm as string | undefined } : {}); return { uninstalled: i.id }; } }),
     r({ id: "extension.enable", description: "Turn an approved extension on or off for the current user.",
       input: obj({ id, enabled: { type: "boolean" } }, ["id", "enabled"]), run: async (i, cx) => ops(A(cx)).setMine(i.id as string, i.enabled as boolean) }),
+    r({ id: "extension.upload", description: "Upload a .nebulaext package (base64) for review and later install. With dryRun the package is only validated. Returns the review: permissions, dependencies, signature, what it would replace. Install it afterwards with extension.install and registry \"upload\".", scope: "admin",
+      input: obj({ packageBase64: { type: "string", minLength: 1 }, signature: { type: "string", maxLength: 8192 }, dryRun: { type: "boolean" } }, ["packageBase64"]),
+      run: async (i, cx) => {
+        const bin = atob(i.packageBase64 as string);
+        const bytes = new Uint8Array(bin.length);
+        for (let k = 0; k < bin.length; k++) bytes[k] = bin.charCodeAt(k);
+        const form = new FormData();
+        form.append("package", new Blob([bytes], { type: "application/gzip" }), "upload.nebulaext");
+        if (i.signature) form.append("signature", i.signature as string);
+        return A(cx).request("POST", "/v1/extensions/upload", { form, query: i.dryRun ? { dryRun: "true" } : undefined });
+      } }),
+    r({ id: "registry.list", description: "List the registries extensions can be installed from (upload, operator registries, tenant registries) and the registry types with their settings schemas.", scope: "admin", input: obj(),
+      run: async (_i, cx) => { const a = A(cx); const [regs, types] = await Promise.all([a.get<{ items: unknown[] }>("/v1/store/registries"), a.get<{ items: unknown[] }>("/v1/store/registry-types")]); return { registries: regs.items, types: types.items }; } }),
+    r({ id: "registry.add", description: "Add a tenant extension registry (type from registry.list, settings follow its schema, for example an S3 bucket). Credentials are never accepted from scripts or agents: settings only carry a credentialsRef; a person sets the credentials in Settings.", scope: "admin",
+      input: obj({ name: { type: "string", minLength: 1, maxLength: 63 }, type: { type: "string", minLength: 1, maxLength: 64 }, settings: { type: "object" }, dryRun: { type: "boolean" } }, ["name", "type"]),
+      run: async (i, cx) => A(cx).request("POST", "/v1/store/registries", { body: { name: i.name, type: i.type, settings: i.settings ?? {} }, query: i.dryRun ? { dryRun: "true" } : undefined }) }),
+    r({ id: "registry.remove", description: "Remove a tenant extension registry. Installed extensions keep running. Destructive.", scope: "admin", destructive: true, input: obj({ name: { type: "string", minLength: 1, maxLength: 63 } }, ["name"]),
+      run: async (i, cx) => { await A(cx).request("DELETE", `/v1/store/registries/${encodeURIComponent(i.name as string)}`); return null; } }),
     r({ id: "datasource.list", description: "List the data sources of this workspace.", input: obj(), run: async (_i, cx) => {
       const p = await A(cx).get<{ items: Ds[] }>("/v1/datasources", { limit: 200 });
       return { items: p.items.map((x) => ({ id: x.id, name: x.name, type: x.type, default: x.default === true })), selected: d.selectedDatasource?.() ?? null };

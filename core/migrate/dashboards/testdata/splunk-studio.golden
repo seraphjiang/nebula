@@ -1,0 +1,241 @@
+{
+  "dashboard": {
+    "id": "checkout-health-87ba91",
+    "name": "Checkout health",
+    "description": "Dashboard Studio sample\n\nEscalate to the on-call.",
+    "timeRange": {
+      "from": "now-6h",
+      "to": "now"
+    },
+    "panels": [
+      {
+        "id": "p1",
+        "title": "Errors (1h)",
+        "datasourceId": "placeholder:splunk",
+        "query": {
+          "query": "source=otel-logs-demo | where severity_text = 'ERROR' | stats count() as count",
+          "type": "ppl"
+        },
+        "viz": "stat",
+        "x": 0,
+        "y": 0,
+        "w": 3,
+        "h": 2,
+        "timeRange": {
+          "from": "now-1h",
+          "to": "now"
+        },
+        "migration": {
+          "source": "splunk",
+          "originalType": "splunk.singlevalue",
+          "language": "spl",
+          "original": "index=app level=ERROR | stats count",
+          "status": "converted-with-warnings",
+          "notes": [
+            "index \"app\" has no mapping; the hint index \"otel-logs-demo\" is used",
+            "Splunk matches field values case-insensitively; the target compares text case-sensitively"
+          ]
+        }
+      },
+      {
+        "id": "p2",
+        "title": "Volume",
+        "datasourceId": "placeholder:splunk",
+        "query": {
+          "query": "source=otel-logs-demo | stats count() as count by span(`@timestamp`, 1m) as _time | sort _time",
+          "type": "ppl"
+        },
+        "viz": "timeseries",
+        "x": 3,
+        "y": 0,
+        "w": 9,
+        "h": 4,
+        "timeRange": {
+          "from": "now-24h",
+          "to": "now"
+        },
+        "migration": {
+          "source": "splunk",
+          "originalType": "splunk.line",
+          "language": "spl",
+          "original": "index=app | timechart span=1m count",
+          "status": "converted-with-warnings",
+          "notes": [
+            "index \"app\" has no mapping; the hint index \"otel-logs-demo\" is used",
+            "snap-to @h is ignored in the time range"
+          ]
+        }
+      },
+      {
+        "id": "p3",
+        "title": "Errors by service",
+        "datasourceId": "placeholder:splunk",
+        "query": {
+          "query": "source=otel-logs-demo | where severity_text = 'ERROR' and sourcetype = 'checkout' | stats count() as count by service | sort -count",
+          "type": "ppl"
+        },
+        "viz": "table",
+        "x": 0,
+        "y": 4,
+        "w": 6,
+        "h": 4,
+        "timeRange": {
+          "from": "now-24h",
+          "to": "now"
+        },
+        "migration": {
+          "source": "splunk",
+          "originalType": "splunk.table",
+          "language": "spl",
+          "original": "index=app sourcetype=checkout level=ERROR | stats count by service | sort -count",
+          "status": "converted-with-warnings",
+          "notes": [
+            "index \"app\" has no mapping; the hint index \"otel-logs-demo\" is used",
+            "sourcetype \"checkout\" has no mapping (sourceTypeMap); it stays a filter on the field sourcetype",
+            "Splunk matches field values case-insensitively; the target compares text case-sensitively",
+            "SPL drops events where a by field is missing; PPL groups them under null",
+            "snap-to @h is ignored in the time range"
+          ]
+        }
+      },
+      {
+        "id": "p4",
+        "title": "Errors by service (bars)",
+        "datasourceId": "placeholder:splunk",
+        "query": {
+          "query": "source=otel-logs-demo | where severity_text = 'ERROR' and sourcetype = 'checkout' | stats count() as count by service | sort -count",
+          "type": "ppl"
+        },
+        "viz": "table",
+        "x": 6,
+        "y": 4,
+        "w": 6,
+        "h": 4,
+        "timeRange": {
+          "from": "now-24h",
+          "to": "now"
+        },
+        "vizHint": "bar",
+        "migration": {
+          "source": "splunk",
+          "originalType": "splunk.column",
+          "language": "spl",
+          "original": "index=app sourcetype=checkout level=ERROR | stats count by service | sort -count",
+          "status": "converted-with-warnings",
+          "notes": [
+            "bar chart is shown as a table until the dashboards extension can draw it",
+            "index \"app\" has no mapping; the hint index \"otel-logs-demo\" is used",
+            "sourcetype \"checkout\" has no mapping (sourceTypeMap); it stays a filter on the field sourcetype",
+            "Splunk matches field values case-insensitively; the target compares text case-sensitively",
+            "SPL drops events where a by field is missing; PPL groups them under null",
+            "snap-to @h is ignored in the time range"
+          ]
+        }
+      }
+    ],
+    "updatedAt": "2026-01-01T00:00:00Z",
+    "variables": [
+      {
+        "name": "env",
+        "label": "Environment",
+        "type": "input.dropdown",
+        "default": "prod"
+      }
+    ],
+    "datasources": [
+      {
+        "name": "splunk",
+        "kind": "opensearch",
+        "source": "splunk",
+        "placeholder": "placeholder:splunk"
+      }
+    ],
+    "migration": {
+      "source": "splunk",
+      "sourceId": "Checkout health",
+      "skipped": [
+        {
+          "title": "By tier",
+          "type": "splunk.table",
+          "reason": "1:23 subsearch subsearches ([ ... ]) run a second search first and feed its results in; no equivalent",
+          "query": "index=app | join user [search index=users | fields user tier]"
+        },
+        {
+          "title": "Saved",
+          "type": "splunk.table",
+          "reason": "saved searches (My saved report) are not in the file"
+        },
+        {
+          "title": "Map",
+          "type": "splunk.map",
+          "reason": "visualization type splunk.map is not supported"
+        },
+        {
+          "title": "viz_rect",
+          "type": "splunk.rectangle",
+          "reason": "decoration splunk.rectangle has no Nebula equivalent"
+        }
+      ]
+    }
+  },
+  "kind": "nebula.dashboard",
+  "schemaVersion": 1
+}
+--- report
+[
+  {
+    "path": "dashboard:Checkout health/variables",
+    "status": "approximate",
+    "message": "1 inputs are carried over as data; Nebula dashboards do not expand tokens yet"
+  },
+  {
+    "path": "dashboard:Checkout health/panel:Errors (1h)",
+    "status": "approximate",
+    "message": "index \"app\" has no mapping; the hint index \"otel-logs-demo\" is used; Splunk matches field values case-insensitively; the target compares text case-sensitively"
+  },
+  {
+    "path": "dashboard:Checkout health/panel:Volume",
+    "status": "approximate",
+    "message": "index \"app\" has no mapping; the hint index \"otel-logs-demo\" is used; snap-to @h is ignored in the time range"
+  },
+  {
+    "path": "dashboard:Checkout health/panel:Errors by service",
+    "status": "approximate",
+    "message": "index \"app\" has no mapping; the hint index \"otel-logs-demo\" is used; sourcetype \"checkout\" has no mapping (sourceTypeMap); it stays a filter on the field sourcetype; Splunk matches field values case-insensitively; the target compares text case-sensitively; SPL drops events where a by field is missing; PPL groups them under null; snap-to @h is ignored in the time range"
+  },
+  {
+    "path": "dashboard:Checkout health/panel:Errors by service (bars)",
+    "status": "approximate",
+    "message": "bar chart is shown as a table until the dashboards extension can draw it; index \"app\" has no mapping; the hint index \"otel-logs-demo\" is used; sourcetype \"checkout\" has no mapping (sourceTypeMap); it stays a filter on the field sourcetype; Splunk matches field values case-insensitively; the target compares text case-sensitively; SPL drops events where a by field is missing; PPL groups them under null; snap-to @h is ignored in the time range"
+  },
+  {
+    "path": "dashboard:Checkout health/panel:By tier",
+    "status": "unsupported",
+    "message": "skipped: 1:23 subsearch subsearches ([ ... ]) run a second search first and feed its results in; no equivalent (original query: index=app | join user [search index=users | fields user tier])"
+  },
+  {
+    "path": "dashboard:Checkout health/panel:Saved",
+    "status": "unsupported",
+    "message": "skipped: saved searches (My saved report) are not in the file"
+  },
+  {
+    "path": "dashboard:Checkout health/panel:viz_md",
+    "status": "approximate",
+    "message": "markdown has no Nebula panel type; its text was appended to the dashboard description"
+  },
+  {
+    "path": "dashboard:Checkout health/panel:Map",
+    "status": "unsupported",
+    "message": "skipped: visualization type splunk.map is not supported"
+  },
+  {
+    "path": "dashboard:Checkout health/panel:viz_rect",
+    "status": "unsupported",
+    "message": "skipped: decoration splunk.rectangle has no Nebula equivalent"
+  },
+  {
+    "path": "dashboard:Checkout health",
+    "status": "approximate",
+    "message": "converted-with-warnings: 4 panels converted (4 with warnings), 4 skipped"
+  }
+]
