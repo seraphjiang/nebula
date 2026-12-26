@@ -6,6 +6,7 @@ import type {
   NavItem, PanelDef, QueryResult, RouteDef, StorageApi, StorageEntry, StorageScope, UiApi,
 } from "./index";
 import { resolveRange } from "./frames";
+import type { PointRegistry, DeclaredPoints, PointsApi } from "./points";
 import { AGENT_API_VERSION } from "./index";
 
 /** Thrown by ctx.data and ctx.storage when the API answers with an error (shape: apierr). */
@@ -13,7 +14,7 @@ export class NebulaApiError extends Error {
   constructor(public status: number, public code: string, message: string, public hint?: string) { super(message); this.name = "NebulaApiError"; }
 }
 
-export interface AuditEntry { at: number; extension: string; kind: "tool" | "contextProvider" | "renderer" | "slashCommand" | "view"; name: string; event: "registered" | "denied" | "ran" | "failed"; detail?: string }
+export interface AuditEntry { at: number; extension: string; kind: "tool" | "contextProvider" | "renderer" | "slashCommand" | "view" | "point"; name: string; event: "registered" | "denied" | "ran" | "failed"; detail?: string }
 /** The agent part of a manifest's `contributes`: what an extension declared. */
 export interface AgentContributes { tools?: { name: string; readOnly?: boolean }[]; contextProviders?: { id: string }[]; renderers?: { id: string }[]; slashCommands?: { name: string }[]; views?: { id: string }[] }
 
@@ -32,6 +33,12 @@ export interface HostRegistry {
   providers: Map<string, ContextProviderDef & { extensionId: string; key: string }>;
   /** Slash commands, keyed "<extensionId>.<name>". */
   slash: Map<string, SlashCommandDef & { extensionId: string; key: string }>;
+  /**
+   * Extension points (ADR 0001): declared by one extension, fed with validated contributions of others. The shell attaches it
+   * (attachPoints in ./points, loaded on demand so the first paint does not pay for it) only when an enabled extension declares
+   * points, and calls points.setResolved with GET /v1/extension-points. Without it every ctx.points call is refused.
+   */
+  points?: PointRegistry;
   /** What extensions registered and ran through the agent extension points (newest last, at most 200). Never contains inputs or outputs. */
   audit: AuditEntry[];
   /** Called after any registry change so the shell can re-render. */
@@ -89,6 +96,8 @@ export interface HostDeps {
   notify: UiApi["notify"];
   /** The manifest's contributes.agent: the agent extension points refuse anything not declared there. */
   declared?: AgentContributes;
+  /** The point ids the manifest declares: provides.points[].id and the keys of contributes.points. */
+  declaredPoints?: DeclaredPoints;
   fetchImpl?: typeof fetch;
 }
 
@@ -113,6 +122,12 @@ export function resolveApiPath(basePath: string, extId: string, path: string): s
   }
   return basePath + path;
 }
+
+/** ctx.points on a host that has no extension points loaded: nothing is declared anywhere, so every call is refused. */
+const noPoints = (id: string): PointsApi => {
+  const no = (): never => { throw new Error(`ctx.points: ${id} does not declare any extension point (no enabled extension provides one)`); };
+  return { provide: no, contribute: no, version: () => undefined };
+};
 
 export function createHostContext(d: HostDeps): HostContext {
   const id = d.extension.id;
@@ -269,8 +284,9 @@ export function createHostContext(d: HostDeps): HostContext {
     if (reg.audit.length > 200) reg.audit.splice(0, reg.audit.length - 200);
     d.bus.emit("core.agent.audit", { extension: id, kind, name, event });
   };
-  const DECL: Record<AuditEntry["kind"], keyof AgentContributes> = { tool: "tools", contextProvider: "contextProviders", renderer: "renderers", slashCommand: "slashCommands", view: "views" };
-  const gate = (kind: AuditEntry["kind"], name: string) => {
+  type AgentKind = Exclude<AuditEntry["kind"], "point">;
+  const DECL: Record<AgentKind, keyof AgentContributes> = { tool: "tools", contextProvider: "contextProviders", renderer: "renderers", slashCommand: "slashCommands", view: "views" };
+  const gate = (kind: AgentKind, name: string) => {
     const deny = (why: string): never => { record(kind, name, "denied", why); throw new Error(`ctx.agent: ${id} ${why}`); };
     if (!/^[A-Za-z0-9_-]{1,64}$/.test(name)) deny(`cannot register ${kind} ${JSON.stringify(name)}: ids are 1-64 of A-Za-z0-9_-`);
     if (!d.grantedPermissions.includes("agent:contribute")) deny(`needs the "agent:contribute" permission to register a ${kind}`);
@@ -330,6 +346,7 @@ export function createHostContext(d: HostDeps): HostContext {
     tenant: Object.freeze({ ...d.tenant }),
     user: Object.freeze({ id: d.user.id, roles: Object.freeze([...d.user.roles]) }),
     signal: ac.signal, ui, data, agent, storage, api, events, log,
+    points: reg.points ? reg.points.api(id, d.declaredPoints, track) : noPoints(id),
   };
   return {
     ctx,

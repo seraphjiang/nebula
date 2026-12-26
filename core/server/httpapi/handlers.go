@@ -51,16 +51,18 @@ func (s *Server) buildHandlers() map[string]Handler {
 			return s.ext.Patch(ctx, r.Path["id"], patch, r.DryRun)
 		},
 		"uninstallExtension": func(ctx context.Context, r *Request) (any, error) {
-			return nil, s.ext.Uninstall(ctx, r.Path["id"])
+			return nil, s.ext.UninstallCascade(ctx, r.Path["id"], r.Query.Get("cascade") == "true", r.Query.Get("confirm"))
 		},
 		"setMyExtensionEnabled": func(ctx context.Context, r *Request) (any, error) {
 			b, err := decode[struct {
-				Enabled bool `json:"enabled"`
+				Enabled bool   `json:"enabled"`
+				Cascade bool   `json:"cascade"`
+				Confirm string `json:"confirm"`
 			}](r.Body)
 			if err != nil {
 				return nil, err
 			}
-			return s.ext.SetMine(ctx, r.Path["id"], b.Enabled)
+			return s.ext.SetMineCascade(ctx, r.Path["id"], b.Enabled, b.Cascade, b.Confirm)
 		},
 		"searchStore": func(ctx context.Context, r *Request) (any, error) {
 			c, n := pageArgs(r)

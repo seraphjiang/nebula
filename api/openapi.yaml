@@ -90,6 +90,10 @@ paths:
       x-nebula-scope: admin
       tags: [extensions]
       x-nebula-mcp: { readOnly: false, requiresApproval: true }
+      description: Refused with has_dependents while installed extensions require this one. cascade=true with confirm=<token from the refusal> removes them too (audited).
+      parameters:
+        - { name: cascade, in: query, schema: { type: boolean, default: false } }
+        - { name: confirm, in: query, schema: { type: string } }
       responses:
         "204": { description: Removed }
         default: { $ref: "#/components/responses/Error" }
@@ -102,7 +106,7 @@ paths:
       summary: Enable or disable an approved extension for the current user
       requestBody:
         required: true
-        content: { application/json: { schema: { type: object, required: [enabled], properties: { enabled: { type: boolean } } } } }
+        content: { application/json: { schema: { type: object, required: [enabled], properties: { enabled: { type: boolean }, cascade: { type: boolean, default: false }, confirm: { type: string } } } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Extension" } } } }
         default: { $ref: "#/components/responses/Error" }
@@ -313,6 +317,47 @@ paths:
         content: { application/json: { schema: { $ref: "#/components/schemas/TokenRequest" } } }
       responses:
         "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Token" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  # >>> paths:X15 (extension dependencies and extension points, docs/decisions/0001-extension-owned-interfaces.md)
+  /v1/extensions/plan:
+    post:
+      operationId: planExtensionChange
+      x-nebula-scope: admin
+      tags: [extensions]
+      summary: Dry-run an install, update, enable, disable or uninstall and return what it would change and what blocks it (admin)
+      description: >
+        Resolves the dependency graph of this tenant without changing anything and returns the ordered steps (dependencies first),
+        the problems that would refuse the change (missing dependency, version out of range, cycle, policy conflict, dependents,
+        invalid contribution to an extension point) and, for a cascade, the `confirm` token the real call must send.
+      x-nebula-mcp: { readOnly: true }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ExtensionPlanRequest" } } }
+      responses:
+        "200": { description: The plan. `ok` is false when problems is not empty., content: { application/json: { schema: { $ref: "#/components/schemas/ExtensionPlan" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/extensions/{id}/dependencies:
+    parameters: [ { $ref: "#/components/parameters/ExtensionId" } ]
+    get:
+      operationId: getExtensionDependencies
+      x-nebula-scope: read
+      tags: [extensions]
+      summary: Dependencies (with their state in this tenant), dependents and extension points of an installed or installable extension
+      x-nebula-mcp: { readOnly: true }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ExtensionDependencies" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/extension-points:
+    get:
+      operationId: listExtensionPoints
+      x-nebula-scope: read
+      tags: [extensions]
+      summary: Extension points provided by the extensions enabled for the caller, with the validated contributions each one receives
+      x-nebula-mcp: { readOnly: true }
+      parameters:
+        - { name: point, in: query, schema: { type: string }, description: Only this point id }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/ExtensionPoint" } } } } } } }
         default: { $ref: "#/components/responses/Error" }
   # >>> paths:M1b (extension store)
   /v1/audit:
@@ -1106,6 +1151,9 @@ components:
         registry: { type: string }
         allowUnsigned: { type: boolean, default: false }
         grantPermissions: { type: array, items: { type: string } }
+        withDependencies: { type: boolean, default: false, description: Install missing required dependencies first (each blocked, no grants). Needs `confirm`. Without both a missing dependency is refused with code dependencies_required and the list to install. }
+        confirm: { type: string, description: "The `confirm` token of planExtensionChange for this install. It covers every step's id, version, source and digest; a registry that changed after the plan invalidates it." }
+        sources: { type: object, additionalProperties: { type: string }, description: Extension id to source to use where several sources offer it }
     ExtensionPolicyPatch:
       type: object
       properties:
@@ -1114,6 +1162,9 @@ components:
         channel: { enum: [stable, beta] }
         grantPermissions: { type: array, items: { type: string } }
         roles: { type: array, items: { type: string }, description: Limit availability to these roles }
+        withDependencies: { type: boolean, default: false, description: Raise required dependencies to the policy being set }
+        cascade: { type: boolean, default: false, description: When setting policy blocked, also block the extensions that require this one; needs `confirm` }
+        confirm: { type: string, description: The token a refusal or planExtensionChange returned for the cascade }
     StoreEntry:
       type: object
       required: [id, latestVersion, publisher]
@@ -1305,6 +1356,123 @@ components:
         datasources: { type: array, items: { type: string } }
         label: { type: string }
         expiresAt: { type: string, format: date-time }
+    # >>> schemas:X15
+    ExtensionPlanRequest:
+      type: object
+      required: [action, id]
+      additionalProperties: false
+      properties:
+        action: { enum: [install, update, enable, disable, uninstall] }
+        id: { type: string, pattern: "^[a-z0-9]+(\\.[a-z0-9-]+)+$" }
+        policy: { enum: [opt-in, default-on, required], description: For enable; default opt-in }
+        cascade: { type: boolean, default: false, description: For disable and uninstall, include the extensions that require this one }
+        withDependencies: { type: boolean, default: false, description: For enable, raise the policy of required dependencies }
+        includeOptional: { type: boolean, default: false, description: For install, also install optional dependencies that are available }
+        sources: { type: object, additionalProperties: { type: string }, description: "Extension id to source (registry name) to use where several sources offer it; without it an id offered with different content is refused as ambiguous_source" }
+    ExtensionPlanStep:
+      type: object
+      required: [action, id]
+      properties:
+        action: { enum: [install, update, raise-policy, disable, uninstall] }
+        id: { type: string }
+        version: { type: string }
+        fromVersion: { type: string }
+        policy: { type: string }
+        reason: { type: string }
+        requiredBy: { type: array, items: { type: string } }
+        source: { type: string, description: For install steps, the registry the content comes from ("local" is the built-in registry) }
+        digest: { type: string, description: For install steps, the content digest the executor must find unchanged }
+        trust: { enum: [builtin, operator, tenant], description: Trust level of the source }
+        signed: { type: boolean }
+        signer: { type: string }
+    ExtensionPlanProblem:
+      type: object
+      required: [code, id, message]
+      properties:
+        code: { enum: [missing_dependency, version_out_of_range, missing_point, dependency_cycle, policy_conflict, has_dependents, already_installed, not_installed, not_found, point_conflict, point_owner_not_dependency, invalid_contribution, too_many_contributions, ambiguous_source, untrusted_source, graph_too_large, lookup_timeout] }
+        id: { type: string, description: The extension the problem is about }
+        message: { type: string }
+        hint: { type: string }
+        detail: { type: object, additionalProperties: true }
+    ExtensionPlan:
+      type: object
+      required: [action, id, ok, steps, problems, dependents]
+      properties:
+        action: { type: string }
+        id: { type: string }
+        ok: { type: boolean }
+        steps: { type: array, items: { $ref: "#/components/schemas/ExtensionPlanStep" }, description: In execution order, dependencies before dependents (removals: dependents first) }
+        problems: { type: array, items: { $ref: "#/components/schemas/ExtensionPlanProblem" } }
+        dependents: { type: array, items: { type: string }, description: Extensions that require this one, transitively }
+        optionalMissing: { type: array, items: { type: string } }
+        inertContributions: { type: array, items: { type: string }, description: '"<extension>:<point>" contributions to points no installed extension provides yet' }
+        requiresConfirmation: { type: boolean, description: The plan changes extensions other than the target }
+        confirm: { type: string, description: Value to send as `confirm` for a cascade }
+    ExtensionDependencies:
+      type: object
+      required: [id, version, dependencies, dependents, providesPoints, contributesTo]
+      properties:
+        id: { type: string }
+        version: { type: string }
+        apiVersion: { type: string }
+        dependencies:
+          type: array
+          items:
+            type: object
+            required: [id, optional, installed, satisfied]
+            properties:
+              id: { type: string }
+              range: { type: string }
+              api: { type: string }
+              optional: { type: boolean }
+              installed: { type: boolean }
+              version: { type: string }
+              satisfied: { type: boolean }
+        dependents:
+          type: array
+          items:
+            type: object
+            required: [id, version, policy, optional]
+            properties:
+              id: { type: string }
+              version: { type: string }
+              policy: { type: string }
+              range: { type: string }
+              optional: { type: boolean }
+        providesPoints:
+          type: array
+          items:
+            type: object
+            required: [id, version, schema]
+            properties:
+              id: { type: string }
+              version: { type: string }
+              title: { type: string }
+              description: { type: string }
+              schema: { type: object, additionalProperties: true }
+              maxContributions: { type: integer }
+        contributesTo: { type: array, items: { type: string } }
+    ExtensionPoint:
+      type: object
+      required: [id, version, owner, ownerVersion, schema, contributions]
+      properties:
+        id: { type: string }
+        version: { type: string }
+        owner: { type: string, description: Extension id that provides the point }
+        ownerVersion: { type: string }
+        title: { type: string }
+        description: { type: string }
+        schema: { type: object, additionalProperties: true }
+        contributions:
+          type: array
+          items:
+            type: object
+            required: [extension, version, index, data]
+            properties:
+              extension: { type: string }
+              version: { type: string }
+              index: { type: integer }
+              data: { type: object, additionalProperties: true }
     # >>> schemas:M1b
     RegistryInstallRequest:
       type: object
@@ -1314,6 +1482,9 @@ components:
         registry: { type: string, description: Registry name from the server configuration; default is the first }
         allowUnsigned: { type: boolean, default: false, description: Only honoured when the tenant policy allows unsigned extensions. A present but invalid signature is never overridden. }
         grantPermissions: { type: array, items: { type: string } }
+        withDependencies: { type: boolean, default: false, description: Install missing required dependencies first. Needs `confirm`. }
+        confirm: { type: string, description: The `confirm` token of planExtensionChange for this install (pins source and digest of every step) }
+        sources: { type: object, additionalProperties: { type: string }, description: Extension id to source to use where several sources offer it }
     StageUpdateRequest:
       type: object
       additionalProperties: false

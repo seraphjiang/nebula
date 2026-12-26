@@ -150,6 +150,9 @@ func templateValue(k *config.Key) any {
 	case config.JSON:
 		return json.RawMessage(`null`)
 	case config.Duration:
+		if d, ok := k.Default.(time.Duration); ok && k.Min != nil && *k.Min > 0 { // a bounded key must stay valid when the line is enabled
+			return d.String()
+		}
 		return time.Duration(0).String()
 	}
 	return ""

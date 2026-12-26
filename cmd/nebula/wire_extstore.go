@@ -122,7 +122,7 @@ func init() {
 				al.Close()
 				return httpapi.Module{}, nil, err
 			}
-			ecfg := extstore.Config{DBDir: env.DBDir, Dir: filepath.Join(env.Home, "store"), DefaultAllowUnsigned: env.Dev, Catalog: env.Cat,
+			ecfg := extstore.Config{DBDir: env.DBDir, Dir: filepath.Join(env.Home, "store"), DefaultAllowUnsigned: env.Dev, Catalog: env.Cat, Deps: env.Deps,
 				PlatformSources: platform, SourceEnv: senv, Packages: pkgs, Secrets: vaultSecrets,
 				MaxUploadBytes: env.Config.Int("extensions.upload.max_bytes"),
 				ForbidUnsigned: !(env.Config.Bool("extensions.allow_unsigned") || env.Dev), TenantRegistriesDisabled: !env.Config.Bool("extensions.registries.tenant_enabled"),
@@ -151,6 +151,9 @@ func init() {
 			}
 			if env.Ext != nil {
 				env.Ext.SetGate(svc)
+			}
+			if env.Deps != nil {
+				env.Deps.SetAudit(al)
 			}
 			stop := make(chan struct{})
 			var wg sync.WaitGroup

@@ -1,0 +1,33 @@
+{
+  "id": "nebula.points-owner",
+  "name": "Points owner (sample)",
+  "version": "1.0.0",
+  "description": "Sample of a custom extension point: owns sample.greeting and shows the greetings other extensions contribute.",
+  "engines": { "nebula": "^0.1.0", "sdk": "^0.1.0" },
+  "web": { "entry": "web/index.js", "isolation": "shadow" },
+  "contributes": {
+    "nav": [{ "id": "points-owner", "title": "Greetings", "route": "/points-owner", "icon": "sparkles" }]
+  },
+  "provides": {
+    "apiVersion": "1.0.0",
+    "points": [
+      {
+        "id": "sample.greeting",
+        "version": "1.0.0",
+        "title": "Greeting",
+        "description": "A greeting this extension shows on its page. An implementation attached at runtime may transform the text.",
+        "maxContributions": 10,
+        "schema": {
+          "type": "object",
+          "required": ["id", "text"],
+          "additionalProperties": false,
+          "properties": {
+            "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,30}$" },
+            "text": { "type": "string", "minLength": 1, "maxLength": 80 },
+            "mood": { "enum": ["calm", "cheerful", "loud"] }
+          }
+        }
+      }
+    ]
+  }
+}

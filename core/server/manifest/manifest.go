@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
+	"nebula.dev/nebula/core/server/semver"
 	"nebula.dev/nebula/schema"
 )
 
@@ -31,12 +32,45 @@ type Manifest struct {
 		Styles []string `json:"styles"`
 	} `json:"web"`
 	Server *Server `json:"server"`
+	// Dependencies are the extensions this one needs (ADR 0001); core/server/extdeps resolves them.
+	Dependencies []Dependency `json:"dependencies"`
+	// Provides is what this extension offers other extensions: an interface version and extension points.
+	Provides Provides `json:"provides"`
 	// Contributes holds the contribution kinds core itself acts on; the rest stay in Raw for the shell.
 	Contributes struct {
 		DatasourceTypes []DatasourceType `json:"datasourceTypes"`
 		QueryLanguages  []QueryLanguage  `json:"queryLanguages"`
+		// Points are contributions to extension points: point id -> contribution objects, validated against
+		// the owner's Point.Schema by core/server/extdeps.
+		Points map[string][]json.RawMessage `json:"points"`
 	} `json:"contributes"`
 	Raw json.RawMessage `json:"-"`
+}
+
+// Dependency is one entry of dependencies[]. Range matches the dependency's version, API its provides.apiVersion
+// and Points the versions of the points it offers; empty means any. Optional dependencies never block anything.
+type Dependency struct {
+	ID       string            `json:"id"`
+	Range    string            `json:"range"`
+	API      string            `json:"api"`
+	Points   map[string]string `json:"points"`
+	Optional bool              `json:"optional"`
+}
+
+// Provides is the provides block of the manifest.
+type Provides struct {
+	APIVersion string  `json:"apiVersion"`
+	Points     []Point `json:"points"`
+}
+
+// Point is an extension point the extension owns: other extensions contribute objects matching Schema.
+type Point struct {
+	ID               string          `json:"id"`
+	Version          string          `json:"version"`
+	Title            string          `json:"title"`
+	Description      string          `json:"description"`
+	Schema           json.RawMessage `json:"schema"`
+	MaxContributions int             `json:"maxContributions"`
 }
 
 // QueryLanguage is one entry of contributes.queryLanguages (a language declared in data, see core/server/query.Spec).
@@ -114,7 +148,67 @@ func Parse(raw []byte) (*Manifest, error) {
 		return nil, err
 	}
 	m.Raw = append(json.RawMessage(nil), raw...)
+	if err := m.validateGraphFields(); err != nil {
+		return nil, fmt.Errorf("manifest invalid: %w", err)
+	}
 	return &m, nil
+}
+
+// validateGraphFields checks what the JSON Schema cannot: semver syntax, duplicates, self references and that
+// point schemas compile. Resolving against other extensions is the job of core/server/extdeps.
+func (m *Manifest) validateGraphFields() error {
+	seen := map[string]bool{}
+	for i, d := range m.Dependencies {
+		if d.ID == m.ID {
+			return fmt.Errorf("dependencies[%d]: an extension cannot depend on itself", i)
+		}
+		if seen[d.ID] {
+			return fmt.Errorf("dependencies[%d]: %s is listed twice", i, d.ID)
+		}
+		seen[d.ID] = true
+		for what, r := range map[string]string{"range": d.Range, "api": d.API} {
+			if err := semver.ValidRange(r); err != nil {
+				return fmt.Errorf("dependencies[%d].%s: %w", i, what, err)
+			}
+		}
+		for pid, r := range d.Points {
+			if err := semver.ValidRange(r); err != nil {
+				return fmt.Errorf("dependencies[%d].points[%s]: %w", i, pid, err)
+			}
+		}
+	}
+	if m.Provides.APIVersion != "" {
+		if _, err := semver.Parse(m.Provides.APIVersion); err != nil {
+			return fmt.Errorf("provides.apiVersion: %w", err)
+		}
+	}
+	pts := map[string]bool{}
+	for i, p := range m.Provides.Points {
+		if pts[p.ID] {
+			return fmt.Errorf("provides.points[%d]: %s is declared twice", i, p.ID)
+		}
+		pts[p.ID] = true
+		if _, err := semver.Parse(p.Version); err != nil {
+			return fmt.Errorf("provides.points[%d].version: %w", i, err)
+		}
+		if _, err := CompilePointSchema(p.Schema); err != nil {
+			return fmt.Errorf("provides.points[%d].schema: %w", i, err)
+		}
+	}
+	return nil
+}
+
+// CompilePointSchema compiles the JSON Schema of an extension point.
+func CompilePointSchema(raw json.RawMessage) (*jsonschema.Schema, error) {
+	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
+	if err != nil {
+		return nil, err
+	}
+	c := jsonschema.NewCompiler()
+	if err := c.AddResource("nebula://point.json", doc); err != nil {
+		return nil, err
+	}
+	return c.Compile("nebula://point.json")
 }
 
 func Load(dir string) (*Manifest, error) {

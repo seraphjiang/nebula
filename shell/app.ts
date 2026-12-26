@@ -11,7 +11,7 @@ import type { Disposable, ExtensionModule, MountProps, ThemeApi } from "@nebula/
 
 interface BootExt {
   id: string; version: string; name?: string; grantedPermissions: string[];
-  manifest?: { web?: { styles?: string[]; entry?: string }; contributes?: { nav?: { id: string; title: string; route: string; order?: number }[]; agent?: import("../packages/sdk/src/host").AgentContributes } };
+  manifest?: { provides?: { points?: { id: string }[] }; web?: { styles?: string[]; entry?: string }; contributes?: { points?: Record<string, unknown[]>; nav?: { id: string; title: string; route: string; order?: number }[]; agent?: import("../packages/sdk/src/host").AgentContributes } };
 }
 interface Boot {
   user: { id: string; roles: string[]; scopes?: string[] }; tenant: { id: string };
@@ -405,6 +405,7 @@ async function loadExtension(e: BootExt, suffix = "") {
       extension: { id: e.id, version: e.version }, grantedPermissions: e.grantedPermissions,
       tenant: boot.tenant, user: boot.user, basePath: base, headers: G.headers,
       registry, bus, navigate, notify, declared: e.manifest?.contributes?.agent,
+      declaredPoints: { provides: (e.manifest?.provides?.points ?? []).map((p) => p.id), contributes: Object.keys(e.manifest?.contributes?.points ?? {}) },
     });
     active.set(e.id, hc);
     try {
@@ -419,12 +420,24 @@ async function loadExtension(e: BootExt, suffix = "") {
     throw err;
   }
 }
+// Extension points (ADR 0001): only fetched when an enabled extension provides one, so a deployment without owners pays nothing.
+async function loadExtensionPoints() {
+  if (!boot.extensions.some((e) => (e.manifest?.provides?.points ?? []).length > 0 || Object.keys(e.manifest?.contributes?.points ?? {}).length > 0)) return;
+  try {
+    const { attachPoints } = await import("../packages/sdk/src/points");
+    const points = attachPoints(registry);
+    if (!boot.extensions.some((e) => (e.manifest?.provides?.points ?? []).length > 0)) return; // contributors only: nothing to resolve
+    const r = await fetch(base + "/v1/extension-points", { headers: G.headers(), credentials: "same-origin" });
+    if (r.ok) points.setResolved(((await r.json()) as { items: import("../packages/sdk/src/points").ResolvedPointDTO[] }).items);
+  } catch (err) { console.error("[nebula] extension points failed to load", err); }
+}
 const loadExtensions = () => Promise.all(boot.extensions.map((e) => loadExtension(e).catch(() => undefined)));
 let selectedDatasource: string | null = null;
 bus.on("core.datasource.selected", (v) => { const x = typeof v === "string" ? v : (v as { id?: string } | null)?.id; selectedDatasource = x ? x.slice(0, 128) : null; });
 views = await installViews({ fetchImpl: diag.fetch("shell"), registry, nav, base, headers: G.headers, user: boot.user, tenant: boot.tenant.id, navigate, notify,
   selectDatasource: (id) => bus.emit("core.datasource.selected", id), selectedDatasource: () => selectedDatasource, navItems: () => allNav().map((n) => ({ title: n.title, route: n.route, icon: iconOf(n) })),
   settingsEntries: () => allNav().filter((n) => n.ext !== SHELL_EXT && n.section?.toLowerCase() === "settings").map((n) => ({ title: n.title, route: n.route, ext: n.ext })) });
+await loadExtensionPoints();
 await loadExtensions();
 renderNav();
 await route();

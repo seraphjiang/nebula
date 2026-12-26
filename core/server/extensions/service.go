@@ -11,7 +11,9 @@ import (
 	"time"
 
 	"nebula.dev/nebula/core/server/apierr"
+	"nebula.dev/nebula/core/server/extdeps"
 	"nebula.dev/nebula/core/server/manifest"
+	"nebula.dev/nebula/core/server/semver"
 	"nebula.dev/nebula/core/server/store"
 	"nebula.dev/nebula/core/server/tenant"
 )
@@ -29,13 +31,13 @@ type Gate interface {
 }
 
 type Service struct {
-	gate Gate
-	st   store.Store
-	cat  *manifest.Catalog
-	cfg  Config
-	now  func() time.Time
-	ui   func(ctx context.Context) BootUI
-
+	gate        Gate
+	st          store.Store
+	cat         *manifest.Catalog
+	cfg         Config
+	now         func() time.Time
+	ui          func(ctx context.Context) BootUI
+	deps        *extdeps.Service
 	onUninstall []func(ctx context.Context, tenantID, id string)
 }
 
@@ -54,6 +56,14 @@ func (s *Service) OnUninstall(f func(ctx context.Context, tenantID, id string)) 
 
 // SetGate installs the revocation gate. Call it before the server starts handling requests.
 func (s *Service) SetGate(g Gate) { s.gate = g }
+
+// SetDeps installs the dependency resolver. Without it dependencies are not enforced (unit tests of other areas).
+func (s *Service) SetDeps(d *extdeps.Service) {
+	s.deps = d
+	if d != nil {
+		d.SetEnabled(s.Enabled)
+	}
+}
 
 func (s *Service) revoked(te store.TenantExt) bool {
 	if s.gate == nil {
@@ -107,6 +117,11 @@ type InstallRequest struct {
 	Registry         string   `json:"registry"`
 	AllowUnsigned    bool     `json:"allowUnsigned"`
 	GrantPermissions []string `json:"grantPermissions"`
+	// WithDependencies asks for missing required dependencies to be installed first (blocked, like any install).
+	// Confirm must then be the token of the plan (planExtensionChange): it pins every source and digest.
+	WithDependencies bool              `json:"withDependencies"`
+	Confirm          string            `json:"confirm"`
+	Sources          map[string]string `json:"sources"` // extension id -> source to use where several offer it
 }
 
 type PolicyPatch struct {
@@ -115,6 +130,12 @@ type PolicyPatch struct {
 	Channel          *string  `json:"channel"`
 	GrantPermissions []string `json:"grantPermissions"`
 	Roles            []string `json:"roles"`
+	// WithDependencies raises required dependencies to the policy being set (confirms that other extensions change).
+	WithDependencies bool `json:"withDependencies"`
+	// Cascade and Confirm: blocking an extension that others require also blocks those, when Confirm equals
+	// the token the refusal (or a plan) returned.
+	Cascade bool   `json:"cascade"`
+	Confirm string `json:"confirm"`
 }
 
 type Boot struct {
@@ -224,7 +245,48 @@ func (s *Service) Enabled(ctx context.Context, id string) (bool, error) {
 		return false, err
 	}
 	entry, _ := s.entryFor(ctx, te)
-	return s.effectiveEnabled(ctx, te, entry)
+	return s.loads(ctx, te, entry)
+}
+
+// loads is effectiveEnabled plus the dependency gate: an extension whose required dependency is not enabled
+// for the user (disabled, blocked, revoked, uninstalled, out of range) does not load either.
+func (s *Service) loads(ctx context.Context, te store.TenantExt, entry *manifest.Entry) (bool, error) {
+	on, err := s.effectiveEnabled(ctx, te, entry)
+	if err != nil || !on || entry == nil || s.deps == nil {
+		return on, err
+	}
+	return s.depsEnabled(ctx, entry.Manifest, map[string]bool{te.ID: true})
+}
+
+// depsEnabled is true when every required dependency of m is itself enabled for the user (transitively).
+func (s *Service) depsEnabled(ctx context.Context, m *manifest.Manifest, seen map[string]bool) (bool, error) {
+	for _, d := range m.Dependencies {
+		if d.Optional || seen[d.ID] {
+			continue
+		}
+		seen[d.ID] = true
+		dte, ok, err := s.st.GetExt(ctx, d.ID)
+		if err != nil || !ok {
+			return false, err
+		}
+		de, ok := s.entryFor(ctx, dte)
+		if !ok {
+			return false, nil
+		}
+		if d.Range != "" {
+			if ok, _ := semver.Satisfies(dte.Version, d.Range); !ok {
+				return false, nil
+			}
+		}
+		on, err := s.effectiveEnabled(ctx, dte, de)
+		if err != nil || !on {
+			return false, err
+		}
+		if on, err := s.depsEnabled(ctx, de.Manifest, seen); err != nil || !on {
+			return false, err
+		}
+	}
+	return true, nil
 }
 
 // AssetAllowed says whether the content behind a public /ext URL may still be served (not revoked).
@@ -263,7 +325,7 @@ func (s *Service) view(ctx context.Context, te store.TenantExt) (Extension, erro
 		v.RequestedPermissions = nz(m.Permissions)
 		v.PendingPermissions = nz(missing(m.Permissions, te.Granted))
 	}
-	on, err := s.effectiveEnabled(ctx, te, entry)
+	on, err := s.loads(ctx, te, entry)
 	if err != nil {
 		return v, err
 	}
@@ -354,34 +416,82 @@ func (s *Service) Install(ctx context.Context, req InstallRequest, dryRun bool) 
 	if req.Registry != "" && req.Registry != "local" {
 		return Extension{}, apierr.Validation("registry "+req.Registry+" is not available", "Only the 'local' registry is supported until milestone M1b.")
 	}
+	entry, te, err := s.prepareInstall(ctx, req)
+	if err != nil {
+		return Extension{}, err
+	}
+	var plan extdeps.Plan
+	if s.deps != nil {
+		u, err := s.deps.Universe(ctx, s.deps.LocalOffers, req.Sources)
+		if err != nil {
+			return Extension{}, err
+		}
+		plan = extdeps.PlanInstall(u, req.ID, false)
+		if perr := plan.Err(); perr != nil {
+			return Extension{}, s.deps.Record(ctx, "extension.install", req.ID, perr, map[string]any{"problems": plan.Problems})
+		}
+		if cerr := extdeps.CheckInstallConfirmation(plan, req.WithDependencies, req.Confirm); cerr != nil {
+			return Extension{}, s.deps.Record(ctx, "extension.install", req.ID, cerr, map[string]any{"plan": plan.Steps})
+		}
+	}
+	if !dryRun {
+		if s.deps != nil {
+			// Dependencies first, in plan order. Each is installed blocked and without extra grants, like any install,
+			// and only if it is still exactly what the plan pinned.
+			for _, st := range plan.Steps[:len(plan.Steps)-1] {
+				offers := s.deps.LocalOffers(ctx, st.ID)
+				if len(offers) != 1 || offers[0].Digest != st.Digest || st.Source != "local" {
+					return Extension{}, s.deps.Record(ctx, "extension.install", req.ID, apierr.Conflict("plan_changed", "the source of "+st.ID+" changed since the plan was made", "Plan again and confirm the new plan."), map[string]any{"step": st})
+				}
+				dep, _ := s.cat.Get(st.ID)
+				if !s.cfg.AllowUnsigned && !req.AllowUnsigned {
+					return Extension{}, apierr.Forbidden("unsigned_extension", st.ID+" is not signed", "An admin can accept the risk with allowUnsigned=true.")
+				}
+				dte := store.TenantExt{ID: st.ID, Version: dep.Manifest.Version, Policy: "blocked", InstalledAt: s.now().UTC()}
+				if err := s.st.PutExt(ctx, dte); err != nil {
+					return Extension{}, err
+				}
+			}
+		}
+		if err := s.st.PutExt(ctx, te); err != nil {
+			return Extension{}, err
+		}
+		if s.deps != nil {
+			detail := map[string]any{"version": te.Version, "plan": plan.Steps}
+			if aerr := s.deps.Record(ctx, "extension.install", req.ID, nil, detail); aerr != nil {
+				return Extension{}, aerr
+			}
+		}
+	}
+	_ = entry
+	return s.view(ctx, te)
+}
+
+// prepareInstall runs the checks every install of a local-registry extension needs and builds the row.
+func (s *Service) prepareInstall(ctx context.Context, req InstallRequest) (*manifest.Entry, store.TenantExt, error) {
 	entry, ok := s.cat.Get(req.ID)
 	if !ok {
-		return Extension{}, apierr.NotFound("extension "+req.ID+" is not in any registry", "Use searchStore to find installable extensions.")
+		return nil, store.TenantExt{}, apierr.NotFound("extension "+req.ID+" is not in any registry", "Use searchStore to find installable extensions.")
 	}
 	if req.Version != "" && req.Version != entry.Manifest.Version {
-		return Extension{}, apierr.NotFound("version "+req.Version+" of "+req.ID+" is not available", "Available version: "+entry.Manifest.Version+".")
+		return nil, store.TenantExt{}, apierr.NotFound("version "+req.Version+" of "+req.ID+" is not available", "Available version: "+entry.Manifest.Version+".")
 	}
 	if !s.cfg.AllowUnsigned && !req.AllowUnsigned {
-		return Extension{}, apierr.Forbidden("unsigned_extension", req.ID+" is not signed",
+		return nil, store.TenantExt{}, apierr.Forbidden("unsigned_extension", req.ID+" is not signed",
 			"Signature verification arrives in M1b. An admin can accept the risk with allowUnsigned=true.")
 	}
 	if _, exists, err := s.st.GetExt(ctx, req.ID); err != nil {
-		return Extension{}, err
+		return nil, store.TenantExt{}, err
 	} else if exists {
-		return Extension{}, apierr.Conflict("already_installed", req.ID+" is already installed", "Use updateExtensionPolicy to change it.")
+		return nil, store.TenantExt{}, apierr.Conflict("already_installed", req.ID+" is already installed", "Use updateExtensionPolicy to change it.")
 	}
 	if bad := missing(req.GrantPermissions, entry.Manifest.Permissions); len(bad) > 0 {
-		return Extension{}, apierr.Validation("cannot grant permissions the extension does not request",
+		return nil, store.TenantExt{}, apierr.Validation("cannot grant permissions the extension does not request",
 			"Requested permissions: "+strings.Join(entry.Manifest.Permissions, ", ")+".")
 	}
 	te := store.TenantExt{ID: req.ID, Version: entry.Manifest.Version, Policy: "blocked",
 		Granted: union(nil, req.GrantPermissions), InstalledAt: s.now().UTC()}
-	if !dryRun {
-		if err := s.st.PutExt(ctx, te); err != nil {
-			return Extension{}, err
-		}
-	}
-	return s.view(ctx, te)
+	return entry, te, nil
 }
 
 func (s *Service) Patch(ctx context.Context, id string, patch PolicyPatch, dryRun bool) (Extension, error) {
@@ -417,15 +527,97 @@ func (s *Service) Patch(ctx context.Context, id string, patch PolicyPatch, dryRu
 		return Extension{}, apierr.Validation("cannot approve while permissions are not granted: "+strings.Join(pend, ", "),
 			"Include them in grantPermissions to approve in one step.")
 	}
+	var changes []store.TenantExt // other extensions this change moves (dependencies raised, dependents blocked)
+	if s.deps != nil && patch.Policy != nil {
+		var err error
+		if changes, err = s.planPolicy(ctx, te, *patch.Policy, patch); err != nil {
+			return Extension{}, err
+		}
+	}
 	if !dryRun {
+		for _, c := range changes {
+			if err := s.st.PutExt(ctx, c); err != nil {
+				return Extension{}, err
+			}
+		}
 		if err := s.st.PutExt(ctx, te); err != nil {
 			return Extension{}, err
+		}
+		if s.deps != nil && patch.Policy != nil {
+			ids := []string{}
+			for _, c := range changes {
+				ids = append(ids, c.ID+"="+c.Policy)
+			}
+			if aerr := s.deps.Record(ctx, "extension.policy", id, nil, map[string]any{"policy": *patch.Policy, "alsoChanged": ids}); aerr != nil {
+				return Extension{}, aerr
+			}
 		}
 	}
 	return s.view(ctx, te)
 }
 
+// planPolicy checks a policy change against the dependency graph. It returns the other extensions that must
+// change with it: dependencies raised to the new policy (withDependencies) or dependents blocked (cascade).
+func (s *Service) planPolicy(ctx context.Context, te store.TenantExt, policy string, patch PolicyPatch) ([]store.TenantExt, error) {
+	if cur, ok, err := s.st.GetExt(ctx, te.ID); err != nil || (ok && cur.Policy == policy) {
+		return nil, err // unchanged policy: nothing to resolve (te already carries the new value)
+	}
+	u, err := s.deps.Universe(ctx, s.deps.Offers, nil)
+	if err != nil {
+		return nil, err
+	}
+	plan := extdeps.PlanPolicy(u, te.ID, policy, patch.Cascade, patch.WithDependencies)
+	if perr := plan.Err(); perr != nil {
+		return nil, s.deps.Record(ctx, "extension.policy", te.ID, perr, map[string]any{"policy": policy, "problems": plan.Problems})
+	}
+	others := plan.Steps[:max(len(plan.Steps)-1, 0)]
+	if policy == "blocked" {
+		others = plan.Steps[:max(len(plan.Steps)-1, 0)]
+	}
+	if len(others) > 0 {
+		if policy == "blocked" {
+			if plan.Confirm == "" || patch.Confirm != plan.Confirm {
+				return nil, s.deps.Record(ctx, "extension.policy", te.ID, extdeps.NeedConfirmation(plan, "cascade=true"), map[string]any{"policy": policy})
+			}
+		} else if !patch.WithDependencies {
+			return nil, extdeps.NeedConfirmation(plan, "withDependencies=true")
+		}
+	}
+	var out []store.TenantExt
+	for _, st := range others {
+		other, ok, err := s.st.GetExt(ctx, st.ID)
+		if err != nil || !ok {
+			return nil, err
+		}
+		if policy == "blocked" {
+			other.Policy = "blocked"
+		} else {
+			other.Policy = st.Policy
+			if e, ok := s.cat.ForTenant(tenantOf(ctx), other.ID, other.Version); ok {
+				if pend := missing(e.Manifest.Permissions, other.Granted); len(pend) > 0 {
+					return nil, apierr.Validation("cannot approve dependency "+other.ID+" while its permissions are not granted: "+strings.Join(pend, ", "),
+						"Approve "+other.ID+" first with grantPermissions, then retry.")
+				}
+			}
+		}
+		out = append(out, other)
+	}
+	return out, nil
+}
+
+func tenantOf(ctx context.Context) string {
+	p, _ := tenant.PrincipalFrom(ctx)
+	return p.TenantID
+}
+
+// Uninstall removes an extension. Extensions that require it block the removal unless cascade is set and
+// confirm equals the token the refusal returned (it names the exact set that would be removed too).
 func (s *Service) Uninstall(ctx context.Context, id string) error {
+	return s.UninstallCascade(ctx, id, false, "")
+}
+
+// UninstallCascade is Uninstall with the cascade option (see Uninstall).
+func (s *Service) UninstallCascade(ctx context.Context, id string, cascade bool, confirm string) error {
 	_, p, err := s.get(ctx, id)
 	if err != nil {
 		return err
@@ -433,18 +625,48 @@ func (s *Service) Uninstall(ctx context.Context, id string) error {
 	if err := requireAdmin(p); err != nil {
 		return err
 	}
-	if err := s.st.DeleteExt(ctx, id); err != nil {
-		return err
+	remove := []string{id}
+	if s.deps != nil {
+		u, err := s.deps.Universe(ctx, nil, nil)
+		if err != nil {
+			return err
+		}
+		plan := extdeps.PlanRemove(u, id, "uninstall", cascade)
+		if perr := plan.Err(); perr != nil {
+			return s.deps.Record(ctx, "extension.uninstall", id, perr, map[string]any{"problems": plan.Problems})
+		}
+		if plan.RequiresConfirmation && confirm != plan.Confirm {
+			return s.deps.Record(ctx, "extension.uninstall", id, extdeps.NeedConfirmation(plan, "cascade=true"), nil)
+		}
+		remove = remove[:0]
+		for _, st := range plan.Steps {
+			remove = append(remove, st.ID)
+		}
 	}
-	s.cat.Unassign(p.TenantID, id)
-	for _, f := range s.onUninstall {
-		f(ctx, p.TenantID, id)
+	for _, x := range remove {
+		if err := s.st.DeleteExt(ctx, x); err != nil {
+			return err
+		}
+		s.cat.Unassign(p.TenantID, x)
+		for _, f := range s.onUninstall {
+			f(ctx, p.TenantID, x)
+		}
+	}
+	if s.deps != nil {
+		return s.deps.Record(ctx, "extension.uninstall", id, nil, map[string]any{"removed": remove, "cascade": cascade})
 	}
 	return nil
 }
 
-// SetMine enables or disables an approved extension for the current user only.
+// SetMine enables or disables an approved extension for the current user only. Enabling also enables the
+// required dependencies (they must be approved; a blocked one refuses the request). Disabling refuses while
+// other extensions the user has enabled require it, unless cascade is set and confirm names the exact set.
 func (s *Service) SetMine(ctx context.Context, id string, enabled bool) (Extension, error) {
+	return s.SetMineCascade(ctx, id, enabled, false, "")
+}
+
+// SetMineCascade is SetMine with the cascade option for disabling.
+func (s *Service) SetMineCascade(ctx context.Context, id string, enabled bool, cascade bool, confirm string) (Extension, error) {
 	te, _, err := s.get(ctx, id)
 	if err != nil {
 		return Extension{}, err
@@ -455,10 +677,71 @@ func (s *Service) SetMine(ctx context.Context, id string, enabled bool) (Extensi
 	if te.Policy == "required" && !enabled {
 		return Extension{}, apierr.Conflict("required_extension", id+" is required by your admin and cannot be disabled", "")
 	}
+	if s.deps != nil {
+		u, err := s.deps.Universe(ctx, nil, nil)
+		if err != nil {
+			return Extension{}, err
+		}
+		if enabled {
+			if err := s.enableWithDependencies(ctx, u, id, map[string]bool{}); err != nil {
+				return Extension{}, err
+			}
+			return s.view(ctx, te)
+		}
+		var on []string // dependents the user currently runs
+		for _, d := range extdeps.PlanRemove(u, id, "disable", true).Dependents {
+			if ok, _ := s.Enabled(ctx, d); ok {
+				on = append(on, d)
+			}
+		}
+		if len(on) > 0 {
+			token := extdeps.ConfirmToken(id, on)
+			if !cascade || confirm != token {
+				e := apierr.Conflict("has_dependents", id+" is required by "+strings.Join(on, ", ")+", which you have enabled",
+					"Disable them first, or repeat with cascade=true and confirm="+token+".")
+				return Extension{}, s.deps.Record(ctx, "extension.disable-mine", id, e, map[string]any{"dependents": on})
+			}
+			for _, d := range on {
+				if dte, ok, _ := s.st.GetExt(ctx, d); ok && dte.Policy == "required" {
+					return Extension{}, apierr.Conflict("required_extension", d+" is required by your admin and cannot be disabled, so "+id+" must stay on", "")
+				}
+				if err := s.st.SetUserPref(ctx, d, false); err != nil {
+					return Extension{}, err
+				}
+			}
+			_ = s.deps.Record(ctx, "extension.disable-mine", id, nil, map[string]any{"cascade": on})
+		}
+	}
 	if err := s.st.SetUserPref(ctx, id, enabled); err != nil {
 		return Extension{}, err
 	}
 	return s.view(ctx, te)
+}
+
+// enableWithDependencies turns the extension and its required dependencies on for the user, dependencies first.
+func (s *Service) enableWithDependencies(ctx context.Context, u extdeps.Universe, id string, seen map[string]bool) error {
+	if seen[id] {
+		return nil
+	}
+	seen[id] = true
+	in, ok := u.Installed[id]
+	if !ok {
+		return apierr.Conflict(extdeps.CodeMissingDependency, "a required dependency "+id+" is not installed", "Ask an admin to install it.")
+	}
+	if in.Policy == "blocked" {
+		return apierr.Forbidden("not_approved", id+" is not approved for users", "Ask an admin to approve it.")
+	}
+	if in.Manifest != nil {
+		for _, d := range in.Manifest.Dependencies {
+			if d.Optional {
+				continue
+			}
+			if err := s.enableWithDependencies(ctx, u, d.ID, seen); err != nil {
+				return err
+			}
+		}
+	}
+	return s.st.SetUserPref(ctx, id, true)
 }
 
 func (s *Service) Search(ctx context.Context, q, category, cursor string, limit int) (StorePage, error) {
@@ -531,7 +814,7 @@ func (s *Service) Boot(ctx context.Context) (Boot, error) {
 		if !ok {
 			continue
 		}
-		on, err := s.effectiveEnabled(ctx, te, entry)
+		on, err := s.loads(ctx, te, entry)
 		if err != nil {
 			return Boot{}, err
 		}

@@ -20,9 +20,11 @@ import { buildShell, root } from "../../scripts/build.mjs";
 // The first paint is unchanged (the screen is its own lazy chunk).
 // M2g (agent extension points in the host context: gating, audit, five registration calls; validated layout store): initial app 18.0 -> 19.0 KB gzip (budget 19.5).
 // M2d.5 devtools (shell/diagnostics.ts: the recording fetch wrapper for window.nebula.diagnostics, must be in place before the first request): initial app measured 19.2 KB gzip (budget 19.5).
-// X16 (extension.upload, registry.list|add|remove commands, multipart support in the api client): total measured 92.4 -> 92.4+1.0 = 94601 B gzip (within the 100 KB budget); first paint unchanged.
-// Settings page + provisioning UI, extension-point/plan chips and the layout slots: lazy screens 42.3 -> 47.6 KB gzip measured (budget 50), total 84 -> 96.1 KB (budget 100). The first paint (initial app 19.9 KB incl. diagnostics) is unchanged by these lazy chunks.
-const BUDGET = { initialApp: 20 * 1024, initialLogin: 29.5 * 1024, lazyScreens: 50 * 1024, total: 100 * 1024 };
+// X15 (extension points): the first paint only gains the refusal facade for ctx.points and the on-demand loader (the registry itself, the schema
+// checker and the semver matcher are lazy chunks): initial app 19.95 -> 20.21 KB gzip measured (budget 20.5). Main had also grown without raising the
+// budgets (settings, metrics: lazy screens 47.6 KB, total 96.1 KB gzip measured before X15); the points chunk adds 2.2 KB to the lazy set. Raised here to lazy 50 (49.9 measured), total 100 (98.6 measured).
+// Raised for the API tokens tab (M3.4) and the dependency dialogs (X15); both are lazy chunks. Measured: lazy 51.4 KB, total 102.5 KB. X19 moves datasource screens out of the shell, lower this then.
+const BUDGET = { initialApp: 20.5 * 1024, initialLogin: 29.5 * 1024, lazyScreens: 52 * 1024, total: 104 * 1024 };
 const out = join(root, "dist/shell");
 const gz = (f) => gzipSync(readFileSync(join(out, f)), { level: 9 }).length;
 const staticImports = (f) => [...readFileSync(join(out, f), "utf8").matchAll(/(?:^|[;}])\s*(?:import|export)\s*(?:[^"'`;]*?from)?\s*"\.\/([^"]+\.js)"/g)].map((m) => m[1]);
