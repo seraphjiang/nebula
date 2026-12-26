@@ -240,10 +240,64 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   # >>> paths:M1b (extension store)
   # >>> paths:M2b (agent)
+  /v1/agent/sessions/{id}:
+    get:
+      operationId: getAgentSession
+      x-nebula-scope: agent
+      tags: [agent]
+      summary: Session state, message history and pending approvals (for reloading the panel)
+      parameters: [ { name: id, in: path, required: true, schema: { type: string } } ]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AgentSessionDetail" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/agent/sessions/{id}/cancel:
+    post:
+      operationId: cancelAgentRun
+      x-nebula-scope: agent
+      tags: [agent]
+      summary: Cancel the run in progress, if any. Pending approvals of that run are cancelled. Safe to repeat.
+      parameters: [ { name: id, in: path, required: true, schema: { type: string } } ]
+      responses:
+        "204": { description: Cancelled or nothing to cancel }
+        default: { $ref: "#/components/responses/Error" }
   # >>> paths:M3 (identity)
   # >>> paths:M4 (vault, datasources)
   # >>> paths:M5 (wasm)
   # >>> paths:M6 (integrations)
+  /v1/agent/mcp-servers:
+    get:
+      operationId: listAgentMcpServers
+      x-nebula-scope: admin
+      tags: [agent]
+      summary: External MCP servers the agent of this tenant may use (admin)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/AgentMcpServer" } } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/agent/mcp-servers/{name}:
+    put:
+      operationId: putAgentMcpServer
+      x-nebula-scope: admin
+      tags: [agent]
+      summary: Add or replace an external MCP server (streamable HTTP). The host must be on the operator allowlist. (admin)
+      parameters:
+        - { name: name, in: path, required: true, schema: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,30}$" } }
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+        - { $ref: "#/components/parameters/DryRun" }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/AgentMcpServerInput" } } }
+      responses:
+        "200": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/AgentMcpServer" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteAgentMcpServer
+      x-nebula-scope: admin
+      tags: [agent]
+      summary: Remove an external MCP server (admin)
+      parameters: [ { name: name, in: path, required: true, schema: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,30}$" } } ]
+      responses:
+        "204": { description: Removed }
+        default: { $ref: "#/components/responses/Error" }
   /mcp:
     post:
       operationId: mcp
@@ -403,7 +457,9 @@ components:
         - { type: object, required: [type, id], properties: { type: { const: tool_result }, id: { type: string }, output: {}, error: { $ref: "#/components/schemas/Error" } } }
         - { type: object, required: [type, component, props], properties: { type: { const: ui_block }, component: { type: string }, props: {} } }
         - { type: object, required: [type, approvalId, action], properties: { type: { const: approval_request }, approvalId: { type: string }, action: { type: string }, input: {}, diff: {} } }
-        - { type: object, required: [type], properties: { type: { const: done }, usage: { type: object } } }
+        - { type: object, required: [type], properties: { type: { const: done }, usage: { type: object }, stopReason: { type: string } } }
+        - { type: object, required: [type, error], properties: { type: { const: error }, error: { $ref: "#/components/schemas/Error" } }, description: "A failure after the stream started (provider error, budget, max steps, cancellation). Followed by done." }
+        - { type: object, required: [type, approvalId, decision], properties: { type: { const: approval_resolved }, approvalId: { type: string }, decision: { enum: [approve, deny, expired, cancelled] } } }
     TokenRequest:
       type: object
       required: [scopes]
@@ -418,7 +474,38 @@ components:
       properties: { token: { type: string }, expiresAt: { type: string, format: date-time } }
     # >>> schemas:M1b
     # >>> schemas:M2b
+    AgentSessionDetail:
+      type: object
+      required: [id, createdAt, tokensUsed, tokenBudget, running, messages, pendingApprovals]
+      properties:
+        id: { type: string }
+        createdAt: { type: string, format: date-time }
+        tokensUsed: { type: integer }
+        tokenBudget: { type: integer }
+        running: { type: boolean }
+        messages: { type: array, items: { type: object, required: [role], properties: { role: { enum: [user, assistant, tool] }, text: { type: string }, toolCalls: { type: array, items: { type: object } }, toolCallId: { type: string }, isError: { type: boolean } } } }
+        pendingApprovals: { type: array, items: { type: object, required: [approvalId, action, expiresAt], properties: { approvalId: { type: string }, action: { type: string }, input: {}, diff: {}, expiresAt: { type: string, format: date-time } } } }
     # >>> schemas:M3
     # >>> schemas:M4
     # >>> schemas:M5
     # >>> schemas:M6
+    AgentMcpServerInput:
+      type: object
+      required: [url]
+      properties:
+        url: { type: string, description: "https URL of the streamable HTTP MCP endpoint; http only for loopback. The host must be on the operator allowlist." }
+        tokenEnv: { type: string, pattern: "^NEBULA_MCP_TOKEN_[A-Z0-9_]+$", description: "Name of the server environment variable holding the bearer token. The token itself is never stored or returned." }
+        approval: { enum: [always, readOnlyAnnotated], default: always, description: "always: every call of this server's tools needs human approval. readOnlyAnnotated: tools annotated readOnlyHint run without approval." }
+        enabled: { type: boolean, default: true }
+        toolAllowlist: { type: array, items: { type: string }, description: "Only these tool names are offered to the agent. Empty means all." }
+    AgentMcpServer:
+      type: object
+      required: [name, url, approval, enabled]
+      properties:
+        name: { type: string }
+        url: { type: string }
+        tokenEnv: { type: string }
+        approval: { enum: [always, readOnlyAnnotated] }
+        enabled: { type: boolean }
+        toolAllowlist: { type: array, items: { type: string } }
+        updatedAt: { type: string, format: date-time }
