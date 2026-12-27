@@ -325,9 +325,9 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 ## X25 pass 1 ranked fixes (docs/UX-REVIEW-3.md; evidence in docs/ux/review3/)
 - [ ] X25.5 Modals at viewport level: scrim over the whole window, max-height with internal scroll, sticky footer; dialogs from extension pages are centred on the extension box and clipped (Add data source starts 186px above the top, Add button cut off, also at 390px) [lane A]
 - [ ] X25.6 Toasts must not cover row actions: after Install, Review and approve is unclickable about 5 s; Test after adding a data source waits the same [lane A]
-- [ ] X25.7 Add a data source in about 4 steps (type tiles, only required fields: Prometheus form shows 17 for 2 required, Save and test in one action); today 7 steps (Grafana 5) [lane B]
-- [ ] X25.8 Install and enable an extension in 5 steps (today 10, 7 s waiting on a toast): inline unsigned acknowledgement and policy, no Reload now [lane B]
-- [ ] X25.9 Remove duplicated entry points: Home lists the same destinations three times, dashboards has four importer buttons, Migration has two New migration buttons [lane B]
+- [x] X25.7 Add a data source in about 4 steps (type tiles, only required fields: Prometheus form shows 17 for 2 required, Save and test in one action); today 7 steps (Grafana 5) [lane B]
+- [x] X25.8 Install and enable an extension in 5 steps (today 10, 7 s waiting on a toast): inline unsigned acknowledgement and policy, no Reload now [lane B]
+- [x] X25.9 Remove duplicated entry points: Home lists the same destinations three times, dashboards has four importer buttons, Migration has two New migration buttons [lane B]
 - [ ] X25.10 Settings useful or honest: read-only table repeating the Data sources tab, API tokens tab errors with not implemented in the harness build [lane C]
 - [ ] X25.11 Use the empty space on sparse pages (Data sources, Migration, Settings, Search, Store at 7-10% content; target at least 15%, median 26%); compact My extensions (2.3 screens for 10 extensions) and Developer tools [lane C]
 - [ ] X25.12 One-click correlation: Related strip (Logs / Trace / Metrics) and a Back to logs chip instead of browser Back; log-trace-metrics-log is 6 steps today; Traces first result in 1 step with filters collapsed [lane D]
@@ -336,3 +336,4 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 - [ ] X25.15 Ratchet: docs/ux/review3/budget-ratchet.json must pass; budget-target.json fails today by design; tighten each pass
 - [ ] R35-01 metricsLink (extensions/_shared/src/links.ts) hardcodes http_requests_total{service=...} and omits \n in escaping (nit): use the datasource names and escape \n [lane D]
 - [ ] X26.2 Feedback follow-ups: top-bar entry point (needs a shell extension point for the top bar), submit must require a signed-in user session not a read-only API token, per-admin unread tracking, persistent rate limit, capture check in Firefox and Safari and the getDisplayMedia fallback, paste with real clipboard permission
+- [ ] X25.16 Lane B follow-ups: at 390px the install, API token, extension policy and metrics-to-traces flows do not complete in the automated metrics run (Store tab and row menu unreachable); content share dropped on Home, Dashboards and Migration (lane C to fill); switch the lane B specs back from dispatched clicks to normal clicks after lane A (X25.5)
