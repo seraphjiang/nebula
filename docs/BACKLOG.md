@@ -287,3 +287,4 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 - [~] X21.9 Fix the second punch list in two lanes: shell (nav highlight, Hello sample placement, agent panel layout/composer/sent-vs-withheld view, breadcrumbs, sign-in, Home getting-started and health loading cue) and extensions (developer text and API paths out of user-facing errors and search results, compact dashboard panel errors, Traces tables, Extensions/Store tables, mobile trace waterfall)
 - [ ] R31-01 (major, X23) shared Preact: freeze preact.options and shared kit exports after shell init, keep sensitive shell views on a private Preact copy, negative tests (must land with X23)
 - [ ] R31-02 (nit, X23) see feedback/20261227-pass31.md
+- [ ] R31-03 (nit) sign-in dummyHash must use the same hash parameters as real (possibly upgraded) hashes so unknown-user timing stays equal
