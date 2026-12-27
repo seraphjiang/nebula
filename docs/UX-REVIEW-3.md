@@ -189,3 +189,123 @@ Evidence: `docs/ux/review3/fixes-c/<page>-before.jpg` and `-after.jpg` (1440 px,
 - X25.11, content share at 1440 (before, after): Search 10 to 29% (lists everything indexed, tips panel), Data sources 7 to 15% (summary strip, types and health panel), Migration 7 to 15% (what can be migrated panel), Settings 9 to 22%, Extensions Store 9 to 15% (summary strip, how installing works), Developer tools 24 to 33% (one summary line per row, details on demand, no centred 1200 px column), My extensions 17 to 29% and 2.3 to 1.2 screens (two columns, two-line descriptions). Median at 1440 17 to 20%. Phones went up as well (all seven pages at least 31%).
 - X25.13, the kit and shell minimum font is 12 px (`--nb-text-2xs`, kbd, nav labels, menu labels, avatars, chart ticks, inline code). Left for other lanes: nothing known; the ratchet pins 12 px on these pages.
 - Not fixed: the API tokens screen in the harness build is the honest unavailable state (10% content); when tokens exist the page is the table as before.
+
+## 10. Pass 2 (2026-12-27, independent re-review of main after lanes A to D, feedback and migration extensions)
+
+Method as in section 1, on the built binary with fakes on loopback (no live site). Every screen was walked at 1440 px light and dark and at 390 px light (dark at 390 for Home, Settings and the feedback dialog); `node scripts/ux-metrics.mjs` was re-run in full three times (64 screens, 60 task runs; raw numbers `docs/ux/review3/metrics.json`, the state just before this pass is `metrics-before-pass2.json`, the original pass 1 numbers are in section 2). The runner got the new scenes: flows `send-feedback`, `send-feedback-with-picture`, `send-feedback-via-nav`, `start-migration`, `reach:Feedback`, screens `feedback-dialog`, `feedback-inbox`, `migrate-wizard`, and shot ids `P2-01` to `P2-07`. Two runner defects were fixed on the way (both made the Store screen and the U02/U03 repro fail: the Store now lists two installable extensions, so `button:text-is('Install')` is ambiguous and needs `.first()`; and the policy flow used the policy the row already had, see 10.5). Evidence: screenshots `docs/ux/review3/shots/P2-*.jpg`, clips `docs/ux/review3/video-pass2/*.webm` (68 to 135 KB each). Grafana was not re-measured (pass 1 numbers still stand; Grafana has no in-product feedback form or migration wizard to compare with).
+
+### 10.1 Headline numbers (before = pass 1, now = this pass)
+
+| Measure | Pass 1 | Pass 2 | Note |
+|---|---|---|---|
+| Median content share, 1440 (same 29 screens) | 19% | **17%** | it was 20% after lane C; Home, Traces, Dashboards, agent panel lost share (regression, 10.3). Bar 26%: not met |
+| Median content share, 390 | 42% | 44% | |
+| Median empty share 1440 / 390 | 60% / 52% | 61% / 50% | |
+| Median chars / controls above the fold, 1440 | 825 / 34 | 890 / 36 | |
+| Smallest font | 11 px | **12 px** on all 64 screens | bar met |
+| Steps to first result, Explorer / Metrics / Traces | 1 / 1 / 2 | **1 / 1 / 1** (390: 2 / 2 / 2) | bar met |
+| Steps to add a data source (with Test) | 7 (390: 8) | **4** (390: 5) | bar met |
+| Steps to add sample data | 2 (390: 3) | 2 (3) | |
+| Steps log to trace | 3 (390: 4) | **2** (3) | bar met |
+| Steps log to trace to metrics and back | 6 (390: 7) | **4** (5) | bar met |
+| Steps to install and enable | 10 (390: not completed) | **5** (390: **6**) | bar met; no Reload now |
+| Steps to change an extension policy | 3 (390: not completed) | 3 (390: **4**, completes) | see 10.5 |
+| Time a toast blocks an action | about 5 s | under 0.6 s | |
+| Dialog outside the viewport | up to 186 px | 0 px (feedback dialog y 16 to 884 at 1440, full height on a phone) | |
+| Send feedback (new): shortcut / with picture / via the nav entry | - | 3 / 4 / 4 (390: 3 / 4 / **5**) | 10.4 |
+| Start a migration to the plan (new) | - | 7 (390: 8) | |
+| `--budget=target` (pass 1 bar) | 16 violations | 6, all content share: Traces 14% and 11% after Search, Dashboards list 13%, Dashboard view 13%, Migration 14%, API tokens 10% (all 1440) | the step bars are all met |
+
+### 10.2 Scorecard deltas (1440, light; 1 to 5, same method; Mean is the mean of the seven dimensions that apply)
+
+| Screen | Layout | Density | Find | Config | Add data | Correlate | Consistency | Mean | Pass 1 | Delta | Content before | Content now |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Home | 4 | 2 | 4 | 3 | 3 | 3 | 4 | **3.3** | 3.3 | 0.0 | 23% | 16% |
+| Explorer | 4 | 4 | 3 | 3 | - | 5 | 4 | **3.8** | 3.8 | 0.0 | 32% | 33% |
+| Metrics | 4 | 4 | 4 | 3 | - | 5 | 4 | **4.0** | 3.8 | +0.2 | 36% | 38% |
+| Traces (search) | 3 | 2 | 4 | 3 | - | 5 | 3 | **3.3** | 3.2 | +0.1 | 19% | 14% |
+| Trace detail | 5 | 4 | 4 | - | - | 5 | 4 | **4.4** | 4.2 | +0.2 | 29% | 31% |
+| Dashboards list | 3 | 2 | 4 | 3 | 3 | - | 3 | **3.0** | 3.0 | 0.0 | 15% | 13% |
+| Dashboard view and editor | 3 | 3 | 3 | 2 | 2 | 2 | 3 | **2.6** | 2.6 | 0.0 | 13% | 13% |
+| Search | 3 | 3 | 3 | - | - | 3 | 3 | **3.0** | 2.8 | +0.2 | 10% | 29% |
+| Data sources | 4 | 3 | 4 | 4 | 4 | - | 4 | **3.8** | 2.8 | +1.0 | 7% | 15% |
+| Sample data | 4 | 4 | 4 | 4 | 5 | 3 | 4 | **4.0** | 4.0 | 0.0 | 28% | 28% |
+| Migration | 3 | 3 | 3 | 3 | 3 | - | 3 | **3.0** | 2.8 | +0.2 | 7% | 14% |
+| Settings (hub) | 4 | 3 | 4 | 3 | - | - | 4 | **3.6** | 1.8 | +1.8 | 9% | 22% |
+| Extensions admin | 3 | 3 | 3 | 4 | 4 | - | 3 | **3.3** | 3.0 | +0.3 | 15% | 15% |
+| My extensions | 3 | 3 | 3 | 3 | - | - | 3 | **3.0** | 2.8 | +0.2 | 17% | 29% |
+| Developer tools | 3 | 4 | 3 | 3 | - | - | 3 | **3.2** | 3.0 | +0.2 | 24% | 33% |
+| Command palette | 4 | 4 | 5 | - | - | - | 4 | **4.2** | 4.2 | 0.0 | 48% | 46% |
+| Agent panel | 4 | 3 | 3 | 3 | - | 3 | 4 | **3.3** | 3.3 | 0.0 | 20% | 15% |
+| Sign-in | 4 | 2 | - | - | - | - | 4 | **3.3** | 3.3 | 0.0 | 3% | 3% |
+| Feedback dialog (new) | 4 | 4 | 3 | 4 | - | - | 4 | **3.8** | - | new | - | 29% (60% with a picture) |
+| Feedback inbox (new) | 3 | 2 | 3 | 3 | - | - | 3 | **2.8** | - | new | - | 8% |
+| Migration wizard (new) | 4 | 3 | 3 | 3 | 3 | - | 3 | **3.2** | - | new | - | 12% |
+
+Dimension means (pass 1 to pass 2; pass 2 also counts the three new screens): layout 3.4 to 3.6, density 2.9 to 3.1, findability 3.5 to 3.5, configurability 2.9 to 3.2, add data 3.0 to 3.4, correlation 3.2 to 3.8, consistency 3.4 to 3.5. Findability did not move: the new destinations are hidden on the Explorer icon rail (P2-04) and Feedback has no visible entry (10.4). Density is still the lowest dimension apart from Settings-like pages: 9 of 29 screens at 1440 are under 15% content.
+
+Dark mode: all of the above also walked in dark at 1440 (feedback dialog, picture step, inbox, detail, sent, migration, settings hub, Home); no contrast or token problem seen, the screenshot preview keeps the page in the page's own theme. 390 px: no horizontal scroll on any measured screen, smallest font 12 px.
+
+### 10.3 Regressions since pass 1 and after the lanes
+
+| Id | What | Evidence |
+|---|---|---|
+| R1 | Median content share at 1440 fell from 20% (after lane C) to 17%: Home 23% to 16% (the suggestion rows were removed without the space being used: 62% empty), Traces 19% to 14% (results table under a one-line banner, Filters and Options as plain words), Traces after Search 16% to 11%, Dashboards list 15% to 13%, agent panel 20% to 15% | metrics.json against metrics-before-pass2.json; shots/P2-05 |
+| R2 | Migration at 1440 is 14%, below lane C's 15% (the page gained the "What can be migrated" panel but the empty card is short; the wizard is 12%). The unit test now carries a named allowance (`tests/unit/ux-metrics.test.mjs`) until fix 8 lands | shots/P2-02 |
+| R3 | N03 ("Custom" outlined as if selected) and N04 (Extensions tab bar at 390 ends at "Audit log", Revocations and Trust out of sight with no cue) are still there | shots/P2-04, shots/P2-07 |
+
+### 10.4 New problems
+
+| Id | Finding | Evidence |
+|---|---|---|
+| P2-01 | **The feedback picture does not look like the page.** The one-click capture re-renders the page narrower than it is: sidebar labels are cut ("Ho...", "Explo..."), "Search or run Ctrl K" and "Getting started of 4 done" overlap. An admin reading the inbox cannot trust the picture for layout bugs, which is its main use. | shots/P2-01-feedback-capture-fidelity.jpg, shots/P2-06-mobile-feedback-picture.jpg, video-pass2/send-feedback-with-picture.webm |
+| P2-02 | **No way to send feedback on a phone in one go.** Alt+Shift+F needs a keyboard; there is no button in the top bar. The only visible entry is the sidebar item "Feedback" (it opens the inbox, so the person sees a list before the form): 5 steps at 390 against 3 on desktop. On desktop a first-time user also cannot discover it (no hint in the top bar, none on error pages). | video-pass2/send-feedback-via-nav-390.webm |
+| P2-03 | Feedback dialog is tall: 868 px of 900 with a picture (message field scrolled out of view at 390 after "Capture"); the page-details block (checkbox, explanation, list) is the longest part for an optional step. | shots/P2-06 |
+| P2-04 | **Feedback inbox is 8% content** (one row, 70% empty), the title is shown twice ("Feedback (1 new)" in the bar and "Feedback inbox"), and the Kind filter is a labelled select taking a row. No preview of the picture or the page in the list; the admin must open every item to see whether it has a screenshot. | shots/P2-03-feedback-inbox-sparse.jpg |
+| P2-05 | **Migration wizard copy says "Four short steps" above five step pills** (Source, What to move, Plan, Run, Verify and report), the target has no default (a required decision), and "Where does the data come from" lists four systems; Grafana dashboards (what the owner asked about) are only in "Import dashboards" on the list page and under Dashboards > Import, not as a visible source tile. The empty page's "Sources you can move from" list is text, not buttons: each entry should start the wizard with that source. 7 steps to reach the plan (8 on a phone). | shots/P2-02-migration-four-vs-five-steps.jpg, video-pass2/start-migration.webm |
+| P2-06 | **The Explorer sidebar still collapses to an icon rail** (chrome 9%, content jumps 190 px); the new Feedback and Migration entries are then unlabeled icons among 8 other identical icons. | shots/P2-04-explorer-icon-rail.jpg |
+| P2-07 | Traces first-open: results now appear on open (1 step), but a banner ("Showing the latest traces... Got it") sits between the toolbar and the tabs on every visit until dismissed; "Shared range", "Filters" and "Options" read as plain words, not controls (no border, no chevron). | shots/P2-05-traces-first-open-chrome.jpg |
+| P2-08 | Phone touch targets: the row action "..." in Extensions is 28 x 28 px (and the 12 first-party rows are 143 px cards, 2.5 screens). The menu itself opens correctly (shots/P2-07, 10.5). | shots/P2-07-mobile-extensions-tabs-targets.jpg |
+| P2-09 | The policy menu does not mark the current policy: it is only disabled (the item cannot be chosen again), so the person cannot see what the current policy is from the menu. | video-pass2/configure-extension-policy-390.webm |
+| P2-10 | Settings hub, Explorer/Metrics first open, Related strip and back trail are good: Explorer 33% content with Related pills and per-row Trace and Metrics links, the trail chip "Back to logs for payment" sits above the trace and Metrics pages at 390 (32 px high, all reachable), Metrics shows Logs and Traces for the service. Settings opens on Account with a section list; the API tokens section states honestly that this build issues none (the pass 1 error is gone). | shots/P2-04; video-pass2/correlate-log-to-trace-to-metrics-and-back-390.webm |
+
+### 10.5 The flows that failed at 390 in pass 1: product or runner?
+
+| Flow | Verdict | Evidence |
+|---|---|---|
+| Install and enable at 390 | **Fixed, was a product problem** (Store tab unreachable behind the clipped modal and the toast): now 6 steps, completes in 0.85 s | video-pass2/install-and-enable-extension-390.webm |
+| Extension policy at 390 | **Runner problem.** The row menu opens at 390 (button 28 px, below the fold, Playwright scrolls to it; menu fully inside the viewport, five items). The flow failed because it ran after the 1440 run on the same workspace and picked "Policy: Blocked", which is the row's current policy and is `disabled`; second attempts in a fresh page fail the same way at 1440. The flow now picks "Opt-in" on a phone: 4 steps. Product detail: P2-09 | video-pass2/configure-extension-policy-390.webm, shots/P2-07 |
+| Metrics to traces at 390, and log to trace to metrics at 390 | **Intermittent, not reproducible by hand.** In three full runs these timed out on one of three repetitions in two runs and passed in the third; in isolation 9 of 9 runs passed, and after the mutating 1440 flows the next run passed too. The Related chips are at x 71 to 355, 32 px high, visible without scrolling. Treated as runner load (the machine was running two browsers during the first full run); not proven. | video-pass2/correlate-log-to-trace-to-metrics-and-back-390.webm |
+| API token | **Runner is stale, product is honest.** The harness build has no token issuing, the section says so; the flow waits for a "New token" button that cannot exist. The flow still fails (it is not in the ratchet). Needs a harness build with tokens to measure. | section 4 U05 (the screen is in docs/ux/review3/shots/U05-token-not-implemented.jpg, before the honest-state text) |
+| Start migration at 390 | Passes alone (8 steps), fails after the other mutating flows (the final "Save and continue to plan" does not reach the plan; the page stays on the step, cause not found). Real or runner is open. | video-pass2/start-migration.webm (1440) |
+
+### 10.6 Still failing the pass 1 bar, and fixes (ranked by impact x effort)
+
+| Rank | Fix | Where | Expected change | Effort |
+|---|---|---|---|---|
+| 1 | Make the feedback picture faithful: render the capture at the real window width and CSS pixel size (clone the document at `innerWidth` with the same fonts and the app stylesheet), compare it with a reference page in a unit test; fall back to the browser's own capture prompt when the clone differs | `shell/pagectx.ts`, `extensions/feedback/web/src/image.ts` | P2-01 gone; the picture matches the page at 1440 and 390 | M |
+| 2 | A feedback button in the top bar next to the theme menu (icon with the label "Feedback" in the tooltip, hidden when the extension is off); on phones the same button opens the form directly; hint "Alt+Shift+F" in the tooltip | shell top bar, feedback `registerTopbar` | feedback from a phone 5 to 2 steps (tap, type, send: 3); desktop mouse 4 to 3; findability of feedback 3 to 4 | S |
+| 3 | Win back content share: Home fills the freed rows with a "Recent activity" list (last 5 pages and saved searches) and a data-health strip; Traces drops the banner into the empty state only, makes "Shared range", "Filters", "Options" outline buttons; Dashboards list shows 3 columns of cards with a last-modified line | home, trace, dashboards views | median 1440 17% to 22%; Home 16% to 24%, Traces 14% to 20%, Dashboards 13% to 19%; no screen under 15% except sign-in, 404, Hello | M |
+| 4 | Migration: tiles for the four sources plus "Grafana dashboards", "Splunk dashboards" that start the wizard with the source chosen (or the dashboard import with the importer chosen); fix the copy ("Five steps"); default target to the only reachable one; wizard step 1 and 2 on one page when the target is known | `extensions/migrate/web/src/app.tsx` | steps to the plan 7 to 4 (390: 8 to 5); Migration 14% to 20%; the Grafana question answered at first sight | M |
+| 5 | Keep the sidebar open on Explorer or show labels on hover and keep the rail only when the person collapses it (persisted choice) | shell nav | P2-06 closed; chrome stable at 22%; findability on Explorer 3 to 4 | S |
+| 6 | Feedback inbox: one title (drop the bar title or the page header), a preview cell (thumbnail and the first 90 chars), the status and kind filters as chips, 2-line rows; list view sorted new first | `extensions/feedback/web/src/inbox.tsx` | content 8% to 18%; no need to open an item to see a picture | S |
+| 7 | Phones: row actions at least 40 x 40 px, and group first-party extensions in one collapsed card (12 rows to 1); tab bar scrolls with a fade cue and shows "Trust" | kit RowMenu, Tabs, admin view | Extensions at 390 2.5 screens to 1.2; N04 closed; P2-08 closed | S |
+| 8 | Mark the current policy in the row menu (check mark, not disabled) and show it as the menu title | admin view | P2-09 closed; one fewer lookup | S |
+| 9 | Feedback dialog: collapse "Page details" to one line ("Attach page details" with the list behind a link), scroll the message field into view after a capture, keep the dialog under 80% of the viewport | feedback compose | dialog 868 to under 700 px; P2-03 closed | S |
+| 10 | Make flows robust: the API token flow follows the real states, the Store flow uses `.first()` (done), runner starts each task on a clean workspace or states its dependency; show a "Custom" range as a button, not a selected segment (N03) | `scripts/lib/ux-flows.mjs`, kit | no runner-only failures in the next pass; N03 closed | S |
+
+Quick wins: 2, 5, 6, 7, 8, 9, 10. Structural: 1, 3, 4.
+
+### 10.7 Raised bar for pass 3 (`docs/ux/review3/budget-target.json`)
+
+- Steps: add a data source 3 (390: 4), install and enable 4 (390: 5), policy at 390 3, log to trace to metrics and back at 390 4, start a migration to the plan 5 (390: 6), send feedback with the keyboard 3 and on a phone 3, with a picture 4, via a visible entry 2 (390: 3).
+- Density: every screen except sign-in, the 404 and the Hello sample reaches 18% content at 1440 and 30% at 390 (was 15% and 25%); median at 1440 at least 22% (pass 1 bar 26% stays as the stretch); minimum font 12 px.
+- Not enforced by the runner yet, to measure next pass: touch target at least 40 px for every row action, dialog height at most 80% of the viewport, the captured picture matching the page (pixel diff under 3% against the real page).
+- The ratchet (`budget-ratchet.json`) now holds today's values for the new flows and screens; `--budget=target` fails by design today.
+
+### 10.8 What could not be measured
+
+- Real latency, real identity providers, API token creation (harness build has none), the live site (never touched).
+- Whether the 390 correlation timeouts and the post-mutation migration failure are product bugs (10.5); the migration run, verify and report steps (only the wizard up to the plan was driven).
+- Whether the feedback picture differs from the page in the same way in a browser other than the Chromium used here, and the picture of a page with a canvas or cross-origin image.
+- Screen reader and keyboard-only effort, system text scaling; dark mode at 390 beyond three screens.

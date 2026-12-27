@@ -1,5 +1,5 @@
 {
- "note": "No-regression ratchet: today's step counts (max) and content ratio minus 3 points (min). Lower the numbers when a fix lands. Run: node scripts/ux-metrics.mjs --budget=ratchet",
+ "note": "No-regression ratchet: today's step counts (max) and content ratio minus 3 points (min). Lower the numbers when a fix lands. Pass 2 (2026-12-27) added the feedback flows, start-migration, the Store tab and the three new screens. Run: node scripts/ux-metrics.mjs --budget=ratchet",
  "tasks": {
   "reach:Explorer@1440": {
    "steps": {
@@ -230,6 +230,61 @@
    "steps": {
     "max": 3
    }
+  },
+  "reach:Feedback@1440": {
+   "steps": {
+    "max": 1
+   }
+  },
+  "reach:Feedback@390": {
+   "steps": {
+    "max": 2
+   }
+  },
+  "send-feedback@1440": {
+   "steps": {
+    "max": 3
+   }
+  },
+  "send-feedback@390": {
+   "steps": {
+    "max": 3
+   }
+  },
+  "send-feedback-with-picture@1440": {
+   "steps": {
+    "max": 4
+   }
+  },
+  "send-feedback-with-picture@390": {
+   "steps": {
+    "max": 4
+   }
+  },
+  "send-feedback-via-nav@1440": {
+   "steps": {
+    "max": 4
+   }
+  },
+  "send-feedback-via-nav@390": {
+   "steps": {
+    "max": 5
+   }
+  },
+  "start-migration@1440": {
+   "steps": {
+    "max": 7
+   }
+  },
+  "install-and-enable-extension@390": {
+   "steps": {
+    "max": 6
+   }
+  },
+  "configure:extension-policy@390": {
+   "steps": {
+    "max": 4
+   }
   }
  },
  "density": {
@@ -353,7 +408,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.14
+    "min": 0.16
    }
   },
   "admin-audit@1440": {
@@ -522,7 +577,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.38
+    "min": 0.4
    }
   },
   "admin-audit@390": {
@@ -569,6 +624,54 @@
   "not-found@390": {
    "minFont": {
     "min": 11.46
+   }
+  },
+  "feedback-dialog@1440": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.26
+   }
+  },
+  "feedback-dialog@390": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.65
+   }
+  },
+  "feedback-inbox@1440": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.05
+   }
+  },
+  "feedback-inbox@390": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.23
+   }
+  },
+  "migrate-wizard@1440": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.09
+   }
+  },
+  "migrate-wizard@390": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.31
    }
   }
  }

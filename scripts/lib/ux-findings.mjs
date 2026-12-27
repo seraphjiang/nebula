@@ -4,8 +4,8 @@
 const click = (sel) => async (p) => { await p.locator(sel).first().click(); await p.waitForTimeout(900); };
 export const SHOTS = {
   "U01-modal-clipped": { path: "/settings/datasources", width: 1440, act: click("[data-testid=ds-add]") },
-  "U02-modal-scrim-host-only": { path: "/admin/extensions", bare: true, width: 1440, act: async (p) => { await p.locator("[role=tab]:text-is('Store')").click(); await p.locator("button:text-is('Install')").click(); await p.waitForTimeout(900); } },
-  "U03-toast-covers-action": { path: "/admin/extensions", bare: true, width: 1440, act: async (p) => { await p.locator("[role=tab]:text-is('Store')").click(); await p.locator("button:text-is('Install')").click(); await p.locator("[role=dialog] input[type=checkbox]").click(); await p.locator("[role=dialog] button:text-is('Install')").click(); await p.waitForTimeout(900); } },
+  "U02-modal-scrim-host-only": { path: "/admin/extensions", bare: true, width: 1440, act: async (p) => { await p.locator("[role=tab]:text-is('Store')").click(); await p.locator("button:text-is('Install')").first().click(); await p.waitForTimeout(900); } },
+  "U03-toast-covers-action": { path: "/admin/extensions", bare: true, width: 1440, act: async (p) => { await p.locator("[role=tab]:text-is('Store')").click(); await p.locator("button:text-is('Install')").first().click(); await p.locator("[role=dialog] input[type=checkbox]").click(); await p.locator("[role=dialog] button:text-is('Install')").click(); await p.waitForTimeout(900); } },
   "U04-settings-read-only": { path: "/settings", width: 1440, wait: "[role=tablist]" },
   "U05-token-not-implemented": { path: "/settings", width: 1440, act: async (p) => { await p.locator("[role=tab]:has-text('API tokens')").click(); await p.waitForTimeout(900); } },
   "U06-ds-form-17-fields": { path: "/settings/datasources", width: 1440, act: async (p) => { await p.locator("[data-testid=ds-add]").click(); await p.locator("[data-testid=ds-type-prometheus]").click(); await p.waitForTimeout(700); } },
@@ -18,5 +18,13 @@ export const SHOTS = {
   "X25.12-metrics-trail": { path: "/explorer", width: 1440, act: async (p) => { await p.locator("[data-testid=event-row]").first().waitFor(); await p.locator("[data-testid=row-related-trace-1]").click(); await p.locator("[data-testid=related-metrics]").click(); await p.locator("[data-testid=back-hop-logs]").waitFor(); await p.waitForTimeout(900); } },
   "X25.12-traces-first-result": { path: "/traces", width: 1440, wait: "[data-testid=trace-results]" },
   "X25.12-trace-trail-390": { path: "/explorer", width: 390, act: async (p) => { await p.locator("[data-testid=event-row]").first().waitFor(); await p.locator("[data-testid=row-related-trace-1]").click(); await p.locator("[data-testid=back-chip]").waitFor(); await p.waitForTimeout(600); } },
+  // X25 pass 2 (docs/UX-REVIEW-3.md, "Pass 2")
+  "P2-01-feedback-capture-fidelity": { path: "/", width: 1440, act: async (p) => { await p.keyboard.press("Alt+Shift+F"); await p.getByTestId("feedback-form").waitFor(); await p.getByTestId("feedback-text").fill("The Home page shows an empty health list"); await p.getByTestId("capture").click(); await p.getByTestId("shot-preview").waitFor({ timeout: 25000 }); await p.waitForTimeout(500); } },
+  "P2-02-migration-four-vs-five-steps": { path: "/migrate", width: 1440, act: click("[data-testid=new-migration]") },
+  "P2-03-feedback-inbox-sparse": { path: "/feedback", width: 1440, wait: "[data-testid=feedback-inbox]" },
+  "P2-04-explorer-icon-rail": { path: "/explorer", width: 1440, wait: "[data-testid=event-row]" },
+  "P2-05-traces-first-open-chrome": { path: "/traces", width: 1440, wait: "[data-testid=trace-results]" },
+  "P2-06-mobile-feedback-picture": { path: "/", width: 390, act: async (p) => { await p.keyboard.press("Alt+Shift+F"); await p.getByTestId("feedback-form").waitFor(); await p.getByTestId("feedback-text").fill("The Home page shows an empty health list"); await p.getByTestId("capture").click(); await p.getByTestId("shot-preview").waitFor({ timeout: 25000 }); await p.waitForTimeout(500); } },
+  "P2-07-mobile-extensions-tabs-targets": { path: "/admin/extensions", width: 390, wait: "button[aria-label^='Actions for']" },
   "U10-mobile-datasource-form": { path: "/settings/datasources", width: 390, act: click("[data-testid=ds-add]") },
 };
