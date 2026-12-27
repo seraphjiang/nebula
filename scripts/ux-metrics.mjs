@@ -1,6 +1,6 @@
 // UX metrics for every screen and task (docs/UX-REVIEW-3.md). Deterministic numbers: information density per screen and navigation
 // effort per task, measured in the real binary with fake data. Usage:
-//   node scripts/ux-metrics.mjs [--out=docs/ux/review3] [--widths=1440,390] [--theme=light] [--only=density|tasks|grafana --grafana=<port>] [--reps=3] [--shots=<dir>] [--budget=ratchet|target]
+//   node scripts/ux-metrics.mjs [--out=docs/ux/review3] [--widths=1440,390] [--theme=light] [--only=density|tasks|grafana --grafana=<port>] [--reps=3] [--shots=<dir>] [--budget=ratchet|target] [--screens=a,b] [--flows=a,b]
 // Needs a built binary (npm run build) or NEBULA_BIN. Loopback only; stops everything it started. Writes <out>/metrics.json and <out>/metrics.md.
 //
 // Density per screen (see scripts/lib/ux-metrics-lib.mjs): contentRatio = share of the viewport that is main-area 16 px cells touched by
@@ -13,7 +13,7 @@
 import { mkdirSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import { resolve, join } from "node:path";
 import { bootEnv, ready } from "./lib/ux-env.mjs";
-import { FLOWS, SCREENS, Task, openScreen } from "./lib/ux-flows.mjs";
+import { FLOWS, SCREENS, Task, Skip, openScreen } from "./lib/ux-flows.mjs";
 import { measurePage } from "./lib/ux-page.mjs";
 import { combineRuns, checkBudget, densityTable, effortTable, densityClass } from "./lib/ux-metrics-lib.mjs";
 
@@ -26,6 +26,8 @@ const theme = flag("theme", "light");
 const only = flag("only", "");
 const reps = Math.max(1, +flag("reps", 3));
 const shots = flag("shots", "");
+const screensOnly = flag("screens", "").split(",").filter(Boolean); // --screens=home,traces and --flows=send-feedback narrow a run (merged into the last result with --only)
+const flowsOnly = flag("flows", "").split(",").filter(Boolean);
 const grafanaPort = flag("grafana", ""); // measure a local Grafana (loopback) the same way, for comparison
 mkdirSync(out, { recursive: true });
 if (shots) mkdirSync(shots, { recursive: true });
@@ -37,12 +39,13 @@ if (only === "grafana") {
   writeFileSync(join(out, "grafana.md"), ["# Grafana comparison numbers", "", densityTable(g.density), "", effortTable(Object.fromEntries(Object.entries(g.tasks).filter(([, v]) => !v.failed)))].join("\n") + "\n");
   console.log("wrote grafana.json and grafana.md"); process.exit(0);
 }
-const env = await bootEnv({ exts: ["hello-ext", "dashboards", "search", "agent-sample", "explorer", "trace", "metrics", "sample-data", "devtools", "migrate"] });
-const prev = only && existsSync(join(out, "metrics.json")) ? JSON.parse(readFileSync(join(out, "metrics.json"), "utf8")) : null; // --only reruns merge into the last result
+const EXTS = ["hello-ext", "dashboards", "search", "agent-sample", "explorer", "trace", "metrics", "sample-data", "devtools", "migrate"];
+const env = await bootEnv({ exts: EXTS });
+const prev = (only || screensOnly.length || flowsOnly.length) && existsSync(join(out, "metrics.json")) ? JSON.parse(readFileSync(join(out, "metrics.json"), "utf8")) : null; // --only reruns merge into the last result
 const result = { generated: new Date().toISOString().slice(0, 10), theme, density: { ...prev?.density }, tasks: { ...prev?.tasks }, class: { ...prev?.class } };
 try {
   if (only !== "tasks") {
-    for (const w of widths) for (const s of SCREENS) {
+    for (const w of widths) for (const s of SCREENS.filter((x) => !screensOnly.length || screensOnly.includes(x.name))) {
       const key = `${s.name}@${w}`;
       try {
         const { page, ctx } = await openScreen(env, s, { width: w, theme });
@@ -56,30 +59,40 @@ try {
   if (only !== "density") {
     for (const w of widths) {
       // read-only flows first, then the ones that change state, so every flow sees the same seeded workspace
-      const names = Object.keys(FLOWS).sort((a, b) => !!FLOWS[a].mutates - !!FLOWS[b].mutates);
+      const names = Object.keys(FLOWS).filter((n) => !flowsOnly.length || flowsOnly.includes(n)).sort((a, b) => !!FLOWS[a].mutates - !!FLOWS[b].mutates);
       for (const name of names) {
         const f = FLOWS[name], runs = [];
-        for (let i = 0; i < (f.mutates ? 1 : reps); i++) {
-          const { ctx, url } = await env.context({ width: w, theme, bare: f.env === "bare" });
-          const page = await ctx.newPage();
-          try {
-            await page.goto(url + "/"); await ready(page); await page.locator("h1").first().waitFor();
-            const t = new Task(page, { mobile: w <= 480 }); t.dsUrl = env.promUrl;
-            await f.run(t); runs.push(t.steps);
-          } catch (e) { console.error(`task ${name}@${w}: ${String(e.message).split("\n")[0]}`); result.tasks[`${name}@${w}`] = { failed: String(e.message).split("\n")[0] }; break; }
-          finally { await ctx.close(); }
-        }
-        if (runs.length) result.tasks[`${name}@${w}`] = combineRuns(runs);
+        let stopped = false; // a failed or skipped run is the result, whatever the earlier repetitions did
+        // X25.25: a flow that changes state runs on its own fresh workspace, so the flows before it (a second Prometheus source, an installed sample, a changed policy) cannot change what it sees
+        const own = f.mutates ? await bootEnv({ exts: EXTS, withBare: f.env === "bare" }) : null;
+        const e = own ?? env;
+        try {
+          for (let i = 0; i < (f.mutates ? 1 : reps); i++) {
+            const { ctx, url } = await e.context({ width: w, theme, bare: f.env === "bare" });
+            const page = await ctx.newPage();
+            try {
+              await page.goto(url + "/"); await ready(page); await page.locator("h1").first().waitFor();
+              const t = new Task(page, { mobile: w <= 480 }); t.dsUrl = e.promUrl;
+              await f.run(t); runs.push(t.steps);
+            } catch (err) {
+              if (err instanceof Skip) { console.error(`task ${name}@${w}: skipped, ${err.message}`); result.tasks[`${name}@${w}`] = { skipped: err.message }; stopped = true; break; }
+              console.error(`task ${name}@${w}: ${String(err.message).split("\n")[0]}`); result.tasks[`${name}@${w}`] = { failed: String(err.message).split("\n")[0] }; stopped = true; break;
+            } finally { await ctx.close(); }
+          }
+        } finally { await own?.stop(); }
+        if (runs.length && !stopped) result.tasks[`${name}@${w}`] = combineRuns(runs);
       }
     }
   }
 } finally { await env.stop(); }
 
 writeFileSync(join(out, "metrics.json"), JSON.stringify(result, null, 2) + "\n");
-const okTasks = Object.fromEntries(Object.entries(result.tasks).filter(([, v]) => !v.failed));
+const okTasks = Object.fromEntries(Object.entries(result.tasks).filter(([, v]) => !v.failed && !v.skipped));
 const md = ["# UX metrics (generated by scripts/ux-metrics.mjs)", "", `Theme: ${theme}. Content = share of viewport carrying content; Chrome = sidebar, top bar, agent panel; Empty = padding and gaps.`, "",
   "## Density", "", densityTable(result.density), "", "## Navigation effort from Home", "", effortTable(okTasks)];
 const failed = Object.entries(result.tasks).filter(([, v]) => v.failed);
+const skipped = Object.entries(result.tasks).filter(([, v]) => v.skipped);
+if (skipped.length) md.push("", "## Flows skipped on this build", "", ...skipped.map(([k, v]) => `- ${k}: ${v.skipped}`));
 if (failed.length) md.push("", "## Flows that did not complete", "", ...failed.map(([k, v]) => `- ${k}: ${v.failed}`));
 writeFileSync(join(out, "metrics.md"), md.join("\n") + "\n");
 console.log(`wrote ${join(out, "metrics.json")} and metrics.md (${Object.keys(result.density).length} screens, ${Object.keys(result.tasks).length} task runs)`);
@@ -89,7 +102,7 @@ if (has("budget")) {
   if (!existsSync(f)) { console.error("no " + f); process.exit(1); }
   const budget = JSON.parse(readFileSync(f, "utf8"));
   let bad = 0;
-  for (const [k, rule] of Object.entries(budget.tasks ?? {})) { const m = result.tasks[k]; if (m && !m.failed) for (const v of checkBudget(m, rule)) { console.error(`BUDGET ${k}: ${v.key}=${v.value} (${v.limit})`); bad++; } }
+  for (const [k, rule] of Object.entries(budget.tasks ?? {})) { const m = result.tasks[k]; if (m && !m.failed && !m.skipped) for (const v of checkBudget(m, rule)) { console.error(`BUDGET ${k}: ${v.key}=${v.value} (${v.limit})`); bad++; } }
   for (const [k, rule] of Object.entries(budget.density ?? {})) { const m = result.density[k]; if (m) for (const v of checkBudget(m, rule)) { console.error(`BUDGET ${k}: ${v.key}=${v.value} (${v.limit})`); bad++; } }
   if (bad) process.exit(1);
 }

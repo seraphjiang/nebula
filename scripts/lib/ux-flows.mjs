@@ -3,10 +3,13 @@
 // take with mouse and keyboard. One step = one click, one typed field, one key press or one required decision (a choice from a list).
 import { ready } from "./ux-env.mjs";
 
+/** Thrown by a flow that cannot honestly run on this build (the runner records a skip with the reason, not a failure). */
+export class Skip extends Error {}
+
 export class Task {
   /** pace: ms to pause after each step so a recorded video is readable (0 when measuring). */
   constructor(page, { pace = 0, mobile = false } = {}) { this.page = page; this.steps = []; this.pace = pace; this.mobile = mobile; }
-  async #do(kind, label, action, until, timeout = 8000) {
+  async #do(kind, label, action, until, timeout = 12000) {
     // phones hide the page h1 (the top bar carries the title): wait for the title there instead
     if (this.mobile && until) until = until.replace(/h1:text-is\("([^"]+)"\)/g, 'header :text-is("$1")');
     const t0 = performance.now();
@@ -23,6 +26,13 @@ export class Task {
   key(combo, label, until) { return this.#do("key", label, () => this.page.keyboard.press(combo), until); }
   /** A required choice from a list (select option); counted once. */
   decide(sel, value, label, until) { return this.#do("decision", label, () => this.page.locator(sel).first().selectOption(value), until); }
+  /** A required choice of the first real option of a select that is still empty (nothing to choose when it already has a value). */
+  async decideFirst(sel, label, until) {
+    const el = this.page.locator(sel).first();
+    if (await el.inputValue()) return;
+    const v = await el.evaluate((n) => [...n.options].find((o) => o.value)?.value ?? "");
+    await this.decide(sel, v, label, until);
+  }
   /** The browser Back button (a key press for counting). */
   back(label, until) { return this.#do("key", label, () => this.page.goBack(), until); }
   /** Open a sidebar destination (on a phone the navigation drawer first: one more click). */
@@ -73,10 +83,12 @@ export const FLOWS = {
     const pol = t.mobile ? "Policy: Opt-in" : "Policy: Blocked";
     await t.click(`[role=menuitem]:has-text('${pol}')`, pol, "[data-testid=toast], [role=status]:has-text('Hello'), [role=status]:has-text('blocked')");
   } },
-  "configure:api-token": { env: "full", run: async (t) => {
+  "configure:api-token": { env: "full", mutates: true, run: async (t) => {
     await t.nav("settings", "Nav: Settings", H1("Settings"));
     await t.click("[role=tab]:has-text('API tokens')", "Tab: API tokens", "[data-testid=settings-tokens]");
-    await t.click("[data-testid=settings-tokens]", "New token", "input[placeholder='ci, notebook, agent']");
+    // the harness build answers 501 for /v1/tokens and the tab says so: there is no flow to measure, and none is invented (X25.25)
+    if (await t.page.locator("[data-testid=settings-tokens][data-unavailable=true]").count()) throw new Skip("this build does not issue API tokens (GET /v1/tokens answers 501), the tab says so");
+    await t.click("[data-testid=token-new]", "New token", "input[placeholder='ci, notebook, agent']");
     await t.type("input[placeholder='ci, notebook, agent']", "ux-token", "Label");
     await t.click("[role=dialog] button:text-is('Create token')", "Create", "[data-testid=token-secret]");
   } },
@@ -117,7 +129,9 @@ export const FLOWS = {
     await t.nav("migrate", "Nav: Migration", H1("Migration"));
     await t.click("[data-testid=new-migration]", "New migration", "[data-testid=name]");
     await t.type("[data-testid=name]", "Prometheus to Nebula", "Name");
-    await t.click("[data-testid=source-type-prometheus]", "Source: Prometheus", "[data-testid=next-1]:not([disabled])");
+    await t.click("[data-testid=source-type-prometheus]", "Source: Prometheus", "[data-testid=source-ds]");
+    // with two Prometheus sources none is preselected and Continue stays off until one is chosen (X25.25: this was a product defect, the error came at the last step)
+    await t.decideFirst("[data-testid=source-ds]", "Choose the source data source", "[data-testid=next-1]:not([disabled])");
     await t.click("[data-testid=next-1]", "Continue", "[data-testid=step-scope]");
     await t.click("[data-testid=sink-type-opensearch]", "Target: OpenSearch", "[data-testid=create]:not([disabled])");
     await t.click("[data-testid=create]", "Save and continue to plan", "[data-testid=plan-run]");

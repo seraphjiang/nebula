@@ -29,8 +29,10 @@ const grants = (e) => JSON.parse(readFileSync(join(root, "extensions", e, "nebul
 export async function bootEnv({ exts = OPTIONAL.filter((e) => e !== "devtools" && e !== "migrate"), withBare = true } = {}) {
   process.env.NEBULA_UI_BIN ||= process.env.NEBULA_BIN || join(root, "bin/nebula");
   const fakeT = await startFakeTraces(), fakeP = await startFakeProm();
-  const full = await startServer({ env: ALLOW_LOOPBACK, extensions: exts });
-  const bare = withBare ? await startServer({ env: ALLOW_LOOPBACK, extensions: [] }) : null;
+  // the harness picks a free port and starts the binary on it: another process can take it in between (EADDRINUSE), so try again
+  const start = async (opts) => { for (let i = 0; ; i++) { try { return await startServer(opts); } catch (e) { if (i >= 3 || !/address already in use/.test(String(e.message))) throw e; } } };
+  const full = await start({ env: ALLOW_LOOPBACK, extensions: exts });
+  const bare = withBare ? await start({ env: ALLOW_LOOPBACK, extensions: [] }) : null;
   const tokenFull = (await httpLogin(full.url, "admin", "acme")).token;
   const api = (srv, tok) => async (method, path, body) => {
     const r = await fetch(srv.url + path, { method, headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json", "Idempotency-Key": Math.random().toString(36).slice(2) }, body: body && JSON.stringify(body) });
@@ -41,7 +43,10 @@ export async function bootEnv({ exts = OPTIONAL.filter((e) => e !== "devtools" &
   await A("POST", "/v1/datasources", { name: "otel-logs", type: "opensearch", config: { baseUrl: fakeT.url } }).catch((x) => console.error(String(x).slice(0, 200)));
   await A("POST", "/v1/datasources", { name: "prometheus", type: "prometheus", config: { baseUrl: fakeP.url } }).catch((x) => console.error(String(x).slice(0, 200)));
   await installCoreExtensions(full.url, tokenFull).catch((x) => console.error("core", String(x).slice(0, 160)));
-  const board = (id, name, panels) => ({ id, name, timeRange: { from: "now-1h", to: "now" }, updatedAt: new Date(Date.now() - 3600e3).toISOString(), panels: panels.map(([x, y, w, h], i) => ({ id: "p" + i, title: "Panel " + (i + 1), datasourceId: "x", query: {}, viz: "timeseries", x, y, w, h })) });
+  // seeded dashboards point at the real Prometheus source with real queries (X25.25: panels that fail to load measured an error state, not a dashboard)
+  const dsIds = Object.fromEntries(((await A("GET", "/v1/datasources").catch(() => ({ items: [] }))).items ?? []).map((d) => [d.name, d.id]));
+  const QUERIES = ["sum by (service) (rate(http_requests_total[5m]))", "process_cpu_usage", "sum(rate(http_requests_total[5m]))"];
+  const board = (id, name, panels) => ({ id, name, timeRange: { from: "now-1h", to: "now" }, updatedAt: new Date(Date.now() - 3600e3).toISOString(), panels: panels.map(([x, y, w, h], i) => ({ id: "p" + i, title: ["Request rate", "CPU usage", "Total throughput"][i] ?? "Panel " + (i + 1), datasourceId: dsIds.prometheus ?? "x", query: { type: "range", expr: QUERIES[i % QUERIES.length] }, viz: "timeseries", x, y, w, h })) });
   for (const b of [board("checkout-health", "Checkout health", [[0, 0, 6, 4], [6, 0, 6, 4], [0, 4, 12, 3]]), board("payments", "Payments latency", [[0, 0, 12, 4]])])
     await A("PUT", "/v1/ext-storage/nebula.dashboards/user/dashboards:" + b.id, { value: b }).catch((x) => console.error("seed", String(x).slice(0, 160)));
   const browser = await chromium.launch({ executablePath: chromiumPath() });

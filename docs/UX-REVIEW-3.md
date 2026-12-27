@@ -309,3 +309,27 @@ Quick wins: 2, 5, 6, 7, 8, 9, 10. Structural: 1, 3, 4.
 - Whether the 390 correlation timeouts and the post-mutation migration failure are product bugs (10.5); the migration run, verify and report steps (only the wizard up to the plan was driven).
 - Whether the feedback picture differs from the page in the same way in a browser other than the Chromium used here, and the picture of a page with a canvas or cross-origin image.
 - Screen reader and keyboard-only effort, system text scaling; dark mode at 390 beyond three screens.
+
+### 10.9 Pass 2 fixes (lane G: X25.20 content share, X25.25 runner)
+
+Numbers: `docs/ux/review3/metrics.json` (after) against `metrics-before-lane-g.json` (before); screenshots `docs/ux/review3/shots-lane-g/` (1440 and 390, light). Measured with `node scripts/ux-metrics.mjs` on the built binary, all 64 screens and 60 task runs.
+
+| Screen (content share) | Before 1440 / 390 | After 1440 / 390 | How |
+|---|---|---|---|
+| Home | 16% / 41% | 30% / 67% | Explorer, Metrics and Traces became three cards with a line of text each (they were three small buttons and again three tiles in Apps: now listed once); data source rows are links to the Data sources page; the right column carries Extensions and a Shortcuts panel (Ctrl K, Alt Shift F, the agent) |
+| Home, empty workspace | 15% / n/a | 20% / 38% | same |
+| Traces (before a search) | 14% / 36% | 27% / 35% | summary strip, services panel beside the list (from 1300 px) |
+| Traces after Search | 11% / 36% | 24% / 35% | the strip has traces, with errors, median and slowest; the side panel lists the services of the range with requests, p95 bar and error rate, one click filters the list |
+| Dashboards list | 13% / 49% | 23% / 54% | one row per dashboard: preview, name, meta and the panel titles, the whole row opens it |
+| Dashboard view | 13% / 32% | 40% / 60% | the number is mostly the runner: the seeded panels pointed at a data source that did not exist, so the view measured an error state. They now use the Prometheus source and a real query. The product part: none |
+| API tokens (this build) | 10% / 27% | 19% / 37% | the "not available" state now says what to use instead (tokens file, MCP, what the tab will do); with tokens the table gets an Active, Expired, Revoked strip |
+
+Median content share at 1440 (32 screens): 17% to 28% (bar 22%). The target budget still lists five 1440 screens under 18% that other lanes own: Data sources 15%, Migration 14%, Extensions admin 15%, Feedback inbox 8%, Migration wizard 12%; and Feedback inbox at 390 (26%). Step counts are unchanged (first result 1/1/1, 390: 2/2/2; correlate 4, 390: 5; add data source 4, 390: 5), smallest font 12 px on every screen. The unit test now holds the median at 22% and the five groups at their new floors.
+
+Changed or new test ids: `home-signal-logs|metrics|traces` are links (were buttons) with the same ids; new `home-shortcuts`, `home-feedback`; Traces `trace-summary`, `trace-slowest`, `trace-services-side`, `side-svc-<service>`; Dashboards `db-panels-<id>`; tokens `tokens-alternatives`, `token-summary`, attribute `data-unavailable`; migration `source-hint`. `Custom` in the range picker (N03) is a dashed, quiet button with a chevron; it only fills when a custom range is in force. No automation command id changed.
+
+Runner (X25.25): (1) every flow that changes state runs on its own freshly booted workspace, so one flow cannot change what the next one sees; (2) a failed or skipped run is the result, no longer replaced by the successful repetitions before it; (3) `configure:api-token` records a skip with the reason on a build whose `GET /v1/tokens` answers 501 (the harness binary), and its flow clicks the real "New token" button (it clicked the whole tab before); (4) `--screens=` and `--flows=` narrow a run; (5) the harness retries a start when another process took the port; (6) the step wait is 12 s (8 s flaked under load on correlate:metrics-to-traces once).
+
+Why start-migration failed at 390 and 1440 after other flows: it is a product bug, not the runner. `add-data-source` (run before it) adds a second Prometheus source. With two sources of a type the wizard preselects none, step 1 still enabled Continue, and "Choose a data source for the source" appeared only when saving on step 2, away from the field. Reproduced alone with only that one flow in front (`/tmp` script: fresh workspace passes twice, after add-data-source fails twice, screenshot showed the Problem banner on the step 2 form). Fix: Continue stays off on step 1 with a hint until the source data source is chosen (`source-hint`); the flow then makes that choice as a counted decision when nothing is preselected. On a fresh workspace the count is still 7 (390: 8).
+
+Not checked: dark mode and axe were not re-walked by hand for the new panels (the existing axe specs run in the full test); the token list state with real tokens (this build cannot create any; the view test covers it); the Traces side panel at widths between 1300 and 1440 beyond one screenshot; the dashboard failure state (all panels failing) was not redesigned, it keeps three identical messages plus a banner.

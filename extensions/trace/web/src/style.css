@@ -117,3 +117,23 @@
   .tr-pivots { white-space: normal; }
   .tr-logs .tr-table { display: block; overflow-x: auto; }
 }
+
+/* search results: a summary strip, the list, and the services of the range beside it (content width follows the screen: list and side panel from 1300 px of screen width) */
+.tr-split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px 16px; align-items: start; }
+@media (min-width: 1300px) { .tr-split { grid-template-columns: minmax(0, 1fr) 20rem; } }
+.tr-main { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.tr-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0; }
+.tr-stats > div { padding: 8px 12px; border: 1px solid var(--nb-border); border-radius: var(--nb-radius-lg); background: var(--nb-card); display: flex; flex-direction: column; gap: 2px; }
+.tr-stats dt { font-size: var(--nb-text-xs); color: var(--nb-muted-fg); }
+.tr-stats dd { margin: 0; font-size: var(--nb-text-xl); font-weight: 650; letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1.15; }
+.tr-stats > div[data-tone="danger"] dd { color: var(--nb-danger); }
+.tr-side { border: 1px solid var(--nb-border); border-radius: var(--nb-radius-lg); background: var(--nb-card); overflow: hidden; }
+.tr-side-h { margin: 0; padding: 10px 14px; font-size: var(--nb-text-sm); font-weight: 600; border-bottom: 1px solid var(--nb-border); }
+.tr-side-list { list-style: none; margin: 0; padding: 0; }
+.tr-side-list li + li { border-top: 1px solid var(--nb-border); }
+.tr-svc-row { display: flex; flex-direction: column; gap: 4px; width: 100%; padding: 10px 14px; border: 0; background: none; font: inherit; color: var(--nb-fg); text-align: left; cursor: pointer; }
+.tr-svc-row:hover { background: var(--nb-hover); }
+.tr-svc-row:focus-visible { outline: 2px solid var(--nb-ring); outline-offset: -2px; }
+.tr-svc-top, .tr-svc-bot { display: flex; align-items: center; gap: 8px; justify-content: space-between; font-size: var(--nb-text-xs); color: var(--nb-muted-fg); }
+.tr-svc-top b { color: var(--nb-fg); font-size: var(--nb-text-sm); }
+@media (max-width: 640px) { .tr-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

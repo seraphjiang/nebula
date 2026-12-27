@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Tokens } from "../../shell/views/tokens";
+import { ApiError } from "../../shell/views/api";
 import { click, fakeApi, mountShadow, settle } from "./harness";
 
 const future = new Date(Date.now() + 3600_000).toISOString();
@@ -68,5 +69,16 @@ test("tokens: a server without token support says so in plain words (X25.10), no
   assert.match(m.text(), /not available on this server/);
   assert.doesNotMatch(m.text(), /defined in the API|milestone/);
   assert.equal(m.qa('[data-testid="token-new"]').length, 0);
+  m.unmount();
+});
+
+test("X25.20: a server without tokens says what to use instead; with tokens a strip counts active, expired and revoked", async () => {
+  const none = await mountShadow(<Tokens api={fakeApi({ "GET /v1/tokens": () => { throw new ApiError(501, "not_implemented", "not implemented"); } })} scopes={["read"]} />);
+  await settle();
+  assert.equal(none.qa('[data-testid="tokens-alternatives"]').length, 1);
+  none.unmount();
+  const m = await mountShadow(<Tokens api={fakeApi({ "GET /v1/tokens": () => ({ items: [tk("a"), tk("b", { revoked: true }), tk("c", { expiresAt: new Date(Date.now() - 1000).toISOString() })] }) })} scopes={["read"]} />);
+  await settle();
+  assert.match(m.q('[data-testid="token-summary"]').textContent ?? "", /Active1.*Expired1.*Revoked1/);
   m.unmount();
 });

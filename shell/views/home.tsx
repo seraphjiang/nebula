@@ -114,8 +114,9 @@ export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navi
   const defaultSeen = new Set<string>();
   const attention = (exts ?? []).filter((e) => e.state === "revoked" || e.policy === "blocked" || (e.pendingPermissions?.length ?? 0) > 0);
   // one-click starts for the three signals (only for pages that are installed); each opens on an answer, with Related links to the other two
-  const signals = ([["logs", "/explorer", "Search logs", "compass"], ["metrics", "/metrics", "Check metrics", "chart-line"], ["traces", "/traces", "Find traces", "clock"]] as const)
-    .filter(([, route]) => apps.some((a) => a.route === route)).map(([id, route, label, icon]) => ({ id, route, label, icon }));
+  const signals = ([["logs", "/explorer", "Search logs", "compass", "Query events, open a row, jump to its trace"], ["metrics", "/metrics", "Check metrics", "chart-line", "Charts and PromQL for one service"], ["traces", "/traces", "Find traces", "clock", "Slow and failing requests, span by span"]] as const)
+    .filter(([, route]) => apps.some((a) => a.route === route)).map(([id, route, label, icon, text]) => ({ id, route, label, icon, text }));
+  const others = apps.filter((a) => !signals.some((x) => x.route === a.route)); // the three signals are cards above: each destination is listed once
   const fresh = ds !== null && ds.length === 0;
 
   return (
@@ -133,7 +134,7 @@ export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navi
 
       {signals.length > 0 && (
         <nav class="nbh-signals" aria-label="Investigate" data-testid="home-signals">
-          {signals.map((x) => <Button key={x.route} variant="outline" size="sm" data-testid={`home-signal-${x.id}`} onClick={() => p.navigate(x.route)}><Icon name={x.icon} size={14} />{x.label}</Button>)}
+          {signals.map((x) => <a key={x.route} class="nbh-signal" href={x.route} data-testid={`home-signal-${x.id}`} onClick={go(x.route)}><span class="nbh-ico"><Icon name={x.icon} size={16} /></span><span class="nbh-main"><span class="nbh-title">{x.label}</span><span class="nbh-sub">{x.text}</span></span><Icon name="chevron-right" size={14} /></a>)}
         </nav>
       )}
 
@@ -163,6 +164,7 @@ export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navi
       )}
 
       <div class="nbh-grid">
+        <div class="nbh-col">
         {/* X25.9: "Jump back in" only exists once there is history. Before that the sidebar and the Apps list below are the way in, so the same destinations are not listed a third time. */}
         {visits.length > 0 && (
           <section class="nb-section" aria-labelledby="nbh-recent">
@@ -184,11 +186,14 @@ export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navi
               const tone = h.state === "ok" ? "success" : h.state === "fail" ? "danger" : "neutral";
               const isDefault = !!d.default && !defaultSeen.has(d.type) && !!defaultSeen.add(d.type); // one "default" label per type
               const text = h.state === "ok" ? `Healthy${h.at ? " · " + ago(h.at) : ""}` : h.state === "fail" ? h.message : h.state === "checking" ? "Checking…" : h.state === "skipped" ? (h.reason === "metered" ? "Not checked automatically (billed per call)" : "No connection test") : p.hasQuery ? "Not checked yet" : "";
-              return (<li key={d.id} data-testid={`ds-${d.name}`}><span class="nbh-row"><span class="nb-dot" data-tone={tone} data-state={h.state} aria-hidden="true" /><span class="nbh-main"><span class="nbh-title"><span class="nbh-name">{d.name}</span></span><span class="nbh-sub">{d.type}{isDefault && " · default"}</span></span>
-                <span class="nbh-meta" data-state={h.state} role="status">{text}</span></span></li>);
+              const Row = p.isAdmin ? ((q: { children?: unknown }) => <a class="nbh-row" href="/admin/datasources" onClick={go("/admin/datasources")} aria-label={`${d.name}, manage`}>{q.children as never}</a>) : ((q: { children?: unknown }) => <span class="nbh-row">{q.children as never}</span>);
+              return (<li key={d.id} data-testid={`ds-${d.name}`}><Row><span class="nb-dot" data-tone={tone} data-state={h.state} aria-hidden="true" /><span class="nbh-main"><span class="nbh-title"><span class="nbh-name">{d.name}</span></span><span class="nbh-sub">{d.type}{isDefault && " · default"}</span></span>
+                <span class="nbh-meta" data-state={h.state} role="status">{text}</span></Row></li>);
             })}</ul>}
         </section>
 
+        </div>
+        <div class="nbh-col">
         {p.isAdmin && (
           <section class="nb-section" aria-labelledby="nbh-ext">
             <div class="nb-section-head"><h2 class="nb-section-title" id="nbh-ext">Extensions</h2><a class="nb-section-sub nb-link-quiet" href="/admin/extensions" onClick={go("/admin/extensions")}>Manage</a></div>
@@ -202,11 +207,22 @@ export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navi
           </section>
         )}
 
+        <section class="nb-section nbh-keys" aria-labelledby="nbh-keys" data-testid="home-shortcuts">
+          <div class="nb-section-head"><h2 class="nb-section-title" id="nbh-keys">Shortcuts</h2></div>
+          <ul class="nbh-list" aria-label="Keyboard shortcuts">
+            <li><Button variant="ghost" class="nbh-row nbh-keyrow" onClick={() => void run("palette.open")}><span class="nbh-main"><span class="nbh-title">Search or run any command</span><span class="nbh-sub">Pages, data sources, dashboards and actions</span></span><Kbd>{mac() ? "⌘ K" : "Ctrl K"}</Kbd></Button></li>
+            <li><Button variant="ghost" class="nbh-row nbh-keyrow" data-testid="home-feedback" onClick={() => document.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyF", key: "F", altKey: true, shiftKey: true, bubbles: true }))}><span class="nbh-main"><span class="nbh-title">Share feedback with a picture</span><span class="nbh-sub">Captures this page and its context</span></span><Kbd>Alt Shift F</Kbd></Button></li>
+            <li><Button variant="ghost" class="nbh-row nbh-keyrow" onClick={() => void run("agent.panel.open")}><span class="nbh-main"><span class="nbh-title">Ask the agent about this page</span><span class="nbh-sub">It sees the page you are on</span></span><Icon name="sparkles" size={14} /></Button></li>
+          </ul>
+        </section>
+
+        </div>
         <section class="nb-section" aria-labelledby="nbh-apps">
           <div class="nb-section-head"><h2 class="nb-section-title" id="nbh-apps">Apps</h2></div>
           {apps.length === 0
             ? <EmptyState icon="puzzle" title="No extension pages yet" description="Nothing is installed that adds pages. An administrator can install and approve extensions under Admin, Extensions." />
-            : <ul class="nbh-apps nb-stagger" aria-label="Apps">{apps.map((i) => <li key={i.route}><a class="nbh-app" href={i.route} onClick={go(i.route)}><span class="nbh-ico"><Icon name={i.icon ?? "layers"} size={16} /></span><span class="nbh-title">{i.title}</span></a></li>)}</ul>}
+            : others.length === 0 ? <p class="nbh-quiet">Explorer, Metrics and Traces are above. Installed extensions with pages appear here.</p>
+            : <ul class="nbh-apps nb-stagger" aria-label="Apps">{others.map((i) => <li key={i.route}><a class="nbh-app" href={i.route} onClick={go(i.route)}><span class="nbh-ico"><Icon name={i.icon ?? "layers"} size={16} /></span><span class="nbh-title">{i.title}</span></a></li>)}</ul>}
         </section>
       </div>
     </div>
