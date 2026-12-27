@@ -135,7 +135,7 @@ test.describe("Feedback extension", () => {
     expect((await runCommand(v.page, X("set-status"), { id: "fb_0123456789abcdef", status: "done" })).code).toBe("unknown_command");
     await v.context.close();
     const a = await openOn(browser, srv.url, "admin", "acme", "/feedback");
-    await expect(a.page.getByTestId("feedback-inbox")).toContainText("Feedback inbox");
+    await expect(a.page.getByTestId("feedback-inbox")).toContainText("What people in this workspace sent");
     await expect(a.page.getByTestId("feedback-table").locator("tbody tr").first()).toContainText("viewer note");
     expect(await a.page.getByRole("link", { name: /Feedback/ }).count()).toBeGreaterThan(0); // the admin nav entry
     await a.context.close();
@@ -165,9 +165,9 @@ test.describe("Feedback extension", () => {
     await expect(page.getByText("Nothing matches")).toBeVisible();
     await page.getByRole("button", { name: "Clear filters" }).click();
     await expect(rows).toHaveCount(total);
-    await page.getByTestId("f-category").selectOption("question");
+    await page.getByTestId("f-kind-question").click();
     await expect(rows).toHaveCount(1);
-    await page.getByTestId("f-category").selectOption("");
+    await page.getByTestId("f-kind-all").click();
     // keyboard: arrows move between rows, Enter opens
     await rows.first().locator("[data-open]").focus();
     await page.keyboard.press("ArrowDown");
@@ -244,6 +244,78 @@ test.describe("Feedback extension", () => {
       expect(third.headers.get("retry-after")).toBeTruthy();
       expect((await third.json()).hint).toBeTruthy();
     } finally { await small.stop(); }
+  });
+
+  // X25.17: the picture must look like the page. The capture used a fallback font (web fonts are not available inside an SVG
+  // image), which is wider than the page's own, so labels were cut and text overlapped. The sidebar of Home (a column of short labels
+  // that must not wrap or be cut) is compared with a real browser screenshot taken just before.
+  test("capture fidelity: the picture has the size of the window and its text sits where the page's text sits", async ({ browser }) => {
+    const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.waitForSelector("html[data-ready]"); await sleep(600);
+    const real = (await page.screenshot({ clip: { x: 0, y: 0, width: 1440, height: 900 } })).toString("base64");
+    if (process.env.FB_DUMP) (await import("node:fs")).writeFileSync(process.env.FB_DUMP + ".real.png", Buffer.from(real, "base64"));
+    await openDialog(page);
+    await page.getByTestId("capture").click();
+    await expect(page.getByTestId("shot-preview")).toBeVisible({ timeout: 20000 });
+    const r = await page.getByTestId("shot-preview").evaluate(async (cv, real) => {
+      const img = new Image(); img.src = "data:image/png;base64," + real; await img.decode();
+      const W = cv.width, H = cv.height;
+      const lum = (src, sw, sh, x, y, w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, w, h); g.drawImage(src, x, y, sw, sh, 0, 0, w, h); const d = g.getImageData(0, 0, w, h).data; const o = new Float32Array(w * h); for (let i = 0; i < w * h; i++) o[i] = 0.3 * d[i * 4] + 0.59 * d[i * 4 + 1] + 0.11 * d[i * 4 + 2]; return o; };
+      // the sidebar (left 250 px) and the top bar, at a quarter of the size: blurry on purpose, text must be in the same rows and columns
+      const area = (x, y, w, h) => { const a = lum(img, w * (img.width / 1440), h * (img.height / 900), x * (img.width / 1440), y * (img.height / 900), w / 4, h / 4); const b = lum(cv, w * (W / 1440), h * (H / 900), x * (W / 1440), y * (H / 900), w / 4, h / 4); let s = 0; for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]); return s / a.length; };
+      return { w: W, h: H, sidebar: area(0, 0, 248, 720), top: area(260, 0, 1180, 56), main: area(260, 60, 1180, 400) };
+    }, real);
+    expect(r.w).toBe(1440); expect(r.h).toBe(900);
+    console.log("fidelity", JSON.stringify(r));
+    if (process.env.FB_DUMP) (await import("node:fs")).writeFileSync(process.env.FB_DUMP, Buffer.from((await page.getByTestId("shot-preview").evaluate((c) => c.toDataURL("image/png"))).split(",")[1], "base64"));
+    expect(r.sidebar, "sidebar text in the same places (mean luminance difference, 0 to 255)").toBeLessThan(2.2);
+    // measured: before the fix top 3.0 and main 4.9 (fallback font, buttons and kbd without their font), after 2.0 and 2.6
+    expect(r.top, "top bar").toBeLessThan(2.5);
+    expect(r.main, "page body").toBeLessThan(3.6);
+    await context.close();
+  });
+
+  // X25.18: a top-bar button from the manifest (contributes.topbar), no extension id in the shell
+  test("top bar: a Feedback button opens the form directly, with the mouse, the keyboard and on a phone; the capture still shows the notice", async ({ browser }) => {
+    for (const vp of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+      const { page, context } = await openOn(browser, srv.url, "editor", "acme", "/");
+      await page.setViewportSize(vp);
+      const btn = page.getByTestId("topbar-feedback");
+      await expect(btn).toBeVisible();
+      await expect(btn).toHaveAttribute("aria-label", "Send feedback");
+      await expect(btn).toHaveAttribute("title", /Alt\+Shift\+F/);
+      const box = await btn.boundingBox();
+      expect(box.width, "touch target").toBeGreaterThanOrEqual(vp.width < 500 ? 40 : 28);
+      expect(box.x + box.width).toBeLessThanOrEqual(vp.width);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+      await btn.focus(); await page.keyboard.press("Enter"); // keyboard
+      await form(page).waitFor();
+      await expect(page.getByTestId("feedback-inbox")).toHaveCount(0); // not the inbox
+      await page.getByTestId("feedback-text").fill("from the top bar");
+      await page.getByTestId("capture").click(); // the click on the button counted as the first gesture; the capture has its own click
+      await expect(page.getByTestId("shot-preview")).toBeVisible({ timeout: 20000 });
+      // page details are collapsed to one line, the message stays in view, the dialog is under 80% of the viewport
+      await expect(page.getByTestId("context-list")).toHaveCount(0);
+      await expect(page.getByTestId("feedback-text")).toBeInViewport();
+      const h = await page.evaluate(() => { const d = document.querySelector("[data-nebula-dialog]"); const r = window.__root(d).querySelector(".panel").getBoundingClientRect(); return r.height / innerHeight; });
+      expect(h, "dialog height share of the viewport").toBeLessThanOrEqual(0.8);
+      await page.getByTestId("send").click();
+      await expect(page.getByTestId("sent")).toBeVisible();
+      await context.close();
+    }
+  });
+
+  test("inbox: one title, a preview beside each message, filters are chips", async ({ browser }) => {
+    await api(adminToken, "POST", "/v1/feedback", { category: "idea", text: "Inbox layout item", route: "/" });
+    const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/feedback");
+    await expect(page.getByTestId("feedback-table")).toBeVisible();
+    expect(await page.locator("h1").count() + await page.getByTestId("feedback-inbox").locator("h1,h2").count()).toBeLessThanOrEqual(1);
+    await expect(page.getByTestId("f-kind-idea")).toHaveAttribute("aria-pressed", "false");
+    await page.getByTestId("f-kind-idea").click();
+    await expect(page.getByTestId("f-kind-idea")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("feedback-table").locator("tbody tr").first()).toContainText("Inbox layout item");
+    await context.close();
   });
 
   for (const scheme of ["light", "dark"]) {

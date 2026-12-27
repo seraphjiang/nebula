@@ -26,5 +26,15 @@ export const SHOTS = {
   "P2-05-traces-first-open-chrome": { path: "/traces", width: 1440, wait: "[data-testid=trace-results]" },
   "P2-06-mobile-feedback-picture": { path: "/", width: 390, act: async (p) => { await p.keyboard.press("Alt+Shift+F"); await p.getByTestId("feedback-form").waitFor(); await p.getByTestId("feedback-text").fill("The Home page shows an empty health list"); await p.getByTestId("capture").click(); await p.getByTestId("shot-preview").waitFor({ timeout: 25000 }); await p.waitForTimeout(500); } },
   "P2-07-mobile-extensions-tabs-targets": { path: "/admin/extensions", width: 390, wait: "button[aria-label^='Actions for']" },
+  // X25 pass 2, lane F: the "after" pictures of X25.21 to X25.24 (docs/ux/review3/fixes-f/; the "before" are the P2-02, P2-04 and P2-07 shots)
+  "F-21-migration-tiles": { path: "/migrate", width: 1440, wait: "[data-testid=start-source-prometheus]" },
+  "F-21-migration-wizard-from-tile": { path: "/migrate", width: 1440, act: async (p) => { await p.locator("[data-testid=start-source-prometheus]").click(); await p.locator("[data-testid=next-1]").waitFor(); await p.waitForTimeout(300); } },
+  "F-21-migration-tiles-390": { path: "/migrate", width: 390, wait: "[data-testid=start-source-prometheus]" },
+  "F-22-explorer-rail-label": { path: "/explorer", width: 1440, wait: "[data-testid=event-row]", act: async (p) => { await p.locator("#nb-nav .nb-nav-item[aria-label='Migration']").hover(); await p.locator("[data-testid=rail-tip]").waitFor(); } },
+  "F-23-mobile-extensions-grouped": { path: "/admin/extensions", width: 390, wait: "button[aria-label^='Actions for'], [data-testid^=group-]" },
+  "F-23-mobile-tabs-cue": { path: "/admin/extensions", width: 390, wait: "[role=tablist]" },
+  "F-24-policy-menu-current": { path: "/admin/extensions", width: 1440, act: async (p) => { await p.locator("button[aria-label^='Actions for']").first().click(); await p.locator("[role=menuitemradio]").first().waitFor(); } },
+  "P2-02-topbar-feedback-390": { path: "/", width: 390, wait: "[data-testid=topbar-feedback]" },
+  "P2-02-topbar-feedback-1440": { path: "/", width: 1440, wait: "[data-testid=topbar-feedback]" },
   "U10-mobile-datasource-form": { path: "/settings/datasources", width: 390, act: click("[data-testid=ds-add]") },
 };

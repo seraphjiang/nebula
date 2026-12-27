@@ -96,7 +96,8 @@ test.describe("vanilla core", () => {
 // X23 + X21.9 merge (kit seal, kit mode, sign-in and nav work in the shell): measured 135.6 KB; budget 138 KB.
 // X26.1 (shell services for extensions: openDialog, page capture and context hooks, client error log): measured 138.4 KB; budget 141 KB.
 // R36-01..03 (token snapshot, trusted-input listener, guard wiring, dialog rate limit in app.ts): measured 141.1 KB; budget 142 KB.
-const BUDGET_WIRE_BYTES = 142_000;
+// X25.20 + X25.22..24 (lanes G and F merged): measured about 142.6 KB each alone; budget 145 KB.
+const BUDGET_WIRE_BYTES = 145_000;
 
 test.describe("vanilla accessibility, light and dark", () => {
   const screens = [["home", "/"], ["my extensions", "/me/extensions"], ["installed", "/admin/extensions"], ["not found", "/no/such/page"]];

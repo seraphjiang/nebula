@@ -25,9 +25,9 @@
 .nbd-seg-btn:focus-visible, .nbd-custom:focus-visible, .nbd-chip:focus-visible, .nbd-legend button:focus-visible, .nbd-link:focus-visible { outline: 2px solid var(--nb-ring); outline-offset: 1px; }
 /* range picker */
 .nbd-range { position: relative; display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.nbd-custom { display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: var(--nb-text-xs); font-weight: 550; height: var(--nb-control-h-sm); padding: 0 10px; border-radius: var(--nb-radius); border: 1px solid var(--nb-input); background: var(--nb-card); color: var(--nb-fg); cursor: pointer; max-width: 100%; }
+.nbd-custom { display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: var(--nb-text-xs); font-weight: 550; height: var(--nb-control-h-sm); padding: 0 10px; border-radius: var(--nb-radius); border: 1px dashed var(--nb-border-strong); background: transparent; color: var(--nb-muted-fg); cursor: pointer; max-width: 100%; } /* a button that opens a form, not a segment that looks selected (N03) */
 .nbd-custom span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.nbd-custom:hover { background: var(--nb-hover); }
+.nbd-custom:hover { background: var(--nb-hover); color: var(--nb-fg); }
 .nbd-custom[aria-pressed="true"] { background: var(--nb-accent); color: var(--nb-accent-fg); border-color: var(--nb-accent-fg); }
 .nbd-pop { position: absolute; z-index: 20; top: calc(100% + 6px); right: 0; width: 20rem; max-width: calc(100vw - 32px); display: flex; flex-direction: column; gap: 10px; padding: 14px; background: var(--nb-card); border: 1px solid var(--nb-border-strong); border-radius: var(--nb-radius-xl); box-shadow: var(--nb-shadow-2); animation: nbd-pop var(--nb-dur-2) var(--nb-ease); }
 .nbd-pop .nb-input { height: var(--nb-control-h); font-size: var(--nb-text-sm); font-family: var(--nb-mono); }
@@ -79,6 +79,11 @@
 .nbd-menu-btn:hover, .nbd-menu-btn[aria-expanded="true"] { background: var(--nb-hover); color: var(--nb-fg); }
 .nbd-menu-btn:focus-visible { outline: 2px solid var(--nb-ring); outline-offset: 1px; }
 .nbd-menu { position: fixed; right: auto; min-width: 188px; transform-origin: top left; }
+.nbd-menu-check { display: inline-flex; width: 14px; flex: none; }
+.nbd-menu-current { font-weight: 600; }
+.nbd-menu-hint { margin-left: auto; padding-left: 12px; font-size: var(--nb-text-xs); font-weight: 500; color: var(--nb-muted-fg); }
+/* X25.23: a row action is a 40 px target on a phone and on touch screens (28 px before) */
+@media (max-width: 640px), (pointer: coarse) { .nbd-menu-btn:not(.nbd-menu-btn-text) { width: 40px; height: 40px; } .nbd-menu-btn-text { min-height: 40px; } .nbd-menu .nb-menu-item { min-height: 40px; } }
 .nbd-menu-danger { color: var(--nb-danger); }
 .nbd-menu-danger:hover, .nbd-menu-danger:focus-visible { background: var(--nb-danger-bg); }
 .nbd-menu .nb-menu-item:focus-visible { outline: none; background: var(--nb-hover); }

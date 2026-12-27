@@ -3,7 +3,7 @@ import { Icon } from "../components.js";
 import { cx } from "../primitives.js";
 import { useDataStyles } from "./styles.js";
 
-export interface MenuItem { id: string; label: string; icon?: string; /** shown in the danger colour; keep these last and behind a confirm */ danger?: boolean; disabled?: boolean; onSelect: () => void; testId?: string }
+export interface MenuItem { id: string; label: string; icon?: string; /** shown in the danger colour; keep these last and behind a confirm */ danger?: boolean; disabled?: boolean; /** a choice that is the current one (X25.24): drawn with a check, announced as checked, and shown with `hint` ("current"); it stays selectable */ checked?: boolean; hint?: string; onSelect: () => void; testId?: string }
 export type MenuEntry = MenuItem | "separator";
 
 /**
@@ -23,7 +23,7 @@ export function RowMenu(p: { label: string; items: MenuEntry[]; testId?: string;
     const vw = typeof window !== "undefined" && window.innerWidth > 0 ? window.innerWidth : r.right + w;
     setAt({ top: r.bottom + 6, left: Math.max(8, Math.min(r.right - w, vw - w - 8)) });
   };
-  const items = () => Array.from(list.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') ?? []);
+  const items = () => Array.from(list.current?.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]:not(:disabled)') ?? []);
   useEffect(() => { if (open) items()[0]?.focus(); }, [open]);
   useEffect(() => {
     if (!open) return;
@@ -54,8 +54,8 @@ export function RowMenu(p: { label: string; items: MenuEntry[]; testId?: string;
         <div ref={list} id={uid} class="nb-menu nbd-menu" role="menu" aria-label={p.label} style={{ top: `${at!.top}px`, left: `${at!.left}px` }} onKeyDown={onKey as never}>
           {p.items.map((it, i) => it === "separator"
             ? <div key={"s" + i} class="nb-menu-sep" role="separator" />
-            : <button key={it.id} type="button" role="menuitem" class={cx("nb-menu-item", it.danger && "nbd-menu-danger")} disabled={it.disabled} data-testid={it.testId}
-                onClick={() => { close(false); it.onSelect(); }}>{it.icon && <Icon name={it.icon} size={14} />}{it.label}</button>)}
+            : <button key={it.id} type="button" role={it.checked !== undefined ? "menuitemradio" : "menuitem"} aria-checked={it.checked !== undefined ? it.checked : undefined} class={cx("nb-menu-item", it.danger && "nbd-menu-danger", it.checked && "nbd-menu-current")} disabled={it.disabled} data-testid={it.testId}
+                onClick={() => { close(false); it.onSelect(); }}>{it.checked !== undefined ? <span class="nbd-menu-check" aria-hidden="true">{it.checked && <Icon name="check" size={14} />}</span> : it.icon && <Icon name={it.icon} size={14} />}{it.label}{it.hint && <span class="nbd-menu-hint">{it.hint}</span>}</button>)}
         </div>
       )}
     </span>

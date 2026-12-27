@@ -18,7 +18,7 @@ import type { Disposable, ExtensionModule, MountProps, ThemeApi } from "@nebula/
 
 interface BootExt {
   id: string; version: string; name?: string; grantedPermissions: string[];
-  manifest?: { engines?: { ui?: string }; provides?: { points?: { id: string }[] }; web?: { styles?: string[]; entry?: string; bundledEntry?: string }; contributes?: { points?: Record<string, unknown[]>; nav?: { id: string; title: string; route: string; order?: number; navMode?: "rail" }[]; agent?: import("../packages/sdk/src/host").AgentContributes } };
+  manifest?: { engines?: { ui?: string }; provides?: { points?: { id: string }[] }; web?: { styles?: string[]; entry?: string; bundledEntry?: string }; contributes?: { points?: Record<string, unknown[]>; nav?: { id: string; title: string; route: string; order?: number; navMode?: "rail" }[]; topbar?: { id: string; title: string; command: string; icon?: string; shortcut?: string; order?: number }[]; agent?: import("../packages/sdk/src/host").AgentContributes } };
 }
 interface Boot {
   user: { id: string; roles: string[]; scopes?: string[] }; tenant: { id: string };
@@ -125,6 +125,31 @@ tenantBox.title = "Workspace";
 tenantBox.append(el("span", undefined, "Workspace"), el("strong", undefined, boot.tenant.id));
 const navList = el("div");
 nav.append(brand, tenantBox, navList);
+// X25.22: on the icon rail the label is a tooltip that shows at once on hover and keyboard focus (a native title waits about a second and never
+// shows on focus); it is drawn fixed, outside the rail's own clipping. The accessible name stays the item's aria-label.
+const railTip = el("div", "nb-rail-tip");
+railTip.setAttribute("role", "presentation");
+railTip.dataset.testid = "rail-tip";
+railTip.dataset.nebulaCaptureIgnore = "";
+railTip.hidden = true;
+nav.append(railTip);
+const showRailTip = (ev: Event) => {
+  const item = (ev.target as HTMLElement | null)?.closest?.<HTMLElement>(".nb-nav-item");
+  const label = item?.getAttribute("aria-label");
+  if (!item || !label || !app.matches('[data-nav="rail"]')) { railTip.hidden = true; return; }
+  const r = item.getBoundingClientRect();
+  railTip.textContent = label;
+  railTip.style.left = `${Math.round(r.right + 8)}px`;
+  railTip.style.top = `${Math.round(r.top + r.height / 2)}px`;
+  railTip.hidden = false;
+};
+const hideRailTip = () => { railTip.hidden = true; };
+nav.addEventListener("pointerover", showRailTip);
+nav.addEventListener("focusin", showRailTip);
+nav.addEventListener("pointerleave", hideRailTip);
+nav.addEventListener("focusout", hideRailTip);
+nav.addEventListener("click", hideRailTip);
+document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") hideRailTip(); });
 const scrim = el("div", "nb-scrim");
 const main = el("main", "nb-main");
 main.id = "nb-main";
@@ -169,7 +194,11 @@ const navCollapse = iconButton("panel-left", "Collapse navigation", "nb-iconbtn 
 navCollapse.dataset.nebulaCommand = "layout.nav.toggle";
 navCollapse.setAttribute("aria-controls", "nb-nav");
 navCollapse.setAttribute("aria-expanded", "true");
-topbar.append(navToggle, navCollapse, crumbs, grow, automationBadge, palette, agentBtn, themeWrap);
+// Extension buttons (manifest contributes.topbar): the shell reads data and never names an extension. A button exists only while its
+// extension is active and has registered the command; the click runs the command itself, so it counts as the user gesture.
+const topbarSlot = el("div", "nb-topbar-ext");
+topbarSlot.style.display = "contents";
+topbar.append(navToggle, navCollapse, crumbs, grow, automationBadge, palette, topbarSlot, agentBtn, themeWrap);
 
 const appMain = el("div", "nb-app-main");
 appMain.append(topbar, main);
@@ -277,7 +306,7 @@ const notify = (m: { level: string; title: string; body?: string }) => {
 const SHELL_EXT = "nebula.shell";
 const bus = newBus();
 let extCommandsReady = false; // the ext.* commands are synced once the registry of commands exists (below)
-const registry = newRegistry(() => { renderNav(); route(); if (extCommandsReady) syncExtCommands(); });
+const registry = newRegistry(() => { renderNav(); renderTopbarExt(); route(); if (extCommandsReady) syncExtCommands(); });
 // ctx.time: the shared range (X24.0), remembered per tenant and user. There is no shell control for it; pages that have a time range use it.
 const timeKey = () => "nebula.time:" + (document.documentElement.dataset.nebulaScope || "anon");
 registry.time = newTimeService({
@@ -301,6 +330,21 @@ const manifestNav: NavEntry[] = [];
 const samples = new Set(boot.extensions.filter((e) => (e.manifest as { categories?: string[] } | undefined)?.categories?.includes("sample")).map((e) => e.id));
 for (const e of boot.extensions) for (const n of e.manifest?.contributes?.nav ?? []) manifestNav.push({ ...n, ext: e.id });
 
+const manifestTopbar = boot.extensions.flatMap((e) => (e.manifest?.contributes?.topbar ?? []).map((t) => ({ ...t, ext: e.id })));
+function renderTopbarExt() {
+  const items = manifestTopbar.filter((t) => { const c = registry.commands.get(t.command); return c && c.extensionId === t.ext; })
+    .sort((a, b) => (a.order ?? 100) - (b.order ?? 100));
+  const key = items.map((t) => t.ext + ":" + t.id).join("|");
+  if (topbarSlot.dataset.key === key) return;
+  topbarSlot.dataset.key = key;
+  topbarSlot.replaceChildren(...items.map((t) => {
+    const b = iconButton(t.icon ?? "message", t.shortcut ? `${t.title} (${t.shortcut})` : t.title, "nb-iconbtn", "topbar-" + t.id);
+    b.setAttribute("aria-label", t.title); b.title = t.shortcut ? `${t.title} (${t.shortcut})` : t.title;
+    b.addEventListener("click", () => { const c = registry.commands.get(t.command); if (c) Promise.resolve(c.run()).catch((e) => notify({ level: "error", title: "Could not do that", body: String(e?.message ?? e) })); });
+    return b;
+  }));
+}
+
 const allNav = (): NavEntry[] => {
   const seen = new Set<string>();
   return [...manifestNav.map((n) => ({ ...n })), ...[...registry.nav.values()].map((n) => ({ id: n.id, title: n.title, route: n.route, order: n.order, ext: n.extensionId, icon: n.icon, section: n.section }))]
@@ -321,7 +365,7 @@ const ownerRoute = (path: string): string | undefined => ["/", ...allNav().map((
 const navLink = (title: string, route: string, icon: string, ext?: string, owner = ownerRoute(currentPath())) => {
   const a = el("a", "nb-nav-item");
   a.append(iconEl(icon, 17), el("span", undefined, title));
-  a.title = title; a.setAttribute("aria-label", title); // the name survives the icon-only rail
+  a.setAttribute("aria-label", title); // the name survives the icon-only rail; the rail tooltip (railTip) shows it
   a.href = base + route;
   a.dataset.testid = "nav-" + (route === "/" ? "home" : route.slice(1).replace(/[^a-z0-9]+/gi, "-"));
   a.dataset.nebulaCommand = "nav.go";

@@ -75,7 +75,7 @@ async function open(path = "/") {
   await page.getByLabel("Message").waitFor({ timeout: 90000 });
   return { page, errors };
 }
-const send = async (page, text) => { await page.getByLabel("Message").fill(text); await page.getByRole("button", { name: "Send" }).click(); };
+const send = async (page, text) => { await page.getByLabel("Message").fill(text); await page.getByRole("button", { name: "Send", exact: true }).click(); };
 const idle = (page) => page.locator('aside[aria-label="Agent"][data-status="idle"]').waitFor();
 
 test("streaming reply is rendered as text", { skip }, async () => {

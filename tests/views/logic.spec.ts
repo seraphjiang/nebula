@@ -53,3 +53,14 @@ test("myExtensions lists approved ones only, sorted; required cannot be toggled"
   assert.equal(canToggle(l[0]!), false);
   assert.equal(canToggle(l[1]!), true);
 });
+
+test("X25.23: bundleGroups folds four or more extensions of one publisher or id namespace and leaves the rest loose", async () => {
+  const { bundleGroups, groupKey } = await import("../../shell/views/logic");
+  const mk = (id: string, publisher?: string) => ({ id, publisher });
+  const items = [mk("acme.a"), mk("acme.b"), mk("acme.c"), mk("acme.d"), mk("other.x"), mk("solo", undefined), mk("pub.one", "Vendor"), mk("pub.two", "Vendor")];
+  const r = bundleGroups(items, (x) => x);
+  assert.deepEqual(r.groups.map((g) => [g.key, g.items.length, g.label]), [["acme", 4, "Acme extensions"]]);
+  assert.equal(r.loose.length, 4, "a group of two stays loose");
+  assert.equal(groupKey(mk("a.b", "Vendor")), "Vendor");
+  assert.equal(groupKey(mk("nodot")), "");
+});

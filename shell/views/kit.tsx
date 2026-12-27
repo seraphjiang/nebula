@@ -1,7 +1,7 @@
 // Small shared pieces for the screens: async loading, error text, permission lists.
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { Alert as UiAlert, Badge, Button, Skeleton } from "@nebula/ui";
+import { Alert as UiAlert, Badge, Button, Icon, Skeleton } from "@nebula/ui";
 import { describeError } from "./api";
 import { describePermission } from "./logic";
 
@@ -21,6 +21,23 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]): Async<T> {
   }, [...deps, n]);
   const reload = useCallback(() => setN((x) => x + 1), []);
   return { ...st, reload, set: (v: T) => setSt({ data: v, loading: false }) };
+}
+
+/** True at phone width (the same 640 px the card layout switches at). */
+export function useNarrow(max = 640): boolean {
+  const q = () => (typeof window !== "undefined" && window.matchMedia ? window.matchMedia(`(max-width:${max}px)`) : null);
+  const [n, setN] = useState(() => q()?.matches ?? false);
+  useEffect(() => { const m = q(); if (!m) return; const f = () => setN(m.matches); m.addEventListener("change", f); f(); return () => m.removeEventListener("change", f); }, [max]);
+  return n;
+}
+/** A collapsed group of rows (X25.23): one line with a count; `open` forces it open (a filter is active). */
+export function Fold(p: { title: string; count: number; open?: boolean; testId?: string; children: ComponentChildren }) {
+  return (
+    <details class="nbv-fold" data-testid={p.testId} open={p.open || undefined}>
+      <summary class="nbv-fold-sum"><Icon name="chevron-right" size={14} /><span class="nbv-fold-t">{p.title}</span><span class="nbv-muted nb-num">{p.count}</span></summary>
+      <div class="nbv-fold-body">{p.children}</div>
+    </details>
+  );
 }
 
 export const Alert = (p: { children: ComponentChildren; tone?: "error" | "info" }) =>
@@ -54,6 +71,18 @@ export const VIEWS_CSS = `
 .nbv{padding:0;color:var(--nb-fg);font:var(--nb-text-md)/var(--nb-leading) var(--nb-font);max-width:72rem}
 .nbv h3{margin:18px 0 6px;font-size:var(--nb-text-md);font-weight:600}
 .nbv-muted{color:var(--nb-muted-fg)}.nbv-mono{font-family:var(--nb-mono)}
+.nbv-howto{margin-top:16px;border:1px solid var(--nb-border);border-radius:var(--nb-radius-lg);background:var(--nb-card);padding:12px 16px}
+.nbv-howto-h{margin:0 0 8px;font-size:var(--nb-text-sm);font-weight:600}
+.nbv-howto-list{margin:0;display:grid;gap:0}
+.nbv-howto-list>div{display:grid;grid-template-columns:11rem minmax(0,1fr);gap:4px 16px;padding:8px 0;border-top:1px solid var(--nb-border)}
+.nbv-howto-list>div:first-child{border-top:0}
+.nbv-howto-list dt{font-weight:600;font-size:var(--nb-text-sm)}
+.nbv-howto-list dd{margin:0;color:var(--nb-muted-fg);font-size:var(--nb-text-sm)}
+@media (max-width:640px){.nbv-howto-list>div{grid-template-columns:minmax(0,1fr)}}
+.nbv-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0 0 12px}
+.nbv-stats>div{border:1px solid var(--nb-border);border-radius:var(--nb-radius-lg);background:var(--nb-card);padding:8px 12px}
+.nbv-stats dt{font-size:var(--nb-text-xs);color:var(--nb-muted-fg)}
+.nbv-stats dd{margin:0;font-size:var(--nb-text-xl);font-weight:650;font-variant-numeric:tabular-nums}
 .nbv-row{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;margin:0 0 16px}
 .nbv-row>.nb-field{min-width:12rem}.nbv-grow{flex:1;min-width:12rem}
 .nbv-note{display:flex;align-items:center;gap:8px;margin:0 0 10px;font-size:var(--nb-text-xs);color:var(--nb-muted-fg)}
@@ -77,6 +106,12 @@ export const VIEWS_CSS = `
 .nbv-chips{margin-left:auto;gap:2px;padding:2px;border:1px solid var(--nb-border);border-radius:var(--nb-radius-lg);background:var(--nb-muted)}
 .nbv-chips .nb-btn{box-shadow:none}.nbv-chips .nb-btn[aria-pressed="true"]{background:var(--nb-card);box-shadow:0 0 0 1px var(--nb-border-strong)}
 .nbv-count{color:var(--nb-muted-fg);font-variant-numeric:tabular-nums;font-weight:500}
+.nbv-fold{margin:0 0 12px;border:1px solid var(--nb-border);border-radius:var(--nb-radius-lg);background:var(--nb-card)}
+.nbv-fold-sum{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;cursor:pointer;list-style:none;font-weight:600;font-size:var(--nb-text-sm)}
+.nbv-fold-sum::-webkit-details-marker{display:none}
+.nbv-fold-sum:focus-visible{outline:2px solid var(--nb-focus,var(--nb-primary));outline-offset:-2px;border-radius:var(--nb-radius-lg)}
+.nbv-fold[open]>.nbv-fold-sum svg{transform:rotate(90deg)}
+.nbv-fold-body{padding:0 10px 4px}
 .nbv-group{margin:0 0 18px}.nbv-group-h{font-size:var(--nb-text-sm);font-weight:600;margin:14px 0 8px}
 .nbv-status{display:inline-block;width:7px;height:7px;margin-right:8px;vertical-align:middle}
 .nbv-pol{color:var(--nb-muted-fg);white-space:nowrap}.nbv-act{width:1%;white-space:nowrap}.nbv-act .nbv-actions{justify-content:flex-end;flex-wrap:nowrap}
@@ -117,9 +152,14 @@ export const VIEWS_CSS = `
 .nbh-head .nb-page-desc{margin-top:4px}
 .nbh-actions{display:flex;gap:8px;flex-wrap:wrap}
 .nbh-actions .nb-kbd{margin-left:4px}
-.nbh-signals{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 var(--nb-space-4,16px)}
-.nbh-signals a{text-decoration:none}
-.nbh-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 32px}
+.nbh-signals{display:grid;grid-template-columns:repeat(auto-fit,minmax(16rem,1fr));gap:12px;margin:0 0 var(--nb-space-4,16px)}
+.nbh-signal{display:flex;align-items:center;gap:12px;padding:14px 16px;border:1px solid var(--nb-border);border-radius:var(--nb-radius-lg);background:var(--nb-card);color:var(--nb-fg);text-decoration:none;transition:border-color var(--nb-dur-1) var(--nb-ease),background var(--nb-dur-1) var(--nb-ease)}
+.nbh-signal:hover{border-color:var(--nb-border-strong);background:var(--nb-hover)}
+.nbh-signal:focus-visible{outline:2px solid var(--nb-ring);outline-offset:2px}
+.nbh-signal .nbh-sub{white-space:normal}
+.nbh-col{display:flex;flex-direction:column;gap:8px;min-width:0}
+.nbh-list .nb-btn.nbh-keyrow{width:100%;height:auto;justify-content:flex-start;border:0;border-radius:0;text-align:left;font-weight:inherit}
+.nbh-grid{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:8px 32px;align-items:start}
 .nbh-grid>section:last-child{grid-column:1/-1}
 @media (max-width:900px){.nbh-grid{grid-template-columns:minmax(0,1fr)}}
 .nbh-quiet{margin:0;color:var(--nb-muted-fg);font-size:var(--nb-text-xs);padding:2px 2px 0}

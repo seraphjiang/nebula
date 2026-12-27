@@ -71,6 +71,38 @@ test.describe("Migration extension", () => {
     await expect(page.getByTestId("step-plan")).toBeVisible();
   }
 
+  test("X25.21: every source and dashboard format on the empty page is a button that starts the wizard with it chosen; the target is already set; five steps say five", async ({ browser }, info) => {
+    const { page, context } = await openOn(browser, env.srv.url, { path: "/migrate" });
+    await loaded(page);
+    const tiles = page.getByTestId("mg-supported").locator("[data-testid^=start-source-]");
+    expect(await tiles.count(), "a tile per registered source type").toBeGreaterThanOrEqual(4);
+    await expect(page.getByTestId("start-importer-grafana")).toBeVisible();
+    await page.getByTestId("start-source-opensearch").click();
+    await expect(page.getByTestId("source-type-opensearch")).toBeChecked();
+    await expect(page.getByTestId("name")).toHaveValue(/OpenSearch/);
+    await expect(page.getByText("Five steps.")).toBeVisible();
+    await expect(page.getByText("Four short steps")).toHaveCount(0);
+    expect(await page.locator(".mg-steps button").count()).toBe(5);
+    await sel(page, "source-ds", srcId);
+    await page.getByTestId("next-1").click();
+    await expect(page.locator('[data-testid^="sink-type-"]:checked'), "a target is already chosen").toHaveCount(1);
+    await sel(page, "sink-ds", dstId); // two OpenSearch data sources exist here, so the target data source is the one choice left; with one it is preselected
+    await page.getByTestId("create").click();
+    await expect(page.getByTestId("step-plan")).toBeVisible();
+    await page.goto(env.srv.url + "/migrate");
+    await loaded(page);
+    await page.getByTestId("start-importer-grafana").click();
+    await expect(page.getByTestId("di-importer")).toHaveValue("grafana");
+    await checkA11y(page, info);
+    await page.evaluate(() => window.nebula.commands.run("theme.mode", { mode: "dark" }));
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(env.srv.url + "/migrate"); await page.waitForSelector("html[data-ready]"); await loaded(page);
+    await expect(page.getByTestId("start-source-prometheus")).toBeVisible();
+    await checkA11y(page, info); // tiles in dark at 390
+    await context.close();
+    for (const j of (await env.api("GET", "/v1/migrate/jobs")).body.items) await env.api("DELETE", `/v1/migrate/jobs/${j.id}`); // the next tests start from the empty page
+  });
+
   test("empty state, the wizard by hand: plan writes nothing, run shows progress, verify matches, the report downloads with no credential", async ({ browser }, info) => {
     const { page, context } = await openOn(browser, env.srv.url, { path: "/migrate" });
     await loaded(page);

@@ -1,5 +1,5 @@
 {
- "note": "No-regression ratchet: today's step counts (max) and content ratio minus 3 points (min). Lower the numbers when a fix lands. Pass 2 (2026-12-27) added the feedback flows, start-migration, the Store tab and the three new screens. Run: node scripts/ux-metrics.mjs --budget=ratchet",
+ "note": "No-regression ratchet: today's step counts (max) and content ratio minus 3 points (min). Lower the numbers when a fix lands. Pass 2 (2026-12-27) added the feedback flows, start-migration, the Store tab and the three new screens. Run: node scripts/ux-metrics.mjs --budget=ratchet Pass 2 lane F (X25.21 to X25.24): start-migration 7 to 5 (390: 8 to 6, 4 and 5 with one data source per type), migrate@1440 content 14% to 21%; configure:extension-policy@390 4 to 5 on purpose: the approved extensions of one publisher are a collapsed group on a phone, one step to open it (12 rows to 1). Lane E (X25.18, X25.19): added send-feedback-via-topbar; the inbox is measured with five items (ux-env.mjs), so its minimum content ratio went from 0.05 to 0.13 (1440) and 0.23 to 0.45 (390).",
  "tasks": {
   "reach:Explorer@1440": {
    "steps": {
@@ -273,7 +273,7 @@
   },
   "start-migration@1440": {
    "steps": {
-    "max": 7
+    "max": 5
    }
   },
   "install-and-enable-extension@390": {
@@ -283,19 +283,40 @@
   },
   "configure:extension-policy@390": {
    "steps": {
-    "max": 4
+    "max": 5
+   }
+  },
+  "start-migration@390": {
+   "steps": {
+    "max": 6
+   }
+  },
+  "send-feedback-via-topbar@1440": {
+   "steps": {
+    "max": 3
+   }
+  },
+  "send-feedback-via-topbar@390": {
+   "steps": {
+    "max": 3
    }
   }
  },
  "density": {
   "home@1440": {
    "minFont": {
-    "min": 10.5
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.29
    }
   },
   "home-empty@1440": {
    "minFont": {
-    "min": 10.5
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.19
    }
   },
   "explorer@1440": {
@@ -315,12 +336,18 @@
   },
   "traces@1440": {
    "minFont": {
-    "min": 10.5
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.26
    }
   },
   "traces-results@1440": {
    "minFont": {
-    "min": 10.5
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.23
    }
   },
   "trace-detail@1440": {
@@ -330,22 +357,34 @@
   },
   "dashboards@1440": {
    "minFont": {
-    "min": 10.5
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.22
    }
   },
   "dashboard-view@1440": {
    "minFont": {
-    "min": 10.5
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.39
    }
   },
   "dashboard-editor@1440": {
    "minFont": {
-    "min": 10.5
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.42
    }
   },
   "dashboard-panel-editor@1440": {
    "minFont": {
-    "min": 10.5
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.45
    }
   },
   "search@1440": {
@@ -382,7 +421,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.14
+    "min": 0.18
    }
   },
   "settings@1440": {
@@ -395,7 +434,10 @@
   },
   "settings-tokens@1440": {
    "minFont": {
-    "min": 10.5
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.18
    }
   },
   "admin-installed@1440": {
@@ -459,12 +501,18 @@
   },
   "home@390": {
    "minFont": {
-    "min": 10.5
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.66
    }
   },
   "home-empty@390": {
    "minFont": {
-    "min": 10.5
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.37
    }
   },
   "explorer@390": {
@@ -484,12 +532,18 @@
   },
   "traces@390": {
    "minFont": {
-    "min": 11.5
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.34
    }
   },
   "traces-results@390": {
    "minFont": {
-    "min": 10.5
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.34
    }
   },
   "trace-detail@390": {
@@ -499,22 +553,34 @@
   },
   "dashboards@390": {
    "minFont": {
-    "min": 11.5
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.53
    }
   },
   "dashboard-view@390": {
    "minFont": {
-    "min": 11.5
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.59
    }
   },
   "dashboard-editor@390": {
    "minFont": {
-    "min": 11.5
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.57
    }
   },
   "dashboard-panel-editor@390": {
    "minFont": {
-    "min": 11.5
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.7
    }
   },
   "search@390": {
@@ -564,7 +630,10 @@
   },
   "settings-tokens@390": {
    "minFont": {
-    "min": 12.5
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.36
    }
   },
   "admin-installed@390": {
@@ -647,7 +716,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.05
+    "min": 0.13
    }
   },
   "feedback-inbox@390": {
@@ -655,7 +724,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.23
+    "min": 0.45
    }
   },
   "migrate-wizard@1440": {

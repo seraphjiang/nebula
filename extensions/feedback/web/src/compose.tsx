@@ -78,6 +78,11 @@ export function Compose({ x, onDone, onClose }: { x: DraftStore; onDone: () => v
     const onField = (e.target as HTMLElement | null)?.closest?.("textarea,input");
     if (t && !onField) { e.preventDefault(); x.appendText(t); }
   };
+  const hadShot = useRef(false);
+  useEffect(() => { // after a capture or a paste the message field stays in view (the picture is added below it)
+    if (st.shot && !hadShot.current) taRef.current?.scrollIntoView({ block: "nearest" });
+    hadShot.current = !!st.shot;
+  }, [st.shot]);
   const sensitiveCount = st.report?.entries.filter((e) => e.sensitive).length ?? 0;
 
   if (st.sent) {
@@ -116,18 +121,17 @@ export function Compose({ x, onDone, onClose }: { x: DraftStore; onDone: () => v
         <p class="fb-hint">You can also press Ctrl+V (Cmd+V on a Mac) anywhere in this window to paste an image or text.</p>
       </fieldset>
 
-      <fieldset class="fb-set">
-        <legend>Page details <span class="fb-opt">optional</span></legend>
-        <Checkbox label="Attach details about this page" description="Page, extension versions, window size, theme and browser, and the last few errors. Nothing is attached unless you tick this." checked={st.includeContext} onChange={(e) => x.setIncludeContext((e.target as HTMLInputElement).checked)} data-testid="include-context" />
+      <div class="fb-details" data-testid="page-details">
+        <Checkbox label="Attach page details (optional)" description="Page, versions, window size, theme, browser and recent errors. Nothing is attached unless you tick this." checked={st.includeContext} onChange={(e) => x.setIncludeContext((e.target as HTMLInputElement).checked)} data-testid="include-context" />
         {st.includeContext && st.report && (
-          <div class="fb-ctx" data-testid="context-list">
-            <p class="fb-hint">This is exactly what will be sent. Open an item to read it.</p>
+          <details class="fb-ctx" data-testid="context-list" open>
+            <summary class="fb-hint">This is exactly what will be sent ({st.report.entries.length} item{st.report.entries.length === 1 ? "" : "s"}). Open an item to read it.</summary>
             {st.report.entries.filter((e) => !e.sensitive).map((e) => <Entry key={e.id} e={e} />)}
             <Checkbox label="Include page data" description={`What the page shows the assistant: names, counts and settings of what is open (${sensitiveCount} item${sensitiveCount === 1 ? "" : "s"}). May contain query text or names. Secrets are always removed.`} checked={st.includeSensitive} onChange={(e) => x.setIncludeSensitive((e.target as HTMLInputElement).checked)} data-testid="include-sensitive" />
             {st.report.entries.filter((e) => e.sensitive).map((e) => <Entry key={e.id} e={e} />)}
-          </div>
+          </details>
         )}
-      </fieldset>
+      </div>
 
       <div class="fb-live" aria-live="polite">
         {st.error && <Alert tone="danger" title={st.error}>{st.hint}</Alert>}

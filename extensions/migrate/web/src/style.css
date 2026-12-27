@@ -67,3 +67,9 @@ code { font: var(--nb-text-xs) var(--nb-mono); }
 .mg-sl li { display: flex; flex-direction: column; }
 .mg-sl .mg-hint { margin: 0; }
 @media (max-width: 900px) { .mg-cols { grid-template-columns: minmax(0, 1fr); } }
+/* X25.21: source and importer tiles on the list page; each one starts the wizard (or the dashboard import) with the choice made */
+.mg-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: 8px; }
+.mg-tiles li { display: block; }
+.mg-tile { display: flex; flex-direction: column; gap: 2px; width: 100%; min-height: 48px; padding: 10px 12px; text-align: left; font: inherit; color: var(--nb-fg); background: var(--nb-bg); border: 1px solid var(--nb-border); border-radius: var(--nb-radius); cursor: pointer; }
+.mg-tile:hover { background: var(--nb-hover); border-color: var(--nb-border-strong); }
+.mg-tile:focus-visible { outline: 2px solid var(--nb-focus, var(--nb-primary)); outline-offset: 2px; }

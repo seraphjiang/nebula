@@ -167,15 +167,20 @@ function Tools({ x, st }: { x: Store; st: State }) {
 
 // ------------------------------------------------------------------ list
 /** What can come in: sources, dashboard importers and query converters that are installed (read only, from /v1/migrate/types). */
-function Supported({ st }: { st: State }) {
+function Supported({ x, st }: { x: Store; st: State }) {
   const t = st.types;
   if (!t) return null;
   const importers = t.importers ?? [], translators = t.translators ?? [];
+  // X25.21: every source and every dashboard format is a button that starts the wizard (or the import) with that choice made.
   return (
     <aside class="mg-side" aria-label="What can be migrated" data-testid="mg-supported">
-      <h2 class="mg-sh">Sources you can move from</h2>
-      <ul class="mg-sl">{t.sources.map((d) => <li key={d.id}><strong>{d.label}</strong><span class="mg-hint">{d.signals.join(", ")}{d.queryLanguage ? ` · ${d.queryLanguage}` : ""}</span></li>)}</ul>
-      {importers.length > 0 && <><h2 class="mg-sh">Dashboard files</h2><ul class="mg-sl">{importers.map((i) => <li key={i.id}><strong>{i.label ?? i.id}</strong><span class="mg-hint">{i.format}</span></li>)}</ul></>}
+      <h2 class="mg-sh">Start from a source</h2>
+      <ul class="mg-sl mg-tiles">{t.sources.map((d) => (
+        <li key={d.id}><button type="button" class="mg-tile" data-testid={`start-source-${d.id}`} onClick={() => x.startFrom(d.id)}>
+          <strong>{d.label}</strong><span class="mg-hint">{d.signals.join(", ")}{d.queryLanguage ? ` · ${d.queryLanguage}` : ""}</span></button></li>))}</ul>
+      {importers.length > 0 && <><h2 class="mg-sh">Import dashboards from</h2><ul class="mg-sl mg-tiles">{importers.map((i) => (
+        <li key={i.id}><button type="button" class="mg-tile" data-testid={`start-importer-${i.id}`} onClick={() => x.startImporter(i.id)}>
+          <strong>{i.label ?? i.id}</strong><span class="mg-hint">{i.format}</span></button></li>))}</ul></>}
       {translators.length > 0 && <><h2 class="mg-sh">Query converters</h2><ul class="mg-sl">{translators.map((i) => <li key={i.id}><strong>{i.label ?? i.id}</strong><span class="mg-hint">{i.from} to {i.to}</span></li>)}</ul></>}
       <p class="mg-hint">Each step can be previewed. Nothing is written until you confirm.</p>
     </aside>
@@ -198,13 +203,13 @@ function List({ x, st }: { x: Store; st: State }) {
       <div class="mg-cols">
       <div class="mg-main">
       {st.jobs.length === 0 ? (
-        <EmptyState icon="arrow-right-left" title="No migrations yet" description="Start with a source you already run: Splunk, ClickHouse, Prometheus or OpenSearch. You pick what to move, preview the plan, and nothing is written until you confirm."
+        <EmptyState icon="arrow-right-left" title="No migrations yet" description="Choose a source on the right (Grafana dashboards included) and the wizard starts with it. You pick what to move, preview the plan, and nothing is written until you confirm."
           actions={<><Button data-testid="new-migration" onClick={() => x.newMigration()}><Icon name="plus" size={14} />New migration</Button>{tools}</>} />
       ) : (
         <ul class="mg-jobs" data-testid="jobs">
           {st.jobs.map((j) => (
             <li key={j.id} class="mg-job" data-testid={`job-${j.id}`} data-state={j.state}>
-              <button type="button" class="mg-job-main" onClick={() => x.openJob(j.id)} aria-label={`Open ${j.name}`}>
+              <button type="button" class="mg-job-main" onClick={() => x.openJob(j.id)}>
                 <span class="mg-job-name">{j.name}</span>
                 <span class="mg-hint">{j.spec.scope.data ? `${endpointText(j.spec.source)} to ${endpointText(j.spec.sink)}` : [j.spec.scope.queries && "queries", j.spec.scope.dashboards && "dashboards"].filter(Boolean).join(" and ")}</span>
               </button>
@@ -216,7 +221,7 @@ function List({ x, st }: { x: Store; st: State }) {
         </ul>
       )}
       </div>
-      <Supported st={st} />
+      <Supported x={x} st={st} />
       </div>
     </div>
   );
@@ -301,12 +306,13 @@ function VerifyStep({ x, st, j }: { x: Store; st: State; j: Job }) {
 function Wizard({ x, st }: { x: Store; st: State }) {
   const j = st.job;
   const f = st.form;
+  const srcMissing = f.scope.data && f.source.mode === "datasource" && !f.source.datasourceId; // X25.25: the source is chosen on step 1, so step 1 says so (it used to fail at the last step, far from the field)
   const stateOf = (n: number): "done" | "current" | "todo" => (n < st.step ? "done" : n === st.step ? "current" : "todo");
   const crumbs = [{ label: "Migration", onClick: () => x.backToList() }, { label: j?.name ?? "New migration" }];
   const showStep = (n: number) => st.step === n;
   return (
     <div class="mg-page" data-testid="migrate" data-view="wizard">
-      <PageHeader title={j?.name ?? "New migration"} breadcrumbs={crumbs} description={j ? `${stateText(j.state)}. ${j.spec.scope.data ? `${endpointText(j.spec.source)} to ${endpointText(j.spec.sink)}.` : "Queries and dashboards only."}` : "Four short steps. Nothing is contacted until you plan, and nothing is written until you confirm."}
+      <PageHeader title={j?.name ?? "New migration"} breadcrumbs={crumbs} description={j ? `${stateText(j.state)}. ${j.spec.scope.data ? `${endpointText(j.spec.source)} to ${endpointText(j.spec.sink)}.` : "Queries and dashboards only."}` : "Five steps. Nothing is contacted until you plan, and nothing is written until you confirm."}
         actions={j ? <RowMenu label="Migration actions" testId="job-menu" items={[{ id: "delete", label: "Delete migration", danger: true, disabled: BUSY.includes(j.state), onSelect: () => x.askConfirm("delete") }]} /> : undefined} />
       <nav class="mg-steps" aria-label="Steps">
         {["Source", "What to move", "Plan", "Run", "Verify and report"].map((t, i) => {
@@ -323,7 +329,7 @@ function Wizard({ x, st }: { x: Store; st: State }) {
                 <>
                   <Input label="Name" data-testid="name" value={f.name} placeholder="Splunk web logs to OpenSearch" onInput={(e) => x.setName((e.currentTarget as HTMLInputElement).value)} />
                   <Connection x={x} st={st} w="source" />
-                  <div><Button data-testid="next-1" onClick={() => x.setStep(2)} disabled={!f.name.trim()}>Continue</Button></div>
+                  <div><Button data-testid="next-1" onClick={() => x.setStep(2)} disabled={!f.name.trim() || srcMissing}>Continue</Button>{srcMissing && !!f.name.trim() && <span class="nb-hint" data-testid="source-hint" role="status"> {f.source.type ? "Choose the source data source (more than one matches), or enter a new connection." : "Choose where the data comes from."}</span>}</div>
                 </>
               )}
             </Step>

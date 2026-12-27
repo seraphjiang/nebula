@@ -361,10 +361,10 @@ Pass 2 headline: step bars all met (add data source 4, install 5, correlate 4, f
 - [ ] X25.18 Top-bar Feedback button (needs a shell extension point for the top bar; phones have no shortcut; nav entry opens the inbox first: 5 steps at 390 vs 3) [lane E]
 - [ ] X25.19 Feedback inbox: one title, thumbnail preview, filters as chips (content 8% to 18%); feedback dialog: collapse the Page details block, scroll the message into view after capture, dialog under 80% of the viewport [lane E]
 - [ ] X25.20 Win back content share on Home, Traces and Dashboards (median 17% to 22%) [lane G]
-- [ ] X25.21 Migration: tiles per source (including Grafana) that start the wizard with the source chosen; fix the Four short steps copy above five step pills; default the target; steps to the plan 7 to 4 [lane F]
-- [ ] X25.22 Explorer sidebar must not collapse to an unlabeled icon rail where Feedback and Migration become icons only [lane F]
-- [ ] X25.23 Phones: 40 px row actions (28 px today), group the 12 first-party extensions, tab bar scrolls with a cue (Revocations and Trust out of sight) [lane F]
-- [ ] X25.24 Mark the current policy in the extension row menu instead of only disabling it [lane F]
+- [x] X25.21 Migration: tiles per source (including Grafana) that start the wizard with the source chosen; fix the Four short steps copy above five step pills; default the target; steps to the plan 7 to 4 [lane F]
+- [x] X25.22 Explorer sidebar must not collapse to an unlabeled icon rail where Feedback and Migration become icons only [lane F]
+- [x] X25.23 Phones: 40 px row actions (28 px today), group the 12 first-party extensions, tab bar scrolls with a cue (Revocations and Trust out of sight) [lane F]
+- [x] X25.24 Mark the current policy in the extension row menu instead of only disabling it [lane F]
 - [ ] X25.25 Runner robustness: clean workspace per task, realistic token flow, Custom drawn as a button; start-migration at 390 fails after other mutating flows (product or runner unknown) [lane G]
 - [ ] X25.26 Pass 3 bar in docs/ux/review3/budget-target.json (18% content at 1440, 30% at 390 per screen, tighter step counts, feedback and migration flows); next review at the 4-hour tick
 

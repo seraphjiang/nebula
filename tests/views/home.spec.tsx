@@ -60,3 +60,14 @@ test("Home uses kit controls: no raw <button> without a kit class", async () => 
   assert.ok(byText(m, "a", "Manage")?.className.includes("nb-link-quiet"));
   m.unmount();
 });
+
+test("X25.20: Explorer, Metrics and Traces are cards with a line of text and are not listed again in Apps; Shortcuts is a panel", async () => {
+  win.localStorage.clear();
+  const all = [...apps, { title: "Traces", route: "/traces", icon: "clock" }, { title: "Dashboards", route: "/dashboards", icon: "grid" }];
+  const m = await mountShadow(<Home items={all} name="Una" navigate={() => {}} api={api()} isAdmin hasQuery />);
+  for (const id of ["logs", "metrics", "traces"]) assert.ok(m.q(`[data-testid="home-signal-${id}"]`).querySelector(".nbh-sub")?.textContent, id);
+  for (const r of ["/explorer", "/metrics", "/traces"]) assert.equal(m.qa("a").filter((a) => a.getAttribute("href") === r).length, 1, r);
+  assert.equal(m.qa('ul[aria-label="Apps"] li').length, 1, "only Dashboards is left in Apps");
+  assert.match(m.q('[data-testid="home-shortcuts"]').textContent ?? "", /Ctrl K|⌘ K/);
+  m.unmount();
+});

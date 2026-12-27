@@ -52,6 +52,7 @@ export const ICONS = {
   "layout-grid": "M4 4h7v9H4z|M13 4h7v5h-7z|M13 11h7v9h-7z|M4 15h7v5H4z",
   "arrow-right-left": "M16 3l4 4-4 4|M20 7H9|M8 21l-4-4 4-4|M4 17h11",
   download: "M12 3v12|m7 11 5 5 5-5|M5 21h14",
+  message: "M4 5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-8l-5 4v-4H5a1 1 0 0 1-1-1z|M8 9h8|M8 12h5",
   flask: "M9 3h6|M10 3v6.5L4.6 18.2A1.5 1.5 0 0 0 5.9 20.5h12.2a1.5 1.5 0 0 0 1.3-2.3L14 9.5V3|M7.5 14.5h9",
 } as const;
 Object.freeze(ICONS); // shared by every extension (X23): not writable

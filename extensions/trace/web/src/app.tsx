@@ -36,7 +36,7 @@ function Pivot({ href, label, go, testId }: { href: string; label: string; go: (
   return <a class="tr-link tr-pivot" href={href} data-testid={testId} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); go(); }}>{label}</a>;
 }
 
-function Results({ x, st }: { x: TraceStore; st: State }) {
+function Results({ x, st, onService }: { x: TraceStore; st: State; onService?: (service: string) => void }) {
   const r = st.search;
   if (r.phase === "idle") return <ChartPanel title="Traces" loading skeletonHeight={200} testId="loading" />;
   if (r.phase === "error") return <FriendlyError title="The search failed" error={r.error} testId="search-error" onRetry={() => void x.search()} retrying={false} />;
@@ -47,7 +47,19 @@ function Results({ x, st }: { x: TraceStore; st: State }) {
       actions={<>{st.range.from !== "now-24h" && <Button data-testid="widen" onClick={() => x.setRange({ from: "now-24h", to: "now" })}>Widen to last 24 hours</Button>}{any && <Button variant="outline" size="sm" data-testid="clear-filters" onClick={() => { x.resetForm(); void x.search(); }}>Clear the filters</Button>}</>} />;
   }
   const max = Math.max(...r.rows.map((t) => t.durationMs), 0.001);
+  const errored = r.rows.filter((t) => t.errors > 0).length, slowest = r.rows.reduce((m, t) => (t.durationMs > m.durationMs ? t : m), r.rows[0]);
+  const sorted = r.rows.map((t) => t.durationMs).sort((u, v) => u - v), median = sorted[sorted.length >> 1];
+  const svcs = st.red.phase === "ok" ? st.red.rows.slice(0, 8) : [];
+  const rmax = Math.max(...svcs.map((v) => v.p95), 0.001);
   return (
+    <div class="tr-split" data-testid="trace-split">
+    <div class="tr-main">
+    <dl class="tr-stats" data-testid="trace-summary" aria-label="Summary of these results">
+      <div><dt>Traces</dt><dd>{r.rows.length}</dd></div>
+      <div data-tone={errored ? "danger" : undefined}><dt>With errors</dt><dd>{errored}</dd></div>
+      <div><dt>Median</dt><dd>{fmtMs(median)}</dd></div>
+      <div><dt>Slowest</dt><dd><a class="tr-link" href={x.traceHref(slowest.traceId)} data-testid="trace-slowest" onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); x.openTrace(slowest.traceId); }}>{fmtMs(slowest.durationMs)}</a></dd></div>
+    </dl>
     <ChartPanel title="Traces" subtitle={<span class="tr-meta-ok" data-testid="search-status"><Icon name="check" size={13} /> {r.rows.length} traces in {r.ms} ms</span>} busy={r.phase === "loading"}
       footer={st.dsId && x.backend() === "opensearch" ? "Counts include only the spans that match your filters." : "Spans, errors and duration cover the whole trace."}>
       <div class="tr-wrap">
@@ -73,6 +85,19 @@ function Results({ x, st }: { x: TraceStore; st: State }) {
         </table>
       </div>
     </ChartPanel>
+    </div>
+    {svcs.length > 0 && onService && (
+      <aside class="tr-side" aria-label="Services in this range" data-testid="trace-services-side">
+        <h2 class="tr-side-h">Services in this range</h2>
+        <ul class="tr-side-list">{svcs.map((v) => (
+          <li key={v.service}><button type="button" class="tr-svc-row" data-testid={`side-svc-${tid(v.service)}`} onClick={() => onService(v.service)}>
+            <span class="tr-svc-top"><b>{v.service}</b><span class="nb-num">{v.requests} req</span></span>
+            <span class="tr-svc-bot"><Bar value={v.p95} max={rmax} label={`p95 ${fmtMs(v.p95)}`} /><span class="nb-num">p95 {fmtMs(v.p95)}</span>{v.errorRate > 0 && <Badge tone={v.errorRate > 0.05 ? "danger" : "warning"}>{pct(v.errorRate)} errors</Badge>}</span>
+          </button></li>))}
+        </ul>
+      </aside>
+    )}
+    </div>
   );
 }
 
@@ -204,7 +229,7 @@ export function SearchPage({ x }: { x: TraceStore }) {
         <ScopeNotes banner={st.bannerOpen ? <>Showing the latest traces from {x.ds()?.name} for {the(rangeLabel(st.range))}. Nothing to fill in; filter by service, status or duration, or change the range, any time.</> : null} widened={st.widened} range={st.range} onDismiss={() => x.dismissBanner()} onUndo={() => x.undoWiden()} />
       </div>
       <Tabs label="Trace views" value={tab} onChange={setTab} tabs={[
-        { id: "traces", label: "Traces", content: <Results x={x} st={st} /> },
+        { id: "traces", label: "Traces", content: <Results x={x} st={st} onService={showTraces} /> },
         { id: "services", label: "Services", content: <Services x={x} st={st} onTraces={showTraces} /> },
         { id: "deps", label: "Dependencies", content: <Dependencies x={x} st={st} /> },
       ]} />

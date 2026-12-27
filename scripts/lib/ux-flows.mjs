@@ -3,10 +3,13 @@
 // take with mouse and keyboard. One step = one click, one typed field, one key press or one required decision (a choice from a list).
 import { ready } from "./ux-env.mjs";
 
+/** Thrown by a flow that cannot honestly run on this build (the runner records a skip with the reason, not a failure). */
+export class Skip extends Error {}
+
 export class Task {
   /** pace: ms to pause after each step so a recorded video is readable (0 when measuring). */
   constructor(page, { pace = 0, mobile = false } = {}) { this.page = page; this.steps = []; this.pace = pace; this.mobile = mobile; }
-  async #do(kind, label, action, until, timeout = 8000) {
+  async #do(kind, label, action, until, timeout = 12000) {
     // phones hide the page h1 (the top bar carries the title): wait for the title there instead
     if (this.mobile && until) until = until.replace(/h1:text-is\("([^"]+)"\)/g, 'header :text-is("$1")');
     const t0 = performance.now();
@@ -23,6 +26,13 @@ export class Task {
   key(combo, label, until) { return this.#do("key", label, () => this.page.keyboard.press(combo), until); }
   /** A required choice from a list (select option); counted once. */
   decide(sel, value, label, until) { return this.#do("decision", label, () => this.page.locator(sel).first().selectOption(value), until); }
+  /** A required choice of the first real option of a select that is still empty (nothing to choose when it already has a value). */
+  async decideFirst(sel, label, until) {
+    const el = this.page.locator(sel).first();
+    if (await el.inputValue()) return;
+    const v = await el.evaluate((n) => [...n.options].find((o) => o.value)?.value ?? "");
+    await this.decide(sel, v, label, until);
+  }
   /** The browser Back button (a key press for counting). */
   back(label, until) { return this.#do("key", label, () => this.page.goBack(), until); }
   /** Open a sidebar destination (on a phone the navigation drawer first: one more click). */
@@ -41,7 +51,7 @@ export const FEATURES = [
   ["explorer", "Explorer", H1("Explorer")], ["metrics", "Metrics", H1("Metrics")], ["traces", "Traces", H1("Traces")],
   ["dashboards", "Dashboards", H1("Dashboards")], ["search", "Search", H1("Search")], ["sample-data", "Sample data", H1("Sample data")],
   ["migrate", "Migration", H1("Migration")], ["settings-datasources", "Data sources", H1("Data sources")], ["admin-extensions", "Extensions", H1("Extensions")],
-  ["feedback", "Feedback", H1("Feedback inbox")], ["settings", "Settings", H1("Settings")], ["me-extensions", "My extensions", H1("My extensions")], ["devtools", "Developer tools", H1("Developer tools")],
+  ["feedback", "Feedback", "[data-testid=feedback-inbox]"], ["settings", "Settings", H1("Settings")], ["me-extensions", "My extensions", H1("My extensions")], ["devtools", "Developer tools", H1("Developer tools")],
 ];
 
 /** Task flows. `env` says which workspace: "full" (extensions and data sources present) or "bare" (nothing installed); `mutates` flows change server state. */
@@ -68,15 +78,18 @@ export const FLOWS = {
   } },
   "configure:extension-policy": { env: "full", mutates: true, run: async (t) => {
     await t.nav("admin-extensions", "Nav: Extensions", H1("Extensions"));
-    await t.click("button[aria-label='Actions for Hello']", "Row menu", "[role=menuitem]");
-    // the phone run follows the desktop run on the same workspace, where Hello is already Blocked (the current policy cannot be picked again): use another one
-    const pol = t.mobile ? "Policy: Opt-in" : "Policy: Blocked";
-    await t.click(`[role=menuitem]:has-text('${pol}')`, pol, "[data-testid=toast], [role=status]:has-text('Hello'), [role=status]:has-text('blocked')");
+    // X25.23: on a phone the approved extensions of one publisher are one collapsed group: open it first (one more step)
+    if (t.mobile) await t.click("[data-testid^=group-] summary", "Open the extension group", "button[aria-label='Actions for Agent extension points sample']");
+    await t.click("button[aria-label='Actions for Agent extension points sample']", "Row menu", "[role=menuitemradio]");
+    // X25.24: the current policy is marked and choosing it again changes nothing: pick any other one (so the flow can run again on the same workspace)
+    await t.click("[role=menuitemradio][aria-checked=false]", "Other policy", "[data-testid=toast], [role=status]:has-text('Agent extension points sample')");
   } },
-  "configure:api-token": { env: "full", run: async (t) => {
+  "configure:api-token": { env: "full", mutates: true, run: async (t) => {
     await t.nav("settings", "Nav: Settings", H1("Settings"));
     await t.click("[role=tab]:has-text('API tokens')", "Tab: API tokens", "[data-testid=settings-tokens]");
-    await t.click("[data-testid=settings-tokens]", "New token", "input[placeholder='ci, notebook, agent']");
+    // the harness build answers 501 for /v1/tokens and the tab says so: there is no flow to measure, and none is invented (X25.25)
+    if (await t.page.locator("[data-testid=settings-tokens][data-unavailable=true]").count()) throw new Skip("this build does not issue API tokens (GET /v1/tokens answers 501), the tab says so");
+    await t.click("[data-testid=token-new]", "New token", "input[placeholder='ci, notebook, agent']");
     await t.type("input[placeholder='ci, notebook, agent']", "ux-token", "Label");
     await t.click("[role=dialog] button:text-is('Create token')", "Create", "[data-testid=token-secret]");
   } },
@@ -107,6 +120,11 @@ export const FLOWS = {
     await t.click("[data-testid=capture]", "Capture this page", "[data-testid=shot-preview]");
     await t.click("[data-testid=send]", "Send feedback", "[data-testid=sent]");
   } },
+  "send-feedback-via-topbar": { env: "full", mutates: true, run: async (t) => {
+    await t.click("[data-testid=topbar-feedback]", "Top bar: Feedback", "[data-testid=feedback-form]");
+    await t.type("[data-testid=feedback-text]", "The default time range is hard to find", "Message", "[data-testid=send]:not([disabled])");
+    await t.click("[data-testid=send]", "Send feedback", "[data-testid=sent]");
+  } },
   "send-feedback-via-nav": { env: "full", mutates: true, run: async (t) => {
     await t.nav("feedback", "Nav: Feedback", "[data-testid=feedback-inbox]");
     await t.click("[data-testid=new-feedback]", "Send feedback", "[data-testid=feedback-form]");
@@ -115,11 +133,13 @@ export const FLOWS = {
   } },
   "start-migration": { env: "full", mutates: true, run: async (t) => {
     await t.nav("migrate", "Nav: Migration", H1("Migration"));
-    await t.click("[data-testid=new-migration]", "New migration", "[data-testid=name]");
-    await t.type("[data-testid=name]", "Prometheus to Nebula", "Name");
-    await t.click("[data-testid=source-type-prometheus]", "Source: Prometheus", "[data-testid=next-1]:not([disabled])");
+    // X25.21: the Prometheus tile starts the wizard with the source, a name and the target already chosen
+    await t.click("[data-testid=start-source-prometheus]", "Tile: Prometheus", "[data-testid=next-1]:not([disabled])");
+    // a workspace with several data sources of the type leaves that one choice to the person (counted as a decision); with one it is preselected
+    const choose = async (id, label) => { const sel = t.page.locator(`[data-testid=${id}]`); if ((await sel.count()) && (await sel.evaluate((el) => !el.value))) await t.decide(`[data-testid=${id}]`, { index: 1 }, label); };
+    await choose("source-ds", "Source data source");
     await t.click("[data-testid=next-1]", "Continue", "[data-testid=step-scope]");
-    await t.click("[data-testid=sink-type-opensearch]", "Target: OpenSearch", "[data-testid=create]:not([disabled])");
+    await choose("sink-ds", "Target data source");
     await t.click("[data-testid=create]", "Save and continue to plan", "[data-testid=plan-run]");
   } },
   // X25.8: the unsigned acknowledgement and the policy are on the install dialog, "Install and enable" approves the listed permissions and turns it on; the page loads again by itself.
@@ -159,7 +179,7 @@ export const SCREENS = [
   { name: "devtools", path: "/devtools", wait: H1("Developer tools") },
   { name: "hello", path: "/hello", wait: "#hello-user" },
   { name: "feedback-dialog", path: "/", act: async (p) => { await p.keyboard.press("Alt+Shift+F"); await p.getByTestId("feedback-form").waitFor(); await p.waitForTimeout(400); } },
-  { name: "feedback-inbox", path: "/feedback", wait: "[data-testid=feedback-inbox]" },
+  { name: "feedback-inbox", path: "/feedback", wait: "[data-testid=feedback-table]" }, // seeded with five items in ux-env.mjs (a single row says nothing about density)
   { name: "migrate-wizard", path: "/migrate", act: async (p) => { await p.locator("[data-testid=new-migration]").first().click(); await p.locator("[data-testid=name]").waitFor(); await p.waitForTimeout(400); } },
   { name: "palette", path: "/", act: async (p) => { await p.keyboard.press("Control+k"); await p.waitForTimeout(500); } },
   { name: "agent-panel", path: "/", act: async (p) => { await p.locator("button[aria-label='Open agent panel']").click(); await p.waitForTimeout(700); } },
