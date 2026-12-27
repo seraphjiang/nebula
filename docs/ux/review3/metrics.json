@@ -6,16 +6,16 @@
       "viewport": "1440x900",
       "chromeShare": 0.22,
       "mainShare": 0.78,
-      "inkOccupancy": 0.39,
-      "contentRatio": 0.3,
-      "emptyShare": 0.48,
-      "chars": 897,
-      "controls": 39,
+      "inkOccupancy": 0.37,
+      "contentRatio": 0.29,
+      "emptyShare": 0.49,
+      "chars": 898,
+      "controls": 40,
       "minFont": 12,
       "medianFont": 13,
       "lineHeight": 19.5,
       "rowHeight": 0,
-      "charsPerControl": 23,
+      "charsPerControl": 22.5,
       "pageHeight": 900,
       "scrollScreens": 1
     },
@@ -23,18 +23,18 @@
       "viewport": "1440x900",
       "chromeShare": 0.22,
       "mainShare": 0.78,
-      "inkOccupancy": 0.25,
-      "contentRatio": 0.2,
-      "emptyShare": 0.58,
-      "chars": 1019,
+      "inkOccupancy": 0.24,
+      "contentRatio": 0.19,
+      "emptyShare": 0.59,
+      "chars": 1024,
       "controls": 21,
       "minFont": 12,
-      "medianFont": 12.5,
+      "medianFont": 13,
       "lineHeight": 18,
       "rowHeight": 0,
-      "charsPerControl": 48.5,
-      "pageHeight": 1252,
-      "scrollScreens": 1.4
+      "charsPerControl": 48.8,
+      "pageHeight": 1214,
+      "scrollScreens": 1.3
     },
     "explorer@1440": {
       "viewport": "1440x900",
@@ -44,12 +44,12 @@
       "contentRatio": 0.33,
       "emptyShare": 0.57,
       "chars": 698,
-      "controls": 57,
+      "controls": 58,
       "minFont": 12,
       "medianFont": 12,
       "lineHeight": 18,
       "rowHeight": 29,
-      "charsPerControl": 12.2,
+      "charsPerControl": 12,
       "pageHeight": 900,
       "scrollScreens": 1
     },
@@ -61,12 +61,12 @@
       "contentRatio": 0.36,
       "emptyShare": 0.54,
       "chars": 778,
-      "controls": 73,
+      "controls": 74,
       "minFont": 12,
       "medianFont": 12,
       "lineHeight": 18,
       "rowHeight": 29,
-      "charsPerControl": 10.7,
+      "charsPerControl": 10.5,
       "pageHeight": 900,
       "scrollScreens": 1
     },
@@ -78,12 +78,12 @@
       "contentRatio": 0.38,
       "emptyShare": 0.4,
       "chars": 936,
-      "controls": 60,
+      "controls": 61,
       "minFont": 12,
       "medianFont": 12,
       "lineHeight": 18,
       "rowHeight": 0,
-      "charsPerControl": 15.6,
+      "charsPerControl": 15.3,
       "pageHeight": 976,
       "scrollScreens": 1.1
     },
@@ -95,12 +95,12 @@
       "contentRatio": 0.27,
       "emptyShare": 0.51,
       "chars": 974,
-      "controls": 47,
+      "controls": 48,
       "minFont": 12,
       "medianFont": 12,
       "lineHeight": 18,
       "rowHeight": 59.5,
-      "charsPerControl": 20.7,
+      "charsPerControl": 20.3,
       "pageHeight": 900,
       "scrollScreens": 1
     },
@@ -112,12 +112,12 @@
       "contentRatio": 0.24,
       "emptyShare": 0.54,
       "chars": 822,
-      "controls": 46,
+      "controls": 47,
       "minFont": 12,
       "medianFont": 12,
       "lineHeight": 18,
       "rowHeight": 59.5,
-      "charsPerControl": 17.9,
+      "charsPerControl": 17.5,
       "pageHeight": 900,
       "scrollScreens": 1
     },
@@ -129,12 +129,12 @@
       "contentRatio": 0.31,
       "emptyShare": 0.47,
       "chars": 890,
-      "controls": 32,
+      "controls": 33,
       "minFont": 12,
       "medianFont": 13,
       "lineHeight": 19.5,
       "rowHeight": 42.8,
-      "charsPerControl": 27.8,
+      "charsPerControl": 27,
       "pageHeight": 900,
       "scrollScreens": 1
     },
@@ -145,13 +145,13 @@
       "inkOccupancy": 0.3,
       "contentRatio": 0.23,
       "emptyShare": 0.55,
-      "chars": 455,
-      "controls": 26,
+      "chars": 463,
+      "controls": 27,
       "minFont": 12,
       "medianFont": 13,
       "lineHeight": 19.5,
       "rowHeight": 0,
-      "charsPerControl": 17.5,
+      "charsPerControl": 17.1,
       "pageHeight": 900,
       "scrollScreens": 1
     },
@@ -163,12 +163,12 @@
       "contentRatio": 0.4,
       "emptyShare": 0.38,
       "chars": 822,
-      "controls": 30,
+      "controls": 31,
       "minFont": 12,
       "medianFont": 13,
       "lineHeight": 19.5,
       "rowHeight": 0,
-      "charsPerControl": 27.4,
+      "charsPerControl": 26.5,
       "pageHeight": 900,
       "scrollScreens": 1
     },
@@ -180,12 +180,12 @@
       "contentRatio": 0.43,
       "emptyShare": 0.35,
       "chars": 998,
-      "controls": 41,
+      "controls": 42,
       "minFont": 12,
       "medianFont": 13,
       "lineHeight": 19.5,
       "rowHeight": 0,
-      "charsPerControl": 24.3,
+      "charsPerControl": 23.8,
       "pageHeight": 900,
       "scrollScreens": 1
     },
@@ -197,12 +197,12 @@
       "contentRatio": 0.46,
       "emptyShare": 0.32,
       "chars": 1131,
-      "controls": 48,
+      "controls": 49,
       "minFont": 12,
       "medianFont": 13,
       "lineHeight": 19.5,
       "rowHeight": 0,
-      "charsPerControl": 23.6,
+      "charsPerControl": 23.1,
       "pageHeight": 900,
       "scrollScreens": 1
     },
@@ -214,12 +214,12 @@
       "contentRatio": 0.29,
       "emptyShare": 0.49,
       "chars": 822,
-      "controls": 29,
+      "controls": 30,
       "minFont": 12,
       "medianFont": 13,
       "lineHeight": 19.5,
       "rowHeight": 0,
-      "charsPerControl": 28.3,
+      "charsPerControl": 27.4,
       "pageHeight": 900,
       "scrollScreens": 1
     },
@@ -231,12 +231,12 @@
       "contentRatio": 0.15,
       "emptyShare": 0.63,
       "chars": 1079,
-      "controls": 24,
+      "controls": 25,
       "minFont": 12,
       "medianFont": 13,
       "lineHeight": 19.5,
       "rowHeight": 59.5,
-      "charsPerControl": 45,
+      "charsPerControl": 43.2,
       "pageHeight": 953,
       "scrollScreens": 1.1
     },
@@ -248,12 +248,12 @@
       "contentRatio": 0.34,
       "emptyShare": 0.44,
       "chars": 1684,
-      "controls": 44,
+      "controls": 45,
       "minFont": 12,
       "medianFont": 13,
       "lineHeight": 19.5,
       "rowHeight": 59.5,
-      "charsPerControl": 38.3,
+      "charsPerControl": 37.4,
       "pageHeight": 953,
       "scrollScreens": 1.1
     },
@@ -265,12 +265,12 @@
       "contentRatio": 0.28,
       "emptyShare": 0.5,
       "chars": 1556,
-      "controls": 30,
+      "controls": 31,
       "minFont": 12,
       "medianFont": 13,
       "lineHeight": 19.5,
       "rowHeight": 0,
-      "charsPerControl": 51.9,
+      "charsPerControl": 50.2,
       "pageHeight": 1291,
       "scrollScreens": 1.4
     },
@@ -278,18 +278,18 @@
       "viewport": "1440x900",
       "chromeShare": 0.22,
       "mainShare": 0.78,
-      "inkOccupancy": 0.18,
-      "contentRatio": 0.14,
-      "emptyShare": 0.64,
-      "chars": 1080,
-      "controls": 22,
+      "inkOccupancy": 0.27,
+      "contentRatio": 0.21,
+      "emptyShare": 0.57,
+      "chars": 998,
+      "controls": 30,
       "minFont": 12,
       "medianFont": 13,
       "lineHeight": 19.5,
       "rowHeight": 0,
-      "charsPerControl": 49.1,
-      "pageHeight": 1064,
-      "scrollScreens": 1.2
+      "charsPerControl": 33.3,
+      "pageHeight": 1242,
+      "scrollScreens": 1.4
     },
     "settings@1440": {
       "viewport": "1440x900",
@@ -299,12 +299,12 @@
       "contentRatio": 0.22,
       "emptyShare": 0.56,
       "chars": 1127,
-      "controls": 29,
+      "controls": 30,
       "minFont": 12,
       "medianFont": 13,
       "lineHeight": 19.5,
       "rowHeight": 0,
-      "charsPerControl": 38.9,
+      "charsPerControl": 37.6,
       "pageHeight": 900,
       "scrollScreens": 1
     },
@@ -316,12 +316,12 @@
       "contentRatio": 0.19,
       "emptyShare": 0.59,
       "chars": 1191,
-      "controls": 25,
+      "controls": 26,
       "minFont": 12,
       "medianFont": 13,
       "lineHeight": 19.5,
       "rowHeight": 0,
-      "charsPerControl": 47.6,
+      "charsPerControl": 45.8,
       "pageHeight": 900,
       "scrollScreens": 1
     },
@@ -333,12 +333,12 @@
       "contentRatio": 0.15,
       "emptyShare": 0.63,
       "chars": 883,
-      "controls": 36,
+      "controls": 37,
       "minFont": 12,
       "medianFont": 13,
       "lineHeight": 19.5,
       "rowHeight": 60.5,
-      "charsPerControl": 24.5,
+      "charsPerControl": 23.9,
       "pageHeight": 1122,
       "scrollScreens": 1.2
     },
@@ -363,18 +363,18 @@
       "viewport": "1440x900",
       "chromeShare": 0.22,
       "mainShare": 0.78,
-      "inkOccupancy": 0.38,
+      "inkOccupancy": 0.39,
       "contentRatio": 0.3,
       "emptyShare": 0.48,
-      "chars": 3029,
-      "controls": 41,
+      "chars": 2862,
+      "controls": 42,
       "minFont": 12,
       "medianFont": 13,
       "lineHeight": 19.5,
       "rowHeight": 43,
-      "charsPerControl": 73.9,
-      "pageHeight": 1416,
-      "scrollScreens": 1.6
+      "charsPerControl": 68.1,
+      "pageHeight": 1631,
+      "scrollScreens": 1.8
     },
     "me-extensions@1440": {
       "viewport": "1440x900",
@@ -384,12 +384,12 @@
       "contentRatio": 0.29,
       "emptyShare": 0.49,
       "chars": 2597,
-      "controls": 29,
+      "controls": 30,
       "minFont": 12,
       "medianFont": 13,
       "lineHeight": 19.5,
       "rowHeight": 0,
-      "charsPerControl": 89.6,
+      "charsPerControl": 86.6,
       "pageHeight": 1207,
       "scrollScreens": 1.3
     },
@@ -401,12 +401,12 @@
       "contentRatio": 0.33,
       "emptyShare": 0.45,
       "chars": 5012,
-      "controls": 38,
+      "controls": 39,
       "minFont": 12,
       "medianFont": 12,
       "lineHeight": 18,
       "rowHeight": 54.5,
-      "charsPerControl": 131.9,
+      "charsPerControl": 128.5,
       "pageHeight": 1116,
       "scrollScreens": 1.2
     },
@@ -418,12 +418,12 @@
       "contentRatio": 0.03,
       "emptyShare": 0.75,
       "chars": 303,
-      "controls": 19,
+      "controls": 20,
       "minFont": 12,
       "medianFont": 13,
       "lineHeight": 19.5,
       "rowHeight": 0,
-      "charsPerControl": 15.9,
+      "charsPerControl": 15.2,
       "pageHeight": 900,
       "scrollScreens": 1
     },
@@ -431,16 +431,16 @@
       "viewport": "1440x900",
       "chromeShare": 0.22,
       "mainShare": 0.78,
-      "inkOccupancy": 0.55,
-      "contentRatio": 0.43,
-      "emptyShare": 0.35,
-      "chars": 1534,
-      "controls": 49,
+      "inkOccupancy": 0.52,
+      "contentRatio": 0.4,
+      "emptyShare": 0.38,
+      "chars": 1495,
+      "controls": 50,
       "minFont": 12,
       "medianFont": 13,
-      "lineHeight": 18.9,
+      "lineHeight": 18,
       "rowHeight": 0,
-      "charsPerControl": 31.3,
+      "charsPerControl": 29.9,
       "pageHeight": 900,
       "scrollScreens": 1
     },
@@ -448,16 +448,16 @@
       "viewport": "1440x900",
       "chromeShare": 0.22,
       "mainShare": 0.78,
-      "inkOccupancy": 0.1,
-      "contentRatio": 0.08,
-      "emptyShare": 0.7,
-      "chars": 475,
-      "controls": 29,
+      "inkOccupancy": 0.2,
+      "contentRatio": 0.16,
+      "emptyShare": 0.62,
+      "chars": 770,
+      "controls": 37,
       "minFont": 12,
       "medianFont": 13,
       "lineHeight": 19.5,
-      "rowHeight": 0,
-      "charsPerControl": 16.4,
+      "rowHeight": 51,
+      "charsPerControl": 20.8,
       "pageHeight": 900,
       "scrollScreens": 1
     },
@@ -468,13 +468,13 @@
       "inkOccupancy": 0.15,
       "contentRatio": 0.12,
       "emptyShare": 0.66,
-      "chars": 582,
-      "controls": 31,
+      "chars": 576,
+      "controls": 32,
       "minFont": 12,
       "medianFont": 13,
       "lineHeight": 19.5,
       "rowHeight": 0,
-      "charsPerControl": 18.8,
+      "charsPerControl": 18,
       "pageHeight": 900,
       "scrollScreens": 1
     },
@@ -482,16 +482,16 @@
       "viewport": "1440x900",
       "chromeShare": 0.22,
       "mainShare": 0.78,
-      "inkOccupancy": 0.68,
-      "contentRatio": 0.53,
-      "emptyShare": 0.25,
-      "chars": 1129,
-      "controls": 55,
+      "inkOccupancy": 0.66,
+      "contentRatio": 0.52,
+      "emptyShare": 0.26,
+      "chars": 1130,
+      "controls": 56,
       "minFont": 12,
       "medianFont": 13,
       "lineHeight": 19.5,
       "rowHeight": 0,
-      "charsPerControl": 20.5,
+      "charsPerControl": 20.2,
       "pageHeight": 900,
       "scrollScreens": 1
     },
@@ -499,18 +499,18 @@
       "viewport": "1440x900",
       "chromeShare": 0.2,
       "mainShare": 0.53,
-      "inkOccupancy": 0.52,
-      "contentRatio": 0.28,
+      "inkOccupancy": 0.51,
+      "contentRatio": 0.27,
       "emptyShare": 0.52,
-      "chars": 1459,
-      "controls": 52,
+      "chars": 1460,
+      "controls": 53,
       "minFont": 12,
       "medianFont": 12,
       "lineHeight": 18,
       "rowHeight": 0,
-      "charsPerControl": 28.1,
-      "pageHeight": 982,
-      "scrollScreens": 1.1
+      "charsPerControl": 27.5,
+      "pageHeight": 925,
+      "scrollScreens": 1
     },
     "signin@1440": {
       "viewport": "1440x900",
@@ -537,12 +537,12 @@
       "contentRatio": 0.02,
       "emptyShare": 0.76,
       "chars": 336,
-      "controls": 21,
+      "controls": 22,
       "minFont": 12,
       "medianFont": 13,
       "lineHeight": 19.5,
       "rowHeight": 0,
-      "charsPerControl": 16,
+      "charsPerControl": 15.3,
       "pageHeight": 900,
       "scrollScreens": 1
     },
@@ -554,13 +554,13 @@
       "contentRatio": 0.67,
       "emptyShare": 0.27,
       "chars": 465,
-      "controls": 17,
+      "controls": 18,
       "minFont": 12,
       "medianFont": 12,
       "lineHeight": 18,
       "rowHeight": 0,
-      "charsPerControl": 27.4,
-      "pageHeight": 1526,
+      "charsPerControl": 25.8,
+      "pageHeight": 1488,
       "scrollScreens": 1.8
     },
     "home-empty@390": {
@@ -577,7 +577,7 @@
       "lineHeight": 18,
       "rowHeight": 0,
       "charsPerControl": 52.3,
-      "pageHeight": 1701,
+      "pageHeight": 1664,
       "scrollScreens": 2
     },
     "explorer@390": {
@@ -588,12 +588,12 @@
       "contentRatio": 0.63,
       "emptyShare": 0.31,
       "chars": 422,
-      "controls": 28,
+      "controls": 29,
       "minFont": 12,
       "medianFont": 12,
       "lineHeight": 18,
       "rowHeight": 50,
-      "charsPerControl": 15.1,
+      "charsPerControl": 14.6,
       "pageHeight": 1073,
       "scrollScreens": 1.3
     },
@@ -605,12 +605,12 @@
       "contentRatio": 0.58,
       "emptyShare": 0.36,
       "chars": 418,
-      "controls": 30,
+      "controls": 31,
       "minFont": 12,
       "medianFont": 12,
       "lineHeight": 18,
       "rowHeight": 244.3,
-      "charsPerControl": 13.9,
+      "charsPerControl": 13.5,
       "pageHeight": 1461,
       "scrollScreens": 1.7
     },
@@ -622,12 +622,12 @@
       "contentRatio": 0.6,
       "emptyShare": 0.34,
       "chars": 337,
-      "controls": 24,
+      "controls": 25,
       "minFont": 12,
       "medianFont": 12,
       "lineHeight": 18,
       "rowHeight": 0,
-      "charsPerControl": 14,
+      "charsPerControl": 13.5,
       "pageHeight": 1194,
       "scrollScreens": 1.4
     },
@@ -635,35 +635,35 @@
       "viewport": "390x844",
       "chromeShare": 0.06,
       "mainShare": 0.94,
-      "inkOccupancy": 0.38,
-      "contentRatio": 0.35,
-      "emptyShare": 0.58,
-      "chars": 361,
-      "controls": 15,
+      "inkOccupancy": 0.36,
+      "contentRatio": 0.34,
+      "emptyShare": 0.6,
+      "chars": 340,
+      "controls": 16,
       "minFont": 12,
       "medianFont": 13,
       "lineHeight": 19.5,
-      "rowHeight": 211,
-      "charsPerControl": 24.1,
-      "pageHeight": 1529,
-      "scrollScreens": 1.8
+      "rowHeight": 223,
+      "charsPerControl": 21.3,
+      "pageHeight": 1565,
+      "scrollScreens": 1.9
     },
     "traces-results@390": {
       "viewport": "390x844",
       "chromeShare": 0.06,
       "mainShare": 0.94,
-      "inkOccupancy": 0.38,
-      "contentRatio": 0.35,
-      "emptyShare": 0.58,
-      "chars": 361,
-      "controls": 15,
+      "inkOccupancy": 0.36,
+      "contentRatio": 0.34,
+      "emptyShare": 0.6,
+      "chars": 340,
+      "controls": 16,
       "minFont": 12,
       "medianFont": 13,
       "lineHeight": 19.5,
-      "rowHeight": 211,
-      "charsPerControl": 24.1,
-      "pageHeight": 1529,
-      "scrollScreens": 1.8
+      "rowHeight": 223,
+      "charsPerControl": 21.3,
+      "pageHeight": 1565,
+      "scrollScreens": 1.9
     },
     "trace-detail@390": {
       "viewport": "390x844",
@@ -673,12 +673,12 @@
       "contentRatio": 0.54,
       "emptyShare": 0.4,
       "chars": 479,
-      "controls": 15,
+      "controls": 16,
       "minFont": 12,
       "medianFont": 12,
       "lineHeight": 18,
       "rowHeight": 0,
-      "charsPerControl": 31.9,
+      "charsPerControl": 29.9,
       "pageHeight": 1297,
       "scrollScreens": 1.5
     },
@@ -686,16 +686,16 @@
       "viewport": "390x844",
       "chromeShare": 0.06,
       "mainShare": 0.94,
-      "inkOccupancy": 0.58,
+      "inkOccupancy": 0.57,
       "contentRatio": 0.54,
       "emptyShare": 0.4,
       "chars": 283,
-      "controls": 11,
+      "controls": 12,
       "minFont": 12,
       "medianFont": 12,
       "lineHeight": 18,
       "rowHeight": 0,
-      "charsPerControl": 25.7,
+      "charsPerControl": 23.6,
       "pageHeight": 844,
       "scrollScreens": 1
     },
@@ -707,12 +707,12 @@
       "contentRatio": 0.6,
       "emptyShare": 0.34,
       "chars": 281,
-      "controls": 14,
+      "controls": 15,
       "minFont": 12,
       "medianFont": 13,
       "lineHeight": 18,
       "rowHeight": 0,
-      "charsPerControl": 20.1,
+      "charsPerControl": 18.7,
       "pageHeight": 1190,
       "scrollScreens": 1.4
     },
@@ -724,12 +724,12 @@
       "contentRatio": 0.58,
       "emptyShare": 0.36,
       "chars": 658,
-      "controls": 25,
+      "controls": 26,
       "minFont": 12,
       "medianFont": 12,
       "lineHeight": 18,
       "rowHeight": 0,
-      "charsPerControl": 26.3,
+      "charsPerControl": 25.3,
       "pageHeight": 1078,
       "scrollScreens": 1.3
     },
@@ -741,12 +741,12 @@
       "contentRatio": 0.71,
       "emptyShare": 0.22,
       "chars": 791,
-      "controls": 32,
+      "controls": 33,
       "minFont": 12,
       "medianFont": 13,
       "lineHeight": 18,
       "rowHeight": 0,
-      "charsPerControl": 24.7,
+      "charsPerControl": 24,
       "pageHeight": 1078,
       "scrollScreens": 1.3
     },
@@ -758,12 +758,12 @@
       "contentRatio": 0.57,
       "emptyShare": 0.37,
       "chars": 561,
-      "controls": 14,
+      "controls": 15,
       "minFont": 12,
       "medianFont": 13,
       "lineHeight": 19.5,
       "rowHeight": 0,
-      "charsPerControl": 40.1,
+      "charsPerControl": 37.4,
       "pageHeight": 991,
       "scrollScreens": 1.2
     },
@@ -771,16 +771,16 @@
       "viewport": "390x844",
       "chromeShare": 0.06,
       "mainShare": 0.94,
-      "inkOccupancy": 0.34,
-      "contentRatio": 0.32,
-      "emptyShare": 0.62,
+      "inkOccupancy": 0.35,
+      "contentRatio": 0.33,
+      "emptyShare": 0.61,
       "chars": 476,
-      "controls": 9,
+      "controls": 10,
       "minFont": 12,
       "medianFont": 12,
       "lineHeight": 18,
       "rowHeight": 159.3,
-      "charsPerControl": 52.9,
+      "charsPerControl": 47.6,
       "pageHeight": 904,
       "scrollScreens": 1.1
     },
@@ -792,12 +792,12 @@
       "contentRatio": 0.67,
       "emptyShare": 0.27,
       "chars": 1059,
-      "controls": 28,
+      "controls": 29,
       "minFont": 12,
       "medianFont": 13,
       "lineHeight": 19.5,
       "rowHeight": 159.3,
-      "charsPerControl": 37.8,
+      "charsPerControl": 36.5,
       "pageHeight": 904,
       "scrollScreens": 1.1
     },
@@ -809,12 +809,12 @@
       "contentRatio": 0.52,
       "emptyShare": 0.42,
       "chars": 888,
-      "controls": 11,
+      "controls": 12,
       "minFont": 12,
       "medianFont": 13,
       "lineHeight": 19.5,
       "rowHeight": 0,
-      "charsPerControl": 80.7,
+      "charsPerControl": 74,
       "pageHeight": 1744,
       "scrollScreens": 2.1
     },
@@ -822,18 +822,18 @@
       "viewport": "390x844",
       "chromeShare": 0.06,
       "mainShare": 0.94,
-      "inkOccupancy": 0.38,
-      "contentRatio": 0.36,
-      "emptyShare": 0.58,
-      "chars": 609,
-      "controls": 7,
+      "inkOccupancy": 0.51,
+      "contentRatio": 0.48,
+      "emptyShare": 0.46,
+      "chars": 661,
+      "controls": 14,
       "minFont": 12,
       "medianFont": 13,
       "lineHeight": 19.5,
       "rowHeight": 0,
-      "charsPerControl": 87,
-      "pageHeight": 1423,
-      "scrollScreens": 1.7
+      "charsPerControl": 47.2,
+      "pageHeight": 1524,
+      "scrollScreens": 1.8
     },
     "settings@390": {
       "viewport": "390x844",
@@ -843,12 +843,12 @@
       "contentRatio": 0.39,
       "emptyShare": 0.55,
       "chars": 640,
-      "controls": 10,
+      "controls": 11,
       "minFont": 12,
       "medianFont": 13,
       "lineHeight": 19.5,
       "rowHeight": 0,
-      "charsPerControl": 64,
+      "charsPerControl": 58.2,
       "pageHeight": 1358,
       "scrollScreens": 1.6
     },
@@ -860,12 +860,12 @@
       "contentRatio": 0.37,
       "emptyShare": 0.57,
       "chars": 717,
-      "controls": 10,
+      "controls": 11,
       "minFont": 12,
       "medianFont": 13,
       "lineHeight": 19.5,
       "rowHeight": 0,
-      "charsPerControl": 71.7,
+      "charsPerControl": 65.2,
       "pageHeight": 1159,
       "scrollScreens": 1.4
     },
@@ -873,18 +873,18 @@
       "viewport": "390x844",
       "chromeShare": 0.06,
       "mainShare": 0.94,
-      "inkOccupancy": 0.37,
-      "contentRatio": 0.35,
-      "emptyShare": 0.59,
-      "chars": 472,
-      "controls": 14,
+      "inkOccupancy": 0.41,
+      "contentRatio": 0.38,
+      "emptyShare": 0.56,
+      "chars": 454,
+      "controls": 16,
       "minFont": 12,
       "medianFont": 13,
       "lineHeight": 19.5,
-      "rowHeight": 133,
-      "charsPerControl": 33.7,
-      "pageHeight": 2133,
-      "scrollScreens": 2.5
+      "rowHeight": 145,
+      "charsPerControl": 28.4,
+      "pageHeight": 844,
+      "scrollScreens": 1
     },
     "admin-store@390": {
       "viewport": "390x844",
@@ -910,15 +910,15 @@
       "inkOccupancy": 0.48,
       "contentRatio": 0.45,
       "emptyShare": 0.49,
-      "chars": 494,
-      "controls": 13,
+      "chars": 486,
+      "controls": 14,
       "minFont": 12,
       "medianFont": 13,
       "lineHeight": 19.5,
       "rowHeight": 60,
-      "charsPerControl": 38,
-      "pageHeight": 1972,
-      "scrollScreens": 2.3
+      "charsPerControl": 34.7,
+      "pageHeight": 2272,
+      "scrollScreens": 2.7
     },
     "me-extensions@390": {
       "viewport": "390x844",
@@ -927,15 +927,15 @@
       "inkOccupancy": 0.56,
       "contentRatio": 0.52,
       "emptyShare": 0.42,
-      "chars": 1094,
-      "controls": 8,
+      "chars": 1085,
+      "controls": 10,
       "minFont": 12,
       "medianFont": 13,
       "lineHeight": 19.5,
       "rowHeight": 0,
-      "charsPerControl": 136.8,
-      "pageHeight": 2154,
-      "scrollScreens": 2.6
+      "charsPerControl": 108.5,
+      "pageHeight": 844,
+      "scrollScreens": 1
     },
     "devtools@390": {
       "viewport": "390x844",
@@ -945,12 +945,12 @@
       "contentRatio": 0.46,
       "emptyShare": 0.48,
       "chars": 704,
-      "controls": 12,
+      "controls": 13,
       "minFont": 12,
       "medianFont": 12,
       "lineHeight": 18,
       "rowHeight": 74,
-      "charsPerControl": 58.7,
+      "charsPerControl": 54.2,
       "pageHeight": 1350,
       "scrollScreens": 1.6
     },
@@ -962,12 +962,12 @@
       "contentRatio": 0.11,
       "emptyShare": 0.82,
       "chars": 131,
-      "controls": 4,
+      "controls": 5,
       "minFont": 13,
       "medianFont": 14,
       "lineHeight": 21,
       "rowHeight": 0,
-      "charsPerControl": 32.8,
+      "charsPerControl": 26.2,
       "pageHeight": 844,
       "scrollScreens": 1
     },
@@ -975,33 +975,33 @@
       "viewport": "390x844",
       "chromeShare": 0.06,
       "mainShare": 0.94,
-      "inkOccupancy": 0.84,
+      "inkOccupancy": 0.83,
       "contentRatio": 0.78,
-      "emptyShare": 0.15,
-      "chars": 1086,
-      "controls": 27,
+      "emptyShare": 0.16,
+      "chars": 1046,
+      "controls": 28,
       "minFont": 12,
       "medianFont": 12,
       "lineHeight": 18,
       "rowHeight": 0,
-      "charsPerControl": 40.2,
-      "pageHeight": 1526,
+      "charsPerControl": 37.4,
+      "pageHeight": 1488,
       "scrollScreens": 1.8
     },
     "feedback-inbox@390": {
       "viewport": "390x844",
       "chromeShare": 0.06,
       "mainShare": 0.94,
-      "inkOccupancy": 0.28,
-      "contentRatio": 0.26,
-      "emptyShare": 0.67,
-      "chars": 303,
-      "controls": 14,
+      "inkOccupancy": 0.54,
+      "contentRatio": 0.5,
+      "emptyShare": 0.44,
+      "chars": 512,
+      "controls": 22,
       "minFont": 12,
       "medianFont": 13,
-      "lineHeight": 16.3,
-      "rowHeight": 0,
-      "charsPerControl": 21.6,
+      "lineHeight": 19.5,
+      "rowHeight": 70.5,
+      "charsPerControl": 23.3,
       "pageHeight": 844,
       "scrollScreens": 1
     },
@@ -1012,13 +1012,13 @@
       "inkOccupancy": 0.36,
       "contentRatio": 0.34,
       "emptyShare": 0.6,
-      "chars": 383,
-      "controls": 15,
+      "chars": 377,
+      "controls": 16,
       "minFont": 12,
       "medianFont": 13,
       "lineHeight": 19.5,
       "rowHeight": 0,
-      "charsPerControl": 25.5,
+      "charsPerControl": 23.6,
       "pageHeight": 844,
       "scrollScreens": 1
     },
@@ -1030,13 +1030,13 @@
       "contentRatio": 0.85,
       "emptyShare": 0.09,
       "chars": 681,
-      "controls": 33,
+      "controls": 34,
       "minFont": 12,
       "medianFont": 13,
       "lineHeight": 18,
       "rowHeight": 0,
-      "charsPerControl": 20.6,
-      "pageHeight": 1526,
+      "charsPerControl": 20,
+      "pageHeight": 1488,
       "scrollScreens": 1.8
     },
     "agent-panel@390": {
@@ -1047,13 +1047,13 @@
       "contentRatio": 0.79,
       "emptyShare": 0.15,
       "chars": 1011,
-      "controls": 30,
+      "controls": 31,
       "minFont": 12,
       "medianFont": 12,
       "lineHeight": 18,
       "rowHeight": 0,
-      "charsPerControl": 33.7,
-      "pageHeight": 1526,
+      "charsPerControl": 32.6,
+      "pageHeight": 1488,
       "scrollScreens": 1.8
     },
     "signin@390": {
@@ -1081,12 +1081,12 @@
       "contentRatio": 0.09,
       "emptyShare": 0.85,
       "chars": 164,
-      "controls": 6,
+      "controls": 7,
       "minFont": 12,
       "medianFont": 13,
       "lineHeight": 19.5,
       "rowHeight": 0,
-      "charsPerControl": 27.3,
+      "charsPerControl": 23.4,
       "pageHeight": 844,
       "scrollScreens": 1
     }
@@ -1098,9 +1098,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 86,
+      "ms": 90,
       "path": "Nav: Explorer",
-      "runs": 3
+      "runs": 1
     },
     "reach:Metrics@1440": {
       "steps": 1,
@@ -1108,9 +1108,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 110,
+      "ms": 69,
       "path": "Nav: Metrics",
-      "runs": 3
+      "runs": 1
     },
     "reach:Traces@1440": {
       "steps": 1,
@@ -1118,9 +1118,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 93,
+      "ms": 91,
       "path": "Nav: Traces",
-      "runs": 3
+      "runs": 1
     },
     "reach:Dashboards@1440": {
       "steps": 1,
@@ -1128,9 +1128,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 57,
+      "ms": 48,
       "path": "Nav: Dashboards",
-      "runs": 3
+      "runs": 1
     },
     "reach:Search@1440": {
       "steps": 1,
@@ -1138,9 +1138,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 77,
+      "ms": 51,
       "path": "Nav: Search",
-      "runs": 3
+      "runs": 1
     },
     "reach:Sample data@1440": {
       "steps": 1,
@@ -1148,9 +1148,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 197,
+      "ms": 58,
       "path": "Nav: Sample data",
-      "runs": 3
+      "runs": 1
     },
     "reach:Migration@1440": {
       "steps": 1,
@@ -1158,9 +1158,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 139,
+      "ms": 236,
       "path": "Nav: Migration",
-      "runs": 3
+      "runs": 1
     },
     "reach:Data sources@1440": {
       "steps": 1,
@@ -1168,9 +1168,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 92,
+      "ms": 44,
       "path": "Nav: Data sources",
-      "runs": 3
+      "runs": 1
     },
     "reach:Extensions@1440": {
       "steps": 1,
@@ -1178,9 +1178,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 98,
+      "ms": 64,
       "path": "Nav: Extensions",
-      "runs": 3
+      "runs": 1
     },
     "reach:Feedback@1440": {
       "steps": 1,
@@ -1188,9 +1188,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 119,
+      "ms": 63,
       "path": "Nav: Feedback",
-      "runs": 3
+      "runs": 1
     },
     "reach:Settings@1440": {
       "steps": 1,
@@ -1198,9 +1198,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 89,
+      "ms": 72,
       "path": "Nav: Settings",
-      "runs": 3
+      "runs": 1
     },
     "reach:My extensions@1440": {
       "steps": 1,
@@ -1208,9 +1208,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 110,
+      "ms": 69,
       "path": "Nav: My extensions",
-      "runs": 3
+      "runs": 1
     },
     "reach:Developer tools@1440": {
       "steps": 1,
@@ -1218,9 +1218,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 104,
+      "ms": 49,
       "path": "Nav: Developer tools",
-      "runs": 3
+      "runs": 1
     },
     "reach:Explorer via palette@1440": {
       "steps": 3,
@@ -1228,9 +1228,9 @@
       "typed": 1,
       "keys": 2,
       "decisions": 0,
-      "ms": 289,
+      "ms": 100,
       "path": "Ctrl+K > Type 'explorer' > Enter",
-      "runs": 3
+      "runs": 1
     },
     "first-result:Explorer@1440": {
       "steps": 1,
@@ -1238,9 +1238,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 219,
+      "ms": 106,
       "path": "Nav: Explorer",
-      "runs": 3
+      "runs": 1
     },
     "first-result:Metrics@1440": {
       "steps": 1,
@@ -1248,9 +1248,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 194,
+      "ms": 119,
       "path": "Nav: Metrics",
-      "runs": 3
+      "runs": 1
     },
     "first-result:Traces@1440": {
       "steps": 1,
@@ -1258,9 +1258,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 293,
+      "ms": 128,
       "path": "Nav: Traces",
-      "runs": 3
+      "runs": 1
     },
     "configure:theme@1440": {
       "steps": 2,
@@ -1268,9 +1268,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 331,
+      "ms": 294,
       "path": "Theme menu > Dark",
-      "runs": 3
+      "runs": 1
     },
     "correlate:log-to-trace@1440": {
       "steps": 2,
@@ -1278,9 +1278,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 440,
+      "ms": 221,
       "path": "Nav: Explorer > Related: Trace",
-      "runs": 3
+      "runs": 1
     },
     "correlate:log-to-trace-to-metrics-and-back@1440": {
       "steps": 4,
@@ -1288,9 +1288,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 877,
+      "ms": 408,
       "path": "Nav: Explorer > Related: Trace > Related: Metrics > Back to Logs",
-      "runs": 3
+      "runs": 1
     },
     "correlate:metrics-to-traces@1440": {
       "steps": 2,
@@ -1298,9 +1298,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 395,
+      "ms": 240,
       "path": "Nav: Metrics > Traces for service",
-      "runs": 3
+      "runs": 1
     },
     "add-data-source@1440": {
       "steps": 4,
@@ -1308,7 +1308,7 @@
       "typed": 1,
       "keys": 0,
       "decisions": 0,
-      "ms": 539,
+      "ms": 451,
       "path": "Nav: Data sources > Add data source > URL > Save and test",
       "runs": 1
     },
@@ -1318,7 +1318,7 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 385,
+      "ms": 137,
       "path": "Nav: Sample data > Install (defaults)",
       "runs": 1
     },
@@ -1328,8 +1328,8 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 618,
-      "path": "Nav: Extensions > Row menu > Policy: Blocked",
+      "ms": 494,
+      "path": "Nav: Extensions > Row menu > Other policy",
       "runs": 1
     },
     "configure:api-token@1440": {
@@ -1341,7 +1341,7 @@
       "typed": 1,
       "keys": 1,
       "decisions": 0,
-      "ms": 268,
+      "ms": 218,
       "path": "Alt+Shift+F > Message > Send feedback",
       "runs": 1
     },
@@ -1351,8 +1351,18 @@
       "typed": 1,
       "keys": 1,
       "decisions": 0,
-      "ms": 855,
+      "ms": 467,
       "path": "Alt+Shift+F > Message > Capture this page > Send feedback",
+      "runs": 1
+    },
+    "send-feedback-via-topbar@1440": {
+      "steps": 3,
+      "clicks": 2,
+      "typed": 1,
+      "keys": 0,
+      "decisions": 0,
+      "ms": 201,
+      "path": "Top bar: Feedback > Message > Send feedback",
       "runs": 1
     },
     "send-feedback-via-nav@1440": {
@@ -1361,18 +1371,18 @@
       "typed": 1,
       "keys": 0,
       "decisions": 0,
-      "ms": 443,
+      "ms": 262,
       "path": "Nav: Feedback > Send feedback > Message > Send",
       "runs": 1
     },
     "start-migration@1440": {
-      "steps": 7,
-      "clicks": 6,
-      "typed": 1,
+      "steps": 4,
+      "clicks": 4,
+      "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 377,
-      "path": "Nav: Migration > New migration > Name > Source: Prometheus > Continue > Target: OpenSearch > Save and continue to plan",
+      "ms": 216,
+      "path": "Nav: Migration > Tile: Prometheus > Continue > Save and continue to plan",
       "runs": 1
     },
     "install-and-enable-extension@1440": {
@@ -1381,7 +1391,7 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 817,
+      "ms": 783,
       "path": "Nav: Extensions > Tab: Store > Install > Accept unsigned > Install and enable",
       "runs": 1
     },
@@ -1391,9 +1401,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 527,
+      "ms": 298,
       "path": "Open navigation > Nav: Explorer",
-      "runs": 3
+      "runs": 1
     },
     "reach:Metrics@390": {
       "steps": 2,
@@ -1401,9 +1411,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 378,
+      "ms": 291,
       "path": "Open navigation > Nav: Metrics",
-      "runs": 3
+      "runs": 1
     },
     "reach:Traces@390": {
       "steps": 2,
@@ -1411,9 +1421,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 315,
+      "ms": 301,
       "path": "Open navigation > Nav: Traces",
-      "runs": 3
+      "runs": 1
     },
     "reach:Dashboards@390": {
       "steps": 2,
@@ -1421,9 +1431,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 309,
+      "ms": 305,
       "path": "Open navigation > Nav: Dashboards",
-      "runs": 3
+      "runs": 1
     },
     "reach:Search@390": {
       "steps": 2,
@@ -1431,9 +1441,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 311,
+      "ms": 310,
       "path": "Open navigation > Nav: Search",
-      "runs": 3
+      "runs": 1
     },
     "reach:Sample data@390": {
       "steps": 2,
@@ -1441,9 +1451,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 319,
+      "ms": 297,
       "path": "Open navigation > Nav: Sample data",
-      "runs": 3
+      "runs": 1
     },
     "reach:Migration@390": {
       "steps": 2,
@@ -1451,9 +1461,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 316,
+      "ms": 297,
       "path": "Open navigation > Nav: Migration",
-      "runs": 3
+      "runs": 1
     },
     "reach:Data sources@390": {
       "steps": 2,
@@ -1461,9 +1471,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 294,
+      "ms": 304,
       "path": "Open navigation > Nav: Data sources",
-      "runs": 3
+      "runs": 1
     },
     "reach:Extensions@390": {
       "steps": 2,
@@ -1471,9 +1481,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 287,
+      "ms": 282,
       "path": "Open navigation > Nav: Extensions",
-      "runs": 3
+      "runs": 1
     },
     "reach:Feedback@390": {
       "steps": 2,
@@ -1481,9 +1491,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 318,
+      "ms": 311,
       "path": "Open navigation > Nav: Feedback",
-      "runs": 3
+      "runs": 1
     },
     "reach:Settings@390": {
       "steps": 2,
@@ -1491,9 +1501,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 296,
+      "ms": 283,
       "path": "Open navigation > Nav: Settings",
-      "runs": 3
+      "runs": 1
     },
     "reach:My extensions@390": {
       "steps": 2,
@@ -1501,9 +1511,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 295,
+      "ms": 297,
       "path": "Open navigation > Nav: My extensions",
-      "runs": 3
+      "runs": 1
     },
     "reach:Developer tools@390": {
       "steps": 2,
@@ -1511,9 +1521,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 301,
+      "ms": 300,
       "path": "Open navigation > Nav: Developer tools",
-      "runs": 3
+      "runs": 1
     },
     "reach:Explorer via palette@390": {
       "steps": 3,
@@ -1523,7 +1533,7 @@
       "decisions": 0,
       "ms": 67,
       "path": "Ctrl+K > Type 'explorer' > Enter",
-      "runs": 3
+      "runs": 1
     },
     "first-result:Explorer@390": {
       "steps": 2,
@@ -1531,9 +1541,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 370,
+      "ms": 383,
       "path": "Open navigation > Nav: Explorer",
-      "runs": 3
+      "runs": 1
     },
     "first-result:Metrics@390": {
       "steps": 2,
@@ -1541,9 +1551,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 372,
+      "ms": 366,
       "path": "Open navigation > Nav: Metrics",
-      "runs": 3
+      "runs": 1
     },
     "first-result:Traces@390": {
       "steps": 2,
@@ -1551,9 +1561,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 373,
+      "ms": 363,
       "path": "Open navigation > Nav: Traces",
-      "runs": 3
+      "runs": 1
     },
     "configure:theme@390": {
       "steps": 2,
@@ -1561,9 +1571,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 296,
+      "ms": 300,
       "path": "Theme menu > Dark",
-      "runs": 3
+      "runs": 1
     },
     "correlate:log-to-trace@390": {
       "steps": 3,
@@ -1571,9 +1581,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 487,
+      "ms": 472,
       "path": "Open navigation > Nav: Explorer > Related: Trace",
-      "runs": 3
+      "runs": 1
     },
     "correlate:log-to-trace-to-metrics-and-back@390": {
       "steps": 5,
@@ -1581,9 +1591,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 700,
+      "ms": 675,
       "path": "Open navigation > Nav: Explorer > Related: Trace > Related: Metrics > Back to Logs",
-      "runs": 3
+      "runs": 1
     },
     "correlate:metrics-to-traces@390": {
       "steps": 3,
@@ -1591,9 +1601,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 518,
+      "ms": 527,
       "path": "Open navigation > Nav: Metrics > Traces for service",
-      "runs": 3
+      "runs": 1
     },
     "add-data-source@390": {
       "steps": 5,
@@ -1601,7 +1611,7 @@
       "typed": 1,
       "keys": 0,
       "decisions": 0,
-      "ms": 719,
+      "ms": 728,
       "path": "Open navigation > Nav: Data sources > Add data source > URL > Save and test",
       "runs": 1
     },
@@ -1611,18 +1621,18 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 404,
+      "ms": 389,
       "path": "Open navigation > Nav: Sample data > Install (defaults)",
       "runs": 1
     },
     "configure:extension-policy@390": {
-      "steps": 4,
-      "clicks": 4,
+      "steps": 5,
+      "clicks": 5,
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 759,
-      "path": "Open navigation > Nav: Extensions > Row menu > Policy: Opt-in",
+      "ms": 797,
+      "path": "Open navigation > Nav: Extensions > Open the extension group > Row menu > Other policy",
       "runs": 1
     },
     "configure:api-token@390": {
@@ -1634,7 +1644,7 @@
       "typed": 1,
       "keys": 1,
       "decisions": 0,
-      "ms": 180,
+      "ms": 170,
       "path": "Alt+Shift+F > Message > Send feedback",
       "runs": 1
     },
@@ -1644,8 +1654,18 @@
       "typed": 1,
       "keys": 1,
       "decisions": 0,
-      "ms": 418,
+      "ms": 424,
       "path": "Alt+Shift+F > Message > Capture this page > Send feedback",
+      "runs": 1
+    },
+    "send-feedback-via-topbar@390": {
+      "steps": 3,
+      "clicks": 2,
+      "typed": 1,
+      "keys": 0,
+      "decisions": 0,
+      "ms": 201,
+      "path": "Top bar: Feedback > Message > Send feedback",
       "runs": 1
     },
     "send-feedback-via-nav@390": {
@@ -1654,18 +1674,18 @@
       "typed": 1,
       "keys": 0,
       "decisions": 0,
-      "ms": 464,
+      "ms": 541,
       "path": "Open navigation > Nav: Feedback > Send feedback > Message > Send",
       "runs": 1
     },
     "start-migration@390": {
-      "steps": 8,
-      "clicks": 7,
-      "typed": 1,
+      "steps": 5,
+      "clicks": 5,
+      "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 600,
-      "path": "Open navigation > Nav: Migration > New migration > Name > Source: Prometheus > Continue > Target: OpenSearch > Save and continue to plan",
+      "ms": 487,
+      "path": "Open navigation > Nav: Migration > Tile: Prometheus > Continue > Save and continue to plan",
       "runs": 1
     },
     "install-and-enable-extension@390": {
@@ -1674,7 +1694,7 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 1049,
+      "ms": 1033,
       "path": "Open navigation > Nav: Extensions > Tab: Store > Install > Accept unsigned > Install and enable",
       "runs": 1
     }
