@@ -358,3 +358,90 @@ Runner (X25.25): (1) every flow that changes state runs on its own freshly boote
 Why start-migration failed at 390 and 1440 after other flows: it is a product bug, not the runner. `add-data-source` (run before it) adds a second Prometheus source. With two sources of a type the wizard preselects none, step 1 still enabled Continue, and "Choose a data source for the source" appeared only when saving on step 2, away from the field. Reproduced alone with only that one flow in front (`/tmp` script: fresh workspace passes twice, after add-data-source fails twice, screenshot showed the Problem banner on the step 2 form). Fix: Continue stays off on step 1 with a hint until the source data source is chosen (`source-hint`); the flow then makes that choice as a counted decision when nothing is preselected. On a fresh workspace the count is still 7 (390: 8).
 
 Not checked: dark mode and axe were not re-walked by hand for the new panels (the existing axe specs run in the full test); the token list state with real tokens (this build cannot create any; the view test covers it); the Traces side panel at widths between 1300 and 1440 beyond one screenshot; the dashboard failure state (all panels failing) was not redesigned, it keeps three identical messages plus a banner.
+
+## 12. Pass 3 (2026-12-27, independent re-review of main at 0e91d48 after lanes E, F, G)
+
+Method: built `bin/nebula` from this tree, `NEBULA_UI_BIN=$PWD/bin/nebula node scripts/ux-metrics.mjs --out=docs/ux/review3/p3 --budget=target` (64 screens, 62 task runs; numbers in `docs/ux/review3/p3/metrics.json` and `metrics.md`, so the checked-in `metrics.json` of lane G is untouched). Then walked every screen in dark at 1440 and 390 (all 32 screens x 2 widths captured; about 20 looked at one by one: Home, Data sources, Extensions at 390, Migration wizard, Dashboards, Feedback dialog and inbox, Traces, Explorer, Settings, Developer tools, Trace detail) and light at 390 from the metrics shots; wrote probes for touch-target sizes. Evidence: screenshots `docs/ux/review3/shots/P3-*.jpg`, clips `docs/ux/review3/video-p3/*.webm` (VP9, under 180 KB, 6 to 15 s). The machine was loaded by another agent; time numbers are therefore indicative only.
+
+### 12.1 Headline numbers (pass 2 = `metrics-before-pass2.json`, now = this run)
+
+| Measure | Pass 2 | Pass 3 | Bar for pass 3 (10.7) |
+|---|---|---|---|
+| Median content share, 1440 (32 screens) | 20% | **28%** | 22%: met |
+| Median content share, 390 | 45% | **52%** | n/a |
+| Screens under 15% at 1440 | 9 of 29 | **4 of 32** (Migration wizard 12%, plus sign-in 3%, Hello 3%, 404 2%) | none except those 3 |
+| Screens under 18% at 1440 | n/a | 7: wizard 12%, Data sources 15%, Extensions admin 15%, Feedback inbox 16%, sign-in, Hello, 404 | none except those 3: **4 missed** |
+| Smallest font | 12 px | 12 px (Hello 13) | 12 px: met |
+| Steps, first result Explorer, Metrics, Traces | 1 / 1 / 1 (390: 2) | 1 / 1 / 1 (390: 2) | met |
+| Budget misses against `budget-target.json` | many | **13** (9 flows, 4 screens), listed in 12.5 | 0 |
+
+Biggest gains since pass 2: Home 23 to 29% (390: 48 to 67%), Traces 19 to 27%, after Search 16 to 24%, Dashboards list 15 to 23%, Dashboard view 13 to 40%, Migration 15 to 21%, Settings tokens 10 to 19%. One loss: **Traces at 390 fell from 44% to 34%** (P3-02).
+
+Steps (1440 / 390): add data source 4 / 5, add sample data 2 / 3, install and enable 5 / 6, extension policy 3 / 5, log to trace 2 / 3, log to trace to metrics and back 4 / 5, metrics to traces 2 / 3 (1440 failed once, P3-04), send feedback by keyboard 3 / 3, with picture 4 / 4, via the top bar 3 / 3, via the nav 4 / 5, start migration 4 / 5 (pass 2: 7 / 8). API token: skipped (harness build answers 501, unchanged).
+
+### 12.2 Scorecard deltas (1 to 5, same method as 10.2, by judgement from the numbers above and the walk)
+
+| Dimension | Pass 2 | Pass 3 | Why |
+|---|---|---|---|
+| Layout | 3.6 | 3.7 | Home, Traces, Dashboards now use the width; the Data sources and Extensions admin pages still leave 63% empty |
+| Information density | 3.1 | 3.6 | median 20 to 28%, one screen under 15% that is not a stub |
+| Findability | 3.5 | 4.0 | top-bar Feedback button, labelled rail tooltips, Migration tiles |
+| Configurability | 3.2 | 3.3 | policy menu marks the current one; at 390 it costs one more tap (P3-06) |
+| Add data | 3.4 | 3.6 | migration to the plan 7 to 4; add data source still 4 (390: 5) |
+| Correlation | 3.8 | 3.7 | works and is fast, but the row links are 18 px high at 390 and one 1440 run timed out |
+| Consistency | 3.5 | 3.6 | Home counts "0 need attention" while Extensions warns that all 12 are unsigned (P3-10) |
+| Phone (390) | not scored | 3.3 | targets and Traces/Trace detail (P3-01 to P3-03) |
+
+### 12.3 Regressions since pass 2
+
+| Id | What | Evidence |
+|---|---|---|
+| R4 | Traces at 390: content share 44% to 34%. The summary strip (four stat cards) and one card per trace with a key/value table (Trace, Spans, Errors, Duration) push the first trace down to 500 px and each trace costs 190 px; three traces are 1.3 screens. | shots/P3-09-traces-390-first-open.jpg |
+| R5 | `correlate:metrics-to-traces` failed at 1440 in the full run (12 s timeout waiting for the trace list); it passed 8 of 8 in isolation (110 to 200 ms). Third pass in a row with an intermittent correlation flow (pass 2: 390). Not a product bug proven, not disproved. | metrics log; no clip, the failure did not repeat |
+| R6 | The pass 2 claim that the Related chips are 32 px high at 390 is wrong for Explorer: they are 20 px (127 x 20), the row links Trace and Metrics 33 x 18 and 43 x 18 px. | shots/P3-01 |
+
+### 12.4 New problems (ranked)
+
+| Id | Rank | Finding | Evidence |
+|---|---|---|---|
+| P3-01 | **major** | **Phone touch targets in the core correlation path.** On Explorer at 390 the per-row "Trace" and "Metrics" links are 33 x 18 and 43 x 18 px, the Related chips 20 px, Run 28 px, the Saved and Filters buttons 28 to 31 px, the top-bar buttons 34 px, "Events/Table" 22 px; the data source select is cut ("otel-lc"). Pass 2 fixed only the row action. Four rows with the same two tiny links one under the other invite mis-taps; this is the main way to correlate on a phone. The unmeasured bar in 10.7 (40 px) is now measured and fails. | shots/P3-01-explorer-390-row-links-select.jpg; video-p3/correlate-log-to-trace-390.webm |
+| P3-02 | **major** | **Traces at 390: a stray row menu and a card per trace.** A row "..." appears at x 14, outside the card on the left edge, between cards (looks like debris, probably the row actions drawn without a container); each trace is a key/value block of 190 px. A two-line row (service and route, duration bar, errors) would fit 4 traces in the first screen. | shots/P3-02-traces-390-stray-ellipsis.jpg, shots/P3-09 |
+| P3-03 | **major** | **Trace detail waterfall at 390 is 670 px wide inside a 358 px panel** and scrolls sideways with no cue: the first screen shows "frontend GET /checko", the bars run off the edge and the timeline stops at 100 ms of 400. Span names are truncated; "1 errors". The span detail below is fine. Needs a phone layout (names above bars, or scale to fit). | shots/P3-03-trace-detail-390-waterfall-clipped.jpg |
+| P3-04 | minor (open since pass 2) | Intermittent correlation flow (R5); needs the runner to record page state (URL, pending requests) when a step times out, to decide product or runner. | metrics log |
+| P3-05 | minor | **Data sources at 1440 (15%):** the Types and Health legend on the right lists 7 types and the health glossary (14 rows, taller than the viewport, page scrolls) while the table has two rows; the legend is reference text that belongs behind "?" or inside the Add dialog. The five stat cards repeat "Healthy 0 / Failing 0 / Not checked 2". | shots/P3-05-datasources-1440-types-panel.jpg |
+| P3-06 | minor | **Extensions admin (15%) and policy at 390 (5 steps, bar 3):** the group row hides the 12 extensions behind one tap each visit; the group should open itself when the person arrives from a link or when only one group exists. The Installed table is 60 px rows with a lot of white space to the right of the actions. | shots/P3-06-extensions-admin-1440.jpg; video-p3/configure-extension-policy-390.webm |
+| P3-07 | minor | **Migration wizard step 1 (12%):** four unselected radios and a name field with no default; the page below is empty. The tiles on the list page already pass the source, but "New migration" from the button starts with nothing chosen. Preselect the first available source or make the radios cards. | shots/P3-07-migration-wizard-empty-1440.jpg |
+| P3-08 | minor | **Feedback inbox (16%):** the Search label sits above its field, so the field is lower than the chips on the same row (misaligned); the Status column adds nothing while all items are New (5 identical rows); with a picture the 96 px preview widens the row but this was not seen here (seeded items have none). Target 18% not met. | shots/P3-08-feedback-inbox-1440.jpg |
+| P3-09 | minor | **Add data source 4 (390: 5), install and enable 5 (390: 6), send feedback via the nav 4 (390: 5) still miss the pass 2 bar (3/4, 4/5, 2/3).** The nav route to feedback still shows the inbox before the form. Clips show the pauses: Save and test and the unsigned warning dialog are the two decisions the person cannot skip. | video-p3/add-data-source.webm, add-data-source-390.webm, install-and-enable-extension.webm, send-feedback-via-nav.webm |
+| P3-10 | minor | **Home and the Apps row.** The "Apps" row (Sample data, Migration, Dashboards, Search) repeats the sidebar; below it 15% of the screen is empty. "0 need attention" on Home sits against the Extensions page warning that all 12 are unsigned. "Checking..." shows for a second after load then falls back to "Not checked yet" (the run never checked). | shots/P3-04-home-checking-forever.jpg (after 6 s) |
+| P3-11 | minor | Developer tools lists 12 "unsigned" badges next to every extension: the same warning that Extensions already gives once; it hides the name column. | walk, dark 1440 |
+
+Dark mode: Home, Data sources, Migration wizard, Dashboards, Inbox, Developer tools, Extensions at 390, Feedback at 390, Traces, Explorer, Settings and Trace detail at 390 walked; no contrast or token problem. The waterfall and the keyboard hint colours are fine. Light 390 shots confirm P3-02. No horizontal page scroll at 390 anywhere.
+
+### 12.5 Budget misses (`--budget=target`)
+
+Flows: add-data-source 4 (bar 3) and 5 (4); correlate:log-to-trace@390 3 (2); correlate log to trace to metrics and back@390 5 (4); install-and-enable 5 (4) and 6 (5); configure:extension-policy@390 5 (3); send-feedback-via-nav 4 (2) and 5 (3). Screens at 1440: Data sources 15%, Extensions admin 15%, Feedback inbox 16%, Migration wizard 12% (bar 18%). Not enforced yet: touch target at least 40 px (fails, P3-01), the capture pixel diff (done in lane E's unit test).
+
+### 12.6 What improved (do not regress)
+
+Home is a real dashboard (29%, three entry cards, shortcuts), Traces and Dashboards list have summary and side panels, the top-bar Feedback button works at 390 (3 steps), migration reaches the plan in 4 (390: 5), the rail labels show on focus, policy shows "current", phone extensions grouped, the Types legend and the empty tokens state are honest. Tab fade on the Extensions bar at 390 is visible.
+
+### 12.7 Proposed tasks (X25.27 and up; Backlog is not edited by this pass)
+
+| Task | Fix | Closes | Effort |
+|---|---|---|---|
+| X25.27 | Phone touch targets 40 px minimum on Explorer, Traces, Metrics, Dashboards (row Trace and Metrics links become a "Related" menu button or 40 px chips; Run, Saved, Filters, Events/Table, top-bar icons); the data source select shows the full name | P3-01, R6 | M |
+| X25.28 | Traces at 390: two-line rows, no key/value block, fix the row menu placement, stat strip as one scrolling line | P3-02, R4 | M |
+| X25.29 | Trace detail at 390: fit the waterfall to the width or put names above bars; sideways scroll cue; plural fix ("1 error") | P3-03 | M |
+| X25.30 | Runner: on a step timeout record URL, pending requests and a screenshot in the result; run the correlation flows with `--reps=5` and report failures per run | P3-04, R5 | S |
+| X25.31 | Content share: Data sources legend behind a help button, Extensions admin rows tighter, Migration wizard step 1 preselected or cards, inbox filters aligned and Status folded when uniform; reach 18% on all four | P3-05, P3-06, P3-07, P3-08 | M |
+| X25.32 | Step budgets: open the first-party group when it is the only group or on arrival with a filter; add data source with a preselected type (3 steps); nav entry Feedback opens the form on a second click only if the person has no inbox access (inbox access is admin) | P3-06, P3-09 | M |
+| X25.33 | Home: drop the Apps row or turn it into Recent pages, align "need attention" with unsigned count, stop "Checking..." for sources that were not checked; Developer tools shows one unsigned notice | P3-10, P3-11 | S |
+
+### 12.8 Raised bar for pass 4
+
+Steps: add data source 3 (390: 4), install and enable 4 (390: 5), policy at 390 3, log to trace at 390 2, send feedback via the nav 3 (390: 4) or the nav entry removed from the path. Density: every screen except sign-in, 404 and Hello at least 20% content at 1440 and 35% at 390 (Traces at 390 back above 44%); median at 1440 at least 30%. Touch: every interactive control on a phone at least 40 x 40 px (add this measurement to `ux-metrics.mjs` as `minTarget` per screen, bar 40). Correlation flows: 5 of 5 passes with `--reps=5`. Capture pixel diff against the real page under 3% at 390.
+
+### 12.9 What could not be measured
+
+Real latency and devices (everything is Chromium, loaded machine); API tokens (harness build); the migration run, verify and report steps; feedback with a picture in the inbox (seeded items have none, so the preview cell was not seen); screen reader and keyboard-only effort; dark 390 for the screens not listed in 12.4. The metrics-to-traces timeout was not reproduced by hand, so it has no clip.
