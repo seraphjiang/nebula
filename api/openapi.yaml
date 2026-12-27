@@ -1358,7 +1358,7 @@ paths:
   /v1/journeys:
     get:
       operationId: journeyList
-      x-nebula-authz: { check: self }
+      x-nebula-authz: { check: owner-or-admin }
       x-nebula-scope: read
       x-nebula-authz: { check: owner-or-admin }
       tags: [journeys]
@@ -1387,7 +1387,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     delete:
       operationId: journeyDelete
-      x-nebula-authz: { check: self }
+      x-nebula-authz: { check: owner-or-admin }
       x-nebula-scope: read
       x-nebula-authz: { check: owner-or-admin }
       tags: [journeys]
@@ -1429,7 +1429,7 @@ paths:
       - { name: id, in: path, required: true, schema: { type: string, pattern: "^[0-9A-HJKMNP-TV-Z]{26}$" } }
     get:
       operationId: journeyGet
-      x-nebula-authz: { check: self }
+      x-nebula-authz: { check: owner-or-admin }
       x-nebula-scope: read
       x-nebula-authz: { check: owner-or-admin }
       tags: [journeys]
