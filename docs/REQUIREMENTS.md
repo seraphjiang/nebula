@@ -185,3 +185,9 @@ Interpretation: the standing UX review runs every 4 hours; each pass appends to 
 > make sure take screen for ui bug or short video for ux flow issue
 
 Interpretation: every UI bug in a review has a screenshot, every UX flow issue has a short video clip; both are referenced from the report and the backlog entry.
+
+## Feedback extension (2026-12-27, verbatim)
+
+> add feedback extension , allow to one click take screen, share the page context, and allow to paste from clipbaord as feedback, and submit to admin
+
+Interpretation: a feedback extension. One click captures the current screen, the page context can be attached (with the same disclosure and redaction rules as the agent), an image can be pasted from the clipboard, and the feedback is submitted to the tenant admins, who triage it in an inbox.

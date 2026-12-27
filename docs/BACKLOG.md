@@ -311,3 +311,6 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 - [ ] X25.2 Fix lanes from the pass 1 ranked list (each lane merges behind green tests; re-measure the same metrics after)
 - [ ] X25.4 Evidence rule: every UI bug has a screenshot and every UX flow issue a short video clip (docs/ux/review3/shots, docs/ux/review3/video), linked from the report and the backlog entry. Run the UX review every 4 hours (cron, session-only): each pass appends a dated section to docs/UX-REVIEW-3.md and adds accepted findings to the backlog
 - [ ] X25.3 Make the review recurring: scripts/ux-metrics.mjs computes the density and effort numbers so every pass is comparable; a regression budget in tests; the bar is raised every pass
+
+## X26 Feedback extension (user request 2026-12-27)
+- [ ] X26.1 nebula.feedback extension: one-click screen capture, attach page context (preview, redaction, opt-in), paste an image from the clipboard, free text and category, submit to admins; admin inbox (list, filter, status, comment, export), per-tenant storage with size caps, rate limit and audit, public API in the spec, automatable commands, agent tool to read the inbox for admins
