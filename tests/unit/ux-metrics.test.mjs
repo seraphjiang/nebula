@@ -84,8 +84,23 @@ test("sparse pages carry at least 15% content and no text under 12 px", () => {
     assert.ok(d.minFont >= 12, `${s}@${w} min font ${d.minFont}`);
   }
   const share = Object.entries(m.density).filter(([k]) => k.endsWith("@1440")).map(([, d]) => d.contentRatio).sort((a, b) => a - b);
-  // pass 2 measured 16.5% (it was 20% after lane C; Home, Traces, Dashboards and the agent panel lost share): the ratchet holds today's value, the bar is 26%
-  assert.ok(share[Math.floor(share.length / 2)] >= 0.16, "median content share at 1440 must not fall below 16%");
+  // pass 2 measured 17% (Home, Traces, Dashboards and the agent panel had lost share); lane G (X25.20) brought it to 28%, the bar of the target budget is 22%
+  assert.ok(share[Math.floor(share.length / 2)] >= 0.22, "median content share at 1440 must not fall below 22%");
+});
+
+// X25.20 (lane G): the five screens that lost share are held at the new values by design (cards, summary strips, side panels, rows with a preview), not by padding.
+test("X25.20 Home, Traces, Dashboards, the dashboard view and the token screen keep their content share", () => {
+  const m = rv("metrics.json");
+  const floor1440 = { home: 0.26, "home-empty": 0.18, traces: 0.18, "traces-results": 0.18, dashboards: 0.2, "dashboard-view": 0.18, "settings-tokens": 0.18 };
+  for (const [s, f] of Object.entries(floor1440)) assert.ok(m.density[`${s}@1440`].contentRatio >= f, `${s}@1440 content ${m.density[`${s}@1440`].contentRatio}`);
+  for (const s of ["home", "traces", "traces-results", "dashboards", "dashboard-view", "settings-tokens"]) assert.ok(m.density[`${s}@390`].contentRatio >= 0.3, `${s}@390`);
+});
+
+// X25.25: the runner records an honest skip (with the reason) for a flow the build cannot do, and a failure is never replaced by the repetitions before it.
+test("X25.25 the token flow is a recorded skip on a build without tokens, never an invented step count", () => {
+  const m = rv("metrics.json");
+  for (const w of [1440, 390]) { const t = m.tasks[`configure:api-token@${w}`]; assert.ok(t.skipped && /501/.test(t.skipped) && t.steps === undefined, `configure:api-token@${w}`); }
+  for (const [k, t] of Object.entries(m.tasks)) if (!k.startsWith("configure:api-token")) assert.equal(t.failed, undefined, `${k} failed: ${t.failed}`);
 });
 
 // X25.12: the correlation journey is held at its target (the step counts come from the real flows, scripts/lib/ux-flows.mjs)

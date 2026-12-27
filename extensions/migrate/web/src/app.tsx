@@ -306,6 +306,7 @@ function VerifyStep({ x, st, j }: { x: Store; st: State; j: Job }) {
 function Wizard({ x, st }: { x: Store; st: State }) {
   const j = st.job;
   const f = st.form;
+  const srcMissing = f.scope.data && f.source.mode === "datasource" && !f.source.datasourceId; // X25.25: the source is chosen on step 1, so step 1 says so (it used to fail at the last step, far from the field)
   const stateOf = (n: number): "done" | "current" | "todo" => (n < st.step ? "done" : n === st.step ? "current" : "todo");
   const crumbs = [{ label: "Migration", onClick: () => x.backToList() }, { label: j?.name ?? "New migration" }];
   const showStep = (n: number) => st.step === n;
@@ -328,7 +329,7 @@ function Wizard({ x, st }: { x: Store; st: State }) {
                 <>
                   <Input label="Name" data-testid="name" value={f.name} placeholder="Splunk web logs to OpenSearch" onInput={(e) => x.setName((e.currentTarget as HTMLInputElement).value)} />
                   <Connection x={x} st={st} w="source" />
-                  <div><Button data-testid="next-1" onClick={() => x.setStep(2)} disabled={!f.name.trim()}>Continue</Button></div>
+                  <div><Button data-testid="next-1" onClick={() => x.setStep(2)} disabled={!f.name.trim() || srcMissing}>Continue</Button>{srcMissing && !!f.name.trim() && <span class="nb-hint" data-testid="source-hint" role="status"> {f.source.type ? "Choose the source data source (more than one matches), or enter a new connection." : "Choose where the data comes from."}</span>}</div>
                 </>
               )}
             </Step>

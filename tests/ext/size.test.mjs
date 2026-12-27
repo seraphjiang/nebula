@@ -14,7 +14,7 @@ const BUDGET = {
   // measured after X23: explore 8.4 KB JS / 1.7 KB CSS, dashboards 13.2 / 2.4, search 4.8 / 2.2, explorer 16.1 / 3.2, metrics 13.6 / 2.6,
   // trace 18.2 / 3.2, datasources 9.0 / 2.3, devtools 10.9 / 2.0, sample-data 7.5 / 2.4 (JS gzip / CSS gzip)
   "extensions/explore": { js: 9400, css: 2200 },
-  "extensions/dashboards": { js: 14800, css: 2700 },
+  "extensions/dashboards": { js: 14800, css: 2800 }, // X25.20: list rows with a preview and the panel titles (css 2.72 KB gzip measured)
   "extensions/search": { js: 6400, css: 2700 }, // X25.11: browse-all list and tips panel
   // X24.2 Explorer redesign: plain search compiler and assist, events list, pills, saved menu, prefs. Measured 25.0 KB JS / 4.6 KB CSS gzip (was 16.1 / 3.2); budget about 3% above.
   // X24.3: the scope pieces Explorer, Metrics and Traces share (extensions/_shared/scope.css and src/scope*.ts) add about 0.15 KB CSS gzip to the Explorer (css 4.83, js unchanged).
@@ -26,7 +26,7 @@ const BUDGET = {
   "extensions/metrics": { js: 21750, css: 3700 }, // R37-05, as explorer,
   // X24.3 Traces: first-open list, filter bar, shared range with auto-widen, banner, duration units. Measured 21.0 KB JS / 3.8 KB CSS gzip (was 18.2 / 3.2).
   // X25.12: Related strip, Back trail, folded filters, metric-name lookup and the Metrics builder for the pivot link: +2.6 KB JS / +0.1 KB CSS gzip
-  "extensions/trace": { js: 23950, css: 4200 }, // R37-05, as explorer,
+  "extensions/trace": { js: 24400, css: 4500 }, // X25.20 (summary strip and services panel: js 24.3, css 4.4 KB gzip measured) on top of R37-05, as explorer,
   "extensions/datasources": { js: 11100, css: 3200 }, // X25.7 type tiles and Save and test (+0.4 KB) and X25.11 summary strip and types panel (re-measured on merge)
   "extensions/devtools": { js: 11300, css: 2500 },
   "extensions/sample-data": { js: 8700, css: 2600 },

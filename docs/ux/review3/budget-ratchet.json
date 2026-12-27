@@ -305,12 +305,18 @@
  "density": {
   "home@1440": {
    "minFont": {
-    "min": 10.5
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.29
    }
   },
   "home-empty@1440": {
    "minFont": {
-    "min": 10.5
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.19
    }
   },
   "explorer@1440": {
@@ -330,12 +336,18 @@
   },
   "traces@1440": {
    "minFont": {
-    "min": 10.5
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.26
    }
   },
   "traces-results@1440": {
    "minFont": {
-    "min": 10.5
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.23
    }
   },
   "trace-detail@1440": {
@@ -345,22 +357,34 @@
   },
   "dashboards@1440": {
    "minFont": {
-    "min": 10.5
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.22
    }
   },
   "dashboard-view@1440": {
    "minFont": {
-    "min": 10.5
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.39
    }
   },
   "dashboard-editor@1440": {
    "minFont": {
-    "min": 10.5
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.42
    }
   },
   "dashboard-panel-editor@1440": {
    "minFont": {
-    "min": 10.5
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.45
    }
   },
   "search@1440": {
@@ -410,7 +434,10 @@
   },
   "settings-tokens@1440": {
    "minFont": {
-    "min": 10.5
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.18
    }
   },
   "admin-installed@1440": {
@@ -474,12 +501,18 @@
   },
   "home@390": {
    "minFont": {
-    "min": 10.5
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.66
    }
   },
   "home-empty@390": {
    "minFont": {
-    "min": 10.5
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.37
    }
   },
   "explorer@390": {
@@ -499,12 +532,18 @@
   },
   "traces@390": {
    "minFont": {
-    "min": 11.5
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.34
    }
   },
   "traces-results@390": {
    "minFont": {
-    "min": 10.5
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.34
    }
   },
   "trace-detail@390": {
@@ -514,22 +553,34 @@
   },
   "dashboards@390": {
    "minFont": {
-    "min": 11.5
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.53
    }
   },
   "dashboard-view@390": {
    "minFont": {
-    "min": 11.5
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.59
    }
   },
   "dashboard-editor@390": {
    "minFont": {
-    "min": 11.5
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.57
    }
   },
   "dashboard-panel-editor@390": {
    "minFont": {
-    "min": 11.5
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.7
    }
   },
   "search@390": {
@@ -579,7 +630,10 @@
   },
   "settings-tokens@390": {
    "minFont": {
-    "min": 12.5
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.36
    }
   },
   "admin-installed@390": {

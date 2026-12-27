@@ -66,7 +66,19 @@ export function Tokens(p: { api: Api; scopes: string[]; isAdmin?: boolean }) {
   const [msg, setMsg] = useState<string>();
   const now = useMemo(() => Date.now(), [list.data]);
   const done = (m: string) => { setDlg(null); setMsg(m); list.reload(); };
-  if (list.data?.unavailable) return <div data-testid="settings-tokens"><EmptyState icon="shield" title="API tokens are not available on this server" description="This build of Nebula does not issue API tokens, so there is nothing to create or revoke. Sign-in and every other setting work as usual." /></div>;
+  if (list.data?.unavailable) return (
+    <div data-testid="settings-tokens" data-unavailable="true">
+      <EmptyState icon="shield" title="Per-user API tokens are not available on this server" description="This build of Nebula does not issue API tokens, so there is nothing to create or revoke here. Sign-in and every other setting work as usual." />
+      <section class="nbv-howto" aria-label="What you can use instead" data-testid="tokens-alternatives">
+        <h3 class="nbv-howto-h">What you can use instead</h3>
+        <dl class="nbv-howto-list">
+          <div><dt>Scripts and the CLI</dt><dd>Start the server with a tokens file (<code>auth.tokens_file</code>, <code>NEBULA_TOKENS_FILE</code> or <code>--tokens-file</code>): a JSON file, mode 0600, that maps each bearer token to a principal. An administrator manages it on the server.</dd></div>
+          <div><dt>MCP clients and agents</dt><dd>Use the same bearer token against <code>/mcp</code>; the scopes of the principal decide which tools it can call.</dd></div>
+          <div><dt>When tokens arrive</dt><dd>This tab will list your tokens with scopes, expiry and last use, and let you create, rotate and revoke them. A token will never carry more than you can do yourself.</dd></div>
+        </dl>
+      </section>
+    </div>
+  );
   const items = list.data?.items;
   return (
     <div data-testid="settings-tokens">
@@ -77,6 +89,10 @@ export function Tokens(p: { api: Api; scopes: string[]; isAdmin?: boolean }) {
         <Button data-testid="token-new" onClick={() => setDlg({ kind: "new" })}>New token</Button>
         {p.isAdmin && <label class="nbv-check"><input type="checkbox" data-testid="token-all" checked={all} onClick={(e) => { e.preventDefault(); setAll((v) => !v); }} /> Show everyone's tokens</label>}
       </div>
+      {items && items.length > 0 && (() => { const c = { active: 0, expired: 0, revoked: 0 }; for (const t of items) c[state(t, now) as keyof typeof c]++; return (
+        <dl class="nbv-stats" data-testid="token-summary" aria-label="Token summary">
+          <div><dt>Active</dt><dd>{c.active}</dd></div><div><dt>Expired</dt><dd>{c.expired}</dd></div><div><dt>Revoked</dt><dd>{c.revoked}</dd></div>
+        </dl>); })()}
       {list.loading && !list.data && <Loading rows={3} />}
       {items && items.length === 0 && <EmptyState icon="shield" title="No tokens yet" description="Create one for a script, the CLI or an MCP client." />}
       {items && items.length > 0 && (

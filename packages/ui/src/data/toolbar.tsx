@@ -98,7 +98,7 @@ export function RangePicker(p: { value: DataRange; onChange: (r: DataRange) => v
       <Segmented label="Presets" size="sm" value={preset?.id ?? ""} onChange={(id) => p.onChange({ ...RANGE_PRESETS.find((x) => x.id === id)!.range })}
         options={RANGE_PRESETS.map((x) => ({ value: x.id, label: x.label, title: x.title, ariaLabel: `${x.label}, ${x.title.toLowerCase()}`, testId: `range-${x.id}` }))} />
       <button ref={btn} type="button" class="nbd-custom" aria-pressed={!preset} aria-expanded={open} aria-haspopup="dialog" aria-controls={uid + "-pop"} data-testid="range-custom" onClick={() => setOpen(!open)}>
-        <Icon name="clock" size={14} /><span>{preset ? "Custom" : rangeLabel(p.value)}</span>
+        <Icon name="clock" size={14} /><span>{preset ? "Custom" : rangeLabel(p.value)}</span><Icon name="chevron-down" size={12} />
       </button>
       {open && (
         <div id={uid + "-pop"} class="nbd-pop" role="dialog" aria-label="Custom time range" onKeyDown={onKey as never} data-testid="range-popover">
