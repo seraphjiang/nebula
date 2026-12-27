@@ -1,6 +1,6 @@
 // X28.6 Dashboards v2: v1 dashboards open through the in-memory mapper and save as v2, a panel whose type is not installed shows the
 // fallback and the banner, the panel editor (type picker, query field, live preview), variables in a query, and the phone/dark/axe checks.
-// Types that come from packs are not available yet (lane 3), so the registry is absent and only the three built-ins draw: that is the case under test.
+// The wave 1 packs are core extensions (default-on); a type that no pack provides (sankey) is the missing case under test.
 import { test, expect } from "../harness/fixtures.mjs";
 import { startServer, installExtension, installCoreExtensions } from "../harness/server.mjs";
 import { httpLogin } from "../harness/auth.mjs";
@@ -68,14 +68,17 @@ test("panel editor: query field and live preview, type picker, apply adds a v2 p
     await q.fill("typed in the field");
     await page.getByTestId("pd-type").selectOption("nebula.viz.table");
     await expect(page.getByTestId("pd-preview")).toContainText("typed in the field", { timeout: 5000 });
-    await expect(page.getByTestId("pd-type").locator("option")).toHaveText(["Single value", "Table", "Time series"].map((s) => new RegExp(s)));
+    // the picker lists what the enabled packs offer (viz-basic, viz-text, viz-controls are core extensions, installed by default), never a built-in list
+    const labels = await page.getByTestId("pd-type").locator("option").allTextContents();
+    for (const t of ["Time series", "Data table", "Stat", "Gauge", "Markdown"]) expect(labels).toContain(t);
+    expect(labels).not.toContain("Sankey");
     await page.getByTestId("pd-apply").click();
     await expect(page.locator("[data-panel]")).toContainText("typed in the field");
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByText("Saved.")).toBeVisible();
     const d = await get("empty");
     expect(d.panels).toHaveLength(1);
-    expect(d.panels[0].viz).toEqual({ type: "nebula.viz.table", options: {} });
+    expect(d.panels[0].viz).toEqual({ type: "nebula.viz.table", version: "1.0.0", options: {} }); // the pack that draws it is installed: its version is saved with the panel
     expect(d.panels[0].queries[0].query).toMatchObject({ text: "typed in the field" });
     await context.close();
   } finally { await srv.stop(); }

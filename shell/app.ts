@@ -620,12 +620,13 @@ async function loadExtension(e: BootExt, suffix = "") {
       extension: { id: e.id, version: e.version }, grantedPermissions: e.grantedPermissions,
       tenant: boot.tenant, user: boot.user, basePath: base, headers: G.headers,
       registry, bus, navigate, notify, declared: e.manifest?.contributes?.agent, openDialog: pageServices.openDialog, page: pageServices.page,
+      declaredViz: declaredViz(e.manifest),
       declaredPoints: { provides: (e.manifest?.provides?.points ?? []).map((p) => p.id), contributes: Object.keys(e.manifest?.contributes?.points ?? {}) },
     });
     active.set(e.id, hc);
-    // ctx.viz: this extension's view of the visualization registry (register only for the ids its manifest declares).
-    // TODO(X28.2a): once HostDeps carries `viz` (lane 1), pass it through createHostContext and drop this assignment.
-    if (vizLoader) (hc.ctx as { viz?: unknown }).viz = vizLoader.forExtension(e.id, (e.manifest?.contributes?.visualizations ?? []).map((v) => v.id), hc.ctx.signal);
+    // ctx.viz is this extension's facade of the registry (createHostContext, gated by viz:render). The shell binds it to the host side once,
+    // before activate(), so the kit's VizHost can mount types for the page without the facade ever exposing an implementation (R41-01).
+    if (vizLoader && vizBind && hc.ctx.viz) vizBind(hc.ctx.viz as never, vizLoader.host as never);
     try {
       const d = await mod.default.activate(hc.ctx);
       if (d) extDisposables.set(e.id, d);
@@ -655,6 +656,8 @@ async function loadExtensionPoints() {
 const declaresViz = (e: BootExt) => (e.manifest?.contributes?.visualizations ?? []).length > 0;
 const vizOnly = (e: BootExt) => declaresViz(e) && Object.keys(e.manifest?.contributes ?? {}).every((k) => k === "visualizations") && !(e.manifest?.provides?.points ?? []).length;
 let vizLoader: import("./viz/loader").VizLoader | undefined;
+let vizBind: ((facade: never, host: never) => void) | undefined;
+const declaredViz = (m: BootExt["manifest"]): string[] => (m?.contributes?.visualizations ?? []).map((v) => v.id).filter((x) => typeof x === "string");
 const activating = new Map<string, Promise<void>>();
 const activateOnDemand = (id: string): Promise<void> => {
   const e = boot.extensions.find((x) => x.id === id);
@@ -667,7 +670,12 @@ const activateOnDemand = (id: string): Promise<void> => {
 async function loadVizLoader() {
   if (!boot.extensions.some(declaresViz)) return;
   const m = await import("./viz/loader");
-  vizLoader = m.createVizLoader({ base, headers: G.headers, fetchImpl: diag.fetch("shell"), activate: activateOnDemand, warn: (body) => console.warn("[nebula]", body) });
+  vizLoader = await m.createVizLoader({ base, headers: G.headers, fetchImpl: diag.fetch("shell"), activate: activateOnDemand, warn: (body) => console.warn("[nebula]", body) });
+  registry.viz = vizLoader.registry;
+  // The kit's viz entry comes through the import map, the same module instance the extensions' VizHost uses (the shell's own bundled copy would not be seen by them).
+  const kitViz = "@nebula/ui/viz";
+  try { vizBind = ((await import(/* @vite-ignore */ kitViz)) as { bindVizHost: (facade: never, host: never) => void }).bindVizHost; }
+  catch (err) { console.warn("[nebula] visualization host unavailable", err); }
   // The list changes when an admin installs, enables, disables or removes a pack; whoever does it announces it on the bus, and a page that was in the background re-reads it when shown.
   bus.on("core.extensions.changed", () => { void vizLoader?.refresh(); });
   let last = Date.now();

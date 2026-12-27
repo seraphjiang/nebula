@@ -27,6 +27,7 @@
     }
   ],
   "capabilities": [
+    "export-svg",
     "click",
     "thresholds"
   ],

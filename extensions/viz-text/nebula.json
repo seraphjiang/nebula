@@ -2,7 +2,8 @@
   "id": "nebula.viz-text",
   "name": "Text visualizations",
   "version": "0.1.0",
-  "description": "Markdown text panels and tag clouds. A visualization pack: it draws what the host gives it and asks for no permissions.",
+  "description": "Markdown text panels and tag clouds. A visualization pack: it draws what the host gives it and asks only for viz:render.",
+  "coreExtension": true,
   "categories": [
     "visualization"
   ],
@@ -31,7 +32,14 @@
         "engines": {
           "viz": "^1.0.0"
         },
-        "accepts": [],
+        "accepts": [
+          {
+            "shape": "table"
+          },
+          {
+            "shape": "timeseries"
+          }
+        ],
         "capabilities": [],
         "interactions": [],
         "preview": "web/src/markdown/preview.svg",
@@ -240,5 +248,7 @@
       }
     ]
   },
-  "permissions": []
+  "permissions": [
+    "viz:render"
+  ]
 }

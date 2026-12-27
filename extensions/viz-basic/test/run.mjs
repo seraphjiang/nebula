@@ -13,7 +13,7 @@ rmSync(out, { recursive: true, force: true });
 const entries = readdirSync(here).filter((f) => /\.spec\.tsx?$/.test(f) && (!only.length || only.some((o) => f.includes(o)))).map((f) => join(here, f));
 await build({
   entryPoints: entries, outdir: out, bundle: true, format: "esm", platform: "node", target: "node22", jsx: "automatic", jsxImportSource: "preact",
-  loader: { ".css": "text" }, outExtension: { ".js": ".mjs" }, external: ["happy-dom", "node:*", "ajv", "ajv/*"], logLevel: "warning",
+  loader: { ".css": "text" }, outExtension: { ".js": ".mjs" }, external: ["happy-dom", "node:*", "ajv", "ajv/*", "esbuild", "@nebula/testkit/*"], logLevel: "warning",
   alias: { "@nebula/sdk": join(root, "packages/sdk/src/index.ts"), "@nebula/ui/charts": join(root, "packages/ui/src/charts.ts") },
   nodePaths: [join(root, "node_modules")],
 });

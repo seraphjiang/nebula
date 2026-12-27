@@ -1,0 +1,17 @@
+{
+  "name": "notes",
+  "meta": {
+    "shape": "table"
+  },
+  "fields": [
+    {
+      "name": "text",
+      "type": "string"
+    }
+  ],
+  "values": [
+    [
+      "Runbook"
+    ]
+  ]
+}

@@ -53,7 +53,11 @@ import { buildShell, root } from "../../scripts/build.mjs";
 // Lanes F, G, H, I merged (Home cards, 40 px phone rules, summary strips): measured total 149718 B gzip, lazy 77277 B, app 29065 B, login 37267 B; budgets raised to total 150.5 KB, lazy 78 KB, app 29 KB, login 36.6 KB.
 // X28.2b: the new @nebula/ui/viz kit entry (VizHost, fallback, data table, downloads; it embeds its own DataTable, Button, EmptyState like charts and data do) adds kit-ui-viz,
 // 8873 B gzip (22833 B raw). Kit files measured 61221 B gzip (was 52348 B, budget 52 KB), budget raised to 60 KB. The extra is only fetched where a panel is drawn (it is an import map entry, not on the critical path).
-const BUDGET = { initialApp: 29 * 1024, initialLogin: 36.6 * 1024, loginWithKit: 36.6 * 1024, lazyScreens: 78 * 1024, total: 150.5 * 1024, kit: 60 * 1024 };
+// X28 G2 (merge of lanes 1, 2, 3, 4, 6, then the real VizRegistry in the shell loader and the kit bridge): measured on the merged main before any G2 change: initial app 29528 B gzip,
+// lazy screens 79158 B, total shell 156172 B, kit files 61494 B (total and kit were already over their budgets, the lanes were merged without running this test). After G2: app 29603 B
+// (the ctx.viz host wiring; the registry and semver are lazy chunks, packages/sdk/src/versions.ts keeps host.ts from pulling the SDK index into the first load), total 157126 B, kit 61592 B
+// (kit-ui-viz 8994 B + bridge). Budgets raised to the measured values plus a small margin: total 150.5 -> 154 KB, kit 60 -> 60.5 KB. The viz code is only fetched where a panel is drawn.
+const BUDGET = { initialApp: 29 * 1024, initialLogin: 36.6 * 1024, loginWithKit: 36.6 * 1024, lazyScreens: 78 * 1024, total: 154 * 1024, kit: 60.5 * 1024 };
 const out = join(root, "dist/shell");
 const gz = (f) => gzipSync(readFileSync(join(out, f)), { level: 9 }).length;
 const bare = (f) => [...readFileSync(join(out, f), "utf8").matchAll(/(?:^|[;}])\s*(?:import|export)\s*(?:[^"'`;]*?from)?\s*"((?:@nebula\/|preact)[^"]*)"/g)].map((m) => kitFiles[m[1]]).filter(Boolean);

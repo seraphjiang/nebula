@@ -33,7 +33,7 @@ Add a type later: copy a type folder and its fixtures directory, add the entry u
 
 ## 2. Rules a type must keep
 
-- **No data access.** A pack gets frames from the host and has no permissions (`"permissions": []`). Network is blocked by CSP; a type that needs outside resources (map tiles) needs a reviewed `net:fetch:<host>` entry and an admin approval, which the basic template does not have.
+- **No data access.** A pack gets frames from the host and asks for exactly one permission, `"viz:render"` (the server refuses a pack without it; it is not a data permission). Network is blocked by CSP; a type that needs outside resources (map tiles) needs a reviewed `net:fetch:<host>` entry and an admin approval, which the basic template does not have.
 - **Theme.** Colours come from `props.theme` (series colours for canvas) or CSS variables (`--nb-*`). No literal colours; light, dark and compact must work. Update on `update({theme})`.
 - **Accessibility.** The visual has a role and an accessible name; parts that can be chosen are focusable with a visible focus style; keyboard model: Tab into the chart, arrows move, Home/End jump, Enter selects, Escape clears. Text is at least 12 px. Respect `theme.reducedMotion`. On phones, touch targets are 40 px (checked in the browser pass, not in the kit, which has no layout).
 - **States.** Empty data shows a sentence (not a blank), bad values (null, NaN, Infinity, hostile strings) never throw and never become markup. Report through `props.report`.

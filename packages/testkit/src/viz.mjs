@@ -159,7 +159,9 @@ export async function conformViz(typeId, o = {}) {
   const caps = new Set(decl?.capabilities ?? []);
   const inter = new Set(decl?.interactions ?? []);
   const opts = decl ? schemaDefaults(decl.optionsSchema) ?? {} : {};
-  const first = fixtures[0]?.frames ?? [];
+  // the checks that need something drawn (keyboard, export, events) use the first fixture with rows: fixtures sort by name and `empty` comes first
+  const hasRows = (fx) => fx.frames.some((fr) => fr.values.some((c) => c.length > 0));
+  const first = (fixtures.find(hasRows) ?? fixtures[0])?.frames ?? [];
 
   await run("declaration", async (r) => {
     if (!decl || typeof decl !== "object") return r.errors.push("no declaration");

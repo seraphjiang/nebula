@@ -18,7 +18,7 @@ export const SDK_API_VERSION = "0.1.0";
  * registerSidePanelView). Additive: a bump of the integer means a breaking change, new optional fields do not bump it.
  * Check `ctx.agent.apiVersion` before using them on an older host.
  */
-export const AGENT_API_VERSION = 1;
+export { AGENT_API_VERSION } from "./versions";
 
 export interface Disposable {
   dispose(): void;
