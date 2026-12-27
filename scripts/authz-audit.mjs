@@ -3,13 +3,14 @@
 // applied exactly as core/server/spec does), MCP exposure, and the resource level check the audit found in the code.
 // `node scripts/authz-audit.mjs`        prints the markdown table
 // `node scripts/authz-audit.mjs --check` exits 1 when an operation has no entry in RESOURCE below (keeps the audit current)
-// This is a read-only audit aid, not the enforcement test; the enforcement test (a rule per operation) is X36.2b.
+// The rule itself is x-nebula-authz in api/openapi.yaml (enforced by spec.CheckAuthz in the server and the Go tests, S-032);
+// this script renders it with the notes found by the audit.
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 
 // Resource level check per operationId: [kind, note]. Kinds: public, scope (scope only, no resource), self (derived
 // from the principal), owner (row owner check), owner-or-admin, allowlist (role/token datasource allowlist), admin
-// (admin scope only, tenant wide), ext (extension decides).
+// (admin scope only, tenant wide), ext (extension decides), tools (the MCP endpoint: read to connect, every tool re-checks its own scope).
 export const RESOURCE = {
   getHealth: ["public", "liveness only"], getVersion: ["scope", "static"], getBoot: ["self", "per user extension list, role names"],
   listExtensions: ["scope", "tenant catalog; blocked extensions hidden from non admin"], getExtension: ["scope", "same"],
@@ -45,7 +46,7 @@ export const RESOURCE = {
   migrateTypes: ["scope", ""], migrateJobList: ["admin", ""], migrateJobCreate: ["admin", ""], migrateJobGet: ["admin", ""], migrateJobDelete: ["admin", ""],
   migrateJobPlan: ["admin", ""], migrateJobRun: ["admin", ""], migrateJobPause: ["admin", ""], migrateJobCancel: ["admin", ""], migrateJobVerify: ["admin", ""],
   migrateJobReport: ["admin", ""], migrateQueriesTranslate: ["admin", ""], migrateDashboardsImport: ["admin", ""],
-  mcp: ["scope", "read to connect; each tool re-checks its own scope and approval"],
+  mcp: ["tools", "read to connect; each tool re-checks its own scope and approval"],
 };
 
 export function operations(file = "api/openapi.yaml") {
@@ -57,11 +58,12 @@ export function operations(file = "api/openapi.yaml") {
     if (!inPaths) continue;
     let a = l.match(/^  (\/\S*):/); if (a) { path = a[1]; continue; }
     a = l.match(/^    (get|post|put|patch|delete):/);
-    if (a) { cur = { method: a[1].toUpperCase(), path, id: "", scope: "", explicit: false, mcp: false, approval: false, public: false }; ops.push(cur); continue; }
+    if (a) { cur = { method: a[1].toUpperCase(), path, id: "", scope: "", check: "", explicit: false, mcp: false, approval: false, public: false }; ops.push(cur); continue; }
     if (!cur) continue;
     let b;
     if ((b = l.match(/operationId:\s*(\S+)/))) cur.id = b[1];
     if ((b = l.match(/x-nebula-scope:\s*(\S+)/))) { cur.scope = b[1]; cur.explicit = true; }
+    if ((b = l.match(/x-nebula-authz:\s*\{\s*check:\s*([\w-]+)/))) cur.check = b[1];
     if (/x-nebula-mcp/.test(l)) { cur.mcp = true; if (/requiresApproval: true/.test(l)) cur.approval = true; }
     if (/security:\s*\[\]/.test(l)) cur.public = true;
   }
@@ -72,7 +74,7 @@ export function operations(file = "api/openapi.yaml") {
 export function table(ops) {
   const rows = ["| Method and path | operationId | Scope | Scope source | MCP | Resource level check | Note |", "|---|---|---|---|---|---|---|"];
   for (const o of ops) {
-    const [kind, note] = RESOURCE[o.id] || ["MISSING", ""];
+    const note = (RESOURCE[o.id] || ["", ""])[1], kind = o.check || "MISSING"; // the rule lives in the spec (x-nebula-authz), the note here
     rows.push(`| ${o.method} \`${o.path}\` | ${o.id} | ${o.scope} | ${o.public ? "public" : o.explicit ? "explicit" : "DEFAULT"} | ${o.mcp ? (o.approval ? "tool, approval" : "tool") : "no"} | ${kind} | ${note} |`);
   }
   return rows.join("\n");
@@ -81,8 +83,8 @@ export function table(ops) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const ops = operations();
   if (process.argv.includes("--check")) {
-    const miss = ops.filter((o) => !RESOURCE[o.id]).map((o) => o.id);
-    if (miss.length) { console.error("operations without an audit entry: " + miss.join(", ")); process.exit(1); }
+    const miss = ops.filter((o) => !RESOURCE[o.id] || !o.check || RESOURCE[o.id][0] !== o.check).map((o) => o.id);
+    if (miss.length) { console.error("operations without an audit entry or whose x-nebula-authz differs from it: " + miss.join(", ")); process.exit(1); }
     console.log(`all ${ops.length} operations are in the audit`);
   } else console.log(table(ops));
 }

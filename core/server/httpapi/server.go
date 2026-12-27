@@ -115,6 +115,9 @@ func New(cfg Config, sp *spec.Spec, ext *extensions.Service, cat *manifest.Catal
 			return nil, fmt.Errorf("handler %q has no operation in api/openapi.yaml", id)
 		}
 	}
+	if probs := sp.CheckAuthz(); len(probs) > 0 { // S-032: no operation without an explicit scope and authorization rule
+		return nil, fmt.Errorf("api/openapi.yaml authorization rules: %s", strings.Join(probs, "; "))
+	}
 	comp := schemasafe.NewCompiler()
 	for _, op := range sp.Ops {
 		if _, ok := s.handlers[op.ID]; !ok && Planned[op.ID] == "" && op.ID != "mcp" && !cfg.AllowUnhandled {

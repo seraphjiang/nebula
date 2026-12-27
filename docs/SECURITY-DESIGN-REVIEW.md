@@ -448,6 +448,17 @@ DLS and FLS (row filter and field list per datasource role) are only safe where 
 
 "Can X do Y on Z" and "who can access this" reveal the structure of access. Admin only (tenant admin of access), audited, never cross tenant, no response differences for hidden tenants.
 
+#### S-049 MINOR (existing, fixed in X38.1): the spec declared `/mcp` as scope `write` while the server enforced `read`
+
+- **Where**: `api/openapi.yaml` `mcp` (scope by method default `write`), `core/server/httpapi/server.go` (`op.ID == "mcp"` checks `read`, then every tool checks its own scope).
+- **Weakness**: found by the permission matrix (`cmd/nebula/authz_matrix_test.go`). Documentation, generated clients and the audit disagreed with the code about who may connect (a viewer connects; a token with only `write` does not). Not exploitable: tools/list shows only tools the caller's scope allows, tools/call re-checks and refuses a tool above the scope as unknown, tools that need approval stop without `approve:auto` (all three asserted by `TestPermissionMatrixMCPTools`). The risk was drift: the spec is the source of truth for scopes.
+- **Fix**: the spec now says `x-nebula-scope: read` and `x-nebula-authz: { check: tools }` (read to connect, each tool re-checks). `spec.CheckAuthz` refuses an operation with a default scope or without a rule, so the same drift cannot be added silently (S-032 in part).
+- **Status**: fixed with the test.
+
+#### Matrix results (X38.1, 2026-12-27)
+
+115 operations x 13 caller kinds (anonymous, garbage token, revoked token, double bearer, viewer, editor, admin, admin of another tenant, one token per scope read, write, query, agent, admin), plus every MCP tool per caller, plus tenant isolation, owner checks and the datasource allowlist, plus the routes outside the spec: no operation was too open. The only open item the matrix pins is S-036 (`/openapi.json` and `/llms.txt` answer anonymous, X36.2d). Denied calls changed no state. Expired tokens are covered in `core/server/auth` (the real binary cannot be aged).
+
 ## 7c. Design requirements for X34 and X35 (alerting, notifications, scheduler, service identities, reporting; R47-02, R47-08)
 
 Nothing is built; these are inputs to X34.1 and X35.1, each to become an S-number there.

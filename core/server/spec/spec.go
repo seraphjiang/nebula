@@ -43,6 +43,21 @@ type Operation struct {
 	// SecretResponse (x-nebula-secret-response: true) marks an operation whose response carries a secret. Such a
 	// response is never stored for idempotent replay (S-031).
 	SecretResponse bool
+	// ScopeExplicit is true when the operation names x-nebula-scope itself instead of taking the method default.
+	ScopeExplicit bool
+	// Authz is the x-nebula-authz rule (nil when the operation has none; CheckAuthz reports it, S-032).
+	Authz *Authz
+}
+
+// Authz is the interim authorization rule of an operation (X36.2c): which kind of resource level check protects it.
+// The full rule of docs/AUTHORIZATION.md section 6 (type, action, id source) replaces Check later.
+type Authz struct {
+	Check string // one of AuthzChecks
+}
+
+// AuthzChecks are the allowed values of x-nebula-authz.check.
+var AuthzChecks = map[string]bool{
+	"public": true, "scope": true, "self": true, "owner": true, "owner-or-admin": true, "allowlist": true, "admin": true, "ext": true, "tools": true,
 }
 
 type Spec struct {
@@ -109,6 +124,10 @@ func (s *Spec) operation(path, method string, ov map[string]any, shared []any) (
 	}
 	// Scope: explicit extension, else read for GET and write otherwise.
 	op.Scope = str(ov["x-nebula-scope"])
+	op.ScopeExplicit = op.Scope != ""
+	if az, ok := ov["x-nebula-authz"].(map[string]any); ok {
+		op.Authz = &Authz{Check: str(az["check"])}
+	}
 	if op.Scope == "" {
 		if method == "get" {
 			op.Scope = "read"
@@ -293,4 +312,34 @@ func (o *Operation) SplitArgs(args map[string]any) (path map[string]string, quer
 		}
 	}
 	return
+}
+
+// CheckAuthz returns the problems that make the authorization of the spec unreviewable (S-032, X36.2c): an operation
+// without an explicit scope or without an x-nebula-authz rule, an unknown check, a rule that contradicts the scope
+// (an `admin` check below the admin scope, a `public` check on a secured operation), or a state changing operation
+// that only needs `read` without being read only or a check on the caller's own data. A new operation cannot be added silently.
+func (s *Spec) CheckAuthz() []string {
+	var out []string
+	for _, op := range s.Ops {
+		id := op.Method + " " + op.Path
+		if !op.Public && !op.ScopeExplicit {
+			out = append(out, id+": no explicit x-nebula-scope (the method default is not accepted)")
+		}
+		if op.Authz == nil {
+			out = append(out, id+": no x-nebula-authz rule")
+			continue
+		}
+		c := op.Authz.Check
+		switch {
+		case !AuthzChecks[c]:
+			out = append(out, id+": unknown x-nebula-authz check "+`"`+c+`"`)
+		case c == "public" && !op.Public, op.Public && c != "public":
+			out = append(out, id+": public operation and check must agree (check "+c+")")
+		case c == "admin" && op.Scope != "admin":
+			out = append(out, id+": check admin needs scope admin, has "+op.Scope)
+		case op.Method != "GET" && op.Scope == "read" && c != "self" && c != "owner" && c != "owner-or-admin" && c != "tools" && (op.MCP == nil || !op.MCP.ReadOnly):
+			out = append(out, id+": a "+op.Method+" with scope read must be declared read only (x-nebula-mcp readOnly) or check the caller's own data (self, owner, owner-or-admin), has "+c)
+		}
+	}
+	return out
 }

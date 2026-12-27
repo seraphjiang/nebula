@@ -28,6 +28,7 @@ type Results struct {
 	Commit      string         `json:"commit,omitempty"`
 	Machine     Machine        `json:"machine"`
 	Load        *LoadResult    `json:"load,omitempty"`
+	API         *ApiResult     `json:"api,omitempty"`
 	Shell       *ShellResult   `json:"shell,omitempty"`
 	Rebuild     *RebuildResult `json:"rebuild,omitempty"`
 }
@@ -42,7 +43,9 @@ type Machine struct {
 func main() {
 	root := flag.String("root", ".", "repository root")
 	bin := flag.String("bin", "", "nebula binary to test (default: build one from -root)")
-	suites := flag.String("suites", "load,shell,rebuild", "comma-separated: load, shell, rebuild")
+	suites := flag.String("suites", "load,shell,rebuild", "comma-separated: load, api, shell, rebuild")
+	apiClients := flag.String("api-clients", "1,8,32", "client counts of the api suite")
+	apiDur := flag.Duration("api-duration", 1500*time.Millisecond, "measuring time per endpoint and client count in the api suite")
 	clients := flag.Int("clients", 16, "concurrent clients per endpoint")
 	dur := flag.Duration("duration", 4*time.Second, "measuring time per endpoint")
 	boots := flag.Int("boot-runs", 5, "shell boot time samples")
@@ -51,6 +54,12 @@ func main() {
 	flag.Parse()
 	if *smoke {
 		*clients, *dur, *boots = 8, 2*time.Second, 3
+		if !flagSet("api-clients") {
+			*apiClients = "1,8"
+		}
+		if !flagSet("api-duration") {
+			*apiDur = 400 * time.Millisecond
+		}
 	}
 	abs, err := filepath.Abs(*root)
 	if err != nil {
@@ -64,7 +73,7 @@ func main() {
 		Machine: Machine{OS: runtime.GOOS, Arch: runtime.GOARCH, CPUs: runtime.NumCPU(), GoVersion: runtime.Version()}}
 
 	binary := *bin
-	if binary == "" && (want["load"] || want["shell"]) {
+	if binary == "" && (want["load"] || want["shell"] || want["api"]) {
 		dir, err := os.MkdirTemp("", "nebula-bench-bin-")
 		if err != nil {
 			fatal(err)
@@ -81,6 +90,20 @@ func main() {
 		logf("load: %d clients x %s per endpoint", *clients, *dur)
 		if res.Load, err = runLoad(binary, *clients, *dur); err != nil {
 			fatal(fmt.Errorf("load: %w", err))
+		}
+	}
+	if want["api"] {
+		var cs []int
+		for _, f := range strings.Split(*apiClients, ",") {
+			n, err := strconv.Atoi(strings.TrimSpace(f))
+			if err != nil || n < 1 {
+				fatal(fmt.Errorf("-api-clients: %q", f))
+			}
+			cs = append(cs, n)
+		}
+		logf("api: every read endpoint and the main writes, clients %v x %s", cs, *apiDur)
+		if res.API, err = runAPI(binary, cs, *apiDur); err != nil {
+			fatal(fmt.Errorf("api: %w", err))
 		}
 	}
 	if want["shell"] {
@@ -109,3 +132,13 @@ func main() {
 
 func logf(f string, a ...any) { fmt.Fprintf(os.Stderr, "[bench] "+f+"\n", a...) }
 func fatal(err error)         { fmt.Fprintln(os.Stderr, "nebula-bench:", err); os.Exit(1) }
+
+func flagSet(name string) bool {
+	set := false
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == name {
+			set = true
+		}
+	})
+	return set
+}

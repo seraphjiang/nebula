@@ -5,8 +5,12 @@ with synthetic data (the built-in `static` connector, an in-memory store, the we
 talks to a real service.
 
 ```
-npm run perf:smoke        # about 20 s: benchmarks + load + shell + dev rebuild, then the budget check
-npm run perf -- --full    # about 80 s: longer runs, steadier numbers (3 benchmark repetitions, 32 clients x 8 s)
+npm run perf:smoke        # about 3 to 4 min: benchmarks + load + every endpoint (1 and 8 clients) + shell + every page + dev rebuild, then the budget check
+npm run perf -- --full    # about 12 min: longer runs, steadier numbers (3 benchmark repetitions, 32 clients x 8 s, endpoints at 1, 8 and 32 clients, 5 page visits per cell)
+node tests/perf/run.mjs --no-pages --no-api   # only the older suites (about 40 s)
+npm run perf:pages        # only the page load times (node tests/perf/pages.mjs --runs 3 --out pages.json)
+node tests/perf/run.mjs --report              # also renders docs/perf/LATEST.md and docs/perf/latest.json from this run
+node tests/perf/report.mjs a.json b.json c.json --out docs/perf/LATEST.md --json docs/perf/latest.json   # median of repeated runs
 npm run bench             # Go benchmarks only, human readable
 node tests/perf/compare.mjs --results perf-results.json [--baseline older.json]
 ```
@@ -26,6 +30,24 @@ A static datasource has no query language, so `POST /v1/query` is measured again
 connector is covered by `queryStatic100Rows`. Agent sessions rotate over a pool of 512 (a busy session answers 409).
 The boot-time and dev-rebuild parts report why they were skipped when node, Playwright's Chromium or `node_modules`
 is missing; budgets for them are not "required", so a skip never fails a run.
+
+## Every endpoint, every page, authorization cost (X38)
+The readable tables are in **`docs/perf/LATEST.md`** (generated; median of three runs of the smoke-size suite plus the full endpoint set, raw numbers in `docs/perf/latest.json`). They answer three questions:
+| Question | Suite | How |
+|---|---|---|
+| How many requests per second and how fast, per endpoint? | `api` in `cmd/nebula-bench` (`-suites api`, `-api-clients 1,8,32`, `-api-duration 1.5s`; smoke: clients 1 and 8, 0.4 s) | Every `GET` operation of `api/openapi.yaml` and the main writes (`extStoragePut`, `upsertFlag`, `updateDatasource`, `createAgentSession`, `createDatasource`, `setMyExtensionEnabled`) against the real binary with synthetic data (a static datasource, an installed extension, a session, a flag, stored documents). The path parameters are filled from the seeded data. An endpoint is first probed once and measured only when it answers 2xx; the others are listed as skipped with the reason (a signed-in feedback item, a visualization pack, a migration job and a registry are not seeded yet, X38.6). Closed loop of N keep-alive clients; RPS, p50/p95/p99, error rate. |
+| How long does a page take to load? | `tests/perf/pages.mjs` | Headless Chromium, light theme, 1440 and 390 wide, every shell route and every nav route of the 15 first-party extensions (core, viz packs, help, sample data with dashboard templates, dashboards, explorers, search...) installed in a fresh server. Cold = a new browser context with an empty cache; warm = a second visit in the same context. Per cell the median of N visits of: ready (navigation start to `<html data-ready>`), settled (last response finished), largest contentful paint, bytes transferred, request count. |
+| What does authorization cost? | `BenchmarkAuth*` in `core/server/httpapi/bench_test.go` | Credential lookup, scope check, and the same cheap handler with and without a credential; X36 and X37 compare against them. Real token verification and trusted-proxy verification already have `BenchmarkTokenAuth` and `BenchmarkProxyAuth`. |
+
+Results JSON: `perf-results.json` (keys `api.endpoints.<operationId>.runs.<clients>`, `pages.pages.<route>.<width>.<cold|warm>`, `bench`). Flattened metric names: `api.<operationId>.c<clients>.<rps|p50Ms|p95Ms|p99Ms|errorRate>` and `page.<route>.w<width>.<cold|warm>.<readyMs|settledMs|lcpMs|bytes>`. The budgets for them are generic `patterns` in `budgets.json` (one glob per family, so a new endpoint or page is covered the moment it is measured): error rate exactly 0, RPS at least 5, p95 at most 1.5 s, p99 at most 4 s, page ready at most 8 s, cold transfer at most 3 MiB. Regression against a baseline: RPS 70 percent, page time 150 percent, page bytes 25 percent (with noise floors). `perf.test.mjs` tests the flattening, the patterns and the report.
+
+The box is shared and noisy: run the suite several times and give `report.mjs` all the files, it takes the median of every number. Run-to-run noise of a single cell is 20 to 50 percent on latency, so read the tables for orders of magnitude and for outliers, not for 10 percent differences.
+
+First numbers (2026-12-27, 16 vCPU shared box, medians of three runs, details in `docs/perf/LATEST.md`):
+- **Endpoints** (46 measured, 7 skipped, 0 errors in every run): the cheap reads (version, flags, extension points, query languages, store search) do 8,000 requests per second with one client and 45,000 to 100,000 with 8 to 32 clients, p99 under 1.5 ms. Reads that touch a store (extensions, datasources, tokens, audit, boot, roles) do 4,500 to 5,500 with one client and 8,000 to 12,000 with 8 or 32, p95 2 to 11 ms at 32 clients. Writes: 3,300 to 4,500 with one client; `createDatasource` is the slowest write (2,000 at one client, 800 at 32 clients, p99 165 ms: it validates and seals a credential per call). Outliers to watch: `GET /v1/datasources/health` 115 to 180 rps (p99 620 ms at 32 clients) and `GET /v1/sampledata/export` 23 to 195 rps.
+- **Pages** (15 routes x 2 widths, cold and warm): shell ready (`<html data-ready>`) 220 to 240 ms cold and warm for every page, last response finished at about 200 ms, largest contentful paint 100 to 250 ms, 490 to 560 KB transferred cold (about 100 to 160 KB warm), 76 to 91 requests. Pages are dominated by the shell and extension bundles, not by data; the 390 px width is not slower than 1440.
+- **Authorization path today**: credential lookup 75 ns, scope check 17 ns, both without allocation. A whole request with a credential costs 8.7 us against 8.3 us for a public one (+0.45 us, +7 allocations). X36 (resource checks) and X37 (policy cache) must stay within a few microseconds of this.
+- `shell.gzipBytes` (whole embedded dist, 73 files) measures 272,533 bytes against the 150 KiB budget, so the old absolute shell budget fails on a clean build; the figure of 82,962 in the table below predates the shared kit chunks (X23). This is not new in X38 (the budget metric is unchanged) but the smoke run reports it, see the backlog.
 
 ## Budgets (`tests/perf/budgets.json`)
 - **Absolute budgets** are deliberately generous, 20 to 100 times the numbers below, so a 2 vCPU shared runner passes

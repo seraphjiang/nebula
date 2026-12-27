@@ -1,6 +1,7 @@
 package spec
 
 import (
+	"strings"
 	"testing"
 
 	"nebula.dev/nebula/api"
@@ -145,5 +146,41 @@ components:
 `
 	if _, err := Parse([]byte(cyc)); err == nil {
 		t.Error("cyclic $ref accepted")
+	}
+}
+
+// S-032: the real spec must have an explicit scope and an authorization rule on every operation.
+func TestRealSpecHasAnAuthorizationRuleOnEveryOperation(t *testing.T) {
+	if probs := load(t).CheckAuthz(); len(probs) > 0 {
+		t.Fatalf("authorization rules missing or inconsistent:\n%s", strings.Join(probs, "\n"))
+	}
+}
+
+// The check itself must fail for each way an operation can go unreviewed.
+func TestCheckAuthzFailsWhenARuleIsMissingOrWrong(t *testing.T) {
+	mk := func(op string) *Spec {
+		s, err := Parse([]byte("openapi: 3.1.0\npaths:\n  /v1/x:\n" + op))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	cases := map[string]struct{ op, want string }{
+		"no rule":            {"    get:\n      operationId: a\n      x-nebula-scope: read\n", "no x-nebula-authz rule"},
+		"default scope":      {"    get:\n      operationId: a\n      x-nebula-authz: { check: scope }\n", "no explicit x-nebula-scope"},
+		"unknown check":      {"    get:\n      operationId: a\n      x-nebula-scope: read\n      x-nebula-authz: { check: whatever }\n", "unknown x-nebula-authz check"},
+		"admin check, read":  {"    get:\n      operationId: a\n      x-nebula-scope: read\n      x-nebula-authz: { check: admin }\n", "check admin needs scope admin"},
+		"public but secured": {"    get:\n      operationId: a\n      x-nebula-scope: read\n      x-nebula-authz: { check: public }\n", "public operation and check must agree"},
+		"write behind read":  {"    post:\n      operationId: a\n      x-nebula-scope: read\n      x-nebula-authz: { check: scope }\n", "scope read must be declared read only"},
+	}
+	for name, c := range cases {
+		probs := mk(c.op).CheckAuthz()
+		if len(probs) != 1 || !strings.Contains(probs[0], c.want) {
+			t.Errorf("%s: got %v, want one problem containing %q", name, probs, c.want)
+		}
+	}
+	ok := mk("    get:\n      operationId: a\n      x-nebula-scope: read\n      x-nebula-authz: { check: scope }\n")
+	if probs := ok.CheckAuthz(); len(probs) != 0 {
+		t.Errorf("a complete rule must pass: %v", probs)
 	}
 }

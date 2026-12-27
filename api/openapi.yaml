@@ -4,7 +4,7 @@ info:
   version: 0.1.0
   description: >
     Public runtime API. This file is the source of truth for REST. Every operation with `x-nebula-mcp`
-    is also exposed as an MCP tool with the same input and output schema. Errors are always `Error`. Each operation needs one scope: `x-nebula-scope`, default `read` for GET and `write` otherwise; `admin` implies all scopes.
+    is also exposed as an MCP tool with the same input and output schema. Errors are always `Error`. Each operation declares its scope (`x-nebula-scope`) and the kind of resource level check it relies on (`x-nebula-authz: { check: ... }`, interim form of the X36.2c rule, see docs/AUTHORIZATION-AUDIT.md); the build fails when either is missing. `admin` implies all scopes.
     Writes accept `Idempotency-Key` and `?dryRun=true`. Lists use cursor pagination.
 servers:
   - url: /
@@ -28,6 +28,7 @@ paths:
   /healthz:
     get:
       operationId: getHealth
+      x-nebula-authz: { check: public }
       security: []
       summary: Liveness and readiness
       description: Unauthenticated. Returns only the status unless the operator turns on `server.health_version` (default off).
@@ -36,6 +37,7 @@ paths:
   /v1/version:
     get:
       operationId: getVersion
+      x-nebula-authz: { check: scope }
       tags: [boot]
       summary: Release version of this server
       description: The release version x.y.z of the running binary (stamped from the VERSION file at build time, `0.1.0-dev` when unstamped) and the version of this API description.
@@ -46,6 +48,8 @@ paths:
   /v1/boot:
     get:
       operationId: getBoot
+      x-nebula-scope: read
+      x-nebula-authz: { check: self }
       tags: [boot]
       summary: Everything the shell needs on load for the current user
       description: Import map plus manifests of the extensions enabled for this user, nav, and feature flags.
@@ -55,6 +59,8 @@ paths:
   /v1/extensions:
     get:
       operationId: listExtensions
+      x-nebula-scope: read
+      x-nebula-authz: { check: scope }
       tags: [extensions]
       summary: List extensions installed in this tenant
       x-nebula-mcp: { readOnly: true }
@@ -64,6 +70,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     post:
       operationId: installExtension
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [extensions]
       summary: Install an extension version (admin)
@@ -81,6 +88,8 @@ paths:
     parameters: [ { $ref: "#/components/parameters/ExtensionId" } ]
     get:
       operationId: getExtension
+      x-nebula-scope: read
+      x-nebula-authz: { check: scope }
       tags: [extensions]
       summary: One extension, with the manifest and the security scan result (security)
       x-nebula-mcp: { readOnly: true }
@@ -89,6 +98,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     patch:
       operationId: updateExtensionPolicy
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [extensions]
       summary: Approve, set policy, pin version, grant permissions (admin)
@@ -102,6 +112,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     delete:
       operationId: uninstallExtension
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [extensions]
       x-nebula-mcp: { readOnly: false, requiresApproval: true }
@@ -116,6 +127,7 @@ paths:
     parameters: [ { $ref: "#/components/parameters/ExtensionId" } ]
     put:
       operationId: setMyExtensionEnabled
+      x-nebula-authz: { check: self }
       x-nebula-scope: read
       tags: [extensions]
       summary: Enable or disable an approved extension for the current user
@@ -128,6 +140,8 @@ paths:
   /v1/store/extensions:
     get:
       operationId: searchStore
+      x-nebula-scope: read
+      x-nebula-authz: { check: scope }
       tags: [store]
       summary: Search registries the tenant allows
       x-nebula-mcp: { readOnly: true }
@@ -142,6 +156,8 @@ paths:
   /v1/datasources:
     get:
       operationId: listDatasources
+      x-nebula-scope: read
+      x-nebula-authz: { check: allowlist }
       tags: [datasources]
       x-nebula-mcp: { readOnly: true }
       parameters: [ { name: type, in: query, schema: { type: string } }, { $ref: "#/components/parameters/Cursor" }, { $ref: "#/components/parameters/Limit" } ]
@@ -150,6 +166,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     post:
       operationId: createDatasource
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [datasources]
       x-nebula-mcp: { readOnly: false, requiresApproval: true }
@@ -163,6 +180,7 @@ paths:
   /v1/datasources/health:
     get:
       operationId: getDatasourceHealth
+      x-nebula-authz: { check: allowlist }
       x-nebula-scope: query
       tags: [datasources]
       summary: Stored connection health of the tenant's datasources (last probe result per datasource)
@@ -178,6 +196,7 @@ paths:
   /v1/datasources/health/refresh:
     post:
       operationId: refreshDatasourceHealth
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [datasources]
       summary: Probe the tenant's datasources now (the admin's "Check connections")
@@ -193,6 +212,8 @@ paths:
     parameters: [ { name: id, in: path, required: true, schema: { type: string } } ]
     get:
       operationId: getDatasource
+      x-nebula-scope: read
+      x-nebula-authz: { check: allowlist }
       tags: [datasources]
       x-nebula-mcp: { readOnly: true }
       responses:
@@ -200,6 +221,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     patch:
       operationId: updateDatasource
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [datasources]
       summary: Change name, config, secrets or the default flag. The merged result is validated against the type's schemas.
@@ -214,6 +236,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     delete:
       operationId: deleteDatasource
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [datasources]
       x-nebula-mcp: { readOnly: false, requiresApproval: true }
@@ -223,6 +246,7 @@ paths:
   /v1/datasources/{id}/test:
     post:
       operationId: testDatasource
+      x-nebula-authz: { check: allowlist }
       x-nebula-scope: query
       tags: [datasources]
       parameters: [ { name: id, in: path, required: true, schema: { type: string } } ]
@@ -233,6 +257,7 @@ paths:
   /v1/datasource-types:
     get:
       operationId: listDatasourceTypes
+      x-nebula-authz: { check: scope }
       x-nebula-scope: read
       tags: [datasources]
       summary: Datasource types available to this tenant, with schemas, capabilities, query languages and the tenant's datasource count and default
@@ -244,6 +269,8 @@ paths:
   /v1/datasource-types/{type}:
     get:
       operationId: getDatasourceType
+      x-nebula-scope: read
+      x-nebula-authz: { check: scope }
       tags: [datasources]
       summary: One datasource type. Includes JSON Schemas for config, credentials and native query.
       x-nebula-mcp: { readOnly: true }
@@ -254,6 +281,7 @@ paths:
   /v1/datasources/{id}/query:
     post:
       operationId: queryDatasource
+      x-nebula-authz: { check: allowlist }
       x-nebula-scope: query
       tags: [query]
       summary: Run a query. Always read-only and cost-limited.
@@ -268,6 +296,7 @@ paths:
   /v1/query:
     post:
       operationId: runQuery
+      x-nebula-authz: { check: allowlist }
       x-nebula-scope: query
       tags: [query]
       summary: Run a PPL, PromQL or SQL query on a datasource. Always read-only and cost-limited; frames come back with a declared shape (table, timeseries, trace).
@@ -282,6 +311,7 @@ paths:
   /v1/query/analyze:
     post:
       operationId: analyzeQuery
+      x-nebula-authz: { check: scope }
       x-nebula-scope: read
       tags: [query]
       summary: Validate, normalize, explain and complete query text without running it
@@ -295,6 +325,7 @@ paths:
   /v1/query-languages:
     get:
       operationId: listQueryLanguages
+      x-nebula-authz: { check: scope }
       x-nebula-scope: read
       tags: [query]
       summary: Query languages the server understands (ppl, promql, sql) and which datasource types have a built-in route for each
@@ -305,6 +336,7 @@ paths:
   /v1/agent/sessions:
     post:
       operationId: createAgentSession
+      x-nebula-authz: { check: self }
       x-nebula-scope: agent
       tags: [agent]
       requestBody:
@@ -315,6 +347,7 @@ paths:
   /v1/agent/sessions/{id}/messages:
     post:
       operationId: sendAgentMessage
+      x-nebula-authz: { check: owner }
       x-nebula-scope: agent
       tags: [agent]
       summary: Send a message. The response is a server-sent event stream of AgentEvent.
@@ -328,6 +361,7 @@ paths:
   /v1/agent/sessions/{id}/approvals/{approvalId}:
     post:
       operationId: resolveApproval
+      x-nebula-authz: { check: owner }
       x-nebula-scope: agent
       tags: [agent]
       parameters:
@@ -342,6 +376,8 @@ paths:
   /v1/tokens:
     get:
       operationId: listTokens
+      x-nebula-scope: read
+      x-nebula-authz: { check: owner-or-admin }
       tags: [auth]
       summary: List your tokens (admins can pass all=true for the tenant). Secrets are never returned.
       x-nebula-mcp: { readOnly: true }
@@ -351,6 +387,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     post:
       operationId: createToken
+      x-nebula-authz: { check: self }
       x-nebula-secret-response: true
       x-nebula-scope: read
       tags: [auth]
@@ -367,6 +404,7 @@ paths:
   /v1/extensions/plan:
     post:
       operationId: planExtensionChange
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [extensions]
       summary: Dry-run an install, update, enable, disable or uninstall and return what it would change and what blocks it (admin)
@@ -385,6 +423,7 @@ paths:
     parameters: [ { $ref: "#/components/parameters/ExtensionId" } ]
     get:
       operationId: getExtensionDependencies
+      x-nebula-authz: { check: scope }
       x-nebula-scope: read
       tags: [extensions]
       summary: Dependencies (with their state in this tenant), dependents and extension points of an installed or installable extension
@@ -395,6 +434,7 @@ paths:
   /v1/extension-points:
     get:
       operationId: listExtensionPoints
+      x-nebula-authz: { check: scope }
       x-nebula-scope: read
       tags: [extensions]
       summary: Extension points provided by the extensions enabled for the caller, with the validated contributions each one receives
@@ -408,6 +448,7 @@ paths:
   /v1/visualizations:
     get:
       operationId: listVisualizations
+      x-nebula-authz: { check: scope }
       x-nebula-scope: read
       tags: [visualizations]
       summary: Visualization types the installed extensions provide for the caller's tenant, with their state (enabled, disabled by pack or by type, blocked) and the packs that provide them
@@ -422,6 +463,7 @@ paths:
   /v1/visualizations/{id}:
     get:
       operationId: getVisualization
+      x-nebula-authz: { check: scope }
       x-nebula-scope: read
       tags: [visualizations]
       summary: One visualization type with its schemas
@@ -432,6 +474,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     patch:
       operationId: setVisualizationState
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [visualizations]
       summary: Turn one visualization type on or off for this tenant (admin). Saved dashboards are not changed; their panels show the fallback until it is back on.
@@ -446,6 +489,7 @@ paths:
   /v1/visualization-packs/{id}:
     patch:
       operationId: setVisualizationPackState
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [visualizations]
       summary: Turn every visualization type of an extension (a pack) on or off for this tenant (admin)
@@ -461,6 +505,7 @@ paths:
   /v1/audit:
     get:
       operationId: listAuditEvents
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [store]
       summary: Query the append-only audit log of this tenant (admin). Newest first.
@@ -479,6 +524,7 @@ paths:
   /v1/store/extensions/{id}/install:
     post:
       operationId: installRegistryExtension
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [store]
       summary: Install an extension from a configured registry after signature, hash and policy checks (admin). It starts blocked.
@@ -494,6 +540,7 @@ paths:
     parameters: [ { $ref: "#/components/parameters/ExtensionId" } ]
     get:
       operationId: listExtensionVersions
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [store]
       summary: Active, pending and previous version of a registry-installed extension, with permissions awaiting approval (admin)
@@ -504,6 +551,7 @@ paths:
   /v1/extensions/{id}/update:
     post:
       operationId: stageExtensionUpdate
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [store]
       summary: Fetch and verify a newer version and hold it as pending. Nothing changes for users until it is approved (admin).
@@ -518,6 +566,7 @@ paths:
   /v1/extensions/{id}/update/approve:
     post:
       operationId: approveExtensionUpdate
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [store]
       summary: Approve the pending version and grant the permissions it adds (admin)
@@ -532,6 +581,7 @@ paths:
   /v1/extensions/{id}/rollback:
     post:
       operationId: rollbackExtension
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [store]
       summary: Return to the previously installed version (admin)
@@ -543,6 +593,7 @@ paths:
   /v1/store/revocations:
     get:
       operationId: listRevocations
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [store]
       summary: Revoked extension versions known from registries. A revoked version is disabled for every tenant.
@@ -553,6 +604,7 @@ paths:
   /v1/store/revocations/refresh:
     post:
       operationId: refreshRevocations
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [store]
       summary: Re-read the registry indexes now and apply new revocations (admin)
@@ -564,6 +616,7 @@ paths:
   /v1/store/policy:
     get:
       operationId: getStorePolicy
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [store]
       summary: Unsigned-extension policy and trusted publisher keys of this tenant (admin)
@@ -573,6 +626,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     put:
       operationId: setStorePolicy
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [store]
       summary: Set whether unsigned extensions may be installed at all (admin)
@@ -587,6 +641,7 @@ paths:
   /v1/store/trust:
     post:
       operationId: addTrustedKey
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [store]
       summary: Trust a publisher's minisign public key for this tenant (admin)
@@ -601,6 +656,7 @@ paths:
   /v1/store/trust/{keyId}:
     delete:
       operationId: removeTrustedKey
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [store]
       summary: Stop trusting a publisher key (admin). Installed versions keep running; new installs and updates signed by it are refused.
@@ -612,6 +668,7 @@ paths:
   /v1/extensions/upload:
     post:
       operationId: uploadExtension
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [store]
       summary: Upload a .nebulaext package (admin). The package is fully validated (structure, limits, manifest, signature) and, unless dryRun=true, kept in the tenant's upload registry; it is NOT installed. The response is the review (permissions, dependencies, signature, what it would replace). Install it with installRegistryExtension and registry "upload".
@@ -632,6 +689,7 @@ paths:
   /v1/store/registry-types:
     get:
       operationId: listRegistryTypes
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [store]
       summary: Registry types this server can use (static registry, S3 bucket, ...) with the JSON Schema of their settings (admin)
@@ -642,6 +700,7 @@ paths:
   /v1/store/registries:
     get:
       operationId: listRegistries
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [store]
       summary: Registries this tenant can install from - the upload registry, the operator's (platform) ones and the ones added by tenant admins (admin)
@@ -651,6 +710,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     post:
       operationId: addRegistry
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [store]
       summary: Add a tenant registry (admin). Settings are validated against the type's schema; credentials are a secretRef into the tenant vault, never a value. The registry is probed and the result returned.
@@ -665,6 +725,7 @@ paths:
   /v1/store/registries/{name}:
     delete:
       operationId: removeRegistry
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [store]
       summary: Remove a tenant registry (admin). Installed extensions keep running; platform registries cannot be removed here.
@@ -676,6 +737,7 @@ paths:
   /v1/store/registries/{name}/credentials:
     put:
       operationId: setRegistryCredentials
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [store]
       summary: Store the S3 credentials of a tenant registry in the vault (admin). Write only; reference them in the registry settings as credentialsRef vault:extsrc/<name>. Never exposed to agents.
@@ -689,6 +751,7 @@ paths:
   /v1/store/registries/{name}/extensions:
     get:
       operationId: listRegistryExtensions
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [store]
       summary: Extensions and versions one registry offers, with the permissions each version asks for (admin)
@@ -703,6 +766,7 @@ paths:
   /v1/agent/sessions/{id}:
     get:
       operationId: getAgentSession
+      x-nebula-authz: { check: owner }
       x-nebula-scope: agent
       tags: [agent]
       summary: Session state, message history and pending approvals (for reloading the panel)
@@ -713,6 +777,7 @@ paths:
   /v1/agent/sessions/{id}/cancel:
     post:
       operationId: cancelAgentRun
+      x-nebula-authz: { check: owner }
       x-nebula-scope: agent
       tags: [agent]
       summary: Cancel the run in progress, if any. Pending approvals of that run are cancelled. Safe to repeat.
@@ -724,6 +789,7 @@ paths:
   /v1/tokens/{id}/rotate:
     post:
       operationId: rotateToken
+      x-nebula-authz: { check: owner-or-admin }
       x-nebula-secret-response: true
       x-nebula-scope: read
       tags: [auth]
@@ -739,6 +805,7 @@ paths:
   /v1/tokens/{id}:
     delete:
       operationId: revokeToken
+      x-nebula-authz: { check: owner-or-admin }
       x-nebula-scope: read
       x-nebula-mcp: { readOnly: false, requiresApproval: true }
       tags: [auth]
@@ -750,6 +817,8 @@ paths:
   /v1/auth/me:
     get:
       operationId: getMe
+      x-nebula-scope: read
+      x-nebula-authz: { check: self }
       tags: [auth]
       summary: The authenticated principal (user, roles, scopes, datasource allowlist)
       x-nebula-mcp: { readOnly: true }
@@ -759,6 +828,8 @@ paths:
   /v1/auth/roles:
     get:
       operationId: listRoles
+      x-nebula-scope: read
+      x-nebula-authz: { check: scope }
       tags: [auth]
       summary: List built-in and custom roles
       x-nebula-mcp: { readOnly: true }
@@ -768,6 +839,7 @@ paths:
   /v1/auth/roles/{name}:
     put:
       operationId: putRole
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [auth]
       summary: Create or replace a custom role that maps to scopes and datasource grants (admin)
@@ -780,6 +852,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     delete:
       operationId: deleteRole
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [auth]
       summary: Delete a custom role (admin)
@@ -790,6 +863,7 @@ paths:
   /v1/auth/group-mappings:
     get:
       operationId: listGroupMappings
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [auth]
       summary: List identity-provider group to role mappings (admin)
@@ -798,6 +872,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     put:
       operationId: putGroupMapping
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [auth]
       summary: Map an identity-provider group to a role (admin)
@@ -810,6 +885,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     delete:
       operationId: deleteGroupMapping
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [auth]
       summary: Remove a group to role mapping (admin)
@@ -822,6 +898,7 @@ paths:
   /v1/auth/users:
     get:
       operationId: listUsers
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [auth]
       summary: List users of the tenant (admin)
@@ -830,6 +907,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     post:
       operationId: createUser
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [auth]
       summary: Create a local user (admin)
@@ -843,6 +921,7 @@ paths:
   /v1/auth/users/{id}:
     patch:
       operationId: updateUser
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [auth]
       summary: Change roles, disable, reset the password or unlock a user (admin)
@@ -861,6 +940,7 @@ paths:
       - { name: path, in: path, required: true, description: "One path segment routed to the extension's sandboxed server handler (see docs: wasmhost ABI).", schema: { type: string, maxLength: 128 } }
     get:
       operationId: callExtensionGet
+      x-nebula-authz: { check: ext }
       x-nebula-scope: read
       tags: [extensions]
       summary: Call a server-side (WASM) extension route with GET. Extensions only see what their manifest permissions grant.
@@ -869,6 +949,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     post:
       operationId: callExtensionPost
+      x-nebula-authz: { check: ext }
       x-nebula-scope: admin
       tags: [extensions]
       summary: Call a server-side (WASM) extension route with POST
@@ -880,6 +961,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     put:
       operationId: callExtensionPut
+      x-nebula-authz: { check: ext }
       x-nebula-scope: admin
       tags: [extensions]
       summary: Call a server-side (WASM) extension route with PUT
@@ -891,6 +973,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     delete:
       operationId: callExtensionDelete
+      x-nebula-authz: { check: ext }
       x-nebula-scope: admin
       tags: [extensions]
       summary: Call a server-side (WASM) extension route with DELETE
@@ -902,6 +985,7 @@ paths:
   /v1/agent/mcp-servers:
     get:
       operationId: listAgentMcpServers
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [agent]
       summary: External MCP servers the agent of this tenant may use (admin)
@@ -911,6 +995,7 @@ paths:
   /v1/agent/mcp-servers/{name}:
     put:
       operationId: putAgentMcpServer
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [agent]
       summary: Add or replace an external MCP server (streamable HTTP). The host must be on the operator allowlist. (admin)
@@ -926,6 +1011,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     delete:
       operationId: deleteAgentMcpServer
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [agent]
       summary: Remove an external MCP server (admin)
@@ -936,6 +1022,7 @@ paths:
   /v1/agent/provider:
     get:
       operationId: getAgentProvider
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [agent]
       summary: The model provider the agent of this tenant uses (settings from agent.* configuration; whether a key is stored; never the key) (admin)
@@ -946,6 +1033,7 @@ paths:
   /v1/agent/provider/key:
     put:
       operationId: putAgentProviderKey
+      x-nebula-authz: { check: admin }
       x-nebula-secret-response: true
       x-nebula-scope: admin
       tags: [agent]
@@ -959,6 +1047,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     delete:
       operationId: deleteAgentProviderKey
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [agent]
       summary: Remove the tenant's stored model provider API key (admin)
@@ -969,6 +1058,7 @@ paths:
   /v1/config:
     get:
       operationId: listConfig
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [config]
       summary: List effective configuration with the layer each value came from (secrets redacted; admin)
@@ -979,6 +1069,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     patch:
       operationId: patchConfig
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [config]
       summary: Set or remove this tenant's overrides of tenant-overridable keys (admin)
@@ -993,6 +1084,7 @@ paths:
   /v1/flags:
     get:
       operationId: listFlags
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [flags]
       summary: List feature flags and the definition in force for this tenant (admin)
@@ -1003,6 +1095,7 @@ paths:
   /v1/flags/evaluate:
     get:
       operationId: evaluateFlags
+      x-nebula-authz: { check: self }
       x-nebula-scope: read
       tags: [flags]
       summary: Evaluate every flag for the caller (tenant, roles, user id); used by the UI shell
@@ -1015,6 +1108,7 @@ paths:
       - { name: key, in: path, required: true, schema: { type: string, pattern: "^[a-z0-9][a-z0-9._-]{0,63}$" } }
     put:
       operationId: upsertFlag
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [flags]
       summary: Create or replace this tenant's definition of a flag (admin)
@@ -1028,6 +1122,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     delete:
       operationId: deleteFlag
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [flags]
       summary: Remove this tenant's definition of a flag; the platform or code definition applies again (admin)
@@ -1043,6 +1138,7 @@ paths:
       - { name: scope, in: path, required: true, schema: { enum: [user, tenant] } }
     get:
       operationId: extStorageList
+      x-nebula-authz: { check: self }
       x-nebula-scope: read
       tags: [extensions]
       summary: List keys (with values) an extension stored for the caller (scope user) or the tenant (scope tenant)
@@ -1059,6 +1155,7 @@ paths:
       - { name: key, in: path, required: true, schema: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" } }
     get:
       operationId: extStorageGet
+      x-nebula-authz: { check: self }
       x-nebula-scope: read
       tags: [extensions]
       summary: Read one stored document
@@ -1067,6 +1164,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     put:
       operationId: extStoragePut
+      x-nebula-authz: { check: self }
       x-nebula-scope: write
       tags: [extensions]
       summary: Create or replace a stored document. Scope tenant needs the admin role.
@@ -1079,6 +1177,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     delete:
       operationId: extStorageDelete
+      x-nebula-authz: { check: self }
       x-nebula-scope: write
       tags: [extensions]
       summary: Delete a stored document (idempotent)
@@ -1090,6 +1189,7 @@ paths:
   /v1/sampledata/datasets:
     get:
       operationId: sampledataDatasets
+      x-nebula-authz: { check: scope }
       x-nebula-scope: read
       tags: [sampledata]
       summary: What sample data can be installed (datasets, sizes, modes, supported datasource types and their options)
@@ -1100,6 +1200,7 @@ paths:
   /v1/sampledata/plan:
     post:
       operationId: sampledataPlan
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [sampledata]
       summary: Preview an install without writing anything (target names, counts, collisions) (admin)
@@ -1113,6 +1214,7 @@ paths:
   /v1/sampledata/install:
     post:
       operationId: sampledataInstall
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [sampledata]
       summary: Install or refresh OpenTelemetry sample data in a datasource, as a background job (admin, needs confirm true). Installing again refreshes it and moves the time window to now. With dryRun it answers like plan.
@@ -1127,6 +1229,7 @@ paths:
   /v1/sampledata/status:
     get:
       operationId: sampledataStatus
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [sampledata]
       summary: Sample data installs of this tenant with their targets, seed, window and job progress (admin)
@@ -1139,6 +1242,7 @@ paths:
   /v1/sampledata/remove:
     post:
       operationId: sampledataRemove
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [sampledata]
       summary: Delete exactly what an install created (admin, destructive, needs confirm true). With dryRun it only shows the install.
@@ -1153,6 +1257,7 @@ paths:
   /v1/sampledata/export:
     get:
       operationId: sampledataExport
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [sampledata]
       summary: The sample metrics as an OpenMetrics file for a Prometheus that does not accept remote write (small preset only) (admin)
@@ -1168,6 +1273,7 @@ paths:
   /v1/feedback:
     get:
       operationId: feedbackList
+      x-nebula-authz: { check: owner-or-admin }
       x-nebula-scope: read
       tags: [feedback]
       summary: Feedback of this tenant, newest first (admins see all; anyone else sees only what they sent), with counts per status for the inbox badge
@@ -1183,6 +1289,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     post:
       operationId: feedbackSubmit
+      x-nebula-authz: { check: self }
       x-nebula-scope: read
       x-nebula-session-only: true
       tags: [feedback]
@@ -1197,6 +1304,7 @@ paths:
   /v1/feedback/export:
     get:
       operationId: feedbackExport
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [feedback]
       summary: Every feedback item of this tenant as CSV text (no screenshots, no page context) (admin)
@@ -1209,6 +1317,7 @@ paths:
       - { name: id, in: path, required: true, schema: { type: string, pattern: "^fb_[0-9a-f]{16}$" } }
     get:
       operationId: feedbackGet
+      x-nebula-authz: { check: owner-or-admin }
       x-nebula-scope: read
       tags: [feedback]
       summary: One feedback item with its page context and (admins) comments. The screenshot is included only with image=true. Non-admins can read only their own.
@@ -1220,6 +1329,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     patch:
       operationId: feedbackUpdate
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [feedback]
       summary: Set the status and/or add a comment (admin)
@@ -1233,6 +1343,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     delete:
       operationId: feedbackDelete
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [feedback]
       summary: Delete a feedback item with its screenshot and comments (admin)
@@ -1245,6 +1356,7 @@ paths:
   /v1/migrate/types:
     get:
       operationId: migrateTypes
+      x-nebula-authz: { check: scope }
       x-nebula-scope: read
       tags: [migrate]
       summary: The migration source and sink types, translators and dashboard importers that are installed, with the extension that contributed each
@@ -1255,6 +1367,7 @@ paths:
   /v1/migrate/jobs:
     get:
       operationId: migrateJobList
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [migrate]
       summary: Migrations of this tenant, newest first (admin)
@@ -1264,6 +1377,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     post:
       operationId: migrateJobCreate
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [migrate]
       summary: Define a migration (admin). A source or target is an existing data source or a new connection whose credentials go to the vault; env and file secret references and checkpoint paths do not exist in this API. Nothing is contacted until plan.
@@ -1279,6 +1393,7 @@ paths:
     parameters: [ { $ref: "#/components/parameters/MigrationId" } ]
     get:
       operationId: migrateJobGet
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [migrate]
       summary: One migration with its plan, progress, result, verification and conversions (admin)
@@ -1288,6 +1403,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     delete:
       operationId: migrateJobDelete
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [migrate]
       summary: Delete a migration record, its stored credentials and checkpoint (admin, not while running). Data already moved stays.
@@ -1299,6 +1415,7 @@ paths:
     parameters: [ { $ref: "#/components/parameters/MigrationId" } ]
     post:
       operationId: migrateJobPlan
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [migrate]
       summary: Dry run. Connects, discovers streams, volumes and windows and checks the connections. Writes nothing and creates nothing in the target (admin).
@@ -1310,6 +1427,7 @@ paths:
     parameters: [ { $ref: "#/components/parameters/MigrationId" } ]
     post:
       operationId: migrateJobRun
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [migrate]
       summary: Run the migration in the background, or resume a paused or failed one from its checkpoint (admin, needs confirm true and a plan). With dryRun it only plans.
@@ -1325,6 +1443,7 @@ paths:
     parameters: [ { $ref: "#/components/parameters/MigrationId" } ]
     post:
       operationId: migrateJobPause
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [migrate]
       summary: Stop a running migration after saving its checkpoint; run resumes it (admin)
@@ -1336,6 +1455,7 @@ paths:
     parameters: [ { $ref: "#/components/parameters/MigrationId" } ]
     post:
       operationId: migrateJobCancel
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [migrate]
       summary: End a migration for good and remove its checkpoint. Data already written stays (admin, destructive).
@@ -1347,6 +1467,7 @@ paths:
     parameters: [ { $ref: "#/components/parameters/MigrationId" } ]
     post:
       operationId: migrateJobVerify
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [migrate]
       summary: Compare record counts and a sample of records between source and target, in the background; the result is on the job (admin, read only on both sides)
@@ -1361,6 +1482,7 @@ paths:
     parameters: [ { $ref: "#/components/parameters/MigrationId" } ]
     get:
       operationId: migrateJobReport
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [migrate]
       summary: The downloadable JSON report of a migration, with no credentials (admin)
@@ -1371,6 +1493,7 @@ paths:
   /v1/migrate/queries/translate:
     post:
       operationId: migrateQueriesTranslate
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [migrate]
       summary: Convert one query between languages (SPL, Lucene, DSL, KQL, PromQL, ClickHouse SQL to PPL, SQL or PromQL) with a fidelity report; optionally attach it to a migration (admin)
@@ -1384,6 +1507,7 @@ paths:
   /v1/migrate/dashboards/import:
     post:
       operationId: migrateDashboardsImport
+      x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [migrate]
       summary: Convert a Grafana, OpenSearch Dashboards or Splunk export to Nebula dashboards. Without save it only reports; with save every data source placeholder must be bound and the dashboards open in the Dashboards extension (admin).
@@ -1398,6 +1522,8 @@ paths:
   /mcp:
     post:
       operationId: mcp
+      x-nebula-scope: read
+      x-nebula-authz: { check: tools }
       summary: MCP server (streamable HTTP). Tools are generated from operations that have x-nebula-mcp.
       responses:
         "200": { description: MCP response }
