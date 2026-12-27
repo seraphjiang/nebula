@@ -15,7 +15,8 @@ import { fileURLToPath } from "node:url";
 // X21.4 dist/data.js (data toolbar, range picker, chart panel, workbench, error state, chips; own stylesheet, SplitPane included): 8.9 KB gzip measured, budget 10 KB.
 // kit gained 8 --nb-series-N tokens per mode (about +0.3 KB in ui.css).
 // UX shell pass: ChatPanel got a multi-line composer, suggested prompts and a send hint (+0.15 KB gzip); index.js 21.14 KB measured, budget 21.5 KB.
-const BUDGET = { "dist/index.js": 21.5 * 1024, "dist/ui.css": 10 * 1024, "dist/charts.js": 12 * 1024, "dist/palette.js": 6 * 1024, "dist/data.js": 10 * 1024 };
+// Merge of the X21.7 lanes: Checkbox/Radio/RowMenu/StatusDot and the shell kit link classes. Measured ui.css 10.05 KB, data.js 10.16 KB gzip.
+const BUDGET = { "dist/index.js": 21.5 * 1024, "dist/ui.css": 10.2 * 1024, "dist/charts.js": 12 * 1024, "dist/palette.js": 6 * 1024, "dist/data.js": 10.3 * 1024 };
 
 for (const [file, max] of Object.entries(BUDGET)) {
   test(`size budget: ${file} <= ${max} B gzip`, () => {
