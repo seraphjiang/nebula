@@ -231,7 +231,7 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 - [x] X16.2 Install from a local file path or an uploaded package: `POST /v1/extensions/upload` (multipart or presigned flow), size/type limits, zip-slip and manifest validation, sandboxed unpack, virus-safe handling, dry-run review before install, audit
 - [x] X16.3 S3 registry source: configure a bucket/prefix as a registry (index file lists extensions and versions), read-only credentials via vault/secretRef, SSRF-safe, signature verification, cache and refresh; admin adds/removes registries in Settings
 - [x] X16.4 Storage backends for installed packages: local versioned dir (sandbox, every version kept, rollback) and S3 backend (config), content-addressed, integrity checked on load
-- [x] X16.5 Settings UI: upload package, add registry (local/S3), see versions and source of each extension; CLI `nebula ext install --file/--registry`; provisioning supports sources
+- [ ] X16.5 Settings UI: upload package, add registry (local/S3), see versions and source of each extension; CLI `nebula ext install --file/--registry`; provisioning supports sources
 - [ ] X16.6 Tests: malicious packages (path traversal, huge, bad manifest, wrong signature), S3 via a local fake (and the dev stack if MinIO is added), version/rollback e2e
 
 ## X17 Core extensions distributed separately (user request 2026-12-26)
