@@ -321,3 +321,8 @@ For the coordinator to add under a new heading "X30 Security hardening from the 
 | X30.18 | minor | S-019 production refuses dev defaults | Startup check | none |
 | X30.19 | medium | Sandbox e2e suite | Egress canaries (HTTP, DNS, WebRTC, navigation), flood and heartbeat, clickjacking, flags test (`allow-same-origin` absent), hash mismatch, per ADR 0002 section 15 | none |
 | X30.20 | medium | Second review pass | WASM limits, vault, OIDC, connectors, Explorer/Trace/Dashboards, supply chain, deploy | none |
+
+
+#### H-9 (found by the security scanner, rule JS-ROOT-CLIMB): pack handed an open root inside Dashboards' closed root. Status: PARTLY FIXED (commit "Fix H-9: closed per-instance roots for visualization packs")
+
+Fixed: `VizHost` creates a closed root per instance; a pack can no longer read sibling panels' drawn data (regression `tests/ui/viz-isolation.spec.mjs`, fails on the old code, reproduced). Agent panel components also get closed roots. Open: a same-realm pack can still climb to Dashboards' chrome through `root.host.getRootNode()`; this is not closable without the sandboxed frame (ADR 0002 15.13, X30.2). Until then: first-party signed packs only in-realm; third-party packs stay blocked from rendering in the shell realm.

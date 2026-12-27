@@ -1,5 +1,7 @@
 # Extension isolation in the browser
 
+> Visualization packs and extension components mounted by the shell (agent panel) now receive closed roots that only their mounting code holds (H-9); a same-realm pack can still climb from `root.host` to the parent tree, so sibling content is protected but the parent chrome is not, until the sandboxed frame lands (`docs/SECURITY-SCANNING.md` H-9).
+>
 > Security review of 2026-12-27 (`docs/SECURITY-DESIGN-REVIEW.md`): limits 1, 3, 4 and 5 below are no longer acceptable for third-party code. The planned isolation level `iframe` (sandboxed frame, bridge, extension-bound tokens, `docs/adr/0002-visualizations-as-extensions.md` section 15) becomes the default for extensions that are not first-party signed. This page describes what is built today.
 
 Web parts of extensions run in the shell's own JavaScript realm, inside a Shadow DOM host. That is a deliberate trade for speed and a simple SDK; it is **not** a security boundary against code that is actively hostile. Trust comes from the install flow (signatures, approval of permissions, revocation), not from the browser sandbox. This page lists what the shell enforces, what it cannot, and the tests that pin both down (`tests/e2e/isolation.test.mjs`, which loads a deliberately hostile extension, `tests/e2e/fixtures/evil-ext`).
