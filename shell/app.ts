@@ -12,7 +12,7 @@ import { bindThemeSource } from "../packages/ui/src/themesource";
 import { createThemeManager } from "./theme/manager";
 import { createDiagnostics } from "./diagnostics";
 import { initCommands } from "./automation/instance";
-import { watchErrors, recentErrors } from "./pagelog";
+import { watchErrors, recentErrors, setErrorHook } from "./pagelog";
 import type { installAutomation as InstallAutomation } from "./automation/install";
 import type { Disposable, ExtensionModule, MountProps, ThemeApi } from "@nebula/sdk";
 
@@ -24,7 +24,7 @@ interface Boot {
   user: { id: string; roles: string[]; scopes?: string[] }; tenant: { id: string };
   importMap: { imports: Record<string, string> }; extensions: BootExt[];
   /** Look and automation policy of this tenant (config keys ui.theme and ui.automation.enabled). Absent on older servers. */
-  ui?: { theme?: string; automation?: { enabled?: boolean; autoConfirm?: boolean }; devtools?: { enabled?: boolean } };
+  ui?: { theme?: string; automation?: { enabled?: boolean; autoConfirm?: boolean }; devtools?: { enabled?: boolean }; journey?: { mode?: "off" | "local" | "server" } };
 }
 const G = (window as unknown as { __NEBULA__: { base: string; boot: Boot; headers(): Record<string, string>; kit?: { version: string } } }).__NEBULA__;
 const base = G.base, boot = G.boot, kitVersion = G.kit?.version ?? "";
@@ -42,15 +42,20 @@ snapshotTokens();
 { const set = themes.set.bind(themes); themes.set = async (n) => { const r = await set(n); snapshotTokens(); return r; }; }
 bindThemeSource((C) => themes.sheetForShellRoot(C)); // shell-owned roots get their own theme clones (R32-01); extensions get theirs through a hook
 // Diagnostics (docs/DEVTOOLS.md): only for administrators, only with config ui.devtools.enabled.
-const diag = createDiagnostics({ base, enabled: () => boot.ui?.devtools?.enabled === true && (boot.user.scopes ?? []).includes("admin") });
+// Journey telemetry (X33.2, docs/TRACE.md): the module below is a lazy chunk that is only loaded when the operator turned it on (boot.ui.journey.mode).
+// The few hooks here do nothing while `journey` is unset.
+let journey: import("./journey/index").ShellJourney | undefined;
+let lastAutomation = -1e9;
+const diag = createDiagnostics({ base, parent: () => journey?.parent() ?? null, enabled: () => boot.ui?.devtools?.enabled === true && (boot.user.scopes ?? []).includes("admin") });
 const automationOn = () => boot.ui?.automation?.enabled === true;
-const commands = initCommands({ scopes: boot.user.scopes, automation: automationOn, ratePerMinute: 300, autoConfirm: () => boot.ui?.automation?.autoConfirm === true,
+const commands = initCommands({ scopes: boot.user.scopes,
+  onRun: (e) => { if (e.source === "automation") lastAutomation = Date.now(); journey?.command(e); }, automation: automationOn, ratePerMinute: 300, autoConfirm: () => boot.ui?.automation?.autoConfirm === true,
   // destructive scripted commands wait for a person (a lazy chunk, so first paint does not pay for it)
   confirm: (r) => confirmReq(r), onAutomation: () => { if (automationOn()) auto?.flash(); } });
 let auto: ReturnType<typeof InstallAutomation> | undefined;
 // R37-01: an extension's own popover or modal dialog (in a root the shell holds) sits in the top layer above a shell dialog; an Allow click is not taken while one is open.
 const overlayAbove = () => native.queryAll("[data-extension]:not([data-nebula-dialog])").some((h) => { const r = closedRoots.get(h); return !!r && !!native.rootProbe(r, ":popover-open, dialog:modal"); });
-const confirmReq = (r: import("./automation/commands").ConfirmRequest) => import("./automation/confirm").then((m) => (confirmDialog ??= m.createConfirm({ base, attachShadow, above: overlayAbove }))(r));
+const confirmReq = (r: import("./automation/commands").ConfirmRequest) => import("./automation/confirm").then((m) => (confirmDialog ??= m.createConfirm({ base, attachShadow, above: overlayAbove }))(r)).then((ok) => { journey?.dialog("confirm:" + r.id, ok ? "confirmed" : "cancelled"); return ok; });
 let confirmDialog: ((r: import("./automation/commands").ConfirmRequest) => Promise<boolean>) | undefined;
 // Closed shadow roots the shell created (route hosts, dialogs). Only the shell holds them: page capture and focus return use them, extensions never get one.
 const closedRoots = new WeakMap<Element, ShadowRoot>();
@@ -189,6 +194,12 @@ automationBadge.hidden = true;
 automationBadge.dataset.testid = "automation-indicator";
 automationBadge.setAttribute("role", "status");
 automationBadge.textContent = "Automation active";
+// shown only while journey telemetry sends steps to the server (X33.2d): a person can see that it is on and pause it
+const journeyBadge = el("button", "nb-badge nb-badge-warning nb-journey") as HTMLButtonElement;
+journeyBadge.type = "button";
+journeyBadge.dataset.testid = "journey-indicator";
+journeyBadge.setAttribute("aria-label", "Activity recording");
+journeyBadge.hidden = true;
 // desktop: collapse the navigation to an icon rail and back (Ctrl/Cmd+B); the narrow-screen drawer button above stays separate
 const navCollapse = iconButton("panel-left", "Collapse navigation", "nb-iconbtn nb-navcollapse", "nav-collapse");
 navCollapse.dataset.nebulaCommand = "layout.nav.toggle";
@@ -198,7 +209,7 @@ navCollapse.setAttribute("aria-expanded", "true");
 // extension is active and has registered the command; the click runs the command itself, so it counts as the user gesture.
 const topbarSlot = el("div", "nb-topbar-ext");
 topbarSlot.style.display = "contents";
-topbar.append(navToggle, navCollapse, crumbs, grow, automationBadge, palette, topbarSlot, agentBtn, themeWrap);
+topbar.append(navToggle, navCollapse, crumbs, grow, journeyBadge, automationBadge, palette, topbarSlot, agentBtn, themeWrap);
 
 const appMain = el("div", "nb-app-main");
 appMain.append(topbar, main);
@@ -453,6 +464,9 @@ let bust = ""; // set by a dev hot swap so rebuilt styles are re-fetched; always
 type Mounted = { path: string; key: string; host: HTMLElement; root: ShadowRoot; ac: AbortController; d?: Disposable };
 let mounted = null as Mounted | null;
 let routeSeq = 0;
+let routedOnce = false;
+let extsLoaded = false; // before this, an unknown route only means the extension that owns it is not active yet: not a step
+let routeTemplate = "/"; // the template of the page shown, for steps an extension starts without naming a route
 let views: Awaited<ReturnType<typeof installViews>> | undefined;
 const isCurrent = (r: unknown) => mounted === r;
 /** Data pages ask for a collapsed navigation in their manifest (nav[].navMode "rail"); the shell only reads that data, never an id. */
@@ -505,14 +519,22 @@ async function route() {
   const rec = { path, key, host, root: root2, ac } as Mounted;
   mounted = rec;
   const props: MountProps = { root: root2, route: { path, params: hit?.params ?? {}, query: new URLSearchParams(location.search) }, theme, signal: ac.signal };
+  // Journey step (X33.2d): the route template, never the concrete path. Parameter values are handed over only to be filtered against the fields the
+  // owner registered; the fragment is never read.
+  const jstep = !hit && !extsLoaded ? undefined : journey?.route({ template: hit ? def.path : "/not-found", ext: ext && hit ? { id: ext.id, version: ext.version } : undefined,
+    params: Object.fromEntries([...[...props.route.query].slice(0, 16), ...Object.entries(hit?.params ?? {})]), queryKeys: [...props.route.query.keys()].slice(0, 16), first: !routedOnce });
+  if (jstep) routedOnce = true;
+  routeTemplate = hit ? def.path : "/not-found";
   try {
     const d = await def.mount(props);
+    if (jstep) { if (isCurrent(rec)) { jstep.observe({ kind: "route", target: hit ? def.path : "/not-found", value: hit ? def.path : "/not-found" }); jstep.end(); } else jstep.end("cancelled"); }
     // Dispose only when this mount was replaced. A newer route() call that resolved to the same key returns early and leaves
     // this mount as the current one (an extension that registers a nav item right after its route triggers exactly that).
     if (!isCurrent(rec)) { try { d?.dispose(); } catch { /* ignore */ } }
     else if (d) rec.d = d;
   } catch (e) {
     console.error("[nebula] extension route failed", def.extensionId, e);
+    jstep?.end("error", "ext.route_failed");
     const err = el("div", "nb-alert nb-alert-danger");
     err.setAttribute("role", "alert");
     err.style.cssText = "display:flex;gap:10px;align-items:flex-start;border:1px solid var(--nb-danger-border);background:var(--nb-danger-bg);color:var(--nb-fg);border-radius:10px;padding:10px 14px";
@@ -555,6 +577,7 @@ const pageServices = (() => {
       if (lastInput <= g.person) throw new Error("ctx.ui.openDialog: the person closed the dialog; opening another needs a new click or key press (a close handler or timer cannot re-open it)"); // the person's own close is not counted toward the back-off, but its own keypress or click cannot be reused to re-open
       if (t - g.opened < 1000) throw new Error("ctx.ui.openDialog: too many dialogs (at most one a second)");
       g.opened = t;
+      journey?.dialog("dialog:" + extId);
       // R38-02: only a close the person did not make (the extension, a timer) counts toward the back-off; the person's own close button, scrim click or Escape never locks a dialog.
       const onClosed = (byPerson: boolean) => { if (byPerson) { g.person = native.now(); return; } g.closed = native.now(); g.closes++; };
       let real: { close(): void } | undefined, closed = false;
@@ -627,7 +650,7 @@ async function loadExtension(e: BootExt, suffix = "") {
     const importMs = Math.round(performance.now() - t0);
     const hc = createHostContext({
       fetchImpl: diag.fetch(e.id),
-      extension: { id: e.id, version: e.version }, grantedPermissions: e.grantedPermissions,
+      extension: { id: e.id, version: e.version }, grantedPermissions: e.grantedPermissions, // journey:emit arrives here already (the server treats it as implicit, X33.2)
       tenant: boot.tenant, user: boot.user, basePath: base, headers: G.headers,
       registry, bus, navigate, notify, declared: e.manifest?.contributes?.agent, openDialog: pageServices.openDialog, page: pageServices.page,
       declaredViz: declaredViz(e.manifest),
@@ -645,6 +668,7 @@ async function loadExtension(e: BootExt, suffix = "") {
   } catch (err) {
     diag.extension({ id: e.id, version: e.version, importMs: Math.round(performance.now() - t0), activateMs: 0, at: Date.now(), error: String((err as Error)?.message ?? err).slice(0, 300) });
     console.error("[nebula] extension failed to load", e.id, err);
+    journey?.service.log("ext.load_failed", "error");
     notify({ level: "error", title: `Extension ${e.id} failed to load`, body: String((err as Error).message ?? err) });
     throw err;
   }
@@ -697,10 +721,19 @@ bus.on("core.datasource.selected", (v) => { const x = typeof v === "string" ? v 
 views = await installViews({ fetchImpl: diag.fetch("shell"), registry, nav, base, headers: G.headers, user: boot.user, tenant: boot.tenant.id, navigate, notify,
   selectDatasource: (id) => bus.emit("core.datasource.selected", id), selectedDatasource: () => selectedDatasource, navItems: () => allNav().map((n) => ({ title: n.title, route: n.route, icon: iconOf(n), section: sectionOf(n) })),
   settingsEntries: () => allNav().filter((n) => n.ext !== SHELL_EXT && n.section?.toLowerCase() === "settings").map((n) => ({ title: n.title, route: n.route, ext: n.ext })) });
+if ((boot.ui?.journey?.mode ?? "off") !== "off") {
+  const jm = await import("./journey/index");
+  journey = await jm.installJourney({ base, mode: boot.ui!.journey!.mode!, headers: G.headers, badge: journeyBadge, currentRoute: () => routeTemplate, appVersion: kitVersion ? "shell-" + kitVersion : "shell",
+    actor: () => (Date.now() - lastAutomation < 5000 ? "automation" : "user"), theme: () => document.documentElement.dataset.theme ?? "", locale: navigator.language || "" });
+  registry.journey = journey.service;
+  setErrorHook((c) => journey?.error(c));
+  diag.setJourneys(() => journey!.service.local());
+}
 await loadExtensionPoints();
 await loadHelp();
 await loadVizLoader();
 await loadExtensions();
+extsLoaded = true;
 renderNav();
 await route();
 // ---- commands and page context (docs/AUTOMATION.md): everything above that a person can click is registered here ----

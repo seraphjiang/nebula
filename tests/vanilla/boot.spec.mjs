@@ -102,7 +102,9 @@ test.describe("vanilla core", () => {
 // X28 G2 (merged visualization lanes: the host.ts ctx.viz gate, the loader call in app.ts; the registry itself is a lazy chunk): measured 145.3 KB; budget 147 KB.
 // X30.1 (help hook in the shell: loadHelp, the help icon, the registry chunk is not fetched without a help viewer) on top of main: on top of main (145.3 KB): measured about 145.5 KB; the budget stays 147 KB.
 // X25.34..40: toast hold cap, Select groups, scan sentence: measured 147,014 B; budget 147.5 KB.
-const BUDGET_WIRE_BYTES = 147_500;
+// X33.2 (journey telemetry): the shell hooks add about 1 KB; the harness runs in test mode, where telemetry.journey.mode defaults to local, so the lazy recorder chunk (about 3 KB) is
+// fetched too. With the mode off (production default) only the hooks are paid. Measured 151,465 B; budget 152 KB.
+const BUDGET_WIRE_BYTES = 152_000;
 
 test.describe("vanilla accessibility, light and dark", () => {
   const screens = [["home", "/"], ["my extensions", "/me/extensions"], ["installed", "/admin/extensions"], ["not found", "/no/such/page"]];

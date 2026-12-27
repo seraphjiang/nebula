@@ -34,6 +34,8 @@ export interface Policy {
   scopes?: readonly string[];
   /** Whether scripted calls are allowed at all (config ui.automation.enabled for this tenant). */
   automation(): boolean;
+  /** Called after every run, scripted or by a click (journey telemetry, X33.2): the id, who started it, whether it is destructive and how it ended. Never the input. */
+  onRun?(e: { id: string; source: Source; destructive: boolean; ok: boolean; error?: string; ms: number }): void;
   /** Called after every scripted run, for the visible indicator and audit hooks. */
   onAutomation?(e: { id: string; ok: boolean; error?: string }): void;
   /** Asks a person to approve a destructive scripted command. Must be a shell-owned dialog that only a trusted user click can answer. */
@@ -60,12 +62,17 @@ export function createCommands(policy: Policy) {
   // What ran, newest last (ids and outcomes only, never inputs): lets a script or a test confirm that a click and a call share the dispatcher.
   const log: { id: string; source: Source; ok: boolean; error?: string; at: number }[] = [];
   async function dispatch(id: string, input: unknown, o: { source: Source; confirm?: boolean }): Promise<unknown> {
+    const t0 = now();
+    const report = (ok: boolean, error?: string) => { try { policy.onRun?.({ id, source: o.source, destructive: !!reg.get(id)?.destructive, ok, error, ms: now() - t0 }); } catch { /* telemetry never changes the outcome */ } };
     try {
       const r = await exec(id, input, o);
       log.push({ id, source: o.source, ok: true, at: now() });
+      report(true);
       return r;
     } catch (e) {
-      log.push({ id, source: o.source, ok: false, error: e instanceof CommandError ? e.code : "failed", at: now() });
+      const code = e instanceof CommandError ? e.code : "failed";
+      log.push({ id, source: o.source, ok: false, error: code, at: now() });
+      report(false, code);
       throw e;
     } finally { if (log.length > 100) log.splice(0, log.length - 100); }
   }
