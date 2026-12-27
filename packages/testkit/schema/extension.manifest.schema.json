@@ -81,7 +81,7 @@
               "description": { "type": "string", "maxLength": 400 },
               "icon": { "type": "string", "maxLength": 64, "description": "A kit icon name." },
               "category": { "enum": ["basic", "time", "geo", "text", "builder", "experimental"] },
-              "aliases": { "type": "array", "maxItems": 32, "uniqueItems": true, "items": { "type": "string", "maxLength": 100 }, "description": "Ids importers and legacy panels map from (osd:pie, grafana:piechart). Advisory: never override an exact id." },
+              "aliases": { "type": "array", "maxItems": 32, "uniqueItems": true, "items": { "type": "string", "maxLength": 100, "pattern": "^[a-z0-9][a-z0-9:._-]*$" }, "description": "Ids importers and legacy panels map from (osd:pie, grafana:piechart). Never equal to a type id or to another pack's alias (refused at install); never override an exact id." },
               "engines": { "type": "object", "additionalProperties": false, "properties": { "viz": { "type": "string", "maxLength": 128, "description": "semver range of the visualization contract major the type was built for." } } },
               "accepts": { "type": "array", "maxItems": 8, "items": { "type": "object", "required": ["shape"], "additionalProperties": false, "properties": {
                 "shape": { "enum": ["table", "timeseries", "trace"] },
@@ -139,7 +139,7 @@
     },
     "permissions": {
       "type": "array",
-      "items": { "type": "string", "pattern": "^(datasource:(\\*|[a-z0-9-]+)|http:[^\\s]+|kv|kv:read:[a-z0-9]+(\\.[a-z0-9-]+)+|events:[A-Za-z0-9._-]+|secret:[A-Za-z0-9_-]+|agent:invoke|agent:contribute|page:capture|page:context|mcp:[a-z0-9-]+)$" }
+      "items": { "type": "string", "pattern": "^(datasource:(\\*|[a-z0-9-]+)|http:[^\\s]+|kv|kv:read:[a-z0-9]+(\\.[a-z0-9-]+)+|events:[A-Za-z0-9._-]+|secret:[A-Za-z0-9_-]+|agent:invoke|agent:contribute|page:capture|page:context|viz:render|mcp:[a-z0-9-]+)$" }
     },
     "dependencies": {
       "type": "array",

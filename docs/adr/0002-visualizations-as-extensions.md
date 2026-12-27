@@ -205,12 +205,75 @@ Steps: (1) land the interface and `VizHost` with a compatibility shim where `Fra
 
 ## 10. Security
 
-- A type is extension code in a closed shadow root with the same isolation as any extension (`docs/ISOLATION.md`): frozen built-ins, CSP, no `eval`. Deliberately not a hostile-code boundary; the install approval is the control.
-- **Permissions.** A visualization pack needs no data permissions: it receives frames from the host and never gets `ctx.data`, `ctx.api` or `ctx.storage` for datasources. Its manifest permission set is expected to be empty; a pack that asks for `datasource:*` is flagged in the approval dialog as unusual and `nebula ext test` fails it.
-- **No data egress.** CSP `connect-src 'self'` already blocks calls to other origins; the viz host additionally hands types a `ctx` facade with only `viz`, `log` and `ui.toast`. Types that load external resources (map tiles, fonts, Vega URLs) need a manifest `net:fetch:<host>` allowlist that the admin reviews at approval (the geo pack declares its tile hosts; the default tile source is a self-hosted or bundled basemap). Frames are never passed to a pack that holds a network permission unless the admin approves "this pack may send data over the network" explicitly (default: no); such a pack gets frames only after that approval. Vega specs with `url` data sources are rejected by the Vega pack unless the host is on its allowlist. Export is local Blob only.
-- **Size and CPU.** Per type budgets (declared `size` gz in manifest, enforced by `nebula ext build`; basic pack types ≤ 25 KB gz each, map and Vega packs larger and lazy), frames capped (`maxRows` as now), a mount/update watchdog (host marks the panel `error` after 5 s without return of `mount`; heavy work belongs in a worker the host provides: `ctx.viz.worker(fn)`).
+**Honest statement of the boundary (R41-02).** A visualization pack runs in the shell realm, like every extension (`docs/ISOLATION.md` limits 1, 4 and 5). The `ctx.viz` facade and the frames-only props remove convenience, not capability: pack code has `document`, same-origin `fetch` and navigation, and it receives every frame rendered with its types. The facade is advisory. The controls today are the install approval, the `viz:render` permission and the id rules below; the stronger boundary is the iframe sandbox of X28.10 (below), required before packs from outside the repository are offered without a warning.
+
+- A type is extension code in a closed shadow root with the same isolation as any extension. Deliberately not a hostile-code boundary until X28.10 ships.
+- **Permission `viz:render`.** A manifest that contributes visualizations MUST request `viz:render` (the manifest validator refuses it otherwise; `schema/extension.manifest.schema.json` lists it). The approval dialog and the Store show it as "Can see the data shown in panels of its types". It is granted like any permission: first-party extensions shipped with the server are installed default-on with the permissions they request (`core/provision`, `coreExtension`), signed packs are approved by an admin, unsigned and third-party packs get nothing until an admin grants it (default deny). The server lists a pack without the grant as `blocked`, the SDK refuses `ctx.viz.register` without it, and an admin cannot switch such a type on. Beyond `viz:render` a pack needs no data permission: it never gets `ctx.data` for datasources; a pack that asks for `datasource:*` is flagged in the approval dialog as unusual and `nebula ext test` fails it.
+- **No implementation leaks (R41-01).** `ctx.viz` has no `impl` accessor. Only the shell's `VizHost` reads implementations, through `VizRegistry.hostImpl(id)` on the registry instance the shell owns (extensions are handed `api()` facades, never the registry). `register` is allowed only for an id the extension declares AND the resolved list gives to this extension in state `enabled`; a second live registration of the same id from the same extension is refused. The registry keeps a frozen wrapper (`mount`, `suggest`, `score`, `migrate` captured once), so mutating the original object later changes nothing.
+- **Ids and aliases (R41-03, R41-04).** Ids and aliases share one namespace per tenant. One hook (`viz.Service.CheckInstall`) runs on every path that puts a manifest in front of a tenant: local install, upload review, registry install, stage update, approve update, rollback. A clash is a refusal with `viz_id_clash` (also for an update; there is no "blocked" state for new clashes), and the install and upload dialogs show the error text. Refused: a type id that equals another extension's type id or alias, an alias that equals another type's id or another extension's alias, an alias that equals an id in the same pack. For content installed before the hook existed the owner of a clashing id is the first by (verified, first-party or signed, then earlier installed, then id), never the alphabetical one alone; the others are listed `blocked` with the reason, and clashing aliases are dropped from the list. The SDK resolves an exact id first; an alias resolves only when one usable type claims it, two claimants resolve as `blocked`.
+- **Schemas are data.** `optionsSchema` and point schemas compile with every loader denied (`manifest.CompilePointSchema`): `$ref` to `file:`, `http(s):` or any other resource fails with a generic message that never quotes content; only `#` fragments inside the document resolve. `validateVisualizations` also checks id format (dotted lower case, at most 100), title (1 to 80), description (400), alias count (32) and syntax, `accepts` count, capabilities and interactions enums, and that `preview` and `web.entry` are plain relative paths (no `..`, scheme, backslash or leading slash).
+- **No data egress.** CSP `connect-src 'self'` blocks calls to other origins but not navigation or form posts; X28.10 closes that. Types that load external resources (map tiles, fonts, Vega URLs) need a manifest `net:fetch:<host>` allowlist that the admin reviews at approval (the geo pack declares its tile hosts; the default tile source is a self-hosted or bundled basemap). Frames are never passed to a pack that holds a network permission unless the admin approves "this pack may send data over the network" explicitly (default: no). Vega specs with `url` data sources are rejected by the Vega pack unless the host is on its allowlist. Export is local Blob only.
+- **Size and CPU.** Per type budgets (declared `size` gz in manifest, enforced by `nebula ext build`; basic pack types at most 25 KB gz each, map and Vega packs larger and lazy), frames capped (`maxRows` as now), a mount/update watchdog (host marks the panel `error` after 5 s without return of `mount`; heavy work belongs in a worker the host provides: `ctx.viz.worker(fn)`).
 - **Untrusted input.** Options and saved dashboards are data: HTML in titles or markdown is sanitized by the kit's one sanitizer (the Markdown type uses it, no raw HTML, links `rel=noopener`, no `javascript:`), CSV export escapes formula starters, tag cloud/labels are text nodes.
-- **Audit.** Install, enable, disable, remove and first undeclared event are audited; the registry never lets one extension register another's id.
+- **Audit.** Install, enable, disable, remove, denied registrations and the first undeclared event are audited. A failed audit write is logged as a warning, never dropped silently. The enable/disable read-modify-write is serialised by an in-process mutex only: two server nodes on one database can lose a concurrent change (last writer wins); both changes are audited, and a compare-and-swap on the config key is the follow-up if multi-node writes become common.
+
+### 10.1 X28.10: sandboxed iframe for third-party packs (the stronger boundary)
+
+Status: planned, not built. In-realm mounting stays only for first-party signed packs (granted `viz:render` by the provisioning mechanism). Every other pack renders in an iframe, so its code cannot reach the shell DOM, storage, same-origin API or navigation, and the only channel out is a message to the host that the host validates.
+
+**Frame.** The host creates one iframe per panel (or one per pack with a message channel per panel) from a Blob or `srcdoc` document it builds, which loads the pack's bundle from `/ext/<id>/<version>/<bundle>` as a module script:
+
+```html
+<iframe sandbox="allow-scripts" referrerpolicy="no-referrer" credentialless
+        allow="" loading="lazy" title="Visualization: <type title>"></iframe>
+```
+
+- `sandbox="allow-scripts"` only: no `allow-same-origin` (the frame gets an opaque origin, so no cookies, `localStorage`, shell DOM or same-origin `fetch`), no `allow-top-navigation*`, no `allow-popups`, no `allow-forms`, no `allow-modals`, no `allow-downloads`, no `allow-pointer-lock`. An empty `allow` attribute turns off every powerful feature (camera, geolocation, clipboard, fullscreen, payment).
+- **CSP of the frame document** (set in the `srcdoc` `<meta http-equiv>` and, when served from a URL, as a header; both must match):
+
+```
+default-src 'none';
+script-src 'self' blob:;
+style-src 'unsafe-inline';
+img-src data: blob:;
+font-src data:;
+connect-src 'none';
+frame-src 'none';
+worker-src blob:;
+form-action 'none';
+base-uri 'none';
+navigate-to 'none'
+```
+
+  `script-src 'self'` resolves against the frame's bundle URL (the host serves the bundle with `Access-Control-Allow-Origin: *` and immutable caching, since an opaque origin needs CORS to load a module). `connect-src 'none'` blocks fetch, XHR, WebSocket and EventSource; `form-action 'none'` and `navigate-to 'none'` (where supported; the sandbox flags cover the rest) block navigation and form posts as egress. Packs that declare a tile host get `img-src` extended with exactly the hosts the admin approved in `net:fetch:<host>`, nothing else.
+
+**postMessage contract** (one `MessageChannel` per panel; the host transfers `port2` to the frame in the first message `{ nebula: "viz/1", type: "port" }` with `targetOrigin "*"` because the frame origin is opaque, and ignores any message that did not arrive on its own port). All messages are structured-cloneable JSON, version-tagged `v: 1`, and the host drops any message it does not know, any with extra keys at the top level, and any larger than 1 MiB (frames are sent in row chunks of at most 4096 rows per message, never as one blob over 8 MiB per panel).
+
+Host to frame:
+
+| `type` | payload |
+|---|---|
+| `init` | `{ id, options, size, theme, locale, mode, input: { timeRange, stats, variables }, apiVersion }` (frames follow as `frames`) |
+| `frames` | `{ seq, frame, schema?, rows, last }` row chunks, `seq` increments per data revision |
+| `update` | `{ props: Partial<{ options, size, theme, locale, mode, state }> }` |
+| `resize` | `{ width, height }` |
+| `highlight` | `{ selection \| null }` |
+| `export` | `{ reqId, kind }` for `png`, `svg`, `json` |
+| `focus` | `{}` |
+| `destroy` | `{}` (the host also removes the iframe) |
+
+Frame to host:
+
+| `type` | payload and host validation |
+|---|---|
+| `ready` | `{ apiVersion }`, once; the host answers with `init` |
+| `event` | `{ event: VizEvent }`; allowed only if the type's manifest `interactions` or `capabilities` declare it; fields are checked against the schema of `VizEvent` and field names against the frame columns; at most 60 per second per panel |
+| `report` | `{ state, message? }`; `message` is capped at 300 characters and rendered as text |
+| `export` | `{ reqId, ok, mime, data: ArrayBuffer }`; `mime` must match the kind, size at most 16 MiB, the host builds the Blob and the download link itself |
+| `error` | `{ message, stack? }`; shown in the panel error state, logged, never evaluated |
+| `size` | `{ height }` optional content height hint, clamped to the panel |
+
+The host never forwards a frame message to another panel, never exposes `ctx`, and tears the iframe down on a missing `ready` within 5 s, a protocol violation, or 3 `error` messages in a minute (the panel shows the fallback table with "Show data as table"). Frames cross the boundary as data only, so a sandboxed pack still sees the rows of its own panels (the approval text for `viz:render` says so); what it can no longer do is read other panels, other extensions or the shell, or send the rows anywhere (`connect-src 'none'`, no navigation). Conformance suite additions: the same suite runs a pack in the frame and asserts that `fetch`, `window.open`, `top.location` and `document.cookie` all fail.
 
 ## 11. Parity target and waves
 

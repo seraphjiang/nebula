@@ -13,6 +13,7 @@ import (
 	"nebula.dev/nebula/core/server/extdeps"
 	"nebula.dev/nebula/core/server/extensions"
 	"nebula.dev/nebula/core/server/extkv"
+	"nebula.dev/nebula/core/server/extstore"
 	"nebula.dev/nebula/core/server/flags"
 	"nebula.dev/nebula/core/server/httpapi"
 	"nebula.dev/nebula/core/server/manifest"
@@ -30,6 +31,8 @@ type Services struct {
 	Secrets datasource.Secrets
 	// KV is extension storage (set by wire_extkv.go); the migration module saves imported dashboards through it.
 	KV *extkv.Service
+	// ExtStore is the extension store (set by wire_extstore.go); the visualization module registers its id clash check on it.
+	ExtStore *extstore.Service
 }
 
 type ServeEnv struct {

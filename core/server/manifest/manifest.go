@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -230,22 +232,129 @@ func (m *Manifest) validateGraphFields() error {
 	return m.validateVisualizations()
 }
 
-// validateVisualizations checks what the JSON Schema cannot: unique ids, semver syntax, schema sizes and that
-// optionsSchema compiles. Id clashes between extensions are checked at install (core/server/viz).
+// Visualization limits enforced by validateVisualizations (the JSON Schema repeats them; the Go check is the one that
+// cannot be skipped by a caller that parses without the schema).
+const (
+	MaxVizIDLen    = 100
+	MaxVizTitleLen = 80
+	MaxVizDescLen  = 400
+	MaxVizAliases  = 32
+	MaxVizAccepts  = 8
+	// VizRenderPermission is what a pack that contributes visualization types must request: its code receives the
+	// frames of every panel that renders with one of its types (ADR 0002 section 10, R41-02).
+	VizRenderPermission = "viz:render"
+)
+
+var (
+	vizIDRe    = regexp.MustCompile(`^[a-z0-9]+(\.[a-z0-9-]+)+$`)
+	vizAliasRe = regexp.MustCompile(`^[a-z0-9][a-z0-9:._-]*$`)
+	vizCaps    = map[string]bool{"export-png": true, "export-svg": true, "export-csv": true, "brush": true, "click": true, "legend": true, "thresholds": true}
+	vizInter   = map[string]bool{"filter": true, "timeRange": true, "hover": true, "select": true, "action": true, "options": true}
+	vizCats    = map[string]bool{"": true, "basic": true, "time": true, "geo": true, "text": true, "builder": true, "experimental": true}
+)
+
+// SafeRelPath reports why p is not a plain relative path inside the extension (empty means fine): no scheme, no
+// leading slash or backslash, no dot-dot segment, no NUL.
+func SafeRelPath(p string) string {
+	switch {
+	case p == "":
+		return "is empty"
+	case strings.ContainsAny(p, "\\\x00"):
+		return "contains a backslash or NUL"
+	case strings.HasPrefix(p, "/"):
+		return "must be relative"
+	case strings.Contains(p, ":"):
+		return "must not contain a scheme or colon"
+	}
+	for _, seg := range strings.Split(p, "/") {
+		if seg == ".." {
+			return "must not contain .."
+		}
+	}
+	return ""
+}
+
+// validateVisualizations checks what the JSON Schema cannot or must not be the only line of defence for: id format,
+// uniqueness, semver syntax, lengths, alias rules, enums, path safety, schema sizes, that optionsSchema compiles
+// (with file and network loaders denied) and that a pack requests viz:render. Clashes between extensions (ids, aliases)
+// are checked at every install, update and rollback (core/server/viz CheckInstall).
 func (m *Manifest) validateVisualizations() error {
+	if len(m.Contributes.Visualizations) == 0 {
+		return nil
+	}
+	if !slices.Contains(m.Permissions, VizRenderPermission) {
+		return fmt.Errorf("contributes.visualizations needs the %q permission (the pack's code receives the data shown in panels of its types)", VizRenderPermission)
+	}
+	if m.Web != nil && m.Web.Entry != "" {
+		if why := SafeRelPath(m.Web.Entry); why != "" {
+			return fmt.Errorf("web.entry %s", why)
+		}
+	}
+	ids := map[string]bool{}
+	for _, v := range m.Contributes.Visualizations {
+		ids[v.ID] = true
+	}
 	seen := map[string]bool{}
+	aliasSeen := map[string]string{}
 	for i, v := range m.Contributes.Visualizations {
 		at := fmt.Sprintf("contributes.visualizations[%d]", i)
+		if len(v.ID) > MaxVizIDLen || !vizIDRe.MatchString(v.ID) {
+			return fmt.Errorf("%s.id %q must be dotted lower case (a.b.c) and at most %d characters", at, v.ID, MaxVizIDLen)
+		}
 		if seen[v.ID] {
 			return fmt.Errorf("%s: id %s is declared twice", at, v.ID)
 		}
 		seen[v.ID] = true
+		if n := len([]rune(v.Title)); n == 0 || n > MaxVizTitleLen {
+			return fmt.Errorf("%s.title must be 1 to %d characters", at, MaxVizTitleLen)
+		}
+		if len([]rune(v.Description)) > MaxVizDescLen {
+			return fmt.Errorf("%s.description is longer than %d characters", at, MaxVizDescLen)
+		}
+		if !vizCats[v.Category] {
+			return fmt.Errorf("%s.category %q is not a known category", at, v.Category)
+		}
 		if _, err := semver.Parse(v.Version); err != nil {
 			return fmt.Errorf("%s.version: %w", at, err)
 		}
 		if v.Engines != nil {
 			if err := semver.ValidRange(v.Engines.Viz); err != nil {
 				return fmt.Errorf("%s.engines.viz: %w", at, err)
+			}
+		}
+		if len(v.Aliases) > MaxVizAliases {
+			return fmt.Errorf("%s.aliases has %d entries, the limit is %d", at, len(v.Aliases), MaxVizAliases)
+		}
+		for _, al := range v.Aliases {
+			switch {
+			case len(al) > MaxVizIDLen || !vizAliasRe.MatchString(al):
+				return fmt.Errorf("%s.aliases: %q is not a valid alias (lower case letters, digits and : . _ -, at most %d characters)", at, al, MaxVizIDLen)
+			case ids[al]:
+				return fmt.Errorf("%s.aliases: %q is the id of a type in this extension; an alias never equals a type id", at, al)
+			case aliasSeen[al] != "":
+				return fmt.Errorf("%s.aliases: %q is already an alias of %s", at, al, aliasSeen[al])
+			}
+			aliasSeen[al] = v.ID
+		}
+		if len(v.Accepts) > MaxVizAccepts {
+			return fmt.Errorf("%s.accepts has %d entries, the limit is %d", at, len(v.Accepts), MaxVizAccepts)
+		}
+		for _, c := range v.Capabilities {
+			if !vizCaps[c] {
+				return fmt.Errorf("%s.capabilities: %q is not a known capability", at, c)
+			}
+		}
+		for _, c := range v.Interactions {
+			if !vizInter[c] {
+				return fmt.Errorf("%s.interactions: %q is not a known interaction", at, c)
+			}
+		}
+		if v.Preview != "" {
+			if len(v.Preview) > 200 {
+				return fmt.Errorf("%s.preview is longer than 200 characters", at)
+			}
+			if why := SafeRelPath(v.Preview); why != "" {
+				return fmt.Errorf("%s.preview %s", at, why)
 			}
 		}
 		for name, raw := range map[string]json.RawMessage{"optionsSchema": v.OptionsSchema, "editorSchema": v.EditorSchema} {
@@ -262,13 +371,25 @@ func (m *Manifest) validateVisualizations() error {
 	return nil
 }
 
-// CompilePointSchema compiles the JSON Schema of an extension point.
+// denyLoader refuses every resource the compiler would fetch: only schemas added with AddResource (nebula://...)
+// resolve. A $ref to file:///, http(s):// or another nebula:// document fails with a generic message that never
+// quotes what it tried to read (R41-05).
+type denyLoader struct{}
+
+func (denyLoader) Load(url string) (any, error) {
+	scheme, _, _ := strings.Cut(url, ":")
+	return nil, fmt.Errorf("external schema reference (%s:) is not allowed; use a local #/$defs reference", scheme)
+}
+
+// CompilePointSchema compiles the JSON Schema of an extension point or a visualization type with every external
+// loader denied.
 func CompilePointSchema(raw json.RawMessage) (*jsonschema.Schema, error) {
 	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
 	if err != nil {
 		return nil, err
 	}
 	c := jsonschema.NewCompiler()
+	c.UseLoader(denyLoader{})
 	if err := c.AddResource("nebula://point.json", doc); err != nil {
 		return nil, err
 	}
