@@ -128,6 +128,8 @@ for (const id of ["planExtensionChange", "getExtensionDependencies", "listExtens
 check("planExtensionChange needs the admin scope", ops.find((x) => x.op.operationId === "planExtensionChange").op["x-nebula-scope"] === "admin");
 check("install requests accept withDependencies", ["InstallRequest", "RegistryInstallRequest"].every((n) => api.components.schemas[n].properties.withDependencies?.type === "boolean"));
 check("policy patch accepts cascade, confirm and withDependencies", ["cascade", "confirm", "withDependencies"].every((k) => api.components.schemas.ExtensionPolicyPatch.properties[k]));
+{ const v = ops.find((x) => x.op.operationId === "getVersion");
+  check("getVersion is GET /v1/version with read scope and returns version", v?.m === "get" && v.path === "/v1/version" && v.op["x-nebula-scope"] === "read" && v.op.responses["200"].content["application/json"].schema.required.includes("version")); }
 check("uninstallExtension declares cascade and confirm", ["cascade", "confirm"].every((k) => ops.find((x) => x.op.operationId === "uninstallExtension").op.parameters.some((p) => p.name === k)));
 {
   const goCodes = [...read("core/server/extdeps/resolver.go").matchAll(/^\tCode\w+\s+= "([a-z_]+)"/gm)].map((m) => m[1]);

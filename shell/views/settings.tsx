@@ -172,6 +172,9 @@ export function Settings(p: Props) {
     const n = SECTIONS[(i + d + SECTIONS.length) % SECTIONS.length]!; pick(n.id); refs.current[n.id]?.focus();
   };
   let last = "";
+  // Release version x.y.z, a small muted line; a server without the endpoint (or a failure) just shows nothing.
+  const ver = useAsync(() => p.api.get<{ version?: string }>("/v1/version").catch(() => null), []);
+  const version = ver.data?.version;
   return (
     <div class="nbv" data-view="settings">
       <PageHeader title="Settings" description="Your account, API tokens, appearance, the assistant and the workspace. Install and approve extensions under Extensions." />
@@ -191,6 +194,7 @@ export function Settings(p: Props) {
           {sec.render(p)}
         </section>
       </div>
+      {version && <p class="nbv-muted" data-testid="settings-version">Nebula version {version}</p>}
     </div>
   );
 }

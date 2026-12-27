@@ -155,6 +155,19 @@ func TestHealthIsPublic(t *testing.T) {
 	}
 }
 
+func TestVersionEndpoint(t *testing.T) {
+	e := newEnv(t, "")
+	r := e.do("GET", "/v1/version", "ro-a", nil)
+	e.want(r, 200, "")
+	if r.JSON["version"] != "test" {
+		t.Errorf("version = %v", r.JSON["version"])
+	}
+	if v, _ := r.JSON["apiVersion"].(string); v == "" {
+		t.Errorf("apiVersion missing: %s", r.Raw)
+	}
+	e.want(e.do("GET", "/v1/version", "", nil), 401, "unauthenticated")
+}
+
 func TestErrorShape(t *testing.T) {
 	e := newEnv(t, "")
 	for name, r := range map[string]resp{

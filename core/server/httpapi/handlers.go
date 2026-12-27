@@ -30,6 +30,15 @@ func (s *Server) buildHandlers() map[string]Handler {
 		"getHealth": func(ctx context.Context, r *Request) (any, error) {
 			return map[string]string{"status": "ok", "version": s.cfg.Version}, nil
 		},
+		"getVersion": func(ctx context.Context, r *Request) (any, error) {
+			out := map[string]string{"version": s.cfg.Version}
+			if info, ok := s.spec.Raw["info"].(map[string]any); ok {
+				if v, ok := info["version"].(string); ok && v != "" {
+					out["apiVersion"] = v
+				}
+			}
+			return out, nil
+		},
 		"getBoot": func(ctx context.Context, r *Request) (any, error) { return s.ext.Boot(ctx) },
 		"listExtensions": func(ctx context.Context, r *Request) (any, error) {
 			c, n := pageArgs(r)
