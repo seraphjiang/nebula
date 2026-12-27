@@ -48,3 +48,18 @@ for (const [dir, b] of Object.entries(BUDGET)) {
     assert.ok(css.gzip <= b.css, `${dir} index.css is ${css.gzip} B gzip, budget ${b.css}`);
   });
 }
+
+// X28.3 / X28.4 visualization packs: no separate stylesheet (each type adopts its CSS text into its own shadow root, so the CSS is inside index.js).
+// ADR 0002 section 10 caps a basic type at 25 KB gzip; the packs are far under. Measured: viz-basic 14,232 B gzip for 8 types (about 1.8 KB per
+// type; includes the drawing code moved from packages/ui/src/charts plus stacking, step lines, thresholds, pagination and the pack stylesheet), viz-text 3,946 B
+// (markdown parser and tag cloud), viz-controls 2,922 B. Budgets about 3% above measured.
+const PACK_BUDGET = { "extensions/viz-basic": 14_700, "extensions/viz-text": 4_100, "extensions/viz-controls": 3_050 };
+for (const [dir, js] of Object.entries(PACK_BUDGET)) {
+  test(`${dir} stays within its bundle budget`, async () => {
+    const out = await buildExt(dir);
+    const bundle = out.find((s) => s.file === "index.js");
+    console.log(`# size ${dir}: js ${bundle.bytes} B (${bundle.gzip} B gzip, budget ${js})`);
+    assert.ok(bundle.gzip <= js, `${dir} index.js is ${bundle.gzip} B gzip, budget ${js}`);
+    assert.ok(!out.some((s) => s.file === "index.css"), `${dir} has no separate stylesheet`);
+  });
+}

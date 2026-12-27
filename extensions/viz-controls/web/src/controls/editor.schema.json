@@ -1,0 +1,16 @@
+{
+  "sections": [
+    {
+      "id": "controls",
+      "title": "Controls",
+      "fields": [
+        {
+          "path": "/controls",
+          "widget": "code",
+          "label": "Controls (JSON)",
+          "help": "Each control: id (the variable name), kind (options, range, text), label, field (the column its choices come from), multiple."
+        }
+      ]
+    }
+  ]
+}

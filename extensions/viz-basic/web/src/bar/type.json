@@ -1,0 +1,54 @@
+{
+  "id": "nebula.viz.bar",
+  "version": "1.0.0",
+  "title": "Bar",
+  "description": "Vertical or horizontal bars: one series, grouped, stacked or percent.",
+  "icon": "chart-bar",
+  "category": "basic",
+  "aliases": [
+    "osd:histogram",
+    "osd:horizontal_bar",
+    "grafana:barchart"
+  ],
+  "engines": {
+    "viz": "^1.0.0"
+  },
+  "accepts": [
+    {
+      "shape": "table",
+      "min": {
+        "string": 1,
+        "number": 1
+      }
+    },
+    {
+      "shape": "table",
+      "min": {
+        "time": 1,
+        "number": 1
+      }
+    },
+    {
+      "shape": "timeseries",
+      "min": {
+        "time": 1,
+        "number": 1
+      }
+    }
+  ],
+  "capabilities": [
+    "export-svg",
+    "click",
+    "legend"
+  ],
+  "interactions": [
+    "filter"
+  ],
+  "preview": "web/src/bar/preview.svg",
+  "sizeHint": {
+    "minW": 3,
+    "minH": 2,
+    "defaultW": 6,
+    "defaultH": 3
+  }
+}

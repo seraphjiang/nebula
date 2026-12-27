@@ -88,3 +88,21 @@ The interface and server are specified in `docs/adr/0002-visualizations-as-exten
 - **Toolbar.** Type switcher, "Show data table" (`aria-pressed`, same frames, first 500 rows), Download. CSV and JSON are produced by the host (CSV: RFC 4180, formula starters `= + - @ tab CR` quoted with a leading apostrophe, times as ISO); PNG and SVG come from the type only when its `capabilities` list `export-png` or `export-svg` (an SVG answer for PNG is rasterized on the page surface colour). The file goes to `onExport` or to a download link the click created; nothing leaves the browser.
 - **Loader (`shell/viz/loader.ts`).** Fetches `GET /v1/visualizations` (404 means no packs), keeps the state the host reads, activates the extension that owns a type the first time a panel needs it (a pack whose only contribution is visualizations is not activated at boot), gives each extension a `ctx.viz` whose `register` accepts only the ids its manifest declares, and refreshes on `core.extensions.changed` and when the page becomes visible again (30 s minimum). It is created only when an enabled extension declares a visualization, so a deployment without packs makes no request.
 - **Pending other lanes.** The server endpoint, `VizRegistry` and `viz-schema` (option defaults and validation) are lane 1: until they merge, the loader keeps its own small registry with the same `VizApi` shape and `ctx.viz` is assigned in `shell/app.ts` after `createHostContext` (TODO there), and the host fills only top-level option defaults unless the page passes `validate`.
+## Status of wave 1 packs (X28.3, X28.4)
+
+Built in `extensions/viz-basic`, `viz-text`, `viz-controls` against the contract in `packages/sdk/src/viz.ts` and tested with fakes (`npm run test:viz`); they register through `ctx.viz.register` and do nothing on a host without it. Each type folder holds `options.schema.json`, `editor.schema.json`, `preview.svg`, `type.json` and fixtures in `fixtures/<type>/`; `nebula.json` is generated from them (`node gen-manifest.mjs`, `--check` in the tests).
+
+| Type | State | Not yet |
+|---|---|---|
+| timeseries | line, area, stacked, percent, step, thresholds, legend, brush and click events | smooth interpolation, multi axis, series overrides, annotations |
+| bar | vertical, horizontal, grouped, stacked, percent, split field, limit | "other" bucket, thresholds |
+| pie | pie, donut, limit with Other, legend with values | |
+| stat | reducers, several tiles, sparkline, thresholds, colour value or background | text size, value mappings |
+| gauge, goal | value, min and max, thresholds, arc or half, horizontal or vertical goal | goal ranges |
+| table | sort, pages, totals, hidden columns, row click | column widths, cell types (bar, link, sparkline), split tables |
+| heatmap | time or category x, log scale, range, keyboard | colour schemes |
+| markdown | safe renderer, `${variable}` | nested lists, tables |
+| tagcloud | weight scale, click to filter, keyboard | rotation, spiral layout |
+| controls | option list, multi select, range, text; emits `options` | dynamic options query, parent controls |
+
+Data table toggle, PNG, CSV and the loading, empty-by-host and error states belong to `VizHost` (lane 2); the types draw only the ready state and show their own short message for an empty frame.

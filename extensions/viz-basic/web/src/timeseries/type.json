@@ -1,0 +1,50 @@
+{
+  "id": "nebula.viz.timeseries",
+  "version": "1.0.0",
+  "title": "Time series",
+  "description": "Lines or areas over time, several series, stacked or percent, threshold lines.",
+  "icon": "chart-line",
+  "category": "basic",
+  "aliases": [
+    "osd:line",
+    "osd:area",
+    "grafana:timeseries"
+  ],
+  "engines": {
+    "viz": "^1.0.0"
+  },
+  "accepts": [
+    {
+      "shape": "timeseries",
+      "min": {
+        "time": 1,
+        "number": 1
+      }
+    },
+    {
+      "shape": "table",
+      "min": {
+        "time": 1,
+        "number": 1
+      }
+    }
+  ],
+  "capabilities": [
+    "export-svg",
+    "brush",
+    "click",
+    "legend",
+    "thresholds"
+  ],
+  "interactions": [
+    "timeRange",
+    "filter"
+  ],
+  "preview": "web/src/timeseries/preview.svg",
+  "sizeHint": {
+    "minW": 3,
+    "minH": 2,
+    "defaultW": 6,
+    "defaultH": 3
+  }
+}

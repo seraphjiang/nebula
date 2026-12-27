@@ -1,0 +1,123 @@
+{
+  "id": "nebula.viz-controls",
+  "name": "Input controls",
+  "version": "0.1.0",
+  "description": "Dropdowns, multi-select lists, ranges and text inputs that set dashboard variables. A visualization pack: it asks for no permissions.",
+  "categories": [
+    "visualization"
+  ],
+  "engines": {
+    "nebula": "^0.1.0",
+    "sdk": "^0.1.0",
+    "viz": "^1.0.0"
+  },
+  "web": {
+    "entry": "web/index.js",
+    "isolation": "shadow"
+  },
+  "contributes": {
+    "visualizations": [
+      {
+        "id": "nebula.viz.controls",
+        "version": "1.0.0",
+        "title": "Controls",
+        "description": "Inputs that set dashboard variables: option lists, ranges, text.",
+        "icon": "sliders",
+        "category": "basic",
+        "aliases": [
+          "osd:input_control_vis",
+          "grafana:variable"
+        ],
+        "engines": {
+          "viz": "^1.0.0"
+        },
+        "accepts": [
+          {
+            "shape": "table"
+          }
+        ],
+        "capabilities": [],
+        "interactions": [
+          "options"
+        ],
+        "preview": "web/src/controls/preview.svg",
+        "sizeHint": {
+          "minW": 3,
+          "minH": 1,
+          "defaultW": 12,
+          "defaultH": 1
+        },
+        "optionsSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Options of nebula.viz.controls",
+          "properties": {
+            "controls": {
+              "type": "array",
+              "default": [],
+              "maxItems": 16,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "kind"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,63}$"
+                  },
+                  "kind": {
+                    "enum": [
+                      "options",
+                      "range",
+                      "text"
+                    ]
+                  },
+                  "label": {
+                    "type": "string",
+                    "default": "",
+                    "maxLength": 80
+                  },
+                  "field": {
+                    "type": "string",
+                    "default": "",
+                    "maxLength": 200
+                  },
+                  "multiple": {
+                    "type": "boolean",
+                    "default": false
+                  }
+                }
+              }
+            },
+            "values": {
+              "type": "object",
+              "default": {},
+              "description": "Current values by control id; written by the host from `options` events."
+            }
+          }
+        },
+        "editorSchema": {
+          "sections": [
+            {
+              "id": "controls",
+              "title": "Controls",
+              "fields": [
+                {
+                  "path": "/controls",
+                  "widget": "code",
+                  "label": "Controls (JSON)",
+                  "help": "Each control: id (the variable name), kind (options, range, text), label, field (the column its choices come from), multiple."
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "permissions": []
+}

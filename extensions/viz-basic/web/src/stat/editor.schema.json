@@ -1,0 +1,64 @@
+{
+  "sections": [
+    {
+      "id": "value",
+      "title": "Value",
+      "fields": [
+        {
+          "path": "/reducer",
+          "widget": "select",
+          "label": "Show the",
+          "options": [
+            "last",
+            "first",
+            "mean",
+            "min",
+            "max",
+            "sum",
+            "count"
+          ]
+        },
+        {
+          "path": "/unit",
+          "widget": "unit",
+          "label": "Unit"
+        },
+        {
+          "path": "/prefix",
+          "widget": "text",
+          "label": "Prefix"
+        },
+        {
+          "path": "/suffix",
+          "widget": "text",
+          "label": "Suffix"
+        }
+      ]
+    },
+    {
+      "id": "look",
+      "title": "Look",
+      "fields": [
+        {
+          "path": "/colorMode",
+          "widget": "segmented",
+          "label": "Colour",
+          "options": [
+            "value",
+            "background"
+          ]
+        },
+        {
+          "path": "/sparkline",
+          "widget": "toggle",
+          "label": "Sparkline"
+        },
+        {
+          "path": "/thresholds",
+          "widget": "thresholds",
+          "label": "Thresholds"
+        }
+      ]
+    }
+  ]
+}

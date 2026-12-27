@@ -1,0 +1,42 @@
+{
+  "id": "nebula.viz.goal",
+  "version": "1.0.0",
+  "title": "Goal",
+  "description": "Progress of one value toward a target.",
+  "icon": "target",
+  "category": "basic",
+  "aliases": [
+    "osd:goal"
+  ],
+  "engines": {
+    "viz": "^1.0.0"
+  },
+  "accepts": [
+    {
+      "shape": "timeseries",
+      "min": {
+        "number": 1
+      }
+    },
+    {
+      "shape": "table",
+      "min": {
+        "number": 1
+      }
+    }
+  ],
+  "capabilities": [
+    "click",
+    "thresholds"
+  ],
+  "interactions": [
+    "filter"
+  ],
+  "preview": "web/src/goal/preview.svg",
+  "sizeHint": {
+    "minW": 2,
+    "minH": 2,
+    "defaultW": 3,
+    "defaultH": 3
+  }
+}

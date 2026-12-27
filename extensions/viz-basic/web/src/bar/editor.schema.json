@@ -1,0 +1,97 @@
+{
+  "sections": [
+    {
+      "id": "layout",
+      "title": "Layout",
+      "fields": [
+        {
+          "path": "/orientation",
+          "widget": "segmented",
+          "label": "Direction",
+          "options": [
+            "vertical",
+            "horizontal"
+          ]
+        },
+        {
+          "path": "/stacking",
+          "widget": "select",
+          "label": "Several series",
+          "options": [
+            "none",
+            "stacked",
+            "percent"
+          ],
+          "help": "none draws them side by side"
+        },
+        {
+          "path": "/sort",
+          "widget": "toggle",
+          "label": "Largest first"
+        },
+        {
+          "path": "/limit",
+          "widget": "number",
+          "label": "Show at most"
+        }
+      ]
+    },
+    {
+      "id": "data",
+      "title": "Data",
+      "fields": [
+        {
+          "path": "/xField",
+          "widget": "field-picker",
+          "label": "Category column",
+          "bind": {
+            "field": "string"
+          }
+        },
+        {
+          "path": "/seriesField",
+          "widget": "field-picker",
+          "label": "Split by",
+          "bind": {
+            "field": "string"
+          }
+        },
+        {
+          "path": "/valueField",
+          "widget": "field-picker",
+          "label": "Value column",
+          "bind": {
+            "field": "number"
+          }
+        }
+      ]
+    },
+    {
+      "id": "display",
+      "title": "Display",
+      "fields": [
+        {
+          "path": "/unit",
+          "widget": "unit",
+          "label": "Unit"
+        },
+        {
+          "path": "/showValues",
+          "widget": "toggle",
+          "label": "Show values"
+        }
+      ]
+    },
+    {
+      "id": "legend",
+      "title": "Legend",
+      "fields": [
+        {
+          "path": "/legend/show",
+          "widget": "toggle",
+          "label": "Show legend"
+        }
+      ]
+    }
+  ]
+}

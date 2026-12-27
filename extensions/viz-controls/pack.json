@@ -1,0 +1,12 @@
+{
+  "id": "nebula.viz-controls",
+  "name": "Input controls",
+  "version": "0.1.0",
+  "description": "Dropdowns, multi-select lists, ranges and text inputs that set dashboard variables. A visualization pack: it asks for no permissions.",
+  "categories": [
+    "visualization"
+  ],
+  "types": [
+    "controls"
+  ]
+}
