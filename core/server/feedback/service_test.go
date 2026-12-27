@@ -11,6 +11,7 @@ import (
 	"image/png"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -395,5 +396,256 @@ func TestNoOutboundCalls(t *testing.T) {
 		if bytes.Contains(b, []byte(bad)) {
 			t.Errorf("service.go must not use %s", bad)
 		}
+	}
+}
+
+// ---- pass 36 (R36-04..07, X26.2) ----
+
+func whoRole(t, u, role string) context.Context {
+	return tenant.WithPrincipal(context.Background(), tenant.Principal{TenantID: t, UserID: u, Name: u, Roles: []string{role}, Scopes: []string{"read"}})
+}
+
+func TestSubmitNeedsASessionNotAToken(t *testing.T) {
+	s, a, _ := newSvc(t, func(l *Limits) { l.RatePerHour = 0 })
+	for _, c := range []struct {
+		name string
+		ctx  context.Context
+		want string
+	}{
+		{"session member", whoRole("A", "u1", "member"), ""},
+		{"session viewer", whoRole("A", "u2", "viewer"), ""},
+		{"api token read scope", whoRole("A", "u3", "token"), "session_required"},
+		{"oauth grant", whoRole("A", "u4", "oauth"), "session_required"},
+		{"no principal", context.Background(), "unauthorized"},
+	} {
+		_, err := s.Submit(c.ctx, req("hello"))
+		if got := code(err); got != c.want && !(c.want == "unauthorized" && err != nil) {
+			t.Errorf("%s: got %q want %q", c.name, got, c.want)
+		}
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	found := false
+	for _, e := range a.es {
+		if e.Outcome == "denied" && e.Detail["reason"] == "not_a_session" {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("the refusal is not audited")
+	}
+}
+
+func TestPerUserCapInsideTenantQuota(t *testing.T) {
+	s, _, _ := newSvc(t, func(l *Limits) { l.RatePerHour = 0; l.UserMaxItems = 3 })
+	hog, other := who("A", "hog", false), who("A", "polite", false)
+	for i := 0; i < 3; i++ {
+		if _, err := s.Submit(hog, req("x")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := func() error { _, e := s.Submit(hog, req("x")); return e }(); code(err) != "feedback_user_quota_exceeded" {
+		t.Errorf("4th item of one user: %v", err)
+	}
+	if _, err := s.Submit(other, req("still works")); err != nil {
+		t.Errorf("another user is blocked by the hog: %v", err)
+	}
+	// bytes cap
+	s2, _, _ := newSvc(t, func(l *Limits) { l.RatePerHour = 0; l.UserQuotaMB = 1 })
+	big := req("pic")
+	raw := noisePNG(t, 600, 600) // incompressible: several hundred KB
+	big.Image = &Image{Mime: "image/png", Data: b64(raw), Width: 600, Height: 600}
+	s2.o.Limits = func(context.Context) Limits {
+		l := DefaultLimits()
+		l.RatePerHour = 0
+		l.UserQuotaMB = 1
+		l.ImageMaxKB = 700
+		return l
+	}
+	if len(raw) > 700<<10 || len(raw) < 400<<10 {
+		t.Skipf("fixture size %d not in range", len(raw))
+	}
+	var denied bool
+	for i := 0; i < 4; i++ {
+		if _, err := s2.Submit(hog, big); err != nil {
+			denied = code(err) == "feedback_user_quota_exceeded"
+			break
+		}
+	}
+	if !denied {
+		t.Error("per user byte cap never reached")
+	}
+	if _, err := s2.Submit(other, big); err != nil {
+		t.Errorf("other user refused: %v", err)
+	}
+}
+
+func noisePNG(t *testing.T, w, h int) []byte {
+	t.Helper()
+	im := image.NewNRGBA(image.Rect(0, 0, w, h))
+	r := uint32(12345)
+	for i := range im.Pix {
+		r = r*1664525 + 1013904223
+		im.Pix[i] = byte(r >> 24)
+	}
+	var b bytes.Buffer
+	if err := png.Encode(&b, im); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+func TestRateTokenNotSpentOnQuotaDenial(t *testing.T) {
+	s, _, _ := newSvc(t, func(l *Limits) { l.RatePerHour = 2; l.UserMaxItems = 1 })
+	u := who("A", "u", false)
+	if _, err := s.Submit(u, req("one")); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 5; i++ {
+		if _, err := s.Submit(u, req("two")); code(err) != "feedback_user_quota_exceeded" {
+			t.Fatalf("expected quota denial, got %v", err)
+		}
+	}
+	s.mu.Lock()
+	n := len(s.hit["A/u"])
+	s.mu.Unlock()
+	if n != 1 {
+		t.Errorf("rate tokens spent: %d, want 1 (denied submits must not spend one)", n)
+	}
+}
+
+func TestConcurrentSubmitsRespectTheCaps(t *testing.T) {
+	s, _, _ := newSvc(t, func(l *Limits) { l.RatePerHour = 0; l.MaxItems = 5; l.UserMaxItems = 0 })
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	ok := 0
+	for i := 0; i < 40; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			if _, err := s.Submit(who("A", "u"+strings.Repeat("x", i%3), false), req("race")); err == nil {
+				mu.Lock()
+				ok++
+				mu.Unlock()
+			}
+		}(i)
+	}
+	wg.Wait()
+	if ok != 5 {
+		t.Errorf("stored %d items with a cap of 5", ok)
+	}
+	var n int
+	s.db.QueryRow(`SELECT COUNT(*) FROM feedback`).Scan(&n)
+	if n != 5 {
+		t.Errorf("rows %d", n)
+	}
+}
+
+func TestOversizedPixelsAndThumbnail(t *testing.T) {
+	s, _, _ := newSvc(t, func(l *Limits) { l.RatePerHour = 0 })
+	huge := pngGray(t, 4200, 4200) // 17.6 Mpx, tiny file
+	r := req("big canvas")
+	r.Image = &Image{Mime: "image/png", Data: b64(huge), Width: 4200, Height: 4200}
+	if _, err := s.Submit(who("A", "u", false), r); code(err) != "validation_failed" || !strings.Contains(err.Error(), "megapixels") {
+		t.Errorf("17 Mpx image: %v", err)
+	}
+	ok := pngGray(t, 4000, 4000) // 16 Mpx < 16.78
+	r.Image = &Image{Mime: "image/png", Data: b64(ok), Width: 4000, Height: 4000}
+	if _, err := s.Submit(who("A", "u", false), r); err != nil {
+		t.Errorf("16 Mpx image refused: %v", err)
+	}
+	r = req("fat thumb")
+	r.Image = &Image{Mime: "image/png", Data: b64(pngBytes(8, 8)), Width: 8, Height: 8}
+	r.Thumbnail = &Thumb{Mime: "image/png", Data: b64(pngGray(t, 401, 20))}
+	if _, err := s.Submit(who("A", "u", false), r); code(err) != "validation_failed" {
+		t.Errorf("401 px thumbnail: %v", err)
+	}
+	r.Thumbnail = &Thumb{Mime: "image/png", Data: b64(pngGray(t, 400, 20))}
+	if _, err := s.Submit(who("A", "u", false), r); err != nil {
+		t.Errorf("400 px thumbnail refused: %v", err)
+	}
+}
+
+func pngGray(t *testing.T, w, h int) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	if err := png.Encode(&b, image.NewGray(image.Rect(0, 0, w, h))); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+func TestAdminReadsAreAudited(t *testing.T) {
+	s, a, _ := newSvc(t, func(l *Limits) { l.RatePerHour = 0 })
+	r := req("with picture")
+	r.Image = &Image{Mime: "image/png", Data: b64(pngBytes(8, 8)), Width: 8, Height: 8}
+	r.Context = json.RawMessage(`{"route":"/x"}`)
+	it, err := s.Submit(who("A", "alice", false), r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	views := func() []audit.Entry {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		var v []audit.Entry
+		for _, e := range a.es {
+			if e.Action == "feedback.view" {
+				v = append(v, e)
+			}
+		}
+		return v
+	}
+	admin := who("A", "root", true)
+	s.Get(admin, it.ID, false) // no image, no context: not a sensitive read
+	if len(views()) != 0 {
+		t.Fatal("a plain read is audited")
+	}
+	s.Get(who("A", "alice", false), it.ID, true) // own item
+	if len(views()) != 0 {
+		t.Fatal("the owner's own read is audited")
+	}
+	if _, err := s.Get(admin, it.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	v := views()
+	if len(v) != 1 || v[0].Target != it.ID || v[0].Outcome != "ok" {
+		t.Fatalf("audit rows: %+v", v)
+	}
+	if b, _ := json.Marshal(v[0].Detail); strings.Contains(string(b), "data:image") || strings.Contains(string(b), "/x") {
+		t.Errorf("audit holds content: %s", b)
+	}
+	if k := v[0].Detail["kinds"].([]string); len(k) != 2 {
+		t.Errorf("kinds %v", k)
+	}
+}
+
+func TestRateMapIsPruned(t *testing.T) {
+	s, _, now := newSvc(t, func(l *Limits) { l.RatePerHour = 5 })
+	for i := 0; i < 50; i++ {
+		if _, err := s.Submit(who("A", "u"+strconv.Itoa(i), false), req("x")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(s.hit) != 50 {
+		t.Fatalf("keys %d", len(s.hit))
+	}
+	*now = now.Add(2 * time.Hour)
+	if _, err := s.Submit(who("A", "late", false), req("x")); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.hit) != 1 {
+		t.Errorf("idle keys not pruned: %d", len(s.hit))
+	}
+	// bounded size
+	s.mu.Lock()
+	for i := 0; i < maxRateKeys+500; i++ {
+		s.hit["A/f"+strconv.Itoa(i)] = []time.Time{now.Add(-time.Duration(i%50) * time.Second)}
+	}
+	s.lastPrune = time.Time{}
+	s.prune(*now)
+	n := len(s.hit)
+	s.mu.Unlock()
+	if n > maxRateKeys {
+		t.Errorf("map holds %d keys", n)
 	}
 }

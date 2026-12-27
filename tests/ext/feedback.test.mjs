@@ -196,3 +196,16 @@ test("inbox store: admin detection, filters become query parameters, status and 
   const user = X.createInbox(fakeCtx({ ctx: { user: { id: "u2", roles: [], scopes: ["read"] } } }).ctx);
   assert.equal(user.get().admin, false);
 });
+
+test("declared size is read from the header without decoding: PNG, WebP (VP8X, VP8L) and JPEG (R36-05)", () => {
+  const png = new Uint8Array(33); png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  new DataView(png.buffer).setUint32(16, 5000); new DataView(png.buffer).setUint32(20, 4000);
+  assert.deepEqual(I.declaredSize(png), { w: 5000, h: 4000 });
+  const vp8x = new Uint8Array(30); vp8x.set([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x58]);
+  vp8x.set([0x9f, 0x0f, 0], 24); vp8x.set([0x0f, 0x0f, 0], 27);
+  assert.deepEqual(I.declaredSize(vp8x), { w: 4000, h: 3856 });
+  const jpg = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc0, 0, 11, 8, 0x13, 0x88, 0x0f, 0xa0, 3, 0, 0]);
+  assert.deepEqual(I.declaredSize(jpg), { w: 4000, h: 5000 });
+  assert.equal(I.declaredSize(Uint8Array.from([1, 2, 3])), null);
+  assert.ok(5000 * 4000 > I.MAX_PIXELS && 4000 * 4000 <= I.MAX_PIXELS);
+});

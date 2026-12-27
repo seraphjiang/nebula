@@ -31,7 +31,7 @@ Extension authors: mark anything that must never appear in a picture or a page s
 
 | Operation | Who | Notes |
 |---|---|---|
-| `POST /v1/feedback` (`feedbackSubmit`) | any signed-in user (scope `read`, the lowest) | strict body (`additionalProperties: false`), `Idempotency-Key`, not an MCP tool: a person sends it. 201 with the item. |
+| `POST /v1/feedback` (`feedbackSubmit`) | any signed-in user session (scope `read`, the lowest, `x-nebula-session-only`; an API token or OAuth grant gets 403 `session_required`) | strict body (`additionalProperties: false`), `Idempotency-Key`, not an MCP tool: a person sends it. 201 with the item. |
 | `GET /v1/feedback` (`feedbackList`) | admin: all of the tenant; others: only their own | filters `status`, `category`, `q`, cursor paging, `counts` per status (the inbox badge). MCP read-only tool. |
 | `GET /v1/feedback/{id}` (`feedbackGet`) | admin: any of the tenant, with notes; others: only their own, no notes | the screenshot only with `image=true`. MCP read-only tool. |
 | `PATCH /v1/feedback/{id}` (`feedbackUpdate`) | admin | `status` and/or `comment` (admin notes, at most 2000 characters). MCP tool with approval. |
@@ -40,7 +40,7 @@ Extension authors: mark anything that must never appear in a picture or a page s
 
 **Authorisation decision.** A user can send and can read the status of their own submissions; they cannot read other people's, cannot see notes, cannot change anything. An admin sees all feedback of the tenant. The tenant always comes from the credential. Another tenant's items answer 404, never 403.
 
-**Storage.** One SQLite file per module (`feedback.db`, `store.OpenModuleDB`): items and notes per tenant; screenshot and thumbnail as bytes (blobs), the page context as JSON text. Limits (configuration, `docs/CONFIG.md`): `feedback.enabled`, `feedback.rate_per_hour` (20 per user per hour, in memory), `feedback.image_max_kb` (512, at most 700: the request body ceiling of the server is 1 MiB), `feedback.tenant_quota_mb` (200), `feedback.max_items` (5000). Fixed: text 4000 characters, note 2000, thumbnail 24 KB, page context 16 KB, image sides 1 to 8192 px.
+**Storage.** One SQLite file per module (`feedback.db`, `store.OpenModuleDB`): items and notes per tenant; screenshot and thumbnail as bytes (blobs), the page context as JSON text. Limits (configuration, `docs/CONFIG.md`): `feedback.enabled`, `feedback.rate_per_hour` (20 per user per hour, in memory), `feedback.image_max_kb` (512, at most 700: the request body ceiling of the server is 1 MiB), `feedback.tenant_quota_mb` (200), `feedback.max_items` (5000), and inside the tenant quota one person's own cap: `feedback.user_max_items` (50) and `feedback.user_quota_mb` (20), 0 = no cap. The quota check, the rate token and the insert are one locked transaction, and the rate token is spent only after both quota checks passed. The rate map in memory drops idle users (at most once a minute) and holds at most 10000 users. Fixed: text 4000 characters, note 2000, thumbnail 24 KB and at most 400 px on a side, page context 16 KB, image sides 1 to 8192 px and at most 16 megapixels (width times height; the browser would decode 4 bytes per pixel; the client reads the header and refuses before decoding, with a plain message).
 
 **Images.** The server decodes the base64 strictly, sniffs the bytes (PNG signature, JPEG SOI, RIFF/WEBP; never the declared type, a name or a header), reads only the image header for the dimensions (pixels are never decoded) and refuses a declared type that differs from the real one. It returns images only as data URLs it built itself from the sniffed type, so no other type can reach an `<img>`. The shell's CSP allows `img-src 'self' data:`; there is no image URL and no `blob:` source.
 
@@ -48,7 +48,7 @@ Extension authors: mark anything that must never appear in a picture or a page s
 
 **No outbound requests.** The service makes no HTTP call and follows no URL from user text (`TestNoOutboundCalls`).
 
-**Audit.** `feedback.submit` (category, character count, image bytes, whether context was attached; denied entries for the rate limit and the quota), `feedback.status`, `feedback.comment`, `feedback.delete`, `feedback.export`.
+**Audit.** `feedback.submit` (category, character count, image bytes, whether context was attached; denied entries for the rate limit and the quota), `feedback.view` (an admin read a screenshot or page context of someone else's item: item id, owner, which kinds, never the content), `feedback.status`, `feedback.comment`, `feedback.delete`, `feedback.export`.
 
 ## Automation (`docs/AUTOMATION.md`)
 

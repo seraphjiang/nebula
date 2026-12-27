@@ -25,6 +25,10 @@ func init() {
 			Description: "Total screenshot storage per tenant, in MB. When it is full new feedback is refused until an admin deletes handled items."},
 		config.Key{Name: feedback.KeyMaxItems, Type: config.Int, Default: 5000, Min: i64(1), Max: i64(1000000), Hot: true, Env: "NEBULA_FEEDBACK_MAX_ITEMS",
 			Description: "Most feedback items kept per tenant."},
+		config.Key{Name: feedback.KeyUserMaxItems, Type: config.Int, Default: 50, Min: i64(0), Max: i64(100000), Hot: true, Env: "NEBULA_FEEDBACK_USER_MAX_ITEMS",
+			Description: "Most feedback items one person keeps stored (0 = no per person cap). Counted inside the tenant limit, so one person cannot fill it."},
+		config.Key{Name: feedback.KeyUserQuotaMB, Type: config.Int, Default: 20, Min: i64(0), Max: i64(100000), Hot: true, Env: "NEBULA_FEEDBACK_USER_QUOTA_MB",
+			Description: "Screenshot storage one person may use, in MB (0 = no per person cap). Counted inside the tenant quota."},
 	)
 	RegisterServeModule(ServeModule{Name: "feedback", Flags: func(*flag.FlagSet) func(ServeEnv) (httpapi.Module, io.Closer, error) {
 		return func(env ServeEnv) (httpapi.Module, io.Closer, error) {
@@ -37,7 +41,8 @@ func init() {
 				o.Limits = func(ctx context.Context) feedback.Limits {
 					v := cf.For(ctx)
 					return feedback.Limits{Enabled: v.Bool(feedback.KeyEnabled), RatePerHour: int(v.Int(feedback.KeyRatePerHour)), ImageMaxKB: int(v.Int(feedback.KeyImageMaxKB)),
-						QuotaMB: int(v.Int(feedback.KeyQuotaMB)), MaxItems: int(v.Int(feedback.KeyMaxItems))}
+						QuotaMB: int(v.Int(feedback.KeyQuotaMB)), MaxItems: int(v.Int(feedback.KeyMaxItems)),
+						UserMaxItems: int(v.Int(feedback.KeyUserMaxItems)), UserQuotaMB: int(v.Int(feedback.KeyUserQuotaMB))}
 				}
 			}
 			svc, err := feedback.Open(env.DBDir, o)

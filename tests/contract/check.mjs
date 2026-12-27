@@ -142,7 +142,8 @@ check("plan problem codes are an enum", Array.isArray(api.components.schemas.Ext
   const fb = (id) => ops.find((x) => x.op.operationId === id)?.op;
   check("X26 feedbackSubmit: lowest scope, not an MCP tool, idempotent", fb("feedbackSubmit")?.["x-nebula-scope"] === "read" && !fb("feedbackSubmit")["x-nebula-mcp"] && JSON.stringify(fb("feedbackSubmit").parameters).includes("IdempotencyKey"));
   check("X26 feedback list and get are read-only MCP tools", ["feedbackList", "feedbackGet"].every((id) => fb(id)?.["x-nebula-mcp"]?.readOnly === true));
-  check("X26 feedback update, delete and export need the admin scope", ["feedbackUpdate", "feedbackDelete", "feedbackExport"].every((id) => fb(id)?.["x-nebula-scope"] === "admin"));
+  check("X26.2 feedbackSubmit is for sessions only (x-nebula-session-only), not an MCP tool", fb("feedbackSubmit")?.["x-nebula-session-only"] === true && !fb("feedbackSubmit")["x-nebula-mcp"]);
+check("X26 feedback update, delete and export need the admin scope", ["feedbackUpdate", "feedbackDelete", "feedbackExport"].every((id) => fb(id)?.["x-nebula-scope"] === "admin"));
   check("X26 feedback writes through MCP need approval", ["feedbackUpdate", "feedbackDelete"].every((id) => fb(id)?.["x-nebula-mcp"]?.requiresApproval === true));
   const S = api.components.schemas;
   check("X26 feedback request bodies are strict", [S.FeedbackSubmit, S.FeedbackUpdate, S.FeedbackSubmit.properties.image, S.FeedbackSubmit.properties.thumbnail].every((x) => x.additionalProperties === false));
