@@ -1,5 +1,5 @@
 // Package osd imports OpenSearch Dashboards (and Kibana 7) saved objects exported as ndjson: dashboards with
-// their panelsJSON and gridData, visualizations (line, area, bar, metric, table, pie, markdown), saved searches and
+// their panelsJSON and gridData, visualizations (every type: the ones a pack registers an osd: alias for become that type, the others placeholder panels), saved searches and
 // the index patterns they point to. Queries (Lucene or KQL), filters and aggregations are translated to PPL
 // through the translator seam.
 package osd
@@ -326,9 +326,10 @@ func (c *converter) search(o *object, title string) (dashboards.Panel, []string,
 		return dashboards.Panel{}, nil, tr.Why
 	}
 	p := dashboards.Panel{Title: title, DatasourceID: c.s.Datasource("opensearch", "opensearch", "opensearch-dashboards"),
-		Query: map[string]any{"type": "ppl", "query": tr.Text}, Viz: "table", MaxRows: 100,
+		Query: map[string]any{"type": "ppl", "query": tr.Text}, MaxRows: 100,
 		Migration: &dashboards.PanelMigration{Source: "opensearch-dashboards", OriginalType: "search", Language: src.lang, Original: src.text}}
-	return p, append(src.notes, tr.Notes...), ""
+	notes := c.s.SetViz(&p, "osd:table", nil) // a saved search is a table
+	return p, append(append(notes, src.notes...), tr.Notes...), ""
 }
 
 func (c *converter) visualization(o *object, title string) (p dashboards.Panel, notes []string, why, orig string, done bool) {
@@ -337,31 +338,34 @@ func (c *converter) visualization(o *object, title string) (p dashboards.Panel, 
 	if vs == nil {
 		return p, nil, "the visualization state is missing or unreadable", "", false
 	}
-	if typ == "markdown" {
-		text := str(mp(vs["params"])["markdown"])
-		c.s.Dash.Description = strings.TrimSpace(c.s.Dash.Description + "\n\n" + text)
-		c.s.Rep.Add("dashboard:"+c.s.Dash.Name+"/panel:"+title, migrate.StatusApproximate, "markdown has no Nebula panel type; its text was appended to the dashboard description")
-		return p, nil, "", "", true
-	}
-	var viz, hint string
+	// X28.8: the source type is an alias in the registry's namespace (osd:pie); the session maps it to a registered type id.
+	alias, opts := "osd:"+typ, map[string]any{}
 	switch typ {
-	case "line":
-		viz = "timeseries"
 	case "area":
-		viz = "timeseries"
-		notes = append(notes, "the area style is shown as a line")
-	case "histogram", "horizontal_bar":
-		viz, hint = "timeseries", "bar"
-		notes = append(notes, "bars are shown as a time series until the dashboards extension can draw bars")
-	case "metric":
-		viz = "stat"
-	case "table":
-		viz = "table"
+		opts["mode"] = "area"
+	case "horizontal_bar":
+		opts["orientation"] = "horizontal"
 	case "pie":
-		viz, hint = "table", "pie"
-		notes = append(notes, "pie is shown as a table")
-	default:
-		return p, nil, "visualization type " + typ + " is not supported", "", false
+		if mp(vs["params"])["isDonut"] == true {
+			opts["donut"] = 0.55
+		} else {
+			opts["donut"] = 0
+		}
+	}
+	if typ == "markdown" {
+		text, stripped := dashboards.SafeMarkdown(str(mp(vs["params"])["markdown"]))
+		p = dashboards.Panel{Options: map[string]any{"text": text}}
+		notes = c.s.SetViz(&p, alias, p.Options)
+		if stripped {
+			notes = append(notes, "raw HTML was removed from the markdown text")
+		}
+		return p, notes, "", "", false
+	}
+	_, known := c.s.ResolveViz(alias)
+	if !known && len(arr(vs["aggs"])) == 0 {
+		// vega, timelion, tsvb and similar have no aggregations to translate: a placeholder without a query that names what to install
+		p = dashboards.Panel{Migration: &dashboards.PanelMigration{Source: "opensearch-dashboards", OriginalType: typ}}
+		return p, c.s.SetViz(&p, alias, nil), "", "", false
 	}
 	src, _ := c.source(o, nil)
 	spec := dashboards.ESSpec{Index: src.index, TimeField: src.timeField, Text: src.text, Lang: src.lang, Filters: src.filters}
@@ -426,8 +430,9 @@ func (c *converter) visualization(o *object, title string) (p dashboards.Panel, 
 		return p, nil, tr.Why, src.text, false
 	}
 	p = dashboards.Panel{Title: title, DatasourceID: c.s.Datasource("opensearch", "opensearch", "opensearch-dashboards"),
-		Query: map[string]any{"type": "ppl", "query": tr.Text}, Viz: viz, VizHint: hint,
+		Query:     map[string]any{"type": "ppl", "query": tr.Text},
 		Migration: &dashboards.PanelMigration{Source: "opensearch-dashboards", OriginalType: typ, Language: src.lang, Original: src.text}}
+	notes = append(notes, c.s.SetViz(&p, alias, opts)...)
 	return p, append(append(notes, src.notes...), tr.Notes...), "", "", false
 }
 

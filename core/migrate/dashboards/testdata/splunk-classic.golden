@@ -11,12 +11,20 @@
       {
         "id": "p1",
         "title": "Requests over time",
-        "datasourceId": "placeholder:splunk",
-        "query": {
-          "query": "source=otel-logs-demo | where sourcetype = 'access_combined' | stats count() as count by span(`@timestamp`, 5m) as _time, status | sort _time",
-          "type": "ppl"
+        "viz": {
+          "type": "nebula.viz.timeseries",
+          "options": {}
         },
-        "viz": "timeseries",
+        "queries": [
+          {
+            "ref": "A",
+            "datasourceId": "placeholder:splunk",
+            "query": {
+              "query": "source=otel-logs-demo | where sourcetype = 'access_combined' | stats count() as count by span(`@timestamp`, 5m) as _time, status | sort _time",
+              "type": "ppl"
+            }
+          }
+        ],
         "x": 0,
         "y": 0,
         "w": 6,
@@ -44,12 +52,20 @@
       {
         "id": "p2",
         "title": "Total errors",
-        "datasourceId": "placeholder:splunk",
-        "query": {
-          "query": "source=otel-logs-demo | where status \u003e= 500 | stats count() as count",
-          "type": "ppl"
+        "viz": {
+          "type": "nebula.viz.stat",
+          "options": {}
         },
-        "viz": "stat",
+        "queries": [
+          {
+            "ref": "A",
+            "datasourceId": "placeholder:splunk",
+            "query": {
+              "query": "source=otel-logs-demo | where status \u003e= 500 | stats count() as count",
+              "type": "ppl"
+            }
+          }
+        ],
         "x": 6,
         "y": 0,
         "w": 6,
@@ -72,12 +88,20 @@
       {
         "id": "p3",
         "title": "Top clients",
-        "datasourceId": "placeholder:splunk",
-        "query": {
-          "query": "source=otel-logs-demo | stats count() as count by clientip | sort -count | head 10",
-          "type": "ppl"
+        "viz": {
+          "type": "nebula.viz.table",
+          "options": {}
         },
-        "viz": "table",
+        "queries": [
+          {
+            "ref": "A",
+            "datasourceId": "placeholder:splunk",
+            "query": {
+              "query": "source=otel-logs-demo | stats count() as count by clientip | sort -count | head 10",
+              "type": "ppl"
+            }
+          }
+        ],
         "x": 0,
         "y": 4,
         "w": 6,
@@ -102,12 +126,20 @@
       {
         "id": "p4",
         "title": "Share by status",
-        "datasourceId": "placeholder:splunk",
-        "query": {
-          "query": "source=otel-logs-demo | stats count() as count by status",
-          "type": "ppl"
+        "viz": {
+          "type": "nebula.viz.pie",
+          "options": {}
         },
-        "viz": "table",
+        "queries": [
+          {
+            "ref": "A",
+            "datasourceId": "placeholder:splunk",
+            "query": {
+              "query": "source=otel-logs-demo | stats count() as count by status",
+              "type": "ppl"
+            }
+          }
+        ],
         "x": 6,
         "y": 4,
         "w": 6,
@@ -116,7 +148,6 @@
           "from": "now-24h",
           "to": "now"
         },
-        "vizHint": "pie",
         "migration": {
           "source": "splunk",
           "originalType": "chart",
@@ -124,7 +155,6 @@
           "original": "index=web | stats count by status",
           "status": "converted-with-warnings",
           "notes": [
-            "pie is shown as a table",
             "index \"web\" has no mapping; the hint index \"otel-logs-demo\" is used",
             "SPL drops events where a by field is missing; PPL groups them under null"
           ]
@@ -133,12 +163,20 @@
       {
         "id": "p5",
         "title": "Raw events",
-        "datasourceId": "placeholder:splunk",
-        "query": {
-          "query": "source=otel-logs-demo | where match(body, 'error')",
-          "type": "ppl"
+        "viz": {
+          "type": "nebula.viz.table",
+          "options": {}
         },
-        "viz": "table",
+        "queries": [
+          {
+            "ref": "A",
+            "datasourceId": "placeholder:splunk",
+            "query": {
+              "query": "source=otel-logs-demo | where match(body, 'error')",
+              "type": "ppl"
+            }
+          }
+        ],
         "x": 0,
         "y": 12,
         "w": 12,
@@ -147,7 +185,6 @@
           "from": "now-15m",
           "to": "now"
         },
-        "vizHint": "logs",
         "migration": {
           "source": "splunk",
           "originalType": "event",
@@ -178,7 +215,7 @@
         {
           "title": "Geo",
           "type": "map",
-          "reason": "element \u003cmap\u003e (chart type \"\") is not supported",
+          "reason": "1:13 iplocation iplocation is not supported by the translator; 1:35 geostats unknown or custom command",
           "query": "index=web | iplocation clientip | geostats count"
         },
         {
@@ -188,10 +225,25 @@
           "query": "index=web | lookup geo ip AS clientip OUTPUT country | stats count by country"
         }
       ]
-    }
+    },
+    "requires": [
+      {
+        "id": "nebula.viz.pie"
+      },
+      {
+        "id": "nebula.viz.stat"
+      },
+      {
+        "id": "nebula.viz.table"
+      },
+      {
+        "id": "nebula.viz.timeseries"
+      }
+    ],
+    "schemaVersion": 2
   },
   "kind": "nebula.dashboard",
-  "schemaVersion": 1
+  "schemaVersion": 2
 }
 --- report
 [
@@ -213,12 +265,12 @@
   {
     "path": "dashboard:Web operations/panel:Share by status",
     "status": "approximate",
-    "message": "pie is shown as a table; index \"web\" has no mapping; the hint index \"otel-logs-demo\" is used; SPL drops events where a by field is missing; PPL groups them under null"
+    "message": "index \"web\" has no mapping; the hint index \"otel-logs-demo\" is used; SPL drops events where a by field is missing; PPL groups them under null"
   },
   {
     "path": "dashboard:Web operations/panel:Geo",
     "status": "unsupported",
-    "message": "skipped: element \u003cmap\u003e (chart type \"\") is not supported (original query: index=web | iplocation clientip | geostats count)"
+    "message": "skipped: 1:13 iplocation iplocation is not supported by the translator; 1:35 geostats unknown or custom command (original query: index=web | iplocation clientip | geostats count)"
   },
   {
     "path": "dashboard:Web operations/panel:Enriched",

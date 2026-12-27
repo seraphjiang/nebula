@@ -86,6 +86,9 @@ type Options struct {
 	// user storage receives imported dashboards); nil or an error means saving is unavailable.
 	DashboardsOwner func(ctx context.Context) (string, error)
 	Audit           func() Auditor
+	// VizTypes returns the visualization aliases and ids of the tenant's registry as alias (or id) to type id; the dashboard
+	// importers map source types through it (X28.8). nil: the importers' built-in table.
+	VizTypes func(ctx context.Context) (map[string]string, error)
 	// HTTP returns the connector grade client (netguard) restricted to a job's own narrowing list.
 	HTTP func(narrow []string) (*http.Client, error)
 	// CheckpointDir is the server owned directory of checkpoint files (the empty string uses a temp directory).

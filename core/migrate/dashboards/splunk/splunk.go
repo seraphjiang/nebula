@@ -75,41 +75,49 @@ func splunkTime(v string) (string, string) {
 	return v, note
 }
 
-// vizFor maps a classic element name plus its charting option, or a Studio visualization type.
-func vizFor(kind, chart string) (viz, hint string, notes []string, ok bool) {
+// vizFor maps a classic element name plus its charting option, or a Studio visualization type, to an alias of the registry's
+// namespace. Splunk has no alias namespace of its own in the packs, so the Splunk kinds are named after the grafana: or
+// osd: alias of the same chart; a kind with no equal keeps splunk:<kind> and becomes a placeholder panel.
+func vizFor(kind, chart string) (alias string, opts map[string]any, notes []string) {
 	switch kind {
-	case "single", "splunk.singlevalue", "splunk.singlevalueicon", "splunk.singlevalueradial", "splunk.markergauge", "splunk.fillergauge":
-		if kind == "splunk.markergauge" || kind == "splunk.fillergauge" {
-			return "stat", "gauge", []string{"gauge is shown as a single value"}, true
-		}
-		return "stat", "", nil, true
+	case "single", "splunk.singlevalue", "splunk.singlevalueicon", "splunk.singlevalueradial":
+		return "osd:metric", nil, nil
+	case "splunk.markergauge", "splunk.fillergauge":
+		return "osd:gauge", nil, nil
 	case "table", "splunk.table":
-		return "table", "", nil, true
+		return "osd:table", nil, nil
 	case "event", "splunk.events":
-		return "table", "logs", []string{"events are shown as a table"}, true
-	case "splunk.line", "splunk.area":
-		return "timeseries", "", nil, true
-	case "splunk.column", "splunk.bar", "splunk.pie", "splunk.scatter", "splunk.bubble":
-		h := strings.TrimPrefix(kind, "splunk.")
-		if h == "column" {
-			h = "bar"
-		}
-		return "table", h, []string{h + " chart is shown as a table until the dashboards extension can draw it"}, true
+		return "osd:table", nil, []string{"events are shown as a table"}
+	case "splunk.line":
+		return "osd:line", nil, nil
+	case "splunk.area":
+		return "osd:area", map[string]any{"mode": "area"}, nil
+	case "splunk.column":
+		return "osd:histogram", nil, nil
+	case "splunk.bar":
+		return "osd:horizontal_bar", map[string]any{"orientation": "horizontal"}, nil
+	case "splunk.pie":
+		return "osd:pie", nil, nil
+	case "splunk.scatter", "splunk.bubble":
+		return "splunk:" + strings.TrimPrefix(kind, "splunk."), nil, nil
 	case "chart":
 		switch chart {
-		case "line", "area", "":
-			return "timeseries", "", nil, true
-		case "column", "bar":
-			return "timeseries", "bar", []string{"bars are shown as a time series until the dashboards extension can draw bars"}, true
+		case "line", "":
+			return "osd:line", nil, nil
+		case "area":
+			return "osd:area", map[string]any{"mode": "area"}, nil
+		case "column":
+			return "osd:histogram", nil, nil
+		case "bar":
+			return "osd:horizontal_bar", map[string]any{"orientation": "horizontal"}, nil
 		case "pie":
-			return "table", "pie", []string{"pie is shown as a table"}, true
+			return "osd:pie", nil, nil
 		case "radialGauge", "fillerGauge", "markerGauge":
-			return "stat", "gauge", []string{"gauge is shown as a single value"}, true
-		case "scatter", "bubble":
-			return "table", chart, []string{chart + " chart is shown as a table"}, true
+			return "osd:gauge", nil, nil
 		}
+		return "splunk:" + chart, nil, nil
 	}
-	return "", "", nil, false
+	return "splunk:" + strings.TrimPrefix(kind, "splunk."), nil, nil
 }
 
 func (c *common) searchPanel(title, typ, spl, earliest, latest string) (dashboards.Panel, []string, string) {
@@ -275,11 +283,7 @@ func convertXML(ctx context.Context, req migrate.ImportRequest, rep *migrate.Rep
 						chart = strings.TrimSpace(o.Value)
 					}
 				}
-				viz, hint, vn, ok := vizFor(kind, chart)
-				if !ok {
-					s.Skip(title, kind, fmt.Sprintf("element <%s> (chart type %q) is not supported", kind, chart), it.Search.Query)
-					continue
-				}
+				alias, vopts, vn := vizFor(kind, chart)
 				se := it.Search
 				if se.Base != "" {
 					if b, ok := base[se.Base]; ok {
@@ -297,7 +301,7 @@ func convertXML(ctx context.Context, req migrate.ImportRequest, rep *migrate.Rep
 					s.Skip(title, kind, why, strings.TrimSpace(se.Query))
 					continue
 				}
-				p.Viz, p.VizHint = viz, hint
+				vn = append(vn, s.SetViz(&p, alias, vopts)...)
 				p.W = dashboards.Cols / n
 				p.X = pi * p.W
 				p.Y, p.H = y, 4
@@ -461,11 +465,7 @@ func convertStudio(ctx context.Context, req migrate.ImportRequest, rep *migrate.
 			s.Skip(title, v.Type, "decoration "+v.Type+" has no Nebula equivalent", "")
 			continue
 		}
-		viz, hint, vn, ok := vizFor(v.Type, "")
-		if !ok {
-			s.Skip(title, v.Type, "visualization type "+v.Type+" is not supported", "")
-			continue
-		}
+		alias, vopts, vn := vizFor(v.Type, "")
 		dsID := v.DataSources["primary"]
 		if dsID == "" {
 			s.Skip(title, v.Type, "the visualization has no primary data source", "")
@@ -490,7 +490,8 @@ func convertStudio(ctx context.Context, req migrate.ImportRequest, rep *migrate.
 			s.Skip(title, v.Type, why, q)
 			continue
 		}
-		p.Viz, p.VizHint, p.Description = viz, hint, v.Description
+		p.Description = v.Description
+		vn = append(vn, s.SetViz(&p, alias, vopts)...)
 		if pl, ok := pos[id]; ok {
 			// pixels: 12 columns over the width, a row is about 75 px
 			p.X, p.Y, p.W, p.H = dashboards.Scale(int(pl.x), int(pl.y), int(pl.w), int(pl.h), width/12, 75)

@@ -13,6 +13,7 @@ import (
 	"nebula.dev/nebula/core/server/connector/netguard"
 	"nebula.dev/nebula/core/server/httpapi"
 	"nebula.dev/nebula/core/server/migratesvc"
+	"nebula.dev/nebula/core/server/viz"
 )
 
 // Migration (M9.6): the API behind the nebula.migrate extension. The file name sorts after wire_vault.go, wire_extkv.go
@@ -69,6 +70,27 @@ func init() {
 						return nil
 					}
 					return sv.Audit
+				}
+			}
+			if env.Ext != nil && env.Config != nil {
+				// X28.8: a read only view of the visualization registry (the same list GET /v1/visualizations answers) for alias mapping.
+				vs := viz.New(viz.Options{Source: env.Ext, Settings: configSettings{env.Config}})
+				o.VizTypes = func(ctx context.Context) (map[string]string, error) {
+					l, err := vs.List(ctx)
+					if err != nil {
+						return nil, err
+					}
+					m := map[string]string{}
+					for _, t := range l.Items {
+						if t.State == "blocked" {
+							continue
+						}
+						m[t.ID] = t.ID
+						for _, a := range t.Aliases {
+							m[a] = t.ID
+						}
+					}
+					return m, nil
 				}
 			}
 			if env.Config != nil {

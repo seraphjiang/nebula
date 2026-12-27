@@ -1,13 +1,17 @@
 // Package dashboards holds what the dashboard importers (grafana, osd, splunk sub packages) share: the Nebula
-// dashboard document they produce (the format of extensions/dashboards, see extensions/_shared/src/models.ts),
+// dashboard document they produce (the v2 format of extensions/dashboards, see extensions/_shared/src/panel-model.ts),
 // the conversion session that translates queries through the translator seam and fills the report, and layout
 // helpers. An importer lives in its own package and implements migrate.DashboardImporter.
 //
-// The document follows the dashboards extension exactly and extends it only additively:
+// The document follows the dashboards extension exactly (schema version 2: panel.viz {type, options}, panel.queries[],
+// dashboard.requires) and extends it only additively. A panel names a registered visualization type id: the importer
+// maps the source type (osd:pie, grafana:piechart, ...) through the aliases of the registry (ImportRequest.Viz). A source
+// type no installed pack knows becomes a placeholder panel: viz.type is the alias (for example osd:vega), the panel keeps
+// its query when there is one, the report says which kind of pack to install, and dashboard.requires lists it so the
+// Dashboards page can offer Install. Nothing is dropped for lack of a pack.
 //
-//	panel.vizHint      the source visualization when Nebula has no equal (bar, pie, gauge, heatmap, logs, bar-gauge)
 //	panel.description  the source panel description
-//	panel.options      unit, min, max, stack and similar settings of the source (not interpreted by Nebula yet)
+//	panel.viz.options  options of the mapped type (orientation, mode, donut, unit, text, ...), only keys of its options schema
 //	panel.migration    {source, originalType, language, original, status, notes, extraQueries}
 //	dashboard.variables      template variables of the source ({name,label,type,query,options,default,multi})
 //	dashboard.datasources    the named datasource placeholders that must be bound ({name, kind, placeholder})
@@ -33,7 +37,7 @@ import (
 
 const (
 	ExportKind    = "nebula.dashboard"
-	SchemaVersion = 1
+	SchemaVersion = 2
 	Cols          = 12
 	Placeholder   = "placeholder:"
 )
@@ -49,7 +53,7 @@ type Panel struct {
 	Title        string         `json:"title"`
 	DatasourceID string         `json:"datasourceId"`
 	Query        map[string]any `json:"query"`
-	Viz          string         `json:"viz"` // timeseries | table | stat
+	Viz          string         `json:"-"` // registered type id (nebula.viz.pie), or the source alias (osd:vega) of a placeholder panel
 	X            int            `json:"x"`
 	Y            int            `json:"y"`
 	W            int            `json:"w"`
@@ -57,10 +61,71 @@ type Panel struct {
 	TimeRange    *Range         `json:"timeRange,omitempty"`
 	MaxRows      int            `json:"maxRows,omitempty"`
 
-	VizHint     string          `json:"vizHint,omitempty"`
 	Description string          `json:"description,omitempty"`
-	Options     map[string]any  `json:"options,omitempty"`
+	Options     map[string]any  `json:"-"` // options of the visualization type
 	Migration   *PanelMigration `json:"migration,omitempty"`
+}
+
+type panelQuery struct {
+	Ref          string         `json:"ref"`
+	DatasourceID string         `json:"datasourceId"`
+	Query        map[string]any `json:"query"`
+	MaxRows      int            `json:"maxRows,omitempty"`
+}
+type panelViz struct {
+	Type    string         `json:"type"`
+	Options map[string]any `json:"options"`
+}
+
+// panelJSON is the v2 wire shape of a panel.
+type panelJSON struct {
+	ID          string          `json:"id"`
+	Title       string          `json:"title"`
+	Description string          `json:"description,omitempty"`
+	Viz         panelViz        `json:"viz"`
+	Queries     []panelQuery    `json:"queries"`
+	X           int             `json:"x"`
+	Y           int             `json:"y"`
+	W           int             `json:"w"`
+	H           int             `json:"h"`
+	TimeRange   *Range          `json:"timeRange,omitempty"`
+	Migration   *PanelMigration `json:"migration,omitempty"`
+}
+
+// MarshalJSON writes the v2 panel: viz {type, options} and queries[]. A panel without a data source (a text panel) has no queries.
+func (p Panel) MarshalJSON() ([]byte, error) {
+	o := p.Options
+	if o == nil {
+		o = map[string]any{}
+	}
+	j := panelJSON{ID: p.ID, Title: p.Title, Description: p.Description, Viz: panelViz{Type: p.Viz, Options: o}, Queries: []panelQuery{},
+		X: p.X, Y: p.Y, W: p.W, H: p.H, TimeRange: p.TimeRange, Migration: p.Migration}
+	if p.DatasourceID != "" {
+		q := p.Query
+		if q == nil {
+			q = map[string]any{}
+		}
+		j.Queries = append(j.Queries, panelQuery{Ref: "A", DatasourceID: p.DatasourceID, Query: q, MaxRows: p.MaxRows})
+	}
+	return json.Marshal(j)
+}
+
+// UnmarshalJSON reads what MarshalJSON writes (the first query becomes DatasourceID and Query).
+func (p *Panel) UnmarshalJSON(b []byte) error {
+	var j panelJSON
+	if err := json.Unmarshal(b, &j); err != nil {
+		return err
+	}
+	*p = Panel{ID: j.ID, Title: j.Title, Description: j.Description, Viz: j.Viz.Type, Options: j.Viz.Options, X: j.X, Y: j.Y, W: j.W, H: j.H, TimeRange: j.TimeRange, Migration: j.Migration}
+	if len(j.Queries) > 0 {
+		p.DatasourceID, p.Query, p.MaxRows = j.Queries[0].DatasourceID, j.Queries[0].Query, j.Queries[0].MaxRows
+	}
+	return nil
+}
+
+// Requirement names a visualization type id the dashboard uses (the dashboards extension recomputes it on save).
+type Requirement struct {
+	ID string `json:"id"`
 }
 
 type PanelMigration struct {
@@ -76,6 +141,7 @@ type PanelMigration struct {
 type Variable struct {
 	Name    string   `json:"name"`
 	Label   string   `json:"label,omitempty"`
+	Kind    string   `json:"kind,omitempty"` // custom (a list of options) | text, the v2 variable kind
 	Type    string   `json:"type"`
 	Query   string   `json:"query,omitempty"`
 	Options []string `json:"options,omitempty"`
@@ -114,11 +180,13 @@ type Dashboard struct {
 	Variables   []Variable      `json:"variables,omitempty"`
 	Datasources []DatasourceRef `json:"datasources,omitempty"`
 	Migration   *DashMigration  `json:"migration,omitempty"`
+	Requires    []Requirement   `json:"requires"`
+	Schema      int             `json:"schemaVersion"`
 }
 
-// Envelope is the export file format of one dashboard.
+// Envelope is the export file format of one dashboard (schema version 2).
 func (d Dashboard) Envelope() (json.RawMessage, error) {
-	return json.MarshalIndent(map[string]any{"kind": ExportKind, "schemaVersion": SchemaVersion, "dashboard": d}, "", "  ")
+	return json.MarshalIndent(map[string]any{"kind": ExportKind, "schemaVersion": d.Schema, "dashboard": d}, "", "  ")
 }
 
 var slugRe = regexp.MustCompile(`[^a-z0-9]+`)
@@ -158,7 +226,7 @@ func NewSession(ctx context.Context, req migrate.ImportRequest, rep *migrate.Rep
 	}
 	s := &Session{Ctx: ctx, Req: req, Rep: rep, Source: source, dsSeen: map[string]bool{}}
 	s.Dash = &Dashboard{ID: StableID(title, sourceID), Name: strings.TrimSpace(title), TimeRange: Range{From: "now-6h", To: "now"}, UpdatedAt: now,
-		Panels: []Panel{}, Migration: &DashMigration{Source: source, SourceID: sourceID}}
+		Panels: []Panel{}, Requires: []Requirement{}, Schema: SchemaVersion, Migration: &DashMigration{Source: source, SourceID: sourceID}}
 	if s.Dash.Name == "" {
 		s.Dash.Name = "Imported dashboard"
 	}
@@ -299,6 +367,15 @@ func (s *Session) Finish() json.RawMessage {
 		}
 	}
 	skipped := len(s.Dash.Migration.Skipped)
+	s.Dash.Requires = requiresOf(s.Dash.Panels)
+	for i := range s.Dash.Variables {
+		if v := &s.Dash.Variables[i]; v.Kind == "" {
+			v.Kind = "text"
+			if len(v.Options) > 0 {
+				v.Kind = "custom"
+			}
+		}
+	}
 	status := migrate.StatusExact
 	state := "converted"
 	switch {

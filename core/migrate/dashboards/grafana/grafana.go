@@ -231,29 +231,30 @@ func convert(ctx context.Context, req migrate.ImportRequest, rep *migrate.Report
 	return s.Finish()
 }
 
-// vizFor maps a Grafana panel type.
-func vizFor(t string) (viz, hint string, notes []string, ok bool) {
+// vizFor maps a Grafana panel type to an alias of the registry's namespace (grafana:piechart); the session resolves it to a
+// registered type id. Types without an equal keep their own alias, so the panel becomes a placeholder that names what to install.
+func vizFor(t string) (alias string, opts map[string]any, notes []string) {
 	switch t {
 	case "timeseries", "graph", "trend":
-		return "timeseries", "", nil, true
+		return "grafana:timeseries", nil, nil
 	case "stat", "singlestat":
-		return "stat", "", nil, true
+		return "grafana:stat", nil, nil
 	case "gauge":
-		return "stat", "gauge", []string{"gauge is shown as a single value"}, true
+		return "grafana:gauge", nil, nil
 	case "bargauge":
-		return "stat", "bar-gauge", []string{"bar gauge is shown as a single value"}, true
+		return "grafana:gauge", map[string]any{"style": "half"}, []string{"bar gauge is shown as a gauge"}
 	case "table", "table-old":
-		return "table", "", nil, true
+		return "grafana:table", nil, nil
 	case "barchart":
-		return "table", "bar", []string{"bar chart is shown as a table until the dashboards extension can draw bars"}, true
+		return "grafana:barchart", nil, nil
 	case "piechart":
-		return "table", "pie", []string{"pie chart is shown as a table"}, true
+		return "grafana:piechart", nil, nil
 	case "logs":
-		return "table", "logs", []string{"logs panel is shown as a table"}, true
+		return "grafana:table", nil, []string{"logs panel is shown as a table"}
 	case "heatmap":
-		return "timeseries", "heatmap", []string{"heatmap is shown as a time series"}, true
+		return "grafana:heatmap", nil, nil
 	}
-	return "", "", nil, false
+	return "grafana:" + t, nil, nil
 }
 
 var (
@@ -333,27 +334,33 @@ func (c *conv) panel(i int, p obj, legacy bool) {
 	if title == "" {
 		title = fmt.Sprintf("Panel %d", i+1)
 	}
-	if typ == "text" || typ == "news" || typ == "dashlist" || typ == "alertlist" || typ == "nodeGraph" || typ == "canvas" || typ == "geomap" || typ == "xychart" || typ == "flamegraph" || typ == "traces" || typ == "annolist" || typ == "welcome" {
-		reason := typ + " panels have no Nebula equivalent"
-		if typ == "text" {
-			if opt := mp(p["options"]); opt != nil && str(opt["content"]) != "" {
-				s.Dash.Description = strings.TrimSpace(s.Dash.Description + "\n\n" + str(opt["content"]))
-				s.Rep.Add("dashboard:"+s.Dash.Name+"/panel:"+title, migrate.StatusApproximate, "text panel has no Nebula equivalent; its content was appended to the dashboard description")
-				return
+	if typ == "text" {
+		if opt := mp(p["options"]); opt != nil && str(opt["content"]) != "" {
+			// a text panel is a markdown panel (no query). Grafana text may be HTML: tags are removed, the markdown panel renders none.
+			text, stripped := dashboards.SafeMarkdown(str(opt["content"]))
+			tp := dashboards.Panel{Title: title, Description: str(p["description"]), Migration: &dashboards.PanelMigration{Source: "grafana", OriginalType: typ}}
+			notes := s.SetViz(&tp, "grafana:text", map[string]any{"text": text})
+			if stripped || str(opt["mode"]) == "html" {
+				notes = append(notes, "raw HTML was removed from the text panel")
 			}
+			if gp := mp(p["gridPos"]); gp != nil && !legacy {
+				tp.X, tp.Y, tp.W, tp.H = dashboards.Scale(num(gp["x"]), num(gp["y"]), num(gp["w"]), num(gp["h"]), 2, 2)
+			} else {
+				tp.X, tp.Y, tp.W, tp.H = dashboards.FlowLayout(len(s.Dash.Panels), 2)
+			}
+			s.AddPanel(tp, notes)
+			return
 		}
-		s.Skip(title, typ, reason, "")
+	}
+	if typ == "news" || typ == "dashlist" || typ == "alertlist" || typ == "annolist" || typ == "welcome" || typ == "text" {
+		s.Skip(title, typ, typ+" panels have no Nebula equivalent", "")
 		return
 	}
 	if p["libraryPanel"] != nil {
 		s.Skip(title, typ, "library panels are stored outside the dashboard; export them with the dashboard", "")
 		return
 	}
-	viz, hint, vnotes, ok := vizFor(typ)
-	if !ok {
-		s.Skip(title, typ, "panel type "+typ+" is not supported", "")
-		return
-	}
+	alias, vopts, vnotes := vizFor(typ)
 	var targets []obj
 	for _, t := range arr(p["targets"]) {
 		o := mp(t)
@@ -454,11 +461,8 @@ func (c *conv) panel(i int, p obj, legacy bool) {
 	if len(targets) > 1 {
 		notes = append(notes, fmt.Sprintf("%d queries: the panel shows the first, the others are kept in migration.extraQueries", len(targets)))
 	}
-	if first.ds.kind == "clickhouse" && hint == "" && viz == "timeseries" {
-		// nothing to add: SQL frames declare their own shape
-	}
 	panel := dashboards.Panel{Title: title, Description: str(p["description"]), DatasourceID: s.Datasource(first.ds.name, first.ds.kind, first.ds.source),
-		Query: first.query, Viz: viz, VizHint: hint, Migration: &dashboards.PanelMigration{Source: "grafana", OriginalType: typ, Language: first.lang, Original: first.orig, ExtraQueries: extra}}
+		Query: first.query, Migration: &dashboards.PanelMigration{Source: "grafana", OriginalType: typ, Language: first.lang, Original: first.orig, ExtraQueries: extra}}
 	if gp := mp(p["gridPos"]); gp != nil && !legacy {
 		panel.X, panel.Y, panel.W, panel.H = dashboards.Scale(num(gp["x"]), num(gp["y"]), num(gp["w"]), num(gp["h"]), 2, 2)
 	} else {
@@ -483,9 +487,10 @@ func (c *conv) panel(i int, p obj, legacy bool) {
 	if lf := str(targets[0]["legendFormat"]); lf != "" {
 		opts["legendFormat"] = lf
 	}
-	if len(opts) > 0 {
-		panel.Options = opts
+	if lf := opts["legendFormat"]; lf != nil {
+		notes = append(notes, fmt.Sprintf("the legend format %q is not applied", lf))
 	}
+	notes = append(notes, s.SetViz(&panel, alias, dashboards.MergeOptions(vopts, opts))...)
 	s.AddPanel(panel, notes)
 }
 

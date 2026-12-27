@@ -2,7 +2,7 @@
   "dashboard": {
     "id": "web-logs-724737",
     "name": "Web logs",
-    "description": "Logs of the demo services\n\nContact the platform team.",
+    "description": "Logs of the demo services",
     "timeRange": {
       "from": "now-24h",
       "to": "now"
@@ -11,12 +11,20 @@
       {
         "id": "p1",
         "title": "Logs over time",
-        "datasourceId": "placeholder:opensearch",
-        "query": {
-          "query": "source=otel-logs-demo | where match(service, 'payment') | stats count() as doc_count by span(`@timestamp`, 1h) as `@timestamp_bucket`, severity_text | sort +`@timestamp_bucket`",
-          "type": "ppl"
+        "viz": {
+          "type": "nebula.viz.timeseries",
+          "options": {}
         },
-        "viz": "timeseries",
+        "queries": [
+          {
+            "ref": "A",
+            "datasourceId": "placeholder:opensearch",
+            "query": {
+              "query": "source=otel-logs-demo | where match(service, 'payment') | stats count() as doc_count by span(`@timestamp`, 1h) as `@timestamp_bucket`, severity_text | sort +`@timestamp_bucket`",
+              "type": "ppl"
+            }
+          }
+        ],
         "x": 0,
         "y": 0,
         "w": 6,
@@ -36,12 +44,20 @@
       {
         "id": "p2",
         "title": "Average severity",
-        "datasourceId": "placeholder:opensearch",
-        "query": {
-          "query": "source=otel-logs-demo | where match(severity_text, 'ERROR') or match(severity_text, 'WARN') | where not match_phrase(service, 'auth') | stats avg(severity_number) as avg_severity_number",
-          "type": "ppl"
+        "viz": {
+          "type": "nebula.viz.stat",
+          "options": {}
         },
-        "viz": "stat",
+        "queries": [
+          {
+            "ref": "A",
+            "datasourceId": "placeholder:opensearch",
+            "query": {
+              "query": "source=otel-logs-demo | where match(severity_text, 'ERROR') or match(severity_text, 'WARN') | where not match_phrase(service, 'auth') | stats avg(severity_number) as avg_severity_number",
+              "type": "ppl"
+            }
+          }
+        ],
         "x": 6,
         "y": 0,
         "w": 3,
@@ -57,12 +73,20 @@
       {
         "id": "p3",
         "title": "Services",
-        "datasourceId": "placeholder:opensearch",
-        "query": {
-          "query": "source=otel-logs-demo | stats count() as doc_count by service | sort - doc_count | head 10",
-          "type": "ppl"
+        "viz": {
+          "type": "nebula.viz.table",
+          "options": {}
         },
-        "viz": "table",
+        "queries": [
+          {
+            "ref": "A",
+            "datasourceId": "placeholder:opensearch",
+            "query": {
+              "query": "source=otel-logs-demo | stats count() as doc_count by service | sort - doc_count | head 10",
+              "type": "ppl"
+            }
+          }
+        ],
         "x": 9,
         "y": 0,
         "w": 3,
@@ -77,41 +101,101 @@
       {
         "id": "p4",
         "title": "Severity share",
-        "datasourceId": "placeholder:opensearch",
-        "query": {
-          "query": "source=otel-logs-demo | stats count() as doc_count by severity_text | sort - doc_count | head 5",
-          "type": "ppl"
+        "viz": {
+          "type": "nebula.viz.pie",
+          "options": {
+            "donut": 0
+          }
         },
-        "viz": "table",
+        "queries": [
+          {
+            "ref": "A",
+            "datasourceId": "placeholder:opensearch",
+            "query": {
+              "query": "source=otel-logs-demo | stats count() as doc_count by severity_text | sort - doc_count | head 5",
+              "type": "ppl"
+            }
+          }
+        ],
         "x": 0,
         "y": 4,
         "w": 4,
         "h": 4,
-        "vizHint": "pie",
         "migration": {
           "source": "opensearch-dashboards",
           "originalType": "pie",
           "language": "lucene",
-          "status": "converted-with-warnings",
-          "notes": [
-            "pie is shown as a table"
-          ]
+          "status": "converted"
         }
       },
       {
         "id": "p5",
-        "title": "Errors",
-        "datasourceId": "placeholder:opensearch",
-        "query": {
-          "query": "source=otel-logs-demo | where match(severity_text, 'ERROR') | sort -@timestamp | fields @timestamp, service, body | head 100",
-          "type": "ppl"
+        "title": "Help",
+        "viz": {
+          "type": "nebula.viz.markdown",
+          "options": {
+            "text": "Contact the platform team."
+          }
         },
-        "viz": "table",
+        "queries": [],
+        "x": 4,
+        "y": 4,
+        "w": 4,
+        "h": 4,
+        "migration": {
+          "source": "opensearch-dashboards",
+          "status": "converted"
+        }
+      },
+      {
+        "id": "p6",
+        "title": "Words",
+        "viz": {
+          "type": "nebula.viz.tagcloud",
+          "options": {}
+        },
+        "queries": [
+          {
+            "ref": "A",
+            "datasourceId": "placeholder:opensearch",
+            "query": {
+              "query": "source=otel-logs-demo | stats count() as doc_count",
+              "type": "ppl"
+            }
+          }
+        ],
+        "x": 8,
+        "y": 4,
+        "w": 4,
+        "h": 4,
+        "migration": {
+          "source": "opensearch-dashboards",
+          "originalType": "tagcloud",
+          "status": "converted"
+        }
+      },
+      {
+        "id": "p7",
+        "title": "Errors",
+        "viz": {
+          "type": "nebula.viz.table",
+          "options": {}
+        },
+        "queries": [
+          {
+            "ref": "A",
+            "datasourceId": "placeholder:opensearch",
+            "query": {
+              "query": "source=otel-logs-demo | where match(severity_text, 'ERROR') | sort -@timestamp | fields @timestamp, service, body | head 100",
+              "type": "ppl"
+            },
+            "maxRows": 100
+          }
+        ],
         "x": 0,
         "y": 8,
         "w": 6,
         "h": 4,
-        "maxRows": 100,
         "migration": {
           "source": "opensearch-dashboards",
           "originalType": "search",
@@ -135,11 +219,6 @@
       "sourceId": "dash-web",
       "skipped": [
         {
-          "title": "Words",
-          "type": "tagcloud",
-          "reason": "visualization type tagcloud is not supported"
-        },
-        {
           "title": "Max by host",
           "type": "histogram",
           "reason": "1:1 regular expression regular expression queries have no PPL equivalent",
@@ -151,10 +230,31 @@
           "reason": "the visualization \"vis-missing\" is not in the file; export the dashboard with its related objects"
         }
       ]
-    }
+    },
+    "requires": [
+      {
+        "id": "nebula.viz.markdown"
+      },
+      {
+        "id": "nebula.viz.pie"
+      },
+      {
+        "id": "nebula.viz.stat"
+      },
+      {
+        "id": "nebula.viz.table"
+      },
+      {
+        "id": "nebula.viz.tagcloud"
+      },
+      {
+        "id": "nebula.viz.timeseries"
+      }
+    ],
+    "schemaVersion": 2
   },
   "kind": "nebula.dashboard",
-  "schemaVersion": 1
+  "schemaVersion": 2
 }
 --- report
 [
@@ -175,18 +275,18 @@
   },
   {
     "path": "dashboard:Web logs/panel:Severity share",
-    "status": "approximate",
-    "message": "pie is shown as a table"
+    "status": "exact",
+    "message": "converted"
   },
   {
     "path": "dashboard:Web logs/panel:Help",
-    "status": "approximate",
-    "message": "markdown has no Nebula panel type; its text was appended to the dashboard description"
+    "status": "exact",
+    "message": "converted"
   },
   {
     "path": "dashboard:Web logs/panel:Words",
-    "status": "unsupported",
-    "message": "skipped: visualization type tagcloud is not supported"
+    "status": "exact",
+    "message": "converted"
   },
   {
     "path": "dashboard:Web logs/panel:Errors",
@@ -206,6 +306,6 @@
   {
     "path": "dashboard:Web logs",
     "status": "approximate",
-    "message": "converted-with-warnings: 5 panels converted (2 with warnings), 3 skipped"
+    "message": "converted-with-warnings: 7 panels converted (1 with warnings), 2 skipped"
   }
 ]

@@ -3,11 +3,94 @@
   "name": "Sample data",
   "version": "0.1.0",
   "description": "Install, refresh and remove OpenTelemetry example data (logs, traces, metrics of a small shop) in an OpenSearch, ClickHouse or Prometheus datasource that an admin selects. Deterministic or random, clearly marked, removable.",
-  "engines": { "nebula": "^0.1.0", "sdk": "^0.1.0" },
-  "web": { "entry": "web/index.js", "styles": ["web/index.css"], "isolation": "shadow" },
-  "contributes": {
-    "nav": [{ "id": "sample-data", "title": "Sample data", "route": "/sample-data", "icon": "flask", "order": 80, "section": "Admin" }],
-    "agentContext": ["sample-data"]
+  "engines": {
+    "nebula": "^0.1.0",
+    "sdk": "^0.1.0"
   },
-  "permissions": ["datasource:*"]
+  "web": {
+    "entry": "web/index.js",
+    "styles": [
+      "web/index.css"
+    ],
+    "isolation": "shadow"
+  },
+  "contributes": {
+    "nav": [
+      {
+        "id": "sample-data",
+        "title": "Sample data",
+        "route": "/sample-data",
+        "icon": "flask",
+        "order": 80,
+        "section": "Admin"
+      }
+    ],
+    "agentContext": [
+      "sample-data"
+    ],
+    "points": {
+      "dashboards.template": [
+        {
+          "id": "otel-red",
+          "title": "Service RED metrics",
+          "description": "Request rate, error ratio and p95 latency of every service, plus requests over time.",
+          "requires": [
+            "nebula.viz.bar",
+            "nebula.viz.markdown",
+            "nebula.viz.stat",
+            "nebula.viz.timeseries"
+          ],
+          "datasetKinds": [
+            "otel-metrics"
+          ],
+          "path": "templates/otel-red.json"
+        },
+        {
+          "id": "otel-logs-overview",
+          "title": "Logs overview",
+          "description": "Log volume by severity and service, and the latest errors.",
+          "requires": [
+            "nebula.viz.bar",
+            "nebula.viz.heatmap",
+            "nebula.viz.pie",
+            "nebula.viz.stat",
+            "nebula.viz.table",
+            "nebula.viz.timeseries"
+          ],
+          "datasetKinds": [
+            "otel-logs"
+          ],
+          "path": "templates/otel-logs-overview.json"
+        },
+        {
+          "id": "otel-host-process",
+          "title": "Host and process",
+          "description": "CPU, memory, uptime and request rate of the services.",
+          "requires": [
+            "nebula.viz.gauge",
+            "nebula.viz.stat",
+            "nebula.viz.timeseries"
+          ],
+          "datasetKinds": [
+            "otel-metrics"
+          ],
+          "path": "templates/otel-host-process.json"
+        }
+      ]
+    }
+  },
+  "permissions": [
+    "datasource:*"
+  ],
+  "dependencies": [
+    {
+      "id": "nebula.dashboards",
+      "range": "^0.1.0",
+      "api": "^1.0.0",
+      "points": {
+        "dashboards.template": "^1.0.0"
+      },
+      "optional": true
+    }
+  ]
 }

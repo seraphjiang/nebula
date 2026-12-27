@@ -1,0 +1,204 @@
+{
+  "name": "Logs overview",
+  "description": "Volume by severity, busiest services and the latest errors, from the OpenTelemetry sample logs.",
+  "tags": [
+    "sample",
+    "logs",
+    "otel"
+  ],
+  "timeRange": {
+    "from": "now-3h",
+    "to": "now"
+  },
+  "variables": [],
+  "panels": [
+    {
+      "id": "total",
+      "title": "Log lines",
+      "viz": {
+        "type": "nebula.viz.stat",
+        "options": {}
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@logs",
+          "query": {
+            "type": "ppl",
+            "query": "source={{logsIndex}} | stats count() as lines"
+          }
+        }
+      ],
+      "x": 0,
+      "y": 0,
+      "w": 3,
+      "h": 4
+    },
+    {
+      "id": "errors",
+      "title": "Errors",
+      "viz": {
+        "type": "nebula.viz.stat",
+        "options": {
+          "colorMode": "value",
+          "thresholds": [
+            {
+              "value": 1,
+              "tone": "danger"
+            }
+          ]
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@logs",
+          "query": {
+            "type": "ppl",
+            "query": "source={{logsIndex}} | where severity_text = 'ERROR' | stats count() as errors"
+          }
+        }
+      ],
+      "x": 3,
+      "y": 0,
+      "w": 3,
+      "h": 4
+    },
+    {
+      "id": "volume",
+      "title": "Volume over time",
+      "viz": {
+        "type": "nebula.viz.timeseries",
+        "options": {
+          "mode": "area"
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@logs",
+          "query": {
+            "type": "ppl",
+            "query": "source={{logsIndex}} | stats count() as lines by span(@timestamp, 5m)"
+          }
+        }
+      ],
+      "x": 6,
+      "y": 0,
+      "w": 6,
+      "h": 4
+    },
+    {
+      "id": "severity",
+      "title": "By severity",
+      "viz": {
+        "type": "nebula.viz.pie",
+        "options": {}
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@logs",
+          "query": {
+            "type": "ppl",
+            "query": "source={{logsIndex}} | stats count() as lines by severity_text"
+          }
+        }
+      ],
+      "x": 0,
+      "y": 4,
+      "w": 4,
+      "h": 5
+    },
+    {
+      "id": "services",
+      "title": "Top services",
+      "viz": {
+        "type": "nebula.viz.bar",
+        "options": {
+          "orientation": "horizontal"
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@logs",
+          "query": {
+            "type": "ppl",
+            "query": "source={{logsIndex}} | stats count() as lines by service | sort - lines"
+          }
+        }
+      ],
+      "x": 4,
+      "y": 4,
+      "w": 4,
+      "h": 5
+    },
+    {
+      "id": "heat",
+      "title": "Volume by service over time",
+      "viz": {
+        "type": "nebula.viz.heatmap",
+        "options": {}
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@logs",
+          "query": {
+            "type": "ppl",
+            "query": "source={{logsIndex}} | stats count() as lines by span(@timestamp, 15m), service"
+          }
+        }
+      ],
+      "x": 8,
+      "y": 4,
+      "w": 4,
+      "h": 5
+    },
+    {
+      "id": "recent",
+      "title": "Recent errors",
+      "viz": {
+        "type": "nebula.viz.table",
+        "options": {}
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@logs",
+          "query": {
+            "type": "ppl",
+            "query": "source={{logsIndex}} | where severity_text = 'ERROR' | sort - @timestamp | head 20 | fields @timestamp, service, host, body, trace_id"
+          }
+        }
+      ],
+      "x": 0,
+      "y": 9,
+      "w": 12,
+      "h": 6
+    }
+  ],
+  "id": "otel-logs-overview",
+  "schemaVersion": 2,
+  "requires": [
+    {
+      "id": "nebula.viz.bar"
+    },
+    {
+      "id": "nebula.viz.heatmap"
+    },
+    {
+      "id": "nebula.viz.pie"
+    },
+    {
+      "id": "nebula.viz.stat"
+    },
+    {
+      "id": "nebula.viz.table"
+    },
+    {
+      "id": "nebula.viz.timeseries"
+    }
+  ]
+}

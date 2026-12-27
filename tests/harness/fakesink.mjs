@@ -1,6 +1,7 @@
 // A fake OpenSearch that accepts sample data writes (X18): index create with mappings, bulk, mapping lookup, count and delete, all in
 // memory. It keeps the documents so tests can compare two runs. Loopback only; the server under test needs ALLOW_LOOPBACK (fakedata.mjs).
 import { createServer } from "node:http";
+import { runPPL } from "./fakedata.mjs";
 
 export async function startFakeSink() {
   const indices = new Map(); // name -> { marker, mapping, docs: Map(id -> doc) }
@@ -13,6 +14,16 @@ export async function startFakeSink() {
       const url = req.url.split("?")[0], parts = url.split("/").filter(Boolean);
       requests.push({ method: req.method, path: url, auth: req.headers.authorization });
       if (req.method === "GET" && url === "/") return send(200, { name: "fake", version: { number: "2.17.0", distribution: "opensearch" } });
+      if (req.method === "POST" && url === "/_plugins/_ppl") {
+        // The sample documents can be read back with PPL (the dashboards templates query them): the fake answers the PPL subset of fakedata.mjs over the stored index.
+        try {
+          const q = String(JSON.parse(body).query), name = /^source\s*=\s*([\w.*-]+)/.exec(q)?.[1] ?? "";
+          const ix = indices.get(name);
+          if (!ix) return send(404, { error: { reason: "no such index " + name }, status: 404 });
+          const docs = [...ix.docs.values()].map((d) => ({ ...d, "@timestamp": String(d["@timestamp"]).replace("T", " ").replace("Z", "") }));
+          return send(200, runPPL(q, docs));
+        } catch (e) { return send(400, { error: { reason: String(e.message) }, status: 400 }); }
+      }
       if (req.method === "POST" && url === "/_bulk") {
         const lines = body.trim().split("\n");
         for (let i = 0; i < lines.length; i += 2) {

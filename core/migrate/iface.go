@@ -170,6 +170,9 @@ type ImportRequest struct {
 	// Translate converts a query through the registered translators (the engine wires the registry here). It
 	// returns an error when no translator exists for the language pair.
 	Translate func(ctx context.Context, req TranslateRequest) (TranslateResult, error) `json:"-"`
+	// Viz maps a source visualization alias (osd:pie, grafana:piechart) or a type id to a registered visualization type id
+	// (X28.8). The server wires the registry's aliases here; nil means the built-in table of the wave 1 packs.
+	Viz func(alias string) (id string, ok bool) `json:"-"`
 }
 
 // ImportResult holds Nebula dashboard documents (the shape of the dashboards extension) and the report.
