@@ -28,22 +28,21 @@ test("installed tab highlights pending permissions, filters by text and status c
   m.unmount();
 });
 
-test("settings: tabs, read-only workspace info and the extension slot", async () => {
+test("settings hub: grouped sections open on Account, Data sources is not a section, workspace links out, extension slot", async () => {
   const api = fakeApi(routes([ext("a.alpha")]));
-  const m = await mountShadow(<Settings api={api} tenant="acme" user={{ id: "u1", roles: ["admin"], scopes: ["admin"] }} navigate={() => {}} entries={[{ title: "Alerts settings", route: "/alerts/settings", ext: "x.alerts" }]} />);
-  assert.deepEqual(m.qa('[role="tab"]').map((t) => t.textContent).slice(0, 3), ["Data sources", "Workspace", "From extensions"]);
-  await click(byText(m, '[role="tab"]', "Data sources")!);
+  const user = { id: "u1", roles: ["admin"], scopes: ["admin"] };
+  const m = await mountShadow(<Settings api={api} tenant="acme" user={user} navigate={() => {}} entries={[{ title: "Alerts settings", route: "/alerts/settings", ext: "x.alerts" }]} />);
+  assert.deepEqual(m.qa('[role="tab"]').map((t) => t.textContent), ["Account", "API tokens", "Appearance and density", "Agent provider", "Workspace", "From extensions"]);
+  assert.equal(m.q('[role="tab"][aria-selected="true"]').textContent, "Account", "opens on the first section");
+  assert.match(m.q('[data-testid="settings-account"]').textContent!, /acme/);
+  await click(byText(m, '[role="tab"]', "Workspace")!);
   assert.match(m.q('[data-testid="settings-datasources-missing"]').textContent!, /Install the Datasources extension/, "no extension page: say what to install");
+  assert.equal(m.qa('[data-testid="settings-workspace"] input, [data-testid="settings-workspace"] button').length, 0, "read only");
+  await click(byText(m, '[role="tab"]', "From extensions")!);
+  assert.match(m.q('[data-testid="settings-page-x.alerts"]').textContent!, /Alerts settings/);
   m.unmount();
-  const w = await mountShadow(<Settings api={api} tenant="acme" user={{ id: "u1", roles: ["admin"], scopes: ["admin"] }} navigate={() => {}} entries={[{ title: "Data sources", route: "/settings/datasources", ext: "x.ds" }]} />);
-  await click(byText(w, '[role="tab"]', "Data sources")!);
+  const w = await mountShadow(<Settings api={api} tenant="acme" user={user} navigate={() => {}} entries={[{ title: "Data sources", route: "/settings/datasources", ext: "x.ds" }]} />);
+  await click(byText(w, '[role="tab"]', "Workspace")!);
   assert.ok(w.q('[data-testid="settings-open-datasources"]'), "the extension's page is linked");
   w.unmount();
-  const m2 = await mountShadow(<Settings api={api} tenant="acme" user={{ id: "u1", roles: ["admin"], scopes: ["admin"] }} navigate={() => {}} entries={[{ title: "Alerts settings", route: "/alerts/settings", ext: "x.alerts" }]} />);
-  await click(byText(m2, '[role="tab"]', "Workspace")!);
-  assert.match(m2.q('[data-testid="settings-workspace"]').textContent!, /acme/);
-  assert.equal(m2.qa('[data-testid="settings-workspace"] input, [data-testid="settings-workspace"] button').length, 0, "read only");
-  await click(byText(m2, '[role="tab"]', "From extensions")!);
-  assert.match(m2.q('[data-testid="settings-page-x.alerts"]').textContent!, /Alerts settings/);
-  m2.unmount();
 });

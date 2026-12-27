@@ -40,3 +40,12 @@
 .sx-active .sx-go { color: inherit; }
 .sx mark { background: color-mix(in srgb, var(--nb-warning) 35%, transparent); color: inherit; border-radius: 2px; }
 .sx-via { font-style: normal; opacity: .8; }
+
+/* X25.11: with no query the page browses everything indexed, with a tips panel beside it (wide screens) */
+.sx-cols { display: grid; grid-template-columns: minmax(0, 1fr) 20rem; gap: 20px; align-items: start; }
+.sx-side { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; background: var(--nb-card); border: 1px solid var(--nb-border); border-radius: var(--nb-radius-lg); font-size: var(--nb-text-sm); }
+.sx-sh { margin: 6px 0 0; font-size: var(--nb-text-xs); font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--nb-muted-fg); }
+.sx-tips { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; color: var(--nb-fg); }
+.sx-kind { flex: none; font-size: var(--nb-text-xs); color: var(--nb-muted-fg); }
+.sx-active .sx-kind { color: inherit; }
+@media (max-width: 900px) { .sx-cols { grid-template-columns: minmax(0, 1fr); } .sx-kind { display: none; } }

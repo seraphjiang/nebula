@@ -56,3 +56,14 @@
 @media (prefers-reduced-motion: reduce) { .mg-bar > i[data-indeterminate] { animation: none; } }
 code { font: var(--nb-text-xs) var(--nb-mono); }
 @media (max-width: 640px) { .mg-step, .mg-tool { padding: 14px; } .mg-step-body { padding-left: 0; } }
+
+/* X25.11: the list page shows what can be migrated beside the jobs */
+.mg-cols { display: grid; grid-template-columns: minmax(0, 1fr) 20rem; gap: 20px; align-items: start; }
+.mg-main { min-width: 0; }
+.mg-side { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; background: var(--nb-card); border: 1px solid var(--nb-border); border-radius: var(--nb-radius-lg); font-size: var(--nb-text-sm); }
+.mg-sh { margin: 6px 0 0; font-size: var(--nb-text-xs); font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--nb-muted-fg); }
+.mg-sh:first-child { margin-top: 0; }
+.mg-sl { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.mg-sl li { display: flex; flex-direction: column; }
+.mg-sl .mg-hint { margin: 0; }
+@media (max-width: 900px) { .mg-cols { grid-template-columns: minmax(0, 1fr); } }

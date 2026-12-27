@@ -166,6 +166,22 @@ function Tools({ x, st }: { x: Store; st: State }) {
 }
 
 // ------------------------------------------------------------------ list
+/** What can come in: sources, dashboard importers and query converters that are installed (read only, from /v1/migrate/types). */
+function Supported({ st }: { st: State }) {
+  const t = st.types;
+  if (!t) return null;
+  const importers = t.importers ?? [], translators = t.translators ?? [];
+  return (
+    <aside class="mg-side" aria-label="What can be migrated" data-testid="mg-supported">
+      <h2 class="mg-sh">Sources you can move from</h2>
+      <ul class="mg-sl">{t.sources.map((d) => <li key={d.id}><strong>{d.label}</strong><span class="mg-hint">{d.signals.join(", ")}{d.queryLanguage ? ` · ${d.queryLanguage}` : ""}</span></li>)}</ul>
+      {importers.length > 0 && <><h2 class="mg-sh">Dashboard files</h2><ul class="mg-sl">{importers.map((i) => <li key={i.id}><strong>{i.label ?? i.id}</strong><span class="mg-hint">{i.format}</span></li>)}</ul></>}
+      {translators.length > 0 && <><h2 class="mg-sh">Query converters</h2><ul class="mg-sl">{translators.map((i) => <li key={i.id}><strong>{i.label ?? i.id}</strong><span class="mg-hint">{i.from} to {i.to}</span></li>)}</ul></>}
+      <p class="mg-hint">Each step can be previewed. Nothing is written until you confirm.</p>
+    </aside>
+  );
+}
+
 function List({ x, st }: { x: Store; st: State }) {
   const actions = (
     <>
@@ -178,6 +194,8 @@ function List({ x, st }: { x: Store; st: State }) {
     <div class="mg-page" data-testid="migrate">
       <PageHeader title="Migration" description="Move logs, traces and metrics from another system into OpenTelemetry storage, and convert queries and dashboards. Every step can be previewed first." actions={actions} />
       <Problem st={st} />
+      <div class="mg-cols">
+      <div class="mg-main">
       {st.jobs.length === 0 ? (
         <EmptyState icon="arrow-right-left" title="No migrations yet" description="Start with a source you already run: Splunk, ClickHouse, Prometheus or OpenSearch. You pick what to move, preview the plan, and nothing is written until you confirm."
           actions={<><Button data-testid="empty-new" onClick={() => x.newMigration()}>New migration</Button><Button variant="outline" onClick={() => x.openTool("dashboards")}>Import dashboards only</Button></>} />
@@ -196,6 +214,9 @@ function List({ x, st }: { x: Store; st: State }) {
           ))}
         </ul>
       )}
+      </div>
+      <Supported st={st} />
+      </div>
     </div>
   );
 }

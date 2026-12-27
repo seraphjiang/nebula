@@ -10,7 +10,7 @@
 .viz svg { display: block; max-width: 100%; touch-action: pan-y; }
 .viz-grid { stroke: var(--nb-border); stroke-width: 1; opacity: .6; }
 .viz-axis { stroke: var(--nb-input); stroke-width: 1; }
-.viz-tick { fill: var(--nb-muted-fg); font-size: 11px; font-variant-numeric: tabular-nums; }
+.viz-tick { fill: var(--nb-muted-fg); font-size: 12px; font-variant-numeric: tabular-nums; }
 .viz-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .viz-cross { stroke: var(--nb-muted-fg); stroke-width: 1; stroke-dasharray: 3 3; }
 .viz-dot { stroke: var(--nb-card); stroke-width: 2; }

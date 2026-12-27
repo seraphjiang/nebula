@@ -11,7 +11,7 @@ import type { ComponentChildren } from "preact";
 import { describeError, type Api } from "./api";
 import { Alert, Confirm, Loading, useAsync } from "./kit";
 import { createService, type Ds, type DsType, type Service } from "./service";
-import { describeHealth, type HealthItem } from "./health";
+import { describeHealth, type HealthItem, type HealthView } from "./health";
 import { takePrefill, type Prefill } from "./prefill";
 import { buildSecrets, buildValue, conditionalRequired, fieldsOf, initialValues, type Field, type Values } from "./schemaform";
 
@@ -143,6 +143,31 @@ function DatasourceDialog(p: { svc: Service; types: DsType[]; edit?: Ds; prefill
   );
 }
 
+/** X25.11: one line of facts above the table (how many, health, defaults) and the types beside it (counts per type, query languages). */
+function Summary(p: { rows: Ds[]; types: DsType[]; health: (d: Ds) => HealthView }) {
+  const h = { success: 0, danger: 0, warning: 0, neutral: 0 };
+  for (const d of p.rows) h[p.health(d).tone]++;
+  const tiles: [string, string, string][] = [["Data sources", String(p.rows.length), "connected"], ["Healthy", String(h.success), "last check passed"], ["Failing", String(h.danger), h.danger ? "needs attention" : "none"], ["Not checked", String(h.neutral + h.warning), "use Test on a row"], ["Defaults", String(p.rows.filter((d) => d.default).length), "one per type"]];
+  return (
+    <ul class="ds-strip" data-testid="ds-summary" aria-label="Summary">
+      {tiles.map(([k, v, sub]) => <li key={k} class="ds-tile" data-tone={k === "Failing" && h.danger ? "danger" : undefined}><span class="ds-k">{k}</span><span class="ds-v">{v}</span><span class="ds-s">{sub}</span></li>)}
+    </ul>
+  );
+}
+function TypesPanel(p: { rows: Ds[]; types: DsType[] }) {
+  const n = (t: DsType) => p.rows.filter((d) => d.type === t.id).length;
+  const sorted = [...p.types].sort((a, b) => n(b) - n(a) || a.label.localeCompare(b.label));
+  return (
+    <aside class="ds-side" aria-label="Types" data-testid="ds-types">
+      <h2 class="ds-sh">Types</h2>
+      <ul class="ds-tl">{sorted.map((t) => <li key={t.id}><span class="ds-tn">{t.label}</span><span class="nbv-sub">{(t.queryLanguages ?? []).join(", ") || "no query language"}</span><span class="ds-tc nb-num">{n(t) || ""}</span></li>)}</ul>
+      <h2 class="ds-sh">Health</h2>
+      <ul class="ds-tl"><li><span class="ds-tn">Healthy</span><span class="nbv-sub">The last check passed.</span></li><li><span class="ds-tn">Failing</span><span class="nbv-sub">Unreachable, refused or blocked. Open Test for the reason.</span></li><li><span class="ds-tn">Not checked</span><span class="nbv-sub">No check yet, or billed per call.</span></li></ul>
+      <p class="nbv-sub">Each type can have several sources and one default. Explorer, Metrics and Traces use the default unless you pick another.</p>
+    </aside>
+  );
+}
+
 function Datasources(p: { api: Api }) {
   const svc = useMemo(() => createService(p.api), [p.api]);
   const { toast } = useToast();
@@ -204,6 +229,9 @@ function Datasources(p: { api: Api }) {
           <EmptyState icon="layers" title="Connect your first data source" description="Add OpenSearch, Prometheus, ClickHouse or any type an extension provides. Then query it from Explorer, Metrics and Traces."
             actions={addBtn} />
         ) : (
+          <>
+          <Summary rows={rows} types={types.data ?? []} health={(d) => describeHealth(results[d.id] ?? health.data?.[d.id], { noTest: typeOf(d.type)?.testConnection === false })} />
+          <div class="ds-cols"><div class="ds-main">
           <div class="nbv-wrap"><Table caption="Data sources" class="nbv-table">
             <thead><tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Connection</th><th scope="col">Health</th><th scope="col"><span class="nb-sr">Actions</span></th></tr></thead>
             <tbody>
@@ -234,6 +262,8 @@ function Datasources(p: { api: Api }) {
               })}
             </tbody>
           </Table></div>
+          </div><TypesPanel rows={rows} types={types.data ?? []} /></div>
+          </>
         )}
       {dlg?.kind === "add" && types.data && <DatasourceDialog svc={svc} types={types.data} prefill={prefill ?? undefined} onClose={() => setDlg(null)} onDone={(m) => { setDlg(null); toast({ title: m, variant: "success" }); reload(); }} />}
       {dlg?.kind === "edit" && types.data && <DatasourceDialog svc={svc} types={types.data} edit={dlg.ds} onClose={() => setDlg(null)} onDone={(m) => { setDlg(null); toast({ title: m, variant: "success" }); setResults((x) => { const { [dlg.ds.id]: _, ...rest } = x; return rest; }); reload(); }} />}

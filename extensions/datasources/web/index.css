@@ -10,7 +10,7 @@
 .viz svg { display: block; max-width: 100%; touch-action: pan-y; }
 .viz-grid { stroke: var(--nb-border); stroke-width: 1; opacity: .6; }
 .viz-axis { stroke: var(--nb-input); stroke-width: 1; }
-.viz-tick { fill: var(--nb-muted-fg); font-size: 11px; font-variant-numeric: tabular-nums; }
+.viz-tick { fill: var(--nb-muted-fg); font-size: 12px; font-variant-numeric: tabular-nums; }
 .viz-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .viz-cross { stroke: var(--nb-muted-fg); stroke-width: 1; stroke-dasharray: 3 3; }
 .viz-dot { stroke: var(--nb-card); stroke-width: 2; }
@@ -83,3 +83,21 @@
 
 .ds-loading{padding:16px;border:1px solid var(--nb-border);border-radius:var(--nb-radius-lg);background:var(--nb-card)}
 .ds-missing{margin:0;padding:14px 16px;border:1px solid var(--nb-warning-border);background:var(--nb-warning-bg);color:var(--nb-fg);border-radius:10px;max-width:40rem}
+
+/* X25.11: summary strip and types panel around the list */
+.ds-strip { list-style: none; margin: 0 0 16px; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+.ds-tile { display: flex; flex-direction: column; gap: 2px; padding: 10px 14px; background: var(--nb-card); border: 1px solid var(--nb-border); border-radius: var(--nb-radius-lg); }
+.ds-tile[data-tone="danger"] { border-color: var(--nb-danger); }
+.ds-k { font-size: var(--nb-text-xs); color: var(--nb-muted-fg); font-weight: 550; }
+.ds-v { font-size: var(--nb-text-2xl); font-weight: 650; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.ds-s { font-size: var(--nb-text-xs); color: var(--nb-muted-fg); }
+.ds-cols { display: grid; grid-template-columns: minmax(0, 1fr) 18rem; gap: 20px; align-items: start; }
+.ds-main { min-width: 0; }
+.ds-side { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; background: var(--nb-card); border: 1px solid var(--nb-border); border-radius: var(--nb-radius-lg); font-size: var(--nb-text-sm); }
+.ds-sh { margin: 0; font-size: var(--nb-text-xs); font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--nb-muted-fg); }
+.ds-tl { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.ds-tl li { display: grid; grid-template-columns: 1fr auto; column-gap: 8px; }
+.ds-tl .nbv-sub { grid-column: 1; margin: 0; }
+.ds-tc { grid-row: 1 / span 2; grid-column: 2; align-self: center; font-weight: 600; }
+@media (max-width: 1100px) { .ds-cols { grid-template-columns: minmax(0, 1fr); } .ds-side { display: none; } }
+@media (max-width: 640px) { .ds-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ds-tile:first-child { grid-column: 1 / -1; } }

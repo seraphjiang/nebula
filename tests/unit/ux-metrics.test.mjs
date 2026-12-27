@@ -73,3 +73,15 @@ test("committed metrics satisfy the ratchet and the budgets name measured keys",
   for (const k of Object.keys(target.tasks)) assert.ok(m.tasks[k], "target names an unmeasured task: " + k);
   for (const k of Object.keys(target.density)) assert.ok(m.density[k], "target names an unmeasured screen: " + k);
 });
+
+// X25.10/X25.11/X25.13 (lane C): the formerly sparse pages reach the target bar (15% content, 12 px minimum font) at both widths.
+test("sparse pages carry at least 15% content and no text under 12 px", () => {
+  const m = rv("metrics.json");
+  for (const w of [1440, 390]) for (const s of ["search", "datasources", "migrate", "settings", "admin-store", "me-extensions", "devtools"]) {
+    const d = m.density[`${s}@${w}`];
+    assert.ok(d.contentRatio >= 0.15, `${s}@${w} content ${d.contentRatio}`);
+    assert.ok(d.minFont >= 12, `${s}@${w} min font ${d.minFont}`);
+  }
+  const share = Object.entries(m.density).filter(([k]) => k.endsWith("@1440")).map(([, d]) => d.contentRatio).sort((a, b) => a - b);
+  assert.ok(share[Math.floor(share.length / 2)] >= 0.19, "median content share at 1440 rose from 17% (review 3) to at least 19%");
+});

@@ -295,17 +295,26 @@
   },
   "search@1440": {
    "minFont": {
-    "min": 10.5
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.27
    }
   },
   "datasources@1440": {
    "minFont": {
-    "min": 10.5
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.14
    }
   },
   "datasources-add@1440": {
    "minFont": {
-    "min": 10.5
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.31
    }
   },
   "sample-data@1440": {
@@ -315,12 +324,18 @@
   },
   "migrate@1440": {
    "minFont": {
-    "min": 10.5
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.14
    }
   },
   "settings@1440": {
    "minFont": {
-    "min": 10.5
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.21
    }
   },
   "settings-tokens@1440": {
@@ -335,7 +350,10 @@
   },
   "admin-store@1440": {
    "minFont": {
-    "min": 10.5
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.14
    }
   },
   "admin-audit@1440": {
@@ -345,12 +363,18 @@
   },
   "me-extensions@1440": {
    "minFont": {
-    "min": 10.5
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.27
    }
   },
   "devtools@1440": {
    "minFont": {
-    "min": 10.5
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.32
    }
   },
   "hello@1440": {
@@ -440,17 +464,26 @@
   },
   "search@390": {
    "minFont": {
-    "min": 10.5
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.55
    }
   },
   "datasources@390": {
    "minFont": {
-    "min": 10.5
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.3
    }
   },
   "datasources-add@390": {
    "minFont": {
-    "min": 10.5
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.64
    }
   },
   "sample-data@390": {
@@ -460,12 +493,18 @@
   },
   "migrate@390": {
    "minFont": {
-    "min": 12.5
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.36
    }
   },
   "settings@390": {
    "minFont": {
-    "min": 10.5
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.38
    }
   },
   "settings-tokens@390": {
@@ -480,7 +519,10 @@
   },
   "admin-store@390": {
    "minFont": {
-    "min": 10.5
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.38
    }
   },
   "admin-audit@390": {
@@ -490,12 +532,18 @@
   },
   "me-extensions@390": {
    "minFont": {
-    "min": 11.5
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.51
    }
   },
   "devtools@390": {
    "minFont": {
-    "min": 10.5
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.46
    }
   },
   "hello@390": {

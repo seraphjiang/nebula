@@ -22,7 +22,7 @@
 .ex-hist { margin: 0; }
 .ex-hist svg { display: block; width: 100%; }
 .ex-grid { stroke: var(--nb-border); stroke-width: 1; }
-.ex-tick { fill: var(--nb-muted-fg); font-size: 11px; font-variant-numeric: tabular-nums; }
+.ex-tick { fill: var(--nb-muted-fg); font-size: 12px; font-variant-numeric: tabular-nums; }
 .ex-hit { fill: transparent; cursor: pointer; }
 .ex-bar-r { fill: var(--nb-series-1); cursor: pointer; transition: opacity var(--nb-dur-1) var(--nb-ease); }
 .ex-bar-r[data-hot="true"] { opacity: .75; }

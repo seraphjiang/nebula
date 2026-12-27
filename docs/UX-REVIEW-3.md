@@ -141,3 +141,12 @@ The bar is raised every pass: when a lane lands, lower `budget-ratchet.json` to 
 - Correlation in Grafana (the local Grafana has no log or trace data), Grafana on phones for tasks, and Grafana panel editing.
 - Keyboard-only effort beyond the palette, screen reader behaviour and zoom/text-size scaling; dark mode was reviewed on the context screenshots but not scored separately (no contrast regression was seen).
 - The live test site (token never used); everything above is the built binary with seeded fixtures.
+
+## 9. Fixes (lane C: X25.10, X25.11, X25.13 partly)
+
+Evidence: `docs/ux/review3/fixes-c/<page>-before.jpg` and `-after.jpg` (1440 px, light), `settings-after-390.jpg`; numbers in `metrics.json` and the ratchet.
+
+- X25.10, Settings is a hub: a section list (You: Account; Access: API tokens; Interface: Appearance and density; Workspace: Agent provider, Workspace, From extensions) beside the open section. It opens on Account (no more "open on Workspace under a Data sources tab"), the duplicate Data sources tab is gone (`?tab=datasources` opens Workspace, which links to the Data sources page), appearance and density use the same commands as the theme menu (`theme.mode`, `density.set`), the agent provider shows status and stores or removes the key (write only, redacted), and a server that answers 501 for tokens now says "API tokens are not available on this server" instead of a raw API error. Command ids and the secret redaction rules are unchanged.
+- X25.11, content share at 1440 (before, after): Search 10 to 29% (lists everything indexed, tips panel), Data sources 7 to 15% (summary strip, types and health panel), Migration 7 to 15% (what can be migrated panel), Settings 9 to 22%, Extensions Store 9 to 15% (summary strip, how installing works), Developer tools 24 to 33% (one summary line per row, details on demand, no centred 1200 px column), My extensions 17 to 29% and 2.3 to 1.2 screens (two columns, two-line descriptions). Median at 1440 17 to 20%. Phones went up as well (all seven pages at least 31%).
+- X25.13, the kit and shell minimum font is 12 px (`--nb-text-2xs`, kbd, nav labels, menu labels, avatars, chart ticks, inline code). Left for other lanes: nothing known; the ratchet pins 12 px on these pages.
+- Not fixed: the API tokens screen in the harness build is the honest unavailable state (10% content); when tokens exist the page is the table as before.

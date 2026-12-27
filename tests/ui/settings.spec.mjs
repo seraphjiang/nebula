@@ -58,10 +58,10 @@ test("admin installs, approves, filters, changes policy and uninstalls from /adm
     await page.getByTestId("nav-settings").click();
     await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
     await expect(page.getByRole("tab", { name: "Extensions", exact: true })).toHaveCount(0);
-    await page.getByRole("tab", { name: "Data sources" }).click();
-    await expect(page.getByTestId("settings-datasources-missing")).toContainText("Install the Datasources extension"); // not installed on this server
-    await page.getByRole("tab", { name: "Workspace" }).click();
+    await expect(page.getByRole("tab", { name: "Data sources" })).toHaveCount(0); // not repeated: Data sources is its own destination
+    await page.getByRole("tab", { name: "Workspace", exact: true }).click();
     await expect(page.getByTestId("settings-workspace")).toContainText("acme");
+    await expect(page.getByTestId("settings-datasources-missing")).toContainText("Install the Datasources extension"); // not installed on this server
     await page.getByRole("tab", { name: "From extensions" }).click();
     await expect(page.getByText("No extension settings pages")).toBeVisible();
     await a11yCheck(page);
@@ -79,7 +79,7 @@ test("admin installs, approves, filters, changes policy and uninstalls from /adm
   });
 });
 
-test("the data sources tab links to the page of the Data sources extension", async ({ browser }) => {
+test("the workspace section links to the page of the Data sources extension (the old ?tab=datasources opens it)", async ({ browser }) => {
   await withServer(async (srv) => {
     const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/settings?tab=datasources");
     await page.getByTestId("settings-open-datasources").click();
@@ -179,6 +179,46 @@ test("settings: two tab levels at most, one unsigned note, no empty Categories c
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     const name = await first.locator('td[data-label="Extension"]').boundingBox();
     expect(name.width, "the name is not squeezed to one word per line").toBeGreaterThan(200);
+    await context.close();
+  });
+});
+
+// X25.10: Settings is a hub of grouped sections, opens on the first one, repeats nothing, and says plainly what is unavailable.
+test("settings hub: grouped sections, opens on Account, appearance works, tokens and agent are honest, 390 px, axe", async ({ browser }) => {
+  await withServer(async (srv) => {
+    const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/settings");
+    const tabs = page.getByRole("tablist", { name: "Settings" }).getByRole("tab");
+    await expect(tabs).toHaveText(["Account", "API tokens", "Appearance and density", "Agent provider", "Workspace", "From extensions"]);
+    await expect(tabs.first()).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByTestId("settings-account")).toContainText("acme");
+    await a11yCheck(page);
+    // appearance: density and colour scheme go through the same commands as the theme menu
+    await page.getByRole("tab", { name: "Appearance and density" }).click();
+    await page.getByTestId("set-density-compact").click();
+    await expect(page.locator("html")).toHaveAttribute("data-density", "compact");
+    await expect(page.getByTestId("set-density-compact")).toHaveAttribute("aria-pressed", "true");
+    await page.getByTestId("set-mode-dark").click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+    await a11yCheck(page);
+    await page.getByTestId("set-mode-light").click();
+    await page.getByTestId("set-density-default").click();
+    // tokens: either the list or a plain-language unavailable notice, never a raw "not implemented" error
+    await page.getByRole("tab", { name: "API tokens" }).click();
+    await expect(page.getByTestId("settings-tokens")).toBeVisible();
+    await expect(page.getByTestId("settings-tokens")).not.toContainText("defined in the API but not implemented");
+    // agent provider: facts or a notice, and the key field is a redacted password input
+    await page.getByRole("tab", { name: "Agent provider" }).click();
+    await expect(page.getByTestId("settings-agent")).toBeVisible();
+    const key = page.getByTestId("agent-key");
+    if (await key.count()) { await expect(key).toHaveAttribute("type", "password"); await expect(page.getByTestId("agent-key-save")).toBeDisabled(); }
+    // keyboard: arrows move between sections
+    await page.getByRole("tab", { name: "Account" }).click();
+    await page.keyboard.press("ArrowDown");
+    await expect(page.getByRole("tab", { name: "API tokens" })).toHaveAttribute("aria-selected", "true");
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await expect(page.getByTestId("settings-tab-account")).toBeVisible();
+    await a11yCheck(page);
     await context.close();
   });
 });
