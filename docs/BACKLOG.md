@@ -279,3 +279,4 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 - [ ] R28-03 pivot mark in extensions/_shared/src/links.ts bound to a hash of the exact target path+query and consumed on any arrival
 - [x] X21.5 Visual QA: independent critique written (docs/UX-CRITIQUE.md, 3 blockers, 10 major, 14 minor, 25-item punch list)
 - [~] X21.7 Fix the critique punch list in three parallel lanes: shell (Home, nav, palette, agent panel), lagging extensions (Dashboards, Search, Sample data, Datasources), data pages and mobile (Explorer, Metrics, Trace, Settings, Admin)
+- [ ] R29-01 (major) agent panel: chips must show exactly what buildContext sends (query text and first data row currently go to the model unseen); row data and query text opt-in; contract test that chip keys equal context keys (with the shell lane)
