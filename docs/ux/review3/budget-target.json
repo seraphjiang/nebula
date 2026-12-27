@@ -1,0 +1,533 @@
+{
+ "note": "Target bar proposed in docs/UX-REVIEW-3.md. Expected to fail today; each X25.2 fix lane removes violations. Run: node scripts/ux-metrics.mjs --budget=target",
+ "tasks": {
+  "first-result:Explorer@1440": {
+   "steps": {
+    "max": 1
+   }
+  },
+  "first-result:Metrics@1440": {
+   "steps": {
+    "max": 1
+   }
+  },
+  "first-result:Traces@1440": {
+   "steps": {
+    "max": 1
+   }
+  },
+  "add-data-source@1440": {
+   "steps": {
+    "max": 5
+   }
+  },
+  "add-sample-data@1440": {
+   "steps": {
+    "max": 2
+   }
+  },
+  "correlate:log-to-trace@1440": {
+   "steps": {
+    "max": 2
+   }
+  },
+  "correlate:log-to-trace-to-metrics-and-back@1440": {
+   "steps": {
+    "max": 4
+   }
+  },
+  "first-result:Explorer@390": {
+   "steps": {
+    "max": 2
+   }
+  },
+  "first-result:Metrics@390": {
+   "steps": {
+    "max": 2
+   }
+  },
+  "first-result:Traces@390": {
+   "steps": {
+    "max": 2
+   }
+  },
+  "add-data-source@390": {
+   "steps": {
+    "max": 6
+   }
+  },
+  "add-sample-data@390": {
+   "steps": {
+    "max": 3
+   }
+  },
+  "correlate:log-to-trace@390": {
+   "steps": {
+    "max": 3
+   }
+  },
+  "correlate:log-to-trace-to-metrics-and-back@390": {
+   "steps": {
+    "max": 5
+   }
+  },
+  "install-and-enable-extension@1440": {
+   "steps": {
+    "max": 6
+   }
+  },
+  "configure:extension-policy@1440": {
+   "steps": {
+    "max": 3
+   }
+  }
+ },
+ "density": {
+  "home@1440": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.15
+   }
+  },
+  "home-empty@1440": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.15
+   }
+  },
+  "explorer@1440": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.15
+   }
+  },
+  "explorer-row-open@1440": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.15
+   }
+  },
+  "metrics@1440": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.15
+   }
+  },
+  "traces@1440": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.15
+   }
+  },
+  "traces-results@1440": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.15
+   }
+  },
+  "trace-detail@1440": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.15
+   }
+  },
+  "dashboards@1440": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.15
+   }
+  },
+  "dashboard-view@1440": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.15
+   }
+  },
+  "dashboard-editor@1440": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.15
+   }
+  },
+  "dashboard-panel-editor@1440": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.15
+   }
+  },
+  "search@1440": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.15
+   }
+  },
+  "datasources@1440": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.15
+   }
+  },
+  "datasources-add@1440": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.15
+   }
+  },
+  "sample-data@1440": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.15
+   }
+  },
+  "migrate@1440": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.15
+   }
+  },
+  "settings@1440": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.15
+   }
+  },
+  "settings-tokens@1440": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.15
+   }
+  },
+  "admin-installed@1440": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.15
+   }
+  },
+  "admin-store@1440": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.15
+   }
+  },
+  "admin-audit@1440": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.15
+   }
+  },
+  "me-extensions@1440": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.15
+   }
+  },
+  "devtools@1440": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.15
+   }
+  },
+  "hello@1440": {
+   "minFont": {
+    "min": 12
+   }
+  },
+  "palette@1440": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.15
+   }
+  },
+  "agent-panel@1440": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.15
+   }
+  },
+  "signin@1440": {
+   "minFont": {
+    "min": 12
+   }
+  },
+  "not-found@1440": {
+   "minFont": {
+    "min": 12
+   }
+  },
+  "home@390": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.25
+   }
+  },
+  "home-empty@390": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.25
+   }
+  },
+  "explorer@390": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.25
+   }
+  },
+  "explorer-row-open@390": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.25
+   }
+  },
+  "metrics@390": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.25
+   }
+  },
+  "traces@390": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.25
+   }
+  },
+  "traces-results@390": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.25
+   }
+  },
+  "trace-detail@390": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.25
+   }
+  },
+  "dashboards@390": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.25
+   }
+  },
+  "dashboard-view@390": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.25
+   }
+  },
+  "dashboard-editor@390": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.25
+   }
+  },
+  "dashboard-panel-editor@390": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.25
+   }
+  },
+  "search@390": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.25
+   }
+  },
+  "datasources@390": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.25
+   }
+  },
+  "datasources-add@390": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.25
+   }
+  },
+  "sample-data@390": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.25
+   }
+  },
+  "migrate@390": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.25
+   }
+  },
+  "settings@390": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.25
+   }
+  },
+  "settings-tokens@390": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.25
+   }
+  },
+  "admin-installed@390": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.25
+   }
+  },
+  "admin-store@390": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.25
+   }
+  },
+  "admin-audit@390": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.25
+   }
+  },
+  "me-extensions@390": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.25
+   }
+  },
+  "devtools@390": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.25
+   }
+  },
+  "hello@390": {
+   "minFont": {
+    "min": 12
+   }
+  },
+  "palette@390": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.25
+   }
+  },
+  "agent-panel@390": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.25
+   }
+  },
+  "signin@390": {
+   "minFont": {
+    "min": 12
+   }
+  },
+  "not-found@390": {
+   "minFont": {
+    "min": 12
+   }
+  }
+ }
+}
