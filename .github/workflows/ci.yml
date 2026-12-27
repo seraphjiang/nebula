@@ -343,6 +343,12 @@ jobs:
       contents: write # create the GitHub release
     steps:
       - uses: actions/checkout@v4
+      # X27.3: the tag must be v<VERSION>, and VERSION, package.json and the OpenAPI version must agree (node scripts/version.mjs check).
+      - env:
+          TAG: ${{ github.ref_name }} # via env, never interpolated into the script
+        run: |
+          test "$TAG" = "v$(cat VERSION)" || { echo "tag $TAG does not match VERSION $(cat VERSION)" >&2; exit 1; }
+          node scripts/version.mjs check
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod

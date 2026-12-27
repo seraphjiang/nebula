@@ -389,7 +389,7 @@ Pass 2 headline: step bars all met (add data source 4, install 5, correlate 4, f
 ### X27 Release versions x.y.z
 - [x] X27.1 VERSION file, `scripts/version.mjs` (show, check, bump, --tag), CHANGELOG.md, Makefile stamps VERSION, unit test that VERSION, package.json and OpenAPI agree
 - [x] X27.2 expose the version in the admin settings page and `GET /v1/version`; extension manifests keep their own versions (compat via engines)
-- [ ] X27.3 CI: on tag vX.Y.Z build the release and attach checksums; fail if the tag differs from VERSION
+- [x] X27.3 CI: on tag vX.Y.Z build the release and attach checksums; fail if the tag differs from VERSION
 
 ### Review pass 40
 - [ ] R40-01 (nit) unauthenticated `/healthz` returns the exact release version: return only status, or gate the version behind a config option (default off); keep `GET /v1/version` authenticated
