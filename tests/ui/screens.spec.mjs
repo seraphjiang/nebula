@@ -58,7 +58,7 @@ const scenes = {
   async "admin-store"(ctx) { return ctx.admin("/admin/extensions", async (p) => { await p.getByRole("tab", { name: "Store" }).click(); await p.getByRole("table").waitFor().catch(() => {}); }); },
   async "admin-revocations"(ctx) { return ctx.admin("/admin/extensions", async (p) => { await p.getByRole("tab", { name: "Revocations" }).click(); }); },
   async "admin-audit"(ctx) { return ctx.admin("/admin/extensions", async (p) => { await p.getByRole("tab", { name: "Audit log" }).click(); await p.getByRole("table").waitFor().catch(() => {}); }); },
-  async "admin-settings"(ctx) { return ctx.admin("/admin/extensions", async (p) => { await p.getByRole("tab", { name: "Settings" }).click(); await p.getByText("Trusted publisher keys").waitFor(); }); },
+  async "admin-settings"(ctx) { return ctx.admin("/admin/extensions", async (p) => { await p.getByRole("tab", { name: "Trust" }).click(); await p.getByText("Trusted publisher keys").waitFor(); }); },
   async "my-extensions"(ctx) { return ctx.admin("/me/extensions", async (p) => { await p.getByText("Hello").first().waitFor(); }); },
   async "hello"(ctx) { return ctx.admin("/hello", async (p) => { await p.locator('[data-extension="nebula.hello"]').waitFor(); }); },
   async "not-found"(ctx) { return ctx.admin("/no/such/page"); },
