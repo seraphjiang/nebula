@@ -283,3 +283,15 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 - [ ] X23 Share the UI kit across extensions instead of bundling a copy into each (import map entry for @nebula/ui and @nebula/ui/data served once, with a version check and the closed-root/CSP rules kept); every extension currently carries about 25 KB gzip of kit, which is why every kit change forces budget raises in 9 extensions
 - [x] R30-01 agent context: an extension's runtime `sensitive:false` is honoured only if its manifest declares that context key as non-sensitive (or the value passes an ids-and-counts shape check), same pattern as R10-01
 - [x] R30-02 extensions/_shared/src/plain.ts: replace the regex lookbehind (Safari before 16.4 cannot parse the bundle)
+- [x] X21.5b Second independent critique (docs/UX-CRITIQUE-2.md): of 25 earlier items 6 closed, 17 partly, 2 open; no blockers
+- [~] X21.9 Fix the second punch list in two lanes: shell (nav highlight, Hello sample placement, agent panel layout/composer/sent-vs-withheld view, breadcrumbs, sign-in, Home getting-started and health loading cue) and extensions (developer text and API paths out of user-facing errors and search results, compact dashboard panel errors, Traces tables, Extensions/Store tables, mobile trace waterfall)
+- [ ] R31-01 (major, X23) shared Preact: freeze preact.options and shared kit exports after shell init, keep sensitive shell views on a private Preact copy, negative tests (must land with X23)
+- [ ] R31-02 (nit, X23) see feedback/20261227-pass31.md
+- [ ] R31-03 (nit) sign-in dummyHash must use the same hash parameters as real (possibly upgraded) hashes so unknown-user timing stays equal
+
+## X24 UX flow and information design (user request 2026-12-27)
+- [x] X24.1 Flow and IA design (no product code): for Explorer, Metrics, Traces and the cross-signal journey write docs/UX-FLOWS.md: user goals and jobs, the main sections and their order, what is shown first, how data is presented (table vs events vs histogram, field summaries, density, time handling), the minimum input to get a first result (defaults for datasource, time range, query, fields), progressive disclosure of advanced options, keyboard flow, empty and error flows; clickable HTML prototypes under docs/ux/proto/ with screenshots; review by the coordinator and the user before implementation
+- [ ] X24.2 Implement the Explorer redesign from X24.1 (one primary action, smart defaults, remembered choices, query assist, results first)
+- [ ] X24.3 Implement Metrics and Traces flows from X24.1
+- [ ] X24.4 Cross-signal journey (logs to metrics to traces and back) and Home entry points from X24.1
+- [x] X24.1 Flow and IA design delivered (docs/UX-FLOWS.md, 9 prototypes under docs/ux/proto/ with 36 screenshots, 10 slices S1-S10); waiting for the product owner's answers to the six open questions before X24.2+

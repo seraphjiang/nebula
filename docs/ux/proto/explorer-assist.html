@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Explorer query assist</title><link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="proto.css"><script src="proto.js"></script></head>
+<body><div class="app">
+<nav class="rail" aria-label="Primary"><div class="logo"></div>
+<a href="explorer-results.html" aria-current=page><span>Logs</span></a><a href="metrics.html" ><span>Metrics</span></a><a href="traces.html" ><span>Traces</span></a><a href="index.html" ><span>Index</span></a><div class="sp"></div>
+<a href="#" data-toggle-theme title="Theme"><span>Theme</span></a></nav>
+<div class="main">
+<header class="scope"><h1>Logs</h1><span class="chip" title="Datasource"><span class="dot"></span>otel-logs <span class="muted hide-m">opensearch</span><span class="caret">&#9662;</span></span><span class="chip" title="Time range, shared by Logs, Metrics and Traces">Last 1 hour <span class="caret">&#9662;</span></span><span class="chip hide-m" title="Refresh">Off <span class="caret">&#9662;</span></span><div class="sp"></div><a class="btn quiet hide-m" href="#">Share</a><a class="btn" href="#">Run <kbd class="hide-m" style="background:transparent;color:inherit;border-color:currentColor;opacity:.7">Ctrl Enter</kbd></a></header>
+<div class="page"><div class="qbar"><div class="qbox focus" role="search"><span class="mono">ser</span><span class="cur"></span><span class="lang hide-m" title="Language: auto-detected, click to switch">Search &middot; PPL</span></div><div class="drop" role="listbox" aria-label="Suggestions">
+<h4>Fields</h4>
+<div class="opt sel"><span class="ty">a</span><span class="k">service:</span><span class="d">string &middot; 6 values: payment, checkout, frontend&hellip;</span></div>
+<div class="opt"><span class="ty">a</span><span class="k">severity:</span><span class="d">INFO, WARN, ERROR</span></div>
+<div class="opt"><span class="ty">#</span><span class="k">status_code:</span><span class="d">number &middot; 200, 402, 500</span></div>
+<h4>Recent</h4>
+<div class="opt"><span class="ty">&#8635;</span><span class="k">severity:ERROR service:payment</span><span class="d">yesterday</span></div>
+<h4>Saved</h4>
+<div class="opt"><span class="ty">&#9733;</span><span class="k">Checkout failures</span><span class="d">team &middot; Ada</span></div>
+<h4>Write it as PPL</h4>
+<div class="opt"><span class="ty">&gt;_</span><span class="k">source=otel-logs-demo | where severity_text = 'ERROR'</span><span class="d">Tab to switch</span></div>
+<div class="dropfoot"><span><kbd>&uarr;</kbd><kbd>&darr;</kbd> move</span><span><kbd>Tab</kbd> accept</span><span><kbd>Enter</kbd> run</span><span><kbd>Esc</kbd> close</span><span class="sp"></span><span>Compiles to PPL: <a href="#">show</a></span></div></div></div>
+<div style="height:380px" class="hide-m"></div><div class="muted" style="font-size:var(--nb-text-xs)">In the product the previous results stay visible, dimmed, under the list; Esc closes it and returns focus to the results.</div></div>
+<div class="proto-note">Prototype (static, sample data). One bar: words search, field:value makes a filter pill, source= or a leading pipe switches to PPL, SELECT to SQL. <a href="explorer-results.html">Results</a></div>
+</div></div></body></html>
