@@ -256,6 +256,8 @@ test.describe("Metrics (fake Prometheus)", () => {
   test("saved queries: 'only me' stays private (another user does not see it), workspace ones show their owner; a viewer's query is refused plainly", async ({ browser }) => {
     const a = await open(browser, env.srv);
     await type(a.page, "A", "up");
+    await expect(a.page.getByTestId("save-name")).toHaveCount(0); // saved queries stay folded until there is one
+    await a.page.getByTestId("saved-toggle").click();
     await a.page.getByTestId("save-name").fill("Private one");
     await a.page.getByTestId("save").click();
     await expect(a.page.getByTestId("saved-Private_one")).toBeVisible();

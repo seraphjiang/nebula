@@ -14,7 +14,8 @@ test("installed tab lists extensions with status and signed badges and an approv
   const m = await mountShadow(<AdminExtensions api={api} />);
   const row = m.q('tr[data-ext="nebula.hello"]');
   assert.match(row.textContent!, /Awaiting approval/);
-  assert.match(row.textContent!, /Unsigned/);
+  assert.match(m.q('[data-testid="unsigned-note"]').textContent!, /unsigned/i, "unsigned is said once, above the table");
+  assert.doesNotMatch(row.textContent!, /Unsigned/, "not repeated on every row");
   assert.ok(byText(m, "button", "Review and approve"));
   assert.ok(m.qa("select").some((s) => s.getAttribute("aria-label") === "Policy for Hello"), "policy select is labelled");
   m.unmount();

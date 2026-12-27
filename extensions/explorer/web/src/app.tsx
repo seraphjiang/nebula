@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { cellText, frameLength, frameToObjects, framesToSeries, uniqueNames, type Frame } from "@nebula/sdk";
 import { Alert, Badge, Button, EmptyState, Icon, Input, PageHeader, Select, Skeleton } from "@nebula/ui";
-import { ChartPanel, Chips, DataToolbar, ErrorState, KeyHint, RangePicker, SidePanel, ToolbarGroup, Workbench } from "@nebula/ui/data";
+import { ChartPanel, Chips, DataToolbar, ErrorState, KeyHint, RangePicker, SidePanel, ToolbarGroup, Workbench, rangeLabel } from "@nebula/ui/data";
 import { rangeError } from "../../../_shared/src/timerange";
 import { TimeSeriesChart } from "../../../_shared/src/chart";
 import type { ExtensionContext } from "@nebula/sdk";
-import { LANG_LABEL, fieldStats, metricsLink, serviceOf, shapeOf, spanRows, traceIdOf, traceLink } from "./logic";
+import { LANG_LABEL, fieldStats, metricsLink, plain, serviceOf, shapeOf, spanRows, traceIdOf, traceLink } from "./logic";
 import type { Explorer, State } from "./store";
 
 const tid = (s: string) => s.replace(/[^a-z0-9_-]/gi, "_");
@@ -116,6 +116,8 @@ function Fields({ x, st, frame }: { x: Explorer; st: State; frame: Frame | undef
 function Saved({ x, st, navigate }: { x: Explorer; st: State; navigate: (p: string) => void }) {
   const [name, setName] = useState("");
   const [copied, setCopied] = useState("");
+  const [fold, setFold] = useState<boolean | null>(null); // null: follow the content (open once something is saved)
+  const open = fold ?? st.saved.length > 0;
   const save = () => x.save(name, st.savedScope).then(() => setName(""), (e) => x.setNotice(String(e.message ?? e)));
   const copy = async () => {
     const link = location.origin + (document.querySelector("base")?.getAttribute("href")?.replace(/\/$/, "") ?? "") + x.shareLink();
@@ -123,7 +125,7 @@ function Saved({ x, st, navigate }: { x: Explorer; st: State; navigate: (p: stri
     navigate(x.shareLink()); // the address bar now holds the same link
   };
   return (
-    <SidePanel title="Saved queries" count={st.saved.length} testId="saved" label="Saved queries"
+    <SidePanel title="Saved queries" count={st.saved.length} testId="saved" label="Saved queries" collapsible open={open} onToggle={() => setFold(!open)}
       actions={<Button size="sm" variant="ghost" data-testid="share" disabled={!st.text.trim()} onClick={() => void copy()} title="Copy a link to this query"><Icon name="copy" size={14} />Copy link</Button>}>
       <form class="ex-save" onSubmit={(e) => { e.preventDefault(); if (name.trim() && st.text.trim()) void save(); }}>
         <Input aria-label="Name for this query" data-testid="save-name" placeholder="Name this query" value={name} onInput={(e) => setName((e.currentTarget as HTMLInputElement).value)} />
@@ -133,7 +135,7 @@ function Saved({ x, st, navigate }: { x: Explorer; st: State; navigate: (p: stri
         </select>
       </form>
       {copied && <p class="nb-hint" data-testid="copied">{copied}</p>}
-      {!st.saved.length ? <p class="nb-hint ex-sidehint">Nothing saved yet. Name the current query above to keep it, or share it with the workspace.</p> : (
+      {!st.saved.length ? <p class="nb-hint ex-sidehint">Nothing saved yet.</p> : (
         <ul class="ex-saved">
           {st.saved.map((q) => (
             <li key={q.scope + q.id}>
@@ -214,7 +216,7 @@ function Starters({ x, label }: { x: Explorer; label?: string }) {
 
 function Results({ x, st }: { x: Explorer; st: State }) {
   if (st.status === "running" && !st.out) return <ChartPanel title="Results" loading skeletonHeight={180} testId="loading" />;
-  if (st.status === "error") return <ErrorState title="The query failed" message={st.error} hint={st.errorHint} testId="error" onRetry={() => void x.run()} />;
+  if (st.status === "error") return <ErrorState title="The query failed" message={plain(st.error) || "The request failed."} hint={plain(st.errorHint)} testId="error" onRetry={() => void x.run()} />;
   if (!st.out) return (
     <EmptyState icon="search" title="Run a query to see results" description={`Type a ${LANG_LABEL[st.lang] ?? st.lang} query above and run it. Pick a time range to limit it.`}
       actions={<span class="ex-run-hint"><KeyHint keys={["Mod", "Enter"]} />&nbsp;to run</span>} />
@@ -247,6 +249,7 @@ function QueryBar({ x, st }: { x: Explorer; st: State }) {
   const langs = x.langsOf(x.ds());
   const errs = st.analysis?.diagnostics.filter((d) => d.severity === "error") ?? [];
   const warns = st.analysis?.diagnostics.filter((d) => d.severity === "warning") ?? [];
+  const problems = [...errs, ...warns];
   const insert = (c: { label: string; insert?: string }) => {
     const add = c.insert ?? c.label;
     const t = st.text;
@@ -265,8 +268,9 @@ function QueryBar({ x, st }: { x: Explorer; st: State }) {
         onInput={(e) => x.setText((e.currentTarget as HTMLTextAreaElement).value)}
         onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); void x.run(); } }} />
       <div id="ex-diag" class="ex-diag" aria-live="polite" data-testid="diagnostics">
-        {errs.map((d, i) => <p key={i} class="nb-error" role="alert">Line {d.line}, column {d.column}: {d.message}</p>)}
-        {warns.map((d, i) => <p key={"w" + i} class="nb-hint">Line {d.line}, column {d.column}: {d.message}</p>)}
+        {problems.slice(0, 1).map((d, i) => <p key={i} class={d.severity === "error" ? "nb-error" : "nb-hint"} role={d.severity === "error" ? "alert" : undefined}>Line {d.line}, column {d.column}: {plain(d.message) || d.message}</p>)}
+        {problems.length > 1 && <details class="ex-more-problems"><summary>{problems.length - 1} more {problems.length === 2 ? "problem" : "problems"}</summary>
+          {problems.slice(1).map((d, i) => <p key={i} class={d.severity === "error" ? "nb-error" : "nb-hint"}>Line {d.line}, column {d.column}: {plain(d.message) || d.message}</p>)}</details>}
         {st.analysis?.valid && !errs.length && st.analysis.summary && <p class="nb-hint" data-testid="query-summary">{st.analysis.summary}</p>}
       </div>
       {(!st.text.trim() || st.text === x.exampleFor(st.lang)) && <Starters x={x} label="Starters" />}
@@ -289,19 +293,19 @@ export function Explorer({ ctx, x, navigate, go }: { ctx: ExtensionContext; x: E
   return (
     <div class="ex" data-testid="explorer">
       <PageHeader title="Explorer" description="Search logs and events with PPL or SQL, then pivot to traces and metrics." />
-      <DataToolbar label="Explorer options" actions={<>
+      <DataToolbar label="Explorer options" summary={rangeLabel(st.range)} actions={<>
         <span class="ex-run-hint"><KeyHint keys={["Mod", "Enter"]} label="Run the query" /></span>
         <Button data-testid="run" onClick={() => void x.run()} loading={st.status === "running"}>Run</Button>
       </>}>
-        <ToolbarGroup label="Data source"><Select aria-label="Data source" data-testid="ds-select" value={st.dsId} onChange={(e) => void x.setDatasource((e.currentTarget as HTMLSelectElement).value)} options={st.datasources.map((d) => ({ value: d.id, label: `${d.name} (${d.type})` }))} /></ToolbarGroup>
+        <ToolbarGroup label="Data source" primary><Select aria-label="Data source" data-testid="ds-select" value={st.dsId} onChange={(e) => void x.setDatasource((e.currentTarget as HTMLSelectElement).value)} options={st.datasources.map((d) => ({ value: d.id, label: `${d.name} (${d.type})` }))} /></ToolbarGroup>
         <ToolbarGroup label="Time range"><RangePicker value={st.range} validate={rangeError} onChange={(r) => x.setRange(r)} /></ToolbarGroup>
         {st.lang === "ppl" && <ToolbarGroup label="Time field" inline><Input aria-label="Time field" data-testid="time-field" value={st.timeField} onChange={(e) => x.setTimeField((e.currentTarget as HTMLInputElement).value)} /></ToolbarGroup>}
       </DataToolbar>
       <QueryBar x={x} st={st} />
       {(st.status === "ok" && st.out) || st.notice ? (
         <div class="ex-status" aria-live="polite">
-          {st.status === "ok" && st.out && <p class="nb-hint" data-testid="status"><Badge tone="success" dot>ok</Badge> {rows} rows in {st.out.ms} ms</p>}
-          {st.notice && <p class="nb-hint" data-testid="notice">{st.notice}</p>}
+          {st.status === "ok" && st.out && <p class="ex-meta" data-testid="status"><Icon name="check" size={13} /> {rows} rows in {st.out.ms} ms</p>}
+          {st.notice && <p class="nb-hint" data-testid="notice">{plain(st.notice) || st.notice}</p>}
         </div>
       ) : <div class="ex-status" aria-live="polite" />}
       <Workbench id="explorer.main" sidebarLabel="fields" sidebar={<><Fields x={x} st={st} frame={first && st.out && shapeOf(first) !== "trace" ? first : undefined} /><Saved x={x} st={st} navigate={navigate} /></>}>

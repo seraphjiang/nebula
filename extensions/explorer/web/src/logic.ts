@@ -205,3 +205,5 @@ export function fromParams(p: URLSearchParams): Partial<Shareable> {
 }
 
 export const errMessage = (e: unknown): string => (e instanceof Error ? e.message + ((e as { hint?: string }).hint ? " " + (e as { hint?: string }).hint : "") : String(e));
+
+export { plain } from "../../../_shared/src/plain";

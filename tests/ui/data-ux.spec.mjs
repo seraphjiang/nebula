@@ -251,3 +251,95 @@ test.describe("screenshot baselines", () => {
     }
   }
 });
+
+// X21.7c (docs/UX-CRITIQUE.md): at 390 px the data pages are one toolbar row plus a Filters panel with the result first, tables become cards,
+// the Traces tables align, and the trace page has one header.
+test.describe("narrow screens: toolbar row, Filters panel, results first, cards", () => {
+  for (const [name, path] of PAGES) {
+    test(`${name}: one toolbar row; the other options open from Filters`, async ({ browser }) => {
+      const { page, context } = await open(browser, path, { width: 390, height: 844 });
+      const row = await page.locator(".nbd-toolbar :is(.nbd-toolbar-main > .nbd-group[data-primary], .nbd-toolbar > .nbd-filters-btn, .nbd-toolbar > .nbd-toolbar-actions)").evaluateAll((els) => els.filter((e) => e.getBoundingClientRect().width > 0).map((e) => Math.round(e.getBoundingClientRect().top)));
+      expect(row.length, "primary group, Filters button and actions are all shown").toBe(3);
+      expect(Math.max(...row) - Math.min(...row), `tops ${row}`).toBeLessThanOrEqual(4);
+      await expect(page.getByTestId("range-picker")).toBeHidden();
+      const f = page.getByTestId("toolbar-filters");
+      await expect(f).toHaveAttribute("aria-expanded", "false");
+      await f.click();
+      await expect(f).toHaveAttribute("aria-expanded", "true");
+      await expect(page.getByTestId("range-picker")).toBeVisible();
+      await page.getByTestId("range-6h").click();
+      await expect(f).toContainText("6 hours");
+      const m = await overflow(page);
+      expect(m.bad).toEqual([]);
+      await context.close();
+    });
+  }
+  test("explorer: the results come before the fields sidebar, and saved queries start folded", async ({ browser }) => {
+    const { page, context } = await open(browser, "/explorer", { width: 390, height: 844 });
+    await page.getByTestId("results-table").waitFor();
+    const r = await page.getByTestId("results-table").boundingBox(), side = await page.getByTestId("field-sidebar").boundingBox();
+    expect(r.y, "results above the fields").toBeLessThan(side.y);
+    expect(r.y, "results start in the first screen").toBeLessThan(844);
+    await expect(page.getByTestId("save-name")).toHaveCount(0);
+    await page.getByTestId("saved-toggle").click();
+    await expect(page.getByTestId("save-name")).toBeVisible();
+    await context.close();
+  });
+  test("traces: the list is cards that fit, with a label before every value", async ({ browser }) => {
+    const { page, context } = await open(browser, "/traces", { width: 390, height: 844 });
+    await page.getByTestId("search-latest").click();
+    await page.getByTestId("trace-results").waitFor();
+    const cell = page.locator('[data-testid="trace-row-0"] td[data-label="Duration"]');
+    await expect(cell).toBeVisible();
+    const box = await cell.boundingBox();
+    expect(box.x + box.width, "the Duration cell is inside the viewport").toBeLessThanOrEqual(390);
+    expect(await page.locator('[data-testid="trace-row-0"] td[data-label]').count()).toBeGreaterThanOrEqual(6);
+    const m = await overflow(page);
+    expect(m.bad).toEqual([]);
+    await context.close();
+  });
+});
+
+test.describe("traces tables and the trace page", () => {
+  test("rows are aligned: one bottom edge per row and header cells over their content", async ({ browser }) => {
+    const { page, context } = await open(browser, "/traces", { width: 1440, height: 900 });
+    await page.getByTestId("search-latest").click();
+    await page.getByTestId("trace-results").waitFor();
+    for (const sel of ['[data-testid="trace-row-0"] > td', '[data-testid="trace-row-1"] > td']) {
+      const bottoms = await page.locator(sel).evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().bottom)));
+      expect(new Set(bottoms).size, `cell bottoms ${bottoms}`).toBe(1);
+    }
+    const left = await page.evaluate(() => {
+      const t = document.querySelector("[data-testid=trace-results]") ?? [...document.querySelectorAll("*")].map((h) => h.shadowRoot?.querySelector("[data-testid=trace-results]")).find(Boolean);
+      const th = t.querySelector("thead th"), td = t.querySelector("tbody td");
+      return [th.getBoundingClientRect().left, td.getBoundingClientRect().left, getComputedStyle(td).textAlign, getComputedStyle(th).textAlign];
+    });
+    expect(Math.abs(left[0] - left[1]), `header ${left[0]} vs cell ${left[1]}`).toBeLessThanOrEqual(1);
+    expect(left[2]).toBe(left[3]);
+    await page.getByRole("tab", { name: "Services" }).click();
+    await page.getByTestId("red-table").waitFor();
+    const rb = await page.locator('[data-testid="red-table"] tbody tr:first-child > *').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().bottom)));
+    expect(new Set(rb).size, `service cell bottoms ${rb}`).toBe(1);
+    await context.close();
+  });
+  test("trace detail: one header with a shortened, copyable id; the critical path is outlined only when it tells something", async ({ browser }) => {
+    const { page, context } = await open(browser, "/traces", { width: 1440, height: 900 });
+    await page.getByTestId("search-latest").click();
+    await page.getByTestId("trace-open-0").click();
+    await page.getByTestId("trace-page").waitFor();
+    const id = page.getByTestId("trace-id");
+    await expect(id).toContainText("...");
+    const full = await id.getAttribute("data-full");
+    expect(full.length).toBeGreaterThan(20);
+    expect(await id.getAttribute("title")).toBe(full);
+    await expect(page.getByTestId("copy-trace-id")).toBeVisible();
+    await expect(page.getByTestId("back")).toContainText("Traces");
+    // the outline and its legend entry go together, and the outline is never on every span
+    const crit = await page.locator('[data-testid="waterfall"] [data-critical="true"]').count();
+    const spans = await page.locator('[data-testid="waterfall"] [role=treeitem]').count();
+    expect(await page.locator(".wf-bar.wf-crit").count()).toBe(crit);
+    expect(crit).toBeLessThan(spans);
+    await expect(page.getByTestId("waterfall").getByText("critical path")).toHaveCount(crit > 0 ? 1 : 0);
+    await context.close();
+  });
+});

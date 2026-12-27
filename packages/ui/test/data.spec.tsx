@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ChartPanel, Chips, DataToolbar, ErrorState, KeyHint, RangePicker, Segmented, ToolbarGroup, RANGE_PRESETS, rangeLabel, dataCssText, adoptDataStyles } from "../src/data.js";
+import { ChartPanel, Chips, DataToolbar, ErrorState, KeyHint, RangePicker, Segmented, SidePanel, ToolbarGroup, RANGE_PRESETS, rangeLabel, dataCssText, adoptDataStyles } from "../src/data.js";
+import { useState } from "preact/hooks";
 import { mountShadow, key, click, type, act } from "./harness.js";
 
 test("RANGE_PRESETS and rangeLabel: presets read as words, anything else as from to to", () => {
@@ -67,9 +68,39 @@ test("Chips, KeyHint, DataToolbar: roles and labels", async () => {
   const m = await mountShadow(<DataToolbar label="Options" actions={<KeyHint keys={["Mod", "Enter"]} />}><ToolbarGroup label="Data source"><span>x</span></ToolbarGroup><Chips label="Starters" items={[{ label: "Latest", onPick: () => picked.push("latest") }]} /></DataToolbar>);
   assert.equal(m.q('[role="toolbar"]').getAttribute("aria-label"), "Options");
   assert.equal(m.q('[role="group"][aria-label="Data source"]').tagName, "DIV");
-  assert.equal(m.qa("kbd").length, 2);
+  assert.equal(m.qa("kbd").length, 1);
   await click(m.q('[role="group"][aria-label="Starters"] button'));
   assert.deepEqual(picked, ["latest"]);
+  m.unmount();
+});
+
+test("DataToolbar with a summary folds the options behind a Filters button that opens and closes them", async () => {
+  const m = await mountShadow(<DataToolbar label="Options" summary="Last hour"><ToolbarGroup label="Data source" primary><span>x</span></ToolbarGroup><ToolbarGroup label="Time range"><span>y</span></ToolbarGroup></DataToolbar>);
+  const bar = m.q('[role="toolbar"]'), btn = m.q('[data-testid="toolbar-filters"]');
+  assert.equal(bar.getAttribute("data-collapsible"), "true");
+  assert.equal(btn.getAttribute("aria-expanded"), "false");
+  assert.match(btn.textContent ?? "", /Filters.*Last hour/);
+  assert.equal(m.qa('.nbd-group[data-primary="true"]').length, 1, "only the primary group is marked");
+  await click(btn);
+  assert.equal(btn.getAttribute("aria-expanded"), "true");
+  assert.equal(bar.getAttribute("data-open"), "true");
+  await click(btn);
+  assert.equal(bar.getAttribute("data-open"), null);
+  const plain = await mountShadow(<DataToolbar label="Plain"><ToolbarGroup label="A"><span>x</span></ToolbarGroup></DataToolbar>);
+  assert.equal(plain.qa('[data-testid="toolbar-filters"]').length, 0, "no summary: no Filters button");
+  plain.unmount(); m.unmount();
+});
+
+test("a collapsible SidePanel hides its body and actions until opened", async () => {
+  const Wrap = () => { const [open, setOpen] = useState(false); return <SidePanel title="Saved" count={0} testId="sp" collapsible open={open} onToggle={() => setOpen(!open)} actions={<button type="button" data-testid="act">Do</button>}><p data-testid="body">body</p></SidePanel>; };
+  const m = await mountShadow(<Wrap />);
+  assert.equal(m.qa('[data-testid="body"]').length, 0);
+  assert.equal(m.qa('[data-testid="act"]').length, 0);
+  const t = m.q('[data-testid="sp-toggle"]');
+  assert.equal(t.getAttribute("aria-expanded"), "false");
+  await click(t);
+  assert.equal(m.qa('[data-testid="body"]').length, 1);
+  assert.equal(m.q('[data-testid="sp-toggle"]').getAttribute("aria-expanded"), "true");
   m.unmount();
 });
 

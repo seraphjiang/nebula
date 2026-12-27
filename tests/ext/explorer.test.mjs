@@ -330,3 +330,11 @@ test("X21.4 a pivot mark is bound to the exact link, runs once, and expires", ()
   const real = Date.now; Date.now = () => real() + 60000;
   try { assert.equal(LK.takePivot("traces", qs(LK.tracesLink("checkout"))), false, "expired"); } finally { Date.now = real; }
 });
+
+const PL = await load("extensions/_shared/src/plain.ts");
+test("X21.7c plain() drops sentences that name an API path and keeps the rest", () => {
+  assert.equal(PL.plain("Fix the listed problems. POST /v1/query/analyze checks text without running it."), "Fix the listed problems.");
+  assert.equal(PL.plain("parse error at line 1. Check the quotes."), "parse error at line 1. Check the quotes.");
+  assert.equal(PL.plain(undefined), "");
+  assert.equal(PL.plain("GET /v1/x failed"), "");
+});

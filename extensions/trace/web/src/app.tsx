@@ -1,6 +1,6 @@
 import { useEffect, useState } from "preact/hooks";
 import { Badge, Button, EmptyState, Icon, Input, PageHeader, Select, Skeleton, Tabs } from "@nebula/ui";
-import { ChartPanel, Chips, DataToolbar, ErrorState, KeyHint, RangePicker, ToolbarGroup } from "@nebula/ui/data";
+import { ChartPanel, Chips, DataToolbar, ErrorState, KeyHint, RangePicker, ToolbarGroup, rangeLabel } from "@nebula/ui/data";
 import { rangeError } from "../../../_shared/src/timerange";
 import { metricsLink } from "../../../_shared/src/links";
 import type { ExtensionContext } from "@nebula/sdk";
@@ -44,22 +44,22 @@ function Results({ x, st }: { x: TraceStore; st: State }) {
   if (!r.rows.length) return <EmptyState icon="inbox" title="No traces match" description="Widen the time range or relax a filter." actions={<Button variant="outline" size="sm" onClick={() => { x.resetForm(); x.setRange({ from: "now-24h", to: "now" }); void x.search(); }}>Clear filters, last 24 hours</Button>} />;
   const max = Math.max(...r.rows.map((t) => t.durationMs), 0.001);
   return (
-    <ChartPanel title="Traces" subtitle={<span data-testid="search-status"><Badge tone="success" dot>ok</Badge> {r.rows.length} traces in {r.ms} ms</span>} busy={r.phase === "loading"}
+    <ChartPanel title="Traces" subtitle={<span class="tr-meta-ok" data-testid="search-status"><Icon name="check" size={13} /> {r.rows.length} traces in {r.ms} ms</span>} busy={r.phase === "loading"}
       footer={st.dsId && x.backend() === "opensearch" ? "Spans, errors and duration are counted over the matching spans of each trace." : "Spans, errors and duration cover the whole trace."}>
       <div class="tr-wrap">
-        <table class="tr-table" data-testid="trace-results">
+        <table class="tr-table tr-cards" data-testid="trace-results">
           <caption class="nb-sr">Traces matching the filters</caption>
           <thead><tr><th scope="col">Start (UTC)</th><th scope="col">Root</th><th scope="col">Trace</th><th scope="col" class="nb-num">Spans</th><th scope="col" class="nb-num">Errors</th><th scope="col">Duration</th><th scope="col">Open</th></tr></thead>
           <tbody>
             {r.rows.map((t: TraceRow, i) => (
               <tr key={t.traceId} data-testid={`trace-row-${i}`} data-trace={t.traceId}>
-                <td class="nb-num">{fmtStart(t.startMs)}</td>
-                <td>{t.rootService ? <><b>{t.rootService}</b> {t.rootOperation}</> : <span class="nb-hint">{t.rootOperation || "not in range"}</span>}</td>
-                <td><a class="tr-link tr-mono" href={traceHref(t.traceId, st.dsId)} data-testid={`trace-open-${i}`} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); x.openTrace(t.traceId); }}>{t.traceId.slice(0, 12)}</a></td>
-                <td class="nb-num">{t.spans}</td>
-                <td class="nb-num">{t.errors ? <Badge tone="danger">{t.errors}</Badge> : "0"}</td>
-                <td class="tr-dur"><Bar value={t.durationMs} max={max} error={t.errors > 0} label={`Duration ${fmtMs(t.durationMs)}`} /><span class="nb-num">{fmtMs(t.durationMs)}</span></td>
-                <td>{t.rootService && <Pivot href={metricsLink(t.rootService, st.range)} label="Metrics" testId={`metrics-link-${i}`} go={() => x.openMetrics(t.rootService)} />}</td>
+                <td class="tr-start" data-label="Start (UTC)">{fmtStart(t.startMs)}</td>
+                <td data-label="Root">{t.rootService ? <><b>{t.rootService}</b> {t.rootOperation}</> : <span class="nb-hint">{t.rootOperation || "not in range"}</span>}</td>
+                <td data-label="Trace"><a class="tr-link tr-mono" href={traceHref(t.traceId, st.dsId)} data-testid={`trace-open-${i}`} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); x.openTrace(t.traceId); }}>{t.traceId.slice(0, 12)}</a></td>
+                <td class="nb-num" data-label="Spans">{t.spans}</td>
+                <td class="nb-num" data-label="Errors">{t.errors ? <Badge tone="danger">{t.errors}</Badge> : "0"}</td>
+                <td data-label="Duration"><div class="tr-dur"><Bar value={t.durationMs} max={max} error={t.errors > 0} label={`Duration ${fmtMs(t.durationMs)}`} /><span class="nb-num">{fmtMs(t.durationMs)}</span></div></td>
+                <td data-label="Open">{t.rootService && <Pivot href={metricsLink(t.rootService, st.range)} label="Metrics" testId={`metrics-link-${i}`} go={() => x.openMetrics(t.rootService)} />}</td>
               </tr>
             ))}
           </tbody>
@@ -84,9 +84,9 @@ function SearchForm({ x, st }: { x: TraceStore; st: State }) {
   const go = (e: Event) => { e.preventDefault(); void x.search(); };
   return (
     <form class="tr-form" onSubmit={go} aria-label="Trace search" data-testid="search-form" onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); void x.search(); } }}>
-      <DataToolbar label="Trace search options" actions={<>
+      <DataToolbar label="Trace search options" summary={rangeLabel(st.range)} actions={<>
         <span class="tr-run-hint"><KeyHint keys={["Mod", "Enter"]} label="Search" /></span>
-        <Button type="button" variant="ghost" size="sm" onClick={() => x.resetForm()}>Clear</Button>
+        <Button type="button" variant="ghost" size="sm" class="tr-clear" onClick={() => x.resetForm()}>Clear</Button>
         <Button type="submit" data-testid="search" loading={st.search.phase === "loading"}>Search</Button>
       </>} secondary={<>
         <div class="tr-filters">
@@ -102,7 +102,7 @@ function SearchForm({ x, st }: { x: TraceStore; st: State }) {
         </div>
         {b && <Sources x={x} st={st} b={b} />}
       </>}>
-        <ToolbarGroup label="Data source"><Select aria-label="Data source" data-testid="ds-select" value={st.dsId} onChange={(e) => x.setDatasource((e.currentTarget as HTMLSelectElement).value)} options={st.datasources.map((d) => ({ value: d.id, label: `${d.name} (${d.type})` }))} /></ToolbarGroup>
+        <ToolbarGroup label="Data source" primary><Select aria-label="Data source" data-testid="ds-select" value={st.dsId} onChange={(e) => x.setDatasource((e.currentTarget as HTMLSelectElement).value)} options={st.datasources.map((d) => ({ value: d.id, label: `${d.name} (${d.type})` }))} /></ToolbarGroup>
         <ToolbarGroup label="Time range"><RangePicker value={st.range} validate={rangeError} onChange={(r) => x.setRange(r)} /></ToolbarGroup>
       </DataToolbar>
     </form>
@@ -136,15 +136,15 @@ function Services({ x, st, onTraces }: { x: TraceStore; st: State; onTraces: (se
   return (
     <ChartPanel title="Services" subtitle="rate, errors and duration from server spans">
       <div class="tr-wrap">
-        <table class="tr-table" data-testid="red-table">
+        <table class="tr-table tr-cards" data-testid="red-table">
           <caption class="nb-sr">Rate, errors and duration per service, from server spans</caption>
           <thead><tr><th scope="col">Service</th><th scope="col" class="nb-num">Requests</th><th scope="col" class="nb-num">Rate /s</th><th scope="col" class="nb-num">Errors</th><th scope="col">p95</th><th scope="col" class="nb-num">p50</th><th scope="col" class="nb-num">p99</th><th scope="col">Open</th></tr></thead>
           <tbody>{r.rows.map((s) => (
             <tr key={s.service} data-testid={`red-${tid(s.service)}`}>
-              <th scope="row">{s.service}</th><td class="nb-num">{s.requests}</td><td class="nb-num">{s.ratePerSec.toFixed(s.ratePerSec < 1 ? 3 : 1)}</td>
-              <td class="nb-num">{s.errorRate > 0 ? <Badge tone={s.errorRate > 0.05 ? "danger" : "warning"}>{pct(s.errorRate)}</Badge> : "0%"} <span class="nb-hint">({s.errors})</span></td>
-              <td class="tr-dur"><Bar value={s.p95} max={max} label={`p95 ${fmtMs(s.p95)}`} /><span class="nb-num">{fmtMs(s.p95)}</span></td><td class="nb-num">{fmtMs(s.p50)}</td><td class="nb-num">{fmtMs(s.p99)}</td>
-              <td class="tr-pivots"><Pivot href={`/traces?service=${encodeURIComponent(s.service)}`} label="Traces" testId={`red-traces-${tid(s.service)}`} go={() => onTraces(s.service)} /><Pivot href={metricsLink(s.service, st.range)} label="Metrics" testId={`red-metrics-${tid(s.service)}`} go={() => x.openMetrics(s.service)} /></td>
+              <th scope="row">{s.service}</th><td class="nb-num" data-label="Requests">{s.requests}</td><td class="nb-num" data-label="Rate /s">{s.ratePerSec.toFixed(s.ratePerSec < 1 ? 3 : 1)}</td>
+              <td class="nb-num" data-label="Errors">{s.errorRate > 0 ? <Badge tone={s.errorRate > 0.05 ? "danger" : "warning"}>{pct(s.errorRate)}</Badge> : "0%"} <span class="nb-hint">({s.errors})</span></td>
+              <td data-label="p95"><div class="tr-dur"><Bar value={s.p95} max={max} label={`p95 ${fmtMs(s.p95)}`} /><span class="nb-num">{fmtMs(s.p95)}</span></div></td><td class="nb-num" data-label="p50">{fmtMs(s.p50)}</td><td class="nb-num" data-label="p99">{fmtMs(s.p99)}</td>
+              <td class="tr-pivots" data-label="Open"><Pivot href={`/traces?service=${encodeURIComponent(s.service)}`} label="Traces" testId={`red-traces-${tid(s.service)}`} go={() => onTraces(s.service)} /><Pivot href={metricsLink(s.service, st.range)} label="Metrics" testId={`red-metrics-${tid(s.service)}`} go={() => x.openMetrics(s.service)} /></td>
             </tr>))}</tbody>
         </table>
       </div>
@@ -160,11 +160,11 @@ function Dependencies({ x, st }: { x: TraceStore; st: State }) {
   return (
     <ChartPanel title="Dependencies" subtitle="who calls whom" footer={`From the latest ${d.sampled} spans in the range; a call is counted when both the caller span and the callee span are in that sample.`}>
       <div class="tr-wrap">
-        <table class="tr-table" data-testid="deps-table">
+        <table class="tr-table tr-cards" data-testid="deps-table">
           <caption class="nb-sr">Calls between services</caption>
           <thead><tr><th scope="col">Caller</th><th scope="col" aria-hidden="true" /><th scope="col">Callee</th><th scope="col" class="nb-num">Calls</th><th scope="col" class="nb-num">Errors</th><th scope="col" class="nb-num">Avg duration</th></tr></thead>
           <tbody>{d.edges.map((e) => (
-            <tr key={e.caller + e.callee} data-testid={`dep-${tid(e.caller)}-${tid(e.callee)}`}><td>{e.caller}</td><td aria-hidden="true">{"\u2192"}</td><td>{e.callee}</td><td class="nb-num">{e.calls}</td><td class="nb-num">{e.errors}</td><td class="nb-num">{fmtMs(e.avgMs)}</td></tr>))}</tbody>
+            <tr key={e.caller + e.callee} data-testid={`dep-${tid(e.caller)}-${tid(e.callee)}`}><td data-label="Caller">{e.caller}</td><td class="tr-arrow" aria-hidden="true">{"\u2192"}</td><td data-label="Callee">{e.callee}</td><td class="nb-num" data-label="Calls">{e.calls}</td><td class="nb-num" data-label="Errors">{e.errors}</td><td class="nb-num" data-label="Avg duration">{fmtMs(e.avgMs)}</td></tr>))}</tbody>
         </table>
       </div>
     </ChartPanel>
@@ -232,6 +232,14 @@ function Logs({ x, st }: { x: TraceStore; st: State }) {
   );
 }
 
+/** The trace id, shortened in the middle (the full id is the tooltip and what Copy puts on the clipboard). */
+function TraceId({ id }: { id: string }) {
+  const [done, setDone] = useState(false);
+  const short = id.length > 16 ? `${id.slice(0, 8)}...${id.slice(-6)}` : id;
+  const copy = async () => { try { await navigator.clipboard.writeText(id); setDone(true); setTimeout(() => setDone(false), 1500); } catch { /* clipboard blocked: the title still shows the id */ } };
+  return <span class="tr-id"><code class="tr-mono" title={id} data-testid="trace-id" data-full={id}>{short}</code><button type="button" class="tr-copy" aria-label="Copy trace id" data-testid="copy-trace-id" onClick={() => void copy()}><Icon name={done ? "check" : "copy"} size={13} /></button></span>;
+}
+
 export function TracePage({ x, id, ds }: { x: TraceStore; id: string; ds?: string }) {
   const st = useStore(x);
   useEffect(() => { if (st.ready && (x.get().trace.id !== id || x.get().trace.phase === "error")) void x.loadTrace(id, ds || undefined); }, [st.ready, id, ds]);
@@ -241,13 +249,15 @@ export function TracePage({ x, id, ds }: { x: TraceStore; id: string; ds?: strin
   const rows = x.rows(), sel = x.selectedNode(), info = t.info;
   return (
     <div class="tr" data-testid="trace-page">
-      <p class="tr-back"><a class="tr-link" href="/traces" data-testid="back" onClick={(e) => { e.preventDefault(); x.navigate("/traces"); }}><Icon name="search" size={13} /> Traces</a> <span class="nb-hint" aria-hidden="true">/</span> <span class="tr-mono" data-testid="trace-id">{id}</span></p>
+      <p class="tr-back"><a class="tr-link" href="/traces" data-testid="back" onClick={(e) => { e.preventDefault(); x.navigate("/traces"); }}><Icon name="chevron-left" size={14} /> Traces</a></p>
       {t.phase === "loading" || t.phase === "idle" ? <ChartPanel title="Trace" loading skeletonHeight={240} testId="trace-loading" />
         : t.phase === "error" ? <ErrorState title="This trace could not be shown" message={t.error} testId="trace-error" onRetry={() => void x.loadTrace(id, ds || undefined)} />
         : info && (
           <>
-            <h1 class="tr-h" data-testid="trace-title">{info.rootService} {info.rootOperation}</h1>
-            <p class="tr-meta" data-testid="trace-meta"><Badge>{fmtMs(info.durationMs)}</Badge> <Badge>{info.spans} spans</Badge> <Badge>{info.services.length} services</Badge> {info.errors > 0 && <Badge tone="danger">{info.errors} errors</Badge>} <span class="nb-hint">{fmtStart(info.startMs)}</span></p>
+            <header class="tr-head">
+              <h1 class="nb-page-title" data-testid="trace-title">{info.rootService} {info.rootOperation}</h1>
+              <p class="tr-meta" data-testid="trace-meta"><Badge>{fmtMs(info.durationMs)}</Badge> <Badge>{info.spans} spans</Badge> <Badge>{info.services.length} services</Badge> {info.errors > 0 && <Badge tone="danger">{info.errors} errors</Badge>} <span class="nb-hint">{fmtStart(info.startMs)}</span> <TraceId id={id} /></p>
+            </header>
             <div class="tr-actions">
               <Button size="sm" variant="outline" onClick={() => x.expandAll()}>Expand all</Button><Button size="sm" variant="outline" onClick={() => x.collapseAll()}>Collapse all</Button>
               {info.services.length > 0 && <span class="tr-svc" data-testid="service-links">Metrics for {info.services.slice(0, 6).map((v) => <Pivot key={v} href={metricsLink(v, st.range)} label={v} testId={`svc-metrics-${tid(v)}`} go={() => x.openMetrics(v)} />)}</span>}
