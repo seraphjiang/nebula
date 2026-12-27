@@ -323,8 +323,8 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 - [ ] X24.3b Metrics and Traces remaining from UX-FLOWS (S7-S9): legend table with isolate, anomaly band, RED tiles and scatter; trace detail insight strip and span drawer; back-stack and context chip across signals; dev-stack suites (NEBULA_DEVDATA=1) need updating for edit-promql/options steps and the new Traces filter ids; nav rail collapsed by default on Metrics and Traces
 
 ## X25 pass 1 ranked fixes (docs/UX-REVIEW-3.md; evidence in docs/ux/review3/)
-- [ ] X25.5 Modals at viewport level: scrim over the whole window, max-height with internal scroll, sticky footer; dialogs from extension pages are centred on the extension box and clipped (Add data source starts 186px above the top, Add button cut off, also at 390px) [lane A]
-- [ ] X25.6 Toasts must not cover row actions: after Install, Review and approve is unclickable about 5 s; Test after adding a data source waits the same [lane A]
+- [x] X25.5 Modals at viewport level: scrim over the whole window, max-height with internal scroll, sticky footer; dialogs from extension pages are centred on the extension box and clipped (Add data source starts 186px above the top, Add button cut off, also at 390px) [lane A]
+- [x] X25.6 Toasts must not cover row actions: after Install, Review and approve is unclickable about 5 s; Test after adding a data source waits the same [lane A]
 - [x] X25.7 Add a data source in about 4 steps (type tiles, only required fields: Prometheus form shows 17 for 2 required, Save and test in one action); today 7 steps (Grafana 5) [lane B]
 - [x] X25.8 Install and enable an extension in 5 steps (today 10, 7 s waiting on a toast): inline unsigned acknowledgement and policy, no Reload now [lane B]
 - [x] X25.9 Remove duplicated entry points: Home lists the same destinations three times, dashboards has four importer buttons, Migration has two New migration buttons [lane B]
