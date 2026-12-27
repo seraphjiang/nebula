@@ -231,7 +231,7 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 - [x] X16.2 Install from a local file path or an uploaded package: `POST /v1/extensions/upload` (multipart or presigned flow), size/type limits, zip-slip and manifest validation, sandboxed unpack, virus-safe handling, dry-run review before install, audit
 - [x] X16.3 S3 registry source: configure a bucket/prefix as a registry (index file lists extensions and versions), read-only credentials via vault/secretRef, SSRF-safe, signature verification, cache and refresh; admin adds/removes registries in Settings
 - [x] X16.4 Storage backends for installed packages: local versioned dir (sandbox, every version kept, rollback) and S3 backend (config), content-addressed, integrity checked on load
-- [~] X16.5 Settings UI: upload package, add registry (local/S3), see versions and source of each extension; CLI `nebula ext install --file/--registry`; provisioning supports sources
+- [x] X16.5 Settings UI: upload package, add registry (local/S3), see versions and source of each extension; CLI `nebula ext install --file/--registry`; provisioning supports sources
 - [ ] X16.6 Tests: malicious packages (path traversal, huge, bad manifest, wrong signature), S3 via a local fake (and the dev stack if MinIO is added), version/rollback e2e
 
 ## X17 Core extensions distributed separately (user request 2026-12-26)
@@ -259,27 +259,27 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 - [x] X21.1 UX audit with screenshots of every screen in light/dark/narrow; written critique ranked by impact (docs/UX-AUDIT.md); target design language (type scale, spacing, color roles, elevation, radii, motion, density modes, iconography) in docs/DESIGN.md
 - [x] X21.2 Foundation: tokens, typography, component polish in @nebula/ui (buttons, inputs, tables, tabs, dialogs, toasts, menus, tooltips, badges, skeletons, empty states), motion with reduced-motion support, focus rings, density toggle
 - [x] X21.3 Shell: sidebar/top bar refinement, command palette (Ctrl/Cmd+K) with navigation, commands, extensions' actions and recent items, breadcrumbs, page headers, Home as a useful landing (recent, favorites, health, getting started), first-run onboarding
-- [~] X21.4 Data experiences: Explorer, Metrics, Trace polish (layout, density, loading skeletons, charts finish, linked navigation between logs/metrics/traces, saved views), Settings and sign-in polish
+- [x] X21.4 Data experiences: Explorer, Metrics, Trace polish (layout, density, loading skeletons, charts finish, linked navigation between logs/metrics/traces, saved views), Settings and sign-in polish
 - [ ] X21.5 Visual QA: screenshot suite per screen and theme, reviewed against the design language by a separate critic agent; contrast, a11y, responsive checks; baselines under tests/ui snapshots
 
 ## Reviewer follow-ups (triage 2026-12-26)
 - [ ] R21-01 M9: migration job SecretRef kinds `env`/`file` and the checkpoint path must be refused whenever a job originates from a tenant or the API (only operator CLI may use them); add a test and a guard in the job loader
 - [ ] R15-03 X16: ratio check for uploaded archives should stream-count from the first byte against the declared limit
-- [ ] R22-01/R22-02 M2b.4: provider base URL allowlist is port-aware and requires https for non-loopback hosts (with the M2b.4 owner)
-- [ ] R23-01/R23-02 M3.4: tokens of external owners die with deprovisioning; tenant-lowerable `identity.token_max_ttl` (with the M2b.4 owner)
+- [x] R22-01/R22-02 M2b.4: provider base URL allowlist is port-aware and requires https for non-loopback hosts (with the M2b.4 owner)
+- [x] R23-01/R23-02 M3.4: tokens of external owners die with deprovisioning; tenant-lowerable `identity.token_max_ttl` (with the M2b.4 owner)
 - [x] X21.6 One Explore experience (user question 2026-12-26: why both `explore` and `explorer`?): `nebula.explorer` is the product; retire the early sample `nebula.explore` from the default nav and from the test site, keep it only as a clearly labelled developer example (not enabled by default) or delete it after moving its sample-extension test coverage; `/explore` redirects to `/explorer`; same check for any other duplicate (dashboards vs a future dashboard product, search)
 - [x] R27-01 X21.3: Home no longer probes datasources on load; an admin's "Check connections" click starts them (interim)
-- [ ] R27-01b Server-side datasource health record: rate-limited background probe (about 5 min, backoff on failure, never for sources whose type is metered unless opted in), `GET /v1/datasources/health`, Home only reads it
-- [ ] R27-02 Palette: destructive extension actions (`safe` not true) show the shell confirm dialog (or are hidden), with a test that a safe:false action does not run before confirmation
-- [ ] R27-03 Palette forms: `format: password`, `writeOnly` and redaction-regex names become masked inputs with data-nebula-redact and autocomplete=new-password, unit test
-- [ ] R27-04 `nebula.recent` key scoped by tenant and user, cleared on sign out
-- [ ] R27-05 MCP client allowlist (core/server/agent/mcpclient.go) follows the R22-01 port rule
-- [ ] R28-01 health items: non-admin readers get a stable code and generic text only, never raw connector errors (internal hostnames/IPs)
-- [ ] R28-02 health record signature includes a secret version (or resets on a credentials update) so replacing a credential re-probes at once
-- [ ] R28-03 pivot mark in extensions/_shared/src/links.ts bound to a hash of the exact target path+query and consumed on any arrival
+- [x] R27-01b Server-side datasource health record: rate-limited background probe (about 5 min, backoff on failure, never for sources whose type is metered unless opted in), `GET /v1/datasources/health`, Home only reads it
+- [x] R27-02 Palette: destructive extension actions (`safe` not true) show the shell confirm dialog (or are hidden), with a test that a safe:false action does not run before confirmation
+- [x] R27-03 Palette forms: `format: password`, `writeOnly` and redaction-regex names become masked inputs with data-nebula-redact and autocomplete=new-password, unit test
+- [x] R27-04 `nebula.recent` key scoped by tenant and user, cleared on sign out
+- [x] R27-05 MCP client allowlist (core/server/agent/mcpclient.go) follows the R22-01 port rule
+- [x] R28-01 health items: non-admin readers get a stable code and generic text only, never raw connector errors (internal hostnames/IPs)
+- [x] R28-02 health record signature includes a secret version (or resets on a credentials update) so replacing a credential re-probes at once
+- [x] R28-03 pivot mark in extensions/_shared/src/links.ts bound to a hash of the exact target path+query and consumed on any arrival
 - [x] X21.5 Visual QA: independent critique written (docs/UX-CRITIQUE.md, 3 blockers, 10 major, 14 minor, 25-item punch list)
-- [~] X21.7 Fix the critique punch list in three parallel lanes: shell (Home, nav, palette, agent panel), lagging extensions (Dashboards, Search, Sample data, Datasources), data pages and mobile (Explorer, Metrics, Trace, Settings, Admin)
-- [ ] R29-01 (major) agent panel: chips must show exactly what buildContext sends (query text and first data row currently go to the model unseen); row data and query text opt-in; contract test that chip keys equal context keys (with the shell lane)
+- [x] X21.7 Fix the critique punch list in three parallel lanes: shell (Home, nav, palette, agent panel), lagging extensions (Dashboards, Search, Sample data, Datasources), data pages and mobile (Explorer, Metrics, Trace, Settings, Admin)
+- [x] R29-01 (major) agent panel: chips must show exactly what buildContext sends (query text and first data row currently go to the model unseen); row data and query text opt-in; contract test that chip keys equal context keys (with the shell lane)
 - [ ] X23 Share the UI kit across extensions instead of bundling a copy into each (import map entry for @nebula/ui and @nebula/ui/data served once, with a version check and the closed-root/CSP rules kept); every extension currently carries about 25 KB gzip of kit, which is why every kit change forces budget raises in 9 extensions
-- [ ] R30-01 agent context: an extension's runtime `sensitive:false` is honoured only if its manifest declares that context key as non-sensitive (or the value passes an ids-and-counts shape check), same pattern as R10-01
-- [ ] R30-02 extensions/_shared/src/plain.ts: replace the regex lookbehind (Safari before 16.4 cannot parse the bundle)
+- [x] R30-01 agent context: an extension's runtime `sensitive:false` is honoured only if its manifest declares that context key as non-sensitive (or the value passes an ids-and-counts shape check), same pattern as R10-01
+- [x] R30-02 extensions/_shared/src/plain.ts: replace the regex lookbehind (Safari before 16.4 cannot parse the bundle)
