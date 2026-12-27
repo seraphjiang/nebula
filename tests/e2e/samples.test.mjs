@@ -21,7 +21,8 @@ const chromePath = chromeDir && join(pw, chromeDir, "chrome-linux64/chrome");
 const skip = !chromePath || !existsSync(chromePath) ? "no Chromium found in ~/.cache/ms-playwright" : false;
 if (skip && process.env.NEBULA_REQUIRE_BROWSER) throw new Error(skip + " (NEBULA_REQUIRE_BROWSER is set)");
 
-const EXTS = ["explore", "dashboards", "search"];
+// the visualization packs are extensions too (no type is built in): Dashboards panels are drawn by them
+const EXTS = ["explore", "dashboards", "search", "viz-basic", "viz-text", "viz-controls"];
 const freePort = () => new Promise((res, rej) => {
   const s = createServer();
   s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => res(p)); });
@@ -168,7 +169,7 @@ test("Dashboards: build a dashboard with a panel, move and resize by keyboard an
     await dlg.locator("#pd-rows").fill("40");
     await dlg.getByRole("button", { name: "Apply" }).click();
     const panel = page.locator("[data-panel]").first();
-    await panel.locator("svg path.viz-line").waitFor();
+    await panel.locator("svg path.nbc-line").waitFor();
     const grid = async () => (await panel.getAttribute("data-grid")).split(",").map(Number);
     assert.deepEqual(await grid(), [0, 0, 6, 4]);
     // keyboard: arrows move, shift+arrows resize
@@ -215,7 +216,7 @@ test("Dashboards: build a dashboard with a panel, move and resize by keyboard an
     await page.goto(dashUrl);
     await page.waitForSelector("html[data-ready]");
     const p2 = page.locator("[data-panel]").first();
-    await p2.locator("svg path.viz-line").waitFor();
+    await p2.locator("svg path.nbc-line").waitFor();
     assert.deepEqual((await p2.getAttribute("data-grid")).split(",").map(Number), saved);
     assert.equal(await page.getByRole("heading", { name: "E2E Board" }).count(), 1);
     // export, then import as a copy
@@ -229,7 +230,7 @@ test("Dashboards: build a dashboard with a panel, move and resize by keyboard an
     await page.getByLabel("Dashboard JSON").fill(json.replace("E2E Board", "Imported Board"));
     await page.getByRole("dialog").getByRole("button", { name: "Import" }).click();
     await page.getByRole("heading", { name: "Imported Board" }).waitFor();
-    await page.locator("[data-panel] svg path.viz-line").first().waitFor();
+    await page.locator("[data-panel] svg path.nbc-line").first().waitFor();
     // a newer schema version is refused with a clear message
     await page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Dashboards" }).click();
     await page.getByRole("button", { name: "Import JSON" }).click();

@@ -44,7 +44,8 @@ export function defineType<O>(spec: TypeSpec<O>): VizType {
           if (kind === "svg" && spec.exportSvg) {
             const svg = m.el.querySelector("svg");
             if (!svg) throw new Error("nothing to export");
-            const text = new XMLSerializer().serializeToString(svg);
+            const W = svg.ownerDocument.defaultView as (Window & typeof globalThis) | null; // the realm that owns the node (a test window has its own)
+            const text = W?.XMLSerializer ? new W.XMLSerializer().serializeToString(svg) : svg.outerHTML;
             return new Blob([text.includes("xmlns=") ? text : text.replace("<svg", '<svg xmlns="http://www.w3.org/2000/svg"')], { type: "image/svg+xml" });
           }
           if (kind === "json") return new Blob([JSON.stringify(cur.options ?? {})], { type: "application/json" });

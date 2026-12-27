@@ -2,7 +2,8 @@
   "id": "nebula.viz-basic",
   "name": "Basic visualizations",
   "version": "0.1.0",
-  "description": "Time series, bar, pie and donut, stat, gauge, goal, data table and heat map. A visualization pack: it draws frames the host gives it and asks for no permissions.",
+  "description": "Time series, bar, pie and donut, stat, gauge, goal, data table and heat map. A visualization pack: it draws frames the host gives it and asks only for viz:render.",
+  "coreExtension": true,
   "categories": ["visualization"],
   "types": ["timeseries", "bar", "pie", "stat", "gauge", "goal", "table", "heatmap"]
 }

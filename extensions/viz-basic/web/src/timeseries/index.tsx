@@ -4,7 +4,7 @@
 import { useMemo, useState } from "preact/hooks";
 import type { Frame } from "@nebula/sdk";
 import { downsample, formatFull, formatTime, formatValue, linePath, medianStep, nearestIndex, niceTicks, timeTicks, type SeriesLike } from "../kit";
-import { color, selection, seriesOf, toneColor, type Threshold } from "../common";
+import { color, maxOf, minOf, selection, seriesOf, toneColor, type Threshold } from "../common";
 import { defineType, hasRoom, type ViewProps } from "../runtime";
 
 export const MAX_SERIES = 24;
@@ -101,7 +101,7 @@ function View(p: ViewProps<Options>) {
     } else if (e.key === "Escape") { if (anchor !== null) setAnchor(null); else { setHover(null); setKbd(false); } }
   };
   const tipLeft = ht === null ? 0 : Math.min(w - 170, Math.max(0, geo.x(ht) + 12));
-  const stats = shown.slice(0, 4).map(({ s }) => { const vs = s.points.map((q) => q.v); return `${s.name}: min ${fmt(s, Math.min(...vs))}, max ${fmt(s, Math.max(...vs))}, last ${fmt(s, vs[vs.length - 1]!)}`; }).join("; ");
+  const stats = shown.slice(0, 4).map(({ s }) => { const vs = s.points.map((q) => q.v); return `${s.name}: min ${fmt(s, minOf(vs))}, max ${fmt(s, maxOf(vs))}, last ${fmt(s, vs[vs.length - 1]!)}`; }).join("; ");
   const summary = `${o.mode} chart${stacked ? `, ${o.stacking}` : ""}, ${shown.length} series, ${ref.points.length} points from ${formatFull(geo.t0)} to ${formatFull(geo.t1)}. ${stats}.`;
   const live = kbd && ht !== null ? `${formatFull(ht)}: ${rows.map((r) => `${r.s.name} ${r.pt ? fmt(r.s, r.pt.v) : "no value"}`).join(", ")}${anchor !== null ? `. Range starts at ${formatFull(anchor)}, press Shift+Enter at the end` : ""}` : "";
   const yUnit = o.unit || shown[0]!.s.unit;

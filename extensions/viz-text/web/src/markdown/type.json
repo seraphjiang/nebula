@@ -12,7 +12,14 @@
   "engines": {
     "viz": "^1.0.0"
   },
-  "accepts": [],
+  "accepts": [
+    {
+      "shape": "table"
+    },
+    {
+      "shape": "timeseries"
+    }
+  ],
   "capabilities": [],
   "interactions": [],
   "preview": "web/src/markdown/preview.svg",

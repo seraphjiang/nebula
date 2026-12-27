@@ -1,14 +1,16 @@
-// Visualization loader (ADR 0002 section 6, backlog X28.2b). Fetches the tenant's type list, keeps the registry state the host reads, lazily
-// activates the extension that owns a type when a panel first needs it, and hands each extension its ctx.viz. The server side (GET /v1/visualizations,
-// lane 1) and the SDK's VizRegistry (lane 1) are not merged yet: until then this module keeps the same VizApi shape in a small local registry, and a
-// 404 from the list endpoint means "no packs" (the host shows the table fallback). When lane 1 lands, replace `Store` by VizRegistry; the loader API stays.
-import type { Disposable, VizApi, VizDeclaration, VizInstance, VizType, VizTypeInfo } from "@nebula/sdk";
+// Visualization loader (ADR 0002 section 6 and 10, backlog X28.2b and G2). It owns the ONE VizRegistry of the page (packages/sdk/src/viz-registry.ts), feeds it
+// GET /v1/visualizations (setResolved), lazily activates the extension that owns a type when a panel first needs it, and builds the host side that
+// VizHost (@nebula/ui/viz) reads. Extensions only ever get `registry.api(...)` facades through createHostContext (ctx.viz: register, list, get, resolve,
+// onChange; no impl accessor, security finding R41-01). The implementation is reachable only through `host.impl`, which is handed to the kit's
+// VizHost by the shell (see shell/app.ts bindVizHost) and never appears on a ctx. `load(id)` (activation) is likewise a host-only function.
+import type { VizDeclaration, VizTypeInfo } from "@nebula/sdk";
 import { VIZ_API_VERSION } from "@nebula/sdk";
+import type { VizRegistry } from "../../packages/sdk/src/viz-registry";
 import type { VizHostApi, VizInfoLike, VizInstanceLike, VizTypeLike } from "../../packages/ui/src/viz/types";
+import type { VizInstance, VizType } from "@nebula/sdk";
 
 // Compile-time guard: the SDK contract must stay assignable to what the host component reads (fails typecheck on drift).
 type Assert<T extends true> = T;
-export type _ApiMatches = Assert<VizApi extends Pick<VizHostApi, "list" | "get" | "resolve" | "impl" | "onChange"> ? true : false>;
 export type _TypeMatches = Assert<VizType extends VizTypeLike ? true : false>;
 export type _InstMatches = Assert<VizInstance extends VizInstanceLike ? true : false>;
 export type _InfoMatches = Assert<VizTypeInfo extends VizInfoLike ? true : false>;
@@ -23,75 +25,50 @@ export interface VizLoaderDeps {
   fetchNow?: boolean;
   /** Called for a problem a person should see once (a type that failed to load is already shown in its panel). */
   warn?(msg: string): void;
+  /** Audit hook of the registry (registered, denied). The shell logs denials; the server audits install, enable and disable. */
+  audit?(extension: string, id: string, event: "registered" | "denied", detail?: string): void;
 }
-export type LoaderApi = VizApi & { load(id: string): Promise<void> };
 export interface VizLoader {
-  /** The api for one extension: `register` only accepts ids that extension declared in its manifest; its registrations end when `signal` aborts (ctx.signal). */
-  forExtension(extensionId: string, declared: readonly string[], signal?: AbortSignal): LoaderApi;
-  /** The api pages use (no register). */
-  readonly host: LoaderApi;
+  /** The registry the shell attaches to the host registry (`registry.viz`), so createHostContext hands every extension its own `ctx.viz` facade. */
+  readonly registry: VizRegistry;
+  /** What the kit's VizHost reads. Shell-only: never put this on a ctx. */
+  readonly host: VizHostApi;
   /** Re-fetch the list (install, enable, disable, remove); open panels update without a reload. */
   refresh(): Promise<void>;
   ready: Promise<void>;
 }
 
-const parse = (v: string): [number, number, number] | undefined => { const m = /^v?(\d+)\.(\d+)\.(\d+)/.exec(v); return m ? [+m[1]!, +m[2]!, +m[3]!] : undefined; };
-/** Negative: a older than b. Unparseable versions compare equal (the host then runs the installed type as is). */
-const cmp = (a: string, b: string): number => { const x = parse(a), y = parse(b); if (!x || !y) return 0; for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i]! - y[i]!; return 0; };
-
-export function createVizLoader(d: VizLoaderDeps): VizLoader {
+// async: the registry (and the semver code behind it) is its own lazy chunk, so a deployment without packs never loads it and the initial app stays small.
+export async function createVizLoader(d: VizLoaderDeps): Promise<VizLoader> {
+  const { VizRegistry: Registry, vizEngineOk } = await import("../../packages/sdk/src/viz-registry");
   const f = d.fetchImpl ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
-  let infos = new Map<string, VizTypeInfo>();
-  let incompatible = new Map<string, string>();
-  const impls = new Map<string, VizType>();
-  const subs = new Set<() => void>();
+  const registry: VizRegistry = new Registry(d.audit);
   const loads = new Map<string, Promise<void>>();
-  const emit = () => { for (const s of [...subs]) { try { s(); } catch (e) { console.error("[nebula] viz listener threw", e); } } };
 
-  const accepts = (i: VizTypeInfo, shape?: string) => !shape || !i.accepts?.length || i.accepts.some((a) => a.shape === shape);
-  const shared = {
-    apiVersion: VIZ_API_VERSION,
-    list(opts?: { shape?: "table" | "timeseries" | "trace"; category?: string }) {
-      return [...infos.values()].filter((i) => i.state === "enabled" && !incompatible.has(i.id) && accepts(i, opts?.shape) && (!opts?.category || i.category === opts.category));
-    },
-    get(id: string) { const i = infos.get(id); return i && i.state === "enabled" && !incompatible.has(id) ? i : undefined; },
-    resolve(ref: { type: string; version?: string }) {
-      // an exact id always wins; an alias (importers, legacy panels) is the fallback
-      const i = infos.get(ref.type) ?? [...infos.values()].find((x) => x.aliases?.includes(ref.type));
-      if (!i) return { status: "missing" as const, type: ref.type };
-      if (i.state === "blocked") return { status: "blocked" as const, info: i };
-      if (i.state === "disabled") return { status: "disabled" as const, info: i };
-      const bad = incompatible.get(i.id);
-      if (bad) return { status: "incompatible" as const, info: i, message: bad };
-      const c = ref.version ? cmp(ref.version, i.version) : 0;
-      if (c > 0) return { status: "incompatible" as const, info: i, message: `Saved with version ${ref.version}, but ${i.version} is installed.` };
-      if (c < 0) {
-        const major = (parse(ref.version!)?.[0] ?? 0) !== (parse(i.version)?.[0] ?? 0);
-        const impl = impls.get(i.id);
-        if (major && impl && !impl.migrate) return { status: "incompatible" as const, info: i, message: `Saved with version ${ref.version}; this version (${i.version}) cannot read it.` };
-        return { status: "upgrade" as const, info: i, from: ref.version! };
-      }
-      return { status: "ok" as const, info: i };
-    },
-    impl(id: string) { return impls.get(id); },
-    onChange(cb: () => void): Disposable { subs.add(cb); return { dispose: () => void subs.delete(cb) }; },
+  const info = (id: string): VizTypeInfo | undefined => registry.all().find((t) => t.id === id) ?? registry.all().find((t) => t.aliases?.includes(id));
+  const host: VizHostApi = Object.freeze<VizHostApi>({
+    list: (o) => registry.list(o),
+    get: (id) => registry.get(id),
+    resolve: (r) => registry.resolve(r),
+    impl: (id) => registry.hostImpl(id),
+    onChange: (cb) => registry.onChangeCb(cb),
     /** Lazily activate the owning extension and wait for it to register the type. One in-flight load per id. */
-    load(id: string): Promise<void> {
-      if (impls.has(id)) return Promise.resolve();
-      const info = infos.get(id) ?? [...infos.values()].find((x) => x.aliases?.includes(id));
-      if (!info) return Promise.reject(new Error(`Visualization ${id} is not installed.`));
-      let p = loads.get(info.id);
+    async load(id: string): Promise<void> {
+      await ready;
+      const i = info(id);
+      if (!i) throw new Error(`Visualization ${id} is not installed.`);
+      if (registry.hostImpl(i.id)) return;
+      if (i.state !== "enabled") throw new Error(`Visualization ${i.id} is ${i.state}.`);
+      if (i.incompatible) throw new Error(`Visualization ${i.id} cannot run here: ${i.incompatible}`);
+      let p = loads.get(i.id);
       if (!p) {
-        p = d.activate(info.extension).then(() => { if (!impls.has(info.id)) throw new Error(`Extension ${info.extension} did not register ${info.id}.`); })
-          .finally(() => loads.delete(info.id));
-        loads.set(info.id, p);
+        p = d.activate(i.extension).then(() => { if (!registry.hostImpl(i.id)) throw new Error(`Extension ${i.extension} did not register ${i.id}.`); }).finally(() => loads.delete(i.id));
+        loads.set(i.id, p);
       }
       return p;
     },
-  };
-  const host = Object.freeze({ ...shared, register(): Disposable { throw new Error("ctx.viz.register is only available to extensions that declare the type"); } }) as LoaderApi;
+  });
 
-  let ready: Promise<void>;
   let inflight: Promise<void> | undefined;
   async function refresh(): Promise<void> {
     if (inflight) return inflight;
@@ -102,37 +79,19 @@ export function createVizLoader(d: VizLoaderDeps): VizLoader {
         if (r.ok) { const j = (await r.json()) as { items?: VizTypeInfo[] } | VizTypeInfo[]; items = (Array.isArray(j) ? j : j.items ?? []).filter((x) => x && typeof x.id === "string" && typeof x.extension === "string" && typeof x.version === "string"); }
         else if (r.status !== 404 && r.status !== 403) d.warn?.(`Could not load the visualization list (${r.status}).`);
       } catch (e) { d.warn?.(`Could not load the visualization list: ${String((e as Error)?.message ?? e)}`); }
-      const bad = new Map<string, string>();
-      if (items.some((i) => i.engines?.viz)) {
-        const { satisfies } = await import("../../packages/sdk/src/semver"); // only when a pack declares a range
-        for (const i of items) { try { if (i.engines?.viz && !satisfies(VIZ_API_VERSION, i.engines.viz)) bad.set(i.id, `Built for visualization contract ${i.engines.viz}; this Nebula serves ${VIZ_API_VERSION}.`); } catch { bad.set(i.id, "Its visualization contract range is not valid."); } }
-      }
-      const before = JSON.stringify([...infos.values()].map((i) => [i.id, i.version, i.state])) + [...incompatible.keys()].join();
-      infos = new Map(items.map((i) => [i.id, Object.freeze({ ...i })]));
-      incompatible = bad;
-      if (before !== JSON.stringify(items.map((i) => [i.id, i.version, i.state])) + [...bad.keys()].join()) emit();
+      // the contract range a pack was built for is checked here too (the server does it as well): out of range means listed but not usable
+      items = items.map((i) => {
+        if (i.incompatible || !i.engines?.viz) return i;
+        try { return vizEngineOk(i.engines.viz) ? i : { ...i, incompatible: `Built for visualization contract ${i.engines.viz}; this Nebula serves ${VIZ_API_VERSION}.` }; }
+        catch { return { ...i, incompatible: "Its visualization contract range is not valid." }; }
+      });
+      const sig = (xs: readonly VizTypeInfo[]) => JSON.stringify(xs.map((i) => [i.id, i.version, i.state, i.incompatible ?? ""]));
+      if (sig(items) !== sig(registry.all())) registry.setResolved({ items });
     })().finally(() => { inflight = undefined; });
     return inflight;
   }
-  ready = d.fetchNow === false ? Promise.resolve() : refresh();
-
-  const forExtension = (extensionId: string, declared: readonly string[], signal?: AbortSignal): LoaderApi => Object.freeze({
-    ...shared,
-    register(id: string, impl: VizType): Disposable {
-      if (!declared.includes(id)) throw new Error(`ctx.viz.register: ${id} is not declared in this extension's manifest (contributes.visualizations).`);
-      if (!impl || typeof impl.mount !== "function") throw new Error(`ctx.viz.register: ${id} needs an implementation with mount().`);
-      const own = infos.get(id);
-      if (own && own.extension !== extensionId) throw new Error(`ctx.viz.register: ${id} belongs to another extension.`);
-      const frozen = Object.freeze({ ...impl });
-      impls.set(id, frozen);
-      emit();
-      const dispose = () => { if (impls.get(id) === frozen) { impls.delete(id); emit(); } };
-      signal?.addEventListener("abort", dispose, { once: true }); // the extension is disposed: its types go with it
-      return { dispose };
-    },
-  }) as LoaderApi;
-
-  return { forExtension, host, refresh, ready };
+  const ready: Promise<void> = d.fetchNow === false ? Promise.resolve() : refresh();
+  return { registry, host, refresh, ready };
 }
 
 /** Manifest declaration ids of an extension (only data from its reviewed manifest). */

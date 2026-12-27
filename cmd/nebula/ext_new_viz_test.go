@@ -34,7 +34,7 @@ func TestExtNewVizScaffold(t *testing.T) {
 	if err := json.Unmarshal(b, &m); err != nil {
 		t.Fatal(err)
 	}
-	if m.ID != "acme.viz-flow" || len(m.Permissions) != 0 || m.Engines["viz"] != "^1.0.0" {
+	if m.ID != "acme.viz-flow" || len(m.Permissions) != 1 || m.Permissions[0] != "viz:render" || m.Engines["viz"] != "^1.0.0" {
 		t.Fatalf("manifest %+v", m)
 	}
 	if len(m.Contributes.Visualizations) != 2 || m.Contributes.Visualizations[1].ID != "acme.viz.state-timeline" || m.Contributes.Visualizations[1].OptionsSchema == nil {

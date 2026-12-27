@@ -4,7 +4,7 @@ import { spawn, execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, cpSync, rmSync, statSync, readdirSync, readFileSync, existsSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { root } from "./env.mjs";
 import { buildShell, buildExt } from "../../scripts/build.mjs";
 
@@ -49,9 +49,10 @@ export async function buildBinary(dir) {
  * Start `nebula serve`. Options: bin (default NEBULA_UI_BIN), basePath, args (extra flags, or a function of {port,url,origin} returning them), env (extra
  * environment), testMode (default true: sets NEBULA_TEST_MODE=1), extensions (ids of directories under
  * extensions/ to copy and prebuild into the server's registry). The required core extensions (coreExtensions()) are always added to the
- * registry, so installCoreExtensions() can install them; `core: false` leaves them out.
+ * registry, so installCoreExtensions() can install them; `core: false` leaves them out. `fixtures` are absolute paths of ready-made extension
+ * directories (no build) copied into the registry as they are, for test extensions that must not live under extensions/.
  */
-export async function startServer({ bin = process.env.NEBULA_UI_BIN, basePath = "", args = [], env = {}, testMode = true, extensions = [], core = true } = {}) {
+export async function startServer({ bin = process.env.NEBULA_UI_BIN, basePath = "", args = [], env = {}, testMode = true, extensions = [], core = true, fixtures = [] } = {}) {
   if (!bin) throw new Error("startServer: no binary (the global setup sets NEBULA_UI_BIN)");
   const dir = mkdtempSync(join(tmpdir(), "nebula-ui-"));
   const extDir = join(dir, "extensions");
@@ -64,6 +65,7 @@ export async function startServer({ bin = process.env.NEBULA_UI_BIN, basePath = 
       cpSync(join(root, "extensions", id), join(extDir, id), { recursive: true });
     } finally { release(); }
   }
+  for (const f of fixtures) cpSync(f, join(extDir, basename(f)), { recursive: true });
   const port = await freePort();
   const url = `http://127.0.0.1:${port}${basePath}`;
   const extra = typeof args === "function" ? args({ port, url, origin: `http://127.0.0.1:${port}` }) : args; // a function when flags need the URL (OIDC redirect)

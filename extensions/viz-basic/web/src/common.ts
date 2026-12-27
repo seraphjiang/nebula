@@ -42,7 +42,13 @@ export function categoriesOf(f: Frame | undefined, o: { xField?: string; seriesF
   if (!f?.fields) return none;
   const by = (n?: string) => n ? f.fields.findIndex((x) => x.name === n) : -1;
   let xi = by(o.xField); if (xi < 0) xi = f.fields.findIndex((x) => x.type === "string"); if (xi < 0) xi = f.fields.findIndex((x) => x.type === "time");
-  const label = (v: unknown) => f.fields[xi]?.type === "time" ? String(typeof v === "string" ? v : new Date(toEpoch(v)).toISOString()).replace("T", " ").replace(/\.\d+Z$/, "Z") : String(v ?? "");
+  const isTime = f.fields[xi]?.type === "time";
+  const label = (v: unknown) => {
+    if (!isTime) return String(v ?? "");
+    if (typeof v === "string") return v.replace("T", " ").replace(/\.\d+Z$/, "Z");
+    const iso = new Date(toEpoch(v)).toISOString(); // fixed width: cheaper than two regex passes over 200k rows
+    return iso.slice(0, 10) + " " + iso.slice(11, 19) + "Z";
+  };
   const rows = frameRows(f);
   const si = by(o.seriesField), vi = by(o.valueField) >= 0 ? by(o.valueField) : f.fields.findIndex((x, i) => x.type === "number" && i !== xi);
   const cats: string[] = [], at = new Map<string, number>();
@@ -54,14 +60,16 @@ export function categoriesOf(f: Frame | undefined, o: { xField?: string; seriesF
   }
   const cols = f.fields.map((x, i) => ({ x, i })).filter(({ x, i }) => x.type === "number" && i !== xi && (vi < 0 || o.valueField === undefined || o.valueField === "" || i === vi));
   if (!cols.length) return none;
-  for (let r = 0; r < rows; r++) idx(xi >= 0 ? label(f.values[xi]?.[r]) : String(r + 1));
-  const rowCat: number[] = [];
-  for (let r = 0; r < rows; r++) rowCat.push(at.get(xi >= 0 ? label(f.values[xi]?.[r]) : String(r + 1))!);
+  const rowCat: number[] = new Array(rows); // one label and one map lookup per row
+  for (let r = 0; r < rows; r++) rowCat[r] = idx(xi >= 0 ? label(f.values[xi]?.[r]) : String(r + 1));
   const series = cols.map(({ x, i }) => { const values = cats.map(() => 0); for (let r = 0; r < rows; r++) { const v = num(f.values[i]?.[r]); if (Number.isFinite(v)) values[rowCat[r]!]! += v; } return { name: x.name, unit: x.unit, values }; });
   return { timeX: xi >= 0 && f.fields[xi]!.type === "time", cats, series, unit: cols[0]!.x.unit, catField: xi >= 0 ? f.fields[xi]!.name : "" };
 }
 
 export const selection = (frame: number, fields: Record<string, unknown>, row?: number, timeRange?: { from: number; to: number }): VizSelection => ({ frame, row, fields, timeRange });
+/** min and max of a long list (Math.min(...list) overflows the stack on a few hundred thousand values). */
+export const minOf = (a: readonly number[]) => { let m = Infinity; for (const v of a) if (v < m) m = v; return m; };
+export const maxOf = (a: readonly number[]) => { let m = -Infinity; for (const v of a) if (v > m) m = v; return m; };
 export const sum = (a: readonly number[]) => a.reduce((x, y) => x + y, 0);
 export const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
@@ -72,8 +80,8 @@ export function reduce(vs: readonly number[], r: Reducer): number {
   switch (r) {
     case "first": return vs[0]!;
     case "mean": return sum(vs) / vs.length;
-    case "min": return Math.min(...vs);
-    case "max": return Math.max(...vs);
+    case "min": return minOf(vs);
+    case "max": return maxOf(vs);
     case "sum": return sum(vs);
     case "count": return vs.length;
     default: return vs[vs.length - 1]!;

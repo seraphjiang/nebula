@@ -1,14 +1,14 @@
 // Stat (OSD "metric"): one big number per series or number column, reduced over rows, optional sparkline, colour from thresholds
 // applied to the value or the tile background. Several values lay out as a grid of tiles.
 import { formatValue } from "../kit";
-import { clamp, selection, singles, toneColor, toneOf, type Reducer, type Threshold } from "../common";
+import { clamp, maxOf, minOf, selection, singles, toneColor, toneOf, type Reducer, type Threshold } from "../common";
 import { defineType, hasRoom, type ViewProps } from "../runtime";
 
 export interface Options { reducer: Reducer; colorMode: "value" | "background"; sparkline: boolean; unit: string; prefix: string; suffix: string; thresholds: Threshold[]; maxTiles: number }
 export const defaults: Options = { reducer: "last", colorMode: "value", sparkline: true, unit: "", prefix: "", suffix: "", thresholds: [], maxTiles: 12 };
 
 export function sparkPath(sp: { t: number; v: number }[]): string {
-  const vs = sp.map((q) => q.v), lo = Math.min(...vs), hi = Math.max(...vs), t0 = sp[0]!.t, t1 = sp[sp.length - 1]!.t;
+  const vs = sp.map((q) => q.v), lo = minOf(vs), hi = maxOf(vs), t0 = sp[0]!.t, t1 = sp[sp.length - 1]!.t;
   return sp.map((q, i) => `${i ? "L" : "M"}${(((q.t - t0) / (t1 - t0 || 1)) * 100).toFixed(1)} ${(22 - ((q.v - lo) / (hi - lo || 1)) * 20).toFixed(1)}`).join("");
 }
 
@@ -21,7 +21,7 @@ function View(p: ViewProps<Options>) {
   const cols = Math.max(1, Math.min(list.length, Math.floor(w / 140) || 1)), rows = Math.ceil(list.length / cols);
   const fs = clamp(Math.min(w / cols / 6, (h / rows) / 2.6), 16, 64);
   return (
-    <div class="nbc nbv-stat-grid" data-testid="viz-stat" data-count={list.length} style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, height: `${h}px` }} role="group" aria-label={`${list.length} values: ${list.map((s) => `${s.name} ${formatValue(s.value, o.unit || s.unit)}`).join(", ")}`}>
+    <div class="nbc nbv-stat-grid" data-testid="viz-stat" tabIndex={0} data-count={list.length} style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, height: `${h}px` }} role="group" aria-label={`${list.length} values: ${list.map((s) => `${s.name} ${formatValue(s.value, o.unit || s.unit)}`).join(", ")}`}>
       {list.map((s) => {
         const tone = toneOf(s.value, o.thresholds), text = `${o.prefix}${formatValue(s.value, o.unit || s.unit)}${o.suffix}`;
         return (

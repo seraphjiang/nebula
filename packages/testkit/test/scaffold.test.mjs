@@ -28,7 +28,7 @@ test("scaffold writes a valid pack", { skip, timeout: 240000 }, () => {
   const validate = new Ajv2020({ strict: false, allErrors: true }).compile(schema);
   const m = JSON.parse(readFileSync(join(dir, "nebula.json"), "utf8"));
   assert.equal(validate(m), true, JSON.stringify(validate.errors));
-  assert.deepEqual(m.permissions, []);
+  assert.deepEqual(m.permissions, ["viz:render"]);
   // the pack depends on the kit and SDK only; link the repository's copies instead of installing from a registry
   mkdirSync(join(dir, "node_modules/@nebula"), { recursive: true });
   for (const n of readdirSync(join(repo, "node_modules"))) if (n !== "@nebula") symlinkSync(join(repo, "node_modules", n), join(dir, "node_modules", n));

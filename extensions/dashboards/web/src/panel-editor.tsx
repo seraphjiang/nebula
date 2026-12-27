@@ -8,28 +8,21 @@ import { QueryEditor } from "../../../_shared/src/qeditor";
 import { rangeError, type Range } from "../../../_shared/src/timerange";
 import { useType } from "../../../_shared/src/hooks";
 import { formModel as queryForm, startingQuery, validate, type Schema } from "../../../_shared/src/schema";
-import { LEGACY_VIZ, interpolateDeep, type PanelV2, type Variable, type VarValues } from "../../../_shared/src/panel-model";
+import { interpolateDeep, type PanelV2, type Variable, type VarValues } from "../../../_shared/src/panel-model";
 import { humanError } from "../../../_shared/src/plain";
 import { PanelViz, resolveType } from "./viz-adapter";
 import { formModel, getAt, parseControl, setAt, valueOf, whenHolds, type FormFieldDef, type FormSection } from "./viz-form";
 
-/** Types offered by the picker: the registry's enabled types, plus the three built-ins while the pages still draw them themselves. */
+/** Types offered by the picker: the registry's enabled types (ctx.viz). The kit's VizHost ranks by fit when no type is saved; a page cannot read a type's `score` (R41-01). */
 export interface TypeChoice { id: string; title: string; description?: string; info?: VizTypeInfo }
-const BUILTIN: TypeChoice[] = [
-  { id: LEGACY_VIZ.timeseries!, title: "Time series" }, { id: LEGACY_VIZ.table!, title: "Table" }, { id: LEGACY_VIZ.stat!, title: "Single value" },
-];
 
 export function typeChoices(ctx: ExtensionContext, result: QueryResult | null): TypeChoice[] {
-  const reg = ctx.viz?.list() ?? [];
+  const shape = result?.frames[0]?.meta?.shape;
+  const reg = ctx.viz?.list(shape === "timeseries" || shape === "table" || shape === "trace" ? { shape } : undefined) ?? [];
+  const all = ctx.viz?.list() ?? [];
   const byId = new Map<string, TypeChoice>();
-  for (const i of reg) byId.set(i.id, { id: i.id, title: i.title, description: i.description, info: i });
-  for (const b of BUILTIN) if (!byId.has(b.id)) byId.set(b.id, b);
-  const rank = (c: TypeChoice): number => {
-    const impl = ctx.viz?.impl(c.id);
-    if (!impl?.score || !result) return -1;
-    try { return impl.score({ frames: result.frames }); } catch { return -1; }
-  };
-  return [...byId.values()].map((c) => ({ c, s: rank(c) })).sort((a, b) => b.s - a.s || a.c.title.localeCompare(b.c.title)).map((x) => x.c);
+  for (const i of reg.length ? reg : all) byId.set(i.id, { id: i.id, title: i.title, description: i.description, info: i });
+  return [...byId.values()].sort((a, b) => a.title.localeCompare(b.title));
 }
 
 /** One control per field of the generated options form. All targets are 40 px high (css `.of`). */
@@ -178,7 +171,7 @@ export function PanelDialog(p: PanelDialogProps) {
           <Select label="Visualization" data-testid="pd-type" value={typeId}
             hint={current?.description ?? (resolved.status === "ok" ? undefined : `Not available here (${resolved.status}). Pick another type or keep it to restore later.`)}
             onChange={(e) => { setTypeId((e.currentTarget as HTMLSelectElement).value); setOptions({}); }}
-            options={[...(current ? [] : [{ value: typeId, label: `${typeId} (not available)` }]), ...choices.map((c, i) => ({ value: c.id, label: c.title + (i === 0 && res && p.ctx.viz?.impl(c.id)?.score ? " (recommended)" : "") }))]} />
+            options={[...(current ? [] : [{ value: typeId, label: `${typeId} (not available)` }]), ...choices.map((c, i) => ({ value: c.id, label: c.title }))]} />
           {typeInfo ? <OptionsForm sections={sections} options={options} onChange={setOptions} errors={optErrs} /> : null}
           <Checkbox label="Use its own time range" description="Otherwise the panel follows the dashboard's range." checked={own !== null} onChange={(e) => setOwn((e.currentTarget as HTMLInputElement).checked ? { from: "now-1h", to: "now" } : null)} />
           {own && <RangePicker value={own} validate={rangeError} onChange={setOwn} label="Panel time range" />}

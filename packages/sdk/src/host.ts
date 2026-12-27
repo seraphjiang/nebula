@@ -10,7 +10,7 @@ import type { PointRegistry, DeclaredPoints, PointsApi } from "./points";
 import type { VizRegistry } from "./viz-registry";
 import type { VizApi } from "./viz";
 import { newTimeService, type TimeService } from "./time";
-import { AGENT_API_VERSION } from "./index";
+import { AGENT_API_VERSION } from "./versions";
 
 /** Thrown by ctx.data and ctx.storage when the API answers with an error (shape: apierr). */
 export class NebulaApiError extends Error {

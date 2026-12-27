@@ -1,0 +1,10 @@
+{
+  "id": "acme.viz-thirdparty",
+  "name": "Third party visualization (test fixture)",
+  "version": "0.0.1",
+  "description": "TEST FIXTURE ONLY. An unsigned third party visualization pack; used by tests/ui/viz-packs.spec.mjs to show that a pack without the viz:render grant is blocked and its code never runs.",
+  "engines": { "nebula": "^0.1.0", "sdk": "^0.1.0", "viz": "^1.0.0" },
+  "web": { "entry": "web/index.js", "isolation": "shadow" },
+  "contributes": { "visualizations": [{ "id": "acme.viz.vault", "version": "1.0.0", "title": "Vault view", "category": "experimental", "accepts": [{ "shape": "table" }] }] },
+  "permissions": ["viz:render"]
+}
