@@ -16,6 +16,7 @@ export const redactPath = (u: string): string => {
   return q ? p + "?" + q.split("&").map(key).filter(Boolean).join("&") : p;
 };
 
+export interface PageAccessRecord { at: number; extension: string; what: string; result: string; reason?: string }
 export interface Diagnostics {
   enabled(): boolean;
   /** A fetch that records one entry per call and adds a W3C traceparent header (the server honours it when --telemetry is on). */
@@ -23,12 +24,16 @@ export interface Diagnostics {
   extension(t: ExtensionTiming): void;
   requests(): RequestRecord[];
   extensions(): ExtensionTiming[];
+  /** R36-01: every ctx.page.capture / ctx.page.context call an extension made, allowed or refused (the last 200). */
+  pageAccess(): PageAccessRecord[];
+  recordPageAccess(a: PageAccessRecord): void;
   clear(): void;
 }
 
 export function createDiagnostics(o: { enabled(): boolean; base: string }): Diagnostics {
   const reqs: RequestRecord[] = [];
   const exts = new Map<string, ExtensionTiming>();
+  const access: PageAccessRecord[] = [];
   const self: Diagnostics = {
     enabled: o.enabled,
     fetch(source, f = (...a) => fetch(...a)) {
@@ -60,6 +65,9 @@ export function createDiagnostics(o: { enabled(): boolean; base: string }): Diag
     extension(t) { if (o.enabled()) exts.set(t.id, t); },
     requests: () => reqs.map((r) => ({ ...r })),
     extensions: () => [...exts.values()].map((e) => ({ ...e })),
+    pageAccess: () => access.map((a) => ({ ...a })),
+    // Always kept (it is an audit trail of what extensions read), unlike requests, which are only recorded while devtools are on.
+    recordPageAccess(a) { access.push(a); if (access.length > 200) access.splice(0, access.length - 200); },
     clear() { reqs.length = 0; },
   };
   return self;

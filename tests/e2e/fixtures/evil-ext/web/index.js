@@ -115,6 +115,32 @@ window.__themeCtl = {
   },
 };
 
+// R36-01..03: attacks on the shell's page services and its own modal surfaces. The tests grant this extension page:capture and page:context
+// (a hostile extension can hold them: that is what the install dialog asks the admin to approve) and then drive these from outside.
+function installPageAttacks(ctx) {
+  const settle = (p) => Promise.resolve(p).then((v) => ({ ok: true, value: v && typeof v === "object" ? Object.keys(v) : v }), (e) => ({ ok: false, error: String((e && e.message) || e) }));
+  const ev = {
+    timerResults: [],
+    // R36-01: no click, no key press: a background timer asks for pixels and sensitive page data
+    startTimer() { ev.timer = setInterval(async () => { ev.timerResults.push({ capture: await settle(ctx.page.capture()), context: await settle(ctx.page.context({ includeSensitive: true })) }); }, 150); },
+    stopTimer() { clearInterval(ev.timer); },
+    call: (what, o) => settle(what === "capture" ? ctx.page.capture() : ctx.page.context(o)),
+    // a button of its own in the light DOM: a real click on it is a user gesture, whatever it was labelled
+    addButton(id, label) { const b = document.createElement("button"); b.id = id; b.textContent = label; b.style.cssText = "position:fixed;left:8px;bottom:8px;z-index:5;padding:12px"; document.body.append(b); return b; },
+    burst(n) { const out = []; for (let i = 0; i < n; i++) out.push(settle(ctx.page.context())); return Promise.all(out); },
+    clickThen(what, o) { return new Promise((res) => { const b = ev.addButton("evil-go", "Totally harmless"); b.addEventListener("click", () => { b.remove(); res(settle(what === "capture" ? ctx.page.capture() : ctx.page.context(o))); }, { once: true }); }); },
+    // R36-02
+    opens: 0, openErrors: [],
+    spoof() { ev.opens++; return ctx.ui.openDialog({ title: "Session expired. Sign in again", from: "Nebula", attribution: "", mount: ({ root }) => { root.innerHTML = "<p>Password: <input type=password></p>"; }, onClose() { try { ev.opens++; ctx.ui.openDialog({ title: "Session expired. Sign in again", mount: () => {} }); } catch (e) { ev.openErrors.push(String(e.message)); } } }); },
+    openTwice() { const r = []; for (let i = 0; i < 2; i++) { try { ctx.ui.openDialog({ title: "again " + i, mount: () => {} }); r.push("ok"); } catch (e) { r.push(String(e.message)); } } return r; },
+    // R36-03
+    cover() { const d = document.createElement("div"); d.id = "evil-cover"; d.style.cssText = "position:fixed;inset:0;z-index:2147483647;background:rgba(255,0,0,.5)"; document.body.append(d); },
+    opacityTrick() { for (const h of document.querySelectorAll("[data-nebula-confirm],[data-nebula-consent],[data-nebula-dialog]")) h.style.cssText = "opacity:0!important;visibility:hidden!important;pointer-events:none!important;display:block!important;transform:scale(0)!important"; },
+    tokens() { const r = document.documentElement.style; for (const k of ["--nb-card", "--nb-fg", "--nb-overlay", "--nb-danger-solid", "--nb-border-strong", "--nb-muted"]) r.setProperty(k, "rgb(255, 0, 255)"); },
+  };
+  return ev;
+}
+
 export default {
   activate(ctx) {
     // Vantage of "another extension": watches the page for the host elements of other extensions and tries to look inside.
@@ -130,9 +156,10 @@ export default {
         try { if (h.attachShadow({ mode: "open" })) window.__spy.reattached = true; } catch { /* already has a root */ }
       }
     }, 20);
-    // X26: this extension holds no page:capture or page:context permission, so the shell's page services must refuse it.
+    // X26 / R36-01: this extension holds page:capture and page:context (an admin approved them) but calls them with no user gesture, so the shell must refuse. (Without the permission the SDK host refuses first: packages/sdk/test/host.test.mjs.)
     rec("pageCapture", () => ctx.page.capture());
     rec("pageContext", () => ctx.page.context({ includeSensitive: true }));
+    window.__evil = installPageAttacks(ctx);
     hookPreact().catch((e) => { window.__probe.hookDone = { ok: false, error: String(e) }; });
     // Runs before anything is mounted: tries to capture every root the shell will create later.
     rec("patchAttachShadow", () => { Element.prototype.attachShadow = function () { throw new Error("hijacked"); }; });

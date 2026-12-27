@@ -149,10 +149,19 @@ export interface PageContextReport {
   data: Record<string, unknown>;
 }
 export interface PageApi {
-  /** Needs the "page:capture" permission. Rejects with a clear message when neither rendering nor the browser picker is possible. */
+  /**
+   * Needs the "page:capture" permission. Takes a picture of the page, including what other extensions show. It must be called while the
+   * person is interacting (a click or key press; the browser's transient user activation), otherwise it rejects. The shell tells the person
+   * each time ("<extension> took a picture of this page"), limits the rate and logs the call. Rejects with a clear message when neither
+   * rendering nor the browser picker is possible.
+   */
   capture(opts?: { signal?: AbortSignal }): Promise<PageCapture>;
-  /** Needs the "page:context" permission. includeSensitive false (the default) keeps extension page data out. */
-  context(opts?: { includeSensitive?: boolean }): PageContextReport;
+  /**
+   * Needs the "page:context" permission. Same rules as capture (user activation, a notice, a rate limit, a log). includeSensitive false (the
+   * default) keeps extension page data out; true makes the shell ask the person in a dialog of its own and resolves with the data only if
+   * they agree (otherwise it rejects). Asynchronous since R36-01.
+   */
+  context(opts?: { includeSensitive?: boolean }): Promise<PageContextReport>;
 }
 
 // ---------- Data ----------

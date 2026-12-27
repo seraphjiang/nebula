@@ -25,11 +25,14 @@ export function createDraft(ctx: ExtensionContext) {
   const set = (p: Partial<Draft>) => { s = { ...s, ...p }; for (const f of [...subs]) { try { f(); } catch (e) { ctx.log.warn("feedback subscriber failed", { error: String((e as Error)?.message ?? e) }); } } };
   const fail = (e: unknown) => { const x = e as Error & { hint?: string }; set({ busy: "", error: x?.message ?? "Something went wrong.", hint: x.hint ?? "" }); };
 
-  /** The page the person is on (path only), as the shell reports it. */
-  const routeOf = (): string => { try { const p = (ctx.page.context().data.route as { path?: string } | undefined)?.path; return p && p.startsWith("/") ? p.slice(0, 512) : "/"; } catch { return "/"; } };
-  const refreshReport = () => {
+  // R36-01: ctx.page.context needs a click or key press, shows the person a notice, and asks them before includeSensitive; it is read when the person
+  // ticks the box or sends, never in the background. A sequence number drops an answer that a later tick has already replaced.
+  let seq = 0;
+  const refreshReport = async () => {
+    const n = ++seq;
     if (!s.includeContext) { set({ report: null }); return; }
-    try { set({ report: ctx.page.context({ includeSensitive: s.includeSensitive }) }); } catch (e) { fail(e); set({ includeContext: false }); }
+    try { const report = await ctx.page.context({ includeSensitive: s.includeSensitive }); if (n === seq) set({ report }); }
+    catch (e) { if (n !== seq) return; fail(e); set({ includeContext: false, includeSensitive: false, report: null }); }
   };
 
   const api = {
@@ -42,8 +45,8 @@ export function createDraft(ctx: ExtensionContext) {
     setText(t: string) { set({ text: t.slice(0, MAX_TEXT), error: "" }); },
     appendText(t: string) { const add = cleanText(t, MAX_TEXT - s.text.length); if (add) set({ text: s.text + (s.text && !s.text.endsWith("\n") ? "\n" : "") + add, error: "" }); },
 
-    setIncludeContext(on: boolean) { set({ includeContext: on, includeSensitive: on ? s.includeSensitive : false }); refreshReport(); },
-    setIncludeSensitive(on: boolean) { set({ includeSensitive: on && s.includeContext }); refreshReport(); },
+    setIncludeContext(on: boolean) { set({ includeContext: on, includeSensitive: on ? s.includeSensitive : false }); void refreshReport(); },
+    setIncludeSensitive(on: boolean) { set({ includeSensitive: on && s.includeContext }); void refreshReport(); },
 
     /** Take a picture of the page behind the dialog. No prompt unless the browser cannot render it (then the browser asks). */
     async capture() {
@@ -94,17 +97,17 @@ export function createDraft(ctx: ExtensionContext) {
       if (bad) { set({ error: bad, hint: "" }); throw new Error(bad); }
       set({ busy: "submit", error: "", hint: "" });
       try {
-        const body: Record<string, unknown> = { category: s.category, text: s.text.trim(), route: routeOf() };
+        // One read: the route and (when the person ticked it) the page details, as true now. The person clicked Send, so this counts as their action.
+        const rep = await ctx.page.context({ includeSensitive: s.includeContext && s.includeSensitive });
+        const rp = (rep.data.route as { path?: string } | undefined)?.path;
+        const body: Record<string, unknown> = { category: s.category, text: s.text.trim(), route: rp && rp.startsWith("/") ? rp.slice(0, 512) : "/" };
         if (s.shot) {
           const final = applyBoxes(s.shot.canvas, s.boxes);
           const img = await encodeUnder(final, MAX_BYTES);
           body.image = { mime: img.mime, data: img.data, width: img.width, height: img.height };
           body.thumbnail = await thumbnail(final);
         }
-        if (s.includeContext) {
-          const r = ctx.page.context({ includeSensitive: s.includeSensitive }); // read again: send what is true now, shown entries are the same kinds
-          body.context = r.data;
-        }
+        if (s.includeContext) body.context = rep.data;
         const r = await ctx.api.fetch("/v1/feedback", { method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() }, body: JSON.stringify(body) });
         let j: Record<string, unknown> = {};
         try { j = (await r.json()) as Record<string, unknown>; } catch { /* not JSON */ }

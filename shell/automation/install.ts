@@ -61,6 +61,7 @@ export function installAutomation(o: InstallOpts) {
       get enabled() { return o.diagnostics.enabled(); },
       requests() { dguard(); return o.diagnostics.requests(); },
       extensions() { dguard(); return o.diagnostics.extensions(); },
+      pageAccess() { dguard(); return o.diagnostics.pageAccess(); },
       clear() { dguard(); o.diagnostics.clear(); },
     }),
     page: Object.freeze({ describe(): PageContext { guard(); return o.describe(); } }),
