@@ -68,6 +68,22 @@ func (s *Supervisor) Start(ctx context.Context) error {
 	return nil
 }
 
+// StartWatching is Start plus Serve with the file watcher already running. The watcher takes its baseline BEFORE the
+// initial build, so an edit made while the first build or the server's OnReady hook is still running (a developer, or an
+// end-to-end test, that starts typing as soon as the server answers) is a change against that baseline and gets built;
+// a baseline taken after Start would silently absorb such an edit and the file would never be rebuilt.
+func (s *Supervisor) StartWatching(ctx context.Context, interval, debounce time.Duration) error {
+	changes, err := Watch(ctx, s.cfg.Root, interval, debounce)
+	if err != nil {
+		return err
+	}
+	if err := s.Start(ctx); err != nil {
+		return err
+	}
+	go s.Serve(ctx, changes)
+	return nil
+}
+
 // Serve applies batches of changed paths until ctx ends or the channel closes.
 func (s *Supervisor) Serve(ctx context.Context, changes <-chan []string) {
 	for {

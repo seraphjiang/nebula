@@ -527,6 +527,42 @@ func TestServeAppliesBatchesFromTheWatcher(t *testing.T) {
 	}
 }
 
+// An edit made while the initial start is still in progress (here: inside OnReady, after the server answers) must be built.
+// Regression: the watcher used to take its baseline after Start, so such an edit was absorbed and never rebuilt, which
+// made the dev e2e tests flaky once OnReady (core extension provisioning) got slower.
+func TestEditDuringStartupIsNotLost(t *testing.T) {
+	root := scratchRepo(t)
+	g, err := graph.Default(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ex := &fakeExec{fail: map[string]string{}, same: map[string]string{}, skip: map[string]bool{}}
+	ln := &fakeLauncher{}
+	const web = "extensions/hello-ext/web/src/index.ts"
+	sup := New(Config{Root: root, Graph: g, Exec: ex, Launcher: ln, HealthTimeout: 400 * time.Millisecond,
+		OnReady: func(context.Context, int) { put(t, root, web, "export default { broken: ") }})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	t.Cleanup(func() {
+		sup.Stop()
+		for _, c := range ln.children {
+			c.Stop()
+		}
+	})
+	if err := sup.StartWatching(ctx, 15*time.Millisecond, 40*time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	ex.take() // the initial build
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if slices.Contains(ex.take(), "ext:hello-ext:web") {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal("an edit made during startup was never built")
+}
+
 func TestBuildErrorTypeMessage(t *testing.T) {
 	err := error(&BuildError{Target: "x", Log: "boom"})
 	var be *BuildError
