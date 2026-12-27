@@ -5,7 +5,7 @@
 //   - Blanked: elements marked data-nebula-redact (box kept, content gone), password and secret-looking inputs (value masked).
 //   - Left out: anything marked data-nebula-capture-ignore (the shell's own dialogs, so the feedback form never shows itself), scripts,
 //     styles, frames, video, audio; images are inlined only when same-origin pixels can be read.
-//   - Known limits (docs/FEEDBACK.md): pseudo-elements (::before, ::after) and web fonts are not drawn, sticky elements are drawn at
+//   - Known limits (docs/FEEDBACK.md): pseudo-elements (::before, ::after) and web fonts are inlined from same-origin files only, sticky elements are drawn at
 //     their natural place, very large pages are cut to 3000 elements.
 // If rendering is not possible (a browser that taints the canvas), it falls back to getDisplayMedia({ preferCurrentTab }), which asks.
 import type { PageCapture } from "../packages/sdk/src/index";
@@ -36,7 +36,8 @@ function styleOf(el: Element, parent: CSSStyleDeclaration | null, extra = ""): s
   for (const p of PROPS) {
     const v = cs.getPropertyValue(p);
     if (!v) continue;
-    if (parent && INHERITED.has(p) && parent.getPropertyValue(p) === v) continue;
+    // X25.17: font properties are always written: buttons, inputs, kbd and code get their own user agent font and do not inherit it
+    if (parent && INHERITED.has(p) && !p.startsWith("font") && !p.startsWith("line-h") && parent.getPropertyValue(p) === v) continue;
     css += p + ":" + (p === "background-image" ? v.replace(/url\([^)]*\)/g, "none") : v) + ";";
   }
   return css + extra;
@@ -128,8 +129,51 @@ function walk(node: Node, st: St, parentCs: CSSStyleDeclaration | null): Node | 
   return out;
 }
 
+// X25.17: an SVG drawn as an image cannot use the page's web fonts, so text fell back to a wider system font and labels were cut
+// or overlapped. The page's @font-face rules (same-origin files only) are inlined as data URLs into the SVG.
+const fontCache = new Map<string, Promise<string>>();
+function fontData(url: string): Promise<string> {
+  let p = fontCache.get(url);
+  if (!p) {
+    p = (async () => {
+      const r = await fetch(url, { credentials: "same-origin" });
+      if (!r.ok) return "";
+      const b = new Uint8Array(await r.arrayBuffer());
+      if (b.length > 600_000) return "";
+      let bin = ""; for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode(...b.subarray(i, i + 0x8000));
+      return `data:${r.headers.get("content-type") || "font/woff2"};base64,${btoa(bin)}`;
+    })().catch(() => "");
+    fontCache.set(url, p);
+  }
+  return p;
+}
+/** @font-face rules of the page with their same-origin files inlined (exported for tests). */
+export async function inlineFontFaces(): Promise<string> {
+  let out = "";
+  for (const sheet of Array.from(document.styleSheets)) {
+    let rules: CSSRuleList;
+    try { rules = sheet.cssRules; } catch { continue; }
+    const base = sheet.href || document.baseURI;
+    for (const rule of Array.from(rules)) {
+      if (!(rule instanceof CSSFontFaceRule)) continue;
+      const st = rule.style;
+      const src = st.getPropertyValue("src");
+      const m = /url\(["']?([^"')]+)["']?\)/.exec(src);
+      if (!m) continue;
+      let abs: URL;
+      try { abs = new URL(m[1], base); } catch { continue; }
+      if (abs.origin !== location.origin) continue;
+      const data = await fontData(abs.href);
+      if (!data) continue;
+      const fmt = /format\(([^)]+)\)/.exec(src)?.[1] ?? '"woff2"';
+      out += `@font-face{font-family:${st.getPropertyValue("font-family")};font-style:${st.getPropertyValue("font-style") || "normal"};font-weight:${st.getPropertyValue("font-weight") || "400"};unicode-range:${st.getPropertyValue("unicode-range") || "U+0-10FFFF"};src:url(${data}) format(${fmt.replace("woff2-variations", "woff2")});}`;
+    }
+  }
+  return out;
+}
+
 /** The page as an SVG document string (exported for tests). */
-export function pageToSvg(cap: Capturer): { svg: string; width: number; height: number; blanked: number } {
+export function pageToSvg(cap: Capturer, fontCss = ""): { svg: string; width: number; height: number; blanked: number } {
   const vw = document.documentElement.clientWidth || window.innerWidth, vh = window.innerHeight;
   const st: St = { n: 0, blanked: 0, vw, vh, sx: window.scrollX, sy: window.scrollY, cap };
   const rootCs = getComputedStyle(document.documentElement);
@@ -144,12 +188,12 @@ export function pageToSvg(cap: Capturer): { svg: string; width: number; height: 
   wrap.append(holder);
   wrap.setAttribute("xmlns", "http://www.w3.org/1999/xhtml");
   const body = new XMLSerializer().serializeToString(wrap);
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${vw}" height="${vh}" viewBox="0 0 ${vw} ${vh}"><foreignObject x="0" y="0" width="${vw}" height="${vh}">${body}</foreignObject></svg>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${vw}" height="${vh}" viewBox="0 0 ${vw} ${vh}"><foreignObject x="0" y="0" width="${vw}" height="${vh}">${fontCss ? `<style xmlns="http://www.w3.org/1999/xhtml">${fontCss}</style>` : ""}${body}</foreignObject></svg>`;
   return { svg, width: vw, height: vh, blanked: st.blanked };
 }
 
 async function viaDom(cap: Capturer, signal?: AbortSignal): Promise<PageCapture> {
-  const { svg, width, height, blanked } = pageToSvg(cap);
+  const { svg, width, height, blanked } = pageToSvg(cap, await inlineFontFaces());
   const img = new Image();
   const loaded = new Promise<void>((res, rej) => { img.onload = () => res(); img.onerror = () => rej(new Error("the browser could not draw the page")); });
   img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);

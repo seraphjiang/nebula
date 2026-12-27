@@ -41,7 +41,7 @@ export const FEATURES = [
   ["explorer", "Explorer", H1("Explorer")], ["metrics", "Metrics", H1("Metrics")], ["traces", "Traces", H1("Traces")],
   ["dashboards", "Dashboards", H1("Dashboards")], ["search", "Search", H1("Search")], ["sample-data", "Sample data", H1("Sample data")],
   ["migrate", "Migration", H1("Migration")], ["settings-datasources", "Data sources", H1("Data sources")], ["admin-extensions", "Extensions", H1("Extensions")],
-  ["feedback", "Feedback", H1("Feedback inbox")], ["settings", "Settings", H1("Settings")], ["me-extensions", "My extensions", H1("My extensions")], ["devtools", "Developer tools", H1("Developer tools")],
+  ["feedback", "Feedback", "[data-testid=feedback-inbox]"], ["settings", "Settings", H1("Settings")], ["me-extensions", "My extensions", H1("My extensions")], ["devtools", "Developer tools", H1("Developer tools")],
 ];
 
 /** Task flows. `env` says which workspace: "full" (extensions and data sources present) or "bare" (nothing installed); `mutates` flows change server state. */
@@ -108,6 +108,11 @@ export const FLOWS = {
     await t.click("[data-testid=capture]", "Capture this page", "[data-testid=shot-preview]");
     await t.click("[data-testid=send]", "Send feedback", "[data-testid=sent]");
   } },
+  "send-feedback-via-topbar": { env: "full", mutates: true, run: async (t) => {
+    await t.click("[data-testid=topbar-feedback]", "Top bar: Feedback", "[data-testid=feedback-form]");
+    await t.type("[data-testid=feedback-text]", "The default time range is hard to find", "Message", "[data-testid=send]:not([disabled])");
+    await t.click("[data-testid=send]", "Send feedback", "[data-testid=sent]");
+  } },
   "send-feedback-via-nav": { env: "full", mutates: true, run: async (t) => {
     await t.nav("feedback", "Nav: Feedback", "[data-testid=feedback-inbox]");
     await t.click("[data-testid=new-feedback]", "Send feedback", "[data-testid=feedback-form]");
@@ -162,7 +167,7 @@ export const SCREENS = [
   { name: "devtools", path: "/devtools", wait: H1("Developer tools") },
   { name: "hello", path: "/hello", wait: "#hello-user" },
   { name: "feedback-dialog", path: "/", act: async (p) => { await p.keyboard.press("Alt+Shift+F"); await p.getByTestId("feedback-form").waitFor(); await p.waitForTimeout(400); } },
-  { name: "feedback-inbox", path: "/feedback", wait: "[data-testid=feedback-inbox]" },
+  { name: "feedback-inbox", path: "/feedback", wait: "[data-testid=feedback-table]" }, // seeded with five items in ux-env.mjs (a single row says nothing about density)
   { name: "migrate-wizard", path: "/migrate", act: async (p) => { await p.locator("[data-testid=new-migration]").first().click(); await p.locator("[data-testid=name]").waitFor(); await p.waitForTimeout(400); } },
   { name: "palette", path: "/", act: async (p) => { await p.keyboard.press("Control+k"); await p.waitForTimeout(500); } },
   { name: "agent-panel", path: "/", act: async (p) => { await p.locator("button[aria-label='Open agent panel']").click(); await p.waitForTimeout(700); } },

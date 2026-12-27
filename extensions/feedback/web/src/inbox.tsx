@@ -18,7 +18,7 @@ const excerpt = (s: string, n = 110) => { const one = s.replace(/\s+/g, " ").tri
 
 function Thumb({ i }: { i: Item }) {
   const src = safeSrc(i.thumbnail);
-  return src ? <img class="fb-thumb" src={src} alt="" width={64} height={40} loading="lazy" /> : i.hasImage ? <span class="fb-thumb fb-thumb-none" aria-hidden="true"><Icon name="layout-grid" size={14} /></span> : null;
+  return src ? <img class="fb-thumb" src={src} alt="" width={96} height={60} loading="lazy" /> : i.hasImage ? <span class="fb-thumb fb-thumb-none" aria-hidden="true"><Icon name="layout-grid" size={14} /></span> : null;
 }
 
 export function InboxList({ x, onOpen, onNew, onExport }: { x: InboxStore; onOpen: (id: string) => void; onNew: () => void; onExport: () => void }) {
@@ -41,17 +41,26 @@ export function InboxList({ x, onOpen, onNew, onExport }: { x: InboxStore; onOpe
   const filtered = !!(st.status || st.category || st.q.trim());
   return (
     <div class="fb-page" data-testid="feedback-inbox">
-      <PageHeader title={title} description={desc} actions={<>
-        {st.admin && <Button variant="outline" loading={st.busy === "export"} disabled={c.total === 0} onClick={onExport} data-testid="export"><Icon name="download" size={14} />Export CSV</Button>}
-        <Button onClick={onNew} data-testid="new-feedback"><Icon name="plus" size={14} />Send feedback</Button>
-      </>} />
+      {/* one title: an admin's page title is the nav entry "Feedback (n new)" in the top bar, so the page repeats only its description */}
+      {st.admin ? (
+        <div class="fb-head"><p class="fb-desc">{desc}</p><div class="fb-head-actions">
+          <Button variant="outline" loading={st.busy === "export"} disabled={c.total === 0} onClick={onExport} data-testid="export"><Icon name="download" size={14} />Export CSV</Button>
+          <Button onClick={onNew} data-testid="new-feedback"><Icon name="plus" size={14} />Send feedback</Button>
+        </div></div>
+      ) : (
+        <PageHeader title={title} description={desc} actions={<Button onClick={onNew} data-testid="new-feedback"><Icon name="plus" size={14} />Send feedback</Button>} />
+      )}
       <div class="fb-bar" role="search">
-        <Segmented label="Status" size="sm" value={st.status} onChange={(v) => { void x.filter({ status: v as Status | "" }); }} options={[
-          { value: "", label: `All ${c.total}`, testId: "f-all" },
-          ...STATUSES.map((s) => ({ value: s.value, label: `${s.label} ${c[s.value]}`, testId: `f-${s.value}`, title: s.plain })),
-        ]} />
-        <Select label="Kind" options={[{ value: "", label: "All kinds" }, { value: "bug", label: "Problems" }, { value: "idea", label: "Ideas" }, { value: "question", label: "Questions" }]} value={st.category}
-          onChange={(e) => { void x.filter({ category: (e.target as HTMLSelectElement).value as never }); }} data-testid="f-category" />
+        <div class="fb-chips" role="group" aria-label="Status">
+          {[{ value: "", label: `All ${c.total}`, testId: "f-all", title: "" }, ...STATUSES.map((s) => ({ value: s.value as string, label: `${s.label} ${c[s.value]}`, testId: `f-${s.value}`, title: s.plain }))].map((o) => (
+            <button key={o.value} type="button" class="fb-chip" aria-pressed={st.status === o.value} title={o.title} data-testid={o.testId} onClick={() => { void x.filter({ status: o.value as Status | "" }); }}>{o.label}</button>
+          ))}
+        </div>
+        <div class="fb-chips" role="group" aria-label="Kind">
+          {[["", "All kinds"], ["bug", "Problems"], ["idea", "Ideas"], ["question", "Questions"]].map(([v, l]) => (
+            <button key={v} type="button" class="fb-chip" aria-pressed={st.category === v} data-testid={`f-kind-${v || "all"}`} onClick={() => { void x.filter({ category: v as never }); }}>{l}</button>
+          ))}
+        </div>
         <Input label="Search" type="search" value={q} placeholder={st.admin ? "Words, a name or a page" : "Words or a page"} data-testid="f-search"
           onInput={(e) => { const v = (e.target as HTMLInputElement).value; setQ(v); clearTimeout(timer.current); timer.current = setTimeout(() => void x.filter({ q: v }), 250); }} />
       </div>
@@ -65,20 +74,20 @@ export function InboxList({ x, onOpen, onNew, onExport }: { x: InboxStore; onOpe
         ) : (
           <div class="fb-tablewrap">
             <Table caption={title} data-testid="feedback-table">
-              <thead><tr><th scope="col">Status</th><th scope="col">Message</th>{st.admin && <th scope="col" class="fb-col-who">From</th>}<th scope="col" class="fb-col-route">Page</th><th scope="col" class="fb-col-time">Sent</th><th scope="col" class="fb-col-pic"><span class="nb-sr">Picture</span></th></tr></thead>
+              <thead><tr><th scope="col">Status</th><th scope="col">Message</th>{st.admin && <th scope="col" class="fb-col-who">From</th>}<th scope="col" class="fb-col-route">Page</th><th scope="col" class="fb-col-time">Sent</th></tr></thead>
               <tbody ref={rows} onKeyDown={onKey}>
                 {st.items.map((i) => (
                   <tr key={i.id} class="fb-row-item" data-testid={`row-${i.id}`} data-status={i.status} onClick={() => onOpen(i.id)}>
                     <td><StatusDot tone={tone(i.status)}>{statusOf(i.status).label}</StatusDot></td>
                     <td class="fb-msg">
                       <button type="button" class="fb-open" data-open="" onClick={(e) => { e.stopPropagation(); onOpen(i.id); }}>
-                        <Badge tone={kindTone(i.category)}>{kind(i.category)}</Badge> <span class="fb-text-ex">{excerpt(i.text)}</span>
+                        <Thumb i={i} />
+                        <span class="fb-open-text"><Badge tone={kindTone(i.category)}>{kind(i.category)}</Badge> <span class="fb-text-ex">{excerpt(i.text, 160)}</span></span>
                       </button>
                     </td>
                     {st.admin && <td class="fb-col-who">{i.submitter}</td>}
                     <td class="fb-col-route"><code class="fb-route">{i.route}</code></td>
                     <td class="fb-col-time" title={when(i.createdAt)}>{ago(i.createdAt)}</td>
-                    <td class="fb-col-pic"><Thumb i={i} /></td>
                   </tr>
                 ))}
               </tbody>

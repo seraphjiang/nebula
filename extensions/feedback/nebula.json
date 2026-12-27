@@ -7,6 +7,7 @@
   "coreExtension": true,
   "web": { "entry": "web/index.js", "styles": ["web/index.css"], "isolation": "shadow" },
   "contributes": {
+    "topbar": [{ "id": "feedback", "title": "Send feedback", "icon": "message", "command": "nebula.feedback.send", "shortcut": "Alt+Shift+F", "order": 20 }],
     "agent": {
       "tools": [
         { "name": "list_feedback", "description": "Admins only: list feedback sent to this workspace (newest first) with status, category, route and the start of the text. Filter by status (new, triaged, done, wont-fix), category (bug, idea, question) and a search word.",

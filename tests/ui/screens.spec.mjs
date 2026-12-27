@@ -67,7 +67,7 @@ const scenes = {
       await mockAgent(p);
       await p.getByRole("button", { name: "Open agent panel" }).click();
       await p.getByLabel("Message").fill("Approve the hello extension for my team");
-      await p.getByRole("button", { name: "Send" }).click();
+      await p.getByRole("button", { name: "Send", exact: true }).click();
       await p.locator("[data-approval]").waitFor();
     });
   },

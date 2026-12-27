@@ -1,5 +1,5 @@
 {
- "note": "No-regression ratchet: today's step counts (max) and content ratio minus 3 points (min). Lower the numbers when a fix lands. Pass 2 (2026-12-27) added the feedback flows, start-migration, the Store tab and the three new screens. Run: node scripts/ux-metrics.mjs --budget=ratchet Pass 2 lane F (X25.21 to X25.24): start-migration 7 to 5 (390: 8 to 6, 4 and 5 with one data source per type), migrate@1440 content 14% to 21%; configure:extension-policy@390 4 to 5 on purpose: the approved extensions of one publisher are a collapsed group on a phone, one step to open it (12 rows to 1).",
+ "note": "No-regression ratchet: today's step counts (max) and content ratio minus 3 points (min). Lower the numbers when a fix lands. Pass 2 (2026-12-27) added the feedback flows, start-migration, the Store tab and the three new screens. Run: node scripts/ux-metrics.mjs --budget=ratchet Pass 2 lane F (X25.21 to X25.24): start-migration 7 to 5 (390: 8 to 6, 4 and 5 with one data source per type), migrate@1440 content 14% to 21%; configure:extension-policy@390 4 to 5 on purpose: the approved extensions of one publisher are a collapsed group on a phone, one step to open it (12 rows to 1). Lane E (X25.18, X25.19): added send-feedback-via-topbar; the inbox is measured with five items (ux-env.mjs), so its minimum content ratio went from 0.05 to 0.13 (1440) and 0.23 to 0.45 (390).",
  "tasks": {
   "reach:Explorer@1440": {
    "steps": {
@@ -289,6 +289,16 @@
   "start-migration@390": {
    "steps": {
     "max": 6
+   }
+  },
+  "send-feedback-via-topbar@1440": {
+   "steps": {
+    "max": 3
+   }
+  },
+  "send-feedback-via-topbar@390": {
+   "steps": {
+    "max": 3
    }
   }
  },
@@ -652,7 +662,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.05
+    "min": 0.13
    }
   },
   "feedback-inbox@390": {
@@ -660,7 +670,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.23
+    "min": 0.45
    }
   },
   "migrate-wizard@1440": {

@@ -34,5 +34,7 @@ export const SHOTS = {
   "F-23-mobile-extensions-grouped": { path: "/admin/extensions", width: 390, wait: "button[aria-label^='Actions for'], [data-testid^=group-]" },
   "F-23-mobile-tabs-cue": { path: "/admin/extensions", width: 390, wait: "[role=tablist]" },
   "F-24-policy-menu-current": { path: "/admin/extensions", width: 1440, act: async (p) => { await p.locator("button[aria-label^='Actions for']").first().click(); await p.locator("[role=menuitemradio]").first().waitFor(); } },
+  "P2-02-topbar-feedback-390": { path: "/", width: 390, wait: "[data-testid=topbar-feedback]" },
+  "P2-02-topbar-feedback-1440": { path: "/", width: 1440, wait: "[data-testid=topbar-feedback]" },
   "U10-mobile-datasource-form": { path: "/settings/datasources", width: 390, act: click("[data-testid=ds-add]") },
 };
