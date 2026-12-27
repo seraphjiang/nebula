@@ -21,6 +21,7 @@ const extLocalUsage = `
   nebula ext pack <dir> [--out file] [--key secret.key]     build a deterministic .nebulaext (and .minisig when --key)
   nebula ext verify <file.nebulaext> [--sig file.minisig] [--trust key.pub]...
                                                             check structure, hashes, limits and (optionally) signature
+  nebula ext scan <dir|file.nebulaext> [--format text|json|sarif] [--allowlist f]   static security scan (docs/SECURITY-SCANNING.md)
   nebula ext test [dir] [--skip a,b] [--js-budget n] [--route /path]
                                                             run the conformance checks of @nebula/testkit (needs Node.js and the kit)`
 
@@ -45,6 +46,8 @@ func runExt(args []string, out io.Writer) error {
 		return extRegistries(args[1:], out)
 	case "test":
 		return extTest(args[1:], out)
+	case "scan":
+		return extScan(args[1:], out)
 	}
 	return fmt.Errorf("unknown subcommand %q\n%s", args[0], extUsage)
 }

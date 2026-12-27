@@ -5,6 +5,7 @@ package extensions
 import (
 	"context"
 	"encoding/json"
+	"nebula.dev/nebula/core/server/extscan"
 	"path"
 	"slices"
 	"strings"
@@ -40,6 +41,33 @@ type Service struct {
 	deps         *extdeps.Service
 	onUninstall  []func(ctx context.Context, tenantID, id string)
 	installCheck []func(ctx context.Context, m *manifest.Manifest) error
+	scan         *extscan.Service
+}
+
+// SetScanner installs the security scan (X29.3): installs from the local catalog are scanned before anything is
+// written, the result is stored with the record and returned as Extension.Security. Nil disables it (unit tests).
+func (s *Service) SetScanner(sc *extscan.Service) { s.scan = sc }
+
+// admit scans the files of one catalog entry. It returns the summary (nil without a scanner).
+func (s *Service) admit(ctx context.Context, e *manifest.Entry) (*extscan.Summary, error) {
+	if s.scan == nil || s.scan.Mode() == extscan.ModeOff {
+		return nil, nil
+	}
+	files, err := extscan.LoadDir(e.Dir, true)
+	if err != nil {
+		return nil, apierr.Conflict("scan_failed", "cannot read "+e.Manifest.ID+" for the security scan: "+err.Error(), "Check the extension directory.")
+	}
+	sum, err := s.scan.Admit(ctx, extscan.Input{ID: e.Manifest.ID, Version: e.Manifest.Version, Files: files, FirstParty: true})
+	if err != nil {
+		return nil, err
+	}
+	return &sum, nil
+}
+
+func (s *Service) recordScan(ctx context.Context, e *manifest.Entry, sum *extscan.Summary) {
+	if s.scan != nil && sum != nil {
+		_ = s.scan.Record(ctx, e.Manifest.ID, e.Manifest.Version, "", *sum)
+	}
 }
 
 func New(st store.Store, cat *manifest.Catalog, cfg Config) *Service {
@@ -94,6 +122,8 @@ type Extension struct {
 	RequestedPermissions []string        `json:"requestedPermissions"`
 	PendingPermissions   []string        `json:"pendingPermissions"`
 	Manifest             json.RawMessage `json:"manifest,omitempty"`
+	// Security is the static scan result stored at install (X29.3); absent when scanning is off.
+	Security *extscan.Summary `json:"security,omitempty"`
 	// InstalledAt is for in-process consumers (the visualization id owner rule); it is not part of the API.
 	InstalledAt time.Time `json:"-"`
 }
@@ -334,6 +364,10 @@ func (s *Service) view(ctx context.Context, te store.TenantExt) (Extension, erro
 		v.Name, v.Publisher, v.Manifest = m.Name, m.Publisher, m.Raw
 		v.RequestedPermissions = nz(m.Permissions)
 		v.PendingPermissions = nz(missing(m.Permissions, te.Granted))
+		if s.scan != nil && entry.Dir != "" {
+			dir := entry.Dir
+			v.Security = s.scan.Current(ctx, te.ID, te.Version, "", true, func() (map[string][]byte, error) { return extscan.LoadDir(dir, true) })
+		}
 	}
 	on, err := s.loads(ctx, te, entry)
 	if err != nil {
@@ -430,6 +464,10 @@ func (s *Service) Install(ctx context.Context, req InstallRequest, dryRun bool) 
 	if err != nil {
 		return Extension{}, err
 	}
+	sum, err := s.admit(ctx, entry)
+	if err != nil {
+		return Extension{}, err
+	}
 	var plan extdeps.Plan
 	if s.deps != nil {
 		u, err := s.deps.Universe(ctx, s.deps.LocalOffers, req.Sources)
@@ -457,15 +495,21 @@ func (s *Service) Install(ctx context.Context, req InstallRequest, dryRun bool) 
 				if !s.cfg.AllowUnsigned && !req.AllowUnsigned {
 					return Extension{}, apierr.Forbidden("unsigned_extension", st.ID+" is not signed", "An admin can accept the risk with allowUnsigned=true.")
 				}
+				dsum, err := s.admit(ctx, dep)
+				if err != nil {
+					return Extension{}, err
+				}
 				dte := store.TenantExt{ID: st.ID, Version: dep.Manifest.Version, Policy: "blocked", InstalledAt: s.now().UTC()}
 				if err := s.st.PutExt(ctx, dte); err != nil {
 					return Extension{}, err
 				}
+				s.recordScan(ctx, dep, dsum)
 			}
 		}
 		if err := s.st.PutExt(ctx, te); err != nil {
 			return Extension{}, err
 		}
+		s.recordScan(ctx, entry, sum)
 		if s.deps != nil {
 			detail := map[string]any{"version": te.Version, "plan": plan.Steps}
 			if aerr := s.deps.Record(ctx, "extension.install", req.ID, nil, detail); aerr != nil {
@@ -473,8 +517,11 @@ func (s *Service) Install(ctx context.Context, req InstallRequest, dryRun bool) 
 			}
 		}
 	}
-	_ = entry
-	return s.view(ctx, te)
+	out, err := s.view(ctx, te)
+	if dryRun && sum != nil && err == nil {
+		out.Security = sum // nothing is stored on a dry run: the approval data carries the fresh result
+	}
+	return out, err
 }
 
 // prepareInstall runs the checks every install of a local-registry extension needs and builds the row.

@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"nebula.dev/nebula/core/server/extscan"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -93,6 +94,9 @@ type Config struct {
 	// Deps, when set, enforces extension dependencies on install, update and rollback and offers this
 	// store's registries as a source of dependencies to the planner.
 	Deps *extdeps.Service
+	// Scanner is the static security scan (X29.3). Every package that reaches verify (registry, upload, local
+	// directory) is scanned before it can be installed or staged; nil disables it (unit tests of other areas).
+	Scanner *extscan.Service
 }
 
 type Service struct {
@@ -319,6 +323,8 @@ type VersionInfo struct {
 	Registry       string    `json:"registry"`
 	Revoked        bool      `json:"revoked"`
 	CreatedAt      time.Time `json:"createdAt"`
+	// Security is the static scan result of this version (X29.3): shown in the approval dialog before the admin approves.
+	Security *extscan.Summary `json:"security,omitempty"`
 }
 
 type ExtensionVersions struct {
@@ -591,6 +597,7 @@ func (s *Service) RemoveTrustedKey(ctx context.Context, keyID string, dry bool) 
 // ---- verification ----
 
 type verified struct {
+	scan    *extscan.Summary
 	pkg     *pkg.Package
 	signer  string
 	trust   extsrc.Trust
@@ -645,7 +652,24 @@ func (s *Service) verify(ctx context.Context, tn string, src extsrc.Source, id, 
 	if pk.Manifest.ID != id || pk.Manifest.Version != version {
 		return nil, apierr.Validation(fmt.Sprintf("package contains %s@%s but the registry listed %s@%s", pk.Manifest.ID, pk.Manifest.Version, id, version), "The registry entry does not match the package.")
 	}
-	return &verified{pkg: pk, signer: trust.Signer, trust: trust, archive: dl.Archive, sig: dl.Signature}, nil
+	v := &verified{pkg: pk, signer: trust.Signer, trust: trust, archive: dl.Archive, sig: dl.Signature}
+	if s.cfg.Scanner != nil && s.cfg.Scanner.Mode() != extscan.ModeOff {
+		sum, err := s.cfg.Scanner.Admit(ctx, extscan.Input{ID: id, Version: version, Digest: pk.Digest, Files: pk.Files})
+		if err != nil {
+			return nil, err
+		}
+		v.scan = &sum
+	}
+	return v, nil
+}
+
+// recordScan stores the admission result with the version record (after the install or stage was committed).
+func (s *Service) recordScan(ctx context.Context, v *verified) {
+	if s.cfg.Scanner != nil && v.scan != nil {
+		if err := s.cfg.Scanner.Record(ctx, v.pkg.Manifest.ID, v.pkg.Manifest.Version, v.pkg.Digest, *v.scan); err != nil && s.cfg.Log != nil {
+			s.cfg.Log("extstore: storing the scan result failed", "id", v.pkg.Manifest.ID, "err", err.Error())
+		}
+	}
 }
 
 // materialize stores the verified package (every version is kept) and extracts it to its content addressed
@@ -706,13 +730,18 @@ func find(rs []row, status string) *row {
 	return nil
 }
 
-func (s *Service) info(r *row, granted []string, id string) *VersionInfo {
+func (s *Service) info(ctx context.Context, r *row, granted []string, id string) *VersionInfo {
 	if r == nil {
 		return nil
 	}
 	rv, _ := s.isRevoked(id, r.version)
-	return &VersionInfo{Version: r.version, Status: r.status, Permissions: nzs(r.perms), NewPermissions: nzs(missing(r.perms, granted)),
+	vi := &VersionInfo{Version: r.version, Status: r.status, Permissions: nzs(r.perms), NewPermissions: nzs(missing(r.perms, granted)),
 		Digest: r.digest, Signer: r.signer, Signed: r.signer != "", Registry: r.registry, Revoked: rv, CreatedAt: r.created}
+	if s.cfg.Scanner != nil {
+		dir := r.dir
+		vi.Security = s.cfg.Scanner.Current(ctx, id, r.version, r.digest, false, func() (map[string][]byte, error) { return extscan.LoadDir(dir, false) })
+	}
+	return vi
 }
 
 func nzs(s []string) []string {
@@ -733,7 +762,7 @@ func (s *Service) view(ctx context.Context, tn, id string) (ExtensionVersions, e
 	} else if ok {
 		granted = te.Granted
 	}
-	out := ExtensionVersions{ID: id, Active: s.info(find(rs, "active"), granted, id), Pending: s.info(find(rs, "pending"), granted, id), Previous: s.info(find(rs, "previous"), granted, id)}
+	out := ExtensionVersions{ID: id, Active: s.info(ctx, find(rs, "active"), granted, id), Pending: s.info(ctx, find(rs, "pending"), granted, id), Previous: s.info(ctx, find(rs, "previous"), granted, id)}
 	out.RollbackAvailable = out.Previous != nil && !out.Previous.Revoked
 	return out, nil
 }
@@ -800,7 +829,7 @@ func (s *Service) Install(ctx context.Context, id string, req InstallRequest, dr
 		}
 		te := store.TenantExt{ID: id, Version: v.pkg.Manifest.Version, Policy: "blocked", Granted: union(nil, req.GrantPermissions), InstalledAt: s.now().UTC()}
 		if dry {
-			out = ExtensionVersions{ID: id, Active: &VersionInfo{Version: te.Version, Status: "active", Permissions: nzs(v.pkg.Manifest.Permissions), NewPermissions: nzs(missing(v.pkg.Manifest.Permissions, te.Granted)), Signed: v.signer != "", Signer: v.signer, Registry: r.Name(), Digest: v.pkg.Digest}}
+			out = ExtensionVersions{ID: id, Active: &VersionInfo{Version: te.Version, Status: "active", Permissions: nzs(v.pkg.Manifest.Permissions), NewPermissions: nzs(missing(v.pkg.Manifest.Permissions, te.Granted)), Signed: v.signer != "", Signer: v.signer, Registry: r.Name(), Digest: v.pkg.Digest, Security: v.scan}}
 			return nil
 		}
 		if err := s.installDependencies(ctx, deps, req); err != nil {
@@ -825,6 +854,7 @@ func (s *Service) Install(ctx context.Context, id string, req InstallRequest, dr
 			_ = s.st.DeleteExt(ctx, id)
 			return err
 		}
+		s.recordScan(ctx, v)
 		if err := s.publish(p.TenantID, id, dir); err != nil {
 			return err
 		}
@@ -899,7 +929,7 @@ func (s *Service) StageUpdate(ctx context.Context, id string, req UpdateRequest,
 			return err
 		}
 		info := &VersionInfo{Version: v.pkg.Manifest.Version, Status: "pending", Permissions: nzs(v.pkg.Manifest.Permissions), NewPermissions: nzs(missing(v.pkg.Manifest.Permissions, te.Granted)),
-			Digest: v.pkg.Digest, Signer: v.signer, Signed: v.signer != "", Registry: r.Name()}
+			Digest: v.pkg.Digest, Signer: v.signer, Signed: v.signer != "", Registry: r.Name(), Security: v.scan}
 		if dry {
 			cur, _ := s.view(ctx, p.TenantID, id)
 			cur.Pending = info
@@ -924,6 +954,7 @@ func (s *Service) StageUpdate(ctx context.Context, id string, req UpdateRequest,
 		if err := tx.Commit(); err != nil {
 			return err
 		}
+		s.recordScan(ctx, v)
 		out, err = s.view(ctx, p.TenantID, id)
 		return err
 	}()

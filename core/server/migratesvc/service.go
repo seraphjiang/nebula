@@ -319,6 +319,11 @@ func (s *Service) setState(tn, id, state, errMsg string) {
 }
 
 func (s *Service) setJSON(tn, id, col string, v any) {
+	switch col { // the column name is spliced into the statement: only these may ever reach it
+	case "plan", "progress", "result", "verify", "artifacts":
+	default:
+		return
+	}
 	b, _ := json.Marshal(v)
 	_, _ = s.db.Exec(`UPDATE jobs SET `+col+`=?, updated_at=? WHERE tenant=? AND id=?`, string(b), s.now(), tn, id)
 }

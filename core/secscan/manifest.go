@@ -1,0 +1,193 @@
+package secscan
+
+import (
+	"encoding/json"
+	"path"
+	"regexp"
+	"strings"
+)
+
+// manifestRules documents the manifest checks (findings are built in scanManifest).
+var manifestRules = []Rule{
+	{ID: "MAN-PARSE", Severity: High, Category: "manifest", Message: "nebula.json is missing or is not valid JSON", Fix: "Fix the manifest."},
+	{ID: "MAN-PERM-HTTP-WILDCARD", Severity: High, Category: "permissions", Message: "http permission allows any host", Fix: "Name the exact hosts (http:https://api.example.com). Egress goes through the operator's network guard, but a wildcard grants all of it."},
+	{ID: "MAN-PERM-HTTP-PLAIN", Severity: Medium, Category: "permissions", Message: "http permission over plain http", Fix: "Use https."},
+	{ID: "MAN-PERM-HTTP-INTERNAL", Severity: High, Category: "permissions", Message: "http permission names a loopback, link-local or private address", Fix: "An extension must not be granted the operator's internal network (SSRF)."},
+	{ID: "MAN-PERM-DATASOURCE-ALL", Severity: Medium, Category: "permissions", Message: "datasource:* reads every data source of the tenant", Fix: "Name the data source types the extension needs (datasource:<type>)."},
+	{ID: "MAN-PERM-SECRET", Severity: Medium, Category: "permissions", Message: "secret:<name> hands a vault secret to the extension's server part", Fix: "Prefer a data source (the host injects credentials) over a raw secret."},
+	{ID: "MAN-PERM-PAGE", Severity: Medium, Category: "permissions", Message: "page:capture / page:context lets the extension read what is on screen", Fix: "Ask only when the feature is a screenshot or page snapshot; the dialog tells the person."},
+	{ID: "MAN-PERM-MCP", Severity: Medium, Category: "permissions", Message: "mcp:<server> lets the extension call tools of an MCP server", Fix: "Name only the servers the extension needs."},
+	{ID: "MAN-PERM-AGENT", Severity: Low, Category: "permissions", Message: "agent:invoke can send page data to the model provider", Fix: "Document what is sent."},
+	{ID: "MAN-PERM-EVENTS-WILDCARD", Severity: Medium, Category: "permissions", Message: "events permission with a wildcard", Fix: "Name the topics."},
+	{ID: "MAN-PERM-MANY", Severity: Low, Category: "permissions", Message: "more than 8 permissions requested", Fix: "Split the extension or drop permissions it does not use."},
+	{ID: "MAN-PERM-UNKNOWN", Severity: Medium, Category: "permissions", Message: "permission string the scanner does not know", Fix: "Check the spelling; unknown permissions are ignored by the host and may mean a newer manifest."},
+	{ID: "MAN-CSP-UNSAFE", Severity: High, Category: "csp", Message: "manifest declares a CSP with unsafe-eval, unsafe-inline for scripts, a wildcard or a remote origin", Fix: "An extension may only narrow the shell CSP, never widen it."},
+	{ID: "MAN-CSP-MISSING", Severity: Info, Category: "csp", Message: "manifest declares no csp; the extension runs under the shell page's CSP (docs/ISOLATION.md) and cannot narrow it", Fix: "No action today: the manifest schema has no csp field (listed as an architecture gap in docs/SECURITY-SCANNING.md)."},
+	{ID: "MAN-URL-REMOTE", Severity: High, Category: "supply-chain", Message: "a path field (entry, styles, wasm, icon, screenshots, preview, bundle) is a remote or data URL", Fix: "Reference files inside the package; the package is what was signed."},
+	{ID: "MAN-URL-PLAIN", Severity: Medium, Category: "supply-chain", Message: "manifest contains an http:// (not https) URL", Fix: "Use https."},
+	{ID: "MAN-PATH-ESCAPE", Severity: High, Category: "path-traversal", Message: "a manifest path is absolute or contains ..", Fix: "Use package-relative paths without .."},
+	{ID: "MAN-HASH-MISSING", Severity: Low, Category: "integrity", Message: "no integrity list: the directory has no .nebulaext/hashes.json and the manifest pins no sha256 of the web entry", Fix: "Run nebula ext pack; installs only accept packages with a hash list. Pin web.integrity once the schema has it."},
+	{ID: "MAN-HASH-UNCOVERED", Severity: High, Category: "integrity", Message: "a file in the package is not covered by the hash list", Fix: "Rebuild with nebula ext pack."},
+	{ID: "MAN-ISOLATION-SHADOW", Severity: Info, Category: "isolation", Message: "web.isolation is shadow: the web part runs in the shell realm (not a hostile-code boundary)", Fix: "Third-party packs should use isolation iframe once available (docs/ISOLATION.md)."},
+	{ID: "MAN-WASM-LIMITS", Severity: Low, Category: "dos", Message: "server part declares no or very large limits", Fix: "Declare memoryMb and timeoutMs."},
+	{ID: "MAN-CORE-CLAIM", Severity: Medium, Category: "trust", Message: "coreExtension is set; only first-party extensions of the repository may set it", Fix: "Remove the field for third-party extensions."},
+}
+
+var permRe = regexp.MustCompile(`^(datasource:(\*|[a-z0-9-]+)|http:[^\s]+|kv|kv:read:[a-z0-9]+(\.[a-z0-9-]+)+|events:[A-Za-z0-9._-]+|secret:[A-Za-z0-9_-]+|agent:invoke|agent:contribute|page:capture|page:context|mcp:[a-z0-9-]+)$`)
+
+var privHost = regexp.MustCompile(`(?i)^(localhost|.*\.local|.*\.internal|127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|0\.0\.0\.0|\[?::1\]?|\[?fe80|metadata\.google)`)
+
+// scanManifest checks nebula.json. files is the package or directory listing (for the hash and path checks); it may be nil.
+func scanManifest(file string, raw []byte, hasHashList bool, isArchive bool) []Finding {
+	var out []Finding
+	add := func(id string, sev Severity, msg, snippet string) {
+		var r Rule
+		for _, x := range manifestRules {
+			if x.ID == id {
+				r = x
+			}
+		}
+		if msg == "" {
+			msg = r.Message
+		}
+		if sev < 0 {
+			sev = r.Severity
+		}
+		out = append(out, Finding{Rule: id, Severity: sev, Category: r.Category, File: file, Message: msg, Fix: r.Fix, Snippet: snippet, Fingerprint: fingerprint(id, file, snippet)})
+	}
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		add("MAN-PARSE", -1, "", err.Error())
+		return out
+	}
+	perms, _ := m["permissions"].([]any)
+	if len(perms) > 8 {
+		add("MAN-PERM-MANY", -1, "", "")
+	}
+	for _, p := range perms {
+		s, _ := p.(string)
+		switch {
+		case !permRe.MatchString(s):
+			add("MAN-PERM-UNKNOWN", -1, "", s)
+		case s == "datasource:*":
+			add("MAN-PERM-DATASOURCE-ALL", -1, "", s)
+		case strings.HasPrefix(s, "secret:"):
+			add("MAN-PERM-SECRET", -1, "", s)
+		case s == "page:capture" || s == "page:context":
+			add("MAN-PERM-PAGE", -1, "", s)
+		case strings.HasPrefix(s, "mcp:"):
+			add("MAN-PERM-MCP", -1, "", s)
+		case s == "agent:invoke":
+			add("MAN-PERM-AGENT", -1, "", s)
+		case strings.HasPrefix(s, "events:") && strings.Contains(s, "*"):
+			add("MAN-PERM-EVENTS-WILDCARD", -1, "", s)
+		case strings.HasPrefix(s, "http:"):
+			h := strings.TrimPrefix(s, "http:")
+			hostPart := strings.TrimPrefix(strings.TrimPrefix(h, "https://"), "http://")
+			hostPart = strings.SplitN(hostPart, "/", 2)[0]
+			switch {
+			case h == "*" || strings.HasPrefix(hostPart, "*") || hostPart == "" || strings.HasPrefix(hostPart, "*."), h == "https://*", h == "http://*":
+				add("MAN-PERM-HTTP-WILDCARD", -1, "", s)
+			case privHost.MatchString(strings.Split(hostPart, ":")[0]) || privHost.MatchString(hostPart):
+				add("MAN-PERM-HTTP-INTERNAL", -1, "", s)
+			case strings.HasPrefix(h, "http://"):
+				add("MAN-PERM-HTTP-PLAIN", -1, "", s)
+			}
+		}
+	}
+	if v, ok := m["coreExtension"].(bool); ok && v {
+		add("MAN-CORE-CLAIM", -1, "", "coreExtension: true")
+	}
+	// CSP: the schema has no such field today; a manifest that declares one must only narrow.
+	for _, key := range []string{"csp", "contentSecurityPolicy"} {
+		if v, ok := m[key]; ok {
+			checkCSP(add, key, v)
+		}
+	}
+	web, _ := m["web"].(map[string]any)
+	if web != nil {
+		if v, ok := web["csp"]; ok {
+			checkCSP(add, "web.csp", v)
+		}
+	}
+	if web != nil {
+		if _, ok := m["csp"]; !ok && web["csp"] == nil {
+			add("MAN-CSP-MISSING", -1, "", "")
+		}
+		if iso, _ := web["isolation"].(string); iso == "" || iso == "shadow" {
+			add("MAN-ISOLATION-SHADOW", -1, "", "")
+		}
+		if _, pinned := web["integrity"]; !pinned && !hasHashList {
+			add("MAN-HASH-MISSING", -1, "", "")
+		}
+	}
+	if srv, ok := m["server"].(map[string]any); ok {
+		lim, _ := srv["limits"].(map[string]any)
+		mem, _ := lim["memoryMb"].(float64)
+		to, _ := lim["timeoutMs"].(float64)
+		if lim == nil || mem == 0 || to == 0 || mem > 512 || to > 60000 {
+			add("MAN-WASM-LIMITS", -1, "", "")
+		}
+	}
+	// Paths and URLs.
+	var walk func(key string, v any)
+	walk = func(key string, v any) {
+		switch t := v.(type) {
+		case string:
+			isPath := pathKeys[key]
+			low := strings.ToLower(t)
+			switch {
+			case isPath && (regexp.MustCompile(`^[a-z][a-z0-9+.-]*:`).MatchString(low) || strings.HasPrefix(low, "//")):
+				add("MAN-URL-REMOTE", -1, "", key+": "+clip(t))
+			case isPath && (path.IsAbs(t) || strings.HasPrefix(t, "\\") || hasDotDot(t)):
+				add("MAN-PATH-ESCAPE", -1, "", key+": "+clip(t))
+			case strings.HasPrefix(low, "http://") && !strings.Contains(low, "localhost"):
+				add("MAN-URL-PLAIN", -1, "", key+": "+clip(t))
+			}
+		case []any:
+			for _, e := range t {
+				walk(key, e)
+			}
+		case map[string]any:
+			for k, e := range t {
+				if k == "schema" || k == "optionsSchema" || k == "editorSchema" || k == "configSchema" || k == "credentialSchema" || k == "querySchema" {
+					continue // JSON Schemas carry $id/$ref URLs that are not fetched
+				}
+				walk(k, e)
+			}
+		}
+	}
+	walk("", m)
+	return out
+}
+
+var pathKeys = map[string]bool{"entry": true, "bundledEntry": true, "styles": true, "wasm": true, "icon": true, "screenshots": true, "preview": true, "bundle": true}
+
+func hasDotDot(p string) bool {
+	for _, seg := range strings.FieldsFunc(p, func(r rune) bool { return r == '/' || r == '\\' }) {
+		if seg == ".." {
+			return true
+		}
+	}
+	return false
+}
+
+func clip(s string) string {
+	if len(s) > 80 {
+		return s[:80] + "…"
+	}
+	return s
+}
+
+var cspBad = regexp.MustCompile(`(?i)'unsafe-eval'|'unsafe-inline'|'unsafe-hashes'|\*|https?:|wss?:|data:|blob:`)
+
+func checkCSP(add func(string, Severity, string, string), key string, v any) {
+	s, ok := v.(string)
+	if !ok {
+		b, _ := json.Marshal(v)
+		s = string(b)
+	}
+	if cspBad.MatchString(s) {
+		add("MAN-CSP-UNSAFE", -1, "", key+": "+clip(s))
+	}
+}

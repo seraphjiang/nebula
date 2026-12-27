@@ -1,0 +1,266 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "rule": "GO-CMD-INJECTION",
+      "path": "cmd/nebula-bench/load.go",
+      "justification": "Load driver: the binary and script paths come from the operator's command line, never from a request or a tenant."
+    },
+    {
+      "rule": "GO-CMD-INJECTION",
+      "path": "cmd/nebula-bench/shell.go",
+      "justification": "Load driver: the binary and script paths come from the operator's command line, never from a request or a tenant."
+    },
+    {
+      "rule": "GO-CMD-INJECTION",
+      "path": "cmd/nebula/ext_test_cmd.go",
+      "justification": "Runs the operator's own node binary and the test kit CLI located next to the repository; no request data reaches it."
+    },
+    {
+      "rule": "GO-CMD-INJECTION",
+      "path": "core/dev/exec.go",
+      "justification": "Developer supervisor (nebula dev): it runs build tools named by the developer's own configuration, loopback only, never in serve."
+    },
+    {
+      "rule": "GO-CMD-INJECTION",
+      "path": "core/dev/proc.go",
+      "justification": "Developer supervisor (nebula dev): it runs build tools named by the developer's own configuration, loopback only, never in serve."
+    },
+    {
+      "rule": "JS-COOKIE",
+      "path": "extensions/devtools/web/src/index.ts",
+      "justification": "Reads the non-secret dev-mode marker cookie (nebula-dev=1) set by `nebula dev`; the extension is development only and never touches session cookies (HttpOnly)."
+    },
+    {
+      "rule": "HTML-ACTIVE",
+      "path": "shell/index.html",
+      "justification": "The shell's own page: one same-origin boot script (CSP script-src 'self' plus the nonce-less import map written by boot.js); not extension content."
+    },
+    {
+      "rule": "GO-SSRF-UNGUARDED",
+      "path": "cmd/nebula-bench/load.go",
+      "justification": "Command line client: it connects to the URL the operator typed; it is not a server code path and has no tenant input."
+    },
+    {
+      "rule": "GO-SSRF-UNGUARDED",
+      "path": "cmd/nebula-devdata/sinks.go",
+      "justification": "Command line client: it connects to the URL the operator typed; it is not a server code path and has no tenant input."
+    },
+    {
+      "rule": "GO-SSRF-UNGUARDED",
+      "path": "cmd/nebula/ext_remote.go",
+      "justification": "Command line client: it connects to the URL the operator typed; it is not a server code path and has no tenant input."
+    },
+    {
+      "rule": "GO-SSRF-UNGUARDED",
+      "path": "cmd/nebula/healthcheck.go",
+      "justification": "Command line client: it connects to the URL the operator typed; it is not a server code path and has no tenant input."
+    },
+    {
+      "rule": "GO-SSRF-UNGUARDED",
+      "path": "core/dev/supervisor.go",
+      "justification": "Developer supervisor probing its own loopback child process."
+    },
+    {
+      "rule": "GO-SSRF-UNGUARDED",
+      "path": "core/provision/client.go",
+      "justification": "Client side of nebula provision: talks to the base URL the operator passed."
+    },
+    {
+      "rule": "GO-SSRF-UNGUARDED",
+      "path": "core/server/agent/anthropic.go",
+      "justification": "Model provider adapter: base URL comes from operator or vault configuration, validated by the provider resolver (AGENT-EXPERIENCE). Dial level guard is tracked as H-3 in docs/SECURITY-SCANNING.md."
+    },
+    {
+      "rule": "GO-SSRF-UNGUARDED",
+      "path": "core/server/agent/mcpclient.go",
+      "justification": "External MCP servers: URL is checked against the operator host allowlist (checkMCPURL) but the client has no dial level guard and is not wired to netguard (cmd/nebula leaves Config.HTTPClient nil). Tracked as H-3 in docs/SECURITY-SCANNING.md; expires so it is revisited.",
+      "expires": "2027-03-31"
+    },
+    {
+      "rule": "GO-SSRF-UNGUARDED",
+      "path": "core/server/agent/openai.go",
+      "justification": "Model provider adapter: base URL comes from operator or vault configuration, validated by the provider resolver. Dial level guard is tracked as H-3 in docs/SECURITY-SCANNING.md."
+    },
+    {
+      "rule": "GO-SSRF-UNGUARDED",
+      "path": "core/server/auth/oidc.go",
+      "justification": "Identity provider endpoints from operator configuration (OIDC issuer); no tenant or request input."
+    },
+    {
+      "rule": "GO-SQL-INJECTION",
+      "path": "core/server/auth/oidc.go",
+      "justification": "Query text is assembled only from constant fragments and constant column lists; every value is a bound parameter (reviewed for X29.2)."
+    },
+    {
+      "rule": "GO-SQL-INJECTION",
+      "path": "core/server/auth/proxy.go",
+      "justification": "Query text is assembled only from constant fragments and constant column lists; every value is a bound parameter (reviewed for X29.2)."
+    },
+    {
+      "rule": "GO-SQL-INJECTION",
+      "path": "core/server/auth/service.go",
+      "justification": "Query text is assembled only from constant fragments and constant column lists; every value is a bound parameter (reviewed for X29.2)."
+    },
+    {
+      "rule": "GO-SSRF-UNGUARDED",
+      "path": "core/server/connector/cloudwatch/client.go",
+      "justification": "Fixed AWS host built from a region that must match a strict pattern (regionRE); redirects are not followed."
+    },
+    {
+      "rule": "GO-SSRF-UNGUARDED",
+      "path": "core/server/connector/datadog/client.go",
+      "justification": "Fixed Datadog host chosen from a closed list of sites (the tenant cannot supply a host); redirects are not followed."
+    },
+    {
+      "rule": "GO-SSRF-UNGUARDED",
+      "path": "core/server/connector/netguard/netguard.go",
+      "justification": "This is the network guard itself: it builds the guarded client."
+    },
+    {
+      "rule": "GO-SQL-INJECTION",
+      "path": "core/server/datasource/health.go",
+      "justification": "Query text is assembled only from constant fragments and constant column lists; every value is a bound parameter (reviewed for X29.2)."
+    },
+    {
+      "rule": "GO-SQL-INJECTION",
+      "path": "core/server/feedback/service.go",
+      "justification": "Query text is assembled only from constant fragments and constant column lists; every value is a bound parameter (reviewed for X29.2)."
+    },
+    {
+      "rule": "GO-SSRF-UNGUARDED",
+      "path": "core/server/httpapi/albjwt.go",
+      "justification": "Key fetch from the operator configured load balancer region endpoint; no request input."
+    },
+    {
+      "rule": "SEC-ASSIGNED",
+      "path": "core/server/httpapi/proxyauth.go",
+      "justification": "The match is the name of the proxy secret header (a constant), not a secret value."
+    },
+    {
+      "rule": "GO-SQL-INJECTION",
+      "path": "core/server/migratesvc/service.go",
+      "justification": "Query text is assembled only from constant fragments and constant column lists; every value is a bound parameter (reviewed for X29.2)."
+    },
+    {
+      "rule": "GO-SSRF-UNGUARDED",
+      "path": "core/server/registry/registry.go",
+      "justification": "Registry client: callers inject the guarded client (extsrc env.HTTP = netguard); the default is used only by operator registries and tests."
+    },
+    {
+      "rule": "GO-SQL-INJECTION",
+      "path": "core/server/sampledata/service.go",
+      "justification": "Query text is assembled only from constant fragments and constant column lists; every value is a bound parameter (reviewed for X29.2)."
+    },
+    {
+      "rule": "GO-SSRF-UNGUARDED",
+      "path": "core/server/telemetry/telemetry.go",
+      "justification": "OTLP exporter to the operator configured endpoint; no tenant input."
+    },
+    {
+      "rule": "GO-UNSAFE",
+      "path": "core/server/wasmhost/guest/guest.go",
+      "justification": "wasip1 guest ABI: unsafe.Pointer is how a Go guest passes buffers to host functions; it runs inside the WASM sandbox, not in the server."
+    },
+    {
+      "rule": "GO-SSRF-UNGUARDED",
+      "path": "core/server/wasmhost/hostfuncs.go",
+      "justification": "The WASM host's own client: its dialer refuses private, loopback and CGNAT addresses and redirects are not followed."
+    },
+    {
+      "rule": "JS-STORAGE",
+      "path": "extensions/_shared/src/journey.ts",
+      "justification": "Short lived navigation trail (signal names and routes, no data) in sessionStorage. Origin storage is shared with other extensions (ISOLATION limit 3); move to ctx.storage when it exists, tracked as H-4."
+    },
+    {
+      "rule": "JS-STORAGE",
+      "path": "extensions/_shared/src/links.ts",
+      "justification": "One-shot pivot marker (destination route and a timestamp) in sessionStorage; no data values. Move to ctx.storage when it exists (H-4)."
+    },
+    {
+      "rule": "MAN-PERM-DATASOURCE-ALL",
+      "path": "extensions/dashboards/nebula.json",
+      "justification": "First-party data page that must query whichever data source the person picks; the approval dialog shows it and tenants can run it as opt-in."
+    },
+    {
+      "rule": "MAN-CORE-CLAIM",
+      "path": "extensions/datasources/nebula.json",
+      "justification": "First-party required core extension of this repository (the only ones allowed to set coreExtension)."
+    },
+    {
+      "rule": "JS-STORAGE",
+      "path": "extensions/datasources/web/src/app.tsx",
+      "justification": "Remembers the last chosen data source type (a UI convenience, not sensitive). Move to ctx.storage when it exists (H-4)."
+    },
+    {
+      "rule": "JS-STORAGE",
+      "path": "extensions/devtools/web/src/app.tsx",
+      "justification": "Remembers a trace template string typed by the developer in a development only extension (H-4)."
+    },
+    {
+      "rule": "MAN-PERM-DATASOURCE-ALL",
+      "path": "extensions/explore/nebula.json",
+      "justification": "First-party data page that must query whichever data source the person picks; the approval dialog shows it and tenants can run it as opt-in."
+    },
+    {
+      "rule": "MAN-PERM-DATASOURCE-ALL",
+      "path": "extensions/explorer/nebula.json",
+      "justification": "First-party data page that must query whichever data source the person picks; the approval dialog shows it and tenants can run it as opt-in."
+    },
+    {
+      "rule": "MAN-CORE-CLAIM",
+      "path": "extensions/feedback/nebula.json",
+      "justification": "First-party required core extension of this repository (the only ones allowed to set coreExtension)."
+    },
+    {
+      "rule": "MAN-PERM-PAGE",
+      "path": "extensions/feedback/nebula.json",
+      "justification": "First-party feedback extension: the screenshot and page context are its function; the shell asks for a gesture and shows a notice for every call (R36-01)."
+    },
+    {
+      "rule": "JS-OBFUSCATION-DECODE",
+      "path": "extensions/feedback/web/src/image.ts",
+      "justification": "Decodes a data: URL of the screenshot the person just took into bytes for upload; the decoded data is never executed."
+    },
+    {
+      "rule": "MAN-PERM-DATASOURCE-ALL",
+      "path": "extensions/metrics/nebula.json",
+      "justification": "First-party data page that must query whichever data source the person picks; the approval dialog shows it and tenants can run it as opt-in."
+    },
+    {
+      "rule": "MAN-PERM-DATASOURCE-ALL",
+      "path": "extensions/migrate/nebula.json",
+      "justification": "First-party data page that must query whichever data source the person picks; the approval dialog shows it and tenants can run it as opt-in."
+    },
+    {
+      "rule": "MAN-PERM-DATASOURCE-ALL",
+      "path": "extensions/sample-data/nebula.json",
+      "justification": "First-party data page that must query whichever data source the person picks; the approval dialog shows it and tenants can run it as opt-in."
+    },
+    {
+      "rule": "MAN-PERM-DATASOURCE-ALL",
+      "path": "extensions/search/nebula.json",
+      "justification": "First-party data page that must query whichever data source the person picks; the approval dialog shows it and tenants can run it as opt-in."
+    },
+    {
+      "rule": "MAN-PERM-DATASOURCE-ALL",
+      "path": "extensions/trace/nebula.json",
+      "justification": "First-party data page that must query whichever data source the person picks; the approval dialog shows it and tenants can run it as opt-in."
+    },
+    {
+      "rule": "JS-IMPORT-DYNAMIC",
+      "path": "shell/app.ts",
+      "justification": "This is the extension loader: it imports module URLs the server listed in /v1/boot (same origin, content addressed), and the shell's lazy chunks."
+    },
+    {
+      "rule": "JS-IMPORT-DYNAMIC",
+      "path": "shell/boot.js",
+      "justification": "This is the extension loader: it imports module URLs the server listed in /v1/boot (same origin, content addressed), and the shell's lazy chunks."
+    },
+    {
+      "rule": "JS-OBFUSCATION-DECODE",
+      "path": "shell/views/commands.ts",
+      "justification": "Decodes a package the person chose to install (base64 from the install command input) into bytes for upload; never executed."
+    }
+  ]
+}

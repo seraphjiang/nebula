@@ -82,6 +82,7 @@ paths:
     get:
       operationId: getExtension
       tags: [extensions]
+      summary: One extension, with the manifest and the security scan result (security)
       x-nebula-mcp: { readOnly: true }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Extension" } } } }
@@ -1468,6 +1469,36 @@ components:
         requestedPermissions: { type: array, items: { type: string } }
         pendingPermissions: { type: array, items: { type: string }, description: New permissions awaiting admin approval after an update }
         manifest: { type: object, additionalProperties: true, description: The nebula.json document }
+        security: { $ref: "#/components/schemas/SecurityScan" }
+    SecurityScan:
+      type: object
+      description: >-
+        Result of the static security scan (core/secscan, docs/SECURITY-SCANNING.md) taken when the version was installed,
+        staged or uploaded, and again whenever the scanner rules change. Absent when scanning is off. A package with a
+        high or critical finding that no allowlist entry covers is refused with 403 security_scan_blocked before any
+        record exists (mode enforce), so a stored status of fail means mode warn or a rule update flagged an installed version.
+      required: [status, rulesVersion, scannedAt, counts, findings, allowlisted]
+      properties:
+        status: { enum: [pass, warn, fail, skipped], description: "pass: nothing at medium or above; warn: medium findings; fail: high or critical findings; skipped: scan mode off" }
+        rulesVersion: { type: string, description: Version of the rule set that produced it }
+        scannedAt: { type: string, format: date-time }
+        mode: { enum: [enforce, warn, off] }
+        counts: { type: object, additionalProperties: { type: integer }, description: Active findings per severity (critical, high, medium, low, info) }
+        allowlisted: { type: integer, description: Findings covered by an allowlist entry }
+        truncated: { type: boolean, description: More findings exist than are listed }
+        findings:
+          type: array
+          items:
+            type: object
+            required: [rule, severity, file, message]
+            properties:
+              rule: { type: string }
+              severity: { enum: [critical, high, medium, low] }
+              file: { type: string }
+              line: { type: integer }
+              message: { type: string }
+              snippet: { type: string }
+              fix: { type: string }
     ExtensionPage:
       allOf: [ { $ref: "#/components/schemas/Page" }, { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/Extension" } } } } ]
     InstallRequest:
@@ -1911,6 +1942,7 @@ components:
         registry: { type: string }
         revoked: { type: boolean }
         createdAt: { type: string, format: date-time }
+        security: { $ref: "#/components/schemas/SecurityScan" }
     ExtensionVersions:
       type: object
       required: [id, active, pending, previous, rollbackAvailable]
@@ -1989,6 +2021,7 @@ components:
         downgrade: { type: boolean }
         warnings: { type: array, items: { type: string } }
         stored: { type: boolean, description: false for dryRun }
+        security: { $ref: "#/components/schemas/SecurityScan" }
     RegistryType:
       type: object
       required: [id, title, description, schema, platformOnly]
