@@ -1,0 +1,18 @@
+name: ci
+on: [push, pull_request]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build      # fails when a type is over the gzip size budget
+      - run: npm test           # conformViz for every type
+      - run: npm run pack
+      # Signing: store the secret key from `nebula ext keygen` as the repository secret NEBULA_SIGNING_KEY, then
+      #   echo "$NEBULA_SIGNING_KEY" > ci.key && nebula ext pack . --out dist/pack.nebulaext --key ci.key
+      - uses: actions/upload-artifact@v4
+        with: { name: pack, path: dist/ }
