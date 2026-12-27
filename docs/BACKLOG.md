@@ -484,3 +484,17 @@ Note: the review calls these X30.n; renamed X32.n here because X30 is the help e
 - [ ] R43-07 (minor) sandbox origin must be a different registrable domain; session cookies carry no Domain attribute (enforced check at startup)
 - [ ] R43-08 (nit) block service-worker registration from /ext/ and name the WebRTC residual in ADR 0002 section 15
 - [ ] R43-09 (nit) doc contradictions (public bundle versus S-016, copy versus transfer) and a per-page frame cap
+
+### X25 pass 4 (UX-REVIEW-3.md section 14; evidence docs/ux/review3/shots/P4-* and video-p4/)
+- [ ] X25.34 (major) P4-01 Dashboards Add panel dialog opens with a red "Something went wrong" banner; the new panel shows the same error with a Retry that cannot succeed: sensible default query and state per data source, no error before the person runs anything
+- [ ] X25.35 (major) P4-02 switching the data source keeps the old query as raw JSON, error stays: reset or translate the query on source change, show the language of the source, query field not JSON
+- [ ] X25.36 (major) P4-03 fallback panel names packs by raw id and shows Install when the pack is only turned off: human names, Turn on for admins when disabled, Install only when missing, a clear message for non-admins
+- [ ] X25.37 (major) P4-04 pie from a Prometheus range query makes one slice per timestamp instead of per series; heatmap shows No data on the same query: shape the frames per type (instant reduce, series split) and re-verify on the real dev data source
+- [ ] X25.38 (minor) P4-05 disabled Save in view mode looks pending; P4-06 type picker is a flat select (icons, groups, search, previews); P4-07 first chart starts ~540 px down at 390 (banner and wrapped time-range card)
+- [ ] X25.39 (minor) P4-08 install dialog shows viz:render text but no scan sentence: show the scan result (clean, warnings, blocked) in approve and update dialogs
+- [ ] X25.40 (regression R8) the "N new feedback" toast stays over page and dialogs and says "Admin section", which does not exist
+- [ ] X25.41 (minor) touch targets: 17 of 32 screens at 390 have a control under 40 px (Dashboard editor and panel editor 18 px); Home empty 19%, Settings tokens 19%, Extensions installed 19% content share at 1440
+- [ ] X25.42 (R7) configurability and consistency scores fell (3.3 to 3.0 and 3.6 to 3.4): audit the new surfaces against the kit
+- [ ] X25.43 step counts unchanged: X25.32 still open (add data source 4/5, install and enable 5/6, policy at 390 5, log to trace at 390 3, feedback via nav 4/5)
+- [ ] X25.44 runner: install Help and the viz packs in the runner EXTS list, add flows for Help, the panel editor and fallback panel, the scan sentence, and the Dashboards template flow
+- [ ] X25.45 scope gap: review Help, story mode and tour videos once nebula.help is merged (pass 5)
