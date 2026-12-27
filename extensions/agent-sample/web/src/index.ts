@@ -15,7 +15,7 @@ export default defineExtension({
       inputSchema: { type: "object", required: ["text"], properties: { text: { type: "string", maxLength: 10000 } } },
       handler(input: { text: string }) { runs++; return countWords(input.text); },
     }));
-    ds.push(a.registerContextProvider!({ id: "sample_state", description: "How many times the sample tool ran.", provide: () => ({ wordCountRuns: runs }) }));
+    ds.push(a.registerContextProvider!({ id: "sample_state", description: "How many times the sample tool ran.", provide: () => ({ wordCountRuns: runs }), sensitive: false }));
     ds.push(a.registerRenderer!({
       id: "counter", description: "A big number with a label.",
       propsSchema: { type: "object", required: ["label", "value"], properties: { label: { type: "string", maxLength: 80 }, value: { type: "number" } } },

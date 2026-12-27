@@ -184,7 +184,7 @@ test("isSafePath rejects anything but app-internal absolute paths", () => {
 const mkActions = (extra = {}) => {
   const reg = HOST.newRegistry();
   const nav = [], panels = [];
-  const h = HOST.createHostContext({ extension: { id: "ext.a", version: "1" }, grantedPermissions: [], tenant: { id: "t" }, user: { id: "u", roles: [] }, basePath: "", headers: () => ({}), registry: reg, bus: HOST.newBus(), navigate: () => {}, notify: () => {} });
+  const h = HOST.createHostContext({ extension: { id: "ext.a", version: "1" }, grantedPermissions: [], tenant: { id: "t" }, user: { id: "u", roles: [] }, basePath: "", headers: () => ({}), registry: reg, bus: HOST.newBus(), navigate: () => {}, notify: () => {}, declared: extra.declared });
   const host = AC.createActionHost({ registry: reg, navigate: (p) => nav.push(p), openPanel: (id) => (panels.push(id), id === "agent"), routeRoot: () => extra.root ?? null });
   return { reg, h, host, nav, panels };
 };
@@ -249,8 +249,9 @@ test("view context: includes route, datasource, snapshots, actions; stays under 
 // R29-01: the panel shows what is sent. Every key of the sent object has an entry (the chips), page data is opt-in, secrets never go.
 const ctxFor = (reg, host, extra = {}) => ({ path: "/explorer", query: "q=search+source%3Dlogs", datasource: "ds1", registry: reg, actions: host.list(), components: ["table"], ...extra });
 const idsOf = (sent) => Object.keys(sent).flatMap((k) => (k === "extensions" ? Object.keys(sent.extensions).map((e) => "extensions." + e) : [k]));
+const COUNTS = { declared: { contexts: [{ key: "counts", sensitive: false }] } }; // reviewed at install: this key is only counts
 test("context contract: every key buildContext sends has a chip entry, with the real value, in both modes", () => {
-  const { reg, h, host } = mkActions();
+  const { reg, h, host } = mkActions(COUNTS);
   h.ctx.agent.setContext("summary", { query: "search source=logs | where status=500", firstRow: { msg: "boom", user: "una" } });
   h.ctx.agent.setContext("counts", { panels: 3 }, { sensitive: false });
   reg.providers.set("ext.a.state", { id: "state", description: "d", provide: () => ({ tab: "logs" }), extensionId: "ext.a", key: "ext.a.state" }); // as registerContextProvider does once the extension holds agent:contribute
@@ -267,7 +268,7 @@ test("context contract: every key buildContext sends has a chip entry, with the 
   }
 });
 test("page data is opt-in: query text, rows, provider output and the route query stay out until the person turns it on", () => {
-  const { reg, h, host } = mkActions();
+  const { reg, h, host } = mkActions(COUNTS);
   h.ctx.agent.setContext("summary", { query: "search source=logs", firstRow: { msg: "boom" } });
   h.ctx.agent.setContext("counts", { panels: 3 }, { sensitive: false });
   reg.providers.set("ext.a.state", { id: "state", description: "d", provide: () => ({ tab: "logs" }), extensionId: "ext.a", key: "ext.a.state" }); // as registerContextProvider does once the extension holds agent:contribute

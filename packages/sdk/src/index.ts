@@ -207,7 +207,7 @@ export interface AgentToolDef<I = unknown, O = unknown> {
   readOnly?: boolean;
   handler(input: I, signal: AbortSignal): O | Promise<O>;
 }
-/** `sensitive` (default true): the snapshot may hold query text or rows of data, so the shell sends it only after the person turns on "Send page data" for the conversation (secret-like fields are masked either way). Pass false for a snapshot that is only ids and counts. */
+/** `sensitive` (default true): the snapshot may hold query text or rows of data, so the shell sends it only after the person turns on "Send page data" for the conversation (secret-like fields are masked either way). `sensitive: false` is honoured only when the manifest declares the key in contributes.agent.contexts with sensitive false (reviewed at install); otherwise it is ignored. Use it only for ids, counts and flags. */
 export interface ContextOpts { sensitive?: boolean }
 /** Adds a snapshot of what the extension knows to the context sent with each message. Declared at contributes.agent.contextProviders[].id. */
 export interface ContextProviderDef {
@@ -215,7 +215,7 @@ export interface ContextProviderDef {
   description: string;
   /** Called synchronously when a message is sent. Keep it small (output over 1 KB is cut) and free of secrets; it is untrusted data for the model. */
   provide(): unknown;
-  /** Default true: the output may hold query text or data rows, so it is withheld from the model until the person turns on "Send page data" for the conversation. Set false only for output that is never user data. */
+  /** Default true: the output may hold query text or data rows, so it is withheld from the model until the person turns on "Send page data" for the conversation. Set false only for output that is never user data; honoured only when contributes.agent.contextProviders declares the id with sensitive false. */
   sensitive?: boolean;
 }
 /** Renders a block the agent emits (a chart, a trace, a frame). The model names it as component "ext:<extensionId>.<id>". Declared at contributes.agent.renderers[].id. */
