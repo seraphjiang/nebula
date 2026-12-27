@@ -179,3 +179,9 @@ Interpretation: a standing, independent UX review role (separate from the code a
 > have ux review every 4 hours, and add feaedback to report and backlog
 
 Interpretation: the standing UX review runs every 4 hours; each pass appends to docs/UX-REVIEW-3.md and its accepted findings go to docs/BACKLOG.md (X25), then fix lanes.
+
+## UX review evidence (2026-12-27, verbatim)
+
+> make sure take screen for ui bug or short video for ux flow issue
+
+Interpretation: every UI bug in a review has a screenshot, every UX flow issue has a short video clip; both are referenced from the report and the backlog entry.
