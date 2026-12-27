@@ -2,6 +2,7 @@
 // It lives as long as the extension is active, so leaving a page and coming back keeps the last search and trace.
 import type { ExtensionContext, Frame } from "@nebula/sdk";
 import { frameLength } from "@nebula/sdk";
+import { RANGE_FIELDS, bucket, registerFields, relRange, track } from "../../../_shared/src/telemetry";
 import { logsLink, metricsLink, takePivot, tracesLink, validService, type MetricNames } from "../../../_shared/src/links";
 import { metricNames } from "../../../_shared/src/metric-names";
 import { pivot, type Hop } from "../../../_shared/src/journey";
@@ -306,6 +307,13 @@ export function createTrace(ctx: ExtensionContext, opts: { autoRun?: boolean; pr
     },
     dispose() { clearTimeout(prefsTimer); for (const k of Object.keys(seq) as (keyof typeof seq)[]) seq[k]++; scope.dispose(); subs.clear(); },
   };
+  // Journey telemetry (X33.2e): the steps of the worked example in docs/TRACE.md. Wrapping leaves behaviour unchanged; off mode returns the same functions.
+  registerFields(ctx, { "/traces": RANGE_FIELDS, "/traces/:id": { id: { class: "id-hash" } } });
+  api.search = track(ctx, { kind: "click", target: "search", expect: { kind: "count", target: "trace-rows", value: "some" } }, api.search,
+    () => ({ observed: { kind: "count", target: "trace-rows", value: bucket(s.search.rows.length) === "none" ? "none" : "some" }, ...(s.search.phase === "error" ? { error: "query.failed" } : {}) }));
+  api.openTrace = track(ctx, { kind: "click", target: "trace-open", expect: { kind: "route", target: "/traces/:id", value: "/traces/:id" } }, api.openTrace);
+  api.selectSpan = track(ctx, { kind: "click", target: "span-select" }, api.selectSpan);
+  api.setRange = track(ctx, { kind: "select", target: "time-range", enumValue: relRange }, api.setRange);
   return api;
 }
 export type TraceStore = ReturnType<typeof createTrace>;

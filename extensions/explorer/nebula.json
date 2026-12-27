@@ -9,5 +9,5 @@
     "nav": [{ "id": "explorer", "title": "Explorer", "route": "/explorer", "icon": "compass", "order": 15, "navMode": "rail" }],
     "agentContext": ["explorer"]
   },
-  "permissions": ["datasource:*", "kv"]
+  "permissions": ["datasource:*", "kv", "journey:emit"]
 }

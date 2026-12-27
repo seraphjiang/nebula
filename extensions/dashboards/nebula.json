@@ -29,7 +29,8 @@
   },
   "permissions": [
     "datasource:*",
-    "kv"
+    "kv",
+    "journey:emit"
   ],
   "provides": {
     "apiVersion": "1.0.0",

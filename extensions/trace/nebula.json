@@ -20,5 +20,5 @@
       "slashCommands": [{ "name": "trace", "description": "Open a trace by id: /trace <trace id>." }]
     }
   },
-  "permissions": ["datasource:*", "kv", "agent:contribute"]
+  "permissions": ["datasource:*", "kv", "agent:contribute", "journey:emit"]
 }
