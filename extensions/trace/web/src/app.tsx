@@ -4,7 +4,8 @@ import { Badge, Button, EmptyState, Icon, Input, Select, Skeleton, Tabs } from "
 import { ChartPanel, DataToolbar, ErrorState, KeyHint, RangePicker, RowMenu, ToolbarGroup, rangeLabel } from "@nebula/ui/data";
 import { rangeError } from "../../../_shared/src/timerange";
 import { OptionsButton, PageTitle, RangeLinkToggle, ScopeNotes, the } from "../../../_shared/src/scope";
-import { metricsLink } from "../../../_shared/src/links";
+import { validService } from "../../../_shared/src/links";
+import { JourneyStrip } from "../../../_shared/src/journey-strip";
 import type { ExtensionContext } from "@nebula/sdk";
 import { fmtMs, pct, type Node, type TraceRow } from "./model";
 import type { Backend } from "./queries";
@@ -19,7 +20,6 @@ function useStore(x: TraceStore): State {
 }
 const fmtStart = (ms: number) => (ms ? new Date(ms).toISOString().replace("T", " ").slice(0, 19) + "Z" : "");
 const tid2 = tid;
-const traceHref = (id: string, ds: string) => `/traces/${encodeURIComponent(id)}?ds=${encodeURIComponent(ds)}`;
 
 // ---------- search ----------
 function Bar({ value, max, error, label }: { value: number; max: number; error?: boolean; label: string }) {
@@ -59,7 +59,7 @@ function Results({ x, st }: { x: TraceStore; st: State }) {
               <tr key={t.traceId} data-testid={`trace-row-${i}`} data-trace={t.traceId}>
                 <td class="tr-start" data-label="Start (UTC)">{fmtStart(t.startMs)}</td>
                 <td data-label="Root">{t.rootService ? <><b>{t.rootService}</b> {t.rootOperation}</> : <span class="nb-hint">{t.rootOperation || "not in range"}</span>}</td>
-                <td data-label="Trace"><a class="tr-link tr-mono" href={traceHref(t.traceId, st.dsId)} data-testid={`trace-open-${i}`} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); x.openTrace(t.traceId); }}>{t.traceId.slice(0, 12)}</a></td>
+                <td data-label="Trace"><a class="tr-link tr-mono" href={x.traceHref(t.traceId)} data-testid={`trace-open-${i}`} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); x.openTrace(t.traceId); }}>{t.traceId.slice(0, 12)}</a></td>
                 <td class="nb-num" data-label="Spans">{t.spans}</td>
                 <td class="nb-num" data-label="Errors">{t.errors ? <Badge tone="danger">{t.errors}</Badge> : "0"}</td>
                 <td data-label="Duration"><div class="tr-dur"><Bar value={t.durationMs} max={max} error={t.errors > 0} label={`Duration ${fmtMs(t.durationMs)}`} /><span class="nb-num tr-dur-n">{fmtMs(t.durationMs)}</span></div></td>
@@ -79,6 +79,9 @@ function Results({ x, st }: { x: TraceStore; st: State }) {
 function SearchForm({ x, st }: { x: TraceStore; st: State }) {
   const f = st.form, set = (p: Partial<State["form"]>) => x.setForm(p);
   const [opts, setOpts] = useState(false);
+  const active = !!(f.service || f.status !== "any" || f.minMs || f.operation || f.maxMs || f.tags);
+  const [fil, setFil] = useState(active); // the filter bar is folded until asked for (it opens by itself when a filter comes in force, a link or the agent): the list is the first thing on the page
+  useEffect(() => { if (active) setFil(true); }, [active]);
   const b = x.backend();
   const go = (e: Event) => { e.preventDefault(); void x.search(); };
   // status and the typed filters apply as soon as they are chosen; the text boxes on Enter or when you leave them
@@ -102,15 +105,16 @@ function SearchForm({ x, st }: { x: TraceStore; st: State }) {
         <ToolbarGroup label="Data source" primary><Select aria-label="Data source" data-testid="ds-select" value={st.dsId} onChange={(e) => x.setDatasource((e.currentTarget as HTMLSelectElement).value)} options={st.datasources.map((d) => ({ value: d.id, label: `${d.name} (${d.type})` }))} /></ToolbarGroup>
         <ToolbarGroup label="Time range"><RangePicker value={st.range} validate={rangeError} onChange={(r) => x.setRange(r)} />
           <RangeLinkToggle linked={st.linked} onChange={(l) => x.setLinked(l)} /></ToolbarGroup>
-        <ToolbarGroup label="More"><OptionsButton open={opts} onToggle={() => setOpts(!opts)} /></ToolbarGroup>
+        <ToolbarGroup label="More"><button type="button" class="sc-btn sc-opt" data-testid="filters-toggle" aria-expanded={fil} aria-controls="tr-fbar" onClick={() => setFil(!fil)}>Filters{active ? " (on)" : ""}</button><OptionsButton open={opts} onToggle={() => setOpts(!opts)} /></ToolbarGroup>
       </DataToolbar>
-      <div class="tr-fbar" role="group" aria-label="Trace filters" data-testid="filter-bar">
+      <datalist id="tr-services">{st.red.rows.map((r) => <option key={r.service} value={r.service} />)}</datalist>
+      {fil && <div class="tr-fbar" id="tr-fbar" role="group" aria-label="Trace filters" data-testid="filter-bar">
         <Input label="Service" data-testid="f-service" list="tr-services" placeholder="Any service" value={f.service} onInput={(e) => set({ service: (e.currentTarget as HTMLInputElement).value })} onChange={() => void x.search()} />
-        <datalist id="tr-services">{st.red.rows.map((r) => <option key={r.service} value={r.service} />)}</datalist>
+        
         <Select label="Status" data-testid="f-status" value={f.status} onChange={(e) => { set({ status: (e.currentTarget as HTMLSelectElement).value as State["form"]["status"] }); void x.search(); }} options={[{ value: "any", label: "Any" }, { value: "error", label: "Error" }, { value: "ok", label: "Not error" }]} />
         <Input label="Slower than" data-testid="f-min" inputMode="decimal" placeholder="e.g. 500ms" value={f.minMs} onInput={(e) => set({ minMs: (e.currentTarget as HTMLInputElement).value })} onChange={() => void x.search()} />
         {(f.service || f.status !== "any" || f.minMs || f.operation || f.maxMs || f.tags) && <Button type="button" variant="ghost" size="sm" data-testid="clear" onClick={() => { x.resetForm(); void x.search(); }}>Clear filters</Button>}
-      </div>
+      </div>}
     </form>
   );
 }
@@ -187,10 +191,15 @@ export function SearchPage({ x }: { x: TraceStore }) {
   if (st.loading) return <div class="tr" role="status" aria-label="Loading"><Skeleton lines={4} /></div>;
   if (st.setupError) return <div class="tr"><FriendlyError title="Traces could not start" error={st.setupError} onRetry={() => void x.init()} /></div>;
   if (!st.datasources.length) return <div class="tr"><EmptyState icon="inbox" title="No data source with traces" description="Traces needs an OpenSearch or ClickHouse datasource holding OpenTelemetry spans. An administrator can add one under Settings, Data sources." actions={<Button data-testid="no-datasource-link" onClick={() => x.navigate("/settings/datasources")}>Open Data sources</Button>} /></div>;
+  const svc = validService(st.form.service.trim()) ? st.form.service.trim() : "";
   const showTraces = (service: string) => { x.setForm({ service }); setTab("traces"); void x.search(); };
   return (
     <div class="tr" data-testid="traces">
       <SearchForm x={x} st={st} />
+      <JourneyStrip path="/traces" navigate={(p) => x.navigate(p)} related={svc ? [
+        { kind: "logs", label: `Logs for ${svc}`, href: x.logsHref(svc), go: () => x.openLogs(svc) },
+        { kind: "metrics", label: `Metrics for ${svc}`, href: x.metricsHref(svc), go: () => x.openMetrics(svc) },
+      ] : []} />
       <div class="sc-notes" aria-live="polite">
         <ScopeNotes banner={st.bannerOpen ? <>Showing the latest traces from {x.ds()?.name} for {the(rangeLabel(st.range))}. Nothing to fill in; filter by service, status or duration, or change the range, any time.</> : null} widened={st.widened} range={st.range} onDismiss={() => x.dismissBanner()} onUndo={() => x.undoWiden()} />
       </div>
@@ -262,6 +271,10 @@ export function TracePage({ x, id, ds }: { x: TraceStore; id: string; ds?: strin
   return (
     <div class="tr" data-testid="trace-page">
       <p class="tr-back"><a class="tr-link" href="/traces" data-testid="back" onClick={(e) => { e.preventDefault(); x.navigate("/traces"); }}><Icon name="chevron-left" size={14} /> Traces</a></p>
+      <JourneyStrip path="/traces/x" navigate={(p) => x.navigate(p)} related={t.phase === "ok" && info ? [
+        ...(x.logsHref(info.rootService) ? [{ kind: "logs" as const, label: "Logs for this trace", href: x.logsHref(info.rootService), go: () => x.openLogs(info.rootService) }] : []),
+        ...(info.rootService ? [{ kind: "metrics" as const, label: `Metrics for ${info.rootService}`, href: x.metricsHref(info.rootService), go: () => x.openMetrics(info.rootService) }] : []),
+      ] : []} />
       {t.phase === "loading" || t.phase === "idle" ? <ChartPanel title="Trace" loading skeletonHeight={240} testId="trace-loading" />
         : t.phase === "error" ? <FriendlyError title="This trace could not be shown" error={t.error} testId="trace-error" onRetry={() => void x.loadTrace(id, ds || undefined)} />
         : info && (
@@ -272,7 +285,7 @@ export function TracePage({ x, id, ds }: { x: TraceStore; id: string; ds?: strin
             </header>
             <div class="tr-actions">
               <Button size="sm" variant="outline" onClick={() => x.expandAll()}>Expand all</Button><Button size="sm" variant="outline" onClick={() => x.collapseAll()}>Collapse all</Button>
-              {info.services.length > 0 && <span class="tr-svc" data-testid="service-links">Metrics for {info.services.slice(0, 6).map((v) => <Pivot key={v} href={metricsLink(v, st.range)} label={v} testId={`svc-metrics-${tid(v)}`} go={() => x.openMetrics(v)} />)}</span>}
+              {info.services.length > 0 && <span class="tr-svc" data-testid="service-links">Metrics for {info.services.slice(0, 6).map((v) => <Pivot key={v} href={x.metricsHref(v)} label={v} testId={`svc-metrics-${tid(v)}`} go={() => x.openMetrics(v)} />)}</span>}
             </div>
             <Waterfall x={x} rows={rows} />
             <div class="tr-cols">{sel && <Detail x={x} st={st} n={sel} />}<Logs x={x} st={st} /></div>

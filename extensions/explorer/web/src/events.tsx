@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { cellText, frameLength, frameToObjects, type Frame } from "@nebula/sdk";
 import { Icon } from "@nebula/ui";
 import { Segmented } from "@nebula/ui/data";
-import { clock, metricsLink, parseSearch, sevClass, serviceOf, traceIdOf, traceLink } from "./logic";
+import { clock, parseSearch, sevClass, serviceOf, traceIdOf, traceLink } from "./logic";
 import type { Explorer, State } from "./store";
 
 const PAGE = 100;
@@ -41,8 +41,8 @@ function RowDetail({ x, st, r, i, names }: { x: Explorer; st: State; r: Record<s
       <div class="ex-dtabs" role="tablist" aria-label="Event detail">
         {(["fields", "json"] as const).map((t) => <button key={t} type="button" role="tab" class="ex-lang" aria-selected={tab === t} data-testid={`detail-${t}-${i}`} onClick={() => setTab(t)}>{t === "fields" ? "Fields" : "JSON"}</button>)}
         <span class="ex-dgrow" />
-        {trace && <a class="ex-link ex-pivot" href={traceLink(trace, st.dsId)} data-testid={`trace-link-${i}`} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); x.openTrace(trace); }}>Open trace</a>}
-        {svc && <a class="ex-link ex-pivot" href={metricsLink(svc, st.range)} data-testid={`metrics-link-${i}`} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); x.openMetrics(svc); }}>Metrics for {svc}</a>}
+        {trace && <a class="ex-link ex-pivot" href={traceLink(trace, st.dsId)} data-testid={`trace-link-${i}`} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); x.openTrace(trace, svc); }}>Open trace</a>}
+        {svc && <a class="ex-link ex-pivot" href={x.metricsHref(svc)} data-testid={`metrics-link-${i}`} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); x.openMetrics(svc); }}>Metrics for {svc}</a>}
         <button type="button" class="ex-linkbtn" onClick={async () => { try { await navigator.clipboard.writeText(JSON.stringify(r, null, 2)); setCopied(true); } catch { /* clipboard blocked */ } }}>{copied ? "Copied" : "Copy"}</button>
       </div>
       {tab === "json" ? <pre class="ex-json" data-testid={`row-json-${i}`}>{JSON.stringify(r, null, 2)}</pre> : (
@@ -86,7 +86,7 @@ export function Events({ x, st, frame }: { x: Explorer; st: State; frame: Frame 
       if (e.key === "j") { e.preventDefault(); move(cur + 1); }
       else if (e.key === "k") { e.preventDefault(); move(cur - 1); }
       else if (e.key === "o") { e.preventDefault(); x.toggleRow(cur); }
-      else if (e.key === "t") { const id = rows[cur] && traceIdOf(rows[cur]!); if (id) { e.preventDefault(); x.openTrace(id); } }
+      else if (e.key === "t") { const id = rows[cur] && traceIdOf(rows[cur]!); if (id) { e.preventDefault(); x.openTrace(id, rows[cur] && serviceOf(rows[cur]!)); } }
       else if (e.key === "m") { const s = rows[cur] && serviceOf(rows[cur]!); if (s) { e.preventDefault(); x.openMetrics(s); } }
     };
     document.addEventListener("keydown", h);
@@ -105,6 +105,11 @@ export function Events({ x, st, frame }: { x: Explorer; st: State; frame: Frame 
               {cols.service && <span class="ex-evsvc" title={cellText(r[cols.service])}>{cellText(r[cols.service])}</span>}
               <span class="ex-evmsg" title={cols.message ? cellText(r[cols.message]) : ""}>{cols.message ? <Marked text={cellText(r[cols.message])} words={words} /> : names.slice(0, 4).map((n) => cellText(r[n])).join("  ")}</span>
             </button>
+            {(() => { const t = traceIdOf(r), sv = serviceOf(r); return (t || sv) ? (
+              <span class="ex-rel" data-show={i === cur || open} aria-label="Related" data-testid={`row-related-${i}`}>
+                {t && <a class="ex-link" href={traceLink(t, st.dsId)} data-testid={`row-related-trace-${i}`} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); x.openTrace(t, sv); }}>Trace</a>}
+                {sv && <a class="ex-link" href={x.metricsHref(sv)} data-testid={`row-related-metrics-${i}`} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); x.openMetrics(sv); }}>Metrics</a>}
+              </span>) : null; })()}
             {open && <RowDetail x={x} st={st} r={r} i={i} names={names} />}
           </div>
         );
@@ -142,7 +147,7 @@ export function DocTable({ x, st, frame }: { x: Explorer; st: State; frame: Fram
                 <tr key={i} data-row={i} data-open={open}>
                   <td class="ex-c0"><button type="button" class="ex-mini ex-twisty" aria-expanded={open} aria-label={`${open ? "Collapse" : "Expand"} row ${i + 1}`} data-testid={`row-toggle-${i}`} onClick={() => x.toggleRow(i)}>{open ? "v" : ">"}</button></td>
                   {cols.map((n) => <td key={n} class={typeof r[n] === "number" ? "nb-num" : ""} data-sev={n.toLowerCase().includes("severity") ? cellText(r[n]).toLowerCase() : undefined} title={cellText(r[n])}>{cellText(r[n]).slice(0, 140)}</td>)}
-                  <td class="ex-links">{trace && link(traceLink(trace, st.dsId), "Trace", `trace-link-${i}`, () => x.openTrace(trace))}{svc && link(metricsLink(svc, st.range), "Metrics", `metrics-link-${i}`, () => x.openMetrics(svc))}</td>
+                  <td class="ex-links">{trace && link(traceLink(trace, st.dsId), "Trace", `trace-link-${i}`, () => x.openTrace(trace, svc))}{svc && link(x.metricsHref(svc), "Metrics", `metrics-link-${i}`, () => x.openMetrics(svc))}</td>
                 </tr>,
                 open && (
                   <tr key={i + "d"} class="ex-drow"><td colSpan={cols.length + 2}>

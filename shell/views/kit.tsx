@@ -117,6 +117,8 @@ export const VIEWS_CSS = `
 .nbh-head .nb-page-desc{margin-top:4px}
 .nbh-actions{display:flex;gap:8px;flex-wrap:wrap}
 .nbh-actions .nb-kbd{margin-left:4px}
+.nbh-signals{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 var(--nb-space-4,16px)}
+.nbh-signals a{text-decoration:none}
 .nbh-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 32px}
 .nbh-grid>section:last-child{grid-column:1/-1}
 @media (max-width:900px){.nbh-grid{grid-template-columns:minmax(0,1fr)}}

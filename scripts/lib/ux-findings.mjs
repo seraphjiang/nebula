@@ -12,5 +12,11 @@ export const SHOTS = {
   "U07-my-extensions-long": { path: "/me/extensions", width: 1440, wait: "input[id^='sw-']" },
   "U08-dashboard-json-query": { path: "/dashboards/checkout-health?edit=1", width: 1440, act: click("button:has-text('Add panel')") },
   "U09-mobile-traces": { path: "/traces", width: 390, wait: "h1" },
+  // X25.12 after-fix evidence (written to shots-after/): the Related links on a log row, the trail chip on trace detail and on Metrics, Traces with the filters folded
+  "X25.12-row-related": { path: "/explorer", width: 1440, wait: "[data-testid=event-row]", act: async (p) => { await p.locator("[data-testid=event-row]").nth(1).hover(); await p.waitForTimeout(400); } },
+  "X25.12-trace-trail": { path: "/explorer", width: 1440, act: async (p) => { await p.locator("[data-testid=event-row]").first().waitFor(); await p.locator("[data-testid=row-related-trace-1]").click(); await p.locator("[data-testid=back-chip]").waitFor(); await p.waitForTimeout(600); } },
+  "X25.12-metrics-trail": { path: "/explorer", width: 1440, act: async (p) => { await p.locator("[data-testid=event-row]").first().waitFor(); await p.locator("[data-testid=row-related-trace-1]").click(); await p.locator("[data-testid=related-metrics]").click(); await p.locator("[data-testid=back-hop-logs]").waitFor(); await p.waitForTimeout(900); } },
+  "X25.12-traces-first-result": { path: "/traces", width: 1440, wait: "[data-testid=trace-results]" },
+  "X25.12-trace-trail-390": { path: "/explorer", width: 390, act: async (p) => { await p.locator("[data-testid=event-row]").first().waitFor(); await p.locator("[data-testid=row-related-trace-1]").click(); await p.locator("[data-testid=back-chip]").waitFor(); await p.waitForTimeout(600); } },
   "U10-mobile-datasource-form": { path: "/settings/datasources", width: 390, act: click("[data-testid=ds-add]") },
 };

@@ -1,7 +1,8 @@
 // The Metrics page's state and behaviour, separate from the view: the page, the commands (agent actions) and the tests all drive this.
 // It lives as long as the extension is active, so leaving the page and coming back keeps the queries and results.
 import type { ExtensionContext } from "@nebula/sdk";
-import { markPivot, takePivot } from "../../../_shared/src/links";
+import { pivot, type Hop } from "../../../_shared/src/journey";
+import { logsLink, takePivot } from "../../../_shared/src/links";
 import { createScope } from "../../../_shared/src/scope-state";
 import { LABEL_RE, MAX_BY, checkBuilder, compileBuilder, defaultBuilder, describeBuilder, emptyBuilder, isAgg, isFn, isOp, parseBuilder, templatesFor, type Builder, type Filter, type Template } from "./builder";
 import { findDs, listProm, loadNames, loadValues, makeCall, runPromql, type Ds } from "./api";
@@ -330,7 +331,11 @@ export function createMetrics(ctx: ExtensionContext, opts: { analyzeDelayMs?: nu
     async runStarter(text: string) { api.setText("A", text); await api.run(); },
     /** Traces for a service. The range travels in the link only when this page's range is not the shared one. */
     tracesLinkFor(service: string): string { return tracesLink(service, s.linked && !s.override ? undefined : s.range); },
-    openTraces(service: string) { const link = api.tracesLinkFor(service); markPivot(link); ctx.ui.navigate(link); },
+    /** Where the person is, as a trail entry for the next page's Back chip (the exact query as a link). */
+    hop(service?: string): Hop { return { signal: "metrics", label: service ? `metrics for ${service}` : "metrics", href: api.shareLink() }; },
+    openTraces(service: string) { const link = api.tracesLinkFor(service); pivot(api.hop(service), link); ctx.ui.navigate(link); },
+    logsHref: (service: string) => logsLink(service, s.range),
+    openLogs(service: string) { const link = logsLink(service, s.range); pivot(api.hop(service), link); ctx.ui.navigate(link); },
     summary() {
       const res = Object.fromEntries(s.queries.map((q) => [q.id, s.results[q.id] ? { series: s.results[q.id]!.series.length, ms: s.results[q.id]!.ms, warnings: s.results[q.id]!.warnings, truncated: s.results[q.id]!.truncated } : null]));
       return { datasourceId: s.dsId, datasourceName: ds()?.name, queries: s.queries.map((q) => ({ id: q.id, text: q.text, valid: s.analyses[q.id]?.valid ?? null, errors: (s.analyses[q.id]?.diagnostics ?? []).filter((d) => d.severity === "error").map((d) => d.message) })),

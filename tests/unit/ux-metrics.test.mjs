@@ -85,3 +85,13 @@ test("sparse pages carry at least 15% content and no text under 12 px", () => {
   const share = Object.entries(m.density).filter(([k]) => k.endsWith("@1440")).map(([, d]) => d.contentRatio).sort((a, b) => a - b);
   assert.ok(share[Math.floor(share.length / 2)] >= 0.19, "median content share at 1440 rose from 17% (review 3) to at least 19%");
 });
+
+// X25.12: the correlation journey is held at its target (the step counts come from the real flows, scripts/lib/ux-flows.mjs)
+test("X25.12 the logs to traces to metrics and back journey is at most 4 steps and Traces shows a first result in 1", () => {
+  const m = rv("metrics.json"), t = (k) => m.tasks[k];
+  assert.ok(t("correlate:log-to-trace-to-metrics-and-back@1440").steps <= 4, "round trip");
+  assert.equal(t("correlate:log-to-trace-to-metrics-and-back@1440").keys ?? 0, 0, "no browser Back needed");
+  assert.ok(t("correlate:log-to-trace@1440").steps <= 2);
+  assert.ok(t("first-result:Traces@1440").steps <= 1);
+  assert.ok(t("first-result:Traces@390").steps <= 2);
+});

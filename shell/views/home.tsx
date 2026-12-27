@@ -113,6 +113,9 @@ export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navi
     : <Button size="sm" variant="outline" onClick={() => void run("palette.open")}>{s.cta}</Button>) : null;
   const defaultSeen = new Set<string>();
   const attention = (exts ?? []).filter((e) => e.state === "revoked" || e.policy === "blocked" || (e.pendingPermissions?.length ?? 0) > 0);
+  // one-click starts for the three signals (only for pages that are installed); each opens on an answer, with Related links to the other two
+  const signals = ([["logs", "/explorer", "Search logs", "compass"], ["metrics", "/metrics", "Check metrics", "chart-line"], ["traces", "/traces", "Find traces", "clock"]] as const)
+    .filter(([, route]) => apps.some((a) => a.route === route)).map(([id, route, label, icon]) => ({ id, route, label, icon }));
   const fresh = ds !== null && ds.length === 0;
 
   return (
@@ -127,6 +130,12 @@ export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navi
           <Button variant="outline" onClick={() => void run("agent.panel.open")} data-testid="home-agent"><Icon name="sparkles" size={15} />Ask the agent</Button>
         </div>
       </div>
+
+      {signals.length > 0 && (
+        <nav class="nbh-signals" aria-label="Investigate" data-testid="home-signals">
+          {signals.map((x) => <Button key={x.route} variant="outline" size="sm" data-testid={`home-signal-${x.id}`} onClick={() => p.navigate(x.route)}><Icon name={x.icon} size={14} />{x.label}</Button>)}
+        </nav>
+      )}
 
       {showChecklist && (
         <section class="nbh-start nb-section" aria-labelledby="nbh-start" data-testid="getting-started" data-compact={compact ? "true" : undefined}>

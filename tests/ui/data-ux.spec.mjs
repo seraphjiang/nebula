@@ -12,6 +12,7 @@ import { ALLOW_LOOPBACK } from "../harness/fakedata.mjs";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { root } from "../harness/env.mjs";
+async function showFilters(page) { const t = page.getByTestId("filters-toggle"); if ((await t.getAttribute("aria-expanded")) !== "true") await t.click(); }
 
 test.use({ allowedErrors: { any: [/\b40[034]\b/, /\b42[02]\b/, /\b50[234]\b/] } });
 test.describe.configure({ mode: "serial" });
@@ -122,6 +123,7 @@ test.describe("keyboard", () => {
     await expect(o.page.getByTestId("status")).toContainText("3 series");
     await o.context.close();
     o = await open(browser, "/traces");
+    await showFilters(o.page);
     await o.page.getByTestId("f-service").press("Control+Enter");
     await expect(o.page.getByTestId("trace-results")).toBeVisible();
     await o.context.close();
@@ -247,6 +249,7 @@ test.describe("X24.3 first open, shared range, pivots", () => {
     await expect(page.getByTestId("trace-results")).toBeVisible();
     await expect(page.getByTestId("defaults-banner")).toContainText("last hour");
     await expect(page.locator('[data-testid="trace-row-0"] svg[role=img]')).toBeVisible(); // the duration bar
+    await showFilters(page); // folded until asked for (X25.12)
     const bar = page.getByTestId("filter-bar");
     for (const l of ["Service", "Status", "Slower than"]) await expect(bar.getByLabel(l)).toBeVisible();
     for (const t of ["f-operation", "f-max", "f-limit", "f-tags"]) await expect(page.getByTestId(t)).toHaveCount(0); // the rest is under Options
@@ -329,6 +332,7 @@ test.describe("loading, errors and empty states", () => {
     await expect(o.page.getByTestId("retry")).toBeVisible();
     await o.context.close();
     o = await open(browser, "/traces");
+    await showFilters(o.page);
     await o.page.getByTestId("f-service").fill("no-such-service");
     await o.page.getByTestId("search").click();
     await expect(o.page.getByText("No traces match")).toBeVisible();

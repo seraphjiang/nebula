@@ -1,7 +1,9 @@
 // The Explorer's state and behaviour, separate from its view: the page, the commands (agent actions) and the tests all drive this.
 // It lives as long as the extension is active, so leaving the page and coming back keeps the query and the result.
 import type { ExtensionContext, Frame } from "@nebula/sdk";
-import { markPivot } from "../../../_shared/src/links";
+import { takePivot, tracesLink, type MetricNames } from "../../../_shared/src/links";
+import { metricNames } from "../../../_shared/src/metric-names";
+import { pivot, type Hop } from "../../../_shared/src/journey";
 import {
   WIDE_RANGE, MODE_LABEL, shapeOf, autoColumns, compileSearch, validSource, fieldTypos, modeOf, parseSearch, sourceOfText, tableColumns, termText, replaceField, type Compiled, type EventCols, type Mode,
   DEFAULT_RANGE, densify, intervalMs, traceLink, DEFAULT_TIME_FIELD, LANGS, SAVED_PREFIX, addFilter, bucketRows, bucketsFromStats, errMessage, fromParams, histogramQuery, intervalFor, newId, resolve, timeFieldOf, toParams,
@@ -45,6 +47,7 @@ const downError = (e: { code?: string; message?: string }) => /^(datasource_unre
 
 export function createExplorer(ctx: ExtensionContext, opts: { analyzeDelayMs?: number; autoRun?: boolean; prefsDelayMs?: number } = {}) {
   let s: State = { ...initial };
+  let mnames: MetricNames | undefined;
   const subs = new Set<() => void>();
   const set = (p: Partial<State>) => { s = { ...s, ...p }; for (const f of [...subs]) f(); };
   let runAbort: AbortController | null = null, analyzeTimer: ReturnType<typeof setTimeout> | undefined, analyzeSeq = 0, prefsTimer: ReturnType<typeof setTimeout> | undefined, runPending = false, armWiden = false;
@@ -120,6 +123,8 @@ export function createExplorer(ctx: ExtensionContext, opts: { analyzeDelayMs?: n
     async runText(text: string) { api.setText(text); await api.run(); },
 
     async init(params?: URLSearchParams) {
+      const pivoted = params ? takePivot("explorer", params) : false; // every arrival with an address consumes the mark
+      void api.loadMetricNames();
       try {
         const [list, langs, saved] = await Promise.all([ctx.data.listDatasources(), call<{ items: State["languages"] }>("GET", "/v1/query-languages"), (async () => { try { return (await ctx.storage.get<Prefs>("user", PREFS_KEY)) ?? {}; } catch { return {}; } })()]);
         prefs = saved && typeof saved === "object" ? saved : {};
@@ -134,7 +139,7 @@ export function createExplorer(ctx: ExtensionContext, opts: { analyzeDelayMs?: n
         if (want.range) set({ override: want.range, range: want.range });
         if (want.timeField) set({ timeField: want.timeField });
         void api.loadSaved();
-        if (want.text) { api.analyzeSoon(0); }
+        if (want.text) { api.analyzeSoon(0); if (pivoted && opts.autoRun && s.dsId) void api.run(); } // only a pivot or a Back made inside the app runs; a pasted link just fills the form
         else if (opts.autoRun && s.dsId && !s.out && s.status === "idle") {
           if (!prefs.bannerSeen) { set({ bannerOpen: true }); remember({ bannerSeen: true }); }
           armWiden = !want.range;
@@ -308,10 +313,20 @@ export function createExplorer(ctx: ExtensionContext, opts: { analyzeDelayMs?: n
     shareLink(): string {
       return "/explorer?" + toParams({ datasourceId: s.dsId, language: s.mode === "search" ? "ppl" : s.lang, text: s.compiled.text, range: s.range, timeField: s.timeField });
     },
+    /** The metric and label names of the Prometheus datasource, so the Metrics pivot asks for a metric that exists there (read once, cached). */
+    async loadMetricNames() { if (mnames) return; const n = await metricNames(ctx); if (n) { mnames = n; set({}); } },
+    /** Where the person is, as a trail entry for the next page's Back chip. */
+    hop(service?: string): Hop { return { signal: "logs", label: service ? `logs for ${service}` : "logs", href: api.shareLink() }; },
     /** Open the trace of a log line (the Trace extension, M8.8, owns the page). */
-    openTrace(id: string) { ctx.ui.navigate(traceLink(id, s.dsId)); },
+    openTrace(id: string, service?: string) { const link = traceLink(id, s.dsId); pivot(api.hop(service), link); ctx.ui.navigate(link); },
     /** The Metrics page with the request rate of a service over this range. */
-    openMetrics(service: string) { const link = metricsLink(service, s.range); markPivot(link); ctx.ui.navigate(link); },
+    metricsHref(service: string) { return metricsLink(service, s.range, mnames); },
+    openMetrics(service: string) { const link = api.metricsHref(service); pivot(api.hop(service), link); ctx.ui.navigate(link); },
+    /** The Traces page for a service over this range. */
+    tracesHref(service: string) { return tracesLink(service, s.range); },
+    openTraces(service: string) { const link = api.tracesHref(service); pivot(api.hop(service), link); ctx.ui.navigate(link); },
+    /** Go to an address built by the journey strip (an in-app address, already marked). */
+    go(href: string) { ctx.ui.navigate(href); },
     /** May the current user replace or delete this saved query? (the view hides the button when not) */
     canModify: (q: SavedItem) => canModify(q, ctx.user),
     setSavedScope(v: "user" | "tenant") { set({ savedScope: v }); },

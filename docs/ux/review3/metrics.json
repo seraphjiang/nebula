@@ -1141,13 +1141,13 @@
       "runs": 3
     },
     "first-result:Traces@1440": {
-      "steps": 2,
-      "clicks": 2,
+      "steps": 1,
+      "clicks": 1,
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 475,
-      "path": "Nav: Traces > Search",
+      "ms": 139,
+      "path": "Nav: Traces",
       "runs": 3
     },
     "configure:theme@1440": {
@@ -1164,23 +1164,23 @@
       "failed": "step \"Create\": locator.waitFor: Timeout 8000ms exceeded."
     },
     "correlate:log-to-trace@1440": {
-      "steps": 3,
-      "clicks": 3,
+      "steps": 2,
+      "clicks": 2,
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 547,
-      "path": "Nav: Explorer > Open row > Open trace",
+      "ms": 546,
+      "path": "Nav: Explorer > Related: Trace",
       "runs": 3
     },
     "correlate:log-to-trace-to-metrics-and-back@1440": {
-      "steps": 6,
+      "steps": 4,
       "clicks": 4,
       "typed": 0,
-      "keys": 2,
+      "keys": 0,
       "decisions": 0,
-      "ms": 1304,
-      "path": "Nav: Explorer > Open row > Open trace > Metrics for payment > Back to trace > Back to log",
+      "ms": 1360,
+      "path": "Nav: Explorer > Related: Trace > Related: Metrics > Back to Logs",
       "runs": 3
     },
     "correlate:metrics-to-traces@1440": {
@@ -1189,7 +1189,7 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 523,
+      "ms": 592,
       "path": "Nav: Metrics > Traces for service",
       "runs": 3
     },
@@ -1384,13 +1384,13 @@
       "runs": 3
     },
     "first-result:Traces@390": {
-      "steps": 3,
-      "clicks": 3,
+      "steps": 2,
+      "clicks": 2,
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 720,
-      "path": "Open navigation > Nav: Traces > Search",
+      "ms": 386,
+      "path": "Open navigation > Nav: Traces",
       "runs": 3
     },
     "configure:theme@390": {
@@ -1407,23 +1407,23 @@
       "failed": "step \"Create\": locator.waitFor: Timeout 8000ms exceeded."
     },
     "correlate:log-to-trace@390": {
-      "steps": 4,
-      "clicks": 4,
+      "steps": 3,
+      "clicks": 3,
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 807,
-      "path": "Open navigation > Nav: Explorer > Open row > Open trace",
+      "ms": 798,
+      "path": "Open navigation > Nav: Explorer > Related: Trace",
       "runs": 3
     },
     "correlate:log-to-trace-to-metrics-and-back@390": {
-      "steps": 7,
+      "steps": 5,
       "clicks": 5,
       "typed": 0,
-      "keys": 2,
+      "keys": 0,
       "decisions": 0,
-      "ms": 1369,
-      "path": "Open navigation > Nav: Explorer > Open row > Open trace > Metrics for payment > Back to trace > Back to log",
+      "ms": 1709,
+      "path": "Open navigation > Nav: Explorer > Related: Trace > Related: Metrics > Back to Logs",
       "runs": 3
     },
     "correlate:metrics-to-traces@390": {
@@ -1432,7 +1432,7 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 762,
+      "ms": 825,
       "path": "Open navigation > Nav: Metrics > Traces for service",
       "runs": 3
     },

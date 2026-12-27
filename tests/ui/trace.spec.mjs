@@ -13,6 +13,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 test.use({ allowedErrors: { any: [/\b40[034]\b/, /\b42[02]\b/, /\b50[234]\b/] } });
+async function showFilters(page) { const t = page.getByTestId("filters-toggle"); if ((await t.getAttribute("aria-expanded")) !== "true") await t.click(); }
 const X = (name) => `ext.nebula.trace.${name}`;
 const sid = (n) => n.toString(16).padStart(16, "0");
 
@@ -55,6 +56,7 @@ test.describe("Traces (fake OpenSearch)", () => {
     await expect(rows.nth(2).locator("svg[role=img]")).toHaveAttribute("aria-label", "Duration 400 ms");
     await expect(rows.nth(2).locator(".nb-badge-danger")).toHaveText("4".replace("4", "1")); // one error span
     // filters: service + status, then a tag, then durations
+    await showFilters(page);
     await page.getByTestId("f-service").fill("payment");
     await page.getByTestId("f-status").selectOption("error");
     await page.getByTestId("search").click();
@@ -67,6 +69,7 @@ test.describe("Traces (fake OpenSearch)", () => {
     await expect(page.locator('[data-testid="trace-row-0"]')).toHaveAttribute("data-trace", T2);
     await expect(page.getByTestId("search-status")).toContainText("1 traces");
     await page.getByTestId("f-tags").fill("");
+    await showFilters(page);
     await page.getByTestId("f-min").fill("500");
     await page.getByTestId("search").click();
     await expect(page.getByTestId("search-status")).toContainText("1 traces");
@@ -79,6 +82,7 @@ test.describe("Traces (fake OpenSearch)", () => {
     expect(fake.requests.length).toBe(before);
     // a hostile value is sent as one quoted literal, not as query text
     await page.getByTestId("f-min").fill("");
+    await showFilters(page);
     await page.getByTestId("f-service").fill("x' | head 1 | where 'a");
     await page.getByTestId("search").click();
     await expect(page.getByText("No traces match")).toBeVisible();
@@ -275,6 +279,7 @@ test.describe("Traces on the live dev data stack", () => {
       await page.getByTestId("ds-select").selectOption({ label: dsName });
       expect((await runCommand(page, X("set-range"), { from: "now-7d", to: "now" })).ok).toBe(true); // the demo data was seeded some hours ago
       await page.getByTestId("f-limit").fill("10");
+      await showFilters(page);
       await page.getByTestId("f-service").fill("frontend");
       await page.getByTestId("search").click();
       await expect(page.getByTestId("trace-results")).toBeVisible({ timeout: 30000 });

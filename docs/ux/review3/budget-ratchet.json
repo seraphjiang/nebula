@@ -78,7 +78,7 @@
   },
   "first-result:Traces@1440": {
    "steps": {
-    "max": 2
+    "max": 1
    }
   },
   "configure:theme@1440": {
@@ -88,12 +88,12 @@
   },
   "correlate:log-to-trace@1440": {
    "steps": {
-    "max": 3
+    "max": 2
    }
   },
   "correlate:log-to-trace-to-metrics-and-back@1440": {
    "steps": {
-    "max": 6
+    "max": 4
    }
   },
   "correlate:metrics-to-traces@1440": {
@@ -198,7 +198,7 @@
   },
   "first-result:Traces@390": {
    "steps": {
-    "max": 3
+    "max": 2
    }
   },
   "configure:theme@390": {
@@ -208,12 +208,12 @@
   },
   "correlate:log-to-trace@390": {
    "steps": {
-    "max": 4
+    "max": 3
    }
   },
   "correlate:log-to-trace-to-metrics-and-back@390": {
    "steps": {
-    "max": 7
+    "max": 5
    }
   },
   "correlate:metrics-to-traces@390": {

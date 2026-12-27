@@ -2,7 +2,9 @@
 // It lives as long as the extension is active, so leaving a page and coming back keeps the last search and trace.
 import type { ExtensionContext, Frame } from "@nebula/sdk";
 import { frameLength } from "@nebula/sdk";
-import { markPivot, metricsLink, takePivot, validService } from "../../../_shared/src/links";
+import { logsLink, metricsLink, takePivot, tracesLink, validService, type MetricNames } from "../../../_shared/src/links";
+import { metricNames } from "../../../_shared/src/metric-names";
+import { pivot, type Hop } from "../../../_shared/src/journey";
 import { createScope } from "../../../_shared/src/scope-state";
 import {
   buildTree, criticalPath, dependencyEdges, logRows, redRows, spansFromFrame, traceInfo, traceRows, visibleRows, selfTimeMs, TRACE_ID_RE,
@@ -47,6 +49,7 @@ const validRange = (r: Range) => { const f = /^now(-\d+[smhdw])?$/.test(r.from) 
 export const errMessage = (e: unknown): string => (e instanceof Error ? e.message + ((e as { hint?: string }).hint ? " " + (e as { hint?: string }).hint : "") : String(e));
 
 export function createTrace(ctx: ExtensionContext, opts: { autoRun?: boolean; prefsDelayMs?: number } = {}) {
+  let mnames: MetricNames | undefined;
   let s: State = {
     loading: true, ready: false, setupError: "", datasources: [], dsId: "", logDsId: "", sources: structuredClone(DEFAULT_SOURCES), range: { from: "now-1h", to: "now" },
     form: { service: "", operation: "", minMs: "", maxMs: "", status: "any", tags: "", limit: "25" },
@@ -95,6 +98,7 @@ export function createTrace(ctx: ExtensionContext, opts: { autoRun?: boolean; pr
     ds: () => dsOf(s.dsId),
 
     async init(params?: URLSearchParams) {
+      void api.loadMetricNames();
       try {
         const list = (await ctx.data.listDatasources()) as Ds[];
         const usable = list.filter((d) => BACKENDS.includes(d.type as Backend));
@@ -255,12 +259,27 @@ export function createTrace(ctx: ExtensionContext, opts: { autoRun?: boolean; pr
         set({ trace: { ...s.trace, logs: { phase: "ok", error: "", rows: f ? logRows(f) : [], spanOnly, link } } });
       } catch (e) { if (my === seq.logs) set({ trace: { ...s.trace, logs: { phase: "error", error: errMessage(e), rows: [], spanOnly, link } } }); }
     },
-    openTrace(id: string) { ctx.ui.navigate(`/traces/${encodeURIComponent(id)}?ds=${encodeURIComponent(s.dsId)}`); },
+    /** Where the person is, as a trail entry for the next page's Back chip: the open trace, else the search (with its service and range). */
+    hop(): Hop {
+      const t = s.trace;
+      const onTrace = /\/traces\/[^/]+\/?$/.test(location.pathname);
+      if (onTrace && t.phase !== "idle" && t.id) return { signal: "traces", label: `trace ${t.id.slice(0, 8)}`, href: api.traceHref(t.id) };
+      const svc = validService(s.form.service.trim()) ? s.form.service.trim() : "";
+      return { signal: "traces", label: svc ? `traces for ${svc}` : "traces", href: svc ? tracesLink(svc, s.range) : `/traces?${new URLSearchParams({ from: s.range.from, to: s.range.to })}` };
+    },
+    traceHref: (id: string) => `/traces/${encodeURIComponent(id)}?ds=${encodeURIComponent(s.dsId)}`,
+    openTrace(id: string) { const link = api.traceHref(id); pivot(api.hop(), link); ctx.ui.navigate(link); },
     navigate(path: string) { ctx.ui.navigate(path); },
-    /** Open a link built by this extension (it only ever builds /explorer links). */
+    /** Metric and label names of the Prometheus datasource, so the Metrics pivot asks for a metric that exists there (read once, cached). */
+    async loadMetricNames() { if (mnames) return; const n = await metricNames(ctx); if (n) { mnames = n; set({}); } },
     /** The Metrics page with the request rate of a service over the search range. */
-    openMetrics(service: string) { const link = metricsLink(service, s.range); markPivot(link); ctx.ui.navigate(link); },
-    openExternal(path: string) { if (path.startsWith("/explorer?")) ctx.ui.navigate(path); },
+    metricsHref: (service: string) => metricsLink(service, s.range, mnames),
+    openMetrics(service: string) { const link = api.metricsHref(service); pivot(api.hop(), link); ctx.ui.navigate(link); },
+    /** The Explorer on the logs of the open trace (its own link), else of a service. */
+    logsHref(service?: string): string { return s.trace.logs.link || (service && validService(service) ? logsLink(service, s.range) : ""); },
+    openLogs(service?: string) { const link = api.logsHref(service); if (link.startsWith("/explorer?")) { pivot(api.hop(), link); ctx.ui.navigate(link); } },
+    /** Open a link built by this extension (it only ever builds /explorer links). */
+    openExternal(path: string) { if (path.startsWith("/explorer?")) { pivot(api.hop(), path); ctx.ui.navigate(path); } },
     setNotice(n: string) { set({ notice: n }); },
 
     /** What the agent and tests see: small; no raw attribute values beyond the selected span. */
