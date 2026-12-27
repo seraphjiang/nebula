@@ -196,3 +196,8 @@ Interpretation: a feedback extension. One click captures the current screen, the
 > 增加版本迭代x.y.z
 
 Nebula releases carry a semantic version x.y.z (major breaks a public interface, minor adds, patch fixes). One source: the `VERSION` file; `node scripts/version.mjs bump patch|minor|major|x.y.z [--tag]` updates `VERSION`, `package.json`, the OpenAPI `info.version` and `CHANGELOG.md` and can tag `vX.Y.Z`; `make` and Docker builds stamp it into the binary (`nebula version`, `/healthz`).
+
+## Visualizations and dashboards as extensions (user request, 2026-12-27)
+> i didn't see any dashboards, could you fgure out how to create different type of vvsiuzliation. we ned to feature parity all from osd. besure udesign as extension . interface should be core. but visualizatgion type should not be core, it could be move to seperate repo any type and disable.
+
+Decisions: (1) the visualization interface (what a type receives and renders, its options and editor schema, how it is discovered and chosen) is core, in `@nebula/sdk`; (2) every visualization type is an extension: none ships inside core, each can live in its own repo, be installed, disabled, or removed per tenant, and dashboards must degrade gracefully when a type is missing or disabled; (3) feature parity with all OpenSearch Dashboards visualization types (see the parity matrix in docs/adr/0002); (4) the deployed site must show real dashboards out of the box (sample data plus ready-made dashboards).

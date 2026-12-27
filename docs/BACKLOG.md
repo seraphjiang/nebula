@@ -395,3 +395,14 @@ Pass 2 headline: step bars all met (add data source 4, install 5, correlate 4, f
 - [ ] R40-01 (nit) unauthenticated `/healthz` returns the exact release version: return only status, or gate the version behind a config option (default off); keep `GET /v1/version` authenticated
 - [ ] R40-02 (nit) feedback inbox inline status select saves on every arrow-key change: commit on blur or Enter, add Undo
 - [ ] R40-03 (nit) Home extension counts capped at the first 100: follow `nextCursor` or label "100+"
+
+### X28 Visualizations and dashboards as extensions (user request 2026-12-27)
+- [ ] X28.1 Design: ADR 0002 (visualization extension point in @nebula/sdk: frames in, options schema and editor schema, renderers, export, theming, a11y, missing/disabled type fallback), OSD parity matrix, separate-repo layout and kit, no core viz types
+- [ ] X28.2 Core interface: `contributes.visualizations` manifest point, registry in the shell, host component used by Dashboards, Explorer and Metrics, per-tenant enable/disable, fallback panel
+- [ ] X28.3 Move today's built-in chart types (timeseries, bar, table, stat, heatmap, waterfall) out of core into extensions (`nebula.viz-basic` etc.), kit keeps only primitives
+- [ ] X28.4 OSD parity wave 1: line, area, bar (vertical, horizontal, stacked), pie/donut, metric, gauge, goal, data table, heat map, tag cloud, markdown, controls (input)
+- [ ] X28.5 OSD parity wave 2: region map, coordinate map, TSVB, Vega, Timeline, VisBuilder, maps, saved-search table (logs panel), Gantt/state timeline, Sankey, treemap
+- [ ] X28.6 Panel editor in Dashboards: choose a type from the registry, type-specific options form from the schema, live preview, query field (replaces raw JSON, X25.13), variables (M8.10)
+- [ ] X28.7 Out-of-the-box dashboards: sample OTel data extension ships and installs ready-made dashboards (RED, logs overview, host/process) so the site shows dashboards on first open
+- [ ] X28.8 Import mapping: OSD saved visualizations and Grafana panels map to registered type ids; unknown types import as a placeholder panel naming the extension to install
+- [ ] X28.9 Separate repo template and `nebula ext` scaffold for a visualization pack, with the extension test kit, size budget and docs
