@@ -417,12 +417,12 @@ Pass 2 headline: step bars all met (add data source 4, install 5, correlate 4, f
   - Ordering: lane 1 first (G1 type-only skeleton, then the registry and server), lanes 2, 3, 4, 6 start at G1 against the fixtures and fakes; G2 merges lanes 1 and 2; lane 5 starts when lane 4 publishes the template point; wave 2 (6a to 6c) starts at G2 and needs lane 6 conformance kit; G3 (pages on `VizHost`, built-in types deleted from core) closes X28.3. Shared files that two lanes could touch (`scripts/build.mjs` import map: lane 2 only; `api/openapi.yaml` visualizations area: lane 1 only; `docs/VISUALIZATIONS.md`: lane 2 for "Host", pack rows by their pack lane, otherwise lane 1; `AGENTS.md` repo map: each lane adds its line in the same commit as its first merge, conflicts resolved by rebase).
 
 ### Review pass 41 (X28 contract; feedback/20261227-pass41.md)
-- [ ] R41-01 (major) `ctx.viz.impl(id)` leaks another type's implementation to any extension: remove `impl` from the per-extension facade, host-private accessor only, freeze a bound wrapper at register(), register only for ids the resolved list says the extension owns
-- [ ] R41-02 (major) third-party viz packs see all rendered frames with no approved permission: add the `viz:render` permission (shown in the approval dialog, granted by default only to first-party signed packs), and X28.10 run non-first-party packs in a sandboxed iframe (no allow-same-origin, connect-src none, frames by postMessage)
-- [ ] R41-03 (major) id-clash check covers only the local-registry install path: one hook on every install, update, rollback (extstore too); the earlier-installed signed or first-party owner wins, a clash on update is refused
-- [ ] R41-04 (minor) alias claims: a pack cannot claim another pack's id as alias; duplicate aliases rejected at install
-- [ ] R41-05 (minor) optionsSchema compile must deny all loaders except nebula:// (no file: $ref), also for point schemas
-- [ ] R41-06 (nit) validateVisualizations: id format, title length, alias count, bundle and preview paths; surface audit errors; cross-process lock
+- [x] R41-01 (major) `ctx.viz.impl(id)` leaks another type's implementation to any extension: remove `impl` from the per-extension facade, host-private accessor only, freeze a bound wrapper at register(), register only for ids the resolved list says the extension owns
+- [x] R41-02 (major) third-party viz packs see all rendered frames with no approved permission: add the `viz:render` permission (shown in the approval dialog, granted by default only to first-party signed packs), and X28.10 run non-first-party packs in a sandboxed iframe (no allow-same-origin, connect-src none, frames by postMessage)
+- [x] R41-03 (major) id-clash check covers only the local-registry install path: one hook on every install, update, rollback (extstore too); the earlier-installed signed or first-party owner wins, a clash on update is refused
+- [x] R41-04 (minor) alias claims: a pack cannot claim another pack's id as alias; duplicate aliases rejected at install
+- [x] R41-05 (minor) optionsSchema compile must deny all loaders except nebula:// (no file: $ref), also for point schemas
+- [x] R41-06 (nit) validateVisualizations: id format, title length, alias count, bundle and preview paths; surface audit errors; cross-process lock
 - [ ] X28.10 sandboxed iframe host for third-party visualization packs (pairs with R41-02)
 
 ### X29 Security first (user request 2026-12-27)
