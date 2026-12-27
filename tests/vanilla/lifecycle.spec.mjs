@@ -38,6 +38,7 @@ test("installing a first extension through the admin screen, then removing it", 
 
     // remove it again from the same screen
     await page.goto(s.url + "/admin/extensions");
+    await page.getByTestId("row-menu-nebula.hello").click();
     await page.getByTestId("uninstall-nebula.hello").click();
     await page.getByRole("button", { name: "Uninstall", exact: true }).last().click();
     await expect(page.getByText("Nothing is installed yet")).toBeVisible();

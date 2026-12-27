@@ -1,9 +1,12 @@
+import { FriendlyError } from "../../../_shared/src/errdetails";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ExtensionContext } from "@nebula/sdk";
 import { Button, EmptyState, Icon, Kbd, PageHeader, Skeleton } from "@nebula/ui";
 import { Chips, ErrorState } from "@nebula/ui/data";
 import { search, tokenize, type Hit, type Kind } from "../../../_shared/src/search-core";
 import { loadCorpus } from "./corpus";
+import { humanError } from "../../../_shared/src/plain";
+import { ErrDetails } from "../../../_shared/src/errdetails";
 
 const KINDS: { id: Kind; label: string; icon: string; noun: string }[] = [
   { id: "dashboard", label: "Dashboards", icon: "grid", noun: "dashboard" },
@@ -18,6 +21,9 @@ export function highlight(text: string, terms: readonly string[]) {
   const re = new RegExp("(" + terms.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")", "ig");
   return text.split(re).map((s, i) => (i % 2 ? <mark key={i}>{s}</mark> : s));
 }
+
+/** True when a query term shows in what the row displays (title or summary); otherwise the match came from indexed body text. */
+const inText = (h: Hit, terms: readonly string[]) => { const t = (h.doc.title + " " + (h.doc.summary ?? "")).toLowerCase(); return terms.some((x) => t.includes(x)); };
 
 export function Search({ ctx, initial }: { ctx: ExtensionContext; initial: string }) {
   const [q, setQ] = useState(initial);
@@ -68,9 +74,9 @@ export function Search({ ctx, initial }: { ctx: ExtensionContext; initial: strin
           ))}
         </div>
       </div>
-      {corpus?.problems.map((p) => <p key={p} class="nb-hint sx-problem"><Icon name="alert-triangle" size={14} />Not searched: {p}</p>)}
+      {corpus?.problems.map((p) => <p key={p.what} class="nb-hint sx-problem"><Icon name="alert-triangle" size={14} />{p.what} could not be searched. {p.why}<ErrDetails detail={p.detail} /></p>)}
       <div class="nb-sr" role="status" aria-live="polite">{!corpus ? "Loading index" : searching ? `${hits.length} result${hits.length === 1 ? "" : "s"}` : ""}</div>
-      {failed ? <ErrorState title="Search could not load" message={failed} onRetry={load} />
+      {failed ? <FriendlyError title="Search could not load" error={failed} onRetry={load} />
         : !corpus ? <div class="sx-skel" role="status" aria-label="Loading index">{[0, 1, 2].map((i) => <Skeleton key={i} lines={2} />)}</div>
         : total === 0 ? <EmptyState icon="search" title="Nothing to search yet" description="Search covers dashboards, saved queries and data sources. Create one and it shows up here."
             actions={<><Button onClick={() => ctx.ui.navigate("/dashboards")}>Create a dashboard</Button><Button variant="outline" onClick={() => ctx.ui.navigate("/explorer")}>Open Explorer</Button></>} />
@@ -99,7 +105,7 @@ export function Search({ ctx, initial }: { ctx: ExtensionContext; initial: strin
                           <span class="sx-ico"><Icon name={k.icon} size={16} /></span>
                           <span class="sx-main">
                             <span class="sx-title">{highlight(h.doc.title, terms)}</span>
-                            <span class="sx-snip">{highlight(h.snippet, terms)}</span>
+                            <span class="sx-snip">{highlight(h.doc.summary ?? "", terms)}{!inText(h, terms) && <i class="sx-via"> · matches {h.doc.kind === "datasource" ? "its fields" : "the query text"}</i>}</span>
                           </span>
                           <span class="sx-go" aria-hidden="true">{i === active ? <Kbd>Enter</Kbd> : <Icon name="chevron-right" size={14} />}</span>
                         </li>

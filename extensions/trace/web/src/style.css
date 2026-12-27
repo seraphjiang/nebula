@@ -24,13 +24,16 @@
 .tr-wrap { overflow: auto; margin: 0 -14px; }
 .tr-table { width: 100%; border-collapse: collapse; font-size: var(--nb-text-sm); }
 .tr-table th, .tr-table td { padding: var(--nb-row-pad, 6px) 12px; text-align: left; border-bottom: 1px solid var(--nb-border); vertical-align: middle; }
-.tr-table th { font-size: var(--nb-text-2xs); text-transform: uppercase; letter-spacing: .06em; font-weight: 600; color: var(--nb-muted-fg); border-bottom-color: var(--nb-border-strong); white-space: nowrap; background: transparent; }
-.tr-table tbody th { text-transform: none; letter-spacing: 0; font-size: var(--nb-text-sm); color: var(--nb-fg); font-weight: 600; }
+.tr-table thead th { font-size: var(--nb-text-2xs); text-transform: uppercase; letter-spacing: .06em; font-weight: 600; color: var(--nb-muted-fg); border-bottom-color: var(--nb-border-strong); white-space: nowrap; background: transparent; }
+.tr-table tbody th { text-transform: none; text-align: left; letter-spacing: 0; font-size: var(--nb-text-sm); color: var(--nb-fg); font-weight: 600; }
 .tr-table tbody tr { transition: background var(--nb-dur-1) var(--nb-ease); }
 .tr-table tbody tr:hover { background: var(--nb-hover); }
 .tr-table .nb-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tr-table th.nb-num { text-align: right; }
-.tr-dur { display: flex; gap: 8px; align-items: center; white-space: nowrap; }
+.tr-table tbody tr:last-child > * { border-bottom: 0; }
+.tr-table .tr-act { width: 1%; text-align: right; padding-left: 4px; }
+.tr-dur { display: flex; gap: 10px; align-items: center; white-space: nowrap; }
+.tr-dur-n { display: inline-block; min-width: 6ch; }
 .tr-start { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .tr-bar { flex: none; display: block; }
 .tr-bar-bg { fill: var(--nb-muted); }
@@ -55,6 +58,12 @@
 /* waterfall */
 .tr-wf { margin: 0; border: 1px solid var(--nb-border); border-radius: var(--nb-radius-lg); padding: 6px; background: var(--nb-card); overflow-x: auto; }
 .tr-wf > svg { display: block; min-width: 760px; font: 12px var(--nb-font); }
+.wf-sticky { transform: translateX(calc(var(--wf-sx, 0) * 1px)); }
+.wf-lbg { fill: var(--nb-card); }
+.wf-row:hover .wf-lbg { fill: var(--nb-hover); }
+.wf-sel .wf-lbg { fill: var(--nb-accent); }
+.tr-wf.wf-narrow { padding: 6px 0 6px 8px; }
+.tr-wf.wf-narrow > svg { min-width: 0; }
 .wf-row { cursor: pointer; outline: none; }
 .wf-hit { fill: transparent; }
 .wf-row:hover .wf-hit { fill: var(--nb-hover); }
@@ -97,8 +106,9 @@
   .tr-cards td[data-label="Root"] { justify-content: flex-start; font-size: var(--nb-text-md); padding-bottom: 6px; text-align: left; }
   .tr-cards td[data-label="Root"]::before, .tr-cards td.tr-arrow { display: none; }
   .tr-cards td.tr-arrow + td, .tr-cards td[data-label="Callee"] { padding-left: 0; }
+  .tr-cards td.tr-act::before { display: none; }
+  .tr-cards td.tr-act { justify-content: flex-end; }
   .tr-clear { display: none; }
   .tr-pivots { white-space: normal; }
-  .tr-wf > svg { min-width: 980px; }
   .tr-logs .tr-table { display: block; overflow-x: auto; }
 }

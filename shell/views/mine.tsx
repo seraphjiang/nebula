@@ -30,6 +30,8 @@ function Mine(p: { api: Api; isAdmin: boolean; reload(): void }) {
         <EmptyState icon="puzzle" title="No extensions yet"
           description={p.isAdmin ? "No extensions have been approved for you yet. Install and approve some under Extensions." : "No extensions have been approved for you yet. Ask an administrator."} />
       ) : (
+        <>
+        {list.data!.length > 1 && list.data!.every((e) => !e.verified) && <p class="nbv-note" data-testid="mine-unsigned-note"><span class="nb-dot" data-tone="warning" aria-hidden="true" />None of these extensions is signed by a trusted publisher.</p>}
         <div class="nbv-ext-grid">
           {list.data!.map((e) => {
             const name = e.name || e.id;
@@ -44,7 +46,7 @@ function Mine(p: { api: Api; isAdmin: boolean; reload(): void }) {
                 <div data-ext={e.id}>
                   {e.manifest?.description && <p style="margin:0">{e.manifest.description}</p>}
                   <div class="nbv-ext-meta">
-                    <Badge tone={signedBadge(e.verified).tone}>{signedBadge(e.verified).text}</Badge>
+                    {(e.verified || !list.data!.every((x) => !x.verified) || list.data!.length < 2) && <Badge tone={signedBadge(e.verified).tone}>{signedBadge(e.verified).text}</Badge>}
                     {e.policy === "required" && <Badge tone="primary">Required by your admin</Badge>}
                     {e.policy === "default-on" && <Badge>On by default</Badge>}
                   </div>
@@ -54,6 +56,7 @@ function Mine(p: { api: Api; isAdmin: boolean; reload(): void }) {
             );
           })}
         </div>
+        </>
       )}
     </div>
   );

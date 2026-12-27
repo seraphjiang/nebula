@@ -1,6 +1,7 @@
 // Admin > Extensions: installed list, store, revocations, audit log, settings (unsigned policy, trusted keys).
 import { useMemo, useState } from "preact/hooks";
-import { Badge, Button, Dialog, EmptyState, Input, PageHeader, Select, Table, Tabs, ToastProvider, useToast } from "@nebula/ui";
+import { RowMenu } from "@nebula/ui/data";
+import { Badge, Button, Dialog, EmptyState, Icon, Input, PageHeader, Select, Table, Tabs, ToastProvider, useToast } from "@nebula/ui";
 import { describeError, type Api } from "./api";
 import { Alert, Confirm, Loading, PermList, useAsync } from "./kit";
 import { formatTime, needsAction, permDiff, signedBadge, stateBadge, storeCategories } from "./logic";
@@ -11,6 +12,7 @@ import { POLICIES, type Ext, type ExtVersions, type Policy, type StoreEntry } fr
 
 type Row = { e: Ext; v: ExtVersions | null };
 const label = (e: { name?: string; id: string }) => e.name || e.id;
+const POLICY_SHORT: Record<Policy, string> = { blocked: "Blocked", "opt-in": "Opt-in", "default-on": "On by default", required: "Required" };
 const APPROVE_POLICIES = POLICIES.filter((p) => p !== "blocked");
 const POLICY_HELP: Record<Policy, string> = {
   blocked: "Blocked: nobody can use it",
@@ -109,6 +111,31 @@ function InstalledTab(p: { o: Ops; version: number; changed(): void }) {
     try { await p.o.setPolicy(r.e.id, policy); toast({ title: `${label(r.e)}: ${policy}`, variant: "success" }); p.changed(); list.reload(); }
     catch (e) { toast({ title: "Could not change policy", description: describeError(e), variant: "error" }); }
   };
+  // One extension row. Status is a dot when all is well and a badge only when something needs the admin; policy and uninstall live in a quiet row menu.
+  const renderRow = (r: Row) => {
+    const sb = stateBadge(r.e), sg = signedBadge(r.e.verified), act = needsAction(r.e, r.v), pend = r.e.pendingPermissions?.length ?? 0;
+    return (
+      <tr key={r.e.id} data-ext={r.e.id}>
+        <td data-label="Extension">
+          <span class="nbv-title">{act === null && <span class="nb-dot nbv-status" data-tone={sb.tone === "success" ? "success" : "neutral"} role="img" aria-label={sb.text} title={sb.text} />}{label(r.e)}</span> <span class="nbv-muted nb-num">{r.e.version}</span>
+          {act !== null && <> <Badge tone={sb.tone} dot>{sb.text}</Badge></>}
+          {r.v?.pending && <> <Badge tone="primary">Update {r.v.pending.version}</Badge></>}
+          {pend > 0 && <> <span data-testid={`pending-${r.e.id}`}><Badge tone="warning">{pend} permission{pend === 1 ? "" : "s"} to review</Badge></span></>}
+          <span class="nbv-sub">{r.e.id}{r.e.publisher ? ` by ${r.e.publisher}` : ""}{r.e.verified && <> <span class="nbv-sig"><span class="nb-dot" data-tone="success" aria-hidden="true" />{sg.text}</span></>}</span></td>
+        <td data-label="Who can use it" class="nbv-pol" data-testid={`policy-${r.e.id}`}>{POLICY_SHORT[r.e.policy]}</td>
+        <td data-label="Actions" class="nbv-act"><div class="nbv-actions nbv-row-actions">
+          {act === "approve" && <Button size="sm" data-testid={`approve-${r.e.id}`} onClick={() => setDlg({ kind: "approve", row: r })}>Review and approve</Button>}
+          {r.v?.pending && <Button size="sm" onClick={() => setDlg({ kind: "update", row: r })}>Review update</Button>}
+          <RowMenu label={`Actions for ${label(r.e)}`} testId={`row-menu-${r.e.id}`} items={[
+            ...(r.v?.rollbackAvailable ? [{ id: "rollback", label: "Roll back", icon: "refresh", onSelect: () => setDlg({ kind: "rollback", row: r }) } as const] : []),
+            ...POLICIES.map((x) => ({ id: "policy-" + x, label: `Policy: ${POLICY_SHORT[x]}`, disabled: x === r.e.policy, testId: `policy-${r.e.id}-${x}`, onSelect: () => void changePolicy(r, x) })),
+            "separator" as const,
+            { id: "uninstall", label: "Uninstall", icon: "trash", danger: true, testId: `uninstall-${r.e.id}`, onSelect: () => setDlg({ kind: "uninstall", row: r }) },
+          ]} />
+        </div></td>
+      </tr>
+    );
+  };
   if (list.loading && !list.data) return <Loading />;
   if (list.error) return <Alert>{list.error}</Alert>;
   const all = list.data ?? [];
@@ -131,30 +158,18 @@ function InstalledTab(p: { o: Ops; version: number; changed(): void }) {
       ))}
       {all.length === 0 ? <EmptyState icon="puzzle" title="Nothing is installed yet" description="Use the Store tab to find and install an extension." />
         : rows.length === 0 ? <EmptyState icon="search" title="No extensions match" description="Change the filter or choose All." /> : (
-        <div class="nbv-wrap nbv-cards"><Table caption="Installed extensions">
-          <thead><tr><th scope="col">Extension</th><th scope="col">Status</th><th scope="col">Policy</th><th scope="col">Actions</th></tr></thead>
-          <tbody>
-            {rows.map((r) => {
-              const sb = stateBadge(r.e), sg = signedBadge(r.e.verified), act = needsAction(r.e, r.v);
-              return (
-                <tr key={r.e.id} data-ext={r.e.id}>
-                  <td data-label="Extension"><span class="nbv-title">{label(r.e)}</span> <span class="nbv-muted nb-num">{r.e.version}</span>
-                    <span class="nbv-sub">{r.e.id}{r.e.publisher ? ` by ${r.e.publisher}` : ""}{r.e.verified && <> <span class="nbv-sig"><span class="nb-dot" data-tone="success" aria-hidden="true" />{sg.text}</span></>}</span></td>
-                  <td data-label="Status"><Badge tone={sb.tone} dot>{sb.text}</Badge>{r.v?.pending && <> <Badge tone="primary">Update {r.v.pending.version}</Badge></>}
-                    {(r.e.pendingPermissions?.length ?? 0) > 0 && <> <span data-testid={`pending-${r.e.id}`}><Badge tone="warning">{r.e.pendingPermissions!.length} permission{r.e.pendingPermissions!.length === 1 ? "" : "s"} to review</Badge></span></>}</td>
-                  <td data-label="Policy"><Select class="nb-select-sm" data-testid={`policy-${r.e.id}`} aria-label={`Policy for ${label(r.e)}`} value={r.e.policy} onChange={(ev) => changePolicy(r, (ev.target as HTMLSelectElement).value as Policy)}
-                    options={POLICIES.map((x) => ({ value: x, label: x }))} /></td>
-                  <td data-label="Actions"><div class="nbv-actions nbv-row-actions">
-                    {(act === "approve") && <Button size="sm" data-testid={`approve-${r.e.id}`} onClick={() => setDlg({ kind: "approve", row: r })}>Review and approve</Button>}
-                    {r.v?.pending && <Button size="sm" onClick={() => setDlg({ kind: "update", row: r })}>Review update</Button>}
-                    {r.v?.rollbackAvailable && <Button size="sm" variant="outline" onClick={() => setDlg({ kind: "rollback", row: r })}>Roll back</Button>}
-                    <Button size="sm" variant="outline" class="nb-btn-quiet-danger" data-testid={`uninstall-${r.e.id}`} aria-label={`Uninstall ${label(r.e)}`} onClick={() => setDlg({ kind: "uninstall", row: r })}>Uninstall</Button>
-                  </div></td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </Table></div>
+        <>
+          {[{ id: "attention", title: "Needs attention", rs: rows.filter((r) => needsAction(r.e, r.v) !== null) }, { id: "approved", title: "Approved", rs: rows.filter((r) => needsAction(r.e, r.v) === null) }]
+            .filter((g) => g.rs.length > 0).map((g, _i, gs) => (
+              <section key={g.id} class="nbv-group" data-group={g.id}>
+                {gs.length > 1 && <h3 class="nbv-group-h">{g.title} <span class="nbv-muted nb-num">{g.rs.length}</span></h3>}
+                <div class="nbv-wrap nbv-cards"><Table caption={`${g.title} extensions`}>
+                  <thead><tr><th scope="col">Extension</th><th scope="col">Who can use it</th><th scope="col"><span class="nb-sr">Actions</span></th></tr></thead>
+                  <tbody>{g.rs.map((r) => renderRow(r))}</tbody>
+                </Table></div>
+              </section>
+            ))}
+        </>
       )}
       {dlg?.kind === "approve" && <ApproveDialog ext={dlg.row.e} o={p.o} onClose={() => setDlg(null)} onDone={done} />}
       {dlg?.kind === "update" && dlg.row.v?.pending && <UpdateDialog ext={dlg.row.e} v={dlg.row.v} o={p.o} onClose={() => setDlg(null)} onDone={done} />}
@@ -196,6 +211,7 @@ function StoreTab(p: { o: Ops; version: number; onInstalled(): void }) {
   const [pick, setPick] = useState<StoreEntry | null>(null);
   const { toast } = useToast();
   const categories = useMemo(() => storeCategories(cats.data ?? []), [cats.data]);
+  const allUnsigned = (res.data ?? []).length > 1 && (res.data ?? []).every((x) => !x.verified); // said once above the table, not on every row
   const hasCats = (res.data ?? []).some((x) => (x.categories ?? []).length > 0); // an empty column says nothing
   return (
     <div>
@@ -204,17 +220,18 @@ function StoreTab(p: { o: Ops; version: number; onInstalled(): void }) {
         <Select aria-label="Category" value={cat} onChange={(e) => setCat((e.target as HTMLSelectElement).value)} options={[{ value: "", label: "All categories" }, ...categories.map((c) => ({ value: c, label: c }))]} />
         <Button type="submit">Search</Button>
       </form>
+      {allUnsigned && <p class="nbv-note" data-testid="store-unsigned-note"><span class="nb-dot" data-tone="warning" aria-hidden="true" />None of these extensions is signed by a trusted publisher. Installing one asks you to confirm.</p>}
       {res.error ? <Alert>{res.error}</Alert> : res.loading && !res.data ? <Loading /> : (res.data ?? []).length === 0 ? <EmptyState icon="search" title="No extensions match" description="Try another search or choose All categories." /> : (
         <div class="nbv-wrap nbv-cards"><Table caption="Store">
           <thead><tr><th scope="col">Extension</th>{hasCats && <th scope="col">Categories</th>}<th scope="col">Permissions</th><th scope="col"><span class="nb-sr">Install</span></th></tr></thead>
           <tbody>
             {res.data!.map((x) => (
               <tr key={x.id} data-store={x.id}>
-                <td data-label="Extension"><span class="nbv-title">{label(x)}</span> <span class="nbv-muted nb-num">{x.latestVersion}</span><> <span class="nbv-sig"><span class="nb-dot" data-tone={x.verified ? "success" : "warning"} aria-hidden="true" />{signedBadge(x.verified).text}</span></>
+                <td data-label="Extension"><span class="nbv-title">{label(x)}</span> <span class="nbv-muted nb-num">{x.latestVersion}</span>{!allUnsigned && <> <span class="nbv-sig"><span class="nb-dot" data-tone={x.verified ? "success" : "warning"} aria-hidden="true" />{signedBadge(x.verified).text}</span></>}
                   <span class="nbv-sub">{x.description}</span></td>
                 {hasCats && <td data-label="Categories"><div class="nbv-actions">{(x.categories ?? []).map((c) => <Badge key={c}>{c}</Badge>)}</div></td>}
                 <td data-label="Permissions">{(x.requestedPermissions ?? []).length || "No permissions"}</td>
-                <td data-label="">{x.installed ? <Badge tone="success" dot>Installed</Badge> : <Button size="sm" data-testid={`install-${x.id}`} aria-label={`Install ${label(x)}`} onClick={() => setPick(x)}>Install</Button>}</td>
+                <td data-label="">{x.installed ? <span class="nbv-got"><Icon name="check" size={14} />Installed</span> : <Button size="sm" data-testid={`install-${x.id}`} aria-label={`Install ${label(x)}`} onClick={() => setPick(x)}>Install</Button>}</td>
               </tr>
             ))}
           </tbody>

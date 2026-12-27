@@ -33,10 +33,16 @@
 .gp-body { flex: 1; min-height: 0; padding: 8px 12px; overflow: hidden; }
 .gp-scroll { overflow: auto; }
 .gp-state { padding: 4px; color: var(--nb-muted-fg); font-size: var(--nb-text-sm); }
-.gp-err { display: flex; align-items: flex-start; gap: 10px; padding: 4px 2px; flex-wrap: wrap; }
-.gp-err-ico { color: var(--nb-danger); display: inline-flex; margin-top: 2px; }
-.gp-err-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 12rem; font-size: var(--nb-text-sm); }
-.gp-err-text span { color: var(--nb-muted-fg); font-size: var(--nb-text-xs); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.gp-err { display: flex; align-items: flex-start; gap: 8px; padding: 2px 0; max-height: 100%; overflow: auto; }
+.gp-err-ico { color: var(--nb-danger); display: inline-flex; margin-top: 3px; flex: none; }
+.gp-err-text { flex: 1; min-width: 0; font-size: var(--nb-text-sm); color: var(--nb-muted-fg); }
+.gp-err-sum { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.gp-err .nb-btn, .gp-err button { flex: none; }
+.db-banner { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border: 1px solid var(--nb-border); border-left: 3px solid var(--nb-danger); border-radius: var(--nb-radius); background: var(--nb-card); margin: 0 0 12px; }
+.db-banner > svg { color: var(--nb-danger); flex: none; }
+.db-banner-text { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: var(--nb-text-sm); }
+.db-banner-text span { color: var(--nb-muted-fg); }
+@media (max-width: 480px) { .db-banner { flex-wrap: wrap; } }
 .gp-resize { position: absolute; right: 0; bottom: 0; width: 18px; height: 18px; cursor: nwse-resize; touch-action: none; background: linear-gradient(135deg, transparent 50%, var(--nb-muted-fg) 50%, var(--nb-muted-fg) 58%, transparent 58%, transparent 72%, var(--nb-muted-fg) 72%, var(--nb-muted-fg) 80%, transparent 80%); }
 /* panel dialog */
 .pd { display: flex; flex-direction: column; gap: 12px; }

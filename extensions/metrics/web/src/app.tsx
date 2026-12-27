@@ -1,3 +1,5 @@
+import { ErrText } from "../../../_shared/src/errdetails";
+import { FriendlyError } from "../../../_shared/src/errdetails";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Badge, Button, EmptyState, Icon, Input, PageHeader, Select, Skeleton } from "@nebula/ui";
 import { BarChart, TimeSeries } from "@nebula/ui/charts";
@@ -35,7 +37,7 @@ function QueryRow({ x, st, id, text, canRemove }: { x: Metrics; st: State; id: s
           {problems.length > 1 && <details class="mx-more-problems"><summary>{problems.length - 1} more {problems.length === 2 ? "problem" : "problems"}</summary>
             {problems.slice(1).map((d, i) => <p key={i} class={d.severity === "error" ? "nb-error" : "nb-hint"}>Line {d.line}, column {d.column}: {plain(d.message) || d.message}</p>)}</details>}
           {an?.valid && !errs.length && an.summary && <p class="nb-hint" data-testid={`summary-${id}`}>{an.summary}</p>}
-          {err && st.queries.length > 1 && <p class="nb-error" role="alert" data-testid={`error-${id}`}>{err}</p>}
+          {err && st.queries.length > 1 && <p class="nb-error" role="alert" data-testid={`error-${id}`}><ErrText error={err} /></p>}
         </div>
       </div>
       {canRemove && <button type="button" class="mx-x" aria-label={`Remove query ${id}`} data-testid={`remove-${id}`} onClick={() => x.removeQuery(id)}><Icon name="x" size={14} /></button>}
@@ -80,7 +82,7 @@ function Results({ x, st }: { x: Metrics; st: State }) {
   if (st.status === "idle") return <EmptyState icon="search" title="Run a query to see a chart" description="Type PromQL above, pick a metric or start with one of these, then run it." actions={<><Starters x={x} st={st} /><span class="mx-run-hint"><KeyHint keys={["Mod", "Enter"]} />&nbsp;to run</span></>} />;
   const series = x.allSeries();
   const warns = st.queries.flatMap((q) => st.results[q.id]?.warnings ?? []);
-  const note = (<>{Object.keys(st.errors).length > 0 && st.status === "ok" && <p class="nb-error" role="alert" data-testid="partial-error">{st.error}</p>}{warns.map((w) => <p key={w} class="nb-hint" role="status">{w}</p>)}</>);
+  const note = (<>{Object.keys(st.errors).length > 0 && st.status === "ok" && <p class="nb-error" role="alert" data-testid="partial-error"><ErrText error={st.error} /></p>}{warns.map((w) => <p key={w} class="nb-hint" role="status">{w}</p>)}</>);
   if (!series.length) return <div>{note}<EmptyState icon="inbox" title="No data" description="The query ran but returned no series in this range. Widen the range, check the metric name or relax a label filter." actions={<Button variant="outline" size="sm" onClick={() => x.setRange({ from: "now-24h", to: "now" })}>Try the last 24 hours</Button>} /></div>;
   const services = servicesOf(series);
   const links = services.length > 0 && (
@@ -118,7 +120,7 @@ export function MetricsApp({ x, navigate, go }: { x: Metrics; navigate: (p: stri
   };
   const save = () => x.save(name, st.savedScope).then(() => setName(""), (e) => x.setNotice(String(e.message ?? e)));
   if (st.loading) return <div class="mx" role="status" aria-label="Loading"><Skeleton lines={4} /></div>;
-  if (st.setupError) return <div class="mx"><ErrorState title="Metrics could not start" message={st.setupError} onRetry={() => void x.init()} /></div>;
+  if (st.setupError) return <div class="mx"><FriendlyError title="Metrics could not start" error={st.setupError} onRetry={() => void x.init()} /></div>;
   if (!st.datasources.length) return <div class="mx"><PageHeader title="Metrics" /><EmptyState icon="inbox" title="No Prometheus data source" description="Metrics needs a Prometheus datasource. An administrator can add one under Settings, Data sources." actions={<Button data-testid="no-datasource-link" onClick={() => (go ?? navigate)("/settings/datasources")}>Open Data sources</Button>} /></div>;
   const hasText = st.queries.some((q) => q.text.trim());
   const fresh = !hasText || st.queries.length === 1 && st.queries[0]!.text.trim() === "up";

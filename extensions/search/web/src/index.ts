@@ -24,7 +24,7 @@ export default defineExtension({
       outputSchema: { type: "object", properties: { total: { type: "integer" }, results: { type: "array", items: { type: "object" } }, problems: { type: "array", items: { type: "string" } } } },
       async handler(input: { text: string; kinds?: Kind[]; limit?: number }) {
         let problems: string[] = [];
-        if (!cache || Date.now() - cache.at > 5000) { const c = await loadCorpus(ctx); cache = { at: Date.now(), index: c.index }; problems = c.problems; }
+        if (!cache || Date.now() - cache.at > 5000) { const c = await loadCorpus(ctx); cache = { at: Date.now(), index: c.index }; problems = c.problems.map((p) => `${p.what.toLowerCase()}: ${p.detail || p.why}`); }
         const hits = search(cache.index, input.text, { limit: input.limit ?? 10, kinds: input.kinds });
         return { total: hits.length, problems, results: hits.map((x) => ({ kind: x.doc.kind, id: x.doc.id, title: x.doc.title, url: x.doc.url, score: x.score, matched: x.matched, snippet: x.snippet, meta: x.doc.meta })) };
       },

@@ -1,3 +1,5 @@
+import { ErrText } from "../../../_shared/src/errdetails";
+import { FriendlyError } from "../../../_shared/src/errdetails";
 // Settings > Data sources (extension nebula.datasources): list, add, test, edit, delete and set the default, many per type. The add/edit form
 // is generated from the type's configSchema and credentialSchema (GET /v1/datasource-types). Every change goes through ./service, the
 // same functions the extension's commands use. Secret fields are write-only: they sit in a data-nebula-redact container, are never
@@ -134,7 +136,7 @@ function DatasourceDialog(p: { svc: Service; types: DsType[]; edit?: Ds; prefill
           </fieldset>
         )}
         {(!editing || !p.edit!.default) && <Switch label={editing ? "Make this the default of its type" : "Use as the default of its type"} checked={makeDefault} data-testid="ds-default" onChange={(e) => setMakeDefault((e.target as HTMLInputElement).checked)} />}
-        {failure && <Alert>{failure}</Alert>}
+        {failure && <Alert><ErrText error={failure} /></Alert>}
         <button type="submit" hidden aria-hidden="true" tabIndex={-1} />
       </form>
     </Dialog>
@@ -196,7 +198,7 @@ function Datasources(p: { api: Api }) {
   return (
     <div class="nbv" data-view="datasources">
       <PageHeader title="Data sources" description="Connect the systems Nebula reads from. Mark one source per type as the default." actions={rows.length > 0 ? addBtn : undefined} />
-      {failed ? <ErrorState title="Could not load data sources" message={failed} onRetry={reload} />
+      {failed ? <FriendlyError title="Could not load data sources" error={failed} onRetry={reload} />
         : !ready ? <Loading />
         : rows.length === 0 ? (
           <EmptyState icon="layers" title="Connect your first data source" description="Add OpenSearch, Prometheus, ClickHouse or any type an extension provides. Then query it from Explorer, Metrics and Traces."
@@ -239,7 +241,7 @@ function Datasources(p: { api: Api }) {
         <Dialog open onClose={() => setDlg(null)} title={`Delete ${dlg.ds.name}?`}
           description={`Dashboards and saved queries that use it stop working.${dlg.ds.default ? " It is the default of its type: the oldest remaining one takes over." : ""}`}
           actions={<Confirm busy={delBusy} danger ok="Delete" onCancel={() => setDlg(null)} onOk={() => remove(dlg.ds)} />}>
-          {delErr && <Alert>{delErr}</Alert>}
+          {delErr && <Alert><ErrText error={delErr} /></Alert>}
         </Dialog>
       )}
     </div>

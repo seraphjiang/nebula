@@ -77,6 +77,11 @@ export const VIEWS_CSS = `
 .nbv-chips{margin-left:auto;gap:2px;padding:2px;border:1px solid var(--nb-border);border-radius:var(--nb-radius-lg);background:var(--nb-muted)}
 .nbv-chips .nb-btn{box-shadow:none}.nbv-chips .nb-btn[aria-pressed="true"]{background:var(--nb-card);box-shadow:0 0 0 1px var(--nb-border-strong)}
 .nbv-count{color:var(--nb-muted-fg);font-variant-numeric:tabular-nums;font-weight:500}
+.nbv-group{margin:0 0 18px}.nbv-group-h{font-size:var(--nb-text-sm);font-weight:600;margin:14px 0 8px}
+.nbv-status{display:inline-block;width:7px;height:7px;margin-right:8px;vertical-align:middle}
+.nbv-pol{color:var(--nb-muted-fg);white-space:nowrap}.nbv-act{width:1%;white-space:nowrap}.nbv-act .nbv-actions{justify-content:flex-end;flex-wrap:nowrap}
+.nbv-got{display:inline-flex;align-items:center;gap:5px;color:var(--nb-muted-fg);font-size:var(--nb-text-sm)}.nbv-got svg{color:var(--nb-success)}
+@media (max-width:640px){.nbv-cards .nbv-pol{white-space:normal}.nbv-cards .nbv-act .nbv-actions{justify-content:flex-start;flex-wrap:wrap}}
 .nbv-sig{display:inline-flex;align-items:center;gap:5px;margin-left:6px;white-space:nowrap}
 .nbv-sig .nb-dot{width:6px;height:6px;box-shadow:none!important}
 .nbv-perms{margin:6px 0;padding:0;list-style:none;display:grid;gap:6px}

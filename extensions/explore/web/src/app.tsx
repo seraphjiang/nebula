@@ -4,7 +4,8 @@ import { Badge, Button, Card, Select, Input, Tabs } from "@nebula/ui";
 import { QueryEditor } from "../../../_shared/src/qeditor";
 import { DEFAULT_RANGE, TimeRangePicker, type Range } from "../../../_shared/src/timerange";
 import { ResultView } from "../../../_shared/src/results";
-import { errText, useDatasources, useType } from "../../../_shared/src/hooks";
+import { useDatasources, useType } from "../../../_shared/src/hooks";
+import { humanError } from "../../../_shared/src/plain";
 import { startingQuery } from "../../../_shared/src/schema";
 import { QUERY_PREFIX, newId, type SavedQuery } from "../../../_shared/src/models";
 import { framesToSeries, frameLength } from "@nebula/sdk";
@@ -30,7 +31,7 @@ export function Explore({ ctx, query: params }: { ctx: ExtensionContext; query: 
   // The editor is shown only once its starting query is in place, so nothing the user types can be overwritten by a late seed.
   const [seededFor, setSeededFor] = useState("");
 
-  const loadSaved = useCallback(() => ctx.storage.list<SavedQuery>("user", QUERY_PREFIX).then((l) => setSaved(l.map((e) => e.value).sort((a, b) => a.name.localeCompare(b.name))), (e) => setErr(errText(e))), [ctx]);
+  const loadSaved = useCallback(() => ctx.storage.list<SavedQuery>("user", QUERY_PREFIX).then((l) => setSaved(l.map((e) => e.value).sort((a, b) => a.name.localeCompare(b.name))), (e) => setErr(humanError(e).summary)), [ctx]);
   useEffect(() => { void loadSaved(); }, [loadSaved]);
 
   // Select the first datasource when none (valid) is chosen.
@@ -60,7 +61,7 @@ export function Explore({ ctx, query: params }: { ctx: ExtensionContext; query: 
       if (ac.signal.aborted) return;
       setResult(r); setTook(Math.round(performance.now() - t0));
       setTab(framesToSeries(r.frames).length ? "chart" : "table");
-    } catch (e) { if (!ac.signal.aborted) { setErr(errText(e)); setResult(null); } }
+    } catch (e) { if (!ac.signal.aborted) { setErr(humanError(e).summary); setResult(null); } }
     finally { if (!ac.signal.aborted) setBusy(false); }
   }, [ctx, dsId, valid, query, range, maxRows]);
 
@@ -75,9 +76,9 @@ export function Explore({ ctx, query: params }: { ctx: ExtensionContext; query: 
     if (!nm || !dsId || !valid) return;
     const existing = saved.find((s) => s.name === nm && s.datasourceId === dsId);
     const q: SavedQuery = { id: existing?.id ?? newId(nm), name: nm, datasourceId: dsId, query, range, maxRows, updatedAt: new Date().toISOString() };
-    try { await ctx.storage.set("user", QUERY_PREFIX + q.id, q); setNote(`Saved "${nm}".`); await loadSaved(); } catch (e) { setErr(errText(e)); }
+    try { await ctx.storage.set("user", QUERY_PREFIX + q.id, q); setNote(`Saved "${nm}".`); await loadSaved(); } catch (e) { setErr(humanError(e).summary); }
   };
-  const remove = async (s: SavedQuery) => { try { await ctx.storage.delete("user", QUERY_PREFIX + s.id); await loadSaved(); setNote(`Deleted "${s.name}".`); } catch (e) { setErr(errText(e)); } };
+  const remove = async (s: SavedQuery) => { try { await ctx.storage.delete("user", QUERY_PREFIX + s.id); await loadSaved(); setNote(`Deleted "${s.name}".`); } catch (e) { setErr(humanError(e).summary); } };
 
   const hasSeries = useMemo(() => !!result && framesToSeries(result.frames).length > 0, [result]);
   const onKey = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); void run(); } };

@@ -9,6 +9,8 @@ export interface Doc {
   /** Free text: descriptions, panel titles, query text, schema field names. */
   body: string;
   tags?: string[];
+  /** One human line shown under the title (never raw body text); defaults to nothing. */
+  summary?: string;
   /** Route inside the shell, e.g. /dashboards/abc. */
   url: string;
   /** Small structured extras returned to callers (datasource id, type, ...). */

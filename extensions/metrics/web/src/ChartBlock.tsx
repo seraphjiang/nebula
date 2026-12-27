@@ -1,3 +1,4 @@
+import { ErrText } from "../../../_shared/src/errdetails";
 // The renderer `chart`: a time series chart the agent can place in the conversation. Either ready series, or an expression it runs itself.
 import { useEffect, useState } from "preact/hooks";
 import type { ExtensionContext } from "@nebula/sdk";
@@ -29,7 +30,7 @@ export function ChartBlock({ ctx, p }: { ctx: ExtensionContext; p: ChartProps })
     <figure class="mx-block" data-testid="metrics-chart-block">
       {p.title && <figcaption class="mx-block-title">{p.title}</figcaption>}
       {state.status === "loading" && <Skeleton lines={4} />}
-      {state.status === "error" && <p class="nb-error" role="alert">{state.error}</p>}
+      {state.status === "error" && <p class="nb-error" role="alert"><ErrText error={state.error} /></p>}
       {state.status === "ok" && <TimeSeries series={state.series} label={p.title ?? p.expr ?? "Chart"} unit={p.unit} kind={p.kind} height={200} />}
     </figure>
   );

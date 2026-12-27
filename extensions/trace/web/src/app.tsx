@@ -1,6 +1,7 @@
+import { FriendlyError } from "../../../_shared/src/errdetails";
 import { useEffect, useState } from "preact/hooks";
 import { Badge, Button, EmptyState, Icon, Input, PageHeader, Select, Skeleton, Tabs } from "@nebula/ui";
-import { ChartPanel, Chips, DataToolbar, ErrorState, KeyHint, RangePicker, ToolbarGroup, rangeLabel } from "@nebula/ui/data";
+import { ChartPanel, Chips, DataToolbar, ErrorState, KeyHint, RangePicker, RowMenu, ToolbarGroup, rangeLabel } from "@nebula/ui/data";
 import { rangeError } from "../../../_shared/src/timerange";
 import { metricsLink } from "../../../_shared/src/links";
 import type { ExtensionContext } from "@nebula/sdk";
@@ -21,10 +22,10 @@ const traceHref = (id: string, ds: string) => `/traces/${encodeURIComponent(id)}
 
 // ---------- search ----------
 function Bar({ value, max, error, label }: { value: number; max: number; error?: boolean; label: string }) {
-  const w = max > 0 ? Math.max(2, (value / max) * 140) : 2;
+  const w = max > 0 ? Math.max(2, (value / max) * 100) : 2;
   return (
-    <svg class="tr-bar" viewBox="0 0 140 12" width="140" height="12" role="img" aria-label={label}>
-      <rect class="tr-bar-bg" x="0" y="2" width="140" height="8" rx="2" />
+    <svg class="tr-bar" viewBox="0 0 100 12" width="100" height="12" role="img" aria-label={label}>
+      <rect class="tr-bar-bg" x="0" y="2" width="100" height="8" rx="2" />
       <rect class={error ? "tr-bar-fg tr-bar-err" : "tr-bar-fg"} x="0" y="2" width={w} height="8" rx="2" />
     </svg>
   );
@@ -39,17 +40,17 @@ function Results({ x, st }: { x: TraceStore; st: State }) {
   if (r.phase === "idle") return (
     <EmptyState icon="search" title="Search traces" description="Set filters and press Search, or list the latest traces in the range." actions={<><Button data-testid="search-latest" onClick={() => void x.search()}>List latest traces</Button><QuickFilters x={x} /></>} />
   );
-  if (r.phase === "error") return <ErrorState title="The search failed" message={r.error} testId="search-error" onRetry={() => void x.search()} retrying={false} />;
+  if (r.phase === "error") return <FriendlyError title="The search failed" error={r.error} testId="search-error" onRetry={() => void x.search()} retrying={false} />;
   if (r.phase === "loading" && !r.rows.length) return <ChartPanel title="Traces" loading skeletonHeight={200} testId="loading" />;
   if (!r.rows.length) return <EmptyState icon="inbox" title="No traces match" description="Widen the time range or relax a filter." actions={<Button variant="outline" size="sm" onClick={() => { x.resetForm(); x.setRange({ from: "now-24h", to: "now" }); void x.search(); }}>Clear filters, last 24 hours</Button>} />;
   const max = Math.max(...r.rows.map((t) => t.durationMs), 0.001);
   return (
     <ChartPanel title="Traces" subtitle={<span class="tr-meta-ok" data-testid="search-status"><Icon name="check" size={13} /> {r.rows.length} traces in {r.ms} ms</span>} busy={r.phase === "loading"}
-      footer={st.dsId && x.backend() === "opensearch" ? "Spans, errors and duration are counted over the matching spans of each trace." : "Spans, errors and duration cover the whole trace."}>
+      footer={st.dsId && x.backend() === "opensearch" ? "Counts include only the spans that match your filters." : "Spans, errors and duration cover the whole trace."}>
       <div class="tr-wrap">
         <table class="tr-table tr-cards" data-testid="trace-results">
           <caption class="nb-sr">Traces matching the filters</caption>
-          <thead><tr><th scope="col">Start (UTC)</th><th scope="col">Root</th><th scope="col">Trace</th><th scope="col" class="nb-num">Spans</th><th scope="col" class="nb-num">Errors</th><th scope="col">Duration</th><th scope="col">Open</th></tr></thead>
+          <thead><tr><th scope="col">Start (UTC)</th><th scope="col">Root</th><th scope="col">Trace</th><th scope="col" class="nb-num">Spans</th><th scope="col" class="nb-num">Errors</th><th scope="col">Duration</th><th scope="col"><span class="nb-sr">Actions</span></th></tr></thead>
           <tbody>
             {r.rows.map((t: TraceRow, i) => (
               <tr key={t.traceId} data-testid={`trace-row-${i}`} data-trace={t.traceId}>
@@ -58,8 +59,11 @@ function Results({ x, st }: { x: TraceStore; st: State }) {
                 <td data-label="Trace"><a class="tr-link tr-mono" href={traceHref(t.traceId, st.dsId)} data-testid={`trace-open-${i}`} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); x.openTrace(t.traceId); }}>{t.traceId.slice(0, 12)}</a></td>
                 <td class="nb-num" data-label="Spans">{t.spans}</td>
                 <td class="nb-num" data-label="Errors">{t.errors ? <Badge tone="danger">{t.errors}</Badge> : "0"}</td>
-                <td data-label="Duration"><div class="tr-dur"><Bar value={t.durationMs} max={max} error={t.errors > 0} label={`Duration ${fmtMs(t.durationMs)}`} /><span class="nb-num">{fmtMs(t.durationMs)}</span></div></td>
-                <td data-label="Open">{t.rootService && <Pivot href={metricsLink(t.rootService, st.range)} label="Metrics" testId={`metrics-link-${i}`} go={() => x.openMetrics(t.rootService)} />}</td>
+                <td data-label="Duration"><div class="tr-dur"><Bar value={t.durationMs} max={max} error={t.errors > 0} label={`Duration ${fmtMs(t.durationMs)}`} /><span class="nb-num tr-dur-n">{fmtMs(t.durationMs)}</span></div></td>
+                <td class="tr-act" data-label="Actions"><RowMenu label={`Actions for trace ${t.traceId.slice(0, 12)}`} testId={`trace-menu-${i}`} items={[
+                  { id: "open", label: "Open trace", icon: "external", onSelect: () => x.openTrace(t.traceId) },
+                  ...(t.rootService ? [{ id: "metrics", label: `Metrics for ${t.rootService}`, icon: "layers", testId: `metrics-link-${i}`, onSelect: () => x.openMetrics(t.rootService) }] : []),
+                ]} /></td>
               </tr>
             ))}
           </tbody>
@@ -129,7 +133,7 @@ function Sources({ x, st, b }: { x: TraceStore; st: State; b: Backend }) {
 function Services({ x, st, onTraces }: { x: TraceStore; st: State; onTraces: (service: string) => void }) {
   useEffect(() => { void x.loadRed(); }, [st.dsId, st.range.from, st.range.to]);
   const r = st.red;
-  if (r.phase === "error") return <ErrorState title="Could not load service metrics" message={r.error} testId="red-error" onRetry={() => void x.loadRed()} />;
+  if (r.phase === "error") return <FriendlyError title="Could not load service metrics" error={r.error} testId="red-error" onRetry={() => void x.loadRed()} />;
   if (r.phase !== "ok") return <ChartPanel title="Services" loading skeletonHeight={160} />;
   if (!r.rows.length) return <EmptyState icon="inbox" title="No server spans in this range" description="Widen the time range, or check that the trace source holds server spans." />;
   const max = Math.max(...r.rows.map((s) => s.p95), 0.001);
@@ -138,13 +142,16 @@ function Services({ x, st, onTraces }: { x: TraceStore; st: State; onTraces: (se
       <div class="tr-wrap">
         <table class="tr-table tr-cards" data-testid="red-table">
           <caption class="nb-sr">Rate, errors and duration per service, from server spans</caption>
-          <thead><tr><th scope="col">Service</th><th scope="col" class="nb-num">Requests</th><th scope="col" class="nb-num">Rate /s</th><th scope="col" class="nb-num">Errors</th><th scope="col">p95</th><th scope="col" class="nb-num">p50</th><th scope="col" class="nb-num">p99</th><th scope="col">Open</th></tr></thead>
+          <thead><tr><th scope="col">Service</th><th scope="col" class="nb-num">Requests</th><th scope="col" class="nb-num">Rate /s</th><th scope="col" class="nb-num">Errors</th><th scope="col">p95</th><th scope="col" class="nb-num">p50</th><th scope="col" class="nb-num">p99</th><th scope="col"><span class="nb-sr">Actions</span></th></tr></thead>
           <tbody>{r.rows.map((s) => (
             <tr key={s.service} data-testid={`red-${tid(s.service)}`}>
-              <th scope="row">{s.service}</th><td class="nb-num" data-label="Requests">{s.requests}</td><td class="nb-num" data-label="Rate /s">{s.ratePerSec.toFixed(s.ratePerSec < 1 ? 3 : 1)}</td>
+              <th scope="row"><a class="tr-link" href={`/traces?service=${encodeURIComponent(s.service)}`} data-testid={`red-traces-${tid(s.service)}`} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); onTraces(s.service); }}>{s.service}</a></th><td class="nb-num" data-label="Requests">{s.requests}</td><td class="nb-num" data-label="Rate /s">{s.ratePerSec.toFixed(s.ratePerSec < 1 ? 3 : 1)}</td>
               <td class="nb-num" data-label="Errors">{s.errorRate > 0 ? <Badge tone={s.errorRate > 0.05 ? "danger" : "warning"}>{pct(s.errorRate)}</Badge> : "0%"} <span class="nb-hint">({s.errors})</span></td>
-              <td data-label="p95"><div class="tr-dur"><Bar value={s.p95} max={max} label={`p95 ${fmtMs(s.p95)}`} /><span class="nb-num">{fmtMs(s.p95)}</span></div></td><td class="nb-num" data-label="p50">{fmtMs(s.p50)}</td><td class="nb-num" data-label="p99">{fmtMs(s.p99)}</td>
-              <td class="tr-pivots" data-label="Open"><Pivot href={`/traces?service=${encodeURIComponent(s.service)}`} label="Traces" testId={`red-traces-${tid(s.service)}`} go={() => onTraces(s.service)} /><Pivot href={metricsLink(s.service, st.range)} label="Metrics" testId={`red-metrics-${tid(s.service)}`} go={() => x.openMetrics(s.service)} /></td>
+              <td data-label="p95"><div class="tr-dur"><Bar value={s.p95} max={max} label={`p95 ${fmtMs(s.p95)}`} /><span class="nb-num tr-dur-n">{fmtMs(s.p95)}</span></div></td><td class="nb-num" data-label="p50">{fmtMs(s.p50)}</td><td class="nb-num" data-label="p99">{fmtMs(s.p99)}</td>
+              <td class="tr-act" data-label="Actions"><RowMenu label={`Actions for ${s.service}`} testId={`red-menu-${tid(s.service)}`} items={[
+                { id: "traces", label: "Show traces", icon: "list", onSelect: () => onTraces(s.service) },
+                { id: "metrics", label: "Open metrics", icon: "layers", testId: `red-metrics-${tid(s.service)}`, onSelect: () => x.openMetrics(s.service) },
+              ]} /></td>
             </tr>))}</tbody>
         </table>
       </div>
@@ -154,7 +161,7 @@ function Services({ x, st, onTraces }: { x: TraceStore; st: State; onTraces: (se
 function Dependencies({ x, st }: { x: TraceStore; st: State }) {
   useEffect(() => { void x.loadDeps(); }, [st.dsId, st.range.from, st.range.to]);
   const d = st.deps;
-  if (d.phase === "error") return <ErrorState title="Could not load dependencies" message={d.error} testId="deps-error" onRetry={() => void x.loadDeps()} />;
+  if (d.phase === "error") return <FriendlyError title="Could not load dependencies" error={d.error} testId="deps-error" onRetry={() => void x.loadDeps()} />;
   if (d.phase !== "ok") return <ChartPanel title="Dependencies" loading skeletonHeight={160} />;
   if (!d.edges.length) return <EmptyState icon="inbox" title="No calls between services found" description={`Looked at the latest ${d.sampled} spans in this range.`} />;
   return (
@@ -175,7 +182,7 @@ export function SearchPage({ x }: { x: TraceStore }) {
   const st = useStore(x);
   const [tab, setTab] = useState("traces");
   if (st.loading) return <div class="tr" role="status" aria-label="Loading"><Skeleton lines={4} /></div>;
-  if (st.setupError) return <div class="tr"><ErrorState title="Traces could not start" message={st.setupError} onRetry={() => void x.init()} /></div>;
+  if (st.setupError) return <div class="tr"><FriendlyError title="Traces could not start" error={st.setupError} onRetry={() => void x.init()} /></div>;
   if (!st.datasources.length) return <div class="tr"><PageHeader title="Traces" /><EmptyState icon="inbox" title="No data source with traces" description="Traces needs an OpenSearch or ClickHouse datasource holding OpenTelemetry spans. An administrator can add one under Settings, Data sources." actions={<Button data-testid="no-datasource-link" onClick={() => x.navigate("/settings/datasources")}>Open Data sources</Button>} /></div>;
   const showTraces = (service: string) => { x.setForm({ service }); setTab("traces"); void x.search(); };
   return (
@@ -223,7 +230,7 @@ function Logs({ x, st }: { x: TraceStore; st: State }) {
         <label class="tr-check"><input type="checkbox" data-testid="logs-span-only" checked={l.spanOnly} onChange={(e) => void x.loadLogs((e.currentTarget as HTMLInputElement).checked)} /> Only the selected span</label>
         {l.link && <a class="tr-link" data-testid="logs-explorer" href={l.link} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); x.openExternal(l.link); }}>Open in Explorer</a>}
       </div>
-      {l.phase === "error" ? <ErrorState compact title="Could not load logs" message={l.error} testId="logs-error" onRetry={() => void x.loadLogs(l.spanOnly)} />
+      {l.phase === "error" ? <FriendlyError compact title="Could not load logs" error={l.error} testId="logs-error" onRetry={() => void x.loadLogs(l.spanOnly)} />
         : l.phase === "loading" && !l.rows.length ? <Skeleton lines={3} />
         : !l.rows.length ? <p class="nb-hint" data-testid="logs-empty">No log lines carry this trace id.</p>
         : <table class="tr-table" data-testid="logs-table"><caption class="nb-sr">Log lines of the trace</caption><thead><tr><th scope="col">Time</th><th scope="col">Service</th><th scope="col">Level</th><th scope="col">Message</th></tr></thead>
@@ -245,13 +252,13 @@ export function TracePage({ x, id, ds }: { x: TraceStore; id: string; ds?: strin
   useEffect(() => { if (st.ready && (x.get().trace.id !== id || x.get().trace.phase === "error")) void x.loadTrace(id, ds || undefined); }, [st.ready, id, ds]);
   const t = st.trace;
   if (st.loading) return <div class="tr" role="status" aria-label="Loading"><Skeleton lines={4} /></div>;
-  if (st.setupError) return <div class="tr"><ErrorState title="Traces could not start" message={st.setupError} onRetry={() => void x.init()} /></div>;
+  if (st.setupError) return <div class="tr"><FriendlyError title="Traces could not start" error={st.setupError} onRetry={() => void x.init()} /></div>;
   const rows = x.rows(), sel = x.selectedNode(), info = t.info;
   return (
     <div class="tr" data-testid="trace-page">
       <p class="tr-back"><a class="tr-link" href="/traces" data-testid="back" onClick={(e) => { e.preventDefault(); x.navigate("/traces"); }}><Icon name="chevron-left" size={14} /> Traces</a></p>
       {t.phase === "loading" || t.phase === "idle" ? <ChartPanel title="Trace" loading skeletonHeight={240} testId="trace-loading" />
-        : t.phase === "error" ? <ErrorState title="This trace could not be shown" message={t.error} testId="trace-error" onRetry={() => void x.loadTrace(id, ds || undefined)} />
+        : t.phase === "error" ? <FriendlyError title="This trace could not be shown" error={t.error} testId="trace-error" onRetry={() => void x.loadTrace(id, ds || undefined)} />
         : info && (
           <>
             <header class="tr-head">

@@ -50,7 +50,8 @@ test("admin installs, approves, filters, changes policy and uninstalls from /adm
     await expect(page.getByText("No extensions match")).toBeVisible();
     await page.getByTestId("installed-status").selectOption("all");
     // policy change
-    await page.getByTestId("policy-nebula.hello").selectOption("required");
+    await page.getByTestId("row-menu-nebula.hello").click();
+    await page.getByTestId("policy-nebula.hello-required").click();
     await expect.poll(async () => (await api(page, "GET", "/v1/extensions/nebula.hello")).body?.policy).toBe("required");
     await a11yCheck(page);
     // settings: workspace tabs only (extensions are not repeated there)
@@ -66,9 +67,11 @@ test("admin installs, approves, filters, changes policy and uninstalls from /adm
     await a11yCheck(page);
     // uninstall asks first
     await page.getByTestId("nav-admin-extensions").click();
+    await page.getByTestId("row-menu-nebula.hello").click();
     await page.getByTestId("uninstall-nebula.hello").click();
     await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
     await expect(row).toBeVisible();
+    await page.getByTestId("row-menu-nebula.hello").click();
     await page.getByTestId("uninstall-nebula.hello").click();
     await page.getByRole("dialog").getByRole("button", { name: "Uninstall", exact: true }).click();
     await expect(row).toHaveCount(0);
@@ -143,7 +146,7 @@ test("a scripted model administers extensions through commands only", async ({ b
     const ctx = await describe(page);
     expect(ctx.visible.headings).toContain("Extensions");
     expect(ctx.navigation.some((n) => n.route === "/admin/extensions")).toBe(true);
-    await expect(page.locator('tr[data-ext="nebula.hello"]')).toContainText("Approved");
+    await expect(page.locator(`tr[data-ext="nebula.hello"] [role="img"][aria-label="Approved"]`)).toBeVisible(); // status is a dot with a text label
     expect((await api(page, "GET", "/v1/extensions/nebula.hello")).body).toMatchObject({ policy: "opt-in", grantedPermissions: ["kv"] });
     await context.close();
   });

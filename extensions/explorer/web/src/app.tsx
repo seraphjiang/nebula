@@ -1,3 +1,4 @@
+import { FriendlyError } from "../../../_shared/src/errdetails";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { cellText, frameLength, frameToObjects, framesToSeries, uniqueNames, type Frame } from "@nebula/sdk";
 import { Alert, Badge, Button, EmptyState, Icon, Input, PageHeader, Select, Skeleton } from "@nebula/ui";
@@ -285,7 +286,7 @@ export function Explorer({ ctx, x, navigate, go }: { ctx: ExtensionContext; x: E
   const st = useStore(x);
   const first = st.out?.frames.find((f) => shapeOf(f) !== "trace") ?? st.out?.frames[0];
   if (st.loading) return <div class="ex" role="status" aria-label="Loading"><Skeleton lines={4} /></div>;
-  if (st.setupError) return <div class="ex"><ErrorState title="Explorer could not start" message={st.setupError} onRetry={() => void x.init()} /></div>;
+  if (st.setupError) return <div class="ex"><FriendlyError title="Explorer could not start" error={st.setupError} onRetry={() => void x.init()} /></div>;
   if (!st.datasources.length) {
     return <div class="ex"><PageHeader title="Explorer" /><EmptyState icon="inbox" title="No data source to explore" description="Explorer needs an OpenSearch or ClickHouse datasource (PPL or SQL). An administrator can add one under Settings, Data sources." actions={<Button data-testid="no-datasource-link" onClick={() => (go ?? navigate)("/settings/datasources")}>Open Data sources</Button>} /></div>;
   }

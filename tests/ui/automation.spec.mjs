@@ -48,9 +48,9 @@ test.describe("page context", () => {
     expect(by("nav-me-extensions")).toMatchObject({ role: "link", name: "My extensions", command: "nav.go" });
     expect(by("theme-menu")).toMatchObject({ role: "button" });
     expect(by("nav-admin-extensions").current).toBe(true);
-    expect(ctx.visible.tables[0].columns).toEqual(["Extension", "Status", "Policy", "Actions"]);
+    expect(ctx.visible.tables[0].columns).toEqual(["Extension", "Who can use it", "Actions"]);
     expect(ctx.visible.tables[0].rows.some((r) => /Hello/.test(r[0]))).toBe(true);
-    expect(ctx.visible.controls.some((c) => c.testid === "approve-nebula.hello" || c.testid === "uninstall-nebula.hello")).toBe(true);
+    expect(ctx.visible.controls.some((c) => c.testid === "approve-nebula.hello" || c.testid === "row-menu-nebula.hello")).toBe(true);
     // every button in the chrome has an accessible name (ARIA) and a test id
     const bad = await page.evaluate(() => [...document.querySelectorAll(".nb-app > nav button, header button")].filter((b) => !(b.getAttribute("aria-label") || b.textContent.trim()) || !b.dataset.testid).map((b) => b.outerHTML.slice(0, 80)));
     expect(bad).toEqual([]);

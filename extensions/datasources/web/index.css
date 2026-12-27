@@ -38,6 +38,10 @@
 .qe-json { width: 100%; font: 13px/1.4 var(--nb-mono); background: var(--nb-bg); color: var(--nb-fg); border: 1px solid var(--nb-input); border-radius: 6px; padding: 8px; resize: vertical; }
 .qe-json[aria-invalid="true"] { border-color: var(--nb-danger); }
 .qe-errs { list-style: none; margin: 4px 0 0; padding: 0; }
+.nb-errdetails { font-size: var(--nb-text-xs, 12px); color: var(--nb-muted-fg); margin-top: 4px; }
+.nb-errdetails summary { cursor: pointer; width: fit-content; list-style: none; text-decoration: underline dotted; text-underline-offset: 3px; }
+.nb-errdetails summary::-webkit-details-marker { display: none; }
+.nb-errdetails pre { margin: 6px 0 0; padding: 8px 10px; background: var(--nb-muted, transparent); border: 1px solid var(--nb-border); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.45 var(--nb-mono, ui-monospace, monospace); color: var(--nb-fg); max-height: 9rem; overflow: auto; }
 
 
 :host{contain:none} /* the dialogs are position:fixed, which the host's layout containment would trap */

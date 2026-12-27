@@ -108,6 +108,7 @@ Playwright UI tests start their own `nebula` on an ephemeral loopback port with 
 - Connectors must go through the operator-controlled network guard (SSRF); loopback is refused by default.
 - Tests bind only `127.0.0.1` on ephemeral ports, use `httptest` fakes, never call real third-party services.
 - Do not copy or paste OpenSearch Dashboards code; learn from behaviour (`docs/REFERENCES.md`).
+- **User-facing text has no developer vocabulary** (UX critique 2, N-01): no API paths (`GET /v1/...`), raw JSON, ids or status codes in errors, panel errors or Search rows. Extensions run errors through `humanError()` in `extensions/_shared/src/plain.ts` (plain sentence plus `detail`) and show them with `FriendlyError`, `ErrText` or `ErrDetails` from `extensions/_shared/src/errdetails.tsx` (original text behind a quiet "Details" disclosure). Search rows show `Doc.summary` (titles and counts), never indexed body text. A dashboard where two or more panels fail shows compact panel errors plus one banner with "Try all again". Tables put secondary actions in the kit `RowMenu` (Traces and Services rows, Extensions admin: policy, roll back and uninstall live in the row menu, status is a dot unless the extension needs attention, Unsigned is said once above the table).
 
 ## 7. How to add things
 

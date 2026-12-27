@@ -1,3 +1,5 @@
+import { ErrText } from "../../../_shared/src/errdetails";
+import { FriendlyError } from "../../../_shared/src/errdetails";
 import { useEffect, useState } from "preact/hooks";
 import { Alert, Badge, Button, Checkbox, Dialog, EmptyState, Icon, Input, PageHeader, Radio, Select, Skeleton } from "@nebula/ui";
 import { ErrorState, StatusDot } from "@nebula/ui/data";
@@ -73,7 +75,7 @@ function Installs({ x, st }: { x: Store; st: State }) {
               )}
               <p class="sd-hint">{i.datasets.join(", ")}, {i.preset} size{i.rows ? `, ${i.rows.toLocaleString()} rows` : ""}. Installed by {i.installedBy}.</p>
               <Progress i={i} />
-              {i.error && <Alert tone="danger" title="Last job failed"><span data-testid={`error-${i.datasourceId}`}>{i.error}</span></Alert>}
+              {i.error && <Alert tone="danger" title="Last job failed"><span data-testid={`error-${i.datasourceId}`}><ErrText error={i.error} /></span></Alert>}
               <ul class="sd-targets" aria-label={`Created in ${i.datasourceName}`}>{i.targets.map((t) => <li key={t.name}><code>{t.name}</code> <span class="nb-hint">{t.kind}</span></li>)}</ul>
               <div class="sd-row">
                 <Button variant="secondary" size="sm" data-testid={`refresh-${i.datasourceId}`} disabled={busy} onClick={() => { x.select(i.datasourceId); x.setDatasets(i.datasets); x.setPreset(i.preset); x.setMode(i.mode); x.setSeed(i.mode === "random" ? String(i.seed) : ""); void x.install().catch(() => undefined); }}>Refresh</Button>
@@ -101,7 +103,7 @@ export function SampleData({ x }: { x: Store }) {
   const st = useStore(x);
   if (st.loading) return <div class="sd-page" data-testid="sample-data" data-loading="true">{HEAD}<Skeleton lines={5} /></div>;
   if (!st.isAdmin) return <div class="sd-page" data-testid="sample-data">{HEAD}<Alert tone="warning" title="Administrators only">Installing sample data writes into a data source, so only an administrator can use this page.</Alert></div>;
-  if (st.setupError) return <div class="sd-page" data-testid="sample-data">{HEAD}<ErrorState title="Could not load sample data" message={st.setupError} onRetry={() => void x.init()} /></div>;
+  if (st.setupError) return <div class="sd-page" data-testid="sample-data">{HEAD}<FriendlyError title="Could not load sample data" error={st.setupError} onRetry={() => void x.init()} /></div>;
   const d = x.ds(), sink = x.sink(), cat = st.catalog!, ex = x.existing();
   const can = sink?.datasets ?? [];
   const writeChoices = st.datasources.filter((o) => o.type === d?.type && o.id !== d?.id);
@@ -162,7 +164,7 @@ export function SampleData({ x }: { x: Store }) {
           </Step>
           <Step n={4} title={ex ? "Refresh" : "Install"} hint={ex ? "Writes a new time window into the same sample objects." : "Runs in the background; you can leave this page."} state={installed && !running && cur === 4 ? "done" : stateOf(4)}>
             <div aria-live="polite" class="sd-live">
-              {st.error && <Alert tone="danger" title="Problem"><span data-testid="error">{st.error}</span>{st.hint && <p class="nb-hint">{st.hint}</p>}</Alert>}
+              {st.error && <Alert tone="danger" title="Problem"><span data-testid="error"><ErrText error={st.error} /></span>{st.hint && <p class="nb-hint">{st.hint}</p>}</Alert>}
               {st.notice && <Alert tone="success"><span data-testid="notice">{st.notice}</span></Alert>}
             </div>
             <Installs x={x} st={st} />

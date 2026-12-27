@@ -139,7 +139,7 @@ for (const basePath of ["", "/nebula-test"]) {
       assert.equal(await ap.getByText("new", { exact: true }).count(), 1, "kv is marked as newly granted");
       await ap.getByLabel("Who can use it").selectOption("opt-in");
       await ap.getByRole("button", { name: "Approve and grant" }).click();
-      await inst.getByText("Approved", { exact: true }).waitFor();
+      await inst.getByRole("img", { name: "Approved" }).waitFor(); // the status is a dot with a text label, not a pill
 
       // 3. settings change is written to, and shown in, the audit log
       await view.getByRole("tab", { name: "Trust" }).click();

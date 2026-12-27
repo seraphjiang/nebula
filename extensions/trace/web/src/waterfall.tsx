@@ -4,7 +4,9 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { bounds, fmtMs, type Row } from "./model";
 import type { TraceStore } from "./store";
 
-const ROW_H = 26, LABEL_W = 330, BAR_X = LABEL_W + 10, BAR_W = 560, W = BAR_X + BAR_W + 90, HEAD = 26, INDENT = 14;
+const ROW_H = 26, HEAD = 26, INDENT = 14;
+// Wide: the SVG scales to its container. Narrow (under 640 px): drawn at 1:1 so text stays readable, the figure scrolls sideways and the label column stays put (sticky).
+const GEO = { wide: { label: 330, bar: 560 }, narrow: { label: 150, bar: 420 } };
 
 export function Waterfall({ x, rows }: { x: TraceStore; rows: Row[] }) {
   const t = x.get().trace;
@@ -12,6 +14,21 @@ export function Waterfall({ x, rows }: { x: TraceStore; rows: Row[] }) {
   const dur = Math.max(b.durationMs, 0.001);
   const [focus, setFocus] = useState(t.selected);
   const ref = useRef<SVGSVGElement>(null);
+  const fig = useRef<HTMLElement>(null);
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const el = fig.current;
+    if (!el) return;
+    const upd = () => setNarrow(el.clientWidth > 0 && el.clientWidth < 640);
+    upd();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(upd);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const LABEL_W = narrow ? GEO.narrow.label : GEO.wide.label, BAR_X = LABEL_W + 10, BAR_W = narrow ? GEO.narrow.bar : GEO.wide.bar, W = BAR_X + BAR_W + 90;
+  // The label column follows the horizontal scroll through one CSS variable (no re-render per scroll event).
+  const onScroll = (e: Event) => { const el = e.currentTarget as HTMLElement; el.style.setProperty("--wf-sx", String(narrow ? el.scrollLeft : 0)); };
   const idx = Math.max(0, rows.findIndex((r) => r.node.span.spanId === focus));
   const cur = rows[idx];
   useEffect(() => { if (t.selected && rows.some((r) => r.node.span.spanId === t.selected)) setFocus(t.selected); }, [t.selected, t.id]);
@@ -42,12 +59,13 @@ export function Waterfall({ x, rows }: { x: TraceStore; rows: Row[] }) {
   const H = HEAD + rows.length * ROW_H + 4;
   const xOf = (ms: number) => BAR_X + ((ms - b.startMs) / dur) * BAR_W;
   return (
-    <figure class="tr-wf" data-testid="waterfall">
-      <svg ref={ref} viewBox={`0 0 ${W} ${H}`} width="100%" role="tree" aria-label={`Span waterfall, ${t.spans.length} spans, ${fmtMs(b.durationMs)}`} onKeyDown={onKey}>
+    <figure ref={fig as never} class={"tr-wf" + (narrow ? " wf-narrow" : "")} data-testid="waterfall" onScroll={onScroll}>
+      <svg ref={ref} viewBox={`0 0 ${W} ${H}`} width={narrow ? W : "100%"} role="tree" aria-label={`Span waterfall, ${t.spans.length} spans, ${fmtMs(b.durationMs)}`} onKeyDown={onKey}>
         <defs><clipPath id="wf-clip"><rect x={0} y={0} width={LABEL_W} height={H} /></clipPath></defs>
         <g aria-hidden="true">
           {ticks.map((k) => <g key={k}><line class="wf-grid" x1={BAR_X + k * BAR_W} x2={BAR_X + k * BAR_W} y1={HEAD - 4} y2={H} /><text class="wf-tick" x={BAR_X + k * BAR_W} y={14} text-anchor={k === 1 ? "end" : k === 0 ? "start" : "middle"}>{fmtMs(k * dur)}</text></g>)}
         </g>
+        {narrow && <rect class="wf-lbg wf-sticky" x={0} y={0} width={LABEL_W + 6} height={HEAD} aria-hidden="true" />}
         {rows.map((r, i) => {
           const s = r.node.span, y = HEAD + i * ROW_H, crit = showCrit && t.critical.has(s.spanId), sel = t.selected === s.spanId;
           const bx = xOf(s.startMs), bw = Math.max(2, (s.durationMs / dur) * BAR_W);
@@ -60,7 +78,8 @@ export function Waterfall({ x, rows }: { x: TraceStore; rows: Row[] }) {
               tabIndex={i === idx ? 0 : -1} data-span={s.spanId} data-testid={`span-${s.spanId}`} data-depth={r.node.depth} data-error={s.isError ? "true" : undefined} data-critical={crit ? "true" : undefined}
               class={`wf-row${sel ? " wf-sel" : ""}`} onFocus={() => setFocus(s.spanId)} onClick={() => { setFocus(s.spanId); x.selectSpan(s.spanId); }}>
               <rect class="wf-hit" x={0} y={y} width={W} height={ROW_H} />
-              <g clip-path="url(#wf-clip)">
+              <g clip-path="url(#wf-clip)" class={narrow ? "wf-sticky" : undefined}>
+                {narrow && <rect class="wf-lbg" x={0} y={y} width={LABEL_W + 6} height={ROW_H} />}
                 <g transform={`translate(${6 + r.node.depth * INDENT} 0)`}>
                   {r.hasChildren
                     ? <g class="wf-twisty" data-testid={`toggle-${s.spanId}`} onClick={(e) => { e.stopPropagation(); x.toggle(s.spanId); }}><rect x={0} y={y + 5} width={16} height={16} fill="transparent" /><path d={r.expanded ? `M3 ${y + 10} L13 ${y + 10} L8 ${y + 17} Z` : `M5 ${y + 6} L12 ${y + 13} L5 ${y + 20} Z`} /></g>

@@ -243,5 +243,31 @@ test("search extension: activates without ctx.agent and reports unreadable sourc
   ctx.storage.listFrom = async () => { throw new Error("needs the kv:read permission"); };
   const c = await C2.loadCorpus(ctx);
   assert.equal(c.docs.filter((d) => d.kind === "datasource").length, 1, "datasources are still searchable");
-  assert.ok(c.problems.some((p) => /dashboards: needs the kv:read/.test(p)));
+  assert.ok(c.problems.some((p) => /dashboards/i.test(p.what) && /needs the kv:read/.test(p.detail || p.why)));
+});
+
+// ---- punch list 2: plain language instead of developer text
+const PLN = await load("extensions/_shared/src/plain.ts");
+test("humanError: API paths, ids and JSON go to detail, the summary is a sentence with a next action", () => {
+  const e = new Error("no such datasource: x");
+  e.hint = "List datasources with GET /v1/datasources";
+  const h = PLN.humanError(e);
+  assert.match(h.summary, /data source no longer exists/);
+  assert.doesNotMatch(h.summary, /\/v1|GET/);
+  assert.match(h.detail, /GET \/v1\/datasources/, "the original stays available behind Details");
+  assert.match(PLN.humanError("Failed to fetch").summary, /Could not reach Nebula/);
+  const dev = PLN.humanError('upstream returned {"code":500,"msg":"x"}');
+  assert.doesNotMatch(dev.summary, /[{}]/);
+  assert.match(dev.detail, /"code":500/);
+  assert.deepEqual(PLN.humanError("The query has no rows."), { summary: "The query has no rows.", detail: "" }, "an already human message is kept as is");
+  assert.equal(PLN.humanError("").detail, "");
+});
+
+test("search docs: result summaries come from titles and counts, never indexed JSON", () => {
+  const d = { id: "d1", name: "Ops", panels: ["Latency", "Errors", "Traffic", "Saturation"].map((t, i) => ({ id: "p" + i, title: t, viz: "timeseries", datasourceId: "x", query: { mode: "echo" }, x: 0, y: i, w: 6, h: 3 })), timeRange: { from: "now-1h", to: "now" } };
+  const doc = D.dashboardDoc(d);
+  assert.equal(doc.summary, "4 panels: Latency, Errors, Traffic, +1 more");
+  assert.doesNotMatch(doc.summary, /[{}]/);
+  assert.equal(D.dashboardDoc({ ...d, panels: [] }).summary, "No panels yet");
+  assert.match(D.queryDoc({ id: "q", name: "Q", datasourceId: "x", query: {} }, { id: "x", name: "Logs", type: "t" }).summary, /Saved query on Logs/);
 });

@@ -8,6 +8,8 @@ import { DEFAULT_RANGE, rangeError, rangeLabel, type Range } from "../../../_sha
 import { ResultView } from "../../../_shared/src/results";
 import { errText, useDatasources, useType } from "../../../_shared/src/hooks";
 import { ago } from "../../../_shared/src/ago";
+import { humanError, plain } from "../../../_shared/src/plain";
+import { ErrDetails, FriendlyError } from "../../../_shared/src/errdetails";
 import { startingQuery } from "../../../_shared/src/schema";
 import { COLS, DASH_PREFIX, addPanel, exportDashboard, importDashboard, layoutHeight, newId, type Dashboard, type Panel, type Viz } from "../../../_shared/src/models";
 
@@ -80,8 +82,8 @@ function DashboardList({ ctx }: { ctx: ExtensionContext }) {
   return (
     <div class="db" data-testid="dashboards">
       <PageHeader title="Dashboards" description="Grids of query panels that share one time range. Build one from any data source." actions={items?.length ? <>{importBtn}{newBtn}</> : undefined} />
-      {err && <Alert tone="danger">{err}</Alert>}
-      {loadErr ? <ErrorState title="Could not load dashboards" message={loadErr} onRetry={() => void load()} />
+      {err && <Alert tone="danger">{humanError(err).summary}</Alert>}
+      {loadErr ? <FriendlyError title="Could not load dashboards" error={loadErr} onRetry={() => void load()} />
         : items === null ? <div class="db-cards" role="status" aria-label="Loading dashboards">{[0, 1, 2].map((i) => <div key={i} class="db-card db-card-skel"><Skeleton height="52px" /><Skeleton lines={2} /></div>)}</div>
         : items.length === 0 ? (
           <EmptyState icon="grid" title="Build your first dashboard"
@@ -146,6 +148,9 @@ function DashboardView({ ctx, id }: { ctx: ExtensionContext; id: string }) {
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
   const [reload, setReload] = useState(0);
+  // Panels that could not load, by id: one banner with a retry-all instead of a wall of cards.
+  const [fails, setFails] = useState<Record<string, string>>({});
+  const report = useCallback((pid: string, summary: string) => setFails((f) => (summary ? (f[pid] === summary ? f : { ...f, [pid]: summary }) : pid in f ? Object.fromEntries(Object.entries(f).filter(([k]) => k !== pid)) : f)), []);
   const ds = useDatasources(ctx);
 
   useEffect(() => {
@@ -172,8 +177,8 @@ function DashboardView({ ctx, id }: { ctx: ExtensionContext; id: string }) {
     try { await ctx.storage.set("user", DASH_PREFIX + d.id, d); setDash(d); setDirty(false); setMsg("Saved."); setErr(""); } catch (e) { setErr(errText(e)); }
   };
 
-  if (err && !dash) return <div class="db"><ErrorState title="Could not open this dashboard" message={err} onRetry={() => { setErr(""); setReload((n) => n + 1); }} actions={<Button variant="ghost" size="sm" onClick={() => ctx.ui.navigate("/dashboards")}>All dashboards</Button>} /></div>;
-  if (missing) return <div class="db"><EmptyState icon="alert-circle" title="This dashboard does not exist" description={`There is no dashboard with id ${id}. It may have been deleted.`} actions={<Button onClick={() => ctx.ui.navigate("/dashboards")}>Back to dashboards</Button>} /></div>;
+  if (err && !dash) return <div class="db"><FriendlyError title="Could not open this dashboard" error={err} onRetry={() => { setErr(""); setReload((n) => n + 1); }} actions={<Button variant="ghost" size="sm" onClick={() => ctx.ui.navigate("/dashboards")}>All dashboards</Button>} /></div>;
+  if (missing) return <div class="db"><EmptyState icon="alert-circle" title="This dashboard does not exist" description="It may have been deleted, or the link is out of date." actions={<Button onClick={() => ctx.ui.navigate("/dashboards")}>Back to dashboards</Button>} /></div>;
   if (!dash) return <div class="db" role="status" aria-label="Loading dashboard"><Skeleton height="28px" width="40%" /><Skeleton lines={3} /></div>;
   const addNew = () => {
     const first = ds.list[0];
@@ -181,6 +186,8 @@ function DashboardView({ ctx, id }: { ctx: ExtensionContext; id: string }) {
     setEditPanel({ id: newId("p"), title: "New panel", datasourceId: first?.id ?? "", query: {}, viz: "timeseries", x: 0, y: 0, w: 6, h: 4 });
   };
   const n = dash.panels.length;
+  const failed = dash.panels.filter((q) => fails[q.id]);
+  const sameWhy = failed.length > 1 && failed.every((q) => fails[q.id] === fails[failed[0]!.id]) ? fails[failed[0]!.id] : "";
   return (
     <div class="db" data-testid="dashboard">
       <PageHeader title={dash.name} breadcrumbs={[{ label: "Dashboards", onClick: () => ctx.ui.navigate("/dashboards") }, { label: dash.name }]}
@@ -198,14 +205,21 @@ function DashboardView({ ctx, id }: { ctx: ExtensionContext; id: string }) {
         {editing && <ToolbarGroup label="Name" grow><Input aria-label="Dashboard name" value={dash.name} onInput={(e) => change((d) => ({ ...d, name: (e.currentTarget as HTMLInputElement).value }))} /></ToolbarGroup>}
         {editing && <Button size="sm" data-testid="db-add-panel" onClick={addNew}><Icon name="plus" size={14} />Add panel</Button>}
       </DataToolbar>
-      <div aria-live="polite" class="db-live">{err && <Alert tone="danger">{err}</Alert>}{msg && !err && <span class="nb-hint db-saved"><Icon name="check" size={14} />{msg}</span>}</div>
+      <div aria-live="polite" class="db-live">{err && <Alert tone="danger">{humanError(err).summary}</Alert>}{msg && !err && <span class="nb-hint db-saved"><Icon name="check" size={14} />{msg}</span>}</div>
+      {failed.length > 1 && (
+        <div class="db-banner" role="alert" data-testid="db-banner">
+          <Icon name="alert-circle" size={16} />
+          <span class="db-banner-text"><strong>{failed.length === n ? `None of the ${n} panels can load` : `${failed.length} of ${n} panels cannot load`}</strong>{sameWhy ? <span>{sameWhy}</span> : null}</span>
+          <Button size="sm" variant="outline" data-testid="db-retry-all" onClick={() => setTick((t) => t + 1)}><Icon name="refresh" size={14} />Try all again</Button>
+        </div>
+      )}
       {editing && n > 0 && <p class="nb-hint">Drag the grip to move a panel and the corner to resize it. With the keyboard: focus a panel, arrow keys move it, Shift plus arrows resize it.</p>}
       {n === 0 && (
         <EmptyState icon="grid" title="No panels yet" description={editing ? "Add a panel to run a query and see it here." : "Add a panel to run a query on a data source and see the result here."}
           actions={ds.loading || editing ? undefined : ds.list.length ? <Button onClick={addNew}><Icon name="plus" size={14} />Add panel</Button> : <Button variant="outline" onClick={() => ctx.ui.navigate("/settings/datasources")}>Add a data source first</Button>} />
       )}
       <Grid panels={dash.panels} editing={editing} onChange={(next) => change((d) => ({ ...d, panels: next }))}
-        render={(q, hh) => <PanelBody ctx={ctx} panel={q} range={q.timeRange ?? dash.timeRange} tick={tick} height={hh} />}
+        render={(q, hh) => <PanelBody ctx={ctx} panel={q} range={q.timeRange ?? dash.timeRange} tick={tick} height={hh} report={report} onFix={() => { setEditing(true); setEditPanel(q); }} />}
         actions={(q) => editing ? (
           <>
             <button type="button" class="gp-btn" aria-label={`Edit ${q.title}`} onClick={() => setEditPanel(q)}>Edit</button>
@@ -231,21 +245,33 @@ function download(d: Dashboard) {
 }
 
 // ---------------------------------------------------------------- panel content and editor
-function PanelBody({ ctx, panel, range, tick, height }: { ctx: ExtensionContext; panel: Panel; range: Range; tick: number; height: number }) {
+function PanelBody({ ctx, panel, range, tick, height, report, onFix }: { ctx: ExtensionContext; panel: Panel; range: Range; tick: number; height: number; report: (id: string, summary: string) => void; onFix: () => void }) {
   const [res, setRes] = useState<QueryResult | null>(null);
-  const [err, setErr] = useState("");
+  const [err, setErr] = useState<unknown>("");
   const [busy, setBusy] = useState(false);
   const [again, setAgain] = useState(0);
   const qkey = JSON.stringify([panel.datasourceId, panel.query, range, panel.maxRows]);
   useEffect(() => {
-    if (!panel.datasourceId) { setErr("No data source is selected for this panel."); return; }
+    if (!panel.datasourceId) { setErr(new Error("No data source is selected for this panel.")); return; }
     const ac = new AbortController();
     setBusy(true); setErr("");
     ctx.data.query(panel.datasourceId, { query: panel.query, timeRange: range, maxRows: panel.maxRows ?? 1000, signal: ac.signal })
-      .then((r) => { if (!ac.signal.aborted) { setRes(r); setBusy(false); } }, (e) => { if (!ac.signal.aborted) { setErr(errText(e)); setRes(null); setBusy(false); } });
+      .then((r) => { if (!ac.signal.aborted) { setRes(r); setBusy(false); } }, (e) => { if (!ac.signal.aborted) { setErr(e); setRes(null); setBusy(false); } });
     return () => ac.abort();
   }, [ctx, qkey, tick, again]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (err) return <div class="gp-err" role="alert"><span class="gp-err-ico"><Icon name="alert-circle" size={16} /></span><div class="gp-err-text"><strong>This panel could not load</strong><span>{err}</span></div>{panel.datasourceId && <Button size="sm" variant="outline" loading={busy} data-testid="retry" onClick={() => setAgain((n) => n + 1)}><Icon name="refresh" size={14} />Try again</Button>}</div>;
+  const why = err ? humanError(err) : null;
+  useEffect(() => { report(panel.id, why?.summary ?? ""); return () => report(panel.id, ""); }, [report, panel.id, why?.summary]);
+  if (why) {
+    const fixable = !panel.datasourceId || /no longer exists/.test(why.summary);
+    return (
+      <div class="gp-err" role="alert">
+        <span class="gp-err-ico"><Icon name="alert-circle" size={14} /></span>
+        <div class="gp-err-text"><span class="gp-err-sum" title={plain(why.summary)}>{why.summary}</span><ErrDetails detail={why.detail} /></div>
+        {fixable ? <Button size="sm" variant="outline" data-testid="gp-fix" onClick={onFix}>Choose source</Button>
+          : <Button size="sm" variant="ghost" loading={busy} data-testid="retry" aria-label={`Try ${panel.title} again`} onClick={() => setAgain((n) => n + 1)}><Icon name="refresh" size={14} />Retry</Button>}
+      </div>
+    );
+  }
   if (!res) return <div class="gp-state" role="status" aria-label="Loading panel">{busy ? <Skeleton lines={3} /> : null}</div>;
   return <div class="gp-scroll" style={{ height: height + "px" }} data-state="ready"><ResultView result={res} viz={panel.viz} label={panel.title} height={Math.max(100, height - 30)} /></div>;
 }

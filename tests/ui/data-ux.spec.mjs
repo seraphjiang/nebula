@@ -180,6 +180,7 @@ test.describe("linked navigation", () => {
   test("traces: the Services tab pivots to metrics", async ({ browser }) => {
     const { page, context } = await open(browser, "/traces");
     await page.getByRole("tab", { name: "Services" }).click();
+    await page.getByTestId("red-menu-payment").click();
     await page.getByTestId("red-metrics-payment").click();
     await expect(page).toHaveURL(/\/metrics\?q=.*payment/);
     await context.close();

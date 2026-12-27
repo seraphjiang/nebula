@@ -17,7 +17,10 @@ test("installed tab lists extensions with status and signed badges and an approv
   assert.match(m.q('[data-testid="unsigned-note"]').textContent!, /unsigned/i, "Installed: unsigned is said once, above the table (the Store keeps the marker per entry: it is an install decision)");
   assert.doesNotMatch(row.textContent!, /Unsigned/, "not repeated on every row");
   assert.ok(byText(m, "button", "Review and approve"));
-  assert.ok(m.qa("select").some((s) => s.getAttribute("aria-label") === "Policy for Hello"), "policy select is labelled");
+  assert.equal(m.qa("select").some((s) => s.getAttribute("aria-label") === "Policy for Hello"), false, "no policy select on the row any more");
+  assert.match(m.q('[data-testid="policy-nebula.hello"]').textContent!, /Blocked/, "policy is quiet text");
+  assert.ok(m.q('[data-testid="row-menu-nebula.hello"]'), "policy and uninstall live in a row menu");
+  assert.equal(m.qa("button").some((b) => b.textContent === "Uninstall"), false, "no red Uninstall button on the row");
   m.unmount();
 });
 
@@ -45,7 +48,8 @@ test("pending update shows a permission diff and approves exactly the new permis
     "POST /v1/extensions/nebula.hello/update/approve": versions, "POST /v1/extensions/nebula.hello/rollback": versions });
   const m = await mountShadow(<AdminExtensions api={api} />);
   assert.match(m.text(), /Update 0\.2\.0/);
-  assert.ok(byText(m, "button", "Roll back"), "rollback offered when available");
+  await click(m.q('[data-testid="row-menu-nebula.hello"]'));
+  assert.ok(m.qa('[role="menuitem"]').some((b) => b.textContent === "Roll back"), "rollback offered when available");
   await click(byText(m, "button", "Review update")!);
   const dlg = m.q('[role="dialog"]');
   assert.match(dlg.textContent!, /http:api\.example\.test/);
@@ -61,7 +65,7 @@ test("uninstall asks first, rollback is a separate confirmed action", async () =
     "GET /v1/extensions/nebula.hello/versions": noVersions, "DELETE /v1/extensions/nebula.hello": undefined,
     "POST /v1/extensions/plan": plan({ action: "uninstall", id: "nebula.hello" }) });
   const m = await mountShadow(<AdminExtensions api={api} />);
-  await click(byText(m, "button", "Uninstall")!);
+  await click(m.q('[data-testid="row-menu-nebula.hello"]')); await click(m.q('[data-testid="uninstall-nebula.hello"]'));
   assert.equal(api.calls.some((c) => c.method === "DELETE"), false, "nothing deleted before confirming");
   assert.match(m.q('[role="dialog"]').textContent!, /Uninstall Hello\?/);
   await click(m.qa('[role="dialog"] button').find((b) => b.textContent === "Uninstall")!);
@@ -180,7 +184,7 @@ test("uninstall names the extensions that need it and cascades only with the pla
     "GET /v1/extensions/nebula.hello/versions": noVersions, "DELETE /v1/extensions/nebula.hello": undefined,
     "POST /v1/extensions/plan": plan({ action: "uninstall", id: "nebula.hello", dependents: ["a.top"], confirm: "nebula.hello+a.top", requiresConfirmation: true }) });
   const m = await mountShadow(<AdminExtensions api={api} />);
-  await click(byText(m, "button", "Uninstall")!); await settle();
+  await click(m.q('[data-testid="row-menu-nebula.hello"]')); await click(m.q('[data-testid="uninstall-nebula.hello"]')); await settle();
   assert.match(m.q('[data-testid="remove-dependents"]').textContent!, /a\.top/);
   await click(m.qa('[role="dialog"] button').find((b) => b.textContent === "Uninstall")!); await settle();
   const del = api.calls.find((c) => c.method === "DELETE")!;
