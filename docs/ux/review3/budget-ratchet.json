@@ -1,5 +1,5 @@
 {
- "note": "No-regression ratchet: today's step counts (max) and content ratio minus 3 points (min). Lower the numbers when a fix lands. Pass 2 (2026-12-27) added the feedback flows, start-migration, the Store tab and the three new screens. Run: node scripts/ux-metrics.mjs --budget=ratchet",
+ "note": "No-regression ratchet: today's step counts (max) and content ratio minus 3 points (min). Lower the numbers when a fix lands. Pass 2 (2026-12-27) added the feedback flows, start-migration, the Store tab and the three new screens. Run: node scripts/ux-metrics.mjs --budget=ratchet Pass 2 lane F (X25.21 to X25.24): start-migration 7 to 5 (390: 8 to 6, 4 and 5 with one data source per type), migrate@1440 content 14% to 21%; configure:extension-policy@390 4 to 5 on purpose: the approved extensions of one publisher are a collapsed group on a phone, one step to open it (12 rows to 1).",
  "tasks": {
   "reach:Explorer@1440": {
    "steps": {
@@ -273,7 +273,7 @@
   },
   "start-migration@1440": {
    "steps": {
-    "max": 7
+    "max": 5
    }
   },
   "install-and-enable-extension@390": {
@@ -283,7 +283,12 @@
   },
   "configure:extension-policy@390": {
    "steps": {
-    "max": 4
+    "max": 5
+   }
+  },
+  "start-migration@390": {
+   "steps": {
+    "max": 6
    }
   }
  },
@@ -382,7 +387,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.14
+    "min": 0.18
    }
   },
   "settings@1440": {

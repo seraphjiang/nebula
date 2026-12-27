@@ -22,18 +22,18 @@ Theme: light. Content = share of viewport carrying content; Chrome = sidebar, to
 | datasources@1440 | 1440x900 | 15% | 22% | 63% | 1079 | 24 | 12px | 59.5 | balanced |
 | datasources-add@1440 | 1440x900 | 34% | 22% | 44% | 1684 | 44 | 12px | 59.5 | balanced |
 | sample-data@1440 | 1440x900 | 28% | 22% | 50% | 1556 | 30 | 12px | 0 | balanced |
-| migrate@1440 | 1440x900 | 14% | 22% | 64% | 1080 | 22 | 12px | 0 | balanced |
+| migrate@1440 | 1440x900 | 21% | 22% | 57% | 998 | 29 | 12px | 0 | balanced |
 | settings@1440 | 1440x900 | 22% | 22% | 56% | 1127 | 29 | 12px | 0 | balanced |
 | settings-tokens@1440 | 1440x900 | 10% | 22% | 68% | 632 | 25 | 12px | 0 | balanced |
 | admin-installed@1440 | 1440x900 | 15% | 22% | 63% | 883 | 36 | 12px | 60.5 | balanced |
 | admin-store@1440 | 1440x900 | 19% | 22% | 59% | 1277 | 18 | 12px | 78.5 | balanced |
 | admin-audit@1440 | 1440x900 | 30% | 22% | 48% | 3029 | 41 | 12px | 43 | dense |
 | me-extensions@1440 | 1440x900 | 29% | 22% | 49% | 2597 | 29 | 12px | 0 | balanced |
-| devtools@1440 | 1440x900 | 33% | 22% | 45% | 5012 | 38 | 12px | 54.5 | dense |
+| devtools@1440 | 1440x900 | 33% | 22% | 45% | 5017 | 38 | 12px | 54.5 | dense |
 | hello@1440 | 1440x900 | 3% | 22% | 75% | 303 | 19 | 12px | 0 | balanced |
-| feedback-dialog@1440 | 1440x900 | 29% | 22% | 49% | 1205 | 47 | 12px | 0 | balanced |
+| feedback-dialog@1440 | 1440x900 | 29% | 22% | 49% | 1228 | 47 | 12px | 0 | balanced |
 | feedback-inbox@1440 | 1440x900 | 8% | 22% | 70% | 475 | 29 | 12px | 0 | balanced |
-| migrate-wizard@1440 | 1440x900 | 12% | 22% | 66% | 582 | 31 | 12px | 0 | balanced |
+| migrate-wizard@1440 | 1440x900 | 12% | 22% | 66% | 576 | 31 | 12px | 0 | balanced |
 | palette@1440 | 1440x900 | 46% | 22% | 32% | 823 | 53 | 12px | 0 | balanced |
 | agent-panel@1440 | 1440x900 | 15% | 20% | 65% | 1153 | 50 | 12px | 0 | balanced |
 | signin@1440 | 1440x900 | 3% | 0% | 97% | 176 | 2 | 12px | 0 | sparse |
@@ -43,29 +43,29 @@ Theme: light. Content = share of viewport carrying content; Chrome = sidebar, to
 | explorer@390 | 390x844 | 63% | 6% | 31% | 422 | 28 | 12px | 50 | dense |
 | explorer-row-open@390 | 390x844 | 58% | 6% | 36% | 418 | 30 | 12px | 244.3 | balanced |
 | metrics@390 | 390x844 | 60% | 6% | 34% | 337 | 24 | 12px | 0 | balanced |
-| traces@390 | 390x844 | 36% | 6% | 57% | 337 | 16 | 12px | 211 | balanced |
-| traces-results@390 | 390x844 | 36% | 6% | 57% | 337 | 16 | 12px | 211 | balanced |
+| traces@390 | 390x844 | 35% | 6% | 59% | 337 | 15 | 12px | 223 | balanced |
+| traces-results@390 | 390x844 | 35% | 6% | 59% | 337 | 15 | 12px | 223 | balanced |
 | trace-detail@390 | 390x844 | 54% | 6% | 40% | 479 | 15 | 12px | 0 | balanced |
-| dashboards@390 | 390x844 | 49% | 6% | 45% | 230 | 11 | 12px | 0 | balanced |
+| dashboards@390 | 390x844 | 48% | 6% | 45% | 230 | 11 | 12px | 0 | balanced |
 | dashboard-view@390 | 390x844 | 32% | 6% | 61% | 460 | 18 | 12px | 0 | balanced |
 | dashboard-editor@390 | 390x844 | 44% | 6% | 50% | 701 | 27 | 12px | 0 | balanced |
 | dashboard-panel-editor@390 | 390x844 | 62% | 6% | 32% | 834 | 34 | 12px | 0 | balanced |
 | search@390 | 390x844 | 57% | 6% | 37% | 540 | 14 | 12px | 0 | balanced |
-| datasources@390 | 390x844 | 32% | 6% | 62% | 476 | 9 | 12px | 159.3 | balanced |
+| datasources@390 | 390x844 | 33% | 6% | 61% | 476 | 9 | 12px | 159.3 | balanced |
 | datasources-add@390 | 390x844 | 67% | 6% | 27% | 1059 | 28 | 12px | 159.3 | dense |
 | sample-data@390 | 390x844 | 52% | 6% | 42% | 888 | 11 | 12px | 0 | balanced |
-| migrate@390 | 390x844 | 36% | 6% | 58% | 609 | 7 | 12px | 0 | balanced |
+| migrate@390 | 390x844 | 48% | 6% | 46% | 661 | 13 | 12px | 0 | balanced |
 | settings@390 | 390x844 | 39% | 6% | 55% | 640 | 10 | 12px | 0 | balanced |
 | settings-tokens@390 | 390x844 | 27% | 6% | 67% | 460 | 10 | 13px | 0 | balanced |
-| admin-installed@390 | 390x844 | 35% | 6% | 59% | 472 | 14 | 12px | 133 | balanced |
+| admin-installed@390 | 390x844 | 38% | 6% | 56% | 454 | 15 | 12px | 145 | balanced |
 | admin-store@390 | 390x844 | 43% | 6% | 50% | 869 | 13 | 12px | 169 | balanced |
 | admin-audit@390 | 390x844 | 45% | 6% | 49% | 494 | 13 | 12px | 60 | balanced |
-| me-extensions@390 | 390x844 | 52% | 6% | 42% | 1094 | 8 | 12px | 0 | balanced |
+| me-extensions@390 | 390x844 | 52% | 6% | 42% | 1085 | 9 | 12px | 0 | balanced |
 | devtools@390 | 390x844 | 46% | 6% | 48% | 704 | 12 | 12px | 74 | balanced |
 | hello@390 | 390x844 | 11% | 6% | 82% | 131 | 4 | 13px | 0 | sparse |
-| feedback-dialog@390 | 390x844 | 68% | 6% | 25% | 993 | 27 | 12px | 0 | dense |
+| feedback-dialog@390 | 390x844 | 69% | 6% | 25% | 1016 | 27 | 12px | 0 | dense |
 | feedback-inbox@390 | 390x844 | 26% | 6% | 67% | 303 | 14 | 12px | 0 | balanced |
-| migrate-wizard@390 | 390x844 | 34% | 6% | 60% | 383 | 15 | 12px | 0 | balanced |
+| migrate-wizard@390 | 390x844 | 34% | 6% | 60% | 377 | 15 | 12px | 0 | balanced |
 | palette@390 | 390x844 | 85% | 6% | 9% | 611 | 33 | 12px | 0 | dense |
 | agent-panel@390 | 390x844 | 60% | 6% | 34% | 941 | 30 | 12px | 0 | balanced |
 | signin@390 | 390x844 | 12% | 0% | 88% | 176 | 2 | 12px | 0 | sparse |
@@ -75,66 +75,66 @@ Theme: light. Content = share of viewport carrying content; Chrome = sidebar, to
 
 | Task | Steps | Clicks | Typed | Keys | Decisions | Time to result | Path |
 |---|---|---|---|---|---|---|---|
-| reach:Explorer@1440 | 1 | 1 | 0 | 0 | 0 | 72 ms | Nav: Explorer |
-| reach:Metrics@1440 | 1 | 1 | 0 | 0 | 0 | 75 ms | Nav: Metrics |
-| reach:Traces@1440 | 1 | 1 | 0 | 0 | 0 | 75 ms | Nav: Traces |
-| reach:Dashboards@1440 | 1 | 1 | 0 | 0 | 0 | 43 ms | Nav: Dashboards |
-| reach:Search@1440 | 1 | 1 | 0 | 0 | 0 | 46 ms | Nav: Search |
-| reach:Sample data@1440 | 1 | 1 | 0 | 0 | 0 | 47 ms | Nav: Sample data |
-| reach:Migration@1440 | 1 | 1 | 0 | 0 | 0 | 54 ms | Nav: Migration |
-| reach:Data sources@1440 | 1 | 1 | 0 | 0 | 0 | 45 ms | Nav: Data sources |
-| reach:Extensions@1440 | 1 | 1 | 0 | 0 | 0 | 67 ms | Nav: Extensions |
-| reach:Feedback@1440 | 1 | 1 | 0 | 0 | 0 | 55 ms | Nav: Feedback |
-| reach:Settings@1440 | 1 | 1 | 0 | 0 | 0 | 64 ms | Nav: Settings |
-| reach:My extensions@1440 | 1 | 1 | 0 | 0 | 0 | 63 ms | Nav: My extensions |
-| reach:Developer tools@1440 | 1 | 1 | 0 | 0 | 0 | 44 ms | Nav: Developer tools |
-| reach:Explorer via palette@1440 | 3 | 0 | 1 | 2 | 0 | 100 ms | Ctrl+K > Type 'explorer' > Enter |
-| first-result:Explorer@1440 | 1 | 1 | 0 | 0 | 0 | 105 ms | Nav: Explorer |
-| first-result:Metrics@1440 | 1 | 1 | 0 | 0 | 0 | 127 ms | Nav: Metrics |
-| first-result:Traces@1440 | 1 | 1 | 0 | 0 | 0 | 125 ms | Nav: Traces |
-| configure:theme@1440 | 2 | 2 | 0 | 0 | 0 | 295 ms | Theme menu > Dark |
-| correlate:log-to-trace@1440 | 2 | 2 | 0 | 0 | 0 | 223 ms | Nav: Explorer > Related: Trace |
-| correlate:log-to-trace-to-metrics-and-back@1440 | 4 | 4 | 0 | 0 | 0 | 410 ms | Nav: Explorer > Related: Trace > Related: Metrics > Back to Logs |
-| correlate:metrics-to-traces@1440 | 2 | 2 | 0 | 0 | 0 | 250 ms | Nav: Metrics > Traces for service |
-| add-data-source@1440 | 4 | 3 | 1 | 0 | 0 | 364 ms | Nav: Data sources > Add data source > URL > Save and test |
-| add-sample-data@1440 | 2 | 2 | 0 | 0 | 0 | 131 ms | Nav: Sample data > Install (defaults) |
-| configure:extension-policy@1440 | 3 | 3 | 0 | 0 | 0 | 376 ms | Nav: Extensions > Row menu > Policy: Blocked |
-| send-feedback@1440 | 3 | 1 | 1 | 1 | 0 | 118 ms | Alt+Shift+F > Message > Send feedback |
-| send-feedback-with-picture@1440 | 4 | 2 | 1 | 1 | 0 | 369 ms | Alt+Shift+F > Message > Capture this page > Send feedback |
+| reach:Explorer@1440 | 1 | 1 | 0 | 0 | 0 | 210 ms | Nav: Explorer |
+| reach:Metrics@1440 | 1 | 1 | 0 | 0 | 0 | 84 ms | Nav: Metrics |
+| reach:Traces@1440 | 1 | 1 | 0 | 0 | 0 | 89 ms | Nav: Traces |
+| reach:Dashboards@1440 | 1 | 1 | 0 | 0 | 0 | 69 ms | Nav: Dashboards |
+| reach:Search@1440 | 1 | 1 | 0 | 0 | 0 | 68 ms | Nav: Search |
+| reach:Sample data@1440 | 1 | 1 | 0 | 0 | 0 | 100 ms | Nav: Sample data |
+| reach:Migration@1440 | 1 | 1 | 0 | 0 | 0 | 97 ms | Nav: Migration |
+| reach:Data sources@1440 | 1 | 1 | 0 | 0 | 0 | 68 ms | Nav: Data sources |
+| reach:Extensions@1440 | 1 | 1 | 0 | 0 | 0 | 73 ms | Nav: Extensions |
+| reach:Feedback@1440 | 1 | 1 | 0 | 0 | 0 | 59 ms | Nav: Feedback |
+| reach:Settings@1440 | 1 | 1 | 0 | 0 | 0 | 70 ms | Nav: Settings |
+| reach:My extensions@1440 | 1 | 1 | 0 | 0 | 0 | 62 ms | Nav: My extensions |
+| reach:Developer tools@1440 | 1 | 1 | 0 | 0 | 0 | 40 ms | Nav: Developer tools |
+| reach:Explorer via palette@1440 | 3 | 0 | 1 | 2 | 0 | 119 ms | Ctrl+K > Type 'explorer' > Enter |
+| first-result:Explorer@1440 | 1 | 1 | 0 | 0 | 0 | 115 ms | Nav: Explorer |
+| first-result:Metrics@1440 | 1 | 1 | 0 | 0 | 0 | 152 ms | Nav: Metrics |
+| first-result:Traces@1440 | 1 | 1 | 0 | 0 | 0 | 142 ms | Nav: Traces |
+| configure:theme@1440 | 2 | 2 | 0 | 0 | 0 | 298 ms | Theme menu > Dark |
+| correlate:log-to-trace@1440 | 2 | 2 | 0 | 0 | 0 | 199 ms | Nav: Explorer > Related: Trace |
+| correlate:log-to-trace-to-metrics-and-back@1440 | 4 | 4 | 0 | 0 | 0 | 449 ms | Nav: Explorer > Related: Trace > Related: Metrics > Back to Logs |
+| correlate:metrics-to-traces@1440 | 2 | 2 | 0 | 0 | 0 | 253 ms | Nav: Metrics > Traces for service |
+| add-data-source@1440 | 4 | 3 | 1 | 0 | 0 | 385 ms | Nav: Data sources > Add data source > URL > Save and test |
+| add-sample-data@1440 | 2 | 2 | 0 | 0 | 0 | 128 ms | Nav: Sample data > Install (defaults) |
+| configure:extension-policy@1440 | 3 | 3 | 0 | 0 | 0 | 374 ms | Nav: Extensions > Row menu > Other policy |
+| send-feedback@1440 | 3 | 1 | 1 | 1 | 0 | 124 ms | Alt+Shift+F > Message > Send feedback |
+| send-feedback-with-picture@1440 | 4 | 2 | 1 | 1 | 0 | 454 ms | Alt+Shift+F > Message > Capture this page > Send feedback |
 | send-feedback-via-nav@1440 | 4 | 3 | 1 | 0 | 0 | 205 ms | Nav: Feedback > Send feedback > Message > Send |
-| install-and-enable-extension@1440 | 5 | 5 | 0 | 0 | 0 | 743 ms | Nav: Extensions > Tab: Store > Install > Accept unsigned > Install and enable |
-| reach:Explorer@390 | 2 | 2 | 0 | 0 | 0 | 307 ms | Open navigation > Nav: Explorer |
-| reach:Metrics@390 | 2 | 2 | 0 | 0 | 0 | 302 ms | Open navigation > Nav: Metrics |
-| reach:Traces@390 | 2 | 2 | 0 | 0 | 0 | 301 ms | Open navigation > Nav: Traces |
-| reach:Dashboards@390 | 2 | 2 | 0 | 0 | 0 | 313 ms | Open navigation > Nav: Dashboards |
-| reach:Search@390 | 2 | 2 | 0 | 0 | 0 | 400 ms | Open navigation > Nav: Search |
-| reach:Sample data@390 | 2 | 2 | 0 | 0 | 0 | 377 ms | Open navigation > Nav: Sample data |
-| reach:Migration@390 | 2 | 2 | 0 | 0 | 0 | 354 ms | Open navigation > Nav: Migration |
-| reach:Data sources@390 | 2 | 2 | 0 | 0 | 0 | 381 ms | Open navigation > Nav: Data sources |
-| reach:Extensions@390 | 2 | 2 | 0 | 0 | 0 | 320 ms | Open navigation > Nav: Extensions |
-| reach:Feedback@390 | 2 | 2 | 0 | 0 | 0 | 362 ms | Open navigation > Nav: Feedback |
-| reach:Settings@390 | 2 | 2 | 0 | 0 | 0 | 342 ms | Open navigation > Nav: Settings |
-| reach:My extensions@390 | 2 | 2 | 0 | 0 | 0 | 353 ms | Open navigation > Nav: My extensions |
-| reach:Developer tools@390 | 2 | 2 | 0 | 0 | 0 | 342 ms | Open navigation > Nav: Developer tools |
-| reach:Explorer via palette@390 | 3 | 0 | 1 | 2 | 0 | 107 ms | Ctrl+K > Type 'explorer' > Enter |
-| first-result:Explorer@390 | 2 | 2 | 0 | 0 | 0 | 399 ms | Open navigation > Nav: Explorer |
-| first-result:Metrics@390 | 2 | 2 | 0 | 0 | 0 | 408 ms | Open navigation > Nav: Metrics |
-| first-result:Traces@390 | 2 | 2 | 0 | 0 | 0 | 373 ms | Open navigation > Nav: Traces |
-| configure:theme@390 | 2 | 2 | 0 | 0 | 0 | 290 ms | Theme menu > Dark |
-| correlate:log-to-trace@390 | 3 | 3 | 0 | 0 | 0 | 441 ms | Open navigation > Nav: Explorer > Related: Trace |
-| correlate:log-to-trace-to-metrics-and-back@390 | 5 | 5 | 0 | 0 | 0 | 709 ms | Open navigation > Nav: Explorer > Related: Trace > Related: Metrics > Back to Logs |
-| correlate:metrics-to-traces@390 | 3 | 3 | 0 | 0 | 0 | 496 ms | Open navigation > Nav: Metrics > Traces for service |
-| add-data-source@390 | 5 | 4 | 1 | 0 | 0 | 645 ms | Open navigation > Nav: Data sources > Add data source > URL > Save and test |
-| add-sample-data@390 | 3 | 3 | 0 | 0 | 0 | 351 ms | Open navigation > Nav: Sample data > Install (defaults) |
-| configure:extension-policy@390 | 4 | 4 | 0 | 0 | 0 | 662 ms | Open navigation > Nav: Extensions > Row menu > Policy: Opt-in |
-| send-feedback@390 | 3 | 1 | 1 | 1 | 0 | 103 ms | Alt+Shift+F > Message > Send feedback |
-| send-feedback-with-picture@390 | 4 | 2 | 1 | 1 | 0 | 301 ms | Alt+Shift+F > Message > Capture this page > Send feedback |
-| send-feedback-via-nav@390 | 5 | 4 | 1 | 0 | 0 | 467 ms | Open navigation > Nav: Feedback > Send feedback > Message > Send |
-| install-and-enable-extension@390 | 6 | 6 | 0 | 0 | 0 | 688 ms | Open navigation > Nav: Extensions > Tab: Store > Install > Accept unsigned > Install and enable |
+| start-migration@1440 | 5 | 4 | 0 | 0 | 1 | 227 ms | Nav: Migration > Tile: Prometheus > Source data source > Continue > Save and continue to plan |
+| install-and-enable-extension@1440 | 5 | 5 | 0 | 0 | 0 | 734 ms | Nav: Extensions > Tab: Store > Install > Accept unsigned > Install and enable |
+| reach:Explorer@390 | 2 | 2 | 0 | 0 | 0 | 334 ms | Open navigation > Nav: Explorer |
+| reach:Metrics@390 | 2 | 2 | 0 | 0 | 0 | 327 ms | Open navigation > Nav: Metrics |
+| reach:Traces@390 | 2 | 2 | 0 | 0 | 0 | 306 ms | Open navigation > Nav: Traces |
+| reach:Dashboards@390 | 2 | 2 | 0 | 0 | 0 | 307 ms | Open navigation > Nav: Dashboards |
+| reach:Search@390 | 2 | 2 | 0 | 0 | 0 | 318 ms | Open navigation > Nav: Search |
+| reach:Sample data@390 | 2 | 2 | 0 | 0 | 0 | 316 ms | Open navigation > Nav: Sample data |
+| reach:Migration@390 | 2 | 2 | 0 | 0 | 0 | 318 ms | Open navigation > Nav: Migration |
+| reach:Data sources@390 | 2 | 2 | 0 | 0 | 0 | 317 ms | Open navigation > Nav: Data sources |
+| reach:Extensions@390 | 2 | 2 | 0 | 0 | 0 | 289 ms | Open navigation > Nav: Extensions |
+| reach:Feedback@390 | 2 | 2 | 0 | 0 | 0 | 323 ms | Open navigation > Nav: Feedback |
+| reach:Settings@390 | 2 | 2 | 0 | 0 | 0 | 297 ms | Open navigation > Nav: Settings |
+| reach:My extensions@390 | 2 | 2 | 0 | 0 | 0 | 301 ms | Open navigation > Nav: My extensions |
+| reach:Developer tools@390 | 2 | 2 | 0 | 0 | 0 | 309 ms | Open navigation > Nav: Developer tools |
+| reach:Explorer via palette@390 | 3 | 0 | 1 | 2 | 0 | 79 ms | Ctrl+K > Type 'explorer' > Enter |
+| first-result:Explorer@390 | 2 | 2 | 0 | 0 | 0 | 374 ms | Open navigation > Nav: Explorer |
+| first-result:Metrics@390 | 2 | 2 | 0 | 0 | 0 | 410 ms | Open navigation > Nav: Metrics |
+| first-result:Traces@390 | 2 | 2 | 0 | 0 | 0 | 378 ms | Open navigation > Nav: Traces |
+| configure:theme@390 | 2 | 2 | 0 | 0 | 0 | 291 ms | Theme menu > Dark |
+| correlate:log-to-trace@390 | 3 | 3 | 0 | 0 | 0 | 460 ms | Open navigation > Nav: Explorer > Related: Trace |
+| correlate:log-to-trace-to-metrics-and-back@390 | 5 | 5 | 0 | 0 | 0 | 700 ms | Open navigation > Nav: Explorer > Related: Trace > Related: Metrics > Back to Logs |
+| correlate:metrics-to-traces@390 | 3 | 3 | 0 | 0 | 0 | 516 ms | Open navigation > Nav: Metrics > Traces for service |
+| add-data-source@390 | 5 | 4 | 1 | 0 | 0 | 847 ms | Open navigation > Nav: Data sources > Add data source > URL > Save and test |
+| add-sample-data@390 | 3 | 3 | 0 | 0 | 0 | 481 ms | Open navigation > Nav: Sample data > Install (defaults) |
+| configure:extension-policy@390 | 5 | 5 | 0 | 0 | 0 | 707 ms | Open navigation > Nav: Extensions > Open the extension group > Row menu > Other policy |
+| send-feedback@390 | 3 | 1 | 1 | 1 | 0 | 164 ms | Alt+Shift+F > Message > Send feedback |
+| send-feedback-with-picture@390 | 4 | 2 | 1 | 1 | 0 | 402 ms | Alt+Shift+F > Message > Capture this page > Send feedback |
+| send-feedback-via-nav@390 | 5 | 4 | 1 | 0 | 0 | 672 ms | Open navigation > Nav: Feedback > Send feedback > Message > Send |
+| start-migration@390 | 6 | 5 | 0 | 0 | 1 | 587 ms | Open navigation > Nav: Migration > Tile: Prometheus > Source data source > Continue > Save and continue to plan |
+| install-and-enable-extension@390 | 6 | 6 | 0 | 0 | 0 | 890 ms | Open navigation > Nav: Extensions > Tab: Store > Install > Accept unsigned > Install and enable |
 
 ## Flows that did not complete
 
 - configure:api-token@1440: step "New token": locator.waitFor: Timeout 8000ms exceeded.
-- start-migration@1440: step "Save and continue to plan": locator.waitFor: Timeout 8000ms exceeded.
 - configure:api-token@390: step "New token": locator.waitFor: Timeout 8000ms exceeded.
-- start-migration@390: step "Save and continue to plan": locator.waitFor: Timeout 8000ms exceeded.

@@ -4,8 +4,8 @@ import { useEffect, useMemo, useState } from "preact/hooks";
 import { RowMenu } from "@nebula/ui/data";
 import { Badge, Button, Dialog, EmptyState, Icon, Input, PageHeader, Select, Table, Tabs, ToastProvider, useToast } from "@nebula/ui";
 import { describeError, type Api } from "./api";
-import { Alert, Confirm, Loading, PermList, useAsync } from "./kit";
-import { formatTime, needsAction, permDiff, signedBadge, stateBadge, storeCategories } from "./logic";
+import { Alert, Confirm, Fold, Loading, PermList, useAsync, useNarrow } from "./kit";
+import { bundleGroups, formatTime, needsAction, permDiff, signedBadge, stateBadge, storeCategories } from "./logic";
 import { type Ops } from "./ops";
 import { uiOps } from "./commands";
 import { InstallDeps, RemoveDeps, installOptions, removeOptions, useInstallPlan, useRemovePlan } from "./deps";
@@ -104,6 +104,7 @@ function InstalledTab(p: { o: Ops; version: number; changed(): void }) {
     return items.map((e, i) => ({ e, v: vs[i] }));
   }, [p.version]);
   const [dlg, setDlg] = useState<Dlg | null>(null);
+  const narrow = useNarrow();
   const [filter, setFilter] = useState(""), [chip, setChip] = useState<"all" | "attention" | "active" | "blocked">("all");
   const done = (msg: string) => { setDlg(null); toast({ title: msg, variant: "success" }); p.changed(); list.reload(); };
   const revoked = (list.data ?? []).filter((r) => r.e.state === "revoked");
@@ -130,7 +131,7 @@ function InstalledTab(p: { o: Ops; version: number; changed(): void }) {
           {r.v?.pending && <Button size="sm" onClick={() => setDlg({ kind: "update", row: r })}>Review update</Button>}
           <RowMenu label={`Actions for ${label(r.e)}`} testId={`row-menu-${r.e.id}`} items={[
             ...(r.v?.rollbackAvailable ? [{ id: "rollback", label: "Roll back", icon: "refresh", onSelect: () => setDlg({ kind: "rollback", row: r }) } as const] : []),
-            ...POLICIES.map((x) => ({ id: "policy-" + x, label: `Policy: ${POLICY_SHORT[x]}`, disabled: x === r.e.policy, testId: `policy-${r.e.id}-${x}`, onSelect: () => void changePolicy(r, x) })),
+            ...POLICIES.map((x) => ({ id: "policy-" + x, label: `Policy: ${POLICY_SHORT[x]}`, checked: x === r.e.policy, hint: x === r.e.policy ? "current" : undefined, testId: `policy-${r.e.id}-${x}`, onSelect: () => { if (x !== r.e.policy) void changePolicy(r, x); } })),
             "separator" as const,
             { id: "uninstall", label: "Uninstall", icon: "trash", danger: true, testId: `uninstall-${r.e.id}`, onSelect: () => setDlg({ kind: "uninstall", row: r }) },
           ]} />
@@ -165,10 +166,18 @@ function InstalledTab(p: { o: Ops; version: number; changed(): void }) {
             .filter((g) => g.rs.length > 0).map((g, _i, gs) => (
               <section key={g.id} class="nbv-group" data-group={g.id}>
                 {gs.length > 1 && <h3 class="nbv-group-h">{g.title} <span class="nbv-muted nb-num">{g.rs.length}</span></h3>}
-                <div class="nbv-wrap nbv-cards"><Table caption={`${g.title} extensions`}>
-                  <thead><tr><th scope="col">Extension</th><th scope="col">Who can use it</th><th scope="col"><span class="nb-sr">Actions</span></th></tr></thead>
-                  <tbody>{g.rs.map((r) => renderRow(r))}</tbody>
-                </Table></div>
+                {(() => {
+                  // X25.23: on a phone the many extensions of one publisher fold into one collapsed group (open while a filter or status is active)
+                  const tbl = (rs: Row[], cap: string) => (
+                    <div class="nbv-wrap nbv-cards"><Table caption={cap}>
+                      <thead><tr><th scope="col">Extension</th><th scope="col">Who can use it</th><th scope="col"><span class="nb-sr">Actions</span></th></tr></thead>
+                      <tbody>{rs.map((r) => renderRow(r))}</tbody>
+                    </Table></div>
+                  );
+                  if (!narrow || g.id !== "approved") return tbl(g.rs, `${g.title} extensions`);
+                  const b = bundleGroups(g.rs, (r) => r.e);
+                  return <>{b.loose.length > 0 && tbl(b.loose, `${g.title} extensions`)}{b.groups.map((x) => <Fold key={x.key} title={x.label} count={x.items.length} open={needle !== "" || chip !== "all"} testId={`group-${x.key}`}>{tbl(x.items, x.label)}</Fold>)}</>;
+                })()}
               </section>
             ))}
         </>

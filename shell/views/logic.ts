@@ -62,3 +62,16 @@ export function formatTime(iso: string): string {
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? iso : d.toISOString().replace("T", " ").slice(0, 19) + "Z";
 }
+
+/**
+ * X25.23: on a phone, many extensions that belong together (the same publisher, or the same id namespace such as `acme.` in `acme.search`) fold into one group.
+ * The key comes from the data only; this file never names an extension. A group needs at least `min` members.
+ */
+export const groupKey = (e: { id: string; publisher?: string }): string => (e.publisher && e.publisher.trim()) || (e.id.includes(".") ? e.id.slice(0, e.id.indexOf(".")) : "");
+export function bundleGroups<T>(items: readonly T[], ext: (t: T) => { id: string; publisher?: string }, min = 4): { loose: T[]; groups: { key: string; label: string; items: T[] }[] } {
+  const by = new Map<string, T[]>();
+  for (const t of items) { const k = groupKey(ext(t)); if (k) (by.get(k) ?? by.set(k, []).get(k)!).push(t); }
+  const groups = [...by].filter(([, v]) => v.length >= min).map(([key, v]) => ({ key, label: `${key.charAt(0).toUpperCase()}${key.slice(1)} extensions`, items: v }));
+  const taken = new Set(groups.flatMap((g) => g.items));
+  return { loose: items.filter((t) => !taken.has(t)), groups };
+}

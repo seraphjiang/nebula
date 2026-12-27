@@ -31,6 +31,34 @@ test.describe("navigation", () => {
     expect((await runCommand(page, "layout.nav.set", { mode: "sideways" })).code).toBe("invalid_input");
   });
 
+  test("X25.22: on the icon rail every entry shows its label at once on hover and on keyboard focus, and keeps its accessible name", async ({ asRole }) => {
+    const page = await asRole("admin");
+    await ready(page);
+    await page.getByTestId("nav-collapse").click();
+    await expect(page.locator(".nb-app")).toHaveAttribute("data-nav", "rail");
+    const items = page.locator("#nb-nav .nb-nav-item");
+    const n = await items.count();
+    expect(n).toBeGreaterThan(3);
+    for (let i = 0; i < n; i++) {
+      const item = items.nth(i);
+      const name = await item.getAttribute("aria-label");
+      expect(name, "item " + i + " has an accessible name").toBeTruthy();
+      await item.hover();
+      await expect(page.getByTestId("rail-tip")).toHaveText(name);
+      const tip = await page.getByTestId("rail-tip").boundingBox(), box = await item.boundingBox();
+      expect(tip.x).toBeGreaterThanOrEqual(box.x + box.width); // beside the rail, not clipped by it
+    }
+    await page.mouse.move(600, 400);
+    await expect(page.getByTestId("rail-tip")).toBeHidden();
+    await items.nth(1).focus();
+    await expect(page.getByTestId("rail-tip")).toHaveText((await items.nth(1).getAttribute("aria-label")));
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("rail-tip")).toBeHidden();
+    await page.keyboard.press("Control+b"); // expanded: labels are visible, no tooltip
+    await items.nth(1).hover();
+    await expect(page.getByTestId("rail-tip")).toBeHidden();
+  });
+
   test("resize by drag and by keyboard, clamped; double-click resets; separator has ARIA values", async ({ asRole }) => {
     const page = await asRole("admin");
     await ready(page);

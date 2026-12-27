@@ -210,13 +210,16 @@
 /* Tabs */
 .nb-tablist { display: flex; gap: 4px; border-bottom: 1px solid var(--nb-border); overflow-x: auto; scrollbar-width: none; }
 .nb-tablist::-webkit-scrollbar { display: none; }
+/* X25.23: a tab bar wider than the screen scrolls, and fades at the edge that has more tabs behind it (local gradients hide when that end is reached) */
+.nb-tablist { --nb-tabs-bg: var(--nb-bg); background: linear-gradient(to right, var(--nb-tabs-bg) 30%, transparent) 0 0 / 28px 100% no-repeat local, linear-gradient(to left, var(--nb-tabs-bg) 30%, transparent) 100% 0 / 28px 100% no-repeat local, linear-gradient(to right, color-mix(in srgb, var(--nb-fg) 22%, transparent), transparent) 0 0 / 14px 100% no-repeat scroll, linear-gradient(to left, color-mix(in srgb, var(--nb-fg) 22%, transparent), transparent) 100% 0 / 14px 100% no-repeat scroll; }
+.nb-tablist-pill { --nb-tabs-bg: var(--nb-muted); }
 .nb-tab { font: inherit; font-size: var(--nb-text-md); font-weight: 500; background: none; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; padding: 9px 12px; color: var(--nb-muted-fg); cursor: pointer; white-space: nowrap;
   transition: color var(--nb-dur-1) var(--nb-ease), border-color var(--nb-dur-1) var(--nb-ease); border-radius: var(--nb-radius-sm) var(--nb-radius-sm) 0 0; }
 .nb-tab:hover { color: var(--nb-fg); }
 .nb-tab[aria-selected="true"] { color: var(--nb-fg); border-bottom-color: var(--nb-primary); font-weight: 600; }
 .nb-tab:disabled { opacity: .5; cursor: not-allowed; }
 .nb-tabpanel { padding: 18px 0 4px; }
-.nb-tablist-pill { display: inline-flex; max-width: 100%; gap: 2px; padding: 3px; background: var(--nb-muted); border: 1px solid var(--nb-border); border-radius: var(--nb-radius-lg); }
+.nb-tablist-pill { display: inline-flex; max-width: 100%; gap: 2px; padding: 3px; background-color: var(--nb-muted); border: 1px solid var(--nb-border); border-radius: var(--nb-radius-lg); }
 .nb-tablist-pill .nb-tab { margin: 0; border: 0; border-radius: var(--nb-radius); padding: 5px 12px; font-size: var(--nb-text-sm); white-space: nowrap; }
 .nb-tablist-pill .nb-tab[aria-selected="true"] { background: var(--nb-card); box-shadow: 0 0 0 1px var(--nb-border-strong); }
 .nb-tabpanel:focus { outline: none; }
@@ -380,6 +383,7 @@
   .nb-app[data-nav="rail"] .nb-nav-item > span, .nb-app[data-nav="rail"] .nb-tenant, .nb-app[data-nav="rail"] .nb-nav-label, .nb-app[data-nav="rail"] .nb-brand { font-size: 0; gap: 0; }
   .nb-app[data-nav="rail"] .nb-nav-item > span, .nb-app[data-nav="rail"] .nb-tenant { display: none; }
   .nb-app[data-nav="rail"] .nb-brand { justify-content: center; padding-inline: 0; }
+  .nb-rail-tip { position: fixed; z-index: 60; transform: translateY(-50%); padding: 5px 10px; border-radius: var(--nb-radius); background: var(--nb-fg); color: var(--nb-bg); font-size: var(--nb-text-sm); font-weight: 500; white-space: nowrap; pointer-events: none; box-shadow: var(--nb-shadow-2); }
   .nb-app[data-nav="rail"] .nb-nav-label { height: 1px; margin: 8px 6px; background: var(--nb-border); }
 }
 /* Split panes: bar between two panes; the bar is the ARIA separator. */

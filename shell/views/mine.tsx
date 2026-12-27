@@ -2,14 +2,16 @@
 import { useMemo, useState } from "preact/hooks";
 import { Alert as UiAlert, Badge, Button, Card, EmptyState, PageHeader, ToastProvider, useToast } from "@nebula/ui";
 import { describeError, type Api } from "./api";
-import { Alert, Loading, useAsync } from "./kit";
-import { canToggle, isEnabled, myExtensions, signedBadge } from "./logic";
+import { Alert, Fold, Loading, useAsync, useNarrow } from "./kit";
+import type { Ext } from "./types";
+import { bundleGroups, canToggle, isEnabled, myExtensions, signedBadge } from "./logic";
 import { uiOps } from "./commands";
 
 function Mine(p: { api: Api; isAdmin: boolean; reload(): void }) {
   const o = useMemo(() => uiOps(p.api), [p.api]);
   const list = useAsync(() => o.extensions().then(myExtensions), []);
   const { toast } = useToast();
+  const narrow = useNarrow();
   const [busy, setBusy] = useState<string>();
   const [changed, setChanged] = useState(false);
   const toggle = async (id: string, name: string, on: boolean) => {
@@ -32,8 +34,11 @@ function Mine(p: { api: Api; isAdmin: boolean; reload(): void }) {
       ) : (
         <>
         {list.data!.length > 1 && list.data!.every((e) => !e.verified) && <p class="nbv-note" data-testid="mine-unsigned-note"><span class="nb-dot" data-tone="warning" aria-hidden="true" />None of these extensions is signed by a trusted publisher.</p>}
+        {(() => {
+          // X25.23: on a phone the extensions of one publisher fold into one collapsed group
+          const grid = (rs: Ext[]) => (
         <div class="nbv-ext-grid">
-          {list.data!.map((e) => {
+          {rs.map((e) => {
             const name = e.name || e.id;
             const fixed = !canToggle(e);
             const lid = "sw-" + e.id.replace(/[^a-z0-9]/gi, "-");
@@ -56,6 +61,11 @@ function Mine(p: { api: Api; isAdmin: boolean; reload(): void }) {
             );
           })}
         </div>
+          );
+          if (!narrow) return grid(list.data!);
+          const b = bundleGroups(list.data!, (e) => e);
+          return <>{b.loose.length > 0 && grid(b.loose)}{b.groups.map((g) => <Fold key={g.key} title={g.label} count={g.items.length} testId={`group-${g.key}`}>{grid(g.items)}</Fold>)}</>;
+        })()}
         </>
       )}
     </div>

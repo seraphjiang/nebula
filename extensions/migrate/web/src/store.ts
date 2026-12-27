@@ -71,6 +71,15 @@ export function createStore(ctx: ExtensionContext, opts: { pollMs?: number } = {
   const dsFor = (type: string) => s.datasources.filter((d) => d.type === type);
   const lastDsType = (w: "source" | "sink") => sideOf(w).type;
 
+  // The target needs no decision by default: the one target type there is, otherwise the first one that already has a data source (then its only data source).
+  const withDefaultTarget = (f: Form): Form => {
+    const sinks = s.types?.sinks ?? [];
+    const d = sinks.length === 1 ? sinks[0] : sinks.find((o) => dsFor(o.id).length) ?? sinks[0];
+    if (!d) return f;
+    const dss = dsFor(d.id);
+    return { ...f, sink: { ...f.sink, type: d.id, mode: dss.length ? "datasource" : "new", datasourceId: dss.length === 1 ? dss[0]!.id : "" } };
+  };
+
   const poll = () => {
     clearTimeout(timer);
     const j = s.job;
@@ -137,7 +146,20 @@ export function createStore(ctx: ExtensionContext, opts: { pollMs?: number } = {
     async reload() { if (!s.job) return; try { adopt(await call<Job>("GET", `/v1/migrate/jobs/${s.job.id}`)); } catch (e) { fail(e); } },
 
     // ---- navigation
-    newMigration() { set({ view: "wizard", step: 1, job: null, form: blankForm(), error: "", hint: "", notice: "", confirm: "", tool: "" }); },
+    newMigration() { set({ view: "wizard", step: 1, job: null, form: withDefaultTarget(blankForm()), error: "", hint: "", notice: "", confirm: "", tool: "" }); },
+    /** X25.21: a source tile starts the wizard with the source chosen (and its only data source, when there is one), a name and the target already set. */
+    startFrom(type: string) {
+      const d = desc("source", type);
+      if (!d) throw new Error(`unknown source type ${type}`);
+      api.newMigration();
+      api.setName(`${d.label} to OpenTelemetry`);
+      api.setType("source", type);
+    },
+    /** A dashboard importer tile opens the dashboard import with that export format chosen. */
+    startImporter(id: string) {
+      if (!s.types?.importers.some((i) => i.id === id)) throw new Error(`unknown importer ${id}`);
+      set({ view: "list", job: null, tool: "dashboards", error: "", hint: "", notice: "", di: { ...s.di, importer: id, result: null, content: "", fileName: "", bindings: {} } });
+    },
     openJob(id: string) {
       const j = s.jobs.find((x) => x.id === id || x.name === id);
       if (!j) throw new Error(`unknown migration ${id}`);

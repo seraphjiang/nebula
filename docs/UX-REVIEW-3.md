@@ -309,3 +309,22 @@ Quick wins: 2, 5, 6, 7, 8, 9, 10. Structural: 1, 3, 4.
 - Whether the 390 correlation timeouts and the post-mutation migration failure are product bugs (10.5); the migration run, verify and report steps (only the wizard up to the plan was driven).
 - Whether the feedback picture differs from the page in the same way in a browser other than the Chromium used here, and the picture of a page with a canvas or cross-origin image.
 - Screen reader and keyboard-only effort, system text scaling; dark mode at 390 beyond three screens.
+
+### 10.9 Pass 2 fixes (lane F: X25.21 to X25.24)
+
+Evidence: `docs/ux/review3/fixes-f/` (after pictures `F-*.jpg`, clips `start-migration.webm` at 1440 and `start-migration-390.webm`; the before pictures are `shots/P2-02`, `P2-04`, `P2-07`). Re-measured with `scripts/ux-metrics.mjs` (`metrics.json`).
+
+| Fix | Change | Before | After |
+|---|---|---|---|
+| X25.21 Migration | The right panel of the page is buttons built from the registered sources and dashboard importers (Grafana, OpenSearch Dashboards, Splunk, ClickHouse, Prometheus, OpenSearch, Splunk): a source tile starts the wizard with the source, a name and the only target already chosen, an importer tile opens the dashboard import with that format. Copy now says "Five steps". The empty-state sentence points at the tiles. | steps to the plan 7 (390: 8); content share 14% (390: 36%) | 5 (390: 6), and 4 (5) when each type has one data source (the flow adds a second one and so counts the data source choice); content 21% (390: 48%) |
+| X25.22 Explorer rail | The rail stays (its manifest asks for it) but no entry is an unlabeled icon any more: hover and keyboard focus show the label at once in a tooltip drawn outside the rail (`rail-tip`), Escape hides it, the accessible name is the `aria-label` (the slow native title is gone). Nothing in the shell names an extension. | 10 identical icons, name only after about a second and never on focus | label at once, on hover and focus; guarded in `tests/ui/layout.spec.mjs` |
+| X25.23 Phones | Row action 40 x 40 px (was 28), also on touch screens and for the words button; at 640 px and below four or more approved extensions of one publisher (or id namespace) are one collapsed group in Extensions admin and My extensions (12 rows become 1 line; open while a filter is active); the tab bar scrolls and fades at the edge that has more tabs, so Revocations and Trust can be found and reached. | Extensions 2.5 screens, Trust not visible | one collapsed group; tab fade; `tests/ui/phone-admin.spec.mjs` |
+| X25.24 Policy | The row menu marks the current policy with a check and the word "current", as a `menuitemradio` with `aria-checked`; it stays selectable (choosing it changes nothing and closes the menu) instead of being disabled. | disabled item only | check plus "current" |
+
+Side effects and decisions:
+
+- `configure:extension-policy@390` goes from 4 to 5 steps on purpose (one tap opens the group); the ratchet says so. The flow now targets an approved extension and picks any other policy, so it can run twice on one workspace (the pass 2 runner problem, 10.5).
+- `start-migration` no longer fails after the other mutating flows: the cause was a second data source of the type (added by the add-data-source flow) that left the source unselected and "Save and continue" answered with a validation error on the next step. The flow now counts that choice as a decision. A possible follow-up (not done): disable Continue on step 1 until the source data source is chosen, so the error appears where the choice is.
+- A real accessibility defect surfaced and was fixed: migration rows had an `aria-label` ("Open <name>") that did not contain the visible text (axe `label-content-name-mismatch`); the accessible name is now the visible text.
+- Not done: no change to the Explorer default (rail first) or to the rail's width; no tooltip delay setting; groups are phone only (desktop tables unchanged).
+- Not measured: screen reader behaviour of the radio menu items, touch targets on a real device, groups with fewer than four members, an installation with several publishers in the same list at 390.

@@ -71,6 +71,26 @@ test("Migration: no migrations is an empty state with a way forward, not a grey 
   m.unmount();
 });
 
+test("X25.21: a source tile starts the wizard with the source chosen, a name and the only target; an importer tile opens the dashboard import with it chosen; the copy counts five steps", async () => {
+  const b = backend();
+  const { m } = await mount(b);
+  assert.ok(m.q('[data-testid="start-source-splunk"]') && m.q('[data-testid="start-source-opensearch"]'), "a tile per registered source");
+  await click(m.q('[data-testid="start-source-splunk"]'));
+  assert.equal((m.q('[data-testid="source-type-splunk"]') as HTMLInputElement).checked, true, "the source is chosen");
+  assert.match((m.q('[data-testid="name"]') as HTMLInputElement).value, /Splunk/, "the name is filled in");
+  assert.match(m.text(), /Five steps/);
+  assert.doesNotMatch(m.text(), /Four short steps/);
+  assert.equal(m.qa(".mg-steps button").length, 5);
+  await click(m.q('[data-testid="next-1"]'));
+  assert.equal((m.q('[data-testid="sink-type-opensearch"]') as HTMLInputElement).checked, true, "the only target is chosen");
+  assert.equal((m.q('[data-testid="sink-ds"]') as HTMLSelectElement).value, "ds1", "and its only data source");
+  m.unmount();
+  const c = await mount(backend());
+  await click(c.m.q('[data-testid="start-importer-grafana"]'));
+  assert.equal((c.m.q('[data-testid="di-importer"]') as HTMLSelectElement).value, "grafana");
+  c.m.unmount();
+});
+
 test("Migration: a failing load shows the error with Try again; non admins are told why", async () => {
   const bad = await mount(backend({ failTypes: true }));
   assert.match(bad.m.text(), /Could not load migrations/);
@@ -149,7 +169,7 @@ test("Migration: cancel and delete are destructive and ask first", async () => {
   const { m, x } = await mount(b);
   assert.match(m.q('[data-testid="job-mj_run111"]').textContent!, /Running one/);
   assert.match(m.q('[data-testid="job-mj_run111"]').textContent!, /Running/);
-  await click(m.q('[aria-label="Open Running one"]'));
+  await click(m.qa('.mg-job-main').find((b) => b.textContent!.includes("Running one"))!);
   assert.equal(m.qa('[data-testid="step-run"]').length, 1);
   await click(m.q('[data-testid="cancel"]'));
   assert.match(m.q('[role="dialog"]').textContent!, /Cancel this migration\?/);

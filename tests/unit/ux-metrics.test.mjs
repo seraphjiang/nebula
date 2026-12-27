@@ -79,9 +79,8 @@ test("sparse pages carry at least 15% content and no text under 12 px", () => {
   const m = rv("metrics.json");
   for (const w of [1440, 390]) for (const s of ["search", "datasources", "migrate", "settings", "admin-store", "me-extensions", "devtools"]) {
     const d = m.density[`${s}@${w}`];
-    // pass 2 (2026-12-27) found migrate@1440 at 14% after the wizard work; remove this allowance when X25 pass 2 fix 8 lands
-    const floor = s === "migrate" && w === 1440 ? 0.14 : 0.15;
-    assert.ok(d.contentRatio >= floor, `${s}@${w} content ${d.contentRatio}`);
+    // X25.21 (lane F) lifted migrate@1440 from 14% to 21% (the source tiles), so the pass 2 allowance is gone
+    assert.ok(d.contentRatio >= 0.15, `${s}@${w} content ${d.contentRatio}`);
     assert.ok(d.minFont >= 12, `${s}@${w} min font ${d.minFont}`);
   }
   const share = Object.entries(m.density).filter(([k]) => k.endsWith("@1440")).map(([, d]) => d.contentRatio).sort((a, b) => a - b);
@@ -97,4 +96,11 @@ test("X25.12 the logs to traces to metrics and back journey is at most 4 steps a
   assert.ok(t("correlate:log-to-trace@1440").steps <= 2);
   assert.ok(t("first-result:Traces@1440").steps <= 1);
   assert.ok(t("first-result:Traces@390").steps <= 2);
+});
+
+// X25.21 (lane F): a source tile starts the migration wizard with the source and target chosen
+test("X25.21 start migration is at most 5 steps (6 on a phone), was 7 and 8", () => {
+  const m = rv("metrics.json");
+  assert.ok(m.tasks["start-migration@1440"].steps <= 5);
+  assert.ok(m.tasks["start-migration@390"].steps <= 6);
 });

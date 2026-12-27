@@ -79,6 +79,11 @@
 .nbd-menu-btn:hover, .nbd-menu-btn[aria-expanded="true"] { background: var(--nb-hover); color: var(--nb-fg); }
 .nbd-menu-btn:focus-visible { outline: 2px solid var(--nb-ring); outline-offset: 1px; }
 .nbd-menu { position: fixed; right: auto; min-width: 188px; transform-origin: top left; }
+.nbd-menu-check { display: inline-flex; width: 14px; flex: none; }
+.nbd-menu-current { font-weight: 600; }
+.nbd-menu-hint { margin-left: auto; padding-left: 12px; font-size: var(--nb-text-xs); font-weight: 500; color: var(--nb-muted-fg); }
+/* X25.23: a row action is a 40 px target on a phone and on touch screens (28 px before) */
+@media (max-width: 640px), (pointer: coarse) { .nbd-menu-btn:not(.nbd-menu-btn-text) { width: 40px; height: 40px; } .nbd-menu-btn-text { min-height: 40px; } .nbd-menu .nb-menu-item { min-height: 40px; } }
 .nbd-menu-danger { color: var(--nb-danger); }
 .nbd-menu-danger:hover, .nbd-menu-danger:focus-visible { background: var(--nb-danger-bg); }
 .nbd-menu .nb-menu-item:focus-visible { outline: none; background: var(--nb-hover); }

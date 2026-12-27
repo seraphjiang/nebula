@@ -1,7 +1,7 @@
 // Small shared pieces for the screens: async loading, error text, permission lists.
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { Alert as UiAlert, Badge, Button, Skeleton } from "@nebula/ui";
+import { Alert as UiAlert, Badge, Button, Icon, Skeleton } from "@nebula/ui";
 import { describeError } from "./api";
 import { describePermission } from "./logic";
 
@@ -21,6 +21,23 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]): Async<T> {
   }, [...deps, n]);
   const reload = useCallback(() => setN((x) => x + 1), []);
   return { ...st, reload, set: (v: T) => setSt({ data: v, loading: false }) };
+}
+
+/** True at phone width (the same 640 px the card layout switches at). */
+export function useNarrow(max = 640): boolean {
+  const q = () => (typeof window !== "undefined" && window.matchMedia ? window.matchMedia(`(max-width:${max}px)`) : null);
+  const [n, setN] = useState(() => q()?.matches ?? false);
+  useEffect(() => { const m = q(); if (!m) return; const f = () => setN(m.matches); m.addEventListener("change", f); f(); return () => m.removeEventListener("change", f); }, [max]);
+  return n;
+}
+/** A collapsed group of rows (X25.23): one line with a count; `open` forces it open (a filter is active). */
+export function Fold(p: { title: string; count: number; open?: boolean; testId?: string; children: ComponentChildren }) {
+  return (
+    <details class="nbv-fold" data-testid={p.testId} open={p.open || undefined}>
+      <summary class="nbv-fold-sum"><Icon name="chevron-right" size={14} /><span class="nbv-fold-t">{p.title}</span><span class="nbv-muted nb-num">{p.count}</span></summary>
+      <div class="nbv-fold-body">{p.children}</div>
+    </details>
+  );
 }
 
 export const Alert = (p: { children: ComponentChildren; tone?: "error" | "info" }) =>
@@ -77,6 +94,12 @@ export const VIEWS_CSS = `
 .nbv-chips{margin-left:auto;gap:2px;padding:2px;border:1px solid var(--nb-border);border-radius:var(--nb-radius-lg);background:var(--nb-muted)}
 .nbv-chips .nb-btn{box-shadow:none}.nbv-chips .nb-btn[aria-pressed="true"]{background:var(--nb-card);box-shadow:0 0 0 1px var(--nb-border-strong)}
 .nbv-count{color:var(--nb-muted-fg);font-variant-numeric:tabular-nums;font-weight:500}
+.nbv-fold{margin:0 0 12px;border:1px solid var(--nb-border);border-radius:var(--nb-radius-lg);background:var(--nb-card)}
+.nbv-fold-sum{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;cursor:pointer;list-style:none;font-weight:600;font-size:var(--nb-text-sm)}
+.nbv-fold-sum::-webkit-details-marker{display:none}
+.nbv-fold-sum:focus-visible{outline:2px solid var(--nb-focus,var(--nb-primary));outline-offset:-2px;border-radius:var(--nb-radius-lg)}
+.nbv-fold[open]>.nbv-fold-sum svg{transform:rotate(90deg)}
+.nbv-fold-body{padding:0 10px 4px}
 .nbv-group{margin:0 0 18px}.nbv-group-h{font-size:var(--nb-text-sm);font-weight:600;margin:14px 0 8px}
 .nbv-status{display:inline-block;width:7px;height:7px;margin-right:8px;vertical-align:middle}
 .nbv-pol{color:var(--nb-muted-fg);white-space:nowrap}.nbv-act{width:1%;white-space:nowrap}.nbv-act .nbv-actions{justify-content:flex-end;flex-wrap:nowrap}

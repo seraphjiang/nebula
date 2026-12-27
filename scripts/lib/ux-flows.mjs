@@ -68,10 +68,11 @@ export const FLOWS = {
   } },
   "configure:extension-policy": { env: "full", mutates: true, run: async (t) => {
     await t.nav("admin-extensions", "Nav: Extensions", H1("Extensions"));
-    await t.click("button[aria-label='Actions for Hello']", "Row menu", "[role=menuitem]");
-    // the phone run follows the desktop run on the same workspace, where Hello is already Blocked (the current policy cannot be picked again): use another one
-    const pol = t.mobile ? "Policy: Opt-in" : "Policy: Blocked";
-    await t.click(`[role=menuitem]:has-text('${pol}')`, pol, "[data-testid=toast], [role=status]:has-text('Hello'), [role=status]:has-text('blocked')");
+    // X25.23: on a phone the approved extensions of one publisher are one collapsed group: open it first (one more step)
+    if (t.mobile) await t.click("[data-testid^=group-] summary", "Open the extension group", "button[aria-label='Actions for Agent extension points sample']");
+    await t.click("button[aria-label='Actions for Agent extension points sample']", "Row menu", "[role=menuitemradio]");
+    // X25.24: the current policy is marked and choosing it again changes nothing: pick any other one (so the flow can run again on the same workspace)
+    await t.click("[role=menuitemradio][aria-checked=false]", "Other policy", "[data-testid=toast], [role=status]:has-text('Agent extension points sample')");
   } },
   "configure:api-token": { env: "full", run: async (t) => {
     await t.nav("settings", "Nav: Settings", H1("Settings"));
@@ -115,11 +116,13 @@ export const FLOWS = {
   } },
   "start-migration": { env: "full", mutates: true, run: async (t) => {
     await t.nav("migrate", "Nav: Migration", H1("Migration"));
-    await t.click("[data-testid=new-migration]", "New migration", "[data-testid=name]");
-    await t.type("[data-testid=name]", "Prometheus to Nebula", "Name");
-    await t.click("[data-testid=source-type-prometheus]", "Source: Prometheus", "[data-testid=next-1]:not([disabled])");
+    // X25.21: the Prometheus tile starts the wizard with the source, a name and the target already chosen
+    await t.click("[data-testid=start-source-prometheus]", "Tile: Prometheus", "[data-testid=next-1]:not([disabled])");
+    // a workspace with several data sources of the type leaves that one choice to the person (counted as a decision); with one it is preselected
+    const choose = async (id, label) => { const sel = t.page.locator(`[data-testid=${id}]`); if ((await sel.count()) && (await sel.evaluate((el) => !el.value))) await t.decide(`[data-testid=${id}]`, { index: 1 }, label); };
+    await choose("source-ds", "Source data source");
     await t.click("[data-testid=next-1]", "Continue", "[data-testid=step-scope]");
-    await t.click("[data-testid=sink-type-opensearch]", "Target: OpenSearch", "[data-testid=create]:not([disabled])");
+    await choose("sink-ds", "Target data source");
     await t.click("[data-testid=create]", "Save and continue to plan", "[data-testid=plan-run]");
   } },
   // X25.8: the unsigned acknowledgement and the policy are on the install dialog, "Install and enable" approves the listed permissions and turns it on; the page loads again by itself.

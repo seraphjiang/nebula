@@ -122,6 +122,31 @@ tenantBox.title = "Workspace";
 tenantBox.append(el("span", undefined, "Workspace"), el("strong", undefined, boot.tenant.id));
 const navList = el("div");
 nav.append(brand, tenantBox, navList);
+// X25.22: on the icon rail the label is a tooltip that shows at once on hover and keyboard focus (a native title waits about a second and never
+// shows on focus); it is drawn fixed, outside the rail's own clipping. The accessible name stays the item's aria-label.
+const railTip = el("div", "nb-rail-tip");
+railTip.setAttribute("role", "presentation");
+railTip.dataset.testid = "rail-tip";
+railTip.dataset.nebulaCaptureIgnore = "";
+railTip.hidden = true;
+nav.append(railTip);
+const showRailTip = (ev: Event) => {
+  const item = (ev.target as HTMLElement | null)?.closest?.<HTMLElement>(".nb-nav-item");
+  const label = item?.getAttribute("aria-label");
+  if (!item || !label || !app.matches('[data-nav="rail"]')) { railTip.hidden = true; return; }
+  const r = item.getBoundingClientRect();
+  railTip.textContent = label;
+  railTip.style.left = `${Math.round(r.right + 8)}px`;
+  railTip.style.top = `${Math.round(r.top + r.height / 2)}px`;
+  railTip.hidden = false;
+};
+const hideRailTip = () => { railTip.hidden = true; };
+nav.addEventListener("pointerover", showRailTip);
+nav.addEventListener("focusin", showRailTip);
+nav.addEventListener("pointerleave", hideRailTip);
+nav.addEventListener("focusout", hideRailTip);
+nav.addEventListener("click", hideRailTip);
+document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") hideRailTip(); });
 const scrim = el("div", "nb-scrim");
 const main = el("main", "nb-main");
 main.id = "nb-main";
@@ -318,7 +343,7 @@ const ownerRoute = (path: string): string | undefined => ["/", ...allNav().map((
 const navLink = (title: string, route: string, icon: string, ext?: string, owner = ownerRoute(currentPath())) => {
   const a = el("a", "nb-nav-item");
   a.append(iconEl(icon, 17), el("span", undefined, title));
-  a.title = title; a.setAttribute("aria-label", title); // the name survives the icon-only rail
+  a.setAttribute("aria-label", title); // the name survives the icon-only rail; the rail tooltip (railTip) shows it
   a.href = base + route;
   a.dataset.testid = "nav-" + (route === "/" ? "home" : route.slice(1).replace(/[^a-z0-9]+/gi, "-"));
   a.dataset.nebulaCommand = "nav.go";
