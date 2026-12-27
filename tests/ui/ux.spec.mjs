@@ -175,7 +175,11 @@ test.describe("shell polish (docs/UX-CRITIQUE.md M3, M6, M7)", () => {
     await page.getByTestId("agent-toggle").click();
     const agent = page.locator("#nb-agent");
     await expect(agent.getByTestId("agent-chips")).toContainText("My extensions");
-    await expect(agent.getByTestId("agent-chips")).not.toContainText("/me/extensions");
+    await expect(agent.getByTestId("agent-chips").locator(".nb-badge")).toHaveText("My extensions");
+    // R29-01: the disclosure lists what is sent with its real value; page data is opt-in and off
+    await agent.getByTestId("agent-context").locator("summary").first().click();
+    await expect(agent.locator('[data-ctx="route"]')).toContainText("/me/extensions");
+    await expect(agent.getByTestId("send-page-data")).not.toBeChecked();
     await expect(agent.getByRole("list", { name: "Suggested prompts" }).getByRole("button")).toHaveCount(3);
     const box = agent.getByLabel("Message");
     await box.fill("line one");

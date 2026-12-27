@@ -9,12 +9,12 @@ import type { HostRegistry, Bus } from "../../packages/sdk/src/host";
 import { createActionHost } from "./actions";
 import { componentNames } from "./blocks";
 import { createAgentClient } from "./client";
-import { buildContext } from "./context";
+import { buildContext, buildContextParts, type ContextEntry } from "./context";
 import { createController } from "./controller";
 import { runPaletteAction, type PaletteConfirm } from "./palette-actions";
 import { readRecents, writeRecents } from "../recent";
 import { listSlash, runSlash } from "./slash";
-import { Dock, suggestFor, type ChipInfo, type UiState } from "./panel";
+import { Dock, suggestFor, type UiState } from "./panel";
 import css from "./agent.css";
 
 const AGENT_MIN = 320, AGENT_DEFAULT = 380;
@@ -76,13 +76,11 @@ export function install(d: InstallDeps): Disposable & { controller: ReturnType<t
     },
   });
   const client = createAgentClient({ base: d.base, headers: d.headers });
-  const controller = createController({
-    client,
-    getContext: () => buildContext({
-      path: d.currentPath(), query: location.search.slice(1, 200), datasource,
-      registry: d.registry, actions: actions.list(), components: componentNames(d.registry),
-    }),
-  });
+  // "Send page data" is per conversation and off by default: query text, data rows and the route's query string stay in the browser until the person opts in.
+  let sendPageData = false;
+  const contextInput = () => ({ path: d.currentPath(), query: location.search.slice(1, 200), datasource, registry: d.registry, actions: actions.list(), components: componentNames(d.registry), sendPageData });
+  const controller = createController({ client, getContext: () => buildContext(contextInput()) });
+  controller.subscribe(() => { if (controller.state.entries.length === 0 && sendPageData) { sendPageData = false; uiSubs.forEach((f) => f()); } });
 
   const slashHost = {
     registry: d.registry, reset: () => controller.reset(), toggleMaximize: () => setUi(ui.maximized ? { maximized: false } : { open: true, maximized: true }),
@@ -93,14 +91,9 @@ export function install(d: InstallDeps): Disposable & { controller: ReturnType<t
     if (t.trim().startsWith("/")) void runSlash(slashHost, t).then((handled) => { if (!handled) void controller.send(t); });
     else void controller.send(t);
   };
-  // What the agent is told about the screen, shown as chips so the person sees it too: the page by its name, the selected data source,
-  // and (behind a "Context" disclosure in the panel) the extension snapshots, which are internal state. Raw ids stay in the tooltip.
+  // What the agent is told, shown as one chip per top-level key of the very object buildContext sends (shell/agent/context.ts buildContextParts), with its real value.
   const pageName = (path: string) => { const e = d.navEntries?.().find((n) => n.route === path) ?? nav().find((n) => n.route === path); return path === "/" ? "Home" : e?.title ?? path; };
-  const chips = (): ChipInfo[] => [
-    { label: pageName(d.currentPath()), title: d.currentPath(), kind: "page" },
-    ...(datasource ? [{ label: "Data source selected", title: datasource, kind: "page" as const }] : []),
-    ...[...d.registry.providers.values()].map((p) => ({ label: p.id.replace(/[_-]+/g, " "), title: p.extensionId + ": " + p.id, kind: "state" as const })),
-  ];
+  const contextEntries = (): ContextEntry[] => buildContextParts(contextInput(), { page: pageName(d.currentPath()) }).entries;
   const suggestions = () => suggestFor(d.currentPath());
   const nav = () => {
     const seen = new Set<string>();
@@ -181,7 +174,7 @@ export function install(d: InstallDeps): Disposable & { controller: ReturnType<t
   const mq = matchMedia("(min-width:701px)");
   mq.addEventListener("change", syncPad);
   const rerender = () => render(
-    <Root><Dock onSend={onSend} chips={chips()} suggestions={suggestions()} maxWidth={maxWidth} defaultWidth={AGENT_DEFAULT} minWidth={AGENT_MIN} controller={controller} registry={d.registry} actions={actions} ui={ui} setUi={setUi} commands={commands} recent={recents} onRan={remember} fallback={fallback} /></Root>, mountEl);
+    <Root><Dock onSend={onSend} entries={contextEntries()} sendPageData={sendPageData} onSendPageData={(v) => { sendPageData = v; uiSubs.forEach((f) => f()); }} suggestions={suggestions()} maxWidth={maxWidth} defaultWidth={AGENT_DEFAULT} minWidth={AGENT_MIN} controller={controller} registry={d.registry} actions={actions} ui={ui} setUi={setUi} commands={commands} recent={recents} onRan={remember} fallback={fallback} /></Root>, mountEl);
   uiSubs.add(rerender);
   rerender();
   d.bus.emit("core.agent.state", { open: ui.open, maximized: ui.maximized, width: ui.width });

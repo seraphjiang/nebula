@@ -6,8 +6,8 @@ import { ApprovalCard } from "./approval";
 import { componentNames, makeBlockRenderers } from "./blocks";
 import type { ActionHost } from "./actions";
 import type { Controller } from "./controller";
+import type { ContextEntry } from "./context";
 
-export interface ChipInfo { label: string; title: string; kind: "page" | "state" }
 /** Starter prompts for the empty state, by where the person is (route prefixes only; the shell never names an extension). */
 export function suggestFor(path: string): string[] {
   const p = path.replace(/\/+$/, "") || "/";
@@ -44,9 +44,34 @@ function ExtPanelHost(p: { def: HostRegistry["panels"] extends Map<string, infer
   );
 }
 
+/** The context bar: the page chip and one chip per thing sent to the model (real value on expand), and the opt-in for page data. */
+function ContextBar(p: { entries: ContextEntry[]; sendPageData: boolean; onSendPageData(v: boolean): void }) {
+  const page = p.entries.find((e) => e.id === "route");
+  const other = p.entries.filter((e) => e !== page);
+  const sent = other.filter((e) => e.sent), held = other.filter((e) => !e.sent);
+  return (
+    <div class="nb-agent-ctxbar" data-testid="agent-chips" aria-label="Sent to the model">
+      <div class="nb-agent-chips">
+        {page && <span class="nb-badge" title={page.json}>{page.label}</span>}
+        <details class="nb-agent-ctx" data-testid="agent-context">
+          <summary>Sent to the model ({sent.length + (page ? 1 : 0)}{held.length ? `, ${held.length} withheld` : ""})</summary>
+          <ul class="nb-agent-ctxlist">
+            {[...(page ? [page] : []), ...other].map((e) => (
+              <li key={e.id} data-sent={e.sent} data-ctx={e.id}>
+                <details><summary><span class="nb-agent-ctxname">{e.label}</span><span class="nb-agent-ctxval">{e.preview}</span>{e.sent && <span class="nb-agent-ctxsize">{e.bytes} B</span>}</summary>{e.sent && <pre aria-label={`${e.label}: exact JSON sent`}>{e.json}</pre>}</details>
+              </li>))}
+          </ul>
+        </details>
+      </div>
+      <label class="nb-agent-optin"><input type="checkbox" class="nb-switch" data-testid="send-page-data" checked={p.sendPageData} onChange={(e) => p.onSendPageData((e.target as HTMLInputElement).checked)} />
+        <span><strong>Send page data</strong><span class="nb-hint"> Query text and rows shown on the page. Off: only the page and the data source go. Secret-like values are always masked.</span></span></label>
+    </div>
+  );
+}
+
 export function Dock(p: {
   controller: Controller; registry: HostRegistry; actions: ActionHost; ui: UiState; setUi(u: Partial<UiState>, final?: boolean): void;
-  commands(): Command[]; recent(): string[]; onRan(c: Command): void; fallback(q: string): Command | undefined; onSend(text: string): void; chips: ChipInfo[]; suggestions: string[]; minWidth: number; defaultWidth: number; maxWidth(): number;
+  commands(): Command[]; recent(): string[]; onRan(c: Command): void; fallback(q: string): Command | undefined; onSend(text: string): void; entries: ContextEntry[]; sendPageData: boolean; onSendPageData(v: boolean): void; suggestions: string[]; minWidth: number; defaultWidth: number; maxWidth(): number;
 }) {
   useStore(p.controller.subscribe);
   useStore((fn) => { const x = p.registry.listen(fn); return () => x.dispose(); });
@@ -86,12 +111,7 @@ export function Dock(p: {
           </div>
           {s.status === "reconnecting" && <div class="nb-agent-note" role="status"><span class="nb-spinner" style="width:12px;height:12px;border-width:2px" />Connection lost. Reconnecting...</div>}
           {s.error && <div class="nb-agent-note nb-bad" role="alert" data-testid="agent-error"><Icon name="alert-circle" size={14} />{s.error}{c.canRetry && <button type="button" class="nb-link" data-testid="agent-retry" onClick={() => void c.retry()}>Retry</button>}</div>}
-          {p.chips.length > 0 && (
-            <ul class="nb-agent-chips" aria-label="Context the agent receives" data-testid="agent-chips">
-              {p.chips.filter((x) => x.kind === "page").map((x) => <li key={x.title} class="nb-badge" title={x.title}>{x.label}</li>)}
-              {p.chips.some((x) => x.kind === "state") && <li class="nb-agent-ctx"><details><summary>Context ({p.chips.filter((x) => x.kind === "state").length})</summary>
-                <ul>{p.chips.filter((x) => x.kind === "state").map((x) => <li key={x.title} class="nb-badge" title={x.title}>{x.label}</li>)}</ul></details></li>}
-            </ul>)}
+          <ContextBar entries={p.entries} sendPageData={p.sendPageData} onSendPageData={p.onSendPageData} />
           {ui.suggestion && <div class="nb-agent-note">Suggested: <button type="button" class="nb-link" onClick={() => { const t = ui.suggestion!; p.setUi({ suggestion: null }); void c.send(t); }}>{ui.suggestion}</button></div>}
           <div class="nb-agent-chat">
             <ChatPanel events={s.entries} streaming={streaming} onSend={p.onSend} blocks={blocks} suggestions={p.suggestions} emptyText="It can look things up, explain what is on screen and propose changes. You approve anything that changes something."

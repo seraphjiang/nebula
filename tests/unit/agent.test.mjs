@@ -239,12 +239,52 @@ test("fill_form fills only whitelisted field kinds inside the given root", async
 test("view context: includes route, datasource, snapshots, actions; stays under the gateway's 4 KiB cap", () => {
   const { reg, h, host } = mkActions();
   h.ctx.agent.setContext("sel", { rows: 3 });
-  const c = CX.buildContext({ path: "/hello", query: "a=1", datasource: "ds1", registry: reg, actions: host.list(), components: ["table"] });
+  const c = CX.buildContext({ path: "/hello", query: "a=1", datasource: "ds1", registry: reg, actions: host.list(), components: ["table"], sendPageData: true });
   assert.equal(c.route.path, "/hello"); assert.equal(c.selectedDatasource, "ds1"); assert.equal(c.extensions["ext.a:sel"].rows, 3);
   assert.ok(c.frontendActions.some((a) => a.id === "core.navigate"));
   h.ctx.agent.setContext("big", "x".repeat(10000));
-  const big = CX.buildContext({ path: "/hello", query: "", registry: reg, actions: host.list(), components: [] });
+  const big = CX.buildContext({ path: "/hello", query: "", registry: reg, actions: host.list(), components: [], sendPageData: true });
   assert.ok(JSON.stringify(big).length <= CX.MAX_CONTEXT_CHARS); assert.equal(big.route.path, "/hello");
+});
+// R29-01: the panel shows what is sent. Every key of the sent object has an entry (the chips), page data is opt-in, secrets never go.
+const ctxFor = (reg, host, extra = {}) => ({ path: "/explorer", query: "q=search+source%3Dlogs", datasource: "ds1", registry: reg, actions: host.list(), components: ["table"], ...extra });
+const idsOf = (sent) => Object.keys(sent).flatMap((k) => (k === "extensions" ? Object.keys(sent.extensions).map((e) => "extensions." + e) : [k]));
+test("context contract: every key buildContext sends has a chip entry, with the real value, in both modes", () => {
+  const { reg, h, host } = mkActions();
+  h.ctx.agent.setContext("summary", { query: "search source=logs | where status=500", firstRow: { msg: "boom", user: "una" } });
+  h.ctx.agent.setContext("counts", { panels: 3 }, { sensitive: false });
+  reg.providers.set("ext.a.state", { id: "state", description: "d", provide: () => ({ tab: "logs" }), extensionId: "ext.a", key: "ext.a.state" }); // as registerContextProvider does once the extension holds agent:contribute
+  for (const sendPageData of [false, true]) {
+    const { sent, entries } = CX.buildContextParts(ctxFor(reg, host, { sendPageData }), { page: "Explorer" });
+    const shown = new Set(entries.filter((e) => e.sent).map((e) => e.id));
+    assert.deepEqual([...shown].sort(), idsOf(sent).sort(), `chips and sent keys agree (sendPageData=${sendPageData})`);
+    for (const e of entries.filter((x) => x.sent)) {
+      const real = e.id.startsWith("extensions.") ? sent.extensions[e.id.slice("extensions.".length)] : sent[e.id];
+      assert.equal(e.bytes, JSON.stringify(real).length, "the chip reports the real size of " + e.id);
+      assert.ok(e.json.startsWith(JSON.stringify(real, null, 2).slice(0, 40)) , "the chip shows the real JSON of " + e.id);
+    }
+    assert.deepEqual(CX.buildContext(ctxFor(reg, host, { sendPageData })), sent, "buildContext is the sent object of buildContextParts");
+  }
+});
+test("page data is opt-in: query text, rows, provider output and the route query stay out until the person turns it on", () => {
+  const { reg, h, host } = mkActions();
+  h.ctx.agent.setContext("summary", { query: "search source=logs", firstRow: { msg: "boom" } });
+  h.ctx.agent.setContext("counts", { panels: 3 }, { sensitive: false });
+  reg.providers.set("ext.a.state", { id: "state", description: "d", provide: () => ({ tab: "logs" }), extensionId: "ext.a", key: "ext.a.state" }); // as registerContextProvider does once the extension holds agent:contribute
+  const off = CX.buildContextParts(ctxFor(reg, host), { page: "Explorer" });
+  const text = JSON.stringify(off.sent);
+  assert.ok(!text.includes("boom") && !text.includes("search source") && !text.includes("q=search") && !text.includes('"tab"'), "nothing sensitive is sent by default");
+  assert.equal(off.sent.route.path, "/explorer"); assert.equal(off.sent.selectedDatasource, "ds1"); assert.deepEqual(off.sent.extensions["ext.a:counts"], { panels: 3 }, "an id-only snapshot opts out of withholding");
+  const held = off.entries.filter((e) => !e.sent).map((e) => e.id).sort();
+  assert.deepEqual(held, ["extensions.ext.a:state", "extensions.ext.a:summary"], "withheld snapshots are listed as not sent, not hidden");
+  const on = JSON.stringify(CX.buildContext(ctxFor(reg, host, { sendPageData: true })));
+  assert.ok(on.includes("boom") && on.includes("search source") && on.includes("q=search") && on.includes('"tab"'));
+});
+test("secret-like fields in snapshots are masked even when page data is sent", () => {
+  const { reg, h, host } = mkActions();
+  h.ctx.agent.setContext("form", { name: "prod", apiToken: "sk-123", nested: { password: "hunter2", ok: 1 } });
+  const t = JSON.stringify(CX.buildContext(ctxFor(reg, host, { sendPageData: true })));
+  assert.ok(!t.includes("sk-123") && !t.includes("hunter2") && t.includes("prod"));
 });
 test("diff view: before/after line diff, plain plan, dryRun error", () => {
   const v = DF.toDiffView({ before: { a: 1, b: 2 }, after: { a: 1, b: 3 } });
