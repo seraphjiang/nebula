@@ -347,3 +347,10 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 - [x] R36-06 Admin reads of screenshots and page context are not audited (nit) [security lane 2]
 - [x] R36-07 In-memory feedback rate-limit map is never pruned (nit) [security lane 2]
 - [ ] T-flake-1 tests/ui/settings.spec.mjs:116 once saw policy opt-in where blocked was expected after the viewer forgery attempts (403s held); not reproducible in 6 reruns; watch, add a log of who set the policy if it recurs
+
+## Review pass 37 (2026-12-27; feedback/20261227-pass37.md): R36 fixes verified
+- [ ] R37-01 Confirm, consent, notice and dialog hosts are light-DOM elements: an extension holding the host can detach and re-attach it (leaves the top layer); a pointer-events:none decoy or an extension popover above it passes hitsHost (minor): require scrim.matches(":modal") at click time, fail closed via MutationObserver when the host is removed or moved
+- [ ] R37-02 Capture notice can be hidden by extension CSS or by removing its host; only the 3 s input gate and the rate limit remain (minor): first-use consent per extension for capture, or verify the notice is visible before returning pixels, or document the limit
+- [ ] R37-03 openDialog reopen guard is timing only (a 600 ms setTimeout loops dialogs) (minor): require user activation for openDialog or back off after repeated closes
+- [ ] R37-04 Session-only submit decided by role names token and oauth (nit): add a typed Principal.AuthMethod
+- [ ] R37-05 Lane D back trail in sessionStorage is extension-writable and backTo auto-runs hop.href; nebula.journey and nebula.pivot are not cleared at sign-out (nit): show the destination in the chip, clear both keys in clearRecents()
