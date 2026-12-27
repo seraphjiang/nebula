@@ -1,0 +1,88 @@
+#!/usr/bin/env node
+// X36.2 authorization audit: lists every operation of api/openapi.yaml with its effective scope (the spec default is
+// applied exactly as core/server/spec does), MCP exposure, and the resource level check the audit found in the code.
+// `node scripts/authz-audit.mjs`        prints the markdown table
+// `node scripts/authz-audit.mjs --check` exits 1 when an operation has no entry in RESOURCE below (keeps the audit current)
+// This is a read-only audit aid, not the enforcement test; the enforcement test (a rule per operation) is X36.2b.
+import fs from "node:fs";
+import { fileURLToPath } from "node:url";
+
+// Resource level check per operationId: [kind, note]. Kinds: public, scope (scope only, no resource), self (derived
+// from the principal), owner (row owner check), owner-or-admin, allowlist (role/token datasource allowlist), admin
+// (admin scope only, tenant wide), ext (extension decides).
+export const RESOURCE = {
+  getHealth: ["public", "liveness only"], getVersion: ["scope", "static"], getBoot: ["self", "per user extension list, role names"],
+  listExtensions: ["scope", "tenant catalog; blocked extensions hidden from non admin"], getExtension: ["scope", "same"],
+  installExtension: ["admin", "tenant wide"], updateExtensionPolicy: ["admin", "tenant wide"], uninstallExtension: ["admin", "purges extension storage of the tenant"],
+  setMyExtensionEnabled: ["self", "per user preference"], searchStore: ["scope", "catalog"],
+  listDatasources: ["allowlist", "role and token datasource list, hidden ids not revealed"], createDatasource: ["admin", ""],
+  getDatasourceHealth: ["allowlist", "filtered"], refreshDatasourceHealth: ["admin", ""], getDatasource: ["allowlist", ""],
+  updateDatasource: ["admin", ""], deleteDatasource: ["admin", ""], testDatasource: ["allowlist", ""], listDatasourceTypes: ["scope", "type gate per tenant"],
+  getDatasourceType: ["scope", ""], queryDatasource: ["allowlist", "plus rate, cost and row guards"], runQuery: ["allowlist", "datasource id in body"],
+  analyzeQuery: ["scope", "no data access"], listQueryLanguages: ["scope", ""],
+  createAgentSession: ["self", "session row owned by (tenant, user)"], sendAgentMessage: ["owner", "session owner"], resolveApproval: ["owner", "approval owner"],
+  getAgentSession: ["owner", ""], cancelAgentRun: ["owner", ""],
+  listTokens: ["owner-or-admin", "own tokens"], createToken: ["self", "scopes and datasources capped by the caller's own"], rotateToken: ["owner-or-admin", ""], revokeToken: ["owner-or-admin", ""],
+  planExtensionChange: ["admin", "read only plan"], getExtensionDependencies: ["scope", ""], listExtensionPoints: ["scope", ""],
+  listVisualizations: ["scope", ""], getVisualization: ["scope", ""], setVisualizationState: ["admin", ""], setVisualizationPackState: ["admin", ""],
+  listAuditEvents: ["admin", "tenant wide"], installRegistryExtension: ["admin", ""], listExtensionVersions: ["admin", ""], stageExtensionUpdate: ["admin", ""],
+  approveExtensionUpdate: ["admin", ""], rollbackExtension: ["admin", ""], listRevocations: ["admin", ""], refreshRevocations: ["admin", ""],
+  getStorePolicy: ["admin", ""], setStorePolicy: ["admin", ""], addTrustedKey: ["admin", ""], removeTrustedKey: ["admin", ""], uploadExtension: ["admin", ""],
+  listRegistryTypes: ["admin", ""], listRegistries: ["admin", ""], addRegistry: ["admin", ""], removeRegistry: ["admin", ""], setRegistryCredentials: ["admin", "write only secret"],
+  listRegistryExtensions: ["admin", ""],
+  getMe: ["self", ""], listRoles: ["scope", "any signed in user reads the whole role table (S-036)"], putRole: ["admin", "built in roles immutable"], deleteRole: ["admin", ""],
+  listGroupMappings: ["admin", ""], putGroupMapping: ["admin", ""], deleteGroupMapping: ["admin", ""], listUsers: ["admin", ""], createUser: ["admin", ""], updateUser: ["admin", ""],
+  callExtensionGet: ["ext", "read scope only; the extension decides (S-035)"], callExtensionPost: ["ext", "admin scope; the extension decides"],
+  callExtensionPut: ["ext", "admin scope"], callExtensionDelete: ["ext", "admin scope"],
+  listAgentMcpServers: ["admin", ""], putAgentMcpServer: ["admin", ""], deleteAgentMcpServer: ["admin", ""], getAgentProvider: ["admin", ""],
+  putAgentProviderKey: ["admin", "write only secret"], deleteAgentProviderKey: ["admin", ""], listConfig: ["admin", ""], patchConfig: ["admin", ""],
+  listFlags: ["admin", ""], evaluateFlags: ["self", "subject is the caller"], upsertFlag: ["admin", ""], deleteFlag: ["admin", ""],
+  extStorageList: ["self", "owner key from principal; tenant scope readable by every reader; X-Nebula-Ext claim (S-033, S-034)"],
+  extStorageGet: ["self", "same"], extStoragePut: ["self", "tenant scope needs admin"], extStorageDelete: ["self", "tenant scope needs admin"],
+  sampledataDatasets: ["scope", ""], sampledataPlan: ["admin", ""], sampledataInstall: ["admin", ""], sampledataStatus: ["admin", ""], sampledataRemove: ["admin", ""], sampledataExport: ["admin", ""],
+  feedbackList: ["owner-or-admin", "own items for non admin"], feedbackSubmit: ["self", "rate limited"], feedbackExport: ["admin", ""],
+  feedbackGet: ["owner-or-admin", "image and context reads by another admin are audited"], feedbackUpdate: ["admin", ""], feedbackDelete: ["admin", ""],
+  migrateTypes: ["scope", ""], migrateJobList: ["admin", ""], migrateJobCreate: ["admin", ""], migrateJobGet: ["admin", ""], migrateJobDelete: ["admin", ""],
+  migrateJobPlan: ["admin", ""], migrateJobRun: ["admin", ""], migrateJobPause: ["admin", ""], migrateJobCancel: ["admin", ""], migrateJobVerify: ["admin", ""],
+  migrateJobReport: ["admin", ""], migrateQueriesTranslate: ["admin", ""], migrateDashboardsImport: ["admin", ""],
+  mcp: ["scope", "read to connect; each tool re-checks its own scope and approval"],
+};
+
+export function operations(file = "api/openapi.yaml") {
+  const L = fs.readFileSync(file, "utf8").split("\n");
+  const ops = []; let path = null, cur = null, inPaths = false;
+  for (const l of L) {
+    if (/^paths:/.test(l)) { inPaths = true; continue; }
+    if (/^components:/.test(l)) inPaths = false;
+    if (!inPaths) continue;
+    let a = l.match(/^  (\/\S*):/); if (a) { path = a[1]; continue; }
+    a = l.match(/^    (get|post|put|patch|delete):/);
+    if (a) { cur = { method: a[1].toUpperCase(), path, id: "", scope: "", explicit: false, mcp: false, approval: false, public: false }; ops.push(cur); continue; }
+    if (!cur) continue;
+    let b;
+    if ((b = l.match(/operationId:\s*(\S+)/))) cur.id = b[1];
+    if ((b = l.match(/x-nebula-scope:\s*(\S+)/))) { cur.scope = b[1]; cur.explicit = true; }
+    if (/x-nebula-mcp/.test(l)) { cur.mcp = true; if (/requiresApproval: true/.test(l)) cur.approval = true; }
+    if (/security:\s*\[\]/.test(l)) cur.public = true;
+  }
+  for (const o of ops) if (!o.scope) o.scope = o.public ? "none" : o.method === "GET" ? "read" : "write";
+  return ops;
+}
+
+export function table(ops) {
+  const rows = ["| Method and path | operationId | Scope | Scope source | MCP | Resource level check | Note |", "|---|---|---|---|---|---|---|"];
+  for (const o of ops) {
+    const [kind, note] = RESOURCE[o.id] || ["MISSING", ""];
+    rows.push(`| ${o.method} \`${o.path}\` | ${o.id} | ${o.scope} | ${o.public ? "public" : o.explicit ? "explicit" : "DEFAULT"} | ${o.mcp ? (o.approval ? "tool, approval" : "tool") : "no"} | ${kind} | ${note} |`);
+  }
+  return rows.join("\n");
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const ops = operations();
+  if (process.argv.includes("--check")) {
+    const miss = ops.filter((o) => !RESOURCE[o.id]).map((o) => o.id);
+    if (miss.length) { console.error("operations without an audit entry: " + miss.join(", ")); process.exit(1); }
+    console.log(`all ${ops.length} operations are in the audit`);
+  } else console.log(table(ops));
+}

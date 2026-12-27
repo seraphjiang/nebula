@@ -361,6 +361,92 @@ Design review before implementation (section 1 trigger: new trust boundaries, ne
 
 Tenant comes from the credential for every new operation; the replay and AI tokens are separate classes so the normal capability token path gains no bypass; `x-nebula-replay` is declared in the spec, which is already the single source of truth for scopes and the extension permission map; the existing guard parameters (`agent.guard.*`) and vault references (`agent.key_secret` under `agent/`) are reusable without new secret storage.
 
+## 7b. Findings from the authorization audit and the design review of ADR 0004 (X36.1, X36.2 audit part, 2026-12-27)
+
+Method: `docs/AUTHORIZATION-AUDIT.md` (every operation of `api/openapi.yaml`, the routes outside the spec, MCP, extension capabilities, code read, nothing run against a live server). Severity per `docs/SECURITY-POLICY.md` section 2. S-031 to S-036 are the audit findings (existing code); S-037 to S-048 are threats of the new design, each answered in `docs/adr/0004-authorization-and-sharing.md` section 9. No blocker was found. S-031 is fixed immediately (backlog X36.2b); S-032 and S-033 are architecture and are the reason for X36.2c and X36.3.
+
+#### S-031 MAJOR (existing): idempotent replay is not bound to the caller and skips authorization
+
+- **Where**: `core/server/httpapi/server.go`, `opHandler` and `idemCache.do`. The cache key is `tenant | method path | Idempotency-Key` and a body hash. The stored response is returned to any later caller in the tenant with the same key and body before any scope or ownership check runs inside `execute`.
+- **Attack**: a lower privileged principal (a viewer, another user, a token with fewer scopes) that knows or guesses a client chosen key and the identical body replays the response of a higher privileged call: the secret of a freshly minted API token (`createToken` is idempotent POST), or the body of an admin write. Keys are often predictable (a counter, a timestamp, a hash of the body). The replay does not execute the operation (no state change), the harm is disclosure and an authorization bypass for the response.
+- **Fix**: key the cache by tenant, user id, credential id (`TokenID`) and operation id; run the scope check first, then look up the key; never store responses of operations that return secrets (`createToken`, `rotateToken`, `putAgentProviderKey`) or mark them `no-replay`. Regression test: second user, same key and body gets a fresh execution or a 403, not the stored body; fails on the old code.
+- **Status**: open. Backlog X36.2b, containment: 24 hours, fix 72 hours (major).
+
+#### S-032 MAJOR (existing, design): no authorization rule is required for an operation, a module route or an MCP tool
+
+- **Where**: `core/server/spec/spec.go` (scope defaults to `read` for GET and `write` otherwise), `httpapi.Module.ExtraRoutes` (routes outside the spec), the tool list built from the spec.
+- **Weakness**: deny by default exists for authentication only. A new operation that forgets `x-nebula-scope` is silently reachable by every `read` or `write` principal; a handler that forgets the ownership check is not detected; a module can mount a route that bypasses `execute`. Eleven operations use the default today. There is no resource level layer at all (only five services wrote their own, see the audit), so "who may see this dashboard, datasource, job, journey" is answered differently or not at all per area.
+- **Fix**: central `can(principal, action, resource)` (ADR 0004), an explicit `x-nebula-authz` rule on every operation, module routes registered through the same table, and a CI test that fails on any operation, route or tool without a rule or with a rule naming an unknown resource type or action (X36.2c). Architecture change, not a patch.
+
+#### S-033 MAJOR (existing, design): stored documents (dashboards, saved queries, extension data) have no ACL and no way to share with a person or group
+
+- **Where**: `core/server/extkv` (`user` scope: the owner key is the caller; `tenant` scope: readable by every reader, writable by admin only; `shared` flag only for cross extension reads), the Dashboards and Explorer extensions.
+- **Weakness**: the only sharing is "everyone in the workspace can read, only an admin can write". A private document cannot be shared with one person or group; a non admin cannot publish; an admin cannot see, audit or reassign a leaver's private documents; first party objects (datasources by allowlist, feedback, tokens, sessions) each have another model. New features (X33 journeys, X34 alert rules, X35 jobs and reports) would add four more.
+- **Fix**: one resource model with owner and ACL (ADR 0004), extension storage documents become resources with the owner default, `tenant` scope maps to a grant to everyone, behaviour preserved by migration (ADR 0004 section 10).
+
+#### S-034 MEDIUM (existing): `X-Nebula-Ext` selects the extension namespace for storage and is not authenticated
+
+- **Where**: `core/server/extkv` `access`. A signed in user (or any in-realm code) names any installed, loading extension in the header and reads that extension's tenant scope storage over HTTP, with or without that extension's own UI checks. Own `user` scope data of other extensions is also reachable (it is still the caller's own rows).
+- **Why only medium**: the caller could already use the extension's UI for the same data, and rows are tenant and owner scoped. It becomes a major when an extension stores per user or per role restricted data in tenant scope, which the resource model invites.
+- **Fix**: with resources, tenant scope data is governed by its ACL, not by an extension claim; extension identity becomes server verified with S-002 (X32.2). Interim: documented in `docs/ISOLATION.md`.
+
+#### S-035 MEDIUM (existing, reasoned): extension server routes have no framework authorization
+
+- **Where**: `core/server/wasmhost/routes.go`: GET needs `read`, other methods `admin`; everything else is the guest's decision. No `can`, no resource type. A server extension that serves per object data has to implement access control by itself, and the first one that forgets leaks.
+- **Fix**: host function `authz.can` and a manifest declared resource type per route (`contributes.resources`, `x-nebula-authz` on extension routes), enforced before the guest runs (X36.3c, X36.3e).
+
+#### S-036 MINOR (existing): role table, API description and boot disclose more than a person needs
+
+- `GET /v1/auth/roles` returns every role with scopes and datasource lists to any signed in user; `GET /openapi.json` and `/llms.txt` are public. Hardening: roles list shows the caller's own roles to non admins; the API description is public only when `api.public_docs` is on (default off in production). X36.2d.
+
+#### S-037 MAJOR (design): confused deputy through service identities and run-as
+
+A job, alert rule or report that runs "as a service identity" lets its creator use rights the creator does not hold, and a delivered report lets recipients read data they cannot read. Mitigations in ADR 0004 section 9: `use` is a separate action on a service identity and is an explicit grant; the creator must hold `read` on every resource the job references at create and edit time; the run is authorized live against the identity; delivery targets that are not allowed to read the content need an admin acknowledgement. Test: creator without `use` cannot bind; identity loses a grant, next run is denied.
+
+#### S-038 MAJOR (design): stale permissions after revocation
+
+A cached decision, a long lived session, or a token that carries permissions lets a removed user keep access. ADR 0004 section 7: decisions are not stored in credentials (credentials carry only a ceiling), the per tenant epoch is checked on every request, group membership changes bump the epoch, sessions of a disabled user are refused at the next request, a bounded stale window of zero on a single node and at most `authz.cache_ttl` (default 5 s) with an epoch table on several.
+
+#### S-039 MEDIUM (design): existence and metadata leaks (IDOR, search, counts, errors)
+
+Distinguishing 403 from 404, list counts, search hits, aggregations, error text and timing reveal that a resource exists. Rule: without `visible` the answer is 404 with the same body as for a missing id; lists and search filter in the query (`AccessPredicate`), never after pagination; counts are of visible items only; the Search extension indexes titles through `can` at query time.
+
+#### S-040 MAJOR (design): privilege escalation through sharing
+
+Granting a level above your own, sharing to "all" without policy, re-sharing after losing access, grant to a principal of another tenant, ownership transfer by a non admin. Rules in `docs/SHARING.md` section 5: you grant at most what you hold and only with `share`; `all` is a policy switch per type; grants to ids outside the tenant do not exist; ownership transfer is admin; the audit row carries before and after.
+
+#### S-041 MEDIUM (design): admin lockout, orphaned resources, the last admin
+
+Removing the last admin binding, deleting a group that held admin, or a leaver's private resources with no owner. The engine refuses to remove the last admin binding of a tenant; an operator break glass exists outside tenants (config, CLI) and is audited; a deactivated user's resources are listed to admins who may reassign (audited), never silently readable.
+
+#### S-042 MAJOR (design): extensions claim, forge or poison resource types and ACLs
+
+An extension declaring `core.datasource`, another extension's type, a wildcard, or an ACL that grants the world. Rules: types are namespaced by extension id and registered only from a verified, admin approved manifest (`resources:<type>` permission shown in the install dialog); an extension can create and check resources only of its own types; `can` takes the principal from the server context, never from an argument (the host function and the SDK have no principal parameter); until S-002 the extension identity on HTTP is a claim, so the core API (not the extension) enforces the ACL of stored documents.
+
+#### S-043 MEDIUM (design): list and search paths bypass the check
+
+Anything that reads many objects (Search indexing, Home, the agent, RCA evidence, export, report rendering, alert evaluation) must go through `Filter` or `AccessPredicate` or run as an explicit identity. The CI rule (X36.2c) covers operations; for services a lint (`core/secscan` rule) flags a store read in an HTTP or tool path that does not take an authz handle.
+
+#### S-044 MEDIUM (design): audit volume, completeness and privacy of authorization decisions
+
+Denials and every grant, role, binding, group and owner change are audited with before and after; allows only for types marked `auditReads` (journeys, secrets, exports). Audit rows never contain resource content. Rate limit and sample denials per principal to bound volume (a flood must not hide a grant change: grant changes are never sampled).
+
+#### S-045 MAJOR (design): migration widens access
+
+Mapping old scopes and `tenant` scope storage to new grants could grant more than before. Rule: migration is behaviour preserving, run once per tenant with a dry run report, and an oracle test compares the old decision and the new `can` over every (principal, operation, resource) of a fixture tenant; any case where new is more permissive than old fails. Rollback is the report plus a snapshot of the old tables.
+
+#### S-046 MEDIUM (design): imported OpenSearch roles are broader or different than they look
+
+Wildcards, `*` permissions, index patterns, `_all`, tenant permissions, and DLS queries do not map one to one. Import never widens: unmapped permissions are dropped and listed (fail closed), wildcards map to an explicit pattern grant that the admin confirms, DLS/FLS that the connector cannot enforce blocks the role import for that datasource (S-047).
+
+#### S-047 MAJOR (design): row and field restrictions bypassed by the query path
+
+DLS and FLS (row filter and field list per datasource role) are only safe where the connector enforces them below the query language: aggregations, scripts, `_source` and highlight, joins, query rewriting. A connector declares `capabilities.rowFilter` and `fieldMask` or the restriction cannot be attached (save fails). The filter is injected by the server into the connector request, never built by the client. First release ships datasource level allow and deny only; DLS/FLS is a later phase (X36.8) behind an adversarial test suite.
+
+#### S-048 MINOR (design): the simulator and the effective access view are oracles
+
+"Can X do Y on Z" and "who can access this" reveal the structure of access. Admin only (tenant admin of access), audited, never cross tenant, no response differences for hidden tenants.
+
 ## 8. Fix order
 
 1. **Now (days)**: S-001 (asset serving: auth, tenant check, headers, type allowlist), S-003 (storage ownership server side), S-009 id clash on every path and owner order, S-005 items 2 and 3 (sticky revocations, mandatory index signature outside `file:`), S-015, S-019. These are core-only changes with no author work except where `.html` or `.svg` files exist. Block ADR 0002 implementation lanes that mount third-party packs in the shell realm (X28.4 and later) until S-008 is in the design (done in this change) and the iframe runtime (X30.2) exists: first-party packs only until then.

@@ -1,0 +1,173 @@
+# Authorization audit: coverage matrix (X36.1 and the read-only part of X36.2, 2026-12-27)
+
+Method: every operation of `api/openapi.yaml` (115, generated below by `scripts/authz-audit.mjs`, kept current by `tests/unit/authz-audit.test.mjs`), the routes the Go server mounts outside the spec, the MCP tool surface, and every path an extension has to data (storage, WASM host functions, datasource access, the agent). Code read: `core/server/httpapi/server.go` (`execute`, `opHandler`), `core/server/spec`, `core/server/tenant`, `core/server/auth`, `core/server/extkv`, `datasource`, `agent`, `feedback`, `wasmhost`. No code was run against a server; where a conclusion is reasoned and not exercised it says so. Design that answers the findings: `docs/adr/0004-authorization-and-sharing.md`, `docs/AUTHORIZATION.md`, `docs/SHARING.md`. Findings are S-031 to S-035 and S-036 in `docs/SECURITY-DESIGN-REVIEW.md` section 7b.
+
+## 1. How authorization works today
+
+1. **Authenticate** (`Server.authenticate`): session cookie, trusted proxy identity, API token, OAuth grant, or an operator configured static token. Result: `tenant.Principal{TenantID, UserID, Roles, Scopes, Datasources, AuthMethod}`. The tenant comes only from the credential.
+2. **Scope check** (`Server.execute`, shared by REST and MCP): `p.HasScope(op.Scope)`. Scopes are `read`, `write`, `query`, `agent`, `admin` (admin implies the first four) plus `approve:auto` (never implied). A role is a fixed list of scopes plus a datasource allowlist (`builtinRoles`: admin, editor, member, viewer; custom roles per tenant). Groups only exist as IdP group names mapped to roles (`/v1/auth/group-mappings`).
+3. **Resource check**: none in the framework. Each service decides by itself, and only five do: datasource allowlist (`allowed()`), agent sessions and approvals (row owner), API tokens (owner or admin), feedback (submitter or admin), extension storage (the owner key is the caller, `tenant` scope needs admin to write).
+4. **Spec default**: an operation without `x-nebula-scope` silently gets `read` (GET) or `write` (others) in `core/server/spec/spec.go`. Eleven operations rely on the default today (marked DEFAULT below, all GET plus `/mcp`).
+
+So the model is: **tenant isolation (strong) plus scope by operation (coarse) plus a handful of hand written ownership checks (inconsistent)**. There is no resource model, no sharing, no groups of our own, no central `can`.
+
+## 2. Summary of the matrix
+
+| Resource level check | Operations | Meaning |
+|---|---|---|
+| admin | 68 | Admin scope, tenant wide. Fine for administration; it is also where "who can see what" has no answer (every admin sees everything). |
+| scope | 16 | Scope only. Correct for catalog and static data; `listRoles` over discloses (S-036). |
+| self | 11 | Result is derived from the principal (my tokens, my boot, my storage). |
+| owner / owner-or-admin | 9 | Row owner check in the service (agent, tokens, feedback). |
+| allowlist | 6 | Datasource allowlist of the role or token. |
+| ext | 4 | `/v1/x/...`: the extension decides (S-035). |
+| public | 1 | `/healthz`. |
+
+Routes outside the spec (served by `httpapi` and the auth module): `GET /openapi.json` and `GET /llms.txt` (public, describe the API: S-036), `GET /ext/{id}/{version}/{path}` (authenticated, tenant scoped, type allowlisted, S-001 fixed), `POST|DELETE /ext/_session` (mints and clears the asset session; authenticated), `GET /` and `/_shell/*` (public static shell), `/auth/status|setup|login|logout|oidc/*` (login surface; `setup` only while no user exists), `/oauth/*` and the two `/.well-known` documents (OAuth server, each handler checks its own state; X30.14), the test mode login (`NEBULA_TEST_MODE`, refused in production by S-019). None of these touches tenant data without a credential, except the login surface by design.
+
+MCP: `POST /mcp` needs `read`; `tools/list` shows only tools whose scope the caller has; `tools/call` checks the scope again and runs `execute`, so MCP cannot be looser than REST (the same code path). Tools marked `requiresApproval` stop unless the token has `approve:auto`. 79 of 115 operations are tools. Gap: the tool surface has no resource level rule either, so an agent with `query` and a datasource allowlist is the only resource scoped path.
+
+Extension facing capabilities: storage (`/v1/ext-storage`, user and tenant scope, shared flag, `kv:read:<id>`), WASM host functions (`kv`, `datasource:<id>`, `events:<topic>`, `http` through the guard), `ctx.data` (datasource queries as the user, subject to the allowlist), `ctx.agent`, `ctx.page`, `ctx.ui`. Permissions are per extension and per tenant (admin approves), not per user or resource, and the extension identity on HTTP is the unauthenticated `X-Nebula-Ext` claim until S-002 (X32.2).
+
+## 3. Findings (security gaps)
+
+| S | Severity | Where | One line |
+|---|---|---|---|
+| S-031 | **major** | `idemCache` in `httpapi/server.go` | Idempotency replay is keyed by tenant, route and key only. A second principal with the same key and body gets the stored response without any scope or ownership check, including a minted token secret. |
+| S-032 | **major** (design) | `core/server/spec/spec.go` | No rule is required per operation: a missing `x-nebula-scope` becomes `read` or `write`; nothing fails the build when a new operation, module route or MCP tool has no resource check. A class of holes is likely. |
+| S-033 | **major** (design) | extension storage `tenant` scope, dashboards, saved queries | Stored documents have no ACL. The only sharing is "whole workspace readable", writable by admin only. Private documents cannot be shared with a person or group, an admin cannot see or reassign them, and every other first party object has the same shape. |
+| S-034 | medium | `extkv.access`, `X-Nebula-Ext` | A signed in user can name any installed extension in the header and read that extension's `tenant` scope storage over HTTP (even a non core one) as long as that extension is installed and loading for the user. Until S-002 the claim is not authenticated. |
+| S-035 | medium (reasoned) | `wasmhost/routes.go` | `/v1/x/{ext}/{path}`: GET needs only `read`, the others need `admin`; the extension server code decides everything else and the framework gives it no `can`. Every extension reinvents access control, or has none. |
+| S-036 | minor | `listRoles`, `getBoot`, `/openapi.json`, `/llms.txt` | Any signed in user reads the full role table (names, scopes, datasource lists); the API description is public. Low value, but the role table is the map of who may do what. |
+
+Blockers: none found. Majors S-031, S-032, S-033. S-031 is a bug with a precondition (the attacker must know the client chosen key and send an identical body), so it is a **major with an immediate fix**, not a design item; S-032 and S-033 are architecture and are answered by X36.2b and X36.3.
+
+What was checked and holds: tenant comes from the credential in every handler read (no request input); `/ext` assets are authenticated and tenant scoped; token listing, rotation and revocation are owner or admin and a token never exceeds its owner's current scopes (`ValidateToken` narrows on each use, so revoking a role revokes its tokens); the minting cap (`CreateToken` checks every requested scope and datasource against the caller); agent sessions and approvals are keyed by (tenant, user); extension storage owner keys come from the principal; the datasource allowlist hides ids it denies; feedback by another admin is audited; `admin` does not imply `approve:auto`; MCP and REST share `execute`.
+
+## 4. Matrix (generated: `node scripts/authz-audit.mjs`)
+
+Scope source DEFAULT means the spec default applied (S-032). Resource level check kinds: public, scope (scope only), self (derived from the principal), owner and owner-or-admin (row ownership), allowlist (datasource allowlist), admin (tenant wide admin), ext (the extension decides).
+
+<!-- matrix:begin -->
+| Method and path | operationId | Scope | Scope source | MCP | Resource level check | Note |
+|---|---|---|---|---|---|---|
+| GET `/healthz` | getHealth | none | public | no | public | liveness only |
+| GET `/v1/version` | getVersion | read | explicit | no | scope | static |
+| GET `/v1/boot` | getBoot | read | DEFAULT | no | self | per user extension list, role names |
+| GET `/v1/extensions` | listExtensions | read | DEFAULT | tool | scope | tenant catalog; blocked extensions hidden from non admin |
+| POST `/v1/extensions` | installExtension | admin | explicit | tool, approval | admin | tenant wide |
+| GET `/v1/extensions/{id}` | getExtension | read | DEFAULT | tool | scope | same |
+| PATCH `/v1/extensions/{id}` | updateExtensionPolicy | admin | explicit | tool, approval | admin | tenant wide |
+| DELETE `/v1/extensions/{id}` | uninstallExtension | admin | explicit | tool, approval | admin | purges extension storage of the tenant |
+| PUT `/v1/me/extensions/{id}` | setMyExtensionEnabled | read | explicit | no | self | per user preference |
+| GET `/v1/store/extensions` | searchStore | read | DEFAULT | tool | scope | catalog |
+| GET `/v1/datasources` | listDatasources | read | DEFAULT | tool | allowlist | role and token datasource list, hidden ids not revealed |
+| POST `/v1/datasources` | createDatasource | admin | explicit | tool, approval | admin |  |
+| GET `/v1/datasources/health` | getDatasourceHealth | query | explicit | tool | allowlist | filtered |
+| POST `/v1/datasources/health/refresh` | refreshDatasourceHealth | admin | explicit | no | admin |  |
+| GET `/v1/datasources/{id}` | getDatasource | read | DEFAULT | tool | allowlist |  |
+| PATCH `/v1/datasources/{id}` | updateDatasource | admin | explicit | tool, approval | admin |  |
+| DELETE `/v1/datasources/{id}` | deleteDatasource | admin | explicit | tool, approval | admin |  |
+| POST `/v1/datasources/{id}/test` | testDatasource | query | explicit | tool | allowlist |  |
+| GET `/v1/datasource-types` | listDatasourceTypes | read | explicit | tool | scope | type gate per tenant |
+| GET `/v1/datasource-types/{type}` | getDatasourceType | read | DEFAULT | tool | scope |  |
+| POST `/v1/datasources/{id}/query` | queryDatasource | query | explicit | tool | allowlist | plus rate, cost and row guards |
+| POST `/v1/query` | runQuery | query | explicit | tool | allowlist | datasource id in body |
+| POST `/v1/query/analyze` | analyzeQuery | read | explicit | tool | scope | no data access |
+| GET `/v1/query-languages` | listQueryLanguages | read | explicit | tool | scope |  |
+| POST `/v1/agent/sessions` | createAgentSession | agent | explicit | no | self | session row owned by (tenant, user) |
+| POST `/v1/agent/sessions/{id}/messages` | sendAgentMessage | agent | explicit | no | owner | session owner |
+| POST `/v1/agent/sessions/{id}/approvals/{approvalId}` | resolveApproval | agent | explicit | no | owner | approval owner |
+| GET `/v1/tokens` | listTokens | read | DEFAULT | tool | owner-or-admin | own tokens |
+| POST `/v1/tokens` | createToken | read | explicit | no | self | scopes and datasources capped by the caller's own |
+| POST `/v1/extensions/plan` | planExtensionChange | admin | explicit | tool | admin | read only plan |
+| GET `/v1/extensions/{id}/dependencies` | getExtensionDependencies | read | explicit | tool | scope |  |
+| GET `/v1/extension-points` | listExtensionPoints | read | explicit | tool | scope |  |
+| GET `/v1/visualizations` | listVisualizations | read | explicit | tool | scope |  |
+| GET `/v1/visualizations/{id}` | getVisualization | read | explicit | tool | scope |  |
+| PATCH `/v1/visualizations/{id}` | setVisualizationState | admin | explicit | tool, approval | admin |  |
+| PATCH `/v1/visualization-packs/{id}` | setVisualizationPackState | admin | explicit | tool, approval | admin |  |
+| GET `/v1/audit` | listAuditEvents | admin | explicit | tool | admin | tenant wide |
+| POST `/v1/store/extensions/{id}/install` | installRegistryExtension | admin | explicit | tool, approval | admin |  |
+| GET `/v1/extensions/{id}/versions` | listExtensionVersions | admin | explicit | tool | admin |  |
+| POST `/v1/extensions/{id}/update` | stageExtensionUpdate | admin | explicit | tool, approval | admin |  |
+| POST `/v1/extensions/{id}/update/approve` | approveExtensionUpdate | admin | explicit | tool, approval | admin |  |
+| POST `/v1/extensions/{id}/rollback` | rollbackExtension | admin | explicit | tool, approval | admin |  |
+| GET `/v1/store/revocations` | listRevocations | admin | explicit | tool | admin |  |
+| POST `/v1/store/revocations/refresh` | refreshRevocations | admin | explicit | tool, approval | admin |  |
+| GET `/v1/store/policy` | getStorePolicy | admin | explicit | tool | admin |  |
+| PUT `/v1/store/policy` | setStorePolicy | admin | explicit | tool, approval | admin |  |
+| POST `/v1/store/trust` | addTrustedKey | admin | explicit | tool, approval | admin |  |
+| DELETE `/v1/store/trust/{keyId}` | removeTrustedKey | admin | explicit | tool, approval | admin |  |
+| POST `/v1/extensions/upload` | uploadExtension | admin | explicit | no | admin |  |
+| GET `/v1/store/registry-types` | listRegistryTypes | admin | explicit | tool | admin |  |
+| GET `/v1/store/registries` | listRegistries | admin | explicit | tool | admin |  |
+| POST `/v1/store/registries` | addRegistry | admin | explicit | tool, approval | admin |  |
+| DELETE `/v1/store/registries/{name}` | removeRegistry | admin | explicit | tool, approval | admin |  |
+| PUT `/v1/store/registries/{name}/credentials` | setRegistryCredentials | admin | explicit | no | admin | write only secret |
+| GET `/v1/store/registries/{name}/extensions` | listRegistryExtensions | admin | explicit | tool | admin |  |
+| GET `/v1/agent/sessions/{id}` | getAgentSession | agent | explicit | no | owner |  |
+| POST `/v1/agent/sessions/{id}/cancel` | cancelAgentRun | agent | explicit | no | owner |  |
+| POST `/v1/tokens/{id}/rotate` | rotateToken | read | explicit | no | owner-or-admin |  |
+| DELETE `/v1/tokens/{id}` | revokeToken | read | explicit | tool, approval | owner-or-admin |  |
+| GET `/v1/auth/me` | getMe | read | DEFAULT | tool | self |  |
+| GET `/v1/auth/roles` | listRoles | read | DEFAULT | tool | scope | any signed in user reads the whole role table (S-036) |
+| PUT `/v1/auth/roles/{name}` | putRole | admin | explicit | no | admin | built in roles immutable |
+| DELETE `/v1/auth/roles/{name}` | deleteRole | admin | explicit | no | admin |  |
+| GET `/v1/auth/group-mappings` | listGroupMappings | admin | explicit | no | admin |  |
+| PUT `/v1/auth/group-mappings` | putGroupMapping | admin | explicit | no | admin |  |
+| DELETE `/v1/auth/group-mappings` | deleteGroupMapping | admin | explicit | no | admin |  |
+| GET `/v1/auth/users` | listUsers | admin | explicit | no | admin |  |
+| POST `/v1/auth/users` | createUser | admin | explicit | no | admin |  |
+| PATCH `/v1/auth/users/{id}` | updateUser | admin | explicit | no | admin |  |
+| GET `/v1/x/{extId}/{path}` | callExtensionGet | read | explicit | no | ext | read scope only; the extension decides (S-035) |
+| POST `/v1/x/{extId}/{path}` | callExtensionPost | admin | explicit | no | ext | admin scope; the extension decides |
+| PUT `/v1/x/{extId}/{path}` | callExtensionPut | admin | explicit | no | ext | admin scope |
+| DELETE `/v1/x/{extId}/{path}` | callExtensionDelete | admin | explicit | no | ext | admin scope |
+| GET `/v1/agent/mcp-servers` | listAgentMcpServers | admin | explicit | no | admin |  |
+| PUT `/v1/agent/mcp-servers/{name}` | putAgentMcpServer | admin | explicit | no | admin |  |
+| DELETE `/v1/agent/mcp-servers/{name}` | deleteAgentMcpServer | admin | explicit | no | admin |  |
+| GET `/v1/agent/provider` | getAgentProvider | admin | explicit | tool | admin |  |
+| PUT `/v1/agent/provider/key` | putAgentProviderKey | admin | explicit | no | admin | write only secret |
+| DELETE `/v1/agent/provider/key` | deleteAgentProviderKey | admin | explicit | no | admin |  |
+| GET `/v1/config` | listConfig | admin | explicit | tool | admin |  |
+| PATCH `/v1/config` | patchConfig | admin | explicit | tool, approval | admin |  |
+| GET `/v1/flags` | listFlags | admin | explicit | tool | admin |  |
+| GET `/v1/flags/evaluate` | evaluateFlags | read | explicit | tool | self | subject is the caller |
+| PUT `/v1/flags/{key}` | upsertFlag | admin | explicit | tool, approval | admin |  |
+| DELETE `/v1/flags/{key}` | deleteFlag | admin | explicit | tool, approval | admin |  |
+| GET `/v1/ext-storage/{extId}/{scope}` | extStorageList | read | explicit | no | self | owner key from principal; tenant scope readable by every reader; X-Nebula-Ext claim (S-033, S-034) |
+| GET `/v1/ext-storage/{extId}/{scope}/{key}` | extStorageGet | read | explicit | no | self | same |
+| PUT `/v1/ext-storage/{extId}/{scope}/{key}` | extStoragePut | write | explicit | no | self | tenant scope needs admin |
+| DELETE `/v1/ext-storage/{extId}/{scope}/{key}` | extStorageDelete | write | explicit | no | self | tenant scope needs admin |
+| GET `/v1/sampledata/datasets` | sampledataDatasets | read | explicit | tool | scope |  |
+| POST `/v1/sampledata/plan` | sampledataPlan | admin | explicit | tool | admin |  |
+| POST `/v1/sampledata/install` | sampledataInstall | admin | explicit | tool, approval | admin |  |
+| GET `/v1/sampledata/status` | sampledataStatus | admin | explicit | tool | admin |  |
+| POST `/v1/sampledata/remove` | sampledataRemove | admin | explicit | tool, approval | admin |  |
+| GET `/v1/sampledata/export` | sampledataExport | admin | explicit | tool | admin |  |
+| GET `/v1/feedback` | feedbackList | read | explicit | tool | owner-or-admin | own items for non admin |
+| POST `/v1/feedback` | feedbackSubmit | read | explicit | no | self | rate limited |
+| GET `/v1/feedback/export` | feedbackExport | admin | explicit | tool | admin |  |
+| GET `/v1/feedback/{id}` | feedbackGet | read | explicit | tool | owner-or-admin | image and context reads by another admin are audited |
+| PATCH `/v1/feedback/{id}` | feedbackUpdate | admin | explicit | tool, approval | admin |  |
+| DELETE `/v1/feedback/{id}` | feedbackDelete | admin | explicit | tool, approval | admin |  |
+| GET `/v1/migrate/types` | migrateTypes | read | explicit | tool | scope |  |
+| GET `/v1/migrate/jobs` | migrateJobList | admin | explicit | tool | admin |  |
+| POST `/v1/migrate/jobs` | migrateJobCreate | admin | explicit | tool, approval | admin |  |
+| GET `/v1/migrate/jobs/{id}` | migrateJobGet | admin | explicit | tool | admin |  |
+| DELETE `/v1/migrate/jobs/{id}` | migrateJobDelete | admin | explicit | tool, approval | admin |  |
+| POST `/v1/migrate/jobs/{id}/plan` | migrateJobPlan | admin | explicit | tool | admin |  |
+| POST `/v1/migrate/jobs/{id}/run` | migrateJobRun | admin | explicit | tool, approval | admin |  |
+| POST `/v1/migrate/jobs/{id}/pause` | migrateJobPause | admin | explicit | tool, approval | admin |  |
+| POST `/v1/migrate/jobs/{id}/cancel` | migrateJobCancel | admin | explicit | tool, approval | admin |  |
+| POST `/v1/migrate/jobs/{id}/verify` | migrateJobVerify | admin | explicit | tool, approval | admin |  |
+| GET `/v1/migrate/jobs/{id}/report` | migrateJobReport | admin | explicit | tool | admin |  |
+| POST `/v1/migrate/queries/translate` | migrateQueriesTranslate | admin | explicit | tool | admin |  |
+| POST `/v1/migrate/dashboards/import` | migrateDashboardsImport | admin | explicit | tool, approval | admin |  |
+| POST `/mcp` | mcp | write | DEFAULT | tool | scope | read to connect; each tool re-checks its own scope and approval |
+<!-- matrix:end -->
+
+## 5. Coverage target
+
+The target of X36.2b: the `ext` and `scope` rows that touch tenant or user data and every `admin` row that a delegated admin should have (read only audit view, datasource admin) get an explicit authorization rule (`x-nebula-authz`, `docs/AUTHORIZATION.md` section 6), and the CI test fails for any operation or MCP tool without one.

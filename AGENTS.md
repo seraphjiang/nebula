@@ -68,6 +68,7 @@ A lightweight, extension-first rebuild of OpenSearch Dashboards for agentic syst
 | `scripts/` | `build.mjs` (shell and extension builds), `ci/` (report tooling), `devdata.sh`, `record-size.sh`, `ux-shots.mjs` (screenshots of every screen in both themes and three widths against the real binary and fake data), `ux-compare-grafana.mjs` (comparison screenshots of a local Grafana, `docs/UX-COMPARISON.md`), `ux-metrics.mjs` (information density per screen and navigation effort per task, `docs/UX-REVIEW-3.md`; helpers in `scripts/lib/`), `ux-capture.mjs` (screenshots of UI defects and short videos of flows) |
 | `tests/` | `contract`, `unit`, `ext`, `views`, `e2e` (node:test with the real binary), `ui` (Playwright specs), `vanilla` (core with no extensions), `harness` (Playwright fixtures), `perf` |
 | `deploy/`, `Dockerfile`, `docker-compose.yml`, `Makefile` | Packaging and hosting |
+| `scripts/authz-audit.mjs`, `tests/unit/authz-audit.test.mjs` | Authorization audit (X36.2a): lists every API operation with its effective scope, MCP exposure and resource level check; the test keeps `docs/AUTHORIZATION-AUDIT.md` equal to the spec (`node scripts/authz-audit.mjs` regenerates the matrix) |
 | `docs/` | Design and operating docs; `docs/BACKLOG.md` is the work queue |
 
 ## 4. Commands (all run from the repo root)
@@ -195,6 +196,7 @@ Playwright UI tests start their own `nebula` on an ephemeral loopback port with 
 | Security | `docs/SECURITY-POLICY.md` (severity, fix deadlines, revocation, advisories), `docs/SECURITY-DESIGN-REVIEW.md` (threat model template, STRIDE checklist, ranked hole list), `docs/ISOLATION.md`, `docs/CREDENTIALS.md` |
 | Security | `docs/ISOLATION.md`, `docs/CREDENTIALS.md`, `docs/SECURITY-SCANNING.md` (static scan, admission gate, AI scan, open architecture holes), `docs/SECURITY-SCAN-BASELINE.md` |
 | Migration to OpenTelemetry | `docs/MIGRATION.md` |
+| Authorization, sharing, access control UI (design, X36; audit of every route) | `docs/adr/0004-authorization-and-sharing.md`, `docs/AUTHORIZATION.md`, `docs/SHARING.md`, `docs/AUTHORIZATION-AUDIT.md` |
 | Journey telemetry, replay, AI model extensions (design, X33) | `docs/adr/0003-replay-journey-telemetry-ai-models.md`, `docs/REPLAY.md`, `docs/AI-MODELS.md` |
 | Query translation and dashboard import | `docs/MIGRATION-QUERIES.md` |
 | Provisioning after deploy | `docs/PROVISIONING.md`, `deploy/provision.example.yaml` |
