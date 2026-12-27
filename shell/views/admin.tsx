@@ -210,7 +210,7 @@ function StoreTab(p: { o: Ops; version: number; onInstalled(): void }) {
           <tbody>
             {res.data!.map((x) => (
               <tr key={x.id} data-store={x.id}>
-                <td data-label="Extension"><span class="nbv-title">{label(x)}</span> <span class="nbv-muted nb-num">{x.latestVersion}</span>{x.verified && <> <span class="nbv-sig"><span class="nb-dot" data-tone="success" aria-hidden="true" />{signedBadge(true).text}</span></>}
+                <td data-label="Extension"><span class="nbv-title">{label(x)}</span> <span class="nbv-muted nb-num">{x.latestVersion}</span><> <span class="nbv-sig"><span class="nb-dot" data-tone={x.verified ? "success" : "warning"} aria-hidden="true" />{signedBadge(x.verified).text}</span></>
                   <span class="nbv-sub">{x.description}</span></td>
                 {hasCats && <td data-label="Categories"><div class="nbv-actions">{(x.categories ?? []).map((c) => <Badge key={c}>{c}</Badge>)}</div></td>}
                 <td data-label="Permissions">{(x.requestedPermissions ?? []).length || "No permissions"}</td>
