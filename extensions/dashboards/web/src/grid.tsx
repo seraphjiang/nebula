@@ -3,21 +3,24 @@
 // models.ts (movePanel, resizePanel, settle), this file only turns pixels into grid cells.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { COLS, layoutHeight, movePanel, resizePanel, type Panel } from "../../../_shared/src/models";
+import { COLS, layoutHeight, movePanel, resizePanel, type Placed } from "../../../_shared/src/models";
+
+/** What the grid needs from a panel of either model version. */
+type Panel = Placed & { title: string };
 
 export const ROW_H = 64, GAP = 10;
 
 /** One column: every panel full width, in reading order (top to bottom, then left to right), keeping its own height. */
-export function stack(panels: readonly Panel[]): Panel[] {
+export function stack<T extends Panel>(panels: readonly T[]): T[] {
   let y = 0;
   return [...panels].sort((a, b) => a.y - b.y || a.x - b.x).map((q) => { const h = Math.max(q.h, 3), r = { ...q, x: 0, y, w: COLS, h }; y += h; return r; });
 }
 
-export function Grid(p: { panels: Panel[]; editing: boolean; onChange: (next: Panel[]) => void; render: (panel: Panel, bodyHeight: number) => ComponentChildren; actions: (panel: Panel) => ComponentChildren }) {
+export function Grid<T extends Panel>(p: { panels: T[]; editing: boolean; onChange: (next: T[]) => void; render: (panel: T, bodyHeight: number) => ComponentChildren; actions: (panel: T) => ComponentChildren }) {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(900);
-  const [drag, setDrag] = useState<{ id: string; mode: "move" | "resize"; base: Panel[]; x0: number; y0: number } | null>(null);
-  const [preview, setPreview] = useState<Panel[] | null>(null);
+  const [drag, setDrag] = useState<{ id: string; mode: "move" | "resize"; base: T[]; x0: number; y0: number } | null>(null);
+  const [preview, setPreview] = useState<T[] | null>(null);
   const [said, setSaid] = useState("");
   useEffect(() => {
     const el = ref.current;
@@ -34,13 +37,13 @@ export function Grid(p: { panels: Panel[]; editing: boolean; onChange: (next: Pa
   // Under 560 px twelve columns are unreadable: reading mode stacks the panels full width in their order (editing keeps the grid, the keyboard maths needs it).
   const stacked = width < 560 && !p.editing;
   const panels = preview ?? (stacked ? stack(p.panels) : p.panels);
-  const rect = (q: Panel) => ({ left: q.x * cellX, top: q.y * cellY, width: q.w * colW + (q.w - 1) * GAP, height: q.h * ROW_H + (q.h - 1) * GAP });
+  const rect = (q: T) => ({ left: q.x * cellX, top: q.y * cellY, width: q.w * colW + (q.w - 1) * GAP, height: q.h * ROW_H + (q.h - 1) * GAP });
 
-  const say = (next: Panel[], id: string) => {
+  const say = (next: T[], id: string) => {
     const q = next.find((x) => x.id === id)!;
     setSaid(`${q.title}: column ${q.x + 1}, row ${q.y + 1}, ${q.w} wide, ${q.h} high`);
   };
-  const down = (e: PointerEvent, q: Panel, mode: "move" | "resize") => {
+  const down = (e: PointerEvent, q: T, mode: "move" | "resize") => {
     if (!p.editing || e.button !== 0) return;
     (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
     e.preventDefault();
@@ -55,7 +58,7 @@ export function Grid(p: { panels: Panel[]; editing: boolean; onChange: (next: Pa
     if (drag && preview) { p.onChange(preview); say(preview, drag.id); }
     setDrag(null); setPreview(null);
   };
-  const key = (e: KeyboardEvent, q: Panel) => {
+  const key = (e: KeyboardEvent, q: T) => {
     if (!p.editing || e.target !== e.currentTarget) return;
     const d: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
     const v = d[e.key];
@@ -78,7 +81,7 @@ export function Grid(p: { panels: Panel[]; editing: boolean; onChange: (next: Pa
               <span class="gp-actions">{p.actions(q)}</span>
             </header>
             <div class="gp-body">{p.render(q, Math.max(60, r.height - 44))}</div>
-            {p.editing && <span class="gp-resize" aria-label={`Resize ${q.title}`} title="Drag to resize" onPointerDown={(e) => down(e, q, "resize")} />}
+            {p.editing && <span class="gp-resize" role="img" aria-label={`Resize ${q.title}`} title="Drag to resize" onPointerDown={(e) => down(e, q, "resize")} />}
           </div>
         );
       })}
