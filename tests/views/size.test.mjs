@@ -43,7 +43,9 @@ import { buildShell, root } from "../../scripts/build.mjs";
 // (lazy 58 -> 64.6 KB measured, budget 66; total 122 -> 130.1 KB, budget 133).
 // X25.10: the Settings hub (sections, appearance, agent provider) and the Store summary added lazy shell code; budgets raised 66 to 71 KB (lazy) and 133 to 139 KB (total) together with the merged feedback work.
 // X25 lanes A+C merge (full-window dialogs, toast placement, 12 px minimum font, Settings hub): sign-in measured 35.98 KB gzip (was 34.9); budget raised to 36.5 KB. App 25.6, lazy 70.7, total 138.3 KB stay inside.
-const BUDGET = { initialApp: 25.5 * 1024, initialLogin: 36.5 * 1024, loginWithKit: 36.5 * 1024, lazyScreens: 71 * 1024, total: 139 * 1024, kit: 52 * 1024 };
+// R36-01..03 (page service guard, top-layer confirm and dialogs, pinned tokens, dialog rate limit): initial app measured 26.1 KB gzip (token snapshot, input
+// listener, guard wiring in app.ts; budget 25.5 -> 26.5); lazy chunks 71.7 KB (pageguard.ts, toplayer, attribution; 71 -> 72.5); total 138.8 KB (139 -> 140).
+const BUDGET = { initialApp: 26.5 * 1024, initialLogin: 36.5 * 1024, loginWithKit: 36.5 * 1024, lazyScreens: 72.5 * 1024, total: 140 * 1024, kit: 52 * 1024 };
 const out = join(root, "dist/shell");
 const gz = (f) => gzipSync(readFileSync(join(out, f)), { level: 9 }).length;
 const bare = (f) => [...readFileSync(join(out, f), "utf8").matchAll(/(?:^|[;}])\s*(?:import|export)\s*(?:[^"'`;]*?from)?\s*"((?:@nebula\/|preact)[^"]*)"/g)].map((m) => kitFiles[m[1]]).filter(Boolean);
