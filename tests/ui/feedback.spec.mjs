@@ -149,6 +149,39 @@ test.describe("Feedback extension", () => {
     expect((await api(vtok, "GET", "/v1/feedback/export")).status).toBe(403);
   });
 
+  test("inbox row status select commits on Enter or blur, not per arrow key, and offers Undo (R40-02)", async ({ browser }) => {
+    const made = await api(adminToken, "POST", "/v1/feedback", { category: "idea", text: "R40-02 arrow key probe", route: "/dashboards" });
+    expect(made.status).toBe(201);
+    const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/feedback");
+    await page.getByTestId("f-search").fill("R40-02 arrow key probe");
+    const row = page.getByTestId("feedback-table").locator("tbody tr");
+    await expect(row).toHaveCount(1);
+    const sel = row.getByRole("combobox");
+    const before = await sel.inputValue();
+    let patches = 0;
+    page.on("request", (r) => { if (r.method() === "PATCH" && r.url().includes("/v1/feedback/")) patches++; });
+    await sel.focus();
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowDown");
+    await page.waitForTimeout(400);
+    expect(patches).toBe(0);
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("notice")).toContainText("Marked as");
+    expect(patches).toBe(1);
+    expect(await sel.inputValue()).not.toBe(before);
+    await page.getByTestId("undo-status").click();
+    await expect(sel).toHaveValue(before);
+    expect(patches).toBe(2);
+    // blur commits too
+    await sel.focus();
+    await page.keyboard.press("ArrowDown");
+    expect(patches).toBe(2);
+    await page.getByTestId("f-search").focus();
+    await expect(page.getByTestId("notice")).toContainText("Marked as");
+    expect(patches).toBe(3);
+    await context.close();
+  });
+
   test("admin inbox: filter, search, keyboard, open, status, notes, export, delete", async ({ browser }) => {
     for (const [cat, text] of [["idea", "Please add a dark theme for charts"], ["question", "How do I share a dashboard?"], ["bug", "The sidebar flickers on resize"]]) {
       expect((await api(adminToken, "POST", "/v1/feedback", { category: cat, text, route: "/dashboards" })).status).toBe(201);

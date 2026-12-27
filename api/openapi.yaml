@@ -29,8 +29,9 @@ paths:
       operationId: getHealth
       security: []
       summary: Liveness and readiness
+      description: Unauthenticated. Returns only the status unless the operator turns on `server.health_version` (default off).
       responses:
-        "200": { description: OK, content: { application/json: { schema: { type: object, required: [status, version], properties: { status: { enum: [ok, degraded] }, version: { type: string } } } } } }
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [status], properties: { status: { enum: [ok, degraded] }, version: { type: string, description: "Only present when the operator sets server.health_version; read GET /v1/version (authenticated) instead" } } } } } }
   /v1/version:
     get:
       operationId: getVersion

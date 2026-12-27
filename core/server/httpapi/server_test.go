@@ -155,6 +155,24 @@ func TestHealthIsPublic(t *testing.T) {
 	}
 }
 
+// R40-01: the unauthenticated health answer carries no version unless the operator opts in.
+func TestHealthHidesVersionUnlessConfigured(t *testing.T) {
+	e := newEnv(t, "")
+	r := e.do("GET", "/healthz", "", nil)
+	e.want(r, 200, "")
+	if _, has := r.JSON["version"]; has {
+		t.Fatalf("/healthz leaks the version by default: %s", r.Raw)
+	}
+	if v := e.do("GET", "/v1/version", "", nil); v.Status != 401 {
+		t.Errorf("/v1/version without a credential = %d, want 401", v.Status)
+	}
+	e.srv.cfg.HealthVersion = true
+	r = e.do("GET", "/healthz", "", nil)
+	if r.JSON["version"] != "test" {
+		t.Errorf("with server.health_version on: %s", r.Raw)
+	}
+}
+
 func TestVersionEndpoint(t *testing.T) {
 	e := newEnv(t, "")
 	r := e.do("GET", "/v1/version", "ro-a", nil)

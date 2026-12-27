@@ -99,3 +99,17 @@ test("X25.33: a problem extension is listed by name and is counted once even whe
   assert.equal(ok.qa('ul[aria-label="Needs attention"]').length, 0);
   ok.unmount();
 });
+
+test("R40-03: Home follows nextCursor so counts pass 100, and shows N+ when it stops reading pages", async () => {
+  const mk = (from: number, n: number) => Array.from({ length: n }, (_, i) => ({ id: `e${from + i}`, name: `e${from + i}`, state: "enabled", verified: true }));
+  const paged = fakeApi({ "GET /v1/datasources": { items: ds }, "GET /v1/datasources/health": { items: [] },
+    "GET /v1/extensions": (o: { query?: Record<string, unknown> }) => o.query?.cursor === "p2" ? { items: mk(100, 40) } : { items: mk(0, 100), nextCursor: "p2" } });
+  const m = await mountShadow(<Home items={apps} name="Una" navigate={() => {}} api={paged} isAdmin hasQuery />);
+  assert.deepEqual(stat(m), ["140installed", "0need attention"]);
+  assert.equal(paged.calls.filter((c) => c.path === "/v1/extensions").length, 2);
+  m.unmount();
+  const endless = fakeApi({ "GET /v1/datasources": { items: ds }, "GET /v1/datasources/health": { items: [] }, "GET /v1/extensions": { items: mk(0, 100), nextCursor: "more" } });
+  const m2 = await mountShadow(<Home items={apps} name="Una" navigate={() => {}} api={endless} isAdmin hasQuery />);
+  assert.match(stat(m2)[0] ?? "", /^1000\+installed$/);
+  m2.unmount();
+});

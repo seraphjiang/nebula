@@ -195,4 +195,4 @@ Interpretation: a feedback extension. One click captures the current screen, the
 ## Release versions x.y.z (user request, 2026-12-27)
 > 增加版本迭代x.y.z
 
-Nebula releases carry a semantic version x.y.z (major breaks a public interface, minor adds, patch fixes). One source: the `VERSION` file; `node scripts/version.mjs bump patch|minor|major|x.y.z [--tag]` updates `VERSION`, `package.json`, the OpenAPI `info.version` and `CHANGELOG.md` and can tag `vX.Y.Z`; `make` and Docker builds stamp it into the binary (`nebula version`, `/healthz`).
+Nebula releases carry a semantic version x.y.z (major breaks a public interface, minor adds, patch fixes). One source: the `VERSION` file; `node scripts/version.mjs bump patch|minor|major|x.y.z [--tag]` updates `VERSION`, `package.json`, the OpenAPI `info.version` and `CHANGELOG.md` and can tag `vX.Y.Z`; `make` and Docker builds stamp it into the binary (`nebula version`, authenticated `GET /v1/version`; `/healthz` shows it only with `server.health_version`).

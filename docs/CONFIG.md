@@ -134,6 +134,7 @@ log:
 | `server.base_path` | string | `(empty)` | `NEBULA_BASE_PATH` | `--base-path` |  | URL prefix the app is served under when a proxy mounts it below the root, for example /nebula. |
 | `server.dev` | bool | `false` |  | `--dev` |  | Development mode: static dev tokens, unsigned extensions allowed; loopback only. |
 | `server.extensions_dir` | string | `<server.home>/extensions` |  | `--extensions` |  | Local extension registry directory. |
+| `server.health_version` | bool | `false` |  | `--health-version` |  | Include the release version in the unauthenticated /healthz answer (off by default so a scanner cannot read the build; signed-in callers use GET /v1/version). Turns on the version in the sign-in page footer. |
 | `server.home` | string | `<HOME>/.nebula` | `NEBULA_HOME` | `--home` |  | Data directory. |
 | `server.shell_dir` | string | `(empty)` |  | `--shell-dir` |  | Serve the web shell from this directory instead of the build embedded in the binary. `nebula dev` sets it so a shell change needs no server rebuild. |
 | `store.db` | string | `(empty)` | `NEBULA_DB` | `--db` |  | SQLite database file; empty keeps everything in memory (lost on restart). |

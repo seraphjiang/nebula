@@ -16,6 +16,27 @@ const kindTone = (c: string) => (c === "bug" ? "danger" : c === "idea" ? "primar
 const when = (t: string) => new Date(t).toLocaleString();
 const excerpt = (s: string, n = 110) => { const one = s.replace(/\s+/g, " ").trim(); return one.length > n ? one.slice(0, n - 1) + "\u2026" : one; };
 
+// R40-02: a closed <select> fires `change` for every Up/Down key press, so keyboard changes are only held here and
+// committed on blur or Enter (Escape drops them); a mouse or touch pick (no arrow key involved) commits at once.
+function StatusSelect({ value, onCommit, ...rest }: { value: Status; onCommit: (s: Status) => void; label?: string; "aria-label"?: string; options: { value: string; label: string }[]; disabled?: boolean; "data-testid"?: string }) {
+  const [pending, setPending] = useState<Status | null>(null);
+  const keys = useRef(false);
+  const commit = (v: Status | null) => { keys.current = false; setPending(null); if (v && v !== value) onCommit(v); };
+  return <Select {...rest} value={pending ?? value}
+    onKeyDown={(e: KeyboardEvent) => {
+      if (e.key === "Enter") { e.preventDefault(); commit(pending); }
+      else if (e.key === "Escape") { keys.current = false; setPending(null); }
+      else if (/^(Arrow(Up|Down)|Home|End|PageUp|PageDown)$/.test(e.key) || (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey)) keys.current = true;
+    }}
+    onPointerDown={() => { keys.current = false; }}
+    onBlur={() => commit(pending)}
+    onChange={(e: Event) => { const v = (e.target as HTMLSelectElement).value as Status; if (keys.current) setPending(v); else commit(v); }} />;
+}
+
+function UndoNotice({ x, st }: { x: InboxStore; st: Inbox }) {
+  return <div class="fb-live" aria-live="polite">{st.notice && <span class="nb-hint" data-testid="notice">{st.notice}{st.undo && <> <Button variant="ghost" size="sm" data-testid="undo-status" onClick={() => void x.undoStatus().catch(() => undefined)}>Undo</Button></>}</span>}</div>;
+}
+
 function Thumb({ i }: { i: Item }) {
   const src = safeSrc(i.thumbnail);
   return src ? <img class="fb-thumb" src={src} alt="" width={96} height={60} loading="lazy" /> : i.hasImage ? <span class="fb-thumb fb-thumb-none" aria-hidden="true"><Icon name="layout-grid" size={14} /></span> : null;
@@ -64,7 +85,7 @@ export function InboxList({ x, onOpen, onNew, onExport }: { x: InboxStore; onOpe
         <Input aria-label="Search" type="search" value={q} placeholder={st.admin ? "Words, a name or a page" : "Words or a page"} data-testid="f-search"
           onInput={(e) => { const v = (e.target as HTMLInputElement).value; setQ(v); clearTimeout(timer.current); timer.current = setTimeout(() => void x.filter({ q: v }), 250); }} />
       </div>
-      <div class="fb-live" aria-live="polite">{st.notice && <span class="nb-hint" data-testid="notice">{st.notice}</span>}</div>
+      <UndoNotice x={x} st={st} />
       {st.error && !st.items.length ? <ErrorState title="Could not load feedback" message={st.error} hint={st.hint} onRetry={() => void x.load()} /> :
         st.loading && !st.items.length ? <div data-testid="loading"><Skeleton lines={5} /></div> :
         !st.items.length ? (
@@ -79,8 +100,8 @@ export function InboxList({ x, onOpen, onNew, onExport }: { x: InboxStore; onOpe
                 {st.items.map((i) => (
                   <tr key={i.id} class="fb-row-item" data-testid={`row-${i.id}`} data-status={i.status} onClick={() => onOpen(i.id)}>
                     <td onClick={st.admin ? (e) => e.stopPropagation() : undefined}>{st.admin
-                      ? <Select aria-label={`Status of ${excerpt(i.text, 40)}`} value={i.status} options={STATUSES.map((o) => ({ value: o.value, label: o.label }))} disabled={st.busy === "status"} data-testid={`row-status-${i.id}`}
-                          onChange={(e) => void x.setStatus(i.id, (e.target as HTMLSelectElement).value as Status).catch(() => undefined)} />
+                      ? <StatusSelect aria-label={`Status of ${excerpt(i.text, 40)}`} value={i.status} options={STATUSES.map((o) => ({ value: o.value, label: o.label }))} disabled={st.busy === "status"} data-testid={`row-status-${i.id}`}
+                          onCommit={(v) => void x.setStatus(i.id, v).catch(() => undefined)} />
                       : <StatusDot tone={tone(i.status)}>{statusOf(i.status).label}</StatusDot>}</td>
                     <td class="fb-msg">
                       <button type="button" class="fb-open" data-open="" onClick={(e) => { e.stopPropagation(); onOpen(i.id); }}>
@@ -132,12 +153,12 @@ export function InboxDetail({ x, id, onBack }: { x: InboxStore; id: string; onBa
               <p class="nb-page-desc">Sent {when(d.createdAt)} from <code class="fb-route">{d.route}</code></p>
             </div>
             <div class="fb-d-status">
-              {st.admin ? <Select label="Status" value={d.status} options={STATUSES.map((s) => ({ value: s.value, label: s.label }))} disabled={st.busy === "status"} data-testid="status-select"
-                onChange={(e) => void x.setStatus(d.id, (e.target as HTMLSelectElement).value as Status).catch(() => undefined)} /> : <StatusDot tone={tone(d.status)}>{statusOf(d.status).label}</StatusDot>}
+              {st.admin ? <StatusSelect label="Status" value={d.status} options={STATUSES.map((s) => ({ value: s.value, label: s.label }))} disabled={st.busy === "status"} data-testid="status-select"
+                onCommit={(v) => void x.setStatus(d.id, v).catch(() => undefined)} /> : <StatusDot tone={tone(d.status)}>{statusOf(d.status).label}</StatusDot>}
               <span class="nb-hint">{statusOf(d.status).plain}</span>
             </div>
           </header>
-          <div class="fb-live" aria-live="polite">{st.notice && <span class="nb-hint" data-testid="notice">{st.notice}</span>}</div>
+          <UndoNotice x={x} st={st} />
           <section class="fb-card" aria-label="Message"><p class="fb-body" data-testid="detail-text">{d.text}</p></section>
           {d.hasImage && (
             <section class="fb-card" aria-label="Screenshot">

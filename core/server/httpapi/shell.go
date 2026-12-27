@@ -112,7 +112,7 @@ func (s *Server) servePlaceholder(w http.ResponseWriter) {
 <title>Nebula</title>
 <style>body{font:16px/1.5 system-ui,sans-serif;max-width:40rem;margin:4rem auto;padding:0 1rem;color:#222}code{background:#eee;padding:.1em .3em;border-radius:3px}@media(prefers-color-scheme:dark){body{background:#111;color:#ddd}code{background:#333}}</style>
 <h1>Nebula</h1>
-<p>The API is running (version %s). The web shell is not built in this binary: run npm run build:shell, then npm run build.</p>
+<p>The API is running. The web shell is not built in this binary: run npm run build:shell, then npm run build.</p>
 <ul><li><a href="%s/openapi.json">openapi.json</a></li><li><a href="%s/llms.txt">llms.txt</a></li><li><code>POST %s/mcp</code> (MCP)</li><li><code>GET %s/healthz</code></li></ul>`,
-		s.cfg.Version, s.cfg.BasePath, s.cfg.BasePath, s.cfg.BasePath, s.cfg.BasePath)
+		s.cfg.BasePath, s.cfg.BasePath, s.cfg.BasePath, s.cfg.BasePath)
 }

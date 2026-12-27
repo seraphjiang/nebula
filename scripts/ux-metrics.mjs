@@ -67,7 +67,7 @@ try {
         const f = FLOWS[name], runs = [];
         let stopped = false; // a failed or skipped run is the result, whatever the earlier repetitions did
         // X25.25: a flow that changes state runs on its own fresh workspace, so the flows before it (a second Prometheus source, an installed sample, a changed policy) cannot change what it sees
-        const own = f.mutates ? await bootEnv({ exts: EXTS, withBare: f.env === "bare" }) : null;
+        const own = f.mutates || f.fresh ? await bootEnv({ exts: EXTS, withBare: f.env === "bare" }) : null;
         const e = own ?? env;
         try {
           for (let i = 0; i < (f.mutates ? 1 : reps); i++) {
