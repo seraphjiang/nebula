@@ -1,0 +1,527 @@
+{
+ "note": "No-regression ratchet: today's step counts (max) and content ratio minus 3 points (min). Lower the numbers when a fix lands. Run: node scripts/ux-metrics.mjs --budget=ratchet",
+ "tasks": {
+  "reach:Explorer@1440": {
+   "steps": {
+    "max": 1
+   }
+  },
+  "reach:Metrics@1440": {
+   "steps": {
+    "max": 1
+   }
+  },
+  "reach:Traces@1440": {
+   "steps": {
+    "max": 1
+   }
+  },
+  "reach:Dashboards@1440": {
+   "steps": {
+    "max": 1
+   }
+  },
+  "reach:Search@1440": {
+   "steps": {
+    "max": 1
+   }
+  },
+  "reach:Sample data@1440": {
+   "steps": {
+    "max": 1
+   }
+  },
+  "reach:Migration@1440": {
+   "steps": {
+    "max": 1
+   }
+  },
+  "reach:Data sources@1440": {
+   "steps": {
+    "max": 1
+   }
+  },
+  "reach:Extensions@1440": {
+   "steps": {
+    "max": 1
+   }
+  },
+  "reach:Settings@1440": {
+   "steps": {
+    "max": 1
+   }
+  },
+  "reach:My extensions@1440": {
+   "steps": {
+    "max": 1
+   }
+  },
+  "reach:Developer tools@1440": {
+   "steps": {
+    "max": 1
+   }
+  },
+  "reach:Explorer via palette@1440": {
+   "steps": {
+    "max": 3
+   }
+  },
+  "first-result:Explorer@1440": {
+   "steps": {
+    "max": 1
+   }
+  },
+  "first-result:Metrics@1440": {
+   "steps": {
+    "max": 1
+   }
+  },
+  "first-result:Traces@1440": {
+   "steps": {
+    "max": 2
+   }
+  },
+  "configure:theme@1440": {
+   "steps": {
+    "max": 2
+   }
+  },
+  "correlate:log-to-trace@1440": {
+   "steps": {
+    "max": 3
+   }
+  },
+  "correlate:log-to-trace-to-metrics-and-back@1440": {
+   "steps": {
+    "max": 6
+   }
+  },
+  "correlate:metrics-to-traces@1440": {
+   "steps": {
+    "max": 2
+   }
+  },
+  "add-data-source@1440": {
+   "steps": {
+    "max": 7
+   }
+  },
+  "add-sample-data@1440": {
+   "steps": {
+    "max": 2
+   }
+  },
+  "configure:extension-policy@1440": {
+   "steps": {
+    "max": 3
+   }
+  },
+  "install-and-enable-extension@1440": {
+   "steps": {
+    "max": 10
+   }
+  },
+  "reach:Explorer@390": {
+   "steps": {
+    "max": 2
+   }
+  },
+  "reach:Metrics@390": {
+   "steps": {
+    "max": 2
+   }
+  },
+  "reach:Traces@390": {
+   "steps": {
+    "max": 2
+   }
+  },
+  "reach:Dashboards@390": {
+   "steps": {
+    "max": 2
+   }
+  },
+  "reach:Search@390": {
+   "steps": {
+    "max": 2
+   }
+  },
+  "reach:Sample data@390": {
+   "steps": {
+    "max": 2
+   }
+  },
+  "reach:Migration@390": {
+   "steps": {
+    "max": 2
+   }
+  },
+  "reach:Data sources@390": {
+   "steps": {
+    "max": 2
+   }
+  },
+  "reach:Extensions@390": {
+   "steps": {
+    "max": 2
+   }
+  },
+  "reach:Settings@390": {
+   "steps": {
+    "max": 2
+   }
+  },
+  "reach:My extensions@390": {
+   "steps": {
+    "max": 2
+   }
+  },
+  "reach:Developer tools@390": {
+   "steps": {
+    "max": 2
+   }
+  },
+  "reach:Explorer via palette@390": {
+   "steps": {
+    "max": 3
+   }
+  },
+  "first-result:Explorer@390": {
+   "steps": {
+    "max": 2
+   }
+  },
+  "first-result:Metrics@390": {
+   "steps": {
+    "max": 2
+   }
+  },
+  "first-result:Traces@390": {
+   "steps": {
+    "max": 3
+   }
+  },
+  "configure:theme@390": {
+   "steps": {
+    "max": 2
+   }
+  },
+  "correlate:log-to-trace@390": {
+   "steps": {
+    "max": 4
+   }
+  },
+  "correlate:log-to-trace-to-metrics-and-back@390": {
+   "steps": {
+    "max": 7
+   }
+  },
+  "correlate:metrics-to-traces@390": {
+   "steps": {
+    "max": 3
+   }
+  },
+  "add-data-source@390": {
+   "steps": {
+    "max": 8
+   }
+  },
+  "add-sample-data@390": {
+   "steps": {
+    "max": 3
+   }
+  }
+ },
+ "density": {
+  "home@1440": {
+   "minFont": {
+    "min": 10.5
+   }
+  },
+  "home-empty@1440": {
+   "minFont": {
+    "min": 10.5
+   }
+  },
+  "explorer@1440": {
+   "minFont": {
+    "min": 10.5
+   }
+  },
+  "explorer-row-open@1440": {
+   "minFont": {
+    "min": 10.5
+   }
+  },
+  "metrics@1440": {
+   "minFont": {
+    "min": 10.5
+   }
+  },
+  "traces@1440": {
+   "minFont": {
+    "min": 10.5
+   }
+  },
+  "traces-results@1440": {
+   "minFont": {
+    "min": 10.5
+   }
+  },
+  "trace-detail@1440": {
+   "minFont": {
+    "min": 10.5
+   }
+  },
+  "dashboards@1440": {
+   "minFont": {
+    "min": 10.5
+   }
+  },
+  "dashboard-view@1440": {
+   "minFont": {
+    "min": 10.5
+   }
+  },
+  "dashboard-editor@1440": {
+   "minFont": {
+    "min": 10.5
+   }
+  },
+  "dashboard-panel-editor@1440": {
+   "minFont": {
+    "min": 10.5
+   }
+  },
+  "search@1440": {
+   "minFont": {
+    "min": 10.5
+   }
+  },
+  "datasources@1440": {
+   "minFont": {
+    "min": 10.5
+   }
+  },
+  "datasources-add@1440": {
+   "minFont": {
+    "min": 10.5
+   }
+  },
+  "sample-data@1440": {
+   "minFont": {
+    "min": 10.5
+   }
+  },
+  "migrate@1440": {
+   "minFont": {
+    "min": 10.5
+   }
+  },
+  "settings@1440": {
+   "minFont": {
+    "min": 10.5
+   }
+  },
+  "settings-tokens@1440": {
+   "minFont": {
+    "min": 10.5
+   }
+  },
+  "admin-installed@1440": {
+   "minFont": {
+    "min": 10.5
+   }
+  },
+  "admin-store@1440": {
+   "minFont": {
+    "min": 10.5
+   }
+  },
+  "admin-audit@1440": {
+   "minFont": {
+    "min": 10.5
+   }
+  },
+  "me-extensions@1440": {
+   "minFont": {
+    "min": 10.5
+   }
+  },
+  "devtools@1440": {
+   "minFont": {
+    "min": 10.5
+   }
+  },
+  "hello@1440": {
+   "minFont": {
+    "min": 10.5
+   }
+  },
+  "palette@1440": {
+   "minFont": {
+    "min": 10.5
+   }
+  },
+  "agent-panel@1440": {
+   "minFont": {
+    "min": 10.5
+   }
+  },
+  "signin@1440": {
+   "minFont": {
+    "min": 11.5
+   }
+  },
+  "not-found@1440": {
+   "minFont": {
+    "min": 10.5
+   }
+  },
+  "home@390": {
+   "minFont": {
+    "min": 10.5
+   }
+  },
+  "home-empty@390": {
+   "minFont": {
+    "min": 10.5
+   }
+  },
+  "explorer@390": {
+   "minFont": {
+    "min": 10.5
+   }
+  },
+  "explorer-row-open@390": {
+   "minFont": {
+    "min": 10.5
+   }
+  },
+  "metrics@390": {
+   "minFont": {
+    "min": 11.5
+   }
+  },
+  "traces@390": {
+   "minFont": {
+    "min": 11.5
+   }
+  },
+  "traces-results@390": {
+   "minFont": {
+    "min": 10.5
+   }
+  },
+  "trace-detail@390": {
+   "minFont": {
+    "min": 10.5
+   }
+  },
+  "dashboards@390": {
+   "minFont": {
+    "min": 11.5
+   }
+  },
+  "dashboard-view@390": {
+   "minFont": {
+    "min": 11.5
+   }
+  },
+  "dashboard-editor@390": {
+   "minFont": {
+    "min": 11.5
+   }
+  },
+  "dashboard-panel-editor@390": {
+   "minFont": {
+    "min": 11.5
+   }
+  },
+  "search@390": {
+   "minFont": {
+    "min": 10.5
+   }
+  },
+  "datasources@390": {
+   "minFont": {
+    "min": 10.5
+   }
+  },
+  "datasources-add@390": {
+   "minFont": {
+    "min": 10.5
+   }
+  },
+  "sample-data@390": {
+   "minFont": {
+    "min": 11.5
+   }
+  },
+  "migrate@390": {
+   "minFont": {
+    "min": 12.5
+   }
+  },
+  "settings@390": {
+   "minFont": {
+    "min": 10.5
+   }
+  },
+  "settings-tokens@390": {
+   "minFont": {
+    "min": 12.5
+   }
+  },
+  "admin-installed@390": {
+   "minFont": {
+    "min": 10.5
+   }
+  },
+  "admin-store@390": {
+   "minFont": {
+    "min": 10.5
+   }
+  },
+  "admin-audit@390": {
+   "minFont": {
+    "min": 10.5
+   }
+  },
+  "me-extensions@390": {
+   "minFont": {
+    "min": 11.5
+   }
+  },
+  "devtools@390": {
+   "minFont": {
+    "min": 10.5
+   }
+  },
+  "hello@390": {
+   "minFont": {
+    "min": 12.5
+   }
+  },
+  "palette@390": {
+   "minFont": {
+    "min": 10.5
+   }
+  },
+  "agent-panel@390": {
+   "minFont": {
+    "min": 10.5
+   }
+  },
+  "signin@390": {
+   "minFont": {
+    "min": 11.5
+   }
+  },
+  "not-found@390": {
+   "minFont": {
+    "min": 11.46
+   }
+  }
+ }
+}

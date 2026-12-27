@@ -1,0 +1,75 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { clipRect, unionArea, occupancy, median, density, densityClass, effort, combineRuns, checkBudget, densityTable, effortTable } from "../../scripts/lib/ux-metrics-lib.mjs";
+
+test("clipRect clips to the viewport and drops rectangles outside it", () => {
+  assert.deepEqual(clipRect({ x: -10, y: -10, w: 30, h: 30 }, 100, 100), { x: 0, y: 0, w: 20, h: 20 });
+  assert.equal(clipRect({ x: 200, y: 0, w: 10, h: 10 }, 100, 100), null);
+});
+
+test("unionArea counts overlap once", () => {
+  assert.equal(unionArea([]), 0);
+  assert.equal(unionArea([{ x: 0, y: 0, w: 10, h: 10 }]), 100);
+  assert.equal(unionArea([{ x: 0, y: 0, w: 10, h: 10 }, { x: 5, y: 5, w: 10, h: 10 }]), 175);
+  assert.equal(unionArea([{ x: 0, y: 0, w: 10, h: 10 }, { x: 2, y: 2, w: 3, h: 3 }]), 100);
+});
+
+test("occupancy is the share of grid cells touched", () => {
+  const region = { x: 0, y: 0, w: 64, h: 64 }; // 4x4 cells of 16
+  assert.equal(occupancy([], region), 0);
+  assert.equal(occupancy([{ x: 0, y: 0, w: 16, h: 16 }], region), 1 / 16);
+  assert.equal(occupancy([{ x: 0, y: 0, w: 64, h: 16 }], region), 4 / 16);
+  assert.equal(occupancy([{ x: 15, y: 15, w: 2, h: 2 }], region), 4 / 16); // straddles four cells
+  assert.equal(occupancy([{ x: 100, y: 100, w: 5, h: 5 }], region), 0);
+});
+
+test("median", () => { assert.equal(median([]), 0); assert.equal(median([3, 1, 2]), 2); assert.equal(median([1, 2, 3, 4]), 2.5); });
+
+const raw = { vw: 100, vh: 100, chrome: [{ x: 0, y: 0, w: 20, h: 100 }, { x: 20, y: 0, w: 80, h: 10 }], main: { x: 20, y: 10, w: 80, h: 90 },
+  ink: [{ x: 20, y: 10, w: 80, h: 16 }], chars: 120, controls: 4, fontSizes: [13, 14, 12], lineHeights: [20, 20], rowHeights: [30, 40] };
+test("density derives the shares and figures", () => {
+  const d = density(raw);
+  assert.equal(d.chromeShare, 0.28); // 2000 + 800
+  assert.equal(d.mainShare, 0.72);
+  assert.equal(d.minFont, 12);
+  assert.equal(d.rowHeight, 35);
+  assert.equal(d.charsPerControl, 30);
+  assert.ok(d.contentRatio > 0 && d.contentRatio < d.mainShare);
+  assert.ok(Math.abs(d.chromeShare + d.contentRatio + d.emptyShare - 1) < 0.02);
+});
+
+test("densityClass", () => {
+  assert.equal(densityClass({ contentRatio: 0.1, chars: 80, controls: 3, rowHeight: 0 }), "sparse");
+  assert.equal(densityClass({ contentRatio: 0.4, chars: 900, controls: 20, rowHeight: 30 }), "balanced");
+  assert.equal(densityClass({ contentRatio: 0.7, chars: 900, controls: 20, rowHeight: 30 }), "dense");
+  assert.equal(densityClass({ contentRatio: 0.4, chars: 900, controls: 80, rowHeight: 20 }), "dense");
+});
+
+test("effort counts steps by kind and sums time", () => {
+  const e = effort([{ kind: "click", label: "Nav", ms: 100 }, { kind: "type", label: "Name", ms: 0 }, { kind: "decision", label: "Type" }, { kind: "key", label: "Ctrl+K", ms: 50 }]);
+  assert.deepEqual([e.steps, e.clicks, e.typed, e.decisions, e.keys, e.ms], [4, 1, 1, 1, 1, 150]);
+  assert.equal(e.path, "Nav > Name > Type > Ctrl+K");
+  const c = combineRuns([[{ kind: "click", label: "a", ms: 10 }], [{ kind: "click", label: "a", ms: 30 }], [{ kind: "click", label: "a", ms: 20 }]]);
+  assert.equal(c.ms, 20); assert.equal(c.runs, 3); assert.equal(c.steps, 1);
+});
+
+test("checkBudget reports max and min violations only", () => {
+  const v = checkBudget({ steps: 5, contentRatio: 0.2, missing: 1 }, { steps: { max: 3 }, contentRatio: { min: 0.3 }, other: { max: 1 }, missing: { max: 2 } });
+  assert.deepEqual(v.map((x) => x.key), ["steps", "contentRatio"]);
+});
+
+test("tables render one row per entry", () => {
+  assert.equal(densityTable({ home: density(raw) }).split("\n").length, 3);
+  assert.equal(effortTable({ t: effort([{ kind: "click", label: "a", ms: 1 }]) }).split("\n").length, 3);
+});
+
+// The committed numbers of the last review pass must satisfy the committed ratchet, and both budgets must name real measurements.
+import { readFileSync } from "node:fs";
+const rv = (f) => JSON.parse(readFileSync(new URL("../../docs/ux/review3/" + f, import.meta.url), "utf8"));
+test("committed metrics satisfy the ratchet and the budgets name measured keys", () => {
+  const m = rv("metrics.json"), ratchet = rv("budget-ratchet.json"), target = rv("budget-target.json");
+  for (const [k, rule] of Object.entries(ratchet.tasks)) assert.deepEqual(checkBudget(m.tasks[k], rule), [], k);
+  for (const [k, rule] of Object.entries(ratchet.density)) assert.deepEqual(checkBudget(m.density[k], rule), [], k);
+  for (const k of Object.keys(target.tasks)) assert.ok(m.tasks[k], "target names an unmeasured task: " + k);
+  for (const k of Object.keys(target.density)) assert.ok(m.density[k], "target names an unmeasured screen: " + k);
+});
