@@ -544,3 +544,97 @@ Median content share at 1440 at least 30% (27% today), no screen under 20% excep
 ### 14.8 What could not be measured
 
 The Help extension, story mode and tour videos (not in main); the options form of each of the 11 types (the type select could not be driven by label, so only the Time series form was seen); real data (fake Prometheus returns synthetic series, so the pie and heatmap findings should be rechecked on a real source); the AI scan result (only `security.status` reaches the UI list); screen reader use; real devices.
+
+## 15. Pass 5 (2026-12-27, independent re-review of main at 6b549c5)
+
+Method as in section 1: real binary built from main (`npm run build:shell`, `npm run build:ext`, Go binary), `NEBULA_UI_BIN=bin/nebula.new node scripts/ux-metrics.mjs --reps=1` (64 screens, 62 task runs, all pass; numbers in `docs/ux/review3/p5/metrics.json` and `metrics.md`), then a hand walk in light, dark, 1440 and 390 of the new scope: Help (index, topics, search, story mode, tour videos, links from each page), ready-made dashboards, the panel editor after X25.34 to X25.40, the Extensions admin scan notice and install dialog, the agent panel. Screenshots: `docs/ux/review3/shots/` (file names `P5-...-<theme>-<width>.jpg`); clips: `docs/ux/review3/video/` (5 to 13 s, VP9, 44 to 100 KB). Product code was not touched. The runner does not yet install the viz packs or open Help, so the new surfaces were driven by a scratch script outside the repo (the gap is X25.44 of pass 4, still open; see P5-13).
+
+### 15.1 Numbers against pass 4
+
+| Measure | Pass 4 | Pass 5 | Note |
+|---|---|---|---|
+| Median content share 1440 | 27.0% | 27.5% | bar was 30%: missed |
+| Median content share 390 | 54% | 54% | unchanged |
+| Screens under 20% at 1440 (not counting sign-in, 404, Hello) | 5 | 5 | Data sources 20, Settings tokens 19, Extensions Installed 19, Inbox 20, Migration 21; Dashboards list rose 23 to 33% only because the Templates block was added |
+| Screens at 390 with a control under 40 px | 17 | 17 | identical list: X25.41 is not done; bar was 0 |
+| Task runs passing | 62 of 62 | 62 of 62 | |
+| Steps: add data source 1440 / 390 | 4 / 5 | 4 / 5 | |
+| Steps: install and enable 1440 / 390 | 5 / 6 | 5 / 6 | |
+| Steps: policy, log to trace, feedback via nav | 3 / 2 / 4 | 3 / 2 / 4 | all equal to pass 4 |
+| Time to result, reach (median) | about 60 ms | about 60 ms | Extensions 599 ms in this run (first load of the admin bundle), 71 ms in pass 4: re-check |
+
+Dashboard view 47%, panel editor 57%, Traces 390 59% and the other pass 4 gains held. Home 27%, Metrics 42% (38).
+
+### 15.2 Scorecard deltas (judgement)
+
+| Dimension | Pass 4 | Pass 5 | Why |
+|---|---|---|---|
+| Layout | 3.8 | 3.7 | panel bodies clip their content (P5-03); Templates block is indented against the list (P5-09) |
+| Information density | 3.7 | 3.7 | flat; Help is a good reading page, Dashboards list gained templates |
+| Findability | 4.0 | 4.1 | Help button, `?` key and the sidebar entry exist; but only 5 of 14 pages have a topic (P5-01) |
+| Configurability | 3.0 | 3.6 | Add panel opens clean, query resets per source, PromQL is a text field, type picker has groups and search (X25.34, 35, 38 hold); two query fields remain (P5-10) |
+| Add data | 3.6 | 3.6 | unchanged; templates need a detour (P5-02) |
+| Correlation | 3.8 | 3.8 | 62 of 62 |
+| Consistency | 3.4 | 3.5 | fallback names packs correctly now; scan mode is announced on one tab only and the dialog contradicts it (P5-04); toast still covers dialogs (P5-11) |
+| Phone (390) | 3.6 | 3.5 | edit mode titles cut to "Re...", range card 3 to 4 rows, touch targets unchanged (P5-10, P5-12) |
+| Visualization | 3.6 | 3.9 | pie is one slice per series, fallback and picker fixed; clipping at default size costs a point (P5-03) |
+| Help (new) | n/a | 3.6 | clear pages, search with highlights, tour video plays in 0.35 s, story mode works; coverage and poster polish are the gaps (P5-01, P5-06 to P5-08) |
+
+### 15.3 Fixes from pass 4 verified (X25.34 to X25.40)
+
+| Task | Result | Evidence |
+|---|---|---|
+| X25.34 Add panel opens without an error | Holds on both sources and in dark and 390; preview is empty with "Choose a query to see a preview." then draws on its own after choosing prometheus | shots/P5-ed-addpanel-light-1440.jpg, P5-ed-addpanel-dark-390.jpg |
+| X25.35 query follows the source | Holds: PromQL source gets a "Query (PromQL)" text field with `up` and `{"type":"range"}`; the old logs query is gone. A second raw JSON box stays (P5-10) | P5-ed2-typesearch-light-1440.jpg |
+| X25.36 fallback names | Holds: "Markdown (Text visualizations, blocked)" and "Tagcloud (not installed)"; but the panel action is clipped (P5-03) | P5-fb-blocked-light-1440.jpg, P5-fb-missing-dark-390.jpg |
+| X25.37 pie by series | Holds: three slices (payment, checkout, ...), values and shares; ring is clipped at the bottom (P5-03) | P5-ed3-applied-light-1440.jpg |
+| X25.38 Save and picker | Holds: Save is greyed until a change and the "Unsaved changes" badge appears; picker has Charts and Text and controls groups and a search box ("Controls" sits under Charts, P5-10). Not fixed: first chart still starts low at 390 (P5-10) | P5-ed-edit-light-390.jpg, P5-ed3-pie-dark-390.jpg |
+| X25.39 scan sentence | Present in the install dialog but vague (P5-04, P5-14) | P5-adm3-dlg-ack-light-1440.jpg |
+| X25.40 toast | Text now says "in the sidebar"; it still sits over the lower left of every page and over dialog footers (P5-11) | P5-ed-addpanel-light-1440.jpg |
+
+### 15.4 New problems (ranked)
+
+| Id | Rank | Finding | Evidence |
+|---|---|---|---|
+| P5-01 | **major** | **Help covers 5 of 14 pages and says nothing when it does not.** Topics exist for Home (Getting started), Explorer, Metrics, Traces and Migration. On Dashboards, Search, Sample data, Feedback, Data sources, Extensions, Settings, My extensions, Developer tools and Hello the top-bar Help button and the `?` key open the plain index, titled "Help" with the same cards and only a "Back to the page" link; nothing says "no guide for this page yet" and the page name is not shown. Only Explorer, Metrics, Traces and Migration have an in-page "Help: ..." button; the pages a new admin struggles with most (Dashboards editor, Data sources, Extensions install and approval) have none, and search for "dashboard" finds only Migration text. The ask (a Help link from each page) is met for 4 pages. | video/help-link-no-topic-1440.webm; shots/P5-help-from-dashboards-light-1440.jpg, P5-help-from-dashboards-dark-390.jpg |
+| P5-02 | **major** | **Ready-made dashboards: the not-ready state sends you on a detour with the wrong default.** On a fresh workspace all three templates show "Needs Prometheus with the sample metrics. Install it first.", an "Install sample data" button and a disabled "Use template" (no reason on the button; the reason is the grey line above). "Install sample data" opens the whole Sample data page with `otel-logs (opensearch)` selected, but Service RED and Host and process need Prometheus; the right source has to be picked by hand, and there is no way back (browser Back only). After installing into Prometheus and returning, two templates become usable and Logs overview still says it needs OpenSearch, which is correct but never explained as a choice. When it works the result is good (Service RED shows 9 panels in 3.5 s). Preselect the source the template needs, install in a dialog or return to Dashboards, and put the reason in a title or helper line on the disabled button. | video/template-install-sample-data-1440.webm; shots/P5-dashboards-light-1440.jpg, P5-tpl-after-install-1440.jpg, P5-tpl-used-full-light-1440.jpg, P5-tpl-used-dark-390.jpg |
+| P5-03 | **major** | **Panels clip their content at the default size.** Each panel spends 45 px on a "Show data table / Download" row, and at the default height of 3 rows the rest is cut: the fallback text ends mid sentence ("... has not been approved to draw panels in this workspace." is half visible) and its action (Turn on / Install / Ask your admin) is below the cut, the donut ring is cut at the bottom ("100%" label half hidden), the time series loses its x axis and legend, and in the template the "Rate by service" legend shows one entry for five lines. The data is right; the frame is too small for the chrome. Move the two buttons into the panel menu or overlay them, and let the fallback grow. | shots/P5-fb-blocked-light-1440.jpg, P5-fb-missing-dark-390.jpg, P5-ed3-applied-light-1440.jpg, P5-tpl-used-full-light-1440.jpg |
+| P5-04 | **major** | **Scan mode is announced on one tab only, and the install dialog contradicts it.** With `extensions.scan.mode=warn` the admin sees the red notice only on the Trust tab (the last of five), not on Installed, Store or in the install dialog. The dialog still says "A serious finding stops the install", which is false in warn mode, and in off mode would be worse. The notice is styled as an error alert although the person did nothing wrong. Show a persistent one-line notice with the mode on Installed and Store, make the dialog text depend on the mode, and use the warning tone. | video/scan-mode-notice-only-on-trust-1440.webm; shots/P5-adm2-trust-light-1440.jpg, P5-adm2-store-light-1440.jpg, P5-adm3-dlg-ack-light-1440.jpg |
+| P5-05 | minor | **Agent panel with page data off: the starters and the status line promise more than they can do.** The toggle "Send page data: Off. Query text and result rows stay in your browser. Only the page and the data source go." is the right default and is clear. But the first suggestions are "Explain this chart" and "Which metric changed most in the last hour?", which need the data that is off, with no hint to turn it on; and "Sent to the model (2, 2 withheld)" does not say what the 2 and the 2 are. Dim or annotate the starters that need page data, and name the items ("page, data source; query and rows withheld"). At 390 the panel covers the whole screen, so the toggle is the only context. | video/agent-panel-page-data-off-1440.webm; shots/P5-ag-open-light-1440.jpg, P5-ag-open-dark-390.jpg |
+| P5-06 | minor | **Tour video polish.** The first frame (the poster) of every tour has a loading spinner baked into the recording; the labels disagree with the player ("Quick tour: Metrics (0:43)" above, 0:42 in the player; Explorer 0:44 vs 0:43; Traces 0:39 vs 0:38); the 16:9 clip has black bars left and right in the 4:3 box at 1440; the burned-in caption covers the area being explained. Playback itself starts in 0.35 s. | shots/P5-help-explorer-light-1440.jpg, P5-help2-metrics-light-1440.jpg, P5-help2-story-play-light-1440.jpg |
+| P5-07 | minor | **Help search results are hard to tell apart.** Two of the four hits for "dashboard" carry the identical title "Migration: move to OpenTelemetry" (one is the summary, one a body paragraph) with no section name or "In section ..." label; hits are ordered by section hit first, topic summaries after. Highlighting and the result count are good. Show topic and section as a breadcrumb on every hit and link to the section. | shots/P5-help2-search-dashboard-light-1440.jpg |
+| P5-08 | minor | **Story mode at 390 loses the active step.** After "Next" the page keeps the video half under the top bar and the highlighted step in the list is below the fold (step 5 of 9 shown, its text in the list out of view). Keyboard arrows are described; there is no Previous/Next on a sticky bar. | video/help-story-mode-390.webm; shots/P5-help-story-next-light-390.jpg, P5-help2-story-step3-dark-390.jpg |
+| P5-09 | minor | **Templates block layout.** The heading is "Templates" (the ask names it "Start from a template"), the block is inset 116 px from the left edge of the list above and 116 px from the right, so it looks like a different page; at 390 the filter input is not full width and the top bar title is cut to "Dash...". | shots/P5-dashboards-light-1440.jpg, P5-dashboards-dark-390.jpg |
+| P5-10 | minor | **Panel editor remainders.** (a) A second raw "Query (JSON)" box (160 px high) sits under the PromQL field with `{"type":"range"}`; for most people it is noise. (b) "Controls" is listed under Charts although it is an input. (c) Edit mode at 390: panel titles cut to "Re..." and "CP...", two panels side by side at 160 px each, Show data table and Download wrap to two rows, the time range card is 4 rows (chips, Custom, Variables, Add panel, Refresh), so P4-07 is only fixed in view mode at 1440. | shots/P5-ed2-typesearch-light-1440.jpg, P5-ed-edit-light-390.jpg, P5-ed3-pie-dark-390.jpg |
+| P5-11 | minor | **The "5 new feedback items" toast is still over the lower-left of every first load**, including the footer area of the Add panel dialog, the Install dialog and charts (visible in nearly every screenshot). X25.40 fixed the text only. Show it once per session and not while a dialog is open. | shots/P5-ed-addpanel-light-1440.jpg, P5-adm3-dlg-dark-390.jpg |
+| P5-12 | minor | **Pass 4 bar items not met.** Touch targets: the 17 screens with a control under 40 px at 390 are the same 17 (Dashboard editor and panel editor 18 px). Step budgets (add data source 4 and 5, install 5 and 6, policy at 390 5) are unchanged. | p5/metrics.json |
+| P5-13 | minor | **Coverage gap in the review itself.** `scripts/ux-metrics.mjs` still boots without `help` flows and without the three viz packs (the packs failed to install in the runner: "install undefined: 422"), so the Help, template and panel type flows are not in the task table. | run log of this pass |
+| P5-14 | nit | The install dialog repeats the scan caveat twice (the grey note and the checkbox) and says "the result is shown when you approve it", which is vague at the moment of the choice; stat panels print the caption "value" under the number; bar chart x labels are cut to "2026-12-.." ten times; the "..." row menus are very light (contrast) in the dashboards list. | shots/P5-adm3-dlg-ack-light-1440.jpg, P5-tpl-used-full-light-1440.jpg, P5-dashboards-light-1440.jpg |
+
+Dark mode: Help (index, topic, story), Dashboards list and templates, Add panel, fallback, Extensions install and Trust tab, agent panel walked at 1440 and 390; no token or contrast failure other than the faint "..." menus (P5-14); no horizontal page scroll at 390.
+
+### 15.5 What improved or is good (do not regress)
+
+Add panel is clean on open; the PromQL field; groups and search in the type picker; pie by series; pack names in the fallback and banner; the scan sentence exists; Help: topic pages with "On this page" chips, a video that starts in 0.35 s, captions, transcript, story mode with Previous, Next and "Play from this step", search with highlights and counts; the `?` key and the top-bar button agree; the agent panel defaults page data to off and says so in plain words; 62 of 62 tasks pass.
+
+### 15.6 Proposed tasks (X25.46 and up; Backlog is not edited by this pass)
+
+| Task | Fix | Closes | Effort |
+|---|---|---|---|
+| X25.46 | Help coverage: one topic per core page (Dashboards incl. editor and templates, Data sources, Extensions, Settings, Search, Sample data, Feedback); an in-page Help link on each; the plain index says "No guide for this page yet" and shows the page name | P5-01 | M |
+| X25.47 | Templates: preselect the needed source, install in place (dialog) and return, reason on the disabled button, align the block, rename to "Start from a template" | P5-02, P5-09 | M |
+| X25.48 | Panel frame: buttons into a menu or overlay, body fills the frame, fallback shows its action and grows; legend for every series | P5-03 | M |
+| X25.49 | Scan mode: one-line notice on Installed and Store, warning tone, dialog text per mode | P5-04, P5-14 | S |
+| X25.50 | Agent starters and context line: annotate what needs page data, name the withheld items | P5-05 | S |
+| X25.51 | Help media: poster without spinner, durations from the file, no letterbox at 1440, caption outside the picture area; search hits with breadcrumb; story step stays in view at 390 | P5-06 to P5-08 | M |
+| X25.52 | Panel editor: hide raw JSON behind "Advanced", move Controls out of Charts, readable edit mode at 390 | P5-10 | M |
+| X25.53 | Toast once per session, never over a dialog | P5-11 | S |
+| X25.54 | Carry X25.41 and X25.42 (touch targets, step budgets) with the budget enforced in CI; add runner flows and install the viz packs in `ux-metrics.mjs` (Help link, `?`, story mode, templates, add panel per pack) | P5-12, P5-13 | M |
+
+### 15.7 Raised bar for pass 6
+
+Median content share at 1440 at least 30%; every screen at 390 with `minTarget` of 40 px (17 fail, unchanged for two passes: the ratchet should now fail the build); every core page has a Help topic and an in-page link (4 of 14 today); a template can be made ready and used in 3 steps without leaving Dashboards (about 6 and a page change today); no panel clips its text, chart axis or action at default size; scan mode shown on every page where an admin installs; Help tour video poster without a spinner; add-panel to saved dashboard in 4 steps, measured in the runner.
+
+### 15.8 What could not be measured
+
+A non-admin view of the fallback and of the templates (only the admin account was used, so the "Ask your admin" wording is unverified); real Prometheus and OpenSearch (fake sources only); the audio of the tour videos (the clips are silent, captions and transcript only); screen reader use; real devices; the Extensions admin time of 599 ms (single run, not repeated).
