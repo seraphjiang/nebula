@@ -88,7 +88,7 @@ test.describe("datasource management (fake OpenSearch)", () => {
   test("the screen: add with a credential, secrets never reach the page context, test, second datasource, default, edit, delete", async ({ browser }) => {
     const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/settings/datasources");
     await ready(page);
-    await expect(page.getByText("No data sources yet")).toBeVisible();
+    await expect(page.getByText("Connect your first data source")).toBeVisible();
     await page.getByTestId("ds-add").click();
     await page.getByTestId("ds-type").selectOption("opensearch");
     await page.getByTestId("ds-name").fill("ui-one");
@@ -109,22 +109,26 @@ test.describe("datasource management (fake OpenSearch)", () => {
     await page.getByTestId("dsf-baseUrl").fill(fake.url);
     await page.getByTestId("dialog-confirm").click();
     await expect(page.getByTestId("ds-row-ui-two")).toBeVisible();
+    await page.getByTestId("ds-menu-ui-two").click();
     await page.getByTestId("ds-default-ui-two").click();
     await expect(page.getByTestId("ds-row-ui-two")).toContainText("Default");
     await expect(page.getByTestId("ds-row-ui-one")).not.toContainText("Default");
+    await page.getByTestId("ds-menu-ui-one").click();
     await page.getByTestId("ds-edit-ui-one").click();
     await expect(page.getByTestId("dsc-password")).toHaveValue("");
     await page.getByTestId("ds-name").fill("ui-one-renamed");
     await page.getByTestId("dialog-confirm").click();
     await expect(page.getByTestId("ds-row-ui-one-renamed")).toBeVisible();
     expect((await runCommand(page, "datasource.list")).result.items.map((x) => x.name)).toEqual(expect.arrayContaining(["ui-one-renamed", "ui-two"]));
+    await page.getByTestId("ds-menu-ui-two").click();
     await page.getByTestId("ds-delete-ui-two").click();
     await page.getByTestId("dialog-confirm").click();
     await expect(page.getByTestId("ds-row-ui-two")).toHaveCount(0);
     await expect(page.getByTestId("ds-row-ui-one-renamed")).toContainText("Default");
+    await page.getByTestId("ds-menu-ui-one-renamed").click();
     await page.getByTestId("ds-delete-ui-one-renamed").click();
     await page.getByTestId("dialog-confirm").click();
-    await expect(page.getByText("No data sources yet")).toBeVisible();
+    await expect(page.getByText("Connect your first data source")).toBeVisible();
     await context.close();
   });
 

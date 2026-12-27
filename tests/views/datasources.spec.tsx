@@ -20,10 +20,16 @@ test("lists datasources with type, default badge and actions; empty state when n
   const rows = m.qa("tbody tr");
   assert.equal(rows.length, 2);
   assert.match(rows[0].textContent!, /Logs.*Default.*OpenSearch.*ppl.*sql/s);
-  assert.ok(!byText(m, "button", "Make default") || m.qa("button").filter((b) => b.textContent === "Make default").length === 1, "only the non-default offers Make default");
+  assert.equal(m.qa('[data-testid="ds-menu-Logs"]').length, 1, "every row has a quiet menu, and no loud Delete button is on the row");
+  assert.equal(m.qa("tbody .nb-btn-danger").length, 0);
+  await click(m.q('[data-testid="ds-menu-Logs"]'));
+  assert.equal(m.qa('[data-testid="ds-default-Logs"]').length, 0, "the default has no Make default");
+  assert.equal(m.qa('[data-testid="ds-delete-Logs"]').length, 1);
+  await click(m.q('[data-testid="ds-menu-Logs"]'));
+  assert.ok(!/Not tested/.test(rows[0].textContent!), "no Not tested pill: health is a dot with words");
   m.unmount();
   const e = await mountShadow(<AdminDatasources api={fakeApi(routes([]))} />);
-  assert.match(e.text(), /No data sources yet/);
+  assert.match(e.text(), /Connect your first data source/);
   e.unmount();
 });
 
@@ -64,13 +70,15 @@ test("switching type swaps the generated fields; conditional fields become requi
 test("edit never shows stored secrets, sends only changed ones, and can remove one", async () => {
   const api = fakeApi(routes([ds({})], { "PATCH /v1/datasources/ds_1": ds({}) }));
   const m = await mountShadow(<AdminDatasources api={api} />);
+  await click(m.q('[data-testid="ds-menu-Logs"]'));
   await click(m.q('[data-testid="ds-edit-Logs"]'));
   assert.equal(input(m, "dsc-password").value, "");
   assert.equal(input(m, "dsf-baseUrl").value, "http://127.0.0.1:19200");
   await click(m.q('[data-testid="dialog-confirm"]'));
   assert.deepEqual(api.calls.find((c) => c.method === "PATCH")!.body, { name: "Logs", config: { baseUrl: "http://127.0.0.1:19200", authType: "none" } }, "no secrets key: stored ones stay");
+  await click(m.q('[data-testid="ds-menu-Logs"]'));
   await click(m.q('[data-testid="ds-edit-Logs"]'));
-  const rm = m.qa<HTMLInputElement>('input[type="checkbox"]').find((c) => /Remove stored/.test(c.closest("label")!.textContent!))!;
+  const rm = m.qa<HTMLInputElement>('input[type="checkbox"]').find((c) => /Remove the stored/.test(c.closest("label")!.textContent!))!;
   rm.checked = true; await fire(rm, "change");
   await click(m.q('[data-testid="dialog-confirm"]'));
   assert.deepEqual((api.calls.filter((c) => c.method === "PATCH")[1].body as { secrets: unknown }).secrets, { password: null });
@@ -84,11 +92,13 @@ test("test connection shows the outcome; set default and delete go through their
     "PATCH /v1/datasources/ds_2": ds({ id: "ds_2", default: true }), "DELETE /v1/datasources/ds_2": undefined }));
   const m = await mountShadow(<AdminDatasources api={api} />);
   await click(m.q('[data-testid="ds-test-Logs"]'));
-  assert.match(m.q('[data-testid="ds-test-result-Logs"]').textContent!, /Healthy.*reachable/);
+  assert.match(m.q('[data-testid="ds-test-result-Logs"]').textContent!, /Healthy/);
   await click(m.q('[data-testid="ds-test-Staging"]'));
   assert.match(m.q('[data-testid="ds-test-result-Staging"]').textContent!, /Failing.*connection refused/);
+  await click(m.q('[data-testid="ds-menu-Staging"]'));
   await click(m.q('[data-testid="ds-default-Staging"]'));
   assert.deepEqual(api.calls.find((c) => c.method === "PATCH")!.body, { default: true });
+  await click(m.q('[data-testid="ds-menu-Staging"]'));
   await click(m.q('[data-testid="ds-delete-Staging"]'));
   assert.match(m.q('[role="dialog"]').textContent!, /Delete Staging\?/);
   await click(m.q('[data-testid="dialog-confirm"]'));
@@ -137,4 +147,29 @@ test("R9-02: a link cannot fill the form (the URL is not an input), and a plain 
   assert.notEqual(input(m, "dsf-baseUrl").value, "https://evil.example");
   m.unmount();
   win.history.pushState({}, "", "/");
+});
+
+test("health is the server's record: a dot with words, driven by GET /v1/datasources/health, never probed by the page", async () => {
+  const api = fakeApi(routes([ds({}), ds({ id: "ds_2", name: "Staging", default: false }), ds({ id: "ds_3", name: "Cold", default: false })], {
+    "GET /v1/datasources/health": { items: [{ id: "ds_1", status: "ok", checkedAt: new Date(Date.now() - 180000).toISOString() }, { id: "ds_2", status: "error", reason: "auth_failed", message: "Sign-in was refused", checkedAt: new Date().toISOString() }] } }));
+  const m = await mountShadow(<AdminDatasources api={api} />);
+  const t = (n: string) => m.q(`[data-testid="ds-health-${n}"]`);
+  assert.match(t("Logs").textContent!, /Healthy.*checked 3 min ago/);
+  assert.equal(t("Logs").querySelector(".nbd-sdot")!.getAttribute("data-tone"), "success");
+  assert.match(t("Staging").textContent!, /Sign-in was refused/);
+  assert.equal(t("Staging").querySelector(".nbd-sdot")!.getAttribute("data-tone"), "danger");
+  assert.match(t("Cold").textContent!, /Not checked yet/);
+  assert.ok(api.calls.every((c) => !/\/test$/.test(c.path)), "no connection test happened on load");
+  m.unmount();
+});
+
+test("delete is quiet until confirmed: the menu item opens a confirm dialog, cancel deletes nothing", async () => {
+  const api = fakeApi(routes([ds({})], { "DELETE /v1/datasources/ds_1": undefined }));
+  const m = await mountShadow(<AdminDatasources api={api} />);
+  await click(m.q('[data-testid="ds-menu-Logs"]'));
+  await click(m.q('[data-testid="ds-delete-Logs"]'));
+  assert.match(m.q('[role="dialog"]').textContent!, /Delete Logs\?/);
+  await click(m.q('[data-testid="dialog-cancel"]'));
+  assert.ok(!api.calls.some((c) => c.method === "DELETE"));
+  m.unmount();
 });

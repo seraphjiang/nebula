@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { useState } from "preact/hooks";
-import { Button, Input, Select, Dialog, Tabs, Badge, Card, Tooltip, ToastProvider, useToast, DataTable, Panel, windowRange } from "../src/index.js";
+import { Button, Checkbox, Radio, Input, Select, Dialog, Tabs, Badge, Card, Tooltip, ToastProvider, useToast, DataTable, Panel, windowRange } from "../src/index.js";
 import { CommandPalette, fieldsFromSchema } from "../src/palette.js";
 import { mountShadow, click, key, type, fire, act } from "./harness.js";
 
@@ -188,5 +188,29 @@ test("R27-03 palette forms: secret-like string properties become masked, redacte
   await act(() => new Promise<void>((r) => setTimeout(r, 20)));
   assert.equal((ran[0] as { pw: string }).pw, "hunter2", "the command still receives the value");
   assert.equal(input("pw").value, "", "the secret does not stay in the field state");
+  m.unmount();
+});
+
+test("Checkbox and Radio: kit-drawn inputs with label and description wiring, change events, disabled state", async () => {
+  let c = false, r = "a";
+  const m = await mountShadow(<>
+    <Checkbox label="Logs" description="OpenTelemetry log records" data-testid="cb" checked={c} onChange={(e) => { c = (e.currentTarget as HTMLInputElement).checked; }} />
+    <Radio name="mode" label="Deterministic" checked={r === "a"} data-testid="ra" onChange={() => { r = "a"; }} />
+    <Radio name="mode" label="Random" description="New seed each time" data-testid="rb" onChange={() => { r = "b"; }} />
+    <Checkbox label="Metrics" disabled data-testid="off" />
+  </>);
+  const cb = m.q<HTMLInputElement>('[data-testid="cb"]');
+  assert.equal(cb.type, "checkbox");
+  assert.ok(cb.classList.contains("nb-checkbox"));
+  assert.equal(m.q('[data-testid="ra"]').className, "nb-radio");
+  assert.equal(m.shadow.getElementById(cb.getAttribute("aria-describedby")!)?.textContent, "OpenTelemetry log records");
+  assert.equal(m.q('[data-testid="ra"]').getAttribute("aria-describedby"), null, "no description, no describedby");
+  assert.equal(m.q("label").getAttribute("for"), cb.id, "the label is bound to its input");
+  cb.checked = true; await fire(cb, "change"); // a synthetic click does not toggle in happy-dom
+  assert.equal(c, true);
+  await fire(m.q('[data-testid="rb"]'), "change");
+  assert.equal(r, "b");
+  assert.ok(m.q('[data-testid="off"]').closest("label")!.classList.contains("nb-choice-off"));
+  assert.equal((m.q('[data-testid="off"]') as HTMLInputElement).disabled, true);
   m.unmount();
 });

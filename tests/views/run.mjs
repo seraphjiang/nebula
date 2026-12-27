@@ -13,7 +13,7 @@ const entries = readdirSync(here).filter((f) => /\.spec\.tsx?$/.test(f)).map((f)
 await build({
   entryPoints: entries, outdir: out, bundle: true, format: "esm", platform: "node", target: "node22",
   jsx: "automatic", jsxImportSource: "preact", loader: { ".css": "text" }, outExtension: { ".js": ".mjs" },
-  alias: { "@nebula/ui": join(root, "packages/ui/src/index.ts") }, nodePaths: [join(root, "node_modules")],
+  alias: { "@nebula/ui/data": join(root, "packages/ui/src/data.ts"), "@nebula/ui": join(root, "packages/ui/src/index.ts") }, nodePaths: [join(root, "node_modules")],
   external: ["happy-dom", "node:*"], logLevel: "warning",
 });
 const files = readdirSync(out).filter((f) => f.endsWith(".mjs")).map((f) => join(out, f));

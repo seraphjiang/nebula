@@ -200,7 +200,7 @@ test("search docs: dashboards index panel titles and query text; datasources ind
 // ---- the Search extension's entry: agent action and graceful absence of ctx.agent ----
 const searchOut = join(tmp, "search-entry.mjs");
 await build({ entryPoints: [join(root, "extensions/search/web/src/index.ts")], outfile: searchOut, bundle: true, format: "esm", logLevel: "silent", platform: "node",
-  jsx: "automatic", jsxImportSource: "preact", loader: { ".css": "text" }, alias: { "@nebula/ui": join(root, "packages/ui/src/index.ts") }, external: ["@nebula/sdk"],
+  jsx: "automatic", jsxImportSource: "preact", loader: { ".css": "text" }, alias: { "@nebula/ui/data": join(root, "packages/ui/src/data.ts"), "@nebula/ui": join(root, "packages/ui/src/index.ts") }, external: ["@nebula/sdk"],
   plugins: [{ name: "sdk-stub", setup: (b) => b.onResolve({ filter: /^@nebula\/sdk$/ }, () => ({ path: join(root, "packages/sdk/src/index.ts") })) }] });
 const searchExt = (await import(pathToFileURL(searchOut).href)).default;
 

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ChartPanel, Chips, DataToolbar, ErrorState, KeyHint, RangePicker, Segmented, ToolbarGroup, RANGE_PRESETS, rangeLabel, dataCssText, adoptDataStyles } from "../src/data.js";
+import { ChartPanel, Chips, DataToolbar, ErrorState, KeyHint, RangePicker, RowMenu, Segmented, StatusDot, ToolbarGroup, RANGE_PRESETS, rangeLabel, dataCssText, adoptDataStyles } from "../src/data.js";
 import { mountShadow, key, click, type, act } from "./harness.js";
 
 test("RANGE_PRESETS and rangeLabel: presets read as words, anything else as from to to", () => {
@@ -84,5 +84,30 @@ test("the data stylesheet is adopted once per root and is tokens only", async ()
   assert.equal(n1, n0 + 1, "adopted once");
   assert.equal(count(), n1, "not again");
   void act;
+  m.unmount();
+});
+
+test("RowMenu: opens from the button, arrows move, Enter selects and closes, Escape returns focus; danger items are marked; StatusDot keeps its words", async () => {
+  const hits: string[] = [];
+  const m = await mountShadow(<><RowMenu label="Actions for x" testId="menu" items={[
+    { id: "a", label: "Edit", onSelect: () => hits.push("a"), testId: "ia" }, { id: "d", label: "Disabled", disabled: true, onSelect: () => hits.push("d") },
+    "separator", { id: "z", label: "Delete", danger: true, onSelect: () => hits.push("z"), testId: "iz" }]} /><StatusDot tone="success" testId="dot">Healthy</StatusDot></>);
+  const btn = m.q<HTMLButtonElement>('[data-testid="menu"]');
+  assert.equal(btn.getAttribute("aria-expanded"), "false");
+  assert.equal(m.qa('[role="menu"]').length, 0);
+  await click(btn);
+  assert.equal(btn.getAttribute("aria-expanded"), "true");
+  assert.equal(m.qa('[role="menuitem"]').length, 3);
+  assert.ok(m.q('[data-testid="iz"]').className.includes("nbd-menu-danger"));
+  await key(m.q('[data-testid="ia"]'), "ArrowDown");
+  assert.equal(m.shadow.activeElement, m.q('[data-testid="iz"]'), "arrow skips the disabled item");
+  await key(m.q('[data-testid="iz"]'), "Escape");
+  assert.equal(m.qa('[role="menu"]').length, 0);
+  await click(btn);
+  await click(m.q('[data-testid="iz"]'));
+  assert.deepEqual(hits, ["z"]);
+  assert.equal(m.qa('[role="menu"]').length, 0);
+  assert.equal(m.q('[data-testid="dot"]').getAttribute("data-tone"), "success");
+  assert.match(m.q('[data-testid="dot"]').textContent ?? "", /Healthy/);
   m.unmount();
 });

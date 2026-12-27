@@ -1,10 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ExtensionContext } from "@nebula/sdk";
-import { Badge } from "@nebula/ui";
+import { Button, EmptyState, Icon, Kbd, PageHeader, Skeleton } from "@nebula/ui";
+import { Chips, ErrorState } from "@nebula/ui/data";
 import { search, tokenize, type Hit, type Kind } from "../../../_shared/src/search-core";
 import { loadCorpus } from "./corpus";
 
-const KINDS: { id: Kind; label: string }[] = [{ id: "dashboard", label: "Dashboards" }, { id: "query", label: "Queries" }, { id: "datasource", label: "Datasources" }];
+const KINDS: { id: Kind; label: string; icon: string; noun: string }[] = [
+  { id: "dashboard", label: "Dashboards", icon: "grid", noun: "dashboard" },
+  { id: "query", label: "Saved queries", icon: "list", noun: "saved query" },
+  { id: "datasource", label: "Data sources", icon: "layers", noun: "data source" },
+];
+const kindOf = (k: Kind) => KINDS.find((x) => x.id === k)!;
 
 /** Splits text so the matched terms can be wrapped in <mark>. */
 export function highlight(text: string, terms: readonly string[]) {
@@ -17,10 +23,14 @@ export function Search({ ctx, initial }: { ctx: ExtensionContext; initial: strin
   const [q, setQ] = useState(initial);
   const [kinds, setKinds] = useState<Kind[]>([]);
   const [corpus, setCorpus] = useState<Awaited<ReturnType<typeof loadCorpus>> | null>(null);
+  const [failed, setFailed] = useState("");
   const [active, setActive] = useState(0);
   const input = useRef<HTMLInputElement>(null);
-  useEffect(() => { void loadCorpus(ctx).then(setCorpus); }, [ctx]);
-  const hits: Hit[] = useMemo(() => (corpus ? search(corpus.index, q, { limit: 30, kinds: kinds.length ? kinds : undefined }) : []), [corpus, q, kinds]);
+  const load = () => { setFailed(""); setCorpus(null); loadCorpus(ctx).then(setCorpus, (e) => setFailed(String((e as Error)?.message ?? e))); };
+  useEffect(load, [ctx]); // eslint-disable-line react-hooks/exhaustive-deps
+  const raw = useMemo(() => (corpus ? search(corpus.index, q, { limit: 30, kinds: kinds.length ? kinds : undefined }) : []), [corpus, q, kinds]);
+  // Grouped by kind (dashboards first), best match first inside each group; the arrow keys walk this same order.
+  const hits: Hit[] = useMemo(() => KINDS.flatMap((k) => raw.filter((h) => h.doc.kind === k.id)), [raw]);
   useEffect(() => setActive(0), [q, kinds]);
   useEffect(() => {
     const d = ctx.agent?.publishContext?.("search", { query: q, kinds, results: hits.slice(0, 10).map((h) => ({ kind: h.doc.kind, id: h.doc.id, title: h.doc.title })) });
@@ -37,32 +47,70 @@ export function Search({ ctx, initial }: { ctx: ExtensionContext; initial: strin
   };
   useEffect(() => { document.getElementById("sr-" + active)?.scrollIntoView?.({ block: "nearest" }); }, [active]);
   const counts = useMemo(() => { const c: Record<string, number> = {}; for (const d of corpus?.docs ?? []) c[d.kind] = (c[d.kind] ?? 0) + 1; return c; }, [corpus]);
+  // Starters drawn from what exists: the first title of each kind, so the examples always return something.
+  const examples = useMemo(() => KINDS.flatMap((k) => (corpus?.docs ?? []).filter((d) => d.kind === k.id).slice(0, 1).map((d) => d.title)).slice(0, 4), [corpus]);
+  const total = corpus?.docs.length ?? 0;
+  const searching = q.trim().length > 0;
+  let flat = -1;
   return (
-    <div class="sx" onKeyDown={(e) => { if (e.key === "/" && e.target !== input.current) { e.preventDefault(); input.current?.focus(); } }}>
-      <h1 class="sx-h">Search</h1>
-      <div class="nb-field">
-        <label class="nb-label" for="sx-q">Search dashboards, saved queries and datasources</label>
-        <input id="sx-q" ref={input} class="nb-input sx-input" type="search" role="combobox" aria-expanded={hits.length > 0} aria-controls="sx-list" aria-autocomplete="list" aria-activedescendant={hits.length ? "sr-" + active : undefined}
-          placeholder="Type to search (press / to focus)" autocomplete="off" value={q} onInput={(e) => setQ((e.currentTarget as HTMLInputElement).value)} onKeyDown={onKey} />
-      </div>
-      <div class="sx-kinds" role="group" aria-label="Filter by kind">
-        {KINDS.map((k) => (
-          <button key={k.id} type="button" class="sx-chip" aria-pressed={kinds.includes(k.id)} onClick={() => setKinds((cur) => (cur.includes(k.id) ? cur.filter((x) => x !== k.id) : [...cur, k.id]))}>{k.label}{counts[k.id] !== undefined ? ` (${counts[k.id]})` : ""}</button>
-        ))}
-      </div>
-      {corpus?.problems.map((p) => <p key={p} class="nb-hint">Not searched: {p}</p>)}
-      <div class="nb-sr" role="status" aria-live="polite">{!corpus ? "Loading index" : q.trim() ? `${hits.length} result${hits.length === 1 ? "" : "s"}` : ""}</div>
-      {!corpus ? <p class="nb-hint">Loading index...</p> : !q.trim() ? <p class="nb-hint">{corpus.docs.length} items indexed. Start typing.</p> : !hits.length ? <p class="nb-hint">No results for "{q}".</p> : (
-        <ul id="sx-list" class="sx-list" role="listbox" aria-label="Search results">
-          {hits.map((h, i) => (
-            <li key={h.doc.kind + h.doc.id} id={"sr-" + i} role="option" aria-selected={i === active} class={"sx-item" + (i === active ? " sx-active" : "")} data-kind={h.doc.kind}
-              onMouseEnter={() => setActive(i)} onClick={() => open(h)}>
-              <div class="sx-top"><Badge tone={h.doc.kind === "dashboard" ? "primary" : h.doc.kind === "query" ? "success" : "neutral"}>{h.doc.kind}</Badge><span class="sx-title">{highlight(h.doc.title, terms)}</span><span class="sx-score" title="relevance score">{h.score.toFixed(2)}</span></div>
-              <div class="sx-snip">{highlight(h.snippet, terms)}</div>
-            </li>
+    <div class="sx" data-testid="search" onKeyDown={(e) => { if (e.key === "/" && e.target !== input.current && !(e.target as HTMLElement).closest?.("input,textarea,select")) { e.preventDefault(); input.current?.focus(); } }}>
+      <PageHeader title="Search" description="Find dashboards, saved queries and data sources by name or by what is inside them." />
+      <div class="sx-bar">
+        <div class="sx-field">
+          <Icon name="search" size={16} />
+          <input id="sx-q" ref={input} class="sx-input" type="text" role="combobox" aria-label="Search dashboards, saved queries and data sources" aria-expanded={hits.length > 0} aria-controls="sx-list" aria-autocomplete="list" aria-activedescendant={hits.length ? "sr-" + active : undefined}
+            placeholder="Search by name, panel title or query text" autocomplete="off" spellcheck={false} value={q} onInput={(e) => setQ((e.currentTarget as HTMLInputElement).value)} onKeyDown={onKey} />
+          {q ? <button type="button" class="sx-clear" aria-label="Clear search" onClick={() => { setQ(""); input.current?.focus(); }}><Icon name="x" size={14} /></button> : <span class="sx-slash" title="Press / to focus"><Kbd>/</Kbd></span>}
+        </div>
+        <div class="sx-kinds" role="group" aria-label="Filter by kind">
+          {KINDS.map((k) => (
+            <button key={k.id} type="button" class="sx-chip" aria-pressed={kinds.includes(k.id)} onClick={() => setKinds((cur) => (cur.includes(k.id) ? cur.filter((x) => x !== k.id) : [...cur, k.id]))}>{k.label}{counts[k.id] !== undefined ? <span class="sx-n"> {counts[k.id]}</span> : null}</button>
           ))}
-        </ul>
-      )}
+        </div>
+      </div>
+      {corpus?.problems.map((p) => <p key={p} class="nb-hint sx-problem"><Icon name="alert-triangle" size={14} />Not searched: {p}</p>)}
+      <div class="nb-sr" role="status" aria-live="polite">{!corpus ? "Loading index" : searching ? `${hits.length} result${hits.length === 1 ? "" : "s"}` : ""}</div>
+      {failed ? <ErrorState title="Search could not load" message={failed} onRetry={load} />
+        : !corpus ? <div class="sx-skel" role="status" aria-label="Loading index">{[0, 1, 2].map((i) => <Skeleton key={i} lines={2} />)}</div>
+        : total === 0 ? <EmptyState icon="search" title="Nothing to search yet" description="Search covers dashboards, saved queries and data sources. Create one and it shows up here."
+            actions={<><Button onClick={() => ctx.ui.navigate("/dashboards")}>Create a dashboard</Button><Button variant="outline" onClick={() => ctx.ui.navigate("/explorer")}>Open Explorer</Button></>} />
+        : !searching ? (
+          <div class="sx-start">
+            <p class="sx-count" data-testid="sx-count">{total} {total === 1 ? "item" : "items"} indexed{KINDS.some((k) => counts[k.id]) ? ": " + KINDS.filter((k) => counts[k.id]).map((k) => `${counts[k.id]} ${k.label.toLowerCase()}`).join(", ") : ""}.</p>
+            {examples.length > 0 && <Chips label="Example searches" lead="Try" items={examples.map((t) => ({ label: t, onPick: () => { setQ(t); input.current?.focus(); } }))} />}
+            <p class="nb-hint">Matches words in names, tags, panel titles, query text and data source fields. Use the arrow keys to move and Enter to open.</p>
+          </div>
+        ) : !hits.length ? <EmptyState icon="search" title={`No results for "${q}"`} description={kinds.length ? "Try removing a kind filter or a word." : "Check the spelling, or try a shorter word."}
+            actions={<>{kinds.length > 0 && <Button variant="outline" size="sm" onClick={() => setKinds([])}>Search all kinds</Button>}<Button variant="ghost" size="sm" onClick={() => setQ("")}>Clear search</Button></>} />
+        : (
+          <ul id="sx-list" class="sx-list" role="listbox" aria-label="Search results">
+            {KINDS.map((k) => {
+              const group = hits.filter((h) => h.doc.kind === k.id);
+              if (!group.length) return null;
+              return (
+                <li key={k.id} role="presentation" class="sx-group">
+                  <div class="sx-gh" aria-hidden="true">{k.label}<span class="sx-n"> {group.length}</span></div>
+                  <ul role="group" aria-label={k.label}>
+                    {group.map((h) => {
+                      const i = ++flat;
+                      return (
+                        <li key={h.doc.kind + h.doc.id} id={"sr-" + i} role="option" aria-selected={i === active} class={"sx-item" + (i === active ? " sx-active" : "")} data-kind={h.doc.kind}
+                          onMouseEnter={() => setActive(i)} onClick={() => open(h)}>
+                          <span class="sx-ico"><Icon name={k.icon} size={16} /></span>
+                          <span class="sx-main">
+                            <span class="sx-title">{highlight(h.doc.title, terms)}</span>
+                            <span class="sx-snip">{highlight(h.snippet, terms)}</span>
+                          </span>
+                          <span class="sx-go" aria-hidden="true">{i === active ? <Kbd>Enter</Kbd> : <Icon name="chevron-right" size={14} />}</span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </li>
+              );
+            })}
+          </ul>
+        )}
     </div>
   );
 }

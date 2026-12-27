@@ -71,9 +71,11 @@ export function createStore(ctx: ExtensionContext, opts: { pollMs?: number } = {
     get: () => s,
     subscribe(f: () => void) { subs.add(f); return () => void subs.delete(f); },
     ds, sink, existing,
+    go: (path: string) => ctx.ui.navigate(path),
     dispose() { gone = true; clearTimeout(timer); subs.clear(); },
 
     async init() {
+      if (s.setupError || !s.loading) set({ loading: true, setupError: "" });
       if (!s.isAdmin) { set({ loading: false }); return; }
       try {
         const [catalog, list] = await Promise.all([call<Catalog>("GET", "/v1/sampledata/datasets"), ctx.data.listDatasources()]);

@@ -172,3 +172,7 @@ The growth buys two themes, about 45 components and a real chrome; the biggest s
 ## Data pages (X21.4)
 
 `@nebula/ui/data` holds the shared data-page parts: `DataToolbar`, `RangePicker` (presets plus a custom range), `Segmented`, `ChartPanel`, `Workbench` (split layout, resizable sidebar), `ErrorState` (retry), `Chips`, `KeyHint`. Tokens only, both themes, usable at 390 px. Budget: `dist/data.js` 10 KB gzip. Tabs have a `pill` variant for Settings.
+
+### Choices, row menus and status (X22)
+
+`Checkbox` and `Radio` (main entry) are drawn by the kit with a label and an optional one-line description; native browser controls are not used in pages. `RowMenu` and `StatusDot` (data entry) are the quiet way to show row actions and health: a `...` menu with the destructive item last (it opens a confirm dialog), and a 7 px dot with words instead of a pill on every row. Dashboards (card grid, empty state with a starter), Search (grouped result rows, example searches), Sample data (four numbered steps with a sticky action bar and a success state) and Data sources (health from the server record, single Test action) are built this way.

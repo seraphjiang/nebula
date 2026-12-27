@@ -3,3 +3,4 @@
 export { DataToolbar, ToolbarGroup, Segmented, RangePicker, RANGE_PRESETS, rangeLabel, type DataRange, type SegmentedOption } from "./data/toolbar.js";
 export { ChartPanel, Workbench, ErrorState, Chips, KeyHint, SidePanel, type ChartPanelProps, type LegendItem } from "./data/layout.js";
 export { dataCssText, adoptDataStyles, useDataStyles } from "./data/styles.js";
+export { RowMenu, StatusDot, type MenuItem, type MenuEntry } from "./data/menu.js";
