@@ -313,13 +313,13 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 - [x] X25.3 Make the review recurring: scripts/ux-metrics.mjs computes the density and effort numbers so every pass is comparable; a regression budget in tests; the bar is raised every pass
 
 ## X26 Feedback extension (user request 2026-12-27)
-- [ ] X26.1 nebula.feedback extension: one-click screen capture, attach page context (preview, redaction, opt-in), paste an image from the clipboard, free text and category, submit to admins; admin inbox (list, filter, status, comment, export), per-tenant storage with size caps, rate limit and audit, public API in the spec, automatable commands, agent tool to read the inbox for admins
+- [x] X26.1 nebula.feedback extension: one-click screen capture, attach page context (preview, redaction, opt-in), paste an image from the clipboard, free text and category, submit to admins; admin inbox (list, filter, status, comment, export), per-tenant storage with size caps, rate limit and audit, public API in the spec, automatable commands, agent tool to read the inbox for admins
 
 ## Review pass 34 (2026-12-27)
-- [ ] R34-01 Explorer compileSearch SQL branch escapes only quotes, not backslash or control chars, and `source` is not validated before FROM / source= (minor): validate source against /^[\w.*-]+$/, quote SQL per dialect or refuse backslash and control characters; tests incl. crafted share links and saved queries
-- [ ] R34-02 searchValue rewrites a double quote to a single quote so a quick filter can match another value (nit)
-- [ ] R34-03 tokenize gives no hint for unbalanced quote or paren (nit)
-- [ ] R34-04 multi-value SQL != excludes NULL rows (nit)
+- [x] R34-01 Explorer compileSearch SQL branch escapes only quotes, not backslash or control chars, and `source` is not validated before FROM / source= (minor): validate source against /^[\w.*-]+$/, quote SQL per dialect or refuse backslash and control characters; tests incl. crafted share links and saved queries
+- [x] R34-02 searchValue rewrites a double quote to a single quote so a quick filter can match another value (nit)
+- [x] R34-03 tokenize gives no hint for unbalanced quote or paren (nit)
+- [x] R34-04 multi-value SQL != excludes NULL rows (nit)
 - [ ] X24.3b Metrics and Traces remaining from UX-FLOWS (S7-S9): legend table with isolate, anomaly band, RED tiles and scatter; trace detail insight strip and span drawer; back-stack and context chip across signals; dev-stack suites (NEBULA_DEVDATA=1) need updating for edit-promql/options steps and the new Traces filter ids; nav rail collapsed by default on Metrics and Traces
 
 ## X25 pass 1 ranked fixes (docs/UX-REVIEW-3.md; evidence in docs/ux/review3/)
@@ -334,3 +334,5 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 - [ ] X25.13 Dashboards: real query field for panels instead of raw JSON; 12px minimum font; mobile tab bar
 - [ ] X25.14 Unmeasured in pass 1: real latency, API token creation on the live site, extension policy and install at 390px (row menu did not open in 3 automated attempts), keyboard-only effort, screen reader, zoom, dark mode scoring
 - [ ] X25.15 Ratchet: docs/ux/review3/budget-ratchet.json must pass; budget-target.json fails today by design; tighten each pass
+- [ ] R35-01 metricsLink (extensions/_shared/src/links.ts) hardcodes http_requests_total{service=...} and omits \n in escaping (nit): use the datasource names and escape \n [lane D]
+- [ ] X26.2 Feedback follow-ups: top-bar entry point (needs a shell extension point for the top bar), submit must require a signed-in user session not a read-only API token, per-admin unread tracking, persistent rate limit, capture check in Firefox and Safari and the getDisplayMedia fallback, paste with real clipboard permission

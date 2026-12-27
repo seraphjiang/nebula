@@ -1,0 +1,21 @@
+{
+  "id": "nebula.feedback",
+  "name": "Feedback",
+  "version": "0.1.0",
+  "description": "Send feedback from any page in two clicks: a note, a screenshot of the page (or an image pasted from the clipboard) with a blur tool, and, only if you choose, details about the page. Admins triage it in an inbox with status, notes and export.",
+  "engines": { "nebula": "^0.1.0", "sdk": "^0.1.0" },
+  "coreExtension": true,
+  "web": { "entry": "web/index.js", "styles": ["web/index.css"], "isolation": "shadow" },
+  "contributes": {
+    "agent": {
+      "tools": [
+        { "name": "list_feedback", "description": "Admins only: list feedback sent to this workspace (newest first) with status, category, route and the start of the text. Filter by status (new, triaged, done, wont-fix), category (bug, idea, question) and a search word.",
+          "inputSchema": { "type": "object", "additionalProperties": false, "properties": { "status": { "type": "string", "enum": ["new", "triaged", "done", "wont-fix"] }, "category": { "type": "string", "enum": ["bug", "idea", "question"] }, "q": { "type": "string", "maxLength": 100 }, "limit": { "type": "integer", "minimum": 1, "maximum": 50 } } }, "readOnly": true },
+        { "name": "get_feedback", "description": "Admins only: read one feedback item in full: text, route, status, notes and the page details the person chose to attach. Never includes the screenshot.",
+          "inputSchema": { "type": "object", "required": ["id"], "additionalProperties": false, "properties": { "id": { "type": "string", "pattern": "^fb_[0-9a-f]{16}$" } } }, "readOnly": true }
+      ],
+      "contexts": [{ "key": "feedback", "description": "Counts of feedback per status and which item is open. No text." , "sensitive": false }]
+    }
+  },
+  "permissions": ["page:capture", "page:context", "agent:contribute"]
+}

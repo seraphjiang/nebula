@@ -20,6 +20,7 @@ const EXTENSIONS = [
   { dir: "explorer" },
   { dir: "devtools", route: "/devtools" },
   { dir: "datasources", route: "/settings/datasources" },
+  { dir: "feedback", route: "/feedback" },
 ];
 
 let browser;

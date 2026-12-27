@@ -167,20 +167,21 @@ function Tools({ x, st }: { x: Store; st: State }) {
 
 // ------------------------------------------------------------------ list
 function List({ x, st }: { x: Store; st: State }) {
-  const actions = (
+  // X25.9: "New migration" exists once on the page: in the empty state while there is no job, in the header once there is one.
+  const tools = (
     <>
       <Button variant="outline" data-testid="open-queries" onClick={() => x.openTool("queries")}>Convert a query</Button>
       <Button variant="outline" data-testid="open-dashboards" onClick={() => x.openTool("dashboards")}>Import dashboards</Button>
-      <Button data-testid="new-migration" onClick={() => x.newMigration()}><Icon name="plus" size={14} />New migration</Button>
     </>
   );
+  const actions = <>{tools}<Button data-testid="new-migration" onClick={() => x.newMigration()}><Icon name="plus" size={14} />New migration</Button></>;
   return (
     <div class="mg-page" data-testid="migrate">
-      <PageHeader title="Migration" description="Move logs, traces and metrics from another system into OpenTelemetry storage, and convert queries and dashboards. Every step can be previewed first." actions={actions} />
+      <PageHeader title="Migration" description="Move logs, traces and metrics from another system into OpenTelemetry storage, and convert queries and dashboards. Every step can be previewed first." actions={st.jobs.length > 0 ? actions : undefined} />
       <Problem st={st} />
       {st.jobs.length === 0 ? (
         <EmptyState icon="arrow-right-left" title="No migrations yet" description="Start with a source you already run: Splunk, ClickHouse, Prometheus or OpenSearch. You pick what to move, preview the plan, and nothing is written until you confirm."
-          actions={<><Button data-testid="empty-new" onClick={() => x.newMigration()}>New migration</Button><Button variant="outline" onClick={() => x.openTool("dashboards")}>Import dashboards only</Button></>} />
+          actions={<><Button data-testid="new-migration" onClick={() => x.newMigration()}><Icon name="plus" size={14} />New migration</Button>{tools}</>} />
       ) : (
         <ul class="mg-jobs" data-testid="jobs">
           {st.jobs.map((j) => (

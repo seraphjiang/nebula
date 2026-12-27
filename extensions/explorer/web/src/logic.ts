@@ -263,11 +263,20 @@ export function parseSearch(text: string): Term[] {
   return out;
 }
 /** Quote a value for a search when it has spaces or special characters. */
-export const searchValue = (v: string) => (/^[\w.@:/+-]+$/.test(v) && !/^[<>]/.test(v) ? v : '"' + v.replace(/"/g, "'") + '"');
-/** The term text `field:value` (or `-field:value`) as the sidebar adds it. */
-export const termText = (field: string, value: string, negate = false) => `${negate ? "-" : ""}${field}:${searchValue(value)}`;
+export const searchValue = (v: string): string | null => (/^[\w.@:/+-]+$/.test(v) && !/^[<>]/.test(v) ? v : v.includes('"') ? null : '"' + v + '"');
+/** The term text `field:value` (or `-field:value`) as the sidebar adds it; null when the value has a double quote (the search has no escape, R34-02). */
+export const termText = (field: string, value: string, negate = false): string | null => { const q = searchValue(value); return q === null ? null : `${negate ? "-" : ""}${field}:${q}`; };
 /** Remove one raw term from a search text, keeping the rest. */
 export const removeTerm = (text: string, raw: string): string => tokenize(text).filter((t) => t !== raw).join(" ");
+
+/** A source (index or table) is a plain name: letters, digits, underscore, dot, star, dash (R34-01). */
+export const validSource = (v: unknown): v is string => typeof v === "string" && v.length <= 256 && /^[\w.*-]+$/.test(v);
+/** A plain-language hint when the text has an open quote or bracket (R34-03), else "". */
+export function balanceHint(text: string): string {
+  let q = false, depth = 0;
+  for (const ch of text) { if (ch === '"') q = !q; else if (!q && ch === "(") depth++; else if (!q && ch === ")" && depth > 0) depth--; }
+  return q ? "A quotation mark is not closed, so the rest of the search reads as one phrase." : depth > 0 ? "A bracket is not closed, so the rest of the search reads as one group." : "";
+}
 
 export interface Compiled { text: string; lang: "ppl" | "sql"; notes: string[] }
 const isNum = (v: string) => /^-?\d+(\.\d+)?$/.test(v);
@@ -276,17 +285,22 @@ const isNum = (v: string) => /^-?\d+(\.\d+)?$/.test(v);
  * message field with like). SQL: field terms only (free text needs PPL, which is said in `notes`). Never a head: the row cap is the request's maxRows,
  * so the histogram keeps working (it needs a plain search).
  */
-export function compileSearch(terms: Term[], source: string, lang: "ppl" | "sql", messageField = "body"): Compiled {
+export function compileSearch(terms: Term[], source: string, lang: "ppl" | "sql", messageField = "body", rawText = ""): Compiled {
   const notes: string[] = [];
+  const hint = balanceHint(rawText);
+  if (hint) notes.push(hint);
+  if (!validSource(source)) return { lang, notes: [...notes, "The table or index name is not a plain name (letters, digits, dot, dash, star), so nothing was run."], text: "" };
   if (lang === "sql") {
     const where: string[] = [];
     for (const t of terms) {
       if (t.kind === "text") { notes.push(`"${t.value}" is free text; this data source takes field:value terms only.`); continue; }
       const f = /^[A-Za-z_][\w.]*$/.test(t.field) ? t.field : null;
       if (!f) { notes.push(`${t.field} cannot be used as a column name.`); continue; }
+      // Dialects differ on backslash escapes, so a value with one (or a control character) is refused rather than guessed (R34-01).
+      if (t.values.some((v) => /[\\\u0000-\u001f\u007f]/.test(v))) { notes.push(`The value of ${t.field} has a backslash or control character, which this data source search cannot quote safely. Use SQL to search for it.`); continue; }
       const lit = (v: string) => (isNum(v) ? v : "'" + v.replace(/'/g, "''") + "'");
       const one = (v: string) => `${f} ${t.op} ${lit(v)}`;
-      where.push(t.values.length === 1 ? one(t.values[0]!) : t.op === "!=" ? `NOT (${t.values.map((v) => `${f} = ${lit(v)}`).join(" OR ")})` : `(${t.values.map(one).join(" OR ")})`);
+      where.push(t.values.length === 1 ? one(t.values[0]!) : t.op === "!=" ? `(${f} IS NULL OR ${f} NOT IN (${t.values.map(lit).join(", ")}))` : `(${t.values.map(one).join(" OR ")})`);
     }
     return { lang, notes, text: `SELECT * FROM ${source}${where.length ? " WHERE " + where.join(" AND ") : ""} LIMIT 100` };
   }

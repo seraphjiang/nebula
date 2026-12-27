@@ -5,7 +5,7 @@ import { takePivot, tracesLink, type MetricNames } from "../../../_shared/src/li
 import { metricNames } from "../../../_shared/src/metric-names";
 import { pivot, type Hop } from "../../../_shared/src/journey";
 import {
-  WIDE_RANGE, MODE_LABEL, shapeOf, autoColumns, compileSearch, fieldTypos, modeOf, parseSearch, sourceOfText, tableColumns, termText, replaceField, type Compiled, type EventCols, type Mode,
+  WIDE_RANGE, MODE_LABEL, shapeOf, autoColumns, compileSearch, validSource, fieldTypos, modeOf, parseSearch, sourceOfText, tableColumns, termText, replaceField, type Compiled, type EventCols, type Mode,
   DEFAULT_RANGE, densify, intervalMs, traceLink, DEFAULT_TIME_FIELD, LANGS, SAVED_PREFIX, addFilter, bucketRows, bucketsFromStats, errMessage, fromParams, histogramQuery, intervalFor, newId, resolve, timeFieldOf, toParams,
   canModify, metricsLink, startersFor, type Bucket, type Range, type Saved, type SavedItem,
 } from "./logic";
@@ -74,7 +74,7 @@ export function createExplorer(ctx: ExtensionContext, opts: { analyzeDelayMs?: n
     lang === "sql"
       ? (/clickhouse/i.test(type) ? "SELECT * FROM otel.otel_logs LIMIT 100" : /opensearch|elastic/i.test(type) ? "SELECT * FROM otel-logs-demo LIMIT 100" : "SELECT 1 AS ok")
       : "source=otel-logs-demo | head 100";
-  const sourceFor = (d: Ds | undefined) => (d && prefs.sources?.[d.id]) || sourceOfText(exampleFor(langsOf(d)[0] ?? "ppl", d?.type)) || "otel-logs-demo";
+  const sourceFor = (d: Ds | undefined) => (d && validSource(prefs.sources?.[d.id]) ? prefs.sources![d.id]! : "") || sourceOfText(exampleFor(langsOf(d)[0] ?? "ppl", d?.type)) || "otel-logs-demo";
   const effRange = (): Range => s.override ?? (time?.range as Range | undefined) ?? DEFAULT_RANGE;
 
   /** What runs: a plain search compiles to PPL (or SQL for a SQL-only datasource); PPL and SQL run as typed (a leading | continues the remembered source). */
@@ -83,7 +83,7 @@ export function createExplorer(ctx: ExtensionContext, opts: { analyzeDelayMs?: n
     if (mode === "search") {
       const lang = langs.includes("ppl") ? "ppl" : "sql";
       const msg = known.find((n) => ["body", "message", "msg", "Body"].includes(n)) ?? "body";
-      return { mode, lang, source, compiled: compileSearch(parseSearch(text), source, lang, msg) };
+      return { mode, lang, source, compiled: compileSearch(parseSearch(text), source, lang, msg, text) };
     }
     const t = mode === "ppl" && text.trimStart().startsWith("|") ? `source=${source} ${text.trim()}` : text;
     return { mode, lang: mode, source, compiled: { text: t, lang: mode, notes: [] } };
@@ -265,7 +265,7 @@ export function createExplorer(ctx: ExtensionContext, opts: { analyzeDelayMs?: n
 
     /** Narrow the search to rows where field = value. A plain search gets a field:value term; PPL gets a where; SQL is edited by hand. Returns the new text or null. */
     addFilter(field: string, value: string, negate = false): string | null {
-      if (s.mode === "search") { const t = (s.text.trim() ? s.text.trim() + " " : "") + termText(field, value, negate); api.setText(t); set({ notice: "" }); return t; }
+      if (s.mode === "search") { const tt = termText(field, value, negate); if (tt === null) { set({ notice: "That value contains a double quote, which the search bar cannot filter on. Use PPL or SQL for it." }); return s.text; } const t = (s.text.trim() ? s.text.trim() + " " : "") + tt; api.setText(t); set({ notice: "" }); return t; }
       const t = addFilter(s.lang, s.text, field, value, negate);
       if (t === null) { set({ notice: "Filters from the sidebar need a PPL search. Edit the SQL by hand." }); return null; }
       api.setText(t); set({ notice: "" });

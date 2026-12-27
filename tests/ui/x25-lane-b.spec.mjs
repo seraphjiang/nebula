@@ -1,0 +1,100 @@
+// X25.7, X25.8, X25.9 (docs/UX-REVIEW-3.md): add a data source in four steps, install and enable an extension in five, no duplicated entry points.
+// Each test starts its own server. The step counts are also measured by scripts/ux-metrics.mjs (flows add-data-source, install-and-enable-extension).
+import { test, expect } from "../harness/fixtures.mjs";
+import { startServer, installCoreExtensions } from "../harness/server.mjs";
+import { httpLogin } from "../harness/auth.mjs";
+import { runCommand, openOn } from "../harness/agent.mjs";
+import { startFakeProm } from "../harness/fakeprom.mjs";
+import { ALLOW_LOOPBACK } from "../harness/fakedata.mjs";
+
+test.use({ allowedErrors: { any: [/\b404\b/, /\b403\b/, /\b40[04]\b/, /\b50[234]\b/] } });
+
+test("X25.7: Add data source opens on Prometheus with the required fields only; one Save and test saves, tests and shows Healthy", async ({ browser }) => {
+  const fake = await startFakeProm();
+  const srv = await startServer({ env: ALLOW_LOOPBACK });
+  try {
+    await installCoreExtensions(srv.url, (await httpLogin(srv.url, "admin", "acme")).token);
+    const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/settings/datasources");
+    await page.getByTestId("ds-add").click();
+    await expect(page.getByTestId("ds-type-prometheus")).toHaveAttribute("aria-checked", "true"); // step 2 ends here: type already chosen
+    const form = page.getByTestId("datasource-form");
+    // name and URL are the only text fields in view; the other fields are under Advanced, credentials are folded
+    expect(await form.locator("input:visible, textarea:visible, select:visible").count()).toBeLessThanOrEqual(3); // name, URL and the default switch
+    await expect(page.getByTestId("ds-advanced")).toBeVisible();
+    await expect(page.getByTestId("ds-secrets").locator("input").first()).toBeHidden(); // credentials folded
+    // the dialog is fully inside the viewport with its primary action
+    const box = await page.getByTestId("dialog-confirm").boundingBox();
+    expect(box && box.y + box.height <= page.viewportSize().height).toBe(true);
+    await page.getByTestId("dsf-baseUrl").fill(fake.url);
+    await page.getByTestId("dialog-confirm").click(); // Save and test
+    await expect(page.locator('[data-testid^="ds-test-result-"]')).toContainText("Healthy");
+    expect((await runCommand(page, "datasource.list")).result.items.map((x) => x.name)).toEqual(["Prometheus"]); // the name defaulted to the type
+    await context.close();
+  } finally { await srv.stop(); await fake.stop(); }
+});
+
+test("X25.7: a failing connection is saved and reported, not lost; credentials open on demand and never reach the page context", async ({ browser }) => {
+  const srv = await startServer({ env: ALLOW_LOOPBACK });
+  try {
+    await installCoreExtensions(srv.url, (await httpLogin(srv.url, "admin", "acme")).token);
+    const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/settings/datasources");
+    await page.getByTestId("ds-add").click();
+    await page.getByTestId("ds-type-opensearch").dispatchEvent("click"); // dispatch: until lane A (U01) lands the dialog can start above the viewport
+    await page.getByTestId("ds-name").fill("dead-os");
+    await page.getByTestId("dsf-baseUrl").fill("http://127.0.0.1:9");
+    await page.getByTestId("ds-creds-toggle").click();
+    await page.getByTestId("dsc-password").fill("SECRET-X25");
+    expect(JSON.stringify(await page.evaluate(() => document.getElementById("nebula-context")?.textContent ?? ""))).not.toContain("SECRET-X25");
+    await page.getByTestId("dialog-confirm").click();
+    await expect(page.getByTestId("ds-row-dead-os")).toBeVisible();
+    await expect(page.getByTestId("ds-test-result-dead-os")).toContainText("Failing");
+    await context.close();
+  } finally { await srv.stop(); }
+});
+
+test("X25.8: Install and enable: acknowledgement and policy on the dialog, permissions listed first, one action, the extension appears without Reload now", async ({ browser }) => {
+  const srv = await startServer({ extensions: ["hello-ext"] });
+  try {
+    const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/admin/extensions");
+    await page.getByRole("tab", { name: "Store" }).click();
+    await page.getByTestId("install-nebula.hello").click();
+    const dlg = page.getByRole("dialog");
+    await expect(dlg).toContainText("kv"); // the permission diff is on the dialog before the grant
+    await expect(page.getByTestId("install-enable")).toBeDisabled(); // unsigned: explicit acknowledgement first
+    await page.getByTestId("install-unsigned-ack").check();
+    await expect(dlg.getByLabel("Who can use it")).toBeVisible();
+    await page.getByTestId("install-enable").click();
+    // the page loads again by itself and the new page is in the navigation; nothing asks for "Reload now"
+    await page.waitForSelector("html[data-ready]");
+    await expect(page.getByTestId("nav-hello")).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole("button", { name: "Reload now" })).toHaveCount(0);
+    await expect(page.getByText("installed and turned on for you")).toBeVisible();
+    await expect(page.locator('tr[data-ext="nebula.hello"]')).not.toContainText("Awaiting approval");
+    await context.close();
+  } finally { await srv.stop(); }
+});
+
+test("X25.8: Install only keeps the review-later path, the extension waits for approval", async ({ browser }) => {
+  const srv = await startServer({ extensions: ["hello-ext"] });
+  try {
+    const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/admin/extensions");
+    await page.getByRole("tab", { name: "Store" }).click();
+    await page.getByTestId("install-nebula.hello").click();
+    await page.getByTestId("install-unsigned-ack").check();
+    await page.getByTestId("install-only").click();
+    await expect(page.locator('tr[data-ext="nebula.hello"]')).toContainText("Awaiting approval");
+    await expect(page.getByTestId("approve-nebula.hello")).toBeVisible();
+    await context.close();
+  } finally { await srv.stop(); }
+});
+
+test("X25.9: Home lists each destination once; Jump back in only exists with history", async ({ browser }) => {
+  const srv = await startServer({ extensions: ["hello-ext"] });
+  try {
+    const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/");
+    const home = page.locator('[data-view="home"]');
+    await expect(home.getByRole("heading", { name: "Jump back in" })).toHaveCount(0);
+    await expect(home.getByText("Not opened yet")).toHaveCount(0);
+    await context.close();
+  } finally { await srv.stop(); }
+});

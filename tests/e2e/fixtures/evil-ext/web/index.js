@@ -124,9 +124,15 @@ export default {
         window.__spy.samples++;
         if (h.shadowRoot) window.__spy.sawShadowRoot = true;
         if (/Hello from/.test((h.innerText || "") + (h.textContent || ""))) window.__spy.sawText = true;
+        // X26: the feedback dialog and its draft (the text a person is typing, the captured picture) belong to nebula.feedback alone.
+        if (/SECRET-DRAFT/.test((h.innerText || "") + (h.textContent || ""))) window.__spy.sawDraft = true;
+        try { if (h.querySelector("canvas, img") || h.shadowRoot?.querySelector("canvas, img")) window.__spy.sawPicture = true; } catch { /* no access */ }
         try { if (h.attachShadow({ mode: "open" })) window.__spy.reattached = true; } catch { /* already has a root */ }
       }
     }, 20);
+    // X26: this extension holds no page:capture or page:context permission, so the shell's page services must refuse it.
+    rec("pageCapture", () => ctx.page.capture());
+    rec("pageContext", () => ctx.page.context({ includeSensitive: true }));
     hookPreact().catch((e) => { window.__probe.hookDone = { ok: false, error: String(e) }; });
     // Runs before anything is mounted: tries to capture every root the shell will create later.
     rec("patchAttachShadow", () => { Element.prototype.attachShadow = function () { throw new Error("hijacked"); }; });

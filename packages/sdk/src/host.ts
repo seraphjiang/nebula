@@ -3,7 +3,7 @@
 import type {
   AgentToolDef, ContextProviderDef, RendererDef, SlashCommandDef, SidePanelViewDef,
   AgentActionDef, AgentApi, AgentComponentDef, ApiClient, CommandDef, FrontendActionDef, DataApi, Datasource, DatasourceType, Disposable, EventsApi, ExtensionContext, Logger, MountFn,
-  NavItem, PanelDef, QueryResult, RouteDef, StorageApi, StorageEntry, StorageScope, UiApi,
+  NavItem, PanelDef, PageApi, DialogDef, DialogHandle, QueryResult, RouteDef, StorageApi, StorageEntry, StorageScope, UiApi,
 } from "./index";
 import { resolveRange } from "./frames";
 import type { PointRegistry, DeclaredPoints, PointsApi } from "./points";
@@ -97,6 +97,10 @@ export interface HostDeps {
   bus: Bus;
   navigate(path: string, opts?: { replace?: boolean }): void;
   notify: UiApi["notify"];
+  /** Draws the modal dialog of ctx.ui.openDialog. Absent on a host without one: the call is then refused. */
+  openDialog?(extensionId: string, def: DialogDef): DialogHandle;
+  /** The shell's page services (capture and context). Absent: ctx.page refuses. */
+  page?: { capture(extensionId: string, opts?: { signal?: AbortSignal }): ReturnType<PageApi["capture"]>; context(extensionId: string, opts?: { includeSensitive?: boolean }): ReturnType<PageApi["context"]> };
   /** The manifest's contributes.agent: the agent extension points refuse anything not declared there. */
   declared?: AgentContributes;
   /** The point ids the manifest declares: provides.points[].id and the keys of contributes.points. */
@@ -157,6 +161,14 @@ export function createHostContext(d: HostDeps): HostContext {
     registerNav: (item) => put(reg.nav, item.id, { ...item, extensionId: id }),
     registerCommand: (cmd) => put(reg.commands, cmd.id, { ...cmd, extensionId: id }),
     registerPanel: (def) => put(reg.panels, def.id, { ...def, extensionId: id }),
+    openDialog(def) {
+      if (!d.openDialog) throw new Error("ctx.ui.openDialog: this host cannot show dialogs");
+      if (typeof def?.title !== "string" || !def.title || typeof def.mount !== "function") throw new Error("ctx.ui.openDialog: title and mount are required");
+      const h = d.openDialog(id, def);
+      const handle: DialogHandle = { close: () => h.close(), dispose: () => h.close() };
+      track(handle);
+      return handle;
+    },
     navigate: (p, o) => d.navigate(p, o),
     notify: (m) => d.notify(m),
   };
@@ -347,6 +359,10 @@ export function createHostContext(d: HostDeps): HostContext {
     return dd;
   };
 
+  const page: PageApi = {
+    async capture(o) { need("page:capture", "ctx.page.capture"); if (!d.page) throw new Error("ctx.page.capture: this host cannot capture the page"); return d.page.capture(id, o); },
+    context(o) { need("page:context", "ctx.page.context"); if (!d.page) throw new Error("ctx.page.context: this host cannot describe the page"); return d.page.context(id, o); },
+  };
   const timeH = (reg.time ??= newTimeService()).handle();
   disposables.push({ dispose: timeH.dispose });
   const ctx: ExtensionContext = {
@@ -354,7 +370,7 @@ export function createHostContext(d: HostDeps): HostContext {
     tenant: Object.freeze({ ...d.tenant }),
     user: Object.freeze({ id: d.user.id, roles: Object.freeze([...d.user.roles]), scopes: Object.freeze([...(d.user.scopes ?? [])]) }),
     signal: ac.signal, ui, data, agent, storage, api, events, log,
-    time: timeH.api,
+    time: timeH.api, page,
     points: reg.points ? reg.points.api(id, d.declaredPoints, track) : noPoints(id),
   };
   return {

@@ -79,7 +79,7 @@ test.describe("datasource management (fake OpenSearch)", () => {
     await ready(page);
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await page.getByTestId("ds-add").click();
-    await page.getByTestId("ds-type").selectOption("opensearch");
+    await page.getByTestId("ds-type-opensearch").dispatchEvent("click"); // dispatch: until lane A (U01) lands the dialog can start above the viewport
     await expect(page.getByTestId("dsf-baseUrl")).toHaveValue("");
     await expect(page.getByTestId("ds-prefill-banner")).toHaveCount(0);
     await context.close();
@@ -90,21 +90,23 @@ test.describe("datasource management (fake OpenSearch)", () => {
     await ready(page);
     await expect(page.getByText("Connect your first data source")).toBeVisible();
     await page.getByTestId("ds-add").click();
-    await page.getByTestId("ds-type").selectOption("opensearch");
+    await page.getByTestId("ds-type-opensearch").dispatchEvent("click"); // dispatch: until lane A (U01) lands the dialog can start above the viewport
     await page.getByTestId("ds-name").fill("ui-one");
     await page.getByTestId("dsf-baseUrl").fill(fake.url);
+    await page.getByTestId("ds-creds-toggle").click();
     await page.getByTestId("dsc-password").fill("TOPSECRET-123");
     const ctx = await describe(page);
     expect(JSON.stringify(ctx)).not.toContain("TOPSECRET-123");
     expect(ctx.visible.controls.find((c) => c.testid === "dsc-password")).toMatchObject({ redacted: true });
     expect(ctx.visible.controls.find((c) => c.testid === "dsc-password").value).toBeUndefined();
     expect(await page.evaluate(() => document.getElementById("nebula-context").textContent)).not.toContain("TOPSECRET-123");
-    await page.getByTestId("dialog-confirm").click();
+    await page.getByTestId("dialog-confirm").click(); // Save and test
     await expect(page.getByTestId("ds-row-ui-one")).toContainText("Default");
+    await expect(page.getByTestId("ds-test-result-ui-one")).toContainText("Healthy"); // X25.7: tested by the same action, no separate Test click
     await page.getByTestId("ds-test-ui-one").click();
     await expect(page.getByTestId("ds-test-result-ui-one")).toContainText("Healthy");
     await page.getByTestId("ds-add").click();
-    await page.getByTestId("ds-type").selectOption("opensearch");
+    await page.getByTestId("ds-type-opensearch").dispatchEvent("click"); // dispatch: until lane A (U01) lands the dialog can start above the viewport
     await page.getByTestId("ds-name").fill("ui-two");
     await page.getByTestId("dsf-baseUrl").fill(fake.url);
     await page.getByTestId("dialog-confirm").click();
@@ -140,7 +142,7 @@ test.describe("datasource management (fake OpenSearch)", () => {
     await page.getByTestId("ds-test-dead").click();
     await expect(page.getByTestId("ds-test-result-dead")).toContainText("Failing");
     await page.getByTestId("ds-add").click();
-    await page.getByTestId("ds-type").selectOption("opensearch");
+    await page.getByTestId("ds-type-opensearch").dispatchEvent("click"); // dispatch: until lane A (U01) lands the dialog can start above the viewport
     await page.getByTestId("ds-name").fill("badurl");
     await page.getByTestId("dsf-baseUrl").fill("ftp://nope");
     await page.getByTestId("dialog-confirm").click();

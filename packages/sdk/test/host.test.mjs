@@ -182,3 +182,27 @@ test("frame helpers: series, objects, times", async () => {
   assert.throws(() => F.resolveRange({ from: "now", to: "now-1h" }), /after/);
   assert.deepEqual(F.uniqueNames([{ name: "a" }, { name: "a" }]), ["a", "a_2"]);
 });
+
+test("ctx.page and ctx.ui.openDialog (X26): each page call needs its permission; a host without the service refuses clearly", async () => {
+  const seen = [];
+  const page = { capture: async (id) => (seen.push("cap:" + id), { dataUrl: "data:image/png;base64,AA==", width: 1, height: 1, method: "dom", blanked: 0 }), context: (id, o) => (seen.push("ctx:" + id + ":" + !!o?.includeSensitive), { entries: [], data: {} }) };
+  const opened = [];
+  const openDialog = (id, def) => { opened.push([id, def.title]); return { close: () => opened.push("closed"), dispose() {} }; };
+  const { hc } = mk({ page, openDialog, grantedPermissions: [] });
+  await assert.rejects(hc.ctx.page.capture(), /needs the "page:capture" permission/);
+  assert.throws(() => hc.ctx.page.context(), /needs the "page:context" permission/);
+  const ok = mk({ page, openDialog, grantedPermissions: ["page:capture", "page:context"] });
+  assert.equal((await ok.hc.ctx.page.capture()).method, "dom");
+  ok.hc.ctx.page.context({ includeSensitive: true });
+  assert.deepEqual(seen, ["cap:a.b", "ctx:a.b:true"]);
+  const h = ok.hc.ctx.ui.openDialog({ title: "T", mount() {} });
+  assert.deepEqual(opened[0], ["a.b", "T"]);
+  ok.hc.dispose();
+  assert.equal(opened.at(-1), "closed", "disposing the extension closes its dialog");
+  assert.throws(() => ok.hc.ctx.ui.openDialog({ title: "", mount() {} }), /title and mount/);
+  const bare = mk({ grantedPermissions: ["page:capture", "page:context"] });
+  await assert.rejects(bare.hc.ctx.page.capture(), /cannot capture/);
+  assert.throws(() => bare.hc.ctx.page.context(), /cannot describe/);
+  assert.throws(() => bare.hc.ctx.ui.openDialog({ title: "x", mount() {} }), /cannot show dialogs/);
+  void h;
+});

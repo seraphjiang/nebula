@@ -51,14 +51,12 @@ export const FLOWS = {
   "first-result:Explorer": { env: "full", run: (t) => t.nav("explorer", "Nav: Explorer", "[data-testid=event-row]") },
   "first-result:Metrics": { env: "full", run: (t) => t.nav("metrics", "Nav: Metrics", 'svg[aria-label^="Metrics:"]') },
   "first-result:Traces": { env: "full", run: (t) => t.nav("traces", "Nav: Traces", "[data-testid=trace-results]") },
+  // X25.7: the type tile for Prometheus is preselected, the name defaults to the type, "Save and test" saves and tests in one action.
   "add-data-source": { env: "full", mutates: true, run: async (t) => {
     await t.nav("settings-datasources", "Nav: Data sources", H1("Data sources"));
-    await t.click("[data-testid=ds-add]", "Add data source", "#ds-type");
-    await t.decide("#ds-type", "prometheus", "Choose type", "#dsf-baseUrl");
-    await t.type("#ds-name", "ux-prom", "Name");
+    await t.click("[data-testid=ds-add]", "Add data source", "[data-testid=ds-type-prometheus][aria-checked=true]");
     await t.type("#dsf-baseUrl", t.dsUrl, "URL");
-    await t.click("[role=dialog] button:text-is('Add data source')", "Save", "[data-testid=ds-row-ux-prom]");
-    await t.click("[data-testid=ds-test-ux-prom]", "Test", "[data-testid=ds-test-result-ux-prom]:has-text('ealthy')");
+    await t.click("[role=dialog] [data-testid=dialog-confirm]", "Save and test", "[data-testid^=ds-test-result-]:has-text('ealthy')");
   } },
   "add-sample-data": { env: "full", mutates: true, run: async (t) => {
     await t.nav("sample-data", "Nav: Sample data", H1("Sample data"));
@@ -95,17 +93,13 @@ export const FLOWS = {
     await t.nav("metrics", "Nav: Metrics", 'svg[aria-label^="Metrics:"]');
     await t.click("[data-testid=related-traces]", "Traces for service", "[data-testid=trace-results]");
   } },
+  // X25.8: the unsigned acknowledgement and the policy are on the install dialog, "Install and enable" approves the listed permissions and turns it on; the page loads again by itself.
   "install-and-enable-extension": { env: "bare", mutates: true, run: async (t) => {
     await t.nav("admin-extensions", "Nav: Extensions", H1("Extensions"));
     await t.click("[role=tab]:text-is('Store')", "Tab: Store", "button:text-is('Install')");
-    await t.click("button:text-is('Install')", "Install", "[role=dialog] input[type=checkbox]");
-    await t.click("[role=dialog] input[type=checkbox]", "Accept unsigned", "[role=dialog] button:text-is('Install'):not([disabled])");
-    await t.click("[role=dialog] button:text-is('Install')", "Confirm install", "button:has-text('Review and approve')");
-    await t.click("button:has-text('Review and approve')", "Review and approve", "button:text-is('Approve and grant')");
-    await t.click("button:text-is('Approve and grant')", "Approve (default opt-in)", "[role=tab]:text-is('Installed')");
-    await t.nav("me-extensions", "Nav: My extensions", H1("My extensions"));
-    await t.click("[role=switch], input[type=checkbox][id^='sw-']", "Turn on for me", "button:text-is('Reload now')");
-    await t.click("button:text-is('Reload now')", "Reload now", "[data-testid=nav-settings-datasources]");
+    await t.click("button:text-is('Install')", "Install", "[data-testid=install-unsigned-ack]");
+    await t.click("[data-testid=install-unsigned-ack]", "Accept unsigned", "[data-testid=install-enable]:not([disabled])");
+    await t.click("[data-testid=install-enable]", "Install and enable", "[data-testid=nav-settings-datasources]");
   } },
 };
 

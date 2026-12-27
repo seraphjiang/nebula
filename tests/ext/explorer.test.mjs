@@ -470,3 +470,47 @@ test("X24.2 store: a data source that does not answer is told apart from a refus
   assert.equal(x.get().errKind, "datasource");
   assert.equal(x.get().text, "a:b", "the search is kept");
 });
+
+// ---- R34-01..04: hostile values in the plain search compiler ----
+test("R34-01 SQL compile refuses backslash and control characters, and a hostile source", () => {
+  const sql = (t, src = "logs") => L.compileSearch(L.parseSearch(t), src, "sql");
+  for (const t of ['a:"x\\"', 'a:"x\\" b:"; DROP TABLE t; --"', 'a:"x\ny"', 'a:"x\u0000y"', 'a:(ok "z\\")']) {
+    const c = sql(t);
+    assert.ok(!/\\|[\u0000-\u001f]/.test(c.text), `no backslash or control char reaches SQL: ${JSON.stringify(c.text)}`);
+    assert.ok(c.notes.length, "says why");
+  }
+  assert.equal(sql("a:it's").text, "SELECT * FROM logs WHERE a = 'it''s' LIMIT 100");
+  for (const src of ["t; DROP TABLE x", "x | delete", "a b", "", "x\n", "t'--"]) {
+    for (const lang of ["sql", "ppl"]) {
+      const c = L.compileSearch(L.parseSearch("a:b"), src, lang);
+      assert.equal(c.text, "", `source ${JSON.stringify(src)} is not compiled (${lang})`);
+      assert.ok(c.notes.length);
+    }
+  }
+  assert.ok(L.compileSearch(L.parseSearch("a:b"), "otel-logs.*_1", "ppl").text.startsWith("source=otel-logs.*_1"));
+  assert.equal(L.validSource("x y"), false); assert.equal(L.validSource(undefined), false);
+});
+test("R34-01 a source from a crafted share link or saved query text cannot become the compiled source", () => {
+  const p = L.fromParams(new URLSearchParams({ q: 'source=x; DROP', lang: "ppl", ds: "d" }));
+  // the share link carries query text only; a plain search from it compiles against the validated source, never against it
+  assert.equal(L.compileSearch(L.parseSearch(p.text), "logs", "sql").text.includes("DROP"), false);
+  assert.equal(L.sourceOfText("source=a;b | x"), "a");
+  assert.equal(L.sourceOfText("SELECT * FROM t;DROP"), "t");
+  assert.equal(L.validSource(L.sourceOfText("source=a b")), true);
+});
+test("R34-02 searchValue never turns a double quote into another character", () => {
+  assert.equal(L.searchValue('say "hi"'), null);
+  assert.equal(L.termText("body", 'say "hi"'), null);
+  assert.equal(L.searchValue("two words"), '"two words"');
+  assert.equal(L.termText("a", "b", true), "-a:b");
+});
+test("R34-03 an open quote or bracket gives a plain hint", () => {
+  const n = (t) => L.compileSearch(L.parseSearch(t), "logs", "ppl", "body", t).notes;
+  assert.ok(n('a:"open').some((x) => /quotation mark/.test(x)));
+  assert.ok(n("a:(x OR y").some((x) => /bracket/.test(x)));
+  assert.deepEqual(n('a:"fine" b:(x y)'), []);
+  assert.ok(!n('a:"open').join(" ").includes("\\"), "no raw regex text");
+});
+test("R34-04 SQL != with several values keeps NULL rows", () => {
+  assert.equal(L.compileSearch(L.parseSearch("-a:(x OR y)"), "t", "sql").text, "SELECT * FROM t WHERE (a IS NULL OR a NOT IN ('x', 'y')) LIMIT 100");
+});

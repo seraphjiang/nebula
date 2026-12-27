@@ -90,10 +90,14 @@ function DashboardList({ ctx }: { ctx: ExtensionContext }) {
   const shown = useMemo(() => (items ?? []).filter((d) => !filter.trim() || d.name.toLowerCase().includes(filter.trim().toLowerCase())), [items, filter]);
   const exportOne = (d: Dashboard) => download(d);
   const newBtn = <Button data-testid="db-new" onClick={() => { setName(""); setCreating(true); }}><Icon name="plus" size={14} />New dashboard</Button>;
-  const importBtn = <>
-    <Button variant="outline" onClick={() => { setImp(true); setImpErrs([]); setText(""); }}>Import JSON</Button>
-    {importers.map((i) => <Button key={i.id} variant="outline" data-testid={`db-import-${i.id}`} onClick={() => ctx.ui.navigate(i.route)}>Import from {i.label}</Button>)}
-  </>;
+  // X25.9: one Import entry. With only the JSON import it is a plain button; when other extensions contribute importers (Grafana, OpenSearch Dashboards, Splunk) they join it in one menu.
+  const openJson = () => { setImp(true); setImpErrs([]); setText(""); };
+  const importBtn = importers.length === 0
+    ? <Button variant="outline" data-testid="db-import" onClick={openJson}>Import JSON</Button>
+    : <RowMenu label="Import a dashboard" text="Import" testId="db-import" items={[
+      { id: "json", label: "Nebula JSON file", testId: "db-import-json", onSelect: openJson },
+      ...importers.map((i) => ({ id: i.id, label: `From ${i.label}`, testId: `db-import-${i.id}`, onSelect: () => ctx.ui.navigate(i.route) })),
+    ]} />;
   return (
     <div class="db" data-testid="dashboards">
       <PageHeader title="Dashboards" description="Grids of query panels that share one time range. Build one from any data source." actions={items?.length ? <>{importBtn}{newBtn}</> : undefined} />

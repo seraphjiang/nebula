@@ -94,7 +94,8 @@ test.describe("vanilla core", () => {
 // X21 UX pass: 126.1 KB measured = 77.6 KB of code and styles (kit stylesheet, Home v2, the lazy palette chunk loaded with the agent panel) plus the 48.4 KB bundled UI font
 // (shell/fonts/inter-latin.woff2, preloaded, cached for a year); budget 135 KB.
 // X23 + X21.9 merge (kit seal, kit mode, sign-in and nav work in the shell): measured 135.6 KB; budget 138 KB.
-const BUDGET_WIRE_BYTES = 138_000;
+// X26.1 (shell services for extensions: openDialog, page capture and context hooks, client error log): measured 138.4 KB; budget 141 KB.
+const BUDGET_WIRE_BYTES = 141_000;
 
 test.describe("vanilla accessibility, light and dark", () => {
   const screens = [["home", "/"], ["my extensions", "/me/extensions"], ["installed", "/admin/extensions"], ["not found", "/no/such/page"]];

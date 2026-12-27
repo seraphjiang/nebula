@@ -85,6 +85,11 @@ log:
 | `extensions.upload.quota_versions` | int | `50` |  |  |  | Package versions one tenant may keep in its upload registry (same pruning and refusal as extensions.upload.quota_bytes). |
 | `extstorage.max_keys` | int | `2000` | `NEBULA_EXTSTORAGE_MAX_KEYS` |  | hot | Most keys one extension may keep per owner (per user, or per tenant for the shared scope). |
 | `extstorage.max_value_bytes` | int | `262144` | `NEBULA_EXTSTORAGE_MAX_VALUE_BYTES` |  | hot | Largest JSON value one extension storage key may hold, in bytes. |
+| `feedback.enabled` | bool | `true` | `NEBULA_FEEDBACK_ENABLED` |  | hot | Allow signed-in users to send feedback (a note, an optional screenshot and optional page context) to the admins of their tenant. |
+| `feedback.image_max_kb` | int | `512` | `NEBULA_FEEDBACK_IMAGE_MAX_KB` |  | hot | Largest screenshot accepted, in KB after the browser re-encoded it (the request body ceiling of the server is 1 MiB, so the maximum is 700). |
+| `feedback.max_items` | int | `5000` | `NEBULA_FEEDBACK_MAX_ITEMS` |  | hot | Most feedback items kept per tenant. |
+| `feedback.rate_per_hour` | int | `20` | `NEBULA_FEEDBACK_RATE_PER_HOUR` |  | hot | Most feedback items one user can send per hour (0 = no limit). |
+| `feedback.tenant_quota_mb` | int | `200` | `NEBULA_FEEDBACK_TENANT_QUOTA_MB` |  | hot | Total screenshot storage per tenant, in MB. When it is full new feedback is refused until an admin deletes handled items. |
 | `flags.defaults` | map | `(empty)` | `NEBULA_FLAGS_DEFAULTS` |  | hot | Overrides the default variant of flags declared in code, as key=variant pairs (for boolean flags on or off). |
 | `flags.enabled` | bool | `true` | `NEBULA_FLAGS_ENABLED` |  | hot | Master switch. When false every flag serves its default and rules are ignored. |
 | `flags.global` | json | `[]` | `NEBULA_FLAGS_GLOBAL` |  | hot | Platform flag definitions: a JSON list of flag objects (key, kind, variants, default, kill, rules). The only place rules can target other tenants. |

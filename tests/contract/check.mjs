@@ -137,5 +137,18 @@ check("uninstallExtension declares cascade and confirm", ["cascade", "confirm"].
 }
 check("plan problem codes are an enum", Array.isArray(api.components.schemas.ExtensionPlanProblem.properties.code.enum));
 
+// X26 feedback: anyone signed in may send (lowest scope, never an MCP tool); managing it is admin only; bodies are strict; images are bounded.
+{
+  const fb = (id) => ops.find((x) => x.op.operationId === id)?.op;
+  check("X26 feedbackSubmit: lowest scope, not an MCP tool, idempotent", fb("feedbackSubmit")?.["x-nebula-scope"] === "read" && !fb("feedbackSubmit")["x-nebula-mcp"] && JSON.stringify(fb("feedbackSubmit").parameters).includes("IdempotencyKey"));
+  check("X26 feedback list and get are read-only MCP tools", ["feedbackList", "feedbackGet"].every((id) => fb(id)?.["x-nebula-mcp"]?.readOnly === true));
+  check("X26 feedback update, delete and export need the admin scope", ["feedbackUpdate", "feedbackDelete", "feedbackExport"].every((id) => fb(id)?.["x-nebula-scope"] === "admin"));
+  check("X26 feedback writes through MCP need approval", ["feedbackUpdate", "feedbackDelete"].every((id) => fb(id)?.["x-nebula-mcp"]?.requiresApproval === true));
+  const S = api.components.schemas;
+  check("X26 feedback request bodies are strict", [S.FeedbackSubmit, S.FeedbackUpdate, S.FeedbackSubmit.properties.image, S.FeedbackSubmit.properties.thumbnail].every((x) => x.additionalProperties === false));
+  check("X26 feedback image types are an allowlist and sizes are bounded", JSON.stringify(S.FeedbackSubmit.properties.image.properties.mime.enum) === '["image/png","image/jpeg","image/webp"]' && S.FeedbackSubmit.properties.image.properties.data.maxLength > 0 && S.FeedbackSubmit.properties.text.maxLength > 0);
+  check("X26 feedback id path parameter is a pattern, not free text", !!api.paths["/v1/feedback/{id}"].parameters[0].schema.pattern);
+}
+
 console.log(failures ? `\n${failures} check(s) failed` : "\nAll contract checks passed");
 process.exit(failures ? 1 : 0);
