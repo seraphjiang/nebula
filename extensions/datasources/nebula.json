@@ -7,7 +7,7 @@
   "coreExtension": true,
   "web": { "entry": "web/index.js", "styles": ["web/index.css"], "isolation": "shadow" },
   "contributes": {
-    "nav": [{ "id": "datasources", "title": "Data sources", "route": "/settings/datasources", "icon": "layers", "order": 905, "section": "Settings" }]
+    "nav": [{ "id": "datasources", "title": "Data sources", "route": "/settings/datasources", "icon": "database", "order": 905, "section": "Settings" }]
   },
   "permissions": []
 }

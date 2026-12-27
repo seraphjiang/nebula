@@ -16,7 +16,7 @@ export default defineExtension({
     ctx.ui.registerRoute({ path: "/explorer", mount: (props) => { inited ??= x.init(props.route.query); if (props.route.query.has("q")) void inited.then(() => x.init(props.route.query)); return mountApp(props, () => h(Explorer, { ctx, x, navigate: (p: string) => ctx.ui.navigate(p, { replace: true }), go: (p: string) => ctx.ui.navigate(p) })); } });
     // X21.6: Explorer is the one Explore experience. Old links (/explore, /explore?q=...) land here, query kept.
     ctx.ui.registerRoute({ path: "/explore", mount: (props) => { const qs = props.route.query.toString(); ctx.ui.navigate("/explorer" + (qs ? "?" + qs : ""), { replace: true }); return { dispose() { /* nothing mounted */ } }; } });
-    ctx.ui.registerNav({ id: "explorer", title: "Explorer", route: "/explorer", icon: "search", order: 15 });
+    ctx.ui.registerNav({ id: "explorer", title: "Explorer", route: "/explorer", icon: "compass", order: 15 });
     ctx.ui.registerCommand({ id: "nebula.explorer.open", title: "Explorer: open", keywords: ["logs", "search", "ppl", "sql", "query"], run: open });
 
     // What the agent sees: where the user is and how the last run went (rows are summarised, never sent whole).

@@ -9,7 +9,7 @@ export default defineExtension({
       mountApp(props, () => h(Dashboards, { ctx, id: id === undefined ? props.route.params.id : id }));
     ctx.ui.registerRoute({ path: "/dashboards", mount: mountWith("") });
     ctx.ui.registerRoute({ path: "/dashboards/:id", mount: mountWith() });
-    ctx.ui.registerNav({ id: "dashboards", title: "Dashboards", route: "/dashboards", icon: "grid", order: 10 });
+    ctx.ui.registerNav({ id: "dashboards", title: "Dashboards", route: "/dashboards", icon: "layout-grid", order: 10 });
     ctx.ui.registerCommand({ id: "nebula.dashboards.open", title: "Dashboards: open", keywords: ["panels", "grid"], run: () => ctx.ui.navigate("/dashboards") });
   },
 });

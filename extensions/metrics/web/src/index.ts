@@ -15,7 +15,7 @@ export default defineExtension({
     const ensure = () => (inited ??= x.init());
 
     ctx.ui.registerRoute({ path: "/metrics", mount: (props) => { const first = !inited; inited ??= x.init(props.route.query); if (!first && props.route.query.has("q")) void inited.then(() => x.init(props.route.query)); return mountApp(props, () => h(MetricsApp, { x, navigate: (p: string) => ctx.ui.navigate(p, { replace: true }), go: (p: string) => ctx.ui.navigate(p) })); } });
-    ctx.ui.registerNav({ id: "metrics", title: "Metrics", route: "/metrics", icon: "layers", order: 16 });
+    ctx.ui.registerNav({ id: "metrics", title: "Metrics", route: "/metrics", icon: "chart-line", order: 16 });
     ctx.ui.registerCommand({ id: "nebula.metrics.open", title: "Metrics: open", keywords: ["prometheus", "promql", "chart", "query", "time series"], run: () => ctx.ui.navigate("/metrics") });
 
     // What the agent sees: where the user is and how the last run went (series are summarised, never sent whole).

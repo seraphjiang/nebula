@@ -13,7 +13,7 @@ export default defineExtension({
     const ensure = () => (inited ??= x.init());
 
     ctx.ui.registerRoute({ path: "/sample-data", mount: (props) => { void ensure(); return mountApp(props, () => h(SampleData, { x })); } });
-    ctx.ui.registerNav({ id: "sample-data", title: "Sample data", route: "/sample-data", icon: "layers", order: 80, section: "Admin" });
+    ctx.ui.registerNav({ id: "sample-data", title: "Sample data", route: "/sample-data", icon: "flask", order: 80, section: "Admin" });
     ctx.ui.registerCommand({ id: "nebula.sample-data.open", title: "Sample data: open", keywords: ["demo", "example", "opentelemetry", "install", "otel"], run: () => ctx.ui.navigate("/sample-data") });
 
     // What the agent sees: names, counts, states. Never credentials.
