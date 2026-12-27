@@ -16,7 +16,8 @@ import { fileURLToPath } from "node:url";
 // kit gained 8 --nb-series-N tokens per mode (about +0.3 KB in ui.css).
 // UX shell pass: ChatPanel got a multi-line composer, suggested prompts and a send hint (+0.15 KB gzip); index.js 21.14 KB measured, budget 21.5 KB.
 // Merge of the X21.7 lanes: Checkbox/Radio/RowMenu/StatusDot and the shell kit link classes. Measured ui.css 10.05 KB, data.js 10.16 KB gzip.
-const BUDGET = { "dist/index.js": 21.5 * 1024, "dist/ui.css": 10.2 * 1024, "dist/charts.js": 12 * 1024, "dist/palette.js": 6 * 1024, "dist/data.js": 10.8 * 1024 };
+// M9.6 merge (two icons for migration, arrow-right-left and download): data.js 11060 B gzip measured, budget 11.2 KB.
+const BUDGET = { "dist/index.js": 21.5 * 1024, "dist/ui.css": 10.2 * 1024, "dist/charts.js": 12 * 1024, "dist/palette.js": 6 * 1024, "dist/data.js": 11.2 * 1024 };
 
 for (const [file, max] of Object.entries(BUDGET)) {
   test(`size budget: ${file} <= ${max} B gzip`, () => {
