@@ -509,3 +509,11 @@ Note: the review calls these X30.n; renamed X32.n here because X30 is the help e
 - [ ] X25.45 scope gap: review Help, story mode and tour videos once nebula.help is merged (pass 5)
 
 - [ ] R46-01 (nit, accepted): log a warning when the AddPlatform tenant-name check is skipped because the config store lacks the TenantNameChecker capability (core/server/extsrc/manager.go).
+
+## X33 Trace and span replay, user-journey telemetry, AI model extensions (user request 2026-12-27, docs/REQUIREMENTS.md)
+- [ ] X33.1 Design (ADR 0003 plus docs/REPLAY.md, docs/AI-MODELS.md): the structured journey span/log convention (url and params, action, expected and observed result, correlation to existing traces), Nebula emitting it for itself as the example, replay in a nested sandboxed iframe, the AI model extension kind and interface, root cause analysis flow, privacy and redaction, security design review (S-numbers), size and phases.
+- [ ] X33.2 Journey telemetry in core: a small SDK convention and emitter (opt-in by telemetry mode, redaction, no secrets or query bodies by default), Nebula's own pages emit it.
+- [ ] X33.3 AI model extension interface in `@nebula/sdk` (new manifest point, permission, audit, approval, cost and rate limits), a mock/echo model extension as the sample, conformance kit.
+- [ ] X33.4 Replay extension (reads a trace, rebuilds steps, runs them in the sandboxed frame, shows expected vs observed).
+- [ ] X33.5 Root cause analysis extension using the AI model interface (confirm before hook-up).
+- [ ] X33.6 Ties: the agent panel and AI chat use the AI model extension interface.
