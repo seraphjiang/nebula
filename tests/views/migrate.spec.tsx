@@ -140,7 +140,7 @@ test("Migration: the wizard goes from a new connection to plan, run, pause, veri
   assert.match(m.q('[data-testid="count-logs"]').textContent!, /1,200/);
   const rep = (await x.report()) as { kind: string };
   assert.equal(rep.kind, "nebula.migration-report");
-  m.unmount();
+  m.unmount(); x.dispose();
 });
 
 test("Migration: cancel and delete are destructive and ask first", async () => {
@@ -155,7 +155,7 @@ test("Migration: cancel and delete are destructive and ask first", async () => {
   assert.match(m.q('[role="dialog"]').textContent!, /Cancel this migration\?/);
   assert.equal(b.calls.some((c) => c.path.endsWith("/cancel")), false);
   x.askConfirm("");
-  m.unmount();
+  m.unmount(); x.dispose();
 });
 
 test("Migration: dashboards need every data source name bound before they are saved, then open in Dashboards", async () => {
