@@ -1209,6 +1209,12 @@ func (s *Service) installDependencies(ctx context.Context, steps []extdeps.Step,
 				}
 				continue
 			}
+			if rv, why := s.isRevoked(st.ID, offers[0].Manifest.Version); rv { // a dependency is an install like any other (S-009)
+				return apierr.Forbidden("revoked", st.ID+"@"+offers[0].Manifest.Version+" is revoked: "+why, "Choose another version.")
+			}
+			if err := s.runChecks(ctx, offers[0].Manifest); err != nil {
+				return err
+			}
 			if err := s.st.PutExt(ctx, store.TenantExt{ID: st.ID, Version: offers[0].Manifest.Version, Policy: "blocked", InstalledAt: s.now().UTC()}); err != nil {
 				return err
 			}

@@ -485,6 +485,9 @@ func (s *Service) Install(ctx context.Context, req InstallRequest, dryRun bool) 
 				if !s.cfg.AllowUnsigned && !req.AllowUnsigned {
 					return Extension{}, apierr.Forbidden("unsigned_extension", st.ID+" is not signed", "An admin can accept the risk with allowUnsigned=true.")
 				}
+				if err := s.checkInstall(ctx, dep.Manifest); err != nil { // a dependency is an install like any other (S-009)
+					return Extension{}, err
+				}
 				dte := store.TenantExt{ID: st.ID, Version: dep.Manifest.Version, Policy: "blocked", InstalledAt: s.now().UTC()}
 				if err := s.st.PutExt(ctx, dte); err != nil {
 					return Extension{}, err
@@ -505,6 +508,22 @@ func (s *Service) Install(ctx context.Context, req InstallRequest, dryRun bool) 
 	return s.view(ctx, te)
 }
 
+// checkInstall is the one gate every path that records an extension for a tenant goes through, dependencies included (S-009):
+// a revoked version is refused, then every registered install check (the visualization id clash check) runs.
+func (s *Service) checkInstall(ctx context.Context, m *manifest.Manifest) error {
+	if s.gate != nil {
+		if why, r := s.gate.Revoked(m.ID, m.Version); r {
+			return apierr.Forbidden("revoked", m.ID+"@"+m.Version+" is revoked: "+why, "Choose another version.")
+		}
+	}
+	for _, chk := range s.installCheck {
+		if err := chk(ctx, m); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // prepareInstall runs the checks every install of a local-registry extension needs and builds the row.
 func (s *Service) prepareInstall(ctx context.Context, req InstallRequest) (*manifest.Entry, store.TenantExt, error) {
 	entry, ok := s.cat.Get(req.ID)
@@ -523,10 +542,8 @@ func (s *Service) prepareInstall(ctx context.Context, req InstallRequest) (*mani
 	} else if exists {
 		return nil, store.TenantExt{}, apierr.Conflict("already_installed", req.ID+" is already installed", "Use updateExtensionPolicy to change it.")
 	}
-	for _, chk := range s.installCheck {
-		if err := chk(ctx, entry.Manifest); err != nil {
-			return nil, store.TenantExt{}, err
-		}
+	if err := s.checkInstall(ctx, entry.Manifest); err != nil {
+		return nil, store.TenantExt{}, err
 	}
 	if bad := missing(req.GrantPermissions, entry.Manifest.Permissions); len(bad) > 0 {
 		return nil, store.TenantExt{}, apierr.Validation("cannot grant permissions the extension does not request",

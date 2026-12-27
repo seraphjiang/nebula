@@ -354,3 +354,27 @@ func TestOnUninstallHookRunsOnlyAfterASuccessfulUninstall(t *testing.T) {
 		t.Errorf("hook calls: %v", got)
 	}
 }
+
+type revokeGate map[string]bool
+
+func (g revokeGate) Revoked(id, version string) (string, bool) { return "bad", g[id+"@"+version] }
+
+// S-009: the local install path refuses a revoked version and runs the install checks, for the extension and for dependencies.
+func TestLocalInstallRunsTheGateAndTheChecks(t *testing.T) {
+	s := newSvc(t)
+	s.SetGate(revokeGate{"t.plain@1.0.0": true})
+	if _, err := s.Install(admin(), InstallRequest{ID: "t.plain"}, false); code(err) != "revoked" {
+		t.Fatalf("a revoked version was installable: %v", err)
+	}
+	ran := 0
+	s.OnInstallCheck(func(_ context.Context, m *manifest.Manifest) error {
+		ran++
+		if m.ID == "t.perm" {
+			return apierr.Conflict("viz_id_clash", "no", "")
+		}
+		return nil
+	})
+	if _, err := s.Install(admin(), InstallRequest{ID: "t.perm", GrantPermissions: []string{"kv"}}, false); code(err) != "viz_id_clash" || ran == 0 {
+		t.Fatalf("install checks did not run: %v ran=%d", err, ran)
+	}
+}
