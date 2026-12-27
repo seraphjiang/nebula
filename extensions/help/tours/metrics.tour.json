@@ -35,7 +35,8 @@
       "id": "group",
       "caption": "You can group the lines by a label, for example by service.",
       "action": "click",
-      "target": "[data-testid=group-service]",
+      "target": "[data-testid=group-service][aria-pressed=false]",
+      "optional": true,
       "hold": 500
     },
     {
