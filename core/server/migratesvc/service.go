@@ -559,6 +559,21 @@ func (s *Service) buildJob(ctx context.Context, spec *JobRequest, id string) (*m
 	if err := j.CheckOrigin(); err != nil {
 		return nil, nil, apierr.Validation(err.Error(), "")
 	}
+	// Types and configs are checked now, not at plan: nothing is contacted.
+	st, ok := s.o.Registry.Source(j.Source.Type, nil)
+	if !ok {
+		return nil, nil, apierr.Validation(fmt.Sprintf("unknown source type %q", j.Source.Type), "See the types operation for what is installed.")
+	}
+	kt, ok := s.o.Registry.Sink(j.Sink.Type, nil)
+	if !ok {
+		return nil, nil, apierr.Validation(fmt.Sprintf("unknown sink type %q", j.Sink.Type), "See the types operation for what is installed.")
+	}
+	if err := migrate.ValidateConfig(st.Descriptor.ConfigSchema, j.Source.Config); err != nil {
+		return nil, nil, apierr.Validation("source "+j.Source.Type+": "+err.Error(), "")
+	}
+	if err := migrate.ValidateConfig(kt.Descriptor.ConfigSchema, j.Sink.Config); err != nil {
+		return nil, nil, apierr.Validation("sink "+j.Sink.Type+": "+err.Error(), "")
+	}
 	return j, append(srcSec, snkSec...), nil
 }
 
@@ -584,6 +599,9 @@ func (s *Service) endpoint(ctx context.Context, side string, e Endpoint) (migrat
 		return ep, secretValues(ep.Resolved), nil
 	}
 	ep := migrate.Endpoint{Type: e.Type, Config: e.Config, Mapping: e.Mapping}
+	if ep.Config == nil {
+		ep.Config = map[string]any{}
+	}
 	if e.CredentialRef != "" {
 		sec := s.secrets()
 		if sec == nil {

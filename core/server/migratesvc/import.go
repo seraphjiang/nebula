@@ -149,6 +149,13 @@ func (s *Service) ImportDashboards(ctx context.Context, rq ImportRequest) (*Impo
 	var docs []map[string]any
 	unbound := map[string]bool{}
 	for _, raw := range res.Dashboards {
+		// importers emit the export envelope {kind, schemaVersion, dashboard}; a bare dashboard is accepted too
+		var env struct {
+			Dashboard json.RawMessage `json:"dashboard"`
+		}
+		if json.Unmarshal(raw, &env) == nil && len(env.Dashboard) > 0 {
+			raw = env.Dashboard
+		}
 		var d dashboards.Dashboard
 		if err := json.Unmarshal(raw, &d); err != nil {
 			return nil, apierr.New(http.StatusUnprocessableEntity, "import_failed", "the importer produced an invalid dashboard", "")
