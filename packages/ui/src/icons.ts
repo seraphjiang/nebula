@@ -45,6 +45,7 @@ export const ICONS = {
   copy: "M9 9h11v11H9z|M5 15V5a1 1 0 0 1 1-1h10",
   layers: "m12 3 9 5-9 5-9-5z|m3 13 9 5 9-5",
   bolt: "M13 3 5 13.5h6L10 21l8-10.5h-6z",
+  more: "M5 12v.01|M12 12v.01|M19 12v.01",
 } as const;
 export type IconName = keyof typeof ICONS;
 

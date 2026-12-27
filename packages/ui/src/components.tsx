@@ -62,6 +62,22 @@ export function Switch(p: Omit<JSX.HTMLAttributes<HTMLInputElement>, "label"> & 
   );
 }
 
+type ChoiceProps = Omit<JSX.HTMLAttributes<HTMLInputElement>, "label" | "type"> & { label: ComponentChildren; /** one quiet line under the label */ description?: ComponentChildren };
+function Choice(p: ChoiceProps & { kind: "checkbox" | "radio" }) {
+  const { label, description, kind, class: c, id, ...rest } = p;
+  const uid = useId(), iid = id ?? uid;
+  return (
+    <label class={cx("nb-choice", rest.disabled && "nb-choice-off", c as string)} for={iid}>
+      <input id={iid} type={kind} class={kind === "radio" ? "nb-radio" : "nb-checkbox"} aria-describedby={description ? `${iid}-d` : undefined} {...rest} />
+      <span class="nb-choice-text"><span class="nb-choice-label">{label}</span>{description && <span id={`${iid}-d`} class="nb-choice-desc">{description}</span>}</span>
+    </label>
+  );
+}
+/** A checkbox drawn by the kit (never the browser's), with a label and an optional one-line description. Same props as a native input. */
+export function Checkbox(p: ChoiceProps) { return <Choice {...p} kind="checkbox" />; }
+/** A radio button drawn by the kit. Give the options of one group the same `name`. */
+export function Radio(p: ChoiceProps) { return <Choice {...p} kind="radio" />; }
+
 export interface Crumb { label: string; href?: string; onClick?: () => void }
 export function Breadcrumbs(p: { items: Crumb[] }) {
   return (
