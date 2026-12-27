@@ -423,7 +423,7 @@ test("an extension dialog says which extension drew it, cannot re-open itself fr
     await sleep(900);
     assert.equal(await page.locator("[data-nebula-dialog]").count(), 0, "no dialog trap");
     const st = await page.evaluate(() => ({ opens: window.__evil.opens, errors: window.__evil.openErrors }));
-    assert.equal(st.opens, 2); assert.match(st.errors.join("|"), /closed a moment ago/);
+    assert.equal(st.opens, 2); assert.match(st.errors.join("|"), /closed the dialog; opening another needs a new click or key press/);
     await sleep(1100);
     await page.keyboard.press("Shift");
     const two = await page.evaluate(() => window.__evil.openTwice());
@@ -630,19 +630,25 @@ test("a dialog that re-opens itself from a timer backs off and then stops; openi
     await sleep(3200);
     const noGesture = await page.evaluate(() => window.__evil.openTwice());
     assert.match(noGesture[0], /click or key press/, "a script with no gesture cannot open a dialog: " + noGesture[0]);
-    // with a gesture: the loop opens, the person closes, the timer re-opens (600 ms), the person closes again, the re-open is refused for a while
+    // with a gesture: the loop opens, the person closes, the timer tries to re-open it (600 ms) with the same keypress: refused, no trap
     await page.keyboard.press("Shift");
     await page.evaluate(() => window.__evil.reopenLoop());
     await page.waitForSelector("[data-nebula-dialog]", { state: "attached" });
     await page.keyboard.press("Escape");
-    await page.waitForSelector("[data-nebula-dialog]", { state: "attached", timeout: 3000 }); // 600 ms later: first close, short wait, allowed
-    await sleep(100);
-    await page.keyboard.press("Escape"); // the second close in a row: the wait doubles to 1 s, the 600 ms timer is too early
-    await sleep(800); // the timer fired once more (600 ms) and was refused: the wait after a second close is 1 s
+    await sleep(1500); // several timer ticks
     assert.equal(await page.locator("[data-nebula-dialog]").count(), 0, "no dialog trap");
     const st = await page.evaluate(() => ({ opens: window.__evil.loopOpens, errors: window.__evil.loopErrors }));
-    assert.equal(st.opens, 2, JSON.stringify(st));
-    assert.match(st.errors.join("|"), /closed 2 times in a row|closed a moment ago|user activation/, JSON.stringify(st));
+    assert.equal(st.opens, 1, JSON.stringify(st));
+    assert.match(st.errors.join("|"), /needs a new click or key press/, JSON.stringify(st));
+    // R38-02: the person's own closes never lock the dialog: ten times open (own click), close with the close button or Escape, open again
+    for (let i = 0; i < 10; i++) {
+      await page.keyboard.press("Shift");
+      await page.evaluate(() => { window.__evil.spoof(); });
+      await page.waitForSelector("[data-nebula-dialog]", { state: "attached" });
+      if (i % 2) await page.keyboard.press("Escape"); else await realClick(page, "[data-nebula-dialog]", '[data-testid="dialog-close"]');
+      await page.waitForSelector("[data-nebula-dialog]", { state: "detached" });
+      await sleep(1050); // at most one dialog a second
+    }
   } finally { await page.close(); }
 });
 

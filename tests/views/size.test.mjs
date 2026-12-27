@@ -47,7 +47,8 @@ import { buildShell, root } from "../../scripts/build.mjs";
 // listener, guard wiring in app.ts; budget 25.5 -> 26.5); lazy chunks 71.7 KB (pageguard.ts, toplayer, attribution; 71 -> 72.5); total 138.8 KB (139 -> 140).
 // R37-01..03: the shell-owned surface watcher (toplayer.ts watchSurface, noticeShown), notice verification and the dialog back-off: lazy 72.7 KB gzip, total 140.0 KB; budgets raised to 73.5 and 141 KB.
 // Lanes F and G merged: Home cards, token alternatives, summary strips, rail tooltip, phone groups. Budgets raised.
-const BUDGET = { initialApp: 27.5 * 1024, initialLogin: 36.5 * 1024, loginWithKit: 36.5 * 1024, lazyScreens: 75 * 1024, total: 144 * 1024, kit: 52 * 1024 };
+// R38-01 (shell/native.ts, captured DOM originals used by every click-time check) and R38-02 (person-close tracking): app measured 28.15 KB gzip, total 145.1 KB; budgets raised to 28.5 and 146 KB.
+const BUDGET = { initialApp: 28.5 * 1024, initialLogin: 36.5 * 1024, loginWithKit: 36.5 * 1024, lazyScreens: 75 * 1024, total: 146 * 1024, kit: 52 * 1024 };
 const out = join(root, "dist/shell");
 const gz = (f) => gzipSync(readFileSync(join(out, f)), { level: 9 }).length;
 const bare = (f) => [...readFileSync(join(out, f), "utf8").matchAll(/(?:^|[;}])\s*(?:import|export)\s*(?:[^"'`;]*?from)?\s*"((?:@nebula\/|preact)[^"]*)"/g)].map((m) => kitFiles[m[1]]).filter(Boolean);

@@ -542,7 +542,7 @@ const pageServices = (() => {
       if (t - g.closed > 120_000) g.closes = 0;
       const wait = g.closes ? Math.min(300_000, 500 * 2 ** (g.closes - 1)) : 0;
       if (g.closes && t - g.closed < wait) throw new Error(g.closes === 1 ? "ctx.ui.openDialog: a dialog was closed a moment ago; it cannot be opened again from its close handler" : `ctx.ui.openDialog: this extension's dialog was closed ${g.closes} times in a row; it can open another in ${Math.ceil((wait - (t - g.closed)) / 1000)} s`);
-      if (t - g.person < 500) throw new Error("ctx.ui.openDialog: a dialog was closed a moment ago; it cannot be opened again from its close handler"); // the person's own close is not counted, but it cannot re-open itself
+      if (lastInput <= g.person) throw new Error("ctx.ui.openDialog: the person closed the dialog; opening another needs a new click or key press (a close handler or timer cannot re-open it)"); // the person's own close is not counted toward the back-off, but its own keypress or click cannot be reused to re-open
       if (t - g.opened < 1000) throw new Error("ctx.ui.openDialog: too many dialogs (at most one a second)");
       g.opened = t;
       // R38-02: only a close the person did not make (the extension, a timer) counts toward the back-off; the person's own close button, scrim click or Escape never locks a dialog.
