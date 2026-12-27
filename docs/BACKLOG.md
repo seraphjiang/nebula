@@ -473,3 +473,14 @@ Note: the review calls these X30.n; renamed X32.n here because X30 is the help e
 - [ ] X32.16 (minor) S-017 package structure rules; S-018 audit failure fails sensitive ops, transactional viz settings
 - [ ] X32.17 (medium) sandbox e2e suite (egress canaries: HTTP, DNS, WebRTC, navigation; flood and heartbeat; clickjacking; flags; hash mismatch)
 - [ ] X32.18 (medium) second review pass: WASM limits, vault, OIDC, connectors, Explorer/Trace/Dashboards, supply chain, deploy
+
+### Review pass 43 (feedback/20261227-pass43.md, review of the security design review)
+- [ ] R43-01 (major, plan) S-003 storage ownership cannot be enforced server side while all in-realm extensions share one session cookie: ship audit + namespacing now, real enforcement with S-002 extension-bound tokens (X32.2), with a forged-extId test
+- [ ] R43-02 (major, plan) S-005 revocation needs authority scoping: honour a revocation only if signed by the operator advisory key or the key pinned for that extension id; a registry's own revocations only inside a namespace the operator granted it; `nebula.` namespace hard-coded to the first-party key; no registry can kill first-party ids or another publisher's key
+- [ ] R43-03 (major, plan) S-012 agent surface raised to Major: taint rule (any write or egress tool call needs approval with provenance once untrusted data is in the model context), model output rendered with no active markup, injection test set in CI (X32.13)
+- [ ] R43-04 (minor) frame `link` message cannot rely on a shell-seen gesture (clicks inside the frame are invisible to the shell): redesign (user activation relayed by the frame, shell confirms)
+- [ ] R43-05 (minor) SVG export never sanitized and inlined; Blob or <img> only
+- [ ] R43-06 (minor) authenticated /ext/ cache headers become `private` (revisits R13-02)
+- [ ] R43-07 (minor) sandbox origin must be a different registrable domain; session cookies carry no Domain attribute (enforced check at startup)
+- [ ] R43-08 (nit) block service-worker registration from /ext/ and name the WebRTC residual in ADR 0002 section 15
+- [ ] R43-09 (nit) doc contradictions (public bundle versus S-016, copy versus transfer) and a per-page frame cap
