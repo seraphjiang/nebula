@@ -73,6 +73,8 @@ func TestJSRulesPositive(t *testing.T) {
 		{"JS-OBFUSCATION-DECODE", `eval(atob(s))`},
 		{"JS-DATA-URL", `import("data:text/javascript,alert(1)")`},
 		{"JS-WASM-DYNAMIC", `WebAssembly.instantiate(b)`},
+		{"JS-ROOT-CLIMB", `const r = root.host.getRootNode()`},
+		{"JS-COMPOSED-PATH", `e.composedPath()[0]`},
 		{"JS-DYNAMIC-ACCESS", `window["eval"]("1")`},
 		{"JS-DYNAMIC-ACCESS", `x["constructor"]["constructor"]("return 1")()`},
 		{"JS-DYNAMIC-ACCESS", `document["cook"+"ie"]`},

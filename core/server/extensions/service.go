@@ -53,7 +53,7 @@ func (s *Service) admit(ctx context.Context, e *manifest.Entry) (*extscan.Summar
 	if s.scan == nil || s.scan.Mode() == extscan.ModeOff {
 		return nil, nil
 	}
-	files, err := extscan.LoadDir(e.Dir)
+	files, err := extscan.LoadDir(e.Dir, true)
 	if err != nil {
 		return nil, apierr.Conflict("scan_failed", "cannot read "+e.Manifest.ID+" for the security scan: "+err.Error(), "Check the extension directory.")
 	}
@@ -366,7 +366,7 @@ func (s *Service) view(ctx context.Context, te store.TenantExt) (Extension, erro
 		v.PendingPermissions = nz(missing(m.Permissions, te.Granted))
 		if s.scan != nil && entry.Dir != "" {
 			dir := entry.Dir
-			v.Security = s.scan.Current(ctx, te.ID, te.Version, "", true, func() (map[string][]byte, error) { return extscan.LoadDir(dir) })
+			v.Security = s.scan.Current(ctx, te.ID, te.Version, "", true, func() (map[string][]byte, error) { return extscan.LoadDir(dir, true) })
 		}
 	}
 	on, err := s.loads(ctx, te, entry)

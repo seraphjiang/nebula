@@ -301,8 +301,8 @@ func (s *Service) Current(ctx context.Context, id, version, digest string, first
 }
 
 // LoadDir reads an extension directory into the map the scanner takes. It skips source trees and dependency folders
-// (they are not served) and files beyond the scan size limits are listed with nil content so the scanner reports them.
-func LoadDir(dir string) (map[string][]byte, error) {
+// (they are not served) and, for the operator's own catalog only (skipDevFiles), test directories and spec files and files beyond the scan size limits are listed with nil content so the scanner reports them.
+func LoadDir(dir string, skipDevFiles bool) (map[string][]byte, error) {
 	files := map[string][]byte{}
 	const maxFile = 8 << 20
 	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
@@ -315,11 +315,18 @@ func LoadDir(dir string) (map[string][]byte, error) {
 			switch d.Name() {
 			case "node_modules", ".git":
 				return fs.SkipDir
+			case "test", "tests", "__tests__", "fixtures":
+				if skipDevFiles {
+					return fs.SkipDir
+				}
 			case "src":
 				if filepath.Base(filepath.Dir(p)) == "web" || filepath.Base(filepath.Dir(p)) == "server" {
 					return fs.SkipDir
 				}
 			}
+			return nil
+		}
+		if skipDevFiles && (strings.Contains(d.Name(), ".spec.") || strings.Contains(d.Name(), ".test.")) {
 			return nil
 		}
 		info, err := d.Info()

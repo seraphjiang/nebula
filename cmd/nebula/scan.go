@@ -30,7 +30,7 @@ func parseScanFlags(name string, args []string, withRoot bool) (scanFlags, []str
 	fs.StringVar(&f.adv, "advisories", os.Getenv("NEBULA_SECSCAN_ADVISORIES"), "offline advisory file for dependency checks")
 	fs.StringVar(&f.failOn, "fail-on", "high", "lowest severity that makes the exit status 1 (info, low, medium, high, critical)")
 	fs.BoolVar(&f.verbose, "v", false, "list allowlisted and low findings too")
-	fs.BoolVar(&f.firstParty, "first-party", false, "also apply the allowlist compiled into the binary (what admission applies to the operator's own catalog)")
+	fs.BoolVar(&f.firstParty, "first-party", false, "scan as admission scans the operator's own catalog: apply the allowlist compiled into the binary and leave out test directories and spec files")
 	fs.BoolVar(&f.sources, "include-sources", false, "scan web/src and server/src of a directory too (admission skips them: they are not served)")
 	if withRoot {
 		fs.StringVar(&f.root, "root", ".", "repository root")
@@ -117,6 +117,7 @@ func extScan(args []string, out io.Writer) error {
 	}
 	if f.firstParty {
 		o.Allowlist = secscan.DefaultAllowlist().Merge(o.Allowlist)
+		o.SkipDevFiles = true
 	}
 	o.IncludeSources = f.sources
 	rep, err := secscan.ScanTarget(pos[0], o)

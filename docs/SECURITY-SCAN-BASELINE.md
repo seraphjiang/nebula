@@ -1,6 +1,6 @@
 # Security scan baseline (X29.2)
 
-The state of the repository when the static scanner was introduced (`docs/SECURITY-SCANNING.md`). Rule set `1.545f871a64`, 507 files scanned in the repository pass, plus every extension in `extensions/` scanned as admission scans it (built bundle, first-party allowlist). Reproduce with:
+The state of the repository when the static scanner was introduced (`docs/SECURITY-SCANNING.md`). Rule set `1.29b4d277e3`, 574 files scanned in the repository pass, plus every extension in `extensions/` scanned as admission scans it (built bundle, first-party allowlist). Reproduce with:
 
 ```
 npm run build:ext
@@ -9,7 +9,7 @@ node scripts/security-scan.mjs --only ext            # each extension as admissi
 nebula scan repo --format json                       # every finding, including low and info
 ```
 
-**Result: 0 critical, 0 high, 0 medium that are not covered by a justified allowlist entry; 161 low and 30 info findings are listed below as groups.** `npm run test:security` keeps it that way: a new finding at high or above fails the build.
+**Result: 0 critical, 0 high; 2 medium that are open on purpose (below, hole H-9); 169 low and 36 info findings listed below as groups; 64 findings covered by justified allowlist entries.** `npm run test:security` keeps it that way: a new finding at high or above fails the build.
 
 ## What was fixed (trivial true positives)
 
@@ -76,14 +76,20 @@ nebula scan repo --format json                       # every finding, including 
 
 Reading the list: the `GO-SSRF-UNGUARDED` entries are the honest list of server-side HTTP clients that do not use `netguard`. Most are operator-configured endpoints or command line tools; three need work and are tracked as **H-3** in `docs/SECURITY-SCANNING.md` (the MCP client, which expires on 2027-03-31 so it is revisited, and the two model provider adapters). The `JS-STORAGE` entries are **H-4** (no `ctx.storage` yet). The ten `MAN-PERM-DATASOURCE-ALL` and `MAN-PERM-PAGE` findings are first-party data pages and the feedback extension, whose permissions the approval dialog shows.
 
+## Open medium findings (not allowlisted)
+
+| Rule | Where | What | Action |
+|---|---|---|---|
+| `JS-SHELL-REACH` (2 hits, one line) | `extensions/dashboards/web/src/viz-adapter.tsx:100` | the dashboards extension attaches an **open** shadow root to a panel host inside its own closed root and passes it to a visualization pack (`impl.mount(root, ...)`) | A true positive: the pack can climb with `root.host.getRootNode()` into the dashboards' closed root and read every panel's data (verified in Chromium, hole **H-9** in `docs/SECURITY-SCANNING.md`). The file belongs to a running lane and was not touched; the fix is iframe isolation for packs (H-1) and, until then, handing packs a root whose host has no path to the dashboards tree. |
+
 ## Not allowlisted: low and info findings (listed, not blocking)
 
 | Rule | Count | What it is | Action |
 |---|---|---|---|
-| `GO-PATH-VARIABLE` | 131 | file system calls with a non-constant path (config paths, test helpers, build tools) | None needed: none of the paths come from requests (the request-derived variant, `GO-PATH-TRAVERSAL`, has 0 findings). Reviewers sample it per pass. |
+| `GO-PATH-VARIABLE` | 134 | file system calls with a non-constant path (config paths, test helpers, build tools) | None needed: none of the paths come from requests (the request-derived variant, `GO-PATH-TRAVERSAL`, has 0 findings). Reviewers sample it per pass. |
 | `GO-SQL-DYNAMIC` | 19 | `Query` with a variable query text | The variables are built from constant fragments (see the eight `GO-SQL-INJECTION` entries for the same pattern); revisit if `GO-SQL-INJECTION` ever fires at high. |
-| `MAN-CSP-MISSING`, `MAN-ISOLATION-SHADOW` | 15 + 15 | every extension has no CSP of its own and runs in the shell realm | By design today; the architecture fix is **H-1**. |
-| `JS-BLOB-URL` | 4 | `URL.createObjectURL` for file downloads (dashboards, feedback, migrate, sample-data exports) | Revoked after use is the rule; none is imported or framed. |
+| `MAN-CSP-MISSING`, `MAN-ISOLATION-SHADOW` | 18 + 18 | every extension has no CSP of its own and runs in the shell realm | By design today; the architecture fix is **H-1**. |
+| `JS-BLOB-URL` | 6 | `URL.createObjectURL` for file downloads (dashboards, feedback, migrate, sample-data exports) | Revoked after use is the rule; none is imported or framed. |
 | `JS-NET-FETCH` | 2 | global `fetch` in the devtools extension (same-origin health probes) | Use `ctx.api.fetch` when devtools next changes. |
 | `GO-CMD-EXEC` | 1 | `exec.Command("go", "build", ...)` in `cmd/nebula-bench` | Constant command in a developer tool. |
 | `GO-WEAK-HASH` | 1 | `crypto/sha1` in `core/migrate/dashboards/model.go` | Used to derive deterministic ids from imported dashboards, not for security. |

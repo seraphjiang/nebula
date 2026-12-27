@@ -123,11 +123,19 @@ func TestLoadDirSkipsSourceAndDependencies(t *testing.T) {
 		os.MkdirAll(filepath.Dir(filepath.Join(d, p)), 0o755)
 		os.WriteFile(filepath.Join(d, p), []byte(c), 0o644)
 	}
-	files, err := LoadDir(d)
+	files, err := LoadDir(d, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := strings.Join(Names(files), ","); got != "nebula.json,server/ext.wasm,web/index.js" {
 		t.Fatalf("got %s", got)
+	}
+	os.MkdirAll(filepath.Join(d, "test"), 0o755)
+	os.WriteFile(filepath.Join(d, "test", "a.spec.tsx"), []byte("x"), 0o644)
+	os.WriteFile(filepath.Join(d, "web", "b.test.js"), []byte("x"), 0o644)
+	strict, _ := LoadDir(d, false)
+	dev, _ := LoadDir(d, true)
+	if len(strict) != len(dev)+2 {
+		t.Fatalf("a package is scanned whole, the operator's own catalog skips tests: strict %v dev %v", Names(strict), Names(dev))
 	}
 }

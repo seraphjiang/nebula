@@ -739,7 +739,7 @@ func (s *Service) info(ctx context.Context, r *row, granted []string, id string)
 		Digest: r.digest, Signer: r.signer, Signed: r.signer != "", Registry: r.registry, Revoked: rv, CreatedAt: r.created}
 	if s.cfg.Scanner != nil {
 		dir := r.dir
-		vi.Security = s.cfg.Scanner.Current(ctx, id, r.version, r.digest, false, func() (map[string][]byte, error) { return extscan.LoadDir(dir) })
+		vi.Security = s.cfg.Scanner.Current(ctx, id, r.version, r.digest, false, func() (map[string][]byte, error) { return extscan.LoadDir(dir, false) })
 	}
 	return vi
 }

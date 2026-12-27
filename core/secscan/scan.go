@@ -90,6 +90,9 @@ type Options struct {
 	// IncludeSources also scans web/src and server/src of an unpacked directory (they are not served, so the default skips them
 	// exactly as admission does; the repository scan covers them).
 	IncludeSources bool
+	// SkipDevFiles leaves out test directories and spec files of an unpacked directory. Only for the operator's own catalog
+	// (first-party source trees): a package from anywhere else is scanned whole, because the server serves any file of it.
+	SkipDevFiles bool
 	// SkipDeps leaves dependency files alone (an extension package has none that matter).
 	SkipDeps bool
 	// Source marks a source tree (the repository): the package hash list is written by `nebula ext pack`, so its absence is expected.
@@ -269,6 +272,9 @@ func ScanDir(dir string, o Options) (*Report, error) {
 			if d.Name() == "node_modules" || d.Name() == ".git" {
 				return fs.SkipDir
 			}
+			if o.SkipDevFiles && isDevDir(d.Name()) {
+				return fs.SkipDir
+			}
 			if d.Name() == "src" && !o.IncludeSources {
 				if pb := filepath.Base(filepath.Dir(p)); pb == "web" || pb == "server" {
 					return fs.SkipDir
@@ -278,6 +284,9 @@ func ScanDir(dir string, o Options) (*Report, error) {
 		}
 		rel, _ := filepath.Rel(dir, p)
 		rel = filepath.ToSlash(rel)
+		if o.SkipDevFiles && (strings.Contains(d.Name(), ".spec.") || strings.Contains(d.Name(), ".test.")) {
+			return nil
+		}
 		info, err := d.Info()
 		if err != nil {
 			return err
@@ -378,4 +387,8 @@ func ScanTarget(target string, o Options) (*Report, error) {
 		return ScanDir(target, o)
 	}
 	return ScanArchive(target, o)
+}
+
+func isDevDir(name string) bool {
+	return name == "test" || name == "tests" || name == "__tests__" || name == "fixtures"
 }
