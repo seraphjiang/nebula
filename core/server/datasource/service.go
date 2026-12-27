@@ -6,6 +6,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
@@ -13,12 +15,16 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"nebula.dev/nebula/core/server/httpapi"
+	"net"
 	"net/http"
+	"net/url"
 	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -884,7 +890,34 @@ func (s *Service) mapErr(ctx context.Context, err error, secrets map[string]stri
 	if errors.Is(err, context.Canceled) {
 		return apierr.New(499, "canceled", "the request was canceled", "")
 	}
+	if isTransportErr(err) {
+		// R47-05: dial, DNS, TLS and redirect failures name internal hosts and ports. Viewers get a fixed sentence and
+		// the request id; the text stays in the server log for the operator.
+		rid := httpapi.RequestID(ctx)
+		s.log.Warn("datasource transport error", "requestId", rid, "err", redact(err.Error(), secrets))
+		msg := "the datasource could not be reached"
+		if rid != "" {
+			msg += " (request " + rid + ")"
+		}
+		return apierr.New(http.StatusBadGateway, "datasource_unreachable", msg, "Ask an administrator to check the datasource address and network; the details are in the server log under this request id.")
+	}
 	return apierr.New(http.StatusBadGateway, "datasource_error", redact(err.Error(), secrets), "Check the datasource settings with POST /v1/datasources/{id}/test.")
+}
+
+// isTransportErr reports connection level failures (dial, DNS, TLS, refused redirect) as opposed to an answer from the upstream.
+func isTransportErr(err error) bool {
+	var (
+		ne  net.Error
+		dns *net.DNSError
+		op  *net.OpError
+		ue  *url.Error
+		cv  *tls.CertificateVerificationError
+		ra  x509.UnknownAuthorityError
+		hn  x509.HostnameError
+	)
+	return errors.As(err, &ne) || errors.As(err, &dns) || errors.As(err, &op) || errors.As(err, &ue) ||
+		errors.As(err, &cv) || errors.As(err, &ra) || errors.As(err, &hn) || errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.ECONNRESET)
 }
 
 // Test checks connectivity. A failing check is a normal answer (ok=false), not an HTTP error.

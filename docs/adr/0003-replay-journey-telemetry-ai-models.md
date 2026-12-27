@@ -118,7 +118,7 @@ A1 hostile or compromised extension (including in-realm legacy ones until X32.2)
 | | Answer |
 |---|---|
 | Spoofing | ingest stamps `nebula.source` (shell, `ext:<id>@<rev>`, `automation`) from the authenticated caller (token `via`), never from a payload attribute; replay and AI tokens are bound to tenant, principal, extension revision; provider adapters are bound to a vault ref by name |
-| Tampering | stored journeys append only; a replay never writes; model output is data; audit rows are hash chained with the existing audit store |
+| Tampering | stored journeys append only; a replay never writes; model output is data; audit rows are hash chained and append only (core audit store for the gateway; the interim agent module audit table is append-only by trigger and hash chained since R47-04, and a `model_egress` row that cannot be written stops the call to an external provider) |
 | Repudiation | every ingest batch (counts, source), every replay start and live read, every model request (principal, extension, model, class, tokens, cost, decision) is audited |
 | Information disclosure | deny by default redaction, per field allowlist, server re-redaction, tenant scoping, retention, egress classes, redaction before prompts, no key to extension code, prompts stored as hashes by default |
 | Denial of service | ingest size and rate caps, sampling, per tenant store cap, replay frame caps (X32.17 flood tests), AI gateway rate and budget guards |
@@ -152,6 +152,7 @@ Kill switches: `telemetry.journey.mode=off` (hot), `replay.enabled=false`, per m
 13. Every model request writes an audit row (principal, consumer extension and revision, model, data class, token counts, cost units, decision) and, by default, stores hashes and sizes not content. (X33.3)
 14. No extension kind other than the declared AI model kind may register a provider; a model extension has no `/v1` access beyond the gateway's callback surface. (X33.3)
 15. RCA and replay show the person what will be sent and to which model before the first send of a session, and each send is counted against a visible budget. (X33.5)
+16. The confirm ticket is bound to what was shown (R47-01). `preview` is a server call: the server computes the redacted payload, its SHA-256, class and size, and the shell renders that server response itself, never text relayed by the extension. The ticket is a MAC over tenant, principal, consumer (extension@revision), purpose, model, payload hash, class, expiry and nonce. An `each-use` ticket is single use and `generate` must present the exact hash. An `each-session` ticket binds consumer, purpose, model, a class ceiling and a size cap; a request that adds a data label or source not previewed, raises the class, switches the model or exceeds the cap needs a new preview. Refusals (`no_ticket`, `ticket_mismatch`) are audited. Tests: preview A then generate B with A's ticket is refused; a session ticket does not cover a new data label; extension supplied preview text is never what the dialog shows. (X33.3, X33.5)
 
 ## 10. Permissions and approvals shown to a person
 
