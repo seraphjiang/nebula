@@ -15,7 +15,7 @@ Per `docs/decisions/0001-extension-owned-interfaces.md` the migration interfaces
 | `migration.source` | `Source`, built by `SourceFactory` | `Descriptor` (id, label, configSchema, credentialSchema, signals, queryLanguage) |
 | `migration.sink` | `Sink`, built by `SinkFactory` | `Descriptor` |
 | `migration.translator` | `Translator` (query text, from, to -> text + `Report`) | `TranslatorInfo` |
-| `migration.dashboardImporter` | `DashboardImporter` (export file -> Nebula dashboards + `Report`) | `ImporterInfo` |
+| `migration.dashboard-importer` | `DashboardImporter` (export file -> Nebula dashboards + `Report`) | `ImporterInfo` |
 
 Rules that keep this portable:
 
@@ -42,7 +42,7 @@ descriptor, the implementation is resolved by id from the in-process registry (`
 | `migration.source` | `id` (`^[a-z][a-z0-9-]{0,62}$`), `label`, `version`, `signals[]` (logs, traces, metrics), `queryLanguage`, `configSchema`, `credentialSchema` (the fields of `migrate.Descriptor`; `owner` is the contributing extension, filled by core) |
 | `migration.sink` | same, without `queryLanguage` |
 | `migration.translator` | `id`, `label`, `from`, `to` (`TranslatorInfo`) |
-| `migration.dashboardImporter` | `id`, `label`, `format` (`ImporterInfo`) |
+| `migration.dashboard-importer` | `id`, `label`, `format` (`ImporterInfo`) |
 
 A contributing extension (for example `nebula.migrate-splunk`) lists `nebula.migrate` in `dependencies` (with the point and range), and
 registers the descriptor in its manifest; until the loader exists the built in package registers the same descriptor through

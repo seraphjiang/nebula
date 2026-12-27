@@ -3,7 +3,7 @@
 //
 // Per docs/decisions/0001-extension-owned-interfaces.md the interfaces here belong to the first-party
 // `nebula.migrate` extension, not to core: they are published as the extension points migration.source,
-// migration.sink, migration.translator and migration.dashboardImporter. This package therefore imports nothing from
+// migration.sink, migration.translator and migration.dashboard-importer. This package therefore imports nothing from
 // Nebula core internals, only the standard library, and every source, sink, translator and importer lives in its
 // own package (sources/<name>, sinks/<name>) that imports only this one. Design: docs/MIGRATION.md.
 //

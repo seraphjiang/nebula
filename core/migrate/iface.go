@@ -13,7 +13,7 @@ const (
 	PointSource            = "migration.source"
 	PointSink              = "migration.sink"
 	PointTranslator        = "migration.translator"
-	PointDashboardImporter = "migration.dashboardImporter"
+	PointDashboardImporter = "migration.dashboard-importer"
 	APIVersion             = 1
 )
 
