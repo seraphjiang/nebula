@@ -103,8 +103,9 @@ func zero(t Type) any {
 
 // Registry holds declared keys. Declare from init() in the package that owns the setting.
 type Registry struct {
-	mu   sync.RWMutex
-	keys map[string]*Key
+	mu       sync.RWMutex
+	keys     map[string]*Key
+	security map[string]Strictness // ratchet list, see security.go
 }
 
 // Default is the process-wide registry that packages register their keys on.

@@ -161,6 +161,17 @@ func TestHealthIsPublic(t *testing.T) {
 	}
 }
 
+// S-049: an ignored attempt to loosen a security setting turns the public status to degraded, with no detail and still HTTP 200.
+func TestHealthDegradedCarriesNoDetail(t *testing.T) {
+	e := newEnv(t, "")
+	e.srv.cfg.Degraded = func() bool { return true }
+	r := e.do("GET", "/healthz", "", nil)
+	e.want(r, 200, "")
+	if r.JSON["status"] != "degraded" || len(r.JSON) != 1 {
+		t.Fatalf("%s", r.Raw)
+	}
+}
+
 // R40-01: the unauthenticated health answer carries no version unless the operator opts in.
 func TestHealthHidesVersionUnlessConfigured(t *testing.T) {
 	e := newEnv(t, "")

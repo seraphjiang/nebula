@@ -28,6 +28,8 @@ func (c *Config) Reload() (ReloadResult, error) {
 	if len(issues) > 0 {
 		return res, &ValidationError{Issues: dedupe(issues)}
 	}
+	// A value below the security floor is ignored with an alarm (security.go); it never reaches the running configuration.
+	raised := c.ratchet(next, c.securityEnforced())
 	var changes []Change
 	c.mu.Lock()
 	for _, k := range c.reg.Keys() {
@@ -51,6 +53,12 @@ func (c *Config) Reload() (ReloadResult, error) {
 	c.mu.Unlock()
 	sort.Strings(res.Applied)
 	sort.Strings(res.RestartRequired)
+	if raised {
+		if err := c.saveFloors(); err != nil {
+			return res, err
+		}
+	}
+	c.flushAudit(context.Background())
 	c.notify(changes)
 	return res, nil
 }

@@ -83,6 +83,13 @@ type Config struct {
 	tcache map[string]map[string]any
 	tmu    sync.Mutex
 	aud    Auditor
+
+	// interim security ratchet (security.go)
+	smu       sync.Mutex
+	floors    map[string]any
+	floorPath string
+	alarms    map[string]SecurityAlarm
+	pending   []AuditEvent
 }
 
 type watcher struct {

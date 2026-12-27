@@ -128,6 +128,16 @@ func serve(args []string) error {
 	logLevel := new(slog.LevelVar)
 	log := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: logLevel}))
 	logLevel.Set(parseLevel(cfg.String("log.level")))
+	// Security ratchet (X37.3a, S-049): a security setting that is looser than the stored floor is ignored with an alarm. Before any
+	// module reads a value; skipped for a site with no data directory (in memory) and in dev and test mode.
+	if fdir := securityFloorDir(cfg); fdir != "" {
+		if err := cfg.ApplySecurityFloor(filepath.Join(fdir, "security-floor.json")); err != nil {
+			return err
+		}
+		for _, a := range cfg.SecurityStatus(context.Background()).Alarms {
+			log.Error("SECURITY: a looser value for a security setting was ignored; the stricter stored value stays in force (health is degraded)", "key", a.Key, "requested", a.Requested, "kept", a.Kept, "source", a.Source)
+		}
+	}
 	home, addr, extDir := cfg.String("server.home"), cfg.String("server.addr"), cfg.String("server.extensions_dir")
 	basePath, dev, unsigned := cfg.String("server.base_path"), cfg.Bool("server.dev"), cfg.Bool("extensions.allow_unsigned")
 	tokensFile, secretFile := cfg.String("auth.tokens_file"), cfg.String("auth.proxy_secret_file")
@@ -256,7 +266,7 @@ func serve(args []string) error {
 		return errors.New("no authentication configured: use --dev, --tokens-file, --proxy-secret-file or --auth")
 	}
 	auth = hooks.wrapAuth(auth)
-	srv, err := httpapi.New(httpapi.Config{Version: version, HealthVersion: cfg.Bool("server.health_version"), BasePath: basePath, ShellDir: cfg.String("server.shell_dir"), Auth: auth, Logger: log, Modules: mods, ResourceMetadataURL: hooks.resourceMetadata}, sp, svc, cat)
+	srv, err := httpapi.New(httpapi.Config{Version: version, HealthVersion: cfg.Bool("server.health_version"), Degraded: cfg.Degraded, BasePath: basePath, ShellDir: cfg.String("server.shell_dir"), Auth: auth, Logger: log, Modules: mods, ResourceMetadataURL: hooks.resourceMetadata}, sp, svc, cat)
 	if err != nil {
 		return err
 	}

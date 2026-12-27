@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"testing"
 
@@ -31,7 +32,7 @@ func TestJourneyModeTable(t *testing.T) {
 				cfg := loadEnv(t, file, env, ts)
 				id := fmt.Sprintf("J%d", n)
 				if tn != "none" {
-					if _, err := cfg.PatchTenant(principalCtx(id), config.Patch{Set: map[string]any{journey.KeyMode: tn}}, false); err != nil {
+					if _, err := cfg.PatchTenant(principalCtx(id), config.Patch{Set: map[string]any{journey.KeyMode: tn}}, false); err != nil && !errors.Is(err, config.ErrLoosensSecurity) { // loosening is refused (S-049); the effective value is the stricter one either way
 						t.Fatal(err)
 					}
 				}

@@ -34,5 +34,8 @@ func (c *Config) SetAuditor(a Auditor) {
 	if a == nil {
 		a = NopAuditor{}
 	}
+	c.smu.Lock()
 	c.aud = a
+	c.smu.Unlock()
+	c.flushAudit(context.Background())
 }

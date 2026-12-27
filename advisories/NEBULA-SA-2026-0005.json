@@ -1,0 +1,51 @@
+{
+  "schema": "nebula.advisory/1",
+  "id": "NEBULA-SA-2026-0005",
+  "issuer": "nebula-core",
+  "published": "2026-12-27T23:00:00Z",
+  "modified": "2026-12-27T23:00:00Z",
+  "status": "fixed",
+  "severity": "major",
+  "title": "Security relevant settings could be loosened silently by a config file edit, an environment change, a reload or a restore, and tenant admins could store looser values",
+  "summary": "Settings such as extensions.allow_unsigned, extensions.scan.mode, registry.allow_unsigned_index, viz.allow_in_realm_packs, agent.send_page_context and agent.base_url_allow_hosts were ordinary keys: the config file, an environment variable, a flag or a SIGHUP reload could set any of them back with no record and no alarm. A tenant administrator could store looser values for the tenant overridable switches (telemetry.journey.mode, ui.automation.enabled, ui.devtools.enabled); the consumers already ignored a looser tenant value, but the change was accepted and a restored backup could carry it. Core now keeps an explicit list of these keys with a stricter direction. patchConfig (REST and the MCP tool) refuses a change that loosens one with 403 security_setting_locked and writes an audit row; the platform value can never fall below a floor stored in security-floor.json next to the database (a looser value from file, environment, flag, reload or restore is ignored, the stricter value stays, an audit row is written and the public health status shows degraded); every change to a listed key writes a config.security.* audit row. There is no break glass and no step-up in this interim; security levels (X37.4) replace it. Not affected: api.public_docs (declared only by X36.2d).",
+  "cwe": [
+    "CWE-693",
+    "CWE-1188"
+  ],
+  "affected": [
+    {
+      "kind": "core",
+      "versions": "<0.1.1"
+    }
+  ],
+  "fixed": [
+    {
+      "kind": "core",
+      "version": "0.1.1"
+    }
+  ],
+  "action": {
+    "revoke": [],
+    "revokeKeys": [],
+    "minSafeVersion": [],
+    "authorsMustRedo": [],
+    "operatorSteps": [
+      "Update core to 0.1.1 or later",
+      "On first start the current values of the listed keys become the floor (security-floor.json next to the database, keep it in backups); check them before updating",
+      "If health shows degraded, GET /v1/config (admin) lists the ignored looser values under security.alarms; remove them from the config file or environment"
+    ],
+    "workaround": "Before updating: treat the config file, environment and restores as trusted-admin surfaces and review them for the listed keys."
+  },
+  "detection": "Before the fix there is no marker. After it, audit rows config.security.floor, .raise, .ignored, .set, .unset and .denied.",
+  "references": [
+    "docs/SECURITY-DESIGN-REVIEW.md#s-049",
+    "docs/SECURITY-LEVELS.md"
+  ],
+  "credits": [
+    {
+      "name": "design security review (S-049)",
+      "role": "finder"
+    }
+  ],
+  "contacts": []
+}
