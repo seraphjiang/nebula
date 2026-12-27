@@ -167,3 +167,27 @@ Interpretation: beyond visual polish, redesign the interaction model and informa
 > not all page need time range, but could be resued component? how could we design a core extension? or we could it core module? or just core modle extension. ? rest of suggestion is good
 
 Interpretation: time range is opt-in per page, built as a reusable component; the rest of the six X24 recommendations are accepted. Decision recorded in X24.0.
+
+## Standing UX design review (2026-12-27, verbatim)
+
+> we need add one more ux design review, that go through and explore every featurea, and evaluate static ux and cacluate information desity and naviaton effort, easy to find , easy to config easy to add data or easy to switch to correlate feature. if use it to improve feature. raise the bar
+
+Interpretation: a standing, independent UX review role (separate from the code and security reviewer). It walks every feature in a real browser, scores static UX, measures information density and navigation effort (clicks, steps, time to reach a feature or finish a task), and rates findability, configuration, adding data and switching between correlated features. Its findings feed fix lanes; the bar is raised each pass.
+
+## UX review cadence (2026-12-27, verbatim)
+
+> have ux review every 4 hours, and add feaedback to report and backlog
+
+Interpretation: the standing UX review runs every 4 hours; each pass appends to docs/UX-REVIEW-3.md and its accepted findings go to docs/BACKLOG.md (X25), then fix lanes.
+
+## UX review evidence (2026-12-27, verbatim)
+
+> make sure take screen for ui bug or short video for ux flow issue
+
+Interpretation: every UI bug in a review has a screenshot, every UX flow issue has a short video clip; both are referenced from the report and the backlog entry.
+
+## Feedback extension (2026-12-27, verbatim)
+
+> add feedback extension , allow to one click take screen, share the page context, and allow to paste from clipbaord as feedback, and submit to admin
+
+Interpretation: a feedback extension. One click captures the current screen, the page context can be attached (with the same disclosure and redaction rules as the agent), an image can be pasted from the clipboard, and the feedback is submitted to the tenant admins, who triage it in an inbox.
