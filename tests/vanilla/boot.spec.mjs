@@ -18,8 +18,9 @@ test.describe("vanilla core", () => {
     const page = await asRole("admin");
     await page.goto("/");
     await page.waitForSelector("html[data-ready]");
-    await expect(page.getByText("No extension pages yet")).toBeVisible();
-    await expect(page.getByText(/administrator can install and approve extensions/i)).toBeVisible();
+    // X25.33: Home no longer lists apps (the sidebar does); an empty workspace says there is no data source to connect yet
+    await expect(page.getByText("No data sources yet")).toBeVisible();
+    await expect(page.getByText(/Connect one to start exploring/i)).toBeVisible();
     const links = await page.locator('nav[aria-label="Main"] a').evaluateAll((as) => as.map((a) => a.getAttribute("href")));
     // Home, My extensions and the admin screens: nothing from an extension
     expect(links.sort()).toEqual(["/", "/admin/extensions", "/me/extensions", "/settings"].sort());
@@ -32,7 +33,8 @@ test.describe("vanilla core", () => {
     await page.waitForSelector("html[data-ready]");
     const links = await page.locator('nav[aria-label="Main"] a').evaluateAll((as) => as.map((a) => a.getAttribute("href")));
     expect(links.some((l) => l.startsWith("/admin"))).toBe(false);
-    await expect(page.getByText("No extension pages yet")).toBeVisible();
+    await expect(page.getByText("No data sources yet")).toBeVisible();
+    await expect(page.getByText("Ask an administrator to connect one.")).toBeVisible();
   });
 
   test("My extensions explains it (admin and viewer get different advice)", async ({ asRole }) => {
