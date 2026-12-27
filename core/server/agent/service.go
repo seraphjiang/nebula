@@ -27,7 +27,10 @@ type Config struct {
 	// KeyStore holds provider keys for putAgentProviderKey. Nil disables the endpoint (501).
 	KeyStore func() SecretStore
 	// ProviderSpec reports the tenant's effective provider settings for getAgentProvider.
-	ProviderSpec       func(ctx context.Context) ProviderSpec
+	ProviderSpec func(ctx context.Context) ProviderSpec
+	// SendPageContext reports whether the view context (page state the browser sent) may be put in the model prompt.
+	// Nil means no: off by default (S-025).
+	SendPageContext    func(ctx context.Context) bool
 	Log                *slog.Logger
 	MaxSteps           int           // model calls per message (default 8)
 	MaxTokens          int           // max output tokens per model call (default 2048)

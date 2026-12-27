@@ -126,6 +126,25 @@ provide.generate(request: ProviderRequest, emit: (ProviderEvent) => void) -> Pro
 
 `ProviderRequest` has only the **redacted** messages, tool schemas (names and JSON schema, not executors), the model id and limits. The credential is not in it: the host function `http.send` adds the vault credential for the slot to a request to a declared egress host, and returns the response without the header. The provider never sees the key value, can reach only declared hosts (guarded dialer shared with `wasmhost`, no private or metadata addresses, DNS pinned), has a CPU, memory and wall clock limit, and cannot see tenant data other than the request.
 
+#### 5.1a Decision: WASM credential injection (X33.3a)
+
+Read of `core/server/wasmhost/hostfuncs.go`: today's `http.fetch` checks the URL against the manifest `http:<host>[:port]` grants, drops `authorization`, `cookie`, `proxy-authorization` and `host` from guest headers, refuses private and loopback addresses in the dialer `Control` hook (checked on the resolved IP at connect time, so a DNS answer cannot redirect it), disables redirects, caps request and response bytes, and returns the whole body at once. It has no credential injection and no streaming. Guest supplied `x-api-key` style headers are not stripped, which is harmless today only because the guest holds no key.
+
+Decision: add a separate host function, `http.send`, used only by provider modules, instead of widening `http.fetch`:
+
+```
+http.send {"slot": "api-key", "method": "POST", "path": "/v1/messages", "headers": {...}, "body": "..."}
+   -> {"status", "headers", "body"}  (streamed variant: events as the body arrives, same caps)
+```
+
+1. The guest names a credential slot and a **path**; it never names a host. Core builds the URL from the single declared egress host of the provider's manifest entry (`egress[0]`, https only), so a provider cannot be turned against another host and cannot ask for a slot the manifest did not declare.
+2. Core reads the slot from the vault (secretRef, `agent/` style namespace per tenant) at call time, sets the header the slot kind says (`bearer` becomes `Authorization`, `header:<name>` for `x-api-key`), and drops any guest supplied header of the same name and every header in the existing deny list. The value lives only in the host request object, is never copied into guest memory, and is zeroed after the call.
+3. Responses are filtered: `set-cookie`, `authorization`, `www-authenticate` and any header echoing the credential are removed; the body is scanned for the credential value and refused (`provider_error`, audited, text not shown) when it appears. The credential canary test of the conformance kit (section 5.4) enforces this.
+4. The dialer, redirect rule, byte caps and per call wall clock are the existing `wasmhost` ones plus DNS pinning (resolve once, dial the pinned address); the call goes through the same `model_egress` audit row as the declarative path (payload hash, size, host, tenant, principal; never text) and the redaction pass runs before the request reaches the guest, so the guest sees only redacted content.
+5. `http.fetch` stays for ordinary extensions and gains the same rule: guest headers that match a credential slot name are dropped.
+
+This keeps the declarative adapter as the default (S-024) and makes the WASM path no more powerful than it. Implementation is X33.3g; third party providers stay blocked until X32.2 and the G1 egress statement exist.
+
 ### 5.2 Mock / echo sample
 
 `extensions/ai-mock` (id `nebula.ai-mock`, first party, default off): provider `nebula.ai-mock` with models `echo` (returns the last user message and a list of the data ids it received, plus the number of redactions), `scripted` (replies from a JSON script keyed by purpose, can emit tool calls and an injection payload for tests), `fail` (errors, rate limits). No egress, no credentials, deterministic token counts (chars/4). It is the CI fixture for the gateway tests, the conformance kit's reference, and the demo a person uses to **hook up and see the interface before any real model**: the admin enables it, runs "test request", sees the redacted payload and the audit row.

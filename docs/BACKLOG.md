@@ -473,7 +473,7 @@ Note: the review calls these X30.n; renamed X32.n here because X30 is the help e
 - [ ] X32.16 (minor) S-017 package structure rules; S-018 audit failure fails sensitive ops, transactional viz settings
 - [ ] X32.17 (medium) sandbox e2e suite (egress canaries: HTTP, DNS, WebRTC, navigation; flood and heartbeat; clickjacking; flags; hash mismatch)
 - [ ] X32.18 (medium) second review pass: WASM limits, vault, OIDC, connectors, Explorer/Trace/Dashboards, supply chain, deploy
-- [ ] X32.19 (major, now) S-025 interim hardening of the existing agent egress before the AI gateway: one redaction pass on the final prompt (context providers and tool results too), an audit row per model call (tokens, payload hash, no text), `agent.base_url` change needs admin step-up plus audit; confirm the reasoned finding by reading `core/server/agent` first (size M)
+- [~] X32.19 (major, now) DONE in part (redaction pass, `model_egress` audit row with payload hash, `agent.send_page_context` default off, advisory NEBULA-SA-2026-0003; remaining: `agent.base_url` change behind admin step-up, X32.2/S-002) S-025 interim hardening of the existing agent egress before the AI gateway: one redaction pass on the final prompt (context providers and tool results too), an audit row per model call (tokens, payload hash, no text), `agent.base_url` change needs admin step-up plus audit; confirm the reasoned finding by reading `core/server/agent` first (size M)
 
 ### Review pass 43 (feedback/20261227-pass43.md, review of the security design review)
 - [ ] R43-01 (major, plan) S-003 storage ownership cannot be enforced server side while all in-realm extensions share one session cookie: ship audit + namespacing now, real enforcement with S-002 extension-bound tokens (X32.2), with a forged-extId test
@@ -521,7 +521,7 @@ Note: the review calls these X30.n; renamed X32.n here because X30 is the help e
   - [ ] X33.2e (M) first-party extensions emit journeys (Explorer, Metrics, Trace, Dashboards, Extensions admin, Search) with registered fields and expectations per REPLAY.md 4.2; e2e: the Trace journey from real clicks is stored and canary values never appear
   - [ ] X33.2f (S) docs: `docs/TRACE.md`, `docs/DEVTOOLS.md` cross references, `docs/PERF.md` budgets, privacy page text
 - Phase P2: AI model extension interface (first party consumers and mock first; third party consumers wait for X32.2)
-  - [ ] X33.3a (S) spike: read `core/server/agent` and `wasmhost`; confirm S-025; decide the credential injection host function shape; update AI-MODELS.md
+  - [x] X33.3a (S) DONE: S-025 confirmed in part (see SECURITY-DESIGN-REVIEW S-025), credential injection decided in AI-MODELS.md 5.1a. spike: read `core/server/agent` and `wasmhost`; confirm S-025; decide the credential injection host function shape; update AI-MODELS.md
   - [ ] X33.3b (L) `core/server/aigw`: pipeline of AI-MODELS.md 6.1 (policy, classify, redact, taint, budget, approval, call, post), adapters `anthropic-messages` and `openai-chat` moved from `agent/`, guarded dialer, usage and audit rows (hash only), config `ai.*`; the agent uses it
   - [ ] X33.3c (M) manifest point `contributes.aiModels` and `contributes.aiUse` (schema, validation, install dialog G1/G2), permissions `ai:provide` `ai:use` `ai:tools` `ai:admin`, `engines.ai`
   - [ ] X33.3d (M) SDK `packages/sdk/src/ai.ts` (`ctx.ai` models, generate, preview, usage; stream events), OpenAPI operations with `x-nebula-ext-permission`, bridge mapping, preview tickets

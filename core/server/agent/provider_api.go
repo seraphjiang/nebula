@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"net/http"
+	"net/url"
 
 	"nebula.dev/nebula/core/server/apierr"
 	"nebula.dev/nebula/core/server/httpapi"
@@ -111,4 +112,19 @@ func (s *Service) auditKey(ctx context.Context, kind, name string) {
 	if p, ok := tenant.PrincipalFrom(ctx); ok {
 		s.db.audit(ctx, s.cfg.Now(), p.TenantID, p.UserID, "", kind, map[string]any{"keySecret": name})
 	}
+}
+
+// providerHost names the destination host of the tenant's model calls for the audit row (never a key or a path).
+func (s *Service) providerHost(ctx context.Context) string {
+	if s.cfg.ProviderSpec == nil {
+		return ""
+	}
+	sp := s.cfg.ProviderSpec(ctx)
+	if sp.BaseURL != "" {
+		if u, err := url.Parse(sp.BaseURL); err == nil {
+			return u.Host
+		}
+		return ""
+	}
+	return vendorHosts[sp.Provider]
 }

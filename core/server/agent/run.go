@@ -154,9 +154,13 @@ func persistCtx(p tenant.Principal) context.Context {
 	return tenant.WithPrincipal(context.Background(), p)
 }
 
-func (s *Service) viewContext(sess *sessionRow, msgCtx json.RawMessage) string {
+func (s *Service) viewContext(ctx context.Context, sess *sessionRow, msgCtx json.RawMessage) string {
 	var b strings.Builder
 	b.WriteString(systemPrompt)
+	// S-025: page context leaves the server only when the operator or tenant admin turned agent.send_page_context on.
+	if s.cfg.SendPageContext == nil || !s.cfg.SendPageContext(ctx) {
+		return b.String()
+	}
 	for _, c := range []struct {
 		label string
 		raw   json.RawMessage
@@ -213,7 +217,7 @@ func (s *Service) run(ctx context.Context, p tenant.Principal, sess *sessionRow,
 		return
 	}
 	tools := s.buildToolSet(ctx, p)
-	system := s.viewContext(sess, msgCtx)
+	system := s.viewContext(pctx, sess, msgCtx)
 
 	for step := 0; ; step++ {
 		if ctx.Err() != nil {
@@ -249,7 +253,11 @@ func (s *Service) run(ctx context.Context, p tenant.Principal, sess *sessionRow,
 			}
 			release = rel
 		}
-		turn, err := prov.Chat(ctx, req, func(t string) { em.emit("message", map[string]any{"text": t}) })
+		out, eg := prepareEgress(req)
+		s.db.audit(pctx, s.cfg.Now(), sess.TenantID, sess.UserID, sess.ID, "model_egress", map[string]any{
+			"provider": prov.Name(), "host": s.providerHost(pctx), "payloadSha256": eg.Hash, "payloadBytes": eg.Bytes,
+			"redactions": eg.Redactions, "messages": len(out.Messages), "step": step})
+		turn, err := prov.Chat(ctx, out, func(t string) { em.emit("message", map[string]any{"text": t}) })
 		release()
 		if err != nil {
 			if ctx.Err() != nil {

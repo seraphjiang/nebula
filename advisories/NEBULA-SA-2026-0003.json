@@ -1,0 +1,51 @@
+{
+  "schema": "nebula.advisory/1",
+  "id": "NEBULA-SA-2026-0003",
+  "issuer": "nebula-core",
+  "published": "2026-12-27T21:00:00Z",
+  "modified": "2026-12-27T21:00:00Z",
+  "status": "fixed",
+  "severity": "major",
+  "title": "The agent sent page context, history and tool results to the model provider without redaction or an audit of what left",
+  "summary": "Until this version the agent put the page's view context, the conversation history, tool results and tool call arguments into every model request verbatim. Credentials that appeared in any of them (a token in a page field, a secret in a tool result) were sent to the configured model provider, and the audit trail recorded only token counts, not what was sent. Core now redacts credential shaped text once before every call, writes a model_egress audit row with the payload hash and size (never text) before each call, and sends the page's view context only when the operator sets agent.send_page_context. The operator host allowlist for provider URLs already existed and is unchanged.",
+  "cwe": [
+    "CWE-201",
+    "CWE-532"
+  ],
+  "affected": [
+    {
+      "kind": "core",
+      "versions": "<0.1.1"
+    }
+  ],
+  "fixed": [
+    {
+      "kind": "core",
+      "version": "0.1.1"
+    }
+  ],
+  "action": {
+    "revoke": [],
+    "revokeKeys": [],
+    "minSafeVersion": [],
+    "authorsMustRedo": [],
+    "operatorSteps": [
+      "Update core to 0.1.1 or later",
+      "The agent no longer receives page context by default; set agent.send_page_context to true only if you accept that page state goes to your model provider",
+      "Rotate any credential that may have been visible on a page or in a tool result used with the agent before the update"
+    ],
+    "workaround": "Before updating: leave agent.provider empty, or use only a provider inside your own network."
+  },
+  "detection": "Audit: model_call rows without a matching model_egress row identify calls made by an older version.",
+  "references": [
+    "docs/SECURITY-DESIGN-REVIEW.md#s-025",
+    "docs/AI-MODELS.md"
+  ],
+  "credits": [
+    {
+      "name": "design review (S-025)",
+      "role": "finder"
+    }
+  ],
+  "contacts": []
+}

@@ -63,6 +63,7 @@ var templatePlaceholders = map[string]any{
 	"agent.guard.token_calls_per_minute": 60,
 	"agent.guard.cost_per_minute":        2000,
 	"agent.guard.max_concurrent":         8,
+	"agent.send_page_context":            false,
 	"agent.max_steps":                    8,
 	"agent.max_tokens":                   2048,
 	"agent.session_budget":               200000,

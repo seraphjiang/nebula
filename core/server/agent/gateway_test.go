@@ -13,7 +13,7 @@ func u(in, out int) Usage { return Usage{InputTokens: in, OutputTokens: out} }
 
 func TestSessionMessageHistoryAndStream(t *testing.T) {
 	fake := &Scripted{Steps: []Step{{Text: "Hello there friend", Usage: u(10, 5)}, {Text: "Second answer", Usage: u(20, 5)}}}
-	e := newEnv(t, fake)
+	e := newEnv(t, fake, func(c *Config) { c.SendPageContext = func(context.Context) bool { return true } })
 	sid := e.newSession("user-a")
 	st := e.send("user-a", sid, "hi")
 	evs := st.all()
