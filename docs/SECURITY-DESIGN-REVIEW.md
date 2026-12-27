@@ -461,6 +461,50 @@ Nothing is built; these are inputs to X34.1 and X35.1, each to become an S-numbe
 - **Reports**: recipients are an allowlist (domain or named users); external recipients need admin approval; report content never exceeds what the report author could see. PNG/PDF rendering of dashboards only through a sandboxed, token-less, egress-free renderer fed by a signed one-time data feed.
 - **Alerting**: silences, rule pauses and job pauses hide incidents, so they need RBAC, a time limit and an audit row; notification storms are bounded per tenant; AI anomaly detection goes through the X33 gateway only; agent tools that pause jobs or silence alerts are write tools and fall under the taint rule (R43-03, X32.13).
 
+## 7d. Design review of security levels, the policy engine, conformance and access search (ADR 0005, X37.1, 2026-12-27)
+
+Method: design review of `docs/adr/0005-security-levels-and-policy-engine.md`, `docs/SECURITY-LEVELS.md`, `docs/POLICY-ENGINE.md`, `docs/ACCESS-SEARCH.md`, `docs/TESTING-SECURITY.md`, against the STRIDE checklist of section 3 and the code read for `docs/AUTHORIZATION-AUDIT.md` (`patchConfig`, `core/server/config`, audit store, testmode). Severity per `docs/SECURITY-POLICY.md` section 2. S-049 is an existing weakness found by the design (reasoned from the spec and config code, to be confirmed by the first task of X37.3); S-050 to S-060 are threats of the new design, each answered in ADR 0005 section 4 and the pages above. No blocker. Fix now items are in backlog X37.3.
+
+#### S-049 MAJOR (existing, design): security relevant settings have no ratchet, any config edit, `patchConfig` call or restore can loosen them
+Controls such as `extensions.allow_unsigned`, `api.public_docs`, `agent.send_page_context`, journey mode, token lifetime and sharing policy are independent keys. `patchConfig` is an admin operation; a config file, an environment variable or a restored backup can set any of them back. A compromised admin session, a tired operator or a restore silently weakens the site, and there is no way to state or verify "this site is hardened". Fix: levels with floors (`docs/SECURITY-LEVELS.md` section 3), `patchConfig` refuses values below the floor, a one way door. Fix now (interim, X37.3a, size S): the controls that exist today (`api.public_docs`, `agent.send_page_context`, `extensions.allow_unsigned`) get a refusal in `patchConfig` to loosen them without step-up, an audit row with before and after, and a test; levels replace this later.
+
+#### S-050 MAJOR (design): the decision cache serves a stale allow, crosses tenants, or is poisoned or flooded
+A cache is the usual place where a revoked grant stays alive. Answer: validation by an epoch vector (site, tenant, principal, type, resource generation) on every hit, same transaction counter bumps, admission rule that drops an entry computed while a counter moved, tenant sharded keys with an assertion on read, bounded negative entries, hard staleness bound by level, fail closed, a verification sampler with a circuit breaker, a coverage guard that fails CI when a policy write path has no registered bump, and the named invalidation tests (`docs/POLICY-ENGINE.md` sections 5 to 8, T5). Residual: multi node staleness up to the bound (documented, 2 to 30 s by level; single node exact).
+
+#### S-051 MAJOR (design): the level can be lowered by restore, config, env, direct database edit or a compromised admin
+Answer: three stores (audit chain, MAC'd table with triggers, anchor file outside backups) plus an optional external witness; a lower config is ignored with an alarm and degraded health; restores never overwrite level tables and a restore into a fresh site adopts the backup's stamp; bundles raise the importing site; no operation in the spec lowers anything (contract test); no in product break glass (`docs/SECURITY-LEVELS.md` section 5). Residual risk, stated: the host root user and a whole disk rollback (the witness detects the latter; the former cannot be prevented locally). Test: T6.
+
+#### S-052 MEDIUM (design): raising a level locks out admins, blocks extensions people depend on, or breaks unattended jobs
+Availability is a security property too: an outage pushes operators to bypass controls. Answer: dry run impact report with a lockout check (two active admins that can pass the target's step-up and four eyes), shadow mode on real traffic, scheduled raise with cancel before it takes effect, blocked extensions keep their data and return when updated, jobs pause not delete, and a recovery token that works at the current level (never lowers it).
+
+#### S-053 MAJOR (design): an extension lies about the security level it supports
+`engines.securityLevel` is self attested. Answer: it is a filter only; core enforces the level for every extension (sandbox, permission map, resource rules, floors), so a lying manifest cannot exceed what the platform allows; admission runs the scan and `conformAccess` and shows the result; at `hardened` the conformance report hash is signed into the manifest by a pinned signer and verified at install and at periodic verification; a fixture of a lying extension is in the tests (T9). Residual: at `open` an extension can be sloppy because `open` is today's behaviour.
+
+#### S-054 MEDIUM (design): access search is an oracle and a bulk export of the permission map
+Who can do what is the map an attacker wants. Answer: the search is an authorized operation (`core.access:search`, own scope for people), results filtered by what the caller may see, no signal for invisible resources, rate and cost limits, audit of every search (filters, counts, not rows), export needs `core.access:export` with step-up from `strict` and four eyes at `hardened`, caps, watermark, agent tools mark results as untrusted data (`docs/ACCESS-SEARCH.md` section 3 and 4).
+
+#### S-055 MEDIUM (design): the decision log leaks names or behaviour and can flood the audit store
+Answer: reason codes, ids (hashed for sensitive types), no content or names; denies and policy changes always logged, allows sampled by level and sent to the telemetry pipeline, not the hash chained audit store; per tenant access and retention; rate limiting of deny logging per principal so a scanner cannot fill storage; decision log access is `core.audit`.
+
+#### S-056 MEDIUM (existing, reasoned): test and debug surfaces (`NEBULA_TEST_MODE` login, `ui.devtools`, `window.nebula.diagnostics`) are on a switch, not a level
+`testmode` refuses non loopback listeners (test exists), but nothing ties these surfaces to the security level: a high level site could still expose diagnostics. Answer: control C16 removes them at `standard` and above; a test per level asserts the routes and globals are absent. Verify in X37.3b (S).
+
+#### S-057 MEDIUM (design): the legacy extension compatibility mode of X32.2 stays on forever
+Answer: C4 turns it off at `standard`; the deadline of the legacy mode is a property of the release, and the level raise report lists legacy extensions.
+
+#### S-058 MEDIUM (design): `open` is itself the vulnerable state, and new installs could choose it
+Answer: existing sites become `open` only by upgrade (behaviour preserved, shadow engine on, Home card and quarterly audit nag); new production installs start at `standard`; `open` on a new install needs an explicit flag and a permanent banner; dev and test are `open` and refused off loopback in production (existing rule).
+
+#### S-059 MEDIUM (design): one level for the whole site hides tenant differences, per tenant levels could be lowered by a tenant admin
+Answer: site level is the floor, tenant level only above it, both monotonic with the same protections; host wide controls are site only; effective level is the max.
+
+#### S-060 MAJOR (design): policy, level or access data changed by an automated principal (job, agent, extension, service identity)
+A job or an agent that can edit grants, roles or the level is an escalation path and an injection target. Answer: `core.security` is never grantable to non human principals; `core.access` write actions by an agent need approval and step-up (X32.13 taint rule); service identities cannot hold `core.access` write; policy tables are written only through the `core.access` service with the actor recorded (`via`), and the decision for these actions always checks that the session is a human one (T6 and the matrix include a service identity and an agent row).
+
+### What was checked and holds (ADR 0005 design)
+
+Tenant comes from the credential; the level gate only adds denies (monotone, property T4a); the cache never decides alone (plain engine is the reference and the explain path); counters change in the same transaction as the policy write; time based inputs are outside the cache; the audit store is already insert only and hash chained and is reused for level events; `Explain` is uncached so the simulator cannot disagree with reality through the cache; extension claims do not reduce enforcement; the migration oracle is also run at each level raise.
+
 ## 8. Fix order
 
 1. **Now (days)**: S-001 (asset serving: auth, tenant check, headers, type allowlist), S-003 (storage ownership server side), S-009 id clash on every path and owner order, S-005 items 2 and 3 (sticky revocations, mandatory index signature outside `file:`), S-015, S-019. These are core-only changes with no author work except where `.html` or `.svg` files exist. Block ADR 0002 implementation lanes that mount third-party packs in the shell realm (X28.4 and later) until S-008 is in the design (done in this change) and the iframe runtime (X30.2) exists: first-party packs only until then.

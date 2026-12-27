@@ -168,6 +168,7 @@ Playwright UI tests start their own `nebula` on an ephemeral loopback port with 
 - Size budgets (`tests/ext/size.test.mjs`, `tests/views/size.test.mjs`, `tests/perf/budgets.json`): when you must raise one, raise it in the same commit and put the measured numbers and the reason in a comment next to it. Record sizes with `npm run size:record`.
 - No flaky tests: fix or delete. Visual baselines change only on purpose, with the PNG diff reviewed.
 - Parity: dev and release builds must produce the same artifacts (`core/dev/parity_test.go`).
+- Authorization and security levels: tests from day one are part of every task's definition of done (`docs/TESTING-SECURITY.md` section 1: route coverage, matrix rows, cross tenant negatives, invalidation tests, level matrix, `conformAccess`). Design only so far (X37); the harness is task X37.2a.
 
 ## 9. Security review checklist (before you hand over)
 
@@ -197,6 +198,8 @@ Playwright UI tests start their own `nebula` on an ephemeral loopback port with 
 | Security | `docs/ISOLATION.md`, `docs/CREDENTIALS.md`, `docs/SECURITY-SCANNING.md` (static scan, admission gate, AI scan, open architecture holes), `docs/SECURITY-SCAN-BASELINE.md` |
 | Migration to OpenTelemetry | `docs/MIGRATION.md` |
 | Authorization, sharing, access control UI (design, X36; audit of every route) | `docs/adr/0004-authorization-and-sharing.md`, `docs/AUTHORIZATION.md`, `docs/SHARING.md`, `docs/AUTHORIZATION-AUDIT.md` |
+| Security levels (one way door), policy engine and cache, extension conformance, testing from day one, access search (design, X37) | `docs/adr/0005-security-levels-and-policy-engine.md`, `docs/SECURITY-LEVELS.md`, `docs/POLICY-ENGINE.md`, `docs/TESTING-SECURITY.md`, `docs/ACCESS-SEARCH.md` |
+| Value and complexity evaluation, roadmap order of X33 to X36 | `docs/EVALUATION-X33-X36.md` |
 | Journey telemetry, replay, AI model extensions (design, X33) | `docs/adr/0003-replay-journey-telemetry-ai-models.md`, `docs/REPLAY.md`, `docs/AI-MODELS.md` |
 | Query translation and dashboard import | `docs/MIGRATION-QUERIES.md` |
 | Provisioning after deploy | `docs/PROVISIONING.md`, `deploy/provision.example.yaml` |

@@ -1,6 +1,6 @@
 # ADR 0004: authorization for every API, resource sharing and the access control UI
 
-Status: proposed (backlog X36.1), 2026-12-27. Design only: nothing here is built. Details: `docs/AUTHORIZATION.md` (model, rules, API, admin UI), `docs/SHARING.md` (what a person sees and may do), evidence: `docs/AUTHORIZATION-AUDIT.md`, findings S-031 to S-048 in `docs/SECURITY-DESIGN-REVIEW.md` section 7b. The user's request is in `docs/REQUIREMENTS.md` ("Authorization for every API, sharing and an easy access control UI"). Builds on ADR 0001 (extensions), ADR 0002 (visualizations), ADR 0003 (journeys, AI models); service identities come from X35.
+Status: proposed (backlog X36.1), 2026-12-27. Amended 2026-12-27 by the user's answers (no explicit deny entries in v1, everyone can edit by owner choice, `/openapi.json` and `/llms.txt` need a credential by default, migration preserves today's behaviour; see ADR 0005 section 3) and by ADR 0005 (security levels, policy engine and cache in `docs/POLICY-ENGINE.md` supersede section 7 where they differ; extension conformance). Design only: nothing here is built. Details: `docs/AUTHORIZATION.md` (model, rules, API, admin UI), `docs/SHARING.md` (what a person sees and may do), evidence: `docs/AUTHORIZATION-AUDIT.md`, findings S-031 to S-048 in `docs/SECURITY-DESIGN-REVIEW.md` section 7b. The user's request is in `docs/REQUIREMENTS.md` ("Authorization for every API, sharing and an easy access control UI"). Builds on ADR 0001 (extensions), ADR 0002 (visualizations), ADR 0003 (journeys, AI models); service identities come from X35.
 
 ## 1. Context
 
@@ -59,7 +59,7 @@ Resource reference: `(tenant, type, id)`, type `<namespace>.<name>` (`core.datas
 
 ## 6. Defaults and sharing (summary; the rules are in `docs/SHARING.md`)
 
-Private by default; the owner can add `read` or `write` (and optionally `share`, `delete`) for a user, a group or `everyone`. Sharing with `everyone` as `write` needs a tenant policy per type (default off, read on). A person may grant at most the level they hold and only with `share`. Admins see and manage every resource of the types they govern, reassign orphaned ones, and every other person's private resource opened by an admin is audited. No anonymous or link sharing in v1: a link is an identifier, not an authorization.
+Private by default; the owner can add `read` or `write` (and optionally `share`, `delete`) for a user, a group or `everyone`. Sharing with `everyone` as `write` is **the owner's choice** (user answer 2026-12-27, amending the first recommendation of read only unless an admin enables edit); a tenant policy per type (`sharing.everyone_write`) can still forbid it, and the security levels of ADR 0005 set its default (allowed at `open` and `standard`, forbidden at `strict` and `hardened`); read for `everyone` is allowed by default. A person may grant at most the level they hold and only with `share`. Admins see and manage every resource of the types they govern, reassign orphaned ones, and every other person's private resource opened by an admin is audited. No anonymous or link sharing in v1: a link is an identifier, not an authorization.
 
 ## 7. Evaluation order, caching, revocation
 

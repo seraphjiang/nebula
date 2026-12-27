@@ -24,7 +24,7 @@ Opened from every shareable object (dashboard, saved query, data source for admi
 
 - Top: "Who has access" list: you (Owner), then people, groups and "Everyone in this workspace", each with a level selector and a remove button. Inherited access (from a space or a role) is shown greyed with where it comes from; it can only be changed there.
 - Add: one search box for people and groups (only names the sharer is allowed to see: members of their groups, or anyone if the workspace policy lets people find people); choose Can view or Can edit (Manage under "More").
-- Quick choices at the top: "Only me" (default), "Everyone in this workspace can view", "Everyone can edit" (hidden unless the admin policy allows it).
+- Quick choices at the top: "Only me" (default), "Everyone in this workspace can view", "Everyone can edit" (the owner's own choice; shown unless the admin policy forbids it, which the `strict` and `hardened` security levels do by default, with the reason stated).
 - A warning in words when the share widens access to something that references data sources the recipient cannot query.
 - Save writes the whole change at once (one audit event) with an undo toast.
 
@@ -37,7 +37,7 @@ My dashboards and My saved queries lists show a share state chip (Private, Share
 1. A person can add, change or remove grants only on a resource where they have `share` (the owner by default).
 2. A grant cannot exceed the level the grantor holds (a person with Can manage cannot make someone Owner).
 3. Principals are users and groups of the same tenant that exist; unknown ids are refused. Service identities appear only for admins.
-4. "Everyone in this workspace" is a switch per type in tenant policy: view default on, edit default off. Changing it later does not remove grants already made, but the admin can list and bulk revoke them.
+4. "Everyone in this workspace" is a switch per type in tenant policy (`sharing.everyone_write`): view default on, edit allowed by owner choice (user answer 2026-12-27; an admin policy or the site security level can forbid it, see `docs/SECURITY-LEVELS.md` control C3). Changing it later does not remove grants already made, but the admin can list and bulk revoke them.
 5. A grant never survives its principal: deleting a user or group removes their grants (audited); disabling a user hides nothing from them that was theirs but stops all access at the next request.
 6. Only an admin transfers ownership (for a leaver, or a hand over); the owner of a resource cannot give it away without an admin (avoids pushing a problem object on someone).
 7. A resource moved into a space inherits the space's grants in addition to its own; moving out removes the inheritance. Grants made on a child stay on the child.
