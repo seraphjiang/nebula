@@ -6,6 +6,7 @@ import { rangeError } from "../../../_shared/src/timerange";
 import { OptionsButton, PageTitle, RangeLinkToggle, ScopeNotes, the } from "../../../_shared/src/scope";
 import { validService } from "../../../_shared/src/links";
 import { plural } from "../../../_shared/src/count";
+import { HelpLink } from "../../../_shared/src/help-link";
 import { JourneyStrip } from "../../../_shared/src/journey-strip";
 import type { ExtensionContext } from "@nebula/sdk";
 import { fmtMs, pct, type Node, type TraceRow } from "./model";
@@ -115,6 +116,7 @@ function SearchForm({ x, st }: { x: TraceStore; st: State }) {
   return (
     <form class="tr-form" onSubmit={go} aria-label="Trace search" data-testid="search-form" onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); void x.search(); } }}>
       <DataToolbar testId="scope-bar" label="Traces scope" summary={rangeLabel(st.range)} actions={<>
+        <HelpLink topic="traces" section="search" />
         <span class="sc-run-hint"><KeyHint keys={["Mod", "Enter"]} label="Search" /></span>
         <Button type="submit" data-testid="search" loading={st.search.phase === "loading"}>Search</Button>
       </>} secondary={opts ? <>
@@ -306,6 +308,7 @@ export function TracePage({ x, id, ds }: { x: TraceStore; id: string; ds?: strin
         : info && (
           <>
             <header class="tr-head">
+              <div class="tr-head-help"><HelpLink topic="traces" section="waterfall" /></div>
               <h1 class="nb-page-title" data-testid="trace-title">{info.rootService} {info.rootOperation}</h1>
               <p class="tr-meta" data-testid="trace-meta"><Badge>{fmtMs(info.durationMs)}</Badge> <Badge>{plural(info.spans, "span")}</Badge> <Badge>{plural(info.services.length, "service")}</Badge> {info.errors > 0 && <Badge tone="danger">{plural(info.errors, "error")}</Badge>} <span class="nb-hint">{fmtStart(info.startMs)}</span> <TraceId id={id} /></p>
             </header>

@@ -1,5 +1,6 @@
 import { defineExtension, type Disposable, type ExtensionContext, type MountProps } from "@nebula/sdk";
 import { h } from "preact";
+import { useHelp } from "../../../_shared/src/help-link";
 import { mountApp } from "../../../_shared/src/mount";
 import { SearchPage, TracePage } from "./app";
 import { Waterfall } from "./waterfall";
@@ -24,6 +25,7 @@ function describeTrace(x: TraceStore) {
 
 export default defineExtension({
   activate(ctx) {
+    useHelp(ctx.help);
     const x = createTrace(ctx, { autoRun: true });
     let inited: Promise<void> | undefined;
     const ensure = (p?: URLSearchParams) => (inited ??= x.init(p));

@@ -1,0 +1,33 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:06.236
+Migration moves your data from another system into OpenTelemetry. Open it from the menu.
+
+2
+00:00:06.286 --> 00:00:11.523
+On the right are the systems it can read from. Choose Prometheus to start.
+
+3
+00:00:11.573 --> 00:00:16.737
+The wizard has five steps. The name and the target are already filled in.
+
+4
+00:00:16.787 --> 00:00:20.380
+Choose the data source to read from, then continue.
+
+5
+00:00:20.430 --> 00:00:26.455
+Say what to move. Nothing is contacted yet, and nothing is written until you confirm.
+
+6
+00:00:26.505 --> 00:00:32.099
+Save to reach the plan. The plan previews what would move before anything runs.
+
+7
+00:00:32.149 --> 00:00:38.172
+Back on the first page, the tools convert queries and dashboards from other products.
+
+8
+00:00:38.222 --> 00:00:41.888
+That is Migration. The Help link has the full guide.

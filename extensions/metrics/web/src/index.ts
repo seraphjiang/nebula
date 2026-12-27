@@ -1,5 +1,6 @@
 import { defineExtension } from "@nebula/sdk";
 import { h } from "preact";
+import { useHelp } from "../../../_shared/src/help-link";
 import { mountApp } from "../../../_shared/src/mount";
 import { MetricsApp } from "./app";
 import { ChartBlock, type ChartProps } from "./ChartBlock";
@@ -11,6 +12,7 @@ const str = (maxLength: number) => ({ type: "string", minLength: 1, maxLength })
 
 export default defineExtension({
   activate(ctx) {
+    useHelp(ctx.help);
     const x = createMetrics(ctx, { autoRun: true });
     let inited: Promise<void> | undefined;
     const ensure = () => (inited ??= x.init());

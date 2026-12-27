@@ -307,6 +307,14 @@ const SHELL_EXT = "nebula.shell";
 const bus = newBus();
 let extCommandsReady = false; // the ext.* commands are synced once the registry of commands exists (below)
 const registry = newRegistry(() => { renderNav(); renderTopbarExt(); route(); if (extCommandsReady) syncExtCommands(); });
+// Help topics (X30): data from the manifests of enabled extensions (contributes.help); a viewer extension draws them. The shell names no page.
+// The registry is its own chunk, fetched only when an enabled extension contributes help topics or may show them (permission help:viewer).
+async function loadHelp() {
+  if (!boot.extensions.some((e) => e.manifest?.contributes && "help" in e.manifest.contributes || e.grantedPermissions.includes("help:viewer"))) return;
+  const m = await import("../packages/sdk/src/help");
+  registry.help = new m.HelpRegistry(m.helpTopicsFromManifests(boot.extensions, base));
+  registry.help.currentPath = () => currentPath();
+}
 // ctx.time: the shared range (X24.0), remembered per tenant and user. There is no shell control for it; pages that have a time range use it.
 const timeKey = () => "nebula.time:" + (document.documentElement.dataset.nebulaScope || "anon");
 registry.time = newTimeService({
@@ -653,6 +661,7 @@ views = await installViews({ fetchImpl: diag.fetch("shell"), registry, nav, base
   selectDatasource: (id) => bus.emit("core.datasource.selected", id), selectedDatasource: () => selectedDatasource, navItems: () => allNav().map((n) => ({ title: n.title, route: n.route, icon: iconOf(n), section: sectionOf(n) })),
   settingsEntries: () => allNav().filter((n) => n.ext !== SHELL_EXT && n.section?.toLowerCase() === "settings").map((n) => ({ title: n.title, route: n.route, ext: n.ext })) });
 await loadExtensionPoints();
+await loadHelp();
 await loadExtensions();
 renderNav();
 await route();

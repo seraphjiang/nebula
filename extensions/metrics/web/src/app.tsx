@@ -8,6 +8,7 @@ import { rangeError } from "../../../_shared/src/timerange";
 import { plain } from "../../../_shared/src/plain";
 import { OptionsButton, PageTitle, RangeLinkToggle, ScopeNotes, the } from "../../../_shared/src/scope";
 import { validService } from "../../../_shared/src/links";
+import { HelpLink } from "../../../_shared/src/help-link";
 import { JourneyStrip } from "../../../_shared/src/journey-strip";
 import { STEPS, UNITS, parseErrorSentence, rangeMs, servicesOf, suggest, type Kind, type Mode } from "./logic";
 import { Builder } from "./builderview";
@@ -135,6 +136,7 @@ export function MetricsApp({ x, navigate, go }: { x: Metrics; navigate: (p: stri
         {st.mode === "range" && <ToolbarGroup label="Chart" inline><Segmented label="Chart type" value={st.kind} onChange={(k) => x.setKind(k as Kind)} options={[{ value: "line", label: "Lines", testId: "kind-line" }, { value: "area", label: "Area", testId: "kind-area" }, { value: "bars", label: "Bars", testId: "kind-bars" }]} /></ToolbarGroup>}
         <ToolbarGroup label="Query type" inline><Segmented label="Query type" value={st.mode} onChange={(m) => x.setMode(m as Mode)} options={[{ value: "range", label: "Range", testId: "mode-range" }, { value: "instant", label: "Instant", testId: "mode-instant" }]} /></ToolbarGroup>
       </> : undefined} actions={<>
+        <HelpLink topic="metrics" section="query" />
         <span class="sc-run-hint"><KeyHint keys={["Mod", "Enter"]} label="Run the queries" /></span>
         <Button data-testid="run" onClick={() => void x.run()} loading={st.status === "running"}>Run</Button>
       </>}>

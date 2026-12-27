@@ -1,0 +1,33 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:05.381
+Traces follows one request through all your services. Open it from the menu.
+
+2
+00:00:05.431 --> 00:00:08.169
+Choose a time range, then press Search.
+
+3
+00:00:08.219 --> 00:00:14.885
+Each row is one request: what it did, how long it took, how many steps and whether any failed.
+
+4
+00:00:14.935 --> 00:00:18.957
+Filters narrow the search by operation, duration or tags.
+
+5
+00:00:19.007 --> 00:00:21.560
+Open a trace to see its waterfall.
+
+6
+00:00:21.610 --> 00:00:26.204
+Every bar is one step. The longer the bar, the more time it took.
+
+7
+00:00:26.254 --> 00:00:31.419
+From a trace you can jump to the logs or the metrics of the same service.
+
+8
+00:00:31.469 --> 00:00:34.920
+That is Traces. The Help link has the full guide.

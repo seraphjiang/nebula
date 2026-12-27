@@ -17,6 +17,13 @@ import (
 	"github.com/andybalholm/brotli"
 )
 
+// The type table of the host may lack video and caption types (a minimal container has no /etc/mime.types). Help tours (X30) are
+// .webm videos with .vtt captions served from an extension's web/ directory: give them a fixed type, never a sniffed one.
+func init() {
+	_ = mime.AddExtensionType(".webm", "video/webm")
+	_ = mime.AddExtensionType(".vtt", "text/vtt; charset=utf-8")
+}
+
 // Static asset delivery for the shell and extension web bundles: content negotiation (br, gzip), strong ETags,
 // Cache-Control, 304 and Range through http.ServeContent. Compression happens on the first request of a given
 // content and the result is cached in memory (keyed by the content hash, so a changed file is a new entry and an

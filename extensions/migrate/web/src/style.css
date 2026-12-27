@@ -1,3 +1,4 @@
+/* @shared help-link.css */
 /* Migration: list of migrations and a five step wizard. Controls come from @nebula/ui; this file holds the steps, the stepper, job rows and the tools. Tokens only. */
 .mg-page { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .mg-step { background: var(--nb-card); border: 1px solid var(--nb-border); border-radius: var(--nb-radius-lg); padding: 16px 18px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }

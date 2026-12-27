@@ -21,23 +21,25 @@ const BUDGET = {
   // R34: +0.3 KB gzip for source validation, SQL quoting refusal and the open-quote hint
   // X25.12: Related strip, Back trail (shared journey.ts, journey-strip.tsx, journey.css), Related links on each row, metric-name lookup and the Metrics builder for the pivot link: +2.3 KB JS / +0.2 KB CSS gzip
   // X25.27: phone targets (40 px rules for the row links, Related chips, query bar buttons, field list; shared scope.css and journey.css): explorer css 5.25 to 5.5 KB gzip measured (5507 B), js unchanged except plural() (28.8 KB)
-  "extensions/explorer": { js: 28900, css: 5600 }, // R37-05: journey.ts safeHref/describeHref and the destination in the back chip (shared by the three data pages),
+  "extensions/explorer": { js: 29_950, css: 5_800 }, // X30.2 (contextual Help link, shared help-link.tsx/css): js 28853 to 29090 B, css 5507 to 5619 B gzip measured; budgets about 3% above // R37-05: journey.ts safeHref/describeHref and the destination in the back chip (shared by the three data pages),
   // X24.3 Metrics: query builder (compile and parse back, templates, filter pills, group by), shared range with auto-widen, remembered builder, banner. Measured 20.6 KB JS / 3.4 KB CSS gzip (was 13.6 / 2.6 before X24.3 with a 14.8 / 2.9 budget).
   // X25.12: Related strip and Back trail (+0.1 KB JS / +0.1 KB CSS gzip)
   // X25.27: phone target rules: metrics css 3.70 to 3.75 KB gzip measured (3747 B)
-  "extensions/metrics": { js: 21750, css: 3850 }, // R37-05, as explorer,
+  "extensions/metrics": { js: 22_600, css: 3_980 }, // X30.2 (Help link): js 21669 to 21925 B, css 3747 to 3862 B gzip measured // R37-05, as explorer,
   // X24.3 Traces: first-open list, filter bar, shared range with auto-widen, banner, duration units. Measured 21.0 KB JS / 3.8 KB CSS gzip (was 18.2 / 3.2).
   // X25.12: Related strip, Back trail, folded filters, metric-name lookup and the Metrics builder for the pivot link: +2.6 KB JS / +0.1 KB CSS gzip
   // X25.27 to X25.29: phone list grid, stacked waterfall (names above bars, name cut, 46 px rows), plural() and clip(): trace js 24.4 to 24.53 KB (24528 B) and css 4.5 to about 5.2 KB gzip measured (5175 B by gzip -c)
-  "extensions/trace": { js: 24650, css: 5350 }, // X25.20 (summary strip and services panel: js 24.3, css 4.4 KB gzip measured) on top of R37-05, as explorer,
+  "extensions/trace": { js: 25_550, css: 5_450 }, // X30.2 (Help link on the search bar and the trace page): js 24528 to 24778 B, css 5154 to 5292 B gzip measured // X25.20 (summary strip and services panel: js 24.3, css 4.4 KB gzip measured) on top of R37-05, as explorer,
   "extensions/datasources": { js: 11300, css: 3200 }, // X25.7 type tiles and Save and test (+0.4 KB) and X25.11 summary strip and types panel (re-measured on merge)
   "extensions/devtools": { js: 11300, css: 2500 },
   "extensions/sample-data": { js: 8700, css: 2600 },
   // M9.6 Migration (nebula.migrate): list, five step wizard, query and dashboard tools, thirteen commands; kit shared via import map.
   // X25.21 (lane F): source and importer tiles, startFrom/startImporter, default target: 13,084 B JS and 3,075 B CSS gzip measured, budgets 13,000 to 13,400 and 3,000 to 3,200
-  "extensions/migrate": { js: 13_400, css: 3_200 },
+  "extensions/migrate": { js: 13_900, css: 3_400 }, // X30.2 (Help link on the list and the wizard): js 13229 to 13490 B, css 3168 to 3311 B gzip measured
   // X26.1 Feedback (nebula.feedback): compose dialog with preview and blur boxes, page details list, admin inbox with detail, 20 commands, two agent tools. Measured 13.2 KB JS / 2.8 KB CSS gzip; X25.19 (chips, inbox preview, collapsed page details) raised it to 13.7 KB JS / 3.2 KB CSS, budget about 3% above.
   "extensions/feedback": { js: 14_500, css: 3_400 }, // R40-02 (status select commits on blur or Enter, Undo): JS measured 14112 B gzip, budget was 14100, now about 3% above; X25.31 (full width search, status select in the row): CSS measured 3318 B gzip, budget was 3300
+  // X30.1 Help (nebula.help): topic list, article with video and transcript, safe markdown parser and renderer, search, ? key, three commands. Measured 6346 B JS / 2607 B CSS gzip.
+  "extensions/help": { js: 6_550, css: 2_700 },
 };
 for (const [dir, b] of Object.entries(BUDGET)) {
   test(`${dir} stays within its bundle budget`, async () => {

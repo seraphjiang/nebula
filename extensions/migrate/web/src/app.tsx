@@ -1,6 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { Alert, Badge, Button, Checkbox, Dialog, EmptyState, Icon, Input, PageHeader, Radio, Select, Skeleton } from "@nebula/ui";
 import { ErrorState, RowMenu, StatusDot } from "@nebula/ui/data";
+import { HelpLink } from "../../../_shared/src/help-link";
 import { BUSY, type Desc, type Job, type ReportItem, type Side, type State, type Store } from "./store";
 
 function useStore(x: Store): State {
@@ -198,7 +199,7 @@ function List({ x, st }: { x: Store; st: State }) {
   const actions = <>{tools}<Button data-testid="new-migration" onClick={() => x.startBlank()}><Icon name="plus" size={14} />New migration</Button></>;
   return (
     <div class="mg-page" data-testid="migrate">
-      <PageHeader title="Migration" description="Move logs, traces and metrics from another system into OpenTelemetry storage, and convert queries and dashboards. Every step can be previewed first." actions={st.jobs.length > 0 ? actions : undefined} />
+      <PageHeader title="Migration" description="Move logs, traces and metrics from another system into OpenTelemetry storage, and convert queries and dashboards. Every step can be previewed first." actions={<>{<HelpLink topic="migrate" section="start" />}{st.jobs.length > 0 ? actions : null}</>} />
       <Problem st={st} />
       <div class="mg-cols">
       <div class="mg-main">
@@ -313,7 +314,7 @@ function Wizard({ x, st }: { x: Store; st: State }) {
   return (
     <div class="mg-page" data-testid="migrate" data-view="wizard">
       <PageHeader title={j?.name ?? "New migration"} breadcrumbs={crumbs} description={j ? `${stateText(j.state)}. ${j.spec.scope.data ? `${endpointText(j.spec.source)} to ${endpointText(j.spec.sink)}.` : "Queries and dashboards only."}` : "Five steps. Nothing is contacted until you plan, and nothing is written until you confirm."}
-        actions={j ? <RowMenu label="Migration actions" testId="job-menu" items={[{ id: "delete", label: "Delete migration", danger: true, disabled: BUSY.includes(j.state), onSelect: () => x.askConfirm("delete") }]} /> : undefined} />
+        actions={<><HelpLink topic="migrate" section={st.step === 3 ? "preview" : "start"} />{j ? <RowMenu label="Migration actions" testId="job-menu" items={[{ id: "delete", label: "Delete migration", danger: true, disabled: BUSY.includes(j.state), onSelect: () => x.askConfirm("delete") }]} /> : null}</>} />
       <nav class="mg-steps" aria-label="Steps">
         {["Source", "What to move", "Plan", "Run", "Verify and report"].map((t, i) => {
           const n = i + 1, locked = n > 2 && !j;

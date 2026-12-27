@@ -1,0 +1,4 @@
+/* The contextual Help link (help-link.tsx): a quiet button next to the page's main action; 40 px target, 12 px text. */
+.hlp-link { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 10px; border: 0; border-radius: var(--nb-radius); background: none; color: var(--nb-muted-fg); font: inherit; font-size: var(--nb-text-sm); cursor: pointer; white-space: nowrap; }
+.hlp-link:hover { color: var(--nb-fg); background: var(--nb-muted); }
+.hlp-link:focus-visible { outline: 2px solid var(--nb-ring); outline-offset: 1px; }

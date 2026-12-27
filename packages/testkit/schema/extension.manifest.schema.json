@@ -47,6 +47,32 @@
       "properties": {
         "nav": { "type": "array", "items": { "type": "object", "required": ["id", "title", "route"], "properties": { "id": {"type":"string"}, "title": {"type":"string"}, "icon": {"type":"string"}, "route": {"type":"string"}, "section": {"type":"string"}, "navMode": { "type": "string", "enum": ["rail"], "description": "rail: the navigation is an icon rail by default while this page is open (data pages that need the width). A person can expand it; the choice is remembered per user for such pages." } } } },
         "topbar": { "type": "array", "maxItems": 4, "description": "Buttons this extension adds to the shell's top bar (icon button with a tooltip; on phones the same button). The button runs the extension command `command` (registered with ctx.ui.registerCommand) from the click, so the click counts as the user gesture. Shown only while the extension is active and has registered that command.", "items": { "type": "object", "required": ["id", "title", "command"], "additionalProperties": false, "properties": { "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,40}$" }, "title": { "type": "string", "minLength": 1, "maxLength": 40, "description": "Accessible name and tooltip." }, "icon": { "type": "string", "description": "A kit icon name." }, "command": { "type": "string", "minLength": 1, "maxLength": 120 }, "shortcut": { "type": "string", "maxLength": 20, "description": "Shown in the tooltip only; the extension binds the key itself." }, "order": { "type": "integer" } } } },
+        "help": {
+          "type": "array", "maxItems": 40,
+          "description": "Help topics this extension contributes (X30). Data only: the core registry lists them and ctx.help.open(topic, section) hands the choice to whichever extension registered a help viewer (permission help:viewer); core names no page. `content` is a markdown file of this extension (only the safe subset is drawn: no raw HTML, no images, links only to the same site or https); media paths are files under this extension's web/ directory, served from the same origin. `routes` are path prefixes whose pages this topic explains.",
+          "items": {
+            "type": "object", "required": ["id", "title", "content"], "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,40}$" },
+              "title": { "type": "string", "minLength": 1, "maxLength": 60 },
+              "summary": { "type": "string", "maxLength": 240 },
+              "order": { "type": "integer" },
+              "routes": { "type": "array", "maxItems": 8, "items": { "type": "string", "pattern": "^/[a-z0-9/_-]{0,80}$" } },
+              "keywords": { "type": "array", "maxItems": 20, "items": { "type": "string", "minLength": 1, "maxLength": 40 } },
+              "content": { "type": "string", "pattern": "^web/[A-Za-z0-9_-][A-Za-z0-9_./-]{0,160}\\.(md)$" },
+              "sections": { "type": "array", "maxItems": 24, "items": { "type": "object", "required": ["id", "title"], "additionalProperties": false, "properties": { "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,40}$" }, "title": { "type": "string", "minLength": 1, "maxLength": 80 } } } },
+              "videos": { "type": "array", "maxItems": 3, "items": { "type": "object", "required": ["id", "title", "src", "captions", "transcript"], "additionalProperties": false, "properties": {
+                "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,40}$" },
+                "title": { "type": "string", "minLength": 1, "maxLength": 80 },
+                "seconds": { "type": "integer", "minimum": 1, "maximum": 600 },
+                "src": { "type": "string", "pattern": "^web/[A-Za-z0-9_-][A-Za-z0-9_./-]{0,160}\\.(webm)$" },
+                "captions": { "type": "string", "pattern": "^web/[A-Za-z0-9_-][A-Za-z0-9_./-]{0,160}\\.(vtt)$" },
+                "transcript": { "type": "string", "pattern": "^web/[A-Za-z0-9_-][A-Za-z0-9_./-]{0,160}\\.(txt)$" },
+                "poster": { "type": "string", "pattern": "^web/[A-Za-z0-9_-][A-Za-z0-9_./-]{0,160}\\.(png|jpg|webp)$" }
+              } } }
+            }
+          }
+        },
         "datasourceTypes": {
           "type": "array",
           "description": "Datasource types this extension provides. Core validates every datasource of the type against these schemas and routes test and query calls to the extension's backend (see docs/INTERFACES.md, datasource types).",
@@ -139,7 +165,7 @@
     },
     "permissions": {
       "type": "array",
-      "items": { "type": "string", "pattern": "^(datasource:(\\*|[a-z0-9-]+)|http:[^\\s]+|kv|kv:read:[a-z0-9]+(\\.[a-z0-9-]+)+|events:[A-Za-z0-9._-]+|secret:[A-Za-z0-9_-]+|agent:invoke|agent:contribute|page:capture|page:context|mcp:[a-z0-9-]+)$" }
+      "items": { "type": "string", "pattern": "^(datasource:(\\*|[a-z0-9-]+)|http:[^\\s]+|kv|kv:read:[a-z0-9]+(\\.[a-z0-9-]+)+|events:[A-Za-z0-9._-]+|secret:[A-Za-z0-9_-]+|agent:invoke|agent:contribute|page:capture|page:context|help:viewer|mcp:[a-z0-9-]+)$" }
     },
     "dependencies": {
       "type": "array",

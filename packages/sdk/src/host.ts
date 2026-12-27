@@ -6,6 +6,8 @@ import type {
   NavItem, PanelDef, PageApi, DialogDef, DialogHandle, QueryResult, RouteDef, StorageApi, StorageEntry, StorageScope, UiApi,
 } from "./index";
 import { resolveRange } from "./frames";
+import type { HelpRegistry } from "./help";
+import type { HelpApi } from "./help";
 import type { PointRegistry, DeclaredPoints, PointsApi } from "./points";
 import type { VizRegistry } from "./viz-registry";
 import type { VizApi } from "./viz";
@@ -44,6 +46,8 @@ export interface HostRegistry {
   points?: PointRegistry;
   /** Visualization types (ADR 0002). The shell creates it (VizRegistry from ./viz-registry) and feeds it GET /v1/visualizations; without it ctx.viz refuses registration. */
   viz?: VizRegistry;
+  /** Help topics and the help viewer (ctx.help, X30). The shell creates it from the manifests; a host that does not gets an empty one on first use. */
+  help?: HelpRegistry;
   /** The shared time range (ctx.time). The shell sets it (with persistence); a host that does not gets an in-memory one on first use. */
   time?: TimeService;
   /** What extensions registered and ran through the agent extension points (newest last, at most 200). Never contains inputs or outputs. */
@@ -143,6 +147,15 @@ const noViz = (id: string): VizApi => {
     apiVersion: "1.0.0",
     register: () => { throw new Error(`ctx.viz.register: ${id} cannot register a visualization (this host has no visualization registry)`); },
     list: () => [], get: () => undefined, resolve: (r) => ({ status: "missing", type: r.type }), impl: () => undefined, onChange: () => none,
+  };
+};
+
+/** ctx.help on a host that has no help registry (no enabled extension contributes or shows help): nothing to open, nothing to register. */
+const noHelp = (id: string): HelpApi => {
+  const none = { dispose() {} };
+  return {
+    topics: () => [], topic: () => undefined, forRoute: () => undefined, canOpen: () => false, open: () => false, onChange: () => none,
+    registerViewer: () => { throw new Error(`ctx.help.registerViewer: ${id} cannot show help (this host has no help registry: no installed extension contributes.help)`); },
   };
 };
 
@@ -387,6 +400,7 @@ export function createHostContext(d: HostDeps): HostContext {
     user: Object.freeze({ id: d.user.id, roles: Object.freeze([...d.user.roles]), scopes: Object.freeze([...(d.user.scopes ?? [])]) }),
     signal: ac.signal, ui, data, agent, storage, api, events, log,
     time: timeH.api, page,
+    help: reg.help ? reg.help.api(id, d.grantedPermissions) : noHelp(id),
     points: reg.points ? reg.points.api(id, d.declaredPoints, track) : noPoints(id),
     viz: reg.viz ? reg.viz.api(id, d.declaredViz) : noViz(id),
   };

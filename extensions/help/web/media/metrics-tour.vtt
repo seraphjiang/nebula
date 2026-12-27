@@ -1,0 +1,37 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:04.237
+Metrics draws charts from Prometheus. Open it from the menu.
+
+2
+00:00:04.287 --> 00:00:10.382
+A chart of the request rate is already drawn. Hover it to read the value of each line.
+
+3
+00:00:10.432 --> 00:00:15.740
+The builder writes the query for you. Pick a template, such as the CPU one.
+
+4
+00:00:15.790 --> 00:00:18.340
+Press Run to draw it.
+
+5
+00:00:18.390 --> 00:00:22.559
+You can group the lines by a label, for example by service.
+
+6
+00:00:22.609 --> 00:00:27.561
+The query behind the chart is shown here, and you can edit it by hand.
+
+7
+00:00:27.611 --> 00:00:31.849
+Open Options to change the step, the unit or the chart type.
+
+8
+00:00:31.899 --> 00:00:38.284
+The Related strip opens the logs and traces of the same service, over the same time range.
+
+9
+00:00:38.334 --> 00:00:41.855
+That is Metrics. The Help link has the full guide.

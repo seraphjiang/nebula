@@ -21,7 +21,8 @@ import { fileURLToPath } from "node:url";
 // X25.5/X25.6: dialog sticky footer and viewport sizing, toast placement: ui.css 10.26 KB gzip measured, budget 10.4 KB.
 // X25.22 to X25.24 (lane F, merged with main): index.js 22175 B gzip measured (main's changes; lane F does not touch it), budget 21.8 KB; ui.css 10781 B gzip measured
 // (the rail tooltip and the tab bar scroll cue are about 0.25 KB of it), budget 10.7 KB.
-const BUDGET = { "dist/index.js": 21.8 * 1024, "dist/ui.css": 10.7 * 1024, "dist/charts.js": 12 * 1024, "dist/palette.js": 6 * 1024, "dist/data.js": 11.6 * 1024 };
+// X30.1: the help icon (question mark in a circle, for the Help top bar button): dist/index.js 22358 B gzip measured (about 35 B of it the icon), budget 22 KB.
+const BUDGET = { "dist/index.js": 22 * 1024, "dist/ui.css": 10.7 * 1024, "dist/charts.js": 12 * 1024, "dist/palette.js": 6 * 1024, "dist/data.js": 11.6 * 1024 };
 
 for (const [file, max] of Object.entries(BUDGET)) {
   test(`size budget: ${file} <= ${max} B gzip`, () => {
