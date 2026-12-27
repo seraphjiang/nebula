@@ -1,5 +1,6 @@
 /* @shared scope.css */
 /* @shared journey.css */
+/* @shared help-link.css */
 /* Explorer. Layout and data pieces come from @nebula/ui/data; this file only holds what is specific to log search. Tokens only. */
 .ex { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .ex .nb-page-head { margin-bottom: 4px; }

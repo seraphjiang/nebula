@@ -1,0 +1,19 @@
+Quick tour: Metrics
+
+Metrics draws charts from Prometheus. Open it from the menu.
+
+A chart of the request rate is already drawn. Hover it to read the value of each line.
+
+The builder writes the query for you. Pick a template, such as the CPU one.
+
+Press Run to draw it.
+
+You can group the lines by a label, for example by service.
+
+The query behind the chart is shown here, and you can edit it by hand.
+
+Open Options to change the step, the unit or the chart type.
+
+The Related strip opens the logs and traces of the same service, over the same time range.
+
+That is Metrics. The Help link has the full guide.

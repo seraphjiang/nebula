@@ -26,7 +26,7 @@ const IDS = { "hello-ext": "nebula.hello", dashboards: "nebula.dashboards", sear
 const grants = (e) => JSON.parse(readFileSync(join(root, "extensions", e, "nebula.json"), "utf8")).permissions ?? [];
 
 /** Boot a "full" workspace (extensions installed, two data sources, two dashboards) and a "bare" one (nothing installed). */
-export async function bootEnv({ exts = OPTIONAL.filter((e) => e !== "devtools" && e !== "migrate"), withBare = true } = {}) {
+export async function bootEnv({ exts = OPTIONAL.filter((e) => e !== "devtools" && e !== "migrate"), withBare = true, seedFeedback = true } = {}) {
   process.env.NEBULA_UI_BIN ||= process.env.NEBULA_BIN || join(root, "bin/nebula");
   const fakeT = await startFakeTraces(), fakeP = await startFakeProm();
   // the harness picks a free port and starts the binary on it: another process can take it in between (EADDRINUSE), so try again
@@ -44,7 +44,7 @@ export async function bootEnv({ exts = OPTIONAL.filter((e) => e !== "devtools" &
   await A("POST", "/v1/datasources", { name: "prometheus", type: "prometheus", config: { baseUrl: fakeP.url } }).catch((x) => console.error(String(x).slice(0, 200)));
   await installCoreExtensions(full.url, tokenFull).catch((x) => console.error("core", String(x).slice(0, 160)));
   // a realistic inbox: five items sent through the API (X25.19 measures the inbox with rows, not with one)
-  for (const [category, text, route] of [["bug", "The Home page shows an empty health list", "/"], ["idea", "Let me pin a time range to a dashboard", "/dashboards"], ["question", "Where do I add a Grafana dashboard?", "/migrate"], ["bug", "Trace waterfall labels are cut off on a phone", "/traces"], ["idea", "A theme switch in the top bar", "/"]])
+  if (seedFeedback) for (const [category, text, route] of [["bug", "The Home page shows an empty health list", "/"], ["idea", "Let me pin a time range to a dashboard", "/dashboards"], ["question", "Where do I add a Grafana dashboard?", "/migrate"], ["bug", "Trace waterfall labels are cut off on a phone", "/traces"], ["idea", "A theme switch in the top bar", "/"]])
     await A("POST", "/v1/feedback", { category, text, route }).catch((x) => console.error("seed feedback", String(x).slice(0, 160)));
   // seeded dashboards point at the real Prometheus source with real queries (X25.25: panels that fail to load measured an error state, not a dashboard)
   const dsIds = Object.fromEntries(((await A("GET", "/v1/datasources").catch(() => ({ items: [] }))).items ?? []).map((d) => [d.name, d.id]));

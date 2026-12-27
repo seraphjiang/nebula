@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nebula.local/schema/tour.schema.json",
+  "title": "Nebula quick tour source (format 1)",
+  "description": "The structural half of the rules; scripts/lib/tour-source.mjs adds the rest (unsafe selectors, secrets in typed text, length, topic and video entries) and names every problem with a TOUR0xx code.",
+  "type": "object",
+  "required": ["format", "id", "title", "topic", "steps"],
+  "additionalProperties": false,
+  "properties": {
+    "format": { "const": 1 },
+    "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,40}$" },
+    "title": { "type": "string", "minLength": 1, "maxLength": 80 },
+    "topic": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,40}$" },
+    "steps": {
+      "type": "array", "minItems": 5, "maxItems": 20,
+      "items": {
+        "type": "object", "required": ["id", "caption"], "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,40}$" },
+          "caption": { "type": "string", "minLength": 1, "maxLength": 140, "pattern": "^[^<>`]*$" },
+          "action": { "enum": ["click", "type", "point", "key", "select", "command", "none"] },
+          "target": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "text": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "key": { "enum": ["Enter", "Escape", "Tab", "ArrowDown", "ArrowUp", "Control+k", "Control+Enter"] },
+          "value": { "type": "string", "minLength": 1, "maxLength": 80, "description": "select: first, or an option value" },
+          "command": { "type": "string", "pattern": "^[a-z][a-z0-9._-]{0,80}$" },
+          "input": { "type": "object" },
+          "wait": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "hold": { "type": "integer", "minimum": 0, "maximum": 5000 },
+          "optional": { "type": "boolean" }
+        }
+      }
+    }
+  }
+}

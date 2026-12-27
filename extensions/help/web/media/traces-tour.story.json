@@ -1,0 +1,62 @@
+{
+ "format": 1,
+ "id": "traces",
+ "title": "Quick tour: Traces",
+ "seconds": 39,
+ "steps": [
+  {
+   "id": "open",
+   "caption": "Traces follows one request through all your services. Open it from the menu.",
+   "start": 0,
+   "end": 5.4
+  },
+  {
+   "id": "range",
+   "caption": "Choose a time range. One hour is a good start.",
+   "start": 5.4,
+   "end": 8.7
+  },
+  {
+   "id": "search",
+   "caption": "Press Search to list the requests.",
+   "start": 8.7,
+   "end": 11.3
+  },
+  {
+   "id": "row",
+   "caption": "Each row is one request: what it did, how long it took, how many steps and whether any failed.",
+   "start": 11.3,
+   "end": 18
+  },
+  {
+   "id": "filters",
+   "caption": "Filters narrow the search by operation, duration or tags.",
+   "start": 18,
+   "end": 22.1
+  },
+  {
+   "id": "waterfall",
+   "caption": "Open a trace to see its waterfall.",
+   "start": 22.1,
+   "end": 24.7
+  },
+  {
+   "id": "bars",
+   "caption": "Every bar is one step. The longer the bar, the more time it took.",
+   "start": 24.7,
+   "end": 29.3
+  },
+  {
+   "id": "related",
+   "caption": "From a trace you can jump to the logs or the metrics of the same service.",
+   "start": 29.3,
+   "end": 34.6
+  },
+  {
+   "id": "help",
+   "caption": "That is Traces. The Help link has the full guide.",
+   "start": 34.6,
+   "end": 38.1
+  }
+ ]
+}

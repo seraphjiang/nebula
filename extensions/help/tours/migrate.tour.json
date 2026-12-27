@@ -1,0 +1,92 @@
+{
+  "format": 1,
+  "id": "migrate",
+  "title": "Quick tour: Migration",
+  "topic": "migrate",
+  "steps": [
+    {
+      "id": "open",
+      "caption": "Migration moves your data from another system into OpenTelemetry. Open it from the menu.",
+      "action": "click",
+      "target": "[data-testid=nav-migrate]",
+      "wait": "[data-testid=new-migration]"
+    },
+    {
+      "id": "systems",
+      "caption": "On the right are the systems it can read from.",
+      "action": "point",
+      "target": "[data-testid=mg-supported]"
+    },
+    {
+      "id": "start",
+      "caption": "Choose Prometheus to start the wizard. The name and the target are already filled in.",
+      "action": "click",
+      "target": "[data-testid=start-source-prometheus]",
+      "wait": "[data-testid=next-1]"
+    },
+    {
+      "id": "steps",
+      "caption": "The wizard has five steps, from the source to the report.",
+      "action": "point",
+      "target": ".mg-steps",
+      "hold": 800
+    },
+    {
+      "id": "source",
+      "caption": "Choose the data source to read from.",
+      "action": "select",
+      "target": "[data-testid=source-ds]",
+      "value": "first",
+      "optional": true
+    },
+    {
+      "id": "next",
+      "caption": "Continue to the next step.",
+      "action": "click",
+      "target": "[data-testid=next-1]",
+      "wait": "[data-testid=step-scope]"
+    },
+    {
+      "id": "scope",
+      "caption": "Say what to move. Nothing is contacted yet, and nothing is written until you confirm.",
+      "action": "point",
+      "target": "[data-testid=step-scope]",
+      "hold": 1200
+    },
+    {
+      "id": "sink",
+      "caption": "Choose where the data should be written.",
+      "action": "select",
+      "target": "[data-testid=sink-ds]",
+      "value": "first",
+      "optional": true
+    },
+    {
+      "id": "plan",
+      "caption": "Save to reach the plan. The plan previews what would move before anything runs.",
+      "action": "click",
+      "target": "[data-testid=create]",
+      "wait": "[data-testid=plan-run]"
+    },
+    {
+      "id": "list",
+      "caption": "Back on the first page, the tools convert queries and dashboards from other products.",
+      "action": "click",
+      "target": "nav[aria-label=Breadcrumb] a",
+      "wait": "[data-testid=open-queries]"
+    },
+    {
+      "id": "tools",
+      "caption": "Open the query tool or the dashboard import from here.",
+      "action": "point",
+      "target": "[data-testid=open-queries]"
+    },
+    {
+      "id": "help",
+      "caption": "That is Migration. The Help link has the full guide.",
+      "action": "point",
+      "target": "[data-testid=help-link]",
+      "hold": 1500
+    }
+  ]
+}

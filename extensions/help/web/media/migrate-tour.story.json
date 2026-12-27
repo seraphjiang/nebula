@@ -1,0 +1,80 @@
+{
+ "format": 1,
+ "id": "migrate",
+ "title": "Quick tour: Migration",
+ "seconds": 54,
+ "steps": [
+  {
+   "id": "open",
+   "caption": "Migration moves your data from another system into OpenTelemetry. Open it from the menu.",
+   "start": 0,
+   "end": 6.3
+  },
+  {
+   "id": "systems",
+   "caption": "On the right are the systems it can read from.",
+   "start": 6.3,
+   "end": 9.6
+  },
+  {
+   "id": "start",
+   "caption": "Choose Prometheus to start the wizard. The name and the target are already filled in.",
+   "start": 9.6,
+   "end": 15.6
+  },
+  {
+   "id": "steps",
+   "caption": "The wizard has five steps, from the source to the report.",
+   "start": 15.6,
+   "end": 19.7
+  },
+  {
+   "id": "source",
+   "caption": "Choose the data source to read from.",
+   "start": 19.7,
+   "end": 22.3
+  },
+  {
+   "id": "next",
+   "caption": "Continue to the next step.",
+   "start": 22.3,
+   "end": 24.9
+  },
+  {
+   "id": "scope",
+   "caption": "Say what to move. Nothing is contacted yet, and nothing is written until you confirm.",
+   "start": 24.9,
+   "end": 31
+  },
+  {
+   "id": "sink",
+   "caption": "Choose where the data should be written.",
+   "start": 31,
+   "end": 33.8
+  },
+  {
+   "id": "plan",
+   "caption": "Save to reach the plan. The plan previews what would move before anything runs.",
+   "start": 33.8,
+   "end": 39.5
+  },
+  {
+   "id": "list",
+   "caption": "Back on the first page, the tools convert queries and dashboards from other products.",
+   "start": 39.5,
+   "end": 45.6
+  },
+  {
+   "id": "tools",
+   "caption": "Open the query tool or the dashboard import from here.",
+   "start": 45.6,
+   "end": 49.4
+  },
+  {
+   "id": "help",
+   "caption": "That is Migration. The Help link has the full guide.",
+   "start": 49.4,
+   "end": 53.1
+  }
+ ]
+}

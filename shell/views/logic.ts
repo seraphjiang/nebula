@@ -22,6 +22,7 @@ const PERM_TEXT: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^agent:contribute$/, () => "Add tools, context, renderers, commands or views to the agent sidebar"],
   [/^page:capture$/, () => "Take pictures of the page you are on, including what other extensions show, after a click or key press in it. You are told each time. Password and secret fields are hidden"],
   [/^page:context$/, () => "Describe the page you are on (route, versions, window size, errors) after a click or key press. You are told each time. Data other extensions publish about the page is shared only if you agree in a dialog the shell shows"],
+  [/^help:viewer$/, () => "Show the help pages of the product (the help window that opens from the Help button and the ? key)"],
   [/^viz:render$/, () => "Can see the data shown in panels of its types"],
   [/^mcp:(.+)$/, (m) => `Use the MCP server "${m[1]}"`],
 ];

@@ -4,6 +4,8 @@
 import type { PointsApi } from "./points";
 import type { TimeApi } from "./time";
 import type { VizApi } from "./viz";
+import type { HelpApi } from "./help";
+export type { HelpApi, HelpTopic, HelpSection, HelpVideo, HelpTarget } from "./help";
 export * from "./viz";
 export { VizRegistry, vizEngineOk } from "./viz-registry";
 export type { VizListDTO } from "./viz-registry";
@@ -55,6 +57,8 @@ export interface ExtensionContext {
   readonly page: PageApi;
   /** Visualization types (ADR 0002): attach the implementation of a type declared in contributes.visualizations. Absent on hosts that predate VIZ_API_VERSION. */
   readonly viz?: VizApi;
+  /** Help topics (contributes.help) and ctx.help.open(topic, section) (X30). Absent on hosts that predate it. */
+  readonly help?: HelpApi;
 }
 
 // ---------- UI (framework-agnostic micro-frontend contract) ----------

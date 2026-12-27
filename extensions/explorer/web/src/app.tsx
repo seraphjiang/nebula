@@ -8,6 +8,7 @@ import { OptionsButton, PageTitle, RangeLinkToggle, ScopeNotes, the } from "../.
 import { TimeSeriesChart } from "../../../_shared/src/chart";
 import type { ExtensionContext } from "@nebula/sdk";
 import { plural } from "../../../_shared/src/count";
+import { HelpLink } from "../../../_shared/src/help-link";
 import { JourneyStrip } from "../../../_shared/src/journey-strip";
 import { WIDE_RANGE, fieldStats, plain, serviceOf, shapeOf, spanRows } from "./logic";
 import { DocTable, Events, ViewToggle } from "./events";
@@ -216,6 +217,7 @@ export function Explorer({ ctx, x, navigate, go }: { ctx: ExtensionContext; x: E
   return (
     <div class="ex" data-testid="explorer" ref={rootRef}>
       <DataToolbar testId="scope-bar" label="Explorer scope" summary={rangeLabel(st.range)} actions={<>
+        <HelpLink topic="explorer" section="search" />
         <span class="sc-run-hint"><KeyHint keys={["Mod", "Enter"]} label="Run the search" /></span>
         <Button data-testid="run" onClick={() => void x.run()} loading={st.status === "running"}>Run</Button>
       </>} secondary={opts ? (

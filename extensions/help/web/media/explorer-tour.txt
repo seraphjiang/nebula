@@ -1,0 +1,19 @@
+Quick tour: Explorer
+
+Explorer is where you search your logs. Open it from the menu.
+
+The latest events from your logs appear at once, with a chart of how many arrived and when.
+
+Choose how far back to look. One hour is a good start.
+
+Type a word or a field and its value, like severity text equals ERROR, to narrow the events.
+
+Press Run. Only the errors are left.
+
+Open a row to read every field of that event.
+
+Each row links to the trace and the metrics of the same service. Choose Trace.
+
+You land on that request in Traces. Use the Back chip to return to your search.
+
+That is Explorer. The Help link on every page opens this guide.

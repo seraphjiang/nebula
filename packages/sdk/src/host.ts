@@ -6,6 +6,7 @@ import type {
   NavItem, PanelDef, PageApi, DialogDef, DialogHandle, QueryResult, RouteDef, StorageApi, StorageEntry, StorageScope, UiApi,
 } from "./index";
 import { resolveRange } from "./frames";
+import type { HelpRegistry } from "./help";
 import type { PointRegistry, DeclaredPoints, PointsApi } from "./points";
 import type { VizRegistry } from "./viz-registry";
 import type { VizApi } from "./viz";
@@ -44,6 +45,8 @@ export interface HostRegistry {
   points?: PointRegistry;
   /** Visualization types (ADR 0002). The shell creates it (VizRegistry from ./viz-registry) and feeds it GET /v1/visualizations; without it ctx.viz refuses registration. */
   viz?: VizRegistry;
+  /** Help topics and the help viewer (ctx.help, X30). The shell creates it from the manifests; a host that does not gets an empty one on first use. */
+  help?: HelpRegistry;
   /** The shared time range (ctx.time). The shell sets it (with persistence); a host that does not gets an in-memory one on first use. */
   time?: TimeService;
   /** What extensions registered and ran through the agent extension points (newest last, at most 200). Never contains inputs or outputs. */
@@ -401,6 +404,7 @@ export function createHostContext(d: HostDeps): HostContext {
     user: Object.freeze({ id: d.user.id, roles: Object.freeze([...d.user.roles]), scopes: Object.freeze([...(d.user.scopes ?? [])]) }),
     signal: ac.signal, ui, data, agent, storage, api, events, log,
     time: timeH.api, page,
+    help: reg.help?.api(id, d.grantedPermissions), // absent when no installed extension contributes or shows help (ctx.help is optional in the SDK)
     points: reg.points ? reg.points.api(id, d.declaredPoints, track) : noPoints(id),
     viz: reg.viz ? gateViz(reg.viz.api(id, d.declaredViz), id, d.grantedPermissions) : noViz(id),
   };

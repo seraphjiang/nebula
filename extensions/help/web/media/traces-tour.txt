@@ -1,0 +1,19 @@
+Quick tour: Traces
+
+Traces follows one request through all your services. Open it from the menu.
+
+Choose a time range. One hour is a good start.
+
+Press Search to list the requests.
+
+Each row is one request: what it did, how long it took, how many steps and whether any failed.
+
+Filters narrow the search by operation, duration or tags.
+
+Open a trace to see its waterfall.
+
+Every bar is one step. The longer the bar, the more time it took.
+
+From a trace you can jump to the logs or the metrics of the same service.
+
+That is Traces. The Help link has the full guide.

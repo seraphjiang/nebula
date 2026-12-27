@@ -1,0 +1,70 @@
+{
+  "format": 1,
+  "id": "explorer",
+  "title": "Quick tour: Explorer",
+  "topic": "explorer",
+  "steps": [
+    {
+      "id": "open",
+      "caption": "Explorer is where you search your logs. Open it from the menu.",
+      "action": "click",
+      "target": "[data-testid=nav-explorer]",
+      "wait": "[data-testid=event-row]"
+    },
+    {
+      "id": "latest",
+      "caption": "The latest events from your logs appear at once, with a chart of how many arrived and when.",
+      "action": "point",
+      "target": "[data-testid=histogram-panel]"
+    },
+    {
+      "id": "range",
+      "caption": "Choose how far back to look. One hour is a good start.",
+      "action": "click",
+      "target": "[data-testid=range-1h]",
+      "wait": "[data-testid=event-row]"
+    },
+    {
+      "id": "query",
+      "caption": "Type a word or a field and its value, like severity text equals ERROR, to narrow the events.",
+      "action": "type",
+      "target": "[data-testid=query-text]",
+      "text": "severity_text:ERROR"
+    },
+    {
+      "id": "run",
+      "caption": "Press Run. Only the errors are left.",
+      "action": "click",
+      "target": "[data-testid=run]",
+      "wait": "[data-testid=event-row]"
+    },
+    {
+      "id": "row",
+      "caption": "Open a row to read every field of that event.",
+      "action": "click",
+      "target": "[data-testid=row-toggle-0]",
+      "hold": 600
+    },
+    {
+      "id": "trace",
+      "caption": "Each row links to the trace and the metrics of the same service. Choose Trace.",
+      "action": "click",
+      "target": "[data-testid=row-related-trace-0]",
+      "wait": "svg[role=tree]"
+    },
+    {
+      "id": "back",
+      "caption": "You land on that request in Traces. Use the Back chip to return to your search.",
+      "action": "click",
+      "target": "[data-testid=back-chip]",
+      "wait": "[data-testid=event-row]"
+    },
+    {
+      "id": "help",
+      "caption": "That is Explorer. The Help link on every page opens this guide.",
+      "action": "point",
+      "target": "[data-testid=help-link]",
+      "hold": 1500
+    }
+  ]
+}
