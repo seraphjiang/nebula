@@ -125,7 +125,11 @@ export async function buildExt(dir, rootDir = root, opts = {}) {
   }
   // Own stylesheet: web/src/style.css (if present) -> web/index.css after the shared chart and form styles.
   const own = join(d, "web/src/style.css");
-  if (existsSync(own)) writeFileSync(join(d, "web/index.css"), readFileSync(join(rootDir, "extensions/_shared/viz.css"), "utf8") + "\n" + readFileSync(own, "utf8"));
+  // A first line `@shared scope.css` (any number of such lines) adds extensions/_shared/<file> between the shared chart styles and the own ones.
+  if (existsSync(own)) {
+    const ownCss = readFileSync(own, "utf8"), shared = [...ownCss.matchAll(/^\/?\*?\s*@shared\s+([\w.-]+\.css)\s*\*?\/?\s*$/gm)].map((m) => readFileSync(join(rootDir, "extensions/_shared", m[1]), "utf8"));
+    writeFileSync(join(d, "web/index.css"), [readFileSync(join(rootDir, "extensions/_shared/viz.css"), "utf8"), ...shared, ownCss].join("\n"));
+  }
   return sizes(join(d, "web")).filter((s) => s.file === "index.js" || (existsSync(own) && s.file === "index.css"));
 }
 

@@ -5,6 +5,7 @@ import { MetricsApp } from "./app";
 import { ChartBlock, type ChartProps } from "./ChartBlock";
 import { promqlTool, summaryText, type ToolInput } from "./agent";
 import { createMetrics } from "./store";
+import { isAgg, isFn, isOp, type Builder } from "./builder";
 
 const str = (maxLength: number) => ({ type: "string", minLength: 1, maxLength });
 
@@ -34,8 +35,23 @@ export default defineExtension({
       act<{ datasource: string }>("set-datasource", "Select the Prometheus datasource by id or name.", { required: ["datasource"], properties: { datasource: str(200) } }, async (i) => {
         const d = x.get().datasources.find((v) => v.id === i.datasource || v.name === i.datasource); if (!d) throw new Error(`unknown datasource ${i.datasource}`); await x.setDatasource(d.id); return x.summary();
       }),
+      act<{ queryMode?: "builder" | "promql"; template?: string; metric?: string; fn?: string; agg?: string; by?: string[]; filters?: { label: string; op?: string; value: string }[] }>("set-builder", "Build query A: template (request-rate, latency-p95, cpu, memory, targets-up) or metric, fn, agg, by, filters; queryMode builder or promql.",
+        { properties: { queryMode: { enum: ["builder", "promql"] }, template: str(40), metric: str(200), fn: { enum: ["rate", "increase", "value", "p50", "p95", "p99"] }, agg: { enum: ["", "sum", "avg", "max", "min"] }, by: { type: "array", maxItems: 6, items: str(128) },
+          filters: { type: "array", maxItems: 8, items: { type: "object", additionalProperties: false, required: ["label", "value"], properties: { label: str(128), op: { enum: ["=", "!=", "=~", "!~"] }, value: { type: "string", maxLength: 500 } } } } } }, (i) => {
+          if (i.queryMode === "promql") { x.setQueryMode("promql"); return x.summary(); }
+          if (i.template !== undefined) { const t = x.templates(), f = t.find((v) => v.id === i.template); if (!f) throw new Error(`no template ${i.template}; have ${t.map((v) => v.id).join(", ")}`); x.setBuilder(f.builder); return x.summary(); }
+          if (i.queryMode === "builder") x.setQueryMode("builder");
+          const p: Partial<Builder> = {};
+          if (i.metric !== undefined) p.metric = i.metric;
+          if (i.fn !== undefined) { if (!isFn(i.fn)) throw new Error("unknown fn " + i.fn); p.fn = i.fn; }
+          if (i.agg !== undefined) { if (!isAgg(i.agg)) throw new Error("unknown agg " + i.agg); p.agg = i.agg; }
+          if (i.by) p.by = i.by;
+          if (i.filters) p.filters = i.filters.map((f) => { const op = f.op ?? "="; if (!isOp(op)) throw new Error("unknown comparison " + op); return { label: f.label, op, value: f.value }; });
+          if (Object.keys(p).length) x.patchBuilder(p);
+          return x.summary();
+        }),
       act<{ mode: "range" | "instant" }>("set-mode", "Range (chart over time) or instant (latest value per series).", { required: ["mode"], properties: { mode: { enum: ["range", "instant"] } } }, (i) => { x.setMode(i.mode); return x.summary(); }),
-      act<{ from: string; to: string }>("set-range", "Set the time range, for example now-6h to now, or two RFC 3339 times.", { required: ["from", "to"], properties: { from: str(64), to: str(64) } }, (i) => { x.setRange(i); return x.summary(); }),
+      act<{ from: string; to: string; linked?: boolean }>("set-range", "Set the time range (now-6h to now, or RFC 3339). linked false keeps an own range, true follows the shared one.", { required: ["from", "to"], properties: { from: str(64), to: str(64), linked: { type: "boolean" } } }, (i) => { if (i.linked !== undefined) x.setLinked(i.linked); x.setRange({ from: i.from, to: i.to }); return x.summary(); }),
       act<{ step: string }>("set-step", "Set the resolution (30s, 1m, 5m) or an empty string for automatic.", { required: ["step"], properties: { step: { type: "string", maxLength: 16 } } }, (i) => { x.setStep(i.step); return x.summary(); }),
       act<{ unit: string }>("set-unit", "Unit for values: empty (auto), short, percent, percentunit, s, ms, bytes or reqps.", { required: ["unit"], properties: { unit: { type: "string", maxLength: 24 } } }, (i) => { x.setUnit(i.unit); return x.summary(); }),
       act("run", "Run all queries over the current range and return a summary: series with points, min, max, last and average.", {}, async () => { await x.run(); return x.summary(); }),

@@ -13,6 +13,14 @@
 | Service RED panel (Jaeger "monitor", Tempo service graph metrics) | Per service over the range from server spans: requests, rate, error ratio, p50/p95/p99. |
 | Dependencies (Jaeger "System architecture", Tempo service graph) | A list `caller -> callee` with calls, errors and average duration, derived from the latest 5000 spans of the range; only calls whose two ends are both in that sample count. Not a graph drawing: a list is readable, sortable and testable. |
 
+## X24.3 redesign (docs/UX-FLOWS.md, slices S7 and S9 for the list)
+
+- **The list opens by itself** on the latest traces (newest first, duration bars) over the shared `ctx.time` range (default last hour, `ctx.time.setDefault` only while the list is shown). An empty first list widens once to 24 hours with a way back (`widened-note`); a banner (`defaults-banner`, once, remembered under `trace.prefs`) says what is shown.
+- **One scope bar** (`scope-bar`): data source, the kit `RangePicker` with "Shared range / Own range" (`range-link`), Options (`options`), Search. **A plain filter bar** (`filter-bar`) under it: Service (`f-service`, suggestions from the service table), Status (`f-status`), Slower than (`f-min`, `500`, `500ms`, `1.5s`, `2m`). They apply on change or Enter; `clear` empties them. Operation (`f-operation`), Max duration (`f-max`), Limit (`f-limit`), Tags (`f-tags`) and "Where the data lives" moved under Options; the "List latest traces" and quick filter chips are gone because the page is never empty.
+- A changed shared range runs the search again; "Own range" keeps this page's. A range in a link is this page's own unless it is the one in force.
+- **Pivots** (bound to the exact destination, `_shared/src/links.ts`): "Metrics for <service>" from a row, the Services table or a trace opens Metrics with that service as a filter and the same range; Metrics' "Traces for <service>" opens `/traces?service=...` and searches.
+- Commands: `set-range-link` is new; `set-range` changes the shared range while linked. Context for the agent (`trace_state`) is unchanged.
+
 ## Queries per datasource type
 
 All go through `POST /v1/query`; nothing is concatenated from raw user text.
@@ -36,9 +44,10 @@ Agent extension points (M2g, `contributes.agent`): tools `find_traces` and `get_
 
 - `web/src/model.ts` pure: spans from frames, tree, critical path, self time, trace rows, RED, dependencies, formatting.
 - `web/src/queries.ts` pure: the request builders per datasource type and the validation.
+- `extensions/_shared/src/scope.tsx` and `scope-state.ts` hold the scope bar pieces and the page side of `ctx.time` (Explorer, Metrics and Traces).
 - `web/src/store.ts` state and behaviour, shared by the pages, the commands and the tests; `web/src/waterfall.tsx`, `web/src/app.tsx`, `web/src/index.ts`.
 - Critical path: from the root that ends last, repeatedly the child that ends last. An approximation that is right for the usual call tree and cheap; spans that run in parallel but end earlier are not on it.
 
 ## Tests
 
-`tests/ext/trace.test.mjs` (model, query builders with injection cases, store with a fake context), `tests/ui/trace.spec.mjs`: an always-on suite against a fake OpenSearch that answers the trace queries (`tests/harness/faketrace.mjs`) with axe checks in light and dark and keyboard navigation of the waterfall, a scripted-model test using only commands, and a suite on the live dev stack (`NEBULA_DEVDATA=1`, `docs/DEVDATA.md`) for OpenSearch and ClickHouse.
+`tests/ext/trace.test.mjs` (model, query builders with injection cases, store with a fake context, first open, duration units, shared range, auto-widen), `tests/ui/data-ux.spec.mjs` (X24.3: first open, filter bar, range across pages, pivots), `tests/ui/trace.spec.mjs`: an always-on suite against a fake OpenSearch that answers the trace queries (`tests/harness/faketrace.mjs`) with axe checks in light and dark and keyboard navigation of the waterfall, a scripted-model test using only commands, and a suite on the live dev stack (`NEBULA_DEVDATA=1`, `docs/DEVDATA.md`) for OpenSearch and ClickHouse.

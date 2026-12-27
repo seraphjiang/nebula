@@ -41,9 +41,11 @@ test.describe("Traces (fake OpenSearch)", () => {
 
   test("search: list with duration bars, filters narrow it, a bad filter never reaches the server", async ({ browser, a11y }) => {
     const { page, context } = await open(browser, env.srv);
-    await expect(page.getByText("Search traces", { exact: true })).toBeVisible();
-    await page.getByTestId("search").click();
+    // X24.3: the list opens on the latest traces by itself (last hour), no form to fill in first
     await expect(page.getByTestId("trace-results")).toBeVisible();
+    await expect(page.getByTestId("defaults-banner")).toContainText("last hour");
+    await expect(page.getByTestId("scope-bar")).toBeVisible();
+    expect((await state(page)).range).toEqual({ from: "now-1h", to: "now" });
     await expect(page.getByTestId("search-status")).toContainText("3 traces");
     const rows = page.locator('[data-testid^="trace-row-"]');
     expect(await rows.evaluateAll((r) => r.map((x) => x.getAttribute("data-trace")))).toEqual([T3, T2, T1]); // newest first
@@ -59,6 +61,7 @@ test.describe("Traces (fake OpenSearch)", () => {
     await expect(page.getByTestId("search-status")).toContainText("1 traces");
     await expect(page.locator('[data-testid="trace-row-0"]')).toHaveAttribute("data-trace", T1);
     await page.getByTestId("f-service").fill(""); await page.getByTestId("f-status").selectOption("any");
+    await page.getByTestId("options").click(); // tags, operation, max duration and limit are under Options
     await page.getByTestId("f-tags").fill("http_route=/products");
     await page.getByTestId("search").click();
     await expect(page.locator('[data-testid="trace-row-0"]')).toHaveAttribute("data-trace", T2);

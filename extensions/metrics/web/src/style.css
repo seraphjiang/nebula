@@ -1,7 +1,6 @@
+/* @shared scope.css */
 /* Metrics. Toolbar, chart frame, split layout, chips and error states come from @nebula/ui/data; this file holds the query editor and the saved list. Tokens only. */
 .mx { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.mx .nb-page-head { margin-bottom: 4px; }
-.mx-run-hint { display: inline-flex; align-items: center; }
 /* queries card */
 .mx-queries { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 12px; background: var(--nb-card); border: 1px solid var(--nb-border); border-radius: var(--nb-radius-lg); }
 .mx-q { display: flex; gap: 8px; align-items: flex-start; }
@@ -42,8 +41,6 @@
 .mx-link:hover { text-decoration: underline; }
 .mx-block { margin: 0; }
 .mx-block-title { font-weight: 600; font-size: var(--nb-text-sm); margin-bottom: 4px; }
-.mx-meta { display: inline-flex; align-items: center; gap: 6px; margin: 0; color: var(--nb-muted-fg); font-size: var(--nb-text-xs); }
-.mx-meta svg { color: var(--nb-success); }
 .mx-more-problems { margin: 2px 0; font-size: var(--nb-text-xs); color: var(--nb-muted-fg); }
 .mx-more-problems summary { cursor: pointer; }
 /* the metric browser reads like the other side panels: a chevron, the label and the count */
@@ -52,3 +49,19 @@
 .mx-browse summary::before { content: ""; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform var(--nb-dur-1) var(--nb-ease); margin: 0 3px 0 1px; }
 .mx-browse[open] summary::before { transform: rotate(45deg); }
 @media (max-width: 640px) { .mx-text { min-height: 2.6em; } }
+/* builder */
+.mx-builder { display: flex; flex-direction: column; gap: 10px; }
+.mx-brow { display: grid; grid-template-columns: minmax(180px, 2fr) minmax(150px, 1fr) minmax(150px, 1fr); gap: 8px; align-items: end; }
+.mx-group, .mx-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.mx-glabel { white-space: nowrap; font-size: var(--nb-text-2xs); text-transform: uppercase; letter-spacing: .07em; font-weight: 600; color: var(--nb-muted-fg); margin-right: 4px; }
+.mx-tog { font: inherit; font-size: var(--nb-text-xs); font-family: var(--nb-mono); padding: 3px 10px; background: none; color: var(--nb-fg); border: 1px solid var(--nb-border-strong); border-radius: 999px; cursor: pointer; }
+.mx-tog[aria-pressed="true"] { background: var(--nb-accent); color: var(--nb-accent-fg); border-color: var(--nb-accent); font-weight: 600; }
+.mx-tog:focus-visible, .mx-pill-x:focus-visible { outline: 2px solid var(--nb-ring); outline-offset: 1px; }
+.mx-pills { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.mx-pill { display: inline-flex; align-items: center; gap: 2px; padding: 2px 4px 2px 10px; background: var(--nb-muted); border: 1px solid var(--nb-border-strong); border-radius: 999px; font: var(--nb-text-xs) var(--nb-mono); }
+.mx-pill-x { display: inline-flex; background: none; border: 0; color: var(--nb-muted-fg); cursor: pointer; padding: 3px 5px; border-radius: 999px; }
+.mx-addf { display: grid; grid-template-columns: minmax(110px, 1fr) minmax(110px, 140px) minmax(120px, 2fr) auto; gap: 6px; align-items: center; }
+.mx-compiled { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0; }
+.mx-code { font-family: var(--nb-mono); font-size: var(--nb-text-xs); background: var(--nb-muted); padding: 2px 6px; border-radius: var(--nb-radius-sm); overflow-wrap: anywhere; }
+.mx-modebar { margin: 0; }
+@media (max-width: 640px) { .mx-brow { grid-template-columns: 1fr 1fr; gap: 6px; } .mx-brow > :first-child { grid-column: 1 / -1; } .mx-addf { grid-template-columns: 1fr 1fr; } .mx-addf > :nth-child(3) { grid-column: 1 / -1; } .mx-group { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; } .mx-tog { flex: none; } .mx-queries { padding: 8px 10px; gap: 6px; } .mx-builder { gap: 8px; } }

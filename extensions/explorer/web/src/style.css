@@ -1,7 +1,7 @@
+/* @shared scope.css */
 /* Explorer. Layout and data pieces come from @nebula/ui/data; this file only holds what is specific to log search. Tokens only. */
 .ex { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .ex .nb-page-head { margin-bottom: 4px; }
-.ex-run-hint { display: inline-flex; align-items: center; }
 /* query card */
 .ex-query { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px 12px; background: var(--nb-card); border: 1px solid var(--nb-border); border-radius: var(--nb-radius-lg); }
 .ex-query:focus-within { border-color: var(--nb-ring); }
@@ -86,20 +86,14 @@
 .ex-span-bar[data-status="ERROR"], .ex-span-bar[data-status="error"] { background: var(--nb-danger); }
 .ex-span-d { text-align: right; }
 .nb-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.ex-meta { display: inline-flex; align-items: center; gap: 6px; margin: 0; color: var(--nb-muted-fg); font-size: var(--nb-text-xs); }
-.ex-meta svg { color: var(--nb-success); }
 .ex-more-problems { margin: 2px 0; font-size: var(--nb-text-xs); color: var(--nb-muted-fg); }
 .ex-more-problems summary { cursor: pointer; }
 .ex-more-problems summary:focus-visible { outline: 2px solid var(--nb-ring); outline-offset: 2px; }
 @media (max-width: 640px) { .ex-text { min-height: 3.2em; } .ex-flist { max-height: 260px; } }
 /* ---- X24.2: scope bar, query bar, events list ---- */
-.ex-h1 { margin: 0; font-size: var(--nb-text-lg); font-weight: 650; letter-spacing: -.01em; align-self: center; }
-.ex-link-toggle, .ex-linkbtn { font: inherit; font-size: var(--nb-text-xs); background: none; border: 0; padding: 2px 4px; color: var(--nb-link); cursor: pointer; border-radius: var(--nb-radius-sm); }
-.ex-link-toggle { color: var(--nb-muted-fg); margin-left: 6px; }
-.ex-link-toggle[aria-pressed="true"] { color: var(--nb-fg); font-weight: 600; }
-.ex-link-toggle:hover, .ex-linkbtn:hover { text-decoration: underline; }
-.ex-link-toggle:focus-visible, .ex-linkbtn:focus-visible, .ex-evbtn:focus-visible, .ex-mode:focus-visible, .ex-qbtn:focus-visible, .ex-pill-b:focus-visible, .ex-pill-x:focus-visible, .ex-menuitem:focus-visible { outline: 2px solid var(--nb-ring); outline-offset: 1px; }
-.ex-optbtn { color: var(--nb-muted-fg); align-self: center; }
+.ex-linkbtn { font: inherit; font-size: var(--nb-text-xs); background: none; border: 0; padding: 2px 4px; color: var(--nb-link); cursor: pointer; border-radius: var(--nb-radius-sm); }
+.ex-linkbtn:hover { text-decoration: underline; }
+.ex-linkbtn:focus-visible, .ex-evbtn:focus-visible, .ex-mode:focus-visible, .ex-qbtn:focus-visible, .ex-pill-b:focus-visible, .ex-pill-x:focus-visible, .ex-menuitem:focus-visible { outline: 2px solid var(--nb-ring); outline-offset: 1px; }
 .ex-query { padding: 6px 8px; gap: 4px; position: relative; }
 .ex-qrow { display: flex; gap: 6px; align-items: flex-start; }
 .ex-qwrap { position: relative; flex: 1; min-width: 0; }
@@ -130,7 +124,6 @@
 .ex-compiled { font-size: var(--nb-text-xs); }
 .ex-compiled-pre { margin: 4px 0 0; padding: 6px 8px; background: var(--nb-muted); border-radius: var(--nb-radius); font: var(--nb-text-xs)/1.5 var(--nb-mono); white-space: pre-wrap; word-break: break-word; }
 .ex-code { font-family: var(--nb-mono); background: var(--nb-muted); padding: 1px 5px; border-radius: var(--nb-radius-sm); }
-.ex-banner { margin: 0; padding: 6px 10px; background: var(--nb-muted); border-radius: var(--nb-radius); font-size: var(--nb-text-sm); color: var(--nb-fg); display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
 .ex-status { flex-direction: column; align-items: stretch; gap: 6px; }
 /* events */
 .ex-events { display: flex; flex-direction: column; }
@@ -172,4 +165,3 @@
   .ex-qrow { flex-wrap: wrap; }
   .ex-qwrap { flex-basis: 100%; order: 3; }
 }
-@media (max-width: 640px) { .ex-h1 { display: none; } }

@@ -133,19 +133,13 @@ export function fromParams(p: URLSearchParams): Partial<Shareable> {
 export const SHARE_PATH = "/metrics";
 export const shareLink = (s: Shareable) => `${SHARE_PATH}?${toParams(s)}`;
 
-// ---------- starters and links ----------
-export interface Starter { label: string; text: string }
-/** One-click starter queries built from the metric names the datasource reports (counters become rates, histograms a p95), or a harmless default. */
-export function startersFor(metrics: string[]): Starter[] {
-  const out: Starter[] = [];
-  const counter = metrics.find((m) => /_total$/.test(m)), bucket = metrics.find((m) => /_bucket$/.test(m)), gauge = metrics.find((m) => !/_(total|bucket|sum|count|created)$/.test(m) && m !== "up");
-  if (counter) out.push({ label: `Rate of ${counter.replace(/_total$/, "")}`, text: `sum by (service) (rate(${counter}[5m]))`.replace("by (service) ", "") });
-  if (counter) out.push({ label: `${counter.replace(/_total$/, "")} by service`, text: `sum by (service) (rate(${counter}[5m]))` });
-  if (bucket) out.push({ label: `p95 of ${bucket.replace(/_bucket$/, "")}`, text: `histogram_quantile(0.95, sum by (le) (rate(${bucket}[5m])))` });
-  if (gauge) out.push({ label: gauge, text: gauge });
-  if (metrics.includes("up") || !out.length) out.push({ label: "Targets up", text: "up" });
-  return out.slice(0, 5);
+/** "bad_request: bad_data: 1:1: parse error: unexpected "boom" (upstream status 400) Check ..." -> a sentence a person can act on, or "" when it is not a parse error. */
+export function parseErrorSentence(raw: string): string {
+  const m = /parse error:\s*(.+?)(?:\s*\(upstream status \d+\)|\s+Check the datasource|$)/i.exec(raw);
+  return m ? `The PromQL could not be read: ${m[1]!.replace(/\.$/, "")}. Fix the expression and run it again.` : "";
 }
+
+// ---------- links ----------
 export { tracesLink } from "../../../_shared/src/links";
 /** Distinct service names in the labels of the series, in order of appearance. */
 export function servicesOf(list: { labels: Record<string, string> }[], max = 4): string[] {

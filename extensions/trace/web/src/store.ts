@@ -3,6 +3,7 @@
 import type { ExtensionContext, Frame } from "@nebula/sdk";
 import { frameLength } from "@nebula/sdk";
 import { markPivot, metricsLink, takePivot, validService } from "../../../_shared/src/links";
+import { createScope } from "../../../_shared/src/scope-state";
 import {
   buildTree, criticalPath, dependencyEdges, logRows, redRows, spansFromFrame, traceInfo, traceRows, visibleRows, selfTimeMs, TRACE_ID_RE,
   type Edge, type LogRow, type Node, type RedRow, type Span, type TraceInfo, type TraceRow,
@@ -24,9 +25,19 @@ export interface State {
   red: { phase: Phase; error: string; rows: RedRow[] };
   deps: { phase: Phase; error: string; edges: Edge[]; sampled: number };
   trace: TraceView; notice: string;
+  /** shared range (ctx.time) or this page's own after unlinking; `override` is a range of this page only (a link, the one automatic widening) */
+  linked: boolean; override: Range | null; widened: { from: Range } | null; bannerOpen: boolean;
 }
 type Json = Record<string, unknown>;
 const CFG_KEY = "trace.sources";
+const PREFS_KEY = "trace.prefs";
+const DAY = 864e5;
+/** "500", "500ms", "1.5s", "2m": a duration in milliseconds, or null when it is none. */
+export function parseDuration(v: string): number | null {
+  const m = /^(\d+(?:\.\d+)?)\s*(ms|s|m)?$/i.exec(v.trim());
+  if (!m) return null;
+  return Number(m[1]) * ({ ms: 1, s: 1000, m: 60000 } as Record<string, number>)[(m[2] ?? "ms").toLowerCase()]!;
+}
 const emptyTrace = (): TraceView => ({ id: "", phase: "idle", error: "", spans: [], roots: [], info: null, critical: new Set(), collapsed: new Set(), selected: "", logs: { phase: "idle", error: "", rows: [], spanOnly: false, link: "" } });
 const rangeSeconds = (r: Range): number => {
   const t = (s: string): number => { const m = /^now(?:([+-])(\d+)([smhdw]))?$/.exec(s.trim()); if (!m) return Date.parse(s); const u = { s: 1e3, m: 6e4, h: 36e5, d: 864e5, w: 6048e5 }[m[3] ?? "s"]!; return Date.now() + (m[1] === "-" ? -1 : 1) * Number(m[2] ?? 0) * u; };
@@ -35,14 +46,23 @@ const rangeSeconds = (r: Range): number => {
 const validRange = (r: Range) => { const f = /^now(-\d+[smhdw])?$/.test(r.from) || /^\d{4}-\d\d-\d\d/.test(r.from), t = /^now(-\d+[smhdw])?$/.test(r.to) || /^\d{4}-\d\d-\d\d/.test(r.to); return f && t && rangeSeconds(r) > 0; };
 export const errMessage = (e: unknown): string => (e instanceof Error ? e.message + ((e as { hint?: string }).hint ? " " + (e as { hint?: string }).hint : "") : String(e));
 
-export function createTrace(ctx: ExtensionContext) {
+export function createTrace(ctx: ExtensionContext, opts: { autoRun?: boolean; prefsDelayMs?: number } = {}) {
   let s: State = {
     loading: true, ready: false, setupError: "", datasources: [], dsId: "", logDsId: "", sources: structuredClone(DEFAULT_SOURCES), range: { from: "now-1h", to: "now" },
     form: { service: "", operation: "", minMs: "", maxMs: "", status: "any", tags: "", limit: "25" },
     search: { phase: "idle", error: "", rows: [], ms: 0, text: "" }, red: { phase: "idle", error: "", rows: [] }, deps: { phase: "idle", error: "", edges: [], sampled: 0 }, trace: emptyTrace(), notice: "",
+    linked: true, override: null, widened: null, bannerOpen: false,
   };
   const subs = new Set<() => void>();
   const set = (p: Partial<State>) => { s = { ...s, ...p }; for (const f of [...subs]) f(); };
+  let armWiden = false, searchPending = false, prefs: { bannerSeen?: boolean } = {}, prefsTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The range changed under the page (another page, the picker): search again when there is a list on screen. */
+  const scheduleSearch = () => {
+    if (searchPending || s.search.phase === "idle" || !s.dsId) return;
+    searchPending = true;
+    queueMicrotask(() => { if (searchPending) void api.search(); });
+  };
+  const scope = createScope(ctx, { from: "now-1h", to: "now" }, { onTime: scheduleSearch, notify: () => { const c = scope.get(); set({ range: c.range, linked: c.linked, override: c.override, widened: c.widened }); } });
   const seq = { search: 0, red: 0, deps: 0, trace: 0, logs: 0 };
   const call = async <T,>(path: string, body: unknown): Promise<T> => {
     const r = await ctx.api.fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() }, body: JSON.stringify(body) });
@@ -62,7 +82,7 @@ export function createTrace(ctx: ExtensionContext) {
   }
 
   function filters(): Filters {
-    const f = s.form, n = (v: string, name: string) => { if (!v.trim()) return undefined; const x = Number(v); if (!Number.isFinite(x)) throw new Error(`${name} must be a number of milliseconds`); return x; };
+    const f = s.form, n = (v: string, name: string) => { if (!v.trim()) return undefined; const x = parseDuration(v); if (x === null) throw new Error(`${name} must be a duration such as 500, 500ms or 1.5s`); return x; };
     const tags = parseTags(f.tags);
     for (const t of tags) if (!t.value) throw new Error(`Tag "${t.key}" needs a value: write key=value`);
     return checkFilters({ ...EMPTY_FILTERS, service: f.service.trim(), operation: f.operation.trim(), minMs: n(f.minMs, "Min duration"), maxMs: n(f.maxMs, "Max duration"), status: f.status, tags, limit: Number(f.limit) || 25 });
@@ -72,6 +92,7 @@ export function createTrace(ctx: ExtensionContext) {
     get: () => s,
     subscribe(f: () => void) { subs.add(f); return () => void subs.delete(f); },
     backend: () => (s.dsId ? backendOf(s.dsId) : undefined),
+    ds: () => dsOf(s.dsId),
 
     async init(params?: URLSearchParams) {
       try {
@@ -79,22 +100,37 @@ export function createTrace(ctx: ExtensionContext) {
         const usable = list.filter((d) => BACKENDS.includes(d.type as Backend));
         let saved: Partial<Record<Backend, Sources>> | undefined;
         try { saved = await ctx.storage.get<Partial<Record<Backend, Sources>>>("user", CFG_KEY); } catch { /* storage is a convenience */ }
+        try { const p = await ctx.storage.get<typeof prefs>("user", PREFS_KEY); prefs = p && typeof p === "object" ? p : {}; } catch { /* same */ }
         const sources = structuredClone(DEFAULT_SOURCES);
         for (const b of BACKENDS) { const x = saved?.[b]; if (x && validSource(b, x.traces) && validSource(b, x.logs)) sources[b] = { traces: x.traces, logs: x.logs }; }
         const want = params?.get("ds");
         const first = usable.find((d) => d.id === (want || s.dsId)) ?? usable.find((d) => d.default) ?? usable[0];
+        scope.init();
         set({ datasources: usable, sources, ready: true, loading: false, setupError: "", dsId: first?.id ?? "", logDsId: s.logDsId && usable.some((d) => d.id === s.logDsId) ? s.logDsId : first?.id ?? "" });
       } catch (e) { set({ loading: false, ready: false, setupError: errMessage(e) }); }
     },
+
+    /** The list opens by itself on the latest traces (no input): called by the Traces page, not by the trace page. */
+    async openList() {
+      if (!opts.autoRun || !s.dsId || s.search.phase !== "idle") return;
+      scope.useDefault(); // the list is on screen: it starts on the last hour unless someone already chose a range
+      if (!prefs.bannerSeen) { set({ bannerOpen: true }); prefs = { ...prefs, bannerSeen: true }; clearTimeout(prefsTimer); prefsTimer = setTimeout(() => { void ctx.storage.set("user", PREFS_KEY, prefs).catch(() => undefined); }, opts.prefsDelayMs ?? 400); }
+      armWiden = !s.override;
+      await api.search();
+    },
+    dismissBanner() { set({ bannerOpen: false }); },
+    undoWiden() { scope.undoWiden(); },
+    setLinked(linked: boolean) { scope.setLinked(linked); },
 
     /** Open the search from a link (`/traces?service=checkout&from=now-6h&to=now`): fill the service and the range, then search. Anything invalid is ignored. */
     async applyLink(params: URLSearchParams) {
       const pivot = takePivot("traces", params); // every arrival consumes the mark
       const service = params.get("service")?.trim(), from = params.get("from"), to = params.get("to");
       if (!service && !from) return;
-      if (from && to && validRange({ from, to })) set({ range: { from, to } });
+      // a range in a link belongs to this page only, unless it is the one already in force
+      if (from && to && validRange({ from, to })) { const cur = scope.range(); if (from !== cur.from || to !== cur.to) scope.override({ from, to }); }
       if (service && validService(service)) set({ form: { ...s.form, service } });
-      if (service && s.dsId && pivot) await api.search(); // a pasted link only fills the form
+      if (service && s.dsId && pivot) { armWiden = false; await api.search(); } // a pasted link only fills the form
     },
 
     setDatasource(id: string) {
@@ -102,7 +138,8 @@ export function createTrace(ctx: ExtensionContext) {
       set({ dsId: id, logDsId: id, search: { phase: "idle", error: "", rows: [], ms: 0, text: "" }, red: { phase: "idle", error: "", rows: [] }, deps: { phase: "idle", error: "", edges: [], sampled: 0 }, trace: emptyTrace() });
     },
     setLogDatasource(id: string) { if (!dsOf(id)) throw new Error(`unknown datasource ${id}`); set({ logDsId: id }); },
-    setRange(r: Range) { if (!validRange(r)) throw new Error("invalid time range: use now-15m style times or RFC 3339, from before to"); set({ range: r }); },
+    /** Choose a time range: the shared one (ctx.time) while this page is linked, its own after unlinking. Searches again when there is a list. */
+    setRange(r: Range) { if (!validRange(r)) throw new Error("invalid time range: use now-15m style times or RFC 3339, from before to"); scope.set(r); },
     setForm(p: Partial<State["form"]>) { set({ form: { ...s.form, ...p } }); },
     async setSources(b: Backend, src: Sources) {
       if (!validSource(b, src.traces) || !validSource(b, src.logs)) throw new Error("not a valid index or table name");
@@ -112,10 +149,12 @@ export function createTrace(ctx: ExtensionContext) {
     },
     resetForm() { set({ form: { service: "", operation: "", minMs: "", maxMs: "", status: "any", tags: "", limit: "25" } }); },
 
-    async search() {
+    async search(): Promise<void> {
       const ds = dsOf(s.dsId);
       if (!ds) { set({ search: { ...s.search, phase: "error", error: "Pick a datasource first." } }); return; }
       const my = ++seq.search;
+      searchPending = false;
+      const widenNow = armWiden; armWiden = false;
       let req: Req;
       try { req = searchReq(backendOf(ds.id), s.sources[backendOf(ds.id)], filters()); } catch (e) { set({ search: { ...s.search, phase: "error", error: errMessage(e) } }); return; }
       const t0 = performance.now();
@@ -131,6 +170,9 @@ export function createTrace(ctx: ExtensionContext) {
           try { const rf = (await query(ds.id, rr))[0]; if (my !== seq.search) return; if (rf) rows = traceRows(first!, rf); } catch { /* the summary still stands without the root span */ }
         }
         set({ search: { phase: "ok", error: "", rows, ms: Math.round(performance.now() - t0), text: req.text } });
+        // an empty first result on a short range: look at 24 hours once, say so, keep the way back
+        const span = rangeSeconds(s.range) * 1000;
+        if (!rows.length && widenNow && !s.override && span > 0 && span < DAY) { scope.widen(s.range); return api.search(); }
       } catch (e) { if (my === seq.search) set({ search: { phase: "error", error: errMessage(e), rows: [], ms: 0, text: req.text } }); }
     },
 
@@ -225,7 +267,7 @@ export function createTrace(ctx: ExtensionContext) {
     summary() {
       const t = s.trace, sel = api.selectedNode();
       return {
-        datasourceId: s.dsId, datasourceName: dsOf(s.dsId)?.name, range: s.range,
+        datasourceId: s.dsId, datasourceName: dsOf(s.dsId)?.name, range: s.range, rangeLinked: s.linked, widened: s.widened ? { from: s.widened.from } : undefined,
         search: { status: s.search.phase, error: s.search.error || undefined, traces: s.search.rows.length, top: s.search.rows.slice(0, 5).map((r) => ({ traceId: r.traceId, durationMs: Math.round(r.durationMs * 100) / 100, spans: r.spans, errors: r.errors, root: r.rootOperation })) },
         trace: t.phase === "idle" ? null : { id: t.id, status: t.phase, error: t.error || undefined, info: t.info ?? undefined, selected: sel ? { spanId: sel.span.spanId, service: sel.span.service, operation: sel.span.operation, durationMs: sel.span.durationMs, status: sel.span.status } : undefined,
           criticalPath: [...t.critical], errorSpans: t.spans.filter((x) => x.isError).map((x) => x.spanId), collapsed: [...t.collapsed], logs: t.logs.phase === "ok" ? t.logs.rows.length : undefined },
@@ -243,7 +285,7 @@ export function createTrace(ctx: ExtensionContext) {
         services: s.red.rows.length || undefined,
       };
     },
-    dispose() { for (const k of Object.keys(seq) as (keyof typeof seq)[]) seq[k]++; subs.clear(); },
+    dispose() { clearTimeout(prefsTimer); for (const k of Object.keys(seq) as (keyof typeof seq)[]) seq[k]++; scope.dispose(); subs.clear(); },
   };
   return api;
 }

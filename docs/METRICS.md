@@ -18,11 +18,22 @@
 
 Left out on purpose: alerts, exemplars, recording rules, dashboards (M8.10 saves panels from here), per-series colour overrides.
 
+## X24.3 redesign (docs/UX-FLOWS.md, slices S6 and S9 for Metrics)
+
+- **Answer first.** The page opens on a chart with no input: the person's last builder for this data source, else the first template the metric names allow (request rate: `sum by (service) (rate(<counter>_total[5m]))`, else a p95 of a `_bucket` histogram, else `up`). The range is the shared `ctx.time` range (default last hour); if the first result is empty it widens once to 24 hours and says so (`widened-note`, "Back to ..."). A banner (`defaults-banner`, once, remembered, `dismiss-banner`) says what is shown. Changing anything yourself removes it.
+- **One scope bar** (`scope-bar`): data source, the kit `RangePicker` with "Shared range / Own range" (`range-link`), Options, Run. No page title block. Options (`options`) holds Step (`step-select`), Unit (`unit-select`), chart type (`kind-*`) and Range/Instant (`mode-range`, `mode-instant`), which used to sit in the toolbar.
+- **Builder by default** (`builder`): starting points (`template-request-rate`, `template-latency-p95`, `template-cpu`, `template-memory`, `template-targets-up`), Metric (`b-metric`, a typed field with the datasource's metric names), Show (`b-fn`: rate, increase, value, p50, p95, p99; percentiles only for `_bucket` metrics), Combine (`b-agg`: sum, average, maximum, minimum, none), Group by (`group-<label>`), label filters as pills (`filter-add-open`, `filter-label`, `filter-op`, `filter-value`, `filter-add`, `filter-pill-N`, `filter-remove-N`). The chart follows each change. The PromQL it compiles to is always shown (`compiled-promql`); `edit-promql` switches query A to text (`query-text-A`); `to-builder` goes back only when the text has the builder's shape, otherwise `no-builder` says so. A link, a saved query or a pivot whose PromQL has that shape opens in the builder (a pivot from Traces arrives as a visible `service` filter pill). Queries B to F stay PromQL rows. Compile and parse: `web/src/builder.ts` (label values are escaped, metric and label names validated; `tests/ext/metrics.test.mjs`).
+- **Range**: a range in a link, a saved query or the one automatic widening belongs to this page only (`override`); a range that equals the one in force is not an override. Zoom (drag on the chart) sets the range, shared while linked, and `Reset zoom` goes back.
+- **Pivots**: "Traces for <service>" (`traces-link-<service>`) opens `/traces?service=...` bound to that exact address (`_shared/src/links.ts`); the range travels in the link only when this page's range is its own. From Traces, "Metrics for <service>" opens the builder with that service as a filter.
+- **Errors** are plain: PromQL parse errors read "The PromQL could not be read: ..." with the datasource's text behind `Details`.
+- Remembered per user (`ctx.storage`, key `metrics.prefs`): last data source, the builder per data source, banner seen.
+
 ## Structure
 
 - `web/src/logic.ts` pure: ranges and steps, series from frames, cursor context and completion insertion, share links, saved model. `tests/ext/metrics.test.mjs`.
 - `web/src/api.ts` the calls (query, names, values) used by the page and the agent tool.
 - `web/src/store.ts` state and behaviour (page, commands and tests all use it); it lives as long as the extension, so leaving the page keeps the queries and the result.
+- `web/src/builder.ts` pure: the builder model (compile to PromQL, parse back, templates, plain description); `web/src/builderview.tsx` its view; the shared scope bar pieces and the page side of `ctx.time` are in `extensions/_shared/src/scope.tsx` and `scope-state.ts`.
 - `web/src/app.tsx` the view, `web/src/agent.ts` and `ChartBlock.tsx` the agent side, `web/src/index.ts` registration.
 
 ## Agent surface
@@ -30,8 +41,8 @@ Left out on purpose: alerts, exemplars, recording rules, dashboards (M8.10 saves
 - **Tool `promql_query`** (`readOnly`, so it runs without asking): `{expr, datasource?, mode?, from?, to?, step?}` returns the datasource, executed query, series count and, per series (first 20), points, min, max, last and average, never raw points. It uses the user's own API call, so scopes, the datasource allowlist, cost guards and audit apply. The host audits that it ran, never its input.
 - **Renderer `chart`** (`ext:nebula.metrics.chart`): props `{title?, expr?, datasource?, from?, to?, step?, unit?, kind?, series?}`. With `series` ([epoch ms, value] points) it draws without a request; with `expr` it queries as the user. Props are validated against the manifest schema first.
 - **Slash command `/promql <expr>`**: a short text summary.
-- **Context** `metrics`: datasource, queries (with diagnostics), mode, range, step, unit, status and series statistics.
-- **Commands** (`window.nebula.commands`, `ext.nebula.metrics.*`): `set-query`, `add-query`, `remove-query`, `set-datasource`, `set-mode`, `set-range`, `set-step`, `set-unit`, `run`, `zoom`, `reset-zoom`, `get-state`, `copy-promql`, `share-link`, `open-saved`; `save-query` and `delete-saved` are not declared safe, so a script needs a person's confirmation. The tool is a command too (`ext.nebula.metrics.promql_query`). No command input carries a credential: datasource credentials stay in the vault and automation cannot set them.
+- **Context** `metrics`: datasource, queries (with diagnostics), query mode and builder (with a plain description), mode, range and whether it is shared, step, unit, status and series statistics.
+- **Commands** (`window.nebula.commands`, `ext.nebula.metrics.*`): `set-query`, `add-query`, `remove-query`, `set-datasource`, `set-builder` (X24.3: `template`, or `metric`, `fn`, `agg`, `by`, `filters`; `queryMode` builder or promql), `set-mode`, `set-range` (`linked: false` keeps an own range),  `set-step`, `set-unit`, `run`, `zoom`, `reset-zoom`, `get-state`, `copy-promql`, `share-link`, `open-saved`; `save-query` and `delete-saved` are not declared safe, so a script needs a person's confirmation. The tool is a command too (`ext.nebula.metrics.promql_query`). No command input carries a credential: datasource credentials stay in the vault and automation cannot set them.
 
 ## Tests
 
@@ -39,4 +50,5 @@ Left out on purpose: alerts, exemplars, recording rules, dashboards (M8.10 saves
 - `tests/unit/metrics-agent.test.mjs`: the real host: registrations gated by `agent:contribute` and the manifest, tool run audited without its input, bad input refused before the network, a scripted model that finds the tool in the page context and then renders the chart block, the slash command.
 - `tests/ui/metrics.spec.mjs` with `tests/harness/fakeprom.mjs`: always runs, against a fake Prometheus: chart, legend, tooltip, data table, axe in light and dark, completions and label values, instant, step and unit, queries A and B, drag and keyboard zoom, error and empty states, commands, bad share links, a scripted model driven only by the page context and commands, private and shared saved queries with their owner, a viewer's refusal, no datasource.
 - The same file has a suite on the live dev stack (`NEBULA_DEVDATA=1`, Prometheus on 127.0.0.1:19090 with the backfilled demo metrics, `docs/DEVDATA.md`; loopback allowed through `NEBULA_CONNECTORS_ALLOWED_RANGES=127.0.0.1/32`). The demo data ends when it was seeded, so those tests take the three hours before the newest sample instead of "now".
+- X24.3: `tests/ext/metrics.test.mjs` (builder round trips, hostile values, templates, first open, shared range, auto-widen), `tests/ui/metrics.spec.mjs` (builder commands) and `tests/ui/data-ux.spec.mjs` (first open, builder, shared range across the three pages, pivots with the same range).
 - Size budget: `tests/ext/size.test.mjs` (`extensions/metrics`, includes the kit and the charts entry).

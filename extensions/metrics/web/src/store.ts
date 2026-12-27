@@ -2,6 +2,8 @@
 // It lives as long as the extension is active, so leaving the page and coming back keeps the queries and results.
 import type { ExtensionContext } from "@nebula/sdk";
 import { markPivot, takePivot } from "../../../_shared/src/links";
+import { createScope } from "../../../_shared/src/scope-state";
+import { LABEL_RE, MAX_BY, checkBuilder, compileBuilder, defaultBuilder, describeBuilder, emptyBuilder, isAgg, isFn, isOp, parseBuilder, templatesFor, type Builder, type Filter, type Template } from "./builder";
 import { findDs, listProm, loadNames, loadValues, makeCall, runPromql, type Ds } from "./api";
 import {
   DEFAULT_RANGE, MAX_QUERIES, SAVED_PREFIX, UNIT_IDS, autoStep, contextAt, errMessage, fromParams, insertAt, isoRange, newId, queryId, rangeMs, seriesOf, shareLink, tracesLink, statsOf, stepOk, suggest, uniqueNames,
@@ -21,19 +23,37 @@ export interface State {
   analyses: Record<string, Analysis | null>; metrics: string[]; labels: string[]; namesNote: string;
   values: { label: string; metric?: string; prefix: string; items: string[] } | null;
   saved: (Saved & { scope: "user" | "tenant" })[]; savedScope: "user" | "tenant"; notice: string; zoomStack: Range[]; runAt: number;
+  /** query A as a builder (compiled into its text) or as PromQL typed by the person */
+  qmode: "builder" | "promql"; builder: Builder;
+  /** shared range (ctx.time) or this page's own after unlinking; `override` is a range of this page only (a link, a saved query, the one automatic widening) */
+  linked: boolean; override: Range | null; widened: { from: Range } | null; bannerOpen: boolean;
 }
 const initial: State = {
   loading: true, ready: false, setupError: "", datasources: [], dsId: "", queries: [{ id: "A", text: "" }], active: "A", cursor: 0,
   mode: "range", range: DEFAULT_RANGE, step: "", unit: "", kind: "line", status: "idle", error: "", errors: {}, results: {}, analyses: {}, metrics: [], labels: [], namesNote: "", values: null,
   saved: [], savedScope: "user", notice: "", zoomStack: [], runAt: 0,
+  qmode: "builder", builder: emptyBuilder(), linked: true, override: null, widened: null, bannerOpen: false,
 };
+const validBuilder = (b: Builder): boolean => { try { checkBuilder(b); return true; } catch { return false; } };
+const PREFS_KEY = "metrics.prefs";
+interface Prefs { ds?: string; bannerSeen?: boolean; builders?: Record<string, Builder> }
+const DAY = 864e5;
 
-export function createMetrics(ctx: ExtensionContext, opts: { analyzeDelayMs?: number; autoRun?: boolean } = {}) {
+export function createMetrics(ctx: ExtensionContext, opts: { analyzeDelayMs?: number; autoRun?: boolean; prefsDelayMs?: number } = {}) {
   let s: State = { ...initial };
   const subs = new Set<() => void>();
   const set = (p: Partial<State>) => { s = { ...s, ...p }; for (const f of [...subs]) f(); };
   const call = makeCall(ctx);
   let runAbort: AbortController | null = null, namesAbort: AbortController | null = null, timer: ReturnType<typeof setTimeout> | undefined, seq = 0, vseq = 0;
+  let runPending = false, armWiden = false, prefs: Prefs = {}, prefsTimer: ReturnType<typeof setTimeout> | undefined, buildTimer: ReturnType<typeof setTimeout> | undefined;
+  /** A range change from outside (another page, the picker) runs the queries again when there is something on screen to refresh. */
+  const scheduleRun = () => {
+    if (runPending || s.status === "idle" || !s.dsId) return;
+    runPending = true;
+    queueMicrotask(() => { if (runPending) void api.run(); });
+  };
+  const scope = createScope(ctx, DEFAULT_RANGE, { onTime: scheduleRun, notify: () => { const c = scope.get(); set({ range: c.range, linked: c.linked, override: c.override, widened: c.widened }); } });
+  const remember = (p: Partial<Prefs>) => { prefs = { ...prefs, ...p }; clearTimeout(prefsTimer); prefsTimer = setTimeout(() => { void ctx.storage.set("user", PREFS_KEY, prefs).catch(() => undefined); }, opts.prefsDelayMs ?? 400); };
   const valueCache = new Map<string, string[]>();
   const ds = () => s.datasources.find((d) => d.id === s.dsId);
   const ids = () => s.queries.map((q) => q.id);
@@ -46,22 +66,33 @@ export function createMetrics(ctx: ExtensionContext, opts: { analyzeDelayMs?: nu
     async init(params?: URLSearchParams) {
       const pivot = params ? takePivot("metrics", params) : false; // every arrival with an address consumes the mark
       try {
-        const list = await listProm(ctx);
+        const [list, saved] = await Promise.all([listProm(ctx), (async () => { try { return (await ctx.storage.get<Prefs>("user", PREFS_KEY)) ?? {}; } catch { return {}; } })()]);
+        prefs = saved && typeof saved === "object" ? saved : {};
+        scope.init(); scope.useDefault();
         set({ datasources: list, ready: true, loading: false, setupError: "" });
         const want = params ? fromParams(params) : {};
-        const first = findDs(list, want.datasourceId ?? (s.dsId || undefined));
+        const first = findDs(list, want.datasourceId ?? (s.dsId || undefined) ?? prefs.ds);
         if (first && first.id !== s.dsId) await api.setDatasource(first.id);
-        if (want.queries) set({ queries: want.queries.map((text, i) => ({ id: queryId(i), text })), active: "A", results: {}, errors: {}, status: "idle" });
         const p: Partial<State> = {};
         if (want.mode) p.mode = want.mode;
-        if (want.range) p.range = want.range;
         if (want.step !== undefined) p.step = want.step;
         if (want.unit !== undefined) p.unit = want.unit;
         if (want.kind) p.kind = want.kind;
         if (Object.keys(p).length) set(p);
+        // a range in a link belongs to this page only, unless it is the one already in force
+        if (want.range) { const cur = scope.range(); if (want.range.from !== cur.from || want.range.to !== cur.to) scope.override(want.range); }
+        if (want.queries) { api.loadTexts(want.queries); armWiden = false; }
         void api.loadSaved();
         if (want.queries) { api.analyzeSoon(0); if (opts.autoRun && s.dsId && pivot) void api.run(); } // only a pivot made inside the app runs; a pasted link just fills the form
-        else if (opts.autoRun && s.dsId && s.status === "idle" && !Object.keys(s.results).length) void api.run();
+        else if (opts.autoRun && s.dsId && s.status === "idle" && !Object.keys(s.results).length) {
+          // zero input: the person's last builder for this data source, else a template from the metric names; the page opens on a chart
+          const mine = prefs.builders?.[s.dsId];
+          const fresh = !mine && !s.queries.some((q) => q.text.trim());
+          if (s.qmode === "builder" && !s.queries.some((q) => q.text.trim())) api.setBuilder(mine && validBuilder(mine) ? mine : defaultBuilder(s.metrics, s.labels), { quiet: true });
+          if (fresh && !prefs.bannerSeen) { set({ bannerOpen: true }); remember({ bannerSeen: true }); }
+          armWiden = !want.range;
+          void api.run();
+        }
       } catch (e) { set({ loading: false, ready: false, setupError: errMessage(e) }); }
     },
 
@@ -69,16 +100,75 @@ export function createMetrics(ctx: ExtensionContext, opts: { analyzeDelayMs?: nu
       const d = s.datasources.find((x) => x.id === id);
       if (!d) throw new Error(`unknown datasource ${id}`);
       namesAbort?.abort(); valueCache.clear();
-      set({ dsId: id, results: {}, errors: {}, status: "idle", error: "", analyses: {}, metrics: [], labels: [], values: null, namesNote: "", zoomStack: [] });
+      remember({ ds: id });
+      set({ dsId: id, results: {}, errors: {}, status: "idle", error: "", analyses: {}, metrics: [], labels: [], values: null, namesNote: "", zoomStack: [], widened: null });
       const ac = (namesAbort = new AbortController());
       const n = await loadNames(ctx, id, ac.signal).catch(() => null);
       if (n && !ac.signal.aborted && s.dsId === id) { set({ metrics: n.metrics, labels: n.labels, namesNote: n.note }); api.analyzeSoon(0); }
     },
 
+    // ---- the builder ----
+    /** Replace the builder (validated); query A becomes its PromQL. `quiet`: do not run (the first open runs by itself). Otherwise the chart follows the change. */
+    setBuilder(b: Builder, o: { quiet?: boolean } = {}) {
+      const c = checkBuilder(b);
+      set({ builder: c, qmode: "builder", queries: s.queries.map((q, i) => (i === 0 ? { ...q, text: compileBuilder(c) } : q)), active: "A", cursor: compileBuilder(c).length, results: {}, errors: {}, status: !o.quiet && s.dsId ? "running" : "idle", error: "", analyses: {}, zoomStack: [], widened: null, bannerOpen: o.quiet ? s.bannerOpen : false });
+      if (s.dsId) remember({ builders: { ...(prefs.builders ?? {}), [s.dsId]: c } });
+      api.analyzeSoon(0);
+      if (!o.quiet) { clearTimeout(buildTimer); buildTimer = setTimeout(() => { if (s.dsId) void api.run(); }, 120); }
+    },
+    /** Change parts of the builder. `by` only when an aggregation is chosen; percentiles need a _bucket metric (asked plainly). */
+    patchBuilder(p: Partial<Builder>) {
+      const next: Builder = { ...s.builder, ...p };
+      if (p.metric !== undefined && p.metric !== s.builder.metric) {
+        if (/_bucket$/.test(p.metric) && !/_bucket$/.test(s.builder.metric) && s.builder.fn === "value") { next.fn = "p95"; next.agg = "sum"; }
+        else if (!/_bucket$/.test(p.metric) && /^p\d+$/.test(next.fn)) { next.fn = "rate"; }
+      }
+      if (next.fn !== s.builder.fn && /^p\d+$/.test(next.fn)) next.agg = "sum";
+      api.setBuilder(next);
+    },
+    toggleBy(label: string) {
+      if (!LABEL_RE.test(label)) throw new Error(`"${label}" is not a label name`);
+      const by = s.builder.by.includes(label) ? s.builder.by.filter((x) => x !== label) : [...s.builder.by, label];
+      if (by.length > MAX_BY) throw new Error(`Group by at most ${MAX_BY} labels`);
+      api.patchBuilder({ by, agg: s.builder.agg || "sum" });
+    },
+    addFilter(f: Filter) { api.patchBuilder({ filters: [...s.builder.filters.filter((x) => !(x.label === f.label && x.op === f.op && x.value === f.value)), f] }); },
+    removeFilter(i: number) { if (!s.builder.filters[i]) throw new Error(`no filter ${i}`); api.patchBuilder({ filters: s.builder.filters.filter((_x, k) => k !== i) }); },
+    /** Builder or PromQL for query A. Going to the builder only works when the PromQL has the shape the builder writes. */
+    setQueryMode(m: "builder" | "promql") {
+      if (m === "promql") { set({ qmode: "promql" }); return; }
+      const b = parseBuilder(s.queries[0]!.text);
+      if (!b) throw new Error("This PromQL cannot be shown in the builder. Keep editing it as PromQL.");
+      set({ qmode: "builder", builder: b });
+    },
+    canBuild(): boolean { return !!parseBuilder(s.queries[0]!.text); },
+    templates(): Template[] { return templatesFor(s.metrics, s.labels); },
+    /** Values of a label (for the metric of the builder), for the filter value suggestions. */
+    async labelValues(label: string): Promise<string[]> {
+      if (!s.dsId || !LABEL_RE.test(label)) return [];
+      const key = `${s.dsId}|${label}|${s.builder.metric}`;
+      let items = valueCache.get(key);
+      if (!items) { try { items = await loadValues(ctx, s.dsId, label, /^[A-Za-z_:][\w:]*$/.test(s.builder.metric) ? s.builder.metric : undefined); valueCache.set(key, items); } catch { items = []; } }
+      return items;
+    },
+    /** Fill the queries from texts (a link, a saved query): A as the builder when it has that shape, else as PromQL. */
+    loadTexts(texts: string[]) {
+      const [a = "", ...rest] = texts, b = parseBuilder(a);
+      set({ queries: [a, ...rest].slice(0, MAX_QUERIES).map((text, i) => ({ id: queryId(i), text })), active: "A", results: {}, errors: {}, status: "idle", qmode: b ? "builder" : "promql", builder: b ?? s.builder, bannerOpen: false, widened: null });
+    },
+    /** A metric chosen from the browser: into the builder, or at the cursor of the PromQL being edited. */
+    pickMetric(name: string) { if (s.qmode === "builder") api.patchBuilder({ metric: name }); else api.complete(name); },
+    dismissBanner() { set({ bannerOpen: false }); },
+    undoWiden() { scope.undoWiden(); },
+    setLinked(linked: boolean) { scope.setLinked(linked); },
+
     // ---- queries ----
     setText(id: string, text: string, cursor = text.length) {
       if (!s.queries.some((q) => q.id === id)) throw new Error(`no query ${id}`);
-      set({ queries: s.queries.map((q) => (q.id === id ? { ...q, text } : q)), active: id, cursor });
+      // query A in the builder follows the text while it stays in the builder's shape; anything else becomes PromQL
+      let qm: Partial<State> = {};
+      if (id === "A" && s.qmode === "builder") { const b = parseBuilder(text); qm = b ? { builder: b } : { qmode: "promql" }; }
+      set({ queries: s.queries.map((q) => (q.id === id ? { ...q, text } : q)), active: id, cursor, ...qm });
       api.analyzeSoon(); void api.valuesAt();
     },
     setCursor(id: string, cursor: number) { if (id !== s.active || cursor !== s.cursor) { set({ active: id, cursor }); void api.valuesAt(); api.analyzeSoon(); } },
@@ -93,11 +183,13 @@ export function createMetrics(ctx: ExtensionContext, opts: { analyzeDelayMs?: nu
       if (!s.queries.some((q) => q.id === id)) throw new Error(`no query ${id}`);
       // ids stay A, B, C in order, so the legend keeps its meaning: later queries are renamed
       const rest = s.queries.filter((q) => q.id !== id).map((q, i) => ({ ...q, id: queryId(i) }));
-      set({ queries: rest, active: "A", results: {}, errors: {}, analyses: {}, status: "idle", cursor: rest[0]!.text.length });
+      const b = parseBuilder(rest[0]!.text);
+      set({ queries: rest, active: "A", results: {}, errors: {}, analyses: {}, status: "idle", cursor: rest[0]!.text.length, qmode: b && s.qmode === "builder" ? "builder" : "promql", builder: b ?? s.builder });
       api.analyzeSoon(0);
     },
     setMode(mode: Mode) { if (mode !== "range" && mode !== "instant") throw new Error("mode is range or instant"); set({ mode, results: {}, errors: {}, status: "idle" }); },
-    setRange(r: Range) { if (!rangeMs(r)) throw new Error("invalid time range: use now-1h style times or RFC 3339, from before to"); set({ range: r }); },
+    /** Choose a time range: the shared one (ctx.time) while this page is linked, its own after unlinking. Runs again when there is a result. */
+    setRange(r: Range) { if (!rangeMs(r)) throw new Error("invalid time range: use now-1h style times or RFC 3339, from before to"); scope.set(r); },
     setStep(step: string) { if (!stepOk(step)) throw new Error("invalid step: use 30s, 1m, 5m or empty for automatic"); set({ step }); },
     setUnit(unit: string) { if (!UNIT_IDS.includes(unit)) throw new Error("unknown unit: " + unit); set({ unit }); },
     setKind(kind: Kind) { set({ kind }); },
@@ -143,20 +235,23 @@ export function createMetrics(ctx: ExtensionContext, opts: { analyzeDelayMs?: nu
     },
 
     // ---- running ----
-    async run() {
+    async run(): Promise<void> {
       const d = ds();
       if (!d) { set({ status: "error", error: "Pick a Prometheus datasource first." }); return; }
       // `up` exists on every Prometheus, so an empty editor still shows something real.
       if (!s.queries.some((q) => q.text.trim())) set({ queries: s.queries.map((q, i) => (i === 0 ? { ...q, text: "up" } : q)) });
       const todo = s.queries.filter((q) => q.text.trim());
-      if (!rangeMs(s.range)) { set({ status: "error", error: "The time range is not valid." }); return; }
+      const range = scope.range();
+      if (!rangeMs(range)) { set({ status: "error", error: "The time range is not valid." }); return; }
+      runPending = false; clearTimeout(buildTimer);
+      const widenNow = armWiden; armWiden = false;
       runAbort?.abort();
       const ac = (runAbort = new AbortController());
       set({ status: "running", error: "", errors: {}, notice: "" });
       const multi = s.queries.length > 1;
       const settled = await Promise.all(todo.map(async (q) => {
         try {
-          const r = await runPromql(ctx, { datasource: d.id, expr: q.text, mode: s.mode, range: s.range, step: s.step, signal: ac.signal });
+          const r = await runPromql(ctx, { datasource: d.id, expr: q.text, mode: s.mode, range, step: s.step, signal: ac.signal });
           return { id: q.id, ok: true as const, res: { series: seriesOf(q.id, r.frames, multi), ms: r.ms, warnings: r.warnings, executed: r.executed, truncated: r.truncated } };
         } catch (e) { return { id: q.id, ok: false as const, err: errMessage(e) }; }
       }));
@@ -165,6 +260,9 @@ export function createMetrics(ctx: ExtensionContext, opts: { analyzeDelayMs?: nu
       for (const r of settled) { if (r.ok) results[r.id] = r.res; else errors[r.id] = r.err; }
       const failed = Object.entries(errors);
       set({ results, errors, status: failed.length === settled.length ? "error" : "ok", error: failed.map(([id, m]) => (multi ? `${id}: ${m}` : m)).join(" | "), runAt: Date.now() });
+      // an empty first result on a short range: widen once to 24 hours, say so, and keep the way back
+      const rr = rangeMs(range);
+      if (widenNow && !failed.length && !api.allSeries().length && !s.override && rr && rr.to - rr.from < DAY) { scope.widen(range); return api.run(); }
     },
     /** All series of all queries, names made unique. */
     allSeries(): Ser[] { return uniqueNames(s.queries.flatMap((q) => s.results[q.id]?.series ?? [])); },
@@ -172,13 +270,16 @@ export function createMetrics(ctx: ExtensionContext, opts: { analyzeDelayMs?: nu
     /** Zoom to a time range (a drag on the chart, or the command): the range becomes absolute and the queries run again. */
     async zoom(r: { from: number; to: number }) {
       if (!(r.to > r.from)) throw new Error("zoom needs from before to");
-      set({ zoomStack: [...s.zoomStack, s.range], range: isoRange(r.from, r.to) });
+      const prev = scope.range();
+      scope.set(isoRange(r.from, r.to));
+      set({ zoomStack: [...s.zoomStack, prev] });
       await api.run();
     },
     async resetZoom() {
       const prev = s.zoomStack[s.zoomStack.length - 1];
       if (!prev) return;
-      set({ range: prev, zoomStack: s.zoomStack.slice(0, -1) });
+      scope.set(prev);
+      set({ zoomStack: s.zoomStack.slice(0, -1) });
       await api.run();
     },
 
@@ -207,7 +308,9 @@ export function createMetrics(ctx: ExtensionContext, opts: { analyzeDelayMs?: nu
       const q = s.saved.find((x) => x.id === id || x.name === id);
       if (!q) throw new Error(`no saved query ${id}`);
       if (s.datasources.some((d) => d.id === q.datasourceId) && q.datasourceId !== s.dsId) await api.setDatasource(q.datasourceId);
-      set({ queries: q.queries.slice(0, MAX_QUERIES).map((text, i) => ({ id: queryId(i), text })), active: "A", mode: q.mode, range: q.range, step: q.step, unit: q.unit, kind: q.kind, results: {}, errors: {}, status: "idle", notice: `Loaded "${q.name}".`, zoomStack: [] });
+      api.loadTexts(q.queries.slice(0, MAX_QUERIES));
+      scope.override(q.range);
+      set({ mode: q.mode, step: q.step, unit: q.unit, kind: q.kind, notice: `Loaded "${q.name}".`, zoomStack: [] });
       api.analyzeSoon(0);
     },
     async deleteSaved(id: string) {
@@ -225,14 +328,16 @@ export function createMetrics(ctx: ExtensionContext, opts: { analyzeDelayMs?: nu
     /** What the agent and tests see: small, never whole series. */
     /** Replace query A with `text` and run it (starter chips). */
     async runStarter(text: string) { api.setText("A", text); await api.run(); },
-    openTraces(service: string) { const link = tracesLink(service); markPivot(link); ctx.ui.navigate(link); },
+    /** Traces for a service. The range travels in the link only when this page's range is not the shared one. */
+    tracesLinkFor(service: string): string { return tracesLink(service, s.linked && !s.override ? undefined : s.range); },
+    openTraces(service: string) { const link = api.tracesLinkFor(service); markPivot(link); ctx.ui.navigate(link); },
     summary() {
       const res = Object.fromEntries(s.queries.map((q) => [q.id, s.results[q.id] ? { series: s.results[q.id]!.series.length, ms: s.results[q.id]!.ms, warnings: s.results[q.id]!.warnings, truncated: s.results[q.id]!.truncated } : null]));
       return { datasourceId: s.dsId, datasourceName: ds()?.name, queries: s.queries.map((q) => ({ id: q.id, text: q.text, valid: s.analyses[q.id]?.valid ?? null, errors: (s.analyses[q.id]?.diagnostics ?? []).filter((d) => d.severity === "error").map((d) => d.message) })),
-        mode: s.mode, range: s.range, step: s.step || "auto", unit: s.unit || "auto", kind: s.kind, status: s.status, error: s.error || undefined, results: res,
+        mode: s.mode, range: s.range, rangeLinked: s.linked, widened: s.widened ? { from: s.widened.from } : undefined, queryMode: s.qmode, builder: s.qmode === "builder" ? { ...s.builder, plain: describeBuilder(s.builder) } : undefined, step: s.step || "auto", unit: s.unit || "auto", kind: s.kind, status: s.status, error: s.error || undefined, results: res,
         series: statsOf(api.allSeries(), 12), zoomLevel: s.zoomStack.length };
     },
-    dispose() { clearTimeout(timer); runAbort?.abort(); namesAbort?.abort(); subs.clear(); },
+    dispose() { clearTimeout(timer); clearTimeout(buildTimer); clearTimeout(prefsTimer); runAbort?.abort(); namesAbort?.abort(); scope.dispose(); subs.clear(); },
   };
   return api;
 }

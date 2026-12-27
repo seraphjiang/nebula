@@ -90,6 +90,8 @@ A core host service of `@nebula/sdk` (`packages/sdk/src/time.ts`), a platform pr
 - `resolveTimeRange`, `DEFAULT_TIME_RANGE` and the types are exported from `@nebula/sdk`. Tests: `packages/sdk/test/time.test.mjs`.
 - Manifest: no declaration is needed (nothing to review: the range is not data). Extensions that take a range from other sources keep working.
 
+- **Adopted by (X24.3):** Explorer, Metrics and Traces. Each calls `ctx.time.setDefault` only when its page is shown (a command or another route that starts the extension does not), shows `Shared range / Own range` (`unlink()` / `link()`), runs again when the shared range changes, and treats a range in a link or saved query as its own for that page. No change to the `ctx.time` interface itself.
+
 ## 3. How we keep the contracts honest
 - **Single source of truth.** `openapi.yaml` and the manifest schema are hand-written first. The Go server, the TypeScript client, MCP tools and docs are generated from them. A CI check fails if generated code is stale.
 - **Contract tests.** Each operation has a fixture. The same fixtures run against REST and MCP.

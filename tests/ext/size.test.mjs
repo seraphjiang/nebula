@@ -17,9 +17,12 @@ const BUDGET = {
   "extensions/dashboards": { js: 14800, css: 2700 },
   "extensions/search": { js: 6150, css: 2450 },
   // X24.2 Explorer redesign: plain search compiler and assist, events list, pills, saved menu, prefs. Measured 25.0 KB JS / 4.6 KB CSS gzip (was 16.1 / 3.2); budget about 3% above.
-  "extensions/explorer": { js: 25800, css: 4800 },
-  "extensions/metrics": { js: 14800, css: 2900 },
-  "extensions/trace": { js: 20000, css: 3550 },
+  // X24.3: the scope pieces Explorer, Metrics and Traces share (extensions/_shared/scope.css and src/scope*.ts) add about 0.15 KB CSS gzip to the Explorer (css 4.83, js unchanged).
+  "extensions/explorer": { js: 25800, css: 4980 },
+  // X24.3 Metrics: query builder (compile and parse back, templates, filter pills, group by), shared range with auto-widen, remembered builder, banner. Measured 20.6 KB JS / 3.4 KB CSS gzip (was 13.6 / 2.6 before X24.3 with a 14.8 / 2.9 budget).
+  "extensions/metrics": { js: 21300, css: 3500 },
+  // X24.3 Traces: first-open list, filter bar, shared range with auto-widen, banner, duration units. Measured 21.0 KB JS / 3.8 KB CSS gzip (was 18.2 / 3.2).
+  "extensions/trace": { js: 21600, css: 3960 },
   "extensions/datasources": { js: 10100, css: 2550 },
   "extensions/devtools": { js: 11300, css: 2500 },
   "extensions/sample-data": { js: 8700, css: 2600 },

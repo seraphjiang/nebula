@@ -1,0 +1,16 @@
+/* The scope bar pieces Explorer, Metrics and Traces share (extensions/_shared/src/scope.tsx). Added to an extension's stylesheet when its
+   style.css starts with the line `@shared scope.css` (scripts/build.mjs). Tokens only. */
+.sc-h1 { margin: 0; font-size: var(--nb-text-lg); font-weight: 650; letter-spacing: -.01em; align-self: center; }
+.sc-run-hint { display: inline-flex; align-items: center; }
+.sc-btn { font: inherit; font-size: var(--nb-text-xs); background: none; border: 0; padding: 2px 4px; color: var(--nb-link); cursor: pointer; border-radius: var(--nb-radius-sm); }
+.sc-btn:hover { text-decoration: underline; }
+.sc-btn:focus-visible { outline: 2px solid var(--nb-ring); outline-offset: 1px; }
+.sc-link { color: var(--nb-muted-fg); margin-left: 6px; }
+.sc-link[aria-pressed="true"] { color: var(--nb-fg); font-weight: 600; }
+.sc-opt { color: var(--nb-muted-fg); align-self: center; }
+.sc-banner { margin: 0; padding: 6px 10px; background: var(--nb-muted); border-radius: var(--nb-radius); font-size: var(--nb-text-sm); color: var(--nb-fg); display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.sc-notes { display: flex; flex-direction: column; gap: 6px; }
+.sc-notes:empty { display: none; }
+.sc-meta { display: inline-flex; align-items: center; gap: 6px; margin: 0; color: var(--nb-muted-fg); font-size: var(--nb-text-xs); }
+.sc-meta svg { color: var(--nb-success); }
+@media (max-width: 640px) { .sc-h1 { display: none; } }

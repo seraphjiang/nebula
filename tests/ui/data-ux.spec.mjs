@@ -30,6 +30,8 @@ test.beforeAll(async () => {
 });
 test.afterAll(async () => { await srv?.stop(); await fakeT?.stop(); await fakeP?.stop(); });
 
+// X24.3: Metrics opens as the builder; typing PromQL means choosing "Edit as PromQL" first
+const promql = async (page, text) => { const box = page.getByTestId("query-text-A"); if (!(await box.count())) await page.getByTestId("edit-promql").click(); await box.fill(text); };
 const PAGES = [["explorer", "/explorer", "explorer"], ["metrics", "/metrics", "metrics"], ["traces", "/traces", "traces"]];
 const open = async (browser, path, { width = 1280, height = 900, scheme = "light" } = {}) => {
   const o = await openOn(browser, srv.url, "admin", "acme", path);
@@ -115,7 +117,7 @@ test.describe("keyboard", () => {
   });
   test("metrics: Ctrl+Enter runs; traces: Ctrl+Enter searches", async ({ browser }) => {
     let o = await open(browser, "/metrics");
-    await o.page.getByTestId("query-text-A").fill("process_cpu_usage");
+    await promql(o.page, "process_cpu_usage");
     await o.page.getByTestId("query-text-A").press("Control+Enter");
     await expect(o.page.getByTestId("status")).toContainText("3 series");
     await o.context.close();
@@ -164,13 +166,14 @@ test.describe("linked navigation", () => {
     await page.getByTestId("metrics-link-0").waitFor(); // the page comes back as it was left, the row still open
     await page.getByTestId("metrics-link-0").click();
     await expect(page).toHaveURL(/\/metrics\?q=/);
-    await expect(page.getByTestId("query-text-A")).toHaveValue(/service="frontend"/);
+    await expect(page.getByTestId("compiled-promql")).toContainText('service="frontend"');
+    await expect(page.getByTestId("filter-pill-0")).toContainText("frontend"); // the pivot arrives as a filter you can see and remove
     await expect(page.getByTestId("metrics-chart")).toBeVisible();
     await context.close();
   });
   test("metrics: Traces for a service opens the trace search with that service filled and run", async ({ browser }) => {
     const { page, context } = await open(browser, "/metrics");
-    await page.getByTestId("query-text-A").fill("sum by (service) (rate(http_requests_total[5m]))");
+    await promql(page, "sum by (service) (rate(http_requests_total[5m]))");
     await page.getByTestId("run").click();
     await page.getByTestId("traces-link-checkout").click();
     await expect(page).toHaveURL(/\/traces\?service=checkout/);
@@ -184,6 +187,117 @@ test.describe("linked navigation", () => {
     await page.getByTestId("red-menu-payment").click();
     await page.getByTestId("red-metrics-payment").click();
     await expect(page).toHaveURL(/\/metrics\?q=.*payment/);
+    await context.close();
+  });
+});
+
+// X24.3 (docs/UX-FLOWS.md slices S6, S7, S9): Metrics and Traces open on an answer, share the range with the Explorer, and pivot into each other.
+const SUM = "sum by (service) (rate(http_requests_total[5m]))";
+const gstate2 = (page, ext) => page.evaluate(async (id) => window.nebula.commands.run(`ext.nebula.${id}.get-state`, {}), ext);
+// The first-run banner is remembered per user; these tests are the "first time", so forget it (the server is shared by the whole file)
+const forget = async (ext, key) => {
+  const { token } = await httpLogin(srv.url, "admin", "acme");
+  await fetch(`${srv.url}/v1/ext-storage/nebula.${ext}/user/${key}`, { method: "DELETE", headers: { Authorization: "Bearer " + token, "Idempotency-Key": Math.random().toString(36).slice(2) } });
+};
+test.describe("X24.3 first open, shared range, pivots", () => {
+  test("metrics opens on a chart with no input; builder, templates, filters and the PromQL one click away", async ({ browser }) => {
+    await forget("metrics", "metrics.prefs");
+    const { page, context } = await open(browser, "/metrics");
+    await expect(page.getByTestId("metrics-chart")).toBeVisible();
+    await expect(page.getByTestId("status")).toContainText("3 series");
+    await expect(page.getByTestId("scope-bar")).toBeVisible();
+    await expect(page.getByTestId("defaults-banner")).toContainText("last hour");
+    await expect(page.getByTestId("compiled-promql")).toHaveText(SUM);
+    await expect(page.getByTestId("query-text-A")).toHaveCount(0); // no PromQL box until you ask for it
+    expect((await gstate2(page, "metrics")).queryMode).toBe("builder");
+    // a template, then a filter pill that narrows the chart, then the group-by toggle
+    await page.getByTestId("template-cpu").click();
+    await expect(page.getByTestId("defaults-banner")).toHaveCount(0); // you changed it yourself: the first-run note goes away
+    await expect(page.getByTestId("compiled-promql")).toHaveText("avg by (service) (process_cpu_usage)");
+    await page.getByTestId("template-request-rate").click();
+    await page.getByTestId("filter-add-open").click();
+    await page.getByTestId("filter-label").selectOption("service");
+    await page.getByTestId("filter-value").fill("checkout");
+    await page.getByTestId("filter-add").click();
+    await expect(page.getByTestId("filter-pill-0")).toContainText("service is checkout");
+    await expect(page.getByTestId("compiled-promql")).toHaveText('sum by (service) (rate(http_requests_total{service="checkout"}[5m]))');
+    await expect(page.getByTestId("status")).toContainText("1 series");
+    await page.getByTestId("filter-remove-0").click();
+    await expect(page.getByTestId("status")).toContainText("3 series");
+    await page.getByTestId("group-service").click(); // off: sum over everything
+    await expect(page.getByTestId("compiled-promql")).toHaveText("sum (rate(http_requests_total[5m]))");
+    await expect(page.getByTestId("status")).toContainText("1 series");
+    await page.getByTestId("b-metric").fill("process_cpu_usage");
+    await page.getByTestId("b-metric").press("Enter");
+    await expect(page.getByTestId("compiled-promql")).toHaveText("sum (rate(process_cpu_usage[5m]))");
+    // PromQL: edit as text; text outside the builder's shape stays PromQL, text in its shape can go back
+    await page.getByTestId("edit-promql").click();
+    await expect(page.getByTestId("query-text-A")).toHaveValue("sum (rate(process_cpu_usage[5m]))");
+    await page.getByTestId("query-text-A").fill("rate(up[1h])");
+    await expect(page.getByTestId("no-builder")).toBeVisible();
+    await page.getByTestId("query-text-A").fill(SUM);
+    await page.getByTestId("to-builder").click();
+    await expect(page.getByTestId("builder")).toBeVisible();
+    await expect(page.getByTestId("b-metric")).toHaveValue("http_requests_total");
+    await context.close();
+  });
+  test("traces opens on the latest traces with duration bars and a plain filter bar (service, status, slower than)", async ({ browser }) => {
+    await forget("trace", "trace.prefs");
+    const { page, context } = await open(browser, "/traces");
+    await expect(page.getByTestId("trace-results")).toBeVisible();
+    await expect(page.getByTestId("defaults-banner")).toContainText("last hour");
+    await expect(page.locator('[data-testid="trace-row-0"] svg[role=img]')).toBeVisible(); // the duration bar
+    const bar = page.getByTestId("filter-bar");
+    for (const l of ["Service", "Status", "Slower than"]) await expect(bar.getByLabel(l)).toBeVisible();
+    for (const t of ["f-operation", "f-max", "f-limit", "f-tags"]) await expect(page.getByTestId(t)).toHaveCount(0); // the rest is under Options
+    await bar.getByLabel("Slower than").fill("500ms");
+    await bar.getByLabel("Slower than").press("Enter");
+    await expect(page.getByTestId("search-status")).toContainText("1 traces");
+    await page.getByTestId("clear").click();
+    await expect(page.getByTestId("search-status")).toContainText("3 traces");
+    await page.getByTestId("options").click();
+    await expect(page.getByTestId("f-tags")).toBeVisible();
+    await context.close();
+  });
+  test("the range follows you across Explorer, Metrics and Traces; Own range keeps a page's own", async ({ browser }) => {
+    const { page, context } = await open(browser, "/traces");
+    await page.getByTestId("trace-results").waitFor();
+    await page.getByTestId("range-6h").click();
+    await expect(page.getByTestId("range-6h")).toHaveAttribute("aria-pressed", "true");
+    await page.evaluate(() => window.nebula.commands.run("nav.go", { path: "/metrics" }));
+    await page.getByTestId("metrics-chart").waitFor();
+    await expect(page.getByTestId("range-6h")).toHaveAttribute("aria-pressed", "true");
+    expect((await gstate2(page, "metrics")).range).toEqual({ from: "now-6h", to: "now" });
+    await page.getByTestId("range-24h").click(); // chosen here, seen everywhere
+    await page.evaluate(() => window.nebula.commands.run("nav.go", { path: "/explorer" }));
+    await page.getByTestId("explorer").waitFor();
+    await expect(page.getByTestId("range-24h")).toHaveAttribute("aria-pressed", "true");
+    await page.getByTestId("range-link").click(); // Own range
+    await page.getByTestId("range-15m").click();
+    await page.evaluate(() => window.nebula.commands.run("nav.go", { path: "/traces" }));
+    await page.getByTestId("trace-results").waitFor();
+    await expect(page.getByTestId("range-24h")).toHaveAttribute("aria-pressed", "true");
+    expect((await gstate2(page, "trace")).rangeLinked).toBe(true);
+    await page.getByTestId("range-link").click(); // this page keeps 24h from now on
+    await expect(page.getByTestId("range-link")).toHaveText("Own range");
+    await context.close();
+  });
+  test("pivots: a trace's service to its metrics (a filter you can see) and back to its traces, with the same range", async ({ browser }) => {
+    const { page, context } = await open(browser, "/traces");
+    await page.getByTestId("trace-results").waitFor();
+    await page.getByTestId("range-6h").click();
+    await page.getByTestId("trace-menu-0").click();
+    await page.getByTestId("metrics-link-0").click();
+    await expect(page).toHaveURL(/\/metrics\?q=/);
+    await expect(page.getByTestId("filter-pill-0")).toContainText("service is frontend");
+    await expect(page.getByTestId("compiled-promql")).toHaveText('sum by (service) (rate(http_requests_total{service="frontend"}[5m]))');
+    await expect(page.getByTestId("status")).toContainText("1 series"); // a pivot made inside the app runs
+    await expect(page.getByTestId("range-6h")).toHaveAttribute("aria-pressed", "true");
+    await page.getByTestId("traces-link-frontend").click();
+    await expect(page).toHaveURL(/\/traces\?service=frontend/);
+    await expect(page.getByTestId("f-service")).toHaveValue("frontend");
+    await expect(page.getByTestId("trace-results")).toBeVisible();
+    await expect(page.getByTestId("range-6h")).toHaveAttribute("aria-pressed", "true");
     await context.close();
   });
 });
@@ -209,7 +323,7 @@ test.describe("loading, errors and empty states", () => {
   });
   test("metrics: an error shows Try again; traces: an empty search offers a way out", async ({ browser }) => {
     let o = await open(browser, "/metrics");
-    await o.page.getByTestId("query-text-A").fill("boom");
+    await promql(o.page, "boom");
     await o.page.getByTestId("run").click();
     await expect(o.page.getByTestId("error")).toContainText("parse error");
     await expect(o.page.getByTestId("retry")).toBeVisible();
@@ -289,7 +403,6 @@ test.describe("narrow screens: toolbar row, Filters panel, results first, cards"
   });
   test("traces: the list is cards that fit, with a label before every value", async ({ browser }) => {
     const { page, context } = await open(browser, "/traces", { width: 390, height: 844 });
-    await page.getByTestId("search-latest").click();
     await page.getByTestId("trace-results").waitFor();
     const cell = page.locator('[data-testid="trace-row-0"] td[data-label="Duration"]');
     await expect(cell).toBeVisible();
@@ -305,7 +418,6 @@ test.describe("narrow screens: toolbar row, Filters panel, results first, cards"
 test.describe("traces tables and the trace page", () => {
   test("rows are aligned: one bottom edge per row and header cells over their content", async ({ browser }) => {
     const { page, context } = await open(browser, "/traces", { width: 1440, height: 900 });
-    await page.getByTestId("search-latest").click();
     await page.getByTestId("trace-results").waitFor();
     for (const sel of ['[data-testid="trace-row-0"] > td', '[data-testid="trace-row-1"] > td']) {
       const bottoms = await page.locator(sel).evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().bottom)));
@@ -326,7 +438,6 @@ test.describe("traces tables and the trace page", () => {
   });
   test("trace detail: one header with a shortened, copyable id; the critical path is outlined only when it tells something", async ({ browser }) => {
     const { page, context } = await open(browser, "/traces", { width: 1440, height: 900 });
-    await page.getByTestId("search-latest").click();
     await page.getByTestId("trace-open-0").click();
     await page.getByTestId("trace-page").waitFor();
     const id = page.getByTestId("trace-id");

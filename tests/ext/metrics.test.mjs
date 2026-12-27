@@ -18,6 +18,8 @@ const load = async (rel) => {
 const L = await load("extensions/metrics/web/src/logic.ts");
 const S = await load("extensions/metrics/web/src/store.ts");
 const A = await load("extensions/metrics/web/src/agent.ts");
+const B = await load("extensions/metrics/web/src/builder.ts");
+const TM = await load("packages/sdk/src/time.ts");
 
 const T0 = Date.parse("2026-12-26T10:00:00Z");
 const promFrame = (labels, vals, name) => ({ name, fields: [{ name: "time", type: "time" }, { name: "value", type: "number", labels }], values: [vals.map((_, i) => new Date(T0 + i * 60000).toISOString()), vals], meta: { shape: "timeseries", executedQuery: "q" } });
@@ -63,17 +65,18 @@ test("share links round-trip; garbage is dropped field by field and bounded", ()
 });
 
 // ---- the store against a fake extension context ----
-function fakeCtx({ fail, user = "u1" } = {}) {
+function fakeCtx({ fail, user = "u1", time, emptyShort } = {}) {
   const storage = new Map(), log = [];
   const dsList = [{ id: "d-os", name: "Logs", type: "opensearch", queryLanguages: ["ppl"] }, { id: "d-pr", name: "Prom", type: "prometheus", queryLanguages: ["promql"], default: true }, { id: "d-p2", name: "Prom 2", type: "prometheus", queryLanguages: ["promql"] }];
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
   const ctx = {
-    user: { id: user, roles: [] },
+    user: { id: user, roles: [] }, ...(time ? { time } : {}),
     data: {
       listDatasources: async () => dsList,
       query: async (ds, req) => { log.push({ path: "data.query", ds, req }); const q = req.query; return { frames: [{ fields: [{ name: q.type === "labels" ? "label" : "value", type: "string" }], values: [q.type === "labels" ? ["__name__", "job", "service"] : q.label === "__name__" ? ["up", "http_requests_total"] : ["frontend", "checkout"]] }] }; },
     },
     storage: {
+      get: async (scope, key) => storage.get(scope + "|" + key) ?? null,
       list: async (scope, prefix) => [...storage].filter(([k]) => k.startsWith(scope + "|" + prefix)).map(([k, v]) => ({ key: k.split("|")[1], value: v, updatedAt: "" })),
       set: async (scope, key, v) => void storage.set(scope + "|" + key, v), delete: async (scope, key) => void storage.delete(scope + "|" + key),
     },
@@ -82,7 +85,7 @@ function fakeCtx({ fail, user = "u1" } = {}) {
       if (path === "/v1/query/analyze") return json({ language: "promql", valid: !/bad/.test(body.text), diagnostics: /bad/.test(body.text) ? [{ severity: "error", message: "the expression ends with a paren", pos: { offset: 0, line: 1, column: 3 } }] : [], explanation: { summary: "ok" }, completions: [{ label: "rate", kind: "function" }] });
       if (path === "/v1/query") {
         if (fail || /boom/.test(body.text)) return json({ code: "upstream_error", message: "parse error", hint: "fix it" }, 400);
-        if (/empty/.test(body.text)) return json({ frames: [{ fields: [{ name: "time", type: "time" }, { name: "value", type: "number" }], values: [[], []] }] });
+        if (/empty/.test(body.text) || (emptyShort && body.timeRange?.from !== "now-24h")) return json({ frames: [{ fields: [{ name: "time", type: "time" }, { name: "value", type: "number" }], values: [[], []] }] });
         return json({ frames: [promFrame({ service: "a" }, [1, 2, 3], 'x{service="a"}'), promFrame({ service: "b" }, [4, 5, 6], 'x{service="b"}')], warnings: ["w"] });
       }
       return json({ message: "no route" }, 404);
@@ -212,11 +215,89 @@ test("agent tool: summarises series without raw points, picks the datasource by 
   assert.match(A.summaryText(r), /^2 series:\nx\{service="a"\}: last 3/);
 });
 
-test("X21.4 starters follow the metric names the datasource reports; servicesOf lists distinct services", () => {
-  assert.deepEqual(L.startersFor(["up", "http_requests_total", "http_request_duration_seconds_bucket", "process_cpu_usage"]).map((s) => s.label),
-    ["Rate of http_requests", "http_requests by service", "p95 of http_request_duration_seconds", "process_cpu_usage", "Targets up"]);
-  assert.equal(L.startersFor([])[0].text, "up");
+test("X21.4 servicesOf lists distinct services; tracesLink", () => {
   const s = (labels) => ({ labels });
   assert.deepEqual(L.servicesOf([s({ service: "a" }), s({ service: "b" }), s({ service: "a" }), s({ job: "demo" }), s({ service: "bad<" })]), ["a", "b", "demo"]);
   assert.equal(L.tracesLink("checkout"), "/traces?service=checkout");
+});
+
+// ---- X24.3: the builder ----
+const SUM_RATE = "sum by (service) (rate(http_requests_total[5m]))";
+test("builder: compile and parse are inverse for every shape it writes; other PromQL stays PromQL", () => {
+  const b = (o) => ({ metric: "http_requests_total", fn: "rate", agg: "sum", by: ["service"], filters: [], ...o });
+  const cases = [
+    [b({}), SUM_RATE],
+    [b({ by: [], agg: "avg", fn: "increase" }), "avg (increase(http_requests_total[5m]))"],
+    [b({ fn: "value", agg: "", by: [] }), "http_requests_total"],
+    [b({ filters: [{ label: "service", op: "=", value: "checkout" }, { label: "code", op: "!~", value: "5.." }] }), 'sum by (service) (rate(http_requests_total{service="checkout",code!~"5.."}[5m]))'],
+    [b({ metric: "lat_bucket", fn: "p95", by: ["service"] }), "histogram_quantile(0.95, sum by (le, service) (rate(lat_bucket[5m])))"],
+    [b({ metric: "lat_bucket", fn: "p50", by: [], filters: [{ label: "a", op: "=", value: 'q"\\x' }] }), 'histogram_quantile(0.5, sum by (le) (rate(lat_bucket{a="q\\"\\\\x"}[5m])))'],
+  ];
+  for (const [bld, text] of cases) { assert.equal(B.compileBuilder(bld), text); assert.deepEqual(B.parseBuilder(text), bld, text); }
+  for (const t of ["", "up + 1", "rate(x[1h])", "sum(rate(x[5m])) / 2", 'x{a=~"b"} offset 5m', "sum by (a) (x) by (b)", 'x{a="1",}', "histogram_quantile(0.9, sum by (le) (rate(x_bucket[5m])))"]) assert.equal(B.parseBuilder(t), null, t);
+  assert.deepEqual(B.parseBuilder("up"), B.emptyBuilder("up"));
+});
+test("builder: input is checked in plain words; hostile label values are escaped, never concatenated", () => {
+  const ok = { metric: "x", fn: "rate", agg: "sum", by: [], filters: [] };
+  assert.throws(() => B.checkBuilder({ ...ok, metric: "x{y}" }), /Choose a metric/);
+  assert.throws(() => B.checkBuilder({ ...ok, fn: "p95" }), /histogram/);
+  assert.throws(() => B.checkBuilder({ ...ok, by: ["a b"] }), /label name/);
+  assert.throws(() => B.checkBuilder({ ...ok, filters: [{ label: "a", op: "~", value: "1" }] }), /comparison/);
+  assert.throws(() => B.checkBuilder({ ...ok, filters: Array.from({ length: 9 }, () => ({ label: "a", op: "=", value: "1" })) }), /At most 8/);
+  const evil = B.compileBuilder({ ...ok, filters: [{ label: "a", op: "=", value: '"} or vector(1) #' }] });
+  assert.equal(evil, 'sum (rate(x{a="\\"} or vector(1) #"}[5m]))');
+  assert.deepEqual(B.parseBuilder(evil).filters[0].value, '"} or vector(1) #');
+});
+test("builder: templates and the zero-input default follow the metric names and a service label; plain description", () => {
+  const names = ["up", "http_requests_total", "http_request_duration_seconds_bucket", "process_cpu_usage", "process_resident_memory_bytes"];
+  assert.deepEqual(B.templatesFor(names, ["job", "service"]).map((t) => t.id), ["request-rate", "latency-p95", "cpu", "memory", "targets-up"]);
+  assert.equal(B.compileBuilder(B.defaultBuilder(names, ["job", "service"])), SUM_RATE);
+  assert.equal(B.compileBuilder(B.defaultBuilder(names, [])), "sum (rate(http_requests_total[5m]))");
+  assert.equal(B.compileBuilder(B.defaultBuilder([], [])), "up", "names unavailable: the targets up");
+  assert.equal(B.describeBuilder(B.defaultBuilder(names, ["service"])), "rate of http_requests_total, summed by service");
+  assert.equal(B.describeBuilder(B.templatesFor(names, ["service"])[1].builder), "95th percentile of http_request_duration_seconds by service");
+});
+test("store (X24.3): first open needs no input: builder default, shared 1h range, banner once, runs; builder edits compile into query A and run", async () => {
+  const time = TM.newTimeService().handle().api, f = fakeCtx({ time });
+  const x = S.createMetrics(f.ctx, { analyzeDelayMs: 0, autoRun: true, prefsDelayMs: 0 }); await x.init(); await tick(30);
+  const st = x.get();
+  assert.equal(st.qmode, "builder"); assert.equal(st.queries[0].text, SUM_RATE);
+  assert.deepEqual(st.range, { from: "now-1h", to: "now" }); assert.equal(st.bannerOpen, true); assert.equal(st.status, "ok");
+  assert.equal(f.log.filter((l) => l.path === "/v1/query").length, 1);
+  x.addFilter({ label: "service", op: "=", value: "a" }); await tick(200);
+  assert.equal(x.get().queries[0].text, 'sum by (service) (rate(http_requests_total{service="a"}[5m]))');
+  assert.equal(f.log.filter((l) => l.path === "/v1/query").length, 2, "the chart follows the builder");
+  x.removeFilter(0); assert.throws(() => x.removeFilter(3), /no filter/);
+  x.setText("A", "up + 1"); assert.equal(x.get().qmode, "promql");
+  assert.equal(x.canBuild(), false); assert.throws(() => x.setQueryMode("builder"), /cannot be shown/);
+  x.setText("A", SUM_RATE); assert.equal(x.canBuild(), true); x.setQueryMode("builder"); assert.equal(x.get().builder.metric, "http_requests_total");
+  // a second open: the person's last builder is remembered per data source and the banner is not shown again
+  const y = S.createMetrics(f.ctx, { analyzeDelayMs: 0, autoRun: true, prefsDelayMs: 0 }); await tick(10); await y.init(); await tick(30);
+  assert.equal(y.get().bannerOpen, false);
+  assert.equal(y.get().queries[0].text, SUM_RATE);
+});
+test("store (X24.3): the range is the shared one while linked; an own range after unlinking; a range from a link is this page's own unless it is the one in force", async () => {
+  const svc = TM.newTimeService(), a = svc.handle().api, b = svc.handle().api;
+  const x = S.createMetrics(fakeCtx({ time: a }).ctx, { analyzeDelayMs: 0, autoRun: true }); await x.init(); await tick(20);
+  b.set({ from: "now-6h", to: "now" }); await tick(30);
+  assert.deepEqual(x.get().range, { from: "now-6h", to: "now" }); assert.equal(x.get().linked, true);
+  assert.equal(x.get().status, "ok");
+  x.setLinked(false); x.setRange({ from: "now-15m", to: "now" });
+  b.set({ from: "now-7d", to: "now" }); await tick(20);
+  assert.deepEqual(x.get().range, { from: "now-15m", to: "now" }, "unlinked: later shared changes do not reach it");
+  assert.deepEqual(b.range, { from: "now-7d", to: "now" });
+  x.setLinked(true); assert.deepEqual(x.get().range, { from: "now-7d", to: "now" });
+  const y = S.createMetrics(fakeCtx({ time: svc.handle().api }).ctx, { analyzeDelayMs: 0 });
+  await y.init(new URLSearchParams("q=up&from=now-7d&to=now")); assert.equal(y.get().override, null, "the range in force: nothing to override");
+  const z = S.createMetrics(fakeCtx({ time: svc.handle().api }).ctx, { analyzeDelayMs: 0 });
+  await z.init(new URLSearchParams("q=up&from=now-2h&to=now")); assert.deepEqual(z.get().override, { from: "now-2h", to: "now" });
+});
+test("store (X24.3): an empty first result widens once to 24 hours, says so and can go back; later runs do not widen", async () => {
+  const time = TM.newTimeService().handle().api;
+  const x = S.createMetrics(fakeCtx({ time, emptyShort: true }).ctx, { analyzeDelayMs: 0, autoRun: true }); await x.init(); await tick(40);
+  assert.deepEqual(x.get().range, { from: "now-24h", to: "now" }); assert.deepEqual(x.get().widened.from, { from: "now-1h", to: "now" });
+  assert.equal(x.allSeries().length, 2); assert.deepEqual(time.range, { from: "now-1h", to: "now" }, "the shared range is not changed by the widening");
+  x.undoWiden(); await tick(30);
+  assert.equal(x.get().widened, null); assert.deepEqual(x.get().range, { from: "now-1h", to: "now" });
+  assert.equal(x.allSeries().length, 0, "back on the short range the result is empty again, and it is not widened a second time");
 });

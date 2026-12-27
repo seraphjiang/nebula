@@ -28,7 +28,14 @@ async function boot(env) {
 }
 const open = async (browser, srv, path = "/metrics", role = "admin") => { const o = await openOn(browser, srv.url, role, "acme", path); if (path.startsWith("/metrics")) await o.page.getByTestId("metrics").waitFor(); return o; };
 const state = async (page) => (await runCommand(page, X("get-state"))).result;
-const type = async (page, id, text) => { await page.getByTestId(`query-text-${id}`).fill(text); };
+// X24.3: query A opens as the builder; typing PromQL means choosing "Edit as PromQL" first (a pasted PromQL in the builder's shape stays in the builder)
+const type = async (page, id, text) => {
+  const box = page.getByTestId(`query-text-${id}`);
+  if (id === "A" && !(await box.count())) await page.getByTestId("edit-promql").click();
+  await box.fill(text);
+};
+// Step, unit, chart type and the query type live under Options
+const options = async (page) => { if (!(await page.getByTestId("unit-select").count())) await page.getByTestId("options").click(); };
 async function drag(page, from, to) {
   const b = await page.getByTestId("plot").boundingBox();
   await page.mouse.move(b.x + b.width * from, b.y + b.height / 2);
@@ -103,6 +110,7 @@ test.describe("Metrics (fake Prometheus)", () => {
   test("instant mode shows the latest value per series with units; step and unit controls reach the query", async ({ browser }) => {
     const { page, context } = await open(browser, env.srv);
     await type(page, "A", "process_cpu_usage");
+    await options(page);
     await page.getByTestId("unit-select").selectOption("percentunit");
     await page.getByTestId("mode-instant").click();
     await page.getByTestId("run").click();
@@ -110,6 +118,7 @@ test.describe("Metrics (fake Prometheus)", () => {
     await expect(page.getByTestId("instant")).toContainText("%");
     expect(fake.requests.filter((r) => r.path === "/api/v1/query" && r.form.query === "process_cpu_usage").length).toBeGreaterThan(0);
     await page.getByTestId("mode-range").click();
+    await options(page);
     await page.getByTestId("step-select").selectOption("1m");
     await page.getByTestId("run").click();
     await expect(page.getByTestId("metrics-chart")).toBeVisible();
@@ -197,7 +206,7 @@ test.describe("Metrics (fake Prometheus)", () => {
     // the page shows what the command did and keeps it when navigating inside the app
     await runCommand(page, "nav.go", { path: "/metrics" });
     await page.getByTestId("metrics").waitFor();
-    await expect(page.getByTestId("query-text-A")).toHaveValue(SUM);
+    await expect(page.getByTestId("compiled-promql")).toHaveText(SUM); // PromQL in the builder's shape opens as the builder
     await expect(page.getByTestId("status")).toContainText("3 series");
     // zoom by command
     const t1 = Date.now() - 3 * 3600000;
@@ -214,17 +223,45 @@ test.describe("Metrics (fake Prometheus)", () => {
     await runCommand(page, X("set-query"), { text: "up" });
     expect((await runCommand(page, X("open-saved"), { id: "Req rate" })).result.queries[0].text).toBe(SUM);
     await page.goto(link); await page.getByTestId("metrics").waitFor();
-    await expect(page.getByTestId("query-text-A")).toHaveValue(SUM);
+    await expect(page.getByTestId("compiled-promql")).toHaveText(SUM);
     expect((await state(page)).step).toBe("5m");
     await page.getByRole("button", { name: "Delete Req rate" }).click();
     await expect(page.getByTestId("saved-Req_rate")).toHaveCount(0);
     await context.close();
   });
 
+  test("X24.3 the builder and the shared range through commands; the page opens on a chart; bad input is refused in plain words", async ({ browser }) => {
+    const { page, context } = await open(browser, env.srv, "/");
+    const first = (await runCommand(page, X("get-state"))).result;
+    expect(first.queryMode).toBe("builder");
+    expect(first.range).toEqual({ from: "now-1h", to: "now" });
+    expect(first.rangeLinked).toBe(true);
+    const t = await runCommand(page, X("set-builder"), { template: "request-rate" });
+    expect(t.result.queries[0].text).toBe(SUM);
+    expect((await runCommand(page, X("set-builder"), { template: "nope" })).ok).toBe(false);
+    const f = await runCommand(page, X("set-builder"), { filters: [{ label: "service", value: "checkout" }], by: [] , agg: "avg" });
+    expect(f.result.queries[0].text).toBe('avg (rate(http_requests_total{service="checkout"}[5m]))');
+    expect(f.result.builder.plain).toBe("rate of http_requests_total, averaged across all series, where service is checkout");
+    const bad = await runCommand(page, X("set-builder"), { fn: "p95" });
+    expect(bad.ok).toBe(false); expect(bad.message).toContain("histogram");
+    expect((await runCommand(page, X("set-builder"), { metric: "x{y}" })).ok).toBe(false);
+    expect((await runCommand(page, X("set-builder"), { filters: [{ label: "a b", value: "x" }] })).ok).toBe(false);
+    const r = await runCommand(page, X("run"));
+    expect(r.result.status).toBe("ok");
+    const own = await runCommand(page, X("set-range"), { from: "now-15m", to: "now", linked: false });
+    expect(own.result).toMatchObject({ rangeLinked: false, range: { from: "now-15m", to: "now" } });
+    expect((await runCommand(page, X("set-builder"), { queryMode: "promql" })).result.queryMode).toBe("promql");
+    expect((await runCommand(page, X("set-builder"), { queryMode: "builder" })).ok).toBe(true); // the PromQL still has the builder's shape
+    await runCommand(page, X("set-query"), { text: "up + 1" });
+    expect((await runCommand(page, X("get-state"))).result.queryMode).toBe("promql");
+    expect((await runCommand(page, X("set-builder"), { queryMode: "builder" })).ok).toBe(false);
+    await context.close();
+  });
+
   test("a bad share link is ignored field by field and never runs anything", async ({ browser }) => {
     const n = fake.requests.length;
     const { page, context } = await open(browser, env.srv, "/metrics?mode=sideways&from=yesterday&to=now&step=banana&unit=furlongs&kind=pie&q=up");
-    await expect(page.getByTestId("query-text-A")).toHaveValue("up");
+    await expect(page.getByTestId("compiled-promql")).toHaveText("up");
     const s = await state(page);
     expect(s).toMatchObject({ mode: "range", range: { from: "now-1h", to: "now" }, step: "auto", unit: "auto", kind: "line" });
     expect(fake.requests.slice(n).filter((r) => r.path.endsWith("/query_range"))).toEqual([]);

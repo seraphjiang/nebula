@@ -25,6 +25,8 @@ Left out on purpose: saved objects, index patterns, the Discover sidebar of "sel
 - **States**: loading skeleton, `no-results` (names the search and range, "Widen to last 24 hours", `alt-count` from one cheap count query, "Remove the last term", "Clear the search"), `error` (query refused, Try again), `error-datasource` (data source did not answer, search kept, Try again, Test connection), `empty-no-datasource` (Install sample data, Add data source).
 - **Remembered per user** (`ctx.storage`, key `explorer.prefs`): last data source, Events or Table, columns per data source, source (index or table) per data source, 20 recent searches, histogram shown, banner seen. The data pages open with the navigation as an icon rail (manifest `contributes.nav[].navMode: "rail"`, per-user override).
 
+X24.3: the scope bar pieces (`range-link` toggle, `defaults-banner`, `widened-note`, Options button, title) are now the shared components in `extensions/_shared/src/scope.tsx` with `extensions/_shared/scope.css`; Metrics and Traces use the same ones, so the range follows you across the three pages. The Explorer keeps its own range logic in `store.ts` (same rules as `_shared/src/scope-state.ts`).
+
 ## Structure
 
 - `web/src/logic.ts` pure: field stats, buckets, query rewriting, spans, share-link encoding. `tests/ext/explorer.test.mjs`.

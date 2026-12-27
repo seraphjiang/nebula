@@ -1,8 +1,9 @@
 import { FriendlyError } from "../../../_shared/src/errdetails";
 import { useEffect, useState } from "preact/hooks";
-import { Badge, Button, EmptyState, Icon, Input, PageHeader, Select, Skeleton, Tabs } from "@nebula/ui";
-import { ChartPanel, Chips, DataToolbar, ErrorState, KeyHint, RangePicker, RowMenu, ToolbarGroup, rangeLabel } from "@nebula/ui/data";
+import { Badge, Button, EmptyState, Icon, Input, Select, Skeleton, Tabs } from "@nebula/ui";
+import { ChartPanel, DataToolbar, ErrorState, KeyHint, RangePicker, RowMenu, ToolbarGroup, rangeLabel } from "@nebula/ui/data";
 import { rangeError } from "../../../_shared/src/timerange";
+import { OptionsButton, PageTitle, RangeLinkToggle, ScopeNotes, the } from "../../../_shared/src/scope";
 import { metricsLink } from "../../../_shared/src/links";
 import type { ExtensionContext } from "@nebula/sdk";
 import { fmtMs, pct, type Node, type TraceRow } from "./model";
@@ -37,12 +38,14 @@ function Pivot({ href, label, go, testId }: { href: string; label: string; go: (
 
 function Results({ x, st }: { x: TraceStore; st: State }) {
   const r = st.search;
-  if (r.phase === "idle") return (
-    <EmptyState icon="search" title="Search traces" description="Set filters and press Search, or list the latest traces in the range." actions={<><Button data-testid="search-latest" onClick={() => void x.search()}>List latest traces</Button><QuickFilters x={x} /></>} />
-  );
+  if (r.phase === "idle") return <ChartPanel title="Traces" loading skeletonHeight={200} testId="loading" />;
   if (r.phase === "error") return <FriendlyError title="The search failed" error={r.error} testId="search-error" onRetry={() => void x.search()} retrying={false} />;
   if (r.phase === "loading" && !r.rows.length) return <ChartPanel title="Traces" loading skeletonHeight={200} testId="loading" />;
-  if (!r.rows.length) return <EmptyState icon="inbox" title="No traces match" description="Widen the time range or relax a filter." actions={<Button variant="outline" size="sm" onClick={() => { x.resetForm(); x.setRange({ from: "now-24h", to: "now" }); void x.search(); }}>Clear filters, last 24 hours</Button>} />;
+  if (!r.rows.length) {
+    const any = st.form.service || st.form.operation || st.form.minMs || st.form.maxMs || st.form.tags || st.form.status !== "any";
+    return <EmptyState icon="inbox" title="No traces match" description={<>{any ? "No trace matches these filters" : "No traces arrived"} in {the(rangeLabel(st.range))}. Widen the time range{any ? " or relax a filter" : ""}.</>}
+      actions={<>{st.range.from !== "now-24h" && <Button data-testid="widen" onClick={() => x.setRange({ from: "now-24h", to: "now" })}>Widen to last 24 hours</Button>}{any && <Button variant="outline" size="sm" data-testid="clear-filters" onClick={() => { x.resetForm(); void x.search(); }}>Clear the filters</Button>}</>} />;
+  }
   const max = Math.max(...r.rows.map((t) => t.durationMs), 0.001);
   return (
     <ChartPanel title="Traces" subtitle={<span class="tr-meta-ok" data-testid="search-status"><Icon name="check" size={13} /> {r.rows.length} traces in {r.ms} ms</span>} busy={r.phase === "loading"}
@@ -73,42 +76,41 @@ function Results({ x, st }: { x: TraceStore; st: State }) {
   );
 }
 
-function QuickFilters({ x }: { x: TraceStore }) {
-  const run = (p: Partial<State["form"]>) => { x.resetForm(); x.setForm(p); void x.search(); };
-  return <Chips label="Quick filters" lead="Quick filters" testId="quick-filters" items={[
-    { label: "Errors only", onPick: () => run({ status: "error" }), testId: "quick-errors" },
-    { label: "Slower than 500 ms", onPick: () => run({ minMs: "500" }), testId: "quick-slow" },
-    { label: "Latest 100", onPick: () => run({ limit: "100" }), testId: "quick-latest" },
-  ]} />;
-}
-
 function SearchForm({ x, st }: { x: TraceStore; st: State }) {
   const f = st.form, set = (p: Partial<State["form"]>) => x.setForm(p);
+  const [opts, setOpts] = useState(false);
   const b = x.backend();
   const go = (e: Event) => { e.preventDefault(); void x.search(); };
+  // status and the typed filters apply as soon as they are chosen; the text boxes on Enter or when you leave them
+  useEffect(() => { void x.loadRed(); }, [st.dsId, st.range.from, st.range.to]);
   return (
     <form class="tr-form" onSubmit={go} aria-label="Trace search" data-testid="search-form" onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); void x.search(); } }}>
-      <DataToolbar label="Trace search options" summary={rangeLabel(st.range)} actions={<>
-        <span class="tr-run-hint"><KeyHint keys={["Mod", "Enter"]} label="Search" /></span>
-        <Button type="button" variant="ghost" size="sm" class="tr-clear" onClick={() => x.resetForm()}>Clear</Button>
+      <DataToolbar testId="scope-bar" label="Traces scope" summary={rangeLabel(st.range)} actions={<>
+        <span class="sc-run-hint"><KeyHint keys={["Mod", "Enter"]} label="Search" /></span>
         <Button type="submit" data-testid="search" loading={st.search.phase === "loading"}>Search</Button>
-      </>} secondary={<>
+      </>} secondary={opts ? <>
         <div class="tr-filters">
-          <Input label="Service" data-testid="f-service" list="tr-services" value={f.service} onInput={(e) => set({ service: (e.currentTarget as HTMLInputElement).value })} />
-          <datalist id="tr-services">{st.red.rows.map((r) => <option key={r.service} value={r.service} />)}</datalist>
           <Input label="Operation" data-testid="f-operation" value={f.operation} onInput={(e) => set({ operation: (e.currentTarget as HTMLInputElement).value })} />
-          <Select label="Status" data-testid="f-status" value={f.status} onChange={(e) => set({ status: (e.currentTarget as HTMLSelectElement).value as State["form"]["status"] })} options={[{ value: "any", label: "Any" }, { value: "error", label: "Error" }, { value: "ok", label: "Not error" }]} />
-          <Input label="Min duration (ms)" data-testid="f-min" inputMode="decimal" value={f.minMs} onInput={(e) => set({ minMs: (e.currentTarget as HTMLInputElement).value })} />
-          <Input label="Max duration (ms)" data-testid="f-max" inputMode="decimal" value={f.maxMs} onInput={(e) => set({ maxMs: (e.currentTarget as HTMLInputElement).value })} />
+          <Input label="Max duration" data-testid="f-max" inputMode="decimal" placeholder="e.g. 2s" value={f.maxMs} onInput={(e) => set({ maxMs: (e.currentTarget as HTMLInputElement).value })} />
           <Input label="Limit" data-testid="f-limit" inputMode="numeric" value={f.limit} onInput={(e) => set({ limit: (e.currentTarget as HTMLInputElement).value })} />
           <label class="nb-field tr-tags"><span class="nb-label">Tags (key=value, one per line)</span>
             <textarea class="nb-input tr-ta" rows={1} data-testid="f-tags" value={f.tags} onInput={(e) => set({ tags: (e.currentTarget as HTMLTextAreaElement).value })} /></label>
         </div>
         {b && <Sources x={x} st={st} b={b} />}
-      </>}>
+      </> : undefined}>
+        <PageTitle>Traces</PageTitle>
         <ToolbarGroup label="Data source" primary><Select aria-label="Data source" data-testid="ds-select" value={st.dsId} onChange={(e) => x.setDatasource((e.currentTarget as HTMLSelectElement).value)} options={st.datasources.map((d) => ({ value: d.id, label: `${d.name} (${d.type})` }))} /></ToolbarGroup>
-        <ToolbarGroup label="Time range"><RangePicker value={st.range} validate={rangeError} onChange={(r) => x.setRange(r)} /></ToolbarGroup>
+        <ToolbarGroup label="Time range"><RangePicker value={st.range} validate={rangeError} onChange={(r) => x.setRange(r)} />
+          <RangeLinkToggle linked={st.linked} onChange={(l) => x.setLinked(l)} /></ToolbarGroup>
+        <ToolbarGroup label="More"><OptionsButton open={opts} onToggle={() => setOpts(!opts)} /></ToolbarGroup>
       </DataToolbar>
+      <div class="tr-fbar" role="group" aria-label="Trace filters" data-testid="filter-bar">
+        <Input label="Service" data-testid="f-service" list="tr-services" placeholder="Any service" value={f.service} onInput={(e) => set({ service: (e.currentTarget as HTMLInputElement).value })} onChange={() => void x.search()} />
+        <datalist id="tr-services">{st.red.rows.map((r) => <option key={r.service} value={r.service} />)}</datalist>
+        <Select label="Status" data-testid="f-status" value={f.status} onChange={(e) => { set({ status: (e.currentTarget as HTMLSelectElement).value as State["form"]["status"] }); void x.search(); }} options={[{ value: "any", label: "Any" }, { value: "error", label: "Error" }, { value: "ok", label: "Not error" }]} />
+        <Input label="Slower than" data-testid="f-min" inputMode="decimal" placeholder="e.g. 500ms" value={f.minMs} onInput={(e) => set({ minMs: (e.currentTarget as HTMLInputElement).value })} onChange={() => void x.search()} />
+        {(f.service || f.status !== "any" || f.minMs || f.operation || f.maxMs || f.tags) && <Button type="button" variant="ghost" size="sm" data-testid="clear" onClick={() => { x.resetForm(); void x.search(); }}>Clear filters</Button>}
+      </div>
     </form>
   );
 }
@@ -181,14 +183,17 @@ function Dependencies({ x, st }: { x: TraceStore; st: State }) {
 export function SearchPage({ x }: { x: TraceStore }) {
   const st = useStore(x);
   const [tab, setTab] = useState("traces");
+  useEffect(() => { if (st.ready && st.dsId && st.search.phase === "idle") void x.openList(); }, [st.ready, st.dsId, st.search.phase]);
   if (st.loading) return <div class="tr" role="status" aria-label="Loading"><Skeleton lines={4} /></div>;
   if (st.setupError) return <div class="tr"><FriendlyError title="Traces could not start" error={st.setupError} onRetry={() => void x.init()} /></div>;
-  if (!st.datasources.length) return <div class="tr"><PageHeader title="Traces" /><EmptyState icon="inbox" title="No data source with traces" description="Traces needs an OpenSearch or ClickHouse datasource holding OpenTelemetry spans. An administrator can add one under Settings, Data sources." actions={<Button data-testid="no-datasource-link" onClick={() => x.navigate("/settings/datasources")}>Open Data sources</Button>} /></div>;
+  if (!st.datasources.length) return <div class="tr"><EmptyState icon="inbox" title="No data source with traces" description="Traces needs an OpenSearch or ClickHouse datasource holding OpenTelemetry spans. An administrator can add one under Settings, Data sources." actions={<Button data-testid="no-datasource-link" onClick={() => x.navigate("/settings/datasources")}>Open Data sources</Button>} /></div>;
   const showTraces = (service: string) => { x.setForm({ service }); setTab("traces"); void x.search(); };
   return (
     <div class="tr" data-testid="traces">
-      <PageHeader title="Traces" description="Find slow or failing requests, see where the time went, and jump to the logs and metrics around them." />
       <SearchForm x={x} st={st} />
+      <div class="sc-notes" aria-live="polite">
+        <ScopeNotes banner={st.bannerOpen ? <>Showing the latest traces from {x.ds()?.name} for {the(rangeLabel(st.range))}. Nothing to fill in; filter by service, status or duration, or change the range, any time.</> : null} widened={st.widened} range={st.range} onDismiss={() => x.dismissBanner()} onUndo={() => x.undoWiden()} />
+      </div>
       <Tabs label="Trace views" value={tab} onChange={setTab} tabs={[
         { id: "traces", label: "Traces", content: <Results x={x} st={st} /> },
         { id: "services", label: "Services", content: <Services x={x} st={st} onTraces={showTraces} /> },

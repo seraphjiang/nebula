@@ -24,7 +24,7 @@ function describeTrace(x: TraceStore) {
 
 export default defineExtension({
   activate(ctx) {
-    const x = createTrace(ctx);
+    const x = createTrace(ctx, { autoRun: true });
     let inited: Promise<void> | undefined;
     const ensure = (p?: URLSearchParams) => (inited ??= x.init(p));
     const nav = (p: string) => ctx.ui.navigate(p);
@@ -49,6 +49,7 @@ export default defineExtension({
     const byIdOrName = (v: string) => x.get().datasources.find((d) => d.id === v || d.name === v);
     const disp = [
       act<{ datasource: string }>("set-datasource", "Choose the datasource (id or name; OpenSearch or ClickHouse).", { required: ["datasource"], properties: { datasource: str(200) } }, (i) => { const d = byIdOrName(i.datasource); if (!d) throw new Error(`unknown datasource ${i.datasource}`); x.setDatasource(d.id); return x.summary(); }),
+      act<{ linked: boolean }>("set-range-link", "Follow the shared time range (true) or keep an own range (false).", { required: ["linked"], properties: { linked: { type: "boolean" } } }, (i) => { x.setLinked(i.linked); return x.summary(); }),
       act<{ from: string; to: string }>("set-range", "Set the time range, for example now-15m to now, or two RFC 3339 times.", { required: ["from", "to"], properties: { from: str(64), to: str(64) } }, (i) => { x.setRange(i); return x.summary(); }),
       act<Parameters<typeof fill>[0]>("search", "Search traces. Filters: service, operation, min/max duration in ms, status (any, error, ok), tags as key=value strings. Returns the list of traces, newest first.", { properties: filterSchema }, async (i) => { fill(i); await x.search(); return x.summary(); }),
       act<{ traceId: string; datasource?: string }>("open-trace", "Open a trace by id (navigates to /traces/<id>) and return its description: duration, error spans, critical path, slowest spans.", { required: ["traceId"], properties: { traceId: str(64), datasource: str(200) } }, async (i) => {

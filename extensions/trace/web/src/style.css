@@ -1,3 +1,4 @@
+/* @shared scope.css */
 /* Traces. Toolbar, panel, chips, tabs and error states come from the kit (@nebula/ui/data); this file holds the filter grid, the tables and the waterfall. Tokens only. */
 .tr { display: flex; flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 12px; min-width: 0; }
 .tr .nb-page-head { margin-bottom: 4px; }
@@ -5,7 +6,11 @@
 .tr-h2 { font-size: var(--nb-text-md); font-weight: 600; margin: 0 0 8px; }
 .tr-h3 { font-size: var(--nb-text-2xs); text-transform: uppercase; letter-spacing: .07em; font-weight: 600; color: var(--nb-muted-fg); margin: 14px 0 6px; }
 .tr-form { margin: 0; }
-.tr-run-hint { display: inline-flex; align-items: center; }
+.tr-form { display: flex; flex-direction: column; gap: 10px; }
+.tr-fbar { display: grid; grid-template-columns: minmax(160px, 2fr) minmax(120px, 1fr) minmax(140px, 1fr) auto; gap: 8px 12px; align-items: end; padding: 10px 12px; background: var(--nb-card); border: 1px solid var(--nb-border); border-radius: var(--nb-radius-lg); }
+.tr-fbar .nb-input, .tr-fbar .nb-select { height: var(--nb-control-h-sm); font-size: var(--nb-text-sm); }
+.tr-fbar .nb-label { font-size: var(--nb-text-xs); color: var(--nb-muted-fg); font-weight: 550; }
+@media (max-width: 640px) { .tr-fbar { grid-template-columns: 1fr 1fr; } .tr-fbar > :first-child { grid-column: 1 / -1; } }
 .tr-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px 12px; width: 100%; }
 .tr-filters .nb-input, .tr-filters .nb-select { height: var(--nb-control-h-sm); font-size: var(--nb-text-sm); }
 .tr-filters .nb-label { font-size: var(--nb-text-xs); color: var(--nb-muted-fg); font-weight: 550; }
@@ -108,7 +113,6 @@
   .tr-cards td.tr-arrow + td, .tr-cards td[data-label="Callee"] { padding-left: 0; }
   .tr-cards td.tr-act::before { display: none; }
   .tr-cards td.tr-act { justify-content: flex-end; }
-  .tr-clear { display: none; }
   .tr-pivots { white-space: normal; }
   .tr-logs .tr-table { display: block; overflow-x: auto; }
 }

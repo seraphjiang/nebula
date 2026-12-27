@@ -4,6 +4,7 @@ import { frameLength, framesToSeries, type Frame } from "@nebula/sdk";
 import { Button, EmptyState, Icon, Input, Select, Skeleton } from "@nebula/ui";
 import { ChartPanel, DataToolbar, ErrorState, KeyHint, RangePicker, SidePanel, ToolbarGroup, Workbench, rangeLabel } from "@nebula/ui/data";
 import { rangeError } from "../../../_shared/src/timerange";
+import { OptionsButton, PageTitle, RangeLinkToggle, ScopeNotes, the } from "../../../_shared/src/scope";
 import { TimeSeriesChart } from "../../../_shared/src/chart";
 import type { ExtensionContext } from "@nebula/sdk";
 import { WIDE_RANGE, fieldStats, plain, shapeOf, spanRows } from "./logic";
@@ -11,8 +12,6 @@ import { DocTable, Events, ViewToggle } from "./events";
 import { QueryBar } from "./querybar";
 import type { Explorer, State } from "./store";
 
-/** "last 15 minutes" reads as "the last 15 minutes" in a sentence. */
-const the = (l: string) => (/^last /i.test(l) ? "the " + l.toLowerCase() : l.toLowerCase());
 const tid = (s: string) => s.replace(/[^a-z0-9_-]/gi, "_");
 function useStore(x: Explorer): State {
   const [, bump] = useState(0);
@@ -214,7 +213,7 @@ export function Explorer({ ctx, x, navigate, go }: { ctx: ExtensionContext; x: E
   return (
     <div class="ex" data-testid="explorer" ref={rootRef}>
       <DataToolbar testId="scope-bar" label="Explorer scope" summary={rangeLabel(st.range)} actions={<>
-        <span class="ex-run-hint"><KeyHint keys={["Mod", "Enter"]} label="Run the search" /></span>
+        <span class="sc-run-hint"><KeyHint keys={["Mod", "Enter"]} label="Run the search" /></span>
         <Button data-testid="run" onClick={() => void x.run()} loading={st.status === "running"}>Run</Button>
       </>} secondary={opts ? (
         <>
@@ -222,24 +221,17 @@ export function Explorer({ ctx, x, navigate, go }: { ctx: ExtensionContext; x: E
           <ToolbarGroup label="Row limit" inline><Input aria-label="Row limit" type="number" min={1} max={10000} value={String(st.maxRows)} onChange={(e) => x.setMaxRows(Number((e.currentTarget as HTMLInputElement).value))} /></ToolbarGroup>
         </>
       ) : undefined}>
-        <h1 class="ex-h1">Explorer</h1>
+        <PageTitle>Explorer</PageTitle>
         <ToolbarGroup label="Data source" primary><Select aria-label="Data source" data-testid="ds-select" value={st.dsId} onChange={(e) => void x.setDatasource((e.currentTarget as HTMLSelectElement).value)} options={st.datasources.map((d) => ({ value: d.id, label: `${d.name} (${d.type})` }))} /></ToolbarGroup>
         <ToolbarGroup label="Time range"><RangePicker value={st.range} validate={rangeError} onChange={(r) => x.setRange(r)} />
-          <button type="button" class="ex-link-toggle" data-testid="range-link" aria-pressed={!st.linked} title={st.linked ? "This range is shared with other pages. Choose to keep a range of its own for this page." : "This page keeps its own range. Choose to follow the shared range again."} onClick={() => x.setLinked(!st.linked)}>{st.linked ? "Shared range" : "Own range"}</button>
+          <RangeLinkToggle linked={st.linked} onChange={(l) => x.setLinked(l)} />
         </ToolbarGroup>
-        <ToolbarGroup label="More"><button type="button" class="ex-linkbtn ex-optbtn" data-testid="options" aria-expanded={opts} onClick={() => setOpts(!opts)}>Options</button></ToolbarGroup>
+        <ToolbarGroup label="More"><OptionsButton open={opts} onToggle={() => setOpts(!opts)} /></ToolbarGroup>
       </DataToolbar>
       <QueryBar x={x} st={st} copy={() => void copy()} copied={copied} />
       <div class="ex-status" aria-live="polite">
-        {st.bannerOpen && (
-          <p class="ex-banner" data-testid="defaults-banner">Showing the latest events from {x.ds()?.name} for {the(rangeLabel(st.range))}. Nothing to fill in; change the data source or range any time.
-            <button type="button" class="ex-linkbtn" data-testid="dismiss-banner" onClick={() => x.dismissBanner()}>Got it</button></p>
-        )}
-        {st.widened && (
-          <p class="ex-banner" data-testid="widened-note">Nothing arrived in {the(rangeLabel(st.widened.from))}, so this shows {the(rangeLabel(st.range))}.
-            <button type="button" class="ex-linkbtn" data-testid="widen-undo" onClick={() => x.undoWiden()}>Back to {the(rangeLabel(st.widened.from))}</button></p>
-        )}
-        {st.status === "ok" && st.out && rows > 0 && <p class="ex-meta" data-testid="status"><Icon name="check" size={13} /> {rows} rows in {st.out.ms} ms</p>}
+        <ScopeNotes banner={st.bannerOpen ? <>Showing the latest events from {x.ds()?.name} for {the(rangeLabel(st.range))}. Nothing to fill in; change the data source or range any time.</> : null} widened={st.widened} range={st.range} onDismiss={() => x.dismissBanner()} onUndo={() => x.undoWiden()} />
+        {st.status === "ok" && st.out && rows > 0 && <p class="sc-meta" data-testid="status"><Icon name="check" size={13} /> {rows} rows in {st.out.ms} ms</p>}
         {st.notice && <p class="nb-hint" data-testid="notice">{plain(st.notice) || st.notice}</p>}
       </div>
       <Workbench id="explorer.main" sidebarLabel="fields" sidebar={<Fields x={x} st={st} frame={first && st.out && shapeOf(first) !== "trace" ? first : undefined} />}>

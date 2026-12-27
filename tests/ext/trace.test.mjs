@@ -18,6 +18,7 @@ const load = async (rel) => {
 const M = await load("extensions/trace/web/src/model.ts");
 const Q = await load("extensions/trace/web/src/queries.ts");
 const S = await load("extensions/trace/web/src/store.ts");
+const TM = await load("packages/sdk/src/time.ts");
 
 const TID = "e0e568a7bca32cbaefa36d41635570eb";
 const T0 = Date.parse("2026-12-26T10:00:00Z");
@@ -150,11 +151,12 @@ test("parseTags", () => {
 });
 
 // ---- the store ----
-function fakeCtx({ queryLog = [], fail, frames = {} } = {}) {
+function fakeCtx({ queryLog = [], fail, frames = {}, time } = {}) {
   const dsList = [{ id: "d-os", name: "Logs", type: "opensearch", default: true }, { id: "d-ch", name: "CH", type: "clickhouse" }, { id: "d-pr", name: "Prom", type: "prometheus" }];
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
   const mem = new Map();
   const ctx = {
+    ...(time ? { time } : {}),
     data: { listDatasources: async () => dsList },
     storage: { get: async (s, k) => mem.get(s + k), set: async (s, k, v) => void mem.set(s + k, v) },
     ui: { navigate: (p) => (ctx.navigated = p) },
@@ -239,4 +241,47 @@ test("store: ClickHouse uses bound params and the source settings persist, inval
   await x.setSources("opensearch", { traces: "my-traces", logs: "my-logs" });
   assert.equal(mem.get("usertrace.sources").opensearch.traces, "my-traces");
   const y = S.createTrace(fakeCtx({ frames: router }).ctx); assert.equal(y.get().sources.opensearch.traces, "otel-traces-demo");
+});
+
+// ---- X24.3: the list opens by itself, the range is the shared one, a duration filter takes units ----
+const tick = (n = 20) => new Promise((r) => setTimeout(r, n));
+test("parseDuration: plain milliseconds or ms, s, m units; anything else is none", () => {
+  assert.deepEqual(["500", "500ms", "1.5s", " 2 m ", "0"].map(S.parseDuration), [500, 500, 1500, 120000, 0]);
+  assert.deepEqual(["", "abc", "-5", "5h", "1..5s"].map(S.parseDuration), [null, null, null, null, null]);
+});
+test("store (X24.3): the Traces page opens on the latest traces (shared range, banner once), a duration with units reaches the query", async () => {
+  const time = TM.newTimeService().handle().api, queryLog = [];
+  const f = fakeCtx({ frames: router, time, queryLog }); const x = S.createTrace(f.ctx, { autoRun: true, prefsDelayMs: 0 }); await x.init();
+  await x.openList();
+  assert.equal(x.get().search.phase, "ok"); assert.equal(x.get().search.rows.length, 2);
+  assert.deepEqual(x.get().range, { from: "now-1h", to: "now" }); assert.equal(x.get().bannerOpen, true);
+  assert.deepEqual(queryLog.find((l) => /by trace_id/.test(l.body.text)).body.timeRange, { from: "now-1h", to: "now" });
+  x.setForm({ minMs: "1.5s", status: "error" }); await x.search();
+  assert.match(queryLog.filter((l) => /by trace_id/.test(l.body.text)).pop().body.text, /where duration_ms >= 1500 and status_code = 'ERROR'/);
+  x.setForm({ minMs: "fast" }); await x.search();
+  assert.match(x.get().search.error, /Min duration must be a duration such as 500, 500ms or 1.5s/);
+  await tick(); const y = S.createTrace(f.ctx, { autoRun: true, prefsDelayMs: 0 }); await y.init(); await y.openList();
+  assert.equal(y.get().bannerOpen, false, "seen once, remembered");
+});
+test("store (X24.3): another page choosing a range changes this list; unlinked keeps its own; a link's range is this page's own", async () => {
+  const svc = TM.newTimeService(), other = svc.handle().api, queryLog = [];
+  const x = S.createTrace(fakeCtx({ frames: router, time: svc.handle().api, queryLog }).ctx, { autoRun: true }); await x.init(); await x.openList();
+  other.set({ from: "now-6h", to: "now" }); await tick();
+  assert.deepEqual(x.get().range, { from: "now-6h", to: "now" });
+  assert.deepEqual(queryLog.filter((l) => /by trace_id/.test(l.body.text)).pop().body.timeRange, { from: "now-6h", to: "now" }, "searched again");
+  x.setLinked(false); x.setRange({ from: "now-15m", to: "now" }); other.set({ from: "now-7d", to: "now" }); await tick();
+  assert.deepEqual(x.get().range, { from: "now-15m", to: "now" });
+  x.setLinked(true);
+  const y = S.createTrace(fakeCtx({ frames: router, time: svc.handle().api }).ctx); await y.init();
+  await y.applyLink(new URLSearchParams("service=payment&from=now-2h&to=now"));
+  assert.deepEqual(y.get().override, { from: "now-2h", to: "now" }); assert.equal(y.get().form.service, "payment"); assert.equal(y.get().search.phase, "idle", "a pasted link only fills the filters");
+});
+test("store (X24.3): an empty first list widens once to 24 hours with the way back", async () => {
+  const time = TM.newTimeService().handle().api;
+  const frames = (b) => (b.timeRange?.from === "now-24h" || !/by trace_id/.test(b.text) ? router(b) : table(["traceId", "startTime", "durationMs", "spans", "errors"], [[], [], [], [], []]));
+  const x = S.createTrace(fakeCtx({ frames, time }).ctx, { autoRun: true }); await x.init(); await x.openList(); await tick(40);
+  assert.deepEqual(x.get().range, { from: "now-24h", to: "now" }); assert.deepEqual(x.get().widened.from, { from: "now-1h", to: "now" });
+  assert.equal(x.get().search.rows.length, 2); assert.deepEqual(time.range, { from: "now-1h", to: "now" });
+  x.undoWiden(); await tick(40);
+  assert.equal(x.get().widened, null); assert.equal(x.get().search.rows.length, 0, "short range again, not widened twice");
 });
