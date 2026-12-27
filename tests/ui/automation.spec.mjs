@@ -231,7 +231,7 @@ test.describe("a scripted model completes tasks through commands only", () => {
     const out = await runAgent(page, (ctx, m) => {
       if (ctx.route.path === "/admin/extensions") return { done: true, answer: { headings: ctx.visible.headings, tree: m.tree } };
       // the link and its target are read from the accessibility tree, the way an MCP browser tool reports them
-      const mt = /link "Admin: Extensions"'?:\s*\n\s*- \/url: (\/\S*)/.exec(m.tree);
+      const mt = /link "Extensions"'?:\s*\n\s*- \/url: (\/\S*)/.exec(m.tree);
       return mt ? { command: "nav.go", input: { path: mt[1] } } : { done: true, answer: "link not found in the tree" };
     }, { tree: true });
     expect(out.answer.headings).toContain("Extensions");
