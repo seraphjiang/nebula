@@ -1,7 +1,7 @@
 // Home: a working surface, not a menu. Greeting, quick actions, a getting-started checklist while the workspace is new, recent pages,
 // the health of data sources and extensions, and the apps. All data comes from calls the user is allowed to make; every failure degrades to a quiet line.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Badge, Button, EmptyState, Icon, Kbd, Skeleton } from "@nebula/ui";
+import { Button, EmptyState, Icon, Kbd, Skeleton } from "@nebula/ui";
 import type { Api } from "./api";
 import { getCommands } from "../automation/instance";
 import { readRecents } from "../recent";
@@ -21,7 +21,8 @@ export const toHealth = (it: HealthItem): Health => {
 const SHELL_PREFIXES = ["/admin", "/me", "/settings"];
 export const isAppRoute = (r: string) => !SHELL_PREFIXES.some((c) => r === c || r.startsWith(c + "/"));
 const mac = () => /Mac|iPhone|iPad/.test(navigator.platform || "");
-export const greeting = (d = new Date()) => { const h = d.getHours(); return h < 5 ? "Working late" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening"; };
+/** "Welcome back, Una": a plain greeting (the time of day is wrong half the time for a team across time zones), first name or the part of an address before the @. */
+export const greeting = (name: string) => `Welcome back, ${name.trim().split(/[\s@]/)[0] || name}`;
 export function ago(ms: number, now = Date.now()): string {
   const s = Math.max(0, Math.round((now - ms) / 1000));
   return s < 45 ? "just now" : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} d ago`;
@@ -38,6 +39,8 @@ export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navi
   const [health, setHealth] = useState<Record<string, Health>>({});
   const [refreshing, setRefreshing] = useState(false); // an admin's explicit refresh (POST /v1/datasources/health/refresh), itself rate limited by the server
   const [refreshNote, setRefreshNote] = useState("");
+  const [healthLoaded, setHealthLoaded] = useState(false);
+  const [showSteps, setShowSteps] = useState(false);
   const [dismissed, setDismissed] = useState(() => { try { return localStorage.getItem("nebula.onboarding.done") === "1"; } catch { return false; } });
 
   useEffect(() => {
@@ -53,13 +56,14 @@ export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navi
   const readHealth = async (signal?: AbortSignal) => {
     const r = await p.api!.get<{ items: HealthItem[] }>("/v1/datasources/health", {}, signal);
     setHealth(Object.fromEntries((r.items ?? []).map((it) => [it.id, toHealth(it)])));
+    setHealthLoaded(true);
     return r.items ?? [];
   };
   // Reading the stored record makes no backend call, so every user who may query reads it on load.
   useEffect(() => {
     if (!p.api || !p.hasQuery) return;
     const ac = new AbortController();
-    readHealth(ac.signal).catch(() => undefined);
+    readHealth(ac.signal).catch(() => setHealthLoaded(true));
     return () => ac.abort();
   }, []);
   const alive = useRef(true);
@@ -90,6 +94,16 @@ export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navi
   ].filter((s) => p.isAdmin || !s.admin);
   const doneN = steps.filter((s) => s.done).length;
   const showChecklist = !dismissed && doneN < steps.length;
+  // More than half done: the checklist shrinks to one progress row (steps on request); the next step stays one click away.
+  const compact = doneN * 2 > steps.length && !showSteps;
+  const next = steps.find((x) => !x.done);
+  const dismiss = () => { setDismissed(true); try { localStorage.setItem("nebula.onboarding.done", "1"); } catch { /* storage blocked */ } };
+  const stepAction = (s: (typeof steps)[number], primary: boolean) => s.cta ? (s.to
+    ? <Button size="sm" variant={primary ? "primary" : "outline"} onClick={() => p.navigate(s.to)}>{s.cta}</Button>
+    : <Button size="sm" variant="outline" onClick={() => void run("palette.open")}>{s.cta}</Button>) : null;
+  // "Jump back in" is never a blank gap: with no history it offers the apps as a starting point.
+  const suggested = visits.length === 0 ? apps.slice(0, 3) : [];
+  const defaultSeen = new Set<string>();
   const attention = (exts ?? []).filter((e) => e.state === "revoked" || e.policy === "blocked" || (e.pendingPermissions?.length ?? 0) > 0);
   const fresh = ds !== null && ds.length === 0;
 
@@ -97,7 +111,7 @@ export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navi
     <div class="nbv nbh" data-view="home">
       <div class="nbh-head">
         <div>
-          <h1 class="nb-page-title">{greeting()}, {p.name}</h1>
+          <h1 class="nb-page-title">{greeting(p.name)}</h1>
           <p class="nb-page-desc">{p.tenant ? <>Workspace <strong>{p.tenant}</strong>. </> : null}{fresh ? "Nothing is connected yet. Start with a data source." : "Here is where things stand."}</p>
         </div>
         <div class="nbh-actions">
@@ -107,24 +121,27 @@ export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navi
       </div>
 
       {showChecklist && (
-        <section class="nbh-start nb-section" aria-labelledby="nbh-start" data-testid="getting-started">
+        <section class="nbh-start nb-section" aria-labelledby="nbh-start" data-testid="getting-started" data-compact={compact ? "true" : undefined}>
           <div class="nb-section-head">
             <h2 class="nb-section-title" id="nbh-start">Getting started</h2>
-            <span class="nb-section-sub">{doneN} of {steps.length} done</span>
-            <button type="button" class="nb-link nbh-dismiss" onClick={() => { setDismissed(true); try { localStorage.setItem("nebula.onboarding.done", "1"); } catch { /* storage blocked */ } }}>Dismiss</button>
+            <span class="nb-section-sub nbh-start-count">{doneN} of {steps.length} done</span>
+            {compact && <div class="nbh-progress nbh-progress-inline" role="progressbar" aria-label="Setup progress" aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={doneN}><span style={`width:${(doneN / steps.length) * 100}%`} /></div>}
+            <span class="nbh-start-actions">
+              {compact && next && stepAction(next, true)}
+              <Button size="sm" variant="ghost" aria-expanded={!compact} data-testid="steps-toggle" onClick={() => setShowSteps(compact)}>{compact ? "Show steps" : "Hide steps"}</Button>
+              <Button size="sm" variant="ghost" onClick={dismiss}>Dismiss</Button>
+            </span>
           </div>
-          <div class="nbh-progress" role="progressbar" aria-label="Setup progress" aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={doneN}><span style={`width:${(doneN / steps.length) * 100}%`} /></div>
-          <ol class="nbh-steps">
+          {!compact && <div class="nbh-progress" role="progressbar" aria-label="Setup progress" aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={doneN}><span style={`width:${(doneN / steps.length) * 100}%`} /></div>}
+          {!compact && <ol class="nbh-steps">
             {steps.map((s, i) => (
               <li key={s.id} data-done={s.done} data-testid={`step-${s.id}`}>
                 <span class="nbh-check" aria-hidden="true">{s.done ? <Icon name="check" size={13} /> : i + 1}</span>
                 <span class="nbh-step-body"><span class="nbh-step-title">{s.title}{s.done && <span class="nb-sr"> (done)</span>}</span><span class="nbh-step-text">{s.text}</span></span>
-                {!s.done && s.cta && (s.to
-                  ? <Button size="sm" variant={i === steps.findIndex((x) => !x.done) ? "primary" : "outline"} onClick={() => p.navigate(s.to)}>{s.cta}</Button>
-                  : <Button size="sm" variant="outline" onClick={() => void run("palette.open")}>{s.cta}</Button>)}
+                {!s.done && stepAction(s, s === next)}
               </li>
             ))}
-          </ol>
+          </ol>}
         </section>
       )}
 
@@ -132,35 +149,41 @@ export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navi
         <section class="nb-section" aria-labelledby="nbh-recent">
           <div class="nb-section-head"><h2 class="nb-section-title" id="nbh-recent">Jump back in</h2></div>
           {visits.length === 0
-            ? <p class="nbh-quiet">Pages you open show up here.</p>
+            ? (suggested.length > 0
+              ? <><ul class="nbh-list nb-stagger" aria-label="Suggested pages">{suggested.map((a) => (
+                  <li key={a.route}><a class="nbh-link" href={a.route} onClick={go(a.route)}><span class="nbh-ico"><Icon name={a.icon ?? "layers"} size={16} /></span><span class="nbh-main"><span class="nbh-title">{a.title}</span><span class="nbh-sub">Not opened yet</span></span><span class="nbh-meta">Open</span></a></li>
+                ))}</ul><p class="nbh-quiet">Pages you open will show up here.</p></>
+              : <div class="nbh-empty" data-testid="recent-empty"><Icon name="clock" size={18} /><div><strong>Nothing opened yet</strong><span>Pages you open will show up here.</span></div></div>)
             : <ul class="nbh-list nb-stagger" aria-label="Recent pages">{visits.slice(0, 5).map((v) => (
-              <li key={v.route}><a href={v.route} onClick={go(v.route)}><span class="nbh-ico"><Icon name={p.items.find((i) => i.route === v.route)?.icon ?? "layers"} size={16} /></span><span class="nbh-main"><span class="nbh-title">{v.title}</span><span class="nbh-sub">{v.route}</span></span><span class="nbh-meta">{ago(v.at)}</span></a></li>
+              <li key={v.route}><a class="nbh-link" href={v.route} onClick={go(v.route)}><span class="nbh-ico"><Icon name={p.items.find((i) => i.route === v.route)?.icon ?? "layers"} size={16} /></span><span class="nbh-main"><span class="nbh-title">{v.title}</span><span class="nbh-sub">{v.route}</span></span><span class="nbh-meta">{ago(v.at)}</span></a></li>
             ))}</ul>}
         </section>
 
         <section class="nb-section" aria-labelledby="nbh-ds">
-          <div class="nb-section-head"><h2 class="nb-section-title" id="nbh-ds">Data sources</h2>{p.isAdmin && <span class="nb-section-sub">{ds && ds.length > 0 && p.hasQuery && <button type="button" class="nb-link" data-testid="home-check-connections" disabled={refreshing} onClick={() => void refresh()}>{refreshing ? "Checking…" : "Check connections"}</button>} <a class="nb-link" href="/admin/datasources" onClick={go("/admin/datasources")}>Manage</a></span>}</div>
+          <div class="nb-section-head"><h2 class="nb-section-title" id="nbh-ds">Data sources</h2>{p.isAdmin && <span class="nb-section-sub nbh-head-actions">{ds && ds.length > 0 && p.hasQuery && <Button size="sm" variant="ghost" data-testid="home-check-connections" loading={refreshing} onClick={() => void refresh()}>{refreshing ? "Checking…" : "Check connections"}</Button>}<a class="nb-link-quiet" href="/admin/datasources" onClick={go("/admin/datasources")}>Manage</a></span>}</div>
           {refreshNote && <p class="nb-hint" role="status" data-testid="home-refresh-note">{refreshNote}</p>}
           {ds === null ? <Skeleton lines={3} /> : ds.length === 0
             ? <div class="nbh-empty"><Icon name="layers" size={18} /><div><strong>No data sources yet</strong><span>{p.isAdmin ? "Connect one to start exploring logs, metrics and traces." : "Ask an administrator to connect one."}</span></div>{p.isAdmin && <Button size="sm" onClick={() => p.navigate("/admin/datasources")}>Connect</Button>}</div>
             : <ul class="nbh-list nb-stagger" aria-label="Data sources">{ds.map((d) => {
-              const h = health[d.id] ?? ({ state: "unknown" } as Health);
+              const h = health[d.id] ?? ({ state: healthLoaded || !p.hasQuery ? "unknown" : "checking" } as Health);
               const tone = h.state === "ok" ? "success" : h.state === "fail" ? "danger" : "neutral";
-              return (<li key={d.id} data-testid={`ds-${d.name}`}><span class="nbh-row"><span class="nb-dot" data-tone={tone} aria-hidden="true" /><span class="nbh-main"><span class="nbh-title">{d.name}{d.default && <Badge>default</Badge>}</span><span class="nbh-sub">{d.type}</span></span>
-                <span class="nbh-meta" data-state={h.state} role="status">{h.state === "ok" ? `Connected${h.at ? " · checked " + ago(h.at) : ""}` : h.state === "fail" ? h.message : h.state === "checking" ? "Checking…" : h.state === "skipped" ? (h.reason === "metered" ? "Not checked automatically (billed per call)" : "No connection test") : ""}</span></span></li>);
+              const isDefault = !!d.default && !defaultSeen.has(d.type) && !!defaultSeen.add(d.type); // one "default" label per type
+              const text = h.state === "ok" ? `Healthy${h.at ? " · " + ago(h.at) : ""}` : h.state === "fail" ? h.message : h.state === "checking" ? "Checking…" : h.state === "skipped" ? (h.reason === "metered" ? "Not checked automatically (billed per call)" : "No connection test") : p.hasQuery ? "Not checked yet" : "";
+              return (<li key={d.id} data-testid={`ds-${d.name}`}><span class="nbh-row"><span class="nb-dot" data-tone={tone} data-state={h.state} aria-hidden="true" /><span class="nbh-main"><span class="nbh-title"><span class="nbh-name">{d.name}</span></span><span class="nbh-sub">{d.type}{isDefault && " · default"}</span></span>
+                <span class="nbh-meta" data-state={h.state} role="status">{text}</span></span></li>);
             })}</ul>}
         </section>
 
         {p.isAdmin && (
           <section class="nb-section" aria-labelledby="nbh-ext">
-            <div class="nb-section-head"><h2 class="nb-section-title" id="nbh-ext">Extensions</h2><a class="nb-section-sub nb-link" href="/admin/extensions" onClick={go("/admin/extensions")}>Manage</a></div>
+            <div class="nb-section-head"><h2 class="nb-section-title" id="nbh-ext">Extensions</h2><a class="nb-section-sub nb-link-quiet" href="/admin/extensions" onClick={go("/admin/extensions")}>Manage</a></div>
             {exts === null ? <Skeleton lines={2} /> : (
               <div class="nbh-stats">
                 <div class="nbh-stat"><span class="nbh-stat-n">{exts.length}</span><span class="nbh-stat-l">installed</span></div>
                 <div class="nbh-stat" data-tone={attention.length ? "warning" : "success"}><span class="nbh-stat-n">{attention.length}</span><span class="nbh-stat-l">{attention.length === 1 ? "needs attention" : "need attention"}</span></div>
               </div>
             )}
-            {attention.length > 0 && <ul class="nbh-list" aria-label="Needs attention">{attention.slice(0, 3).map((e) => <li key={e.id}><a href="/admin/extensions" onClick={go("/admin/extensions")}><span class="nb-dot" data-tone="warning" aria-hidden="true" /><span class="nbh-main"><span class="nbh-title">{e.name ?? e.id}</span><span class="nbh-sub">{e.state === "revoked" ? "Revoked" : "Awaiting approval"}</span></span></a></li>)}</ul>}
+            {attention.length > 0 && <ul class="nbh-list" aria-label="Needs attention">{attention.slice(0, 3).map((e) => <li key={e.id}><a class="nbh-link" href="/admin/extensions" onClick={go("/admin/extensions")}><span class="nb-dot" data-tone="warning" aria-hidden="true" /><span class="nbh-main"><span class="nbh-title">{e.name ?? e.id}</span><span class="nbh-sub">{e.state === "revoked" ? "Revoked" : "Awaiting approval"}</span></span></a></li>)}</ul>}
           </section>
         )}
 
@@ -168,7 +191,7 @@ export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navi
           <div class="nb-section-head"><h2 class="nb-section-title" id="nbh-apps">Apps</h2></div>
           {apps.length === 0
             ? <EmptyState icon="puzzle" title="No extension pages yet" description="Nothing is installed that adds pages. An administrator can install and approve extensions under Admin, Extensions." />
-            : <ul class="nbh-apps nb-stagger" aria-label="Apps">{apps.map((i) => <li key={i.route}><a href={i.route} onClick={go(i.route)}><span class="nbh-ico"><Icon name={i.icon ?? "layers"} size={16} /></span><span class="nbh-title">{i.title}</span></a></li>)}</ul>}
+            : <ul class="nbh-apps nb-stagger" aria-label="Apps">{apps.map((i) => <li key={i.route}><a class="nbh-app" href={i.route} onClick={go(i.route)}><span class="nbh-ico"><Icon name={i.icon ?? "layers"} size={16} /></span><span class="nbh-title">{i.title}</span></a></li>)}</ul>}
         </section>
       </div>
     </div>

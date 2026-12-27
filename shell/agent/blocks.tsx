@@ -46,7 +46,7 @@ export const catalog: Record<string, CatalogEntry> = {
     schema: { type: "object", required: ["links"], properties: { links: { type: "array", maxItems: 50, items: { type: "object", required: ["title", "url"] } } } },
     render: (p) => <ul style="margin:0;padding-left:18px">{p.links.map((l: { title: unknown; url: unknown }, i: number) => {
       const u = safeUrl(l.url);
-      return <li key={i}>{u ? <a href={u} target="_blank" rel="noopener noreferrer">{text(l.title)}</a> : <span>{text(l.title)} <span class="nb-hint">(link blocked)</span></span>}</li>;
+      return <li key={i}>{u ? <a class="nb-link" href={u} target="_blank" rel="noopener noreferrer">{text(l.title)}</a> : <span>{text(l.title)} <span class="nb-hint">(link blocked)</span></span>}</li>;
     })}</ul>,
   },
   json: { schema: {}, render: (p) => <pre style="margin:0;white-space:pre-wrap;overflow:auto;font-family:var(--nb-mono);font-size:12px">{JSON.stringify(p?.value ?? p, null, 2)}</pre> },

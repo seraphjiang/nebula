@@ -47,7 +47,7 @@ test.describe("command palette", () => {
     await expect(trigger).toBeFocused();
     await page.keyboard.press("Control+k");
     await expect(input).toBeFocused();
-    await page.keyboard.type("adm ext");
+    await page.keyboard.type("ext");
     const first = page.getByTestId("palette-item").first();
     await expect(first).toContainText("Extensions");
     await expect(input).toHaveAttribute("aria-activedescendant", (await first.getAttribute("id")) ?? "");
@@ -144,7 +144,7 @@ test.describe("Home", () => {
     const page = await asRole("admin");
     await page.goto("/"); await ready(page);
     const home = page.locator('[data-view="home"]');
-    await expect(home.getByRole("heading", { level: 1 })).toContainText(/Good (morning|afternoon|evening)|Working late/);
+    await expect(home.getByRole("heading", { level: 1 })).toContainText(/^Welcome back, \S+$/);
     await expect(home.getByTestId("getting-started")).toBeVisible();
     await expect(home.getByRole("progressbar")).toHaveAttribute("aria-valuemax", /\d/);
     await expect(home.getByRole("heading", { name: "Data sources" })).toBeVisible();

@@ -117,7 +117,7 @@ for (const basePath of ["", "/nebula-test"]) {
       assert.equal(await admin.locator(".nb-user-name").textContent(), "root-admin");
 
       // 2. Admin > Extensions: store browse, install flow with permission review and unsigned badge
-      await admin.locator("nav a", { hasText: "Admin: Extensions" }).click();
+      await admin.locator("nav a", { hasText: /^Extensions$/ }).click();
       const view = admin.locator('[data-extension="nebula.shell"]');
       await view.getByRole("tab", { name: "Store" }).click();
       const row = view.locator('[data-store="nebula.hello"]');

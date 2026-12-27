@@ -21,11 +21,12 @@ const api = (page, method, path, body) => page.evaluate(async ([m, p, b]) => {
 // `core: true` also installs the required core extensions (the Data sources page); the other specs here are about one extension and want a clean list
 const withServer = async (fn, { core = false } = {}) => { const srv = await startServer({ extensions: ["hello-ext"] }); try { if (core) await installCoreExtensions(srv.url, (await httpLogin(srv.url, "admin", "acme")).token); await fn(srv); } finally { await srv.stop(); } };
 
-test("admin installs, approves, filters, changes policy and uninstalls from /settings", async ({ browser }) => {
+test("admin installs, approves, filters, changes policy and uninstalls from /admin/extensions (the one Extensions destination)", async ({ browser }) => {
   await withServer(async (srv) => {
-    const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/settings");
-    await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
+    const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/admin/extensions");
+    await expect(page.getByRole("heading", { name: "Extensions", level: 1 })).toBeVisible();
     await expect(page.getByTestId("nav-settings")).toBeVisible();
+    await expect(page.getByTestId("nav-admin-extensions")).toHaveAttribute("aria-current", "page");
     // install from the store tab: it starts blocked
     await page.getByRole("tab", { name: "Store" }).click();
     await page.getByTestId("install-nebula.hello").click();
@@ -52,7 +53,10 @@ test("admin installs, approves, filters, changes policy and uninstalls from /set
     await page.getByTestId("policy-nebula.hello").selectOption("required");
     await expect.poll(async () => (await api(page, "GET", "/v1/extensions/nebula.hello")).body?.policy).toBe("required");
     await a11yCheck(page);
-    // other tabs
+    // settings: workspace tabs only (extensions are not repeated there)
+    await page.getByTestId("nav-settings").click();
+    await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Extensions", exact: true })).toHaveCount(0);
     await page.getByRole("tab", { name: "Data sources" }).click();
     await expect(page.getByTestId("settings-datasources-missing")).toContainText("Install the Datasources extension"); // not installed on this server
     await page.getByRole("tab", { name: "Workspace" }).click();
@@ -61,7 +65,7 @@ test("admin installs, approves, filters, changes policy and uninstalls from /set
     await expect(page.getByText("No extension settings pages")).toBeVisible();
     await a11yCheck(page);
     // uninstall asks first
-    await page.getByRole("tab", { name: "Extensions", exact: true }).click();
+    await page.getByTestId("nav-admin-extensions").click();
     await page.getByTestId("uninstall-nebula.hello").click();
     await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
     await expect(row).toBeVisible();

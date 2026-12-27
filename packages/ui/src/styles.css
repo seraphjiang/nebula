@@ -98,6 +98,12 @@
 .nb-h2 { font-size: var(--nb-text-xl); line-height: var(--nb-leading-tight); font-weight: 650; letter-spacing: -.015em; margin: 0; }
 .nb-h3 { font-size: var(--nb-text-lg); line-height: var(--nb-leading-tight); font-weight: 600; margin: 0; }
 .nb-muted { color: var(--nb-muted-fg); }
+.nb-link { color: var(--nb-link); text-underline-offset: 2px; } /* in-prose link; the class keeps it off the browser default */
+/* The one quiet inline link/button: muted until hovered, never the browser default blue or purple. Use on <a> and <button> in prose and section heads. */
+.nb-link-quiet { display: inline; background: none; border: 0; padding: 2px 4px; margin: 0; border-radius: var(--nb-radius-sm); font: inherit; font-size: var(--nb-text-xs); color: var(--nb-muted-fg); cursor: pointer; text-decoration: none; transition: color var(--nb-dur-1) var(--nb-ease), background var(--nb-dur-1) var(--nb-ease); }
+.nb-link-quiet:hover { color: var(--nb-fg); background: var(--nb-hover); }
+.nb-link-quiet:focus-visible { outline: 2px solid var(--nb-ring); outline-offset: 1px; }
+.nb-link-quiet:disabled { opacity: .5; cursor: default; }
 
 /* focus: one ring everywhere, keyboard only */
 .nb-btn:focus-visible, .nb-input:focus-visible, .nb-select:focus-visible, .nb-tab:focus-visible, .nb-switch:focus-visible,

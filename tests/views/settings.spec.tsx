@@ -30,7 +30,7 @@ test("installed tab highlights pending permissions, filters by text and status c
 test("settings: tabs, read-only workspace info and the extension slot", async () => {
   const api = fakeApi(routes([ext("a.alpha")]));
   const m = await mountShadow(<Settings api={api} tenant="acme" user={{ id: "u1", roles: ["admin"], scopes: ["admin"] }} navigate={() => {}} entries={[{ title: "Alerts settings", route: "/alerts/settings", ext: "x.alerts" }]} />);
-  assert.deepEqual(m.qa('[role="tab"]').map((t) => t.textContent).slice(0, 4), ["Extensions", "Data sources", "Workspace", "From extensions"]);
+  assert.deepEqual(m.qa('[role="tab"]').map((t) => t.textContent).slice(0, 3), ["Data sources", "Workspace", "From extensions"]);
   await click(byText(m, '[role="tab"]', "Data sources")!);
   assert.match(m.q('[data-testid="settings-datasources-missing"]').textContent!, /Install the Datasources extension/, "no extension page: say what to install");
   m.unmount();

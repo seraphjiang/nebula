@@ -71,7 +71,7 @@ export async function installViews(d: ViewDeps): Promise<InstalledViews> {
     const [{ mountView }, { MyExtensions }, { h }] = await Promise.all([import("./mountview"), import("./mine"), import("preact")]);
     return (root) => mountView(root, h(MyExtensions, { api: a, isAdmin: admin, reload: () => location.reload() }));
   }));
-  nav("shell.my-extensions", "My extensions", "/me/extensions", 900);
+  nav("shell.my-extensions", "My extensions", "/me/extensions", 900, { icon: "user", section: "Account" });
 
   // Settings (lazy chunk, own file): /settings is admin only, /settings/me is the same "my extensions" screen every user has.
   route("/settings/me", view(async (a) => {
@@ -92,14 +92,14 @@ export async function installViews(d: ViewDeps): Promise<InstalledViews> {
       const [{ mountView }, { Settings }, { h }] = await Promise.all([import("./mountview"), import("./settings"), import("preact")]);
       return (root) => mountView(root, h(Settings, { api: a, tenant: d.tenant, user: d.user, navigate: go, entries: d.settingsEntries?.() ?? [] }));
     }));
-    nav("shell.settings", "Settings", "/settings", 895, { icon: "settings", section: "Administration" });
+    nav("shell.settings", "Settings", "/settings", 920, { icon: "settings", section: "Workspace" });
   } else route("/settings", notAdmin);
   if (admin) {
     route("/admin/extensions", view(async (a) => {
       const [{ mountView }, { AdminExtensions }, { h }] = await Promise.all([import("./mountview"), import("./admin"), import("preact")]);
       return (root) => mountView(root, h(AdminExtensions, { api: a }));
     }));
-    nav("shell.admin-extensions", "Admin: Extensions", "/admin/extensions", 910);
+    nav("shell.admin-extensions", "Extensions", "/admin/extensions", 910, { icon: "puzzle", section: "Workspace" });
   } else {
     // Deep links to admin pages get a plain notice, never admin UI or data.
     route("/admin/extensions", async (p) => {
@@ -112,7 +112,7 @@ export async function installViews(d: ViewDeps): Promise<InstalledViews> {
     });
   }
 
-  userMenu(d, api, hasSession);
+  userMenu(d, api, hasSession, go);
   if (hasSession()) {
     // A tab left open past the session lifetime finds out when it becomes visible again.
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && hasSession()) api.get("/v1/auth/me").catch(() => {}); });
@@ -120,7 +120,7 @@ export async function installViews(d: ViewDeps): Promise<InstalledViews> {
   return { notFound: pages(({ h, P }, p) => h(P.NotFound, { path: p.route.path, navigate: go })) };
 }
 
-function userMenu(d: ViewDeps, api: Api, hasSession: () => boolean) {
+function userMenu(d: ViewDeps, api: Api, hasSession: () => boolean, go: (to: string) => void) {
   const foot = document.createElement("div");
   foot.className = "nb-sidebar-foot";
   const box = document.createElement("div");
@@ -159,6 +159,15 @@ function userMenu(d: ViewDeps, api: Api, hasSession: () => boolean) {
     });
     box.append(b);
   }
-  foot.append(box);
+  // Account: the per-user page lives here, not among the workspace destinations (the shell keeps aria-current in sync, see renderNav).
+  const mine = document.createElement("a");
+  mine.className = "nb-nav-item";
+  mine.href = d.base + "/me/extensions";
+  mine.title = "My extensions"; mine.setAttribute("aria-label", "My extensions");
+  mine.dataset.testid = "nav-me-extensions"; mine.dataset.nebulaCommand = "nav.go"; mine.dataset.account = "/me/extensions";
+  const ml = document.createElement("span"); ml.textContent = "My extensions";
+  mine.append(iconEl("user", 17), ml);
+  mine.addEventListener("click", (ev) => { if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.button !== 0) return; ev.preventDefault(); getCommands().ui("nav.go", { path: "/me/extensions" }).catch(() => go("/me/extensions")); });
+  foot.append(mine, box);
   d.nav.append(foot);
 }
