@@ -2,12 +2,14 @@ package extstore
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"nebula.dev/nebula/core/server/audit"
 	"nebula.dev/nebula/core/server/extsrc"
 	"nebula.dev/nebula/core/server/registry"
 	"nebula.dev/nebula/core/server/sign"
+	"nebula.dev/nebula/core/server/store"
 )
 
 // scoped is a source with an operator grant and nothing else; authorizeRevocation only asks it for its namespaces.
@@ -129,4 +131,19 @@ func TestRevocationsAreStickyAndSurviveReinstallAndRestart(t *testing.T) {
 	if rv, _ := h.svc.isRevoked(ext, "1.0.0"); rv {
 		t.Fatal("an authorized withdrawal must lift the revocation")
 	}
+}
+
+// S-019: the dev default for tenants is refused outside --dev, with an error that says how to proceed.
+func TestProductionRefusesDevDefaults(t *testing.T) {
+	cfg := Config{DBDir: t.TempDir(), Dir: t.TempDir(), DefaultAllowUnsigned: true}
+	if _, err := OpenWithState(cfg, nil, nil, func(registry.State) ([]*registry.Client, error) { return nil, nil }); err == nil ||
+		!strings.Contains(err.Error(), "--dev") || !strings.Contains(err.Error(), "extensions.allow_unsigned") {
+		t.Fatalf("a production start with the dev default must be refused with guidance: %v", err)
+	}
+	cfg.Dev = true
+	svc, err := OpenWithState(cfg, store.NewMemory(), nil, func(registry.State) ([]*registry.Client, error) { return nil, nil })
+	if err != nil {
+		t.Fatalf("a dev start must work: %v", err)
+	}
+	svc.Close()
 }

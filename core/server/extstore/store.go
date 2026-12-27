@@ -57,8 +57,11 @@ CREATE TABLE revoked_digests (
 type Config struct {
 	DBDir string // directory for the module SQLite files; empty means in-memory
 	Dir   string // where verified packages are extracted (shared, content addressed). Required.
-	// DefaultAllowUnsigned is the tenant policy before an admin sets one (dev mode only).
+	// DefaultAllowUnsigned is the tenant policy before an admin sets one (dev mode only). It needs Dev: a production start with
+	// it set is refused (S-019), so a development configuration cannot reach a production binary by accident.
 	DefaultAllowUnsigned bool
+	// Dev says the server runs with --dev (loopback, well-known tokens).
+	Dev bool
 	Registries           []*registry.Client // wrapped as platform sources; the first one is the default
 	Limits               pkg.Limits
 	// PlatformSources are operator configured extension sources (config key extensions.sources), built through the
@@ -173,6 +176,11 @@ func (d DBState) Record(ctx context.Context, r string, serial int64, digest stri
 func OpenWithState(cfg Config, st store.Store, al *audit.Log, build func(registry.State) ([]*registry.Client, error)) (*Service, error) {
 	if cfg.Dir == "" {
 		return nil, errors.New("extstore: package directory is required")
+	}
+	if cfg.DefaultAllowUnsigned && !cfg.Dev {
+		return nil, errors.New("extstore: the tenant default allow_unsigned=true is a development default and this server was not started with --dev; refusing to start. " +
+			"Run with --dev on loopback for development, or leave unsigned extensions off (tenants then need signed packages). " +
+			"To allow unsigned extensions deliberately, set extensions.allow_unsigned=true in the configuration file: that is the operator ceiling, and tenant admins still opt in per tenant")
 	}
 	db, err := store.OpenModuleDB(cfg.DBDir, "extstore", migrations)
 	if err != nil {

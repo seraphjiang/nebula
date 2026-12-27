@@ -149,7 +149,7 @@ func init() {
 				al.Close()
 				return httpapi.Module{}, nil, err
 			}
-			ecfg := extstore.Config{DBDir: env.DBDir, Dir: filepath.Join(env.Home, "store"), DefaultAllowUnsigned: env.Dev, Catalog: env.Cat, Deps: env.Deps,
+			ecfg := extstore.Config{DBDir: env.DBDir, Dir: filepath.Join(env.Home, "store"), DefaultAllowUnsigned: env.Dev, Dev: env.Dev, Catalog: env.Cat, Deps: env.Deps,
 				AdvisoryKeys: advisory, RegistryRevokeNamespaces: env.Config.List("registry.revoke_namespaces"),
 				PlatformSources: platform, SourceEnv: senv, Packages: pkgs, Secrets: vaultSecrets,
 				MaxUploadBytes: env.Config.Int("extensions.upload.max_bytes"),
