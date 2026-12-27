@@ -41,6 +41,9 @@ export async function bootEnv({ exts = OPTIONAL.filter((e) => e !== "devtools" &
   await A("POST", "/v1/datasources", { name: "otel-logs", type: "opensearch", config: { baseUrl: fakeT.url } }).catch((x) => console.error(String(x).slice(0, 200)));
   await A("POST", "/v1/datasources", { name: "prometheus", type: "prometheus", config: { baseUrl: fakeP.url } }).catch((x) => console.error(String(x).slice(0, 200)));
   await installCoreExtensions(full.url, tokenFull).catch((x) => console.error("core", String(x).slice(0, 160)));
+  // a realistic inbox: five items sent through the API (X25.19 measures the inbox with rows, not with one)
+  for (const [category, text, route] of [["bug", "The Home page shows an empty health list", "/"], ["idea", "Let me pin a time range to a dashboard", "/dashboards"], ["question", "Where do I add a Grafana dashboard?", "/migrate"], ["bug", "Trace waterfall labels are cut off on a phone", "/traces"], ["idea", "A theme switch in the top bar", "/"]])
+    await A("POST", "/v1/feedback", { category, text, route }).catch((x) => console.error("seed feedback", String(x).slice(0, 160)));
   const board = (id, name, panels) => ({ id, name, timeRange: { from: "now-1h", to: "now" }, updatedAt: new Date(Date.now() - 3600e3).toISOString(), panels: panels.map(([x, y, w, h], i) => ({ id: "p" + i, title: "Panel " + (i + 1), datasourceId: "x", query: {}, viz: "timeseries", x, y, w, h })) });
   for (const b of [board("checkout-health", "Checkout health", [[0, 0, 6, 4], [6, 0, 6, 4], [0, 4, 12, 3]]), board("payments", "Payments latency", [[0, 0, 12, 4]])])
     await A("PUT", "/v1/ext-storage/nebula.dashboards/user/dashboards:" + b.id, { value: b }).catch((x) => console.error("seed", String(x).slice(0, 160)));

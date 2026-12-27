@@ -17,7 +17,7 @@ import type { Disposable, ExtensionModule, MountProps, ThemeApi } from "@nebula/
 
 interface BootExt {
   id: string; version: string; name?: string; grantedPermissions: string[];
-  manifest?: { engines?: { ui?: string }; provides?: { points?: { id: string }[] }; web?: { styles?: string[]; entry?: string; bundledEntry?: string }; contributes?: { points?: Record<string, unknown[]>; nav?: { id: string; title: string; route: string; order?: number; navMode?: "rail" }[]; agent?: import("../packages/sdk/src/host").AgentContributes } };
+  manifest?: { engines?: { ui?: string }; provides?: { points?: { id: string }[] }; web?: { styles?: string[]; entry?: string; bundledEntry?: string }; contributes?: { points?: Record<string, unknown[]>; nav?: { id: string; title: string; route: string; order?: number; navMode?: "rail" }[]; topbar?: { id: string; title: string; command: string; icon?: string; shortcut?: string; order?: number }[]; agent?: import("../packages/sdk/src/host").AgentContributes } };
 }
 interface Boot {
   user: { id: string; roles: string[]; scopes?: string[] }; tenant: { id: string };
@@ -166,7 +166,11 @@ const navCollapse = iconButton("panel-left", "Collapse navigation", "nb-iconbtn 
 navCollapse.dataset.nebulaCommand = "layout.nav.toggle";
 navCollapse.setAttribute("aria-controls", "nb-nav");
 navCollapse.setAttribute("aria-expanded", "true");
-topbar.append(navToggle, navCollapse, crumbs, grow, automationBadge, palette, agentBtn, themeWrap);
+// Extension buttons (manifest contributes.topbar): the shell reads data and never names an extension. A button exists only while its
+// extension is active and has registered the command; the click runs the command itself, so it counts as the user gesture.
+const topbarSlot = el("div", "nb-topbar-ext");
+topbarSlot.style.display = "contents";
+topbar.append(navToggle, navCollapse, crumbs, grow, automationBadge, palette, topbarSlot, agentBtn, themeWrap);
 
 const appMain = el("div", "nb-app-main");
 appMain.append(topbar, main);
@@ -274,7 +278,7 @@ const notify = (m: { level: string; title: string; body?: string }) => {
 const SHELL_EXT = "nebula.shell";
 const bus = newBus();
 let extCommandsReady = false; // the ext.* commands are synced once the registry of commands exists (below)
-const registry = newRegistry(() => { renderNav(); route(); if (extCommandsReady) syncExtCommands(); });
+const registry = newRegistry(() => { renderNav(); renderTopbarExt(); route(); if (extCommandsReady) syncExtCommands(); });
 // ctx.time: the shared range (X24.0), remembered per tenant and user. There is no shell control for it; pages that have a time range use it.
 const timeKey = () => "nebula.time:" + (document.documentElement.dataset.nebulaScope || "anon");
 registry.time = newTimeService({
@@ -297,6 +301,21 @@ interface NavEntry { id: string; title: string; route: string; order?: number; n
 const manifestNav: NavEntry[] = [];
 const samples = new Set(boot.extensions.filter((e) => (e.manifest as { categories?: string[] } | undefined)?.categories?.includes("sample")).map((e) => e.id));
 for (const e of boot.extensions) for (const n of e.manifest?.contributes?.nav ?? []) manifestNav.push({ ...n, ext: e.id });
+
+const manifestTopbar = boot.extensions.flatMap((e) => (e.manifest?.contributes?.topbar ?? []).map((t) => ({ ...t, ext: e.id })));
+function renderTopbarExt() {
+  const items = manifestTopbar.filter((t) => { const c = registry.commands.get(t.command); return c && c.extensionId === t.ext; })
+    .sort((a, b) => (a.order ?? 100) - (b.order ?? 100));
+  const key = items.map((t) => t.ext + ":" + t.id).join("|");
+  if (topbarSlot.dataset.key === key) return;
+  topbarSlot.dataset.key = key;
+  topbarSlot.replaceChildren(...items.map((t) => {
+    const b = iconButton(t.icon ?? "message", t.shortcut ? `${t.title} (${t.shortcut})` : t.title, "nb-iconbtn", "topbar-" + t.id);
+    b.setAttribute("aria-label", t.title); b.title = t.shortcut ? `${t.title} (${t.shortcut})` : t.title;
+    b.addEventListener("click", () => { const c = registry.commands.get(t.command); if (c) Promise.resolve(c.run()).catch((e) => notify({ level: "error", title: "Could not do that", body: String(e?.message ?? e) })); });
+    return b;
+  }));
+}
 
 const allNav = (): NavEntry[] => {
   const seen = new Set<string>();

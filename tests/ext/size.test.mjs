@@ -32,8 +32,8 @@ const BUDGET = {
   "extensions/sample-data": { js: 8700, css: 2600 },
   // M9.6 Migration (nebula.migrate): list, five step wizard, query and dashboard tools, thirteen commands; kit shared via import map.
   "extensions/migrate": { js: 13_000, css: 3_000 },
-  // X26.1 Feedback (nebula.feedback): compose dialog with preview and blur boxes, page details list, admin inbox with detail, 20 commands, two agent tools. Measured 13.2 KB JS / 2.8 KB CSS gzip; budget about 3% above.
-  "extensions/feedback": { js: 13_600, css: 2_900 },
+  // X26.1 Feedback (nebula.feedback): compose dialog with preview and blur boxes, page details list, admin inbox with detail, 20 commands, two agent tools. Measured 13.2 KB JS / 2.8 KB CSS gzip; X25.19 (chips, inbox preview, collapsed page details) raised it to 13.7 KB JS / 3.2 KB CSS, budget about 3% above.
+  "extensions/feedback": { js: 14_100, css: 3_300 },
 };
 for (const [dir, b] of Object.entries(BUDGET)) {
   test(`${dir} stays within its bundle budget`, async () => {

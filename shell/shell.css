@@ -31,3 +31,5 @@ body { transition: padding-right var(--nb-dur-2) var(--nb-ease); }
 [data-group="samples"] .nb-nav-item { font-weight: 450; }
 /* the top bar shows the page name alone */
 .nb-crumbs li:only-child > span { font-weight: 600; }
+/* X25.18: buttons an extension adds to the top bar (manifest contributes.topbar) get a 40 px target on phones */
+@media (max-width: 640px) { .nb-topbar-ext .nb-iconbtn { width: 40px; height: 40px; } }

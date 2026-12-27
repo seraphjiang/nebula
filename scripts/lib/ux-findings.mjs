@@ -26,5 +26,7 @@ export const SHOTS = {
   "P2-05-traces-first-open-chrome": { path: "/traces", width: 1440, wait: "[data-testid=trace-results]" },
   "P2-06-mobile-feedback-picture": { path: "/", width: 390, act: async (p) => { await p.keyboard.press("Alt+Shift+F"); await p.getByTestId("feedback-form").waitFor(); await p.getByTestId("feedback-text").fill("The Home page shows an empty health list"); await p.getByTestId("capture").click(); await p.getByTestId("shot-preview").waitFor({ timeout: 25000 }); await p.waitForTimeout(500); } },
   "P2-07-mobile-extensions-tabs-targets": { path: "/admin/extensions", width: 390, wait: "button[aria-label^='Actions for']" },
+  "P2-02-topbar-feedback-390": { path: "/", width: 390, wait: "[data-testid=topbar-feedback]" },
+  "P2-02-topbar-feedback-1440": { path: "/", width: 1440, wait: "[data-testid=topbar-feedback]" },
   "U10-mobile-datasource-form": { path: "/settings/datasources", width: 390, act: click("[data-testid=ds-add]") },
 };

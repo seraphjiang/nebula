@@ -109,7 +109,7 @@ for (const scheme of ["light", "dark"]) {
     await page.waitForSelector("html[data-ready]");
     await page.getByRole("button", { name: "Open agent panel" }).click();
     await page.getByLabel("Message").fill("go");
-    await page.getByRole("button", { name: "Send" }).click();
+    await page.getByRole("button", { name: "Send", exact: true }).click();
     await page.locator("[data-approval]").waitFor();
     await a11y(page);
     await page.keyboard.press("Control+k");
