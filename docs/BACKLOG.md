@@ -288,3 +288,9 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 - [ ] R31-01 (major, X23) shared Preact: freeze preact.options and shared kit exports after shell init, keep sensitive shell views on a private Preact copy, negative tests (must land with X23)
 - [ ] R31-02 (nit, X23) see feedback/20261227-pass31.md
 - [ ] R31-03 (nit) sign-in dummyHash must use the same hash parameters as real (possibly upgraded) hashes so unknown-user timing stays equal
+
+## X24 UX flow and information design (user request 2026-12-27)
+- [ ] X24.1 Flow and IA design (no product code): for Explorer, Metrics, Traces and the cross-signal journey write docs/UX-FLOWS.md: user goals and jobs, the main sections and their order, what is shown first, how data is presented (table vs events vs histogram, field summaries, density, time handling), the minimum input to get a first result (defaults for datasource, time range, query, fields), progressive disclosure of advanced options, keyboard flow, empty and error flows; clickable HTML prototypes under docs/ux/proto/ with screenshots; review by the coordinator and the user before implementation
+- [ ] X24.2 Implement the Explorer redesign from X24.1 (one primary action, smart defaults, remembered choices, query assist, results first)
+- [ ] X24.3 Implement Metrics and Traces flows from X24.1
+- [ ] X24.4 Cross-signal journey (logs to metrics to traces and back) and Home entry points from X24.1
