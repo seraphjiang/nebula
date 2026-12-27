@@ -376,3 +376,12 @@ Pass 2 headline: step bars all met (add data source 4, install 5, correlate 4, f
 ### Review pass 39
 - [ ] R39-01 (minor) gesture gate still reads patchable live APIs: use `native.now()`, capture the `userActivation` getter and `querySelectorAll` in `shell/native.ts`, add to the `boot.js` lock list, extend the e2e to patch them (app.ts, openDialog, pageguard.ts, overlayAbove).
 - [ ] R39-02 (nit) `shell/capture.ts` font inlining: fetch only URLs under `/_shell/` or `/ext/`, XML-escape the font-family values pasted into the SVG style.
+
+### X25 pass 3 (UX-REVIEW-3.md section 12; evidence in docs/ux/review3/shots/P3-* and video-p3/)
+- [ ] X25.27 (major) phone touch targets 40 px in the correlation path: Explorer row Trace/Metrics links, Related chips, Run, top-bar buttons, data source select not cut (P3-01)
+- [ ] X25.28 (major) Traces at 390: no stray row menu at the left edge, compact trace rows instead of 190 px cards (P3-02)
+- [ ] X25.29 (major) Trace detail waterfall at 390: fit the panel, scroll cue, readable span names, "1 error" plural (P3-03)
+- [ ] X25.30 (minor) runner diagnostics for the intermittent correlate:metrics-to-traces timeout (P3-04, R5)
+- [ ] X25.31 (minor) content share on Data sources, Extensions admin, Migration wizard step 1, Feedback inbox (all under 18% at 1440)
+- [ ] X25.32 (minor) step budgets: add data source, install and enable, send feedback via nav, extension policy at 390
+- [ ] X25.33 (minor) Home: drop the Apps row duplicating the sidebar, fix "0 need attention" vs unsigned extensions; Developer tools repeated "unsigned" badge
