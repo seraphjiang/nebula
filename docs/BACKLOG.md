@@ -307,10 +307,10 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 - [x] X24.5 Metrics and Traces adopt ctx.time (X24.3 prerequisite for range following across pages)
 
 ## X25 Standing UX design review (user request 2026-12-27)
-- [ ] X25.1 Independent UX review pass 1: walk every feature in a browser (light, dark, 390px), score static UX, measure information density (content vs chrome area, text per screen, controls per screen) and navigation effort (clicks and steps from Home to each feature and to each core task: find, configure, add data, switch to a correlated signal), publish docs/UX-REVIEW-3.md with a scorecard and ranked fix list, screenshots under docs/ux/review3/
+- [x] X25.1 Independent UX review pass 1: walk every feature in a browser (light, dark, 390px), score static UX, measure information density (content vs chrome area, text per screen, controls per screen) and navigation effort (clicks and steps from Home to each feature and to each core task: find, configure, add data, switch to a correlated signal), publish docs/UX-REVIEW-3.md with a scorecard and ranked fix list, screenshots under docs/ux/review3/
 - [ ] X25.2 Fix lanes from the pass 1 ranked list (each lane merges behind green tests; re-measure the same metrics after)
 - [ ] X25.4 Evidence rule: every UI bug has a screenshot and every UX flow issue a short video clip (docs/ux/review3/shots, docs/ux/review3/video), linked from the report and the backlog entry. Run the UX review every 4 hours (cron, session-only): each pass appends a dated section to docs/UX-REVIEW-3.md and adds accepted findings to the backlog
-- [ ] X25.3 Make the review recurring: scripts/ux-metrics.mjs computes the density and effort numbers so every pass is comparable; a regression budget in tests; the bar is raised every pass
+- [x] X25.3 Make the review recurring: scripts/ux-metrics.mjs computes the density and effort numbers so every pass is comparable; a regression budget in tests; the bar is raised every pass
 
 ## X26 Feedback extension (user request 2026-12-27)
 - [ ] X26.1 nebula.feedback extension: one-click screen capture, attach page context (preview, redaction, opt-in), paste an image from the clipboard, free text and category, submit to admins; admin inbox (list, filter, status, comment, export), per-tenant storage with size caps, rate limit and audit, public API in the spec, automatable commands, agent tool to read the inbox for admins
@@ -321,3 +321,16 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 - [ ] R34-03 tokenize gives no hint for unbalanced quote or paren (nit)
 - [ ] R34-04 multi-value SQL != excludes NULL rows (nit)
 - [ ] X24.3b Metrics and Traces remaining from UX-FLOWS (S7-S9): legend table with isolate, anomaly band, RED tiles and scatter; trace detail insight strip and span drawer; back-stack and context chip across signals; dev-stack suites (NEBULA_DEVDATA=1) need updating for edit-promql/options steps and the new Traces filter ids; nav rail collapsed by default on Metrics and Traces
+
+## X25 pass 1 ranked fixes (docs/UX-REVIEW-3.md; evidence in docs/ux/review3/)
+- [ ] X25.5 Modals at viewport level: scrim over the whole window, max-height with internal scroll, sticky footer; dialogs from extension pages are centred on the extension box and clipped (Add data source starts 186px above the top, Add button cut off, also at 390px) [lane A]
+- [ ] X25.6 Toasts must not cover row actions: after Install, Review and approve is unclickable about 5 s; Test after adding a data source waits the same [lane A]
+- [ ] X25.7 Add a data source in about 4 steps (type tiles, only required fields: Prometheus form shows 17 for 2 required, Save and test in one action); today 7 steps (Grafana 5) [lane B]
+- [ ] X25.8 Install and enable an extension in 5 steps (today 10, 7 s waiting on a toast): inline unsigned acknowledgement and policy, no Reload now [lane B]
+- [ ] X25.9 Remove duplicated entry points: Home lists the same destinations three times, dashboards has four importer buttons, Migration has two New migration buttons [lane B]
+- [ ] X25.10 Settings useful or honest: read-only table repeating the Data sources tab, API tokens tab errors with not implemented in the harness build [lane C]
+- [ ] X25.11 Use the empty space on sparse pages (Data sources, Migration, Settings, Search, Store at 7-10% content; target at least 15%, median 26%); compact My extensions (2.3 screens for 10 extensions) and Developer tools [lane C]
+- [ ] X25.12 One-click correlation: Related strip (Logs / Trace / Metrics) and a Back to logs chip instead of browser Back; log-trace-metrics-log is 6 steps today; Traces first result in 1 step with filters collapsed [lane D]
+- [ ] X25.13 Dashboards: real query field for panels instead of raw JSON; 12px minimum font; mobile tab bar
+- [ ] X25.14 Unmeasured in pass 1: real latency, API token creation on the live site, extension policy and install at 390px (row menu did not open in 3 automated attempts), keyboard-only effort, screen reader, zoom, dark mode scoring
+- [ ] X25.15 Ratchet: docs/ux/review3/budget-ratchet.json must pass; budget-target.json fails today by design; tighten each pass
