@@ -9,12 +9,12 @@ import { useDataStyles } from "./styles.js";
  * never mid-group. With `summary`, narrow screens (under 640 px) keep one row (the group marked `primary`, a Filters button that shows the summary, and
  * the actions) and fold every other group and the second row into a panel that the Filters button opens.
  */
-export function DataToolbar(p: { label?: string; children?: ComponentChildren; actions?: ComponentChildren; /** a quieter second row (display options such as step, unit, chart type) */ secondary?: ComponentChildren; /** short text for the Filters button on narrow screens, such as the time range */ summary?: string; class?: string }) {
+export function DataToolbar(p: { label?: string; children?: ComponentChildren; actions?: ComponentChildren; /** a quieter second row (display options such as step, unit, chart type) */ secondary?: ComponentChildren; /** short text for the Filters button on narrow screens, such as the time range */ summary?: string; class?: string; testId?: string }) {
   const ref = useDataStyles<HTMLDivElement>();
   const [open, setOpen] = useState(false);
   const id = useId();
   return (
-    <div ref={ref} class={cx("nbd-toolbar", p.class)} role="toolbar" aria-label={p.label ?? "Data options"} data-collapsible={p.summary !== undefined ? "true" : undefined} data-open={open ? "true" : undefined}>
+    <div ref={ref} class={cx("nbd-toolbar", p.class)} role="toolbar" aria-label={p.label ?? "Data options"} data-testid={p.testId} data-collapsible={p.summary !== undefined ? "true" : undefined} data-open={open ? "true" : undefined}>
       <div class="nbd-toolbar-main" id={id}>{p.children}</div>
       {p.summary !== undefined && (
         <button type="button" class="nbd-filters-btn" aria-expanded={open} aria-controls={id} data-testid="toolbar-filters" onClick={() => setOpen((v) => !v)}>

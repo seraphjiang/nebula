@@ -1,14 +1,16 @@
 // Pure logic of the Explorer: field statistics, histogram buckets, query rewriting, share links, saved query model.
 // No DOM and no network, so everything here is unit tested (tests/ext/explorer.test.mjs).
 export { splitPipes } from "../../../_shared/src/ppl";
-import { histogram as pplHistogram, filter as pplFilter } from "../../../_shared/src/ppl";
+import { histogram as pplHistogram, filter as pplFilter, fieldRef, stringLiteral } from "../../../_shared/src/ppl";
 import { cellText, frameLength, type Frame } from "@nebula/sdk";
 
 export const LANGS = ["ppl", "sql"] as const;
 export type Lang = (typeof LANGS)[number];
 export const LANG_LABEL: Record<string, string> = { ppl: "PPL", sql: "SQL", promql: "PromQL" };
 export interface Range { from: string; to: string }
-export const DEFAULT_RANGE: Range = { from: "now-1h", to: "now" };
+/** Logs open on the last 15 minutes: fast and fresh (X24.0). Metrics and Traces want an hour. */
+export const DEFAULT_RANGE: Range = { from: "now-15m", to: "now" };
+export const WIDE_RANGE: Range = { from: "now-24h", to: "now" };
 export const DEFAULT_TIME_FIELD = "@timestamp";
 
 // ---------- frames ----------
@@ -207,3 +209,161 @@ export function fromParams(p: URLSearchParams): Partial<Shareable> {
 export const errMessage = (e: unknown): string => (e instanceof Error ? e.message + ((e as { hint?: string }).hint ? " " + (e as { hint?: string }).hint : "") : String(e));
 
 export { plain } from "../../../_shared/src/plain";
+
+// ---------- plain search (X24.2, S4) ----------
+// The search bar takes plain words and field:value terms. They compile to PPL here (client side, with the quoting helpers of ppl.ts), so there is
+// one backend. A text that starts with `source=` or `|` is PPL, one that starts with SELECT is SQL; the person never has to pick.
+
+export type Mode = "search" | "ppl" | "sql";
+export const MODE_LABEL: Record<Mode, string> = { search: "Search", ppl: "PPL", sql: "SQL" };
+export function modeOf(text: string): Mode {
+  const t = text.trimStart();
+  if (/^source\s*=/i.test(t) || t.startsWith("|")) return "ppl";
+  if (/^(select|with)\s/i.test(t)) return "sql";
+  return "search";
+}
+
+export type Cmp = "=" | "!=" | ">" | ">=" | "<" | "<=";
+export type Term =
+  | { kind: "field"; raw: string; field: string; op: Cmp; values: string[] } // several values: field = a or field = b
+  | { kind: "text"; raw: string; value: string };
+
+/** Split on spaces, keeping "quoted phrases" and (parenthesised groups) in one piece. */
+export function tokenize(text: string): string[] {
+  const out: string[] = [];
+  let cur = "", q = false, depth = 0;
+  for (const ch of text) {
+    if (ch === '"') q = !q;
+    else if (!q && ch === "(") depth++;
+    else if (!q && ch === ")" && depth > 0) depth--;
+    if (/\s/.test(ch) && !q && depth === 0) { if (cur) out.push(cur); cur = ""; } else cur += ch;
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+const unq = (v: string) => (v.length >= 2 && v.startsWith('"') && v.endsWith('"') ? v.slice(1, -1) : v);
+/** Parse a search into terms. `-field:value` excludes, `field:>500` compares, `field:(a OR b)` is any of, other words are free text. */
+export function parseSearch(text: string): Term[] {
+  const out: Term[] = [];
+  for (const tok of tokenize(text)) {
+    if (/^(and)$/i.test(tok)) continue;
+    const m = /^(-?)([A-Za-z_@][\w.@-]*):(.+)$/.exec(tok);
+    if (!m) { if (!/^or$/i.test(tok)) out.push({ kind: "text", raw: tok, value: unq(tok) }); continue; }
+    const neg = m[1] === "-", field = m[2]!;
+    let v = m[3]!;
+    const cmp = /^(>=|<=|>|<)(.+)$/.exec(v);
+    if (cmp) { out.push({ kind: "field", raw: tok, field, op: cmp[1] as Cmp, values: [unq(cmp[2]!)] }); continue; }
+    if (v.startsWith("(") && v.endsWith(")")) {
+      const vals = tokenize(v.slice(1, -1)).filter((x) => !/^or$/i.test(x)).map(unq);
+      if (vals.length) { out.push({ kind: "field", raw: tok, field, op: neg ? "!=" : "=", values: vals }); continue; }
+    }
+    v = unq(v);
+    out.push({ kind: "field", raw: tok, field, op: neg ? "!=" : "=", values: [v] });
+  }
+  return out;
+}
+/** Quote a value for a search when it has spaces or special characters. */
+export const searchValue = (v: string) => (/^[\w.@:/+-]+$/.test(v) && !/^[<>]/.test(v) ? v : '"' + v.replace(/"/g, "'") + '"');
+/** The term text `field:value` (or `-field:value`) as the sidebar adds it. */
+export const termText = (field: string, value: string, negate = false) => `${negate ? "-" : ""}${field}:${searchValue(value)}`;
+/** Remove one raw term from a search text, keeping the rest. */
+export const removeTerm = (text: string, raw: string): string => tokenize(text).filter((t) => t !== raw).join(" ");
+
+export interface Compiled { text: string; lang: "ppl" | "sql"; notes: string[] }
+const isNum = (v: string) => /^-?\d+(\.\d+)?$/.test(v);
+/**
+ * Compile a plain search. `source` is the index or table, `lang` what the datasource speaks. PPL: one `where` per term (free text matches the
+ * message field with like). SQL: field terms only (free text needs PPL, which is said in `notes`). Never a head: the row cap is the request's maxRows,
+ * so the histogram keeps working (it needs a plain search).
+ */
+export function compileSearch(terms: Term[], source: string, lang: "ppl" | "sql", messageField = "body"): Compiled {
+  const notes: string[] = [];
+  if (lang === "sql") {
+    const where: string[] = [];
+    for (const t of terms) {
+      if (t.kind === "text") { notes.push(`"${t.value}" is free text; this data source takes field:value terms only.`); continue; }
+      const f = /^[A-Za-z_][\w.]*$/.test(t.field) ? t.field : null;
+      if (!f) { notes.push(`${t.field} cannot be used as a column name.`); continue; }
+      const lit = (v: string) => (isNum(v) ? v : "'" + v.replace(/'/g, "''") + "'");
+      const one = (v: string) => `${f} ${t.op} ${lit(v)}`;
+      where.push(t.values.length === 1 ? one(t.values[0]!) : t.op === "!=" ? `NOT (${t.values.map((v) => `${f} = ${lit(v)}`).join(" OR ")})` : `(${t.values.map(one).join(" OR ")})`);
+    }
+    return { lang, notes, text: `SELECT * FROM ${source}${where.length ? " WHERE " + where.join(" AND ") : ""} LIMIT 100` };
+  }
+  const segs = [`source=${source}`];
+  for (const t of terms) {
+    if (t.kind === "text") {
+      const lit = stringLiteral("%" + t.value.replace(/[%_]/g, "\\$&") + "%"), f = fieldRef(messageField);
+      if (lit === null || !f) { notes.push(`"${t.value}" cannot be searched.`); continue; }
+      segs.push(`where like(${f}, ${lit})`); continue;
+    }
+    const f = fieldRef(t.field);
+    if (!f) { notes.push(`${t.field} is not a usable field name.`); continue; }
+    const lits = t.values.map((v) => (t.op === "=" || t.op === "!=" ? stringLiteral(v) : isNum(v) ? v : stringLiteral(v)));
+    if (lits.some((l) => l === null)) { notes.push(`The value of ${t.field} has characters that cannot be quoted.`); continue; }
+    const cmp = (l: string | null) => `${f} ${t.op} ${l}`;
+    segs.push("where " + (lits.length === 1 ? cmp(lits[0]!) : t.op === "!=" ? lits.map((l) => `${f} != ${l}`).join(" and ") : "(" + lits.map((l) => `${f} = ${l}`).join(" or ") + ")"));
+  }
+  return { lang, notes, text: segs.join(" | ") };
+}
+
+/** The remembered or default source of a datasource: the name after `source=` in PPL or `FROM` in SQL. */
+export const sourceOfText = (text: string): string | undefined => /^\s*source\s*=\s*([\w.*\-]+)/i.exec(text)?.[1] ?? /\bFROM\s+([\w.\-]+)/i.exec(text)?.[1];
+
+/** Edit distance, for "Did you mean": names are short. */
+export function distance(a: string, b: string): number {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)] as number[]);
+  for (let j = 1; j <= b.length; j++) d[0]![j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) d[i]![j] = Math.min(d[i - 1]![j]! + 1, d[i]![j - 1]! + 1, d[i - 1]![j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[a.length]![b.length]!;
+}
+/** The known field a typo most likely meant, or undefined (needs a close match, so a new field is not "corrected"). */
+export function suggestField(name: string, known: string[]): string | undefined {
+  if (!name || known.includes(name)) return undefined;
+  let best: string | undefined, bd = 99;
+  for (const k of known) { const x = distance(name.toLowerCase(), k.toLowerCase()); if (x < bd) { bd = x; best = k; } }
+  return best !== undefined && bd <= Math.max(1, Math.floor(name.length / 3)) ? best : undefined;
+}
+/** Fields in search terms that no result has (and a close known one exists), with the suggestion. */
+export function fieldTypos(terms: Term[], known: string[]): { field: string; suggestion: string }[] {
+  if (!known.length) return [];
+  const out: { field: string; suggestion: string }[] = [];
+  for (const t of terms) if (t.kind === "field") { const s = suggestField(t.field, known); if (s && !out.some((o) => o.field === t.field)) out.push({ field: t.field, suggestion: s }); }
+  return out;
+}
+export const replaceField = (text: string, from: string, to: string): string => tokenize(text).map((t) => t.replace(new RegExp("^(-?)" + from.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ":"), `$1${to}:`)).join(" ");
+
+// ---------- default columns and event rows (S3) ----------
+const SEV = ["severity_text", "severity", "level", "log.level", "loglevel", "SeverityText"];
+const SVC = ["service", "service.name", "service_name", "serviceName", "ServiceName", "app", "host"];
+const MSG = ["body", "message", "msg", "log", "Body"];
+export interface EventCols { time?: string; severity?: string; service?: string; message?: string }
+/** Pick the columns an events list shows: OTel conventions first; for an unknown schema the first time field, a low-cardinality string, the longest string. */
+export function autoColumns(f: Frame | undefined, preferredTime = DEFAULT_TIME_FIELD): EventCols {
+  if (!f) return {};
+  const names = f.fields.map((x) => x.name);
+  const has = (list: string[]) => list.find((n) => names.includes(n));
+  const time = timeFieldOf(f, preferredTime);
+  let severity = has(SEV), service = has(SVC), message = has(MSG);
+  const n = frameLength(f);
+  if (!severity || !service || !message) {
+    const strs = f.fields.map((x, i) => ({ name: x.name, type: x.type, i })).filter((x) => x.type === "string" && x.name !== time);
+    const stat = strs.map((x) => { const col = f.values[x.i] ?? []; const vals = col.filter((v) => typeof v === "string" && v) as string[]; return { name: x.name, distinct: new Set(vals).size, avg: vals.length ? vals.reduce((a, v) => a + v.length, 0) / vals.length : 0 }; });
+    const used = new Set([severity, service, message].filter(Boolean));
+    if (!message) message = stat.filter((s) => !used.has(s.name)).sort((a, b) => b.avg - a.avg)[0]?.name;
+    used.add(message);
+    if (!service) service = stat.filter((s) => !used.has(s.name) && s.distinct > 0 && s.distinct <= Math.max(3, n / 2) && s.avg < 40).sort((a, b) => a.distinct - b.distinct)[0]?.name;
+  }
+  return { time, severity, service, message };
+}
+/** Columns for the Table view: the automatic ones, in reading order. */
+export const tableColumns = (c: EventCols): string[] => [c.time, c.severity, c.service, c.message].filter((x): x is string => !!x);
+/** Severity as a short class: error, warn or other (for the gutter). */
+export const sevClass = (v: unknown): "error" | "warn" | "other" => { const s = String(v ?? "").toLowerCase(); return /^(err|error|fatal|crit|critical|severe|emerg|alert)/.test(s) ? "error" : /^warn/.test(s) ? "warn" : "other"; };
+/** HH:mm:ss.SSS in the browser's zone; the full date goes in the tooltip. */
+export function clock(v: unknown): string {
+  const t = typeof v === "number" ? v : Date.parse(String(v).includes("T") ? String(v) : String(v).replace(" ", "T") + "Z");
+  if (!Number.isFinite(t)) return String(v ?? "");
+  const d = new Date(t), p = (n: number, w = 2) => String(n).padStart(w, "0");
+  return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.${p(d.getMilliseconds(), 3)}`;
+}

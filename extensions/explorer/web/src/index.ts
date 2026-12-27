@@ -35,7 +35,11 @@ export default defineExtension({
           if (i.language) x.setLanguage(i.language);
           x.setText(i.text); return x.summary();
         }),
-      act<{ from: string; to: string }>("set-range", "Set the time range, for example now-15m to now, or two RFC 3339 times.", { required: ["from", "to"], properties: { from: str(64), to: str(64) } }, (i) => { x.setRange(i); return x.summary(); }),
+      act<{ mode: string }>("set-mode", "Choose how the text is read: search (plain field:value), ppl, sql, or auto to detect it from the text.", { required: ["mode"], properties: { mode: { type: "string", enum: ["auto", "search", "ppl", "sql"] } } }, (i) => { x.setMode(i.mode === "auto" ? null : (i.mode as "search" | "ppl" | "sql")); return x.summary(); }),
+      act<{ view: string }>("set-view", "Show results as an events list or a table.", { required: ["view"], properties: { view: { type: "string", enum: ["events", "table"] } } }, (i) => { x.setView(i.view as "events" | "table"); return x.summary(); }),
+      act<{ linked: boolean }>("set-range-link", "Follow the shared time range (true) or keep a range of this page's own (false).", { required: ["linked"], properties: { linked: { type: "boolean" } } }, (i) => { x.setLinked(i.linked); return x.summary(); }),
+      act<{ field: string }>("add-column", "Add a field as a column of the Table view (remembered per data source).", { required: ["field"], properties: { field: str(128) } }, (i) => { x.addColumn(i.field); return { columns: x.tableCols() }; }),
+      act<{ from: string; to: string }>("set-range", "Set the time range (shared with other pages while linked), for example now-15m to now, or two RFC 3339 times.", { required: ["from", "to"], properties: { from: str(64), to: str(64) } }, (i) => { x.setRange(i); return x.summary(); }),
       act<{ field: string }>("set-time-field", "Set the time field a PPL query is filtered on.", { required: ["field"], properties: { field: str(128) } }, (i) => { x.setTimeField(i.field); return x.summary(); }),
       act("run", "Run the current query over the current time range and return a summary of the result (row counts, fields, histogram, first row).", {}, async () => { await x.run(); return x.summary(); }),
       act("get-state", "Describe the Explorer: datasource, language, query, range, last result summary and diagnostics.", {}, () => ({ ...x.summary(), datasources: x.get().datasources.map((d) => ({ id: d.id, name: d.name, type: d.type })), languages: x.langsOf(x.ds()) })),

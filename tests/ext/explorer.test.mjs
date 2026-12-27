@@ -16,6 +16,7 @@ const load = async (rel) => {
   return import(pathToFileURL(out).href);
 };
 const L = await load("extensions/explorer/web/src/logic.ts");
+const T = await load("packages/sdk/src/time.ts");
 const S = await load("extensions/explorer/web/src/store.ts");
 
 const frame = (fields, values, meta) => ({ fields: fields.map(([name, type]) => ({ name, type })), values, meta });
@@ -103,10 +104,13 @@ test("share links round-trip and reject garbage", () => {
 function fakeCtx({ queryLog = [], fail, user = { id: "u-alice", roles: ["admin"] }, storage = new Map() } = {}) {
   const dsList = [{ id: "d-os", name: "Logs", type: "opensearch", queryLanguages: ["ppl", "sql"], default: true }, { id: "d-ch", name: "CH", type: "clickhouse", queryLanguages: ["sql"] }, { id: "d-pr", name: "Prom", type: "prometheus", queryLanguages: ["promql"] }];
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
+  const svc = T.newTimeService();
   const ctx = {
     user,
+    time: svc.handle().api,
     data: { listDatasources: async () => dsList },
     storage: {
+      get: async (scope, key) => storage.get(scope + "|" + key),
       list: async (scope, prefix) => [...storage].filter(([k]) => k.startsWith(scope + "|" + prefix)).map(([k, v]) => ({ key: k.split("|")[1], value: v, updatedAt: "" })),
       set: async (scope, key, v) => void storage.set(scope + "|" + key, v), delete: async (scope, key) => void storage.delete(scope + "|" + key),
     },
@@ -126,7 +130,7 @@ function fakeCtx({ queryLog = [], fail, user = { id: "u-alice", roles: ["admin"]
   };
   return { ctx, storage, queryLog };
 }
-const fresh = async (o) => { const f = fakeCtx(o); const x = S.createExplorer(f.ctx, { analyzeDelayMs: 0 }); await x.init(); return { ...f, x }; };
+const fresh = async (o) => { const f = fakeCtx(o); const x = S.createExplorer(f.ctx, { analyzeDelayMs: 0, prefsDelayMs: 0 }); await x.init(); return { ...f, x }; };
 const tick = () => new Promise((r) => setTimeout(r, 10));
 
 test("store: init lists only PPL/SQL datasources, picks the default, offers the languages of that datasource", async () => {
@@ -138,6 +142,7 @@ test("store: init lists only PPL/SQL datasources, picks the default, offers the 
   await x.setDatasource("d-ch");
   assert.deepEqual(x.langsOf(x.ds()), ["sql"]);
   assert.equal(x.get().lang, "sql", "the language follows the datasource");
+  assert.equal(x.get().mode, "search", "an empty bar is a plain search, compiled to SQL for a SQL-only source");
   assert.throws(() => x.setLanguage("ppl"));
 });
 
@@ -169,12 +174,12 @@ test("store: SQL runs once, without the PPL-only time field; histogram falls bac
 test("store: errors keep message and hint; empty text and bad ranges never reach the server", async () => {
   const { x, queryLog } = await fresh({ fail: true });
   x.setText(""); await x.run();
-  assert.equal(x.get().text, x.exampleFor(x.get().lang), "an empty editor runs the default query");
+  assert.equal(x.get().compiled.text, "source=otel-logs-demo", "an empty bar searches everything in the default source");
   assert.equal(x.get().status, "error");
   x.setText("source=l"); await x.run();
   assert.deepEqual([x.get().status, x.get().error, x.get().errorHint], ["error", "boom", "check it"]);
   assert.throws(() => x.setRange({ from: "now", to: "now-1h" }), /invalid time range/);
-  assert.equal(queryLog.filter((q) => q.path === "/v1/query").length, 3, "the default run and the real run each reach the server (the failing histogram is skipped)");
+  assert.equal(queryLog.filter((q) => q.path === "/v1/query").length, 4, "the empty-search run and the real run each send the search and its histogram query");
 });
 
 test("store: diagnostics come from analyze and never block", async () => {
@@ -208,6 +213,7 @@ test("store: save, share (tenant), reopen, delete; share links restore state on 
   const y = S.createExplorer(fakeCtx().ctx, { analyzeDelayMs: 0 });
   await y.init(new URLSearchParams(link.slice(link.indexOf("?") + 1)));
   assert.deepEqual([y.get().dsId, y.get().lang, y.get().text, y.get().range], ["d-os", "ppl", "source=l | where a = 1", { from: "now-6h", to: "now" }]);
+  assert.equal(y.get().override.from, "now-6h", "a link range is this page's own, it does not change the shared range");
   await x.deleteSaved(x.get().saved[0].id);
   assert.equal(x.get().saved.length, 1);
   await assert.rejects(() => x.save("  "), /name/);
@@ -337,4 +343,96 @@ test("X21.7c plain() drops sentences that name an API path and keeps the rest", 
   assert.equal(PL.plain("parse error at line 1. Check the quotes."), "parse error at line 1. Check the quotes.");
   assert.equal(PL.plain(undefined), "");
   assert.equal(PL.plain("GET /v1/x failed"), "");
+});
+
+// ---- X24.2: plain search, compile, assist helpers, columns, widen, remembered choices ----
+test("X24.2 modeOf infers search, PPL and SQL from the text", () => {
+  assert.equal(L.modeOf(""), "search"); assert.equal(L.modeOf("timeout error"), "search"); assert.equal(L.modeOf("severity:ERROR"), "search");
+  assert.equal(L.modeOf("source=x | head 5"), "ppl"); assert.equal(L.modeOf("  | where a = 1"), "ppl"); assert.equal(L.modeOf("SELECT * FROM t"), "sql"); assert.equal(L.modeOf("select 1"), "sql");
+});
+test("X24.2 parseSearch and compileSearch: field:value, negation, comparison, any-of, phrases, free text", () => {
+  const c = (t, lang = "ppl") => L.compileSearch(L.parseSearch(t), "logs", lang).text;
+  assert.equal(c(""), "source=logs");
+  assert.equal(c("severity_text:ERROR -service:auth"), "source=logs | where severity_text = 'ERROR' | where service != 'auth'");
+  assert.equal(c("status:>=500"), "source=logs | where status >= 500");
+  assert.equal(c("service:(a OR b)"), "source=logs | where (service = 'a' or service = 'b')");
+  assert.equal(c('body:"two words"'), "source=logs | where body = 'two words'");
+  assert.equal(c("timeout"), "source=logs | where like(body, '%timeout%')");
+  assert.equal(c("service:a status:>=500", "sql"), "SELECT * FROM logs WHERE service = 'a' AND status >= 500 LIMIT 100");
+  assert.ok(L.compileSearch(L.parseSearch("hello"), "t", "sql").notes.length, "free text is not supported on SQL only sources, and says so");
+});
+test("X24.2 an injection attempt in a search stays inside one literal (scanner check)", () => {
+  const t = L.compileSearch(L.parseSearch(`service:"x' | eval y=1"`), "logs", "ppl").text;
+  assert.equal(t, "source=logs | where service = 'x'' | eval y=1'");
+  assert.equal(L.splitPipes(t).length, 2);
+});
+test("X24.2 typos get a close known field and nothing for a new field; terms can be removed", () => {
+  const known = ["service", "severity_text", "body"];
+  assert.equal(L.suggestField("severty_text", known), "severity_text");
+  assert.equal(L.suggestField("zzzzzz", known), undefined);
+  assert.equal(L.suggestField("service", known), undefined);
+  assert.deepEqual(L.fieldTypos(L.parseSearch("severty_text:ERROR"), known), [{ field: "severty_text", suggestion: "severity_text" }]);
+  assert.equal(L.replaceField("-severty_text:ERROR x", "severty_text", "severity_text"), "-severity_text:ERROR x");
+  assert.equal(L.removeTerm("a:b c:d", "a:b"), "c:d");
+});
+test("X24.2 autoColumns follows OTel names and picks sensible ones for an unknown schema", () => {
+  const f = frame([["@timestamp", "time"], ["severity_text", "string"], ["service", "string"], ["body", "string"]], [["2026-12-26T10:00:00Z"], ["ERROR"], ["a"], ["boom"]]);
+  assert.deepEqual(L.autoColumns(f), { time: "@timestamp", severity: "severity_text", service: "service", message: "body" });
+  const u = frame([["ts", "time"], ["kind", "string"], ["text", "string"]], [["2026-12-26T10:00:00Z", "2026-12-26T10:00:01Z", "2026-12-26T10:00:02Z"], ["a", "a", "b"], ["a long sentence here that is the message", "another long sentence for the message", "third long message sentence here"]]);
+  assert.equal(L.autoColumns(u).message, "text");
+  assert.equal(L.sevClass("ERROR"), "error"); assert.equal(L.sevClass("warning"), "warn"); assert.equal(L.sevClass("info"), "other");
+});
+test("X24.2 store: a plain search compiles and runs as PPL; the sidebar adds a term; modes can be forced", async () => {
+  const { x, queryLog } = await fresh();
+  x.setText("severity_text:ERROR"); await x.run();
+  const qs = queryLog.filter((q) => q.path === "/v1/query").map((q) => q.body);
+  assert.equal(qs[qs.length - 2].text, "source=otel-logs-demo | where severity_text = 'ERROR'");
+  assert.equal(x.get().mode, "search");
+  assert.equal(x.addFilter("service", "a"), "severity_text:ERROR service:a");
+  x.setText("source=l"); assert.equal(x.get().mode, "ppl");
+  x.setMode("search"); assert.equal(x.get().mode, "search"); x.setMode(null); assert.equal(x.get().mode, "ppl");
+});
+test("X24.2 store: the range is the shared ctx.time; unlinking keeps it local", async () => {
+  const f = fakeCtx(); const x = S.createExplorer(f.ctx, { analyzeDelayMs: 0, prefsDelayMs: 0 }); await x.init();
+  assert.equal(x.get().range.from, "now-15m", "Logs default is 15 minutes");
+  x.setRange({ from: "now-6h", to: "now" });
+  assert.equal(f.ctx.time.range.from, "now-6h");
+  x.setLinked(false); x.setRange({ from: "now-5m", to: "now" });
+  assert.equal(x.get().range.from, "now-5m"); assert.equal(x.get().linked, false);
+  assert.equal(x.summary().rangeLinked, false);
+});
+test("X24.2 store: the first automatic run widens once when empty and says so, without touching the shared range", async () => {
+  const f = fakeCtx();
+  const inner = f.ctx.api.fetch;
+  f.ctx.api.fetch = async (path, init) => {
+    const b = init.body ? JSON.parse(init.body) : {};
+    if (path === "/v1/query" && b.timeRange?.from === "now-15m") return new Response(JSON.stringify({ frames: [frame([["@timestamp", "time"]], [[]])] }));
+    return inner(path, init);
+  };
+  const x = S.createExplorer(f.ctx, { analyzeDelayMs: 0, prefsDelayMs: 0, autoRun: true }); await x.init();
+  await new Promise((r) => setTimeout(r, 50));
+  const st = x.get();
+  assert.equal(st.range.from, "now-24h"); assert.equal(st.widened.from.from, "now-15m"); assert.equal(st.status, "ok");
+  assert.equal(f.ctx.time.range.from, "now-15m", "the shared range is not changed by the automatic widening");
+  x.undoWiden();
+  assert.equal(f.ctx.time.range.from, "now-15m");
+  assert.equal(x.get().widened, null);
+});
+test("X24.2 store: choices are remembered per user (view, columns, last data source, recent, source) and restored", async () => {
+  const f = fakeCtx(); const x = S.createExplorer(f.ctx, { analyzeDelayMs: 0, prefsDelayMs: 0 }); await x.init();
+  await x.setDatasource("d-ch"); x.setView("table"); x.addColumn("service"); x.setText("SELECT * FROM mine LIMIT 3"); await x.run();
+  await new Promise((r) => setTimeout(r, 20));
+  const p = f.storage.get("user|explorer.prefs");
+  assert.equal(p.ds, "d-ch"); assert.equal(p.view, "table"); assert.ok(p.columns["d-ch"].includes("service")); assert.deepEqual(p.recent, ["SELECT * FROM mine LIMIT 3"]); assert.equal(p.sources["d-ch"], "mine");
+  const g = fakeCtx({ storage: f.storage }); const y = S.createExplorer(g.ctx, { analyzeDelayMs: 0, prefsDelayMs: 0 }); await y.init();
+  assert.equal(y.get().dsId, "d-ch"); assert.equal(y.get().view, "table"); assert.deepEqual(y.get().recent, ["SELECT * FROM mine LIMIT 3"]); assert.ok(y.get().columns.includes("service"));
+  assert.equal(y.get().compiled.text, "SELECT * FROM mine LIMIT 100", "a plain search now uses the remembered source");
+});
+test("X24.2 store: a data source that does not answer is told apart from a refused query", async () => {
+  const f = fakeCtx(); const x = S.createExplorer(f.ctx, { analyzeDelayMs: 0, prefsDelayMs: 0 }); await x.init();
+  const inner = f.ctx.api.fetch;
+  f.ctx.api.fetch = async (path, init) => path === "/v1/query" ? new Response(JSON.stringify({ code: "datasource_unreachable", message: "cannot reach" }), { status: 502 }) : inner(path, init);
+  x.setText("a:b"); await x.run();
+  assert.equal(x.get().errKind, "datasource");
+  assert.equal(x.get().text, "a:b", "the search is kept");
 });

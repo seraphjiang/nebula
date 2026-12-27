@@ -8,9 +8,17 @@ export type NavMode = "expanded" | "rail" | "hidden";
 export const NAV_LIMITS = { min: 180, max: 420, def: 248, rail: 56 };
 const MODES: NavMode[] = ["expanded", "rail", "hidden"];
 
+/**
+ * Two kinds of page keep their own navigation mode, so a person's choice on one does not undo the other (X24): "default" pages
+ * (Home, admin, forms: expanded unless the person changed it) and "focus" pages, data pages whose manifest asks for the rail
+ * (`contributes.nav[].navMode: "rail"`): the icon rail unless the person expanded it there. The kind comes from manifest data; this file never names a page.
+ */
+export type PageKind = "default" | "focus";
 export function createLayout(o: { app: HTMLElement; onChange(mode: NavMode): void }) {
-  const saved = loadLayout("shell", { nav: field.oneOf<NavMode>(...MODES), navW: field.int(NAV_LIMITS.min, NAV_LIMITS.max) });
-  let mode: NavMode = saved.nav ?? "expanded";
+  const saved = loadLayout("shell", { nav: field.oneOf<NavMode>(...MODES), navF: field.oneOf<NavMode>(...MODES), navW: field.int(NAV_LIMITS.min, NAV_LIMITS.max) });
+  const modes: Record<PageKind, NavMode> = { default: saved.nav ?? "expanded", focus: saved.navF ?? "rail" };
+  let kind: PageKind = "default";
+  let mode: NavMode = modes.default;
   let width = saved.navW ?? NAV_LIMITS.def;
   const bar = document.createElement("div");
   bar.className = "nb-nav-bar";
@@ -30,7 +38,8 @@ export function createLayout(o: { app: HTMLElement; onChange(mode: NavMode): voi
     document.documentElement.style.setProperty("--nb-nav-cur", cur + "px"); // on <html>: the agent sidebar (its own shadow root) reads it too
     bar.hidden = mode !== "expanded";
     sep.sync();
-    if (persist) saveLayout("shell", { nav: mode, navW: width });
+    modes[kind] = mode;
+    if (persist) saveLayout("shell", { nav: modes.default, ...(modes.focus !== "rail" ? { navF: modes.focus } : {}), navW: width });
     o.onChange(mode);
   }
   function setMode(m: NavMode) { mode = m; apply(); }
@@ -41,6 +50,9 @@ export function createLayout(o: { app: HTMLElement; onChange(mode: NavMode): voi
     mode: () => mode,
     width: () => width,
     setMode,
+    kind: () => kind,
+    /** Called when the page changes: switch to the mode remembered for this kind of page (not persisted by itself). */
+    setKind(k: PageKind) { if (k === kind) return; kind = k; mode = modes[k]; apply(false); },
     /** The shortcut and the top bar button: expanded and rail swap; a hidden nav comes back expanded. */
     toggle: () => setMode(mode === "expanded" ? "rail" : "expanded"),
     setWidth(n: number) { width = clampSize(n, NAV_LIMITS.min, NAV_LIMITS.max); if (mode !== "expanded") mode = "expanded"; apply(); return width; },

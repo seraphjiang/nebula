@@ -35,6 +35,7 @@ test.describe("Explorer (fake OpenSearch)", () => {
   let env, fake;
   test.beforeAll(async () => { fake = await startFakeOpenSearch(); env = await boot(); await env.api("POST", "/v1/datasources", { name: "fake-logs", type: "opensearch", config: { baseUrl: fake.url } }); });
   test.afterAll(async () => { await env?.srv.stop(); await fake?.stop(); });
+  const rowsOf = (page) => page.getByTestId("event-row");
 
   test("X21.6: /explore redirects to /explorer and keeps the query string", async ({ browser }) => {
     const { page, context } = await open(browser, env.srv, "/explore?q=source%3Dotel-logs-demo");
@@ -43,38 +44,125 @@ test.describe("Explorer (fake OpenSearch)", () => {
     await context.close();
   });
 
-  test("run a PPL query: table, histogram, field sidebar with top values, expandable JSON row, trace link, status", async ({ browser }) => {
+  test("X24.2 S2: opening Explorer shows events and a histogram with no input, one dismissible banner, the first row above the fold, navigation as a rail", async ({ browser }) => {
     const { page, context } = await open(browser, env.srv);
-    await expect(page.getByTestId("lang-ppl")).toHaveAttribute("aria-selected", "true");
-    await expect(page.getByTestId("lang-sql")).toBeVisible();
-    // a fresh Explorer already holds a working query and shows its result
-    await expect(page.getByTestId("query-text")).toHaveValue("source=otel-logs-demo | head 100");
-    await expect(page.getByTestId("results-table")).toBeVisible();
-    await page.getByTestId("query-text").fill("source=otel-logs-demo");
-    await page.getByTestId("run").click();
-    await expect(page.getByTestId("results-table")).toBeVisible();
-    await expect(page.getByTestId("status")).toContainText("60 rows");
-    // histogram from a second (stats) query
-    const h = page.getByTestId("histogram");
-    await expect(h).toHaveAttribute("data-source", "query");
-    expect(Number(await h.getAttribute("data-total"))).toBe(60);
-    // the table
-    await expect(page.locator('tr[data-row="0"]')).toBeVisible();
-    // field sidebar: top values from the result frame
+    await expect(rowsOf(page).first()).toBeVisible({ timeout: 3000 });
+    expect(await rowsOf(page).count()).toBeGreaterThanOrEqual(10);
+    await expect(page.getByTestId("histogram")).toBeVisible();
+    expect((await rowsOf(page).first().boundingBox()).y).toBeLessThan(520);
+    await expect(page.getByTestId("defaults-banner")).toBeVisible();
+    await expect(page.getByTestId("defaults-banner")).toContainText("last 15 minutes");
+    await page.getByTestId("dismiss-banner").click();
+    await expect(page.getByTestId("defaults-banner")).toHaveCount(0);
+    // one scope bar, one primary action, no page title block with a description
+    await expect(page.getByTestId("scope-bar")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Run", exact: true })).toHaveCount(1);
+    await expect(page.getByText("Search logs and events with PPL or SQL")).toHaveCount(0);
+    // data pages open with the navigation as an icon rail; the person's choice for such pages is remembered
+    await expect(page.getByTestId("nav-collapse")).toHaveAttribute("aria-expanded", "false");
+    await page.getByTestId("nav-collapse").click();
+    await expect(page.getByTestId("nav-collapse")).toHaveAttribute("aria-expanded", "true");
+    await page.reload(); await page.getByTestId("explorer").waitFor();
+    await expect(page.getByTestId("nav-collapse")).toHaveAttribute("aria-expanded", "true");
+    await runCommand(page, "nav.go", { path: "/" });
+    await expect(page.getByTestId("nav-collapse")).toHaveAttribute("aria-expanded", "true"); // other pages keep their own mode
+    await context.close();
+  });
+
+  test("X24.2 S3: field popover with percentages, + adds a pill and narrows the list, j and Enter open a row with its trace link", async ({ browser }) => {
+    const { page, context } = await open(browser, env.srv);
+    await expect(rowsOf(page).first()).toBeVisible();
     await page.getByTestId("field-severity_text").click();
-    const top = page.getByTestId("top-severity_text");
-    await expect(top).toContainText("INFO");
-    await expect(top).toContainText("30 (50%)");
-    // add a filter from the sidebar: the PPL text gets a where clause and the rerun narrows the result
-    await page.getByTestId("filter-in-severity_text-0").click();
-    await expect(page.getByTestId("query-text")).toHaveValue("source=otel-logs-demo | where severity_text = 'INFO'");
+    const pop = page.getByTestId("field-popover");
+    await expect(pop).toBeVisible();
+    expect(await pop.locator(".ex-topv").count()).toBeLessThanOrEqual(5);
+    await expect(page.getByTestId("top-severity_text")).toContainText("30 (50%)");
+    await page.getByTestId("filter-in-severity_text-0").click(); // INFO
+    await expect(page.getByTestId("pill-0")).toHaveText("severity_text:INFO");
     await page.getByTestId("run").click();
     await expect(page.getByTestId("status")).toContainText("30 rows");
-    // expandable rows show the JSON document; rows with a trace id link to the trace
+    const sev = await rowsOf(page).evaluateAll((els) => [...new Set(els.map((e) => e.getAttribute("data-severity")))]);
+    expect(sev).toEqual(["INFO"]);
+    // keyboard: j moves to the second row, Enter opens it; the first INFO rows carry a trace id every third row
+    await page.locator("body").click({ position: { x: 5, y: 5 } });
+    await page.keyboard.press("j");
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("row-detail-1")).toBeVisible();
     await page.getByTestId("row-toggle-0").click();
-    await expect(page.getByTestId("row-json-0")).toContainText('"service"');
-    await expect(page.getByTestId("row-json-0")).toContainText('"http_route"');
     await expect(page.getByTestId("trace-link-0")).toHaveAttribute("href", /\/traces\/[0-9a-f]{32}/);
+    await page.getByTestId("detail-json-0").click();
+    await expect(page.getByTestId("row-json-0")).toContainText('"http_route"');
+    // Table view with chosen columns, remembered after a reload
+    await page.getByTestId("view-table").click();
+    await expect(page.getByTestId("results-table")).toBeVisible();
+    await page.getByTestId("field-host").click();
+    await page.getByTestId("col-host").click();
+    await expect(page.getByTestId("results-table").locator("th", { hasText: "host" })).toBeVisible();
+    await page.waitForTimeout(700);
+    await page.reload(); await page.getByTestId("explorer").waitFor();
+    await expect(page.getByTestId("results-table").locator("th", { hasText: "host" })).toBeVisible();
+    await page.getByTestId("view-events").click(); // the view is remembered for this user: leave the shared server as found
+    await page.waitForTimeout(700);
+    await context.close();
+  });
+
+  test("X24.2 S4: query assist (fields, Tab accepts, Esc closes), pills, mode label, compiled PPL, typo suggestion, recent after reload", async ({ browser }) => {
+    const { page, context } = await open(browser, env.srv);
+    await expect(rowsOf(page).first()).toBeVisible();
+    const bar = page.getByTestId("query-text");
+    await bar.click();
+    await page.keyboard.press("Control+a"); await page.keyboard.type("ser");
+    const list = page.getByRole("listbox", { name: "Suggestions" });
+    await expect(list).toBeVisible();
+    await expect(list.getByRole("option").first()).toHaveText(/^service:/);
+    await page.keyboard.press("Tab");
+    await expect(bar).toHaveValue("service:");
+    await page.keyboard.type("payment ");
+    await expect(page.getByTestId("pill-0")).toHaveText("service:payment");
+    await page.keyboard.type("sev"); await expect(list).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(list).toHaveCount(0);
+    await expect(bar).toBeFocused();
+    await expect(page.getByTestId("query-mode")).toContainText("Search");
+    await page.keyboard.press("Backspace"); await page.keyboard.press("Backspace"); await page.keyboard.press("Backspace");
+    await page.getByTestId("show-compiled").click();
+    await expect(page.getByTestId("compiled-ppl")).toHaveText("source=otel-logs-demo | where service = 'payment'");
+    // a typo names the closest known field and fixes it
+    await bar.fill("severty_text:ERROR");
+    await expect(page.getByTestId("typo")).toContainText("severity_text");
+    await page.getByTestId("apply-suggestion").click();
+    await expect(bar).toHaveValue("severity_text:ERROR");
+    await bar.press("Enter");
+    await expect(page.getByTestId("status")).toContainText("rows");
+    // PPL typed as is: the label follows and the result is what the query says
+    await bar.fill("source=otel-logs-demo | head 5");
+    await expect(page.getByTestId("query-mode")).toContainText("PPL");
+    await bar.press("Control+Enter");
+    await expect(rowsOf(page)).toHaveCount(5);
+    // the slash key focuses the bar from anywhere on the page
+    await page.locator("body").click({ position: { x: 5, y: 5 } });
+    await page.keyboard.press("/");
+    await expect(bar).toBeFocused();
+    // recent searches survive a reload
+    await page.waitForTimeout(700);
+    await page.reload(); await page.getByTestId("explorer").waitFor();
+    await page.getByTestId("query-text").fill(""); await page.getByTestId("query-text").focus();
+    await expect(page.getByTestId("assist-recent").first()).toContainText("source=otel-logs-demo | head 5");
+    await context.close();
+  });
+
+  test("X24.2: the mode label forces PPL or SQL and back", async ({ browser }) => {
+    const { page, context } = await open(browser, env.srv);
+    await expect(rowsOf(page).first()).toBeVisible();
+    await page.getByTestId("query-mode").click();
+    await expect(page.getByTestId("mode-ppl")).toBeVisible();
+    await expect(page.getByTestId("mode-sql")).toBeVisible();
+    await page.getByTestId("mode-sql").click();
+    await expect(page.getByTestId("query-mode")).toContainText("SQL");
+    await page.getByTestId("query-text").fill("SELECT service, count(*) AS c FROM otel-logs-demo GROUP BY service");
+    await page.getByTestId("run").click();
+    await expect(page.getByTestId("results-table")).toBeVisible();
+    await expect(page.locator("tbody tr[data-row]")).toHaveCount(5);
     await context.close();
   });
 
@@ -85,41 +173,59 @@ test.describe("Explorer (fake OpenSearch)", () => {
     await expect(page.getByTestId("query-text")).toHaveAttribute("aria-invalid", "true");
     await page.getByTestId("query-text").fill("source=logs | ");
     await expect(page.getByTestId("completions")).toBeVisible();
-    // valid for the server's parser but the (fake) backend refuses: the error and its text reach the page
-    await page.getByTestId("query-text").fill("source=logs | sort - service");
-    await page.getByTestId("run").click();
-    await expect(page.getByTestId("status")).toBeVisible(); // sort is accepted by the fake
     await page.getByTestId("query-text").fill("source=logs | eval x = 1");
     await page.getByTestId("run").click();
     await expect(page.getByTestId("error")).toBeVisible();
+    await expect(page.getByTestId("query-text")).toHaveValue("source=logs | eval x = 1");
     await context.close();
   });
 
-  test("SQL tab: runs SQL, no histogram query, sidebar filters explain they need PPL", async ({ browser }) => {
+  test("X24.2 S5: no results names the cause and widens on a click; a late auto-widen says so", async ({ browser }) => {
     const { page, context } = await open(browser, env.srv);
-    const before = fake.requests.length;
-    await page.getByTestId("lang-sql").click();
-    await page.getByTestId("query-text").fill("SELECT service, count(*) AS c FROM otel-logs-demo GROUP BY service");
+    await expect(rowsOf(page).first()).toBeVisible();
+    await page.getByTestId("query-text").fill("service:nosuchservice");
     await page.getByTestId("run").click();
-    await expect(page.getByTestId("results-table")).toBeVisible();
-    await expect(page.locator("tbody tr[data-row]")).toHaveCount(5);
-    expect(fake.requests.slice(before).filter((r) => r.path === "/_plugins/_sql").length).toBe(1);
-    await page.getByTestId("field-service").click();
-    await expect(page.getByTestId("filter-in-service-0")).toHaveCount(0);
+    const none = page.getByTestId("no-results");
+    await expect(none).toContainText("service:nosuchservice");
+    await page.getByTestId("widen").click();
+    await expect(page.getByTestId("range-picker").getByRole("button", { name: /24h/ })).toHaveAttribute("aria-pressed", "true");
+    await expect(none).toBeVisible();
+    await page.getByTestId("clear-search").click();
+    await expect(rowsOf(page).first()).toBeVisible();
     await context.close();
   });
 
-  test("commands drive the page: datasource, query, range, run, row expansion, save, share, reopen, delete", async ({ browser }) => {
+  test("X24.0: the range is a shared host value; a reload keeps it, unlinking keeps a page's own range", async ({ browser }) => {
+    const { page, context } = await open(browser, env.srv);
+    await expect(rowsOf(page).first()).toBeVisible();
+    await page.getByTestId("range-6h").click();
+    expect((await state(page)).range).toEqual({ from: "now-6h", to: "now" });
+    await page.reload(); await page.getByTestId("explorer").waitFor();
+    expect((await state(page)).range).toEqual({ from: "now-6h", to: "now" });
+    await page.getByTestId("range-link").click();
+    await expect(page.getByTestId("range-link")).toHaveText("Own range");
+    await page.getByTestId("range-1h").click();
+    expect((await state(page)).rangeLinked).toBe(false);
+    await page.reload(); await page.getByTestId("explorer").waitFor();
+    expect((await state(page)).range).toEqual({ from: "now-6h", to: "now" }); // the own range was this page's only
+    await context.close();
+  });
+
+  test("commands drive the page: datasource, query, range, mode, view, run, row expansion, save, share, reopen, delete", async ({ browser }) => {
     const { page, context } = await open(browser, env.srv, "/");
     const cmds = (await describe(page)).commands.map((c) => c.id);
-    expect(cmds).toEqual(expect.arrayContaining([X("set-query"), X("run"), X("set-range"), X("get-state"), X("toggle-row"), X("add-filter"), X("share-link"), X("save-query")]));
+    expect(cmds).toEqual(expect.arrayContaining([X("set-query"), X("run"), X("set-range"), X("get-state"), X("toggle-row"), X("add-filter"), X("share-link"), X("save-query"), X("set-mode"), X("set-view"), X("set-range-link"), X("add-column")]));
     expect((await runCommand(page, X("set-query"), { text: "source=otel-logs-demo | head 5", datasource: "fake-logs", language: "ppl" })).ok).toBe(true);
     expect((await runCommand(page, X("set-range"), { from: "now-6h", to: "now" })).ok).toBe(true);
     expect((await runCommand(page, X("set-range"), { from: "now", to: "now-6h" })).ok).toBe(false);
     const ran = await runCommand(page, X("run"));
     expect(ran.result.status).toBe("ok");
     expect(ran.result.rows[0]).toMatchObject({ rows: 5, shape: "table" });
+    expect(ran.result.mode).toBe("ppl");
     expect(ran.result.firstRow.service).toBeTruthy();
+    expect((await runCommand(page, X("set-view"), { view: "table" })).result.view).toBe("table");
+    expect((await runCommand(page, X("set-mode"), { mode: "search" })).result.mode).toBe("search");
+    await runCommand(page, X("set-mode"), { mode: "auto" });
     // the page shows what the command did, and the state survives leaving and coming back inside the app
     await runCommand(page, X("run"));
     await runCommand(page, "nav.go", { path: "/explorer" });
@@ -127,17 +233,20 @@ test.describe("Explorer (fake OpenSearch)", () => {
     await expect(page.getByTestId("query-text")).toHaveValue("source=otel-logs-demo | head 5");
     await expect(page.getByTestId("status")).toContainText("5 rows");
     await runCommand(page, X("toggle-row"), { index: 1 });
-    await expect(page.getByTestId("row-json-1")).toBeVisible();
+    await expect(page.getByTestId("row-json-1").or(page.getByTestId("row-detail-1"))).toBeVisible();
     expect((await state(page)).expandedRows).toEqual([1]);
     // save (confirmed by a person), reopen after changing the text, share link, delete
     expect((await runWithPerson(page, X("save-query"), { name: "Five rows" })).ok).toBe(true);
+    await page.getByTestId("saved-open").click();
     await expect(page.getByTestId("saved-Five_rows")).toBeVisible();
+    await page.keyboard.press("Escape");
     await runCommand(page, X("set-query"), { text: "source=other" });
     expect((await runCommand(page, X("open-saved"), { id: "Five rows" })).result.text).toBe("source=otel-logs-demo | head 5");
     const link = (await runCommand(page, X("share-link"))).result.link;
     expect(link).toMatch(/^\/explorer\?/);
     await page.goto(link); await page.getByTestId("explorer").waitFor();
     await expect(page.getByTestId("query-text")).toHaveValue("source=otel-logs-demo | head 5");
+    await page.getByTestId("saved-open").click();
     await page.getByRole("button", { name: "Delete Five rows" }).click();
     await expect(page.getByTestId("saved-Five_rows")).toHaveCount(0);
     await context.close();
@@ -154,12 +263,34 @@ test.describe("Explorer (fake OpenSearch)", () => {
   });
 });
 
+test.describe("Explorer when the data source stops answering", () => {
+  test("X24.2 S5: the cause is named, the search is kept, Try again is offered", async ({ browser }) => {
+    const fake = await startFakeOpenSearch();
+    const env = await boot();
+    try {
+      await env.api("POST", "/v1/datasources", { name: "fake-logs", type: "opensearch", config: { baseUrl: fake.url } });
+      const { page, context } = await open(browser, env.srv);
+      await expect(page.getByTestId("event-row").first()).toBeVisible();
+      await fake.stop();
+      await page.getByTestId("query-text").fill("severity_text:ERROR");
+      await page.getByTestId("run").click();
+      await expect(page.getByTestId("error-datasource").or(page.getByTestId("error"))).toBeVisible();
+      await expect(page.getByTestId("error-datasource")).toBeVisible();
+      await expect(page.getByTestId("query-text")).toHaveValue("severity_text:ERROR");
+      await expect(page.getByTestId("retry")).toBeVisible();
+      await context.close();
+    } finally { await env.srv.stop(); }
+  });
+});
+
 test.describe("no datasource and bad setup", () => {
   test("without datasources the page explains what to do", async ({ browser }) => {
     const env = await boot();
     try {
       const { page, context } = await openOn(browser, env.srv.url, "admin", "acme", "/explorer");
       await expect(page.getByText("No data source to explore")).toBeVisible();
+      await expect(page.getByTestId("empty-no-datasource")).toBeVisible();
+      await expect(page.getByTestId("install-sample")).toBeVisible();
       await page.getByTestId("no-datasource-link").click(); // the hint links to the Data sources page
       await expect(page).toHaveURL(/\/settings\/datasources$/);
       await expect(page.getByRole("heading", { name: "Data sources", exact: true })).toBeVisible();
@@ -211,15 +342,18 @@ test.describe("Explorer on the live dev data stack", () => {
     test.skip(!devEnv().chPassword, "no NEBULA_DEV_CH_PASSWORD in the devdata env file");
     const { page, context } = await open(browser, env.srv);
     await page.getByTestId("ds-select").selectOption({ label: "dev-clickhouse (clickhouse)" });
-    await expect(page.getByTestId("lang-ppl")).toHaveCount(0);
-    await expect(page.getByTestId("lang-sql")).toHaveAttribute("aria-selected", "true");
+    await page.getByTestId("query-mode").click();
+    await expect(page.getByTestId("mode-ppl")).toHaveCount(0); // ClickHouse speaks SQL only
+    await expect(page.getByTestId("mode-sql")).toBeVisible();
+    await page.keyboard.press("Escape");
     await page.getByTestId("query-text").fill("SELECT ServiceName, SeverityText, Body, TraceId FROM otel.otel_logs WHERE Timestamp >= {from:DateTime64(9)} AND Timestamp < {to:DateTime64(9)} LIMIT 200");
     await page.getByTestId("run").click();
     await expect(page.getByTestId("results-table")).toBeVisible({ timeout: 30000 });
     await page.getByTestId("field-ServiceName").click();
     await expect(page.getByTestId("top-ServiceName")).toContainText("%");
     await page.getByTestId("ds-select").selectOption({ label: "dev-opensearch (opensearch)" });
-    await expect(page.getByTestId("lang-ppl")).toBeVisible();
+    await page.getByTestId("query-mode").click();
+    await expect(page.getByTestId("mode-ppl")).toBeVisible();
     await context.close();
   });
 

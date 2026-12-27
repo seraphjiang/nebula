@@ -82,6 +82,14 @@ See `docs/EXTENSION-POINTS.md` for the full guide. Manifest: `dependencies[]` (`
 - Both are registered by a type id with a JSON Schema for their settings (`extsrc.RegisterSourceType`, `RegisterStoreType`), selected by configuration (`extensions.sources`, `extensions.storage.type` and `.settings`), validated before use and never given a credential value, only a `credentialsRef`. A new kind of source (an HTTP API, OCI, git) is one new file that registers itself.
 - Every implementation must pass `core/server/extsrc/conformance` (`RunSource`, `RunStore`); the fakes used in tests run the same suites. Details, formats and trust rules: `docs/EXTENSION-SOURCES.md`.
 
+## 2c. Shared time range: `ctx.time` (X24.0)
+
+A core host service of `@nebula/sdk` (`packages/sdk/src/time.ts`), a platform primitive like the theme. Not every page has a time range, so the shell shows no time control: a page opts in by using `ctx.time` with the kit picker `RangePicker` from `@nebula/ui/data` (the component only draws and validates; the value lives in the host).
+- `ctx.time.range` (`{from, to}`: RFC 3339 or `now`, `now-15m`; units s m h d w), `ctx.time.linked`, `ctx.time.set(range)` (throws on an invalid range; linked: becomes the shared range for every linked page, remembered per tenant and user in the browser), `ctx.time.unlink()` (keep the current range as the page's own; later shared changes do not reach it, `set` stays local), `ctx.time.link()`, `ctx.time.setDefault(range)` (a page's natural starting range, used only while nobody has chosen one; never marks the range as chosen), `ctx.time.resolve(range?)` (epoch ms or null), `ctx.time.subscribe(fn)`.
+- Shared default is the last hour. Persisted as `nebula.time:<tenant>:<user>` in localStorage (a failing storage just means "not remembered"). The value is not a secret and travels in no command.
+- `resolveTimeRange`, `DEFAULT_TIME_RANGE` and the types are exported from `@nebula/sdk`. Tests: `packages/sdk/test/time.test.mjs`.
+- Manifest: no declaration is needed (nothing to review: the range is not data). Extensions that take a range from other sources keep working.
+
 ## 3. How we keep the contracts honest
 - **Single source of truth.** `openapi.yaml` and the manifest schema are hand-written first. The Go server, the TypeScript client, MCP tools and docs are generated from them. A CI check fails if generated code is stale.
 - **Contract tests.** Each operation has a fixture. The same fixtures run against REST and MCP.

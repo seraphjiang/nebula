@@ -141,9 +141,11 @@ export async function checkIsolation(opened) {
   // Baseline: the same session on the home page, where the extension is not mounted.
   const home = await openPage(opened.browser, opened.server, { role: opened.role, tenant: opened.tenant, who: opened.who });
   const before = await sigs(home.page);
+  const navMode = (pg) => pg.evaluate(() => document.querySelector("[data-nav]")?.getAttribute("data-nav") ?? "");
+  const sameNav = (await navMode(home.page)) === (await navMode(page)); // data pages may ask for the icon rail (manifest navMode): that restyles the nav legitimately
   await home.close();
   const now = await sigs(page);
-  probes.forEach((s, i) => { if (s !== "main" && before[i] && now[i] !== before[i]) errors.push(`shell style of "${s}" differs while the extension is mounted (${before[i]} -> ${now[i]})`); });
+  probes.forEach((s, i) => { if (s !== "main" && !(!sameNav && s.startsWith(".nb-nav")) && before[i] && now[i] !== before[i]) errors.push(`shell style of "${s}" differs while the extension is mounted (${before[i]} -> ${now[i]})`); });
   const facts = await host.evaluate((h) => {
     const root = window.__root(h);
     return {

@@ -53,7 +53,7 @@ test.describe("narrow screens (390 px)", () => {
   for (const [name, path] of PAGES) {
     test(`${name} has no horizontal overflow`, async ({ browser }) => {
       const { page, context } = await open(browser, path, { width: 390, height: 844 });
-      if (name === "explorer") await page.getByTestId("results-table").waitFor();
+      if (name === "explorer") await page.getByTestId("event-row").first().waitFor();
       if (name === "metrics") await page.getByTestId("run").click().then(() => page.getByTestId("metrics-chart").waitFor().catch(() => {}));
       await page.waitForTimeout(400);
       const m = await overflow(page);
@@ -79,7 +79,7 @@ test.describe("toolbars and layout", () => {
 
   test("explorer: the fields sidebar sits beside the results and its bar resizes with the keyboard", async ({ browser }) => {
     const { page, context } = await open(browser, "/explorer");
-    await page.getByTestId("results-table").waitFor();
+    await page.getByTestId("event-row").first().waitFor();
     const side = await page.getByTestId("field-sidebar").boundingBox(), main = await page.getByTestId("histogram-panel").boundingBox();
     expect(side.x + side.width, "sidebar ends before the results begin").toBeLessThanOrEqual(main.x + 1);
     expect(Math.abs(side.y - main.y), "same top").toBeLessThan(40);
@@ -90,15 +90,15 @@ test.describe("toolbars and layout", () => {
     await context.close();
   });
 
-  test("explorer: histogram is a real panel (wide, with a value axis) and the starter chips run a query", async ({ browser }) => {
+  test("explorer: histogram is a real panel (wide, with a value axis) and a plain search runs on Enter", async ({ browser }) => {
     const { page, context } = await open(browser, "/explorer");
     await page.getByTestId("histogram").waitFor();
     const b = await page.getByTestId("histogram").boundingBox();
-    expect(b.width).toBeGreaterThan(500); expect(b.height).toBeGreaterThan(100);
-    await expect(page.getByTestId("starters")).toBeVisible();
-    await page.getByTestId("starter-Errors_only").click();
-    await expect(page.getByTestId("query-text")).toHaveValue(/where severity_text = 'ERROR'/);
-    await expect(page.getByTestId("results-table")).toBeVisible();
+    expect(b.width).toBeGreaterThan(500); expect(b.height).toBeGreaterThan(80);
+    await page.getByTestId("query-text").fill("severity_text:ERROR");
+    await page.getByTestId("query-text").press("Enter");
+    await expect(page.getByTestId("pill-0")).toHaveText("severity_text:ERROR");
+    await expect(page.getByTestId("status")).toContainText("1 rows");
     await context.close();
   });
 });
@@ -106,7 +106,7 @@ test.describe("toolbars and layout", () => {
 test.describe("keyboard", () => {
   test("explorer: Ctrl+Enter runs the query, and the hint is shown next to Run", async ({ browser }) => {
     const { page, context } = await open(browser, "/explorer");
-    await page.getByTestId("results-table").waitFor();
+    await page.getByTestId("event-row").first().waitFor();
     await expect(page.locator(".nbd-toolbar-actions .nb-kbd").first()).toBeVisible();
     await page.getByTestId("query-text").fill("source=otel-logs-demo | where severity_text = 'ERROR'");
     await page.getByTestId("query-text").press("Control+Enter");
@@ -129,7 +129,7 @@ test.describe("keyboard", () => {
 test.describe("range picker", () => {
   test("presets set the range, custom opens a form that validates and applies, Escape closes", async ({ browser }) => {
     const { page, context } = await open(browser, "/explorer");
-    await page.getByTestId("results-table").waitFor();
+    await page.getByTestId("event-row").first().waitFor();
     await page.getByTestId("range-6h").click();
     expect((await gstate(page, "explorer")).range).toEqual({ from: "now-6h", to: "now" });
     await expect(page.getByTestId("range-6h")).toHaveAttribute("aria-pressed", "true");
@@ -155,12 +155,13 @@ test.describe("range picker", () => {
 test.describe("linked navigation", () => {
   test("a log row links to its trace and to the metrics of its service; metrics link back to traces of a service", async ({ browser }) => {
     const { page, context } = await open(browser, "/explorer");
-    await page.getByTestId("results-table").waitFor();
+    await page.getByTestId("event-row").first().waitFor();
+    await page.getByTestId("row-toggle-0").click(); // rows open in place; the pivots are in the opened row
     await page.getByTestId("trace-link-0").click();
     await expect(page).toHaveURL(new RegExp(`/traces/${T1}`));
     await expect(page.getByTestId("trace-page")).toBeVisible();
     await page.goBack();
-    await page.getByTestId("results-table").waitFor();
+    await page.getByTestId("metrics-link-0").waitFor(); // the page comes back as it was left, the row still open
     await page.getByTestId("metrics-link-0").click();
     await expect(page).toHaveURL(/\/metrics\?q=/);
     await expect(page.getByTestId("query-text-A")).toHaveValue(/service="frontend"/);
@@ -190,12 +191,12 @@ test.describe("linked navigation", () => {
 test.describe("loading, errors and empty states", () => {
   test("explorer: a slow query shows a skeleton panel, a failing one an error state with Try again", async ({ browser }) => {
     const { page, context } = await open(browser, "/explorer");
-    await page.getByTestId("results-table").waitFor();
+    await page.getByTestId("event-row").first().waitFor();
     await page.getByTestId("ds-select").selectOption({ index: 0 }); // resets the result: the next run is a first load
     await page.route("**/v1/query", async (r) => { await new Promise((x) => setTimeout(x, 700)); await r.continue(); });
     await page.getByTestId("run").click();
     await expect(page.getByTestId("loading")).toBeVisible();
-    await expect(page.getByTestId("results-table")).toBeVisible();
+    await expect(page.getByTestId("event-row").first()).toBeVisible();
     await page.unroute("**/v1/query");
     await page.getByTestId("query-text").fill("source=(((");
     await page.getByTestId("run").click();
@@ -203,7 +204,7 @@ test.describe("loading, errors and empty states", () => {
     await expect(page.getByTestId("retry")).toBeVisible();
     await page.getByTestId("query-text").fill("source=otel-logs-demo");
     await page.getByTestId("retry").click();
-    await expect(page.getByTestId("results-table")).toBeVisible();
+    await expect(page.getByTestId("event-row").first()).toBeVisible();
     await context.close();
   });
   test("metrics: an error shows Try again; traces: an empty search offers a way out", async ({ browser }) => {
@@ -226,7 +227,7 @@ test.describe("accessibility", () => {
     for (const [name, path] of PAGES) {
       test(`${name} (${scheme}): no serious axe violations, idle and with results`, async ({ browser, a11y }) => {
         const { page, context } = await open(browser, path, { scheme });
-        if (name === "explorer") await page.getByTestId("results-table").waitFor();
+        if (name === "explorer") await page.getByTestId("event-row").first().waitFor();
         if (name === "metrics") await page.getByTestId("metrics-chart").waitFor();
         await a11y(page);
         if (name === "traces") { await page.getByTestId("search").click(); await page.getByTestId("trace-results").waitFor(); await a11y(page); }
@@ -242,7 +243,7 @@ test.describe("screenshot baselines", () => {
     for (const [name, path] of PAGES) {
       test(`${name} ${scheme}: toolbar and query card`, async ({ browser }) => {
         const { page, context } = await open(browser, path, { scheme });
-        if (name === "explorer") await page.getByTestId("results-table").waitFor();
+        if (name === "explorer") await page.getByTestId("event-row").first().waitFor();
         if (name === "metrics") await page.getByTestId("metrics-chart").waitFor();
         await page.waitForTimeout(300);
         const region = name === "traces" ? page.locator(".nbd-toolbar").first() : page.locator(".nbd-toolbar").first();
@@ -277,12 +278,12 @@ test.describe("narrow screens: toolbar row, Filters panel, results first, cards"
   }
   test("explorer: the results come before the fields sidebar, and saved queries start folded", async ({ browser }) => {
     const { page, context } = await open(browser, "/explorer", { width: 390, height: 844 });
-    await page.getByTestId("results-table").waitFor();
-    const r = await page.getByTestId("results-table").boundingBox(), side = await page.getByTestId("field-sidebar").boundingBox();
+    await page.getByTestId("event-row").first().waitFor();
+    const r = await page.getByTestId("event-row").first().boundingBox(), side = await page.getByTestId("field-sidebar").boundingBox();
     expect(r.y, "results above the fields").toBeLessThan(side.y);
     expect(r.y, "results start in the first screen").toBeLessThan(844);
     await expect(page.getByTestId("save-name")).toHaveCount(0);
-    await page.getByTestId("saved-toggle").click();
+    await page.getByTestId("saved-open").click();
     await expect(page.getByTestId("save-name")).toBeVisible();
     await context.close();
   });

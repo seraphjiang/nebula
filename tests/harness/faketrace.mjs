@@ -25,7 +25,7 @@ export function makeSpans(now = Date.now()) {
   return out;
 }
 export function makeLogs(now = Date.now()) {
-  const l = (trace, span, offset, service, sev, body) => ({ "@timestamp": new Date(now - 20 * 60000 + offset).toISOString(), trace_id: trace, span_id: hex16(span), service, severity_text: sev, body });
+  const l = (trace, span, offset, service, sev, body) => ({ "@timestamp": new Date(now - 8 * 60000 + offset).toISOString(), trace_id: trace, span_id: hex16(span), service, severity_text: sev, body });
   return [l(T1, 1, 1, "frontend", "INFO", "checkout started"), l(T1, 4, 200, "payment", "ERROR", "card declined by issuer"), l(T1, 3, 380, "checkout", "WARN", "order not created"), l(T2, 16, 60001, "frontend", "INFO", "products listed")];
 }
 

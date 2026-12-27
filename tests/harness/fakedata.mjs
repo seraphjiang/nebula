@@ -1,5 +1,5 @@
 // A tiny fake OpenSearch for UI tests that must always run (no Docker): GET / (test connection) and the PPL and SQL endpoints,
-// over a deterministic set of log documents. It understands only what the tests send: `source=<index>`, `where f = 'v'`, `head N`,
+// over a deterministic set of log documents. It understands only what the tests send: `source=<index>`, `where f = 'v'` (also !=, like(f, '%x%') and (f = 'a' or f = 'b')), `head N`,
 // `stats count() by span(@timestamp, 5m|1h|...)`, `stats count() by <field>`, `sort`, `fields`, and a couple of SQL shapes.
 // Loopback only; the nebula server under test needs NEBULA_CONNECTORS_ALLOWED_RANGES=127.0.0.1/32 to reach it (operator policy).
 import { createServer } from "node:http";
@@ -34,6 +34,9 @@ function runPPL(text, docs) {
   for (const c of cmds.slice(1)) {
     let m;
     if ((m = /^where\s+`?([\w@.]+)`?\s*=\s*'([^']*)'$/i.exec(c))) rows = rows.filter((d) => String(d[m[1]]) === m[2]);
+    else if ((m = /^where\s+`?([\w@.]+)`?\s*!=\s*'([^']*)'$/i.exec(c))) rows = rows.filter((d) => String(d[m[1]]) !== m[2]);
+    else if ((m = /^where\s+like\(`?([\w@.]+)`?,\s*'%([^']*)%'\)$/i.exec(c))) rows = rows.filter((d) => String(d[m[1]] ?? "").toLowerCase().includes(m[2].toLowerCase()));
+    else if ((m = /^where\s+\((.+)\)$/i.exec(c)) && /^[\w@.]+ = '[^']*'( or [\w@.]+ = '[^']*')*$/i.test(m[1])) { const alts = m[1].split(/ or /i).map((x) => /^([\w@.]+) = '([^']*)'$/.exec(x)); rows = rows.filter((d) => alts.some((a) => String(d[a[1]]) === a[2])); }
     else if (/^where\s+`?@timestamp`?\s*(>=|<|>|<=)/i.test(c)) continue; // the server's time filter: the fake serves its whole window
     else if ((m = /^head\s+(\d+)$/i.exec(c))) rows = rows.slice(0, Number(m[1]));
     else if ((m = /^stats\s+count\(\)\s+by\s+span\(@timestamp,\s*(\d+)([smhd])\)$/i.exec(c))) {

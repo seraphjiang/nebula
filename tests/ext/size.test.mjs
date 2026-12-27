@@ -16,7 +16,8 @@ const BUDGET = {
   "extensions/explore": { js: 9400, css: 2200 },
   "extensions/dashboards": { js: 14800, css: 2700 },
   "extensions/search": { js: 6150, css: 2450 },
-  "extensions/explorer": { js: 17400, css: 3500 },
+  // X24.2 Explorer redesign: plain search compiler and assist, events list, pills, saved menu, prefs. Measured 25.0 KB JS / 4.6 KB CSS gzip (was 16.1 / 3.2); budget about 3% above.
+  "extensions/explorer": { js: 25800, css: 4800 },
   "extensions/metrics": { js: 14800, css: 2900 },
   "extensions/trace": { js: 20000, css: 3550 },
   "extensions/datasources": { js: 10100, css: 2550 },
