@@ -36,6 +36,7 @@ const canary = "CANARY-pa55w0rd-9f3a"
 
 // fake is an in-test connector. Its Test and Query errors deliberately leak the secret, to prove redaction.
 type fake struct {
+	failMsg  atomic.Pointer[string] // overrides the text of a failing Test
 	mu       sync.Mutex
 	lastReq  connector.Request
 	lastInst connector.Instance
@@ -73,6 +74,9 @@ func (f *fake) Test(ctx context.Context, in connector.Instance) error {
 		time.Sleep(time.Duration(d))
 	}
 	if in.Secrets["password"] != canary {
+		if m := f.failMsg.Load(); m != nil {
+			return errors.New(*m)
+		}
 		return errors.New("auth failed")
 	}
 	if strings.Contains(string(in.Config), "bad") {

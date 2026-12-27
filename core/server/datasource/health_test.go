@@ -77,6 +77,13 @@ func (h *healthEnv) createBad(token, name string) string {
 	return r.JSON["id"].(string)
 }
 
+// createWrongPassword makes a datasource whose address is fine and whose password is wrong: the case a credential replacement fixes.
+func (h *healthEnv) createWrongPassword(token, name string) string {
+	r := h.do("POST", "/v1/datasources", token, map[string]any{"name": name, "type": "fake", "config": map[string]any{"url": "http://good"}, "secrets": map[string]any{"password": "wrong"}})
+	h.want(r, 201, "")
+	return r.JSON["id"].(string)
+}
+
 func TestHealthManyReadersCauseOneProbePerInterval(t *testing.T) {
 	h := newHealthEnv(t, 5*time.Minute)
 	id := h.create("admin-a", "main")
@@ -238,5 +245,49 @@ func TestHealthFollowsEditAndDelete(t *testing.T) {
 	h.want(h.do("DELETE", "/v1/datasources/"+id, "admin-a", nil), 204, "")
 	if s, _ := h.status("user-a", id); s != "absent" {
 		t.Fatalf("deleted datasource still listed: %s", s)
+	}
+}
+
+// R28-01: a reader sees a stable code and a generic sentence; only an administrator gets the connector's detail (which may name addresses).
+func TestHealthErrorDetailIsForAdminsOnly(t *testing.T) {
+	h := newHealthEnv(t, 5*time.Minute)
+	leak := "dial tcp 10.0.3.7:9200: destination 10.0.3.7 is private (db-internal.corp)"
+	h.fake.failMsg.Store(&leak)
+	id := h.createWrongPassword("admin-a", "broken")
+	eventually(t, "failure", func() bool { s, _ := h.status("user-a", id); return s == "error" })
+	item := func(token string) map[string]any {
+		r := h.do("GET", "/v1/datasources/health", token, nil)
+		for _, it := range r.JSON["items"].([]any) {
+			if m := it.(map[string]any); m["id"] == id {
+				return m
+			}
+		}
+		t.Fatal("datasource missing")
+		return nil
+	}
+	u := item("user-a")
+	if u["reason"] != "failed" || u["message"] == "" {
+		t.Fatalf("reader should get a stable code and a generic message: %v", u)
+	}
+	for _, bad := range []string{"10.0.3.7", "db-internal", "dial tcp"} {
+		if m, _ := u["message"].(string); contains(m, bad) {
+			t.Fatalf("reader sees %q in %q", bad, m)
+		}
+	}
+	if a, _ := item("admin-a")["message"].(string); !contains(a, "10.0.3.7") {
+		t.Fatalf("admin lost the detail: %q", a)
+	}
+}
+
+// R28-02: replacing only a credential (the usual fix for an auth failure) re-probes at once, however far away the backoff had put the next check.
+func TestHealthCredentialReplacementReprobesAtOnce(t *testing.T) {
+	h := newHealthEnv(t, 5*time.Minute)
+	id := h.createWrongPassword("admin-a", "broken")
+	eventually(t, "failure", func() bool { s, _ := h.status("user-a", id); return s == "error" })
+	before := h.fake.tests.Load()
+	h.want(h.do("PATCH", "/v1/datasources/"+id, "admin-a", map[string]any{"secrets": map[string]any{"password": canary}}), 200, "")
+	eventually(t, "reprobed after only the credential changed", func() bool { s, _ := h.status("user-a", id); return s == "ok" })
+	if h.fake.tests.Load() <= before {
+		t.Fatal("no new probe")
 	}
 }

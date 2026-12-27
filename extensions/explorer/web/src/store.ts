@@ -197,7 +197,7 @@ export function createExplorer(ctx: ExtensionContext, opts: { analyzeDelayMs?: n
     /** Open the trace of a log line (the Trace extension, M8.8, owns the page). */
     openTrace(id: string) { ctx.ui.navigate(traceLink(id, s.dsId)); },
     /** The Metrics page with the request rate of a service over this range. */
-    openMetrics(service: string) { markPivot("metrics"); ctx.ui.navigate(metricsLink(service, s.range)); },
+    openMetrics(service: string) { const link = metricsLink(service, s.range); markPivot(link); ctx.ui.navigate(link); },
     /** May the current user replace or delete this saved query? (the view hides the button when not) */
     canModify: (q: SavedItem) => canModify(q, ctx.user),
     setSavedScope(v: "user" | "tenant") { set({ savedScope: v }); },

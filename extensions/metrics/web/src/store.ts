@@ -44,6 +44,7 @@ export function createMetrics(ctx: ExtensionContext, opts: { analyzeDelayMs?: nu
     ds,
 
     async init(params?: URLSearchParams) {
+      const pivot = params ? takePivot("metrics", params) : false; // every arrival with an address consumes the mark
       try {
         const list = await listProm(ctx);
         set({ datasources: list, ready: true, loading: false, setupError: "" });
@@ -59,7 +60,7 @@ export function createMetrics(ctx: ExtensionContext, opts: { analyzeDelayMs?: nu
         if (want.kind) p.kind = want.kind;
         if (Object.keys(p).length) set(p);
         void api.loadSaved();
-        if (want.queries) { api.analyzeSoon(0); if (opts.autoRun && s.dsId && takePivot("metrics")) void api.run(); } // only a pivot made inside the app runs; a pasted link just fills the form
+        if (want.queries) { api.analyzeSoon(0); if (opts.autoRun && s.dsId && pivot) void api.run(); } // only a pivot made inside the app runs; a pasted link just fills the form
         else if (opts.autoRun && s.dsId && s.status === "idle" && !Object.keys(s.results).length) void api.run();
       } catch (e) { set({ loading: false, ready: false, setupError: errMessage(e) }); }
     },
@@ -224,7 +225,7 @@ export function createMetrics(ctx: ExtensionContext, opts: { analyzeDelayMs?: nu
     /** What the agent and tests see: small, never whole series. */
     /** Replace query A with `text` and run it (starter chips). */
     async runStarter(text: string) { api.setText("A", text); await api.run(); },
-    openTraces(service: string) { markPivot("traces"); ctx.ui.navigate(tracesLink(service)); },
+    openTraces(service: string) { const link = tracesLink(service); markPivot(link); ctx.ui.navigate(link); },
     summary() {
       const res = Object.fromEntries(s.queries.map((q) => [q.id, s.results[q.id] ? { series: s.results[q.id]!.series.length, ms: s.results[q.id]!.ms, warnings: s.results[q.id]!.warnings, truncated: s.results[q.id]!.truncated } : null]));
       return { datasourceId: s.dsId, datasourceName: ds()?.name, queries: s.queries.map((q) => ({ id: q.id, text: q.text, valid: s.analyses[q.id]?.valid ?? null, errors: (s.analyses[q.id]?.diagnostics ?? []).filter((d) => d.severity === "error").map((d) => d.message) })),

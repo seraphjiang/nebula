@@ -154,7 +154,7 @@ paths:
       description: >-
         Reads the server-side health record; it never contacts a backend and writes no audit event, so it is cheap for every page to call. A background
         probe refreshes it about every datasource.health_interval (default 5 minutes; 0 turns the probe off and every status stays unknown until an
-        administrator refreshes). Failing datasources are probed less often (exponential backoff, at least 15 minutes apart). Types that bill per call
+        administrator refreshes). Failing datasources are probed less often (exponential backoff, at least 15 minutes apart); changing a datasource's settings or replacing its credentials makes it due at once. A failure shows a stable reason code and a generic message to readers; only administrators see the connector's detail. Types that bill per call
         (CloudWatch, Datadog, S3) report status skipped with reason metered unless the operator listed them in datasource.health_metered_types.
       x-nebula-mcp: { readOnly: true }
       responses:
@@ -1284,8 +1284,8 @@ components:
               id: { type: string }
               type: { type: string }
               status: { type: string, enum: [ok, error, unknown, skipped] }
-              reason: { type: string, enum: [metered, no_test], description: Why status is skipped }
-              message: { type: string, description: The connector's error with secrets removed, for status error }
+              reason: { type: string, enum: [metered, no_test, unreachable, auth_failed, blocked, timeout, failed], description: "Why status is skipped (metered, no_test) or the stable code of a failure (status error)" }
+              message: { type: string, description: "For status error: a generic sentence for readers; administrators get the connector's error with secrets removed (it can name internal addresses)" }
               checkedAt: { type: string, format: date-time }
               nextCheckAt: { type: string, format: date-time }
     DatasourcePage:
