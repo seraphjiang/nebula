@@ -452,3 +452,35 @@ Pass 2 headline: step bars all met (add data source 4, install 5, correlate 4, f
 - [ ] R42-03 (minor, design) frame messages untrusted: validate emit/action/options.patch; export bytes as Blob download or built data: image only (never SVG in the DOM); bind the port handshake to contentWindow and close it on reload; deep-freeze or clone frames before the in-realm mount
 - [ ] X30.5 Tour source format (user reference: Archify): `tours/*.tour.json` with schema (steps: caption, target selector or command, action, wait, duration), validator with stable rule codes, the recorder replaces a video only after the tour validates and completes; story mode in the help page (timeline, captions, step-by-step, keyboard, reduced motion) driven by the same source, so the video, the captions and the interactive walkthrough never drift
 - [ ] X30.6 One-page explainer per help topic (conclusion first, one panel per question) and a workflow or architecture diagram per feature (Migration, Explorer, Metrics, Traces), authored as typed source, rendered offline in light/dark, a11y text alternatives
+
+### X32 Security hardening from the first design review (docs/SECURITY-DESIGN-REVIEW.md; user rule: fix any hole at once, architecture included, extensions redo)
+Note: the review calls these X30.n; renamed X32.n here because X30 is the help extension. S-ids are the review's hole ids.
+- [ ] X32.1 (BLOCKER, now) S-001 extension asset serving: authenticate and tenant-check `/ext/`, `sandbox` CSP + `nosniff` + CORP on every response, type allowlist, refuse html/svg/xml at install and serve, never sniff; e2e tenant B and anonymous get 404, navigating to an asset cannot read cookies
+- [ ] X32.2 (BLOCKER) S-002 sandboxed runtime and bridge: sandbox-host origin, frame loader, MessageChannel bridge, permission to operationId map in the OpenAPI spec (`x-nebula-ext-permission`), extension-bound short-lived capability tokens, audit `via`, first-party key list, legacy compatibility mode with deadline, `engines.runtime`; all third-party extensions rebuild, bump, re-sign
+- [ ] X32.3 (BLOCKER) S-002 step-up (WebAuthn, password fallback in a shell dialog) bound to operation digest for the sensitive operation list, `x-nebula-step-up` in the spec
+- [ ] X32.4 (major, now) S-003 storage ownership enforced server side (`kv:read:<id>`, shared keys, audit cross reads)
+- [ ] X32.5 (major) S-004 signer pinning and namespaces (id+key pin, rotatesTo, signer_changed refusal, namespaces, first-party prefixes)
+- [ ] X32.6 (major, now: items 2 and 3) S-005 revocation model: sticky revocations, mandatory signed index outside file:, then ranges, key revocation, minSafeVersion, revocation.changed kill switch, advisories feed, `nebula ext advisories`
+- [ ] X32.7 (major) S-006 shell realm and secrets: freeze platform prototypes, secrets display and step-up outside the document, no sessionStorage bearer in production
+- [ ] X32.8 (major) S-007 integrity: `web.integrity` in manifest and archive signature, import map integrity, `nebula ext verify`, periodic verification
+- [ ] X32.9 (major) S-008 viz isolation: frame runtime for packs (ADR 0002 section 15; supersedes X28.10 and R42-01..03), fail closed for third-party packs until frames exist
+- [ ] X32.10 (major, now) S-009 one install check on all paths, ownership order, revoked never owns (R41-03 done in part)
+- [ ] X32.11 (medium) S-010 CSP and Trusted Types (nonce import map, no inline style, Permissions-Policy, CORP, DNS prefetch off)
+- [ ] X32.12 (medium) S-011 attribution of extension text in shell chrome
+- [ ] X32.13 (medium) S-012 agent surface: ignore extension `safe`, scope ceiling for agent runs, approvals for tenant-wide writes, guarded dialer for MCP/OIDC/registry fetches
+- [ ] X32.14 (medium) S-013 OAuth dynamic registration limits (expiry, caps, consent shows redirect host)
+- [ ] X32.15 (minor, now) S-015 schema loader deny-all (R41-05 done) and S-019 production refuses dev defaults
+- [ ] X32.16 (minor) S-017 package structure rules; S-018 audit failure fails sensitive ops, transactional viz settings
+- [ ] X32.17 (medium) sandbox e2e suite (egress canaries: HTTP, DNS, WebRTC, navigation; flood and heartbeat; clickjacking; flags; hash mismatch)
+- [ ] X32.18 (medium) second review pass: WASM limits, vault, OIDC, connectors, Explorer/Trace/Dashboards, supply chain, deploy
+
+### Review pass 43 (feedback/20261227-pass43.md, review of the security design review)
+- [ ] R43-01 (major, plan) S-003 storage ownership cannot be enforced server side while all in-realm extensions share one session cookie: ship audit + namespacing now, real enforcement with S-002 extension-bound tokens (X32.2), with a forged-extId test
+- [ ] R43-02 (major, plan) S-005 revocation needs authority scoping: honour a revocation only if signed by the operator advisory key or the key pinned for that extension id; a registry's own revocations only inside a namespace the operator granted it; `nebula.` namespace hard-coded to the first-party key; no registry can kill first-party ids or another publisher's key
+- [ ] R43-03 (major, plan) S-012 agent surface raised to Major: taint rule (any write or egress tool call needs approval with provenance once untrusted data is in the model context), model output rendered with no active markup, injection test set in CI (X32.13)
+- [ ] R43-04 (minor) frame `link` message cannot rely on a shell-seen gesture (clicks inside the frame are invisible to the shell): redesign (user activation relayed by the frame, shell confirms)
+- [ ] R43-05 (minor) SVG export never sanitized and inlined; Blob or <img> only
+- [ ] R43-06 (minor) authenticated /ext/ cache headers become `private` (revisits R13-02)
+- [ ] R43-07 (minor) sandbox origin must be a different registrable domain; session cookies carry no Domain attribute (enforced check at startup)
+- [ ] R43-08 (nit) block service-worker registration from /ext/ and name the WebRTC residual in ADR 0002 section 15
+- [ ] R43-09 (nit) doc contradictions (public bundle versus S-016, copy versus transfer) and a per-page frame cap
