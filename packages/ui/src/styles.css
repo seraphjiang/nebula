@@ -195,14 +195,14 @@
 @media (prefers-reduced-motion: reduce) { .nb-spinner { animation-duration: 2.4s; } .nb-skeleton { animation: none; } }
 
 /* Dialog, overlay */
-.nb-overlay { position: fixed; inset: 0; background: var(--nb-overlay); display: flex; align-items: center; justify-content: center; z-index: 50; animation: nb-fade var(--nb-dur-2) var(--nb-ease); padding: 12px; }
+.nb-overlay { position: fixed; inset: 0; background: var(--nb-overlay); display: flex; align-items: center; justify-content: center; z-index: 50; animation: nb-fade var(--nb-dur-2) var(--nb-ease); padding: 12px; overscroll-behavior: contain; }
 .nb-dialog { background: var(--nb-card); color: var(--nb-fg); border: 1px solid var(--nb-border); border-radius: var(--nb-radius-xl);
-  box-shadow: var(--nb-shadow); padding: 22px; width: min(500px, 100%); max-height: 88vh; overflow: auto; animation: nb-pop var(--nb-dur-2) var(--nb-ease); }
+  box-shadow: var(--nb-shadow); padding: 22px; width: min(500px, 100%); max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); overflow: auto; overscroll-behavior: contain; animation: nb-pop var(--nb-dur-2) var(--nb-ease); }
 .nb-dialog:focus { outline: none; }
 .nb-dialog-title { margin: 0 0 4px; font-size: var(--nb-text-lg); font-weight: 650; letter-spacing: -.01em; }
 .nb-dialog-desc { margin: 0 0 14px; color: var(--nb-muted-fg); font-size: var(--nb-text-sm); }
 .nb-dialog h3 { font-size: var(--nb-text-sm); margin: 16px 0 6px; font-weight: 600; }
-.nb-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; flex-wrap: wrap; }
+.nb-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin: 20px 0 -22px; padding: 12px 0 22px; flex-wrap: wrap; position: sticky; bottom: -22px; background: var(--nb-card); } /* sticky footer: the primary action never scrolls out of a tall dialog */
 @keyframes nb-fade { from { opacity: 0; } }
 @keyframes nb-pop { from { opacity: 0; transform: translateY(6px) scale(.98); } }
 @media (prefers-reduced-motion: reduce) { .nb-overlay, .nb-dialog, .nb-toast, .nb-menu { animation: none; } }
@@ -258,7 +258,9 @@
   padding: 4px 8px; border-radius: var(--nb-radius-sm); font-size: var(--nb-text-xs); font-weight: 500; white-space: nowrap; z-index: 60; pointer-events: none; box-shadow: var(--nb-shadow-2); }
 
 /* Toast */
-.nb-toasts { position: fixed; right: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; z-index: 70; max-width: calc(100vw - 32px); }
+.nb-toasts { position: fixed; left: calc(var(--nb-nav-cur, var(--nb-sidebar-w)) + 16px); bottom: 16px; display: flex; flex-direction: column; gap: 8px; z-index: 70; max-width: calc(100vw - 32px); pointer-events: none; }
+.nb-toasts > * { pointer-events: auto; }
+@media (max-width: 800px) { .nb-toasts { left: 16px; right: 16px; } .nb-toasts > .nb-toast { width: auto; pointer-events: none; } .nb-toasts > .nb-toast .nb-iconbtn { pointer-events: auto; } }
 .nb-toast { background: var(--nb-card); color: var(--nb-fg); border: 1px solid var(--nb-border); border-radius: var(--nb-radius-lg); box-shadow: var(--nb-shadow-2);
   padding: 10px 10px 10px 12px; width: 340px; max-width: 100%; display: flex; gap: 10px; align-items: flex-start; font-size: var(--nb-text-sm); animation: nb-pop var(--nb-dur-2) var(--nb-ease); }
 .nb-toast .nb-icon { margin-top: 1px; color: var(--nb-info); }
@@ -502,8 +504,9 @@
 /* motion: pages rise in, lists stagger lightly; nothing loops except spinners */
 /* transform only: a fade would put text at partial opacity while axe or a screenshot measures contrast */
 @keyframes nb-rise { from { transform: translateY(6px); } }
-.nb-main > * { animation: nb-rise var(--nb-dur-3) var(--nb-ease) both; }
-.nb-stagger > * { animation: nb-rise var(--nb-dur-3) var(--nb-ease) both; }
+/* no entry animation on the extension host box: a transform (even animated) makes it the containing block of position:fixed and clipped every dialog (X25.5); an opacity fade made axe measure blended colours */
+.nb-main > * { animation: none; }
+.nb-stagger > * { animation: nb-rise var(--nb-dur-3) var(--nb-ease) backwards; }
 .nb-stagger > *:nth-child(2) { animation-delay: 30ms; } .nb-stagger > *:nth-child(3) { animation-delay: 60ms; } .nb-stagger > *:nth-child(4) { animation-delay: 90ms; }
 .nb-stagger > *:nth-child(n+5) { animation-delay: 120ms; }
 @media (prefers-reduced-motion: reduce) { .nb-main > *, .nb-stagger > * { animation: none; } }

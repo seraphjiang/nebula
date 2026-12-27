@@ -158,3 +158,18 @@ Re-measured with `node scripts/ux-metrics.mjs --out=docs/ux/review3/fixes-b` (be
 - Tests: `tests/ui/x25-lane-b.spec.mjs`, updated `datasources`, `settings`, `migrate`, `ux` specs, view specs (`datasources`, `admin`, `home`, `migrate`), flows `add-data-source` and `install-and-enable-extension` in `scripts/lib/ux-flows.mjs` (ratchet fails on regression).
 - Not fixed here: at 390 px the install flow still does not complete in automation (the Store tab is not reachable, as before for the row menu), and the API token and metrics-to-traces flows fail in the harness both before and after. The add dialog can still start above the viewport until the modal fix (U01, lane A) lands; the new Playwright steps click the type tile with a dispatched click for that reason.
 - Density after (1440, fixes-b/metrics.json): Home content share 23% to 15% and controls 36 to 33 (fewer duplicate rows leave more empty space, which lane C/D layout work or a denser Home should use), Dashboards 15% to 13% (controls 28 to 25), Migration 7% to 6% (controls 23 to 21), the Add data source dialog 22% to 31% (controls 34 to 47 because of the type tiles). Videos `video/add-data-source.webm` and `video/install-and-enable-extension.webm` were re-recorded after the fix (the "before" versions are in git history).
+
+## Fixes
+
+### X25.5 and X25.6: dialogs and toasts (U01, U02, U03, U10)
+
+Cause of U01/U02: two things in the shell and kit made `position: fixed` relative to the extension's page box, not the window. The extension host had `contain: content` (layout and paint containment), and `.nb-main > *` ran an entry animation with a `transform` and fill mode `both`, which keeps a stacking context after it ends (the scrim then sat under the top bar). Fixes, all in the shared layer so every extension benefits:
+
+- `shell/app.ts` host style is `contain: style` only. The closed shadow root, frozen built-ins and CSP seals (docs/ISOLATION.md R31/R32) are untouched; the only change is that an extension's own fixed overlay can now cover the window, which is what a modal is.
+- The page-rise entry animation on `.nb-main > *` is removed (a transform kept the page box as containing block and a stacking context; an opacity fade made axe measure blended colours). `.nb-stagger` keeps its rise with fill mode `backwards`.
+- `.nb-dialog`: `max-height: calc(100dvh - 24px)`, internal scroll, sticky footer (`.nb-dialog-actions`) so Add / Approve is always visible, at 1440 and 390.
+- Toasts (kit `ToastProvider` and shell `notify`): bottom, left-aligned beside the navigation (never over the right-hand action column), `pointer-events: none` on the region (boxes themselves take events; on phones only the dismiss button does), default 3 s (errors 6 s, was 5 s and 6 s), dismissible, paused while hovered or focused.
+- Tests: `tests/ui/overlays.spec.mjs` (dialog box and its primary button inside the viewport at 1440 and 390 for Add data source and the install approve dialog, scrim covers the window and the top bar, Review and approve clickable within 800 ms of the install toast).
+- Evidence (after): `shots/U01-modal-clipped.jpg`, `U02-modal-scrim-host-only.jpg`, `U03-toast-covers-action.jpg`, `U10-mobile-datasource-form.jpg` (re-captured with `scripts/ux-capture.mjs`; the before images are in git history).
+
+Measured after (scripts/ux-metrics.mjs, 1440): waiting on a toast in add-data-source 5971 ms to 575 ms, install-and-enable-extension 7081 ms to 1242 ms, add-sample-data 572 to 136 ms; steps unchanged. Short videos: `video/add-data-source.webm`, `video/add-data-source-390.webm`. The three `tests/ui/overlays.spec.mjs` tests fail on the unfixed shell host style, kit animation and toast placement (checked).
