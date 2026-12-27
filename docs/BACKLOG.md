@@ -517,3 +517,11 @@ Note: the review calls these X30.n; renamed X32.n here because X30 is the help e
 - [ ] X33.4 Replay extension (reads a trace, rebuilds steps, runs them in the sandboxed frame, shows expected vs observed).
 - [ ] X33.5 Root cause analysis extension using the AI model interface (confirm before hook-up).
 - [ ] X33.6 Ties: the agent panel and AI chat use the AI model extension interface.
+
+## X34 Alerting, anomaly detection, notifications (user request 2026-12-27, docs/REQUIREMENTS.md)
+- [ ] X34.1 Design (ADR plus docs/ALERTING.md, docs/NOTIFICATIONS.md): rule model and evaluation (server side scheduler versus datasource ruler), alert states and history, silences and routing, anomaly detector interface (statistical first, AI model optional via X33), the core notification interface for channel extensions, tenancy, RBAC, secrets, egress, cost and load limits, security design review.
+- [ ] X34.2 Core interfaces in `@nebula/sdk` and the server: alert rule and state types, notification channel point (`contributes.notifications`), scheduler, audit, permissions, conformance kit.
+- [ ] X34.3 Alerting extension: rules editor from a panel or query, states, history, silences, test notification.
+- [ ] X34.4 Notification channel extensions: webhook, email (SMTP), one chat tool; each separable, with a mock channel as the sample.
+- [ ] X34.5 Anomaly detection extension: seasonal baseline detector and threshold-free alerts over metrics; detector interface so others can ship detectors; optional AI explanation via the X33 interface.
+- [ ] X34.6 Ties: Home and Dashboards show alert state; the agent panel can list and silence alerts (approval needed); Help topics and a tour; sample alerts in the sample data extension.
