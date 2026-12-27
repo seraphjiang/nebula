@@ -28,7 +28,7 @@ export interface HostRegistry {
   /** Generative UI components extensions contribute, keyed "<extensionId>.<name>". */
   components: Map<string, AgentComponentDef & { extensionId: string; key: string }>;
   /** View context snapshots, keyed "<extensionId>:<key>". */
-  contexts: Map<string, { extensionId: string; key: string; snapshot: unknown }>;
+  contexts: Map<string, { extensionId: string; key: string; snapshot: unknown; sensitive: boolean }>;
   /** Context providers of extensions, keyed "<extensionId>.<id>". Only the shell reads them (at send time); no extension API returns them. */
   providers: Map<string, ContextProviderDef & { extensionId: string; key: string }>;
   /** Slash commands, keyed "<extensionId>.<name>". */
@@ -252,9 +252,9 @@ export function createHostContext(d: HostDeps): HostContext {
     (console[lvl === "debug" ? "debug" : lvl] as (...a: unknown[]) => void)(`[${id}]`, msg, fields ?? "");
   const log: Logger = { debug: mk("debug"), info: mk("info"), warn: mk("warn"), error: mk("error") };
 
-  const setContext: AgentApi["setContext"] = (key, snap) => {
+  const setContext: AgentApi["setContext"] = (key, snap, opts) => {
     const k = id + ":" + key;
-    const v = { extensionId: id, key, snapshot: snap };
+    const v = { extensionId: id, key, snapshot: snap, sensitive: opts?.sensitive !== false };
     reg.contexts.set(k, v);
     reg.onChange();
     return track({ dispose() { if (reg.contexts.get(k) === v) { reg.contexts.delete(k); reg.onChange(); } } });

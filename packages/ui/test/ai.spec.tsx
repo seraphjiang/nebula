@@ -84,10 +84,10 @@ test("ChatPanel: send flow, stream rendering, approval wiring, custom ui_block",
   assert.ok(m.q("[data-status=running]"));
   const send = m.qa("form button")[0] as HTMLButtonElement;
   assert.equal(send.disabled, true, "empty input disables send");
-  await type(m.q('input[aria-label="Message"]'), "  hello ");
+  await type(m.q('textarea[aria-label="Message"]'), "  hello ");
   await fire(m.q("form"), "submit");
   assert.deepEqual(sent, ["hello"]);
-  assert.equal(m.q<HTMLInputElement>('input[aria-label="Message"]').value, "", "cleared after send");
+  assert.equal(m.q<HTMLTextAreaElement>('textarea[aria-label="Message"]').value, "", "cleared after send");
   await click(m.qa(".nb-approval button")[0]);
   assert.deepEqual(decided, ["apapproved"]);
   m.unmount();
@@ -97,7 +97,7 @@ test("ChatPanel: blocks sending while streaming and shows caret on last agent me
   const sent: string[] = [];
   const m = await mountShadow(<ChatPanel events={[{ type: "message", text: "abc" }]} streaming onSend={(t) => sent.push(t)} />);
   assert.ok(m.q("[data-testid=caret]"));
-  await type(m.q('input[aria-label="Message"]'), "x");
+  await type(m.q('textarea[aria-label="Message"]'), "x");
   await fire(m.q("form"), "submit");
   assert.deepEqual(sent, []);
   m.unmount();

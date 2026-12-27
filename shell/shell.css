@@ -17,6 +17,7 @@ a:where(:not([class])) { color: var(--nb-link); } /* :where keeps this unlayered
 .nb-route-loading { display: grid; gap: 14px; max-width: 40rem; padding-top: 6px; }
 .nb-route-loading .nb-skeleton:first-child { height: 28px; width: 40%; }
 .nb-sidebar-foot .nb-user { padding-bottom: 2px; }
+.nb-sidebar-foot > .nb-nav-item { margin-bottom: 4px; }
 .nb-user-actions { display: flex; gap: 4px; }
 .nb-theme-btn { position: relative; }
 body { transition: padding-right var(--nb-dur-2) var(--nb-ease); }

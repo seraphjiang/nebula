@@ -207,12 +207,16 @@ export interface AgentToolDef<I = unknown, O = unknown> {
   readOnly?: boolean;
   handler(input: I, signal: AbortSignal): O | Promise<O>;
 }
+/** `sensitive` (default true): the snapshot may hold query text or rows of data, so the shell sends it only after the person turns on "Send page data" for the conversation (secret-like fields are masked either way). Pass false for a snapshot that is only ids and counts. */
+export interface ContextOpts { sensitive?: boolean }
 /** Adds a snapshot of what the extension knows to the context sent with each message. Declared at contributes.agent.contextProviders[].id. */
 export interface ContextProviderDef {
   id: string;
   description: string;
   /** Called synchronously when a message is sent. Keep it small (output over 1 KB is cut) and free of secrets; it is untrusted data for the model. */
   provide(): unknown;
+  /** Default true: the output may hold query text or data rows, so it is withheld from the model until the person turns on "Send page data" for the conversation. Set false only for output that is never user data. */
+  sensitive?: boolean;
 }
 /** Renders a block the agent emits (a chart, a trace, a frame). The model names it as component "ext:<extensionId>.<id>". Declared at contributes.agent.renderers[].id. */
 export interface RendererDef<P = unknown> {
@@ -249,9 +253,9 @@ export interface AgentApi {
   /** Needs "agent:contribute" and contributes.agent.views. */
   registerSidePanelView?(def: SidePanelViewDef): Disposable;
   /** Publish a semantic snapshot of what the user is looking at. Replaces the previous value for the key. */
-  publishContext(key: string, snapshot: unknown): Disposable;
+  publishContext(key: string, snapshot: unknown, opts?: ContextOpts): Disposable;
   /** Same as publishContext; the snapshot is sent to the agent with the next message (kept small, treated as untrusted data). */
-  setContext(key: string, snapshot: unknown): Disposable;
+  setContext(key: string, snapshot: unknown, opts?: ContextOpts): Disposable;
   registerAction<I, O>(def: FrontendActionDef<I, O> | AgentActionDef<I, O>): Disposable;
   registerComponent<P>(def: AgentComponentDef<P>): Disposable;
   /** Open the agent panel with a prompt, optionally attaching context keys. */

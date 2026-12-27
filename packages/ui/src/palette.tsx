@@ -4,7 +4,7 @@
 //   - a command may declare input fields (from its JSON schema): choosing it opens an inline form, Enter runs it, the result shows below
 //   - focus returns to where it was when the palette closes
 import type { ComponentChildren } from "preact";
-import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "./components.js";
 import { Button } from "./primitives.js";
 
@@ -12,7 +12,12 @@ export interface CommandField { name: string; type: "string" | "number" | "integ
   /** A secret-like string (format password, writeOnly or a name that looks like a credential): masked, never autofilled, hidden from the page context, cleared after the run. */
   secret?: boolean }
 export interface Command {
-  id: string; label: string; hint?: string; run: (input?: Record<string, unknown>) => unknown | Promise<unknown>;
+  id: string; label: string;
+  /** A short human line under the title (a section or a place, never a command id or a path). */
+  hint?: string;
+  /** Developer data (a command id, an extension id): shown as the row's tooltip only. */
+  tip?: string;
+  run: (input?: Record<string, unknown>) => unknown | Promise<unknown>;
   /** Section title (Go to, Commands, Agent, ...). */
   group?: string; icon?: string; keywords?: string; shortcut?: string;
   /** Input fields; when present the palette asks for them before running. */
@@ -89,6 +94,17 @@ export function CommandPalette(p: {
     const el = prev.current as HTMLElement | null; prev.current = null; if (el?.focus) el.focus();
   }, [p.open]);
   useEffect(() => { listRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" }); }, [idx, rows]);
+  // The list never ends in a half row: its height is the bottom of the last option that fits under the cap (the cap is the CSS max-height).
+  useLayoutEffect(() => {
+    const el = listRef.current; if (!el) return;
+    el.style.maxHeight = "";
+    const cap = Math.min(430, (globalThis.innerHeight || 800) * 0.56), top = el.getBoundingClientRect().top;
+    if (el.scrollHeight <= cap) return; // everything fits: nothing is cut
+    const pad = parseFloat(getComputedStyle(el).paddingBottom) || 0;
+    let fit = 0;
+    for (const ch of Array.from(el.children) as HTMLElement[]) { const b = ch.getBoundingClientRect().bottom - top + el.scrollTop; if (ch.getAttribute("role") === "option" && b + pad <= cap) fit = b + pad; }
+    if (fit > 0) el.style.maxHeight = fit + "px";
+  }, [rows, p.open, form]);
   if (!p.open) return null;
 
   const exec = async (c: Command, input?: Record<string, unknown>) => {
@@ -129,7 +145,7 @@ export function CommandPalette(p: {
             const head = !q.trim() && r.group !== lastGroup ? (lastGroup = r.group) : null;
             return [
               head && <li role="presentation" class="nb-cmd-group" key={"g" + head}>{head}</li>,
-              <li key={r.c.id} id={`${uid}-o-${i}`} role="option" class="nb-cmd-item" aria-selected={i === idx} data-testid={`palette-item`} data-cmd={r.c.id}
+              <li key={r.c.id} id={`${uid}-o-${i}`} role="option" class="nb-cmd-item" aria-selected={i === idx} data-testid={`palette-item`} data-cmd={r.c.id} title={r.c.tip}
                 onMouseMove={() => idx !== i && setIdx(i)} onClick={() => choose(r.c)}>
                 {r.c.icon && <Icon name={r.c.icon} size={16} />}
                 <span class="nb-cmd-main"><span class="nb-cmd-title"><Marked text={r.c.label} marks={r.marks} /></span>{(q.trim() ? `${r.group}${r.c.hint ? " · " + r.c.hint : ""}` : r.c.hint) && <span class="nb-cmd-sub">{q.trim() ? `${r.group}${r.c.hint ? " · " + r.c.hint : ""}` : r.c.hint}</span>}</span>

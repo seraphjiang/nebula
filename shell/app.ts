@@ -277,8 +277,12 @@ const allNav = (): NavEntry[] => {
     .filter((n) => (seen.has(n.ext + ":" + n.id) ? false : (seen.add(n.ext + ":" + n.id), true)))
     .sort((a, b) => (a.order ?? 100) - (b.order ?? 100) || a.title.localeCompare(b.title));
 };
-const sectionOf = (n: NavEntry) => n.section ?? (n.ext === SHELL_EXT ? (n.route.startsWith("/admin") ? "Administration" : "Account") : "Apps");
-const iconOf = (n: NavEntry) => (n.icon && n.icon in ICONS ? n.icon : n.route.startsWith("/admin") ? "shield" : n.route.startsWith("/me") ? "puzzle" : "layers");
+// Navigation has two groups: Apps and Workspace (data sources, sample data, extensions, settings: everything an admin sets up). What was
+// "Admin", "Administration" and "Settings" before is one group. Account (My extensions) lives in the user menu at the foot of the sidebar.
+const WORKSPACE = new Set(["admin", "administration", "settings", "workspace"]);
+const sectionOf = (n: NavEntry) => (n.section && WORKSPACE.has(n.section.toLowerCase()) ? "Workspace" : n.section ?? (n.ext === SHELL_EXT ? (n.route.startsWith("/me") ? "Account" : "Workspace") : "Apps"));
+const SECTION_ORDER = ["Apps", "Workspace"];
+const iconOf = (n: NavEntry) => (n.icon && n.icon in ICONS ? n.icon : n.route.startsWith("/admin") ? "puzzle" : n.route.startsWith("/me") ? "user" : "layers");
 const isHere = (route: string, path: string) => path === route || (route !== "/" && path.startsWith(route + "/"));
 const navLink = (title: string, route: string, icon: string, ext?: string) => {
   const a = el("a", "nb-nav-item");
@@ -306,7 +310,8 @@ function renderNav() {
   navList.append(home);
   const sections = new Map<string, NavEntry[]>();
   for (const n of items) { const k = sectionOf(n); (sections.get(k) ?? sections.set(k, []).get(k)!).push(n); }
-  for (const [label, list] of sections) {
+  const ordered = [...sections].filter(([k]) => k !== "Account").sort((a, b) => (SECTION_ORDER.indexOf(a[0]) + 1 || 99) - (SECTION_ORDER.indexOf(b[0]) + 1 || 99));
+  for (const [label, list] of ordered) {
     const g = el("div");
     const h = el("div", "nb-nav-label", label);
     h.setAttribute("aria-hidden", "true");
@@ -315,6 +320,7 @@ function renderNav() {
     g.append(h, l);
     navList.append(g);
   }
+  nav.querySelectorAll<HTMLElement>("[data-account]").forEach((a) => { if (isHere(a.dataset.account!, currentPath())) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
   renderCrumbs(items);
 }
 
@@ -324,8 +330,7 @@ function renderCrumbs(items = allNav()) {
   const trail: { label: string; route?: string }[] = [{ label: "Home", route: "/" }];
   if (path === "/") trail.length = 0, trail.push({ label: "Home" });
   else if (here) {
-    const m = /^([^:]{2,24}):\s+(.+)$/.exec(here.title); // "Admin: Extensions" reads as Admin > Extensions
-    if (m) trail.push({ label: m[1] }, { label: m[2] }); else trail.push({ label: here.title });
+    trail.push({ label: here.title });
   } else trail.push({ label: "Not found" });
   crumbs.textContent = "";
   const ol = el("ol");
@@ -473,7 +478,7 @@ const loadExtensions = () => Promise.all(boot.extensions.map((e) => loadExtensio
 let selectedDatasource: string | null = null;
 bus.on("core.datasource.selected", (v) => { const x = typeof v === "string" ? v : (v as { id?: string } | null)?.id; selectedDatasource = x ? x.slice(0, 128) : null; });
 views = await installViews({ fetchImpl: diag.fetch("shell"), registry, nav, base, headers: G.headers, user: boot.user, tenant: boot.tenant.id, navigate, notify,
-  selectDatasource: (id) => bus.emit("core.datasource.selected", id), selectedDatasource: () => selectedDatasource, navItems: () => allNav().map((n) => ({ title: n.title, route: n.route, icon: iconOf(n) })),
+  selectDatasource: (id) => bus.emit("core.datasource.selected", id), selectedDatasource: () => selectedDatasource, navItems: () => allNav().map((n) => ({ title: n.title, route: n.route, icon: iconOf(n), section: sectionOf(n) })),
   settingsEntries: () => allNav().filter((n) => n.ext !== SHELL_EXT && n.section?.toLowerCase() === "settings").map((n) => ({ title: n.title, route: n.route, ext: n.ext })) });
 await loadExtensionPoints();
 await loadExtensions();
@@ -563,4 +568,4 @@ bus.on("core.agent.state", (v) => {
 agentBtn.addEventListener("click", () => act(agentState?.open ? "agent.close" : "agent.open"));
 palette.addEventListener("click", () => act("palette.open"));
 // Agent panel + command palette (shell/agent): lazy chunk, failure never blocks the shell.
-import(/* @vite-ignore */ base + "/_shell/agent.js").then((m) => m.install({ confirm: confirmReq, routeRoot: () => mounted?.root ?? null, base, headers: G.headers, boot, registry, bus, navigate, notify, currentPath, commands, navEntries: () => [{ title: "Home", route: "/", icon: "home" }, ...allNav().map((n) => ({ title: n.title, route: n.route, icon: iconOf(n) }))] })).catch((e) => console.error("[nebula] agent UI failed to load", e));
+import(/* @vite-ignore */ base + "/_shell/agent.js").then((m) => m.install({ confirm: confirmReq, routeRoot: () => mounted?.root ?? null, base, headers: G.headers, boot, registry, bus, navigate, notify, currentPath, commands, navEntries: () => [{ title: "Home", route: "/", icon: "home" }, ...allNav().map((n) => ({ title: n.title, route: n.route, icon: iconOf(n), section: sectionOf(n) }))] })).catch((e) => console.error("[nebula] agent UI failed to load", e));

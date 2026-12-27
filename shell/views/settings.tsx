@@ -1,12 +1,10 @@
-// Settings (admin): Extensions, Data sources, Workspace, and a slot for pages that extensions contribute.
-// The extension manager itself (install, approve, policy, uninstall) stays in the shell: this page embeds the same screen, so
-// every button goes through the command registry (extension.*). Data sources are managed by a required core extension (X19): the tab
+// Settings (admin): Data sources, Workspace, and a slot for pages that extensions contribute.
+// The extension manager (install, approve, policy, uninstall) is its own page, /admin/extensions ("Extensions" in the Workspace group): one destination. Data sources are managed by a required core extension (X19): the tab
 // links to its page when it is installed, otherwise it says to install it. Extensions add their own settings pages with a nav entry
 // whose section is "Settings".
 import { useMemo } from "preact/hooks";
 import { Button, EmptyState, PageHeader, Table, Tabs } from "@nebula/ui";
 import type { Api } from "./api";
-import { AdminExtensions } from "./admin";
 import { Alert, Loading, useAsync } from "./kit";
 import { ops } from "./ops";
 import { getCommands } from "../automation/instance";
@@ -50,12 +48,12 @@ function TokensTab(p: Props) {
 }
 
 export function Settings(p: Props) {
-  const initial = (() => { try { const t = new URL(location.href).searchParams.get("tab"); return t && ["extensions", "datasources", "workspace", "tokens", "more"].includes(t) ? t : "extensions"; } catch { return "extensions"; } })();
+  // Extensions are managed on their own page (/admin/extensions, the Extensions entry of the Workspace group), not repeated here.
+  const initial = (() => { try { const t = new URL(location.href).searchParams.get("tab"); return t && ["datasources", "workspace", "tokens", "more"].includes(t) ? t : "workspace"; } catch { return "workspace"; } })();
   return (
     <div class="nbv" data-view="settings">
-      <PageHeader title="Settings" description="Administer this workspace: install and approve extensions, connect data sources. People turn on the approved extensions under My extensions." />
+      <PageHeader title="Settings" description="Workspace details, data source connections and API tokens. Install and approve extensions under Extensions." />
       <Tabs label="Settings" defaultValue={initial} tabs={[
-        { id: "extensions", label: "Extensions", content: <AdminExtensions api={p.api} embedded /> },
         { id: "datasources", label: "Data sources", content: (
           <div data-testid="settings-datasources">
             {p.entries.some((e) => e.route === DATASOURCES_PAGE)
@@ -66,7 +64,7 @@ export function Settings(p: Props) {
         { id: "workspace", label: "Workspace", content: <Workspace {...p} /> },
         { id: "more", label: "From extensions", content: p.entries.length === 0
           ? <EmptyState icon="puzzle" title="No extension settings pages" description="An extension adds a page here with a navigation entry whose section is Settings." />
-          : <ul data-testid="settings-extension-pages">{p.entries.map((e) => <li key={e.ext + e.route}><a href={e.route} data-testid={`settings-page-${e.ext}`} data-nebula-command="nav.go"
+          : <ul data-testid="settings-extension-pages">{p.entries.map((e) => <li key={e.ext + e.route}><a class="nb-link" href={e.route} data-testid={`settings-page-${e.ext}`} data-nebula-command="nav.go"
               onClick={(ev) => { ev.preventDefault(); getCommands().ui("nav.go", { path: e.route }).catch(() => {}); }}>{e.title}</a> <span class="nbv-muted">{e.ext}</span></li>)}</ul> },
         { id: "tokens", label: "API tokens", content: <TokensTab {...p} /> },
       ]} />

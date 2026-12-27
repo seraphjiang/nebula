@@ -46,7 +46,7 @@ export function ToolCallCard(p: { name: string; input: unknown; status: "running
   const tone = p.status === "ok" ? "success" : p.status === "error" ? "danger" : "primary";
   return (
     <details class="nb-tool" data-status={p.status} open={p.status === "error"}>
-      <summary><Icon name="bolt" size={14} /><code>{p.name}</code><Badge tone={tone} dot>{p.status === "running" ? "running" : p.status}</Badge></summary>
+      <summary><span class="nb-tool-ico"><Icon name="bolt" size={13} /></span><span class="nb-tool-name" title={p.name}>{p.name}</span><Badge tone={tone} dot>{p.status === "running" ? "running" : p.status}</Badge></summary>
       <pre aria-label="Input">{pretty(p.input)}</pre>
       {p.status === "ok" && p.output !== undefined && <pre aria-label="Output">{pretty(p.output)}</pre>}
       {p.status === "error" && <pre aria-label="Error" role="alert">{p.error?.message ?? pretty(p.error)}</pre>}
@@ -62,7 +62,7 @@ export function ApprovalPrompt(p: {
   const id = useId();
   return (
     <div class="nb-approval" role="group" aria-labelledby={`${id}-t`} data-decision={p.decision}>
-      <div id={`${id}-t`} class="nb-approval-head"><Icon name="shield" size={16} /><strong>Approval needed:</strong> <code>{p.action}</code></div>
+      <div id={`${id}-t`} class="nb-approval-head"><span class="nb-approval-ico"><Icon name="shield" size={15} /></span><span class="nb-approval-title"><strong>Approval needed</strong><code>{p.action}</code></span></div>
       {p.diff !== undefined && <pre aria-label="Proposed change">{pretty(p.diff)}</pre>}
       {p.input !== undefined && p.diff === undefined && <pre aria-label="Input">{pretty(p.input)}</pre>}
       {p.decision ? <Badge tone={p.decision === "approved" ? "success" : "danger"}>{p.decision}</Badge> : (
@@ -104,28 +104,42 @@ export interface ChatPanelProps {
   /** Replace the default approval card (for example to add session scope or a diff view). */
   renderApproval?: (it: Extract<ChatItem, { kind: "approval" }>) => ComponentChildren;
   placeholder?: string;
+  /** Starter prompts for the empty state (a click sends the text). */
+  suggestions?: string[];
+  /** Headline and sentence of the empty state. */
+  emptyTitle?: string; emptyText?: string;
 }
 export function ChatPanel(p: ChatPanelProps) {
   const [text, setText] = useState("");
   const log = useRef<HTMLDivElement>(null);
   const items = foldEvents(p.events);
   useEffect(() => { const l = log.current; if (l) l.scrollTop = l.scrollHeight; }, [items.length, p.events.length]);
+  const box = useRef<HTMLTextAreaElement>(null);
   const send = (e: Event) => {
     e.preventDefault();
     const t = text.trim();
     if (!t || p.streaming) return;
     p.onSend(t); setText("");
   };
+  // The composer is a multi-line field that grows with its text (up to about eight lines): Enter sends, Shift+Enter starts a new line.
+  useEffect(() => { const b = box.current; if (!b) return; b.style.height = "auto"; b.style.height = Math.min(b.scrollHeight, 168) + "px"; }, [text]);
+  const hintId = useId();
   return (
     <div class={cx("nb-chat")}>
       <div class="nb-chat-log" ref={log} role="log" aria-label="Conversation" tabIndex={0}>
-        {!items.length && <div class="nb-chat-empty"><Icon name="sparkles" size={22} /><strong>Ask the agent</strong><span>It can look things up, propose changes and ask for your approval first.</span></div>}
+        {!items.length && <div class="nb-chat-empty"><span class="nb-chat-empty-mark"><Icon name="sparkles" size={20} /></span><strong>{p.emptyTitle ?? "Ask the agent"}</strong><span>{p.emptyText ?? "It can look things up, propose changes and ask for your approval first."}</span>
+          {!!p.suggestions?.length && <ul class="nb-chat-suggest" aria-label="Suggested prompts">{p.suggestions.map((t) => <li key={t}><button type="button" class="nb-chat-suggestion" disabled={p.streaming} onClick={() => p.onSend(t)}><span>{t}</span><Icon name="chevron-right" size={14} /></button></li>)}</ul>}
+        </div>}
         {items.map((it, i) => <div key={i} style="display:contents">{renderItem(it, i === items.length - 1, p)}</div>)}
       </div>
       <form class="nb-chat-form" onSubmit={send}>
-        <input class="nb-input" aria-label="Message" placeholder={p.placeholder ?? "Ask the agent..."} value={text}
-          onInput={(e) => setText((e.target as HTMLInputElement).value)} />
-        <Button type="submit" disabled={p.streaming || !text.trim()}><Icon name="send" size={14} />Send</Button>
+        <div class="nb-chat-compose">
+          <textarea ref={box} class="nb-chat-input" rows={1} aria-label="Message" aria-describedby={hintId} placeholder={p.placeholder ?? "Ask the agent..."} value={text}
+            onInput={(e) => setText((e.target as HTMLTextAreaElement).value)}
+            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(e); } }} />
+          <Button type="submit" size="sm" disabled={p.streaming || !text.trim()}><Icon name="send" size={14} />Send</Button>
+        </div>
+        <span class="nb-chat-hint" id={hintId}><kbd class="nb-kbd">Enter</kbd> to send, <kbd class="nb-kbd">Shift Enter</kbd> for a new line</span>
       </form>
     </div>
   );

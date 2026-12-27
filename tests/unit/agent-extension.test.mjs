@@ -76,7 +76,7 @@ test("scripted model: finds the extension tool in the context, proposes it, the 
   const { reg, h } = mount("nebula.agent-sample");
   await SAMPLE.default.activate(h.ctx);
   const host = AC.createActionHost({ registry: reg, navigate: () => {}, openPanel: () => false, routeRoot: () => null });
-  const ctxOf = () => CX.buildContext({ path: "/x", query: "", registry: reg, actions: host.list(), components: BL.componentNames(reg) });
+  const ctxOf = () => CX.buildContext({ path: "/x", query: "", registry: reg, actions: host.list(), components: BL.componentNames(reg), sendPageData: true });
   // The model sees only this JSON. It picks the tool by its description, and the renderer from the component list.
   const model = (ctx) => {
     const tool = ctx.frontendActions.find((a) => /words/i.test(a.description));
@@ -124,7 +124,7 @@ test("isolation: providers are keyed by their owner, cannot be read through ctx,
   b.h.ctx.agent.registerContextProvider({ id: "p", description: "d", provide: () => ({ mine: "B-private" }) });
   b.h.ctx.agent.registerContextProvider({ id: "boom", description: "d", provide() { throw new Error("x"); } });
   b.h.ctx.agent.registerContextProvider({ id: "big", description: "d", provide: () => "y".repeat(5000) });
-  const ctx = CX.buildContext({ path: "/", query: "", registry: reg, actions: [], components: [] });
+  const ctx = CX.buildContext({ path: "/", query: "", registry: reg, actions: [], components: [], sendPageData: true });
   assert.deepEqual(ctx.extensions["ext.a:p"], { mine: "A-private" });
   assert.deepEqual(ctx.extensions["ext.b:p"], { mine: "B-private" });
   assert.equal(ctx.extensions["ext.b:boom"], "(provider failed)");

@@ -47,7 +47,7 @@ test.describe("command palette", () => {
     await expect(trigger).toBeFocused();
     await page.keyboard.press("Control+k");
     await expect(input).toBeFocused();
-    await page.keyboard.type("adm ext");
+    await page.keyboard.type("ext");
     const first = page.getByTestId("palette-item").first();
     await expect(first).toContainText("Extensions");
     await expect(input).toHaveAttribute("aria-activedescendant", (await first.getAttribute("id")) ?? "");
@@ -139,12 +139,62 @@ test.describe("density and navigation", () => {
   });
 });
 
+test.describe("shell polish (docs/UX-CRITIQUE.md M3, M6, M7)", () => {
+  test("navigation has two groups, no 'Admin:' prefix, one Extensions entry; Account sits with the user", async ({ asRole }) => {
+    const page = await asRole("admin");
+    await page.goto("/"); await ready(page);
+    const nav = page.getByTestId("main-nav");
+    const labels = await nav.locator(".nb-nav-label").allTextContents();
+    expect(labels).toEqual(["Apps", "Workspace"]);
+    await expect(nav.getByRole("link", { name: /^Admin/ })).toHaveCount(0);
+    await expect(nav.getByRole("link", { name: "Extensions", exact: true })).toHaveCount(1);
+    await expect(nav.locator(".nb-sidebar-foot").getByTestId("nav-me-extensions")).toBeVisible();
+  });
+
+  test("palette rows carry human titles and hints, never command ids or paths, and the list ends on a whole row", async ({ asRole }) => {
+    const page = await asRole("admin");
+    await page.goto("/"); await ready(page);
+    await openPalette(page);
+    const subs = await palette(page).locator(".nb-cmd-sub").allTextContents();
+    expect(subs.filter((t) => /^\/|^[a-z]+\.[a-z.]+$/.test(t.trim())), "no paths or ids as hints").toEqual([]);
+    await page.keyboard.type("e");
+    const cut = await palette(page).locator(".nb-cmd-list").evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      const opts = [...el.querySelectorAll('[role="option"]')];
+      const pad = parseFloat(getComputedStyle(el).paddingBottom) || 0; // the list's own bottom padding is not a row
+      const visible = opts.filter((o) => o.getBoundingClientRect().top < box.bottom - pad - 1);
+      const last = visible[visible.length - 1];
+      return last ? last.getBoundingClientRect().bottom - box.bottom : 0;
+    });
+    expect(cut, "the last visible row is not clipped by the list bottom").toBeLessThanOrEqual(1);
+  });
+
+  test("agent panel: chips use page names, the empty state suggests prompts, Enter sends and Shift+Enter adds a line", async ({ asRole }) => {
+    const page = await asRole("admin");
+    await page.goto("/me/extensions"); await ready(page);
+    await page.getByTestId("agent-toggle").click();
+    const agent = page.locator("#nb-agent");
+    await expect(agent.getByTestId("agent-chips")).toContainText("My extensions");
+    await expect(agent.getByTestId("agent-chips").locator(".nb-badge")).toHaveText("My extensions");
+    // R29-01: the disclosure lists what is sent with its real value; page data is opt-in and off
+    await agent.getByTestId("agent-context").locator("summary").first().click();
+    await expect(agent.locator('[data-ctx="route"]')).toContainText("/me/extensions");
+    await expect(agent.getByTestId("send-page-data")).not.toBeChecked();
+    await expect(agent.getByRole("list", { name: "Suggested prompts" }).getByRole("button")).toHaveCount(3);
+    const box = agent.getByLabel("Message");
+    await box.fill("line one");
+    await box.press("Shift+Enter");
+    await box.pressSequentially("line two");
+    expect(await box.inputValue()).toBe("line one\nline two");
+  });
+});
+
 test.describe("Home", () => {
   test("shows a getting-started checklist for a fresh workspace and data source and extension sections", async ({ asRole }) => {
     const page = await asRole("admin");
     await page.goto("/"); await ready(page);
     const home = page.locator('[data-view="home"]');
-    await expect(home.getByRole("heading", { level: 1 })).toContainText(/Good (morning|afternoon|evening)|Working late/);
+    await expect(home.getByRole("heading", { level: 1 })).toContainText(/^Welcome back, \S+$/);
     await expect(home.getByTestId("getting-started")).toBeVisible();
     await expect(home.getByRole("progressbar")).toHaveAttribute("aria-valuemax", /\d/);
     await expect(home.getByRole("heading", { name: "Data sources" })).toBeVisible();

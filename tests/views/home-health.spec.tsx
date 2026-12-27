@@ -17,7 +17,7 @@ test("loading Home reads GET /v1/datasources/health and makes no POST (no probe,
     await settle();
     assert.deepEqual(api.calls.filter((c) => c.method !== "GET"), [], "a page load must not start backend work");
     assert.equal(api.calls.filter((c) => c.path === "/v1/datasources/health").length, 1);
-    assert.match(m.q('[data-testid="ds-logs"]').textContent!, /Connected · checked 2 min ago/);
+    assert.match(m.q('[data-testid="ds-logs"]').textContent!, /Healthy · 2 min ago/);
     assert.match(m.q('[data-testid="ds-billed"]').textContent!, /billed per call/);
     m.unmount();
   }

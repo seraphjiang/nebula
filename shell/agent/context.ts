@@ -3,6 +3,7 @@
 // frontend actions / UI components available.
 import type { HostRegistry } from "../../packages/sdk/src/host";
 import type { ActionSpec } from "./actions";
+import { maskSecrets } from "../automation/mask";
 
 export const MAX_CONTEXT_CHARS = 3600;
 export const PROVIDER_MAX = 1000;
@@ -11,22 +12,47 @@ export interface ContextInput {
   path: string; query: string; datasource?: string;
   registry: Pick<HostRegistry, "contexts"> & Partial<Pick<HostRegistry, "providers">>;
   actions: ActionSpec[]; components: string[];
+  /** The person turned on "Send page data" for this conversation: snapshots that may hold query text or rows (sensitive, the default) and the route's query string are included. */
+  sendPageData?: boolean;
 }
 
-export function buildContext(i: ContextInput): Record<string, unknown> {
+/** One thing the model is (or, if withheld, would be) told. The panel renders exactly these, so what is shown is what is sent. */
+export interface ContextEntry {
+  /** Stable key: a top-level key of the sent object ("route", "frontendActions", ...) or "extensions.<ext>:<key>". */
+  id: string; label: string; sent: boolean;
+  /** One line of the real value, truncated. */
+  preview: string;
+  /** The real JSON, truncated for display. */
+  json: string; bytes: number;
+  /** Page data that is only sent after the person opts in. */
+  sensitive?: boolean;
+}
+
+const humanize = (k: string) => { const t = k.replace(/[_.-]+/g, " ").trim(); return t.charAt(0).toUpperCase() + t.slice(1); };
+const oneLine = (v: unknown, n: number) => { const j = JSON.stringify(v) ?? "null"; return j.length > n ? j.slice(0, n - 1) + "…" : j; };
+
+/** The context for the next message together with its description. buildContext() returns `sent`; the panel lists `entries`. */
+export function buildContextParts(i: ContextInput, labels: { page?: string } = {}): { sent: Record<string, unknown>; entries: ContextEntry[] } {
   const extensions: Record<string, unknown> = {};
-  for (const c of i.registry.contexts.values()) extensions[c.extensionId + ":" + c.key] = c.snapshot;
+  const withheld: { id: string; label: string }[] = [];
+  const keep = (sensitive: boolean) => !sensitive || i.sendPageData === true;
+  for (const c of i.registry.contexts.values()) {
+    const id = c.extensionId + ":" + c.key;
+    if (keep(c.sensitive !== false)) extensions[id] = maskSecrets(c.snapshot); else withheld.push({ id, label: humanize(c.key) });
+  }
   // Context providers run now, one at a time, each isolated: a provider that throws or returns too much is skipped or cut.
   // The result is keyed by the owning extension; no extension receives another's output (only the shell calls provide()).
   for (const p of i.registry.providers?.values() ?? []) {
+    const id = p.extensionId + ":" + p.id;
+    if (!keep(p.sensitive !== false)) { withheld.push({ id, label: humanize(p.id) }); continue; }
     try {
-      const v = p.provide();
+      const v = maskSecrets(p.provide());
       const j = JSON.stringify(v);
-      extensions[p.extensionId + ":" + p.id] = j === undefined ? null : j.length > PROVIDER_MAX ? { truncated: j.slice(0, PROVIDER_MAX) } : v;
-    } catch { extensions[p.extensionId + ":" + p.id] = "(provider failed)"; }
+      extensions[id] = j === undefined ? null : j.length > PROVIDER_MAX ? { truncated: j.slice(0, PROVIDER_MAX) } : v;
+    } catch { extensions[id] = "(provider failed)"; }
   }
   const full = {
-    route: { path: i.path, ...(i.query ? { query: i.query } : {}) },
+    route: { path: i.path, ...(i.query && i.sendPageData ? { query: maskSecrets(i.query) } : {}) },
     ...(i.datasource ? { selectedDatasource: i.datasource } : {}),
     extensions,
     frontendActions: i.actions.map((a) => ({ id: a.id, description: a.description.slice(0, 160), safe: a.safe, schema: a.schema })),
@@ -34,11 +60,29 @@ export function buildContext(i: ContextInput): Record<string, unknown> {
     howToUse: "Call the render_ui tool: component \"frontend_action\" with props {actionId, input, reason} proposes a browser action (the user confirms), any other component name shows a UI block.",
   };
   const size = (v: unknown) => JSON.stringify(v).length;
-  if (size(full) <= MAX_CONTEXT_CHARS) return full;
+  let sent: Record<string, unknown>;
   // Too big: drop schemas first, then extension snapshots, never the route.
   const slim = { ...full, frontendActions: full.frontendActions.map(({ schema: _s, ...r }) => r) };
-  if (size(slim) <= MAX_CONTEXT_CHARS) return slim;
   const slimmer = { ...slim, extensions: Object.fromEntries(Object.keys(extensions).map((k) => [k, "(omitted: too large)"])) };
-  if (size(slimmer) <= MAX_CONTEXT_CHARS) return slimmer;
-  return { route: full.route, ...(full.selectedDatasource ? { selectedDatasource: full.selectedDatasource } : {}), note: "context truncated" };
+  if (size(full) <= MAX_CONTEXT_CHARS) sent = full;
+  else if (size(slim) <= MAX_CONTEXT_CHARS) sent = slim;
+  else if (size(slimmer) <= MAX_CONTEXT_CHARS) sent = slimmer;
+  else sent = { route: full.route, ...(full.selectedDatasource ? { selectedDatasource: full.selectedDatasource } : {}), note: "context truncated" };
+  return { sent, entries: describeSent(sent, withheld, labels) };
 }
+
+function describeSent(sent: Record<string, unknown>, withheld: { id: string; label: string }[], labels: { page?: string }): ContextEntry[] {
+  const out: ContextEntry[] = [];
+  const add = (id: string, label: string, v: unknown, sensitive = false) => {
+    const j = JSON.stringify(v, null, 2) ?? "null";
+    out.push({ id, label, sent: true, sensitive, preview: oneLine(v, 48), json: j.length > 1200 ? j.slice(0, 1200) + "\n…" : j, bytes: JSON.stringify(v)?.length ?? 0 });
+  };
+  for (const [k, v] of Object.entries(sent)) {
+    if (k === "extensions") { for (const [ek, ev] of Object.entries(v as Record<string, unknown>)) add("extensions." + ek, humanize(ek.split(":").slice(1).join(":") || ek), ev, true); continue; }
+    add(k, k === "route" ? labels.page ?? "Page" : k === "selectedDatasource" ? "Data source" : k === "frontendActions" ? "Actions it can propose" : k === "uiComponents" ? "Blocks it can show" : k === "howToUse" ? "Instructions" : humanize(k), v, k === "route" && !!(v as { query?: unknown }).query);
+  }
+  for (const w of withheld) out.push({ id: "extensions." + w.id, label: w.label, sent: false, sensitive: true, preview: "Not sent. Turn on Send page data to include it.", json: "", bytes: 0 });
+  return out;
+}
+
+export function buildContext(i: ContextInput): Record<string, unknown> { return buildContextParts(i).sent; }
