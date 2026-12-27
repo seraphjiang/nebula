@@ -29,8 +29,15 @@ func init() {
 			if env.Services != nil {
 				o.Audit = env.Services.Audit
 			}
+			if env.Log != nil {
+				o.Log = func(msg string, args ...any) { env.Log.Warn(msg, args...) }
+			}
 			svc := viz.New(o)
+			// One hook on every path (R41-03): local installs here, upload review, install, update, approve and rollback in the store.
 			env.Ext.OnInstallCheck(svc.CheckInstall)
+			if env.Services != nil && env.Services.ExtStore != nil {
+				env.Services.ExtStore.OnInstallCheck(svc.CheckInstall)
+			}
 			return svc.Module(), nil, nil
 		}
 	}})

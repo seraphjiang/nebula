@@ -1,0 +1,244 @@
+{
+  "id": "nebula.viz-text",
+  "name": "Text visualizations",
+  "version": "0.1.0",
+  "description": "Markdown text panels and tag clouds. A visualization pack: it draws what the host gives it and asks for no permissions.",
+  "categories": [
+    "visualization"
+  ],
+  "engines": {
+    "nebula": "^0.1.0",
+    "sdk": "^0.1.0",
+    "viz": "^1.0.0"
+  },
+  "web": {
+    "entry": "web/index.js",
+    "isolation": "shadow"
+  },
+  "contributes": {
+    "visualizations": [
+      {
+        "id": "nebula.viz.markdown",
+        "version": "1.0.0",
+        "title": "Markdown",
+        "description": "Formatted text with dashboard variables in ${name}. No raw HTML.",
+        "icon": "file-text",
+        "category": "text",
+        "aliases": [
+          "osd:markdown",
+          "grafana:text"
+        ],
+        "engines": {
+          "viz": "^1.0.0"
+        },
+        "accepts": [],
+        "capabilities": [],
+        "interactions": [],
+        "preview": "web/src/markdown/preview.svg",
+        "sizeHint": {
+          "minW": 2,
+          "minH": 1,
+          "defaultW": 4,
+          "defaultH": 2
+        },
+        "optionsSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Options of nebula.viz.markdown",
+          "properties": {
+            "text": {
+              "type": "string",
+              "default": "",
+              "maxLength": 20000
+            },
+            "interpolate": {
+              "type": "boolean",
+              "default": true
+            },
+            "fontSize": {
+              "enum": [
+                "small",
+                "medium",
+                "large"
+              ],
+              "default": "medium"
+            }
+          }
+        },
+        "editorSchema": {
+          "sections": [
+            {
+              "id": "content",
+              "title": "Content",
+              "fields": [
+                {
+                  "path": "/text",
+                  "widget": "code",
+                  "label": "Markdown",
+                  "help": "Headings, bold, italic, code, lists, links. Use ${name} for a dashboard variable."
+                },
+                {
+                  "path": "/interpolate",
+                  "widget": "toggle",
+                  "label": "Replace ${variables}"
+                },
+                {
+                  "path": "/fontSize",
+                  "widget": "segmented",
+                  "label": "Text size",
+                  "options": [
+                    "small",
+                    "medium",
+                    "large"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "id": "nebula.viz.tagcloud",
+        "version": "1.0.0",
+        "title": "Tag cloud",
+        "description": "Words sized by weight; click a word to use it as a filter.",
+        "icon": "tags",
+        "category": "text",
+        "aliases": [
+          "osd:tagcloud"
+        ],
+        "engines": {
+          "viz": "^1.0.0"
+        },
+        "accepts": [
+          {
+            "shape": "table",
+            "min": {
+              "string": 1,
+              "number": 1
+            },
+            "max": {
+              "frames": 1
+            }
+          }
+        ],
+        "capabilities": [
+          "click"
+        ],
+        "interactions": [
+          "filter"
+        ],
+        "preview": "web/src/tagcloud/preview.svg",
+        "sizeHint": {
+          "minW": 3,
+          "minH": 2,
+          "defaultW": 4,
+          "defaultH": 3
+        },
+        "optionsSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Options of nebula.viz.tagcloud",
+          "properties": {
+            "termField": {
+              "type": "string",
+              "default": "",
+              "maxLength": 200
+            },
+            "weightField": {
+              "type": "string",
+              "default": "",
+              "maxLength": 200
+            },
+            "minFont": {
+              "type": "integer",
+              "default": 13,
+              "minimum": 12,
+              "maximum": 60
+            },
+            "maxFont": {
+              "type": "integer",
+              "default": 40,
+              "minimum": 12,
+              "maximum": 96
+            },
+            "scale": {
+              "enum": [
+                "linear",
+                "sqrt",
+                "log"
+              ],
+              "default": "sqrt"
+            },
+            "limit": {
+              "type": "integer",
+              "default": 60,
+              "minimum": 1,
+              "maximum": 200
+            }
+          }
+        },
+        "editorSchema": {
+          "sections": [
+            {
+              "id": "data",
+              "title": "Data",
+              "fields": [
+                {
+                  "path": "/termField",
+                  "widget": "field-picker",
+                  "label": "Term column",
+                  "bind": {
+                    "field": "string"
+                  }
+                },
+                {
+                  "path": "/weightField",
+                  "widget": "field-picker",
+                  "label": "Weight column",
+                  "bind": {
+                    "field": "number"
+                  }
+                },
+                {
+                  "path": "/limit",
+                  "widget": "number",
+                  "label": "Show at most"
+                }
+              ]
+            },
+            {
+              "id": "size",
+              "title": "Size",
+              "fields": [
+                {
+                  "path": "/minFont",
+                  "widget": "slider",
+                  "label": "Smallest text (px)"
+                },
+                {
+                  "path": "/maxFont",
+                  "widget": "slider",
+                  "label": "Largest text (px)"
+                },
+                {
+                  "path": "/scale",
+                  "widget": "segmented",
+                  "label": "Scale",
+                  "options": [
+                    "linear",
+                    "sqrt",
+                    "log"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "permissions": []
+}

@@ -1,0 +1,57 @@
+{
+  "sections": [
+    {
+      "id": "data",
+      "title": "Data",
+      "fields": [
+        {
+          "path": "/termField",
+          "widget": "field-picker",
+          "label": "Term column",
+          "bind": {
+            "field": "string"
+          }
+        },
+        {
+          "path": "/weightField",
+          "widget": "field-picker",
+          "label": "Weight column",
+          "bind": {
+            "field": "number"
+          }
+        },
+        {
+          "path": "/limit",
+          "widget": "number",
+          "label": "Show at most"
+        }
+      ]
+    },
+    {
+      "id": "size",
+      "title": "Size",
+      "fields": [
+        {
+          "path": "/minFont",
+          "widget": "slider",
+          "label": "Smallest text (px)"
+        },
+        {
+          "path": "/maxFont",
+          "widget": "slider",
+          "label": "Largest text (px)"
+        },
+        {
+          "path": "/scale",
+          "widget": "segmented",
+          "label": "Scale",
+          "options": [
+            "linear",
+            "sqrt",
+            "log"
+          ]
+        }
+      ]
+    }
+  ]
+}

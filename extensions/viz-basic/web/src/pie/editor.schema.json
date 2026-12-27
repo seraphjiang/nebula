@@ -1,0 +1,74 @@
+{
+  "sections": [
+    {
+      "id": "style",
+      "title": "Style",
+      "fields": [
+        {
+          "path": "/donut",
+          "widget": "slider",
+          "label": "Donut hole",
+          "help": "0 is a pie"
+        },
+        {
+          "path": "/label",
+          "widget": "segmented",
+          "label": "Slice label",
+          "options": [
+            "none",
+            "percent",
+            "value"
+          ]
+        },
+        {
+          "path": "/limit",
+          "widget": "number",
+          "label": "Slices before Other"
+        },
+        {
+          "path": "/sort",
+          "widget": "toggle",
+          "label": "Largest first"
+        }
+      ]
+    },
+    {
+      "id": "data",
+      "title": "Data",
+      "fields": [
+        {
+          "path": "/xField",
+          "widget": "field-picker",
+          "label": "Name column",
+          "bind": {
+            "field": "string"
+          }
+        },
+        {
+          "path": "/valueField",
+          "widget": "field-picker",
+          "label": "Value column",
+          "bind": {
+            "field": "number"
+          }
+        },
+        {
+          "path": "/unit",
+          "widget": "unit",
+          "label": "Unit"
+        }
+      ]
+    },
+    {
+      "id": "legend",
+      "title": "Legend",
+      "fields": [
+        {
+          "path": "/legend/show",
+          "widget": "toggle",
+          "label": "Show legend"
+        }
+      ]
+    }
+  ]
+}

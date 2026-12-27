@@ -21,6 +21,7 @@ test("permDiff splits added, kept and removed permissions", () => {
 test("describePermission explains known permissions and flags unknown ones", () => {
   assert.match(describePermission("datasource:logs"), /"logs"/);
   assert.match(describePermission("kv"), /key\/value/);
+  assert.equal(describePermission("viz:render"), "Can see the data shown in panels of its types");
   assert.equal(describePermission("weird"), "Unknown permission");
 });
 

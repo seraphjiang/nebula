@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "description": "Options of nebula.viz.bar",
+  "properties": {
+    "orientation": {
+      "enum": [
+        "vertical",
+        "horizontal"
+      ],
+      "default": "vertical"
+    },
+    "stacking": {
+      "enum": [
+        "none",
+        "stacked",
+        "percent"
+      ],
+      "default": "none"
+    },
+    "xField": {
+      "type": "string",
+      "default": "",
+      "maxLength": 200
+    },
+    "seriesField": {
+      "type": "string",
+      "default": "",
+      "maxLength": 200
+    },
+    "valueField": {
+      "type": "string",
+      "default": "",
+      "maxLength": 200
+    },
+    "sort": {
+      "type": "boolean",
+      "default": true
+    },
+    "limit": {
+      "type": "integer",
+      "default": 30,
+      "minimum": 1,
+      "maximum": 200
+    },
+    "unit": {
+      "type": "string",
+      "default": "",
+      "maxLength": 24,
+      "description": "Unit id (percent, percentunit, s, ms, bytes, reqps, ...) or text appended to the value; empty uses the field's unit"
+    },
+    "showValues": {
+      "type": "boolean",
+      "default": true
+    },
+    "legend": {
+      "type": "object",
+      "additionalProperties": false,
+      "default": {
+        "show": true
+      },
+      "properties": {
+        "show": {
+          "type": "boolean",
+          "default": true
+        }
+      }
+    }
+  }
+}

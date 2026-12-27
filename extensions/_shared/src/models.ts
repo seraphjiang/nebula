@@ -53,7 +53,9 @@ export function newId(name = "", rnd: () => number = Math.random): string {
 }
 
 // ---------- grid layout ----------
-type Box = Pick<Panel, "x" | "y" | "w" | "h">;
+export type Box = Pick<Panel, "x" | "y" | "w" | "h">;
+/** What the grid maths needs from a panel of any model version (v1 `Panel` here, v2 in panel-model.ts). */
+export type Placed = Box & { id: string };
 export const overlaps = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
 export function clampBox<T extends Box>(p: T): T {
@@ -62,9 +64,9 @@ export function clampBox<T extends Box>(p: T): T {
 }
 
 /** Resolve overlaps and pull panels up. The anchor panel keeps its spot; everything else flows around it. */
-export function settle(panels: readonly Panel[], anchorId?: string): Panel[] {
-  const order = [...panels].map(clampBox).sort((a, b) => (a.id === anchorId ? -1 : b.id === anchorId ? 1 : a.y - b.y || a.x - b.x));
-  const placed: Panel[] = [];
+export function settle<T extends Placed>(panels: readonly T[], anchorId?: string): T[] {
+  const order = [...panels].map((p) => clampBox(p)).sort((a, b) => (a.id === anchorId ? -1 : b.id === anchorId ? 1 : a.y - b.y || a.x - b.x));
+  const placed: T[] = [];
   for (const p of order) {
     let q = p;
     if (p.id !== anchorId) { q = { ...p, y: 0 }; while (placed.some((o) => overlaps(o, q))) q = { ...q, y: q.y + 1 }; }
@@ -74,16 +76,16 @@ export function settle(panels: readonly Panel[], anchorId?: string): Panel[] {
   return panels.map((p) => byId.get(p.id)!); // original order, stable for rendering and tab order
 }
 
-export const movePanel = (panels: readonly Panel[], id: string, dx: number, dy: number): Panel[] =>
+export const movePanel = <T extends Placed>(panels: readonly T[], id: string, dx: number, dy: number): T[] =>
   settle(panels.map((p) => (p.id === id ? { ...p, x: p.x + dx, y: p.y + dy } : p)), id);
-export const resizePanel = (panels: readonly Panel[], id: string, dw: number, dh: number): Panel[] =>
+export const resizePanel = <T extends Placed>(panels: readonly T[], id: string, dw: number, dh: number): T[] =>
   settle(panels.map((p) => (p.id === id ? { ...p, w: p.w + dw, h: p.h + dh } : p)), id);
 
-export const layoutHeight = (panels: readonly Panel[]) => panels.reduce((m, p) => Math.max(m, p.y + p.h), 0);
+export const layoutHeight = (panels: readonly Box[]) => panels.reduce((m, p) => Math.max(m, p.y + p.h), 0);
 
 /** A new panel at the bottom of the grid, 6 columns wide. */
-export function addPanel(panels: readonly Panel[], p: Omit<Panel, "x" | "y" | "w" | "h"> & Partial<Box>): Panel[] {
-  const np: Panel = clampBox({ x: 0, y: layoutHeight(panels), w: 6, h: 4, ...p });
+export function addPanel<T extends Placed>(panels: readonly T[], p: Omit<T, keyof Box> & Partial<Box>): T[] {
+  const np = clampBox({ x: 0, y: layoutHeight(panels), w: 6, h: 4, ...p } as unknown as T);
   return settle([...panels, np], np.id);
 }
 

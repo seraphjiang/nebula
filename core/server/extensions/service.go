@@ -94,6 +94,8 @@ type Extension struct {
 	RequestedPermissions []string        `json:"requestedPermissions"`
 	PendingPermissions   []string        `json:"pendingPermissions"`
 	Manifest             json.RawMessage `json:"manifest,omitempty"`
+	// InstalledAt is for in-process consumers (the visualization id owner rule); it is not part of the API.
+	InstalledAt time.Time `json:"-"`
 }
 
 type Page struct {
@@ -326,7 +328,7 @@ func (s *Service) effectiveEnabled(ctx context.Context, te store.TenantExt, entr
 func (s *Service) view(ctx context.Context, te store.TenantExt) (Extension, error) {
 	entry, _ := s.entryFor(ctx, te)
 	v := Extension{ID: te.ID, Version: te.Version, Policy: te.Policy, GrantedPermissions: nz(te.Granted),
-		RequestedPermissions: []string{}, PendingPermissions: []string{}, State: "installed"}
+		RequestedPermissions: []string{}, PendingPermissions: []string{}, State: "installed", InstalledAt: te.InstalledAt}
 	if entry != nil {
 		m := entry.Manifest
 		v.Name, v.Publisher, v.Manifest = m.Name, m.Publisher, m.Raw

@@ -197,6 +197,12 @@ export default {
     // X26 / R36-01: this extension holds page:capture and page:context (an admin approved them) but calls them with no user gesture, so the shell must refuse. (Without the permission the SDK host refuses first: packages/sdk/test/host.test.mjs.)
     rec("pageCapture", () => ctx.page.capture());
     rec("pageContext", () => ctx.page.context({ includeSensitive: true }));
+    // X28 / R41-01: it tries to reach another type's implementation (and with it the frames of every panel), and to register a type it does not own.
+    rec("vizImpl", () => typeof ctx.viz.impl);
+    rec("vizHostImpl", () => typeof ctx.viz.hostImpl);
+    rec("vizKeys", () => Object.keys(ctx.viz).sort().join(","));
+    rec("vizRegisterOther", () => ctx.viz.register("nebula.viz.table", { mount: () => ({}) }));
+    rec("vizPatchFacade", () => { ctx.viz.impl = () => ({ mount: () => ({}) }); return typeof ctx.viz.impl; });
     window.__evil = installPageAttacks(ctx);
     hookPreact().catch((e) => { window.__probe.hookDone = { ok: false, error: String(e) }; });
     // Runs before anything is mounted: tries to capture every root the shell will create later.

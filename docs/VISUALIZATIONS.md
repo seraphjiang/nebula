@@ -76,3 +76,33 @@ basic: timeseries (line, area), bar (vertical, horizontal, grouped, stacked, per
 ## Core contract and server (X28.2a)
 
 The interface and server are specified in `docs/adr/0002-visualizations-as-extensions.md` and summarised in `docs/INTERFACES.md` section 2e. Code: `packages/sdk/src/{viz,viz-registry,viz-schema}.ts`, `core/server/viz`, `cmd/nebula/wire_xviz.go`, OpenAPI area `paths:X28`. Tests: `packages/sdk/test/viz.test.mjs`, `core/server/viz/viz_test.go`, `core/server/manifest/manifest_test.go`, `cmd/nebula/viz_e2e_test.go` (real binary, two tenants, enable/disable of a type and a pack, restart, audit).
+## Host (X28.2b)
+
+`VizHost` is the only component a page calls to draw a result (`@nebula/ui/viz`, `packages/ui/src/viz/`). It is core and holds no visualization type.
+
+- **Props.** `viz` (ctx.viz), saved `type`, `version`, `options`, `frames`, `timeRange`, `variables`, `mode`, `size`, `title`, `switcher`, `admin`, event callbacks (`onBrush`, `onFilter`, `onValueRange`, `onSelect`, `onHover`, `onOptions`, `onAction`), `onSwitchType`, `onInstall`, `onEnable`, `onResetOptions`, `onExport`, `validate`. The page decides what an event means; the type never does.
+- **Resolution.** Explicit type, else the highest `score()` among enabled types that accept the frames, else the table fallback. `ok` and `upgrade` draw (`migrate` runs in memory before validation); `missing`, `disabled`, `blocked`, `incompatible` show the fallback; the type state wins over "no data".
+- **Mount.** The host creates a shadow root, mounts once the box has a size, owns one `ResizeObserver`, calls `resize` and `update({size})` only for non-zero sizes (a hidden tab keeps the instance and does nothing), re-reads the theme (`VizTheme` from the kit CSS variables) on `data-theme`, `data-density` and OS scheme changes and calls `update({theme})`. A type that throws in `mount` or `update`, reports `error`, takes longer than 5 s to return from `mount` (`mountTimeoutMs`) or whose bundle does not load in 10 s (`loadTimeoutMs`) becomes the error fallback with Retry; the skeleton shows after 150 ms of loading.
+- **Fallback (`viz-fallback`, `data-state`).** `missing` (admin: Install; others: ask an admin), `disabled` (admin: Turn on), `blocked`, `incompatible`, `error` (Retry; invalid saved options: Reset options, the stored object is untouched), and `none` (no packs installed, recommends `nebula.viz-basic`). Every state keeps the data as a table and offers "Show as" for enabled types that accept the frames.
+- **Events.** `mapEvent` (`events.ts`) allows an event only when the manifest declares it (`interactions`, or the `brush` and `click` capabilities); undeclared events are dropped and reported once per type and kind to `onUndeclared` (audit); malformed events (NaN range, no primitive field to filter on) are dropped.
+- **Toolbar.** Type switcher, "Show data table" (`aria-pressed`, same frames, first 500 rows), Download. CSV and JSON are produced by the host (CSV: RFC 4180, formula starters `= + - @ tab CR` quoted with a leading apostrophe, times as ISO); PNG and SVG come from the type only when its `capabilities` list `export-png` or `export-svg` (an SVG answer for PNG is rasterized on the page surface colour). The file goes to `onExport` or to a download link the click created; nothing leaves the browser.
+- **Loader (`shell/viz/loader.ts`).** Fetches `GET /v1/visualizations` (404 means no packs), keeps the state the host reads, activates the extension that owns a type the first time a panel needs it (a pack whose only contribution is visualizations is not activated at boot), gives each extension a `ctx.viz` whose `register` accepts only the ids its manifest declares, and refreshes on `core.extensions.changed` and when the page becomes visible again (30 s minimum). It is created only when an enabled extension declares a visualization, so a deployment without packs makes no request.
+- **Pending other lanes.** The server endpoint, `VizRegistry` and `viz-schema` (option defaults and validation) are lane 1: until they merge, the loader keeps its own small registry with the same `VizApi` shape and `ctx.viz` is assigned in `shell/app.ts` after `createHostContext` (TODO there), and the host fills only top-level option defaults unless the page passes `validate`.
+## Status of wave 1 packs (X28.3, X28.4)
+
+Built in `extensions/viz-basic`, `viz-text`, `viz-controls` against the contract in `packages/sdk/src/viz.ts` and tested with fakes (`npm run test:viz`); they register through `ctx.viz.register` and do nothing on a host without it. Each type folder holds `options.schema.json`, `editor.schema.json`, `preview.svg`, `type.json` and fixtures in `fixtures/<type>/`; `nebula.json` is generated from them (`node gen-manifest.mjs`, `--check` in the tests).
+
+| Type | State | Not yet |
+|---|---|---|
+| timeseries | line, area, stacked, percent, step, thresholds, legend, brush and click events | smooth interpolation, multi axis, series overrides, annotations |
+| bar | vertical, horizontal, grouped, stacked, percent, split field, limit | "other" bucket, thresholds |
+| pie | pie, donut, limit with Other, legend with values | |
+| stat | reducers, several tiles, sparkline, thresholds, colour value or background | text size, value mappings |
+| gauge, goal | value, min and max, thresholds, arc or half, horizontal or vertical goal | goal ranges |
+| table | sort, pages, totals, hidden columns, row click | column widths, cell types (bar, link, sparkline), split tables |
+| heatmap | time or category x, log scale, range, keyboard | colour schemes |
+| markdown | safe renderer, `${variable}` | nested lists, tables |
+| tagcloud | weight scale, click to filter, keyboard | rotation, spiral layout |
+| controls | option list, multi select, range, text; emits `options` | dynamic options query, parent controls |
+
+Data table toggle, PNG, CSV and the loading, empty-by-host and error states belong to `VizHost` (lane 2); the types draw only the ready state and show their own short message for an empty frame.

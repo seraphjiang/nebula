@@ -1,0 +1,47 @@
+{
+  "id": "nebula.viz.heatmap",
+  "version": "1.0.0",
+  "title": "Heat map",
+  "description": "Value by two dimensions: time or category across, category down.",
+  "icon": "grid",
+  "category": "basic",
+  "aliases": [
+    "osd:heatmap",
+    "grafana:heatmap"
+  ],
+  "engines": {
+    "viz": "^1.0.0"
+  },
+  "accepts": [
+    {
+      "shape": "table",
+      "min": {
+        "string": 1,
+        "number": 1,
+        "time": 1
+      }
+    },
+    {
+      "shape": "table",
+      "min": {
+        "string": 2,
+        "number": 1
+      }
+    }
+  ],
+  "capabilities": [
+    "export-svg",
+    "click"
+  ],
+  "interactions": [
+    "filter",
+    "timeRange"
+  ],
+  "preview": "web/src/heatmap/preview.svg",
+  "sizeHint": {
+    "minW": 4,
+    "minH": 3,
+    "defaultW": 6,
+    "defaultH": 3
+  }
+}

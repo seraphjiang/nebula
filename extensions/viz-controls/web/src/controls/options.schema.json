@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "description": "Options of nebula.viz.controls",
+  "properties": {
+    "controls": {
+      "type": "array",
+      "default": [],
+      "maxItems": 16,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "kind"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,63}$"
+          },
+          "kind": {
+            "enum": [
+              "options",
+              "range",
+              "text"
+            ]
+          },
+          "label": {
+            "type": "string",
+            "default": "",
+            "maxLength": 80
+          },
+          "field": {
+            "type": "string",
+            "default": "",
+            "maxLength": 200
+          },
+          "multiple": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      }
+    },
+    "values": {
+      "type": "object",
+      "default": {},
+      "description": "Current values by control id; written by the host from `options` events."
+    }
+  }
+}

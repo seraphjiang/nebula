@@ -151,15 +151,18 @@ export interface VizType {
 export interface VizApi {
   /** Contract version the host implements (VIZ_API_VERSION). */
   readonly apiVersion: string;
-  /** Attach the implementation for a type this extension declared. Throws for an undeclared id. */
+  /**
+   * Attach the implementation for a type this extension declared, owns (the server's list says so) and has enabled; it
+   * needs the "viz:render" permission. Throws otherwise, and when this extension already registered the id and has not
+   * disposed it. The host keeps a frozen copy, so changing `impl` afterwards has no effect. There is no way to read
+   * another extension's implementation: the host mounts types, extensions do not (R41-01).
+   */
   register(id: string, impl: VizType): Disposable;
   /** Enabled types for this tenant, for pickers and the host component. */
   list(opts?: { shape?: VizFrameShape; category?: string }): readonly VizTypeInfo[];
   /** Undefined when missing, disabled or blocked. */
   get(id: string): VizTypeInfo | undefined;
   resolve(ref: VizRef): VizResolution;
-  /** Implementation attached by the owning extension, if loaded. */
-  impl(id: string): VizType | undefined;
   /** Install, enable, disable, remove. */
   onChange(cb: () => void): Disposable;
 }

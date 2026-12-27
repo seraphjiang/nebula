@@ -21,8 +21,11 @@ import { fileURLToPath } from "node:url";
 // X25.5/X25.6: dialog sticky footer and viewport sizing, toast placement: ui.css 10.26 KB gzip measured, budget 10.4 KB.
 // X25.22 to X25.24 (lane F, merged with main): index.js 22175 B gzip measured (main's changes; lane F does not touch it), budget 21.8 KB; ui.css 10781 B gzip measured
 // (the rail tooltip and the tab bar scroll cue are about 0.25 KB of it), budget 10.7 KB.
-// X30.1: the help icon (question mark in a circle, for the Help top bar button): dist/index.js 22358 B gzip measured (about 35 B of it the icon), budget 22 KB.
-const BUDGET = { "dist/index.js": 22 * 1024, "dist/ui.css": 10.7 * 1024, "dist/charts.js": 12 * 1024, "dist/palette.js": 6 * 1024, "dist/data.js": 11.6 * 1024 };
+// X28.2b dist/viz.js (VizHost, fallback panel, data table toggle, downloads, event mapping, CSV with formula escaping; own stylesheet): a separate lazy entry like
+// charts, so the kit and the shell do not pay for it. 12220 B gzip measured; it carries its own copies of DataTable, Button, EmptyState and the icons it draws
+// (entries do not share code in this build, same as charts.js), budget 12.5 KB.
+// X30.1: the help icon (for the Help top bar button) pushes dist/index.js to 22358 B gzip measured (about 35 B of it the icon); budget 22 KB.
+const BUDGET = { "dist/index.js": 22 * 1024, "dist/ui.css": 10.7 * 1024, "dist/charts.js": 12 * 1024, "dist/palette.js": 6 * 1024, "dist/data.js": 11.6 * 1024, "dist/viz.js": 12.5 * 1024 };
 
 for (const [file, max] of Object.entries(BUDGET)) {
   test(`size budget: ${file} <= ${max} B gzip`, () => {
@@ -42,4 +45,11 @@ test("bundle keeps preact external (not inlined)", () => {
 test("the charts are not in the kit bundle (lazy: separate entry)", () => {
   const js = readFileSync(fileURLToPath(new URL("../dist/index.js", import.meta.url)), "utf8");
   assert.ok(!js.includes("nbc-legend"), "chart styles belong to dist/charts.js");
+});
+
+test("the visualization host is not in the kit bundle and holds no visualization type (lazy: separate entry)", () => {
+  const kit = readFileSync(fileURLToPath(new URL("../dist/index.js", import.meta.url)), "utf8");
+  assert.ok(!kit.includes("nbv-fallback"), "host styles belong to dist/viz.js");
+  const viz = readFileSync(fileURLToPath(new URL("../dist/viz.js", import.meta.url)), "utf8");
+  assert.ok(!/nebula\.viz\.[a-z]/.test(viz), "no type id is named in the host (every type is an extension)");
 });

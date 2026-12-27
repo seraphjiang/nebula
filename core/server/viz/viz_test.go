@@ -5,9 +5,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"nebula.dev/nebula/core/server/apierr"
+	"nebula.dev/nebula/core/server/audit"
 	"nebula.dev/nebula/core/server/config"
 	"nebula.dev/nebula/core/server/extensions"
 	"nebula.dev/nebula/core/server/manifest"
@@ -27,7 +30,7 @@ func write(t *testing.T, dir, name, body string) {
 const head = `"engines":{"nebula":"^0.1.0"},"web":{"entry":"web/index.js"}`
 
 func pack(id string, extra string, types ...string) string {
-	s := `{"id":"` + id + `","version":"1.0.0",` + head + extra + `,"contributes":{"visualizations":[`
+	s := `{"id":"` + id + `","version":"1.0.0",` + head + `,"permissions":["viz:render"]` + extra + `,"contributes":{"visualizations":[`
 	for i, ty := range types {
 		if i > 0 {
 			s += ","
@@ -47,12 +50,22 @@ type world struct {
 	cfg *config.Config
 }
 
-func newWorld(t *testing.T) *world {
+func newWorld(t *testing.T) *world { return newWorldHook(t, true) }
+
+// newWorldHook builds the world; hook false leaves the id clash check off, which is how content installed before the check
+// existed (or by a path that skipped it) ends up with two owners of one id.
+func newWorldHook(t *testing.T, hook bool) *world {
 	t.Helper()
 	dir := t.TempDir()
 	write(t, dir, "a", pack("x.packa", "", ty("x.viz.line", ""), ty("x.viz.bar", ""), ty("x.viz.old", `,"engines":{"viz":"^9.0.0"}`)))
 	write(t, dir, "b", pack("x.packb", "", ty("x.viz.pie", "")))
 	write(t, dir, "clash", pack("x.clash", "", ty("x.viz.pie", "")))
+	write(t, dir, "aaa", pack("x.aaa", "", ty("x.viz.pie", "")))
+	write(t, dir, "al1", pack("x.al1", "", ty("x.viz.one", `,"aliases":["osd:one","grafana:one"]`)))
+	write(t, dir, "al2", pack("x.al2", "", ty("x.viz.two", `,"aliases":["grafana:one"]`)))
+	write(t, dir, "al3", pack("x.al3", "", ty("x.viz.three", `,"aliases":["x.viz.one"]`)))
+	write(t, dir, "al4", pack("x.al4", "", ty("x.viz.osd", "")))
+	write(t, dir, "nogrant", pack("x.nogrant", "", ty("x.viz.ng", "")))
 	write(t, dir, "plain", `{"id":"x.plain","version":"1.0.0",`+head+`}`)
 	cat, errs := manifest.Scan(dir)
 	if len(errs) > 0 {
@@ -76,7 +89,9 @@ func newWorld(t *testing.T) *world {
 	cfg.AttachTenantStore(ts)
 	w := &world{ext: ext, cfg: cfg}
 	w.svc = New(Options{Source: ext, Settings: cfgSettings{cfg}})
-	ext.OnInstallCheck(w.svc.CheckInstall)
+	if hook {
+		ext.OnInstallCheck(w.svc.CheckInstall)
+	}
 	return w
 }
 
@@ -108,7 +123,11 @@ func code(err error) string {
 
 func (w *world) install(t *testing.T, tn, id string) {
 	t.Helper()
-	if _, err := w.ext.Install(as(tn, "admin"), extensions.InstallRequest{ID: id}, false); err != nil {
+	var grant []string
+	if id != "x.plain" {
+		grant = []string{"viz:render"}
+	}
+	if _, err := w.ext.Install(as(tn, "admin"), extensions.InstallRequest{ID: id, GrantPermissions: grant}, false); err != nil {
 		t.Fatal(id, err)
 	}
 	p := "default-on"
@@ -277,5 +296,129 @@ func TestUsageIsReportedWhenTheHookIsSet(t *testing.T) {
 		if (it.ID == "x.viz.line") != (it.Usage != nil) || (it.Usage != nil && *it.Usage != TypeUsage{Panels: 14, Dashboards: 6}) {
 			t.Errorf("%s: %+v", it.ID, it.Usage)
 		}
+	}
+}
+
+// The platform already refuses to approve an extension while a requested permission is not granted; the list repeats the
+// rule so a pack without viz:render never reaches the shell as usable, whatever state the store is in.
+func TestPackWithoutTheVizRenderGrantIsNotUsable(t *testing.T) {
+	w := newWorld(t)
+	if _, err := w.ext.Install(as("A", "admin"), extensions.InstallRequest{ID: "x.nogrant"}, false); err != nil {
+		t.Fatal(err)
+	}
+	p := "default-on"
+	if _, err := w.ext.Patch(as("A", "admin"), "x.nogrant", extensions.PolicyPatch{Policy: &p}, false); code(err) != "validation_failed" {
+		t.Fatalf("approval without the grant: %v", err)
+	}
+	l, _ := w.svc.List(as("A", "admin"))
+	if len(l.Items) != 1 || l.Items[0].State != "blocked" {
+		t.Fatalf("%+v", l.Items)
+	}
+	if _, err := w.svc.SetType(as("A", "admin"), "x.viz.ng", true, false); code(err) != "viz_blocked" {
+		t.Errorf("an admin cannot switch on a type whose pack lacks the grant: %v", err)
+	}
+}
+
+// The owner of a clashing id is the earlier installed extension, not the alphabetical one (R41-03).
+func TestClashOwnerIsTheEarlierInstalledNotTheAlphabeticalOne(t *testing.T) {
+	w := newWorldHook(t, false)
+	w.install(t, "A", "x.packb") // x.viz.pie, installed first
+	time.Sleep(5 * time.Millisecond)
+	w.install(t, "A", "x.aaa") // sorts first, installed later
+	l, err := w.svc.List(as("A", "read"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var owner, loser TypeInfo
+	for _, it := range l.Items {
+		if it.ID != "x.viz.pie" {
+			continue
+		}
+		if it.State == "enabled" {
+			owner = it
+		} else {
+			loser = it
+		}
+	}
+	if owner.Extension != "x.packb" || loser.Extension != "x.aaa" || loser.State != "blocked" || !strings.Contains(loser.Incompatible, "x.packb") {
+		t.Fatalf("owner %+v loser %+v", owner, loser)
+	}
+}
+
+func TestAliasClaimsAreRefusedAtInstall(t *testing.T) {
+	w := newWorld(t)
+	w.install(t, "A", "x.al1")
+	for id, what := range map[string]string{
+		"x.al2": "an alias another pack already claimed",
+		"x.al3": "an alias equal to another pack's type id",
+	} {
+		if _, err := w.ext.Install(as("A", "admin"), extensions.InstallRequest{ID: id}, false); code(err) != "viz_id_clash" {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	// the reverse: a type id that is another pack's alias
+	w2 := newWorld(t)
+	w2.install(t, "A", "x.al3")
+	if _, err := w2.ext.Install(as("A", "admin"), extensions.InstallRequest{ID: "x.al1"}, false); code(err) != "viz_id_clash" {
+		t.Errorf("the id of a type that another pack lists as alias: %v", err)
+	}
+}
+
+// Content that got past the install check still resolves deterministically: aliases that equal an id or were claimed
+// first by the owner in ownerOrder are dropped from the answer.
+func TestListDropsClashingAliases(t *testing.T) {
+	w := newWorldHook(t, false)
+	w.install(t, "A", "x.al1")
+	time.Sleep(5 * time.Millisecond)
+	w.install(t, "A", "x.al2")
+	w.install(t, "A", "x.al3")
+	l, _ := w.svc.List(as("A", "read"))
+	for _, it := range l.Items {
+		switch it.ID {
+		case "x.viz.one":
+			if len(it.Aliases) != 2 {
+				t.Errorf("the first claimant keeps its aliases: %v", it.Aliases)
+			}
+		case "x.viz.two", "x.viz.three":
+			if len(it.Aliases) != 0 {
+				t.Errorf("%s keeps %v", it.ID, it.Aliases)
+			}
+		}
+	}
+}
+
+func TestCheckInstallSkipsTheExtensionBeingReplaced(t *testing.T) {
+	w := newWorld(t)
+	w.install(t, "A", "x.packb")
+	m, err := manifest.Parse([]byte(pack("x.packb", "", ty("x.viz.pie", ""))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.svc.CheckInstall(as("A", "admin"), m); err != nil {
+		t.Errorf("an update that keeps its own ids: %v", err)
+	}
+	m2, _ := manifest.Parse([]byte(pack("x.packb", "", ty("x.viz.pie", ""), ty("x.viz.line", ""))))
+	w.install(t, "A", "x.packa")
+	if err := w.svc.CheckInstall(as("A", "admin"), m2); code(err) != "viz_id_clash" {
+		t.Errorf("an update that takes another pack's id must be refused: %v", err)
+	}
+}
+
+func TestAuditFailureIsLoggedNotDropped(t *testing.T) {
+	w := newWorld(t)
+	w.install(t, "A", "x.packa")
+	var logged []string
+	al, err := audit.Open("")
+	if err != nil {
+		t.Skip("audit log not available in memory: ", err)
+	}
+	al.Close() // every Record now fails
+	w.svc.o.Audit = al
+	w.svc.o.Log = func(msg string, args ...any) { logged = append(logged, msg) }
+	if _, err := w.svc.SetType(as("A", "admin"), "x.viz.line", false, false); err != nil {
+		t.Fatal(err)
+	}
+	if len(logged) == 0 {
+		t.Error("a failed audit write was dropped silently")
 	}
 }

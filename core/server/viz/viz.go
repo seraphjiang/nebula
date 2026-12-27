@@ -9,6 +9,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
+	"slices"
 	"sort"
 	"sync"
 
@@ -51,11 +53,17 @@ type Options struct {
 	Settings Settings
 	Audit    *audit.Log
 	Usage    Usage
+	// Log receives operational warnings (an audit write that failed). Optional; without it they go to the standard logger.
+	Log func(msg string, args ...any)
 }
 
 type Service struct {
-	o  Options
-	mu sync.Mutex // serialises read-modify-write of the settings
+	o Options
+	// mu serialises the read-modify-write of the two settings lists inside this process. It does not protect two server
+	// nodes that share one database: there the last writer wins and a concurrent disable can be lost. The settings are
+	// idempotent sets an admin can repeat, and every change is audited, so the loss is visible; a compare-and-swap on the
+	// config key is the fix if multi-node writes of these lists become common (documented in docs/INTERFACES.md).
+	mu sync.Mutex
 }
 
 func New(o Options) *Service { return &Service{o: o} }
@@ -147,6 +155,27 @@ func (s *Service) installed(ctx context.Context) ([]extensions.Extension, []*man
 	return exts, ms, nil
 }
 
+// ownerOrder sorts extensions the way id clashes are decided: first-party or signed (Verified) before the rest, then the
+// earlier installed, then by id only to make the order total. The owner of a clashing id is the first in this order, never
+// the alphabetical one (R41-03).
+func ownerOrder(exts []extensions.Extension) []int {
+	idx := make([]int, len(exts))
+	for i := range idx {
+		idx[i] = i
+	}
+	sort.SliceStable(idx, func(a, b int) bool {
+		x, y := exts[idx[a]], exts[idx[b]]
+		if x.Verified != y.Verified {
+			return x.Verified
+		}
+		if !x.InstalledAt.Equal(y.InstalledAt) {
+			return x.InstalledAt.Before(y.InstalledAt)
+		}
+		return x.ID < y.ID
+	})
+	return idx
+}
+
 // List resolves every type for the caller's tenant, in id order, and the packs that provide them.
 func (s *Service) List(ctx context.Context) (List, error) {
 	if _, err := principal(ctx); err != nil {
@@ -158,19 +187,23 @@ func (s *Service) List(ctx context.Context) (List, error) {
 	}
 	offTypes, offPacks := set(s.o.Settings.Disabled(ctx, KeyDisabledTypes)), set(s.o.Settings.Disabled(ctx, KeyDisabledPacks))
 	out := List{APIVersion: APIVersion, Items: []TypeInfo{}, Packs: []Pack{}}
-	owner := map[string]string{} // type id -> extension that got it first (extensions come in id order)
-	for i, e := range exts {
-		m := ms[i]
-		packState, by := "enabled", ""
+	owner := map[string]string{}      // type id -> extension that owns it
+	aliasOwner := map[string]string{} // alias -> extension that claimed it first
+	for _, i := range ownerOrder(exts) {
+		e, m := exts[i], ms[i]
+		packState, by, why := "enabled", "", ""
 		switch {
 		case e.Policy == "blocked" || e.State == "revoked":
 			packState = "blocked"
+		case !slices.Contains(e.GrantedPermissions, manifest.VizRenderPermission):
+			// Its code would receive the data of every panel of its types: never without the grant.
+			packState, why = "blocked", "the extension has not been granted "+manifest.VizRenderPermission
 		case offPacks[e.ID] || e.State != "enabled":
 			packState, by = "disabled", "pack"
 		}
 		pack := Pack{Extension: e.ID, Name: e.Name, Version: e.Version, State: packState, Types: []string{}}
 		for _, v := range m.Contributes.Visualizations {
-			ti := TypeInfo{Visualization: v, Extension: e.ID, ExtensionVersion: e.Version, State: packState, DisabledBy: by, Bundle: s.o.Source.EntryURL(m)}
+			ti := TypeInfo{Visualization: v, Extension: e.ID, ExtensionVersion: e.Version, State: packState, DisabledBy: by, Bundle: s.o.Source.EntryURL(m), Incompatible: why}
 			if packState == "enabled" && offTypes[v.ID] {
 				ti.State, ti.DisabledBy = "disabled", "type"
 			}
@@ -178,11 +211,27 @@ func (s *Service) List(ctx context.Context) (List, error) {
 				ti.State, ti.DisabledBy, ti.Incompatible = "blocked", "", fmt.Sprintf("id %s is already provided by %s", v.ID, first)
 			} else {
 				owner[v.ID] = e.ID
-				if v.Engines != nil && v.Engines.Viz != "" {
+				if v.Engines != nil && v.Engines.Viz != "" && why == "" {
 					if ok, _ := semver.Satisfies(APIVersion, v.Engines.Viz); !ok {
 						ti.Incompatible = fmt.Sprintf("built for visualization contract %s, this server offers %s", v.Engines.Viz, APIVersion)
 					}
 				}
+			}
+			// Aliases that equal an id or were claimed by another pack are dropped from the answer (the install check refuses
+			// them; this covers content that was installed before the check existed). Resolution stays deterministic.
+			if len(v.Aliases) > 0 {
+				kept := []string{}
+				for _, al := range v.Aliases {
+					if _, isID := owner[al]; isID && owner[al] != e.ID {
+						continue
+					}
+					if first, taken := aliasOwner[al]; taken && first != e.ID {
+						continue
+					}
+					aliasOwner[al] = e.ID
+					kept = append(kept, al)
+				}
+				ti.Aliases = kept
 			}
 			if s.o.Usage != nil && ti.Incompatible == "" {
 				if pn, dn := s.o.Usage(ctx, v.ID); pn > 0 {
@@ -195,6 +244,7 @@ func (s *Service) List(ctx context.Context) (List, error) {
 		out.Packs = append(out.Packs, pack)
 	}
 	sort.SliceStable(out.Items, func(a, b int) bool { return out.Items[a].ID < out.Items[b].ID })
+	sort.SliceStable(out.Packs, func(a, b int) bool { return out.Packs[a].Extension < out.Packs[b].Extension })
 	return out, nil
 }
 
@@ -315,11 +365,21 @@ func (s *Service) record(ctx context.Context, action, target string, detail map[
 	if s.o.Audit == nil {
 		return
 	}
-	_ = s.o.Audit.Record(ctx, audit.Entry{Action: action, Target: target, Outcome: "ok", Detail: detail})
+	if err := s.o.Audit.Record(ctx, audit.Entry{Action: action, Target: target, Outcome: "ok", Detail: detail}); err != nil {
+		// The change itself was made; a lost audit entry must not be silent.
+		if s.o.Log != nil {
+			s.o.Log("visualization audit write failed", "action", action, "target", target, "err", err)
+		} else {
+			log.Printf("nebula: visualization audit write failed: action=%s target=%s err=%v", action, target, err)
+		}
+	}
 }
 
-// CheckInstall refuses an install whose visualization type ids are already provided by another installed extension of
-// the tenant (ids are unique per tenant, ADR 0002 section 3). Register it with extensions.Service.OnInstallCheck.
+// CheckInstall is the one id and alias clash hook. extensions.Service runs it on install and extstore.Service on every
+// install, upload review, update (stage and approve) and rollback (R41-03). It refuses, with code viz_id_clash, a manifest
+// whose type id equals a type id or alias of another installed extension, or whose alias equals another type's id or
+// another pack's alias (R41-04). Ids are unique per tenant (ADR 0002 section 3); the extension being replaced (same id) is
+// skipped, so an update that keeps its own ids passes. An update that introduces a clash is a refusal, not a blocked state.
 func (s *Service) CheckInstall(ctx context.Context, m *manifest.Manifest) error {
 	if len(m.Contributes.Visualizations) == 0 {
 		return nil
@@ -328,6 +388,10 @@ func (s *Service) CheckInstall(ctx context.Context, m *manifest.Manifest) error 
 	if err != nil {
 		return err
 	}
+	clash := func(what, other string) error {
+		return apierr.Conflict("viz_id_clash", what+" is already provided by "+other,
+			"Type ids and aliases are unique per tenant. Remove that extension or pick another id.")
+	}
 	for i, e := range exts {
 		if e.ID == m.ID {
 			continue
@@ -335,8 +399,20 @@ func (s *Service) CheckInstall(ctx context.Context, m *manifest.Manifest) error 
 		for _, have := range ms[i].Contributes.Visualizations {
 			for _, want := range m.Contributes.Visualizations {
 				if have.ID == want.ID {
-					return apierr.Conflict("viz_id_clash", fmt.Sprintf("visualization type %s is already provided by %s", want.ID, e.ID),
-						"Type ids are unique per tenant. Remove that extension or pick another id.")
+					return clash("visualization type "+want.ID, e.ID)
+				}
+				for _, al := range want.Aliases {
+					if al == have.ID {
+						return clash("alias "+al+" of "+want.ID+" is the id of a type", e.ID)
+					}
+					if slices.Contains(have.Aliases, al) {
+						return clash("alias "+al+" of "+want.ID, e.ID)
+					}
+				}
+				for _, al := range have.Aliases {
+					if al == want.ID {
+						return clash("visualization type "+want.ID+" (an alias of "+have.ID+")", e.ID)
+					}
 				}
 			}
 		}

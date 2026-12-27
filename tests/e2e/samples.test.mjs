@@ -221,7 +221,7 @@ test("Dashboards: build a dashboard with a panel, move and resize by keyboard an
     // export, then import as a copy
     await page.getByRole("button", { name: "Export" }).click();
     const json = await page.getByLabel("Exported JSON").inputValue();
-    assert.equal(JSON.parse(json).schemaVersion, 1);
+    assert.equal(JSON.parse(json).schemaVersion, 2); // X28.6: exports are the v2 envelope
     assert.equal(JSON.parse(json).dashboard.panels[0].title, "Series panel");
     await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
     await page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Dashboards" }).click();

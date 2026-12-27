@@ -190,3 +190,7 @@ Notes on ordering: items 1 to 4 unlock the user's stated architecture (datasourc
 ### 5.4 Verification to-do for reviewers
 
 Re-check against upstream before accepting: Grafana extension point API names and manifest declaration requirements (3.extension points row); OSD data-source and "datasets" direction, Notebooks storage, Prometheus support stability; VS Code extension signature verification scope; Perses plugin packaging (CUE plus Module Federation) and Backstage new frontend system terminology; Jaeger critical-path feature. All marked (?) above.
+
+## Help videos and tutorials: Archify (added 2026-12-27, user reference)
+- Source: https://github.com/tt-a1i/archify (Apache-2.0). Read as a reference only; do not vendor code or install the skill without a decision.
+- Ideas we adopt for X30: schema-first tour source (typed JSON: steps with caption, target, action, duration) that is validated before a recording replaces the previous one (a broken tour never overwrites a good video); Story mode in the help page (timeline, captions, step-by-step, keyboard) next to the recorded video; single-file offline output for sharing; light/dark and `prefers-reduced-motion` honoured; one-page explainers (conclusion first, one panel per question) for each help topic; architecture and workflow diagrams per feature in the help page; 1080p WebM export as an option; stable machine-readable diagnostics when a tour step fails.

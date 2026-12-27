@@ -1,0 +1,44 @@
+{
+  "name": "requests",
+  "meta": {
+    "shape": "table"
+  },
+  "fields": [
+    {
+      "name": "service",
+      "type": "string"
+    },
+    {
+      "name": "requests",
+      "type": "number",
+      "unit": "reqps"
+    },
+    {
+      "name": "errors",
+      "type": "number"
+    }
+  ],
+  "values": [
+    [
+      "checkout",
+      "cart",
+      "search",
+      "payment",
+      "email"
+    ],
+    [
+      920,
+      640,
+      410,
+      230,
+      95
+    ],
+    [
+      12,
+      4,
+      31,
+      9,
+      1
+    ]
+  ]
+}

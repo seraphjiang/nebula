@@ -1,0 +1,31 @@
+{
+  "sections": [
+    {
+      "id": "content",
+      "title": "Content",
+      "fields": [
+        {
+          "path": "/text",
+          "widget": "code",
+          "label": "Markdown",
+          "help": "Headings, bold, italic, code, lists, links. Use ${name} for a dashboard variable."
+        },
+        {
+          "path": "/interpolate",
+          "widget": "toggle",
+          "label": "Replace ${variables}"
+        },
+        {
+          "path": "/fontSize",
+          "widget": "segmented",
+          "label": "Text size",
+          "options": [
+            "small",
+            "medium",
+            "large"
+          ]
+        }
+      ]
+    }
+  ]
+}

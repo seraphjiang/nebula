@@ -143,11 +143,24 @@ export function resolveApiPath(basePath: string, extId: string, path: string): s
 /** ctx.viz on a host that has no visualization registry: lookups are empty, registration is refused. */
 const noViz = (id: string): VizApi => {
   const none = { dispose() {} };
-  return {
+  const facade: VizApi = {
     apiVersion: "1.0.0",
     register: () => { throw new Error(`ctx.viz.register: ${id} cannot register a visualization (this host has no visualization registry)`); },
-    list: () => [], get: () => undefined, resolve: (r) => ({ status: "missing", type: r.type }), impl: () => undefined, onChange: () => none,
+    list: () => [], get: () => undefined, resolve: (r) => ({ status: "missing", type: r.type }), onChange: () => none,
   };
+  return Object.freeze(facade);
+};
+
+/** Registration needs the viz:render permission (the type's code is handed the frames of every panel it renders). */
+const gateViz = (api: VizApi, id: string, granted: readonly string[]): VizApi => {
+  const gated: VizApi = {
+    ...api,
+    register: (tid, impl) => {
+      if (!granted.includes("viz:render")) throw new Error(`ctx.viz.register: ${id} needs the "viz:render" permission`);
+      return api.register(tid, impl);
+    },
+  };
+  return Object.freeze(gated);
 };
 
 /** ctx.help on a host that has no help registry (no enabled extension contributes or shows help): nothing to open, nothing to register. */
@@ -402,7 +415,7 @@ export function createHostContext(d: HostDeps): HostContext {
     time: timeH.api, page,
     help: reg.help ? reg.help.api(id, d.grantedPermissions) : noHelp(id),
     points: reg.points ? reg.points.api(id, d.declaredPoints, track) : noPoints(id),
-    viz: reg.viz ? reg.viz.api(id, d.declaredViz) : noViz(id),
+    viz: reg.viz ? gateViz(reg.viz.api(id, d.declaredViz), id, d.grantedPermissions) : noViz(id),
   };
   return {
     ctx,

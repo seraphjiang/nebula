@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "description": "Options of nebula.viz.gauge",
+  "properties": {
+    "reducer": {
+      "enum": [
+        "last",
+        "first",
+        "mean",
+        "min",
+        "max",
+        "sum",
+        "count"
+      ],
+      "default": "last",
+      "description": "How the rows of a series become one number"
+    },
+    "unit": {
+      "type": "string",
+      "default": "",
+      "maxLength": 24,
+      "description": "Unit id (percent, percentunit, s, ms, bytes, reqps, ...) or text appended to the value; empty uses the field's unit"
+    },
+    "thresholds": {
+      "type": "array",
+      "default": [],
+      "maxItems": 16,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "value",
+          "tone"
+        ],
+        "properties": {
+          "value": {
+            "type": "number"
+          },
+          "tone": {
+            "enum": [
+              "success",
+              "warning",
+              "danger"
+            ]
+          }
+        }
+      }
+    },
+    "title": {
+      "type": "string",
+      "default": "",
+      "maxLength": 80
+    },
+    "min": {
+      "type": "number",
+      "default": 0
+    },
+    "max": {
+      "type": "number",
+      "default": 100
+    },
+    "style": {
+      "enum": [
+        "arc",
+        "half"
+      ],
+      "default": "arc"
+    }
+  }
+}

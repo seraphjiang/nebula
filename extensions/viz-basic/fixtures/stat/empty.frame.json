@@ -1,0 +1,20 @@
+{
+  "name": "empty",
+  "meta": {
+    "shape": "table"
+  },
+  "fields": [
+    {
+      "name": "x",
+      "type": "string"
+    },
+    {
+      "name": "y",
+      "type": "number"
+    }
+  ],
+  "values": [
+    [],
+    []
+  ]
+}

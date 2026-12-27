@@ -53,6 +53,9 @@ jobs:
         env:
           NEBULA_JUNIT_FILE: ${{ github.workspace }}/reports/ui.xml
         run: npm run ui:typecheck -w @nebula/ui && npm run ui:test -w @nebula/ui
+      - name: Visualization packs
+        if: ${{ !cancelled() }}
+        run: npm run test:viz
       - name: Build shell and sample extension
         if: ${{ !cancelled() }}
         run: node scripts/ci/run-check.mjs build reports/check-build.xml -- bash -c "npm run build:shell && npm run build:ext"

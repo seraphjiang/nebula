@@ -1,0 +1,88 @@
+{
+  "sections": [
+    {
+      "id": "style",
+      "title": "Style",
+      "fields": [
+        {
+          "path": "/mode",
+          "widget": "segmented",
+          "label": "Draw as",
+          "options": [
+            "line",
+            "area"
+          ]
+        },
+        {
+          "path": "/stacking",
+          "widget": "select",
+          "label": "Stacking",
+          "options": [
+            "none",
+            "stacked",
+            "percent"
+          ]
+        },
+        {
+          "path": "/interpolation",
+          "widget": "segmented",
+          "label": "Line",
+          "options": [
+            "linear",
+            "step"
+          ]
+        },
+        {
+          "path": "/lineWidth",
+          "widget": "slider",
+          "label": "Line width",
+          "when": "/mode == 'line'"
+        }
+      ]
+    },
+    {
+      "id": "axis",
+      "title": "Axis",
+      "fields": [
+        {
+          "path": "/unit",
+          "widget": "unit",
+          "label": "Unit"
+        },
+        {
+          "path": "/min",
+          "widget": "number",
+          "label": "Minimum",
+          "help": "Empty is automatic"
+        },
+        {
+          "path": "/max",
+          "widget": "number",
+          "label": "Maximum"
+        }
+      ]
+    },
+    {
+      "id": "thresholds",
+      "title": "Thresholds",
+      "fields": [
+        {
+          "path": "/thresholds",
+          "widget": "thresholds",
+          "label": "Threshold lines"
+        }
+      ]
+    },
+    {
+      "id": "legend",
+      "title": "Legend",
+      "fields": [
+        {
+          "path": "/legend/show",
+          "widget": "toggle",
+          "label": "Show legend"
+        }
+      ]
+    }
+  ]
+}
