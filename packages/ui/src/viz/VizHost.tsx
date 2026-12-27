@@ -71,6 +71,8 @@ const withTimeout = <T,>(p: Promise<T>, ms: number, what: string): Promise<T> =>
 
 type Err = { message: string; kind: "error" | "incompatible" | "options" };
 
+const roots = new WeakMap<Element, ShadowRoot>();
+
 export function VizHost(p: VizHostProps) {
   const viz = useMemo(() => hostApiFor(p.viz), [p.viz]);
   const uid = useId();
@@ -203,7 +205,10 @@ export function VizHost(p: VizHostProps) {
   useEffect(() => {
     if (!showStage || !impl || !sized || !theme || !mountEl.current) return;
     const host = mountEl.current;
-    const root = host.shadowRoot ?? host.attachShadow({ mode: "open" });
+    // A CLOSED root per type instance, kept only here: host.shadowRoot is null for anything else that holds the host element (a pack in the
+    // panel beside this one cannot reach into this one's drawing). The type receives only this root and no parent reference (ADR 0002 15.13).
+    let root = roots.get(host);
+    if (!root) { root = host.attachShadow({ mode: "closed" }); roots.set(host, root); }
     const props: VizPropsLike = { input, options, size: box, theme, locale: p.locale ?? host.ownerDocument.documentElement.lang ?? "en", mode, state: viewState.current,
       onState: (s) => { viewState.current = s; }, emit, report: (s) => { if (s.state === "error") setErr({ kind: "error", message: (s.message ?? "The visualization reported an error.").slice(0, 300) }); } };
     const t0 = performance.now();

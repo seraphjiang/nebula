@@ -63,7 +63,7 @@ function ExtBlock(p: { def: ReturnType<HostRegistry["components"]["get"]> & obje
   const host = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = host.current; if (!el) return;
-    const root = el.attachShadow({ mode: "open" });
+    const root = el.attachShadow({ mode: "closed" });
     const ac = new AbortController();
     let d: { dispose(): void } | void;
     try {

@@ -31,7 +31,7 @@ function ExtPanelHost(p: { def: HostRegistry["panels"] extends Map<string, infer
   const el = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const host = el.current; if (!host) return;
-    const root = host.attachShadow({ mode: "open" });
+    const root = host.attachShadow({ mode: "closed" });
     const ac = new AbortController();
     let d: { dispose(): void } | void;
     Promise.resolve(p.def.mount({ root, route: { path: location.pathname, params: {}, query: new URLSearchParams(location.search) }, theme: { mode: matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light", subscribe: () => ({ dispose() {} }) }, signal: ac.signal }))

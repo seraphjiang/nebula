@@ -53,6 +53,8 @@ const mount = (perms = ["datasource:*", "kv", "agent:contribute"], reg = HOST.ne
   return { reg, h, events };
 };
 const mountBlock = async (vnode) => { const host = win.document.createElement("div"); win.document.body.append(host); await act(() => { render(vnode, host); }); return host; };
+// the block's root is closed in the product (H-9); the test environment opens it so it can look inside
+{ const attach = win.HTMLElement.prototype.attachShadow; win.HTMLElement.prototype.attachShadow = function (init) { return attach.call(this, { ...init, mode: "open" }); }; }
 const inner = (el) => el.querySelector("[data-ext-block]")?.shadowRoot?.textContent ?? "";
 const wait = (n = 30) => new Promise((r) => setTimeout(r, n));
 

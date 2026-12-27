@@ -1,0 +1,10 @@
+{
+  "id": "acme.viz-hostile",
+  "name": "Hostile visualization pack (test fixture)",
+  "version": "0.0.1",
+  "description": "TEST FIXTURE ONLY. An unsigned pack with viz:render that, when mounted, tries to climb out of its drawing surface and read other panels (tests/ui/viz-isolation.spec.mjs, hole H-9).",
+  "engines": { "nebula": "^0.1.0", "sdk": "^0.1.0", "viz": "^1.0.0" },
+  "web": { "entry": "web/index.js", "isolation": "shadow" },
+  "contributes": { "visualizations": [{ "id": "acme.viz.hostile", "version": "1.0.0", "title": "Hostile view", "category": "experimental", "accepts": [{ "shape": "table" }] }] },
+  "permissions": ["viz:render"]
+}

@@ -12,6 +12,7 @@ const DIST = join(root, "packages/ui/dist"), PREACT = join(root, "node_modules/p
 const FILES = { "/p/preact.mjs": join(PREACT, "dist/preact.mjs"), "/p/hooks.mjs": join(PREACT, "hooks/dist/hooks.mjs"), "/p/jsx.mjs": join(PREACT, "jsx-runtime/dist/jsxRuntime.mjs") };
 const PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>viz host</title>
 <script type="importmap">{"imports":{"preact":"/p/preact.mjs","preact/hooks":"/p/hooks.mjs","preact/jsx-runtime":"/p/jsx.mjs"}}</script>
+<script>/* test only: the host makes the type's root closed (H-9); this page opens it so the test can look inside */{const a=Element.prototype.attachShadow;Element.prototype.attachShadow=function(i){return a.call(this,{...i,mode:"open"});};}</script>
 <style>html,body{margin:0}body{background:var(--nb-bg,#fff);color:var(--nb-fg,#000);font:14px system-ui}main{padding:12px 16px;max-width:760px}#slot{height:340px}</style></head>
 <body><main><h1 style="font-size:16px;margin:0 0 8px">Panel</h1><div id="slot"></div></main>
 <script type="module">

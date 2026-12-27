@@ -9,7 +9,7 @@ node scripts/security-scan.mjs --only ext            # each extension as admissi
 nebula scan repo --format json                       # every finding, including low and info
 ```
 
-**Result: 0 critical, 0 high; 2 medium that are open on purpose (below, hole H-9); 169 low and 36 info findings listed below as groups; 64 findings covered by justified allowlist entries.** `npm run test:security` keeps it that way: a new finding at high or above fails the build.
+**Result: 0 critical, 0 high, 0 medium (the two H-9 findings are gone, see below; the visualization packs' manifests are allowlisted or known); 169 low and 36 info findings listed below as groups; 68 findings covered by justified allowlist entries.** `npm run test:security` keeps it that way: a new finding at high or above fails the build.
 
 ## What was fixed (trivial true positives)
 
@@ -80,7 +80,7 @@ Reading the list: the `GO-SSRF-UNGUARDED` entries are the honest list of server-
 
 | Rule | Where | What | Action |
 |---|---|---|---|
-| `JS-SHELL-REACH` (2 hits, one line) | `extensions/dashboards/web/src/viz-adapter.tsx:100` | the dashboards extension attaches an **open** shadow root to a panel host inside its own closed root and passes it to a visualization pack (`impl.mount(root, ...)`) | A true positive: the pack can climb with `root.host.getRootNode()` into the dashboards' closed root and read every panel's data (verified in Chromium, hole **H-9** in `docs/SECURITY-SCANNING.md`). The file belongs to a running lane and was not touched; the fix is iframe isolation for packs (H-1) and, until then, handing packs a root whose host has no path to the dashboards tree. |
+| `JS-SHELL-REACH` (was 2 hits) | `extensions/dashboards/web/src/viz-adapter.tsx` | **Fixed (H-9, X29 security fix).** Dashboards no longer attaches a root of its own; `VizHost` (kit) creates a closed root per type instance and keeps it. See `docs/SECURITY-SCANNING.md` H-9 for what this closes and what stays open until the sandboxed frame. |
 
 ## Not allowlisted: low and info findings (listed, not blocking)
 
@@ -104,3 +104,7 @@ Reading the list: the `GO-SSRF-UNGUARDED` entries are the honest list of server-
 - **Obfuscation is detected by shape, not by meaning.** A determined author gets past regexes (H-1); the answer is isolation, not more rules.
 - **Test code is not scanned** (`*_test.go`, `tests/`, fixtures): the hostile fixture of the isolation test lives there on purpose and is the scanner's acceptance test (`TestScannerCatchesTheHostileFixture`).
 - **`scripts/` and `docs/`** are scanned for secrets and dependency files only.
+
+## Update: H-9 fix
+
+`viz:render` is now a known permission (`MAN-PERM-UNKNOWN` no longer fires for the three first-party packs) and `MAN-CORE-CLAIM` for `viz-basic`, `viz-controls` and `viz-text` is allowlisted like the other first-party core extensions. Repository pass after the fix: 0 critical, 0 high, 0 medium, 169 low, 36 info, 68 allowlisted. `JS-ROOT-CLIMB` has no hit in first-party code.

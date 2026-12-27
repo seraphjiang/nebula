@@ -261,6 +261,21 @@
       "rule": "JS-OBFUSCATION-DECODE",
       "path": "shell/views/commands.ts",
       "justification": "Decodes a package the person chose to install (base64 from the install command input) into bytes for upload; never executed."
+    },
+    {
+      "rule": "MAN-CORE-CLAIM",
+      "path": "extensions/viz-basic/nebula.json",
+      "justification": "First-party default-on visualization pack of this repository (the only ones allowed to set coreExtension)."
+    },
+    {
+      "rule": "MAN-CORE-CLAIM",
+      "path": "extensions/viz-controls/nebula.json",
+      "justification": "First-party default-on visualization pack of this repository (the only ones allowed to set coreExtension)."
+    },
+    {
+      "rule": "MAN-CORE-CLAIM",
+      "path": "extensions/viz-text/nebula.json",
+      "justification": "First-party default-on visualization pack of this repository (the only ones allowed to set coreExtension)."
     }
   ]
 }
