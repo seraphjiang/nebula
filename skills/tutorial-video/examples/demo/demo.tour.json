@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "id": "demo",
+  "title": "Demo shop: load the orders report",
+  "lang": "en",
+  "start": "/?tab=home",
+  "ready": { "visible": "h1" },
+  "redact": ["#account-email"],
+  "poster": "report",
+  "steps": [
+    { "id": "welcome", "caption": "This is the home page of the demo shop.", "action": "point", "target": "h1" },
+    { "id": "search", "caption": "Type an order number in the search box.", "action": "type", "target": "[data-testid=search]", "text": "1002", "expect": { "visible": "[data-testid=search-echo]", "text": "Searching for 1002" } },
+    { "id": "open-report", "caption": "Open the Report tab. The address gets a tab parameter.", "action": "click", "target": "[data-testid=tab-report]", "expect": { "urlIncludes": "tab=report", "visible": "[data-testid=load]" } },
+    { "id": "load", "caption": "Press Load report. A spinner shows while the data arrives.", "action": "click", "target": "[data-testid=load]", "expect": { "visible": "[data-testid=table]", "hidden": "[data-testid=spinner]" } },
+    { "id": "report", "caption": "The table lists every order with its total.", "action": "point", "target": "[data-testid=table]" },
+    { "id": "back", "caption": "Go back to the home page with the Home link.", "action": "click", "target": "[data-testid=tab-home]", "expect": { "urlIncludes": "tab=home" } }
+  ]
+}
