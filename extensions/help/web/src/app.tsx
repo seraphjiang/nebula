@@ -114,11 +114,12 @@ export function HelpApp({ help, nav, route }: { help: HelpApi; nav: Nav; route: 
               <section aria-label="All topics">
                 {route.topic && <p class="hp-dim" data-testid="help-unknown">There is no help page called “{route.topic}”. Pick one below.</p>}
                 <ul class="hp-cards">{topics.map((t) => (
-                  <li key={t.id} class="hp-card"><a href={nav.base + topicPath(t.id, undefined, route.from)} onClick={(e) => { if (!(e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0)) { e.preventDefault(); nav.go(topicPath(t.id, undefined, route.from)); } }}><strong>{t.title}</strong><span>{t.summary}</span></a></li>
+                  <li key={t.id} class="hp-card"><a href={nav.base + topicPath(t.id, undefined, route.from)} onClick={(e) => { if (!(e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0)) { e.preventDefault(); nav.go(topicPath(t.id, undefined, route.from)); } }}><strong>{t.title}</strong><span>{t.summary}</span>{!t.firstParty && <span class="hp-dim" data-testid="help-source">Added by {t.extensionId}</span>}</a></li>
                 ))}</ul>
               </section>
             ) : (
               <article data-testid="help-article" data-topic={topic.id}>
+                {!topic.firstParty && <p class="hp-dim" data-testid="help-source">This page was added by the extension {topic.extensionId}, not by Nebula.</p>}
                 {topic.videos.map((v) => <Video key={v.id} v={v} />)}
                 {topic.sections.length > 1 && (
                   <nav class="hp-toc" aria-label="On this page"><span class="hp-dim">On this page</span>

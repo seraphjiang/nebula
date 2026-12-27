@@ -17,7 +17,7 @@ import type { installAutomation as InstallAutomation } from "./automation/instal
 import type { Disposable, ExtensionModule, MountProps, ThemeApi } from "@nebula/sdk";
 
 interface BootExt {
-  id: string; version: string; name?: string; grantedPermissions: string[];
+  id: string; firstParty?: boolean; version: string; name?: string; grantedPermissions: string[];
   manifest?: { engines?: { ui?: string }; provides?: { points?: { id: string }[] }; web?: { styles?: string[]; entry?: string; bundledEntry?: string }; contributes?: { visualizations?: { id: string }[]; points?: Record<string, unknown[]>; nav?: { id: string; title: string; route: string; order?: number; navMode?: "rail" }[]; topbar?: { id: string; title: string; command: string; icon?: string; shortcut?: string; order?: number }[]; agent?: import("../packages/sdk/src/host").AgentContributes } };
 }
 interface Boot {

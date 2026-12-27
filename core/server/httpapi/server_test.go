@@ -36,13 +36,19 @@ func mkExt(t *testing.T, dir, name, manifestJSON string) {
 	_ = os.WriteFile(filepath.Join(d, "server", "ext.wasm"), []byte("SECRET-WASM"), 0o644)
 }
 
-func newEnv(t *testing.T, base string) *env {
+func newEnv(t *testing.T, base string) *env { return newEnvWith(t, base, nil) }
+
+// newEnvWith is newEnv with extra extension directories made before the catalog is scanned.
+func newEnvWith(t *testing.T, base string, more func(dir string)) *env {
 	t.Helper()
 	dir := t.TempDir()
 	mkExt(t, dir, "plain", `{"id":"t.plain","name":"Plain","version":"1.0.0","engines":{"nebula":"^0.1.0"},"web":{"entry":"web/index.js"}}`)
 	mkExt(t, dir, "perm", `{"id":"t.perm","name":"Perm","version":"2.0.0","engines":{"nebula":"^0.1.0"},"web":{"entry":"web/index.js"},"permissions":["kv"]}`)
 	if err := os.Symlink("/etc/hostname", filepath.Join(dir, "plain", "web", "leak")); err != nil {
 		t.Fatal(err)
+	}
+	if more != nil {
+		more(dir)
 	}
 	cat, errs := manifest.Scan(dir)
 	if len(errs) > 0 {

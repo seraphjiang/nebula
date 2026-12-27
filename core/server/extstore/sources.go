@@ -42,6 +42,15 @@ func (s *Service) ListTenantSources(ctx context.Context, tn string) ([]extsrc.Co
 	return out, rows.Err()
 }
 
+// TenantSourceNameUsed says whether any tenant has a source of this name (extsrc.TenantNameChecker, R45-03).
+func (s *Service) TenantSourceNameUsed(ctx context.Context, name string) (bool, error) {
+	var n int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sources WHERE name = ?`, name).Scan(&n); err != nil {
+		return false, err
+	}
+	return n > 0, nil
+}
+
 // ---- registry administration ----
 
 type RegistryInfo struct {

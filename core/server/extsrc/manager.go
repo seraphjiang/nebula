@@ -30,6 +30,13 @@ type ConfigStore interface {
 // UploadName is the reserved instance name of the per tenant upload source.
 const UploadName = "upload"
 
+// TenantNameChecker is an optional ConfigStore capability: whether any tenant has a source with this name. AddPlatform uses it so an
+// operator registry never takes the name of an existing tenant source (R45-03): installs recorded under that name would otherwise be
+// read as operator trusted.
+type TenantNameChecker interface {
+	TenantSourceNameUsed(ctx context.Context, name string) (bool, error)
+}
+
 // Manager resolves a source name to an instance for the calling tenant. Platform sources (operator configuration)
 // come first and cannot be shadowed by a tenant; tenant sources are built on demand from the config store and cached
 // by their settings so index caches and replay state survive between requests.
@@ -62,6 +69,15 @@ func (m *Manager) AddPlatform(s Source) error {
 	}
 	if _, dup := m.platform[s.Name()]; dup {
 		return fmt.Errorf("%w: duplicate source %q", ErrInvalid, s.Name())
+	}
+	if c, ok := m.configs.(TenantNameChecker); ok {
+		used, err := c.TenantSourceNameUsed(context.Background(), s.Name())
+		if err != nil {
+			return fmt.Errorf("source %q: checking tenant sources: %w", s.Name(), err)
+		}
+		if used {
+			return fmt.Errorf("%w: %q is already the name of a tenant source; rename or delete that tenant source before the operator adds a platform source of this name", ErrConflict, s.Name())
+		}
 	}
 	m.platform[s.Name()] = s
 	m.order = append(m.order, s.Name())

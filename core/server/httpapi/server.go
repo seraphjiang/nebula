@@ -712,6 +712,11 @@ func (s *Server) serveExtAsset(w http.ResponseWriter, r *http.Request) {
 		notFound()
 		return
 	}
+	// R45-02: video is the one served type that reaches a native decoder; only first-party extensions may ship it.
+	if strings.HasSuffix(strings.ToLower(rest), ".webm") && (s.ext == nil || !s.ext.AssetFirstParty(tenant.WithPrincipal(r.Context(), p), id, e.Manifest.Version)) {
+		notFound()
+		return
+	}
 	// Private: a shared cache must not hand one tenant's bundle to another.
 	w.Header().Set("Vary", "Cookie, Authorization")
 	w.Header().Set("Cache-Control", "private, no-cache")

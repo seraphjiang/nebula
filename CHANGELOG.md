@@ -19,5 +19,8 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 - R44-02 (minor): the `/ext/` bearer cookie in token mode is set by the server (`POST /ext/_session`: HttpOnly, SameSite=Strict, 8 hours at most), cleared on sign-out and when the shell has no token, and a tab that finds another tab replaced it says so.
 - R44-03 (minor): a revocation authorised only by a key a tenant pinned applies to the tenants whose installed version that key signed, not to the fleet.
 - R44-04 (nit): admins see a persistent notice in the Extensions settings when `extensions.scan.mode` is not `enforce` (`scanMode` on `GET /v1/store/policy`); the scan sentences in the approval and install dialogs say a scan is a screen, not proof that an extension is safe.
+- R45-01 (minor): help topics record their extension and whether it is first-party (server verdict `firstParty` in the boot payload); a first-party topic wins an id clash and beats a more specific third-party route, and the Help viewer says which extension added a topic that is not first-party.
+- R45-02 (nit): `.webm` is served from `/ext/` only for first-party extensions (a native decoder is the only attack surface that remains in a served type); `.vtt` and `.md` stay open to all. `nebula.help` is unaffected.
+- R45-03 (minor): an operator (platform) source cannot take the name of an existing tenant source (`AddPlatform` checks the tenants' sources; startup refuses), so installs recorded from a tenant source can never read as operator trusted.
 - S-015 (minor): every JSON Schema compiler denies external references.
 - S-019 (minor): a server without `--dev` refuses to start with the development unsigned default.

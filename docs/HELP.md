@@ -24,7 +24,7 @@ Routes `/help` and `/help/:topic?s=<section>&from=<page>`, a Help button in the 
 
 - Markdown is parsed into a data tree and drawn with Preact nodes (`extensions/help/web/src/markdown.ts`, `render.tsx`): no raw HTML (it shows as text), no images, no `innerHTML`. Links are only same-site paths, `https://` without credentials (opened with `rel="noopener noreferrer nofollow"` in a new tab) and `help:<topic>#<section>`; `javascript:`, `data:`, `http:`, `//host`, relative and dot-segment targets are plain text.
 - The host (`helpTopicsFromManifests`) drops any file path that is not a plain file under `web/` of the right type, and resolves the rest to `/ext/<id>/<version>/...` of the contributing extension. The server serves only `web/` of an extension.
-- CSP: `media-src 'self'` (explicit), `frame-src 'none'`, `object-src 'none'`; no embeds. A topic from a third-party extension goes through the same parser and the same rules.
+- CSP: `media-src 'self'` (explicit), `frame-src 'none'`, `object-src 'none'`; no embeds. A topic from a third-party extension goes through the same parser and the same rules, with three differences (R45): on an id clash a first-party topic wins; the viewer marks a topic that is not first-party with the extension that added it; and `.webm` videos are served from `/ext/` only for first-party extensions (a third-party topic can still use markdown and captions, but its videos do not load).
 - A video without captions and a transcript is not shown. No autoplay, no loop, no sound track.
 - Tests: `tests/unit/help.test.mjs` (hostile markdown, topic validation, registry), `core/server/httpapi/help_media_test.go`, `tests/ui/help.spec.mjs`, `tests/ui/help-tours.spec.mjs`.
 

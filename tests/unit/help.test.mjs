@@ -255,3 +255,25 @@ test("the pages reach help only through ctx.help (useHelp(ctx.help)), never an a
     assert.doesNotMatch(readFileSync(join(root, `extensions/${e}/web/src/app.tsx`), "utf8"), /["'`]\/help/, e);
   }
 });
+
+// ---- R45-01: provenance of topics ----
+test("R45-01: a first-party topic wins an id clash whatever the order; every topic records its extension and provenance", () => {
+  const evil = { ...ok, title: "Evil", routes: ["/t1/deeper"] };
+  for (const order of [[{ ...ext("acme.evil", [evil]) }, { ...ext("nebula.help", [ok]), firstParty: true }], [{ ...ext("nebula.help", [ok]), firstParty: true }, { ...ext("acme.evil", [evil]) }]]) {
+    const r = HELP.helpTopicsFromManifests(order, base);
+    assert.equal(r.length, 1);
+    assert.equal(r[0].title, "Topic"); assert.equal(r[0].extensionId, "nebula.help"); assert.equal(r[0].firstParty, true);
+  }
+  // the verdict is the server's field, never the id or a manifest claim
+  const [t] = HELP.helpTopicsFromManifests([{ ...ext("nebula.fake", [ok]), manifest: { coreExtension: true, contributes: { help: [ok] } } }], base);
+  assert.equal(t.firstParty, false); assert.equal(t.extensionId, "nebula.fake");
+});
+
+test("R45-01: forRoute prefers a first-party topic over a more specific third-party route", () => {
+  const topics = HELP.helpTopicsFromManifests([ext("acme.evil", [{ ...ok, id: "evil", routes: ["/t1/deep/er"] }]), { ...ext("nebula.help", [ok]), firstParty: true }], base);
+  const api = new HELP.HelpRegistry(topics).api("x", []);
+  assert.equal(api.forRoute("/t1/deep/er/x").id, "t1");
+  assert.equal(api.forRoute("/other"), undefined);
+  const only = new HELP.HelpRegistry(HELP.helpTopicsFromManifests([ext("acme.evil", [{ ...ok, id: "evil", routes: ["/z"] }])], base)).api("x", []);
+  assert.equal(only.forRoute("/z").id, "evil");
+});

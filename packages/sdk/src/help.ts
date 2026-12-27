@@ -22,6 +22,8 @@ export interface HelpTopic {
   contentUrl: string; sections: readonly HelpSection[]; videos: readonly HelpVideo[];
   /** The extension that contributed it. */
   extensionId: string;
+  /** True when that extension is first-party (the server's provenance verdict, R45-01). A viewer shows the contributing extension when it is false. */
+  firstParty: boolean;
 }
 export interface HelpTarget {
   topic?: string; section?: string;
@@ -58,10 +60,15 @@ export function helpAssetUrl(base: string, extId: string, version: string, path:
 
 const str = (v: unknown, max: number): string => (typeof v === "string" ? v.slice(0, max) : "");
 
-/** The topics the manifests of `extensions` contribute. A topic with a bad id, title or content path is dropped; the first topic with an id wins. */
-export function helpTopicsFromManifests(extensions: readonly { id: string; version: string; manifest?: unknown }[], base: string): HelpTopic[] {
+/**
+ * The topics the manifests of `extensions` contribute. A topic with a bad id, title or content path is dropped. On an id clash a
+ * first-party extension (`firstParty`, the server's verdict from the boot payload) wins over any other; otherwise the first wins
+ * (R45-01). Each topic records its extension and whether it is first-party.
+ */
+export function helpTopicsFromManifests(extensions: readonly { id: string; version: string; manifest?: unknown; firstParty?: boolean }[], base: string): HelpTopic[] {
   const out = new Map<string, HelpTopic>();
-  for (const e of extensions) {
+  const ordered = [...extensions.filter((e) => e.firstParty === true), ...extensions.filter((e) => e.firstParty !== true)]; // stable: first-party extensions claim ids first
+  for (const e of ordered) {
     const list = (e.manifest as { contributes?: { help?: unknown } } | undefined)?.contributes?.help;
     if (!Array.isArray(list)) continue;
     for (const raw of list.slice(0, 40)) {
@@ -88,7 +95,7 @@ export function helpTopicsFromManifests(extensions: readonly { id: string; versi
         id: t.id, title, summary: str(t.summary, 240), order: Number.isInteger(t.order) ? (t.order as number) : 100,
         routes: (Array.isArray(t.routes) ? t.routes : []).filter((r): r is string => typeof r === "string" && ROUTE.test(r) && !r.includes("//")).slice(0, 8),
         keywords: (Array.isArray(t.keywords) ? t.keywords : []).filter((k): k is string => typeof k === "string" && !!k).map((k) => k.slice(0, 40)).slice(0, 20),
-        contentUrl, sections, videos, extensionId: e.id,
+        contentUrl, sections, videos, extensionId: e.id, firstParty: e.firstParty === true,
       });
     }
   }
@@ -113,9 +120,13 @@ export class HelpRegistry {
     const reg = this;
     const forRoute = (path?: string) => {
       const p = (path ?? reg.currentPath()).split(/[?#]/)[0]!.replace(/\/+$/, "") || "/";
-      let best: HelpTopic | undefined, len = -1;
-      for (const t of reg.#topics) for (const r of t.routes) if ((p === r || p.startsWith(r + "/")) && r.length > len) { best = t; len = r.length; }
-      return best;
+      // A first-party topic that matches the page always beats a third-party one, however specific its route (R45-01).
+      const match = (only: (t: HelpTopic) => boolean) => {
+        let best: HelpTopic | undefined, len = -1;
+        for (const t of reg.#topics) if (only(t)) for (const r of t.routes) if ((p === r || p.startsWith(r + "/")) && r.length > len) { best = t; len = r.length; }
+        return best;
+      };
+      return match((t) => t.firstParty) ?? match(() => true);
     };
     return {
       topics: () => reg.#topics,

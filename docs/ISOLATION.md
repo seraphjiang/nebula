@@ -66,3 +66,4 @@ The install flow also runs a static security scan of every package (`docs/SECURI
 - Install extensions you trust, signed and with their permissions reviewed. The store enforces this; the browser does not.
 - Anything that must hold against hostile code belongs on the server (WASM host with capability checks, scopes, tenant isolation) or in a sandboxed `<iframe sandbox>` with a postMessage bridge. The latter is the planned isolation level `iframe` for extensions that need it; the manifest field `web.isolation` reserves it.
 - Polyfills or libraries that assign to built-ins (`Array.prototype.x = ...`) fail under the frozen intrinsics. Ship them as ES modules with no global patching.
+- Media decoders (R45-02): `/ext/` serves `.webm` only for first-party extensions, so a third-party package cannot feed the browser's video decoder; `.vtt`, `.md` and `.txt` are inert text. `media-src 'self'` stays fixed in the shell CSP.

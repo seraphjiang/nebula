@@ -207,9 +207,17 @@ type Boot struct {
 	User       BootUser        `json:"user"`
 	Tenant     BootTenant      `json:"tenant"`
 	ImportMap  ImportMap       `json:"importMap"`
-	Extensions []Extension     `json:"extensions"`
+	Extensions []BootExtension `json:"extensions"`
 	Features   map[string]bool `json:"features"`
 	UI         *BootUI         `json:"ui,omitempty"`
+}
+
+// BootExtension is an extension as the shell boot payload carries it: the view plus the provenance verdict (R45-01), so the shell can
+// rank first-party help topics above others. It is display and ordering data only; the server still decides what loads. The field is
+// not part of GET /v1/extensions.
+type BootExtension struct {
+	Extension
+	FirstParty bool `json:"firstParty,omitempty"`
 }
 
 // BootUI is the look and automation policy the shell applies (config keys ui.theme and ui.automation.enabled, per tenant).
@@ -369,6 +377,33 @@ func (s *Service) AssetVisible(ctx context.Context, id, version string) bool {
 	return err == nil && ok && te.Version == version && te.Policy != "blocked"
 }
 
+// firstPartyEntry: the claim (coreExtension plus the nebula. id) is never enough, provenance decides (local catalog, first-party key
+// signature or operator registry).
+func (s *Service) firstPartyEntry(ctx context.Context, te store.TenantExt, entry *manifest.Entry) bool {
+	if entry == nil || entry.Manifest == nil {
+		return false
+	}
+	m := entry.Manifest
+	if !m.CoreExtension || !strings.HasPrefix(m.ID, "nebula.") {
+		return false
+	}
+	return s.cat.IsLocal(entry) || (s.firstParty != nil && s.firstParty(ctx, te.ID, te.Version))
+}
+
+// AssetFirstParty says whether the content the calling tenant runs for id@version is first-party (R45-02): /ext/ serves decoder-heavy
+// media (.webm) only for such extensions. The principal comes from ctx.
+func (s *Service) AssetFirstParty(ctx context.Context, id, version string) bool {
+	if _, err := principal(ctx); err != nil {
+		return false
+	}
+	te, ok, err := s.st.GetExt(ctx, id)
+	if err != nil || !ok || te.Version != version {
+		return false
+	}
+	entry, _ := s.entryFor(ctx, te)
+	return s.firstPartyEntry(ctx, te, entry)
+}
+
 // CallerGrants returns what the calling tenant granted extension id and whether it loads for the calling user now
 // (installed, approved, not revoked, dependencies met). The ext storage API uses it to check kv:read:<id> (S-003).
 func (s *Service) CallerGrants(ctx context.Context, id string) ([]string, bool) {
@@ -412,9 +447,7 @@ func (s *Service) view(ctx context.Context, te store.TenantExt) (Extension, erro
 		m := entry.Manifest
 		v.Name, v.Publisher, v.Manifest = m.Name, m.Publisher, m.Raw
 		v.RequestedPermissions = nz(m.Permissions)
-		if m.CoreExtension && strings.HasPrefix(m.ID, "nebula.") { // the claim alone is never enough: provenance decides
-			v.FirstParty = s.cat.IsLocal(entry) || (s.firstParty != nil && s.firstParty(ctx, te.ID, te.Version))
-		}
+		v.FirstParty = s.firstPartyEntry(ctx, te, entry)
 		v.PendingPermissions = nz(missing(m.Permissions, te.Granted))
 		if s.scan != nil && entry.Dir != "" {
 			dir := entry.Dir
@@ -933,7 +966,7 @@ func (s *Service) Boot(ctx context.Context) (Boot, error) {
 	}
 	b := Boot{APIVersion: "v1", User: BootUser{ID: p.UserID, Name: p.Name, Roles: nz(p.Roles), Scopes: nz(p.Scopes)},
 		Tenant: BootTenant{ID: p.TenantID, Name: p.TenantID}, ImportMap: ImportMap{Imports: map[string]string{}},
-		Extensions: []Extension{}, Features: map[string]bool{}}
+		Extensions: []BootExtension{}, Features: map[string]bool{}}
 	if s.ui != nil {
 		u := s.ui(ctx)
 		b.UI = &u
@@ -954,7 +987,7 @@ func (s *Service) Boot(ctx context.Context) (Boot, error) {
 		if err != nil {
 			return Boot{}, err
 		}
-		b.Extensions = append(b.Extensions, v)
+		b.Extensions = append(b.Extensions, BootExtension{Extension: v, FirstParty: v.FirstParty})
 		if u := s.entryURL(entry); u != "" {
 			b.ImportMap.Imports["@ext/"+te.ID] = u
 		}
