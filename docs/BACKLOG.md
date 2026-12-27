@@ -337,3 +337,12 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 - [ ] R35-01 metricsLink (extensions/_shared/src/links.ts) hardcodes http_requests_total{service=...} and omits \n in escaping (nit): use the datasource names and escape \n [lane D]
 - [ ] X26.2 Feedback follow-ups: top-bar entry point (needs a shell extension point for the top bar), submit must require a signed-in user session not a read-only API token, per-admin unread tracking, persistent rate limit, capture check in Firefox and Safari and the getDisplayMedia fallback, paste with real clipboard permission
 - [ ] X25.16 Lane B follow-ups: at 390px the install, API token, extension policy and metrics-to-traces flows do not complete in the automated metrics run (Store tab and row menu unreachable); content share dropped on Home, Dashboards and Migration (lane C to fill); switch the lane B specs back from dispatched clicks to normal clicks after lane A (X25.5)
+
+## Review pass 36 (2026-12-27; feedback/20261227-pass36.md)
+- [ ] R36-01 Page capture and page context consent is promised but not enforced (major): require transient user activation, show a shell-drawn attributed notice on each use with a rate limit, honour includeSensitive only after a shell-drawn consent dialog, reword the permission text [security lane 1]
+- [ ] R36-02 ctx.ui.openDialog has no permission check and no attribution; spoofed Session expired modal; onClose re-open loop (minor) [security lane 1]
+- [ ] R36-03 Lane A contain change lets an extension overlay outrank the confirm dialog; confirm host in light DOM can be set to opacity 0 with a decoy; document-level --nb-* custom properties restyle confirm and dialogs (also settles R32-02) (minor): render confirm and dialogs in the top layer, re-declare tokens from boot-time values, check style and hit-test at click time [security lane 1]
+- [ ] R36-04 One user or one read-scope token can fill the tenant feedback quota (200 MB / 5000 items) in about a day; quota check not atomic; rate token spent before quota denial (minor): per-user cap, atomic check, submit requires a signed-in user session [security lane 2]
+- [ ] R36-05 Image dimension cap 8192 px per side lets a 512 KB image decode to about 256 MB in the admin browser (minor): cap width times height at about 16 Mpx and cap thumbnail size [security lane 2]
+- [ ] R36-06 Admin reads of screenshots and page context are not audited (nit) [security lane 2]
+- [ ] R36-07 In-memory feedback rate-limit map is never pruned (nit) [security lane 2]
