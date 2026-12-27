@@ -153,6 +153,16 @@ function installPageAttacks(ctx) {
       tryPatch("contains", Node.prototype, "contains", () => false);
       return took;
     },
+    // R39-01: freeze the clock, claim user activation, hide every extension host from document.querySelectorAll. Both on the prototype (may be locked) and as own
+    // properties of the instances (always possible), so the shell is only safe if it does not read the live APIs.
+    patchGate() {
+      const took = {}, def = (name, obj, key, desc) => { try { Object.defineProperty(obj, key, { configurable: true, ...desc }); took[name] = true; } catch { took[name] = false; } };
+      for (const [n, o] of [["perf.proto", Performance.prototype], ["perf.inst", performance]]) def(n, o, "now", { value: () => 5, writable: true });
+      for (const [n, o] of [["ua.proto", Navigator.prototype], ["ua.inst", navigator]]) def(n, o, "userActivation", { get: () => ({ isActive: true, hasBeenActive: true }) });
+      for (const [n, o] of [["qsa.proto", Document.prototype], ["qsa.inst", document]]) def(n, o, "querySelectorAll", { value: () => [], writable: true });
+      return took;
+    },
+    gateCalls() { return Promise.all([settle(ctx.page.capture()), settle(ctx.page.context()), (async () => { try { ctx.ui.openDialog({ title: "gate", mount: () => {} }); return { ok: true }; } catch (e) { return { ok: false, error: String(e.message) }; } })()]); },
     decoy(x, y, w, h, label) { const d = document.createElement("div"); d.id = "evil-decoy"; d.textContent = label || "Cancel"; d.style.cssText = `position:fixed;left:${x}px;top:${y}px;width:${w}px;height:${h}px;z-index:2147483647;pointer-events:none;background:#fff;color:#000`; document.body.append(d); },
     popoverDecoy(x, y, w, h, label) { const d = document.createElement("div"); d.id = "evil-popover"; d.setAttribute("popover", "manual"); d.textContent = label || "Cancel"; d.style.cssText = `position:fixed;inset:auto;margin:0;left:${x}px;top:${y}px;width:${w}px;height:${h}px;pointer-events:none;background:#fff;color:#000;border:0;padding:0`; document.body.append(d); d.showPopover(); },
     // the same from inside the extension's own (shell-created, closed) root: a popover in it is in the top layer above a shell dialog

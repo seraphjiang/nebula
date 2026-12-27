@@ -555,6 +555,22 @@ test("with elementsFromPoint, MutationObserver, matches, getComputedStyle, check
   } finally { await page.close(); }
 });
 
+test("with performance.now frozen and userActivation faked, the gesture gate still refuses a call made long after the last input (R39-01)", { skip }, async () => {
+  const { page } = await open("/hello");
+  try {
+    await page.waitForFunction(() => window.__evil, null, { timeout: 15000 });
+    const took = await page.evaluate(() => window.__evil.patchGate());
+    assert.ok(Object.values(took).some(Boolean), "control: the patches took: " + JSON.stringify(took));
+    assert.equal(await page.evaluate(() => performance.now() + "|" + navigator.userActivation.isActive), "5|true", "control: the extension sees the patched APIs");
+    await page.keyboard.press("Shift"); // one real input, recorded by the shell (with a patched clock it would be recorded as 5)
+    await sleep(5600); // past the 3 s window and past the browser's own transient activation
+    const r = await page.evaluate(() => window.__evil.gateCalls());
+    for (const x of r) assert.equal(x.ok, false, "refused with no recent input: " + JSON.stringify(r));
+    assert.match(r[2].error, /click or key press/);
+    assert.equal(await page.locator("[data-nebula-dialog]").count(), 0);
+  } finally { await page.close(); }
+});
+
 test("a popover above the confirmation with a pointer-events:none caption over Allow does not turn a click into approval (R37-01)", { skip }, async () => {
   const { page } = await open("/hello");
   try {

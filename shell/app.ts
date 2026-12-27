@@ -1,5 +1,5 @@
 // The Nebula shell: nav, router and Shadow DOM sandbox for extension routes.
-import "./native"; // R38-01: capture the DOM APIs the shell's click-time checks use, before any extension can replace them
+import { native } from "./native"; // R38-01: capture the DOM APIs the shell's click-time checks use, before any extension can replace them
 import { markOwnKit } from "./kitmode";
 import { sealPreact as sealPreactInstance } from "./kit/seal";
 import { createHostContext, matchRoute, newBus, newRegistry, type HostContext } from "../packages/sdk/src/host";
@@ -49,7 +49,7 @@ const commands = initCommands({ scopes: boot.user.scopes, automation: automation
   confirm: (r) => confirmReq(r), onAutomation: () => { if (automationOn()) auto?.flash(); } });
 let auto: ReturnType<typeof InstallAutomation> | undefined;
 // R37-01: an extension's own popover or modal dialog (in a root the shell holds) sits in the top layer above a shell dialog; an Allow click is not taken while one is open.
-const overlayAbove = () => [...document.querySelectorAll("[data-extension]:not([data-nebula-dialog])")].some((h) => !!closedRoots.get(h)?.querySelector(":popover-open, dialog:modal"));
+const overlayAbove = () => native.queryAll("[data-extension]:not([data-nebula-dialog])").some((h) => { const r = closedRoots.get(h); return !!r && !!native.rootProbe(r, ":popover-open, dialog:modal"); });
 const confirmReq = (r: import("./automation/commands").ConfirmRequest) => import("./automation/confirm").then((m) => (confirmDialog ??= m.createConfirm({ base, attachShadow, above: overlayAbove }))(r));
 let confirmDialog: ((r: import("./automation/commands").ConfirmRequest) => Promise<boolean>) | undefined;
 // Closed shadow roots the shell created (route hosts, dialogs). Only the shell holds them: page capture and focus return use them, extensions never get one.
@@ -516,7 +516,7 @@ async function route() {
 const extStyles = (id: string) => { const e = boot.extensions.find((x) => x.id === id); return (e?.manifest?.web?.styles ?? []).map((s) => `${base}/ext/${id}/${e!.version}/${s.replace(/^\.?\//, "")}${bust}`); };
 // R36-01: the shell notes when a person last pressed a key or a pointer (trusted events only; this listener is registered before any extension loads).
 let lastInput = -1e9;
-for (const t of ["pointerdown", "keydown", "click"]) addEventListener(t, (e) => { if (e.isTrusted) lastInput = performance.now(); }, true);
+for (const t of ["pointerdown", "keydown", "click"]) addEventListener(t, (e) => { if (e.isTrusted) lastInput = native.now(); }, true);
 const extName = (id: string) => String(boot.extensions.find((x) => x.id === id)?.name ?? id);
 const pageServices = (() => {
   let dialogs: Promise<ReturnType<typeof import("./dialogs").createDialogs>> | undefined;
@@ -530,14 +530,14 @@ const pageServices = (() => {
   const dialogGuard = new Map<string, { opened: number; closed: number; closes: number; person: number }>();
   let guard: Promise<ReturnType<typeof import("./pageguard").createPageGuard>> | undefined;
   const pg = () => guard ??= import("./pageguard").then((m) => m.createPageGuard({
-    base, attachShadow, above: overlayAbove, nameOf: extName, recentInput: () => performance.now() - lastInput < 3000,
+    base, attachShadow, above: overlayAbove, nameOf: extName, recentInput: () => native.now() - lastInput < 3000,
     sensitiveItems: () => [...registry.contexts.values()].map((c) => extName(c.extensionId) + ": " + c.key).concat([...(registry.providers?.values() ?? [])].map((c) => extName(c.extensionId) + ": " + c.id)),
     log: (a) => { console.info("[nebula] page access", a.extension, a.what, a.result, a.reason ?? ""); diag.recordPageAccess(a); },
   }));
   return {
     openDialog(extId: string, def: import("@nebula/sdk").DialogDef): import("@nebula/sdk").DialogHandle {
-      const t = performance.now();
-      if (!((navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation?.isActive === true && t - lastInput < 3000)) throw new Error("ctx.ui.openDialog needs a click or key press from the person: it was called with no user activation, so it was refused.");
+      const t = native.now();
+      if (!(native.userActive() && t - lastInput < 3000)) throw new Error("ctx.ui.openDialog needs a click or key press from the person: it was called with no user activation, so it was refused.");
       const g = dialogGuard.get(extId) ?? { opened: -1e9, closed: -1e9, closes: 0, person: -1e9 }; dialogGuard.set(extId, g);
       if (t - g.closed > 120_000) g.closes = 0;
       const wait = g.closes ? Math.min(300_000, 500 * 2 ** (g.closes - 1)) : 0;
@@ -546,7 +546,7 @@ const pageServices = (() => {
       if (t - g.opened < 1000) throw new Error("ctx.ui.openDialog: too many dialogs (at most one a second)");
       g.opened = t;
       // R38-02: only a close the person did not make (the extension, a timer) counts toward the back-off; the person's own close button, scrim click or Escape never locks a dialog.
-      const onClosed = (byPerson: boolean) => { if (byPerson) { g.person = performance.now(); return; } g.closed = performance.now(); g.closes++; };
+      const onClosed = (byPerson: boolean) => { if (byPerson) { g.person = native.now(); return; } g.closed = native.now(); g.closes++; };
       let real: { close(): void } | undefined, closed = false;
       dlg().then((m) => { const h = m.open(extId, def, onClosed); real = h; if (closed) h.close(); }).catch((e) => { console.error("[nebula] dialog failed", e); notify({ level: "error", title: "Could not open the dialog" }); });
       return { close() { closed = true; real?.close(); }, dispose() { this.close(); } };

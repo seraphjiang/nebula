@@ -132,12 +132,21 @@ function walk(node: Node, st: St, parentCs: CSSStyleDeclaration | null): Node | 
 // X25.17: an SVG drawn as an image cannot use the page's web fonts, so text fell back to a wider system font and labels were cut
 // or overlapped. The page's @font-face rules (same-origin files only) are inlined as data URLs into the SVG.
 const fontCache = new Map<string, Promise<string>>();
+/** R39-02: only the shell's own and installed extensions' static files are fetched for font inlining, never an arbitrary same-origin URL named by a stylesheet. */
+export function fontUrlAllowed(abs: URL, origin = location.origin, base = ""): boolean {
+  return abs.origin === origin && (abs.pathname.startsWith(base + "/_shell/") || abs.pathname.startsWith(base + "/ext/")) && !abs.pathname.includes("..");
+}
+/** XML-escape a value pasted into the SVG style (exported for tests). */
+export const xmlEsc = (v: string): string => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const fontBase = (): string => String((window as unknown as { __NEBULA__?: { base?: string } }).__NEBULA__?.base ?? "").replace(/\/$/, "");
 function fontData(url: string): Promise<string> {
   let p = fontCache.get(url);
   if (!p) {
     p = (async () => {
       const r = await fetch(url, { credentials: "same-origin" });
       if (!r.ok) return "";
+      const ct = r.headers.get("content-type") || "";
+      if (ct && !/^(font\/|application\/(font|x-font|vnd\.ms-fontobject|octet-stream))/i.test(ct)) return "";
       const b = new Uint8Array(await r.arrayBuffer());
       if (b.length > 600_000) return "";
       let bin = ""; for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode(...b.subarray(i, i + 0x8000));
@@ -162,11 +171,11 @@ export async function inlineFontFaces(): Promise<string> {
       if (!m) continue;
       let abs: URL;
       try { abs = new URL(m[1], base); } catch { continue; }
-      if (abs.origin !== location.origin) continue;
+      if (!fontUrlAllowed(abs, location.origin, fontBase())) continue;
       const data = await fontData(abs.href);
       if (!data) continue;
       const fmt = /format\(([^)]+)\)/.exec(src)?.[1] ?? '"woff2"';
-      out += `@font-face{font-family:${st.getPropertyValue("font-family")};font-style:${st.getPropertyValue("font-style") || "normal"};font-weight:${st.getPropertyValue("font-weight") || "400"};unicode-range:${st.getPropertyValue("unicode-range") || "U+0-10FFFF"};src:url(${data}) format(${fmt.replace("woff2-variations", "woff2")});}`;
+      out += `@font-face{font-family:${xmlEsc(st.getPropertyValue("font-family"))};font-style:${xmlEsc(st.getPropertyValue("font-style") || "normal")};font-weight:${xmlEsc(st.getPropertyValue("font-weight") || "400")};unicode-range:${xmlEsc(st.getPropertyValue("unicode-range") || "U+0-10FFFF")};src:url(${xmlEsc(data)}) format(${xmlEsc(fmt.replace("woff2-variations", "woff2"))});}`;
     }
   }
   return out;

@@ -13,6 +13,12 @@ const fn = <T extends (...a: never[]) => unknown>(o: object, k: string): T | und
 
 const elementsFromPointF = fn<(x: number, y: number) => Element[]>(Document.prototype, "elementsFromPoint")!;
 const docQuerySelectorF = fn<(s: string) => Element | null>(Document.prototype, "querySelector")!;
+const docQSAF = fn<(s: string) => NodeListOf<Element>>(Document.prototype, "querySelectorAll")!;
+const fragQuerySelectorF = fn<(s: string) => Element | null>(DocumentFragment.prototype, "querySelector")!;
+// R39-01: navigator.userActivation (getter) and UserActivation.isActive (getter); absent where the browser has no User Activation API.
+const userActG = (() => { try { return gd(Navigator.prototype, "userActivation"); } catch { return undefined; } })();
+const isActiveG = (() => { try { return typeof UserActivation === "function" ? gd(UserActivation.prototype, "isActive") : undefined; } catch { return undefined; } })();
+const nav = navigator;
 const matchesF = fn<(s: string) => boolean>(Element.prototype, "matches")!;
 const hasAttributeF = fn<(n: string) => boolean>(Element.prototype, "hasAttribute")!;
 const rectF = fn<() => DOMRect>(Element.prototype, "getBoundingClientRect")!;
@@ -20,7 +26,9 @@ const checkVisibilityF = fn<(o?: object) => boolean>(Element.prototype, "checkVi
 const containsF = fn<(n: Node | null) => boolean>(Node.prototype, "contains")!;
 const csF = fn<(e: Element) => CSSStyleDeclaration>(window, "getComputedStyle")!;
 const getPropF = fn<(n: string) => string>(CSSStyleDeclaration.prototype, "getPropertyValue")!;
-const perfNowF = fn<() => number>(Performance.prototype, "now")!;
+// A test clock (Playwright) or the browser may already have put its own now() on the performance object before this module runs; that function is the
+// one captured (it is the page's real clock at this moment). Otherwise the prototype method.
+const perfNowF = (fn<() => number>(performance, "now") ?? fn<() => number>(Performance.prototype, "now"))!;
 const perf = performance, win = window, doc = document;
 const MO = window.MutationObserver;
 const moObserveF = fn<(t: Node, o: MutationObserverInit) => void>(MO.prototype, "observe")!;
@@ -42,6 +50,16 @@ export const native = {
   elementsFromPoint: (x: number, y: number): Element[] => apply(elementsFromPointF, doc, [x, y]),
   /** document.querySelector with the captured method (the :popover-open / dialog:modal probe). */
   probe: (sel: string): Element | null => apply(docQuerySelectorF, doc, [sel]),
+  /** document.querySelectorAll as an array, through the captured method and NodeList accessors (R39-01). */
+  queryAll(sel: string): Element[] {
+    const l = apply(docQSAF, doc, [sel]), n = num(apply(listLenG, l, [])), out: Element[] = [];
+    for (let i = 0; i < n; i++) { const x = apply(listItemF as never, l, [i]) as Element | null; if (x) out.push(x); }
+    return out;
+  },
+  /** querySelector on a shadow root with the captured DocumentFragment method (R39-01). */
+  rootProbe: (root: ParentNode, sel: string): Element | null => apply(fragQuerySelectorF, root, [sel]),
+  /** navigator.userActivation.isActive through the captured getters; false when the browser has none (R39-01). */
+  userActive(): boolean { if (!userActG || !isActiveG) return false; const ua = apply(userActG, nav, []); return !!ua && apply(isActiveG, ua, []) === true; },
   matches: (el: Element, sel: string): boolean => apply(matchesF, el, [sel]),
   hasAttribute: (el: Element, n: string): boolean => apply(hasAttributeF, el, [n]),
   contains: (a: Node, b: Node): boolean => apply(containsF, a, [b]),
