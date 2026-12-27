@@ -161,3 +161,9 @@ Interpretation: production-grade, elegant UX across the shell and the first-part
 > im stll not happy about user experience both static (layout, density) and interaction how we design the ux flow. e.g. explorere, what are the main secsion. how we want to present data. how we want to simplify the user select and input. give default.
 
 Interpretation: beyond visual polish, redesign the interaction model and information architecture per experience (starting with Explorer, then Metrics, Traces and the cross-signal flow): the few main sections and their order, how results are presented (what the eye lands on first, density), how selection and input are simplified (smart defaults, remembered choices, one primary action, progressive disclosure of advanced options), and the end-to-end flow from landing to first useful answer to the next question.
+
+## Time range scope (2026-12-27, verbatim)
+
+> not all page need time range, but could be resued component? how could we design a core extension? or we could it core module? or just core modle extension. ? rest of suggestion is good
+
+Interpretation: time range is opt-in per page, built as a reusable component; the rest of the six X24 recommendations are accepted. Decision recorded in X24.0.
