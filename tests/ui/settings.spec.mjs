@@ -152,14 +152,14 @@ test("a scripted model administers extensions through commands only", async ({ b
 // X21.7c (docs/UX-CRITIQUE.md B3, M10, N4): at most two tab levels, unsigned said once, no empty Categories column, tables are cards at 390 px.
 test("settings: two tab levels at most, one unsigned note, no empty Categories column, cards on a phone", async ({ browser }) => {
   await withServer(async (srv) => {
-    const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/settings");
+    const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/admin/extensions");
     await expect(page.getByRole("tab", { name: "Installed" })).toBeVisible();
     await page.getByRole("tab", { name: "Store" }).click();
     await page.getByTestId("install-nebula.hello").click();
     await page.getByRole("checkbox").check(); // unsigned: accepted
     await page.getByRole("button", { name: "Install", exact: true }).click();
     await expect(page.getByRole("tab", { name: "Installed" })).toHaveAttribute("aria-selected", "true");
-    expect(await page.getByRole("tablist").count(), "Settings tabs and the Extensions tabs, nothing more").toBeLessThanOrEqual(2);
+    expect(await page.getByRole("tablist").count(), "the Extensions tabs, nothing more (Extensions is its own destination since X21.7)").toBeLessThanOrEqual(2);
     await expect(page.getByTestId("unsigned-note")).toHaveCount(1);
     await expect(page.locator("tr[data-ext]").first()).not.toContainText("Unsigned");
     await page.getByRole("tab", { name: "Store" }).click();
