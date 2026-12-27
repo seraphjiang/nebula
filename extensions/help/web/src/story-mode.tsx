@@ -13,7 +13,7 @@ export function StoryMode({ url, video }: { url: string; video: () => HTMLVideoE
   const list = useRef<HTMLOListElement>(null);
   useEffect(() => {
     let live = true;
-    fetch(url, { credentials: "omit" }).then((r) => (r.ok ? r.json() : null)).then((j) => { if (live) setStory(parseStory(j) ?? null); }, () => { if (live) setStory(null); });
+    fetch(url, { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null)).then((j) => { if (live) setStory(parseStory(j) ?? null); }, () => { if (live) setStory(null); });
     return () => { live = false; };
   }, [url]);
   // the steps follow the video while it plays or is dragged

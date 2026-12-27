@@ -9,7 +9,7 @@ const cache = new Map<string, Promise<Doc>>();
 export function loadDoc(t: HelpTopic): Promise<Doc> {
   let p = cache.get(t.contentUrl);
   if (!p) {
-    p = fetch(t.contentUrl, { credentials: "omit", headers: { Accept: "text/markdown, text/plain" } }).then(async (r) => {
+    p = fetch(t.contentUrl, { credentials: "same-origin", headers: { Accept: "text/markdown, text/plain" } }).then(async (r) => {
       if (!r.ok) throw new Error("This help page could not be loaded.");
       const text = await r.text();
       if (text.length > 4 * MAX_SOURCE) throw new Error("This help page is too large to show.");
@@ -21,7 +21,7 @@ export function loadDoc(t: HelpTopic): Promise<Doc> {
   return p;
 }
 export const loadText = (url: string): Promise<string> =>
-  fetch(url, { credentials: "omit" }).then(async (r) => { if (!r.ok) throw new Error("not available"); return (await r.text()).slice(0, 20_000); });
+  fetch(url, { credentials: "same-origin" }).then(async (r) => { if (!r.ok) throw new Error("not available"); return (await r.text()).slice(0, 20_000); });
 
 export interface Hit { topic: HelpTopic; section: string; title: string; snippet: string; score: number }
 const norm = (s: string) => s.toLowerCase();

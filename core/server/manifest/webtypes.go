@@ -22,13 +22,17 @@ var servableWebTypes = map[string]string{
 	".woff2": "font/woff2",
 	".wasm":  "application/wasm",
 	".txt":   "text/plain; charset=utf-8",
+	// Inert media and text the help extension ships (X30): a browser never runs these, and nosniff plus the sandbox CSP apply.
+	".md":   "text/markdown; charset=utf-8",
+	".vtt":  "text/vtt; charset=utf-8",
+	".webm": "video/webm",
 }
 
 // Document-like types that run or load active content when navigated to. Refused at install and never served.
 var activeWebTypes = map[string]bool{".html": true, ".htm": true, ".xhtml": true, ".shtml": true, ".svg": true, ".svgz": true, ".xml": true, ".xsl": true, ".xslt": true, ".pdf": true, ".mht": true, ".mhtml": true}
 
 // Source and documentation types that may sit in a package next to the build output (they are never served, see ServableWebType).
-var inertWebTypes = map[string]bool{".ts": true, ".tsx": true, ".jsx": true, ".mts": true, ".md": true}
+var inertWebTypes = map[string]bool{".ts": true, ".tsx": true, ".jsx": true, ".mts": true}
 
 // ServableWebType returns the fixed Content-Type for a file name, or false when /ext/ must not serve it.
 func ServableWebType(name string) (string, bool) {
@@ -49,5 +53,5 @@ func CheckWebFile(name string) error {
 	case servableWebTypes[ext] != "" || inertWebTypes[ext]:
 		return nil
 	}
-	return fmt.Errorf("%s: files of type %q cannot be shipped in web/; allowed: .js .mjs .css .json .map .png .jpg .webp .gif .woff2 .wasm .txt (and .ts .tsx .jsx .mts .md sources, which are never served)", name, ext)
+	return fmt.Errorf("%s: files of type %q cannot be shipped in web/; allowed: .js .mjs .css .json .map .png .jpg .webp .gif .woff2 .wasm .txt .md .vtt .webm (and .ts .tsx .jsx .mts sources, which are never served)", name, ext)
 }
