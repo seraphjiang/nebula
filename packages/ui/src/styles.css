@@ -503,9 +503,9 @@
 .nb-menu-item[aria-checked="true"]::after { content: ""; margin-left: auto; width: 6px; height: 6px; border-radius: 50%; background: var(--nb-primary); }
 /* motion: pages rise in, lists stagger lightly; nothing loops except spinners */
 /* transform only: a fade would put text at partial opacity while axe or a screenshot measures contrast */
-/* opacity only: a transform (even an animated one) makes the page box the containing block of position:fixed, which clipped every dialog (X25.5) */
-@keyframes nb-rise { from { opacity: 0; } }
-.nb-main > * { animation: nb-rise var(--nb-dur-3) var(--nb-ease) backwards; }
+@keyframes nb-rise { from { transform: translateY(6px); } }
+/* no entry animation on the extension host box: a transform (even animated) makes it the containing block of position:fixed and clipped every dialog (X25.5); an opacity fade made axe measure blended colours */
+.nb-main > * { animation: none; }
 .nb-stagger > * { animation: nb-rise var(--nb-dur-3) var(--nb-ease) backwards; }
 .nb-stagger > *:nth-child(2) { animation-delay: 30ms; } .nb-stagger > *:nth-child(3) { animation-delay: 60ms; } .nb-stagger > *:nth-child(4) { animation-delay: 90ms; }
 .nb-stagger > *:nth-child(n+5) { animation-delay: 120ms; }
