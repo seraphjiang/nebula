@@ -1,0 +1,1 @@
+{ "name": "requests by service", "fields": [{ "name": "service", "type": "string" }, { "name": "requests", "type": "number" }], "values": [["checkout", "search", "cart", "auth", "email"], [1200, 860, 410, 220, 35]], "meta": { "shape": "table" } }
