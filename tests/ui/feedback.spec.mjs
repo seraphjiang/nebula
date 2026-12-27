@@ -201,11 +201,16 @@ test.describe("Feedback extension", () => {
     for (const n of ["open", "set-draft", "capture", "attach-page-details", "hide-area", "send", "get-draft", "remove-screenshot"]) expect(offered).toContain(X(n));
     expect(offered).not.toContain(X("inbox-state"));
     expect((await runCommand(page, X("set-draft"), { category: "idea", text: "Scripted idea" })).result).toMatchObject({ open: true, category: "idea", chars: 13 });
-    const cap = await runCommand(page, X("capture"), {});
-    expect(cap.ok, JSON.stringify(cap)).toBe(true);
-    expect(cap.result.screenshot).toMatchObject({ source: "capture" });
+    // R36-01: a script (or a model) cannot take the picture or read the page: the shell wants a person's click or key press. The person does those two steps.
+    const refused = await runCommand(page, X("capture"), {});
+    expect(refused.ok).toBe(false);
+    expect(JSON.stringify(refused)).toMatch(/click or key press/);
+    await page.getByTestId("capture").click();
+    await expect(page.getByTestId("shot-preview")).toBeVisible({ timeout: 20000 });
+    expect((await runCommand(page, X("get-draft"), {})).result.screenshot).toMatchObject({ source: "capture" });
     expect((await runCommand(page, X("hide-area"), { x: 0.1, y: 0.1, w: 0.2, h: 0.1 })).result.screenshot.hiddenAreas).toBe(1);
-    expect((await runCommand(page, X("attach-page-details"), { include: true })).result.pageDetails.sensitive).toBe(false);
+    await page.getByTestId("include-context").click();
+    await expect.poll(async () => (await runCommand(page, X("get-draft"), {})).result.pageDetails?.sensitive).toBe(false);
     expect(JSON.stringify((await runCommand(page, X("get-draft"), {})).result)).not.toContain("Scripted idea"); // a summary: never the text
     const before = (await api(adminToken, "GET", "/v1/feedback?limit=1")).body.counts.total;
     expect((await runWithPerson(page, X("send"), {}, "cancel")).code).toBe("confirm_declined");

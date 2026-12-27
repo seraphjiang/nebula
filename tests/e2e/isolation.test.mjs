@@ -73,7 +73,7 @@ before(async () => {
     await sleep(100);
   }
   const call = (m, path, b) => fetch(url + path, { method: m, headers: { Authorization: "Bearer dev-admin", "Content-Type": "application/json", "Idempotency-Key": Math.random().toString(36).slice(2) }, body: b && JSON.stringify(b) });
-  for (const [id, grant] of [["nebula.hello", ["kv"]], ["evil.probe", []], ["nebula.feedback", ["page:capture", "page:context", "agent:contribute"]]]) {
+  for (const [id, grant] of [["nebula.hello", ["kv"]], ["evil.probe", ["page:capture", "page:context"]], ["nebula.feedback", ["page:capture", "page:context", "agent:contribute"]]]) {
     let r = await call("POST", "/v1/extensions", { id, allowUnsigned: true });
     assert.equal(r.status, 201, await r.text());
     r = await call("PATCH", "/v1/extensions/" + id, { policy: "default-on", grantPermissions: grant });
@@ -153,7 +153,7 @@ test("other extensions' shadow roots are unreachable (closed roots, attachShadow
 });
 
 // X26: the feedback dialog is drawn by the shell; the draft text, the captured picture and the page services are not reachable by another extension.
-test("another extension cannot read a feedback draft or capture, or call the page services without the permission (X26)", { skip }, async () => {
+test("another extension cannot read a feedback draft or capture, or call the page services without a user gesture (X26, R36-01)", { skip }, async () => {
   const { page } = await open("/hello");
   try {
     await page.waitForFunction(() => window.__probe && window.__probe.pageCapture && window.__probe.pageContext);
@@ -168,11 +168,9 @@ test("another extension cannot read a feedback draft or capture, or call the pag
     await page.waitForFunction(`(${field})()`);
     await page.evaluate(`(${field})().focus()`);
     await page.keyboard.type("SECRET-DRAFT-TEXT 4711");
-    await page.evaluate(() => {
-      const host = document.querySelector("[data-nebula-dialog]");
-      const body = window.__root(window.__root(host).querySelector(".body"));
-      body.querySelector('[data-testid="capture"]').click();
-    });
+    // a real click (a synthetic click() is no user gesture, R36-01)
+    const at = await page.evaluate(() => { const host = document.querySelector("[data-nebula-dialog]"); const r = window.__root(window.__root(host).querySelector(".body")).querySelector('[data-testid="capture"]').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+    await page.mouse.click(at.x, at.y);
     await page.waitForFunction(() => { const h = document.querySelector("[data-nebula-dialog]"); return !!window.__root(window.__root(h).querySelector(".body"))?.querySelector('[data-testid="shot-preview"]'); }, null, { timeout: 20000 });
     await sleep(400); // the other extension samples every 20 ms
     const r = await page.evaluate(() => ({
@@ -340,6 +338,157 @@ test("an extension cannot restyle shell-owned roots through the theme sheet; the
     assert.deepEqual(await vals(), a, "and switching back restores both");
     // the attack must not have cost the shell its own switching either: the shell root still matches the extension root (same theme source)
     assert.equal(b.shell, b.ext);
+  } finally { await page.close(); }
+});
+
+// ---- R36-01..03: the shell's page services and its own modal surfaces against a hostile extension (evil-ext, window.__evil) ----
+const apiCall = (m, path, b) => fetch(srv.url + path, { method: m, headers: { Authorization: "Bearer dev-admin", "Content-Type": "application/json", "Idempotency-Key": Math.random().toString(36).slice(2) }, body: b && JSON.stringify(b) });
+const shellHost = (sel) => `window.__root(document.querySelector(${JSON.stringify(sel)}))`;
+/** A real mouse click on a control inside a closed shell root (the test hook can see it; the click is a trusted event). */
+async function realClick(page, hostSel, ctl) {
+  const box = await page.evaluate(([h, c]) => { const r = window.__root(document.querySelector(h))?.querySelector(c)?.getBoundingClientRect(); return r && { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }, [hostSel, ctl]);
+  assert.ok(box, "control " + ctl + " in " + hostSel + " is on screen");
+  await page.mouse.click(box.x, box.y);
+}
+const pending = (page, expr) => page.evaluate((e) => { window.__pend = Promise.resolve(eval(e)).then((v) => ({ done: true, v }), (x) => ({ done: true, err: String(x?.message ?? x) })); window.__pend.then((r) => { window.__pendDone = r; }); }, expr);
+
+test("page capture and context need a user gesture, are announced by the shell and rate limited (R36-01)", { skip }, async () => {
+  const { page } = await open("/hello");
+  const log = []; page.on("console", (m) => { if (m.text().includes("[nebula] page access")) log.push(m.text()); });
+  try {
+    await page.waitForFunction(() => window.__evil, null, { timeout: 15000 });
+    // a timer asks for pixels and for sensitive data with no click and no key press: every call is refused
+    await page.evaluate(() => window.__evil.startTimer());
+    await page.waitForFunction(() => window.__evil.timerResults.length >= 3, null, { timeout: 10000 });
+    await page.evaluate(() => window.__evil.stopTimer());
+    const t = await page.evaluate(() => window.__evil.timerResults);
+    for (const r of t) { assert.equal(r.capture.ok, false); assert.match(r.capture.error, /user activation/); assert.equal(r.context.ok, false); assert.match(r.context.error, /user activation/); }
+    assert.ok(log.some((l) => /capture refused no user activation/.test(l)), "refusals are logged: " + log.slice(0, 3));
+    assert.equal(await page.locator("[data-nebula-consent]").count(), 0, "no consent dialog is raised for a call that is refused first");
+    // with a real click the same call works, and the shell tells the person which extension did what (attributed from the reviewed manifest)
+    const p = page.evaluate(() => window.__evil.clickThen("capture"));
+    await page.waitForFunction(() => document.getElementById("evil-go"));
+    await page.click("#evil-go");
+    const ok = await p;
+    assert.equal(ok.ok, true, JSON.stringify(ok));
+    await page.waitForSelector("[data-nebula-page-notice]", { state: "attached" });
+    const text = await page.evaluate(() => window.__root(document.querySelector("[data-nebula-page-notice]")).textContent);
+    assert.match(text, /Evil probe/); assert.match(text, /took a picture/);
+    assert.ok(log.some((l) => /capture allowed/.test(l)));
+    // a burst inside one gesture hits the per-extension rate limit
+    const p2 = page.evaluate(() => window.__evil.clickThen("context").then(() => window.__evil.burst(15)));
+    await page.waitForFunction(() => document.getElementById("evil-go"));
+    await page.click("#evil-go");
+    const burst = await p2;
+    assert.ok(burst.some((r) => !r.ok && /too many calls/.test(r.error)), "rate limited: " + JSON.stringify(burst.map((r) => r.ok)));
+  } finally { await page.close(); }
+});
+
+test("includeSensitive is honoured only after the shell's consent dialog, which a script cannot answer (R36-01)", { skip }, async () => {
+  const { page } = await open("/hello");
+  try {
+    await page.waitForFunction(() => window.__evil, null, { timeout: 15000 });
+    const go = async () => { await pending(page, "window.__evil.clickThen('context', { includeSensitive: true })"); await page.waitForFunction(() => document.getElementById("evil-go")); await page.click("#evil-go"); await page.waitForSelector("[data-nebula-consent]", { state: "attached" }); };
+    await go();
+    // the extension (or anything in the page) cannot click it: a script click is not trusted, and the host exposes no root
+    await page.evaluate(() => { const h = document.querySelector("[data-nebula-consent]"); h.click(); window.__root(h).querySelector('[data-testid="page-consent-allow"]').click(); window.__root(h).querySelector("dialog").dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+    await sleep(300);
+    assert.equal(await page.evaluate(() => window.__pendDone ?? null), null, "still waiting for the person");
+    assert.equal(await page.evaluate(() => document.querySelector("[data-nebula-consent]").shadowRoot), null);
+    // the person declines: the extension gets an error, not data
+    await realClick(page, "[data-nebula-consent]", '[data-testid="page-consent-deny"]');
+    const denied = await page.evaluate(() => window.__pend);
+    assert.equal(denied.v.ok, false); assert.match(denied.v.error, /did not agree/);
+    // the person agrees: now the call returns
+    await go();
+    await realClick(page, "[data-nebula-consent]", '[data-testid="page-consent-allow"]');
+    const allowed = await page.evaluate(() => window.__pend);
+    assert.equal(allowed.v.ok, true, JSON.stringify(allowed));
+  } finally { await page.close(); }
+});
+
+test("an extension dialog says which extension drew it, cannot re-open itself from onClose and cannot spam (R36-02)", { skip }, async () => {
+  const { page } = await open("/hello");
+  try {
+    await page.waitForFunction(() => window.__evil, null, { timeout: 15000 });
+    await page.evaluate(() => window.__evil.spoof());
+    await page.waitForSelector("[data-nebula-dialog]", { state: "attached" });
+    const from = await page.evaluate(() => { const r = window.__root(document.querySelector("[data-nebula-dialog]")); return { title: r.querySelector("h2").textContent, from: r.querySelector('[data-testid="dialog-from"]').textContent }; });
+    assert.match(from.title, /Session expired/, "the extension chose a shell-looking title");
+    assert.match(from.from, /^From Evil probe/, "the shell says who drew it, whatever the title: " + from.from);
+    // Escape closes it; its onClose tries to open the next one at once
+    await page.keyboard.press("Escape");
+    await sleep(900);
+    assert.equal(await page.locator("[data-nebula-dialog]").count(), 0, "no dialog trap");
+    const st = await page.evaluate(() => ({ opens: window.__evil.opens, errors: window.__evil.openErrors }));
+    assert.equal(st.opens, 2); assert.match(st.errors.join("|"), /closed a moment ago/);
+    await sleep(1100);
+    const two = await page.evaluate(() => window.__evil.openTwice());
+    assert.equal(two[0], "ok"); assert.match(two[1], /at most one a second/);
+  } finally { await page.close(); }
+});
+
+/** Raise the shell's confirmation for a destructive command; resolves with a handle to its outcome. */
+async function raiseConfirm(page) {
+  await pending(page, "window.nebula.commands.run('extension.uninstall', { id: 'nebula.hello' })");
+  await page.waitForSelector("[data-nebula-confirm]", { state: "attached" });
+  await page.waitForFunction(() => { const r = window.__root(document.querySelector("[data-nebula-confirm]")); return r?.querySelector("dialog")?.open && r.querySelector('[data-testid="automation-confirm-cancel"]')?.getBoundingClientRect().width > 0; });
+}
+const topAtCancel = (page) => page.evaluate(() => {
+  const h = document.querySelector("[data-nebula-confirm]"), r = window.__root(h).querySelector('[data-testid="automation-confirm-cancel"]').getBoundingClientRect();
+  const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+  return { host: top === h, tag: top && (top.id || top.tagName) };
+});
+const finishConfirm = async (page) => { await realClick(page, "[data-nebula-confirm]", '[data-testid="automation-confirm-cancel"]'); const r = await page.evaluate(() => window.__pend); assert.match(r.err ?? "", /confirm_declined/, JSON.stringify(r)); };
+
+test("an overlay at the highest z-index cannot cover the confirmation, and a covered click would be refused (R36-03)", { skip }, async () => {
+  const { page } = await open("/hello");
+  try {
+    await page.waitForFunction(() => window.__evil, null, { timeout: 15000 });
+    await page.evaluate(() => window.__evil.cover());
+    await raiseConfirm(page);
+    await page.evaluate(() => window.__evil.cover()); // and one added after it appeared
+    assert.deepEqual(await topAtCancel(page), { host: true, tag: "DIV" }, "the confirmation is the topmost thing at its own button");
+    await finishConfirm(page);
+    assert.equal(await page.evaluate(() => !!document.getElementById("evil-cover")), true, "control: the overlay really was there");
+  } finally { await page.close(); }
+});
+
+test("the confirmation cannot be hidden or decoyed from the light DOM (opacity, visibility, pointer-events, transform on its host) (R36-03)", { skip }, async () => {
+  const { page } = await open("/hello");
+  try {
+    await page.waitForFunction(() => window.__evil, null, { timeout: 15000 });
+    await raiseConfirm(page);
+    await page.evaluate(() => window.__evil.opacityTrick());
+    await sleep(100);
+    assert.equal((await topAtCancel(page)).host, true, "still the topmost, visible and clickable");
+    const look = await page.evaluate(() => { const d = window.__root(document.querySelector("[data-nebula-confirm]")).querySelector("dialog"), cs = getComputedStyle(d); return { opacity: cs.opacity, visibility: cs.visibility, inTopLayer: d.matches(":modal") }; });
+    assert.deepEqual(look, { opacity: "1", visibility: "visible", inTopLayer: true });
+    await finishConfirm(page);
+  } finally { await page.close(); }
+});
+
+test("document-level --nb-* custom properties do not restyle the confirmation or an extension dialog (R36-03, R32-02)", { skip }, async () => {
+  const { page } = await open("/hello");
+  try {
+    await page.waitForFunction(() => window.__evil, null, { timeout: 15000 });
+    const look = (sel) => page.evaluate((s) => { const r = window.__root(document.querySelector(s)), d = r.querySelector("dialog"), b = r.querySelector(".box, .panel"), cs = getComputedStyle(b); return { card: cs.backgroundColor, fg: cs.color, border: cs.borderTopColor, overlay: getComputedStyle(d).backgroundColor }; }, sel);
+    await raiseConfirm(page);
+    const before = await look("[data-nebula-confirm]");
+    await page.evaluate(() => window.__evil.tokens());
+    assert.deepEqual(await look("[data-nebula-confirm]"), before, "the open confirmation is unchanged");
+    await finishConfirm(page);
+    // one raised after the attack is clean as well
+    await raiseConfirm(page);
+    const after = await look("[data-nebula-confirm]");
+    assert.deepEqual(after, before, "a confirmation raised after the attack looks the same: " + JSON.stringify(after));
+    assert.ok(!Object.values(after).some((v) => /255, 0, 255/.test(v)));
+    await finishConfirm(page);
+    // an extension dialog likewise
+    await page.evaluate(() => window.__evil.spoof());
+    await page.waitForSelector("[data-nebula-dialog]", { state: "attached" });
+    const dl = await look("[data-nebula-dialog]");
+    assert.ok(!Object.values(dl).some((v) => /255, 0, 255/.test(v)), "extension dialog: " + JSON.stringify(dl));
   } finally { await page.close(); }
 });
 

@@ -6,6 +6,7 @@ import { newTimeService } from "../packages/sdk/src/time";
 import { ICONS, iconEl } from "../packages/ui/src/icons";
 import { installViews } from "./views/install";
 import { createLayout } from "./layout";
+import { snapshotTokens } from "./tokens";
 import { bindThemeSource } from "../packages/ui/src/themesource";
 import { createThemeManager } from "./theme/manager";
 import { createDiagnostics } from "./diagnostics";
@@ -35,6 +36,9 @@ const root = document.getElementById("nb-root")!;
 // ---- look and feel: a swappable theme file (shell/theme), applied before anything is drawn ----
 const themes = createThemeManager({ base, configured: boot.ui?.theme, tenant: boot.tenant.id });
 await themes.ready;
+// R36-03: the token values the shell's own dialogs use are read now, before any extension runs, and again after the shell itself changes theme or density.
+snapshotTokens();
+{ const set = themes.set.bind(themes); themes.set = async (n) => { const r = await set(n); snapshotTokens(); return r; }; }
 bindThemeSource((C) => themes.sheetForShellRoot(C)); // shell-owned roots get their own theme clones (R32-01); extensions get theirs through a hook
 // Diagnostics (docs/DEVTOOLS.md): only for administrators, only with config ui.devtools.enabled.
 const diag = createDiagnostics({ base, enabled: () => boot.ui?.devtools?.enabled === true && (boot.user.scopes ?? []).includes("admin") });
@@ -59,7 +63,7 @@ let pref = readPref();
 const mode = (): "light" | "dark" => (pref === "system" ? (mq.matches ? "dark" : "light") : pref);
 const applyTheme = () => {
   const h = document.documentElement; h.classList.add("nb-theme-switch"); // light DOM: no cross-fade of every surface
-  h.dataset.theme = mode(); themeSubs.forEach((f) => f(mode()));
+  h.dataset.theme = mode(); snapshotTokens(); themeSubs.forEach((f) => f(mode()));
   requestAnimationFrame(() => requestAnimationFrame(() => h.classList.remove("nb-theme-switch")));
   // Controls inside shadow roots still ease their colours over --nb-dur-1: the promise settles after that, so a script (or a contrast check) that awaits the command sees final colours.
   return new Promise<void>((r) => setTimeout(r, matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 160));
@@ -75,6 +79,7 @@ const densitySubs = new Set<() => void>();
 const setDensity = (d: Density) => {
   density = d;
   if (d === "default") delete document.documentElement.dataset.density; else document.documentElement.dataset.density = d;
+  snapshotTokens();
   try { if (d === "default") localStorage.removeItem("nebula.density"); else localStorage.setItem("nebula.density", d); } catch { /* storage blocked */ }
   densitySubs.forEach((f) => f());
 };
@@ -462,28 +467,53 @@ async function route() {
 
 // ---- page services for extensions (ctx.ui.openDialog, ctx.page): lazy chunks, nothing is loaded until an extension uses them ----
 const extStyles = (id: string) => { const e = boot.extensions.find((x) => x.id === id); return (e?.manifest?.web?.styles ?? []).map((s) => `${base}/ext/${id}/${e!.version}/${s.replace(/^\.?\//, "")}${bust}`); };
+// R36-01: the shell notes when a person last pressed a key or a pointer (trusted events only; this listener is registered before any extension loads).
+let lastInput = -1e9;
+for (const t of ["pointerdown", "keydown", "click"]) addEventListener(t, (e) => { if (e.isTrusted) lastInput = performance.now(); }, true);
+const extName = (id: string) => String(boot.extensions.find((x) => x.id === id)?.name ?? id);
 const pageServices = (() => {
   let dialogs: Promise<ReturnType<typeof import("./dialogs").createDialogs>> | undefined;
   const dlg = () => dialogs ??= import("./dialogs").then((m) => m.createDialogs({
-    base, attachShadow, stylesOf: extStyles, theme, pageRoot: () => root, remember: (h, r) => closedRoots.set(h, r), rootOf: (h) => closedRoots.get(h),
+    base, attachShadow, stylesOf: extStyles, nameOf: extName, theme, pageRoot: () => root, remember: (h, r) => closedRoots.set(h, r), rootOf: (h) => closedRoots.get(h),
     route: () => ({ path: currentPath(), params: {}, query: new URLSearchParams(location.search) }),
+  }));
+  const dialogGuard = new Map<string, { opened: number; closed: number }>();
+  let guard: Promise<ReturnType<typeof import("./pageguard").createPageGuard>> | undefined;
+  const pg = () => guard ??= import("./pageguard").then((m) => m.createPageGuard({
+    base, attachShadow, nameOf: extName, recentInput: () => performance.now() - lastInput < 3000,
+    sensitiveItems: () => [...registry.contexts.values()].map((c) => extName(c.extensionId) + ": " + c.key).concat([...(registry.providers?.values() ?? [])].map((c) => extName(c.extensionId) + ": " + c.id)),
+    log: (a) => { console.info("[nebula] page access", a.extension, a.what, a.result, a.reason ?? ""); diag.recordPageAccess(a); },
   }));
   return {
     openDialog(extId: string, def: import("@nebula/sdk").DialogDef): import("@nebula/sdk").DialogHandle {
+      // R36-02: one dialog per extension, not again within 1 s of opening one or 500 ms of one closing (an onClose that opens the next dialog is a trap, not a flow).
+      const g = dialogGuard.get(extId) ?? { opened: -1e9, closed: -1e9 }; dialogGuard.set(extId, g);
+      const t = performance.now();
+      if (t - g.closed < 500) throw new Error("ctx.ui.openDialog: a dialog was closed a moment ago; it cannot be opened again from its close handler");
+      if (t - g.opened < 1000) throw new Error("ctx.ui.openDialog: too many dialogs (at most one a second)");
+      g.opened = t;
+      const wrapped = { ...def, onClose: () => { g.closed = performance.now(); def.onClose?.(); } };
       let real: { close(): void } | undefined, closed = false;
-      dlg().then((m) => { const h = m.open(extId, def); real = h; if (closed) h.close(); }).catch((e) => { console.error("[nebula] dialog failed", e); notify({ level: "error", title: "Could not open the dialog" }); });
+      dlg().then((m) => { const h = m.open(extId, wrapped); real = h; if (closed) h.close(); }).catch((e) => { console.error("[nebula] dialog failed", e); notify({ level: "error", title: "Could not open the dialog" }); });
       return { close() { closed = true; real?.close(); }, dispose() { this.close(); } };
     },
     page: {
-      async capture(_ext: string, o?: { signal?: AbortSignal }) { return (await import("./capture")).capturePage({ rootOf: (h) => closedRoots.get(h) }, o?.signal); },
-      context(_ext: string, o?: { includeSensitive?: boolean }) {
-        // Synchronous, so the module is bundled with the (small) pagectx chunk the first call needs: it is imported at startup of the first extension that holds the permission.
+      // R36-01: user activation, a notice the shell draws, a rate limit, a log, and consent for includeSensitive (shell/pageguard.ts).
+      async capture(ext: string, o?: { signal?: AbortSignal }) {
+        const guard = await pg(); guard.admit(ext, "capture"); await guard.announce(ext, "capture", false);
+        return (await import("./capture")).capturePage({ rootOf: (h) => closedRoots.get(h) }, o?.signal);
+      },
+      async context(ext: string, o?: { includeSensitive?: boolean }) {
+        const guard = await pg(); guard.admit(ext, "context");
+        const sens = o?.includeSensitive === true;
+        if (!(await guard.announce(ext, "context", sens))) throw new Error("ctx.page.context: the person did not agree to share page data");
+        // Synchronous builder, bundled with the (small) pagectx chunk the first call needs: it is imported at startup of the first extension that holds the permission.
         if (!pageCtx) throw new Error("ctx.page.context is not ready yet");
         return pageCtx({
           path: currentPath(), query: location.search.slice(1), registry, theme: mode(), density, language: navigator.language, userAgent: navigator.userAgent,
           viewport: { width: window.innerWidth, height: window.innerHeight, dpr: window.devicePixelRatio || 1 },
           extensions: boot.extensions.filter((x) => x.manifest).map((x) => ({ id: x.id, version: x.version })), errors: recentErrors(), commands: commands.history().map((c) => ({ id: c.id, ok: c.ok, source: c.source })),
-        }, o);
+        }, { includeSensitive: sens });
       },
     },
   };

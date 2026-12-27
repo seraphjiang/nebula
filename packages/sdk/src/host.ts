@@ -361,7 +361,7 @@ export function createHostContext(d: HostDeps): HostContext {
 
   const page: PageApi = {
     async capture(o) { need("page:capture", "ctx.page.capture"); if (!d.page) throw new Error("ctx.page.capture: this host cannot capture the page"); return d.page.capture(id, o); },
-    context(o) { need("page:context", "ctx.page.context"); if (!d.page) throw new Error("ctx.page.context: this host cannot describe the page"); return d.page.context(id, o); },
+    async context(o) { need("page:context", "ctx.page.context"); if (!d.page) throw new Error("ctx.page.context: this host cannot describe the page"); return d.page.context(id, o); },
   };
   const timeH = (reg.time ??= newTimeService()).handle();
   disposables.push({ dispose: timeH.dispose });

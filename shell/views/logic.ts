@@ -20,8 +20,8 @@ const PERM_TEXT: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^secret:(.+)$/, (m) => `Use the stored secret "${m[1]}"`],
   [/^agent:invoke$/, () => "Ask the AI assistant to act"],
   [/^agent:contribute$/, () => "Add tools, context, renderers, commands or views to the agent sidebar"],
-  [/^page:capture$/, () => "Take a picture of the page you are on, when you ask it to (sensitive fields are hidden)"],
-  [/^page:context$/, () => "Describe the page you are on (route, versions, window size) so you can attach it to a message"],
+  [/^page:capture$/, () => "Take pictures of the page you are on, including what other extensions show, after a click or key press in it. You are told each time. Password and secret fields are hidden"],
+  [/^page:context$/, () => "Describe the page you are on (route, versions, window size, errors) after a click or key press. You are told each time. Data other extensions publish about the page is shared only if you agree in a dialog the shell shows"],
   [/^mcp:(.+)$/, (m) => `Use the MCP server "${m[1]}"`],
 ];
 export function describePermission(p: string): string {
