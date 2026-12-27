@@ -328,8 +328,8 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 - [x] X25.7 Add a data source in about 4 steps (type tiles, only required fields: Prometheus form shows 17 for 2 required, Save and test in one action); today 7 steps (Grafana 5) [lane B]
 - [x] X25.8 Install and enable an extension in 5 steps (today 10, 7 s waiting on a toast): inline unsigned acknowledgement and policy, no Reload now [lane B]
 - [x] X25.9 Remove duplicated entry points: Home lists the same destinations three times, dashboards has four importer buttons, Migration has two New migration buttons [lane B]
-- [ ] X25.10 Settings useful or honest: read-only table repeating the Data sources tab, API tokens tab errors with not implemented in the harness build [lane C]
-- [ ] X25.11 Use the empty space on sparse pages (Data sources, Migration, Settings, Search, Store at 7-10% content; target at least 15%, median 26%); compact My extensions (2.3 screens for 10 extensions) and Developer tools [lane C]
+- [x] X25.10 Settings useful or honest: read-only table repeating the Data sources tab, API tokens tab errors with not implemented in the harness build [lane C]
+- [x] X25.11 Use the empty space on sparse pages (Data sources, Migration, Settings, Search, Store at 7-10% content; target at least 15%, median 26%); compact My extensions (2.3 screens for 10 extensions) and Developer tools [lane C]
 - [ ] X25.12 One-click correlation: Related strip (Logs / Trace / Metrics) and a Back to logs chip instead of browser Back; log-trace-metrics-log is 6 steps today; Traces first result in 1 step with filters collapsed [lane D]
 - [ ] X25.13 Dashboards: real query field for panels instead of raw JSON; 12px minimum font; mobile tab bar
 - [ ] X25.14 Unmeasured in pass 1: real latency, API token creation on the live site, extension policy and install at 390px (row menu did not open in 3 automated attempts), keyboard-only effort, screen reader, zoom, dark mode scoring
