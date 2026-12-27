@@ -285,3 +285,5 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 - [x] R30-02 extensions/_shared/src/plain.ts: replace the regex lookbehind (Safari before 16.4 cannot parse the bundle)
 - [x] X21.5b Second independent critique (docs/UX-CRITIQUE-2.md): of 25 earlier items 6 closed, 17 partly, 2 open; no blockers
 - [~] X21.9 Fix the second punch list in two lanes: shell (nav highlight, Hello sample placement, agent panel layout/composer/sent-vs-withheld view, breadcrumbs, sign-in, Home getting-started and health loading cue) and extensions (developer text and API paths out of user-facing errors and search results, compact dashboard panel errors, Traces tables, Extensions/Store tables, mobile trace waterfall)
+- [ ] R31-01 (major, X23) shared Preact: freeze preact.options and shared kit exports after shell init, keep sensitive shell views on a private Preact copy, negative tests (must land with X23)
+- [ ] R31-02 (nit, X23) see feedback/20261227-pass31.md
