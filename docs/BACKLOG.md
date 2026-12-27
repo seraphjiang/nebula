@@ -293,7 +293,7 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 - [x] X24.1 Flow and IA design (no product code): for Explorer, Metrics, Traces and the cross-signal journey write docs/UX-FLOWS.md: user goals and jobs, the main sections and their order, what is shown first, how data is presented (table vs events vs histogram, field summaries, density, time handling), the minimum input to get a first result (defaults for datasource, time range, query, fields), progressive disclosure of advanced options, keyboard flow, empty and error flows; clickable HTML prototypes under docs/ux/proto/ with screenshots; review by the coordinator and the user before implementation
 - [x] X24.0 Decisions (product owner, 2026-12-27): answers 2-6 accepted as recommended. Answer 1 changed: not every page needs a time range, so time is opt-in per page and the picker is a reusable component. Design: the picker stays in the kit (@nebula/ui/data) and the shared range lives in a core SDK host service ctx.time (a core module, not an extension: it is a platform primitive like theme, and interfaces owned by extensions would make every data extension depend on one). A page opts in by using the component or declaring contributes.timeRange; unlinking a page keeps its own range. No shell UI for time.
 - [ ] X24.2 Implement the Explorer redesign from X24.1 (one primary action, smart defaults, remembered choices, query assist, results first)
-- [ ] X24.3 Implement Metrics and Traces flows from X24.1
+- [x] X24.3 Implement Metrics and Traces flows from X24.1
 - [ ] X24.4 Cross-signal journey (logs to metrics to traces and back) and Home entry points from X24.1
 - [x] X24.1 Flow and IA design delivered (docs/UX-FLOWS.md, 9 prototypes under docs/ux/proto/ with 36 screenshots, 10 slices S1-S10); waiting for the product owner's answers to the six open questions before X24.2+
 
@@ -304,7 +304,7 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 - [ ] X21.10 Remove the in-page "< Traces" back link (top bar shows the page title only); per-screen dark and 390px visual review of the shell
 - [ ] R32-02 Shell confirm dialog inherits styles from document-level custom properties (and agent panel open roots): audit shell roots for tokens not redefined inside the root (follow-up to R32-01)
 - [ ] X24.2b Explorer remaining from UX-FLOWS 3.3: severity-stacked histogram with drag-to-brush, Context tab in expanded row, Wrap/Live, [ and ] keys, field sidebar groups, cramped data source select at 390px; X24.2 S1-S5 delivered and deployed (ctx.time, scope bar, zero-input first run, field:value search with compiled PPL, events list, states)
-- [ ] X24.5 Metrics and Traces adopt ctx.time (X24.3 prerequisite for range following across pages)
+- [x] X24.5 Metrics and Traces adopt ctx.time (X24.3 prerequisite for range following across pages)
 
 ## X25 Standing UX design review (user request 2026-12-27)
 - [ ] X25.1 Independent UX review pass 1: walk every feature in a browser (light, dark, 390px), score static UX, measure information density (content vs chrome area, text per screen, controls per screen) and navigation effort (clicks and steps from Home to each feature and to each core task: find, configure, add data, switch to a correlated signal), publish docs/UX-REVIEW-3.md with a scorecard and ranked fix list, screenshots under docs/ux/review3/
@@ -320,3 +320,4 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 - [ ] R34-02 searchValue rewrites a double quote to a single quote so a quick filter can match another value (nit)
 - [ ] R34-03 tokenize gives no hint for unbalanced quote or paren (nit)
 - [ ] R34-04 multi-value SQL != excludes NULL rows (nit)
+- [ ] X24.3b Metrics and Traces remaining from UX-FLOWS (S7-S9): legend table with isolate, anomaly band, RED tiles and scatter; trace detail insight strip and span drawer; back-stack and context chip across signals; dev-stack suites (NEBULA_DEVDATA=1) need updating for edit-promql/options steps and the new Traces filter ids; nav rail collapsed by default on Metrics and Traces
