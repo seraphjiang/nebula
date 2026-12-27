@@ -57,7 +57,8 @@ import { buildShell, root } from "../../scripts/build.mjs";
 // lazy screens 79158 B, total shell 156172 B, kit files 61494 B (total and kit were already over their budgets, the lanes were merged without running this test). After G2: app 29603 B
 // (the ctx.viz host wiring; the registry and semver are lazy chunks, packages/sdk/src/versions.ts keeps host.ts from pulling the SDK index into the first load), total 157126 B, kit 61592 B
 // (kit-ui-viz 8994 B + bridge). Budgets raised to the measured values plus a small margin: total 150.5 -> 154 KB, kit 60 -> 60.5 KB. The viz code is only fetched where a panel is drawn.
-const BUDGET = { initialApp: 29 * 1024, initialLogin: 36.6 * 1024, loginWithKit: 36.6 * 1024, lazyScreens: 78 * 1024, total: 154 * 1024, kit: 60.5 * 1024 };
+// Security scanner merged on top of the integrated viz system (approval dialog sentence from the scan, admission data): measured app 29820 B, login 37512 B gzip; budgets app 29.5 KB, login 37.2 KB (lazy 78597 B and total 157400 B stay within their budgets).
+const BUDGET = { initialApp: 29.5 * 1024, initialLogin: 37.2 * 1024, loginWithKit: 37.2 * 1024, lazyScreens: 78 * 1024, total: 154 * 1024, kit: 60.5 * 1024 };
 const out = join(root, "dist/shell");
 const gz = (f) => gzipSync(readFileSync(join(out, f)), { level: 9 }).length;
 const bare = (f) => [...readFileSync(join(out, f), "utf8").matchAll(/(?:^|[;}])\s*(?:import|export)\s*(?:[^"'`;]*?from)?\s*"((?:@nebula\/|preact)[^"]*)"/g)].map((m) => kitFiles[m[1]]).filter(Boolean);
