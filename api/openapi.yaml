@@ -351,6 +351,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     post:
       operationId: createToken
+      x-nebula-secret-response: true
       x-nebula-scope: read
       tags: [auth]
       summary: Create a scoped, short-lived token for an agent or script
@@ -723,6 +724,7 @@ paths:
   /v1/tokens/{id}/rotate:
     post:
       operationId: rotateToken
+      x-nebula-secret-response: true
       x-nebula-scope: read
       tags: [auth]
       summary: Replace one of your active tokens with a new secret (same scopes, datasources, label and lifetime); the old secret stops working at once
@@ -944,6 +946,7 @@ paths:
   /v1/agent/provider/key:
     put:
       operationId: putAgentProviderKey
+      x-nebula-secret-response: true
       x-nebula-scope: admin
       tags: [agent]
       summary: Store the tenant's model provider API key in the vault. Write only; it is never returned, logged or audited. (admin)

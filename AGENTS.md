@@ -126,7 +126,7 @@ Playwright UI tests start their own `nebula` on an ephemeral loopback port with 
 
 - Go: `gofmt` clean, `go vet` clean, no new dependencies without need (pure Go, run `go mod tidy`). Errors use `core/server/apierr` with a stable code and a hint.
 - TypeScript: strict, no `any` escape hatches in public SDK types. Extensions render only into their shadow root.
-- Every new operation needs `x-nebula-scope`, `x-nebula-mcp` where an agent should call it, `Idempotency-Key` and `dryRun` on writes.
+- Every new operation needs `x-nebula-scope`, `x-nebula-mcp` where an agent should call it, `Idempotency-Key` and `dryRun` on writes. An operation whose response carries a secret gets `x-nebula-secret-response: true` (never stored for idempotent replay, S-031).
 - **No internal hostnames, account ids, home paths, personal names or secrets in tracked files.** `core/server/hygiene` scans the repo in `go test`; keep it green. Use placeholders (`<public-host>`, `/path/to/...`) and `123456789012` style example ids.
 - **Never bypass scope checks** or take the tenant from request input. Add a cross-tenant negative test for anything stored.
 - **Secrets never appear** in command input, the page context, logs, audit records, API responses or test output. Automation cannot set credentials (`secrets_not_allowed`).

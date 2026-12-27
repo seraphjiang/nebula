@@ -370,7 +370,7 @@ Method: `docs/AUTHORIZATION-AUDIT.md` (every operation of `api/openapi.yaml`, th
 - **Where**: `core/server/httpapi/server.go`, `opHandler` and `idemCache.do`. The cache key is `tenant | method path | Idempotency-Key` and a body hash. The stored response is returned to any later caller in the tenant with the same key and body before any scope or ownership check runs inside `execute`.
 - **Attack**: a lower privileged principal (a viewer, another user, a token with fewer scopes) that knows or guesses a client chosen key and the identical body replays the response of a higher privileged call: the secret of a freshly minted API token (`createToken` is idempotent POST), or the body of an admin write. Keys are often predictable (a counter, a timestamp, a hash of the body). The replay does not execute the operation (no state change), the harm is disclosure and an authorization bypass for the response.
 - **Fix**: key the cache by tenant, user id, credential id (`TokenID`) and operation id; run the scope check first, then look up the key; never store responses of operations that return secrets (`createToken`, `rotateToken`, `putAgentProviderKey`) or mark them `no-replay`. Regression test: second user, same key and body gets a fresh execution or a 403, not the stored body; fails on the old code.
-- **Status**: open. Backlog X36.2b, containment: 24 hours, fix 72 hours (major).
+- **Status**: fixed (X36.2b, NEBULA-SA-2026-0004): scope check before the cache, key by tenant, user, credential, method, scopes, roles, operation and path, `x-nebula-secret-response` operations never stored. Tests: `core/server/httpapi/idempotency_security_test.go`.
 
 #### S-032 MAJOR (existing, design): no authorization rule is required for an operation, a module route or an MCP tool
 
@@ -388,6 +388,7 @@ Method: `docs/AUTHORIZATION-AUDIT.md` (every operation of `api/openapi.yaml`, th
 
 - **Where**: `core/server/extkv` `access`. A signed in user (or any in-realm code) names any installed, loading extension in the header and reads that extension's tenant scope storage over HTTP, with or without that extension's own UI checks. Own `user` scope data of other extensions is also reachable (it is still the caller's own rows).
 - **Why only medium**: the caller could already use the extension's UI for the same data, and rows are tenant and owner scoped. It becomes a major when an extension stores per user or per role restricted data in tenant scope, which the resource model invites.
+- **Status**: open. The claim cannot be authenticated before extension bound tokens (S-002, X32.2); the guard that exists (extension installed and approved for the tenant, cross reads need a `kv:read:<ext>` grant, audited) stays.
 - **Fix**: with resources, tenant scope data is governed by its ACL, not by an extension claim; extension identity becomes server verified with S-002 (X32.2). Interim: documented in `docs/ISOLATION.md`.
 
 #### S-035 MEDIUM (existing, reasoned): extension server routes have no framework authorization

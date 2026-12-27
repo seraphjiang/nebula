@@ -1,0 +1,51 @@
+{
+  "schema": "nebula.advisory/1",
+  "id": "NEBULA-SA-2026-0004",
+  "issuer": "nebula-core",
+  "published": "2026-12-27T21:00:00Z",
+  "modified": "2026-12-27T21:00:00Z",
+  "status": "fixed",
+  "severity": "major",
+  "title": "Idempotent replay was not bound to the caller and skipped authorization, so a stored response (including a freshly minted API token) could be replayed to another caller",
+  "summary": "The replay cache for POST operations with an Idempotency-Key was keyed only by tenant, route and key plus a body hash, and was consulted before the scope check. Another user or a token with a lower scope that knew the key and sent the identical body received the stored response, including the secret of a token created by createToken. Core now runs the scope check first, keys the cache by tenant, user, credential, authentication method, scopes, roles, operation and path, and never stores or replays operations flagged x-nebula-secret-response (createToken, rotateToken, putAgentProviderKey). The replay did not re-run the operation, so no state change was possible; the harm was disclosure.",
+  "cwe": [
+    "CWE-639",
+    "CWE-863",
+    "CWE-200"
+  ],
+  "affected": [
+    {
+      "kind": "core",
+      "versions": "<0.1.1"
+    }
+  ],
+  "fixed": [
+    {
+      "kind": "core",
+      "version": "0.1.1"
+    }
+  ],
+  "action": {
+    "revoke": [],
+    "revokeKeys": [],
+    "minSafeVersion": [],
+    "authorsMustRedo": [],
+    "operatorSteps": [
+      "Update core to 0.1.1 or later",
+      "Revoke and recreate API tokens that were created through the API with an Idempotency-Key before the update if other users of the tenant may have known the key"
+    ],
+    "workaround": "Before updating: clients should send random (unguessable) Idempotency-Keys, never counters, timestamps or body hashes."
+  },
+  "detection": "No audit marker exists for replays; review token creations (token.create audit rows) made with a client supplied Idempotency-Key.",
+  "references": [
+    "docs/SECURITY-DESIGN-REVIEW.md#s-031",
+    "docs/AUTHORIZATION-AUDIT.md"
+  ],
+  "credits": [
+    {
+      "name": "authorization audit (S-031)",
+      "role": "finder"
+    }
+  ],
+  "contacts": []
+}
