@@ -330,11 +330,11 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 - [x] X25.9 Remove duplicated entry points: Home lists the same destinations three times, dashboards has four importer buttons, Migration has two New migration buttons [lane B]
 - [x] X25.10 Settings useful or honest: read-only table repeating the Data sources tab, API tokens tab errors with not implemented in the harness build [lane C]
 - [x] X25.11 Use the empty space on sparse pages (Data sources, Migration, Settings, Search, Store at 7-10% content; target at least 15%, median 26%); compact My extensions (2.3 screens for 10 extensions) and Developer tools [lane C]
-- [ ] X25.12 One-click correlation: Related strip (Logs / Trace / Metrics) and a Back to logs chip instead of browser Back; log-trace-metrics-log is 6 steps today; Traces first result in 1 step with filters collapsed [lane D]
+- [x] X25.12 One-click correlation: Related strip (Logs / Trace / Metrics) and a Back to logs chip instead of browser Back; log-trace-metrics-log is 6 steps today; Traces first result in 1 step with filters collapsed [lane D]
 - [ ] X25.13 Dashboards: real query field for panels instead of raw JSON; 12px minimum font; mobile tab bar
 - [ ] X25.14 Unmeasured in pass 1: real latency, API token creation on the live site, extension policy and install at 390px (row menu did not open in 3 automated attempts), keyboard-only effort, screen reader, zoom, dark mode scoring
 - [ ] X25.15 Ratchet: docs/ux/review3/budget-ratchet.json must pass; budget-target.json fails today by design; tighten each pass
-- [ ] R35-01 metricsLink (extensions/_shared/src/links.ts) hardcodes http_requests_total{service=...} and omits \n in escaping (nit): use the datasource names and escape \n [lane D]
+- [x] R35-01 metricsLink (extensions/_shared/src/links.ts) hardcodes http_requests_total{service=...} and omits \n in escaping (nit): use the datasource names and escape \n [lane D]
 - [ ] X26.2 Feedback follow-ups: top-bar entry point (needs a shell extension point for the top bar), submit must require a signed-in user session not a read-only API token, per-admin unread tracking, persistent rate limit, capture check in Firefox and Safari and the getDisplayMedia fallback, paste with real clipboard permission
 - [ ] X25.16 Lane B follow-ups: at 390px the install, API token, extension policy and metrics-to-traces flows do not complete in the automated metrics run (Store tab and row menu unreachable); content share dropped on Home, Dashboards and Migration (lane C to fill); switch the lane B specs back from dispatched clicks to normal clicks after lane A (X25.5)
 
@@ -346,3 +346,4 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 - [ ] R36-05 Image dimension cap 8192 px per side lets a 512 KB image decode to about 256 MB in the admin browser (minor): cap width times height at about 16 Mpx and cap thumbnail size [security lane 2]
 - [ ] R36-06 Admin reads of screenshots and page context are not audited (nit) [security lane 2]
 - [ ] R36-07 In-memory feedback rate-limit map is never pruned (nit) [security lane 2]
+- [ ] T-flake-1 tests/ui/settings.spec.mjs:116 once saw policy opt-in where blocked was expected after the viewer forgery attempts (403s held); not reproducible in 6 reruns; watch, add a log of who set the policy if it recurs

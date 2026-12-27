@@ -30,7 +30,12 @@ test.describe("page context", () => {
     await expect.poll(async () => page.evaluate(() => document.querySelector('script[type="application/nebula-context+json"]')?.textContent ?? "")).toContain('"/me/extensions"');
     const block = await page.evaluate(() => JSON.parse(document.querySelector('script[type="application/nebula-context+json"]').textContent));
     expect(block.route.path).toBe("/me/extensions");
-    expect(block.commands.map((c) => c.id)).toEqual(ids(ctx));
+    // the agent panel registers its commands after data-ready, so compare both sides at one moment (poll until they agree)
+    await expect.poll(async () => page.evaluate(() => {
+      const b = JSON.parse(document.querySelector('script[type="application/nebula-context+json"]').textContent);
+      const d = window.nebula.page.describe();
+      return JSON.stringify(b.commands.map((c) => c.id)) === JSON.stringify(d.commands.map((c) => c.id));
+    })).toBe(true);
     // it follows navigation without a reload
     await runCommand(page, "nav.go", { path: "/admin/extensions" });
     await expect.poll(async () => page.evaluate(() => JSON.parse(document.querySelector('script[type="application/nebula-context+json"]').textContent).route.path)).toBe("/admin/extensions");
