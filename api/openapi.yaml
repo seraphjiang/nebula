@@ -1967,6 +1967,7 @@ components:
       properties:
         allowUnsigned: { type: boolean }
         blockedByOperator: { type: boolean, description: The platform forbids unsigned extensions (config extensions.allow_unsigned); allowUnsigned is then always false and cannot be set }
+        scanMode: { type: string, enum: [enforce, warn, off], description: "Operator setting extensions.scan.mode. When it is not enforce the admin screen shows a persistent notice: high and critical findings no longer refuse a package (warn) or no scan runs (off)." }
         trustedKeys: { type: array, items: { $ref: "#/components/schemas/TrustedKey" } }
     Revocation:
       type: object

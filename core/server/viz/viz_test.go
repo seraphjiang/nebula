@@ -52,9 +52,17 @@ type world struct {
 
 func newWorld(t *testing.T) *world { return newWorldHook(t, true) }
 
+// newStrictWorld is the production default: viz.allow_in_realm_packs off (R44-01).
+func newStrictWorld(t *testing.T) *world {
+	w := newWorldOpts(t, true, false)
+	return w
+}
+
 // newWorldHook builds the world; hook false leaves the id clash check off, which is how content installed before the check
 // existed (or by a path that skipped it) ends up with two owners of one id.
-func newWorldHook(t *testing.T, hook bool) *world {
+func newWorldHook(t *testing.T, hook bool) *world { return newWorldOpts(t, hook, true) }
+
+func newWorldOpts(t *testing.T, hook, allowInRealm bool) *world {
 	t.Helper()
 	dir := t.TempDir()
 	write(t, dir, "a", pack("x.packa", "", ty("x.viz.line", ""), ty("x.viz.bar", ""), ty("x.viz.old", `,"engines":{"viz":"^9.0.0"}`)))
@@ -66,6 +74,8 @@ func newWorldHook(t *testing.T, hook bool) *world {
 	write(t, dir, "al3", pack("x.al3", "", ty("x.viz.three", `,"aliases":["x.viz.one"]`)))
 	write(t, dir, "al4", pack("x.al4", "", ty("x.viz.osd", "")))
 	write(t, dir, "nogrant", pack("x.nogrant", "", ty("x.viz.ng", "")))
+	write(t, dir, "fp", pack("nebula.viz-fp", `,"coreExtension":true`, ty("nebula.viz.fp", "")))
+	write(t, dir, "fakecore", pack("x.fakecore", `,"coreExtension":true`, ty("x.viz.fake", "")))
 	write(t, dir, "plain", `{"id":"x.plain","version":"1.0.0",`+head+`}`)
 	cat, errs := manifest.Scan(dir)
 	if len(errs) > 0 {
@@ -88,7 +98,7 @@ func newWorldHook(t *testing.T, hook bool) *world {
 	t.Cleanup(func() { ts.Close() })
 	cfg.AttachTenantStore(ts)
 	w := &world{ext: ext, cfg: cfg}
-	w.svc = New(Options{Source: ext, Settings: cfgSettings{cfg}})
+	w.svc = New(Options{Source: ext, Settings: cfgSettings{cfg}, AllowInRealmPacks: func() bool { return allowInRealm }})
 	if hook {
 		ext.OnInstallCheck(w.svc.CheckInstall)
 	}
@@ -463,5 +473,63 @@ func TestRevokedPackNeverOwnsAnId(t *testing.T) {
 		if it.Extension == "x.al2" && !strings.Contains(strings.Join(it.Aliases, ","), "grafana:one") {
 			t.Fatalf("a revoked pack kept the alias: %+v", it)
 		}
+	}
+}
+
+// R44-01 (S-008): until the sandbox exists a pack that is not first-party never registers, even when an admin granted viz:render.
+// Written first: before the fix the unsigned pack below was enabled.
+func TestThirdPartyPackIsBlockedByDefault(t *testing.T) {
+	w := newStrictWorld(t)
+	w.install(t, "A", "x.packa")
+	w.install(t, "A", "x.fakecore") // claims coreExtension but is not in the nebula. namespace
+	l, err := w.svc.List(as("A", "read"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range l.Items {
+		if it.State != "blocked" || !strings.Contains(it.Incompatible, "needs sandbox support") {
+			t.Errorf("%s: state %q reason %q, want blocked: needs sandbox support", it.ID, it.State, it.Incompatible)
+		}
+	}
+	for _, p := range l.Packs {
+		if p.State != "blocked" {
+			t.Errorf("pack %s: %s", p.Extension, p.State)
+		}
+	}
+	if _, err := w.svc.SetType(as("A", "admin"), "x.viz.line", true, false); code(err) != "viz_blocked" {
+		t.Errorf("an admin cannot turn a blocked type on: %v", err)
+	}
+	if _, err := w.svc.SetPack(as("A", "admin"), "x.packa", true, false); code(err) != "viz_blocked" {
+		t.Errorf("an admin cannot turn a blocked pack on: %v", err)
+	}
+}
+
+func TestThirdPartyPackNeverOwnsAnIdAgainstAFirstPartyOne(t *testing.T) {
+	w := newStrictWorld(t)
+	w.install(t, "A", "x.packb") // x.viz.pie, installed first, third-party
+	w.install(t, "A", "nebula.viz-fp")
+	l, _ := w.svc.List(as("A", "read"))
+	if st := states(l); st["nebula.viz.fp"] != "enabled/" || st["x.viz.pie"] != "blocked/" {
+		t.Errorf("%v", st)
+	}
+}
+
+func TestAllowInRealmPacksOptionOpensTheGate(t *testing.T) {
+	w := newWorld(t) // the option is on
+	w.install(t, "A", "x.packa")
+	l, _ := w.svc.List(as("A", "read"))
+	if st := states(l); st["x.viz.line"] != "enabled/" {
+		t.Errorf("%v", st)
+	}
+}
+
+// First-party packs of the repository (core extension, nebula. id, from the operator's own directory) keep working in source builds
+// where there is no first-party key and no signature.
+func TestFirstPartyPackFromTheOperatorDirectoryWorksWithoutTheOption(t *testing.T) {
+	w := newStrictWorld(t)
+	w.install(t, "A", "nebula.viz-fp")
+	l, _ := w.svc.List(as("A", "read"))
+	if st := states(l); st["nebula.viz.fp"] != "enabled/" {
+		t.Errorf("%v", st)
 	}
 }

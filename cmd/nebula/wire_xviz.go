@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"flag"
+	"fmt"
 	"io"
 
 	"nebula.dev/nebula/core/server/config"
@@ -19,6 +20,8 @@ func init() {
 			Description: "Visualization type ids an admin turned off for the tenant (ADR 0002). Saved dashboards keep the panels; they show the fallback until the type is turned back on. Change it with setVisualizationState."},
 		config.Key{Name: viz.KeyDisabledPacks, Type: config.List, Tenant: true, Hot: true,
 			Description: "Extension ids whose visualization types an admin turned off for the tenant as a pack. Change it with setVisualizationPackState."},
+		config.Key{Name: viz.KeyAllowInRealmPacks, Type: config.Bool, Default: false, Env: "NEBULA_VIZ_ALLOW_IN_REALM_PACKS",
+			Description: "DEVELOPMENT AND TEST ONLY (R44-01, S-008). Let visualization packs that are not first-party (a core extension in the nebula. namespace from the operator's own directory, an operator source or the first-party key) mount in the application realm. Off by default: until the frame runtime (X32.9) exists a pack's code runs with the full session of the person using it, so every other pack is listed as blocked (\"needs sandbox support\"). The server refuses to start with it on unless --dev or test mode is on, and logs a warning when it is."},
 	)
 	RegisterServeModule(ServeModule{Name: "viz", Flags: func(*flag.FlagSet) func(ServeEnv) (httpapi.Module, io.Closer, error) {
 		return func(env ServeEnv) (httpapi.Module, io.Closer, error) {
@@ -26,6 +29,15 @@ func init() {
 				return httpapi.Module{Name: "viz"}, nil, nil
 			}
 			o := viz.Options{Source: env.Ext, Settings: configSettings{env.Config}}
+			if env.Config.Bool(viz.KeyAllowInRealmPacks) {
+				if !env.Dev && !env.Config.Bool("testmode.enabled") {
+					return httpapi.Module{}, nil, fmt.Errorf("%s is a development and test setting and this server was not started with --dev (S-008): it lets any visualization pack run with the full session of the person using it. Unset it; first-party packs need no setting", viz.KeyAllowInRealmPacks)
+				}
+				if env.Log != nil {
+					env.Log.Warn(viz.KeyAllowInRealmPacks + " is on: visualization packs that are not first-party run in the application realm with the full session of the person using them. Development and tests only.")
+				}
+				o.AllowInRealmPacks = func() bool { return env.Config.Bool(viz.KeyAllowInRealmPacks) }
+			}
 			if env.Services != nil {
 				o.Audit = env.Services.Audit
 			}

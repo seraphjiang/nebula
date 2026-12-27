@@ -48,12 +48,13 @@ export function Loading(p: { rows?: number }) {
   return <div role="status" aria-label="Loading" class="nbv-loading"><Skeleton lines={p.rows ?? 4} /></div>;
 }
 
-export function PermList(p: { perms: readonly string[]; mark?: readonly string[]; empty?: string }) {
+/** firstParty: the extension is one of the project's own (id in the nebula. namespace); display only, the server decides what mounts. */
+export function PermList(p: { perms: readonly string[]; mark?: readonly string[]; empty?: string; firstParty?: boolean }) {
   if (!p.perms.length) return <p class="nbv-muted">{p.empty ?? "No permissions requested."}</p>;
   return (
     <ul class="nbv-perms">
       {p.perms.map((x) => (
-        <li key={x}><code>{x}</code> <span class="nbv-muted">{describePermission(x)}</span>{p.mark?.includes(x) && <> <Badge tone="warning">new</Badge></>}</li>
+        <li key={x}><code>{x}</code> <span class="nbv-muted">{describePermission(x, { firstParty: p.firstParty })}</span>{p.mark?.includes(x) && <> <Badge tone="warning">new</Badge></>}</li>
       ))}
     </ul>
   );

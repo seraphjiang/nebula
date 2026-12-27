@@ -87,7 +87,7 @@ for (const basePath of ["", "/host-app/nebula"]) {
       await page.goto(s.url + "/#token=dev-admin");
       await page.waitForSelector("html[data-ready]");
       assert.equal(await page.locator("nav a", { hasText: "Hello" }).count(), 0);
-      assert.ok(!reqs.some((p) => p.includes("/ext/")), "no extension code may load before install");
+      assert.ok(!reqs.some((p) => p.includes("/ext/") && !p.endsWith("/ext/_session")), "no extension code may load before install"); // /ext/_session only mints the cookie (R44-02)
 
       // 2. build the extension now: core is NOT rebuilt
       const built = await buildExt("extensions/hello-ext", root).then(() => null);

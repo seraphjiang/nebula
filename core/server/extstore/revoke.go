@@ -12,6 +12,7 @@ import (
 	"nebula.dev/nebula/core/server/registry"
 	"nebula.dev/nebula/core/server/sign"
 	"nebula.dev/nebula/core/server/store"
+	"nebula.dev/nebula/core/server/tenant"
 )
 
 func revKey(id, version string) string { return id + "@" + version }
@@ -30,10 +31,29 @@ func (s *Service) loadRevocations(ctx context.Context) error {
 		}
 		m[revKey(id, v)] = why
 	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	sc, err := s.db.QueryContext(ctx, `SELECT ext_id, version, signer, reason FROM revocations_scoped`)
+	if err != nil {
+		return err
+	}
+	defer sc.Close()
+	scoped := map[string]map[string]string{}
+	for sc.Next() {
+		var id, v, signer, why string
+		if err := sc.Scan(&id, &v, &signer, &why); err != nil {
+			return err
+		}
+		if scoped[revKey(id, v)] == nil {
+			scoped[revKey(id, v)] = map[string]string{}
+		}
+		scoped[revKey(id, v)][signer] = why
+	}
 	s.mu.Lock()
-	s.revoked = m
+	s.revoked, s.scoped = m, scoped
 	s.mu.Unlock()
-	return rows.Err()
+	return sc.Err()
 }
 
 func (s *Service) isRevoked(id, version string) (bool, string) {
@@ -46,6 +66,46 @@ func (s *Service) isRevoked(id, version string) (bool, string) {
 		return true, why
 	}
 	return false, ""
+}
+
+// revokedSigner is isRevoked plus the revocations that apply only to versions signed by one key (R44-03: a revocation
+// authorised by a key a tenant pinned reaches the tenants running a version that key signed, not the fleet).
+func (s *Service) revokedSigner(id, version, signer string) (bool, string) {
+	if rv, why := s.isRevoked(id, version); rv {
+		return true, why
+	}
+	if signer == "" {
+		return false, ""
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, v := range []string{version, "*"} {
+		if why, ok := s.scoped[revKey(id, v)][signer]; ok {
+			return true, why
+		}
+	}
+	return false, ""
+}
+
+// RevokedFor implements extensions.TenantGate: the fleet-wide revocations plus the scoped ones that match the signer of the
+// version the calling tenant has recorded for id@version.
+func (s *Service) RevokedFor(ctx context.Context, id, version string) (string, bool) {
+	if rv, why := s.isRevoked(id, version); rv {
+		return why, true
+	}
+	s.mu.RLock()
+	any := len(s.scoped) > 0
+	s.mu.RUnlock()
+	p, ok := tenant.PrincipalFrom(ctx)
+	if !any || !ok {
+		return "", false
+	}
+	var signer string
+	if err := s.db.QueryRowContext(ctx, `SELECT signer FROM versions WHERE tenant = ? AND ext_id = ? AND version = ?`, p.TenantID, id, version).Scan(&signer); err != nil {
+		return "", false
+	}
+	rv, why := s.revokedSigner(id, version, signer)
+	return why, rv
 }
 
 // Revoked implements extensions.Gate: a revoked version never loads, whichever tenant installed it and
@@ -64,6 +124,11 @@ func (s *Service) Refresh(ctx context.Context) (RefreshResult, error) {
 	for k := range s.revoked {
 		before[k] = true
 	}
+	for k, m := range s.scoped {
+		for sg := range m {
+			before[k+"#"+sg] = true
+		}
+	}
 	s.mu.RUnlock()
 	for _, r := range s.mgr.Platform() { // only operator sources can revoke fleet-wide; a tenant's own registry cannot affect others
 		rv, ok := r.(extsrc.Revoker)
@@ -80,14 +145,30 @@ func (s *Service) Refresh(ctx context.Context) (RefreshResult, error) {
 		// Sticky (S-005 gap 2): entries are only ever added or replaced here. A revocation that a registry stops listing stays in
 		// force; only an authorized entry marked withdrawn lifts it. Entries the source has no authority for are ignored and audited.
 		for _, rv := range revs {
-			ok, signed := s.authorizeRevocation(ctx, r, rv)
+			ok, signed, scope := s.authorizeRevocationScope(ctx, r, rv)
 			if !ok {
 				res.Rejected = append(res.Rejected, fmt.Sprintf("%s: %s@%s", r.Name(), rv.ID, rv.Version))
 				_ = s.audit.Record(ctx, audit.Entry{Tenant: audit.SystemTenant, Actor: "system", Action: "store.revocation.rejected", Target: revKey(rv.ID, rv.Version), Outcome: "denied",
 					Detail: map[string]any{"registry": r.Name(), "reason": "the source has no authority over this id: it is first-party, outside the namespaces the operator granted the registry, and not signed by an advisory or pinned key"}})
 				continue
 			}
+			if scope != "" { // authorised only by a pinned key: it concerns the versions that key signed, never the fleet (R44-03)
+				if rv.Withdrawn {
+					_, err = s.db.ExecContext(ctx, `DELETE FROM revocations_scoped WHERE ext_id = ? AND version = ? AND signer = ?`, rv.ID, rv.Version, scope)
+				} else {
+					_, err = s.db.ExecContext(ctx, `INSERT OR REPLACE INTO revocations_scoped (registry, ext_id, version, signer, reason, seen_at) VALUES (?,?,?,?,?,?)`, r.Name(), rv.ID, rv.Version, scope, rv.Reason, now)
+				}
+				if err != nil {
+					return res, err
+				}
+				continue
+			}
 			if rv.Withdrawn {
+				if signed { // a fleet authority also lifts the scoped ones
+					if _, err := s.db.ExecContext(ctx, `DELETE FROM revocations_scoped WHERE ext_id = ? AND version = ?`, rv.ID, rv.Version); err != nil {
+						return res, err
+					}
+				}
 				q, args := `DELETE FROM revocations WHERE registry = ? AND ext_id = ? AND version = ?`, []any{r.Name(), rv.ID, rv.Version}
 				if signed { // an operator or first-party signature withdraws it everywhere
 					q, args = `DELETE FROM revocations WHERE ext_id = ? AND version = ?`, []any{rv.ID, rv.Version}
@@ -120,13 +201,21 @@ func (s *Service) Refresh(ctx context.Context) (RefreshResult, error) {
 			fresh = append(fresh, k)
 		}
 	}
+	for k, m := range s.scoped {
+		for sg := range m {
+			if !before[k+"#"+sg] {
+				fresh = append(fresh, k+"#"+sg)
+			}
+		}
+	}
 	s.mu.RUnlock()
 	sort.Strings(fresh)
 	for _, k := range fresh {
+		k, scope, _ := strings.Cut(k, "#")
 		id, v, _ := strings.Cut(k, "@")
-		_, why := s.isRevoked(id, v)
+		_, why := s.revokedSigner(id, v, scope)
 		res.Revoked = append(res.Revoked, Revocation{ID: id, Version: v, Reason: why})
-		rows, err := s.db.QueryContext(ctx, `SELECT tenant, version, status FROM versions WHERE ext_id = ? AND status IN ('active','pending','previous')`, id)
+		rows, err := s.db.QueryContext(ctx, `SELECT tenant, version, status FROM versions WHERE ext_id = ? AND status IN ('active','pending','previous') AND (? = '' OR signer = ?)`, id, scope, scope)
 		if err != nil {
 			return res, err
 		}
@@ -149,7 +238,7 @@ func (s *Service) Refresh(ctx context.Context) (RefreshResult, error) {
 		}
 		// Installs that did not come through the store (the local registry) have no version rows; find them in
 		// the tenant store so every affected tenant gets an audit row, not only registry installs.
-		if lister, ok := s.st.(store.AllTenantLister); ok {
+		if lister, ok := s.st.(store.AllTenantLister); ok && scope == "" { // a scoped revocation concerns only versions with a signer record
 			all, err := lister.ListAllExt(ctx)
 			if err != nil {
 				return res, err
@@ -206,6 +295,13 @@ func (s *Service) firstPartyKeyring() *sign.Keyring {
 //  3. an entry signed by the key pinned for the id: a tenant that installed the id from that key (the publisher revokes its own work and nobody else's).
 //  4. otherwise an unsigned entry counts only inside an id prefix the operator granted this source (revokeNamespaces); no grant, no effect.
 func (s *Service) authorizeRevocation(ctx context.Context, src extsrc.Source, rv extsrc.Revocation) (ok, signed bool) {
+	ok, signed, _ = s.authorizeRevocationScope(ctx, src, rv)
+	return ok, signed
+}
+
+// authorizeRevocationScope is authorizeRevocation plus the scope of the authority: empty for the fleet, otherwise the id of the
+// pinned key (rule 3), meaning the revocation applies only to versions that key signed (R44-03).
+func (s *Service) authorizeRevocationScope(ctx context.Context, src extsrc.Source, rv extsrc.Revocation) (ok, signed bool, scope string) {
 	msg := registry.RevocationMessage(rv.ID, rv.Version, rv.Withdrawn)
 	verifies := func(ring *sign.Keyring) (sign.PublicKey, bool) {
 		if rv.Signature == "" || ring == nil || ring.Len() == 0 {
@@ -216,29 +312,31 @@ func (s *Service) authorizeRevocation(ctx context.Context, src extsrc.Source, rv
 	}
 	if strings.HasPrefix(rv.ID, "nebula.") {
 		_, v := verifies(s.firstPartyKeyring())
-		return v, v
+		return v, v, ""
 	}
 	if _, v := verifies(s.cfg.AdvisoryKeys); v {
-		return true, true
+		return true, true, ""
 	}
-	if rv.Signature != "" && s.pinnedKeySigned(ctx, rv, verifies) {
-		return true, true
+	if rv.Signature != "" {
+		if pinned := s.pinnedKeySigned(ctx, rv, verifies); pinned != "" {
+			return true, true, pinned
+		}
 	}
 	if sc, isScoper := src.(extsrc.RevocationScoper); isScoper {
 		for _, ns := range sc.RevokeNamespaces() {
 			if ns != "" && strings.HasSuffix(ns, ".") && !strings.HasPrefix(ns, "nebula.") && strings.HasPrefix(rv.ID, ns) {
-				return true, false
+				return true, false, ""
 			}
 		}
 	}
-	return false, false
+	return false, false, ""
 }
 
-// pinnedKeySigned: some tenant that has this id installed trusts the key whose signature is on the entry, and that key is the one that signed the installed version.
-func (s *Service) pinnedKeySigned(ctx context.Context, rv extsrc.Revocation, verifies func(*sign.Keyring) (sign.PublicKey, bool)) bool {
+// pinnedKeySigned returns the key id when some tenant that has this id installed trusts the key whose signature is on the entry, and that key is the one that signed the installed version (empty: no).
+func (s *Service) pinnedKeySigned(ctx context.Context, rv extsrc.Revocation, verifies func(*sign.Keyring) (sign.PublicKey, bool)) string {
 	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT tenant, signer FROM versions WHERE ext_id = ? AND signer <> ''`, rv.ID)
 	if err != nil {
-		return false
+		return ""
 	}
 	type pin struct{ tn, signer string }
 	var pins []pin
@@ -255,10 +353,10 @@ func (s *Service) pinnedKeySigned(ctx context.Context, rv extsrc.Revocation, ver
 			continue
 		}
 		if pk, v := verifies(ring); v && pk.ID.String() == p.signer {
-			return true
+			return p.signer
 		}
 	}
-	return false
+	return ""
 }
 
 func (s *Service) digestRevoked(ctx context.Context, digest string) (bool, string) {

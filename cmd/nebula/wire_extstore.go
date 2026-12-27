@@ -206,6 +206,7 @@ func init() {
 			}
 			if env.Ext != nil {
 				env.Ext.SetGate(svc)
+				env.Ext.SetFirstPartyCheck(svc.FirstParty)
 			}
 			if env.Services != nil {
 				env.Services.ExtStore = svc

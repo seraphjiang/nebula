@@ -83,7 +83,7 @@ test.describe("vanilla core", () => {
     await page.goto("/");
     await page.waitForSelector("html[data-ready]");
     await page.waitForLoadState("networkidle");
-    expect(reqs.filter((r) => /^\/(_ext|ext)\//.test(r.path)).map((r) => r.path), "no extension asset may be requested").toEqual([]);
+    expect(reqs.filter((r) => /^\/(_ext|ext)\//.test(r.path) && r.path !== "/ext/_session").map((r) => r.path), "no extension asset may be requested").toEqual([]);
     let bytes = 0;
     for (const r of reqs) { const s = await r.req.sizes().catch(() => null); if (s) bytes += s.responseBodySize; }
     console.log(`# vanilla first paint: ${reqs.length} requests, ${bytes} B on the wire`);

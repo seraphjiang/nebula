@@ -44,6 +44,16 @@ type Settings interface {
 	Set(ctx context.Context, key string, ids []string) error
 }
 
+// KeyAllowInRealmPacks is the operator (global, not tenant) config key that lets non-first-party packs mount in the shell realm.
+const KeyAllowInRealmPacks = "viz.allow_in_realm_packs"
+
+// NeedsSandbox is the reason shown for a blocked third-party pack (R44-01, S-008).
+const NeedsSandbox = "needs sandbox support (X32.9): packs that are not first-party would run with the full session of the person using them"
+
+func (s *Service) inRealmOK(e extensions.Extension) bool {
+	return e.FirstParty || (s.o.AllowInRealmPacks != nil && s.o.AllowInRealmPacks())
+}
+
 // Usage reports how many panels in how many dashboards use a type (the Dashboards module's save path keeps the
 // index). Optional: without it the list carries no usage.
 type Usage func(ctx context.Context, typeID string) (panels, dashboards int)
@@ -53,6 +63,10 @@ type Options struct {
 	Settings Settings
 	Audit    *audit.Log
 	Usage    Usage
+	// AllowInRealmPacks reports the operator key viz.allow_in_realm_packs (R44-01). False (the default, and the answer when the
+	// hook is nil) blocks every pack that is not first-party: a pack's code runs inside the shell realm with the person's full
+	// session until the frame runtime (X32.9) exists. Dev and test only; production refuses to start with it on.
+	AllowInRealmPacks func() bool
 	// Log receives operational warnings (an audit write that failed). Optional; without it they go to the standard logger.
 	Log func(msg string, args ...any)
 }
@@ -158,14 +172,14 @@ func (s *Service) installed(ctx context.Context) ([]extensions.Extension, []*man
 // ownerOrder sorts extensions the way id clashes are decided: first-party or signed (Verified) before the rest, then the
 // earlier installed, then by id only to make the order total. The owner of a clashing id is the first in this order, never
 // the alphabetical one (R41-03).
-func ownerOrder(exts []extensions.Extension) []int {
+func (s *Service) ownerOrder(exts []extensions.Extension) []int {
 	idx := make([]int, len(exts))
 	for i := range idx {
 		idx[i] = i
 	}
 	sort.SliceStable(idx, func(a, b int) bool {
 		x, y := exts[idx[a]], exts[idx[b]]
-		if xb, yb := cannotOwn(x), cannotOwn(y); xb != yb { // a revoked or blocked extension never outranks a working one (S-009)
+		if xb, yb := s.cannotOwn(x), s.cannotOwn(y); xb != yb { // a revoked or blocked extension never outranks a working one (S-009)
 			return yb
 		}
 		if x.Verified != y.Verified {
@@ -181,8 +195,8 @@ func ownerOrder(exts []extensions.Extension) []int {
 
 // cannotOwn: a revoked, blocked or ungranted extension must not hold an id or alias, or a hostile pack that got itself revoked would
 // keep the legitimate replacement out (a denial of service on the id).
-func cannotOwn(e extensions.Extension) bool {
-	return e.Policy == "blocked" || e.State == "revoked" || !slices.Contains(e.GrantedPermissions, manifest.VizRenderPermission)
+func (s *Service) cannotOwn(e extensions.Extension) bool {
+	return !s.inRealmOK(e) || e.Policy == "blocked" || e.State == "revoked" || !slices.Contains(e.GrantedPermissions, manifest.VizRenderPermission)
 }
 
 // List resolves every type for the caller's tenant, in id order, and the packs that provide them.
@@ -198,12 +212,14 @@ func (s *Service) List(ctx context.Context) (List, error) {
 	out := List{APIVersion: APIVersion, Items: []TypeInfo{}, Packs: []Pack{}}
 	owner := map[string]string{}      // type id -> extension that owns it
 	aliasOwner := map[string]string{} // alias -> extension that claimed it first
-	for _, i := range ownerOrder(exts) {
+	for _, i := range s.ownerOrder(exts) {
 		e, m := exts[i], ms[i]
 		packState, by, why := "enabled", "", ""
 		switch {
 		case e.Policy == "blocked" || e.State == "revoked":
 			packState = "blocked"
+		case !s.inRealmOK(e):
+			packState, why = "blocked", NeedsSandbox
 		case !slices.Contains(e.GrantedPermissions, manifest.VizRenderPermission):
 			// Its code would receive the data of every panel of its types: never without the grant.
 			packState, why = "blocked", "the extension has not been granted "+manifest.VizRenderPermission

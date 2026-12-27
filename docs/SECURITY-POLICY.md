@@ -204,5 +204,6 @@ X29.2 (scanner) and X29.3 (gates) consume the feed: install, update and admissio
 | Id | Hole | Severity | Extensions that must redo | Verbs | Deadline |
 |---|---|---|---|---|---|
 | NEBULA-SA-2026-0001 (`advisories/NEBULA-SA-2026-0001.json`) | S-001 extension files served as same-origin documents | blocker | `nebula.viz-basic`, `nebula.viz-text`, `nebula.viz-controls` (each ships `web/src/<type>/preview.svg`, and the manifest `preview` points at it), the scaffold of `nebula ext new --kind viz` and `templates/viz-pack` (they copy `preview.svg` into `web/`); any third-party package with `.html`, `.htm`, `.xhtml`, `.svg`, `.xml` or `.pdf` under `web/` | remove-feature (move the markup into the JavaScript bundle; thumbnails as png or webp), rebuild, bump, re-sign | 2027-01-03 |
+| NEBULA-SA-2026-0002 (`advisories/NEBULA-SA-2026-0002.json`) | S-008 / R44-01 third-party visualization packs ran in the shell realm with the full session | major | none (third-party packs wait for the frame runtime, X32.9) | none | n/a |
 
 Done for the first-party packs: `nebula.viz-basic`, `nebula.viz-text` and `nebula.viz-controls` 0.1.1 ship `web/src/<type>/preview.png`, `contributes.visualizations[].preview` points at it, and the scaffold and `templates/viz-pack` produce png previews. Third-party packs still have to do the same (png or webp; `/ext/` will not serve svg).

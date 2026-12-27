@@ -141,6 +141,8 @@ func New(cfg Config, sp *spec.Spec, ext *extensions.Service, cat *manifest.Catal
 	s.mux.HandleFunc("GET /openapi.json", s.serveOpenAPI)
 	s.mux.HandleFunc("GET /llms.txt", s.serveLLMs)
 	s.mux.HandleFunc("GET /ext/{id}/{version}/{path...}", s.serveExtAsset)
+	s.mux.HandleFunc("POST /ext/_session", s.mintExtSession)
+	s.mux.HandleFunc("DELETE /ext/_session", s.clearExtSession)
 	s.mux.HandleFunc("GET /{$}", s.serveShell)
 	s.mux.HandleFunc("GET /_shell/{path...}", s.serveShellAsset)
 	s.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
@@ -622,6 +624,43 @@ var extIDPattern = regexp.MustCompile(`^[a-z0-9]+(\.[a-z0-9-]+)+$`)
 // cannot add an Authorization header (development token mode only; the cookie is scoped to the /ext/ path).
 const extTokenCookie = "nebula_ext_token"
 
+// extSessionMaxAge bounds the life of the /ext/ cookie (R44-02): a browser session cookie would outlive the tab.
+const extSessionMaxAge = 8 * 60 * 60
+
+func (s *Server) extCookie(r *http.Request, value string, maxAge int) *http.Cookie {
+	return &http.Cookie{Name: extTokenCookie, Value: value, Path: s.cfg.BasePath + "/ext/", MaxAge: maxAge, HttpOnly: true, SameSite: http.SameSiteStrictMode,
+		Secure: r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")}
+}
+
+// mintExtSession sets the /ext/ bearer cookie from the server (R44-02), so in token mode no script has to write a readable copy of the
+// token. It answers only a request that carries the bearer in the Authorization header itself: a cookie, which a browser attaches to any
+// cross-site request, never asks for one. The cookie is HttpOnly, SameSite=Strict, scoped to /ext/ and lives at most 8 hours.
+func (s *Server) mintExtSession(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	tok, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !ok || tok == "" {
+		s.writeErr(w, r, apierr.Unauthorized("a bearer token is required"))
+		return
+	}
+	r2 := r.Clone(r.Context())
+	r2.Header.Del("Cookie")
+	if _, authed := s.authenticate(r2); !authed {
+		s.writeErr(w, r, apierr.Unauthorized("invalid token"))
+		return
+	}
+	http.SetCookie(w, s.extCookie(r, url.QueryEscape(tok), extSessionMaxAge))
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// clearExtSession removes the cookie (sign-out, and a shell that no longer has a token). It needs no credential: it can only log out.
+func (s *Server) clearExtSession(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	c := s.extCookie(r, "", -1)
+	c.MaxAge = -1
+	http.SetCookie(w, c)
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // extHeaders are on every /ext/ response, success or not. `sandbox` gives a document navigated to an extension file an
 // opaque origin (no cookie, no storage, no /v1); it does not stop import() of a module, which runs under the importer's policy.
 func extHeaders(h http.Header) {
@@ -662,7 +701,7 @@ func (s *Server) serveExtAsset(w http.ResponseWriter, r *http.Request) {
 	}
 	e, ok := s.cat.ContentFor(p.TenantID, id, ver)
 	if ok && s.ext != nil {
-		if !s.ext.AssetAllowed(id, e.Manifest.Version) {
+		if !s.ext.AssetAllowed(tenant.WithPrincipal(r.Context(), p), id, e.Manifest.Version) {
 			ok = false // revoked content stops being served as soon as the revocation is seen
 		} else if !s.ext.AssetVisible(tenant.WithPrincipal(r.Context(), p), id, e.Manifest.Version) {
 			ok = false // the tenant has not installed it (or has blocked it)

@@ -1,0 +1,35 @@
+{
+  "schema": "nebula.advisory/1",
+  "id": "NEBULA-SA-2026-0002",
+  "issuer": "nebula-core",
+  "published": "2026-12-27T18:00:00Z",
+  "modified": "2026-12-27T18:00:00Z",
+  "status": "fixed",
+  "severity": "major",
+  "title": "Third-party visualization packs ran inside the application with the full session of the person using them",
+  "summary": "Until the frame runtime exists, a visualization pack's code runs in the shell realm. Core listed any pack with the viz:render grant as enabled, although the design says every pack that is not first-party stays blocked until the sandbox exists, and the approval text said only that the pack can see panel data. An administrator who approved a pack from outside the repository gave its code the full session of every person who opened a dashboard that uses its types. Core now blocks every pack that is not first-party ('needs sandbox support') unless the operator sets the development key viz.allow_in_realm_packs, which a production start refuses.",
+  "cwe": ["CWE-653", "CWE-269"],
+  "affected": [
+    { "kind": "core", "versions": "<0.1.1" },
+    { "kind": "extension", "id": "*", "versions": "*", "note": "any visualization pack (contributes.visualizations) that is not a first-party pack" }
+  ],
+  "fixed": [
+    { "kind": "core", "version": "0.1.1" }
+  ],
+  "action": {
+    "revoke": [],
+    "revokeKeys": [],
+    "minSafeVersion": [],
+    "authorsMustRedo": [],
+    "operatorSteps": [
+      "Update core to 0.1.1 or later",
+      "Third-party visualization packs show as blocked (needs sandbox support) after the update; they come back with the frame runtime (X32.9). Do not set viz.allow_in_realm_packs on a server that people use",
+      "Review which third-party packs were approved with viz:render before the update and which tenants have dashboards that use their types"
+    ],
+    "workaround": "Before updating: block every extension that contributes visualizations and is not a nebula. core pack (extension policy blocked)."
+  },
+  "detection": "Audit: extension.approve or extension.install events granting viz:render to an extension outside the nebula. namespace; GET /v1/visualizations on an old server lists such types as enabled.",
+  "references": ["docs/SECURITY-DESIGN-REVIEW.md#s-008", "docs/adr/0002-visualizations-as-extensions.md"],
+  "credits": [{ "name": "reviewer pass 44 (R44-01)", "role": "finder" }],
+  "contacts": []
+}

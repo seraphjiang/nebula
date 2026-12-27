@@ -12,7 +12,9 @@ export function permDiff(granted: readonly string[] = [], requested: readonly st
   return { added: [...r].filter((p) => !g.has(p)).sort(), kept: [...r].filter((p) => g.has(p)).sort(), removed: [...g].filter((p) => !r.has(p)).sort() };
 }
 
-const PERM_TEXT: [RegExp, (m: RegExpExecArray) => string][] = [
+/** firstParty: the extension is one of the project's own packs. Anything else gets the plain statement of what viz:render means today (R44-01). */
+export interface PermContext { firstParty?: boolean }
+const PERM_TEXT: [RegExp, (m: RegExpExecArray, o?: PermContext) => string][] = [
   [/^kv$/, () => "Keep its own small key/value data"],
   [/^datasource:(.+)$/, (m) => `Query the data source "${m[1]}"`],
   [/^http:(.+)$/, (m) => `Call ${m[1]} over the network`],
@@ -22,13 +24,18 @@ const PERM_TEXT: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^agent:contribute$/, () => "Add tools, context, renderers, commands or views to the agent sidebar"],
   [/^page:capture$/, () => "Take pictures of the page you are on, including what other extensions show, after a click or key press in it. You are told each time. Password and secret fields are hidden"],
   [/^page:context$/, () => "Describe the page you are on (route, versions, window size, errors) after a click or key press. You are told each time. Data other extensions publish about the page is shared only if you agree in a dialog the shell shows"],
-  [/^viz:render$/, () => "Can see the data shown in panels of its types"],
+  [/^viz:render$/, (_m, o) => o?.firstParty === true
+    ? "Can see the data shown in panels of its types"
+    : "Runs inside the application with your full session until the sandbox exists (no sandbox yet), and sees the data of every panel that uses its charts"],
   [/^mcp:(.+)$/, (m) => `Use the MCP server "${m[1]}"`],
 ];
-export function describePermission(p: string): string {
-  for (const [re, f] of PERM_TEXT) { const m = re.exec(p); if (m) return f(m); }
+export function describePermission(p: string, o?: PermContext): string {
+  for (const [re, f] of PERM_TEXT) { const m = re.exec(p); if (m) return f(m, o); }
   return "Unknown permission";
 }
+
+/** Display only: the nebula. namespace belongs to the project. The server decides what is first-party (core extension from the operator's directory, an operator source or the first-party key). */
+export const isFirstPartyId = (id: string): boolean => id.startsWith("nebula.");
 
 export type Tone = "neutral" | "primary" | "success" | "warning" | "danger";
 export function stateBadge(e: Pick<Ext, "state" | "policy" | "pendingPermissions">): { text: string; tone: Tone } {
@@ -46,9 +53,19 @@ export function scanLine(sec: SecurityScan | undefined): { text: string; tone: T
   if (!sec || sec.status === "skipped") return null;
   const n = (k: string) => sec.counts?.[k] ?? 0;
   const high = n("high") + n("critical"), med = n("medium");
-  if (sec.status === "fail") return { text: `Security scan found ${high} serious ${high === 1 ? "issue" : "issues"}. Do not approve unless you reviewed them.`, tone: "danger" };
-  if (sec.status === "warn") return { text: `Security scan: ${med} ${med === 1 ? "point" : "points"} to review (for example ${sec.findings?.[0]?.message ?? "see the details"}).`, tone: "warning" };
-  return { text: "Security scan: nothing found.", tone: "success" };
+  if (sec.status === "fail") return { text: `Security scan found ${high} serious ${high === 1 ? "issue" : "issues"}. Do not approve unless you reviewed them.${SCAN_CAVEAT}`, tone: "danger" };
+  if (sec.status === "warn") return { text: `Security scan: ${med} ${med === 1 ? "point" : "points"} to review (for example ${sec.findings?.[0]?.message ?? "see the details"}).${SCAN_CAVEAT}`, tone: "warning" };
+  return { text: `Security scan: nothing found.${SCAN_CAVEAT}`, tone: "success" };
+}
+
+/** R44-04: a scan is a screen, not a boundary; "nothing found" must not read as "safe". */
+const SCAN_CAVEAT = " A scan is a screen, not proof that the extension is safe.";
+
+/** Persistent notice for admins when the operator turned the extension scan down (extensions.scan.mode). Null when it enforces. */
+export function scanModeNotice(mode: string | undefined): string | null {
+  if (mode === "warn") return "The extension security scan is in warn mode: serious findings are shown but no longer refuse an extension. Ask the operator to set extensions.scan.mode to enforce.";
+  if (mode === "off") return "The extension security scan is off: extensions are installed and updated with no scan. Ask the operator to set extensions.scan.mode to enforce.";
+  return null;
 }
 
 /** What the admin still has to do for this extension. */
