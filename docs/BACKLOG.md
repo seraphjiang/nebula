@@ -309,4 +309,5 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 ## X25 Standing UX design review (user request 2026-12-27)
 - [ ] X25.1 Independent UX review pass 1: walk every feature in a browser (light, dark, 390px), score static UX, measure information density (content vs chrome area, text per screen, controls per screen) and navigation effort (clicks and steps from Home to each feature and to each core task: find, configure, add data, switch to a correlated signal), publish docs/UX-REVIEW-3.md with a scorecard and ranked fix list, screenshots under docs/ux/review3/
 - [ ] X25.2 Fix lanes from the pass 1 ranked list (each lane merges behind green tests; re-measure the same metrics after)
+- [ ] X25.4 Run the UX review every 4 hours (cron, session-only): each pass appends a dated section to docs/UX-REVIEW-3.md and adds accepted findings to the backlog
 - [ ] X25.3 Make the review recurring: scripts/ux-metrics.mjs computes the density and effort numbers so every pass is comparable; a regression budget in tests; the bar is raised every pass
