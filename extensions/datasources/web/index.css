@@ -69,7 +69,7 @@
   .nbv-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
   .nbv-table,.nbv-table tbody{display:block}
   .nbv-table tr{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:12px 14px;margin-bottom:10px;background:var(--nb-card);border:1px solid var(--nb-border);border-radius:var(--nb-radius-lg)}
-  .nbv-table td{display:block;padding:0;border:0;min-width:0}
+  .nbv-wrap .nbv-table td,.nbv-wrap .nbv-table td:first-child{display:block;padding:0;border:0;min-width:0}
   .nbv-table td:nth-child(1){grid-column:1}.nbv-table td:nth-child(2){grid-column:1;color:var(--nb-muted-fg);font-size:var(--nb-text-sm)}
   .nbv-table td:nth-child(3){grid-column:1/-1;margin-top:4px}.nbv-table td:nth-child(4){grid-column:1;margin-top:6px}
   .nbv-table td.nbv-act{grid-column:2;grid-row:1/span 2;width:auto;align-self:start}
