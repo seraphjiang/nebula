@@ -2,6 +2,7 @@
   "id": "nebula.points-owner",
   "name": "Points owner (sample)",
   "version": "1.0.0",
+  "categories": ["sample"],
   "description": "Sample of a custom extension point: owns sample.greeting and shows the greetings other extensions contribute.",
   "engines": { "nebula": "^0.1.0", "sdk": "^0.1.0" },
   "web": { "entry": "web/index.js", "isolation": "shadow" },

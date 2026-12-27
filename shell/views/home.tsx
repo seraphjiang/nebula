@@ -6,7 +6,7 @@ import type { Api } from "./api";
 import { getCommands } from "../automation/instance";
 import { readRecents } from "../recent";
 
-export interface HomeItem { title: string; route: string; icon?: string }
+export interface HomeItem { title: string; route: string; icon?: string; section?: string }
 interface Ds { id: string; name: string; type: string; default?: boolean }
 interface Ext { id: string; name?: string; state?: string; policy?: string; pendingPermissions?: string[] }
 interface Visit { route: string; title: string; at: number }
@@ -32,7 +32,7 @@ const run = (id: string, input?: unknown) => getCommands().ui(id, input).catch((
 
 export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navigate(to: string): void; api?: Api; isAdmin?: boolean; hasQuery?: boolean }) {
   const go = (to: string) => (e: MouseEvent) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); p.navigate(to); };
-  const apps = p.items.filter((i) => isAppRoute(i.route));
+  const apps = p.items.filter((i) => isAppRoute(i.route) && i.section !== "Samples"); // developer samples live in their own nav group, not in the app list
   const visits = useMemo(readVisits, []);
   const [ds, setDs] = useState<Ds[] | null>(null);
   const [exts, setExts] = useState<Ext[] | null>(null);
@@ -40,6 +40,7 @@ export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navi
   const [refreshing, setRefreshing] = useState(false); // an admin's explicit refresh (POST /v1/datasources/health/refresh), itself rate limited by the server
   const [refreshNote, setRefreshNote] = useState("");
   const [healthLoaded, setHealthLoaded] = useState(false);
+  const [settled, setSettled] = useState(false); // polling for first results is over
   const [showSteps, setShowSteps] = useState(false);
   const [dismissed, setDismissed] = useState(() => { try { return localStorage.getItem("nebula.onboarding.done") === "1"; } catch { return false; } });
 
@@ -56,14 +57,23 @@ export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navi
   const readHealth = async (signal?: AbortSignal) => {
     const r = await p.api!.get<{ items: HealthItem[] }>("/v1/datasources/health", {}, signal);
     setHealth(Object.fromEntries((r.items ?? []).map((it) => [it.id, toHealth(it)])));
-    setHealthLoaded(true);
     return r.items ?? [];
   };
   // Reading the stored record makes no backend call, so every user who may query reads it on load.
   useEffect(() => {
     if (!p.api || !p.hasQuery) return;
     const ac = new AbortController();
-    readHealth(ac.signal).catch(() => setHealthLoaded(true));
+    // One source of truth: the stored record. A source the server has not probed yet reads "Checking…" while we look a few more times
+    // (the server probes in the background), and only then "Not checked yet"; it never flips from one to the other without a cue.
+    (async () => {
+      for (let i = 0; i < 4 && !ac.signal.aborted; i++) {
+        const items = await readHealth(ac.signal).catch(() => undefined);
+        if (!items) break;
+        if (items.every((it) => it.status !== "unknown")) return;
+        await new Promise((r) => setTimeout(r, 1500));
+      }
+      if (!ac.signal.aborted) setSettled(true);
+    })().catch(() => undefined).finally(() => { if (!ac.signal.aborted) setHealthLoaded(true); });
     return () => ac.abort();
   }, []);
   const alive = useRef(true);
@@ -94,8 +104,8 @@ export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navi
   ].filter((s) => p.isAdmin || !s.admin);
   const doneN = steps.filter((s) => s.done).length;
   const showChecklist = !dismissed && doneN < steps.length;
-  // More than half done: the checklist shrinks to one progress row (steps on request); the next step stays one click away.
-  const compact = doneN * 2 > steps.length && !showSteps;
+  // Half done or more: the checklist shrinks to one progress row (steps on request); the next step stays one click away.
+  const compact = doneN * 2 >= steps.length && !showSteps;
   const next = steps.find((x) => !x.done);
   const dismiss = () => { setDismissed(true); try { localStorage.setItem("nebula.onboarding.done", "1"); } catch { /* storage blocked */ } };
   const stepAction = (s: (typeof steps)[number], primary: boolean) => s.cta ? (s.to
@@ -165,7 +175,8 @@ export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navi
           {ds === null ? <Skeleton lines={3} /> : ds.length === 0
             ? <div class="nbh-empty"><Icon name="layers" size={18} /><div><strong>No data sources yet</strong><span>{p.isAdmin ? "Connect one to start exploring logs, metrics and traces." : "Ask an administrator to connect one."}</span></div>{p.isAdmin && <Button size="sm" onClick={() => p.navigate("/admin/datasources")}>Connect</Button>}</div>
             : <ul class="nbh-list nb-stagger" aria-label="Data sources">{ds.map((d) => {
-              const h = health[d.id] ?? ({ state: healthLoaded || !p.hasQuery ? "unknown" : "checking" } as Health);
+              const stored = health[d.id] ?? ({ state: "unknown" } as Health);
+              const h: Health = stored.state === "unknown" && !settled && p.hasQuery ? { state: "checking" } : stored;
               const tone = h.state === "ok" ? "success" : h.state === "fail" ? "danger" : "neutral";
               const isDefault = !!d.default && !defaultSeen.has(d.type) && !!defaultSeen.add(d.type); // one "default" label per type
               const text = h.state === "ok" ? `Healthy${h.at ? " · " + ago(h.at) : ""}` : h.state === "fail" ? h.message : h.state === "checking" ? "Checking…" : h.state === "skipped" ? (h.reason === "metered" ? "Not checked automatically (billed per call)" : "No connection test") : p.hasQuery ? "Not checked yet" : "";

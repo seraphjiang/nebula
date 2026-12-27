@@ -1,5 +1,5 @@
 // First-run setup and sign-in. Rendered by shell/login.ts when /v1/boot says 401.
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { BrandMark, Button, Icon, Input } from "@nebula/ui";
 import { describeError, type Api } from "./api";
 import { Alert, Loading, useAsync } from "./kit";
@@ -22,6 +22,18 @@ export function oidcUrl(base: string, returnTo: string): string {
   return `${base}/auth/oidc/login?return_to=${encodeURIComponent(safe)}`;
 }
 
+/** A password field with a show/hide toggle (a button, not a checkbox, so it reads as "reveal" and keeps focus in the field). */
+function PasswordField(p: { label: string; value: string; onInput(e: Event): void; error?: string; hint?: string; autocomplete: string; autoFocus?: boolean; inputRef?: { current: HTMLInputElement | null } }) {
+  const [show, setShow] = useState(false);
+  return (
+    <div class="nbv-pw">
+      <Input label={p.label} type={show ? "text" : "password"} autocomplete={p.autocomplete} autoFocus={p.autoFocus} value={p.value} onInput={p.onInput} error={p.error} hint={p.hint} required spellcheck={false} autocapitalize="off" />
+      <button type="button" class="nbv-pw-toggle" aria-pressed={show} aria-label={show ? "Hide characters" : "Show characters"} title={show ? "Hide characters" : "Show characters"} onClick={() => setShow(!show)}><svg class="nb-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{show ? <path d="M3 3l18 18M10.6 6.2A9.9 9.9 0 0 1 12 6c5 0 8.5 3.5 10 6-.6 1-1.5 2.2-2.8 3.3M6.7 7.7C4.6 9 3.1 10.8 2 12c1.5 2.5 5 6 10 6 1.6 0 3-.4 4.3-1M9.9 9.9a3 3 0 0 0 4.2 4.2" /> : <><path d="M2 12c1.5-2.5 5-6 10-6s8.5 3.5 10 6c-1.5 2.5-5 6-10 6S3.5 14.5 2 12z" /><circle cx="12" cy="12" r="3" /></>}</svg></button>
+    </div>
+  );
+}
+const focusFirstInvalid = (form: HTMLFormElement | null) => queueMicrotask(() => form?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
+
 function Setup(p: { api: Api; onDone(): void }) {
   const [f, setF] = useState({ token: "", username: "", password: "", confirm: "" });
   const [errs, setErrs] = useState<Record<string, string>>({});
@@ -32,7 +44,7 @@ function Setup(p: { api: Api; onDone(): void }) {
     e.preventDefault();
     const v = validateSetup(f);
     setErrs(v);
-    if (Object.keys(v).length) return;
+    if (Object.keys(v).length) { focusFirstInvalid((e.currentTarget as HTMLFormElement)); return; }
     setBusy(true); setErr(undefined);
     try {
       await p.api.request("POST", "/auth/setup", { body: { token: f.token.trim(), username: f.username.trim(), password: f.password } });
@@ -42,10 +54,10 @@ function Setup(p: { api: Api; onDone(): void }) {
   };
   return (
     <form onSubmit={submit} aria-labelledby="nbv-t" noValidate>
-      <Input label="Setup token" type="password" autocomplete="off" value={f.token} onInput={on("token")} error={errs.token} required />
+      <Input label="Setup token" autoFocus type="password" autocomplete="off" spellcheck={false} value={f.token} onInput={on("token")} error={errs.token} required />
       <Input label="Username" autocomplete="username" value={f.username} onInput={on("username")} error={errs.username} required />
-      <Input label="Password" type="password" autocomplete="new-password" value={f.password} onInput={on("password")} error={errs.password} hint={`At least ${MIN_PASSWORD} characters.`} required />
-      <Input label="Confirm password" type="password" autocomplete="new-password" value={f.confirm} onInput={on("confirm")} error={errs.confirm} required />
+      <PasswordField label="Password" autocomplete="new-password" value={f.password} onInput={on("password")} error={errs.password} hint={`At least ${MIN_PASSWORD} characters.`} />
+      <PasswordField label="Confirm password" autocomplete="new-password" value={f.confirm} onInput={on("confirm")} error={errs.confirm} />
       {err && <Alert>{err}</Alert>}
       <Button type="submit" size="lg" block loading={busy}>{busy ? "Creating..." : "Create administrator"}</Button>
     </form>
@@ -54,29 +66,33 @@ function Setup(p: { api: Api; onDone(): void }) {
 
 function SignIn(p: { api: Api; base: string; status: AuthStatus; expired: boolean; onDone(): void }) {
   const [f, setF] = useState({ username: "", password: "" });
+  const [fe, setFe] = useState<{ username?: string; password?: string }>({});
   const [err, setErr] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const form = useRef<HTMLFormElement>(null);
   const submit = async (e: Event) => {
     e.preventDefault();
-    if (!f.username.trim() || !f.password) { setErr("Enter your username and password."); return; }
+    const v = { username: f.username.trim() ? undefined : "Enter your username.", password: f.password ? undefined : "Enter your password." };
+    setFe(v);
+    if (v.username || v.password) { setErr(undefined); focusFirstInvalid(e.currentTarget as HTMLFormElement); return; }
     setBusy(true); setErr(undefined);
     try { await p.api.request("POST", "/auth/login", { body: { username: f.username.trim(), password: f.password } }); p.onDone(); }
-    catch (x) { setErr(describeError(x)); setBusy(false); }
+    catch (x) { setErr(describeError(x)); setBusy(false); setF((c) => ({ ...c, password: "" })); queueMicrotask(() => form.current?.querySelector<HTMLElement>("input[autocomplete=current-password]")?.focus()); } // a failed attempt clears the password and puts the cursor back in it
   };
   return (
-    <div style="display:grid;gap:14px">
+    <div class="nbv-auth-body">
       {p.expired && <Alert tone="info">Your session expired. Sign in again to continue.</Alert>}
       {p.status.localLogin && (
-        <form onSubmit={submit} aria-labelledby="nbv-t" noValidate>
-          <Input label="Username" autocomplete="username" autoFocus value={f.username} onInput={(e) => setF({ ...f, username: (e.target as HTMLInputElement).value })} required />
-          <Input label="Password" type="password" autocomplete="current-password" value={f.password} onInput={(e) => setF({ ...f, password: (e.target as HTMLInputElement).value })} required />
+        <form ref={form} onSubmit={submit} aria-labelledby="nbv-t" noValidate>
+          <Input label="Username" autocomplete="username" autoFocus spellcheck={false} autocapitalize="off" value={f.username} error={fe.username} onInput={(e) => { setF({ ...f, username: (e.target as HTMLInputElement).value }); if (fe.username) setFe({ ...fe, username: undefined }); }} required />
+          <PasswordField label="Password" autocomplete="current-password" value={f.password} error={fe.password} onInput={(e) => { setF({ ...f, password: (e.target as HTMLInputElement).value }); if (fe.password) setFe({ ...fe, password: undefined }); }} />
           {err && <Alert>{err}</Alert>}
           <Button type="submit" size="lg" block loading={busy}>{busy ? "Signing in..." : "Sign in"}</Button>
         </form>
       )}
       {p.status.localLogin && p.status.oidc && <div class="nbv-divider" role="separator"><span>or</span></div>}
       {p.status.oidc && (
-        <a class="nb-btn nb-btn-outline nb-btn-lg nb-btn-block" href={oidcUrl(p.base, location.pathname + location.search)}><Icon name="key" size={16} />Sign in with single sign-on</a>
+        <a class="nb-btn nb-btn-outline nb-btn-lg nb-btn-block" href={oidcUrl(p.base, location.pathname + location.search)}>Continue with single sign-on</a>
       )}
       {!p.status.localLogin && !p.status.oidc && <Alert>No sign-in method is enabled. Ask your administrator.</Alert>}
     </div>
@@ -87,6 +103,7 @@ export function LoginApp(p: { api: Api; base: string; expired: boolean; done(): 
   const st = useAsync(() => p.api.get<AuthStatus>("/auth/status"), []);
   const [justSetup, setJustSetup] = useState(false);
   const status = st.data;
+  const ver = useAsync(() => p.api.get<{ version?: string }>("/healthz").catch(() => ({} as { version?: string })), []);
   const setup = !!status?.setupRequired && !justSetup;
   return (
     <main class="nbv-auth" data-view="login">
@@ -101,6 +118,7 @@ export function LoginApp(p: { api: Api; base: string; expired: boolean; done(): 
           : setup ? <Setup api={p.api} onDone={() => { setJustSetup(true); p.done(); }} />
           : <SignIn api={p.api} base={p.base} status={status!} expired={p.expired} onDone={p.done} />}
       </div>
+      <footer class="nbv-auth-foot"><a class="nb-link-quiet" href={`${p.base}/openapi.json`} target="_blank" rel="noopener">Nebula{ver.data?.version ? ` v${ver.data.version.replace(/^v/, "")}` : ""}</a><span aria-hidden="true">·</span><a class="nb-link-quiet" href={`${p.base}/llms.txt`} target="_blank" rel="noopener">API docs</a></footer>
     </main>
   );
 }

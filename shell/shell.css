@@ -26,3 +26,8 @@ body { transition: padding-right var(--nb-dur-2) var(--nb-ease); }
 .nb-skip:focus { top: 8px; }
 .nb-automation { margin-right: var(--nb-space-2); }
 .nb-automation[hidden] { display: none; }
+/* Developer samples: a separate, quieter group at the foot of the app list (not product navigation). */
+[data-group="samples"] .nb-nav-label { margin-top: 20px; }
+[data-group="samples"] .nb-nav-item { font-weight: 450; }
+/* the top bar shows the page name alone */
+.nb-crumbs li:only-child > span { font-weight: 600; }
