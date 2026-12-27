@@ -1,0 +1,153 @@
+{
+  "id": "nebula.migrate-adapters",
+  "name": "Migration adapters",
+  "version": "0.1.0",
+  "description": "The reference migration adapters: Splunk, ClickHouse, Prometheus and OpenSearch sources, ClickHouse and OpenSearch targets, the query translators and the Grafana, OpenSearch Dashboards and Splunk dashboard importers. They contribute to the points of nebula.migrate; the adapter code runs in the server.",
+  "engines": {
+    "nebula": "^0.1.0",
+    "sdk": "^0.1.0"
+  },
+  "dependencies": [
+    {
+      "id": "nebula.migrate",
+      "range": "^0.1.0",
+      "api": "^1.0.0",
+      "points": {
+        "migration.source": "^1.0.0",
+        "migration.sink": "^1.0.0",
+        "migration.translator": "^1.0.0",
+        "migration.dashboard-importer": "^1.0.0"
+      }
+    }
+  ],
+  "contributes": {
+    "points": {
+      "migration.source": [
+        {
+          "id": "splunk",
+          "label": "Splunk",
+          "signals": [
+            "logs"
+          ],
+          "queryLanguage": "spl"
+        },
+        {
+          "id": "clickhouse",
+          "label": "ClickHouse",
+          "signals": [
+            "logs",
+            "traces",
+            "metrics"
+          ],
+          "queryLanguage": "clickhouse-sql",
+          "datasourceType": "clickhouse"
+        },
+        {
+          "id": "prometheus",
+          "label": "Prometheus",
+          "signals": [
+            "metrics"
+          ],
+          "queryLanguage": "promql",
+          "datasourceType": "prometheus"
+        },
+        {
+          "id": "opensearch",
+          "label": "OpenSearch",
+          "signals": [
+            "logs",
+            "traces"
+          ],
+          "queryLanguage": "lucene",
+          "datasourceType": "opensearch"
+        }
+      ],
+      "migration.sink": [
+        {
+          "id": "clickhouse",
+          "label": "ClickHouse",
+          "signals": [
+            "logs",
+            "traces",
+            "metrics"
+          ],
+          "datasourceType": "clickhouse"
+        },
+        {
+          "id": "opensearch",
+          "label": "OpenSearch",
+          "signals": [
+            "logs",
+            "traces",
+            "metrics"
+          ],
+          "datasourceType": "opensearch"
+        }
+      ],
+      "migration.translator": [
+        {
+          "id": "clickhouse-sql",
+          "label": "ClickHouse SQL to SQL",
+          "from": "clickhouse",
+          "to": "sql"
+        },
+        {
+          "id": "dsl-ppl",
+          "label": "Query DSL to PPL",
+          "from": "dsl",
+          "to": "ppl"
+        },
+        {
+          "id": "kql-ppl",
+          "label": "KQL to PPL",
+          "from": "kql",
+          "to": "ppl"
+        },
+        {
+          "id": "lucene-ppl",
+          "label": "Lucene to PPL",
+          "from": "lucene",
+          "to": "ppl"
+        },
+        {
+          "id": "promql-promql",
+          "label": "PromQL validate",
+          "from": "promql",
+          "to": "promql"
+        },
+        {
+          "id": "spl-ppl",
+          "label": "SPL to PPL",
+          "from": "spl",
+          "to": "ppl"
+        },
+        {
+          "id": "spl-sql",
+          "label": "SPL to SQL",
+          "from": "spl",
+          "to": "sql"
+        }
+      ],
+      "migration.dashboard-importer": [
+        {
+          "id": "grafana",
+          "label": "Grafana dashboard JSON",
+          "format": "grafana",
+          "accept": ".json"
+        },
+        {
+          "id": "opensearch-dashboards",
+          "label": "OpenSearch Dashboards saved objects",
+          "format": "opensearch-dashboards",
+          "accept": ".ndjson"
+        },
+        {
+          "id": "splunk-dashboard",
+          "label": "Splunk dashboard",
+          "format": "splunk-dashboard",
+          "accept": ".xml,.json"
+        }
+      ]
+    }
+  }
+}

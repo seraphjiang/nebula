@@ -29,3 +29,4 @@ extensions/metrics/web/index.css
 test-results/
 extensions/explorer/web/index.css
 extensions/trace/web/index.css
+extensions/migrate/web/index.css

@@ -1,0 +1,247 @@
+{
+  "id": "nebula.migrate",
+  "name": "Migration",
+  "version": "0.1.0",
+  "description": "Move logs, traces and metrics from Splunk, ClickHouse, Prometheus or OpenSearch into OpenTelemetry storage, and convert queries and dashboards. Plan with a dry run, run with progress, pause and resume, verify and download a report.",
+  "engines": {
+    "nebula": "^0.1.0",
+    "sdk": "^0.1.0"
+  },
+  "web": {
+    "entry": "web/index.js",
+    "styles": [
+      "web/index.css"
+    ],
+    "isolation": "shadow"
+  },
+  "contributes": {
+    "nav": [
+      {
+        "id": "migrate",
+        "title": "Migration",
+        "route": "/migrate",
+        "icon": "arrow-right-left",
+        "order": 85,
+        "section": "Admin"
+      }
+    ],
+    "agentContext": [
+      "migrate"
+    ],
+    "points": {
+      "dashboards.importer": [
+        {
+          "id": "grafana",
+          "label": "Grafana",
+          "route": "/migrate?tool=dashboards&importer=grafana"
+        },
+        {
+          "id": "osd",
+          "label": "OpenSearch Dashboards",
+          "route": "/migrate?tool=dashboards&importer=opensearch-dashboards"
+        },
+        {
+          "id": "splunk",
+          "label": "Splunk",
+          "route": "/migrate?tool=dashboards&importer=splunk-dashboard"
+        }
+      ]
+    }
+  },
+  "permissions": [
+    "datasource:*"
+  ],
+  "provides": {
+    "apiVersion": "1.0.0",
+    "points": [
+      {
+        "id": "migration.source",
+        "version": "1.0.0",
+        "title": "Migration source",
+        "description": "A system data can be migrated from. The adapter itself is Go code registered with the same id (core/migrate); the contribution is its descriptor.",
+        "maxContributions": 50,
+        "schema": {
+          "type": "object",
+          "required": [
+            "id",
+            "label",
+            "signals"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,62}$"
+            },
+            "label": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 60
+            },
+            "version": {
+              "type": "string",
+              "maxLength": 32
+            },
+            "signals": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "logs",
+                  "traces",
+                  "metrics"
+                ]
+              }
+            },
+            "queryLanguage": {
+              "type": "string",
+              "maxLength": 32
+            },
+            "configSchema": {
+              "type": "object"
+            },
+            "credentialSchema": {
+              "type": "object"
+            },
+            "datasourceType": {
+              "type": "string",
+              "maxLength": 64
+            }
+          }
+        }
+      },
+      {
+        "id": "migration.sink",
+        "version": "1.0.0",
+        "title": "Migration target",
+        "description": "A store OpenTelemetry data can be written to.",
+        "maxContributions": 50,
+        "schema": {
+          "type": "object",
+          "required": [
+            "id",
+            "label",
+            "signals"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,62}$"
+            },
+            "label": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 60
+            },
+            "version": {
+              "type": "string",
+              "maxLength": 32
+            },
+            "signals": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "logs",
+                  "traces",
+                  "metrics"
+                ]
+              }
+            },
+            "configSchema": {
+              "type": "object"
+            },
+            "credentialSchema": {
+              "type": "object"
+            },
+            "datasourceType": {
+              "type": "string",
+              "maxLength": 64
+            }
+          }
+        }
+      },
+      {
+        "id": "migration.translator",
+        "version": "1.0.0",
+        "title": "Query translator",
+        "description": "Converts query text from one language to another with a fidelity report.",
+        "maxContributions": 100,
+        "schema": {
+          "type": "object",
+          "required": [
+            "id",
+            "from",
+            "to"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,62}$"
+            },
+            "label": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "from": {
+              "type": "string",
+              "maxLength": 32
+            },
+            "to": {
+              "type": "string",
+              "maxLength": 32
+            }
+          }
+        }
+      },
+      {
+        "id": "migration.dashboard-importer",
+        "version": "1.0.0",
+        "title": "Dashboard importer",
+        "description": "Converts an export file of another product to Nebula dashboards that open in the Dashboards extension.",
+        "maxContributions": 50,
+        "schema": {
+          "type": "object",
+          "required": [
+            "id",
+            "format"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,62}$"
+            },
+            "label": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "format": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "accept": {
+              "type": "string",
+              "maxLength": 64
+            }
+          }
+        }
+      }
+    ]
+  },
+  "dependencies": [
+    {
+      "id": "nebula.dashboards",
+      "range": "^0.1.0",
+      "api": "^1.0.0",
+      "points": {
+        "dashboards.importer": "^1.0.0"
+      },
+      "optional": true
+    }
+  ]
+}

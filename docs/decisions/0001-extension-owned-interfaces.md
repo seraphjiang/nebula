@@ -10,7 +10,7 @@ migration extension that other extensions build on?
 - Core keeps only seams every deployment needs and that other core parts consume: datasource types, query languages,
   agent extension points, commands, themes, views.
 - Everything that is a feature domain defines its own extension points. Migration is one: the `nebula.migrate` extension
-  owns `migration.source`, `migration.sink`, `migration.translator` and `migration.dashboardImporter` and publishes them
+  owns `migration.source`, `migration.sink`, `migration.translator` and `migration.dashboard-importer` and publishes them
   as versioned interfaces. Sources and translators (Splunk, ClickHouse, Prometheus, OpenSearch, ...) are separate
   extensions that depend on `nebula.migrate` and contribute to those points.
 - Core therefore needs two generic mechanisms, not migration-specific code:

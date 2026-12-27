@@ -23,6 +23,9 @@ func init() {
 			if err != nil {
 				return httpapi.Module{}, nil, err
 			}
+			if env.Services != nil {
+				env.Services.KV = svc
+			}
 			if env.Ext != nil { // uninstalling an extension deletes what it stored in the tenant
 				env.Ext.OnUninstall(func(ctx context.Context, tenantID, id string) {
 					if err := svc.PurgeExt(ctx, tenantID, id); err != nil && env.Log != nil {

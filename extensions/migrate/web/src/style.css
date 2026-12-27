@@ -1,0 +1,58 @@
+/* Migration: list of migrations and a five step wizard. Controls come from @nebula/ui; this file holds the steps, the stepper, job rows and the tools. Tokens only. */
+.mg-page { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.mg-step { background: var(--nb-card); border: 1px solid var(--nb-border); border-radius: var(--nb-radius-lg); padding: 16px 18px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.mg-step-head { display: flex; gap: 12px; align-items: flex-start; }
+.mg-num { flex: none; width: 24px; height: 24px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: var(--nb-text-xs); font-weight: 650; font-variant-numeric: tabular-nums;
+  background: var(--nb-muted); color: var(--nb-muted-fg); border: 1px solid var(--nb-border-strong); }
+.mg-step[data-state="current"] .mg-num { background: var(--nb-primary); color: var(--nb-primary-fg); border-color: var(--nb-primary); }
+.mg-step[data-state="done"] .mg-num { background: var(--nb-success-bg); color: var(--nb-success); border-color: var(--nb-success-border); }
+.mg-h2 { margin: 0; font-size: var(--nb-text-md); font-weight: 600; }
+.mg-hint { margin: 2px 0 0; font-size: var(--nb-text-sm); color: var(--nb-muted-fg); }
+.mg-note { margin: 0; font-size: var(--nb-text-xs); color: var(--nb-muted-fg); padding: 8px 10px; background: var(--nb-muted); border-radius: var(--nb-radius); }
+.mg-step-body { display: flex; flex-direction: column; gap: 14px; padding-left: 36px; min-width: 0; }
+.mg-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 12px 16px; }
+.mg-fs { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.mg-legend { padding: 0; margin-bottom: 8px; font-size: var(--nb-text-sm); font-weight: 600; }
+.mg-types { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 12px 16px; }
+.mg-types-row { grid-template-columns: repeat(auto-fit, minmax(9rem, max-content)); }
+.mg-conn { display: flex; flex-direction: column; gap: 14px; }
+.mg-live:empty { display: none; }
+.mg-row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.mg-tablewrap { overflow: auto; border: 1px solid var(--nb-border); border-radius: var(--nb-radius-lg); margin-top: 10px; }
+.mg-r { text-align: right; }
+/* stepper */
+.mg-steps { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
+.mg-stepbtn { flex: none; display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: var(--nb-radius-full); border: 1px solid var(--nb-border); background: var(--nb-card); color: var(--nb-muted-fg); font: inherit; font-size: var(--nb-text-sm); cursor: pointer; }
+.mg-stepbtn span { font-variant-numeric: tabular-nums; font-weight: 650; }
+.mg-stepbtn[aria-current="step"] { color: var(--nb-fg); border-color: var(--nb-primary); background: var(--nb-accent-bg, var(--nb-muted)); }
+.mg-stepbtn:disabled { opacity: .5; cursor: not-allowed; }
+.mg-stepbtn:focus-visible { outline: 2px solid var(--nb-focus, var(--nb-primary)); outline-offset: 2px; }
+/* list */
+.mg-jobs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border: 1px solid var(--nb-border); border-radius: var(--nb-radius-lg); background: var(--nb-card); }
+.mg-job { display: grid; grid-template-columns: 1fr auto auto auto; align-items: center; gap: 8px 14px; padding: 10px 14px; border-bottom: 1px solid var(--nb-border); min-width: 0; }
+.mg-job:last-child { border-bottom: 0; }
+.mg-job-main { all: unset; display: flex; flex-direction: column; gap: 2px; min-width: 0; cursor: pointer; border-radius: var(--nb-radius); }
+.mg-job-main:focus-visible { outline: 2px solid var(--nb-focus, var(--nb-primary)); outline-offset: 2px; }
+.mg-job-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mg-job-main .mg-hint { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mg-when { white-space: nowrap; }
+@media (max-width: 640px) { .mg-job { grid-template-columns: 1fr auto; } .mg-when { display: none; } .mg-job > :nth-child(2) { grid-column: 1; } }
+/* tools */
+.mg-tool { display: flex; flex-direction: column; gap: 14px; background: var(--nb-card); border: 1px solid var(--nb-border); border-radius: var(--nb-radius-lg); padding: 16px 18px; min-width: 0; }
+.mg-text { width: 100%; box-sizing: border-box; font: var(--nb-text-sm) var(--nb-mono); color: var(--nb-fg); background: var(--nb-bg); border: 1px solid var(--nb-border-strong); border-radius: var(--nb-radius); padding: 8px 10px; resize: vertical; }
+.mg-text:focus-visible { outline: 2px solid var(--nb-focus, var(--nb-primary)); outline-offset: 1px; }
+.mg-file { font: inherit; font-size: var(--nb-text-sm); color: var(--nb-fg); max-width: 100%; }
+.mg-pre { margin: 0; padding: 10px 12px; background: var(--nb-muted); border-radius: var(--nb-radius); overflow: auto; font: var(--nb-text-sm) var(--nb-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.mg-out { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.mg-list, .mg-report { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: var(--nb-text-sm); }
+.mg-list li { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+.mg-report li { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; overflow-wrap: anywhere; }
+/* progress */
+.mg-progress { display: flex; flex-direction: column; gap: 6px; }
+.mg-bar { height: 6px; max-width: 28rem; border-radius: var(--nb-radius-full); background: var(--nb-muted); overflow: hidden; }
+.mg-bar > i { display: block; height: 100%; background: var(--nb-primary); border-radius: inherit; transition: width var(--nb-dur-3) var(--nb-ease); }
+.mg-bar > i[data-indeterminate] { animation: mg-slide 1.2s var(--nb-ease) infinite alternate; }
+@keyframes mg-slide { from { margin-left: 0; } to { margin-left: calc(100% - 8%); } }
+@media (prefers-reduced-motion: reduce) { .mg-bar > i[data-indeterminate] { animation: none; } }
+code { font: var(--nb-text-xs) var(--nb-mono); }
+@media (max-width: 640px) { .mg-step, .mg-tool { padding: 14px; } .mg-step-body { padding-left: 0; } }

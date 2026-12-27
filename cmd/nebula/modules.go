@@ -12,6 +12,7 @@ import (
 	"nebula.dev/nebula/core/server/events"
 	"nebula.dev/nebula/core/server/extdeps"
 	"nebula.dev/nebula/core/server/extensions"
+	"nebula.dev/nebula/core/server/extkv"
 	"nebula.dev/nebula/core/server/flags"
 	"nebula.dev/nebula/core/server/httpapi"
 	"nebula.dev/nebula/core/server/manifest"
@@ -27,6 +28,8 @@ type Services struct {
 	Audit       *audit.Log // set by wire_extstore; nil until then
 	// Secrets is the credential vault (set by wire_vault.go). Modules built earlier must look it up lazily, at call time.
 	Secrets datasource.Secrets
+	// KV is extension storage (set by wire_extkv.go); the migration module saves imported dashboards through it.
+	KV *extkv.Service
 }
 
 type ServeEnv struct {

@@ -15,7 +15,7 @@ Per `docs/decisions/0001-extension-owned-interfaces.md` the migration interfaces
 | `migration.source` | `Source`, built by `SourceFactory` | `Descriptor` (id, label, configSchema, credentialSchema, signals, queryLanguage) |
 | `migration.sink` | `Sink`, built by `SinkFactory` | `Descriptor` |
 | `migration.translator` | `Translator` (query text, from, to -> text + `Report`) | `TranslatorInfo` |
-| `migration.dashboardImporter` | `DashboardImporter` (export file -> Nebula dashboards + `Report`) | `ImporterInfo` |
+| `migration.dashboard-importer` | `DashboardImporter` (export file -> Nebula dashboards + `Report`) | `ImporterInfo` |
 
 Rules that keep this portable:
 
@@ -42,7 +42,7 @@ descriptor, the implementation is resolved by id from the in-process registry (`
 | `migration.source` | `id` (`^[a-z][a-z0-9-]{0,62}$`), `label`, `version`, `signals[]` (logs, traces, metrics), `queryLanguage`, `configSchema`, `credentialSchema` (the fields of `migrate.Descriptor`; `owner` is the contributing extension, filled by core) |
 | `migration.sink` | same, without `queryLanguage` |
 | `migration.translator` | `id`, `label`, `from`, `to` (`TranslatorInfo`) |
-| `migration.dashboardImporter` | `id`, `label`, `format` (`ImporterInfo`) |
+| `migration.dashboard-importer` | `id`, `label`, `format` (`ImporterInfo`) |
 
 A contributing extension (for example `nebula.migrate-splunk`) lists `nebula.migrate` in `dependencies` (with the point and range), and
 registers the descriptor in its manifest; until the loader exists the built in package registers the same descriptor through
@@ -249,3 +249,54 @@ against fixtures only (see 3.1).
 Unit tests with fakes (`httptest` servers shaped like the documented APIs: Splunk, OpenSearch, Prometheus, ClickHouse) run
 always. Live tests (`NEBULA_DEVDATA=1`, dev stack of `docs/DEVDATA.md`, tables and indices prefixed `migrate_test_`, removed afterwards)
 migrate ClickHouse to OpenSearch, OpenSearch to ClickHouse and Prometheus to ClickHouse and run `verify`.
+
+## 9. The extension, its API and its UI (M9.6)
+
+`nebula.migrate` (`extensions/migrate`) owns the four points of section 1.1 (manifest `provides.points`, ids `migration.source`, `migration.sink`,
+`migration.translator`, `migration.dashboard-importer`; the id pattern of points forbids capitals) and the wizard. `nebula.migrate-adapters`
+(`extensions/migrate-adapters`) depends on it and contributes the reference adapters declaratively; the Go implementations are in `core/migrate` and
+are registered by `cmd/nebula/wire_xmigrate.go` with owner `builtin`. `core/server/migratesvc/manifest_test.go` fails when the manifest and the
+registry differ. A third party extension adds a source by listing `nebula.migrate` in `dependencies` and contributing a descriptor; the server resolves the
+implementation by id from the registry.
+
+### 9.1 API (`api/openapi.yaml`, tag `migrate`, admin scope, MCP tools included)
+| Operation | Does |
+|---|---|
+| `GET /v1/migrate/types` | installed source and sink types, translators, importers (read scope) |
+| `GET/POST /v1/migrate/jobs`, `GET/DELETE /v1/migrate/jobs/{id}` | job records of the caller's tenant |
+| `POST .../plan` | dry run: connects, discovers streams, volumes, windows; writes nothing, creates nothing in the target |
+| `POST .../run` | background run or resume from the checkpoint; needs `confirm: true` and a plan; `restart` discards the checkpoint |
+| `POST .../pause`, `.../cancel` | pause keeps the checkpoint (run resumes), cancel ends the job and removes it |
+| `POST .../verify` | counts and sample diff (section 5), background, result on the job |
+| `GET .../report` | the downloadable JSON report (`nebula.migration-report`): spec, plan, result, verification, converted queries and dashboards, summary |
+| `POST /v1/migrate/queries/translate` | one query through the translators with its report, optionally attached to a job |
+| `POST /v1/migrate/dashboards/import` | converts an export with an importer. Without `save` it only reports; with `save` every datasource placeholder must be bound (`bindings`) and the dashboards are written to the caller's storage of `nebula.dashboards` (never overwriting: ids get a suffix) and open there |
+
+Job states: `draft`, `planned`, `running`, `pausing`, `paused`, `cancelling`, `cancelled`, `completed`, `failed`. A server restart turns running jobs into
+`paused` (their checkpoint is intact). Config keys: `migrate.enabled` (default true), `migrate.job_timeout` (default 24h).
+
+### 9.2 Who may name what (R21-01)
+A job has an `Origin`. The zero value is `OriginTenant`; only `ParseJob` and `LoadJob` (operator job files for the CLI) produce `OriginOperator`.
+`Job.CheckOrigin` (called by `Env.Open` and `Session.Run`) refuses a tenant job that has `secrets` (env or file references: an arbitrary read primitive that
+would send any environment variable or readable file to an address the job names) or `run.checkpoint` (an arbitrary write location). The API has no such fields (strict
+decoder and `additionalProperties: false`); the server picks checkpoint files itself (`<db dir>/migrate-checkpoints/<tenant hex>-<job id>.json`, mode 0600).
+An endpoint is either `datasourceId` (the server resolves config and vault credential; only none/basic auth of opensearch, prometheus and clickhouse data sources) or
+a new connection `type` + `config` + `credentials`: the credentials are written to the tenant vault as `migrate/<job id>/<side>`, the record keeps only the name,
+and the engine receives them as `Endpoint.Resolved` (not serialisable). A literal secret in `config` is refused. Deleting the job deletes the vault entry.
+Tests: `TestR2101TenantJobsRefuseEnvFileSecretsAndCheckpointPath` (`core/migrate`), `TestR2101TenantCannotUseEnvFileSecretsOrCheckpointPaths`
+(`core/server/migratesvc`), and the HTTP case in `tests/ui/migrate.spec.mjs`; they fail when `CheckOrigin` or the strict decoder is removed.
+
+Other guards: every outbound request uses the netguard client (operator policy, a job only narrows with `allowedAddressRanges`); job rows, runs, reports and
+artifacts are scoped by tenant (another tenant gets `not_found`); every step writes an audit row (`migrate.job.create|plan|run|pause|cancel|finish|verify|verify.finish|delete`,
+`migrate.query.translate`, `migrate.dashboard.import`) with type names and counts only; error text and verification diffs are scrubbed of every credential value of the job.
+
+### 9.3 The wizard (`/migrate`)
+List of migrations (empty state with a starter), then five steps: Source (type from the registry, connection by data source or new connection; credential fields are masked
+and cleared once the server holds them), What to move (data, queries, dashboards; time range, names, target), Plan (dry run table and warnings), Run (confirm dialog, progress bar,
+pause, resume, cancel), Verify and report (counts, samples, download). Queries and dashboards have their own tools (also reachable without a job). Commands
+`ext.nebula.migrate.*` (`get-state`, `define`, `create`, `open`, `plan`, `run`, `pause`, `cancel`, `verify`, `status`, `report`, `translate-query`) cover the same flow; none accepts a credential, `run`
+and `cancel` need a person. The page context `migrate` holds names, counts and states only. Budget: `extensions/migrate` 38 KB JS and 3 KB CSS gzip (`tests/ext/size.test.mjs`).
+
+### Dashboards import point (`dashboards.importer`)
+
+`nebula.dashboards` owns the point `dashboards.importer` (`{id,label,route}`); `nebula.migrate` contributes the Grafana, OpenSearch Dashboards and Splunk importers and has an optional dependency on it. The Dashboards list then shows an "Import from <label>" button per contribution that opens `/migrate?tool=dashboards&importer=<id>`. The server never names the dashboards extension: imported dashboards are saved into the user storage of whichever extension owns the point (`Options.DashboardsOwner`, resolved through the extension point registry). Relative time ranges (`-24h`, `now`) of a job are fixed to absolute times when the job is created, so a resume uses the same checkpoint fingerprint.

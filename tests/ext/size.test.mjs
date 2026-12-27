@@ -22,6 +22,8 @@ const BUDGET = {
   "extensions/datasources": { js: 10100, css: 2550 },
   "extensions/devtools": { js: 11300, css: 2500 },
   "extensions/sample-data": { js: 8700, css: 2600 },
+  // M9.6 Migration (nebula.migrate): list, five step wizard, query and dashboard tools, thirteen commands; kit shared via import map.
+  "extensions/migrate": { js: 13_000, css: 3_000 },
 };
 for (const [dir, b] of Object.entries(BUDGET)) {
   test(`${dir} stays within its bundle budget`, async () => {

@@ -21,6 +21,7 @@ tags:
   - { name: config }
   - { name: flags }
   - { name: sampledata }
+  - { name: migrate }
 paths:
   /healthz:
     get:
@@ -1093,6 +1094,160 @@ paths:
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object } } } }
         default: { $ref: "#/components/responses/Error" }
+  # >>> paths:M9.6 (migration extension, nebula.migrate)
+  /v1/migrate/types:
+    get:
+      operationId: migrateTypes
+      x-nebula-scope: read
+      tags: [migrate]
+      summary: The migration source and sink types, translators and dashboard importers that are installed, with the extension that contributed each
+      x-nebula-mcp: { readOnly: true }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/migrate/jobs:
+    get:
+      operationId: migrateJobList
+      x-nebula-scope: admin
+      tags: [migrate]
+      summary: Migrations of this tenant, newest first (admin)
+      x-nebula-mcp: { readOnly: true }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/MigrationJob" } } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: migrateJobCreate
+      x-nebula-scope: admin
+      tags: [migrate]
+      summary: Define a migration (admin). A source or target is an existing data source or a new connection whose credentials go to the vault; env and file secret references and checkpoint paths do not exist in this API. Nothing is contacted until plan.
+      x-nebula-mcp: { readOnly: false, requiresApproval: true }
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/MigrationJobRequest" } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/MigrationJob" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/migrate/jobs/{id}:
+    parameters: [ { $ref: "#/components/parameters/MigrationId" } ]
+    get:
+      operationId: migrateJobGet
+      x-nebula-scope: admin
+      tags: [migrate]
+      summary: One migration with its plan, progress, result, verification and conversions (admin)
+      x-nebula-mcp: { readOnly: true }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MigrationJob" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: migrateJobDelete
+      x-nebula-scope: admin
+      tags: [migrate]
+      summary: Delete a migration record, its stored credentials and checkpoint (admin, not while running). Data already moved stays.
+      x-nebula-mcp: { readOnly: false, requiresApproval: true }
+      responses:
+        "204": { description: Deleted }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/migrate/jobs/{id}/plan:
+    parameters: [ { $ref: "#/components/parameters/MigrationId" } ]
+    post:
+      operationId: migrateJobPlan
+      x-nebula-scope: admin
+      tags: [migrate]
+      summary: Dry run. Connects, discovers streams, volumes and windows and checks the connections. Writes nothing and creates nothing in the target (admin).
+      x-nebula-mcp: { readOnly: true }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MigrationJob" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/migrate/jobs/{id}/run:
+    parameters: [ { $ref: "#/components/parameters/MigrationId" } ]
+    post:
+      operationId: migrateJobRun
+      x-nebula-scope: admin
+      tags: [migrate]
+      summary: Run the migration in the background, or resume a paused or failed one from its checkpoint (admin, needs confirm true and a plan). With dryRun it only plans.
+      x-nebula-mcp: { readOnly: false, requiresApproval: true }
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/MigrationRunRequest" } } }
+      responses:
+        "202": { description: Accepted, the job runs in the background; poll the job, content: { application/json: { schema: { $ref: "#/components/schemas/MigrationJob" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/migrate/jobs/{id}/pause:
+    parameters: [ { $ref: "#/components/parameters/MigrationId" } ]
+    post:
+      operationId: migrateJobPause
+      x-nebula-scope: admin
+      tags: [migrate]
+      summary: Stop a running migration after saving its checkpoint; run resumes it (admin)
+      x-nebula-mcp: { readOnly: false, requiresApproval: true }
+      responses:
+        "202": { description: Accepted, content: { application/json: { schema: { $ref: "#/components/schemas/MigrationJob" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/migrate/jobs/{id}/cancel:
+    parameters: [ { $ref: "#/components/parameters/MigrationId" } ]
+    post:
+      operationId: migrateJobCancel
+      x-nebula-scope: admin
+      tags: [migrate]
+      summary: End a migration for good and remove its checkpoint. Data already written stays (admin, destructive).
+      x-nebula-mcp: { readOnly: false, requiresApproval: true }
+      responses:
+        "202": { description: Accepted, content: { application/json: { schema: { $ref: "#/components/schemas/MigrationJob" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/migrate/jobs/{id}/verify:
+    parameters: [ { $ref: "#/components/parameters/MigrationId" } ]
+    post:
+      operationId: migrateJobVerify
+      x-nebula-scope: admin
+      tags: [migrate]
+      summary: Compare record counts and a sample of records between source and target, in the background; the result is on the job (admin, read only on both sides)
+      x-nebula-mcp: { readOnly: false, requiresApproval: true }
+      requestBody:
+        required: false
+        content: { application/json: { schema: { $ref: "#/components/schemas/MigrationVerifyRequest" } } }
+      responses:
+        "202": { description: Accepted, poll the job, content: { application/json: { schema: { $ref: "#/components/schemas/MigrationJob" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/migrate/jobs/{id}/report:
+    parameters: [ { $ref: "#/components/parameters/MigrationId" } ]
+    get:
+      operationId: migrateJobReport
+      x-nebula-scope: admin
+      tags: [migrate]
+      summary: The downloadable JSON report of a migration, with no credentials (admin)
+      x-nebula-mcp: { readOnly: true }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/migrate/queries/translate:
+    post:
+      operationId: migrateQueriesTranslate
+      x-nebula-scope: admin
+      tags: [migrate]
+      summary: Convert one query between languages (SPL, Lucene, DSL, KQL, PromQL, ClickHouse SQL to PPL, SQL or PromQL) with a fidelity report; optionally attach it to a migration (admin)
+      x-nebula-mcp: { readOnly: true }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/MigrationTranslateRequest" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/migrate/dashboards/import:
+    post:
+      operationId: migrateDashboardsImport
+      x-nebula-scope: admin
+      tags: [migrate]
+      summary: Convert a Grafana, OpenSearch Dashboards or Splunk export to Nebula dashboards. Without save it only reports; with save every data source placeholder must be bound and the dashboards open in the Dashboards extension (admin).
+      x-nebula-mcp: { readOnly: false, requiresApproval: true }
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/MigrationDashboardImport" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object } } } }
+        default: { $ref: "#/components/responses/Error" }
   /mcp:
     post:
       operationId: mcp
@@ -1119,6 +1274,7 @@ components:
     Limit: { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
     DryRun: { name: dryRun, in: query, schema: { type: boolean, default: false }, description: Validate and return the would-be result without changing anything }
     IdempotencyKey: { name: Idempotency-Key, in: header, schema: { type: string, maxLength: 128 } }
+    MigrationId: { name: id, in: path, required: true, schema: { type: string, pattern: "^mj_[0-9a-z]{6,40}$" } }
     ExtensionId: { name: id, in: path, required: true, schema: { type: string, pattern: "^[a-z0-9]+(\\.[a-z0-9-]+)+$" } }
   responses:
     Error: { description: Error, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
@@ -1949,3 +2105,102 @@ components:
         installedBy: { type: string }
         createdAt: { type: string }
         updatedAt: { type: string }
+    # >>> schemas:M9.6
+    MigrationEndpoint:
+      type: object
+      additionalProperties: false
+      description: "Exactly one of datasourceId (an existing data source) or type (a new connection). There is no field for env or file secret references."
+      properties:
+        datasourceId: { type: string, maxLength: 128 }
+        type: { type: string, pattern: "^[a-z][a-z0-9-]{0,62}$", description: A migration source or sink type id, see migrateTypes. }
+        config: { type: object, description: "Non secret configuration of the type (validated against its schema)." }
+        credentials: { type: object, maxProperties: 8, additionalProperties: { type: string, maxLength: 8192 }, description: "Credential values by the names of the type's credential schema. Stored in the vault, never returned." }
+        mapping: { type: object }
+    MigrationJobRequest:
+      type: object
+      required: [name, scope]
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+        scope:
+          type: object
+          additionalProperties: false
+          properties: { data: { type: boolean }, queries: { type: boolean }, dashboards: { type: boolean } }
+        source: { $ref: "#/components/schemas/MigrationEndpoint" }
+        sink: { $ref: "#/components/schemas/MigrationEndpoint" }
+        selection:
+          type: object
+          additionalProperties: false
+          properties:
+            names: { type: array, maxItems: 200, items: { type: string, maxLength: 256 } }
+            exclude: { type: array, maxItems: 200, items: { type: string, maxLength: 256 } }
+            from: { type: string, maxLength: 64 }
+            to: { type: string, maxLength: 64 }
+            filter: { type: string, maxLength: 8192 }
+            filterLanguage: { type: string, maxLength: 32 }
+            options: { type: object }
+        mapping:
+          type: object
+          additionalProperties: false
+          properties:
+            resource: { type: object, additionalProperties: { type: string } }
+            attributeRename: { type: object, additionalProperties: { type: string } }
+            dropAttributes: { type: array, items: { type: string } }
+        run:
+          type: object
+          additionalProperties: false
+          properties:
+            window: { type: string, maxLength: 16 }
+            concurrency: { type: integer, minimum: 0, maximum: 8 }
+            batchSize: { type: integer, minimum: 0, maximum: 10000 }
+            recordsPerSecond: { type: integer, minimum: 0 }
+            retries: { type: integer, minimum: 0, maximum: 10 }
+            step: { type: string, maxLength: 16 }
+    MigrationJob:
+      type: object
+      required: [id, name, state, spec, artifacts]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        state: { enum: [draft, planned, running, pausing, paused, cancelling, cancelled, completed, failed] }
+        spec: { type: object }
+        plan: { type: object }
+        progress: { type: object }
+        result: { type: object }
+        verify: { type: object }
+        artifacts: { type: object }
+        error: { type: string }
+        createdBy: { type: string }
+        createdAt: { type: string }
+        updatedAt: { type: string }
+    MigrationRunRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        confirm: { type: boolean, description: Must be true to run. }
+        restart: { type: boolean, description: Discard the checkpoint and start over. }
+    MigrationVerifyRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        sample: { type: integer, minimum: 1, maximum: 200, default: 20 }
+    MigrationTranslateRequest:
+      type: object
+      required: [from, to, text]
+      additionalProperties: false
+      properties:
+        from: { type: string, maxLength: 32 }
+        to: { type: string, maxLength: 32 }
+        text: { type: string, minLength: 1, maxLength: 65536 }
+        hints: { type: object, additionalProperties: { type: string, maxLength: 256 } }
+        jobId: { type: string, pattern: "^mj_[0-9a-z]{6,40}$" }
+    MigrationDashboardImport:
+      type: object
+      required: [importer, content]
+      additionalProperties: false
+      properties:
+        importer: { type: string, maxLength: 64 }
+        content: { type: string, minLength: 1, maxLength: 8388608 }
+        bindings: { type: object, additionalProperties: { type: string, maxLength: 128 } }
+        save: { type: boolean }
+        jobId: { type: string, pattern: "^mj_[0-9a-z]{6,40}$" }

@@ -50,6 +50,8 @@ export const ICONS = {
   database: "M12 10c4.4 0 8-1.3 8-3s-3.6-3-8-3-8 1.3-8 3 3.6 3 8 3z|M4 7v10c0 1.7 3.6 3 8 3s8-1.3 8-3V7|M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3",
   "chart-line": "M4 4v16h16|m7 15 4-5 3 3 5-7",
   "layout-grid": "M4 4h7v9H4z|M13 4h7v5h-7z|M13 11h7v9h-7z|M4 15h7v5H4z",
+  "arrow-right-left": "M16 3l4 4-4 4|M20 7H9|M8 21l-4-4 4-4|M4 17h11",
+  download: "M12 3v12|m7 11 5 5 5-5|M5 21h14",
   flask: "M9 3h6|M10 3v6.5L4.6 18.2A1.5 1.5 0 0 0 5.9 20.5h12.2a1.5 1.5 0 0 0 1.3-2.3L14 9.5V3|M7.5 14.5h9",
 } as const;
 Object.freeze(ICONS); // shared by every extension (X23): not writable

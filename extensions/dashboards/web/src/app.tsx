@@ -42,6 +42,18 @@ function DashboardList({ ctx }: { ctx: ExtensionContext }) {
   const [del, setDel] = useState<Dashboard | null>(null);
   const [busy, setBusy] = useState(false);
   const ds = useDatasources(ctx);
+  // Importers other extensions contribute to dashboards.importer (nebula.migrate: Grafana, OpenSearch Dashboards, Splunk): one button each.
+  const [importers, setImporters] = useState<{ id: string; label: string; route: string }[]>([]);
+  useEffect(() => {
+    const seen = new Map<string, { id: string; label: string; route: string }>();
+    let d: { dispose(): void } | undefined;
+    try {
+      d = ctx.points.provide<{ id: string; label: string; route: string }>("dashboards.importer", {
+        onContribution(c) { seen.set(c.extension + "#" + c.key, c.data); setImporters([...seen.values()]); return { dispose: () => { seen.delete(c.extension + "#" + c.key); setImporters([...seen.values()]); } }; },
+      });
+    } catch { /* a host without extension points: only the JSON import is offered */ }
+    return () => d?.dispose();
+  }, [ctx]);
   const load = useCallback(() => {
     setLoadErr("");
     return ctx.storage.list<Dashboard>("user", DASH_PREFIX).then((l) => setItems(l.map((e) => e.value).sort((a, b) => a.name.localeCompare(b.name))), (e) => { setLoadErr(errText(e)); setItems([]); });
@@ -78,7 +90,10 @@ function DashboardList({ ctx }: { ctx: ExtensionContext }) {
   const shown = useMemo(() => (items ?? []).filter((d) => !filter.trim() || d.name.toLowerCase().includes(filter.trim().toLowerCase())), [items, filter]);
   const exportOne = (d: Dashboard) => download(d);
   const newBtn = <Button data-testid="db-new" onClick={() => { setName(""); setCreating(true); }}><Icon name="plus" size={14} />New dashboard</Button>;
-  const importBtn = <Button variant="outline" onClick={() => { setImp(true); setImpErrs([]); setText(""); }}>Import JSON</Button>;
+  const importBtn = <>
+    <Button variant="outline" onClick={() => { setImp(true); setImpErrs([]); setText(""); }}>Import JSON</Button>
+    {importers.map((i) => <Button key={i.id} variant="outline" data-testid={`db-import-${i.id}`} onClick={() => ctx.ui.navigate(i.route)}>Import from {i.label}</Button>)}
+  </>;
   return (
     <div class="db" data-testid="dashboards">
       <PageHeader title="Dashboards" description="Grids of query panels that share one time range. Build one from any data source." actions={items?.length ? <>{importBtn}{newBtn}</> : undefined} />
