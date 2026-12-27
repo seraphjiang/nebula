@@ -60,6 +60,8 @@ func main() {
 			fmt.Fprintln(os.Stderr, "nebula ext:", err)
 			os.Exit(1)
 		}
+	case "scan":
+		os.Exit(runScan(os.Args[2:], os.Stdout, os.Stderr))
 	case "provision":
 		os.Exit(runProvision(os.Args[2:], os.Stdout, os.Stderr))
 	case "config":
@@ -77,7 +79,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: nebula serve [flags] | nebula dev [flags] | nebula config show|validate|keys|docs|init | nebula keys init|status|rotate | nebula provision | nebula migrate plan|run|resume|verify|types | nebula ext pack|verify|keygen|sign | nebula healthcheck | nebula version")
+	fmt.Fprintln(os.Stderr, "usage: nebula serve [flags] | nebula dev [flags] | nebula config show|validate|keys|docs|init | nebula keys init|status|rotate | nebula provision | nebula migrate plan|run|resume|verify|types | nebula ext pack|verify|keygen|scan|sign | nebula scan repo|rules | nebula healthcheck | nebula version")
 }
 
 func readSecretFile(path string) (string, error) {

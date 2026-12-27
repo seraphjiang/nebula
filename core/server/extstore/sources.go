@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"nebula.dev/nebula/core/server/extscan"
 	"net/http"
 	"sort"
 	"strings"
@@ -317,7 +318,9 @@ type UploadReview struct {
 	InstalledVersion string       `json:"installedVersion,omitempty"`
 	Downgrade        bool         `json:"downgrade"`
 	Warnings         []string     `json:"warnings"`
-	Stored           bool         `json:"stored"`
+	// Security is the static scan result (X29.3); a package with a high finding is refused before this review exists.
+	Security *extscan.Summary `json:"security,omitempty"`
+	Stored   bool             `json:"stored"`
 }
 
 func (s *Service) uploadLimits() pkg.Limits {
@@ -454,6 +457,16 @@ func (s *Service) Upload(ctx context.Context, archive []byte, signature string, 
 		}
 		if len(rev.Dependencies) > 0 {
 			rev.Warnings = append(rev.Warnings, fmt.Sprintf("depends on %d other extension(s): install them first", len(rev.Dependencies)))
+		}
+		if s.cfg.Scanner != nil && s.cfg.Scanner.Mode() != extscan.ModeOff {
+			sum, err := s.cfg.Scanner.Admit(ctx, extscan.Input{ID: m.ID, Version: m.Version, Digest: pk.Digest, Files: pk.Files})
+			if err != nil {
+				return err // refused at upload: nothing is stored
+			}
+			rev.Security = &sum
+			if sum.Status != "pass" {
+				rev.Warnings = append(rev.Warnings, fmt.Sprintf("security scan: %s (%d high or critical, %d medium); read the findings before installing", sum.Status, sum.Counts["high"]+sum.Counts["critical"], sum.Counts["medium"]))
+			}
 		}
 		if dry {
 			return nil

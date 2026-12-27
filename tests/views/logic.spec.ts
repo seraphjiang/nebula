@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { canToggle, describePermission, isAdmin, myExtensions, needsAction, permDiff, signedBadge, stateBadge, storeCategories } from "../../shell/views/logic";
+import { canToggle, describePermission, isAdmin, myExtensions, needsAction, permDiff, scanLine, signedBadge, stateBadge, storeCategories } from "../../shell/views/logic";
 import type { Ext } from "../../shell/views/types";
 
 const ext = (o: Partial<Ext>): Ext => ({ id: "a.b", version: "1.0.0", state: "approved", policy: "opt-in", ...o });
@@ -63,4 +63,17 @@ test("X25.23: bundleGroups folds four or more extensions of one publisher or id 
   assert.equal(r.loose.length, 4, "a group of two stays loose");
   assert.equal(groupKey(mk("a.b", "Vendor")), "Vendor");
   assert.equal(groupKey(mk("nodot")), "");
+});
+
+test("scanLine turns the stored security scan into one plain sentence, and says nothing without a result", () => {
+  assert.equal(scanLine(undefined), null);
+  assert.equal(scanLine({ status: "skipped" }), null);
+  assert.deepEqual(scanLine({ status: "pass", counts: {} }), { text: "Security scan: nothing found.", tone: "success" });
+  const warn = scanLine({ status: "warn", counts: { medium: 2 }, findings: [{ rule: "JS-STORAGE", severity: "medium", file: "web/index.js", message: "uses shared browser storage" }] })!;
+  assert.equal(warn.tone, "warning");
+  assert.match(warn.text, /2 points to review/);
+  assert.doesNotMatch(warn.text, /JS-STORAGE|web\/index\.js/, "no rule ids or paths in user-facing text");
+  const fail = scanLine({ status: "fail", counts: { high: 1, critical: 1 } })!;
+  assert.equal(fail.tone, "danger");
+  assert.match(fail.text, /2 serious issues/);
 });

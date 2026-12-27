@@ -1,5 +1,5 @@
 // Pure view logic: no DOM, no network. Unit tested in tests/views.
-import type { Ext, ExtVersions, Me, StoreEntry } from "./types";
+import type { Ext, ExtVersions, Me, SecurityScan, StoreEntry } from "./types";
 
 /** Role-aware gating. The server enforces; this only decides what to show. */
 export const isAdmin = (me: Pick<Me, "roles" | "scopes"> | null | undefined): boolean =>
@@ -39,6 +39,16 @@ export function stateBadge(e: Pick<Ext, "state" | "policy" | "pendingPermissions
 }
 export const signedBadge = (verified: boolean | undefined): { text: string; tone: Tone } =>
   verified ? { text: "Signed", tone: "success" } : { text: "Unsigned", tone: "warning" };
+
+/** One plain sentence for the approval dialogs (X29.3). Null when there is no scan result (scanning off, or an older install). */
+export function scanLine(sec: SecurityScan | undefined): { text: string; tone: Tone } | null {
+  if (!sec || sec.status === "skipped") return null;
+  const n = (k: string) => sec.counts?.[k] ?? 0;
+  const high = n("high") + n("critical"), med = n("medium");
+  if (sec.status === "fail") return { text: `Security scan found ${high} serious ${high === 1 ? "issue" : "issues"}. Do not approve unless you reviewed them.`, tone: "danger" };
+  if (sec.status === "warn") return { text: `Security scan: ${med} ${med === 1 ? "point" : "points"} to review (for example ${sec.findings?.[0]?.message ?? "see the details"}).`, tone: "warning" };
+  return { text: "Security scan: nothing found.", tone: "success" };
+}
 
 /** What the admin still has to do for this extension. */
 export function needsAction(e: Ext, v?: ExtVersions | null): "update" | "approve" | "revoked" | null {

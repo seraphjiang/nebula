@@ -33,6 +33,7 @@ A lightweight, extension-first rebuild of OpenSearch Dashboards for agentic syst
 | `core/provision` | Client side of `nebula provision` (declarative extensions and data sources over the public API, `docs/PROVISIONING.md`) |
 | `cmd/nebula-bench`, `cmd/nebula-devdata` | Load driver; dev data seeder (uses `core/sampledata`) |
 | `core/server/<pkg>` | Backend packages (httpapi, auth, tenant, vault, datasource, connector, query, agent, extensions, extstore, config, flags, wasmhost, hygiene, testmode, ...) |
+| `core/secscan`, `core/server/extscan` | Static security scanner (rules for manifests, JS and CSS bundles, Go, dependencies, secrets; text, JSON and SARIF output; allowlist with required justification) and the admission gate that scans every extension at install, update, upload and store admission, stores the result with the version and rescans when the rules change (X29.2, X29.3; `docs/SECURITY-SCANNING.md`, baseline `docs/SECURITY-SCAN-BASELINE.md`, repo allowlist `security/scan-allowlist.json`) |
 | `core/migrate` | Migration engine and extension points (`docs/MIGRATION.md`): record model, `Source`/`Sink`/`Translator`/`DashboardImporter`, registry, engine, checkpoints, verify; `sources/<name>`, `sinks/<name>` (one package each, import only `core/migrate`), `builtin` registers them; `translate` (query translators: spl, dsl, promql, clickhouse; `all` registers them) and `dashboards` (Grafana, OpenSearch Dashboards, Splunk importers) are M9.3/M9.4, see `docs/MIGRATION-QUERIES.md` |
 | `core/server/viz` | Visualization types (X28.2a, ADR 0002): per tenant list, enable/disable of a pack or a type (config keys `viz.disabled`, `viz.disabled_packs`), id clash check at install, audit; SDK side `packages/sdk/src/viz*.ts`; `wire_xviz.go`. `docs/INTERFACES.md` 2e |
 | `core/server/migratesvc` | Server side of the `nebula.migrate` extension (M9.6, `docs/MIGRATION.md` section 9): per tenant job records, plan, run, pause, cancel, verify, report, query and dashboard import; credentials only from datasources or the vault (R21-01), netguard, audit, redaction; `wire_xmigrate.go` |
@@ -90,6 +91,8 @@ Setup: `npm install` (Go 1.27 and Node needed). In a fresh worktree you may syml
 | Translate queries or import dashboards (Splunk, Grafana, OpenSearch Dashboards) | `nebula migrate queries translate --from spl --to ppl --file q`, `nebula migrate dashboards import --from grafana --file d.json --out out.json`; live tests `NEBULA_DEVDATA=1 go test ./core/migrate/translate/all ./core/migrate/dashboards/all -run Live` (`docs/MIGRATION-QUERIES.md`) |
 | Size report (homepage critical path, bundles, binary) | `npm run size`; record to history `npm run size:record` (`docs/PERF.md`) |
 | Perf and load smoke | `npm run perf:smoke`; Go benchmarks `npm run bench` |
+| Static security scan (repo plus every extension; gate in `npm test`) | `npm run test:security`; `node scripts/security-scan.mjs [--only repo\|ext] [--format sarif --out-dir d]`; `nebula scan repo`, `nebula ext scan <dir\|file.nebulaext>`, `nebula scan rules` (`docs/SECURITY-SCANNING.md`) |
+| AI security scan (local, opt-in, never in CI; model command in `NEBULA_AI_SCAN_CMD`) | `node scripts/security-ai-scan.mjs --area extension\|shell\|go` or `--diff <base>`, `--dry-run` shows what would be sent; prompts in `docs/security/ai-scan/` |
 | Status overview | `npm run status` |
 
 Playwright UI tests start their own `nebula` on an ephemeral loopback port with `NEBULA_TEST_MODE=1`. See `docs/TESTING.md` (roles, `asRole`, `a11y`, error gate, remote targets via `BASE_URL`).
@@ -161,6 +164,7 @@ Playwright UI tests start their own `nebula` on an ephemeral loopback port with 
 7. Do extension permissions stay minimal and enforced in the WASM host or API?
 8. Is destructive behaviour behind confirmation and audited?
 9. Run the hygiene scan (`go test ./core/server/hygiene`).
+10. Run the static scan (`npm run test:security`, `node scripts/security-scan.mjs`): no new finding at high or above; a new allowlist entry in `security/scan-allowlist.json` needs a justification a reviewer would accept. New code that talks to the network goes through `netguard` (the scan flags `GO-SSRF-UNGUARDED`), new extension code uses `ctx.*` and no origin storage, `eval`, `innerHTML` with data or absolute URLs. A hole you find is reported ranked with its fix and what extensions must redo (`docs/SECURITY-SCANNING.md`, section 5).
 
 ## 10. Where to look and where to record
 
@@ -172,7 +176,7 @@ Playwright UI tests start their own `nebula` on an ephemeral loopback port with 
 | Config and flags | `docs/CONFIG.md` (generated), `docs/FLAGS.md` |
 | Tests, CI, perf | `docs/TESTING.md`, `docs/DEV-AND-TEST.md`, `docs/CI.md`, `docs/PERF.md` |
 | UI and automation | `docs/DESIGN.md`, `docs/THEMING.md`, `docs/CHARTS.md`, `docs/AUTOMATION.md`, `docs/AGENT-EXPERIENCE.md`, `docs/EXPLORER.md`, `docs/TRACE.md` |
-| Security | `docs/ISOLATION.md`, `docs/CREDENTIALS.md` |
+| Security | `docs/ISOLATION.md`, `docs/CREDENTIALS.md`, `docs/SECURITY-SCANNING.md` (static scan, admission gate, AI scan, open architecture holes), `docs/SECURITY-SCAN-BASELINE.md` |
 | Migration to OpenTelemetry | `docs/MIGRATION.md` |
 | Query translation and dashboard import | `docs/MIGRATION-QUERIES.md` |
 | Provisioning after deploy | `docs/PROVISIONING.md`, `deploy/provision.example.yaml` |

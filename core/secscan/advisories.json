@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "updated": "2026-12-27",
+  "source": "none shipped: this seed is empty on purpose. Nebula does not invent advisories. Supply an OSV/GHSA export converted with `nebula scan advisories import` or a hand maintained file through --advisories or NEBULA_SECSCAN_ADVISORIES.",
+  "advisories": []
+}
