@@ -18,7 +18,9 @@ import { fileURLToPath } from "node:url";
 // Merge of the X21.7 lanes: Checkbox/Radio/RowMenu/StatusDot and the shell kit link classes. Measured ui.css 10.05 KB, data.js 10.16 KB gzip.
 // M9.6 merge (two icons for migration, arrow-right-left and download): data.js 11060 B gzip measured, budget 11.2 KB.
 // X25.5/X25.6: dialog sticky footer and viewport sizing, toast placement: ui.css 10.26 KB gzip measured, budget 10.4 KB.
-const BUDGET = { "dist/index.js": 21.5 * 1024, "dist/ui.css": 10.4 * 1024, "dist/charts.js": 12 * 1024, "dist/palette.js": 6 * 1024, "dist/data.js": 11.2 * 1024 };
+// X25.22 to X25.24 (lane F, merged with main): index.js 22175 B gzip measured (main's changes; lane F does not touch it), budget 21.8 KB; ui.css 10781 B gzip measured
+// (the rail tooltip and the tab bar scroll cue are about 0.25 KB of it), budget 10.7 KB.
+const BUDGET = { "dist/index.js": 21.8 * 1024, "dist/ui.css": 10.7 * 1024, "dist/charts.js": 12 * 1024, "dist/palette.js": 6 * 1024, "dist/data.js": 11.2 * 1024 };
 
 for (const [file, max] of Object.entries(BUDGET)) {
   test(`size budget: ${file} <= ${max} B gzip`, () => {
