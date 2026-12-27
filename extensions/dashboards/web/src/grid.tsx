@@ -7,6 +7,12 @@ import { COLS, layoutHeight, movePanel, resizePanel, type Panel } from "../../..
 
 export const ROW_H = 64, GAP = 10;
 
+/** One column: every panel full width, in reading order (top to bottom, then left to right), keeping its own height. */
+export function stack(panels: readonly Panel[]): Panel[] {
+  let y = 0;
+  return [...panels].sort((a, b) => a.y - b.y || a.x - b.x).map((q) => { const h = Math.max(q.h, 3), r = { ...q, x: 0, y, w: COLS, h }; y += h; return r; });
+}
+
 export function Grid(p: { panels: Panel[]; editing: boolean; onChange: (next: Panel[]) => void; render: (panel: Panel, bodyHeight: number) => ComponentChildren; actions: (panel: Panel) => ComponentChildren }) {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(900);
@@ -25,7 +31,9 @@ export function Grid(p: { panels: Panel[]; editing: boolean; onChange: (next: Pa
   }, []);
   const colW = (width - GAP * (COLS - 1)) / COLS;
   const cellX = colW + GAP, cellY = ROW_H + GAP;
-  const panels = preview ?? p.panels;
+  // Under 560 px twelve columns are unreadable: reading mode stacks the panels full width in their order (editing keeps the grid, the keyboard maths needs it).
+  const stacked = width < 560 && !p.editing;
+  const panels = preview ?? (stacked ? stack(p.panels) : p.panels);
   const rect = (q: Panel) => ({ left: q.x * cellX, top: q.y * cellY, width: q.w * colW + (q.w - 1) * GAP, height: q.h * ROW_H + (q.h - 1) * GAP });
 
   const say = (next: Panel[], id: string) => {
