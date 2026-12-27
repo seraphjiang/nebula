@@ -378,9 +378,9 @@ Pass 2 headline: step bars all met (add data source 4, install 5, correlate 4, f
 - [x] R39-02 (nit) `shell/capture.ts` font inlining: fetch only URLs under `/_shell/` or `/ext/`, XML-escape the font-family values pasted into the SVG style.
 
 ### X25 pass 3 (UX-REVIEW-3.md section 12; evidence in docs/ux/review3/shots/P3-* and video-p3/)
-- [ ] X25.27 (major) phone touch targets 40 px in the correlation path: Explorer row Trace/Metrics links, Related chips, Run, top-bar buttons, data source select not cut (P3-01)
-- [ ] X25.28 (major) Traces at 390: no stray row menu at the left edge, compact trace rows instead of 190 px cards (P3-02)
-- [ ] X25.29 (major) Trace detail waterfall at 390: fit the panel, scroll cue, readable span names, "1 error" plural (P3-03)
+- [x] X25.27 (major) phone touch targets 40 px in the correlation path: Explorer row Trace/Metrics links, Related chips, Run, top-bar buttons, data source select not cut (P3-01)
+- [x] X25.28 (major) Traces at 390: no stray row menu at the left edge, compact trace rows instead of 190 px cards (P3-02)
+- [x] X25.29 (major) Trace detail waterfall at 390: fit the panel, scroll cue, readable span names, "1 error" plural (P3-03)
 - [x] X25.30 (minor) runner diagnostics for the intermittent correlate:metrics-to-traces timeout (P3-04, R5)
 - [x] X25.31 (minor) content share on Data sources, Extensions admin, Migration wizard step 1, Feedback inbox (all under 18% at 1440)
 - [ ] X25.32 (minor) step budgets: add data source, install and enable, send feedback via nav, extension policy at 390
@@ -388,5 +388,5 @@ Pass 2 headline: step bars all met (add data source 4, install 5, correlate 4, f
 
 ### X27 Release versions x.y.z
 - [x] X27.1 VERSION file, `scripts/version.mjs` (show, check, bump, --tag), CHANGELOG.md, Makefile stamps VERSION, unit test that VERSION, package.json and OpenAPI agree
-- [ ] X27.2 expose the version in the admin settings page and `GET /v1/version`; extension manifests keep their own versions (compat via engines)
+- [x] X27.2 expose the version in the admin settings page and `GET /v1/version`; extension manifests keep their own versions (compat via engines)
 - [ ] X27.3 CI: on tag vX.Y.Z build the release and attach checksums; fail if the tag differs from VERSION
