@@ -42,3 +42,7 @@ Read-only commands for scripts and the agent (all `ext.nebula.devtools.*`): `ope
 - `tests/ui/devtools.spec.mjs` (Playwright, real binary): every panel, a scripted model that sees only `describe()` and uses only commands, axe in light and dark for every panel, keyboard tabs, viewer sees nothing and gets 403 from the server, switched off by config, secret config value never in the page.
 - `cmd/nebula/wire_ui_test.go`: `ui.devtools.enabled` table (platform, dev, test mode, tenant).
 - Size: `tests/ext/size.test.mjs` budget 26.5 KB JS / 2.5 KB CSS gzip (measured 25.4 / 2.0); the shell's recorder added about 0.7 KB to the initial app chunk (budget in `tests/views/size.test.mjs`).
+
+## Journeys (X33.2)
+
+With `telemetry.journey.mode` `local` (the default in `--dev` and test mode) the shell keeps the last 20 journeys of this tab in memory (never sent, never stored) and `window.nebula.diagnostics.journeys()` returns them, for administrators with devtools enabled, like `requests()`. Each journey has a header and steps with route template, action, expected and observed result and outcome (convention in docs/REPLAY.md, worked example in docs/TRACE.md). In `server` mode the same API is empty: the data lives on the server (`GET /v1/journeys`). A "Journeys" panel in the developer tools extension is a follow-up. In `server` mode the shell's `traceparent` for API calls uses the journey's trace id and the open step's span id, so server request spans hang off the step; in `local` and `off` mode it stays random (nothing correlates).

@@ -168,3 +168,7 @@ Browser, headless Chromium, cold cache, loopback, median of 5: ready 131 ms, fir
 **Finding:** the server sends the shell assets uncompressed (no `Content-Encoding`), so the wire size is the raw size
 (about 226 KB, not 71 KB gzip or 62 KB brotli). Serving the pre-compressed assets (or gzip middleware for `/_shell/`) would cut the
 first load by about 70%; this is not done here.
+
+## Journey telemetry (X33.2)
+
+Off is free: the shell carries only the hooks (route step, command and dialog hooks, error hook, traceparent parent, indicator badge), which do nothing while `boot.ui.journey.mode` is `off`, and the recorder (`packages/sdk/src/journey.ts` with `shell/journey/`) is a lazy chunk fetched only for `local` and `server`. Measured gzip: app (initial) 30494 -> 31343 B, sign-in 38086 -> 38174 B (a shared chunk), lazy screens 80569 -> 84493 B, whole shell 161145 -> 165905 B. The budgets in `tests/views/size.test.mjs` were raised to 31, 37.4, 84 and 163 KB with a comment; the homepage critical path stays inside its 10% gate (51500 -> 54205 B). Runtime budgets of the recorder: at most 20 steps queued before a flush, a batch of at most 50 steps (server caps: 64 KB, 200 steps, 60 batches a minute per person), 20 journeys and 2000 steps in the local list, and no work at all in `off`. The first-party wrappers add one mode check per wrapped call in `off`.

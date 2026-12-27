@@ -8,6 +8,15 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ## Unreleased
 
+### Added
+
+- X33.2 (journey telemetry, phase P1; no replay, no AI): `telemetry.journey.mode` (`off` in production, `local` in dev and test mode, `server` only by operator choice, tenants may only lower it), `telemetry.journey.retention` (7 days, at most 30) and `telemetry.journey.sample`; `/v1/boot` reports `ui.journey.mode`.
+- X33.2b: `core/server/journey` and the operations `POST/GET/DELETE /v1/journeys`, `GET /v1/journeys/{id}`, `GET/PUT /v1/journeys/pause`: strict schema (no field for source, tenant or person), server side redaction against a per route field registry (deny by default, keyed hash for ids, banned names and secret shapes), tenant and person stamping from the credential, size and rate caps, retention janitor, per person pause, own journeys visible to the person, tenant admins see all and every such read is audited (S-022, S-029, S-030).
+- X33.2c: SDK `ctx.journey` (`step`, `fields`, `trackCommand`, `mode`) and the manifest permission `journey:emit`.
+- X33.2d: shell instrumentation as a lazy chunk (route, commands, shell dialogs, errors, sign out), the traceparent of API calls hangs off the open step in server mode, the "Activity recording on" indicator with a pause control, `window.nebula.diagnostics.journeys()` in local mode.
+- X33.2e: Traces, Explorer, Metrics, Dashboards and the Extensions admin screens (through the shell commands) emit journeys. Shell size budgets raised (comment in `tests/views/size.test.mjs`).
+- X33.2f: docs `docs/TRACE.md` (worked example), `docs/REPLAY.md` section 12 (as built), `docs/DEVTOOLS.md`, `docs/PERF.md`.
+
 ### Security
 
 - NEBULA-SA-2026-0003 (S-025, major, interim X32.19): every model call now passes one redaction pass for credentials (private keys, bearer and basic tokens, JWTs, vendor API keys, cloud and VCS tokens, `password=` pairs, passwords in URLs) over the system prompt, history, tool results and tool call arguments; a `model_egress` audit row (provider, host, payload SHA-256, size, redaction count, tenant, principal, never text) is written before each call, including failed ones; the view context from the page is no longer sent unless the operator sets `agent.send_page_context` (default false). The full AI gateway (X33.3b) is still to come.
