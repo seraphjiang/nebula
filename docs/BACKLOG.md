@@ -424,3 +424,11 @@ Pass 2 headline: step bars all met (add data source 4, install 5, correlate 4, f
 - [ ] R41-05 (minor) optionsSchema compile must deny all loaders except nebula:// (no file: $ref), also for point schemas
 - [ ] R41-06 (nit) validateVisualizations: id format, title length, alias count, bundle and preview paths; surface audit errors; cross-process lock
 - [ ] X28.10 sandboxed iframe host for third-party visualization packs (pairs with R41-02)
+
+### X29 Security first (user request 2026-12-27)
+- [ ] X29.1 Design security review: threat model template and checklist (docs/SECURITY-DESIGN-REVIEW.md); every ADR gets a threat model section; review ADR 0002 and the extension architecture now, hole list ranked, architecture changes proposed
+- [ ] X29.2 Static scanner (`core/secscan` + `nebula ext scan` + `scripts/security-scan.mjs`): rules for manifests (permissions, csp, bundle hashes), JS bundles (eval, Function, dynamic import, innerHTML/outerHTML/insertAdjacentHTML/document.write, document.cookie, localStorage, postMessage without origin check, window.top/parent, fetch/XHR/WebSocket/sendBeacon to external hosts, prototype pollution, string timers, service workers, base64/obfuscation), Go (gosec/govulncheck if present, SSRF, path traversal, SQL/command injection patterns), dependencies (npm audit offline db, go.sum), secrets; SARIF output; severity; allowlist with justification
+- [ ] X29.3 Scan gates: runs in `npm test` (test:security), CI, extension install/update/store admission (block on high, warn on medium, result stored and shown in the approval dialog), and re-scan of installed extensions on rule updates
+- [ ] X29.4 AI scan: prompt pack (docs/security/ai-scan/*.md), runner `scripts/security-ai-scan.mjs` (local, opt-in, uses an operator-provided model command, never in CI by default), structured findings schema, diff mode, prompt-injection-safe handling of scanned code; findings feed feedback/INDEX-style reports
+- [ ] X29.5 Policy: any hole is fixed immediately including architecture; vulnerable extension versions are revoked and their authors told to redo (docs/SECURITY-POLICY.md: severity, SLA, revocation, re-sign, advisory file, `nebula ext advisories`)
+- [ ] X29.6 Reviewer duty: every reviewer pass includes a design security review of new designs and runs both scans; scan results are a section of the pass report
