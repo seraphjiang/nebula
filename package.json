@@ -7,9 +7,12 @@
     "packages/*"
   ],
   "scripts": {
-    "test": "npm run test:contract && npm run typecheck && npm run test:unit && npm run test:ui && npm run build:shell && npm run test:views && npm run build:ext && npm run test:go && npm run test:e2e && npm run test:ui:e2e && npm run test:vanilla",
+    "test": "npm run test:contract && npm run typecheck && npm run test:unit && npm run test:ui && npm run build:shell && npm run test:views && npm run build:ext && npm run test:security && npm run test:go && npm run test:e2e && npm run test:ui:e2e && npm run test:vanilla",
     "test:contract": "node tests/contract/check.mjs",
     "typecheck": "tsc --noEmit -p packages/sdk && tsc --noEmit -p shell && tsc --noEmit -p extensions/hello-ext && tsc --noEmit -p extensions/explore && tsc --noEmit -p extensions/dashboards && tsc --noEmit -p extensions/search && tsc --noEmit -p extensions/agent-sample && tsc --noEmit -p extensions/explorer && tsc --noEmit -p extensions/devtools && tsc --noEmit -p extensions/trace && tsc --noEmit -p extensions/metrics && tsc --noEmit -p extensions/datasources && tsc --noEmit -p extensions/migrate && tsc --noEmit -p extensions/feedback && tsc --noEmit -p extensions/viz-basic && tsc --noEmit -p extensions/viz-text && tsc --noEmit -p extensions/viz-controls",
+    "test:security": "go test -count=1 ./core/secscan ./core/server/extscan && node --test --test-concurrency=1 tests/unit/security-scan.test.mjs tests/unit/security-ai-scan.test.mjs",
+    "security:scan": "node scripts/security-scan.mjs",
+    "security:ai-scan": "node scripts/security-ai-scan.mjs",
     "test:go": "gofmt -l cmd core api schema | (! grep .) && go vet ./... && go test -race -count=1 ./...",
     "build": "npm run build:shell && go build -ldflags \"-s -w\" -o bin/nebula ./cmd/nebula",
     "status": "node tests/status.mjs",

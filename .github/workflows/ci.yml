@@ -64,6 +64,14 @@ jobs:
         env:
           NEBULA_JUNIT_FILE: ${{ github.workspace }}/reports/views.xml
         run: npm run test:views
+      - name: Security scan (static scanner over the repository and every extension, scanner tests, AI scan runner tests)
+        if: ${{ !cancelled() }}
+        # test:security fails on any unallowlisted finding of severity high or above (docs/SECURITY-SCANNING.md). The AI scan
+        # itself never runs in CI: it is local and opt-in; only its runner's tests run here, with a fake model.
+        run: node scripts/ci/run-check.mjs security reports/check-security.xml -- npm run test:security
+      - name: Security scan report (SARIF)
+        if: ${{ !cancelled() }}
+        run: node scripts/security-scan.mjs --format sarif --out-dir reports/security --fail-on critical
       - name: Go format and vet
         if: ${{ !cancelled() }}
         run: node scripts/ci/run-check.mjs go-lint reports/check-go-lint.xml -- bash -c 'out=$(gofmt -l cmd core api schema); if [ -n "$out" ]; then echo "gofmt needed:"; echo "$out"; exit 1; fi; go vet ./...'

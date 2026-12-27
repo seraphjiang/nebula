@@ -53,6 +53,10 @@ Residual: extensions still share the one extension Preact with each other. Seale
 
 Limits of the page-service guard (R36-01): a hostile extension that holds `page:capture` can still take a picture when the person clicks anything (its own button, or the page): the permission is the grant, the gesture, the notice and the log are how the person and an administrator find out. The notice is the shell's, but a person who looks away misses it. The consent dialog is not a boundary against an extension that can already call `/v1` with the session (limit 5). If an extension removes the confirm or consent host element, the request times out and refuses. Token pinning cannot cover a change made to `<html>` before the shell's first read after a later theme or density switch.
 
+## Scanning
+
+The install flow also runs a static security scan of every package (`docs/SECURITY-SCANNING.md`): it screens for the patterns this page lists (eval, markup sinks, origin storage, absolute URLs, patching of the built-ins `shell/native.ts` captures) and shows the result in the approval dialog. It is a screen, not a boundary; the architectural answer to the limits above is the iframe isolation level (`SECURITY-SCANNING.md`, hole H-1).
+
 ## Consequences
 
 - Install extensions you trust, signed and with their permissions reviewed. The store enforces this; the browser does not.

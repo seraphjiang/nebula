@@ -16,6 +16,7 @@ fails when a step is added to `npm test` and not to `ci.yml`.
 | Node unit tests (sdk host, perf tooling, CI tooling) | `reports/unit.xml` (`node --test --test-reporter=junit`) |
 | UI package tests | `reports/ui.xml` (via `NEBULA_JUNIT_FILE`, see `packages/ui/scripts/test.mjs`) |
 | Shell and sample extension build | `reports/check-build.xml` |
+| Security scan: scanner tests plus the gate over the repository and every extension (`npm run test:security`); SARIF in `reports/security/` | `reports/check-security.xml` |
 | gofmt and `go vet` | `reports/check-go-lint.xml` |
 | Go tests with `-race`, atomic coverage | `reports/go.json` (`go test -json`) converted to `reports/go.xml` |
 | Browser e2e: real binary, headless Chromium (Playwright browser installed in the job) | `reports/e2e.xml` |

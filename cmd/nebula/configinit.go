@@ -154,6 +154,10 @@ func templateValue(k *config.Key) any {
 			return d.String()
 		}
 		return time.Duration(0).String()
+	case config.String:
+		if d, ok := k.Default.(string); ok && len(k.Enum) > 0 { // an enumerated key must stay valid when the line is enabled
+			return d
+		}
 	}
 	return ""
 }

@@ -14,9 +14,11 @@ import (
 	"sync"
 	"time"
 
+	"nebula.dev/nebula/core/secscan"
 	"nebula.dev/nebula/core/server/audit"
 	"nebula.dev/nebula/core/server/config"
 	"nebula.dev/nebula/core/server/connector/netguard"
+	"nebula.dev/nebula/core/server/extscan"
 	"nebula.dev/nebula/core/server/extsrc"
 	"nebula.dev/nebula/core/server/extstore"
 	"nebula.dev/nebula/core/server/httpapi"
@@ -48,6 +50,10 @@ func init() {
 			Description: "Package versions one tenant may keep in its upload registry (same pruning and refusal as extensions.upload.quota_bytes)."},
 		config.Key{Name: "extensions.upload.max_bytes", Type: config.Int, Default: 32 << 20, Min: ptr(int64(1024)), Max: ptr(int64(256 << 20)),
 			Description: "Largest accepted upload (compressed .nebulaext bytes). Larger bodies are refused with 413 while streaming."},
+		config.Key{Name: "extensions.scan.mode", Type: config.String, Default: "enforce", Env: "NEBULA_EXTENSIONS_SCAN_MODE", Enum: []string{"enforce", "warn", "off"},
+			Description: "Static security scan of every extension at install, update, upload and store admission (docs/SECURITY-SCANNING.md). enforce: a package with an unallowlisted high or critical finding is refused (403 security_scan_blocked), medium findings are admitted and shown in the approval data; warn: nothing is refused, findings are shown and audited; off: no scan. The result is stored with the extension version and shown by GET /v1/extensions/{id}."},
+		config.Key{Name: "extensions.scan.allowlist", Type: config.String, Env: "NEBULA_EXTENSIONS_SCAN_ALLOWLIST",
+			Description: "File with operator allowlist entries for the extension scan (JSON). Every entry needs a justification and the sha256 digest of the one reviewed package it covers (extension ids and paths are chosen by the package author, so an entry that does not pin the bytes would cover any package that claims them)."},
 		config.Key{Name: "extensions.storage.type", Type: config.String, Default: "local", Env: "NEBULA_EXTENSIONS_STORAGE",
 			Description: "Where installed extension packages are kept: local (a versioned directory, default <server.home>/packages) or s3 (a bucket). Every version is kept for rollback and checked against its sha256 whenever it is loaded."},
 		config.Key{Name: "extensions.storage.settings", Type: config.JSON, Default: "{}", Env: "NEBULA_EXTENSIONS_STORAGE_SETTINGS",
@@ -122,7 +128,27 @@ func init() {
 				al.Close()
 				return httpapi.Module{}, nil, err
 			}
-			ecfg := extstore.Config{DBDir: env.DBDir, Dir: filepath.Join(env.Home, "store"), DefaultAllowUnsigned: env.Dev, Catalog: env.Cat, Deps: env.Deps,
+			allow, err := secscan.LoadAllowlist(env.Config.String("extensions.scan.allowlist"))
+			if err != nil {
+				al.Close()
+				return httpapi.Module{}, nil, fmt.Errorf("extensions.scan.allowlist: %w", err)
+			}
+			scanSvc, err := extscan.Open(extscan.Config{DBDir: env.DBDir, Mode: env.Config.String("extensions.scan.mode"), Allowlist: allow,
+				Log: func(msg string, args ...any) { env.Log.Warn(msg, args...) },
+				Audit: func(ctx context.Context, action, target, outcome string, detail map[string]any) {
+					if err := al.Record(ctx, audit.Entry{Action: action, Target: target, Outcome: outcome, Detail: detail}); err != nil {
+						env.Log.Warn("extension scan audit failed", "err", err)
+					}
+				}})
+			if err != nil {
+				al.Close()
+				return httpapi.Module{}, nil, err
+			}
+			if env.Ext != nil {
+				env.Ext.SetScanner(scanSvc)
+				env.Ext.OnUninstall(func(_ context.Context, tn, id string) { scanSvc.Forget(tn, id) })
+			}
+			ecfg := extstore.Config{Scanner: scanSvc, DBDir: env.DBDir, Dir: filepath.Join(env.Home, "store"), DefaultAllowUnsigned: env.Dev, Catalog: env.Cat, Deps: env.Deps,
 				PlatformSources: platform, SourceEnv: senv, Packages: pkgs, Secrets: vaultSecrets,
 				MaxUploadBytes: env.Config.Int("extensions.upload.max_bytes"),
 				ForbidUnsigned: !(env.Config.Bool("extensions.allow_unsigned") || env.Dev), TenantRegistriesDisabled: !env.Config.Bool("extensions.registries.tenant_enabled"),
@@ -146,6 +172,7 @@ func init() {
 					return out, nil
 				})
 			if err != nil {
+				scanSvc.Close()
 				al.Close()
 				return httpapi.Module{}, nil, err
 			}
@@ -185,7 +212,7 @@ func init() {
 			return extstore.Module(svc, al), closerFunc(func() error {
 				close(stop)
 				wg.Wait()
-				return errors.Join(svc.Close(), al.Close())
+				return errors.Join(svc.Close(), scanSvc.Close(), al.Close())
 			}), nil
 		}
 	}})

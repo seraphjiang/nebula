@@ -5,7 +5,7 @@ import { RowMenu } from "@nebula/ui/data";
 import { Badge, Button, Dialog, EmptyState, Icon, Input, PageHeader, Select, Table, Tabs, ToastProvider, useToast } from "@nebula/ui";
 import { describeError, type Api } from "./api";
 import { Alert, Confirm, Fold, Loading, PermList, useAsync, useNarrow } from "./kit";
-import { bundleGroups, formatTime, needsAction, permDiff, signedBadge, stateBadge, storeCategories } from "./logic";
+import { bundleGroups, formatTime, needsAction, permDiff, scanLine, signedBadge, stateBadge, storeCategories } from "./logic";
 import { type Ops } from "./ops";
 import { uiOps } from "./commands";
 import { InstallDeps, RemoveDeps, installOptions, removeOptions, useInstallPlan, useRemovePlan } from "./deps";
@@ -35,6 +35,11 @@ function useAction() {
     } };
 }
 
+function ScanNote(p: { sec: Ext["security"] }) {
+  const l = scanLine(p.sec);
+  return l ? <p data-testid="scan-note"><Badge tone={l.tone}>{l.text}</Badge></p> : null;
+}
+
 function ApproveDialog(p: { ext: Ext; o: Ops; onClose(): void; onDone(msg: string): void }) {
   const { ext } = p;
   const [policy, setPolicy] = useState<Policy>(ext.policy === "blocked" ? "opt-in" : ext.policy);
@@ -47,6 +52,7 @@ function ApproveDialog(p: { ext: Ext; o: Ops; onClose(): void; onDone(msg: strin
         if (await act.run(() => p.o.approve(ext.id, policy, pending))) p.onDone(`${label(ext)} approved (${policy}).`);
       }} />}>
       <p><Badge tone={signedBadge(ext.verified).tone}>{signedBadge(ext.verified).text}</Badge></p>
+      <ScanNote sec={ext.security} />
       <h3 id="perm-h">Permissions it asks for</h3>
       <PermList perms={requested} mark={pending} />
       <Select label="Who can use it" value={policy} onChange={(e) => setPolicy((e.target as HTMLSelectElement).value as Policy)}
@@ -67,6 +73,7 @@ function UpdateDialog(p: { ext: Ext; v: ExtVersions; o: Ops; onClose(): void; on
         if (await act.run(() => p.o.approveUpdate(ext.id, pend.version, pend.newPermissions))) p.onDone(`${label(ext)} updated to ${pend.version}.`);
       }} />}>
       <p><Badge tone={signedBadge(pend.signed).tone}>{signedBadge(pend.signed).text}</Badge>{pend.revoked && <> <Badge tone="danger">Revoked</Badge></>}</p>
+      <ScanNote sec={pend.security} />
       <h3>New permissions (need your approval)</h3>
       <PermList perms={diff.added} empty="This update asks for no new permissions." mark={diff.added} />
       {diff.removed.length > 0 && <><h3>No longer requested</h3><PermList perms={diff.removed} /></>}
