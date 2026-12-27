@@ -3,6 +3,7 @@ package datasource
 import (
 	"context"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -55,9 +56,9 @@ const DefaultHealthFailureFloor = 15 * time.Minute
 type HealthItem struct {
 	ID          string `json:"id"`
 	Type        string `json:"type"`
-	Status      string `json:"status"`           // ok | error | unknown | skipped
-	Reason      string `json:"reason,omitempty"` // for skipped: metered | no_test
-	Message     string `json:"message,omitempty"`
+	Status      string `json:"status"`            // ok | error | unknown | skipped
+	Reason      string `json:"reason,omitempty"`  // for skipped: metered | no_test; for error: unreachable | auth_failed | blocked | timeout | failed
+	Message     string `json:"message,omitempty"` // for error: a generic sentence for readers, the connector's detail (secrets removed) for an admin
 	CheckedAt   string `json:"checkedAt,omitempty"`
 	NextCheckAt string `json:"nextCheckAt,omitempty"`
 }
@@ -70,7 +71,7 @@ type HealthReport struct {
 }
 
 type healthRec struct {
-	status, reason, message string
+	status, reason, message string // message is the detail only an admin sees; reason is the stable code everyone sees
 	checked, next           time.Time
 	fails                   int
 	sig                     string
@@ -83,6 +84,7 @@ type healthMonitor struct {
 	running     int
 	perTenant   map[string]int
 	lastRefresh map[string]time.Time
+	gen         map[string]int // bumped when an update may have changed credentials, which live outside the config row
 	ctx         context.Context
 	cancel      context.CancelFunc
 	wg          sync.WaitGroup
@@ -90,10 +92,29 @@ type healthMonitor struct {
 
 func newHealthMonitor() *healthMonitor {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &healthMonitor{recs: map[string]*healthRec{}, perTenant: map[string]int{}, lastRefresh: map[string]time.Time{}, ctx: ctx, cancel: cancel}
+	return &healthMonitor{recs: map[string]*healthRec{}, perTenant: map[string]int{}, lastRefresh: map[string]time.Time{}, gen: map[string]int{}, ctx: ctx, cancel: cancel}
 }
 
 func hkey(tn, id string) string { return tn + "\x00" + id }
+
+// sigLocked is what a record is valid for: the stored config plus the credential generation. Replacing only a credential changes the
+// generation, so the old status is dropped and the datasource is probed again at once. The caller holds m.mu.
+func (m *healthMonitor) sigLocked(k, cfg string) string { return cfg + "\x00" + strconv.Itoa(m.gen[k]) }
+
+// errorReason turns a connector error into a stable code that is safe for every reader.
+func errorReason(ae *apierr.Error) (code, generic string) {
+	switch {
+	case ae.Code == "datasource_address_blocked":
+		return "blocked", "the datasource address is not allowed"
+	case ae.Code == "datasource_auth_failed" || ae.Status == 401 || ae.Status == 403:
+		return "auth_failed", "the datasource rejected the credentials"
+	case ae.Code == "datasource_timeout" || ae.Code == "query_timeout" || ae.Status == 504:
+		return "timeout", "the datasource did not answer in time"
+	case ae.Code == "datasource_unreachable":
+		return "unreachable", "the datasource could not be reached"
+	}
+	return "failed", "the connection test failed"
+}
 
 func (s *Service) now() time.Time {
 	if s.cfg.Now != nil {
@@ -210,10 +231,10 @@ func (s *Service) sweep(ctx context.Context, now time.Time, tenantOnly string, b
 			rec = &healthRec{status: "unknown"}
 			m.recs[k] = rec
 		}
-		if rec.sig != r.cfg { // the connection settings changed: whatever we knew is stale
-			rec.sig, rec.next, rec.fails = r.cfg, time.Time{}, 0
+		if sig := m.sigLocked(k, r.cfg); rec.sig != sig { // the connection settings or credentials changed: whatever we knew is stale
+			rec.sig, rec.next, rec.fails = sig, time.Time{}, 0
 			if !rec.inflight {
-				rec.status, rec.message = "unknown", ""
+				rec.status, rec.reason, rec.message = "unknown", "", ""
 			}
 		}
 		switch {
@@ -225,7 +246,9 @@ func (s *Service) sweep(ctx context.Context, now time.Time, tenantOnly string, b
 			m.mu.Unlock()
 			continue
 		}
-		rec.reason = ""
+		if rec.status == "skipped" { // it was skipped before (metered opt-in changed): not any more
+			rec.status, rec.reason = "unknown", ""
+		}
 		m.mu.Unlock()
 		for ctx.Err() == nil {
 			started, full := s.tryStart(r.tn, k, now, set)
@@ -286,8 +309,14 @@ func (s *Service) releaseLocked(tn string) {
 
 func (s *Service) probe(tn, id string, set HealthSettings) {
 	m := s.hm
+	m.mu.Lock()
+	var startSig string
+	if rec := m.recs[hkey(tn, id)]; rec != nil {
+		startSig = rec.sig
+	}
+	m.mu.Unlock()
 	ctx := tenant.WithPrincipal(m.ctx, tenant.Principal{TenantID: tn, Scopes: []string{"query"}})
-	ok, msg := true, ""
+	ok, msg, code := true, "", ""
 	c, in, _, err := s.instance(ctx, id)
 	if err == nil {
 		_, terr := s.run(ctx, func(ctx context.Context) ([]connector.Frame, error) { return nil, c.Test(ctx, in) })
@@ -296,7 +325,9 @@ func (s *Service) probe(tn, id string, set HealthSettings) {
 		}
 	}
 	if err != nil {
-		ok, msg = false, apierr.From(err).Message
+		ae := apierr.From(err)
+		ok, msg = false, ae.Message
+		code, _ = errorReason(ae)
 		if len(msg) > 300 {
 			msg = msg[:300]
 		}
@@ -309,13 +340,17 @@ func (s *Service) probe(tn, id string, set HealthSettings) {
 	if rec == nil { // deleted while probing
 		return
 	}
-	rec.inflight, rec.checked = false, now
+	rec.inflight = false
+	if rec.sig != startSig { // credentials or settings changed while the probe ran: its answer is about the old ones, the next sweep probes again
+		return
+	}
+	rec.checked = now
 	if ok {
-		rec.status, rec.message, rec.fails = "ok", "", 0
+		rec.status, rec.reason, rec.message, rec.fails = "ok", "", "", 0
 		rec.next = now.Add(set.Interval)
 		return
 	}
-	rec.status, rec.message = "error", msg
+	rec.status, rec.reason, rec.message = "error", code, msg
 	rec.fails++
 	rec.next = now.Add(s.backoff(set, rec.fails))
 }
@@ -347,6 +382,8 @@ func (s *Service) healthReport(ctx context.Context, refreshing bool) (*HealthRep
 	set := s.healthSettings()
 	rep := &HealthReport{Items: []HealthItem{}, IntervalSeconds: int(set.Interval / time.Second), Refreshing: refreshing}
 	m := s.hm
+	p, _ := tenant.PrincipalFrom(ctx)
+	admin := p.HasScope("admin")
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, r := range rows {
@@ -356,8 +393,13 @@ func (s *Service) healthReport(ctx context.Context, refreshing bool) (*HealthRep
 		it := HealthItem{ID: r.id, Type: r.typ, Status: "unknown"}
 		if reason, known := s.skipReason(r.typ, set); known && reason != "" {
 			it.Status, it.Reason = "skipped", reason
-		} else if rec := m.recs[hkey(tn, r.id)]; rec != nil && rec.sig == r.cfg {
-			it.Status, it.Reason, it.Message = rec.status, rec.reason, rec.message
+		} else if rec := m.recs[hkey(tn, r.id)]; rec != nil && rec.sig == m.sigLocked(hkey(tn, r.id), r.cfg) {
+			it.Status, it.Reason = rec.status, rec.reason
+			if rec.status == "error" { // the detail can name internal addresses: only an administrator gets it (R28-01)
+				if it.Message = rec.message; !admin {
+					it.Message = genericMessage(rec.reason)
+				}
+			}
 			if !rec.checked.IsZero() {
 				it.CheckedAt = rec.checked.UTC().Format(time.RFC3339)
 			}
@@ -369,6 +411,16 @@ func (s *Service) healthReport(ctx context.Context, refreshing bool) (*HealthRep
 	}
 	return rep, nil
 }
+
+func genericMessage(reason string) string {
+	if g, ok := genericMessages[reason]; ok {
+		return g
+	}
+	return "the connection test failed"
+}
+
+var genericMessages = map[string]string{"blocked": "the datasource address is not allowed", "auth_failed": "the datasource rejected the credentials",
+	"timeout": "the datasource did not answer in time", "unreachable": "the datasource could not be reached"}
 
 // RefreshHealth is the explicit "check connections" of an administrator: it probes the tenant's datasources now (ignoring backoff, never
 // the metered rule) and returns at once with the current record; the new results appear in Health. It is limited to one call per tenant
@@ -415,7 +467,9 @@ func (s *Service) healthForget(tn, id string, drop bool) {
 	defer m.mu.Unlock()
 	if drop {
 		delete(m.recs, hkey(tn, id))
-	} else if rec := m.recs[hkey(tn, id)]; rec != nil {
-		rec.next, rec.fails = time.Time{}, 0
+		delete(m.gen, hkey(tn, id))
+	} else {
+		k := hkey(tn, id)
+		m.gen[k]++ // credentials are not part of the config row: a new generation invalidates the record, status and backoff included
 	}
 }
