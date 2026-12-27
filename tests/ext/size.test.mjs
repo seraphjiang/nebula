@@ -15,7 +15,7 @@ const BUDGET = {
   // trace 18.2 / 3.2, datasources 9.0 / 2.3, devtools 10.9 / 2.0, sample-data 7.5 / 2.4 (JS gzip / CSS gzip)
   "extensions/explore": { js: 9400, css: 2200 },
   "extensions/dashboards": { js: 14800, css: 2700 },
-  "extensions/search": { js: 6150, css: 2450 },
+  "extensions/search": { js: 6400, css: 2700 }, // X25.11: browse-all list and tips panel
   // X24.2 Explorer redesign: plain search compiler and assist, events list, pills, saved menu, prefs. Measured 25.0 KB JS / 4.6 KB CSS gzip (was 16.1 / 3.2); budget about 3% above.
   // X24.3: the scope pieces Explorer, Metrics and Traces share (extensions/_shared/scope.css and src/scope*.ts) add about 0.15 KB CSS gzip to the Explorer (css 4.83, js unchanged).
   // R34: +0.3 KB gzip for source validation, SQL quoting refusal and the open-quote hint
@@ -24,7 +24,7 @@ const BUDGET = {
   "extensions/metrics": { js: 21300, css: 3500 },
   // X24.3 Traces: first-open list, filter bar, shared range with auto-widen, banner, duration units. Measured 21.0 KB JS / 3.8 KB CSS gzip (was 18.2 / 3.2).
   "extensions/trace": { js: 21600, css: 3960 },
-  "extensions/datasources": { js: 10700, css: 2700 }, // X25.7: type tiles, Save and test, folded credentials (+0.4 KB gzip)
+  "extensions/datasources": { js: 11100, css: 3200 }, // X25.7 type tiles and Save and test (+0.4 KB) and X25.11 summary strip and types panel (re-measured on merge)
   "extensions/devtools": { js: 11300, css: 2500 },
   "extensions/sample-data": { js: 8700, css: 2600 },
   // M9.6 Migration (nebula.migrate): list, five step wizard, query and dashboard tools, thirteen commands; kit shared via import map.

@@ -1,4 +1,4 @@
-.dt { padding: 16px; max-width: 1200px; margin: 0 auto; color: var(--nb-fg); font-size: 13px; }
+.dt { padding: 16px; max-width: 1200px; color: var(--nb-fg); font-size: 13px; }
 .dt-title { font-size: 20px; margin: 0 0 12px; }
 .dt-h { font-size: 15px; margin: 0; }
 .dt-h3 { font-size: 13px; font-weight: 600; margin: 16px 0 6px; }
@@ -32,3 +32,9 @@
 .dt-card dd { margin: 0; }
 .dt-swatch { display: inline-block; width: 40px; height: 16px; border: 1px solid var(--nb-border-strong); border-radius: 3px; }
 @media (max-width: 640px) { .dt { padding: 10px; } }
+
+/* X25.11: compact Extensions panel (one summary line per row, details on demand), content no wider than needed */
+.dt-det > summary { cursor: pointer; color: var(--nb-fg); }
+.dt-det[open] > summary { margin-bottom: 4px; }
+.dt-wrap td, .dt-wrap th { padding-top: 6px; padding-bottom: 6px; }
+.dt-wrap td:nth-child(2), .dt-wrap td:nth-child(3), .dt-wrap td:nth-child(6) { white-space: nowrap; }

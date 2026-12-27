@@ -73,8 +73,8 @@ export const FLOWS = {
   } },
   "configure:api-token": { env: "full", run: async (t) => {
     await t.nav("settings", "Nav: Settings", H1("Settings"));
-    await t.click("[role=tab]:has-text('API tokens')", "Tab: API tokens", "[data-testid=token-new]");
-    await t.click("[data-testid=token-new]", "New token", "input[placeholder='ci, notebook, agent']");
+    await t.click("[role=tab]:has-text('API tokens')", "Tab: API tokens", "[data-testid=settings-tokens]");
+    await t.click("[data-testid=settings-tokens]", "New token", "input[placeholder='ci, notebook, agent']");
     await t.type("input[placeholder='ci, notebook, agent']", "ux-token", "Label");
     await t.click("[role=dialog] button:text-is('Create token')", "Create", "[data-testid=token-secret]");
   } },
@@ -124,7 +124,7 @@ export const SCREENS = [
   { name: "sample-data", path: "/sample-data", wait: H1("Sample data") },
   { name: "migrate", path: "/migrate", wait: H1("Migration") },
   { name: "settings", path: "/settings", wait: "[role=tablist]" },
-  { name: "settings-tokens", path: "/settings", act: async (p) => { await p.locator("[role=tab]:has-text('API tokens')").click(); await p.locator("[data-testid=token-new]").waitFor(); } },
+  { name: "settings-tokens", path: "/settings", act: async (p) => { await p.locator("[role=tab]:has-text('API tokens')").click(); await p.locator("[data-testid=settings-tokens]").waitFor(); } },
   { name: "admin-installed", path: "/admin/extensions", wait: "button[aria-label^='Actions for']" },
   { name: "admin-store", path: "/admin/extensions", bare: true, act: async (p) => { await p.locator("[role=tab]:text-is('Store')").click(); await p.locator("button:text-is('Install')").waitFor(); } },
   { name: "admin-audit", path: "/admin/extensions", act: async (p) => { await p.locator("[role=tab]:text-is('Audit log')").click(); await p.waitForTimeout(600); } },

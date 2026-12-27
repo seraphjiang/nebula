@@ -59,3 +59,14 @@ test("tokens: a server refusal is shown and nothing is created", async () => {
   assert.equal(m.qa('[data-testid="token-secret"]').length, 0);
   m.unmount();
 });
+
+test("tokens: a server without token support says so in plain words (X25.10), no raw API error, no dead New token button", async () => {
+  const { ApiError } = await import("../../shell/views/api");
+  const api = fakeApi({ "GET /v1/tokens": () => { throw new ApiError(501, "not_implemented", "operation listTokens is defined in the API but not implemented yet", "It is planned for milestone M3"); } });
+  const m = await mountShadow(<Tokens api={api} scopes={["admin"]} isAdmin />);
+  await settle();
+  assert.match(m.text(), /not available on this server/);
+  assert.doesNotMatch(m.text(), /defined in the API|milestone/);
+  assert.equal(m.qa('[data-testid="token-new"]').length, 0);
+  m.unmount();
+});

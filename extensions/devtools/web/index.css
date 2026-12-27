@@ -10,7 +10,7 @@
 .viz svg { display: block; max-width: 100%; touch-action: pan-y; }
 .viz-grid { stroke: var(--nb-border); stroke-width: 1; opacity: .6; }
 .viz-axis { stroke: var(--nb-input); stroke-width: 1; }
-.viz-tick { fill: var(--nb-muted-fg); font-size: 11px; font-variant-numeric: tabular-nums; }
+.viz-tick { fill: var(--nb-muted-fg); font-size: 12px; font-variant-numeric: tabular-nums; }
 .viz-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .viz-cross { stroke: var(--nb-muted-fg); stroke-width: 1; stroke-dasharray: 3 3; }
 .viz-dot { stroke: var(--nb-card); stroke-width: 2; }
@@ -43,7 +43,7 @@
 .nb-errdetails summary::-webkit-details-marker { display: none; }
 .nb-errdetails pre { margin: 6px 0 0; padding: 8px 10px; background: var(--nb-muted, transparent); border: 1px solid var(--nb-border); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.45 var(--nb-mono, ui-monospace, monospace); color: var(--nb-fg); max-height: 9rem; overflow: auto; }
 
-.dt { padding: 16px; max-width: 1200px; margin: 0 auto; color: var(--nb-fg); font-size: 13px; }
+.dt { padding: 16px; max-width: 1200px; color: var(--nb-fg); font-size: 13px; }
 .dt-title { font-size: 20px; margin: 0 0 12px; }
 .dt-h { font-size: 15px; margin: 0; }
 .dt-h3 { font-size: 13px; font-weight: 600; margin: 16px 0 6px; }
@@ -77,3 +77,9 @@
 .dt-card dd { margin: 0; }
 .dt-swatch { display: inline-block; width: 40px; height: 16px; border: 1px solid var(--nb-border-strong); border-radius: 3px; }
 @media (max-width: 640px) { .dt { padding: 10px; } }
+
+/* X25.11: compact Extensions panel (one summary line per row, details on demand), content no wider than needed */
+.dt-det > summary { cursor: pointer; color: var(--nb-fg); }
+.dt-det[open] > summary { margin-bottom: 4px; }
+.dt-wrap td, .dt-wrap th { padding-top: 6px; padding-bottom: 6px; }
+.dt-wrap td:nth-child(2), .dt-wrap td:nth-child(3), .dt-wrap td:nth-child(6) { white-space: nowrap; }

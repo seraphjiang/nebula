@@ -257,8 +257,13 @@ function StoreTab(p: { o: Ops; version: number; onInstalled(r: InstallResult): v
         <Select aria-label="Category" value={cat} onChange={(e) => setCat((e.target as HTMLSelectElement).value)} options={[{ value: "", label: "All categories" }, ...categories.map((c) => ({ value: c, label: c }))]} />
         <Button type="submit">Search</Button>
       </form>
+      <ul class="nbv-strip" data-testid="store-summary" aria-label="Store summary">
+        {([["Available", (cats.data ?? []).length, "in your registries"], ["Installed", (cats.data ?? []).filter((x) => x.installed).length, "already in this workspace"], ["Signed", (cats.data ?? []).filter((x) => x.verified).length, "by a trusted publisher"], ["Unsigned", (cats.data ?? []).filter((x) => !x.verified).length, "you confirm each install"]] as [string, number, string][])
+          .map(([k, v, sub]) => <li key={k}><span class="nbv-k">{k}</span><span class="nbv-v">{v}</span><span class="nbv-s">{sub}</span></li>)}
+      </ul>
       {allUnsigned && <p class="nbv-note" data-testid="store-unsigned-note"><span class="nb-dot" data-tone="warning" aria-hidden="true" />None of these extensions is signed by a trusted publisher. Installing one asks you to confirm.</p>}
       {res.error ? <Alert>{res.error}</Alert> : res.loading && !res.data ? <Loading /> : (res.data ?? []).length === 0 ? <EmptyState icon="search" title="No extensions match" description="Try another search or choose All categories." /> : (
+        <div class="nbv-cols"><div class="nbv-main">
         <div class="nbv-wrap nbv-cards"><Table caption="Store">
           <thead><tr><th scope="col">Extension</th>{hasCats && <th scope="col">Categories</th>}<th scope="col">Permissions</th><th scope="col"><span class="nb-sr">Install</span></th></tr></thead>
           <tbody>
@@ -273,6 +278,12 @@ function StoreTab(p: { o: Ops; version: number; onInstalled(r: InstallResult): v
             ))}
           </tbody>
         </Table></div>
+        </div>
+        <aside class="nbv-side" aria-label="How installing works" data-testid="store-help">
+          <h2 class="nbv-sh">How installing works</h2>
+          <ol><li>Install an extension. It starts blocked.</li><li>Review the permissions it asks for and approve them on the Installed tab.</li><li>Choose who gets it: required, on by default or opt-in.</li></ol>
+          <p class="nbv-sub">Signed extensions come from a publisher you trust. Unsigned ones need your explicit confirmation. Registries are managed in the Trust tab.</p>
+        </aside></div>
       )}
       {pick && <InstallDialog entry={pick} o={p.o} onClose={() => setPick(null)} onDone={(r) => { setPick(null); toast({ title: r.message, variant: r.ok ? "success" : "error" }); p.onInstalled(r); res.reload(); }} />}
     </div>

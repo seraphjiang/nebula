@@ -7,7 +7,7 @@
 .nbc svg { display: block; max-width: 100%; touch-action: pan-y; user-select: none; }
 .nbc-grid { stroke: var(--nb-border); stroke-width: 1; }
 .nbc-axis { stroke: var(--nb-input); stroke-width: 1; }
-.nbc-tick { fill: var(--nb-muted-fg); font-size: 11px; font-variant-numeric: tabular-nums; }
+.nbc-tick { fill: var(--nb-muted-fg); font-size: 12px; font-variant-numeric: tabular-nums; }
 .nbc-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .nbc-area { stroke: none; opacity: .16; }
 .nbc-cross { stroke: var(--nb-muted-fg); stroke-width: 1; stroke-dasharray: 3 3; }

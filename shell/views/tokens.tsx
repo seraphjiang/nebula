@@ -2,7 +2,7 @@
 // once, in a redacted field (never in page context or text), and is dropped from memory when the dialog closes.
 import { useMemo, useState } from "preact/hooks";
 import { Badge, Button, Dialog, EmptyState, Input, Select, Table } from "@nebula/ui";
-import type { Api } from "./api";
+import { ApiError, type Api } from "./api";
 import { Alert, Confirm, Loading, useAsync } from "./kit";
 
 export interface TokenInfo { id: string; label?: string; scopes: string[]; datasources?: string[]; createdAt?: string; expiresAt: string; revoked?: boolean; lastUsedAt?: string; replacedBy?: string; owner?: string }
@@ -56,12 +56,18 @@ function CreateDialog(p: { api: Api; allowed: string[]; onClose(): void; onCreat
 
 export function Tokens(p: { api: Api; scopes: string[]; isAdmin?: boolean }) {
   const [all, setAll] = useState(false);
-  const list = useAsync(() => p.api.get<{ items: TokenInfo[] }>("/v1/tokens", all ? { all: "true" } : {}).then((r) => r.items), [all]);
+  // A server build without token support answers 501: say so in plain words instead of showing the raw API error.
+  const list = useAsync(() => p.api.get<{ items: TokenInfo[] }>("/v1/tokens", all ? { all: "true" } : {}).then((r) => ({ items: r.items, unavailable: false }), (e) => {
+    if (e instanceof ApiError && (e.status === 501 || e.code === "not_implemented")) return { items: [] as TokenInfo[], unavailable: true };
+    throw e;
+  }), [all]);
   const [dlg, setDlg] = useState<{ kind: "new" } | { kind: "revoke" | "rotate"; t: TokenInfo } | null>(null);
   const [secret, setSecret] = useState<Created | null>(null);
   const [msg, setMsg] = useState<string>();
   const now = useMemo(() => Date.now(), [list.data]);
   const done = (m: string) => { setDlg(null); setMsg(m); list.reload(); };
+  if (list.data?.unavailable) return <div data-testid="settings-tokens"><EmptyState icon="shield" title="API tokens are not available on this server" description="This build of Nebula does not issue API tokens, so there is nothing to create or revoke. Sign-in and every other setting work as usual." /></div>;
+  const items = list.data?.items;
   return (
     <div data-testid="settings-tokens">
       <p>Tokens let scripts, the CLI and MCP clients call Nebula as you, with fewer rights. They expire, can be rotated or revoked at any time, and never exceed what you can do.</p>
@@ -72,11 +78,11 @@ export function Tokens(p: { api: Api; scopes: string[]; isAdmin?: boolean }) {
         {p.isAdmin && <label class="nbv-check"><input type="checkbox" data-testid="token-all" checked={all} onClick={(e) => { e.preventDefault(); setAll((v) => !v); }} /> Show everyone's tokens</label>}
       </div>
       {list.loading && !list.data && <Loading rows={3} />}
-      {list.data && list.data.length === 0 && <EmptyState icon="shield" title="No tokens yet" description="Create one for a script, the CLI or an MCP client." />}
-      {list.data && list.data.length > 0 && (
+      {items && items.length === 0 && <EmptyState icon="shield" title="No tokens yet" description="Create one for a script, the CLI or an MCP client." />}
+      {items && items.length > 0 && (
         <div class="nbv-wrap"><Table caption="API tokens">
           <thead><tr><th scope="col">Label</th><th scope="col">Scopes</th><th scope="col">Data sources</th><th scope="col">Expires</th><th scope="col">Last used</th><th scope="col">Status</th><th scope="col"><span class="nbv-sr">Actions</span></th></tr></thead>
-          <tbody>{list.data.map((t) => {
+          <tbody>{items.map((t) => {
             const st = state(t, now);
             return (
               <tr key={t.id} data-token={t.id}>

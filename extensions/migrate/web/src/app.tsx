@@ -166,6 +166,22 @@ function Tools({ x, st }: { x: Store; st: State }) {
 }
 
 // ------------------------------------------------------------------ list
+/** What can come in: sources, dashboard importers and query converters that are installed (read only, from /v1/migrate/types). */
+function Supported({ st }: { st: State }) {
+  const t = st.types;
+  if (!t) return null;
+  const importers = t.importers ?? [], translators = t.translators ?? [];
+  return (
+    <aside class="mg-side" aria-label="What can be migrated" data-testid="mg-supported">
+      <h2 class="mg-sh">Sources you can move from</h2>
+      <ul class="mg-sl">{t.sources.map((d) => <li key={d.id}><strong>{d.label}</strong><span class="mg-hint">{d.signals.join(", ")}{d.queryLanguage ? ` · ${d.queryLanguage}` : ""}</span></li>)}</ul>
+      {importers.length > 0 && <><h2 class="mg-sh">Dashboard files</h2><ul class="mg-sl">{importers.map((i) => <li key={i.id}><strong>{i.label ?? i.id}</strong><span class="mg-hint">{i.format}</span></li>)}</ul></>}
+      {translators.length > 0 && <><h2 class="mg-sh">Query converters</h2><ul class="mg-sl">{translators.map((i) => <li key={i.id}><strong>{i.label ?? i.id}</strong><span class="mg-hint">{i.from} to {i.to}</span></li>)}</ul></>}
+      <p class="mg-hint">Each step can be previewed. Nothing is written until you confirm.</p>
+    </aside>
+  );
+}
+
 function List({ x, st }: { x: Store; st: State }) {
   // X25.9: "New migration" exists once on the page: in the empty state while there is no job, in the header once there is one.
   const tools = (
@@ -179,6 +195,8 @@ function List({ x, st }: { x: Store; st: State }) {
     <div class="mg-page" data-testid="migrate">
       <PageHeader title="Migration" description="Move logs, traces and metrics from another system into OpenTelemetry storage, and convert queries and dashboards. Every step can be previewed first." actions={st.jobs.length > 0 ? actions : undefined} />
       <Problem st={st} />
+      <div class="mg-cols">
+      <div class="mg-main">
       {st.jobs.length === 0 ? (
         <EmptyState icon="arrow-right-left" title="No migrations yet" description="Start with a source you already run: Splunk, ClickHouse, Prometheus or OpenSearch. You pick what to move, preview the plan, and nothing is written until you confirm."
           actions={<><Button data-testid="new-migration" onClick={() => x.newMigration()}><Icon name="plus" size={14} />New migration</Button>{tools}</>} />
@@ -197,6 +215,9 @@ function List({ x, st }: { x: Store; st: State }) {
           ))}
         </ul>
       )}
+      </div>
+      <Supported st={st} />
+      </div>
     </div>
   );
 }
