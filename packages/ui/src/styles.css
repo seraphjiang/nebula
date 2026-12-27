@@ -523,3 +523,9 @@
 .nb-nav-bar[hidden] { display: none; }
 .nb-navcollapse { display: inline-flex; }
 @media (max-width: 860px) { .nb-nav-bar, .nb-navcollapse { display: none; } }
+
+/* X25.27: on a phone every control is at least 40 px high (UX review 3, 12.8); desktop density is untouched. */
+@media (max-width: 640px) {
+  .nb-btn, .nb-btn-sm, .nb-input, .nb-select, .nb-select-sm { min-height: 40px; }
+  .nb-iconbtn { min-width: 40px; min-height: 40px; }
+}

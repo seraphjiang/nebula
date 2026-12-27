@@ -14,3 +14,5 @@
 .sc-meta { display: inline-flex; align-items: center; gap: 6px; margin: 0; color: var(--nb-muted-fg); font-size: var(--nb-text-xs); }
 .sc-meta svg { color: var(--nb-success); }
 @media (max-width: 640px) { .sc-h1 { display: none; } }
+/* X25.27: phone targets */
+@media (max-width: 640px) { .sc-btn { min-height: 40px; padding: 2px 10px; } }

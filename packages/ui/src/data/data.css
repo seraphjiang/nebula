@@ -134,3 +134,16 @@
 
 /* X25.9: a words trigger for a grouped action ("Import") */
 .nbd-menu-btn-text { width: auto; gap: 6px; padding: 0 12px; height: var(--nb-control-h); border-color: var(--nb-border-strong); background: var(--nb-card); color: var(--nb-fg); font: inherit; font-size: var(--nb-text-sm); font-weight: 500; }
+
+/* X25.27: phone targets of 40 px for the controls the kit draws on data pages; the data source gets a row of its own so its name is not cut. */
+@media (max-width: 640px) {
+  .nbd-seg-btn, .nbd-seg-sm .nbd-seg-btn { height: 40px; min-width: 40px; }
+  .nbd-chip, .nbd-filters-btn, .nbd-side-toggle { min-height: 40px; }
+  .nbd-chip { min-width: 40px; justify-content: center; }
+  .nbd-legend button { min-height: 40px; }
+  .nbd-chip { display: inline-flex; align-items: center; }
+  .nbd-toolbar[data-collapsible="true"] .nbd-group[data-primary="true"] { flex: 1 0 100%; width: 100%; order: 0; }
+  .nbd-toolbar[data-collapsible="true"] .nbd-filters-btn { flex: 1 1 0; min-width: 0; }
+  .nbd-toolbar[data-collapsible="true"] .nbd-group[data-primary="true"] .nb-field { flex: 1 1 auto; width: 100%; }
+  .nbd-toolbar[data-collapsible="true"] .nbd-group[data-primary="true"] .nb-select { width: 100%; text-overflow: ellipsis; }
+}

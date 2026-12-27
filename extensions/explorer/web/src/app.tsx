@@ -7,6 +7,7 @@ import { rangeError } from "../../../_shared/src/timerange";
 import { OptionsButton, PageTitle, RangeLinkToggle, ScopeNotes, the } from "../../../_shared/src/scope";
 import { TimeSeriesChart } from "../../../_shared/src/chart";
 import type { ExtensionContext } from "@nebula/sdk";
+import { plural } from "../../../_shared/src/count";
 import { JourneyStrip } from "../../../_shared/src/journey-strip";
 import { WIDE_RANGE, fieldStats, plain, serviceOf, shapeOf, spanRows } from "./logic";
 import { DocTable, Events, ViewToggle } from "./events";
@@ -48,7 +49,7 @@ function Histogram({ x, st }: { x: Explorer; st: State }) {
   const xticks = Array.from({ length: nt }, (_, i) => h.from + (span * i) / (nt - 1));
   const hb = hot === null ? null : h.buckets[hot];
   return (
-    <ChartPanel title="Events over time" subtitle={<>{total.toLocaleString()} events{h.interval ? ` per ${h.interval}` : ""}</>} testId="histogram-panel"
+    <ChartPanel title="Events over time" subtitle={<>{total === 1 ? "1 event" : `${total.toLocaleString()} events`}{h.interval ? ` per ${h.interval}` : ""}</>} testId="histogram-panel"
       footer={hb ? <span class="nb-num ex-hot">{new Date(hb.t).toLocaleString()}: <b>{hb.count.toLocaleString()}</b> events</span> : st.histNote || undefined}>
       <figure class="ex-hist" ref={wrap} data-testid="histogram" data-source={h.source} data-total={total}>
         <svg width={w} height={H} viewBox={`0 0 ${w} ${H}`} role="img" aria-label={`Histogram: ${total} events in ${h.buckets.length} time buckets, peak ${max}`} onPointerLeave={() => setHot(null)}>
@@ -234,7 +235,7 @@ export function Explorer({ ctx, x, navigate, go }: { ctx: ExtensionContext; x: E
       <QueryBar x={x} st={st} copy={() => void copy()} copied={copied} />
       <div class="ex-status" aria-live="polite">
         <ScopeNotes banner={st.bannerOpen ? <>Showing the latest events from {x.ds()?.name} for {the(rangeLabel(st.range))}. Nothing to fill in; change the data source or range any time.</> : null} widened={st.widened} range={st.range} onDismiss={() => x.dismissBanner()} onUndo={() => x.undoWiden()} />
-        {st.status === "ok" && st.out && rows > 0 && <div class="ex-metaline"><p class="sc-meta" data-testid="status"><Icon name="check" size={13} /> {rows} rows in {st.out.ms} ms</p><JourneyStrip part="related" path="/explorer" navigate={jump} related={svc ? [
+        {st.status === "ok" && st.out && rows > 0 && <div class="ex-metaline"><p class="sc-meta" data-testid="status"><Icon name="check" size={13} /> {plural(rows, "row")} in {st.out.ms} ms</p><JourneyStrip part="related" path="/explorer" navigate={jump} related={svc ? [
         { kind: "traces", label: `Traces for ${svc}`, href: x.tracesHref(svc), go: () => x.openTraces(svc) },
         { kind: "metrics", label: `Metrics for ${svc}`, href: x.metricsHref(svc), go: () => x.openMetrics(svc) },
       ] : []} /></div>}

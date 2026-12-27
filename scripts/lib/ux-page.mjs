@@ -6,6 +6,7 @@ import { density } from "./ux-metrics-lib.mjs";
 function collect(opt) {
   const vw = innerWidth, vh = innerHeight;
   const ink = [], fontSizes = [], lineHeights = [], rowHeights = [];
+  const targets = []; // the smaller side of every control in view (X25.27: the touch bar of 40 px)
   let chars = 0, controls = 0;
   const R = (r) => ({ x: r.left, y: r.top, w: r.width, h: r.height });
   const inView = (r) => r.width > 0 && r.height > 0 && r.right > 0 && r.bottom > 0 && r.left < vw && r.top < vh;
@@ -23,7 +24,12 @@ function collect(opt) {
         if (e.matches(CTRL) && !e.closest("[aria-hidden=true]") && !(e.type === "checkbox" && r.width < 2)) {
           // a control inside another counted control (button inside role=button) counts once
           const outer = e.parentElement && e.parentElement.closest(CTRL);
-          if (!outer || !seen.has(outer)) { controls++; seen.add(e); ink.push(R(r)); }
+          if (!outer || !seen.has(outer)) {
+            controls++; seen.add(e); ink.push(R(r));
+            // a checkbox or radio is hit through its label
+            const box = e.matches("input[type=checkbox],input[type=radio]") ? (e.closest("label") ?? e) : e, b = box.getBoundingClientRect();
+            targets.push(Math.min(b.width, b.height));
+          }
         }
         if (tag === "svg" || tag === "canvas" || tag === "img" || tag === "video") { ink.push(R(r)); continue; }
         if (e.matches("tr,[role=row],[role=listitem]") && (!mainEl || mainEl.contains(e) || mainEl.contains(e.getRootNode().host || e))) rowHeights.push(r.height);
@@ -49,7 +55,7 @@ function collect(opt) {
   const chrome = opt.chrome.map(rect).filter(Boolean);
   // the agent panel host is always present; count it only when it takes space
   const main = rect(opt.main) ?? { x: 0, y: 0, w: vw, h: vh };
-  return { vw, vh, chrome, main, ink, chars, controls, fontSizes, lineHeights, rowHeights, docHeight: Math.max(document.documentElement.scrollHeight, mainEl ? Math.round(mainEl.scrollHeight + mainEl.getBoundingClientRect().top) : 0) };
+  return { vw, vh, chrome, main, ink, targets, chars, controls, fontSizes, lineHeights, rowHeights, docHeight: Math.max(document.documentElement.scrollHeight, mainEl ? Math.round(mainEl.scrollHeight + mainEl.getBoundingClientRect().top) : 0) };
 }
 
 /** Measure the page as it is now. Waits for fonts so text rectangles are final. */
@@ -58,6 +64,7 @@ export async function measurePage(page, opt = { main: "#nb-main", chrome: [".nb-
   const raw = await page.evaluate(collect, opt);
   const d = density(raw);
   d.pageHeight = raw.docHeight;
+  d.minTarget = raw.targets.length ? Math.round(Math.min(...raw.targets)) : null; // px, the smallest control in the first screen
   d.scrollScreens = Math.round((raw.docHeight / raw.vh) * 10) / 10;
   return d;
 }

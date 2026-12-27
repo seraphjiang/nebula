@@ -9,4 +9,6 @@
 .jr-chip:hover, .jr-hop:hover, .jr-link:hover { background: var(--nb-hover); }
 .jr-chip:focus-visible, .jr-hop:focus-visible, .jr-link:focus-visible { outline: 2px solid var(--nb-ring); outline-offset: 2px; }
 .jr-hint { margin-left: 8px; }
-@media (max-width: 640px) { .jr { gap: 6px 12px; } .jr-chip, .jr-hop, .jr-link { min-height: 32px; } }
+@media (max-width: 640px) { .jr { gap: 6px 12px; } .jr-chip, .jr-hop, .jr-link { min-height: 40px; } }
+/* X25.27: a page may not shrink the chips below the phone target */
+@media (max-width: 640px) { .jr .jr-link, .jr .jr-chip, .jr .jr-hop { min-height: 40px; } }

@@ -108,8 +108,8 @@ export function checkBudget(measured, budget) {
 const cell = (v) => (v == null ? "n/a" : String(v));
 /** Markdown table of the density figures: results = {screenName: density}. */
 export function densityTable(results) {
-  const head = "| Screen | Viewport | Content | Chrome | Empty | Chars | Controls | Min font | Row h | Class |\n|---|---|---|---|---|---|---|---|---|---|";
-  const rows = Object.entries(results).map(([n, d]) => `| ${n} | ${d.viewport} | ${pct(d.contentRatio)} | ${pct(d.chromeShare)} | ${pct(d.emptyShare)} | ${d.chars} | ${d.controls} | ${d.minFont}px | ${cell(d.rowHeight)} | ${densityClass(d)} |`);
+  const head = "| Screen | Viewport | Content | Chrome | Empty | Chars | Controls | Min font | Min target | Row h | Class |\n|---|---|---|---|---|---|---|---|---|---|---|";
+  const rows = Object.entries(results).map(([n, d]) => `| ${n} | ${d.viewport} | ${pct(d.contentRatio)} | ${pct(d.chromeShare)} | ${pct(d.emptyShare)} | ${d.chars} | ${d.controls} | ${d.minFont}px | ${d.minTarget == null ? "-" : d.minTarget + "px"} | ${cell(d.rowHeight)} | ${densityClass(d)} |`);
   return [head, ...rows].join("\n");
 }
 const pct = (v) => Math.round(v * 100) + "%";

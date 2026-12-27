@@ -33,3 +33,5 @@ body { transition: padding-right var(--nb-dur-2) var(--nb-ease); }
 .nb-crumbs li:only-child > span { font-weight: 600; }
 /* X25.18: buttons an extension adds to the top bar (manifest contributes.topbar) get a 40 px target on phones */
 @media (max-width: 640px) { .nb-topbar-ext .nb-iconbtn { width: 40px; height: 40px; } }
+/* X25.27: the top bar buttons are 40 x 40 on a phone (they were 34); the bar is 52 px high, so nothing grows */
+@media (max-width: 640px) { .nb-topbar .nb-iconbtn, .nb-topbar .nb-navtoggle { width: 40px; height: 40px; } .nb-topbar .nb-search-hint { width: 40px; height: 40px; min-width: 40px; } }

@@ -49,6 +49,7 @@ import { buildShell, root } from "../../scripts/build.mjs";
 // Lanes F and G merged: Home cards, token alternatives, summary strips, rail tooltip, phone groups. Budgets raised.
 // R38-01 (shell/native.ts, captured DOM originals used by every click-time check) and R38-02 (person-close tracking): app measured 28.15 KB gzip, total 145.1 KB; budgets raised to 28.5 and 146 KB.
 // R39-01/R39-02: shell/native.ts gained the captured activation and querySelectorAll accessors, capture.ts the font URL and escaping checks: lazy 75.06 KB gzip measured (budget 75 -> 75.5).
+// X25.27: the 40 px phone rules of the kit (styles.css, data.css, charts.css, in the lazy chunks that embed them): lazy screens measured 76926 B gzip (75.1 KB; was under 75 KB), total 149006 B (within 146 KB), app 28855 B unchanged in budget; lazy budget raised to 75.5 KB.
 const BUDGET = { initialApp: 28.5 * 1024, initialLogin: 36.5 * 1024, loginWithKit: 36.5 * 1024, lazyScreens: 75.5 * 1024, total: 146 * 1024, kit: 52 * 1024 };
 const out = join(root, "dist/shell");
 const gz = (f) => gzipSync(readFileSync(join(out, f)), { level: 9 }).length;
