@@ -2,6 +2,7 @@
   "id": "nebula.explore",
   "name": "Explore (developer sample)",
   "version": "0.1.0",
+  "categories": ["sample"],
   "description": "Developer example, not part of the product (Explorer is the Explore experience). Run a query against any datasource, see a table and a time series chart, and save queries.",
   "engines": { "nebula": "^0.1.0", "sdk": "^0.1.0" },
   "web": { "entry": "web/index.js", "styles": ["web/index.css"], "isolation": "shadow" },

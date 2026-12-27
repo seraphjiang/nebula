@@ -172,14 +172,25 @@ export const VIEWS_CSS = `
 .nbv-detail pre{margin:6px 0 0;padding:8px 10px;max-width:36rem;overflow:auto;font-family:var(--nb-mono);font-size:var(--nb-text-xs);background:var(--nb-muted);border:1px solid var(--nb-border);border-radius:var(--nb-radius)}
 .nbv-detail summary{cursor:pointer;color:var(--nb-link);font-size:var(--nb-text-sm)}
 /* sign-in and setup */
-.nbv-auth{min-height:100vh;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:24px 16px;background:radial-gradient(60rem 30rem at 50% -10%,color-mix(in srgb,var(--nb-primary) 14%,transparent),transparent),var(--nb-bg)}
+.nbv-auth{min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;gap:20px;align-items:center;justify-content:center;padding:24px 16px;background:radial-gradient(60rem 30rem at 50% -10%,color-mix(in srgb,var(--nb-primary) 14%,transparent),transparent),var(--nb-bg)}
 .nbv-auth-card{width:min(26rem,100%);padding:32px;border:1px solid var(--nb-border);border-radius:var(--nb-radius-xl);background:var(--nb-card);box-shadow:var(--nb-shadow-2);display:grid;gap:16px}
 .nbv-auth-brand{display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center}
 .nbv-auth-brand .nb-brand-mark{width:44px;height:44px;border-radius:13px}
 .nbv-auth-title{margin:0;font-size:var(--nb-text-2xl);font-weight:650;letter-spacing:-.025em}
-.nbv-auth-sub{margin:0;color:var(--nb-muted-fg);font-size:var(--nb-text-sm);max-width:30ch}
+.nbv-auth-sub{margin:0;color:var(--nb-muted-fg);font-size:var(--nb-text-sm);max-width:34ch;text-wrap:balance}
+.nbv-auth-title{text-wrap:balance}
 .nbv-auth form{display:grid;gap:14px}
 .nbv-auth .nb-alert{margin:0}
+.nbv-auth-body{display:grid;gap:14px}
+.nbv-pw{position:relative}
+.nbv-pw .nb-input{padding-right:40px}
+.nbv-pw-toggle{position:absolute;right:4px;top:24px;width:32px;height:32px;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:var(--nb-radius);background:transparent;color:var(--nb-muted-fg);cursor:pointer}
+.nbv-pw:has(.nb-error,.nb-hint) .nbv-pw-toggle{top:24px}
+.nbv-pw-toggle:hover{color:var(--nb-fg);background:var(--nb-hover)}
+.nbv-pw-toggle:focus-visible{outline:2px solid var(--nb-ring);outline-offset:0}
+.nbv-auth-foot{display:flex;gap:8px;align-items:center;font-size:var(--nb-text-xs);color:var(--nb-muted-fg)}
+
+.nbv-auth-foot a:hover{color:var(--nb-fg);text-decoration:underline}
 .nbv-divider{display:flex;align-items:center;gap:12px;color:var(--nb-muted-fg);font-size:var(--nb-text-xs)}
 .nbv-divider::before,.nbv-divider::after{content:"";flex:1;height:1px;background:var(--nb-border)}
 .nbv-auth-foot{text-align:center;color:var(--nb-muted-fg);font-size:var(--nb-text-xs);margin:0}

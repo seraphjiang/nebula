@@ -2,6 +2,7 @@
   "id": "nebula.points-contributor",
   "name": "Points contributor (sample)",
   "version": "1.0.0",
+  "categories": ["sample"],
   "description": "Sample contributor: depends on nebula.points-owner and adds two greetings to its sample.greeting point.",
   "engines": { "nebula": "^0.1.0", "sdk": "^0.1.0" },
   "web": { "entry": "web/index.js", "isolation": "shadow" },

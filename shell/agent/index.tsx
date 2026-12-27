@@ -14,7 +14,7 @@ import { createController } from "./controller";
 import { runPaletteAction, type PaletteConfirm } from "./palette-actions";
 import { readRecents, writeRecents } from "../recent";
 import { listSlash, runSlash } from "./slash";
-import { Dock, suggestFor, type UiState } from "./panel";
+import { Dock, suggestFor, type LastSent, type UiState } from "./panel";
 import css from "./agent.css";
 
 const AGENT_MIN = 320, AGENT_DEFAULT = 380;
@@ -87,7 +87,15 @@ export function install(d: InstallDeps): Disposable & { controller: ReturnType<t
     ask: (p: string, origin: string) => { setUi({ open: true }); void controller.send(`[sent by extension ${origin}] ${p}`); },
     notify: (m: string) => d.notify({ level: "info", title: "Agent", body: m }),
   };
+  // What went with the most recent message (and what did not), shown under the chips. Cleared with the conversation.
+  let lastSent: LastSent | undefined;
+  controller.subscribe(() => { if (controller.state.entries.length === 0 && lastSent) { lastSent = undefined; uiSubs.forEach((f) => f()); } });
   const onSend = (t: string) => {
+    if (!t.trim().startsWith("/")) {
+      const es = buildContextParts(contextInput(), { page: pageName(d.currentPath()) }).entries.filter((e) => !["uiComponents", "frontendActions", "howToUse"].includes(e.id));
+      lastSent = { sent: es.filter((e) => e.sent).map((e) => e.label), withheld: es.filter((e) => !e.sent).map((e) => e.label), bytes: es.reduce((n, e) => n + e.bytes, 0), pageData: sendPageData };
+      uiSubs.forEach((f) => f());
+    }
     if (t.trim().startsWith("/")) void runSlash(slashHost, t).then((handled) => { if (!handled) void controller.send(t); });
     else void controller.send(t);
   };
@@ -174,7 +182,7 @@ export function install(d: InstallDeps): Disposable & { controller: ReturnType<t
   const mq = matchMedia("(min-width:701px)");
   mq.addEventListener("change", syncPad);
   const rerender = () => render(
-    <Root><Dock onSend={onSend} entries={contextEntries()} sendPageData={sendPageData} onSendPageData={(v) => { sendPageData = v; uiSubs.forEach((f) => f()); }} suggestions={suggestions()} maxWidth={maxWidth} defaultWidth={AGENT_DEFAULT} minWidth={AGENT_MIN} controller={controller} registry={d.registry} actions={actions} ui={ui} setUi={setUi} commands={commands} recent={recents} onRan={remember} fallback={fallback} /></Root>, mountEl);
+    <Root><Dock lastSent={lastSent} onSend={onSend} entries={contextEntries()} sendPageData={sendPageData} onSendPageData={(v) => { sendPageData = v; uiSubs.forEach((f) => f()); }} suggestions={suggestions()} maxWidth={maxWidth} defaultWidth={AGENT_DEFAULT} minWidth={AGENT_MIN} controller={controller} registry={d.registry} actions={actions} ui={ui} setUi={setUi} commands={commands} recent={recents} onRan={remember} fallback={fallback} /></Root>, mountEl);
   uiSubs.add(rerender);
   rerender();
   d.bus.emit("core.agent.state", { open: ui.open, maximized: ui.maximized, width: ui.width });
