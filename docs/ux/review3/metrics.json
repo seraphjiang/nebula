@@ -17,6 +17,7 @@
       "rowHeight": 0,
       "charsPerControl": 24.8,
       "pageHeight": 900,
+      "minTarget": 22,
       "scrollScreens": 1
     },
     "home-empty@1440": {
@@ -34,6 +35,7 @@
       "rowHeight": 0,
       "charsPerControl": 48.6,
       "pageHeight": 902,
+      "minTarget": 22,
       "scrollScreens": 1
     },
     "explorer@1440": {
@@ -43,14 +45,15 @@
       "inkOccupancy": 0.42,
       "contentRatio": 0.33,
       "emptyShare": 0.57,
-      "chars": 698,
+      "chars": 699,
       "controls": 58,
       "minFont": 12,
       "medianFont": 12,
       "lineHeight": 18,
       "rowHeight": 29,
-      "charsPerControl": 12,
+      "charsPerControl": 12.1,
       "pageHeight": 900,
+      "minTarget": 18,
       "scrollScreens": 1
     },
     "explorer-row-open@1440": {
@@ -60,7 +63,7 @@
       "inkOccupancy": 0.46,
       "contentRatio": 0.36,
       "emptyShare": 0.54,
-      "chars": 778,
+      "chars": 779,
       "controls": 74,
       "minFont": 12,
       "medianFont": 12,
@@ -68,6 +71,7 @@
       "rowHeight": 29,
       "charsPerControl": 10.5,
       "pageHeight": 900,
+      "minTarget": 18,
       "scrollScreens": 1
     },
     "metrics@1440": {
@@ -85,6 +89,7 @@
       "rowHeight": 0,
       "charsPerControl": 15.3,
       "pageHeight": 976,
+      "minTarget": 18,
       "scrollScreens": 1.1
     },
     "traces@1440": {
@@ -102,6 +107,7 @@
       "rowHeight": 59.5,
       "charsPerControl": 20.3,
       "pageHeight": 900,
+      "minTarget": 22,
       "scrollScreens": 1
     },
     "traces-results@1440": {
@@ -119,6 +125,7 @@
       "rowHeight": 59.5,
       "charsPerControl": 17.5,
       "pageHeight": 900,
+      "minTarget": 22,
       "scrollScreens": 1
     },
     "trace-detail@1440": {
@@ -128,7 +135,7 @@
       "inkOccupancy": 0.4,
       "contentRatio": 0.31,
       "emptyShare": 0.47,
-      "chars": 890,
+      "chars": 892,
       "controls": 33,
       "minFont": 12,
       "medianFont": 13,
@@ -136,6 +143,7 @@
       "rowHeight": 42.8,
       "charsPerControl": 27,
       "pageHeight": 900,
+      "minTarget": 18,
       "scrollScreens": 1
     },
     "dashboards@1440": {
@@ -153,6 +161,7 @@
       "rowHeight": 0,
       "charsPerControl": 17.1,
       "pageHeight": 900,
+      "minTarget": 28,
       "scrollScreens": 1
     },
     "dashboard-view@1440": {
@@ -170,6 +179,7 @@
       "rowHeight": 0,
       "charsPerControl": 26.5,
       "pageHeight": 900,
+      "minTarget": 21,
       "scrollScreens": 1
     },
     "dashboard-editor@1440": {
@@ -187,6 +197,7 @@
       "rowHeight": 0,
       "charsPerControl": 23.8,
       "pageHeight": 900,
+      "minTarget": 18,
       "scrollScreens": 1
     },
     "dashboard-panel-editor@1440": {
@@ -204,6 +215,7 @@
       "rowHeight": 0,
       "charsPerControl": 23.1,
       "pageHeight": 900,
+      "minTarget": 18,
       "scrollScreens": 1
     },
     "search@1440": {
@@ -221,6 +233,7 @@
       "rowHeight": 0,
       "charsPerControl": 27.4,
       "pageHeight": 900,
+      "minTarget": 24,
       "scrollScreens": 1
     },
     "datasources@1440": {
@@ -238,6 +251,7 @@
       "rowHeight": 59.5,
       "charsPerControl": 33.5,
       "pageHeight": 900,
+      "minTarget": 18,
       "scrollScreens": 1
     },
     "datasources-add@1440": {
@@ -255,6 +269,7 @@
       "rowHeight": 59.5,
       "charsPerControl": 32.2,
       "pageHeight": 900,
+      "minTarget": 18,
       "scrollScreens": 1
     },
     "sample-data@1440": {
@@ -272,6 +287,7 @@
       "rowHeight": 0,
       "charsPerControl": 50.2,
       "pageHeight": 1291,
+      "minTarget": 32,
       "scrollScreens": 1.4
     },
     "migrate@1440": {
@@ -289,6 +305,7 @@
       "rowHeight": 0,
       "charsPerControl": 33.3,
       "pageHeight": 1242,
+      "minTarget": 32,
       "scrollScreens": 1.4
     },
     "settings@1440": {
@@ -306,6 +323,7 @@
       "rowHeight": 0,
       "charsPerControl": 37.6,
       "pageHeight": 900,
+      "minTarget": 21,
       "scrollScreens": 1
     },
     "settings-tokens@1440": {
@@ -323,6 +341,7 @@
       "rowHeight": 0,
       "charsPerControl": 45.8,
       "pageHeight": 900,
+      "minTarget": 32,
       "scrollScreens": 1
     },
     "admin-installed@1440": {
@@ -340,6 +359,7 @@
       "rowHeight": 56.5,
       "charsPerControl": 29.2,
       "pageHeight": 1074,
+      "minTarget": 28,
       "scrollScreens": 1.2
     },
     "admin-store@1440": {
@@ -357,6 +377,7 @@
       "rowHeight": 74.5,
       "charsPerControl": 70.9,
       "pageHeight": 900,
+      "minTarget": 28,
       "scrollScreens": 1
     },
     "admin-audit@1440": {
@@ -374,6 +395,7 @@
       "rowHeight": 43,
       "charsPerControl": 68.1,
       "pageHeight": 1631,
+      "minTarget": 20,
       "scrollScreens": 1.8
     },
     "me-extensions@1440": {
@@ -391,6 +413,7 @@
       "rowHeight": 0,
       "charsPerControl": 86.6,
       "pageHeight": 1207,
+      "minTarget": 20,
       "scrollScreens": 1.3
     },
     "devtools@1440": {
@@ -400,14 +423,15 @@
       "inkOccupancy": 0.46,
       "contentRatio": 0.36,
       "emptyShare": 0.42,
-      "chars": 5272,
+      "chars": 5283,
       "controls": 40,
       "minFont": 12,
       "medianFont": 13,
       "lineHeight": 19.5,
       "rowHeight": 52,
-      "charsPerControl": 131.8,
+      "charsPerControl": 132.1,
       "pageHeight": 1050,
+      "minTarget": 18,
       "scrollScreens": 1.2
     },
     "hello@1440": {
@@ -425,6 +449,7 @@
       "rowHeight": 0,
       "charsPerControl": 15.2,
       "pageHeight": 900,
+      "minTarget": 32,
       "scrollScreens": 1
     },
     "feedback-dialog@1440": {
@@ -442,6 +467,7 @@
       "rowHeight": 0,
       "charsPerControl": 32.3,
       "pageHeight": 900,
+      "minTarget": 22,
       "scrollScreens": 1
     },
     "feedback-inbox@1440": {
@@ -459,6 +485,7 @@
       "rowHeight": 57,
       "charsPerControl": 17.8,
       "pageHeight": 900,
+      "minTarget": 26,
       "scrollScreens": 1
     },
     "migrate-wizard@1440": {
@@ -476,6 +503,7 @@
       "rowHeight": 0,
       "charsPerControl": 26.4,
       "pageHeight": 900,
+      "minTarget": 21,
       "scrollScreens": 1
     },
     "palette@1440": {
@@ -493,6 +521,7 @@
       "rowHeight": 0,
       "charsPerControl": 21.7,
       "pageHeight": 900,
+      "minTarget": 22,
       "scrollScreens": 1
     },
     "agent-panel@1440": {
@@ -510,6 +539,7 @@
       "rowHeight": 0,
       "charsPerControl": 29.6,
       "pageHeight": 900,
+      "minTarget": 20,
       "scrollScreens": 1
     },
     "signin@1440": {
@@ -527,6 +557,7 @@
       "rowHeight": 0,
       "charsPerControl": 88,
       "pageHeight": 900,
+      "minTarget": 22,
       "scrollScreens": 1
     },
     "not-found@1440": {
@@ -544,15 +575,16 @@
       "rowHeight": 0,
       "charsPerControl": 15.3,
       "pageHeight": 900,
+      "minTarget": 32,
       "scrollScreens": 1
     },
     "home@390": {
       "viewport": "390x844",
       "chromeShare": 0.06,
       "mainShare": 0.94,
-      "inkOccupancy": 0.72,
-      "contentRatio": 0.67,
-      "emptyShare": 0.27,
+      "inkOccupancy": 0.74,
+      "contentRatio": 0.7,
+      "emptyShare": 0.24,
       "chars": 465,
       "controls": 18,
       "minFont": 12,
@@ -560,67 +592,71 @@
       "lineHeight": 18,
       "rowHeight": 0,
       "charsPerControl": 25.8,
-      "pageHeight": 1258,
+      "pageHeight": 1286,
+      "minTarget": 22,
       "scrollScreens": 1.5
     },
     "home-empty@390": {
       "viewport": "390x844",
       "chromeShare": 0.06,
       "mainShare": 0.94,
-      "inkOccupancy": 0.4,
-      "contentRatio": 0.38,
-      "emptyShare": 0.56,
-      "chars": 628,
+      "inkOccupancy": 0.41,
+      "contentRatio": 0.39,
+      "emptyShare": 0.55,
+      "chars": 609,
       "controls": 12,
       "minFont": 12,
-      "medianFont": 13,
+      "medianFont": 12.5,
       "lineHeight": 18,
       "rowHeight": 0,
-      "charsPerControl": 52.3,
-      "pageHeight": 1332,
+      "charsPerControl": 50.8,
+      "pageHeight": 1386,
+      "minTarget": 22,
       "scrollScreens": 1.6
     },
     "explorer@390": {
       "viewport": "390x844",
       "chromeShare": 0.06,
       "mainShare": 0.94,
-      "inkOccupancy": 0.67,
-      "contentRatio": 0.63,
-      "emptyShare": 0.31,
-      "chars": 422,
-      "controls": 29,
+      "inkOccupancy": 0.7,
+      "contentRatio": 0.65,
+      "emptyShare": 0.29,
+      "chars": 401,
+      "controls": 28,
       "minFont": 12,
       "medianFont": 12,
       "lineHeight": 18,
       "rowHeight": 50,
-      "charsPerControl": 14.6,
-      "pageHeight": 1073,
-      "scrollScreens": 1.3
+      "charsPerControl": 14.3,
+      "pageHeight": 1285,
+      "minTarget": 40,
+      "scrollScreens": 1.5
     },
     "explorer-row-open@390": {
       "viewport": "390x844",
       "chromeShare": 0.06,
       "mainShare": 0.94,
-      "inkOccupancy": 0.62,
-      "contentRatio": 0.58,
-      "emptyShare": 0.36,
-      "chars": 418,
-      "controls": 31,
+      "inkOccupancy": 0.67,
+      "contentRatio": 0.62,
+      "emptyShare": 0.31,
+      "chars": 354,
+      "controls": 27,
       "minFont": 12,
       "medianFont": 12,
       "lineHeight": 18,
-      "rowHeight": 244.3,
-      "charsPerControl": 13.5,
-      "pageHeight": 1461,
-      "scrollScreens": 1.7
+      "rowHeight": 321.5,
+      "charsPerControl": 13.1,
+      "pageHeight": 1828,
+      "minTarget": 40,
+      "scrollScreens": 2.2
     },
     "metrics@390": {
       "viewport": "390x844",
       "chromeShare": 0.06,
       "mainShare": 0.94,
-      "inkOccupancy": 0.64,
-      "contentRatio": 0.6,
-      "emptyShare": 0.34,
+      "inkOccupancy": 0.61,
+      "contentRatio": 0.57,
+      "emptyShare": 0.37,
       "chars": 337,
       "controls": 25,
       "minFont": 12,
@@ -628,67 +664,71 @@
       "lineHeight": 18,
       "rowHeight": 0,
       "charsPerControl": 13.5,
-      "pageHeight": 1194,
-      "scrollScreens": 1.4
+      "pageHeight": 1468,
+      "minTarget": 40,
+      "scrollScreens": 1.7
     },
     "traces@390": {
       "viewport": "390x844",
       "chromeShare": 0.06,
       "mainShare": 0.94,
-      "inkOccupancy": 0.36,
-      "contentRatio": 0.34,
-      "emptyShare": 0.6,
-      "chars": 340,
-      "controls": 16,
+      "inkOccupancy": 0.62,
+      "contentRatio": 0.59,
+      "emptyShare": 0.35,
+      "chars": 491,
+      "controls": 20,
       "minFont": 12,
-      "medianFont": 13,
-      "lineHeight": 19.5,
-      "rowHeight": 223,
-      "charsPerControl": 21.3,
-      "pageHeight": 1565,
-      "scrollScreens": 1.9
+      "medianFont": 12,
+      "lineHeight": 18,
+      "rowHeight": 92.5,
+      "charsPerControl": 24.6,
+      "pageHeight": 1177,
+      "minTarget": 40,
+      "scrollScreens": 1.4
     },
     "traces-results@390": {
       "viewport": "390x844",
       "chromeShare": 0.06,
       "mainShare": 0.94,
-      "inkOccupancy": 0.36,
-      "contentRatio": 0.34,
-      "emptyShare": 0.6,
-      "chars": 340,
-      "controls": 16,
+      "inkOccupancy": 0.62,
+      "contentRatio": 0.59,
+      "emptyShare": 0.35,
+      "chars": 491,
+      "controls": 20,
       "minFont": 12,
-      "medianFont": 13,
-      "lineHeight": 19.5,
-      "rowHeight": 223,
-      "charsPerControl": 21.3,
-      "pageHeight": 1565,
-      "scrollScreens": 1.9
+      "medianFont": 12,
+      "lineHeight": 18,
+      "rowHeight": 92.5,
+      "charsPerControl": 24.6,
+      "pageHeight": 1177,
+      "minTarget": 40,
+      "scrollScreens": 1.4
     },
     "trace-detail@390": {
       "viewport": "390x844",
       "chromeShare": 0.06,
       "mainShare": 0.94,
-      "inkOccupancy": 0.57,
+      "inkOccupancy": 0.58,
       "contentRatio": 0.54,
       "emptyShare": 0.4,
-      "chars": 479,
+      "chars": 323,
       "controls": 16,
       "minFont": 12,
       "medianFont": 12,
       "lineHeight": 18,
       "rowHeight": 0,
-      "charsPerControl": 29.9,
-      "pageHeight": 1297,
-      "scrollScreens": 1.5
+      "charsPerControl": 20.2,
+      "pageHeight": 1513,
+      "minTarget": 40,
+      "scrollScreens": 1.8
     },
     "dashboards@390": {
       "viewport": "390x844",
       "chromeShare": 0.06,
       "mainShare": 0.94,
-      "inkOccupancy": 0.57,
-      "contentRatio": 0.54,
-      "emptyShare": 0.4,
+      "inkOccupancy": 0.58,
+      "contentRatio": 0.55,
+      "emptyShare": 0.39,
       "chars": 283,
       "controls": 12,
       "minFont": 12,
@@ -697,6 +737,7 @@
       "rowHeight": 0,
       "charsPerControl": 23.6,
       "pageHeight": 844,
+      "minTarget": 40,
       "scrollScreens": 1
     },
     "dashboard-view@390": {
@@ -713,24 +754,26 @@
       "lineHeight": 18,
       "rowHeight": 0,
       "charsPerControl": 18.7,
-      "pageHeight": 1190,
-      "scrollScreens": 1.4
+      "pageHeight": 1226,
+      "minTarget": 28,
+      "scrollScreens": 1.5
     },
     "dashboard-editor@390": {
       "viewport": "390x844",
       "chromeShare": 0.06,
       "mainShare": 0.94,
-      "inkOccupancy": 0.62,
-      "contentRatio": 0.58,
-      "emptyShare": 0.36,
-      "chars": 658,
-      "controls": 26,
+      "inkOccupancy": 0.6,
+      "contentRatio": 0.57,
+      "emptyShare": 0.37,
+      "chars": 312,
+      "controls": 23,
       "minFont": 12,
-      "medianFont": 12,
+      "medianFont": 13,
       "lineHeight": 18,
       "rowHeight": 0,
-      "charsPerControl": 25.3,
-      "pageHeight": 1078,
+      "charsPerControl": 13.6,
+      "pageHeight": 1138,
+      "minTarget": 18,
       "scrollScreens": 1.3
     },
     "dashboard-panel-editor@390": {
@@ -738,42 +781,44 @@
       "chromeShare": 0.06,
       "mainShare": 0.94,
       "inkOccupancy": 0.76,
-      "contentRatio": 0.71,
+      "contentRatio": 0.72,
       "emptyShare": 0.22,
-      "chars": 791,
-      "controls": 33,
+      "chars": 445,
+      "controls": 30,
       "minFont": 12,
       "medianFont": 13,
       "lineHeight": 18,
       "rowHeight": 0,
-      "charsPerControl": 24,
-      "pageHeight": 1078,
+      "charsPerControl": 14.8,
+      "pageHeight": 1138,
+      "minTarget": 18,
       "scrollScreens": 1.3
     },
     "search@390": {
       "viewport": "390x844",
       "chromeShare": 0.06,
       "mainShare": 0.94,
-      "inkOccupancy": 0.61,
-      "contentRatio": 0.57,
-      "emptyShare": 0.37,
-      "chars": 561,
+      "inkOccupancy": 0.62,
+      "contentRatio": 0.58,
+      "emptyShare": 0.36,
+      "chars": 557,
       "controls": 15,
       "minFont": 12,
       "medianFont": 13,
       "lineHeight": 19.5,
       "rowHeight": 0,
-      "charsPerControl": 37.4,
-      "pageHeight": 991,
+      "charsPerControl": 37.1,
+      "pageHeight": 1007,
+      "minTarget": 26,
       "scrollScreens": 1.2
     },
     "datasources@390": {
       "viewport": "390x844",
       "chromeShare": 0.06,
       "mainShare": 0.94,
-      "inkOccupancy": 0.35,
-      "contentRatio": 0.33,
-      "emptyShare": 0.61,
+      "inkOccupancy": 0.34,
+      "contentRatio": 0.32,
+      "emptyShare": 0.62,
       "chars": 476,
       "controls": 10,
       "minFont": 12,
@@ -781,58 +826,62 @@
       "lineHeight": 18,
       "rowHeight": 159.3,
       "charsPerControl": 47.6,
-      "pageHeight": 904,
+      "pageHeight": 910,
+      "minTarget": 40,
       "scrollScreens": 1.1
     },
     "datasources-add@390": {
       "viewport": "390x844",
       "chromeShare": 0.06,
       "mainShare": 0.94,
-      "inkOccupancy": 0.71,
-      "contentRatio": 0.67,
-      "emptyShare": 0.27,
+      "inkOccupancy": 0.73,
+      "contentRatio": 0.69,
+      "emptyShare": 0.25,
       "chars": 1059,
-      "controls": 29,
+      "controls": 28,
       "minFont": 12,
       "medianFont": 13,
       "lineHeight": 19.5,
       "rowHeight": 159.3,
-      "charsPerControl": 36.5,
-      "pageHeight": 904,
+      "charsPerControl": 37.8,
+      "pageHeight": 910,
+      "minTarget": 20,
       "scrollScreens": 1.1
     },
     "sample-data@390": {
       "viewport": "390x844",
       "chromeShare": 0.06,
       "mainShare": 0.94,
-      "inkOccupancy": 0.55,
-      "contentRatio": 0.52,
-      "emptyShare": 0.42,
-      "chars": 888,
+      "inkOccupancy": 0.56,
+      "contentRatio": 0.53,
+      "emptyShare": 0.41,
+      "chars": 884,
       "controls": 12,
       "minFont": 12,
       "medianFont": 13,
       "lineHeight": 19.5,
       "rowHeight": 0,
-      "charsPerControl": 74,
-      "pageHeight": 1744,
+      "charsPerControl": 73.7,
+      "pageHeight": 1774,
+      "minTarget": 40,
       "scrollScreens": 2.1
     },
     "migrate@390": {
       "viewport": "390x844",
       "chromeShare": 0.06,
       "mainShare": 0.94,
-      "inkOccupancy": 0.51,
-      "contentRatio": 0.48,
-      "emptyShare": 0.46,
-      "chars": 661,
+      "inkOccupancy": 0.49,
+      "contentRatio": 0.46,
+      "emptyShare": 0.48,
+      "chars": 595,
       "controls": 14,
       "minFont": 12,
       "medianFont": 13,
       "lineHeight": 19.5,
       "rowHeight": 0,
-      "charsPerControl": 47.2,
-      "pageHeight": 1524,
+      "charsPerControl": 42.5,
+      "pageHeight": 1536,
+      "minTarget": 40,
       "scrollScreens": 1.8
     },
     "settings@390": {
@@ -850,6 +899,7 @@
       "rowHeight": 0,
       "charsPerControl": 58.2,
       "pageHeight": 1358,
+      "minTarget": 34,
       "scrollScreens": 1.6
     },
     "settings-tokens@390": {
@@ -867,15 +917,16 @@
       "rowHeight": 0,
       "charsPerControl": 65.2,
       "pageHeight": 1159,
+      "minTarget": 34,
       "scrollScreens": 1.4
     },
     "admin-installed@390": {
       "viewport": "390x844",
       "chromeShare": 0.06,
       "mainShare": 0.94,
-      "inkOccupancy": 0.41,
-      "contentRatio": 0.38,
-      "emptyShare": 0.56,
+      "inkOccupancy": 0.44,
+      "contentRatio": 0.42,
+      "emptyShare": 0.52,
       "chars": 454,
       "controls": 16,
       "minFont": 12,
@@ -884,24 +935,26 @@
       "rowHeight": 145,
       "charsPerControl": 28.4,
       "pageHeight": 844,
+      "minTarget": 40,
       "scrollScreens": 1
     },
     "admin-store@390": {
       "viewport": "390x844",
       "chromeShare": 0.06,
       "mainShare": 0.94,
-      "inkOccupancy": 0.46,
-      "contentRatio": 0.43,
-      "emptyShare": 0.5,
+      "inkOccupancy": 0.45,
+      "contentRatio": 0.42,
+      "emptyShare": 0.52,
       "chars": 869,
       "controls": 13,
       "minFont": 12,
       "medianFont": 13,
       "lineHeight": 19.5,
-      "rowHeight": 169,
+      "rowHeight": 181,
       "charsPerControl": 66.8,
-      "pageHeight": 1277,
-      "scrollScreens": 1.5
+      "pageHeight": 1319,
+      "minTarget": 40,
+      "scrollScreens": 1.6
     },
     "admin-audit@390": {
       "viewport": "390x844",
@@ -909,7 +962,7 @@
       "mainShare": 0.94,
       "inkOccupancy": 0.48,
       "contentRatio": 0.45,
-      "emptyShare": 0.49,
+      "emptyShare": 0.48,
       "chars": 486,
       "controls": 14,
       "minFont": 12,
@@ -917,7 +970,8 @@
       "lineHeight": 19.5,
       "rowHeight": 60,
       "charsPerControl": 34.7,
-      "pageHeight": 2272,
+      "pageHeight": 2290,
+      "minTarget": 40,
       "scrollScreens": 2.7
     },
     "me-extensions@390": {
@@ -935,15 +989,16 @@
       "rowHeight": 0,
       "charsPerControl": 108.5,
       "pageHeight": 844,
+      "minTarget": 20,
       "scrollScreens": 1
     },
     "devtools@390": {
       "viewport": "390x844",
       "chromeShare": 0.06,
       "mainShare": 0.94,
-      "inkOccupancy": 0.52,
-      "contentRatio": 0.48,
-      "emptyShare": 0.45,
+      "inkOccupancy": 0.53,
+      "contentRatio": 0.5,
+      "emptyShare": 0.44,
       "chars": 767,
       "controls": 13,
       "minFont": 12,
@@ -951,7 +1006,8 @@
       "lineHeight": 18,
       "rowHeight": 52,
       "charsPerControl": 59,
-      "pageHeight": 1296,
+      "pageHeight": 1308,
+      "minTarget": 34,
       "scrollScreens": 1.5
     },
     "hello@390": {
@@ -969,15 +1025,16 @@
       "rowHeight": 0,
       "charsPerControl": 26.2,
       "pageHeight": 844,
+      "minTarget": 40,
       "scrollScreens": 1
     },
     "feedback-dialog@390": {
       "viewport": "390x844",
       "chromeShare": 0.06,
       "mainShare": 0.94,
-      "inkOccupancy": 0.83,
-      "contentRatio": 0.78,
-      "emptyShare": 0.16,
+      "inkOccupancy": 0.81,
+      "contentRatio": 0.76,
+      "emptyShare": 0.18,
       "chars": 1046,
       "controls": 28,
       "minFont": 12,
@@ -985,16 +1042,17 @@
       "lineHeight": 18,
       "rowHeight": 0,
       "charsPerControl": 37.4,
-      "pageHeight": 1258,
+      "pageHeight": 1286,
+      "minTarget": 22,
       "scrollScreens": 1.5
     },
     "feedback-inbox@390": {
       "viewport": "390x844",
       "chromeShare": 0.06,
       "mainShare": 0.94,
-      "inkOccupancy": 0.54,
-      "contentRatio": 0.51,
-      "emptyShare": 0.43,
+      "inkOccupancy": 0.58,
+      "contentRatio": 0.54,
+      "emptyShare": 0.4,
       "chars": 491,
       "controls": 27,
       "minFont": 12,
@@ -1003,6 +1061,7 @@
       "rowHeight": 70.5,
       "charsPerControl": 18.2,
       "pageHeight": 844,
+      "minTarget": 36,
       "scrollScreens": 1
     },
     "migrate-wizard@390": {
@@ -1010,8 +1069,8 @@
       "chromeShare": 0.06,
       "mainShare": 0.94,
       "inkOccupancy": 0.4,
-      "contentRatio": 0.37,
-      "emptyShare": 0.57,
+      "contentRatio": 0.38,
+      "emptyShare": 0.56,
       "chars": 462,
       "controls": 16,
       "minFont": 12,
@@ -1019,7 +1078,8 @@
       "lineHeight": 19.5,
       "rowHeight": 0,
       "charsPerControl": 28.9,
-      "pageHeight": 1187,
+      "pageHeight": 1205,
+      "minTarget": 34,
       "scrollScreens": 1.4
     },
     "palette@390": {
@@ -1036,16 +1096,17 @@
       "lineHeight": 18,
       "rowHeight": 0,
       "charsPerControl": 20,
-      "pageHeight": 1258,
+      "pageHeight": 1286,
+      "minTarget": 22,
       "scrollScreens": 1.5
     },
     "agent-panel@390": {
       "viewport": "390x844",
       "chromeShare": 0.06,
       "mainShare": 0.94,
-      "inkOccupancy": 0.84,
-      "contentRatio": 0.79,
-      "emptyShare": 0.15,
+      "inkOccupancy": 0.86,
+      "contentRatio": 0.8,
+      "emptyShare": 0.14,
       "chars": 1011,
       "controls": 31,
       "minFont": 12,
@@ -1053,7 +1114,8 @@
       "lineHeight": 18,
       "rowHeight": 0,
       "charsPerControl": 32.6,
-      "pageHeight": 1258,
+      "pageHeight": 1286,
+      "minTarget": 20,
       "scrollScreens": 1.5
     },
     "signin@390": {
@@ -1071,6 +1133,7 @@
       "rowHeight": 0,
       "charsPerControl": 88,
       "pageHeight": 844,
+      "minTarget": 22,
       "scrollScreens": 1
     },
     "not-found@390": {
@@ -1088,6 +1151,7 @@
       "rowHeight": 0,
       "charsPerControl": 23.4,
       "pageHeight": 844,
+      "minTarget": 40,
       "scrollScreens": 1
     }
   },
@@ -1098,9 +1162,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 75,
+      "ms": 86,
       "path": "Nav: Explorer",
-      "runs": 3
+      "runs": 1
     },
     "reach:Metrics@1440": {
       "steps": 1,
@@ -1108,9 +1172,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 73,
+      "ms": 75,
       "path": "Nav: Metrics",
-      "runs": 3
+      "runs": 1
     },
     "reach:Traces@1440": {
       "steps": 1,
@@ -1118,9 +1182,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 88,
+      "ms": 77,
       "path": "Nav: Traces",
-      "runs": 3
+      "runs": 1
     },
     "reach:Dashboards@1440": {
       "steps": 1,
@@ -1128,9 +1192,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 58,
+      "ms": 46,
       "path": "Nav: Dashboards",
-      "runs": 3
+      "runs": 1
     },
     "reach:Search@1440": {
       "steps": 1,
@@ -1138,9 +1202,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 63,
+      "ms": 53,
       "path": "Nav: Search",
-      "runs": 3
+      "runs": 1
     },
     "reach:Sample data@1440": {
       "steps": 1,
@@ -1148,9 +1212,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 53,
+      "ms": 54,
       "path": "Nav: Sample data",
-      "runs": 3
+      "runs": 1
     },
     "reach:Migration@1440": {
       "steps": 1,
@@ -1158,9 +1222,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 63,
+      "ms": 56,
       "path": "Nav: Migration",
-      "runs": 3
+      "runs": 1
     },
     "reach:Data sources@1440": {
       "steps": 1,
@@ -1168,9 +1232,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 47,
+      "ms": 48,
       "path": "Nav: Data sources",
-      "runs": 3
+      "runs": 1
     },
     "reach:Extensions@1440": {
       "steps": 1,
@@ -1178,9 +1242,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 60,
+      "ms": 62,
       "path": "Nav: Extensions",
-      "runs": 3
+      "runs": 1
     },
     "reach:Feedback@1440": {
       "steps": 1,
@@ -1188,9 +1252,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 75,
+      "ms": 69,
       "path": "Nav: Feedback",
-      "runs": 3
+      "runs": 1
     },
     "reach:Settings@1440": {
       "steps": 1,
@@ -1198,9 +1262,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 67,
+      "ms": 65,
       "path": "Nav: Settings",
-      "runs": 3
+      "runs": 1
     },
     "reach:My extensions@1440": {
       "steps": 1,
@@ -1208,9 +1272,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 67,
+      "ms": 62,
       "path": "Nav: My extensions",
-      "runs": 3
+      "runs": 1
     },
     "reach:Developer tools@1440": {
       "steps": 1,
@@ -1218,9 +1282,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 44,
+      "ms": 50,
       "path": "Nav: Developer tools",
-      "runs": 3
+      "runs": 1
     },
     "reach:Explorer via palette@1440": {
       "steps": 3,
@@ -1228,9 +1292,9 @@
       "typed": 1,
       "keys": 2,
       "decisions": 0,
-      "ms": 105,
+      "ms": 96,
       "path": "Ctrl+K > Type 'explorer' > Enter",
-      "runs": 3
+      "runs": 1
     },
     "first-result:Explorer@1440": {
       "steps": 1,
@@ -1238,9 +1302,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 103,
+      "ms": 112,
       "path": "Nav: Explorer",
-      "runs": 3
+      "runs": 1
     },
     "first-result:Metrics@1440": {
       "steps": 1,
@@ -1248,9 +1312,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 133,
+      "ms": 119,
       "path": "Nav: Metrics",
-      "runs": 3
+      "runs": 1
     },
     "first-result:Traces@1440": {
       "steps": 1,
@@ -1258,9 +1322,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 131,
+      "ms": 125,
       "path": "Nav: Traces",
-      "runs": 3
+      "runs": 1
     },
     "configure:theme@1440": {
       "steps": 2,
@@ -1268,9 +1332,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 294,
+      "ms": 295,
       "path": "Theme menu > Dark",
-      "runs": 3
+      "runs": 1
     },
     "correlate:log-to-trace@1440": {
       "steps": 2,
@@ -1278,9 +1342,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 193,
+      "ms": 218,
       "path": "Nav: Explorer > Related: Trace",
-      "runs": 3
+      "runs": 1
     },
     "correlate:log-to-trace-to-metrics-and-back@1440": {
       "steps": 4,
@@ -1288,9 +1352,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 444,
+      "ms": 435,
       "path": "Nav: Explorer > Related: Trace > Related: Metrics > Back to Logs",
-      "runs": 3
+      "runs": 1
     },
     "correlate:metrics-to-traces@1440": {
       "steps": 2,
@@ -1298,9 +1362,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 470,
+      "ms": 252,
       "path": "Nav: Metrics > Traces for service",
-      "runs": 3
+      "runs": 1
     },
     "add-data-source@1440": {
       "steps": 4,
@@ -1308,7 +1372,7 @@
       "typed": 1,
       "keys": 0,
       "decisions": 0,
-      "ms": 439,
+      "ms": 449,
       "path": "Nav: Data sources > Add data source > URL > Save and test",
       "runs": 1
     },
@@ -1318,7 +1382,7 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 141,
+      "ms": 137,
       "path": "Nav: Sample data > Install (defaults)",
       "runs": 1
     },
@@ -1328,7 +1392,7 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 419,
+      "ms": 433,
       "path": "Nav: Extensions > Row menu > Other policy",
       "runs": 1
     },
@@ -1341,7 +1405,7 @@
       "typed": 1,
       "keys": 1,
       "decisions": 0,
-      "ms": 185,
+      "ms": 207,
       "path": "Alt+Shift+F > Message > Send feedback",
       "runs": 1
     },
@@ -1351,7 +1415,7 @@
       "typed": 1,
       "keys": 1,
       "decisions": 0,
-      "ms": 427,
+      "ms": 423,
       "path": "Alt+Shift+F > Message > Capture this page > Send feedback",
       "runs": 1
     },
@@ -1361,7 +1425,7 @@
       "typed": 1,
       "keys": 0,
       "decisions": 0,
-      "ms": 212,
+      "ms": 245,
       "path": "Top bar: Feedback > Message > Send feedback",
       "runs": 1
     },
@@ -1371,7 +1435,7 @@
       "typed": 1,
       "keys": 0,
       "decisions": 0,
-      "ms": 545,
+      "ms": 265,
       "path": "Nav: Feedback > Send feedback > Message > Send",
       "runs": 1
     },
@@ -1381,7 +1445,7 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 224,
+      "ms": 199,
       "path": "Nav: Migration > Tile: Prometheus > Continue > Save and continue to plan",
       "runs": 1
     },
@@ -1391,7 +1455,7 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 818,
+      "ms": 797,
       "path": "Nav: Extensions > Tab: Store > Install > Accept unsigned > Install and enable",
       "runs": 1
     },
@@ -1401,9 +1465,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 341,
+      "ms": 304,
       "path": "Open navigation > Nav: Explorer",
-      "runs": 3
+      "runs": 1
     },
     "reach:Metrics@390": {
       "steps": 2,
@@ -1411,9 +1475,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 303,
+      "ms": 298,
       "path": "Open navigation > Nav: Metrics",
-      "runs": 3
+      "runs": 1
     },
     "reach:Traces@390": {
       "steps": 2,
@@ -1421,9 +1485,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 303,
+      "ms": 286,
       "path": "Open navigation > Nav: Traces",
-      "runs": 3
+      "runs": 1
     },
     "reach:Dashboards@390": {
       "steps": 2,
@@ -1431,9 +1495,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 303,
+      "ms": 301,
       "path": "Open navigation > Nav: Dashboards",
-      "runs": 3
+      "runs": 1
     },
     "reach:Search@390": {
       "steps": 2,
@@ -1441,9 +1505,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 313,
+      "ms": 311,
       "path": "Open navigation > Nav: Search",
-      "runs": 3
+      "runs": 1
     },
     "reach:Sample data@390": {
       "steps": 2,
@@ -1451,9 +1515,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 299,
+      "ms": 302,
       "path": "Open navigation > Nav: Sample data",
-      "runs": 3
+      "runs": 1
     },
     "reach:Migration@390": {
       "steps": 2,
@@ -1461,9 +1525,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 319,
+      "ms": 308,
       "path": "Open navigation > Nav: Migration",
-      "runs": 3
+      "runs": 1
     },
     "reach:Data sources@390": {
       "steps": 2,
@@ -1471,9 +1535,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 302,
+      "ms": 298,
       "path": "Open navigation > Nav: Data sources",
-      "runs": 3
+      "runs": 1
     },
     "reach:Extensions@390": {
       "steps": 2,
@@ -1481,9 +1545,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 297,
+      "ms": 291,
       "path": "Open navigation > Nav: Extensions",
-      "runs": 3
+      "runs": 1
     },
     "reach:Feedback@390": {
       "steps": 2,
@@ -1493,7 +1557,7 @@
       "decisions": 0,
       "ms": 319,
       "path": "Open navigation > Nav: Feedback",
-      "runs": 3
+      "runs": 1
     },
     "reach:Settings@390": {
       "steps": 2,
@@ -1501,9 +1565,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 295,
+      "ms": 299,
       "path": "Open navigation > Nav: Settings",
-      "runs": 3
+      "runs": 1
     },
     "reach:My extensions@390": {
       "steps": 2,
@@ -1511,9 +1575,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 289,
+      "ms": 287,
       "path": "Open navigation > Nav: My extensions",
-      "runs": 3
+      "runs": 1
     },
     "reach:Developer tools@390": {
       "steps": 2,
@@ -1521,9 +1585,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 298,
+      "ms": 295,
       "path": "Open navigation > Nav: Developer tools",
-      "runs": 3
+      "runs": 1
     },
     "reach:Explorer via palette@390": {
       "steps": 3,
@@ -1531,9 +1595,9 @@
       "typed": 1,
       "keys": 2,
       "decisions": 0,
-      "ms": 74,
+      "ms": 65,
       "path": "Ctrl+K > Type 'explorer' > Enter",
-      "runs": 3
+      "runs": 1
     },
     "first-result:Explorer@390": {
       "steps": 2,
@@ -1541,9 +1605,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 360,
+      "ms": 357,
       "path": "Open navigation > Nav: Explorer",
-      "runs": 3
+      "runs": 1
     },
     "first-result:Metrics@390": {
       "steps": 2,
@@ -1551,9 +1615,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 382,
+      "ms": 374,
       "path": "Open navigation > Nav: Metrics",
-      "runs": 3
+      "runs": 1
     },
     "first-result:Traces@390": {
       "steps": 2,
@@ -1561,9 +1625,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 374,
+      "ms": 378,
       "path": "Open navigation > Nav: Traces",
-      "runs": 3
+      "runs": 1
     },
     "configure:theme@390": {
       "steps": 2,
@@ -1571,9 +1635,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 299,
+      "ms": 295,
       "path": "Theme menu > Dark",
-      "runs": 3
+      "runs": 1
     },
     "correlate:log-to-trace@390": {
       "steps": 3,
@@ -1581,9 +1645,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 450,
+      "ms": 468,
       "path": "Open navigation > Nav: Explorer > Related: Trace",
-      "runs": 3
+      "runs": 1
     },
     "correlate:log-to-trace-to-metrics-and-back@390": {
       "steps": 5,
@@ -1591,9 +1655,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 735,
+      "ms": 703,
       "path": "Open navigation > Nav: Explorer > Related: Trace > Related: Metrics > Back to Logs",
-      "runs": 3
+      "runs": 1
     },
     "correlate:metrics-to-traces@390": {
       "steps": 3,
@@ -1601,9 +1665,9 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 797,
+      "ms": 488,
       "path": "Open navigation > Nav: Metrics > Traces for service",
-      "runs": 3
+      "runs": 1
     },
     "add-data-source@390": {
       "steps": 5,
@@ -1611,7 +1675,7 @@
       "typed": 1,
       "keys": 0,
       "decisions": 0,
-      "ms": 732,
+      "ms": 723,
       "path": "Open navigation > Nav: Data sources > Add data source > URL > Save and test",
       "runs": 1
     },
@@ -1621,7 +1685,7 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 384,
+      "ms": 394,
       "path": "Open navigation > Nav: Sample data > Install (defaults)",
       "runs": 1
     },
@@ -1631,7 +1695,7 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 790,
+      "ms": 788,
       "path": "Open navigation > Nav: Extensions > Open the extension group > Row menu > Other policy",
       "runs": 1
     },
@@ -1644,7 +1708,7 @@
       "typed": 1,
       "keys": 1,
       "decisions": 0,
-      "ms": 168,
+      "ms": 174,
       "path": "Alt+Shift+F > Message > Send feedback",
       "runs": 1
     },
@@ -1654,7 +1718,7 @@
       "typed": 1,
       "keys": 1,
       "decisions": 0,
-      "ms": 446,
+      "ms": 405,
       "path": "Alt+Shift+F > Message > Capture this page > Send feedback",
       "runs": 1
     },
@@ -1664,7 +1728,7 @@
       "typed": 1,
       "keys": 0,
       "decisions": 0,
-      "ms": 253,
+      "ms": 206,
       "path": "Top bar: Feedback > Message > Send feedback",
       "runs": 1
     },
@@ -1684,7 +1748,7 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 466,
+      "ms": 473,
       "path": "Open navigation > Nav: Migration > Tile: Prometheus > Continue > Save and continue to plan",
       "runs": 1
     },
@@ -1694,7 +1758,7 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 1040,
+      "ms": 1047,
       "path": "Open navigation > Nav: Extensions > Tab: Store > Install > Accept unsigned > Install and enable",
       "runs": 1
     }
