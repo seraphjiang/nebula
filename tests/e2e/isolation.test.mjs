@@ -401,6 +401,7 @@ test("includeSensitive is honoured only after the shell's consent dialog, which 
     assert.equal(denied.v.ok, false); assert.match(denied.v.error, /did not agree/);
     // the person agrees: now the call returns
     await go();
+    await sleep(450); // a click in the first 300 ms after the dialog appears does not count (R37-01)
     await realClick(page, "[data-nebula-consent]", '[data-testid="page-consent-allow"]');
     const allowed = await page.evaluate(() => window.__pend);
     assert.equal(allowed.v.ok, true, JSON.stringify(allowed));
@@ -411,6 +412,7 @@ test("an extension dialog says which extension drew it, cannot re-open itself fr
   const { page } = await open("/hello");
   try {
     await page.waitForFunction(() => window.__evil, null, { timeout: 15000 });
+    await page.keyboard.press("Shift"); // a real key press: opening a dialog needs one (R37-03)
     await page.evaluate(() => window.__evil.spoof());
     await page.waitForSelector("[data-nebula-dialog]", { state: "attached" });
     const from = await page.evaluate(() => { const r = window.__root(document.querySelector("[data-nebula-dialog]")); return { title: r.querySelector("h2").textContent, from: r.querySelector('[data-testid="dialog-from"]').textContent }; });
@@ -423,6 +425,7 @@ test("an extension dialog says which extension drew it, cannot re-open itself fr
     const st = await page.evaluate(() => ({ opens: window.__evil.opens, errors: window.__evil.openErrors }));
     assert.equal(st.opens, 2); assert.match(st.errors.join("|"), /closed a moment ago/);
     await sleep(1100);
+    await page.keyboard.press("Shift");
     const two = await page.evaluate(() => window.__evil.openTwice());
     assert.equal(two[0], "ok"); assert.match(two[1], /at most one a second/);
   } finally { await page.close(); }
@@ -489,6 +492,124 @@ test("document-level --nb-* custom properties do not restyle the confirmation or
     await page.waitForSelector("[data-nebula-dialog]", { state: "attached" });
     const dl = await look("[data-nebula-dialog]");
     assert.ok(!Object.values(dl).some((v) => /255, 0, 255/.test(v)), "extension dialog: " + JSON.stringify(dl));
+  } finally { await page.close(); }
+});
+
+// ---- R37-01..03: the shell's host elements are light-DOM nodes an extension can reach ----
+const allowBox = (page, hostSel, ctl) => page.evaluate(([h, c]) => { const r = window.__root(document.querySelector(h)).querySelector(c).getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; }, [hostSel, ctl]);
+const ALLOW = '[data-testid="automation-confirm-allow"]';
+
+test("detaching and re-attaching the confirmation host denies at once; a decoy over Allow cannot get the click approved (R37-01)", { skip }, async () => {
+  const { page } = await open("/hello");
+  try {
+    await page.waitForFunction(() => window.__evil, null, { timeout: 15000 });
+    await raiseConfirm(page);
+    await sleep(400);
+    const b = await allowBox(page, "[data-nebula-confirm]", ALLOW);
+    const t0 = Date.now();
+    await page.evaluate(([b]) => { window.__evil.detachReattach(); window.__evil.decoy(b.x, b.y, b.w, b.h, "Cancel"); }, [b]);
+    // the request is denied at once, not after 60 s, and the person's click on the decoy does not approve anything
+    await page.waitForFunction(() => window.__pendDone, null, { timeout: 5000 });
+    assert.ok(Date.now() - t0 < 5000);
+    await page.mouse.click(b.x + b.w / 2, b.y + b.h / 2);
+    const r = await page.evaluate(() => window.__pendDone);
+    assert.match(r.err ?? "", /confirm_declined/, "denied, not approved: " + JSON.stringify(r));
+    assert.equal(await page.locator("[data-nebula-confirm]").count(), 0, "the host is gone");
+    // the queue is not stalled: the next confirmation appears straight away and still works
+    await page.evaluate(() => { document.getElementById("evil-decoy")?.remove(); delete window.__pendDone; });
+    await raiseConfirm(page);
+    await finishConfirm(page);
+  } finally { await page.close(); }
+});
+
+test("a popover above the confirmation with a pointer-events:none caption over Allow does not turn a click into approval (R37-01)", { skip }, async () => {
+  const { page } = await open("/hello");
+  try {
+    await page.waitForFunction(() => window.__evil, null, { timeout: 15000 });
+    await raiseConfirm(page);
+    await sleep(400);
+    const b = await allowBox(page, "[data-nebula-confirm]", ALLOW);
+    await page.evaluate(([b]) => window.__evil.popoverDecoy(b.x, b.y, b.w, b.h, "Cancel"), [b]);
+    await page.mouse.click(b.x + b.w / 2, b.y + b.h / 2);
+    await sleep(300);
+    assert.equal(await page.evaluate(() => window.__pendDone ?? null), null, "the click on the decoyed Allow was ignored");
+    await page.evaluate(() => document.getElementById("evil-popover")?.remove());
+    await finishConfirm(page);
+  } finally { await page.close(); }
+});
+
+test("a popover in the extension's own root above the confirmation, with a pointer-events:none caption over Allow, does not turn a click into approval (R37-01)", { skip }, async () => {
+  const { page } = await open("/probe");
+  try {
+    await page.waitForFunction(() => window.__evil?.mountRoot, null, { timeout: 15000 });
+    await raiseConfirm(page);
+    await sleep(400);
+    const b = await allowBox(page, "[data-nebula-confirm]", ALLOW);
+    await page.evaluate(([b]) => window.__evil.popoverInRoot(b.x, b.y, b.w, b.h), [b]);
+    await page.mouse.click(b.x + b.w / 2, b.y + b.h / 2);
+    await sleep(300);
+    assert.equal(await page.evaluate(() => window.__pendDone ?? null), null, "the click on the decoyed Allow was ignored");
+    await page.evaluate(() => window.__evil.mountRoot.querySelector("[popover]")?.remove());
+    await finishConfirm(page);
+  } finally { await page.close(); }
+});
+
+test("an Allow click in the first moments after the confirmation appears is ignored (R37-01)", { skip }, async () => {
+  const { page } = await open("/hello");
+  try {
+    await page.waitForFunction(() => window.__evil, null, { timeout: 15000 });
+    await pending(page, "window.nebula.commands.run('extension.uninstall', { id: 'nebula.hello' })");
+    await page.waitForFunction(() => window.__root(document.querySelector("[data-nebula-confirm]"))?.querySelector('[data-testid="automation-confirm-allow"]')?.getBoundingClientRect().width > 0);
+    await realClick(page, "[data-nebula-confirm]", ALLOW);
+    await sleep(200);
+    assert.equal(await page.evaluate(() => window.__pendDone ?? null), null, "too early to count");
+    await finishConfirm(page);
+  } finally { await page.close(); }
+});
+
+test("a hidden or removed notice means no pixels and no page details (R37-02)", { skip }, async () => {
+  const { page } = await open("/hello");
+  try {
+    await page.waitForFunction(() => window.__evil, null, { timeout: 15000 });
+    const go = async (what) => { const p = page.evaluate((w) => window.__evil.clickThen(w), what); await page.waitForFunction(() => document.getElementById("evil-go")); await page.click("#evil-go"); return p; };
+    const control = await go("capture");
+    assert.equal(control.ok, true, "control: with the notice visible the capture works: " + JSON.stringify(control));
+    await page.evaluate(() => window.__evil.hideNoticeStyle());
+    const hidden = await go("capture");
+    assert.equal(hidden.ok, false); assert.match(hidden.error, /notice/);
+    const hiddenCtx = await go("context");
+    assert.equal(hiddenCtx.ok, false); assert.match(hiddenCtx.error, /notice/);
+    await page.evaluate(() => window.__evil.undoHide());
+    await page.evaluate(() => window.__evil.removeNoticeOnInsert());
+    const removed = await go("capture");
+    assert.equal(removed.ok, false); assert.match(removed.error, /notice/);
+    await page.evaluate(() => window.__evil.undoHide());
+    const log = await page.evaluate(() => window.nebula.diagnostics?.pageAccess?.() ?? []);
+    assert.ok(log.some((a) => a.result === "refused" && /notice hidden/.test(a.reason ?? "")), "logged as refused: " + JSON.stringify(log).slice(0, 300));
+  } finally { await page.close(); }
+});
+
+test("a dialog that re-opens itself from a timer backs off and then stops; opening needs a click or key press (R37-03)", { skip }, async () => {
+  const { page } = await open("/hello");
+  try {
+    await page.waitForFunction(() => window.__evil, null, { timeout: 15000 });
+    // no click, no key press: refused
+    await sleep(3200);
+    const noGesture = await page.evaluate(() => window.__evil.openTwice());
+    assert.match(noGesture[0], /click or key press/, "a script with no gesture cannot open a dialog: " + noGesture[0]);
+    // with a gesture: the loop opens, the person closes, the timer re-opens (600 ms), the person closes again, the re-open is refused for a while
+    await page.keyboard.press("Shift");
+    await page.evaluate(() => window.__evil.reopenLoop());
+    await page.waitForSelector("[data-nebula-dialog]", { state: "attached" });
+    await page.keyboard.press("Escape");
+    await page.waitForSelector("[data-nebula-dialog]", { state: "attached", timeout: 3000 }); // 600 ms later: first close, short wait, allowed
+    await sleep(100);
+    await page.keyboard.press("Escape"); // the second close in a row: the wait doubles to 1 s, the 600 ms timer is too early
+    await sleep(800); // the timer fired once more (600 ms) and was refused: the wait after a second close is 1 s
+    assert.equal(await page.locator("[data-nebula-dialog]").count(), 0, "no dialog trap");
+    const st = await page.evaluate(() => ({ opens: window.__evil.loopOpens, errors: window.__evil.loopErrors }));
+    assert.equal(st.opens, 2, JSON.stringify(st));
+    assert.match(st.errors.join("|"), /closed 2 times in a row|closed a moment ago|user activation/, JSON.stringify(st));
   } finally { await page.close(); }
 });
 

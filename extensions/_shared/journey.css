@@ -4,6 +4,7 @@
 .jr-k { color: var(--nb-muted-fg); font-weight: 600; }
 .jr-chip, .jr-hop, .jr-link { font: inherit; cursor: pointer; border-radius: 999px; padding: 2px 10px; min-height: 24px; display: inline-flex; align-items: center; gap: 4px; text-decoration: none; border: 1px solid var(--nb-border-strong); background: var(--nb-card); color: var(--nb-link); }
 .jr-chip { background: var(--nb-accent); color: var(--nb-accent-fg); font-weight: 600; }
+.jr-dest { font-weight: 400; opacity: .85; max-width: 26ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .jr-hop { color: var(--nb-muted-fg); }
 .jr-chip:hover, .jr-hop:hover, .jr-link:hover { background: var(--nb-hover); }
 .jr-chip:focus-visible, .jr-hop:focus-visible, .jr-link:focus-visible { outline: 2px solid var(--nb-ring); outline-offset: 2px; }

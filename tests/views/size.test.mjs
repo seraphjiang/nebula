@@ -45,7 +45,8 @@ import { buildShell, root } from "../../scripts/build.mjs";
 // X25 lanes A+C merge (full-window dialogs, toast placement, 12 px minimum font, Settings hub): sign-in measured 35.98 KB gzip (was 34.9); budget raised to 36.5 KB. App 25.6, lazy 70.7, total 138.3 KB stay inside.
 // R36-01..03 (page service guard, top-layer confirm and dialogs, pinned tokens, dialog rate limit): initial app measured 26.1 KB gzip (token snapshot, input
 // listener, guard wiring in app.ts; budget 25.5 -> 26.5); lazy chunks 71.7 KB (pageguard.ts, toplayer, attribution; 71 -> 72.5); total 138.8 KB (139 -> 140).
-const BUDGET = { initialApp: 26.5 * 1024, initialLogin: 36.5 * 1024, loginWithKit: 36.5 * 1024, lazyScreens: 72.5 * 1024, total: 140 * 1024, kit: 52 * 1024 };
+// R37-01..03: the shell-owned surface watcher (toplayer.ts watchSurface, noticeShown), notice verification and the dialog back-off: lazy 72.7 KB gzip, total 140.0 KB; budgets raised to 73.5 and 141 KB.
+const BUDGET = { initialApp: 26.5 * 1024, initialLogin: 36.5 * 1024, loginWithKit: 36.5 * 1024, lazyScreens: 73.5 * 1024, total: 141 * 1024, kit: 52 * 1024 };
 const out = join(root, "dist/shell");
 const gz = (f) => gzipSync(readFileSync(join(out, f)), { level: 9 }).length;
 const bare = (f) => [...readFileSync(join(out, f), "utf8").matchAll(/(?:^|[;}])\s*(?:import|export)\s*(?:[^"'`;]*?from)?\s*"((?:@nebula\/|preact)[^"]*)"/g)].map((m) => kitFiles[m[1]]).filter(Boolean);

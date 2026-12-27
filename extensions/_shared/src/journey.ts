@@ -14,7 +14,21 @@ interface Journey { trail: Hop[]; pending?: { page: string; t: number }; here?: 
 export const pageOf = (path: string): string => "/" + (path.split("?")[0]!.split("/")[1] ?? "");
 const SIGNAL: Record<string, Signal> = { "/explorer": "logs", "/traces": "traces", "/metrics": "metrics" };
 export const signalOf = (path: string): Signal | undefined => SIGNAL[pageOf(path)];
-const safeHref = (h: string) => /^\/(explorer|traces|metrics)(?:[/?]|$)/.test(h) && h.length <= 2500;
+/** R37-05: a hop is only ever an in-app path to one of the three signal pages (no scheme, no "//host", no backslash, no dot segments, no control characters). The trail lives in sessionStorage, which any extension can write. */
+export const safeHref = (h: unknown): h is string => {
+  if (typeof h !== "string" || h.length > 2500 || !/^\/(explorer|traces|metrics)(?:[/?]|$)/.test(h) || /[\\\u0000-\u001f\u007f]|\/\/|\/\.\.?(?:[/?]|$)/.test(h.split("?")[0]!)) return false;
+  try { const u = new URL(h, "http://nebula.invalid"); return u.origin === "http://nebula.invalid" && SIGNAL[pageOf(u.pathname)] !== undefined; } catch { return false; }
+};
+const PAGE = { logs: "Logs", traces: "Traces", metrics: "Metrics" } as const;
+/** A short readable name for where a hop leads, for the back chip: the page and the start of what it will run ("Logs: service:api"). Never the raw address. */
+export function describeHref(h: string): string {
+  if (!safeHref(h)) return "";
+  const u = new URL(h, "http://nebula.invalid"), sig = SIGNAL[pageOf(u.pathname)]!;
+  const q = u.searchParams.get("q") ?? u.searchParams.get("query") ?? u.searchParams.get("expr") ?? u.searchParams.get("service") ?? "";
+  const id = u.pathname.split("/")[2] ?? "";
+  const what = (q || (id ? "trace " + id : "")).replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
+  return what ? `${PAGE[sig]}: ${what.length > 40 ? what.slice(0, 39) + "…" : what}` : PAGE[sig];
+}
 
 function read(): Journey {
   try {
@@ -47,7 +61,7 @@ export function trailAt(path: string): Hop[] {
 /** Go back to hop `i` of the trail: drops it and everything after it, marks the arrival (the page runs, as it did when the person left it). Returns the address. */
 export function backTo(i: number): string | undefined {
   const j = read(), hop = j.trail[i];
-  if (!hop) return undefined;
+  if (!hop || !safeHref(hop.href)) return undefined;
   write({ trail: j.trail.slice(0, i), pending: { page: pageOf(hop.href), t: Date.now() }, here: j.here });
   markPivot(hop.href);
   return hop.href;

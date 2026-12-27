@@ -120,7 +120,7 @@ func TestHTTPSubmitRefusesAPITokens(t *testing.T) {
 	s, _, _ := newSvc(t, func(l *Limits) { l.RatePerHour = 0 })
 	auth := httpapi.TokenAuth{
 		"sess": {TenantID: "A", UserID: "u", Roles: []string{"member"}, Scopes: []string{"read"}},
-		"tok":  {TenantID: "A", UserID: "u", Roles: []string{"token"}, Scopes: []string{"read", "write", "admin"}},
+		"tok":  {TenantID: "A", UserID: "u", Roles: []string{"member"}, AuthMethod: tenant.AuthToken, Scopes: []string{"read", "write", "admin"}},
 	}
 	srv, err := httpapi.New(httpapi.Config{Version: "t", AllowUnhandled: true, Auth: []httpapi.Authenticator{auth}, Modules: []httpapi.Module{s.Module()}},
 		sp, extensions.New(store.NewMemory(), cat, extensions.Config{}), cat)

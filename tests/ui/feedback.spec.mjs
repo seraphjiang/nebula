@@ -200,8 +200,10 @@ test.describe("Feedback extension", () => {
     const offered = (await describe(page)).commands.map((c) => c.id);
     for (const n of ["open", "set-draft", "capture", "attach-page-details", "hide-area", "send", "get-draft", "remove-screenshot"]) expect(offered).toContain(X(n));
     expect(offered).not.toContain(X("inbox-state"));
+    await page.keyboard.press("Shift"); // R37-03: opening a dialog needs a click or key press from the person (the person asked for the dialog)
     expect((await runCommand(page, X("set-draft"), { category: "idea", text: "Scripted idea" })).result).toMatchObject({ open: true, category: "idea", chars: 13 });
     // R36-01: a script (or a model) cannot take the picture or read the page: the shell wants a person's click or key press. The person does those two steps.
+    await page.waitForTimeout(3300); // the key press above is no longer recent (the shell counts input from the last 3 s)
     const refused = await runCommand(page, X("capture"), {});
     expect(refused.ok).toBe(false);
     expect(JSON.stringify(refused)).toMatch(/click or key press/);
@@ -270,6 +272,7 @@ test.describe("Feedback extension", () => {
       await page.getByTestId("back").click();
       await expect(page.getByTestId("feedback-table")).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+      await sleep(600); // the shell refuses a dialog opened less than 500 ms after the extension's last one closed (R36-02)
       await page.getByTestId("new-feedback").click();
       await form(page).waitFor();
       await sleep(300);

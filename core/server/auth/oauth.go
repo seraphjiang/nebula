@@ -706,7 +706,7 @@ func (s *Service) hOAuthToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	scopes, ds := parseList(row.scopes), parseList(row.ds)
-	p := tenant.Principal{TenantID: row.tenant, UserID: row.user, Name: u.Username, Roles: []string{"oauth"}, Scopes: scopes}
+	p := tenant.Principal{TenantID: row.tenant, UserID: row.user, Name: u.Username, Roles: []string{"oauth"}, Scopes: scopes, AuthMethod: tenant.AuthOAuth}
 	if !slices.Contains(ds, "*") {
 		p.Datasources = ds
 	}

@@ -21,6 +21,7 @@ export async function runWithPerson(page, id, input, decision = "allow") {
   const pending = runCommand(page, id, input);
   const btn = page.getByTestId(decision === "allow" ? "automation-confirm-allow" : "automation-confirm-cancel");
   await btn.waitFor();
+  await page.waitForTimeout(450); // a person reads the dialog first; the shell ignores an Allow click in the first 300 ms (R37-01)
   await btn.click(); // a trusted click: this is the person
   return pending;
 }

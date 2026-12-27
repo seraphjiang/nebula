@@ -3,11 +3,12 @@
 // second closed root inside it with the extension's own manifest styles, so neither can reach the other. It is marked
 // data-nebula-capture-ignore so page capture never includes the dialog that asked for the capture.
 // R36-02/03: the shell draws "From <extension name>" under the title (not part of the definition, so an extension cannot change or hide it),
+// R37-01: the host is watched; if an extension detaches or moves it (which drops the dialog out of the top layer and would leave the page inert) the dialog closes.
 // the dialog is shown in the browser top layer (showModal, no z-index outranks it) and its tokens are pinned to boot-time values (tokens.ts).
 import type { DialogDef, DialogHandle, MountProps, ThemeApi } from "../packages/sdk/src/index";
 import { iconEl } from "../packages/ui/src/icons";
 import { pinTokens } from "./tokens";
-import { SCRIM_CSS } from "./toplayer";
+import { SCRIM_CSS, watchSurface, type Surface } from "./toplayer";
 
 const CSS = `:host{all:initial}
 ${SCRIM_CSS}dialog.scrim{padding:16px}
@@ -71,6 +72,7 @@ export function createDialogs(d: DialogDeps) {
       const hs = document.createElement("style"); hs.textContent = ":host{display:block;color:var(--nb-fg);font:var(--nb-font-size)/var(--nb-leading) var(--nb-font)}"; bodyRoot.append(hs);
       panel.append(head, from, bodyHost); scrim.append(panel); root.append(link, style, scrim);
 
+      let surface: Surface | undefined;
       let mountD: { dispose(): void } | void | undefined, closed = false;
       const ac = new AbortController();
       const page = d.pageRoot();
@@ -89,7 +91,7 @@ export function createDialogs(d: DialogDeps) {
         close() {
           if (closed) return; closed = true;
           document.removeEventListener("keydown", onKey, true);
-          ac.abort();
+          ac.abort(); surface?.stop();
           try { mountD?.dispose(); } catch (e) { console.error("[nebula] dialog unmount failed", e); }
           host.remove();
           if (page) page.inert = wasInert;
@@ -107,6 +109,7 @@ export function createDialogs(d: DialogDeps) {
       scrim.addEventListener("cancel", (ev) => { ev.preventDefault(); handle.close(); });
       document.body.append(host);
       scrim.showModal();
+      surface = watchSurface(host, scrim, () => handle.close());
       Promise.resolve().then(() => def.mount({ root: bodyRoot, route: d.route(), theme: d.theme, signal: ac.signal })).then((r) => {
         if (closed) { try { (r as { dispose(): void } | void)?.dispose(); } catch { /* ignore */ } return; }
         mountD = r;
