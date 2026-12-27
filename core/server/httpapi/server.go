@@ -317,8 +317,13 @@ func (s *Server) opHandler(op *spec.Operation) http.HandlerFunc {
 			s.writeErr(w, r, err)
 			return
 		}
-		if req.IdempotencyKey != "" && op.Method == http.MethodPost && authed && !op.SSE && !op.RawBody {
-			status, body, replay := s.idem.do(p.TenantID, op.Method+" "+r.URL.Path, req.IdempotencyKey, req.Body, func() (int, []byte) {
+		if req.IdempotencyKey != "" && op.Method == http.MethodPost && authed && !op.SSE && !op.RawBody && !op.SecretResponse {
+			// S-031: authorize BEFORE the cache is consulted, and key the cache by the caller.
+			if err := s.authorize(ctx, op); err != nil {
+				s.writeErr(w, r, err)
+				return
+			}
+			status, body, replay := s.idem.do(idemScope(p, op, r.URL.Path), req.IdempotencyKey, req.Body, func() (int, []byte) {
 				return s.respondBytes(nil, ctx, r, op, req)
 			})
 			if replay == errKeyReused {
@@ -404,16 +409,35 @@ func (s *Server) requestFrom(op *spec.Operation, r *http.Request) (*Request, err
 }
 
 // execute is the single dispatch path for REST and MCP: scope check, validation, handler.
+// authorize is the scope check every operation passes before anything else (also before an idempotent replay).
+func (s *Server) authorize(ctx context.Context, op *spec.Operation) error {
+	if op.Public {
+		return nil
+	}
+	p, ok := tenant.PrincipalFrom(ctx)
+	if !ok {
+		return apierr.Unauthorized("missing or invalid credentials")
+	}
+	if !p.HasScope(op.Scope) {
+		return apierr.Forbidden("insufficient_scope", "this operation needs the '"+op.Scope+"' scope",
+			"Use a token that has the "+op.Scope+" scope.")
+	}
+	return nil
+}
+
+// idemScope is the cache namespace of one caller and one operation: tenant, user, credential, auth method, the
+// granted scopes and roles, operation and path. Two different callers never share an entry.
+func idemScope(p tenant.Principal, op *spec.Operation, path string) string {
+	sc := append([]string(nil), p.Scopes...)
+	sort.Strings(sc)
+	ro := append([]string(nil), p.Roles...)
+	sort.Strings(ro)
+	return strings.Join([]string{p.TenantID, p.UserID, p.TokenID, string(p.AuthMethod), strings.Join(sc, ","), strings.Join(ro, ","), op.ID, path}, "\x00")
+}
+
 func (s *Server) execute(ctx context.Context, op *spec.Operation, req *Request) (any, error) {
-	if !op.Public {
-		p, ok := tenant.PrincipalFrom(ctx)
-		if !ok {
-			return nil, apierr.Unauthorized("missing or invalid credentials")
-		}
-		if !p.HasScope(op.Scope) {
-			return nil, apierr.Forbidden("insufficient_scope", "this operation needs the '"+op.Scope+"' scope",
-				"Use a token that has the "+op.Scope+" scope.")
-		}
+	if err := s.authorize(ctx, op); err != nil {
+		return nil, err
 	}
 	if err := s.validate(op, req); err != nil {
 		return nil, err
@@ -539,10 +563,10 @@ type idemCache struct {
 
 func newIdemCache() *idemCache { return &idemCache{m: map[string]*idemEntry{}} }
 
-// do runs fn once per (tenant, route, key). Concurrent and later calls with the same key and body get the same
+// do runs fn once per (caller scope, key). Concurrent and later calls with the same key and body get the same
 // response; the same key with a different body is rejected. Entries live in memory only (M1).
-func (c *idemCache) do(tenantID, route, key string, body []byte, fn func() (int, []byte)) (int, []byte, replayKind) {
-	k := tenantID + "|" + route + "|" + key
+func (c *idemCache) do(scope, key string, body []byte, fn func() (int, []byte)) (int, []byte, replayKind) {
+	k := scope + "\x00" + key
 	h := sha256.Sum256(body)
 	c.mu.Lock()
 	if e, ok := c.m[k]; ok {

@@ -40,6 +40,9 @@ type Operation struct {
 	Public  bool
 	Success int // lowest 2xx status declared
 	SSE     bool
+	// SecretResponse (x-nebula-secret-response: true) marks an operation whose response carries a secret. Such a
+	// response is never stored for idempotent replay (S-031).
+	SecretResponse bool
 }
 
 type Spec struct {
@@ -113,6 +116,7 @@ func (s *Spec) operation(path, method string, ov map[string]any, shared []any) (
 			op.Scope = "write"
 		}
 	}
+	op.SecretResponse, _ = ov["x-nebula-secret-response"].(bool)
 	if sec, ok := ov["security"].([]any); ok && len(sec) == 0 {
 		op.Public = true
 	}
