@@ -39,7 +39,7 @@ func who(t, u string, admin bool) context.Context {
 	if admin {
 		sc = []string{"admin"}
 	}
-	return tenant.WithPrincipal(context.Background(), tenant.Principal{TenantID: t, UserID: u, Name: u, Scopes: sc})
+	return tenant.WithPrincipal(context.Background(), tenant.Principal{TenantID: t, UserID: u, Name: u, Scopes: sc, AuthMethod: tenant.AuthSession})
 }
 
 func pngBytes(w, h int) []byte {
@@ -418,6 +418,7 @@ func TestSubmitNeedsASessionNotAToken(t *testing.T) {
 		{"session viewer", whoRole("A", "u2", "viewer"), ""},
 		{"api token read scope", whoAuth("A", "u3", "member", tenant.AuthToken), "session_required"},
 		{"oauth grant", whoAuth("A", "u4", "member", tenant.AuthOAuth), "session_required"},
+		{"static operator token (R38-02)", whoAuth("A", "u7", "member", tenant.AuthUnset), "session_required"},
 		// R37-04: the decision is the typed method, not a role name: a person whose group maps to a role called token or oauth is not locked out
 		{"session with a role called token", whoRole("A", "u5", "token"), ""},
 		{"session with a role called oauth", whoRole("A", "u6", "oauth"), ""},

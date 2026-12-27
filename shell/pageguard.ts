@@ -12,7 +12,7 @@
 // What it cannot do: tell a click the person meant for the extension from one meant for something else; the extension's own button is exactly
 // such a click. The notice is how the person finds out afterwards, and the log is how an administrator does.
 import { pinTokens } from "./tokens";
-import { SCRIM_CSS, noticeShown, watchSurface, type Surface } from "./toplayer";
+import { SCRIM_CSS, hitsHost, noticeShown, watchSurface, type Surface } from "./toplayer";
 
 export interface PageAccess { at: number; extension: string; what: "capture" | "context" | "context+sensitive"; result: "allowed" | "refused"; reason?: string }
 export interface GuardDeps {
@@ -85,7 +85,7 @@ export function createPageGuard(d: GuardDeps) {
     const ul = document.createElement("ul"); for (const i of items.slice(0, 20)) { const li = document.createElement("li"); li.textContent = i.slice(0, 120); ul.append(li); }
     if (!items.length) { const li = document.createElement("li"); li.textContent = "Nothing is published on this page right now."; ul.append(li); }
     const row = document.createElement("div"); row.className = "row";
-    const mk = (label: string, cls: string, tid: string, ok: boolean) => { const b = document.createElement("button"); b.type = "button"; b.className = "nb-btn " + cls; b.textContent = label; b.dataset.testid = tid; b.addEventListener("click", (ev) => { if (ok ? watch.allow(ev) : ev.isTrusted && host.isConnected && document.elementsFromPoint((ev as MouseEvent).clientX, (ev as MouseEvent).clientY)[0] === host) done(ok); }); return b; };
+    const mk = (label: string, cls: string, tid: string, ok: boolean) => { const b = document.createElement("button"); b.type = "button"; b.className = "nb-btn " + cls; b.textContent = label; b.dataset.testid = tid; b.addEventListener("click", (ev) => { if (ok ? watch.allow(ev) : hitsHost(ev, host)) done(ok); }); return b; };
     const no = mk("Do not share", "nb-btn-outline", "page-consent-deny", false), yes = mk("Share page data", "nb-btn-primary", "page-consent-allow", true);
     row.append(no, yes); box.append(h, p, ul, row); dlg.append(box);
     const timer = setTimeout(() => done(false), 60_000);

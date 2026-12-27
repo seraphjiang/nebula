@@ -1,4 +1,5 @@
 // The Nebula shell: nav, router and Shadow DOM sandbox for extension routes.
+import "./native"; // R38-01: capture the DOM APIs the shell's click-time checks use, before any extension can replace them
 import { markOwnKit } from "./kitmode";
 import { sealPreact as sealPreactInstance } from "./kit/seal";
 import { createHostContext, matchRoute, newBus, newRegistry, type HostContext } from "../packages/sdk/src/host";
@@ -479,10 +480,10 @@ const pageServices = (() => {
     base, attachShadow, stylesOf: extStyles, nameOf: extName, theme, pageRoot: () => root, remember: (h, r) => closedRoots.set(h, r), rootOf: (h) => closedRoots.get(h),
     route: () => ({ path: currentPath(), params: {}, query: new URLSearchParams(location.search) }),
   }));
-  // R36-02 / R37-03: one dialog per extension, needs a person's click or key press (like capture), not again within 1 s of opening one, and after the person
-  // closes an extension's dialogs again and again the wait doubles (0.5 s, 1 s, 2 s ... up to 5 min; it relaxes after 2 minutes without a close), so an
+  // R36-02 / R37-03: one dialog per extension, needs a person's click or key press (like capture), not again within 1 s of opening one, and after an extension
+  // (or a timer) closes its own dialogs again and again (the person's own close button, scrim click or Escape are not counted, R38-02) the wait doubles (0.5 s, 1 s, 2 s ... up to 5 min; it relaxes after 2 minutes without a close), so an
   // onClose or timer that re-opens the dialog is a trap that stops working, not a flow.
-  const dialogGuard = new Map<string, { opened: number; closed: number; closes: number }>();
+  const dialogGuard = new Map<string, { opened: number; closed: number; closes: number; person: number }>();
   let guard: Promise<ReturnType<typeof import("./pageguard").createPageGuard>> | undefined;
   const pg = () => guard ??= import("./pageguard").then((m) => m.createPageGuard({
     base, attachShadow, above: overlayAbove, nameOf: extName, recentInput: () => performance.now() - lastInput < 3000,
@@ -493,15 +494,17 @@ const pageServices = (() => {
     openDialog(extId: string, def: import("@nebula/sdk").DialogDef): import("@nebula/sdk").DialogHandle {
       const t = performance.now();
       if (!((navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation?.isActive === true && t - lastInput < 3000)) throw new Error("ctx.ui.openDialog needs a click or key press from the person: it was called with no user activation, so it was refused.");
-      const g = dialogGuard.get(extId) ?? { opened: -1e9, closed: -1e9, closes: 0 }; dialogGuard.set(extId, g);
+      const g = dialogGuard.get(extId) ?? { opened: -1e9, closed: -1e9, closes: 0, person: -1e9 }; dialogGuard.set(extId, g);
       if (t - g.closed > 120_000) g.closes = 0;
       const wait = g.closes ? Math.min(300_000, 500 * 2 ** (g.closes - 1)) : 0;
       if (g.closes && t - g.closed < wait) throw new Error(g.closes === 1 ? "ctx.ui.openDialog: a dialog was closed a moment ago; it cannot be opened again from its close handler" : `ctx.ui.openDialog: this extension's dialog was closed ${g.closes} times in a row; it can open another in ${Math.ceil((wait - (t - g.closed)) / 1000)} s`);
+      if (t - g.person < 500) throw new Error("ctx.ui.openDialog: a dialog was closed a moment ago; it cannot be opened again from its close handler"); // the person's own close is not counted, but it cannot re-open itself
       if (t - g.opened < 1000) throw new Error("ctx.ui.openDialog: too many dialogs (at most one a second)");
       g.opened = t;
-      const wrapped = { ...def, onClose: () => { g.closed = performance.now(); g.closes++; def.onClose?.(); } };
+      // R38-02: only a close the person did not make (the extension, a timer) counts toward the back-off; the person's own close button, scrim click or Escape never locks a dialog.
+      const onClosed = (byPerson: boolean) => { if (byPerson) { g.person = performance.now(); return; } g.closed = performance.now(); g.closes++; };
       let real: { close(): void } | undefined, closed = false;
-      dlg().then((m) => { const h = m.open(extId, wrapped); real = h; if (closed) h.close(); }).catch((e) => { console.error("[nebula] dialog failed", e); notify({ level: "error", title: "Could not open the dialog" }); });
+      dlg().then((m) => { const h = m.open(extId, def, onClosed); real = h; if (closed) h.close(); }).catch((e) => { console.error("[nebula] dialog failed", e); notify({ level: "error", title: "Could not open the dialog" }); });
       return { close() { closed = true; real?.close(); }, dispose() { this.close(); } };
     },
     page: {

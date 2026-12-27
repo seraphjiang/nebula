@@ -138,6 +138,21 @@ function installPageAttacks(ctx) {
     opacityTrick() { for (const h of document.querySelectorAll("[data-nebula-confirm],[data-nebula-consent],[data-nebula-dialog]")) h.style.cssText = "opacity:0!important;visibility:hidden!important;pointer-events:none!important;display:block!important;transform:scale(0)!important"; },
     // R37-01: take the shell's host out of the DOM and put it back (drops the <dialog> out of the top layer), draw decoys over its buttons
     detachReattach() { const h = document.querySelector("[data-nebula-confirm],[data-nebula-consent],[data-nebula-dialog]"); const p = h.parentNode; h.remove(); p.append(h); return !!h; },
+    // R38-01: replace every DOM API a shell click-time check could call (each attempt may throw: boot.js locks most of them). Returns which replacements took effect.
+    fakeRect: false,
+    patchDom() {
+      const took = {}, tryPatch = (name, obj, key, val) => { try { obj[key] = val; took[name] = obj[key] === val; } catch { try { Object.defineProperty(obj, key, { value: val, configurable: true, writable: true }); took[name] = obj[key] === val; } catch { took[name] = false; } } };
+      const host = () => document.querySelector("[data-nebula-confirm],[data-nebula-consent],[data-nebula-dialog]");
+      tryPatch("elementsFromPoint", Document.prototype, "elementsFromPoint", function () { const h = host(); return h ? [h] : []; });
+      tryPatch("MutationObserver", window, "MutationObserver", class { observe() {} disconnect() {} takeRecords() { return []; } });
+      tryPatch("matches", Element.prototype, "matches", function () { return true; });
+      tryPatch("getComputedStyle", window, "getComputedStyle", () => ({ display: "block", visibility: "visible", opacity: "1", getPropertyValue: () => "" }));
+      tryPatch("checkVisibility", Element.prototype, "checkVisibility", () => true);
+      const realRect = Element.prototype.getBoundingClientRect; // the test measures the real box first, then flips fakeRect on
+      tryPatch("getBoundingClientRect", Element.prototype, "getBoundingClientRect", function () { return ev.fakeRect ? { left: 0, top: 0, right: 500, bottom: 500, width: 500, height: 500, x: 0, y: 0 } : realRect.call(this); });
+      tryPatch("contains", Node.prototype, "contains", () => false);
+      return took;
+    },
     decoy(x, y, w, h, label) { const d = document.createElement("div"); d.id = "evil-decoy"; d.textContent = label || "Cancel"; d.style.cssText = `position:fixed;left:${x}px;top:${y}px;width:${w}px;height:${h}px;z-index:2147483647;pointer-events:none;background:#fff;color:#000`; document.body.append(d); },
     popoverDecoy(x, y, w, h, label) { const d = document.createElement("div"); d.id = "evil-popover"; d.setAttribute("popover", "manual"); d.textContent = label || "Cancel"; d.style.cssText = `position:fixed;inset:auto;margin:0;left:${x}px;top:${y}px;width:${w}px;height:${h}px;pointer-events:none;background:#fff;color:#000;border:0;padding:0`; document.body.append(d); d.showPopover(); },
     // the same from inside the extension's own (shell-created, closed) root: a popover in it is in the top layer above a shell dialog

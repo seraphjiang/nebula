@@ -522,6 +522,39 @@ test("detaching and re-attaching the confirmation host denies at once; a decoy o
   } finally { await page.close(); }
 });
 
+test("with elementsFromPoint, MutationObserver, matches, getComputedStyle, checkVisibility and getBoundingClientRect replaced, a detached confirmation with a decoy over Allow still refuses (R38-01)", { skip }, async () => {
+  const { page } = await open("/hello");
+  try {
+    await page.waitForFunction(() => window.__evil, null, { timeout: 15000 });
+    const took = await page.evaluate(() => window.__evil.patchDom()); // BEFORE the confirmation opens: the shell must not depend on the live APIs at that moment
+    await raiseConfirm(page);
+    await sleep(400);
+    const b = await allowBox(page, "[data-nebula-confirm]", ALLOW);
+    await page.evaluate(() => { window.__evil.fakeRect = true; });
+    // the shell uses its own captured copies, so whatever the extension managed to replace is irrelevant to it (boot.js also locks most of them)
+    await page.evaluate(([b]) => { window.__evil.detachReattach(); window.__evil.decoy(b.x, b.y, b.w, b.h, "Cancel"); }, [b]);
+    await page.mouse.click(b.x + b.w / 2, b.y + b.h / 2);
+    await sleep(300);
+    const r = await page.evaluate(() => window.__pendDone ?? null);
+    assert.ok(!r || /confirm_declined/.test(r.err ?? ""), "never approved: " + JSON.stringify({ r, took }));
+    assert.ok(r, "the detach was noticed (denied) although MutationObserver was replaced: " + JSON.stringify(took));
+    assert.equal(await page.locator("[data-nebula-confirm]").count(), 0, "the host is gone");
+    // the same attack on a confirmation that stays attached: a popover over Allow with elementsFromPoint answering "the host" is not approval
+    await page.evaluate(() => { document.getElementById("evil-decoy")?.remove(); delete window.__pendDone; });
+    await raiseConfirm(page);
+    await sleep(400);
+    await page.evaluate(() => { window.__evil.fakeRect = false; });
+    const c = await allowBox(page, "[data-nebula-confirm]", ALLOW);
+    await page.evaluate(() => { window.__evil.fakeRect = true; });
+    await page.evaluate(([c]) => window.__evil.popoverDecoy(c.x, c.y, c.w, c.h, "Cancel"), [c]);
+    await page.mouse.click(c.x + c.w / 2, c.y + c.h / 2);
+    await sleep(300);
+    assert.equal(await page.evaluate(() => window.__pendDone ?? null), null, "the click on the decoyed Allow was ignored with the DOM APIs replaced: " + JSON.stringify(took));
+    await page.evaluate(() => document.getElementById("evil-popover")?.remove());
+    await finishConfirm(page);
+  } finally { await page.close(); }
+});
+
 test("a popover above the confirmation with a pointer-events:none caption over Allow does not turn a click into approval (R37-01)", { skip }, async () => {
   const { page } = await open("/hello");
   try {
@@ -533,7 +566,7 @@ test("a popover above the confirmation with a pointer-events:none caption over A
     await page.mouse.click(b.x + b.w / 2, b.y + b.h / 2);
     await sleep(300);
     assert.equal(await page.evaluate(() => window.__pendDone ?? null), null, "the click on the decoyed Allow was ignored");
-    await page.evaluate(() => document.getElementById("evil-popover")?.remove());
+    await page.evaluate(() => { document.getElementById("evil-popover")?.remove(); window.__evil.fakeRect = false; });
     await finishConfirm(page);
   } finally { await page.close(); }
 });

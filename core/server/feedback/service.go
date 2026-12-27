@@ -399,9 +399,10 @@ func (s *Service) Submit(ctx context.Context, rq SubmitRequest) (*Item, error) {
 	if err != nil {
 		return nil, err
 	}
-	// A person sends feedback from a signed-in session. An API token or an OAuth grant (an automation or an MCP client) is
-	// refused whatever its scopes, so a leaked read token cannot fill the inbox (X26.2).
-	if p.AuthMethod.Automated() {
+	// A person sends feedback from a signed-in session. An API token, an OAuth grant (an automation or an MCP client) and a static operator
+	// token (AuthUnset: dev tokens, operator configured principals; R38-02) are refused whatever their scopes, so a leaked read or static
+	// token cannot fill the inbox (X26.2). Test mode and the proxy authenticator build sessions (AuthSession), so they are unaffected.
+	if p.AuthMethod != tenant.AuthSession {
 		s.audit(ctx, "feedback.submit", "", "denied", map[string]any{"reason": "not_a_session"})
 		return nil, apierr.Forbidden("session_required", "feedback can only be sent from a signed-in session, not with an API token", "Sign in to the web app and send it from there.")
 	}

@@ -46,6 +46,10 @@
     };
     lock(Element.prototype, "attachShadow");
     lock(window, "fetch");
+    // R38-01: the DOM APIs behind the shell's click-time checks (the shell also keeps its own captured copies, shell/native.ts, so this is a second line:
+    // replacing them fails loudly instead of silently changing what an extension sees). Reading and calling them is unaffected.
+    [[Document.prototype, ["elementsFromPoint", "querySelector"]], [Element.prototype, ["matches", "getBoundingClientRect", "checkVisibility", "hasAttribute"]],
+      [Node.prototype, ["contains"]], [window, ["getComputedStyle", "MutationObserver"]]].forEach(function (e) { e[1].forEach(function (k) { lock(e[0], k); }); });
   } catch (e) { /* a hardening step that cannot apply must not stop the shell */ }
   // Theme first, so the page never flashes the wrong colours: the saved choice (light | dark), else the OS setting.
   try {
