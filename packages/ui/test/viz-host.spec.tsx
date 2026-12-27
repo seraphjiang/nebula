@@ -2,7 +2,7 @@
 // options validation, data table, downloads, switcher, auto pick, upgrade. Real browser checks (axe, 390 px, both themes) are in tests/ui/viz-host.spec.mjs.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { VizHost, mapEvent, framesToCsv, csvCell, fileName, fallbackText, type VizHostApi, type VizInfoLike, type VizInstanceLike, type VizPropsLike, type VizTypeLike, type VizResolutionLike, type VizFrameLike, type VizHostProps } from "../src/viz.js";
+import { VizHost, bindVizHost, mapEvent, framesToCsv, csvCell, fileName, fallbackText, type VizHostApi, type VizInfoLike, type VizInstanceLike, type VizPropsLike, type VizTypeLike, type VizResolutionLike, type VizFrameLike, type VizHostProps } from "../src/viz.js";
 import { useState } from "preact/hooks";
 import { mountShadow, act, win, click, doc } from "./harness.js";
 
@@ -281,4 +281,22 @@ test("fallback wording per state", () => {
   assert.equal(fallbackText({ state: "disabled", type: "a.b", admin: true }).action, "enable");
   assert.equal(fallbackText({ state: "disabled", type: "a.b" }).action, undefined);
   assert.equal(fallbackText({ state: "blocked", type: "a.b", admin: true }).action, undefined);
+});
+
+test("bindVizHost: a page passes its ctx.viz facade (no impl accessor); the shell bound it to the host api, so the type mounts; an unbound facade shows the data as a table", async () => {
+  const { t, log } = fakeType(); const api = fakeApi([{ info: info("x.viz.line"), impl: t }]);
+  // what ctx.viz is: list, get, resolve, onChange. No impl, no load (R41-01).
+  const facade = (): Pick<VizHostApi, "list" | "get" | "resolve" | "onChange"> => ({ list: api.list, get: api.get, resolve: api.resolve, onChange: api.onChange });
+  const bound = facade(); bindVizHost(bound, api);
+  bindVizHost(bound, fakeApi([]));          // a second binding is ignored: the first wins
+  const m = await host({ viz: bound, type: "x.viz.line", frames: [ts] });
+  assert.equal(log.mounts.length, 1, "mounted through the bound host api");
+  assert.equal(m.q('[data-testid="viz-host"]')!.getAttribute("data-state"), "ready");
+  m.unmount();
+  const loose = facade();                   // never bound (an extension with a kit copy of its own)
+  const m2 = await host({ viz: loose, type: "x.viz.line", frames: [table] });
+  assert.equal(log.mounts.length, 1, "no implementation reachable: nothing mounted");
+  assert.ok(fb(m2), "fallback shown");
+  assert.ok(m2.q('[data-testid="viz-fallback-table"] table'), "with the data as a table");
+  m2.unmount();
 });

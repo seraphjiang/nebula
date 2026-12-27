@@ -17,10 +17,10 @@ const OPT = { id: "service", kind: "options", label: "Service", field: "service"
 const set = (el: Element, v: string) => act(() => { (el as HTMLInputElement).value = v; el.dispatchEvent(new (el.ownerDocument.defaultView as unknown as { Event: typeof Event }).Event("change", { bubbles: true })); });
 const last = (m: { events: unknown[] }) => m.events.at(-1) as { type: string; patch: { values: Record<string, unknown> } };
 
-test("manifest is generated, valid, asks for no permissions; the type is registered and disposed; defaults equal the schema", async () => {
+test("manifest is generated, valid, asks only for viz:render; the type is registered and disposed; defaults equal the schema", async () => {
   execFileSync(process.execPath, [join(pk, "gen-manifest.mjs"), "--check"], { stdio: "pipe" });
   const s = JSON.parse(readFileSync(resolve(pk, "../../schema/extension.manifest.schema.json"), "utf8")), m = rd("nebula.json");
-  const v = new Ajv2020({ strict: false, allErrors: true }).compile(s); assert.equal(v(m), true, JSON.stringify(v.errors)); assert.deepEqual(m.permissions, []);
+  const v = new Ajv2020({ strict: false, allErrors: true }).compile(s); assert.equal(v(m), true, JSON.stringify(v.errors)); assert.deepEqual(m.permissions, ["viz:render"]);
   assert.deepEqual(m.contributes.visualizations.map((x: { id: string; interactions: string[] }) => [x.id, x.interactions]), [["nebula.viz.controls", ["options"]]]);
   const so = rd("web/src/controls/options.schema.json"); assert.deepEqual(Object.fromEntries(Object.entries(so.properties).map(([k, p]) => [k, (p as { default: unknown }).default])), defaults);
   const val = new Ajv2020({ strict: false }).compile(so); assert.equal(val(defaults), true); assert.equal(val({ controls: [{ id: "bad id", kind: "options" }] }), false); assert.equal(val({ controls: [{ id: "a", kind: "script" }] }), false);

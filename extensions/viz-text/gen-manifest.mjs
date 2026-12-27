@@ -11,7 +11,7 @@ export function manifest() {
   const pack = rd("pack.json");
   const visualizations = pack.types.map((t) => ({ ...rd(`web/src/${t}/type.json`), optionsSchema: rd(`web/src/${t}/options.schema.json`), editorSchema: rd(`web/src/${t}/editor.schema.json`) }));
   const { types, ...head } = pack;
-  return { ...head, engines: { nebula: "^0.1.0", sdk: "^0.1.0", viz: "^1.0.0" }, web: { entry: "web/index.js", isolation: "shadow" }, contributes: { visualizations }, permissions: [] };
+  return { ...head, engines: { nebula: "^0.1.0", sdk: "^0.1.0", viz: "^1.0.0" }, web: { entry: "web/index.js", isolation: "shadow" }, contributes: { visualizations }, permissions: ["viz:render"] };
 }
 const text = JSON.stringify(manifest(), null, 2) + "\n";
 if (process.argv.includes("--check")) {

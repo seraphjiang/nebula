@@ -1,7 +1,7 @@
 // Controls (OSD "input controls"): a row of inputs (option list, range, text). Option lists and ranges take their choices from the
 // frames (the distinct values or min and max of a column). Nothing is filtered here: a change emits an `options` event with the new
 // values, and the host (Dashboards) turns them into dashboard variables.
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useMemo, useState } from "preact/hooks";
 import type { Frame } from "@nebula/sdk";
 import { defineType, hasRoom, type ViewProps } from "../runtime";
 
@@ -31,7 +31,9 @@ export function extent(frames: readonly Frame[], field: string): { min: number; 
 function View(p: ViewProps<Options>) {
   const { o } = p;
   const [vals, setVals] = useState<Record<string, Value>>(o.values);
-  useEffect(() => setVals(o.values), [o.values]);
+  // follow a new saved value set during render (no effect: an effect leaves a timer behind that outlives destroy())
+  const [seen, setSeen] = useState(o.values);
+  if (seen !== o.values) { setSeen(o.values); setVals(o.values); }
   const valid = useMemo(() => o.controls.filter((c) => c && typeof c.id === "string" && /^[A-Za-z_][A-Za-z0-9_-]{0,63}$/.test(c.id)), [o.controls]);
   if (!hasRoom(p.size)) return <div />;
   if (!valid.length) return <div class="nbc nbc-empty" role="status" data-testid="viz-controls">No controls yet. Add one in the panel options.</div>;

@@ -99,8 +99,9 @@ test.describe("vanilla core", () => {
 // X26.1 (shell services for extensions: openDialog, page capture and context hooks, client error log): measured 138.4 KB; budget 141 KB.
 // R36-01..03 (token snapshot, trusted-input listener, guard wiring, dialog rate limit in app.ts): measured 141.1 KB; budget 142 KB.
 // X25.20 + X25.22..24 (lanes G and F merged): measured about 142.6 KB each alone; budget 145 KB.
-// X30.1 (help hook in the shell: loadHelp, the help icon, the registry chunk is not fetched without a help viewer) on top of main: measured 145348 B with it; budget 146 KB.
-const BUDGET_WIRE_BYTES = 146_000;
+// X28 G2 (merged visualization lanes: the host.ts ctx.viz gate, the loader call in app.ts; the registry itself is a lazy chunk): measured 145.3 KB; budget 147 KB.
+// X30.1 (help hook in the shell: loadHelp, the help icon, the registry chunk is not fetched without a help viewer) on top of main: on top of main (145.3 KB): measured about 145.5 KB; the budget stays 147 KB.
+const BUDGET_WIRE_BYTES = 147_000;
 
 test.describe("vanilla accessibility, light and dark", () => {
   const screens = [["home", "/"], ["my extensions", "/me/extensions"], ["installed", "/admin/extensions"], ["not found", "/no/such/page"]];

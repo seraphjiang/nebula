@@ -18,10 +18,10 @@ const manifest = rd("nebula.json");
 const fx = (t: string, n: string): Frame => rd(`fixtures/${t}/${n}.frame.json`);
 const md = (text: string, extra: object = {}, vars?: Record<string, string | string[]>) => mountType(markdown, [], { text, ...extra }, vars ? { input: { frames: [], variables: vars } } : {});
 
-test("manifest is generated, valid, asks for no permissions; types and implementations match; defaults equal the schema", () => {
+test("manifest is generated, valid, asks only for viz:render; types and implementations match; defaults equal the schema", () => {
   execFileSync(process.execPath, [join(pk, "gen-manifest.mjs"), "--check"], { stdio: "pipe" });
   const v = new Ajv2020({ strict: false, allErrors: true }).compile(JSON.parse(readFileSync(resolve(pk, "../../schema/extension.manifest.schema.json"), "utf8")));
-  assert.equal(v(manifest), true, JSON.stringify(v.errors)); assert.deepEqual(manifest.permissions, []);
+  assert.equal(v(manifest), true, JSON.stringify(v.errors)); assert.deepEqual(manifest.permissions, ["viz:render"]);
   assert.deepEqual(manifest.contributes.visualizations.map((x: { id: string }) => x.id).sort(), Object.keys(TYPES).sort());
   const def = (t: string) => Object.fromEntries(Object.entries(rd(`web/src/${t}/options.schema.json`).properties).map(([k, s]) => [k, (s as { default: unknown }).default]));
   assert.deepEqual(def("markdown"), mdDef); assert.deepEqual(def("tagcloud"), tcDef);

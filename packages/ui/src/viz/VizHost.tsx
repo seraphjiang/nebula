@@ -5,6 +5,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "preact
 import { Skeleton, EmptyState } from "../components.js";
 import { Button } from "../primitives.js";
 import { DataToggle, FramesTable } from "./DataToggle.js";
+import { hostApiFor, type VizFacadeLike } from "./bridge.js";
 import { Fallback } from "./Fallback.js";
 import { mapEvent, type VizAction } from "./events.js";
 import { csvBlob, fileName, jsonBlob, saveBlob, svgToPng } from "./export.js";
@@ -13,8 +14,8 @@ import { closestAttr, fillDefaults, readTheme, surfaceColor } from "./theme.js";
 import type { VizEventLike, VizExportKind, VizFrameLike, VizHostApi, VizInfoLike, VizInputLike, VizInstanceLike, VizMode, VizPropsLike, VizSelectionLike, VizShape, VizThemeLike, VizTypeLike } from "./types.js";
 
 export interface VizHostProps {
-  /** ctx.viz. Missing (a host without the point) is the same as no packs installed. */
-  viz?: VizHostApi;
+  /** ctx.viz. Missing, or a facade the shell never bound (a kit copy of its own), is the same as no packs installed. A host api written by hand (tests) is used as is. */
+  viz?: VizFacadeLike | VizHostApi;
   /** Saved type id and the version it was saved with. Without a type the host picks the best scoring enabled type for the frames. */
   type?: string;
   version?: string;
@@ -71,7 +72,7 @@ const withTimeout = <T,>(p: Promise<T>, ms: number, what: string): Promise<T> =>
 type Err = { message: string; kind: "error" | "incompatible" | "options" };
 
 export function VizHost(p: VizHostProps) {
-  const { viz } = p;
+  const viz = useMemo(() => hostApiFor(p.viz), [p.viz]);
   const uid = useId();
   const [rev, setRev] = useState(0);            // bumps on registry change and when a bundle finished loading
   const [attempt, setAttempt] = useState(0);    // Retry

@@ -34,7 +34,7 @@ test("nebula.json is generated from the type folders and is valid against the ma
   const schema = JSON.parse(readFileSync(resolve(pk, "../../schema/extension.manifest.schema.json"), "utf8"));
   const validate = new Ajv2020({ strict: false, allErrors: true }).compile(schema);
   assert.equal(validate(manifest), true, JSON.stringify(validate.errors));
-  assert.deepEqual(manifest.permissions, [], "a pack asks for no permissions");
+  assert.deepEqual(manifest.permissions, ["viz:render"], "a pack asks only for viz:render");
 });
 test("every declared type has an implementation and the other way round; ids are unique and versioned", () => {
   const ids = manifest.contributes.visualizations.map((v: { id: string }) => v.id);

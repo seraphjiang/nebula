@@ -1,0 +1,64 @@
+{
+  "name": "load",
+  "meta": {
+    "shape": "table"
+  },
+  "fields": [
+    {
+      "name": "hour",
+      "type": "string"
+    },
+    {
+      "name": "day",
+      "type": "string"
+    },
+    {
+      "name": "n",
+      "type": "number"
+    }
+  ],
+  "values": [
+    [
+      "00",
+      "01",
+      "02",
+      "03",
+      "00",
+      "01",
+      "02",
+      "03",
+      "00",
+      "01",
+      "02",
+      "03"
+    ],
+    [
+      "mon",
+      "mon",
+      "mon",
+      "mon",
+      "tue",
+      "tue",
+      "tue",
+      "tue",
+      "wed",
+      "wed",
+      "wed",
+      "wed"
+    ],
+    [
+      1,
+      6,
+      11,
+      16,
+      4,
+      9,
+      14,
+      2,
+      7,
+      12,
+      17,
+      5
+    ]
+  ]
+}

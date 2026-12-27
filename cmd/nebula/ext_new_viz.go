@@ -174,8 +174,8 @@ func vizScaffold(packID, name string, types []string) (map[string][]byte, error)
 		"id": packID, "name": name, "version": "0.1.0", "categories": []string{"visualization"},
 		"engines": map[string]string{"nebula": "^0.1.0", "sdk": "^0.1.0", "viz": "^1.0.0"},
 		"web":     map[string]any{"entry": "web/index.js", "isolation": "shadow"},
-		// a visualization pack receives frames from the host and needs no data or network permission (ADR 0002 section 10)
-		"permissions": []string{},
+		// a visualization pack receives frames from the host: viz:render is mandatory (the server refuses the manifest without it) and it needs no data or network permission (ADR 0002 section 10)
+		"permissions": []string{"viz:render"},
 		"contributes": map[string]any{"visualizations": decls},
 	}
 	b, err := json.MarshalIndent(man, "", "  ")
