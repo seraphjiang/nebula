@@ -66,6 +66,7 @@ function Installs({ x, st }: { x: Store; st: State }) {
                     <p class="sd-ok-title">Sample data is ready</p>
                     <p class="sd-hint">{i.rows ? `${i.rows.toLocaleString()} rows` : "Rows"} in {i.targets.length} {i.targets.length === 1 ? "object" : "objects"}{i.from ? `, from ${when(i.from)} to ${when(i.to)}` : ""}. Explore it:</p>
                     <div class="sd-row">
+                      {(i.type === "prometheus" || i.datasets.includes("logs")) && <Button size="sm" data-testid="go-dashboards" onClick={() => x.go("/dashboards")}>Open dashboards</Button>}
                       <Button size="sm" variant="outline" data-testid="go-explorer" onClick={() => x.go("/explorer")}>Explorer</Button>
                       <Button size="sm" variant="outline" data-testid="go-metrics" onClick={() => x.go("/metrics")}>Metrics</Button>
                       <Button size="sm" variant="outline" data-testid="go-traces" onClick={() => x.go("/traces")}>Traces</Button>

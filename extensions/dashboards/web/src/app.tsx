@@ -14,7 +14,7 @@ import { startingQuery } from "../../../_shared/src/schema";
 import { COLS, DASH_PREFIX, addPanel, layoutHeight, newId } from "../../../_shared/src/models";
 import {
   LEGACY_VIZ, TEMPLATE_POINT, exportDashboardV2, fromTemplate, importDashboardV2, interpolateDeep, neededTypes, requiresOf, resolveVariables, upgradeDashboard,
-  type DashboardV2, type PanelV2, type TemplateContribution, type TemplateImpl, type Variable,
+  parseV2, type DashboardV2, type PanelV2, type TemplateContribution, type TemplateImpl, type TemplateReadiness, type Variable,
 } from "../../../_shared/src/panel-model";
 
 /** Where a dashboard lives: `user` (personal) or `tenant` (shared template everyone in the workspace sees). Not part of the saved document. */
@@ -37,6 +37,57 @@ function Thumb({ panels }: { panels: PanelV2[] }) {
   );
 }
 
+// ---------------------------------------------------------------- templates
+type Tpl = { c: TemplateContribution; impl?: TemplateImpl; ext: string };
+
+/** "Start from a template": one card per dashboards.template contribution with a preview of its layout, what it shows and what it needs. Content comes from the contributor as data; nothing in it runs. */
+function Templates({ ctx, templates, busy, onUse, heading = "Start from a template" }: { ctx: ExtensionContext; templates: Tpl[]; busy: boolean; onUse: (t: Tpl) => void; heading?: string }) {
+  const [info, setInfo] = useState<Record<string, { panels: PanelV2[]; ready: TemplateReadiness }>>({});
+  useEffect(() => {
+    let off = false;
+    for (const t of templates) {
+      if (!t.impl) continue;
+      const impl = t.impl;
+      void (async () => {
+        try {
+          const r = parseV2(((await impl.load()) as Record<string, unknown>) ?? {}) as { ok: boolean; dashboard?: DashboardV2 };
+          const ready = impl.ready ? await impl.ready().catch((): TemplateReadiness => ({ ready: false, reason: "Could not check whether the data is there." })) : { ready: true };
+          if (!off && r.ok && r.dashboard) setInfo((m) => ({ ...m, [t.c.id]: { panels: r.dashboard!.panels, ready } }));
+        } catch (e) { if (!off) setInfo((m) => ({ ...m, [t.c.id]: { panels: [], ready: { ready: false, reason: errText(e) } } })); }
+      })();
+    }
+    return () => { off = true; };
+  }, [templates]);
+  if (templates.length === 0) return null;
+  return (
+    <section class="db-tpls" aria-label={heading} data-testid="db-templates">
+      <h2 class="db-tpls-h">{heading}</h2>
+      <ul class="db-tpl-list">
+        {templates.map((t) => {
+          const { c, impl } = t, i = info[c.id];
+          const lacking = c.requires.filter((x) => resolveType(ctx, x).status !== "ok");
+          const kinds = [...new Set((i?.panels ?? []).map((p) => p.viz.type.split(".").pop()))];
+          const ok = !!impl && !!i?.ready.ready && lacking.length === 0;
+          return (
+            <li key={c.id} class="db-tpl" data-testid={`db-tpl-${c.id}`} data-ready={ok ? "true" : "false"}>
+              <span class="db-tpl-prev">{i ? <Thumb panels={i.panels} /> : <Skeleton height="52px" />}</span>
+              <span class="db-tpl-body"><strong>{c.title}</strong>{c.description && <span class="nb-hint">{c.description}</span>}
+                {i && i.panels.length > 0 && <span class="nb-hint" data-testid={`db-tpl-meta-${c.id}`}>{i.panels.length} panels: {kinds.join(", ")}</span>}
+                {lacking.length > 0 && <span class="nb-hint" data-testid={`db-tpl-needs-${c.id}`}>Needs {lacking.join(", ")}.</span>}
+                {i && !i.ready.ready && <span class="nb-hint" data-testid={`db-tpl-reason-${c.id}`}>{i.ready.reason}</span>}</span>
+              <span class="db-tpl-act">
+                {lacking.length > 0 && (isAdmin(ctx) ? <Button size="sm" variant="outline" onClick={() => ctx.ui.navigate("/admin/extensions?q=" + encodeURIComponent(lacking[0]!))}>Install</Button> : <span class="nb-hint">Ask an admin</span>)}
+                {i && !i.ready.ready && i.ready.action && <Button size="sm" variant="outline" data-testid={`db-tpl-action-${c.id}`} onClick={() => ctx.ui.navigate(i.ready.action!.route)}>{i.ready.action.label}</Button>}
+                <Button size="sm" variant="secondary" disabled={!ok || busy} data-testid={`db-tpl-use-${c.id}`} onClick={() => onUse(t)}>Use template</Button>
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 // ---------------------------------------------------------------- list
 function DashboardList({ ctx }: { ctx: ExtensionContext }) {
   const [items, setItems] = useState<Saved[] | null>(null);
@@ -50,7 +101,7 @@ function DashboardList({ ctx }: { ctx: ExtensionContext }) {
   const [impErrs, setImpErrs] = useState<string[]>([]);
   const [del, setDel] = useState<Saved | null>(null);
   const [shared, setShared] = useState(false);
-  const [templates, setTemplates] = useState<{ c: TemplateContribution; impl?: TemplateImpl; ext: string }[]>([]);
+  const [templates, setTemplates] = useState<Tpl[]>([]);
   const [busy, setBusy] = useState(false);
   const ds = useDatasources(ctx);
   // Importers other extensions contribute to dashboards.importer (nebula.migrate: Grafana, OpenSearch Dashboards, Splunk): one button each.
@@ -90,6 +141,35 @@ function DashboardList({ ctx }: { ctx: ExtensionContext }) {
     return Promise.all([read("user"), read("tenant").catch(() => [] as Saved[])]).then(([a, b]) => setItems([...a, ...b.filter((x) => !a.some((y) => y.id === x.id))].sort((x, y) => x.name.localeCompare(y.name))), (e) => { setLoadErr(errText(e)); setItems([]); });
   }, [ctx]);
   useEffect(() => { void load(); }, [load]);
+  // Operator option (docs/SAMPLE-DATA.md, "Dashboards for every workspace"): the tenant key `templates:provision` = {"templates": ["otel-red", ...] | ["*"]} makes an admin's
+  // visit create the listed templates once as shared dashboards (`tpl-<id>`, tenant scope) when their data is there, and remove them again when it is gone. Nothing happens without the key.
+  useEffect(() => {
+    if (items === null || templates.length === 0 || !isAdmin(ctx)) return;
+    let off = false;
+    void (async () => {
+      try {
+        const cfg = await ctx.storage.get<{ templates?: string[] }>("tenant", "templates:provision");
+        const want = cfg?.templates ?? [];
+        if (!want.length) return;
+        let changed = false;
+        for (const t of templates) {
+          if (!t.impl || !(want.includes("*") || want.includes(t.c.id))) continue;
+          const did = "tpl-" + t.c.id, have = items.find((d) => d.id === did && d.scope === "tenant");
+          const ready = t.impl.ready ? (await t.impl.ready().catch(() => ({ ready: false }))).ready : true;
+          if (ready && !have) {
+            const r = fromTemplate(await t.impl.load());
+            if (!r.ok) continue;
+            await ctx.storage.set("tenant", DASH_PREFIX + did, { ...r.dashboard, id: did, requires: requiresOf(r.dashboard.panels), provisionedBy: t.ext + "#" + t.c.id });
+            changed = true;
+          } else if (!ready && have && (have as unknown as { provisionedBy?: string }).provisionedBy === t.ext + "#" + t.c.id) {
+            await ctx.storage.delete("tenant", DASH_PREFIX + did); changed = true;
+          }
+        }
+        if (changed && !off) void load();
+      } catch { /* the option is best effort: the page works without it */ }
+    })();
+    return () => { off = true; };
+  }, [items === null, templates]); // eslint-disable-line react-hooks/exhaustive-deps
   const save = async (d: DashboardV2, edit: boolean, scope: Scope = "user") => { await ctx.storage.set(scope, DASH_PREFIX + d.id, { ...d, requires: requiresOf(d.panels) }); ctx.ui.navigate("/dashboards/" + d.id + (edit ? "?edit=1" : "")); };
   const create = async () => {
     const nm = name.trim();
@@ -153,26 +233,7 @@ function DashboardList({ ctx }: { ctx: ExtensionContext }) {
               {ds.list.length > 0 && <Button variant="secondary" loading={busy} data-testid="db-starter" onClick={() => void starter()}>Start with a sample panel</Button>}
               {importBtn}
             </>} />
-            {templates.length > 0 && (
-              <section class="db-tpls" aria-label="Start from a template" data-testid="db-templates">
-                <h2 class="db-tpls-h">Start from a template</h2>
-                <ul class="db-tpl-list">
-                  {templates.map(({ c, impl }) => {
-                    const lacking = c.requires.filter((t) => resolveType(ctx, t).status !== "ok");
-                    return (
-                      <li key={c.id} class="db-tpl" data-testid={`db-tpl-${c.id}`}>
-                        <span class="db-tpl-body"><strong>{c.title}</strong>{c.description && <span class="nb-hint">{c.description}</span>}
-                          {lacking.length > 0 && <span class="nb-hint" data-testid={`db-tpl-needs-${c.id}`}>Needs {lacking.join(", ")}.</span>}</span>
-                        {lacking.length > 0
-                          ? (isAdmin(ctx) ? <Button size="sm" variant="outline" onClick={() => ctx.ui.navigate("/admin/extensions?q=" + encodeURIComponent(lacking[0]!))}>Install</Button> : <span class="nb-hint">Ask an admin</span>)
-                          : null}
-                        <Button size="sm" variant="secondary" disabled={!impl || busy} data-testid={`db-tpl-use-${c.id}`} onClick={() => void fromTpl({ c, impl })}>Use template</Button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </section>
-            )}
+            <Templates ctx={ctx} templates={templates} busy={busy} onUse={(t) => void fromTpl(t)} />
           </>
         ) : (
           <>
@@ -203,6 +264,7 @@ function DashboardList({ ctx }: { ctx: ExtensionContext }) {
                 ))}
               </ul>
             )}
+            <Templates ctx={ctx} templates={templates} busy={busy} onUse={(t) => void fromTpl(t)} heading="Templates" />
           </>
         )}
       <Dialog open={creating} onClose={() => setCreating(false)} title="New dashboard" description="Give it a name. You add panels next."
@@ -387,7 +449,9 @@ function PanelBody({ ctx, panel, range, values, tick, height, report, onFix, onB
   const qkey = JSON.stringify([queries, range]);
   useEffect(() => {
     const first = queries[0];
-    if (!first?.datasourceId) { setErr(new Error("No data source is selected for this panel.")); return; }
+    // a panel without queries (a text panel) gets one empty row, so the host does not show its "No data" state
+    if (!first) { setErr(""); setRes({ frames: [{ name: "text", meta: { shape: "table" }, fields: [{ name: "text", type: "string" }], values: [[""]] }] } as unknown as QueryResult); return; }
+    if (!first.datasourceId) { setErr(new Error("No data source is selected for this panel.")); return; }
     const ac = new AbortController();
     setBusy(true); setErr("");
     // One result with the frames of every query, in order (frame names carry the query ref when the connector left them empty).

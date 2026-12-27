@@ -49,9 +49,9 @@ func DefaultTargets(root string) ([]Target, []string, error) {
 		dir := "extensions/" + n
 		ts = append(ts,
 			Target{ID: "ext:" + n + ":web", Action: "esbuild-ext", Args: []string{dir}, Outputs: []string{dir + "/web/index.js"},
-				Inputs: []string{dir + "/web/**", "extensions/_shared/**", dir + "/package.json", dir + "/tsconfig.json", "scripts/build.mjs", "!" + dir + "/web/index.js", "!" + dir + "/web/index.css", "!" + dir + "/web/**/*.test.*"}, Reaction: "hot-swap-extension"},
+				Inputs: []string{dir + "/web/**", dir + "/templates/**", "extensions/_shared/**", dir + "/package.json", dir + "/tsconfig.json", "scripts/build.mjs", "!" + dir + "/web/index.js", "!" + dir + "/web/index.css", "!" + dir + "/web/**/*.test.*"}, Reaction: "hot-swap-extension"},
 			Target{ID: "ext:" + n + ":types", Kind: Check, Action: "tsc-ext", Args: []string{dir}, Deps: []string{"sdk", "ui"},
-				Inputs: []string{dir + "/web/**", "extensions/_shared/**", dir + "/tsconfig.json", "!" + dir + "/web/index.js", "!" + dir + "/web/index.css"}},
+				Inputs: []string{dir + "/web/**", dir + "/templates/**", "extensions/_shared/**", dir + "/tsconfig.json", "!" + dir + "/web/index.js", "!" + dir + "/web/index.css"}},
 			Target{ID: "ext:" + n + ":wasm", Action: "build-wasm", Args: []string{dir}, Outputs: []string{dir + "/dist/server/ext.wasm"},
 				Inputs: []string{dir + "/server/**"}, Reaction: "swap-wasm"},
 			Target{ID: "ext:" + n + ":manifest", Kind: Check, Action: "validate-manifest", Args: []string{dir},

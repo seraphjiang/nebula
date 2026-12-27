@@ -231,8 +231,12 @@ export interface TemplateContribution {
   /** Path of the template JSON inside the contributing extension (informational; the contributor delivers it through the implementation). */
   path: string;
 }
-/** What the contributor attaches with `ctx.points.contribute("dashboards.template", id, impl)`. */
-export interface TemplateImpl { load(): Promise<unknown> }
+/** Whether a template can be turned into a dashboard now. When not, `reason` says why in one sentence and `action` offers the way out (a route in this app). */
+export interface TemplateReadiness { ready: boolean; reason?: string; action?: { label: string; route: string } }
+/** What the contributor attaches with `ctx.points.contribute("dashboards.template", id, impl)`.
+ *  `load` returns the template file; it is also used for the preview, so it must work before the data exists (data source names stay symbolic, the page never creates from a not ready template).
+ *  `ready` (optional, additive) tells whether the data the template queries is there; without it a template is always ready. */
+export interface TemplateImpl { load(): Promise<unknown>; ready?(): Promise<TemplateReadiness> }
 
 export const TEMPLATE_POINT_SCHEMA = {
   type: "object", required: ["id", "title", "requires", "datasetKinds", "path"], additionalProperties: false,

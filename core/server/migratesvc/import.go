@@ -111,6 +111,19 @@ var keySafe = regexp.MustCompile(`[^A-Za-z0-9._:-]+`)
 
 const placeholderPrefix = dashboards.Placeholder
 
+// vizResolver maps a source alias or a type id to a registered visualization type id through the tenant's registry
+// (blocked packs do not count). Nil means the importers' built-in table of the wave 1 packs.
+func (s *Service) vizResolver(ctx context.Context) func(string) (string, bool) {
+	if s.o.VizTypes == nil {
+		return nil
+	}
+	m, err := s.o.VizTypes(ctx)
+	if err != nil || len(m) == 0 {
+		return nil
+	}
+	return func(a string) (string, bool) { id, ok := m[a]; return id, ok }
+}
+
 // ImportDashboards converts a visualisation export to Nebula dashboards. Without Save it only reports (the preview of
 // the wizard). With Save every datasource placeholder must be bound to a datasource of the tenant; the dashboards are
 // written to the caller's storage of the Dashboards extension and open there.
@@ -135,7 +148,7 @@ func (s *Service) ImportDashboards(ctx context.Context, rq ImportRequest) (*Impo
 			return nil, apierr.Validation("this migration does not include dashboards", "")
 		}
 	}
-	res, err := im.Import(ctx, migrate.ImportRequest{Content: []byte(rq.Content), Translate: func(ctx context.Context, tr migrate.TranslateRequest) (migrate.TranslateResult, error) {
+	res, err := im.Import(ctx, migrate.ImportRequest{Content: []byte(rq.Content), Viz: s.vizResolver(ctx), Translate: func(ctx context.Context, tr migrate.TranslateRequest) (migrate.TranslateResult, error) {
 		t, ok := s.o.Registry.Translator(tr.From, tr.To, nil)
 		if !ok {
 			return migrate.TranslateResult{}, fmt.Errorf("no translator from %s to %s", tr.From, tr.To)
@@ -232,6 +245,14 @@ func (s *Service) saveDashboards(ctx context.Context, p tenant.Principal, docs [
 		panels, _ := doc["panels"].([]any)
 		for _, pn := range panels {
 			m, _ := pn.(map[string]any)
+			// v2 panels carry their data source in queries[]; a v1 shaped document (a third party importer) in datasourceId
+			qs, _ := m["queries"].([]any)
+			for _, qn := range qs {
+				q, _ := qn.(map[string]any)
+				if ds, _ := q["datasourceId"].(string); strings.HasPrefix(ds, placeholderPrefix) {
+					q["datasourceId"] = bind[strings.TrimPrefix(ds, placeholderPrefix)]
+				}
+			}
 			if ds, _ := m["datasourceId"].(string); strings.HasPrefix(ds, placeholderPrefix) {
 				m["datasourceId"] = bind[strings.TrimPrefix(ds, placeholderPrefix)]
 			}

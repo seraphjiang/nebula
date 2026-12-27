@@ -3,6 +3,7 @@ import { h } from "preact";
 import { mountApp } from "../../../_shared/src/mount";
 import { SampleData } from "./app";
 import { createStore } from "./store";
+import { TEMPLATES, TEMPLATE_POINT, bindTemplate, bindsFrom, needsOf, validateTemplate } from "./templates";
 
 const str = (maxLength: number) => ({ type: "string", minLength: 1, maxLength });
 
@@ -15,6 +16,31 @@ export default defineExtension({
     ctx.ui.registerRoute({ path: "/sample-data", mount: (props) => { void ensure(); return mountApp(props, () => h(SampleData, { x })); } });
     ctx.ui.registerNav({ id: "sample-data", title: "Sample data", route: "/sample-data", icon: "flask", order: 80, section: "Admin" });
     ctx.ui.registerCommand({ id: "nebula.sample-data.open", title: "Sample data: open", keywords: ["demo", "example", "opentelemetry", "install", "otel"], run: () => ctx.ui.navigate("/sample-data") });
+
+    // X28.7: the ready-made dashboards. The Dashboards page receives them through the dashboards.template point (declared in nebula.json);
+    // here only the functions JSON cannot carry are attached. load() returns the file with the names of the installed sample data filled in
+    // (symbolic until then, which is what the preview shows), ready() says whether there is data for it.
+    const tplDisp: { dispose(): void }[] = [];
+    for (const t of TEMPLATES) {
+      try {
+        tplDisp.push(ctx.points.contribute(TEMPLATE_POINT, t.id, {
+          async load() {
+            if (x.get().isAdmin) { await ensure(); await x.refreshStatus(); }
+            const bad = validateTemplate(t.file);
+            if (bad.length) throw new Error(`The template ${t.id} is not valid: ${bad[0]}`);
+            return bindTemplate(t.file, bindsFrom(x.get().installs, x.get().catalog)).dashboard;
+          },
+          async ready() {
+            if (!x.get().isAdmin) return { ready: false, reason: "An administrator installs the sample data first; the dashboards then appear here for everyone." };
+            await ensure(); await x.refreshStatus();
+            const s = x.get();
+            const b = bindsFrom(s.installs, s.catalog), ok = t.datasetKinds.includes("otel-logs") ? !!b.logs : !!b.metrics;
+            if (ok) return { ready: true };
+            return { ready: false, reason: `Needs ${needsOf(t)}. Install it first.`, action: { label: "Install sample data", route: "/sample-data" } };
+          },
+        }));
+      } catch (e) { ctx.log.warn("sample-data: could not attach a template", { template: t.id, error: String((e as Error)?.message ?? e) }); }
+    }
 
     // What the agent sees: names, counts, states. Never credentials.
     let ctxD: { dispose(): void } | undefined;
@@ -45,6 +71,6 @@ export default defineExtension({
       act<{ datasource: string; forget?: boolean }>("remove", "Delete exactly the sample objects an install created in this datasource (forget: only stop tracking, for stores that cannot delete). Needs a person to confirm.", { required: ["datasource"], properties: { datasource: str(200), forget: { type: "boolean" } } },
         async (i) => { const d = x.get().datasources.find((o) => o.id === i.datasource || o.name === i.datasource); await x.remove(d?.id ?? i.datasource, i.forget === true); return x.summary(); }, false),
     ];
-    return { dispose() { off(); ctxD?.dispose(); disp.forEach((d) => d.dispose()); x.dispose(); } };
+    return { dispose() { tplDisp.forEach((d) => d.dispose()); off(); ctxD?.dispose(); disp.forEach((d) => d.dispose()); x.dispose(); } };
   },
 });

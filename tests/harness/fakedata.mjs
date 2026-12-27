@@ -27,7 +27,7 @@ const asResult = (cols, rows) => ({ schema: cols.map(([name, type]) => ({ name, 
 const SPAN_MS = { s: 1000, m: 60000, h: 3600000, d: 86400000 };
 const iso = (ms) => new Date(ms).toISOString().replace("T", " ").replace("Z", "");
 
-function runPPL(text, docs) {
+export function runPPL(text, docs) {
   const cmds = text.split("|").map((s) => s.trim());
   if (!/^source\s*=/.test(cmds[0])) throw new Error("fake: PPL must start with source=");
   let rows = docs;
@@ -39,15 +39,21 @@ function runPPL(text, docs) {
     else if ((m = /^where\s+\((.+)\)$/i.exec(c)) && /^[\w@.]+ = '[^']*'( or [\w@.]+ = '[^']*')*$/i.test(m[1])) { const alts = m[1].split(/ or /i).map((x) => /^([\w@.]+) = '([^']*)'$/.exec(x)); rows = rows.filter((d) => alts.some((a) => String(d[a[1]]) === a[2])); }
     else if (/^where\s+`?@timestamp`?\s*(>=|<|>|<=)/i.test(c)) continue; // the server's time filter: the fake serves its whole window
     else if ((m = /^head\s+(\d+)$/i.exec(c))) rows = rows.slice(0, Number(m[1]));
-    else if ((m = /^stats\s+count\(\)\s+by\s+span\(@timestamp,\s*(\d+)([smhd])\)$/i.exec(c))) {
-      const ms = Number(m[1]) * SPAN_MS[m[2]], by = new Map();
-      for (const d of rows) { const k = Math.floor(Date.parse(d["@timestamp"].replace(" ", "T") + "Z") / ms) * ms; by.set(k, (by.get(k) ?? 0) + 1); }
-      const keys = [...by.keys()].sort((a, b) => a - b);
-      return asResult([["count()", "integer"], [`span(@timestamp,${m[1]}${m[2]})`, "timestamp"]], keys.map((k) => [by.get(k), iso(k)]));
-    } else if ((m = /^stats\s+count\(\)\s+by\s+`?([\w.]+)`?$/i.exec(c))) {
+    else if ((m = /^stats\s+count\(\)(?:\s+as\s+`?(\w+)`?)?(?:\s+by\s+(.+))?$/i.exec(c))) {
+      // count() with an optional alias, grouped by any mix of span(@timestamp, 5m) and plain fields (the shapes the dashboards templates use)
+      const name = m[1] ?? "count()";
+      const groups = (m[2] ? m[2].split(/,(?![^(]*\))/) : []).map((g) => g.trim()).map((g) => {
+        const sp = /^span\(@timestamp,\s*(\d+)([smhd])\)(?:\s+as\s+`?([\w@]+)`?)?$/i.exec(g);
+        if (sp) { const ms = Number(sp[1]) * SPAN_MS[sp[2]]; return { name: sp[3] ?? `span(@timestamp,${sp[1]}${sp[2]})`, type: "timestamp", key: (d) => Math.floor(Date.parse(d["@timestamp"].replace(" ", "T") + "Z") / ms) * ms, show: iso }; }
+        const f = /^`?([\w.]+)`?$/.exec(g);
+        if (!f) throw new Error("fake: unsupported PPL group: " + g);
+        return { name: f[1], type: "keyword", key: (d) => String(d[f[1]]), show: (v) => v };
+      });
       const by = new Map();
-      for (const d of rows) by.set(String(d[m[1]]), (by.get(String(d[m[1]])) ?? 0) + 1);
-      return asResult([["count()", "integer"], [m[1], "keyword"]], [...by].map(([k, v]) => [v, k]));
+      for (const d of rows) { const ks = groups.map((g) => g.key(d)); const k = JSON.stringify(ks); const e = by.get(k) ?? { ks, n: 0 }; e.n++; by.set(k, e); }
+      if (!groups.length) return asResult([[name, "integer"]], [[rows.length]]);
+      const out = [...by.values()].sort((x, y) => (x.ks[0] < y.ks[0] ? -1 : x.ks[0] > y.ks[0] ? 1 : 0));
+      return asResult([[name, "integer"], ...groups.map((g) => [g.name, g.type])], out.map((e) => [e.n, ...e.ks.map((k, i) => groups[i].show(k))]));
     } else if (/^sort\b/i.test(c) || /^fields\b/i.test(c)) { /* order and projection are not needed by the tests */ }
     else throw new Error("fake: unsupported PPL command: " + c);
   }

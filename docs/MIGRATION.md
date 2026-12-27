@@ -300,3 +300,19 @@ and `cancel` need a person. The page context `migrate` holds names, counts and s
 ### Dashboards import point (`dashboards.importer`)
 
 `nebula.dashboards` owns the point `dashboards.importer` (`{id,label,route}`); `nebula.migrate` contributes the Grafana, OpenSearch Dashboards and Splunk importers and has an optional dependency on it. The Dashboards list then shows an "Import from <label>" button per contribution that opens `/migrate?tool=dashboards&importer=<id>`. The server never names the dashboards extension: imported dashboards are saved into the user storage of whichever extension owns the point (`Options.DashboardsOwner`, resolved through the extension point registry). Relative time ranges (`-24h`, `now`) of a job are fixed to absolute times when the job is created, so a resume uses the same checkpoint fingerprint.
+
+### Visualization types on dashboard import (X28.8)
+
+The OpenSearch Dashboards and Grafana (and Splunk) importers write v2 dashboards (`schemaVersion` 2: `panel.viz {type, options}`, `panel.queries[]`, `dashboard.requires`).
+A source type is an alias in the registry's namespace (`osd:pie`, `osd:horizontal_bar`, `osd:input_control_vis`, `grafana:piechart`, `grafana:barchart`, `grafana:text`, ...) and the
+session maps it to a registered type id through the aliases of the visualization registry (`ImportRequest.Viz`, built by `migratesvc` from the same list as
+`GET /v1/visualizations`, blocked packs excluded; without a registry the table `dashboards.DefaultVizAliases` of the wave 1 packs applies, a test keeps it equal
+to their manifests). Examples: line and area to `nebula.viz.timeseries` (area sets `mode: area`), histogram and horizontal bar to `nebula.viz.bar` (`orientation`),
+pie to `nebula.viz.pie` (`donut`), metric to `nebula.viz.stat`, Grafana gauge and bar gauge to `nebula.viz.gauge`, markdown and Grafana text panels to `nebula.viz.markdown`
+(a panel without a query; raw HTML is removed from the text). `unit`, `min` and `max` of a Grafana panel are kept as options only where the type's schema takes them.
+
+A type no installed pack knows (`osd:vega`, `osd:region_map`, `grafana:geomap`, `splunk:scatter`, a pie when the pack is off) is not dropped: the panel is a placeholder with
+`viz.type` equal to the alias, keeps its translated query when there is one (a type without aggregations, like Vega, gets no query), the report says
+`no installed visualization pack provides "osd:pie"` and the dashboard's `requires` lists the alias, so the Dashboards page shows the missing-type banner with Install and the
+panel draws its data as a table until the pack is installed. Panels that cannot be translated at all (query errors, library panels, news and list panels) are still skipped and listed.
+Splunk HTML panels still become the dashboard description. Tests: `core/migrate/dashboards/all` (goldens, `TestUnknownTypesBecomePlaceholders`, `TestMarkdownCarriesNoHTML`, `TestDefaultAliasesMatchManifests`).

@@ -120,6 +120,57 @@ Commands (`window.nebula.commands`, prefix `ext.nebula.sample-data.`): `get-stat
 `status` (safe) and `install`, `remove` (a person confirms in the shell). The page publishes the context `sample-data` (names,
 counts, states, no credentials).
 
+## Dashboards (X28.7)
+
+A fresh workspace used to show an empty Dashboards list. `nebula.sample-data` now contributes three ready-made dashboards to the
+`dashboards.template` extension point (`extensions/sample-data/templates/*.json`, declared in `nebula.json`, attached in
+`web/src/index.ts`):
+
+| Template id | Data | Panels (wave 1 types only) |
+|---|---|---|
+| `otel-red` | Prometheus with the sample metrics | markdown note; stat requests per second, error ratio, p95 latency, services up; time series rate, errors and p95 duration by service; bar requests per 5 minutes |
+| `otel-logs-overview` | OpenSearch with the sample logs | stat log lines and errors; time series volume; pie by severity; bar top services; heatmap volume by service over time; table of recent errors |
+| `otel-host-process` | Prometheus with the sample metrics | gauge CPU; stat memory, services up, requests per second; time series CPU by service, memory stacked by service, request rate by service |
+
+The templates are data (a dashboard v2 document, `schemaVersion: 2`, `nebula.viz.*` type ids, PromQL and PPL text), never code. They name
+their data source symbolically (`@metrics`, `@logs`) and their sample names with the tokens `{{prefix}}` and `{{logsIndex}}`; `bindTemplate`
+fills them from the installs (`GET /v1/sampledata/status`: the Prometheus `prefix`, the OpenSearch `namespace`, only for finished installs and
+only with values the sinks accept, so a token can never carry a query fragment). `validateTemplate` refuses unknown keys, any viz id that is not a
+`nebula.viz.*` id, queries that name another data source and raw HTML in markdown, and runs before every create. Types are looked up in the
+registry by the Dashboards page (a missing pack shows "Needs ..." and Install); no template ships its own renderer.
+
+On the Dashboards page: the empty state shows **Start from a template** (a layout preview, the panel count and types, what it needs), and
+the same cards stay under the dashboard list as **Templates**. Before the data exists the card says what to install and links to
+`/sample-data`; after an install **Use template** creates a personal dashboard in one click. The Sample data success state has **Open dashboards**.
+Only an administrator can see the installs, so for everyone else the cards say an administrator installs the sample data first.
+ClickHouse installs are not used by the templates (the logs and metrics shapes of its tables differ); the cards then ask for OpenSearch and Prometheus.
+
+### Dashboards for every workspace (operator option)
+
+Off by default. An operator turns it on per tenant by writing one key of the Dashboards extension's tenant storage:
+
+```
+PUT /v1/ext-storage/nebula.dashboards/tenant/templates:provision
+{"value": {"templates": ["*"]}}          # or a list: ["otel-red", "otel-logs-overview"]
+```
+
+(a loop over the tenants with an admin token of each, for example from `nebula provision`'s scripts). From then on, when an administrator of that
+tenant opens Dashboards and a listed template is ready (its sample data is installed), it is created once as the shared dashboard `tpl-<template id>`
+(tenant scope, everyone in the workspace sees it, marked `provisionedBy`), without a click. It is idempotent: an existing `tpl-<id>` is never
+touched, and after the sample data is removed the next administrator visit deletes the dashboards it provisioned (only those). Honest limit: it
+runs in an administrator's browser, so a tenant gets the dashboards at that administrator's first visit after the install, not at the moment of the
+install.
+
+### Information density of the templates page
+
+Measured on the 1280 x 800 screenshot of the empty state with the sample data installed (the same spec asserts the share and attaches `content-share.json`):
+the three template cards sit at y 470 to 750, so they use about 35 percent of the first screen. The "Build your first dashboard" block above them (illustration, one
+sentence, three buttons) uses about 270 px, 34 percent, and the page header 120 px. Each card is one row: a 96 px layout preview, title, one sentence,
+"9 panels: markdown, stat, timeseries, bar" and the action; the types listed are the ones the dashboard really uses. Reading the screenshot, the next gain is not in the cards but above
+them: with templates present the primary path is a card, so the empty-state block could shrink to a header line with the three buttons, which would lift the cards to
+about 60 percent of the screen. That was left alone because the block is shared with the case without templates. On a phone (390 px) the cards stack and the
+buttons wrap under the text. The spec fails when the cards fall below a third of the first screen.
+
 ## Tests
 
 - `core/sampledata`: generator determinism and shift, deterministic and random modes (byte identical data, replay from the seed),

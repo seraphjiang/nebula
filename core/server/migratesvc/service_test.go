@@ -579,9 +579,29 @@ func TestQueriesAndDashboards(t *testing.T) {
 		if !strings.Contains(k, "/test.dashboards/user/dashboards:") || strings.Contains(string(v), "placeholder:") || !strings.Contains(string(v), `"datasourceId":"os"`) {
 			t.Fatalf("stored dashboard %s: %s", k, v)
 		}
+		// X28.8: a v2 document, the data source bound inside queries[] and the viz type a registered id
+		if !strings.Contains(string(v), `"schemaVersion":2`) || !strings.Contains(string(v), `"queries":[{"datasourceId":"os"`) || !strings.Contains(string(v), `"type":"nebula.viz.timeseries"`) {
+			t.Fatalf("not a v2 dashboard: %s", v)
+		}
 	}
+	// the registry decides the type id of an alias (here a pack that claims osd:line is not the default one)
+	e.svc.o.VizTypes = func(context.Context) (map[string]string, error) {
+		return map[string]string{"grafana:timeseries": "acme.viz.lines"}, nil
+	}
+	if _, err := e.svc.ImportDashboards(admin, ImportRequest{Importer: "grafana", Content: string(content), Bindings: bind, Save: true}); err != nil {
+		t.Fatal(err)
+	}
+	var acme, placeholder bool
+	for _, v := range e.kv.m {
+		acme = acme || strings.Contains(string(v), `"type":"acme.viz.lines"`)
+		placeholder = placeholder || strings.Contains(string(v), `"type":"grafana:stat"`) // this registry does not know the stat alias
+	}
+	if !acme || !placeholder {
+		t.Fatalf("registry aliases: acme %v placeholder %v", acme, placeholder)
+	}
+	e.svc.o.VizTypes = nil
 	// importing the same file again never overwrites the earlier dashboard
-	if _, err := e.svc.ImportDashboards(admin, ImportRequest{Importer: "grafana", Content: string(content), Bindings: bind, Save: true}); err != nil || len(e.kv.m) != 2 {
+	if _, err := e.svc.ImportDashboards(admin, ImportRequest{Importer: "grafana", Content: string(content), Bindings: bind, Save: true}); err != nil || len(e.kv.m) != 3 { // the registry import above stored one more
 		t.Fatalf("second import: %v keys %d", err, len(e.kv.m))
 	}
 	// a binding to a datasource the tenant cannot use is refused, and nothing is written
