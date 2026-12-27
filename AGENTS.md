@@ -172,7 +172,7 @@ Playwright UI tests start their own `nebula` on an ephemeral loopback port with 
 | Config and flags | `docs/CONFIG.md` (generated), `docs/FLAGS.md` |
 | Tests, CI, perf | `docs/TESTING.md`, `docs/DEV-AND-TEST.md`, `docs/CI.md`, `docs/PERF.md` |
 | UI and automation | `docs/DESIGN.md`, `docs/THEMING.md`, `docs/CHARTS.md`, `docs/AUTOMATION.md`, `docs/AGENT-EXPERIENCE.md`, `docs/EXPLORER.md`, `docs/TRACE.md` |
-| Security | `docs/ISOLATION.md`, `docs/CREDENTIALS.md` |
+| Security | `docs/SECURITY-POLICY.md` (severity, fix deadlines, revocation, advisories), `docs/SECURITY-DESIGN-REVIEW.md` (threat model template, STRIDE checklist, ranked hole list), `docs/ISOLATION.md`, `docs/CREDENTIALS.md` |
 | Migration to OpenTelemetry | `docs/MIGRATION.md` |
 | Query translation and dashboard import | `docs/MIGRATION-QUERIES.md` |
 | Provisioning after deploy | `docs/PROVISIONING.md`, `deploy/provision.example.yaml` |
@@ -181,3 +181,15 @@ Playwright UI tests start their own `nebula` on an ephemeral loopback port with 
 | Provisioning after deploy (and required core extensions) | `docs/PROVISIONING.md`, `deploy/provision.example.yaml` |
 | Hosting and data stack | `docs/HOSTING.md`, `docs/AWS.md`, `docs/DEVDATA.md` |
 | OpenSearch Dashboards study | `docs/REFERENCES.md`, `docs/DESIGN-OPTIONS.md` |
+
+## 11. Reviewer duty: security (top priority)
+
+Security is the top priority of the project (`docs/REQUIREMENTS.md`, "Security first"). Every reviewer pass includes, and its report has a section for each of:
+
+1. **Design security review** of every new or changed design (ADR, extension point, manifest field, permission, API, MCP tool, boundary): the threat model from `docs/SECURITY-DESIGN-REVIEW.md` section 2 exists and is answered row by row against the STRIDE checklist, and the ADR carries the five required sections (threat model, security requirements, permissions and approvals, failure and revocation, open risks). A design without them is returned. Also re-read the open findings of the last review (S-nnn) that touch what changed.
+2. **Static scan** (X29.2/X29.3: `nebula ext scan` and the repo security scan, run by `npm test`) on the diff and on the extensions touched; every finding of level high or above is a finding in the pass report, an allowlist entry needs a written justification.
+3. **AI scan** (X29.4, local and opt-in, never in CI by default) of the diff against the threat model; its findings are listed with their confidence and are verified by the reviewer before they are reported. Until X29.2 and X29.4 exist the reviewer does the equivalent by hand and says so in the report.
+4. The pass report states the severity of every security finding per `docs/SECURITY-POLICY.md` section 2, and a **blocker or major is reported to the coordinator the same hour**, not at the end of the pass. Findings come with a concrete fix, including architecture changes, and what extensions must redo (bump, rebuild, re-sign, revoke). Architecture changes are acceptable and expected; "document the limit" is not a fix for a blocker or major.
+5. A fix carries its regression test (written to fail first) and, above `minor`, an advisory entry and a `CHANGELOG.md` line.
+
+Authors: any hole you find while working is reported at once, with the same rules; do not leave it for the next pass.

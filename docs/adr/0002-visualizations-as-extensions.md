@@ -1,6 +1,6 @@
 # ADR 0002: visualizations are extensions, the interface is core
 
-Status: proposed (backlog X28.1), 2026-12-27. Follows ADR 0001 (docs/decisions/0001-extension-owned-interfaces.md). The user's rule: the visualization interface is core in `@nebula/sdk`; every visualization type is an extension, none is built into core, each can live in its own repo, be installed, disabled or removed per tenant, and dashboards must degrade gracefully when a type is missing or disabled. Goal: feature parity with every OpenSearch Dashboards (OSD) visualization type (matrix: `docs/VISUALIZATIONS.md`).
+Status: proposed (backlog X28.1), 2026-12-27; **amended 2026-12-27 after the security design review (X29.1)**: section 10 is superseded by sections 14 and 15, which are binding. Follows ADR 0001 (docs/decisions/0001-extension-owned-interfaces.md). The user's rule: the visualization interface is core in `@nebula/sdk`; every visualization type is an extension, none is built into core, each can live in its own repo, be installed, disabled or removed per tenant, and dashboards must degrade gracefully when a type is missing or disabled. Goal: feature parity with every OpenSearch Dashboards (OSD) visualization type (matrix: `docs/VISUALIZATIONS.md`).
 
 ## 1. Context: what exists today
 
@@ -205,9 +205,9 @@ Steps: (1) land the interface and `VizHost` with a compatibility shim where `Fra
 
 ## 10. Security
 
-- A type is extension code in a closed shadow root with the same isolation as any extension (`docs/ISOLATION.md`): frozen built-ins, CSP, no `eval`. Deliberately not a hostile-code boundary; the install approval is the control.
-- **Permissions.** A visualization pack needs no data permissions: it receives frames from the host and never gets `ctx.data`, `ctx.api` or `ctx.storage` for datasources. Its manifest permission set is expected to be empty; a pack that asks for `datasource:*` is flagged in the approval dialog as unusual and `nebula ext test` fails it.
-- **No data egress.** CSP `connect-src 'self'` already blocks calls to other origins; the viz host additionally hands types a `ctx` facade with only `viz`, `log` and `ui.toast`. Types that load external resources (map tiles, fonts, Vega URLs) need a manifest `net:fetch:<host>` allowlist that the admin reviews at approval (the geo pack declares its tile hosts; the default tile source is a self-hosted or bundled basemap). Frames are never passed to a pack that holds a network permission unless the admin approves "this pack may send data over the network" explicitly (default: no); such a pack gets frames only after that approval. Vega specs with `url` data sources are rejected by the Vega pack unless the host is on its allowlist. Export is local Blob only.
+- **Superseded by sections 14 and 15.** The original text said a type runs in a closed shadow root in the shell realm and that this is "deliberately not a hostile-code boundary; the install approval is the control". The review (`docs/SECURITY-DESIGN-REVIEW.md` S-002, S-008, pass 41 R41-02) found that false for packs from other repositories: the approval shows no permissions while the code holds the session. Third-party types now run in the sandboxed frame of section 15; in-realm mounting is for first-party signed packs only.
+- **Permissions (amended: see 15.9).** A visualization pack needs no data permissions: it receives frames from the host and never gets `ctx.data`, `ctx.api` or `ctx.storage` for datasources. Its manifest permission set is expected to be empty; a pack that asks for `datasource:*` is flagged in the approval dialog as unusual and `nebula ext test` fails it.
+- **No data egress.** CSP `connect-src 'self'` already blocks calls to other origins; the viz host additionally hands types a `ctx` facade with only `viz`, `log` and `ui.toast` (advisory only, in-realm first-party packs; third-party packs get no `ctx` at all, section 15). Types that load external resources (map tiles, fonts, Vega URLs) need a manifest `net:fetch:<host>` allowlist that the admin reviews at approval (the geo pack declares its tile hosts; the default tile source is a self-hosted or bundled basemap). Frames are never passed to a pack that holds a network permission unless the admin approves "this pack may send data over the network" explicitly (default: no); such a pack gets frames only after that approval. Vega specs with `url` data sources are rejected by the Vega pack unless the host is on its allowlist. Export is local Blob only.
 - **Size and CPU.** Per type budgets (declared `size` gz in manifest, enforced by `nebula ext build`; basic pack types ≤ 25 KB gz each, map and Vega packs larger and lazy), frames capped (`maxRows` as now), a mount/update watchdog (host marks the panel `error` after 5 s without return of `mount`; heavy work belongs in a worker the host provides: `ctx.viz.worker(fn)`).
 - **Untrusted input.** Options and saved dashboards are data: HTML in titles or markdown is sanitized by the kit's one sanitizer (the Markdown type uses it, no raw HTML, links `rel=noopener`, no `javascript:`), CSV export escapes formula starters, tag cloud/labels are text nodes.
 - **Audit.** Install, enable, disable, remove and first undeclared event are audited; the registry never lets one extension register another's id.
@@ -241,3 +241,184 @@ nebula-viz-<pack>/            # one repo per pack, or a monorepo of packs
 - Bundle load per panel: types load lazily and cache (immutable hashed chunks).
 - OSD "saved visualization" object model is intentionally not copied (REFERENCES.md); importers (X28.8) convert to the panel model above.
 - Open questions: whether the controls type should write variables directly (current choice: via `options` event to the host, decided in X28.6); whether a type may own query building (VisBuilder: current choice no, it emits `options` with a new `queries[]` patch).
+
+## 14. Threat model (X29.1, 2026-12-27, design agent; reviewer: next pass)
+
+Template: `docs/SECURITY-DESIGN-REVIEW.md` section 2. Findings that this section relies on are S-001 to S-014 in the same file.
+
+### Assets
+- A1 the viewer's session and API tokens; A2 the data in every panel (query results, which may hold personal or secret data); A3 secrets in datasources and options (connection names, URLs with tokens in saved queries); A4 the integrity of dashboards (what the panels show: wrong charts mislead decisions); A5 the shell's UI and the person's trust in it (consent, confirm, token display); A6 extension code and its signature chain; A7 availability of the dashboard page and the shell.
+
+### Trust boundaries
+- TB-V1 **host (shell) to type code**. Today none (same realm). Target: a sandboxed frame on a separate site, reached only over a private `MessageChannel` (section 15).
+- TB-V2 type code to type code: separate frames, no shared realm or storage; frames of different packs never share a port.
+- TB-V3 saved dashboard (data) to registry: a dashboard contains a type id, version and options only; options are untrusted data, validated against the type's `optionsSchema` by the host before they reach the frame.
+- TB-V4 pack author to tenant: signature, namespace and signer pinning, integrity list, revocation (SECURITY-POLICY sections 5 and 8).
+- TB-V5 frame to the outside world: no network, no navigation, no popups (15.2 and 15.3).
+
+### Data flows
+| # | Flow | Data | Control |
+|---|---|---|---|
+| V1 | datasource -> server -> shell | frames | existing API auth, scopes, tenant |
+| V2 | shell -> frame | `init` (options, theme, size, contract version), `data` (the panel's frames only, columns the type declared or all if it accepts any, capped rows), `resize`, `theme`, `destroy` | private port, host schema, size caps (15.4) |
+| V3 | frame -> shell | `ready`, `heartbeat`, `rendered`, `event` (the six contract events), `export` (bytes, Blob type allowlist), `link` (URL request), `error` | schema and caps, rate limit, user-gesture rules (15.4 to 15.6) |
+| V4 | shell -> server -> frame bundle | the pack's files, by digest | authenticated, tenant scoped, integrity pinned (15.7) |
+| V5 | importers and the dashboard editor -> options | JSON | optionsSchema validation, size cap, no URLs followed |
+
+### Attackers
+Hostile pack author (the main one); hostile tenant admin uploading a pack; hostile dashboard author (options as an attack on the pack: prototype pollution keys, huge arrays, `javascript:` links in labels); hostile data (labels and values designed to break rendering or inject markup); compromised pack signing key; remote web attacker (clickjacking, forcing a dashboard URL); a first-party pack with a bug (in scope: the sandbox applies to everything not first-party signed, and first-party is a short, auditable list).
+
+### Abuse cases
+| # | Attack | Stopped by | Test |
+|---|---|---|---|
+| U1 | Pack reads other panels' frames through `ctx.viz.impl()` or by patching another pack's object | No shared realm; `impl` removed; registry holds frozen wrappers (15.10) | viz e2e "pack B cannot observe pack A" |
+| U2 | Pack acts as the admin viewing it (installs extensions, mints tokens) | Frame has no cookie, no storage, no `/v1` access; bridge exposes no API calls to viz packs at all; server refuses tokens not bound to the pack | hostile viz fixture |
+| U3 | Pack sends frames to an attacker host (fetch, beacon, WebSocket, image, CSS url, form, navigation, popup, WebRTC, DNS prefetch) | Sandbox document CSP, `frame-src` exact, sandbox flags, no nested frames, no `allow-popups`, preamble that removes `RTCPeerConnection`, `X-DNS-Prefetch-Control: off`; separate site | egress canary suite (X30.19) |
+| U4 | Pack steals what the person types or sees in the shell (keystrokes, token display) | Frame is a separate document; keystrokes in the shell never reach the frame's listeners | e2e: key typed in shell input is not delivered to a frame listener |
+| U5 | Pack fakes a shell dialog or login inside its panel | Frame is clipped to its rect, cannot enter the top layer, provenance badge drawn by the shell outside the frame, shell dialogs only in the top layer, no fullscreen, `link` requests confirmed by the shell | clickjacking e2e (15.8) |
+| U6 | Pack floods the bridge, allocates memory or loops forever | Rate and size limits, heartbeat kill, ready and render deadlines, frame destroyed and type auto-disabled for the page after 3 strikes, separate site for process isolation | flood and busy-loop tests |
+| U7 | Pack file changed after approval | `web.integrity` in the signed manifest, `integrity` on the frame script, server-side digest in the frame URL, periodic directory verify | hash mismatch test |
+| U8 | Pack takes over another pack's type id or alias | One install check on every path, namespace ownership, signer pinning, blocked/revoked packs never own an id | clash tests on each path |
+| U9 | Vulnerable pack version stays alive | Revocation and kill switch event destroy frames of open pages within seconds | revoke-while-open e2e |
+| U10 | Hostile options (`__proto__`, giant arrays, deep nesting) | Host validates against `optionsSchema` (own size and depth caps: 64 KB, depth 16), delivers via structured clone (no prototype chain), frame preamble freezes intrinsics | schema tests |
+| U11 | Hostile frame message (wrong shape, wrong type, huge) | Schema validation in the shell, unknown `t` dropped and counted as a strike | bridge fuzz test |
+| U12 | Export used as exfil or XSS (SVG, HTML) | Export Blob types limited to `text/csv`, `application/json`, `image/png`, `image/svg+xml` sanitized by the shell, downloaded as attachment, CSV formula escaping in the shell (not trusted from the frame) | export tests |
+
+### STRIDE
+- **S**: sender identity is the private port plus `event.source`; origin is `"null"` and never trusted. Type ids are owned (U8). The shell's chrome is distinguishable (U5).
+- **T**: integrity list and signature (U7), options validated (U10), frames are copied (structured clone), the frame cannot change the shell DOM.
+- **R**: install, enable, disable, revoke, strike and kill events and export requests are audited with extension id and version.
+- **I**: no network from the frame (U3), only needed columns, no tokens or datasource ids in any message, export gated by user gesture.
+- **D**: limits and watchdogs (U6); one pack cannot block another pack's frame in a separate process (needs the separate site); a failing pack gets the `error` fallback, the rest of the page works.
+- **E**: no API access from viz packs at all; step-up and extension-bound tokens for any other extension kind (SECURITY-DESIGN-REVIEW S-002).
+
+### Residual risk and decisions
+1. WebRTC and DNS prefetch cannot be blocked by CSP in all browsers; the preamble removal and the absence of nested frames reduce it; an end-to-end canary test is the detector; **accepted** until a browser feature exists (owner: design agent, review date 2027-03-31).
+2. A frame can draw misleading chart content (wrong numbers). Mitigation: "view data" always shows the host's table over the same frames (`FrameTable`); the panel menu shows the pack, version and signer. A hostile pack author can still mislead; the signature chain and review are the control. **Accepted.**
+3. A busy loop in a browser that does not process-isolate sandboxed frames of another site can freeze the tab; heartbeat and the user-visible "stop this panel" action limit the time. **Accepted** for browsers without site isolation; documented.
+4. First-party packs run in the realm. A bug there is a bug in core code and gets core review, the scans and the same SLA.
+
+### Response plan
+A hole in a pack: revoke its range (`SECURITY-POLICY.md` section 5), the kill switch destroys live frames, dashboards show the `blocked` fallback with the data table, the author must **bump, rebuild (new bridge SDK if needed), re-sign**. A hole in the sandbox runtime (core): hotfix release within the SLA; if the runtime cannot contain a pack, the operator turns off third-party packs with `viz.third_party=false` (the fallback panels stay usable); the contract `engines.runtime` is bumped when authors must rebuild.
+
+## 15. Amendments from the review: the sandboxed runtime for visualization packs
+
+This section is binding and replaces the in-realm mount for every pack that is not first-party. It is also the reference for any extension that later runs in an iframe (`web.isolation: "iframe"`, the default for third-party extensions after S-002).
+
+### 15.1 Shape
+
+A pack's types are mounted by the **frame loader** of the shell (`VizHost` creates the frame; no pack code runs in the shell realm).
+
+```
+shell page (origin O_shell)
+  -- <iframe sandbox="allow-scripts" src="https://<sbx-site>/_sbx/<ext>/<rev>/frame.html"
+            referrerpolicy="no-referrer" allow="" loading="eager" csp="<15.2 CSP>">
+         sandbox document (opaque origin, no cookies, no storage, no network)
+           loader (fixed runtime, shipped by core, hash known to the shell)
+           pack bundle (<script type=module integrity=...>)
+  <-> private MessageChannel port (15.4)
+```
+
+`<sbx-site>` is a **different site** (registrable domain) from the shell, for example `nebula-sbx.example` for `nebula.example`, served by the same binary on a second listener or by the reverse proxy (config `viz.sandbox_origin`, required in production; for development a different port on `localhost` is a different origin but the same site, which gives no process isolation: the dev default shows a banner). Reasons: process isolation (a busy loop or crash stays in its process, S-014 e), no shared cookies (SameSite is by site), the frame URL cannot be a shell route even by mistake.
+
+### 15.2 Documents and headers
+
+Response of `/_sbx/<ext>/<rev>/frame.html` (generated by the server for the pack's immutable revision, cacheable `immutable`, identical bytes for all tenants):
+
+```
+Content-Security-Policy: sandbox allow-scripts;
+  default-src 'none'; script-src 'self' 'sha256-<runtime hash>'; style-src 'unsafe-inline';
+  img-src data: blob:; font-src data:; media-src data: blob:; worker-src blob:;
+  connect-src 'none'; frame-src 'none'; object-src 'none'; form-action 'none';
+  base-uri 'none'; frame-ancestors https://<shell-origin>; navigate-to 'none'
+Permissions-Policy: accelerometer=(), camera=(), display-capture=(), fullscreen=(), geolocation=(), microphone=(), payment=(), usb=(), clipboard-read=(), clipboard-write=()
+Referrer-Policy: no-referrer
+X-Content-Type-Options: nosniff
+X-DNS-Prefetch-Control: off
+Cross-Origin-Resource-Policy: cross-origin    (frame.html and the bundle: public, content addressed; CORS for module scripts: Access-Control-Allow-Origin: *)
+Cross-Origin-Opener-Policy: same-origin
+```
+
+- The header `sandbox allow-scripts` makes the document opaque-origin **even if someone navigates to the URL directly** (S-001 lesson): the sandbox is not only the `<iframe sandbox>` attribute. The same header is sent on every file under `/_sbx/`.
+- `style-src 'unsafe-inline'` is the one concession (chart libraries set `style` attributes); it is acceptable because the document has no network and no secrets; images are `data:` and `blob:` only so CSS `url()` cannot reach out. `navigate-to` is not implemented by browsers today; it is listed for the day it is, and the real control is the parent's `frame-src` (15.3).
+- `frame-src 'none'` in the document: **no nested frames**, so a pack cannot obtain a pristine realm with an untouched `RTCPeerConnection` or a fresh `fetch`; `worker-src blob:` allows the host provided worker (`ctx.viz.worker`) whose `blob:` script inherits the document's CSP (no network in a worker either).
+- The frame's CSP is also set through the iframe `csp` attribute (Chromium) so a pack served by a misconfigured server still cannot loosen it.
+- A file is served under `/_sbx/` only for an extension revision that is assigned to the caller's tenant (cookie-less: the check uses a **signed URL token** in the path, minted by the shell through `GET /v1/visualizations/{id}/frame` with 5 minute validity and bound to tenant, extension, rev; the token is not a credential for anything else and the bundle is public by content, so a leak of it exposes nothing but the code).
+
+### 15.3 The shell page changes (and what must not change)
+
+- `frame-src` of the shell moves from `'none'` to the **exact sandbox origin** (`frame-src https://<sbx-site>`), **never `'self'`**. With `'self'` an extension in the realm could iframe a same-origin file with no CSP (S-001, S-014 a). This change ships only together with the S-001 fix (X30.1).
+- That `frame-src` is also what stops a sandboxed frame from navigating itself to a hostile URL to carry data in the query string: the parent's `frame-src` is checked on every navigation of the child, so `location = "https://evil/?d=..."` is refused. This is a test (X30.19), not an assumption.
+- Everything else in `shellCSP` stays; the nonce and Trusted Types change of S-010 is independent.
+- `iframe` attributes, always: `sandbox="allow-scripts"` and nothing else. **Never** `allow-same-origin` (with `allow-scripts` it lets the document remove its own sandbox), `allow-top-navigation`, `allow-top-navigation-by-user-activation`, `allow-popups`, `allow-popups-to-escape-sandbox`, `allow-forms`, `allow-modals`, `allow-downloads`, `allow-pointer-lock`, `allow-presentation`, `allow-orientation-lock`, `allow-storage-access-by-user-activation`. A unit test asserts the string equals `allow-scripts`; a lint rule in the scanner (X29.2) fails any `allow-same-origin` in shell or extension source.
+
+### 15.4 Bridge: `postMessage` schema, identity, limits
+
+**Identity.** The frame's origin is `"null"`, so `event.origin` carries no information and `targetOrigin` must be `"*"`. Therefore:
+
+1. The shell creates a `MessageChannel`, keeps `port1`, and sends `{t:"init"}` with `port2` transferred in a single `postMessage(msg, "*", [port2])` **only after** `iframe.load` fired and **only to** `iframe.contentWindow` of the frame it created. The `init` message carries no secret (nothing in it is sensitive if a hostile page received it).
+2. After `init` all traffic uses the port. The shell ignores `window` `message` events entirely for this purpose (a `window` listener that sees a message with `event.source !== iframe.contentWindow` drops it and counts a strike against the sender's frame if any).
+3. A port is bound to one frame, one pack, one panel instance; it is never given to anything else; a new mount makes a new frame and a new channel.
+
+**Messages** (version `1`; every message is a plain object `{v:1, t, seq, ...}`, `seq` increases by one per sender; the receiver validates with a closed JSON Schema (`additionalProperties:false`), rejects unknown `t`, depth over 8, string over 64 KB, array over 100 000 items; structured clone only, no functions, no non-plain objects):
+
+| Direction | `t` | Fields | Caps |
+|---|---|---|---|
+| shell to frame | `init` | `contract` (VIZ_API_VERSION), `typeId`, `options`, `theme` tokens, `size`, `locale`, `mode` | options 64 KB after validation |
+| shell to frame | `data` | `frames` columnar (`names`, `types`, typed arrays transferred), `queryRefs` | 10 MB per message, rows capped by the panel's `maxRows`; no query text, no datasource ids, no connection details unless the type declares `needsQuery` and the admin allowed it |
+| shell to frame | `resize`, `theme`, `options`, `destroy` | small | 8 KB |
+| frame to shell | `ready` | `contract`, `capabilities` | once, within 5 s of `init` |
+| frame to shell | `heartbeat` | `seq` | every 1 s |
+| frame to shell | `rendered` | `dataSeq`, `ms` | per `data`, within 5 s |
+| frame to shell | `event` | `name` in the six contract events, `payload` matching that event's schema | 4 KB, 30 per second |
+| frame to shell | `export` | `kind` in `csv|json|png|svg`, bytes | one per user gesture, 20 MB, `svg` sanitized by the shell |
+| frame to shell | `link` | `url` (http or https) | needs a user gesture seen by the shell in the last 3 s and shows a confirmation naming the host; never navigates silently |
+| frame to shell | `error` | `message` | 500 characters, drawn as text |
+
+**Rates.** Frame to shell: 60 messages per second sustained (burst 120) and 1 MB per second; shell to frame: coalesced (latest `data` wins). Over a limit: drop, count a strike. 3 strikes, a malformed message, or any over-size message: the shell **destroys the frame**, marks the panel `error` ("misbehaved: <pack>"), disables that type for the page session and writes an audit entry (`viz.frame.killed`, extension, version, reason). The panel shows the host's data table (section 7 fallback).
+
+**Event handling in the shell.** Event payloads are data: the shell checks that field names exist in the panel's frames, that time ranges are numbers within the dashboard's range limits, that filter values are scalars, and then maps them to the same internal calls a person's click would make. A frame can never trigger a command, navigation, API call or dialog except through `event`, `export` and `link` as above.
+
+### 15.5 Heartbeat and kill
+
+The shell expects `ready` within 5 s of `init`, `heartbeat` every 1 s (kill after 3 missed), `rendered` within 5 s of each `data`. Kill means `iframe.remove()` (the browsing context and its workers are discarded) and a new frame only on the user's "Retry". A page-wide watchdog also stops mounting new frames for a pack that was killed twice. Because of process isolation (15.1) a stuck frame does not freeze the shell; where the browser does not isolate it, the shell still responds after the kill because the heartbeat check runs in the shell, not in the frame.
+
+### 15.6 Data to the frame
+
+The frame gets the minimum: the panel's frames (after the host's transforms), the options, theme tokens and size. Never: tokens, cookies, user or tenant identity, datasource ids or URLs, other panels' data, dashboard variables that are not part of this panel's queries, the page context or screenshots. Frames are copied (structured clone), so the frame cannot mutate the shell's data. The approval dialog for a pack says in words: "Sees the data of every panel that uses its charts. Cannot contact any server, cannot read anything else." and lists the pack's declared size and whether it requests `net:fetch` (not allowed in the frame: map tiles are fetched by the **host** from the tile allowlist and passed as `blob:` images, or are bundled).
+
+### 15.7 Bundle hash pinning
+
+1. `nebula ext build` writes `web.integrity` (sha384 of every file under `web/`) into the manifest; the archive signature covers the manifest.
+2. The server builds `frame.html` for a revision: `<script type="module" src="./<entry>" integrity="sha384-..." crossorigin="anonymous">` and refuses to serve a file under `/_sbx/` whose digest differs from the list (and the server verifies the directory periodically, S-007).
+3. The shell computes the expected loader hash and the pack entry hash from `/v1/visualizations` (`bundleIntegrity`) and passes the entry hash in the signed frame URL token; a mismatch between what the list says and what was served fails the mount with "integrity check failed" and an audit entry.
+4. Hashes do not replace the signature: they bind the bytes that run to the bytes the admin approved.
+
+### 15.8 Clickjacking and UI deception
+
+- The frame is clipped to its panel box (`overflow:hidden; contain:strict; isolation:isolate`), has no `fullscreen` permission, cannot enter the top layer, and every shell dialog is a top-layer `<dialog>` in a closed root (R37, R38) that draws above frames. Frames never receive focus programmatically from the shell outside the panel; the keyboard order enters and leaves the frame by Tab like any panel.
+- The shell draws the **provenance badge** (pack name, "third party" or signer label, version) in the panel chrome outside the frame, and the panel menu shows it too. A sandboxed frame draws no chrome the shell would accept as its own.
+- The shell page remains unframeable (`frame-ancestors 'none'`); the sandbox documents can be framed only by the shell origin (`frame-ancestors https://<shell-origin>`), so another site cannot embed a pack to use the frame loader for its own purposes.
+- `link` requests show the shell's own confirmation with the destination host; a frame cannot open windows (no `allow-popups`), cannot navigate the top window, cannot submit forms.
+- Dashboards that embed many third-party panels show the badge on each; there is no "hide provenance" option.
+
+### 15.9 Permissions, consent and policy (replaces the section 10 paragraph on permissions)
+
+- A viz pack's manifest permission set must be empty; the scanner and the install check fail a pack that asks for anything else (`datasource:*`, `net:fetch:*`, `kv`, `secret:*`): a pack that needs network (tiles) declares `viz.tiles: [host...]` which the **host** fetches.
+- Install shows, in plain words, what the sandbox gives and takes (15.6), the signer and key fingerprint (pinned, S-004), and "third-party code that draws your data".
+- Tenant policy `viz.third_party` (default: `signed-only`): `off` (only first-party packs), `signed-only`, `any` (development). Per datasource option "do not render with third-party packs" (a datasource can be marked sensitive: only first-party packs).
+- Tenant admin approval is per pack version range; a new major version that changes `accepts` or capabilities needs approval again.
+
+### 15.10 Registry, ids and the facade (R41-01, R41-03, R41-04, R41-06 resolved here)
+
+- The registry in the shell holds **frozen wrappers** bound at registration; `ctx.viz.impl` does not exist; the host accessor is module-private; `register(type)` succeeds only for an id the resolved list says this extension owns and that is `enabled`; a second `register` for a live id is refused.
+- First-party in-realm packs: allowed only if `signedBy` is in the operator's first-party key list **and** the extension id has the first-party prefix (S-004). They get the same bridge shape (frames in, events out) through an in-process adapter so the contract is the same and the frame can be turned on for them later without author work.
+- Id ownership is decided by (1) first-party prefix and key, (2) the pinned signer, (3) the earlier installation, never by sort order; a blocked or revoked pack owns nothing. The same check runs on install, upload, update and rollback, and as a backstop in `viz.List`. Aliases obey the id rule. The Go validator checks id format (dotted lower case, at most 100 characters), title and description length, alias count, `bundle` path (relative, no `..`, no scheme), enums, `accepts` limits; `optionsSchema` compiles with a deny-all loader (S-015).
+
+### 15.11 What authors redo
+
+Pack authors: rebuild with the bridge SDK (`@nebula/sdk/viz-frame`, `nebula ext build --kind viz`), which produces the entry that talks to the loader instead of calling `ctx`; remove any use of `document` outside the given root element, `window.parent`, `localStorage`, `fetch`, `XMLHttpRequest`, `WebSocket`, `eval` (all are blocked or absent in the frame); declare an empty permission set; set `engines.viz` and `engines.runtime`; **bump the version, rebuild, re-sign**. Packs built before this change have no `web.integrity` and no bridge entry: they are listed `incompatible` ("needs rebuild for the sandbox runtime"), never mounted in the shell realm unless first-party.
+
+### 15.12 Required tests (X30.19, X28 lanes)
+
+Egress canaries for every channel (fetch, beacon, WebSocket, EventSource, image, CSS url, form, link, `window.open`, `location`, WebRTC, DNS prefetch) against a local canary server; the iframe attribute is exactly `allow-scripts`; the sandbox document served directly has an opaque origin; frame cannot read cookies, storage or `parent`; flood, oversize and malformed messages kill the frame; busy loop is killed by heartbeat; `postMessage` from another window is ignored; hash mismatch refuses the mount; revoke while open destroys the frame; keystrokes in the shell are not delivered to the frame; a pack cannot register another pack's id; export blob types and CSV formula escaping.
