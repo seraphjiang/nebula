@@ -157,7 +157,9 @@ func serveAssetBytes(w http.ResponseWriter, r *http.Request, name string, data [
 		}
 		h.Set("Content-Type", ct)
 	}
-	if !revalidateOnly && hashedChunk.MatchString(name) {
+	if h.Get("Cache-Control") != "" {
+		// the caller chose (authenticated, per-user responses such as /ext/ are "private")
+	} else if !revalidateOnly && hashedChunk.MatchString(name) {
 		h.Set("Cache-Control", "public, max-age="+strconv.Itoa(immutableMaxAge)+", immutable")
 	} else {
 		h.Set("Cache-Control", "no-cache") // always revalidate (cheap 304 through the ETag)

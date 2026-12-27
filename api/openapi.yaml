@@ -1069,7 +1069,7 @@ paths:
       parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
       requestBody:
         required: true
-        content: { application/json: { schema: { type: object, required: [value], properties: { value: { description: Any JSON document } } } } }
+        content: { application/json: { schema: { type: object, required: [value], properties: { value: { description: Any JSON document }, shared: { type: boolean, description: "true lets extensions holding kv:read:<this extension> read this key; the default is private (S-003)" } } } } }
       responses:
         "200": { description: Stored (or validated, with dryRun), content: { application/json: { schema: { $ref: "#/components/schemas/ExtStorageItem" } } } }
         default: { $ref: "#/components/responses/Error" }
@@ -2228,6 +2228,7 @@ components:
         key: { type: string }
         value: { description: Any JSON document }
         updatedAt: { type: string, format: date-time }
+        shared: { type: boolean, description: Readable by extensions holding kv:read:<owner> }
     # >>> schemas:X18
     SampleDataRequest:
       type: object

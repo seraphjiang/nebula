@@ -10,7 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"sort"
+	"strings"
 	"time"
 
 	"nebula.dev/nebula/core/server/apierr"
@@ -140,46 +140,90 @@ func owner(p tenant.Principal, scope string, write bool) (string, error) {
 }
 
 func (s *Service) Get(ctx context.Context, p tenant.Principal, ext, scope, key string) (*Item, error) {
+	return s.get(ctx, p, ext, scope, key, false)
+}
+
+// GetShared is Get for a reader that is not the owner: only keys the owner shared are visible, the rest do not exist.
+func (s *Service) GetShared(ctx context.Context, p tenant.Principal, ext, scope, key string) (*Item, error) {
+	return s.get(ctx, p, ext, scope, key, true)
+}
+
+func (s *Service) get(ctx context.Context, p tenant.Principal, ext, scope, key string, sharedOnly bool) (*Item, error) {
 	o, err := owner(p, scope, false)
 	if err != nil {
 		return nil, err
 	}
 	it := Item{Key: key}
 	var v string
-	err = s.db.QueryRowContext(ctx, `SELECT value, updated_at FROM ext_kv WHERE tenant=? AND ext=? AND owner=? AND key=?`, p.TenantID, ext, o, key).Scan(&v, &it.UpdatedAt)
+	var sh int
+	err = s.db.QueryRowContext(ctx, `SELECT value, updated_at, shared FROM ext_kv WHERE tenant=? AND ext=? AND owner=? AND key=?`, p.TenantID, ext, o, key).Scan(&v, &it.UpdatedAt, &sh)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
+	if err != nil {
+		return nil, err
+	}
+	it.Shared = isShared(ext, key, sh)
+	if sharedOnly && !it.Shared {
+		return nil, nil
+	}
 	it.Value = json.RawMessage(v)
-	return &it, err
+	return &it, nil
+}
+
+func isShared(ext, key string, flag int) bool {
+	if flag != 0 {
+		return true
+	}
+	pre, ok := transitionalShared[ext]
+	return ok && strings.HasPrefix(key, pre)
 }
 
 func (s *Service) List(ctx context.Context, p tenant.Principal, ext, scope, prefix string, limit int) ([]Item, error) {
+	return s.list(ctx, p, ext, scope, prefix, limit, false)
+}
+
+// ListShared is List for a reader that is not the owner: only keys the owner shared.
+func (s *Service) ListShared(ctx context.Context, p tenant.Principal, ext, scope, prefix string, limit int) ([]Item, error) {
+	return s.list(ctx, p, ext, scope, prefix, limit, true)
+}
+
+func (s *Service) list(ctx context.Context, p tenant.Principal, ext, scope, prefix string, limit int, sharedOnly bool) ([]Item, error) {
 	o, err := owner(p, scope, false)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT key, value, updated_at FROM ext_kv WHERE tenant=? AND ext=? AND owner=? AND substr(key,1,?)=? ORDER BY key LIMIT ?`,
-		p.TenantID, ext, o, len(prefix), prefix, limit)
+	// Shared is decided in Go (flag or the closed transitional table), so read until limit visible rows are found.
+	rows, err := s.db.QueryContext(ctx, `SELECT key, value, updated_at, shared FROM ext_kv WHERE tenant=? AND ext=? AND owner=? AND substr(key,1,?)=? ORDER BY key`,
+		p.TenantID, ext, o, len(prefix), prefix)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := []Item{}
-	for rows.Next() {
+	for len(out) < limit && rows.Next() {
 		var it Item
 		var v string
-		if err := rows.Scan(&it.Key, &v, &it.UpdatedAt); err != nil {
+		var sh int
+		if err := rows.Scan(&it.Key, &v, &it.UpdatedAt, &sh); err != nil {
 			return nil, err
+		}
+		it.Shared = isShared(ext, it.Key, sh)
+		if sharedOnly && !it.Shared {
+			continue
 		}
 		it.Value = json.RawMessage(v)
 		out = append(out, it)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
 	return out, rows.Err()
 }
 
 func (s *Service) Put(ctx context.Context, p tenant.Principal, ext, scope, key string, value json.RawMessage) (*Item, error) {
+	return s.PutShared(ctx, p, ext, scope, key, value, nil)
+}
+
+// PutShared stores a document. shared nil keeps the key's current visibility (private for a new key); true or false sets it.
+func (s *Service) PutShared(ctx context.Context, p tenant.Principal, ext, scope, key string, value json.RawMessage, shared *bool) (*Item, error) {
 	o, err := owner(p, scope, true)
 	if err != nil {
 		return nil, err
@@ -197,9 +241,17 @@ func (s *Service) Put(ctx context.Context, p tenant.Principal, ext, scope, key s
 		return nil, fmt.Errorf("%w: limit %d", errFull, maxKeys)
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
-	_, err = s.db.ExecContext(ctx, `INSERT INTO ext_kv(tenant,ext,owner,key,value,updated_at) VALUES(?,?,?,?,?,?)
-		ON CONFLICT(tenant,ext,owner,key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`, p.TenantID, ext, o, key, string(value), now)
-	return &Item{Key: key, Value: value, UpdatedAt: now}, err
+	sh, keep := 0, 1
+	if shared != nil {
+		keep = 0
+		if *shared {
+			sh = 1
+		}
+	}
+	_, err = s.db.ExecContext(ctx, `INSERT INTO ext_kv(tenant,ext,owner,key,value,updated_at,shared) VALUES(?,?,?,?,?,?,?)
+		ON CONFLICT(tenant,ext,owner,key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at, shared=CASE WHEN ?=1 THEN ext_kv.shared ELSE excluded.shared END`,
+		p.TenantID, ext, o, key, string(value), now, sh, keep)
+	return &Item{Key: key, Value: value, UpdatedAt: now, Shared: isShared(ext, key, sh)}, err
 }
 
 func (s *Service) Delete(ctx context.Context, p tenant.Principal, ext, scope, key string) error {
@@ -209,6 +261,64 @@ func (s *Service) Delete(ctx context.Context, p tenant.Principal, ext, scope, ke
 	}
 	_, err = s.db.ExecContext(ctx, `DELETE FROM ext_kv WHERE tenant=? AND ext=? AND owner=? AND key=?`, p.TenantID, ext, o, key)
 	return err
+}
+
+func hasGrant(granted []string, perm string) bool {
+	for _, g := range granted {
+		if g == perm {
+			return true
+		}
+	}
+	return false
+}
+
+// access decides who may touch extension target's storage over HTTP. It returns cross=true for a permitted read of
+// another extension's data (shared keys only; the caller audits it). Until extension-bound tokens exist (S-002, X32.2)
+// the caller identity is the X-Nebula-Ext claim of code that already holds the session, so this is a guard rail that
+// keeps honest and buggy extensions in their namespace and records cross reads; it is not a barrier against hostile
+// code in the shell realm.
+func (s *Service) access(ctx context.Context, p tenant.Principal, target string, write bool, scope, what string) (cross bool, err error) {
+	caller := tenant.ExtCallerFrom(ctx)
+	deny := func(code, msg, hint string) (bool, error) {
+		if caller != "" && caller != target {
+			s.auditCross(ctx, target, caller, scope, what, "denied")
+		}
+		return false, apierr.Forbidden(code, msg, hint)
+	}
+	if caller == "" { // a direct session call: the operator's tools, tests, and first-party (core namespace) extensions
+		if p.HasScope("admin") || strings.HasPrefix(target, CoreNamespace) {
+			return false, nil
+		}
+		return deny("ext_caller_required", "extension storage of "+target+" must be reached by that extension", "Call it through the SDK (ctx.storage), which names the extension in the X-Nebula-Ext header.")
+	}
+	granted, loaded := []string(nil), true
+	if s.guard != nil {
+		granted, loaded = s.guard.CallerGrants(ctx, caller)
+	}
+	if !loaded {
+		return deny("ext_not_active", caller+" is not installed and approved for this tenant", "Install and approve the extension first.")
+	}
+	if caller == target {
+		return false, nil
+	}
+	if write {
+		return deny("ext_storage_foreign_write", caller+" cannot write the storage of "+target, "An extension writes only its own storage.")
+	}
+	if s.guard == nil || !hasGrant(granted, "kv:read:"+target) {
+		return deny("ext_storage_not_granted", caller+" is not granted kv:read:"+target, "Declare the permission kv:read:"+target+" in the manifest and have an admin approve it.")
+	}
+	return true, nil
+}
+
+// CoreNamespace is the id prefix of first-party extensions.
+const CoreNamespace = "nebula."
+
+func (s *Service) auditCross(ctx context.Context, target, caller, scope, what, outcome string) {
+	if s.audit == nil {
+		return
+	}
+	_ = s.audit.Record(ctx, audit.Entry{Action: "extstorage.cross_read", Target: target, Outcome: outcome,
+		Detail: map[string]any{"caller": caller, "scope": scope, "what": what}})
 }
 
 func mapErr(err error) error {
@@ -246,7 +356,16 @@ func (s *Service) Module() httpapi.Module {
 				fmt.Sscanf(v, "%d", &limit)
 				limit = max(1, min(limit, 1000))
 			}
-			items, err := s.List(ctx, p, r.Path["extId"], r.Path["scope"], r.Query.Get("prefix"), limit)
+			cross, err := s.access(ctx, p, r.Path["extId"], false, r.Path["scope"], "list:"+r.Query.Get("prefix"))
+			if err != nil {
+				return nil, err
+			}
+			list := s.List
+			if cross {
+				list = s.ListShared
+				defer s.auditCross(ctx, r.Path["extId"], tenant.ExtCallerFrom(ctx), r.Path["scope"], "list:"+r.Query.Get("prefix"), "ok")
+			}
+			items, err := list(ctx, p, r.Path["extId"], r.Path["scope"], r.Query.Get("prefix"), limit)
 			if err != nil {
 				return nil, mapErr(err)
 			}
@@ -257,7 +376,16 @@ func (s *Service) Module() httpapi.Module {
 			if err != nil {
 				return nil, err
 			}
-			it, err := s.Get(ctx, p, r.Path["extId"], r.Path["scope"], r.Path["key"])
+			cross, err := s.access(ctx, p, r.Path["extId"], false, r.Path["scope"], "get:"+r.Path["key"])
+			if err != nil {
+				return nil, err
+			}
+			get := s.Get
+			if cross {
+				get = s.GetShared
+				defer s.auditCross(ctx, r.Path["extId"], tenant.ExtCallerFrom(ctx), r.Path["scope"], "get:"+r.Path["key"], "ok")
+			}
+			it, err := get(ctx, p, r.Path["extId"], r.Path["scope"], r.Path["key"])
 			if err != nil {
 				return nil, mapErr(err)
 			}
@@ -271,8 +399,12 @@ func (s *Service) Module() httpapi.Module {
 			if err != nil {
 				return nil, err
 			}
+			if _, err := s.access(ctx, p, r.Path["extId"], true, r.Path["scope"], "put:"+r.Path["key"]); err != nil {
+				return nil, err
+			}
 			var body struct {
-				Value json.RawMessage `json:"value"`
+				Value  json.RawMessage `json:"value"`
+				Shared *bool           `json:"shared"`
 			}
 			if err := json.Unmarshal(r.Body, &body); err != nil || len(body.Value) == 0 {
 				return nil, apierr.Validation("the request body must be {\"value\": <json>}", "Send the document under the value key.")
@@ -283,7 +415,7 @@ func (s *Service) Module() httpapi.Module {
 				}
 				return &Item{Key: r.Path["key"], Value: body.Value}, nil
 			}
-			it, err := s.Put(ctx, p, r.Path["extId"], r.Path["scope"], r.Path["key"], body.Value)
+			it, err := s.PutShared(ctx, p, r.Path["extId"], r.Path["scope"], r.Path["key"], body.Value, body.Shared)
 			if err != nil {
 				return nil, mapErr(err)
 			}
@@ -292,6 +424,9 @@ func (s *Service) Module() httpapi.Module {
 		"extStorageDelete": func(ctx context.Context, r *httpapi.Request) (any, error) {
 			p, err := who(ctx)
 			if err != nil {
+				return nil, err
+			}
+			if _, err := s.access(ctx, p, r.Path["extId"], true, r.Path["scope"], "delete:"+r.Path["key"]); err != nil {
 				return nil, err
 			}
 			if r.DryRun {

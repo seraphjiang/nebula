@@ -637,6 +637,13 @@ func (s *Server) serveExtAsset(w http.ResponseWriter, r *http.Request) {
 	extHeaders(w.Header())
 	notFound := func() { s.writeErr(w, r, apierr.NotFound("no such extension asset", "")) }
 	id, ver, rest := r.PathValue("id"), r.PathValue("version"), r.PathValue("path")
+	// Never a worker or service worker script: a service worker under /ext/ would outlive the extension and intercept its
+	// loads (R43-08). Service-Worker-Allowed is never sent either. Browsers label the request; refuse by label.
+	switch r.Header.Get("Sec-Fetch-Dest") {
+	case "worker", "sharedworker", "serviceworker", "audioworklet", "paintworklet", "script-worklet":
+		notFound()
+		return
+	}
 	p, authed := s.authenticate(r)
 	if !authed {
 		if c, err := r.Cookie(extTokenCookie); err == nil && c.Value != "" && r.Header.Get("Authorization") == "" {
@@ -667,6 +674,7 @@ func (s *Server) serveExtAsset(w http.ResponseWriter, r *http.Request) {
 	}
 	// Private: a shared cache must not hand one tenant's bundle to another.
 	w.Header().Set("Vary", "Cookie, Authorization")
+	w.Header().Set("Cache-Control", "private, no-cache")
 	w.Header().Set("Content-Type", ctype)
 	full := filepath.Join(e.Dir, filepath.FromSlash(rest))
 	real, err := filepath.EvalSymlinks(full)
@@ -685,7 +693,6 @@ func (s *Server) serveExtAsset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if fi.Size() > compressMaxSize {
-		w.Header().Set("Cache-Control", "no-cache")
 		http.ServeFile(w, r, real)
 		return
 	}

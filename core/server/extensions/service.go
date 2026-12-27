@@ -318,6 +318,24 @@ func (s *Service) AssetVisible(ctx context.Context, id, version string) bool {
 	return err == nil && ok && te.Version == version && te.Policy != "blocked"
 }
 
+// CallerGrants returns what the calling tenant granted extension id and whether it loads for the calling user now
+// (installed, approved, not revoked, dependencies met). The ext storage API uses it to check kv:read:<id> (S-003).
+func (s *Service) CallerGrants(ctx context.Context, id string) ([]string, bool) {
+	if _, err := principal(ctx); err != nil {
+		return nil, false
+	}
+	te, ok, err := s.st.GetExt(ctx, id)
+	if err != nil || !ok {
+		return nil, false
+	}
+	entry, _ := s.entryFor(ctx, te)
+	on, err := s.loads(ctx, te, entry)
+	if err != nil || !on {
+		return nil, false
+	}
+	return te.Granted, true
+}
+
 // effectiveEnabled says whether the extension loads for the current user.
 func (s *Service) effectiveEnabled(ctx context.Context, te store.TenantExt, entry *manifest.Entry) (bool, error) {
 	if entry == nil || te.Policy == "blocked" || s.revoked(te) || len(missing(entry.Manifest.Permissions, te.Granted)) > 0 {

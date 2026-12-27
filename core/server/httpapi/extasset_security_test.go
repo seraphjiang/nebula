@@ -98,3 +98,25 @@ func (e *env) install(token, id string) {
 	e.want(e.do("POST", "/v1/extensions", token, map[string]any{"id": id}), 201, "")
 	e.want(e.do("PATCH", "/v1/extensions/"+id, token, map[string]any{"policy": "required"}), 200, "")
 }
+
+// R43-06 and R43-08: authenticated responses are private to the browser, and nothing under /ext/ becomes a (service) worker.
+func TestExtAssetsPrivateAndNeverWorkers(t *testing.T) {
+	e := newEnv(t, "")
+	e.install("admin-a", "t.plain")
+	const p = "/ext/t.plain/1.0.0/web/index.js"
+	r := e.do("GET", p, "admin-a", nil)
+	e.want(r, 200, "")
+	if cc := r.Header.Get("Cache-Control"); !strings.Contains(cc, "private") || strings.Contains(cc, "immutable") || strings.Contains(cc, "public") {
+		t.Errorf("Cache-Control %q", cc)
+	}
+	if r.Header.Get("Service-Worker-Allowed") != "" {
+		t.Error("Service-Worker-Allowed must never be sent")
+	}
+	for _, dest := range []string{"serviceworker", "worker", "sharedworker"} {
+		e.want(e.do("GET", p, "admin-a", nil, "Sec-Fetch-Dest", dest), 404, "not_found")
+	}
+	e.want(e.do("GET", p, "admin-a", nil, "Sec-Fetch-Dest", "script"), 200, "")
+	if strings.Contains(shellCSP, "worker-src 'self'") || !strings.Contains(shellCSP, "worker-src blob:") {
+		t.Errorf("shell CSP must not let /ext/ scripts run as workers: %s", shellCSP)
+	}
+}

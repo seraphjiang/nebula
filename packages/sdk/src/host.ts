@@ -206,6 +206,7 @@ export function createHostContext(d: HostDeps): HostContext {
   const send = (url: string, init?: RequestInit) => {
     const headers = new Headers(init?.headers);
     for (const [k, v] of Object.entries(d.headers())) if (!headers.has(k)) headers.set(k, v);
+    headers.set("X-Nebula-Ext", id); // names the caller for the server's storage check (S-003); forced, not extension-chosen
     const signal = init?.signal ? AbortSignal.any([init.signal, ac.signal]) : ac.signal;
     return f(url, { ...init, headers, signal, credentials: "same-origin" });
   };
@@ -272,7 +273,7 @@ export function createHostContext(d: HostDeps): HostContext {
       try { return (await json<StorageEntry<T>>("GET", `/v1/ext-storage/${enc(id)}/${scope}/${enc(key)}`))!.value; }
       catch (e) { if (e instanceof NebulaApiError && e.status === 404) return undefined; throw e; }
     },
-    async set(scope, key, value) { need("kv", "ctx.storage"); await json("PUT", `/v1/ext-storage/${enc(id)}/${scope}/${enc(key)}`, { value }); },
+    async set(scope, key, value, opts) { need("kv", "ctx.storage"); await json("PUT", `/v1/ext-storage/${enc(id)}/${scope}/${enc(key)}`, opts?.shared === undefined ? { value } : { value, shared: !!opts.shared }); },
     async delete(scope, key) { need("kv", "ctx.storage"); await json("DELETE", `/v1/ext-storage/${enc(id)}/${scope}/${enc(key)}`); },
     async list(scope, prefix, limit) { need("kv", "ctx.storage"); return listStore(id, scope, prefix, limit); },
     async listFrom(ext, scope, prefix, limit) {

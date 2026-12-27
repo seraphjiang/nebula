@@ -33,9 +33,10 @@ func (s *Server) shell() (fs.FS, bool) {
 // worker, form post or script to another origin, no plugins, no <base> rewriting, no framing by others.
 // script-src needs 'unsafe-inline' only because the import map the shell builds from /v1/boot is an inline script
 // (import maps cannot be loaded from a URL); style-src needs it for the styles the shell and extensions set.
+// worker-src blob: keeps any script under /ext/ (or the shell) from being registered as a worker or service worker (R43-08); only host-made blob workers run.
 // What this cannot stop (navigation, window.open, link clicks) is listed in docs/ISOLATION.md.
 const shellCSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; " +
-	"connect-src 'self'; frame-src 'none'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'; worker-src 'self'; manifest-src 'self'"
+	"connect-src 'self'; frame-src 'none'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'; worker-src blob:; manifest-src 'self'"
 
 // serveShell serves index.html with the base path filled in. Without a build it shows a placeholder.
 func (s *Server) serveShell(w http.ResponseWriter, r *http.Request) {

@@ -347,7 +347,8 @@ export interface StorageEntry<T = unknown> { key: string; value: T; updatedAt: s
 export interface StorageApi {
   /** Scoped to this extension. "user" = current user, "tenant" = shared (needs admin role to write). Needs permission `kv`. */
   get<T = unknown>(scope: "user" | "tenant", key: string): Promise<T | undefined>;
-  set(scope: "user" | "tenant", key: string, value: unknown): Promise<void>;
+  /** `shared: true` lets extensions that hold `kv:read:<this id>` read the key; the default is private to this extension. */
+  set(scope: "user" | "tenant", key: string, value: unknown, opts?: { shared?: boolean }): Promise<void>;
   delete(scope: "user" | "tenant", key: string): Promise<void>;
   /** Keys are 1-128 chars of A-Za-z0-9._:- starting with a letter or digit. Entries are sorted by key. */
   list<T = unknown>(scope: StorageScope, prefix?: string, limit?: number): Promise<StorageEntry<T>[]>;

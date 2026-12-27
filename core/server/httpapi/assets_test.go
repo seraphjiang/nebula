@@ -61,7 +61,7 @@ func TestAssetBrotliGzipAndIdentity(t *testing.T) {
 	if !bytes.Equal(unbr(t, r.Raw), bigJS) || len(r.Raw) >= len(bigJS)/4 {
 		t.Errorf("brotli body wrong or not smaller: %d", len(r.Raw))
 	}
-	if r.Header.Get("Content-Length") == "" || r.Header.Get("ETag") == "" || r.Header.Get("Cache-Control") != "no-cache" {
+	if r.Header.Get("Content-Length") == "" || r.Header.Get("ETag") == "" || r.Header.Get("Cache-Control") != "private, no-cache" {
 		t.Errorf("validators: %v", r.Header)
 	}
 	g := e.do("GET", "/_shell/app.js", "", nil, "Accept-Encoding", "gzip")
@@ -199,7 +199,7 @@ func TestExtensionAssetCompressed(t *testing.T) {
 	}
 	r := e.do("GET", "/ext/t.plain/1.0.0/web/index.js", "admin-a", nil, "Accept-Encoding", "br")
 	e.want(r, 200, "")
-	if r.Header.Get("Content-Encoding") != "br" || !bytes.Equal(unbr(t, r.Raw), bigJS) || r.Header.Get("Cache-Control") != "no-cache" {
+	if r.Header.Get("Content-Encoding") != "br" || !bytes.Equal(unbr(t, r.Raw), bigJS) || r.Header.Get("Cache-Control") != "private, no-cache" {
 		t.Fatalf("%v", r.Header)
 	}
 	if n := e.do("GET", "/ext/t.plain/1.0.0/web/index.js", "admin-a", nil, "Accept-Encoding", "br", "If-None-Match", r.Header.Get("ETag")); n.Status != 304 {
