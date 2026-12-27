@@ -82,7 +82,9 @@ func newWorld(t *testing.T) *world {
 
 type cfgSettings struct{ c *config.Config }
 
-func (s cfgSettings) Disabled(ctx context.Context, key string) []string { return s.c.For(ctx).List(key) }
+func (s cfgSettings) Disabled(ctx context.Context, key string) []string {
+	return s.c.For(ctx).List(key)
+}
 func (s cfgSettings) Set(ctx context.Context, key string, ids []string) error {
 	if len(ids) == 0 {
 		_, err := s.c.PatchTenant(ctx, config.Patch{Unset: []string{key}}, false)
