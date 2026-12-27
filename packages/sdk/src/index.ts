@@ -2,6 +2,9 @@
 // Everything exported here is public contract. Anything not exported is private and may change.
 
 import type { PointsApi } from "./points";
+import type { TimeApi } from "./time";
+export type { TimeApi, TimeService, TimePersist, ResolvedRange } from "./time";
+export { resolveTimeRange, DEFAULT_TIME_RANGE } from "./time";
 
 export const SDK_API_VERSION = "0.1.0";
 /**
@@ -40,6 +43,8 @@ export interface ExtensionContext {
   readonly log: Logger;
   /** Extension points: provide your own, receive contributions, attach implementations (ADR 0001). */
   readonly points: PointsApi;
+  /** The shared time range (X24.0). Opt-in: use it on a page that has a time range; call time.unlink() to keep a range of the page's own. */
+  readonly time: TimeApi;
 }
 
 // ---------- UI (framework-agnostic micro-frontend contract) ----------

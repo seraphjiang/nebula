@@ -16,6 +16,15 @@
 
 Left out on purpose: saved objects, index patterns, the Discover sidebar of "selected" fields, per-field popover visualizations. Frames of shape `timeseries` draw a chart and `trace` frames draw a simple span list, so the page is not tied to log data.
 
+## X24.2 redesign (docs/UX-FLOWS.md, slices S1-S5)
+
+- **One scope bar** (`data-testid=scope-bar`): data source, the kit `RangePicker` (the range is the shared `ctx.time`, docs/INTERFACES.md section 2c; "Shared range / Own range" unlinks the page), Options (time field, row limit; rarely needed), `Run` as the one primary action. No page title block: the nav item and the top bar already say where you are.
+- **Results first, no input needed.** The page opens on the last 15 minutes (`ctx.time.setDefault`), runs once (banner `defaults-banner`, once, dismissible, remembered). When the first run is empty it widens once to 24 hours and says so (`widened-note`, "Back to ..."), without changing the shared range.
+- **One query bar.** Plain words and `field:value` (`-field:value`, `field:>500`, `field:(a OR b)`, `"phrases"`) are a search that compiles to PPL (SQL for a SQL-only data source) in `logic.ts` (`parseSearch`, `compileSearch`, built on the quoting helpers of `_shared/src/ppl.ts`; the compiled text is shown on request, `compiled-ppl`). Text starting with `source=` or `|` is PPL, `SELECT` is SQL; the mode label (`query-mode`) shows it and forces one. Filters in the text are pills (`pill-N`), the assist list (`assist`: fields, values of the last result, recent, saved, "write it as PPL") opens on focus: Tab accepts, arrows plus Enter choose, Esc closes. Unknown fields with a close known one get "Did you mean" (`typo`, `apply-suggestion`). Saved queries live in the bar's Saved menu (`saved-open`).
+- **Events list** (`event-row`: time, severity gutter, service, message; expand in place with Fields and JSON, pivots Open trace and Metrics for the service) or **Table** with chosen columns (`view-events`, `view-table`); 100 rows at a time as the list is scrolled. Keys: `/` focus the bar, `j` and `k` move, `o` or Enter opens, `t` trace, `m` metrics, `h` histogram.
+- **States**: loading skeleton, `no-results` (names the search and range, "Widen to last 24 hours", `alt-count` from one cheap count query, "Remove the last term", "Clear the search"), `error` (query refused, Try again), `error-datasource` (data source did not answer, search kept, Try again, Test connection), `empty-no-datasource` (Install sample data, Add data source).
+- **Remembered per user** (`ctx.storage`, key `explorer.prefs`): last data source, Events or Table, columns per data source, source (index or table) per data source, 20 recent searches, histogram shown, banner seen. The data pages open with the navigation as an icon rail (manifest `contributes.nav[].navMode: "rail"`, per-user override).
+
 ## Structure
 
 - `web/src/logic.ts` pure: field stats, buckets, query rewriting, spans, share-link encoding. `tests/ext/explorer.test.mjs`.
@@ -24,7 +33,7 @@ Left out on purpose: saved objects, index patterns, the Discover sidebar of "sel
 
 ## Commands
 
-Registered as agent actions, so they appear as `ext.nebula.explorer.<id>` in `window.nebula.commands` (docs/AUTOMATION.md): `set-query {text, datasource?, language?}`, `set-range`, `set-time-field`, `run` (returns a summary: row counts, fields, histogram, first row, diagnostics), `get-state`, `toggle-row`, `add-filter`, `share-link`, `open-saved`; `save-query` and `delete-saved` are not declared safe, so a script needs a person's confirmation. The page also publishes a summary to the agent as context `explorer`.
+Registered as agent actions, so they appear as `ext.nebula.explorer.<id>` in `window.nebula.commands` (docs/AUTOMATION.md): `set-query {text, datasource?, language?}`, `set-range`, `set-time-field`, `run` (returns a summary: row counts, fields, histogram, first row, diagnostics), `get-state`, `toggle-row`, `add-filter`, `share-link`, `open-saved`, and since X24.2 `set-mode` (auto, search, ppl, sql), `set-view` (events, table), `set-range-link` (follow the shared range or keep one of the page's own) and `add-column`; `save-query` and `delete-saved` are not declared safe, so a script needs a person's confirmation. The page also publishes a summary to the agent as context `explorer`.
 
 ## Tests
 

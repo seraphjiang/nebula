@@ -1,0 +1,166 @@
+// Results as events (X24.2 S3): one line per event (time, severity gutter, service, message), expandable in place with Fields and JSON, or a Table of chosen columns.
+// Rows come in pages of 100 as the list is scrolled; j and k move, Enter or o opens, t opens the trace, m the metrics of the service.
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { cellText, frameLength, frameToObjects, type Frame } from "@nebula/sdk";
+import { Icon } from "@nebula/ui";
+import { Segmented } from "@nebula/ui/data";
+import { clock, metricsLink, parseSearch, sevClass, serviceOf, traceIdOf, traceLink } from "./logic";
+import type { Explorer, State } from "./store";
+
+const PAGE = 100;
+const tid = (s: string) => s.replace(/[^a-z0-9_-]/gi, "_");
+
+/** Wrap the free-text words of the search in <mark>. */
+function Marked({ text, words }: { text: string; words: string[] }) {
+  if (!words.length || !text) return <>{text}</>;
+  const re = new RegExp("(" + words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")", "ig");
+  return <>{text.split(re).map((p, i) => (i % 2 ? <mark key={i}>{p}</mark> : p))}</>;
+}
+
+function useMore(total: number, reset: unknown) {
+  const [limit, setLimit] = useState(PAGE);
+  const end = useRef<HTMLDivElement>(null);
+  useEffect(() => setLimit(PAGE), [reset]);
+  useEffect(() => {
+    const el = end.current;
+    if (!el || typeof IntersectionObserver === "undefined" || limit >= total) return;
+    const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) setLimit((l) => Math.min(total, l + PAGE)); }, { rootMargin: "200px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [limit, total]);
+  return { limit, end, more: () => setLimit((l) => Math.min(total, l + PAGE)) };
+}
+
+function RowDetail({ x, st, r, i, names }: { x: Explorer; st: State; r: Record<string, unknown>; i: number; names: string[] }) {
+  const [tab, setTab] = useState<"fields" | "json">("fields");
+  const trace = traceIdOf(r), svc = serviceOf(r);
+  const can = true;
+  const [copied, setCopied] = useState(false);
+  return (
+    <div class="ex-detail" data-testid={`row-detail-${i}`}>
+      <div class="ex-dtabs" role="tablist" aria-label="Event detail">
+        {(["fields", "json"] as const).map((t) => <button key={t} type="button" role="tab" class="ex-lang" aria-selected={tab === t} data-testid={`detail-${t}-${i}`} onClick={() => setTab(t)}>{t === "fields" ? "Fields" : "JSON"}</button>)}
+        <span class="ex-dgrow" />
+        {trace && <a class="ex-link ex-pivot" href={traceLink(trace, st.dsId)} data-testid={`trace-link-${i}`} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); x.openTrace(trace); }}>Open trace</a>}
+        {svc && <a class="ex-link ex-pivot" href={metricsLink(svc, st.range)} data-testid={`metrics-link-${i}`} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); x.openMetrics(svc); }}>Metrics for {svc}</a>}
+        <button type="button" class="ex-linkbtn" onClick={async () => { try { await navigator.clipboard.writeText(JSON.stringify(r, null, 2)); setCopied(true); } catch { /* clipboard blocked */ } }}>{copied ? "Copied" : "Copy"}</button>
+      </div>
+      {tab === "json" ? <pre class="ex-json" data-testid={`row-json-${i}`}>{JSON.stringify(r, null, 2)}</pre> : (
+        <dl class="ex-kv" data-testid={`row-fields-${i}`}>
+          {names.map((n) => {
+            const v = r[n], t = typeof v === "object" && v !== null ? JSON.stringify(v) : cellText(v);
+            return (
+              <div key={n} class="ex-kvrow">
+                <dt>{n}</dt><dd title={t}>{t}</dd>
+                {can && st.mode !== "sql" && v !== null && v !== undefined && typeof v !== "object" && (
+                  <span class="ex-kvact">
+                    <button type="button" class="ex-mini" aria-label={`Filter for ${n} = ${t}`} title="Filter for this value" data-testid={`row-in-${i}-${tid(n)}`} onClick={() => x.addFilter(n, t)}>+</button>
+                    <button type="button" class="ex-mini" aria-label={`Filter out ${n} = ${t}`} title="Filter out this value" onClick={() => x.addFilter(n, t, true)}>-</button>
+                  </span>
+                )}
+              </div>
+            );
+          })}
+        </dl>
+      )}
+    </div>
+  );
+}
+
+export function Events({ x, st, frame }: { x: Explorer; st: State; frame: Frame }) {
+  const names = useMemo(() => frame.fields.map((f) => f.name), [frame]);
+  const rows = useMemo(() => frameToObjects(frame, 5000), [frame]);
+  const cols = x.eventCols();
+  const words = useMemo(() => (st.mode === "search" ? parseSearch(st.text).flatMap((t) => (t.kind === "text" ? [t.value] : [])) : []), [st.mode, st.text]);
+  const { limit, end } = useMore(rows.length, frame);
+  const [cur, setCur] = useState(0);
+  const wrap = useRef<HTMLDivElement>(null);
+  useEffect(() => setCur(0), [frame]);
+  useEffect(() => {
+    const el = wrap.current;
+    if (!el) return;
+    const h = (e: KeyboardEvent) => {
+      const t = e.composedPath()[0] as HTMLElement | undefined;
+      if (!t || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
+      const move = (n: number) => { const c = Math.max(0, Math.min(Math.min(limit, rows.length) - 1, n)); setCur(c); queueMicrotask(() => (el.querySelector(`[data-row="${c}"] .ex-evbtn`) as HTMLElement | null)?.focus()); };
+      if (e.key === "j") { e.preventDefault(); move(cur + 1); }
+      else if (e.key === "k") { e.preventDefault(); move(cur - 1); }
+      else if (e.key === "o") { e.preventDefault(); x.toggleRow(cur); }
+      else if (e.key === "t") { const id = rows[cur] && traceIdOf(rows[cur]!); if (id) { e.preventDefault(); x.openTrace(id); } }
+      else if (e.key === "m") { const s = rows[cur] && serviceOf(rows[cur]!); if (s) { e.preventDefault(); x.openMetrics(s); } }
+    };
+    document.addEventListener("keydown", h);
+    return () => document.removeEventListener("keydown", h);
+  }, [cur, limit, rows, x]);
+  return (
+    <div class="ex-events" ref={wrap} data-testid="events">
+      <div role="list" aria-label="Events">
+      {rows.slice(0, limit).map((r, i) => {
+        const open = st.expanded.includes(i), sev = cols.severity ? String(r[cols.severity] ?? "") : "", cls = sevClass(sev);
+        return (
+          <div key={i} class="ex-ev" role="listitem" data-testid="event-row" data-row={i} data-open={open} data-sev={cls} data-severity={sev.toUpperCase()}>
+            <button type="button" class="ex-evbtn" aria-expanded={open} data-testid={`row-toggle-${i}`} tabIndex={i === cur ? 0 : -1} onFocus={() => setCur(i)} onClick={() => { setCur(i); x.toggleRow(i); }}>
+              {cols.time && <span class="ex-evt nb-num" title={cellText(r[cols.time])}>{clock(r[cols.time])}</span>}
+              {cols.severity && <span class="ex-evs">{sev ? sev.toUpperCase().slice(0, 5) : ""}</span>}
+              {cols.service && <span class="ex-evsvc" title={cellText(r[cols.service])}>{cellText(r[cols.service])}</span>}
+              <span class="ex-evmsg" title={cols.message ? cellText(r[cols.message]) : ""}>{cols.message ? <Marked text={cellText(r[cols.message])} words={words} /> : names.slice(0, 4).map((n) => cellText(r[n])).join("  ")}</span>
+            </button>
+            {open && <RowDetail x={x} st={st} r={r} i={i} names={names} />}
+          </div>
+        );
+      })}
+      </div>
+      <div ref={end} class="ex-end" aria-hidden="true" />
+      <p class="ex-footer" data-testid="events-footer" aria-live="polite">Showing {Math.min(limit, rows.length).toLocaleString()} of {rows.length.toLocaleString()}{frame.meta?.truncated ? `. Cut by the row limit (${st.maxRows}): narrow the search or the time range.` : ""}</p>
+    </div>
+  );
+}
+
+export function DocTable({ x, st, frame }: { x: Explorer; st: State; frame: Frame }) {
+  const rows = useMemo(() => frameToObjects(frame, 5000), [frame]);
+  const cols = x.tableCols();
+  const all = frame.fields.map((f) => f.name);
+  const { limit, end } = useMore(rows.length, frame);
+  const [adding, setAdding] = useState(false);
+  const link = (href: string, label: string, testId: string | undefined, go: () => void) => <a class="ex-link" href={href} data-testid={testId} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); go(); }}>{label}</a>;
+  return (
+    <div class="ex-tablewrap">
+      <div class="ex-colbar" data-testid="columns">
+        <span class="nb-hint">Columns {cols.length}</span>
+        {cols.map((c) => <span key={c} class="ex-col"><span>{c}</span><button type="button" class="ex-pill-x" aria-label={`Remove column ${c}`} onClick={() => x.removeColumn(c)}><Icon name="x" size={12} /></button></span>)}
+        <button type="button" class="ex-linkbtn" aria-expanded={adding} onClick={() => setAdding(!adding)}>Add column</button>
+        {st.columns && <button type="button" class="ex-linkbtn" data-testid="columns-reset" onClick={() => x.setColumns(null)}>Reset</button>}
+        {adding && <select class="nb-select nb-select-sm" aria-label="Add a column" value="" onChange={(e) => { const v = (e.currentTarget as HTMLSelectElement).value; if (v) x.addColumn(v); setAdding(false); }}><option value="">Choose a field</option>{all.filter((n) => !cols.includes(n)).map((n) => <option key={n} value={n}>{n}</option>)}</select>}
+      </div>
+      <div class="ex-scroll">
+        <table class="ex-table" data-testid="results-table" aria-label="Results">
+          <thead><tr><th scope="col" class="ex-c0"><span class="nb-sr">Expand</span></th>{cols.map((n) => <th key={n} scope="col">{n}</th>)}<th scope="col">Open</th></tr></thead>
+          <tbody>
+            {rows.slice(0, limit).map((r, i) => {
+              const open = st.expanded.includes(i), trace = traceIdOf(r), svc = serviceOf(r);
+              return [
+                <tr key={i} data-row={i} data-open={open}>
+                  <td class="ex-c0"><button type="button" class="ex-mini ex-twisty" aria-expanded={open} aria-label={`${open ? "Collapse" : "Expand"} row ${i + 1}`} data-testid={`row-toggle-${i}`} onClick={() => x.toggleRow(i)}>{open ? "v" : ">"}</button></td>
+                  {cols.map((n) => <td key={n} class={typeof r[n] === "number" ? "nb-num" : ""} data-sev={n.toLowerCase().includes("severity") ? cellText(r[n]).toLowerCase() : undefined} title={cellText(r[n])}>{cellText(r[n]).slice(0, 140)}</td>)}
+                  <td class="ex-links">{trace && link(traceLink(trace, st.dsId), "Trace", `trace-link-${i}`, () => x.openTrace(trace))}{svc && link(metricsLink(svc, st.range), "Metrics", `metrics-link-${i}`, () => x.openMetrics(svc))}</td>
+                </tr>,
+                open && (
+                  <tr key={i + "d"} class="ex-drow"><td colSpan={cols.length + 2}>
+                    <RowDetail x={x} st={st} r={r} i={i} names={all} />
+                  </td></tr>
+                ),
+              ];
+            })}
+          </tbody>
+        </table>
+      </div>
+      <div ref={end} class="ex-end" aria-hidden="true" />
+      <p class="ex-footer" data-testid="events-footer" aria-live="polite">Showing {Math.min(limit, rows.length).toLocaleString()} of {rows.length.toLocaleString()}{frame.meta?.truncated ? `. Cut by the row limit (${st.maxRows}): narrow the search or the time range.` : ""}</p>
+    </div>
+  );
+}
+
+export function ViewToggle({ x, st }: { x: Explorer; st: State }) {
+  return <Segmented label="Show results as" size="sm" value={st.view} onChange={(v) => x.setView(v as "events" | "table")}
+    options={[{ value: "events", label: "Events", testId: "view-events" }, { value: "table", label: "Table", testId: "view-table" }]} />;
+}

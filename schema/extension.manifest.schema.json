@@ -45,7 +45,7 @@
     "contributes": {
       "type": "object",
       "properties": {
-        "nav": { "type": "array", "items": { "type": "object", "required": ["id", "title", "route"], "properties": { "id": {"type":"string"}, "title": {"type":"string"}, "icon": {"type":"string"}, "route": {"type":"string"}, "section": {"type":"string"} } } },
+        "nav": { "type": "array", "items": { "type": "object", "required": ["id", "title", "route"], "properties": { "id": {"type":"string"}, "title": {"type":"string"}, "icon": {"type":"string"}, "route": {"type":"string"}, "section": {"type":"string"}, "navMode": { "type": "string", "enum": ["rail"], "description": "rail: the navigation is an icon rail by default while this page is open (data pages that need the width). A person can expand it; the choice is remembered per user for such pages." } } } },
         "datasourceTypes": {
           "type": "array",
           "description": "Datasource types this extension provides. Core validates every datasource of the type against these schemas and routes test and query calls to the extension's backend (see docs/INTERFACES.md, datasource types).",

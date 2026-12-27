@@ -36,7 +36,8 @@ import { buildShell, root } from "../../scripts/build.mjs";
 // (the seal, kit mode and engines.ui check, and the funnel module every shell view imports first). Kit files together (all seven entries: preact, hooks,
 // jsx-runtime, ui, data, charts, palette): 49.7 KB, not counted in the shell total and downloaded only by pages that load extensions.
 // X23 + X21.9 merge (row menus, grouped admin tables, sign-in and nav work in the private shell copy): measured initial 21.9, login 33.8, lazy 57.6, total 120.6 KB gzip; lazy and total budgets raised to 60 and 126 KB.
-const BUDGET = { initialApp: 22.5 * 1024, initialLogin: 34 * 1024, loginWithKit: 34 * 1024, lazyScreens: 60 * 1024, total: 126 * 1024, kit: 52 * 1024 };
+// X24.0 ctx.time (host service, time.ts) and per-kind navigation mode (layout.ts): initial app measured 22.7 KB gzip (was 21.9), budget raised to 23.5 KB.
+const BUDGET = { initialApp: 23.5 * 1024, initialLogin: 34 * 1024, loginWithKit: 34 * 1024, lazyScreens: 60 * 1024, total: 126 * 1024, kit: 52 * 1024 };
 const out = join(root, "dist/shell");
 const gz = (f) => gzipSync(readFileSync(join(out, f)), { level: 9 }).length;
 const bare = (f) => [...readFileSync(join(out, f), "utf8").matchAll(/(?:^|[;}])\s*(?:import|export)\s*(?:[^"'`;]*?from)?\s*"((?:@nebula\/|preact)[^"]*)"/g)].map((m) => kitFiles[m[1]]).filter(Boolean);

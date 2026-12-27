@@ -2,6 +2,7 @@
 import { markOwnKit } from "./kitmode";
 import { sealPreact as sealPreactInstance } from "./kit/seal";
 import { createHostContext, matchRoute, newBus, newRegistry, type HostContext } from "../packages/sdk/src/host";
+import { newTimeService } from "../packages/sdk/src/time";
 import { ICONS, iconEl } from "../packages/ui/src/icons";
 import { installViews } from "./views/install";
 import { createLayout } from "./layout";
@@ -13,7 +14,7 @@ import type { Disposable, ExtensionModule, MountProps, ThemeApi } from "@nebula/
 
 interface BootExt {
   id: string; version: string; name?: string; grantedPermissions: string[];
-  manifest?: { engines?: { ui?: string }; provides?: { points?: { id: string }[] }; web?: { styles?: string[]; entry?: string; bundledEntry?: string }; contributes?: { points?: Record<string, unknown[]>; nav?: { id: string; title: string; route: string; order?: number }[]; agent?: import("../packages/sdk/src/host").AgentContributes } };
+  manifest?: { engines?: { ui?: string }; provides?: { points?: { id: string }[] }; web?: { styles?: string[]; entry?: string; bundledEntry?: string }; contributes?: { points?: Record<string, unknown[]>; nav?: { id: string; title: string; route: string; order?: number; navMode?: "rail" }[]; agent?: import("../packages/sdk/src/host").AgentContributes } };
 }
 interface Boot {
   user: { id: string; roles: string[]; scopes?: string[] }; tenant: { id: string };
@@ -257,6 +258,12 @@ const SHELL_EXT = "nebula.shell";
 const bus = newBus();
 let extCommandsReady = false; // the ext.* commands are synced once the registry of commands exists (below)
 const registry = newRegistry(() => { renderNav(); route(); if (extCommandsReady) syncExtCommands(); });
+// ctx.time: the shared range (X24.0), remembered per tenant and user. There is no shell control for it; pages that have a time range use it.
+const timeKey = () => "nebula.time:" + (document.documentElement.dataset.nebulaScope || "anon");
+registry.time = newTimeService({
+  load: () => { try { return JSON.parse(localStorage.getItem(timeKey()) ?? "null"); } catch { return null; } },
+  save: (r) => { try { localStorage.setItem(timeKey(), JSON.stringify(r)); } catch { /* storage blocked */ } },
+});
 let pageTitle = "Home";
 const currentPath = () => {
   const p = location.pathname.startsWith(base) ? location.pathname.slice(base.length) : location.pathname;
@@ -269,7 +276,7 @@ const navigate = (path: string, opts?: { replace?: boolean }): Promise<void> => 
 };
 addEventListener("popstate", () => route());
 
-interface NavEntry { id: string; title: string; route: string; order?: number; ext: string; icon?: string; section?: string }
+interface NavEntry { id: string; title: string; route: string; order?: number; navMode?: "rail"; ext: string; icon?: string; section?: string }
 const manifestNav: NavEntry[] = [];
 const samples = new Set(boot.extensions.filter((e) => (e.manifest as { categories?: string[] } | undefined)?.categories?.includes("sample")).map((e) => e.id));
 for (const e of boot.extensions) for (const n of e.manifest?.contributes?.nav ?? []) manifestNav.push({ ...n, ext: e.id });
@@ -374,6 +381,8 @@ let mounted = null as Mounted | null;
 let routeSeq = 0;
 let views: Awaited<ReturnType<typeof installViews>> | undefined;
 const isCurrent = (r: unknown) => mounted === r;
+/** Data pages ask for a collapsed navigation in their manifest (nav[].navMode "rail"); the shell only reads that data, never an id. */
+const pageKind = (path: string) => { const o = ownerRoute(path); return manifestNav.some((n) => n.route === o && n.navMode === "rail") ? "focus" : "default"; };
 async function route() {
   const path = currentPath();
   let hit: { def: ReturnType<typeof registry.routes.get>; params: Record<string, string> } | null = null;
@@ -386,6 +395,7 @@ async function route() {
   // Same page already shown (or still mounting): nothing to do. This must come before bumping the sequence, otherwise a second
   // call made while the first is still loading would mark the first mount stale and leave the page blank.
   if (mounted && mounted.key === key) return;
+  layout.setKind(pageKind(path));
   const seq = ++routeSeq;
   if (mounted) {
     const m = mounted; mounted = null;

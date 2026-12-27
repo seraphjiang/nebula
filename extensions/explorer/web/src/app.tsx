@@ -1,14 +1,18 @@
 import { FriendlyError } from "../../../_shared/src/errdetails";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { cellText, frameLength, frameToObjects, framesToSeries, uniqueNames, type Frame } from "@nebula/sdk";
-import { Alert, Badge, Button, EmptyState, Icon, Input, PageHeader, Select, Skeleton } from "@nebula/ui";
-import { ChartPanel, Chips, DataToolbar, ErrorState, KeyHint, RangePicker, SidePanel, ToolbarGroup, Workbench, rangeLabel } from "@nebula/ui/data";
+import { frameLength, framesToSeries, type Frame } from "@nebula/sdk";
+import { Button, EmptyState, Icon, Input, Select, Skeleton } from "@nebula/ui";
+import { ChartPanel, DataToolbar, ErrorState, KeyHint, RangePicker, SidePanel, ToolbarGroup, Workbench, rangeLabel } from "@nebula/ui/data";
 import { rangeError } from "../../../_shared/src/timerange";
 import { TimeSeriesChart } from "../../../_shared/src/chart";
 import type { ExtensionContext } from "@nebula/sdk";
-import { LANG_LABEL, fieldStats, metricsLink, plain, serviceOf, shapeOf, spanRows, traceIdOf, traceLink } from "./logic";
+import { WIDE_RANGE, fieldStats, plain, shapeOf, spanRows } from "./logic";
+import { DocTable, Events, ViewToggle } from "./events";
+import { QueryBar } from "./querybar";
 import type { Explorer, State } from "./store";
 
+/** "last 15 minutes" reads as "the last 15 minutes" in a sentence. */
+const the = (l: string) => (/^last /i.test(l) ? "the " + l.toLowerCase() : l.toLowerCase());
 const tid = (s: string) => s.replace(/[^a-z0-9_-]/gi, "_");
 function useStore(x: Explorer): State {
   const [, bump] = useState(0);
@@ -33,11 +37,11 @@ function Histogram({ x, st }: { x: Explorer; st: State }) {
     ro.observe(el); setW(Math.max(220, Math.floor(el.clientWidth)));
     return () => ro.disconnect();
   }, [!!h]);
-  if (!h) return null;
+  if (!h || !st.histOpen) return null;
   const max = Math.max(1, ...h.buckets.map((b) => b.count));
   const total = h.buckets.reduce((a, b) => a + b.count, 0);
   const width = h.buckets.length > 1 ? h.buckets[1]!.t - h.buckets[0]!.t : h.to - h.from;
-  const L = 34, R = 6, T = 6, B = 20, H = 132, iw = w - L - R, ih = H - T - B, bw = iw / h.buckets.length;
+  const L = 34, R = 6, T = 6, B = 20, H = 96, iw = w - L - R, ih = H - T - B, bw = iw / h.buckets.length;
   const span = h.to - h.from;
   const brush = (t: number) => x.setRange({ from: new Date(t).toISOString(), to: new Date(t + width).toISOString() });
   const nt = Math.max(2, Math.min(6, Math.floor(iw / 110)));
@@ -45,7 +49,7 @@ function Histogram({ x, st }: { x: Explorer; st: State }) {
   const hb = hot === null ? null : h.buckets[hot];
   return (
     <ChartPanel title="Events over time" subtitle={<>{total.toLocaleString()} events{h.interval ? ` per ${h.interval}` : ""}</>} testId="histogram-panel"
-      footer={hb ? <span class="nb-num ex-hot">{new Date(hb.t).toLocaleString()}: <b>{hb.count.toLocaleString()}</b> events</span> : st.histNote || "Click a bar to zoom in on that interval."}>
+      footer={hb ? <span class="nb-num ex-hot">{new Date(hb.t).toLocaleString()}: <b>{hb.count.toLocaleString()}</b> events</span> : st.histNote || undefined}>
       <figure class="ex-hist" ref={wrap} data-testid="histogram" data-source={h.source} data-total={total}>
         <svg width={w} height={H} viewBox={`0 0 ${w} ${H}`} role="img" aria-label={`Histogram: ${total} events in ${h.buckets.length} time buckets, peak ${max}`} onPointerLeave={() => setHot(null)}>
           {[0, 0.5, 1].map((f) => <g key={f}><line class="ex-grid" x1={L} x2={w - R} y1={T + ih * (1 - f)} y2={T + ih * (1 - f)} /><text class="ex-tick" x={L - 6} y={T + ih * (1 - f)} text-anchor="end" dominant-baseline="middle">{Math.round(max * f).toLocaleString()}</text></g>)}
@@ -69,7 +73,7 @@ function Fields({ x, st, frame }: { x: Explorer; st: State; frame: Frame | undef
   const [open, setOpen] = useState<string>("");
   const [q, setQ] = useState("");
   const shown = stats.filter((f) => f.name.toLowerCase().includes(q.toLowerCase()));
-  const can = st.lang === "ppl";
+  const can = st.lang === "ppl" || st.mode === "search";
   return (
     <SidePanel title="Fields" count={stats.length} testId="field-sidebar" label="Fields">
       {!frame ? <p class="nb-hint ex-sidehint">{st.status === "running" ? "Reading fields..." : "Fields of the result appear here. Click one to see its top values and filter by them."}</p> : (
@@ -79,10 +83,10 @@ function Fields({ x, st, frame }: { x: Explorer; st: State; frame: Frame | undef
             {shown.map((f) => (
               <li key={f.name}>
                 <button type="button" class="ex-field" aria-expanded={open === f.name} data-testid={`field-${tid(f.name)}`} onClick={() => setOpen(open === f.name ? "" : f.name)}>
-                  <span class="ex-fname">{f.name}</span><span class="ex-ftype">{f.type}</span>
+                  <span class="ex-fname">{f.name}</span><span class="ex-ftype" title={`${f.nonNull} rows have a value`}>{f.type} {frame ? Math.round((f.nonNull / Math.max(1, frameLength(frame))) * 100) : 0}%</span>
                 </button>
                 {open === f.name && (
-                  <div class="ex-top" data-testid={`top-${tid(f.name)}`}>
+                  <div class="ex-top" data-testid="field-popover" data-field={f.name}><div data-testid={`top-${tid(f.name)}`}>
                     {f.top.length === 0 ? <p class="nb-hint">{f.type === "json" ? "Object values are shown in the expanded row." : "No values in this result."}</p> : (
                       <>
                         <p class="nb-hint">Top {f.top.length} of {f.distinct} values, {f.nonNull} rows</p>
@@ -101,6 +105,8 @@ function Fields({ x, st, frame }: { x: Explorer; st: State; frame: Frame | undef
                         </ul>
                       </>
                     )}
+                    </div>
+                    {st.view === "table" && <button type="button" class="ex-linkbtn" data-testid={`col-${tid(f.name)}`} onClick={() => x.addColumn(f.name)}>{x.tableCols().includes(f.name) ? "Remove column" : "Add as column"}</button>}
                   </div>
                 )}
               </li>
@@ -110,86 +116,6 @@ function Fields({ x, st, frame }: { x: Explorer; st: State; frame: Frame | undef
         </>
       )}
     </SidePanel>
-  );
-}
-
-// ---------- saved queries ----------
-function Saved({ x, st, navigate }: { x: Explorer; st: State; navigate: (p: string) => void }) {
-  const [name, setName] = useState("");
-  const [copied, setCopied] = useState("");
-  const [fold, setFold] = useState<boolean | null>(null); // null: follow the content (open once something is saved)
-  const open = fold ?? st.saved.length > 0;
-  const save = () => x.save(name, st.savedScope).then(() => setName(""), (e) => x.setNotice(String(e.message ?? e)));
-  const copy = async () => {
-    const link = location.origin + (document.querySelector("base")?.getAttribute("href")?.replace(/\/$/, "") ?? "") + x.shareLink();
-    try { await navigator.clipboard.writeText(link); setCopied("Link copied."); } catch { setCopied(link); }
-    navigate(x.shareLink()); // the address bar now holds the same link
-  };
-  return (
-    <SidePanel title="Saved queries" count={st.saved.length} testId="saved" label="Saved queries" collapsible open={open} onToggle={() => setFold(!open)}
-      actions={<Button size="sm" variant="ghost" data-testid="share" disabled={!st.text.trim()} onClick={() => void copy()} title="Copy a link to this query"><Icon name="copy" size={14} />Copy link</Button>}>
-      <form class="ex-save" onSubmit={(e) => { e.preventDefault(); if (name.trim() && st.text.trim()) void save(); }}>
-        <Input aria-label="Name for this query" data-testid="save-name" placeholder="Name this query" value={name} onInput={(e) => setName((e.currentTarget as HTMLInputElement).value)} />
-        <Button size="sm" variant="outline" type="submit" data-testid="save" disabled={!name.trim() || !st.text.trim()}>Save</Button>
-        <select class="nb-select nb-select-sm ex-scope" aria-label="Who can see it" value={st.savedScope} onChange={(e) => x.setSavedScope((e.currentTarget as HTMLSelectElement).value as "user" | "tenant")}>
-          <option value="user">Only me</option><option value="tenant">Workspace (admin)</option>
-        </select>
-      </form>
-      {copied && <p class="nb-hint" data-testid="copied">{copied}</p>}
-      {!st.saved.length ? <p class="nb-hint ex-sidehint">Nothing saved yet.</p> : (
-        <ul class="ex-saved">
-          {st.saved.map((q) => (
-            <li key={q.scope + q.id}>
-              <button type="button" class="ex-open" data-testid={`saved-${tid(q.name)}`} onClick={() => void x.openSaved(q.id)} title={q.text}>
-                <span class="ex-open-name">{q.name}</span><Badge>{q.language}</Badge>{q.scope === "tenant" && <Badge tone="info">shared</Badge>}
-              </button>
-              {q.scope === "tenant" && <span class="nb-hint ex-owner" data-testid={`owner-${tid(q.name)}`}>by {q.createdBy ?? "unknown"}</span>}
-              {x.canModify(q) && <button type="button" class="ex-del" aria-label={`Delete ${q.name}`} onClick={() => void x.deleteSaved(q.id).catch((e) => x.setNotice(String(e.message ?? e)))}><Icon name="trash" size={14} /></button>}
-            </li>
-          ))}
-        </ul>
-      )}
-    </SidePanel>
-  );
-}
-
-// ---------- results ----------
-const MAX_COLS = 8, PAGE = 100;
-function DocTable({ x, st, frame }: { x: Explorer; st: State; frame: Frame }) {
-  const names = useMemo(() => uniqueNames(frame.fields), [frame]);
-  const rows = useMemo(() => frameToObjects(frame, 5000), [frame]);
-  const [limit, setLimit] = useState(PAGE);
-  useEffect(() => setLimit(PAGE), [frame]);
-  const cols = names.slice(0, MAX_COLS);
-  const hasMore = names.length > MAX_COLS;
-  const link = (href: string, label: string, testId: string | undefined, go: () => void) => <a class="ex-link" href={href} data-testid={testId} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); go(); }}>{label}</a>;
-  return (
-    <div class="ex-tablewrap">
-      <table class="ex-table" data-testid="results-table" aria-label="Results">
-        <thead><tr><th scope="col" class="ex-c0"><span class="nb-sr">Expand</span></th>{cols.map((n) => <th key={n} scope="col">{n}</th>)}<th scope="col">Open</th></tr></thead>
-        <tbody>
-          {rows.slice(0, limit).map((r, i) => {
-            const open = st.expanded.includes(i), trace = traceIdOf(r), svc = serviceOf(r);
-            return [
-              <tr key={i} data-row={i} data-open={open}>
-                <td class="ex-c0"><button type="button" class="ex-mini ex-twisty" aria-expanded={open} aria-label={`${open ? "Collapse" : "Expand"} row ${i + 1}`} data-testid={`row-toggle-${i}`} onClick={() => x.toggleRow(i)}>{open ? "v" : ">"}</button></td>
-                {cols.map((n) => <td key={n} class={typeof r[n] === "number" ? "nb-num" : ""} data-sev={n.toLowerCase().includes("severity") ? cellText(r[n]).toLowerCase() : undefined} title={cellText(r[n])}>{cellText(r[n]).slice(0, 140)}</td>)}
-                <td class="ex-links">{trace && link(traceLink(trace, st.dsId), "Trace", `trace-link-${i}`, () => x.openTrace(trace))}{svc && link(metricsLink(svc, st.range), "Metrics", `metrics-link-${i}`, () => x.openMetrics(svc))}</td>
-              </tr>,
-              open && (
-                <tr key={i + "d"} class="ex-detail"><td colSpan={cols.length + 2}>
-                  <div class="ex-json-h"><strong>Document</strong>{hasMore && <span class="nb-hint"> {names.length - MAX_COLS} more fields only here</span>}</div>
-                  <pre class="ex-json" data-testid={`row-json-${i}`}>{JSON.stringify(r, null, 2)}</pre>
-                  <p class="ex-detail-links">{trace && link(traceLink(trace, st.dsId), `Open trace ${trace.slice(0, 8)}...`, undefined, () => x.openTrace(trace))}{svc && link(metricsLink(svc, st.range), `Request rate of ${svc}`, undefined, () => x.openMetrics(svc))}</p>
-                </td></tr>
-              ),
-            ];
-          })}
-        </tbody>
-      </table>
-      {rows.length > limit && <div class="ex-more"><Button variant="outline" size="sm" onClick={() => setLimit(limit + PAGE)}>Show {Math.min(PAGE, rows.length - limit)} more of {rows.length - limit}</Button></div>}
-      {frame.meta?.truncated && <p class="viz-note ex-trunc">Result cut by the row limit ({st.maxRows}). Narrow the query or the time range.</p>}
-    </div>
   );
 }
 
@@ -209,33 +135,47 @@ function Spans({ frame }: { frame: Frame }) {
   );
 }
 
-function Starters({ x, label }: { x: Explorer; label?: string }) {
-  const items = x.starters();
-  if (!items.length) return null;
-  return <Chips label="Starter queries" lead={label ?? "Try"} testId="starters" items={items.map((s) => ({ label: s.label, title: s.text, testId: `starter-${tid(s.label)}`, onPick: () => void x.runText(s.text) }))} />;
+function NoResults({ x, st }: { x: Explorer; st: State }) {
+  const pills = st.mode === "search" ? st.text.trim() : "";
+  const days = st.alt;
+  return (
+    <div class="ex-noresults" data-testid="no-results">
+      <EmptyState icon="inbox" title="No events match"
+        description={<>{pills ? <>Nothing matches <code class="ex-code">{pills}</code> in {the(rangeLabel(st.range))}.</> : <>Nothing arrived in {the(rangeLabel(st.range))}.</>}{days ? <> The same search finds <b data-testid="alt-count">{days.count.toLocaleString()}</b> in the last {days.label}.</> : null}</>}
+        actions={<>
+          {(days || st.range.from !== WIDE_RANGE.from) && <Button data-testid="widen" onClick={() => x.setRange(WIDE_RANGE)}>Widen to last 24 hours</Button>}
+          {pills && st.text.trim().includes(" ") && <Button variant="outline" size="sm" data-testid="drop-last" onClick={() => void x.runText(st.text.trim().split(/\s+/).slice(0, -1).join(" "))}>Remove the last term</Button>}
+          {pills && <Button variant="outline" size="sm" data-testid="clear-search" onClick={() => void x.runText("")}>Clear the search</Button>}
+        </>} />
+    </div>
+  );
 }
 
-function Results({ x, st }: { x: Explorer; st: State }) {
-  if (st.status === "running" && !st.out) return <ChartPanel title="Results" loading skeletonHeight={180} testId="loading" />;
-  if (st.status === "error") return <ErrorState title="The query failed" message={plain(st.error) || "The request failed."} hint={plain(st.errorHint)} testId="error" onRetry={() => void x.run()} />;
-  if (!st.out) return (
-    <EmptyState icon="search" title="Run a query to see results" description={`Type a ${LANG_LABEL[st.lang] ?? st.lang} query above and run it. Pick a time range to limit it.`}
-      actions={<span class="ex-run-hint"><KeyHint keys={["Mod", "Enter"]} />&nbsp;to run</span>} />
-  );
+function Results({ x, st, go }: { x: Explorer; st: State; go: (p: string) => void }) {
+  if (st.status === "running" && !st.out) return <ChartPanel title="Events" loading skeletonHeight={180} testId="loading" />;
+  if (st.status === "error") {
+    if (st.errKind === "datasource") return (
+      <ErrorState title={`${x.ds()?.name ?? "The data source"} did not answer`} message={plain(st.error) || "The request failed."} hint="Your search is kept." testId="error-datasource" onRetry={() => void x.run()}
+        actions={<><Button size="sm" variant="outline" data-testid="test-connection" onClick={() => go("/settings/datasources")}>Test connection</Button>{st.datasources.length > 1 && <Button size="sm" variant="ghost" data-testid="switch-datasource" onClick={() => (document.activeElement as HTMLElement | null)?.blur()}>Switch data source above</Button>}</>} />
+    );
+    return <ErrorState title={st.errKind === "denied" ? "You cannot run this search" : "The search failed"} message={plain(st.error) || "The request failed."} hint={plain(st.errorHint)} testId="error" onRetry={() => void x.run()} />;
+  }
+  if (!st.out) return <ChartPanel title="Events" loading skeletonHeight={180} testId="loading" />;
   const frames = st.out.frames;
   const total = frames.reduce((n, f) => n + frameLength(f), 0);
-  if (!frames.length || total === 0) return <EmptyState icon="inbox" title="No results" description="The query ran but returned no rows. Widen the time range or relax the filter." actions={<Button variant="outline" size="sm" onClick={() => x.setRange({ from: "now-24h", to: "now" })}>Try the last 24 hours</Button>} />;
+  if (!frames.length || total === 0) return <NoResults x={x} st={st} />;
   return (
-    <div class="ex-results" data-busy={st.status === "running"}>
+    <div class="ex-results" data-busy={st.status === "running"} data-testid="results">
       {st.out.warnings.map((w) => <p key={w} class="viz-note" role="status">{w}</p>)}
       {frames.map((f, i) => {
         const shape = shapeOf(f), series = shape === "timeseries" ? framesToSeries([f]) : [];
         const n = frameLength(f);
+        const events = shape === "table" && f === frames.find((y) => shapeOf(y) === "table");
         return (
-          <ChartPanel key={i} title={frames.length > 1 ? f.name || `Frame ${i + 1}` : "Results"} subtitle={<>{n.toLocaleString()} {shape === "trace" ? "spans" : "rows"} <Badge>{shape}</Badge></>} busy={st.status === "running"}>
+          <ChartPanel key={i} title={frames.length > 1 ? f.name || `Frame ${i + 1}` : "Events"} subtitle={<>{n.toLocaleString()} {shape === "trace" ? "spans" : "rows"}</>} busy={st.status === "running"} actions={events ? <ViewToggle x={x} st={st} /> : undefined}>
             <div class="ex-frame" data-shape={shape}>
               {series.length > 0 && <TimeSeriesChart series={series} label={f.name || "Result"} />}
-              {shape === "trace" ? <Spans frame={f} /> : <DocTable x={x} st={st} frame={f} />}
+              {shape === "trace" ? <Spans frame={f} /> : events && st.view === "events" && x.eventCols().message ? <Events x={x} st={st} frame={f} /> : <DocTable x={x} st={st} frame={f} />}
             </div>
           </ChartPanel>
         );
@@ -244,74 +184,67 @@ function Results({ x, st }: { x: Explorer; st: State }) {
   );
 }
 
-// ---------- query bar ----------
-function QueryBar({ x, st }: { x: Explorer; st: State }) {
-  const ta = useRef<HTMLTextAreaElement>(null);
-  const langs = x.langsOf(x.ds());
-  const errs = st.analysis?.diagnostics.filter((d) => d.severity === "error") ?? [];
-  const warns = st.analysis?.diagnostics.filter((d) => d.severity === "warning") ?? [];
-  const problems = [...errs, ...warns];
-  const insert = (c: { label: string; insert?: string }) => {
-    const add = c.insert ?? c.label;
-    const t = st.text;
-    const glue = t && !/[\s|(,=]$/.test(t) ? " " : "";
-    const base = /\w$/.test(t) && add.toLowerCase().startsWith(/\w+$/.exec(t)?.[0]?.toLowerCase() ?? "\0") ? t.replace(/\w+$/, "") : t + glue;
-    x.setText(base + add);
-    ta.current?.focus();
-  };
-  return (
-    <div class="ex-query">
-      <div class="ex-langs" role="tablist" aria-label="Query language">
-        {langs.map((l) => <button key={l} type="button" role="tab" class="ex-lang" aria-selected={st.lang === l} data-testid={`lang-${l}`} onClick={() => x.setLanguage(l)}>{LANG_LABEL[l] ?? l}</button>)}
-      </div>
-      <textarea ref={ta} class="ex-text" data-testid="query-text" aria-label={`${LANG_LABEL[st.lang] ?? st.lang} query`} rows={3} spellcheck={false} value={st.text} placeholder={x.exampleFor(st.lang)}
-        aria-invalid={errs.length ? "true" : undefined} aria-describedby="ex-diag"
-        onInput={(e) => x.setText((e.currentTarget as HTMLTextAreaElement).value)}
-        onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); void x.run(); } }} />
-      <div id="ex-diag" class="ex-diag" aria-live="polite" data-testid="diagnostics">
-        {problems.slice(0, 1).map((d, i) => <p key={i} class={d.severity === "error" ? "nb-error" : "nb-hint"} role={d.severity === "error" ? "alert" : undefined}>Line {d.line}, column {d.column}: {plain(d.message) || d.message}</p>)}
-        {problems.length > 1 && <details class="ex-more-problems"><summary>{problems.length - 1} more {problems.length === 2 ? "problem" : "problems"}</summary>
-          {problems.slice(1).map((d, i) => <p key={i} class={d.severity === "error" ? "nb-error" : "nb-hint"}>Line {d.line}, column {d.column}: {plain(d.message) || d.message}</p>)}</details>}
-        {st.analysis?.valid && !errs.length && st.analysis.summary && <p class="nb-hint" data-testid="query-summary">{st.analysis.summary}</p>}
-      </div>
-      {(!st.text.trim() || st.text === x.exampleFor(st.lang)) && <Starters x={x} label="Starters" />}
-      {st.analysis && st.analysis.completions.length > 0 && st.text.trim() && (
-        <Chips label="Suggestions" mono testId="completions" items={st.analysis.completions.slice(0, 12).map((c) => ({ key: c.kind + c.label, label: c.label, title: c.detail, onPick: () => insert(c) }))} />
-      )}
-    </div>
-  );
-}
-
 export function Explorer({ ctx, x, navigate, go }: { ctx: ExtensionContext; x: Explorer; navigate: (p: string) => void; go?: (p: string) => void }) {
   const st = useStore(x);
+  const [opts, setOpts] = useState(false), [copied, setCopied] = useState("");
+  const jump = go ?? navigate;
+  const rootRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      const t = e.composedPath()[0] as HTMLElement | undefined;
+      if (!t || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === "/") { e.preventDefault(); rootRef.current?.querySelector<HTMLTextAreaElement>('[data-testid="query-text"]')?.focus(); }
+      else if (e.key === "h") x.setHistOpen(!x.get().histOpen);
+    };
+    document.addEventListener("keydown", h);
+    return () => document.removeEventListener("keydown", h);
+  }, [x]);
   const first = st.out?.frames.find((f) => shapeOf(f) !== "trace") ?? st.out?.frames[0];
   if (st.loading) return <div class="ex" role="status" aria-label="Loading"><Skeleton lines={4} /></div>;
   if (st.setupError) return <div class="ex"><FriendlyError title="Explorer could not start" error={st.setupError} onRetry={() => void x.init()} /></div>;
   if (!st.datasources.length) {
-    return <div class="ex"><PageHeader title="Explorer" /><EmptyState icon="inbox" title="No data source to explore" description="Explorer needs an OpenSearch or ClickHouse datasource (PPL or SQL). An administrator can add one under Settings, Data sources." actions={<Button data-testid="no-datasource-link" onClick={() => (go ?? navigate)("/settings/datasources")}>Open Data sources</Button>} /></div>;
+    return <div class="ex" data-testid="explorer"><div data-testid="empty-no-datasource"><EmptyState icon="inbox" title="No data source to explore" description="Explorer needs an OpenSearch or ClickHouse data source. Install the example data to try it, or add your own." actions={<><Button data-testid="install-sample" onClick={() => jump("/sample-data")}>Install sample data</Button><Button variant="outline" data-testid="no-datasource-link" onClick={() => jump("/settings/datasources")}>Add data source</Button></>} /></div></div>;
   }
   const rows = st.out ? st.out.frames.reduce((n, f) => n + frameLength(f), 0) : 0;
+  const copy = async () => {
+    const link = location.origin + (document.querySelector("base")?.getAttribute("href")?.replace(/\/$/, "") ?? "") + x.shareLink();
+    try { await navigator.clipboard.writeText(link); setCopied("Link copied."); } catch { setCopied(link); }
+    navigate(x.shareLink()); // the address bar now holds the same link
+  };
   return (
-    <div class="ex" data-testid="explorer">
-      <PageHeader title="Explorer" description="Search logs and events with PPL or SQL, then pivot to traces and metrics." />
-      <DataToolbar label="Explorer options" summary={rangeLabel(st.range)} actions={<>
-        <span class="ex-run-hint"><KeyHint keys={["Mod", "Enter"]} label="Run the query" /></span>
+    <div class="ex" data-testid="explorer" ref={rootRef}>
+      <DataToolbar testId="scope-bar" label="Explorer scope" summary={rangeLabel(st.range)} actions={<>
+        <span class="ex-run-hint"><KeyHint keys={["Mod", "Enter"]} label="Run the search" /></span>
         <Button data-testid="run" onClick={() => void x.run()} loading={st.status === "running"}>Run</Button>
-      </>}>
+      </>} secondary={opts ? (
+        <>
+          {st.lang === "ppl" && <ToolbarGroup label="Time field" inline><Input aria-label="Time field" data-testid="time-field" value={st.timeField} onChange={(e) => x.setTimeField((e.currentTarget as HTMLInputElement).value)} /></ToolbarGroup>}
+          <ToolbarGroup label="Row limit" inline><Input aria-label="Row limit" type="number" min={1} max={10000} value={String(st.maxRows)} onChange={(e) => x.setMaxRows(Number((e.currentTarget as HTMLInputElement).value))} /></ToolbarGroup>
+        </>
+      ) : undefined}>
+        <h1 class="ex-h1">Explorer</h1>
         <ToolbarGroup label="Data source" primary><Select aria-label="Data source" data-testid="ds-select" value={st.dsId} onChange={(e) => void x.setDatasource((e.currentTarget as HTMLSelectElement).value)} options={st.datasources.map((d) => ({ value: d.id, label: `${d.name} (${d.type})` }))} /></ToolbarGroup>
-        <ToolbarGroup label="Time range"><RangePicker value={st.range} validate={rangeError} onChange={(r) => x.setRange(r)} /></ToolbarGroup>
-        {st.lang === "ppl" && <ToolbarGroup label="Time field" inline><Input aria-label="Time field" data-testid="time-field" value={st.timeField} onChange={(e) => x.setTimeField((e.currentTarget as HTMLInputElement).value)} /></ToolbarGroup>}
+        <ToolbarGroup label="Time range"><RangePicker value={st.range} validate={rangeError} onChange={(r) => x.setRange(r)} />
+          <button type="button" class="ex-link-toggle" data-testid="range-link" aria-pressed={!st.linked} title={st.linked ? "This range is shared with other pages. Choose to keep a range of its own for this page." : "This page keeps its own range. Choose to follow the shared range again."} onClick={() => x.setLinked(!st.linked)}>{st.linked ? "Shared range" : "Own range"}</button>
+        </ToolbarGroup>
+        <ToolbarGroup label="More"><button type="button" class="ex-linkbtn ex-optbtn" data-testid="options" aria-expanded={opts} onClick={() => setOpts(!opts)}>Options</button></ToolbarGroup>
       </DataToolbar>
-      <QueryBar x={x} st={st} />
-      {(st.status === "ok" && st.out) || st.notice ? (
-        <div class="ex-status" aria-live="polite">
-          {st.status === "ok" && st.out && <p class="ex-meta" data-testid="status"><Icon name="check" size={13} /> {rows} rows in {st.out.ms} ms</p>}
-          {st.notice && <p class="nb-hint" data-testid="notice">{plain(st.notice) || st.notice}</p>}
-        </div>
-      ) : <div class="ex-status" aria-live="polite" />}
-      <Workbench id="explorer.main" sidebarLabel="fields" sidebar={<><Fields x={x} st={st} frame={first && st.out && shapeOf(first) !== "trace" ? first : undefined} /><Saved x={x} st={st} navigate={navigate} /></>}>
+      <QueryBar x={x} st={st} copy={() => void copy()} copied={copied} />
+      <div class="ex-status" aria-live="polite">
+        {st.bannerOpen && (
+          <p class="ex-banner" data-testid="defaults-banner">Showing the latest events from {x.ds()?.name} for {the(rangeLabel(st.range))}. Nothing to fill in; change the data source or range any time.
+            <button type="button" class="ex-linkbtn" data-testid="dismiss-banner" onClick={() => x.dismissBanner()}>Got it</button></p>
+        )}
+        {st.widened && (
+          <p class="ex-banner" data-testid="widened-note">Nothing arrived in {the(rangeLabel(st.widened.from))}, so this shows {the(rangeLabel(st.range))}.
+            <button type="button" class="ex-linkbtn" data-testid="widen-undo" onClick={() => x.undoWiden()}>Back to {the(rangeLabel(st.widened.from))}</button></p>
+        )}
+        {st.status === "ok" && st.out && rows > 0 && <p class="ex-meta" data-testid="status"><Icon name="check" size={13} /> {rows} rows in {st.out.ms} ms</p>}
+        {st.notice && <p class="nb-hint" data-testid="notice">{plain(st.notice) || st.notice}</p>}
+      </div>
+      <Workbench id="explorer.main" sidebarLabel="fields" sidebar={<Fields x={x} st={st} frame={first && st.out && shapeOf(first) !== "trace" ? first : undefined} />}>
         <Histogram x={x} st={st} />
-        <Results x={x} st={st} />
+        <Results x={x} st={st} go={jump} />
       </Workbench>
     </div>
   );

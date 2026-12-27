@@ -7,6 +7,7 @@ import type {
 } from "./index";
 import { resolveRange } from "./frames";
 import type { PointRegistry, DeclaredPoints, PointsApi } from "./points";
+import { newTimeService, type TimeService } from "./time";
 import { AGENT_API_VERSION } from "./index";
 
 /** Thrown by ctx.data and ctx.storage when the API answers with an error (shape: apierr). */
@@ -39,6 +40,8 @@ export interface HostRegistry {
    * points, and calls points.setResolved with GET /v1/extension-points. Without it every ctx.points call is refused.
    */
   points?: PointRegistry;
+  /** The shared time range (ctx.time). The shell sets it (with persistence); a host that does not gets an in-memory one on first use. */
+  time?: TimeService;
   /** What extensions registered and ran through the agent extension points (newest last, at most 200). Never contains inputs or outputs. */
   audit: AuditEntry[];
   /** Called after any registry change so the shell can re-render. */
@@ -344,11 +347,14 @@ export function createHostContext(d: HostDeps): HostContext {
     return dd;
   };
 
+  const timeH = (reg.time ??= newTimeService()).handle();
+  disposables.push({ dispose: timeH.dispose });
   const ctx: ExtensionContext = {
     extension: Object.freeze({ ...d.extension }),
     tenant: Object.freeze({ ...d.tenant }),
     user: Object.freeze({ id: d.user.id, roles: Object.freeze([...d.user.roles]), scopes: Object.freeze([...(d.user.scopes ?? [])]) }),
     signal: ac.signal, ui, data, agent, storage, api, events, log,
+    time: timeH.api,
     points: reg.points ? reg.points.api(id, d.declaredPoints, track) : noPoints(id),
   };
   return {

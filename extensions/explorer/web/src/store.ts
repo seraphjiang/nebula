@@ -3,6 +3,7 @@
 import type { ExtensionContext, Frame } from "@nebula/sdk";
 import { markPivot } from "../../../_shared/src/links";
 import {
+  WIDE_RANGE, MODE_LABEL, shapeOf, autoColumns, compileSearch, fieldTypos, modeOf, parseSearch, sourceOfText, tableColumns, termText, replaceField, type Compiled, type EventCols, type Mode,
   DEFAULT_RANGE, densify, intervalMs, traceLink, DEFAULT_TIME_FIELD, LANGS, SAVED_PREFIX, addFilter, bucketRows, bucketsFromStats, errMessage, fromParams, histogramQuery, intervalFor, newId, resolve, timeFieldOf, toParams,
   canModify, metricsLink, startersFor, type Bucket, type Range, type Saved, type SavedItem,
 } from "./logic";
@@ -19,19 +20,36 @@ export interface State {
   dsId: string; lang: string; text: string; range: Range; timeField: string; maxRows: number;
   status: "idle" | "running" | "ok" | "error"; error: string; errorHint: string; out: Outcome | null; hist: Hist | null; histNote: string;
   analysis: Analysis | null; saved: SavedItem[]; notice: string; expanded: number[]; savedScope: "user" | "tenant";
+  // X24.2: what the person typed is a search, PPL or SQL (inferred, or forced from the mode label); `compiled` is what runs.
+  mode: Mode; forced: Mode | null; compiled: Compiled; source: string;
+  /** shared range (ctx.time) or this page's own after unlink; `override` is a range of this page only (auto-widen, a share link, a saved query). */
+  linked: boolean; override: Range | null;
+  view: "events" | "table"; columns: string[] | null; recent: string[]; histOpen: boolean;
+  /** first-run banner (once, dismissible) and the one auto-widen note */
+  bannerOpen: boolean; widened: { from: Range } | null; alt: { count: number; range: Range; label: string } | null;
+  errKind: "query" | "datasource" | "denied"; typos: { field: string; suggestion: string }[]; fieldNames: string[];
 }
 
 type Json = Record<string, unknown>;
 const initial: State = {
   loading: true, ready: false, setupError: "", datasources: [], languages: [], dsId: "", lang: "ppl", text: "", range: DEFAULT_RANGE, timeField: DEFAULT_TIME_FIELD, maxRows: 500,
   status: "idle", error: "", errorHint: "", out: null, hist: null, histNote: "", analysis: null, saved: [], notice: "", expanded: [], savedScope: "user",
+  mode: "search", forced: null, compiled: { text: "", lang: "ppl", notes: [] }, source: "", linked: true, override: null,
+  view: "events", columns: null, recent: [], histOpen: true, bannerOpen: false, widened: null, alt: null, errKind: "query", typos: [], fieldNames: [],
 };
+const PREFS_KEY = "explorer.prefs";
+interface Prefs { ds?: string; view?: "events" | "table"; columns?: Record<string, string[]>; sources?: Record<string, string>; recent?: string[]; bannerSeen?: boolean; histOpen?: boolean }
+const DAY = 864e5;
+/** A datasource that cannot be reached, as opposed to a query it refused. */
+const downError = (e: { code?: string; message?: string }) => /^(datasource_unreachable|upstream_unreachable|upstream_timeout|http_50[34])$/.test(e.code ?? "") || /unreachable|connection refused|timed? ?out|no route to host/i.test(e.message ?? "");
 
-export function createExplorer(ctx: ExtensionContext, opts: { analyzeDelayMs?: number; autoRun?: boolean } = {}) {
+export function createExplorer(ctx: ExtensionContext, opts: { analyzeDelayMs?: number; autoRun?: boolean; prefsDelayMs?: number } = {}) {
   let s: State = { ...initial };
   const subs = new Set<() => void>();
   const set = (p: Partial<State>) => { s = { ...s, ...p }; for (const f of [...subs]) f(); };
-  let runAbort: AbortController | null = null, analyzeTimer: ReturnType<typeof setTimeout> | undefined, analyzeSeq = 0;
+  let runAbort: AbortController | null = null, analyzeTimer: ReturnType<typeof setTimeout> | undefined, analyzeSeq = 0, prefsTimer: ReturnType<typeof setTimeout> | undefined, runPending = false, armWiden = false;
+  let prefs: Prefs = {};
+  const time = ctx.time;
 
   const call = async <T,>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> => {
     const r = await ctx.api.fetch(path, { method, signal, headers: body === undefined ? {} : { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -48,11 +66,47 @@ export function createExplorer(ctx: ExtensionContext, opts: { analyzeDelayMs?: n
     const have = new Set(d.queryLanguages ?? []);
     return LANGS.filter((l) => have.has(l) && s.languages.some((x) => x.id === l && x.datasourceTypes.includes(d.type)));
   };
-  /** A query that runs as-is against the example data (and a harmless one elsewhere), so a fresh Explorer is never empty. */
+  /** A query that runs as-is against the example data (and a harmless one elsewhere). Its source name is the default of a plain search. */
   const exampleFor = (lang: string, type = ds()?.type ?? "") =>
     lang === "sql"
       ? (/clickhouse/i.test(type) ? "SELECT * FROM otel.otel_logs LIMIT 100" : /opensearch|elastic/i.test(type) ? "SELECT * FROM otel-logs-demo LIMIT 100" : "SELECT 1 AS ok")
       : "source=otel-logs-demo | head 100";
+  const sourceFor = (d: Ds | undefined) => (d && prefs.sources?.[d.id]) || sourceOfText(exampleFor(langsOf(d)[0] ?? "ppl", d?.type)) || "otel-logs-demo";
+  const effRange = (): Range => s.override ?? (time?.range as Range | undefined) ?? DEFAULT_RANGE;
+
+  /** What runs: a plain search compiles to PPL (or SQL for a SQL-only datasource); PPL and SQL run as typed (a leading | continues the remembered source). */
+  const planFor = (text: string, forced: Mode | null, d: Ds | undefined, known: string[]): { mode: Mode; lang: "ppl" | "sql"; compiled: Compiled; source: string } => {
+    const mode = forced ?? modeOf(text), langs = langsOf(d), source = sourceFor(d);
+    if (mode === "search") {
+      const lang = langs.includes("ppl") ? "ppl" : "sql";
+      const msg = known.find((n) => ["body", "message", "msg", "Body"].includes(n)) ?? "body";
+      return { mode, lang, source, compiled: compileSearch(parseSearch(text), source, lang, msg) };
+    }
+    const t = mode === "ppl" && text.trimStart().startsWith("|") ? `source=${source} ${text.trim()}` : text;
+    return { mode, lang: mode, source, compiled: { text: t, lang: mode, notes: [] } };
+  };
+  const derive = (p: Partial<State> = {}): Partial<State> => {
+    const text = p.text ?? s.text, forced = p.forced !== undefined ? p.forced : s.forced, d = p.dsId !== undefined ? s.datasources.find((x) => x.id === p.dsId) : ds();
+    const known = (p.fieldNames ?? s.fieldNames);
+    const pl = planFor(text, forced, d, known);
+    const typos = pl.mode === "search" ? fieldTypos(parseSearch(text), known) : [];
+    return { ...p, mode: pl.mode, lang: pl.lang, compiled: pl.compiled, source: pl.source, typos };
+  };
+  const reset = (): Partial<State> => ({ out: null, hist: null, status: "idle", error: "", errorHint: "", analysis: null, expanded: [], notice: "", widened: null, alt: null });
+
+  // ---- remembered choices (per user, in ctx.storage) ----
+  const savePrefs = () => {
+    clearTimeout(prefsTimer);
+    prefsTimer = setTimeout(() => { void ctx.storage.set("user", PREFS_KEY, prefs).catch(() => undefined); }, opts.prefsDelayMs ?? 400);
+  };
+  const remember = (p: Partial<Prefs>) => { prefs = { ...prefs, ...p }; savePrefs(); };
+
+  const scheduleRun = () => {
+    if (runPending || !s.out) return;
+    runPending = true;
+    queueMicrotask(() => { runPending = false; void api.run(); });
+  };
+  const offTime = time?.subscribe((t) => { set({ range: t.range as Range, linked: t.linked, override: null, widened: null }); scheduleRun(); });
 
   const api = {
     get: () => s,
@@ -60,68 +114,107 @@ export function createExplorer(ctx: ExtensionContext, opts: { analyzeDelayMs?: n
     ds, langsOf, exampleFor,
     /** One-click starter queries for the selected datasource and language. */
     starters: () => startersFor(s.lang, exampleFor(s.lang)),
+    /** The columns of the Table view: the person's own, else the automatic ones (time, severity, service, message). */
+    eventCols: (): EventCols => autoColumns(s.out?.frames.find((f) => shapeOf(f) !== "trace"), s.timeField),
+    tableCols(): string[] { const f = s.out?.frames.find((x) => shapeOf(x) !== "trace"); const have = new Set(f?.fields.map((x) => x.name)); const c = (s.columns ?? tableColumns(api.eventCols())).filter((n) => !f || have.has(n)); return c.length ? c : (f?.fields.slice(0, 4).map((x) => x.name) ?? []); },
     async runText(text: string) { api.setText(text); await api.run(); },
 
     async init(params?: URLSearchParams) {
       try {
-        const [list, langs] = await Promise.all([ctx.data.listDatasources(), call<{ items: State["languages"] }>("GET", "/v1/query-languages")]);
+        const [list, langs, saved] = await Promise.all([ctx.data.listDatasources(), call<{ items: State["languages"] }>("GET", "/v1/query-languages"), (async () => { try { return (await ctx.storage.get<Prefs>("user", PREFS_KEY)) ?? {}; } catch { return {}; } })()]);
+        prefs = saved && typeof saved === "object" ? saved : {};
+        time?.setDefault(DEFAULT_RANGE);
         const usable = (list as Ds[]).filter((d) => LANGS.some((l) => (d.queryLanguages ?? []).includes(l)));
-        set({ datasources: usable, languages: langs.items, ready: true, loading: false, setupError: "" });
+        set({ datasources: usable, languages: langs.items, ready: true, loading: false, setupError: "", view: prefs.view === "table" ? "table" : "events", recent: (prefs.recent ?? []).filter((x) => typeof x === "string").slice(0, 20), histOpen: prefs.histOpen !== false, range: effRange(), linked: time?.linked ?? true });
         const want = params ? fromParams(params) : {};
-        const first = usable.find((d) => d.id === (want.datasourceId ?? s.dsId)) ?? usable.find((d) => d.default) ?? usable[0];
+        const first = usable.find((d) => d.id === (want.datasourceId ?? s.dsId)) ?? usable.find((d) => d.id === prefs.ds) ?? usable.find((d) => d.default) ?? usable[0];
         if (first && first.id !== s.dsId) await api.setDatasource(first.id);
-        if (want.language && langsOf(ds()).includes(want.language as never)) set({ lang: want.language });
-        if (want.text) set({ text: want.text });
-        if (want.range) set({ range: want.range });
+        if (want.language && langsOf(ds()).includes(want.language as never)) set(derive({ forced: want.language as Mode }));
+        if (want.text) set(derive({ text: want.text }));
+        if (want.range) set({ override: want.range, range: want.range });
         if (want.timeField) set({ timeField: want.timeField });
         void api.loadSaved();
         if (want.text) { api.analyzeSoon(0); }
-        else if (opts.autoRun && s.dsId && !s.out && s.status === "idle") void api.run();
+        else if (opts.autoRun && s.dsId && !s.out && s.status === "idle") {
+          if (!prefs.bannerSeen) { set({ bannerOpen: true }); remember({ bannerSeen: true }); }
+          armWiden = !want.range;
+          void api.run();
+        }
       } catch (e) { set({ loading: false, ready: false, setupError: errMessage(e) }); }
     },
 
     async setDatasource(id: string, o: { keepText?: boolean } = {}) {
       const d = s.datasources.find((x) => x.id === id);
       if (!d) throw new Error(`unknown datasource ${id}`);
-      const langs = langsOf(d);
-      const lang = langs.includes(s.lang as never) ? s.lang : langs[0] ?? "ppl";
-      set({ dsId: id, lang, text: o.keepText && s.text ? s.text : exampleFor(lang, d.type), out: null, hist: null, status: "idle", error: "", errorHint: "", analysis: null, expanded: [], notice: "" });
+      remember({ ds: id });
+      const cols = prefs.columns?.[id] ?? null;
+      set({ dsId: id, text: o.keepText ? s.text : "", forced: null, columns: cols, fieldNames: [], ...reset() });
+      set(derive());
     },
     setLanguage(lang: string) {
       if (!langsOf(ds()).includes(lang as never)) throw new Error(`${lang} is not available for this datasource`);
-      set({ lang, analysis: null }); api.analyzeSoon();
+      set(derive({ forced: lang as Mode, analysis: null })); api.analyzeSoon();
     },
-    setText(text: string) { set({ text }); api.analyzeSoon(); },
-    setRange(r: Range) { if (!resolve(r)) throw new Error("invalid time range: use now-15m style times or RFC 3339, from before to"); set({ range: r }); },
+    /** Force the mode from the mode label: search, or one the datasource speaks. null goes back to inferring it. */
+    setMode(m: Mode | null) {
+      if (m === "search") { set(derive({ forced: "search", analysis: null })); return; }
+      if (m !== null && !langsOf(ds()).includes(m as never)) throw new Error(`${MODE_LABEL[m]} is not available for this datasource`);
+      set(derive({ forced: m, analysis: null })); api.analyzeSoon();
+    },
+    /** Modes the mode label can switch between for this datasource. */
+    modesOf: (): Mode[] => ["search", ...langsOf(ds())],
+    setText(text: string) { set(derive({ text })); api.analyzeSoon(); },
+    /** Choose a time range: it becomes the shared range while this page is linked (ctx.time), or this page's own range when unlinked. */
+    setRange(r: Range) {
+      if (!resolve(r)) throw new Error("invalid time range: use now-15m style times or RFC 3339, from before to");
+      set({ override: null, widened: null });
+      time ? time.set(r) : set({ range: r });
+      set({ range: effRange(), linked: time?.linked ?? true });
+      scheduleRun();
+    },
+    /** Keep this page's range (true) or follow the shared one again (false). */
+    setLinked(linked: boolean) { if (!time) return; if (linked) time.link(); else time.unlink(); set({ range: effRange(), linked: time.linked, override: null }); },
     setTimeField(f: string) { set({ timeField: f.trim() || DEFAULT_TIME_FIELD }); },
     setMaxRows(n: number) { set({ maxRows: Math.max(1, Math.min(10000, Math.floor(n) || 500)) }); },
     toggleRow(i: number) { set({ expanded: s.expanded.includes(i) ? s.expanded.filter((x) => x !== i) : [...s.expanded, i] }); },
+    setView(v: "events" | "table") { set({ view: v }); remember({ view: v }); },
+    setHistOpen(open: boolean) { set({ histOpen: open }); remember({ histOpen: open }); },
+    dismissBanner() { set({ bannerOpen: false }); },
+    /** Put a column in the Table view (or take it out). Remembered per datasource. */
+    addColumn(name: string) { const c = api.tableCols(); if (c.includes(name)) return; api.setColumns([...c, name]); },
+    removeColumn(name: string) { api.setColumns(api.tableCols().filter((x) => x !== name)); },
+    setColumns(cols: string[] | null) { set({ columns: cols }); const m = { ...(prefs.columns ?? {}) }; if (cols) m[s.dsId] = cols; else delete m[s.dsId]; remember({ columns: m }); },
+    /** Undo the one automatic widening: back to the range before. */
+    undoWiden() { const w = s.widened; if (w) { set({ widened: null, override: null }); api.setRange(w.from); } },
+    /** Replace the text of a field name the search got wrong. */
+    applySuggestion(field: string, to: string) { if (s.mode === "search") api.setText(replaceField(s.text, field, to)); },
 
     analyzeSoon(delay = opts.analyzeDelayMs ?? 250) {
       clearTimeout(analyzeTimer);
-      if (!s.text.trim()) { set({ analysis: null }); return; }
+      if (s.mode === "search" || !s.text.trim()) { set({ analysis: null }); return; }
       const my = ++analyzeSeq;
+      const lang = s.lang, text = s.compiled.text;
       analyzeTimer = setTimeout(async () => {
         try {
           const r = await call<{ valid: boolean; diagnostics: { severity: "error" | "warning"; message: string; pos: { offset: number; line: number; column: number }; length?: number }[]; completions: Completion[]; explanation?: { summary?: string } }>(
-            "POST", "/v1/query/analyze", { language: s.lang, text: s.text, cursor: s.text.length });
+            "POST", "/v1/query/analyze", { language: lang, text, cursor: text.length });
           if (my !== analyzeSeq) return;
           set({ analysis: { valid: r.valid, diagnostics: r.diagnostics.map((d) => ({ severity: d.severity, message: d.message, ...d.pos, length: d.length })), completions: r.completions.slice(0, 30), summary: r.explanation?.summary } });
         } catch { if (my === analyzeSeq) set({ analysis: null }); } // diagnostics are a help, never a blocker
       }, delay);
     },
 
-    async run() {
+    async run(): Promise<void> {
       const d = ds();
-      if (!d) { set({ status: "error", error: "Pick a datasource first.", errorHint: "" }); return; }
-      if (!s.text.trim()) set({ text: exampleFor(s.lang) });
-      const res = resolve(s.range);
-      if (!res) { set({ status: "error", error: "The time range is not valid.", errorHint: "" }); return; }
+      if (!d) { set({ status: "error", error: "Pick a datasource first.", errorHint: "", errKind: "query" }); return; }
+      const res = resolve(effRange());
+      if (!res) { set({ status: "error", error: "The time range is not valid.", errorHint: "", errKind: "query" }); return; }
+      const widenNow = armWiden; armWiden = false;
       runAbort?.abort();
       const ac = (runAbort = new AbortController());
-      const lang = s.lang, text = s.text, tf = s.timeField, t0 = performance.now();
-      set({ status: "running", error: "", errorHint: "", notice: "", expanded: [] });
-      const body = (q: string, extra: Json = {}) => ({ datasource: d.id, language: lang, text: q, timeRange: s.range, maxRows: s.maxRows, ...(lang === "ppl" ? { timeField: tf } : {}), ...extra });
+      const lang = s.lang, text = s.compiled.text, tf = s.timeField, t0 = performance.now(), range = effRange(), mode = s.mode, raw = s.text;
+      set({ status: "running", error: "", errorHint: "", errKind: "query", notice: "", expanded: [], alt: null });
+      const body = (q: string, extra: Json = {}) => ({ datasource: d.id, language: lang, text: q, timeRange: range, maxRows: s.maxRows, ...(lang === "ppl" ? { timeField: tf } : {}), ...extra });
       const interval = intervalFor(res.to - res.from);
       const hq = histogramQuery(lang, text, tf, interval);
       try {
@@ -138,18 +231,39 @@ export function createExplorer(ctx: ExtensionContext, opts: { analyzeDelayMs?: n
           const tfound = timeFieldOf(first, tf);
           if (tfound) { const b = bucketRows(first, tfound, res.from, res.to); if (b.some((x) => x.count)) { hist = { buckets: b, from: res.from, to: res.to, interval: "", source: "rows" }; histNote = hq ? "" : "Counted from the rows returned."; } }
         }
-        set({ status: "ok", out: { frames, warnings: r.warnings ?? [], ms: Math.round(performance.now() - t0), language: lang, datasource: d.id, executed: first?.meta?.executedQuery }, hist, histNote });
+        const total = frames.reduce((n, f) => n + (f.values[0]?.length ?? 0), 0);
+        const names = first && (first.meta as { shape?: string } | undefined)?.shape !== "trace" ? first.fields.map((f) => f.name) : s.fieldNames;
+        // remembered: the source of the last PPL or SQL the person typed, and the recent list
+        const src = mode !== "search" ? sourceOfText(raw) : undefined;
+        if (src && src !== prefs.sources?.[d.id]) remember({ sources: { ...(prefs.sources ?? {}), [d.id]: src } });
+        if (raw.trim() && total > 0) { const rec = [raw.trim(), ...s.recent.filter((x) => x !== raw.trim())].slice(0, 20); set({ recent: rec }); remember({ recent: rec }); }
+        set(derive({ status: "ok", out: { frames, warnings: r.warnings ?? [], ms: Math.round(performance.now() - t0), language: lang, datasource: d.id, executed: first?.meta?.executedQuery }, hist, histNote, fieldNames: names }));
+        if (total === 0) {
+          // empty: widen once on the first automatic run, otherwise say what a wider range would find
+          const span = res.to - res.from;
+          if (widenNow && !s.override && span < DAY) {
+            set({ widened: { from: range }, override: WIDE_RANGE, range: WIDE_RANGE });
+            return api.run();
+          }
+          if (span < DAY && hq && !ac.signal.aborted) {
+            const wide = resolve(WIDE_RANGE)!;
+            const hf2 = await call<{ frames: Frame[] }>("POST", "/v1/query", body(histogramQuery(lang, text, tf, "1d")!, { timeRange: WIDE_RANGE, maxRows: 2000 }), ac.signal).then((x) => x.frames[0], () => undefined);
+            if (!ac.signal.aborted && hf2 && wide) { const n = bucketsFromStats(hf2).reduce((a, b) => a + b.count, 0); if (n > 0) set({ alt: { count: n, range: WIDE_RANGE, label: "24 hours" } }); }
+          }
+        }
       } catch (e) {
         if (ac.signal.aborted) return;
-        set({ status: "error", error: e instanceof Error ? e.message : String(e), errorHint: (e as { hint?: string }).hint ?? "", out: null, hist: null });
+        const err = e as { code?: string; message?: string; hint?: string };
+        set({ status: "error", error: e instanceof Error ? e.message : String(e), errorHint: err.hint ?? "", errKind: err.code === "forbidden" || /^http_40[13]$/.test(err.code ?? "") ? "denied" : downError(err) ? "datasource" : "query", out: null, hist: null });
       }
     },
 
-    /** Narrow the search to rows where field = value. PPL only; SQL is edited by hand. Returns the new text or null. */
+    /** Narrow the search to rows where field = value. A plain search gets a field:value term; PPL gets a where; SQL is edited by hand. Returns the new text or null. */
     addFilter(field: string, value: string, negate = false): string | null {
+      if (s.mode === "search") { const t = (s.text.trim() ? s.text.trim() + " " : "") + termText(field, value, negate); api.setText(t); set({ notice: "" }); return t; }
       const t = addFilter(s.lang, s.text, field, value, negate);
       if (t === null) { set({ notice: "Filters from the sidebar need a PPL search. Edit the SQL by hand." }); return null; }
-      set({ text: t, notice: "" }); api.analyzeSoon();
+      api.setText(t); set({ notice: "" });
       return t;
     },
 
@@ -169,7 +283,7 @@ export function createExplorer(ctx: ExtensionContext, opts: { analyzeDelayMs?: n
       if (!s.dsId || !s.text.trim()) throw new Error("nothing to save yet");
       const prev = s.saved.find((x) => x.name === nm && x.scope === scope);
       if (prev && !canModify(prev, ctx.user)) throw new Error(`"${nm}" is shared by ${prev.createdBy ?? "someone else"}; only its owner or an administrator can replace it`);
-      const q: Saved = { id: prev?.id ?? newId(nm), createdBy: prev?.createdBy ?? ctx.user.id, name: nm, datasourceId: s.dsId, language: s.lang, text: s.text, range: s.range, timeField: s.timeField, updatedAt: new Date().toISOString() };
+      const q: Saved = { id: prev?.id ?? newId(nm), createdBy: prev?.createdBy ?? ctx.user.id, name: nm, datasourceId: s.dsId, language: s.mode, text: s.text, range: s.range, timeField: s.timeField, updatedAt: new Date().toISOString() };
       await ctx.storage.set(scope, SAVED_PREFIX + q.id, q);
       await api.loadSaved();
       set({ notice: `Saved "${nm}"${scope === "tenant" ? " for everyone in the workspace" : ""}.` });
@@ -179,7 +293,7 @@ export function createExplorer(ctx: ExtensionContext, opts: { analyzeDelayMs?: n
       const q = s.saved.find((x) => x.id === id);
       if (!q) throw new Error(`no saved query ${id}`);
       if (s.datasources.some((d) => d.id === q.datasourceId) && q.datasourceId !== s.dsId) await api.setDatasource(q.datasourceId);
-      set({ lang: q.language, text: q.text, range: q.range, timeField: q.timeField ?? DEFAULT_TIME_FIELD, notice: `Loaded "${q.name}".`, out: null, hist: null, status: "idle" });
+      set({ ...derive({ text: q.text, forced: q.language === "ppl" || q.language === "sql" ? q.language : null }), override: q.range, range: q.range, timeField: q.timeField ?? DEFAULT_TIME_FIELD, ...reset(), notice: `Loaded "${q.name}".` });
       api.analyzeSoon();
     },
     async deleteSaved(id: string) {
@@ -192,7 +306,7 @@ export function createExplorer(ctx: ExtensionContext, opts: { analyzeDelayMs?: n
     },
     /** A link to this exact query (datasource, language, text, range), relative to the app root. */
     shareLink(): string {
-      return "/explorer?" + toParams({ datasourceId: s.dsId, language: s.lang, text: s.text, range: s.range, timeField: s.timeField });
+      return "/explorer?" + toParams({ datasourceId: s.dsId, language: s.mode === "search" ? "ppl" : s.lang, text: s.compiled.text, range: s.range, timeField: s.timeField });
     },
     /** Open the trace of a log line (the Trace extension, M8.8, owns the page). */
     openTrace(id: string) { ctx.ui.navigate(traceLink(id, s.dsId)); },
@@ -205,13 +319,14 @@ export function createExplorer(ctx: ExtensionContext, opts: { analyzeDelayMs?: n
     /** What the agent and tests see: small, no raw rows beyond a few. */
     summary() {
       const f = s.out?.frames[0];
-      return { datasourceId: s.dsId, datasourceName: ds()?.name, language: s.lang, text: s.text, range: s.range, status: s.status, error: s.error || undefined,
+      return { datasourceId: s.dsId, datasourceName: ds()?.name, language: s.lang, mode: s.mode, text: s.text, compiled: s.compiled.text, range: s.range, rangeLinked: s.linked, widened: s.widened ? { from: s.widened.from } : undefined,
+        status: s.status, error: s.error || undefined, view: s.view,
         rows: s.out ? s.out.frames.map((x) => ({ name: x.name, shape: (x.meta as { shape?: string } | undefined)?.shape ?? "table", rows: x.values[0]?.length ?? 0, fields: x.fields.map((y) => y.name) })) : null,
         histogram: s.hist ? { buckets: s.hist.buckets.length, total: s.hist.buckets.reduce((a, b) => a + b.count, 0), source: s.hist.source } : null,
         diagnostics: s.analysis ? { valid: s.analysis.valid, errors: s.analysis.diagnostics.filter((d) => d.severity === "error").map((d) => d.message) } : null,
         expandedRows: s.expanded, firstRow: f ? Object.fromEntries(f.fields.map((x, i) => [x.name, f.values[i]?.[0] ?? null])) : null };
     },
-    dispose() { clearTimeout(analyzeTimer); runAbort?.abort(); subs.clear(); },
+    dispose() { clearTimeout(analyzeTimer); clearTimeout(prefsTimer); offTime?.dispose(); runAbort?.abort(); subs.clear(); },
   };
   return api;
 }
