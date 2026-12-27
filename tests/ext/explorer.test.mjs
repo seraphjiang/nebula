@@ -306,17 +306,27 @@ test("X21.4 metricsLink escapes the service into a PromQL label value; serviceOf
   assert.equal(LK.serviceOf({ service: "<script>" }), undefined);
   assert.equal(LK.tracesLink("checkout", { from: "now-1h", to: "now" }), "/traces?service=checkout&from=now-1h&to=now");
 });
-test("X21.4 a pivot mark runs once, only for its target, and expires", () => {
+test("X21.4 a pivot mark is bound to the exact link, runs once, and expires", () => {
   const mem = new Map();
   globalThis.sessionStorage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => void mem.set(k, v), removeItem: (k) => void mem.delete(k) };
-  assert.equal(LK.takePivot("metrics"), false, "nothing marked: a pasted link does not run");
-  LK.markPivot("metrics");
-  assert.equal(LK.takePivot("traces"), false, "another target");
-  assert.equal(LK.takePivot("metrics"), false, "the mark is consumed by the first look");
-  LK.markPivot("metrics");
-  assert.equal(LK.takePivot("metrics"), true);
-  assert.equal(LK.takePivot("metrics"), false, "once");
-  LK.markPivot("traces");
+  const link = LK.metricsLink("checkout", { from: "now-1h", to: "now" });
+  const qs = (l) => new URL("http://x" + l).searchParams;
+  assert.equal(LK.takePivot("metrics", qs(link)), false, "nothing marked: a pasted link does not run");
+  LK.markPivot(link);
+  assert.equal(LK.takePivot("traces", qs(link)), false, "another target");
+  assert.equal(LK.takePivot("metrics", qs(link)), false, "the mark is consumed by the first look");
+  LK.markPivot(link);
+  assert.equal(LK.takePivot("metrics", qs(link)), true);
+  assert.equal(LK.takePivot("metrics", qs(link)), false, "once");
+  // a different link on the same target within the window does not run, and consumes the mark
+  LK.markPivot(link);
+  assert.equal(LK.takePivot("metrics", qs(LK.metricsLink("other", { from: "now-1h", to: "now" }))), false, "different link");
+  assert.equal(LK.takePivot("metrics", qs(link)), false, "consumed by the mismatch");
+  LK.markPivot(LK.tracesLink("checkout"));
+  assert.equal(LK.takePivot("traces", qs("/traces?service=checkout&from=now-1h&to=now")), false, "extra params differ");
+  LK.markPivot(LK.tracesLink("a b", { from: "now-1h", to: "now" }));
+  assert.equal(LK.takePivot("traces", new URLSearchParams("to=now&from=now-1h&service=a+b")), true, "param order does not matter");
+  LK.markPivot(LK.tracesLink("checkout"));
   const real = Date.now; Date.now = () => real() + 60000;
-  try { assert.equal(LK.takePivot("traces"), false, "expired"); } finally { Date.now = real; }
+  try { assert.equal(LK.takePivot("traces", qs(LK.tracesLink("checkout"))), false, "expired"); } finally { Date.now = real; }
 });

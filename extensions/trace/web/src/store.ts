@@ -89,11 +89,12 @@ export function createTrace(ctx: ExtensionContext) {
 
     /** Open the search from a link (`/traces?service=checkout&from=now-6h&to=now`): fill the service and the range, then search. Anything invalid is ignored. */
     async applyLink(params: URLSearchParams) {
+      const pivot = takePivot("traces", params); // every arrival consumes the mark
       const service = params.get("service")?.trim(), from = params.get("from"), to = params.get("to");
       if (!service && !from) return;
       if (from && to && validRange({ from, to })) set({ range: { from, to } });
       if (service && validService(service)) set({ form: { ...s.form, service } });
-      if (service && s.dsId && takePivot("traces")) await api.search(); // a pasted link only fills the form
+      if (service && s.dsId && pivot) await api.search(); // a pasted link only fills the form
     },
 
     setDatasource(id: string) {
@@ -216,7 +217,7 @@ export function createTrace(ctx: ExtensionContext) {
     navigate(path: string) { ctx.ui.navigate(path); },
     /** Open a link built by this extension (it only ever builds /explorer links). */
     /** The Metrics page with the request rate of a service over the search range. */
-    openMetrics(service: string) { markPivot("metrics"); ctx.ui.navigate(metricsLink(service, s.range)); },
+    openMetrics(service: string) { const link = metricsLink(service, s.range); markPivot(link); ctx.ui.navigate(link); },
     openExternal(path: string) { if (path.startsWith("/explorer?")) ctx.ui.navigate(path); },
     setNotice(n: string) { set({ notice: n }); },
 
