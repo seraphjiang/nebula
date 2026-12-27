@@ -349,11 +349,11 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 - [ ] T-flake-1 tests/ui/settings.spec.mjs:116 once saw policy opt-in where blocked was expected after the viewer forgery attempts (403s held); not reproducible in 6 reruns; watch, add a log of who set the policy if it recurs
 
 ## Review pass 37 (2026-12-27; feedback/20261227-pass37.md): R36 fixes verified
-- [ ] R37-01 Confirm, consent, notice and dialog hosts are light-DOM elements: an extension holding the host can detach and re-attach it (leaves the top layer); a pointer-events:none decoy or an extension popover above it passes hitsHost (minor): require scrim.matches(":modal") at click time, fail closed via MutationObserver when the host is removed or moved
-- [ ] R37-02 Capture notice can be hidden by extension CSS or by removing its host; only the 3 s input gate and the rate limit remain (minor): first-use consent per extension for capture, or verify the notice is visible before returning pixels, or document the limit
-- [ ] R37-03 openDialog reopen guard is timing only (a 600 ms setTimeout loops dialogs) (minor): require user activation for openDialog or back off after repeated closes
-- [ ] R37-04 Session-only submit decided by role names token and oauth (nit): add a typed Principal.AuthMethod
-- [ ] R37-05 Lane D back trail in sessionStorage is extension-writable and backTo auto-runs hop.href; nebula.journey and nebula.pivot are not cleared at sign-out (nit): show the destination in the chip, clear both keys in clearRecents()
+- [x] R37-01 Confirm, consent, notice and dialog hosts are light-DOM elements: an extension holding the host can detach and re-attach it (leaves the top layer); a pointer-events:none decoy or an extension popover above it passes hitsHost (minor): require scrim.matches(":modal") at click time, fail closed via MutationObserver when the host is removed or moved
+- [x] R37-02 Capture notice can be hidden by extension CSS or by removing its host; only the 3 s input gate and the rate limit remain (minor): first-use consent per extension for capture, or verify the notice is visible before returning pixels, or document the limit
+- [x] R37-03 openDialog reopen guard is timing only (a 600 ms setTimeout loops dialogs) (minor): require user activation for openDialog or back off after repeated closes
+- [x] R37-04 Session-only submit decided by role names token and oauth (nit): add a typed Principal.AuthMethod
+- [x] R37-05 Lane D back trail in sessionStorage is extension-writable and backTo auto-runs hop.href; nebula.journey and nebula.pivot are not cleared at sign-out (nit): show the destination in the chip, clear both keys in clearRecents()
 
 ## X25 pass 2 ranked fixes (docs/UX-REVIEW-3.md section 10; evidence docs/ux/review3/shots/P2-*, video-pass2/)
 Pass 2 headline: step bars all met (add data source 4, install 5, correlate 4, first result 1/1/1, send feedback 3-4, start migration 7); font 12 px everywhere; mean score 3.2 to 3.5; content share median at 1440 17% (target 18%+, 6 violations all content share); toasts under 0.6 s; dialogs inside the viewport. The pass-1 390px install failure was a real product problem and is fixed; policy, token and some correlate flows were runner problems.
