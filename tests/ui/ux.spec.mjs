@@ -202,7 +202,7 @@ test.describe("Home", () => {
     await expect(home.getByTestId("getting-started")).toBeVisible();
     await expect(home.getByRole("progressbar")).toHaveAttribute("aria-valuemax", /\d/);
     await expect(home.getByRole("heading", { name: "Data sources" })).toBeVisible();
-    await expect(home.getByRole("heading", { name: "Jump back in" })).toBeVisible();
+    await expect(home.getByRole("heading", { name: "Jump back in" })).toHaveCount(0); // X25.9: only once there is history
     await home.getByRole("button", { name: /Dismiss/ }).click().catch(() => home.getByText("Dismiss").click());
     await expect(home.getByTestId("getting-started")).toHaveCount(0);
   });

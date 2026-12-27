@@ -30,8 +30,8 @@ test("admin installs, approves, filters, changes policy and uninstalls from /adm
     // install from the store tab: it starts blocked
     await page.getByRole("tab", { name: "Store" }).click();
     await page.getByTestId("install-nebula.hello").click();
-    await page.getByRole("checkbox").check(); // unsigned: the admin accepts the risk
-    await page.getByRole("button", { name: "Install", exact: true }).click();
+    await page.getByTestId("install-unsigned-ack").check(); // unsigned: the admin accepts the risk
+    await page.getByRole("button", { name: "Install only", exact: true }).click();
     await expect(page.getByRole("tab", { name: "Installed" })).toHaveAttribute("aria-selected", "true");
     const row = page.locator('tr[data-ext="nebula.hello"]');
     await expect(row).toContainText("Awaiting approval");
@@ -159,8 +159,8 @@ test("settings: two tab levels at most, one unsigned note, no empty Categories c
     await expect(page.getByRole("tab", { name: "Installed" })).toBeVisible();
     await page.getByRole("tab", { name: "Store" }).click();
     await page.getByTestId("install-nebula.hello").click();
-    await page.getByRole("checkbox").check(); // unsigned: accepted
-    await page.getByRole("button", { name: "Install", exact: true }).click();
+    await page.getByTestId("install-unsigned-ack").check(); // unsigned: accepted
+    await page.getByRole("button", { name: "Install only", exact: true }).click();
     await expect(page.getByRole("tab", { name: "Installed" })).toHaveAttribute("aria-selected", "true");
     expect(await page.getByRole("tablist").count(), "the Extensions tabs, nothing more (Extensions is its own destination since X21.7)").toBeLessThanOrEqual(2);
     await expect(page.getByTestId("unsigned-note")).toHaveCount(1);

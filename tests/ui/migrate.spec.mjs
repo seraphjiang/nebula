@@ -234,8 +234,10 @@ test.describe("Migration extension", () => {
 
   test("the Dashboards page offers the importers nebula.migrate contributes to dashboards.importer", async ({ browser }) => {
     const { page, context } = await openOn(browser, env.srv.url, { path: "/dashboards" });
-    await page.getByTestId("db-import-osd").waitFor({ timeout: 15000 });
-    await expect(page.getByTestId("db-import-grafana")).toContainText("Import from Grafana");
+    await page.getByTestId("db-import").waitFor({ timeout: 15000 }); // X25.9: one Import menu, not one button per importer
+    await expect(page.getByTestId("db-import-grafana")).toHaveCount(0);
+    await page.getByTestId("db-import").click();
+    await expect(page.getByTestId("db-import-grafana")).toContainText("From Grafana");
     await page.getByTestId("db-import-osd").click();
     await expect(page.getByTestId("tool-dashboards")).toBeVisible({ timeout: 15000 });
     await expect(page.getByTestId("di-importer")).toHaveValue("opensearch-dashboards");

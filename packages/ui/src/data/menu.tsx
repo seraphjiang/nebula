@@ -10,7 +10,7 @@ export type MenuEntry = MenuItem | "separator";
  * A quiet "..." button that opens a small menu of row actions. The menu is positioned from the button (fixed), so a table frame that scrolls does not clip it.
  * Keyboard: Enter, Space or ArrowDown open it on the first item; arrows, Home and End move; Enter selects; Escape closes and returns focus to the button; Tab closes.
  */
-export function RowMenu(p: { label: string; items: MenuEntry[]; testId?: string; class?: string }) {
+export function RowMenu(p: { label: string; items: MenuEntry[]; testId?: string; class?: string; /** a words button (outlined, with a chevron) instead of the quiet "..." icon: for one grouped action such as "Import" */ text?: string }) {
   const ref = useDataStyles<HTMLSpanElement>();
   const uid = useId();
   const btn = useRef<HTMLButtonElement>(null), list = useRef<HTMLDivElement>(null);
@@ -46,9 +46,9 @@ export function RowMenu(p: { label: string; items: MenuEntry[]; testId?: string;
   };
   return (
     <span ref={ref} class={cx("nbd-menu-wrap", p.class)}>
-      <button ref={btn} type="button" class="nbd-menu-btn" aria-label={p.label} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? uid : undefined} data-testid={p.testId}
+      <button ref={btn} type="button" class={cx("nbd-menu-btn", p.text && "nbd-menu-btn-text")} aria-label={p.label} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? uid : undefined} data-testid={p.testId}
         onClick={() => (open ? close(false) : show())} onKeyDown={(e) => { if (e.key === "ArrowDown" && !open) { e.preventDefault(); show(); } }}>
-        <Icon name="more" size={16} />
+        {p.text ? <>{p.text}<Icon name="chevron-down" size={14} /></> : <Icon name="more" size={16} />}
       </button>
       {open && (
         <div ref={list} id={uid} class="nb-menu nbd-menu" role="menu" aria-label={p.label} style={{ top: `${at!.top}px`, left: `${at!.left}px` }} onKeyDown={onKey as never}>

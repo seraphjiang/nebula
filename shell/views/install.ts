@@ -97,7 +97,7 @@ export async function installViews(d: ViewDeps): Promise<InstalledViews> {
   if (admin) {
     route("/admin/extensions", view(async (a) => {
       const [{ mountView }, { AdminExtensions }, { h }] = await Promise.all([import("./mountview"), import("./admin"), import("preact")]);
-      return (root) => mountView(root, h(AdminExtensions, { api: a }));
+      return (root) => mountView(root, h(AdminExtensions, { api: a, reload: () => location.reload() }));
     }));
     nav("shell.admin-extensions", "Extensions", "/admin/extensions", 910, { icon: "puzzle", section: "Workspace" });
   } else {

@@ -30,14 +30,20 @@ test("with more than half of the steps done the checklist is one row; the steps 
   m.unmount();
 });
 
-test("Jump back in is never a blank gap: it suggests the apps before anything was opened", async () => {
+test("X25.9: Jump back in does not exist before there is history (the apps are listed once, in Apps); with history it lists the pages", async () => {
   win.localStorage.clear();
   const m = await mountShadow(<Home items={apps} name="Una" navigate={() => {}} api={api()} isAdmin hasQuery />);
-  assert.equal(m.qa('ul[aria-label="Suggested pages"] li').length, 2);
+  assert.equal(m.qa('ul[aria-label="Suggested pages"]').length, 0);
+  assert.ok(!/Jump back in/.test(m.text()));
+  assert.ok(!/Not opened yet/.test(m.text()));
+  const links = m.qa("a").filter((a) => a.getAttribute("href") === apps[0].route);
+  assert.equal(links.length, 1, "each app is offered once on Home");
   m.unmount();
-  const none = await mountShadow(<Home items={[]} name="Una" navigate={() => {}} api={api()} isAdmin hasQuery />);
-  assert.ok(none.q('[data-testid="recent-empty"]'), "an explicit empty row, not a bare sentence");
-  none.unmount();
+  win.localStorage.setItem("nebula.pages:" + document.documentElement.dataset.nebulaScope, JSON.stringify([{ route: apps[0].route, title: apps[0].title, at: Date.now() }]));
+  const seen = await mountShadow(<Home items={apps} name="Una" navigate={() => {}} api={api()} isAdmin hasQuery />);
+  assert.equal(seen.qa('ul[aria-label="Recent pages"] li').length, 1);
+  seen.unmount();
+  win.localStorage.clear();
 });
 
 test("the default label shows once per data source type and health reads the same way for every row", async () => {
