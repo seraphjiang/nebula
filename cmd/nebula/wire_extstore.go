@@ -179,6 +179,9 @@ func init() {
 			if env.Ext != nil {
 				env.Ext.SetGate(svc)
 			}
+			if env.Services != nil {
+				env.Services.ExtStore = svc
+			}
 			if env.Deps != nil {
 				env.Deps.SetAudit(al)
 			}

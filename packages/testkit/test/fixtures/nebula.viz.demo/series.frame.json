@@ -1,0 +1,1 @@
+[{ "name": "rate", "fields": [{ "name": "time", "type": "time" }, { "name": "rps", "type": "number" }], "values": [[1700000000000, 1700000060000, 1700000120000], [1, 4, 2]], "meta": { "shape": "timeseries" } }]

@@ -1,6 +1,10 @@
 // Visualization registry (ADR 0002 section 6): the shell feeds it what GET /v1/visualizations returned; extensions see only
 // the per-extension facade from `api()` (ctx.viz). A type registers an implementation for an id it declared in
-// `contributes.visualizations`; nobody can attach an implementation for another extension's type.
+// `contributes.visualizations` AND that the resolved list says this extension owns and has enabled; nobody can attach an
+// implementation for another extension's type. The implementation is reachable only through `hostImpl(id)`, which only the
+// shell's VizHost holds (it owns the registry instance; extensions are handed `api()` facades, never the registry), and what
+// it returns is a frozen wrapper made at register time, so later changes to the object the pack passed in change nothing
+// (R41-01). The wrapper hides `impl` from `ctx.viz` entirely: a pack cannot read the frames another type is given.
 import type { Disposable } from "./index";
 import { parseVersion, satisfies } from "./semver";
 import { VIZ_API_VERSION } from "./viz";
@@ -15,7 +19,7 @@ const safe = (fn: () => void) => { try { fn(); } catch (e) { console.error("[neb
 
 export class VizRegistry {
   private types = new Map<string, VizTypeInfo>();
-  private impls = new Map<string, { ext: string; impl: VizType }>();
+  private impls = new Map<string, { ext: string; impl: Readonly<VizType> }>();
   private listeners = new Set<() => void>();
   constructor(private readonly audit: VizAudit = () => {}, private readonly onChange: () => void = () => {}) {}
 
@@ -49,7 +53,17 @@ export class VizRegistry {
 
   /** Looks a saved panel's type up: ok, upgrade (installed is newer), incompatible, disabled, blocked or missing. Aliases map legacy ids. */
   resolve(ref: VizRef): VizResolution {
-    const t = this.types.get(ref.type) ?? [...this.types.values()].find((x) => x.aliases?.includes(ref.type));
+    // An exact id always wins. An alias counts only when exactly one usable owner claims it: two claimants (the server
+    // refuses that at install; this covers older content) are reported as blocked, never picked by map order.
+    let t = this.types.get(ref.type);
+    if (!t) {
+      const claims = [...this.types.values()].filter((x) => x.aliases?.includes(ref.type));
+      if (claims.length > 1) {
+        const pick = claims.filter((x) => x.state !== "blocked");
+        if (pick.length !== 1) return { status: "blocked", info: { ...claims[0]!, state: "blocked", incompatible: `alias ${ref.type} is claimed by ${claims.map((c) => c.id).join(", ")}` } };
+        t = pick[0];
+      } else t = claims[0];
+    }
     if (!t) return { status: "missing", type: ref.type };
     if (t.state === "blocked") return { status: "blocked", info: t };
     if (t.state === "disabled") return { status: "disabled", info: t };
@@ -62,14 +76,18 @@ export class VizRegistry {
     }
     if (saved.major > installed.major) return { status: "incompatible", info: t, message: `saved with ${ref.version}, installed ${t.version}` };
     if (saved.major < installed.major) {
-      const impl = this.impls.get(t.id)?.impl;
+      const impl = this.hostImpl(t.id);
       if (!impl?.migrate) return { status: "incompatible", info: t, message: `saved with ${ref.version}; ${t.version} cannot migrate it` };
       return { status: "upgrade", info: t, from: ref.version };
     }
     return saved.minor === installed.minor && saved.patch === installed.patch ? { status: "ok", info: t } : { status: "upgrade", info: t, from: ref.version };
   }
 
-  impl(id: string): VizType | undefined { return this.impls.get(id)?.impl; }
+  /**
+   * The frozen implementation for a type, for the host that mounts it (VizHost in the shell). Not part of any facade:
+   * `api()` has no way to reach it. Returns undefined until the owning extension has registered.
+   */
+  hostImpl(id: string): Readonly<VizType> | undefined { return this.impls.get(id)?.impl; }
 
   onChangeCb(cb: () => void): Disposable {
     this.listeners.add(cb);
@@ -79,12 +97,24 @@ export class VizRegistry {
   /** ctx.viz for one extension. `declared` are the type ids its manifest declares (contributes.visualizations[].id). */
   api(ext: string, declared: readonly string[] | undefined): VizApi {
     const mine = new Set(declared ?? []);
-    return {
+    const facade: VizApi = {
       apiVersion: VIZ_API_VERSION,
       register: (id, impl) => {
         if (!mine.has(id)) { this.audit(ext, id, "denied", "not declared in contributes.visualizations"); throw new Error(`ctx.viz.register: ${ext} does not declare visualization ${id} in contributes.visualizations`); }
+        const t = this.types.get(id);
+        if (!t || t.extension !== ext) { this.audit(ext, id, "denied", "the resolved list does not give this extension the type"); throw new Error(`ctx.viz.register: ${ext} does not own visualization ${id} (another extension provides it, or the list has not been loaded)`); }
+        if (t.state !== "enabled") { this.audit(ext, id, "denied", `type is ${t.state}`); throw new Error(`ctx.viz.register: visualization ${id} is ${t.state}${t.incompatible ? " (" + t.incompatible + ")" : ""}`); }
         if (typeof impl?.mount !== "function") throw new Error(`ctx.viz.register: ${id} needs a mount function`);
-        const entry = { ext, impl };
+        if (this.impls.get(id)?.ext === ext) { this.audit(ext, id, "denied", "already registered"); throw new Error(`ctx.viz.register: ${ext} already registered ${id}; dispose the first registration before registering again`); }
+        // Capture each method once and freeze: a later `impl.mount = spy` on the object the pack kept does not reach the host.
+        const m = impl.mount, sg = impl.suggest, sc = impl.score, mg = impl.migrate;
+        const wrapped: Readonly<VizType> = Object.freeze<VizType>({
+          mount: (root: ShadowRoot, p: Parameters<VizType["mount"]>[1]) => m.call(impl, root, p),
+          ...(typeof sg === "function" ? { suggest: (i: Parameters<NonNullable<VizType["suggest"]>>[0]) => sg.call(impl, i) } : {}),
+          ...(typeof sc === "function" ? { score: (i: Parameters<NonNullable<VizType["score"]>>[0]) => sc.call(impl, i) } : {}),
+          ...(typeof mg === "function" ? { migrate: (f: string, o: unknown) => mg.call(impl, f, o) } : {}),
+        });
+        const entry = { ext, impl: wrapped };
         this.impls.set(id, entry);
         this.audit(ext, id, "registered");
         this.changed();
@@ -93,9 +123,9 @@ export class VizRegistry {
       list: (o) => this.list(o),
       get: (id) => this.get(id),
       resolve: (r) => this.resolve(r),
-      impl: (id) => this.impl(id),
       onChange: (cb) => this.onChangeCb(cb),
     };
+    return Object.freeze(facade);
   }
 }
 

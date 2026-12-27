@@ -111,6 +111,25 @@ type Service struct {
 
 	mu      sync.RWMutex
 	revoked map[string]string // "id@version" or "id@*" -> reason
+
+	checks []func(ctx context.Context, m *manifest.Manifest) error
+}
+
+// OnInstallCheck registers a check that runs on every path that can put a manifest in front of a tenant: upload review,
+// install, staging an update, approving it and rollback (the same hook extensions.Service runs for local installs).
+// A returned error refuses the operation before anything is written. The visualization id and alias clash check
+// (core/server/viz) is registered here and there, so no path skips it (R41-03). Register at start-up, before serving.
+func (s *Service) OnInstallCheck(f func(ctx context.Context, m *manifest.Manifest) error) {
+	s.checks = append(s.checks, f)
+}
+
+func (s *Service) runChecks(ctx context.Context, m *manifest.Manifest) error {
+	for _, chk := range s.checks {
+		if err := chk(ctx, m); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Open creates the service with registry clients that are already built (tests, no replay persistence).
@@ -801,6 +820,9 @@ func (s *Service) Install(ctx context.Context, id string, req InstallRequest, dr
 		if req.ExpectDigest != "" && v.pkg.Digest != req.ExpectDigest {
 			return apierr.Conflict("plan_changed", id+" from "+r.Name()+" is not the content the plan pinned", "Plan again and confirm the new plan.")
 		}
+		if err := s.runChecks(ctx, v.pkg.Manifest); err != nil {
+			return err
+		}
 		deps, err := s.checkInstall(ctx, v, r, req)
 		if err != nil {
 			return err
@@ -900,6 +922,9 @@ func (s *Service) StageUpdate(ctx context.Context, id string, req UpdateRequest,
 		if act.signer != "" && v.signer == "" {
 			return apierr.Forbidden("signature_downgrade", "the installed version is signed but "+req.Version+" is not", "A signed extension cannot update to an unsigned release.")
 		}
+		if err := s.runChecks(ctx, v.pkg.Manifest); err != nil {
+			return err
+		}
 		if err := s.checkUpdate(ctx, id, v.pkg.Manifest); err != nil {
 			return err
 		}
@@ -974,6 +999,10 @@ func (s *Service) ApproveUpdate(ctx context.Context, id string, req ApproveReque
 			return apierr.Validation("the update needs new permissions that were not granted: "+strings.Join(still, ", "), "List them in grantPermissions to approve.")
 		}
 		if pm, merr := manifest.Load(pend.dir); merr == nil {
+			// Another pack may have taken a type id since the update was staged.
+			if err := s.runChecks(ctx, pm); err != nil {
+				return err
+			}
 			// The graph may have changed since the update was staged (a dependency was updated or removed).
 			if err := s.checkUpdate(ctx, id, pm); err != nil {
 				return err
@@ -1051,6 +1080,9 @@ func (s *Service) Rollback(ctx context.Context, id string, dry bool) (ExtensionV
 			return apierr.Forbidden("revoked", target+" is revoked: "+why, "")
 		}
 		if pm, merr := manifest.Load(prev.dir); merr == nil {
+			if err := s.runChecks(ctx, pm); err != nil {
+				return err
+			}
 			if err := s.checkUpdate(ctx, id, pm); err != nil { // going back changes the graph like any update
 				return err
 			}

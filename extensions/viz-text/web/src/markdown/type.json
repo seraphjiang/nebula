@@ -1,0 +1,25 @@
+{
+  "id": "nebula.viz.markdown",
+  "version": "1.0.0",
+  "title": "Markdown",
+  "description": "Formatted text with dashboard variables in ${name}. No raw HTML.",
+  "icon": "file-text",
+  "category": "text",
+  "aliases": [
+    "osd:markdown",
+    "grafana:text"
+  ],
+  "engines": {
+    "viz": "^1.0.0"
+  },
+  "accepts": [],
+  "capabilities": [],
+  "interactions": [],
+  "preview": "web/src/markdown/preview.svg",
+  "sizeHint": {
+    "minW": 2,
+    "minH": 1,
+    "defaultW": 4,
+    "defaultH": 2
+  }
+}

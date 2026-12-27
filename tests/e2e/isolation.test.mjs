@@ -155,6 +155,18 @@ test("other extensions' shadow roots are unreachable (closed roots, attachShadow
   } finally { await page.close(); }
 });
 
+// X28 / R41-01: ctx.viz is a frozen facade without any way to read another type's implementation.
+test("an extension cannot reach a visualization implementation through ctx.viz and cannot register a type it does not own (R41-01)", { skip }, async () => {
+  const { page } = await open("/probe?evil=" + encodeURIComponent(attacker.url));
+  try {
+    const p = await probeResults(page);
+    assert.deepEqual([p.vizImpl, p.vizHostImpl], [{ ok: true, value: "undefined" }, { ok: true, value: "undefined" }], "no impl or hostImpl accessor");
+    assert.equal(p.vizKeys.value, "apiVersion,get,list,onChange,register,resolve");
+    assert.equal(p.vizRegisterOther.ok, false, "registering an undeclared type is refused");
+    assert.equal(p.vizPatchFacade.ok, false, "the facade is frozen");
+  } finally { await page.close(); }
+});
+
 // X26: the feedback dialog is drawn by the shell; the draft text, the captured picture and the page services are not reachable by another extension.
 test("another extension cannot read a feedback draft or capture, or call the page services without a user gesture (X26, R36-01)", { skip }, async () => {
   const { page } = await open("/hello");

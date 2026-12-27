@@ -417,6 +417,9 @@ func (s *Service) Upload(ctx context.Context, archive []byte, signature string, 
 		if rv, why := s.isRevoked(m.ID, m.Version); rv {
 			return apierr.Forbidden("revoked", target+" is revoked: "+why, "Upload a different version.")
 		}
+		if err := s.runChecks(ctx, m); err != nil {
+			return err
+		}
 		ring, err := s.keyring(ctx, p.TenantID)
 		if err != nil {
 			return err

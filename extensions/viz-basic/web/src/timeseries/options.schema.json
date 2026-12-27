@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "description": "Options of nebula.viz.timeseries",
+  "properties": {
+    "mode": {
+      "enum": [
+        "line",
+        "area"
+      ],
+      "default": "line"
+    },
+    "stacking": {
+      "enum": [
+        "none",
+        "stacked",
+        "percent"
+      ],
+      "default": "none"
+    },
+    "interpolation": {
+      "enum": [
+        "linear",
+        "step"
+      ],
+      "default": "linear"
+    },
+    "lineWidth": {
+      "type": "integer",
+      "default": 2,
+      "minimum": 1,
+      "maximum": 4
+    },
+    "legend": {
+      "type": "object",
+      "additionalProperties": false,
+      "default": {
+        "show": true
+      },
+      "properties": {
+        "show": {
+          "type": "boolean",
+          "default": true
+        }
+      }
+    },
+    "unit": {
+      "type": "string",
+      "default": "",
+      "maxLength": 24,
+      "description": "Unit id (percent, percentunit, s, ms, bytes, reqps, ...) or text appended to the value; empty uses the field's unit"
+    },
+    "min": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "default": null
+    },
+    "max": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "default": null
+    },
+    "thresholds": {
+      "type": "array",
+      "default": [],
+      "maxItems": 16,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "value",
+          "tone"
+        ],
+        "properties": {
+          "value": {
+            "type": "number"
+          },
+          "tone": {
+            "enum": [
+              "success",
+              "warning",
+              "danger"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

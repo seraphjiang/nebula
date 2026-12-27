@@ -42,8 +42,9 @@ test("Dashboards: no dashboards shows a real empty state with create, starter (w
   assert.equal(m.qa('[data-testid="db-new"]').length, 1);
   assert.equal(m.qa('[data-testid="db-starter"]').length, 1, "starter offered because a data source exists");
   await click(m.q('[data-testid="db-starter"]'));
-  const made = [...saved.values()][0] as { name: string; panels: { datasourceId: string }[] };
-  assert.equal(made.panels[0]!.datasourceId, "ds1");
+  const made = [...saved.values()][0] as { name: string; schemaVersion: number; panels: { queries: { datasourceId: string }[] }[] };
+  assert.equal(made.schemaVersion, 2, "new dashboards are saved as v2 (X28.6)");
+  assert.equal(made.panels[0]!.queries[0]!.datasourceId, "ds1");
   assert.match(nav[0]!, /^\/dashboards\/.+\?edit=1$/);
   m.unmount();
   const none = await mountShadow(<Dashboards ctx={ctxOf({ dashboards: [] }).ctx} />);

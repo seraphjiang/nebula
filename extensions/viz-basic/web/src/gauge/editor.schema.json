@@ -1,0 +1,65 @@
+{
+  "sections": [
+    {
+      "id": "value",
+      "title": "Value",
+      "fields": [
+        {
+          "path": "/reducer",
+          "widget": "select",
+          "label": "Show the",
+          "options": [
+            "last",
+            "first",
+            "mean",
+            "min",
+            "max",
+            "sum",
+            "count"
+          ]
+        },
+        {
+          "path": "/title",
+          "widget": "text",
+          "label": "Title"
+        },
+        {
+          "path": "/unit",
+          "widget": "unit",
+          "label": "Unit"
+        },
+        {
+          "path": "/min",
+          "widget": "number",
+          "label": "Minimum"
+        },
+        {
+          "path": "/max",
+          "widget": "number",
+          "label": "Maximum"
+        },
+        {
+          "path": "/style",
+          "widget": "segmented",
+          "label": "Shape",
+          "options": [
+            "arc",
+            "half"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "thresholds",
+      "title": "Thresholds",
+      "fields": [
+        {
+          "path": "/thresholds",
+          "widget": "thresholds",
+          "label": "Colours",
+          "help": "Gauge: by value. Goal: by percent of the target"
+        }
+      ]
+    }
+  ]
+}

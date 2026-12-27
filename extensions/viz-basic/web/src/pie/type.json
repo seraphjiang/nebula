@@ -1,0 +1,42 @@
+{
+  "id": "nebula.viz.pie",
+  "version": "1.0.0",
+  "title": "Pie and donut",
+  "description": "Shares of a whole: one slice per category.",
+  "icon": "chart-pie",
+  "category": "basic",
+  "aliases": [
+    "osd:pie",
+    "grafana:piechart"
+  ],
+  "engines": {
+    "viz": "^1.0.0"
+  },
+  "accepts": [
+    {
+      "shape": "table",
+      "min": {
+        "string": 1,
+        "number": 1
+      },
+      "max": {
+        "frames": 1
+      }
+    }
+  ],
+  "capabilities": [
+    "export-svg",
+    "click",
+    "legend"
+  ],
+  "interactions": [
+    "filter"
+  ],
+  "preview": "web/src/pie/preview.svg",
+  "sizeHint": {
+    "minW": 3,
+    "minH": 3,
+    "defaultW": 4,
+    "defaultH": 3
+  }
+}

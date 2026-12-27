@@ -1,0 +1,17 @@
+/* nebula.viz-controls: tokens only (docs/THEMING.md). */
+@layer nb-base {
+.nb-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+[data-nbv] { box-sizing: border-box; color: var(--nb-fg); font-family: inherit; overflow: auto; }
+.nbv-ctl { display: flex; flex-wrap: wrap; gap: 12px; padding: 8px; align-items: flex-end; margin: 0; }
+.nbv-field { display: flex; flex-direction: column; gap: 4px; min-width: 140px; flex: 1 1 140px; max-width: 320px; font-size: var(--nb-text-sm); }
+.nbv-field > span, .nbv-field legend { color: var(--nb-muted-fg); font-size: var(--nb-text-xs); padding: 0; }
+.nbv-field input[type="text"], .nbv-field select { font: inherit; color: var(--nb-fg); background: var(--nb-card); border: 1px solid var(--nb-input); border-radius: var(--nb-radius-sm); padding: 4px 8px; min-height: 32px; }
+.nbv-field input:focus-visible, .nbv-field select:focus-visible, .nbv-check input:focus-visible { outline: 2px solid var(--nb-ring); outline-offset: 1px; }
+.nbv-field fieldset, fieldset.nbv-field { border: 0; margin: 0; padding: 0; display: flex; flex-direction: row; flex-wrap: wrap; gap: 4px 12px; }
+.nbv-check { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; }
+.nbc-empty, .nbc-note { color: var(--nb-muted-fg); font-size: var(--nb-text-sm); margin: 8px; }
+}
+@media (max-width: 640px), (pointer: coarse) {
+  .nbv-field input[type="text"], .nbv-field select, .nbv-check { min-height: 40px; }
+  .nbv-check input { width: 24px; height: 24px; }
+}

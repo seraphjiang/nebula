@@ -15,6 +15,8 @@ import (
 const extUsage = "usage:\n" + extLocalUsage + "\n" + extRemoteUsage
 
 const extLocalUsage = `
+  nebula ext new <dir> --kind viz --id <pack-id> [--types a,b] [--name title]
+                                                            scaffold a visualization pack repository (docs/EXTENSIONS-VIZ.md)
   nebula ext keygen --out <prefix>                          write <prefix>.key (secret, 0600) and <prefix>.pub
   nebula ext pack <dir> [--out file] [--key secret.key]     build a deterministic .nebulaext (and .minisig when --key)
   nebula ext verify <file.nebulaext> [--sig file.minisig] [--trust key.pub]...
@@ -28,6 +30,8 @@ func runExt(args []string, out io.Writer) error {
 		return fmt.Errorf("%s", extUsage)
 	}
 	switch args[0] {
+	case "new":
+		return extNew(args[1:], out)
 	case "keygen":
 		return extKeygen(args[1:], out)
 	case "pack":

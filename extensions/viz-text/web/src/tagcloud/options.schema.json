@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "description": "Options of nebula.viz.tagcloud",
+  "properties": {
+    "termField": {
+      "type": "string",
+      "default": "",
+      "maxLength": 200
+    },
+    "weightField": {
+      "type": "string",
+      "default": "",
+      "maxLength": 200
+    },
+    "minFont": {
+      "type": "integer",
+      "default": 13,
+      "minimum": 12,
+      "maximum": 60
+    },
+    "maxFont": {
+      "type": "integer",
+      "default": 40,
+      "minimum": 12,
+      "maximum": 96
+    },
+    "scale": {
+      "enum": [
+        "linear",
+        "sqrt",
+        "log"
+      ],
+      "default": "sqrt"
+    },
+    "limit": {
+      "type": "integer",
+      "default": 60,
+      "minimum": 1,
+      "maximum": 200
+    }
+  }
+}

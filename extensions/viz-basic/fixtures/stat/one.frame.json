@@ -1,0 +1,18 @@
+{
+  "name": "p95",
+  "meta": {
+    "shape": "table"
+  },
+  "fields": [
+    {
+      "name": "p95",
+      "type": "number",
+      "unit": "ms"
+    }
+  ],
+  "values": [
+    [
+      184
+    ]
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "description": "Options of nebula.viz.markdown",
+  "properties": {
+    "text": {
+      "type": "string",
+      "default": "",
+      "maxLength": 20000
+    },
+    "interpolate": {
+      "type": "boolean",
+      "default": true
+    },
+    "fontSize": {
+      "enum": [
+        "small",
+        "medium",
+        "large"
+      ],
+      "default": "medium"
+    }
+  }
+}

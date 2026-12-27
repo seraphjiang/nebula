@@ -1,0 +1,1 @@
+{ "name": "by host", "fields": [{ "name": "host", "type": "string" }, { "name": "requests", "type": "number" }], "values": [["a", "b", "c"], [12, 7, 3]], "meta": { "shape": "table" } }

@@ -1,0 +1,9 @@
+{
+  "sections": [
+    { "title": "Bars", "fields": [
+      { "path": "maxBars", "widget": "number" },
+      { "path": "showValues", "widget": "switch" },
+      { "path": "unit", "widget": "text" }
+    ] }
+  ]
+}

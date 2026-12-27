@@ -14,7 +14,9 @@ const BUDGET = {
   // measured after X23: explore 8.4 KB JS / 1.7 KB CSS, dashboards 13.2 / 2.4, search 4.8 / 2.2, explorer 16.1 / 3.2, metrics 13.6 / 2.6,
   // trace 18.2 / 3.2, datasources 9.0 / 2.3, devtools 10.9 / 2.0, sample-data 7.5 / 2.4 (JS gzip / CSS gzip)
   "extensions/explore": { js: 9400, css: 2200 },
-  "extensions/dashboards": { js: 14800, css: 2800 }, // X25.20: list rows with a preview and the panel titles (css 2.72 KB gzip measured)
+  // X28.6 Dashboards v2: panel model and v1 mapper, variables, templates point, panel editor (type picker, options form from the schema, query field, live preview),
+  // viz adapter and fallback. Measured 22.9 KB JS (22,896 B) / 3.2 KB CSS (3,206 B) gzip, was about 13.2 / 2.7 before. Budget about 3% above. Shrinks again when the adapter becomes lane 2's VizHost.
+  "extensions/dashboards": { js: 23600, css: 3300 },
   "extensions/search": { js: 6400, css: 2700 }, // X25.11: browse-all list and tips panel
   // X24.2 Explorer redesign: plain search compiler and assist, events list, pills, saved menu, prefs. Measured 25.0 KB JS / 4.6 KB CSS gzip (was 16.1 / 3.2); budget about 3% above.
   // X24.3: the scope pieces Explorer, Metrics and Traces share (extensions/_shared/scope.css and src/scope*.ts) add about 0.15 KB CSS gzip to the Explorer (css 4.83, js unchanged).
@@ -46,5 +48,20 @@ for (const [dir, b] of Object.entries(BUDGET)) {
     console.log(`# size ${dir}: js ${js.bytes} B (${js.gzip} B gzip, budget ${b.js}), css ${css.bytes} B (${css.gzip} B gzip, budget ${b.css})`);
     assert.ok(js.gzip <= b.js, `${dir} index.js is ${js.gzip} B gzip, budget ${b.js}`);
     assert.ok(css.gzip <= b.css, `${dir} index.css is ${css.gzip} B gzip, budget ${b.css}`);
+  });
+}
+
+// X28.3 / X28.4 visualization packs: no separate stylesheet (each type adopts its CSS text into its own shadow root, so the CSS is inside index.js).
+// ADR 0002 section 10 caps a basic type at 25 KB gzip; the packs are far under. Measured: viz-basic 14,232 B gzip for 8 types (about 1.8 KB per
+// type; includes the drawing code moved from packages/ui/src/charts plus stacking, step lines, thresholds, pagination and the pack stylesheet), viz-text 3,946 B
+// (markdown parser and tag cloud), viz-controls 2,922 B. Budgets about 3% above measured.
+const PACK_BUDGET = { "extensions/viz-basic": 14_700, "extensions/viz-text": 4_100, "extensions/viz-controls": 3_050 };
+for (const [dir, js] of Object.entries(PACK_BUDGET)) {
+  test(`${dir} stays within its bundle budget`, async () => {
+    const out = await buildExt(dir);
+    const bundle = out.find((s) => s.file === "index.js");
+    console.log(`# size ${dir}: js ${bundle.bytes} B (${bundle.gzip} B gzip, budget ${js})`);
+    assert.ok(bundle.gzip <= js, `${dir} index.js is ${bundle.gzip} B gzip, budget ${js}`);
+    assert.ok(!out.some((s) => s.file === "index.css"), `${dir} has no separate stylesheet`);
   });
 }

@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "description": "Options of nebula.viz.pie",
+  "properties": {
+    "xField": {
+      "type": "string",
+      "default": "",
+      "maxLength": 200
+    },
+    "valueField": {
+      "type": "string",
+      "default": "",
+      "maxLength": 200
+    },
+    "donut": {
+      "type": "number",
+      "default": 0.55,
+      "minimum": 0,
+      "maximum": 0.9
+    },
+    "limit": {
+      "type": "integer",
+      "default": 8,
+      "minimum": 2,
+      "maximum": 40
+    },
+    "sort": {
+      "type": "boolean",
+      "default": true
+    },
+    "label": {
+      "enum": [
+        "none",
+        "percent",
+        "value"
+      ],
+      "default": "percent"
+    },
+    "unit": {
+      "type": "string",
+      "default": "",
+      "maxLength": 24,
+      "description": "Unit id (percent, percentunit, s, ms, bytes, reqps, ...) or text appended to the value; empty uses the field's unit"
+    },
+    "legend": {
+      "type": "object",
+      "additionalProperties": false,
+      "default": {
+        "show": true
+      },
+      "properties": {
+        "show": {
+          "type": "boolean",
+          "default": true
+        }
+      }
+    }
+  }
+}

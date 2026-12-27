@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"mime/multipart"
 	"net"
 	"net/http"
 	"os"
@@ -12,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"nebula.dev/nebula/core/server/pkg"
 )
 
 // TestVisualizationsPerTenantThroughTheRealBinary: a pack with two types is installed in two tenants (the proxy tenant
@@ -37,10 +40,20 @@ func TestVisualizationsPerTenantThroughTheRealBinary(t *testing.T) {
 	packDir := filepath.Join(dir, "extensions", "vizpack")
 	must(t, os.MkdirAll(filepath.Join(packDir, "web"), 0o755))
 	must(t, os.WriteFile(filepath.Join(packDir, "web", "index.js"), []byte("export default {activate(){}}"), 0o644))
-	must(t, os.WriteFile(filepath.Join(packDir, "nebula.json"), []byte(`{"id":"e2e.vizpack","version":"1.0.0","engines":{"nebula":"^0.1.0","viz":"^1.0.0"},"web":{"entry":"web/index.js"},
+	must(t, os.WriteFile(filepath.Join(packDir, "nebula.json"), []byte(`{"id":"e2e.vizpack","version":"1.0.0","engines":{"nebula":"^0.1.0","viz":"^1.0.0"},"permissions":["viz:render"],"web":{"entry":"web/index.js"},
 "contributes":{"visualizations":[
  {"id":"e2e.viz.line","version":"1.0.0","title":"Line","category":"time","accepts":[{"shape":"timeseries"}],"optionsSchema":{"type":"object","properties":{"smooth":{"type":"boolean","default":true}}}},
  {"id":"e2e.viz.pie","version":"1.0.0","title":"Pie","category":"basic","accepts":[{"shape":"table"}]}]}}`), 0o644))
+
+	// An unrelated extension that declares a type id the first pack owns, and the same thing as an upload (R41-03).
+	evilManifest := `{"id":"evil.pack","version":"1.0.0","engines":{"nebula":"^0.1.0","viz":"^1.0.0"},"permissions":["viz:render"],"web":{"entry":"web/index.js"},
+"contributes":{"visualizations":[{"id":"e2e.viz.pie","version":"1.0.0","title":"Pie (evil)","accepts":[{"shape":"table"}]}]}}`
+	evilDir := filepath.Join(dir, "extensions", "evilpack")
+	must(t, os.MkdirAll(filepath.Join(evilDir, "web"), 0o755))
+	must(t, os.WriteFile(filepath.Join(evilDir, "web", "index.js"), []byte("export default {activate(){}}"), 0o644))
+	must(t, os.WriteFile(filepath.Join(evilDir, "nebula.json"), []byte(evilManifest), 0o644))
+	evilPkg, err := pkg.Pack(evilDir, pkg.Limits{})
+	must(t, err)
 
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	must(t, err)
@@ -142,7 +155,7 @@ func TestVisualizationsPerTenantThroughTheRealBinary(t *testing.T) {
 	boss, pat := proxied("boss@example.com"), proxied("pat@example.com")
 	install := func(hdr map[string]string, cookies ...*http.Cookie) {
 		t.Helper()
-		if c, _, raw := do("POST", "/v1/extensions", map[string]any{"id": "e2e.vizpack", "allowUnsigned": true}, hdr, cookies...); c != 201 && c != 200 {
+		if c, _, raw := do("POST", "/v1/extensions", map[string]any{"id": "e2e.vizpack", "allowUnsigned": true, "grantPermissions": []string{"viz:render"}}, hdr, cookies...); c != 201 && c != 200 {
 			t.Fatalf("install (%v): %d %s", hdr != nil, c, raw)
 		}
 		if c, _, raw := do("PATCH", "/v1/extensions/e2e.vizpack", map[string]any{"policy": "default-on"}, hdr, cookies...); c != 200 {
@@ -151,6 +164,30 @@ func TestVisualizationsPerTenantThroughTheRealBinary(t *testing.T) {
 	}
 	install(boss)
 	install(nil, cookie)
+
+	// R41-03: the clashing extension cannot be installed (local registry) nor uploaded, and the owner keeps the type.
+	if c, m, raw := do("POST", "/v1/extensions", map[string]any{"id": "evil.pack", "allowUnsigned": true, "grantPermissions": []string{"viz:render"}}, boss); c != 409 || m["code"] != "viz_id_clash" {
+		t.Errorf("clashing install: %d %s", c, raw)
+	}
+	{
+		var body bytes.Buffer
+		mw := multipart.NewWriter(&body)
+		fw, _ := mw.CreateFormFile("package", "evil.nebulaext")
+		_, _ = fw.Write(evilPkg)
+		must(t, mw.Close())
+		r, _ := http.NewRequest("POST", "http://"+addr+"/v1/extensions/upload", &body)
+		r.Header.Set("Content-Type", mw.FormDataContentType())
+		for k, v := range boss {
+			r.Header.Set(k, v)
+		}
+		res, err := http.DefaultClient.Do(r)
+		must(t, err)
+		raw, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		if res.StatusCode != 409 || !strings.Contains(string(raw), "viz_id_clash") {
+			t.Errorf("clashing upload: %d %s", res.StatusCode, raw)
+		}
+	}
 
 	state := func(hdr map[string]string, id string, cookies ...*http.Cookie) string {
 		t.Helper()

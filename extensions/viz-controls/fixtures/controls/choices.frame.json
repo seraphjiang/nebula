@@ -1,0 +1,31 @@
+{
+  "name": "services",
+  "meta": {
+    "shape": "table"
+  },
+  "fields": [
+    {
+      "name": "service",
+      "type": "string"
+    },
+    {
+      "name": "latency",
+      "type": "number",
+      "unit": "ms"
+    }
+  ],
+  "values": [
+    [
+      "api",
+      "web",
+      "db",
+      "api"
+    ],
+    [
+      12,
+      48,
+      7,
+      30
+    ]
+  ]
+}

@@ -22,10 +22,11 @@ export const KIT_ENTRIES = {
   "@nebula/ui": "packages/ui/src/index.ts",
   "@nebula/ui/data": "packages/ui/src/data.ts",
   "@nebula/ui/charts": "packages/ui/src/charts.ts",
+  "@nebula/ui/viz": "packages/ui/src/viz.ts",
   "@nebula/ui/palette": "packages/ui/src/palette.tsx",
 };
 export const KIT_SPECIFIERS = Object.keys(KIT_ENTRIES);
-const kitAlias = (rootDir) => ({ "@nebula/ui/palette": join(rootDir, "packages/ui/src/palette.tsx"), "@nebula/ui/charts": join(rootDir, "packages/ui/src/charts.ts"), "@nebula/ui/data": join(rootDir, "packages/ui/src/data.ts"), "@nebula/ui": join(rootDir, "packages/ui/src/index.ts") });
+const kitAlias = (rootDir) => ({ "@nebula/ui/palette": join(rootDir, "packages/ui/src/palette.tsx"), "@nebula/ui/charts": join(rootDir, "packages/ui/src/charts.ts"), "@nebula/ui/viz": join(rootDir, "packages/ui/src/viz.ts"), "@nebula/ui/data": join(rootDir, "packages/ui/src/data.ts"), "@nebula/ui": join(rootDir, "packages/ui/src/index.ts") });
 const kitName = (spec) => spec.replace(/^@nebula\//, "").replace(/\//g, "-");
 const common = { bundle: true, format: "esm", target: "es2022", minify: true, legalComments: "none", logLevel: "silent" };
 

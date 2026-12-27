@@ -1,0 +1,36 @@
+{
+  "id": "nebula.viz.table",
+  "version": "1.0.0",
+  "title": "Data table",
+  "description": "Rows and columns with sorting, pages and an optional totals row.",
+  "icon": "table",
+  "category": "basic",
+  "aliases": [
+    "osd:table",
+    "grafana:table"
+  ],
+  "engines": {
+    "viz": "^1.0.0"
+  },
+  "accepts": [
+    {
+      "shape": "table"
+    },
+    {
+      "shape": "timeseries"
+    }
+  ],
+  "capabilities": [
+    "click"
+  ],
+  "interactions": [
+    "filter"
+  ],
+  "preview": "web/src/table/preview.svg",
+  "sizeHint": {
+    "minW": 3,
+    "minH": 2,
+    "defaultW": 6,
+    "defaultH": 4
+  }
+}
