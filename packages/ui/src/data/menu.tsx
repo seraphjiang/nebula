@@ -29,9 +29,11 @@ export function RowMenu(p: { label: string; items: MenuEntry[]; testId?: string;
     if (!open) return;
     const away = (e: Event) => { if (ref.current && !e.composedPath().includes(ref.current)) setAt(null); };
     const gone = () => setAt(null);
+    // A scroll that moves the button away closes the menu; one that leaves it in place (focus scrolling the page a little) does not.
+    const moved = () => { const r = btn.current?.getBoundingClientRect(); if (!r || Math.abs(r.bottom + 6 - at!.top) > 2) setAt(null); };
     document.addEventListener("pointerdown", away, true);
-    window.addEventListener("resize", gone); window.addEventListener("scroll", gone, true);
-    return () => { document.removeEventListener("pointerdown", away, true); window.removeEventListener("resize", gone); window.removeEventListener("scroll", gone, true); };
+    window.addEventListener("resize", gone); window.addEventListener("scroll", moved, true);
+    return () => { document.removeEventListener("pointerdown", away, true); window.removeEventListener("resize", gone); window.removeEventListener("scroll", moved, true); };
   }, [open]);
   const onKey = (e: KeyboardEvent) => {
     const els = items(), i = els.indexOf((e.target as HTMLElement) as HTMLButtonElement);

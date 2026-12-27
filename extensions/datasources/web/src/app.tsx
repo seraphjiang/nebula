@@ -3,11 +3,13 @@
 // same functions the extension's commands use. Secret fields are write-only: they sit in a data-nebula-redact container, are never
 // prefilled and never leave the form.
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { Badge, Button, Dialog, EmptyState, Input, PageHeader, Select, Switch, Table, ToastProvider, useToast } from "@nebula/ui";
+import { Button, Checkbox, Dialog, EmptyState, Icon, Input, PageHeader, Select, Switch, Table, ToastProvider, useToast } from "@nebula/ui";
+import { ErrorState, RowMenu, StatusDot } from "@nebula/ui/data";
 import type { ComponentChildren } from "preact";
 import { describeError, type Api } from "./api";
 import { Alert, Confirm, Loading, useAsync } from "./kit";
 import { createService, type Ds, type DsType, type Service } from "./service";
+import { describeHealth, type HealthItem } from "./health";
 import { takePrefill, type Prefill } from "./prefill";
 import { buildSecrets, buildValue, conditionalRequired, fieldsOf, initialValues, type Field, type Values } from "./schemaform";
 
@@ -97,7 +99,7 @@ function DatasourceDialog(p: { svc: Service; types: DsType[]; edit?: Ds; prefill
 
   return (
     <Dialog open onClose={p.onClose} title={editing ? `Edit ${p.edit!.name}` : "Add a data source"}
-      description={editing ? `Type ${type?.label ?? p.edit!.type}. Leave a secret empty to keep the stored value.` : "Pick a type, then fill in the connection. Secrets are encrypted at rest and never shown again."}
+      description={editing ? `${type?.label ?? p.edit!.type}. Leave a credential empty to keep the stored one.` : "Choose a type, name it and fill in how to connect."}
       actions={<Confirm busy={busy} ok={editing ? "Save" : "Add data source"} onCancel={p.onClose} onOk={submit} />}>
       <form class="nbv-form" onSubmit={(e) => { e.preventDefault(); void submit(); }} autocomplete="off" data-testid="datasource-form">
         {!editing && (
@@ -109,8 +111,7 @@ function DatasourceDialog(p: { svc: Service; types: DsType[]; edit?: Ds; prefill
           <div class="nbv-prefill" role="alert" data-testid="ds-prefill-banner">
             <strong>This form was pre-filled by the assistant or a script.</strong> Check the address before you enter any credentials: they are sent to it.
             <ul>{(preEndpoints.length ? preEndpoints : cfgFields.filter((f) => f.endpoint && f.required)).map((f) => <li key={f.key}><span class="nbv-muted">{f.label}:</span> <code data-testid={`ds-prefill-${f.key}`}>{String(cfg[f.key] ?? "")}</code></li>)}</ul>
-            <label class="nbv-check"><input type="checkbox" data-testid="ds-confirm-endpoint" checked={confirmed} onChange={(e) => setConfirmed((e.target as HTMLInputElement).checked)} />
-              <span>I checked the address. It is the server I mean.</span></label>
+            <Checkbox data-testid="ds-confirm-endpoint" checked={confirmed} label="I checked the address. It is the server I mean." onChange={(e) => setConfirmed((e.target as HTMLInputElement).checked)} />
           </div>
         )}
         {type && basic.map((f) => <FieldInput key={typeId + f.key} f={f} value={cfg[f.key] ?? ""} required={f.required || needs.has(f.key)} error={errors["c:" + f.key]} onChange={(v) => setCfg({ ...cfg, [f.key]: v })} />)}
@@ -122,12 +123,12 @@ function DatasourceDialog(p: { svc: Service; types: DsType[]; edit?: Ds; prefill
         )}
         {credFields.length > 0 && (
           <fieldset class="nbv-secrets" data-nebula-redact="" data-testid="ds-secrets">
-            <legend>Credentials <span class="nbv-muted">(write-only)</span></legend>
+            <legend><Icon name="lock" size={13} /> Credentials <span class="nbv-muted">write-only, encrypted at rest, never shown again</span></legend>
             {credFields.map((f) => (
               <div key={typeId + f.key} class="nbv-secret">
                 <FieldInput f={f} secret disabled={locked} value={cred[f.key] ?? ""} required={f.required || credNeeds.has(f.key)} error={errors["s:" + f.key]} placeholder={editing ? "unchanged" : undefined}
                   onChange={(v) => setCred({ ...cred, [f.key]: v })} />
-                {editing && <label class="nbv-check nbv-inline"><input type="checkbox" checked={remove[f.key] === true} onChange={(e) => setRemove({ ...remove, [f.key]: (e.target as HTMLInputElement).checked })} /><span>Remove stored {f.label.toLowerCase()}</span></label>}
+                {editing && <Checkbox class="nbv-inline" checked={remove[f.key] === true} label={`Remove the stored ${f.label.toLowerCase()}`} onChange={(e) => setRemove({ ...remove, [f.key]: (e.target as HTMLInputElement).checked })} />}
               </div>
             ))}
           </fieldset>
@@ -160,21 +161,27 @@ function Datasources(p: { api: Api }) {
   const [dlg, setDlg] = useState<{ kind: "add" } | { kind: "edit" | "delete"; ds: Ds } | null>(prefill ? { kind: "add" } : null);
   useEffect(() => { if (!dlg) setPre(null); }, [dlg]); // the prefill is for the first open only
   const [testing, setTesting] = useState<string>();
-  const [results, setResults] = useState<Record<string, { ok: boolean; message: string }>>({});
+  const [results, setResults] = useState<Record<string, HealthItem>>({});
   const [delErr, setDelErr] = useState<string>();
   const [delBusy, setDelBusy] = useState(false);
+  // The server's health record (read only, no backend traffic). Failing to read it is not worth an error: rows then say "Not checked yet".
+  const health = useAsync(() => p.api.get<{ items: HealthItem[] }>("/v1/datasources/health").then((r) => Object.fromEntries(r.items.map((i) => [i.id, i])), () => ({} as Record<string, HealthItem>)), []);
   const typeOf = (id: string) => types.data?.find((t) => t.id === id);
-  const reload = () => { list.reload(); types.reload(); };
+  const reload = () => { list.reload(); types.reload(); health.reload(); };
 
   const test = async (d: Ds) => {
     setTesting(d.id);
-    try { const r = await svc.test(d.id); setResults((x) => ({ ...x, [d.id]: { ok: r.ok, message: r.message ?? (r.ok ? "Connected." : "Failed.") } })); }
-    catch (e) { setResults((x) => ({ ...x, [d.id]: { ok: false, message: describeError(e) } })); }
+    const now = new Date().toISOString();
+    try { const r = await svc.test(d.id); setResults((x) => ({ ...x, [d.id]: r.ok ? { id: d.id, status: "ok", checkedAt: now } : { id: d.id, status: "error", reason: "failed", message: r.message ?? "Failed.", checkedAt: now } })); }
+    catch (e) { setResults((x) => ({ ...x, [d.id]: { id: d.id, status: "error", reason: "failed", message: describeError(e), checkedAt: now } })); }
     finally { setTesting(undefined); }
   };
   const makeDefault = async (d: Ds) => {
     try { await svc.setDefault(d.id); toast({ title: `${d.name} is now the default ${typeOf(d.type)?.label ?? d.type}`, variant: "success" }); reload(); }
     catch (e) { toast({ title: "Could not change the default", description: describeError(e), variant: "error" }); }
+  };
+  const copyId = async (d: Ds) => {
+    try { await navigator.clipboard.writeText(d.id); toast({ title: "ID copied", description: d.id, variant: "success" }); } catch { toast({ title: "Could not copy", description: d.id, variant: "error" }); }
   };
   const remove = async (d: Ds) => {
     setDelBusy(true); setDelErr(undefined);
@@ -184,41 +191,48 @@ function Datasources(p: { api: Api }) {
 
   const rows = list.data ?? [];
   const ready = !!types.data && !list.loading;
+  const failed = list.error ?? types.error;
+  const addBtn = <Button data-testid="ds-add" disabled={!types.data?.length} onClick={() => setDlg({ kind: "add" })}><Icon name="plus" size={14} />Add data source</Button>;
   return (
     <div class="nbv" data-view="datasources">
-      <PageHeader title="Data sources" description="Where Nebula reads logs, metrics and traces from. Add several of a type; one per type is the default."
-        actions={<Button data-testid="ds-add" disabled={!types.data?.length} onClick={() => setDlg({ kind: "add" })}>Add data source</Button>} />
-      {(list.error || types.error) && <Alert>{list.error ?? types.error}</Alert>}
-      {!ready && !list.error && !types.error ? <Loading /> : rows.length === 0 && !list.error ? (
-        <EmptyState icon="layers" title="No data sources yet" description="Add OpenSearch, Prometheus, ClickHouse or any type an extension provides, then query it from Explorer."
-          actions={<Button onClick={() => setDlg({ kind: "add" })} disabled={!types.data?.length}>Add data source</Button>} />
-      ) : rows.length > 0 && (
-        <div class="nbv-wrap"><Table caption="Data sources">
-          <thead><tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Languages and capabilities</th><th scope="col">Connection</th><th scope="col">Health</th><th scope="col">Actions</th></tr></thead>
-          <tbody>
-            {rows.map((d) => {
-              const r = results[d.id];
-              return (
-                <tr key={d.id} data-ds={d.id} data-testid={`ds-row-${d.name}`}>
-                  <td><span class="nbv-title">{d.name}</span> {d.default && <Badge tone="primary">Default</Badge>}<span class="nbv-sub nbv-mono">{d.id}</span></td>
-                  <td>{typeOf(d.type)?.label ?? d.type}</td>
-                  <td><div class="nbv-actions">{(d.queryLanguages ?? typeOf(d.type)?.queryLanguages ?? []).map((l) => <Badge key={"l" + l}>{l}</Badge>)}
-                    {(d.capabilities ?? typeOf(d.type)?.capabilities ?? []).filter((c) => c !== "query" && c !== "test").map((c) => <Badge key={"c" + c} tone="info">{c}</Badge>)}</div></td>
-                  <td><span class="nbv-mono">{cfgSummary(d.config)}</span></td>
-                  <td data-testid={`ds-health-${d.name}`}>{r ? <span role="status" data-testid={`ds-test-result-${d.name}`}><Badge tone={r.ok ? "success" : "danger"} dot>{r.ok ? "Healthy" : "Failing"}</Badge><span class="nbv-sub">{r.message}</span></span>
-                    : <Badge>{typeOf(d.type)?.testConnection === false ? "No test available" : "Not tested"}</Badge>}</td>
-                  <td><div class="nbv-actions">
-                    <Button size="sm" variant="outline" data-testid={`ds-test-${d.name}`} aria-label={`Test ${d.name}`} loading={testing === d.id} onClick={() => test(d)}>Test</Button>
-                    <Button size="sm" variant="outline" data-testid={`ds-edit-${d.name}`} aria-label={`Edit ${d.name}`} onClick={() => setDlg({ kind: "edit", ds: d })}>Edit</Button>
-                    {!d.default && <Button size="sm" variant="outline" data-testid={`ds-default-${d.name}`} aria-label={`Make ${d.name} the default`} onClick={() => makeDefault(d)}>Make default</Button>}
-                    <Button size="sm" variant="danger" data-testid={`ds-delete-${d.name}`} aria-label={`Delete ${d.name}`} onClick={() => { setDelErr(undefined); setDlg({ kind: "delete", ds: d }); }}>Delete</Button>
-                  </div></td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </Table></div>
-      )}
+      <PageHeader title="Data sources" description="Connect the systems Nebula reads from. Mark one source per type as the default." actions={rows.length > 0 ? addBtn : undefined} />
+      {failed ? <ErrorState title="Could not load data sources" message={failed} onRetry={reload} />
+        : !ready ? <Loading />
+        : rows.length === 0 ? (
+          <EmptyState icon="layers" title="Connect your first data source" description="Add OpenSearch, Prometheus, ClickHouse or any type an extension provides. Then query it from Explorer, Metrics and Traces."
+            actions={addBtn} />
+        ) : (
+          <div class="nbv-wrap"><Table caption="Data sources" class="nbv-table">
+            <thead><tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Connection</th><th scope="col">Health</th><th scope="col"><span class="nb-sr">Actions</span></th></tr></thead>
+            <tbody>
+              {rows.map((d) => {
+                const t = typeOf(d.type);
+                const hv = describeHealth(results[d.id] ?? health.data?.[d.id], { noTest: t?.testConnection === false });
+                const caps = (d.queryLanguages ?? t?.queryLanguages ?? []).join(", ");
+                return (
+                  <tr key={d.id} data-ds={d.id} data-testid={`ds-row-${d.name}`}>
+                    <td data-label="Name"><span class="nbv-title">{d.name}</span>{d.default && <span class="nbv-default" title={`The default ${t?.label ?? d.type}`}>Default</span>}</td>
+                    <td data-label="Type">{t?.label ?? d.type}{caps && <span class="nbv-sub">{caps}</span>}</td>
+                    <td data-label="Connection"><span class="nbv-conn" title={cfgSummary(d.config)}>{cfgSummary(d.config) || "-"}</span></td>
+                    <td data-label="Health" data-testid={`ds-health-${d.name}`}>
+                      <span role="status" data-testid={`ds-test-result-${d.name}`}><StatusDot tone={testing === d.id ? "warning" : hv.tone}>{testing === d.id ? "Testing" : hv.label}</StatusDot>{hv.detail && testing !== d.id && <span class="nbv-sub" title={hv.detail}>{hv.detail}</span>}</span>
+                    </td>
+                    <td class="nbv-act"><div class="nbv-actions">
+                      <Button size="sm" variant="outline" data-testid={`ds-test-${d.name}`} aria-label={`Test ${d.name}`} loading={testing === d.id} onClick={() => test(d)}>Test</Button>
+                      <RowMenu label={`More actions for ${d.name}`} testId={`ds-menu-${d.name}`} items={[
+                        { id: "edit", label: "Edit", icon: "settings", testId: `ds-edit-${d.name}`, onSelect: () => setDlg({ kind: "edit", ds: d }) },
+                        ...(!d.default ? [{ id: "default", label: "Make default", icon: "check", testId: `ds-default-${d.name}`, onSelect: () => void makeDefault(d) }] : []),
+                        { id: "copy", label: "Copy ID", icon: "copy", testId: `ds-copy-${d.name}`, onSelect: () => void copyId(d) },
+                        "separator",
+                        { id: "delete", label: "Delete", icon: "trash", danger: true, testId: `ds-delete-${d.name}`, onSelect: () => { setDelErr(undefined); setDlg({ kind: "delete", ds: d }); } },
+                      ]} />
+                    </div></td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </Table></div>
+        )}
       {dlg?.kind === "add" && types.data && <DatasourceDialog svc={svc} types={types.data} prefill={prefill ?? undefined} onClose={() => setDlg(null)} onDone={(m) => { setDlg(null); toast({ title: m, variant: "success" }); reload(); }} />}
       {dlg?.kind === "edit" && types.data && <DatasourceDialog svc={svc} types={types.data} edit={dlg.ds} onClose={() => setDlg(null)} onDone={(m) => { setDlg(null); toast({ title: m, variant: "success" }); setResults((x) => { const { [dlg.ds.id]: _, ...rest } = x; return rest; }); reload(); }} />}
       {dlg?.kind === "delete" && (

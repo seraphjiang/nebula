@@ -6,7 +6,7 @@ import { chromium } from "@playwright/test";
 import { existsSync, readdirSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { startServer, installExtension } from "../tests/harness/server.mjs";
+import { startServer, installExtension, installCoreExtensions } from "../tests/harness/server.mjs";
 import { httpLogin } from "../tests/harness/auth.mjs";
 import { startFakeTraces } from "../tests/harness/faketrace.mjs";
 import { startFakeProm } from "../tests/harness/fakeprom.mjs";
@@ -45,8 +45,8 @@ async function mockAgent(page) {
   ]) }));
 }
 
-const EXTS = ["hello-ext", "dashboards", "search", "agent-sample", "explorer", "trace", "metrics"];
-const IDS = { "hello-ext": "nebula.hello", explore: "nebula.explore", dashboards: "nebula.dashboards", search: "nebula.search", "agent-sample": "nebula.agent-sample", explorer: "nebula.explorer", trace: "nebula.trace", metrics: "nebula.metrics" };
+const EXTS = ["hello-ext", "dashboards", "search", "agent-sample", "explorer", "trace", "metrics", "sample-data"];
+const IDS = { "hello-ext": "nebula.hello", explore: "nebula.explore", dashboards: "nebula.dashboards", search: "nebula.search", "agent-sample": "nebula.agent-sample", explorer: "nebula.explorer", trace: "nebula.trace", metrics: "nebula.metrics", "sample-data": "nebula.sample-data" };
 const grants = (e) => JSON.parse(readFileSync(join(root, "extensions", e, "nebula.json"), "utf8")).permissions ?? [];
 
 const fakeT = await startFakeTraces(), fakeP = await startFakeProm();
@@ -61,6 +61,12 @@ for (const e of EXTS) await installExtension(full.url, ftok, IDS[e], grants(e)).
 const A = api(full, ftok);
 await A("POST", "/v1/datasources", { name: "otel-logs", type: "opensearch", config: { baseUrl: fakeT.url } }).catch((x) => console.error(String(x).slice(0, 200)));
 await A("POST", "/v1/datasources", { name: "prometheus", type: "prometheus", config: { baseUrl: fakeP.url } }).catch((x) => console.error(String(x).slice(0, 200)));
+
+await installCoreExtensions(full.url, ftok).catch((x) => console.error("core", String(x).slice(0, 160)));
+// two saved dashboards, so Dashboards and Search show real rows
+const board = (id, name, panels) => ({ id, name, timeRange: { from: "now-1h", to: "now" }, updatedAt: new Date(Date.now() - 3600e3).toISOString(), panels: panels.map(([x, y, w, h], i) => ({ id: "p" + i, title: "Panel " + (i + 1), datasourceId: "x", query: {}, viz: "timeseries", x, y, w, h })) });
+for (const b of [board("checkout-health", "Checkout health", [[0, 0, 6, 4], [6, 0, 6, 4], [0, 4, 12, 3]]), board("payments", "Payments latency", [[0, 0, 12, 4]])])
+  await A("PUT", "/v1/ext-storage/nebula.dashboards/user/dashboards:" + b.id, { value: b }).catch((x) => console.error("seed", String(x).slice(0, 160)));
 
 const browser = await chromium.launch({ executablePath: chromiumPath() });
 const ready = async (p) => { await p.waitForSelector("html[data-ready]", { timeout: 15000 }); await p.locator(".nb-route-loading").waitFor({ state: "detached", timeout: 8000 }).catch(() => {}); await p.waitForTimeout(500); };
@@ -92,6 +98,13 @@ const scenes = {
   async "range-custom"(c) { return c.page("/explorer", async (p) => { await p.getByTestId("range-custom").click(); await p.waitForTimeout(400); }); },
   async dashboards(c) { return c.page("/dashboards"); },
   async search(c) { return c.page("/search"); },
+  async "search-results"(c) { return c.page("/search", async (p) => { await p.getByRole("combobox").fill("checkout"); await p.waitForTimeout(400); }); },
+  async "dashboards-new"(c) { return c.page("/dashboards", async (p) => { await p.getByTestId("db-new").first().click(); await p.waitForTimeout(400); }); },
+  async "dashboard-view"(c) { return c.page("/dashboards/checkout-health"); },
+  async datasources(c) { return c.page("/settings/datasources", async (p) => { await p.getByTestId("ds-test-otel-logs").click().catch(() => {}); await p.waitForTimeout(800); }); },
+  async "datasources-menu"(c) { return c.page("/settings/datasources", async (p) => { await p.getByTestId("ds-menu-otel-logs").click(); await p.waitForTimeout(300); }); },
+  async "datasources-add"(c) { return c.page("/settings/datasources", async (p) => { await p.getByTestId("ds-add").click(); await p.waitForTimeout(500); }); },
+  async "sample-data"(c) { return c.page("/sample-data"); },
   async hello(c) { return c.page("/hello"); },
   async "not-found"(c) { return c.page("/no/such/page"); },
   async palette(c) { return c.page("/", async (p) => { await p.keyboard.press("Control+k"); await p.waitForTimeout(500); }); },

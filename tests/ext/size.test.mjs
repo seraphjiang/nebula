@@ -10,8 +10,10 @@ import { buildExt } from "../../scripts/build.mjs";
 const BUDGET = { // gzip bytes: JS (includes its own copy of preact and the UI kit parts it uses) and CSS
   // M8.9: the kit gained 8 --nb-series-N tokens per mode (inlined in every extension): explore 24540 -> budget 24700, dashboards 27590 -> 27700.
   "extensions/explore": { js: 26_000, css: 2_200 },
-  "extensions/dashboards": { js: 29_100, css: 2_400 },
-  "extensions/search": { js: 20_300, css: 2_200 }, // M2f: three more icons in the kit (panel-left, maximize, minimize) took search from 18.4 to 18.6 KB
+  // X22: rebuilt on the kit (PageHeader, EmptyState, @nebula/ui/data toolbar, range picker, row menu, error state, Checkbox). Measured 36.8 KB JS, 2.3 KB CSS gzip.
+  "extensions/dashboards": { js: 37_300, css: 2_400 },
+  "extensions/search": { js: 26_000, css: 2_400 }, // X22: grouped result rows, example chips, error and empty states from @nebula/ui and @nebula/ui/data. Measured 25.5 KB JS, 2.2 KB CSS gzip.
+  // // M2f: three more icons in the kit (panel-left, maximize, minimize) took search from 18.4 to 18.6 KB
   // M8.6 Explorer: query bar, field sidebar, histogram, doc table, saved queries, own copy of preact and the kit parts. Measured 30.5 KB JS, 2.5 KB CSS gzip.
   // X21.4: rebuilt on @nebula/ui/data (toolbar, range picker, chart panel, split layout, error state; about 9 KB gzip with its stylesheet, bundled per extension). Measured 39.2 KB JS, 3.1 KB CSS gzip.
   "extensions/explorer": { js: 40_000, css: 3_300 },
@@ -21,13 +23,14 @@ const BUDGET = { // gzip bytes: JS (includes its own copy of preact and the UI k
   "extensions/metrics": { js: 43_500, css: 2_700 },
   // M8.8 Trace: search form, results, waterfall (SVG tree), span detail, logs, RED and dependency tables, agent tool and renderer. Measured 33.7 KB JS, 2.2 KB CSS gzip (own copy of preact and the kit parts).
   // X21.4: same data kit. Measured 39.8 KB JS, 2.7 KB CSS gzip.
-  "extensions/trace": { js: 40_500, css: 2_900 },
+  "extensions/trace": { js: 40_800, css: 2_900 }, // X22: the kit stylesheet gained Checkbox/Radio and a row-menu icon (+0.02 KB). Measured 40.5 KB JS.
   // X19.1 Datasources (required core extension): schema-generated form, dialogs, table, five commands, own copy of preact and the kit parts. Measured 26.6 KB JS, 2.0 KB CSS gzip (X21: kit CSS +0.7 KB).
-  "extensions/datasources": { js: 28_800, css: 2_200 },
+  "extensions/datasources": { js: 32_100, css: 2_450 }, // X22: row menu, status dots, health record, error state, kit Checkbox, mobile cards. Measured 31.6 KB JS, 2.3 KB CSS gzip.
+  //
   // M2d.5 developer tools: seven panels (tables, schema-generated run form, config, theme), plain nb- classes and no kit components. Measured 25.4 KB JS, 2.0 KB CSS gzip.
   "extensions/devtools": { js: 27_200, css: 2_500 },
   // X18 sample data: one form page (datasource, datasets, mode, options), plan table, installs with a remove dialog, seven commands; kit parts Alert, Badge, Button, Dialog, Input, Select. Measured 24.4 KB JS, 1.7 KB CSS gzip.
-  "extensions/sample-data": { js: 26_500, css: 2_200 },
+  "extensions/sample-data": { js: 29_600, css: 2_450 }, // X22: four step page, kit Checkbox/Radio, status dots, success state with links, own progress bar. Measured 29.1 KB JS, 2.4 KB CSS gzip.
 };
 for (const [dir, b] of Object.entries(BUDGET)) {
   test(`${dir} stays within its bundle budget`, async () => {

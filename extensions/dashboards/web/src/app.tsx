@@ -7,24 +7,12 @@ import { QueryEditor } from "../../../_shared/src/qeditor";
 import { DEFAULT_RANGE, rangeError, rangeLabel, type Range } from "../../../_shared/src/timerange";
 import { ResultView } from "../../../_shared/src/results";
 import { errText, useDatasources, useType } from "../../../_shared/src/hooks";
+import { ago } from "../../../_shared/src/ago";
 import { startingQuery } from "../../../_shared/src/schema";
 import { COLS, DASH_PREFIX, addPanel, exportDashboard, importDashboard, layoutHeight, newId, type Dashboard, type Panel, type Viz } from "../../../_shared/src/models";
 
 export function Dashboards({ ctx, id }: { ctx: ExtensionContext; id?: string }) {
   return id ? <DashboardView ctx={ctx} id={id} /> : <DashboardList ctx={ctx} />;
-}
-
-/** "3 minutes ago", "yesterday", or a date: how long ago a dashboard changed. */
-export function ago(iso: string | undefined, now = Date.now()): string {
-  const t = iso ? Date.parse(iso) : NaN;
-  if (!Number.isFinite(t)) return "";
-  const m = Math.round((now - t) / 60000);
-  if (m < 1) return "just now";
-  if (m < 60) return `${m} min ago`;
-  const h = Math.round(m / 60);
-  if (h < 24) return `${h} h ago`;
-  const d = Math.round(h / 24);
-  return d === 1 ? "yesterday" : d < 30 ? `${d} days ago` : new Date(t).toLocaleDateString();
 }
 
 /** A tiny picture of the panel layout, so cards tell dashboards apart at a glance. */
@@ -257,7 +245,7 @@ function PanelBody({ ctx, panel, range, tick, height }: { ctx: ExtensionContext;
       .then((r) => { if (!ac.signal.aborted) { setRes(r); setBusy(false); } }, (e) => { if (!ac.signal.aborted) { setErr(errText(e)); setRes(null); setBusy(false); } });
     return () => ac.abort();
   }, [ctx, qkey, tick, again]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (err) return <div class="gp-state"><ErrorState compact title="This panel could not load" message={err} onRetry={panel.datasourceId ? () => setAgain((n) => n + 1) : undefined} retrying={busy} /></div>;
+  if (err) return <div class="gp-err" role="alert"><span class="gp-err-ico"><Icon name="alert-circle" size={16} /></span><div class="gp-err-text"><strong>This panel could not load</strong><span>{err}</span></div>{panel.datasourceId && <Button size="sm" variant="outline" loading={busy} data-testid="retry" onClick={() => setAgain((n) => n + 1)}><Icon name="refresh" size={14} />Try again</Button>}</div>;
   if (!res) return <div class="gp-state" role="status" aria-label="Loading panel">{busy ? <Skeleton lines={3} /> : null}</div>;
   return <div class="gp-scroll" style={{ height: height + "px" }} data-state="ready"><ResultView result={res} viz={panel.viz} label={panel.title} height={Math.max(100, height - 30)} /></div>;
 }

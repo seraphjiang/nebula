@@ -33,6 +33,10 @@
 .gp-body { flex: 1; min-height: 0; padding: 8px 12px; overflow: hidden; }
 .gp-scroll { overflow: auto; }
 .gp-state { padding: 4px; color: var(--nb-muted-fg); font-size: var(--nb-text-sm); }
+.gp-err { display: flex; align-items: flex-start; gap: 10px; padding: 4px 2px; flex-wrap: wrap; }
+.gp-err-ico { color: var(--nb-danger); display: inline-flex; margin-top: 2px; }
+.gp-err-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 12rem; font-size: var(--nb-text-sm); }
+.gp-err-text span { color: var(--nb-muted-fg); font-size: var(--nb-text-xs); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .gp-resize { position: absolute; right: 0; bottom: 0; width: 18px; height: 18px; cursor: nwse-resize; touch-action: none; background: linear-gradient(135deg, transparent 50%, var(--nb-muted-fg) 50%, var(--nb-muted-fg) 58%, transparent 58%, transparent 72%, var(--nb-muted-fg) 72%, var(--nb-muted-fg) 80%, transparent 80%); }
 /* panel dialog */
 .pd { display: flex; flex-direction: column; gap: 12px; }

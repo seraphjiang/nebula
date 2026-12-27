@@ -157,8 +157,9 @@ test("Dashboards: build a dashboard with a panel, move and resize by keyboard an
   try {
     await page.locator("nav a", { hasText: "Dashboards" }).click();
     await host(page, "nebula.dashboards").waitFor();
-    await page.getByLabel("New dashboard").fill("E2E Board");
-    await page.getByRole("button", { name: "Create" }).click();
+    await page.getByRole("button", { name: "New dashboard" }).first().click(); // an empty workspace shows it in the empty state, otherwise in the header
+    await page.getByRole("dialog").getByLabel("Name").fill("E2E Board");
+    await page.getByRole("dialog").getByRole("button", { name: "Create" }).click();
     await page.getByRole("button", { name: "Add panel" }).click();
     const dlg = page.getByRole("dialog");
     await dlg.waitFor();
@@ -200,8 +201,9 @@ test("Dashboards: build a dashboard with a panel, move and resize by keyboard an
     // time range linking: changing the dashboard range re-queries the panel (fewer than the 40 requested rows is fine, the range is sent)
     const queried = [];
     page.on("request", (r) => r.url().includes("/query") && queried.push(r.postData()));
-    await page.getByLabel("From", { exact: true }).first().fill("now-6h");
-    await page.getByLabel("From", { exact: true }).first().press("Enter");
+    await page.getByTestId("range-custom").first().click();
+    await page.getByTestId("range-from").fill("now-6h");
+    await page.getByTestId("range-from").press("Enter");
     await page.waitForFunction(() => true);
     await page.waitForTimeout(300);
     assert.ok(queried.length >= 1 && /"from":"\d{4}-/.test(queried.at(-1)), "re-queried with an absolute time range: " + queried.at(-1));
@@ -222,14 +224,14 @@ test("Dashboards: build a dashboard with a panel, move and resize by keyboard an
     assert.equal(JSON.parse(json).schemaVersion, 1);
     assert.equal(JSON.parse(json).dashboard.panels[0].title, "Series panel");
     await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
-    await page.getByRole("button", { name: "All dashboards" }).click();
+    await page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Dashboards" }).click();
     await page.getByRole("button", { name: "Import JSON" }).click();
     await page.getByLabel("Dashboard JSON").fill(json.replace("E2E Board", "Imported Board"));
     await page.getByRole("dialog").getByRole("button", { name: "Import" }).click();
     await page.getByRole("heading", { name: "Imported Board" }).waitFor();
     await page.locator("[data-panel] svg path.viz-line").first().waitFor();
     // a newer schema version is refused with a clear message
-    await page.getByRole("button", { name: "All dashboards" }).click();
+    await page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Dashboards" }).click();
     await page.getByRole("button", { name: "Import JSON" }).click();
     await page.getByLabel("Dashboard JSON").fill(JSON.stringify({ schemaVersion: 99, dashboard: { name: "x" } }));
     await page.getByRole("dialog").getByRole("button", { name: "Import" }).click();
@@ -263,9 +265,9 @@ test("Search: finds dashboards, saved queries and datasources; keyboard navigati
     await page.locator('[role=option][data-kind=datasource]').first().waitFor();
     // kind filter
     await box.fill("generate");
-    await page.getByRole("button", { name: /^Queries/ }).click();
+    await page.getByRole("button", { name: /^Saved queries/ }).click();
     assert.equal(await page.locator("[role=option][data-kind=dashboard]").count(), 0);
-    await page.getByRole("button", { name: /^Queries/ }).click();
+    await page.getByRole("button", { name: /^Saved queries/ }).click();
     // keyboard: arrow down, enter opens the second hit's route
     await box.fill("e2e board");
     await opts.first().waitFor();
@@ -287,7 +289,7 @@ test("CSS isolation: extension styles do not leak out and page styles do not lea
   try {
     await page.locator("nav a", { hasText: "Dashboards" }).click();
     await host(page, "nebula.dashboards").waitFor();
-    await page.getByRole("button", { name: "Create" }).waitFor();
+    await page.getByRole("button", { name: "New dashboard" }).first().waitFor();
     // outside -> in: hostile page CSS must not restyle the extension
     await page.addStyleTag({ content: "h1, button, input, .nb-btn, .db-h, .nb-input { color: rgb(1,2,3) !important; background: rgb(4,5,6) !important; display: none !important }" });
     const inner = await host(page, "nebula.dashboards").evaluate((h) => {
