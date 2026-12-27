@@ -245,7 +245,7 @@ func TestRESTLifecycle(t *testing.T) {
 		t.Error("user 2 got user 1's extension")
 	}
 	// the module is actually served
-	a := e.do("GET", "/ext/t.plain/1.0.0/web/index.js", "", nil)
+	a := e.do("GET", "/ext/t.plain/1.0.0/web/index.js", "user-a", nil)
 	e.want(a, 200, "")
 	if !strings.Contains(string(a.Raw), "activate") {
 		t.Errorf("asset body: %s", a.Raw)
@@ -314,7 +314,7 @@ func TestAssetServingIsLocked(t *testing.T) {
 		"dotdot":         "/ext/t.plain/1.0.0/web/../server/ext.wasm",
 		"symlink escape": "/ext/t.plain/1.0.0/web/leak",
 	} {
-		r := e.do("GET", p, "", nil)
+		r := e.do("GET", p, "admin-a", nil)
 		if r.Status == 200 || strings.Contains(string(r.Raw), "SECRET-WASM") || strings.Contains(string(r.Raw), `"id":"t.plain"`) {
 			t.Errorf("%s: served (status %d) %q", name, r.Status, r.Raw)
 		}
@@ -333,7 +333,7 @@ func TestBasePath(t *testing.T) {
 	if got != "/host-app/nebula/ext/t.plain/1.0.0/web/index.js" {
 		t.Errorf("import map entry %v", got)
 	}
-	e.want(e.do("GET", "/host-app/nebula/ext/t.plain/1.0.0/web/index.js", "", nil), 200, "")
+	e.want(e.do("GET", "/host-app/nebula/ext/t.plain/1.0.0/web/index.js", "user-a", nil), 200, "")
 	o := e.do("GET", "/host-app/nebula/openapi.json", "", nil)
 	if o.JSON["servers"].([]any)[0].(map[string]any)["url"] != "/host-app/nebula" {
 		t.Errorf("servers: %v", o.JSON["servers"])

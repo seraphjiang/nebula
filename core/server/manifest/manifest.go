@@ -536,6 +536,28 @@ func (c *Catalog) Content(id, rev string) (*Entry, bool) {
 	return nil, false
 }
 
+// ContentFor returns the content addressed by (id, rev) only when the tenant runs it: it is the rev assigned to the
+// tenant, or (no assignment for that id) the local-registry entry with that rev. Everything else, including content
+// that only another tenant has installed, is absent. This is what authenticated asset serving uses (S-001).
+func (c *Catalog) ContentFor(tenantID, id, rev string) (*Entry, bool) {
+	if tenantID == "" {
+		return nil, false
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if assigned, ok := c.tenants[tenantID][id]; ok {
+		if assigned != rev {
+			return nil, false
+		}
+		e, ok := c.content[id+"/"+rev]
+		return e, ok
+	}
+	if e, ok := c.entries[id]; ok && e.Rev == rev {
+		return e, true
+	}
+	return nil, false
+}
+
 // ForTenant resolves what tenant runs for id at the installed version: its assigned store content when that
 // matches the version, otherwise the local-registry entry with that version.
 func (c *Catalog) ForTenant(tenantID, id, version string) (*Entry, bool) {

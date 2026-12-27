@@ -73,6 +73,12 @@
     }
     token = sessionStorage.getItem("nebula.token") || "";
   } catch (e) { /* storage blocked: rely on cookie/proxy auth */ }
+  // Module and stylesheet loads cannot carry an Authorization header, and /ext/ answers only authenticated callers (S-001):
+  // in token mode the same token rides in a cookie scoped to /ext/ (never sent to /v1/), cleared when there is no token.
+  try {
+    var secure = location.protocol === "https:" ? "; Secure" : "";
+    document.cookie = "nebula_ext_token=" + (token ? encodeURIComponent(token) : "") + "; Path=" + base + "/ext/; SameSite=Strict" + secure + (token ? "" : "; Max-Age=0");
+  } catch (e) { /* cookies blocked */ }
   var cookie = function (name) {
     var m = new RegExp("(?:^|; )" + name + "=([^;]*)").exec(document.cookie);
     return m ? decodeURIComponent(m[1]) : "";

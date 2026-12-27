@@ -193,16 +193,16 @@ func TestShellDirIsNotCompressed(t *testing.T) {
 
 func TestExtensionAssetCompressed(t *testing.T) {
 	e := newEnv(t, "")
-	e.want(e.do("POST", "/v1/extensions", "admin-a", map[string]any{"id": "t.plain"}), 201, "")
+	e.install("admin-a", "t.plain")
 	if err := os.WriteFile(filepath.Join(e.dir, "plain", "web", "index.js"), bigJS, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	r := e.do("GET", "/ext/t.plain/1.0.0/web/index.js", "", nil, "Accept-Encoding", "br")
+	r := e.do("GET", "/ext/t.plain/1.0.0/web/index.js", "admin-a", nil, "Accept-Encoding", "br")
 	e.want(r, 200, "")
 	if r.Header.Get("Content-Encoding") != "br" || !bytes.Equal(unbr(t, r.Raw), bigJS) || r.Header.Get("Cache-Control") != "no-cache" {
 		t.Fatalf("%v", r.Header)
 	}
-	if n := e.do("GET", "/ext/t.plain/1.0.0/web/index.js", "", nil, "Accept-Encoding", "br", "If-None-Match", r.Header.Get("ETag")); n.Status != 304 {
+	if n := e.do("GET", "/ext/t.plain/1.0.0/web/index.js", "admin-a", nil, "Accept-Encoding", "br", "If-None-Match", r.Header.Get("ETag")); n.Status != 304 {
 		t.Errorf("304: %d", n.Status)
 	}
 }

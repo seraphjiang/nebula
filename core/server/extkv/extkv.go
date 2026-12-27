@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"nebula.dev/nebula/core/server/apierr"
+	"nebula.dev/nebula/core/server/audit"
 	"nebula.dev/nebula/core/server/config"
 	"nebula.dev/nebula/core/server/httpapi"
 	"nebula.dev/nebula/core/server/store"
@@ -49,6 +50,28 @@ var migrations = []string{
 		updated_at TEXT NOT NULL,
 		PRIMARY KEY (tenant, ext, owner, key)
 	)`,
+	// S-003: a key is private to its extension unless the owner marks it shared. Rows written before this column existed
+	// stay private, except the two documents the first-party search extension has always indexed (see transitionalShared).
+	`ALTER TABLE ext_kv ADD COLUMN shared INTEGER NOT NULL DEFAULT 0`,
+	`UPDATE ext_kv SET shared=1 WHERE (ext='nebula.dashboards' AND substr(key,1,11)='dashboards:') OR (ext='nebula.explore' AND substr(key,1,8)='queries:')`,
+}
+
+// transitionalShared lists keys of first-party extensions that count as shared without the owner saying so, because the
+// shipped dashboards and explore extensions predate the shared flag and nebula.search reads them with kv:read. A new
+// extension must pass shared:true instead; this table is closed (never extended) and goes away when those two do.
+var transitionalShared = map[string]string{"nebula.dashboards": "dashboards:", "nebula.explore": "queries:"}
+
+// Guard tells the storage API which extensions the calling tenant runs and what they were granted. It is how a
+// cross-extension read is checked against kv:read:<id> on the server (S-003) instead of only in the SDK.
+type Guard interface {
+	// CallerGrants reports the permissions granted to extension id in the calling tenant and whether it is installed,
+	// approved and loading for the calling user. ctx carries the principal.
+	CallerGrants(ctx context.Context, id string) (granted []string, loaded bool)
+}
+
+// Auditor receives one entry per cross-extension read (allowed or refused).
+type Auditor interface {
+	Record(ctx context.Context, e audit.Entry) error
 }
 
 // Limits are read per request so hot reloads apply.
@@ -57,7 +80,15 @@ type Limits func() (maxValueBytes, maxKeys int)
 type Service struct {
 	db     *sql.DB
 	limits Limits
+	guard  Guard
+	audit  Auditor
 }
+
+// SetGuard turns on server-side caller checks for the HTTP API. Without a guard only the "direct call" rule applies.
+func (s *Service) SetGuard(g Guard) { s.guard = g }
+
+// SetAudit records cross-extension reads.
+func (s *Service) SetAudit(a Auditor) { s.audit = a }
 
 // Open opens <dir>/extkv.db (in memory for an empty dir). A nil limits means the defaults.
 func Open(dir string, limits Limits) (*Service, error) {
@@ -85,6 +116,7 @@ type Item struct {
 	Key       string          `json:"key"`
 	Value     json.RawMessage `json:"value"`
 	UpdatedAt string          `json:"updatedAt"`
+	Shared    bool            `json:"shared,omitempty"` // readable by extensions holding kv:read:<this extension>
 }
 
 var (

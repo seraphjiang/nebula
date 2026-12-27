@@ -563,9 +563,15 @@ func bootImports(t *testing.T, h *harness, tn, user string) map[string]string {
 	return b.ImportMap.Imports
 }
 
-func (h *harness) asset(rev string) int {
+func (h *harness) asset(rev string) int { return h.assetAs("adm-a", rev) }
+
+func (h *harness) assetAs(token, rev string) int {
 	h.t.Helper()
-	resp, err := http.Get(h.ts.URL + "/ext/" + ext + "/" + rev + "/web/index.js")
+	req, _ := http.NewRequest("GET", h.ts.URL+"/ext/"+ext+"/"+rev+"/web/index.js", nil)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -610,6 +616,10 @@ func TestRegistryInstallsAreHotLoadedPerTenant(t *testing.T) {
 	}
 	if h.asset(strings.Split(a1, "/")[3]) != 200 {
 		t.Fatal("approved version asset not served")
+	}
+	// S-001: content is per tenant and per login: B cannot fetch A's 1.1.0 by its address, nobody anonymous can fetch anything
+	if h.assetAs("adm-b", strings.Split(a1, "/")[3]) != 404 || h.assetAs("", rev0) != 404 || h.assetAs("adm-b", rev0) != 200 {
+		t.Fatal("extension assets are not tenant scoped and authenticated")
 	}
 	// the view reflects the tenant's own version
 	if v, _ := h.ext.Get(ctxB, ext); v.Version != "1.0.0" {

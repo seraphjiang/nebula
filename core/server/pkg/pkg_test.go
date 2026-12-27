@@ -188,7 +188,7 @@ func TestReadRejectsHashMismatchAndExtraFiles(t *testing.T) {
 func TestReadEnforcesLimits(t *testing.T) {
 	m := ent{name: "nebula.json", body: goodManifest}
 	js := ent{name: "web/index.js", body: "x"}
-	big := ent{name: "web/big.bin", body: strings.Repeat("A", 4<<20)}
+	big := ent{name: "web/big.txt", body: strings.Repeat("A", 4<<20)}
 	a := rawTar(t, []ent{m, js, big}, true)
 	if _, err := Read(a, Limits{MaxFileSize: 1 << 20}); err == nil || !strings.Contains(err.Error(), "file limit") {
 		t.Fatalf("file size: %v", err)
@@ -253,4 +253,20 @@ func mustPack(t *testing.T) []byte {
 		t.Fatal(err)
 	}
 	return b
+}
+
+func TestWebTreeRefusesDocumentsAndUnknownTypes(t *testing.T) {
+	m := ent{name: "nebula.json", body: goodManifest}
+	js := ent{name: "web/index.js", body: "x"}
+	for _, name := range []string{"web/a.html", "web/a.HTM", "web/sub/a.xhtml", "web/i.svg", "web/i.Svg", "web/d.xml", "web/d.pdf", "web/x.exe", "web/noext", "Web/a.html"} {
+		_, err := Read(rawTar(t, []ent{m, js, {name: name, body: "x"}}, true), Limits{})
+		if err == nil || !strings.Contains(err.Error(), name) || !strings.Contains(err.Error(), "web/") {
+			t.Errorf("%s: want a clear refusal naming the file, got %v", name, err)
+		}
+	}
+	for _, name := range []string{"web/a.css", "web/a.json", "web/a.map", "web/a.png", "web/a.woff2", "web/a.wasm", "web/src/a.tsx", "web/README.md", "docs/guide.html", "server/ext.wasm"} {
+		if _, err := Read(rawTar(t, []ent{m, js, {name: name, body: "x"}}, true), Limits{}); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
 }

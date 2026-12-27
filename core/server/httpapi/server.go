@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -295,6 +296,9 @@ func (s *Server) opHandler(op *spec.Operation) http.HandlerFunc {
 		}
 		if r.Header.Get("X-Nebula-Source") == "automation" {
 			ctx = tenant.WithSource(ctx, "automation") // audit label only, see tenant.WithSource
+		}
+		if x := r.Header.Get("X-Nebula-Ext"); x != "" && len(x) <= 128 && extIDPattern.MatchString(x) {
+			ctx = tenant.WithExtCaller(ctx, x) // S-003: the SDK names the calling extension; extkv checks it
 		}
 		r = r.WithContext(ctx)
 		if op.ID == "mcp" {
@@ -611,27 +615,73 @@ func (s *Server) serveLLMs(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write([]byte(b.String()))
 }
 
-// serveExtAsset serves only the web/ subtree of a catalog extension. Server code and manifests are never served.
+var extIDPattern = regexp.MustCompile(`^[a-z0-9]+(\.[a-z0-9-]+)+$`)
+
+// extTokenCookie carries a bearer token for /ext/ requests made by the browser's module and stylesheet loaders, which
+// cannot add an Authorization header (development token mode only; the cookie is scoped to the /ext/ path).
+const extTokenCookie = "nebula_ext_token"
+
+// extHeaders are on every /ext/ response, success or not. `sandbox` gives a document navigated to an extension file an
+// opaque origin (no cookie, no storage, no /v1); it does not stop import() of a module, which runs under the importer's policy.
+func extHeaders(h http.Header) {
+	h.Set("Content-Security-Policy", "sandbox; default-src 'none'; frame-ancestors 'none'")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Cross-Origin-Resource-Policy", "same-origin")
+	h.Set("Referrer-Policy", "no-referrer")
+}
+
+// serveExtAsset serves only the web/ subtree of a catalog extension, only to an authenticated principal whose tenant
+// runs that exact content, and only file types that are not documents (S-001). Server code and manifests are never
+// served. Every refusal is the same 404, so a caller cannot tell "not yours" from "does not exist".
 func (s *Server) serveExtAsset(w http.ResponseWriter, r *http.Request) {
+	extHeaders(w.Header())
+	notFound := func() { s.writeErr(w, r, apierr.NotFound("no such extension asset", "")) }
 	id, ver, rest := r.PathValue("id"), r.PathValue("version"), r.PathValue("path")
-	e, ok := s.cat.Content(id, ver)
-	if ok && s.ext != nil && !s.ext.AssetAllowed(id, e.Manifest.Version) {
-		ok = false // revoked content stops being served as soon as the revocation is seen
+	p, authed := s.authenticate(r)
+	if !authed {
+		if c, err := r.Cookie(extTokenCookie); err == nil && c.Value != "" && r.Header.Get("Authorization") == "" {
+			r2 := r.Clone(r.Context())
+			tok, uerr := url.QueryUnescape(c.Value)
+			if uerr == nil {
+				r2.Header.Set("Authorization", "Bearer "+tok)
+				p, authed = s.authenticate(r2)
+			}
+		}
 	}
-	if !ok || !strings.HasPrefix(rest, "web/") || strings.HasSuffix(rest, "/") {
-		s.writeErr(w, r, apierr.NotFound("no such extension asset", ""))
+	if !authed {
+		notFound()
 		return
 	}
+	e, ok := s.cat.ContentFor(p.TenantID, id, ver)
+	if ok && s.ext != nil {
+		if !s.ext.AssetAllowed(id, e.Manifest.Version) {
+			ok = false // revoked content stops being served as soon as the revocation is seen
+		} else if !s.ext.AssetVisible(tenant.WithPrincipal(r.Context(), p), id, e.Manifest.Version) {
+			ok = false // the tenant has not installed it (or has blocked it)
+		}
+	}
+	ctype, servable := manifest.ServableWebType(rest)
+	if !ok || !servable || !strings.HasPrefix(rest, "web/") || strings.HasSuffix(rest, "/") {
+		notFound()
+		return
+	}
+	// Private: a shared cache must not hand one tenant's bundle to another.
+	w.Header().Set("Vary", "Cookie, Authorization")
+	w.Header().Set("Content-Type", ctype)
 	full := filepath.Join(e.Dir, filepath.FromSlash(rest))
 	real, err := filepath.EvalSymlinks(full)
 	root, rerr := filepath.EvalSymlinks(filepath.Join(e.Dir, "web"))
 	if err != nil || rerr != nil || !strings.HasPrefix(real, root+string(os.PathSeparator)) {
-		s.writeErr(w, r, apierr.NotFound("no such extension asset", ""))
+		notFound()
+		return
+	}
+	if _, ok := manifest.ServableWebType(real); !ok { // a link must not turn a script name into a document
+		notFound()
 		return
 	}
 	fi, err := os.Stat(real)
 	if err != nil || fi.IsDir() {
-		s.writeErr(w, r, apierr.NotFound("no such extension asset", ""))
+		notFound()
 		return
 	}
 	if fi.Size() > compressMaxSize {
@@ -641,7 +691,7 @@ func (s *Server) serveExtAsset(w http.ResponseWriter, r *http.Request) {
 	}
 	data, err := os.ReadFile(real)
 	if err != nil {
-		s.writeErr(w, r, apierr.NotFound("no such extension asset", ""))
+		notFound()
 		return
 	}
 	// An extension's files are always revalidated (the same version can be republished, and a tenant-uploaded extension may name a file

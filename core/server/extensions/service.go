@@ -308,6 +308,16 @@ func (s *Service) AssetAllowed(id, version string) bool {
 	return !r
 }
 
+// AssetVisible says whether the calling tenant has this extension installed at this version and has not blocked it:
+// the tenant check behind /ext/ (S-001). The principal comes from ctx.
+func (s *Service) AssetVisible(ctx context.Context, id, version string) bool {
+	if _, err := principal(ctx); err != nil {
+		return false
+	}
+	te, ok, err := s.st.GetExt(ctx, id)
+	return err == nil && ok && te.Version == version && te.Policy != "blocked"
+}
+
 // effectiveEnabled says whether the extension loads for the current user.
 func (s *Service) effectiveEnabled(ctx context.Context, te store.TenantExt, entry *manifest.Entry) (bool, error) {
 	if entry == nil || te.Policy == "blocked" || s.revoked(te) || len(missing(entry.Manifest.Permissions, te.Granted)) > 0 {
