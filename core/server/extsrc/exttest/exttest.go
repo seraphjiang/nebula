@@ -130,6 +130,18 @@ func (p *Publisher) Revoke(id, version, reason string) {
 	p.WriteIndex()
 }
 
+// RevokeEntry publishes a revocation exactly as given (signature, withdrawn flag).
+func (p *Publisher) RevokeEntry(r registry.Revocation) {
+	p.revoked = append(p.revoked, r)
+	p.WriteIndex()
+}
+
+// DropRevocations removes every revocation from the next index (a registry that stops listing them).
+func (p *Publisher) DropRevocations() {
+	p.revoked = nil
+	p.WriteIndex()
+}
+
 // WriteIndex bumps the serial and writes index.json (and its signature when IndexKey is set).
 func (p *Publisher) WriteIndex() []byte {
 	p.serial++

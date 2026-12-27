@@ -165,6 +165,9 @@ func ownerOrder(exts []extensions.Extension) []int {
 	}
 	sort.SliceStable(idx, func(a, b int) bool {
 		x, y := exts[idx[a]], exts[idx[b]]
+		if xb, yb := cannotOwn(x), cannotOwn(y); xb != yb { // a revoked or blocked extension never outranks a working one (S-009)
+			return yb
+		}
 		if x.Verified != y.Verified {
 			return x.Verified
 		}
@@ -174,6 +177,12 @@ func ownerOrder(exts []extensions.Extension) []int {
 		return x.ID < y.ID
 	})
 	return idx
+}
+
+// cannotOwn: a revoked, blocked or ungranted extension must not hold an id or alias, or a hostile pack that got itself revoked would
+// keep the legitimate replacement out (a denial of service on the id).
+func cannotOwn(e extensions.Extension) bool {
+	return e.Policy == "blocked" || e.State == "revoked" || !slices.Contains(e.GrantedPermissions, manifest.VizRenderPermission)
 }
 
 // List resolves every type for the caller's tenant, in id order, and the packs that provide them.
@@ -210,7 +219,9 @@ func (s *Service) List(ctx context.Context) (List, error) {
 			if first, dup := owner[v.ID]; dup {
 				ti.State, ti.DisabledBy, ti.Incompatible = "blocked", "", fmt.Sprintf("id %s is already provided by %s", v.ID, first)
 			} else {
-				owner[v.ID] = e.ID
+				if packState != "blocked" {
+					owner[v.ID] = e.ID // a blocked pack is listed (so the admin sees why) but never holds the id
+				}
 				if v.Engines != nil && v.Engines.Viz != "" && why == "" {
 					if ok, _ := semver.Satisfies(APIVersion, v.Engines.Viz); !ok {
 						ti.Incompatible = fmt.Sprintf("built for visualization contract %s, this server offers %s", v.Engines.Viz, APIVersion)
@@ -227,6 +238,9 @@ func (s *Service) List(ctx context.Context) (List, error) {
 					}
 					if first, taken := aliasOwner[al]; taken && first != e.ID {
 						continue
+					}
+					if packState == "blocked" {
+						continue // a blocked pack does not hold aliases either
 					}
 					aliasOwner[al] = e.ID
 					kept = append(kept, al)

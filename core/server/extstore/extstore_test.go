@@ -86,6 +86,16 @@ func (r *pubRegistry) revoke(version, reason string) {
 	r.writeIndex()
 }
 
+func (r *pubRegistry) revokeEntry(rv registry.Revocation) {
+	r.revoked = append(r.revoked, rv)
+	r.writeIndex()
+}
+
+func (r *pubRegistry) dropRevocations() {
+	r.revoked = nil
+	r.writeIndex()
+}
+
 func (r *pubRegistry) writeIndex() []byte {
 	r.serial++
 	b, _ := json.Marshal(registry.Index{Schema: 1, Serial: r.serial, Extensions: []registry.Extension{{ID: ext, Name: "Hello", Publisher: "acme", Versions: r.entries}}, Revoked: r.revoked})
@@ -159,7 +169,7 @@ func (h *harness) open() {
 	if h.svc != nil {
 		h.svc.Close()
 	}
-	cfg := Config{DBDir: h.dbDir, Dir: filepath.Join(h.dbDir, "store"), Catalog: h.cat}
+	cfg := Config{DBDir: h.dbDir, Dir: filepath.Join(h.dbDir, "store"), Catalog: h.cat, RegistryRevokeNamespaces: []string{"acme."}}
 	if h.cfgMod != nil {
 		h.cfgMod(&cfg)
 	}
@@ -563,9 +573,15 @@ func bootImports(t *testing.T, h *harness, tn, user string) map[string]string {
 	return b.ImportMap.Imports
 }
 
-func (h *harness) asset(rev string) int {
+func (h *harness) asset(rev string) int { return h.assetAs("adm-a", rev) }
+
+func (h *harness) assetAs(token, rev string) int {
 	h.t.Helper()
-	resp, err := http.Get(h.ts.URL + "/ext/" + ext + "/" + rev + "/web/index.js")
+	req, _ := http.NewRequest("GET", h.ts.URL+"/ext/"+ext+"/"+rev+"/web/index.js", nil)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -610,6 +626,10 @@ func TestRegistryInstallsAreHotLoadedPerTenant(t *testing.T) {
 	}
 	if h.asset(strings.Split(a1, "/")[3]) != 200 {
 		t.Fatal("approved version asset not served")
+	}
+	// S-001: content is per tenant and per login: B cannot fetch A's 1.1.0 by its address, nobody anonymous can fetch anything
+	if h.assetAs("adm-b", strings.Split(a1, "/")[3]) != 404 || h.assetAs("", rev0) != 404 || h.assetAs("adm-b", rev0) != 200 {
+		t.Fatal("extension assets are not tenant scoped and authenticated")
 	}
 	// the view reflects the tenant's own version
 	if v, _ := h.ext.Get(ctxB, ext); v.Version != "1.0.0" {

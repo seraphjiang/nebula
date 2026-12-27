@@ -422,3 +422,46 @@ func TestAuditFailureIsLoggedNotDropped(t *testing.T) {
 		t.Error("a failed audit write was dropped silently")
 	}
 }
+
+type fakeGate map[string]bool
+
+func (g fakeGate) Revoked(id, version string) (string, bool) { return "revoked", g[id+"@"+version] }
+
+// S-009: a revoked pack is listed (so an admin sees why) but never owns an id or alias, even when it was installed first and
+// sorts first; the working replacement then owns it. Before the fix the revoked pack kept the id and blocked the replacement.
+func TestRevokedPackNeverOwnsAnId(t *testing.T) {
+	w := newWorldHook(t, false)
+	gate := fakeGate{}
+	w.ext.SetGate(gate)
+	w.install(t, "A", "x.packb") // x.viz.pie, installed first
+	time.Sleep(5 * time.Millisecond)
+	w.install(t, "A", "x.aaa") // the replacement
+	gate["x.packb@1.0.0"] = true
+	l, err := w.svc.List(as("A", "read"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	byExt := map[string]TypeInfo{}
+	for _, it := range l.Items {
+		if it.ID == "x.viz.pie" {
+			byExt[it.Extension] = it
+		}
+	}
+	if byExt["x.aaa"].State != "enabled" || byExt["x.packb"].State != "blocked" || strings.Contains(byExt["x.aaa"].Incompatible, "already provided") {
+		t.Fatalf("revoked pack kept the id: %+v", byExt)
+	}
+	// and a revoked pack's aliases do not shadow the working pack's
+	w2 := newWorldHook(t, false)
+	g2 := fakeGate{}
+	w2.ext.SetGate(g2)
+	w2.install(t, "A", "x.al1")
+	time.Sleep(5 * time.Millisecond)
+	w2.install(t, "A", "x.al2")
+	g2["x.al1@1.0.0"] = true
+	l2, _ := w2.svc.List(as("A", "read"))
+	for _, it := range l2.Items {
+		if it.Extension == "x.al2" && !strings.Contains(strings.Join(it.Aliases, ","), "grafana:one") {
+			t.Fatalf("a revoked pack kept the alias: %+v", it)
+		}
+	}
+}

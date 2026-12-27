@@ -178,6 +178,7 @@ Playwright UI tests start their own `nebula` on an ephemeral loopback port with 
 8. Is destructive behaviour behind confirmation and audited?
 9. Run the hygiene scan (`go test ./core/server/hygiene`).
 10. Run the static scan (`npm run test:security`, `node scripts/security-scan.mjs`): no new finding at high or above; a new allowlist entry in `security/scan-allowlist.json` needs a justification a reviewer would accept. New code that talks to the network goes through `netguard` (the scan flags `GO-SSRF-UNGUARDED`), new extension code uses `ctx.*` and no origin storage, `eval`, `innerHTML` with data or absolute URLs. A hole you find is reported ranked with its fix and what extensions must redo (`docs/SECURITY-SCANNING.md`, section 5).
+11. Extension files: `/ext/` is authenticated, tenant scoped and type allowlisted (`core/server/manifest/webtypes.go`); never ship `.html`, `.svg`, `.xml` or `.pdf` under `web/` (the package reader refuses them; build images as png or webp, markup into the bundle). New JSON Schema compilers come from `schemasafe.NewCompiler` (package `core/schemasafe`) only (a test enforces it). A revocation never lifts by absence and needs authority (`docs/SECURITY-POLICY.md` section 5; operator grants in `revokeNamespaces`); network registries need operator index keys. A server started without `--dev` refuses development defaults.
 
 ## 10. Where to look and where to record
 

@@ -21,14 +21,21 @@ func init() {
 		Description: "A registry laid out as index.json plus <id>/<version>/<id>-<version>.nebulaext, served over http(s) or read from a directory. Operator configured only for file paths.",
 		Schema: json.RawMessage(`{"type":"object","additionalProperties":false,"required":["url"],"properties":{
 		  "url":{"type":"string","maxLength":1024,"description":"http(s) URL, file:// URL or directory"},
-		  "refreshSeconds":{"type":"integer","minimum":0,"maximum":86400,"description":"Reuse a fetched index for this long (default 60)"}}}`),
+		  "refreshSeconds":{"type":"integer","minimum":0,"maximum":86400,"description":"Reuse a fetched index for this long (default 60)"},
+		  "revokeNamespaces":{"type":"array","maxItems":32,"items":{"type":"string","pattern":"^[a-z0-9]+(\\.[a-z0-9-]+)*\\.$"},"description":"Id prefixes (such as acme.) whose revocations this registry may publish unsigned. Never nebula."},
+		  "allowUnsignedIndex":{"type":"boolean","description":"Development only: accept an index without a signature from a network registry (logged loudly)"}}}`),
 		New: func(env Env, name string, settings json.RawMessage) (Source, error) {
 			var s struct {
-				URL            string `json:"url"`
-				RefreshSeconds *int   `json:"refreshSeconds"`
+				URL                string   `json:"url"`
+				RefreshSeconds     *int     `json:"refreshSeconds"`
+				RevokeNamespaces   []string `json:"revokeNamespaces"`
+				AllowUnsignedIndex bool     `json:"allowUnsignedIndex"`
 			}
 			if err := json.Unmarshal(settings, &s); err != nil {
 				return nil, fmt.Errorf("%w: %v", ErrInvalid, err)
+			}
+			if env.Scope != ScopePlatform && (len(s.RevokeNamespaces) > 0 || s.AllowUnsignedIndex) {
+				return nil, fmt.Errorf("%w: revokeNamespaces and allowUnsignedIndex are operator settings", ErrInvalid)
 			}
 			if u, err := url.Parse(s.URL); err == nil && u.Scheme != "http" && u.Scheme != "https" && env.Scope != ScopePlatform {
 				return nil, fmt.Errorf("%w: only platform operators may use file registries; use an http(s) URL or an s3 source", ErrInvalid)
@@ -37,11 +44,11 @@ func init() {
 			if s.RefreshSeconds != nil {
 				ttl = time.Duration(*s.RefreshSeconds) * time.Second
 			}
-			c, err := registry.New(name, s.URL, registry.Options{HTTP: env.httpClient(), IndexKeys: env.IndexKeys, State: stateFor(env, name), CacheTTL: ttl, Now: env.Now})
+			c, err := registry.New(name, s.URL, registry.Options{HTTP: env.httpClient(), IndexKeys: env.IndexKeys, AllowUnsignedIndex: s.AllowUnsignedIndex, State: stateFor(env, name), CacheTTL: ttl, Now: env.Now})
 			if err != nil {
 				return nil, fmt.Errorf("%w: %v", ErrInvalid, err)
 			}
-			return &RegistrySource{c: c, typ: "registry"}, nil
+			return &RegistrySource{c: c, typ: "registry", revokeNS: cleanNamespaces(s.RevokeNamespaces)}, nil
 		},
 	})
 	RegisterSourceType(SourceType{
@@ -53,22 +60,29 @@ func init() {
 		  "region":{"type":"string","pattern":"^[a-z0-9-]{2,32}$"},
 		  "endpoint":{"type":"string","maxLength":512},
 		  "credentialsRef":{"type":"string","maxLength":256,"pattern":"^(vault|env|file):.+$"},
-		  "refreshSeconds":{"type":"integer","minimum":0,"maximum":86400}}}`),
+		  "refreshSeconds":{"type":"integer","minimum":0,"maximum":86400},
+		  "revokeNamespaces":{"type":"array","maxItems":32,"items":{"type":"string","pattern":"^[a-z0-9]+(\\.[a-z0-9-]+)*\\.$"}},
+		  "allowUnsignedIndex":{"type":"boolean"}}}`),
 		New: func(env Env, name string, settings json.RawMessage) (Source, error) {
 			cl, err := s3ClientFromSettings(env, settings)
 			if err != nil {
 				return nil, err
 			}
 			var s struct {
-				RefreshSeconds *int `json:"refreshSeconds"`
+				RefreshSeconds     *int     `json:"refreshSeconds"`
+				RevokeNamespaces   []string `json:"revokeNamespaces"`
+				AllowUnsignedIndex bool     `json:"allowUnsignedIndex"`
 			}
 			_ = json.Unmarshal(settings, &s)
+			if env.Scope != ScopePlatform && (len(s.RevokeNamespaces) > 0 || s.AllowUnsignedIndex) {
+				return nil, fmt.Errorf("%w: revokeNamespaces and allowUnsignedIndex are operator settings", ErrInvalid)
+			}
 			ttl := time.Minute
 			if s.RefreshSeconds != nil {
 				ttl = time.Duration(*s.RefreshSeconds) * time.Second
 			}
-			rc := registry.NewFetched(name, s3Fetcher{cl}, registry.Options{IndexKeys: env.IndexKeys, State: stateFor(env, name), CacheTTL: ttl, Now: env.Now})
-			return &RegistrySource{c: rc, typ: "s3"}, nil
+			rc := registry.NewFetched(name, s3Fetcher{cl}, registry.Options{IndexKeys: env.IndexKeys, AllowUnsignedIndex: s.AllowUnsignedIndex, State: stateFor(env, name), CacheTTL: ttl, Now: env.Now})
+			return &RegistrySource{c: rc, typ: "s3", revokeNS: cleanNamespaces(s.RevokeNamespaces)}, nil
 		},
 	})
 }
@@ -108,8 +122,31 @@ func (f s3Fetcher) Fetch(ctx context.Context, rel string, limit int64, etag stri
 
 // RegistrySource adapts registry.Client (index replay protection, ETag caching, sha256 and size checks) to Source.
 type RegistrySource struct {
-	c   *registry.Client
-	typ string
+	c        *registry.Client
+	typ      string
+	revokeNS []string // operator granted: id prefixes whose unsigned revocations from this registry count
+}
+
+// RevokeNamespaces implements RevocationScoper.
+func (r *RegistrySource) RevokeNamespaces() []string { return r.revokeNS }
+
+// cleanNamespaces drops anything that would let a registry reach first-party ids or everything.
+func cleanNamespaces(in []string) []string {
+	var out []string
+	for _, n := range in {
+		if n == "" || n == "." || !strings.HasSuffix(n, ".") || strings.HasPrefix(n, "nebula.") || n == "nebula." {
+			continue
+		}
+		out = append(out, n)
+	}
+	return out
+}
+
+// WithRevokeNamespaces returns the source with an operator grant (used for registries configured outside settings).
+func (r *RegistrySource) WithRevokeNamespaces(ns []string) *RegistrySource {
+	c := *r
+	c.revokeNS = cleanNamespaces(ns)
+	return &c
 }
 
 // FromRegistry wraps an existing registry client as a Source.
@@ -243,7 +280,7 @@ func (r *RegistrySource) Revocations(ctx context.Context) ([]Revocation, error) 
 	}
 	out := make([]Revocation, 0, len(idx.Revoked))
 	for _, rv := range idx.Revoked {
-		out = append(out, Revocation{ID: rv.ID, Version: rv.Version, Reason: rv.Reason})
+		out = append(out, Revocation{ID: rv.ID, Version: rv.Version, Reason: rv.Reason, Withdrawn: rv.Withdrawn, Signature: rv.Signature})
 	}
 	return out, nil
 }

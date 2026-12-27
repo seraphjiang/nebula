@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
+	"nebula.dev/nebula/core/schemasafe"
 )
 
 // Schema lazily compiles a JSON Schema and validates documents against it.
@@ -26,7 +27,7 @@ func (s *Schema) compile() (*jsonschema.Schema, error) {
 			s.err = err
 			return
 		}
-		c := jsonschema.NewCompiler()
+		c := schemasafe.NewCompiler()
 		if s.err = c.AddResource("nebula://s.json", doc); s.err != nil {
 			return
 		}

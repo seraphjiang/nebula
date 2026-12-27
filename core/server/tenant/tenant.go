@@ -95,3 +95,16 @@ func WithSource(ctx context.Context, s string) context.Context {
 
 // SourceFrom returns the label set by WithSource, or "" for an ordinary request.
 func SourceFrom(ctx context.Context) string { s, _ := ctx.Value(sourceKey{}).(string); return s }
+
+type extCallerKey struct{}
+
+// WithExtCaller records which extension says it is making the request (the X-Nebula-Ext header the SDK sets). Until
+// extension-bound capability tokens exist (S-002) this is a claim by code in the browser, so it can only NARROW what is
+// allowed (the claimed extension's own grants apply); it never widens a caller beyond what the session can already do
+// and it is never the only barrier for tenant isolation.
+func WithExtCaller(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, extCallerKey{}, id)
+}
+
+// ExtCallerFrom returns the claimed calling extension id, or "" for a direct session call.
+func ExtCallerFrom(ctx context.Context) string { s, _ := ctx.Value(extCallerKey{}).(string); return s }

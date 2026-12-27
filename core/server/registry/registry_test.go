@@ -200,7 +200,7 @@ func TestHTTPRegistryETagAndOutageFallback(t *testing.T) {
 		http.StripPrefix("/reg", fs).ServeHTTP(w, r)
 	}))
 	defer srv.Close()
-	c, err := New("main", srv.URL+"/reg", Options{})
+	c, err := New("main", srv.URL+"/reg", Options{AllowUnsignedIndex: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -269,5 +269,31 @@ func TestCompareVersions(t *testing.T) {
 	}
 	if CompareVersions("1.0.0+a", "1.0.0+b") != 0 {
 		t.Error("build metadata should be ignored")
+	}
+}
+
+// S-005 gap 3: a registry reached over the network without operator index keys is refused, not trusted.
+func TestNetworkRegistryWithoutIndexKeysIsRefused(t *testing.T) {
+	dir := t.TempDir()
+	publish(t, dir, 1, nil)
+	srv := httptest.NewServer(http.FileServer(http.Dir(dir)))
+	defer srv.Close()
+	c, err := New("main", srv.URL, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Index(context.Background()); !errors.Is(err, ErrUnsignedIndex) {
+		t.Fatalf("unsigned network index accepted: %v", err)
+	}
+	// a local directory registry (development) and an explicit opt-in still work
+	if f, _ := New("local", dir, Options{}); f != nil {
+		if _, err := f.Index(context.Background()); err != nil {
+			t.Fatalf("file registry: %v", err)
+		}
+	}
+	if o, _ := New("opt", srv.URL, Options{AllowUnsignedIndex: true}); o != nil {
+		if _, err := o.Index(context.Background()); err != nil {
+			t.Fatalf("explicit opt-in: %v", err)
+		}
 	}
 }

@@ -13,6 +13,7 @@ import (
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"gopkg.in/yaml.v3"
+	"nebula.dev/nebula/core/schemasafe"
 )
 
 // Job is a migration job file (docs/MIGRATION.md, section 5).
@@ -286,7 +287,7 @@ func ValidateConfig(schema json.RawMessage, cfg map[string]any) error {
 	if err != nil {
 		return fmt.Errorf("config schema: %w", err)
 	}
-	c := jsonschema.NewCompiler()
+	c := schemasafe.NewCompiler()
 	if err := c.AddResource("mem://cfg", doc); err != nil {
 		return err
 	}

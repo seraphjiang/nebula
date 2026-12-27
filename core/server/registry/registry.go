@@ -69,6 +69,21 @@ type Revocation struct {
 	ID      string `json:"id"`
 	Version string `json:"version"` // "*" revokes every version
 	Reason  string `json:"reason,omitempty"`
+	// Withdrawn lifts a revocation. It is the only way to: a revocation that is merely absent from a later index stays
+	// in force (S-005 gap 2), and a withdrawal needs the same authority as the revocation it lifts.
+	Withdrawn bool `json:"withdrawn,omitempty"`
+	// Signature is an optional minisign signature (trusted comment "revocation") over RevocationMessage(id, version, withdrawn).
+	// A revocation that carries a valid signature from the operator advisory key, from the key pinned for the extension, or (for
+	// first-party ids) from the first-party key is honoured wherever it was published; see extstore authorizeRevocation.
+	Signature string `json:"signature,omitempty"`
+}
+
+// RevocationMessage is what a revocation signature covers.
+func RevocationMessage(id, version string, withdrawn bool) []byte {
+	if withdrawn {
+		return []byte("nebula-revocation-withdrawn\n" + id + "@" + version)
+	}
+	return []byte("nebula-revocation\n" + id + "@" + version)
 }
 
 type Index struct {
@@ -151,8 +166,12 @@ type Options struct {
 	HTTP      *http.Client
 	IndexKeys *sign.Keyring // when non-nil and non-empty, index.json must carry a valid signature from one of them
 	State     State
-	CacheTTL  time.Duration // how long an index is reused without asking the server; 0 means always revalidate
-	Now       func() time.Time
+	// AllowUnsignedIndex lets a registry that is not a local file or directory serve an index without a signature
+	// (S-005 gap 3). Off by default: without operator index keys such a registry is refused, because anyone on the path
+	// (a mirror, a proxy, a compromised host) could drop revocations or add versions. Only for development.
+	AllowUnsignedIndex bool
+	CacheTTL           time.Duration // how long an index is reused without asking the server; 0 means always revalidate
+	Now                func() time.Time
 }
 
 type Client struct {
@@ -315,7 +334,13 @@ func (c *Client) Index(ctx context.Context) (*Index, error) {
 	return idx, nil
 }
 
+// ErrUnsignedIndex is returned for a network registry that has no index keys and has not been explicitly allowed to go without.
+var ErrUnsignedIndex = errors.New("index signature keys are required for a registry that is not a local directory")
+
 func (c *Client) accept(ctx context.Context, body []byte) (*Index, string, error) {
+	if (c.opt.IndexKeys == nil || c.opt.IndexKeys.Len() == 0) && c.base.Scheme != "file" && !c.opt.AllowUnsignedIndex {
+		return nil, "", fmt.Errorf("%w: registry %s needs operator index keys (registry.index_key_file) or an explicit allow_unsigned_index for this registry (development only)", ErrUnsignedIndex, c.name)
+	}
 	if c.opt.IndexKeys != nil && c.opt.IndexKeys.Len() > 0 {
 		su, _ := c.resolve("index.json.minisig")
 		sf, err := c.get(ctx, su, MaxSigSize, "")

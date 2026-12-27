@@ -32,6 +32,12 @@ func init() {
 			Description: "Extension registries as name=URL (http, https, file or directory); the flag is repeatable and the first is the default."},
 		config.Key{Name: "registry.index_key_file", Type: config.String, Flag: "registry-index-key", Env: "NEBULA_REGISTRY_INDEX_KEY",
 			Description: "Minisign public key file; when set every registry index must be signed by it."},
+		config.Key{Name: "registry.advisory_key_file", Type: config.String, Env: "NEBULA_REGISTRY_ADVISORY_KEY",
+			Description: "Minisign public key file of the operator advisory key. A revocation entry signed by it is honoured for any non first-party id, whichever registry carried it. Keep it offline and separate from index and publisher keys."},
+		config.Key{Name: "registry.revoke_namespaces", Type: config.List, Env: "NEBULA_REGISTRY_REVOKE_NAMESPACES",
+			Description: "Id prefixes (each ends with a dot, such as acme.) whose unsigned revocations the --registry sources may publish. Without a grant a registry's unsigned revocations are ignored and audited; the nebula. namespace can never be granted (first-party ids are revoked only by the first-party key compiled into core). Sources in extensions.sources use their own revokeNamespaces setting."},
+		config.Key{Name: "registry.allow_unsigned_index", Type: config.Bool, Default: false, Env: "NEBULA_REGISTRY_ALLOW_UNSIGNED_INDEX",
+			Description: "DEVELOPMENT ONLY. Let --registry sources reached over http(s) serve an index without a signature (S-005). Off by default: a network registry needs registry.index_key_file. Local directories and file:// registries never need a key. The server logs a warning at start when this is on."},
 		config.Key{Name: "registry.refresh", Type: config.Duration, Flag: "registry-refresh", Default: 15 * time.Minute, Min: ptr(int64(0)),
 			Description: "How often to re-read registry indexes for revocations (0 disables)."},
 		config.Key{Name: "extensions.sources", Type: config.JSON, Default: "[]", Env: "NEBULA_EXTENSIONS_SOURCES",
@@ -82,6 +88,27 @@ func init() {
 					return httpapi.Module{}, nil, fmt.Errorf("registry index key: %w", err)
 				}
 				ring = sign.NewKeyring(pk)
+			}
+			var advisory *sign.Keyring
+			if f := env.Config.String("registry.advisory_key_file"); f != "" {
+				raw, err := os.ReadFile(f)
+				if err != nil {
+					return httpapi.Module{}, nil, fmt.Errorf("registry advisory key: %w", err)
+				}
+				pk, err := sign.ParsePublicKey(string(raw))
+				if err != nil {
+					return httpapi.Module{}, nil, fmt.Errorf("registry advisory key: %w", err)
+				}
+				advisory = sign.NewKeyring(pk)
+			}
+			allowUnsignedIndex := env.Config.Bool("registry.allow_unsigned_index")
+			if allowUnsignedIndex && env.Log != nil {
+				env.Log.Warn("registry.allow_unsigned_index is on: network registries may serve an unsigned index (anyone on the path can hide revocations). Development only.")
+			}
+			for _, spec := range regs { // fail at start, with the fix, not on the first install
+				if _, u, ok := strings.Cut(spec, "="); ok && (strings.HasPrefix(u, "http://") || strings.HasPrefix(u, "https://")) && ring == nil && !allowUnsignedIndex {
+					return httpapi.Module{}, nil, fmt.Errorf("--registry %q is a network registry but no index signature key is configured: set registry.index_key_file (--registry-index-key), or for development only registry.allow_unsigned_index", spec)
+				}
 			}
 			var platform []extsrc.Config
 			if raw := string(env.Config.JSON("extensions.sources")); raw != "" && raw != "null" {
@@ -149,6 +176,7 @@ func init() {
 				env.Ext.OnUninstall(func(_ context.Context, tn, id string) { scanSvc.Forget(tn, id) })
 			}
 			ecfg := extstore.Config{Scanner: scanSvc, DBDir: env.DBDir, Dir: filepath.Join(env.Home, "store"), DefaultAllowUnsigned: env.Dev, Catalog: env.Cat, Deps: env.Deps,
+				AdvisoryKeys: advisory, RegistryRevokeNamespaces: env.Config.List("registry.revoke_namespaces"), Dev: env.Dev,
 				PlatformSources: platform, SourceEnv: senv, Packages: pkgs, Secrets: vaultSecrets,
 				MaxUploadBytes: env.Config.Int("extensions.upload.max_bytes"),
 				ForbidUnsigned: !(env.Config.Bool("extensions.allow_unsigned") || env.Dev), TenantRegistriesDisabled: !env.Config.Bool("extensions.registries.tenant_enabled"),
@@ -163,7 +191,7 @@ func init() {
 						if !ok || name == "" || name == "local" {
 							return nil, fmt.Errorf("--registry %q: want name=URL (the name 'local' is reserved)", spec)
 						}
-						c, err := registry.New(name, u, registry.Options{IndexKeys: ring, State: st})
+						c, err := registry.New(name, u, registry.Options{IndexKeys: ring, AllowUnsignedIndex: allowUnsignedIndex, State: st})
 						if err != nil {
 							return nil, err
 						}

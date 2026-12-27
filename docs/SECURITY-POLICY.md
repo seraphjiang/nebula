@@ -198,3 +198,11 @@ X29.2 (scanner) and X29.3 (gates) consume the feed: install, update and admissio
 - `CHANGELOG.md` gets a "Security" entry per fix with the advisory id.
 - The test site is redeployed with a security fix at once (not on the usual cadence).
 - A person outside the project who finds a hole reports it privately to the operator contact in `SECURITY.md` (to be added with X29.2) and gets an answer within 2 working days.
+
+## 10. Advisories issued
+
+| Id | Hole | Severity | Extensions that must redo | Verbs | Deadline |
+|---|---|---|---|---|---|
+| NEBULA-SA-2026-0001 (`advisories/NEBULA-SA-2026-0001.json`) | S-001 extension files served as same-origin documents | blocker | `nebula.viz-basic`, `nebula.viz-text`, `nebula.viz-controls` (each ships `web/src/<type>/preview.svg`, and the manifest `preview` points at it), the scaffold of `nebula ext new --kind viz` and `templates/viz-pack` (they copy `preview.svg` into `web/`); any third-party package with `.html`, `.htm`, `.xhtml`, `.svg`, `.xml` or `.pdf` under `web/` | remove-feature (move the markup into the JavaScript bundle; thumbnails as png or webp), rebuild, bump, re-sign | 2027-01-03 |
+
+Those three first-party packs were not changed in the lane that closed S-001 (the visualization lane owns them), so `nebula ext pack` and uploads of them fail with `web/src/.../preview.svg: .svg files cannot be shipped in web/` until their previews are replaced and `contributes.visualizations[].preview` points at a png or webp. Their running copies keep working: the type chooser does not load previews yet, and when it does it must use png or webp (`/ext/` will not serve svg).

@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
+	"nebula.dev/nebula/core/schemasafe"
 	"nebula.dev/nebula/core/server/connector"
 	"nebula.dev/nebula/core/server/manifest"
 	"nebula.dev/nebula/core/server/query"
@@ -94,7 +95,7 @@ func compileSchema(raw json.RawMessage) error {
 	if err != nil {
 		return err
 	}
-	comp := jsonschema.NewCompiler()
+	comp := schemasafe.NewCompiler()
 	if err := comp.AddResource("ext://type", doc); err != nil {
 		return err
 	}

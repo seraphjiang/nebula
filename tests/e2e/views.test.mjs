@@ -202,6 +202,7 @@ for (const basePath of ["", "/nebula-test"]) {
       assert.equal(await sw.isChecked(), false);
 
       // 7. session expiry: the cookies vanish; the next API call lands on the sign-in screen with a notice
+      assert.deepEqual(errors, [], "no console errors before the session ends");
       await userCtx.clearCookies();
       await user.locator("nav a", { hasText: /^Hello$/ }).click();
       await user.locator("nav a", { hasText: "My extensions" }).click();
@@ -212,7 +213,9 @@ for (const basePath of ["", "/nebula-test"]) {
       await admin.getByRole("button", { name: "Sign out" }).click();
       await admin.waitForSelector('[data-view="login"]');
       assert.equal(await admin.getByText("Your session expired").count(), 0);
-      assert.deepEqual(errors, []);
+      // S-001: /ext/ answers only signed-in callers, so the browser's own stylesheet MIME complaint for the Hello route opened after the
+      // cookies vanished is the expected trace of an expired session (the request is refused with a JSON 404), nothing else is
+      assert.deepEqual(errors.filter((e) => !/\/ext\/nebula\.hello\/.*style\.css.*MIME type/.test(e)), []);
     } finally {
       for (const c of browser.contexts()) await c.close();
       s.stop();

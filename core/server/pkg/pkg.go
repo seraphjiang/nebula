@@ -123,6 +123,9 @@ func Pack(dir string, lim Limits) ([]byte, error) {
 		if err := ValidName(rel, lim.MaxPathLen); err != nil {
 			return fmt.Errorf("%s: %w", rel, err)
 		}
+		if err := manifest.CheckWebFile(rel); err != nil {
+			return err
+		}
 		if strings.HasPrefix(rel, ".nebulaext/") {
 			return fmt.Errorf("%s: the .nebulaext/ directory is reserved", rel)
 		}
@@ -223,6 +226,9 @@ func Read(archive []byte, lim Limits) (*Package, error) {
 		}
 		if err := ValidName(hd.Name, lim.MaxPathLen); err != nil {
 			return nil, fmt.Errorf("%q: %w", hd.Name, err)
+		}
+		if err := manifest.CheckWebFile(hd.Name); err != nil {
+			return nil, err
 		}
 		lower := strings.ToLower(hd.Name)
 		if seen[lower] {

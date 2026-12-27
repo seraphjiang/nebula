@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
+	"nebula.dev/nebula/core/schemasafe"
 
 	"nebula.dev/nebula/core/server/manifest"
 	"nebula.dev/nebula/core/server/registry"
@@ -130,7 +131,7 @@ func validateSettings(schema, settings json.RawMessage) error {
 	if err != nil {
 		return fmt.Errorf("internal: bad settings schema: %w", err)
 	}
-	c := jsonschema.NewCompiler()
+	c := schemasafe.NewCompiler()
 	if err := c.AddResource("settings.json", sch); err != nil {
 		return err
 	}

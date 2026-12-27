@@ -49,15 +49,22 @@ CREATE TABLE registry_state (registry TEXT PRIMARY KEY, serial INTEGER NOT NULL,
 CREATE TABLE sources (
   tenant TEXT NOT NULL, name TEXT NOT NULL, type TEXT NOT NULL, settings TEXT NOT NULL,
   created_by TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (tenant, name));
+`, `
+CREATE TABLE revoked_digests (
+  digest TEXT NOT NULL, ext_id TEXT NOT NULL, version TEXT NOT NULL, reason TEXT NOT NULL, seen_at TEXT NOT NULL,
+  PRIMARY KEY (digest, ext_id, version));
 `}
 
 type Config struct {
 	DBDir string // directory for the module SQLite files; empty means in-memory
 	Dir   string // where verified packages are extracted (shared, content addressed). Required.
-	// DefaultAllowUnsigned is the tenant policy before an admin sets one (dev mode only).
+	// DefaultAllowUnsigned is the tenant policy before an admin sets one (dev mode only). It needs Dev: a production start with
+	// it set is refused (S-019), so a development configuration cannot reach a production binary by accident.
 	DefaultAllowUnsigned bool
-	Registries           []*registry.Client // wrapped as platform sources; the first one is the default
-	Limits               pkg.Limits
+	// Dev says the server runs with --dev (loopback, well-known tokens).
+	Dev        bool
+	Registries []*registry.Client // wrapped as platform sources; the first one is the default
+	Limits     pkg.Limits
 	// PlatformSources are operator configured extension sources (config key extensions.sources), built through the
 	// source type registry after Registries; the first source overall is the default.
 	PlatformSources []extsrc.Config
@@ -88,6 +95,16 @@ type Config struct {
 	MaxUploadBytes int64
 	// Log receives operational warnings (a stored version failed its integrity check at startup). Optional.
 	Log func(msg string, args ...any)
+	// AdvisoryKeys is the operator advisory ring (config registry.advisory_key_file): a revocation entry signed by one of
+	// these keys is honoured for any non-first-party id, whichever registry carried it.
+	AdvisoryKeys *sign.Keyring
+	// FirstPartyKeys overrides the first-party ring compiled into core (tests only). Ids in the nebula. namespace can be
+	// revoked only by an entry signed with a first-party key; no registry grant, advisory key or pin reaches them.
+	FirstPartyKeys *sign.Keyring
+	// RegistryRevokeNamespaces is the operator grant for the registries given as Registries (config registry.revoke_namespaces):
+	// id prefixes (such as "acme.") whose unsigned revocations they may publish. Sources configured through PlatformSources
+	// carry their own "revokeNamespaces" setting.
+	RegistryRevokeNamespaces []string
 	// Catalog, when set, is hot-loaded: installs, approvals and rollbacks appear in boot and asset serving at
 	// once, and the active versions found in the database are loaded at startup.
 	Catalog *manifest.Catalog
@@ -164,6 +181,11 @@ func OpenWithState(cfg Config, st store.Store, al *audit.Log, build func(registr
 	if cfg.Dir == "" {
 		return nil, errors.New("extstore: package directory is required")
 	}
+	if cfg.DefaultAllowUnsigned && !cfg.Dev {
+		return nil, errors.New("extstore: the tenant default allow_unsigned=true is a development default and this server was not started with --dev; refusing to start. " +
+			"Run with --dev on loopback for development, or leave unsigned extensions off (tenants then need signed packages). " +
+			"To allow unsigned extensions deliberately, set extensions.allow_unsigned=true in the configuration file: that is the operator ceiling, and tenant admins still opt in per tenant")
+	}
 	db, err := store.OpenModuleDB(cfg.DBDir, "extstore", migrations)
 	if err != nil {
 		return nil, err
@@ -197,7 +219,7 @@ func OpenWithState(cfg Config, st store.Store, al *audit.Log, build func(registr
 	}
 	s.mgr = extsrc.NewManager(env, s)
 	for _, r := range cfg.Registries {
-		if err := s.mgr.AddPlatform(extsrc.FromRegistry(r)); err != nil {
+		if err := s.mgr.AddPlatform(extsrc.FromRegistry(r).WithRevokeNamespaces(cfg.RegistryRevokeNamespaces)); err != nil {
 			db.Close()
 			return nil, err
 		}
@@ -384,6 +406,7 @@ type Revocation struct {
 type RefreshResult struct {
 	Registries int          `json:"registries"`
 	Errors     []string     `json:"errors"`
+	Rejected   []string     `json:"rejected"` // revocation entries ignored because the source had no authority over the id
 	Revoked    []Revocation `json:"revoked"`
 	Affected   []string     `json:"affected"` // "tenant: id@version" installs now disabled
 }
@@ -621,6 +644,9 @@ func (s *Service) verify(ctx context.Context, tn string, src extsrc.Source, id, 
 	version = dl.Version
 	if rv, why := s.isRevoked(id, version); rv {
 		return nil, apierr.Forbidden("revoked", id+"@"+version+" is revoked: "+why, "Choose another version.")
+	}
+	if rv, why := s.digestRevoked(ctx, extsrc.Digest(dl.Archive)); rv { // same bytes under another version string or registry
+		return nil, apierr.Forbidden("revoked", id+"@"+version+" has the same content as a revoked package: "+why, "Choose another version.")
 	}
 	if dl.Meta.Digest != "" && extsrc.Digest(dl.Archive) != dl.Meta.Digest {
 		return nil, apierr.Conflict("registry_error", "the package from "+src.Name()+" does not match the digest it listed", "The source is inconsistent or was tampered with; nothing was installed.")
@@ -1221,6 +1247,12 @@ func (s *Service) installDependencies(ctx context.Context, steps []extdeps.Step,
 					return err
 				}
 				continue
+			}
+			if rv, why := s.isRevoked(st.ID, offers[0].Manifest.Version); rv { // a dependency is an install like any other (S-009)
+				return apierr.Forbidden("revoked", st.ID+"@"+offers[0].Manifest.Version+" is revoked: "+why, "Choose another version.")
+			}
+			if err := s.runChecks(ctx, offers[0].Manifest); err != nil {
+				return err
 			}
 			if err := s.st.PutExt(ctx, store.TenantExt{ID: st.ID, Version: offers[0].Manifest.Version, Policy: "blocked", InstalledAt: s.now().UTC()}); err != nil {
 				return err
