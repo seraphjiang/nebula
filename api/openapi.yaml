@@ -1358,6 +1358,7 @@ paths:
     get:
       operationId: journeyList
       x-nebula-scope: read
+      x-nebula-authz: { check: owner-or-admin }
       tags: [journeys]
       summary: Recorded journeys of this tenant, newest first. A person sees only their own; an admin (journey:read) may pass user to read someone else's, and every such read is written to the audit log. Empty unless telemetry.journey.mode is server.
       x-nebula-mcp: { readOnly: true }
@@ -1371,6 +1372,7 @@ paths:
     post:
       operationId: journeyIngest
       x-nebula-scope: read
+      x-nebula-authz: { check: self }
       x-nebula-session-only: true
       tags: [journeys]
       summary: Send a batch of journey steps recorded by the shell (convention nebula.journey v1, docs/REPLAY.md section 2). Needs a signed-in session. Refused with 404 journey_disabled unless telemetry.journey.mode is server. The server validates strictly, re-redacts, stamps source, tenant and person from the credential and ignores any such field in the body. At most 64 KB, 200 steps, 100 logs. Not an MCP tool, the shell sends it.
@@ -1383,6 +1385,7 @@ paths:
     delete:
       operationId: journeyDelete
       x-nebula-scope: read
+      x-nebula-authz: { check: owner-or-admin }
       tags: [journeys]
       summary: Delete journeys of a person. `user=me` deletes your own; any other user needs admin. Audited.
       x-nebula-mcp: { readOnly: false, requiresApproval: true }
@@ -1396,6 +1399,7 @@ paths:
     get:
       operationId: journeyPauseGet
       x-nebula-scope: read
+      x-nebula-authz: { check: self }
       tags: [journeys]
       summary: Whether recording of your own journeys is paused
       responses:
@@ -1404,6 +1408,7 @@ paths:
     put:
       operationId: journeyPauseSet
       x-nebula-scope: read
+      x-nebula-authz: { check: self }
       x-nebula-session-only: true
       tags: [journeys]
       summary: Pause or resume recording of your own journeys. A paused person's batches are dropped by the server. Not an MCP tool.
@@ -1419,6 +1424,7 @@ paths:
     get:
       operationId: journeyGet
       x-nebula-scope: read
+      x-nebula-authz: { check: owner-or-admin }
       tags: [journeys]
       summary: One journey with its steps and logs. Your own, or (admin, journey:read) anyone's in this tenant; reading someone else's is audited.
       x-nebula-mcp: { readOnly: true }

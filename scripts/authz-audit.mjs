@@ -12,6 +12,8 @@ import { fileURLToPath } from "node:url";
 // from the principal), owner (row owner check), owner-or-admin, allowlist (role/token datasource allowlist), admin
 // (admin scope only, tenant wide), ext (extension decides), tools (the MCP endpoint: read to connect, every tool re-checks its own scope).
 export const RESOURCE = {
+  journeyList: ["owner-or-admin", "own journeys; other people only for an admin, audited"], journeyGet: ["owner-or-admin", "same"], journeyIngest: ["self", "session only; tenant and person from the credential"],
+  journeyDelete: ["owner-or-admin", "own, or any for admin; audited"], journeyPauseGet: ["self", "own recording pause"], journeyPauseSet: ["self", "session only"],
   getHealth: ["public", "liveness only"], getVersion: ["scope", "static"], getBoot: ["self", "per user extension list, role names"],
   listExtensions: ["scope", "tenant catalog; blocked extensions hidden from non admin"], getExtension: ["scope", "same"],
   installExtension: ["admin", "tenant wide"], updateExtensionPolicy: ["admin", "tenant wide"], uninstallExtension: ["admin", "purges extension storage of the tenant"],

@@ -152,6 +152,12 @@ Scope source DEFAULT meant the spec default applied (S-032); since X38 the build
 | GET `/v1/feedback/{id}` | feedbackGet | read | explicit | tool | owner-or-admin | image and context reads by another admin are audited |
 | PATCH `/v1/feedback/{id}` | feedbackUpdate | admin | explicit | tool, approval | admin |  |
 | DELETE `/v1/feedback/{id}` | feedbackDelete | admin | explicit | tool, approval | admin |  |
+| GET `/v1/journeys` | journeyList | read | explicit | tool | owner-or-admin | own journeys; other people only for an admin, audited |
+| POST `/v1/journeys` | journeyIngest | read | explicit | no | self | session only; tenant and person from the credential |
+| DELETE `/v1/journeys` | journeyDelete | read | explicit | tool, approval | owner-or-admin | own, or any for admin; audited |
+| GET `/v1/journeys/pause` | journeyPauseGet | read | explicit | no | self | own recording pause |
+| PUT `/v1/journeys/pause` | journeyPauseSet | read | explicit | no | self | session only |
+| GET `/v1/journeys/{id}` | journeyGet | read | explicit | tool | owner-or-admin | same |
 | GET `/v1/migrate/types` | migrateTypes | read | explicit | tool | scope |  |
 | GET `/v1/migrate/jobs` | migrateJobList | admin | explicit | tool | admin |  |
 | POST `/v1/migrate/jobs` | migrateJobCreate | admin | explicit | tool, approval | admin |  |
