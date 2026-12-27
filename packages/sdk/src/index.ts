@@ -5,6 +5,10 @@ import type { PointsApi } from "./points";
 import type { TimeApi } from "./time";
 import type { VizApi } from "./viz";
 export * from "./viz";
+export { VizRegistry, vizEngineOk } from "./viz-registry";
+export type { VizListDTO } from "./viz-registry";
+export { applyDefaults, resolveOptions, checkEditorSchema } from "./viz-schema";
+export type { VizWidget, VizEditorField, VizEditorSection, VizEditorSchema, OptionsResult } from "./viz-schema";
 export type { TimeApi, TimeService, TimePersist, ResolvedRange } from "./time";
 export { resolveTimeRange, DEFAULT_TIME_RANGE } from "./time";
 

@@ -154,6 +154,8 @@ log:
 | `vault.previous_master_keys` | list | `(empty)` | `NEBULA_VAULT_PREVIOUS_MASTER_KEYS` |  | secret | Older base64 master keys that may still wrap data keys. Keep the previous key here while rotating with vault.master_key, run `nebula keys rotate`, then remove it. |
 | `vault.provider` | string | `local` | `NEBULA_VAULT_PROVIDER` |  |  | Where the master key (KEK) lives: local (a static key from vault.master_key, else the key file vault.key_file) or the name of a KMS provider registered by the build (none ships in this binary; see docs/CREDENTIALS.md). |
 | `vault.rotate_master` | bool | `false` |  | `--vault-rotate-master` |  | Rotate the vault master key at startup and re-wrap every data key, then continue. Same as running `nebula keys rotate` first. With vault.master_key it only re-wraps under the configured key (see docs/CREDENTIALS.md). |
+| `viz.disabled` | list | `(empty)` |  |  | tenant, hot | Visualization type ids an admin turned off for the tenant (ADR 0002). Saved dashboards keep the panels; they show the fallback until the type is turned back on. Change it with setVisualizationState. |
+| `viz.disabled_packs` | list | `(empty)` |  |  | tenant, hot | Extension ids whose visualization types an admin turned off for the tenant as a pack. Change it with setVisualizationPackState. |
 | `wasm.enabled` | bool | `false` |  | `--wasm` |  | Run sandboxed server-side (WASM) extensions found in the extensions directory. |
 | `wasm.extensions_dir` | string | `<server.home>/extensions` |  | `--wasm-extensions` |  | Directory scanned for extensions with a server entry. |
 

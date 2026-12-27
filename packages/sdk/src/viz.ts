@@ -51,6 +51,10 @@ export interface VizTypeInfo extends VizDeclaration {
   disabledBy?: "pack" | "type";
   /** Bundle entry of the owning extension, relative to its web root (lazily imported by the shell). */
   bundle?: string;
+  /** Why the type cannot be mounted (other contract major, id clash); the type is then listed but unusable. */
+  incompatible?: string;
+  /** Saved content that uses the type, when the server knows. */
+  usage?: { panels: number; dashboards: number };
 }
 
 /** Reference a saved panel keeps: type id, the type version it was saved with. */

@@ -7,6 +7,8 @@ import type {
 } from "./index";
 import { resolveRange } from "./frames";
 import type { PointRegistry, DeclaredPoints, PointsApi } from "./points";
+import type { VizRegistry } from "./viz-registry";
+import type { VizApi } from "./viz";
 import { newTimeService, type TimeService } from "./time";
 import { AGENT_API_VERSION } from "./index";
 
@@ -40,6 +42,8 @@ export interface HostRegistry {
    * points, and calls points.setResolved with GET /v1/extension-points. Without it every ctx.points call is refused.
    */
   points?: PointRegistry;
+  /** Visualization types (ADR 0002). The shell creates it (VizRegistry from ./viz-registry) and feeds it GET /v1/visualizations; without it ctx.viz refuses registration. */
+  viz?: VizRegistry;
   /** The shared time range (ctx.time). The shell sets it (with persistence); a host that does not gets an in-memory one on first use. */
   time?: TimeService;
   /** What extensions registered and ran through the agent extension points (newest last, at most 200). Never contains inputs or outputs. */
@@ -105,6 +109,8 @@ export interface HostDeps {
   declared?: AgentContributes;
   /** The point ids the manifest declares: provides.points[].id and the keys of contributes.points. */
   declaredPoints?: DeclaredPoints;
+  /** The visualization type ids the manifest declares (contributes.visualizations[].id). */
+  declaredViz?: readonly string[];
   fetchImpl?: typeof fetch;
 }
 
@@ -129,6 +135,16 @@ export function resolveApiPath(basePath: string, extId: string, path: string): s
   }
   return basePath + path;
 }
+
+/** ctx.viz on a host that has no visualization registry: lookups are empty, registration is refused. */
+const noViz = (id: string): VizApi => {
+  const none = { dispose() {} };
+  return {
+    apiVersion: "1.0.0",
+    register: () => { throw new Error(`ctx.viz.register: ${id} cannot register a visualization (this host has no visualization registry)`); },
+    list: () => [], get: () => undefined, resolve: (r) => ({ status: "missing", type: r.type }), impl: () => undefined, onChange: () => none,
+  };
+};
 
 /** ctx.points on a host that has no extension points loaded: nothing is declared anywhere, so every call is refused. */
 const noPoints = (id: string): PointsApi => {
@@ -372,6 +388,7 @@ export function createHostContext(d: HostDeps): HostContext {
     signal: ac.signal, ui, data, agent, storage, api, events, log,
     time: timeH.api, page,
     points: reg.points ? reg.points.api(id, d.declaredPoints, track) : noPoints(id),
+    viz: reg.viz ? reg.viz.api(id, d.declaredViz) : noViz(id),
   };
   return {
     ctx,

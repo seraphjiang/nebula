@@ -42,6 +42,8 @@ type Manifest struct {
 	Contributes struct {
 		DatasourceTypes []DatasourceType `json:"datasourceTypes"`
 		QueryLanguages  []QueryLanguage  `json:"queryLanguages"`
+		// Visualizations are the visualization types the extension provides (ADR 0002); core/server/viz serves them.
+		Visualizations []Visualization `json:"visualizations"`
 		// Points are contributions to extension points: point id -> contribution objects, validated against
 		// the owner's Point.Schema by core/server/extdeps.
 		Points map[string][]json.RawMessage `json:"points"`
@@ -73,6 +75,34 @@ type Point struct {
 	Description      string          `json:"description"`
 	Schema           json.RawMessage `json:"schema"`
 	MaxContributions int             `json:"maxContributions"`
+}
+
+// MaxVizSchemaBytes caps optionsSchema and editorSchema of a visualization type (ADR 0002).
+const MaxVizSchemaBytes = 64 * 1024
+
+// Visualization is one entry of contributes.visualizations (ADR 0002). Schemas stay raw JSON: core validates size and
+// that optionsSchema compiles, the shell and the panel editor interpret them.
+type Visualization struct {
+	ID            string            `json:"id"`
+	Version       string            `json:"version"`
+	Title         string            `json:"title"`
+	Description   string            `json:"description,omitempty"`
+	Icon          string            `json:"icon,omitempty"`
+	Category      string            `json:"category,omitempty"`
+	Aliases       []string          `json:"aliases,omitempty"`
+	Engines       *VizEngines       `json:"engines,omitempty"`
+	Accepts       []json.RawMessage `json:"accepts,omitempty"`
+	OptionsSchema json.RawMessage   `json:"optionsSchema,omitempty"`
+	EditorSchema  json.RawMessage   `json:"editorSchema,omitempty"`
+	Capabilities  []string          `json:"capabilities,omitempty"`
+	Interactions  []string          `json:"interactions,omitempty"`
+	Preview       string            `json:"preview,omitempty"`
+	SizeHint      json.RawMessage   `json:"sizeHint,omitempty"`
+}
+
+// VizEngines is the engines block of a visualization contribution.
+type VizEngines struct {
+	Viz string `json:"viz,omitempty"`
 }
 
 // QueryLanguage is one entry of contributes.queryLanguages (a language declared in data, see core/server/query.Spec).
@@ -195,6 +225,38 @@ func (m *Manifest) validateGraphFields() error {
 		}
 		if _, err := CompilePointSchema(p.Schema); err != nil {
 			return fmt.Errorf("provides.points[%d].schema: %w", i, err)
+		}
+	}
+	return m.validateVisualizations()
+}
+
+// validateVisualizations checks what the JSON Schema cannot: unique ids, semver syntax, schema sizes and that
+// optionsSchema compiles. Id clashes between extensions are checked at install (core/server/viz).
+func (m *Manifest) validateVisualizations() error {
+	seen := map[string]bool{}
+	for i, v := range m.Contributes.Visualizations {
+		at := fmt.Sprintf("contributes.visualizations[%d]", i)
+		if seen[v.ID] {
+			return fmt.Errorf("%s: id %s is declared twice", at, v.ID)
+		}
+		seen[v.ID] = true
+		if _, err := semver.Parse(v.Version); err != nil {
+			return fmt.Errorf("%s.version: %w", at, err)
+		}
+		if v.Engines != nil {
+			if err := semver.ValidRange(v.Engines.Viz); err != nil {
+				return fmt.Errorf("%s.engines.viz: %w", at, err)
+			}
+		}
+		for name, raw := range map[string]json.RawMessage{"optionsSchema": v.OptionsSchema, "editorSchema": v.EditorSchema} {
+			if len(raw) > MaxVizSchemaBytes {
+				return fmt.Errorf("%s.%s is %d bytes, the limit is %d", at, name, len(raw), MaxVizSchemaBytes)
+			}
+		}
+		if len(v.OptionsSchema) > 0 {
+			if _, err := CompilePointSchema(v.OptionsSchema); err != nil {
+				return fmt.Errorf("%s.optionsSchema: %w", at, err)
+			}
 		}
 	}
 	return nil
