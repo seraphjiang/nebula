@@ -142,7 +142,7 @@ for (const basePath of ["", "/nebula-test"]) {
       await inst.getByText("Approved", { exact: true }).waitFor();
 
       // 3. settings change is written to, and shown in, the audit log
-      await view.getByRole("tab", { name: "Settings" }).click();
+      await view.getByRole("tab", { name: "Trust" }).click();
       const unsigned = view.getByLabel("Allow installing unsigned extensions");
       await unsigned.waitFor();
       const was = await unsigned.isChecked();

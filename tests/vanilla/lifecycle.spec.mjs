@@ -27,7 +27,7 @@ test("installing a first extension through the admin screen, then removing it", 
     await page.getByTestId("approve-nebula.hello").click();
     await page.getByLabel("Who can use it").selectOption("default-on"); // opt-in would leave it off until each user turns it on
     await page.getByRole("button", { name: "Approve and grant" }).click();
-    await expect(page.getByText(/approved/i).first()).toBeVisible();
+    await expect(page.getByText(/approved \(default-on\)/i).first()).toBeVisible(); // the toast (the status filter also has an "Approved (n)" option)
     await page.reload(); // the nav comes from the boot payload: a reload picks up the new extension
     await page.waitForSelector("html[data-ready]");
     await expect(page.locator('nav a[href="/hello"]')).toBeVisible();

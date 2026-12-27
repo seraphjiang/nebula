@@ -42,3 +42,13 @@
 .mx-link:hover { text-decoration: underline; }
 .mx-block { margin: 0; }
 .mx-block-title { font-weight: 600; font-size: var(--nb-text-sm); margin-bottom: 4px; }
+.mx-meta { display: inline-flex; align-items: center; gap: 6px; margin: 0; color: var(--nb-muted-fg); font-size: var(--nb-text-xs); }
+.mx-meta svg { color: var(--nb-success); }
+.mx-more-problems { margin: 2px 0; font-size: var(--nb-text-xs); color: var(--nb-muted-fg); }
+.mx-more-problems summary { cursor: pointer; }
+/* the metric browser reads like the other side panels: a chevron, the label and the count */
+.mx-browse summary { list-style: none; display: flex; align-items: center; gap: 6px; }
+.mx-browse summary::-webkit-details-marker { display: none; }
+.mx-browse summary::before { content: ""; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform var(--nb-dur-1) var(--nb-ease); margin: 0 3px 0 1px; }
+.mx-browse[open] summary::before { transform: rotate(45deg); }
+@media (max-width: 640px) { .mx-text { min-height: 2.6em; } }

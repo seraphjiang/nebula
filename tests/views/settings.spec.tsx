@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { ApiError } from "../../shell/views/api";
 import { AdminExtensions } from "../../shell/views/admin";
 import { Settings } from "../../shell/views/settings";
-import { byText, click, fakeApi, mountShadow, type } from "./harness";
+import { byText, click, fakeApi, fire, mountShadow, settle, type } from "./harness";
+const choose = async (el: Element, v: string) => { (el as HTMLSelectElement).value = v; await fire(el, "change"); await settle(); };
 
 const ext = (id: string, over: Record<string, unknown> = {}) => ({ id, name: id.split(".")[1], version: "0.1.0", state: "approved", policy: "opt-in", verified: true, requestedPermissions: ["kv"], pendingPermissions: [], grantedPermissions: ["kv"], ...over });
 const page = (items: unknown[]) => ({ items, nextCursor: null });
@@ -20,9 +21,9 @@ test("installed tab highlights pending permissions, filters by text and status c
   await type(m.q('input[data-testid="installed-search"]'), "beta");
   assert.deepEqual(m.qa("tr[data-ext]").map((r) => r.dataset.ext), ["b.beta"]);
   await type(m.q('input[data-testid="installed-search"]'), "");
-  await click(m.q('[data-testid="chip-blocked"]'));
+  await choose(m.q('select[data-testid="installed-status"]'), "blocked");
   assert.deepEqual(m.qa("tr[data-ext]").map((r) => r.dataset.ext), ["c.gamma"]);
-  await click(m.q('[data-testid="chip-attention"]'));
+  await choose(m.q('select[data-testid="installed-status"]'), "attention");
   assert.deepEqual(m.qa("tr[data-ext]").map((r) => r.dataset.ext).sort(), ["a.alpha", "c.gamma"]);
   m.unmount();
 });

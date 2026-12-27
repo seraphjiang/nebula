@@ -61,7 +61,7 @@ test.describe("vanilla core", () => {
     await page.waitForSelector("html[data-ready]");
     await page.locator('nav a[href="/admin/extensions"]').click();
     await expect(page.getByText("Nothing is installed yet")).toBeVisible();
-    for (const tab of ["Store", "Revocations", "Audit log", "Settings"]) {
+    for (const tab of ["Store", "Revocations", "Audit log", "Trust"]) {
       await page.getByRole("tab", { name: tab }).click();
       await expect(page.getByRole("tab", { name: tab, selected: true })).toBeVisible();
     }
@@ -113,7 +113,7 @@ test.describe("vanilla accessibility, light and dark", () => {
   test("the extension manager tabs have no serious axe violations", async ({ asRole, a11y }) => {
     const page = await asRole("admin");
     await page.goto("/admin/extensions");
-    for (const tab of ["Installed", "Store", "Revocations", "Audit log", "Settings"]) {
+    for (const tab of ["Installed", "Store", "Revocations", "Audit log", "Trust"]) {
       await page.getByRole("tab", { name: tab }).click();
       await page.waitForTimeout(150);
       await a11y(page);

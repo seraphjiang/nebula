@@ -36,6 +36,8 @@ export function Waterfall({ x, rows }: { x: TraceStore; rows: Row[] }) {
     }
     e.preventDefault();
   };
+  // The critical path is only drawn when it tells something: when every span is on it (a short trace), the outline would be noise.
+  const showCrit = t.critical.size > 0 && t.critical.size < t.spans.length;
   const ticks = [0, 0.25, 0.5, 0.75, 1];
   const H = HEAD + rows.length * ROW_H + 4;
   const xOf = (ms: number) => BAR_X + ((ms - b.startMs) / dur) * BAR_W;
@@ -47,7 +49,7 @@ export function Waterfall({ x, rows }: { x: TraceStore; rows: Row[] }) {
           {ticks.map((k) => <g key={k}><line class="wf-grid" x1={BAR_X + k * BAR_W} x2={BAR_X + k * BAR_W} y1={HEAD - 4} y2={H} /><text class="wf-tick" x={BAR_X + k * BAR_W} y={14} text-anchor={k === 1 ? "end" : k === 0 ? "start" : "middle"}>{fmtMs(k * dur)}</text></g>)}
         </g>
         {rows.map((r, i) => {
-          const s = r.node.span, y = HEAD + i * ROW_H, crit = t.critical.has(s.spanId), sel = t.selected === s.spanId;
+          const s = r.node.span, y = HEAD + i * ROW_H, crit = showCrit && t.critical.has(s.spanId), sel = t.selected === s.spanId;
           const bx = xOf(s.startMs), bw = Math.max(2, (s.durationMs / dur) * BAR_W);
           // The row's name is the drawn text (service, operation, duration) plus what colour and shape show; the drawn pieces carry spaces so their concatenation equals the start of the name (axe label-content-name-mismatch).
           const drawn = `${s.service} ${s.operation} ${fmtMs(s.durationMs)}${r.hidden ? ` (+${r.hidden})` : ""}`;
@@ -74,7 +76,7 @@ export function Waterfall({ x, rows }: { x: TraceStore; rows: Row[] }) {
         })}
       </svg>
       <figcaption class="nb-hint wf-legend">
-        <span><i class="wf-key wf-key-bar" /> span</span> <span><i class="wf-key wf-key-crit" /> critical path</span> <span><i class="wf-key wf-key-err" /> error (triangle)</span>
+        <span><i class="wf-key wf-key-bar" /> span</span> {showCrit && <span><i class="wf-key wf-key-crit" /> critical path</span>} <span><svg class="wf-key-tri" width="12" height="10" viewBox="0 0 12 10" aria-hidden="true"><path d="M6 1 L11 9 H1 Z" /></svg> error</span>
         <span> Arrow keys move, Left/Right collapse and expand, Enter selects.</span>
       </figcaption>
     </figure>

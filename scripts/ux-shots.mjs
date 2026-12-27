@@ -71,6 +71,8 @@ for (const b of [board("checkout-health", "Checkout health", [[0, 0, 6, 4], [6, 
 const browser = await chromium.launch({ executablePath: chromiumPath() });
 const ready = async (p) => { await p.waitForSelector("html[data-ready]", { timeout: 15000 }); await p.locator(".nb-route-loading").waitFor({ state: "detached", timeout: 8000 }).catch(() => {}); await p.waitForTimeout(500); };
 
+/** On narrow screens the data toolbars fold their options behind a Filters button; open it when it is there. */
+const openFilters = async (p) => { const b = p.getByTestId("toolbar-filters"); if (await b.isVisible().catch(() => false)) await b.click(); };
 const scenes = {
   async signin(c) { const p = await c.anon(); await p.route("**/auth/status", (r) => r.fulfill({ json: { setupRequired: false, localLogin: true, oidc: true } })); await p.goto(c.bareUrl + "/"); await p.getByRole("button", { name: "Sign in", exact: true }).waitFor(); return p; },
   async "signin-error"(c) { const p = await c.anon(); await p.route("**/auth/status", (r) => r.fulfill({ json: { setupRequired: false, localLogin: true, oidc: false } })); await p.route("**/auth/login", (r) => r.fulfill({ status: 401, json: { code: "invalid_credentials", message: "That username and password do not match." } })); await p.goto(c.bareUrl + "/"); await p.getByLabel("Username").fill("ada"); await p.getByLabel("Password").fill("nope"); await p.getByRole("button", { name: "Sign in", exact: true }).click(); await p.getByRole("alert").waitFor(); return p; },
@@ -93,9 +95,10 @@ const scenes = {
   async "traces-results"(c) { return c.page("/traces", async (p) => { await p.getByTestId("search").click(); await p.getByTestId("trace-results").waitFor({ timeout: 8000 }).catch(() => {}); await p.waitForTimeout(500); }); },
   async "traces-services"(c) { return c.page("/traces", async (p) => { await p.getByRole("tab", { name: "Services" }).click(); await p.getByTestId("red-table").waitFor({ timeout: 8000 }).catch(() => {}); await p.waitForTimeout(500); }); },
   async "trace-detail"(c) { return c.page("/traces", async (p) => { await p.getByTestId("search").click(); await p.getByTestId("trace-open-0").click(); await p.getByTestId("trace-title").waitFor({ timeout: 8000 }).catch(() => {}); await p.waitForTimeout(700); }); },
-  async "metrics-instant"(c) { return c.page("/metrics", async (p) => { await p.getByTestId("mode-instant").click(); await p.waitForTimeout(900); }); },
+  async "filters-open"(c) { return c.page("/metrics", async (p) => { await openFilters(p); await p.waitForTimeout(400); }); },
+  async "metrics-instant"(c) { return c.page("/metrics", async (p) => { await openFilters(p); await p.getByTestId("mode-instant").click(); await p.waitForTimeout(900); }); },
   async "metrics-error"(c) { return c.page("/metrics", async (p) => { await p.getByTestId("query-text-A").fill("boom"); await p.getByTestId("run").click(); await p.waitForTimeout(900); }); },
-  async "range-custom"(c) { return c.page("/explorer", async (p) => { await p.getByTestId("range-custom").click(); await p.waitForTimeout(400); }); },
+  async "range-custom"(c) { return c.page("/explorer", async (p) => { await openFilters(p); await p.getByTestId("range-custom").click(); await p.waitForTimeout(400); }); },
   async dashboards(c) { return c.page("/dashboards"); },
   async search(c) { return c.page("/search"); },
   async "search-results"(c) { return c.page("/search", async (p) => { await p.getByRole("combobox").fill("checkout"); await p.waitForTimeout(400); }); },

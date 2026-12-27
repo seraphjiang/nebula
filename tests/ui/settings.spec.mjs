@@ -46,9 +46,9 @@ test("admin installs, approves, filters, changes policy and uninstalls from /adm
     await expect(page.getByText("No extensions match")).toBeVisible();
     await page.getByTestId("installed-search").fill("hello");
     await expect(row).toBeVisible();
-    await page.getByTestId("chip-blocked").click();
+    await page.getByTestId("installed-status").selectOption("blocked");
     await expect(page.getByText("No extensions match")).toBeVisible();
-    await page.getByTestId("chip-all").click();
+    await page.getByTestId("installed-status").selectOption("all");
     // policy change
     await page.getByTestId("policy-nebula.hello").selectOption("required");
     await expect.poll(async () => (await api(page, "GET", "/v1/extensions/nebula.hello")).body?.policy).toBe("required");
@@ -145,6 +145,37 @@ test("a scripted model administers extensions through commands only", async ({ b
     expect(ctx.navigation.some((n) => n.route === "/admin/extensions")).toBe(true);
     await expect(page.locator('tr[data-ext="nebula.hello"]')).toContainText("Approved");
     expect((await api(page, "GET", "/v1/extensions/nebula.hello")).body).toMatchObject({ policy: "opt-in", grantedPermissions: ["kv"] });
+    await context.close();
+  });
+});
+
+// X21.7c (docs/UX-CRITIQUE.md B3, M10, N4): at most two tab levels, unsigned said once, no empty Categories column, tables are cards at 390 px.
+test("settings: two tab levels at most, one unsigned note, no empty Categories column, cards on a phone", async ({ browser }) => {
+  await withServer(async (srv) => {
+    const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/settings");
+    await expect(page.getByRole("tab", { name: "Installed" })).toBeVisible();
+    await page.getByRole("tab", { name: "Store" }).click();
+    await page.getByTestId("install-nebula.hello").click();
+    await page.getByRole("checkbox").check(); // unsigned: accepted
+    await page.getByRole("button", { name: "Install", exact: true }).click();
+    await expect(page.getByRole("tab", { name: "Installed" })).toHaveAttribute("aria-selected", "true");
+    expect(await page.getByRole("tablist").count(), "Settings tabs and the Extensions tabs, nothing more").toBeLessThanOrEqual(2);
+    await expect(page.getByTestId("unsigned-note")).toHaveCount(1);
+    await expect(page.locator("tr[data-ext]").first()).not.toContainText("Unsigned");
+    await page.getByRole("tab", { name: "Store" }).click();
+    await expect(page.locator("tr[data-store]").first()).toBeVisible();
+    const cats = await page.getByRole("columnheader", { name: "Categories" }).count();
+    const filled = await page.locator('tr[data-store] td[data-label="Categories"] .nb-badge').count();
+    expect(cats === 0 || filled > 0, "a Categories column only when some row has a category").toBe(true);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole("tab", { name: "Installed" }).click();
+    const first = page.locator("tr[data-ext]").first();
+    await expect(first).toBeVisible();
+    const b = await first.boundingBox();
+    expect(b.width, "a card nearly as wide as the screen").toBeGreaterThan(300);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    const name = await first.locator('td[data-label="Extension"]').boundingBox();
+    expect(name.width, "the name is not squeezed to one word per line").toBeGreaterThan(200);
     await context.close();
   });
 });

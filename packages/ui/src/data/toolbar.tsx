@@ -4,12 +4,23 @@ import { Button, cx } from "../primitives.js";
 import { Icon } from "../components.js";
 import { useDataStyles } from "./styles.js";
 
-/** The one row every data page starts with: groups of controls on the left, the primary action (and its shortcut hint) on the right. Wraps by group, never mid-group. */
-export function DataToolbar(p: { label?: string; children?: ComponentChildren; actions?: ComponentChildren; /** a quieter second row (display options such as step, unit, chart type) */ secondary?: ComponentChildren; class?: string }) {
+/**
+ * The one row every data page starts with: groups of controls on the left, the primary action (and its shortcut hint) on the right. Wraps by group,
+ * never mid-group. With `summary`, narrow screens (under 640 px) keep one row (the group marked `primary`, a Filters button that shows the summary, and
+ * the actions) and fold every other group and the second row into a panel that the Filters button opens.
+ */
+export function DataToolbar(p: { label?: string; children?: ComponentChildren; actions?: ComponentChildren; /** a quieter second row (display options such as step, unit, chart type) */ secondary?: ComponentChildren; /** short text for the Filters button on narrow screens, such as the time range */ summary?: string; class?: string }) {
   const ref = useDataStyles<HTMLDivElement>();
+  const [open, setOpen] = useState(false);
+  const id = useId();
   return (
-    <div ref={ref} class={cx("nbd-toolbar", p.class)} role="toolbar" aria-label={p.label ?? "Data options"}>
-      <div class="nbd-toolbar-main">{p.children}</div>
+    <div ref={ref} class={cx("nbd-toolbar", p.class)} role="toolbar" aria-label={p.label ?? "Data options"} data-collapsible={p.summary !== undefined ? "true" : undefined} data-open={open ? "true" : undefined}>
+      <div class="nbd-toolbar-main" id={id}>{p.children}</div>
+      {p.summary !== undefined && (
+        <button type="button" class="nbd-filters-btn" aria-expanded={open} aria-controls={id} data-testid="toolbar-filters" onClick={() => setOpen((v) => !v)}>
+          <Icon name="settings" size={14} /><span>Filters</span><span class="nbd-filters-sum">{p.summary}</span>
+        </button>
+      )}
       {p.actions && <div class="nbd-toolbar-actions">{p.actions}</div>}
       {p.secondary && <div class="nbd-toolbar-sub">{p.secondary}</div>}
     </div>
@@ -17,8 +28,8 @@ export function DataToolbar(p: { label?: string; children?: ComponentChildren; a
 }
 
 /** A labelled cluster of controls inside a DataToolbar (the label is visible, small, above on narrow screens). */
-export function ToolbarGroup(p: { label?: string; children?: ComponentChildren; grow?: boolean; /** show the label beside the control on wide screens too */ inline?: boolean }) {
-  return <div class={cx("nbd-group", p.grow && "nbd-grow", p.inline && "nbd-inline")} role="group" aria-label={p.label}>{p.label && <span class="nbd-glabel" aria-hidden="true">{p.label}</span>}<div class="nbd-gbody">{p.children}</div></div>;
+export function ToolbarGroup(p: { label?: string; children?: ComponentChildren; grow?: boolean; /** show the label beside the control on wide screens too */ inline?: boolean; /** stays in the one-row toolbar on narrow screens (the others move behind Filters) */ primary?: boolean }) {
+  return <div class={cx("nbd-group", p.grow && "nbd-grow", p.inline && "nbd-inline")} data-primary={p.primary ? "true" : undefined} role="group" aria-label={p.label}>{p.label && <span class="nbd-glabel" aria-hidden="true">{p.label}</span>}<div class="nbd-gbody">{p.children}</div></div>;
 }
 
 export interface SegmentedOption { value: string; label: ComponentChildren; title?: string; testId?: string; ariaLabel?: string }

@@ -96,3 +96,22 @@ Foundation slice (X21.2 and X21.3). `docs/ux/after/` has 1440 light, 1440 dark a
 Links between the pages: a trace id opens Trace, a service opens Metrics (and back to Traces). Pivots made inside the app run once (a one-shot mark in sessionStorage, `extensions/_shared/src/links.ts`); a pasted link only fills the form.
 
 Not done: restoring the last query, a password reveal on sign-in. Dashboards and Search still use the older shared `TimeRangePicker`.
+
+## Critique round (X21.7c): mobile, tables, trace page, Settings
+
+Answers to `docs/UX-CRITIQUE.md` for Explorer, Metrics, Traces, Settings and Admin. Screenshots: `docs/ux/after3/` (1440 light and dark, 390 light and dark).
+
+| Critique item | Before | After | What changed |
+|---|---|---|---|
+| B3 mobile data pages | ![](ux/after2/metrics-results-light-390.webp) | ![](ux/after3/metrics-results-light-390.webp) | One toolbar row (source, Filters with the range as its summary, Run); the other options open from Filters; results come before the fields sidebar |
+| B3 Traces list at 390 | ![](ux/after2/traces-results-light-390.webp) | ![](ux/after3/traces-results-light-390.webp) | Rows are cards with a label before every value, nothing clipped |
+| B3 Admin and Store tables | ![](ux/after2/admin-store-light-390.webp) | ![](ux/after3/admin-store-light-390.webp) | Stacked cards: name and id first, then status, policy, actions |
+| B3 waterfall | ![](ux/after2/trace-detail-light-390.webp) | ![](ux/after3/trace-detail-light-390.webp) | Drawn at a readable scale and scrolls sideways (a sticky label column is not done: the waterfall is one SVG) |
+| M1 Traces table alignment | ![](ux/after2/traces-results-light-1440.webp) | ![](ux/after3/traces-results-light-1440.webp) | Bar cells are normal table cells with a flex box inside; the start column is left aligned like its header |
+| M8 trace page | ![](ux/after2/trace-detail-light-1440.webp) | ![](ux/after3/trace-detail-light-1440.webp) | One header: back link, title, chips, shortened id with Copy; critical path outlined only when it is a subset; the error legend shows the real shape |
+| M9 Explorer and Metrics | ![](ux/after2/explorer-results-light-1440.webp) | ![](ux/after3/explorer-results-light-1440.webp) | One keycap for the shortcut (hidden on phones), quiet result line instead of a green pill, extra problems folded ("2 more problems"), no API paths in messages, Saved queries folded until something is saved, readable field types |
+| M10 Settings and N4 Store | ![](ux/after2/admin-installed-light-1440.webp) | ![](ux/after3/admin-installed-light-1440.webp) | Two tab levels (the status filter is a select), "Unsigned" said once above the Installed table (the Store keeps it per entry, it is an install decision), the Categories column only when some row has a category, inner tab "Settings" renamed "Trust" |
+
+Guards: `tests/ui/data-ux.spec.mjs` (X21.7c blocks) and `tests/ui/settings.spec.mjs` (last test), kit tests for the Filters button and folding side panel.
+
+Not done in this round: Uninstall and Policy in a row menu, filter chips instead of the Traces filter grid (N9), Prev/Next trace, sticky waterfall label column.

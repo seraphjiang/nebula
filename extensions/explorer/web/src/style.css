@@ -36,7 +36,7 @@
 .ex-field[aria-expanded="true"] { background: var(--nb-accent); color: var(--nb-accent-fg); }
 .ex-field:focus-visible, .ex-mini:focus-visible, .ex-open:focus-visible, .ex-del:focus-visible, .ex-link:focus-visible { outline: 2px solid var(--nb-ring); outline-offset: -2px; }
 .ex-fname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ex-ftype { color: var(--nb-muted-fg); font-size: var(--nb-text-2xs); text-transform: uppercase; letter-spacing: .05em; }
+.ex-ftype { color: var(--nb-muted-fg); font-size: var(--nb-text-xs); font-weight: 500; text-transform: lowercase; letter-spacing: 0; }
 .ex-field[aria-expanded="true"] .ex-ftype { color: inherit; }
 .ex-top { padding: 4px 8px 10px 12px; font-size: var(--nb-text-xs); }
 .ex-top p { margin: 0 0 4px; }
@@ -86,3 +86,9 @@
 .ex-span-bar[data-status="ERROR"], .ex-span-bar[data-status="error"] { background: var(--nb-danger); }
 .ex-span-d { text-align: right; }
 .nb-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.ex-meta { display: inline-flex; align-items: center; gap: 6px; margin: 0; color: var(--nb-muted-fg); font-size: var(--nb-text-xs); }
+.ex-meta svg { color: var(--nb-success); }
+.ex-more-problems { margin: 2px 0; font-size: var(--nb-text-xs); color: var(--nb-muted-fg); }
+.ex-more-problems summary { cursor: pointer; }
+.ex-more-problems summary:focus-visible { outline: 2px solid var(--nb-ring); outline-offset: 2px; }
+@media (max-width: 640px) { .ex-text { min-height: 3.2em; } .ex-flist { max-height: 260px; } }
