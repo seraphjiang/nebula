@@ -598,3 +598,14 @@ Design done: `docs/adr/0004-authorization-and-sharing.md`, `docs/AUTHORIZATION.m
 - [x] R47-06 (minor, design) default RCA evidence is the requester's own journeys: docs/AI-MODELS.md section 9.1, S-030.
 - [x] R47-07 (nit) comment at run.go corrected (operator-only key).
 - [x] R47-08 (minor, design) notification egress sinks, report recipient allowlist and renderer, silence and pause RBAC, agent taint rule: X34.1, X35.1, docs/SECURITY-DESIGN-REVIEW.md section 7b.
+
+## UX review pass 5 (X25, 2026-12-27; evidence in docs/UX-REVIEW-3.md section 15, shots P5-*, videos in docs/ux/review3/video)
+- [ ] X25.46 (major, P5-01) Help coverage: one topic per core page (Dashboards incl. editor and templates, Data sources, Extensions, Settings, Search, Sample data, Feedback); an in-page Help link on each; the plain index says "No guide for this page yet" and names the page.
+- [ ] X25.47 (major, P5-02, P5-09) Templates: preselect the needed source, install in place (dialog) and return, reason on the disabled button, align the block, rename to "Start from a template".
+- [ ] X25.48 (major, P5-03) Panel frame: buttons into a menu or overlay, body fills the frame, fallback shows its action and grows; legend for every series.
+- [ ] X25.49 (major, P5-04, P5-14) Scan mode: one-line notice on Installed and Store, warning tone, dialog text per mode.
+- [ ] X25.50 (minor, P5-05) Agent starters and context line: annotate what needs page data, name the withheld items.
+- [ ] X25.51 (minor, P5-06..08) Help media: poster without spinner, durations from the file, no letterbox at 1440, caption outside the picture; search hits with breadcrumb; story step stays in view at 390.
+- [ ] X25.52 (minor, P5-10) Panel editor: raw JSON behind "Advanced", Controls out of Charts, readable edit mode at 390.
+- [ ] X25.53 (minor, P5-11) Toast once per session, never over a dialog.
+- [ ] X25.54 (minor, P5-12, P5-13) Carry X25.41 and X25.42 (touch targets, step budgets) with the budget enforced in CI; runner flows and viz pack install in `ux-metrics.mjs` (Help link, `?`, story mode, templates, add panel per pack).
