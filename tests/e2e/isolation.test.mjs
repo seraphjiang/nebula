@@ -54,6 +54,7 @@ before(async () => {
   tmp = mkdtempSync(join(tmpdir(), "nebula-iso-"));
   await buildShell();
   await buildExt("extensions/hello-ext", root);
+  await buildExt("extensions/feedback", root);
   bin = join(tmp, "nebula");
   execFileSync("go", ["build", "-o", bin, "./cmd/nebula"], { cwd: root, stdio: "inherit" });
   browser = await chromium.launch({ executablePath: chromePath, args: ["--no-sandbox"] });
@@ -61,6 +62,7 @@ before(async () => {
   const extDir = join(home, "extensions");
   cpSync(join(root, "extensions/hello-ext"), join(extDir, "hello-ext"), { recursive: true });
   cpSync(join(root, "tests/e2e/fixtures/evil-ext"), join(extDir, "evil-ext"), { recursive: true });
+  cpSync(join(root, "extensions/feedback"), join(extDir, "feedback"), { recursive: true });
   const port = await freePort();
   const p = spawn(bin, ["serve", "--dev", "--addr", `127.0.0.1:${port}`, "--home", home, "--extensions", extDir], { stdio: "ignore" });
   procs.push(p);
@@ -71,7 +73,7 @@ before(async () => {
     await sleep(100);
   }
   const call = (m, path, b) => fetch(url + path, { method: m, headers: { Authorization: "Bearer dev-admin", "Content-Type": "application/json", "Idempotency-Key": Math.random().toString(36).slice(2) }, body: b && JSON.stringify(b) });
-  for (const [id, grant] of [["nebula.hello", ["kv"]], ["evil.probe", []]]) {
+  for (const [id, grant] of [["nebula.hello", ["kv"]], ["evil.probe", []], ["nebula.feedback", ["page:capture", "page:context", "agent:contribute"]]]) {
     let r = await call("POST", "/v1/extensions", { id, allowUnsigned: true });
     assert.equal(r.status, 201, await r.text());
     r = await call("PATCH", "/v1/extensions/" + id, { policy: "default-on", grantPermissions: grant });
@@ -147,6 +149,47 @@ test("other extensions' shadow roots are unreachable (closed roots, attachShadow
     assert.equal(await page.evaluate(() => document.querySelector('[data-extension="nebula.hello"]').shadowRoot), null);
     // the real shell can still read it: this is the test hook, not page code
     assert.match(await page.evaluate(() => window.__root(document.querySelector('[data-extension="nebula.hello"]')).querySelector("h1").textContent), /Hello from/);
+  } finally { await page.close(); }
+});
+
+// X26: the feedback dialog is drawn by the shell; the draft text, the captured picture and the page services are not reachable by another extension.
+test("another extension cannot read a feedback draft or capture, or call the page services without the permission (X26)", { skip }, async () => {
+  const { page } = await open("/hello");
+  try {
+    await page.waitForFunction(() => window.__probe && window.__probe.pageCapture && window.__probe.pageContext);
+    const early = await page.evaluate(() => window.__probe);
+    assert.equal(early.pageCapture.ok, false, "capture without page:capture is refused");
+    assert.match(early.pageCapture.error, /Error/);
+    assert.equal(early.pageContext.ok, false, "page context without page:context is refused");
+    // a person opens the dialog (keyboard shortcut), types a draft and takes a capture
+    await page.keyboard.press("Alt+Shift+F");
+    await page.locator("[data-nebula-dialog]").waitFor({ state: "attached" });
+    const field = () => { const b = window.__root(document.querySelector("[data-nebula-dialog]")).querySelector(".body"); return window.__root(b)?.querySelector('[data-testid="feedback-text"]'); };
+    await page.waitForFunction(`(${field})()`);
+    await page.evaluate(`(${field})().focus()`);
+    await page.keyboard.type("SECRET-DRAFT-TEXT 4711");
+    await page.evaluate(() => {
+      const host = document.querySelector("[data-nebula-dialog]");
+      const body = window.__root(window.__root(host).querySelector(".body"));
+      body.querySelector('[data-testid="capture"]').click();
+    });
+    await page.waitForFunction(() => { const h = document.querySelector("[data-nebula-dialog]"); return !!window.__root(window.__root(h).querySelector(".body"))?.querySelector('[data-testid="shot-preview"]'); }, null, { timeout: 20000 });
+    await sleep(400); // the other extension samples every 20 ms
+    const r = await page.evaluate(() => ({
+      spy: window.__spy,
+      dialogShadow: document.querySelector("[data-nebula-dialog]").shadowRoot,
+      bodyText: document.querySelector("[data-nebula-dialog]").innerText + document.body.textContent.includes("SECRET-DRAFT"),
+      page: JSON.stringify(window.nebula.page.describe()),
+    }));
+    assert.equal(r.dialogShadow, null, "the dialog root is closed");
+    assert.equal(r.spy.sawDraft ?? false, false, "the draft text never showed up in the host the other extension can read");
+    assert.equal(r.spy.sawPicture ?? false, false, "the capture is not reachable through the host elements");
+    assert.ok(!r.page.includes("SECRET-DRAFT"), "the page description for scripts and agents holds no draft text");
+    assert.ok(!r.bodyText.includes("SECRET-DRAFT-TEXT"), "page code reading the document gets nothing of the draft");
+    // the shell can read it (the test hook): the draft really is there
+    assert.equal(await page.evaluate(() => window.__root(window.__root(document.querySelector("[data-nebula-dialog]")).querySelector(".body")).querySelector('[data-testid="feedback-text"]').value), "SECRET-DRAFT-TEXT 4711");
+    // the dialog is left out of the picture it takes of the page
+    assert.equal(await page.evaluate(() => document.querySelector("[data-nebula-dialog]").hasAttribute("data-nebula-capture-ignore")), true);
   } finally { await page.close(); }
 });
 

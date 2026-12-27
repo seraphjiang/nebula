@@ -18,7 +18,8 @@ const BUDGET = {
   "extensions/search": { js: 6150, css: 2450 },
   // X24.2 Explorer redesign: plain search compiler and assist, events list, pills, saved menu, prefs. Measured 25.0 KB JS / 4.6 KB CSS gzip (was 16.1 / 3.2); budget about 3% above.
   // X24.3: the scope pieces Explorer, Metrics and Traces share (extensions/_shared/scope.css and src/scope*.ts) add about 0.15 KB CSS gzip to the Explorer (css 4.83, js unchanged).
-  "extensions/explorer": { js: 25800, css: 4980 },
+  // R34: +0.3 KB gzip for source validation, SQL quoting refusal and the open-quote hint
+  "extensions/explorer": { js: 26200, css: 4980 },
   // X24.3 Metrics: query builder (compile and parse back, templates, filter pills, group by), shared range with auto-widen, remembered builder, banner. Measured 20.6 KB JS / 3.4 KB CSS gzip (was 13.6 / 2.6 before X24.3 with a 14.8 / 2.9 budget).
   "extensions/metrics": { js: 21300, css: 3500 },
   // X24.3 Traces: first-open list, filter bar, shared range with auto-widen, banner, duration units. Measured 21.0 KB JS / 3.8 KB CSS gzip (was 18.2 / 3.2).
@@ -28,6 +29,8 @@ const BUDGET = {
   "extensions/sample-data": { js: 8700, css: 2600 },
   // M9.6 Migration (nebula.migrate): list, five step wizard, query and dashboard tools, thirteen commands; kit shared via import map.
   "extensions/migrate": { js: 13_000, css: 3_000 },
+  // X26.1 Feedback (nebula.feedback): compose dialog with preview and blur boxes, page details list, admin inbox with detail, 20 commands, two agent tools. Measured 13.2 KB JS / 2.8 KB CSS gzip; budget about 3% above.
+  "extensions/feedback": { js: 13_600, css: 2_900 },
 };
 for (const [dir, b] of Object.entries(BUDGET)) {
   test(`${dir} stays within its bundle budget`, async () => {

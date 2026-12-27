@@ -21,6 +21,7 @@ tags:
   - { name: config }
   - { name: flags }
   - { name: sampledata }
+  - { name: feedback }
   - { name: migrate }
 paths:
   /healthz:
@@ -1094,6 +1095,82 @@ paths:
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object } } } }
         default: { $ref: "#/components/responses/Error" }
+  # >>> paths:X26 (feedback, docs/FEEDBACK.md)
+  /v1/feedback:
+    get:
+      operationId: feedbackList
+      x-nebula-scope: read
+      tags: [feedback]
+      summary: Feedback of this tenant, newest first (admins see all; anyone else sees only what they sent), with counts per status for the inbox badge
+      x-nebula-mcp: { readOnly: true }
+      parameters:
+        - { name: status, in: query, schema: { enum: [new, triaged, done, wont-fix] } }
+        - { name: category, in: query, schema: { enum: [bug, idea, question] } }
+        - { name: q, in: query, schema: { type: string, maxLength: 100 }, description: Matches the text, the submitter and the route. }
+        - { $ref: "#/components/parameters/Cursor" }
+        - { $ref: "#/components/parameters/Limit" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/FeedbackPage" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: feedbackSubmit
+      x-nebula-scope: read
+      tags: [feedback]
+      summary: Send feedback to the admins of this tenant. Any signed-in user may (the read scope is the lowest one; the handler rate limits per user and caps sizes). Not an MCP tool, a person sends it.
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/FeedbackSubmit" } } }
+      responses:
+        "201": { description: Stored, content: { application/json: { schema: { $ref: "#/components/schemas/FeedbackItem" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/feedback/export:
+    get:
+      operationId: feedbackExport
+      x-nebula-scope: admin
+      tags: [feedback]
+      summary: Every feedback item of this tenant as CSV text (no screenshots, no page context) (admin)
+      x-nebula-mcp: { readOnly: true }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [filename, mediaType, content], properties: { filename: { type: string }, mediaType: { type: string }, content: { type: string }, rows: { type: integer } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/feedback/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, pattern: "^fb_[0-9a-f]{16}$" } }
+    get:
+      operationId: feedbackGet
+      x-nebula-scope: read
+      tags: [feedback]
+      summary: One feedback item with its page context and (admins) comments. The screenshot is included only with image=true. Non-admins can read only their own.
+      x-nebula-mcp: { readOnly: true }
+      parameters:
+        - { name: image, in: query, schema: { type: boolean, default: false } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/FeedbackItem" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    patch:
+      operationId: feedbackUpdate
+      x-nebula-scope: admin
+      tags: [feedback]
+      summary: Set the status and/or add a comment (admin)
+      x-nebula-mcp: { readOnly: false, requiresApproval: true }
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/FeedbackUpdate" } } }
+      responses:
+        "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/FeedbackItem" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: feedbackDelete
+      x-nebula-scope: admin
+      tags: [feedback]
+      summary: Delete a feedback item with its screenshot and comments (admin)
+      x-nebula-mcp: { readOnly: false, requiresApproval: true }
+      parameters: [ { $ref: "#/components/parameters/DryRun" } ]
+      responses:
+        "204": { description: Deleted }
+        default: { $ref: "#/components/responses/Error" }
   # >>> paths:M9.6 (migration extension, nebula.migrate)
   /v1/migrate/types:
     get:
@@ -2105,6 +2182,69 @@ components:
         installedBy: { type: string }
         createdAt: { type: string }
         updatedAt: { type: string }
+    # >>> schemas:X26
+    FeedbackSubmit:
+      type: object
+      required: [category, text, route]
+      additionalProperties: false
+      properties:
+        category: { enum: [bug, idea, question] }
+        text: { type: string, minLength: 1, maxLength: 16000, description: "Plain text, 1 to 4000 characters. Stored and shown as text, never as markup." }
+        route: { type: string, maxLength: 512, pattern: "^/", description: The page the person was on (path only, no query string). }
+        image:
+          type: object
+          required: [mime, data, width, height]
+          additionalProperties: false
+          description: "A screenshot the browser re-encoded (metadata stripped). The server sniffs the bytes and refuses anything that is not PNG, JPEG or WebP, or whose type differs from `mime`."
+          properties:
+            mime: { enum: [image/png, image/jpeg, image/webp] }
+            data: { type: string, maxLength: 950000, description: Base64 of the bytes (at most feedback.image_max_kb decoded). }
+            width: { type: integer, minimum: 1, maximum: 8192 }
+            height: { type: integer, minimum: 1, maximum: 8192 }
+        thumbnail:
+          type: object
+          required: [mime, data]
+          additionalProperties: false
+          properties:
+            mime: { enum: [image/png, image/jpeg, image/webp] }
+            data: { type: string, maxLength: 34000, description: Base64 of a small preview, at most 24 KB decoded. }
+        context:
+          type: object
+          description: "The page context the person reviewed and agreed to send (route, extensions and versions, viewport, theme, browser, a page snapshot, recent client errors). At most 16 KB serialised; the server blanks secret-like keys and token-like strings."
+    FeedbackUpdate:
+      type: object
+      additionalProperties: false
+      properties:
+        status: { enum: [new, triaged, done, wont-fix] }
+        comment: { type: string, maxLength: 8000, description: "Admin note, at most 2000 characters. Never shown to the submitter." }
+    FeedbackItem:
+      type: object
+      required: [id, submittedBy, submitter, category, text, route, status, hasImage, hasContext, createdAt, updatedAt]
+      properties:
+        id: { type: string }
+        submittedBy: { type: string }
+        submitter: { type: string }
+        category: { enum: [bug, idea, question] }
+        text: { type: string }
+        route: { type: string }
+        status: { enum: [new, triaged, done, wont-fix] }
+        hasImage: { type: boolean }
+        hasContext: { type: boolean }
+        imageWidth: { type: integer }
+        imageHeight: { type: integer }
+        thumbnail: { type: string, description: A data URL the server built from the sniffed bytes (image/png, image/jpeg or image/webp only). }
+        image: { type: string, description: Same, the full screenshot; only with image=true. }
+        context: { type: object }
+        comments: { type: array, items: { type: object, properties: { id: { type: string }, author: { type: string }, text: { type: string }, createdAt: { type: string } } } }
+        createdAt: { type: string }
+        updatedAt: { type: string }
+    FeedbackPage:
+      type: object
+      required: [items, counts]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/FeedbackItem" } }
+        counts: { type: object, properties: { new: { type: integer }, triaged: { type: integer }, done: { type: integer }, wont-fix: { type: integer }, total: { type: integer } } }
+        nextCursor: { type: string }
     # >>> schemas:M9.6
     MigrationEndpoint:
       type: object
