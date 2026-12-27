@@ -451,3 +451,96 @@ Real latency and devices (everything is Chromium, loaded machine); API tokens (h
 Content share at 1440 (before to after, `metrics.json`): Data sources 15 to 20% (the Types panel is one button per type that opens Add with the type chosen, the health glossary is behind a closed disclosure), Extensions admin 15 to 19% (a Permissions column on wide screens, tighter rows), Migration wizard step 1 12 to 21% (New migration opens with the first source that has a data source chosen, a name and the data source; types are cards), Feedback inbox 16 to 20% (full width search, status changed in the row). At 390 every one of these is equal or higher (Migration wizard 34 to 37%, Feedback inbox 50 to 51%); step counts are unchanged. Home 29 to 27% because the Apps row is gone (the one ratchet minimum that was lowered, 0.29 to 0.26). Home "need attention" now counts unsigned extensions (the set the Extensions page warns about) and lists them as one line; Developer tools says "All n extensions are unsigned" once.
 
 X25.30 diagnostics found the cause of the intermittent `correlate:metrics-to-traces` timeout: in the full run the Metrics page was open and showed "The query failed: this token exceeded its query rate of 120 per minute" (the shared workspace had spent the budget on the earlier read-only flows and their repetitions), so the wait for the chart timed out. In isolation the flow passes. It is a limit of the harness workspace, not a layout problem; fixed: the flow has `fresh: true` in `scripts/lib/ux-flows.mjs`, so the runner boots its own workspace for it (full 120/min budget) and the repetitions run there.
+
+## 14. Pass 4 (2026-12-27, independent re-review of main at b8a81b4)
+
+Method: built `bin/nebula` from this tree and ran `NEBULA_UI_BIN=$PWD/bin/nebula node scripts/ux-metrics.mjs --out=docs/ux/review3/p4 --budget=target` (64 screens, 62 task runs; `docs/ux/review3/p4/metrics.json` and `metrics.md`; `checkBudget` against `budget-target.json` returns no miss). Then walked in light, dark, 1440 and 390 with a Playwright script on the real binary: Dashboards list, view, editor and the Add panel dialog, the 11 visualization types of the three packs, a pack turned off, the Store install dialog (approval, `viz:render` line), Extensions, Home, `/help` and the `?` key. Evidence: `docs/ux/review3/shots/P4-*.jpg`, clips `docs/ux/review3/video-p4/*.webm` (VP9, 8 to 16 s, under 170 KB). The machine was loaded by other agents; times are indicative only.
+
+**Scope that could not be reviewed: the Help extension (X30) is not in main.** `extensions/` has no `help`, `/help` answers "Page not found" (shots/P4-v3-help-route-390.jpg), the `?` key does nothing (P4-v3-question-mark-390.jpg), there is no Help link, story mode or tour video, and the runner has no flow for them. Only requirements and backlog (d82af5c, a84694a) are merged. Pass 4 therefore covers Dashboards, viz packs, the feedback button, the install dialog and Admin only; the Help items are carried to pass 5 as a blocker for the "tour video" claim.
+
+### 14.1 Headline numbers (pass 3 = `p3/metrics.json`, now = `p4/metrics.json`)
+
+| Measure | Pass 3 | Pass 4 | Bar (12.8) |
+|---|---|---|---|
+| Median content share, 1440 | 28% | **27%** (Home 29 to 27 when the Apps row went; agent panel 27 to 25; feedback dialog 40 to 38) | 30%: **missed** |
+| Median content share, 390 | 52% | **54%** | n/a |
+| Screens under 20% at 1440 (not sign-in, 404, Hello) | 7 | **3**: Home empty 19, Settings tokens 19, Extensions installed 19 | 0: **3 missed** (lane H fixed Data sources 15 to 20, Migration wizard 12 to 21, Inbox 16 to 20) |
+| Traces at 390 | 34% | **59%** (bar 44%) | met |
+| Dashboard view / editor / panel editor at 1440 | 40 / 43 / 46 | **47 / 52 / 57** | up |
+| Steps (1440 / 390): add data source | 4 / 5 | 4 / 5 | 3 / 4: missed |
+| install and enable | 5 / 6 | 5 / 6 | 4 / 5: missed |
+| policy at 390 | 5 | 5 | 3: missed |
+| log to trace at 390 | 3 | 3 | 2: missed |
+| send feedback via the nav | 4 / 5 | 4 / 5 | 3 / 4: missed |
+| log to trace and back, metrics to traces | 4 / 5, 2 / 3 | 4 / 5, 2 / 3, all 62 runs passed | stable |
+| Touch: `minTarget` (new measurement), screens at 390 under 40 px | n/a | **17 of 32** (Dashboard editor 18, Dashboard panel editor 18, Add data source 20, My extensions 20, agent panel 20, Home 22, palette 22, feedback dialog 22, sign-in 22) | 40 on all: **missed** |
+
+The `--budget=target` file did not move since pass 3 (it was met by the lane H changes), so a zero-miss run is not evidence the bar was raised enough: see 14.7.
+
+### 14.2 Scorecard deltas (judgement from 14.1 and the walk)
+
+| Dimension | Pass 3 | Pass 4 | Why |
+|---|---|---|---|
+| Layout | 3.7 | 3.8 | Traces at 390 fixed, Dashboards use the width; Extensions admin still 19% |
+| Information density | 3.6 | 3.7 | median flat at 27%, but three screens moved over 20% |
+| Findability | 4.0 | 4.0 | feedback button fine; Help does not exist yet |
+| Configurability | 3.3 | 3.0 | the Add panel dialog opens in an error and keeps a query for the wrong source (P4-01, P4-02); the option form is good once past that |
+| Add data | 3.6 | 3.6 | step counts unchanged |
+| Correlation | 3.7 | 3.8 | 62 of 62 runs pass; row links still small at 390 (X25.27 not verified by size, `minTarget` of Explorer 390 is 40) |
+| Consistency | 3.6 | 3.4 | raw ids in the fallback, the toast names a section that does not exist, "Save" looks enabled when nothing changed (P4-03, P4-05, P4-06) |
+| Phone (390) | 3.3 | 3.6 | Traces, Trace detail fixes; editors and dialogs still under 40 px |
+| Visualization (new) | n/a | 3.6 | 11 types render in both themes; fallback present but unhelpful; heatmap and pie data mapping odd (P4-04, P4-07) |
+
+### 14.3 Regressions since pass 3
+
+| Id | What | Evidence |
+|---|---|---|
+| R7 | Median content share at 1440 28 to 27%: Home 29 to 27, agent panel 27 to 25, feedback dialog 40 to 38, Migration 21 equal. Home was lowered on purpose (13); the other two are unexplained. | p4/metrics.md |
+| R8 | The 5 "new feedback" toast stays over the lower-left of every page after load (over Dashboard panels at 1440, over the Add panel dialog at 390) and says "Open Feedback in the Admin section"; Feedback is under Workspace and there is no Admin section. | shots/P4-v2-tour-light-1440.jpg, P4-v2-add-panel-prom-390.jpg |
+
+### 14.4 New problems (ranked)
+
+| Id | Rank | Finding | Evidence |
+|---|---|---|---|
+| P4-01 | **major** | **Add panel opens with an error banner.** The dialog preselects the first data source (a logs source) and shows a red "Something went wrong. Try again, or open the details for more." in the preview area before the person has done anything; the banner has no details link inside the dialog. After "Apply" the new panel shows the same error with a Retry button that cannot succeed. A new person's first dashboard action ends in an error state. Start with the preview empty ("Choose a query to see a preview") and the first source that matches the chosen visualization. | shots/P4-v2-add-panel-default-1440.jpg, P4-v2-after-apply-1440.jpg; video-p4/add-panel-default-error-1440.webm and -390.webm |
+| P4-02 | **major** | **Changing the data source keeps the old query.** Picking `prometheus` after the default left the logs query (`{"pattern": "*", "pagination": "auto"}`) in the "Query (JSON)" box and the error banner; a PromQL source needs `{type: "range", expr: ...}`. The editor should replace an untouched default with the new source's template and offer the query language of that source (a text field, not JSON, for PromQL). The field is raw JSON for everyone. | shots/P4-v2-add-panel-prom-390.jpg and 1440 variant; video above |
+| P4-03 | **major** | **Fallback panel names the pack by its raw id and says nothing about the cause.** With `nebula.viz-text` blocked the banner reads "2 of 4 panels need a visualization that is not available: nebula.viz.markdown (blocked), nebula.viz.tagcloud (blocked)"; the panels say "Visualization not installed ... Install" even when the pack is installed and only turned off (for "pie" typed by a short name the same text appears although the pack is installed). Show the title ("Markdown"), the pack ("Text visualizations, turned off by your admin") and one action by role: admin "Turn on", person "Ask your admin". The "Install" button on a panel in a viewer's browser leads to a page they cannot use. | shots/P4-v3-fallback-disabled-dark-390.jpg, P4-v3-fallback-disabled-light-1440.jpg, P4-v2-tour-light-1440.jpg (older ids) |
+| P4-04 | **major** | **Pie from a range query labels slices by timestamp.** The default pie for a Prometheus range query shows 2026-12-27 13:06:01Z, 8, 0.7% ... one slice per sample, a ring of 0.7% fragments, instead of one slice per series (service). The panel options do not say which field is the label. Heatmap shows "No data for a heatmap." on the same query, and Markdown/Tag cloud/Controls show "Nothing to show. Write some text in the panel options." on a new panel: fine as empty states, but the hint should link to the options (editing mode only). | shots/P4-v2-tour-light-1440.jpg, P4-v2-tour-bottom-light-1440.jpg |
+| P4-05 | minor | The Save button in view mode is drawn (disabled) next to Export and Edit; it is the same indigo as the primary and reads as pending. In edit mode it is correct. Show Save only when editing or when there are changes ("Unsaved changes" badge exists). | shots/P4-v2-tour-light-1440.jpg |
+| P4-06 | minor | The Visualization select lists 11 types in one flat list with a description under the chosen one only. OSD's type picker shows cards with icon and name; with three packs this will exceed 20 entries. Needs grouping by pack or category (the manifest has `category`), a search, and an icon. The options form (Style, Draw as, Stacking, ...) is clear and the dialog scrolls inside with fixed Apply, which is good. | shots/P4-v2-add-panel-prom-390.jpg |
+| P4-07 | minor | Dashboards at 390: the viz-needs banner takes 190 px before the first panel; the time range card takes another 130 (Refresh wraps to a second line); the first panel starts at y 540. A one-line banner and the range chips plus Refresh on one row would put the first chart on the first screen. | shots/P4-v2-tour-dark-390.jpg, P4-dash-tour-dark-390.jpg |
+| P4-08 | minor | The Store install dialog shows `viz:render  Can see the data shown in panels of its types` (good, plain), but the **security scan result is not on the dialog at all** (the API has `security.status` and the list shows no word of it); the requirement was a scan sentence ("No problems found by the automatic checks" or the finding count) next to the permissions. Same for Data sources: "No permissions requested" is correct, with no scan line. The unsigned checkbox is the only gate and the primary button is disabled but shows no reason. | shots/P4-v3-install-viz-text-1440.jpg, P4-v2-install-dialog-ack-1440.jpg; video-p4/install-approval-dialog-1440.webm, -390.webm |
+| P4-09 | minor | Extensions admin at 1440 is 19% with the right-hand "How installing works" panel on the Store tab and a permissions column that reads "1" for packs without saying what. | shots/P4-v3-admin-installed-1440.jpg |
+| P4-10 | minor | Touch targets (new measurement): 17 of 32 screens at 390 have a control under 40 px; Dashboard editor and panel editor the smallest at 18 px (resize and remove "x" buttons, Edit chips). The drag grip and corner resize need a keyboard path and a "Move" menu on a phone. | p4/metrics.md (`minTarget`) |
+| P4-11 | minor | Step budgets (add data source, install and enable, policy at 390, log to trace at 390, feedback via the nav) are identical to pass 3 and all still miss the pass 3 bar: X25.32 is not done. | p4/metrics.json |
+
+Dark mode: Dashboards (list, view, edit), Add panel, fallback and Home walked at 1440 and 390; no contrast or token problems, chart palette valid in dark. No horizontal page scroll at 390.
+
+### 14.5 What improved (do not regress)
+
+Traces at 390 59% (was 34%), Dashboard view 47%, panel editor 57%, Data sources, Migration wizard and Inbox over 20%, 62 of 62 task runs pass (no intermittent correlation failure), the 11 visualization types render with a data table and download for each panel, the options form is readable, the `viz:render` permission is explained in plain text, the Store dialog shows "Unsigned" and the policy choice at once.
+
+### 14.6 Proposed tasks (X25.34 and up; Backlog is not edited by this pass)
+
+| Task | Fix | Closes | Effort |
+|---|---|---|---|
+| X25.34 | Panel editor: no error on open; empty preview until a valid query; switching the data source replaces an untouched query with that source's template; a text field for PromQL/SQL languages, JSON only for sources that need it; "Details" link inside the dialog | P4-01, P4-02 | M |
+| X25.35 | Fallback panel and banner: title and pack names, state (not installed / turned off), action by role; add a unit test with a disabled pack and a missing pack | P4-03 | S |
+| X25.36 | Pie/donut and heatmap data mapping for range queries (one slice per series, last or reduced value; heatmap from series x time); a "label field" option | P4-04 | M |
+| X25.37 | Type picker: grouped by `category`, searchable, with icons; options form keeps current state when switching type | P4-06 | M |
+| X25.38 | Install dialog: scan sentence from `security.status` and finding count with a "Details" link; reason text under a disabled primary | P4-08 | S |
+| X25.39 | Notifications: toast text and target ("Feedback"), auto-dismiss after 8 s, not over dialogs at 390 | R8 | S |
+| X25.40 | Dashboard chrome: Save only in edit mode or with changes; one-line viz banner; time range and Refresh on one row at 390 | P4-05, P4-07 | S |
+| X25.41 | Touch targets: editor controls (resize, remove, Edit) 40 px at 390 with a Move menu; add `minTarget >= 40` to the budget (fails today on 17 screens; set a ratchet at 17 and lower it) | P4-10 | M |
+| X25.42 | Step budgets from 12.8 (X25.32 carried over) | P4-11 | M |
+| X25.43 | Extensions admin density and permissions column wording | P4-09 | S |
+| X25.44 | Runner: add flows for the new surfaces (add a panel with each pack type, disabled-pack fallback, install with scan sentence, Help link, `?`, story mode, tour video playback) and install `help` and the viz packs in `EXTS` of `ux-metrics.mjs` | review coverage | M |
+| X25.45 | Ship the Help extension (X30) before pass 5; until then Pass 4 cannot score it | scope | L |
+
+### 14.7 Raised bar for pass 5 (update `budget-target.json` in X25.41)
+
+Median content share at 1440 at least 30% (27% today), no screen under 20% except sign-in, 404 and Hello. `minTarget` at least 40 px on every screen at 390 (17 fail). Add panel opens with no error banner on any data source (0 errors in the first 3 s). Fallback names the pack by title with a role-right action. Install dialog shows the scan sentence. Steps from 12.8 (still open). Help: every core page has a Help link that opens its section, `?` opens it from anywhere, a tour video plays in under 2 s. Correlation 5 of 5 with `--reps=5` (62 of 62 ran once this pass).
+
+### 14.8 What could not be measured
+
+The Help extension, story mode and tour videos (not in main); the options form of each of the 11 types (the type select could not be driven by label, so only the Time series form was seen); real data (fake Prometheus returns synthetic series, so the pie and heatmap findings should be rechecked on a real source); the AI scan result (only `security.status` reaches the UI list); screen reader use; real devices.
