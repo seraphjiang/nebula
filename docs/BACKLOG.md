@@ -507,3 +507,5 @@ Note: the review calls these X30.n; renamed X32.n here because X30 is the help e
 - [ ] X25.43 step counts unchanged: X25.32 still open (add data source 4/5, install and enable 5/6, policy at 390 5, log to trace at 390 3, feedback via nav 4/5)
 - [ ] X25.44 runner: install Help and the viz packs in the runner EXTS list, add flows for Help, the panel editor and fallback panel, the scan sentence, and the Dashboards template flow
 - [ ] X25.45 scope gap: review Help, story mode and tour videos once nebula.help is merged (pass 5)
+
+- [ ] R46-01 (nit, accepted): log a warning when the AddPlatform tenant-name check is skipped because the config store lacks the TenantNameChecker capability (core/server/extsrc/manager.go).
