@@ -14,6 +14,7 @@ import (
 	"sync"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
+	"nebula.dev/nebula/core/schemasafe"
 	"nebula.dev/nebula/core/server/semver"
 	"nebula.dev/nebula/schema"
 )
@@ -149,7 +150,7 @@ var (
 
 func compiledSchema() (*jsonschema.Schema, error) {
 	once.Do(func() {
-		c := jsonschema.NewCompiler()
+		c := schemasafe.NewCompiler()
 		doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(schema.Manifest))
 		if err != nil {
 			compErr = err
@@ -371,16 +372,6 @@ func (m *Manifest) validateVisualizations() error {
 	return nil
 }
 
-// denyLoader refuses every resource the compiler would fetch: only schemas added with AddResource (nebula://...)
-// resolve. A $ref to file:///, http(s):// or another nebula:// document fails with a generic message that never
-// quotes what it tried to read (R41-05).
-type denyLoader struct{}
-
-func (denyLoader) Load(url string) (any, error) {
-	scheme, _, _ := strings.Cut(url, ":")
-	return nil, fmt.Errorf("external schema reference (%s:) is not allowed; use a local #/$defs reference", scheme)
-}
-
 // CompilePointSchema compiles the JSON Schema of an extension point or a visualization type with every external
 // loader denied.
 func CompilePointSchema(raw json.RawMessage) (*jsonschema.Schema, error) {
@@ -388,8 +379,7 @@ func CompilePointSchema(raw json.RawMessage) (*jsonschema.Schema, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := jsonschema.NewCompiler()
-	c.UseLoader(denyLoader{})
+	c := schemasafe.NewCompiler()
 	if err := c.AddResource("nebula://point.json", doc); err != nil {
 		return nil, err
 	}

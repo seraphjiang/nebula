@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
+	"nebula.dev/nebula/core/schemasafe"
 	"nebula.dev/nebula/core/server/apierr"
 	"nebula.dev/nebula/core/server/extensions"
 	"nebula.dev/nebula/core/server/manifest"
@@ -114,7 +115,7 @@ func New(cfg Config, sp *spec.Spec, ext *extensions.Service, cat *manifest.Catal
 			return nil, fmt.Errorf("handler %q has no operation in api/openapi.yaml", id)
 		}
 	}
-	comp := jsonschema.NewCompiler()
+	comp := schemasafe.NewCompiler()
 	for _, op := range sp.Ops {
 		if _, ok := s.handlers[op.ID]; !ok && Planned[op.ID] == "" && op.ID != "mcp" && !cfg.AllowUnhandled {
 			return nil, fmt.Errorf("operation %q is in the spec but has no handler and is not listed in Planned", op.ID)

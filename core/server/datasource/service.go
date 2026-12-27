@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
+	"nebula.dev/nebula/core/schemasafe"
 	"nebula.dev/nebula/core/server/apierr"
 	"nebula.dev/nebula/core/server/connector"
 	"nebula.dev/nebula/core/server/query"
@@ -267,7 +268,7 @@ func (s *Service) schema(c connector.Connector, kind string) (*jsonschema.Schema
 	if err != nil {
 		return nil, fmt.Errorf("connector %s %s schema: %w", c.Type(), kind, err)
 	}
-	comp := jsonschema.NewCompiler()
+	comp := schemasafe.NewCompiler()
 	u := "connector://" + c.Type() + "/" + kind
 	if err := comp.AddResource(u, doc); err != nil {
 		return nil, err
