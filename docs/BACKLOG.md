@@ -298,7 +298,7 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 - [x] X24.1 Flow and IA design delivered (docs/UX-FLOWS.md, 9 prototypes under docs/ux/proto/ with 36 screenshots, 10 slices S1-S10); waiting for the product owner's answers to the six open questions before X24.2+
 
 ## Review follow-ups (2026-12-27)
-- [ ] R32-01 Theme stylesheet reachable by extensions through a global (major): keep sheet in kit module state, clone per shell-owned root, negative isolation test (agent working)
+- [x] R32-01 Theme stylesheet reachable by extensions through a global (major): keep sheet in kit module state, clone per shell-owned root, negative isolation test (agent working)
 - [ ] X23.6 Browser test for the engines.ui out-of-range path and bundled-kit fallback (build-output test only today)
 - [ ] M9.7 Validate the Splunk adapter against a real Splunk (fixtures only today)
 - [ ] X21.10 Remove the in-page "< Traces" back link (top bar shows the page title only); per-screen dark and 390px visual review of the shell
