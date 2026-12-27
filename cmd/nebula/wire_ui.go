@@ -41,7 +41,8 @@ func init() {
 			}
 			env.Ext.SetUI(func(ctx context.Context) extensions.BootUI {
 				on := automationEnabled(cf, ctx, env.Dev)
-				return extensions.BootUI{Theme: cf.For(ctx).String("ui.theme"), Automation: extensions.BootAutomate{Enabled: on, AutoConfirm: on && autoConfirm(cf)}, Devtools: extensions.BootDevtools{Enabled: devtoolsEnabled(cf, ctx, env.Dev)}}
+				return extensions.BootUI{Theme: cf.For(ctx).String("ui.theme"), Automation: extensions.BootAutomate{Enabled: on, AutoConfirm: on && autoConfirm(cf)}, Devtools: extensions.BootDevtools{Enabled: devtoolsEnabled(cf, ctx, env.Dev)},
+					Journey: extensions.BootJourney{Mode: string(journeyMode(cf, ctx, env.Dev))}}
 			})
 			return httpapi.Module{Name: "ui"}, nil, nil
 		}

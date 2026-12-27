@@ -4,6 +4,7 @@ import type { ExtensionContext, Frame } from "@nebula/sdk";
 import { takePivot, tracesLink, type MetricNames } from "../../../_shared/src/links";
 import { metricNames } from "../../../_shared/src/metric-names";
 import { pivot, type Hop } from "../../../_shared/src/journey";
+import { RANGE_FIELDS, bucket, registerFields, relRange, track } from "../../../_shared/src/telemetry";
 import {
   WIDE_RANGE, MODE_LABEL, shapeOf, autoColumns, compileSearch, validSource, fieldTypos, modeOf, parseSearch, sourceOfText, tableColumns, termText, replaceField, type Compiled, type EventCols, type Mode,
   DEFAULT_RANGE, densify, intervalMs, traceLink, DEFAULT_TIME_FIELD, LANGS, SAVED_PREFIX, addFilter, bucketRows, bucketsFromStats, errMessage, fromParams, histogramQuery, intervalFor, newId, resolve, timeFieldOf, toParams,
@@ -343,6 +344,12 @@ export function createExplorer(ctx: ExtensionContext, opts: { analyzeDelayMs?: n
     },
     dispose() { clearTimeout(analyzeTimer); clearTimeout(prefsTimer); offTime?.dispose(); runAbort?.abort(); subs.clear(); },
   };
+  // Journey telemetry (X33.2e, docs/TRACE.md): running a search and choosing a range. The query text is never recorded, only that one was run (its length for typed text).
+  registerFields(ctx, { "/explorer": RANGE_FIELDS });
+  const rows = () => (s.out?.frames ?? []).reduce((n, f) => n + (f.values[0]?.length ?? 0), 0);
+  api.run = track(ctx, { kind: "submit", target: "run-query", expect: { kind: "count", target: "explorer-rows", value: "some" } }, api.run,
+    () => (s.status === "error" ? { error: "query.failed" } : { observed: { kind: "count", target: "explorer-rows", value: bucket(rows()) === "none" ? "none" : "some" } }));
+  api.setRange = track(ctx, { kind: "select", target: "time-range", enumValue: relRange }, api.setRange);
   return api;
 }
 export type Explorer = ReturnType<typeof createExplorer>;

@@ -8,6 +8,15 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ## Unreleased
 
+### Added
+
+- X33.2 (journey telemetry, phase P1; no replay, no AI): `telemetry.journey.mode` (`off` in production, `local` in dev and test mode, `server` only by operator choice, tenants may only lower it), `telemetry.journey.retention` (7 days, at most 30) and `telemetry.journey.sample`; `/v1/boot` reports `ui.journey.mode`.
+- X33.2b: `core/server/journey` and the operations `POST/GET/DELETE /v1/journeys`, `GET /v1/journeys/{id}`, `GET/PUT /v1/journeys/pause`: strict schema (no field for source, tenant or person), server side redaction against a per route field registry (deny by default, keyed hash for ids, banned names and secret shapes), tenant and person stamping from the credential, size and rate caps, retention janitor, per person pause, own journeys visible to the person, tenant admins see all and every such read is audited (S-022, S-029, S-030).
+- X33.2c: SDK `ctx.journey` (`step`, `fields`, `trackCommand`, `mode`) and the manifest permission `journey:emit`.
+- X33.2d: shell instrumentation as a lazy chunk (route, commands, shell dialogs, errors, sign out), the traceparent of API calls hangs off the open step in server mode, the "Activity recording on" indicator with a pause control, `window.nebula.diagnostics.journeys()` in local mode.
+- X33.2e: Traces, Explorer, Metrics, Dashboards and the Extensions admin screens (through the shell commands) emit journeys. Shell size budgets raised (comment in `tests/views/size.test.mjs`).
+- X33.2f: docs `docs/TRACE.md` (worked example), `docs/REPLAY.md` section 12 (as built), `docs/DEVTOOLS.md`, `docs/PERF.md`.
+
 ### Security
 
 - R47-03/R47-04/R47-05 (minor): the egress redaction also covers Cookie and Set-Cookie lines, `pwd`, `pass`, `key`, `auth`, `private_key`, OAuth `code` and `state` values, quoted values with spaces and AWS style secret keys (still best effort); a `model_egress` audit row that cannot be written now stops the call to a non local provider, and the agent audit table is append-only and hash chained; datasource connection failures show viewers a fixed sentence and the request id instead of the internal host and port.

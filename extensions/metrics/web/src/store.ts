@@ -2,6 +2,7 @@
 // It lives as long as the extension is active, so leaving the page and coming back keeps the queries and results.
 import type { ExtensionContext } from "@nebula/sdk";
 import { pivot, type Hop } from "../../../_shared/src/journey";
+import { RANGE_FIELDS, registerFields, relRange, track } from "../../../_shared/src/telemetry";
 import { logsLink, takePivot } from "../../../_shared/src/links";
 import { createScope } from "../../../_shared/src/scope-state";
 import { LABEL_RE, MAX_BY, checkBuilder, compileBuilder, defaultBuilder, describeBuilder, emptyBuilder, isAgg, isFn, isOp, parseBuilder, templatesFor, type Builder, type Filter, type Template } from "./builder";
@@ -344,6 +345,11 @@ export function createMetrics(ctx: ExtensionContext, opts: { analyzeDelayMs?: nu
     },
     dispose() { clearTimeout(timer); clearTimeout(buildTimer); clearTimeout(prefsTimer); runAbort?.abort(); namesAbort?.abort(); scope.dispose(); subs.clear(); },
   };
+  // Journey telemetry (X33.2e, docs/TRACE.md): running queries and choosing a range. PromQL text and series names are never recorded.
+  registerFields(ctx, { "/metrics": RANGE_FIELDS });
+  api.run = track(ctx, { kind: "submit", target: "run-query", expect: { kind: "state", target: "chart", value: "drawn" } }, api.run,
+    () => (s.status === "error" ? { error: "query.failed" } : { observed: { kind: "state", target: "chart", value: api.allSeries().length ? "drawn" : "empty" } }));
+  api.setRange = track(ctx, { kind: "select", target: "time-range", enumValue: relRange }, api.setRange);
   return api;
 }
 export type Metrics = ReturnType<typeof createMetrics>;

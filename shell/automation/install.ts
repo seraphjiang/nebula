@@ -62,6 +62,8 @@ export function installAutomation(o: InstallOpts) {
       requests() { dguard(); return o.diagnostics.requests(); },
       extensions() { dguard(); return o.diagnostics.extensions(); },
       pageAccess() { dguard(); return o.diagnostics.pageAccess(); },
+      /** Journeys recorded in this tab while telemetry.journey.mode is local (X33.2d). */
+      journeys() { dguard(); return o.diagnostics.journeys(); },
       clear() { dguard(); o.diagnostics.clear(); },
     }),
     page: Object.freeze({ describe(): PageContext { guard(); return o.describe(); } }),

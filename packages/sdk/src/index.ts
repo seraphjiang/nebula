@@ -5,6 +5,7 @@ import type { PointsApi } from "./points";
 import type { TimeApi } from "./time";
 import type { VizApi } from "./viz";
 import type { HelpApi } from "./help";
+import type { JourneyApi } from "./journey";
 export type { HelpApi, HelpTopic, HelpSection, HelpVideo, HelpTarget } from "./help";
 export * from "./viz";
 export { VizRegistry, vizEngineOk } from "./viz-registry";
@@ -59,6 +60,8 @@ export interface ExtensionContext {
   readonly viz?: VizApi;
   /** Help topics (contributes.help) and ctx.help.open(topic, section) (X30). Absent on hosts that predate it. */
   readonly help?: HelpApi;
+  /** Journey telemetry (X33.2): record the steps a person takes on your pages with what you expected and what happened. A no-op unless the operator turned it on and the manifest has "journey:emit". */
+  readonly journey: JourneyApi;
 }
 
 // ---------- UI (framework-agnostic micro-frontend contract) ----------
@@ -379,4 +382,5 @@ export interface Logger {
 }
 
 export * from "./frames";
+export type { JourneyApi, JourneyStepDef, JourneyStepHandle, JourneyFields, FieldDef, JourneyMode, StepExpect, StepOutcome, ActionKind, ExpectKind, ReplayClass } from "./journey";
 export type { PointsApi, PointContribution, PointHandler, ResolvedPointDTO, DeclaredPoints } from "./points";

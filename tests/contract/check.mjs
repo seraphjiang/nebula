@@ -139,6 +139,24 @@ check("uninstallExtension declares cascade and confirm", ["cascade", "confirm"].
 }
 check("plan problem codes are an enum", Array.isArray(api.components.schemas.ExtensionPlanProblem.properties.code.enum));
 
+// X33.2 journey telemetry: ingest is for sessions only and never an MCP tool; the batch schema is strict and has no field for
+// source, tenant or person (the server stamps them); reads are MCP read tools; deletes need approval; sizes are bounded.
+{
+  const jo = (id) => ops.find((x) => x.op.operationId === id)?.op;
+  const S = api.components.schemas;
+  check("X33.2 journeyIngest: session only, lowest scope, not an MCP tool", jo("journeyIngest")?.["x-nebula-session-only"] === true && jo("journeyIngest")["x-nebula-scope"] === "read" && !jo("journeyIngest")["x-nebula-mcp"]);
+  check("X33.2 journeyPauseSet is session only and not an MCP tool", jo("journeyPauseSet")?.["x-nebula-session-only"] === true && !jo("journeyPauseSet")["x-nebula-mcp"]);
+  check("X33.2 journey list and get are read-only MCP tools", ["journeyList", "journeyGet"].every((id) => jo(id)?.["x-nebula-mcp"]?.readOnly === true));
+  check("X33.2 journeyDelete needs approval through MCP", jo("journeyDelete")?.["x-nebula-mcp"]?.requiresApproval === true && jo("journeyDelete")["x-nebula-mcp"].readOnly === false);
+  const strict = [S.JourneyBatch, S.JourneyHeader, S.JourneyStep, S.JourneyLog, S.JourneyExpect, S.JourneyStep.properties.action, S.JourneyStep.properties.ext];
+  check("X33.2 journey batch schemas are strict (additionalProperties false)", strict.every((x) => x.additionalProperties === false));
+  const forbidden = ["source", "tenant", "user", "userId", "principal", "ingestedAt", "cookie", "token", "body", "headers", "query", "text"];
+  const names = [...Object.keys(S.JourneyBatch.properties), ...Object.keys(S.JourneyHeader.properties), ...Object.keys(S.JourneyStep.properties), ...Object.keys(S.JourneyStep.properties.action.properties)];
+  check("X33.2 journey batch has no field for source, tenant, person, bodies, headers or free text", forbidden.every((f) => !names.includes(f)), names.filter((n) => forbidden.includes(n)).join(","));
+  check("X33.2 journey batch is bounded (200 steps, 100 logs)", S.JourneyBatch.properties.steps.maxItems === 200 && S.JourneyBatch.properties.logs.maxItems === 100);
+  check("X33.2 boot reports the journey mode", JSON.stringify(S.Boot?.properties?.ui?.properties?.journey ?? api.components.schemas).includes("telemetry.journey.mode"));
+}
+
 // X26 feedback: anyone signed in may send (lowest scope, never an MCP tool); managing it is admin only; bodies are strict; images are bounded.
 {
   const fb = (id) => ops.find((x) => x.op.operationId === id)?.op;

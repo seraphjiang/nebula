@@ -12,6 +12,7 @@ import type { VizRegistry } from "./viz-registry";
 import type { VizApi } from "./viz";
 import { newTimeService, type TimeService } from "./time";
 import { AGENT_API_VERSION } from "./versions";
+import type { JourneyApi, JourneyService } from "./journey";
 
 /** Thrown by ctx.data and ctx.storage when the API answers with an error (shape: apierr). */
 export class NebulaApiError extends Error {
@@ -49,6 +50,8 @@ export interface HostRegistry {
   help?: HelpRegistry;
   /** The shared time range (ctx.time). The shell sets it (with persistence); a host that does not gets an in-memory one on first use. */
   time?: TimeService;
+  /** Journey telemetry (X33.2). The shell creates it (newJourneyService from ./journey, loaded on demand) only when boot.ui.journey.mode is not off; without it ctx.journey records nothing. */
+  journey?: JourneyService;
   /** What extensions registered and ran through the agent extension points (newest last, at most 200). Never contains inputs or outputs. */
   audit: AuditEntry[];
   /** Called after any registry change so the shell can re-render. */
@@ -56,6 +59,10 @@ export interface HostRegistry {
   /** Extra subscribers (the agent panel); onChange notifies them too. */
   listen(fn: () => void): Disposable;
 }
+
+/** What an extension gets when the host has no journey service (mode off): nothing is recorded. */
+const NO_STEP = Object.freeze({ index: -1, spanId: "", observe() {}, end() {} });
+const NO_JOURNEY: JourneyApi = Object.freeze({ mode: "off" as const, fields() {}, step: () => NO_STEP, async trackCommand<T>(_id: string, fn: () => T | Promise<T>) { return fn(); } });
 
 export const newRegistry = (onChange: () => void = () => {}): HostRegistry => {
   const subs = new Set<() => void>();
@@ -396,6 +403,7 @@ export function createHostContext(d: HostDeps): HostContext {
     async capture(o) { need("page:capture", "ctx.page.capture"); if (!d.page) throw new Error("ctx.page.capture: this host cannot capture the page"); return d.page.capture(id, o); },
     async context(o) { need("page:context", "ctx.page.context"); if (!d.page) throw new Error("ctx.page.context: this host cannot describe the page"); return d.page.context(id, o); },
   };
+  const journey: JourneyApi = reg.journey ? reg.journey.handle({ id, version: d.extension.version }, d.grantedPermissions.includes("journey:emit")) : NO_JOURNEY;
   const timeH = (reg.time ??= newTimeService()).handle();
   disposables.push({ dispose: timeH.dispose });
   const ctx: ExtensionContext = {
@@ -403,7 +411,7 @@ export function createHostContext(d: HostDeps): HostContext {
     tenant: Object.freeze({ ...d.tenant }),
     user: Object.freeze({ id: d.user.id, roles: Object.freeze([...d.user.roles]), scopes: Object.freeze([...(d.user.scopes ?? [])]) }),
     signal: ac.signal, ui, data, agent, storage, api, events, log,
-    time: timeH.api, page,
+    time: timeH.api, page, journey,
     help: reg.help?.api(id, d.grantedPermissions), // absent when no installed extension contributes or shows help (ctx.help is optional in the SDK)
     points: reg.points ? reg.points.api(id, d.declaredPoints, track) : noPoints(id),
     viz: reg.viz ? gateViz(reg.viz.api(id, d.declaredViz), id, d.grantedPermissions) : noViz(id),

@@ -38,5 +38,5 @@
       "slashCommands": [{ "name": "promql", "description": "Run a PromQL expression and show a summary of the series." }]
     }
   },
-  "permissions": ["datasource:*", "kv", "agent:contribute"]
+  "permissions": ["datasource:*", "kv", "agent:contribute", "journey:emit"]
 }

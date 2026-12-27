@@ -36,10 +36,13 @@ export const note = (m: unknown, now = Date.now()) => { errors.push({ at: now, m
 export const recentErrors = (): ClientError[] => errors.map((e) => ({ ...e }));
 export const clearErrors = () => { errors.length = 0; };
 
+let hook: ((code: string) => void) | undefined;
+/** Journey telemetry (X33.2d) learns that an error happened, by code only (never the message). */
+export const setErrorHook = (f: ((code: string) => void) | undefined) => { hook = f; };
 let on = false;
 /** Start listening (idempotent). Listeners only record; they never change what the page does. */
 export function watchErrors(w: Pick<Window, "addEventListener"> = window) {
   if (on) return; on = true;
-  w.addEventListener("error", (e) => note((e as ErrorEvent).message || (e as ErrorEvent).error));
-  w.addEventListener("unhandledrejection", (e) => note((e as PromiseRejectionEvent).reason));
+  w.addEventListener("error", (e) => { note((e as ErrorEvent).message || (e as ErrorEvent).error); try { hook?.("client.error"); } catch { /* telemetry never changes what the page does */ } });
+  w.addEventListener("unhandledrejection", (e) => { note((e as PromiseRejectionEvent).reason); try { hook?.("client.unhandled_rejection"); } catch { /* as above */ } });
 }

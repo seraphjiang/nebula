@@ -145,6 +145,9 @@ log:
 | `server.shell_dir` | string | `(empty)` |  | `--shell-dir` |  | Serve the web shell from this directory instead of the build embedded in the binary. `nebula dev` sets it so a shell change needs no server rebuild. |
 | `store.db` | string | `(empty)` | `NEBULA_DB` | `--db` |  | SQLite database file; empty keeps everything in memory (lost on restart). |
 | `telemetry.enabled` | bool | `false` |  | `--telemetry` |  | Export request traces (OpenTelemetry OTLP/HTTP); needs telemetry.otlp_endpoint. |
+| `telemetry.journey.mode` | string | `off` | `NEBULA_JOURNEY_MODE` |  | tenant, hot | Journey telemetry (pages opened and actions taken, with the expected and observed result): off records nothing; local keeps a short list in the browser tab only (shown in the developer tools, never sent); server sends redacted steps to this server, stored per tenant and person. When unset it is local with server.dev or test mode and off otherwise. Only an operator can choose server. A tenant may lower it for itself, never raise it. One of: off, local, server. |
+| `telemetry.journey.retention` | int | `7` | `NEBULA_JOURNEY_RETENTION_DAYS` |  | tenant (tighten only), hot | Days a recorded journey is kept in server mode (at most 30). |
+| `telemetry.journey.sample` | int | `100` | `NEBULA_JOURNEY_SAMPLE_PERCENT` |  | tenant (tighten only), hot | Percent of journeys recorded in server mode (chosen by journey id, so a journey is kept or dropped whole). A tenant may lower it, never raise it. |
 | `telemetry.no_tenant` | bool | `false` |  | `--telemetry-no-tenant` |  | Do not put the tenant id on spans. |
 | `telemetry.otlp_endpoint` | string | `(empty)` | `OTEL_EXPORTER_OTLP_ENDPOINT` | `--otlp-endpoint` |  | OTLP/HTTP collector base URL, for example http://collector.example:4318. |
 | `telemetry.service_name` | string | `nebula` | `OTEL_SERVICE_NAME` |  |  | Service name reported on spans. |

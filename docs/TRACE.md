@@ -47,6 +47,24 @@ Registered as agent actions, so they appear as `ext.nebula.trace.<id>` in `windo
 
 Agent extension points (M2g, `contributes.agent`): tools `find_traces` and `get_trace` (read-only), context provider `trace_state`, renderer `waterfall` (`{traceId, datasource?}` renders a waterfall in a message, with its own store), slash command `/trace <id>`.
 
+## Journey telemetry: the Traces page as the worked example (X33.2)
+
+Off in production. When an operator sets `telemetry.journey.mode` (docs/CONFIG.md) the shell and the Traces page record a person's steps: which page, which action, what the code expected and what happened. The convention is `nebula.journey` v1 (docs/REPLAY.md section 2); this is what a real session on the Traces page produces:
+
+| Step | Who emits it | Target | Expected | Observed |
+|---|---|---|---|---|
+| Open `/traces` (first page load, then every navigation) | shell | `nav:nebula.trace` | route `/traces` | route `/traces` |
+| Press Search | `nebula.trace` | `search` (class `read`) | count of rows `some` | count `some` or `none` (a `mismatch` step) |
+| Pick a time range | `nebula.trace` | `time-range`, enum value such as `now-1h` | none | none |
+| Open a trace | `nebula.trace` then shell | `trace-open`, then `nav:nebula.trace` on `/traces/:id` | route `/traces/:id` | route `/traces/:id`, param `id` as a keyed hash |
+| Select a span | `nebula.trace` | `span-select` | none | none |
+
+What is never recorded: the query parameters except the registered `from` and `to` (relative ranges only), service names, operation names, tags and anything typed (a typed filter is not even a step: only the Search press is, with no text), trace ids (only a 12 character keyed hash made on the server), the URL fragment, response data, titles. Registration lives in `store.ts` (`registerFields`): `/traces` has `from` and `to`, `/traces/:id` has `id` as `id-hash`. The server has the same registry and ignores whatever else arrives (`core/server/journey/fields.go`).
+
+Privacy notes (the text an admin sees before turning it on): "Nebula will record the pages you open and the actions you take (page, action, expected and observed result, allowlisted parameters). It does not record what you type, query text, names or data values. Kept 7 days by default (at most 30). While it is on, every signed-in person sees an indicator in the top bar and can pause recording for themselves. People see their own journeys; tenant admins can see everyone's, and each such read is written to the audit log. Nothing is recorded on the sign-in page." Defaults (user confirmed): off in production, local in dev and test; recording to the server is the operator's explicit choice.
+
+The wrapper is `extensions/_shared/src/telemetry.ts` (`track`, `registerFields`): `ctx.journey` is a no-op unless the manifest asks for `journey:emit` and the mode is not `off`. Tests: `tests/ext/telemetry.test.mjs` and `tests/ui/journey-telemetry.spec.mjs` (real clicks in `local`, nothing in `off`, canary values never stored in `server`).
+
 ## Structure
 
 - `web/src/model.ts` pure: spans from frames, tree, critical path, self time, trace rows, RED, dependencies, formatting.

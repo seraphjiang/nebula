@@ -346,7 +346,9 @@ function DashboardView({ ctx, id }: { ctx: ExtensionContext; id: string }) {
   const save = async () => {
     if (!dash) return;
     const d = { ...dash, requires: requiresOf(dash.panels), schemaVersion: 2 as const, updatedAt: new Date().toISOString() };
-    try { await ctx.storage.set(scope, DASH_PREFIX + d.id, d); setDash(d); setDirty(false); setMsg("Saved."); setErr(""); } catch (e) { setErr(errText(e)); }
+    // Journey step (X33.2e): a write, expected to end with the "Saved." notice. Neither the name nor the panels are recorded.
+    const h = ctx.journey.step({ action: { kind: "click", target: "db-save", classHint: "write" }, expect: { kind: "state", target: "toast", value: "saved" } });
+    try { await ctx.storage.set(scope, DASH_PREFIX + d.id, d); setDash(d); setDirty(false); setMsg("Saved."); setErr(""); h.observe({ kind: "state", target: "toast", value: "saved" }); h.end(); } catch (e) { setErr(errText(e)); h.end("error", "storage.failed"); }
   };
 
   if (err && !dash) return <div class="db"><FriendlyError title="Could not open this dashboard" error={err} onRetry={() => { setErr(""); setReload((n) => n + 1); }} actions={<Button variant="ghost" size="sm" onClick={() => ctx.ui.navigate("/dashboards")}>All dashboards</Button>} /></div>;
