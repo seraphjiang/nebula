@@ -278,10 +278,16 @@ func requireAdmin(p tenant.Principal) error {
 	return nil
 }
 
+// implicitPermissions need no approval: asking for one in the manifest is enough, and the shell is told it is granted. They are limited to
+// effects that stay inside what the operator switched on. journey:emit (X33.2) adds an extension's own steps to the activity record when
+// telemetry.journey.mode is server; the server marks them ext-unverified and applies its own redaction, so a hostile extension gains nothing it could
+// not already do through ctx.api (S-022).
+var implicitPermissions = []string{"journey:emit"}
+
 func missing(requested, granted []string) []string {
 	var out []string
 	for _, r := range requested {
-		if !slices.Contains(granted, r) {
+		if !slices.Contains(granted, r) && !slices.Contains(implicitPermissions, r) {
 			out = append(out, r)
 		}
 	}
@@ -452,6 +458,11 @@ func (s *Service) view(ctx context.Context, te store.TenantExt) (Extension, erro
 		m := entry.Manifest
 		v.Name, v.Publisher, v.Manifest = m.Name, m.Publisher, m.Raw
 		v.RequestedPermissions = nz(m.Permissions)
+		for _, ip := range implicitPermissions {
+			if slices.Contains(m.Permissions, ip) && !slices.Contains(v.GrantedPermissions, ip) {
+				v.GrantedPermissions = append(slices.Clone(v.GrantedPermissions), ip)
+			}
+		}
 		v.FirstParty = s.firstPartyEntry(ctx, te, entry)
 		v.PendingPermissions = nz(missing(m.Permissions, te.Granted))
 		if s.scan != nil && entry.Dir != "" {

@@ -56,7 +56,10 @@ type env struct {
 func newEnv(t *testing.T) *env {
 	t.Helper()
 	e := &env{aud: &recAudit{}, set: Settings{Mode: ModeServer, RetentionDays: 7, SamplePct: 100}, now: time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)}
-	s, err := Open(t.TempDir(), Options{Audit: e.aud, Now: func() time.Time { return e.now }, Settings: func(ctx context.Context) Settings { return e.set }})
+	fields := DefaultFields()
+	fields.Add("/explorer", "range", Field{Class: ClassEnum, Values: []string{"15m", "1h", "24h", "7d"}})
+	fields.Add("/explorer", "limit", Field{Class: ClassNumber, Min: 1, Max: 1000})
+	s, err := Open(t.TempDir(), Options{Audit: e.aud, Fields: fields, Now: func() time.Time { return e.now }, Settings: func(ctx context.Context) Settings { return e.set }})
 	if err != nil {
 		t.Fatal(err)
 	}

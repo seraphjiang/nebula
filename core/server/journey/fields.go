@@ -49,20 +49,20 @@ func (r *Registry) Lookup(route, name string) (Field, bool) {
 	return f, ok
 }
 
-var ranges = []string{"5m", "15m", "30m", "1h", "3h", "6h", "12h", "24h", "7d", "30d"}
+// relRanges are the relative time ranges the pickers offer ("from" in a deep link; "to" is "now").
+var relRanges = []string{"now-5m", "now-15m", "now-30m", "now-1h", "now-3h", "now-6h", "now-12h", "now-24h", "now-2d", "now-7d", "now-30d"}
 
-// DefaultFields are the parameters the first-party extensions register (the worked example, docs/TRACE.md). Extension
-// supplied registration through the manifest (`contributes.journeyFields`) arrives with the extension bridge (X32.2).
+// DefaultFields are the parameters the first-party extensions register (the worked example, docs/TRACE.md): the relative time range of the
+// data pages and the ids of traces and dashboards (as a keyed hash). Query text (`q`), service names and datasource ids are not registered,
+// so they are never recorded. Extension supplied registration through the manifest (`contributes.journeyFields`) arrives with the extension
+// bridge (X32.2); until then a third party's parameters are not recorded on the server.
 func DefaultFields() *Registry {
 	r := NewRegistry()
-	for _, route := range []string{"/explorer", "/metrics", "/traces", "/dashboards", "/search"} {
-		r.Add(route, "range", Field{Class: ClassEnum, Values: ranges})
+	for _, route := range []string{"/explorer", "/metrics", "/traces"} {
+		r.Add(route, "from", Field{Class: ClassEnum, Values: relRanges})
+		r.Add(route, "to", Field{Class: ClassEnum, Values: []string{"now"}})
 	}
-	r.Add("/explorer", "limit", Field{Class: ClassNumber, Min: 1, Max: 1000})
-	r.Add("/traces", "limit", Field{Class: ClassNumber, Min: 1, Max: 200})
 	r.Add("/traces/:id", "id", Field{Class: ClassIDHash})
 	r.Add("/dashboards/:id", "id", Field{Class: ClassIDHash})
-	r.Add("/metrics", "template", Field{Class: ClassEnum, Values: []string{"latency", "errors", "throughput", "saturation", "custom"}})
-	r.Add("/metrics", "groupBy", Field{Class: ClassEnum, Values: []string{"service", "route", "status", "none"}})
 	return r
 }
