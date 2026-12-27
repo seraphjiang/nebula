@@ -113,7 +113,7 @@ export function QueryBar({ x, st, copy, copied }: { x: Explorer; st: State; copy
       const m = /^(-?)([\w.@-]+):(.*)$/.exec(tok);
       if (m) {
         const f = stats.find((s) => s.name === m[2]);
-        for (const t of f?.top ?? []) if (t.value.toLowerCase().startsWith(m[3]!.replace(/^"/, "").toLowerCase()) && out.length < 8) out.push({ id: `v${out.length}`, kind: "value", label: `${m[1]}${m[2]}:${searchValue(t.value)}`, detail: `${t.pct}%`, apply: () => replaceToken(start, `${m[1]}${m[2]}:${searchValue(t.value)}`) });
+        for (const t of f?.top ?? []) if (searchValue(t.value) !== null && t.value.toLowerCase().startsWith(m[3]!.replace(/^"/, "").toLowerCase()) && out.length < 8) out.push({ id: `v${out.length}`, kind: "value", label: `${m[1]}${m[2]}:${searchValue(t.value)}`, detail: `${t.pct}%`, apply: () => replaceToken(start, `${m[1]}${m[2]}:${searchValue(t.value)}`) });
       } else {
         const p = tok.replace(/^-/, "").toLowerCase();
         for (const n of names) if (n.toLowerCase().startsWith(p) && out.length < 8) out.push({ id: `f${out.length}`, kind: "field", label: n + ":", detail: stats.find((s) => s.name === n)?.type, apply: () => replaceToken(start, (tok.startsWith("-") ? "-" : "") + n + ":", true) });
