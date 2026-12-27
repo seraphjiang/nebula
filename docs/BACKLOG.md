@@ -302,3 +302,4 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 - [ ] X23.6 Browser test for the engines.ui out-of-range path and bundled-kit fallback (build-output test only today)
 - [ ] M9.7 Validate the Splunk adapter against a real Splunk (fixtures only today)
 - [ ] X21.10 Remove the in-page "< Traces" back link (top bar shows the page title only); per-screen dark and 390px visual review of the shell
+- [ ] R32-02 Shell confirm dialog inherits styles from document-level custom properties (and agent panel open roots): audit shell roots for tokens not redefined inside the root (follow-up to R32-01)
