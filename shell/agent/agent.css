@@ -73,3 +73,17 @@
 .nb-agent-optin .nb-hint{color:var(--nb-muted-fg)}
 .nb-agent-ctx{flex-basis:100%}
 .nb-agent-ctx>summary{font-size:var(--nb-text-xs)}
+
+/* Maximized: the chip row, the page-data toggle, the last-sent line and the messages share one column edge. */
+@media(min-width:861px){
+  .nb-agent-dock[data-maximized="true"] .nb-agent-ctxbar{padding-inline:max(24px,calc((100% - 46rem)/2))}
+  .nb-agent-dock[data-maximized="true"] .nb-agent-ctxbar .nb-agent-chips,
+  .nb-agent-dock[data-maximized="true"] .nb-agent-optin,
+  .nb-agent-dock[data-maximized="true"] .nb-agent-last{padding-inline:0}
+}
+.nb-agent-last{margin:0;padding:0 14px 10px;font-size:var(--nb-text-xs);color:var(--nb-muted-fg);text-wrap:pretty}
+.nb-agent-last strong{color:var(--nb-fg);font-weight:600}
+.nb-agent-withheld{color:var(--nb-muted-fg)}
+.nb-agent-optin[data-on="true"] strong{color:var(--nb-primary)}
+.nb-agent-optin:not([data-on]){opacity:.9}
+.nb-agent-ctxbar .nb-agent-ctx>summary{padding-left:0}

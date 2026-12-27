@@ -61,7 +61,7 @@ test("sign-in shows the expiry notice, reports bad credentials and offers SSO on
   const sso = byText(m, "a", /single sign-on/)!;
   assert.match(sso.getAttribute("href")!, /^\/nebula\/auth\/oidc\/login\?return_to=/);
   await submit(m.q("form"));
-  assert.match(m.text(), /Enter your username and password/);
+  assert.match(m.text(), /Enter your username\./); assert.match(m.text(), /Enter your password\./); // field level errors, one per empty field
   await type(field(m, "Username"), "alice"); await type(field(m, "Password"), "pw");
   await submit(m.q("form"));
   assert.match(m.q('[role="alert"]').textContent!, /invalid username or password/);

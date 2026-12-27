@@ -1,0 +1,79 @@
+/* Generated: tokens copied verbatim from packages/ui/src/styles.css (@tokens-start..end). Do not edit; re-run the sed in docs/UX-FLOWS.md. */
+@font-face { font-family: "Inter Variable"; font-weight: 100 900; font-display: swap; src: url(inter-latin.woff2) format("woff2-variations"); }
+/* @tokens-start */
+:root, :host, .nb-root {
+  /* neutral surfaces and text */
+  --nb-bg: #fafafa; --nb-card: #ffffff; --nb-sidebar: #f4f4f5; --nb-muted: #f4f4f5; --nb-hover: #f0f0f2;
+  --nb-fg: #18181b; --nb-muted-fg: #52525b;
+  --nb-border: #e4e4e7; --nb-border-strong: #d4d4d8; --nb-input: #8b8b95;
+  /* the one accent (indigo) */
+  --nb-primary: #4f46e5; --nb-primary-hover: #4338ca; --nb-primary-fg: #ffffff;
+  --nb-accent: #eef2ff; --nb-accent-fg: #3730a3; --nb-link: #4338ca; --nb-ring: #6366f1;
+  /* semantic tones: --nb-<tone> is text/icon colour, --nb-<tone>-bg a tint behind it, --nb-<tone>-border its edge */
+  --nb-success: #15803d; --nb-success-bg: #f0fdf4; --nb-success-border: #bbf7d0;
+  --nb-warning: #b45309; --nb-warning-bg: #fffbeb; --nb-warning-border: #fde68a;
+  --nb-danger: #b91c1c; --nb-danger-bg: #fef2f2; --nb-danger-border: #fecaca; --nb-danger-solid: #dc2626; --nb-danger-fg: #ffffff;
+  --nb-info: #0369a1; --nb-info-bg: #f0f9ff; --nb-info-border: #bae6fd;
+  --nb-overlay: rgba(24,24,27,.45);
+  /* categorical series for charts: 3:1 on every surface */
+  --nb-series-1: #2563eb; --nb-series-2: #c2410c; --nb-series-3: #0f766e; --nb-series-4: #a16207; --nb-series-5: #be185d; --nb-series-6: #15803d; --nb-series-7: #6d28d9; --nb-series-8: #b91c1c;
+  /* spacing (4px grid), radius, elevation */
+  --nb-space-1: 4px; --nb-space-2: 8px; --nb-space-3: 12px; --nb-space-4: 16px; --nb-space-5: 20px; --nb-space-6: 24px; --nb-space-8: 32px; --nb-space-10: 40px;
+  --nb-radius-sm: 4px; --nb-radius: 6px; --nb-radius-lg: 10px; --nb-radius-xl: 14px; --nb-radius-full: 999px;
+  --nb-shadow-1: 0 1px 2px rgba(24,24,27,.06), 0 1px 1px rgba(24,24,27,.04);
+  --nb-shadow-2: 0 4px 12px rgba(24,24,27,.10), 0 1px 3px rgba(24,24,27,.06);
+  --nb-shadow: 0 16px 40px rgba(24,24,27,.18), 0 2px 8px rgba(24,24,27,.08);
+  /* typography: system stack, a small scale, tabular numerals for data */
+  --nb-font: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --nb-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --nb-font-size: 14px; --nb-text-2xs: 11px; --nb-text-xs: 12px; --nb-text-sm: 13px; --nb-text-md: 14px; --nb-text-lg: 16px; --nb-text-xl: 20px; --nb-text-2xl: 24px; --nb-text-3xl: 32px;
+  --nb-leading: 1.5; --nb-leading-tight: 1.25;
+  /* motion and density */
+  --nb-ease: cubic-bezier(.2, 0, 0, 1); --nb-ease-in: cubic-bezier(.4, 0, 1, 1); --nb-ease-spring: cubic-bezier(.34, 1.4, .64, 1); --nb-dur-1: 120ms; --nb-dur-2: 200ms; --nb-dur-3: 320ms;
+  --nb-control-h: 34px; --nb-control-h-sm: 28px; --nb-control-h-lg: 40px; --nb-row-pad: 10px;
+  --nb-topbar-h: 52px; --nb-sidebar-w: 248px; --nb-rail-w: 56px; --nb-splitter-w: 6px;
+  color-scheme: light;
+}
+:root[data-theme="dark"], :host([data-theme="dark"]), .nb-root[data-theme="dark"] {
+  --nb-bg: #09090b; --nb-card: #111113; --nb-sidebar: #0c0c0e; --nb-muted: #1b1b1f; --nb-hover: #1a1a1e;
+  --nb-fg: #fafafa; --nb-muted-fg: #a1a1aa;
+  --nb-border: #27272a; --nb-border-strong: #3f3f46; --nb-input: #71717a;
+  --nb-primary: #6e71f3; --nb-primary-hover: #8285f6; --nb-primary-fg: #09090b;
+  --nb-accent: #1e1b4b; --nb-accent-fg: #c7d2fe; --nb-link: #a5b4fc; --nb-ring: #818cf8;
+  --nb-success: #4ade80; --nb-success-bg: #06220f; --nb-success-border: #14532d;
+  --nb-warning: #fbbf24; --nb-warning-bg: #261a03; --nb-warning-border: #713f12;
+  --nb-danger: #f87171; --nb-danger-bg: #2a0c0c; --nb-danger-border: #7f1d1d; --nb-danger-solid: #ef4444; --nb-danger-fg: #09090b;
+  --nb-info: #38bdf8; --nb-info-bg: #072233; --nb-info-border: #0c4a6e;
+  --nb-overlay: rgba(0,0,0,.65);
+  /* categorical series for charts: 3:1 on every surface */
+  --nb-series-1: #60a5fa; --nb-series-2: #fb923c; --nb-series-3: #2dd4bf; --nb-series-4: #facc15; --nb-series-5: #f472b6; --nb-series-6: #4ade80; --nb-series-7: #a78bfa; --nb-series-8: #f87171;
+  --nb-shadow-1: 0 1px 2px rgba(0,0,0,.5);
+  --nb-shadow-2: 0 4px 12px rgba(0,0,0,.5), 0 0 0 1px rgba(255,255,255,.04);
+  --nb-shadow: 0 16px 40px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.05);
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]), :host(:not([data-theme])), .nb-root:not([data-theme]) {
+    --nb-bg: #09090b; --nb-card: #111113; --nb-sidebar: #0c0c0e; --nb-muted: #1b1b1f; --nb-hover: #1a1a1e;
+    --nb-fg: #fafafa; --nb-muted-fg: #a1a1aa;
+    --nb-border: #27272a; --nb-border-strong: #3f3f46; --nb-input: #71717a;
+    --nb-primary: #6e71f3; --nb-primary-hover: #8285f6; --nb-primary-fg: #09090b;
+    --nb-accent: #1e1b4b; --nb-accent-fg: #c7d2fe; --nb-link: #a5b4fc; --nb-ring: #818cf8;
+    --nb-success: #4ade80; --nb-success-bg: #06220f; --nb-success-border: #14532d;
+    --nb-warning: #fbbf24; --nb-warning-bg: #261a03; --nb-warning-border: #713f12;
+    --nb-danger: #f87171; --nb-danger-bg: #2a0c0c; --nb-danger-border: #7f1d1d; --nb-danger-solid: #ef4444; --nb-danger-fg: #09090b;
+    --nb-info: #38bdf8; --nb-info-bg: #072233; --nb-info-border: #0c4a6e;
+    --nb-overlay: rgba(0,0,0,.65);
+    /* categorical series for charts: 3:1 on every surface */
+    --nb-series-1: #60a5fa; --nb-series-2: #fb923c; --nb-series-3: #2dd4bf; --nb-series-4: #facc15; --nb-series-5: #f472b6; --nb-series-6: #4ade80; --nb-series-7: #a78bfa; --nb-series-8: #f87171;
+    --nb-shadow-1: 0 1px 2px rgba(0,0,0,.5);
+    --nb-shadow-2: 0 4px 12px rgba(0,0,0,.5), 0 0 0 1px rgba(255,255,255,.04);
+    --nb-shadow: 0 16px 40px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.05);
+    color-scheme: dark;
+  }
+}
+/* density: set data-density on any ancestor (or the Root) */
+:root[data-density="compact"], :host([data-density="compact"]), .nb-root[data-density="compact"], [data-density="compact"] { --nb-control-h: 28px; --nb-control-h-sm: 24px; --nb-row-pad: 5px; --nb-font-size: 13px; --nb-gap: 8px; }
+:root[data-density="comfortable"], :host([data-density="comfortable"]), .nb-root[data-density="comfortable"], [data-density="comfortable"] { --nb-control-h: 38px; --nb-control-h-sm: 30px; --nb-row-pad: 14px; --nb-font-size: 14px; --nb-gap: 16px; }
+@media (prefers-reduced-motion: reduce) { :root, :host, .nb-root { --nb-dur-1: 0ms; --nb-dur-2: 0ms; --nb-dur-3: 0ms; } }
+/* @tokens-end */

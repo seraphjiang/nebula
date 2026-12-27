@@ -18,6 +18,8 @@ export function suggestFor(path: string): string[] {
   if (p.startsWith("/admin") || p.startsWith("/settings")) return ["Which extensions need attention?", "What permissions did I grant?", "How do I add a data source?"];
   return ["What can you do on this page?", "Summarize what I am looking at", "Take me somewhere useful"];
 }
+/** What went with the most recent message: labels of what was sent and of what stayed in the browser. */
+export interface LastSent { sent: string[]; withheld: string[]; bytes: number; pageData: boolean }
 export interface UiState { open: boolean; palette: boolean; extPanel: string | null; suggestion: string | null; maximized: boolean; width: number }
 
 function useStore(sub: (fn: () => void) => () => void) {
@@ -45,7 +47,7 @@ function ExtPanelHost(p: { def: HostRegistry["panels"] extends Map<string, infer
 }
 
 /** The context bar: the page chip and one chip per thing sent to the model (real value on expand), and the opt-in for page data. */
-function ContextBar(p: { entries: ContextEntry[]; sendPageData: boolean; onSendPageData(v: boolean): void }) {
+function ContextBar(p: { entries: ContextEntry[]; sendPageData: boolean; onSendPageData(v: boolean): void; lastSent?: LastSent }) {
   const page = p.entries.find((e) => e.id === "route");
   const other = p.entries.filter((e) => e !== page);
   const sent = other.filter((e) => e.sent), held = other.filter((e) => !e.sent);
@@ -63,15 +65,24 @@ function ContextBar(p: { entries: ContextEntry[]; sendPageData: boolean; onSendP
           </ul>
         </details>
       </div>
-      <label class="nb-agent-optin"><input type="checkbox" class="nb-switch" data-testid="send-page-data" checked={p.sendPageData} onChange={(e) => p.onSendPageData((e.target as HTMLInputElement).checked)} />
-        <span><strong>Send page data</strong><span class="nb-hint"> Query text and rows shown on the page. Off: only the page and the data source go. Secret-like values are always masked.</span></span></label>
+      <label class="nb-agent-optin" data-on={p.sendPageData ? "true" : undefined}><input type="checkbox" class="nb-switch" data-testid="send-page-data" checked={p.sendPageData} onChange={(e) => p.onSendPageData((e.target as HTMLInputElement).checked)} />
+        <span><strong>Send page data{p.sendPageData ? ": on" : ""}</strong>
+          <span class="nb-hint" data-testid="send-page-data-state">{p.sendPageData
+            ? ` Query text and the rows on the page go with your next messages. Secret-like values are masked.`
+            : " Off: query text and result rows stay in your browser. Only the page and the data source go."}</span></span></label>
+      {p.lastSent && (
+        <p class="nb-agent-last" data-testid="agent-last-sent" role="status">
+          <span><strong>Last message</strong> sent {p.lastSent.sent.length ? p.lastSent.sent.join(", ") : "nothing extra"}{p.lastSent.bytes ? ` (${p.lastSent.bytes < 1024 ? p.lastSent.bytes + " B" : (p.lastSent.bytes / 1024).toFixed(1) + " KB"})` : ""}.</span>
+          {p.lastSent.withheld.length > 0 && <span class="nb-agent-withheld"> Withheld: {p.lastSent.withheld.join(", ")}.</span>}
+        </p>
+      )}
     </div>
   );
 }
 
 export function Dock(p: {
   controller: Controller; registry: HostRegistry; actions: ActionHost; ui: UiState; setUi(u: Partial<UiState>, final?: boolean): void;
-  commands(): Command[]; recent(): string[]; onRan(c: Command): void; fallback(q: string): Command | undefined; onSend(text: string): void; entries: ContextEntry[]; sendPageData: boolean; onSendPageData(v: boolean): void; suggestions: string[]; minWidth: number; defaultWidth: number; maxWidth(): number;
+  commands(): Command[]; recent(): string[]; onRan(c: Command): void; fallback(q: string): Command | undefined; onSend(text: string): void; entries: ContextEntry[]; sendPageData: boolean; onSendPageData(v: boolean): void; suggestions: string[]; lastSent?: LastSent; minWidth: number; defaultWidth: number; maxWidth(): number;
 }) {
   useStore(p.controller.subscribe);
   useStore((fn) => { const x = p.registry.listen(fn); return () => x.dispose(); });
@@ -111,7 +122,7 @@ export function Dock(p: {
           </div>
           {s.status === "reconnecting" && <div class="nb-agent-note" role="status"><span class="nb-spinner" style="width:12px;height:12px;border-width:2px" />Connection lost. Reconnecting...</div>}
           {s.error && <div class="nb-agent-note nb-bad" role="alert" data-testid="agent-error"><Icon name="alert-circle" size={14} />{s.error}{c.canRetry && <button type="button" class="nb-link" data-testid="agent-retry" onClick={() => void c.retry()}>Retry</button>}</div>}
-          <ContextBar entries={p.entries} sendPageData={p.sendPageData} onSendPageData={p.onSendPageData} />
+          <ContextBar lastSent={p.lastSent} entries={p.entries} sendPageData={p.sendPageData} onSendPageData={p.onSendPageData} />
           {ui.suggestion && <div class="nb-agent-note">Suggested: <button type="button" class="nb-link" onClick={() => { const t = ui.suggestion!; p.setUi({ suggestion: null }); void c.send(t); }}>{ui.suggestion}</button></div>}
           <div class="nb-agent-chat">
             <ChatPanel events={s.entries} streaming={streaming} onSend={p.onSend} blocks={blocks} suggestions={p.suggestions} emptyText="It can look things up, explain what is on screen and propose changes. You approve anything that changes something."

@@ -145,7 +145,11 @@ test.describe("shell polish (docs/UX-CRITIQUE.md M3, M6, M7)", () => {
     await page.goto("/"); await ready(page);
     const nav = page.getByTestId("main-nav");
     const labels = await nav.locator(".nb-nav-label").allTextContents();
-    expect(labels).toEqual(["Apps", "Workspace"]);
+    // This fixture installs only the hello sample, which now lives in the quiet Samples group instead of under Apps.
+    expect(labels).toEqual(["Workspace", "Samples"]);
+    await expect(nav.locator('[data-group="samples"]').getByTestId("nav-hello")).toHaveCount(1);
+    await page.goto("/settings/datasources"); await ready(page);
+    await expect(nav.locator('[aria-current="page"]'), "exactly one nav item is current (Data sources, not Settings too)").toHaveCount(1);
     await expect(nav.getByRole("link", { name: /^Admin/ })).toHaveCount(0);
     await expect(nav.getByRole("link", { name: "Extensions", exact: true })).toHaveCount(1);
     await expect(nav.locator(".nb-sidebar-foot").getByTestId("nav-me-extensions")).toBeVisible();

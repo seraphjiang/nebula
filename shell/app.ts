@@ -269,6 +269,7 @@ addEventListener("popstate", () => route());
 
 interface NavEntry { id: string; title: string; route: string; order?: number; ext: string; icon?: string; section?: string }
 const manifestNav: NavEntry[] = [];
+const samples = new Set(boot.extensions.filter((e) => (e.manifest as { categories?: string[] } | undefined)?.categories?.includes("sample")).map((e) => e.id));
 for (const e of boot.extensions) for (const n of e.manifest?.contributes?.nav ?? []) manifestNav.push({ ...n, ext: e.id });
 
 const allNav = (): NavEntry[] => {
@@ -280,11 +281,15 @@ const allNav = (): NavEntry[] => {
 // Navigation has two groups: Apps and Workspace (data sources, sample data, extensions, settings: everything an admin sets up). What was
 // "Admin", "Administration" and "Settings" before is one group. Account (My extensions) lives in the user menu at the foot of the sidebar.
 const WORKSPACE = new Set(["admin", "administration", "settings", "workspace"]);
-const sectionOf = (n: NavEntry) => (n.section && WORKSPACE.has(n.section.toLowerCase()) ? "Workspace" : n.section ?? (n.ext === SHELL_EXT ? (n.route.startsWith("/me") ? "Account" : "Workspace") : "Apps"));
-const SECTION_ORDER = ["Apps", "Workspace"];
-const iconOf = (n: NavEntry) => (n.icon && n.icon in ICONS ? n.icon : n.route.startsWith("/admin") ? "puzzle" : n.route.startsWith("/me") ? "user" : "layers");
+// Developer samples (extensions whose manifest says categories: ["sample"]) are not product: they get their own quiet group at the foot of the list, never under Apps.
+const isSample = (extId: string) => samples.has(extId);
+const sectionOf = (n: NavEntry) => (isSample(n.ext) ? "Samples" : n.section && WORKSPACE.has(n.section.toLowerCase()) ? "Workspace" : n.section ?? (n.ext === SHELL_EXT ? (n.route.startsWith("/me") ? "Account" : "Workspace") : "Apps"));
+const SECTION_ORDER = ["Apps", "Workspace", "Samples"];
+const iconOf = (n: NavEntry) => (isSample(n.ext) ? "bolt" : n.icon && n.icon in ICONS ? n.icon : n.route.startsWith("/admin") ? "puzzle" : n.route.startsWith("/me") ? "user" : "layers");
 const isHere = (route: string, path: string) => path === route || (route !== "/" && path.startsWith(route + "/"));
-const navLink = (title: string, route: string, icon: string, ext?: string) => {
+/** The one nav route that owns the current path: the longest matching prefix, so /settings/datasources lights Data sources and not Settings too. */
+const ownerRoute = (path: string): string | undefined => ["/", ...allNav().map((n) => n.route)].filter((r) => isHere(r, path)).sort((a, b) => b.length - a.length)[0];
+const navLink = (title: string, route: string, icon: string, ext?: string, owner = ownerRoute(currentPath())) => {
   const a = el("a", "nb-nav-item");
   a.append(iconEl(icon, 17), el("span", undefined, title));
   a.title = title; a.setAttribute("aria-label", title); // the name survives the icon-only rail
@@ -292,7 +297,7 @@ const navLink = (title: string, route: string, icon: string, ext?: string) => {
   a.dataset.testid = "nav-" + (route === "/" ? "home" : route.slice(1).replace(/[^a-z0-9]+/gi, "-"));
   a.dataset.nebulaCommand = "nav.go";
   if (ext) a.dataset.ext = ext;
-  if (isHere(route, currentPath())) a.setAttribute("aria-current", "page");
+  if (route === owner) a.setAttribute("aria-current", "page");
   a.addEventListener("click", (ev) => {
     if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.button !== 0) return;
     ev.preventDefault();
@@ -305,33 +310,33 @@ const navLink = (title: string, route: string, icon: string, ext?: string) => {
 function renderNav() {
   navList.textContent = "";
   const items = allNav();
+  const owner = ownerRoute(currentPath());
   const home = el("div", "nb-nav-list");
-  home.append(navLink("Home", "/", "home"));
+  home.append(navLink("Home", "/", "home", undefined, owner));
   navList.append(home);
   const sections = new Map<string, NavEntry[]>();
   for (const n of items) { const k = sectionOf(n); (sections.get(k) ?? sections.set(k, []).get(k)!).push(n); }
   const ordered = [...sections].filter(([k]) => k !== "Account").sort((a, b) => (SECTION_ORDER.indexOf(a[0]) + 1 || 99) - (SECTION_ORDER.indexOf(b[0]) + 1 || 99));
   for (const [label, list] of ordered) {
     const g = el("div");
+    if (label === "Samples") g.dataset.group = "samples";
     const h = el("div", "nb-nav-label", label);
     h.setAttribute("aria-hidden", "true");
     const l = el("div", "nb-nav-list");
-    for (const n of list) l.append(navLink(n.title, n.route, iconOf(n), n.ext));
+    for (const n of list) l.append(navLink(n.title, n.route, iconOf(n), n.ext, owner));
     g.append(h, l);
     navList.append(g);
   }
-  nav.querySelectorAll<HTMLElement>("[data-account]").forEach((a) => { if (isHere(a.dataset.account!, currentPath())) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
+  nav.querySelectorAll<HTMLElement>("[data-account]").forEach((a) => { if (a.dataset.account === owner || (!owner && isHere(a.dataset.account!, currentPath()))) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
   renderCrumbs(items);
 }
 
 function renderCrumbs(items = allNav()) {
   const path = currentPath();
   const here = items.filter((n) => isHere(n.route, path)).sort((a, b) => b.route.length - a.route.length)[0];
-  const trail: { label: string; route?: string }[] = [{ label: "Home", route: "/" }];
-  if (path === "/") trail.length = 0, trail.push({ label: "Home" });
-  else if (here) {
-    trail.push({ label: here.title });
-  } else trail.push({ label: "Not found" });
+  // The bar names the page and nothing else: pages draw their own heading, and nested pages (a trace, a dashboard) carry their own way back,
+  // so a second trail up here only repeated the title or the back link.
+  const trail: { label: string; route?: string }[] = [{ label: path === "/" ? "Home" : here ? here.title : "Not found" }];
   crumbs.textContent = "";
   const ol = el("ol");
   trail.forEach((c, i) => {
@@ -349,7 +354,7 @@ function renderCrumbs(items = allNav()) {
     ol.append(li);
   });
   crumbs.append(ol);
-  pageTitle = trail[trail.length - 1].label;
+  pageTitle = trail[0].label;
   // Recent pages for Home ("Jump back in"): per user and workspace, newest first, only real navigation entries.
   if (path !== "/" && allNav().some((n) => n.route === path)) {
     try {

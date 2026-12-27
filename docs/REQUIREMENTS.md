@@ -155,3 +155,9 @@ Interpretation: an extension (like OSD's sample data) that an admin can use to i
 > dont' just create poc , raise the bar for ux. build most elegant ux you can , right now is not good enough.
 
 Interpretation: production-grade, elegant UX across the shell and the first-party extensions (Explorer, Metrics, Trace, Settings, Home, sign-in): a coherent design language, polished typography, spacing and density, purposeful motion, excellent empty/loading/error states, keyboard-first flows with a command palette, responsive layouts, dark and light that both look designed, and visual QA by screenshot review. Proof-of-concept looks are not acceptable.
+
+## UX flow and information design (2026-12-27, verbatim)
+
+> im stll not happy about user experience both static (layout, density) and interaction how we design the ux flow. e.g. explorere, what are the main secsion. how we want to present data. how we want to simplify the user select and input. give default.
+
+Interpretation: beyond visual polish, redesign the interaction model and information architecture per experience (starting with Explorer, then Metrics, Traces and the cross-signal flow): the few main sections and their order, how results are presented (what the eye lands on first, density), how selection and input are simplified (smart defaults, remembered choices, one primary action, progressive disclosure of advanced options), and the end-to-end flow from landing to first useful answer to the next question.
