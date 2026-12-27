@@ -217,3 +217,8 @@ Decisions: a `nebula.help` extension owns the help pages; the core only offers t
 > having waway test could run per group in pareell. design test runner framewwork to spped up testing
 
 Decisions: tests are declared as groups (contract, typecheck, unit, kit, views, ext, go, e2e, ui, vanilla, security, ...) with their needs (build artifacts, ports, CPU weight); a runner schedules independent groups in parallel on isolated build outputs and ports, can run a chosen group or only the groups affected by a change, shards the slow ones, prints one summary with timings, and keeps the serial chain available as the reference. Same coverage, same gate: nothing merges or deploys unless the full set is green.
+
+## Reference for help videos and tutorials (user request, 2026-12-27)
+> take this as refeence when make tech help video or tutroisal https://github.com/tt-a1i/archify
+
+Archify (Apache-2.0, an Agent Skill that turns ideas, plans and codebases into single-file interactive diagrams and explainers; Story mode with timeline, captions and step-by-step presenting; 1080p 60 fps WebM/MP4 export; typed JSON source validated before output replaces the previous file; reduced-motion support; light/dark). Used as a style and pipeline reference only: no code is copied and the skill is not installed.
