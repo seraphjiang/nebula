@@ -12,6 +12,7 @@
 // What it cannot do: tell a click the person meant for the extension from one meant for something else; the extension's own button is exactly
 // such a click. The notice is how the person finds out afterwards, and the log is how an administrator does.
 import { pinTokens } from "./tokens";
+import { native } from "./native"; // R39-01
 import { SCRIM_CSS, hitsHost, noticeShown, watchSurface, type Surface } from "./toplayer";
 
 export interface PageAccess { at: number; extension: string; what: "capture" | "context" | "context+sensitive"; result: "allowed" | "refused"; reason?: string }
@@ -32,7 +33,7 @@ export interface GuardDeps {
   noticeMs?: number;
   consentMs?: number;
 }
-const ACTIVE = () => (navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation?.isActive === true;
+const ACTIVE = () => native.userActive();
 const CSS = `:host{all:initial}${SCRIM_CSS}
 .n{position:fixed;inset:auto 16px 16px auto;margin:0;max-width:min(26rem,calc(100vw - 32px));padding:10px 14px;border:1px solid var(--nb-border-strong);border-radius:var(--nb-radius-lg);background:var(--nb-card);color:var(--nb-fg);box-shadow:var(--nb-shadow-2);font:var(--nb-font-size)/1.5 var(--nb-font);width:auto;height:auto;overflow:visible}
 .n b{font-weight:600}
@@ -40,10 +41,10 @@ const CSS = `:host{all:initial}${SCRIM_CSS}
 h2{margin:0;font-size:var(--nb-text-lg)}p{margin:0}ul{margin:0;padding-left:20px}.row{display:flex;gap:8px;justify-content:flex-end}`;
 
 export function createPageGuard(d: GuardDeps) {
-  const now = d.now ?? (() => Date.now()), active = d.active ?? ACTIVE;
+  const now = d.now ?? (() => native.now()), active = d.active ?? ACTIVE;
   const hits = new Map<string, number[]>(), consented = new Map<string, number>();
   const rec = (extension: string, what: PageAccess["what"], result: PageAccess["result"], reason?: string) => {
-    const a: PageAccess = { at: now(), extension, what, result, ...(reason ? { reason } : {}) };
+    const a: PageAccess = { at: d.now ? now() : Date.now(), extension, what, result, ...(reason ? { reason } : {}) };
     try { d.log?.(a); } catch { /* logging is best effort */ }
     return a;
   };
@@ -113,7 +114,7 @@ export function createPageGuard(d: GuardDeps) {
       const who = d.nameOf(ext);
       if (sensitive) {
         const t = now();
-        if (!((consented.get(ext) ?? 0) > t - (d.consentMs ?? 30_000))) {
+        if (!((consented.get(ext) ?? -Infinity) > t - (d.consentMs ?? 30_000))) {
           const ok = await consent(ext, d.sensitiveItems());
           if (!ok) { rec(ext, "context+sensitive", "refused", "person declined"); notice("was not given page data (you declined).", who); return false; }
           consented.set(ext, now());

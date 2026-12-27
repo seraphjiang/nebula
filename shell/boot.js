@@ -46,10 +46,14 @@
     };
     lock(Element.prototype, "attachShadow");
     lock(window, "fetch");
+    // R39-01: accessors need their own lock (lock() only handles data properties)
+    [[Navigator.prototype, "userActivation"]].forEach(function (e) { var d = Object.getOwnPropertyDescriptor(e[0], e[1]); if (d && d.configurable && d.get) Object.defineProperty(e[0], e[1], { get: d.get, set: d.set, enumerable: d.enumerable, configurable: false }); });
     // R38-01: the DOM APIs behind the shell's click-time checks (the shell also keeps its own captured copies, shell/native.ts, so this is a second line:
     // replacing them fails loudly instead of silently changing what an extension sees). Reading and calling them is unaffected.
     [[Document.prototype, ["elementsFromPoint", "querySelector"]], [Element.prototype, ["matches", "getBoundingClientRect", "checkVisibility", "hasAttribute"]],
-      [Node.prototype, ["contains"]], [window, ["getComputedStyle", "MutationObserver"]]].forEach(function (e) { e[1].forEach(function (k) { lock(e[0], k); }); });
+      [Node.prototype, ["contains"]], [window, ["getComputedStyle", "MutationObserver"]],
+      // R39-01: the gesture gate's inputs
+      [Performance.prototype, ["now"]], [Document.prototype, ["querySelectorAll"]], [DocumentFragment.prototype, ["querySelector"]]].forEach(function (e) { e[1].forEach(function (k) { lock(e[0], k); }); });
   } catch (e) { /* a hardening step that cannot apply must not stop the shell */ }
   // Theme first, so the page never flashes the wrong colours: the saved choice (light | dark), else the OS setting.
   try {
