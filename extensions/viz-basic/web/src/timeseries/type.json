@@ -40,7 +40,7 @@
     "timeRange",
     "filter"
   ],
-  "preview": "web/src/timeseries/preview.svg",
+  "preview": "web/src/timeseries/preview.png",
   "sizeHint": {
     "minW": 3,
     "minH": 2,

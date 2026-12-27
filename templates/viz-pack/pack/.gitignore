@@ -1,6 +1,6 @@
 node_modules/
 web/index.js
-web/*.preview.svg
+web/*.preview.png
 dist/
 test-results/
 *.key

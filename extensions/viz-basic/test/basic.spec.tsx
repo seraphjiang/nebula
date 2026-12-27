@@ -45,15 +45,14 @@ test("every declared type has an implementation and the other way round; ids are
 test("each type folder has options and editor schemas, a preview and fixtures; the options schema is valid and its defaults equal the code defaults", () => {
   const meta = new Ajv2020({ strict: false });
   for (const t of TYPE_IDS) {
-    for (const f of ["options.schema.json", "editor.schema.json", "preview.svg", "type.json"]) assert.ok(readFileSync(join(pk, "web/src", t, f), "utf8").length > 10, `${t}/${f}`);
+    for (const f of ["options.schema.json", "editor.schema.json", "preview.png", "type.json"]) assert.ok(readFileSync(join(pk, "web/src", t, f)).length > 10, `${t}/${f}`);
     const schema = rd(`web/src/${t}/options.schema.json`);
     assert.ok(meta.validateSchema(schema), `${t} options schema is a valid schema`);
     const fromSchema = (s: { properties: Record<string, { default?: unknown; properties?: Record<string, { default?: unknown }> }> }) => Object.fromEntries(Object.entries(s.properties).map(([k, v]) => [k, v.default]));
     assert.deepEqual(fromSchema(schema), DEFAULTS[t], `${t}: schema defaults equal TS defaults`);
     assert.equal(new Ajv2020({ strict: false }).compile(schema)(DEFAULTS[t]), true, `${t}: defaults validate`);
     assert.equal(new Ajv2020({ strict: false }).compile(schema)({ nope: 1 }), false, `${t}: unknown option refused`);
-    const preview = readFileSync(join(pk, "web/src", t, "preview.svg"), "utf8");
-    assert.ok(!/#[0-9a-f]{3,6}\b|rgb\(/i.test(preview), `${t} preview uses currentColor`);
+    const preview = readFileSync(join(pk, "web/src", t, "preview.png")); assert.deepEqual([...preview.subarray(0, 4)], [0x89, 0x50, 0x4e, 0x47], `${t} preview is a png`); assert.ok(preview.length < 20000, `${t} preview is small`);
     assert.ok(readdirSync(join(pk, "fixtures", t)).some((f) => f.endsWith(".frame.json")));
   }
   // editor fields point at real options

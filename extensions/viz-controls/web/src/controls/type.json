@@ -21,7 +21,7 @@
   "interactions": [
     "options"
   ],
-  "preview": "web/src/controls/preview.svg",
+  "preview": "web/src/controls/preview.png",
   "sizeHint": {
     "minW": 3,
     "minH": 1,

@@ -1,7 +1,7 @@
 {
   "id": "nebula.viz-text",
   "name": "Text visualizations",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Markdown text panels and tag clouds. A visualization pack: it draws what the host gives it and asks only for viz:render.",
   "coreExtension": true,
   "categories": [
@@ -42,7 +42,7 @@
         ],
         "capabilities": [],
         "interactions": [],
-        "preview": "web/src/markdown/preview.svg",
+        "preview": "web/src/markdown/preview.png",
         "sizeHint": {
           "minW": 2,
           "minH": 1,
@@ -137,7 +137,7 @@
         "interactions": [
           "filter"
         ],
-        "preview": "web/src/tagcloud/preview.svg",
+        "preview": "web/src/tagcloud/preview.png",
         "sizeHint": {
           "minW": 3,
           "minH": 2,

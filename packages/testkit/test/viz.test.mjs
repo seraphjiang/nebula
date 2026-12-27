@@ -11,7 +11,7 @@ import { conformViz, loadVizFixtures, schemaDefaults, fixtureSatisfies, formatRe
 const here = dirname(fileURLToPath(import.meta.url));
 const fixtures = loadVizFixtures(resolve(here, "fixtures"), "nebula.viz.demo");
 const decl = {
-  id: "nebula.viz.demo", version: "1.0.0", title: "Demo", category: "basic", engines: { viz: "^1.0.0" }, preview: "preview.svg",
+  id: "nebula.viz.demo", version: "1.0.0", title: "Demo", category: "basic", engines: { viz: "^1.0.0" }, preview: "preview.png",
   accepts: [{ shape: "table", min: { string: 1, number: 1 }, max: { frames: 1 } }, { shape: "timeseries", min: { time: 1, number: 1 } }],
   optionsSchema: { type: "object", properties: { unit: { type: "string", default: "req/s" }, legend: { type: "boolean", default: true } } },
   capabilities: ["export-csv"], interactions: ["filter"],

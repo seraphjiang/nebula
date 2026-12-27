@@ -22,7 +22,7 @@ src/index.ts                     registers every type: ctx.viz.register(id, impl
 src/<type>/index.ts              the VizType: mount(root, props) -> { update, resize, export, focus, destroy }
 src/<type>/options.schema.json   JSON Schema of the saved options, defaults via "default"
 src/<type>/editor.schema.json    UI schema for the panel editor
-src/<type>/preview.svg           thumbnail for the type chooser
+src/<type>/preview.png           thumbnail (png or webp, about 240x160; the host never serves svg from web/) for the type chooser
 fixtures/<type id>/*.frame.json  sample frames (a Frame or an array of Frames per file)
 scripts/build.mjs                merges the schemas into nebula.json, bundles web/index.js, enforces the size budget
 test/conform.test.mjs            conformViz for every type in nebula.json (no edit needed for new types)

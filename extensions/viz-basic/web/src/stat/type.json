@@ -33,7 +33,7 @@
   "interactions": [
     "filter"
   ],
-  "preview": "web/src/stat/preview.svg",
+  "preview": "web/src/stat/preview.png",
   "sizeHint": {
     "minW": 2,
     "minH": 1,

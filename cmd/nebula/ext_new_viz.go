@@ -165,7 +165,7 @@ func vizScaffold(packID, name string, types []string) (map[string][]byte, error)
 			Engines: map[string]any{"viz": "^1.0.0"},
 			Accepts: []any{map[string]any{"shape": "table", "min": map[string]int{"string": 1, "number": 1}, "max": map[string]int{"frames": 1}}},
 			Options: opt, Editor: ed, Caps: []string{"export-csv"}, Inter: []string{"filter"},
-			Preview: "web/" + t + ".preview.svg", Size: map[string]int{"minW": 3, "minH": 3, "defaultW": 6, "defaultH": 4},
+			Preview: "web/" + t + ".preview.png", Size: map[string]int{"minW": 3, "minH": 3, "defaultW": 6, "defaultH": 4},
 		})
 		fmt.Fprintf(&imports, "import t%d from \"./%s/index\";\n", i, t)
 		fmt.Fprintf(&regs, "    ctx.viz.register(%q, t%d);\n", id, i)

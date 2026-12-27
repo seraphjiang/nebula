@@ -21,7 +21,7 @@ for (const d of decls) {
   const dir = `src/${typeDir(d.id)}`;
   if (existsSync(join(root, dir, "options.schema.json"))) d.optionsSchema = read(`${dir}/options.schema.json`);
   if (existsSync(join(root, dir, "editor.schema.json"))) d.editorSchema = read(`${dir}/editor.schema.json`);
-  if (existsSync(join(root, dir, "preview.svg"))) { copyFileSync(join(root, dir, "preview.svg"), join(root, `web/${typeDir(d.id)}.preview.svg`)); d.preview = `web/${typeDir(d.id)}.preview.svg`; }
+  if (existsSync(join(root, dir, "preview.png"))) { copyFileSync(join(root, dir, "preview.png"), join(root, `web/${typeDir(d.id)}.preview.png`)); d.preview = `web/${typeDir(d.id)}.preview.png`; }
 }
 writeFileSync(join(root, "nebula.json"), JSON.stringify(manifest, null, 2) + "\n");
 

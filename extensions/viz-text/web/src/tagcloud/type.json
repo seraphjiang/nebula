@@ -29,7 +29,7 @@
   "interactions": [
     "filter"
   ],
-  "preview": "web/src/tagcloud/preview.svg",
+  "preview": "web/src/tagcloud/preview.png",
   "sizeHint": {
     "minW": 3,
     "minH": 2,

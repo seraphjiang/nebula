@@ -35,7 +35,7 @@ Status: proposed (backlog X28.1), 2026-12-27; **amended 2026-12-27 after the sec
     "editorSchema": { /* UI schema over optionsSchema: sections, widgets, field bindings, conditions */ },
     "capabilities": ["export-png", "export-csv", "brush", "click", "legend", "thresholds"],
     "interactions": ["filter", "timeRange"], // events it may emit (section 4.5)
-    "preview": "web/preview.svg",         // static thumbnail for the type chooser
+    "preview": "web/preview.png",         // static thumbnail for the type chooser
     "sizeHint": { "minW": 3, "minH": 3, "defaultW": 6, "defaultH": 4 }
   }]
 }
@@ -280,7 +280,7 @@ See `docs/VISUALIZATIONS.md` for the OSD matrix (every type, wave, data shape, o
 nebula-viz-<pack>/            # one repo per pack, or a monorepo of packs
   nebula.json                  # manifest: id nebula.viz-<pack>, contributes.visualizations[], engines { nebula, sdk, viz }, permissions: []
   src/<type>/index.ts          # register(): ctx.viz.register("nebula.viz.<type>", impl)
-  src/<type>/options.schema.json, editor.schema.json, preview.svg
+  src/<type>/options.schema.json, editor.schema.json, preview.png
   fixtures/<type>/*.frame.json # sample frames: the conformance suite and the type chooser previews use them
   test/                        # `nebula ext test` conformance + type unit tests + visual snapshots
   package.json                 # devDependencies only: @nebula/sdk, @nebula/ui, @nebula/testkit (peer; not bundled)

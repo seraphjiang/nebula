@@ -44,7 +44,7 @@
   "interactions": [
     "filter"
   ],
-  "preview": "web/src/bar/preview.svg",
+  "preview": "web/src/bar/preview.png",
   "sizeHint": {
     "minW": 3,
     "minH": 2,

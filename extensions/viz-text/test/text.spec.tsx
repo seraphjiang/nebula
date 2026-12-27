@@ -26,7 +26,7 @@ test("manifest is generated, valid, asks only for viz:render; types and implemen
   const def = (t: string) => Object.fromEntries(Object.entries(rd(`web/src/${t}/options.schema.json`).properties).map(([k, s]) => [k, (s as { default: unknown }).default]));
   assert.deepEqual(def("markdown"), mdDef); assert.deepEqual(def("tagcloud"), tcDef);
   for (const t of ["markdown", "tagcloud"]) { const s = rd(`web/src/${t}/options.schema.json`); assert.equal(new Ajv2020({ strict: false }).compile(s)(t === "markdown" ? mdDef : tcDef), true); assert.equal(new Ajv2020({ strict: false }).compile(s)({ x: 1 }), false); }
-  for (const t of ["markdown", "tagcloud"]) assert.ok(!/#[0-9a-f]{3,6}\b/i.test(readFileSync(join(pk, "web/src", t, "preview.svg"), "utf8")));
+  for (const t of ["markdown", "tagcloud"]) assert.equal(readFileSync(join(pk, "web/src", t, "preview.png")).subarray(1, 4).toString(), "PNG");
 });
 test("activate registers both types and disposes; no ctx.viz is fine", async () => {
   const reg: string[] = [], gone: string[] = [];

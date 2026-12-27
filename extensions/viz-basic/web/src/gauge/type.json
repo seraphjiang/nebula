@@ -34,7 +34,7 @@
   "interactions": [
     "filter"
   ],
-  "preview": "web/src/gauge/preview.svg",
+  "preview": "web/src/gauge/preview.png",
   "sizeHint": {
     "minW": 2,
     "minH": 2,

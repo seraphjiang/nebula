@@ -90,7 +90,7 @@ The interface and server are specified in `docs/adr/0002-visualizations-as-exten
 - **Pending other lanes.** The server endpoint, `VizRegistry` and `viz-schema` (option defaults and validation) are lane 1: until they merge, the loader keeps its own small registry with the same `VizApi` shape and `ctx.viz` is assigned in `shell/app.ts` after `createHostContext` (TODO there), and the host fills only top-level option defaults unless the page passes `validate`.
 ## Status of wave 1 packs (X28.3, X28.4)
 
-Built in `extensions/viz-basic`, `viz-text`, `viz-controls` against the contract in `packages/sdk/src/viz.ts` and tested with fakes (`npm run test:viz`); they register through `ctx.viz.register` and do nothing on a host without it. Each type folder holds `options.schema.json`, `editor.schema.json`, `preview.svg`, `type.json` and fixtures in `fixtures/<type>/`; `nebula.json` is generated from them (`node gen-manifest.mjs`, `--check` in the tests).
+Built in `extensions/viz-basic`, `viz-text`, `viz-controls` against the contract in `packages/sdk/src/viz.ts` and tested with fakes (`npm run test:viz`); they register through `ctx.viz.register` and do nothing on a host without it. Each type folder holds `options.schema.json`, `editor.schema.json`, `preview.png` (a small png or webp: `/ext/` refuses svg), `type.json` and fixtures in `fixtures/<type>/`; `nebula.json` is generated from them (`node gen-manifest.mjs`, `--check` in the tests).
 
 | Type | State | Not yet |
 |---|---|---|

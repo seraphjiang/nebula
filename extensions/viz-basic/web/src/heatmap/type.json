@@ -37,7 +37,7 @@
     "filter",
     "timeRange"
   ],
-  "preview": "web/src/heatmap/preview.svg",
+  "preview": "web/src/heatmap/preview.png",
   "sizeHint": {
     "minW": 4,
     "minH": 3,

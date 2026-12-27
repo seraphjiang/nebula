@@ -1,7 +1,7 @@
 {
   "id": "nebula.viz-basic",
   "name": "Basic visualizations",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Time series, bar, pie and donut, stat, gauge, goal, data table and heat map. A visualization pack: it draws frames the host gives it and asks only for viz:render.",
   "coreExtension": true,
   "categories": [
@@ -60,7 +60,7 @@
           "timeRange",
           "filter"
         ],
-        "preview": "web/src/timeseries/preview.svg",
+        "preview": "web/src/timeseries/preview.png",
         "sizeHint": {
           "minW": 3,
           "minH": 2,
@@ -296,7 +296,7 @@
         "interactions": [
           "filter"
         ],
-        "preview": "web/src/bar/preview.svg",
+        "preview": "web/src/bar/preview.png",
         "sizeHint": {
           "minW": 3,
           "minH": 2,
@@ -506,7 +506,7 @@
         "interactions": [
           "filter"
         ],
-        "preview": "web/src/pie/preview.svg",
+        "preview": "web/src/pie/preview.png",
         "sizeHint": {
           "minW": 3,
           "minH": 3,
@@ -684,7 +684,7 @@
         "interactions": [
           "filter"
         ],
-        "preview": "web/src/stat/preview.svg",
+        "preview": "web/src/stat/preview.png",
         "sizeHint": {
           "minW": 2,
           "minH": 1,
@@ -871,7 +871,7 @@
         "interactions": [
           "filter"
         ],
-        "preview": "web/src/gauge/preview.svg",
+        "preview": "web/src/gauge/preview.png",
         "sizeHint": {
           "minW": 2,
           "minH": 2,
@@ -1050,7 +1050,7 @@
         "interactions": [
           "filter"
         ],
-        "preview": "web/src/goal/preview.svg",
+        "preview": "web/src/goal/preview.png",
         "sizeHint": {
           "minW": 2,
           "minH": 2,
@@ -1232,7 +1232,7 @@
         "interactions": [
           "filter"
         ],
-        "preview": "web/src/table/preview.svg",
+        "preview": "web/src/table/preview.png",
         "sizeHint": {
           "minW": 3,
           "minH": 2,
@@ -1364,7 +1364,7 @@
           "filter",
           "timeRange"
         ],
-        "preview": "web/src/heatmap/preview.svg",
+        "preview": "web/src/heatmap/preview.png",
         "sizeHint": {
           "minW": 4,
           "minH": 3,

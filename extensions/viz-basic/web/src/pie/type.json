@@ -32,7 +32,7 @@
   "interactions": [
     "filter"
   ],
-  "preview": "web/src/pie/preview.svg",
+  "preview": "web/src/pie/preview.png",
   "sizeHint": {
     "minW": 3,
     "minH": 3,

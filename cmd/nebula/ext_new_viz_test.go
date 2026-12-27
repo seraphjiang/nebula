@@ -40,7 +40,7 @@ func TestExtNewVizScaffold(t *testing.T) {
 	if len(m.Contributes.Visualizations) != 2 || m.Contributes.Visualizations[1].ID != "acme.viz.state-timeline" || m.Contributes.Visualizations[1].OptionsSchema == nil {
 		t.Fatalf("visualizations %+v", m.Contributes.Visualizations)
 	}
-	for _, p := range []string{"src/sankey/index.ts", "src/state-timeline/options.schema.json", "src/state-timeline/preview.svg", "fixtures/acme.viz.sankey/table.frame.json",
+	for _, p := range []string{"src/sankey/index.ts", "src/state-timeline/options.schema.json", "src/state-timeline/preview.png", "fixtures/acme.viz.sankey/table.frame.json",
 		"scripts/build.mjs", "test/conform.test.mjs", ".github/workflows/ci.yml", ".gitignore", "package.json", "README.md"} {
 		if _, err := os.Stat(filepath.Join(dir, p)); err != nil {
 			t.Errorf("missing %s", p)

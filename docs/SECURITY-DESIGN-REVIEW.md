@@ -312,7 +312,7 @@ What is fixed is stated per hole with the test that proves it. "Guard rail" mean
 | S-015 | **fixed** | One factory, `core/schemasafe.NewCompiler()`, denies every external resource and never quotes a path; all compilers use it (manifest, point and viz schemas, connector schemas, extension datasource types, source settings, migration config, API validation). A test fails if `jsonschema.NewCompiler(` appears anywhere else | `core/schemasafe` tests, `core/migrate/spec_schema_test.go`, `core/server/datasource/exttypes_schema_test.go` |
 | S-019 | **fixed** | `extstore.OpenWithState` refuses `DefaultAllowUnsigned` without `Dev`, with a message that names `--dev` and `extensions.allow_unsigned` (the documented explicit override, an operator ceiling that tenants still opt into) | `TestProductionRefusesDevDefaults` |
 
-Known gaps in this lane: first-party packs `nebula.viz-basic`, `nebula.viz-text`, `nebula.viz-controls` and the `nebula ext new --kind viz` scaffold ship `preview.svg` under `web/`; they are refused at pack time until their previews move out of `web/` (owner: the visualization lane; see `docs/SECURITY-POLICY.md` section 10, NEBULA-SA-2026-0001).
+Former gap, closed: `nebula.viz-basic`, `nebula.viz-text`, `nebula.viz-controls` (0.1.1) and the `nebula ext new --kind viz` scaffold now ship `preview.png` (240x160) instead of `preview.svg`; the manifest `preview` points at the png.
 
 ## 9. Proposed backlog items
 
