@@ -46,3 +46,13 @@ test("settings hub: grouped sections open on Account, Data sources is not a sect
   assert.ok(w.q('[data-testid="settings-open-datasources"]'), "the extension's page is linked");
   w.unmount();
 });
+
+test("settings shows the release version as a muted line, and nothing when the server cannot say", async () => {
+  const user = { id: "u1", roles: ["admin"], scopes: ["admin"] };
+  const a = await mountShadow(<Settings api={fakeApi({ "GET /v1/version": { version: "1.2.3", apiVersion: "0.1.0" } })} user={user} navigate={() => {}} entries={[]} />);
+  assert.match(a.q('[data-testid="settings-version"]').textContent!, /1\.2\.3/);
+  a.unmount();
+  const b = await mountShadow(<Settings api={fakeApi({})} user={user} navigate={() => {}} entries={[]} />);
+  assert.equal(b.qa('[data-testid="settings-version"]').length, 0);
+  b.unmount();
+}); 

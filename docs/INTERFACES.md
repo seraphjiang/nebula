@@ -48,6 +48,7 @@ Every command supports `--json` for machine-readable output, so agents and CI ca
 - Auth: OAuth 2.1 (authorization code with PKCE) or scoped bearer tokens. Scopes: `read`, `write`, `admin`, `query`, `agent`.
 - Secrets are write-only. They never appear in any response.
 - Tenant is derived from the credential, never from a client-supplied header.
+- Release version: `GET /v1/version` (scope read) returns `{version, apiVersion}`; `version` is the x.y.z stamped from the `VERSION` file at build time (`0.1.0-dev` unstamped), `apiVersion` is the OpenAPI `info.version`.
 
 ## 2a. Datasource types and query languages (M8.3, M8.4)
 

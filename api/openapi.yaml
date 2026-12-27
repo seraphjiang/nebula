@@ -31,6 +31,16 @@ paths:
       summary: Liveness and readiness
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [status, version], properties: { status: { enum: [ok, degraded] }, version: { type: string } } } } } }
+  /v1/version:
+    get:
+      operationId: getVersion
+      tags: [boot]
+      summary: Release version of this server
+      description: The release version x.y.z of the running binary (stamped from the VERSION file at build time, `0.1.0-dev` when unstamped) and the version of this API description.
+      x-nebula-scope: read
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [version], properties: { version: { type: string, description: Release version x.y.z of the server }, apiVersion: { type: string, description: Version of this OpenAPI document } } } } } }
+        default: { $ref: "#/components/responses/Error" }
   /v1/boot:
     get:
       operationId: getBoot
