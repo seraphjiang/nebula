@@ -191,3 +191,8 @@ Interpretation: every UI bug in a review has a screenshot, every UX flow issue h
 > add feedback extension , allow to one click take screen, share the page context, and allow to paste from clipbaord as feedback, and submit to admin
 
 Interpretation: a feedback extension. One click captures the current screen, the page context can be attached (with the same disclosure and redaction rules as the agent), an image can be pasted from the clipboard, and the feedback is submitted to the tenant admins, who triage it in an inbox.
+
+## Release versions x.y.z (user request, 2026-12-27)
+> 增加版本迭代x.y.z
+
+Nebula releases carry a semantic version x.y.z (major breaks a public interface, minor adds, patch fixes). One source: the `VERSION` file; `node scripts/version.mjs bump patch|minor|major|x.y.z [--tag]` updates `VERSION`, `package.json`, the OpenAPI `info.version` and `CHANGELOG.md` and can tag `vX.Y.Z`; `make` and Docker builds stamp it into the binary (`nebula version`, `/healthz`).

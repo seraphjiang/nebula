@@ -1,6 +1,6 @@
 # Nebula build targets. `make help` lists them.
 SHELL := /bin/bash
-VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo 0.0.0-dev)
+VERSION ?= $(shell cat VERSION 2>/dev/null || echo 0.0.0-dev)$(shell git describe --tags --always --dirty 2>/dev/null | sed -n "s/^v[0-9.]*\(-.*\)/\1/p")
 PLATFORMS ?= linux/amd64 linux/arm64 darwin/amd64 darwin/arm64
 DIST ?= dist
 # Reproducible: static, no cgo, -trimpath, no VCS stamping, empty build id, fixed ldflags.
