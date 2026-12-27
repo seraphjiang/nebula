@@ -36,8 +36,20 @@ export function sizes(dir) {
   return out.map((p) => ({ file: p.slice(dir.length + 1), bytes: statSync(p).size, gzip: gzipSync(readFileSync(p)).length }));
 }
 
-export async function buildShell(rootDir = root) {
-  const out = join(rootDir, "dist/shell");
+/**
+ * True when the test runner (scripts/test.mjs, docs/TEST-RUNNER.md) built the shared artifacts of THIS checkout once for the whole run and exported
+ * NEBULA_PREBUILT=<its absolute path>: consumers must then read them instead of rebuilding in the source tree, which would race with the groups
+ * running at the same time. The value is a path, not a flag, so a scratch copy of the repository (dev and parity tests) still builds for real.
+ */
+export const prebuilt = (rootDir = root) => process.env.NEBULA_PREBUILT === resolve(rootDir);
+
+/**
+ * Builds the shell. `opts.out` writes into that directory instead of dist/shell and does not touch the copy the Go binary embeds
+ * (tests of the build itself use it, so they never wipe what other groups read). Without `opts.out`, NEBULA_PREBUILT=<this checkout> reuses the existing dist/shell.
+ */
+export async function buildShell(rootDir = root, opts = {}) {
+  const out = opts.out ? resolve(opts.out) : join(rootDir, "dist/shell");
+  if (!opts.out && prebuilt(rootDir) && existsSync(join(out, "kit.json")) && existsSync(join(rootDir, "core/server/shellassets/dist/kit.json"))) return sizes(out);
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
   // 1. The shared kit: preact and the @nebula/ui entries, split so common code lives in kit-chunk-*.js files. File names carry
@@ -84,6 +96,7 @@ export async function buildShell(rootDir = root) {
     themes.push({ id: m[1], label: m[2] });
   }
   writeFileSync(join(out, "themes/index.json"), JSON.stringify({ themes }));
+  if (opts.out) return sizes(out);
   // Go embeds this copy (go:embed cannot reach outside the package directory).
   const emb = join(rootDir, "core/server/shellassets/dist");
   rmSync(emb, { recursive: true, force: true });
@@ -107,30 +120,34 @@ export async function buildPackage(name, rootDir = root) {
  * Bundles extensions/<x>/web/src/index.ts to web/index.js. @nebula/sdk, preact and the @nebula/ui entries stay external: the import map
  * maps them to the one copy the shell serves (X23). `bundleKit: true` (CLI: --bundle-kit) inlines preact and the kit instead, for an
  * extension that must be self contained (it then carries its own Preact instance and kit, about 25 KB gzip more).
- * `withFallback: true` (--with-fallback) also writes web/index.bundled.js.
+ * `withFallback: true` (--with-fallback) also writes web/index.bundled.js. `outDir` writes index.js, index.bundled.js and index.css there instead of
+ * web/ (tests of the build use it, so the artifacts other groups read never change). NEBULA_PREBUILT=<this checkout> without `outDir` reuses an existing web/index.js.
  */
 export async function buildExt(dir, rootDir = root, opts = {}) {
   const d = resolve(rootDir, dir);
   const entry = join(d, "web/src/index.ts");
   if (!existsSync(entry)) throw new Error(`${dir}/web/src/index.ts does not exist`);
   const bundleKit = opts.bundleKit === true;
+  const wd = opts.outDir ? resolve(opts.outDir) : join(d, "web");
+  const own = join(d, "web/src/style.css");
+  if (!opts.outDir && prebuilt(rootDir) && existsSync(join(wd, "index.js")) && (!existsSync(own) || existsSync(join(wd, "index.css")))) return sizes(wd).filter((s) => s.file === "index.js" || (existsSync(own) && s.file === "index.css"));
+  mkdirSync(wd, { recursive: true });
   await build({
-    ...common, entryPoints: [entry], outfile: join(d, "web/index.js"), external: bundleKit ? ["@nebula/sdk"] : ["@nebula/sdk", ...KIT_SPECIFIERS],
+    ...common, entryPoints: [entry], outfile: join(wd, "index.js"), external: bundleKit ? ["@nebula/sdk"] : ["@nebula/sdk", ...KIT_SPECIFIERS],
     jsx: "automatic", jsxImportSource: "preact", loader: { ".css": "text" },
     ...(bundleKit ? { alias: kitAlias(rootDir) } : {}),
   });
   // A self contained twin the shell falls back to when the shared kit is out of the manifest's engines.ui range (manifest web.bundledEntry).
   if (opts.withFallback && !bundleKit) {
-    await build({ ...common, entryPoints: [entry], outfile: join(d, "web/index.bundled.js"), external: ["@nebula/sdk"], jsx: "automatic", jsxImportSource: "preact", loader: { ".css": "text" }, alias: kitAlias(rootDir) });
+    await build({ ...common, entryPoints: [entry], outfile: join(wd, "index.bundled.js"), external: ["@nebula/sdk"], jsx: "automatic", jsxImportSource: "preact", loader: { ".css": "text" }, alias: kitAlias(rootDir) });
   }
   // Own stylesheet: web/src/style.css (if present) -> web/index.css after the shared chart and form styles.
-  const own = join(d, "web/src/style.css");
   // A first line `@shared scope.css` (any number of such lines) adds extensions/_shared/<file> between the shared chart styles and the own ones.
   if (existsSync(own)) {
     const ownCss = readFileSync(own, "utf8"), shared = [...ownCss.matchAll(/^\/?\*?\s*@shared\s+([\w.-]+\.css)\s*\*?\/?\s*$/gm)].map((m) => readFileSync(join(rootDir, "extensions/_shared", m[1]), "utf8"));
-    writeFileSync(join(d, "web/index.css"), [readFileSync(join(rootDir, "extensions/_shared/viz.css"), "utf8"), ...shared, ownCss].join("\n"));
+    writeFileSync(join(wd, "index.css"), [readFileSync(join(rootDir, "extensions/_shared/viz.css"), "utf8"), ...shared, ownCss].join("\n"));
   }
-  return sizes(join(d, "web")).filter((s) => s.file === "index.js" || (existsSync(own) && s.file === "index.css"));
+  return sizes(wd).filter((s) => s.file === "index.js" || (existsSync(own) && s.file === "index.css"));
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

@@ -7,7 +7,8 @@ import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
-const out = join(here, ".build");
+// A private output directory per process (inside the repository so the bundles resolve node_modules): views runs never collide (docs/TEST-RUNNER.md).
+const out = join(root, "dist", `views-${process.pid}`);
 rmSync(out, { recursive: true, force: true });
 const only = process.env.NEBULA_VIEWS_ONLY; // e.g. NEBULA_VIEWS_ONLY=migrate runs tests/views/migrate.spec.tsx alone
 const entries = readdirSync(here).filter((f) => /\.spec\.tsx?$/.test(f) && (!only || f.startsWith(only))).map((f) => join(here, f));

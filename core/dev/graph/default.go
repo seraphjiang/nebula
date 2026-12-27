@@ -59,7 +59,7 @@ func DefaultTargets(root string) ([]Target, []string, error) {
 		)
 	}
 	ignore := []string{"docs/**", "**/*.md", "tests/**", "packages/testkit/**", "README.md", ".gitignore", "package.json", "package-lock.json",
-		"deploy/**", "LICENSE", "VERSION", "tsconfig.ext.json", "extensions/*/web/index.js", "extensions/*/web/index.css", "Dockerfile", ".dockerignore", "docker-compose.yml", "Makefile", ".github/**", "scripts/ci/**", "scripts/devdata.sh", "scripts/record-size.sh", "scripts/size-backfill.mjs", "scripts/ux-shots.mjs", "scripts/ux-capture.mjs", "scripts/version.mjs", "scripts/ux-metrics.mjs", "scripts/lib/ux-*.mjs", "scripts/ux-compare-grafana.mjs", "reports/**", "site/**", "prev/**", "coverage.out", "perf-results.json", "compare.json", ".git", "node_modules", "**/.gitkeep", "**/*_test.go", "**/testdata/**", "**/*.test.*", "**/*.spec.*", ".claude/**"}
+		"deploy/**", "LICENSE", "VERSION", "tsconfig.ext.json", "extensions/*/web/index.js", "extensions/*/web/index.css", "Dockerfile", ".dockerignore", "docker-compose.yml", "Makefile", ".github/**", "scripts/ci/**", "scripts/test.mjs", "scripts/test-runner/**", "scripts/devdata.sh", "scripts/record-size.sh", "scripts/size-backfill.mjs", "scripts/ux-shots.mjs", "scripts/ux-capture.mjs", "scripts/version.mjs", "scripts/ux-metrics.mjs", "scripts/lib/ux-*.mjs", "scripts/ux-compare-grafana.mjs", "reports/**", "site/**", "prev/**", "coverage.out", "perf-results.json", "compare.json", ".git", "node_modules", "**/.gitkeep", "**/*_test.go", "**/testdata/**", "**/*.test.*", "**/*.spec.*", ".claude/**"}
 	return ts, ignore, nil
 }
 

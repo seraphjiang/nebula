@@ -1,0 +1,705 @@
+{
+ "version": 1,
+ "comment": "Test groups for scripts/test.mjs (design: docs/TEST-RUNNER.md). npm run test:serial is the reference chain; node scripts/test.mjs --check-parity proves both run the same test units.",
+ "artifacts": {
+  "shell": {
+   "env": {
+    "NEBULA_PREBUILT": "{{root}}"
+   }
+  },
+  "ext": {
+   "env": {
+    "NEBULA_PREBUILT": "{{root}}"
+   }
+  },
+  "bin": {
+   "env": {
+    "NEBULA_BIN": "{{run}}/bin/nebula",
+    "NEBULA_UI_BIN": "{{run}}/bin/nebula",
+    "NEBULA_PREBUILT": "{{root}}"
+   }
+  }
+ },
+ "ignore": [
+  "**/*.md",
+  "LICENSE",
+  "deploy/**",
+  "docs/ux/**",
+  "docs/perf/**",
+  "Makefile",
+  "Dockerfile",
+  ".gitignore",
+  ".github/**"
+ ],
+ "defaults": {
+  "cpu": 1,
+  "timeoutSec": 900
+ },
+ "groups": [
+  {
+   "id": "build-shell",
+   "title": "Build the shell (dist/shell and the Go embed copy)",
+   "command": "node scripts/build.mjs shell",
+   "weight": 5,
+   "produces": [
+    "shell"
+   ],
+   "graph": [
+    "shell",
+    "sdk",
+    "ui"
+   ],
+   "paths": [
+    "shell/**",
+    "packages/**",
+    "scripts/build.mjs"
+   ],
+   "cpu": 1
+  },
+  {
+   "id": "build-ext",
+   "title": "Build every extension bundle",
+   "command": "node scripts/build.mjs ext extensions/hello-ext && node scripts/build.mjs ext extensions/explore && node scripts/build.mjs ext extensions/dashboards && node scripts/build.mjs ext extensions/search && node scripts/build.mjs ext extensions/agent-sample && node scripts/build.mjs ext extensions/explorer && node scripts/build.mjs ext extensions/devtools && node scripts/build.mjs ext extensions/trace && node scripts/build.mjs ext extensions/metrics && node scripts/build.mjs ext extensions/datasources && node scripts/build.mjs ext extensions/migrate && node scripts/build.mjs ext extensions/feedback",
+   "weight": 8,
+   "produces": [
+    "ext"
+   ],
+   "graph": [
+    "ext:*:web"
+   ],
+   "paths": [
+    "extensions/**",
+    "scripts/build.mjs",
+    "packages/**"
+   ],
+   "cpu": 1
+  },
+  {
+   "id": "build-bin",
+   "title": "Build the nebula binary once for the browser groups",
+   "command": "go build -o {{run}}/bin/nebula ./cmd/nebula",
+   "weight": 25,
+   "needs": [
+    "build-shell"
+   ],
+   "produces": [
+    "bin"
+   ],
+   "graph": [
+    "server"
+   ],
+   "paths": [
+    "**/*.go",
+    "go.mod",
+    "go.sum",
+    "api/**",
+    "schema/**"
+   ],
+   "cpu": 2
+  },
+  {
+   "id": "contract",
+   "title": "OpenAPI, manifest schema and SDK types",
+   "command": "node tests/contract/check.mjs",
+   "weight": 3,
+   "graph": [
+    "contract"
+   ],
+   "paths": [
+    "api/**",
+    "schema/**",
+    "tests/contract/**",
+    "packages/sdk/**",
+    "extensions/*/nebula.json"
+   ]
+  },
+  {
+   "id": "tsc-a",
+   "title": "Type check sdk, shell and the first extensions",
+   "command": "tsc --noEmit -p packages/sdk && tsc --noEmit -p shell && tsc --noEmit -p extensions/hello-ext && tsc --noEmit -p extensions/explore && tsc --noEmit -p extensions/dashboards && tsc --noEmit -p extensions/search && tsc --noEmit -p extensions/agent-sample",
+   "weight": 40,
+   "graph": [
+    "sdk",
+    "ui",
+    "shell",
+    "ext:*:types"
+   ],
+   "paths": [
+    "shell/**",
+    "packages/**",
+    "extensions/**",
+    "tsconfig*.json"
+   ],
+   "cpu": 2
+  },
+  {
+   "id": "tsc-b",
+   "title": "Type check the remaining extensions",
+   "command": "tsc --noEmit -p extensions/explorer && tsc --noEmit -p extensions/devtools && tsc --noEmit -p extensions/trace && tsc --noEmit -p extensions/metrics && tsc --noEmit -p extensions/datasources && tsc --noEmit -p extensions/migrate && tsc --noEmit -p extensions/feedback",
+   "weight": 40,
+   "graph": [
+    "sdk",
+    "ui",
+    "shell",
+    "ext:*:types"
+   ],
+   "paths": [
+    "shell/**",
+    "packages/**",
+    "extensions/**",
+    "tsconfig*.json"
+   ],
+   "cpu": 2
+  },
+  {
+   "id": "unit",
+   "title": "Node unit tests (sdk, tests/unit, tests/ext logic, perf lib)",
+   "command": "node --test --test-concurrency=1 packages/sdk/test/host.test.mjs packages/sdk/test/points.test.mjs packages/sdk/test/viz.test.mjs packages/sdk/test/time.test.mjs tests/unit/agent.test.mjs tests/unit/theme.test.mjs tests/unit/agent-extension.test.mjs tests/unit/agents-doc.test.mjs tests/unit/semver-parity.test.mjs tests/perf/perf.test.mjs tests/perf/size-lib.test.mjs scripts/ci/ci.test.mjs tests/ext/logic.test.mjs tests/ext/explorer.test.mjs tests/ext/metrics.test.mjs tests/ext/trace.test.mjs tests/unit/metrics-agent.test.mjs tests/ext/size.test.mjs core/dev/test/client.test.mjs tests/ext/devtools.test.mjs tests/unit/testkit-schema.test.mjs tests/unit/inventory.test.mjs tests/unit/shell-kit-lint.test.mjs tests/ext/sharedkit.test.mjs tests/ext/feedback.test.mjs tests/unit/ux-metrics.test.mjs tests/unit/plural.test.mjs tests/unit/version.test.mjs tests/unit/capture-fonts.test.mjs tests/unit/test-runner.test.mjs",
+   "weight": 20,
+   "paths": [
+    "tests/unit/**",
+    "tests/ext/**",
+    "tests/perf/**",
+    "scripts/**",
+    "packages/**",
+    "shell/**",
+    "extensions/**",
+    "core/dev/**",
+    "tests/harness/**",
+    "AGENTS.md",
+    "docs/**",
+    "package.json",
+    "tests/groups.json",
+    "VERSION",
+    "api/**",
+    "schema/**"
+   ],
+   "graph": [
+    "shell",
+    "sdk",
+    "ui",
+    "ext:*"
+   ]
+  },
+  {
+   "id": "ui-typecheck",
+   "title": "Type check the UI kit",
+   "command": "npm run ui:typecheck -w @nebula/ui",
+   "weight": 15,
+   "paths": [
+    "packages/ui/**",
+    "packages/sdk/**"
+   ],
+   "graph": [
+    "ui",
+    "sdk"
+   ]
+  },
+  {
+   "id": "ui-test",
+   "title": "UI kit tests (builds packages/ui/dist privately)",
+   "command": "npm run ui:test -w @nebula/ui",
+   "weight": 25,
+   "paths": [
+    "packages/ui/**",
+    "packages/sdk/**"
+   ],
+   "graph": [
+    "ui",
+    "sdk"
+   ],
+   "cpu": 2
+  },
+  {
+   "id": "views",
+   "title": "Shell view tests (happy-dom)",
+   "command": "node tests/views/run.mjs",
+   "weight": 25,
+   "paths": [
+    "tests/views/**",
+    "shell/**",
+    "packages/**"
+   ],
+   "graph": [
+    "shell",
+    "sdk",
+    "ui"
+   ],
+   "cpu": 2
+  },
+  {
+   "id": "views-size",
+   "title": "Shell bundle size budget (own build output)",
+   "command": "node --test tests/views/size.test.mjs",
+   "weight": 15,
+   "paths": [
+    "tests/views/**",
+    "tests/perf/**",
+    "shell/**",
+    "packages/**",
+    "scripts/build.mjs",
+    "docs/perf/size-history.jsonl"
+   ],
+   "graph": [
+    "shell",
+    "sdk",
+    "ui"
+   ]
+  },
+  {
+   "id": "go-lint",
+   "title": "gofmt and go vet",
+   "command": "gofmt -l cmd core api schema | (! grep .) && go vet ./...",
+   "weight": 40,
+   "paths": [
+    "**/*.go",
+    "go.mod",
+    "go.sum",
+    "api/**",
+    "schema/**"
+   ],
+   "graph": [
+    "server",
+    "supervisor"
+   ],
+   "cpu": 2,
+   "needs": [
+    "build-shell"
+   ]
+  },
+  {
+   "id": "go-wasmhost",
+   "title": "Go wasmhost (split by test, the slow ones apart)",
+   "command": "go test -race -count=1 {{gocover}} {{variant}} ./core/server/wasmhost",
+   "weight": 40,
+   "go": [
+    "./core/server/wasmhost"
+   ],
+   "paths": [
+    "**/*.go",
+    "go.mod",
+    "go.sum",
+    "api/**",
+    "schema/**"
+   ],
+   "graph": [
+    "server"
+   ],
+   "cpu": 2,
+   "variants": [
+    "-run '^(TestKVKeyQuota|TestKVQuotaHoldsUnderConcurrency)$'",
+    "-run '^TestRoutesEndToEnd$'",
+    "-run '^TestCompileCacheIsPersisted$'",
+    "-skip '^(TestKVKeyQuota|TestKVQuotaHoldsUnderConcurrency|TestRoutesEndToEnd|TestCompileCacheIsPersisted)$'"
+   ],
+   "needs": [
+    "build-shell"
+   ]
+  },
+  {
+   "id": "go-hygiene",
+   "title": "Go hygiene (tracked files scan)",
+   "command": "go test -race -count=1 {{gocover}} {{go}}",
+   "weight": 53,
+   "go": [
+    "./core/server/hygiene"
+   ],
+   "paths": [
+    "**/*.go",
+    "go.mod",
+    "go.sum",
+    "api/**",
+    "schema/**"
+   ],
+   "graph": [
+    "server",
+    "supervisor"
+   ],
+   "cpu": 2,
+   "needs": [
+    "build-shell"
+   ]
+  },
+  {
+   "id": "go-auth",
+   "title": "Go auth",
+   "command": "go test -race -count=1 {{gocover}} {{go}}",
+   "weight": 48,
+   "go": [
+    "./core/server/auth"
+   ],
+   "paths": [
+    "**/*.go",
+    "go.mod",
+    "go.sum",
+    "api/**",
+    "schema/**"
+   ],
+   "graph": [
+    "server",
+    "supervisor"
+   ],
+   "cpu": 2,
+   "needs": [
+    "build-shell"
+   ]
+  },
+  {
+   "id": "go-dev",
+   "title": "Go dev supervisor and graph",
+   "command": "go test -race -count=1 {{gocover}} {{go}}",
+   "weight": 36,
+   "go": [
+    "./core/dev",
+    "./core/dev/graph"
+   ],
+   "paths": [
+    "**/*.go",
+    "go.mod",
+    "go.sum",
+    "api/**",
+    "schema/**"
+   ],
+   "graph": [
+    "server",
+    "supervisor"
+   ],
+   "cpu": 2,
+   "needs": [
+    "build-shell"
+   ]
+  },
+  {
+   "id": "go-extstore",
+   "title": "Go extstore",
+   "command": "go test -race -count=1 {{gocover}} {{go}}",
+   "weight": 34,
+   "go": [
+    "./core/server/extstore"
+   ],
+   "paths": [
+    "**/*.go",
+    "go.mod",
+    "go.sum",
+    "api/**",
+    "schema/**"
+   ],
+   "graph": [
+    "server",
+    "supervisor"
+   ],
+   "cpu": 2,
+   "needs": [
+    "build-shell"
+   ]
+  },
+  {
+   "id": "go-datasource",
+   "title": "Go datasource",
+   "command": "go test -race -count=1 {{gocover}} {{go}}",
+   "weight": 33,
+   "go": [
+    "./core/server/datasource"
+   ],
+   "paths": [
+    "**/*.go",
+    "go.mod",
+    "go.sum",
+    "api/**",
+    "schema/**"
+   ],
+   "graph": [
+    "server",
+    "supervisor"
+   ],
+   "cpu": 2,
+   "needs": [
+    "build-shell"
+   ]
+  },
+  {
+   "id": "go-api",
+   "title": "Go httpapi, cmd/nebula, agent",
+   "command": "go test -race -count=1 {{gocover}} {{go}}",
+   "weight": 40,
+   "go": [
+    "./core/server/httpapi",
+    "./cmd/nebula",
+    "./core/server/agent"
+   ],
+   "paths": [
+    "**/*.go",
+    "go.mod",
+    "go.sum",
+    "api/**",
+    "schema/**"
+   ],
+   "graph": [
+    "server",
+    "supervisor"
+   ],
+   "cpu": 2,
+   "needs": [
+    "build-shell"
+   ]
+  },
+  {
+   "id": "go-rest",
+   "title": "Go: every other package",
+   "command": "go test -race -count=1 {{gocover}} {{go}}",
+   "weight": 45,
+   "go": "rest",
+   "paths": [
+    "**/*.go",
+    "go.mod",
+    "go.sum",
+    "api/**",
+    "schema/**"
+   ],
+   "graph": [
+    "server",
+    "supervisor"
+   ],
+   "cpu": 3,
+   "needs": [
+    "build-shell"
+   ]
+  },
+  {
+   "id": "e2e-shell",
+   "title": "Browser e2e (node:test): shell.test.mjs, agent.test.mjs",
+   "command": "node --test --test-concurrency=1 tests/e2e/shell.test.mjs tests/e2e/agent.test.mjs",
+   "weight": 60,
+   "needs": [
+    "build-bin",
+    "build-ext"
+   ],
+   "browser": true,
+   "cpu": 2,
+   "paths": [
+    "tests/e2e/**",
+    "tests/ext/**",
+    "tests/harness/**",
+    "packages/testkit/**",
+    "extensions/**",
+    "shell/**",
+    "packages/**",
+    "**/*.go",
+    "go.mod",
+    "go.sum",
+    "api/**",
+    "schema/**"
+   ],
+   "graph": [
+    "shell",
+    "sdk",
+    "ui",
+    "ext:*",
+    "contract",
+    "server"
+   ],
+   "timeoutSec": 1200
+  },
+  {
+   "id": "e2e-views",
+   "title": "Browser e2e (node:test): views.test.mjs, samples.test.mjs",
+   "command": "node --test --test-concurrency=1 tests/e2e/views.test.mjs tests/e2e/samples.test.mjs",
+   "weight": 60,
+   "needs": [
+    "build-bin",
+    "build-ext"
+   ],
+   "browser": true,
+   "cpu": 2,
+   "paths": [
+    "tests/e2e/**",
+    "tests/ext/**",
+    "tests/harness/**",
+    "packages/testkit/**",
+    "extensions/**",
+    "shell/**",
+    "packages/**",
+    "**/*.go",
+    "go.mod",
+    "go.sum",
+    "api/**",
+    "schema/**"
+   ],
+   "graph": [
+    "shell",
+    "sdk",
+    "ui",
+    "ext:*",
+    "contract",
+    "server"
+   ],
+   "timeoutSec": 1200
+  },
+  {
+   "id": "e2e-isolation",
+   "title": "Browser e2e (node:test): isolation.test.mjs, dev.test.mjs",
+   "command": "node --test --test-concurrency=1 tests/e2e/isolation.test.mjs tests/e2e/dev.test.mjs",
+   "weight": 60,
+   "needs": [
+    "build-bin",
+    "build-ext"
+   ],
+   "browser": true,
+   "cpu": 2,
+   "paths": [
+    "tests/e2e/**",
+    "tests/ext/**",
+    "tests/harness/**",
+    "packages/testkit/**",
+    "extensions/**",
+    "shell/**",
+    "packages/**",
+    "**/*.go",
+    "go.mod",
+    "go.sum",
+    "api/**",
+    "schema/**"
+   ],
+   "graph": [
+    "shell",
+    "sdk",
+    "ui",
+    "ext:*",
+    "contract",
+    "server"
+   ],
+   "timeoutSec": 1200
+  },
+  {
+   "id": "e2e-kit",
+   "title": "Browser e2e (node:test): testkit.test.mjs, conformance.test.mjs",
+   "command": "node --test --test-concurrency=1 tests/ext/testkit.test.mjs tests/ext/conformance.test.mjs",
+   "weight": 60,
+   "needs": [
+    "build-bin",
+    "build-ext"
+   ],
+   "browser": true,
+   "cpu": 2,
+   "paths": [
+    "tests/e2e/**",
+    "tests/ext/**",
+    "tests/harness/**",
+    "packages/testkit/**",
+    "extensions/**",
+    "shell/**",
+    "packages/**",
+    "**/*.go",
+    "go.mod",
+    "go.sum",
+    "api/**",
+    "schema/**"
+   ],
+   "graph": [
+    "shell",
+    "sdk",
+    "ui",
+    "ext:*",
+    "contract",
+    "server"
+   ],
+   "timeoutSec": 1200
+  },
+  {
+   "id": "ui-e2e",
+   "title": "Playwright harness suite (tests/ui)",
+   "command": "playwright test -c tests/harness/playwright.config.mjs --shard={{shard}}",
+   "weight": 300,
+   "shards": 4,
+   "needs": [
+    "build-bin",
+    "build-ext"
+   ],
+   "browser": true,
+   "cpu": 3,
+   "env": {
+    "NEBULA_UI_WORKERS": "3",
+    "NEBULA_UI_RETRIES": "0"
+   },
+   "paths": [
+    "tests/ui/**",
+    "tests/harness/**",
+    "extensions/**",
+    "shell/**",
+    "packages/**",
+    "**/*.go",
+    "go.mod",
+    "go.sum",
+    "api/**",
+    "schema/**"
+   ],
+   "graph": [
+    "shell",
+    "sdk",
+    "ui",
+    "ext:*",
+    "contract",
+    "server"
+   ],
+   "timeoutSec": 1800,
+   "retry": {
+    "specs": [],
+    "command": "playwright test -c tests/harness/playwright.config.mjs {{files}}"
+   }
+  },
+  {
+   "id": "vanilla-guard",
+   "title": "Vanilla guard (core names no extension)",
+   "command": "node --test tests/vanilla/guard.test.mjs",
+   "weight": 5,
+   "paths": [
+    "tests/vanilla/**",
+    "core/**",
+    "shell/**",
+    "packages/**",
+    "cmd/**",
+    "extensions/*/nebula.json"
+   ],
+   "graph": [
+    "server",
+    "shell"
+   ],
+   "ci": "vanilla"
+  },
+  {
+   "id": "vanilla-e2e",
+   "title": "Vanilla Playwright suite (core alone)",
+   "command": "playwright test -c tests/vanilla/playwright.config.mjs",
+   "weight": 60,
+   "needs": [
+    "build-bin"
+   ],
+   "browser": true,
+   "cpu": 2,
+   "env": {
+    "NEBULA_UI_WORKERS": "3",
+    "NEBULA_UI_RETRIES": "0"
+   },
+   "paths": [
+    "tests/vanilla/**",
+    "tests/harness/**",
+    "shell/**",
+    "packages/**",
+    "**/*.go",
+    "go.mod",
+    "go.sum",
+    "api/**",
+    "schema/**"
+   ],
+   "graph": [
+    "server",
+    "shell"
+   ],
+   "retry": {
+    "specs": [],
+    "command": "playwright test -c tests/vanilla/playwright.config.mjs {{files}}"
+   },
+   "ci": "vanilla"
+  }
+ ]
+}

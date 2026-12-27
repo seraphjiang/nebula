@@ -20,7 +20,7 @@ Counts at the time of writing (X20.3). Go and node counts are declared tests (a 
 
 Total: about 1050 tests. Only the dev stack ones need containers: the 6 Go and 3 Playwright tests gated by `NEBULA_DEVDATA=1` (`npm run devdata:up`, then `npm run test:devdata` for Go and `NEBULA_DEVDATA=1 npm run test:ui:e2e` for the browser ones; CI runs the Go ones in the `datastack` job). Everything else uses fakes on `127.0.0.1`.
 
-`npm test` runs everything except the dev stack ones, in order: contract, typecheck, unit, UI kit, builds, views, Go, node e2e, UI harness, vanilla.
+`npm test` runs everything except the dev stack ones as parallel groups (`tests/groups.json`, `docs/TEST-RUNNER.md`: DAG scheduler, load aware, logs under `reports/test-runner/`, one summary table, JUnit and JSON). `npm run test:serial` is the old one-after-the-other chain (contract, typecheck, unit, UI kit, builds, views, Go, node e2e, UI harness, vanilla) and the reference: `npm run test:parity` proves both run the same tests. `npm run test:group -- <ids>` and `npm run test:changed` run subsets.
 
 ## Suites and how to run subsets
 

@@ -15,12 +15,46 @@ concurrency:
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
-  # The same suite as `npm test`, but split into steps so every part always runs and reports, even after a
-  # failure. Each step writes a JUnit report into reports/; the summary step turns them into the job summary,
-  # results.json (for the results page) and an uploaded artifact.
-  test:
+  # The same groups as `npm test` (tests/groups.json, docs/TEST-RUNNER.md), one matrix job per group. The matrix is read from the
+  # manifest, so adding a group needs no edit here. Groups that produce build artifacts (shell, extension bundles, the binary) run as
+  # dependencies inside the jobs that need them. `parity` proves the serial chain (`npm run test:serial`) and the groups run the same test units.
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      groups: ${{ steps.matrix.outputs.groups }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - id: matrix
+        run: echo "groups=$(node scripts/test.mjs --matrix)" >> "$GITHUB_OUTPUT"
+
+  parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Serial chain and groups run the same test units (Playwright shards cover every spec exactly once)
+        run: node scripts/test.mjs --check-parity --deep
+
+  groups:
+    needs: [plan]
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJson(needs.plan.outputs.groups) }}
     env:
       NEBULA_REQUIRE_BROWSER: "1" # the e2e suite must fail, not skip, when Chromium is missing
     steps:
@@ -33,69 +67,53 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: mkdir -p reports
-
-      - name: Contract (OpenAPI, manifest schema, SDK types)
-        if: ${{ !cancelled() }}
-        run: node scripts/ci/run-check.mjs contract reports/check-contract.xml -- node tests/contract/check.mjs
-      - name: Typecheck (sdk, shell, extensions)
-        if: ${{ !cancelled() }}
-        run: node scripts/ci/run-check.mjs typecheck reports/check-typecheck.xml -- npm run typecheck
-      - name: Unit tests
-        if: ${{ !cancelled() }}
-        run: >
-          node --test
-          --test-reporter=spec --test-reporter-destination=stdout
-          --test-reporter=junit --test-reporter-destination=reports/unit.xml
-          packages/sdk/test/host.test.mjs tests/perf/perf.test.mjs tests/perf/size-lib.test.mjs scripts/ci/ci.test.mjs
-      - name: UI tests
-        if: ${{ !cancelled() }}
-        env:
-          NEBULA_JUNIT_FILE: ${{ github.workspace }}/reports/ui.xml
-        run: npm run ui:typecheck -w @nebula/ui && npm run ui:test -w @nebula/ui
-      - name: Build shell and sample extension
-        if: ${{ !cancelled() }}
-        run: node scripts/ci/run-check.mjs build reports/check-build.xml -- bash -c "npm run build:shell && npm run build:ext"
-      - name: Shell view tests and bundle size budget
-        if: ${{ !cancelled() }}
-        env:
-          NEBULA_JUNIT_FILE: ${{ github.workspace }}/reports/views.xml
-        run: npm run test:views
-      - name: Go format and vet
-        if: ${{ !cancelled() }}
-        run: node scripts/ci/run-check.mjs go-lint reports/check-go-lint.xml -- bash -c 'out=$(gofmt -l cmd core api schema); if [ -n "$out" ]; then echo "gofmt needed:"; echo "$out"; exit 1; fi; go vet ./...'
-      - name: Go tests (race detector, coverage)
-        if: ${{ !cancelled() }}
-        shell: bash # -o pipefail: a failing `go test` must fail the step even through tee
-        run: go test -race -count=1 -covermode=atomic -coverprofile=coverage.out -json ./... | tee reports/go.json
       - name: Install headless Chromium
-        if: ${{ !cancelled() }}
+        if: ${{ startsWith(matrix.group, 'e2e-') || startsWith(matrix.group, 'ui-e2e') }}
         run: npx playwright-core install --with-deps chromium
-      - name: Browser end-to-end (headless Chromium, real binary)
+      - name: Group ${{ matrix.group }}
+        env:
+          GROUP: ${{ matrix.group }} # via env, never interpolated into the script
+        run: node scripts/test.mjs "$GROUP" # writes reports/test-runner/<group>.log, <group>/ and junit.xml; non-zero when the group is red
+      - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
-        run: >
-          node --test --test-concurrency=1
-          --test-reporter=spec --test-reporter-destination=stdout
-          --test-reporter=junit --test-reporter-destination=reports/e2e.xml
-          tests/e2e/shell.test.mjs tests/e2e/agent.test.mjs tests/e2e/views.test.mjs tests/e2e/samples.test.mjs tests/e2e/isolation.test.mjs tests/e2e/dev.test.mjs tests/ext/testkit.test.mjs tests/ext/conformance.test.mjs
-      - name: UI harness end-to-end (Playwright, headless, authenticated roles, mock OIDC, a11y, visual)
-        if: ${{ !cancelled() }}
-        run: npm run test:ui:e2e # writes reports/ui-e2e.xml (JUnit); traces and videos of failures land in reports/ui-artifacts
+        with:
+          name: group-${{ matrix.group }}
+          path: reports/test-runner/
+          retention-days: 30
+          if-no-files-found: warn
 
+  # Collects the group reports into the single `ci-reports` artifact and the job summary (the results page reads it), and is the one
+  # job the builds and the pages job depend on. Red when any group job, or the parity check, was not green.
+  test:
+    needs: [groups, parity]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: group-*
+          path: group-reports
       - name: Summarize
-        if: ${{ !cancelled() }}
         run: |
-          [ -f reports/go.json ] && node scripts/ci/gotest2junit.mjs reports/go.xml reports/go.json
-          node scripts/ci/summarize.mjs --reports reports --coverage coverage.out --module "$(go list -m)" --json reports/ci-results.json --md reports/summary.md
+          mkdir -p reports
+          node scripts/ci/collect-groups.mjs group-reports reports
+          node scripts/ci/summarize.mjs --reports reports --coverage reports/coverage.out --module nebula.dev/nebula --json reports/ci-results.json --md reports/summary.md
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
           name: ci-reports
-          path: |
-            reports/
-            coverage.out
+          path: reports/
           retention-days: 30
           if-no-files-found: warn
+      - name: Verdict
+        env:
+          RESULT: ${{ needs.groups.result }}/${{ needs.parity.result }}
+        run: test "$RESULT" = "success/success" || { echo "groups/parity: $RESULT" >&2; exit 1; }
 
   # Vanilla Nebula: the platform alone, no extensions installed or in the registry (tests/vanilla): boot, sign-in, empty
   # state, extension manager, first install and removal, OpenAPI conformance against the live server, accessibility, size
@@ -118,12 +136,12 @@ jobs:
       - run: npx playwright-core install --with-deps chromium
       - run: mkdir -p reports
       - name: Vanilla suite (no extensions)
-        run: npm run test:vanilla # writes reports/vanilla-e2e.xml
+        run: node scripts/test.mjs vanilla-guard vanilla-e2e # the same groups as `npm test`; reports in reports/test-runner/
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
           name: vanilla-reports
-          path: reports/
+          path: reports/test-runner/
           retention-days: 30
           if-no-files-found: warn
 
