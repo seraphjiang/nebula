@@ -561,3 +561,12 @@ Note: the review calls these X30.n; renamed X32.n here because X30 is the help e
 - [ ] X35.5 Cloud scheduler extension sample (EventBridge or cloud cron style adapter) to prove the interface is open; mock implementation as the sample and conformance target.
 - [ ] X35.6 Reporting extension: scheduled reports and exports of dashboards and saved queries (PDF/CSV/PNG as feasible), recipients through notification channels (X34), run as a service identity, report history; sample reports; Help topic and tour.
 - [ ] X35.7 Ties: alerting (X34.3) evaluates through the scheduler; Home shows job and report status; agent panel can list and pause jobs (approval needed).
+
+## X36 Authorization, sharing and access control UI (user request 2026-12-27, docs/REQUIREMENTS.md)
+- [ ] X36.1 Design (ADR plus docs/AUTHORIZATION.md, docs/SHARING.md): audit of every current route's authorization (coverage matrix), resource model and levels (visible, read, write, delete, share, admin), principals (users, groups, service identities), OpenSearch Security mapping (roles, role mappings, action groups, tenants, DLS/FLS, backend roles) and where we differ, default owner-only with per-resource sharing, evaluation order and caching, deny-by-default, extension resources (an extension declares its resource types), migration of existing data, security design review (S-numbers).
+- [ ] X36.2 Audit every API route against the matrix; CI test that fails when a route or MCP tool has no authorization rule or resource check; fix gaps immediately (security first).
+- [ ] X36.3 Core authorization engine and API: grants, groups, role templates, resource ownership, the `can(principal, action, resource)` check used by all services and extensions, audit rows for grant changes.
+- [ ] X36.4 Admin access control UI (matrix, groups, templates, simulator, change history), Help topic and tour.
+- [ ] X36.5 Per-user sharing UI in the shell (Share dialog on dashboards, saved queries, datasources and others: owner only by default, add read or write for users, groups or all).
+- [ ] X36.6 Import OpenSearch Security roles, role mappings and tenants through the migration tool (M9); mapping report.
+- [ ] X36.7 Ties: X33 journeys, X34 alert rules, X35 jobs and reports and service identities all use the same `can` check.
