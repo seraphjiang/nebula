@@ -51,7 +51,9 @@ import { buildShell, root } from "../../scripts/build.mjs";
 // R39-01/R39-02: shell/native.ts gained the captured activation and querySelectorAll accessors, capture.ts the font URL and escaping checks: lazy 75.06 KB gzip measured (budget 75 -> 75.5).
 // X25.27: the 40 px phone rules of the kit (styles.css, data.css, charts.css, in the lazy chunks that embed them): lazy screens measured 76926 B gzip (75.1 KB; was under 75 KB), total 149006 B (within 146 KB), app 28855 B unchanged in budget; lazy budget raised to 75.5 KB.
 // Lanes F, G, H, I merged (Home cards, 40 px phone rules, summary strips): measured total 149718 B gzip, lazy 77277 B, app 29065 B, login 37267 B; budgets raised to total 150.5 KB, lazy 78 KB, app 29 KB, login 36.6 KB.
-const BUDGET = { initialApp: 29 * 1024, initialLogin: 36.6 * 1024, loginWithKit: 36.6 * 1024, lazyScreens: 78 * 1024, total: 150.5 * 1024, kit: 52 * 1024 };
+// X28.2b: the new @nebula/ui/viz kit entry (VizHost, fallback, data table, downloads; it embeds its own DataTable, Button, EmptyState like charts and data do) adds kit-ui-viz,
+// 8873 B gzip (22833 B raw). Kit files measured 61221 B gzip (was 52348 B, budget 52 KB), budget raised to 60 KB. The extra is only fetched where a panel is drawn (it is an import map entry, not on the critical path).
+const BUDGET = { initialApp: 29 * 1024, initialLogin: 36.6 * 1024, loginWithKit: 36.6 * 1024, lazyScreens: 78 * 1024, total: 150.5 * 1024, kit: 60 * 1024 };
 const out = join(root, "dist/shell");
 const gz = (f) => gzipSync(readFileSync(join(out, f)), { level: 9 }).length;
 const bare = (f) => [...readFileSync(join(out, f), "utf8").matchAll(/(?:^|[;}])\s*(?:import|export)\s*(?:[^"'`;]*?from)?\s*"((?:@nebula\/|preact)[^"]*)"/g)].map((m) => kitFiles[m[1]]).filter(Boolean);
