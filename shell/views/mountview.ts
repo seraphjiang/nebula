@@ -1,4 +1,5 @@
 // Mount a Preact view into a shadow root with the kit's styles plus the views' own small stylesheet.
+import "../kit/private"; // first: seals the shell's private Preact
 import { mount } from "@nebula/ui";
 import type { ComponentChildren } from "preact";
 import { VIEWS_CSS } from "./kit";

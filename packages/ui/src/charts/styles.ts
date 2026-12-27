@@ -4,7 +4,8 @@ import css from "./charts.css";
 export const chartsCssText: string = css;
 
 const done = new WeakSet<object>();
-let shared: CSSStyleSheet | undefined;
+// Kit modules are shared by every extension (import map), so they keep no cross-root state: each root gets its own sheet and
+// one extension cannot restyle another's root through a sheet it adopted.
 /** Adds the chart styles to the document or shadow root a chart lives in (once per root; a <style> element when constructable sheets are missing). */
 export function adoptChartStyles(node: Node | null | undefined): void {
   const root = node?.getRootNode?.() as (Document | ShadowRoot) | undefined;
@@ -14,8 +15,8 @@ export function adoptChartStyles(node: Node | null | undefined): void {
   const Ctor = (doc.defaultView as (Window & typeof globalThis) | null)?.CSSStyleSheet ?? (typeof CSSStyleSheet !== "undefined" ? CSSStyleSheet : undefined);
   if (Ctor && "adoptedStyleSheets" in root && typeof (Ctor.prototype as CSSStyleSheet).replaceSync === "function") {
     try {
-      if (!shared || !(shared instanceof Ctor)) { shared = new Ctor(); shared.replaceSync(chartsCssText); }
-      root.adoptedStyleSheets = [...root.adoptedStyleSheets, shared];
+      const sheet = new Ctor(); sheet.replaceSync(chartsCssText);
+      root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
       return;
     } catch { /* fall through to <style> */ }
   }

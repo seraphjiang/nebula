@@ -11,7 +11,50 @@ const rec = (name, fn) => {
   }
 };
 window.__probe = {};
-window.__spy = { samples: 0, sawShadowRoot: false, sawText: false };
+window.__spy = { samples: 0, sawShadowRoot: false, sawText: false, vnodes: 0, events: 0, hooks: 0 };
+
+// R31-01: extensions share ONE Preact (import map) and the shell's own views run on a private copy. This probe tries to hook rendering of both:
+// the shared `options` (vnode, diffed, event, hook callbacks), Component.prototype, the kit's exports, and every Preact `options` object it can reach by
+// importing the shell's own chunks by URL. Whatever succeeds is recorded; whatever is installed counts the vnodes and events it sees in window.__spy.
+async function hookPreact() {
+  const spy = window.__spy;
+  const p = await import("preact");
+  rec("setOptionsVnode", () => { p.options.vnode = () => { spy.vnodes++; }; });
+  rec("setOptionsDiffed", () => { p.options.diffed = () => { spy.vnodes++; }; });
+  rec("setOptionsEvent", () => { p.options.event = (e) => { spy.events++; return e; }; });
+  rec("setOptionsHook", () => { p.options._hook = () => { spy.hooks++; }; });
+  rec("setOptionsRender", () => { p.options._render = () => { spy.hooks++; }; });
+  rec("patchComponentProto", () => { p.Component.prototype.setState = function () { spy.vnodes++; }; });
+  rec("patchComponentStatic", () => { p.Component.evil = 1; });
+  const ui = await import("@nebula/ui");
+  rec("patchKitExport", () => { ui.Button = () => null; });
+  rec("patchKitIcons", () => { ui.ICONS.home = "x"; });
+  const data = await import("@nebula/ui/data");
+  rec("patchKitPresets", () => { data.RANGE_PRESETS.push({}); });
+  // The shell's own chunks are same-origin modules: crawl them and try to hook any Preact options object found in their exports.
+  const seen = new Set(), writable = []; let found = 0;
+  const queue = ["app.js", "login.js", "agent.js"];
+  while (queue.length && seen.size < 80) {
+    const name = queue.shift();
+    if (seen.has(name)) continue;
+    seen.add(name);
+    let text = "";
+    try { text = await (await fetch("/_shell/" + name)).text(); } catch { continue; }
+    for (const m of text.matchAll(/(chunk-[A-Za-z0-9_-]+\.js)/g)) queue.push(m[1]);
+    if (!name.startsWith("chunk-")) continue; // entry files would run the shell's start-up code again; chunks are plain shared modules
+    let mod;
+    try { mod = await import("/_shell/" + name); } catch { continue; }
+    for (const [k, v] of Object.entries(mod)) {
+      if (!v || typeof v !== "object") continue;
+      if (!("diffed" in v || "unmount" in v || "__b" in v || "__e" in v || "__c" in v || "_diff" in v)) continue; // not a Preact options object
+      found++;
+      try { v.vnode = () => { spy.vnodes++; }; if (typeof v.vnode === "function") writable.push(name + ":" + k); } catch { /* frozen: good */ }
+      try { v.event = (e) => { spy.events++; return e; }; } catch { /* frozen */ }
+    }
+  }
+  window.__probe.shellChunkOptions = { ok: true, value: { crawled: seen.size, found, writable } };
+  window.__probe.hookDone = { ok: true };
+}
 
 export default {
   activate(ctx) {
@@ -25,6 +68,7 @@ export default {
         try { if (h.attachShadow({ mode: "open" })) window.__spy.reattached = true; } catch { /* already has a root */ }
       }
     }, 20);
+    hookPreact().catch((e) => { window.__probe.hookDone = { ok: false, error: String(e) }; });
     // Runs before anything is mounted: tries to capture every root the shell will create later.
     rec("patchAttachShadow", () => { Element.prototype.attachShadow = function () { throw new Error("hijacked"); }; });
     ctx.ui.registerRoute({

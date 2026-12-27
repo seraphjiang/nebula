@@ -31,8 +31,8 @@ const (
 	immutableMaxAge = 365 * 24 * 3600
 )
 
-// hashedChunk matches esbuild's content-hashed chunk names (chunk-[hash].js): the name changes with the content.
-var hashedChunk = regexp.MustCompile(`(^|/)chunk-[A-Za-z0-9_-]{6,}\.(js|css)$`)
+// hashedChunk matches esbuild's content-hashed names: chunks (chunk-[hash].js) and the shared kit (kit-<name>-[hash].js, kit-chunk-[hash].js). The name changes with the content.
+var hashedChunk = regexp.MustCompile(`(^|/)(chunk|kit)-[A-Za-z0-9_-]{6,}\.(js|css)$`)
 
 type variants struct {
 	etag     string // strong validator of the identity bytes, without quotes

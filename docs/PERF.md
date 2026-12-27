@@ -116,7 +116,7 @@ npm run size:record                # = scripts/record-size.sh: build everything,
 node scripts/size-backfill.mjs --count 10   # seed the history from past commits (scratch worktrees; ones that fail to build are skipped)
 ```
 What is measured (raw, gzip level 9, brotli quality 11):
-- **Homepage critical path** (`home.*`): `index.html`, `shell.css`, `boot.js`, `sdk.js`, `app.js` and every chunk it imports statically. Deterministic, this is what the gate uses.
+- **Homepage critical path** (`home.*`): `index.html`, `shell.css`, `boot.js`, `sdk.js`, `app.js` and every chunk it imports statically (the shared kit files too, resolved through `kit.json`, when the app imports them). Deterministic, this is what the gate uses.
 - **Homepage as loaded** (`homeLoaded.*`, with `--browser`): every file Chromium actually requested until the network was idle, including the chunks `app.js` imports dynamically before it reports ready and the agent panel.
 - **Sign-in path** (`login.*`), **whole shell** (`shell.*`, per-file table), **every extension bundle** (`ext.<id>.*`, JS plus CSS), **@nebula/ui** (`ui.*`) and the **Go binary** stripped with `-ldflags "-s -w"` (`go.bytes`, `go.gzip`).
 - **Browser** (`browser.*`, median of 5 cold-cache runs, loopback): ready time (navigation start to `<html data-ready>`), first contentful paint, requests and transferred bytes until ready and in total, long tasks over 50 ms and their summed time (`tests/perf/home-metrics.mjs`).
@@ -126,6 +126,25 @@ What is measured (raw, gzip level 9, brotli quality 11):
 Recording. `docs/perf/size-history.jsonl` holds one JSON line per run: `{v, sha, subject, ts, metrics}`; `docs/perf/SIZE.md` is generated from it (latest, delta versus the previous run and versus 10 runs ago, a 20-run sparkline). `scripts/record-size.sh` is the entry point for a git `post-commit` hook; nothing installs the hook for you, the script header shows the two lines to put in `.git/hooks/post-commit`. A repeated record of the same commit with the same numbers adds nothing. `perf.yml` measures on the runner and the Pages site gets a `size.html` page (history from git plus the published build) and `data/size-history.json` next to the performance trend; `ci.yml` job `perf-smoke` prints the tables into the job summary.
 
 Gate. The homepage critical path gzip may grow at most 10% versus the last recorded value (`tests/views/size.test.mjs`, also `npm run size` and the CI step). An intentional bigger growth: run with `NEBULA_SIZE_ALLOW_GROWTH=1`, then `npm run size:record` so the new value becomes the reference. The older absolute budgets in `tests/views/size.test.mjs` and `tests/ext/size.test.mjs` are unchanged.
+
+## Shared kit (X23)
+
+Before X23 every extension bundled its own preact and the kit parts it used (about 25 KB gzip each), so the browser downloaded the kit once per extension and every kit change raised the budgets of nine extensions. Now `scripts/build.mjs shell` builds `preact`, `preact/hooks`, `preact/jsx-runtime`, `@nebula/ui`, `/data`, `/charts` and `/palette` once into `dist/shell/kit-<name>-<hash>.js` plus shared `kit-chunk-<hash>.js`; `boot.js` (names baked in at build time, no extra request) installs them in the import map and extension builds mark them external. The shell itself keeps a private copy (docs/ISOLATION.md, "Shared kit").
+
+Measured (gzip level 9, same sources; before = main at the start of X23):
+
+| What | Before | After |
+|---|---:|---:|
+| extension JS gzip: explore / dashboards / search | 26.3 / 37.8 / 26.3 KB | 8.3 / 13.1 / 4.8 KB |
+| extension JS gzip: explorer / metrics / trace | 41.1 / 44.6 / 41.7 KB | 16.1 / 13.6 / 18.2 KB |
+| extension JS gzip: datasources / devtools / sample-data | 32.5 / 27.2 / 26.4 KB | 9.0 / 10.9 / 7.5 KB |
+| home critical path | 36.9 KB | 38.5 KB (+1.5 KB: seal, kit mode and version check code) |
+| home page plus explorer, metrics and trace (JS and CSS) | 173.3 KB | 142.6 KB (home 38.5, the three extensions 56.8, kit files they load 47.4 once) |
+| the same with all nine extensions | about 360 KB | about 190 KB, and each further extension costs only its own code |
+
+The kit files are preloaded (`modulepreload`) only on pages that import extensions; a deployment without extensions and the sign-in screen never download them. Cache behaviour: `kit-*.js` names carry a content hash, so `serveAssetBytes` sends `Cache-Control: public, max-age=31536000, immutable` (regexp `hashedChunk` in `core/server/httpapi/assets.go`; `kit.json`, `boot.js` and `app.js` revalidate through the ETag). A kit change renames only the files that changed, and extensions need no rebuild for it (their bundles keep working through the import map) and no budget change: `tests/ext/size.test.mjs` budgets are now 3% above the extension's own code, the kit is budgeted once in `tests/views/size.test.mjs` (kit files 49.7 KB gzip, 52 KB budget). Trade-off: a page with extensions downloads the whole kit entries it imports (no per-extension tree shaking across the import map); the sign-in page is unchanged.
+
+An extension that must not depend on the shared kit builds with `node scripts/build.mjs ext <dir> --bundle-kit`; it then carries its own Preact instance and kit again (about +25 KB gzip).
 
 ## Asset delivery (compression and caching)
 The server (`core/server/httpapi/assets.go`) serves `/_shell/*`, the page itself and extension `web/` files with content negotiation: `Accept-Encoding` (q values honoured) picks brotli and gzip (embedded shell: quality 11 / level 9, a one time cost per release; extension assets: brotli 5 / gzip 6 so a first request is fast) or identity; `Vary: Accept-Encoding` is on every compressible response, also the identity one. Compression runs on the first request of a content and runs outside any lock, once per distinct content (concurrent requests share it, other assets are never blocked), and is cached in memory keyed by the content hash (32 MiB cap, dropped when full), so the embedded binary only grows by the encoder, not by precompressed copies. Strong ETags are per representation (`"<hash>-br"`), `304` works through `http.ServeContent`, which also sets `Content-Length`; `Range` requests get the identity bytes. Untouched: files under 1 KiB, images/fonts/other binary types, files over 4 MiB (streamed), and the shell served from `ShellDir` (`nebula dev`, no encoder cost per rebuild). `Cache-Control`: content-hashed chunks (`chunk-<hash>.js`) are `public, max-age=31536000, immutable`; everything else, including `index.html`, `boot.js` and extension files, is `no-cache` (revalidate with a cheap 304). The CSP and framing headers of the page are unchanged. Tests: `core/server/httpapi/assets_test.go`.

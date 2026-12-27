@@ -56,14 +56,15 @@ export function Segmented(p: { options: SegmentedOption[]; value: string; onChan
 }
 
 export interface DataRange { from: string; to: string }
-export const RANGE_PRESETS: { id: string; label: string; title: string; range: DataRange }[] = [
+// Frozen (the kit is shared by every extension, X23): onChange receives a copy of the range, never the table's own object.
+export const RANGE_PRESETS: readonly Readonly<{ id: string; label: string; title: string; range: Readonly<DataRange> }>[] = Object.freeze([
   { id: "15m", label: "15m", title: "Last 15 minutes", range: { from: "now-15m", to: "now" } },
   { id: "1h", label: "1h", title: "Last hour", range: { from: "now-1h", to: "now" } },
   { id: "6h", label: "6h", title: "Last 6 hours", range: { from: "now-6h", to: "now" } },
   { id: "24h", label: "24h", title: "Last 24 hours", range: { from: "now-24h", to: "now" } },
   { id: "7d", label: "7d", title: "Last 7 days", range: { from: "now-7d", to: "now" } },
-];
-const same = (a: DataRange, b: DataRange) => a.from === b.from && a.to === b.to;
+].map((p) => Object.freeze({ ...p, range: Object.freeze(p.range) })));
+const same = (a: Readonly<DataRange>, b: Readonly<DataRange>) => a.from === b.from && a.to === b.to;
 /** "Last hour" for a preset, otherwise a short "now-3h to now" / date text. */
 export const rangeLabel = (r: DataRange) => RANGE_PRESETS.find((x) => same(x.range, r))?.title ?? `${short(r.from)} to ${short(r.to)}`;
 const short = (v: string) => (/^\d{4}-\d\d-\d\dT/.test(v) ? v.slice(0, 16).replace("T", " ") : v);
@@ -94,7 +95,7 @@ export function RangePicker(p: { value: DataRange; onChange: (r: DataRange) => v
   const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); close(); } else if (e.key === "Enter") { e.preventDefault(); apply(); } };
   return (
     <div ref={ref} class="nbd-range" role="group" aria-label={p.label ?? "Time range"} data-testid="range-picker" onKeyDown={open ? ((e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); close(); } }) as never : undefined}>
-      <Segmented label="Presets" size="sm" value={preset?.id ?? ""} onChange={(id) => p.onChange(RANGE_PRESETS.find((x) => x.id === id)!.range)}
+      <Segmented label="Presets" size="sm" value={preset?.id ?? ""} onChange={(id) => p.onChange({ ...RANGE_PRESETS.find((x) => x.id === id)!.range })}
         options={RANGE_PRESETS.map((x) => ({ value: x.id, label: x.label, title: x.title, ariaLabel: `${x.label}, ${x.title.toLowerCase()}`, testId: `range-${x.id}` }))} />
       <button ref={btn} type="button" class="nbd-custom" aria-pressed={!preset} aria-expanded={open} aria-haspopup="dialog" aria-controls={uid + "-pop"} data-testid="range-custom" onClick={() => setOpen(!open)}>
         <Icon name="clock" size={14} /><span>{preset ? "Custom" : rangeLabel(p.value)}</span>

@@ -7,7 +7,7 @@ Nebula has two public surfaces from day 1. Both are versioned contracts. Changin
 |---|---|---|
 | Manifest | `schema/extension.manifest.schema.json` | `nebula.json`. JSON Schema, validated at pack time and again at install time. |
 | SDK types | `packages/sdk` (`@nebula/sdk`) | TypeScript types and `defineExtension`. Zero runtime dependencies. At runtime the core supplies the implementation through the import map. |
-| UI kit | `packages/ui` (`@nebula/ui`) | Optional shadcn-based components and design tokens. Also supplied by core at runtime, so it is not bundled into extensions. |
+| UI kit | `packages/ui` (`@nebula/ui`) | Optional shadcn-based components and design tokens. Also supplied by core at runtime (one hashed copy for all extensions, X23), so it is not bundled into extensions unless they build with `--bundle-kit`. `engines.ui` in the manifest is the semver range of the kit version an extension was built against; `web.bundledEntry` names a self contained fallback build. |
 | CLI | `nebula ext ...` | See below. |
 | Templates | `nebula ext new <name> --template react\|vanilla\|svelte\|wasm-go` | Working starting points. |
 
@@ -28,7 +28,7 @@ A manifest may set `coreExtension: true` (first-party extensions only). Such an 
 Every command supports `--json` for machine-readable output, so agents and CI can use them. Exit codes are stable.
 
 ### Rules for extension code
-- Extensions may use any framework and any dependency. They bundle their own, and only the four shared packages above come from core.
+- Extensions may use any framework and any dependency. They bundle their own dependencies; only the shared packages above (SDK, `preact`, the UI kit) come from core through the import map.
 - Extensions render only into the shadow root they are given. They do not touch the host document.
 - Extensions use the SDK to reach data, storage and the agent. Direct cross-origin calls need an `http:<host>` permission.
 

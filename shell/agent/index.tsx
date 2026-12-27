@@ -1,3 +1,4 @@
+import "../kit/private"; // first: seals the shell's private Preact (R31-01)
 // Agent experience for the shell: docked chat panel, command palette (Ctrl/Cmd+K), view context, frontend actions.
 // Loaded lazily from app.ts (`/_shell/agent.js`) so it costs nothing until the shell has booted. It lives in its own
 // shadow root appended to <body>, so it cannot be styled or scripted by extension DOM.

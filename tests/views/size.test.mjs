@@ -30,24 +30,30 @@ import { buildShell, root } from "../../scripts/build.mjs";
 // Shell UX pass (nav groups, Home strip, agent composer and suggestions, palette snapping, kit link/chat/icon additions): the kit stylesheet and four icons
 // are in the initial app and the login chunk. Measured initial 20.8, login 31.5, lazy 49.9, total 108.3 KB; budgets: initial 21.5, login 32.5, lazy 50, total 112 KB.
 // X21.7 merge (Home v3, agent context disclosure, palette rows, token and dependency dialogs): lazy screens measured 51.3 KB gzip (budget 52), total 112.5 KB (budget 112 + font excluded).
-// X23.2 punch list 2: the Extensions admin table uses the kit row menu (@nebula/ui/data: menu, its stylesheet) for policy and uninstall, grouped sections, status dots:
-// lazy screens 51.3 -> 56.2 KB gzip measured (budget 58), total 112.5 -> 117.5 KB (budget 120). Shrinks after X23 when the data kit is shared instead of bundled per chunk.
-// Shell lane 2 (sign-in: reveal toggle, field errors, footer; samples nav group; agent last-sent line): login measured 32.84 KB gzip, budget raised 32.5 -> 33.5 KB.
-const BUDGET = { initialApp: 21.5 * 1024, initialLogin: 33.5 * 1024, lazyScreens: 58 * 1024, total: 120 * 1024 };
+// X23 (shared kit): extensions get preact and @nebula/ui from separate hashed files (kit-*.js, served once, immutable) through the import map, so the kit is
+// budgeted once here instead of once per extension. The SHELL does not use them: it bundles its own private Preact and kit (R31-01, docs/ISOLATION.md), so its
+// numbers stay where they were: before X23 initial 20.9, login 32.0, lazy 50.4, total 110.3 KB gzip; now initial 21.8, login 32.9, lazy 52.9, total 114.6 KB
+// (the seal, kit mode and engines.ui check, and the funnel module every shell view imports first). Kit files together (all seven entries: preact, hooks,
+// jsx-runtime, ui, data, charts, palette): 49.7 KB, not counted in the shell total and downloaded only by pages that load extensions.
+// X23 + X21.9 merge (row menus, grouped admin tables, sign-in and nav work in the private shell copy): measured initial 21.9, login 33.8, lazy 57.6, total 120.6 KB gzip; lazy and total budgets raised to 60 and 126 KB.
+const BUDGET = { initialApp: 22.5 * 1024, initialLogin: 34 * 1024, loginWithKit: 34 * 1024, lazyScreens: 60 * 1024, total: 126 * 1024, kit: 52 * 1024 };
 const out = join(root, "dist/shell");
 const gz = (f) => gzipSync(readFileSync(join(out, f)), { level: 9 }).length;
+const bare = (f) => [...readFileSync(join(out, f), "utf8").matchAll(/(?:^|[;}])\s*(?:import|export)\s*(?:[^"'`;]*?from)?\s*"((?:@nebula\/|preact)[^"]*)"/g)].map((m) => kitFiles[m[1]]).filter(Boolean);
 const staticImports = (f) => [...readFileSync(join(out, f), "utf8").matchAll(/(?:^|[;}])\s*(?:import|export)\s*(?:[^"'`;]*?from)?\s*"\.\/([^"]+\.js)"/g)].map((m) => m[1]);
 const dynamicImports = (f) => [...readFileSync(join(out, f), "utf8").matchAll(/import\("\.\/([^"]+\.js)"\)/g)].map((m) => m[1]);
-function closure(f, seen = new Set()) { if (seen.has(f)) return seen; seen.add(f); for (const c of staticImports(f)) closure(c, seen); return seen; }
+function closure(f, seen = new Set(), withKit = false) { if (seen.has(f)) return seen; seen.add(f); for (const c of [...staticImports(f), ...(withKit ? bare(f) : [])]) closure(c, seen, withKit); return seen; }
 
 const files = await buildShell();
+const kitFiles = JSON.parse(readFileSync(join(out, "kit.json"), "utf8")).files;
 const report = (name, set) => { const n = [...set].reduce((a, f) => a + gz(f), 0); console.log(`  ${name}: ${n} B gzip (${[...set].join(", ")})`); return n; };
 
 test("initial load of the app stays within budget", () => {
   assert.ok(report("app", closure("app.js")) <= BUDGET.initialApp);
 });
 test("initial load of the sign-in page stays within budget", () => {
-  assert.ok(report("login", closure("login.js")) <= BUDGET.initialLogin);
+  assert.ok(report("login (own code)", closure("login.js")) <= BUDGET.initialLogin);
+  assert.ok(report("login with the shared kit", closure("login.js", new Set(), true)) <= BUDGET.loginWithKit);
 });
 test("the heavy screens are lazy chunks, not part of the initial app", () => {
   const initial = closure("app.js");
@@ -58,9 +64,11 @@ test("the heavy screens are lazy chunks, not part of the initial app", () => {
   assert.ok(admin, "admin screens live in a lazy chunk");
 });
 test("whole shell build stays within budget", () => {
-  const n = files.filter((f) => !f.file.startsWith("fonts/")).reduce((a, f) => a + f.gzip, 0);
-  console.log(`  total shell: ${n} B gzip across ${files.length} files`);
+  const n = files.filter((f) => !f.file.startsWith("fonts/") && !f.file.startsWith("kit-")).reduce((a, f) => a + f.gzip, 0);
+  const k = files.filter((f) => f.file.startsWith("kit-")).reduce((a, f) => a + f.gzip, 0);
+  console.log(`  total shell without the kit: ${n} B gzip across ${files.length} files; kit files: ${k} B gzip`);
   assert.ok(n <= BUDGET.total);
+  assert.ok(k <= BUDGET.kit, `kit files ${k} B gzip, budget ${BUDGET.kit}`);
 });
 
 // Regression gate on the homepage critical path (index.html + shell.css + boot.js + sdk.js + app.js and its static chunks):

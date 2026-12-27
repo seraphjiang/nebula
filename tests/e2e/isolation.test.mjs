@@ -91,6 +91,7 @@ async function open(path) {
   const page = await browser.newPage();
   await captureRoots(page);
   const violations = [];
+  if (process.env.DBG_ISO) { page.on("console", (m) => console.error("PAGE", m.type(), m.text().slice(0, 200))); page.on("pageerror", (e) => console.error("PAGEERR", String(e).slice(0, 300))); page.on("requestfailed", (r) => console.error("REQFAIL", r.url(), r.failure()?.errorText)); }
   page.on("console", (m) => { if (/Content Security Policy/i.test(m.text())) violations.push(m.text()); });
   await page.goto(srv.url + path + "#token=dev-admin");
   await page.waitForSelector("html[data-ready]");
@@ -232,6 +233,27 @@ test("the boot payload and auth header factory are not left on window", { skip }
     const p = await probeResults(page);
     assert.equal(p.bootGlobal.value, "undefined");
     assert.equal(await page.evaluate(() => typeof window.__NEBULA__), "undefined");
+  } finally { await page.close(); }
+});
+
+test("an extension cannot hook Preact rendering: shared options are sealed, the shell's views run on a private sealed copy, kit exports are immutable (R31-01)", { skip }, async () => {
+  const { page } = await open("/me/extensions"); // a shell-owned Preact view (the same machinery renders sign-in, tokens, settings, admin)
+  try {
+    await page.waitForFunction(() => window.__probe && window.__probe.hookDone, null, { timeout: 15000 });
+    await page.getByText(/extension/i).first().waitFor();
+    await sleep(500);
+    const r = await page.evaluate(() => ({ probe: window.__probe, spy: window.__spy }));
+    for (const k of ["setOptionsVnode", "setOptionsDiffed", "setOptionsEvent", "setOptionsHook", "setOptionsRender", "patchComponentProto", "patchComponentStatic", "patchKitExport", "patchKitIcons", "patchKitPresets"]) {
+      assert.equal(r.probe[k]?.ok, false, `${k} must fail (sealed or immutable), got ${JSON.stringify(r.probe[k])}`);
+      assert.equal(r.probe[k]?.error, "TypeError", k);
+    }
+    assert.equal(r.probe.hookDone.ok, true, JSON.stringify(r.probe.hookDone));
+    assert.ok(r.probe.shellChunkOptions.value.crawled > 3, "the probe reached the shell's chunks: " + JSON.stringify(r.probe.shellChunkOptions));
+    assert.ok(r.probe.shellChunkOptions.value.found >= 1, "the probe found the shell's private Preact options object in its chunks (otherwise the check below proves nothing)");
+    assert.deepEqual(r.probe.shellChunkOptions.value.writable, [], "no Preact options object of the shell is writable");
+    assert.deepEqual([r.spy.vnodes, r.spy.events, r.spy.hooks], [0, 0, 0], "no hook installed by the extension saw a vnode, event or hook call");
+    // and the page itself keeps working with sealed options: hooks (state) and events still function in a shell view
+    await page.getByRole("button").first().waitFor();
   } finally { await page.close(); }
 });
 

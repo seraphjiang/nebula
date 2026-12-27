@@ -1,15 +1,32 @@
 // Build driver (esbuild, pure Node). Usage:
 //   node scripts/build.mjs shell            -> dist/shell/** (and the copy the Go binary embeds)
 //   node scripts/build.mjs package sdk|ui   -> dist/<name>/index.js
-//   node scripts/build.mjs ext <dir>        -> <dir>/web/index.js (+ type check is separate: tsc-ext)
+//   node scripts/build.mjs ext <dir> [--bundle-kit] -> <dir>/web/index.js (+ type check is separate: tsc-ext); the kit is shared unless --bundle-kit;
+//                                             --with-fallback also writes web/index.bundled.js (self contained, for manifest web.bundledEntry)
 import { build } from "esbuild";
 import { writeFileSync, cpSync, mkdirSync, readdirSync, rmSync, statSync, existsSync, copyFileSync } from "node:fs";
-import { join, dirname, resolve } from "node:path";
+import { join, dirname, resolve, basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { readFileSync } from "node:fs";
 
 export const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+
+// The shared kit (X23): preact and the @nebula/ui entries are built once into the shell as content hashed ES modules and
+// reached through the import map by the shell and by every extension, so there is one Preact instance and one copy of the kit.
+// key = bare specifier, value = entry file (relative to the repository root).
+export const KIT_ENTRIES = {
+  "preact": "shell/kit/preact.ts",
+  "preact/hooks": "shell/kit/preact-hooks.ts",
+  "preact/jsx-runtime": "shell/kit/preact-jsx-runtime.ts",
+  "@nebula/ui": "packages/ui/src/index.ts",
+  "@nebula/ui/data": "packages/ui/src/data.ts",
+  "@nebula/ui/charts": "packages/ui/src/charts.ts",
+  "@nebula/ui/palette": "packages/ui/src/palette.tsx",
+};
+export const KIT_SPECIFIERS = Object.keys(KIT_ENTRIES);
+const kitAlias = (rootDir) => ({ "@nebula/ui/palette": join(rootDir, "packages/ui/src/palette.tsx"), "@nebula/ui/charts": join(rootDir, "packages/ui/src/charts.ts"), "@nebula/ui/data": join(rootDir, "packages/ui/src/data.ts"), "@nebula/ui": join(rootDir, "packages/ui/src/index.ts") });
+const kitName = (spec) => spec.replace(/^@nebula\//, "").replace(/\//g, "-");
 const common = { bundle: true, format: "esm", target: "es2022", minify: true, legalComments: "none", logLevel: "silent" };
 
 export function sizes(dir) {
@@ -23,13 +40,33 @@ export async function buildShell(rootDir = root) {
   const out = join(rootDir, "dist/shell");
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
-  // @nebula/sdk is supplied through the import map: one instance for the shell and every extension.
-  // app, login and the lazily loaded agent panel share Preact and the UI kit through code splitting; the admin and "my extensions" screens are lazy chunks.
+  // 1. The shared kit: preact and the @nebula/ui entries, split so common code lives in kit-chunk-*.js files. File names carry
+  //    a content hash (kit-<name>-<hash>.js), so the server can cache them as immutable and a kit change renames exactly what changed.
+  const kit = await build({ ...common, entryPoints: Object.fromEntries(Object.entries(KIT_ENTRIES).map(([spec, p]) => ["kit-" + kitName(spec), join(rootDir, p)])), outdir: out, splitting: true,
+    entryNames: "[name]-[hash]", chunkNames: "kit-chunk-[hash]", metafile: true, jsx: "automatic", jsxImportSource: "preact", loader: { ".css": "text" },
+    alias: kitAlias(rootDir), nodePaths: [join(rootDir, "node_modules")] });
+  const kitMap = {};
+  for (const [file, m] of Object.entries(kit.metafile.outputs)) {
+    if (!m.entryPoint) continue;
+    const spec = KIT_SPECIFIERS.find((sp) => resolve(rootDir, KIT_ENTRIES[sp]) === resolve(rootDir, m.entryPoint));
+    kitMap[spec] = basename(file);
+  }
+  for (const sp of KIT_SPECIFIERS) if (!kitMap[sp]) throw new Error("kit entry " + sp + " was not built");
+  const uiVersion = JSON.parse(readFileSync(join(rootDir, "packages/ui/package.json"), "utf8")).version;
+  // 2. The shell. @nebula/sdk is supplied through the import map. preact and the kit are NOT shared with extensions: the shell bundles a private copy
+  //    (shell/kit/private.ts seals it), so no extension can hook the rendering of sign-in, token, confirm and settings views (docs/ISOLATION.md, "Shared kit").
+  //    app, login and the lazily loaded agent panel share their code through chunk-*.js; the admin and "my extensions" screens are lazy chunks.
   await build({ ...common, entryPoints: { app: join(rootDir, "shell/app.ts"), login: join(rootDir, "shell/login.ts"), agent: join(rootDir, "shell/agent/index.tsx") }, outdir: out, splitting: true, chunkNames: "chunk-[hash]",
     external: ["@nebula/sdk", "@ext/*"], supported: { "top-level-await": true }, sourcemap: false,
-    jsx: "automatic", jsxImportSource: "preact", loader: { ".css": "text" }, alias: { "@nebula/ui/palette": join(rootDir, "packages/ui/src/palette.tsx"), "@nebula/ui/charts": join(rootDir, "packages/ui/src/charts.ts"), "@nebula/ui/data": join(rootDir, "packages/ui/src/data.ts"), "@nebula/ui": join(rootDir, "packages/ui/src/index.ts") }, nodePaths: [join(rootDir, "node_modules")] });
+    jsx: "automatic", jsxImportSource: "preact", loader: { ".css": "text" }, alias: kitAlias(rootDir), nodePaths: [join(rootDir, "node_modules")] });
   await build({ ...common, entryPoints: { sdk: join(rootDir, "packages/sdk/src/index.ts") }, outdir: out });
-  for (const f of ["boot.js", "index.html"]) copyFileSync(join(rootDir, "shell", f), join(out, f));
+  // boot.js carries the kit's file names (no extra request before the import map can be installed) and preloads the entries a page with extensions needs.
+  const kitInfo = { version: uiVersion, files: kitMap };
+  writeFileSync(join(out, "kit.json"), JSON.stringify(kitInfo));
+  const bootSrc = readFileSync(join(rootDir, "shell/boot.js"), "utf8");
+  if (!bootSrc.includes('"__NEBULA_KIT__"')) throw new Error("shell/boot.js lost its __NEBULA_KIT__ placeholder");
+  writeFileSync(join(out, "boot.js"), bootSrc.replace('"__NEBULA_KIT__"', JSON.stringify(kitInfo)));
+  copyFileSync(join(rootDir, "shell/index.html"), join(out, "index.html"));
   // shell.css = the design system's stylesheet (tokens + every .nb- component, so the light-DOM chrome and the shadow-DOM
   // views share one source of truth) followed by the few shell-only rules.
   writeFileSync(join(out, "shell.css"), readFileSync(join(rootDir, "packages/ui/src/styles.css"), "utf8") + "\n" + readFileSync(join(rootDir, "shell/shell.css"), "utf8"));
@@ -66,18 +103,26 @@ export async function buildPackage(name, rootDir = root) {
   return sizes(out);
 }
 
-/** Bundles extensions/<x>/web/src/index.ts to web/index.js. @nebula/sdk stays external (import map at runtime). */
-export async function buildExt(dir, rootDir = root) {
+/**
+ * Bundles extensions/<x>/web/src/index.ts to web/index.js. @nebula/sdk, preact and the @nebula/ui entries stay external: the import map
+ * maps them to the one copy the shell serves (X23). `bundleKit: true` (CLI: --bundle-kit) inlines preact and the kit instead, for an
+ * extension that must be self contained (it then carries its own Preact instance and kit, about 25 KB gzip more).
+ * `withFallback: true` (--with-fallback) also writes web/index.bundled.js.
+ */
+export async function buildExt(dir, rootDir = root, opts = {}) {
   const d = resolve(rootDir, dir);
   const entry = join(d, "web/src/index.ts");
   if (!existsSync(entry)) throw new Error(`${dir}/web/src/index.ts does not exist`);
-  // The runtime import map only supplies @nebula/sdk. @nebula/ui and preact are bundled into the extension that
-  // imports them (esbuild tree-shakes what it does not use), so each extension is self contained.
+  const bundleKit = opts.bundleKit === true;
   await build({
-    ...common, entryPoints: [entry], outfile: join(d, "web/index.js"), external: ["@nebula/sdk"],
+    ...common, entryPoints: [entry], outfile: join(d, "web/index.js"), external: bundleKit ? ["@nebula/sdk"] : ["@nebula/sdk", ...KIT_SPECIFIERS],
     jsx: "automatic", jsxImportSource: "preact", loader: { ".css": "text" },
-    alias: { "@nebula/ui/palette": join(rootDir, "packages/ui/src/palette.tsx"), "@nebula/ui/charts": join(rootDir, "packages/ui/src/charts.ts"), "@nebula/ui/data": join(rootDir, "packages/ui/src/data.ts"), "@nebula/ui": join(rootDir, "packages/ui/src/index.ts") },
+    ...(bundleKit ? { alias: kitAlias(rootDir) } : {}),
   });
+  // A self contained twin the shell falls back to when the shared kit is out of the manifest's engines.ui range (manifest web.bundledEntry).
+  if (opts.withFallback && !bundleKit) {
+    await build({ ...common, entryPoints: [entry], outfile: join(d, "web/index.bundled.js"), external: ["@nebula/sdk"], jsx: "automatic", jsxImportSource: "preact", loader: { ".css": "text" }, alias: kitAlias(rootDir) });
+  }
   // Own stylesheet: web/src/style.css (if present) -> web/index.css after the shared chart and form styles.
   const own = join(d, "web/src/style.css");
   if (existsSync(own)) writeFileSync(join(d, "web/index.css"), readFileSync(join(rootDir, "extensions/_shared/viz.css"), "utf8") + "\n" + readFileSync(own, "utf8"));
@@ -85,10 +130,10 @@ export async function buildExt(dir, rootDir = root) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const [cmd, arg] = process.argv.slice(2);
+  const [cmd, arg, ...flags] = process.argv.slice(2);
   try {
-    const r = cmd === "shell" ? await buildShell() : cmd === "package" ? await buildPackage(arg) : cmd === "ext" ? await buildExt(arg) : null;
-    if (!r) throw new Error("usage: build.mjs shell | package <name> | ext <dir>");
+    const r = cmd === "shell" ? await buildShell() : cmd === "package" ? await buildPackage(arg) : cmd === "ext" ? await buildExt(arg, root, { bundleKit: flags.includes("--bundle-kit"), withFallback: flags.includes("--with-fallback") }) : null;
+    if (!r) throw new Error("usage: build.mjs shell | package <name> | ext <dir> [--bundle-kit | --with-fallback]");
     for (const s of r) console.log(`${s.file.padEnd(14)} ${String(s.bytes).padStart(7)} B  ${String(s.gzip).padStart(6)} B gzip`);
   } catch (e) {
     console.error(e.message ?? e);

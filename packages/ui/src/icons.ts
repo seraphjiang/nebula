@@ -52,6 +52,7 @@ export const ICONS = {
   "layout-grid": "M4 4h7v9H4z|M13 4h7v5h-7z|M13 11h7v9h-7z|M4 15h7v5H4z",
   flask: "M9 3h6|M10 3v6.5L4.6 18.2A1.5 1.5 0 0 0 5.9 20.5h12.2a1.5 1.5 0 0 0 1.3-2.3L14 9.5V3|M7.5 14.5h9",
 } as const;
+Object.freeze(ICONS); // shared by every extension (X23): not writable
 export type IconName = keyof typeof ICONS;
 
 const NS = "http://www.w3.org/2000/svg";

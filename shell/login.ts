@@ -1,4 +1,5 @@
 // Entry loaded by boot.js when /v1/boot answers 401: renders first-run setup or sign-in, then reloads into the app.
+import "./kit/private"; // first: seals the shell's private Preact
 import { h } from "preact";
 import { createApi } from "./views/api";
 import { LoginApp } from "./views/login";

@@ -21,7 +21,7 @@
     "engines": {
       "type": "object",
       "required": ["nebula"],
-      "properties": { "nebula": { "type": "string", "description": "semver range" }, "sdk": { "type": "string" } }
+      "properties": { "nebula": { "type": "string", "description": "semver range" }, "sdk": { "type": "string" }, "ui": { "type": "string", "maxLength": 128, "description": "semver range of the shared @nebula/ui kit this extension was built against (the kit version the shell serves; docs/PERF.md, Shared kit). Out of range: the shell loads web.bundledEntry when there is one, otherwise refuses with a clear error. Absent: any kit." } }
     },
     "coreExtension": { "type": "boolean", "default": false, "description": "A required core extension: part of every deployment although it ships separately from the binary (docs/PROVISIONING.md). `nebula provision`, the dev server and the test harness install it with the default-on policy; bootstrap (X17.2) lists it. Only first-party extensions of the repository set it." },
     "web": {
@@ -29,6 +29,7 @@
       "required": ["entry"],
       "properties": {
         "entry": { "type": "string", "description": "ESM entry, relative path" },
+        "bundledEntry": { "type": "string", "description": "Optional self contained build of the entry (preact and the kit bundled in, `--bundle-kit`), a file name next to entry. The shell loads it instead of entry when engines.ui does not match the shared kit." },
         "styles": { "type": "array", "items": { "type": "string" } },
         "isolation": { "enum": ["shadow", "iframe"], "default": "shadow" }
       }

@@ -1,4 +1,5 @@
 // Admin > Extensions: installed list, store, revocations, audit log, settings (unsigned policy, trusted keys).
+import { hasOwnKit } from "../kitmode";
 import { useMemo, useState } from "preact/hooks";
 import { RowMenu } from "@nebula/ui/data";
 import { Badge, Button, Dialog, EmptyState, Icon, Input, PageHeader, Select, Table, Tabs, ToastProvider, useToast } from "@nebula/ui";
@@ -119,6 +120,7 @@ function InstalledTab(p: { o: Ops; version: number; changed(): void }) {
         <td data-label="Extension">
           <span class="nbv-title">{act === null && <span class="nb-dot nbv-status" data-tone={sb.tone === "success" ? "success" : "neutral"} role="img" aria-label={sb.text} title={sb.text} />}{label(r.e)}</span> <span class="nbv-muted nb-num">{r.e.version}</span>
           {act !== null && <> <Badge tone={sb.tone} dot>{sb.text}</Badge></>}
+          {hasOwnKit(r.e.id) && <> <span title="engines.ui does not match the shared kit, so this extension runs on its own bundled copy of preact and the kit (larger download)"><Badge tone="warning">own kit copy</Badge></span></>}
           {r.v?.pending && <> <Badge tone="primary">Update {r.v.pending.version}</Badge></>}
           {pend > 0 && <> <span data-testid={`pending-${r.e.id}`}><Badge tone="warning">{pend} permission{pend === 1 ? "" : "s"} to review</Badge></span></>}
           <span class="nbv-sub">{r.e.id}{r.e.publisher ? ` by ${r.e.publisher}` : ""}{r.e.verified && <> <span class="nbv-sig"><span class="nb-dot" data-tone="success" aria-hidden="true" />{sg.text}</span></>}</span></td>

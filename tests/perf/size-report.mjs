@@ -29,10 +29,11 @@ export function measureShell(rootDir = root) {
   const dir = join(rootDir, "dist/shell");
   if (!existsSync(join(dir, "app.js"))) throw new Error("dist/shell is missing: run `npm run build:shell` (or `npm run size -- --build`)");
   const entry = ["index.html", "shell.css", "boot.js"];
+  const kit = existsSync(join(dir, "kit.json")) ? JSON.parse(readFileSync(join(dir, "kit.json"), "utf8")) : undefined; // preact and the UI kit: shared with every extension (X23)
   // sdk.js is supplied through the import map to the app and every extension: it is on the path of both.
   return {
-    home: table(dir, [...entry, "sdk.js", ...closure(dir, "app.js")]),
-    login: table(dir, [...entry, ...closure(dir, "login.js")]),
+    home: table(dir, [...entry, "sdk.js", ...closure(dir, "app.js", kit)]),
+    login: table(dir, [...entry, ...closure(dir, "login.js", kit)]),
     shell: table(dir, listFiles(dir)),
   };
 }

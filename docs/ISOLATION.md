@@ -29,6 +29,18 @@ These are properties of running third party code in the same document. They are 
 7. **Fresh realms.** `about:blank` iframes (not blocked by `frame-src`) give access to unfrozen built-ins in a new realm. Those objects cannot be passed to shell code without the shell choosing to use them, and the iframe inherits the CSP, so it gains no network access.
 8. **Denial of service.** A busy loop or large allocation freezes the tab. Nothing in the browser model prevents it.
 
+## Shared kit (X23): one Preact for extensions, a private one for the shell
+
+`preact` and the `@nebula/ui` entries are served once (`/_shell/kit-*.js`, content hashed, immutable, identical bytes for every tenant) and reached by extensions through the import map. That makes `preact.options` (the render hooks `vnode`, `diffed`, `event`, `_hook`, ...) and `Component.prototype` global state shared by every extension. Threat (R31-01): an extension sets `options.vnode`/`diffed`/`event` and sees or rewrites the vnodes, props and event handlers of whoever renders next, for example the confirm dialog, password and token inputs, or another extension's forms. Closed shadow roots and frozen built-ins do not help, the attack is in the module graph. Measures:
+
+1. **The shell never renders on the shared copy.** Its own views (sign-in, token reveal, confirm and approval dialogs, settings, admin, agent panel, Home) run on a private Preact and kit bundled into the shell chunks. An extension that hooks the shared `options` therefore observes only extension vnodes.
+2. **Both copies are sealed before any extension is imported.** `shell/app.ts` awaits `sealPreact` in `loadExtension`: it evaluates the private copy (`shell/kit/private.ts`, which also initialises hooks) and the shared `preact`, `preact/hooks` and `preact/jsx-runtime`, then freezes `options`, `Component` and `Component.prototype` (`shell/kit/seal.ts`; the prototype's properties become accessors so `instance.render = ...` and `instance.constructor = ...` keep working, the same repair boot.js applies to built-ins). Extensions can import the shell's chunks by URL; they only find sealed objects. Assignment throws a `TypeError` in strict module code.
+3. **Kit modules are stateless and immutable.** No sheet or registry is shared between roots (each root adopts its own constructed stylesheet, so restyling one root cannot touch another), and exported tables (`ICONS`, `field`, `RANGE_PRESETS`) are frozen. `packages/ui/test/shared.spec.tsx` fails when a kit entry exports a mutable object.
+4. **The import map entries for the kit are written after the boot payload's**, so a payload cannot redirect `preact` or `@nebula/ui`.
+5. **Tests**: `tests/e2e/isolation.test.mjs` ("an extension cannot hook Preact rendering") runs the hostile fixture, which tries to set every `options` hook, patch `Component.prototype`, the kit exports and `ICONS`, and crawls the shell's chunks for writable Preact options; it asserts that everything throws and that no hook it installed ever saw a vnode, event or hook call while a shell view rendered. Removing the freeze in `seal.ts` makes it fail.
+
+Residual: extensions still share the one extension Preact with each other. Sealed `options` stop them from hooking it, but an extension can still use the public API of the shared module (render into its own root, use `createContext`). Extensions that need their own instance build with `--bundle-kit`.
+
 ## Consequences
 
 - Install extensions you trust, signed and with their permissions reviewed. The store enforces this; the browser does not.

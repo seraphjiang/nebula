@@ -1,5 +1,5 @@
 // Classic script on purpose: the import map must exist before the first module is loaded.
-// 1. fetch /v1/boot  2. install the import map (@nebula/sdk plus one @ext/<id> per enabled extension)  3. load the app.
+// 1. fetch /v1/boot  2. install the import map (@nebula/sdk, preact, the @nebula/ui kit, plus one @ext/<id> per enabled extension)  3. load the app.
 (function () {
   "use strict";
   // Hardening, before any extension code can run (docs/ISOLATION.md). Extensions share this realm: freezing the
@@ -95,6 +95,8 @@
     box.append(h, p, b);
     r.appendChild(box);
   };
+  // Filled in by scripts/build.mjs: the shared kit's version and its hashed file names (docs/PERF.md, "Shared kit").
+  var KIT = "__NEBULA_KIT__";
   var needLogin = false;
   fetch(base + "/v1/boot", { headers: headers(), credentials: "same-origin" })
     .then(function (res) {
@@ -103,18 +105,27 @@
       return res.json();
     })
     .then(function (boot) {
-      if (needLogin) {
-        window.__NEBULA__ = { base: base, boot: null, headers: headers };
-        return import(base + "/_shell/login.js");
-      }
-      var imports = Object.assign({}, boot.importMap && boot.importMap.imports);
+      // The import map: @nebula/sdk, preact and the @nebula/ui entries (one copy of each, served once from this origin as content
+      // hashed modules, so every extension and the shell share one Preact instance and one kit) plus one @ext/<id> per enabled extension.
+      var imports = Object.assign({}, boot && boot.importMap && boot.importMap.imports);
+      Object.keys(KIT.files).forEach(function (spec) { imports[spec] = base + "/_shell/" + KIT.files[spec]; });
       imports["@nebula/sdk"] = base + "/_shell/sdk.js";
       var s = document.createElement("script");
       s.type = "importmap";
       s.textContent = JSON.stringify({ imports: imports });
       document.head.appendChild(s);
-      window.__NEBULA__ = { base: base, boot: boot, headers: headers };
-      return import(base + "/_shell/app.js");
+      // A page that is about to import extensions needs the shared kit at once: start its download now instead of after the entry module is parsed.
+      // A deployment without extensions, and the sign-in screen (which runs on the shell's private copy), never touch the shared kit and do not pay for it.
+      if (Object.keys(imports).some(function (k) { return k.indexOf("@ext/") === 0; })) {
+        ["preact", "preact/hooks", "preact/jsx-runtime", "@nebula/ui"].forEach(function (k) {
+          var l = document.createElement("link");
+          l.rel = "modulepreload";
+          l.href = imports[k];
+          document.head.appendChild(l);
+        });
+      }
+      window.__NEBULA__ = { base: base, boot: boot, headers: headers, kit: { version: KIT.version } };
+      return import(base + (needLogin ? "/_shell/login.js" : "/_shell/app.js"));
     })
     .catch(function (e) { fail(String(e && e.message || e)); });
 })();
