@@ -46,31 +46,31 @@ What was checked and holds: tenant comes from the credential in every handler re
 
 ## 4. Matrix (generated: `node scripts/authz-audit.mjs`)
 
-Scope source DEFAULT means the spec default applied (S-032). Resource level check kinds: public, scope (scope only), self (derived from the principal), owner and owner-or-admin (row ownership), allowlist (datasource allowlist), admin (tenant wide admin), ext (the extension decides).
+Scope source DEFAULT meant the spec default applied (S-032); since X38 the build refuses it, so none remain. Resource level check kinds: public, tools (the MCP endpoint), scope (scope only), self (derived from the principal), owner and owner-or-admin (row ownership), allowlist (datasource allowlist), admin (tenant wide admin), ext (the extension decides).
 
 <!-- matrix:begin -->
 | Method and path | operationId | Scope | Scope source | MCP | Resource level check | Note |
 |---|---|---|---|---|---|---|
 | GET `/healthz` | getHealth | none | public | no | public | liveness only |
 | GET `/v1/version` | getVersion | read | explicit | no | scope | static |
-| GET `/v1/boot` | getBoot | read | DEFAULT | no | self | per user extension list, role names |
-| GET `/v1/extensions` | listExtensions | read | DEFAULT | tool | scope | tenant catalog; blocked extensions hidden from non admin |
+| GET `/v1/boot` | getBoot | read | explicit | no | self | per user extension list, role names |
+| GET `/v1/extensions` | listExtensions | read | explicit | tool | scope | tenant catalog; blocked extensions hidden from non admin |
 | POST `/v1/extensions` | installExtension | admin | explicit | tool, approval | admin | tenant wide |
-| GET `/v1/extensions/{id}` | getExtension | read | DEFAULT | tool | scope | same |
+| GET `/v1/extensions/{id}` | getExtension | read | explicit | tool | scope | same |
 | PATCH `/v1/extensions/{id}` | updateExtensionPolicy | admin | explicit | tool, approval | admin | tenant wide |
 | DELETE `/v1/extensions/{id}` | uninstallExtension | admin | explicit | tool, approval | admin | purges extension storage of the tenant |
 | PUT `/v1/me/extensions/{id}` | setMyExtensionEnabled | read | explicit | no | self | per user preference |
-| GET `/v1/store/extensions` | searchStore | read | DEFAULT | tool | scope | catalog |
-| GET `/v1/datasources` | listDatasources | read | DEFAULT | tool | allowlist | role and token datasource list, hidden ids not revealed |
+| GET `/v1/store/extensions` | searchStore | read | explicit | tool | scope | catalog |
+| GET `/v1/datasources` | listDatasources | read | explicit | tool | allowlist | role and token datasource list, hidden ids not revealed |
 | POST `/v1/datasources` | createDatasource | admin | explicit | tool, approval | admin |  |
 | GET `/v1/datasources/health` | getDatasourceHealth | query | explicit | tool | allowlist | filtered |
 | POST `/v1/datasources/health/refresh` | refreshDatasourceHealth | admin | explicit | no | admin |  |
-| GET `/v1/datasources/{id}` | getDatasource | read | DEFAULT | tool | allowlist |  |
+| GET `/v1/datasources/{id}` | getDatasource | read | explicit | tool | allowlist |  |
 | PATCH `/v1/datasources/{id}` | updateDatasource | admin | explicit | tool, approval | admin |  |
 | DELETE `/v1/datasources/{id}` | deleteDatasource | admin | explicit | tool, approval | admin |  |
 | POST `/v1/datasources/{id}/test` | testDatasource | query | explicit | tool | allowlist |  |
 | GET `/v1/datasource-types` | listDatasourceTypes | read | explicit | tool | scope | type gate per tenant |
-| GET `/v1/datasource-types/{type}` | getDatasourceType | read | DEFAULT | tool | scope |  |
+| GET `/v1/datasource-types/{type}` | getDatasourceType | read | explicit | tool | scope |  |
 | POST `/v1/datasources/{id}/query` | queryDatasource | query | explicit | tool | allowlist | plus rate, cost and row guards |
 | POST `/v1/query` | runQuery | query | explicit | tool | allowlist | datasource id in body |
 | POST `/v1/query/analyze` | analyzeQuery | read | explicit | tool | scope | no data access |
@@ -78,7 +78,7 @@ Scope source DEFAULT means the spec default applied (S-032). Resource level chec
 | POST `/v1/agent/sessions` | createAgentSession | agent | explicit | no | self | session row owned by (tenant, user) |
 | POST `/v1/agent/sessions/{id}/messages` | sendAgentMessage | agent | explicit | no | owner | session owner |
 | POST `/v1/agent/sessions/{id}/approvals/{approvalId}` | resolveApproval | agent | explicit | no | owner | approval owner |
-| GET `/v1/tokens` | listTokens | read | DEFAULT | tool | owner-or-admin | own tokens |
+| GET `/v1/tokens` | listTokens | read | explicit | tool | owner-or-admin | own tokens |
 | POST `/v1/tokens` | createToken | read | explicit | no | self | scopes and datasources capped by the caller's own |
 | POST `/v1/extensions/plan` | planExtensionChange | admin | explicit | tool | admin | read only plan |
 | GET `/v1/extensions/{id}/dependencies` | getExtensionDependencies | read | explicit | tool | scope |  |
@@ -110,8 +110,8 @@ Scope source DEFAULT means the spec default applied (S-032). Resource level chec
 | POST `/v1/agent/sessions/{id}/cancel` | cancelAgentRun | agent | explicit | no | owner |  |
 | POST `/v1/tokens/{id}/rotate` | rotateToken | read | explicit | no | owner-or-admin |  |
 | DELETE `/v1/tokens/{id}` | revokeToken | read | explicit | tool, approval | owner-or-admin |  |
-| GET `/v1/auth/me` | getMe | read | DEFAULT | tool | self |  |
-| GET `/v1/auth/roles` | listRoles | read | DEFAULT | tool | scope | any signed in user reads the whole role table (S-036) |
+| GET `/v1/auth/me` | getMe | read | explicit | tool | self |  |
+| GET `/v1/auth/roles` | listRoles | read | explicit | tool | scope | any signed in user reads the whole role table (S-036) |
 | PUT `/v1/auth/roles/{name}` | putRole | admin | explicit | no | admin | built in roles immutable |
 | DELETE `/v1/auth/roles/{name}` | deleteRole | admin | explicit | no | admin |  |
 | GET `/v1/auth/group-mappings` | listGroupMappings | admin | explicit | no | admin |  |
@@ -165,7 +165,7 @@ Scope source DEFAULT means the spec default applied (S-032). Resource level chec
 | GET `/v1/migrate/jobs/{id}/report` | migrateJobReport | admin | explicit | tool | admin |  |
 | POST `/v1/migrate/queries/translate` | migrateQueriesTranslate | admin | explicit | tool | admin |  |
 | POST `/v1/migrate/dashboards/import` | migrateDashboardsImport | admin | explicit | tool, approval | admin |  |
-| POST `/mcp` | mcp | write | DEFAULT | tool | scope | read to connect; each tool re-checks its own scope and approval |
+| POST `/mcp` | mcp | read | explicit | tool | tools | read to connect; each tool re-checks its own scope and approval |
 <!-- matrix:end -->
 
 ## 5. Coverage target

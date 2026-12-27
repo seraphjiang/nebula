@@ -397,3 +397,25 @@ func tenantFrom(ctx context.Context) (string, bool) {
 	p, ok := tenant.PrincipalFrom(ctx)
 	return p.TenantID, ok
 }
+
+// X38.1: an expired token is a 401 at the HTTP surface on every kind of call (the matrix test against the real binary
+// cannot wait for a minimum lifetime of 60 s, so the clock is moved here), and an expired token cannot be revived by use.
+func TestExpiredTokenIsRefusedOverHTTP(t *testing.T) {
+	e, _, _ := tokenEnv(t, nil)
+	admin := e.adminSession()
+	r := e.do("POST", "/v1/tokens", map[string]any{"scopes": []string{"admin"}, "ttlSeconds": 60, "label": "short"}, admin.opts()...)
+	if r.Status != 201 {
+		t.Fatalf("%d %s", r.Status, r.Raw)
+	}
+	tok := r.JSON["token"].(string)
+	if g := e.do("GET", "/v1/auth/me", nil, withBearer(tok)); g.Status != 200 {
+		t.Fatalf("fresh token: %d %s", g.Status, g.Raw)
+	}
+	e.clk.Add(61 * time.Second)
+	for _, c := range []struct{ method, path string }{{"GET", "/v1/config"}, {"GET", "/v1/auth/me"}, {"POST", "/v1/tokens"}, {"POST", "/mcp"}, {"DELETE", "/v1/flags/x"}} {
+		g := e.do(c.method, c.path, map[string]any{}, withBearer(tok))
+		if g.Status != 401 || g.code() != "unauthenticated" {
+			t.Errorf("expired token %s %s: want 401 unauthenticated, got %d %s", c.method, c.path, g.Status, g.Raw)
+		}
+	}
+}

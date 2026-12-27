@@ -28,6 +28,8 @@
     "size": "node tests/perf/size-report.mjs",
     "size:record": "bash scripts/record-size.sh",
     "perf:smoke": "node tests/perf/run.mjs --out perf-results.json",
+    "perf:pages": "node tests/perf/pages.mjs",
+    "perf:report": "node tests/perf/report.mjs",
     "bench": "go test -run '^$' -bench . -benchmem ./core/...",
     "test:viz": "node extensions/viz-basic/test/run.mjs && node extensions/viz-text/test/run.mjs && node extensions/viz-controls/test/run.mjs",
     "test:views": "node tests/views/run.mjs && node --test tests/views/size.test.mjs",

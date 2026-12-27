@@ -1,97 +1,357 @@
 {
   "_comment": "Generous, CPU-class independent limits. Time budgets are 20-100x the numbers measured on a fast 16 vCPU machine so a 2 vCPU shared CI runner passes comfortably; they catch order-of-magnitude regressions (an accidental O(n^2), a blocking call). Allocation counts and bundle size are deterministic, so their budgets are tight. Finer regressions are caught by the baseline comparison. See docs/PERF.md.",
   "metrics": {
-    "bench.spec/Parse.nsPerOp": { "max": 50000000 },
-    "bench.spec/Parse.allocsPerOp": { "max": 90000 },
-    "bench.spec/InputSchema.nsPerOp": { "max": 2000000 },
-    "bench.httpapi/MCPToolsList.nsPerOp": { "max": 3000000 },
-    "bench.httpapi/MCPToolsList.allocsPerOp": { "max": 1200 },
-    "bench.httpapi/BuildTools.nsPerOp": { "max": 3000000 },
-    "bench.httpapi/BuildTools.allocsPerOp": { "max": 1500 },
-    "bench.httpapi/ExtensionList.nsPerOp": { "max": 1000000 },
-    "bench.httpapi/ExtensionList.allocsPerOp": { "max": 80 },
-    "bench.httpapi/TokenAuth.nsPerOp": { "max": 50000 },
-    "bench.httpapi/TokenAuth.allocsPerOp": { "max": 2 },
-    "bench.httpapi/ProxyAuth.nsPerOp": { "max": 100000 },
-    "bench.httpapi/ProxyAuth.allocsPerOp": { "max": 6 },
-    "bench.vault/SealOpen.nsPerOp": { "max": 500000 },
-    "bench.vault/SealOpen.allocsPerOp": { "max": 20 },
-    "bench.vault/GetCached.nsPerOp": { "max": 3000000 },
-    "bench.vault/GetCached.allocsPerOp": { "max": 100 },
-    "bench.vault/GetUncached.nsPerOp": { "max": 3000000 },
-    "bench.vault/GetUncached.allocsPerOp": { "max": 110 },
-    "bench.vault/Put.nsPerOp": { "max": 10000000 },
-    "bench.vault/Put.allocsPerOp": { "max": 70 },
-    "bench.connector/FrameEncode1000Rows.nsPerOp": { "max": 30000000 },
-    "bench.connector/FrameEncode1000Rows.allocsPerOp": { "max": 3500 },
-    "bench.connector/FrameEncode10Rows.nsPerOp": { "max": 1000000 },
-
-    "load.healthz.errorRate": { "max": 0, "required": true },
-    "load.listExtensions.errorRate": { "max": 0, "required": true },
-    "load.queryStatic100Rows.errorRate": { "max": 0, "required": true },
-    "load.mcpToolsList.errorRate": { "max": 0, "required": true },
-    "load.listDatasources.errorRate": { "max": 0, "required": true },
-    "load.listDatasourceTypes.errorRate": { "max": 0, "required": true },
-    "load.queryLangPromQLRange.errorRate": { "max": 0, "required": true },
-    "load.queryLangPromQLInstant.errorRate": { "max": 0, "required": true },
-    "load.analyzeQuery.errorRate": { "max": 0, "required": true },
-    "load.agentStream.errorRate": { "max": 0, "required": true },
-    "load.healthz.p95Ms": { "max": 100 },
-    "load.listExtensions.p95Ms": { "max": 100 },
-    "load.queryStatic100Rows.p95Ms": { "max": 150 },
-    "load.mcpToolsList.p95Ms": { "max": 150 },
-    "load.healthz.p99Ms": { "max": 500 },
-    "load.listExtensions.p99Ms": { "max": 500 },
-    "load.queryStatic100Rows.p99Ms": { "max": 750 },
-    "load.mcpToolsList.p99Ms": { "max": 750 },
-    "load.healthz.rps": { "min": 300 },
-    "load.listExtensions.rps": { "min": 300 },
-    "load.queryStatic100Rows.rps": { "min": 150 },
-    "load.mcpToolsList.rps": { "min": 150 },
-    "load.listDatasources.p95Ms": { "max": 150 },
-    "load.listDatasources.p99Ms": { "max": 750 },
-    "load.listDatasources.rps": { "min": 150 },
-    "load.listDatasourceTypes.p95Ms": { "max": 150 },
-    "load.listDatasourceTypes.p99Ms": { "max": 750 },
-    "load.listDatasourceTypes.rps": { "min": 150 },
-    "load.queryLangPromQLRange.p95Ms": { "max": 150 },
-    "load.queryLangPromQLRange.p99Ms": { "max": 750 },
-    "load.queryLangPromQLRange.rps": { "min": 150 },
-    "load.queryLangPromQLInstant.p95Ms": { "max": 150 },
-    "load.queryLangPromQLInstant.p99Ms": { "max": 750 },
-    "load.queryLangPromQLInstant.rps": { "min": 150 },
-    "load.analyzeQuery.p95Ms": { "max": 150 },
-    "load.analyzeQuery.p99Ms": { "max": 750 },
-    "load.analyzeQuery.rps": { "min": 150 },
-    "load.agentStream.p95Ms": { "max": 400 },
-    "load.agentStream.p99Ms": { "max": 1500 },
-    "load.agentStream.rps": { "min": 50 },
-    "load.server.rssPeakKB": { "max": 262144 },
-    "load.server.bootMs": { "max": 5000 },
-
-    "shell.gzipBytes": { "max": 153600, "required": true },
-    "shell.bootMedianMs": { "max": 4000 },
-
-    "rebuild.shellMs": { "max": 15000 },
-    "rebuild.serverMs": { "max": 60000 },
-    "rebuild.initialBuildMs": { "max": 180000 }
+    "bench.spec/Parse.nsPerOp": {
+      "max": 50000000
+    },
+    "bench.spec/Parse.allocsPerOp": {
+      "max": 90000
+    },
+    "bench.spec/InputSchema.nsPerOp": {
+      "max": 2000000
+    },
+    "bench.httpapi/MCPToolsList.nsPerOp": {
+      "max": 3000000
+    },
+    "bench.httpapi/MCPToolsList.allocsPerOp": {
+      "max": 1200
+    },
+    "bench.httpapi/BuildTools.nsPerOp": {
+      "max": 3000000
+    },
+    "bench.httpapi/BuildTools.allocsPerOp": {
+      "max": 1500
+    },
+    "bench.httpapi/ExtensionList.nsPerOp": {
+      "max": 1000000
+    },
+    "bench.httpapi/ExtensionList.allocsPerOp": {
+      "max": 80
+    },
+    "bench.httpapi/TokenAuth.nsPerOp": {
+      "max": 50000
+    },
+    "bench.httpapi/TokenAuth.allocsPerOp": {
+      "max": 2
+    },
+    "bench.httpapi/ProxyAuth.nsPerOp": {
+      "max": 100000
+    },
+    "bench.httpapi/ProxyAuth.allocsPerOp": {
+      "max": 6
+    },
+    "bench.vault/SealOpen.nsPerOp": {
+      "max": 500000
+    },
+    "bench.vault/SealOpen.allocsPerOp": {
+      "max": 20
+    },
+    "bench.vault/GetCached.nsPerOp": {
+      "max": 3000000
+    },
+    "bench.vault/GetCached.allocsPerOp": {
+      "max": 100
+    },
+    "bench.vault/GetUncached.nsPerOp": {
+      "max": 3000000
+    },
+    "bench.vault/GetUncached.allocsPerOp": {
+      "max": 110
+    },
+    "bench.vault/Put.nsPerOp": {
+      "max": 10000000
+    },
+    "bench.vault/Put.allocsPerOp": {
+      "max": 70
+    },
+    "bench.connector/FrameEncode1000Rows.nsPerOp": {
+      "max": 30000000
+    },
+    "bench.connector/FrameEncode1000Rows.allocsPerOp": {
+      "max": 3500
+    },
+    "bench.connector/FrameEncode10Rows.nsPerOp": {
+      "max": 1000000
+    },
+    "load.healthz.errorRate": {
+      "max": 0,
+      "required": true
+    },
+    "load.listExtensions.errorRate": {
+      "max": 0,
+      "required": true
+    },
+    "load.queryStatic100Rows.errorRate": {
+      "max": 0,
+      "required": true
+    },
+    "load.mcpToolsList.errorRate": {
+      "max": 0,
+      "required": true
+    },
+    "load.listDatasources.errorRate": {
+      "max": 0,
+      "required": true
+    },
+    "load.listDatasourceTypes.errorRate": {
+      "max": 0,
+      "required": true
+    },
+    "load.queryLangPromQLRange.errorRate": {
+      "max": 0,
+      "required": true
+    },
+    "load.queryLangPromQLInstant.errorRate": {
+      "max": 0,
+      "required": true
+    },
+    "load.analyzeQuery.errorRate": {
+      "max": 0,
+      "required": true
+    },
+    "load.agentStream.errorRate": {
+      "max": 0,
+      "required": true
+    },
+    "load.healthz.p95Ms": {
+      "max": 100
+    },
+    "load.listExtensions.p95Ms": {
+      "max": 100
+    },
+    "load.queryStatic100Rows.p95Ms": {
+      "max": 150
+    },
+    "load.mcpToolsList.p95Ms": {
+      "max": 150
+    },
+    "load.healthz.p99Ms": {
+      "max": 500
+    },
+    "load.listExtensions.p99Ms": {
+      "max": 500
+    },
+    "load.queryStatic100Rows.p99Ms": {
+      "max": 750
+    },
+    "load.mcpToolsList.p99Ms": {
+      "max": 750
+    },
+    "load.healthz.rps": {
+      "min": 300
+    },
+    "load.listExtensions.rps": {
+      "min": 300
+    },
+    "load.queryStatic100Rows.rps": {
+      "min": 150
+    },
+    "load.mcpToolsList.rps": {
+      "min": 150
+    },
+    "load.listDatasources.p95Ms": {
+      "max": 150
+    },
+    "load.listDatasources.p99Ms": {
+      "max": 750
+    },
+    "load.listDatasources.rps": {
+      "min": 150
+    },
+    "load.listDatasourceTypes.p95Ms": {
+      "max": 150
+    },
+    "load.listDatasourceTypes.p99Ms": {
+      "max": 750
+    },
+    "load.listDatasourceTypes.rps": {
+      "min": 150
+    },
+    "load.queryLangPromQLRange.p95Ms": {
+      "max": 150
+    },
+    "load.queryLangPromQLRange.p99Ms": {
+      "max": 750
+    },
+    "load.queryLangPromQLRange.rps": {
+      "min": 150
+    },
+    "load.queryLangPromQLInstant.p95Ms": {
+      "max": 150
+    },
+    "load.queryLangPromQLInstant.p99Ms": {
+      "max": 750
+    },
+    "load.queryLangPromQLInstant.rps": {
+      "min": 150
+    },
+    "load.analyzeQuery.p95Ms": {
+      "max": 150
+    },
+    "load.analyzeQuery.p99Ms": {
+      "max": 750
+    },
+    "load.analyzeQuery.rps": {
+      "min": 150
+    },
+    "load.agentStream.p95Ms": {
+      "max": 400
+    },
+    "load.agentStream.p99Ms": {
+      "max": 1500
+    },
+    "load.agentStream.rps": {
+      "min": 50
+    },
+    "load.server.rssPeakKB": {
+      "max": 262144
+    },
+    "load.server.bootMs": {
+      "max": 5000
+    },
+    "shell.gzipBytes": {
+      "max": 153600,
+      "required": true
+    },
+    "shell.bootMedianMs": {
+      "max": 4000
+    },
+    "rebuild.shellMs": {
+      "max": 15000
+    },
+    "rebuild.serverMs": {
+      "max": 60000
+    },
+    "rebuild.initialBuildMs": {
+      "max": 180000
+    },
+    "bench.httpapi/AuthAuthenticateBearer.nsPerOp": {
+      "max": 5000
+    },
+    "bench.httpapi/AuthAuthenticateBearer.allocsPerOp": {
+      "max": 2
+    },
+    "bench.httpapi/AuthAuthorizeScope.nsPerOp": {
+      "max": 2000
+    },
+    "bench.httpapi/AuthAuthorizeScope.allocsPerOp": {
+      "max": 1
+    },
+    "bench.httpapi/AuthRequestPublic.allocsPerOp": {
+      "max": 60
+    },
+    "bench.httpapi/AuthRequestAuthorized.allocsPerOp": {
+      "max": 70
+    },
+    "bench.httpapi/AuthRequestAuthorized.nsPerOp": {
+      "max": 500000
+    },
+    "bench.httpapi/AuthRequestPublic.nsPerOp": {
+      "max": 500000
+    }
+  },
+  "patterns": {
+    "_comment": "One generic budget per measured key shape; every endpoint and page is covered. Absolute and generous (20 to 100 times the first measured numbers) so a shared 2 vCPU runner passes.",
+    "api.*.errorRate": {
+      "max": 0
+    },
+    "api.*.rps": {
+      "min": 5
+    },
+    "api.*.p95Ms": {
+      "max": 1500
+    },
+    "api.*.p99Ms": {
+      "max": 4000
+    },
+    "page.*.readyMs": {
+      "max": 8000
+    },
+    "page.*.settledMs": {
+      "max": 10000
+    },
+    "page.*.lcpMs": {
+      "max": 10000
+    },
+    "page.*.cold.bytes": {
+      "max": 3145728
+    }
   },
   "regression": {
     "_comment": "Against the stored baseline of the same machine class. maxPct is how much worse a metric may get. Tiny absolute values are noise and are skipped via noiseFloor.",
     "maxPct": 100,
     "perMetric": [
-      { "match": "*.allocsPerOp", "maxPct": 25 },
-      { "match": "load.*.rps", "maxPct": 60 },
-      { "match": "*.bytesPerOp", "maxPct": 50 },
-      { "match": "shell.gzipBytes", "maxPct": 10 },
-      { "match": "shell.rawBytes", "maxPct": 10 }
+      {
+        "match": "*.allocsPerOp",
+        "maxPct": 25
+      },
+      {
+        "match": "load.*.rps",
+        "maxPct": 60
+      },
+      {
+        "match": "*.bytesPerOp",
+        "maxPct": 50
+      },
+      {
+        "match": "shell.gzipBytes",
+        "maxPct": 10
+      },
+      {
+        "match": "shell.rawBytes",
+        "maxPct": 10
+      },
+      {
+        "match": "api.*.rps",
+        "maxPct": 70
+      },
+      {
+        "match": "page.*.bytes",
+        "maxPct": 25
+      },
+      {
+        "match": "page.*.readyMs",
+        "maxPct": 150
+      },
+      {
+        "match": "page.*.settledMs",
+        "maxPct": 150
+      }
     ],
-    "ignore": ["load.*.p50Ms", "load.*.p99Ms", "load.server.*", "rebuild.initialBuildMs"],
+    "ignore": [
+      "load.*.p50Ms",
+      "load.*.p99Ms",
+      "load.server.*",
+      "rebuild.initialBuildMs",
+      "api.*.p50Ms",
+      "api.*.p99Ms",
+      "page.*.lcpMs"
+    ],
     "noiseFloor": [
-      { "match": "bench.*.nsPerOp", "below": 300 },
-      { "match": "load.*.p95Ms", "below": 2 },
-      { "match": "shell.bootMedianMs", "below": 150 },
-      { "match": "rebuild.*Ms", "below": 300 }
+      {
+        "match": "bench.*.nsPerOp",
+        "below": 300
+      },
+      {
+        "match": "load.*.p95Ms",
+        "below": 2
+      },
+      {
+        "match": "shell.bootMedianMs",
+        "below": 150
+      },
+      {
+        "match": "rebuild.*Ms",
+        "below": 300
+      },
+      {
+        "match": "api.*.p95Ms",
+        "below": 3
+      },
+      {
+        "match": "page.*Ms",
+        "below": 400
+      }
     ]
   }
 }

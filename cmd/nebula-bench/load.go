@@ -41,7 +41,7 @@ func freeAddr() (string, error) {
 	return l.Addr().String(), nil
 }
 
-func startServer(bin, home string) (*serverProc, error) {
+func startServer(bin, home string, extra ...string) (*serverProc, error) {
 	addr, err := freeAddr()
 	if err != nil {
 		return nil, err
@@ -56,6 +56,7 @@ func startServer(bin, home string) (*serverProc, error) {
 	}
 	// No --db: the store is in memory, so a run never leaves state behind and never touches a real database.
 	s.cmd = exec.Command(bin, "serve", "--dev", "--agent-provider", "fake", "--config", cfg, "--addr", addr, "--home", home, "--extensions", filepath.Join(home, "extensions"))
+	s.cmd.Args = append(s.cmd.Args, extra...)
 	s.cmd.Stderr = &s.log
 	// the fake connector backend listens on loopback; connectors may reach it only when the operator allows it
 	s.cmd.Env = append(os.Environ(), "NEBULA_CONNECTORS_ALLOWED_RANGES=127.0.0.1/32")

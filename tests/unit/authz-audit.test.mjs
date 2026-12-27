@@ -24,3 +24,9 @@ test("docs/AUTHORIZATION-AUDIT.md contains the current generated matrix", () => 
 test("the only public operation is the liveness probe", () => {
   assert.deepEqual(ops.filter((o) => o.public).map((o) => o.id), ["getHealth"]);
 });
+
+test("the x-nebula-authz rule in the spec agrees with the audit and every scope is explicit (S-032)", () => {
+  assert.deepEqual(ops.filter((o) => !o.check).map((o) => o.id), []);
+  assert.deepEqual(ops.filter((o) => RESOURCE[o.id] && RESOURCE[o.id][0] !== o.check).map((o) => o.id), []);
+  assert.deepEqual(ops.filter((o) => !o.public && !o.explicit).map((o) => o.id), []);
+});

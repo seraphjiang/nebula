@@ -1,0 +1,154 @@
+package main
+
+import (
+	"bytes"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// authzServer is the real binary in test mode on an ephemeral loopback port with an in-memory store (X38.1). The
+// permission matrix tests drive it over HTTP only, as an attacker or a normal client would.
+type authzServer struct {
+	t    *testing.T
+	Base string
+	hc   *http.Client
+}
+
+type authzResp struct {
+	Status int
+	Header http.Header
+	Raw    []byte
+	JSON   map[string]any
+}
+
+func (r authzResp) Code() string { s, _ := r.JSON["code"].(string); return s }
+
+// startAuthzServer builds (or takes NEBULA_BIN) and starts the binary with the dev tokens and test mode on. Stops with the test.
+func startAuthzServer(t *testing.T) *authzServer {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("builds and starts the real binary")
+	}
+	bin := os.Getenv("NEBULA_BIN")
+	if bin == "" {
+		bin = filepath.Join(t.TempDir(), "nebula")
+		cmd := exec.Command("go", "build", "-trimpath", "-buildvcs=false", "-o", bin, ".")
+		cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("build: %v\n%s", err, out)
+		}
+	}
+	home := t.TempDir()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	must(t, err)
+	addr := l.Addr().String()
+	l.Close()
+	var stderr lockedBuf
+	srv := exec.Command(bin, "serve", "--dev", "--auth", "--auth-tenant", "local", "--auth-insecure-cookies", "--agent-provider", "fake", "--addr", addr, "--home", home, "--extensions", filepath.Join(home, "extensions"))
+	srv.Env = append(os.Environ(), "NEBULA_TEST_MODE=1")
+	srv.Stderr = &stderr
+	must(t, srv.Start())
+	done := make(chan struct{})
+	go func() { _ = srv.Wait(); close(done) }()
+	t.Cleanup(func() {
+		_ = srv.Process.Kill()
+		<-done
+		if t.Failed() {
+			t.Logf("server log tail:\n%s", tail(stderr.String(), 3000))
+		}
+	})
+	s := &authzServer{t: t, Base: "http://" + addr, hc: &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		if r, err := http.Get(s.Base + "/healthz"); err == nil {
+			r.Body.Close()
+			if r.StatusCode == 200 {
+				return s
+			}
+		}
+		select {
+		case <-done:
+			t.Fatalf("server exited early:\n%s", stderr.String())
+		default:
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("server never became healthy:\n%s", stderr.String())
+		}
+	}
+}
+
+func tail(s string, n int) string {
+	if len(s) > n {
+		return s[len(s)-n:]
+	}
+	return s
+}
+
+// Do sends one request. body is a Go value (JSON), a string (raw) or nil. hdr is key, value pairs.
+func (s *authzServer) Do(method, path, token string, body any, hdr ...string) authzResp {
+	s.t.Helper()
+	var rd io.Reader
+	switch b := body.(type) {
+	case nil:
+	case string:
+		rd = strings.NewReader(b)
+	default:
+		j, _ := json.Marshal(b)
+		rd = bytes.NewReader(j)
+	}
+	req, err := http.NewRequest(method, s.Base+path, rd)
+	must(s.t, err)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if method != "GET" && method != "HEAD" {
+		b := make([]byte, 8)
+		_, _ = rand.Read(b)
+		req.Header.Set("Idempotency-Key", hex.EncodeToString(b))
+	}
+	for i := 0; i+1 < len(hdr); i += 2 {
+		req.Header.Set(hdr[i], hdr[i+1])
+	}
+	r, err := s.hc.Do(req)
+	must(s.t, err)
+	defer r.Body.Close()
+	raw, _ := io.ReadAll(r.Body)
+	out := authzResp{Status: r.StatusCode, Header: r.Header, Raw: raw}
+	_ = json.Unmarshal(raw, &out.JSON)
+	return out
+}
+
+// Login returns a test-mode session token for a role (admin, editor, viewer) in a tenant.
+func (s *authzServer) Login(role, tenantID string) string {
+	s.t.Helper()
+	r := s.Do("POST", "/_test/login", "", map[string]string{"role": role, "tenant": tenantID})
+	if r.Status != 200 {
+		s.t.Fatalf("test login %s/%s: %d %s", role, tenantID, r.Status, r.Raw)
+	}
+	tok, _ := r.JSON["token"].(string)
+	return tok
+}
+
+// MintToken makes an API token with exactly the given scopes owned by the caller of by. Returns the secret and the id.
+func (s *authzServer) MintToken(by string, scopes ...string) (string, string) {
+	s.t.Helper()
+	r := s.Do("POST", "/v1/tokens", by, map[string]any{"scopes": scopes, "label": "matrix-" + strings.Join(scopes, "-")})
+	if r.Status != 201 {
+		s.t.Fatalf("mint token %v: %d %s", scopes, r.Status, r.Raw)
+	}
+	tok, _ := r.JSON["token"].(string)
+	id, _ := r.JSON["id"].(string)
+	return tok, id
+}

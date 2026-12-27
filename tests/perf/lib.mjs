@@ -34,6 +34,20 @@ export function flatten(results) {
     if (e.skipped) continue;
     for (const k of ["rps", "p50Ms", "p95Ms", "p99Ms", "errorRate"]) put(`load.${name}.${k}`, e[k]);
   }
+  for (const [name, e] of Object.entries(results.api?.endpoints ?? {})) {
+    if (e.skipped) continue;
+    for (const [n, st] of Object.entries(e.runs ?? {})) {
+      if (st.skipped) continue;
+      for (const k of ["rps", "p50Ms", "p95Ms", "p99Ms", "errorRate"]) put(`api.${name}.c${n}.${k}`, st[k]);
+    }
+  }
+  const pg = results.pages?.pages;
+  for (const [route, r] of Object.entries(pg ?? {})) {
+    for (const [w, modes] of Object.entries(r)) {
+      if (typeof modes !== "object" || !modes.cold) continue;
+      for (const mode of ["cold", "warm"]) for (const k of ["readyMs", "settledMs", "lcpMs", "bytes"]) put(`page.${route}.w${w}.${mode}.${k}`, modes[mode][k]);
+    }
+  }
   const s = results.load?.server;
   if (s) { put("load.server.rssPeakKB", s.rssPeakKB); put("load.server.bootMs", s.bootMs); }
   const sh = results.shell;
@@ -55,7 +69,7 @@ export function globMatch(pattern, key) {
 
 /** Higher is better only for throughput; everything else is a cost. */
 export function direction(key) {
-  return key.endsWith(".rps") ? "higher" : "lower";
+  return key.endsWith(".rps") ? "higher" : "lower"; // bytes and times are costs too
 }
 
 /**
@@ -77,6 +91,16 @@ export function compare(flat, budgets, baselineFlat) {
     if (b.max !== undefined && v > b.max) { status = "FAIL"; note = `above budget max ${b.max}`; }
     if (b.min !== undefined && v < b.min) { status = "FAIL"; note = `below budget min ${b.min}`; }
     add({ key, value: v, budget: b, status, note });
+  }
+  // generic budgets: a glob over every measured key (the api and page suites have one entry per endpoint and page)
+  for (const [glob, b] of Object.entries(budgets.patterns ?? {})) {
+    for (const [key, v] of Object.entries(flat)) {
+      if (!globMatch(glob, key) || budgets.metrics?.[key]) continue;
+      let status = "ok", note = "";
+      if (b.max !== undefined && v > b.max) { status = "FAIL"; note = `above budget max ${b.max} (${glob})`; }
+      if (b.min !== undefined && v < b.min) { status = "FAIL"; note = `below budget min ${b.min} (${glob})`; }
+      add({ key, value: v, budget: b, status, note });
+    }
   }
   const reg = budgets.regression;
   if (reg && baselineFlat) {
