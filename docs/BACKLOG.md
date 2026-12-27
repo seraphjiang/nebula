@@ -374,8 +374,8 @@ Pass 2 headline: step bars all met (add data source 4, install 5, correlate 4, f
 - [ ] R38-03 Overlay search misses nested roots and extension dialog bodies; capture has no first-use consent (known gaps, defer unless R38-01 work makes them cheap)
 
 ### Review pass 39
-- [ ] R39-01 (minor) gesture gate still reads patchable live APIs: use `native.now()`, capture the `userActivation` getter and `querySelectorAll` in `shell/native.ts`, add to the `boot.js` lock list, extend the e2e to patch them (app.ts, openDialog, pageguard.ts, overlayAbove).
-- [ ] R39-02 (nit) `shell/capture.ts` font inlining: fetch only URLs under `/_shell/` or `/ext/`, XML-escape the font-family values pasted into the SVG style.
+- [x] R39-01 (minor) gesture gate still reads patchable live APIs: use `native.now()`, capture the `userActivation` getter and `querySelectorAll` in `shell/native.ts`, add to the `boot.js` lock list, extend the e2e to patch them (app.ts, openDialog, pageguard.ts, overlayAbove).
+- [x] R39-02 (nit) `shell/capture.ts` font inlining: fetch only URLs under `/_shell/` or `/ext/`, XML-escape the font-family values pasted into the SVG style.
 
 ### X25 pass 3 (UX-REVIEW-3.md section 12; evidence in docs/ux/review3/shots/P3-* and video-p3/)
 - [ ] X25.27 (major) phone touch targets 40 px in the correlation path: Explorer row Trace/Metrics links, Related chips, Run, top-bar buttons, data source select not cut (P3-01)
