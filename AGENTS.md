@@ -195,6 +195,7 @@ Playwright UI tests start their own `nebula` on an ephemeral loopback port with 
 | Security | `docs/SECURITY-POLICY.md` (severity, fix deadlines, revocation, advisories), `docs/SECURITY-DESIGN-REVIEW.md` (threat model template, STRIDE checklist, ranked hole list), `docs/ISOLATION.md`, `docs/CREDENTIALS.md` |
 | Security | `docs/ISOLATION.md`, `docs/CREDENTIALS.md`, `docs/SECURITY-SCANNING.md` (static scan, admission gate, AI scan, open architecture holes), `docs/SECURITY-SCAN-BASELINE.md` |
 | Migration to OpenTelemetry | `docs/MIGRATION.md` |
+| Journey telemetry, replay, AI model extensions (design, X33) | `docs/adr/0003-replay-journey-telemetry-ai-models.md`, `docs/REPLAY.md`, `docs/AI-MODELS.md` |
 | Query translation and dashboard import | `docs/MIGRATION-QUERIES.md` |
 | Provisioning after deploy | `docs/PROVISIONING.md`, `deploy/provision.example.yaml` |
 | Hosting and data stack | `docs/HOSTING.md`, `docs/AWS.md`, `docs/DEVDATA.md`, `docs/SAMPLE-DATA.md` |

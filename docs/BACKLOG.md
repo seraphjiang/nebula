@@ -473,6 +473,7 @@ Note: the review calls these X30.n; renamed X32.n here because X30 is the help e
 - [ ] X32.16 (minor) S-017 package structure rules; S-018 audit failure fails sensitive ops, transactional viz settings
 - [ ] X32.17 (medium) sandbox e2e suite (egress canaries: HTTP, DNS, WebRTC, navigation; flood and heartbeat; clickjacking; flags; hash mismatch)
 - [ ] X32.18 (medium) second review pass: WASM limits, vault, OIDC, connectors, Explorer/Trace/Dashboards, supply chain, deploy
+- [ ] X32.19 (major, now) S-025 interim hardening of the existing agent egress before the AI gateway: one redaction pass on the final prompt (context providers and tool results too), an audit row per model call (tokens, payload hash, no text), `agent.base_url` change needs admin step-up plus audit; confirm the reasoned finding by reading `core/server/agent` first (size M)
 
 ### Review pass 43 (feedback/20261227-pass43.md, review of the security design review)
 - [ ] R43-01 (major, plan) S-003 storage ownership cannot be enforced server side while all in-realm extensions share one session cookie: ship audit + namespacing now, real enforcement with S-002 extension-bound tokens (X32.2), with a forged-extId test
@@ -511,9 +512,35 @@ Note: the review calls these X30.n; renamed X32.n here because X30 is the help e
 - [ ] R46-01 (nit, accepted): log a warning when the AddPlatform tenant-name check is skipped because the config store lacks the TenantNameChecker capability (core/server/extsrc/manager.go).
 
 ## X33 Trace and span replay, user-journey telemetry, AI model extensions (user request 2026-12-27, docs/REQUIREMENTS.md)
-- [ ] X33.1 Design (ADR 0003 plus docs/REPLAY.md, docs/AI-MODELS.md): the structured journey span/log convention (url and params, action, expected and observed result, correlation to existing traces), Nebula emitting it for itself as the example, replay in a nested sandboxed iframe, the AI model extension kind and interface, root cause analysis flow, privacy and redaction, security design review (S-numbers), size and phases.
-- [ ] X33.2 Journey telemetry in core: a small SDK convention and emitter (opt-in by telemetry mode, redaction, no secrets or query bodies by default), Nebula's own pages emit it.
-- [ ] X33.3 AI model extension interface in `@nebula/sdk` (new manifest point, permission, audit, approval, cost and rate limits), a mock/echo model extension as the sample, conformance kit.
-- [ ] X33.4 Replay extension (reads a trace, rebuilds steps, runs them in the sandboxed frame, shows expected vs observed).
-- [ ] X33.5 Root cause analysis extension using the AI model interface (confirm before hook-up).
-- [ ] X33.6 Ties: the agent panel and AI chat use the AI model extension interface.
+- [x] X33.1 Design done: `docs/adr/0003-replay-journey-telemetry-ai-models.md`, `docs/REPLAY.md` (journey convention v1 with JSON schema, redaction, replay and the stage), `docs/AI-MODELS.md` (AI model extension kind, gateway, root cause analysis); findings S-022 to S-030 in `docs/SECURITY-DESIGN-REVIEW.md` section 7a. Sizes: S under 1 day, M 1 to 3, L 3 to 7. Phases P1 to P5 in ADR 0003 section 11. User confirmations pending: ADR 0003 section 14.
+- Phase P1: journey telemetry (no replay, no AI; depends on nothing open)
+  - [ ] X33.2a (M) config `telemetry.journey.{mode,retention,sample}` (off in production, local in dev/test, tenant tighten only), `/v1/boot` field, `docs/CONFIG.md` regenerated; OpenAPI `POST /v1/journeys`, `GET /v1/journeys`, `GET /v1/journeys/{id}`, `DELETE /v1/journeys`; the JSON schema from REPLAY.md 2.3 embedded and validated by `core/server/spec`
+  - [ ] X33.2b (L) `core/server/journey` module (`wire_journey.go`): strict validation, server side redaction (banned names and patterns), `nebula.source` and tenant stamping, per tenant SQLite store with retention janitor, size and rate caps, audit of reads, per person pause, OTLP conversion and export through `core/server/telemetry`; Go tests incl. cross tenant and canaries (S-022, S-029, S-030)
+  - [ ] X33.2c (M) SDK `ctx.journey` (`packages/sdk/src/journey.ts`: step, fields, trackCommand, mode), permission `journey:emit`, manifest `contributes.journeyFields`; emitter with allowlist classes, batching and `sendBeacon`; unit tests
+  - [ ] X33.2d (M) shell instrumentation (`shell/journey/`): route, command registry, dialogs, errors, traceparent parent = open step; indicator and pause; devtools "Journeys" panel in `local` mode
+  - [ ] X33.2e (M) first-party extensions emit journeys (Explorer, Metrics, Trace, Dashboards, Extensions admin, Search) with registered fields and expectations per REPLAY.md 4.2; e2e: the Trace journey from real clicks is stored and canary values never appear
+  - [ ] X33.2f (S) docs: `docs/TRACE.md`, `docs/DEVTOOLS.md` cross references, `docs/PERF.md` budgets, privacy page text
+- Phase P2: AI model extension interface (first party consumers and mock first; third party consumers wait for X32.2)
+  - [ ] X33.3a (S) spike: read `core/server/agent` and `wasmhost`; confirm S-025; decide the credential injection host function shape; update AI-MODELS.md
+  - [ ] X33.3b (L) `core/server/aigw`: pipeline of AI-MODELS.md 6.1 (policy, classify, redact, taint, budget, approval, call, post), adapters `anthropic-messages` and `openai-chat` moved from `agent/`, guarded dialer, usage and audit rows (hash only), config `ai.*`; the agent uses it
+  - [ ] X33.3c (M) manifest point `contributes.aiModels` and `contributes.aiUse` (schema, validation, install dialog G1/G2), permissions `ai:provide` `ai:use` `ai:tools` `ai:admin`, `engines.ai`
+  - [ ] X33.3d (M) SDK `packages/sdk/src/ai.ts` (`ctx.ai` models, generate, preview, usage; stream events), OpenAPI operations with `x-nebula-ext-permission`, bridge mapping, preview tickets
+  - [ ] X33.3e (M) tenant policy and admin UI (allowlist, defaults, budgets, class ceilings, egress statements, test request), step-up on hook-up (needs X32.3 for step-up; password dialog meanwhile)
+  - [ ] X33.3f (M) `extensions/ai-mock` (echo, scripted, fail) and the conformance kit `conformAiModel` (testkit) plus Go `aigw/conformance`; injection test set and canary tests in CI (S-024, S-026)
+  - [ ] X33.3g (M) WASM provider path with credential injection (`http.send` host function), only after X33.3a; third party providers stay blocked until X32.2 and G1 egress statement exist
+- Phase P3: replay
+  - [ ] X33.4a (M) `x-nebula-replay` marks in `api/openapi.yaml` (default none, reads only) plus the CI test that enumerates the spec (no non GET, step-up, approval or write MCP operation may be `read`); step class computation in `core/server/journey` (spec map, command `destructive` flag, unknown is destructive)
+  - [ ] X33.4b (L) `extensions/replay` Level 0: list, filters, timeline, expected vs observed diff, server span and log links, agent tools `list_journeys` `get_journey`, "Share as test" export; permission `journey:read`; e2e on the Trace fixture journey
+  - [ ] X33.4c (L) replay token kind and `GET /v1/replay/{journeyId}/frames` (signed frame URLs), server refusal of non read operations, audit; requires X32.2 token machinery
+  - [ ] X33.4d (L) stage runtime (`/_sbx/replay/<rev>/stage.html`, core code with pinned hash), driver, replay bridge, fixtures provider (`contributes.replayFixtures`), shell side sibling frame with slot clamp and label (S-028); requires X32.2 and X32.9
+  - [ ] X33.4e (M) Level 1 in the replay extension: play, step, neutralised steps display, `fixture` and (operator opt in) `live-read` modes, banner, budgets
+  - [ ] X33.4f (M) replay e2e: fixture journey with install, delete, save steps against a canary server (zero non read requests), egress canaries from stage and child, unlisted revision refused, revoked revision refused, clickjacking attempt, flood
+- Phase P4: root cause analysis
+  - [ ] X33.5a (M) `extensions/rca` evidence bundle builder (pure, deterministic, capped, evidence ids), sources per AI-MODELS.md 9.1, unit tests with fixture journeys and traces
+  - [ ] X33.5b (M) confirm dialog (G5) drawn by the shell, `ctx.ai.preview`, hypotheses rendering with evidence ids and "unsupported" labels, no active markup, proposals as normal commands
+  - [ ] X33.5c (S) entry points: Replay step, Trace page, agent `/rca <journeyId>`; budget badge; audit purpose `rca.explain`
+  - [ ] X33.5d (M) injection and misuse tests (attribute payloads, oversized evidence, model refusal, budget exceeded), scripted model e2e
+- Phase P5: ties and review
+  - [ ] X33.6a (M) agent panel and AI chat use `ctx.ai` (the panel is a consumer; `agent.*` config remains the default model entry); remove direct provider calls outside `aigw` and add the source scan rule (S-024, requirement 8)
+  - [ ] X33.6b (M) third party consumer and provider enablement after X32.2: forged extension id test, G1 to G6 end to end, `docs/EXTENSION-POINTS.md` and `docs/INTERFACES.md` updated
+  - [ ] X33.6c (M) design review second pass of the built system (ingest, stage, gateway, audit), advisories, `CHANGELOG.md`, docs `docs/AI-MODELS.md` and `docs/REPLAY.md` switched from design to as built

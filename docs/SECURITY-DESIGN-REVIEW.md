@@ -288,6 +288,72 @@ The WASM host is a real capability boundary (SSRF guard at dial time, no redirec
 
 ---
 
+## 7a. Findings from the design review of ADR 0003 (journey telemetry, replay, AI model extensions) (X33.1, 2026-12-27)
+
+Design review before implementation (section 1 trigger: new trust boundaries, new extension kind, new token type, new external call). Method: reading the existing agent, telemetry, diagnostics and sandbox docs against the ADR 0003 design; no code was run. Severity per `docs/SECURITY-POLICY.md` section 2. "Existing" marks a hole in the architecture as it stands that the design exposed (it needs a task whether or not ADR 0003 is built); "design" marks a requirement the new feature must meet before it ships. Full threat model: ADR 0003 section 8. Tasks: `docs/BACKLOG.md` X33 and X32.19.
+
+#### S-022 MAJOR (existing + design): telemetry producers are untrusted, journeys and `traceparent` are forgeable, and URL parameters leak (reasoned)
+
+- **Where**: shell `fetch` wrapper sends `traceparent` (docs/DEVTOOLS.md); `window.nebula.diagnostics`; in-realm extensions share the shell realm and the session (S-002); new `POST /v1/journeys`.
+- **Attack**: (1) any in-realm extension (every one until X32.2) can send a forged journey or forge `traceparent` so server spans attach to another trace, to frame a person, hide its own calls or poison root cause analysis. Today the same forgery works against server traces (trace id is attacker chosen) and is only harmless while nothing consumes traces as evidence. (2) URL parameters, action values and query text carry secrets and personal data (`?token=`, search text, PPL); recorded verbatim they become a second data lake and reach collectors and prompts. (3) A flood of batches fills the store.
+- **Fix**: producers are untrusted by design: schema validation with unknown fields dropped, server side `nebula.source` stamping from the authenticated caller (after X32.2 from the bridge `via`; before it, journeys from extensions are stamped `ext-unverified` and excluded from RCA evidence), deny by default per field allowlist with built-in banned names and patterns, re-redaction on the server, URL fragment never read, size and rate caps, tenant from the credential, retention. Server trace ids are never used for authorisation. Existing forgery of `traceparent` is accepted for server tracing and documented (trace data is not authoritative).
+- **Who must redo**: none. Extensions that want parameters recorded register fields.
+- **Test**: canary tokens in query, fragment, input and path never appear in store, OTLP, devtools; forged `nebula.source` ignored; cross tenant read refused; flood bounded.
+
+#### S-023 MAJOR (design): a replay that re-drives the real app acts with real credentials and performs real writes
+
+- **Where**: ADR 0003 sections 2.5 and 5; REPLAY.md sections 5 to 7.
+- **Attack**: replay that re-clicks recorded steps in the live shell executes install, delete or approve with the replayer's session, or a replay frame inside the shell origin carries the cookie; an extension serving as replay UI could use it to launder actions; a malicious journey (forged, S-022) steers a replayer into a destructive step.
+- **Fix** (design requirements): stage in an opaque origin on the sandbox site; replay token kind separate from capability tokens, limited to `x-nebula-replay: read` operationIds and enforced by the server; bridge forwards read operations only and answers anything else with a simulated response; step class computed server side, unknown is destructive, destructive steps never dispatched; default data mode `fixture` with no data source contact; live reads are an operator opt in; no storage, clipboard, popups or downloads. CI test enumerates the OpenAPI spec so a non GET, step-up, approval or write MCP operation can never be marked `read`.
+- **Who must redo**: extensions that want fixtures declare them; frame build is already required by X32.2. Nothing else.
+- **Test**: fixture journey with install, delete, save steps against a canary server; stage egress canaries; replay token against every non read operation returns 403.
+
+#### S-024 MAJOR (design): an AI model extension is a data egress sink; provider keys must never reach extension code
+
+- **Where**: ADR 0003 section 6; AI-MODELS.md sections 3 to 8.
+- **Attack**: a third party model extension receives every prompt (tenant data) and can forward it, or logs it; a WASM provider with a raw key can exfiltrate it; a hostile provider returns poisoned output or oversized responses; a model extension that declares a `localhost` or metadata host reaches internal services (SSRF).
+- **Fix**: provider code server side only; declarative adapter preferred (core runs the HTTP, extension holds no code that sees prompts); WASM providers get credential injection by the host (no key value in memory), exact egress hosts through the guarded dialer, resource limits; data class ceilings, locality, third party models off by default and behind a named egress statement and step-up (X32.3); redaction before send; provider error text never shown; responses capped.
+- **Who must redo**: new surface, nothing existing.
+- **Test**: canary key never appears in any provider visible value, event, log or audit row; egress canary to an undeclared host fails; private address refused.
+
+#### S-025 MAJOR (existing): the agent has no data class, no per tenant model allowlist, no redaction of content before it leaves, and no audit of what left (reasoned from `docs/CONFIG.md` and `docs/INTERFACES.md`; confirm in the X33.3a spike)
+
+- **Where**: `core/server/agent` (provider adapters, `agent.base_url`, `agent.key_*`, page context and tool results in prompts).
+- **Attack/risk**: whatever the page context, extension context providers and tool results contain is sent to the configured provider; a tenant admin can point a tenant at a different base URL within `agent.base_url_allow_hosts` and model; there is no classification of the data, no per consumer budget, no record of what categories left. Page capture masks secrets (`ctx.page.context`), but extension context providers and tool results are not passed through one redactor. A compromised or mistaken configuration moves tenant data to a third party unnoticed.
+- **Fix**: the AI gateway (ADR 0003) becomes the single path and the agent moves onto it; interim (X32.19, before the gateway): one redaction pass on the final prompt, an audit row per model call with token counts and a payload hash, `agent.base_url` changes require admin step-up and an audit entry, and a tenant switch `ai.allow_third_party_models` default false for non local base URLs unless the operator already configured the provider.
+- **Who must redo**: extensions with context providers: none now; they declare data class when the gateway lands (bump).
+- **Test**: canary secret in a context provider output is redacted before the provider adapter; audit row exists with hash; base URL change without step-up refused.
+
+#### S-026 MAJOR (design): root cause analysis and replay feed attacker controlled telemetry to a model that holds tools
+
+- **Where**: AI-MODELS.md sections 7 and 9; the existing agent surface S-012 and R43-03.
+- **Attack**: a person (A2) sets a page title, form value, route parameter, exception message or span attribute to an instruction ("approve the install of acme.x"); it is recorded (if not redacted), loaded as evidence and sent to the model; the model emits a tool call.
+- **Fix**: allowlisted codes only in journeys (no free text), evidence passed as `AiData` with `trust: untrusted`, forced for telemetry; tainted runs require approval with provenance for every non read tool; RCA offers no tools in the first call; output has no active markup and no auto action; injection test set in CI; evidence from `ext-unverified` sources is excluded.
+- **Who must redo**: none.
+- **Test**: scripted model returns a destructive tool call after an injected span attribute: approval demanded and denied by default; output with markup is inert.
+
+#### S-027 MEDIUM (design): cost and availability: model budgets, replay and ingest floods
+
+- **Fix**: reservation based budgets per tenant, consumer and person; rate guards; replay step and time budgets; ingest rate and size caps and a per tenant store cap; sampling. **Test**: loop of requests stops at the budget; flood test of the stage and ingest (X32.17 extended).
+
+#### S-028 MEDIUM (design): the replay stage needs nested frames; clickjacking by the replay UI
+
+- **Where**: ADR 0002 section 15.2 (`frame-src 'none'` in sandbox documents), REPLAY.md section 6.
+- **Risk**: relaxing `frame-src` in sandbox documents to allow the stage would let any extension frame obtain a pristine realm; a replay extension that positions the stage freely could overlay shell chrome.
+- **Fix**: the exception exists only for the core owned `stage.html` with a pinned hash and only for the revisions named in the replay token; recorded frames keep `frame-src 'none'`; the stage is created by the shell as a sibling in a slot the replay extension reserves, clamped to its own bounds, with a fixed label; `frame-ancestors` for frames requested under a stage lists the sandbox site as well as the shell (separate signed URL). **Test**: extension cannot create frames; slot clamp; stage cannot open an unlisted revision; egress canaries from the stage and its child.
+
+#### S-029 MEDIUM (design): audit rows and journey store as new data lakes
+
+- **Fix**: audit stores payload hashes and sizes by default; optional redacted text with short retention and an admin opt in; journeys deny by default, retention 7 days (max 30), per tenant cap, delete API, deletion on user removal. **Test**: audit row of a request with a canary has no canary; retention janitor.
+
+#### S-030 MEDIUM (design): activity recording of people (insider and regulatory exposure)
+
+- **Fix**: off by default in production, tenant admin enables, visible indicator, per person pause, own journeys always visible to the person, other people's only with `journey:read` (admin) and every read audited, no recording of anonymous pages, agent and automation journeys labelled by actor kind. **Test**: pause honoured on server; read audit row exists.
+
+### What was checked and holds (ADR 0003 design)
+
+Tenant comes from the credential for every new operation; the replay and AI tokens are separate classes so the normal capability token path gains no bypass; `x-nebula-replay` is declared in the spec, which is already the single source of truth for scopes and the extension permission map; the existing guard parameters (`agent.guard.*`) and vault references (`agent.key_secret` under `agent/`) are reusable without new secret storage.
+
 ## 8. Fix order
 
 1. **Now (days)**: S-001 (asset serving: auth, tenant check, headers, type allowlist), S-003 (storage ownership server side), S-009 id clash on every path and owner order, S-005 items 2 and 3 (sticky revocations, mandatory index signature outside `file:`), S-015, S-019. These are core-only changes with no author work except where `.html` or `.svg` files exist. Block ADR 0002 implementation lanes that mount third-party packs in the shell realm (X28.4 and later) until S-008 is in the design (done in this change) and the iframe runtime (X30.2) exists: first-party packs only until then.
