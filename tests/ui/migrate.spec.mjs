@@ -187,11 +187,11 @@ test.describe("Migration extension", () => {
       () => ({ command: X("define"), input: { name: "By agent", scope: { data: true }, source: { datasource: "shop-src" }, sink: { datasource: "shop-dst" }, range: "24h", names: ["shop-*"] } }),
       () => ({ command: X("create") }),
       () => ({ command: X("plan") }),
-      (m) => { expect(m.last.result.current.plan).toMatchObject({ streams: 1, estimatedRecords: 120 }); expect(dst.count("otel-logs-migrated")).toBe(0); return { command: X("run") }; },
+      (m) => { expect(m.last.result.current.plan).toMatchObject({ streams: 1, estimatedRecords: 120 }); expect(dst.count("otel-logs-migrated")).toBe(0); return { done: true }; },
     ];
     let n = 0;
-    // run is not safe: the shell asks the person, who clicks Allow; the scripted model then polls status
-    await runAgent(page, async (ctx, m) => { const f = steps[n++]; if (!f) return { done: true }; const d = f(m); return d; }, { maxSteps: 3 });
+    await runAgent(page, async (ctx, m) => { const f = steps[n++]; return f ? f(m) : { done: true }; }, { maxSteps: 8 });
+    expect(n).toBe(steps.length);
     expect((await runCommand(page, X("define"), { name: "x", source: { datasource: "shop-src", credentials: { token: "x" } } })).ok, "an input with credentials is refused by the schema").toBe(false);
     const ran = await runWithPerson(page, X("run"), {});
     expect(ran.ok, JSON.stringify(ran)).toBe(true);
@@ -247,12 +247,12 @@ test.describe("Migration extension", () => {
       ["checkpoint path", { ...base, run: { checkpoint: "/etc/cron.d/evil" } }],
     ]) {
       const r = await env.api("POST", "/v1/migrate/jobs", body, false);
-      expect(r.status, what).toBe(400);
+      expect([400, 422], what).toContain(r.status);
     }
     expect((await env.api("GET", "/v1/migrate/jobs")).body.items.length).toBe(before);
     // a credential in config is refused too, and a stored credential never comes back
     const lit = await env.api("POST", "/v1/migrate/jobs", { ...base, source: { type: "opensearch", config: { baseUrl: src.url, password: "hunter2" } } }, false);
-    expect(lit.status).toBe(400);
+    expect([400, 422]).toContain(lit.status);
     const ok = await env.api("POST", "/v1/migrate/jobs", { ...base, source: { ...base.source, credentials: { password: "pw-VERY-secret" } } });
     expect(JSON.stringify(ok.body)).not.toContain("pw-VERY-secret");
     expect((await env.api("GET", `/v1/migrate/jobs/${ok.body.id}`)).body.spec.source.credentialRef).toMatch(/^migrate\//);

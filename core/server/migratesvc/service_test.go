@@ -625,3 +625,18 @@ func TestValidation(t *testing.T) {
 }
 
 var _ = netip.Prefix{}
+
+// A checkpoint belongs to one absolute range: a relative range must be fixed at creation, or resuming an hour later would be refused.
+func TestRelativeRangeIsFixedAtCreation(t *testing.T) {
+	e := setup(t)
+	rq := memReq()
+	rq.Selection = migrate.SelectionSpec{From: "-3h", To: "now"}
+	j, err := e.svc.Create(as("t1", "admin"), rq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	from, to := j.Spec.Selection.From, j.Spec.Selection.To
+	if _, err := time.Parse(time.RFC3339, from); err != nil || strings.Contains(to, "now") {
+		t.Fatalf("range not fixed: %q %q", from, to)
+	}
+}

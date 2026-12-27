@@ -386,6 +386,21 @@ func (s *Service) Create(ctx context.Context, rq JobRequest) (*Job, error) {
 	}
 	id := newID(s.o.Now())
 	spec := rq
+	// Relative times ("-24h", "now") are fixed now: a checkpoint belongs to one absolute range, so plan, run, resume and verify
+	// must all see the same one.
+	if rq.Scope.Data {
+		probe := migrate.Job{Selection: rq.Selection}
+		from, to, err := probe.Range(s.o.Now())
+		if err != nil {
+			return nil, apierr.Validation(err.Error(), "Use RFC 3339 times, now, or an offset such as -24h.")
+		}
+		if !from.IsZero() {
+			spec.Selection.From = from.UTC().Format(time.RFC3339)
+		}
+		if !to.IsZero() {
+			spec.Selection.To = to.UTC().Format(time.RFC3339)
+		}
+	}
 	var stored []string // vault names written, removed again on failure
 	cleanup := func() {
 		if sec := s.secrets(); sec != nil {
@@ -419,6 +434,13 @@ func (s *Service) Create(ctx context.Context, rq JobRequest) (*Job, error) {
 			stored = append(stored, name)
 			side.e.CredentialRef = name
 			side.e.Credentials = nil
+		}
+		for _, e := range []*Endpoint{&spec.Source, &spec.Sink} {
+			if e.DatasourceID != "" && s.o.Datasources != nil {
+				if r, err := s.o.Datasources.Resolve(ctx, e.DatasourceID); err == nil {
+					e.DatasourceName = r.Name // shown instead of the id
+				}
+			}
 		}
 		// Build once to refuse unknown types, schema violations, literal secrets and bad ranges now.
 		if _, _, err := s.buildJob(ctx, &spec, id); err != nil {
