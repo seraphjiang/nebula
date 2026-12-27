@@ -51,15 +51,10 @@ var migrations = []string{
 		PRIMARY KEY (tenant, ext, owner, key)
 	)`,
 	// S-003: a key is private to its extension unless the owner marks it shared. Rows written before this column existed
-	// stay private, except the two documents the first-party search extension has always indexed (see transitionalShared).
+	// stay private, except the documents the first-party search extension has always indexed (transitional.go).
 	`ALTER TABLE ext_kv ADD COLUMN shared INTEGER NOT NULL DEFAULT 0`,
-	`UPDATE ext_kv SET shared=1 WHERE (ext='nebula.dashboards' AND substr(key,1,11)='dashboards:') OR (ext='nebula.explore' AND substr(key,1,8)='queries:')`,
+	transitionalMigration(),
 }
-
-// transitionalShared lists keys of first-party extensions that count as shared without the owner saying so, because the
-// shipped dashboards and explore extensions predate the shared flag and nebula.search reads them with kv:read. A new
-// extension must pass shared:true instead; this table is closed (never extended) and goes away when those two do.
-var transitionalShared = map[string]string{"nebula.dashboards": "dashboards:", "nebula.explore": "queries:"}
 
 // Guard tells the storage API which extensions the calling tenant runs and what they were granted. It is how a
 // cross-extension read is checked against kv:read:<id> on the server (S-003) instead of only in the SDK.

@@ -61,9 +61,9 @@ type Config struct {
 	// it set is refused (S-019), so a development configuration cannot reach a production binary by accident.
 	DefaultAllowUnsigned bool
 	// Dev says the server runs with --dev (loopback, well-known tokens).
-	Dev bool
-	Registries           []*registry.Client // wrapped as platform sources; the first one is the default
-	Limits               pkg.Limits
+	Dev        bool
+	Registries []*registry.Client // wrapped as platform sources; the first one is the default
+	Limits     pkg.Limits
 	// PlatformSources are operator configured extension sources (config key extensions.sources), built through the
 	// source type registry after Registries; the first source overall is the default.
 	PlatformSources []extsrc.Config

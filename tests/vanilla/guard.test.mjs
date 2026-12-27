@@ -10,7 +10,9 @@ import { root } from "../harness/env.mjs";
 // Ids of extensions that are planned but not in the repository yet (docs/BACKLOG.md X15 to X19).
 const PLANNED = ["nebula.sample-data", "nebula.migrate", "nebula.migration"];
 // path -> reason. Empty on purpose: add an entry only with a reason a reviewer accepts.
-const ALLOW = {};
+const ALLOW = {
+  "core/server/extkv/transitional.go": "S-003 transitional table: keys nebula.search has always read from dashboards and explore count as shared until those extensions mark them (closed table, see the file header)",
+};
 
 const SCAN = ["core", "cmd", "shell", "packages/sdk/src", "packages/ui/src"];
 const SOURCE = /\.(go|ts|tsx|js|mjs|css|html)$/;
