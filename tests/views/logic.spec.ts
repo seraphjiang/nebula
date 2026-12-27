@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { canToggle, describePermission, scanModeNotice, isAdmin, myExtensions, needsAction, permDiff, scanLine, signedBadge, stateBadge, storeCategories } from "../../shell/views/logic";
+import { canToggle, describePermission, scanModeNotice, isAdmin, myExtensions, needsAction, permDiff, scanLine, scanSentence, signedBadge, stateBadge, storeCategories } from "../../shell/views/logic";
 import type { Ext } from "../../shell/views/types";
 
 const ext = (o: Partial<Ext>): Ext => ({ id: "a.b", version: "1.0.0", state: "approved", policy: "opt-in", ...o });
@@ -93,4 +93,13 @@ test("scanLine never calls an extension safe, and scanModeNotice speaks up when 
   assert.equal(scanModeNotice(undefined), null);
   assert.match(scanModeNotice("warn")!, /no longer refuse/i);
   assert.match(scanModeNotice("off")!, /no scan|not scanned|does not scan/i);
+});
+
+test("scanSentence always says something: before the install when the scan runs, in review the result or that there is none (P4-08)", () => {
+  const b = scanSentence(undefined, "before-install");
+  assert.match(b.text, /scans this extension when you install it/); assert.match(b.text, /screen, not proof/);
+  assert.match(scanSentence(undefined, "review").text, /No security scan result/);
+  assert.match(scanSentence({ status: "skipped" }, "review").text, /turned off/);
+  assert.match(scanSentence({ status: "pass", counts: {} }, "review").text, /nothing found/);
+  assert.equal(scanSentence({ status: "fail", counts: { high: 1 } }, "review").tone, "danger");
 });

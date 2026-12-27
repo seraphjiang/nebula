@@ -3,7 +3,8 @@
 import { useMemo, useState } from "preact/hooks";
 import type { Frame } from "@nebula/sdk";
 import { formatFull, formatTime, formatValue, frameHeat, frameRows } from "../kit";
-import { clamp, selection } from "../common";
+import { clamp, isRange, selection, seriesNamer } from "../common";
+import { seriesOf } from "../common";
 import { defineType, hasRoom, type ViewProps } from "../runtime";
 
 export interface Options { scale: "linear" | "log"; min: number | null; max: number | null; showValues: boolean; unit: string }
@@ -28,10 +29,27 @@ export function gridOf(f: Frame | undefined): Grid | null {
   return xs.length ? { unit: f.fields[vi]!.unit, xs, ys, z: ys.map((y) => xs.map((x) => cell.get(x + "\u0000" + y) ?? NaN)), time: false, xName: f.fields[si[0]!]!.name, yName: f.fields[si[1]!]!.name } : null;
 }
 
+const MAX_COLS = 240, MAX_ROWS = 60;
+/** A range query (one frame per series): a row per series (named by its labels), a column per timestamp (at most 240 columns: samples share a column, the latest wins; 60 rows). */
+export function gridOfSeries(frames: readonly Frame[]): Grid | null {
+  const ser = seriesOf(frames).filter((s) => s.points.length).slice(0, MAX_ROWS);
+  if (!ser.length) return null;
+  const all = [...new Set(ser.flatMap((s) => s.points.map((q) => q.t)))].sort((a, b) => a - b);
+  const n = Math.min(all.length, MAX_COLS), col = new Map<number, number>();
+  all.forEach((t, i) => col.set(t, Math.min(n - 1, Math.floor((i * n) / all.length))));
+  const xs = Array.from({ length: n }, (_, c) => all[Math.floor((c * all.length) / n)]!);
+  const nameOf = seriesNamer(ser), names = ser.map((s) => nameOf(s));
+  const ys = names.map((nm, i) => (names.indexOf(nm) === i ? nm : `${nm} #${i + 1}`));
+  const z = ser.map((s) => { const row: number[] = new Array(n).fill(NaN); for (const q of s.points) row[col.get(q.t)!] = q.v; return row; });
+  return { unit: ser[0]!.unit, xs, ys, z, time: true, xName: "time", yName: "series" };
+}
+/** The grid of a result: long frames (time, category, number) as they are, range queries from their series. */
+export const gridOfFrames = (frames: readonly Frame[]): Grid | null => (isRange(frames) ? gridOfSeries(frames) : gridOf(frames[0]));
+
 const MOVES: Record<string, [number, number]> = { ArrowRight: [0, 1], ArrowLeft: [0, -1], ArrowDown: [1, 0], ArrowUp: [-1, 0] };
 function View(p: ViewProps<Options>) {
   const { o, size: { width: w, height: h } } = p;
-  const g = useMemo(() => gridOf(p.input.frames[0] as Frame | undefined), [p.input.frames]);
+  const g = useMemo(() => gridOfFrames(p.input.frames as Frame[]), [p.input.frames]);
   const [sel, setSel] = useState<{ r: number; c: number } | null>(null);
   const [lo, hi] = useMemo(() => { let a = Infinity, b = -Infinity; for (const row of g?.z ?? []) for (const v of row) if (Number.isFinite(v)) { if (v < a) a = v; if (v > b) b = v; } return [o.min ?? a, o.max ?? b]; }, [g, o.min, o.max]);
   if (!hasRoom(p.size)) return <div />;

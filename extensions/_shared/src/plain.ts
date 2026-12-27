@@ -25,8 +25,22 @@ export function humanError(e: unknown): Human {
   const raw = (e instanceof Error ? e.message + ((e as { hint?: string }).hint ? " " + (e as { hint?: string }).hint : "") : String(e ?? "")).trim();
   if (!raw) return { summary: "Something went wrong. Try again.", detail: "" };
   for (const [re, text] of RULES) if (re.test(raw)) return { summary: text, detail: raw };
+  // a query the data source refused: its own words ("1:1: parse error: unexpected ...") are what the person needs
+  const rej = /^bad_request:\s*(?:bad_data:\s*)?(.+?)(?:\s*\(upstream status \d+\))?(?:\s+Check the datasource settings.*)?$/s.exec(raw);
+  if (rej?.[1] && rej[1].length < 240) return { summary: `The data source did not accept this query: ${rej[1].trim()}`, detail: raw };
   const p = plain(raw);
   const dev = /\/v1\/|[{}]|\bat \w+\.\w+|\b[0-9a-f]{8}-[0-9a-f]{4}\b|\bHTTP \d{3}\b|\bcode=/.test(p);
   if (!p || dev) return { summary: "Something went wrong. Try again, or open the details for more.", detail: raw };
   return { summary: p, detail: p === raw ? "" : raw };
+}
+
+/** Whether asking again can help: the network, a timeout or a server-side failure. A rejected query (4xx) or a missing source is fixed by editing, not by retrying. */
+export function canRetry(e: unknown): boolean {
+  const st = (e as { status?: number } | null)?.status, code = (e as { code?: string } | null)?.code;
+  const raw0 = e instanceof Error ? e.message : String(e ?? "");
+  if (/^(bad_request|invalid|validation)\b/.test(raw0)) return false; // the connector's message starts with the kind of the rejection
+  if (typeof code === "string" && /^(bad_request|invalid|validation|not_found|forbidden|unauthori[sz]ed|conflict)/.test(code)) return false; // the server judged the request itself, whatever status carries it
+  if (typeof st === "number") return st >= 500 || st === 408 || st === 429;
+  const raw = e instanceof Error ? e.message : String(e ?? "");
+  return /failed to fetch|networkerror|network error|load failed|econnrefused|timed? ?out|deadline exceeded|\b5\d\d\b/i.test(raw);
 }

@@ -15,7 +15,7 @@ import gauge from "../web/src/gauge";
 import goal from "../web/src/goal";
 import { gaugeDefaults, goalDefaults } from "../web/src/meter";
 import table, { defaults as tableDef } from "../web/src/table";
-import heatmap, { defaults as heatDef, gridOf } from "../web/src/heatmap";
+import heatmap, { defaults as heatDef, gridOf, gridOfFrames } from "../web/src/heatmap";
 import pack, { TYPES } from "../web/src/index";
 import { withDefaults } from "../web/src/runtime";
 import { categoriesOf, reduce, seriesOf, toneOf } from "../web/src/common";
@@ -313,4 +313,26 @@ test("a change of options through update redraws", async () => {
   const m = mountType(timeseries, [fx("timeseries", "wide")]); assert.equal(m.qa("path.nbc-area").length, 0);
   await update(m, { options: { mode: "area" } }); assert.equal(m.qa("path.nbc-area").length, 3);
   await update(m, { options: { mode: "line" }, theme: { ...m.props.theme, mode: "dark" } }); assert.equal(m.qa("path.nbc-area").length, 0);
+});
+
+// ---------------- range queries (P4-04): one frame per series, a time field and a labelled number field ----------------
+const T0 = Date.parse("2026-01-01T00:00:00Z");
+const rangeFrames = (): Frame[] => ["frontend", "checkout", "payment"].map((svc, i) => ({
+  name: "up", meta: { shape: "timeseries" },
+  fields: [{ name: "time", type: "time" }, { name: "value", type: "number", labels: { __name__: "up", service: svc } }],
+  values: [[0, 1, 2, 3].map((k) => T0 + k * 60000), [1, 2, 3, 4].map((k) => k * (i + 1))],
+})) as unknown as Frame[];
+test("pie from a range query: one slice per series named by its label, the value reduced (last by default), never one per timestamp", () => {
+  const m = mountType(pie, rangeFrames());
+  assert.equal(m.qa("[data-testid=slice]").length, 3);
+  const legend = m.q("[data-testid=legend]").textContent!;
+  assert.match(legend, /frontend/); assert.match(legend, /checkout/); assert.match(legend, /payment/); assert.doesNotMatch(legend, /2026/);
+  assert.match(m.qa("[data-testid=legend] li")[0]!.textContent!, /payment.*12/, "last value of the biggest series, largest first");
+  const mean = mountType(pie, rangeFrames(), { reducer: "mean" }); assert.match(mean.qa("[data-testid=legend] li")[0]!.textContent!, /payment.*7\.5/);
+});
+test("heatmap from a range query: a row per series, a cell per sample", () => {
+  const g = gridOfFrames(rangeFrames())!;
+  assert.deepEqual(g.ys, ["frontend", "checkout", "payment"], "the label every series shares (job) is not part of the row name"); assert.equal(g.xs.length, 4); assert.equal(g.z[2]![3], 12);
+  assert.equal(mountType(heatmap, rangeFrames()).qa("[data-testid=cell]").length, 12);
+  assert.match(mountType(heatmap, []).text(), /No data/);
 });

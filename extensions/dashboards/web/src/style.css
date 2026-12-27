@@ -87,3 +87,10 @@
 .vars-row { padding: 10px; border: 1px solid var(--nb-border); border-radius: var(--nb-radius); }
 @media (pointer: coarse), (max-width: 640px) { .gp-btn { min-height: 40px; min-width: 40px; } }
 @media (pointer: coarse), (max-width: 640px) { .vf .nb-th-btn, .pd-preview .nb-th-btn, .qf .qe-mode, .qf-more summary { min-height: 40px; } }
+
+/* X25.38 (P4-07): on a phone the banner is two short lines and the time range card drops its caption (the group keeps its aria-label), so the first chart is on the first screen */
+@media (max-width: 480px) {
+  .db-banner { padding: 8px 12px; gap: 8px; margin-bottom: 8px; }
+  .db-banner-viz .nb-btn { flex: none; }
+  .db .nbd-glabel { display: none; }
+}

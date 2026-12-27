@@ -155,7 +155,7 @@ test("data table, CSV download with formula escaping, keyboard and Escape", asyn
 
 test("fallback: admin Install is reported to the page; the table keeps the data", async ({ page }) => {
   await open(page, "missing");
-  await expect(page.getByTestId("viz-fallback")).toContainText("x.viz.sankey");
+  await expect(page.getByTestId("viz-fallback")).toContainText("Sankey");
   await expect(page.locator("[data-testid=viz-fallback-table] table")).toBeVisible();
   await page.getByTestId("viz-fallback-install").click();
   expect(await page.evaluate(() => window.__log.installs)).toEqual(["x.viz.sankey"]);

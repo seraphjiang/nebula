@@ -59,6 +59,17 @@ export function scanLine(sec: SecurityScan | undefined): { text: string; tone: T
   return { text: `Security scan: nothing found.${SCAN_CAVEAT}`, tone: "success" };
 }
 
+/**
+ * The scan sentence an approval or install dialog always shows (X25.39, P4-08): the result when there is one (clean, points to review, serious issues), and a
+ * plain statement when there is none, so a missing line never reads as a clean scan. `before-install` is the Store dialog: no result exists until the server scans the package.
+ */
+export function scanSentence(sec: SecurityScan | undefined, phase: "before-install" | "review"): { text: string; tone: Tone } {
+  if (phase === "before-install") return { text: `Nebula scans this extension when you install it. A serious finding stops the install; the result is shown when you approve it.${SCAN_CAVEAT}`, tone: "neutral" };
+  const l = scanLine(sec);
+  if (l) return l;
+  return { text: sec?.status === "skipped" ? "The security scan was turned off when this version was added, so there is no scan result." : "No security scan result is stored for this version.", tone: "neutral" };
+}
+
 /** R44-04: a scan is a screen, not a boundary; "nothing found" must not read as "safe". */
 const SCAN_CAVEAT = " A scan is a screen, not proof that the extension is safe.";
 
