@@ -26,10 +26,10 @@ func httpServer(t *testing.T) *httptest.Server {
 	}
 	s, _, _ := newSvc(t, func(l *Limits) { l.RatePerHour = 0 })
 	auth := httpapi.TokenAuth{
-		"alice": {TenantID: "A", UserID: "alice", Scopes: []string{"read"}},
-		"bob":   {TenantID: "A", UserID: "bob", Scopes: []string{"read"}},
-		"root":  {TenantID: "A", UserID: "root", Scopes: []string{"admin"}},
-		"other": {TenantID: "B", UserID: "root", Scopes: []string{"admin"}},
+		"alice": {TenantID: "A", UserID: "alice", AuthMethod: tenant.AuthSession, Scopes: []string{"read"}},
+		"bob":   {TenantID: "A", UserID: "bob", AuthMethod: tenant.AuthSession, Scopes: []string{"read"}},
+		"root":  {TenantID: "A", UserID: "root", AuthMethod: tenant.AuthSession, Scopes: []string{"admin"}},
+		"other": {TenantID: "B", UserID: "root", AuthMethod: tenant.AuthSession, Scopes: []string{"admin"}},
 	}
 	_ = tenant.Principal{}
 	srv, err := httpapi.New(httpapi.Config{Version: "t", AllowUnhandled: true, Auth: []httpapi.Authenticator{auth}, Modules: []httpapi.Module{s.Module()}},
@@ -119,8 +119,9 @@ func TestHTTPSubmitRefusesAPITokens(t *testing.T) {
 	sp, _ := spec.Parse(api.Spec)
 	s, _, _ := newSvc(t, func(l *Limits) { l.RatePerHour = 0 })
 	auth := httpapi.TokenAuth{
-		"sess": {TenantID: "A", UserID: "u", Roles: []string{"member"}, Scopes: []string{"read"}},
-		"tok":  {TenantID: "A", UserID: "u", Roles: []string{"member"}, AuthMethod: tenant.AuthToken, Scopes: []string{"read", "write", "admin"}},
+		"sess":   {TenantID: "A", UserID: "u", Roles: []string{"member"}, AuthMethod: tenant.AuthSession, Scopes: []string{"read"}},
+		"static": {TenantID: "A", UserID: "u", Roles: []string{"member"}, Scopes: []string{"read"}},
+		"tok":    {TenantID: "A", UserID: "u", Roles: []string{"member"}, AuthMethod: tenant.AuthToken, Scopes: []string{"read", "write", "admin"}},
 	}
 	srv, err := httpapi.New(httpapi.Config{Version: "t", AllowUnhandled: true, Auth: []httpapi.Authenticator{auth}, Modules: []httpapi.Module{s.Module()}},
 		sp, extensions.New(store.NewMemory(), cat, extensions.Config{}), cat)
@@ -135,5 +136,9 @@ func TestHTTPSubmitRefusesAPITokens(t *testing.T) {
 	}
 	if c, m := do(t, ts, "tok", "POST", "/v1/feedback", body); c != 403 {
 		t.Errorf("token (even admin scope): %d %v", c, m)
+	}
+	// R38-02: a static operator token (no auth method) is not a person's browser session
+	if c, m := do(t, ts, "static", "POST", "/v1/feedback", body); c != 403 {
+		t.Errorf("static operator token: %d %v", c, m)
 	}
 }

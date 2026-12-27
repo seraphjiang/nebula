@@ -7,6 +7,7 @@
 // above it and the button unobscured (toplayer.ts watchSurface). What it cannot do: stop an extension from denying the request that way.
 import type { ConfirmRequest } from "./commands";
 import { maskSecrets } from "./mask";
+import { native } from "../native";
 import { pinTokens } from "../tokens";
 import { SCRIM_CSS, hitsHost, watchSurface, type Surface } from "../toplayer";
 
@@ -47,7 +48,7 @@ export function createConfirm(deps: { base: string; attachShadow: (this: Element
     scrim.append(box);
     root.append(link, style, scrim);
     const timer = setTimeout(() => done(false), deps.timeoutMs ?? 60_000);
-    const onKey = (ev: KeyboardEvent) => { if (ev.key === "Escape" && ev.isTrusted) done(false); };
+    const onKey = (ev: KeyboardEvent) => { if (ev.key === "Escape" && native.trusted(ev)) done(false); };
     let surface: Surface;
     const done = (ok: boolean) => { clearTimeout(timer); surface?.stop(); document.removeEventListener("keydown", onKey, true); host.remove(); resolve(ok); };
     document.addEventListener("keydown", onKey, true);

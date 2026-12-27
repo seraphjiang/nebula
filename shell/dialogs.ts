@@ -8,6 +8,7 @@
 import type { DialogDef, DialogHandle, MountProps, ThemeApi } from "../packages/sdk/src/index";
 import { iconEl } from "../packages/ui/src/icons";
 import { pinTokens } from "./tokens";
+import { native } from "./native";
 import { SCRIM_CSS, watchSurface, type Surface } from "./toplayer";
 
 const CSS = `:host{all:initial}
@@ -45,7 +46,7 @@ export function createDialogs(d: DialogDeps) {
     return a;
   };
   return {
-    open(extensionId: string, def: DialogDef): DialogHandle {
+    open(extensionId: string, def: DialogDef, onClosed?: (byPerson: boolean) => void): DialogHandle {
       open.get(extensionId)?.close();
       const returnTo = deepActive();
       const host = document.createElement("div");
@@ -80,13 +81,17 @@ export function createDialogs(d: DialogDeps) {
       const focusables = () => [x, ...[...bodyRoot.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((e) => !e.closest("[hidden]") && e.getClientRects().length > 0)];
       const active = () => (bodyRoot.activeElement ?? root.activeElement) as HTMLElement | null;
       const onKey = (ev: KeyboardEvent) => {
-        if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); handle.close(); return; }
+        if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); if (native.trusted(ev)) personClose(ev); else handle.close(); return; }
         if (ev.key !== "Tab") return;
         const list = focusables(); if (!list.length) return;
         const i = list.indexOf(active() as HTMLElement);
         const next = ev.shiftKey ? (i <= 0 ? list.length - 1 : i - 1) : (i === -1 || i === list.length - 1 ? 0 : i + 1);
         ev.preventDefault(); list[next]!.focus();
       };
+      // R38-02: a close the person made (their own trusted click on the close button or the scrim, or Escape) is reported as such, so the shell's
+      // back-off counts only closes the extension or a timer caused.
+      let byPerson = false;
+      const personClose = (ev: Event) => { if (native.trusted(ev)) { byPerson = true; handle.close(); } };
       const handle: DialogHandle = {
         close() {
           if (closed) return; closed = true;
@@ -97,16 +102,17 @@ export function createDialogs(d: DialogDeps) {
           if (page) page.inert = wasInert;
           if (open.get(extensionId) === handle) open.delete(extensionId);
           try { returnTo?.focus?.(); } catch { /* the opener is gone */ }
+          try { onClosed?.(byPerson); } catch { /* the shell's own bookkeeping */ }
           try { def.onClose?.(); } catch (e) { console.error("[nebula] dialog onClose failed", e); }
         },
         dispose() { handle.close(); },
       };
-      x.addEventListener("click", () => handle.close());
-      scrim.addEventListener("pointerdown", (ev) => { if (ev.target === scrim && ev.isTrusted) handle.close(); });
+      x.addEventListener("click", (ev) => personClose(ev));
+      scrim.addEventListener("pointerdown", (ev) => { if (ev.target === scrim) personClose(ev); });
       open.set(extensionId, handle);
       document.addEventListener("keydown", onKey, true);
       if (page) page.inert = true;
-      scrim.addEventListener("cancel", (ev) => { ev.preventDefault(); handle.close(); });
+      scrim.addEventListener("cancel", (ev) => { ev.preventDefault(); handle.close(); }); // the browser's own close request (Escape): the keydown handler above already classified it
       document.body.append(host);
       scrim.showModal();
       surface = watchSurface(host, scrim, () => handle.close());
