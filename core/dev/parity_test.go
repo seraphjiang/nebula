@@ -162,9 +162,33 @@ func startServer(t *testing.T, bin, home, extDir string, extra ...string) string
 	return ""
 }
 
+// approveHello installs the sample extension for the dev tenant: /ext/ serves only what the caller's tenant runs (S-001).
+func approveHello(t *testing.T, base string) {
+	t.Helper()
+	call := func(method, path, body string) {
+		req, _ := http.NewRequest(method, base+path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer dev-admin")
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Idempotency-Key", fmt.Sprint(time.Now().UnixNano()))
+		r, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.Body.Close()
+		if r.StatusCode >= 300 {
+			b, _ := io.ReadAll(r.Body)
+			t.Fatalf("%s %s: %d %s", method, path, r.StatusCode, b)
+		}
+	}
+	call("POST", "/v1/extensions", `{"id":"nebula.hello"}`)
+	call("PATCH", "/v1/extensions/nebula.hello", `{"policy":"required","grantPermissions":["kv"]}`)
+}
+
 func fetch(t *testing.T, url string) string {
 	t.Helper()
-	r, err := http.Get(url)
+	req, _ := http.NewRequest("GET", url, nil)
+	req.Header.Set("Authorization", "Bearer dev-admin")
+	r, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -272,6 +296,9 @@ func TestDevArtifactsMatchTheReleaseBuild(t *testing.T) {
 	relURL := startServer(t, filepath.Join(rel, "bin/nebula"), t.TempDir(), filepath.Join(rel, "extensions"))
 	devEmbedded := startServer(t, serverArtifact, t.TempDir(), filepath.Join(dev, "extensions"))
 	devLive := startServer(t, serverArtifact, t.TempDir(), filepath.Join(dev, "extensions"), "--shell-dir", filepath.Join(dev, "dist/shell"))
+	for _, u := range []string{relURL, devEmbedded, devLive} {
+		approveHello(t, u)
+	}
 	paths := []string{"/", "/ext/nebula.hello/0.1.0/web/index.js", "/ext/nebula.hello/0.1.0/web/style.css"}
 	for name := range relShell {
 		if name != "index.html" {
