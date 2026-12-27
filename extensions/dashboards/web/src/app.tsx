@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "preact/hooks";
 import type { ExtensionContext, QueryResult } from "@nebula/sdk";
 import { Alert, Badge, Button, Checkbox, Dialog, EmptyState, Icon, Input, PageHeader, Select, Skeleton } from "@nebula/ui";
+import { packName, typeName } from "@nebula/ui/viz";
 import { DataToolbar, ErrorState, RangePicker, RowMenu, ToolbarGroup } from "@nebula/ui/data";
 import { Grid } from "./grid";
 import { PanelDialog, VariablesDialog } from "./panel-editor";
@@ -8,7 +9,7 @@ import { PanelViz, resolveType } from "./viz-adapter";
 import { DEFAULT_RANGE, rangeError, rangeLabel, type Range } from "../../../_shared/src/timerange";
 import { errText, useDatasources } from "../../../_shared/src/hooks";
 import { ago } from "../../../_shared/src/ago";
-import { humanError, plain } from "../../../_shared/src/plain";
+import { canRetry, humanError, plain } from "../../../_shared/src/plain";
 import { ErrDetails, FriendlyError } from "../../../_shared/src/errdetails";
 import { startingQuery } from "../../../_shared/src/schema";
 import { COLS, DASH_PREFIX, addPanel, layoutHeight, newId } from "../../../_shared/src/models";
@@ -371,7 +372,7 @@ function DashboardView({ ctx, id }: { ctx: ExtensionContext; id: string }) {
           <Button variant="outline" onClick={() => setExp(true)}>Export</Button>
           {readOnly ? <Button variant="outline" data-testid="db-copy" onClick={() => void (async () => { const c = { ...dash, id: newId(dash.name), name: dash.name + " (copy)", updatedAt: new Date().toISOString() }; try { await ctx.storage.set("user", DASH_PREFIX + c.id, c); ctx.ui.navigate("/dashboards/" + c.id + "?edit=1"); } catch (e) { setErr(errText(e)); } })()}>Save a copy</Button> : <>
             <Button variant={editing ? "secondary" : "outline"} aria-pressed={editing} onClick={() => setEditing((e) => !e)}>{editing ? "Done editing" : "Edit"}</Button>
-            <Button onClick={() => void save()} disabled={!dirty}>Save</Button></>}
+            {(editing || dirty) && <Button onClick={() => void save()} disabled={!dirty}>Save</Button>}</>}
         </>} />
       <DataToolbar label="Dashboard options" actions={<>
         {dirty && <Badge tone="warning" dot>Unsaved changes</Badge>}
@@ -393,9 +394,9 @@ function DashboardView({ ctx, id }: { ctx: ExtensionContext; id: string }) {
       {needs.length > 0 && (
         <div class="db-banner db-banner-viz" role="status" data-testid="db-needs">
           <Icon name="puzzle" size={16} />
-          <span class="db-banner-text"><strong>{needs.reduce((a, x) => a + x.panels.length, 0)} of {n} panels need a visualization that is not available</strong>
-            <span>{needs.map((x) => `${x.type} (${x.status === "missing" ? "not installed" : x.status === "disabled" ? "turned off" : x.status})`).join(", ")}</span></span>
-          {admin ? <Button size="sm" variant="outline" data-testid="db-needs-install" onClick={() => ctx.ui.navigate("/admin/extensions?q=" + encodeURIComponent(needs[0]!.type))}>Open extensions</Button> : <span class="nb-hint">Ask an admin.</span>}
+          <span class="db-banner-text"><strong>{needs.reduce((a, x) => a + x.panels.length, 0)} of {n} {n === 1 ? "panel" : "panels"} cannot be drawn</strong>
+            <span>{needs.map((x) => needLabel(ctx, x.type, x.status)).join(", ")}</span></span>
+          {admin ? <Button size="sm" variant="outline" data-testid="db-needs-install" onClick={() => ctx.ui.navigate("/admin/extensions?q=" + encodeURIComponent(resolveType(ctx, needs[0]!.type).info?.extension ?? needs[0]!.type))}>Open extensions</Button> : <span class="nb-hint">Ask your admin.</span>}
         </div>
       )}
       {failed.length > 1 && (
@@ -428,6 +429,15 @@ function DashboardView({ ctx, id }: { ctx: ExtensionContext; id: string }) {
       </Dialog>
     </div>
   );
+}
+
+/** "Markdown (Text visualizations, turned off)", "Sankey (not installed)": names a person knows, never type ids. */
+function needLabel(ctx: ExtensionContext, type: string, status: string): string {
+  const info = resolveType(ctx, type).info;
+  const name = typeName(type, info?.title);
+  if (status === "missing") return `${name} (not installed)`;
+  const state = status === "disabled" ? "turned off" : status === "blocked" ? "blocked" : status === "incompatible" ? "version not supported" : status;
+  return `${name} (${info ? packName(info.extension) + ", " : ""}${state})`;
 }
 
 function download(d: DashboardV2) {
@@ -464,11 +474,14 @@ function PanelBody({ ctx, panel, range, values, tick, height, report, onFix, onB
   useEffect(() => { report(panel.id, why?.summary ?? ""); return () => report(panel.id, ""); }, [report, panel.id, why?.summary]);
   if (why) {
     const fixable = !queries[0]?.datasourceId || /no longer exists/.test(why.summary);
+    // a rejected query or a wrong setting is fixed by editing the panel; only a network, timeout or server failure is worth asking again
+    const editable = !fixable && !canRetry(err);
     return (
       <div class="gp-err" role="alert">
         <span class="gp-err-ico"><Icon name="alert-circle" size={14} /></span>
         <div class="gp-err-text"><span class="gp-err-sum" title={plain(why.summary)}>{why.summary}</span><ErrDetails detail={why.detail} /></div>
         {fixable ? <Button size="sm" variant="outline" data-testid="gp-fix" onClick={onFix}>Choose source</Button>
+          : editable ? <Button size="sm" variant="outline" data-testid="gp-fix" onClick={onFix}>Edit panel</Button>
           : <Button size="sm" variant="ghost" loading={busy} data-testid="retry" aria-label={`Try ${panel.title} again`} onClick={() => setAgain((n) => n + 1)}><Icon name="refresh" size={14} />Retry</Button>}
       </div>
     );

@@ -13,6 +13,8 @@ export interface FallbackProps {
   /** Saved type id and its display title (when installed). */
   type?: string;
   typeTitle?: string;
+  /** Extension id of the pack that owns the type (when known); drawn as its human name. */
+  pack?: string;
   /** Plain-language detail: the error, or why it is incompatible. */
   message?: string;
   admin?: boolean;
@@ -27,16 +29,30 @@ export interface FallbackProps {
   onSwitch?: (id: string) => void;
 }
 
-/** The sentence and the action for each state; exported so a page banner can reuse the wording. */
-export function fallbackText(p: Pick<FallbackProps, "state" | "type" | "typeTitle" | "message" | "admin">): { headline: string; detail: string; action?: "install" | "enable" | "retry" } {
-  const name = p.typeTitle ? `${p.typeTitle} (${p.type})` : p.type ?? "a visualization type";
+const cap = (w: string) => w.charAt(0).toUpperCase() + w.slice(1);
+/** A person's name for a type: its title when the registry has one, else the last part of the id ("nebula.viz.markdown" is "Markdown"). */
+export function typeName(type?: string, title?: string): string {
+  if (title) return title;
+  const last = (type ?? "").split(".").pop() ?? "";
+  return last ? cap(last.replace(/[-_]+/g, " ")) : "This visualization";
+}
+/** A person's name for a pack: "nebula.viz-text" is "Text visualizations"; an id without the viz- convention is spelt out. */
+export function packName(ext?: string): string {
+  const last = (ext ?? "").split(".").pop() ?? "";
+  if (!last) return "its pack";
+  return /^viz[-_]/.test(last) ? cap(last.replace(/^viz[-_]/, "").replace(/[-_]+/g, " ")) + " visualizations" : cap(last.replace(/[-_]+/g, " "));
+}
+
+/** The sentence and the action for each state; exported so a page banner can reuse the wording. Never shows a raw id. */
+export function fallbackText(p: Pick<FallbackProps, "state" | "type" | "typeTitle" | "pack" | "message" | "admin">): { headline: string; detail: string; action?: "install" | "enable" | "retry" } {
+  const name = typeName(p.type, p.typeTitle), pack = packName(p.pack);
   switch (p.state) {
-    case "missing": return { headline: "Visualization not installed", detail: `This panel uses ${name}, which is not installed.${p.admin ? "" : " Ask an admin to install it."}`, action: p.admin ? "install" : undefined };
-    case "disabled": return { headline: "Visualization turned off", detail: `${name} is turned off for this workspace.${p.admin ? "" : " Ask an admin to turn it on."}`, action: p.admin ? "enable" : undefined };
-    case "blocked": return { headline: "Visualization blocked", detail: `Blocked by policy. ${name} cannot be used in this workspace.` };
+    case "missing": return { headline: "Visualization not installed", detail: `This panel uses ${name}, which is not installed.${p.admin ? "" : " Ask your admin to install it."}`, action: p.admin ? "install" : undefined };
+    case "disabled": return { headline: "Visualization turned off", detail: `${name} is part of ${pack}, which is turned off.${p.admin ? "" : " Ask your admin to turn it on."}`, action: p.admin ? "enable" : undefined };
+    case "blocked": return { headline: "Visualization blocked", detail: `${name} is part of ${pack}, which is blocked: it has not been approved to draw panels in this workspace.${p.admin ? " Review it in Extensions." : " Ask your admin."}` };
     case "incompatible": return { headline: "Visualization version not supported", detail: p.message || `${name} cannot show this panel's saved options.`, action: "retry" };
     case "error": return { headline: "This visualization could not be drawn", detail: p.message || "Something went wrong while drawing it.", action: "retry" };
-    default: return { headline: "No visualization packs installed", detail: p.admin ? "Install a visualization pack (for example nebula.viz-basic) in Extensions to draw charts. The data is shown as a table meanwhile." : "The data is shown as a table. Ask an admin to install a visualization pack to draw charts." };
+    default: return { headline: "No visualization packs installed", detail: p.admin ? "Install a visualization pack in Extensions to draw charts. The data is shown as a table meanwhile." : "The data is shown as a table. Ask your admin to install a visualization pack to draw charts." };
   }
 }
 

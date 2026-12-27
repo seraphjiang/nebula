@@ -1,0 +1,14 @@
+{
+  "name": "range",
+  "meta": {
+    "shape": "timeseries"
+  },
+  "fields": [
+    { "name": "time", "type": "time" },
+    { "name": "value", "type": "number", "labels": { "service": "checkout" } }
+  ],
+  "values": [
+    ["2026-01-01T00:00:00Z", "2026-01-01T00:01:00Z", "2026-01-01T00:02:00Z"],
+    [3, 4, 5]
+  ]
+}

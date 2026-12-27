@@ -76,13 +76,13 @@ test("missing: names the type, admin sees Install, others are told to ask; the d
   const api = fakeApi([]); let asked = "";
   const m = await host({ viz: api, type: "x.viz.sankey", frames: [table], title: "Flows", admin: true, onInstall: (t) => { asked = t; } });
   assert.equal(fb(m)!.getAttribute("data-state"), "missing");
-  assert.match(fb(m)!.textContent!, /x\.viz\.sankey.*not installed/);
+  assert.match(fb(m)!.textContent!, /Sankey.*not installed/);
   assert.ok(m.q('[data-testid="viz-fallback-table"] table'), "data as a table");
   await click(m.q('[data-testid="viz-fallback-install"]')!); assert.equal(asked, "x.viz.sankey");
   m.unmount();
   const m2 = await host({ viz: api, type: "x.viz.sankey", frames: [table] });
   assert.equal(m2.q('[data-testid="viz-fallback-install"]'), null);
-  assert.match(fb(m2)!.textContent!, /Ask an admin/);
+  assert.match(fb(m2)!.textContent!, /Ask your admin/);
   m2.unmount();
 });
 test("disabled and blocked and incompatible states, each with its own action", async () => {
@@ -91,7 +91,7 @@ test("disabled and blocked and incompatible states, each with its own action", a
   let m = await run({ status: "disabled", info: i });
   assert.equal(fb(m)!.getAttribute("data-state"), "disabled"); await click(m.q('[data-testid="viz-fallback-enable"]')!); assert.equal(on, "x.viz.pie"); m.unmount();
   m = await run({ status: "blocked", info: i });
-  assert.equal(fb(m)!.getAttribute("data-state"), "blocked"); assert.match(fb(m)!.textContent!, /Blocked by policy/); assert.equal(m.q('[data-testid="viz-fallback-enable"]'), null); m.unmount();
+  assert.equal(fb(m)!.getAttribute("data-state"), "blocked"); assert.match(fb(m)!.textContent!, /which is blocked/); assert.equal(m.q('[data-testid="viz-fallback-enable"]'), null); m.unmount();
   m = await run({ status: "incompatible", info: i, message: "Saved with version 2.0.0, but 1.2.0 is installed." });
   assert.match(fb(m)!.textContent!, /Saved with version 2\.0\.0/); assert.ok(m.q('[data-testid="viz-fallback-retry"]')); void tries; m.unmount();
 });
@@ -104,7 +104,7 @@ test("no packs at all: the table fallback and the install prompt, never blank", 
     const m = await host({ viz, frames: [table], admin: true });
     assert.equal(fb(m)!.getAttribute("data-state"), "none");
     assert.match(fb(m)!.textContent!, /No visualization packs installed/);
-    assert.match(fb(m)!.textContent!, /nebula\.viz-basic/);
+    assert.match(fb(m)!.textContent!, /Install a visualization pack/);
     assert.ok(m.q("table"));
     m.unmount();
   }
@@ -277,10 +277,17 @@ test("CSV: RFC 4180, formula starters quoted, times as ISO, numbers stay numbers
   assert.equal(fileName("../Évil panel/x", "csv"), "Evil-panelx.csv".replace("Evil", "Evil")); // path characters never survive
 });
 test("fallback wording per state", () => {
-  assert.match(fallbackText({ state: "missing", type: "a.b", typeTitle: "Sankey", admin: true }).detail, /Sankey \(a\.b\)/);
+  assert.match(fallbackText({ state: "missing", type: "a.b", typeTitle: "Sankey", admin: true }).detail, /Sankey, which is not installed/);
   assert.equal(fallbackText({ state: "disabled", type: "a.b", admin: true }).action, "enable");
   assert.equal(fallbackText({ state: "disabled", type: "a.b" }).action, undefined);
   assert.equal(fallbackText({ state: "blocked", type: "a.b", admin: true }).action, undefined);
+  // human names, never the raw id; the pack and the reason by state; the person is told who to ask (P4-03)
+  const off = fallbackText({ state: "disabled", type: "nebula.viz.markdown", pack: "nebula.viz-text" });
+  assert.match(off.detail, /^Markdown is part of Text visualizations, which is turned off\. Ask your admin to turn it on\.$/);
+  assert.doesNotMatch(off.detail, /nebula\./);
+  assert.match(fallbackText({ state: "blocked", type: "nebula.viz.tagcloud", pack: "nebula.viz-text" }).detail, /Tagcloud is part of Text visualizations, which is blocked/);
+  assert.equal(fallbackText({ state: "missing", type: "sankey", admin: true }).action, "install");
+  assert.equal(fallbackText({ state: "missing", type: "sankey" }).action, undefined);
 });
 
 test("bindVizHost: a page passes its ctx.viz facade (no impl accessor); the shell bound it to the host api, so the type mounts; an unbound facade shows the data as a table", async () => {

@@ -32,6 +32,30 @@ export function seriesOf(frames: readonly Frame[]): SeriesLike[] {
   return out;
 }
 
+/** A range query (Prometheus and alike) is one frame per series: a time field and number fields with labels, no string column. */
+export const isRange = (frames: readonly Frame[]): boolean => frames.some((f) => f?.fields?.some((x) => x.type === "time") && f.fields.some((x) => x.type === "number")) && frames.every((f) => !f?.fields || !f.fields.some((x) => x.type === "string"));
+
+/** What names a series: the value of the label `by` when it has one, else the label values that tell the series apart ("checkout", "GET, 200"; a label every series shares, like job, is left out), else its name. */
+export function seriesNamer(all: readonly SeriesLike[], by?: string): (s: SeriesLike) => string {
+  const lab = (s: SeriesLike) => (s.labels ?? {}) as Record<string, string>;
+  const shared = new Set(all.length > 1 ? Object.keys(lab(all[0]!)).filter((k) => all.every((s) => lab(s)[k] === lab(all[0]!)[k])) : []);
+  return (s) => {
+    const l = lab(s);
+    if (by && l[by] !== undefined) return l[by]!;
+    const vals = Object.entries(l).filter(([k]) => k !== "__name__" && !shared.has(k)).map(([, v]) => v);
+    return vals.length ? vals.join(", ") : Object.keys(l).length ? l.__name__ ?? s.name : s.name;
+  };
+}
+
+/** One number per series of a range query, for charts that share a whole (pie): the series reduced over time, named by its labels. */
+export function rangeItems(frames: readonly Frame[], r: Reducer, by?: string): { name: string; value: number; unit?: string; field: string }[] {
+  const field = by || Object.keys(seriesOf(frames).find((s) => s.labels && Object.keys(s.labels).length)?.labels ?? {}).find((k) => k !== "__name__") || "series";
+  const out: { name: string; value: number; unit?: string; field: string }[] = [];
+  const ser = seriesOf(frames), name = seriesNamer(ser, by);
+  for (const s of ser) { const value = reduce(s.points.map((p) => p.v), r); if (Number.isFinite(value)) out.push({ name: name(s), value, unit: s.unit, field }); }
+  return out;
+}
+
 export interface Categories { timeX?: boolean; cats: string[]; series: { name: string; unit?: string; values: number[] }[]; unit?: string; catField: string }
 /**
  * One string (or time) column as categories and every number column as a series. With `seriesField` (a string column) the
@@ -90,6 +114,10 @@ export function reduce(vs: readonly number[], r: Reducer): number {
 /** Single numbers from frames, one per number field (name includes labels), reduced over rows. */
 export function singles(frames: readonly Frame[], r: Reducer): { name: string; value: number; unit?: string; spark?: { t: number; v: number }[] }[] {
   const out: { name: string; value: number; unit?: string; spark?: { t: number; v: number }[] }[] = [];
+  if (isRange(frames)) { // a range query: one tile per series, named by what tells the series apart (not value{__name__="up",job="x",...})
+    const ser = seriesOf(frames), name = seriesNamer(ser);
+    return ser.map((s) => ({ name: name(s), unit: s.unit, value: reduce(s.points.map((p) => p.v), r), spark: s.points.length > 1 ? s.points : undefined }));
+  }
   for (const f of frames) {
     if (!f?.fields) continue;
     const ser = frameSeries(f);

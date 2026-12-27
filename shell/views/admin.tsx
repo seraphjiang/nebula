@@ -5,7 +5,7 @@ import { RowMenu } from "@nebula/ui/data";
 import { Badge, Button, Dialog, EmptyState, Icon, Input, PageHeader, Select, Table, Tabs, ToastProvider, useToast } from "@nebula/ui";
 import { describeError, type Api } from "./api";
 import { Alert, Confirm, Fold, Loading, PermList, useAsync, useNarrow } from "./kit";
-import { bundleGroups, formatTime, isFirstPartyId, scanModeNotice, needsAction, permDiff, scanLine, signedBadge, stateBadge, storeCategories } from "./logic";
+import { bundleGroups, formatTime, isFirstPartyId, scanModeNotice, needsAction, permDiff, scanSentence, signedBadge, stateBadge, storeCategories } from "./logic";
 import { type Ops } from "./ops";
 import { uiOps } from "./commands";
 import { InstallDeps, RemoveDeps, installOptions, removeOptions, useInstallPlan, useRemovePlan } from "./deps";
@@ -35,9 +35,9 @@ function useAction() {
     } };
 }
 
-function ScanNote(p: { sec: Ext["security"] }) {
-  const l = scanLine(p.sec);
-  return l ? <p data-testid="scan-note"><Badge tone={l.tone}>{l.text}</Badge></p> : null;
+function ScanNote(p: { sec: Ext["security"]; phase?: "before-install" | "review" }) {
+  const l = scanSentence(p.sec, p.phase ?? "review");
+  return <p class="nbv-note" data-testid="scan-note" data-tone={l.tone}><span class="nb-dot" data-tone={l.tone === "neutral" ? undefined : l.tone} aria-hidden="true" />{l.text}</p>;
 }
 
 function ApproveDialog(p: { ext: Ext; o: Ops; onClose(): void; onDone(msg: string): void }) {
@@ -243,6 +243,7 @@ function InstallDialog(p: { entry: StoreEntry; o: Ops; onClose(): void; onDone(r
       </>}>
       <p><Badge tone={signedBadge(signed).tone}>{signedBadge(signed).text}</Badge></p>
       {entry.description && <p>{entry.description}</p>}
+      <ScanNote sec={undefined} phase="before-install" />
       <h3>Permissions it will be granted</h3>
       <PermList perms={requested} firstParty={isFirstPartyId(entry.id)} />
       <InstallDeps plan={plan} />

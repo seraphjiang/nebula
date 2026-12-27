@@ -294,6 +294,8 @@ const notify = (m: { level: string; title: string; body?: string }) => {
   // short by default (errors stay longer), paused while the pointer or focus is on it, never longer than the person needs
   const ms = m.level === "error" ? 6000 : 3000;
   let timer = setTimeout(() => t.remove(), ms);
+  // a pointer resting where the toast appears (or focus left in it) must not keep it up for ever (R8): holding is capped
+  setTimeout(() => t.remove(), ms * 3);
   const hold = () => clearTimeout(timer);
   const resume = () => { clearTimeout(timer); timer = setTimeout(() => t.remove(), 1500); };
   t.addEventListener("pointerenter", hold); t.addEventListener("pointerleave", resume);

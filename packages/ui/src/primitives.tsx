@@ -66,7 +66,8 @@ export function Input({ label, hint, error, id, class: c, ...rest }: FieldProps 
   );
 }
 
-export interface Option { value: string; label: string; disabled?: boolean }
+/** `group` draws the option under a heading (optgroup) in the order the groups first appear. */
+export interface Option { value: string; label: string; disabled?: boolean; group?: string }
 export function Select({ label, hint, error, id, options, class: c, ...rest }: FieldProps & { options: Option[] } & JSX.HTMLAttributes<HTMLSelectElement>) {
   const uid = useId(); const iid = id ?? uid;
   return (
@@ -74,7 +75,7 @@ export function Select({ label, hint, error, id, options, class: c, ...rest }: F
       {label && <label class="nb-label" for={iid}>{label}</label>}
       <select id={iid} class={cx("nb-select", c as string)} aria-invalid={error ? "true" : undefined}
         aria-describedby={error || hint ? `${iid}-d` : undefined} {...rest}>
-        {options.map((o) => <option key={o.value} value={o.value} disabled={o.disabled}>{o.label}</option>)}
+        {[...new Set(options.map((o) => o.group))].map((g) => { const r = options.filter((o) => o.group === g).map((o) => <option key={o.value} value={o.value} disabled={o.disabled}>{o.label}</option>); return g ? <optgroup key={g} label={g}>{r}</optgroup> : r; })}
       </select>
       {(error || hint) && <span id={`${iid}-d`} class={error ? "nb-error" : "nb-hint"}>{error ?? hint}</span>}
     </div>

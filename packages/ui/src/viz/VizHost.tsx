@@ -265,10 +265,10 @@ export function VizHost(p: VizHostProps) {
   // ---- what to draw ----
   let body;
   const fb = (state: "missing" | "disabled" | "blocked" | "incompatible" | "error" | "none", extra: Partial<Parameters<typeof Fallback>[0]> = {}) =>
-    <Fallback state={state} title={p.title} type={typeId} typeTitle={info?.title} admin={p.admin} frames={p.frames} alternatives={alternatives} onSwitch={switchTo} onInstall={p.onInstall} onEnable={p.onEnable} onRetry={retry} {...extra} />;
+    <Fallback state={state} title={p.title} type={typeId} typeTitle={info?.title} pack={info?.extension} admin={p.admin} frames={p.frames} alternatives={alternatives} onSwitch={switchTo} onInstall={p.onInstall} onEnable={p.onEnable} onRetry={retry} {...extra} />;
   function switchTo(id: string) { setChosen(id); p.onSwitchType?.(id); }
   const blocked = viz && typeId && res && res.status !== "ok" && res.status !== "upgrade" ? res : undefined;
-  if (blocked) body = blocked.status === "missing" ? fb("missing", { typeTitle: undefined }) : blocked.status === "incompatible" ? fb("incompatible", { message: blocked.message }) : fb(blocked.status);
+  if (blocked) body = blocked.status === "missing" ? fb("missing", { typeTitle: undefined }) : blocked.status === "incompatible" ? fb("incompatible", { message: blocked.message }) : fb(blocked.status, { typeTitle: blocked.info.title, pack: blocked.info.extension });
   else if (empty) body = <EmptyState title="No data" description={p.timeRange ? "Nothing was returned for this time range. Try a wider range." : "The query returned no rows."} icon="inbox" class="nbv-empty" />;
   else if (!viz && p.type) body = fb("missing", { typeTitle: undefined });
   else if (!viz || !typeId) body = fb("none");

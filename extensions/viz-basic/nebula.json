@@ -496,6 +496,13 @@
             "max": {
               "frames": 1
             }
+          },
+          {
+            "shape": "timeseries",
+            "min": {
+              "time": 1,
+              "number": 1
+            }
           }
         ],
         "capabilities": [
@@ -528,6 +535,17 @@
               "type": "string",
               "default": "",
               "maxLength": 200
+            },
+            "reducer": {
+              "enum": [
+                "last",
+                "mean",
+                "min",
+                "max",
+                "sum"
+              ],
+              "default": "last",
+              "description": "A range query has one slice per series: how its values over time become one number"
             },
             "donut": {
               "type": "number",
@@ -627,6 +645,19 @@
                   "bind": {
                     "field": "number"
                   }
+                },
+                {
+                  "path": "/reducer",
+                  "widget": "select",
+                  "label": "Series value",
+                  "help": "For a range query: the value of each series that sizes its slice",
+                  "options": [
+                    "last",
+                    "mean",
+                    "min",
+                    "max",
+                    "sum"
+                  ]
                 },
                 {
                   "path": "/unit",
@@ -1352,6 +1383,13 @@
             "shape": "table",
             "min": {
               "string": 2,
+              "number": 1
+            }
+          },
+          {
+            "shape": "timeseries",
+            "min": {
+              "time": 1,
               "number": 1
             }
           }

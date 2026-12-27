@@ -3,11 +3,11 @@
 import { useMemo, useState } from "preact/hooks";
 import type { Frame } from "@nebula/sdk";
 import { formatValue } from "../kit";
-import { categoriesOf, clamp, color, selection, sum } from "../common";
+import { categoriesOf, clamp, color, isRange, rangeItems, selection, sum, type Reducer } from "../common";
 import { defineType, hasRoom, type ViewProps } from "../runtime";
 
-export interface Options { xField: string; valueField: string; donut: number; limit: number; sort: boolean; label: "none" | "percent" | "value"; unit: string; legend: { show: boolean } }
-export const defaults: Options = { xField: "", valueField: "", donut: 0.55, limit: 8, sort: true, label: "percent", unit: "", legend: { show: true } };
+export interface Options { xField: string; valueField: string; reducer: Reducer; donut: number; limit: number; sort: boolean; label: "none" | "percent" | "value"; unit: string; legend: { show: boolean } }
+export const defaults: Options = { xField: "", valueField: "", reducer: "last", donut: 0.55, limit: 8, sort: true, label: "percent", unit: "", legend: { show: true } };
 
 /** SVG path of a ring slice from angle a0 to a1 (radians from 12 o'clock, clockwise). A full circle is drawn as two halves. */
 export function arc(cx: number, cy: number, r1: number, r0: number, a0: number, a1: number): string {
@@ -22,15 +22,22 @@ function View(p: ViewProps<Options>) {
   const [cur, setCur] = useState(-1);
   const [kbd, setKbd] = useState(false);
   const items = useMemo(() => {
-    const c = categoriesOf(p.input.frames[0] as Frame | undefined, { xField: o.xField, valueField: o.valueField });
-    const s = c.series[0];
-    if (!s) return { list: [] as { name: string; value: number }[], unit: undefined as string | undefined, field: c.catField };
-    let list = c.cats.map((name, i) => ({ name, value: s.values[i]! })).filter((x) => x.value > 0);
+    const frames = p.input.frames as Frame[];
+    let list: { name: string; value: number }[], unit: string | undefined, field: string;
+    if (isRange(frames)) { // a range query: one slice per series (its value over time reduced), never one per timestamp
+      const r = rangeItems(frames, o.reducer, o.xField);
+      list = r.filter((x) => x.value > 0); unit = r[0]?.unit; field = r[0]?.field ?? "series";
+    } else {
+      const c = categoriesOf(frames[0], { xField: o.xField, valueField: o.valueField });
+      const s = c.series[0];
+      if (!s) return { list: [] as { name: string; value: number }[], unit: undefined as string | undefined, field: c.catField };
+      list = c.cats.map((name, i) => ({ name, value: s.values[i]! })).filter((x) => x.value > 0); unit = s.unit; field = c.catField;
+    }
     if (o.sort) list.sort((a, b) => b.value - a.value);
     const lim = Math.max(1, o.limit);
     if (list.length > lim) { const rest = list.slice(lim - 1); list = [...list.slice(0, lim - 1), { name: "Other", value: sum(rest.map((x) => x.value)) }]; }
-    return { list, unit: s.unit, field: c.catField };
-  }, [p.input.frames, o.xField, o.valueField, o.sort, o.limit]);
+    return { list, unit, field };
+  }, [p.input.frames, o.xField, o.valueField, o.reducer, o.sort, o.limit]);
   if (!hasRoom(p.size)) return <div />;
   const total = sum(items.list.map((x) => x.value));
   if (!items.list.length || total <= 0) return <div class="nbc nbc-empty" role="status" data-testid="viz-pie">No positive values to share out.</div>;

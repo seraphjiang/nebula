@@ -61,7 +61,7 @@ export default defineExtension({
         if (document.visibilityState === "visible") {
           const n = await inbox.unread();
           nav(n);
-          if (n > lastNew && (first || lastNew >= 0)) ctx.ui.notify({ level: "info", title: n === 1 ? "1 new feedback item" : `${n} new feedback items`, body: "Open Feedback in the Admin section to read it." });
+          if (n > lastNew && (first || lastNew >= 0)) ctx.ui.notify({ level: "info", title: n === 1 ? "1 new feedback item" : `${n} new feedback items`, body: "Open Feedback in the sidebar to read it." });
           lastNew = n;
         }
       } catch { /* the inbox page shows load errors; a background check stays quiet */ }

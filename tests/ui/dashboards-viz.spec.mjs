@@ -39,7 +39,7 @@ test("a v1 dashboard opens, a type that is not installed gets the fallback and t
     await expect(page.getByTestId("dashboard")).toBeVisible();
     await expect(page.locator('[data-panel="a"]')).toContainText("hello-v1");
     const fb = page.locator('[data-panel="b"]').getByTestId("viz-fallback");
-    await expect(fb).toContainText("sankey");
+    await expect(fb).toContainText("Sankey");
     await expect(fb).toContainText("not installed");
     await expect(fb).toContainText("flows"); // the data stays visible as a table
     await expect(page.getByTestId("db-needs")).toContainText("1 of 2 panels");

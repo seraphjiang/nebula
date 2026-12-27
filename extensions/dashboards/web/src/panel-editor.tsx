@@ -10,11 +10,14 @@ import { useType } from "../../../_shared/src/hooks";
 import { formModel as queryForm, startingQuery, validate, type Schema } from "../../../_shared/src/schema";
 import { interpolateDeep, type PanelV2, type Variable, type VarValues } from "../../../_shared/src/panel-model";
 import { humanError } from "../../../_shared/src/plain";
+import { ErrDetails } from "../../../_shared/src/errdetails";
 import { PanelViz, resolveType } from "./viz-adapter";
 import { formModel, getAt, parseControl, setAt, valueOf, whenHolds, type FormFieldDef, type FormSection } from "./viz-form";
 
 /** Types offered by the picker: the registry's enabled types (ctx.viz). The kit's VizHost ranks by fit when no type is saved; a page cannot read a type's `score` (R41-01). */
 export interface TypeChoice { id: string; title: string; description?: string; info?: VizTypeInfo }
+
+export const CATEGORY_TITLE: Record<string, string> = { basic: "Charts", time: "Time", geo: "Maps", text: "Text and controls", builder: "Builders", experimental: "Experimental" };
 
 export function typeChoices(ctx: ExtensionContext, result: QueryResult | null): TypeChoice[] {
   const shape = result?.frames[0]?.meta?.shape;
@@ -70,8 +73,9 @@ export function OptionsForm(p: { sections: FormSection[]; options: Record<string
 
 /** The one string property that is "the query" of a connector (query, expr, sql, ...), when the schema has an obvious one. */
 export function primaryField(schema: Schema | undefined): string | undefined {
-  const fields = queryForm(schema);
-  if (!fields) return undefined;
+  // a schema with arrays or objects has no generated form, but its text property is still the query
+  const fields = queryForm(schema) ?? Object.entries<Schema>(schema?.properties ?? {}).filter(([, v]) => v.type === "string" && !v.enum && !v.format && !v.pattern).map(([name]) => ({ name, kind: "string" as const, required: (schema?.required ?? []).includes(name) }));
+  if (!fields.length) return undefined;
   const strings = fields.filter((f) => f.kind === "string");
   return (strings.find((f) => /^(query|expr|expression|sql|ppl|promql|q|search|text|statement)$/i.test(f.name)) ?? strings.find((f) => f.required))?.name;
 }
@@ -80,7 +84,12 @@ const without = (schema: Schema, key: string): Schema => {
   return { ...schema, properties: props, required: (schema.required ?? []).filter((r: string) => r !== key) };
 };
 
-export function QueryField(p: { schema?: Schema; value: unknown; onChange: (v: unknown | undefined, errors: string[]) => void; variables: string[] }) {
+/** The query language a data source type speaks, for the label of the query field. */
+/** A starting query for sources whose schema and examples give none: it must be valid, so the first preview is a real answer. */
+export const STARTER: Record<string, unknown> = { prometheus: { type: "range", expr: "up" } };
+export const LANGUAGE: Record<string, string> = { prometheus: "PromQL", clickhouse: "SQL", opensearch: "OpenSearch query" };
+
+export function QueryField(p: { language?: string; schema?: Schema; value: unknown; onChange: (v: unknown | undefined, errors: string[]) => void; variables: string[] }) {
   const key = useMemo(() => primaryField(p.schema), [p.schema]);
   const obj = (p.value && typeof p.value === "object" && !Array.isArray(p.value) ? p.value : {}) as Record<string, unknown>;
   if (!key || !p.schema) return <QueryEditor schema={p.schema} value={p.value} onChange={p.onChange} idPrefix="pd" />;
@@ -92,7 +101,7 @@ export function QueryField(p: { schema?: Schema; value: unknown; onChange: (v: u
   return (
     <div class="qf" data-testid="query-field">
       <div class="nb-field">
-        <label class="nb-label" for="pd-query">Query</label>
+        <label class="nb-label" for="pd-query">Query{p.language ? ` (${p.language})` : ""}</label>
         <textarea id="pd-query" class="qf-input" rows={3} spellcheck={false} value={text} data-testid="pd-query"
           onInput={(e) => set({ ...obj, [key]: (e.currentTarget as HTMLTextAreaElement).value })} />
         <span class="nb-hint">{p.variables.length ? `Variables you can use: ${p.variables.map((v) => "$" + v).join(", ")}.` : "Add dashboard variables to use $name here."}</span>
@@ -124,16 +133,29 @@ export function PanelDialog(p: PanelDialogProps) {
   const [valid, setValid] = useState(true);
   const [own, setOwn] = useState<Range | null>(p.panel.timeRange ?? null);
   const [res, setRes] = useState<QueryResult | null>(null);
-  const [perr, setPerr] = useState("");
+  const [perr, setPerr] = useState<{ summary: string; detail: string } | null>(null);
   const [rev, setRev] = useState(0);
+  const [runs, setRuns] = useState(0);
   useEffect(() => { const d = p.ctx.viz?.onChange(() => setRev((n) => n + 1)); return () => d?.dispose(); }, [p.ctx]);
   const dsType = p.dss.find((d) => d.id === dsId)?.type;
   const info = useType(p.ctx, dsType);
   const [seededFor, setSeededFor] = useState(JSON.stringify(q0?.query ?? {}) !== "{}" ? (q0?.datasourceId ?? "") : "");
-  useEffect(() => { if (info && seededFor !== dsId) { setQuery(startingQuery(info.querySchema, info.examples)); setSeededFor(dsId); } }, [info, dsId, seededFor]);
+  // A new panel runs nothing until the person changes something or presses Run preview: no error before anyone asked (P4-01).
+  const [armed, setArmed] = useState(!p.isNew);
+  // The previous source's query, kept to carry over what the new source also understands (P4-02).
+  const [carry, setCarry] = useState<Record<string, unknown>>({});
+  // `info` belongs to the type that was loaded last: wait until it is the type of the chosen source before seeding, or the old source's starter is applied.
+  useEffect(() => {
+    if (!info || info.type !== dsType || seededFor === dsId) return;
+    const start = (info.examples?.length ? startingQuery(info.querySchema, info.examples) : STARTER[info.type] ?? startingQuery(info.querySchema, info.examples)) as Record<string, unknown>;
+    const keep = Object.fromEntries(Object.entries(carry).filter(([k, v]) => k in ((info.querySchema as Schema).properties ?? {}) && k !== "type" && k !== primaryField(info.querySchema as Schema) && v !== undefined && v !== ""));
+    setQuery(start && typeof start === "object" ? { ...start, ...keep } : start); setSeededFor(dsId);
+  }, [info, dsType, dsId, seededFor, carry]);
 
   const choices = useMemo(() => typeChoices(p.ctx, res), [p.ctx, res, rev]); // eslint-disable-line react-hooks/exhaustive-deps
   const current = choices.find((c) => c.id === typeId);
+  const [find, setFind] = useState("");
+  const shown = choices.filter((c) => !find.trim() || c.id === typeId || `${c.title} ${c.description ?? ""}`.toLowerCase().includes(find.trim().toLowerCase()));
   const resolved = resolveType(p.ctx, typeId);
   const typeInfo = p.ctx.viz?.get(typeId);
   const sections = useMemo(() => formModel(typeInfo?.optionsSchema, typeInfo?.editorSchema), [typeInfo]);
@@ -142,14 +164,14 @@ export function PanelDialog(p: PanelDialogProps) {
   // Live preview: run the query (debounced) with the variables filled in, draw it with the chosen type and options.
   const qkey = JSON.stringify([dsId, query, p.values, own ?? p.range]);
   useEffect(() => {
-    if (!dsId || !valid || seededFor !== dsId) return;
+    if (!dsId || !valid || seededFor !== dsId || !armed) return;
     const ac = new AbortController();
     const t = setTimeout(() => {
       p.ctx.data.query(dsId, { query: interpolateDeep(query, p.values), timeRange: own ?? p.range, maxRows: 200, signal: ac.signal })
-        .then((r) => { if (!ac.signal.aborted) { setRes(r); setPerr(""); } }, (e) => { if (!ac.signal.aborted) { setRes(null); setPerr(humanError(e).summary); } });
+        .then((r) => { if (!ac.signal.aborted) { setRes(r); setPerr(null); } }, (e) => { if (!ac.signal.aborted) { setRes(null); setPerr(humanError(e)); } });
     }, 400);
     return () => { clearTimeout(t); ac.abort(); };
-  }, [qkey, valid, seededFor]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [qkey, valid, seededFor, armed, runs]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const ok = valid && title.trim() && dsId && optErrs.length === 0;
   const draft: PanelV2 = { ...p.panel, title: title.trim() || "Panel", viz: { type: typeId, version: typeInfo?.version ?? p.panel.viz.version, options }, queries: [{ ref: q0?.ref ?? "A", datasourceId: dsId, query, ...(q0?.maxRows !== undefined ? { maxRows: q0.maxRows } : {}) }], timeRange: own ?? undefined };
@@ -159,19 +181,21 @@ export function PanelDialog(p: PanelDialogProps) {
       <div class="pd pd-wide">
         <div class="pd-preview" data-testid="pd-preview" aria-label="Preview" role="region">
           {!dsId ? <p class="nb-hint">Choose a data source to see a preview.</p>
-            : perr ? <Alert tone="danger">{perr}</Alert>
+            : !armed ? <div class="pd-idle"><p class="nb-hint">Choose a query to see a preview.</p><Button size="sm" variant="outline" data-testid="pd-run" onClick={() => setArmed(true)}><Icon name="refresh" size={14} />Run preview</Button></div>
+            : perr ? <Alert tone="danger"><span role="alert">{perr.summary}</span><span data-testid="pd-details"><ErrDetails detail={perr.detail} /></span><Button size="sm" variant="ghost" data-testid="pd-rerun" onClick={() => setRuns((n) => n + 1)}>Run again</Button></Alert>
             : res ? <PanelViz ctx={p.ctx} panel={draft} result={res} height={220} mode="preview" />
             : <p class="nb-hint" role="status">Loading preview...</p>}
         </div>
         <div class="pd-form">
           <Input label="Title" value={title} onInput={(e) => setTitle((e.currentTarget as HTMLInputElement).value)} />
-          <Select label="Datasource" value={dsId} onChange={(e) => { setSeededFor(""); setQuery({}); setRes(null); setDsId((e.currentTarget as HTMLSelectElement).value); }}
+          <Select label="Datasource" value={dsId} onChange={(e) => { setCarry(query && typeof query === "object" && !Array.isArray(query) ? (query as Record<string, unknown>) : {}); setSeededFor(""); setQuery({}); setRes(null); setPerr(null); setArmed(true); setDsId((e.currentTarget as HTMLSelectElement).value); }}
             options={[{ value: "", label: "Select..." }, ...p.dss.map((d) => ({ value: d.id, label: `${d.name} (${d.type})` }))]} />
-          {info && seededFor === dsId && <QueryField schema={info.querySchema} value={query} variables={p.variables.map((v) => v.name)} onChange={(v, e) => { setValid(e.length === 0); if (v !== undefined) setQuery(v); }} />}
+          {info && info.type === dsType && seededFor === dsId && <QueryField language={LANGUAGE[dsType ?? ""]} schema={info.querySchema} value={query} variables={p.variables.map((v) => v.name)} onChange={(v, e) => { setValid(e.length === 0); setArmed(true); if (v !== undefined) setQuery(v); }} />}
+          {choices.length > 8 && <Input label="Find a visualization" type="search" data-testid="pd-type-find" value={find} placeholder="Name or what it shows" onInput={(e) => setFind((e.currentTarget as HTMLInputElement).value)} />}
           <Select label="Visualization" data-testid="pd-type" value={typeId}
             hint={current?.description ?? (resolved.status === "ok" ? undefined : `Not available here (${resolved.status}). Pick another type or keep it to restore later.`)}
             onChange={(e) => { setTypeId((e.currentTarget as HTMLSelectElement).value); setOptions({}); }}
-            options={[...(current ? [] : [{ value: typeId, label: `${typeId} (not available)` }]), ...choices.map((c, i) => ({ value: c.id, label: c.title }))]} />
+            options={[...(current ? [] : [{ value: typeId, label: `${typeId} (not available)` }]), ...shown.map((c) => ({ value: c.id, label: c.title, group: choices.length > 6 ? CATEGORY_TITLE[c.info?.category ?? ""] ?? "Other" : undefined }))]} />
           {typeInfo ? <OptionsForm sections={sections} options={options} onChange={setOptions} errors={optErrs} /> : null}
           <Checkbox label="Use its own time range" description="Otherwise the panel follows the dashboard's range." checked={own !== null} onChange={(e) => setOwn((e.currentTarget as HTMLInputElement).checked ? { from: "now-1h", to: "now" } : null)} />
           {own && <RangePicker value={own} validate={rangeError} onChange={setOwn} label="Panel time range" />}

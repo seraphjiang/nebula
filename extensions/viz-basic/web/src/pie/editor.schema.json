@@ -53,6 +53,19 @@
           }
         },
         {
+          "path": "/reducer",
+          "widget": "select",
+          "label": "Series value",
+          "help": "For a range query: the value of each series that sizes its slice",
+          "options": [
+            "last",
+            "mean",
+            "min",
+            "max",
+            "sum"
+          ]
+        },
+        {
           "path": "/unit",
           "widget": "unit",
           "label": "Unit"

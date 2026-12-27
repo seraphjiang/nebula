@@ -27,6 +27,13 @@
         "string": 2,
         "number": 1
       }
+    },
+    {
+      "shape": "timeseries",
+      "min": {
+        "time": 1,
+        "number": 1
+      }
     }
   ],
   "capabilities": [
