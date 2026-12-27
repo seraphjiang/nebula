@@ -372,3 +372,7 @@ Pass 2 headline: step bars all met (add data source 4, install 5, correlate 4, f
 - [ ] R38-01 The R37 checks call DOM APIs an extension can replace (document.elementsFromPoint, window.MutationObserver, Element.prototype.matches, getComputedStyle, checkVisibility); with them patched the decoy-over-Allow attack still works (minor): capture the originals once at shell start before any extension loads and call them via Reflect.apply, lock those properties in boot.js, e2e test where an extension patches elementsFromPoint and confirm still refuses, document in docs/ISOLATION.md that capture has no first-use consent and the notice check is best effort
 - [ ] R38-02 Static operator tokens (AuthUnset) are not treated as automated and can submit feedback; the dialog back-off counts the person's own closes (about nine closes in two minutes lock the feedback dialog for about two minutes) (nit)
 - [ ] R38-03 Overlay search misses nested roots and extension dialog bodies; capture has no first-use consent (known gaps, defer unless R38-01 work makes them cheap)
+
+### Review pass 39
+- [ ] R39-01 (minor) gesture gate still reads patchable live APIs: use `native.now()`, capture the `userActivation` getter and `querySelectorAll` in `shell/native.ts`, add to the `boot.js` lock list, extend the e2e to patch them (app.ts, openDialog, pageguard.ts, overlayAbove).
+- [ ] R39-02 (nit) `shell/capture.ts` font inlining: fetch only URLs under `/_shell/` or `/ext/`, XML-escape the font-family values pasted into the SVG style.
