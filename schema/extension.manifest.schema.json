@@ -21,7 +21,7 @@
     "engines": {
       "type": "object",
       "required": ["nebula"],
-      "properties": { "nebula": { "type": "string", "description": "semver range" }, "sdk": { "type": "string" }, "ui": { "type": "string", "maxLength": 128, "description": "semver range of the shared @nebula/ui kit this extension was built against (the kit version the shell serves; docs/PERF.md, Shared kit). Out of range: the shell loads web.bundledEntry when there is one, otherwise refuses with a clear error. Absent: any kit." } }
+      "properties": { "nebula": { "type": "string", "description": "semver range" }, "sdk": { "type": "string" }, "viz": { "type": "string", "maxLength": 128, "description": "semver range of the visualization contract (VIZ_API_VERSION) the extension was built for." }, "ui": { "type": "string", "maxLength": 128, "description": "semver range of the shared @nebula/ui kit this extension was built against (the kit version the shell serves; docs/PERF.md, Shared kit). Out of range: the shell loads web.bundledEntry when there is one, otherwise refuses with a clear error. Absent: any kit." } }
     },
     "coreExtension": { "type": "boolean", "default": false, "description": "A required core extension: part of every deployment although it ships separately from the binary (docs/PROVISIONING.md). `nebula provision`, the dev server and the test harness install it with the default-on policy; bootstrap (X17.2) lists it. Only first-party extensions of the repository set it." },
     "web": {
@@ -63,6 +63,37 @@
               "capabilities": { "type": "array", "uniqueItems": true, "items": { "enum": ["logs", "metrics", "traces", "search", "sql"] }, "description": "What experiences may use it for. query and test are implied." },
               "queryLanguages": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,30}$" }, "description": "Language ids from the core language registry (ppl, promql, sql) the type accepts through POST /v1/query." },
               "testConnection": { "type": "boolean", "default": true, "description": "Whether the backend implements a connection test." }
+            }
+          }
+        },
+        "visualizations": {
+          "type": "array",
+          "maxItems": 64,
+          "description": "Visualization types this extension provides (ADR 0002). Core validates ids (unique per tenant) and schema sizes at install; the implementation is attached with ctx.viz.register(id, impl). Tenant admins can turn a whole pack or a single type off.",
+          "items": {
+            "type": "object",
+            "required": ["id", "version", "title"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "pattern": "^[a-z0-9]+(\\.[a-z0-9-]+)+$", "maxLength": 100, "description": "Globally unique, dotted, stable forever (saved dashboards store it), e.g. nebula.viz.pie." },
+              "version": { "type": "string", "maxLength": 64, "description": "Type version (semver); options schema changes follow semver." },
+              "title": { "type": "string", "minLength": 1, "maxLength": 80 },
+              "description": { "type": "string", "maxLength": 400 },
+              "icon": { "type": "string", "maxLength": 64, "description": "A kit icon name." },
+              "category": { "enum": ["basic", "time", "geo", "text", "builder", "experimental"] },
+              "aliases": { "type": "array", "maxItems": 32, "uniqueItems": true, "items": { "type": "string", "maxLength": 100 }, "description": "Ids importers and legacy panels map from (osd:pie, grafana:piechart). Advisory: never override an exact id." },
+              "engines": { "type": "object", "additionalProperties": false, "properties": { "viz": { "type": "string", "maxLength": 128, "description": "semver range of the visualization contract major the type was built for." } } },
+              "accepts": { "type": "array", "maxItems": 8, "items": { "type": "object", "required": ["shape"], "additionalProperties": false, "properties": {
+                "shape": { "enum": ["table", "timeseries", "trace"] },
+                "min": { "type": "object", "additionalProperties": false, "properties": { "string": { "type": "integer", "minimum": 0 }, "number": { "type": "integer", "minimum": 0 }, "time": { "type": "integer", "minimum": 0 } } },
+                "max": { "type": "object", "additionalProperties": false, "properties": { "frames": { "type": "integer", "minimum": 1 } } }
+              } } },
+              "optionsSchema": { "type": "object", "description": "JSON Schema 2020-12 of the saved options (64 KB cap, enforced by core)." },
+              "editorSchema": { "type": "object", "description": "UI schema over optionsSchema: sections, widgets, field bindings (64 KB cap, enforced by core)." },
+              "capabilities": { "type": "array", "uniqueItems": true, "items": { "enum": ["export-png", "export-svg", "export-csv", "brush", "click", "legend", "thresholds"] } },
+              "interactions": { "type": "array", "uniqueItems": true, "items": { "enum": ["filter", "timeRange", "hover", "select", "action", "options"] } },
+              "preview": { "type": "string", "maxLength": 200, "description": "Static thumbnail for the type chooser, relative path." },
+              "sizeHint": { "type": "object", "additionalProperties": false, "properties": { "minW": { "type": "integer", "minimum": 1 }, "minH": { "type": "integer", "minimum": 1 }, "defaultW": { "type": "integer", "minimum": 1 }, "defaultH": { "type": "integer", "minimum": 1 } } }
             }
           }
         },

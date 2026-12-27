@@ -3,6 +3,8 @@
 
 import type { PointsApi } from "./points";
 import type { TimeApi } from "./time";
+import type { VizApi } from "./viz";
+export * from "./viz";
 export type { TimeApi, TimeService, TimePersist, ResolvedRange } from "./time";
 export { resolveTimeRange, DEFAULT_TIME_RANGE } from "./time";
 
@@ -47,6 +49,8 @@ export interface ExtensionContext {
   readonly time: TimeApi;
   /** What the shell can say about the page the person is on: a picture and a description of it (X26). Each call needs its permission. */
   readonly page: PageApi;
+  /** Visualization types (ADR 0002): attach the implementation of a type declared in contributes.visualizations. Absent on hosts that predate VIZ_API_VERSION. */
+  readonly viz?: VizApi;
 }
 
 // ---------- UI (framework-agnostic micro-frontend contract) ----------
