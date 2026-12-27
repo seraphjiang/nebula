@@ -64,14 +64,9 @@ func runDev(args []string) error {
 	go func() { errc <- hs.ListenAndServe() }()
 	logf("http://%s  (dev tokens: dev-admin, dev-user, dev-other; events at /__dev/events)", *addr)
 
-	if err := sup.Start(ctx); err != nil {
+	if err := sup.StartWatching(ctx, *poll, *debounce); err != nil {
 		return err
 	}
-	changes, err := dev.Watch(ctx, abs, *poll, *debounce)
-	if err != nil {
-		return err
-	}
-	go sup.Serve(ctx, changes)
 	select {
 	case err := <-errc:
 		sup.Stop()
