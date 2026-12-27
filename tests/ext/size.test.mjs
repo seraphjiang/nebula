@@ -31,6 +31,8 @@ const BUDGET = { // gzip bytes: JS (includes its own copy of preact and the UI k
   "extensions/devtools": { js: 27_500, css: 2_500 },
   // X18 sample data: one form page (datasource, datasets, mode, options), plan table, installs with a remove dialog, seven commands; kit parts Alert, Badge, Button, Dialog, Input, Select. Measured 24.4 KB JS, 1.7 KB CSS gzip.
   "extensions/sample-data": { js: 30_400, css: 2_450 }, // X22: four step page, kit Checkbox/Radio, status dots, success state with links, own progress bar. Measured 29.1 KB JS, 2.4 KB CSS gzip.
+  // M9.6 Migration (nebula.migrate): list, five step wizard (source, scope and target, plan, run with progress, verify and report), query and dashboard tools, thirteen commands; kit Alert, Button, Checkbox, Dialog, Input, Radio, Select, RowMenu, StatusDot. Measured 35.9 KB JS, 2.6 KB CSS gzip.
+  "extensions/migrate": { js: 38_000, css: 3_000 },
 };
 for (const [dir, b] of Object.entries(BUDGET)) {
   test(`${dir} stays within its bundle budget`, async () => {
