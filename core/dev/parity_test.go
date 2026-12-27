@@ -45,7 +45,7 @@ func copyTree(t *testing.T, src, dst string) {
 	if err := os.MkdirAll(dst, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	skip := map[string]bool{"node_modules": true, ".git": true, ".claude": true, "dist": true, "bin": true, ".nebula": true}
+	skip := map[string]bool{"node_modules": true, ".git": true, ".claude": true, "dist": true, "bin": true, ".nebula": true, "reports": true, "test-results": true} // reports/ is written by other test groups while this one copies (docs/TEST-RUNNER.md)
 	err := filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
