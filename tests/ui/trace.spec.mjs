@@ -60,19 +60,19 @@ test.describe("Traces (fake OpenSearch)", () => {
     await page.getByTestId("f-service").fill("payment");
     await page.getByTestId("f-status").selectOption("error");
     await page.getByTestId("search").click();
-    await expect(page.getByTestId("search-status")).toContainText("1 traces");
+    await expect(page.getByTestId("search-status")).toContainText("1 trace ");
     await expect(page.locator('[data-testid="trace-row-0"]')).toHaveAttribute("data-trace", T1);
     await page.getByTestId("f-service").fill(""); await page.getByTestId("f-status").selectOption("any");
     await page.getByTestId("options").click(); // tags, operation, max duration and limit are under Options
     await page.getByTestId("f-tags").fill("http_route=/products");
     await page.getByTestId("search").click();
     await expect(page.locator('[data-testid="trace-row-0"]')).toHaveAttribute("data-trace", T2);
-    await expect(page.getByTestId("search-status")).toContainText("1 traces");
+    await expect(page.getByTestId("search-status")).toContainText("1 trace ");
     await page.getByTestId("f-tags").fill("");
     await showFilters(page);
     await page.getByTestId("f-min").fill("500");
     await page.getByTestId("search").click();
-    await expect(page.getByTestId("search-status")).toContainText("1 traces");
+    await expect(page.getByTestId("search-status")).toContainText("1 trace ");
     await expect(page.locator('[data-testid="trace-row-0"]')).toHaveAttribute("data-trace", T3);
     // validation happens before any request
     const before = fake.requests.length;
@@ -100,7 +100,7 @@ test.describe("Traces (fake OpenSearch)", () => {
     await expect(page.getByTestId("trace-title")).toHaveText("frontend GET /checkout");
     await expect(page.getByTestId("trace-meta")).toContainText("400 ms");
     await expect(page.getByTestId("trace-meta")).toContainText("5 spans");
-    await expect(page.getByTestId("trace-meta")).toContainText("1 errors");
+    await expect(page.getByTestId("trace-meta")).toContainText("1 error");
     expect(await rowIds(page)).toEqual([sid(1), sid(2), sid(3), sid(4), sid(5)]);
     const depth = (n) => page.getByTestId(`span-${sid(n)}`).getAttribute("data-depth");
     expect([await depth(1), await depth(2), await depth(3), await depth(4), await depth(5)]).toEqual(["0", "1", "1", "2", "2"]);

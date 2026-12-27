@@ -101,7 +101,7 @@ test.describe("toolbars and layout", () => {
     await page.getByTestId("query-text").fill("severity_text:ERROR");
     await page.getByTestId("query-text").press("Enter");
     await expect(page.getByTestId("pill-0")).toHaveText("severity_text:ERROR");
-    await expect(page.getByTestId("status")).toContainText("1 rows");
+    await expect(page.getByTestId("status")).toContainText("1 row");
     await context.close();
   });
 });
@@ -113,7 +113,7 @@ test.describe("keyboard", () => {
     await expect(page.locator(".nbd-toolbar-actions .nb-kbd").first()).toBeVisible();
     await page.getByTestId("query-text").fill("source=otel-logs-demo | where severity_text = 'ERROR'");
     await page.getByTestId("query-text").press("Control+Enter");
-    await expect(page.getByTestId("status")).toContainText("1 rows");
+    await expect(page.getByTestId("status")).toContainText("1 row");
     await context.close();
   });
   test("metrics: Ctrl+Enter runs; traces: Ctrl+Enter searches", async ({ browser }) => {
@@ -255,7 +255,7 @@ test.describe("X24.3 first open, shared range, pivots", () => {
     for (const t of ["f-operation", "f-max", "f-limit", "f-tags"]) await expect(page.getByTestId(t)).toHaveCount(0); // the rest is under Options
     await bar.getByLabel("Slower than").fill("500ms");
     await bar.getByLabel("Slower than").press("Enter");
-    await expect(page.getByTestId("search-status")).toContainText("1 traces");
+    await expect(page.getByTestId("search-status")).toContainText("1 trace ");
     await page.getByTestId("clear").click();
     await expect(page.getByTestId("search-status")).toContainText("3 traces");
     await page.getByTestId("options").click();
@@ -376,11 +376,12 @@ test.describe("screenshot baselines", () => {
 // the Traces tables align, and the trace page has one header.
 test.describe("narrow screens: toolbar row, Filters panel, results first, cards", () => {
   for (const [name, path] of PAGES) {
-    test(`${name}: one toolbar row; the other options open from Filters`, async ({ browser }) => {
+    test(`${name}: two toolbar rows (X25.27: the data source on its own row, so its name is whole; Filters and the action share the next); the other options open from Filters`, async ({ browser }) => {
       const { page, context } = await open(browser, path, { width: 390, height: 844 });
       const row = await page.locator(".nbd-toolbar :is(.nbd-toolbar-main > .nbd-group[data-primary], .nbd-toolbar > .nbd-filters-btn, .nbd-toolbar > .nbd-toolbar-actions)").evaluateAll((els) => els.filter((e) => e.getBoundingClientRect().width > 0).map((e) => Math.round(e.getBoundingClientRect().top)));
       expect(row.length, "primary group, Filters button and actions are all shown").toBe(3);
-      expect(Math.max(...row) - Math.min(...row), `tops ${row}`).toBeLessThanOrEqual(4);
+      expect(Math.abs(row[1] - row[2]), `Filters and the action share a row, tops ${row}`).toBeLessThanOrEqual(4);
+      expect(row[1] - row[0], `the data source is above them, tops ${row}`).toBeGreaterThanOrEqual(40);
       await expect(page.getByTestId("range-picker")).toBeHidden();
       const f = page.getByTestId("toolbar-filters");
       await expect(f).toHaveAttribute("aria-expanded", "false");

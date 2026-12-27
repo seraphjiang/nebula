@@ -21,6 +21,13 @@
 - **Pivots** (bound to the exact destination, `_shared/src/links.ts`): "Metrics for <service>" from a row, the Services table or a trace opens Metrics with that service as a filter and the same range; Metrics' "Traces for <service>" opens `/traces?service=...` and searches.
 - Commands: `set-range-link` is new; `set-range` changes the shared range while linked. Context for the agent (`trace_state`) is unchanged.
 
+## Phones (X25.28, X25.29)
+
+- **Phone targets**: at 640 px and below every control is at least 40 x 40 px (kit rules in `packages/ui`, the extension's own in `web/src/style.css`); `scripts/ux-metrics.mjs` records the smallest control of each screen as `minTarget`, and `tests/ui/x25-phone.spec.mjs` asserts it at 390.
+- **The list**: the summary is one line of four figures (it scrolls sideways when it must); a trace is a grid of 40 px cells (name, trace id, row menu) then start and duration, then spans and errors. The row menu is a cell of its row.
+- **The waterfall** is drawn stacked when its panel is under 560 px: each span is two lines (name with its duration, then the bar over the whole width), the figure is as wide as the panel (no sideways scroll), names are cut with an ellipsis only at the end when they do not fit, and a row is 46 px high. Wider panels keep the label column and bars side by side; a figure that still has to scroll shows a shadow at the edge that has more.
+- Counts use `plural()` (`extensions/_shared/src/count.ts`): "1 error", "2 errors".
+
 ## Queries per datasource type
 
 All go through `POST /v1/query`; nothing is concatenated from raw user text.

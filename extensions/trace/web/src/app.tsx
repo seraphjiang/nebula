@@ -5,6 +5,7 @@ import { ChartPanel, DataToolbar, ErrorState, KeyHint, RangePicker, RowMenu, Too
 import { rangeError } from "../../../_shared/src/timerange";
 import { OptionsButton, PageTitle, RangeLinkToggle, ScopeNotes, the } from "../../../_shared/src/scope";
 import { validService } from "../../../_shared/src/links";
+import { plural } from "../../../_shared/src/count";
 import { JourneyStrip } from "../../../_shared/src/journey-strip";
 import type { ExtensionContext } from "@nebula/sdk";
 import { fmtMs, pct, type Node, type TraceRow } from "./model";
@@ -60,7 +61,7 @@ function Results({ x, st, onService }: { x: TraceStore; st: State; onService?: (
       <div><dt>Median</dt><dd>{fmtMs(median)}</dd></div>
       <div><dt>Slowest</dt><dd><a class="tr-link" href={x.traceHref(slowest.traceId)} data-testid="trace-slowest" onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); x.openTrace(slowest.traceId); }}>{fmtMs(slowest.durationMs)}</a></dd></div>
     </dl>
-    <ChartPanel title="Traces" subtitle={<span class="tr-meta-ok" data-testid="search-status"><Icon name="check" size={13} /> {r.rows.length} traces in {r.ms} ms</span>} busy={r.phase === "loading"}
+    <ChartPanel title="Traces" subtitle={<span class="tr-meta-ok" data-testid="search-status"><Icon name="check" size={13} /> {plural(r.rows.length, "trace")} in {r.ms} ms</span>} busy={r.phase === "loading"}
       footer={st.dsId && x.backend() === "opensearch" ? "Counts include only the spans that match your filters." : "Spans, errors and duration cover the whole trace."}>
       <div class="tr-wrap">
         <table class="tr-table tr-cards" data-testid="trace-results">
@@ -306,7 +307,7 @@ export function TracePage({ x, id, ds }: { x: TraceStore; id: string; ds?: strin
           <>
             <header class="tr-head">
               <h1 class="nb-page-title" data-testid="trace-title">{info.rootService} {info.rootOperation}</h1>
-              <p class="tr-meta" data-testid="trace-meta"><Badge>{fmtMs(info.durationMs)}</Badge> <Badge>{info.spans} spans</Badge> <Badge>{info.services.length} services</Badge> {info.errors > 0 && <Badge tone="danger">{info.errors} errors</Badge>} <span class="nb-hint">{fmtStart(info.startMs)}</span> <TraceId id={id} /></p>
+              <p class="tr-meta" data-testid="trace-meta"><Badge>{fmtMs(info.durationMs)}</Badge> <Badge>{plural(info.spans, "span")}</Badge> <Badge>{plural(info.services.length, "service")}</Badge> {info.errors > 0 && <Badge tone="danger">{plural(info.errors, "error")}</Badge>} <span class="nb-hint">{fmtStart(info.startMs)}</span> <TraceId id={id} /></p>
             </header>
             <div class="tr-actions">
               <Button size="sm" variant="outline" onClick={() => x.expandAll()}>Expand all</Button><Button size="sm" variant="outline" onClick={() => x.collapseAll()}>Collapse all</Button>
