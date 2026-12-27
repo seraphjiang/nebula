@@ -47,6 +47,9 @@ const loaded = (page) => page.locator('[data-testid="migrate"]:not([data-loading
 const sel = (page, id, value) => page.getByTestId(id).selectOption(value);
 
 test.describe("Migration extension", () => {
+  // The tests chain through the server state (one deletes every job so the next ones start from the empty page; the 390 px screenshot shows the two jobs the
+  // pause test left). They run in file order in one worker: under fullyParallel the result depended on how the workers split them, which differs per shard.
+  test.describe.configure({ mode: "serial" });
   let env, src, dst, srcId, dstId;
   test.beforeAll(async () => {
     src = await startFakeMigrate({ docs: shopDocs(120) });
@@ -192,6 +195,25 @@ test.describe("Migration extension", () => {
   });
 
   test("390 px: the list, the connection form and the plan are usable without sideways scrolling", async ({ browser }, info) => {
+    // Known list state whatever ran before (the baseline screenshot shows exactly these two jobs, as the pause test leaves them): built through the API.
+    for (const j of (await env.api("GET", "/v1/migrate/jobs")).body.items) await env.api("DELETE", `/v1/migrate/jobs/${j.id}`);
+    const state = async (id) => (await env.api("GET", `/v1/migrate/jobs/${id}`)).body.state;
+    const until = async (id, want) => { for (let i = 0; i < 300 && (await state(id)) !== want; i++) await sleep(100); expect(await state(id)).toBe(want); };
+    const mk = async (name) => {
+      const id = (await env.api("POST", "/v1/migrate/jobs", { name, scope: { data: true }, source: { datasourceId: srcId }, sink: { datasourceId: dstId }, selection: { names: ["shop-*"] } })).body.id;
+      await env.api("POST", `/v1/migrate/jobs/${id}/plan`, {});
+      return id;
+    };
+    const done = await mk("Pausable");
+    await env.api("POST", `/v1/migrate/jobs/${done}/run`, { confirm: true });
+    await until(done, "completed");
+    src.state.delayMs = 700;
+    const cut = await mk("Cancelled one");
+    await env.api("POST", `/v1/migrate/jobs/${cut}/run`, { confirm: true });
+    await until(cut, "running");
+    await env.api("POST", `/v1/migrate/jobs/${cut}/cancel`, {});
+    await until(cut, "cancelled");
+    src.state.delayMs = 0;
     const { page, context } = await openOn(browser, env.srv.url, { path: "/migrate", viewport: { width: 390, height: 844 } });
     await loaded(page);
     const noOverflow = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
