@@ -37,6 +37,7 @@ test("add: the form comes from the type's schemas, secrets are redacted and writ
   const api = fakeApi(routes([], { "POST /v1/datasources": ds({ id: "n1", name: "New" }) }));
   const m = await mountShadow(<AdminDatasources api={api} />);
   await click(m.q('[data-testid="ds-add"]'));
+  await click(m.q('[data-testid="ds-type-opensearch"]'));
   assert.ok(m.q('[data-testid="datasource-form"]'));
   const secrets = m.q("[data-nebula-redact]");
   assert.ok(secrets.querySelector('input[type="password"]'), "password input inside the redacted container");
@@ -52,15 +53,32 @@ test("add: the form comes from the type's schemas, secrets are redacted and writ
   m.unmount();
 });
 
+test("X25.7: add opens on Prometheus with only the required field shown, the rest under Advanced, credentials folded; one Save and test creates then tests", async () => {
+  const api = fakeApi(routes([], { "POST /v1/datasources": ds({ id: "n1", name: "Prometheus", type: "prometheus" }), "POST /v1/datasources/n1/test": { ok: true } }));
+  const m = await mountShadow(<AdminDatasources api={api} />);
+  await click(m.q('[data-testid="ds-add"]'));
+  assert.equal(m.q('[data-testid="ds-type-prometheus"]').getAttribute("aria-checked"), "true", "the common type is preselected");
+  const form = m.q('[data-testid="datasource-form"]');
+  const shown = [...form.querySelectorAll("input, select, textarea")].filter((e) => !e.closest("details") && (e as HTMLInputElement).type !== "checkbox");
+  assert.equal(shown.length, 2, "name and the one required field only (plus the default switch)");
+  assert.equal(m.q('[data-testid="dialog-confirm"]').textContent, "Save and test");
+  await type(input(m, "dsf-baseUrl"), "http://prom.example:9090");
+  await click(m.q('[data-testid="dialog-confirm"]'));
+  assert.equal((api.calls.find((c) => c.method === "POST" && c.path === "/v1/datasources")!.body as { name: string }).name, "Prometheus", "an empty name takes the type's name");
+  assert.ok(api.calls.some((c) => c.path === "/v1/datasources/n1/test"), "tested in the same action");
+  assert.equal(m.qa('[role="dialog"]').length, 0);
+  m.unmount();
+});
+
 test("switching type swaps the generated fields; conditional fields become required", async () => {
   const m = await mountShadow(<AdminDatasources api={fakeApi(routes([]))} />);
   await click(m.q('[data-testid="ds-add"]'));
+  await click(m.q('[data-testid="ds-type-opensearch"]'));
   assert.ok(input(m, "dsf-authType"));
-  const t = input(m, "ds-type") as unknown as HTMLSelectElement;
-  t.value = "prometheus"; await fire(t, "change"); await settle();
+  await click(m.q('[data-testid="ds-type-prometheus"]'));
   assert.equal(m.shadow.getElementById("dsf-authType"), null);
   assert.equal(m.shadow.querySelector("[data-nebula-redact]")?.querySelectorAll("input").length ?? 0, 0, "no credential fields for a type without credentials");
-  t.value = "opensearch"; await fire(t, "change"); await settle();
+  await click(m.q('[data-testid="ds-type-opensearch"]'));
   const a = input(m, "dsf-authType") as unknown as HTMLSelectElement;
   a.value = "basic"; await fire(a, "change"); await settle();
   assert.match(m.shadow.querySelector('label[for="dsf-username"]')!.textContent!, /\*/);
@@ -142,6 +160,7 @@ test("R9-02: a link cannot fill the form (the URL is not an input), and a plain 
   assert.equal(m.q('[data-testid="ds-prefill-banner"]'), null);
   assert.equal(m.qa('[role="dialog"]').length, 0, "nothing opens by itself");
   await click(m.q('[data-testid="ds-add"]'));
+  await click(m.q('[data-testid="ds-type-opensearch"]'));
   assert.equal(m.q('[data-testid="ds-prefill-banner"]'), null);
   assert.equal(input(m, "dsc-password").disabled, false);
   assert.notEqual(input(m, "dsf-baseUrl").value, "https://evil.example");

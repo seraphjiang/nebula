@@ -66,7 +66,7 @@ test("Migration: no migrations is an empty state with a way forward, not a grey 
   const { m } = await mount(b);
   assert.match(m.q("h1").textContent!, /Migration/);
   assert.match(m.text(), /No migrations yet/);
-  assert.equal(m.qa('[data-testid="empty-new"]').length, 1);
+  assert.equal(m.qa('[data-testid="new-migration"]').length, 1, "X25.9: one New migration button on the empty page, not one in the header and one in the empty state");
   assert.equal(m.qa("input[type=checkbox]:not(.nb-checkbox)").length, 0, "no native checkbox");
   m.unmount();
 });

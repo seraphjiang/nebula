@@ -126,3 +126,6 @@
   .nbd-toolbar[data-collapsible="true"] .nbd-toolbar-sub { flex-direction: column; align-items: stretch; }
 }
 }
+
+/* X25.9: a words trigger for a grouped action ("Import") */
+.nbd-menu-btn-text { width: auto; gap: 6px; padding: 0 12px; height: var(--nb-control-h); border-color: var(--nb-border-strong); background: var(--nb-card); color: var(--nb-fg); font: inherit; font-size: var(--nb-text-sm); font-weight: 500; }

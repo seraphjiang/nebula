@@ -111,8 +111,6 @@ export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navi
   const stepAction = (s: (typeof steps)[number], primary: boolean) => s.cta ? (s.to
     ? <Button size="sm" variant={primary ? "primary" : "outline"} onClick={() => p.navigate(s.to)}>{s.cta}</Button>
     : <Button size="sm" variant="outline" onClick={() => void run("palette.open")}>{s.cta}</Button>) : null;
-  // "Jump back in" is never a blank gap: with no history it offers the apps as a starting point.
-  const suggested = visits.length === 0 ? apps.slice(0, 3) : [];
   const defaultSeen = new Set<string>();
   const attention = (exts ?? []).filter((e) => e.state === "revoked" || e.policy === "blocked" || (e.pendingPermissions?.length ?? 0) > 0);
   const fresh = ds !== null && ds.length === 0;
@@ -156,18 +154,15 @@ export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navi
       )}
 
       <div class="nbh-grid">
-        <section class="nb-section" aria-labelledby="nbh-recent">
-          <div class="nb-section-head"><h2 class="nb-section-title" id="nbh-recent">Jump back in</h2></div>
-          {visits.length === 0
-            ? (suggested.length > 0
-              ? <><ul class="nbh-list nb-stagger" aria-label="Suggested pages">{suggested.map((a) => (
-                  <li key={a.route}><a class="nbh-link" href={a.route} onClick={go(a.route)}><span class="nbh-ico"><Icon name={a.icon ?? "layers"} size={16} /></span><span class="nbh-main"><span class="nbh-title">{a.title}</span><span class="nbh-sub">Not opened yet</span></span><span class="nbh-meta">Open</span></a></li>
-                ))}</ul><p class="nbh-quiet">Pages you open will show up here.</p></>
-              : <div class="nbh-empty" data-testid="recent-empty"><Icon name="clock" size={18} /><div><strong>Nothing opened yet</strong><span>Pages you open will show up here.</span></div></div>)
-            : <ul class="nbh-list nb-stagger" aria-label="Recent pages">{visits.slice(0, 5).map((v) => (
+        {/* X25.9: "Jump back in" only exists once there is history. Before that the sidebar and the Apps list below are the way in, so the same destinations are not listed a third time. */}
+        {visits.length > 0 && (
+          <section class="nb-section" aria-labelledby="nbh-recent">
+            <div class="nb-section-head"><h2 class="nb-section-title" id="nbh-recent">Jump back in</h2></div>
+            <ul class="nbh-list nb-stagger" aria-label="Recent pages">{visits.slice(0, 5).map((v) => (
               <li key={v.route}><a class="nbh-link" href={v.route} onClick={go(v.route)}><span class="nbh-ico"><Icon name={p.items.find((i) => i.route === v.route)?.icon ?? "layers"} size={16} /></span><span class="nbh-main"><span class="nbh-title">{v.title}</span><span class="nbh-sub">{v.route}</span></span><span class="nbh-meta">{ago(v.at)}</span></a></li>
-            ))}</ul>}
-        </section>
+            ))}</ul>
+          </section>
+        )}
 
         <section class="nb-section" aria-labelledby="nbh-ds">
           <div class="nb-section-head"><h2 class="nb-section-title" id="nbh-ds">Data sources</h2>{p.isAdmin && <span class="nb-section-sub nbh-head-actions">{ds && ds.length > 0 && p.hasQuery && <Button size="sm" variant="ghost" data-testid="home-check-connections" loading={refreshing} onClick={() => void refresh()}>{refreshing ? "Checking…" : "Check connections"}</Button>}<a class="nb-link-quiet" href="/admin/datasources" onClick={go("/admin/datasources")}>Manage</a></span>}</div>

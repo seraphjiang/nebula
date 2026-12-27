@@ -24,7 +24,7 @@ const BUDGET = {
   "extensions/metrics": { js: 21300, css: 3500 },
   // X24.3 Traces: first-open list, filter bar, shared range with auto-widen, banner, duration units. Measured 21.0 KB JS / 3.8 KB CSS gzip (was 18.2 / 3.2).
   "extensions/trace": { js: 21600, css: 3960 },
-  "extensions/datasources": { js: 10100, css: 2550 },
+  "extensions/datasources": { js: 10700, css: 2700 }, // X25.7: type tiles, Save and test, folded credentials (+0.4 KB gzip)
   "extensions/devtools": { js: 11300, css: 2500 },
   "extensions/sample-data": { js: 8700, css: 2600 },
   // M9.6 Migration (nebula.migrate): list, five step wizard, query and dashboard tools, thirteen commands; kit shared via import map.

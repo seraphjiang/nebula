@@ -1,6 +1,6 @@
 // Admin > Extensions: installed list, store, revocations, audit log, settings (unsigned policy, trusted keys).
 import { hasOwnKit } from "../kitmode";
-import { useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useState } from "preact/hooks";
 import { RowMenu } from "@nebula/ui/data";
 import { Badge, Button, Dialog, EmptyState, Icon, Input, PageHeader, Select, Table, Tabs, ToastProvider, useToast } from "@nebula/ui";
 import { describeError, type Api } from "./api";
@@ -182,31 +182,66 @@ function InstalledTab(p: { o: Ops; version: number; changed(): void }) {
   );
 }
 
-function InstallDialog(p: { entry: StoreEntry; o: Ops; onClose(): void; onDone(msg: string): void }) {
+/** Same set, ignoring order: the permissions the install answered with must be exactly the ones the dialog showed before it grants them. */
+export const samePerms = (a: readonly string[], b: readonly string[]) => a.length === b.length && [...a].sort().join("\n") === [...b].sort().join("\n");
+type InstallResult = { message: string; ok: boolean; active: boolean };
+const FLASH = "nebula.flash";
+
+function InstallDialog(p: { entry: StoreEntry; o: Ops; onClose(): void; onDone(r: InstallResult): void }) {
   const { entry } = p;
   const signed = !!entry.verified;
   const [accept, setAccept] = useState(false);
+  const [policy, setPolicy] = useState<Policy>("opt-in");
+  const [forMe, setForMe] = useState(true);
   const act = useAction();
   const plan = useInstallPlan(p.o, entry.id);
+  const deps = (plan.data?.steps.length ?? 1) > 1; // dependencies are approved one by one in Installed: only the plain install is offered
+  const requested = entry.requestedPermissions ?? [];
+  const blocked = (!signed && !accept) || plan.loading || !plan.data?.ok;
+  const installOnly = () => act.run(async () => { await p.o.install(entry.id, !signed, installOptions(plan.data)); p.onDone({ message: `${label(entry)} installed. Approve it to make it available.`, ok: true, active: false }); });
+  // X25.8: install, approve the permissions listed above (and only those) and turn it on, in one action. The unsigned acknowledgement and the permission list are
+  // on the dialog itself; if the server asks for anything else than was shown, nothing is granted.
+  const installAndEnable = async () => {
+    let installed: Ext | undefined, failure = "";
+    const ok = await act.run(async () => {
+      try {
+        installed = await p.o.install(entry.id, !signed, installOptions(plan.data));
+        const pending = installed.pendingPermissions ?? [];
+        if (!pending.every((x) => requested.includes(x))) throw new Error("The server asks for permissions that were not listed here. It is installed but blocked: review it under Installed.");
+        await p.o.approve(entry.id, policy, pending);
+        if (policy === "opt-in" && forMe) await p.o.setMine(entry.id, true);
+      } catch (e) { failure = describeError(e); throw e; }
+    });
+    if (ok) p.onDone({ message: `${label(entry)} installed and ${policy === "opt-in" ? (forMe ? "turned on for you" : "available to opt in") : "on for everyone"} (${POLICY_SHORT[policy]}).`, ok: true, active: policy !== "opt-in" || forMe });
+    else if (installed) p.onDone({ message: `${label(entry)} was installed but not approved: ${failure}`, ok: false, active: false });
+  };
   return (
-    <Dialog open onClose={p.onClose} title={`Install ${label(entry)}`} description={`Version ${entry.latestVersion} by ${entry.publisher || "an unknown publisher"}. It starts blocked: nothing runs until you approve it.`}
-      actions={<Confirm busy={act.busy} onCancel={p.onClose} ok={plan.data && plan.data.steps.length > 1 ? `Install with ${plan.data.steps.length - 1} dependenc${plan.data.steps.length === 2 ? "y" : "ies"}` : "Install"} disabled={(!signed && !accept) || plan.loading || !plan.data?.ok}
-        onOk={async () => { if (await act.run(() => p.o.install(entry.id, !signed, installOptions(plan.data)))) p.onDone(`${label(entry)} installed. Approve it to make it available.`); }} />}>
+    <Dialog open onClose={p.onClose} title={`Install ${label(entry)}`} description={`Version ${entry.latestVersion} by ${entry.publisher || "an unknown publisher"}.`}
+      actions={<>
+        <Button variant="outline" data-testid="dialog-cancel" onClick={p.onClose} disabled={act.busy}>Cancel</Button>
+        <Button variant="outline" data-testid="install-only" onClick={() => void installOnly()} disabled={act.busy || blocked}>{deps ? `Install with ${plan.data!.steps.length - 1} dependenc${plan.data!.steps.length === 2 ? "y" : "ies"}` : "Install only"}</Button>
+        {!deps && <Button variant="primary" data-testid="install-enable" onClick={() => void installAndEnable()} disabled={act.busy || blocked}>{act.busy ? "Working..." : "Install and enable"}</Button>}
+      </>}>
       <p><Badge tone={signedBadge(signed).tone}>{signedBadge(signed).text}</Badge></p>
       {entry.description && <p>{entry.description}</p>}
-      <h3>Permissions it will ask for</h3>
-      <PermList perms={entry.requestedPermissions ?? []} />
+      <h3>Permissions it will be granted</h3>
+      <PermList perms={requested} />
       <InstallDeps plan={plan} />
       {!signed && (
-        <label class="nbv-check"><input type="checkbox" checked={accept} onChange={(e) => setAccept((e.target as HTMLInputElement).checked)} />
+        <label class="nbv-check"><input type="checkbox" checked={accept} data-testid="install-unsigned-ack" onChange={(e) => setAccept((e.target as HTMLInputElement).checked)} />
           <span>I understand this extension is not signed by a trusted publisher.</span></label>
       )}
+      {!deps && <>
+        <Select label="Who can use it" value={policy} onChange={(e) => setPolicy((e.target as HTMLSelectElement).value as Policy)} options={APPROVE_POLICIES.map((x) => ({ value: x, label: POLICY_HELP[x] }))} />
+        {policy === "opt-in" && <label class="nbv-check"><input type="checkbox" checked={forMe} data-testid="install-for-me" onChange={(e) => setForMe((e.target as HTMLInputElement).checked)} /><span>Turn it on for me now</span></label>}
+        <p class="nbv-muted">Install and enable grants exactly the permissions listed above. Choose Install only to review it later.</p>
+      </>}
       {act.error && <Alert>{act.error}</Alert>}
     </Dialog>
   );
 }
 
-function StoreTab(p: { o: Ops; version: number; onInstalled(): void }) {
+function StoreTab(p: { o: Ops; version: number; onInstalled(r: InstallResult): void }) {
   const [q, setQ] = useState(""), [applied, setApplied] = useState(""), [cat, setCat] = useState("");
   const cats = useAsync(() => p.o.store("", ""), [p.version]);
   const res = useAsync(() => p.o.store(applied, cat), [applied, cat, p.version]);
@@ -239,7 +274,7 @@ function StoreTab(p: { o: Ops; version: number; onInstalled(): void }) {
           </tbody>
         </Table></div>
       )}
-      {pick && <InstallDialog entry={pick} o={p.o} onClose={() => setPick(null)} onDone={(m) => { setPick(null); toast({ title: m, variant: "success" }); p.onInstalled(); res.reload(); }} />}
+      {pick && <InstallDialog entry={pick} o={p.o} onClose={() => setPick(null)} onDone={(r) => { setPick(null); toast({ title: r.message, variant: r.ok ? "success" : "error" }); p.onInstalled(r); res.reload(); }} />}
     </div>
   );
 }
@@ -332,18 +367,31 @@ function SettingsTab(p: { o: Ops }) {
   );
 }
 
-export function AdminExtensions(p: { api: Api; initialTab?: string; /** Inside Settings: the page already has a title. */ embedded?: boolean }) {
+/** The message a page reload after "Install and enable" carried over. */
+function Flash() {
+  const { toast } = useToast();
+  useEffect(() => {
+    try { const m = sessionStorage.getItem(FLASH); if (m) { sessionStorage.removeItem(FLASH); toast({ title: m, variant: "success" }); } } catch { /* ignore */ }
+  }, []);
+  return null;
+}
+
+export function AdminExtensions(p: { api: Api; initialTab?: string; /** Inside Settings: the page already has a title. */ embedded?: boolean; /** Reloads the page: a newly turned on extension joins the navigation once the page loads again (extensions load at start). */ reload?(): void }) {
   const o = useMemo(() => uiOps(p.api), [p.api]);
   const [tab, setTab] = useState(p.initialTab ?? "installed");
   const [version, setVersion] = useState(0);
   const bump = () => setVersion((v) => v + 1);
   return (
     <ToastProvider>
+      <Flash />
       <div class="nbv" data-view="admin-extensions">
         {!p.embedded && <PageHeader title="Extensions" description="Install, approve and control the extensions available in this workspace." />}
         <Tabs label="Extension administration" variant={p.embedded ? "pill" : "line"} value={tab} onChange={setTab} tabs={[
           { id: "installed", label: "Installed", content: <InstalledTab o={o} version={version} changed={bump} /> },
-          { id: "store", label: "Store", content: <StoreTab o={o} version={version} onInstalled={() => { bump(); setTab("installed"); }} /> },
+          { id: "store", label: "Store", content: <StoreTab o={o} version={version} onInstalled={(r) => {
+            bump(); setTab("installed");
+            if (r.ok && r.active && p.reload) { try { sessionStorage.setItem(FLASH, r.message); } catch { /* no storage: the page just reloads */ } p.reload(); }
+          }} /> },
           { id: "revocations", label: "Revocations", content: <RevocationsTab o={o} /> },
           { id: "audit", label: "Audit log", content: <AuditTab o={o} /> },
           { id: "settings", label: "Trust", content: <SettingsTab o={o} /> },

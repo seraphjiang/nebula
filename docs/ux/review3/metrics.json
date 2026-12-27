@@ -1194,13 +1194,13 @@
       "runs": 3
     },
     "add-data-source@1440": {
-      "steps": 7,
-      "clicks": 4,
-      "typed": 2,
+      "steps": 4,
+      "clicks": 3,
+      "typed": 1,
       "keys": 0,
-      "decisions": 1,
-      "ms": 5971,
-      "path": "Nav: Data sources > Add data source > Choose type > Name > URL > Save > Test",
+      "decisions": 0,
+      "ms": 1124,
+      "path": "Nav: Data sources > Add data source > URL > Save and test",
       "runs": 1
     },
     "add-sample-data@1440": {
@@ -1224,13 +1224,13 @@
       "runs": 1
     },
     "install-and-enable-extension@1440": {
-      "steps": 10,
-      "clicks": 10,
+      "steps": 5,
+      "clicks": 5,
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 7081,
-      "path": "Nav: Extensions > Tab: Store > Install > Accept unsigned > Confirm install > Review and approve > Approve (default opt-in) > Nav: My extensions > Turn on for me > Reload now",
+      "ms": 2000,
+      "path": "Nav: Extensions > Tab: Store > Install > Accept unsigned > Install and enable",
       "runs": 1
     },
     "reach:Explorer@390": {
@@ -1437,13 +1437,13 @@
       "runs": 3
     },
     "add-data-source@390": {
-      "steps": 8,
-      "clicks": 5,
-      "typed": 2,
+      "steps": 5,
+      "clicks": 4,
+      "typed": 1,
       "keys": 0,
-      "decisions": 1,
-      "ms": 1098,
-      "path": "Open navigation > Nav: Data sources > Add data source > Choose type > Name > URL > Save > Test",
+      "decisions": 0,
+      "ms": 961,
+      "path": "Open navigation > Nav: Data sources > Add data source > URL > Save and test",
       "runs": 1
     },
     "add-sample-data@390": {

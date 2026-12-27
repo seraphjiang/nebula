@@ -103,7 +103,7 @@
   },
   "add-data-source@1440": {
    "steps": {
-    "max": 7
+    "max": 4
    }
   },
   "add-sample-data@1440": {
@@ -118,7 +118,7 @@
   },
   "install-and-enable-extension@1440": {
    "steps": {
-    "max": 10
+    "max": 5
    }
   },
   "reach:Explorer@390": {
@@ -223,7 +223,7 @@
   },
   "add-data-source@390": {
    "steps": {
-    "max": 8
+    "max": 5
    }
   },
   "add-sample-data@390": {

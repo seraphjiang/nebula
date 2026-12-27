@@ -90,9 +90,9 @@ test("store tab: unsigned installs need an explicit acknowledgement; signed ones
   const m = await mountShadow(<AdminExtensions api={api} initialTab="store" />);
   assert.deepEqual(m.qa("select option").map((o) => o.textContent), ["All categories", "data", "tools"]);
   await click(m.qa("button").find((b) => b.getAttribute("aria-label") === "Install Unsigned one")!);
-  const install = () => m.qa('[role="dialog"] button').find((b) => b.textContent === "Install") as HTMLButtonElement;
+  const install = () => m.qa('[role="dialog"] button').find((b) => b.textContent === "Install only") as HTMLButtonElement;
   assert.equal(install().disabled, true);
-  const box = m.q<HTMLInputElement>('[role="dialog"] input[type="checkbox"]');
+  const box = m.q<HTMLInputElement>('[data-testid="install-unsigned-ack"]');
   box.checked = true; await fire(box, "change");
   assert.equal(install().disabled, false);
   await click(install());
@@ -101,8 +101,8 @@ test("store tab: unsigned installs need an explicit acknowledgement; signed ones
 
   const m2 = await mountShadow(<AdminExtensions api={api} initialTab="store" />);
   await click(m2.qa("button").find((b) => b.getAttribute("aria-label") === "Install Signed one")!);
-  assert.equal(m2.qa('[role="dialog"] input[type="checkbox"]').length, 0, "no acknowledgement for signed extensions");
-  await click(m2.qa('[role="dialog"] button').find((b) => b.textContent === "Install")!);
+  assert.equal(m2.qa('[data-testid="install-unsigned-ack"]').length, 0, "no acknowledgement for signed extensions");
+  await click(m2.qa('[role="dialog"] button').find((b) => b.textContent === "Install only")!);
   assert.deepEqual(api.calls.filter((c) => c.method === "POST" && c.path === "/v1/extensions").at(-1)!.body, { id: "b.signed", allowUnsigned: false });
   m2.unmount();
 });
@@ -174,7 +174,7 @@ test("store: a plan with problems cannot be installed and says why", async () =>
   const m = await mountShadow(<AdminExtensions api={api} initialTab="store" />);
   await click(m.qa("button").find((b) => b.getAttribute("aria-label") === "Install App")!); await settle();
   assert.match(m.q('[role="dialog"]').textContent!, /version out of range: a\.app requires a\.lib \^2/);
-  const btn = m.qa('[role="dialog"] button').find((b) => b.textContent === "Install") as HTMLButtonElement;
+  const btn = m.qa('[role="dialog"] button').find((b) => b.textContent === "Install only") as HTMLButtonElement;
   assert.equal(btn.disabled, true);
   m.unmount();
 });
@@ -189,5 +189,47 @@ test("uninstall names the extensions that need it and cascades only with the pla
   await click(m.qa('[role="dialog"] button').find((b) => b.textContent === "Uninstall")!); await settle();
   const del = api.calls.find((c) => c.method === "DELETE")!;
   assert.deepEqual(del.query, { cascade: "true", confirm: "nebula.hello+a.top" });
+  m.unmount();
+});
+
+// X25.8: install and enable in one action
+const entry = { id: "nebula.hello", name: "Hello", latestVersion: "0.1.0", publisher: "p", verified: false, categories: [], requestedPermissions: ["kv", "datasource:logs"] };
+const storeApi = (over: Record<string, unknown> = {}) => fakeApi({ "GET /v1/extensions": page([]), "GET /v1/store/extensions": page([entry]), "POST /v1/extensions/plan": plan(), "POST /v1/extensions": { ...hello },
+  "PATCH /v1/extensions/nebula.hello": { ...hello, policy: "opt-in", pendingPermissions: [] }, "PUT /v1/me/extensions/nebula.hello": { ...hello, enabled: true }, ...over });
+const dlgBtn = (m: ReturnType<typeof Object>, id: string) => m.q(`[role="dialog"] [data-testid="${id}"]`) as HTMLButtonElement;
+
+test("X25.8: one Install and enable installs, approves exactly the listed permissions, turns it on for me; the unsigned acknowledgement stays explicit", async () => {
+  const api = storeApi();
+  const m = await mountShadow(<AdminExtensions api={api} initialTab="store" reload={() => { (globalThis as { __reloaded?: number }).__reloaded = 1; }} />);
+  await click(m.qa("button").find((b) => b.getAttribute("aria-label") === "Install Hello")!);
+  assert.match(m.q('[role="dialog"]').textContent!, /kv/, "permissions are on the dialog before anything is granted");
+  assert.equal(dlgBtn(m, "install-enable").disabled, true, "unsigned: nothing happens until the acknowledgement is ticked");
+  const ack = m.q<HTMLInputElement>('[data-testid="install-unsigned-ack"]'); ack.checked = true; await fire(ack, "change");
+  assert.equal(dlgBtn(m, "install-enable").disabled, false);
+  await click(dlgBtn(m, "install-enable")); await settle();
+  assert.deepEqual(api.calls.filter((c) => c.method !== "GET" && c.path !== "/v1/extensions/plan").map((c) => `${c.method} ${c.path}`), ["POST /v1/extensions", "PATCH /v1/extensions/nebula.hello", "PUT /v1/me/extensions/nebula.hello"]);
+  assert.deepEqual(api.calls.find((c) => c.method === "POST" && c.path === "/v1/extensions")!.body, { id: "nebula.hello", allowUnsigned: true });
+  assert.deepEqual(api.calls.find((c) => c.method === "PATCH")!.body, { policy: "opt-in", grantPermissions: ["kv", "datasource:logs"] });
+  assert.equal((globalThis as { __reloaded?: number }).__reloaded, 1, "the page loads again by itself (no Reload now step)");
+  m.unmount();
+});
+
+test("X25.8: permissions that were not shown are never granted by the one-action install", async () => {
+  const api = storeApi({ "POST /v1/extensions": { ...hello, pendingPermissions: ["kv", "secrets:all"] } });
+  const m = await mountShadow(<AdminExtensions api={api} initialTab="store" />);
+  await click(m.qa("button").find((b) => b.getAttribute("aria-label") === "Install Hello")!);
+  const ack = m.q<HTMLInputElement>('[data-testid="install-unsigned-ack"]'); ack.checked = true; await fire(ack, "change");
+  await click(dlgBtn(m, "install-enable")); await settle();
+  assert.equal(api.calls.some((c) => c.method === "PATCH"), false, "no approval was sent");
+  m.unmount();
+});
+
+test("X25.8: Install only keeps the review-later path", async () => {
+  const api = storeApi();
+  const m = await mountShadow(<AdminExtensions api={api} initialTab="store" />);
+  await click(m.qa("button").find((b) => b.getAttribute("aria-label") === "Install Hello")!);
+  const ack = m.q<HTMLInputElement>('[data-testid="install-unsigned-ack"]'); ack.checked = true; await fire(ack, "change");
+  await click(dlgBtn(m, "install-only")); await settle();
+  assert.equal(api.calls.some((c) => c.method === "PATCH" || c.method === "PUT"), false);
   m.unmount();
 });

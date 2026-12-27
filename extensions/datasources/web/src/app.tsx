@@ -46,12 +46,29 @@ function FieldInput(p: { f: Field; value: string | boolean; required: boolean; e
     autocomplete={p.secret ? "new-password" : "off"} placeholder={p.placeholder} value={String(p.value)} onInput={(e) => p.onChange((e.target as HTMLInputElement).value)} />;
 }
 
-function DatasourceDialog(p: { svc: Service; types: DsType[]; edit?: Ds; prefill?: Prefill; onClose(): void; onDone(msg: string): void }) {
+// X25.7: the type picker is tiles, most used first: the type used last, then the common ones, then the rest in server order.
+const COMMON = ["prometheus", "opensearch", "clickhouse"];
+const LAST_KEY = "nebula.ds.lastType";
+const lastType = () => { try { return localStorage.getItem(LAST_KEY) ?? ""; } catch { return ""; } };
+const rememberType = (id: string) => { try { localStorage.setItem(LAST_KEY, id); } catch { /* private window: no memory */ } };
+export function orderTypes(types: DsType[], last = ""): DsType[] {
+  const rank = (t: DsType) => (t.id === last ? -1 : COMMON.includes(t.id) ? COMMON.indexOf(t.id) : COMMON.length);
+  return types.map((t, i) => ({ t, i })).sort((a, b) => rank(a.t) - rank(b.t) || a.i - b.i).map((x) => x.t);
+}
+/** Name used when the person leaves the name empty: the type's label, numbered when taken. */
+export function defaultName(label: string, taken: string[]): string {
+  if (!taken.includes(label)) return label;
+  for (let n = 2; ; n++) if (!taken.includes(`${label} ${n}`)) return `${label} ${n}`;
+}
+
+function DatasourceDialog(p: { svc: Service; types: DsType[]; names?: string[]; edit?: Ds; prefill?: Prefill; onClose(): void; onDone(msg: string, saved?: { id: string; test?: { ok: boolean; message?: string } | { error: string } }): void }) {
   const editing = !!p.edit;
-  const [typeId, setTypeId] = useState(p.edit?.type ?? (p.prefill && p.types.some((t) => t.id === p.prefill!.type) ? p.prefill.type : p.types[0]?.id) ?? "");
+  const ordered = useMemo(() => orderTypes(p.types, lastType()), [p.types]);
+  const [typeId, setTypeId] = useState(p.edit?.type ?? (p.prefill && p.types.some((t) => t.id === p.prefill!.type) ? p.prefill.type : ordered[0]?.id) ?? "");
   const type = p.types.find((t) => t.id === typeId);
   const cfgFields = useMemo(() => fieldsOf(type?.configSchema), [type]);
   const credFields = useMemo(() => fieldsOf(type?.credentialSchema, { basic: 99 }), [type]);
+  const defName = defaultName(type?.label ?? "", p.names ?? []);
   const [name, setName] = useState(p.edit?.name ?? p.prefill?.name ?? "");
   const [cfg, setCfgRaw] = useState<Values>(() => initialValues(fieldsOf(p.types.find((t) => t.id === typeId)?.configSchema), p.edit?.config ?? p.prefill?.config));
   const setCfg = (v: Values) => { if (cfgFields.some((f) => f.endpoint && v[f.key] !== cfg[f.key])) setConfirmed(false); setCfgRaw(v); };
@@ -62,6 +79,7 @@ function DatasourceDialog(p: { svc: Service; types: DsType[]; edit?: Ds; prefill
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string>();
   const [showAdv, setShowAdv] = useState(false);
+  const [showCreds, setShowCreds] = useState(!!p.prefill);
   // R9-02: a form filled in by a script or the assistant could aim a credential at a host of someone else's choosing. The person must see
   // the address and confirm it before the credential fields work; changing the address asks again.
   const preEndpoints = p.prefill ? cfgFields.filter((f) => f.endpoint && cfg[f.key] !== undefined && String(cfg[f.key]) !== "") : [];
@@ -74,27 +92,38 @@ function DatasourceDialog(p: { svc: Service; types: DsType[]; edit?: Ds; prefill
   };
   const needs = conditionalRequired(type?.configSchema, cfg);
   const credNeeds = conditionalRequired(type?.credentialSchema, cred);
-  const basic = cfgFields.filter((f) => !f.advanced || needs.has(f.key));
+  // only what the connection needs is shown first: required fields, fields a script pre-filled, and (on edit) fields that hold a value
+  const given = (f: Field) => (p.prefill || editing) && String(cfg[f.key] ?? "") !== "" && cfg[f.key] !== false && String(cfg[f.key]) !== String(f.default ?? "");
+  const basic = cfgFields.filter((f) => f.required || needs.has(f.key) || given(f));
   const adv = cfgFields.filter((f) => !basic.includes(f));
 
-  const submit = async () => {
+  const submit = async (test = !editing && type?.testConnection !== false) => {
     const errs: Record<string, string> = {};
-    if (!name.trim()) errs.name = "Required.";
+    const finalName = name.trim() || (editing ? "" : defName);
+    if (!finalName) errs.name = "Required.";
     const c = buildValue(cfgFields, cfg, type?.configSchema);
     const s = buildSecrets(credFields, cred, remove, type?.credentialSchema, editing);
     if (locked && Object.keys(s.secrets).length > 0) { setFailure("Confirm the address first: this form was pre-filled."); return; }
     Object.assign(errs, Object.fromEntries(Object.entries(c.errors).map(([k, v]) => ["c:" + k, v])), Object.fromEntries(Object.entries(s.errors).map(([k, v]) => ["s:" + k, v])));
     setErrors(errs);
-    if (Object.keys(errs).length) { if (Object.keys(c.errors).some((k) => adv.some((f) => f.key === k))) setShowAdv(true); return; }
+    if (Object.keys(errs).length) {
+      if (Object.keys(c.errors).some((k) => adv.some((f) => f.key === k))) setShowAdv(true);
+      if (Object.keys(s.errors).length) setShowCreds(true);
+      return;
+    }
     setBusy(true); setFailure(undefined);
     try {
       const hasSecrets = Object.keys(s.secrets).length > 0;
       if (editing) {
-        await p.svc.update(p.edit!.id, { name: name.trim(), config: c.value, ...(hasSecrets ? { secrets: s.secrets } : {}), ...(makeDefault ? { default: true } : {}) });
-        p.onDone(`${name.trim()} saved.`);
+        await p.svc.update(p.edit!.id, { name: finalName, config: c.value, ...(hasSecrets ? { secrets: s.secrets } : {}), ...(makeDefault ? { default: true } : {}) });
+        p.onDone(`${finalName} saved.`);
       } else {
-        await p.svc.create({ name: name.trim(), type: typeId, config: c.value, ...(hasSecrets ? { secrets: s.secrets } : {}), ...(makeDefault ? { default: true } : {}) });
-        p.onDone(`${name.trim()} added.`);
+        const made = await p.svc.create({ name: finalName, type: typeId, config: c.value, ...(hasSecrets ? { secrets: s.secrets } : {}), ...(makeDefault ? { default: true } : {}) });
+        rememberType(typeId);
+        // Save and test: the saved record is tested through the stored credentials (the test call carries none); a failed test keeps the source and says why.
+        let tested: { ok: boolean; message?: string } | { error: string } | undefined;
+        if (test) { try { tested = await p.svc.test(made.id); } catch (e) { tested = { error: describeError(e) }; } }
+        p.onDone(`${finalName} added.`, { id: made.id, test: tested });
       }
     } catch (e) { setFailure(describeError(e)); } finally { setBusy(false); }
   };
@@ -102,13 +131,25 @@ function DatasourceDialog(p: { svc: Service; types: DsType[]; edit?: Ds; prefill
   return (
     <Dialog open onClose={p.onClose} title={editing ? `Edit ${p.edit!.name}` : "Add a data source"}
       description={editing ? `${type?.label ?? p.edit!.type}. Leave a credential empty to keep the stored one.` : "Choose a type, name it and fill in how to connect."}
-      actions={<Confirm busy={busy} ok={editing ? "Save" : "Add data source"} onCancel={p.onClose} onOk={submit} />}>
+      actions={<>
+        <Button variant="outline" data-testid="dialog-cancel" onClick={p.onClose} disabled={busy}>Cancel</Button>
+        {!editing && type?.testConnection !== false && <Button variant="outline" data-testid="ds-save-only" onClick={() => void submit(false)} disabled={busy}>Save only</Button>}
+        <Button variant="primary" data-testid="dialog-confirm" onClick={() => void submit()} disabled={busy}>{busy ? "Working..." : editing ? "Save" : type?.testConnection === false ? "Add data source" : "Save and test"}</Button>
+      </>}>
       <form class="nbv-form" onSubmit={(e) => { e.preventDefault(); void submit(); }} autocomplete="off" data-testid="datasource-form">
         {!editing && (
-          <Select label="Type" id="ds-type" data-testid="ds-type" value={typeId} onChange={(e) => pick((e.target as HTMLSelectElement).value)}
-            options={p.types.map((t) => ({ value: t.id, label: t.source && t.source !== "builtin" ? `${t.label} (${t.source})` : t.label }))} />
+          <div class="nb-field" role="radiogroup" aria-label="Type" id="ds-type" data-testid="ds-type">
+            <span class="nb-label">Type</span>
+            <div class="nbv-tiles">
+              {ordered.map((t) => (
+                <button type="button" key={t.id} role="radio" aria-checked={t.id === typeId} class="nbv-tile" data-testid={`ds-type-${t.id}`} onClick={() => pick(t.id)}>
+                  {t.label}{t.source && t.source !== "builtin" ? <span class="nbv-sub">{t.source}</span> : null}
+                </button>
+              ))}
+            </div>
+          </div>
         )}
-        <Input label="Name *" id="ds-name" data-testid="ds-name" value={name} error={errors.name} onInput={(e) => setName((e.target as HTMLInputElement).value)} placeholder="e.g. Production logs" />
+        <Input label={editing ? "Name *" : "Name"} id="ds-name" data-testid="ds-name" value={name} error={errors.name} onInput={(e) => setName((e.target as HTMLInputElement).value)} placeholder={editing ? "e.g. Production logs" : defName} hint={editing ? undefined : "Leave empty to use the placeholder."} />
         {p.prefill && (
           <div class="nbv-prefill" role="alert" data-testid="ds-prefill-banner">
             <strong>This form was pre-filled by the assistant or a script.</strong> Check the address before you enter any credentials: they are sent to it.
@@ -118,12 +159,14 @@ function DatasourceDialog(p: { svc: Service; types: DsType[]; edit?: Ds; prefill
         )}
         {type && basic.map((f) => <FieldInput key={typeId + f.key} f={f} value={cfg[f.key] ?? ""} required={f.required || needs.has(f.key)} error={errors["c:" + f.key]} onChange={(v) => setCfg({ ...cfg, [f.key]: v })} />)}
         {adv.length > 0 && (
-          <details open={showAdv} onToggle={(e) => setShowAdv((e.target as HTMLDetailsElement).open)} class="nbv-detail">
+          <details open={showAdv} onToggle={(e) => setShowAdv((e.target as HTMLDetailsElement).open)} class="nbv-detail" data-testid="ds-advanced">
             <summary>Advanced ({adv.length})</summary>
             <div class="nbv-form">{adv.map((f) => <FieldInput key={typeId + f.key} f={f} value={cfg[f.key] ?? ""} required={false} error={errors["c:" + f.key]} onChange={(v) => setCfg({ ...cfg, [f.key]: v })} />)}</div>
           </details>
         )}
         {credFields.length > 0 && (
+          <details open={showCreds || credFields.some((f) => f.required) || credNeeds.size > 0} onToggle={(e) => setShowCreds((e.target as HTMLDetailsElement).open)} class="nbv-detail" data-testid="ds-credentials">
+          <summary data-testid="ds-creds-toggle"><Icon name="lock" size={13} /> Add credentials <span class="nbv-muted">optional</span></summary>
           <fieldset class="nbv-secrets" data-nebula-redact="" data-testid="ds-secrets">
             <legend><Icon name="lock" size={13} /> Credentials <span class="nbv-muted">write-only, encrypted at rest, never shown again</span></legend>
             {credFields.map((f) => (
@@ -134,6 +177,7 @@ function DatasourceDialog(p: { svc: Service; types: DsType[]; edit?: Ds; prefill
               </div>
             ))}
           </fieldset>
+          </details>
         )}
         {(!editing || !p.edit!.default) && <Switch label={editing ? "Make this the default of its type" : "Use as the default of its type"} checked={makeDefault} data-testid="ds-default" onChange={(e) => setMakeDefault((e.target as HTMLInputElement).checked)} />}
         {failure && <Alert><ErrText error={failure} /></Alert>}
@@ -235,7 +279,15 @@ function Datasources(p: { api: Api }) {
             </tbody>
           </Table></div>
         )}
-      {dlg?.kind === "add" && types.data && <DatasourceDialog svc={svc} types={types.data} prefill={prefill ?? undefined} onClose={() => setDlg(null)} onDone={(m) => { setDlg(null); toast({ title: m, variant: "success" }); reload(); }} />}
+      {dlg?.kind === "add" && types.data && <DatasourceDialog svc={svc} types={types.data} names={rows.map((r) => r.name)} prefill={prefill ?? undefined} onClose={() => setDlg(null)} onDone={(m, saved) => {
+        setDlg(null);
+        const now = new Date().toISOString();
+        const t = saved?.test;
+        if (saved && t) setResults((x) => ({ ...x, [saved.id]: "error" in t ? { id: saved.id, status: "error", reason: "failed", message: t.error, checkedAt: now } : t.ok ? { id: saved.id, status: "ok", checkedAt: now } : { id: saved.id, status: "error", reason: "failed", message: t.message ?? "Failed.", checkedAt: now } }));
+        const bad = t && ("error" in t || !t.ok);
+        toast(bad ? { title: `${m} The connection test failed.`, description: "error" in t ? t.error : t.message, variant: "error" } : { title: t ? `${m} The connection is healthy.` : m, variant: "success" });
+        reload();
+      }} />}
       {dlg?.kind === "edit" && types.data && <DatasourceDialog svc={svc} types={types.data} edit={dlg.ds} onClose={() => setDlg(null)} onDone={(m) => { setDlg(null); toast({ title: m, variant: "success" }); setResults((x) => { const { [dlg.ds.id]: _, ...rest } = x; return rest; }); reload(); }} />}
       {dlg?.kind === "delete" && (
         <Dialog open onClose={() => setDlg(null)} title={`Delete ${dlg.ds.name}?`}

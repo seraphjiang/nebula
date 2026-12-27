@@ -38,3 +38,9 @@
 
 .ds-loading{padding:16px;border:1px solid var(--nb-border);border-radius:var(--nb-radius-lg);background:var(--nb-card)}
 .ds-missing{margin:0;padding:14px 16px;border:1px solid var(--nb-warning-border);background:var(--nb-warning-bg);color:var(--nb-fg);border-radius:10px;max-width:40rem}
+/* X25.7: type picker tiles */
+.nbv-tiles{display:flex;flex-wrap:wrap;gap:8px}
+.nbv-tile{display:inline-flex;flex-direction:column;align-items:flex-start;gap:2px;min-height:40px;padding:8px 14px;border:1px solid var(--nb-border-strong);border-radius:var(--nb-radius);background:var(--nb-card);color:var(--nb-fg);font:inherit;font-size:var(--nb-text-sm);font-weight:500;cursor:pointer}
+.nbv-tile:hover{background:var(--nb-muted)}
+.nbv-tile[aria-checked="true"]{border-color:var(--nb-primary);box-shadow:0 0 0 1px var(--nb-primary);background:var(--nb-muted);font-weight:600}
+.nbv-tile:focus-visible{outline:2px solid var(--nb-primary);outline-offset:2px}

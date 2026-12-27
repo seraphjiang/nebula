@@ -126,7 +126,7 @@ for (const basePath of ["", "/nebula-test"]) {
       await row.getByRole("button", { name: "Install Hello" }).click();
       const dlg = view.getByRole("dialog");
       assert.equal(await dlg.getByText("kv", { exact: true }).count(), 1, "permission is listed for review");
-      const install = dlg.getByRole("button", { name: "Install", exact: true });
+      const install = dlg.getByRole("button", { name: "Install only", exact: true });
       assert.equal(await install.isDisabled(), true, "unsigned needs an explicit acknowledgement");
       await dlg.getByLabel(/not signed/).check();
       await install.click();
