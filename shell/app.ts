@@ -10,6 +10,7 @@ import { bindThemeSource } from "../packages/ui/src/themesource";
 import { createThemeManager } from "./theme/manager";
 import { createDiagnostics } from "./diagnostics";
 import { initCommands } from "./automation/instance";
+import { watchErrors, recentErrors } from "./pagelog";
 import type { installAutomation as InstallAutomation } from "./automation/install";
 import type { Disposable, ExtensionModule, MountProps, ThemeApi } from "@nebula/sdk";
 
@@ -44,6 +45,9 @@ const commands = initCommands({ scopes: boot.user.scopes, automation: automation
 let auto: ReturnType<typeof InstallAutomation> | undefined;
 const confirmReq = (r: import("./automation/commands").ConfirmRequest) => import("./automation/confirm").then((m) => (confirmDialog ??= m.createConfirm({ base, attachShadow }))(r));
 let confirmDialog: ((r: import("./automation/commands").ConfirmRequest) => Promise<boolean>) | undefined;
+// Closed shadow roots the shell created (route hosts, dialogs). Only the shell holds them: page capture and focus return use them, extensions never get one.
+const closedRoots = new WeakMap<Element, ShadowRoot>();
+watchErrors();
 const act = (id: string, input?: unknown) => { commands.ui(id, input).catch((e) => notify({ level: "error", title: "Could not do that", body: String(e?.message ?? e) })); };
 
 // ---- color mode: "system" (follow the OS), "light" or "dark"; the choice persists in localStorage ----
@@ -413,6 +417,7 @@ async function route() {
   host.dataset.extension = def.extensionId;
   // closed: no other code (another extension, the page) can reach into this root through host.shadowRoot
   const root2 = attachShadow.call(host, { mode: "closed" });
+  closedRoots.set(host, root2);
   const hostStyle = document.createElement("style");
   hostStyle.textContent = ":host{display:block;contain:content;color:var(--nb-fg);font:var(--nb-font-size)/var(--nb-leading) var(--nb-font)}";
   root2.append(hostStyle);
@@ -448,6 +453,37 @@ async function route() {
     root2.append(err);
   } finally { if (seq === routeSeq) loading.remove(); }
 }
+
+// ---- page services for extensions (ctx.ui.openDialog, ctx.page): lazy chunks, nothing is loaded until an extension uses them ----
+const extStyles = (id: string) => { const e = boot.extensions.find((x) => x.id === id); return (e?.manifest?.web?.styles ?? []).map((s) => `${base}/ext/${id}/${e!.version}/${s.replace(/^\.?\//, "")}${bust}`); };
+const pageServices = (() => {
+  let dialogs: Promise<ReturnType<typeof import("./dialogs").createDialogs>> | undefined;
+  const dlg = () => dialogs ??= import("./dialogs").then((m) => m.createDialogs({
+    base, attachShadow, stylesOf: extStyles, theme, pageRoot: () => root, remember: (h, r) => closedRoots.set(h, r), rootOf: (h) => closedRoots.get(h),
+    route: () => ({ path: currentPath(), params: {}, query: new URLSearchParams(location.search) }),
+  }));
+  return {
+    openDialog(extId: string, def: import("@nebula/sdk").DialogDef): import("@nebula/sdk").DialogHandle {
+      let real: { close(): void } | undefined, closed = false;
+      dlg().then((m) => { const h = m.open(extId, def); real = h; if (closed) h.close(); }).catch((e) => { console.error("[nebula] dialog failed", e); notify({ level: "error", title: "Could not open the dialog" }); });
+      return { close() { closed = true; real?.close(); }, dispose() { this.close(); } };
+    },
+    page: {
+      async capture(_ext: string, o?: { signal?: AbortSignal }) { return (await import("./capture")).capturePage({ rootOf: (h) => closedRoots.get(h) }, o?.signal); },
+      context(_ext: string, o?: { includeSensitive?: boolean }) {
+        // Synchronous, so the module is bundled with the (small) pagectx chunk the first call needs: it is imported at startup of the first extension that holds the permission.
+        if (!pageCtx) throw new Error("ctx.page.context is not ready yet");
+        return pageCtx({
+          path: currentPath(), query: location.search.slice(1), registry, theme: mode(), density, language: navigator.language, userAgent: navigator.userAgent,
+          viewport: { width: window.innerWidth, height: window.innerHeight, dpr: window.devicePixelRatio || 1 },
+          extensions: boot.extensions.filter((x) => x.manifest).map((x) => ({ id: x.id, version: x.version })), errors: recentErrors(), commands: commands.history().map((c) => ({ id: c.id, ok: c.ok, source: c.source })),
+        }, o);
+      },
+    },
+  };
+})();
+let pageCtx: ((f: { path: string; query: string; registry: typeof registry; theme: string; density: string; language: string; userAgent: string; viewport: { width: number; height: number; dpr: number }; extensions: { id: string; version: string }[]; errors: ReturnType<typeof recentErrors>; commands: { id: string; ok: boolean; source: string }[] }, o?: { includeSensitive?: boolean }) => import("@nebula/sdk").PageContextReport) | undefined;
+if (boot.extensions.some((x) => x.grantedPermissions.includes("page:context"))) import("./pagectx").then((m) => { pageCtx = (f, o) => m.buildPageContext({ ...f, registry: f.registry }, o); });
 
 // ---- extensions ----
 // the semver matcher is only fetched for an extension that declares engines.ui (first paint does not pay for it)
@@ -490,7 +526,7 @@ async function loadExtension(e: BootExt, suffix = "") {
       fetchImpl: diag.fetch(e.id),
       extension: { id: e.id, version: e.version }, grantedPermissions: e.grantedPermissions,
       tenant: boot.tenant, user: boot.user, basePath: base, headers: G.headers,
-      registry, bus, navigate, notify, declared: e.manifest?.contributes?.agent,
+      registry, bus, navigate, notify, declared: e.manifest?.contributes?.agent, openDialog: pageServices.openDialog, page: pageServices.page,
       declaredPoints: { provides: (e.manifest?.provides?.points ?? []).map((p) => p.id), contributes: Object.keys(e.manifest?.contributes?.points ?? {}) },
     });
     active.set(e.id, hc);

@@ -90,6 +90,14 @@ A core host service of `@nebula/sdk` (`packages/sdk/src/time.ts`), a platform pr
 - `resolveTimeRange`, `DEFAULT_TIME_RANGE` and the types are exported from `@nebula/sdk`. Tests: `packages/sdk/test/time.test.mjs`.
 - Manifest: no declaration is needed (nothing to review: the range is not data). Extensions that take a range from other sources keep working.
 
+## 2d. Dialog and page services: `ctx.ui.openDialog`, `ctx.page` (X26)
+
+Host services of `@nebula/sdk` that only the shell can provide (it holds the closed shadow roots), used by `nebula.feedback` (`docs/FEEDBACK.md`).
+- `ctx.ui.openDialog({ title, mount, size?, onClose? })` returns `{ close(), dispose() }`. The shell draws the modal (title, close button, Escape, focus trap, focus return, the page behind is inert) and mounts `mount` into its own closed shadow root with the extension's manifest styles. One dialog per extension. No permission: it only shows what the extension already owns.
+- `ctx.page.capture()` (permission `page:capture`) resolves `{ dataUrl (PNG), width, height, method: "dom" | "display-media", blanked }`: the visible page rendered by the shell, with `data-nebula-redact` elements and secret inputs blanked and `data-nebula-capture-ignore` elements (shell dialogs) left out. Only if rendering fails does it ask the browser (`display-media`).
+- `ctx.page.context({ includeSensitive? })` (permission `page:context`) returns `{ entries, data }`: route, extensions and versions, screen, browser, recent client errors and command names, and extension snapshots by the agent context rules (sensitive ones only when `includeSensitive` is true). Secrets are masked at every depth.
+- Both permissions are listed in the manifest schema and shown in the install review in plain words.
+
 ## 3. How we keep the contracts honest
 - **Single source of truth.** `openapi.yaml` and the manifest schema are hand-written first. The Go server, the TypeScript client, MCP tools and docs are generated from them. A CI check fails if generated code is stale.
 - **Contract tests.** Each operation has a fixture. The same fixtures run against REST and MCP.
