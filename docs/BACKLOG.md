@@ -334,3 +334,4 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 - [ ] X25.13 Dashboards: real query field for panels instead of raw JSON; 12px minimum font; mobile tab bar
 - [ ] X25.14 Unmeasured in pass 1: real latency, API token creation on the live site, extension policy and install at 390px (row menu did not open in 3 automated attempts), keyboard-only effort, screen reader, zoom, dark mode scoring
 - [ ] X25.15 Ratchet: docs/ux/review3/budget-ratchet.json must pass; budget-target.json fails today by design; tighten each pass
+- [ ] R35-01 metricsLink (extensions/_shared/src/links.ts) hardcodes http_requests_total{service=...} and omits \n in escaping (nit): use the datasource names and escape \n [lane D]
