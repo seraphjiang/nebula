@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"nebula.dev/nebula/core/server/store"
@@ -102,6 +103,13 @@ func (c *Config) tenantOverrides(ctx context.Context, tenantID string) (map[stri
 			continue
 		}
 		if v, err := parseValue(k, in); err == nil {
+			// A restored or hand edited override that loosens a security key is ignored with a tenant alarm (S-049).
+			if e, _ := c.entry(name); c.securityEnforced() && c.Looser(name, v, e.val) {
+				c.smu.Lock()
+				c.setAlarm(SecurityAlarm{Key: name, Tenant: tenantID, Requested: jsonOf(v), Kept: jsonOf(e.val), Source: LayerTenant})
+				c.smu.Unlock()
+				continue
+			}
 			m[name] = v
 		}
 	}
@@ -203,6 +211,21 @@ func (c *Config) PatchTenant(ctx context.Context, p Patch, dryRun bool) ([]Chang
 		}
 		res = append(res, ChangeResult{Key: name, Before: jsonOf(before), After: jsonOf(e.val), Source: e.src})
 	}
+	if c.securityEnforced() {
+		var loosened []string
+		for _, r := range res {
+			if c.Looser(r.Key, fromJSON(c.reg, r.Key, r.After), fromJSON(c.reg, r.Key, r.Before)) {
+				loosened = append(loosened, r.Key)
+			}
+		}
+		if len(loosened) > 0 {
+			for _, name := range loosened {
+				c.auditRecord(ctx, AuditEvent{Time: time.Now().UTC(), Tenant: pr.TenantID, User: pr.UserID, Action: "config.security.denied", Target: name,
+					Before: format(valueOf(res, name, true)), After: format(valueOf(res, name, false)), Outcome: "denied", Source: tenant.SourceFrom(ctx)})
+			}
+			return nil, &LoosenError{Keys: loosened}
+		}
+	}
 	if dryRun {
 		return res, nil
 	}
@@ -213,7 +236,7 @@ func (c *Config) PatchTenant(ctx context.Context, p Patch, dryRun bool) ([]Chang
 			return nil, err
 		}
 		changes = append(changes, Change{Key: name, Source: LayerTenant, Tenant: pr.TenantID})
-		c.aud.Record(ctx, AuditEvent{Time: time.Now().UTC(), Tenant: pr.TenantID, User: pr.UserID, Action: "config.set", Target: name,
+		c.auditRecord(ctx, AuditEvent{Time: time.Now().UTC(), Tenant: pr.TenantID, User: pr.UserID, Action: c.auditAction("config.set", name), Target: name,
 			Before: format(valueOf(res, name, true)), After: format(v), Outcome: "ok", Source: tenant.SourceFrom(ctx)})
 	}
 	for _, name := range unset {
@@ -221,7 +244,7 @@ func (c *Config) PatchTenant(ctx context.Context, p Patch, dryRun bool) ([]Chang
 			return nil, err
 		}
 		changes = append(changes, Change{Key: name, Source: LayerTenant, Tenant: pr.TenantID})
-		c.aud.Record(ctx, AuditEvent{Time: time.Now().UTC(), Tenant: pr.TenantID, User: pr.UserID, Action: "config.unset", Target: name,
+		c.auditRecord(ctx, AuditEvent{Time: time.Now().UTC(), Tenant: pr.TenantID, User: pr.UserID, Action: c.auditAction("config.unset", name), Target: name,
 			Before: format(valueOf(res, name, true)), Outcome: "ok", Source: tenant.SourceFrom(ctx)})
 	}
 	c.dropCache(pr.TenantID)
@@ -248,4 +271,31 @@ func sortedKeys[V any](m map[string]V) []string {
 	}
 	sortStrings(out)
 	return out
+}
+
+// fromJSON turns a ChangeResult value (the jsonOf rendering) back into the typed value for comparison.
+func fromJSON(r *Registry, name string, v any) any {
+	k, ok := r.Lookup(name)
+	if !ok {
+		return v
+	}
+	if t, err := parseValue(k, v); err == nil {
+		return t
+	}
+	return v
+}
+
+func (c *Config) auditRecord(ctx context.Context, e AuditEvent) {
+	c.smu.Lock()
+	a := c.aud
+	c.smu.Unlock()
+	a.Record(ctx, e)
+}
+
+// auditAction names the row: registered security keys get config.security.set / .unset so their history is one filter.
+func (c *Config) auditAction(base, key string) string {
+	if _, ok := c.reg.strictness(key); ok {
+		return strings.Replace(base, "config.", "config.security.", 1)
+	}
+	return base
 }

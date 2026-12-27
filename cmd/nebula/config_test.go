@@ -161,7 +161,9 @@ func newAPIEnv(t *testing.T, envVars map[string]string) *apiEnv {
 		config.Key{Name: "server.addr", Type: config.String, Default: "127.0.0.1:1", Description: "listen"},
 		config.Key{Name: "auth.secret", Type: config.String, Secret: true, Description: "s", Env: "T_SECRET"},
 		config.Key{Name: "ui.banner", Type: config.String, Tenant: true, Hot: true, Description: "banner"},
+		config.Key{Name: "ui.level", Type: config.String, Default: "low", Enum: []string{"low", "high"}, Tenant: true, Hot: true, Description: "level"},
 	)
+	reg.RegisterSecurity("ui.level", config.OrderedStrictest("high", "low").TenantOnly())
 	flags.Register(reg)
 	cfg, err := config.Load(config.Options{Registry: reg, Env: func(k string) string { return envVars[k] }})
 	if err != nil {
@@ -205,7 +207,7 @@ func newAPIEnv(t *testing.T, envVars map[string]string) *apiEnv {
 		return tenant.Principal{TenantID: tn, UserID: u, Roles: []string{"member"}, Scopes: scopes}
 	}
 	srv, err := httpapi.New(httpapi.Config{Version: "t", AllowUnhandled: true, Modules: []httpapi.Module{mod, ds.Module()}, Auth: []httpapi.Authenticator{httpapi.TokenAuth{
-		"admin-a": pr("A", "adm", "admin"), "user-a": pr("A", "u1", "read"), "admin-b": pr("B", "adm", "admin"),
+		"admin-a": pr("A", "adm", "admin"), "user-a": pr("A", "u1", "read"), "admin-b": pr("B", "adm", "admin"), "auto-a": pr("A", "bot", "admin", httpapi.ApproveAuto),
 	}}}, sp, extensions.New(store.NewMemory(), cat, extensions.Config{}), cat)
 	if err != nil {
 		t.Fatal(err)
@@ -236,6 +238,13 @@ func (e *apiEnv) do(method, path, token string, body any) (int, map[string]any, 
 	var m map[string]any
 	_ = json.Unmarshal(raw, &m)
 	return res.StatusCode, m, string(raw)
+}
+
+// do2 posts JSON and returns the raw body (MCP answers are JSON-RPC, not the REST shape).
+func (e *apiEnv) do2(method, path, token string, body any) string {
+	e.t.Helper()
+	_, _, raw := e.do(method, path, token, body)
+	return raw
 }
 
 func TestConfigAPI(t *testing.T) {

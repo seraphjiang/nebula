@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -46,7 +47,7 @@ func TestAutomationEnabledTable(t *testing.T) {
 				cfg := loadEnv(t, file, env, ts)
 				tenantID := fmt.Sprintf("T%d", n)
 				if tn != "none" {
-					if _, err := cfg.PatchTenant(principalCtx(tenantID), config.Patch{Set: map[string]any{"ui.automation.enabled": tn == "true"}}, false); err != nil {
+					if _, err := cfg.PatchTenant(principalCtx(tenantID), config.Patch{Set: map[string]any{"ui.automation.enabled": tn == "true"}}, false); err != nil && !errors.Is(err, config.ErrLoosensSecurity) { // loosening is refused (S-049); the effective value is the stricter one either way
 						t.Fatal(err)
 					}
 				}
@@ -104,7 +105,7 @@ func TestAutomationTenantCanOnlySwitchOffAndThemeIsPerTenant(t *testing.T) {
 	}
 	// a tenant cannot switch it on when the platform has it off
 	off := loadEnv(t, "", nil, ts)
-	if _, err := off.PatchTenant(principalCtx("C"), config.Patch{Set: map[string]any{"ui.automation.enabled": true}}, false); err != nil {
+	if _, err := off.PatchTenant(principalCtx("C"), config.Patch{Set: map[string]any{"ui.automation.enabled": true}}, false); err != nil && !errors.Is(err, config.ErrLoosensSecurity) { // loosening is refused (S-049); the effective value is the stricter one either way
 		t.Fatal(err)
 	}
 	if automationEnabled(off, principalCtx("C"), false) {
@@ -135,7 +136,7 @@ func TestDevtoolsEnabledTable(t *testing.T) {
 				cfg := loadEnv(t, file, env, ts)
 				tenantID := fmt.Sprintf("D%d", n)
 				if tn != "none" {
-					if _, err := cfg.PatchTenant(principalCtx(tenantID), config.Patch{Set: map[string]any{"ui.devtools.enabled": tn == "true"}}, false); err != nil {
+					if _, err := cfg.PatchTenant(principalCtx(tenantID), config.Patch{Set: map[string]any{"ui.devtools.enabled": tn == "true"}}, false); err != nil && !errors.Is(err, config.ErrLoosensSecurity) { // loosening is refused (S-049); the effective value is the stricter one either way
 						t.Fatal(err)
 					}
 				}

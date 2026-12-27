@@ -19,7 +19,7 @@ func (c *Config) Module() httpapi.Module {
 			if err != nil {
 				return nil, apierr.Internal()
 			}
-			return map[string]any{"items": items}, nil
+			return map[string]any{"items": items, "security": c.SecurityStatus(ctx)}, nil
 		},
 		"patchConfig": func(ctx context.Context, r *httpapi.Request) (any, error) {
 			var p Patch
@@ -43,6 +43,9 @@ func toAPIError(err error) error {
 			d = append(d, apierr.Detail{Path: i.Key, Issue: i.Message})
 		}
 		return apierr.Validation("the configuration change is invalid", "Fix the listed keys; GET /v1/config shows which keys tenants may override.", d...)
+	}
+	if errors.Is(err, ErrLoosensSecurity) {
+		return apierr.Forbidden("security_setting_locked", err.Error(), "Security settings only tighten. Leave the value as it is; there is no in-product way to loosen it.")
 	}
 	if errors.Is(err, tenant.ErrNoTenant) {
 		return apierr.Unauthorized("missing or invalid credentials")

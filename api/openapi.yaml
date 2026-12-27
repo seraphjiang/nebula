@@ -1074,6 +1074,7 @@ paths:
       x-nebula-scope: admin
       tags: [config]
       summary: Set or remove this tenant's overrides of tenant-overridable keys (admin)
+      description: A security setting only moves toward stricter (S-049); a change that loosens one is refused with 403 security_setting_locked and an audit row. There is no step-up or break glass.
       x-nebula-mcp: { readOnly: false, requiresApproval: true }
       parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
       requestBody:
@@ -1357,6 +1358,7 @@ paths:
   /v1/journeys:
     get:
       operationId: journeyList
+      x-nebula-authz: { check: self }
       x-nebula-scope: read
       x-nebula-authz: { check: owner-or-admin }
       tags: [journeys]
@@ -1371,6 +1373,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     post:
       operationId: journeyIngest
+      x-nebula-authz: { check: self }
       x-nebula-scope: read
       x-nebula-authz: { check: self }
       x-nebula-session-only: true
@@ -1384,6 +1387,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     delete:
       operationId: journeyDelete
+      x-nebula-authz: { check: self }
       x-nebula-scope: read
       x-nebula-authz: { check: owner-or-admin }
       tags: [journeys]
@@ -1398,6 +1402,7 @@ paths:
   /v1/journeys/pause:
     get:
       operationId: journeyPauseGet
+      x-nebula-authz: { check: self }
       x-nebula-scope: read
       x-nebula-authz: { check: self }
       tags: [journeys]
@@ -1407,6 +1412,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     put:
       operationId: journeyPauseSet
+      x-nebula-authz: { check: self }
       x-nebula-scope: read
       x-nebula-authz: { check: self }
       x-nebula-session-only: true
@@ -1423,6 +1429,7 @@ paths:
       - { name: id, in: path, required: true, schema: { type: string, pattern: "^[0-9A-HJKMNP-TV-Z]{26}$" } }
     get:
       operationId: journeyGet
+      x-nebula-authz: { check: self }
       x-nebula-scope: read
       x-nebula-authz: { check: owner-or-admin }
       tags: [journeys]
@@ -2403,7 +2410,16 @@ components:
     ConfigList:
       type: object
       required: [items]
-      properties: { items: { type: array, items: { $ref: "#/components/schemas/ConfigEntry" } } }
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/ConfigEntry" } }
+        security:
+          type: object
+          description: "Interim security ratchet (S-049): floors of the security settings, and alarms for ignored attempts to loosen one (platform value from file, environment, flag or reload, or a restored tenant override). Degraded is the same bit the public /healthz shows."
+          properties:
+            enforced: { type: boolean, description: "false in development and test mode" }
+            degraded: { type: boolean }
+            floors: { type: object, additionalProperties: true }
+            alarms: { type: array, items: { type: object, additionalProperties: true } }
     ConfigPatch:
       type: object
       additionalProperties: false

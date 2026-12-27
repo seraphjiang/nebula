@@ -29,6 +29,9 @@ func (s *Server) buildHandlers() map[string]Handler {
 	return map[string]Handler{
 		"getHealth": func(ctx context.Context, r *Request) (any, error) {
 			out := map[string]string{"status": "ok"}
+			if s.cfg.Degraded != nil && s.cfg.Degraded() {
+				out["status"] = "degraded"
+			}
 			if s.cfg.HealthVersion {
 				out["version"] = s.cfg.Version
 			}
