@@ -1,0 +1,42 @@
+{
+  "name": "terms",
+  "meta": {
+    "shape": "table"
+  },
+  "fields": [
+    {
+      "name": "term",
+      "type": "string"
+    },
+    {
+      "name": "count",
+      "type": "number"
+    }
+  ],
+  "values": [
+    [
+      "error",
+      "timeout",
+      "retry",
+      "checkout",
+      "cart",
+      "search",
+      "payment",
+      "email",
+      "cache",
+      "queue"
+    ],
+    [
+      120,
+      80,
+      60,
+      45,
+      40,
+      30,
+      22,
+      15,
+      9,
+      4
+    ]
+  ]
+}

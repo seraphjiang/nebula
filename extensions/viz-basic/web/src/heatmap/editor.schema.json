@@ -1,0 +1,45 @@
+{
+  "sections": [
+    {
+      "id": "colour",
+      "title": "Colour scale",
+      "fields": [
+        {
+          "path": "/scale",
+          "widget": "segmented",
+          "label": "Scale",
+          "options": [
+            "linear",
+            "log"
+          ]
+        },
+        {
+          "path": "/min",
+          "widget": "number",
+          "label": "Minimum"
+        },
+        {
+          "path": "/max",
+          "widget": "number",
+          "label": "Maximum"
+        }
+      ]
+    },
+    {
+      "id": "display",
+      "title": "Display",
+      "fields": [
+        {
+          "path": "/unit",
+          "widget": "unit",
+          "label": "Unit"
+        },
+        {
+          "path": "/showValues",
+          "widget": "toggle",
+          "label": "Cell values"
+        }
+      ]
+    }
+  ]
+}

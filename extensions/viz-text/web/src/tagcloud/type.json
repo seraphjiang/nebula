@@ -1,0 +1,39 @@
+{
+  "id": "nebula.viz.tagcloud",
+  "version": "1.0.0",
+  "title": "Tag cloud",
+  "description": "Words sized by weight; click a word to use it as a filter.",
+  "icon": "tags",
+  "category": "text",
+  "aliases": [
+    "osd:tagcloud"
+  ],
+  "engines": {
+    "viz": "^1.0.0"
+  },
+  "accepts": [
+    {
+      "shape": "table",
+      "min": {
+        "string": 1,
+        "number": 1
+      },
+      "max": {
+        "frames": 1
+      }
+    }
+  ],
+  "capabilities": [
+    "click"
+  ],
+  "interactions": [
+    "filter"
+  ],
+  "preview": "web/src/tagcloud/preview.svg",
+  "sizeHint": {
+    "minW": 3,
+    "minH": 2,
+    "defaultW": 4,
+    "defaultH": 3
+  }
+}

@@ -72,3 +72,22 @@ basic: timeseries (line, area), bar (vertical, horizontal, grouped, stacked, per
 - Common option groups every type reuses through the kit editor widgets: `unit`, `decimals`, `thresholds`, `legend`, `tooltip`, `axes`, `mappings` (value to text/colour), `links` (click-through), `overrides` (per series or field).
 - Frames shape contract: `docs/INTERFACES.md` (table, timeseries, trace). Each type's `accepts` says what it needs; the type chooser greys out types that cannot draw the current frames and explains why.
 - Import mapping (X28.8): OSD saved visualization `visState.type` values (`line`, `area`, `histogram`, `horizontal_bar`, `pie`, `table`, `metric`, `gauge`, `goal`, `heatmap`, `tagcloud`, `markdown`, `input_control_vis`, `region_map`, `tile_map`, `metrics` (TSVB), `vega`, `timelion`) and Grafana panel `type` values (`timeseries`, `barchart`, `piechart`, `stat`, `gauge`, `table`, `heatmap`, `state-timeline`, `status-history`, `bargauge`, `histogram`, `text`, `geomap`, `nodeGraph`, `flamegraph`, `logs`) map through the `aliases` of the registered types; an unknown or uninstalled type imports as a placeholder panel (fallback panel, ADR 0002 section 7).
+
+## Status of wave 1 packs (X28.3, X28.4)
+
+Built in `extensions/viz-basic`, `viz-text`, `viz-controls` against the contract in `packages/sdk/src/viz.ts` and tested with fakes (`npm run test:viz`); they register through `ctx.viz.register` and do nothing on a host without it. Each type folder holds `options.schema.json`, `editor.schema.json`, `preview.svg`, `type.json` and fixtures in `fixtures/<type>/`; `nebula.json` is generated from them (`node gen-manifest.mjs`, `--check` in the tests).
+
+| Type | State | Not yet |
+|---|---|---|
+| timeseries | line, area, stacked, percent, step, thresholds, legend, brush and click events | smooth interpolation, multi axis, series overrides, annotations |
+| bar | vertical, horizontal, grouped, stacked, percent, split field, limit | "other" bucket, thresholds |
+| pie | pie, donut, limit with Other, legend with values | |
+| stat | reducers, several tiles, sparkline, thresholds, colour value or background | text size, value mappings |
+| gauge, goal | value, min and max, thresholds, arc or half, horizontal or vertical goal | goal ranges |
+| table | sort, pages, totals, hidden columns, row click | column widths, cell types (bar, link, sparkline), split tables |
+| heatmap | time or category x, log scale, range, keyboard | colour schemes |
+| markdown | safe renderer, `${variable}` | nested lists, tables |
+| tagcloud | weight scale, click to filter, keyboard | rotation, spiral layout |
+| controls | option list, multi select, range, text; emits `options` | dynamic options query, parent controls |
+
+Data table toggle, PNG, CSV and the loading, empty-by-host and error states belong to `VizHost` (lane 2); the types draw only the ready state and show their own short message for an empty frame.

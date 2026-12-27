@@ -1,0 +1,43 @@
+{
+  "id": "nebula.viz.stat",
+  "version": "1.0.0",
+  "title": "Stat",
+  "description": "One big number per series, with sparkline and colour from thresholds.",
+  "icon": "hash",
+  "category": "basic",
+  "aliases": [
+    "osd:metric",
+    "grafana:stat"
+  ],
+  "engines": {
+    "viz": "^1.0.0"
+  },
+  "accepts": [
+    {
+      "shape": "timeseries",
+      "min": {
+        "number": 1
+      }
+    },
+    {
+      "shape": "table",
+      "min": {
+        "number": 1
+      }
+    }
+  ],
+  "capabilities": [
+    "click",
+    "thresholds"
+  ],
+  "interactions": [
+    "filter"
+  ],
+  "preview": "web/src/stat/preview.svg",
+  "sizeHint": {
+    "minW": 2,
+    "minH": 1,
+    "defaultW": 3,
+    "defaultH": 2
+  }
+}

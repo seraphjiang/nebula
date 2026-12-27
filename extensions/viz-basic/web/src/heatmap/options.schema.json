@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "description": "Options of nebula.viz.heatmap",
+  "properties": {
+    "scale": {
+      "enum": [
+        "linear",
+        "log"
+      ],
+      "default": "linear"
+    },
+    "min": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "default": null
+    },
+    "max": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "default": null
+    },
+    "showValues": {
+      "type": "boolean",
+      "default": false
+    },
+    "unit": {
+      "type": "string",
+      "default": "",
+      "maxLength": 24,
+      "description": "Unit id (percent, percentunit, s, ms, bytes, reqps, ...) or text appended to the value; empty uses the field's unit"
+    }
+  }
+}

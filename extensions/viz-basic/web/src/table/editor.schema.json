@@ -1,0 +1,42 @@
+{
+  "sections": [
+    {
+      "id": "table",
+      "title": "Table",
+      "fields": [
+        {
+          "path": "/frame",
+          "widget": "number",
+          "label": "Query (frame number)"
+        },
+        {
+          "path": "/pageSize",
+          "widget": "number",
+          "label": "Rows per page"
+        },
+        {
+          "path": "/sortable",
+          "widget": "toggle",
+          "label": "Sortable columns"
+        },
+        {
+          "path": "/totals",
+          "widget": "toggle",
+          "label": "Totals row"
+        }
+      ]
+    },
+    {
+      "id": "columns",
+      "title": "Columns",
+      "fields": [
+        {
+          "path": "/hidden",
+          "widget": "field-picker",
+          "label": "Hidden columns",
+          "multiple": true
+        }
+      ]
+    }
+  ]
+}

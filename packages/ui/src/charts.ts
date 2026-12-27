@@ -6,3 +6,4 @@ export { FrameViz, type FrameVizProps } from "./charts/FrameViz.js";
 export { frameSeries, frameItems, frameStat, frameHeat, shapeOf, pickViz, compatibleViz, frameRows, toEpoch, type FrameLike, type FieldLike, type SeriesLike, type Shape, type VizKind } from "./charts/frame.js";
 export { formatValue, formatNumber, formatTime, formatFull, niceTicks, timeTicks, downsample, nearestIndex, linePath, medianStep } from "./charts/math.js";
 export { chartsCssText, adoptChartStyles } from "./charts/styles.js";
+export { adoptCss, mountPreact, type PreactMount } from "./viz-kit.js";
