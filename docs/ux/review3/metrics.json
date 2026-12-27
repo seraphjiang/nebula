@@ -996,7 +996,7 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 74,
+      "ms": 102,
       "path": "Nav: Explorer",
       "runs": 3
     },
@@ -1006,7 +1006,7 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 76,
+      "ms": 90,
       "path": "Nav: Metrics",
       "runs": 3
     },
@@ -1016,7 +1016,7 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 62,
+      "ms": 93,
       "path": "Nav: Traces",
       "runs": 3
     },
@@ -1026,7 +1026,7 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 52,
+      "ms": 67,
       "path": "Nav: Dashboards",
       "runs": 3
     },
@@ -1036,7 +1036,7 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 54,
+      "ms": 66,
       "path": "Nav: Search",
       "runs": 3
     },
@@ -1046,7 +1046,7 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 57,
+      "ms": 70,
       "path": "Nav: Sample data",
       "runs": 3
     },
@@ -1056,7 +1056,7 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 62,
+      "ms": 72,
       "path": "Nav: Migration",
       "runs": 3
     },
@@ -1066,7 +1066,7 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 46,
+      "ms": 72,
       "path": "Nav: Data sources",
       "runs": 3
     },
@@ -1076,7 +1076,7 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 71,
+      "ms": 73,
       "path": "Nav: Extensions",
       "runs": 3
     },
@@ -1086,7 +1086,7 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 63,
+      "ms": 70,
       "path": "Nav: Settings",
       "runs": 3
     },
@@ -1096,7 +1096,7 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 67,
+      "ms": 78,
       "path": "Nav: My extensions",
       "runs": 3
     },
@@ -1106,7 +1106,7 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 46,
+      "ms": 56,
       "path": "Nav: Developer tools",
       "runs": 3
     },
@@ -1116,7 +1116,7 @@
       "typed": 1,
       "keys": 2,
       "decisions": 0,
-      "ms": 103,
+      "ms": 137,
       "path": "Ctrl+K > Type 'explorer' > Enter",
       "runs": 3
     },
@@ -1126,7 +1126,7 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 104,
+      "ms": 131,
       "path": "Nav: Explorer",
       "runs": 3
     },
@@ -1136,7 +1136,7 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 118,
+      "ms": 143,
       "path": "Nav: Metrics",
       "runs": 3
     },
@@ -1146,7 +1146,7 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 475,
+      "ms": 141,
       "path": "Nav: Traces > Search",
       "runs": 3
     },
@@ -1156,7 +1156,7 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 286,
+      "ms": 292,
       "path": "Theme menu > Dark",
       "runs": 3
     },
@@ -1169,7 +1169,7 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 547,
+      "ms": 229,
       "path": "Nav: Explorer > Open row > Open trace",
       "runs": 3
     },
@@ -1179,19 +1179,12 @@
       "typed": 0,
       "keys": 2,
       "decisions": 0,
-      "ms": 1304,
+      "ms": 455,
       "path": "Nav: Explorer > Open row > Open trace > Metrics for payment > Back to trace > Back to log",
       "runs": 3
     },
     "correlate:metrics-to-traces@1440": {
-      "steps": 2,
-      "clicks": 2,
-      "typed": 0,
-      "keys": 0,
-      "decisions": 0,
-      "ms": 523,
-      "path": "Nav: Metrics > Traces for service",
-      "runs": 3
+      "failed": "step \"Traces for service\": locator.click: Timeout 6000ms exceeded."
     },
     "add-data-source@1440": {
       "steps": 7,
@@ -1199,7 +1192,7 @@
       "typed": 2,
       "keys": 0,
       "decisions": 1,
-      "ms": 5971,
+      "ms": 575,
       "path": "Nav: Data sources > Add data source > Choose type > Name > URL > Save > Test",
       "runs": 1
     },
@@ -1209,7 +1202,7 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 572,
+      "ms": 136,
       "path": "Nav: Sample data > Install (defaults)",
       "runs": 1
     },
@@ -1219,7 +1212,7 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 701,
+      "ms": 400,
       "path": "Nav: Extensions > Row menu > Policy: Blocked",
       "runs": 1
     },
@@ -1229,7 +1222,7 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 7081,
+      "ms": 1242,
       "path": "Nav: Extensions > Tab: Store > Install > Accept unsigned > Confirm install > Review and approve > Approve (default opt-in) > Nav: My extensions > Turn on for me > Reload now",
       "runs": 1
     },
@@ -1239,7 +1232,7 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 363,
+      "ms": 494,
       "path": "Open navigation > Nav: Explorer",
       "runs": 3
     },
@@ -1249,7 +1242,7 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 300,
+      "ms": 359,
       "path": "Open navigation > Nav: Metrics",
       "runs": 3
     },
@@ -1259,7 +1252,7 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 295,
+      "ms": 376,
       "path": "Open navigation > Nav: Traces",
       "runs": 3
     },
@@ -1269,7 +1262,7 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 298,
+      "ms": 414,
       "path": "Open navigation > Nav: Dashboards",
       "runs": 3
     },
@@ -1279,7 +1272,7 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 307,
+      "ms": 410,
       "path": "Open navigation > Nav: Search",
       "runs": 3
     },
@@ -1289,7 +1282,7 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 303,
+      "ms": 364,
       "path": "Open navigation > Nav: Sample data",
       "runs": 3
     },
@@ -1299,7 +1292,7 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 308,
+      "ms": 411,
       "path": "Open navigation > Nav: Migration",
       "runs": 3
     },
@@ -1309,7 +1302,7 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 300,
+      "ms": 400,
       "path": "Open navigation > Nav: Data sources",
       "runs": 3
     },
@@ -1319,7 +1312,7 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 299,
+      "ms": 394,
       "path": "Open navigation > Nav: Extensions",
       "runs": 3
     },
@@ -1329,7 +1322,7 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 296,
+      "ms": 363,
       "path": "Open navigation > Nav: Settings",
       "runs": 3
     },
@@ -1339,7 +1332,7 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 293,
+      "ms": 350,
       "path": "Open navigation > Nav: My extensions",
       "runs": 3
     },
@@ -1349,7 +1342,7 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 288,
+      "ms": 370,
       "path": "Open navigation > Nav: Developer tools",
       "runs": 3
     },
@@ -1359,7 +1352,7 @@
       "typed": 1,
       "keys": 2,
       "decisions": 0,
-      "ms": 92,
+      "ms": 211,
       "path": "Ctrl+K > Type 'explorer' > Enter",
       "runs": 3
     },
@@ -1369,7 +1362,7 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 370,
+      "ms": 514,
       "path": "Open navigation > Nav: Explorer",
       "runs": 3
     },
@@ -1379,7 +1372,7 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 364,
+      "ms": 499,
       "path": "Open navigation > Nav: Metrics",
       "runs": 3
     },
@@ -1389,7 +1382,7 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 720,
+      "ms": 557,
       "path": "Open navigation > Nav: Traces > Search",
       "runs": 3
     },
@@ -1399,7 +1392,7 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 290,
+      "ms": 365,
       "path": "Theme menu > Dark",
       "runs": 3
     },
@@ -1412,7 +1405,7 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 807,
+      "ms": 736,
       "path": "Open navigation > Nav: Explorer > Open row > Open trace",
       "runs": 3
     },
@@ -1422,19 +1415,12 @@
       "typed": 0,
       "keys": 2,
       "decisions": 0,
-      "ms": 1369,
+      "ms": 710,
       "path": "Open navigation > Nav: Explorer > Open row > Open trace > Metrics for payment > Back to trace > Back to log",
       "runs": 3
     },
     "correlate:metrics-to-traces@390": {
-      "steps": 3,
-      "clicks": 3,
-      "typed": 0,
-      "keys": 0,
-      "decisions": 0,
-      "ms": 762,
-      "path": "Open navigation > Nav: Metrics > Traces for service",
-      "runs": 3
+      "failed": "step \"Traces for service\": locator.click: Timeout 6000ms exceeded."
     },
     "add-data-source@390": {
       "steps": 8,
@@ -1442,7 +1428,7 @@
       "typed": 2,
       "keys": 0,
       "decisions": 1,
-      "ms": 1098,
+      "ms": 822,
       "path": "Open navigation > Nav: Data sources > Add data source > Choose type > Name > URL > Save > Test",
       "runs": 1
     },
@@ -1452,12 +1438,19 @@
       "typed": 0,
       "keys": 0,
       "decisions": 0,
-      "ms": 845,
+      "ms": 397,
       "path": "Open navigation > Nav: Sample data > Install (defaults)",
       "runs": 1
     },
     "configure:extension-policy@390": {
-      "failed": "step \"Policy: Blocked\": locator.click: Timeout 6000ms exceeded."
+      "steps": 4,
+      "clicks": 4,
+      "typed": 0,
+      "keys": 0,
+      "decisions": 0,
+      "ms": 679,
+      "path": "Open navigation > Nav: Extensions > Row menu > Policy: Blocked",
+      "runs": 1
     },
     "install-and-enable-extension@390": {
       "failed": "step \"Turn on for me\": locator.click: Timeout 6000ms exceeded."
