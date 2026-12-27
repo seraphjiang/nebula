@@ -223,7 +223,7 @@ func setup(t *testing.T) *env {
 		"t1/bad": {ID: "bad", Name: "ca", Type: "opensearch", Config: json.RawMessage(`{"baseUrl":"https://x.example","tlsCaPem":"-----BEGIN"}`)},
 	}
 	svc, err := Open("", Options{Registry: reg, Datasources: ds, CheckpointDir: filepath.Join(e.dir, "cp"), Backoff: time.Millisecond,
-		Secrets: func() Secrets { return e.vault }, KV: func() KV { return e.kv }, Audit: func() Auditor { return e.aud },
+		Secrets: func() Secrets { return e.vault }, KV: func() KV { return e.kv }, DashboardsOwner: func(context.Context) (string, error) { return testDashboardsOwner, nil }, Audit: func() Auditor { return e.aud },
 		HTTP: func(narrow []string) (*http.Client, error) {
 			r, err := netguard.ParseRanges(narrow)
 			if err != nil {
@@ -576,7 +576,7 @@ func TestQueriesAndDashboards(t *testing.T) {
 		t.Fatalf("stored %d", len(e.kv.m))
 	}
 	for k, v := range e.kv.m {
-		if !strings.Contains(k, "/nebula.dashboards/user/dashboards:") || strings.Contains(string(v), "placeholder:") || !strings.Contains(string(v), `"datasourceId":"os"`) {
+		if !strings.Contains(k, "/test.dashboards/user/dashboards:") || strings.Contains(string(v), "placeholder:") || !strings.Contains(string(v), `"datasourceId":"os"`) {
 			t.Fatalf("stored dashboard %s: %s", k, v)
 		}
 	}
@@ -640,3 +640,6 @@ func TestRelativeRangeIsFixedAtCreation(t *testing.T) {
 		t.Fatalf("range not fixed: %q %q", from, to)
 	}
 }
+
+// testDashboardsOwner stands for the extension that owns the dashboards.importer point.
+const testDashboardsOwner = "test.dashboards"

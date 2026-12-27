@@ -27,7 +27,26 @@
     ],
     "agentContext": [
       "migrate"
-    ]
+    ],
+    "points": {
+      "dashboards.importer": [
+        {
+          "id": "grafana",
+          "label": "Grafana",
+          "route": "/migrate?tool=dashboards&importer=grafana"
+        },
+        {
+          "id": "osd",
+          "label": "OpenSearch Dashboards",
+          "route": "/migrate?tool=dashboards&importer=opensearch-dashboards"
+        },
+        {
+          "id": "splunk",
+          "label": "Splunk",
+          "route": "/migrate?tool=dashboards&importer=splunk-dashboard"
+        }
+      ]
+    }
   },
   "permissions": [
     "datasource:*"
@@ -213,5 +232,16 @@
         }
       }
     ]
-  }
+  },
+  "dependencies": [
+    {
+      "id": "nebula.dashboards",
+      "range": "^0.1.0",
+      "api": "^1.0.0",
+      "points": {
+        "dashboards.importer": "^1.0.0"
+      },
+      "optional": true
+    }
+  ]
 }

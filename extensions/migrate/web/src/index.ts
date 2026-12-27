@@ -12,7 +12,7 @@ export default defineExtension({
     let inited: Promise<void> | undefined;
     const ensure = () => (inited ??= x.init());
 
-    ctx.ui.registerRoute({ path: "/migrate", mount: (props) => { void ensure(); return mountApp(props, () => h(Migrate, { x })); } });
+    ctx.ui.registerRoute({ path: "/migrate", mount: (props) => { void ensure().then(() => x.applyQuery()); return mountApp(props, () => h(Migrate, { x })); } });
     ctx.ui.registerNav({ id: "migrate", title: "Migration", route: "/migrate", icon: "arrow-right-left", order: 85, section: "Admin" });
     ctx.ui.registerCommand({ id: "nebula.migrate.open", title: "Migration: open", keywords: ["splunk", "import", "move", "opentelemetry", "grafana", "dashboards", "convert"], run: () => ctx.ui.navigate("/migrate") });
 

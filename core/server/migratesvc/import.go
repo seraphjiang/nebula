@@ -213,6 +213,13 @@ func (s *Service) saveDashboards(ctx context.Context, p tenant.Principal, docs [
 		return apierr.New(http.StatusServiceUnavailable, "storage_unavailable", "extension storage is not available", "")
 	}
 	kv := s.o.KV()
+	if s.o.DashboardsOwner == nil {
+		return apierr.New(http.StatusServiceUnavailable, "dashboards_unavailable", "the dashboards extension is not available", "")
+	}
+	owner, err := s.o.DashboardsOwner(ctx)
+	if err != nil || owner == "" {
+		return apierr.New(http.StatusServiceUnavailable, "dashboards_unavailable", "the dashboards extension is not installed or enabled", "")
+	}
 	for name, id := range bind {
 		if s.o.Datasources == nil {
 			return apierr.New(http.StatusServiceUnavailable, "datasources_unavailable", "data sources are not available", "")
@@ -237,7 +244,7 @@ func (s *Service) saveDashboards(ctx context.Context, p tenant.Principal, docs [
 		base = strings.Trim(keySafe.ReplaceAllString(base, "-"), "-")
 		id := base
 		for n := 2; ; n++ { // never overwrite a dashboard the person already has
-			it, err := kv.Get(ctx, p, DashboardsExt, "user", DashboardPrefix+id)
+			it, err := kv.Get(ctx, p, owner, "user", DashboardPrefix+id)
 			if err != nil {
 				return err
 			}
@@ -252,7 +259,7 @@ func (s *Service) saveDashboards(ctx context.Context, p tenant.Principal, docs [
 		doc["id"] = id
 		doc["updatedAt"] = s.now()
 		b, _ := json.Marshal(doc)
-		if _, err := kv.Put(ctx, p, DashboardsExt, "user", DashboardPrefix+id, b); err != nil {
+		if _, err := kv.Put(ctx, p, owner, "user", DashboardPrefix+id, b); err != nil {
 			return apierr.New(http.StatusUnprocessableEntity, "save_failed", err.Error(), "")
 		}
 		out.Dashboards[i].Saved, out.Dashboards[i].SavedID, out.Dashboards[i].Open = true, id, "/dashboards/"+id

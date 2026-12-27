@@ -54,6 +54,16 @@ func init() {
 					}
 					return sv.KV
 				}
+				o.DashboardsOwner = func(ctx context.Context) (string, error) {
+					if env.Deps == nil {
+						return "", nil
+					}
+					pts, err := env.Deps.Points(ctx, "dashboards.importer")
+					if err != nil || len(pts) == 0 {
+						return "", err
+					}
+					return pts[0].Owner, nil
+				}
 				o.Audit = func() migratesvc.Auditor {
 					if sv.Audit == nil {
 						return nil

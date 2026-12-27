@@ -37,11 +37,9 @@ const (
 	KeyJobTimeout = "migrate.job_timeout"
 )
 
-// DashboardsExt and DashboardPrefix are where the Dashboards extension keeps a user's dashboards (extensions/_shared/src/models.ts).
-const (
-	DashboardsExt   = "nebula.dashboards"
-	DashboardPrefix = "dashboards:"
-)
+// DashboardPrefix is the key prefix under which the dashboards extension keeps a user's dashboards (extensions/_shared/src/models.ts).
+// The extension itself is never named here: DashboardsOwner resolves whoever provides the dashboards.importer point.
+const DashboardPrefix = "dashboards:"
 
 var migrations = []string{
 	`CREATE TABLE jobs (
@@ -84,7 +82,10 @@ type Options struct {
 	// Secrets is resolved lazily (the vault is built after some modules); nil refuses new connections with credentials.
 	Secrets func() Secrets
 	KV      func() KV
-	Audit   func() Auditor
+	// DashboardsOwner returns the id of the extension that owns the dashboards.importer point (the extension whose
+	// user storage receives imported dashboards); nil or an error means saving is unavailable.
+	DashboardsOwner func(ctx context.Context) (string, error)
+	Audit           func() Auditor
 	// HTTP returns the connector grade client (netguard) restricted to a job's own narrowing list.
 	HTTP func(narrow []string) (*http.Client, error)
 	// CheckpointDir is the server owned directory of checkpoint files (the empty string uses a temp directory).

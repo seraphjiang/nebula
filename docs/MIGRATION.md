@@ -296,3 +296,7 @@ and cleared once the server holds them), What to move (data, queries, dashboards
 pause, resume, cancel), Verify and report (counts, samples, download). Queries and dashboards have their own tools (also reachable without a job). Commands
 `ext.nebula.migrate.*` (`get-state`, `define`, `create`, `open`, `plan`, `run`, `pause`, `cancel`, `verify`, `status`, `report`, `translate-query`) cover the same flow; none accepts a credential, `run`
 and `cancel` need a person. The page context `migrate` holds names, counts and states only. Budget: `extensions/migrate` 38 KB JS and 3 KB CSS gzip (`tests/ext/size.test.mjs`).
+
+### Dashboards import point (`dashboards.importer`)
+
+`nebula.dashboards` owns the point `dashboards.importer` (`{id,label,route}`); `nebula.migrate` contributes the Grafana, OpenSearch Dashboards and Splunk importers and has an optional dependency on it. The Dashboards list then shows an "Import from <label>" button per contribution that opens `/migrate?tool=dashboards&importer=<id>`. The server never names the dashboards extension: imported dashboards are saved into the user storage of whichever extension owns the point (`Options.DashboardsOwner`, resolved through the extension point registry). Relative time ranges (`-24h`, `now`) of a job are fixed to absolute times when the job is created, so a resume uses the same checkpoint fingerprint.

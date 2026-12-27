@@ -125,9 +125,13 @@ export function createStore(ctx: ExtensionContext, opts: { pollMs?: number } = {
       try {
         const [types, list, jobs] = await Promise.all([call<Types>("GET", "/v1/migrate/types"), ctx.data.listDatasources(), call<{ items: Job[] }>("GET", "/v1/migrate/jobs")]);
         set({ types, datasources: list as Ds[], jobs: jobs.items, loading: false, setupError: "", di: { ...s.di, importer: s.di.importer || types.importers[0]?.id || "" } });
-        const q = new URLSearchParams(typeof location === "undefined" ? "" : location.search);
-        if (q.get("tool") === "dashboards") { api.openTool("dashboards"); if (q.get("importer")) api.di({ importer: q.get("importer")! }); }
+        api.applyQuery();
       } catch (e) { set({ loading: false, setupError: (e as Error).message }); }
+    },
+    /** /migrate?tool=dashboards&importer=grafana is how the Dashboards page links in (point dashboards.importer). */
+    applyQuery() {
+      const q = new URLSearchParams(typeof location === "undefined" ? "" : location.search);
+      if (q.get("tool") === "dashboards" && s.types) { api.openTool("dashboards"); const i = q.get("importer"); if (i && s.types.importers.some((x) => x.id === i)) api.di({ importer: i }); }
     },
     async refreshList() { try { set({ jobs: (await call<{ items: Job[] }>("GET", "/v1/migrate/jobs")).items }); } catch (e) { fail(e); } },
     async reload() { if (!s.job) return; try { adopt(await call<Job>("GET", `/v1/migrate/jobs/${s.job.id}`)); } catch (e) { fail(e); } },
@@ -143,7 +147,7 @@ export function createStore(ctx: ExtensionContext, opts: { pollMs?: number } = {
     },
     backToList() { clearTimeout(timer); set({ view: "list", job: null, confirm: "", tool: "", error: "", hint: "", notice: "" }); void api.refreshList(); },
     setStep(n: number) { set({ step: n, error: "", hint: "" }); },
-    openTool(t: "queries" | "dashboards") { set({ view: "wizard", job: s.view === "wizard" ? s.job : null, tool: t, error: "", hint: "", notice: "" }); },
+    openTool(t: "queries" | "dashboards") { set({ view: s.job && s.view === "wizard" ? "wizard" : "list", tool: t, error: "", hint: "", notice: "" }); },
     closeTool() { set({ tool: "", view: s.job ? "wizard" : "list" }); },
 
     // ---- form

@@ -3,11 +3,68 @@
   "name": "Dashboards",
   "version": "0.1.0",
   "description": "Grid dashboards of query panels with a shared time range, keyboard accessible layout editing, and JSON export and import.",
-  "engines": { "nebula": "^0.1.0", "sdk": "^0.1.0" },
-  "web": { "entry": "web/index.js", "styles": ["web/index.css"], "isolation": "shadow" },
-  "contributes": {
-    "nav": [{ "id": "dashboards", "title": "Dashboards", "route": "/dashboards", "icon": "layout-grid" }],
-    "agentContext": ["dashboard"]
+  "engines": {
+    "nebula": "^0.1.0",
+    "sdk": "^0.1.0"
   },
-  "permissions": ["datasource:*", "kv"]
+  "web": {
+    "entry": "web/index.js",
+    "styles": [
+      "web/index.css"
+    ],
+    "isolation": "shadow"
+  },
+  "contributes": {
+    "nav": [
+      {
+        "id": "dashboards",
+        "title": "Dashboards",
+        "route": "/dashboards",
+        "icon": "layout-grid"
+      }
+    ],
+    "agentContext": [
+      "dashboard"
+    ]
+  },
+  "permissions": [
+    "datasource:*",
+    "kv"
+  ],
+  "provides": {
+    "apiVersion": "1.0.0",
+    "points": [
+      {
+        "id": "dashboards.importer",
+        "version": "1.0.0",
+        "title": "Dashboard importer",
+        "description": "A way to bring dashboards in from another product. The Dashboards page lists each contribution as an Import from button that opens its route.",
+        "maxContributions": 20,
+        "schema": {
+          "type": "object",
+          "required": [
+            "id",
+            "label",
+            "route"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            },
+            "label": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40
+            },
+            "route": {
+              "type": "string",
+              "pattern": "^/[A-Za-z0-9/_?&=.-]{1,120}$"
+            }
+          }
+        }
+      }
+    ]
+  }
 }
