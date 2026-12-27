@@ -86,6 +86,16 @@ func (r *pubRegistry) revoke(version, reason string) {
 	r.writeIndex()
 }
 
+func (r *pubRegistry) revokeEntry(rv registry.Revocation) {
+	r.revoked = append(r.revoked, rv)
+	r.writeIndex()
+}
+
+func (r *pubRegistry) dropRevocations() {
+	r.revoked = nil
+	r.writeIndex()
+}
+
 func (r *pubRegistry) writeIndex() []byte {
 	r.serial++
 	b, _ := json.Marshal(registry.Index{Schema: 1, Serial: r.serial, Extensions: []registry.Extension{{ID: ext, Name: "Hello", Publisher: "acme", Versions: r.entries}}, Revoked: r.revoked})
@@ -159,7 +169,7 @@ func (h *harness) open() {
 	if h.svc != nil {
 		h.svc.Close()
 	}
-	cfg := Config{DBDir: h.dbDir, Dir: filepath.Join(h.dbDir, "store"), Catalog: h.cat}
+	cfg := Config{DBDir: h.dbDir, Dir: filepath.Join(h.dbDir, "store"), Catalog: h.cat, RegistryRevokeNamespaces: []string{"acme."}}
 	if h.cfgMod != nil {
 		h.cfgMod(&cfg)
 	}

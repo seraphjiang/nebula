@@ -48,6 +48,10 @@ CREATE TABLE registry_state (registry TEXT PRIMARY KEY, serial INTEGER NOT NULL,
 CREATE TABLE sources (
   tenant TEXT NOT NULL, name TEXT NOT NULL, type TEXT NOT NULL, settings TEXT NOT NULL,
   created_by TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (tenant, name));
+`, `
+CREATE TABLE revoked_digests (
+  digest TEXT NOT NULL, ext_id TEXT NOT NULL, version TEXT NOT NULL, reason TEXT NOT NULL, seen_at TEXT NOT NULL,
+  PRIMARY KEY (digest, ext_id, version));
 `}
 
 type Config struct {
@@ -87,6 +91,16 @@ type Config struct {
 	MaxUploadBytes int64
 	// Log receives operational warnings (a stored version failed its integrity check at startup). Optional.
 	Log func(msg string, args ...any)
+	// AdvisoryKeys is the operator advisory ring (config registry.advisory_key_file): a revocation entry signed by one of
+	// these keys is honoured for any non-first-party id, whichever registry carried it.
+	AdvisoryKeys *sign.Keyring
+	// FirstPartyKeys overrides the first-party ring compiled into core (tests only). Ids in the nebula. namespace can be
+	// revoked only by an entry signed with a first-party key; no registry grant, advisory key or pin reaches them.
+	FirstPartyKeys *sign.Keyring
+	// RegistryRevokeNamespaces is the operator grant for the registries given as Registries (config registry.revoke_namespaces):
+	// id prefixes (such as "acme.") whose unsigned revocations they may publish. Sources configured through PlatformSources
+	// carry their own "revokeNamespaces" setting.
+	RegistryRevokeNamespaces []string
 	// Catalog, when set, is hot-loaded: installs, approvals and rollbacks appear in boot and asset serving at
 	// once, and the active versions found in the database are loaded at startup.
 	Catalog *manifest.Catalog
@@ -193,7 +207,7 @@ func OpenWithState(cfg Config, st store.Store, al *audit.Log, build func(registr
 	}
 	s.mgr = extsrc.NewManager(env, s)
 	for _, r := range cfg.Registries {
-		if err := s.mgr.AddPlatform(extsrc.FromRegistry(r)); err != nil {
+		if err := s.mgr.AddPlatform(extsrc.FromRegistry(r).WithRevokeNamespaces(cfg.RegistryRevokeNamespaces)); err != nil {
 			db.Close()
 			return nil, err
 		}
@@ -378,6 +392,7 @@ type Revocation struct {
 type RefreshResult struct {
 	Registries int          `json:"registries"`
 	Errors     []string     `json:"errors"`
+	Rejected   []string     `json:"rejected"` // revocation entries ignored because the source had no authority over the id
 	Revoked    []Revocation `json:"revoked"`
 	Affected   []string     `json:"affected"` // "tenant: id@version" installs now disabled
 }
@@ -614,6 +629,9 @@ func (s *Service) verify(ctx context.Context, tn string, src extsrc.Source, id, 
 	version = dl.Version
 	if rv, why := s.isRevoked(id, version); rv {
 		return nil, apierr.Forbidden("revoked", id+"@"+version+" is revoked: "+why, "Choose another version.")
+	}
+	if rv, why := s.digestRevoked(ctx, extsrc.Digest(dl.Archive)); rv { // same bytes under another version string or registry
+		return nil, apierr.Forbidden("revoked", id+"@"+version+" has the same content as a revoked package: "+why, "Choose another version.")
 	}
 	if dl.Meta.Digest != "" && extsrc.Digest(dl.Archive) != dl.Meta.Digest {
 		return nil, apierr.Conflict("registry_error", "the package from "+src.Name()+" does not match the digest it listed", "The source is inconsistent or was tampered with; nothing was installed.")

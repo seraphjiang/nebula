@@ -113,6 +113,15 @@ type Revocation struct {
 	ID      string
 	Version string
 	Reason  string
+	// Withdrawn lifts an earlier revocation; Signature is the optional authority signature (registry.RevocationMessage).
+	Withdrawn bool
+	Signature string
+}
+
+// RevocationScoper is implemented by sources whose revocations are limited to id namespaces the operator granted them
+// (settings "revokeNamespaces"). A source without a grant can still publish revocations that carry an authority signature.
+type RevocationScoper interface {
+	RevokeNamespaces() []string
 }
 
 // Revoker is implemented by sources that publish revocations (registries).

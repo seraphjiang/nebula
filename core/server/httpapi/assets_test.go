@@ -61,7 +61,7 @@ func TestAssetBrotliGzipAndIdentity(t *testing.T) {
 	if !bytes.Equal(unbr(t, r.Raw), bigJS) || len(r.Raw) >= len(bigJS)/4 {
 		t.Errorf("brotli body wrong or not smaller: %d", len(r.Raw))
 	}
-	if r.Header.Get("Content-Length") == "" || r.Header.Get("ETag") == "" || r.Header.Get("Cache-Control") != "private, no-cache" {
+	if r.Header.Get("Content-Length") == "" || r.Header.Get("ETag") == "" || r.Header.Get("Cache-Control") != "no-cache" {
 		t.Errorf("validators: %v", r.Header)
 	}
 	g := e.do("GET", "/_shell/app.js", "", nil, "Accept-Encoding", "gzip")

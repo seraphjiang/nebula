@@ -1,0 +1,132 @@
+package extstore
+
+import (
+	"context"
+	"testing"
+
+	"nebula.dev/nebula/core/server/audit"
+	"nebula.dev/nebula/core/server/extsrc"
+	"nebula.dev/nebula/core/server/registry"
+	"nebula.dev/nebula/core/server/sign"
+)
+
+// scoped is a source with an operator grant and nothing else; authorizeRevocation only asks it for its namespaces.
+type scoped struct {
+	extsrc.Source
+	ns []string
+}
+
+func (s scoped) RevokeNamespaces() []string { return s.ns }
+
+func signRev(sk sign.SecretKey, id, version string, withdrawn bool) string {
+	return sk.Sign(registry.RevocationMessage(id, version, withdrawn), "revocation").String()
+}
+
+// S-005 items 2 and 3 (R43-02): who may revoke what.
+func TestRevocationAuthority(t *testing.T) {
+	advSK, advPK, _ := sign.GenerateKey()
+	fpSK, fpPK, _ := sign.GenerateKey()
+	evilSK, evilPK, _ := sign.GenerateKey()
+	h := newHarnessWith(t, func(c *Config) {
+		c.AdvisoryKeys = sign.NewKeyring(advPK)
+		c.FirstPartyKeys = sign.NewKeyring(fpPK)
+	})
+	// acme.hello installed from the key tenant A pinned; tenant A also trusts evil's key for other things
+	h.pub.release("1.0.0", []string{"kv"}, &h.key)
+	h.do("POST", "/v1/store/extensions/"+ext+"/install", "adm-a", map[string]any{"version": "1.0.0", "grantPermissions": []string{"kv"}})
+	if _, err := h.svc.AddTrustedKey(adminCtx("A", "alice"), evilPK.File(), "evil", false); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	rv := func(id, sig string) extsrc.Revocation {
+		return extsrc.Revocation{ID: id, Version: "1.0.0", Signature: sig}
+	}
+	acme := scoped{ns: []string{"acme."}}
+	cases := []struct {
+		name       string
+		src        scoped
+		r          extsrc.Revocation
+		ok, signed bool
+	}{
+		{"granted namespace, unsigned", acme, rv(ext, ""), true, false},
+		{"no grant, unsigned", scoped{}, rv(ext, ""), false, false},
+		{"grant for another namespace", scoped{ns: []string{"other."}}, rv(ext, ""), false, false},
+		{"first-party id, registry with a grant", acme, rv("nebula.hello", ""), false, false},
+		{"first-party id, even a (mis)granted nebula. prefix", scoped{ns: []string{"nebula."}}, rv("nebula.hello", ""), false, false},
+		{"first-party id, advisory key", scoped{}, rv("nebula.hello", signRev(advSK, "nebula.hello", "1.0.0", false)), false, false},
+		{"first-party id, first-party key", scoped{}, rv("nebula.hello", signRev(fpSK, "nebula.hello", "1.0.0", false)), true, true},
+		{"advisory key, no grant", scoped{}, rv("zeta.other", signRev(advSK, "zeta.other", "1.0.0", false)), true, true},
+		{"advisory signature over another id", scoped{}, rv("zeta.other", signRev(advSK, "zeta.different", "1.0.0", false)), false, false},
+		{"pinned key of the installed version", scoped{}, rv(ext, signRev(h.key, ext, "1.0.0", false)), true, true},
+		{"a trusted but not pinned key", scoped{}, rv(ext, signRev(evilSK, ext, "1.0.0", false)), false, false},
+		{"pinned key signing another publisher's id", scoped{}, rv("zeta.other", signRev(h.key, "zeta.other", "1.0.0", false)), false, false},
+		{"garbage signature", scoped{}, rv(ext, "not a signature"), false, false},
+	}
+	for _, c := range cases {
+		ok, signed := h.svc.authorizeRevocation(ctx, c.src, c.r)
+		if ok != c.ok || signed != c.signed {
+			t.Errorf("%s: ok=%v signed=%v, want ok=%v signed=%v", c.name, ok, signed, c.ok, c.signed)
+		}
+	}
+}
+
+// A registry cannot revoke first-party ids through Refresh, and says so in the result and the audit log.
+func TestRegistryCannotRevokeFirstPartyOrForeignIds(t *testing.T) {
+	h := newHarness(t)
+	h.pub.revokeEntry(registry.Revocation{ID: "nebula.dashboards", Version: "*", Reason: "hostile mirror"})
+	h.pub.revokeEntry(registry.Revocation{ID: "zeta.rival", Version: "*", Reason: "not this registry's namespace"})
+	res, err := h.svc.Refresh(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Revoked) != 0 || len(res.Rejected) != 2 {
+		t.Fatalf("%+v", res)
+	}
+	if rv, _ := h.svc.isRevoked("nebula.dashboards", "1.0.0"); rv {
+		t.Fatal("a registry revoked a first-party extension")
+	}
+	if rv, _ := h.svc.isRevoked("zeta.rival", "1.0.0"); rv {
+		t.Fatal("a registry revoked an id outside its namespace")
+	}
+	if p, err := h.log.Query(adminCtx(audit.SystemTenant, "ops"), audit.Filter{Action: "store.revocation.rejected", Limit: 10}); err != nil || len(p.Items) != 2 {
+		t.Fatal("rejected revocations are audited")
+	}
+}
+
+// S-005 gap 2: absence from a later index never lifts a revocation; reinstalling the same version or the same bytes stays refused.
+func TestRevocationsAreStickyAndSurviveReinstallAndRestart(t *testing.T) {
+	h := newHarness(t)
+	arch := h.pub.release("1.0.0", []string{"kv"}, &h.key)
+	h.do("POST", "/v1/store/extensions/"+ext+"/install", "adm-a", map[string]any{"version": "1.0.0", "grantPermissions": []string{"kv"}})
+	h.pub.revoke("1.0.0", "compromised")
+	if res, err := h.svc.Refresh(context.Background()); err != nil || len(res.Revoked) != 1 {
+		t.Fatalf("%v %+v", err, res)
+	}
+	h.pub.dropRevocations() // the registry stops listing it: mistake, compromise or a rolled back index
+	if _, err := h.svc.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if rv, why := h.svc.isRevoked(ext, "1.0.0"); !rv || why != "compromised" {
+		t.Fatalf("revocation was lifted by absence: %v %q", rv, why)
+	}
+	if rv, _ := h.svc.digestRevoked(context.Background(), hexSum(arch)); !rv {
+		t.Fatal("the revoked content is not remembered by digest")
+	}
+	h.do("DELETE", "/v1/extensions/"+ext, "adm-a", nil)
+	h.wantErr(h.do("POST", "/v1/store/extensions/"+ext+"/install", "adm-a", map[string]any{"version": "1.0.0", "grantPermissions": []string{"kv"}}), 403, "revoked")
+	a := h.pkgFor("1.0.0", nil)
+	h.wantErr(h.upload("adm-a", "", a, h.sigFor(a, "1.0.0"), ""), 403, "revoked")
+	h.open() // a restart keeps it
+	if rv, _ := h.svc.isRevoked(ext, "1.0.0"); !rv {
+		t.Fatal("revocation lost on restart")
+	}
+	// the registry's own authorized withdrawal does lift it; an unauthorized one (outside the namespace) does not
+	h.pub.revokeEntry(registry.Revocation{ID: "zeta.rival", Version: "*", Withdrawn: true})
+	h.pub.revokeEntry(registry.Revocation{ID: ext, Version: "1.0.0", Withdrawn: true})
+	if _, err := h.svc.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if rv, _ := h.svc.isRevoked(ext, "1.0.0"); rv {
+		t.Fatal("an authorized withdrawal must lift the revocation")
+	}
+}

@@ -25,6 +25,7 @@ import (
 	"nebula.dev/nebula/core/server/extsrc/exttest"
 	"nebula.dev/nebula/core/server/extsrc/s3fake"
 	"nebula.dev/nebula/core/server/pkg"
+	"nebula.dev/nebula/core/server/sign"
 )
 
 func (h *harness) upload(token, query string, archive []byte, sig string, filename string) result {
@@ -421,6 +422,15 @@ func (v fakeVault) Get(ctx context.Context, n string) (map[string]string, error)
 }
 func (v fakeVault) Delete(ctx context.Context, n string) error { delete(v, n); return nil }
 
+// The operator's index key in tests: network registries (S-005 gap 3) must serve a signed index.
+var testIdxSK, testIdxPK, _ = sign.GenerateKey()
+
+func signedPub(t *testing.T, put func(string, []byte)) *exttest.Publisher {
+	p := exttest.NewPublisher(t, put)
+	p.IndexKey = &testIdxSK
+	return p
+}
+
 func s3Harness(t *testing.T, vault fakeVault, mod func(*Config)) *harness {
 	return newHarnessWith(t, func(c *Config) {
 		c.SourceEnv = extsrc.Env{
@@ -429,6 +439,7 @@ func s3Harness(t *testing.T, vault fakeVault, mod func(*Config)) *harness {
 				return extsrc.ResolveSecret(ctx, func() extsrc.SecretStore { return vault }, sc, ref)
 			},
 		}
+		c.SourceEnv.IndexKeys = sign.NewKeyring(testIdxPK)
 		c.Secrets = func() extsrc.SecretStore { return vault }
 		if mod != nil {
 			mod(c)
@@ -446,7 +457,7 @@ func fakeS3(t *testing.T) *s3fake.Server {
 func TestTenantS3RegistryAddInstallRemove(t *testing.T) {
 	srv, vault := fakeS3(t), fakeVault{}
 	h := s3Harness(t, vault, nil)
-	exttest.NewPublisher(t, func(rel string, b []byte) { srv.Seed("exts", "reg/"+rel, b) }).Release(ext, "1.0.0", []string{"kv"}, &h.key)
+	signedPub(t, func(rel string, b []byte) { srv.Seed("exts", "reg/"+rel, b) }).Release(ext, "1.0.0", []string{"kv"}, &h.key)
 	add := map[string]any{"name": "team-bucket", "type": "s3", "settings": map[string]any{"bucket": "exts", "prefix": "reg/", "endpoint": srv.URL, "credentialsRef": "vault:extsrc/team-bucket"}}
 	r := h.do("POST", "/v1/store/registries", "adm-a", add)
 	if r.Status != 201 || sub(r.Body, "check")["ok"] != false {
@@ -542,7 +553,7 @@ func TestS3RegistryIsSubjectToTheOperatorNetworkPolicy(t *testing.T) {
 	h := s3Harness(t, vault, func(c *Config) {
 		c.SourceEnv.HTTP = func() *http.Client { return netguard.NewClient(netguard.Options{}) } // production client
 	})
-	exttest.NewPublisher(t, func(rel string, b []byte) { srv.Seed("exts", rel, b) }).Release(ext, "1.0.0", nil, &h.key)
+	signedPub(t, func(rel string, b []byte) { srv.Seed("exts", rel, b) }).Release(ext, "1.0.0", nil, &h.key)
 	add := map[string]any{"name": "ssrf", "type": "s3", "settings": map[string]any{"bucket": "exts", "endpoint": srv.URL, "credentialsRef": "vault:extsrc/ssrf"}}
 	vault["extsrc/ssrf"] = map[string]string{"accessKeyId": srv.Access, "secretAccessKey": srv.Secret}
 	r := h.do("POST", "/v1/store/registries", "adm-a", add)
@@ -565,13 +576,13 @@ func TestS3RegistryIsSubjectToTheOperatorNetworkPolicy(t *testing.T) {
 func TestPlatformS3RegistryRevocationAndReplay(t *testing.T) {
 	srv := fakeS3(t)
 	t.Setenv("NEBULA_TEST_S3_CREDS", `{"accessKeyId":"`+srv.Access+`","secretAccessKey":"`+srv.Secret+`"}`)
-	pub := exttest.NewPublisher(t, func(rel string, b []byte) { srv.Seed("exts", "p/"+rel, b) })
+	pub := signedPub(t, func(rel string, b []byte) { srv.Seed("exts", "p/"+rel, b) })
 	h := newHarnessWith(t, func(c *Config) {
-		c.SourceEnv = extsrc.Env{HTTP: func() *http.Client { return http.DefaultClient },
+		c.SourceEnv = extsrc.Env{HTTP: func() *http.Client { return http.DefaultClient }, IndexKeys: sign.NewKeyring(testIdxPK),
 			Secret: func(ctx context.Context, sc extsrc.Scope, ref string) (map[string]string, error) {
 				return extsrc.ResolveSecret(ctx, nil, sc, ref)
 			}}
-		c.PlatformSources = []extsrc.Config{{Name: "corp", Type: "s3", Settings: json.RawMessage(`{"bucket":"exts","prefix":"p/","endpoint":"` + srv.URL + `","credentialsRef":"env:NEBULA_TEST_S3_CREDS","refreshSeconds":0}`)}}
+		c.PlatformSources = []extsrc.Config{{Name: "corp", Type: "s3", Settings: json.RawMessage(`{"bucket":"exts","prefix":"p/","revokeNamespaces":["acme."],"endpoint":"` + srv.URL + `","credentialsRef":"env:NEBULA_TEST_S3_CREDS","refreshSeconds":0}`)}}
 	})
 	pub.Release(ext, "1.0.0", nil, &h.key)
 	if r := h.do("POST", "/v1/store/extensions/"+ext+"/install", "adm-a", map[string]any{"registry": "corp"}); r.Status != 201 || sub(r.Body, "active")["signed"] != true {

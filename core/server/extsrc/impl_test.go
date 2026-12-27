@@ -152,6 +152,7 @@ func TestS3RegistrySourceConformance(t *testing.T) {
 		}
 		st := s3Settings(srv, "registry/")
 		st["refreshSeconds"] = 0
+		st["allowUnsignedIndex"] = true // the conformance fixture serves an unsigned index
 		src, err := extsrc.NewSource(s3Env(srv), "s3", "bucket", settings(st))
 		if err != nil {
 			t.Fatal(err)
