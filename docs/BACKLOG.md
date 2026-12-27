@@ -367,3 +367,8 @@ Pass 2 headline: step bars all met (add data source 4, install 5, correlate 4, f
 - [ ] X25.24 Mark the current policy in the extension row menu instead of only disabling it [lane F]
 - [ ] X25.25 Runner robustness: clean workspace per task, realistic token flow, Custom drawn as a button; start-migration at 390 fails after other mutating flows (product or runner unknown) [lane G]
 - [ ] X25.26 Pass 3 bar in docs/ux/review3/budget-target.json (18% content at 1440, 30% at 390 per screen, tighter step counts, feedback and migration flows); next review at the 4-hour tick
+
+## Review pass 38 (2026-12-27; feedback/20261227-pass38.md): R37 fixes verified
+- [ ] R38-01 The R37 checks call DOM APIs an extension can replace (document.elementsFromPoint, window.MutationObserver, Element.prototype.matches, getComputedStyle, checkVisibility); with them patched the decoy-over-Allow attack still works (minor): capture the originals once at shell start before any extension loads and call them via Reflect.apply, lock those properties in boot.js, e2e test where an extension patches elementsFromPoint and confirm still refuses, document in docs/ISOLATION.md that capture has no first-use consent and the notice check is best effort
+- [ ] R38-02 Static operator tokens (AuthUnset) are not treated as automated and can submit feedback; the dialog back-off counts the person's own closes (about nine closes in two minutes lock the feedback dialog for about two minutes) (nit)
+- [ ] R38-03 Overlay search misses nested roots and extension dialog bodies; capture has no first-use consent (known gaps, defer unless R38-01 work makes them cheap)
