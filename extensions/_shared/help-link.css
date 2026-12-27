@@ -1,4 +1,5 @@
 /* The contextual Help link (help-link.tsx): a quiet button next to the page's main action; 40 px target, 12 px text. */
-.hlp-link { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 10px; border: 0; border-radius: var(--nb-radius); background: none; color: var(--nb-muted-fg); font: inherit; font-size: var(--nb-text-sm); cursor: pointer; white-space: nowrap; }
+.hlp-link { display: inline-flex; align-items: center; gap: 6px; min-height: var(--nb-control-h-sm, 28px); padding: 0 8px; border: 0; border-radius: var(--nb-radius); background: none; color: var(--nb-muted-fg); font: inherit; font-size: var(--nb-text-sm); cursor: pointer; white-space: nowrap; }
 .hlp-link:hover { color: var(--nb-fg); background: var(--nb-muted); }
 .hlp-link:focus-visible { outline: 2px solid var(--nb-ring); outline-offset: 1px; }
+@media (max-width: 640px) { .hlp-link { min-height: 40px; } } /* phone targets are 40 px; on a desktop it is as tall as the Run button, so the toolbar does not grow */

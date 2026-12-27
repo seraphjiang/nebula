@@ -310,7 +310,7 @@ const registry = newRegistry(() => { renderNav(); renderTopbarExt(); route(); if
 // Help topics (X30): data from the manifests of enabled extensions (contributes.help); a viewer extension draws them. The shell names no page.
 // The registry is its own chunk, fetched only when an enabled extension contributes help topics or may show them (permission help:viewer).
 async function loadHelp() {
-  if (!boot.extensions.some((e) => e.manifest?.contributes && "help" in e.manifest.contributes || e.grantedPermissions.includes("help:viewer"))) return;
+  if (!boot.extensions.some((e) => e.grantedPermissions.includes("help:viewer"))) return; // the viewer extension is what makes help available; topics alone have nothing to show them
   const m = await import("../packages/sdk/src/help");
   registry.help = new m.HelpRegistry(m.helpTopicsFromManifests(boot.extensions, base));
   registry.help.currentPath = () => currentPath();

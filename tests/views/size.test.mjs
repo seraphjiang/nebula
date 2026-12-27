@@ -54,7 +54,8 @@ import { buildShell, root } from "../../scripts/build.mjs";
 // X28.2b: the new @nebula/ui/viz kit entry (VizHost, fallback, data table, downloads; it embeds its own DataTable, Button, EmptyState like charts and data do) adds kit-ui-viz,
 // 8873 B gzip (22833 B raw). Kit files measured 61221 B gzip (was 52348 B, budget 52 KB), budget raised to 60 KB. The extra is only fetched where a panel is drawn (it is an import map entry, not on the critical path).
 // X30.1 (help point): the help registry is its own lazy chunk (packages/sdk/src/help.ts, fetched only when an enabled extension contributes help or may show it), plus the host stub, loadHelp and the help icon: total measured 153652 -> 155637 B gzip before the viz merge (total budget 150.5 -> 153 KB); the homepage critical path grew 311 B (50575 -> 50886 B).
-const BUDGET = { initialApp: 29 * 1024, initialLogin: 36.6 * 1024, loginWithKit: 36.6 * 1024, lazyScreens: 78 * 1024, total: 153 * 1024, kit: 60 * 1024 };
+// X30 after merging main (main alone measured app 29527 B, total 156173 B, home +9.7%): the help hook adds app 29732 B (loadHelp, the help icon; the registry itself is a lazy chunk), total 158090 B, home +204 B; main alone is already over lazy (79157 B vs 78 KB) and kit (61509 B vs 60 KB). Mine: lazy 80864 B (the 1.7 KB help registry chunk is counted here, it is fetched only with a help viewer), kit 61544 B (the help icon). Budgets raised to initial app 29.5 KB, lazy 82 KB, kit 60.5 KB, total 160 KB.
+const BUDGET = { initialApp: 29.5 * 1024, initialLogin: 36.6 * 1024, loginWithKit: 36.6 * 1024, lazyScreens: 82 * 1024, total: 160 * 1024, kit: 60.5 * 1024 };
 const out = join(root, "dist/shell");
 const gz = (f) => gzipSync(readFileSync(join(out, f)), { level: 9 }).length;
 const bare = (f) => [...readFileSync(join(out, f), "utf8").matchAll(/(?:^|[;}])\s*(?:import|export)\s*(?:[^"'`;]*?from)?\s*"((?:@nebula\/|preact)[^"]*)"/g)].map((m) => kitFiles[m[1]]).filter(Boolean);

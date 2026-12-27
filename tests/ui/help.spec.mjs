@@ -60,7 +60,7 @@ test.describe("Help extension", () => {
         await expect(link).toHaveAttribute("data-help-topic", p.topic);
         await expect(link).toHaveAttribute("data-help-section", p.section);
         const box = await link.boundingBox();
-        expect(box.height, `${p.path} link height`).toBeGreaterThanOrEqual(39.5);
+        expect(box.height, `${p.path} link height`).toBeGreaterThanOrEqual(width < 641 ? 39.5 : 27.5); // 40 px on a phone, as tall as the other controls on a desktop
         await link.click();
         await expect(page).toHaveURL(new RegExp(`/help/${p.topic}\\?`));
         expect(page.url()).toContain("s=" + p.section);

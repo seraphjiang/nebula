@@ -7,7 +7,6 @@ import type {
 } from "./index";
 import { resolveRange } from "./frames";
 import type { HelpRegistry } from "./help";
-import type { HelpApi } from "./help";
 import type { PointRegistry, DeclaredPoints, PointsApi } from "./points";
 import type { VizRegistry } from "./viz-registry";
 import type { VizApi } from "./viz";
@@ -161,15 +160,6 @@ const gateViz = (api: VizApi, id: string, granted: readonly string[]): VizApi =>
     },
   };
   return Object.freeze(gated);
-};
-
-/** ctx.help on a host that has no help registry (no enabled extension contributes or shows help): nothing to open, nothing to register. */
-const noHelp = (id: string): HelpApi => {
-  const none = { dispose() {} };
-  return {
-    topics: () => [], topic: () => undefined, forRoute: () => undefined, canOpen: () => false, open: () => false, onChange: () => none,
-    registerViewer: () => { throw new Error(`ctx.help.registerViewer: ${id} cannot show help (this host has no help registry: no installed extension contributes.help)`); },
-  };
 };
 
 /** ctx.points on a host that has no extension points loaded: nothing is declared anywhere, so every call is refused. */
@@ -413,7 +403,7 @@ export function createHostContext(d: HostDeps): HostContext {
     user: Object.freeze({ id: d.user.id, roles: Object.freeze([...d.user.roles]), scopes: Object.freeze([...(d.user.scopes ?? [])]) }),
     signal: ac.signal, ui, data, agent, storage, api, events, log,
     time: timeH.api, page,
-    help: reg.help ? reg.help.api(id, d.grantedPermissions) : noHelp(id),
+    help: reg.help?.api(id, d.grantedPermissions), // absent when no installed extension contributes or shows help (ctx.help is optional in the SDK)
     points: reg.points ? reg.points.api(id, d.declaredPoints, track) : noPoints(id),
     viz: reg.viz ? gateViz(reg.viz.api(id, d.declaredViz), id, d.grantedPermissions) : noViz(id),
   };
