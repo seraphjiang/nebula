@@ -21,13 +21,18 @@ export const sumSizes = (rows) => rows.reduce((a, r) => ({ raw: a.raw + r.raw, g
 export const staticImports = (src) => [...src.matchAll(/(?:^|[;}])\s*(?:import|export)\s*(?:[^"'`;]*?from)?\s*"\.\/([^"]+\.js)"/g)].map((m) => m[1]);
 export const dynamicImports = (src) => [...src.matchAll(/import\("\.\/([^"]+\.js)"\)/g)].map((m) => m[1]);
 
-/** The entry file plus everything it imports statically, as a sorted list of file names. */
-export function closure(dir, entry) {
+/** Bare specifiers a built module imports statically (`from"preact"`, `from"@nebula/ui/data"`): the shared kit, resolved through kit.json. */
+export const bareImports = (src) => [...src.matchAll(/(?:^|[;}])\s*(?:import|export)\s*(?:[^"'`;]*?from)?\s*"((?:@nebula\/|preact)[^"]*)"/g)].map((m) => m[1]);
+
+/** The entry file plus everything it imports statically, as a sorted list of file names. `kit` ({ files: specifier -> file }, from kit.json) resolves the shared-kit specifiers. */
+export function closure(dir, entry, kit) {
   const seen = new Set();
   const walk = (f) => {
     if (seen.has(f)) return;
     seen.add(f);
-    for (const c of staticImports(readFileSync(join(dir, f), "utf8"))) walk(c);
+    const src = readFileSync(join(dir, f), "utf8");
+    for (const c of staticImports(src)) walk(c);
+    if (kit) for (const sp of bareImports(src)) if (kit.files?.[sp]) walk(kit.files[sp]);
   };
   walk(entry);
   return [...seen].sort();

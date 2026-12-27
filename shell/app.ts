@@ -11,7 +11,7 @@ import type { Disposable, ExtensionModule, MountProps, ThemeApi } from "@nebula/
 
 interface BootExt {
   id: string; version: string; name?: string; grantedPermissions: string[];
-  manifest?: { provides?: { points?: { id: string }[] }; web?: { styles?: string[]; entry?: string }; contributes?: { points?: Record<string, unknown[]>; nav?: { id: string; title: string; route: string; order?: number }[]; agent?: import("../packages/sdk/src/host").AgentContributes } };
+  manifest?: { engines?: { ui?: string }; provides?: { points?: { id: string }[] }; web?: { styles?: string[]; entry?: string; bundledEntry?: string }; contributes?: { points?: Record<string, unknown[]>; nav?: { id: string; title: string; route: string; order?: number }[]; agent?: import("../packages/sdk/src/host").AgentContributes } };
 }
 interface Boot {
   user: { id: string; roles: string[]; scopes?: string[] }; tenant: { id: string };
@@ -19,8 +19,8 @@ interface Boot {
   /** Look and automation policy of this tenant (config keys ui.theme and ui.automation.enabled). Absent on older servers. */
   ui?: { theme?: string; automation?: { enabled?: boolean; autoConfirm?: boolean }; devtools?: { enabled?: boolean } };
 }
-const G = (window as unknown as { __NEBULA__: { base: string; boot: Boot; headers(): Record<string, string> } }).__NEBULA__;
-const base = G.base, boot = G.boot;
+const G = (window as unknown as { __NEBULA__: { base: string; boot: Boot; headers(): Record<string, string>; kit?: { version: string } } }).__NEBULA__;
+const base = G.base, boot = G.boot, kitVersion = G.kit?.version ?? "";
 // Extensions share the window: do not leave the boot payload and the auth header factory lying on it.
 delete (window as unknown as { __NEBULA__?: unknown }).__NEBULA__;
 // Captured before any extension runs; boot.js has made attachShadow non-writable, so extensions cannot replace it.
@@ -431,6 +431,8 @@ async function route() {
 }
 
 // ---- extensions ----
+// the semver matcher is only fetched for an extension that declares engines.ui (first paint does not pay for it)
+const kitSatisfies = async (v: string, range: string) => { try { return (await import("../packages/sdk/src/semver")).satisfies(v, range); } catch { return false; } };
 const active = new Map<string, HostContext>();
 const extDisposables = new Map<string, Disposable>();
 async function loadExtension(e: BootExt, suffix = "") {
@@ -440,7 +442,17 @@ async function loadExtension(e: BootExt, suffix = "") {
   try {
     // Without a suffix the bare specifier is used so the import map decides; a suffix (dev hot swap) imports the
     // mapped URL with a query so the browser evaluates the rebuilt file as a new module.
-    const mod = (await import(/* @vite-ignore */ suffix ? url + suffix : "@ext/" + e.id)) as { default?: ExtensionModule };
+    // Extensions import preact and @nebula/ui through the import map (one shared copy). One built against another kit
+    // version says so in engines.ui: out of range it runs from its bundled twin (web.bundledEntry) or is refused with a clear error.
+    let spec = suffix ? url + suffix : "@ext/" + e.id;
+    const want = e.manifest?.engines?.ui;
+    if (want && kitVersion && !(await kitSatisfies(kitVersion, want))) {
+      const alt = e.manifest?.web?.bundledEntry;
+      if (!alt || !/^[\w.-]+\.js$/.test(alt)) throw new Error(`built for @nebula/ui ${want}, but this Nebula serves ${kitVersion}. Rebuild the extension against the current kit, or build it with --bundle-kit.`);
+      console.warn(`[nebula] ${e.id} wants @nebula/ui ${want} (shared kit is ${kitVersion}): loading its bundled copy`);
+      spec = url.replace(/[^/]*$/, alt) + suffix;
+    }
+    const mod = (await import(/* @vite-ignore */ spec)) as { default?: ExtensionModule };
     if (!mod.default || typeof mod.default.activate !== "function") throw new Error("entry has no default export with activate()");
     const importMs = Math.round(performance.now() - t0);
     const hc = createHostContext({

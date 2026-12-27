@@ -81,6 +81,7 @@ export const field = {
   bool: (v: unknown) => (typeof v === "boolean" ? v : undefined),
   oneOf: <T extends string>(...ok: T[]) => (v: unknown) => (typeof v === "string" && (ok as string[]).includes(v) ? (v as T) : undefined),
 };
+Object.freeze(field); // shared by every extension (X23): not writable
 type Spec = Record<string, (v: unknown) => unknown>;
 /** Read a stored layout, field by field: unknown keys are dropped, a field of the wrong type or range is dropped alone and the rest is kept. Never throws. */
 export function loadLayout<S extends Spec>(id: string, spec: S): { [K in keyof S]?: Exclude<ReturnType<S[K]>, undefined> } {

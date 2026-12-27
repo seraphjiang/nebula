@@ -30,12 +30,19 @@ import { buildShell, root } from "../../scripts/build.mjs";
 // Shell UX pass (nav groups, Home strip, agent composer and suggestions, palette snapping, kit link/chat/icon additions): the kit stylesheet and four icons
 // are in the initial app and the login chunk. Measured initial 20.8, login 31.5, lazy 49.9, total 108.3 KB; budgets: initial 21.5, login 32.5, lazy 50, total 112 KB.
 // X21.7 merge (Home v3, agent context disclosure, palette rows, token and dependency dialogs): lazy screens measured 51.3 KB gzip (budget 52), total 112.5 KB (budget 112 + font excluded).
-const BUDGET = { initialApp: 21.5 * 1024, initialLogin: 32.5 * 1024, lazyScreens: 52 * 1024, total: 112 * 1024 };
+// X23 (shared kit): preact and the @nebula/ui entries are separate hashed files (kit-*.js) the shell and every extension load through the import
+// map, so they are budgeted once, here, instead of once per extension. Before: initial 20.9, login 32.0 (kit parts bundled), lazy 50.4, total 110.3 KB gzip, every
+// extension carried its own 25 KB copy. After (measured): initial 20.9, login 7.7 KB own code (37.1 KB with the kit parts it loads), lazy 30.7 (the kit left the
+// lazy chunks), whole shell without the kit 88.9 KB, kit files together (all seven entries: preact, hooks, jsx-runtime, ui, data, charts, palette) 49.6 KB.
+// The sign-in page now downloads the full @nebula/ui entry (no per-page tree shaking across the import map), the price of every extension not shipping it.
+const BUDGET = { initialApp: 21.5 * 1024, initialLogin: 8.2 * 1024, loginWithKit: 38 * 1024, lazyScreens: 32.5 * 1024, total: 94 * 1024, kit: 52 * 1024 };
 const out = join(root, "dist/shell");
 const gz = (f) => gzipSync(readFileSync(join(out, f)), { level: 9 }).length;
+const kitFiles = JSON.parse(readFileSync(join(out, "kit.json"), "utf8")).files;
+const bare = (f) => [...readFileSync(join(out, f), "utf8").matchAll(/(?:^|[;}])\s*(?:import|export)\s*(?:[^"'`;]*?from)?\s*"((?:@nebula\/|preact)[^"]*)"/g)].map((m) => kitFiles[m[1]]).filter(Boolean);
 const staticImports = (f) => [...readFileSync(join(out, f), "utf8").matchAll(/(?:^|[;}])\s*(?:import|export)\s*(?:[^"'`;]*?from)?\s*"\.\/([^"]+\.js)"/g)].map((m) => m[1]);
 const dynamicImports = (f) => [...readFileSync(join(out, f), "utf8").matchAll(/import\("\.\/([^"]+\.js)"\)/g)].map((m) => m[1]);
-function closure(f, seen = new Set()) { if (seen.has(f)) return seen; seen.add(f); for (const c of staticImports(f)) closure(c, seen); return seen; }
+function closure(f, seen = new Set(), withKit = false) { if (seen.has(f)) return seen; seen.add(f); for (const c of [...staticImports(f), ...(withKit ? bare(f) : [])]) closure(c, seen, withKit); return seen; }
 
 const files = await buildShell();
 const report = (name, set) => { const n = [...set].reduce((a, f) => a + gz(f), 0); console.log(`  ${name}: ${n} B gzip (${[...set].join(", ")})`); return n; };
@@ -44,7 +51,8 @@ test("initial load of the app stays within budget", () => {
   assert.ok(report("app", closure("app.js")) <= BUDGET.initialApp);
 });
 test("initial load of the sign-in page stays within budget", () => {
-  assert.ok(report("login", closure("login.js")) <= BUDGET.initialLogin);
+  assert.ok(report("login (own code)", closure("login.js")) <= BUDGET.initialLogin);
+  assert.ok(report("login with the shared kit", closure("login.js", new Set(), true)) <= BUDGET.loginWithKit);
 });
 test("the heavy screens are lazy chunks, not part of the initial app", () => {
   const initial = closure("app.js");
@@ -55,9 +63,11 @@ test("the heavy screens are lazy chunks, not part of the initial app", () => {
   assert.ok(admin, "admin screens live in a lazy chunk");
 });
 test("whole shell build stays within budget", () => {
-  const n = files.filter((f) => !f.file.startsWith("fonts/")).reduce((a, f) => a + f.gzip, 0);
-  console.log(`  total shell: ${n} B gzip across ${files.length} files`);
+  const n = files.filter((f) => !f.file.startsWith("fonts/") && !f.file.startsWith("kit-")).reduce((a, f) => a + f.gzip, 0);
+  const k = files.filter((f) => f.file.startsWith("kit-")).reduce((a, f) => a + f.gzip, 0);
+  console.log(`  total shell without the kit: ${n} B gzip across ${files.length} files; kit files: ${k} B gzip`);
   assert.ok(n <= BUDGET.total);
+  assert.ok(k <= BUDGET.kit, `kit files ${k} B gzip, budget ${BUDGET.kit}`);
 });
 
 // Regression gate on the homepage critical path (index.html + shell.css + boot.js + sdk.js + app.js and its static chunks):

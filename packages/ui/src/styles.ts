@@ -4,7 +4,6 @@ import css from "./styles.css";
 export const cssText: string = css;
 
 const sheets = new WeakMap<object, CSSStyleSheet>();
-let shared: CSSStyleSheet | undefined;
 
 type Root = Document | ShadowRoot;
 
@@ -15,7 +14,7 @@ const themeSheet = (): CSSStyleSheet | undefined => (globalThis as unknown as Re
 
 /**
  * Install the kit's stylesheet into a document or shadow root. Uses a constructable
- * stylesheet when supported (one shared instance across roots), otherwise a <style> element.
+ * stylesheet when supported (one per root: the kit is shared by all extensions, so no sheet is shared between roots), otherwise a <style> element.
  * Idempotent per root. Returns a function that removes it again.
  */
 export function adoptStyles(root: Root): () => void {
@@ -25,8 +24,7 @@ export function adoptStyles(root: Root): () => void {
   const Ctor = win?.CSSStyleSheet ?? (typeof CSSStyleSheet !== "undefined" ? CSSStyleSheet : undefined);
   if (Ctor && "adoptedStyleSheets" in root && typeof (Ctor.prototype as CSSStyleSheet).replaceSync === "function") {
     try {
-      if (!shared || !(shared instanceof Ctor)) { shared = new Ctor(); shared.replaceSync(cssText); }
-      const sheet = shared;
+      const sheet = new Ctor(); sheet.replaceSync(cssText);
       const t = themeSheet();
       const mine = t && t instanceof Ctor ? [sheet, t] : [sheet];
       root.adoptedStyleSheets = [...root.adoptedStyleSheets, ...mine];

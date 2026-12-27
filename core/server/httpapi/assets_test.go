@@ -19,12 +19,15 @@ var bigJS = []byte(strings.Repeat("export const answer = function(value){ return
 
 func shellEnv(t *testing.T) *env {
 	withShell(t, fstest.MapFS{
-		"index.html":         {Data: []byte(`<!doctype html><link href="__NEBULA_BASE__/_shell/shell.css">` + strings.Repeat(" ", 2000))},
-		"app.js":             {Data: bigJS},
-		"chunk-ABCDEF123.js": {Data: bigJS},
-		"tiny.js":            {Data: []byte("export{}")},
-		"logo.png":           {Data: bigJS},
-		"range.js":           {Data: bigJS},
+		"index.html":               {Data: []byte(`<!doctype html><link href="__NEBULA_BASE__/_shell/shell.css">` + strings.Repeat(" ", 2000))},
+		"app.js":                   {Data: bigJS},
+		"chunk-ABCDEF123.js":       {Data: bigJS},
+		"kit-ui-data-ABCDEF123.js": {Data: bigJS},
+		"kit-chunk-ABCDEF123.js":   {Data: bigJS},
+		"kit.json":                 {Data: bigJS},
+		"tiny.js":                  {Data: []byte("export{}")},
+		"logo.png":                 {Data: bigJS},
+		"range.js":                 {Data: bigJS},
 	})
 	return newEnv(t, "")
 }
@@ -108,6 +111,15 @@ func TestAssetCacheControl(t *testing.T) {
 	r := e.do("GET", "/_shell/chunk-ABCDEF123.js", "", nil)
 	if cc := r.Header.Get("Cache-Control"); !strings.Contains(cc, "immutable") || !strings.Contains(cc, "max-age=31536000") {
 		t.Errorf("hashed chunk: %q", cc)
+	}
+	// the shared kit (X23): content hashed names are immutable, the unhashed kit.json is not
+	for _, p := range []string{"/_shell/kit-ui-data-ABCDEF123.js", "/_shell/kit-chunk-ABCDEF123.js"} {
+		if cc := e.do("GET", p, "", nil).Header.Get("Cache-Control"); !strings.Contains(cc, "immutable") {
+			t.Errorf("%s: %q", p, cc)
+		}
+	}
+	if cc := e.do("GET", "/_shell/kit.json", "", nil).Header.Get("Cache-Control"); cc != "no-cache" {
+		t.Errorf("kit.json: %q", cc)
 	}
 	if cc := e.do("GET", "/_shell/app.js", "", nil).Header.Get("Cache-Control"); cc != "no-cache" {
 		t.Errorf("app.js: %q", cc)
