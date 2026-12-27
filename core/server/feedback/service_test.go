@@ -401,8 +401,10 @@ func TestNoOutboundCalls(t *testing.T) {
 
 // ---- pass 36 (R36-04..07, X26.2) ----
 
-func whoRole(t, u, role string) context.Context {
-	return tenant.WithPrincipal(context.Background(), tenant.Principal{TenantID: t, UserID: u, Name: u, Roles: []string{role}, Scopes: []string{"read"}})
+func whoRole(t, u, role string) context.Context { return whoAuth(t, u, role, tenant.AuthSession) }
+
+func whoAuth(t, u, role string, m tenant.AuthMethod) context.Context {
+	return tenant.WithPrincipal(context.Background(), tenant.Principal{TenantID: t, UserID: u, Name: u, Roles: []string{role}, Scopes: []string{"read"}, AuthMethod: m})
 }
 
 func TestSubmitNeedsASessionNotAToken(t *testing.T) {
@@ -414,8 +416,11 @@ func TestSubmitNeedsASessionNotAToken(t *testing.T) {
 	}{
 		{"session member", whoRole("A", "u1", "member"), ""},
 		{"session viewer", whoRole("A", "u2", "viewer"), ""},
-		{"api token read scope", whoRole("A", "u3", "token"), "session_required"},
-		{"oauth grant", whoRole("A", "u4", "oauth"), "session_required"},
+		{"api token read scope", whoAuth("A", "u3", "member", tenant.AuthToken), "session_required"},
+		{"oauth grant", whoAuth("A", "u4", "member", tenant.AuthOAuth), "session_required"},
+		// R37-04: the decision is the typed method, not a role name: a person whose group maps to a role called token or oauth is not locked out
+		{"session with a role called token", whoRole("A", "u5", "token"), ""},
+		{"session with a role called oauth", whoRole("A", "u6", "oauth"), ""},
 		{"no principal", context.Background(), "unauthorized"},
 	} {
 		_, err := s.Submit(c.ctx, req("hello"))

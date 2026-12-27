@@ -6,10 +6,13 @@
 //   3. Calls are rate limited per extension.
 //   4. includeSensitive is honoured only after a consent dialog the shell draws, listing what will be read; it answers only to a trusted click
 //      on a button that is the topmost element at that point (an extension can neither script it nor cover it). Consent covers 30 seconds.
+//   5. R37-02: the notice is verified to be on screen (attached, rendered, opaque, in the top layer, non-empty) after a frame and again after the pixels
+//      were taken; if an extension hid it (display:none from a style, removal in a MutationObserver) the call is refused and nothing is returned.
+//   6. R37-01: the consent dialog's host is watched like the confirmation (toplayer.ts watchSurface): detaching it declines at once.
 // What it cannot do: tell a click the person meant for the extension from one meant for something else; the extension's own button is exactly
 // such a click. The notice is how the person finds out afterwards, and the log is how an administrator does.
 import { pinTokens } from "./tokens";
-import { SCRIM_CSS, hitsHost } from "./toplayer";
+import { SCRIM_CSS, noticeShown, watchSurface, type Surface } from "./toplayer";
 
 export interface PageAccess { at: number; extension: string; what: "capture" | "context" | "context+sensitive"; result: "allowed" | "refused"; reason?: string }
 export interface GuardDeps {
@@ -22,6 +25,8 @@ export interface GuardDeps {
   active?(): boolean;
   /** True when the shell itself saw a trusted pointer or key event a moment ago. Browsers also grant activation after a navigation, so the flag alone is not enough. */
   recentInput?(): boolean;
+  /** True when an extension root holds an open popover or modal dialog (a decoy above the consent dialog). */
+  above?(): boolean;
   now?(): number;
   perMinute?: number;
   noticeMs?: number;
@@ -61,8 +66,15 @@ export function createPageGuard(d: GuardDeps) {
     el.append(b, " " + text);
     document.body.append(host);
     try { el.showPopover(); } catch { /* no popover support: the notice stays in the page layer */ }
-    setTimeout(() => host.remove(), d.noticeMs ?? 5000);
+    const n = { host, el, expired: false };
+    setTimeout(() => { n.expired = true; host.remove(); }, d.noticeMs ?? 5000);
+    return n;
   };
+  type Notice = ReturnType<typeof notice>;
+  const intact = (n: Notice) => n.expired || noticeShown(n.host, n.el);
+  /** Give the page one frame (an extension's MutationObserver or style change runs before it), then check the notice is really there. */
+  const settled = () => new Promise<void>((r) => { let done = false; const f = () => { if (!done) { done = true; r(); } }; setTimeout(f, 120); try { requestAnimationFrame(() => setTimeout(f, 0)); } catch { /* no frames in the background */ } });
+  const last = new Map<string, Notice>();
   const consent = (ext: string, items: string[]) => new Promise<boolean>((resolve) => {
     const { host, el } = surface(() => { const s = document.createElement("dialog"); s.className = "scrim"; return s; });
     host.dataset.nebulaConsent = "";
@@ -73,14 +85,20 @@ export function createPageGuard(d: GuardDeps) {
     const ul = document.createElement("ul"); for (const i of items.slice(0, 20)) { const li = document.createElement("li"); li.textContent = i.slice(0, 120); ul.append(li); }
     if (!items.length) { const li = document.createElement("li"); li.textContent = "Nothing is published on this page right now."; ul.append(li); }
     const row = document.createElement("div"); row.className = "row";
-    const mk = (label: string, cls: string, tid: string, ok: boolean) => { const b = document.createElement("button"); b.type = "button"; b.className = "nb-btn " + cls; b.textContent = label; b.dataset.testid = tid; b.addEventListener("click", (ev) => { if (hitsHost(ev, host)) done(ok); }); return b; };
+    const mk = (label: string, cls: string, tid: string, ok: boolean) => { const b = document.createElement("button"); b.type = "button"; b.className = "nb-btn " + cls; b.textContent = label; b.dataset.testid = tid; b.addEventListener("click", (ev) => { if (ok ? watch.allow(ev) : ev.isTrusted && host.isConnected && document.elementsFromPoint((ev as MouseEvent).clientX, (ev as MouseEvent).clientY)[0] === host) done(ok); }); return b; };
     const no = mk("Do not share", "nb-btn-outline", "page-consent-deny", false), yes = mk("Share page data", "nb-btn-primary", "page-consent-allow", true);
     row.append(no, yes); box.append(h, p, ul, row); dlg.append(box);
     const timer = setTimeout(() => done(false), 60_000);
-    const done = (ok: boolean) => { clearTimeout(timer); host.remove(); resolve(ok); };
+    let watch: Surface;
+    const done = (ok: boolean) => { clearTimeout(timer); watch?.stop(); host.remove(); resolve(ok); };
     dlg.addEventListener("cancel", (ev) => { ev.preventDefault(); done(false); });
-    document.body.append(host); dlg.showModal(); no.focus();
+    document.body.append(host); dlg.showModal(); watch = watchSurface(host, dlg, () => done(false), d.above); no.focus();
   });
+
+  const showAndCheck = async (ext: string, what: PageAccess["what"], n: Notice) => {
+    await settled();
+    if (!intact(n)) { n.host.remove(); n.expired = true; rec(ext, what, "refused", "notice hidden"); throw new Error(`ctx.page: the shell's notice to the person was hidden or removed (the page is not shown), so nothing was returned.`); }
+  };
 
   return {
     /** Call first in capture() and context(). Throws (and logs) when the call must not go ahead. */
@@ -100,11 +118,19 @@ export function createPageGuard(d: GuardDeps) {
           if (!ok) { rec(ext, "context+sensitive", "refused", "person declined"); notice("was not given page data (you declined).", who); return false; }
           consented.set(ext, now());
         }
-        rec(ext, "context+sensitive", "allowed"); notice("read page details, including data other extensions published.", who); return true;
+        const n = notice("read page details, including data other extensions published.", who);
+        await showAndCheck(ext, "context+sensitive", n);
+        rec(ext, "context+sensitive", "allowed"); last.set(ext, n); return true;
       }
-      rec(ext, what, "allowed");
-      notice(what === "capture" ? "took a picture of this page." : "read page details.", who);
+      const n = notice(what === "capture" ? "took a picture of this page." : "read page details.", who);
+      await showAndCheck(ext, what, n);
+      rec(ext, what, "allowed"); last.set(ext, n);
       return true;
+    },
+    /** R37-02: call again after the pixels or data were produced and before they are returned: throws (and logs) if the notice was hidden meanwhile. */
+    verify(ext: string, what: "capture" | "context"): void {
+      const n = last.get(ext);
+      if (!n || !intact(n)) refuse(ext, what, "notice hidden", `ctx.page.${what}: the shell's notice to the person was hidden or removed, so nothing was returned.`);
     },
   };
 }

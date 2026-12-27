@@ -24,7 +24,6 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -402,7 +401,7 @@ func (s *Service) Submit(ctx context.Context, rq SubmitRequest) (*Item, error) {
 	}
 	// A person sends feedback from a signed-in session. An API token or an OAuth grant (an automation or an MCP client) is
 	// refused whatever its scopes, so a leaked read token cannot fill the inbox (X26.2).
-	if slices.Contains(p.Roles, "token") || slices.Contains(p.Roles, "oauth") {
+	if p.AuthMethod.Automated() {
 		s.audit(ctx, "feedback.submit", "", "denied", map[string]any{"reason": "not_a_session"})
 		return nil, apierr.Forbidden("session_required", "feedback can only be sent from a signed-in session, not with an API token", "Sign in to the web app and send it from there.")
 	}

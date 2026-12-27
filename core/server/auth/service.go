@@ -567,7 +567,7 @@ func (s *Service) effective(ctx context.Context, u *User) (tenant.Principal, err
 		ds = append(ds, role.Datasources...)
 	}
 	scopes = uniq(scopes)
-	p := tenant.Principal{TenantID: u.tenantID, UserID: u.ID, Name: u.Username, Roles: roles, Scopes: scopes}
+	p := tenant.Principal{TenantID: u.tenantID, UserID: u.ID, Name: u.Username, Roles: roles, Scopes: scopes, AuthMethod: tenant.AuthSession}
 	if slices.Contains(scopes, "admin") || slices.Contains(ds, "*") {
 		p.Datasources = nil // unrestricted
 	} else {
@@ -800,7 +800,7 @@ func (s *Service) allowTokenMint(user string) bool {
 }
 
 func (s *Service) mint(ctx context.Context, p tenant.Principal, scopes, datasources []string, ttl time.Duration, label string, store bool) (*Token, error) {
-	if slices.Contains(p.Roles, "token") {
+	if p.AuthMethod == tenant.AuthToken {
 		return nil, apierr.Forbidden("token_cannot_mint", "an API token cannot create other tokens", "Create the token with a user session.")
 	}
 	if len(scopes) == 0 {
@@ -887,7 +887,7 @@ func (s *Service) auditTok(ctx context.Context, p tenant.Principal, action, targ
 		return
 	}
 	actor := p.UserID
-	if slices.Contains(p.Roles, "token") {
+	if p.AuthMethod == tenant.AuthToken {
 		actor = p.Name
 	}
 	if err := s.cfg.Audit.Record(ctx, audit.Entry{Tenant: p.TenantID, Actor: actor, Action: action, Target: target, Outcome: outcome, Detail: detail}); err != nil {
@@ -971,7 +971,7 @@ func (s *Service) authToken(ctx context.Context, raw string) (tenant.Principal, 
 	if err != nil || rev != 0 || s.unix() >= exp {
 		return tenant.Principal{}, false
 	}
-	p := tenant.Principal{TenantID: tid, UserID: owner, Name: "token " + id, Roles: []string{"token"}, Scopes: parseList(sc), Datasources: parseList(ds)}
+	p := tenant.Principal{TenantID: tid, UserID: owner, Name: "token " + id, Roles: []string{"token"}, Scopes: parseList(sc), Datasources: parseList(ds), AuthMethod: tenant.AuthToken}
 	// if the owner is a local user, the token can never outlive their access: disabled users lose it, role
 	// reductions cap it
 	if u, err := s.userByID(ctx, tid, owner); err == nil && u != nil {
