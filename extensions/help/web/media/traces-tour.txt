@@ -2,7 +2,9 @@ Quick tour: Traces
 
 Traces follows one request through all your services. Open it from the menu.
 
-Choose a time range, then press Search.
+Choose a time range. One hour is a good start.
+
+Press Search to list the requests.
 
 Each row is one request: what it did, how long it took, how many steps and whether any failed.
 

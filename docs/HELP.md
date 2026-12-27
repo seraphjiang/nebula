@@ -28,6 +28,21 @@ Routes `/help` and `/help/:topic?s=<section>&from=<page>`, a Help button in the 
 - A video without captions and a transcript is not shown. No autoplay, no loop, no sound track.
 - Tests: `tests/unit/help.test.mjs` (hostile markdown, topic validation, registry), `core/server/httpapi/help_media_test.go`, `tests/ui/help.spec.mjs`, `tests/ui/help-tours.spec.mjs`.
 
-## Quick tours
+## Quick tours: one source, three outputs (X30.5)
 
-`node scripts/record-tours.mjs [explorer|metrics|traces|migrate] [--budget-kb=600] [--check]` boots the real binary with fake data (`scripts/lib/ux-env.mjs`), drives the UI along `scripts/lib/tours.mjs` (one sentence per step: the caption, the transcript line and the reading pause), records with Playwright, trims, encodes a silent VP9 webm (the quality ladder stops at the first file under the budget) and writes `extensions/help/web/media/<name>-tour.{webm,vtt,txt}`; it updates `seconds` in the manifest. Tours are 30 to 90 s. `--check` runs every step with no recording and fails naming the step when the UI has drifted; `tests/ui/help-tours.spec.mjs` does the same in `npm test`. After changing a tour or a page it shows, record again and commit the three files. Media sit under `web/media` (not beside it) because the server serves only `web/`.
+The source is data: `extensions/help/tours/<id>.tour.json` (format 1, schema in `extensions/help/tours/tour.schema.json`, checker `scripts/lib/tour-source.mjs`). A step has an `id`, a plain one sentence `caption`, an `action` (`click`, `type`, `point`, `key`, `select`, `command`, `none`) with its `target` selector, an optional `wait` selector, `hold` ms and `optional`. Problems have stable rule codes `TOUR001` to `TOUR019` (printed as `file: CODE path: message`; the list is `RULES` in the checker): unknown property, bad ids, an unsafe selector, a secret-looking `type` text, a length outside 30 to 90 s, a topic or video entry missing from `extensions/help/nebula.json`.
+
+`node scripts/record-tours.mjs [names] [--tours=dir] [--out=dir] [--budget-kb=600] [--check | --validate]`:
+
+1. validate every tour, a failure stops here (nothing is booted or written);
+2. boot the real binary with fake data (`scripts/lib/ux-env.mjs`) and drive the real UI along the steps with Playwright; a step that cannot find its target fails naming the tour, step id and caption;
+3. encode a silent VP9 webm into a scratch directory (a quality ladder stops at the first file under the budget) beside `<id>-tour.vtt` (captions), `<id>-tour.txt` (transcript) and `<id>-tour.story.json` (the steps with their recorded times);
+4. only then move the four files over the old ones and update `seconds` in the manifest. A tour that fails to validate, complete, encode or fit never touches the last good recording.
+
+`--check` runs step 2 with no recording and no pauses (what `tests/ui/help-tours.spec.mjs` does in `npm test`): it fails when a page has drifted from a tour, and a second test fails when a caption was edited without re-recording (captions, transcript and story must equal the source). Media sit under `web/media` (not beside it) because the server serves only `web/`.
+
+### Story mode
+
+Under each video the help page shows the same tour as steps (`extensions/help/web/src/story-mode.tsx`, data from `<id>-tour.story.json`, listed as `story` in the manifest's video entry): the current step's caption, Previous and Next, a clickable timeline with the times, "Play from this step". Choosing a step shows that moment of the video; moving the video moves the steps; arrow keys, Home and End step through; nothing plays or advances by itself and there are no transitions (so `prefers-reduced-motion` is honoured by construction). The story file is parsed strictly (`story.ts`: plain strings, forward times, at most 30 steps) and drawn as text nodes. Without a story file the video, captions and transcript still work.
+
+Not done yet (X30.6, second priority): one page explainers and workflow diagrams per topic.

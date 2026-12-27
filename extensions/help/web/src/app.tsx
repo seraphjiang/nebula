@@ -3,6 +3,7 @@ import { Button, EmptyState, Icon, Input, PageHeader, Skeleton } from "@nebula/u
 import type { HelpApi, HelpTopic, HelpVideo } from "@nebula/sdk";
 import { loadDoc, loadText, marks, search, type Doc } from "./docs";
 import { Blocks, type LinkEnv } from "./render";
+import { StoryMode } from "./story-mode";
 
 export interface Nav { go(path: string): void; base: string }
 export const topicPath = (topic?: string, section?: string, from?: string) => {
@@ -34,11 +35,12 @@ function useDocs(topics: readonly HelpTopic[], want: "all" | string | undefined)
 function Video({ v }: { v: HelpVideo }) {
   const [text, setText] = useState<string | undefined>();
   const [open, setOpen] = useState(false);
+  const el = useRef<HTMLVideoElement>(null);
   useEffect(() => { if (open && text === undefined) loadText(v.transcript).then(setText, () => setText("The transcript could not be loaded.")); }, [open]);
   return (
     <figure class="hp-video" data-testid="help-video">
       {/* No autoplay, no loop, no muted trick: the person starts it. Captions are on by default (the track is a WebVTT file of the same origin). */}
-      <video controls preload="metadata" playsInline poster={v.poster} aria-label={v.title} data-testid="help-video-el">
+      <video ref={el} controls preload="metadata" playsInline poster={v.poster} aria-label={v.title} data-testid="help-video-el">
         <source src={v.src} type="video/webm" />
         <track kind="captions" srclang="en" label="English" src={v.captions} default />
         Your browser cannot play this video. The transcript below says the same.
@@ -50,6 +52,7 @@ function Video({ v }: { v: HelpVideo }) {
           <div class="hp-tx" data-testid="help-transcript">{text === undefined ? <Skeleton /> : text.split(/\n{2,}/).map((p, i) => <p key={i}>{p}</p>)}</div>
         </details>
       </figcaption>
+      {v.story && <StoryMode url={v.story} video={() => el.current} />}
     </figure>
   );
 }

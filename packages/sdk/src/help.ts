@@ -11,6 +11,8 @@ export interface HelpVideo {
   id: string; title: string; seconds?: number;
   /** Same-origin URLs (the contributing extension's web/ files). */
   src: string; captions: string; transcript: string; poster?: string;
+  /** The steps of the video as data (story mode): same-origin JSON, format 1. */
+  story?: string;
 }
 export interface HelpTopic {
   id: string; title: string; summary: string; order: number;
@@ -45,7 +47,7 @@ export interface HelpApi {
 const ID = /^[a-z][a-z0-9-]{0,40}$/;
 const ROUTE = /^\/[a-z0-9/_-]{0,80}$/;
 const FILE = /^web\/[A-Za-z0-9_-][A-Za-z0-9_./-]{0,160}$/;
-const EXT = { md: /\.md$/, video: /\.webm$/, captions: /\.vtt$/, text: /\.txt$/, poster: /\.(png|jpe?g|webp)$/ };
+const EXT = { md: /\.md$/, video: /\.webm$/, captions: /\.vtt$/, text: /\.txt$/, poster: /\.(png|jpe?g|webp)$/, story: /\.story\.json$/ };
 
 /** Resolve a manifest file path to a same-origin URL, or undefined when it is not a plain web/ file of the wanted kind. */
 export function helpAssetUrl(base: string, extId: string, version: string, path: unknown, kind: keyof typeof EXT): string | undefined {
@@ -79,7 +81,8 @@ export function helpTopicsFromManifests(extensions: readonly { id: string; versi
         const src = helpAssetUrl(base, e.id, e.version, vid?.src, "video"), captions = helpAssetUrl(base, e.id, e.version, vid?.captions, "captions"), transcript = helpAssetUrl(base, e.id, e.version, vid?.transcript, "text");
         if (typeof vid?.id !== "string" || !ID.test(vid.id) || !str(vid.title, 80) || !src || !captions || !transcript) continue; // a video without captions and a transcript is not shown
         const poster = vid.poster === undefined ? undefined : helpAssetUrl(base, e.id, e.version, vid.poster, "poster");
-        videos.push({ id: vid.id, title: str(vid.title, 80), ...(Number.isInteger(vid.seconds) ? { seconds: vid.seconds as number } : {}), src, captions, transcript, ...(poster ? { poster } : {}) });
+        const storyUrl = vid.story === undefined ? undefined : helpAssetUrl(base, e.id, e.version, vid.story, "story");
+        videos.push({ id: vid.id, title: str(vid.title, 80), ...(Number.isInteger(vid.seconds) ? { seconds: vid.seconds as number } : {}), src, captions, transcript, ...(poster ? { poster } : {}), ...(storyUrl ? { story: storyUrl } : {}) });
       }
       out.set(t.id, {
         id: t.id, title, summary: str(t.summary, 240), order: Number.isInteger(t.order) ? (t.order as number) : 100,

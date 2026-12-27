@@ -1,0 +1,62 @@
+{
+ "format": 1,
+ "id": "metrics",
+ "title": "Quick tour: Metrics",
+ "seconds": 43,
+ "steps": [
+  {
+   "id": "open",
+   "caption": "Metrics draws charts from Prometheus. Open it from the menu.",
+   "start": 0,
+   "end": 4.3
+  },
+  {
+   "id": "chart",
+   "caption": "A chart of the request rate is already drawn. Hover it to read the value of each line.",
+   "start": 4.3,
+   "end": 10.4
+  },
+  {
+   "id": "template",
+   "caption": "The builder writes the query for you. Pick a template, such as the CPU one.",
+   "start": 10.4,
+   "end": 15.8
+  },
+  {
+   "id": "run",
+   "caption": "Press Run to draw it.",
+   "start": 15.8,
+   "end": 18.4
+  },
+  {
+   "id": "group",
+   "caption": "You can group the lines by a label, for example by service.",
+   "start": 18.4,
+   "end": 22.6
+  },
+  {
+   "id": "query",
+   "caption": "The query behind the chart is shown here, and you can edit it by hand.",
+   "start": 22.6,
+   "end": 27.6
+  },
+  {
+   "id": "options",
+   "caption": "Open Options to change the step, the unit or the chart type.",
+   "start": 27.6,
+   "end": 31.9
+  },
+  {
+   "id": "related",
+   "caption": "The Related strip opens the logs and traces of the same service, over the same time range.",
+   "start": 31.9,
+   "end": 38.3
+  },
+  {
+   "id": "help",
+   "caption": "That is Metrics. The Help link has the full guide.",
+   "start": 38.3,
+   "end": 41.9
+  }
+ ]
+}

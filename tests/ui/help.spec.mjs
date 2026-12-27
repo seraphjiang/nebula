@@ -157,6 +157,49 @@ test.describe("Help extension", () => {
     await context.close();
   });
 
+  test("story mode: the same steps as the video, by button and keyboard, the video follows, nothing moves by itself", async ({ browser }) => {
+    const { page, context } = await open(browser, "/help/explorer");
+    const story = page.getByTestId("help-story");
+    await expect(story).toBeVisible();
+    const count = page.getByTestId("story-count"), cap = page.getByTestId("story-caption");
+    await expect(count).toContainText("Step 1 of 9");
+    const first = await cap.textContent();
+    expect(first).toContain("Explorer is where you search your logs");
+    // the timeline lists every step, and the first one is the current one
+    await expect(story.locator("ol li")).toHaveCount(9);
+    await expect(story.locator('[aria-current="step"]')).toHaveCount(1);
+    await page.getByTestId("story-next").click();
+    await expect(count).toContainText("Step 2 of 9");
+    // keys: from a story control, Right and Left step, End and Home jump
+    await page.getByTestId("story-next").focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(count).toContainText("Step 3 of 9");
+    await page.keyboard.press("End");
+    await expect(count).toContainText("Step 9 of 9");
+    await expect(page.getByTestId("story-next")).toHaveAttribute("aria-disabled", "true");
+    await page.keyboard.press("Home");
+    await expect(count).toContainText("Step 1 of 9");
+    await expect(page.getByTestId("story-prev")).toHaveAttribute("aria-disabled", "true");
+    // choosing a step shows that moment of the video, still paused
+    await page.getByTestId("story-step-row").click();
+    const v = page.getByTestId("help-video-el");
+    await expect.poll(() => v.evaluate((el) => Math.round(el.currentTime))).toBeGreaterThan(15);
+    expect(await v.evaluate((el) => el.paused)).toBe(true);
+    // the steps follow the video when it is moved
+    await v.evaluate((el) => { el.currentTime = 1; });
+    await expect(count).toContainText("Step 1 of 9");
+    // play only on a press; the pointer lands on the first step again
+    await page.getByTestId("story-play").click();
+    await expect.poll(() => v.evaluate((el) => el.paused)).toBe(false);
+    await v.evaluate((el) => el.pause());
+    // reduced motion: the story has no transitions or animations
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    expect(await story.locator(".hp-st-item").first().evaluate((el) => getComputedStyle(el).transitionDuration)).toMatch(/^0s$|^0\.0+s$/);
+    // the words are text: a hostile caption would stay a text node (parseStory is covered in tests/unit/tour-source.test.mjs)
+    expect(await story.evaluate((el) => el.querySelectorAll("img, script, iframe, style, svg[onload]").length)).toBe(0);
+    await context.close();
+  });
+
   test("without the help extension no page offers a Help link and nothing breaks", async ({ browser }) => {
     const { page, context } = await openOn(browser, bare.url, "admin", "acme", "/explorer");
     await page.getByTestId("event-row").first().waitFor();

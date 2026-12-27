@@ -1,0 +1,68 @@
+{
+  "format": 1,
+  "id": "metrics",
+  "title": "Quick tour: Metrics",
+  "topic": "metrics",
+  "steps": [
+    {
+      "id": "open",
+      "caption": "Metrics draws charts from Prometheus. Open it from the menu.",
+      "action": "click",
+      "target": "[data-testid=nav-metrics]",
+      "wait": "svg[aria-label^=\"Metrics:\"]"
+    },
+    {
+      "id": "chart",
+      "caption": "A chart of the request rate is already drawn. Hover it to read the value of each line.",
+      "action": "point",
+      "target": "[data-testid=plot]"
+    },
+    {
+      "id": "template",
+      "caption": "The builder writes the query for you. Pick a template, such as the CPU one.",
+      "action": "click",
+      "target": "[data-testid=template-cpu]",
+      "hold": 500
+    },
+    {
+      "id": "run",
+      "caption": "Press Run to draw it.",
+      "action": "click",
+      "target": "[data-testid=run]",
+      "wait": "svg[aria-label^=\"Metrics:\"]"
+    },
+    {
+      "id": "group",
+      "caption": "You can group the lines by a label, for example by service.",
+      "action": "click",
+      "target": "[data-testid=group-service]",
+      "hold": 500
+    },
+    {
+      "id": "query",
+      "caption": "The query behind the chart is shown here, and you can edit it by hand.",
+      "action": "point",
+      "target": "[data-testid=compiled]"
+    },
+    {
+      "id": "options",
+      "caption": "Open Options to change the step, the unit or the chart type.",
+      "action": "click",
+      "target": "[data-testid=options]",
+      "hold": 800
+    },
+    {
+      "id": "related",
+      "caption": "The Related strip opens the logs and traces of the same service, over the same time range.",
+      "action": "point",
+      "target": "[data-testid=related]"
+    },
+    {
+      "id": "help",
+      "caption": "That is Metrics. The Help link has the full guide.",
+      "action": "point",
+      "target": "[data-testid=help-link]",
+      "hold": 1500
+    }
+  ]
+}

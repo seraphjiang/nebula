@@ -50,3 +50,18 @@ h3.hp-h { font-size: var(--nb-text-lg); } h4.hp-h { font-size: var(--nb-text-md)
   .hp-topic { border: 1px solid var(--nb-border); border-radius: var(--nb-radius-full); padding: 4px 12px; font-size: var(--nb-text-sm); }
 }
 @media (prefers-reduced-motion: reduce) { .hp * { transition: none !important; animation: none !important; } }
+/* story mode (story.tsx): the tour as steps, next to the video */
+.hp-story { border-top: 1px solid var(--nb-border); padding: 10px 12px 12px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px 20px; font-size: var(--nb-text-sm); }
+.hp-st-now { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.hp-st-cap { margin: 0; font-size: var(--nb-text-lg); line-height: 1.4; font-weight: 600; }
+.hp-st-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.hp-st-btns .nb-btn { min-height: 40px; }
+.hp-st-list { list-style: none; margin: 0; padding: 0; max-height: 14rem; overflow: auto; display: flex; flex-direction: column; gap: 2px; border-left: 1px solid var(--nb-border); padding-left: 12px; }
+.hp-st-item { display: flex; gap: 10px; align-items: baseline; width: 100%; min-height: 40px; padding: 6px 8px; border: 0; border-radius: var(--nb-radius); background: none; color: var(--nb-fg); font: inherit; font-size: var(--nb-text-sm); text-align: left; cursor: pointer; }
+.hp-st-item:hover { background: var(--nb-muted); }
+.hp-st-item[aria-current="step"] { background: var(--nb-accent); color: var(--nb-accent-fg); font-weight: 600; }
+.hp-st-item:focus-visible { outline: 2px solid var(--nb-ring); outline-offset: 1px; }
+.hp-st-t { flex: none; font-variant-numeric: tabular-nums; color: var(--nb-muted-fg); min-width: 2.4em; }
+.hp-st-item[aria-current="step"] .hp-st-t { color: inherit; }
+@media (max-width: 760px) { .hp-story { grid-template-columns: minmax(0, 1fr); } .hp-st-list { border-left: 0; padding-left: 0; max-height: 12rem; } }
+.hp-st-btns [aria-disabled="true"] { opacity: .5; cursor: default; } /* not "disabled": a disabled button drops the keyboard focus the arrow keys work from */

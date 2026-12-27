@@ -68,6 +68,7 @@
                 "src": { "type": "string", "pattern": "^web/[A-Za-z0-9_-][A-Za-z0-9_./-]{0,160}\\.(webm)$" },
                 "captions": { "type": "string", "pattern": "^web/[A-Za-z0-9_-][A-Za-z0-9_./-]{0,160}\\.(vtt)$" },
                 "transcript": { "type": "string", "pattern": "^web/[A-Za-z0-9_-][A-Za-z0-9_./-]{0,160}\\.(txt)$" },
+                "story": { "type": "string", "pattern": "^web/[A-Za-z0-9_-][A-Za-z0-9_./-]{0,160}\\.story\\.json$", "description": "Optional step by step story of the video (format 1: id, title, seconds, steps with id, caption, start, end), read by the help page's story mode." },
                 "poster": { "type": "string", "pattern": "^web/[A-Za-z0-9_-][A-Za-z0-9_./-]{0,160}\\.(png|jpg|webp)$" }
               } } }
             }

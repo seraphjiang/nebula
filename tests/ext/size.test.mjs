@@ -41,7 +41,7 @@ const BUDGET = {
   // X26.1 Feedback (nebula.feedback): compose dialog with preview and blur boxes, page details list, admin inbox with detail, 20 commands, two agent tools. Measured 13.2 KB JS / 2.8 KB CSS gzip; X25.19 (chips, inbox preview, collapsed page details) raised it to 13.7 KB JS / 3.2 KB CSS, budget about 3% above.
   "extensions/feedback": { js: 14_500, css: 3_400 }, // R40-02 (status select commits on blur or Enter, Undo): JS measured 14112 B gzip, budget was 14100, now about 3% above; X25.31 (full width search, status select in the row): CSS measured 3318 B gzip, budget was 3300
   // X30.1 Help (nebula.help): topic list, article with video and transcript, safe markdown parser and renderer, search, ? key, three commands. Measured 6346 B JS / 2607 B CSS gzip.
-  "extensions/help": { js: 6_550, css: 2_700 },
+  "extensions/help": { js: 7_700, css: 3_050 }, // X30.5 story mode (timeline, steps, keys, story parser): 6346 to 7500 B JS, 2607 to 2943 B CSS gzip measured
 };
 for (const [dir, b] of Object.entries(BUDGET)) {
   test(`${dir} stays within its bundle budget`, async () => {

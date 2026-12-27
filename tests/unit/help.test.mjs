@@ -204,7 +204,7 @@ test("every shipped topic: markdown exists, its sections match the manifest, no 
 
 test("every shipped video: webm with captions and a transcript, same sentences, under the size budget, 30 to 90 s", () => {
   for (const t of man.contributes.help) for (const v of t.videos ?? []) {
-    for (const f of [v.src, v.captions, v.transcript]) assert.ok(existsSync(join(root, "extensions/help", f)), `${t.id}: ${f} exists`);
+    for (const f of [v.src, v.captions, v.transcript, v.story]) assert.ok(existsSync(join(root, "extensions/help", f)), `${t.id}: ${f} exists`);
     const bytes = statSync(join(root, "extensions/help", v.src)).size;
     assert.ok(bytes < 640 * 1024, `${v.src} is ${bytes} bytes`);
     assert.ok(v.seconds >= 30 && v.seconds <= 90, `${v.src}: ${v.seconds} s`);

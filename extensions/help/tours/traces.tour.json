@@ -1,0 +1,68 @@
+{
+  "format": 1,
+  "id": "traces",
+  "title": "Quick tour: Traces",
+  "topic": "traces",
+  "steps": [
+    {
+      "id": "open",
+      "caption": "Traces follows one request through all your services. Open it from the menu.",
+      "action": "click",
+      "target": "[data-testid=nav-traces]",
+      "wait": "[data-testid=search]"
+    },
+    {
+      "id": "range",
+      "caption": "Choose a time range. One hour is a good start.",
+      "action": "click",
+      "target": "[data-testid=range-1h]"
+    },
+    {
+      "id": "search",
+      "caption": "Press Search to list the requests.",
+      "action": "click",
+      "target": "[data-testid=search]",
+      "wait": "[data-testid=trace-results]"
+    },
+    {
+      "id": "row",
+      "caption": "Each row is one request: what it did, how long it took, how many steps and whether any failed.",
+      "action": "point",
+      "target": "[data-testid=trace-row-0]"
+    },
+    {
+      "id": "filters",
+      "caption": "Filters narrow the search by operation, duration or tags.",
+      "action": "click",
+      "target": "[data-testid=filters-toggle]",
+      "hold": 700
+    },
+    {
+      "id": "waterfall",
+      "caption": "Open a trace to see its waterfall.",
+      "action": "click",
+      "target": "[data-testid=trace-open-0]",
+      "wait": "svg[role=tree]"
+    },
+    {
+      "id": "bars",
+      "caption": "Every bar is one step. The longer the bar, the more time it took.",
+      "action": "point",
+      "target": "svg[role=tree]",
+      "hold": 1500
+    },
+    {
+      "id": "related",
+      "caption": "From a trace you can jump to the logs or the metrics of the same service.",
+      "action": "point",
+      "target": "[data-testid=journey]"
+    },
+    {
+      "id": "help",
+      "caption": "That is Traces. The Help link has the full guide.",
+      "action": "point",
+      "target": "[data-testid=help-link]",
+      "hold": 1500
+    }
+  ]
+}
