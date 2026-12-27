@@ -1,13 +1,14 @@
 import { FriendlyError } from "../../../_shared/src/errdetails";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { frameLength, framesToSeries, type Frame } from "@nebula/sdk";
+import { frameLength, frameToObjects, framesToSeries, type Frame } from "@nebula/sdk";
 import { Button, EmptyState, Icon, Input, Select, Skeleton } from "@nebula/ui";
 import { ChartPanel, DataToolbar, ErrorState, KeyHint, RangePicker, SidePanel, ToolbarGroup, Workbench, rangeLabel } from "@nebula/ui/data";
 import { rangeError } from "../../../_shared/src/timerange";
 import { OptionsButton, PageTitle, RangeLinkToggle, ScopeNotes, the } from "../../../_shared/src/scope";
 import { TimeSeriesChart } from "../../../_shared/src/chart";
 import type { ExtensionContext } from "@nebula/sdk";
-import { WIDE_RANGE, fieldStats, plain, shapeOf, spanRows } from "./logic";
+import { JourneyStrip } from "../../../_shared/src/journey-strip";
+import { WIDE_RANGE, fieldStats, plain, serviceOf, shapeOf, spanRows } from "./logic";
 import { DocTable, Events, ViewToggle } from "./events";
 import { QueryBar } from "./querybar";
 import type { Explorer, State } from "./store";
@@ -204,6 +205,7 @@ export function Explorer({ ctx, x, navigate, go }: { ctx: ExtensionContext; x: E
   if (!st.datasources.length) {
     return <div class="ex" data-testid="explorer"><div data-testid="empty-no-datasource"><EmptyState icon="inbox" title="No data source to explore" description="Explorer needs an OpenSearch or ClickHouse data source. Install the example data to try it, or add your own." actions={<><Button data-testid="install-sample" onClick={() => jump("/sample-data")}>Install sample data</Button><Button variant="outline" data-testid="no-datasource-link" onClick={() => jump("/settings/datasources")}>Add data source</Button></>} /></div></div>;
   }
+  const svc = (first && st.out && shapeOf(first) !== "trace" ? serviceOf(frameToObjects(first, 1)[0] ?? {}) : undefined);
   const rows = st.out ? st.out.frames.reduce((n, f) => n + frameLength(f), 0) : 0;
   const copy = async () => {
     const link = location.origin + (document.querySelector("base")?.getAttribute("href")?.replace(/\/$/, "") ?? "") + x.shareLink();
@@ -228,10 +230,14 @@ export function Explorer({ ctx, x, navigate, go }: { ctx: ExtensionContext; x: E
         </ToolbarGroup>
         <ToolbarGroup label="More"><OptionsButton open={opts} onToggle={() => setOpts(!opts)} /></ToolbarGroup>
       </DataToolbar>
+      <JourneyStrip part="back" path="/explorer" navigate={jump} related={[]} />
       <QueryBar x={x} st={st} copy={() => void copy()} copied={copied} />
       <div class="ex-status" aria-live="polite">
         <ScopeNotes banner={st.bannerOpen ? <>Showing the latest events from {x.ds()?.name} for {the(rangeLabel(st.range))}. Nothing to fill in; change the data source or range any time.</> : null} widened={st.widened} range={st.range} onDismiss={() => x.dismissBanner()} onUndo={() => x.undoWiden()} />
-        {st.status === "ok" && st.out && rows > 0 && <p class="sc-meta" data-testid="status"><Icon name="check" size={13} /> {rows} rows in {st.out.ms} ms</p>}
+        {st.status === "ok" && st.out && rows > 0 && <div class="ex-metaline"><p class="sc-meta" data-testid="status"><Icon name="check" size={13} /> {rows} rows in {st.out.ms} ms</p><JourneyStrip part="related" path="/explorer" navigate={jump} related={svc ? [
+        { kind: "traces", label: `Traces for ${svc}`, href: x.tracesHref(svc), go: () => x.openTraces(svc) },
+        { kind: "metrics", label: `Metrics for ${svc}`, href: x.metricsHref(svc), go: () => x.openMetrics(svc) },
+      ] : []} /></div>}
         {st.notice && <p class="nb-hint" data-testid="notice">{plain(st.notice) || st.notice}</p>}
       </div>
       <Workbench id="explorer.main" sidebarLabel="fields" sidebar={<Fields x={x} st={st} frame={first && st.out && shapeOf(first) !== "trace" ? first : undefined} />}>

@@ -1,4 +1,5 @@
 /* @shared scope.css */
+/* @shared journey.css */
 /* Metrics. Toolbar, chart frame, split layout, chips and error states come from @nebula/ui/data; this file holds the query editor and the saved list. Tokens only. */
 .mx { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 /* queries card */

@@ -7,6 +7,8 @@ import { ChartPanel, Chips, DataToolbar, ErrorState, KeyHint, RangePicker, Segme
 import { rangeError } from "../../../_shared/src/timerange";
 import { plain } from "../../../_shared/src/plain";
 import { OptionsButton, PageTitle, RangeLinkToggle, ScopeNotes, the } from "../../../_shared/src/scope";
+import { validService } from "../../../_shared/src/links";
+import { JourneyStrip } from "../../../_shared/src/journey-strip";
 import { STEPS, UNITS, parseErrorSentence, rangeMs, servicesOf, suggest, type Kind, type Mode } from "./logic";
 import { Builder } from "./builderview";
 import { describeBuilder } from "./builder";
@@ -112,6 +114,9 @@ export function MetricsApp({ x, navigate, go }: { x: Metrics; navigate: (p: stri
   const [opts, setOpts] = useState(false);
   const [fold, setFold] = useState<boolean | null>(null); // null: follow the content (open once something is saved)
   const savedOpen = fold ?? st.saved.length > 0;
+  // the service this chart is about: the one a pivot filtered on, else the first one in the series (Related opens logs and traces of it)
+  const filt = st.builder.filters.find((f) => f.op === "=" && /^(service|service_name|job)$/.test(f.label) && validService(f.value));
+  const rel = filt?.value ?? servicesOf(x.allSeries(), 1)[0] ?? "";
   const copy = async (what: "promql" | "link") => {
     const text = what === "promql" ? x.promql() : location.origin + (document.querySelector("base")?.getAttribute("href")?.replace(/\/$/, "") ?? "") + x.shareLink();
     try { await navigator.clipboard.writeText(text); setCopied(what === "promql" ? "PromQL copied." : "Link copied."); } catch { setCopied(text); }
@@ -139,6 +144,10 @@ export function MetricsApp({ x, navigate, go }: { x: Metrics; navigate: (p: stri
           <RangeLinkToggle linked={st.linked} onChange={(l) => x.setLinked(l)} /></ToolbarGroup>
         <ToolbarGroup label="More"><OptionsButton open={opts} onToggle={() => setOpts(!opts)} /></ToolbarGroup>
       </DataToolbar>
+      <JourneyStrip path="/metrics" navigate={(p) => (go ?? navigate)(p)} related={rel ? [
+        { kind: "logs", label: `Logs for ${rel}`, href: x.logsHref(rel), go: () => x.openLogs(rel) },
+        { kind: "traces", label: `Traces for ${rel}`, href: x.tracesLinkFor(rel), go: () => x.openTraces(rel) },
+      ] : []} />
       <div class="mx-queries" data-mode={st.qmode}>
         {st.qmode === "builder" ? <Builder x={x} st={st} /> : (
           <>

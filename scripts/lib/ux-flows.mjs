@@ -50,7 +50,7 @@ export const FLOWS = {
   "reach:Explorer via palette": { env: "full", run: async (t) => { await t.key("Control+k", "Ctrl+K", "[role=dialog] input, [role=combobox]"); await t.type("[role=dialog] input, [role=combobox]", "explorer", "Type 'explorer'"); await t.key("Enter", "Enter", H1("Explorer")); } },
   "first-result:Explorer": { env: "full", run: (t) => t.nav("explorer", "Nav: Explorer", "[data-testid=event-row]") },
   "first-result:Metrics": { env: "full", run: (t) => t.nav("metrics", "Nav: Metrics", 'svg[aria-label^="Metrics:"]') },
-  "first-result:Traces": { env: "full", run: async (t) => { await t.nav("traces", "Nav: Traces", H1("Traces")); await t.click("[data-testid=search]", "Search", "[data-testid=trace-results]"); } },
+  "first-result:Traces": { env: "full", run: (t) => t.nav("traces", "Nav: Traces", "[data-testid=trace-results]") },
   "add-data-source": { env: "full", mutates: true, run: async (t) => {
     await t.nav("settings-datasources", "Nav: Data sources", H1("Data sources"));
     await t.click("[data-testid=ds-add]", "Add data source", "#ds-type");
@@ -80,22 +80,20 @@ export const FLOWS = {
     await t.type("input[placeholder='ci, notebook, agent']", "ux-token", "Label");
     await t.click("[role=dialog] button:text-is('Create token')", "Create", "[data-testid=token-secret]");
   } },
+  // X25.12: the Related links sit on every row (no need to open it), every page has Related and a trail back
   "correlate:log-to-trace": { env: "full", run: async (t) => {
     await t.nav("explorer", "Nav: Explorer", "[data-testid=event-row]");
-    await t.click("[data-testid=row-toggle-1]", "Open row", "a:text-is('Open trace')");
-    await t.click("a:text-is('Open trace')", "Open trace", "[data-testid=trace-title], h1");
+    await t.click("[data-testid=row-related-trace-1]", "Related: Trace", "svg[role=tree]");
   } },
   "correlate:log-to-trace-to-metrics-and-back": { env: "full", run: async (t) => {
     await t.nav("explorer", "Nav: Explorer", "[data-testid=event-row]");
-    await t.click("[data-testid=row-toggle-1]", "Open row", "a:text-is('Open trace')");
-    await t.click("a:text-is('Open trace')", "Open trace", "svg[role=tree]");
-    await t.click("a:text-is('payment')", "Metrics for payment", 'svg[aria-label^="Metrics:"]');
-    await t.back("Back to trace", "svg[role=tree]");
-    await t.back("Back to log", "[data-testid=event-row]");
+    await t.click("[data-testid=row-related-trace-1]", "Related: Trace", "svg[role=tree]");
+    await t.click("[data-testid=related-metrics]", "Related: Metrics", 'svg[aria-label^="Metrics:"]');
+    await t.click("[data-testid=back-hop-logs]", "Back to Logs", "[data-testid=event-row]");
   } },
   "correlate:metrics-to-traces": { env: "full", run: async (t) => {
     await t.nav("metrics", "Nav: Metrics", 'svg[aria-label^="Metrics:"]');
-    await t.click("a:has-text('demo'), a:text-is('demo')", "Traces for service", "[data-testid=search], h1:text-is('Traces')");
+    await t.click("[data-testid=related-traces]", "Traces for service", "[data-testid=trace-results]");
   } },
   "install-and-enable-extension": { env: "bare", mutates: true, run: async (t) => {
     await t.nav("admin-extensions", "Nav: Extensions", H1("Extensions"));

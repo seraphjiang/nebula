@@ -1,4 +1,5 @@
 /* @shared scope.css */
+/* @shared journey.css */
 /* Traces. Toolbar, panel, chips, tabs and error states come from the kit (@nebula/ui/data); this file holds the filter grid, the tables and the waterfall. Tokens only. */
 .tr { display: flex; flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 12px; min-width: 0; }
 .tr .nb-page-head { margin-bottom: 4px; }

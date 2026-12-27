@@ -73,3 +73,12 @@ test("committed metrics satisfy the ratchet and the budgets name measured keys",
   for (const k of Object.keys(target.tasks)) assert.ok(m.tasks[k], "target names an unmeasured task: " + k);
   for (const k of Object.keys(target.density)) assert.ok(m.density[k], "target names an unmeasured screen: " + k);
 });
+// X25.12: the correlation journey is held at its target (the step counts come from the real flows, scripts/lib/ux-flows.mjs)
+test("X25.12 the logs to traces to metrics and back journey is at most 4 steps and Traces shows a first result in 1", () => {
+  const m = rv("metrics.json"), t = (k) => m.tasks[k];
+  assert.ok(t("correlate:log-to-trace-to-metrics-and-back@1440").steps <= 4, "round trip");
+  assert.equal(t("correlate:log-to-trace-to-metrics-and-back@1440").keys ?? 0, 0, "no browser Back needed");
+  assert.ok(t("correlate:log-to-trace@1440").steps <= 2);
+  assert.ok(t("first-result:Traces@1440").steps <= 1);
+  assert.ok(t("first-result:Traces@390").steps <= 2);
+});

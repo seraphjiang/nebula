@@ -305,12 +305,46 @@ test("X21.4 metricsLink escapes the service into a PromQL label value; serviceOf
   const link = LK.metricsLink('pay"ment\\x', { from: "now-6h", to: "now" });
   const q = new URL("http://x" + link).searchParams;
   assert.equal(q.get("from"), "now-6h");
-  assert.equal(q.get("q"), 'sum by (service) (rate(http_requests_total{service="pay\\"ment\\\\x"}[5m]))');
+  assert.equal(q.get("q"), 'up{service="pay\\"ment\\\\x"}', "no names known: the Metrics first-open fallback (the targets that are up)");
+  const names = { datasourceId: "p1", metrics: ["up", "http_requests_total"], labels: ["job", "service"] };
+  assert.equal(new URL("http://x" + LK.metricsLink("pay", { from: "now-1h", to: "now" }, names)).searchParams.get("q"), 'sum by (service) (rate(http_requests_total{service="pay"}[5m]))');
   assert.equal(LK.serviceOf({ service: "checkout" }), "checkout");
   assert.equal(LK.serviceOf({ "service.name": "a b" }), "a b");
   assert.equal(LK.serviceOf({ service: "x".repeat(200) }), undefined);
   assert.equal(LK.serviceOf({ service: "<script>" }), undefined);
   assert.equal(LK.tracesLink("checkout", { from: "now-1h", to: "now" }), "/traces?service=checkout&from=now-1h&to=now");
+});
+test("R35-01 metricsLink uses the datasource's own metric and label names and escapes hostile values (quote, backslash, newline)", () => {
+  const r = { from: "now-1h", to: "now" }, q = (l) => new URL("http://x" + l).searchParams;
+  const otel = { datasourceId: "prom", metrics: ["up", "otel_server_requests_total", "otel_server_duration_bucket"], labels: ["job", "service_name"] };
+  const l = LK.metricsLink("pay", r, otel);
+  assert.equal(q(l).get("q"), 'sum by (service_name) (rate(otel_server_requests_total{service_name="pay"}[5m]))');
+  assert.equal(q(l).get("ds"), "prom");
+  const hostile = LK.metricsLink('a"b\\c\nd}{x', r, otel);
+  assert.equal(q(hostile).get("q"), 'sum by (service_name) (rate(otel_server_requests_total{service_name="a\\"b\\\\c\\nd}{x"}[5m]))');
+  assert.ok(!q(hostile).get("q").includes("\n"), "no raw newline in the query text");
+  // only a gauge family: the first template of the Metrics page, filtered on the service label
+  assert.match(q(LK.metricsLink("pay", r, { metrics: ["up"], labels: ["job"] })).get("q"), /^up\{job="pay"\}$/);
+  assert.match(LK.logsLink("a b", r), /q=service%3A%22a\+b%22/);
+});
+test("X25.12 the journey trail: kept across a pivot, a reload and a Back; dropped by any other arrival; never holds foreign addresses", async () => {
+  const mem = new Map();
+  globalThis.sessionStorage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => void mem.set(k, v), removeItem: (k) => void mem.delete(k) };
+  const J = await load("extensions/_shared/src/journey.ts");
+  assert.deepEqual(J.trailAt("/explorer"), []);
+  J.pivot({ signal: "logs", label: "logs for payment", href: "/explorer?q=service%3Apayment&from=now-1h&to=now" }, "/traces/abc?ds=d1");
+  assert.equal(J.trailAt("/traces/abc").length, 1, "arrival by a pivot keeps the trail");
+  assert.equal(J.trailAt("/traces/abc").length, 1, "a reload of the page keeps it");
+  J.pivot({ signal: "traces", label: "trace abc", href: "/traces/abc?ds=d1" }, "/metrics?q=up&from=now-1h&to=now");
+  const t = J.trailAt("/metrics");
+  assert.deepEqual(t.map((h) => h.signal), ["logs", "traces"]);
+  assert.equal(J.backTo(0), "/explorer?q=service%3Apayment&from=now-1h&to=now");
+  assert.deepEqual(J.trailAt("/explorer"), [], "going back to the first hop empties the trail");
+  J.pivot({ signal: "logs", label: "logs", href: "/explorer?q=x" }, "/metrics?q=up");
+  assert.equal(J.trailAt("/traces").length, 0, "arriving at another page some other way (sidebar) drops the trail");
+  J.pivot({ signal: "logs", label: "logs", href: "https://evil.example/x" }, "/metrics?q=up");
+  assert.equal(J.trailAt("/metrics").length, 0, "an address outside the three pages is never kept");
+  assert.equal(J.signalOf("/traces/abc"), "traces");
 });
 test("X21.4 a pivot mark is bound to the exact link, runs once, and expires", () => {
   const mem = new Map();
