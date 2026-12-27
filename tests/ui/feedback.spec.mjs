@@ -318,6 +318,21 @@ test.describe("Feedback extension", () => {
     await context.close();
   });
 
+  test("X25.31: the search field has the width of the inbox and an admin changes the status in the row without opening it", async ({ browser }) => {
+    await api(adminToken, "POST", "/v1/feedback", { category: "idea", text: "Row status item", route: "/" });
+    const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/feedback");
+    const rows = page.getByTestId("feedback-table").locator("tbody tr");
+    await expect(rows.first()).toBeVisible();
+    const [s, t] = await Promise.all([page.getByTestId("f-search").boundingBox(), page.getByTestId("feedback-table").boundingBox()]);
+    expect(s.width, "search spans the table").toBeGreaterThan(t.width * 0.9);
+    await page.getByTestId("f-search").fill("Row status item");
+    await expect(rows).toHaveCount(1);
+    await rows.first().getByRole("combobox").selectOption("done");
+    await expect(page.getByTestId("feedback-detail"), "changing the status does not open the item").toHaveCount(0);
+    await expect(page.getByTestId("notice")).toContainText(/done/i);
+    await context.close();
+  });
+
   for (const scheme of ["light", "dark"]) {
     test(`axe and baselines (${scheme}): dialog, inbox, detail, 390 px`, async ({ browser }, testInfo) => {
       await api(adminToken, "POST", "/v1/feedback", { category: "bug", text: "Baseline item: the chart legend overlaps the axis on narrow screens", route: "/metrics" });

@@ -85,3 +85,6 @@
 .fb-open-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-width: 0; }
 @media (max-width: 640px) { .fb-chip { min-height: 36px; } .fb-thumb { width: 72px; height: 45px; } }
 .fb-row-item td { padding-block: 14px; }
+/* X25.31: the search field takes the row under the chips (a field of its own width, not a labelled box that sits lower than the chips), and an admin changes the status in the row */
+.fb-bar > .nb-field, .fb-bar > .nb-input { flex: 1 1 100%; }
+.fb-row-item .nb-select { width: 9rem; min-width: 8rem; height: var(--nb-control-h-sm); font-size: var(--nb-text-sm); }

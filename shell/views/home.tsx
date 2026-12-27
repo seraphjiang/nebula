@@ -1,14 +1,14 @@
 // Home: a working surface, not a menu. Greeting, quick actions, a getting-started checklist while the workspace is new, recent pages,
 // the health of data sources and extensions, and the apps. All data comes from calls the user is allowed to make; every failure degrades to a quiet line.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, EmptyState, Icon, Kbd, Skeleton } from "@nebula/ui";
+import { Button, Icon, Kbd, Skeleton } from "@nebula/ui";
 import type { Api } from "./api";
 import { getCommands } from "../automation/instance";
 import { readRecents } from "../recent";
 
 export interface HomeItem { title: string; route: string; icon?: string; section?: string }
 interface Ds { id: string; name: string; type: string; default?: boolean }
-interface Ext { id: string; name?: string; state?: string; policy?: string; pendingPermissions?: string[] }
+interface Ext { id: string; name?: string; state?: string; policy?: string; verified?: boolean; pendingPermissions?: string[] }
 interface Visit { route: string; title: string; at: number }
 // The server keeps the connection health (GET /v1/datasources/health, refreshed by a rate limited background probe); Home only reads it (R27-01b).
 type Health = { state: "checking" } | { state: "ok"; at?: number } | { state: "fail"; message: string; at?: number } | { state: "skipped"; reason?: string } | { state: "unknown" };
@@ -112,11 +112,13 @@ export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navi
     ? <Button size="sm" variant={primary ? "primary" : "outline"} onClick={() => p.navigate(s.to)}>{s.cta}</Button>
     : <Button size="sm" variant="outline" onClick={() => void run("palette.open")}>{s.cta}</Button>) : null;
   const defaultSeen = new Set<string>();
-  const attention = (exts ?? []).filter((e) => e.state === "revoked" || e.policy === "blocked" || (e.pendingPermissions?.length ?? 0) > 0);
+  // X25.33: the count agrees with the Extensions page, which warns about unsigned extensions: problems (revoked, blocked, waiting for approval) and unsigned ones are counted once each
+  const problems = (exts ?? []).filter((e) => e.state === "revoked" || e.policy === "blocked" || (e.pendingPermissions?.length ?? 0) > 0);
+  const unsigned = (exts ?? []).filter((e) => e.verified === false && !problems.includes(e));
+  const attention = [...problems, ...unsigned];
   // one-click starts for the three signals (only for pages that are installed); each opens on an answer, with Related links to the other two
   const signals = ([["logs", "/explorer", "Search logs", "compass", "Query events, open a row, jump to its trace"], ["metrics", "/metrics", "Check metrics", "chart-line", "Charts and PromQL for one service"], ["traces", "/traces", "Find traces", "clock", "Slow and failing requests, span by span"]] as const)
     .filter(([, route]) => apps.some((a) => a.route === route)).map(([id, route, label, icon, text]) => ({ id, route, label, icon, text }));
-  const others = apps.filter((a) => !signals.some((x) => x.route === a.route)); // the three signals are cards above: each destination is listed once
   const fresh = ds !== null && ds.length === 0;
 
   return (
@@ -165,7 +167,7 @@ export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navi
 
       <div class="nbh-grid">
         <div class="nbh-col">
-        {/* X25.9: "Jump back in" only exists once there is history. Before that the sidebar and the Apps list below are the way in, so the same destinations are not listed a third time. */}
+        {/* X25.9: "Jump back in" only exists once there is history. Before that the sidebar and the three signal cards are the way in, so the same destinations are not listed a third time. */}
         {visits.length > 0 && (
           <section class="nb-section" aria-labelledby="nbh-recent">
             <div class="nb-section-head"><h2 class="nb-section-title" id="nbh-recent">Jump back in</h2></div>
@@ -203,7 +205,7 @@ export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navi
                 <div class="nbh-stat" data-tone={attention.length ? "warning" : "success"}><span class="nbh-stat-n">{attention.length}</span><span class="nbh-stat-l">{attention.length === 1 ? "needs attention" : "need attention"}</span></div>
               </div>
             )}
-            {attention.length > 0 && <ul class="nbh-list" aria-label="Needs attention">{attention.slice(0, 3).map((e) => <li key={e.id}><a class="nbh-link" href="/admin/extensions" onClick={go("/admin/extensions")}><span class="nb-dot" data-tone="warning" aria-hidden="true" /><span class="nbh-main"><span class="nbh-title">{e.name ?? e.id}</span><span class="nbh-sub">{e.state === "revoked" ? "Revoked" : "Awaiting approval"}</span></span></a></li>)}</ul>}
+            {attention.length > 0 && <ul class="nbh-list" aria-label="Needs attention">{problems.slice(0, 3).map((e) => <li key={e.id}><a class="nbh-link" href="/admin/extensions" onClick={go("/admin/extensions")}><span class="nb-dot" data-tone="warning" aria-hidden="true" /><span class="nbh-main"><span class="nbh-title">{e.name ?? e.id}</span><span class="nbh-sub">{e.state === "revoked" ? "Revoked" : "Awaiting approval"}</span></span></a></li>)}{unsigned.length > 0 && <li data-testid="home-unsigned"><a class="nbh-link" href="/admin/extensions" onClick={go("/admin/extensions")}><span class="nb-dot" data-tone="warning" aria-hidden="true" /><span class="nbh-main"><span class="nbh-title">{unsigned.length === (exts ?? []).length ? `All ${unsigned.length} extensions are unsigned` : `${unsigned.length} unsigned`}</span><span class="nbh-sub">No trusted publisher signature</span></span></a></li>}</ul>}
           </section>
         )}
 
@@ -217,13 +219,6 @@ export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navi
         </section>
 
         </div>
-        <section class="nb-section" aria-labelledby="nbh-apps">
-          <div class="nb-section-head"><h2 class="nb-section-title" id="nbh-apps">Apps</h2></div>
-          {apps.length === 0
-            ? <EmptyState icon="puzzle" title="No extension pages yet" description="Nothing is installed that adds pages. An administrator can install and approve extensions under Admin, Extensions." />
-            : others.length === 0 ? <p class="nbh-quiet">Explorer, Metrics and Traces are above. Installed extensions with pages appear here.</p>
-            : <ul class="nbh-apps nb-stagger" aria-label="Apps">{others.map((i) => <li key={i.route}><a class="nbh-app" href={i.route} onClick={go(i.route)}><span class="nbh-ico"><Icon name={i.icon ?? "layers"} size={16} /></span><span class="nbh-title">{i.title}</span></a></li>)}</ul>}
-        </section>
       </div>
     </div>
   );

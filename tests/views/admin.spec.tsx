@@ -233,3 +233,17 @@ test("X25.8: Install only keeps the review-later path", async () => {
   assert.equal(api.calls.some((c) => c.method === "PATCH" || c.method === "PUT"), false);
   m.unmount();
 });
+
+test("X25.31: the installed table has a Permissions column on a wide screen: the granted permissions as a short line", async () => {
+  const { permsText } = await import("../../shell/views/admin");
+  assert.equal(permsText(undefined), "No permissions");
+  assert.equal(permsText([]), "No permissions");
+  assert.equal(permsText(["kv"]), "kv");
+  assert.equal(permsText(["kv", "datasource:logs", "page:context", "x"]), "kv, datasource:logs +2");
+  const granted = { ...hello, policy: "default-on", state: "enabled", pendingPermissions: [], grantedPermissions: ["kv", "datasource:logs", "page:context"] };
+  const api = fakeApi({ "GET /v1/extensions": page([granted]), "GET /v1/extensions/nebula.hello/versions": noVersions });
+  const m = await mountShadow(<AdminExtensions api={api} />);
+  assert.equal(m.q('[data-testid="perms-nebula.hello"]').textContent, "kv, datasource:logs +1");
+  assert.ok(m.qa("th").some((h) => h.textContent === "Permissions"));
+  m.unmount();
+});

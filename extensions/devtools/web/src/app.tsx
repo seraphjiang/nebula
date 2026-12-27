@@ -57,16 +57,18 @@ export const contributed = (e: Ext, cmds: CommandInfo[]) => {
 function ExtensionsPanel({ ctx, dev }: { ctx: ExtensionContext; dev: boolean }) {
   const [n, refresh] = useTick(60000);
   const st = useLoad(() => loadExtensions(ctx), [n]);
+  const unsignedN = (st.data ?? []).filter((e) => e.verified === false).length, allUnsigned = unsignedN > 0 && unsignedN === (st.data ?? []).length; // X25.33: one note, rows only mark the odd ones out
   const nb = nebula()!, cmds = nb.commands.listAll(), timing = new Map(nb.diagnostics.extensions().map((t) => [t.id, t]));
   return <section aria-labelledby="h-extensions">
     <div class="dt-bar"><h2 id="h-extensions" class="dt-h">Installed extensions</h2>
       <button class="nb-btn nb-btn-outline nb-btn-sm" data-testid="refresh" onClick={refresh}>Refresh</button>
       {dev && <button class="nb-btn nb-btn-outline nb-btn-sm" data-testid="hot-reload" title="Development server detected: reload the shell to load rebuilt extensions" onClick={() => location.reload()}>Hot reload</button>}</div>
     {st.error && <Err>{st.error}</Err>}
+    {unsignedN > 0 && <p class="dt-muted" data-testid="ext-unsigned-note"><Badge tone="warning">unsigned</Badge> {allUnsigned ? `All ${unsignedN} extensions are unsigned` : `${unsignedN} of ${st.data!.length} extensions are unsigned (marked on their rows)`}: none of those carries a trusted publisher signature. Admin, Extensions has the details.</p>}
     <div tabIndex={0} role="region" aria-label="Installed extensions with state, policy, permissions and what they contribute" class="dt-wrap"><table class="nb-table" data-testid="ext-table"><caption class="dt-cap">Installed extensions with state, policy, permissions and what they contribute</caption>
       <thead><tr><th scope="col">Extension</th><th scope="col">State</th><th scope="col">Policy</th><th scope="col">Granted permissions</th><th scope="col">Contributes</th><th scope="col">Load</th></tr></thead>
       <tbody>{(st.data ?? []).map((e) => { const c = contributed(e, cmds), t = timing.get(e.id); return <tr key={e.id} data-testid={`ext-${e.id}`}>
-        <td><strong>{e.name ?? e.id}</strong> <span class="dt-mono">{e.id}@{e.version}</span>{e.verified === false && <> <Badge tone="warning">unsigned</Badge></>}</td>
+        <td><strong>{e.name ?? e.id}</strong> <span class="dt-mono">{e.id}@{e.version}</span>{e.verified === false && !allUnsigned && <> <Badge tone="warning">unsigned</Badge></>}</td>
         <td><Badge tone={stateTone(e.state)}>{e.state}</Badge></td><td>{e.policy}</td>
         <td class="dt-mono">{(e.grantedPermissions ?? []).join(", ") || "none"}{(e.pendingPermissions ?? []).length > 0 && <> <Badge tone="warning">pending: {e.pendingPermissions!.join(", ")}</Badge></>}</td>
         <td class="dt-small"><details class="dt-det"><summary>{[c.commands.length && `${c.commands.length} commands`, c.tools.length && `${c.tools.length} tools`, c.renderers.length && `${c.renderers.length} renderers`, c.datasourceTypes.length && `${c.datasourceTypes.length} data source types`, c.nav.length && `${c.nav.length} routes`].filter(Boolean).join(", ") || "nothing"}</summary>{c.commands.length > 0 && <div data-testid={`ext-cmds-${e.id}`}>commands: <span class="dt-mono">{c.commands.join(", ")}</span></div>}

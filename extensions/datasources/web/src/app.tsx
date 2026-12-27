@@ -61,10 +61,10 @@ export function defaultName(label: string, taken: string[]): string {
   for (let n = 2; ; n++) if (!taken.includes(`${label} ${n}`)) return `${label} ${n}`;
 }
 
-function DatasourceDialog(p: { svc: Service; types: DsType[]; names?: string[]; edit?: Ds; prefill?: Prefill; onClose(): void; onDone(msg: string, saved?: { id: string; test?: { ok: boolean; message?: string } | { error: string } }): void }) {
+function DatasourceDialog(p: { svc: Service; types: DsType[]; names?: string[]; edit?: Ds; type?: string; prefill?: Prefill; onClose(): void; onDone(msg: string, saved?: { id: string; test?: { ok: boolean; message?: string } | { error: string } }): void }) {
   const editing = !!p.edit;
   const ordered = useMemo(() => orderTypes(p.types, lastType()), [p.types]);
-  const [typeId, setTypeId] = useState(p.edit?.type ?? (p.prefill && p.types.some((t) => t.id === p.prefill!.type) ? p.prefill.type : ordered[0]?.id) ?? "");
+  const [typeId, setTypeId] = useState(p.edit?.type ?? (p.type && p.types.some((t) => t.id === p.type) ? p.type : undefined) ?? (p.prefill && p.types.some((t) => t.id === p.prefill!.type) ? p.prefill.type : ordered[0]?.id) ?? "");
   const type = p.types.find((t) => t.id === typeId);
   const cfgFields = useMemo(() => fieldsOf(type?.configSchema), [type]);
   const credFields = useMemo(() => fieldsOf(type?.credentialSchema, { basic: 99 }), [type]);
@@ -198,15 +198,18 @@ function Summary(p: { rows: Ds[]; types: DsType[]; health: (d: Ds) => HealthView
     </ul>
   );
 }
-function TypesPanel(p: { rows: Ds[]; types: DsType[] }) {
+// X25.31: the Types panel is a list of ways to add a source (one button per type, the count of sources next to it) and the health glossary is
+// behind a closed "What do the states mean?" disclosure, so the right column is a place to act and not a page of reference text.
+function TypesPanel(p: { rows: Ds[]; types: DsType[]; onAdd(type: string): void }) {
   const n = (t: DsType) => p.rows.filter((d) => d.type === t.id).length;
   const sorted = [...p.types].sort((a, b) => n(b) - n(a) || a.label.localeCompare(b.label));
   return (
     <aside class="ds-side" aria-label="Types" data-testid="ds-types">
       <h2 class="ds-sh">Types</h2>
-      <ul class="ds-tl">{sorted.map((t) => <li key={t.id}><span class="ds-tn">{t.label}</span><span class="nbv-sub">{(t.queryLanguages ?? []).join(", ") || "no query language"}</span><span class="ds-tc nb-num">{n(t) || ""}</span></li>)}</ul>
-      <h2 class="ds-sh">Health</h2>
-      <ul class="ds-tl"><li><span class="ds-tn">Healthy</span><span class="nbv-sub">The last check passed.</span></li><li><span class="ds-tn">Failing</span><span class="nbv-sub">Unreachable, refused or blocked. Open Test for the reason.</span></li><li><span class="ds-tn">Not checked</span><span class="nbv-sub">No check yet, or billed per call.</span></li></ul>
+      <ul class="ds-tl">{sorted.map((t) => <li key={t.id}><button type="button" class="ds-tb nb-focus" data-testid={`ds-side-type-${t.id}`} aria-label={`Add ${t.label}`} onClick={() => p.onAdd(t.id)}><span class="ds-tn">{t.label}</span><span class="nbv-sub">{(t.queryLanguages ?? []).join(", ") || "no query language"}</span><span class="ds-tc nb-num">{n(t) || <Icon name="plus" size={14} />}</span></button></li>)}</ul>
+      <details class="ds-help" data-testid="ds-health-help"><summary>What do the health states mean?</summary>
+        <ul class="ds-tl"><li><span class="ds-tn">Healthy</span><span class="nbv-sub">The last check passed.</span></li><li><span class="ds-tn">Failing</span><span class="nbv-sub">Unreachable, refused or blocked. Open Test for the reason.</span></li><li><span class="ds-tn">Not checked</span><span class="nbv-sub">No check yet, or billed per call.</span></li></ul>
+      </details>
       <p class="nbv-sub">Each type can have several sources and one default. Explorer, Metrics and Traces use the default unless you pick another.</p>
     </aside>
   );
@@ -229,7 +232,7 @@ function Datasources(p: { api: Api }) {
   }, []);
   const [pre, setPre] = useState<Prefill | null>(() => takePrefill()); // one-shot hand-off from datasource.create, never from the URL
   const prefill = pre;
-  const [dlg, setDlg] = useState<{ kind: "add" } | { kind: "edit" | "delete"; ds: Ds } | null>(prefill ? { kind: "add" } : null);
+  const [dlg, setDlg] = useState<{ kind: "add"; type?: string } | { kind: "edit" | "delete"; ds: Ds } | null>(prefill ? { kind: "add" } : null);
   useEffect(() => { if (!dlg) setPre(null); }, [dlg]); // the prefill is for the first open only
   const [testing, setTesting] = useState<string>();
   const [results, setResults] = useState<Record<string, HealthItem>>({});
@@ -306,10 +309,10 @@ function Datasources(p: { api: Api }) {
               })}
             </tbody>
           </Table></div>
-          </div><TypesPanel rows={rows} types={types.data ?? []} /></div>
+          </div><TypesPanel rows={rows} types={types.data ?? []} onAdd={(t) => setDlg({ kind: "add", type: t })} /></div>
           </>
         )}
-      {dlg?.kind === "add" && types.data && <DatasourceDialog svc={svc} types={types.data} names={rows.map((r) => r.name)} prefill={prefill ?? undefined} onClose={() => setDlg(null)} onDone={(m, saved) => {
+      {dlg?.kind === "add" && types.data && <DatasourceDialog svc={svc} types={types.data} names={rows.map((r) => r.name)} type={dlg.type} prefill={prefill ?? undefined} onClose={() => setDlg(null)} onDone={(m, saved) => {
         setDlg(null);
         const now = new Date().toISOString();
         const t = saved?.test;

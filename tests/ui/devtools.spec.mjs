@@ -39,6 +39,15 @@ test.describe("developer tools", () => {
     await context.close();
   });
 
+  test("X25.33: unsigned is said once above the table, not as a badge on every row", async ({ browser }) => {
+    const { page, context } = await openTools(browser, srv);
+    const note = page.getByTestId("ext-unsigned-note");
+    await expect(note).toContainText(/All \d+ extensions are unsigned|\d+ of \d+ extensions are unsigned/);
+    await expect(note.locator(".nb-badge")).toHaveCount(1);
+    await expect(page.getByTestId("ext-table").locator(".nb-badge-warning", { hasText: /^unsigned$/ })).toHaveCount(0);
+    await context.close();
+  });
+
   test("commands panel: live registry, schema form, run result, history tells click from automation", async ({ browser }) => {
     const { page, context } = await openTools(browser, srv);
     // a real click in the shell first (theme menu), then a command from the devtools form

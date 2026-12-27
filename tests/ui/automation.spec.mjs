@@ -53,7 +53,7 @@ test.describe("page context", () => {
     expect(by("nav-me-extensions")).toMatchObject({ role: "link", name: "My extensions", command: "nav.go" });
     expect(by("theme-menu")).toMatchObject({ role: "button" });
     expect(by("nav-admin-extensions").current).toBe(true);
-    expect(ctx.visible.tables[0].columns).toEqual(["Extension", "Who can use it", "Actions"]);
+    expect(ctx.visible.tables[0].columns).toEqual(["Extension", "Permissions", "Who can use it", "Actions"]);
     expect(ctx.visible.tables[0].rows.some((r) => /Hello/.test(r[0]))).toBe(true);
     expect(ctx.visible.controls.some((c) => c.testid === "approve-nebula.hello" || c.testid === "row-menu-nebula.hello")).toBe(true);
     // every button in the chrome has an accessible name (ARIA) and a test id

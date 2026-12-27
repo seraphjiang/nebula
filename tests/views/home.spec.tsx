@@ -30,7 +30,7 @@ test("with more than half of the steps done the checklist is one row; the steps 
   m.unmount();
 });
 
-test("X25.9: Jump back in does not exist before there is history (the apps are listed once, in Apps); with history it lists the pages", async () => {
+test("X25.9: Jump back in does not exist before there is history (the apps are listed once, as cards); with history it lists the pages", async () => {
   win.localStorage.clear();
   const m = await mountShadow(<Home items={apps} name="Una" navigate={() => {}} api={api()} isAdmin hasQuery />);
   assert.equal(m.qa('ul[aria-label="Suggested pages"]').length, 0);
@@ -61,13 +61,41 @@ test("Home uses kit controls: no raw <button> without a kit class", async () => 
   m.unmount();
 });
 
-test("X25.20: Explorer, Metrics and Traces are cards with a line of text and are not listed again in Apps; Shortcuts is a panel", async () => {
+test("X25.20/X25.33: Explorer, Metrics and Traces are cards with a line of text; there is no Apps row repeating the sidebar; Shortcuts is a panel", async () => {
   win.localStorage.clear();
   const all = [...apps, { title: "Traces", route: "/traces", icon: "clock" }, { title: "Dashboards", route: "/dashboards", icon: "grid" }];
   const m = await mountShadow(<Home items={all} name="Una" navigate={() => {}} api={api()} isAdmin hasQuery />);
   for (const id of ["logs", "metrics", "traces"]) assert.ok(m.q(`[data-testid="home-signal-${id}"]`).querySelector(".nbh-sub")?.textContent, id);
   for (const r of ["/explorer", "/metrics", "/traces"]) assert.equal(m.qa("a").filter((a) => a.getAttribute("href") === r).length, 1, r);
-  assert.equal(m.qa('ul[aria-label="Apps"] li').length, 1, "only Dashboards is left in Apps");
+  assert.equal(m.qa('ul[aria-label="Apps"]').length, 0, "no Apps row: the sidebar lists the pages");
+  assert.ok(!m.qa("h2").some((h) => h.textContent === "Apps"));
+  assert.equal(m.qa("a").filter((a) => a.getAttribute("href") === "/dashboards").length, 0, "Dashboards is in the sidebar, not repeated on Home");
   assert.match(m.q('[data-testid="home-shortcuts"]').textContent ?? "", /Ctrl K|⌘ K/);
   m.unmount();
+});
+
+const extApi = (items: unknown[]) => fakeApi({ "GET /v1/datasources": { items: ds }, "GET /v1/datasources/health": { items: [] }, "GET /v1/extensions": { items } });
+const stat = (m: { qa(s: string): HTMLElement[] }) => m.qa(".nbh-stat").map((e) => e.textContent);
+
+test("X25.33: unsigned extensions count as needing attention, the same set the Extensions page warns about, with one line", async () => {
+  const unsigned = ["a", "b", "c"].map((id) => ({ id, name: id, state: "enabled", policy: "enabled", verified: false }));
+  const m = await mountShadow(<Home items={apps} name="Una" navigate={() => {}} api={extApi(unsigned)} isAdmin hasQuery />);
+  assert.deepEqual(stat(m), ["3installed", "3need attention"]);
+  const list = m.q('ul[aria-label="Needs attention"]');
+  assert.equal(list.querySelectorAll("li").length, 1, "one line for all unsigned, not one per extension");
+  assert.match(list.textContent ?? "", /All 3 extensions are unsigned/);
+  m.unmount();
+});
+
+test("X25.33: a problem extension is listed by name and is counted once even when it is also unsigned; signed and healthy counts 0", async () => {
+  const mixed = [{ id: "r", name: "Revoked one", state: "revoked", verified: false }, { id: "u", name: "U", state: "enabled", verified: false }, { id: "s", name: "S", state: "enabled", verified: true }];
+  const m = await mountShadow(<Home items={apps} name="Una" navigate={() => {}} api={extApi(mixed)} isAdmin hasQuery />);
+  assert.deepEqual(stat(m), ["3installed", "2need attention"]);
+  const lis = m.qa('ul[aria-label="Needs attention"] li').map((l) => l.textContent ?? "");
+  assert.equal(lis.length, 2); assert.match(lis[0], /Revoked one/); assert.match(lis[1], /1 unsigned/);
+  m.unmount();
+  const ok = await mountShadow(<Home items={apps} name="Una" navigate={() => {}} api={extApi([{ id: "s", name: "S", state: "enabled", verified: true }])} isAdmin hasQuery />);
+  assert.deepEqual(stat(ok), ["1installed", "0need attention"]);
+  assert.equal(ok.qa('ul[aria-label="Needs attention"]').length, 0);
+  ok.unmount();
 });

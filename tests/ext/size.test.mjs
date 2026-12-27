@@ -27,14 +27,14 @@ const BUDGET = {
   // X24.3 Traces: first-open list, filter bar, shared range with auto-widen, banner, duration units. Measured 21.0 KB JS / 3.8 KB CSS gzip (was 18.2 / 3.2).
   // X25.12: Related strip, Back trail, folded filters, metric-name lookup and the Metrics builder for the pivot link: +2.6 KB JS / +0.1 KB CSS gzip
   "extensions/trace": { js: 24400, css: 4500 }, // X25.20 (summary strip and services panel: js 24.3, css 4.4 KB gzip measured) on top of R37-05, as explorer,
-  "extensions/datasources": { js: 11100, css: 3200 }, // X25.7 type tiles and Save and test (+0.4 KB) and X25.11 summary strip and types panel (re-measured on merge)
+  "extensions/datasources": { js: 11300, css: 3200 }, // X25.31 (types panel as buttons that open Add with the type chosen, health glossary disclosure): JS measured 11181 B gzip (was under 11100), CSS 3103 B unchanged budget;  X25.7 type tiles and Save and test (+0.4 KB) and X25.11 summary strip and types panel (re-measured on merge)
   "extensions/devtools": { js: 11300, css: 2500 },
   "extensions/sample-data": { js: 8700, css: 2600 },
   // M9.6 Migration (nebula.migrate): list, five step wizard, query and dashboard tools, thirteen commands; kit shared via import map.
   // X25.21 (lane F): source and importer tiles, startFrom/startImporter, default target: 13,084 B JS and 3,075 B CSS gzip measured, budgets 13,000 to 13,400 and 3,000 to 3,200
   "extensions/migrate": { js: 13_400, css: 3_200 },
   // X26.1 Feedback (nebula.feedback): compose dialog with preview and blur boxes, page details list, admin inbox with detail, 20 commands, two agent tools. Measured 13.2 KB JS / 2.8 KB CSS gzip; X25.19 (chips, inbox preview, collapsed page details) raised it to 13.7 KB JS / 3.2 KB CSS, budget about 3% above.
-  "extensions/feedback": { js: 14_100, css: 3_300 },
+  "extensions/feedback": { js: 14_100, css: 3_400 }, // X25.31 (full width search, status select in the row): CSS measured 3318 B gzip, budget was 3300
 };
 for (const [dir, b] of Object.entries(BUDGET)) {
   test(`${dir} stays within its bundle budget`, async () => {

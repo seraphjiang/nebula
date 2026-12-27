@@ -183,4 +183,20 @@ test.describe("datasource management (fake OpenSearch)", () => {
       await context.close();
     } finally { await bare.stop(); }
   });
+
+  test("X25.31: the Types panel is one button per type that opens Add with that type chosen, and the health glossary is closed until asked for", async ({ browser }) => {
+    const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/settings/datasources");
+    await ready(page);
+    await runWithPerson(page, "ext.nebula.datasources.create", { name: "x25-31", type: "opensearch", config: { baseUrl: fake.url } });
+    await page.reload(); await ready(page);
+    const side = page.getByTestId("ds-types");
+    await expect(side.getByTestId("ds-health-help")).not.toHaveAttribute("open", "");
+    await expect(side.getByText("Unreachable, refused or blocked")).toBeHidden();
+    await side.getByText("What do the health states mean?").click();
+    await expect(side.getByText("Unreachable, refused or blocked")).toBeVisible();
+    await side.getByTestId("ds-side-type-prometheus").click();
+    await expect(page.getByTestId("ds-type-prometheus")).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByTestId("ds-type-opensearch")).toHaveAttribute("aria-checked", "false");
+    await context.close();
+  });
 });
