@@ -99,6 +99,8 @@ log:
 | `identity.token_rate` | int | `10` |  |  |  | API tokens one user may create or rotate per minute. |
 | `identity.trusted_origins` | list | `(empty)` | `NEBULA_AUTH_TRUSTED_ORIGINS` | `--auth-trusted-origins` |  | Extra Origins allowed on cookie-authenticated writes, as scheme://host. |
 | `log.level` | string | `info` | `NEBULA_LOG_LEVEL` | `--log-level` | hot | Log verbosity. Changes apply on reload. One of: debug, info, warn, error. |
+| `migrate.enabled` | bool | `true` | `NEBULA_MIGRATE_ENABLED` |  | hot | Allow admins to define and run migrations from other systems into OpenTelemetry storage (reads from the source, writes to the target they choose). Turn it off where data must never be moved by the UI or API. |
+| `migrate.job_timeout` | duration | `24h0m0s` | `NEBULA_MIGRATE_JOB_TIMEOUT` |  | hot | Longest one run or verification of a migration may take; a run that hits it ends as failed and can be resumed. |
 | `oauth.allowed_schemes` | list | `(empty)` | `NEBULA_OAUTH_ALLOWED_SCHEMES` |  |  | Private-use URI schemes native MCP clients may use as redirect URIs (besides https and loopback http); empty allows none. |
 | `oauth.enabled` | bool | `false` |  | `--oauth` |  | Serve the OAuth 2.1 authorization server for MCP clients (authorization code with PKCE, dynamic client registration). Needs identity.enabled and oauth.issuer. |
 | `oauth.issuer` | string | `(empty)` | `NEBULA_OAUTH_ISSUER` | `--oauth-issuer` |  | Public base URL of this deployment including the base path, for example https://<public-host>/<proxy-prefix>. Advertised in the OAuth metadata; never taken from the request. |
