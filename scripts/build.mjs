@@ -53,11 +53,12 @@ export async function buildShell(rootDir = root) {
   }
   for (const sp of KIT_SPECIFIERS) if (!kitMap[sp]) throw new Error("kit entry " + sp + " was not built");
   const uiVersion = JSON.parse(readFileSync(join(rootDir, "packages/ui/package.json"), "utf8")).version;
-  // 2. The shell. preact, the kit and @nebula/sdk are supplied through the import map (one instance for the shell and every extension).
-  //    app, login and the lazily loaded agent panel still share their own code through chunk-*.js; the admin and "my extensions" screens are lazy chunks.
+  // 2. The shell. @nebula/sdk is supplied through the import map. preact and the kit are NOT shared with extensions: the shell bundles a private copy
+  //    (shell/kit/private.ts seals it), so no extension can hook the rendering of sign-in, token, confirm and settings views (docs/ISOLATION.md, "Shared kit").
+  //    app, login and the lazily loaded agent panel share their code through chunk-*.js; the admin and "my extensions" screens are lazy chunks.
   await build({ ...common, entryPoints: { app: join(rootDir, "shell/app.ts"), login: join(rootDir, "shell/login.ts"), agent: join(rootDir, "shell/agent/index.tsx") }, outdir: out, splitting: true, chunkNames: "chunk-[hash]",
-    external: ["@nebula/sdk", "@ext/*", ...KIT_SPECIFIERS], supported: { "top-level-await": true }, sourcemap: false,
-    jsx: "automatic", jsxImportSource: "preact", loader: { ".css": "text" }, nodePaths: [join(rootDir, "node_modules")] });
+    external: ["@nebula/sdk", "@ext/*"], supported: { "top-level-await": true }, sourcemap: false,
+    jsx: "automatic", jsxImportSource: "preact", loader: { ".css": "text" }, alias: kitAlias(rootDir), nodePaths: [join(rootDir, "node_modules")] });
   await build({ ...common, entryPoints: { sdk: join(rootDir, "packages/sdk/src/index.ts") }, outdir: out });
   // boot.js carries the kit's file names (no extra request before the import map can be installed) and preloads the entries a page with extensions needs.
   const kitInfo = { version: uiVersion, files: kitMap };

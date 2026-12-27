@@ -114,9 +114,9 @@
       s.type = "importmap";
       s.textContent = JSON.stringify({ imports: imports });
       document.head.appendChild(s);
-      // A page that is about to import extensions (or the sign-in screen) needs the kit at once: start its download now instead of after the entry module is parsed.
-      // The signed-in page of a deployment without extensions never touches the kit and does not pay for it.
-      if (needLogin || Object.keys(imports).some(function (k) { return k.indexOf("@ext/") === 0; })) {
+      // A page that is about to import extensions needs the shared kit at once: start its download now instead of after the entry module is parsed.
+      // A deployment without extensions, and the sign-in screen (which runs on the shell's private copy), never touch the shared kit and do not pay for it.
+      if (Object.keys(imports).some(function (k) { return k.indexOf("@ext/") === 0; })) {
         ["preact", "preact/hooks", "preact/jsx-runtime", "@nebula/ui"].forEach(function (k) {
           var l = document.createElement("link");
           l.rel = "modulepreload";

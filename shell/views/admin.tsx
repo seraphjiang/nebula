@@ -1,4 +1,5 @@
 // Admin > Extensions: installed list, store, revocations, audit log, settings (unsigned policy, trusted keys).
+import { hasOwnKit } from "../kitmode";
 import { useMemo, useState } from "preact/hooks";
 import { Badge, Button, Dialog, EmptyState, Input, PageHeader, Select, Table, Tabs, ToastProvider, useToast } from "@nebula/ui";
 import { describeError, type Api } from "./api";
@@ -140,7 +141,7 @@ function InstalledTab(p: { o: Ops; version: number; changed(): void }) {
                 <tr key={r.e.id} data-ext={r.e.id}>
                   <td data-label="Extension"><span class="nbv-title">{label(r.e)}</span> <span class="nbv-muted nb-num">{r.e.version}</span>
                     <span class="nbv-sub">{r.e.id}{r.e.publisher ? ` by ${r.e.publisher}` : ""}{r.e.verified && <> <span class="nbv-sig"><span class="nb-dot" data-tone="success" aria-hidden="true" />{sg.text}</span></>}</span></td>
-                  <td data-label="Status"><Badge tone={sb.tone} dot>{sb.text}</Badge>{r.v?.pending && <> <Badge tone="primary">Update {r.v.pending.version}</Badge></>}
+                  <td data-label="Status"><Badge tone={sb.tone} dot>{sb.text}</Badge>{hasOwnKit(r.e.id) && <> <span title="engines.ui does not match the shared kit, so this extension runs on its own bundled copy of preact and the kit (larger download)"><Badge tone="warning">own kit copy</Badge></span></>}{r.v?.pending && <> <Badge tone="primary">Update {r.v.pending.version}</Badge></>}
                     {(r.e.pendingPermissions?.length ?? 0) > 0 && <> <span data-testid={`pending-${r.e.id}`}><Badge tone="warning">{r.e.pendingPermissions!.length} permission{r.e.pendingPermissions!.length === 1 ? "" : "s"} to review</Badge></span></>}</td>
                   <td data-label="Policy"><Select class="nb-select-sm" data-testid={`policy-${r.e.id}`} aria-label={`Policy for ${label(r.e)}`} value={r.e.policy} onChange={(ev) => changePolicy(r, (ev.target as HTMLSelectElement).value as Policy)}
                     options={POLICIES.map((x) => ({ value: x, label: x }))} /></td>

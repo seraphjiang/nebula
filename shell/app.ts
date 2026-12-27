@@ -1,4 +1,6 @@
 // The Nebula shell: nav, router and Shadow DOM sandbox for extension routes.
+import { markOwnKit } from "./kitmode";
+import { sealPreact as sealPreactInstance } from "./kit/seal";
 import { createHostContext, matchRoute, newBus, newRegistry, type HostContext } from "../packages/sdk/src/host";
 import { ICONS, iconEl } from "../packages/ui/src/icons";
 import { installViews } from "./views/install";
@@ -433,6 +435,16 @@ async function route() {
 // ---- extensions ----
 // the semver matcher is only fetched for an extension that declares engines.ui (first paint does not pay for it)
 const kitSatisfies = async (v: string, range: string) => { try { return (await import("../packages/sdk/src/semver")).satisfies(v, range); } catch { return false; } };
+// R31-01: extensions share one Preact (import map) that is separate from the shell's private copy. Both are sealed before the first extension is
+// imported: `options` (the render hooks), Component and its prototype are frozen, so an extension cannot observe or rewrite anyone's vnodes,
+// events or handlers. Evaluating preact/hooks and the JSX runtime first matters: they install their own hooks while they initialise.
+const importDynamic = (s: string): Promise<Record<string, unknown>> => import(/* @vite-ignore */ s);
+let sealing: Promise<void> | undefined;
+const sealPreact = () => sealing ??= (async () => {
+  await import("./kit/private"); // the shell's private copy (also loaded by every shell view)
+  const [p] = await Promise.all([importDynamic("preact"), importDynamic("preact/hooks"), importDynamic("preact/jsx-runtime")]) as [{ options: object; Component: { prototype: object } }, unknown, unknown];
+  sealPreactInstance(p);
+})();
 const active = new Map<string, HostContext>();
 const extDisposables = new Map<string, Disposable>();
 async function loadExtension(e: BootExt, suffix = "") {
@@ -440,6 +452,7 @@ async function loadExtension(e: BootExt, suffix = "") {
   if (!url) return; // no web part
   const t0 = performance.now();
   try {
+    await sealPreact();
     // Without a suffix the bare specifier is used so the import map decides; a suffix (dev hot swap) imports the
     // mapped URL with a query so the browser evaluates the rebuilt file as a new module.
     // Extensions import preact and @nebula/ui through the import map (one shared copy). One built against another kit
@@ -450,6 +463,7 @@ async function loadExtension(e: BootExt, suffix = "") {
       const alt = e.manifest?.web?.bundledEntry;
       if (!alt || !/^[\w.-]+\.js$/.test(alt)) throw new Error(`built for @nebula/ui ${want}, but this Nebula serves ${kitVersion}. Rebuild the extension against the current kit, or build it with --bundle-kit.`);
       console.warn(`[nebula] ${e.id} wants @nebula/ui ${want} (shared kit is ${kitVersion}): loading its bundled copy`);
+      markOwnKit(e.id);
       spec = url.replace(/[^/]*$/, alt) + suffix;
     }
     const mod = (await import(/* @vite-ignore */ spec)) as { default?: ExtensionModule };

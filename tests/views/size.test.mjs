@@ -30,12 +30,12 @@ import { buildShell, root } from "../../scripts/build.mjs";
 // Shell UX pass (nav groups, Home strip, agent composer and suggestions, palette snapping, kit link/chat/icon additions): the kit stylesheet and four icons
 // are in the initial app and the login chunk. Measured initial 20.8, login 31.5, lazy 49.9, total 108.3 KB; budgets: initial 21.5, login 32.5, lazy 50, total 112 KB.
 // X21.7 merge (Home v3, agent context disclosure, palette rows, token and dependency dialogs): lazy screens measured 51.3 KB gzip (budget 52), total 112.5 KB (budget 112 + font excluded).
-// X23 (shared kit): preact and the @nebula/ui entries are separate hashed files (kit-*.js) the shell and every extension load through the import
-// map, so they are budgeted once, here, instead of once per extension. Before: initial 20.9, login 32.0 (kit parts bundled), lazy 50.4, total 110.3 KB gzip, every
-// extension carried its own 25 KB copy. After (measured): initial 20.9, login 7.7 KB own code (37.1 KB with the kit parts it loads), lazy 30.7 (the kit left the
-// lazy chunks), whole shell without the kit 88.9 KB, kit files together (all seven entries: preact, hooks, jsx-runtime, ui, data, charts, palette) 49.6 KB.
-// The sign-in page now downloads the full @nebula/ui entry (no per-page tree shaking across the import map), the price of every extension not shipping it.
-const BUDGET = { initialApp: 21.5 * 1024, initialLogin: 8.2 * 1024, loginWithKit: 38 * 1024, lazyScreens: 32.5 * 1024, total: 94 * 1024, kit: 52 * 1024 };
+// X23 (shared kit): extensions get preact and @nebula/ui from separate hashed files (kit-*.js, served once, immutable) through the import map, so the kit is
+// budgeted once here instead of once per extension. The SHELL does not use them: it bundles its own private Preact and kit (R31-01, docs/ISOLATION.md), so its
+// numbers stay where they were: before X23 initial 20.9, login 32.0, lazy 50.4, total 110.3 KB gzip; now initial 21.8, login 32.9, lazy 52.9, total 114.6 KB
+// (the seal, kit mode and engines.ui check, and the funnel module every shell view imports first). Kit files together (all seven entries: preact, hooks,
+// jsx-runtime, ui, data, charts, palette): 49.7 KB, not counted in the shell total and downloaded only by pages that load extensions.
+const BUDGET = { initialApp: 22.5 * 1024, initialLogin: 34 * 1024, loginWithKit: 34 * 1024, lazyScreens: 55 * 1024, total: 118 * 1024, kit: 52 * 1024 };
 const out = join(root, "dist/shell");
 const gz = (f) => gzipSync(readFileSync(join(out, f)), { level: 9 }).length;
 const kitFiles = JSON.parse(readFileSync(join(out, "kit.json"), "utf8")).files;

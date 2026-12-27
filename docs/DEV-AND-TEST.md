@@ -41,7 +41,7 @@ Every target declares its inputs and outputs, and the supervisor hashes inputs. 
 | `core/server/**/*.go` | Go server (incremental) | Server restarts. DB, sessions and installed extensions are kept. The browser reconnects. |
 | `api/openapi.yaml` | Regenerate Go stubs, TS client, MCP tool definitions, docs, then the targets that depend on them | Server restarts, shell reloads |
 | `schema/**` | Regenerate types, revalidate every manifest | Errors show in the dev overlay |
-| `packages/sdk/**`, `packages/ui/**` | Rebuild package, type-check all extensions | Import map hash changes, page reloads. Extensions do not need a rebuild unless types fail. |
+| `packages/sdk/**`, `packages/ui/**` | Rebuild package and the shell (which builds the shared `kit-*.js` files), type-check all extensions | The kit file names (content hashes) change with the kit, `boot.js` carries the new names, the page reloads. Extensions do not need a rebuild unless types fail (X23), and a hot swapped extension keeps importing the one shared kit through the import map. |
 | `core/web/shell/**` | Shell bundle | Hot update, or page reload |
 | `extensions/<x>/web/**` | Only extension x | Extension x is deactivated and activated again in place. No page reload and no other extension is touched. |
 | `extensions/<x>/server/**` | Only the WASM module of x | The module is swapped in the runtime. No server restart. |
