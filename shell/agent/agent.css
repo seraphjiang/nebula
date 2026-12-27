@@ -17,14 +17,20 @@
 .nb-agent-bar:focus-visible{outline:2px solid var(--nb-ring);outline-offset:-2px}
 @media(min-width:861px){.nb-agent-dock[data-maximized="true"]{left:var(--nb-nav-cur,0px);width:auto;max-width:none;box-shadow:none}}
 @media(max-width:700px){.nb-agent-bar{display:none}}
-.nb-agent-chips{list-style:none;margin:0;padding:6px 14px;display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--nb-border)}
+.nb-agent-chips{list-style:none;margin:0;padding:6px 14px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;border-bottom:1px solid var(--nb-border)}
+.nb-agent-ctx summary{cursor:pointer;font-size:var(--nb-text-xs);color:var(--nb-muted-fg);padding:1px 6px;border-radius:var(--nb-radius-sm);list-style:none}
+.nb-agent-ctx summary::-webkit-details-marker{display:none}
+.nb-agent-ctx summary:hover{color:var(--nb-fg);background:var(--nb-hover)}
+.nb-agent-ctx summary:focus-visible{outline:2px solid var(--nb-ring)}
+.nb-agent-ctx ul{list-style:none;margin:6px 0 0;padding:0;display:flex;gap:6px;flex-wrap:wrap}
 .nb-agent-chips .nb-badge{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 /* command palette v2 (moved here from the kit sheet: extensions embed the kit, only the shell renders the palette): sections, icons, shortcuts, highlighted matches, an inline input form */
 .nb-cmd { width: min(640px, 100%); margin-top: 10vh; border-radius: 16px; }
 .nb-cmd-search { padding: 0 16px; }
 .nb-cmd .nb-input { height: 52px; font-size: var(--nb-text-lg); }
-.nb-cmd-list { max-height: min(430px, 56vh); padding: 4px 8px 8px; }
+.nb-cmd-list { max-height: min(430px, 56vh); padding: 4px 8px 8px; scroll-snap-type: y proximity; scroll-padding-block: 4px; }
+.nb-cmd-list > li { scroll-snap-align: start; }
 .nb-cmd-group { list-style: none; padding: 10px 8px 4px; font-size: var(--nb-text-2xs); font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--nb-muted-fg); }
 .nb-cmd-item { gap: 10px; justify-content: flex-start; padding: 8px 10px; }
 .nb-cmd-item > .nb-icon { color: var(--nb-muted-fg); }
@@ -40,3 +46,13 @@
 .nb-cmd-form code { font-size: var(--nb-text-xs); }
 .nb-cmd-result { margin: 0; padding: 10px 12px; max-height: 160px; overflow: auto; font-family: var(--nb-mono); font-size: var(--nb-text-xs); background: var(--nb-card); border: 1px solid var(--nb-border); border-radius: var(--nb-radius); white-space: pre-wrap; }
 @media (max-width: 640px) { .nb-cmd { margin-top: 4vh; border-radius: 14px; } .nb-cmd-foot { display: none; } }
+
+/* Maximized: a centered, readable column (messages, tool cards and the composer share one 46rem measure) instead of a full-bleed wall. */
+@media(min-width:861px){
+  .nb-agent-dock[data-maximized="true"] .nb-chat-log{padding-inline:max(24px,calc((100% - 46rem)/2));padding-block:24px;gap:16px}
+  .nb-agent-dock[data-maximized="true"] .nb-chat-form{padding-inline:max(24px,calc((100% - 46rem)/2));padding-bottom:20px;border-top:0;background:var(--nb-bg)}
+  .nb-agent-dock[data-maximized="true"] .nb-chat-compose{background:var(--nb-card);box-shadow:var(--nb-shadow-1)}
+  .nb-agent-dock[data-maximized="true"] .nb-agent-chips{padding-inline:max(24px,calc((100% - 46rem)/2))}
+  .nb-agent-dock[data-maximized="true"] .nb-msg{max-width:100%}
+  .nb-agent-dock[data-maximized="true"] .nb-chat-empty{max-width:46rem}
+}

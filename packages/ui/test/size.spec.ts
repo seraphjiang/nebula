@@ -14,7 +14,8 @@ import { fileURLToPath } from "node:url";
 // sections, input forms) is its own entry, dist/palette.js, so the kit entry stays at its old size and only the shell loads it (in the lazy agent chunk).
 // X21.4 dist/data.js (data toolbar, range picker, chart panel, workbench, error state, chips; own stylesheet, SplitPane included): 8.9 KB gzip measured, budget 10 KB.
 // kit gained 8 --nb-series-N tokens per mode (about +0.3 KB in ui.css).
-const BUDGET = { "dist/index.js": 20.5 * 1024, "dist/ui.css": 10 * 1024, "dist/charts.js": 12 * 1024, "dist/palette.js": 6 * 1024, "dist/data.js": 10 * 1024 };
+// UX shell pass: ChatPanel got a multi-line composer, suggested prompts and a send hint (+0.15 KB gzip); index.js 21.14 KB measured, budget 21.5 KB.
+const BUDGET = { "dist/index.js": 21.5 * 1024, "dist/ui.css": 10 * 1024, "dist/charts.js": 12 * 1024, "dist/palette.js": 6 * 1024, "dist/data.js": 10 * 1024 };
 
 for (const [file, max] of Object.entries(BUDGET)) {
   test(`size budget: ${file} <= ${max} B gzip`, () => {

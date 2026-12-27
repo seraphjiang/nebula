@@ -399,11 +399,25 @@
 .nb-chat-log { flex: 1; overflow: auto; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
 .nb-chat-log:focus { outline: none; }
 .nb-chat-log:focus-visible { outline: 2px solid var(--nb-ring); outline-offset: -2px; }
-.nb-chat-empty { margin: auto; text-align: center; color: var(--nb-muted-fg); max-width: 28ch; display: flex; flex-direction: column; gap: 8px; align-items: center; }
+.nb-chat-empty { margin: auto; text-align: center; color: var(--nb-muted-fg); max-width: 34ch; display: flex; flex-direction: column; gap: 6px; align-items: center; font-size: var(--nb-text-sm); }
+.nb-chat-empty strong { color: var(--nb-fg); font-size: var(--nb-text-md); }
+.nb-chat-empty-mark { width: 40px; height: 40px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; background: var(--nb-accent); color: var(--nb-accent-fg); margin-bottom: 4px; }
+.nb-chat-suggest { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 6px; width: min(26rem, 100%); }
+.nb-chat-suggestion { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: left; font: inherit; font-size: var(--nb-text-sm); color: var(--nb-fg); padding: 9px 12px; border: 1px solid var(--nb-border); border-radius: var(--nb-radius-lg); background: var(--nb-card); cursor: pointer; transition: border-color var(--nb-dur-1) var(--nb-ease), background var(--nb-dur-1) var(--nb-ease); }
+.nb-chat-suggestion .nb-icon { color: var(--nb-muted-fg); }
+.nb-chat-suggestion:hover:not(:disabled) { border-color: var(--nb-border-strong); background: var(--nb-hover); }
+.nb-chat-suggestion:focus-visible { outline: 2px solid var(--nb-ring); outline-offset: 2px; }
 .nb-msg { max-width: 88%; padding: 8px 12px; border-radius: 14px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
 .nb-msg-user { align-self: flex-end; background: var(--nb-primary); color: var(--nb-primary-fg); border-bottom-right-radius: 4px; }
 .nb-msg-agent { align-self: flex-start; background: var(--nb-card); border: 1px solid var(--nb-border); border-bottom-left-radius: 4px; box-shadow: var(--nb-shadow-1); }
-.nb-chat-form { display: flex; gap: 8px; padding: 12px; border-top: 1px solid var(--nb-border); background: var(--nb-card); }
+.nb-chat-form { display: grid; gap: 6px; padding: 12px; border-top: 1px solid var(--nb-border); background: var(--nb-card); }
+.nb-chat-compose { display: flex; align-items: flex-end; gap: 8px; padding: 6px 6px 6px 12px; border: 1px solid var(--nb-border-strong); border-radius: var(--nb-radius-lg); background: var(--nb-bg); transition: border-color var(--nb-dur-1) var(--nb-ease), box-shadow var(--nb-dur-1) var(--nb-ease); }
+.nb-chat-compose:focus-within { border-color: var(--nb-ring); box-shadow: 0 0 0 3px color-mix(in srgb, var(--nb-ring) 20%, transparent); }
+.nb-chat-input { flex: 1; min-width: 0; resize: none; border: 0; outline: none; background: transparent; color: var(--nb-fg); font: inherit; line-height: 1.5; padding: 5px 0; max-height: 168px; }
+.nb-chat-input::placeholder { color: var(--nb-muted-fg); }
+.nb-chat-hint { font-size: var(--nb-text-2xs); color: var(--nb-muted-fg); padding-left: 2px; }
+.nb-chat-hint .nb-kbd { font-size: inherit; }
+@media (pointer: coarse) { .nb-chat-hint { display: none; } }
 .nb-chat-usage { color: var(--nb-muted-fg); font-size: var(--nb-text-xs); align-self: center; font-variant-numeric: tabular-nums; }
 .nb-caret { display: inline-block; width: 7px; height: 1em; vertical-align: text-bottom; background: currentColor; margin-left: 2px; animation: nb-blink 1s steps(2) infinite; }
 @keyframes nb-blink { 50% { opacity: 0; } }
@@ -414,12 +428,19 @@
 .nb-tool summary::before { content: ""; width: 6px; height: 6px; border-right: 1.5px solid var(--nb-muted-fg); border-bottom: 1.5px solid var(--nb-muted-fg); transform: rotate(-45deg); transition: transform var(--nb-dur-1) var(--nb-ease); flex: none; }
 .nb-tool[open] summary::before { transform: rotate(45deg); }
 .nb-tool summary .nb-badge { margin-left: auto; }
+.nb-tool-ico { width: 22px; height: 22px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; background: var(--nb-muted); color: var(--nb-muted-fg); flex: none; }
+.nb-tool-name { font-family: var(--nb-mono); font-size: var(--nb-text-xs); font-weight: 550; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nb-tool summary:hover { background: var(--nb-hover); }
 .nb-tool pre { margin: 0; padding: 8px 12px; font-family: var(--nb-mono); font-size: var(--nb-text-xs); line-height: 1.5; overflow: auto; border-top: 1px solid var(--nb-border); white-space: pre-wrap; background: var(--nb-muted); }
 .nb-approval { align-self: stretch; border: 1px solid var(--nb-warning-border); border-left: 3px solid var(--nb-warning); border-radius: var(--nb-radius-lg); padding: 12px 14px; background: var(--nb-card); display: grid; gap: 8px; box-shadow: var(--nb-shadow-1); }
 .nb-approval[data-decision="approved"] { border-color: var(--nb-success-border); border-left-color: var(--nb-success); }
 .nb-approval[data-decision="denied"] { border-color: var(--nb-danger-border); border-left-color: var(--nb-danger); }
 .nb-approval-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: var(--nb-text-sm); }
 .nb-approval-head .nb-icon { color: var(--nb-warning); }
+.nb-approval-ico { width: 28px; height: 28px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; background: var(--nb-warning-bg); flex: none; }
+.nb-approval-title { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
+.nb-approval-title code { font-size: var(--nb-text-xs); background: none; border: 0; padding: 0; color: var(--nb-muted-fg); overflow-wrap: anywhere; }
+.nb-approval-session { margin-left: auto; }
 .nb-approval pre { margin: 0; font-family: var(--nb-mono); font-size: var(--nb-text-xs); line-height: 1.55; background: var(--nb-muted); padding: 8px 10px; border-radius: var(--nb-radius); overflow: auto; white-space: pre-wrap; border: 1px solid var(--nb-border); }
 .nb-approval summary { cursor: pointer; font-size: var(--nb-text-xs); color: var(--nb-muted-fg); font-weight: 550; }
 .nb-approval-actions { display: flex; gap: 8px; flex-wrap: wrap; }

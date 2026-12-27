@@ -135,14 +135,14 @@ test("a scripted model administers extensions through commands only", async ({ b
     const out = await runAgent(page, (ctx, m) => {
       if (!m.results["extension.install"]) return { command: "extension.install", input: { id: "nebula.hello", allowUnsigned: true } };
       if (!m.results["extension.approve"]) return { command: "extension.approve", input: { id: "nebula.hello", policy: "opt-in", grantPermissions: m.results["extension.install"].pendingPermissions ?? ["kv"] } };
-      if (ctx.route.path !== "/settings") return { command: "nav.go", input: { path: "/settings" } };
+      if (ctx.route.path !== "/admin/extensions") return { command: "nav.go", input: { path: "/admin/extensions" } };
       return { done: true, answer: ctx };
     });
     expect(out.trace.map((t) => t.command)).toEqual(["extension.install", "extension.approve", "nav.go"]);
-    await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Extensions", level: 1 })).toBeVisible();
     const ctx = await describe(page);
-    expect(ctx.visible.headings).toContain("Settings");
-    expect(ctx.navigation.some((n) => n.route === "/settings")).toBe(true);
+    expect(ctx.visible.headings).toContain("Extensions");
+    expect(ctx.navigation.some((n) => n.route === "/admin/extensions")).toBe(true);
     await expect(page.locator('tr[data-ext="nebula.hello"]')).toContainText("Approved");
     expect((await api(page, "GET", "/v1/extensions/nebula.hello")).body).toMatchObject({ policy: "opt-in", grantedPermissions: ["kv"] });
     await context.close();

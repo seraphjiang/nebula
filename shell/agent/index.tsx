@@ -14,7 +14,7 @@ import { createController } from "./controller";
 import { runPaletteAction, type PaletteConfirm } from "./palette-actions";
 import { readRecents, writeRecents } from "../recent";
 import { listSlash, runSlash } from "./slash";
-import { Dock, type UiState } from "./panel";
+import { Dock, suggestFor, type ChipInfo, type UiState } from "./panel";
 import css from "./agent.css";
 
 const AGENT_MIN = 320, AGENT_DEFAULT = 380;
@@ -33,7 +33,7 @@ export interface InstallDeps {
   notify(m: { level: "info" | "success" | "warning" | "error"; title: string; body?: string }): void;
   currentPath(): string;
   /** Every navigation entry of the shell (apps, settings, admin, account) with its icon; the palette's "Go to" section. */
-  navEntries?(): { title: string; route: string; icon?: string }[];
+  navEntries?(): { title: string; route: string; icon?: string; section?: string }[];
   /** The shell's command registry: the palette lists what can run now and runs it through the same dispatcher as a click. */
   commands?: { runnable(): { id: string; description: string; input: Record<string, unknown>; destructive: boolean }[]; ui(id: string, input?: unknown): Promise<unknown> };
 }
@@ -93,8 +93,15 @@ export function install(d: InstallDeps): Disposable & { controller: ReturnType<t
     if (t.trim().startsWith("/")) void runSlash(slashHost, t).then((handled) => { if (!handled) void controller.send(t); });
     else void controller.send(t);
   };
-  // what the agent is told about the screen, shown as chips so the person sees it too
-  const chips = () => [d.currentPath(), ...(datasource ? ["datasource " + datasource] : []), ...[...d.registry.providers.values()].map((p) => p.extensionId + ": " + p.id)];
+  // What the agent is told about the screen, shown as chips so the person sees it too: the page by its name, the selected data source,
+  // and (behind a "Context" disclosure in the panel) the extension snapshots, which are internal state. Raw ids stay in the tooltip.
+  const pageName = (path: string) => { const e = d.navEntries?.().find((n) => n.route === path) ?? nav().find((n) => n.route === path); return path === "/" ? "Home" : e?.title ?? path; };
+  const chips = (): ChipInfo[] => [
+    { label: pageName(d.currentPath()), title: d.currentPath(), kind: "page" },
+    ...(datasource ? [{ label: "Data source selected", title: datasource, kind: "page" as const }] : []),
+    ...[...d.registry.providers.values()].map((p) => ({ label: p.id.replace(/[_-]+/g, " "), title: p.extensionId + ": " + p.id, kind: "state" as const })),
+  ];
+  const suggestions = () => suggestFor(d.currentPath());
   const nav = () => {
     const seen = new Set<string>();
     const out: { title: string; route: string }[] = [{ title: "Home", route: "/" }];
@@ -114,27 +121,33 @@ export function install(d: InstallDeps): Disposable & { controller: ReturnType<t
     "layout.nav.toggle": ["Toggle navigation", "panel-left", "Ctrl B"], "layout.nav.set": ["Set navigation: expanded, rail or hidden", "panel-left"], "layout.pane.reset": ["Reset a pane to its default size", "panel-left"],
     "agent.panel.open": ["Open agent panel", "sparkles"], "agent.panel.close": ["Close agent panel", "sparkles"], "agent.panel.maximize": ["Maximize agent panel", "maximize"], "agent.panel.restore": ["Restore agent panel size", "minimize"],
   };
+  Object.assign(LABELS, {
+    "extension.list": ["List extensions", "puzzle"], "extension.store": ["Browse the extension store", "store"], "extension.enable": ["Turn an extension on or off", "puzzle"],
+    "extension.approve": ["Approve an extension", "check"], "extension.policy": ["Change who can use an extension", "shield"], "extension.install": ["Install an extension", "plus"], "extension.upload": ["Upload an extension package", "plus"],
+    "registry.list": ["List extension registries", "layers"], "registry.add": ["Add an extension registry", "plus"],
+    "datasource.list": ["List data sources", "database"], "datasource.select": ["Choose the active data source", "database"], "datasource.types": ["List data source types", "database"], "datasource.get": ["Show a data source", "database"], "datasource.query": ["Run a query on a data source", "search"],
+  } satisfies Record<string, [string, string]>);
   const HIDDEN = new Set(["nav.go", "nav.drawer", "palette.open", "agent.open", "agent.close", "layout.pane.toggle", "layout.pane.resize"]);
-  const short = (s: string) => { const t = s.replace(/\s*\([^)]*\)/g, "").split(/[.:;] /)[0].replace(/\.$/, ""); return t.length > 64 ? t.slice(0, 61) + "..." : t; };
+  const short = (s: string) => { const t = s.replace(/\s*\([^)]*\)/g, "").split(/[.:;] /)[0].replace(/\.$/, ""); return t.length > 44 ? t.slice(0, 41).trimEnd() + "..." : t; };
   const commands = (): Command[] => {
-    const entries = d.navEntries?.() ?? nav().map((n) => ({ ...n, icon: undefined as string | undefined }));
-    const cmds: Command[] = entries.map((n) => ({ id: "nav:" + n.route, label: n.title, hint: n.route === "/" ? undefined : n.route, group: "Go to", icon: n.icon ?? (n.route === "/" ? "home" : "layers"), keywords: "go open navigate " + n.route, run: guard(() => d.navigate(n.route)) }));
+    const entries = d.navEntries?.() ?? nav().map((n) => ({ ...n, icon: undefined as string | undefined, section: undefined as string | undefined }));
+    const cmds: Command[] = entries.map((n) => ({ id: "nav:" + n.route, label: n.title, hint: n.section && n.section !== "Apps" ? n.section : undefined, tip: n.route === "/" ? undefined : n.route, group: "Go to", icon: n.icon ?? (n.route === "/" ? "home" : "layers"), keywords: "go open navigate " + n.route, run: guard(() => d.navigate(n.route)) }));
     const have = new Set<string>();
-    for (const c of d.registry.commands.values()) { have.add(c.id); cmds.push({ id: "cmd:" + c.extensionId + ":" + c.id, label: c.title, hint: c.extensionId, group: "Extensions", icon: "puzzle", run: guard(() => c.run()) }); }
+    for (const c of d.registry.commands.values()) { have.add(c.id); cmds.push({ id: "cmd:" + c.extensionId + ":" + c.id, label: c.title, tip: c.extensionId, group: "Extensions", icon: "puzzle", run: guard(() => c.run()) }); }
     for (const c of d.commands?.runnable() ?? []) {
       if (HIDDEN.has(c.id) || c.destructive || c.id.startsWith("ext.")) continue;
       const [label, icon, shortcut] = LABELS[c.id] ?? [short(c.description), "command"];
-      cmds.push({ id: "shell:" + c.id, label, hint: c.id, group: "Commands", icon, shortcut, keywords: c.id + " " + c.description, fields: fieldsFromSchema(c.input),
+      cmds.push({ id: "shell:" + c.id, label, tip: c.id, group: "Commands", icon, shortcut, keywords: c.id + " " + c.description, fields: fieldsFromSchema(c.input),
         run: (input) => d.commands!.ui(c.id, input ?? {}).catch((e) => { if (input) throw e; d.notify({ level: "error", title: "Could not do that", body: String((e as Error)?.message ?? e) }); }) });
     }
-    for (const [id, v] of d.registry.panels) if (v.slot === "sidebar") cmds.push({ id: "view:" + id, label: v.title, hint: "Agent view", group: "Agent", icon: "panel", run: () => setUi({ open: true, extPanel: id }) });
-    for (const c of listSlash(d.registry)) if (c.source !== "core") cmds.push({ id: "slash:" + c.name, label: "/" + c.name, hint: c.description, group: "Agent", icon: "command", run: () => setUi({ open: true, suggestion: "/" + c.name + " " }) });
+    for (const [id, v] of d.registry.panels) if (v.slot === "sidebar") cmds.push({ id: "view:" + id, label: v.title, tip: id, group: "Agent", icon: "panel", run: () => setUi({ open: true, extPanel: id }) });
+    for (const c of listSlash(d.registry)) if (c.source !== "core") cmds.push({ id: "slash:" + c.name, label: "/" + c.name, hint: c.description.length > 70 ? c.description.slice(0, 67) + "..." : c.description, group: "Agent", icon: "command", run: () => setUi({ open: true, suggestion: "/" + c.name + " " }) });
     cmds.push({ id: "agent:new", label: "New agent conversation", group: "Agent", icon: "plus", run: () => { controller.reset(); setUi({ open: true }); } });
     for (const a of actions.list()) {
       if (a.source === "core") continue; // built-ins need an input; the agent proposes those
       const required = Array.isArray(a.schema.required) && a.schema.required.length > 0;
       cmds.push({
-        id: "action:" + a.id, label: a.title, hint: a.source, group: "Actions", icon: "sparkles",
+        id: "action:" + a.id, label: a.title, tip: a.source, group: "Actions", icon: "sparkles",
         // Actions that need input go through the agent. The rest run on a click, but only after the shell confirm dialog unless the action is declared safe (R27-02).
         run: required ? () => { setUi({ open: true, suggestion: `Run the action ${a.id}` }); } : guard(() => runPaletteAction(a, d.confirm, new AbortController().signal)),
       });
@@ -168,7 +181,7 @@ export function install(d: InstallDeps): Disposable & { controller: ReturnType<t
   const mq = matchMedia("(min-width:701px)");
   mq.addEventListener("change", syncPad);
   const rerender = () => render(
-    <Root><Dock onSend={onSend} chips={chips()} maxWidth={maxWidth} defaultWidth={AGENT_DEFAULT} minWidth={AGENT_MIN} controller={controller} registry={d.registry} actions={actions} ui={ui} setUi={setUi} commands={commands} recent={recents} onRan={remember} fallback={fallback} /></Root>, mountEl);
+    <Root><Dock onSend={onSend} chips={chips()} suggestions={suggestions()} maxWidth={maxWidth} defaultWidth={AGENT_DEFAULT} minWidth={AGENT_MIN} controller={controller} registry={d.registry} actions={actions} ui={ui} setUi={setUi} commands={commands} recent={recents} onRan={remember} fallback={fallback} /></Root>, mountEl);
   uiSubs.add(rerender);
   rerender();
   d.bus.emit("core.agent.state", { open: ui.open, maximized: ui.maximized, width: ui.width });

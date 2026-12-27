@@ -157,7 +157,7 @@ test.describe("agent sidebar: core experience", () => {
     await page.getByTestId("agent-toggle").waitFor();
     await runCommand(page, "agent.panel.open", {});
     const agent = page.locator("#nb-agent");
-    await expect(agent.getByTestId("agent-chips")).toContainText("/me/extensions");
+    await expect(agent.getByTestId("agent-chips")).toContainText("My extensions");
     const box = agent.getByLabel("Message");
     await box.fill("/help");
     await box.press("Enter");

@@ -78,7 +78,7 @@ export const VIEWS_CSS = `
 .nbv-title{font-weight:600}
 .nbv-loading{padding:16px;border:1px solid var(--nb-border);border-radius:var(--nb-radius-lg);background:var(--nb-card)}
 /* sections and status dots (Home) */
-.nb-section { display: grid; gap: 10px; margin-bottom: 28px; }
+.nb-section { display: grid; gap: 10px; margin-bottom: 28px; align-content: start; }
 .nb-section-head { display: flex; align-items: center; gap: 10px; min-height: 30px; }
 .nb-section-title { margin: 0; font-size: var(--nb-text-sm); font-weight: 600; letter-spacing: -.005em; }
 .nb-section-sub { color: var(--nb-muted-fg); font-size: var(--nb-text-xs); margin-left: auto; }
@@ -134,6 +134,8 @@ export const VIEWS_CSS = `
 .nbh-start-actions{margin-left:auto;display:inline-flex;gap:4px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
 .nbh-start .nb-section-head .nb-section-sub{margin-left:0}
 .nbh-start[data-compact="true"]{padding:8px 12px;gap:0}
+.nbh-start .nb-section-head{flex-wrap:wrap;row-gap:4px}
+.nbh-start .nb-section-title,.nbh-start-count{white-space:nowrap}
 .nbh-progress-inline{width:7rem;flex:none}
 @media (max-width:600px){.nbh-progress-inline{display:none}}
 .nbh-progress{height:4px;border-radius:2px;background:var(--nb-muted);overflow:hidden}
