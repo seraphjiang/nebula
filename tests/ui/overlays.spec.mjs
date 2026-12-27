@@ -29,7 +29,7 @@ for (const width of [1440, 390]) {
       const dlg = page.getByRole("dialog");
       await expect(dlg).toBeVisible();
       await inside(page, dlg);
-      const add = dlg.getByRole("button", { name: /^Add/ }).last();
+      const add = dlg.getByTestId("dialog-confirm"); // Save and test
       await expect(add).toBeVisible();
       await inside(page, add);
       const ov = await page.getByTestId("overlay").boundingBox();
@@ -44,8 +44,8 @@ for (const width of [1440, 390]) {
       await page.getByRole("tab", { name: "Store" }).click();
       await page.getByTestId("install-nebula.hello").click();
       await inside(page, page.getByRole("dialog"));
-      await page.getByRole("checkbox").check();
-      await page.getByRole("button", { name: "Install", exact: true }).click();
+      await page.getByTestId("install-unsigned-ack").check();
+      await page.getByTestId("install-only").click();
       await page.getByTestId("approve-nebula.hello").click();
       const ap = page.getByRole("dialog");
       await expect(ap).toBeVisible();
@@ -64,8 +64,8 @@ test("a row action is clickable right after a toast (install, then Review and ap
     await ready(page);
     await page.getByRole("tab", { name: "Store" }).click();
     await page.getByTestId("install-nebula.hello").click();
-    await page.getByRole("checkbox").check();
-    await page.getByRole("button", { name: "Install", exact: true }).click();
+    await page.getByTestId("install-unsigned-ack").check();
+    await page.getByTestId("install-only").click();
     const approve = page.getByTestId("approve-nebula.hello");
     await expect(approve).toBeVisible();
     // no timeout waiting: the click must land (Playwright's actionability check fails if another element receives the pointer)
