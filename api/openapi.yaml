@@ -1203,7 +1203,7 @@ paths:
       x-nebula-scope: admin
       tags: [migrate]
       summary: Compare record counts and a sample of records between source and target, in the background; the result is on the job (admin, read only on both sides)
-      x-nebula-mcp: { readOnly: true }
+      x-nebula-mcp: { readOnly: false, requiresApproval: true }
       requestBody:
         required: false
         content: { application/json: { schema: { $ref: "#/components/schemas/MigrationVerifyRequest" } } }
