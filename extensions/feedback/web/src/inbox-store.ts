@@ -19,13 +19,13 @@ export interface Counts { new: number; triaged: number; done: number; "wont-fix"
 export interface Inbox {
   loading: boolean; error: string; hint: string; admin: boolean; items: Item[]; counts: Counts; next: string; more: boolean;
   status: "" | Status; category: "" | "bug" | "idea" | "question"; q: string;
-  detail: Item | null; detailLoading: boolean; detailError: string; busy: "" | "status" | "comment" | "delete" | "export"; notice: string;
+  detail: Item | null; detailLoading: boolean; detailError: string; busy: "" | "status" | "comment" | "delete" | "export"; notice: string; undo: { id: string; status: Status } | null;
 }
 const zero: Counts = { new: 0, triaged: 0, done: 0, "wont-fix": 0, total: 0 };
 
 export function createInbox(ctx: ExtensionContext) {
   const admin = (ctx.user.scopes ?? []).includes("admin") || ctx.user.roles.includes("admin");
-  let s: Inbox = { loading: true, error: "", hint: "", admin, items: [], counts: zero, next: "", more: false, status: "", category: "", q: "", detail: null, detailLoading: false, detailError: "", busy: "", notice: "" };
+  let s: Inbox = { loading: true, error: "", hint: "", admin, items: [], counts: zero, next: "", more: false, status: "", category: "", q: "", detail: null, detailLoading: false, detailError: "", busy: "", notice: "", undo: null };
   const subs = new Set<() => void>();
   const set = (p: Partial<Inbox>) => { s = { ...s, ...p }; for (const f of [...subs]) { try { f(); } catch (e) { ctx.log.warn("feedback inbox subscriber failed", { error: String((e as Error)?.message ?? e) }); } } };
   let seq = 0;
@@ -76,17 +76,24 @@ export function createInbox(ctx: ExtensionContext) {
       try { const d = await call<Item>("GET", `/v1/feedback/${encodeURIComponent(id)}?image=true`); set({ detail: d, detailLoading: false }); return d; }
       catch (e) { set({ detailLoading: false, detailError: (e as Error).message, detail: null }); throw e; }
     },
-    close() { set({ detail: null, detailError: "", notice: "" }); },
-    async setStatus(id: string, status: Status) {
-      set({ busy: "status", notice: "" });
+    close() { set({ detail: null, detailError: "", notice: "", undo: null }); },
+    // R40-02: remembers the earlier status so the notice can offer Undo (not offered after an undo itself).
+    async setStatus(id: string, status: Status, opts: { undo?: boolean } = {}) {
+      const prev = (s.items.find((i) => i.id === id) ?? (s.detail?.id === id ? s.detail : null))?.status;
+      if (prev === status) return;
+      set({ busy: "status", notice: "", undo: null });
       try {
         const d = await call<Item>("PATCH", `/v1/feedback/${encodeURIComponent(id)}`, { status });
-        set({ busy: "", detail: s.detail?.id === id ? { ...s.detail, ...d, image: s.detail.image, context: s.detail.context } : s.detail, items: s.items.map((i) => (i.id === id ? { ...i, status: d.status } : i)), notice: `Marked as ${statusOf(status).label.toLowerCase()}.` });
+        set({ busy: "", detail: s.detail?.id === id ? { ...s.detail, ...d, image: s.detail.image, context: s.detail.context } : s.detail, items: s.items.map((i) => (i.id === id ? { ...i, status: d.status } : i)), notice: `Marked as ${statusOf(status).label.toLowerCase()}.`, undo: prev && opts.undo !== false ? { id, status: prev } : null });
         void api.unread().catch(() => undefined);
       } catch (e) { set({ busy: "", error: (e as Error).message }); throw e; }
     },
+    async undoStatus() {
+      const u = s.undo;
+      if (u) await api.setStatus(u.id, u.status, { undo: false });
+    },
     async comment(id: string, text: string) {
-      set({ busy: "comment", notice: "" });
+      set({ busy: "comment", notice: "", undo: null });
       try {
         const d = await call<Item>("PATCH", `/v1/feedback/${encodeURIComponent(id)}`, { comment: text });
         set({ busy: "", detail: s.detail?.id === id ? { ...s.detail, comments: d.comments } : s.detail, notice: "Note added." });
@@ -94,7 +101,7 @@ export function createInbox(ctx: ExtensionContext) {
     },
     async remove(id: string) {
       set({ busy: "delete" });
-      try { await call<void>("DELETE", `/v1/feedback/${encodeURIComponent(id)}`); set({ busy: "", detail: null, items: s.items.filter((i) => i.id !== id), notice: "Deleted." }); void api.load(); }
+      try { await call<void>("DELETE", `/v1/feedback/${encodeURIComponent(id)}`); set({ busy: "", detail: null, items: s.items.filter((i) => i.id !== id), notice: "Deleted.", undo: null }); void api.load(); }
       catch (e) { set({ busy: "" }); throw e; }
     },
     async exportCsv() {

@@ -18,6 +18,7 @@ export const toHealth = (it: HealthItem): Health => {
   return it.status === "ok" ? { state: "ok", at } : it.status === "error" ? { state: "fail", message: it.message || "Connection failed", at } : it.status === "skipped" ? { state: "skipped", reason: it.reason } : { state: "unknown" };
 };
 
+const EXT_PAGES = 10; // pages of 100 extensions Home reads before it shows "N+"
 const SHELL_PREFIXES = ["/admin", "/me", "/settings"];
 export const isAppRoute = (r: string) => !SHELL_PREFIXES.some((c) => r === c || r.startsWith(c + "/"));
 const mac = () => /Mac|iPhone|iPad/.test(navigator.platform || "");
@@ -36,6 +37,7 @@ export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navi
   const visits = useMemo(readVisits, []);
   const [ds, setDs] = useState<Ds[] | null>(null);
   const [exts, setExts] = useState<Ext[] | null>(null);
+  const [extsMore, setExtsMore] = useState(false); // R40-03: more pages exist than Home reads, so the counts read "N+"
   const [health, setHealth] = useState<Record<string, Health>>({});
   const [refreshing, setRefreshing] = useState(false); // an admin's explicit refresh (POST /v1/datasources/health/refresh), itself rate limited by the server
   const [refreshNote, setRefreshNote] = useState("");
@@ -50,7 +52,16 @@ export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navi
     p.api.get<{ items: Ds[] }>("/v1/datasources", { limit: 50 }, ac.signal).then((r) => {
       setDs(r.items ?? []);
     }).catch(() => { if (!ac.signal.aborted) setDs([]); });
-    if (p.isAdmin) p.api.get<{ items: Ext[] }>("/v1/extensions", { limit: 100 }, ac.signal).then((r) => setExts(r.items ?? [])).catch(() => setExts([]));
+    if (p.isAdmin) (async () => {
+      // Follow nextCursor (up to EXT_PAGES pages); when pages are still left the counts read "N+", never a silent cut.
+      const all: Ext[] = []; let cursor: string | undefined;
+      for (let i = 0; i < EXT_PAGES; i++) {
+        const r = await p.api!.get<{ items: Ext[]; nextCursor?: string }>("/v1/extensions", cursor ? { limit: 100, cursor } : { limit: 100 }, ac.signal);
+        all.push(...(r.items ?? [])); cursor = r.nextCursor || undefined;
+        if (!cursor) break;
+      }
+      if (!ac.signal.aborted) { setExts(all); setExtsMore(!!cursor); }
+    })().catch(() => { if (!ac.signal.aborted) setExts([]); });
     return () => ac.abort();
   }, []);
 
@@ -201,11 +212,11 @@ export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navi
             <div class="nb-section-head"><h2 class="nb-section-title" id="nbh-ext">Extensions</h2><a class="nb-section-sub nb-link-quiet" href="/admin/extensions" onClick={go("/admin/extensions")}>Manage</a></div>
             {exts === null ? <Skeleton lines={2} /> : (
               <div class="nbh-stats">
-                <div class="nbh-stat"><span class="nbh-stat-n">{exts.length}</span><span class="nbh-stat-l">installed</span></div>
-                <div class="nbh-stat" data-tone={attention.length ? "warning" : "success"}><span class="nbh-stat-n">{attention.length}</span><span class="nbh-stat-l">{attention.length === 1 ? "needs attention" : "need attention"}</span></div>
+                <div class="nbh-stat"><span class="nbh-stat-n">{exts.length}{extsMore ? "+" : ""}</span><span class="nbh-stat-l">installed</span></div>
+                <div class="nbh-stat" data-tone={attention.length ? "warning" : "success"}><span class="nbh-stat-n">{attention.length}{extsMore ? "+" : ""}</span><span class="nbh-stat-l">{attention.length === 1 && !extsMore ? "needs attention" : "need attention"}</span></div>
               </div>
             )}
-            {attention.length > 0 && <ul class="nbh-list" aria-label="Needs attention">{problems.slice(0, 3).map((e) => <li key={e.id}><a class="nbh-link" href="/admin/extensions" onClick={go("/admin/extensions")}><span class="nb-dot" data-tone="warning" aria-hidden="true" /><span class="nbh-main"><span class="nbh-title">{e.name ?? e.id}</span><span class="nbh-sub">{e.state === "revoked" ? "Revoked" : "Awaiting approval"}</span></span></a></li>)}{unsigned.length > 0 && <li data-testid="home-unsigned"><a class="nbh-link" href="/admin/extensions" onClick={go("/admin/extensions")}><span class="nb-dot" data-tone="warning" aria-hidden="true" /><span class="nbh-main"><span class="nbh-title">{unsigned.length === (exts ?? []).length ? `All ${unsigned.length} extensions are unsigned` : `${unsigned.length} unsigned`}</span><span class="nbh-sub">No trusted publisher signature</span></span></a></li>}</ul>}
+            {attention.length > 0 && <ul class="nbh-list" aria-label="Needs attention">{problems.slice(0, 3).map((e) => <li key={e.id}><a class="nbh-link" href="/admin/extensions" onClick={go("/admin/extensions")}><span class="nb-dot" data-tone="warning" aria-hidden="true" /><span class="nbh-main"><span class="nbh-title">{e.name ?? e.id}</span><span class="nbh-sub">{e.state === "revoked" ? "Revoked" : "Awaiting approval"}</span></span></a></li>)}{unsigned.length > 0 && <li data-testid="home-unsigned"><a class="nbh-link" href="/admin/extensions" onClick={go("/admin/extensions")}><span class="nb-dot" data-tone="warning" aria-hidden="true" /><span class="nbh-main"><span class="nbh-title">{unsigned.length === (exts ?? []).length && !extsMore ? `All ${unsigned.length} extensions are unsigned` : `${unsigned.length} unsigned`}</span><span class="nbh-sub">No trusted publisher signature</span></span></a></li>}</ul>}
           </section>
         )}
 

@@ -28,7 +28,11 @@ func pageArgs(r *Request) (string, int) {
 func (s *Server) buildHandlers() map[string]Handler {
 	return map[string]Handler{
 		"getHealth": func(ctx context.Context, r *Request) (any, error) {
-			return map[string]string{"status": "ok", "version": s.cfg.Version}, nil
+			out := map[string]string{"status": "ok"}
+			if s.cfg.HealthVersion {
+				out["version"] = s.cfg.Version
+			}
+			return out, nil
 		},
 		"getVersion": func(ctx context.Context, r *Request) (any, error) {
 			out := map[string]string{"version": s.cfg.Version}

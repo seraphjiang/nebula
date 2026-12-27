@@ -41,11 +41,14 @@ type Authenticator interface {
 }
 
 type Config struct {
-	Version  string
-	BasePath string // e.g. /host-app/nebula, no trailing slash
-	Auth     []Authenticator
-	Logger   *slog.Logger
-	Modules  []Module // feature areas that plug in handlers, routes and authenticators
+	Version string
+	// HealthVersion adds the release version to the unauthenticated /healthz answer (default off: GET /v1/version is
+	// the authenticated way to read it, R40-01).
+	HealthVersion bool
+	BasePath      string // e.g. /host-app/nebula, no trailing slash
+	Auth          []Authenticator
+	Logger        *slog.Logger
+	Modules       []Module // feature areas that plug in handlers, routes and authenticators
 	// ShellDir serves the web shell from this directory instead of the embedded build (development only).
 	ShellDir string
 	// ResourceMetadataURL, when set, is advertised in the WWW-Authenticate header of 401 responses so OAuth clients

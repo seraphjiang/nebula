@@ -60,7 +60,7 @@ export const FEATURES = [
   ["feedback", "Feedback", "[data-testid=feedback-inbox]"], ["settings", "Settings", H1("Settings")], ["me-extensions", "My extensions", H1("My extensions")], ["devtools", "Developer tools", H1("Developer tools")],
 ];
 
-/** Task flows. `env` says which workspace: "full" (extensions and data sources present) or "bare" (nothing installed); `mutates` flows change server state. */
+/** Task flows. `env` says which workspace: "full" (extensions and data sources present) or "bare" (nothing installed); `mutates` flows change server state; `fresh` flows (read only) still run on their own freshly booted workspace, with a full query rate budget. */
 export const FLOWS = {
   ...Object.fromEntries(FEATURES.map(([id, label, h]) => [`reach:${label}`, { env: "full", run: (t) => t.nav(id, `Nav: ${label}`, h) }])),
   "reach:Explorer via palette": { env: "full", run: async (t) => { await t.key("Control+k", "Ctrl+K", "[role=dialog] input, [role=combobox]"); await t.type("[role=dialog] input, [role=combobox]", "explorer", "Type 'explorer'"); await t.key("Enter", "Enter", H1("Explorer")); } },
@@ -110,7 +110,8 @@ export const FLOWS = {
     await t.click("[data-testid=related-metrics]", "Related: Metrics", 'svg[aria-label^="Metrics:"]');
     await t.click("[data-testid=back-hop-logs]", "Back to Logs", "[data-testid=event-row]");
   } },
-  "correlate:metrics-to-traces": { env: "full", run: async (t) => {
+  // X25.30: runs the Metrics query, so it gets its own fresh workspace (and with it a full 120/min query budget) instead of what the earlier flows left on the shared one
+  "correlate:metrics-to-traces": { env: "full", fresh: true, run: async (t) => {
     await t.nav("metrics", "Nav: Metrics", 'svg[aria-label^="Metrics:"]');
     await t.click("[data-testid=related-traces]", "Traces for service", "[data-testid=trace-results]");
   } },

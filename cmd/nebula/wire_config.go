@@ -30,6 +30,8 @@ func init() {
 			Description: "Local extension registry directory."},
 		config.Key{Name: "server.shell_dir", Type: config.String, Flag: "shell-dir",
 			Description: "Serve the web shell from this directory instead of the build embedded in the binary. `nebula dev` sets it so a shell change needs no server rebuild."},
+		config.Key{Name: "server.health_version", Type: config.Bool, Flag: "health-version",
+			Description: "Include the release version in the unauthenticated /healthz answer (off by default so a scanner cannot read the build; signed-in callers use GET /v1/version). Turns on the version in the sign-in page footer."},
 		config.Key{Name: "server.base_path", Type: config.String, Flag: "base-path", Env: "NEBULA_BASE_PATH",
 			Description: "URL prefix the app is served under when a proxy mounts it below the root, for example /nebula."},
 		config.Key{Name: "server.dev", Type: config.Bool, Flag: "dev",
