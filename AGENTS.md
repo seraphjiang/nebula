@@ -173,6 +173,7 @@ Playwright UI tests start their own `nebula` on an ephemeral loopback port with 
 7. Do extension permissions stay minimal and enforced in the WASM host or API?
 8. Is destructive behaviour behind confirmation and audited?
 9. Run the hygiene scan (`go test ./core/server/hygiene`).
+10. Extension files: `/ext/` is authenticated, tenant scoped and type allowlisted (`core/server/manifest/webtypes.go`); never ship `.html`, `.svg`, `.xml` or `.pdf` under `web/` (the package reader refuses them; build images as png or webp, markup into the bundle). New JSON Schema compilers come from `core/schemasafe.NewCompiler()` only (a test enforces it). A revocation never lifts by absence and needs authority (`docs/SECURITY-POLICY.md` section 5; operator grants in `revokeNamespaces`); network registries need operator index keys. A server started without `--dev` refuses development defaults.
 
 ## 10. Where to look and where to record
 

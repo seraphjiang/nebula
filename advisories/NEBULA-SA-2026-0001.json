@@ -1,0 +1,40 @@
+{
+  "schema": "nebula.advisory/1",
+  "id": "NEBULA-SA-2026-0001",
+  "issuer": "nebula-core",
+  "published": "2026-12-27T12:00:00Z",
+  "modified": "2026-12-27T12:00:00Z",
+  "status": "fixed",
+  "severity": "blocker",
+  "title": "Extension files were served as same-origin documents, unauthenticated and across tenants",
+  "summary": "A package could ship web/page.html or web/image.svg and a link to it ran as the server's origin with the visitor's session (stored XSS), and any visitor, signed in or not, could fetch any tenant's extension files by address. Core now authenticates and tenant-checks /ext/, serves only non-document file types with a sandbox CSP, and refuses html, svg, xml and pdf in web/ at install.",
+  "cwe": ["CWE-79", "CWE-862", "CWE-434"],
+  "affected": [
+    { "kind": "core", "versions": "<0.1.1" },
+    { "kind": "extension", "id": "nebula.viz-basic", "versions": "<=0.1.0" },
+    { "kind": "extension", "id": "nebula.viz-text", "versions": "<=0.1.0" },
+    { "kind": "extension", "id": "nebula.viz-controls", "versions": "<=0.1.0" },
+    { "kind": "extension", "id": "*", "versions": "*", "note": "any package containing .html, .htm, .xhtml, .svg, .xml or .pdf under web/" }
+  ],
+  "fixed": [
+    { "kind": "core", "version": "0.1.1" }
+  ],
+  "action": {
+    "revoke": [],
+    "revokeKeys": [],
+    "minSafeVersion": [],
+    "authorsMustRedo": ["remove-feature", "rebuild", "bump", "re-sign"],
+    "rebuildWith": { "cli": ">=0.1.1" },
+    "deadline": "2027-01-03T12:00:00Z",
+    "operatorSteps": [
+      "Update core to 0.1.1 or later",
+      "Search your registries and upload registries for packages with .html, .svg, .xml or .pdf under web/ and revoke those versions (nebula ext verify now reports them)",
+      "Rotate any secret that an extension author baked into a bundle: before the fix any visitor could download it"
+    ],
+    "workaround": "Before updating: reverse proxy rule that rejects /ext/ requests without a session cookie."
+  },
+  "detection": "Audit and request logs: GET /ext/ with status 200 from a source that is not a signed in user of the owning tenant; packages already installed whose web/ contains the listed file types (the new package reader refuses to load them).",
+  "references": ["docs/SECURITY-DESIGN-REVIEW.md#s-001"],
+  "credits": [{ "name": "design security review, pass 42", "role": "finder" }],
+  "contacts": [{ "extension": "nebula.viz-basic", "channel": "repository" }, { "extension": "nebula.viz-text", "channel": "repository" }, { "extension": "nebula.viz-controls", "channel": "repository" }]
+}
