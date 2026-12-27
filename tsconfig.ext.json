@@ -22,6 +22,9 @@
       "@nebula/ui/data": [
         "packages/ui/src/data.ts"
       ],
+      "@nebula/ui/viz": [
+        "packages/ui/src/viz.ts"
+      ],
       "@nebula/ui/charts": [
         "packages/ui/src/charts.ts"
       ],

@@ -18,7 +18,7 @@ import type { Disposable, ExtensionModule, MountProps, ThemeApi } from "@nebula/
 
 interface BootExt {
   id: string; version: string; name?: string; grantedPermissions: string[];
-  manifest?: { engines?: { ui?: string }; provides?: { points?: { id: string }[] }; web?: { styles?: string[]; entry?: string; bundledEntry?: string }; contributes?: { points?: Record<string, unknown[]>; nav?: { id: string; title: string; route: string; order?: number; navMode?: "rail" }[]; topbar?: { id: string; title: string; command: string; icon?: string; shortcut?: string; order?: number }[]; agent?: import("../packages/sdk/src/host").AgentContributes } };
+  manifest?: { engines?: { ui?: string }; provides?: { points?: { id: string }[] }; web?: { styles?: string[]; entry?: string; bundledEntry?: string }; contributes?: { visualizations?: { id: string }[]; points?: Record<string, unknown[]>; nav?: { id: string; title: string; route: string; order?: number; navMode?: "rail" }[]; topbar?: { id: string; title: string; command: string; icon?: string; shortcut?: string; order?: number }[]; agent?: import("../packages/sdk/src/host").AgentContributes } };
 }
 interface Boot {
   user: { id: string; roles: string[]; scopes?: string[] }; tenant: { id: string };
@@ -623,6 +623,9 @@ async function loadExtension(e: BootExt, suffix = "") {
       declaredPoints: { provides: (e.manifest?.provides?.points ?? []).map((p) => p.id), contributes: Object.keys(e.manifest?.contributes?.points ?? {}) },
     });
     active.set(e.id, hc);
+    // ctx.viz: this extension's view of the visualization registry (register only for the ids its manifest declares).
+    // TODO(X28.2a): once HostDeps carries `viz` (lane 1), pass it through createHostContext and drop this assignment.
+    if (vizLoader) (hc.ctx as { viz?: unknown }).viz = vizLoader.forExtension(e.id, (e.manifest?.contributes?.visualizations ?? []).map((v) => v.id), hc.ctx.signal);
     try {
       const d = await mod.default.activate(hc.ctx);
       if (d) extDisposables.set(e.id, d);
@@ -646,13 +649,38 @@ async function loadExtensionPoints() {
     if (r.ok) points.setResolved(((await r.json()) as { items: import("../packages/sdk/src/points").ResolvedPointDTO[] }).items);
   } catch (err) { console.error("[nebula] extension points failed to load", err); }
 }
-const loadExtensions = () => Promise.all(boot.extensions.map((e) => loadExtension(e).catch(() => undefined)));
+// Visualization types (ADR 0002, shell/viz/loader.ts). Only a deployment with an enabled extension that declares a visualization pays for the loader or
+// makes the list request. An extension whose only contribution is visualization types is NOT activated at boot: the loader activates it when a panel
+// first needs one of its types (lazy per pack).
+const declaresViz = (e: BootExt) => (e.manifest?.contributes?.visualizations ?? []).length > 0;
+const vizOnly = (e: BootExt) => declaresViz(e) && Object.keys(e.manifest?.contributes ?? {}).every((k) => k === "visualizations") && !(e.manifest?.provides?.points ?? []).length;
+let vizLoader: import("./viz/loader").VizLoader | undefined;
+const activating = new Map<string, Promise<void>>();
+const activateOnDemand = (id: string): Promise<void> => {
+  const e = boot.extensions.find((x) => x.id === id);
+  if (!e) return Promise.reject(new Error("extension " + id + " is not enabled"));
+  if (active.has(id)) return Promise.resolve();
+  let p = activating.get(id);
+  if (!p) { p = loadExtension(e).finally(() => activating.delete(id)); activating.set(id, p); }
+  return p;
+};
+async function loadVizLoader() {
+  if (!boot.extensions.some(declaresViz)) return;
+  const m = await import("./viz/loader");
+  vizLoader = m.createVizLoader({ base, headers: G.headers, fetchImpl: diag.fetch("shell"), activate: activateOnDemand, warn: (body) => console.warn("[nebula]", body) });
+  // The list changes when an admin installs, enables, disables or removes a pack; whoever does it announces it on the bus, and a page that was in the background re-reads it when shown.
+  bus.on("core.extensions.changed", () => { void vizLoader?.refresh(); });
+  let last = Date.now();
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && Date.now() - last > 30_000) { last = Date.now(); void vizLoader?.refresh(); } });
+}
+const loadExtensions = () => Promise.all(boot.extensions.filter((e) => !(vizLoader && vizOnly(e))).map((e) => loadExtension(e).catch(() => undefined)));
 let selectedDatasource: string | null = null;
 bus.on("core.datasource.selected", (v) => { const x = typeof v === "string" ? v : (v as { id?: string } | null)?.id; selectedDatasource = x ? x.slice(0, 128) : null; });
 views = await installViews({ fetchImpl: diag.fetch("shell"), registry, nav, base, headers: G.headers, user: boot.user, tenant: boot.tenant.id, navigate, notify,
   selectDatasource: (id) => bus.emit("core.datasource.selected", id), selectedDatasource: () => selectedDatasource, navItems: () => allNav().map((n) => ({ title: n.title, route: n.route, icon: iconOf(n), section: sectionOf(n) })),
   settingsEntries: () => allNav().filter((n) => n.ext !== SHELL_EXT && n.section?.toLowerCase() === "settings").map((n) => ({ title: n.title, route: n.route, ext: n.ext })) });
 await loadExtensionPoints();
+await loadVizLoader();
 await loadExtensions();
 renderNav();
 await route();

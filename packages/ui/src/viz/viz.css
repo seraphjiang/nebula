@@ -1,0 +1,33 @@
+/* @nebula/ui/viz: styles of the visualization host (toolbar, stage, fallback). Loaded only with the viz entry. Colours are kit tokens only
+   (docs/THEMING.md); the types draw inside their own shadow root and read the same variables. */
+@layer nb-base {
+.nbv { display: flex; flex-direction: column; gap: 8px; width: 100%; height: 100%; min-width: 0; color: var(--nb-fg); font-size: var(--nb-text-sm); }
+.nbv-bar { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.nbv-grow { flex: 1 1 auto; }
+.nbv-switch { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.nbv-btn { font: inherit; font-size: var(--nb-text-sm); color: var(--nb-fg); background: var(--nb-card); border: 1px solid var(--nb-border-strong); border-radius: var(--nb-radius-sm); padding: 0 10px; min-height: 28px; cursor: pointer; }
+.nbv-btn:hover:not(:disabled) { background: var(--nb-hover); }
+.nbv-btn:focus-visible { outline: 2px solid var(--nb-ring); outline-offset: 2px; }
+.nbv-btn[aria-pressed="true"] { background: var(--nb-accent); color: var(--nb-accent-fg); border-color: var(--nb-primary); }
+.nbv-btn:disabled { color: var(--nb-muted-fg); cursor: not-allowed; }
+.nbv-menu { position: static; }
+.nbv-menu-list { position: absolute; right: 0; top: calc(100% + 4px); z-index: 5; list-style: none; margin: 0; padding: 4px; min-width: 180px; background: var(--nb-card); border: 1px solid var(--nb-border); border-radius: var(--nb-radius); box-shadow: var(--nb-shadow-2); display: flex; flex-direction: column; gap: 2px; }
+.nbv-item { width: 100%; text-align: left; border-color: transparent; background: transparent; }
+.nbv-stage { position: relative; flex: 1 1 auto; min-height: 220px; min-width: 0; overflow: hidden; }
+.nbv-mount { position: absolute; inset: 0; }
+.nbv-loading { position: absolute; inset: 0; padding: 8px; background: var(--nb-card); }
+.nbv-data, .nbv-table { min-width: 0; max-height: 320px; overflow: auto; border: 1px solid var(--nb-border); border-radius: var(--nb-radius-sm); }
+.nbv-note { margin: 4px 8px; color: var(--nb-muted-fg); font-size: 12px; }
+.nbv-pick { display: inline-flex; gap: 6px; align-items: center; margin: 6px 8px; font-size: 12px; color: var(--nb-muted-fg); }
+.nbv-fallback { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.nbv-fallback .nbv-switch { padding: 0 4px; }
+.nbv-empty { min-height: 160px; }
+.nbv-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* phone and touch: 40 px targets (X25.27) */
+@media (pointer: coarse), (max-width: 640px) {
+  .nbv-btn { min-height: 40px; padding: 0 14px; }
+  .nbv-menu-list { min-width: min(240px, 100%); }
+}
+@media (prefers-reduced-motion: no-preference) { .nbv-loading { animation: nbv-in .15s ease-out; } }
+@keyframes nbv-in { from { opacity: 0 } to { opacity: 1 } }
+}
