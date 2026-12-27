@@ -29,6 +29,8 @@ const PANELS = [
   ["p-heat", "Load by hour", "nebula.viz.heatmap", "grid", {}], ["p-md", "Notes", "nebula.viz.markdown", "note", { text: "## Runbook\n\nSee **the wiki**." }],
 ];
 
+const IN_REALM = { NEBULA_VIZ_ALLOW_IN_REALM_PACKS: "1" }; // dev and test only (viz.allow_in_realm_packs); the server accepts it because test mode is on
+
 async function boot(extra = {}) {
   const srv = await startServer({ extensions: ["dashboards"], ...extra });
   const { token } = await httpLogin(srv.url, "admin", "acme");
@@ -109,7 +111,7 @@ test("disabling a pack while the dashboard is open updates the panels without a 
 });
 
 test("an unsigned third party pack without the viz:render grant is listed blocked, its code never runs, its type shows the fallback and an admin cannot turn it on", async ({ browser }) => {
-  const b = await boot({ fixtures: [join(root, "tests/e2e/fixtures/viz-thirdparty")] });
+  const b = await boot({ fixtures: [join(root, "tests/e2e/fixtures/viz-thirdparty")], env: IN_REALM }); // R44-01: third party packs are blocked unless the operator key is set
   try {
     await b.ok("POST", "/v1/extensions", { id: "acme.viz-thirdparty", allowUnsigned: true });
     // installed and waiting for approval: policy blocked, nothing granted (an extension cannot be enabled without its requested permissions, so this is the third party path)
@@ -137,5 +139,19 @@ test("an unsigned third party pack without the viz:render grant is listed blocke
     await page.reload(); await page.waitForSelector("html[data-ready]");
     await expect(page.locator('[data-panel="tp"]').getByTestId("tp-drawn")).toBeVisible({ timeout: 20000 });
     await context.close();
+  } finally { await b.srv.stop(); }
+});
+
+// R44-01 (S-008): by default a pack that is not first-party never registers, even after an admin granted viz:render.
+test("by default an approved third party pack stays blocked (needs sandbox support) and its panels show the fallback", async () => {
+  const b = await boot({ fixtures: [join(root, "tests/e2e/fixtures/viz-thirdparty")] });
+  try {
+    await b.ok("POST", "/v1/extensions", { id: "acme.viz-thirdparty", allowUnsigned: true });
+    await b.ok("PATCH", "/v1/extensions/acme.viz-thirdparty", { policy: "default-on", grantPermissions: ["viz:render"] });
+    const list = await b.ok("GET", "/v1/visualizations");
+    const t = list.items.find((x) => x.id === "acme.viz.vault");
+    expect(t?.state).toBe("blocked");
+    expect(t?.incompatible).toMatch(/needs sandbox support/);
+    expect(list.items.find((x) => x.id === "nebula.viz.bar")?.state, "first-party packs are unaffected").toBe("enabled");
   } finally { await b.srv.stop(); }
 });

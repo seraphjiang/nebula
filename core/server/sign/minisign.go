@@ -231,6 +231,9 @@ func NewKeyring(keys ...PublicKey) *Keyring {
 
 func (k *Keyring) Len() int { return len(k.keys) }
 
+// Has reports whether the ring holds the key with this id.
+func (k *Keyring) Has(id KeyID) bool { _, ok := k.keys[id]; return ok }
+
 // Verify parses sigText, finds the signing key in the ring and verifies msg. It returns the signature
 // (with its authenticated trusted comment) and key.
 func (k *Keyring) Verify(msg []byte, sigText string) (Signature, PublicKey, error) {

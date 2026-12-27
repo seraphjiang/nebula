@@ -5,7 +5,7 @@ import { RowMenu } from "@nebula/ui/data";
 import { Badge, Button, Dialog, EmptyState, Icon, Input, PageHeader, Select, Table, Tabs, ToastProvider, useToast } from "@nebula/ui";
 import { describeError, type Api } from "./api";
 import { Alert, Confirm, Fold, Loading, PermList, useAsync, useNarrow } from "./kit";
-import { bundleGroups, formatTime, needsAction, permDiff, scanLine, signedBadge, stateBadge, storeCategories } from "./logic";
+import { bundleGroups, formatTime, isFirstPartyId, scanModeNotice, needsAction, permDiff, scanLine, signedBadge, stateBadge, storeCategories } from "./logic";
 import { type Ops } from "./ops";
 import { uiOps } from "./commands";
 import { InstallDeps, RemoveDeps, installOptions, removeOptions, useInstallPlan, useRemovePlan } from "./deps";
@@ -54,7 +54,7 @@ function ApproveDialog(p: { ext: Ext; o: Ops; onClose(): void; onDone(msg: strin
       <p><Badge tone={signedBadge(ext.verified).tone}>{signedBadge(ext.verified).text}</Badge></p>
       <ScanNote sec={ext.security} />
       <h3 id="perm-h">Permissions it asks for</h3>
-      <PermList perms={requested} mark={pending} />
+      <PermList perms={requested} mark={pending} firstParty={isFirstPartyId(ext.id)} />
       <Select label="Who can use it" value={policy} onChange={(e) => setPolicy((e.target as HTMLSelectElement).value as Policy)}
         options={APPROVE_POLICIES.map((x) => ({ value: x, label: POLICY_HELP[x] }))} />
       {act.error && <Alert>{act.error}</Alert>}
@@ -75,10 +75,10 @@ function UpdateDialog(p: { ext: Ext; v: ExtVersions; o: Ops; onClose(): void; on
       <p><Badge tone={signedBadge(pend.signed).tone}>{signedBadge(pend.signed).text}</Badge>{pend.revoked && <> <Badge tone="danger">Revoked</Badge></>}</p>
       <ScanNote sec={pend.security} />
       <h3>New permissions (need your approval)</h3>
-      <PermList perms={diff.added} empty="This update asks for no new permissions." mark={diff.added} />
+      <PermList perms={diff.added} empty="This update asks for no new permissions." mark={diff.added} firstParty={isFirstPartyId(ext.id)} />
       {diff.removed.length > 0 && <><h3>No longer requested</h3><PermList perms={diff.removed} /></>}
       <h3>Unchanged</h3>
-      <PermList perms={diff.kept} empty="None." />
+      <PermList perms={diff.kept} empty="None." firstParty={isFirstPartyId(ext.id)} />
       {act.error && <Alert>{act.error}</Alert>}
     </Dialog>
   );
@@ -244,11 +244,11 @@ function InstallDialog(p: { entry: StoreEntry; o: Ops; onClose(): void; onDone(r
       <p><Badge tone={signedBadge(signed).tone}>{signedBadge(signed).text}</Badge></p>
       {entry.description && <p>{entry.description}</p>}
       <h3>Permissions it will be granted</h3>
-      <PermList perms={requested} />
+      <PermList perms={requested} firstParty={isFirstPartyId(entry.id)} />
       <InstallDeps plan={plan} />
       {!signed && (
         <label class="nbv-check"><input type="checkbox" checked={accept} data-testid="install-unsigned-ack" onChange={(e) => setAccept((e.target as HTMLInputElement).checked)} />
-          <span>I understand this extension is not signed by a trusted publisher.</span></label>
+          <span>I understand this extension is not signed by a trusted publisher, and that a security scan is a screen, not proof that it is safe.</span></label>
       )}
       {!deps && <>
         <Select label="Who can use it" value={policy} onChange={(e) => setPolicy((e.target as HTMLSelectElement).value as Policy)} options={APPROVE_POLICIES.map((x) => ({ value: x, label: POLICY_HELP[x] }))} />
@@ -374,8 +374,10 @@ function SettingsTab(p: { o: Ops }) {
   if (pol.error) return <Alert>{pol.error}</Alert>;
   if (!pol.data) return <Loading />;
   const d = pol.data;
+  const notice = scanModeNotice(d.scanMode);
   return (
     <div>
+      {notice && <div data-testid="scan-mode-notice"><Alert>{notice}</Alert></div>}
       <label class="nbv-check"><input type="checkbox" role="switch" class="nb-switch" checked={d.allowUnsigned} disabled={act.busy || d.blockedByOperator === true}
         onChange={(e) => { const v = (e.target as HTMLInputElement).checked; act.run(async () => { pol.set(await p.o.setAllowUnsigned(v)); toast({ title: v ? "Unsigned extensions allowed" : "Unsigned extensions refused", variant: "success" }); }); }} />
         <span><strong>Allow installing unsigned extensions</strong><span class="nbv-sub">Unsigned extensions have no verified publisher. Leave this off unless you trust the source.{d.blockedByOperator ? " This server's operator does not allow unsigned extensions." : ""}</span></span></label>

@@ -550,6 +550,17 @@ func (c *Catalog) ContentFor(tenantID, id, rev string) (*Entry, bool) {
 
 // ForTenant resolves what tenant runs for id at the installed version: its assigned store content when that
 // matches the version, otherwise the local-registry entry with that version.
+// IsLocal reports whether e is an entry of the local registry (the operator's own extension directory), as opposed to
+// content installed through the extension store.
+func (c *Catalog) IsLocal(e *Entry) bool {
+	if e == nil || e.Manifest == nil {
+		return false
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.entries[e.Manifest.ID] == e
+}
+
 func (c *Catalog) ForTenant(tenantID, id, version string) (*Entry, bool) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()

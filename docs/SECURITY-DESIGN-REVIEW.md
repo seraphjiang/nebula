@@ -233,6 +233,7 @@ Ranking is by severity, then by how easily it is exploited, then by how much the
 
 - **Where**: ADR 0002 section 10, `packages/sdk/src/viz.ts`, `viz-registry.ts`.
 - **Fix**: the sandbox runtime (ADR 0002 section 15): third-party packs mount only in the frame, receive frames by message, and have no `ctx`; `impl()` is removed from the facade (the registry's internal accessor is held by the shell); the registered object is a frozen wrapper bound once; `register` only for ids the resolved list says the extension owns. Until the frame lands, in-realm mounting is limited to first-party signed packs and every other pack is `blocked` with "needs sandbox support" (fail closed, not "works with a warning").
+- **Interim control (R44-01, NEBULA-SA-2026-0002, done)**: `viz.List` blocks every pack that is not first-party ("needs sandbox support"); the dev and test key `viz.allow_in_realm_packs` is refused in production starts. See docs/INTERFACES.md for the definition of first-party.
 - **Who must redo**: viz packs: **rebuild with `nebula ext build --kind viz` (bridge entry), bump, re-sign**. Pack source that reads `ctx` beyond `viz`, `log`, `toast` is flagged by the scanner and refused.
 
 #### S-009 MAJOR (design, ADR 0002): id clash resolution favours the alphabetically first extension and is checked on one path only (pass 41 R41-03, R41-04, R41-06; confirmed)

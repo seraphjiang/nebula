@@ -53,6 +53,10 @@ CREATE TABLE sources (
 CREATE TABLE revoked_digests (
   digest TEXT NOT NULL, ext_id TEXT NOT NULL, version TEXT NOT NULL, reason TEXT NOT NULL, seen_at TEXT NOT NULL,
   PRIMARY KEY (digest, ext_id, version));
+`, `
+CREATE TABLE revocations_scoped (
+  registry TEXT NOT NULL, ext_id TEXT NOT NULL, version TEXT NOT NULL, signer TEXT NOT NULL, reason TEXT NOT NULL,
+  seen_at TEXT NOT NULL, PRIMARY KEY (registry, ext_id, version, signer));
 `}
 
 type Config struct {
@@ -127,7 +131,8 @@ type Service struct {
 	now   func() time.Time
 
 	mu      sync.RWMutex
-	revoked map[string]string // "id@version" or "id@*" -> reason
+	revoked map[string]string            // "id@version" or "id@*" -> reason
+	scoped  map[string]map[string]string // "id@version" or "id@*" -> signer key id -> reason (R44-03)
 
 	checks []func(ctx context.Context, m *manifest.Manifest) error
 }
@@ -391,8 +396,10 @@ type TrustedKey struct {
 type Policy struct {
 	AllowUnsigned bool `json:"allowUnsigned"`
 	// BlockedByOperator is true when the platform forbids unsigned extensions (config extensions.allow_unsigned).
-	BlockedByOperator bool         `json:"blockedByOperator"`
-	TrustedKeys       []TrustedKey `json:"trustedKeys"`
+	BlockedByOperator bool `json:"blockedByOperator"`
+	// ScanMode is the operator setting extensions.scan.mode (enforce, warn or off). Admins see a notice when it is not enforce (R44-04).
+	ScanMode    string       `json:"scanMode"`
+	TrustedKeys []TrustedKey `json:"trustedKeys"`
 }
 
 type Revocation struct {
@@ -517,12 +524,19 @@ func (s *Service) keyring(ctx context.Context, tn string) (*sign.Keyring, error)
 	return sign.NewKeyring(keys...), rows.Err()
 }
 
+func (s *Service) scanMode() string {
+	if s.cfg.Scanner == nil {
+		return extscan.ModeOff
+	}
+	return s.cfg.Scanner.Mode()
+}
+
 func (s *Service) GetPolicy(ctx context.Context) (Policy, error) {
 	p, err := admin(ctx)
 	if err != nil {
 		return Policy{}, err
 	}
-	pol := Policy{AllowUnsigned: s.allowUnsigned(ctx, p.TenantID), TrustedKeys: []TrustedKey{}, BlockedByOperator: s.cfg.ForbidUnsigned}
+	pol := Policy{AllowUnsigned: s.allowUnsigned(ctx, p.TenantID), TrustedKeys: []TrustedKey{}, BlockedByOperator: s.cfg.ForbidUnsigned, ScanMode: s.scanMode()}
 	rows, err := s.db.QueryContext(ctx, `SELECT key_id, pubkey, label, added_by, added_at FROM trust_keys WHERE tenant = ? ORDER BY key_id`, p.TenantID)
 	if err != nil {
 		return pol, err
@@ -678,6 +692,9 @@ func (s *Service) verify(ctx context.Context, tn string, src extsrc.Source, id, 
 	if pk.Manifest.ID != id || pk.Manifest.Version != version {
 		return nil, apierr.Validation(fmt.Sprintf("package contains %s@%s but the registry listed %s@%s", pk.Manifest.ID, pk.Manifest.Version, id, version), "The registry entry does not match the package.")
 	}
+	if rv, why := s.revokedSigner(id, version, trust.Signer); rv { // revoked by a key pinned for it, and this copy is signed by that key (R44-03)
+		return nil, apierr.Forbidden("revoked", id+"@"+version+" is revoked: "+why, "Choose another version.")
+	}
 	v := &verified{pkg: pk, signer: trust.Signer, trust: trust, archive: dl.Archive, sig: dl.Signature}
 	if s.cfg.Scanner != nil && s.cfg.Scanner.Mode() != extscan.ModeOff {
 		sum, err := s.cfg.Scanner.Admit(ctx, extscan.Input{ID: id, Version: version, Digest: pk.Digest, Files: pk.Files})
@@ -760,7 +777,7 @@ func (s *Service) info(ctx context.Context, r *row, granted []string, id string)
 	if r == nil {
 		return nil
 	}
-	rv, _ := s.isRevoked(id, r.version)
+	rv, _ := s.revokedSigner(id, r.version, r.signer)
 	vi := &VersionInfo{Version: r.version, Status: r.status, Permissions: nzs(r.perms), NewPermissions: nzs(missing(r.perms, granted)),
 		Digest: r.digest, Signer: r.signer, Signed: r.signer != "", Registry: r.registry, Revoked: rv, CreatedAt: r.created}
 	if s.cfg.Scanner != nil {
@@ -1014,7 +1031,7 @@ func (s *Service) ApproveUpdate(ctx context.Context, id string, req ApproveReque
 		if req.Version != pend.version {
 			return apierr.Conflict("version_mismatch", fmt.Sprintf("pending version is %s, not %q", pend.version, req.Version), "Review the pending version and approve that one.")
 		}
-		if rv, why := s.isRevoked(id, pend.version); rv {
+		if rv, why := s.revokedSigner(id, pend.version, pend.signer); rv {
 			return apierr.Forbidden("revoked", id+"@"+pend.version+" is revoked: "+why, "Stage a different version.")
 		}
 		if bad := missing(req.GrantPermissions, pend.perms); len(bad) > 0 {
@@ -1102,7 +1119,7 @@ func (s *Service) Rollback(ctx context.Context, id string, dry bool) (ExtensionV
 			return apierr.Conflict("no_previous_version", "there is no previous version of "+id+" to roll back to", "")
 		}
 		target = id + "@" + prev.version
-		if rv, why := s.isRevoked(id, prev.version); rv {
+		if rv, why := s.revokedSigner(id, prev.version, prev.signer); rv {
 			return apierr.Forbidden("revoked", target+" is revoked: "+why, "")
 		}
 		if pm, merr := manifest.Load(prev.dir); merr == nil {
@@ -1178,6 +1195,30 @@ func (s *Service) depSources(ctx context.Context) []extdeps.Source {
 	return out
 }
 
+// FirstParty implements extensions.FirstPartyCheck for content installed through the store: the version the calling tenant runs
+// was signed by the compiled-in first-party key, or came from an operator configured source (the operator vouches for what it
+// curates; tenant registries and uploads never count). The caller adds the manifest checks (nebula. id, coreExtension).
+func (s *Service) FirstParty(ctx context.Context, id, version string) bool {
+	p, ok := tenant.PrincipalFrom(ctx)
+	if !ok {
+		return false
+	}
+	rs, err := s.rows(ctx, s.db, p.TenantID, id)
+	if err != nil {
+		return false
+	}
+	for _, r := range rs {
+		if r.version != version {
+			continue
+		}
+		if kid, err := sign.ParseKeyID(r.signer); err == nil && r.signer != "" && s.firstPartyKeyring().Has(kid) {
+			return true
+		}
+		return r.registry != "" && s.sourceTrust(ctx, r.registry) == extdeps.TrustOperator
+	}
+	return false
+}
+
 // sourceTrust is the trust level of a named source for the calling tenant.
 func (s *Service) sourceTrust(ctx context.Context, name string) extdeps.Trust {
 	if infos, err := s.mgr.Names(ctx); err == nil {
@@ -1248,7 +1289,7 @@ func (s *Service) installDependencies(ctx context.Context, steps []extdeps.Step,
 				}
 				continue
 			}
-			if rv, why := s.isRevoked(st.ID, offers[0].Manifest.Version); rv { // a dependency is an install like any other (S-009)
+			if rv, why := s.revokedSigner(st.ID, offers[0].Manifest.Version, offers[0].Signer); rv { // a dependency is an install like any other (S-009)
 				return apierr.Forbidden("revoked", st.ID+"@"+offers[0].Manifest.Version+" is revoked: "+why, "Choose another version.")
 			}
 			if err := s.runChecks(ctx, offers[0].Manifest); err != nil {

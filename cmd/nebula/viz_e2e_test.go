@@ -63,6 +63,8 @@ func TestVisualizationsPerTenantThroughTheRealBinary(t *testing.T) {
 	start := func() (*exec.Cmd, chan error) {
 		srv := exec.Command(bin, "serve", "--addr", addr, "--home", dir, "--db", filepath.Join(dir, "nebula.db"), "--allow-unsigned",
 			"--proxy-secret-file", secretFile, "--proxy-tenant", "demo", "--admins", "boss@example.com", "--auth", "--auth-tenant", "local", "--auth-insecure-cookies")
+		// R44-01: the e2e packs are third party; the operator key (accepted only in test mode, which needs the loopback address) lets them mount.
+		srv.Env = append(os.Environ(), "NEBULA_TEST_MODE=1", "NEBULA_VIZ_ALLOW_IN_REALM_PACKS=1")
 		srv.Stdout, srv.Stderr = &stdout, &stderr
 		must(t, srv.Start())
 		exited := make(chan error, 1)

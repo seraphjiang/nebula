@@ -18,7 +18,7 @@ const frame = (name, fields, values) => [{ name, meta: { shape: "table" }, field
 const SECRET = "31337", SHOWN = /31[.,]?3/; // the stat pack may abbreviate the value
 
 test("a hostile pack cannot read what another panel drew, and cannot walk to the page through its root", async ({ browser }) => {
-  const srv = await startServer({ extensions: ["dashboards"], fixtures: [join(root, "tests/e2e/fixtures/viz-hostile")] });
+  const srv = await startServer({ extensions: ["dashboards"], fixtures: [join(root, "tests/e2e/fixtures/viz-hostile")], env: { NEBULA_VIZ_ALLOW_IN_REALM_PACKS: "1" } }); // R44-01: the hostile pack only mounts with the dev key
   try {
     const { token, storageState } = await httpLogin(srv.url, "admin", "acme");
     await installExtension(srv.url, token, "nebula.dashboards", ["datasource:*", "kv"]);
@@ -68,5 +68,18 @@ test("a hostile pack cannot read what another panel drew, and cannot walk to the
     await expect(p2.locator('[data-panel="stat"]').getByText(SHOWN).first()).toBeVisible({ timeout: 20000 });
     await expect(p2.locator('[data-panel="bar"]').getByText("canary-qq").first()).toBeAttached({ timeout: 20000 });
     await open.close();
+  } finally { await srv.stop(); }
+});
+
+test("by default the hostile pack does not register at all (viz.allow_in_realm_packs is closed)", async () => {
+  const srv = await startServer({ extensions: ["dashboards"], fixtures: [join(root, "tests/e2e/fixtures/viz-hostile")] });
+  try {
+    const { token } = await httpLogin(srv.url, "admin", "acme");
+    const call = (method, path, body) => fetch(srv.url + path, { method, headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", "Idempotency-Key": "k" + Math.random() }, body: body && JSON.stringify(body) }).then((r) => r.json());
+    await call("POST", "/v1/extensions", { id: "acme.viz-hostile", allowUnsigned: true });
+    await call("PATCH", "/v1/extensions/acme.viz-hostile", { policy: "default-on", grantPermissions: ["viz:render"] });
+    const list = await call("GET", "/v1/visualizations");
+    expect(list.items.find((t) => t.id === "acme.viz.hostile")?.state).toBe("blocked");
+    expect(list.packs.find((p) => p.extension === "acme.viz-hostile")?.state).toBe("blocked");
   } finally { await srv.stop(); }
 });

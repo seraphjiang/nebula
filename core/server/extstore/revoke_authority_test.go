@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"nebula.dev/nebula/core/server/audit"
+	"nebula.dev/nebula/core/server/extensions"
 	"nebula.dev/nebula/core/server/extsrc"
 	"nebula.dev/nebula/core/server/registry"
 	"nebula.dev/nebula/core/server/sign"
@@ -146,4 +147,44 @@ func TestProductionRefusesDevDefaults(t *testing.T) {
 		t.Fatalf("a dev start must work: %v", err)
 	}
 	svc.Close()
+}
+
+// R44-03: a revocation authorised only by a key some tenant pinned reaches the tenants whose installed version that key
+// signed, not the whole fleet. Tenant A installed 1.0.0 signed by the pinned key; tenant B runs an unsigned local copy of
+// the same id and version and must keep running it.
+func TestPinnedKeyRevocationIsScopedToTenantsRunningThatKeysVersion(t *testing.T) {
+	h := newHarnessWith(t, func(c *Config) { c.RegistryRevokeNamespaces = nil })
+	h.pub.release("1.0.0", []string{"kv"}, &h.key)
+	h.do("POST", "/v1/store/extensions/"+ext+"/install", "adm-a", map[string]any{"version": "1.0.0", "grantPermissions": []string{"kv"}})
+	ctxA, ctxB := adminCtx("A", "alice"), adminCtx("B", "bob")
+	if _, err := h.ext.Patch(ctxA, ext, extensions.PolicyPatch{Policy: ptr("required")}, false); err != nil {
+		t.Fatal(err)
+	}
+	h.st.PutExt(ctxB, store.TenantExt{ID: ext, Version: "1.0.0", Policy: "required", Granted: []string{"kv"}})
+	h.pub.revokeEntry(registry.Revocation{ID: ext, Version: "1.0.0", Reason: "publisher key revokes its own release",
+		Signature: signRev(h.key, ext, "1.0.0", false)})
+	res, err := h.svc.Refresh(context.Background())
+	if err != nil || len(res.Rejected) != 0 {
+		t.Fatalf("%v %+v", err, res)
+	}
+	bootOn := func(c context.Context) int { b, _ := h.ext.Boot(c); return len(b.Extensions) }
+	if bootOn(ctxA) != 0 {
+		t.Fatal("the tenant that runs the pinned key's version must have it revoked")
+	}
+	if bootOn(ctxB) != 1 {
+		t.Fatal("a tenant whose copy that key did not sign must not be revoked by another tenant's pin")
+	}
+	if v, _ := h.ext.Get(ctxB, ext); v.State == "revoked" {
+		t.Fatalf("tenant B state = %s", v.State)
+	}
+	if _, rev := h.svc.Revoked(ext, "1.0.0"); rev {
+		t.Fatal("a scoped revocation must not appear as a fleet-wide one")
+	}
+	// A cannot reinstall it; B has no version row signed by the key, so it stays free
+	h.do("DELETE", "/v1/extensions/"+ext, "adm-a", nil)
+	h.wantErr(h.do("POST", "/v1/store/extensions/"+ext+"/install", "adm-a", map[string]any{"version": "1.0.0"}), 409, "registry_error") // the registry client itself refuses a version its index lists as revoked
+	h.open()                                                                                                                            // survives a restart
+	if bootOn(ctxB) != 1 {
+		t.Fatal("scope lost on restart (B revoked)")
+	}
 }

@@ -10,6 +10,7 @@ import (
 
 	"nebula.dev/nebula/core/server/extsrc/exttest"
 	"nebula.dev/nebula/core/server/pkg"
+	"nebula.dev/nebula/core/server/sign"
 	"nebula.dev/nebula/core/server/viz"
 )
 
@@ -125,4 +126,39 @@ func TestVizIdClashBlocksRollback(t *testing.T) {
 		t.Fatalf("install squat: %s", r.Raw)
 	}
 	h.wantErr(h.do("POST", "/v1/extensions/acme.pack/rollback", "adm-a", nil), 409, "viz_id_clash")
+}
+
+// R44-01: what counts as first-party for store content. A tenant's own upload does not, unless the first-party key signed it;
+// content from an operator configured source does (the operator vouches for what it curates).
+func TestFirstPartyProvenanceOfStoreContent(t *testing.T) {
+	fpSK, fpPK, _ := sign.GenerateKey()
+	h := newHarnessWith(t, func(c *Config) { c.FirstPartyKeys = sign.NewKeyring(fpPK) })
+	ctx := adminCtx("A", "alice")
+	if _, err := h.svc.AddTrustedKey(ctx, fpPK.File(), "first-party", false); err != nil {
+		t.Fatal(err)
+	}
+	a := h.pkgFor("1.0.0", []string{"kv"})
+	if r := h.upload("adm-a", "", a, h.sigFor(a, "1.0.0"), ""); r.Status != 201 {
+		t.Fatal(r.Raw)
+	}
+	if r := installUpload(h, "adm-a", "1.0.0"); r.Status != 201 {
+		t.Fatal(r.Raw)
+	}
+	if h.svc.FirstParty(ctx, ext, "1.0.0") {
+		t.Fatal("a tenant upload signed by a tenant-trusted key is not first-party")
+	}
+	b := h.pkgFor("1.1.0", []string{"kv"})
+	if r := h.upload("adm-a", "", b, exttest.Sign(fpSK, b, ext, "1.1.0"), ""); r.Status != 201 {
+		t.Fatal(r.Raw)
+	}
+	h.do("DELETE", "/v1/extensions/"+ext, "adm-a", nil)
+	if r := installUpload(h, "adm-a", "1.1.0"); r.Status != 201 {
+		t.Fatal(r.Raw)
+	}
+	if !h.svc.FirstParty(ctx, ext, "1.1.0") {
+		t.Fatal("a version signed by the first-party key is first-party")
+	}
+	if h.svc.FirstParty(adminCtx("B", "bob"), ext, "1.1.0") {
+		t.Fatal("another tenant has not installed it")
+	}
 }

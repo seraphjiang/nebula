@@ -42,6 +42,7 @@ type Service struct {
 	onUninstall  []func(ctx context.Context, tenantID, id string)
 	installCheck []func(ctx context.Context, m *manifest.Manifest) error
 	scan         *extscan.Service
+	firstParty   FirstPartyCheck
 }
 
 // SetScanner installs the security scan (X29.3): installs from the local catalog are scanned before anything is
@@ -100,12 +101,31 @@ func (s *Service) SetDeps(d *extdeps.Service) {
 	}
 }
 
-func (s *Service) revoked(te store.TenantExt) bool {
-	if s.gate == nil {
-		return false
-	}
-	_, r := s.gate.Revoked(te.ID, te.Version)
+// TenantGate is an optional extension of Gate: revocations that apply only to the versions a tenant runs from one signer
+// (R44-03). The service asks it, with the caller's context, before the plain Gate.
+type TenantGate interface {
+	RevokedFor(ctx context.Context, id, version string) (reason string, revoked bool)
+}
+
+// FirstPartyCheck says whether the store content a tenant runs for id@version is first-party by provenance (see Extension.FirstParty).
+type FirstPartyCheck func(ctx context.Context, id, version string) bool
+
+// SetFirstPartyCheck installs the provenance check for store content. Without it only the local catalog counts.
+func (s *Service) SetFirstPartyCheck(f FirstPartyCheck) { s.firstParty = f }
+
+func (s *Service) revoked(ctx context.Context, te store.TenantExt) bool {
+	_, r := s.revokedWhy(ctx, te.ID, te.Version)
 	return r
+}
+
+func (s *Service) revokedWhy(ctx context.Context, id, version string) (string, bool) {
+	if s.gate == nil {
+		return "", false
+	}
+	if tg, ok := s.gate.(TenantGate); ok {
+		return tg.RevokedFor(ctx, id, version)
+	}
+	return s.gate.Revoked(id, version)
 }
 
 // ---- API types (shapes follow api/openapi.yaml) ----
@@ -124,6 +144,10 @@ type Extension struct {
 	Manifest             json.RawMessage `json:"manifest,omitempty"`
 	// Security is the static scan result stored at install (X29.3); absent when scanning is off.
 	Security *extscan.Summary `json:"security,omitempty"`
+	// FirstParty is for in-process consumers (the visualization in-realm policy, R44-01); it is not part of the API. True only
+	// for a core extension in the nebula. namespace that came from the operator's own catalog directory, a source the operator
+	// configured, or a release signed by the first-party key.
+	FirstParty bool `json:"-"`
 	// InstalledAt is for in-process consumers (the visualization id owner rule); it is not part of the API.
 	InstalledAt time.Time `json:"-"`
 }
@@ -330,11 +354,8 @@ func (s *Service) depsEnabled(ctx context.Context, m *manifest.Manifest, seen ma
 }
 
 // AssetAllowed says whether the content behind a public /ext URL may still be served (not revoked).
-func (s *Service) AssetAllowed(id, version string) bool {
-	if s.gate == nil {
-		return true
-	}
-	_, r := s.gate.Revoked(id, version)
+func (s *Service) AssetAllowed(ctx context.Context, id, version string) bool {
+	_, r := s.revokedWhy(ctx, id, version)
 	return !r
 }
 
@@ -368,7 +389,7 @@ func (s *Service) CallerGrants(ctx context.Context, id string) ([]string, bool) 
 
 // effectiveEnabled says whether the extension loads for the current user.
 func (s *Service) effectiveEnabled(ctx context.Context, te store.TenantExt, entry *manifest.Entry) (bool, error) {
-	if entry == nil || te.Policy == "blocked" || s.revoked(te) || len(missing(entry.Manifest.Permissions, te.Granted)) > 0 {
+	if entry == nil || te.Policy == "blocked" || s.revoked(ctx, te) || len(missing(entry.Manifest.Permissions, te.Granted)) > 0 {
 		return false, nil
 	}
 	switch te.Policy {
@@ -391,6 +412,9 @@ func (s *Service) view(ctx context.Context, te store.TenantExt) (Extension, erro
 		m := entry.Manifest
 		v.Name, v.Publisher, v.Manifest = m.Name, m.Publisher, m.Raw
 		v.RequestedPermissions = nz(m.Permissions)
+		if m.CoreExtension && strings.HasPrefix(m.ID, "nebula.") { // the claim alone is never enough: provenance decides
+			v.FirstParty = s.cat.IsLocal(entry) || (s.firstParty != nil && s.firstParty(ctx, te.ID, te.Version))
+		}
 		v.PendingPermissions = nz(missing(m.Permissions, te.Granted))
 		if s.scan != nil && entry.Dir != "" {
 			dir := entry.Dir
@@ -402,7 +426,7 @@ func (s *Service) view(ctx context.Context, te store.TenantExt) (Extension, erro
 		return v, err
 	}
 	switch {
-	case s.revoked(te):
+	case s.revoked(ctx, te):
 		v.State = "revoked"
 	case on:
 		v.State = "enabled"
@@ -558,10 +582,8 @@ func (s *Service) Install(ctx context.Context, req InstallRequest, dryRun bool) 
 // checkInstall is the one gate every path that records an extension for a tenant goes through, dependencies included (S-009):
 // a revoked version is refused, then every registered install check (the visualization id clash check) runs.
 func (s *Service) checkInstall(ctx context.Context, m *manifest.Manifest) error {
-	if s.gate != nil {
-		if why, r := s.gate.Revoked(m.ID, m.Version); r {
-			return apierr.Forbidden("revoked", m.ID+"@"+m.Version+" is revoked: "+why, "Choose another version.")
-		}
+	if why, r := s.revokedWhy(ctx, m.ID, m.Version); r {
+		return apierr.Forbidden("revoked", m.ID+"@"+m.Version+" is revoked: "+why, "Choose another version.")
 	}
 	for _, chk := range s.installCheck {
 		if err := chk(ctx, m); err != nil {

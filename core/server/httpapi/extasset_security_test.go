@@ -120,3 +120,40 @@ func TestExtAssetsPrivateAndNeverWorkers(t *testing.T) {
 		t.Errorf("shell CSP must not let /ext/ scripts run as workers: %s", shellCSP)
 	}
 }
+
+// R44-02: in token mode the /ext/ cookie is minted by the server (HttpOnly, so no script can read the bearer back), lives at most
+// 8 hours, is scoped to /ext/, is minted only for a request that carries the bearer itself (a cookie alone, or another site, cannot
+// ask for one) and can be cleared. The old JS-written cookie keeps working for existing shells.
+func TestExtSessionCookieIsServerSetHttpOnlyAndBounded(t *testing.T) {
+	e := newEnv(t, "")
+	e.install("admin-a", "t.plain")
+	const p = "/ext/t.plain/1.0.0/web/index.js"
+	r := e.do("POST", "/ext/_session", "admin-a", nil)
+	if r.Status != 204 {
+		t.Fatalf("status %d %s", r.Status, r.Raw)
+	}
+	cs := r.Header.Values("Set-Cookie")
+	if len(cs) != 1 {
+		t.Fatalf("cookies: %v", cs)
+	}
+	c := cs[0]
+	for _, want := range []string{"nebula_ext_token=admin-a", "HttpOnly", "SameSite=Strict", "Path=/ext/", "Max-Age=28800"} {
+		if !strings.Contains(c, want) {
+			t.Errorf("%q is missing %q", c, want)
+		}
+	}
+	if r.Header.Get("Cache-Control") != "no-store" {
+		t.Errorf("Cache-Control = %q", r.Header.Get("Cache-Control"))
+	}
+	// the cookie then authenticates /ext/ and nothing else
+	e.want(e.do("GET", p, "", nil, "Cookie", "nebula_ext_token=admin-a"), 200, "")
+	// no bearer (or a bad one, or only the ext cookie): no cookie is minted
+	e.want(e.do("POST", "/ext/_session", "", nil), 401, "")
+	e.want(e.do("POST", "/ext/_session", "nope", nil), 401, "")
+	e.want(e.do("POST", "/ext/_session", "", nil, "Cookie", "nebula_ext_token=admin-a"), 401, "")
+	// clearing
+	d := e.do("DELETE", "/ext/_session", "", nil)
+	if d.Status != 204 || len(d.Header.Values("Set-Cookie")) != 1 || !strings.Contains(d.Header.Values("Set-Cookie")[0], "Max-Age=0") {
+		t.Fatalf("clear: %d %v", d.Status, d.Header.Values("Set-Cookie"))
+	}
+}

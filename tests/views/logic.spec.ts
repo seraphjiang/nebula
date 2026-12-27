@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { canToggle, describePermission, isAdmin, myExtensions, needsAction, permDiff, scanLine, signedBadge, stateBadge, storeCategories } from "../../shell/views/logic";
+import { canToggle, describePermission, scanModeNotice, isAdmin, myExtensions, needsAction, permDiff, scanLine, signedBadge, stateBadge, storeCategories } from "../../shell/views/logic";
 import type { Ext } from "../../shell/views/types";
 
 const ext = (o: Partial<Ext>): Ext => ({ id: "a.b", version: "1.0.0", state: "approved", policy: "opt-in", ...o });
@@ -21,7 +21,10 @@ test("permDiff splits added, kept and removed permissions", () => {
 test("describePermission explains known permissions and flags unknown ones", () => {
   assert.match(describePermission("datasource:logs"), /"logs"/);
   assert.match(describePermission("kv"), /key\/value/);
-  assert.equal(describePermission("viz:render"), "Can see the data shown in panels of its types");
+  // R44-01: without the first-party flag the text must not understate what a pack can do (it runs with the full session until the sandbox exists)
+  assert.match(describePermission("viz:render"), /full session.*sandbox/i);
+  assert.match(describePermission("viz:render", { firstParty: false }), /full session.*sandbox/i);
+  assert.equal(describePermission("viz:render", { firstParty: true }), "Can see the data shown in panels of its types");
   assert.equal(describePermission("weird"), "Unknown permission");
 });
 
@@ -69,7 +72,7 @@ test("X25.23: bundleGroups folds four or more extensions of one publisher or id 
 test("scanLine turns the stored security scan into one plain sentence, and says nothing without a result", () => {
   assert.equal(scanLine(undefined), null);
   assert.equal(scanLine({ status: "skipped" }), null);
-  assert.deepEqual(scanLine({ status: "pass", counts: {} }), { text: "Security scan: nothing found.", tone: "success" });
+  assert.deepEqual(scanLine({ status: "pass", counts: {} }), { text: "Security scan: nothing found. A scan is a screen, not proof that the extension is safe.", tone: "success" });
   const warn = scanLine({ status: "warn", counts: { medium: 2 }, findings: [{ rule: "JS-STORAGE", severity: "medium", file: "web/index.js", message: "uses shared browser storage" }] })!;
   assert.equal(warn.tone, "warning");
   assert.match(warn.text, /2 points to review/);
@@ -77,4 +80,17 @@ test("scanLine turns the stored security scan into one plain sentence, and says 
   const fail = scanLine({ status: "fail", counts: { high: 1, critical: 1 } })!;
   assert.equal(fail.tone, "danger");
   assert.match(fail.text, /2 serious issues/);
+});
+
+// R44-04: the install and approval text never reads "scan passed" as "safe", and admins see when the scan is not enforcing.
+test("scanLine never calls an extension safe, and scanModeNotice speaks up when the scan is not enforcing", () => {
+  for (const sec of [{ status: "pass" as const, counts: {} }, { status: "warn" as const, counts: { medium: 1 } }]) {
+    const l = scanLine(sec)!;
+    assert.doesNotMatch(l.text.replace("not proof that the extension is safe", ""), /\bsafe\b|\bpassed\b/i, l.text);
+    assert.match(l.text, /screen, not proof/i);
+  }
+  assert.equal(scanModeNotice("enforce"), null);
+  assert.equal(scanModeNotice(undefined), null);
+  assert.match(scanModeNotice("warn")!, /no longer refuse/i);
+  assert.match(scanModeNotice("off")!, /no scan|not scanned|does not scan/i);
 });

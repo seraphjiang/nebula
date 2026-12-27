@@ -73,12 +73,40 @@
     }
     token = sessionStorage.getItem("nebula.token") || "";
   } catch (e) { /* storage blocked: rely on cookie/proxy auth */ }
-  // Module and stylesheet loads cannot carry an Authorization header, and /ext/ answers only authenticated callers (S-001):
-  // in token mode the same token rides in a cookie scoped to /ext/ (never sent to /v1/), cleared when there is no token.
+  // Module and stylesheet loads cannot carry an Authorization header, and /ext/ answers only authenticated callers (S-001): in token
+  // mode (development, API tokens) the same token rides in a cookie scoped to /ext/ (never sent to /v1/). R44-02: the server sets that
+  // cookie (POST /ext/_session: HttpOnly, SameSite=Strict, at most 8 hours), so no script holds a readable second copy of the bearer; it
+  // is removed with DELETE /ext/_session when this shell has no token any more. Only if the server cannot (an older server) does the page
+  // write a cookie itself, with the same 8 hour limit. Production signs in with a session cookie and never gets here with a token.
+  // One cookie serves the whole browser: a second tab that boots with a different token replaces it. The tabs tell each other through
+  // localStorage (a fingerprint, never the token) and the older tab shows a notice instead of silently loading files as the other user.
+  var extCookieReady = Promise.resolve();
   try {
+    var KEY = "nebula.extcookie", MAXAGE = 8 * 60 * 60;
+    var fp = "";
+    if (token) { var h = 5381; for (var i = 0; i < token.length; i++) h = ((h * 33) ^ token.charCodeAt(i)) >>> 0; fp = h.toString(36); }
     var secure = location.protocol === "https:" ? "; Secure" : "";
-    document.cookie = "nebula_ext_token=" + (token ? encodeURIComponent(token) : "") + "; Path=" + base + "/ext/; SameSite=Strict" + secure + (token ? "" : "; Max-Age=0");
-  } catch (e) { /* cookies blocked */ }
+    if (token) {
+      extCookieReady = fetch(base + "/ext/_session", { method: "POST", headers: { Authorization: "Bearer " + token }, credentials: "same-origin" })
+        .then(function (r) { if (!r.ok) throw new Error("ext session " + r.status); })
+        .catch(function () {
+          try { document.cookie = "nebula_ext_token=" + encodeURIComponent(token) + "; Path=" + base + "/ext/; SameSite=Strict; Max-Age=" + MAXAGE + secure; } catch (e) { /* cookies blocked */ }
+        });
+      try { localStorage.setItem(KEY, fp); } catch (e) { /* storage blocked: no cross tab notice */ }
+      window.addEventListener("storage", function (ev) {
+        if (ev.key !== KEY || !ev.newValue || ev.newValue === fp || document.getElementById("nb-ext-cookie-notice")) return;
+        var n = document.createElement("div");
+        n.id = "nb-ext-cookie-notice";
+        n.setAttribute("role", "alert");
+        n.style.cssText = "position:fixed;left:0;right:0;top:0;z-index:2147483647;padding:8px 16px;background:#fff3cd;color:#664d03;font:14px system-ui,sans-serif";
+        n.textContent = "Another tab in this browser signed in with a different token. Extension files now load as that user. Reload this tab to switch back.";
+        document.body.appendChild(n);
+      });
+    } else if (localStorage.getItem(KEY) !== null) {
+      localStorage.removeItem(KEY);
+      extCookieReady = fetch(base + "/ext/_session", { method: "DELETE", credentials: "same-origin" }).then(function () {}, function () {});
+    }
+  } catch (e) { /* cookies or storage blocked */ }
   var cookie = function (name) {
     var m = new RegExp("(?:^|; )" + name + "=([^;]*)").exec(document.cookie);
     return m ? decodeURIComponent(m[1]) : "";
@@ -112,7 +140,7 @@
   // Filled in by scripts/build.mjs: the shared kit's version and its hashed file names (docs/PERF.md, "Shared kit").
   var KIT = "__NEBULA_KIT__";
   var needLogin = false;
-  fetch(base + "/v1/boot", { headers: headers(), credentials: "same-origin" })
+  extCookieReady.then(function () { return fetch(base + "/v1/boot", { headers: headers(), credentials: "same-origin" }); })
     .then(function (res) {
       if (res.status === 401) { needLogin = true; return null; } // not signed in: show setup or sign-in
       if (!res.ok) throw new Error("boot failed: HTTP " + res.status);

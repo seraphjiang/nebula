@@ -238,3 +238,18 @@ func TestScanGatesRegistryInstallAndUpdate(t *testing.T) {
 		t.Fatalf("stored result of the clean install: %s", v.Raw)
 	}
 }
+
+// R44-04: admins can tell that the scan is not enforcing (the Settings tab shows a persistent notice from this field).
+func TestStorePolicyReportsTheScanMode(t *testing.T) {
+	for _, mode := range []string{extscan.ModeEnforce, extscan.ModeWarn, extscan.ModeOff} {
+		h, _ := scanHarness(t, mode, allowNone)
+		if p := h.do("GET", "/v1/store/policy", "adm-a", nil); p.Status != 200 || p.Body["scanMode"] != mode {
+			t.Errorf("mode %s: %s", mode, p.Raw)
+		}
+	}
+	// no scanner at all is the same as off
+	h := newHarness(t)
+	if p := h.do("GET", "/v1/store/policy", "adm-a", nil); p.Body["scanMode"] != extscan.ModeOff {
+		t.Errorf("no scanner: %s", p.Raw)
+	}
+}
