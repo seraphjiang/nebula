@@ -1,5 +1,5 @@
 {
- "note": "Target bar proposed in docs/UX-REVIEW-3.md. Expected to fail today; each X25.2 fix lane removes violations. Run: node scripts/ux-metrics.mjs --budget=target",
+ "note": "Target bar for pass 3 (raised in the pass 2 section of docs/UX-REVIEW-3.md). Expected to fail today; each fix removes violations. Run: node scripts/ux-metrics.mjs --budget=target",
  "tasks": {
   "first-result:Explorer@1440": {
    "steps": {
@@ -18,7 +18,7 @@
   },
   "add-data-source@1440": {
    "steps": {
-    "max": 5
+    "max": 3
    }
   },
   "add-sample-data@1440": {
@@ -53,7 +53,7 @@
   },
   "add-data-source@390": {
    "steps": {
-    "max": 6
+    "max": 4
    }
   },
   "add-sample-data@390": {
@@ -63,22 +63,72 @@
   },
   "correlate:log-to-trace@390": {
    "steps": {
-    "max": 3
+    "max": 2
    }
   },
   "correlate:log-to-trace-to-metrics-and-back@390": {
    "steps": {
-    "max": 5
+    "max": 4
    }
   },
   "install-and-enable-extension@1440": {
    "steps": {
-    "max": 6
+    "max": 4
    }
   },
   "configure:extension-policy@1440": {
    "steps": {
     "max": 3
+   }
+  },
+  "install-and-enable-extension@390": {
+   "steps": {
+    "max": 5
+   }
+  },
+  "configure:extension-policy@390": {
+   "steps": {
+    "max": 3
+   }
+  },
+  "send-feedback@1440": {
+   "steps": {
+    "max": 3
+   }
+  },
+  "send-feedback@390": {
+   "steps": {
+    "max": 3
+   }
+  },
+  "send-feedback-with-picture@1440": {
+   "steps": {
+    "max": 4
+   }
+  },
+  "send-feedback-with-picture@390": {
+   "steps": {
+    "max": 4
+   }
+  },
+  "send-feedback-via-nav@1440": {
+   "steps": {
+    "max": 2
+   }
+  },
+  "send-feedback-via-nav@390": {
+   "steps": {
+    "max": 3
+   }
+  },
+  "start-migration@1440": {
+   "steps": {
+    "max": 5
+   }
+  },
+  "start-migration@390": {
+   "steps": {
+    "max": 6
    }
   }
  },
@@ -88,7 +138,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.15
+    "min": 0.18
    }
   },
   "home-empty@1440": {
@@ -96,7 +146,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.15
+    "min": 0.18
    }
   },
   "explorer@1440": {
@@ -104,7 +154,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.15
+    "min": 0.18
    }
   },
   "explorer-row-open@1440": {
@@ -112,7 +162,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.15
+    "min": 0.18
    }
   },
   "metrics@1440": {
@@ -120,7 +170,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.15
+    "min": 0.18
    }
   },
   "traces@1440": {
@@ -128,7 +178,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.15
+    "min": 0.18
    }
   },
   "traces-results@1440": {
@@ -136,7 +186,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.15
+    "min": 0.18
    }
   },
   "trace-detail@1440": {
@@ -144,7 +194,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.15
+    "min": 0.18
    }
   },
   "dashboards@1440": {
@@ -152,7 +202,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.15
+    "min": 0.18
    }
   },
   "dashboard-view@1440": {
@@ -160,7 +210,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.15
+    "min": 0.18
    }
   },
   "dashboard-editor@1440": {
@@ -168,7 +218,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.15
+    "min": 0.18
    }
   },
   "dashboard-panel-editor@1440": {
@@ -176,7 +226,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.15
+    "min": 0.18
    }
   },
   "search@1440": {
@@ -184,7 +234,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.15
+    "min": 0.18
    }
   },
   "datasources@1440": {
@@ -192,7 +242,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.15
+    "min": 0.18
    }
   },
   "datasources-add@1440": {
@@ -200,7 +250,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.15
+    "min": 0.18
    }
   },
   "sample-data@1440": {
@@ -208,7 +258,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.15
+    "min": 0.18
    }
   },
   "migrate@1440": {
@@ -216,7 +266,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.15
+    "min": 0.18
    }
   },
   "settings@1440": {
@@ -224,7 +274,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.15
+    "min": 0.18
    }
   },
   "settings-tokens@1440": {
@@ -232,7 +282,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.15
+    "min": 0.18
    }
   },
   "admin-installed@1440": {
@@ -240,7 +290,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.15
+    "min": 0.18
    }
   },
   "admin-store@1440": {
@@ -248,7 +298,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.15
+    "min": 0.18
    }
   },
   "admin-audit@1440": {
@@ -256,7 +306,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.15
+    "min": 0.18
    }
   },
   "me-extensions@1440": {
@@ -264,7 +314,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.15
+    "min": 0.18
    }
   },
   "devtools@1440": {
@@ -272,7 +322,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.15
+    "min": 0.18
    }
   },
   "hello@1440": {
@@ -285,7 +335,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.15
+    "min": 0.18
    }
   },
   "agent-panel@1440": {
@@ -293,7 +343,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.15
+    "min": 0.18
    }
   },
   "signin@1440": {
@@ -311,7 +361,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.25
+    "min": 0.3
    }
   },
   "home-empty@390": {
@@ -319,7 +369,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.25
+    "min": 0.3
    }
   },
   "explorer@390": {
@@ -327,7 +377,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.25
+    "min": 0.3
    }
   },
   "explorer-row-open@390": {
@@ -335,7 +385,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.25
+    "min": 0.3
    }
   },
   "metrics@390": {
@@ -343,7 +393,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.25
+    "min": 0.3
    }
   },
   "traces@390": {
@@ -351,7 +401,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.25
+    "min": 0.3
    }
   },
   "traces-results@390": {
@@ -359,7 +409,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.25
+    "min": 0.3
    }
   },
   "trace-detail@390": {
@@ -367,7 +417,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.25
+    "min": 0.3
    }
   },
   "dashboards@390": {
@@ -375,7 +425,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.25
+    "min": 0.3
    }
   },
   "dashboard-view@390": {
@@ -383,7 +433,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.25
+    "min": 0.3
    }
   },
   "dashboard-editor@390": {
@@ -391,7 +441,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.25
+    "min": 0.3
    }
   },
   "dashboard-panel-editor@390": {
@@ -399,7 +449,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.25
+    "min": 0.3
    }
   },
   "search@390": {
@@ -407,7 +457,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.25
+    "min": 0.3
    }
   },
   "datasources@390": {
@@ -415,7 +465,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.25
+    "min": 0.3
    }
   },
   "datasources-add@390": {
@@ -423,7 +473,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.25
+    "min": 0.3
    }
   },
   "sample-data@390": {
@@ -431,7 +481,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.25
+    "min": 0.3
    }
   },
   "migrate@390": {
@@ -439,7 +489,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.25
+    "min": 0.3
    }
   },
   "settings@390": {
@@ -447,7 +497,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.25
+    "min": 0.3
    }
   },
   "settings-tokens@390": {
@@ -455,7 +505,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.25
+    "min": 0.3
    }
   },
   "admin-installed@390": {
@@ -463,7 +513,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.25
+    "min": 0.3
    }
   },
   "admin-store@390": {
@@ -471,7 +521,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.25
+    "min": 0.3
    }
   },
   "admin-audit@390": {
@@ -479,7 +529,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.25
+    "min": 0.3
    }
   },
   "me-extensions@390": {
@@ -487,7 +537,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.25
+    "min": 0.3
    }
   },
   "devtools@390": {
@@ -495,7 +545,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.25
+    "min": 0.3
    }
   },
   "hello@390": {
@@ -508,7 +558,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.25
+    "min": 0.3
    }
   },
   "agent-panel@390": {
@@ -516,7 +566,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.25
+    "min": 0.3
    }
   },
   "signin@390": {
@@ -527,6 +577,54 @@
   "not-found@390": {
    "minFont": {
     "min": 12
+   }
+  },
+  "feedback-dialog@1440": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.18
+   }
+  },
+  "feedback-dialog@390": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.3
+   }
+  },
+  "feedback-inbox@1440": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.18
+   }
+  },
+  "feedback-inbox@390": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.3
+   }
+  },
+  "migrate-wizard@1440": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.18
+   }
+  },
+  "migrate-wizard@390": {
+   "minFont": {
+    "min": 12
+   },
+   "contentRatio": {
+    "min": 0.3
    }
   }
  }
