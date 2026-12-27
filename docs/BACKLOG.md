@@ -314,3 +314,9 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 
 ## X26 Feedback extension (user request 2026-12-27)
 - [ ] X26.1 nebula.feedback extension: one-click screen capture, attach page context (preview, redaction, opt-in), paste an image from the clipboard, free text and category, submit to admins; admin inbox (list, filter, status, comment, export), per-tenant storage with size caps, rate limit and audit, public API in the spec, automatable commands, agent tool to read the inbox for admins
+
+## Review pass 34 (2026-12-27)
+- [ ] R34-01 Explorer compileSearch SQL branch escapes only quotes, not backslash or control chars, and `source` is not validated before FROM / source= (minor): validate source against /^[\w.*-]+$/, quote SQL per dialect or refuse backslash and control characters; tests incl. crafted share links and saved queries
+- [ ] R34-02 searchValue rewrites a double quote to a single quote so a quick filter can match another value (nit)
+- [ ] R34-03 tokenize gives no hint for unbalanced quote or paren (nit)
+- [ ] R34-04 multi-value SQL != excludes NULL rows (nit)
