@@ -21,8 +21,8 @@ test("installing a first extension through the admin screen, then removing it", 
   try {
     await page.getByRole("tab", { name: "Store" }).click();
     await page.getByTestId("install-nebula.hello").click();
-    await page.getByRole("checkbox").check(); // unsigned: the admin accepts that explicitly
-    await page.getByRole("button", { name: "Install", exact: true }).click();
+    await page.getByTestId("install-unsigned-ack").check(); // unsigned: the admin accepts that explicitly
+    await page.getByRole("button", { name: "Install only", exact: true }).click();
     await page.getByRole("tab", { name: "Installed" }).click();
     await page.getByTestId("approve-nebula.hello").click();
     await page.getByLabel("Who can use it").selectOption("default-on"); // opt-in would leave it off until each user turns it on
