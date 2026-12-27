@@ -56,3 +56,14 @@ test("the shell code does not mention any theme by name (adding a theme never to
   const code = ["shell/app.ts", "shell/theme/manager.ts", "shell/automation/builtins.ts", "shell/automation/install.ts", "packages/ui/src/styles.ts"].map((p) => readFileSync(join(root, p), "utf8")).join("\n");
   for (const id of ids) assert.ok(!new RegExp(`["'\`]${id}["'\`]`).test(code), `code refers to theme ${id}`);
 });
+
+test("R32-01: no shared theme sheet is published on a global; only a clone-per-call hook crosses to extension kits", () => {
+  for (const p of ["shell/theme/manager.ts", "packages/ui/src/styles.ts", "shell/app.ts"]) {
+    const code = readFileSync(join(root, p), "utf8");
+    assert.doesNotMatch(code, /nebula\.ui\.themeSheet/, p + " must not use the old global sheet key");
+    assert.doesNotMatch(code, /globalThis\)?\s*as[^;]*\)\[\w+\]\s*=\s*sheet|\[SHEET\]\s*=/, p + " must not assign a sheet to a global");
+  }
+  const m = readFileSync(join(root, "shell/theme/manager.ts"), "utf8");
+  assert.match(m, /writable: false, configurable: false/, "the extension hook is non-writable and non-configurable");
+  assert.match(readFileSync(join(root, "shell/app.ts"), "utf8"), /bindThemeSource\(/, "the shell binds its private kit's theme source");
+});

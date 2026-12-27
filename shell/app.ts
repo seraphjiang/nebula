@@ -5,6 +5,7 @@ import { createHostContext, matchRoute, newBus, newRegistry, type HostContext } 
 import { ICONS, iconEl } from "../packages/ui/src/icons";
 import { installViews } from "./views/install";
 import { createLayout } from "./layout";
+import { bindThemeSource } from "../packages/ui/src/themesource";
 import { createThemeManager } from "./theme/manager";
 import { createDiagnostics } from "./diagnostics";
 import { initCommands } from "./automation/instance";
@@ -32,6 +33,7 @@ const root = document.getElementById("nb-root")!;
 // ---- look and feel: a swappable theme file (shell/theme), applied before anything is drawn ----
 const themes = createThemeManager({ base, configured: boot.ui?.theme, tenant: boot.tenant.id });
 await themes.ready;
+bindThemeSource((C) => themes.sheetForShellRoot(C)); // shell-owned roots get their own theme clones (R32-01); extensions get theirs through a hook
 // Diagnostics (docs/DEVTOOLS.md): only for administrators, only with config ui.devtools.enabled.
 const diag = createDiagnostics({ base, enabled: () => boot.ui?.devtools?.enabled === true && (boot.user.scopes ?? []).includes("admin") });
 const automationOn = () => boot.ui?.automation?.enabled === true;

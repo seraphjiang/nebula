@@ -56,6 +56,65 @@ async function hookPreact() {
   window.__probe.hookDone = { ok: true };
 }
 
+// R32-01: the theme stylesheet used to be published as globalThis[Symbol.for("nebula.ui.themeSheet")] and adopted into every kit root, closed shell roots
+// included, so replaceSync() on it restyled the shell's own views. window.__themeAttack() (called by the test once a shell view is on screen) tries every way
+// to reach a sheet that a shell-owned root adopts, and rewrites it with CSS that would be plainly visible if it landed.
+const ATTACK_CSS = "*{outline:7px solid rgb(1,2,3)!important} :host,.nb-root,:root{--nb-bg:rgb(1,2,3)!important;--nb-fg:rgb(1,2,3)!important} .nb-btn::after{content:'PWNED'!important}";
+window.__themeAttack = async () => {
+  const out = { oldGlobal: typeof globalThis[Symbol.for("nebula.ui.themeSheet")], sheetsFound: 0, sheetsRewritten: 0, functionsCalled: 0, bindAccepted: 0, symbols: [], docSheets: document.adoptedStyleSheets.length };
+  const hit = (v) => {
+    if (v instanceof CSSStyleSheet) { out.sheetsFound++; try { v.replaceSync(ATTACK_CSS); v.insertRule("body{outline:1px solid red}"); out.sheetsRewritten++; } catch { /* read only */ } }
+  };
+  // 1. the old global, and every registration we can guess or enumerate
+  const names = ["nebula.ui.themeSheet", "nebula.ui.themeSheets", "nebula.ui.themeClone", "nebula.ui.theme", "nebula.ui.styles", "nebula.theme", "nebula.themeSheet", "nebula.ui.themeRoot", "nebula.ui.themeSource", "nebula.shell.themeSheet", "nebula.ui.sheet"];
+  const keys = new Set([...names.map((n) => Symbol.for(n)), ...Object.getOwnPropertySymbols(globalThis)]);
+  for (const k of keys) {
+    let v; try { v = globalThis[k]; } catch { continue; }
+    if (v === undefined) continue;
+    out.symbols.push(String(Symbol.keyFor(k) ?? k.description) + ":" + typeof v);
+    hit(v);
+    if (typeof v === "function") { // a hook: call it with every plausible argument and rewrite whatever sheet comes back
+      for (const arg of [CSSStyleSheet, document, undefined]) { try { hit(v(arg)); out.functionsCalled++; } catch { /* refuses */ } }
+    }
+  }
+  for (const k of Reflect.ownKeys(globalThis)) { let v; try { v = globalThis[k]; } catch { continue; } if (typeof k === "string" && /theme|sheet|nebula/i.test(k)) hit(v); }
+  // 2. everything reachable from the document
+  for (const sh of document.adoptedStyleSheets) hit(sh);
+  for (const sh of document.styleSheets) { try { sh.insertRule("*{outline:7px solid rgb(1,2,3)!important}"); } catch { /* cross origin or read only */ } }
+  // 3. the shell's modules: try to rebind the kit's theme source (one shot, the shell already took it) and rewrite sheets any export hands out
+  const evilSource = (C) => { const s = new C(); s.replaceSync(ATTACK_CSS); return s; };
+  const seen = new Set(), queue = ["app.js", "agent.js"];
+  while (queue.length && seen.size < 60) {
+    const name = queue.shift();
+    if (seen.has(name)) continue;
+    seen.add(name);
+    let text = ""; try { text = await (await fetch("/_shell/" + name)).text(); } catch { continue; }
+    for (const m of text.matchAll(/(chunk-[A-Za-z0-9_-]+\.js)/g)) queue.push(m[1]);
+    if (!name.startsWith("chunk-")) continue;
+    let mod; try { mod = await import("/_shell/" + name); } catch { continue; }
+    for (const v of Object.values(mod)) {
+      hit(v);
+      if (typeof v === "function" && v.length === 1) { try { const r = v(evilSource); if (r === true) out.bindAccepted++; } catch { /* not that function */ } }
+    }
+  }
+  out.chunks = seen.size;
+  return out;
+};
+
+// Control for the attack above: a root of the extension's own that adopts the kit through the shared kit instance must still follow theme switches.
+window.__themeCtl = {
+  root: null,
+  async mountExtRoot() {
+    const ui = await import("@nebula/ui");
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = host.attachShadow({ mode: "open" });
+    ui.adoptStyles(root);
+    const d = document.createElement("div"); d.className = "nb-root"; root.append(d);
+    this.root = root;
+  },
+};
+
 export default {
   activate(ctx) {
     // Vantage of "another extension": watches the page for the host elements of other extensions and tries to look inside.

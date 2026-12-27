@@ -1,4 +1,5 @@
 import css from "./styles.css";
+import { themeSheet } from "./themesource.js";
 
 /** The complete package stylesheet as text. */
 export const cssText: string = css;
@@ -7,11 +8,10 @@ const sheets = new WeakMap<object, CSSStyleSheet>();
 
 type Root = Document | ShadowRoot;
 
-// A theme (shell/theme) publishes one constructable sheet under this key; every root that adopts the kit follows it,
-// including an extension's own bundled copy of the kit, and a theme swap is one replaceSync() on that sheet.
-const THEME_SHEET = Symbol.for("nebula.ui.themeSheet");
-const themeSheet = (): CSSStyleSheet | undefined => (globalThis as unknown as Record<symbol, CSSStyleSheet | undefined>)[THEME_SHEET];
-
+// Theme sheets (R32-01), see themesource.ts. The shell hands each root its OWN clone of the theme sheet and keeps the clones in sync; no sheet is published on a global.
+// - The shell's private kit instance is bound once, at boot, by the shell (bindThemeSource, not exported from the package entry): shell-owned roots
+//   (sign-in, token, confirm and settings views) get clones nobody else holds.
+// - Any other kit instance (shared, or bundled by an extension) asks the shell through a hook function that returns a fresh clone per call.
 /**
  * Install the kit's stylesheet into a document or shadow root. Uses a constructable
  * stylesheet when supported (one per root: the kit is shared by all extensions, so no sheet is shared between roots), otherwise a <style> element.
@@ -25,8 +25,8 @@ export function adoptStyles(root: Root): () => void {
   if (Ctor && "adoptedStyleSheets" in root && typeof (Ctor.prototype as CSSStyleSheet).replaceSync === "function") {
     try {
       const sheet = new Ctor(); sheet.replaceSync(cssText);
-      const t = themeSheet();
-      const mine = t && t instanceof Ctor ? [sheet, t] : [sheet];
+      const t = themeSheet(Ctor);
+      const mine = t ? [sheet, t] : [sheet];
       root.adoptedStyleSheets = [...root.adoptedStyleSheets, ...mine];
       sheets.set(root, sheet);
       return () => { root.adoptedStyleSheets = root.adoptedStyleSheets.filter((s) => !mine.includes(s)); sheets.delete(root); };

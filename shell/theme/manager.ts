@@ -8,6 +8,8 @@ export interface ThemeManager {
   readonly name: string;
   list(): ThemeInfo[];
   set(name: string): Promise<string>;
+  /** A fresh constructable sheet that follows theme changes, for ONE shell-owned root (sign-in, confirm, views). Never published on a global (R32-01). */
+  sheetForShellRoot(Ctor?: typeof CSSStyleSheet): CSSStyleSheet;
 }
 export interface ThemeDeps {
   base: string;
@@ -21,7 +23,18 @@ export interface ThemeDeps {
 }
 export const DEFAULT_THEME = "nebula";
 const KEY_PREFIX = "nebula.skin";
-const SHEET = Symbol.for("nebula.ui.themeSheet"); // read by @nebula/ui's adoptStyles
+// Extension roots reach the theme through this function (kit instances an extension owns cannot see the shell's module state). It hands out a fresh
+// clone per call and never exposes a shared sheet, so what an extension can reach is only a copy that it adopts into its own root (R32-01).
+const EXT_HOOK = Symbol.for("nebula.ui.themeClone");
+let activeExt: ((Ctor?: typeof CSSStyleSheet) => CSSStyleSheet) | undefined;
+/** Sheets that follow the theme: each clone is held weakly, so a root that goes away takes its sheet with it. */
+function follower(Default: typeof CSSStyleSheet, text: () => string) {
+  const live = new Set<WeakRef<CSSStyleSheet>>();
+  return {
+    make(Ctor: typeof CSSStyleSheet = Default) { const s = new Ctor(); s.replaceSync(text()); live.add(new WeakRef(s)); return s; },
+    update() { for (const r of live) { const s = r.deref(); if (s) s.replaceSync(text()); else live.delete(r); } },
+  };
+}
 const LAYERS = "@layer nb-base, nb-theme;";
 
 // Precedence: the user's own choice (window.nebula.theme.set, stored per tenant) beats the tenant's ui.theme, which beats "nebula".
@@ -37,14 +50,18 @@ export function createThemeManager(d: ThemeDeps): ThemeManager {
   const Sheet = (doc.defaultView as (Window & typeof globalThis) | null)?.CSSStyleSheet ?? CSSStyleSheet;
   const sheet = new Sheet();
   sheet.replaceSync(LAYERS);
-  (globalThis as unknown as Record<symbol, unknown>)[SHEET] = sheet;
+  let css = LAYERS;
+  const shellRoots = follower(Sheet, () => css), extRoots = follower(Sheet, () => css);
+  activeExt = (C) => extRoots.make(C);
+  try { Object.defineProperty(globalThis, EXT_HOOK, { value: (C?: typeof CSSStyleSheet) => activeExt?.(C), writable: false, configurable: false, enumerable: false }); } catch { /* already installed by an earlier manager (tests) */ }
   doc.adoptedStyleSheets = [...doc.adoptedStyleSheets, sheet];
   const valid = (n: string | null | undefined): n is string => !!n && themes.some((t) => t.id === n);
 
   async function apply(name: string): Promise<string> {
     if (!valid(name)) throw new Error("unknown theme " + JSON.stringify(String(name).slice(0, 40)) + "; available: " + themes.map((t) => t.id).join(", "));
-    const css = name === DEFAULT_THEME ? "" : await get(`${d.base}/_shell/themes/${encodeURIComponent(name)}.css`);
-    sheet.replaceSync(LAYERS + "\n" + css);
+    const text = name === DEFAULT_THEME ? "" : await get(`${d.base}/_shell/themes/${encodeURIComponent(name)}.css`);
+    css = LAYERS + "\n" + text;
+    sheet.replaceSync(css); shellRoots.update(); extRoots.update();
     current = name;
     doc.documentElement.dataset.nebulaTheme = name;
     return name;
@@ -58,6 +75,7 @@ export function createThemeManager(d: ThemeDeps): ThemeManager {
   return {
     ready,
     get name() { return current; },
+    sheetForShellRoot: (C) => shellRoots.make(C),
     list: () => themes.map((t) => ({ ...t })),
     async set(name) {
       await ready;

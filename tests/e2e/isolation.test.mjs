@@ -257,6 +257,49 @@ test("an extension cannot hook Preact rendering: shared options are sealed, the 
   } finally { await page.close(); }
 });
 
+test("an extension cannot restyle shell-owned roots through the theme sheet; theme switches still reach shell and extension roots (R32-01)", { skip }, async () => {
+  const { page } = await open("/me/extensions"); // a shell-owned view in a closed root
+  try {
+    await page.waitForFunction(() => window.__probe && window.__probe.hookDone && window.__themeAttack, null, { timeout: 15000 });
+    await page.waitForFunction(() => { const h = document.querySelector('[data-extension="nebula.shell"]'); return !!(h && window.__root(h)?.querySelector(".nb-root .nb-card")); }, null, { timeout: 15000 });
+    // what a shell-owned root shows (the closed root is reachable only through the test's capture hook)
+    const look = () => page.evaluate(() => {
+      const host = [...document.querySelectorAll("[data-extension]")].find((h) => h.dataset.extension !== "evil.probe" && window.__root(h));
+      const r = window.__root(host), nb = r.querySelector(".nb-root"), btn = r.querySelector(".nb-root .nb-card");
+      if (!nb || !btn) throw new Error("no .nb-root/button in " + host.dataset.extension + ": " + r.innerHTML.slice(0, 300));
+      return { bg: getComputedStyle(nb).getPropertyValue("--nb-bg").trim(), fg: getComputedStyle(nb).getPropertyValue("--nb-fg").trim(), outline: getComputedStyle(btn).outlineWidth, after: getComputedStyle(btn, "::after").content };
+    });
+    const before = await look();
+    assert.ok(before.bg && before.bg !== "rgb(1, 2, 3)" && before.bg !== "rgb(1,2,3)", "control: the shell root has its own theme tokens " + JSON.stringify(before));
+    const atk = await page.evaluate(() => window.__themeAttack());
+    assert.equal(atk.oldGlobal, "undefined", "the old global Symbol.for('nebula.ui.themeSheet') is gone");
+    assert.ok(atk.chunks > 2 && atk.docSheets >= 1, "the attack reached the shell's chunks and the document's sheets (otherwise this proves nothing): " + JSON.stringify(atk));
+    assert.deepEqual(await look(), before, "shell-owned root unchanged after every sheet the extension could reach was rewritten: " + JSON.stringify(atk));
+    // a root the shell creates AFTER the attack (including after any attempt to rebind the kit's theme source) is clean as well
+    const nav = (path) => page.evaluate((p) => window.nebula.commands.run("nav.go", { path: p }), path);
+    await nav("/settings"); await sleep(500); await nav("/me/extensions");
+    await page.waitForFunction(() => { const h = document.querySelector('[data-extension="nebula.shell"]'); return !!(h && window.__root(h)?.querySelector(".nb-root .nb-card")); }, null, { timeout: 15000 });
+    assert.deepEqual(await look(), before, "a shell root created after the attack is unaffected");
+    // theme switches keep working live, in the shell's roots and in an extension's root that adopted the kit through the shared kit
+    const vals = () => page.evaluate(() => {
+      const host = [...document.querySelectorAll("[data-extension]")].find((h) => h.dataset.extension !== "evil.probe" && window.__root(h));
+      const nb = window.__root(host).querySelector(".nb-root");
+      const ext = window.__themeCtl.root.querySelector(".nb-root");
+      return { shell: getComputedStyle(nb).getPropertyValue("--nb-primary").trim(), ext: getComputedStyle(ext).getPropertyValue("--nb-primary").trim() };
+    });
+    await page.evaluate(() => window.__themeCtl.mountExtRoot());
+    const a = await vals();
+    await page.evaluate(() => window.nebula.theme.set("paper"));
+    const b = await vals();
+    assert.notEqual(b.shell, a.shell, "a live theme switch reaches the shell's own root");
+    assert.notEqual(b.ext, a.ext, "a live theme switch reaches an extension root");
+    await page.evaluate(() => window.nebula.theme.set("nebula"));
+    assert.deepEqual(await vals(), a, "and switching back restores both");
+    // the attack must not have cost the shell its own switching either: the shell root still matches the extension root (same theme source)
+    assert.equal(b.shell, b.ext);
+  } finally { await page.close(); }
+});
+
 test("KNOWN LIMITATION: same-document access (see docs/ISOLATION.md)", { skip }, async () => {
   const { page } = await open("/probe?mode=global");
   try {
