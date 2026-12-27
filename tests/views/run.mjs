@@ -9,7 +9,8 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
 const out = join(here, ".build");
 rmSync(out, { recursive: true, force: true });
-const entries = readdirSync(here).filter((f) => /\.spec\.tsx?$/.test(f)).map((f) => join(here, f));
+const only = process.env.NEBULA_VIEWS_ONLY; // e.g. NEBULA_VIEWS_ONLY=migrate runs tests/views/migrate.spec.tsx alone
+const entries = readdirSync(here).filter((f) => /\.spec\.tsx?$/.test(f) && (!only || f.startsWith(only))).map((f) => join(here, f));
 await build({
   entryPoints: entries, outdir: out, bundle: true, format: "esm", platform: "node", target: "node22",
   jsx: "automatic", jsxImportSource: "preact", loader: { ".css": "text" }, outExtension: { ".js": ".mjs" },
