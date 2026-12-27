@@ -3,10 +3,12 @@ package agent
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"nebula.dev/nebula/core/server/tenant"
@@ -69,6 +71,12 @@ CREATE TABLE mcp_servers (
   updated_at TEXT NOT NULL,
   PRIMARY KEY (tenant_id, name)
 );
+`, `
+-- R47-04: the audit table is append-only and hash chained (hash = sha256(prev_hash | row fields)).
+ALTER TABLE audit ADD COLUMN prev_hash TEXT NOT NULL DEFAULT '';
+ALTER TABLE audit ADD COLUMN hash TEXT NOT NULL DEFAULT '';
+CREATE TRIGGER audit_no_update BEFORE UPDATE ON audit BEGIN SELECT RAISE(ABORT, 'audit is append-only'); END;
+CREATE TRIGGER audit_no_delete BEFORE DELETE ON audit BEGIN SELECT RAISE(ABORT, 'audit is append-only'); END;
 `}
 
 // Migrations is exported for tests of the module database.
@@ -184,9 +192,30 @@ func (d *db) messages(ctx context.Context, s *sessionRow) ([]Msg, error) {
 	return out, rows.Err()
 }
 
+// audit appends one row to the hash chained, append-only audit table. Callers that gate an action on the row
+// (model_egress) must use auditErr and refuse on error; the others ignore the result.
 func (d *db) audit(ctx context.Context, now time.Time, tenantID, userID, sessionID, kind string, detail map[string]any) {
+	_ = d.auditErr(ctx, now, tenantID, userID, sessionID, kind, detail)
+}
+
+func (d *db) auditErr(ctx context.Context, now time.Time, tenantID, userID, sessionID, kind string, detail map[string]any) error {
 	b, _ := json.Marshal(detail)
-	_, _ = d.sql.ExecContext(ctx, `INSERT INTO audit(ts,tenant_id,user_id,session_id,kind,detail) VALUES(?,?,?,?,?,?)`, ts(now), tenantID, userID, sessionID, kind, string(b))
+	tx, err := d.sql.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var prev string
+	if err := tx.QueryRowContext(ctx, `SELECT hash FROM audit ORDER BY id DESC LIMIT 1`).Scan(&prev); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	t := ts(now)
+	sum := sha256.Sum256([]byte(strings.Join([]string{prev, t, tenantID, userID, sessionID, kind, string(b)}, "\x1f")))
+	if _, err := tx.ExecContext(ctx, `INSERT INTO audit(ts,tenant_id,user_id,session_id,kind,detail,prev_hash,hash) VALUES(?,?,?,?,?,?,?,?)`,
+		t, tenantID, userID, sessionID, kind, string(b), prev, hex.EncodeToString(sum[:])); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // AuditEntry is one audit row (exported for tests and the future audit viewer).

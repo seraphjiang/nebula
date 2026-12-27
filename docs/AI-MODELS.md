@@ -200,6 +200,8 @@ Per request: max input tokens (context limit and policy cap), max output (`agent
 
 `confirm` can only be raised by tenants above an operator floor. The dialog is drawn by the shell outside the extension's document (S-011 attribution rules); the consumer cannot auto accept.
 
+**G5 is bound to what was shown (R47-01, ADR 0003 requirement 16).** `preview(req)` is answered by the server: it computes the redacted payload, its SHA-256, the class and the size, and the shell renders that response itself; text supplied by the consumer is never what the dialog shows. The ticket is a MAC over tenant, principal, consumer (extension@revision), purpose, model, payload hash, class, expiry and nonce. `each-use` tickets are single use and `generate({ticket})` must present exactly the previewed hash. `each-session` tickets bind consumer, purpose, model, a class ceiling and a size cap; anything that adds a data label or source not previewed, raises the class, switches the model or exceeds the cap needs a new preview. `no_ticket` and `ticket_mismatch` refusals are audited.
+
 ### 6.5 Audit rows
 
 Each request writes to the audit store: time, tenant, principal, `via` (consumer extension and revision), purpose, model, provider extension and revision, request class, redaction count, data ids (labels only), approvals (gate, who, when), decision, `inputTokens`, `outputTokens`, `costUnits`, latency, stop reason, request id, `payloadSha256` of the redacted payload and the ticket id. **By default no prompt or response text is stored** (`auditContent: hash`); `redacted-text` (admin opt in, capped, retention 7 days, same classification as the data) exists for investigations. Provider calls also log host, status, bytes. Audit failure fails the request (S-018 rule). Hash chain as the existing audit.
@@ -228,7 +230,7 @@ Each request writes to the audit store: time, tenant, principal, `via` (consumer
 
 | Signal | Source | Class | Notes |
 |---|---|---|---|
-| The journey: steps, expected vs observed, outcomes, error codes | journey store (`journey:read`) | internal | allowlisted fields only |
+| The journey: steps, expected vs observed, outcomes, error codes | journey store (`journey:read`) | internal | allowlisted fields only. **Default evidence is the requester's own journeys (R47-06).** Other people's journeys need `journey:read`, appear in the confirm dialog as their own data class (count of people, never names), are audited with the subject ids, and are excluded when the model is third party unless the egress statement names behavioural data |
 | Server spans of the failing step | trace datasource through the Trace extension API (`/v1/query`, read) | internal | status, duration, operation names, `exception.type`; span attribute values only if allowlisted by a tenant list; log bodies are **excluded** by default |
 | Correlated server logs | same, by trace id | confidential | off by default, opt in per run by the person, shown in the confirm dialog |
 | Recent changes | flags changed, extension installs and updates, config changes (audit store), deploy marker events if any | internal | |

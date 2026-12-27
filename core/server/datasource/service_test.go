@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -705,4 +706,27 @@ func TestAuditEventsCarryTheAutomationSource(t *testing.T) {
 	if got := e.aud.last().Source; got != "" {
 		t.Fatalf("an arbitrary value must be ignored, got %q", got)
 	}
+}
+
+// R47-05: a refused connection must not tell viewers the internal host and port.
+func TestTransportErrorsDoNotLeakInternalAddresses(t *testing.T) {
+	e := newEnv(t, nil)
+	id := e.create("admin-a", "main")
+	e.fake.err = fmt.Errorf("query failed: %w", &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connection refused"),
+		Addr: &net.TCPAddr{IP: net.ParseIP("10.1.2.3"), Port: 9090}})
+	qr := e.do("POST", "/v1/datasources/"+id+"/query", "user-a", map[string]any{"query": map[string]any{"q": "x"}})
+	e.want(qr, 502, "datasource_unreachable")
+	tr := e.do("POST", "/v1/datasources/"+id+"/test", "user-a", nil)
+	for _, b := range [][]byte{qr.Raw, tr.Raw} {
+		if bytes.Contains(b, []byte("10.1.2.3")) || bytes.Contains(b, []byte("9090")) {
+			t.Errorf("internal address in the response: %s", b)
+		}
+	}
+	if !bytes.Contains(e.logs.Bytes(), []byte("10.1.2.3")) {
+		t.Error("the operator log should keep the detail")
+	}
+	// an upstream answer (not transport) keeps its text so the query can be fixed
+	e.fake.err = errors.New("syntax error near FROM")
+	qr = e.do("POST", "/v1/datasources/"+id+"/query", "user-a", map[string]any{"query": map[string]any{"q": "x"}})
+	e.want(qr, 502, "datasource_error")
 }

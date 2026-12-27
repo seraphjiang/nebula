@@ -115,3 +115,91 @@ func TestPageContextIsNotSentUnlessEnabled(t *testing.T) {
 		t.Errorf("page context left with the default configuration: %q", sys)
 	}
 }
+
+// R47-03: the forms the reviewer found unredacted. Values are built at run time.
+func TestRedactReviewerForms(t *testing.T) {
+	v := strings.Repeat("Qz7k", 3)
+	aws := strings.Repeat("wJalrXUtnFEMI", 4)[:40]
+	cases := map[string]string{
+		"cookie":      "Cookie: nebula_session=" + v + "; theme=dark",
+		"set-cookie":  "Set-Cookie: sid=" + v + "; Path=/; HttpOnly",
+		"json cookie": `{"Cookie":"a=` + v + `; b=` + v + `"}`,
+		"pwd":         "pwd=" + v,
+		"db_pass":     "DB_PASS=" + v,
+		"key":         "key=" + strings.Repeat("Ab3d", 6),
+		"private_key": `private_key: "` + v + `"`,
+		"auth":        "auth: " + v,
+		"code":        "https://x.example.test/cb?code=" + v + "&x=1",
+		"aws secret":  "the secret key is " + aws,
+		"aws kv":      "aws_secret_access_key = " + aws,
+		"space json":  `{"password":"p w d ` + v + `"}`,
+		"space kv":    `password = "my pass phrase ` + v + `"`,
+	}
+	for name, in := range cases {
+		out, n := Redact(in)
+		if n == 0 || strings.Contains(out, v) || strings.Contains(out, aws) || strings.Contains(out, "p w d") || strings.Contains(out, "pass phrase") || strings.Contains(out, "Ab3dAb3d") {
+			t.Errorf("%s not redacted: %q -> %q", name, in, out)
+		}
+		if again, n2 := Redact(out); again != out || n2 != 0 {
+			t.Errorf("%s not idempotent: %q", name, again)
+		}
+	}
+	for _, ok := range []string{"the author wrote key=primary and state=open", "user said code review is done", "session count is 4"} {
+		if out, n := Redact(ok); n != 0 || out != ok {
+			t.Errorf("ordinary text changed: %q -> %q", ok, out)
+		}
+	}
+}
+
+type named struct {
+	*Scripted
+	name string
+}
+
+func (n named) Name() string { return n.name }
+
+// R47-04: no audit row, no call to an external provider.
+func TestExternalProviderIsNotCalledWhenAuditWriteFails(t *testing.T) {
+	for name, wantCalls := range map[string]int{"anthropic": 0, "scripted": 1} {
+		fake := &Scripted{Steps: []Step{{Text: "ok", Usage: u(1, 1)}}}
+		e := newEnv(t, nil, func(cf *Config) { cf.Provider = named{fake, name} })
+		r := e.want(e.do("POST", "/v1/agent/sessions", "user-a", map[string]any{}), 201, "")
+		sid := r.JSON["id"].(string)
+		if _, err := e.svc.db.sql.Exec(`DROP TABLE audit`); err != nil {
+			t.Fatal(err)
+		}
+		e.send("user-a", sid, "hello").all()
+		if got := len(fake.Seen()); got != wantCalls {
+			t.Errorf("%s: provider calls %d, want %d", name, got, wantCalls)
+		}
+	}
+}
+
+func TestAgentAuditIsAppendOnlyAndChained(t *testing.T) {
+	e := newEnv(t, &Scripted{Steps: []Step{{Text: "ok", Usage: u(1, 1)}}})
+	r := e.want(e.do("POST", "/v1/agent/sessions", "user-a", map[string]any{}), 201, "")
+	e.send("user-a", r.JSON["id"].(string), "hi").all()
+	if _, err := e.svc.db.sql.Exec(`UPDATE audit SET kind='x'`); err == nil {
+		t.Error("audit rows can be updated")
+	}
+	if _, err := e.svc.db.sql.Exec(`DELETE FROM audit`); err == nil {
+		t.Error("audit rows can be deleted")
+	}
+	rows, err := e.svc.db.sql.Query(`SELECT prev_hash, hash FROM audit ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	prev, n := "", 0
+	for rows.Next() {
+		var p, h string
+		_ = rows.Scan(&p, &h)
+		if p != prev || len(h) != 64 {
+			t.Fatalf("row %d breaks the chain", n)
+		}
+		prev, n = h, n+1
+	}
+	if n < 3 {
+		t.Errorf("only %d rows", n)
+	}
+}

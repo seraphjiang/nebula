@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"slices"
 	"strings"
@@ -157,7 +158,7 @@ func persistCtx(p tenant.Principal) context.Context {
 func (s *Service) viewContext(ctx context.Context, sess *sessionRow, msgCtx json.RawMessage) string {
 	var b strings.Builder
 	b.WriteString(systemPrompt)
-	// S-025: page context leaves the server only when the operator or tenant admin turned agent.send_page_context on.
+	// S-025: page context leaves the server only when the operator turned agent.send_page_context on (operator-only key, no tenant override).
 	if s.cfg.SendPageContext == nil || !s.cfg.SendPageContext(ctx) {
 		return b.String()
 	}
@@ -254,9 +255,18 @@ func (s *Service) run(ctx context.Context, p tenant.Principal, sess *sessionRow,
 			release = rel
 		}
 		out, eg := prepareEgress(req)
-		s.db.audit(pctx, s.cfg.Now(), sess.TenantID, sess.UserID, sess.ID, "model_egress", map[string]any{
-			"provider": prov.Name(), "host": s.providerHost(pctx), "payloadSha256": eg.Hash, "payloadBytes": eg.Bytes,
-			"redactions": eg.Redactions, "messages": len(out.Messages), "step": step})
+		host := s.providerHost(pctx)
+		if aerr := s.db.auditErr(pctx, s.cfg.Now(), sess.TenantID, sess.UserID, sess.ID, "model_egress", map[string]any{
+			"provider": prov.Name(), "host": host, "payloadSha256": eg.Hash, "payloadBytes": eg.Bytes,
+			"redactions": eg.Redactions, "messages": len(out.Messages), "step": step}); aerr != nil {
+			// R47-04: no audit row, no call, unless the model runs on this machine.
+			s.log.Error("agent model_egress audit write failed", "err", aerr)
+			if !localProvider(prov.Name(), host) {
+				release()
+				fail("audit_unavailable", "error", "the call to the model provider was not made because it could not be audited", "Retry; if it persists contact the operator.")
+				break
+			}
+		}
 		turn, err := prov.Chat(ctx, out, func(t string) { em.emit("message", map[string]any{"text": t}) })
 		release()
 		if err != nil {
@@ -461,4 +471,25 @@ func (s *Service) awaitApproval(ctx context.Context, p tenant.Principal, sess *s
 	default:
 		return apierr.New(499, "cancelled", "the run was cancelled while waiting for approval", "")
 	}
+}
+
+// localProvider reports whether a provider keeps the payload on this machine: a scripted/dev provider, or an
+// OpenAI compatible server on a loopback host. Everything else (vendor APIs, unknown hosts) is external.
+func localProvider(name, host string) bool {
+	switch name {
+	case "scripted", "dev-echo":
+		return true
+	case "openai-compatible":
+		h := host
+		if i := strings.LastIndex(h, ":"); i >= 0 && !strings.Contains(h[i:], "]") {
+			h = h[:i]
+		}
+		h = strings.Trim(h, "[]")
+		if h == "localhost" {
+			return true
+		}
+		ip := net.ParseIP(h)
+		return ip != nil && ip.IsLoopback()
+	}
+	return false
 }

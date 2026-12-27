@@ -20,6 +20,8 @@ type secretPattern struct {
 	repl string // expand template; $1 keeps a leading group such as the key name
 }
 
+const secretWords = `password|passwd|passphrase|pass|pwd|secret|token|api[_\-]?key|apikey|authorization|credential|private[_\-]?key|cookie|session`
+
 var secretPatterns = []secretPattern{
 	{regexp.MustCompile(`(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)`), redactedMark},
 	{regexp.MustCompile(`(?i)\bBearer\s+[A-Za-z0-9._~+/=\-]{8,}`), redactedMark},
@@ -30,16 +32,35 @@ var secretPatterns = []secretPattern{
 	{regexp.MustCompile(`\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})`), redactedMark}, // GitHub
 	{regexp.MustCompile(`\bxox[abprs]-[A-Za-z0-9\-]{10,}`), redactedMark},                               // Slack
 	{regexp.MustCompile(`\bnbl_[A-Za-z0-9_\-]{12,}`), redactedMark},                                     // Nebula tokens
-	{regexp.MustCompile(`(?i)([A-Za-z0-9_.\-]*(?:password|passwd|secret|token|api[_\-]?key|apikey|authorization|credential)[A-Za-z0-9_.\-]*["']?\s*[:=]\s*["']?)[^\s"',;&}\[][^\s"',;&}]{2,}`), "${1}" + redactedMark},
+	// R47-03: whole Cookie / Set-Cookie header lines and JSON header members (values hold spaces and semicolons).
+	{regexp.MustCompile(`(?i)\b((?:set-)?cookie\s*:[ \t]*)[^\r\n"]+`), "${1}" + redactedMark},
+	{regexp.MustCompile(`(?i)("(?:set-)?cookie"\s*:\s*")[^"]*"`), "${1}" + redactedMark + `"`},
+	// quoted values may contain spaces: take everything up to the closing quote
+	{regexp.MustCompile(`(?i)([A-Za-z0-9_.\-]*(?:` + secretWords + `)[A-Za-z0-9_.\-]*["']?\s*[:=]\s*)(?:"[^"\r\n]*"|'[^'\r\n]*')`), `${1}"` + redactedMark + `"`},
+	{regexp.MustCompile(`(?i)([A-Za-z0-9_.\-]*(?:` + secretWords + `)[A-Za-z0-9_.\-]*["']?\s*[:=]\s*["']?)[^\s"',;&}\[][^\s"',;&}]{2,}`), "${1}" + redactedMark},
+	// short generic names need a word boundary (auth, sid) or a long high entropy value (key)
+	{regexp.MustCompile(`(?i)(\b(?:auth|sid)["']?\s*[:=]\s*["']?)[^\s"',;&}\[][^\s"',;&}]{2,}`), "${1}" + redactedMark},
+	{regexp.MustCompile(`(?i)(\bkey["']?\s*[:=]\s*["']?)[A-Za-z0-9+/_\-]{20,}`), "${1}" + redactedMark},
+	// OAuth style callback parameters
+	{regexp.MustCompile(`(?i)([?&](?:code|state|sid|session[_\-]?id)=)[^\s&"'#]+`), "${1}" + redactedMark},
+	// a 40 character base64 string close to the word "secret" (AWS secret access key)
+	{regexp.MustCompile(`(?i)(secret[^\r\n]{0,40}?[\s:="']+)[A-Za-z0-9/+]{40}\b`), "${1}" + redactedMark},
 	{regexp.MustCompile(`(?i)(://[^/\s:@]*:)[^@\s/\[][^@\s/]{2,}@`), "${1}" + redactedMark + "@"}, // password inside a URL
 }
 
 // Redact removes credential shaped text from s and returns the cleaned text and the number of replacements.
+// It is shape based and best effort: it cannot know a secret it does not recognise. The real control for what may
+// leave the tenant is the data class work of the AI gateway (ADR 0003), not this pass.
 func Redact(s string) (string, int) {
 	n := 0
 	for _, p := range secretPatterns {
-		n += len(p.re.FindAllStringIndex(s, -1))
-		s = p.re.ReplaceAllString(s, p.repl)
+		s = p.re.ReplaceAllStringFunc(s, func(m string) string {
+			r := p.re.ReplaceAllString(m, p.repl)
+			if r != m { // already redacted text is left alone and not counted again
+				n++
+			}
+			return r
+		})
 	}
 	return s, n
 }
