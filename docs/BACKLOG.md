@@ -552,3 +552,12 @@ Note: the review calls these X30.n; renamed X32.n here because X30 is the help e
 - [ ] X34.4 Notification channel extensions: webhook, email (SMTP), one chat tool; each separable, with a mock channel as the sample.
 - [ ] X34.5 Anomaly detection extension: seasonal baseline detector and threshold-free alerts over metrics; detector interface so others can ship detectors; optional AI explanation via the X33 interface.
 - [ ] X34.6 Ties: Home and Dashboards show alert state; the agent panel can list and silence alerts (approval needed); Help topics and a tour; sample alerts in the sample data extension.
+
+## X35 Job scheduler, service identities, reporting (user request 2026-12-27, docs/REQUIREMENTS.md)
+- [ ] X35.1 Design (ADR plus docs/SCHEDULER.md, docs/SERVICE-IDENTITIES.md, docs/REPORTING.md): scheduler interface (job, schedule, run, retry, concurrency, history, missed-run policy, idempotency), implementation choice per tenant (built-in extension, cloud scheduler extensions such as EventBridge/CloudWatch, cloud cron), service identity model (service principals or roles, credentials in the vault, scoped permissions, authorization on every run, rotation and revocation, no impersonation of the creator), how alerting (X34) and reporting use it, tenancy, limits, audit, security design review (S-numbers).
+- [ ] X35.2 Core interface and server: job and schedule types in `@nebula/sdk`, `contributes.scheduler` (implementations) and `contributes.jobs` (job kinds) points, run-as service identity, authorization checks, audit, admin on/off and implementation choice, conformance kit.
+- [ ] X35.3 Service identities in credential and user management: create, scope, rotate, revoke service principals; permissions encoded in the credential; admin UI; agent tools need approval.
+- [ ] X35.4 Built-in scheduler extension (our implementation; admin can turn it off or replace it).
+- [ ] X35.5 Cloud scheduler extension sample (EventBridge or cloud cron style adapter) to prove the interface is open; mock implementation as the sample and conformance target.
+- [ ] X35.6 Reporting extension: scheduled reports and exports of dashboards and saved queries (PDF/CSV/PNG as feasible), recipients through notification channels (X34), run as a service identity, report history; sample reports; Help topic and tour.
+- [ ] X35.7 Ties: alerting (X34.3) evaluates through the scheduler; Home shows job and report status; agent panel can list and pause jobs (approval needed).
