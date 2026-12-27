@@ -78,7 +78,7 @@ test("panel editor: query field and live preview, type picker, apply adds a v2 p
     await expect(page.getByText("Saved.")).toBeVisible();
     const d = await get("empty");
     expect(d.panels).toHaveLength(1);
-    expect(d.panels[0].viz).toEqual({ type: "nebula.viz.table", options: {} });
+    expect(d.panels[0].viz).toEqual({ type: "nebula.viz.table", version: "1.0.0", options: {} }); // the pack that draws it is installed: its version is saved with the panel
     expect(d.panels[0].queries[0].query).toMatchObject({ text: "typed in the field" });
     await context.close();
   } finally { await srv.stop(); }
