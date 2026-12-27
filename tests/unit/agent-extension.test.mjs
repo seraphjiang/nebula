@@ -42,6 +42,24 @@ const mount = (id, { perms = ["agent:contribute"], declared = manifest.contribut
 };
 const mountBlock = async (vnode) => { const host = win.document.createElement("div"); win.document.body.append(host); await act(() => { render(vnode, host); }); return host; };
 
+// R30-01: sensitive:false at runtime is honoured only for keys and providers the reviewed manifest declares as non-sensitive.
+test("a runtime sensitive:false cannot lower the reviewed default: only declared non-sensitive contexts and providers are sent without the opt-in", () => {
+  const sentKeys = (reg) => Object.keys(CX.buildContext({ path: "/", query: "", registry: reg, actions: [], components: [] }).extensions).sort();
+  const undeclared = mount("ext.a", { declared: { contextProviders: [{ id: "p" }] } });
+  undeclared.h.ctx.agent.publishContext("rows", { firstRow: { msg: "secret log line" } }, { sensitive: false });
+  undeclared.h.ctx.agent.registerContextProvider({ id: "p", description: "d", provide: () => ({ q: "select 1" }), sensitive: false });
+  assert.deepEqual(sentKeys(undeclared.reg), [], "a claim without a manifest declaration is ignored");
+  const flagged = mount("ext.b", { declared: { contexts: [{ key: "counts", sensitive: false }, { key: "rows" }], contextProviders: [{ id: "n", sensitive: false }] } });
+  flagged.h.ctx.agent.publishContext("counts", { panels: 3 }, { sensitive: false });
+  flagged.h.ctx.agent.publishContext("rows", { firstRow: { msg: "x" } }, { sensitive: false }); // declared, but not as non-sensitive
+  flagged.h.ctx.agent.publishContext("other", { n: 1 }); // declared nowhere, no claim
+  flagged.h.ctx.agent.registerContextProvider({ id: "n", description: "d", provide: () => ({ runs: 2 }), sensitive: false });
+  assert.deepEqual(sentKeys(flagged.reg), ["ext.b:counts", "ext.b:n"]);
+  const asked = mount("ext.c", { declared: { contexts: [{ key: "counts", sensitive: false }] } });
+  asked.h.ctx.agent.publishContext("counts", { panels: 1 }); // declared safe, but the extension did not claim it: stays sensitive
+  assert.deepEqual(sentKeys(asked.reg), []);
+});
+
 test("gating: needs the agent:contribute permission and a declaration in the manifest; denials are audited", () => {
   const noPerm = mount("ext.a", { perms: [] });
   assert.throws(() => noPerm.h.ctx.agent.registerTool({ name: "word_count", description: "d", inputSchema: {}, handler() {} }), /agent:contribute/);

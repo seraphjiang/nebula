@@ -16,7 +16,7 @@ export class NebulaApiError extends Error {
 
 export interface AuditEntry { at: number; extension: string; kind: "tool" | "contextProvider" | "renderer" | "slashCommand" | "view" | "point"; name: string; event: "registered" | "denied" | "ran" | "failed"; detail?: string }
 /** The agent part of a manifest's `contributes`: what an extension declared. */
-export interface AgentContributes { tools?: { name: string; readOnly?: boolean }[]; contextProviders?: { id: string }[]; renderers?: { id: string }[]; slashCommands?: { name: string }[]; views?: { id: string }[] }
+export interface AgentContributes { tools?: { name: string; readOnly?: boolean }[]; contextProviders?: { id: string; sensitive?: boolean }[]; contexts?: { key: string; sensitive?: boolean }[]; renderers?: { id: string }[]; slashCommands?: { name: string }[]; views?: { id: string }[] }
 
 export interface HostRegistry {
   routes: Map<string, RouteDef & { extensionId: string }>;
@@ -254,7 +254,9 @@ export function createHostContext(d: HostDeps): HostContext {
 
   const setContext: AgentApi["setContext"] = (key, snap, opts) => {
     const k = id + ":" + key;
-    const v = { extensionId: id, key, snapshot: snap, sensitive: opts?.sensitive !== false };
+    // A runtime claim never lowers the reviewed default: only a key the manifest declares in contributes.agent.contexts with sensitive false may be sent without the opt-in.
+    const reviewedSafe = d.declared?.contexts?.some((c) => c.key === key && c.sensitive === false) === true;
+    const v = { extensionId: id, key, snapshot: snap, sensitive: !(opts?.sensitive === false && reviewedSafe) };
     reg.contexts.set(k, v);
     reg.onChange();
     return track({ dispose() { if (reg.contexts.get(k) === v) { reg.contexts.delete(k); reg.onChange(); } } });
@@ -316,7 +318,8 @@ export function createHostContext(d: HostDeps): HostContext {
   agent.registerContextProvider = (def) => {
     gate("contextProvider", def.id);
     const key = id + "." + def.id;
-    const dd = put(reg.providers, key, { ...def, extensionId: id, key });
+    const reviewedSafe = d.declared?.contextProviders?.some((c) => c.id === def.id && c.sensitive === false) === true; // same rule as publishContext
+    const dd = put(reg.providers, key, { ...def, sensitive: !(def.sensitive === false && reviewedSafe), extensionId: id, key });
     record("contextProvider", def.id, "registered");
     return dd;
   };
