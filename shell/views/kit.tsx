@@ -100,6 +100,7 @@ export const VIEWS_CSS = `
 .nbv-row-actions{min-width:0}
 .nbv-cards .nb-select{min-width:0}
 }
+@media (min-width:641px){.nbv-cards .nb-table td{padding-top:8px;padding-bottom:8px}}
 .nbv-bar{display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap;margin:0 0 14px}
 .nbv-bar .nbv-grow{max-width:26rem}
 .nbv-bar .nb-input,.nbv-bar .nb-select{height:var(--nb-control-h-sm);font-size:var(--nb-text-sm)}

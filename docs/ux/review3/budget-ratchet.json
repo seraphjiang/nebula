@@ -1,5 +1,5 @@
 {
- "note": "No-regression ratchet: today's step counts (max) and content ratio minus 3 points (min). Lower the numbers when a fix lands. Pass 2 (2026-12-27) added the feedback flows, start-migration, the Store tab and the three new screens. Run: node scripts/ux-metrics.mjs --budget=ratchet Pass 2 lane F (X25.21 to X25.24): start-migration 7 to 5 (390: 8 to 6, 4 and 5 with one data source per type), migrate@1440 content 14% to 21%; configure:extension-policy@390 4 to 5 on purpose: the approved extensions of one publisher are a collapsed group on a phone, one step to open it (12 rows to 1). Lane E (X25.18, X25.19): added send-feedback-via-topbar; the inbox is measured with five items (ux-env.mjs), so its minimum content ratio went from 0.05 to 0.13 (1440) and 0.23 to 0.45 (390).",
+ "note": "No-regression ratchet: today's step counts (max) and content ratio minus 3 points (min). Lower the numbers when a fix lands. Pass 2 (2026-12-27) added the feedback flows, start-migration, the Store tab and the three new screens. Run: node scripts/ux-metrics.mjs --budget=ratchet Pass 2 lane F (X25.21 to X25.24): start-migration 7 to 5 (390: 8 to 6, 4 and 5 with one data source per type), migrate@1440 content 14% to 21%; configure:extension-policy@390 4 to 5 on purpose: the approved extensions of one publisher are a collapsed group on a phone, one step to open it (12 rows to 1). Lane E (X25.18, X25.19): added send-feedback-via-topbar; the inbox is measured with five items (ux-env.mjs), so its minimum content ratio went from 0.05 to 0.13 (1440) and 0.23 to 0.45 (390). X25.31 (lane H): content ratio minimum raised for Data sources, Extensions admin, Migration wizard and Feedback inbox at 1440 (measured 0.20, 0.19, 0.21, 0.20; minimum = measured minus 3 points). Home 0.29 to 0.27 because the Apps row was removed (X25.33). The Home minimum goes down from 0.29 to 0.26 on purpose and is the one loosened number: removing the Apps row that repeated the sidebar costs two points (0.29 measured before, 0.27 after).",
  "tasks": {
   "reach:Explorer@1440": {
    "steps": {
@@ -308,7 +308,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.29
+    "min": 0.26
    }
   },
   "home-empty@1440": {
@@ -400,7 +400,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.14
+    "min": 0.17
    }
   },
   "datasources-add@1440": {
@@ -443,6 +443,9 @@
   "admin-installed@1440": {
    "minFont": {
     "min": 10.5
+   },
+   "contentRatio": {
+    "min": 0.16
    }
   },
   "admin-store@1440": {
@@ -716,7 +719,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.13
+    "min": 0.17
    }
   },
   "feedback-inbox@390": {
@@ -724,7 +727,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.45
+    "min": 0.48
    }
   },
   "migrate-wizard@1440": {
@@ -732,7 +735,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.09
+    "min": 0.18
    }
   },
   "migrate-wizard@390": {
@@ -740,7 +743,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.31
+    "min": 0.34
    }
   }
  }

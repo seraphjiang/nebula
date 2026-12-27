@@ -209,3 +209,26 @@ test("Migration: a query converts with its fidelity report", async () => {
   assert.match(m.q('[data-testid="tq-report"]').textContent!, /stats count is rewritten/);
   m.unmount();
 });
+
+test("X25.31: New migration opens step 1 with a source already chosen (the first type that has a data source), a name and its data source, so the page is not four empty radios", async () => {
+  const b = backend();
+  const { m, x } = await mount(b);
+  await click(m.q('[data-testid="new-migration"]'));
+  assert.equal(m.q<HTMLInputElement>('[data-testid="source-type-opensearch"]').checked, true, "opensearch has a data source, splunk (listed first) has none");
+  assert.equal(m.q<HTMLInputElement>('[data-testid="source-type-splunk"]').checked, false);
+  assert.equal(m.q<HTMLInputElement>('[data-testid="name"]').value, "OpenSearch to OpenTelemetry");
+  assert.equal(m.q<HTMLSelectElement>('[data-testid="source-ds"]').value, "ds1", "the only data source of the type is preselected");
+  assert.equal(m.q<HTMLButtonElement>('[data-testid="next-1"]').disabled, false, "Continue is enabled without typing");
+  await pick(m.q('[data-testid="source-type-splunk"]'));
+  assert.equal(m.q<HTMLInputElement>('[data-testid="source-type-splunk"]').checked, true, "another card replaces the choice");
+  m.unmount();
+});
+
+test("X25.31: the automation path (newMigration) still starts blank", async () => {
+  const b = backend();
+  const { m, x } = await mount(b);
+  x.newMigration();
+  await settle();
+  assert.equal(m.qa<HTMLInputElement>('input[type="radio"][name="mg-type-source"]').filter((r) => r.checked).length, 0, "newMigration() is unchanged: nothing chosen");
+  m.unmount();
+});

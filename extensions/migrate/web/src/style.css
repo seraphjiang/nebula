@@ -73,3 +73,6 @@ code { font: var(--nb-text-xs) var(--nb-mono); }
 .mg-tile { display: flex; flex-direction: column; gap: 2px; width: 100%; min-height: 48px; padding: 10px 12px; text-align: left; font: inherit; color: var(--nb-fg); background: var(--nb-bg); border: 1px solid var(--nb-border); border-radius: var(--nb-radius); cursor: pointer; }
 .mg-tile:hover { background: var(--nb-hover); border-color: var(--nb-border-strong); }
 .mg-tile:focus-visible { outline: 2px solid var(--nb-focus, var(--nb-primary)); outline-offset: 2px; }
+/* X25.31: the source and target types are cards (the whole card is the radio), not four bare radios in a row */
+.mg-types > * { padding: 10px 14px; border: 1px solid var(--nb-border); border-radius: var(--nb-radius-lg); background: var(--nb-card); }
+.mg-types > :has(input:checked) { border-color: var(--nb-primary); }

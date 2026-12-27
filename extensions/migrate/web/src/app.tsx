@@ -195,7 +195,7 @@ function List({ x, st }: { x: Store; st: State }) {
       <Button variant="outline" data-testid="open-dashboards" onClick={() => x.openTool("dashboards")}>Import dashboards</Button>
     </>
   );
-  const actions = <>{tools}<Button data-testid="new-migration" onClick={() => x.newMigration()}><Icon name="plus" size={14} />New migration</Button></>;
+  const actions = <>{tools}<Button data-testid="new-migration" onClick={() => x.startBlank()}><Icon name="plus" size={14} />New migration</Button></>;
   return (
     <div class="mg-page" data-testid="migrate">
       <PageHeader title="Migration" description="Move logs, traces and metrics from another system into OpenTelemetry storage, and convert queries and dashboards. Every step can be previewed first." actions={st.jobs.length > 0 ? actions : undefined} />
@@ -204,7 +204,7 @@ function List({ x, st }: { x: Store; st: State }) {
       <div class="mg-main">
       {st.jobs.length === 0 ? (
         <EmptyState icon="arrow-right-left" title="No migrations yet" description="Choose a source on the right (Grafana dashboards included) and the wizard starts with it. You pick what to move, preview the plan, and nothing is written until you confirm."
-          actions={<><Button data-testid="new-migration" onClick={() => x.newMigration()}><Icon name="plus" size={14} />New migration</Button>{tools}</>} />
+          actions={<><Button data-testid="new-migration" onClick={() => x.startBlank()}><Icon name="plus" size={14} />New migration</Button>{tools}</>} />
       ) : (
         <ul class="mg-jobs" data-testid="jobs">
           {st.jobs.map((j) => (

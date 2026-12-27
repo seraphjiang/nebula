@@ -62,3 +62,10 @@
 .ds-tc { grid-row: 1 / span 2; grid-column: 2; align-self: center; font-weight: 600; }
 @media (max-width: 1100px) { .ds-cols { grid-template-columns: minmax(0, 1fr); } .ds-side { display: none; } }
 @media (max-width: 640px) { .ds-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ds-tile:first-child { grid-column: 1 / -1; } }
+/* X25.31: one button per type in the side panel (the whole row is the target) and the health glossary behind a disclosure */
+.ds-tl li > .ds-tb { display: grid; grid-template-columns: 1fr auto; column-gap: 8px; width: 100%; padding: 6px 8px; margin: 0; text-align: left; font: inherit; color: inherit; background: transparent; border: 1px solid var(--nb-border); border-radius: var(--nb-radius); cursor: pointer; }
+.ds-tb:hover { background: var(--nb-hover, var(--nb-muted-bg)); }
+.ds-tb .nbv-sub { grid-column: 1; margin: 0; }
+.ds-tb .ds-tc { grid-row: 1 / span 2; grid-column: 2; align-self: center; }
+.ds-help summary { cursor: pointer; font-size: var(--nb-text-xs); color: var(--nb-muted-fg); }
+.ds-help .ds-tl { margin-top: 8px; }

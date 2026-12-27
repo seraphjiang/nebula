@@ -2,13 +2,14 @@
 // (screenshots and short videos of the same flows). A flow starts on Home, signed in, and walks the shortest path a person would
 // take with mouse and keyboard. One step = one click, one typed field, one key press or one required decision (a choice from a list).
 import { ready } from "./ux-env.mjs";
+import { diagnose } from "./ux-diag.mjs";
 
 /** Thrown by a flow that cannot honestly run on this build (the runner records a skip with the reason, not a failure). */
 export class Skip extends Error {}
 
 export class Task {
   /** pace: ms to pause after each step so a recorded video is readable (0 when measuring). */
-  constructor(page, { pace = 0, mobile = false } = {}) { this.page = page; this.steps = []; this.pace = pace; this.mobile = mobile; }
+  constructor(page, { pace = 0, mobile = false, diagDir = "", diagName = "task" } = {}) { this.page = page; this.steps = []; this.pace = pace; this.mobile = mobile; this.diagDir = diagDir; this.diagName = diagName; }
   async #do(kind, label, action, until, timeout = 12000) {
     // phones hide the page h1 (the top bar carries the title): wait for the title there instead
     if (this.mobile && until) until = until.replace(/h1:text-is\("([^"]+)"\)/g, 'header :text-is("$1")');
@@ -17,7 +18,12 @@ export class Task {
       await action();
       if (until) await this.page.locator(until).first().waitFor({ state: "visible", timeout });
       else await this.page.locator(".nb-route-loading").waitFor({ state: "detached", timeout: 4000 }).catch(() => {});
-    } catch (e) { e.message = `step "${label}": ${String(e.message).split("\n")[0]}`; throw e; }
+    } catch (e) {
+      // X25.30: a step that fails or times out records where the page was (URL, visible text, screenshot) before the error leaves
+      e.message = `step "${label}": ${String(e.message).split("\n")[0]}`;
+      e.diagnostics = await diagnose(this.page, { dir: this.diagDir, name: `${this.diagName}-step${this.steps.length + 1}` });
+      throw e;
+    }
     this.steps.push({ kind, label, ms: Math.round(performance.now() - t0) });
     if (this.pace) await this.page.waitForTimeout(this.pace);
   }

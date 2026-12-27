@@ -61,7 +61,7 @@ export function InboxList({ x, onOpen, onNew, onExport }: { x: InboxStore; onOpe
             <button key={v} type="button" class="fb-chip" aria-pressed={st.category === v} data-testid={`f-kind-${v || "all"}`} onClick={() => { void x.filter({ category: v as never }); }}>{l}</button>
           ))}
         </div>
-        <Input label="Search" type="search" value={q} placeholder={st.admin ? "Words, a name or a page" : "Words or a page"} data-testid="f-search"
+        <Input aria-label="Search" type="search" value={q} placeholder={st.admin ? "Words, a name or a page" : "Words or a page"} data-testid="f-search"
           onInput={(e) => { const v = (e.target as HTMLInputElement).value; setQ(v); clearTimeout(timer.current); timer.current = setTimeout(() => void x.filter({ q: v }), 250); }} />
       </div>
       <div class="fb-live" aria-live="polite">{st.notice && <span class="nb-hint" data-testid="notice">{st.notice}</span>}</div>
@@ -78,7 +78,10 @@ export function InboxList({ x, onOpen, onNew, onExport }: { x: InboxStore; onOpe
               <tbody ref={rows} onKeyDown={onKey}>
                 {st.items.map((i) => (
                   <tr key={i.id} class="fb-row-item" data-testid={`row-${i.id}`} data-status={i.status} onClick={() => onOpen(i.id)}>
-                    <td><StatusDot tone={tone(i.status)}>{statusOf(i.status).label}</StatusDot></td>
+                    <td onClick={st.admin ? (e) => e.stopPropagation() : undefined}>{st.admin
+                      ? <Select aria-label={`Status of ${excerpt(i.text, 40)}`} value={i.status} options={STATUSES.map((o) => ({ value: o.value, label: o.label }))} disabled={st.busy === "status"} data-testid={`row-status-${i.id}`}
+                          onChange={(e) => void x.setStatus(i.id, (e.target as HTMLSelectElement).value as Status).catch(() => undefined)} />
+                      : <StatusDot tone={tone(i.status)}>{statusOf(i.status).label}</StatusDot>}</td>
                     <td class="fb-msg">
                       <button type="button" class="fb-open" data-open="" onClick={(e) => { e.stopPropagation(); onOpen(i.id); }}>
                         <Thumb i={i} />

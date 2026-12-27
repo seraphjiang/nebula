@@ -119,3 +119,50 @@ test("X25.21 start migration is at most 5 steps (6 on a phone), was 7 and 8", ()
   assert.ok(m.tasks["start-migration@1440"].steps <= 5);
   assert.ok(m.tasks["start-migration@390"].steps <= 6);
 });
+
+// X25.30: a step that times out records the page URL, a snippet of the visible text and a screenshot path
+import { mkdtempSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { diagnose, diagLine } from "../../scripts/lib/ux-diag.mjs";
+import { Task } from "../../scripts/lib/ux-flows.mjs";
+import { writeFileSync } from "node:fs";
+
+const fakePage = (over = {}) => ({
+  url: () => "http://127.0.0.1:1/traces?service=cart",
+  evaluate: async () => "Traces   \n  No traces match\t your filters ".repeat(40),
+  screenshot: async ({ path }) => writeFileSync(path, "png"),
+  locator: () => ({ first() { return this; }, click: async () => {}, waitFor: async () => { throw new Error("Timeout 12000ms exceeded.\n  waiting for locator"); }, }),
+  waitForTimeout: async () => {},
+  ...over,
+});
+
+test("diagnose returns the url, a collapsed and clipped text snippet and an existing screenshot file", async () => {
+  const dir = join(mkdtempSync(join(tmpdir(), "diag-")), "d");
+  const d = await diagnose(fakePage(), { dir, name: "correlate:metrics-to-traces@1440 run1", maxText: 80 });
+  assert.equal(d.url, "http://127.0.0.1:1/traces?service=cart");
+  assert.ok(d.text.length <= 80 && d.text.startsWith("Traces No traces match your filters"), d.text);
+  assert.ok(d.screenshot.startsWith(dir) && existsSync(d.screenshot) && !/[:@ ]/.test(d.screenshot.slice(dir.length)));
+  assert.match(diagLine(d), /url http:\/\/127\.0\.0\.1:1\/traces.*screenshot /);
+});
+
+test("diagnose never throws: a closed page gives empty fields, a failed screenshot keeps url and text", async () => {
+  const closed = fakePage({ url: () => { throw new Error("closed"); }, evaluate: async () => { throw new Error("closed"); }, screenshot: async () => { throw new Error("closed"); } });
+  assert.deepEqual(await diagnose(closed, { dir: join(tmpdir(), "diag-never") }), { url: "", text: "", screenshot: "" });
+  const noShot = await diagnose(fakePage({ screenshot: async () => { throw new Error("x"); } }), { dir: join(tmpdir(), "diag-noshot") });
+  assert.equal(noShot.screenshot, ""); assert.ok(noShot.url && noShot.text);
+});
+
+test("a Task step that times out carries the diagnostics on the error, and a passing step does not", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "diag-task-"));
+  const t = new Task(fakePage(), { diagDir: dir, diagName: "flow-1440-run1" });
+  await assert.rejects(() => t.click("a", "Open trace", "[data-testid=trace-results]"), (e) => {
+    assert.match(e.message, /^step "Open trace": Timeout 12000ms exceeded\.$/);
+    assert.equal(e.diagnostics.url, "http://127.0.0.1:1/traces?service=cart");
+    assert.match(e.diagnostics.text, /No traces match/);
+    assert.ok(existsSync(e.diagnostics.screenshot) && e.diagnostics.screenshot.endsWith("flow-1440-run1-step1.png"));
+    return true;
+  });
+  const ok = new Task(fakePage({ locator: () => ({ first() { return this; }, click: async () => {}, waitFor: async () => {} }) }), { diagDir: dir });
+  await ok.click("a", "fine", "h1"); assert.equal(ok.steps.length, 1);
+});

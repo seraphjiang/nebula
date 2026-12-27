@@ -31,3 +31,4 @@ test-results/
 extensions/explorer/web/index.css
 extensions/trace/web/index.css
 extensions/migrate/web/index.css
+docs/ux/**/diagnostics/

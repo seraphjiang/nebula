@@ -147,6 +147,12 @@ export function createStore(ctx: ExtensionContext, opts: { pollMs?: number } = {
 
     // ---- navigation
     newMigration() { set({ view: "wizard", step: 1, job: null, form: withDefaultTarget(blankForm()), error: "", hint: "", notice: "", confirm: "", tool: "" }); },
+    /** X25.31: the "New migration" button opens step 1 with a source already chosen (the first type that has a data source in this workspace, else the first type) and a name, like a tile does; one click on another card changes it. */
+    startBlank() {
+      const types = s.types?.sources ?? [];
+      const t = types.find((x) => dsFor(x.id).length > 0) ?? types[0];
+      if (t) api.startFrom(t.id); else api.newMigration();
+    },
     /** X25.21: a source tile starts the wizard with the source chosen (and its only data source, when there is one), a name and the target already set. */
     startFrom(type: string) {
       const d = desc("source", type);

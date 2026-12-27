@@ -23,6 +23,8 @@ const POLICY_HELP: Record<Policy, string> = {
 };
 
 /** Runs an action with a busy flag and inline error; returns true when it succeeded. */
+// X25.31: the granted permissions as one short line (first two, then "+n"), so the wide table says something in the space right of the name; phones keep the two column cards
+export const permsText = (g?: string[]) => !g || g.length === 0 ? "No permissions" : g.length <= 2 ? g.join(", ") : `${g.slice(0, 2).join(", ")} +${g.length - 2}`;
 function useAction() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -125,6 +127,7 @@ function InstalledTab(p: { o: Ops; version: number; changed(): void }) {
           {r.v?.pending && <> <Badge tone="primary">Update {r.v.pending.version}</Badge></>}
           {pend > 0 && <> <span data-testid={`pending-${r.e.id}`}><Badge tone="warning">{pend} permission{pend === 1 ? "" : "s"} to review</Badge></span></>}
           <span class="nbv-sub">{r.e.id}{r.e.publisher ? ` by ${r.e.publisher}` : ""}{r.e.verified && <> <span class="nbv-sig"><span class="nb-dot" data-tone="success" aria-hidden="true" />{sg.text}</span></>}</span></td>
+        {!narrow && <td data-label="Permissions" class="nbv-pol" data-testid={`perms-${r.e.id}`} title={(r.e.grantedPermissions ?? []).join(", ")}>{permsText(r.e.grantedPermissions)}</td>}
         <td data-label="Who can use it" class="nbv-pol" data-testid={`policy-${r.e.id}`}>{POLICY_SHORT[r.e.policy]}</td>
         <td data-label="Actions" class="nbv-act"><div class="nbv-actions nbv-row-actions">
           {act === "approve" && <Button size="sm" data-testid={`approve-${r.e.id}`} onClick={() => setDlg({ kind: "approve", row: r })}>Review and approve</Button>}
@@ -170,7 +173,7 @@ function InstalledTab(p: { o: Ops; version: number; changed(): void }) {
                   // X25.23: on a phone the many extensions of one publisher fold into one collapsed group (open while a filter or status is active)
                   const tbl = (rs: Row[], cap: string) => (
                     <div class="nbv-wrap nbv-cards"><Table caption={cap}>
-                      <thead><tr><th scope="col">Extension</th><th scope="col">Who can use it</th><th scope="col"><span class="nb-sr">Actions</span></th></tr></thead>
+                      <thead><tr><th scope="col">Extension</th>{!narrow && <th scope="col">Permissions</th>}<th scope="col">Who can use it</th><th scope="col"><span class="nb-sr">Actions</span></th></tr></thead>
                       <tbody>{rs.map((r) => renderRow(r))}</tbody>
                     </Table></div>
                   );
