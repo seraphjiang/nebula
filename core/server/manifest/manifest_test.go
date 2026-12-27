@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -204,6 +205,30 @@ func TestGraphFieldsRejected(t *testing.T) {
 	}
 	for name, frag := range bad {
 		if _, err := Parse([]byte(`{"id":"a.me","version":"1.0.0",` + gEng + `,` + frag + `}`)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+func TestVisualizationContributions(t *testing.T) {
+	mk := func(viz string) []byte {
+		return []byte(`{"id":"x.pack","version":"1.0.0","engines":{"nebula":"^0.1.0","viz":"^1.0.0"},"contributes":{"visualizations":[` + viz + `]}}`)
+	}
+	ok := `{"id":"x.viz.pie","version":"1.0.0","title":"Pie","optionsSchema":{"type":"object","properties":{"donut":{"type":"boolean"}}},"engines":{"viz":"^1.0.0"}}`
+	m, err := Parse(mk(ok))
+	if err != nil || len(m.Contributes.Visualizations) != 1 || m.Contributes.Visualizations[0].Engines.Viz != "^1.0.0" {
+		t.Fatalf("%+v %v", m, err)
+	}
+	huge := `{"id":"x.viz.big","version":"1.0.0","title":"Big","optionsSchema":{"description":"` + strings.Repeat("a", MaxVizSchemaBytes) + `"}}`
+	for name, body := range map[string]string{
+		"duplicate id":         ok + "," + ok,
+		"bad version":          `{"id":"x.viz.pie","version":"one","title":"Pie"}`,
+		"bad engines range":    `{"id":"x.viz.pie","version":"1.0.0","title":"Pie","engines":{"viz":"^^"}}`,
+		"schema too big":       huge,
+		"schema not compiling": `{"id":"x.viz.pie","version":"1.0.0","title":"Pie","optionsSchema":{"type":"nonsense"}}`,
+		"unknown field":        `{"id":"x.viz.pie","version":"1.0.0","title":"Pie","code":"x"}`,
+	} {
+		if _, err := Parse(mk(body)); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}

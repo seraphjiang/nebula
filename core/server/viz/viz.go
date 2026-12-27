@@ -1,0 +1,345 @@
+// Package viz is the server side of the visualization contract (ADR 0002, docs/VISUALIZATIONS.md). Visualization
+// types are extension contributions (contributes.visualizations); this package serves the resolved per tenant list,
+// lets an admin turn a whole pack or a single type off (kept per tenant in two config keys), checks type ids at
+// install and writes the changes to the audit log. It stores nothing of its own: a type's state derives from the
+// extension's state plus the two tenant settings.
+package viz
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"sort"
+	"sync"
+
+	"nebula.dev/nebula/core/server/apierr"
+	"nebula.dev/nebula/core/server/audit"
+	"nebula.dev/nebula/core/server/extensions"
+	"nebula.dev/nebula/core/server/manifest"
+	"nebula.dev/nebula/core/server/semver"
+	"nebula.dev/nebula/core/server/tenant"
+)
+
+// APIVersion is the visualization contract version this server and the shell implement (SDK VIZ_API_VERSION).
+const APIVersion = "1.0.0"
+
+// Tenant settings (config keys, tenant overridable). Both hold ids: type ids and extension (pack) ids.
+const (
+	KeyDisabledTypes = "viz.disabled"
+	KeyDisabledPacks = "viz.disabled_packs"
+)
+
+// Source is what the service needs of the extension service.
+type Source interface {
+	List(ctx context.Context, cursor string, limit int) (extensions.Page, error)
+	EntryURL(m *manifest.Manifest) string
+}
+
+// Settings reads and writes the two per tenant lists. config.Config backs it in the server (cmd/nebula/wire_xviz.go).
+type Settings interface {
+	Disabled(ctx context.Context, key string) []string
+	// Set replaces the list for the caller's tenant (an empty list removes the override).
+	Set(ctx context.Context, key string, ids []string) error
+}
+
+// Usage reports how many panels in how many dashboards use a type (the Dashboards module's save path keeps the
+// index). Optional: without it the list carries no usage.
+type Usage func(ctx context.Context, typeID string) (panels, dashboards int)
+
+type Options struct {
+	Source   Source
+	Settings Settings
+	Audit    *audit.Log
+	Usage    Usage
+}
+
+type Service struct {
+	o  Options
+	mu sync.Mutex // serialises read-modify-write of the settings
+}
+
+func New(o Options) *Service { return &Service{o: o} }
+
+// TypeInfo is one visualization type for the caller's tenant (api/openapi.yaml VisualizationType).
+type TypeInfo struct {
+	manifest.Visualization
+	Extension        string `json:"extension"`
+	ExtensionVersion string `json:"extensionVersion"`
+	// State is enabled, disabled (an admin turned the pack or the type off, or the pack is not on for the caller) or blocked
+	// (blocked or revoked extension, or an id clash).
+	State      string `json:"state"`
+	DisabledBy string `json:"disabledBy,omitempty"` // pack | type, when State is disabled
+	Bundle     string `json:"bundle,omitempty"`
+	// Incompatible says why the type cannot be mounted (built for another contract major, id clash); empty when it can.
+	Incompatible string     `json:"incompatible,omitempty"`
+	Usage        *TypeUsage `json:"usage,omitempty"`
+}
+
+// TypeUsage is how much saved content uses a type.
+type TypeUsage struct {
+	Panels     int `json:"panels"`
+	Dashboards int `json:"dashboards"`
+}
+
+// Pack is an extension that provides visualization types.
+type Pack struct {
+	Extension string   `json:"extension"`
+	Name      string   `json:"name,omitempty"`
+	Version   string   `json:"version"`
+	State     string   `json:"state"` // enabled | disabled | blocked
+	Types     []string `json:"types"`
+}
+
+type List struct {
+	APIVersion string     `json:"apiVersion"`
+	Items      []TypeInfo `json:"items"`
+	Packs      []Pack     `json:"packs"`
+}
+
+func principal(ctx context.Context) (tenant.Principal, error) {
+	p, ok := tenant.PrincipalFrom(ctx)
+	if !ok {
+		return p, apierr.Unauthorized("authentication required")
+	}
+	return p, nil
+}
+
+func requireAdmin(p tenant.Principal) error {
+	if !p.HasScope("admin") {
+		return apierr.Forbidden("forbidden", "turning visualization types on or off needs the admin scope", "Ask a tenant admin.")
+	}
+	return nil
+}
+
+func set(ids []string) map[string]bool {
+	m := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		m[id] = true
+	}
+	return m
+}
+
+// installed returns the extensions of the tenant that declare visualization types, with their parsed manifests.
+func (s *Service) installed(ctx context.Context) ([]extensions.Extension, []*manifest.Manifest, error) {
+	var exts []extensions.Extension
+	var ms []*manifest.Manifest
+	cursor := ""
+	for {
+		pg, err := s.o.Source.List(ctx, cursor, 200)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, e := range pg.Items {
+			if len(e.Manifest) == 0 {
+				continue
+			}
+			var m manifest.Manifest
+			if json.Unmarshal(e.Manifest, &m) != nil || len(m.Contributes.Visualizations) == 0 {
+				continue
+			}
+			exts, ms = append(exts, e), append(ms, &m)
+		}
+		if pg.NextCursor == nil {
+			break
+		}
+		cursor = *pg.NextCursor
+	}
+	return exts, ms, nil
+}
+
+// List resolves every type for the caller's tenant, in id order, and the packs that provide them.
+func (s *Service) List(ctx context.Context) (List, error) {
+	if _, err := principal(ctx); err != nil {
+		return List{}, err
+	}
+	exts, ms, err := s.installed(ctx)
+	if err != nil {
+		return List{}, err
+	}
+	offTypes, offPacks := set(s.o.Settings.Disabled(ctx, KeyDisabledTypes)), set(s.o.Settings.Disabled(ctx, KeyDisabledPacks))
+	out := List{APIVersion: APIVersion, Items: []TypeInfo{}, Packs: []Pack{}}
+	owner := map[string]string{} // type id -> extension that got it first (extensions come in id order)
+	for i, e := range exts {
+		m := ms[i]
+		packState, by := "enabled", ""
+		switch {
+		case e.Policy == "blocked" || e.State == "revoked":
+			packState = "blocked"
+		case offPacks[e.ID] || e.State != "enabled":
+			packState, by = "disabled", "pack"
+		}
+		pack := Pack{Extension: e.ID, Name: e.Name, Version: e.Version, State: packState, Types: []string{}}
+		for _, v := range m.Contributes.Visualizations {
+			ti := TypeInfo{Visualization: v, Extension: e.ID, ExtensionVersion: e.Version, State: packState, DisabledBy: by, Bundle: s.o.Source.EntryURL(m)}
+			if packState == "enabled" && offTypes[v.ID] {
+				ti.State, ti.DisabledBy = "disabled", "type"
+			}
+			if first, dup := owner[v.ID]; dup {
+				ti.State, ti.DisabledBy, ti.Incompatible = "blocked", "", fmt.Sprintf("id %s is already provided by %s", v.ID, first)
+			} else {
+				owner[v.ID] = e.ID
+				if v.Engines != nil && v.Engines.Viz != "" {
+					if ok, _ := semver.Satisfies(APIVersion, v.Engines.Viz); !ok {
+						ti.Incompatible = fmt.Sprintf("built for visualization contract %s, this server offers %s", v.Engines.Viz, APIVersion)
+					}
+				}
+			}
+			if s.o.Usage != nil && ti.Incompatible == "" {
+				if pn, dn := s.o.Usage(ctx, v.ID); pn > 0 {
+					ti.Usage = &TypeUsage{Panels: pn, Dashboards: dn}
+				}
+			}
+			out.Items = append(out.Items, ti)
+			pack.Types = append(pack.Types, v.ID)
+		}
+		out.Packs = append(out.Packs, pack)
+	}
+	sort.SliceStable(out.Items, func(a, b int) bool { return out.Items[a].ID < out.Items[b].ID })
+	return out, nil
+}
+
+// Get returns one type, or a 404.
+func (s *Service) Get(ctx context.Context, id string) (TypeInfo, error) {
+	l, err := s.List(ctx)
+	if err != nil {
+		return TypeInfo{}, err
+	}
+	for _, t := range l.Items {
+		if t.ID == id {
+			return t, nil
+		}
+	}
+	return TypeInfo{}, apierr.NotFound("visualization type "+id+" is not provided by any installed extension", "Use listVisualizations to see what is installed.")
+}
+
+// SetType turns one type on or off for the tenant (admin).
+func (s *Service) SetType(ctx context.Context, id string, enabled, dryRun bool) (TypeInfo, error) {
+	p, err := principal(ctx)
+	if err != nil {
+		return TypeInfo{}, err
+	}
+	if err := requireAdmin(p); err != nil {
+		return TypeInfo{}, err
+	}
+	t, err := s.Get(ctx, id)
+	if err != nil {
+		return TypeInfo{}, err
+	}
+	if t.State == "blocked" {
+		return TypeInfo{}, apierr.Conflict("viz_blocked", "visualization type "+id+" is blocked: "+nz(t.Incompatible, "its extension is blocked or revoked"), "Fix that first; an admin cannot turn a blocked type on.")
+	}
+	if !dryRun {
+		if err := s.update(ctx, KeyDisabledTypes, id, !enabled); err != nil {
+			return TypeInfo{}, err
+		}
+		s.record(ctx, "viz.type."+word(enabled), id, map[string]any{"extension": t.Extension, "usage": t.Usage})
+	}
+	if dryRun {
+		return t, nil
+	}
+	return s.Get(ctx, id)
+}
+
+// SetPack turns every type of an extension on or off for the tenant (admin). Saved dashboards are never changed;
+// they show the fallback panel until the pack is back.
+func (s *Service) SetPack(ctx context.Context, extID string, enabled, dryRun bool) (Pack, error) {
+	p, err := principal(ctx)
+	if err != nil {
+		return Pack{}, err
+	}
+	if err := requireAdmin(p); err != nil {
+		return Pack{}, err
+	}
+	find := func() (Pack, error) {
+		l, err := s.List(ctx)
+		if err != nil {
+			return Pack{}, err
+		}
+		for _, pk := range l.Packs {
+			if pk.Extension == extID {
+				return pk, nil
+			}
+		}
+		return Pack{}, apierr.NotFound("extension "+extID+" provides no visualization types", "Use listVisualizations to see the packs.")
+	}
+	pk, err := find()
+	if err != nil {
+		return Pack{}, err
+	}
+	if pk.State == "blocked" {
+		return Pack{}, apierr.Conflict("viz_blocked", "extension "+extID+" is blocked or revoked", "Change its policy in Extensions first.")
+	}
+	if dryRun {
+		return pk, nil
+	}
+	if err := s.update(ctx, KeyDisabledPacks, extID, !enabled); err != nil {
+		return Pack{}, err
+	}
+	s.record(ctx, "viz.pack."+word(enabled), extID, map[string]any{"types": pk.Types})
+	return find()
+}
+
+func word(enabled bool) string {
+	if enabled {
+		return "enable"
+	}
+	return "disable"
+}
+
+func nz(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
+}
+
+// update adds or removes id in the tenant's list under key.
+func (s *Service) update(ctx context.Context, key, id string, add bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cur := s.o.Settings.Disabled(ctx, key)
+	next := make([]string, 0, len(cur)+1)
+	for _, c := range cur {
+		if c != id {
+			next = append(next, c)
+		}
+	}
+	if add {
+		next = append(next, id)
+	}
+	sort.Strings(next)
+	return s.o.Settings.Set(ctx, key, next)
+}
+
+func (s *Service) record(ctx context.Context, action, target string, detail map[string]any) {
+	if s.o.Audit == nil {
+		return
+	}
+	_ = s.o.Audit.Record(ctx, audit.Entry{Action: action, Target: target, Outcome: "ok", Detail: detail})
+}
+
+// CheckInstall refuses an install whose visualization type ids are already provided by another installed extension of
+// the tenant (ids are unique per tenant, ADR 0002 section 3). Register it with extensions.Service.OnInstallCheck.
+func (s *Service) CheckInstall(ctx context.Context, m *manifest.Manifest) error {
+	if len(m.Contributes.Visualizations) == 0 {
+		return nil
+	}
+	exts, ms, err := s.installed(ctx)
+	if err != nil {
+		return err
+	}
+	for i, e := range exts {
+		if e.ID == m.ID {
+			continue
+		}
+		for _, have := range ms[i].Contributes.Visualizations {
+			for _, want := range m.Contributes.Visualizations {
+				if have.ID == want.ID {
+					return apierr.Conflict("viz_id_clash", fmt.Sprintf("visualization type %s is already provided by %s", want.ID, e.ID),
+						"Type ids are unique per tenant. Remove that extension or pick another id.")
+				}
+			}
+		}
+	}
+	return nil
+}

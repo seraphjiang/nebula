@@ -21,6 +21,7 @@ tags:
   - { name: config }
   - { name: flags }
   - { name: sampledata }
+  - { name: visualizations }
   - { name: feedback }
   - { name: migrate }
 paths:
@@ -400,6 +401,59 @@ paths:
         - { name: point, in: query, schema: { type: string }, description: Only this point id }
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/ExtensionPoint" } } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  # >>> paths:X28 (visualizations as extensions, docs/adr/0002-visualizations-as-extensions.md)
+  /v1/visualizations:
+    get:
+      operationId: listVisualizations
+      x-nebula-scope: read
+      tags: [visualizations]
+      summary: Visualization types the installed extensions provide for the caller's tenant, with their state (enabled, disabled by pack or by type, blocked) and the packs that provide them
+      x-nebula-mcp: { readOnly: true }
+      parameters:
+        - { name: category, in: query, schema: { enum: [basic, time, geo, text, builder, experimental] } }
+        - { name: state, in: query, schema: { enum: [enabled, disabled, blocked] } }
+        - { name: shape, in: query, schema: { enum: [table, timeseries, trace] }, description: Only types that accept this data shape }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/VisualizationList" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/visualizations/{id}:
+    get:
+      operationId: getVisualization
+      x-nebula-scope: read
+      tags: [visualizations]
+      summary: One visualization type with its schemas
+      x-nebula-mcp: { readOnly: true }
+      parameters: [ { $ref: "#/components/parameters/ExtensionId" } ]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/VisualizationType" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    patch:
+      operationId: setVisualizationState
+      x-nebula-scope: admin
+      tags: [visualizations]
+      summary: Turn one visualization type on or off for this tenant (admin). Saved dashboards are not changed; their panels show the fallback until it is back on.
+      x-nebula-mcp: { readOnly: false, requiresApproval: true }
+      parameters: [ { $ref: "#/components/parameters/ExtensionId" }, { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/VisualizationToggle" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/VisualizationType" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/visualization-packs/{id}:
+    patch:
+      operationId: setVisualizationPackState
+      x-nebula-scope: admin
+      tags: [visualizations]
+      summary: Turn every visualization type of an extension (a pack) on or off for this tenant (admin)
+      x-nebula-mcp: { readOnly: false, requiresApproval: true }
+      parameters: [ { $ref: "#/components/parameters/ExtensionId" }, { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/VisualizationToggle" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/VisualizationPack" } } } }
         default: { $ref: "#/components/responses/Error" }
   # >>> paths:M1b (extension store)
   /v1/audit:
@@ -1767,6 +1821,56 @@ components:
               version: { type: string }
               index: { type: integer }
               data: { type: object, additionalProperties: true }
+    # >>> schemas:X28
+    VisualizationToggle:
+      type: object
+      required: [enabled]
+      additionalProperties: false
+      properties:
+        enabled: { type: boolean }
+    VisualizationPack:
+      type: object
+      required: [extension, version, state, types]
+      properties:
+        extension: { type: string }
+        name: { type: string }
+        version: { type: string }
+        state: { enum: [enabled, disabled, blocked] }
+        types: { type: array, items: { type: string } }
+    VisualizationType:
+      type: object
+      required: [id, version, title, extension, extensionVersion, state]
+      description: A contributes.visualizations entry plus what core resolved for the tenant.
+      properties:
+        id: { type: string }
+        version: { type: string }
+        title: { type: string }
+        description: { type: string }
+        icon: { type: string }
+        category: { enum: [basic, time, geo, text, builder, experimental] }
+        aliases: { type: array, items: { type: string } }
+        engines: { type: object, properties: { viz: { type: string } } }
+        accepts: { type: array, items: { type: object } }
+        optionsSchema: { type: object }
+        editorSchema: { type: object }
+        capabilities: { type: array, items: { type: string } }
+        interactions: { type: array, items: { type: string } }
+        preview: { type: string }
+        sizeHint: { type: object }
+        extension: { type: string, description: The extension (pack) that provides the type. }
+        extensionVersion: { type: string }
+        state: { enum: [enabled, disabled, blocked] }
+        disabledBy: { enum: [pack, type], description: Why it is disabled. }
+        bundle: { type: string, description: URL of the owning extension's web entry, lazily imported by the shell. }
+        incompatible: { type: string, description: Why the type cannot be mounted (other contract major, id clash). }
+        usage: { type: object, required: [panels, dashboards], properties: { panels: { type: integer }, dashboards: { type: integer } } }
+    VisualizationList:
+      type: object
+      required: [apiVersion, items, packs]
+      properties:
+        apiVersion: { type: string, description: The visualization contract version the server implements (VIZ_API_VERSION). }
+        items: { type: array, items: { $ref: "#/components/schemas/VisualizationType" } }
+        packs: { type: array, items: { $ref: "#/components/schemas/VisualizationPack" } }
     # >>> schemas:M1b
     RegistryInstallRequest:
       type: object

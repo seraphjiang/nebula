@@ -31,14 +31,15 @@ type Gate interface {
 }
 
 type Service struct {
-	gate        Gate
-	st          store.Store
-	cat         *manifest.Catalog
-	cfg         Config
-	now         func() time.Time
-	ui          func(ctx context.Context) BootUI
-	deps        *extdeps.Service
-	onUninstall []func(ctx context.Context, tenantID, id string)
+	gate         Gate
+	st           store.Store
+	cat          *manifest.Catalog
+	cfg          Config
+	now          func() time.Time
+	ui           func(ctx context.Context) BootUI
+	deps         *extdeps.Service
+	onUninstall  []func(ctx context.Context, tenantID, id string)
+	installCheck []func(ctx context.Context, m *manifest.Manifest) error
 }
 
 func New(st store.Store, cat *manifest.Catalog, cfg Config) *Service {
@@ -52,6 +53,12 @@ func (s *Service) SetUI(f func(ctx context.Context) BootUI) { s.ui = f }
 // for extensions (storage, preferences) delete it. Call it before the server starts handling requests. Hooks must not fail the uninstall.
 func (s *Service) OnUninstall(f func(ctx context.Context, tenantID, id string)) {
 	s.onUninstall = append(s.onUninstall, f)
+}
+
+// OnInstallCheck registers a check every install runs before anything is written (for example the visualization id
+// clash check of core/server/viz). An error refuses the install. Call it before the server starts handling requests.
+func (s *Service) OnInstallCheck(f func(ctx context.Context, m *manifest.Manifest) error) {
+	s.installCheck = append(s.installCheck, f)
 }
 
 // SetGate installs the revocation gate. Call it before the server starts handling requests.
@@ -485,6 +492,11 @@ func (s *Service) prepareInstall(ctx context.Context, req InstallRequest) (*mani
 		return nil, store.TenantExt{}, err
 	} else if exists {
 		return nil, store.TenantExt{}, apierr.Conflict("already_installed", req.ID+" is already installed", "Use updateExtensionPolicy to change it.")
+	}
+	for _, chk := range s.installCheck {
+		if err := chk(ctx, entry.Manifest); err != nil {
+			return nil, store.TenantExt{}, err
+		}
 	}
 	if bad := missing(req.GrantPermissions, entry.Manifest.Permissions); len(bad) > 0 {
 		return nil, store.TenantExt{}, apierr.Validation("cannot grant permissions the extension does not request",
