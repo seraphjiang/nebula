@@ -2,6 +2,7 @@ package migrate_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -369,5 +370,74 @@ func TestSeverityAndIDs(t *testing.T) {
 	}
 	if migrate.NormKind("SPAN_KIND_SERVER") != "SERVER" || migrate.NormStatus("STATUS_CODE_ERROR") != "ERROR" {
 		t.Fatal("kind/status")
+	}
+}
+
+// R21-01: a job that does not come from the operator CLI (a tenant, the API, the agent) must not name env or file
+// secret references (arbitrary read primitive) or its own checkpoint path (arbitrary write location). These tests fail
+// when the guard in Job.CheckOrigin / Env.Open / Session.Run is removed.
+func TestR2101TenantJobsRefuseEnvFileSecretsAndCheckpointPath(t *testing.T) {
+	env := newEnv(&memSource{n: 10}, newSink())
+	tenant := func(mod func(j *migrate.Job)) *migrate.Job {
+		j := job(t, "", "")
+		j.Origin = migrate.OriginTenant
+		mod(j)
+		return j
+	}
+	for name, mod := range map[string]func(*migrate.Job){
+		"env ref": func(j *migrate.Job) {
+			j.Source.Secrets = map[string]migrate.SecretRef{"password": {Env: "NEBULA_MASTER_KEY"}}
+		},
+		"file ref": func(j *migrate.Job) {
+			j.Sink.Secrets = map[string]migrate.SecretRef{"password": {File: "/proc/self/environ"}}
+		},
+		"checkpoint": func(j *migrate.Job) { j.Run.Checkpoint = "/etc/cron.d/x" },
+	} {
+		if _, err := env.Open(context.Background(), tenant(mod)); err == nil || !strings.Contains(err.Error(), "operator") {
+			t.Errorf("%s: tenant job accepted: %v", name, err)
+		}
+	}
+	// the zero value of Job is a tenant job: forgetting to set the origin is safe
+	var j migrate.Job
+	j.Source.Secrets = map[string]migrate.SecretRef{"p": {Env: "X"}}
+	if j.CheckOrigin() == nil {
+		t.Error("zero origin must be restrictive")
+	}
+	// host resolved credentials are fine and reach the factory
+	var got string
+	reg := migrate.NewRegistry()
+	_ = reg.RegisterSource(migrate.SourceType{Descriptor: migrate.Descriptor{ID: "mem", Label: "m", Owner: "t", Signals: []migrate.Signal{migrate.Logs}},
+		New: func(_ context.Context, p migrate.Params) (migrate.Source, error) {
+			got, _ = p.Secret("password")
+			return &memSource{n: 3}, nil
+		}})
+	_ = reg.RegisterSink(migrate.SinkType{Descriptor: migrate.Descriptor{ID: "mem", Label: "m", Owner: "t", Signals: []migrate.Signal{migrate.Logs}},
+		New: func(context.Context, migrate.Params) (migrate.Sink, error) { return newSink(), nil }})
+	env2 := &migrate.Env{Registry: reg, HTTP: func([]string) (*http.Client, error) { return http.DefaultClient, nil }}
+	ok := tenant(func(j *migrate.Job) { j.Source.Resolved = map[string]string{"password": "from-vault"} })
+	sess, err := env2.Open(context.Background(), ok)
+	if err != nil || got != "from-vault" {
+		t.Fatalf("%v %q", err, got)
+	}
+	// Run: a tenant job must be given the host's checkpoint path, and one set on the job is refused even past Open.
+	sess.Job.Run.Checkpoint = "/tmp/evil.json"
+	if _, err := sess.Run(context.Background(), migrate.RunOptions{CheckpointPath: filepath.Join(t.TempDir(), "cp.json")}); err == nil {
+		t.Error("Run accepted a tenant checkpoint path")
+	}
+	if b, _ := json.Marshal(ok); strings.Contains(string(b), "from-vault") {
+		t.Error("resolved credential serialised")
+	}
+}
+
+func TestRunReportsProgress(t *testing.T) {
+	src, snk := &memSource{n: 180}, newSink()
+	sess, _ := newEnv(src, snk).Open(context.Background(), job(t, filepath.Join(t.TempDir(), "cp.json"), ""))
+	var last migrate.Progress
+	n := 0
+	if _, err := sess.Run(context.Background(), migrate.RunOptions{OnProgress: func(p migrate.Progress) { last = p; n++ }}); err != nil {
+		t.Fatal(err)
+	}
+	if n < 4 || last.Done != 3 || last.Tasks != 3 || last.Records[migrate.Logs] != 180 {
+		t.Fatalf("%d %+v", n, last)
 	}
 }

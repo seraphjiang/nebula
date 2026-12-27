@@ -24,6 +24,41 @@ type Job struct {
 	Selection SelectionSpec `yaml:"selection" json:"selection"`
 	Mapping   Mapping       `yaml:"mapping" json:"mapping"`
 	Run       RunSpec       `yaml:"run" json:"run"`
+	// Origin says who wrote the job. The zero value is the restrictive one: only the operator CLI (ParseJob,
+	// LoadJob) produces OperatorOrigin. A job built by the server from a tenant or an API call keeps OriginTenant.
+	Origin Origin `yaml:"-" json:"-"`
+}
+
+// Origin of a job.
+type Origin int
+
+const (
+	// OriginTenant is a job that came from a tenant or the API (R21-01): no env or file secret references, no checkpoint
+	// path of its own. Credentials come only from the host (Endpoint.Resolved, taken from the vault).
+	OriginTenant Origin = iota
+	// OriginOperator is a job file read by the operator's CLI.
+	OriginOperator
+)
+
+// CheckOrigin enforces R21-01: an env or file SecretRef is an arbitrary read primitive (any environment variable or
+// readable file becomes a credential sent to a host the job names), and a checkpoint path is an arbitrary write
+// location. Both are refused unless the job comes from the operator CLI.
+func (j *Job) CheckOrigin() error {
+	if j.Origin == OriginOperator {
+		return nil
+	}
+	for _, ep := range []struct {
+		name string
+		e    Endpoint
+	}{{"source", j.Source}, {"sink", j.Sink}} {
+		if len(ep.e.Secrets) > 0 {
+			return fmt.Errorf("job: %s.secrets (env or file references) are only allowed in operator job files; use a datasource or a stored credential", ep.name)
+		}
+	}
+	if j.Run.Checkpoint != "" {
+		return fmt.Errorf("job: run.checkpoint is only allowed in operator job files; the server owns checkpoint files")
+	}
+	return nil
 }
 
 // Endpoint is the source or the sink of a job.
@@ -35,6 +70,9 @@ type Endpoint struct {
 	AllowedAddressRanges []string             `yaml:"allowedAddressRanges" json:"allowedAddressRanges,omitempty"`
 	// Mapping is source specific mapping configuration (tables, indices, fields), passed in Selection.Options["mapping"].
 	Mapping map[string]any `yaml:"mapping" json:"mapping,omitempty"`
+	// Resolved holds credentials the host looked up itself (the vault of a datasource). Never read from a file or
+	// the API request, never serialised.
+	Resolved map[string]string `yaml:"-" json:"-"`
 }
 
 // SecretRef names an environment variable or a file holding a secret.
@@ -98,7 +136,7 @@ func (d Duration) MarshalJSON() ([]byte, error) { return json.Marshal(time.Durat
 // D returns the time.Duration.
 func (d Duration) D() time.Duration { return time.Duration(d) }
 
-// ParseJob decodes a job file strictly (unknown keys are errors), applies defaults and validates it.
+// ParseJob decodes an operator job file strictly (unknown keys are errors), applies defaults and validates it.
 func ParseJob(b []byte) (*Job, error) {
 	var j Job
 	dec := yaml.NewDecoder(bytes.NewReader(b))
@@ -123,13 +161,14 @@ func ParseJob(b []byte) (*Job, error) {
 	} else if j.Run.Retries == 0 {
 		j.Run.Retries = 3
 	}
+	j.Origin = OriginOperator // a file given to the CLI is the operator's
 	if err := j.Validate(); err != nil {
 		return nil, err
 	}
 	return &j, nil
 }
 
-// LoadJob reads and parses a job file.
+// LoadJob reads and parses an operator job file.
 func LoadJob(path string) (*Job, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {

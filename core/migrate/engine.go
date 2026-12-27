@@ -65,6 +65,9 @@ func (e *Env) secrets(ep Endpoint, which string) (func(string) (string, bool), e
 		read = ReadSecretFileDefault
 	}
 	vals := map[string]string{}
+	for k, v := range ep.Resolved {
+		vals[k] = v
+	}
 	for _, name := range sortedKeys(ep.Secrets) {
 		r := ep.Secrets[name]
 		switch {
@@ -109,6 +112,9 @@ func (s *Session) Close() error {
 func (e *Env) Open(ctx context.Context, j *Job) (*Session, error) {
 	if e.Registry == nil || e.HTTP == nil {
 		return nil, errors.New("migrate: Env needs Registry and HTTP")
+	}
+	if err := j.CheckOrigin(); err != nil {
+		return nil, err
 	}
 	st, ok := e.Registry.Source(j.Source.Type, e.Allow)
 	if !ok {
@@ -295,6 +301,20 @@ type Result struct {
 type RunOptions struct {
 	Resume  bool // continue an existing checkpoint (required when one exists)
 	Restart bool // discard an existing checkpoint
+	// CheckpointPath is the host chosen checkpoint file. A job that does not come from the operator CLI must use it
+	// (and must not set run.checkpoint); an operator job may use either.
+	CheckpointPath string
+	// OnProgress is called at the start and after every task (from several goroutines, serialised).
+	OnProgress func(Progress)
+}
+
+// Progress is the live state of a run.
+type Progress struct {
+	Tasks   int              `json:"tasks"`
+	Done    int              `json:"done"`
+	Skipped int              `json:"skipped"`
+	Failed  int              `json:"failed"`
+	Records map[Signal]int64 `json:"records"`
 }
 
 // Run moves the data. Tasks already done in the checkpoint are skipped (Resume). It returns a non nil error when
@@ -302,11 +322,18 @@ type RunOptions struct {
 func (s *Session) Run(ctx context.Context, opt RunOptions) (*Result, error) {
 	start := time.Now()
 	j := s.Job
-	if j.Run.Checkpoint == "" {
+	if err := j.CheckOrigin(); err != nil {
+		return nil, err
+	}
+	cpPath := opt.CheckpointPath
+	if cpPath == "" {
+		cpPath = j.Run.Checkpoint
+	}
+	if cpPath == "" {
 		return nil, errors.New("run.checkpoint is required (a file path)")
 	}
 	fp := j.Fingerprint(s.From, s.To)
-	cp, err := OpenCheckpoint(j.Run.Checkpoint, fp, j.Name, opt.Resume, opt.Restart)
+	cp, err := OpenCheckpoint(cpPath, fp, j.Name, opt.Resume, opt.Restart)
 	if err != nil {
 		return nil, err
 	}
@@ -328,6 +355,19 @@ func (s *Session) Run(ctx context.Context, opt RunOptions) (*Result, error) {
 	}
 	res := &Result{Tasks: len(tasks), Records: map[Signal]int64{}}
 	var mu sync.Mutex
+	report := func() { // caller holds mu
+		if opt.OnProgress == nil {
+			return
+		}
+		rec := map[Signal]int64{}
+		for k, v := range res.Records {
+			rec[k] = v
+		}
+		opt.OnProgress(Progress{Tasks: res.Tasks, Done: res.Done, Skipped: res.Skipped, Failed: res.Failed, Records: rec})
+	}
+	mu.Lock()
+	report()
+	mu.Unlock()
 	lim := newLimiter(j.Run.RecordsPerSecond)
 	ch := make(chan task)
 	var wg sync.WaitGroup
@@ -352,6 +392,7 @@ func (s *Session) Run(ctx context.Context, opt RunOptions) (*Result, error) {
 					cp.Mark(t.key, &TaskState{Status: "done", Records: n})
 				}
 				serr := cp.Save()
+				report()
 				mu.Unlock()
 				if serr != nil {
 					s.env.logf("checkpoint save failed: %v", serr)
@@ -362,7 +403,10 @@ func (s *Session) Run(ctx context.Context, opt RunOptions) (*Result, error) {
 feed:
 	for _, t := range tasks {
 		if cp.Done(t.key) {
+			mu.Lock()
 			res.Skipped++
+			report()
+			mu.Unlock()
 			continue
 		}
 		select {
