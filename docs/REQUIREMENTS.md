@@ -167,3 +167,9 @@ Interpretation: beyond visual polish, redesign the interaction model and informa
 > not all page need time range, but could be resued component? how could we design a core extension? or we could it core module? or just core modle extension. ? rest of suggestion is good
 
 Interpretation: time range is opt-in per page, built as a reusable component; the rest of the six X24 recommendations are accepted. Decision recorded in X24.0.
+
+## Standing UX design review (2026-12-27, verbatim)
+
+> we need add one more ux design review, that go through and explore every featurea, and evaluate static ux and cacluate information desity and naviaton effort, easy to find , easy to config easy to add data or easy to switch to correlate feature. if use it to improve feature. raise the bar
+
+Interpretation: a standing, independent UX review role (separate from the code and security reviewer). It walks every feature in a real browser, scores static UX, measures information density and navigation effort (clicks, steps, time to reach a feature or finish a task), and rates findability, configuration, adding data and switching between correlated features. Its findings feed fix lanes; the bar is raised each pass.

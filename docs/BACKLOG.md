@@ -305,3 +305,8 @@ Merge with `npm test && git commit`; tests that build a partial server need Conf
 - [ ] R32-02 Shell confirm dialog inherits styles from document-level custom properties (and agent panel open roots): audit shell roots for tokens not redefined inside the root (follow-up to R32-01)
 - [ ] X24.2b Explorer remaining from UX-FLOWS 3.3: severity-stacked histogram with drag-to-brush, Context tab in expanded row, Wrap/Live, [ and ] keys, field sidebar groups, cramped data source select at 390px; X24.2 S1-S5 delivered and deployed (ctx.time, scope bar, zero-input first run, field:value search with compiled PPL, events list, states)
 - [ ] X24.5 Metrics and Traces adopt ctx.time (X24.3 prerequisite for range following across pages)
+
+## X25 Standing UX design review (user request 2026-12-27)
+- [ ] X25.1 Independent UX review pass 1: walk every feature in a browser (light, dark, 390px), score static UX, measure information density (content vs chrome area, text per screen, controls per screen) and navigation effort (clicks and steps from Home to each feature and to each core task: find, configure, add data, switch to a correlated signal), publish docs/UX-REVIEW-3.md with a scorecard and ranked fix list, screenshots under docs/ux/review3/
+- [ ] X25.2 Fix lanes from the pass 1 ranked list (each lane merges behind green tests; re-measure the same metrics after)
+- [ ] X25.3 Make the review recurring: scripts/ux-metrics.mjs computes the density and effort numbers so every pass is comparable; a regression budget in tests; the bar is raised every pass
