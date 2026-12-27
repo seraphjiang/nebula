@@ -537,8 +537,43 @@
   },
   {
    "id": "e2e-isolation",
-   "title": "Browser e2e (node:test): isolation.test.mjs, dev.test.mjs",
-   "command": "node --test --test-concurrency=1 tests/e2e/isolation.test.mjs tests/e2e/dev.test.mjs",
+   "title": "Browser e2e (node:test): isolation.test.mjs",
+   "command": "node --test --test-concurrency=1 tests/e2e/isolation.test.mjs",
+   "weight": 60,
+   "needs": [
+    "build-bin",
+    "build-ext"
+   ],
+   "browser": true,
+   "cpu": 2,
+   "paths": [
+    "tests/e2e/**",
+    "tests/ext/**",
+    "tests/harness/**",
+    "packages/testkit/**",
+    "extensions/**",
+    "shell/**",
+    "packages/**",
+    "**/*.go",
+    "go.mod",
+    "go.sum",
+    "api/**",
+    "schema/**"
+   ],
+   "graph": [
+    "shell",
+    "sdk",
+    "ui",
+    "ext:*",
+    "contract",
+    "server"
+   ],
+   "timeoutSec": 1200
+  },
+  {
+   "id": "e2e-dev",
+   "title": "Browser e2e (node:test): dev.test.mjs",
+   "command": "node --test --test-concurrency=1 tests/e2e/dev.test.mjs",
    "weight": 60,
    "needs": [
     "build-bin",

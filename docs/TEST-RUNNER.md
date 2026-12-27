@@ -55,7 +55,7 @@ Shared mutable state was the reason the old chain had to be serial. Now:
 
 - `ui-e2e` (tests/ui, 28 spec files, fully parallel inside): 4 Playwright shards, `NEBULA_UI_WORKERS=3` each. Every shard starts its own server from the one prebuilt binary. `--check-parity --deep` lists each shard and proves the union is the full list with no overlap.
 - `go-wasmhost-1..4`: wasmhost is the longest package (three tests of 25 to 40 seconds each), split with `-run` and `-skip`; the last part is "everything named in none of the others", so a new test lands somewhere by construction. Other heavy packages (hygiene, auth, core/dev, extstore, datasource, httpapi with cmd/nebula and agent) get their own group; the rest share `go-rest`.
-- The 8 browser e2e files (`node --test`) are split in four groups of two files; `tsc` projects in two groups.
+- The 8 browser e2e files (`node --test`) are split in five groups (the dev supervisor test, the longest, alone; the rest in pairs); `tsc` projects in two groups.
 - Vanilla stays one Playwright group (small).
 
 ## Flake policy
