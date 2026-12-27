@@ -250,9 +250,15 @@ const notify = (m: { level: string; title: string; body?: string }) => {
   close.style.cssText = "width:24px;height:24px";
   close.firstElementChild!.setAttribute("width", "14");
   close.addEventListener("click", () => t.remove());
+  // short by default (errors stay longer), paused while the pointer or focus is on it, never longer than the person needs
+  const ms = m.level === "error" ? 6000 : 3000;
+  let timer = setTimeout(() => t.remove(), ms);
+  const hold = () => clearTimeout(timer);
+  const resume = () => { clearTimeout(timer); timer = setTimeout(() => t.remove(), 1500); };
+  t.addEventListener("pointerenter", hold); t.addEventListener("pointerleave", resume);
+  t.addEventListener("focusin", hold); t.addEventListener("focusout", resume);
   t.append(iconEl(m.level === "error" ? "alert-circle" : m.level === "success" ? "check-circle" : m.level === "warning" ? "alert-triangle" : "info", 18), body, close);
   toasts.append(t);
-  setTimeout(() => t.remove(), 6000);
 };
 
 // ---- registry, routing ----
@@ -414,7 +420,7 @@ async function route() {
   // closed: no other code (another extension, the page) can reach into this root through host.shadowRoot
   const root2 = attachShadow.call(host, { mode: "closed" });
   const hostStyle = document.createElement("style");
-  hostStyle.textContent = ":host{display:block;contain:content;color:var(--nb-fg);font:var(--nb-font-size)/var(--nb-leading) var(--nb-font)}";
+  hostStyle.textContent = ":host{display:block;contain:style;color:var(--nb-fg);font:var(--nb-font-size)/var(--nb-leading) var(--nb-font)}";
   root2.append(hostStyle);
   for (const s of ext?.manifest?.web?.styles ?? []) {
     const l = document.createElement("link");

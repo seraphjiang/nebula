@@ -197,21 +197,25 @@ export function useToast() {
 export function ToastProvider(p: { children?: ComponentChildren }) {
   const [items, setItems] = useState<ToastItem[]>([]);
   const seq = useRef(0);
-  const dismiss = useCallback((id: number) => setItems((l) => l.filter((t) => t.id !== id)), []);
+  const timers = useRef(new Map<number, ReturnType<typeof setTimeout>>());
+  const dismiss = useCallback((id: number) => { clearTimeout(timers.current.get(id)); timers.current.delete(id); setItems((l) => l.filter((t) => t.id !== id)); }, []);
+  const arm = useCallback((id: number, ms: number) => { clearTimeout(timers.current.get(id)); timers.current.set(id, setTimeout(() => dismiss(id), ms)); }, [dismiss]);
+  const hold = (id: number) => { clearTimeout(timers.current.get(id)); };
   const toast = useCallback((t: ToastOpts) => {
     const id = ++seq.current;
     setItems((l) => [...l, { ...t, id }]);
-    const d = t.durationMs ?? 5000;
-    if (d > 0) setTimeout(() => dismiss(id), d);
+    const d = t.durationMs ?? (t.variant === "error" ? 6000 : 3000);
+    if (d > 0) arm(id, d);
     return id;
-  }, [dismiss]);
+  }, [dismiss, arm]);
   const ctx = useMemo(() => ({ toast, dismiss }), [toast, dismiss]);
   return (
     <ToastCtx.Provider value={ctx}>
       {p.children}
       <div class="nb-toasts" role="region" aria-label="Notifications" aria-live="polite">
         {items.map((t) => (
-          <div key={t.id} class={cx("nb-toast", t.variant && t.variant !== "default" && `nb-toast-${t.variant}`)} role={t.variant === "error" ? "alert" : "status"}>
+          <div key={t.id} class={cx("nb-toast", t.variant && t.variant !== "default" && `nb-toast-${t.variant}`)} role={t.variant === "error" ? "alert" : "status"}
+            onPointerEnter={() => hold(t.id)} onPointerLeave={() => arm(t.id, 1500)} onFocusIn={() => hold(t.id)} onFocusOut={() => arm(t.id, 1500)}>
             <Icon name={t.variant === "success" ? "check-circle" : t.variant === "error" ? "alert-circle" : "info"} size={18} />
             <div class="nb-toast-body"><div class="nb-toast-title">{t.title}</div>{t.description && <div class="nb-hint">{t.description}</div>}</div>
             <button type="button" class="nb-iconbtn" style="width:24px;height:24px" aria-label="Dismiss" onClick={() => dismiss(t.id)}><Icon name="x" size={14} /></button>
