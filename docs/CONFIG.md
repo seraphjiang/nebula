@@ -90,6 +90,8 @@ log:
 | `feedback.max_items` | int | `5000` | `NEBULA_FEEDBACK_MAX_ITEMS` |  | hot | Most feedback items kept per tenant. |
 | `feedback.rate_per_hour` | int | `20` | `NEBULA_FEEDBACK_RATE_PER_HOUR` |  | hot | Most feedback items one user can send per hour (0 = no limit). |
 | `feedback.tenant_quota_mb` | int | `200` | `NEBULA_FEEDBACK_TENANT_QUOTA_MB` |  | hot | Total screenshot storage per tenant, in MB. When it is full new feedback is refused until an admin deletes handled items. |
+| `feedback.user_max_items` | int | `50` | `NEBULA_FEEDBACK_USER_MAX_ITEMS` |  | hot | Most feedback items one person keeps stored (0 = no per person cap). Counted inside the tenant limit, so one person cannot fill it. |
+| `feedback.user_quota_mb` | int | `20` | `NEBULA_FEEDBACK_USER_QUOTA_MB` |  | hot | Screenshot storage one person may use, in MB (0 = no per person cap). Counted inside the tenant quota. |
 | `flags.defaults` | map | `(empty)` | `NEBULA_FLAGS_DEFAULTS` |  | hot | Overrides the default variant of flags declared in code, as key=variant pairs (for boolean flags on or off). |
 | `flags.enabled` | bool | `true` | `NEBULA_FLAGS_ENABLED` |  | hot | Master switch. When false every flag serves its default and rules are ignored. |
 | `flags.global` | json | `[]` | `NEBULA_FLAGS_GLOBAL` |  | hot | Platform flag definitions: a JSON list of flag objects (key, kind, variants, default, kill, rules). The only place rules can target other tenants. |

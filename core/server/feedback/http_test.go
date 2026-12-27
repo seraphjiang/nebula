@@ -113,3 +113,27 @@ func TestHTTPFlow(t *testing.T) {
 		t.Errorf("bad id accepted: %d", c)
 	}
 }
+
+func TestHTTPSubmitRefusesAPITokens(t *testing.T) {
+	cat, _ := manifest.Scan(t.TempDir())
+	sp, _ := spec.Parse(api.Spec)
+	s, _, _ := newSvc(t, func(l *Limits) { l.RatePerHour = 0 })
+	auth := httpapi.TokenAuth{
+		"sess": {TenantID: "A", UserID: "u", Roles: []string{"member"}, Scopes: []string{"read"}},
+		"tok":  {TenantID: "A", UserID: "u", Roles: []string{"token"}, Scopes: []string{"read", "write", "admin"}},
+	}
+	srv, err := httpapi.New(httpapi.Config{Version: "t", AllowUnhandled: true, Auth: []httpapi.Authenticator{auth}, Modules: []httpapi.Module{s.Module()}},
+		sp, extensions.New(store.NewMemory(), cat, extensions.Config{}), cat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(srv)
+	defer ts.Close()
+	body := `{"category":"idea","text":"hi","route":"/"}`
+	if c, m := do(t, ts, "sess", "POST", "/v1/feedback", body); c != 201 {
+		t.Errorf("session: %d %v", c, m)
+	}
+	if c, m := do(t, ts, "tok", "POST", "/v1/feedback", body); c != 403 {
+		t.Errorf("token (even admin scope): %d %v", c, m)
+	}
+}

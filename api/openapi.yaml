@@ -1115,8 +1115,9 @@ paths:
     post:
       operationId: feedbackSubmit
       x-nebula-scope: read
+      x-nebula-session-only: true
       tags: [feedback]
-      summary: Send feedback to the admins of this tenant. Any signed-in user may (the read scope is the lowest one; the handler rate limits per user and caps sizes). Not an MCP tool, a person sends it.
+      summary: Send feedback to the admins of this tenant. Needs a signed-in user session (scope read is the floor); an API token or an OAuth grant is refused with 403 session_required whatever its scopes. The handler rate limits per user, caps what one user keeps stored and caps sizes (images at most 16 megapixels, thumbnails 400 px). Not an MCP tool, a person sends it.
       parameters: [ { $ref: "#/components/parameters/IdempotencyKey" } ]
       requestBody:
         required: true

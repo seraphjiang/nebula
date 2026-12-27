@@ -24,6 +24,7 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -44,6 +45,9 @@ const (
 	KeyImageMaxKB  = "feedback.image_max_kb"
 	KeyQuotaMB     = "feedback.tenant_quota_mb"
 	KeyMaxItems    = "feedback.max_items"
+	// Per user caps inside the tenant quota (R36-04): one person cannot fill the workspace's feedback storage.
+	KeyUserMaxItems = "feedback.user_max_items"
+	KeyUserQuotaMB  = "feedback.user_quota_mb"
 )
 
 // Hard limits that are not configurable (the request body ceiling of the server is 1 MiB).
@@ -53,7 +57,12 @@ const (
 	MaxThumbBytes  = 24 << 10
 	MaxContext     = 16 << 10
 	MaxDimension   = 8192
-	maxRouteLen    = 512
+	// MaxPixels caps width times height (R36-05): a small file can declare a huge canvas and the admin's browser would
+	// decode it to width*height*4 bytes. The client scales to 1600 px, so 16 Mpx (4096x4096) is generous.
+	MaxPixels = 16 << 20
+	// MaxThumbSide caps the inbox thumbnail's sides (the client draws it at most 320 px).
+	MaxThumbSide = 400
+	maxRouteLen  = 512
 )
 
 var (
@@ -88,11 +97,14 @@ type Limits struct {
 	ImageMaxKB  int
 	QuotaMB     int
 	MaxItems    int
+	// UserMaxItems and UserQuotaMB cap what one user keeps stored (0 = no per user cap).
+	UserMaxItems int
+	UserQuotaMB  int
 }
 
 // DefaultLimits are used when no configuration is wired (tests).
 func DefaultLimits() Limits {
-	return Limits{Enabled: true, RatePerHour: 20, ImageMaxKB: 512, QuotaMB: 200, MaxItems: 5000}
+	return Limits{Enabled: true, RatePerHour: 20, ImageMaxKB: 512, QuotaMB: 200, MaxItems: 5000, UserMaxItems: 50, UserQuotaMB: 20}
 }
 
 // Options configure the service.
@@ -110,7 +122,13 @@ type Service struct {
 	log *slog.Logger
 	mu  sync.Mutex
 	hit map[string][]time.Time // tenant/user -> submit times inside the last hour (in memory: a restart resets it, which is fine for a courtesy limit)
+	// sub serialises the quota check and the insert (with the transaction, so the check and the insert are one step).
+	sub       sync.Mutex
+	lastPrune time.Time
 }
+
+// maxRateKeys bounds the in-memory rate map (R36-07): past it, the oldest windows are dropped.
+const maxRateKeys = 10000
 
 // Open opens <dir>/feedback.db (memory for an empty dir).
 func Open(dir string, o Options) (*Service, error) {
@@ -288,6 +306,9 @@ func SniffImage(b []byte) (mime string, w, h int, err error) {
 	if w < 1 || h < 1 || w > MaxDimension || h > MaxDimension {
 		return "", 0, 0, fmt.Errorf("the image is %dx%d; sides must be 1 to %d pixels", w, h, MaxDimension)
 	}
+	if int64(w)*int64(h) > MaxPixels {
+		return "", 0, 0, fmt.Errorf("the image is %dx%d (%d megapixels); at most %d megapixels are accepted", w, h, int64(w)*int64(h)>>20, MaxPixels>>20)
+	}
 	return mime, w, h, nil
 }
 
@@ -379,6 +400,12 @@ func (s *Service) Submit(ctx context.Context, rq SubmitRequest) (*Item, error) {
 	if err != nil {
 		return nil, err
 	}
+	// A person sends feedback from a signed-in session. An API token or an OAuth grant (an automation or an MCP client) is
+	// refused whatever its scopes, so a leaked read token cannot fill the inbox (X26.2).
+	if slices.Contains(p.Roles, "token") || slices.Contains(p.Roles, "oauth") {
+		s.audit(ctx, "feedback.submit", "", "denied", map[string]any{"reason": "not_a_session"})
+		return nil, apierr.Forbidden("session_required", "feedback can only be sent from a signed-in session, not with an API token", "Sign in to the web app and send it from there.")
+	}
 	lim := s.limits(ctx)
 	if !lim.Enabled {
 		return nil, apierr.Forbidden("feedback_disabled", "feedback is switched off by the operator", "Set "+KeyEnabled+" to true to allow it.")
@@ -405,8 +432,12 @@ func (s *Service) Submit(ctx context.Context, rq SubmitRequest) (*Item, error) {
 		if rq.Image == nil {
 			return nil, apierr.Validation("a thumbnail needs an image", "")
 		}
-		if thumb, tmime, _, _, err = decodeImage(rq.Thumbnail.Data, rq.Thumbnail.Mime, MaxThumbBytes); err != nil {
+		var tw, th int
+		if thumb, tmime, tw, th, err = decodeImage(rq.Thumbnail.Data, rq.Thumbnail.Mime, MaxThumbBytes); err != nil {
 			return nil, err
+		}
+		if tw > MaxThumbSide || th > MaxThumbSide {
+			return nil, apierr.Validation(fmt.Sprintf("the thumbnail is %dx%d; at most %d pixels on a side", tw, th, MaxThumbSide), "Send a smaller preview.")
 		}
 	}
 	var ctxJSON string
@@ -424,22 +455,7 @@ func (s *Service) Submit(ctx context.Context, rq SubmitRequest) (*Item, error) {
 		}
 		ctxJSON = string(b)
 	}
-	// Rate limit per user (a sliding window of one hour), checked before anything is stored.
-	if err := s.takeToken(p, lim, s.o.Now()); err != nil {
-		s.audit(ctx, "feedback.submit", "", "denied", map[string]any{"reason": "rate_limited"})
-		return nil, err
-	}
-	// Quota: number of items and stored image bytes per tenant.
-	var n int
-	var used int64
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(blob_bytes),0) FROM feedback WHERE tenant = ?`, p.TenantID).Scan(&n, &used); err != nil {
-		return nil, err
-	}
 	add := int64(len(img) + len(thumb))
-	if n >= lim.MaxItems || used+add > int64(lim.QuotaMB)<<20 {
-		s.audit(ctx, "feedback.submit", "", "denied", map[string]any{"reason": "quota"})
-		return nil, apierr.New(http.StatusUnprocessableEntity, "feedback_quota_exceeded", "this workspace has reached its feedback storage limit", "An admin can delete handled feedback to free space.")
-	}
 	id, now := newID("fb_"), s.o.Now().UTC().Format(time.RFC3339)
 	name := p.Name
 	if name == "" {
@@ -448,8 +464,41 @@ func (s *Service) Submit(ctx context.Context, rq SubmitRequest) (*Item, error) {
 	if len(name) > 120 {
 		name = name[:120]
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO feedback(tenant,id,user_id,user_name,category,text,route,status,image,image_mime,image_w,image_h,thumb,thumb_mime,context,blob_bytes,created_at,updated_at)
-		VALUES(?,?,?,?,?,?,?,'new',?,?,?,?,?,?,?,?,?,?)`, p.TenantID, id, p.UserID, name, rq.Category, text, rq.Route, nilIfEmpty(img), imime, iw, ih, nilIfEmpty(thumb), tmime, ctxJSON, add, now, now)
+	// Quota check, rate token and insert are one step: the lock orders concurrent submits in this process and the
+	// transaction keeps the check and the insert together. The rate token is spent only after the quota check passed (R36-04).
+	s.sub.Lock()
+	err = func() error {
+		tx, err := s.db.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		var n, un int
+		var used, uused int64
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(blob_bytes),0), COALESCE(SUM(user_id = ?),0), COALESCE(SUM(CASE WHEN user_id = ? THEN blob_bytes ELSE 0 END),0) FROM feedback WHERE tenant = ?`,
+			p.UserID, p.UserID, p.TenantID).Scan(&n, &used, &un, &uused); err != nil {
+			return err
+		}
+		if n >= lim.MaxItems || used+add > int64(lim.QuotaMB)<<20 {
+			s.audit(ctx, "feedback.submit", "", "denied", map[string]any{"reason": "quota"})
+			return apierr.New(http.StatusUnprocessableEntity, "feedback_quota_exceeded", "this workspace has reached its feedback storage limit", "An admin can delete handled feedback to free space.")
+		}
+		if (lim.UserMaxItems > 0 && un >= lim.UserMaxItems) || (lim.UserQuotaMB > 0 && uused+add > int64(lim.UserQuotaMB)<<20) {
+			s.audit(ctx, "feedback.submit", "", "denied", map[string]any{"reason": "user_quota"})
+			return apierr.New(http.StatusUnprocessableEntity, "feedback_user_quota_exceeded", "you have reached the limit of stored feedback for one person", "Wait until an admin has handled your earlier feedback.")
+		}
+		if err := s.takeToken(p, lim, s.o.Now()); err != nil {
+			s.audit(ctx, "feedback.submit", "", "denied", map[string]any{"reason": "rate_limited"})
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO feedback(tenant,id,user_id,user_name,category,text,route,status,image,image_mime,image_w,image_h,thumb,thumb_mime,context,blob_bytes,created_at,updated_at)
+			VALUES(?,?,?,?,?,?,?,'new',?,?,?,?,?,?,?,?,?,?)`, p.TenantID, id, p.UserID, name, rq.Category, text, rq.Route, nilIfEmpty(img), imime, iw, ih, nilIfEmpty(thumb), tmime, ctxJSON, add, now, now)
+		if err != nil {
+			return err
+		}
+		return tx.Commit()
+	}()
+	s.sub.Unlock()
 	if err != nil {
 		return nil, err
 	}
@@ -473,6 +522,7 @@ func (s *Service) takeToken(p tenant.Principal, lim Limits, now time.Time) error
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	cut := now.Add(-time.Hour)
+	s.prune(now)
 	h := s.hit[k][:0:0]
 	for _, t := range s.hit[k] {
 		if t.After(cut) {
@@ -485,6 +535,31 @@ func (s *Service) takeToken(p tenant.Principal, lim Limits, now time.Time) error
 	}
 	s.hit[k] = append(h, now)
 	return nil
+}
+
+// prune drops rate windows that have no hit inside the last hour, at most once a minute, and keeps the map bounded
+// (R36-07). The caller holds s.mu.
+func (s *Service) prune(now time.Time) {
+	if len(s.hit) <= maxRateKeys && now.Sub(s.lastPrune) < time.Minute {
+		return
+	}
+	s.lastPrune = now
+	cut := now.Add(-time.Hour)
+	for k, ts := range s.hit {
+		if len(ts) == 0 || !ts[len(ts)-1].After(cut) {
+			delete(s.hit, k)
+		}
+	}
+	for len(s.hit) > maxRateKeys { // still too many live windows: drop the ones whose last hit is oldest
+		var ok string
+		var ot time.Time
+		for k, ts := range s.hit {
+			if l := ts[len(ts)-1]; ok == "" || l.Before(ot) {
+				ok, ot = k, l
+			}
+		}
+		delete(s.hit, ok)
+	}
 }
 
 // ---- read ----
@@ -574,7 +649,19 @@ func (s *Service) Get(ctx context.Context, id string, withImage bool) (*Item, er
 	if err != nil {
 		return nil, err
 	}
-	return s.item(ctx, p, id, withImage, true)
+	it, err := s.item(ctx, p, id, withImage, true)
+	if err == nil && withImage && p.HasScope("admin") && (it.Image != "" || it.Context != nil) && p.UserID != it.SubmittedBy {
+		// R36-06: screenshots and page context can hold customer data; record who read what (never the content).
+		kinds := []string{}
+		if it.Image != "" {
+			kinds = append(kinds, "screenshot")
+		}
+		if it.Context != nil {
+			kinds = append(kinds, "context")
+		}
+		s.audit(ctx, "feedback.view", id, "ok", map[string]any{"kinds": kinds, "owner": it.SubmittedBy})
+	}
+	return it, err
 }
 
 // ListQuery filters the list.
