@@ -45,6 +45,8 @@ export interface ExtensionContext {
   readonly points: PointsApi;
   /** The shared time range (X24.0). Opt-in: use it on a page that has a time range; call time.unlink() to keep a range of the page's own. */
   readonly time: TimeApi;
+  /** What the shell can say about the page the person is on: a picture and a description of it (X26). Each call needs its permission. */
+  readonly page: PageApi;
 }
 
 // ---------- UI (framework-agnostic micro-frontend contract) ----------
@@ -91,13 +93,66 @@ export interface ThemeApi {
   subscribe(fn: (mode: "light" | "dark") => void): Disposable;
 }
 
+export interface DialogDef {
+  /** Shown in the header and used as the accessible name. */
+  title: string;
+  mount: MountFn;
+  /** "wide" for dialogs with a preview. Default "default". */
+  size?: "default" | "wide";
+  /** Called once after the dialog is closed by any means (Escape, close button, handle.close(), dispose). */
+  onClose?(): void;
+}
+export interface DialogHandle extends Disposable { close(): void }
+
 export interface UiApi {
   registerRoute(def: RouteDef): Disposable;
   registerNav(item: NavItem): Disposable;
   registerCommand(cmd: CommandDef): Disposable;
   registerPanel(def: PanelDef): Disposable;
+  /**
+   * A modal dialog the shell draws (title, close button, Escape, focus trap, focus return) around your content. The content is
+   * mounted into its own closed shadow root with your manifest styles; `mount` is a normal MountFn (props.route is the current page).
+   * Works from anywhere, also when none of your routes is open. One dialog per extension: opening another closes the first.
+   */
+  openDialog(def: DialogDef): DialogHandle;
   navigate(path: string, opts?: { replace?: boolean }): void;
   notify(msg: { level: "info" | "success" | "warning" | "error"; title: string; body?: string }): void;
+}
+
+// ---------- Page (capture and context, X26) ----------
+
+export interface PageCapture {
+  /** PNG data URL of the visible page. Elements marked data-nebula-redact are blank, secret inputs are masked, shell dialogs are left out. */
+  dataUrl: string;
+  width: number;
+  height: number;
+  /** "dom": rendered in the page, no prompt. "display-media": the browser's own picker was used (it asks the person) because rendering was not possible. */
+  method: "dom" | "display-media";
+  /** How many elements were blanked because they are marked data-nebula-redact or hold a secret. */
+  blanked: number;
+}
+/** One thing that would be sent, in the shape the agent panel uses for what the model receives. */
+export interface PageContextEntry {
+  id: string;
+  label: string;
+  /** True when the item only goes out after the person opted in to page data (extension snapshots, the query string). */
+  sensitive: boolean;
+  /** Included in `data` (non-sensitive, or the person opted in). */
+  included: boolean;
+  /** The real JSON of the item, truncated for display; empty when it is withheld. */
+  json: string;
+  bytes: number;
+}
+export interface PageContextReport {
+  entries: PageContextEntry[];
+  /** Exactly what would be sent: the included entries, keyed by id. Never contains secrets or tokens (masked at every depth). */
+  data: Record<string, unknown>;
+}
+export interface PageApi {
+  /** Needs the "page:capture" permission. Rejects with a clear message when neither rendering nor the browser picker is possible. */
+  capture(opts?: { signal?: AbortSignal }): Promise<PageCapture>;
+  /** Needs the "page:context" permission. includeSensitive false (the default) keeps extension page data out. */
+  context(opts?: { includeSensitive?: boolean }): PageContextReport;
 }
 
 // ---------- Data ----------
