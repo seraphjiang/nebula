@@ -23,6 +23,7 @@ tags:
   - { name: sampledata }
   - { name: visualizations }
   - { name: feedback }
+  - { name: journeys }
   - { name: migrate }
 paths:
   /healthz:
@@ -1238,6 +1239,78 @@ paths:
       responses:
         "204": { description: Deleted }
         default: { $ref: "#/components/responses/Error" }
+  # >>> paths:X33.2 (journey telemetry, docs/REPLAY.md, docs/TRACE.md)
+  /v1/journeys:
+    get:
+      operationId: journeyList
+      x-nebula-scope: read
+      tags: [journeys]
+      summary: Recorded journeys of this tenant, newest first. A person sees only their own; an admin (journey:read) may pass user to read someone else's, and every such read is written to the audit log. Empty unless telemetry.journey.mode is server.
+      x-nebula-mcp: { readOnly: true }
+      parameters:
+        - { name: user, in: query, schema: { type: string, maxLength: 128 }, description: "Admin only: whose journeys. Omit or `me` for your own." }
+        - { $ref: "#/components/parameters/Cursor" }
+        - { $ref: "#/components/parameters/Limit" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/JourneyPage" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: journeyIngest
+      x-nebula-scope: read
+      x-nebula-session-only: true
+      tags: [journeys]
+      summary: Send a batch of journey steps recorded by the shell (convention nebula.journey v1, docs/REPLAY.md section 2). Needs a signed-in session. Refused with 404 journey_disabled unless telemetry.journey.mode is server. The server validates strictly, re-redacts, stamps source, tenant and person from the credential and ignores any such field in the body. At most 64 KB, 200 steps, 100 logs. Not an MCP tool, the shell sends it.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/JourneyBatch" } } }
+      responses:
+        "202": { description: Accepted (possibly with dropped fields), content: { application/json: { schema: { $ref: "#/components/schemas/JourneyIngestResult" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: journeyDelete
+      x-nebula-scope: read
+      tags: [journeys]
+      summary: Delete journeys of a person. `user=me` deletes your own; any other user needs admin. Audited.
+      x-nebula-mcp: { readOnly: false, requiresApproval: true }
+      parameters:
+        - { name: user, in: query, required: true, schema: { type: string, maxLength: 128 } }
+        - { $ref: "#/components/parameters/DryRun" }
+      responses:
+        "200": { description: Deleted, content: { application/json: { schema: { type: object, required: [deleted], properties: { deleted: { type: integer } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/journeys/pause:
+    get:
+      operationId: journeyPauseGet
+      x-nebula-scope: read
+      tags: [journeys]
+      summary: Whether recording of your own journeys is paused
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/JourneyPause" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      operationId: journeyPauseSet
+      x-nebula-scope: read
+      x-nebula-session-only: true
+      tags: [journeys]
+      summary: Pause or resume recording of your own journeys. A paused person's batches are dropped by the server. Not an MCP tool.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/JourneyPause" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/JourneyPause" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/journeys/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, pattern: "^[0-9A-HJKMNP-TV-Z]{26}$" } }
+    get:
+      operationId: journeyGet
+      x-nebula-scope: read
+      tags: [journeys]
+      summary: One journey with its steps and logs. Your own, or (admin, journey:read) anyone's in this tenant; reading someone else's is audited.
+      x-nebula-mcp: { readOnly: true }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Journey" } } } }
+        default: { $ref: "#/components/responses/Error" }
   # >>> paths:M9.6 (migration extension, nebula.migrate)
   /v1/migrate/types:
     get:
@@ -1454,6 +1527,7 @@ components:
             theme: { type: string, description: Name of the theme the shell loads by default }
             automation: { type: object, required: [enabled], properties: { enabled: { type: boolean, description: Whether window.nebula.commands and window.nebula.page are active }, autoConfirm: { type: boolean, description: "Test mode only: scripted commands may pre-approve destructive actions with confirm: true" } } }
             devtools: { type: object, required: [enabled], properties: { enabled: { type: boolean, description: "Config ui.devtools.enabled: the shell publishes window.nebula.diagnostics (recent API calls, extension load timings) to administrators" } } }
+            journey: { type: object, required: [mode], properties: { mode: { enum: [off, local, server], description: "Config telemetry.journey.mode as it applies to this tenant: off records nothing, local keeps steps in the browser tab only, server sends redacted steps to POST /v1/journeys" } } }
     Extension:
       type: object
       required: [id, version, state, policy]
@@ -2334,6 +2408,131 @@ components:
         createdAt: { type: string }
         updatedAt: { type: string }
     # >>> schemas:X26
+    JourneyPause:
+      type: object
+      required: [paused]
+      additionalProperties: false
+      properties: { paused: { type: boolean } }
+    JourneyScalar:
+      type: [string, number, boolean]
+      maxLength: 256
+    JourneyExpect:
+      type: object
+      required: [kind]
+      additionalProperties: false
+      properties:
+        kind: { enum: [route, element, text-code, count, request, state] }
+        target: { type: string, maxLength: 128 }
+        value: { $ref: "#/components/schemas/JourneyScalar" }
+        withinMs: { type: integer, minimum: 0, maximum: 60000 }
+    JourneyStep:
+      type: object
+      additionalProperties: false
+      required: [index, spanId, at, route, action, outcome]
+      properties:
+        index: { type: integer, minimum: 0, maximum: 100000 }
+        spanId: { type: string, pattern: "^[0-9a-f]{16}$" }
+        at: { type: string, format: date-time }
+        durationMs: { type: integer, minimum: 0 }
+        cause: { type: integer, minimum: 0 }
+        route: { type: string, pattern: "^/[A-Za-z0-9/:_.-]{0,127}$" }
+        params: { type: object, maxProperties: 8, additionalProperties: { $ref: "#/components/schemas/JourneyScalar" } }
+        paramsDropped: { type: array, maxItems: 16, items: { type: string, maxLength: 40 } }
+        queryKeys: { type: array, maxItems: 16, items: { type: string, maxLength: 40 } }
+        ext:
+          type: object
+          additionalProperties: false
+          required: [id, version]
+          properties: { id: { type: string, maxLength: 80 }, version: { type: string, maxLength: 40 } }
+        action:
+          type: object
+          additionalProperties: false
+          required: [kind, target]
+          properties:
+            kind: { enum: [navigate, click, select, toggle, input, submit, key, command, dialog, scroll-to, load] }
+            target: { type: string, maxLength: 128 }
+            valueClass: { enum: [none, enum, number, redacted] }
+            value: { $ref: "#/components/schemas/JourneyScalar" }
+            inputLength: { type: integer, minimum: 0 }
+            classHint: { enum: [read, write, destructive, unknown] }
+        expected: { $ref: "#/components/schemas/JourneyExpect" }
+        observed: { $ref: "#/components/schemas/JourneyExpect" }
+        outcome: { enum: [ok, mismatch, error, timeout, cancelled, skipped] }
+        errorCode: { type: string, pattern: "^[a-z0-9._-]{1,48}$" }
+    JourneyLog:
+      type: object
+      additionalProperties: false
+      required: [at, code]
+      properties:
+        at: { type: string, format: date-time }
+        step: { type: integer, minimum: 0 }
+        severity: { enum: [debug, info, warn, error] }
+        code: { type: string, pattern: "^[a-z0-9._-]{1,64}$" }
+    JourneyHeader:
+      type: object
+      additionalProperties: false
+      required: [id, startedAt, session]
+      properties:
+        id: { type: string, pattern: "^[0-9A-HJKMNP-TV-Z]{26}$" }
+        name: { type: string, pattern: "^[a-z0-9.-]{1,64}$" }
+        startedAt: { type: string, format: date-time }
+        endedAt: { type: string, format: date-time }
+        session: { type: string, pattern: "^[A-Za-z0-9_-]{16,32}$" }
+        app: { type: string, maxLength: 40 }
+        actor: { enum: [user, automation, agent] }
+        viewport: { type: string, pattern: "^[0-9]{3,4}x[0-9]{3,4}$" }
+        locale: { type: string, maxLength: 16 }
+        theme: { type: string, maxLength: 24 }
+        traceId: { type: string, pattern: "^[0-9a-f]{32}$" }
+    JourneyBatch:
+      type: object
+      additionalProperties: false
+      required: [schema, journey, steps]
+      description: "nebula.journey batch v1 (docs/REPLAY.md section 2.3). The server adds source, tenant, person and ingest time; none of them can be sent."
+      properties:
+        schema: { const: "1" }
+        journey: { $ref: "#/components/schemas/JourneyHeader" }
+        steps: { type: array, maxItems: 200, items: { $ref: "#/components/schemas/JourneyStep" } }
+        logs: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/JourneyLog" } }
+    JourneyIngestResult:
+      type: object
+      required: [accepted, steps, droppedFields]
+      properties:
+        accepted: { type: boolean }
+        steps: { type: integer }
+        droppedFields: { type: integer, description: "Fields or steps the server removed (unknown value, banned name, secret pattern, unregistered parameter)." }
+        sampledOut: { type: boolean }
+        paused: { type: boolean }
+    Journey:
+      type: object
+      required: [id, user, startedAt]
+      properties:
+        id: { type: string }
+        user: { type: string }
+        userName: { type: string }
+        tenant: { type: string }
+        actor: { type: string }
+        name: { type: string }
+        startedAt: { type: string }
+        endedAt: { type: string }
+        ingestedAt: { type: string }
+        session: { type: string }
+        app: { type: string }
+        viewport: { type: string }
+        locale: { type: string }
+        theme: { type: string }
+        traceId: { type: string }
+        mode: { type: string }
+        stepCount: { type: integer }
+        outcome: { type: string, description: "ok, or the worst step outcome" }
+        steps: { type: array, items: { type: object } }
+        logs: { type: array, items: { type: object } }
+    JourneyPage:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Journey" } }
+        nextCursor: { type: string }
     FeedbackSubmit:
       type: object
       required: [category, text, route]

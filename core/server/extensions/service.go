@@ -226,6 +226,11 @@ type BootUI struct {
 	Automation BootAutomate `json:"automation"`
 	// Devtools: config key ui.devtools.enabled. Lets the shell publish window.nebula.diagnostics to administrators.
 	Devtools BootDevtools `json:"devtools"`
+	// Journey: config key telemetry.journey.mode as it applies to the caller's tenant (X33.2): off, local or server.
+	Journey BootJourney `json:"journey"`
+}
+type BootJourney struct {
+	Mode string `json:"mode"`
 }
 type BootDevtools struct {
 	Enabled bool `json:"enabled"`
