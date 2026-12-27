@@ -164,7 +164,7 @@ func (m *Module) login(w http.ResponseWriter, r *http.Request) {
 	_, _ = rand.Read(b)
 	tok := hex.EncodeToString(b)
 	p := tenant.Principal{TenantID: req.Tenant, UserID: "test-" + req.Role, Name: "Test " + req.Role,
-		Roles: []string{req.Role}, Scopes: append([]string(nil), scopes...)}
+		Roles: []string{req.Role}, Scopes: append([]string(nil), scopes...), AuthMethod: tenant.AuthSession}
 	m.mu.Lock()
 	m.tokens[tok] = p
 	m.mu.Unlock()

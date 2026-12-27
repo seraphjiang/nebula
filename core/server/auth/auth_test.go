@@ -1,6 +1,8 @@
 package auth
 
 import (
+	"nebula.dev/nebula/core/server/tenant"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -574,5 +576,32 @@ func TestPasswordResetEndsSessions(t *testing.T) {
 	}
 	if _, r := e.login("vi", "brand-new-password"); r.Status != 200 {
 		t.Fatal("new password does not work")
+	}
+}
+
+// R37-04: how a credential was checked is a typed field of the principal, not a role name.
+func TestPrincipalAuthMethod(t *testing.T) {
+	e := newEnv(t, opts{})
+	admin := e.adminSession()
+	tok := e.do("POST", "/v1/tokens", map[string]any{"scopes": []string{"read"}}, admin.opts()...).JSON["token"].(string)
+
+	rq := httptest.NewRequest("GET", "/v1/auth/me", nil)
+	rq.Header.Set("Authorization", "Bearer "+tok)
+	p, ok := tokenAuthenticator{e.s}.Authenticate(rq)
+	if !ok || p.AuthMethod != tenant.AuthToken || !p.AuthMethod.Automated() {
+		t.Fatalf("API token principal: ok=%v method=%q", ok, p.AuthMethod)
+	}
+	rq = httptest.NewRequest("GET", "/v1/auth/me", nil)
+	withCookie(cookieSession, admin.cookie)(rq)
+	pp, _, ok := e.s.principalFromCookie(rq, false)
+	if !ok || pp.AuthMethod != tenant.AuthSession || pp.AuthMethod.Automated() {
+		t.Fatalf("session principal: ok=%v method=%q", ok, pp.AuthMethod)
+	}
+	if tenant.AuthUnset.Automated() || !tenant.AuthOAuth.Automated() {
+		t.Fatal("Automated must be true for token and oauth only")
+	}
+	// a token cannot mint tokens (decided by the method, not by a role called "token")
+	if r := e.do("POST", "/v1/tokens", map[string]any{"scopes": []string{"read"}}, withBearer(tok)); r.Status != 403 {
+		t.Fatalf("a token minted a token: %d", r.Status)
 	}
 }

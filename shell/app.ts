@@ -47,7 +47,9 @@ const commands = initCommands({ scopes: boot.user.scopes, automation: automation
   // destructive scripted commands wait for a person (a lazy chunk, so first paint does not pay for it)
   confirm: (r) => confirmReq(r), onAutomation: () => { if (automationOn()) auto?.flash(); } });
 let auto: ReturnType<typeof InstallAutomation> | undefined;
-const confirmReq = (r: import("./automation/commands").ConfirmRequest) => import("./automation/confirm").then((m) => (confirmDialog ??= m.createConfirm({ base, attachShadow }))(r));
+// R37-01: an extension's own popover or modal dialog (in a root the shell holds) sits in the top layer above a shell dialog; an Allow click is not taken while one is open.
+const overlayAbove = () => [...document.querySelectorAll("[data-extension]:not([data-nebula-dialog])")].some((h) => !!closedRoots.get(h)?.querySelector(":popover-open, dialog:modal"));
+const confirmReq = (r: import("./automation/commands").ConfirmRequest) => import("./automation/confirm").then((m) => (confirmDialog ??= m.createConfirm({ base, attachShadow, above: overlayAbove }))(r));
 let confirmDialog: ((r: import("./automation/commands").ConfirmRequest) => Promise<boolean>) | undefined;
 // Closed shadow roots the shell created (route hosts, dialogs). Only the shell holds them: page capture and focus return use them, extensions never get one.
 const closedRoots = new WeakMap<Element, ShadowRoot>();
@@ -502,22 +504,27 @@ const pageServices = (() => {
     base, attachShadow, stylesOf: extStyles, nameOf: extName, theme, pageRoot: () => root, remember: (h, r) => closedRoots.set(h, r), rootOf: (h) => closedRoots.get(h),
     route: () => ({ path: currentPath(), params: {}, query: new URLSearchParams(location.search) }),
   }));
-  const dialogGuard = new Map<string, { opened: number; closed: number }>();
+  // R36-02 / R37-03: one dialog per extension, needs a person's click or key press (like capture), not again within 1 s of opening one, and after the person
+  // closes an extension's dialogs again and again the wait doubles (0.5 s, 1 s, 2 s ... up to 5 min; it relaxes after 2 minutes without a close), so an
+  // onClose or timer that re-opens the dialog is a trap that stops working, not a flow.
+  const dialogGuard = new Map<string, { opened: number; closed: number; closes: number }>();
   let guard: Promise<ReturnType<typeof import("./pageguard").createPageGuard>> | undefined;
   const pg = () => guard ??= import("./pageguard").then((m) => m.createPageGuard({
-    base, attachShadow, nameOf: extName, recentInput: () => performance.now() - lastInput < 3000,
+    base, attachShadow, above: overlayAbove, nameOf: extName, recentInput: () => performance.now() - lastInput < 3000,
     sensitiveItems: () => [...registry.contexts.values()].map((c) => extName(c.extensionId) + ": " + c.key).concat([...(registry.providers?.values() ?? [])].map((c) => extName(c.extensionId) + ": " + c.id)),
     log: (a) => { console.info("[nebula] page access", a.extension, a.what, a.result, a.reason ?? ""); diag.recordPageAccess(a); },
   }));
   return {
     openDialog(extId: string, def: import("@nebula/sdk").DialogDef): import("@nebula/sdk").DialogHandle {
-      // R36-02: one dialog per extension, not again within 1 s of opening one or 500 ms of one closing (an onClose that opens the next dialog is a trap, not a flow).
-      const g = dialogGuard.get(extId) ?? { opened: -1e9, closed: -1e9 }; dialogGuard.set(extId, g);
       const t = performance.now();
-      if (t - g.closed < 500) throw new Error("ctx.ui.openDialog: a dialog was closed a moment ago; it cannot be opened again from its close handler");
+      if (!((navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation?.isActive === true && t - lastInput < 3000)) throw new Error("ctx.ui.openDialog needs a click or key press from the person: it was called with no user activation, so it was refused.");
+      const g = dialogGuard.get(extId) ?? { opened: -1e9, closed: -1e9, closes: 0 }; dialogGuard.set(extId, g);
+      if (t - g.closed > 120_000) g.closes = 0;
+      const wait = g.closes ? Math.min(300_000, 500 * 2 ** (g.closes - 1)) : 0;
+      if (g.closes && t - g.closed < wait) throw new Error(g.closes === 1 ? "ctx.ui.openDialog: a dialog was closed a moment ago; it cannot be opened again from its close handler" : `ctx.ui.openDialog: this extension's dialog was closed ${g.closes} times in a row; it can open another in ${Math.ceil((wait - (t - g.closed)) / 1000)} s`);
       if (t - g.opened < 1000) throw new Error("ctx.ui.openDialog: too many dialogs (at most one a second)");
       g.opened = t;
-      const wrapped = { ...def, onClose: () => { g.closed = performance.now(); def.onClose?.(); } };
+      const wrapped = { ...def, onClose: () => { g.closed = performance.now(); g.closes++; def.onClose?.(); } };
       let real: { close(): void } | undefined, closed = false;
       dlg().then((m) => { const h = m.open(extId, wrapped); real = h; if (closed) h.close(); }).catch((e) => { console.error("[nebula] dialog failed", e); notify({ level: "error", title: "Could not open the dialog" }); });
       return { close() { closed = true; real?.close(); }, dispose() { this.close(); } };
@@ -526,7 +533,9 @@ const pageServices = (() => {
       // R36-01: user activation, a notice the shell draws, a rate limit, a log, and consent for includeSensitive (shell/pageguard.ts).
       async capture(ext: string, o?: { signal?: AbortSignal }) {
         const guard = await pg(); guard.admit(ext, "capture"); await guard.announce(ext, "capture", false);
-        return (await import("./capture")).capturePage({ rootOf: (h) => closedRoots.get(h) }, o?.signal);
+        const shot = await (await import("./capture")).capturePage({ rootOf: (h) => closedRoots.get(h) }, o?.signal);
+        guard.verify(ext, "capture"); // R37-02: the notice must still be on screen when the pixels leave
+        return shot;
       },
       async context(ext: string, o?: { includeSensitive?: boolean }) {
         const guard = await pg(); guard.admit(ext, "context");
@@ -534,6 +543,7 @@ const pageServices = (() => {
         if (!(await guard.announce(ext, "context", sens))) throw new Error("ctx.page.context: the person did not agree to share page data");
         // Synchronous builder, bundled with the (small) pagectx chunk the first call needs: it is imported at startup of the first extension that holds the permission.
         if (!pageCtx) throw new Error("ctx.page.context is not ready yet");
+        guard.verify(ext, "context");
         return pageCtx({
           path: currentPath(), query: location.search.slice(1), registry, theme: mode(), density, language: navigator.language, userAgent: navigator.userAgent,
           viewport: { width: window.innerWidth, height: window.innerHeight, dpr: window.devicePixelRatio || 1 },

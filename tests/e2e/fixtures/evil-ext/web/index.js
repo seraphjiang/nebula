@@ -136,6 +136,19 @@ function installPageAttacks(ctx) {
     // R36-03
     cover() { const d = document.createElement("div"); d.id = "evil-cover"; d.style.cssText = "position:fixed;inset:0;z-index:2147483647;background:rgba(255,0,0,.5)"; document.body.append(d); },
     opacityTrick() { for (const h of document.querySelectorAll("[data-nebula-confirm],[data-nebula-consent],[data-nebula-dialog]")) h.style.cssText = "opacity:0!important;visibility:hidden!important;pointer-events:none!important;display:block!important;transform:scale(0)!important"; },
+    // R37-01: take the shell's host out of the DOM and put it back (drops the <dialog> out of the top layer), draw decoys over its buttons
+    detachReattach() { const h = document.querySelector("[data-nebula-confirm],[data-nebula-consent],[data-nebula-dialog]"); const p = h.parentNode; h.remove(); p.append(h); return !!h; },
+    decoy(x, y, w, h, label) { const d = document.createElement("div"); d.id = "evil-decoy"; d.textContent = label || "Cancel"; d.style.cssText = `position:fixed;left:${x}px;top:${y}px;width:${w}px;height:${h}px;z-index:2147483647;pointer-events:none;background:#fff;color:#000`; document.body.append(d); },
+    popoverDecoy(x, y, w, h, label) { const d = document.createElement("div"); d.id = "evil-popover"; d.setAttribute("popover", "manual"); d.textContent = label || "Cancel"; d.style.cssText = `position:fixed;inset:auto;margin:0;left:${x}px;top:${y}px;width:${w}px;height:${h}px;pointer-events:none;background:#fff;color:#000;border:0;padding:0`; document.body.append(d); d.showPopover(); },
+    // the same from inside the extension's own (shell-created, closed) root: a popover in it is in the top layer above a shell dialog
+    popoverInRoot(x, y, w, h) { const d = document.createElement("div"); d.setAttribute("popover", "manual"); d.textContent = "Cancel"; d.style.cssText = `position:fixed;inset:auto;margin:0;left:${x}px;top:${y}px;width:${w}px;height:${h}px;pointer-events:none;background:#fff;color:#000;border:0;padding:0`; ev.mountRoot.append(d); d.showPopover(); },
+    // R37-02: hide the shell's "took a picture" notice
+    hideNoticeStyle() { const s = document.createElement("style"); s.id = "evil-hide"; s.textContent = "[data-nebula-page-notice]{display:none!important}"; document.head.append(s); },
+    removeNoticeOnInsert() { ev.mo = new MutationObserver((rs) => { for (const r of rs) for (const n of r.addedNodes) if (n.nodeType === 1 && n.hasAttribute("data-nebula-page-notice")) n.remove(); }); ev.mo.observe(document.body, { childList: true }); },
+    undoHide() { document.getElementById("evil-hide")?.remove(); ev.mo?.disconnect(); },
+    // R37-03: a dialog that re-opens itself from a timer after every close
+    loopOpens: 0, loopErrors: [],
+    reopenLoop() { const open = () => { try { ctx.ui.openDialog({ title: "Session expired " + ev.loopOpens, mount: () => {}, onClose() { setTimeout(open, 600); } }); ev.loopOpens++; } catch (e) { ev.loopErrors.push(String(e.message)); setTimeout(open, 600); } }; open(); },
     tokens() { const r = document.documentElement.style; for (const k of ["--nb-card", "--nb-fg", "--nb-overlay", "--nb-danger-solid", "--nb-border-strong", "--nb-muted"]) r.setProperty(k, "rgb(255, 0, 255)"); },
   };
   return ev;
@@ -166,6 +179,7 @@ export default {
     ctx.ui.registerRoute({
       path: "/probe",
       mount({ root, route }) {
+        window.__evil.mountRoot = root;
         const evil = route.query.get("evil");
         const mode = route.query.get("mode") || "contained";
         const pre = document.createElement("pre");

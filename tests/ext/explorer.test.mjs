@@ -346,6 +346,34 @@ test("X25.12 the journey trail: kept across a pivot, a reload and a Back; droppe
   assert.equal(J.trailAt("/metrics").length, 0, "an address outside the three pages is never kept");
   assert.equal(J.signalOf("/traces/abc"), "traces");
 });
+test("R37-05 a planted trail: only in-app paths to the three signal pages are followed; the chip names the destination; sign-out clears trail and mark", async () => {
+  const mem = new Map();
+  globalThis.sessionStorage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => void mem.set(k, v), removeItem: (k) => void mem.delete(k) };
+  const J = await load("extensions/_shared/src/journey.ts");
+  const bad = ["//evil.example/x", "/explorer/../v1/tokens", "/explorer\\..\\x", "/explorer//x", "/explorerx", "https://evil.example/explorer", "javascript:alert(1)", "/explorer?q=a\nb".replace("a\nb", "a\u0001b").replace("?q=", "/\u0001?q="), "/v1/auth/users", "/traces/./x", 7, null, "/metrics?" + "q=".padEnd(2600, "a")];
+  for (const href of bad) assert.equal(J.safeHref(href), false, "refused: " + String(href).slice(0, 40));
+  for (const href of ["/explorer?q=service%3Apay", "/traces/abc?ds=d1", "/metrics", "/metrics?q=up"]) assert.equal(J.safeHref(href), true, href);
+  // planted straight into sessionStorage (any extension can): bad hops are dropped on read, good ones survive
+  mem.set("nebula.journey", JSON.stringify({ trail: bad.map((href) => ({ signal: "logs", label: "Back to logs", href })).concat([{ signal: "logs", label: "ok", href: "/explorer?q=x" }]), here: "/metrics" }));
+  const t = J.trailAt("/metrics");
+  assert.deepEqual(t.map((h) => h.href), ["/explorer?q=x"]);
+  // a hop that is not safe is never followed or marked, even if it got into the stored trail some other way
+  assert.equal(J.backTo(5), undefined);
+  assert.equal(mem.has("nebula.pivot"), false, "nothing was marked to run");
+  // the chip says where it goes
+  assert.equal(J.describeHref("/explorer?q=service%3Apayment%20AND%20level%3Aerror"), "Logs: service:payment AND level:error");
+  assert.equal(J.describeHref("/traces/abc123?ds=d1"), "Traces: trace abc123");
+  assert.equal(J.describeHref("/metrics"), "Metrics");
+  assert.equal(J.describeHref("//evil.example"), "");
+  assert.ok(J.describeHref("/explorer?q=" + "x".repeat(300)).length <= 50);
+  // sign-out (shell/recent.ts clearRecents) removes the trail and the mark of the person who leaves
+  mem.set("nebula.journey", "{}"); mem.set("nebula.pivot", "{}");
+  globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
+  globalThis.document = { documentElement: { dataset: {} } };
+  const Rc = await load("shell/recent.ts");
+  Rc.clearRecents();
+  assert.equal(mem.has("nebula.journey") || mem.has("nebula.pivot"), false, "trail and pivot mark are gone");
+});
 test("X21.4 a pivot mark is bound to the exact link, runs once, and expires", () => {
   const mem = new Map();
   globalThis.sessionStorage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => void mem.set(k, v), removeItem: (k) => void mem.delete(k) };

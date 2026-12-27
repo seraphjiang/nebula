@@ -8,12 +8,32 @@ import (
 	"slices"
 )
 
+// AuthMethod says how a principal authenticated. It is set where the principal is built and never derived from role names (roles
+// come from user data and group mappings, so a role called "token" must not change what a person may do).
+type AuthMethod string
+
+const (
+	// AuthUnset is a principal an operator configured directly (static dev tokens, tests): not a session, not an API token and not an OAuth grant.
+	AuthUnset AuthMethod = ""
+	// AuthSession is a signed-in person: a login session, a trusted proxy identity.
+	AuthSession AuthMethod = "session"
+	// AuthToken is an API token (an automation).
+	AuthToken AuthMethod = "token"
+	// AuthOAuth is an OAuth grant (an MCP or other client acting for a user).
+	AuthOAuth AuthMethod = "oauth"
+)
+
+// Automated reports whether the credential is an API token or an OAuth grant rather than a person at a browser.
+func (m AuthMethod) Automated() bool { return m == AuthToken || m == AuthOAuth }
+
 type Principal struct {
-	TenantID string   `json:"tenant"`
-	UserID   string   `json:"user"`
-	Name     string   `json:"name,omitempty"`
-	Roles    []string `json:"roles"`
-	Scopes   []string `json:"scopes"`
+	// AuthMethod is how the credential was checked (R37-04). Use it, not Roles, to tell a person from an automation.
+	AuthMethod AuthMethod `json:"authMethod,omitempty"`
+	TenantID   string     `json:"tenant"`
+	UserID     string     `json:"user"`
+	Name       string     `json:"name,omitempty"`
+	Roles      []string   `json:"roles"`
+	Scopes     []string   `json:"scopes"`
 	// Datasources restricts which data sources the principal may use. nil means unrestricted (subject to scopes);
 	// a non-nil slice, even an empty one, is an allowlist of datasource ids. "*" in the list allows all.
 	Datasources []string `json:"datasources"`

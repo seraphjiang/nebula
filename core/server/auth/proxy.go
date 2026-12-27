@@ -41,6 +41,7 @@ func (s *Service) MapProxy(ctx context.Context, base tenant.Principal, id httpap
 		return tenant.Principal{}, false
 	}
 	out := base
+	out.AuthMethod = tenant.AuthSession
 	out.UserID = u.ID
 	out.Roles = uniq(append(append([]string{}, base.Roles...), eff.Roles...))
 	out.Scopes = uniq(append(append([]string{}, base.Scopes...), eff.Scopes...))

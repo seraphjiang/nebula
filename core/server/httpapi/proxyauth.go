@@ -106,9 +106,9 @@ func (p *ProxyAuth) isAdmin(ids ...string) bool {
 
 func (p *ProxyAuth) principal(user, display string, admin bool) tenant.Principal {
 	if admin {
-		return tenant.Principal{TenantID: p.tenant, UserID: user, Name: display, Roles: []string{"admin"}, Scopes: []string{"admin"}}
+		return tenant.Principal{TenantID: p.tenant, UserID: user, Name: display, Roles: []string{"admin"}, Scopes: []string{"admin"}, AuthMethod: tenant.AuthSession}
 	}
-	return tenant.Principal{TenantID: p.tenant, UserID: user, Name: display, Roles: []string{"user"}, Scopes: []string{"read", "query", "agent"}}
+	return tenant.Principal{TenantID: p.tenant, UserID: user, Name: display, Roles: []string{"user"}, Scopes: []string{"read", "query", "agent"}, AuthMethod: tenant.AuthSession}
 }
 
 func (p *ProxyAuth) Authenticate(r *http.Request) (tenant.Principal, bool) {

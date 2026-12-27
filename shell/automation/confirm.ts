@@ -2,18 +2,20 @@
 // in the browser top layer (<dialog>.showModal), so no extension overlay can outrank it; its tokens are pinned to boot-time values
 // (shell/tokens.ts), so document-level --nb-* properties cannot restyle it; and a click only counts when it is a trusted user click AND the
 // button is the topmost element at that point (elementFromPoint, R36-03). Extensions can neither read the dialog nor script a click on it.
-// What it cannot do: stop an extension from removing the host element (the confirmation then times out and refuses).
+// R37-01: an extension can reach the host element and detach and re-attach it (which drops the dialog out of the top layer), so the host is
+// watched: removing or moving it denies the request at once (the queue moves on), and Allow also needs the dialog to be still modal, nothing
+// above it and the button unobscured (toplayer.ts watchSurface). What it cannot do: stop an extension from denying the request that way.
 import type { ConfirmRequest } from "./commands";
 import { maskSecrets } from "./mask";
 import { pinTokens } from "../tokens";
-import { SCRIM_CSS, hitsHost } from "../toplayer";
+import { SCRIM_CSS, hitsHost, watchSurface, type Surface } from "../toplayer";
 
 const CSS = `:host{all:initial}${SCRIM_CSS}
 .box{max-width:30rem;width:calc(100% - 32px);background:var(--nb-card,#fff);color:var(--nb-fg,#111);border:1px solid var(--nb-border-strong,#ccc);border-radius:var(--nb-radius-lg,10px);box-shadow:var(--nb-shadow,0 8px 30px rgba(0,0,0,.3));padding:20px;display:grid;gap:12px}
 h2{margin:0;font-size:var(--nb-text-lg,16px)}p{margin:0}code,pre{font-family:var(--nb-mono,monospace);font-size:12px;white-space:pre-wrap;word-break:break-all;background:var(--nb-muted,#eee);border-radius:6px;padding:6px 8px;display:block;max-height:9rem;overflow:auto}
 .row{display:flex;gap:8px;justify-content:flex-end}`;
 
-export function createConfirm(deps: { base: string; attachShadow: (this: Element, init: ShadowRootInit) => ShadowRoot; timeoutMs?: number }) {
+export function createConfirm(deps: { base: string; attachShadow: (this: Element, init: ShadowRootInit) => ShadowRoot; timeoutMs?: number; /** True when an extension root holds an open popover or modal dialog (shell/app.ts). */ above?: () => boolean }) {
   let queue: Promise<unknown> = Promise.resolve();
   const ask = (req: ConfirmRequest) => new Promise<boolean>((resolve) => {
     const host = document.createElement("div");
@@ -35,7 +37,7 @@ export function createConfirm(deps: { base: string; attachShadow: (this: Element
     const row = document.createElement("div"); row.className = "row";
     const mk = (label: string, cls: string, testid: string, ok: boolean) => {
       const b = document.createElement("button"); b.type = "button"; b.className = "nb-btn " + cls; b.textContent = label; b.dataset.testid = testid;
-      b.addEventListener("click", (ev) => { if (hitsHost(ev, host)) done(ok); }); // a synthetic click() from script, or a covered button, is ignored
+      b.addEventListener("click", (ev) => { if (ok ? surface.allow(ev) : hitsHost(ev, host)) done(ok); }); // a synthetic click() from script, a covered button or a detached host is ignored
       return b;
     };
     const cancel = mk("Cancel", "nb-btn-outline", "automation-confirm-cancel", false);
@@ -46,11 +48,13 @@ export function createConfirm(deps: { base: string; attachShadow: (this: Element
     root.append(link, style, scrim);
     const timer = setTimeout(() => done(false), deps.timeoutMs ?? 60_000);
     const onKey = (ev: KeyboardEvent) => { if (ev.key === "Escape" && ev.isTrusted) done(false); };
-    const done = (ok: boolean) => { clearTimeout(timer); document.removeEventListener("keydown", onKey, true); host.remove(); resolve(ok); };
+    let surface: Surface;
+    const done = (ok: boolean) => { clearTimeout(timer); surface?.stop(); document.removeEventListener("keydown", onKey, true); host.remove(); resolve(ok); };
     document.addEventListener("keydown", onKey, true);
     scrim.addEventListener("cancel", (ev) => { ev.preventDefault(); done(false); });
     document.body.append(host);
     scrim.showModal();
+    surface = watchSurface(host, scrim, () => done(false), deps.above);
     cancel.focus(); // the safe choice has focus
   });
   // one dialog at a time
