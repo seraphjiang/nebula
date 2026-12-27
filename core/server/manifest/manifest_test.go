@@ -1,6 +1,8 @@
 package manifest
 
 import (
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -212,7 +214,7 @@ func TestGraphFieldsRejected(t *testing.T) {
 
 func TestVisualizationContributions(t *testing.T) {
 	mk := func(viz string) []byte {
-		return []byte(`{"id":"x.pack","version":"1.0.0","engines":{"nebula":"^0.1.0","viz":"^1.0.0"},"contributes":{"visualizations":[` + viz + `]}}`)
+		return []byte(`{"id":"x.pack","version":"1.0.0","engines":{"nebula":"^0.1.0","viz":"^1.0.0"},"permissions":["viz:render"],"contributes":{"visualizations":[` + viz + `]}}`)
 	}
 	ok := `{"id":"x.viz.pie","version":"1.0.0","title":"Pie","optionsSchema":{"type":"object","properties":{"donut":{"type":"boolean"}}},"engines":{"viz":"^1.0.0"}}`
 	m, err := Parse(mk(ok))
@@ -227,9 +229,87 @@ func TestVisualizationContributions(t *testing.T) {
 		"schema too big":       huge,
 		"schema not compiling": `{"id":"x.viz.pie","version":"1.0.0","title":"Pie","optionsSchema":{"type":"nonsense"}}`,
 		"unknown field":        `{"id":"x.viz.pie","version":"1.0.0","title":"Pie","code":"x"}`,
+		"upper case id":        `{"id":"X.Viz","version":"1.0.0","title":"Pie"}`,
+		"id too long":          `{"id":"x.` + strings.Repeat("a", 100) + `","version":"1.0.0","title":"Pie"}`,
+		"empty title":          `{"id":"x.viz.pie","version":"1.0.0","title":""}`,
+		"long title":           `{"id":"x.viz.pie","version":"1.0.0","title":"` + strings.Repeat("t", 81) + `"}`,
+		"too many aliases":     `{"id":"x.viz.pie","version":"1.0.0","title":"Pie","aliases":[` + manyAliases(33) + `]}`,
+		"alias equals own id":  `{"id":"x.viz.pie","version":"1.0.0","title":"Pie","aliases":["x.viz.pie"]}`,
+		"alias is a sibling":   ok + `,{"id":"x.viz.two","version":"1.0.0","title":"Two","aliases":["x.viz.pie"]}`,
+		"alias twice":          `{"id":"x.viz.pie","version":"1.0.0","title":"Pie","aliases":["osd:a"]},{"id":"x.viz.two","version":"1.0.0","title":"Two","aliases":["osd:a"]}`,
+		"alias bad chars":      `{"id":"x.viz.pie","version":"1.0.0","title":"Pie","aliases":["../etc"]}`,
+		"preview dot dot":      `{"id":"x.viz.pie","version":"1.0.0","title":"Pie","preview":"../secret.svg"}`,
+		"preview scheme":       `{"id":"x.viz.pie","version":"1.0.0","title":"Pie","preview":"https://x/y.svg"}`,
+		"preview absolute":     `{"id":"x.viz.pie","version":"1.0.0","title":"Pie","preview":"/etc/passwd"}`,
+		"unknown capability":   `{"id":"x.viz.pie","version":"1.0.0","title":"Pie","capabilities":["fly"]}`,
+		"unknown interaction":  `{"id":"x.viz.pie","version":"1.0.0","title":"Pie","interactions":["fly"]}`,
+		"too many accepts":     `{"id":"x.viz.pie","version":"1.0.0","title":"Pie","accepts":[` + strings.TrimSuffix(strings.Repeat(`{"shape":"table"},`, 9), ",") + `]}`,
 	} {
 		if _, err := Parse(mk(body)); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
+}
+
+func TestVisualizationPackMustRequestVizRender(t *testing.T) {
+	raw := `{"id":"x.pack","version":"1.0.0","engines":{"nebula":"^0.1.0"},"contributes":{"visualizations":[{"id":"x.viz.pie","version":"1.0.0","title":"Pie"}]}}`
+	_, err := Parse([]byte(raw))
+	if err == nil || !strings.Contains(err.Error(), "viz:render") {
+		t.Fatalf("a pack without viz:render was accepted: %v", err)
+	}
+	if _, err := Parse([]byte(strings.Replace(raw, `"contributes"`, `"permissions":["viz:render"],"contributes"`, 1))); err != nil {
+		t.Fatal(err)
+	}
+	// A pack without visualizations does not need it.
+	if _, err := Parse([]byte(`{"id":"x.plain","version":"1.0.0","engines":{"nebula":"^0.1.0"}}`)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSchemaCompilationDeniesExternalLoaders(t *testing.T) {
+	secret := filepath.Join(t.TempDir(), "secret.json")
+	if err := os.WriteFile(secret, []byte(`{"type":"string","description":"TOPSECRETCONTENT"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, ref := range map[string]string{
+		"file":    "file://" + secret,
+		"file2":   "file:///etc/hostname",
+		"http":    "http://127.0.0.1:1/x.json",
+		"https":   "https://example.invalid/x.json",
+		"nebula":  "nebula://other.json",
+		"relpath": "other.json",
+	} {
+		_, err := CompilePointSchema(json.RawMessage(`{"type":"object","properties":{"a":{"$ref":"` + ref + `"}}}`))
+		if err == nil {
+			t.Errorf("%s: $ref %s compiled", name, ref)
+			continue
+		}
+		if strings.Contains(err.Error(), "TOPSECRETCONTENT") {
+			t.Errorf("%s: error quotes file content: %v", name, err)
+		}
+	}
+	for name, doc := range map[string]string{
+		"schema away": `{"$schema":"https://example.invalid/meta.json","type":"object"}`,
+		"id away":     `{"$id":"file:///etc/","properties":{"a":{"$ref":"hostname"}}}`,
+	} {
+		if _, err := CompilePointSchema(json.RawMessage(doc)); err == nil {
+			t.Errorf("%s: compiled", name)
+		}
+	}
+	if _, err := CompilePointSchema(json.RawMessage(`{"$defs":{"n":{"type":"number"}},"properties":{"a":{"$ref":"#/$defs/n"}}}`)); err != nil {
+		t.Errorf("local ref refused: %v", err)
+	}
+	// Through a manifest too.
+	m := `{"id":"x.pack","version":"1.0.0","engines":{"nebula":"^0.1.0"},"permissions":["viz:render"],"contributes":{"visualizations":[{"id":"x.viz.pie","version":"1.0.0","title":"Pie","optionsSchema":{"$ref":"file:///etc/hostname"}}]}}`
+	if _, err := Parse([]byte(m)); err == nil {
+		t.Error("manifest with a file $ref in optionsSchema was accepted")
+	}
+}
+
+func manyAliases(n int) string {
+	var parts []string
+	for i := 0; i < n; i++ {
+		parts = append(parts, fmt.Sprintf(`"osd:a%d"`, i))
+	}
+	return strings.Join(parts, ",")
 }
