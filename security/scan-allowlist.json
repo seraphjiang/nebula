@@ -276,6 +276,11 @@
       "rule": "MAN-CORE-CLAIM",
       "path": "extensions/viz-text/nebula.json",
       "justification": "First-party default-on visualization pack of this repository (the only ones allowed to set coreExtension)."
+    },
+    {
+      "rule": "HTML-ACTIVE",
+      "path": "skills/tutorial-video/examples/demo/index.html",
+      "justification": "Demo page of the tutorial-video skill: a static fixture served on 127.0.0.1 by the skill's own recorder and tests; not an extension, not shipped or served by Nebula."
     }
   ]
 }

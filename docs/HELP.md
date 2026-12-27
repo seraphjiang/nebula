@@ -41,6 +41,10 @@ The source is data: `extensions/help/tours/<id>.tour.json` (format 1, schema in 
 
 `--check` runs step 2 with no recording and no pauses (what `tests/ui/help-tours.spec.mjs` does in `npm test`): it fails when a page has drifted from a tour, and a second test fails when a caption was edited without re-recording (captions, transcript and story must equal the source). Media sit under `web/media` (not beside it) because the server serves only `web/`.
 
+### The general skill
+
+The recorder idea is packaged for any web app as the Agent Skill `skills/tutorial-video/` (tour format with a validator, headless Chromium recorder with a gliding dot, click ripple and captions, WebVTT, transcript, story JSON, poster, optional ffmpeg stage, demo page and tests; `skills/tutorial-video/README.md` lists every dependency and the steps). Nebula's tours keep their own format and `scripts/record-tours.mjs` (they boot the real binary and check against the help manifest); the skill is the reusable form.
+
 ### Story mode
 
 Under each video the help page shows the same tour as steps (`extensions/help/web/src/story-mode.tsx`, data from `<id>-tour.story.json`, listed as `story` in the manifest's video entry): the current step's caption, Previous and Next, a clickable timeline with the times, "Play from this step". Choosing a step shows that moment of the video; moving the video moves the steps; arrow keys, Home and End step through; nothing plays or advances by itself and there are no transitions (so `prefers-reduced-motion` is honoured by construction). The story file is parsed strictly (`story.ts`: plain strings, forward times, at most 30 steps) and drawn as text nodes. Without a story file the video, captions and transcript still work.
