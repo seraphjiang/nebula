@@ -1133,6 +1133,22 @@ paths:
       responses:
         "204": { description: Removed }
         default: { $ref: "#/components/responses/Error" }
+  # >>> paths:X32.2 (sandboxed extension runtime: extension-bound capability tokens, docs/ISOLATION.md, ADR 0002 section 15)
+  /v1/extensions/{id}/sandbox-token:
+    post:
+      operationId: mintExtensionToken
+      x-nebula-authz: { check: self }
+      x-nebula-scope: read
+      tags: [extensions]
+      summary: Mint a short lived token bound to this extension, the caller's tenant and the caller, for the shell to give the extension's sandbox frame (S-002, S-003, S-034). It carries read and/or write only, never admin, and works for the operations marked x-nebula-ext-token only (the extension's own storage). Needs the kv grant.
+      parameters: [ { $ref: "#/components/parameters/ExtensionId" } ]
+      requestBody:
+        required: false
+        content: { application/json: { schema: { type: object, additionalProperties: false, properties: { scopes: { type: array, maxItems: 2, items: { enum: [read, write] } } } } } }
+      x-nebula-secret-response: true
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [token, expiresAt, extension, scopes], properties: { token: { type: string }, expiresAt: { type: string, format: date-time }, extension: { type: string }, scopes: { type: array, items: { type: string } } } } } } }
+        default: { $ref: "#/components/responses/Error" }
   # >>> paths:M7 (extension storage for ctx.storage)
   /v1/ext-storage/{extId}/{scope}:
     parameters:
@@ -1140,6 +1156,7 @@ paths:
       - { name: scope, in: path, required: true, schema: { enum: [user, tenant] } }
     get:
       operationId: extStorageList
+      x-nebula-ext-token: true
       x-nebula-authz: { check: self }
       x-nebula-scope: read
       tags: [extensions]
@@ -1157,6 +1174,7 @@ paths:
       - { name: key, in: path, required: true, schema: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" } }
     get:
       operationId: extStorageGet
+      x-nebula-ext-token: true
       x-nebula-authz: { check: self }
       x-nebula-scope: read
       tags: [extensions]
@@ -1166,6 +1184,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     put:
       operationId: extStoragePut
+      x-nebula-ext-token: true
       x-nebula-authz: { check: self }
       x-nebula-scope: write
       tags: [extensions]
@@ -1179,6 +1198,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     delete:
       operationId: extStorageDelete
+      x-nebula-ext-token: true
       x-nebula-authz: { check: self }
       x-nebula-scope: write
       tags: [extensions]
@@ -2104,6 +2124,7 @@ components:
         disabledBy: { enum: [pack, type], description: Why it is disabled. }
         bundle: { type: string, description: URL of the owning extension's web entry, lazily imported by the shell. }
         incompatible: { type: string, description: Why the type cannot be mounted (other contract major, id clash). }
+        runtime: { enum: [realm, frame], description: "Where the pack's code runs: realm (first-party, in the shell page) or frame (sandboxed iframe with an opaque origin and a message bridge, X32.2)." }
         usage: { type: object, required: [panels, dashboards], properties: { panels: { type: integer }, dashboards: { type: integer } } }
     VisualizationList:
       type: object
@@ -2112,6 +2133,7 @@ components:
         apiVersion: { type: string, description: The visualization contract version the server implements (VIZ_API_VERSION). }
         items: { type: array, items: { $ref: "#/components/schemas/VisualizationType" } }
         packs: { type: array, items: { $ref: "#/components/schemas/VisualizationPack" } }
+        sandbox: { type: object, required: [frameUrl, rev], description: "Where the shell loads the sandbox document for packs with runtime frame (absent when the sandbox is off).", properties: { frameUrl: { type: string }, rev: { type: string }, separateSite: { type: boolean } } }
     # >>> schemas:M1b
     RegistryInstallRequest:
       type: object

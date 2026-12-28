@@ -47,6 +47,10 @@ type Operation struct {
 	ScopeExplicit bool
 	// Authz is the x-nebula-authz rule (nil when the operation has none; CheckAuthz reports it, S-032).
 	Authz *Authz
+	// ExtToken (x-nebula-ext-token: true) marks an operation an extension-bound capability token may call (X32.2, S-002/S-003/S-034).
+	// Every other operation, and every route outside the spec, answers 401 to such a token. A first slice of the permission to
+	// operation map; the permission names come with the rest of X32.2.
+	ExtToken bool
 }
 
 // Authz is the interim authorization rule of an operation (X36.2c): which kind of resource level check protects it.
@@ -136,6 +140,7 @@ func (s *Spec) operation(path, method string, ov map[string]any, shared []any) (
 		}
 	}
 	op.SecretResponse, _ = ov["x-nebula-secret-response"].(bool)
+	op.ExtToken, _ = ov["x-nebula-ext-token"].(bool)
 	if sec, ok := ov["security"].([]any); ok && len(sec) == 0 {
 		op.Public = true
 	}

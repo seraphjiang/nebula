@@ -1,0 +1,10 @@
+{
+  "id": "acme.viz-sbx-hostile",
+  "name": "Sandboxed hostile visualization (test fixture)",
+  "version": "0.0.1",
+  "description": "TEST FIXTURE ONLY. A pack that tries every way out of the sandbox frame and writes what happened into its own drawing (tests/ui/viz-sandbox.spec.mjs, X32.2).",
+  "engines": { "nebula": "^0.1.0", "sdk": "^0.1.0", "viz": "^1.0.0" },
+  "web": { "entry": "web/index.js", "isolation": "iframe" },
+  "contributes": { "visualizations": [{ "id": "acme.viz.sbx-hostile", "version": "1.0.0", "title": "Hostile sandboxed view", "category": "experimental", "accepts": [{ "shape": "table" }] }] },
+  "permissions": ["viz:render"]
+}

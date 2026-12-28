@@ -53,6 +53,8 @@ export interface VizTypeInfo extends VizDeclaration {
   bundle?: string;
   /** Why the type cannot be mounted (other contract major, id clash); the type is then listed but unusable. */
   incompatible?: string;
+  /** Where the code runs: "realm" (first-party, in the shell page) or "frame" (sandboxed iframe behind a message bridge, X32.2). */
+  runtime?: "realm" | "frame";
   /** Saved content that uses the type, when the server knows. */
   usage?: { panels: number; dashboards: number };
 }

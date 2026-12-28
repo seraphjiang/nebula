@@ -281,6 +281,11 @@
       "rule": "HTML-ACTIVE",
       "path": "skills/tutorial-video/examples/demo/index.html",
       "justification": "Demo page of the tutorial-video skill: a static fixture served on 127.0.0.1 by the skill's own recorder and tests; not an extension, not shipped or served by Nebula."
+    },
+    {
+      "rule": "JS-POSTMESSAGE-STAR",
+      "path": "shell/viz/sandbox/host.ts",
+      "justification": "The sandbox frame has an opaque origin (sandbox without allow-same-origin), so event.origin is \"null\" and no targetOrigin can name it. The one init message carries no secret, is posted only to the contentWindow of the iframe the shell just created, and transfers the private MessagePort that all later traffic uses (ADR 0002 15.4). The frame accepts it only from window.parent and only once."
     }
   ]
 }

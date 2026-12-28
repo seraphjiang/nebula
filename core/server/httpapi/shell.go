@@ -38,6 +38,19 @@ func (s *Server) shell() (fs.FS, bool) {
 const shellCSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; media-src 'self'; " +
 	"connect-src 'self'; frame-src 'none'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'; worker-src blob:; manifest-src 'self'"
 
+// shellCSPFor is shellCSP with frame-src opened to the sandbox frame host and nothing else, when a module configured one (X32.2). The
+// source is an origin plus the /_sbx/frame/ path, so even with the host equal to the shell origin no other same-origin document is frameable.
+func (s *Server) shellCSPFor(r *http.Request) string {
+	if s.frameSrc == nil {
+		return shellCSP
+	}
+	src := strings.TrimSpace(s.frameSrc(r))
+	if src == "" || strings.ContainsAny(src, ";, '\"") || src == "*" {
+		return shellCSP
+	}
+	return strings.Replace(shellCSP, "frame-src 'none'", "frame-src "+src, 1)
+}
+
 // serveShell serves index.html with the base path filled in. Without a build it shows a placeholder.
 func (s *Server) serveShell(w http.ResponseWriter, r *http.Request) {
 	files, ok := s.shell()
@@ -54,7 +67,7 @@ func (s *Server) serveShell(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Frame-Options", "DENY")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("Cross-Origin-Opener-Policy", "same-origin")
-	w.Header().Set("Content-Security-Policy", shellCSP)
+	w.Header().Set("Content-Security-Policy", s.shellCSPFor(r))
 	serveAssetBytes(w, r, "index.html", bytes.ReplaceAll(raw, []byte("__NEBULA_BASE__"), []byte(htmlAttrEscape(s.cfg.BasePath))), s.cfg.ShellDir == "", true, true)
 }
 
@@ -95,7 +108,7 @@ func (s *Server) shellFallback(w http.ResponseWriter, r *http.Request) bool {
 	if r.Method != http.MethodGet || !strings.Contains(r.Header.Get("Accept"), "text/html") {
 		return false
 	}
-	for _, p := range []string{"/v1/", "/x/", "/ext/", "/_shell/", "/_dev/", "/__dev/"} {
+	for _, p := range []string{"/v1/", "/x/", "/ext/", "/_sbx/", "/_shell/", "/_dev/", "/__dev/"} {
 		if strings.HasPrefix(r.URL.Path, p) {
 			return false
 		}

@@ -14,7 +14,10 @@ type Module struct {
 	Handlers       map[string]Handler                    // operationId -> handler; must exist in api/openapi.yaml
 	Routes         func(mux *http.ServeMux, base string) // optional routes outside the spec; base is the base path
 	Authenticators []Authenticator                       // appended after the built-in ones
-	Bind           func(ToolHost)                        // optional; called once the server is built, to give the module in-process access to the MCP tools
+	// FrameSrc, when set, makes the shell page's CSP allow frames from exactly the list it returns (a sandbox frame host, X32.2): for example
+	// "https://sbx.example/_sbx/frame/". Never 'self'. The first module that sets it wins; none means frame-src 'none'.
+	FrameSrc func(r *http.Request) string
+	Bind     func(ToolHost) // optional; called once the server is built, to give the module in-process access to the MCP tools
 }
 
 // Streamed is returned by the handler of a streaming operation (spec response text/event-stream).
@@ -33,6 +36,9 @@ func (s *Server) applyModules() error {
 			s.handlers[id] = h
 		}
 		s.cfg.Auth = append(s.cfg.Auth, m.Authenticators...)
+		if m.FrameSrc != nil && s.frameSrc == nil {
+			s.frameSrc = m.FrameSrc
+		}
 	}
 	return nil
 }

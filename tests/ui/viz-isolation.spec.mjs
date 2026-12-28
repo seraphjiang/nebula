@@ -71,7 +71,7 @@ test("a hostile pack cannot read what another panel drew, and cannot walk to the
   } finally { await srv.stop(); }
 });
 
-test("by default the hostile pack does not register at all (viz.allow_in_realm_packs is closed)", async () => {
+test("by default the in-realm style hostile pack is listed as a frame pack: it can no longer mount in the realm (viz.allow_in_realm_packs is closed, X32.2)", async () => {
   const srv = await startServer({ extensions: ["dashboards"], fixtures: [join(root, "tests/e2e/fixtures/viz-hostile")] });
   try {
     const { token } = await httpLogin(srv.url, "admin", "acme");
@@ -79,7 +79,7 @@ test("by default the hostile pack does not register at all (viz.allow_in_realm_p
     await call("POST", "/v1/extensions", { id: "acme.viz-hostile", allowUnsigned: true });
     await call("PATCH", "/v1/extensions/acme.viz-hostile", { policy: "default-on", grantPermissions: ["viz:render"] });
     const list = await call("GET", "/v1/visualizations");
-    expect(list.items.find((t) => t.id === "acme.viz.hostile")?.state).toBe("blocked");
-    expect(list.packs.find((p) => p.extension === "acme.viz-hostile")?.state).toBe("blocked");
+    expect(list.items.find((t) => t.id === "acme.viz.hostile")).toMatchObject({ state: "enabled", runtime: "frame" }); // runs in the sandbox frame: tests/ui/viz-sandbox.spec.mjs
+    expect(list.packs.find((p) => p.extension === "acme.viz-hostile")?.state).toBe("enabled");
   } finally { await srv.stop(); }
 });

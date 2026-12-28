@@ -47,11 +47,37 @@ type Settings interface {
 // KeyAllowInRealmPacks is the operator (global, not tenant) config key that lets non-first-party packs mount in the shell realm.
 const KeyAllowInRealmPacks = "viz.allow_in_realm_packs"
 
-// NeedsSandbox is the reason shown for a blocked third-party pack (R44-01, S-008).
-const NeedsSandbox = "needs sandbox support (X32.9): packs that are not first-party would run with the full session of the person using them"
+// NeedsSandbox is the reason shown for a blocked third-party pack when the sandbox runtime is off (R44-01, S-008).
+const NeedsSandbox = "needs sandbox support (the sandbox runtime viz.sandbox is off): packs that are not first-party would run with the full session of the person using them"
 
-func (s *Service) inRealmOK(e extensions.Extension) bool {
-	return e.FirstParty || (s.o.AllowInRealmPacks != nil && s.o.AllowInRealmPacks())
+// Runtime values of TypeInfo.Runtime.
+const (
+	RuntimeRealm = "realm" // first-party code, in the shell page
+	RuntimeFrame = "frame" // sandboxed iframe with an opaque origin and the message bridge (X32.2, ADR 0002 section 15)
+)
+
+// runtimeOf says where the pack's code runs, or "" when it must not run at all. First-party packs run in the realm. Any other pack runs
+// in the sandbox frame when the sandbox is available. The development key viz.allow_in_realm_packs still puts a pack in the realm
+// (explicit, dev and test only, refused by the server in production); it wins over the frame only because it is a deliberate switch.
+func (s *Service) runtimeOf(e extensions.Extension) string {
+	switch {
+	case e.FirstParty:
+		return RuntimeRealm
+	case s.o.AllowInRealmPacks != nil && s.o.AllowInRealmPacks():
+		return RuntimeRealm
+	case s.o.Sandbox != nil && s.o.Sandbox() != nil:
+		return RuntimeFrame
+	}
+	return ""
+}
+
+func (s *Service) inRealmOK(e extensions.Extension) bool { return s.runtimeOf(e) != "" }
+
+// Sandbox is where the shell loads the sandbox document from (VisualizationList.sandbox).
+type Sandbox struct {
+	FrameURL     string `json:"frameUrl"`
+	Rev          string `json:"rev"`
+	SeparateSite bool   `json:"separateSite"`
 }
 
 // Usage reports how many panels in how many dashboards use a type (the Dashboards module's save path keeps the
@@ -67,6 +93,9 @@ type Options struct {
 	// hook is nil) blocks every pack that is not first-party: a pack's code runs inside the shell realm with the person's full
 	// session until the frame runtime (X32.9) exists. Dev and test only; production refuses to start with it on.
 	AllowInRealmPacks func() bool
+	// Sandbox returns the sandbox frame location when the runtime is on (viz.sandbox, default on), nil when it is off. With it, packs that are
+	// not first-party run in the frame (X32.2) instead of being blocked.
+	Sandbox func() *Sandbox
 	// Log receives operational warnings (an audit write that failed). Optional; without it they go to the standard logger.
 	Log func(msg string, args ...any)
 }
@@ -95,6 +124,8 @@ type TypeInfo struct {
 	// Incompatible says why the type cannot be mounted (built for another contract major, id clash); empty when it can.
 	Incompatible string     `json:"incompatible,omitempty"`
 	Usage        *TypeUsage `json:"usage,omitempty"`
+	// Runtime is where the code runs: realm (first-party) or frame (sandboxed, X32.2). Empty for a blocked pack.
+	Runtime string `json:"runtime,omitempty"`
 }
 
 // TypeUsage is how much saved content uses a type.
@@ -116,6 +147,8 @@ type List struct {
 	APIVersion string     `json:"apiVersion"`
 	Items      []TypeInfo `json:"items"`
 	Packs      []Pack     `json:"packs"`
+	// Sandbox is set when packs can run in the frame runtime.
+	Sandbox *Sandbox `json:"sandbox,omitempty"`
 }
 
 func principal(ctx context.Context) (tenant.Principal, error) {
@@ -210,6 +243,9 @@ func (s *Service) List(ctx context.Context) (List, error) {
 	}
 	offTypes, offPacks := set(s.o.Settings.Disabled(ctx, KeyDisabledTypes)), set(s.o.Settings.Disabled(ctx, KeyDisabledPacks))
 	out := List{APIVersion: APIVersion, Items: []TypeInfo{}, Packs: []Pack{}}
+	if s.o.Sandbox != nil {
+		out.Sandbox = s.o.Sandbox()
+	}
 	owner := map[string]string{}      // type id -> extension that owns it
 	aliasOwner := map[string]string{} // alias -> extension that claimed it first
 	for _, i := range s.ownerOrder(exts) {
@@ -229,6 +265,9 @@ func (s *Service) List(ctx context.Context) (List, error) {
 		pack := Pack{Extension: e.ID, Name: e.Name, Version: e.Version, State: packState, Types: []string{}}
 		for _, v := range m.Contributes.Visualizations {
 			ti := TypeInfo{Visualization: v, Extension: e.ID, ExtensionVersion: e.Version, State: packState, DisabledBy: by, Bundle: s.o.Source.EntryURL(m), Incompatible: why}
+			if packState != "blocked" {
+				ti.Runtime = s.runtimeOf(e)
+			}
 			if packState == "enabled" && offTypes[v.ID] {
 				ti.State, ti.DisabledBy = "disabled", "type"
 			}

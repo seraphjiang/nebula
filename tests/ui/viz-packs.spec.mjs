@@ -143,15 +143,16 @@ test("an unsigned third party pack without the viz:render grant is listed blocke
 });
 
 // R44-01 (S-008): by default a pack that is not first-party never registers, even after an admin granted viz:render.
-test("by default an approved third party pack stays blocked (needs sandbox support) and its panels show the fallback", async () => {
+test("by default an approved third party pack is enabled and runs in the sandbox frame, not in the realm (X32.2); first-party packs stay in the realm", async () => {
   const b = await boot({ fixtures: [join(root, "tests/e2e/fixtures/viz-thirdparty")] });
   try {
     await b.ok("POST", "/v1/extensions", { id: "acme.viz-thirdparty", allowUnsigned: true });
     await b.ok("PATCH", "/v1/extensions/acme.viz-thirdparty", { policy: "default-on", grantPermissions: ["viz:render"] });
     const list = await b.ok("GET", "/v1/visualizations");
     const t = list.items.find((x) => x.id === "acme.viz.vault");
-    expect(t?.state).toBe("blocked");
-    expect(t?.incompatible).toMatch(/needs sandbox support/);
-    expect(list.items.find((x) => x.id === "nebula.viz.bar")?.state, "first-party packs are unaffected").toBe("enabled");
+    expect(t?.state).toBe("enabled");
+    expect(t?.runtime).toBe("frame");
+    expect(list.items.find((x) => x.id === "nebula.viz.bar")).toMatchObject({ state: "enabled", runtime: "realm" });
+    expect(list.sandbox?.frameUrl).toMatch(/_sbx\/frame\//);
   } finally { await b.srv.stop(); }
 });
