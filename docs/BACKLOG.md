@@ -1005,3 +1005,10 @@ Recommended order across the three: X43.2 and X43.3 first (so new services are b
 ### Reviewer pass 87 (2026-12-28)
 - [x] R86-01 and R86-02 verified fixed.
 - [x] R87-01 (minor) a restricted admin can still revoke tokens (204 on a full admin's token) and disable/revoke/unbind service identities he does not hold: require the actor to hold the target's scopes and data sources unless owner or unrestricted. Owner: service identity agent, small branch first. DONE (branch worktree-r87): `RevokeToken` and the identity stop paths (`SetState` disable/revoke/revoke_credentials, `Retire`, `Unbind`) need, for someone who is not the owner, the target's scopes and data sources (`holdsToStop` in svcid; run and approve:auto left out when the actor lacks them). The token list carries `canRevoke`; the Access identity panel and the Tokens list show the buttons off with the reason. Tests: `access_r87_test.go`, `svcid/r87_test.go`, `tests/ui/access-r87.spec.mjs`, `tests/views/tokens.spec.tsx`.
+
+### Reviewer pass 88 (2026-12-28)
+- [x] R87-01 verified fixed. X35.2e/X35.5a: no findings (CH-S10 stays X35.2f).
+- [ ] R88-01 (minor) editing a `failing` channel does not send it back to review; a disabled channel can be edited then enabled without checking the approved hash. Store an approved hash. Owner: service identity agent, small branch first.
+- [ ] R88-02 (nit) effect key shared between senders (second sender told "queued" with the first's delivery id, its message never sent).
+- [ ] R88-03 (minor) the channel hash does not cover the channel type's adapter (body map, inject mode, content type, hosts): an extension update changes what an approved channel sends without review.
+- [ ] R88-04 (nit) `netguard` lets 198.18.0.0/15, 192.0.0.0/24, 240.0.0.0/4, 255.255.255.255, 192.88.99.0/24 and Teredo 2001::/32 through the egress policy.
