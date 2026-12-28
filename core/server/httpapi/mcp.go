@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"slices"
@@ -192,6 +193,29 @@ func (s *Server) toolResult(w http.ResponseWriter, id json.RawMessage, r *http.R
 }
 
 // ---- authentication ----
+
+// LocalOnly wraps an authenticator for well-known credentials (the dev tokens): it refuses a request that carries
+// a forwarding header (Forwarded, X-Forwarded-*, X-Real-Ip, Via) or whose peer is not a loopback address, so a reverse
+// proxy on the same machine cannot hand them to a remote client (R56-01).
+func LocalOnly(a Authenticator) Authenticator { return localOnly{a} }
+
+type localOnly struct{ Authenticator }
+
+func (l localOnly) Authenticate(r *http.Request) (tenant.Principal, bool) {
+	for _, h := range []string{"Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "X-Real-Ip", "Via"} {
+		if r.Header.Get(h) != "" {
+			return tenant.Principal{}, false
+		}
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return tenant.Principal{}, false
+	}
+	if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
+		return tenant.Principal{}, false
+	}
+	return l.Authenticator.Authenticate(r)
+}
 
 // TokenAuth maps static bearer tokens to principals. It is for development and service tokens until M3 (real login).
 type TokenAuth map[string]tenant.Principal

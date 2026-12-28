@@ -67,7 +67,7 @@ before(async () => {
   // The static scan (X29.3) refuses this deliberately hostile fixture at install in its default mode, which is the point of
   // the scan (core/secscan TestScannerCatchesTheHostileFixture). The isolation assertions need it installed, so this server
   // runs the scan in warn mode; every other guard here is unchanged.
-  const p = spawn(bin, ["serve", "--dev", "--addr", `127.0.0.1:${port}`, "--home", home, "--extensions", extDir], { stdio: "ignore", env: { ...process.env, NEBULA_EXTENSIONS_SCAN_MODE: "warn" } });
+  const p = spawn(bin, ["serve", "--dev", "--dev-local-only", "--addr", `127.0.0.1:${port}`, "--home", home, "--extensions", extDir], { stdio: "ignore", env: { ...process.env, NEBULA_EXTENSIONS_SCAN_MODE: "warn" } });
   procs.push(p);
   const url = `http://127.0.0.1:${port}`;
   for (let i = 0; ; i++) {

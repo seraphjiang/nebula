@@ -34,7 +34,7 @@ async function startServer(extra = []) {
   const extDir = join(dir, "extensions");
   cpSync(join(root, "extensions/hello-ext"), join(extDir, "hello-ext"), { recursive: true });
   const port = await freePort();
-  const p = spawn(bin, ["serve", "--dev", "--addr", `127.0.0.1:${port}`, "--home", dir, "--extensions", extDir, "--agent-provider", "fake", ...extra], { stdio: ["ignore", "ignore", "pipe"] });
+  const p = spawn(bin, ["serve", "--dev", "--dev-local-only", "--addr", `127.0.0.1:${port}`, "--home", dir, "--extensions", extDir, "--agent-provider", "fake", ...extra], { stdio: ["ignore", "ignore", "pipe"] });
   procs.push(p);
   let log = "";
   p.stderr.on("data", (d) => (log += d));

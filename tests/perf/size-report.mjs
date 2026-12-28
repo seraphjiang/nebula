@@ -89,7 +89,7 @@ export async function measureWire(base, urls) {
 /** Starts the binary on an ephemeral loopback port with an in-memory store, runs home-metrics.mjs, stops only its own process. */
 export async function measureBrowser(bin, runs = 5, rootDir = root) {
   const port = await freePort(), home = mkdtempSync(join(tmpdir(), "nebula-size-home-"));
-  const srv = spawn(bin, ["serve", "--dev", "--addr", `127.0.0.1:${port}`, "--home", home], { stdio: "ignore" });
+  const srv = spawn(bin, ["serve", "--dev", "--dev-local-only", "--addr", `127.0.0.1:${port}`, "--home", home], { stdio: "ignore" });
   try {
     const base = `http://127.0.0.1:${port}`;
     for (let i = 0; ; i++) {

@@ -47,7 +47,7 @@ before(async () => {
   const extDir = join(dir, "extensions");
   for (const e of EXTS) cpSync(join(root, "extensions", e), join(extDir, e), { recursive: true, filter: (p) => !p.includes("/web/src") });
   const port = await freePort();
-  const p = spawn(bin, ["serve", "--dev", "--addr", `127.0.0.1:${port}`, "--home", dir, "--extensions", extDir], { stdio: ["ignore", "ignore", "pipe"] });
+  const p = spawn(bin, ["serve", "--dev", "--dev-local-only", "--addr", `127.0.0.1:${port}`, "--home", dir, "--extensions", extDir], { stdio: ["ignore", "ignore", "pipe"] });
   procs.push(p);
   let log = "";
   p.stderr.on("data", (d) => (log += d));

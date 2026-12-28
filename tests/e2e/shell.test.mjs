@@ -53,7 +53,7 @@ async function startServer(basePath = "") {
   cpSync(join(root, "extensions/hello-ext"), join(extDir, "hello-ext"), { recursive: true });
   rmSync(join(extDir, "hello-ext/web/index.js"), { force: true }); // the extension is built only after the server runs
   const port = await freePort();
-  const args = ["serve", "--dev", "--addr", `127.0.0.1:${port}`, "--home", dir, "--extensions", extDir];
+  const args = ["serve", "--dev", "--dev-local-only", "--addr", `127.0.0.1:${port}`, "--home", dir, "--extensions", extDir];
   if (basePath) args.push("--base-path", basePath);
   const p = spawn(bin, args, { stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, NEBULA_DEV_LOCAL_ONLY: "1" } }); // --dev behind a base path needs the local-only statement (R49-03b)
   procs.push(p);

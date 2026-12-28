@@ -62,6 +62,15 @@ func (s *Switch) Set(port int) (drainOld func(max time.Duration)) {
 	}
 	u := &url.URL{Scheme: "http", Host: fmt.Sprintf("127.0.0.1:%d", port)}
 	rp := httputil.NewSingleHostReverseProxy(u)
+	// The supervisor listens on loopback only and fronts its own child, so it is not the reverse proxy the dev-token
+	// tripwire guards against (R56-01): send no forwarding headers (a nil entry stops ReverseProxy adding X-Forwarded-For).
+	director := rp.Director
+	rp.Director = func(r *http.Request) {
+		director(r)
+		for _, h := range []string{"Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "X-Real-Ip", "Via"} {
+			r.Header[h] = nil
+		}
+	}
 	rp.FlushInterval = -1 // stream server-sent events and MCP responses immediately
 	rp.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
 		s.page(w, http.StatusBadGateway, "The dev server is restarting")

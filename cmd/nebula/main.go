@@ -165,11 +165,11 @@ func serve(args []string) error {
 			return fmt.Errorf("--dev uses well-known tokens and must listen on loopback, not %s", addr)
 		}
 		unsigned = true
-		auth = append(auth, httpapi.TokenAuth{
+		auth = append(auth, httpapi.LocalOnly(httpapi.TokenAuth{
 			"dev-admin": {TenantID: "dev", UserID: "dev-admin", Roles: []string{"admin"}, Scopes: []string{"admin"}},
 			"dev-user":  {TenantID: "dev", UserID: "dev-user", Roles: []string{"user"}, Scopes: []string{"read", "query", "agent"}},
 			"dev-other": {TenantID: "other", UserID: "dev-other", Roles: []string{"admin"}, Scopes: []string{"admin"}},
-		})
+		}))
 		log.Warn("dev mode: tokens dev-admin, dev-user (tenant dev) and dev-other (tenant other) are active")
 	}
 	if tokensFile != "" {

@@ -52,7 +52,7 @@ func TestBinarySmoke(t *testing.T) {
 	l.Close()
 
 	var stderr bytes.Buffer
-	srv := exec.Command(bin, "serve", "--dev", "--addr", addr, "--home", t.TempDir(), "--telemetry", "--otlp-endpoint", col.URL)
+	srv := exec.Command(bin, "serve", "--dev", "--dev-local-only", "--addr", addr, "--home", t.TempDir(), "--telemetry", "--otlp-endpoint", col.URL)
 	srv.Stderr = &stderr
 	if err := srv.Start(); err != nil {
 		t.Fatal(err)
