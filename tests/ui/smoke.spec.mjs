@@ -25,7 +25,7 @@ test.describe("shell @remote", () => {
     expect(await host.evaluate((h) => window.__root(h)?.querySelector("h1")?.textContent)).toBe("Hello from nebula.hello");
     expect(await page.evaluate(() => document.querySelector("#hello-user"))).toBeNull(); // not in the light DOM
     // the extension's red h1 must not restyle the shell's own heading
-    expect(await page.evaluate(() => getComputedStyle(document.querySelector(".nb-nav h1")).color)).not.toBe("rgb(255, 0, 0)");
+    expect(await page.evaluate(() => getComputedStyle(document.querySelector(".nb-nav .nb-brand")).color)).not.toBe("rgb(255, 0, 0)");
   });
 
   test("shell and extension page have no serious accessibility violations", async ({ asRole, a11y }) => {

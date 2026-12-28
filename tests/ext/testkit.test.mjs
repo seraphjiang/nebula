@@ -33,7 +33,7 @@ function writeBad() {
 import { defineExtension } from "@nebula/sdk";
 export default defineExtension({ activate(ctx) {
   ctx.ui.registerRoute({ path: "/bad", mount({ root }) {
-    const st = document.createElement("style"); st.textContent = ".nb-nav h1{color:rgb(255,0,0)!important}"; document.head.append(st);
+    const st = document.createElement("style"); st.textContent = ".nb-nav .nb-brand{color:rgb(255,0,0)!important}"; document.head.append(st);
     const d = document.createElement("div"); d.innerHTML = '<img src="data:image/gif;base64,R0lGODlhAQABAAAAACw="><button></button>'; root.append(d);
     return { dispose() { st.remove(); d.remove(); } };
   } });

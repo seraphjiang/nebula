@@ -131,7 +131,8 @@ for (const basePath of ["", "/nebula-test"]) {
       assert.equal(await install.isDisabled(), true, "unsigned needs an explicit acknowledgement");
       await dlg.getByLabel(/not signed/).check();
       await install.click();
-      // lands on Installed, awaiting approval
+      // the Store tab stays after an install (X25.94); open Installed to approve
+      await view.getByRole("tab", { name: "Installed" }).click();
       const inst = view.locator('tr[data-ext="nebula.hello"]');
       await inst.waitFor();
       assert.equal(await inst.getByText("Awaiting approval").count(), 1);

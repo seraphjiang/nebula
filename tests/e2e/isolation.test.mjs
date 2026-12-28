@@ -213,7 +213,7 @@ test("CSS does not leak in either direction", { skip }, async () => {
     // extension -> shell: the hostile rules the probe put in its own root
     const shell = await page.evaluate(() => {
       const cs = (sel) => getComputedStyle(document.querySelector(sel));
-      return { navDisplay: cs(".nb-nav").display, h1Color: cs(".nb-nav h1").color, bodyBg: cs("body").backgroundColor, htmlBorder: cs("html").borderTopWidth, aBorder: cs(".nb-nav a") ? "" : "" };
+      return { navDisplay: cs(".nb-nav").display, h1Color: cs(".nb-nav .nb-brand").color, bodyBg: cs("body").backgroundColor, htmlBorder: cs("html").borderTopWidth, aBorder: cs(".nb-nav a") ? "" : "" };
     });
     assert.notEqual(shell.navDisplay, "none");
     assert.notEqual(shell.h1Color, "rgb(250, 0, 0)");
