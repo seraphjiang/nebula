@@ -232,6 +232,7 @@ function DashboardList({ ctx }: { ctx: ExtensionContext }) {
 const varParam = (n: string) => "var-" + n;
 
 function DashboardView({ ctx, id }: { ctx: ExtensionContext; id: string }) {
+  const phone = usePhone();
   const [dash, setDash] = useState<DashboardV2 | null>(null);
   const [scope, setScope] = useState<Scope>("user");
   const [missing, setMissing] = useState(false);
@@ -326,8 +327,16 @@ function DashboardView({ ctx, id }: { ctx: ExtensionContext; id: string }) {
         description={<>{n} {n === 1 ? "panel" : "panels"}{scope === "tenant" ? <> <i class="db-dot" aria-hidden="true">·</i> <span data-testid="db-access-state">{access?.ownedByMe === false && !access.workspace ? (readOnly ? "shared with you to view" : "shared with you to edit") : "shared"}</span></> : null}{dash.updatedAt ? <> <i class="db-dot" aria-hidden="true">·</i> saved {ago(dash.updatedAt)}</> : null}</>}
         actions={<>
           {/* X25.57 (P6-09): Export and Share belong to the saved dashboard; edit mode keeps one action row, Done editing and Save */}
-          {!editing && <Button variant="outline" onClick={() => setExp(true)}>Export</Button>}
-          {canShare && !editing && <Button variant="outline" data-testid="db-share" onClick={() => setSharing(true)}><Icon name="user" size={14} />Share</Button>}
+          {/* X25.60: on a phone Export and Share collapse into one 40 px "More" menu next to Edit, so the actions sit on the title row instead of a row of their own */}
+          {!editing && (phone
+            ? <RowMenu label="More dashboard actions" testId="db-more" items={[
+                { id: "export", label: "Export", icon: "copy", onSelect: () => setExp(true) },
+                ...(canShare ? [{ id: "share", label: "Share…", icon: "user", testId: "db-share", onSelect: () => setSharing(true) }] : []),
+              ]} />
+            : <>
+              <Button variant="outline" onClick={() => setExp(true)}>Export</Button>
+              {canShare && <Button variant="outline" data-testid="db-share" onClick={() => setSharing(true)}><Icon name="user" size={14} />Share</Button>}
+            </>)}
           {readOnly ? <Button variant="outline" data-testid="db-copy" onClick={() => void (async () => { const c = { ...dash, id: newId(dash.name), name: dash.name + " (copy)", updatedAt: new Date().toISOString() }; try { await ctx.storage.set("user", DASH_PREFIX + c.id, c); ctx.ui.navigate("/dashboards/" + c.id + "?edit=1"); } catch (e) { setErr(errText(e)); } })()}>Save a copy</Button> : <>
             <Button variant={editing ? "secondary" : "outline"} aria-pressed={editing} onClick={() => setEditing((e) => !e)}>{editing ? "Done editing" : "Edit"}</Button>
             {(editing || dirty) && <Button onClick={() => void save()} disabled={!dirty}>Save</Button>}</>}
@@ -476,4 +485,12 @@ function TextBody({ children }: { children: ComponentChildren }) {
     return () => { clearInterval(t); sc?.removeEventListener("scroll", upd); };
   }, []);
   return <div class="gp-scroll gp-text" ref={ref} style={{ height: "100%" }} data-state="ready" data-more={more ? "true" : "false"} data-testid="gp-text">{children}</div>;
+}
+
+/** X25.60: true on a phone width (480 px or less); follows rotation and resize. */
+function usePhone(): boolean {
+  const q = () => typeof matchMedia === "function" && matchMedia("(max-width: 480px)").matches;
+  const [v, setV] = useState(q);
+  useEffect(() => { const m = matchMedia("(max-width: 480px)"), f = () => setV(m.matches); m.addEventListener("change", f); return () => m.removeEventListener("change", f); }, []);
+  return v;
 }

@@ -132,3 +132,11 @@
   .db .nb-crumbs a { display: inline-flex; align-items: center; min-height: 24px; box-sizing: border-box; }
   .gp-grip { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 24px; }
 }
+
+/* X25.60 (R56-02): on a phone the dashboard header keeps its actions (Edit, the More menu, or Done editing and Save) on the row of the title instead of a row of their own; targets stay 40 px */
+@media (max-width: 480px) {
+  .db > .nb-page-head { flex-wrap: nowrap; align-items: flex-start; gap: 8px; }
+  .db > .nb-page-head > div:first-child { flex: 1 1 0; }
+  .db > .nb-page-head > div:last-child:not(:first-child) { flex: none; display: flex; flex-wrap: nowrap; gap: 8px; }
+}
+@media (max-width: 480px) { .db .nbd-menu-wrap > .nbd-menu-btn[data-testid="db-more"] { border-color: var(--nb-border-strong); background: var(--nb-card); color: var(--nb-fg); } }

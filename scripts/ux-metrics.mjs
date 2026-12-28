@@ -4,6 +4,7 @@
 // A step that fails or times out records the page URL, a snippet of the visible text and a screenshot (in --diag, default <out>/diagnostics) with the failure in metrics.json and metrics.md (X25.30).
 // Needs a built binary (npm run build) or NEBULA_BIN. Loopback only; stops everything it started. Writes <out>/metrics.json and <out>/metrics.md.
 //
+// X25.61: usedRatio = ink share of the used area (top of main to the lowest ink); it is the density floor at 1440 (contentRatio also counts the empty tail of the first screen).
 // Density per screen (see scripts/lib/ux-metrics-lib.mjs): contentRatio = share of the viewport that is main-area 16 px cells touched by
 // text, a control or a graphic; chromeShare = sidebar + top bar + agent panel; emptyShare = the rest (padding, gaps). Also visible text
 // characters, interactive controls in the first screen, smallest font, median line height and row height.
