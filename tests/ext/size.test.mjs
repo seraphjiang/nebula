@@ -20,7 +20,8 @@ const BUDGET = {
   // css 3,299 B (about +0.1 KB for .db-tpl-prev and .db-tpl-act) against the old 3,300 budget, raised to 3,400.
   // X36.5a: the Share dialog (who has access, general access, add a person or group) and the access state on the page: js 22,351 B gzip measured (budget unchanged),
   // css 3,605 B (+0.3 KB for the .sh-* rules) against 3,500, raised to 3,700. Not on the homepage critical path (loaded on /dashboards only).
-  "extensions/dashboards": { js: 23600, css: 3700 },
+  // X25.48: the panel body fills its frame (3 rules): css 3,701 B against 3,700, raised to 3,800.
+  "extensions/dashboards": { js: 23600, css: 3800 },
   "extensions/search": { js: 6400, css: 2700 }, // X25.11: browse-all list and tips panel
   // X24.2 Explorer redesign: plain search compiler and assist, events list, pills, saved menu, prefs. Measured 25.0 KB JS / 4.6 KB CSS gzip (was 16.1 / 3.2); budget about 3% above.
   // X24.3: the scope pieces Explorer, Metrics and Traces share (extensions/_shared/scope.css and src/scope*.ts) add about 0.15 KB CSS gzip to the Explorer (css 4.83, js unchanged).

@@ -22,7 +22,7 @@ export function FramesTable(p: { frames: readonly VizFrameLike[]; caption: strin
   const rows = useMemo(() => Array.from({ length: n }, (_, r) => r), [n, f]);
   if (!f) return <p class="nbv-note" role="status">No data.</p>;
   return (
-    <div class="nbv-table" data-testid={p.testId}>
+    <div class="nbv-table" data-testid={p.testId} tabIndex={0} role="region" aria-label={p.caption}>
       {frames.length > 1 && (
         <label class="nbv-pick">Frame <select class="nb-select" value={String(i)} onChange={(e) => setI(Number((e.currentTarget as HTMLSelectElement).value))} aria-label="Frame">
           {frames.map((fr, k) => <option key={k} value={String(k)}>{fr.name || `Frame ${k + 1}`}</option>)}
@@ -37,7 +37,7 @@ export function FramesTable(p: { frames: readonly VizFrameLike[]; caption: strin
 /** Button plus table. Collapsed by default; the toggle is a real button with aria-pressed and aria-controls. */
 export function DataToggle(p: { frames: readonly VizFrameLike[]; caption: string; open: boolean; onToggle: (open: boolean) => void; id: string }) {
   return (
-    <button type="button" class="nbv-btn" aria-pressed={p.open} aria-controls={p.open ? p.id : undefined} data-testid="viz-data-toggle" onClick={() => p.onToggle(!p.open)}>
+    <button type="button" class="nbv-btn nbv-item" aria-pressed={p.open} aria-controls={p.open ? p.id : undefined} data-testid="viz-data-toggle" onClick={() => p.onToggle(!p.open)}>
       {p.open ? "Hide data table" : "Show data table"}
     </button>
   );

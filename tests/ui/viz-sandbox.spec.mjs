@@ -103,7 +103,7 @@ test("a third party pack draws in the sandbox frame, gets its data over the brid
     await expect(page.locator('[data-panel="benign"] [data-testid=viz-host]')).toHaveAttribute("data-state", "ready");
     // export: SVG comes back as bytes, checked by the shell, and is offered as a download (never inserted into the page)
     await page.locator('[data-panel="benign"]').hover();
-    const dl = page.locator('[data-panel="benign"] [data-testid=viz-download]');
+    const dl = page.locator('[data-panel="benign"] [data-testid=viz-tools]');
     if (await dl.count()) {
       await dl.first().click();
       const [download] = await Promise.all([page.waitForEvent("download"), page.locator('[data-panel="benign"] [data-export=svg]').first().click()]);

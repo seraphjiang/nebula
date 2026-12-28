@@ -203,10 +203,15 @@ test("no data: host draws the empty state and does not mount the type", async ()
 test("data table toggle (aria-pressed, aria-controls) shows the same frames; capped rows say so", async () => {
   const { t } = fakeType(); const big: VizFrameLike = { fields: [{ name: "n", type: "number" }], values: [Array.from({ length: 600 }, (_, i) => i)] };
   const m = await host({ viz: fakeApi([{ info: info("x.viz.line"), impl: t }]), type: "x.viz.line", frames: [big], title: "Load" });
+  assert.equal(m.q('[data-testid="viz-data-toggle"]'), null, "X25.48: the toggle lives in the panel menu, not in a row of its own");
+  await click(m.q('[data-testid="viz-tools"]')!);
   const b = m.q('[data-testid="viz-data-toggle"]')!;
   assert.equal(b.getAttribute("aria-pressed"), "false"); assert.equal(b.textContent, "Show data table");
   await click(b);
-  assert.equal(b.getAttribute("aria-pressed"), "true"); assert.equal(b.getAttribute("aria-controls"), m.q('[data-testid="viz-data"]')!.id);
+  assert.equal(m.q('[data-testid="viz-data-toggle"]'), null, "the menu closes after the choice");
+  await click(m.q('[data-testid="viz-tools"]')!);
+  const b2 = m.q('[data-testid="viz-data-toggle"]')!;
+  assert.equal(b2.getAttribute("aria-pressed"), "true"); assert.equal(b2.textContent, "Hide data table"); assert.equal(b2.getAttribute("aria-controls"), m.q('[data-testid="viz-data"]')!.id);
   assert.equal(m.qa('[data-testid="viz-data"] tbody tr').length, 500); assert.match(m.q('[data-testid="viz-data"]')!.textContent!, /first 500 of 600/);
   m.unmount();
 });
@@ -214,11 +219,11 @@ test("downloads: CSV and JSON by the host (formulas escaped), PNG by the type on
   const { t } = fakeType(); const got: { k: string; name: string; text?: string }[] = [];
   const evil: VizFrameLike = { fields: [{ name: "svc", type: "string" }, { name: "n", type: "number" }], values: [['=HYPERLINK("x")', "ok, \"q\""], [1, -2]] };
   const m = await host({ viz: fakeApi([{ info: info("x.viz.line"), impl: t }]), type: "x.viz.line", frames: [evil], title: "Évil ../panel", onExport: async (k, b, name) => { got.push({ k, name, text: k === "csv" ? await b.text() : undefined }); } });
-  await click(m.q('[data-testid="viz-download"]')!);
+  await click(m.q('[data-testid="viz-tools"]')!);
   assert.deepEqual(m.qa("[data-export]").map((x) => x.getAttribute("data-export")), ["png", "csv", "json"], "svg is not offered: not in capabilities");
   await act(async () => { (m.q('[data-export="csv"]') as HTMLElement).click(); await wait(10); });
   assert.equal(got[0]!.k, "csv"); assert.match(got[0]!.text!, /"'=HYPERLINK\(""x""\)"/); assert.match(got[0]!.text!, /"ok, ""q"""/); assert.ok(!got[0]!.name.includes("/") && got[0]!.name.endsWith(".csv"));
-  await click(m.q('[data-testid="viz-download"]')!);
+  await click(m.q('[data-testid="viz-tools"]')!);
   await act(async () => { (m.q('[data-export="png"]') as HTMLElement).click(); await wait(10); });
   assert.equal(got[1]!.k, "png");
   m.unmount();
@@ -253,7 +258,7 @@ test("a11y structure: toolbar and groups are labelled, buttons are real buttons,
   assert.equal(m.q('[role="toolbar"]')!.getAttribute("aria-label"), "CPU tools");
   assert.equal(m.q('[data-testid="viz-note"]')!.getAttribute("aria-live"), "polite");
   for (const b of m.qa(".nbv-bar button")) assert.equal(b.tagName, "BUTTON");
-  assert.equal(m.q('[data-testid="viz-download"]')!.getAttribute("aria-expanded"), "false");
+  assert.equal(m.q('[data-testid="viz-tools"]')!.getAttribute("aria-expanded"), "false");
   m.unmount();
   const f = await host({ viz: fakeApi([]), type: "x.viz.z", frames: [table], title: "Flows" });
   assert.match(fb(f)!.getAttribute("aria-label")!, /^Flows: /); f.unmount();

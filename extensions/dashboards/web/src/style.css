@@ -34,8 +34,11 @@
 .gp-btn { font: inherit; font-size: var(--nb-text-xs); background: var(--nb-card); border: 1px solid var(--nb-border-strong); border-radius: var(--nb-radius); color: var(--nb-fg); cursor: pointer; padding: 2px 9px; }
 .gp-btn:hover { background: var(--nb-hover); }
 .gp-btn:focus-visible { outline: 2px solid var(--nb-ring); }
-.gp-body { flex: 1; min-height: 0; padding: 8px 12px; overflow: hidden; }
-.gp-scroll { overflow: auto; }
+.gp-body { flex: 1; min-height: 0; padding: 4px 8px 8px 12px; overflow: hidden; }
+/* X25.48: the visualization fills the body whatever the row count; its own minimum height does not push it out of the frame */
+.gp-body .vz-box { height: 100%; min-height: 0; }
+.gp-body .nbv-stage { min-height: 0; }
+.gp-scroll { overflow: hidden; }
 .gp-state { padding: 4px; color: var(--nb-muted-fg); font-size: var(--nb-text-sm); }
 .gp-err { display: flex; align-items: flex-start; gap: 8px; padding: 2px 0; max-height: 100%; overflow: auto; }
 .gp-err-ico { color: var(--nb-danger); display: inline-flex; margin-top: 3px; flex: none; }

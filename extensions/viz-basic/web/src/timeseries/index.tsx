@@ -4,7 +4,7 @@
 import { useMemo, useState } from "preact/hooks";
 import type { Frame } from "@nebula/sdk";
 import { downsample, formatFull, formatTime, formatValue, linePath, medianStep, nearestIndex, niceTicks, timeTicks, type SeriesLike } from "../kit";
-import { color, maxOf, minOf, selection, seriesOf, toneColor, type Threshold } from "../common";
+import { color, legendBox, maxOf, minOf, selection, seriesOf, toneColor, type Threshold } from "../common";
 import { defineType, hasRoom, type ViewProps } from "../runtime";
 
 export const MAX_SERIES = 24;
@@ -36,7 +36,7 @@ function View(p: ViewProps<Options>) {
   const all = useMemo(() => seriesOf(p.input.frames as Frame[]).filter((s) => s.points.length), [p.input.frames]);
   const shown = useMemo(() => all.slice(0, MAX_SERIES).map((s, i) => ({ s, i })).filter((x) => !off.has(x.s.name)), [all, off]);
   const stacked = o.stacking !== "none", pct = o.stacking === "percent", area = o.mode === "area" || stacked;
-  const legendH = o.legend.show && all.length > 1 ? 30 : 0, ph = Math.max(60, h - legendH);
+  const legendH = o.legend.show && all.length > 1 ? legendBox(all.slice(0, MAX_SERIES).map((x) => x.name), w).height : 0, ph = Math.max(60, h - legendH);
   const geo = useMemo(() => {
     if (!shown.length || w <= 0) return null;
     const rng = p.input.timeRange;
@@ -133,13 +133,13 @@ function View(p: ViewProps<Options>) {
         </div>}
         <span class="nb-sr" role="status" aria-live="polite">{live}</span>
       </div>
-      {o.legend.show && all.length > 1 && <Legend items={all.slice(0, MAX_SERIES)} off={off} setOff={setOff} />}
+      {o.legend.show && all.length > 1 && <Legend items={all.slice(0, MAX_SERIES)} off={off} setOff={setOff} maxH={legendH} />}
       {all.length > MAX_SERIES && <p class="nbc-note">Showing the first {MAX_SERIES} of {all.length} series.</p>}
     </div>
   );
 }
 
-function Legend(p: { items: SeriesLike[]; off: ReadonlySet<string>; setOff: (s: ReadonlySet<string>) => void }) {
+function Legend(p: { items: SeriesLike[]; off: ReadonlySet<string>; setOff: (s: ReadonlySet<string>) => void; maxH?: number }) {
   const toggle = (name: string, solo: boolean) => {
     const n = new Set(p.off);
     if (solo) { const others = p.items.filter((s) => s.name !== name).map((s) => s.name); const only = others.every((x) => n.has(x)) && !n.has(name); n.clear(); if (!only) others.forEach((x) => n.add(x)); }
@@ -147,7 +147,7 @@ function Legend(p: { items: SeriesLike[]; off: ReadonlySet<string>; setOff: (s: 
     p.setOff(n);
   };
   return (
-    <ul class="nbc-legend" aria-label="Series. Press to show or hide; Shift shows only this one." data-testid="legend">
+    <ul class="nbc-legend" aria-label="Series. Press to show or hide; Shift shows only this one." data-testid="legend" style={p.maxH ? { maxHeight: p.maxH - 6 + "px", overflowY: "auto" } : undefined}>
       {p.items.map((s, i) => <li key={s.name}><button type="button" aria-pressed={!p.off.has(s.name)} title={s.name} data-series={s.name} onClick={(e) => toggle(s.name, e.shiftKey)}><span class="nbc-swatch" style={{ background: color(i) }} aria-hidden="true" /><span class="nbc-legend-name">{s.name}</span></button></li>)}
     </ul>
   );

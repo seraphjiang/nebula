@@ -500,5 +500,5 @@ function PanelBody({ ctx, panel, range, values, tick, height, report, onFix, onB
     );
   }
   if (!res) return <div class="gp-state" role="status" aria-label="Loading panel">{busy ? <Skeleton lines={3} /> : null}</div>;
-  return <div class="gp-scroll" style={{ height: height + "px" }} data-state="ready"><PanelViz ctx={ctx} panel={panel} result={res} height={Math.max(100, height - 30)} onSwitch={onFix} onBrush={onBrush} /></div>;
+  return <div class="gp-scroll" style={{ height: "100%" }} data-state="ready"><PanelViz ctx={ctx} panel={panel} result={res} height={Math.max(60, height)} fill onSwitch={onFix} onBrush={onBrush} /></div>;
 }

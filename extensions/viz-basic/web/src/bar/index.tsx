@@ -4,7 +4,7 @@
 import { useMemo, useState } from "preact/hooks";
 import type { Frame } from "@nebula/sdk";
 import { formatValue, niceTicks } from "../kit";
-import { categoriesOf, clamp, color, selection, sum } from "../common";
+import { categoriesOf, clamp, color, legendBox, selection, sum } from "../common";
 import { defineType, hasRoom, type ViewProps } from "../runtime";
 
 export interface Options { orientation: "vertical" | "horizontal"; stacking: "none" | "stacked" | "percent"; xField: string; seriesField: string; valueField: string; sort: boolean; limit: number; unit: string; showValues: boolean; legend: { show: boolean } }
@@ -42,9 +42,10 @@ function View(p: ViewProps<Options>) {
     else if (e.key === "Enter" && cur >= 0) { e.preventDefault(); pick(cur); } else if (e.key === "Escape") { setCur(-1); setKbd(false); }
   };
   const legendOn = o.legend.show && ns > 1;
+  const legendH = legendOn ? legendBox(d.series.map((x) => x.name), w).height : 0;
   const summary = `${horiz ? "Horizontal" : "Vertical"} bar chart, ${n} categories${total(d.total, n)}, ${ns} series${stacked ? `, ${o.stacking}` : ""}. Largest: ${d.cats[tot.indexOf(Math.max(...tot))]}.`;
   const group = (children: preact.ComponentChildren) => <div class="nbc-plot" tabIndex={0} role="group" aria-label={`${summary} Arrow keys move between bars, Enter selects.`} onKeyDown={onKey} onBlur={() => { setCur(-1); setKbd(false); }}>{children}<span class="nb-sr" role="status" aria-live="polite">{kbd && cur >= 0 ? text(cur) : ""}</span></div>;
-  const legend = legendOn && <ul class="nbc-legend" data-testid="legend" aria-label="Series">{d.series.map((s, k) => <li key={s.name}><span class="nbv-lg"><span class="nbc-swatch" style={{ background: color(k) }} aria-hidden="true" /><span class="nbc-legend-name">{s.name}</span></span></li>)}</ul>;
+  const legend = legendOn && <ul class="nbc-legend" data-testid="legend" aria-label="Series" style={{ maxHeight: legendH - 6 + "px", overflowY: "auto" }}>{d.series.map((s, k) => <li key={s.name}><span class="nbv-lg"><span class="nbc-swatch" style={{ background: color(k) }} aria-hidden="true" /><span class="nbc-legend-name">{s.name}</span></span></li>)}</ul>;
   const note = d.total > n && <p class="nbc-note">Showing {n} of {d.total}.</p>;
 
   if (horiz) return (
@@ -65,7 +66,7 @@ function View(p: ViewProps<Options>) {
     </div>);
 
   const yl = niceTicks(0, max, Math.max(2, Math.floor((h - M.t - M.b) / 50))).map((v) => (pct ? v + "%" : formatValue(v, unit))), L = leftFor(yl);
-  const ph = Math.max(80, h - (legendOn ? 30 : 0) - (note ? 24 : 0)), iw = Math.max(20, w - L - M.r), ih = Math.max(20, ph - M.t - M.b), band = iw / n;
+  const ph = Math.max(80, h - (legendOn ? legendH : 0) - (note ? 24 : 0)), iw = Math.max(20, w - L - M.r), ih = Math.max(20, ph - M.t - M.b), band = iw / n;
   const yt = niceTicks(0, max, Math.max(2, Math.floor(ih / 50))), top = yt[yt.length - 1]! > max ? yt[yt.length - 1]! : max;
   const y = (v: number) => M.t + (1 - v / top) * ih, bw = stacked ? band * 0.7 : (band * 0.8) / Math.max(1, ns);
   const every = Math.max(1, Math.ceil(n / Math.max(1, Math.floor(iw / 56))));

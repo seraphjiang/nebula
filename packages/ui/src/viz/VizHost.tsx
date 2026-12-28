@@ -81,6 +81,8 @@ export function VizHost(p: VizHostProps) {
   const [chosen, setChosen] = useState<string | null>(null);
   const [dataOpen, setDataOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [menuPos, setMenuPos] = useState<Record<string, string> | undefined>(undefined);
+  const toolsEl = useRef<HTMLDivElement>(null);
   const [err, setErr] = useState<Err | null>(null);
   const [slow, setSlow] = useState(false);      // loading skeleton shows after 150 ms
   const [box, setBox] = useState<{ width: number; height: number }>({ width: 0, height: 0 });
@@ -96,6 +98,18 @@ export function VizHost(p: VizHostProps) {
   const cb = useRef(p); cb.current = p;         // latest callbacks without remounting the type
 
   useEffect(() => { adoptVizStyles(wrap.current); }, []);
+  // The menu is fixed to the viewport (the panel body clips, a menu must not be cut by it), placed under the button; it closes on an outside click, on scroll and on resize.
+  useEffect(() => {
+    if (!menuOpen) { setMenuPos(undefined); return; }
+    const btn = toolsEl.current?.querySelector("button") as HTMLElement | null, win = btn?.ownerDocument.defaultView;
+    if (!btn || !win) return;
+    const r = btn.getBoundingClientRect(), below = win.innerHeight - r.bottom - 12, above = r.top - 12, up = below < 220 && above > below;
+    setMenuPos({ position: "fixed", right: Math.max(8, win.innerWidth - r.right) + "px", left: "auto", [up ? "bottom" : "top"]: (up ? win.innerHeight - r.top + 4 : r.bottom + 4) + "px", maxHeight: Math.max(140, up ? above : below) + "px", overflowY: "auto" });
+    const away = (e: Event) => { const t = e.composedPath?.()[0] as Node | undefined; if (t && toolsEl.current?.contains(t)) return; setMenuOpen(false); };
+    const close = () => setMenuOpen(false);
+    win.addEventListener("pointerdown", away, true); win.addEventListener("resize", close); win.addEventListener("scroll", close, true);
+    return () => { win.removeEventListener("pointerdown", away, true); win.removeEventListener("resize", close); win.removeEventListener("scroll", close, true); };
+  }, [menuOpen]);
   useEffect(() => { if (!viz) return; const d = viz.onChange(() => setRev((r) => r + 1)); return () => d.dispose(); }, [viz]);
 
   // ---- which type ----
@@ -275,7 +289,7 @@ export function VizHost(p: VizHostProps) {
   else if (optionsError) body = fb("error", { message: `The saved options are not valid: ${optionsError.slice(0, 3).join("; ")}`, onRetry: undefined, onReset: p.onResetOptions });
   else if (err) body = fb("error", { message: err.message });
   else body = (
-    <div class="nbv-stage" ref={stageEl} data-testid="viz-stage" data-type={info?.id} data-mode={mode} style={fixed ? { width: fixed.w + "px", height: fixed.h + "px" } : undefined}>
+    <div class="nbv-stage" ref={stageEl} data-testid="viz-stage" hidden={dataOpen || undefined} data-type={info?.id} data-mode={mode} style={fixed ? { width: fixed.w + "px", height: fixed.h + "px" } : undefined}>
       {/* the type draws inside this shadow host; Preact never renders children into it */}
       <div class="nbv-mount" key={key} ref={mountEl} />
       {(!impl || !sized) && <div class="nbv-loading" data-testid="viz-loading" role="status" aria-label="Loading visualization">{!impl && slow ? <Skeleton lines={4} /> : null}</div>}
@@ -283,29 +297,37 @@ export function VizHost(p: VizHostProps) {
   );
   const shown = showStage && !!impl;
   const showSwitch = p.switcher && candidates.length > 1 && !empty;
-  const toolbar = showBar && !empty && !blocked && !!info && !err && !optionsError && (
-    <div class="nbv-bar" role="toolbar" aria-label={title ? `${title} tools` : "Visualization tools"}>
-      {showSwitch && (
-        <div class="nbv-switch" role="group" aria-label="Visualization type">
-          {candidates.slice(0, 8).map((c) => <button key={c.id} type="button" class="nbv-btn" aria-pressed={c.id === typeId} data-viz-type={c.id} onClick={() => switchTo(c.id)}>{c.title}</button>)}
-        </div>
-      )}
-      <span class="nbv-grow" />
-      <DataToggle frames={p.frames} caption={title ? `${title} data` : "Data"} open={dataOpen} onToggle={setDataOpen} id={bodyId} />
-      <div class="nbv-menu">
-        <button type="button" class="nbv-btn" aria-expanded={menuOpen} aria-controls={menuOpen ? `${uid}-menu` : undefined} data-testid="viz-download" onClick={() => setMenuOpen((o) => !o)}
-          onKeyDown={(e) => { if (e.key === "Escape") setMenuOpen(false); }}>Download</button>
-        {menuOpen && (
-          <ul class="nbv-menu-list" id={`${uid}-menu`} onKeyDown={(e) => { if (e.key === "Escape") { setMenuOpen(false); (wrap.current?.querySelector("[data-testid=viz-download]") as HTMLElement | null)?.focus(); } }}>
-            {exportKinds.map((k) => <li key={k.kind}><button type="button" class="nbv-btn nbv-item" data-export={k.kind} disabled={(k.kind === "png" || k.kind === "svg") && !shown} onClick={() => download(k.kind)}>{k.label}</button></li>)}
-          </ul>
-        )}
+  // X25.48 (P5-03): the two buttons no longer take a row of their own. One small overlay button in the corner of the panel opens a menu with the data
+  // table switch and the downloads; the stage keeps the whole body. The type switcher (only when asked for) stays a row.
+  const tools = showBar && !empty && !blocked && !!info && !err && !optionsError;
+  const switcher = tools && showSwitch && (
+    <div class="nbv-bar">
+      <div class="nbv-switch" role="group" aria-label="Visualization type">
+        {candidates.slice(0, 8).map((c) => <button key={c.id} type="button" class="nbv-btn" aria-pressed={c.id === typeId} data-viz-type={c.id} onClick={() => switchTo(c.id)}>{c.title}</button>)}
       </div>
+    </div>
+  );
+  const closeMenu = (focus?: boolean) => { setMenuOpen(false); if (focus) (wrap.current?.querySelector("[data-testid=viz-tools]") as HTMLElement | null)?.focus(); };
+  const toolsMenu = tools && (
+    <div class="nbv-tools" ref={toolsEl} role="toolbar" aria-label={title ? `${title} tools` : "Visualization tools"}>
+      <button type="button" class="nbv-btn nbv-tools-btn" aria-haspopup="true" aria-expanded={menuOpen} aria-controls={menuOpen ? `${uid}-menu` : undefined} data-testid="viz-tools"
+        aria-label={title ? `${title}: data table and download` : "Data table and download"} title="Data table and download"
+        onClick={() => setMenuOpen((o) => !o)} onKeyDown={(e) => { if (e.key === "Escape") closeMenu(); }}>
+        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><circle cx="3" cy="8" r="1.4" fill="currentColor" /><circle cx="8" cy="8" r="1.4" fill="currentColor" /><circle cx="13" cy="8" r="1.4" fill="currentColor" /></svg>
+      </button>
+      {menuOpen && (
+        <ul class="nbv-menu-list" id={`${uid}-menu`} style={menuPos} onKeyDown={(e) => { if (e.key === "Escape") closeMenu(true); }}>
+          <li><DataToggle frames={p.frames} caption={title ? `${title} data` : "Data"} open={dataOpen} onToggle={(o) => { setDataOpen(o); closeMenu(true); }} id={bodyId} /></li>
+          <li class="nbv-menu-h" aria-hidden="true">Download</li>
+          {exportKinds.map((k) => <li key={k.kind}><button type="button" class="nbv-btn nbv-item" data-export={k.kind} disabled={(k.kind === "png" || k.kind === "svg") && !shown} onClick={() => download(k.kind)}>{k.label}</button></li>)}
+        </ul>
+      )}
     </div>
   );
   return (
     <div class="nbv" ref={wrap} data-testid={p.testId ?? "viz-host"} data-state={blocked ? blocked.status : empty ? "empty" : !viz || !typeId ? "none" : err || optionsError ? "error" : impl && sized ? "ready" : "loading"} data-theme-mode={theme?.mode}>
-      {toolbar}
+      {switcher}
+      {toolsMenu}
       {body}
       {dataOpen && !empty && !blocked && !!viz && !!typeId && <div id={bodyId} class="nbv-data" data-testid="viz-data"><FramesTable frames={p.frames} caption={title ? `${title} data` : "Data"} /></div>}
       <div class="nbv-sr" role="status" aria-live="polite" data-testid="viz-note">{note}</div>
