@@ -46,8 +46,8 @@ func (s *Service) MapProxy(ctx context.Context, base tenant.Principal, id httpap
 	out.Roles = uniq(append(append([]string{}, base.Roles...), eff.Roles...))
 	out.Groups = eff.Groups
 	out.Scopes = uniq(append(append([]string{}, base.Scopes...), eff.Scopes...))
-	if slices.Contains(out.Scopes, "admin") {
-		out.Datasources = nil
+	if slices.Contains(base.Scopes, "admin") && base.Datasources == nil {
+		out.Datasources = nil // an operator configured administrator keeps every data source; an admin scope from a role does not widen the role's list (P10-14)
 	} else if len(eff.Roles) > 0 {
 		out.Datasources = eff.Datasources // roles given to this user decide which data sources they may use
 	}

@@ -372,3 +372,34 @@ func TestProxyWithSignedLoadBalancerToken(t *testing.T) {
 		t.Errorf("same subject, different email, different user: %v %v", id1, id2)
 	}
 }
+
+// P10-14 (X25.86): through the proxy too, the admin scope of a ROLE does not widen the role's data source list, while an operator
+// configured administrator (the allowlist) keeps every data source.
+func TestProxyRoleAdminKeepsItsDatasourceList(t *testing.T) {
+	e := newPxEnv(t, []string{"boss@example.com"}, false)
+	boss := proxyHdr("boss@example.com")
+	me := pxBase + "/v1/auth/me"
+	if r := e.call("PUT", pxBase+"/v1/auth/roles/delegate", map[string]any{"scopes": []string{"admin", "read", "query"}, "datasources": []string{"prometheus"}}, boss); r.status/100 != 2 {
+		t.Fatalf("put role: %d %s", r.status, r.raw)
+	}
+	if r := e.call("PUT", pxBase+"/v1/auth/group-mappings", map[string]string{"group": "ops", "role": "delegate"}, boss); r.status/100 != 2 {
+		t.Fatalf("group mapping: %d %s", r.status, r.raw)
+	}
+	if r := e.get(me, boss); r.json["datasources"] != nil {
+		t.Errorf("the allowlisted administrator lost data sources: %v", r.json["datasources"])
+	}
+	// a new proxy user also holds the default role (all data sources); a person whose only role is the delegate role is limited
+	patID := e.get(me, proxyHdr("pat@example.com")).json["id"].(string)
+	if r := e.call("PATCH", pxBase+"/v1/auth/users/"+patID, map[string]any{"roles": []string{"delegate"}}, boss); r.status/100 != 2 {
+		t.Fatalf("give pat the delegate role: %d %s", r.status, r.raw)
+	}
+	r := e.get(me, proxyHdr("pat@example.com"))
+	ds, _ := r.json["datasources"].([]any)
+	if !slices.Contains(strs(r.json["scopes"]), "admin") || len(ds) != 1 || ds[0] != "prometheus" {
+		t.Fatalf("a delegated administrator through the proxy: %s", r.raw)
+	}
+	// and cannot hand out a role for all data sources
+	if r := e.call("PUT", pxBase+"/v1/access/roles/wide", map[string]any{"scopes": []string{"read"}, "datasources": []string{"*"}}, proxyHdr("pat@example.com")); r.status != 403 {
+		t.Errorf("a role for all data sources by a delegated administrator: %d %s", r.status, r.raw)
+	}
+}
