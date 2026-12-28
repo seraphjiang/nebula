@@ -46,6 +46,7 @@ for (const width of [1440, 390]) {
       await inside(page, page.getByRole("dialog"));
       await page.getByTestId("install-unsigned-ack").check();
       await page.getByTestId("install-only").click();
+      await page.getByRole("tab", { name: "Installed" }).click(); // the Store tab stays after an install (P10-10); approving is on Installed
       await page.getByTestId("approve-nebula.hello").click();
       const ap = page.getByRole("dialog");
       await expect(ap).toBeVisible();
@@ -66,6 +67,7 @@ test("a row action is clickable right after a toast (install, then Review and ap
     await page.getByTestId("install-nebula.hello").click();
     await page.getByTestId("install-unsigned-ack").check();
     await page.getByTestId("install-only").click();
+    await page.getByRole("tab", { name: "Installed" }).click(); // the Store tab stays after an install (P10-10); approving is on Installed
     const approve = page.getByTestId("approve-nebula.hello");
     await expect(approve).toBeVisible();
     // no timeout waiting: the click must land (Playwright's actionability check fails if another element receives the pointer)

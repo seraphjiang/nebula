@@ -451,7 +451,7 @@ test.describe("traces tables and the trace page", () => {
     expect(full.length).toBeGreaterThan(20);
     expect(await id.getAttribute("title")).toBe(full);
     await expect(page.getByTestId("copy-trace-id")).toBeVisible();
-    await expect(page.getByTestId("back")).toContainText("Traces");
+    await expect(page.getByTestId("back").or(page.getByTestId("back-chip"))).toContainText("Traces"); // one way back: the pivot chip when the page was opened from the list (P10-13)
     // the outline and its legend entry go together, and the outline is never on every span
     const crit = await page.locator('[data-testid="waterfall"] [data-critical="true"]').count();
     const spans = await page.locator('[data-testid="waterfall"] [role=treeitem]').count();
