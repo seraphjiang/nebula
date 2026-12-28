@@ -106,7 +106,8 @@ test.describe("vanilla core", () => {
 // fetched too. With the mode off (production default) only the hooks are paid. Measured 151,465 B; budget 152 KB.
 // X25.54 (lane C): the 40 px touch rules in ui.css and the shell kit (about 0.6 KB on the wire); measured 152,063 B; budget 153 KB.
 // X39 (observability density tokens in the kit stylesheet): measured 153.3 KB on the wire against 152 KB; budget 155 KB.
-const BUDGET_WIRE_BYTES = 155_000;
+// R75-01, R77 (the SDK host guard covers the service identity, trigger key and agent routes) and the UX pass 8 to 9 shell changes (sign out button, 501 text): measured 155,002 B on the wire against 155,000; budget 156 KB.
+const BUDGET_WIRE_BYTES = 156_000;
 
 test.describe("vanilla accessibility, light and dark", () => {
   const screens = [["home", "/"], ["my extensions", "/me/extensions"], ["installed", "/admin/extensions"], ["not found", "/no/such/page"]];
