@@ -134,7 +134,7 @@ Codes are stable; messages may improve. "Schema" rules are checked by `schema/wo
 | WF012 | `maxRuntimeMs` outside 1 s to 24 h, or a step timeout above `maxRuntimeMs` | schema, doc test |
 | WF013 | nesting deeper than 6 | doc test |
 | WF014 | more than 300 steps in total | doc test |
-| WF015 | `schedule` trigger on a workflow that does not run as a service identity | doc test |
+| WF015 | `schedule` trigger on a workflow that runs as neither a service identity nor a creator with a valid stored delegation (decision 1 of section 15; the delegation itself is checked by the engine, X41.5, not by the schema) | doc test |
 | WF016 | `run.as` is not `user` or `service` with an `identity` | schema |
 | WF017 | a secret-looking key or value in the definition | doc test |
 | WF018 | `upsert` without `key`, or a retried write without an idempotency key | doc test |
@@ -409,15 +409,15 @@ The taint rule (X32.13) applies: an agent session that read untrusted data (a lo
 
 Unit: schema and rule codes (this commit); expression evaluator (termination, budget, injection through templates); state machine (property test: only legal transitions); retry and backoff arithmetic; idempotency table. Contract: the new operations in the spec with scope, authz and MCP flags (the permission matrix test covers them as soon as they are added). Authorization: per step denial, run as user after role removal, service identity scope intersection, definition hash binding invalidation, cross tenant run read denied, schedule trigger forgery refused. Chaos: section 8.1. Security: `docs/SECURITY-DESIGN-REVIEW.md` section 7e tests. Conformance kit for executors (`Start`, `Cancel`, `Kill`, heartbeat loss, credit, envelope contents): every executor class and the cloud adapter sample pass the same kit.
 
-## 15. Decisions needed
+## 15. Decisions (answered 2026-12-28)
 
-At most eight, each with a recommended answer (the design proceeds on the recommendation until the user answers).
+The user answered four of the eight; the other four were taken at the recommended answer and may be overruled.
 
-1. **Scheduled workflows and `as: user`.** Should a schedule be allowed to run as the person who created it (with a stored delegation), or only as a service identity? Recommended: service identity only (WF015); no stored user delegations in v1.
-2. **Default executor for production.** `inproc` isolated worker or `process`? Recommended: `process` is the default at `standard` and above for anything with a `transform` or an extension step; `inproc` for query/refresh only workflows and dev; remote and container are adapters after X41.6.
-3. **Delivery guarantee wording.** Is at least once with idempotent writes (no exactly once promise) acceptable? Recommended: yes; promise only what the target can support and say so per target.
-4. **Run restart after a server restart.** Fail runs (`executor_lost`) or resume idempotent ones? Recommended: fail in v1, add resume with an explicit `resumeOnRestart` later.
-5. **Binding approval.** Four eyes for binding a service identity at `standard` and `strict` too, or only at `hardened` (the matrix of SECURITY-LEVELS C14)? Recommended: step-up at `standard` and `strict`, four eyes at `hardened`, as in the matrix; revisit after the first month of use.
-6. **Expression language.** CEL subset implemented in Go (about 1500 lines) or a smaller own grammar? Recommended: own tiny grammar as specified in 3.5 with the CEL naming where possible, so a later move to CEL stays a superset.
-7. **Extension step kinds.** Allow extensions to contribute step types in v1? Recommended: not in v1; ship the 15 built in kinds plus `action.call`; add `contributes.workflowSteps` after the chaos suite is green.
-8. **Retention of outputs.** Store partial and final outputs in the run record (bounded, redacted) or only keep row counts and links? Recommended: store bounded outputs (default 1 MiB per step, 30 days) because partial results are a requirement; make the cap a tenant setting with a floor of "counts only" at `hardened`.
+1. **Scheduled workflows and `as`. DECIDED (user): creator or service identity, plus a grantable `execute` action.** A schedule may run as a service identity or as the person who created it, through a stored delegation. The workflow resource gets a new action `execute` (run) in the X36 model, separate from `read` and `write`. The owner or creator can grant `execute` to users, groups and roles, so people can run a workflow without editing it. A run started by a person with `execute` runs as that person (or as the bound service identity if the definition says so), never with more rights than the starter holds. Consequences recorded in the security review (S-062): a stored creator delegation is bound to the definition hash (any change to steps invalidates it until the creator re-approves), expires when the creator is disabled, loses a role, or is deleted, and is listed in the admin access view; the schedule runs with the creator's rights at run time, not at creation time; step-up is required to create a delegation at `standard` and `strict`, and four eyes at `hardened`; `execute` is never implied by `write`, never granted to `everyone` by default, and WF015 now allows `as: creator` only with a valid delegation.
+2. **Default executor. DECIDED (user): `process`** is the default at `standard` and above for anything with a `transform` or extension step; `inproc` only for query and refresh workflows and dev; remote and container executors follow (X41.6).
+3. **Delivery guarantee. DEFAULT TAKEN:** at least once with idempotent writes, no exactly once promise; say what each target supports.
+4. **Restart. DECIDED (user):** runs in progress when the server restarts fail as `executor_lost`; resume with an explicit `resumeOnRestart` is a later option.
+5. **Binding approval. DEFAULT TAKEN:** step-up at `standard` and `strict`, four eyes at `hardened`.
+6. **Expression language. DEFAULT TAKEN:** small own grammar (3.5) with CEL naming, so a later move to CEL stays a superset.
+7. **Extension step kinds. DECIDED (user):** none in v1; 15 built-in kinds plus `action.call`.
+8. **Retention of outputs. DEFAULT TAKEN:** bounded, redacted outputs in the run record (1 MiB per step, 30 days); counts only at `hardened`.
