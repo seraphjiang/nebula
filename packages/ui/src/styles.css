@@ -443,8 +443,8 @@
 @container (max-width: 560px) { .nb-split-v { flex-direction: column; } .nb-split-v > .nb-split-bar { width: auto; height: 1px; margin: calc(var(--nb-splitter-w) / 2 - .5px) 0; cursor: row-resize; } .nb-split-v > .nb-split-sized { width: auto !important; flex-basis: auto !important; max-height: 50%; } }
 @media (max-width: 860px) {
   .nb-app { grid-template-columns: minmax(0, 1fr); }
-  .nb-sidebar { position: fixed; z-index: 45; inset: 0 auto 0 0; width: min(288px, 86vw); transform: translateX(-102%); transition: transform var(--nb-dur-2) var(--nb-ease); box-shadow: var(--nb-shadow); }
-  .nb-app[data-nav-open="true"] .nb-sidebar { transform: none; }
+  .nb-sidebar { position: fixed; z-index: 45; inset: 0 auto 0 0; width: min(288px, 86vw); transform: translateX(-102%); transition: transform var(--nb-dur-2) var(--nb-ease), box-shadow var(--nb-dur-2) var(--nb-ease); box-shadow: none; }
+  .nb-app[data-nav-open="true"] .nb-sidebar { transform: none; box-shadow: var(--nb-shadow); } /* P9-13: a closed drawer casts no shadow into the page */
   .nb-app[data-nav-open="true"] .nb-scrim { display: block; position: fixed; inset: 0; z-index: 44; background: var(--nb-overlay); }
   .nb-navtoggle { display: inline-flex; }
   .nb-main { padding: 20px 16px 40px; }
@@ -455,6 +455,8 @@
   .nb-page-title { font-size: 22px; }
   .nb-crumbs li:not(:last-child) { display: none; }
 }
+/* P9-12: on a phone the top bar has no room for the title (it showed "Workfl..."); the page heading below it carries the name */
+@media (max-width: 480px) { .nb-crumbs { display: none; } }
 
 /* Chat, tool calls, approvals */
 .nb-chat { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--nb-bg); color: var(--nb-fg); }

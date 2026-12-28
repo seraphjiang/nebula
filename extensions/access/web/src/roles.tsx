@@ -3,9 +3,12 @@
 // administrator cannot use is not in the list, and a role that carries more than they hold opens read only.
 import { useEffect, useState } from "preact/hooks";
 import { Alert, Badge, Button, Checkbox, Dialog, Icon, Input, Radio } from "@nebula/ui";
-import { CAPS, EXPLICIT, dsSummary, missing, nameProblem, roleSummary, roleWarnings, type Actor, type Directory, type Plain, type Role, type Template } from "./model";
+import { CAPS, EXPLICIT, accountHolders, dsSummary, missing, nameProblem, roleSummary, roleWarnings, type Actor, type Directory, type Plain, type Role, type Template } from "./model";
 import { FieldError, Warnings, plural } from "./common";
 import type { Store } from "./store";
+
+/** "Given to": the bindings made here and the people who hold the role on their account, so an administrator by account is not "0". */
+const givenTo = (bindings: number, onAccount: number) => [plural(bindings, "binding", "bindings"), onAccount ? `${plural(onAccount, "person", "people")} on the account` : ""].filter(Boolean).join(", ");
 
 interface Draft { name: string; isNew: boolean; scopes: string[]; all: boolean; ds: string[]; source?: string }
 
@@ -28,7 +31,7 @@ export function Roles({ x, dir, actor, busy }: { x: Store; dir: Directory; actor
           <tbody>{dir.roles.map((r) => (
             <tr key={r.name} data-testid={`role-${r.name}`}>
               <th scope="row">{r.name} {r.builtin && <Badge tone="neutral">Built in</Badge>}</th>
-              <td>{roleSummary(r)}</td><td>{dsSummary(r)}</td><td>{plural(r.bindings, "binding", "bindings")}</td>
+              <td>{roleSummary(r)}</td><td>{dsSummary(r)}</td><td data-testid={`given-${r.name}`}>{givenTo(r.bindings, accountHolders(r.name, dir))}</td>
               <td class="ac-acts">
                 <Button variant="ghost" size="sm" data-testid={`view-${r.name}`} aria-label={`${r.builtin ? "View" : "Edit"} the role ${r.name}`} onClick={() => edit(r)}>{r.builtin ? "View" : "Edit"}</Button>
                 {!r.builtin && <Button variant="ghost" size="sm" data-testid={`delete-${r.name}`} aria-label={`Delete the role ${r.name}`} onClick={() => setDel(r)}>Delete</Button>}

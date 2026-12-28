@@ -35,3 +35,7 @@ body { transition: padding-right var(--nb-dur-2) var(--nb-ease); }
 @media (max-width: 640px) { .nb-topbar-ext .nb-iconbtn { width: 40px; height: 40px; } }
 /* X25.27: the top bar buttons are 40 x 40 on a phone (they were 34); the bar is 52 px high, so nothing grows */
 @media (max-width: 640px) { .nb-topbar .nb-iconbtn, .nb-topbar .nb-navtoggle { width: 40px; height: 40px; } .nb-topbar .nb-search-hint { width: 40px; height: 40px; min-width: 40px; } }
+
+/* P9-15: the Sign out button in the nav footer looks like the other footer entries */
+.nb-signout { width: 100%; border: 0; background: none; font: inherit; cursor: pointer; text-align: left; }
+.nb-signout:disabled { opacity: .6; cursor: default; }

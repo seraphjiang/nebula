@@ -50,7 +50,7 @@ export async function installViews(d: ViewDeps): Promise<InstalledViews> {
   const { registerViewCommands } = await import("./commands"); // shared with the lazy screens, not part of first paint
   registerViewCommands(getCommands(), api, {
     hasSession, navigate: d.navigate, selectDatasource: d.selectDatasource, selectedDatasource: d.selectedDatasource,
-    async signOut() { clearRecents(); try { await api.request("POST", "/auth/logout"); } catch { /* already gone */ } try { await api.request("DELETE", "/ext/_session"); } catch { /* no /ext/ cookie to clear */ } location.reload(); },
+    async signOut() { clearRecents(); try { sessionStorage.setItem("nebula.signedout", "1"); } catch { /* storage blocked: the sign-in page just shows no note */ } try { await api.request("POST", "/auth/logout"); } catch { /* already gone */ } try { await api.request("DELETE", "/ext/_session"); } catch { /* no /ext/ cookie to clear */ } location.reload(); },
   });
   // The boot payload carries the roles and effective scopes (a custom role may carry the admin scope): no extra request.
   const admin = isAdmin({ roles: d.user.roles, scopes: d.user.scopes ?? [] });
@@ -144,22 +144,23 @@ function userMenu(d: ViewDeps, api: Api, hasSession: () => boolean, go: (to: str
   role.textContent = d.user.roles.join(", ") || "member";
   meta.append(who, role);
   box.append(av, meta);
+  let signOut: HTMLButtonElement | null = null;
   if (hasSession()) {
+    // P9-15: a visible "Sign out" with its icon, in the nav footer so the rail (icon, tooltip) and the phone drawer carry it too
     const b = document.createElement("button");
     b.type = "button";
-    b.className = "nb-iconbtn";
+    b.className = "nb-nav-item nb-signout";
     b.title = "Sign out";
     b.dataset.testid = "signout";
     b.dataset.nebulaCommand = "session.signOut";
     const t = document.createElement("span");
-    t.className = "nb-sr";
     t.textContent = "Sign out";
     b.append(iconEl("log-out", 17), t);
     b.addEventListener("click", () => {
       b.disabled = true;
       getCommands().ui("session.signOut").catch(() => { b.disabled = false; });
     });
-    box.append(b);
+    signOut = b;
   } else {
     // nothing to end: say so where a person looks for Sign out (X25.72)
     const why = "Signed in with an access token or test login, not the sign-in form, so there is no session to sign out of.";
@@ -175,6 +176,8 @@ function userMenu(d: ViewDeps, api: Api, hasSession: () => boolean, go: (to: str
   const ml = document.createElement("span"); ml.textContent = "My extensions";
   mine.append(iconEl("user", 17), ml);
   mine.addEventListener("click", (ev) => { if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.button !== 0) return; ev.preventDefault(); getCommands().ui("nav.go", { path: "/me/extensions" }).catch(() => go("/me/extensions")); });
-  foot.append(mine, box);
+  foot.append(mine);
+  if (signOut) foot.append(signOut);
+  foot.append(box);
   d.nav.append(foot);
 }

@@ -164,7 +164,7 @@ for (const basePath of ["", "/nebula-test"]) {
       await user.getByLabel("Username").fill("alice");
       await user.getByLabel("Password").fill("wrong password here");
       await user.getByRole("button", { name: "Sign in" }).click();
-      await user.getByRole("alert").filter({ hasText: "invalid username or password" }).waitFor();
+      await user.getByRole("alert").filter({ hasText: /invalid username or password/i }).waitFor();
       await user.getByLabel("Password").fill(PASSWORD);
       await user.getByRole("button", { name: "Sign in" }).click();
       await ready(user);

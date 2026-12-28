@@ -91,7 +91,8 @@ function DashboardList({ ctx }: { ctx: ExtensionContext }) {
     let off = false;
     void (async () => {
       try {
-        const cfg = await ctx.storage.get<{ templates?: string[] }>("tenant", "templates:provision");
+        // a list by key prefix: a missing key answers an empty list, where a get answers 404 and the console logs it on every visit (P9-16)
+        const cfg = (await ctx.storage.list<{ templates?: string[] }>("tenant", "templates:provision")).find((e) => e.key === "templates:provision")?.value;
         const want = cfg?.templates ?? [];
         if (!want.length) return;
         let changed = false;

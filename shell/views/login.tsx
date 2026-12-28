@@ -17,6 +17,12 @@ export function validateSetup(f: { token: string; username: string; password: st
   return e;
 }
 
+/** A server refusal as a sentence: capital letter and a full stop ("invalid username or password" becomes "Invalid username or password."). */
+export function sentence(t: string): string {
+  const s = t.trim();
+  return s ? s[0].toUpperCase() + s.slice(1) + (/[.!?]$/.test(s) ? "" : ".") : s;
+}
+
 export function oidcUrl(base: string, returnTo: string): string {
   const safe = returnTo.startsWith("/") && !returnTo.startsWith("//") ? returnTo : base + "/";
   return `${base}/auth/oidc/login?return_to=${encodeURIComponent(safe)}`;
@@ -50,7 +56,7 @@ function Setup(p: { api: Api; onDone(): void }) {
       await p.api.request("POST", "/auth/setup", { body: { token: f.token.trim(), username: f.username.trim(), password: f.password } });
       await p.api.request("POST", "/auth/login", { body: { username: f.username.trim(), password: f.password } });
       p.onDone();
-    } catch (x) { setErr(describeError(x)); setBusy(false); }
+    } catch (x) { setErr(sentence(describeError(x))); setBusy(false); }
   };
   return (
     <form onSubmit={submit} aria-labelledby="nbv-t" noValidate>
@@ -64,7 +70,7 @@ function Setup(p: { api: Api; onDone(): void }) {
   );
 }
 
-function SignIn(p: { api: Api; base: string; status: AuthStatus; expired: boolean; onDone(): void }) {
+function SignIn(p: { api: Api; base: string; status: AuthStatus; expired: boolean; signedOut?: boolean; onDone(): void }) {
   const [f, setF] = useState({ username: "", password: "" });
   const [fe, setFe] = useState<{ username?: string; password?: string }>({});
   const [err, setErr] = useState<string>();
@@ -77,10 +83,11 @@ function SignIn(p: { api: Api; base: string; status: AuthStatus; expired: boolea
     if (v.username || v.password) { setErr(undefined); focusFirstInvalid(e.currentTarget as HTMLFormElement); return; }
     setBusy(true); setErr(undefined);
     try { await p.api.request("POST", "/auth/login", { body: { username: f.username.trim(), password: f.password } }); p.onDone(); }
-    catch (x) { setErr(describeError(x)); setBusy(false); setF((c) => ({ ...c, password: "" })); queueMicrotask(() => form.current?.querySelector<HTMLElement>("input[autocomplete=current-password]")?.focus()); } // a failed attempt clears the password and puts the cursor back in it
+    catch (x) { setErr(sentence(describeError(x))); setBusy(false); setF((c) => ({ ...c, password: "" })); queueMicrotask(() => form.current?.querySelector<HTMLElement>("input[autocomplete=current-password]")?.focus()); } // a failed attempt clears the password and puts the cursor back in it
   };
   return (
     <div class="nbv-auth-body">
+      {p.signedOut && !p.expired && <Alert tone="info"><span data-testid="signed-out">You have been signed out.</span></Alert>}
       {p.expired && <Alert tone="info">Your session expired. Sign in again to continue.</Alert>}
       {p.status.localLogin && (
         <form ref={form} onSubmit={submit} aria-labelledby="nbv-t" noValidate>
@@ -99,7 +106,7 @@ function SignIn(p: { api: Api; base: string; status: AuthStatus; expired: boolea
   );
 }
 
-export function LoginApp(p: { api: Api; base: string; expired: boolean; done(): void }) {
+export function LoginApp(p: { api: Api; base: string; expired: boolean; signedOut?: boolean; done(): void }) {
   const st = useAsync(() => p.api.get<AuthStatus>("/auth/status"), []);
   const [justSetup, setJustSetup] = useState(false);
   const status = st.data;
@@ -116,7 +123,7 @@ export function LoginApp(p: { api: Api; base: string; expired: boolean; done(): 
         {st.loading && !status ? <Loading rows={3} />
           : st.error ? <Alert>Sign-in is not available on this server. Contact your administrator.<details class="nb-errdetails"><summary style="min-height:40px;display:flex;align-items:center;cursor:pointer">Details</summary><pre>{String(st.error)}</pre></details></Alert>
           : setup ? <Setup api={p.api} onDone={() => { setJustSetup(true); p.done(); }} />
-          : <SignIn api={p.api} base={p.base} status={status!} expired={p.expired} onDone={p.done} />}
+          : <SignIn api={p.api} base={p.base} status={status!} expired={p.expired} signedOut={p.signedOut} onDone={p.done} />}
       </div>
       <footer class="nbv-auth-foot"><a class="nb-link-quiet" href={`${p.base}/openapi.json`} target="_blank" rel="noopener">Nebula{ver.data?.version ? ` v${ver.data.version.replace(/^v/, "")}` : ""}</a><span aria-hidden="true">·</span><a class="nb-link-quiet" href={`${p.base}/llms.txt`} target="_blank" rel="noopener">API docs</a></footer>
     </main>

@@ -6,7 +6,8 @@
 .ac-bar-end { align-items: center; justify-content: space-between; margin-bottom: var(--nb-obs-gap, 12px); }
 .ac-bar .nb-field { min-width: 11rem; }
 .ac-split { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--nb-obs-gap, 14px); align-items: start; }
-@media (min-width: 1000px) { .ac-split:has(.ac-panel) { grid-template-columns: minmax(0, 1fr) 22rem; } }
+/* the panel sits beside the table only where both fit (P9-10); below that it opens under it and is scrolled into view */
+@media (min-width: 1500px) { .ac-split:has(.ac-panel) { grid-template-columns: minmax(0, 1fr) 22rem; } .ac-split > .ac-panel { position: sticky; top: 8px; max-height: calc(100vh - 16px); overflow-y: auto; } }
 .ac-matrix, .ac-groups, .ac-roles { display: flex; flex-direction: column; gap: var(--nb-obs-gap-sm, 10px); min-width: 0; }
 .ac-scroll { overflow-x: auto; border: 1px solid var(--nb-border); border-radius: var(--nb-radius-lg); background: var(--nb-card); }
 .ac-scroll:focus-visible { outline: 2px solid var(--nb-ring); outline-offset: 1px; }

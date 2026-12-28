@@ -819,9 +819,8 @@ func (s *Service) Versions(ctx context.Context, id string) (ExtensionVersions, e
 	if err != nil {
 		return v, err
 	}
-	if v.Active == nil && v.Pending == nil && v.Previous == nil {
-		return v, apierr.NotFound(id+" was not installed from a registry", "Install it with installRegistryExtension.")
-	}
+	// An extension that was not installed from a registry has no versions: that is an answer (nothing active, pending or previous), not an
+	// error. The admin console asks about every installed extension, and a 404 each logged a console error per extension (P9-16).
 	return v, nil
 }
 

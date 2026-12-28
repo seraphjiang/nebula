@@ -201,6 +201,14 @@ export function administrators(dir: Directory): string[] {
 }
 
 // ---- first run checklist ----
+/** The built-in level a person holds through the account itself (their roles on the account, not a binding made here), if any; the highest one. */
+export function accountLevel(s: Subject, dir: Directory): (typeof LEVELS)[number] | null {
+  if (s.kind !== "user") return null;
+  const mine = dir.people.find((p) => p.id === s.id)?.roles ?? [];
+  return [...LEVELS].reverse().find((l) => mine.includes(l.role)) ?? null;
+}
+/** People who hold a role on the account itself: they count in "Given to" next to the bindings. */
+export const accountHolders = (role: string, dir: Directory) => dir.people.filter((p) => p.roles?.includes(role)).length;
 export interface Check { id: string; done: boolean; title: string; detail: string; tab: "matrix" | "groups" | "roles" }
 export function checklist(dir: Directory): Check[] {
   const admins = administrators(dir);
@@ -229,6 +237,7 @@ export function plainError(e: unknown): Plain {
     case "session_required": return { code, field: "form", text: "Access can only be changed from a signed-in session, not with an API token. Sign in to the web app and try again." };
     case "group_read_only": return { code, field: "form", text: "This group comes from your identity provider, so it is changed there. You can still give it a role." };
     case "builtin_role": return { code, field: "name", text: "The built-in roles cannot be changed. Use a role template to make your own with another name." };
+    case "group_exists": return { code, field: "name", text: "A group with this name already exists. Choose another name." };
     case "conflict": case "already_exists": return { code, field: "name", text: "That name is taken. Choose another." };
     case "rate_limited": return { code, field: "form", text: "Too many changes in a short time. Wait a moment and try again." };
   }

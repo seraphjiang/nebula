@@ -2,20 +2,21 @@
 // role, taking a role away). A change is previewed with its warnings first; the server's refusals are shown under the control they belong to.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Icon, Radio, Select } from "@nebula/ui";
-import { CAPS, LEVELS, currentLevels, describeVia, groupName, has, levelWarnings, mayGive, missing, planLevel, reachOf, roleWarnings, whyText, type Directory, type Actor, type Plain, type Subject } from "./model";
+import { CAPS, LEVELS, accountLevel, currentLevels, describeVia, groupName, has, levelWarnings, mayGive, missing, planLevel, reachOf, roleWarnings, whyText, type Directory, type Actor, type Plain, type Subject } from "./model";
 import { FieldError, Warnings } from "./common";
 import type { Store } from "./store";
 
-export function SubjectPanel({ x, dir, actor, subject, onClose, busy }: { x: Store; dir: Directory; actor: Actor; subject: Subject; onClose: () => void; busy: boolean }) {
+export function SubjectPanel({ x, dir, actor, subject, onClose, busy, go }: { go?: (path: string) => void; x: Store; dir: Directory; actor: Actor; subject: Subject; onClose: () => void; busy: boolean }) {
   const reach = reachOf(subject, dir);
   const head = useRef<HTMLHeadingElement>(null);
   const [want, setWant] = useState<string | null | undefined>(undefined); // undefined: nothing chosen yet; null: no level
   const [extra, setExtra] = useState("");
   const [err, setErr] = useState<{ at: string; p: Plain } | null>(null);
   const [done, setDone] = useState("");
-  useEffect(() => { head.current?.focus(); setWant(undefined); setErr(null); setDone(""); setExtra(""); }, [subject.kind, subject.id]);
+  useEffect(() => { head.current?.focus(); head.current?.scrollIntoView?.({ block: "nearest" }); setWant(undefined); setErr(null); setDone(""); setExtra(""); }, [subject.kind, subject.id]);
 
   const levels = currentLevels(subject, dir);
+  const acct = accountLevel(subject, dir);
   const steps = want === undefined ? [] : planLevel(subject, want, dir);
   const warn = want === undefined ? [] : levelWarnings(subject, want, dir);
   const roleOpts = dir.roles.filter((r) => !LEVELS.some((l) => l.role === r.name)).map((r) => {
@@ -47,7 +48,7 @@ export function SubjectPanel({ x, dir, actor, subject, onClose, busy }: { x: Sto
             <span><strong>{c.label}</strong>: {has(reach, c.scope) ? "yes" : "no"}<span class="ac-why"> {has(reach, c.scope) ? "through " + whyText(reach, c.scope, dir) : "no role gives it"}</span></span>
           </li>
         ))}
-        <li data-testid="why-ds"><Icon name="key" size={14} /><span><strong>Data sources</strong>: {reach.allDs ? "all" : reach.ds.size ? [...reach.ds.keys()].join(", ") : "none"}</span></li>
+        <li data-testid="why-ds"><Icon name="key" size={14} /><span><strong>Data sources</strong>: {reach.allDs ? "all of them" : reach.ds.size ? [...reach.ds.keys()].join(", ") : "none"}</span></li>
       </ul>
 
       <h3 class="ac-h3">Roles</h3>
@@ -65,10 +66,12 @@ export function SubjectPanel({ x, dir, actor, subject, onClose, busy }: { x: Sto
           })}
         </ul>
       )}
-      {canNote && <p class="ac-note">Roles set on the account itself are changed where the account is managed, not here.</p>}
+      {canNote && <p class="ac-note" data-testid="account-note">Roles set on the account itself are set by the identity provider or the workspace configuration, so they are not changed here. </p>}
+      {canNote && go && <Button variant="ghost" size="sm" data-testid="account-link" onClick={() => go("/settings/me")}>See your own account</Button>}
       <FieldError err={err} at="roles" />
 
       <h3 class="ac-h3" id="ac-level-h">Access level</h3>
+      {acct && <p class="ac-note" data-testid="account-level">{acct.label}, set on the account. A level chosen here is added as a binding on top of it; it does not replace the account role.</p>}
       <div role="radiogroup" aria-labelledby="ac-level-h" class="ac-levels" data-testid="levels">
         {LEVELS.map((l) => {
           const r = levelRole(l.role);

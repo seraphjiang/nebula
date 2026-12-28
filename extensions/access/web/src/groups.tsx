@@ -58,7 +58,7 @@ function NewGroup({ open, x, onClose, onMade }: { open: boolean; x: Store; onClo
   return (
     <Dialog open={open} onClose={onClose} title="New group" description="A group is a team. Give it a role afterwards so that being in it means something.">
       <form onSubmit={(e) => void submit(e)} data-testid="group-form" class="ac-form">
-        <Input label="Name" value={name} data-testid="group-name" required maxLength={64} error={bad || (err && err.field === "name" ? err.text : undefined)} hint="Letters, digits and . _ - only, for example platform-team."
+        <Input label="Name" value={name} data-testid="group-name" required maxLength={64} error={bad || (err && err.field === "name" ? err.text : undefined)} hint="Use letters, digits and . _ - only, for example platform-team. Create is available once the name is valid."
           onInput={(e: Event) => setName((e.target as HTMLInputElement).value)} />
         <Input label="Description (optional)" value={desc} data-testid="group-desc" maxLength={300} onInput={(e: Event) => setDesc((e.target as HTMLInputElement).value)} />
         {err && err.field !== "name" && <p class="ac-err" role="alert" data-testid="err-form" data-code={err.code}><Icon name="alert-circle" size={14} /><span>{err.text}</span></p>}
