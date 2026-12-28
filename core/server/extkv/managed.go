@@ -122,7 +122,10 @@ func (s *Service) mGet(ctx context.Context, p tenant.Principal, m ManagedKey, sc
 	if !scopeMatches(scope, owner, p.UserID) {
 		return nil, nil
 	}
-	it := Item{Key: asked}
+	it := Item{Key: key}
+	if owner == p.UserID {
+		it.Key = asked
+	}
 	var v string
 	var sh int
 	err = s.db.QueryRowContext(ctx, `SELECT value, updated_at, shared FROM ext_kv WHERE tenant=? AND ext=? AND owner=? AND key=?`, p.TenantID, m.Ext, managedOwner, key).Scan(&v, &it.UpdatedAt, &sh)
@@ -134,6 +137,9 @@ func (s *Service) mGet(ctx context.Context, p tenant.Principal, m ManagedKey, sc
 	}
 	it.Shared = mShared(sh)
 	it.Value = json.RawMessage(v)
+	if owner != "" && owner != p.UserID { // R52-01: a document someone shared names itself by the key it has for me
+		it.Value = rewriteValueID(it.Value, "", strings.TrimPrefix(key, m.Prefix))
+	}
 	return &it, nil
 }
 
@@ -162,23 +168,49 @@ func (s *Service) mList(ctx context.Context, p tenant.Principal, m ManagedKey, s
 	if err != nil {
 		return nil, apierr.Internal()
 	}
-	var keys []string
+	// R52-01: a person's own documents are listed under the id they chose (their alias), everyone else's under the stored key.
+	back := map[string]string{}
+	if scope == "user" {
+		rows, err := s.db.QueryContext(ctx, `SELECT internal, key FROM ext_kv_alias WHERE tenant=? AND ext=? AND owner=?`, p.TenantID, m.Ext, p.UserID)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var in, k string
+			if err := rows.Scan(&in, &k); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			back[in] = k
+		}
+		rows.Close()
+	}
+	type pair struct{ shown, stored, owner string }
+	var ps []pair
 	for _, it := range items {
-		if strings.HasPrefix(it.ID, prefix) && scopeMatches(scope, it.Owner, p.UserID) {
-			keys = append(keys, it.ID)
+		shown := it.ID
+		if it.Owner == p.UserID && back[it.ID] != "" {
+			shown = back[it.ID]
+		}
+		if strings.HasPrefix(shown, prefix) && scopeMatches(scope, it.Owner, p.UserID) {
+			ps = append(ps, pair{shown, it.ID, it.Owner})
 		}
 	}
-	sort.Strings(keys)
+	sort.Slice(ps, func(i, j int) bool { return ps[i].shown < ps[j].shown })
 	out := []Item{}
-	for _, k := range keys {
+	for _, x := range ps {
 		if len(out) >= limit {
 			break
 		}
-		it, err := s.mGetRow(ctx, p, m, k, sharedOnly)
+		it, err := s.mGetRow(ctx, p, m, x.stored, sharedOnly)
 		if err != nil {
 			return nil, err
 		}
 		if it != nil {
+			it.Key = x.shown
+			if x.owner != "" && x.owner != p.UserID {
+				it.Value = rewriteValueID(it.Value, "", strings.TrimPrefix(x.stored, m.Prefix))
+			}
 			out = append(out, *it)
 		}
 	}
@@ -218,11 +250,11 @@ func (s *Service) mPut(ctx context.Context, p tenant.Principal, m ManagedKey, sc
 		return nil, fmt.Errorf("%w: %d bytes, limit %d", errTooBig, len(value), maxBytes)
 	}
 	ap := authz.FromTenant(p)
-	asked := key // what the caller named; the answer always names it, whatever the stored key is (R51-03)
+	asked := key // what the caller named; the answer always names it (R51-03)
+	aliased := false
 	if scope == "user" {
-		if k2 := s.aliasFor(ctx, p, m, key); k2 != "" { // an earlier create of this id had to be stored under another key
-			value = rewriteValueID(value, strings.TrimPrefix(key, m.Prefix), strings.TrimPrefix(k2, m.Prefix))
-			key = k2
+		if k2 := s.aliasFor(ctx, p, m, key); k2 != "" { // an earlier create of this id: the document sits under a server key
+			key, aliased = k2, true
 		}
 	}
 	ref := authz.Ref{Tenant: p.TenantID, Type: m.Type, ID: key}
@@ -230,17 +262,21 @@ func (s *Service) mPut(ctx context.Context, p tenant.Principal, m ManagedKey, sc
 	if err != nil {
 		return nil, apierr.Internal()
 	}
-	// R51-03: an id that someone else already uses is not an error and not a different answer. The document is stored under a key the
-	// server picks (the requested id plus a random suffix), the person's own id keeps working for them through ext_kv_alias, and the
-	// answer is the one a free id gets. So a create tells nothing about other people's ids, and there is no per-process limiter to bypass.
-	collide := found && scope == "user" && owner != p.UserID
+	// R52-01: a new personal document is always stored under a key the server picks (the id plus a random suffix), whether the id is
+	// free or not, and the person's id is kept only as their own alias (ext_kv_alias). So the answer, the list and the stored key shape
+	// are the same for a taken and a free id, and the work done is the same too. A document that already exists under the asked key and
+	// is the person's own (written before aliases, or under a key they were given) keeps being updated in place.
+	update := found && (scope != "user" || aliased || owner == p.UserID)
 	aliasOf := ""
 	created := false
 	switch {
-	case found && !collide:
+	case update:
 		if d := s.acl.Can(ctx, ap, authz.Write, ref); !d.Allow {
 			if d.Err != nil {
 				return nil, apierr.Internal()
+			}
+			if scope == "tenant" { // R52-02: an admin naming a key that a private document holds is refused as for any document they cannot reach, and the operator sees it
+				s.auditDenied(ctx, p, m, asked)
 			}
 			return nil, authz.APIError(&authz.DenialError{Hidden: d.Hidden, Reason: d.Reason})
 		}
@@ -263,24 +299,17 @@ func (s *Service) mPut(ctx context.Context, p tenant.Principal, m ManagedKey, sc
 		}
 		if !dry {
 			for try := 0; ; try++ {
-				cand := key
-				if collide {
-					cand, aliasOf = freshKey(m, asked), asked
-				}
+				cand := freshKey(m, asked)
 				ref.ID = cand
 				err := s.acl.Create(ctx, ap, ref, authz.CreateOpts{})
 				if err == nil {
-					key, created = cand, true
+					key, created, aliasOf = cand, true, asked
 					break
 				}
-				if errors.Is(err, authz.ErrExists) && try < 5 { // lost a race for the id: same treatment as a taken id
-					collide = true
+				if errors.Is(err, authz.ErrExists) && try < 5 { // an astronomically unlikely clash of random keys
 					continue
 				}
 				return nil, authz.APIError(err)
-			}
-			if aliasOf != "" {
-				value = rewriteValueID(value, strings.TrimPrefix(aliasOf, m.Prefix), strings.TrimPrefix(key, m.Prefix))
 			}
 		}
 	default: // a new workspace document
@@ -325,18 +354,30 @@ func (s *Service) mPut(ctx context.Context, p tenant.Principal, m ManagedKey, sc
 			_ = s.acl.Remove(ctx, ref)
 			return nil, err
 		}
-		s.auditTaken(ctx, p, m, aliasOf, key)
+		s.auditCreate(ctx, p, m, aliasOf, key)
 	}
 	return &Item{Key: asked, Value: value, UpdatedAt: now, Shared: isShared(m.Ext, asked, sh)}, nil
 }
 
-// auditTaken records that a requested id was already in use and the document was stored under another key. The caller is told
-// nothing; the row is for the operator (extstorage.id_collision, outcome ok).
-func (s *Service) auditTaken(ctx context.Context, p tenant.Principal, m ManagedKey, asked, stored string) {
+// auditCreate records every new personal document with the id the person asked for and the key it is stored under
+// (extstorage.id_alias, outcome ok), whether the id was free or not, so the collision path costs the same writes as the free path.
+// Only the operator sees "taken"; the caller is told nothing (R52-01).
+func (s *Service) auditCreate(ctx context.Context, p tenant.Principal, m ManagedKey, asked, stored string) {
 	if s.audit == nil {
 		return
 	}
-	_ = s.audit.Record(ctx, audit.Entry{Action: "extstorage.id_collision", Target: m.Type + "/" + asked, Outcome: "ok", Tenant: p.TenantID, Actor: p.UserID, Detail: map[string]any{"storedAs": stored}})
+	var n int
+	_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM ext_kv_alias WHERE tenant=? AND ext=? AND key=? AND owner<>?`, p.TenantID, m.Ext, asked, p.UserID).Scan(&n)
+	_, taken, _ := s.acl.Exists(ctx, authz.Ref{Tenant: p.TenantID, Type: m.Type, ID: asked})
+	_ = s.audit.Record(ctx, audit.Entry{Action: "extstorage.id_alias", Target: m.Type + "/" + asked, Outcome: "ok", Tenant: p.TenantID, Actor: p.UserID, Detail: map[string]any{"storedAs": stored, "taken": taken || n > 0}})
+}
+
+// auditDenied records an admin's workspace create refused because the key is held by a document they cannot write (R52-02).
+func (s *Service) auditDenied(ctx context.Context, p tenant.Principal, m ManagedKey, asked string) {
+	if s.audit == nil {
+		return
+	}
+	_ = s.audit.Record(ctx, audit.Entry{Action: "extstorage.tenant_create_denied", Target: m.Type + "/" + asked, Outcome: "denied", Tenant: p.TenantID, Actor: p.UserID})
 }
 
 // aliasFor returns the stored key behind a key this person created while it was taken, or "" when there is none (or it is gone or no longer theirs).
@@ -349,6 +390,22 @@ func (s *Service) aliasFor(ctx context.Context, p tenant.Principal, m ManagedKey
 		return ""
 	}
 	return in
+}
+
+// ResolveManaged maps the id a person chose for a managed document of resource type typ to the key it is stored under (their alias),
+// or returns id unchanged. The access API calls it so the Share dialog works with the id the person knows (R52-01).
+func (s *Service) ResolveManaged(ctx context.Context, p tenant.Principal, typ, id string) string {
+	if s.acl == nil {
+		return id
+	}
+	for _, m := range managedKeys {
+		if m.Type == typ {
+			if k := s.aliasFor(ctx, p, m, id); k != "" {
+				return k
+			}
+		}
+	}
+	return id
 }
 
 // freshKey is the requested key plus a random suffix, within the key length limit.
@@ -596,7 +653,7 @@ func rewriteID(val, oldID, newID string) string {
 		return val
 	}
 	var cur string
-	if json.Unmarshal(m["id"], &cur) != nil || cur != oldID {
+	if json.Unmarshal(m["id"], &cur) != nil || (oldID != "" && cur != oldID) || cur == newID {
 		return val
 	}
 	m["id"], _ = json.Marshal(newID)

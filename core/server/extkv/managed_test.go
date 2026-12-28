@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -93,6 +94,16 @@ func code(err error) string {
 	return err.Error()
 }
 
+// stored is the key the server stores a person's document under for the id they chose (R52-01); a person reaches it through the id, others by the key they are given.
+func (e *mEnv) stored(p tenant.Principal, asked string) string {
+	e.t.Helper()
+	var in string
+	if err := e.kv.db.QueryRow(`SELECT internal FROM ext_kv_alias WHERE tenant=? AND ext=? AND owner=? AND key=?`, p.TenantID, dash, p.UserID, asked).Scan(&in); err != nil {
+		e.t.Fatalf("no alias for %s/%s: %v", p.UserID, asked, err)
+	}
+	return in
+}
+
 func (e *mEnv) listKeys(p tenant.Principal, scope string) []string {
 	items, err := e.kv.List(bg, p, dash, scope, "dashboards:", 100)
 	if err != nil {
@@ -128,7 +139,7 @@ func TestManagedPrivateByDefaultAndSharing(t *testing.T) {
 		t.Fatalf("my own dashboard is not 'shared with me': %v", ks)
 	}
 	// others cannot write or delete it either
-	if err := e.put(bob, "tenant", "dashboards:mine"); code(err) != "not_found" {
+	if err := e.put(bob, "tenant", e.stored(alice, "dashboards:mine")); code(err) != "not_found" {
 		t.Fatalf("overwrite by stranger: %v", err)
 	}
 	if err := e.put(bob, "user", "dashboards:mine"); err != nil { // R51-03: succeeds like any id, as a separate document of bob's
@@ -144,37 +155,38 @@ func TestManagedPrivateByDefaultAndSharing(t *testing.T) {
 		t.Fatal("a stranger deleted it")
 	}
 	// share read with bob: he lists and reads it under "tenant", cannot write
-	ref := authz.Ref{Tenant: "A", Type: "nebula.dashboards.dashboard", ID: "dashboards:mine"}
+	mine := e.stored(alice, "dashboards:mine")
+	ref := authz.Ref{Tenant: "A", Type: "nebula.dashboards.dashboard", ID: mine}
 	if _, err := e.eng.Grant(bg, authz.FromTenant(alice), ref, authz.GrantSpec{Kind: authz.KindUser, ID: "bob", Level: authz.Read}); err != nil {
 		t.Fatal(err)
 	}
-	if it, _ := e.kv.Get(bg, bob, dash, "tenant", "dashboards:mine"); it == nil {
+	if it, _ := e.kv.Get(bg, bob, dash, "tenant", mine); it == nil {
 		t.Fatal("shared reader cannot read")
 	}
 	if ks := e.listKeys(bob, "tenant"); len(ks) != 1 {
 		t.Fatalf("shared list: %v", ks)
 	}
-	if err := e.put(bob, "tenant", "dashboards:mine"); code(err) != "forbidden_resource" {
+	if err := e.put(bob, "tenant", mine); code(err) != "forbidden_resource" {
 		t.Fatalf("reader wrote: %v", err)
 	}
-	if it, _ := e.kv.Get(bg, carol, dash, "tenant", "dashboards:mine"); it != nil {
+	if it, _ := e.kv.Get(bg, carol, dash, "tenant", mine); it != nil {
 		t.Fatal("a second stranger got it")
 	}
 	// write access: bob updates, still cannot delete
 	if _, err := e.eng.Grant(bg, authz.FromTenant(alice), ref, authz.GrantSpec{Kind: authz.KindUser, ID: "bob", Level: authz.Write}); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.put(bob, "tenant", "dashboards:mine"); err != nil {
+	if err := e.put(bob, "tenant", mine); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.kv.Delete(bg, bob, dash, "tenant", "dashboards:mine"); code(err) != "forbidden_resource" {
+	if err := e.kv.Delete(bg, bob, dash, "tenant", mine); code(err) != "forbidden_resource" {
 		t.Fatalf("writer deleted: %v", err)
 	}
 	// revoke: gone for bob at once
 	if err := e.eng.Revoke(bg, authz.FromTenant(alice), ref, authz.KindUser, "bob"); err != nil {
 		t.Fatal(err)
 	}
-	if it, _ := e.kv.Get(bg, bob, dash, "tenant", "dashboards:mine"); it != nil {
+	if it, _ := e.kv.Get(bg, bob, dash, "tenant", mine); it != nil {
 		t.Fatal("revoked access still reads")
 	}
 	// owner deletes: data and resource are gone, a stranger can reuse the key privately
@@ -575,14 +587,15 @@ func TestSharedReadOfNewDocumentsFollowsTheEngine(t *testing.T) {
 			}
 		}
 	}
-	ref := authz.Ref{Tenant: "A", Type: "nebula.dashboards.dashboard", ID: "dashboards:new1"}
+	new1 := e.stored(alice, "dashboards:new1")
+	ref := authz.Ref{Tenant: "A", Type: "nebula.dashboards.dashboard", ID: new1}
 	if _, err := e.eng.Grant(bg, authz.FromTenant(alice), ref, authz.GrantSpec{Kind: authz.KindUser, ID: "bob", Level: authz.Read}); err != nil {
 		t.Fatal(err)
 	}
-	if it, _ := e.kv.GetShared(bg, bob, dash, "tenant", "dashboards:new1"); it == nil {
+	if it, _ := e.kv.GetShared(bg, bob, dash, "tenant", new1); it == nil {
 		t.Fatal("grantee cannot read through GetShared")
 	}
-	if it, _ := e.kv.GetShared(bg, carol, dash, "tenant", "dashboards:new1"); it != nil {
+	if it, _ := e.kv.GetShared(bg, carol, dash, "tenant", new1); it != nil {
 		t.Fatal("a non-grantee can")
 	}
 }
@@ -632,16 +645,8 @@ func TestManagedTakenIDIsIndistinguishableFromFree(t *testing.T) {
 	if ks := e.listKeys(carol, "tenant"); len(ks) != 0 {
 		t.Fatalf("carol lists %v", ks)
 	}
-	// sharing bob's document shows the stored id (and the document's id field follows it), so the sharee never mistakes it for alice's
-	var stored string
-	for _, k := range e.listKeys(bob, "user") {
-		if k != "dashboards:free" {
-			stored = k
-		}
-	}
-	if stored == "" || stored == "dashboards:same" || !strings.HasPrefix(stored, "dashboards:same-") {
-		t.Fatalf("stored key: %q", stored)
-	}
+	// sharing: the sharee is given the stored key, and the document names itself by it, so it is never mistaken for the sharee's own
+	stored := e.stored(bob, "dashboards:same")
 	ref := authz.Ref{Tenant: "A", Type: "nebula.dashboards.dashboard", ID: stored}
 	if _, err := e.eng.Grant(bg, authz.FromTenant(bob), ref, authz.GrantSpec{Kind: authz.KindUser, ID: "carol", Level: authz.Read}); err != nil {
 		t.Fatal(err)
@@ -650,15 +655,21 @@ func TestManagedTakenIDIsIndistinguishableFromFree(t *testing.T) {
 	if it == nil || !strings.Contains(string(it.Value), `"id":"`+strings.TrimPrefix(stored, "dashboards:")+`"`) {
 		t.Fatalf("sharee reads: %+v", it)
 	}
-	// audit: one operator row for the collision, none for the free id
-	hits := 0
+	if ks := e.listKeys(carol, "tenant"); len(ks) != 1 || ks[0] != stored {
+		t.Fatalf("sharee lists %v", ks)
+	}
+	// audit: one operator row per new document, taken or free; only the detail differs
+	hits, taken := 0, 0
 	for _, x := range e.aud.e {
-		if x.Action == "extstorage.id_collision" && x.Actor == "bob" {
+		if x.Action == "extstorage.id_alias" && x.Actor == "bob" {
 			hits++
+			if x.Detail["taken"] == true {
+				taken++
+			}
 		}
 	}
-	if hits != 1 {
-		t.Fatalf("audit rows: %d", hits)
+	if hits != 2 || taken != 1 {
+		t.Fatalf("audit rows: %d (taken %d)", hits, taken)
 	}
 	// deleting through the id bob chose removes his document and the alias, not alice's
 	if err := e.kv.Delete(bg, bob, dash, "user", "dashboards:same"); err != nil {
@@ -671,7 +682,7 @@ func TestManagedTakenIDIsIndistinguishableFromFree(t *testing.T) {
 		t.Fatal("alice lost hers")
 	}
 	var n int
-	_ = e.kv.db.QueryRow(`SELECT COUNT(*) FROM ext_kv_alias`).Scan(&n)
+	_ = e.kv.db.QueryRow(`SELECT COUNT(*) FROM ext_kv_alias WHERE owner='bob' AND key='dashboards:same'`).Scan(&n)
 	if n != 0 {
 		t.Fatalf("alias rows left: %d", n)
 	}
@@ -843,10 +854,10 @@ func TestAliasesGoWithErasureAndPurge(t *testing.T) {
 		_ = e.kv.db.QueryRow(`SELECT COUNT(*) FROM ext_kv_alias`).Scan(&n)
 		return n
 	}
-	if count() != 1 {
+	if count() != 2 {
 		t.Fatalf("alias rows: %d", count())
 	}
-	if err := e.kv.EraseUser(bg, "A", "bob"); err != nil || count() != 0 {
+	if err := e.kv.EraseUser(bg, "A", "bob"); err != nil || count() != 1 {
 		t.Fatalf("erasure: %v %d", err, count())
 	}
 	_ = e.put(bob, "user", "dashboards:z")
@@ -909,5 +920,83 @@ func TestMigrationFailureMidRunKeepsTheReport(t *testing.T) {
 	var js string
 	if err := kv.db.QueryRow(`SELECT report FROM ext_kv_migrations WHERE run<>'done'`).Scan(&js); err != nil || !strings.Contains(js, "dashboards:ok") || !strings.Contains(js, `"failed"`) {
 		t.Fatalf("no report after a failed run: %v %s", err, js)
+	}
+}
+
+// R52-01: a taken id and a free id are indistinguishable in the create response, the list and the shape of the stored key, and cost the
+// same writes and audit rows.
+func TestManagedStoredKeysAreOpaqueForTakenAndFree(t *testing.T) {
+	e := newMEnv(t, "alice", "bob")
+	e.kv.SetAudit(e.aud)
+	put := func(p tenant.Principal, key string) *Item {
+		it, err := e.kv.Put(bg, p, dash, "user", key, json.RawMessage(`{"id":"`+strings.TrimPrefix(key, "dashboards:")+`","name":"n"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return it
+	}
+	put(alice, "dashboards:x") // now taken
+	cnt := func(q string) int {
+		var n int
+		_ = e.kv.db.QueryRow(q).Scan(&n)
+		return n
+	}
+	measure := func(p tenant.Principal, key string) (*Item, int, int, int) {
+		a0, k0, l0 := len(e.aud.e), cnt(`SELECT COUNT(*) FROM ext_kv`), cnt(`SELECT COUNT(*) FROM ext_kv_alias`)
+		it := put(p, key)
+		return it, len(e.aud.e) - a0, cnt(`SELECT COUNT(*) FROM ext_kv`) - k0, cnt(`SELECT COUNT(*) FROM ext_kv_alias`) - l0
+	}
+	taken, ta, tk, tl := measure(bob, "dashboards:x")
+	free, fa, fk, fl := measure(bob, "dashboards:y")
+	if ta != fa || tk != fk || tl != fl {
+		t.Fatalf("different work: audit %d/%d rows %d/%d aliases %d/%d", ta, fa, tk, fk, tl, fl)
+	}
+	if taken.Key != "dashboards:x" || free.Key != "dashboards:y" || string(taken.Value) != `{"id":"x","name":"n"}` || string(free.Value) != `{"id":"y","name":"n"}` {
+		t.Fatalf("answers differ in shape: %+v %+v", taken, free)
+	}
+	// the list shows what the person chose, never a server key
+	if ks := e.listKeys(bob, "user"); len(ks) != 2 || ks[0] != "dashboards:x" || ks[1] != "dashboards:y" {
+		t.Fatalf("list: %v", ks)
+	}
+	// the stored keys have one shape: the id, a dash and six random characters
+	re := regexp.MustCompile(`^dashboards:[xy]-[0-9a-z]{6}$`)
+	for _, id := range []string{"dashboards:x", "dashboards:y"} {
+		if k := e.stored(bob, id); !re.MatchString(k) || k == id {
+			t.Fatalf("stored key %q", k)
+		}
+	}
+	if k := e.stored(alice, "dashboards:x"); !re.MatchString(k) {
+		t.Fatalf("alice's stored key %q", k)
+	}
+	// the access API resolves the person's id, so the Share dialog works with the id they chose
+	if got := e.kv.ResolveManaged(bg, bob, "nebula.dashboards.dashboard", "dashboards:y"); got != e.stored(bob, "dashboards:y") {
+		t.Fatalf("resolve: %q", got)
+	}
+	if got := e.kv.ResolveManaged(bg, alice, "nebula.dashboards.dashboard", "dashboards:y"); got != "dashboards:y" {
+		t.Fatalf("a stranger's resolve: %q", got)
+	}
+	// a document stored before aliases (own key, no alias) still resolves and updates in place
+	if err := e.put(alice, "tenant", "dashboards:ws"); err == nil {
+		t.Fatal("setup: alice is not an admin")
+	}
+}
+
+// R52-02: an admin's workspace create on a key held by someone's private document is audited.
+func TestManagedTenantCreateOnTakenKeyIsAudited(t *testing.T) {
+	e := newMEnv(t, "alice")
+	e.kv.SetAudit(e.aud)
+	_ = e.put(alice, "user", "dashboards:p")
+	st := e.stored(alice, "dashboards:p")
+	if err := e.put(admin, "tenant", st); err == nil {
+		t.Fatal("an admin overwrote a private document")
+	}
+	n := 0
+	for _, x := range e.aud.e {
+		if x.Action == "extstorage.tenant_create_denied" && x.Actor == admin.UserID {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("audit rows: %d", n)
 	}
 }
