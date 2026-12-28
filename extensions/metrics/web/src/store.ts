@@ -7,6 +7,7 @@ import { logsLink, takePivot } from "../../../_shared/src/links";
 import { createScope } from "../../../_shared/src/scope-state";
 import { LABEL_RE, MAX_BY, checkBuilder, compileBuilder, defaultBuilder, describeBuilder, emptyBuilder, isAgg, isFn, isOp, parseBuilder, templatesFor, type Builder, type Filter, type Template } from "./builder";
 import { findDs, listProm, loadNames, loadValues, makeCall, runPromql, type Ds } from "./api";
+import { readPref } from "../../../_shared/src/prefs";
 import {
   DEFAULT_RANGE, MAX_QUERIES, SAVED_PREFIX, UNIT_IDS, autoStep, contextAt, errMessage, fromParams, insertAt, isoRange, newId, queryId, rangeMs, seriesOf, shareLink, tracesLink, statsOf, stepOk, suggest, uniqueNames,
   type Kind, type Mode, type Range, type Saved, type Ser, type Shareable,
@@ -68,7 +69,7 @@ export function createMetrics(ctx: ExtensionContext, opts: { analyzeDelayMs?: nu
     async init(params?: URLSearchParams) {
       const pivot = params ? takePivot("metrics", params) : false; // every arrival with an address consumes the mark
       try {
-        const [list, saved] = await Promise.all([listProm(ctx), (async () => { try { return (await ctx.storage.get<Prefs>("user", PREFS_KEY)) ?? {}; } catch { return {}; } })()]);
+        const [list, saved] = await Promise.all([listProm(ctx), (async () => { try { return (await readPref<Prefs>(ctx, PREFS_KEY)) ?? {}; } catch { return {}; } })()]);
         prefs = saved && typeof saved === "object" ? saved : {};
         scope.init(); scope.useDefault();
         set({ datasources: list, ready: true, loading: false, setupError: "" });

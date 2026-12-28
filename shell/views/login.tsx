@@ -1,5 +1,5 @@
 // First-run setup and sign-in. Rendered by shell/login.ts when /v1/boot says 401.
-import { useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { BrandMark, Button, Icon, Input } from "@nebula/ui";
 import { describeError, type Api } from "./api";
 import { Alert, Loading, useAsync } from "./kit";
@@ -76,6 +76,9 @@ function SignIn(p: { api: Api; base: string; status: AuthStatus; expired: boolea
   const [err, setErr] = useState<string>();
   const [busy, setBusy] = useState(false);
   const form = useRef<HTMLFormElement>(null);
+  const [retry, setRetry] = useState(0);
+  // after a failed attempt the cursor goes back into the emptied password field; done after the render so the field is the live one (P10-17)
+  useEffect(() => { if (retry) form.current?.querySelector<HTMLElement>("input[autocomplete=current-password]")?.focus(); }, [retry]);
   const submit = async (e: Event) => {
     e.preventDefault();
     const v = { username: f.username.trim() ? undefined : "Enter your username.", password: f.password ? undefined : "Enter your password." };
@@ -83,7 +86,7 @@ function SignIn(p: { api: Api; base: string; status: AuthStatus; expired: boolea
     if (v.username || v.password) { setErr(undefined); focusFirstInvalid(e.currentTarget as HTMLFormElement); return; }
     setBusy(true); setErr(undefined);
     try { await p.api.request("POST", "/auth/login", { body: { username: f.username.trim(), password: f.password } }); p.onDone(); }
-    catch (x) { setErr(sentence(describeError(x))); setBusy(false); setF((c) => ({ ...c, password: "" })); queueMicrotask(() => form.current?.querySelector<HTMLElement>("input[autocomplete=current-password]")?.focus()); } // a failed attempt clears the password and puts the cursor back in it
+    catch (x) { setErr(sentence(describeError(x))); setBusy(false); setF((c) => ({ ...c, password: "" })); setRetry((n) => n + 1); } // a failed attempt clears the password and puts the cursor back in it
   };
   return (
     <div class="nbv-auth-body">

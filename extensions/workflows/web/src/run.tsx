@@ -129,7 +129,8 @@ export function RunView({ api, runId, onChanged, canCancel, onBack, onState }: {
             <li key={s.key} data-testid={`rstep-${s.stepId}`} data-state={s.state}>
               <div class="wf-rstep"><Badge tone={ss.tone} dot>{ss.label}</Badge><strong>{s.key}</strong>
                 <span class="wf-note">{s.attempts && s.attempts > 1 ? `${s.attempts} tries. ` : ""}{s.finishedAt ? duration(s.startedAt, s.finishedAt) : s.startedAt ? "running" : ""}{s.rowsWritten ? `, wrote ${s.rowsWritten} rows` : ""}</span></div>
-              {s.error && <p class={s.state === "cancelled" || s.error.class === "cancelled" ? "wf-neutral" : "wf-err"}>{errorClass(s.error.class)}: {s.error.message}</p>}
+              {/* a cancelled run says so once, in the note above; its steps do not repeat it (P10-17) */}
+              {s.error && !(run.state === "cancelled" && (s.state === "cancelled" || s.error.class === "cancelled")) && <p class={s.state === "cancelled" || s.error.class === "cancelled" ? "wf-neutral" : "wf-err"}>{errorClass(s.error.class)}: {s.error.message}</p>}
               {(s.state === "ok" || s.state === "succeeded" || s.state === "failed") && <Output api={api} runId={run.id} s={s} />}
             </li>); })}
         </ol>

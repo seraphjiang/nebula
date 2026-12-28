@@ -158,7 +158,7 @@ function fakeCtx({ queryLog = [], fail, frames = {}, time } = {}) {
   const ctx = {
     ...(time ? { time } : {}),
     data: { listDatasources: async () => dsList },
-    storage: { get: async (s, k) => mem.get(s + k), set: async (s, k, v) => void mem.set(s + k, v) },
+    storage: { get: async (s, k) => mem.get(s + k), list: async (s, prefix = "") => [...mem].filter(([k]) => k.startsWith(s + prefix)).map(([k, v]) => ({ key: k.slice(s.length), value: v, updatedAt: "" })), set: async (s, k, v) => void mem.set(s + k, v) },
     ui: { navigate: (p) => (ctx.navigated = p) },
     api: { fetch: async (path, init) => {
       const body = JSON.parse(init.body); queryLog.push({ path, body });

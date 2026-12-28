@@ -9,6 +9,7 @@ import { plural } from "../../../_shared/src/count";
 import { usePhoneFold } from "../../../_shared/src/phone-fold";
 import { HelpLink } from "../../../_shared/src/help-link";
 import { JourneyStrip } from "../../../_shared/src/journey-strip";
+import { trailAt } from "../../../_shared/src/journey";
 import type { ExtensionContext } from "@nebula/sdk";
 import { fmtMs, pct, type Node, type TraceRow } from "./model";
 import type { Backend } from "./queries";
@@ -300,23 +301,26 @@ export function TracePage({ x, id, ds }: { x: TraceStore; id: string; ds?: strin
   if (st.loading) return <div class="tr" role="status" aria-label="Loading"><Skeleton lines={4} /></div>;
   if (st.setupError) return <div class="tr"><FriendlyError title="Traces could not start" error={st.setupError} onRetry={() => void x.init()} /></div>;
   const rows = x.rows(), sel = x.selectedNode(), info = t.info;
+  const hasChip = trailAt("/traces/x").length > 0;
   return (
     <div class="tr" data-testid="trace-page">
-      <p class="tr-back"><a class="tr-link" href="/traces" data-testid="back" onClick={(e) => { e.preventDefault(); x.navigate("/traces"); }}><Icon name="chevron-left" size={14} /> Traces</a></p>
-      <JourneyStrip path="/traces/x" navigate={(p) => x.navigate(p)} related={t.phase === "ok" && info ? [
-        ...(x.logsHref(info.rootService) ? [{ kind: "logs" as const, label: "Logs for this trace", href: x.logsHref(info.rootService), go: () => x.openLogs(info.rootService) }] : []),
-        ...(info.rootService ? [{ kind: "metrics" as const, label: `Metrics for ${info.rootService}`, href: x.metricsHref(info.rootService), go: () => x.openMetrics(info.rootService) }] : []),
-      ] : []} />
+      {/* P10-13: one way back (the chip of a pivot, else the Traces link); Related sits under the title, so the title is the first thing on a phone */}
+      {hasChip ? <JourneyStrip path="/traces/x" navigate={(p) => x.navigate(p)} related={[]} part="back" />
+        : <p class="tr-back"><a class="tr-link" href="/traces" data-testid="back" onClick={(e) => { e.preventDefault(); x.navigate("/traces"); }}><Icon name="chevron-left" size={14} /> Traces</a></p>}
       {t.phase === "loading" || t.phase === "idle" ? <ChartPanel title="Trace" loading skeletonHeight={240} testId="trace-loading" />
         : t.phase === "error" ? <FriendlyError title="This trace could not be shown" error={t.error} testId="trace-error" onRetry={() => void x.loadTrace(id, ds || undefined)} />
         : info && (
           <>
             <header class="tr-head">
-              <div class="tr-head-help"><HelpLink topic="traces" section="waterfall" /></div>
               <h1 class="nb-page-title" data-testid="trace-title">{info.rootService} {info.rootOperation}</h1>
               <p class="tr-meta" data-testid="trace-meta"><Badge>{fmtMs(info.durationMs)}</Badge> <Badge>{plural(info.spans, "span")}</Badge> <Badge>{plural(info.services.length, "service")}</Badge> {info.errors > 0 && <Badge tone="danger">{plural(info.errors, "error")}</Badge>} <span class="nb-hint">{fmtStart(info.startMs)}</span> <TraceId id={id} /></p>
             </header>
+            <JourneyStrip path="/traces/x" navigate={(p) => x.navigate(p)} part="related" related={[
+        ...(x.logsHref(info.rootService) ? [{ kind: "logs" as const, label: "Logs for this trace", href: x.logsHref(info.rootService), go: () => x.openLogs(info.rootService) }] : []),
+        ...(info.rootService ? [{ kind: "metrics" as const, label: `Metrics for ${info.rootService}`, href: x.metricsHref(info.rootService), go: () => x.openMetrics(info.rootService) }] : []),
+      ]} />
             <div class="tr-actions">
+              <HelpLink topic="traces" section="waterfall" />
               <Button size="sm" variant="outline" onClick={() => x.expandAll()}>Expand all</Button><Button size="sm" variant="outline" onClick={() => x.collapseAll()}>Collapse all</Button>
               {info.services.length > 0 && <span class="tr-svc" data-testid="service-links">Metrics for {info.services.slice(0, 6).map((v) => <Pivot key={v} href={x.metricsHref(v)} label={v} testId={`svc-metrics-${tid(v)}`} go={() => x.openMetrics(v)} />)}</span>}
             </div>

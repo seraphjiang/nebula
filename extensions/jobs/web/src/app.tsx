@@ -36,6 +36,7 @@ function ApproveDialog({ job, api, onClose, onDone }: { job: Job | null; api: Ap
   return (
     <Dialog open onClose={onClose} title={`Approve "${job.name}"?`} description="Approval is for exactly this version. If it changes first, nothing is approved."
       actions={<><Button variant="ghost" onClick={onClose}>Not now</Button><Button loading={busy} onClick={() => void go()} data-testid="approve-confirm">Approve job</Button></>}>
+      {job.workflowChanged && <Alert tone="warning" title="The workflow was edited since this job was made"><span data-testid="workflow-changed">You approve the current version, with the time limit shown below.</span></Alert>}
       <dl class="jb-facts" data-testid="approve-facts">
         <div><dt>What it does</dt><dd>{kindLabel(job.kind)}</dd></div>
         <div><dt>When</dt><dd>{schedulesText(job)}</dd></div>

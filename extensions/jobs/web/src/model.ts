@@ -10,7 +10,7 @@ export interface Job {
   id: string; name: string; description?: string; kind: string; state: string; stateReason?: string; stateUntil?: string; hash: string; version?: number;
   schedules?: Schedule[]; identity?: { type?: string; id?: string }; binding?: { approvedBy?: string; approvedAt?: string; expiresAt?: string; level?: string };
   policy?: { retryMax?: number; concurrency?: string; missed?: string; timeoutMs?: number }; owner?: string; createdBy?: string; expiresAt?: string;
-  nextRun?: string; notScheduled?: boolean; lastRun?: RunRec;
+  nextRun?: string; notScheduled?: boolean; workflowChanged?: boolean; lastRun?: RunRec;
 }
 export interface Health { state: string; detail?: string; refused?: string[] }
 export interface Said { code: string; text: string; status: number }

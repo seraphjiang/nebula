@@ -368,6 +368,20 @@ func paramFields(raw json.RawMessage) []string {
 	return out
 }
 
+// liveWorkflow is what a workflow.run job would be approved with now: the stored hash of the workflow and the time limit (raised when the
+// workflow may run longer than when the job was made). ApproveJob and the job view both use it, so the hash a person is shown is the one approval checks (R85-02).
+func (s *Service) liveWorkflow(ctx context.Context, tenantID string, j *Job, wp workflowParams) (wh string, timeoutMs int64, err error) {
+	var runtime time.Duration
+	if wh, runtime, err = s.workflowTarget(ctx, tenantID, wp); err != nil {
+		return "", 0, err
+	}
+	timeoutMs = j.Policy.TimeoutMs
+	if runtime > 0 && time.Duration(timeoutMs)*time.Millisecond < runtime {
+		timeoutMs = (runtime + workflowTimeoutGrace).Milliseconds()
+	}
+	return wh, timeoutMs, nil
+}
+
 // workflowTarget returns the stored definition hash of the workflow and the longest it may run (0 when the store does not say).
 func (s *Service) workflowTarget(ctx context.Context, tenantID string, wp workflowParams) (string, time.Duration, error) {
 	if s.o.Workflows == nil {
@@ -494,13 +508,11 @@ func (s *Service) ApproveJob(ctx context.Context, id, expectHash string) (*Job, 
 		if err != nil {
 			return nil, apierr.Internal()
 		}
-		var runtime time.Duration
-		if wh, runtime, err = s.workflowTarget(ctx, p.TenantID, wp); err != nil {
+		var timeout int64
+		if wh, timeout, err = s.liveWorkflow(ctx, p.TenantID, j, wp); err != nil {
 			return nil, err
 		}
-		if runtime > 0 && time.Duration(j.Policy.TimeoutMs)*time.Millisecond < runtime { // the workflow may run longer than when the job was made
-			j.Policy.TimeoutMs = (runtime + workflowTimeoutGrace).Milliseconds()
-		}
+		j.Policy.TimeoutMs = timeout
 		for _, who := range []string{j.CreatedBy, p.UserID} { // the author and the approver
 			if ok, why := s.workflowExecute(ctx, p.TenantID, who, wp.WorkflowID); !ok {
 				s.auditDenied(ctx, ap, "job.approve", id, why)
@@ -511,7 +523,9 @@ func (s *Service) ApproveJob(ctx context.Context, id, expectHash string) (*Job, 
 	now := s.o.Now()
 	nh := HashJob(j, wh)
 	if expectHash == "" || expectHash != nh {
-		return nil, apierr.Conflict("version_conflict", "the job changed after you looked at it", "Load it again, check what it does and approve again.")
+		ae := apierr.Conflict("version_conflict", "the job or its workflow changed after you looked at it", "Load it again, check what it does and approve again.")
+		ae.Details = []apierr.Detail{{Path: "hash", Issue: nh}} // R85-02: what would be approved now
+		return nil, ae
 	}
 	ceil := Ceiling{Scopes: []string{}, Datasources: []string{}}
 	if kind.Identity == "required" {

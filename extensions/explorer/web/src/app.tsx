@@ -1,4 +1,5 @@
-import { FriendlyError } from "../../../_shared/src/errdetails";
+import { ErrDetails, FriendlyError } from "../../../_shared/src/errdetails";
+import { humanError } from "../../../_shared/src/plain";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { frameLength, frameToObjects, framesToSeries, type Frame } from "@nebula/sdk";
 import { Button, EmptyState, Icon, Input, Select, Skeleton } from "@nebula/ui";
@@ -158,11 +159,19 @@ function NoResults({ x, st }: { x: Explorer; st: State }) {
 function Results({ x, st, go }: { x: Explorer; st: State; go: (p: string) => void }) {
   if (st.status === "running" && !st.out) return <ChartPanel title="Events" loading skeletonHeight={180} testId="loading" />;
   if (st.status === "error") {
+    // P10-09: a plain sentence for the person; the data source's own words and any API hint sit behind "Details"
+    const raw = [st.error, st.errorHint].filter(Boolean).join(" ").trim();
+    const refused = st.errKind === "query" && /^bad_request\b|upstream status 4\d\d|unsupported/i.test(raw);
+    const h = humanError(raw);
+    const summary = refused ? "The data source refused this search. Check the search text, or open the details." : st.errKind === "denied" ? plain(st.error) || h.summary : h.summary;
+    const detail = refused || h.detail ? raw : "";
+    const message = (<>{summary}<ErrDetails detail={detail} /></>) as never;
+    const toSources = <Button size="sm" variant="outline" data-testid="test-connection" onClick={() => go("/settings/datasources")}>Open data sources</Button>;
     if (st.errKind === "datasource") return (
-      <ErrorState title={`${x.ds()?.name ?? "The data source"} did not answer`} message={plain(st.error) || "The request failed."} hint="Your search is kept." testId="error-datasource" onRetry={() => void x.run()}
-        actions={<><Button size="sm" variant="outline" data-testid="test-connection" onClick={() => go("/settings/datasources")}>Test connection</Button>{st.datasources.length > 1 && <Button size="sm" variant="ghost" data-testid="switch-datasource" onClick={() => (document.activeElement as HTMLElement | null)?.blur()}>Switch data source above</Button>}</>} />
+      <ErrorState title={`${x.ds()?.name ?? "The data source"} did not answer`} message={message} hint="Your search is kept." testId="error-datasource" onRetry={() => void x.run()}
+        actions={<>{toSources}{st.datasources.length > 1 && <Button size="sm" variant="ghost" data-testid="switch-datasource" onClick={() => (document.activeElement as HTMLElement | null)?.blur()}>Switch data source above</Button>}</>} />
     );
-    return <ErrorState title={st.errKind === "denied" ? "You cannot run this search" : "The search failed"} message={plain(st.error) || "The request failed."} hint={plain(st.errorHint)} testId="error" onRetry={() => void x.run()} />;
+    return <ErrorState title={st.errKind === "denied" ? "You cannot run this search" : refused ? "The data source refused this search" : "The search failed"} message={message} hint={refused ? "Your search is kept." : undefined} testId="error" onRetry={refused ? undefined : () => void x.run()} actions={refused ? toSources : undefined} />;
   }
   if (!st.out) return <ChartPanel title="Events" loading skeletonHeight={180} testId="loading" />;
   const frames = st.out.frames;
