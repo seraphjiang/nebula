@@ -978,3 +978,15 @@ Recommended order across the three: X43.2 and X43.3 first (so new services are b
 ### Reviewer pass 84 (2026-12-28)
 - [ ] R84-01 (minor) `workflow.run` job timeout is generic (5 min, ceiling 15) while the workflow may run up to `run.maxRuntimeMs`; an effectful workflow is cut final. Derive the timeout from the definition at create/approve, keep it in the approved hash, refuse a smaller explicit value (422 naming both), show it in the approve dialog. Owner: X35.4b branch.
 - [ ] R84-02 (nit) a graceful-shutdown stop shows as failed/executor_lost; show `cancelled (server stopped)`. Owner: X35.4b branch.
+
+### UX pass 10 (2026-12-28) findings, section "Pass 10" of docs/UX-REVIEW-3.md
+- [ ] X25.86 (security, verify first) P10-14 a role with the `admin` scope and one data source can hand out a role covering all data sources (checked through the API only): verify, fix in the server (a grant may never exceed the granter's own data source set), regression test, tell the reviewer.
+- [ ] X25.87 (major) P10-01 Access: an administrator can remove their own admin role with one click and lands on a dead page; confirm, name the consequence, refuse when it would leave no administrator, keep the page alive and refresh the chip/nav.
+- [ ] X25.88 (major) P10-02 "Take away" has no confirmation for any role (and no "Taken away." message); add confirm dialog, danger wording for admin roles, a visible result.
+- [ ] X25.89 (major) P10-03 service identity create wizard on a default server ends at "Sign in again and retry" which cannot work (no step-up yet): say so honestly up front like Workflows, disable create with the reason, same dead end as X25.77.
+- [ ] X25.90 (major) P10-04 credential-shown-once dialog closes on Escape and loses the value, no Copy button: Escape must not close it (or confirm), add Copy and a visible warning.
+- [ ] X25.91 (minor) P10-05..07 service identities polish: Issue credential disabled with reason when credentials are off; purpose field marked required with a visible reason for disabled Next; friendly scope sentences, date column and name cell clipping at 390.
+- [ ] X25.92 (minor) P10-08 page name on a phone for Metrics, Traces and Explorer, and one H1 per page.
+- [ ] X25.93 (minor) P10-09 Explorer failed search shows upstream error text and API hint: plain words, details folded.
+- [ ] X25.94 (minor) P10-10..13 Store install dialog height and orphan dot, Workflows run-as "creator" form (required marker, double-printed problems), title on the Settings tab at 390, trace detail chrome at 390.
+- [ ] X25.95 (nit) P10-15..17 console noise (ext-storage 404s, sign-in 401 for /v1/boot), focus after a wrong password, small wording.
