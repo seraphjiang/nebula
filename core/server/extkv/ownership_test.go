@@ -10,6 +10,7 @@ import (
 
 	api "nebula.dev/nebula/api"
 	"nebula.dev/nebula/core/server/audit"
+	"nebula.dev/nebula/core/server/authz"
 	"nebula.dev/nebula/core/server/extensions"
 	"nebula.dev/nebula/core/server/httpapi"
 	"nebula.dev/nebula/core/server/manifest"
@@ -54,6 +55,18 @@ func newOwnerEnv(t *testing.T, g fakeGuard) *ownerEnv {
 	aud := &recAudit{}
 	kv.SetGuard(g)
 	kv.SetAudit(aud)
+	reg := authz.NewRegistry()
+	for _, d := range ManagedTypes() {
+		if err := reg.Register(d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	eng, err := authz.New(authz.Config{Dir: t.TempDir(), Types: reg, Audit: aud})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { eng.Close() })
+	kv.SetAccess(eng)
 	auth := httpapi.TokenAuth{
 		"u":   {TenantID: "A", UserID: "u", Scopes: []string{"read", "write"}},
 		"adm": {TenantID: "A", UserID: "adm", Scopes: []string{"admin"}},

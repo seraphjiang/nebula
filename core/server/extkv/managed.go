@@ -1,0 +1,421 @@
+package extkv
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	"nebula.dev/nebula/core/server/apierr"
+	"nebula.dev/nebula/core/server/authz"
+	"nebula.dev/nebula/core/server/tenant"
+)
+
+// Managed keys (X36.5a): documents of a first-party extension whose access is decided by the authorization engine instead of by
+// the storage scope alone. The first adopter is the dashboards extension. The SDK and the extension keep using scopes `user` and
+// `tenant`; for a managed key they now mean what a person expects of "mine" and "shared with me":
+//
+//	scope user    the documents I own (private until I share them)
+//	scope tenant  the documents I can reach that I do not own (workspace documents, and documents others shared with me)
+//
+// The row lives under the owner marker managedOwner whatever the scope; who may read, change, delete or share it is the engine's
+// answer for the resource (type, key). A new key in scope user is created owned by the caller with an empty ACL; a new key in
+// scope tenant is a workspace document (admin only, as before) that everyone may read. This is the only place core names the
+// extension id, like transitional.go (tests/vanilla/guard.test.mjs).
+const managedOwner = "r:"
+
+// ManagedKey ties a key prefix of an extension to a resource type.
+type ManagedKey struct {
+	Ext, Prefix, Type string
+}
+
+var managedKeys = []ManagedKey{{Ext: "nebula.dashboards", Prefix: "dashboards:", Type: "nebula.dashboards.dashboard"}}
+
+// ManagedTypes are the resource types the managed keys need registered in the engine.
+func ManagedTypes() []authz.TypeDef {
+	var out []authz.TypeDef
+	for _, m := range managedKeys {
+		out = append(out, authz.TypeDef{
+			Name: m.Type, Title: "Dashboard",
+			RolePerms: []authz.RolePerm{
+				// today: anyone who may write can keep personal documents; admins govern workspace documents and nothing private
+				{Scope: "write", Applies: authz.AppliesAll, Actions: []string{authz.Create}},
+				{Scope: "admin", Applies: authz.AppliesUnowned, Actions: []string{"*"}},
+				{Scope: "admin", Applies: authz.AppliesAll, Actions: []string{authz.Create, authz.CreateShared}},
+			},
+			Sharing: authz.Sharing{Everyone: "write", Groups: true, Users: true},
+		})
+	}
+	return out
+}
+
+// SetAccess turns on resource authorization for the managed keys. Without it a managed key is refused (fail closed).
+func (s *Service) SetAccess(e *authz.Engine) { s.acl = e }
+
+func managedFor(ext, key string) (ManagedKey, bool) {
+	for _, m := range managedKeys {
+		if m.Ext == ext && strings.HasPrefix(key, m.Prefix) {
+			return m, true
+		}
+	}
+	return ManagedKey{}, false
+}
+
+// managedForList decides for a list prefix: managed when the prefix is at least as long as the managed prefix and starts with it. A
+// shorter prefix would list managed and unmanaged keys together; that is answered for the unmanaged ones only and never
+// includes managed rows (they sit under another owner marker).
+func managedForList(ext, prefix string) (ManagedKey, bool) { return managedFor(ext, prefix) }
+
+// managedUnder lists the managed keys of ext whose prefix extends a shorter list prefix.
+func managedUnder(ext, prefix string) []ManagedKey {
+	var out []ManagedKey
+	for _, m := range managedKeys {
+		if m.Ext == ext && len(prefix) < len(m.Prefix) && strings.HasPrefix(m.Prefix, prefix) {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+var errNoAccess = apierr.New(503, "access_engine_unavailable", "access control is not available", "Try again in a moment; if it persists ask an administrator.")
+
+func (s *Service) mGet(ctx context.Context, p tenant.Principal, m ManagedKey, scope, key string, sharedOnly bool) (*Item, error) {
+	if s.acl == nil {
+		return nil, errNoAccess
+	}
+	ap := authz.FromTenant(p)
+	ref := authz.Ref{Tenant: p.TenantID, Type: m.Type, ID: key}
+	if d := s.acl.Can(ctx, ap, authz.Read, ref); !d.Allow {
+		if d.Err != nil {
+			return nil, apierr.Internal()
+		}
+		return nil, nil
+	}
+	owner, found, err := s.acl.Exists(ctx, ref)
+	if err != nil || !found {
+		return nil, err
+	}
+	if !scopeMatches(scope, owner, p.UserID) {
+		return nil, nil
+	}
+	it := Item{Key: key}
+	var v string
+	var sh int
+	err = s.db.QueryRowContext(ctx, `SELECT value, updated_at, shared FROM ext_kv WHERE tenant=? AND ext=? AND owner=? AND key=?`, p.TenantID, m.Ext, managedOwner, key).Scan(&v, &it.UpdatedAt, &sh)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	it.Shared = isShared(m.Ext, key, sh)
+	if sharedOnly && !it.Shared {
+		return nil, nil
+	}
+	it.Value = json.RawMessage(v)
+	return &it, nil
+}
+
+func scopeMatches(scope, owner, me string) bool {
+	if scope == "user" {
+		return owner != "" && owner == me
+	}
+	return owner == "" || owner != me
+}
+
+func (s *Service) mList(ctx context.Context, p tenant.Principal, m ManagedKey, scope, prefix string, limit int, sharedOnly bool) ([]Item, error) {
+	if s.acl == nil {
+		return nil, errNoAccess
+	}
+	items, err := s.acl.Filter(ctx, authz.FromTenant(p), authz.Read, m.Type)
+	if err != nil {
+		return nil, apierr.Internal()
+	}
+	var keys []string
+	for _, it := range items {
+		if strings.HasPrefix(it.ID, prefix) && scopeMatches(scope, it.Owner, p.UserID) {
+			keys = append(keys, it.ID)
+		}
+	}
+	sort.Strings(keys)
+	out := []Item{}
+	for _, k := range keys {
+		if len(out) >= limit {
+			break
+		}
+		it, err := s.mGetRow(ctx, p, m, k, sharedOnly)
+		if err != nil {
+			return nil, err
+		}
+		if it != nil {
+			out = append(out, *it)
+		}
+	}
+	return out, nil
+}
+
+// mGetRow reads the data row of a key the engine already allowed.
+func (s *Service) mGetRow(ctx context.Context, p tenant.Principal, m ManagedKey, key string, sharedOnly bool) (*Item, error) {
+	it := Item{Key: key}
+	var v string
+	var sh int
+	err := s.db.QueryRowContext(ctx, `SELECT value, updated_at, shared FROM ext_kv WHERE tenant=? AND ext=? AND owner=? AND key=?`, p.TenantID, m.Ext, managedOwner, key).Scan(&v, &it.UpdatedAt, &sh)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	it.Shared = isShared(m.Ext, key, sh)
+	if sharedOnly && !it.Shared {
+		return nil, nil
+	}
+	it.Value = json.RawMessage(v)
+	return &it, nil
+}
+
+// mPut creates or replaces a managed document. dry validates only.
+func (s *Service) mPut(ctx context.Context, p tenant.Principal, m ManagedKey, scope, key string, value json.RawMessage, shared *bool, dry bool) (*Item, error) {
+	if s.acl == nil {
+		return nil, errNoAccess
+	}
+	if scope != "user" && scope != "tenant" {
+		return nil, errScope
+	}
+	maxBytes, maxKeys := s.limits()
+	if len(value) > maxBytes {
+		return nil, fmt.Errorf("%w: %d bytes, limit %d", errTooBig, len(value), maxBytes)
+	}
+	ap := authz.FromTenant(p)
+	ref := authz.Ref{Tenant: p.TenantID, Type: m.Type, ID: key}
+	owner, found, err := s.acl.Exists(ctx, ref)
+	if err != nil {
+		return nil, apierr.Internal()
+	}
+	created := false
+	switch {
+	case found:
+		if scope == "user" && owner != p.UserID {
+			return nil, authz.APIError(&authz.DenialError{Hidden: true, Reason: "taken"}) // the id is in use by someone else: the same answer as no access
+		}
+		if d := s.acl.Can(ctx, ap, authz.Write, ref); !d.Allow {
+			if d.Err != nil {
+				return nil, apierr.Internal()
+			}
+			return nil, authz.APIError(&authz.DenialError{Hidden: d.Hidden, Reason: d.Reason})
+		}
+	case scope == "user":
+		mine, err := s.acl.Filter(ctx, ap, authz.Read, m.Type)
+		if err != nil {
+			return nil, apierr.Internal()
+		}
+		n := 0
+		for _, it := range mine {
+			if it.Owner == p.UserID {
+				n++
+			}
+		}
+		if n >= maxKeys {
+			return nil, fmt.Errorf("%w: limit %d", errFull, maxKeys)
+		}
+		if d := s.acl.Can(ctx, ap, authz.Create, ref); !d.Allow {
+			return nil, authz.APIError(&authz.DenialError{Hidden: d.Hidden, Reason: d.Reason, Err: d.Err})
+		}
+		if !dry {
+			if err := s.acl.Create(ctx, ap, ref, authz.CreateOpts{}); err != nil {
+				return nil, authz.APIError(err)
+			}
+			created = true
+		}
+	default: // a new workspace document
+		if d := s.acl.Can(ctx, ap, authz.CreateShared, ref); !d.Allow {
+			if d.Err != nil {
+				return nil, apierr.Internal()
+			}
+			return nil, apierr.Forbidden("tenant_storage_admin_only", "only an admin may write tenant-wide extension storage", "Use scope user for personal data.")
+		}
+		if !dry {
+			if err := s.acl.Create(ctx, ap, ref, authz.CreateOpts{Workspace: true, Grants: []authz.GrantSpec{{Kind: authz.KindEveryone, Level: authz.Read}}}); err != nil {
+				return nil, authz.APIError(err)
+			}
+			created = true
+		}
+	}
+	if dry {
+		return &Item{Key: key, Value: value}, nil
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	sh, keep := 0, 1
+	if shared != nil {
+		keep = 0
+		if *shared {
+			sh = 1
+		}
+	}
+	_, err = s.db.ExecContext(ctx, `INSERT INTO ext_kv(tenant,ext,owner,key,value,updated_at,shared) VALUES(?,?,?,?,?,?,?)
+		ON CONFLICT(tenant,ext,owner,key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at, shared=CASE WHEN ?=1 THEN ext_kv.shared ELSE excluded.shared END`,
+		p.TenantID, m.Ext, managedOwner, key, string(value), now, sh, keep)
+	if err != nil {
+		if created {
+			_ = s.acl.Remove(ctx, ref) // no data, no resource
+		}
+		return nil, err
+	}
+	return &Item{Key: key, Value: value, UpdatedAt: now, Shared: isShared(m.Ext, key, sh)}, nil
+}
+
+func (s *Service) mDelete(ctx context.Context, p tenant.Principal, m ManagedKey, scope, key string, dry bool) error {
+	if s.acl == nil {
+		return errNoAccess
+	}
+	ap := authz.FromTenant(p)
+	ref := authz.Ref{Tenant: p.TenantID, Type: m.Type, ID: key}
+	owner, found, err := s.acl.Exists(ctx, ref)
+	if err != nil {
+		return apierr.Internal()
+	}
+	if !found || scope == "user" && owner != p.UserID {
+		return nil // idempotent, and nothing to say about someone else's key
+	}
+	d := s.acl.Can(ctx, ap, authz.Delete, ref)
+	if d.Err != nil {
+		return apierr.Internal()
+	}
+	if !d.Allow {
+		if d.Hidden {
+			return nil
+		}
+		return authz.APIError(&authz.DenialError{Reason: d.Reason})
+	}
+	if dry {
+		return nil
+	}
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM ext_kv WHERE tenant=? AND ext=? AND owner=? AND key=?`, p.TenantID, m.Ext, managedOwner, key); err != nil {
+		return err
+	}
+	if err := s.acl.Delete(ctx, ap, ref); err != nil {
+		return authz.APIError(err)
+	}
+	return nil
+}
+
+// ---- migration of the data written before the engine (X36.3d for this type) ----
+
+// MigrationLine is one document of the report.
+type MigrationLine struct {
+	Tenant  string   `json:"tenant"`
+	From    string   `json:"from"` // "user:<id>/<key>" or "tenant/<key>"
+	To      string   `json:"to"`   // the managed key
+	Owner   string   `json:"owner"`
+	Grants  []string `json:"grants"`
+	Renamed bool     `json:"renamed,omitempty"`
+}
+
+// MigrationReport lists every document that moves (or would move).
+type MigrationReport struct {
+	DryRun bool            `json:"dryRun"`
+	Lines  []MigrationLine `json:"lines"`
+}
+
+// MigrateManaged moves documents of managed keys that still sit under the old owner markers ("u:<user>" and "t:") to the resource
+// model, keeping today's behaviour: a personal document is owned by its user with an empty ACL (private); a workspace
+// document has no owner and everyone may read it (admins keep writing it by their role). Idempotent; a second run finds nothing.
+// A key already used by another document is renamed with a suffix (listed in the report); a document's own "id" field follows. With
+// dryRun nothing is written. Needs the access engine (SetAccess).
+func (s *Service) MigrateManaged(ctx context.Context, dryRun bool) (*MigrationReport, error) {
+	if s.acl == nil {
+		return nil, errNoAccess
+	}
+	rep := &MigrationReport{DryRun: dryRun, Lines: []MigrationLine{}}
+	for _, m := range managedKeys {
+		type row struct{ tenant, owner, key, value string }
+		rows, err := s.db.QueryContext(ctx, `SELECT tenant, owner, key, value FROM ext_kv WHERE ext=? AND owner<>? AND substr(key,1,?)=? ORDER BY tenant, owner, key`, m.Ext, managedOwner, len(m.Prefix), m.Prefix)
+		if err != nil {
+			return nil, err
+		}
+		var legacy []row
+		for rows.Next() {
+			var r row
+			if err := rows.Scan(&r.tenant, &r.owner, &r.key, &r.value); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			legacy = append(legacy, r)
+		}
+		rows.Close()
+		planned := map[string]bool{} // keys this dry run has already given out
+		for _, r := range legacy {
+			var owner, from string
+			var grants []authz.GrantSpec
+			switch {
+			case strings.HasPrefix(r.owner, "u:") && len(r.owner) > 2:
+				owner, from = r.owner[2:], "user:"+r.owner[2:]+"/"+r.key
+			case r.owner == "t:":
+				from = "tenant/" + r.key
+				grants = []authz.GrantSpec{{Kind: authz.KindEveryone, Level: authz.Read}}
+			default:
+				continue // an owner marker we do not know: leave it alone
+			}
+			newKey, renamed := r.key, false
+			for n := 0; ; n++ {
+				if n > 0 {
+					newKey, renamed = fmt.Sprintf("%s-m%d", r.key, n), true
+				}
+				if !authz.ValidID(newKey) || planned[r.tenant+"|"+newKey] {
+					continue
+				}
+				ref := authz.Ref{Tenant: r.tenant, Type: m.Type, ID: newKey}
+				exOwner, ex, err := s.acl.Exists(ctx, ref)
+				if err != nil {
+					return nil, err
+				}
+				if ex && exOwner != owner { // someone else's
+					continue
+				}
+				break // free, or already adopted for this very owner by an interrupted run
+			}
+			planned[r.tenant+"|"+newKey] = true
+			line := MigrationLine{Tenant: r.tenant, From: from, To: newKey, Owner: owner, Renamed: renamed, Grants: []string{}}
+			for _, g := range grants {
+				line.Grants = append(line.Grants, string(g.Kind)+":"+g.Level)
+			}
+			rep.Lines = append(rep.Lines, line)
+			if dryRun {
+				continue
+			}
+			ref := authz.Ref{Tenant: r.tenant, Type: m.Type, ID: newKey}
+			if _, _, err := s.acl.Adopt(ctx, ref, authz.AdoptOpts{Owner: owner, Grants: grants, Source: "migration"}); err != nil {
+				return nil, err
+			}
+			val := r.value
+			if renamed {
+				val = rewriteID(val, strings.TrimPrefix(r.key, m.Prefix), strings.TrimPrefix(newKey, m.Prefix))
+			}
+			if _, err := s.db.ExecContext(ctx, `UPDATE ext_kv SET owner=?, key=?, value=? WHERE tenant=? AND ext=? AND owner=? AND key=?`,
+				managedOwner, newKey, val, r.tenant, m.Ext, r.owner, r.key); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return rep, nil
+}
+
+func rewriteID(val, oldID, newID string) string {
+	var m map[string]json.RawMessage
+	if json.Unmarshal([]byte(val), &m) != nil {
+		return val
+	}
+	var cur string
+	if json.Unmarshal(m["id"], &cur) != nil || cur != oldID {
+		return val
+	}
+	m["id"], _ = json.Marshal(newID)
+	b, err := json.Marshal(m)
+	if err != nil {
+		return val
+	}
+	return string(b)
+}

@@ -367,6 +367,24 @@ func (e *Engine) remove(ctx context.Context, ref Ref) error {
 	return tx.Commit()
 }
 
+// PurgeType deletes every object of a type in a tenant with its grants (the extension that owned the data was uninstalled).
+func (e *Engine) PurgeType(ctx context.Context, tenantID, typ string) error {
+	tx, err := e.st.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, q := range []string{`DELETE FROM authz_grants WHERE tenant=? AND type=?`, `DELETE FROM authz_resources WHERE tenant=? AND type=?`} {
+		if _, err := tx.ExecContext(ctx, q, tenantID, typ); err != nil {
+			return err
+		}
+	}
+	if err := bumpEpoch(ctx, tx, tenantID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // Remove drops the resource row of an object whose data write failed, without a permission check (the creator just made it).
 func (e *Engine) Remove(ctx context.Context, ref Ref) error { return e.remove(ctx, ref) }
 
