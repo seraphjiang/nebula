@@ -198,8 +198,8 @@ test("R8: the new feedback notice goes away on its own, even under a resting poi
     const r = await fetch(srv.url + "/v1/feedback", { method: "POST", headers: { Authorization: "Bearer " + editor.token, "Content-Type": "application/json", "Idempotency-Key": "k" + Math.random() }, body: JSON.stringify({ category: "idea", text: "a note for the inbox", route: "/" }) });
     expect(r.status, await r.clone().text()).toBeLessThan(300);
     const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/");
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await page.mouse.move(420, 760); // the pointer rests where the toast appears: hovering must not keep it up for ever
+    await page.setViewportSize({ width: 390, height: 844 }); // the notice is for a phone only (X25.63)
+    await page.mouse.move(200, 800); // the pointer rests where the toast appears: hovering must not keep it up for ever
     const toast = page.locator(".nb-toast", { hasText: "new feedback" });
     await expect(toast).toBeVisible({ timeout: 15000 });
     await expect(toast).not.toContainText("Admin section");

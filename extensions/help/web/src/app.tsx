@@ -80,6 +80,15 @@ function Video({ v }: { v: HelpVideo }) {
   );
 }
 
+/** X25.67 (P7-06): true on a phone, where the topic list folds behind a disclosure once a topic is open. */
+function useNarrow(): boolean {
+  const q = "(max-width: 760px)";
+  const get = () => { try { return matchMedia(q).matches; } catch { return false; } };
+  const [n, setN] = useState(get);
+  useEffect(() => { try { const m = matchMedia(q), f = () => setN(m.matches); m.addEventListener("change", f); return () => m.removeEventListener("change", f); } catch { return undefined; } }, []);
+  return n;
+}
+
 export function HelpApp({ help, nav, route, pages = [] }: { help: HelpApi; nav: Nav; pages?: KnownPage[]; route: { topic?: string; section?: string; from?: string; q?: string; page?: string } }) {
   const [, tick] = useState(0);
   useEffect(() => { const d = help.onChange(() => tick((x) => x + 1)); return () => d.dispose(); }, [help]);
@@ -87,6 +96,8 @@ export function HelpApp({ help, nav, route, pages = [] }: { help: HelpApi; nav: 
   const topic = route.topic ? help.topic(route.topic) : undefined;
   const [q, setQ] = useState(route.q ?? "");
   const searching = q.trim().length > 0;
+  const narrow = useNarrow();
+  const fold = narrow && !!topic && !searching; // topic first, the list behind "Topics"
   const { docs, err, retry } = useDocs(topics, searching ? "all" : topic?.id);
   const env: LinkEnv = useMemo(() => ({ base: nav.base, go: nav.go, helpHref: (t, s) => topicPath(t, s, route.from) }), [nav, route.from]);
   const article = useRef<HTMLElement>(null);
@@ -111,10 +122,11 @@ export function HelpApp({ help, nav, route, pages = [] }: { help: HelpApi; nav: 
   return (
     <div class="hp" data-testid="help">
       <PageHeader title={topic && !searching ? topic.title : "Help"} description={topic && !searching ? topic.summary : "Short guides and quick tour videos for each part of Nebula."} actions={back} />
-      <div class="hp-cols">
+      <div class="hp-cols" data-fold={fold ? "true" : undefined}>
         <nav class="hp-nav" aria-label="Help topics">
           <Input label="Search help" type="search" data-testid="help-search" placeholder="for example: import, trace, range" value={q}
             onInput={(e) => setQ((e.currentTarget as HTMLInputElement).value)} />
+          {fold ? <details class="hp-more" data-testid="help-topics-more"><summary>Topics ({topics.length})</summary>
           <ul class="hp-topics">
             {topics.map((t) => (
               <li key={t.id}><a class="hp-topic" href={nav.base + topicPath(t.id, undefined, route.from)} data-testid={"help-topic-" + t.id} aria-current={!searching && topic?.id === t.id ? "page" : undefined}
@@ -122,6 +134,15 @@ export function HelpApp({ help, nav, route, pages = [] }: { help: HelpApi; nav: 
                 <span>{t.title}</span>{t.videos.length > 0 && <span class="hp-vid" title="Has a quick tour video"><Icon name="monitor" size={13} /><span class="hp-sr"> Has a video</span></span>}</a></li>
             ))}
           </ul>
+          </details> : (
+          <ul class="hp-topics">
+            {topics.map((t) => (
+              <li key={t.id}><a class="hp-topic" href={nav.base + topicPath(t.id, undefined, route.from)} data-testid={"help-topic-" + t.id} aria-current={!searching && topic?.id === t.id ? "page" : undefined}
+                onClick={(e) => { if (!(e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0)) { e.preventDefault(); setQ(""); nav.go(topicPath(t.id, undefined, route.from)); } }}>
+                <span>{t.title}</span>{t.videos.length > 0 && <span class="hp-vid" title="Has a quick tour video"><Icon name="monitor" size={13} /><span class="hp-sr"> Has a video</span></span>}</a></li>
+            ))}
+          </ul>
+          )}
         </nav>
         <main class="hp-main" ref={article} aria-live="polite">
           {topics.length === 0 ? <EmptyState icon="info" title="No help yet" description="No installed extension has added help pages." />

@@ -1,10 +1,25 @@
-import { defineExtension } from "@nebula/sdk";
+import { defineExtension, type ExtensionContext } from "@nebula/sdk";
 import { h } from "preact";
 import { mountApp } from "../../../_shared/src/mount";
 import { SampleData } from "./app";
 import { createStore } from "./store";
 import { TEMPLATES, TEMPLATE_POINT, bindTemplate, bindsFrom, needsOf, validateTemplate } from "./templates";
 import { useHelp } from "../../../_shared/src/help-link";
+
+const logs0 = (t: { datasetKinds: readonly string[] }) => t.datasetKinds.includes("otel-logs");
+/** Asks the data source for the first metric query of the template (a short window). Returns "" when it answers, else a sentence naming the metric. */
+async function probeMetric(ctx: ExtensionContext, t: { id: string; file: unknown }, b: ReturnType<typeof bindsFrom>): Promise<string> {
+  try {
+    const bound = bindTemplate(t.file, b).dashboard as { panels?: { queries?: { datasourceId?: string; query?: { expr?: string } }[] }[] };
+    for (const p of bound.panels ?? []) for (const q of p.queries ?? []) {
+      if (!q.datasourceId || typeof q.query?.expr !== "string") continue;
+      const metric = /[A-Za-z_:][A-Za-z0-9_:]*/.exec(q.query.expr.replace(/\{[^}]*\}|\[[^\]]*\]|"[^"]*"/g, " ").replace(/\b(avg|sum|min|max|count|rate|irate|increase|histogram_quantile|by|without|on|ignoring|and|or|unless|group_left|group_right|label_replace|clamp_min|clamp_max|abs|sort_desc|topk|bottomk|time|vector|scalar|predict_linear|deriv|delta|round|ceil|floor)\b|[0-9.]+/g, " "))?.[0] ?? "the first metric";
+      try { await ctx.data.query(q.datasourceId, { query: q.query, timeRange: { from: "now-5m", to: "now" }, maxRows: 1 }); return ""; }
+      catch (e) { return `Not found: ${metric}. The data source did not accept the first query of this template (${String((e as Error)?.message ?? e).slice(0, 120)}). Install or refresh the sample data.`; }
+    }
+  } catch { /* a probe that cannot run says nothing: the panels show their own errors */ }
+  return "";
+}
 
 const str = (maxLength: number) => ({ type: "string", minLength: 1, maxLength });
 
@@ -37,7 +52,11 @@ export default defineExtension({
             await ensure(); await x.refreshStatus();
             const s = x.get();
             const b = bindsFrom(s.installs, s.catalog), ok = t.datasetKinds.includes("otel-logs") ? !!b.logs : !!b.metrics;
-            if (ok) return { ready: true };
+            if (ok) {
+              // X25.62: the install state says the data was written, not that this template's metrics are there (another prefix, a different Prometheus). One query of the first panel is asked before the card says "ready".
+              const bad = logs0(t) ? "" : await probeMetric(ctx, t, b);
+              return bad ? { ready: false, reason: bad } : { ready: true };
+            }
             // X25.47: the source the template needs is preselected (Prometheus for metrics, OpenSearch for logs) and the install runs in a dialog on the Dashboards page.
             const logs = t.datasetKinds.includes("otel-logs"), type = logs ? "opensearch" : "prometheus";
             const sources = s.datasources.filter((d) => d.type === type).map((d) => ({ id: d.id, name: d.name }));

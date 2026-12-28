@@ -23,7 +23,29 @@ test.afterAll(async () => { await srv?.stop(); });
 const toast = (page) => page.locator(".nb-toast", { hasText: "new feedback" });
 const dialogUp = (page) => page.getByTestId("feedback-form");
 
-for (const [theme, width] of [["light", 1440], ["dark", 1440], ["light", 390], ["dark", 390]]) {
+// X25.63 (P7-02): where the sidebar is on screen it already says "Feedback (n new)", so no notice is shown at all (it covered "Use template" on Dashboards).
+for (const theme of ["light", "dark"]) {
+  test(`desktop: the sidebar carries the count and no notice is shown, on Home or on Dashboards (${theme})`, async ({ browser }) => {
+    const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/dashboards");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ colorScheme: theme });
+    await page.waitForSelector("html[data-ready]");
+    await expect(page.getByRole("link", { name: /Feedback \(\d+ new\)/ })).toBeVisible({ timeout: 15000 });
+    await page.waitForTimeout(3000);
+    await expect(toast(page), "the nav already shows the count").toHaveCount(0);
+    await context.close();
+  });
+}
+test("phone: no notice over the work of another page; Home still shows it", async ({ browser }) => {
+  const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/metrics");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForSelector("html[data-ready]");
+  await page.waitForTimeout(5000);
+  await expect(toast(page), "never over a chart or a button of another page").toHaveCount(0);
+  await context.close();
+});
+
+for (const [theme, width] of [["light", 390], ["dark", 390]]) {
   test(`the notice waits behind a dialog, shows once, and a reload does not repeat it (${theme}, ${width} px)`, async ({ browser }, testInfo) => {
     const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/");
     await page.setViewportSize({ width, height: width < 500 ? 844 : 900 });
@@ -54,6 +76,7 @@ for (const [theme, width] of [["light", 1440], ["dark", 1440], ["light", 390], [
 
 test("a new browser session announces it again (once)", async ({ browser }) => {
   const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/");
+  await page.setViewportSize({ width: 390, height: 844 });
   await expect(toast(page)).toBeVisible({ timeout: 15000 });
   expect(await toast(page).count()).toBe(1);
   await context.close();

@@ -98,6 +98,10 @@
   --nb-obs-row-pad: 3px;            /* table rows (traces list) */
   --nb-obs-hist-h: 52px;            /* histograms above a log list */
 }
+/* X25.69 (P7-08): Compact is tighter than Default (about 15 percent less space between rows, gaps and card padding); a mouse only, a phone keeps the roomy values. Same token names as the base set. */
+@media (min-width: 641px) and (pointer: fine) {
+  :root[data-density="compact"] { --nb-obs-page-y: 8px; --nb-obs-page-x: 12px; --nb-obs-gap: 6px; --nb-obs-gap-sm: 3px; --nb-obs-card-pad: 4px 8px; --nb-obs-head-pad: 3px 8px; --nb-obs-head-h: 24px; --nb-obs-log-row: 18px; --nb-obs-log-pad: 0 8px 0 10px; --nb-obs-log-gap: 6px; --nb-obs-log-font: 11.5px; --nb-obs-tile-w: 150px; --nb-obs-tile-h: 56px; --nb-obs-tile-gap: 6px; --nb-obs-grid-row: 38px; --nb-obs-grid-gap: 5px; --nb-obs-row-pad: 2px; --nb-obs-hist-h: 44px; }
+}
 :root[data-density="comfortable"], .nb-root[data-density="comfortable"] {
   --nb-obs-page-y: 28px; --nb-obs-page-x: 32px; --nb-obs-page-max: 1200px; --nb-obs-page-foot: 48px; --nb-obs-gap: 12px; --nb-obs-gap-sm: 6px; --nb-obs-card-pad: 10px 12px; --nb-obs-head-pad: 6px 14px; --nb-obs-head-h: 36px;
   --nb-obs-log-row: 30px; --nb-obs-log-pad: 4px 10px 4px 12px; --nb-obs-log-gap: 10px; --nb-obs-log-font: 13px; --nb-obs-tile-w: 200px; --nb-obs-tile-h: 88px; --nb-obs-tile-gap: 12px; --nb-obs-grid-row: 64px; --nb-obs-grid-gap: 10px; --nb-obs-row-pad: 8px; --nb-obs-hist-h: 96px;

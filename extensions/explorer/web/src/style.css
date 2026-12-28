@@ -247,3 +247,8 @@
   .ex-query { padding-block: 4px; }
   .ex-status { min-height: 0; gap: 2px; }
 }
+
+/* X25.65: row links and the "Show the PPL" button keep their look and row height but their hit area is 24 px (the box grows by padding and takes it back with a negative margin) */
+@media (min-width: 641px) and (pointer: fine) {
+  .ex-link, .ex-linkbtn { display: inline-flex; align-items: center; min-height: 24px; margin-block: -3px; box-sizing: border-box; }
+}

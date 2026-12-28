@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "preact/hooks";
+import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import type { ComponentChildren } from "preact";
 import type { ExtensionContext, QueryResult } from "@nebula/sdk";
 import { Alert, Badge, Button, Checkbox, Dialog, EmptyState, Icon, Input, PageHeader, Select, Skeleton } from "@nebula/ui";
 import { packName, typeName } from "@nebula/ui/viz";
@@ -308,7 +309,12 @@ function DashboardView({ ctx, id }: { ctx: ExtensionContext; id: string }) {
   };
   const n = dash.panels.length;
   const failed = dash.panels.filter((q) => fails[q.id]);
-  const sameWhy = failed.length > 1 && failed.every((q) => fails[q.id] === fails[failed[0]!.id]) ? fails[failed[0]!.id] : "";
+  // X25.62: panels that fail for the same reason (the text before the query is quoted) are told once in the banner; their cards stay short
+  const reason = (id: string) => (fails[id] ?? "").split(": ").slice(0, 2).join(": ");
+  const tally = failed.reduce<Record<string, number>>((m, q) => ({ ...m, [reason(q.id)]: (m[reason(q.id)] ?? 0) + 1 }), {});
+  const topReason = Object.keys(tally).sort((a, b) => tally[b]! - tally[a]!)[0] ?? "";
+  const foldedIds = new Set(failed.length > 1 && (tally[topReason] ?? 0) > 1 ? failed.filter((q) => reason(q.id) === topReason).map((q) => q.id) : []);
+  const sameWhy = foldedIds.size ? topReason : "";
   const needs = neededTypes(dash.panels, (t, v) => resolveType(ctx, t, v).status);
   const admin = isAdmin(ctx);
   // The server decides (owner, grants, the admin's role on workspace dashboards); the old rule only stands in when it could not be asked.
@@ -365,7 +371,7 @@ function DashboardView({ ctx, id }: { ctx: ExtensionContext; id: string }) {
           actions={ds.loading || editing ? undefined : ds.list.length ? <Button onClick={addNew}><Icon name="plus" size={14} />Add panel</Button> : <Button variant="outline" onClick={() => ctx.ui.navigate("/settings/datasources")}>Add a data source first</Button>} />
       )}
       <Grid isTile={(q) => { const v = (q as { viz?: unknown }).viz; return (typeof v === "string" ? v : (v as { type?: string } | undefined)?.type ?? "").replace(/^.*[.:]/, "") === "stat"; }} panels={dash.panels} editing={editing} onChange={(next) => change((d) => ({ ...d, panels: next }))}
-        render={(q, hh) => <PanelBody ctx={ctx} panel={q} range={q.timeRange ?? dash.timeRange} values={values} tick={tick} height={hh} report={report} onFix={() => { setEditing(true); setEditPanel({ panel: q, isNew: false }); }}
+        render={(q, hh) => <PanelBody folded={foldedIds.has(q.id)} ctx={ctx} panel={q} range={q.timeRange ?? dash.timeRange} values={values} tick={tick} height={hh} report={report} onFix={() => { setEditing(true); setEditPanel({ panel: q, isNew: false }); }}
           onBrush={(from, to) => change((d) => ({ ...d, timeRange: { from: new Date(from).toISOString(), to: new Date(to).toISOString() } }))} />}
         actions={(q) => editing ? (
           <>
@@ -403,7 +409,7 @@ function download(d: DashboardV2) {
 }
 
 // ---------------------------------------------------------------- panel content
-function PanelBody({ ctx, panel, range, values, tick, height, report, onFix, onBrush }: { ctx: ExtensionContext; panel: PanelV2; range: Range; values: ReturnType<typeof resolveVariables>; tick: number; height: number; report: (id: string, summary: string) => void; onFix: () => void; onBrush: (from: number, to: number) => void }) {
+function PanelBody({ ctx, panel, range, values, tick, height, report, onFix, onBrush, folded }: { folded?: boolean; ctx: ExtensionContext; panel: PanelV2; range: Range; values: ReturnType<typeof resolveVariables>; tick: number; height: number; report: (id: string, summary: string) => void; onFix: () => void; onBrush: (from: number, to: number) => void }) {
   const [res, setRes] = useState<QueryResult | null>(null);
   const [err, setErr] = useState<unknown>("");
   const [busy, setBusy] = useState(false);
@@ -433,7 +439,9 @@ function PanelBody({ ctx, panel, range, values, tick, height, report, onFix, onB
     return (
       <div class="gp-err" role="alert">
         <span class="gp-err-ico"><Icon name="alert-circle" size={14} /></span>
-        <div class="gp-err-text"><span class="gp-err-sum" title={plain(why.summary)}>{why.summary}</span><ErrDetails detail={why.detail} /></div>
+        {folded
+          ? <div class="gp-err-text" data-testid="gp-err-folded"><span class="gp-err-sum">Not loaded. Same reason as the summary above.</span></div>
+          : <div class="gp-err-text"><span class="gp-err-sum" title={plain(why.summary)}>{why.summary}</span><ErrDetails detail={why.detail} /></div>}
         {fixable ? <Button size="sm" variant="outline" data-testid="gp-fix" onClick={onFix}>Choose source</Button>
           : editable ? <Button size="sm" variant="outline" data-testid="gp-fix" onClick={onFix}>Edit panel</Button>
           : <Button size="sm" variant="ghost" loading={busy} data-testid="retry" aria-label={`Try ${panel.title} again`} onClick={() => setAgain((n) => n + 1)}><Icon name="refresh" size={14} />Retry</Button>}
@@ -441,5 +449,31 @@ function PanelBody({ ctx, panel, range, values, tick, height, report, onFix, onB
     );
   }
   if (!res) return <div class="gp-state" role="status" aria-label="Loading panel">{busy ? <Skeleton lines={3} /> : null}</div>;
+  if (panel.queries.length === 0) return <TextBody><PanelViz ctx={ctx} panel={panel} result={res} height={Math.max(60, height)} fill onSwitch={onFix} onBrush={onBrush} /></TextBody>;
   return <div class="gp-scroll" style={{ height: "100%" }} data-state="ready"><PanelViz ctx={ctx} panel={panel} result={res} height={Math.max(60, height)} fill onSwitch={onFix} onBrush={onBrush} /></div>;
+}
+
+/** X25.64: the text of a text panel scrolls inside its panel (the text type owns the scroller, in its own shadow root); a fade at the bottom edge says there is more, and goes away at the end. */
+const findScroller = (root: ParentNode): HTMLElement | null => {
+  const own = root.querySelector<HTMLElement>("[data-testid=viz-markdown]");
+  if (own) return own;
+  for (const e of Array.from(root.querySelectorAll("*"))) { const r = (e as Element).shadowRoot && findScroller((e as Element).shadowRoot!); if (r) return r; }
+  return null;
+};
+function TextBody({ children }: { children: ComponentChildren }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState(false);
+  useEffect(() => {
+    let sc: HTMLElement | null = null;
+    const upd = () => setMore(!!sc && sc.scrollHeight - sc.scrollTop - sc.clientHeight > 4);
+    const scan = () => {
+      const f = ref.current ? findScroller(ref.current) : null;
+      if (f !== sc) { sc?.removeEventListener("scroll", upd); sc = f; sc?.addEventListener("scroll", upd, { passive: true }); }
+      upd();
+    };
+    scan();
+    const t = setInterval(scan, 400); // the text type mounts and resizes on its own schedule; a slow scan is enough for a hint
+    return () => { clearInterval(t); sc?.removeEventListener("scroll", upd); };
+  }, []);
+  return <div class="gp-scroll gp-text" ref={ref} style={{ height: "100%" }} data-state="ready" data-more={more ? "true" : "false"} data-testid="gp-text">{children}</div>;
 }

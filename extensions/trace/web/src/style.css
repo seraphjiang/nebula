@@ -184,3 +184,15 @@
 .tr-side-h { padding: var(--nb-obs-head-pad); }
 .tr-detail, .tr-logs { padding: var(--nb-obs-card-pad); }
 .tr-cols { gap: var(--nb-obs-gap); }
+
+/* X25.66: on a phone the search form folds to one line after a search (usePhoneFold) */
+.tr-fold { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: var(--nb-card); border: 1px solid var(--nb-border); border-radius: var(--nb-radius-lg); min-width: 0; }
+.tr-fold-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--nb-text-sm); }
+.tr-fold .nb-btn { flex: none; min-height: 40px; }
+.tr-formwrap[hidden] { display: none; }
+
+/* X25.65: result row links get a 24 px hit area without a taller row */
+@media (min-width: 641px) and (pointer: fine) {
+  .tr-link { display: inline-flex; align-items: center; min-height: 24px; margin-block: -4px; box-sizing: border-box; }
+}
+@media (min-width: 641px) and (pointer: fine) { .tr-copy { min-height: 24px; min-width: 24px; align-items: center; justify-content: center; box-sizing: border-box; } }

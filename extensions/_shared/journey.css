@@ -12,3 +12,6 @@
 @media (max-width: 640px) { .jr { gap: 6px 12px; } .jr-chip, .jr-hop, .jr-link { min-height: 40px; } }
 /* X25.27: a page may not shrink the chips below the phone target */
 @media (max-width: 640px) { .jr .jr-link, .jr .jr-chip, .jr .jr-hop { min-height: 40px; } }
+
+/* X25.65: Related links reach 24 px for a mouse */
+@media (min-width: 641px) and (pointer: fine) { .jr-link { display: inline-flex; align-items: center; min-height: 24px; box-sizing: border-box; } }

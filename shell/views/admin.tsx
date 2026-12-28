@@ -40,7 +40,7 @@ function useAction() {
 
 function ScanNote(p: { sec: Ext["security"]; phase?: "before-install" | "review"; mode?: string }) {
   const l = scanSentence(p.sec, p.phase ?? "review", p.mode);
-  return <p class="nbv-note" data-testid="scan-note" data-tone={l.tone}><span class="nb-dot" data-tone={l.tone === "neutral" ? undefined : l.tone} aria-hidden="true" />{l.text}</p>;
+  return <p class="nbv-note nbv-note-scan" data-testid="scan-note" data-tone={l.tone}><span class="nb-dot" data-tone={l.tone === "neutral" ? undefined : l.tone} aria-hidden="true" />{l.text}</p>;
 }
 
 function ApproveDialog(p: { ext: Ext; o: Ops; onClose(): void; onDone(msg: string): void }) {
@@ -254,6 +254,7 @@ function InstallDialog(p: { scanMode?: string; entry: StoreEntry; o: Ops; onClos
         <label class="nbv-check"><input type="checkbox" checked={accept} data-testid="install-unsigned-ack" onChange={(e) => setAccept((e.target as HTMLInputElement).checked)} />
           <span>I understand this extension is not signed by a trusted publisher.</span></label>
       )}
+      {!signed && !accept && <p class="nbv-muted" role="status" data-testid="install-disabled-hint">Tick the box above to continue: the Install buttons stay off until you do.</p>}
       {!deps && <>
         <Select label="Who can use it" value={policy} onChange={(e) => setPolicy((e.target as HTMLSelectElement).value as Policy)} options={APPROVE_POLICIES.map((x) => ({ value: x, label: POLICY_HELP[x] }))} />
         {policy === "opt-in" && <label class="nbv-check"><input type="checkbox" checked={forMe} data-testid="install-for-me" onChange={(e) => setForMe((e.target as HTMLInputElement).checked)} /><span>Turn it on for me now</span></label>}

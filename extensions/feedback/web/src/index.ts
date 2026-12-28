@@ -61,6 +61,9 @@ export default defineExtension({
     const SEEN = "nebula.feedback.announced";
     const seen = () => { try { return Math.max(0, Number(sessionStorage.getItem(SEEN)) || 0); } catch { return 0; } };
     const setSeen = (n: number) => { try { sessionStorage.setItem(SEEN, String(n)); } catch { /* no storage: the notice may repeat on a reload, never more */ } };
+    // X25.63 (P7-02): where the sidebar is on screen it shows "Feedback (n new)", so the notice adds nothing and is dropped. Where the sidebar is folded away
+    // (a phone) the notice is shown on Home only, never over the work on another page (a chart, a template button).
+    const noticeMode = (): "drop" | "show" | "wait" => { try { if (!matchMedia("(max-width: 860px)").matches) return "drop"; } catch { return "drop"; } return location.pathname.replace(/\/+$/, "") === "" ? "show" : "wait"; };
     let lastNew = 0, timer: ReturnType<typeof setTimeout> | undefined, gone = false;
     const check = async (first: boolean) => {
       if (gone || !admin) return;
@@ -69,7 +72,9 @@ export default defineExtension({
           const n = await inbox.unread();
           nav(n);
           const announced = seen();
-          if (n > announced) { ctx.ui.notify({ level: "info", title: n === 1 ? "1 new feedback item" : `${n} new feedback items`, body: "Open Feedback in the sidebar to read it." }); setSeen(n); }
+          const mode = n > announced ? noticeMode() : "";
+          if (mode === "drop") setSeen(n); // X25.63: the sidebar already says "Feedback (n new)"; no notice
+          else if (mode === "show") { ctx.ui.notify({ level: "info", title: n === 1 ? "1 new feedback item" : `${n} new feedback items`, body: "Open Feedback in the sidebar to read it." }); setSeen(n); }
           else if (n < announced) setSeen(n); // read some: the next arrival is news again
           lastNew = n; void first;
         }

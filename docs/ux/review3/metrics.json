@@ -41,181 +41,531 @@
     "explorer@1440": {
       "viewport": "1440x900",
       "chromeShare": 0.09,
-      "mainShare": 0.79,
-      "inkOccupancy": 0.42,
-      "contentRatio": 0.33,
-      "emptyShare": 0.57,
-      "chars": 699,
-      "controls": 58,
+      "mainShare": 0.91,
+      "inkOccupancy": 0.32,
+      "contentRatio": 0.29,
+      "emptyShare": 0.62,
+      "chars": 939,
+      "controls": 61,
       "minFont": 12,
       "medianFont": 12,
       "lineHeight": 18,
-      "rowHeight": 29,
-      "charsPerControl": 12.1,
+      "rowHeight": 21,
+      "rowsPerScreen": 23,
+      "charsPerControl": 15.4,
       "pageHeight": 900,
-      "minTarget": 18,
+      "minTarget": 20,
+      "smallTargets": [
+        {
+          "size": 20,
+          "what": "button.ex-evbtn[row-toggle-0] 09:47:03.569INFOfrontendcheckout started"
+        },
+        {
+          "size": 20,
+          "what": "button.ex-evbtn[row-toggle-1] 09:47:03.768ERRORpaymentcard declined by"
+        },
+        {
+          "size": 20,
+          "what": "button.ex-evbtn[row-toggle-2] 09:47:03.948WARNcheckoutorder not create"
+        },
+        {
+          "size": 20,
+          "what": "button.ex-evbtn[row-toggle-3] 09:48:03.569INFOfrontendproducts listedt"
+        },
+        {
+          "size": 22,
+          "what": "a.jr-link[related-traces] Traces for frontend"
+        },
+        {
+          "size": 22,
+          "what": "a.jr-link[related-metrics] Metrics for frontend"
+        },
+        {
+          "size": 24,
+          "what": "button.nbd-seg-btn[range-15m] 15m, last 15 minutes"
+        },
+        {
+          "size": 24,
+          "what": "button.nbd-seg-btn[range-1h] 1h, last hour"
+        }
+      ],
       "scrollScreens": 1
     },
     "explorer-row-open@1440": {
       "viewport": "1440x900",
       "chromeShare": 0.09,
-      "mainShare": 0.79,
-      "inkOccupancy": 0.46,
-      "contentRatio": 0.36,
-      "emptyShare": 0.54,
-      "chars": 779,
-      "controls": 74,
+      "mainShare": 0.91,
+      "inkOccupancy": 0.34,
+      "contentRatio": 0.3,
+      "emptyShare": 0.6,
+      "chars": 1019,
+      "controls": 77,
       "minFont": 12,
       "medianFont": 12,
       "lineHeight": 18,
-      "rowHeight": 29,
-      "charsPerControl": 10.5,
+      "rowHeight": 21,
+      "rowsPerScreen": 25,
+      "charsPerControl": 13.2,
       "pageHeight": 900,
-      "minTarget": 18,
+      "minTarget": 20,
+      "smallTargets": [
+        {
+          "size": 20,
+          "what": "button.ex-evbtn[row-toggle-0] 09:47:03.569INFOfrontendcheckout started"
+        },
+        {
+          "size": 20,
+          "what": "button.ex-evbtn[row-toggle-1] 09:47:03.768ERRORpaymentcard declined by"
+        },
+        {
+          "size": 20,
+          "what": "button.ex-mini[row-in-1-_timestamp] Filter for @timestamp = 2026-12-28T09:47"
+        },
+        {
+          "size": 20,
+          "what": "button.ex-mini Filter out @timestamp = 2026-12-28T09:47"
+        },
+        {
+          "size": 20,
+          "what": "button.ex-mini[row-in-1-service] Filter for service = payment"
+        },
+        {
+          "size": 20,
+          "what": "button.ex-mini Filter out service = payment"
+        },
+        {
+          "size": 20,
+          "what": "button.ex-mini[row-in-1-severity_text] Filter for severity_text = ERROR"
+        },
+        {
+          "size": 20,
+          "what": "button.ex-mini Filter out severity_text = ERROR"
+        }
+      ],
       "scrollScreens": 1
     },
     "metrics@1440": {
       "viewport": "1440x900",
       "chromeShare": 0.22,
       "mainShare": 0.78,
-      "inkOccupancy": 0.49,
-      "contentRatio": 0.38,
-      "emptyShare": 0.4,
-      "chars": 936,
-      "controls": 61,
+      "inkOccupancy": 0.54,
+      "contentRatio": 0.42,
+      "emptyShare": 0.36,
+      "chars": 1112,
+      "controls": 72,
       "minFont": 12,
       "medianFont": 12,
       "lineHeight": 18,
       "rowHeight": 0,
-      "charsPerControl": 15.3,
-      "pageHeight": 976,
-      "minTarget": 18,
-      "scrollScreens": 1.1
+      "rowsPerScreen": 0,
+      "charsPerControl": 15.4,
+      "pageHeight": 900,
+      "minTarget": 24,
+      "smallTargets": [
+        {
+          "size": 24,
+          "what": "button.nbd-seg-btn[range-15m] 15m, last 15 minutes"
+        },
+        {
+          "size": 24,
+          "what": "button.nbd-seg-btn[range-1h] 1h, last hour"
+        },
+        {
+          "size": 24,
+          "what": "button.nbd-seg-btn[range-6h] 6h, last 6 hours"
+        },
+        {
+          "size": 24,
+          "what": "button.nbd-seg-btn[range-24h] 24h, last 24 hours"
+        },
+        {
+          "size": 24,
+          "what": "button.nbd-seg-btn[range-7d] 7d, last 7 days"
+        },
+        {
+          "size": 24,
+          "what": "button.sc-btn[range-link] Shared range"
+        },
+        {
+          "size": 24,
+          "what": "button.sc-btn[options] Options"
+        },
+        {
+          "size": 24,
+          "what": "button.nbd-chip[template-request-rate] Request rate"
+        }
+      ],
+      "scrollScreens": 1
     },
     "traces@1440": {
       "viewport": "1440x900",
       "chromeShare": 0.22,
       "mainShare": 0.78,
-      "inkOccupancy": 0.34,
-      "contentRatio": 0.27,
-      "emptyShare": 0.51,
-      "chars": 974,
-      "controls": 48,
+      "inkOccupancy": 0.32,
+      "contentRatio": 0.25,
+      "emptyShare": 0.53,
+      "chars": 982,
+      "controls": 51,
       "minFont": 12,
-      "medianFont": 12,
+      "medianFont": 12.5,
       "lineHeight": 18,
-      "rowHeight": 59.5,
-      "charsPerControl": 20.3,
+      "rowHeight": 34.5,
+      "rowsPerScreen": 16,
+      "charsPerControl": 19.3,
       "pageHeight": 900,
-      "minTarget": 22,
+      "minTarget": 24,
+      "smallTargets": [
+        {
+          "size": 24,
+          "what": "button.nbd-seg-btn[range-15m] 15m, last 15 minutes"
+        },
+        {
+          "size": 24,
+          "what": "button.nbd-seg-btn[range-1h] 1h, last hour"
+        },
+        {
+          "size": 24,
+          "what": "button.nbd-seg-btn[range-6h] 6h, last 6 hours"
+        },
+        {
+          "size": 24,
+          "what": "button.nbd-seg-btn[range-24h] 24h, last 24 hours"
+        },
+        {
+          "size": 24,
+          "what": "button.nbd-seg-btn[range-7d] 7d, last 7 days"
+        },
+        {
+          "size": 24,
+          "what": "button.sc-btn[range-link] Shared range"
+        },
+        {
+          "size": 24,
+          "what": "button.sc-btn[filters-toggle] Filters"
+        },
+        {
+          "size": 24,
+          "what": "button.sc-btn[options] Options"
+        }
+      ],
       "scrollScreens": 1
     },
     "traces-results@1440": {
       "viewport": "1440x900",
       "chromeShare": 0.22,
       "mainShare": 0.78,
-      "inkOccupancy": 0.31,
-      "contentRatio": 0.24,
-      "emptyShare": 0.54,
-      "chars": 822,
-      "controls": 47,
+      "inkOccupancy": 0.29,
+      "contentRatio": 0.23,
+      "emptyShare": 0.55,
+      "chars": 830,
+      "controls": 50,
       "minFont": 12,
       "medianFont": 12,
       "lineHeight": 18,
-      "rowHeight": 59.5,
-      "charsPerControl": 17.5,
+      "rowHeight": 34.5,
+      "rowsPerScreen": 17,
+      "charsPerControl": 16.6,
       "pageHeight": 900,
-      "minTarget": 22,
+      "minTarget": 24,
+      "smallTargets": [
+        {
+          "size": 24,
+          "what": "button.nbd-seg-btn[range-15m] 15m, last 15 minutes"
+        },
+        {
+          "size": 24,
+          "what": "button.nbd-seg-btn[range-1h] 1h, last hour"
+        },
+        {
+          "size": 24,
+          "what": "button.nbd-seg-btn[range-6h] 6h, last 6 hours"
+        },
+        {
+          "size": 24,
+          "what": "button.nbd-seg-btn[range-24h] 24h, last 24 hours"
+        },
+        {
+          "size": 24,
+          "what": "button.nbd-seg-btn[range-7d] 7d, last 7 days"
+        },
+        {
+          "size": 24,
+          "what": "button.sc-btn[range-link] Shared range"
+        },
+        {
+          "size": 24,
+          "what": "button.sc-btn[filters-toggle] Filters"
+        },
+        {
+          "size": 24,
+          "what": "button.sc-btn[options] Options"
+        }
+      ],
       "scrollScreens": 1
     },
     "trace-detail@1440": {
       "viewport": "1440x900",
       "chromeShare": 0.22,
       "mainShare": 0.78,
-      "inkOccupancy": 0.4,
-      "contentRatio": 0.31,
-      "emptyShare": 0.47,
-      "chars": 892,
-      "controls": 33,
+      "inkOccupancy": 0.41,
+      "contentRatio": 0.32,
+      "emptyShare": 0.46,
+      "chars": 900,
+      "controls": 36,
       "minFont": 12,
       "medianFont": 13,
       "lineHeight": 19.5,
-      "rowHeight": 42.8,
-      "charsPerControl": 27,
+      "rowHeight": 28.8,
+      "rowsPerScreen": 12,
+      "charsPerControl": 25,
       "pageHeight": 900,
-      "minTarget": 18,
+      "minTarget": 20,
+      "smallTargets": [
+        {
+          "size": 20,
+          "what": "input.[logs-span-only] "
+        },
+        {
+          "size": 24,
+          "what": "a.tr-link[back] Traces"
+        },
+        {
+          "size": 24,
+          "what": "button.tr-copy[copy-trace-id] Copy trace id"
+        },
+        {
+          "size": 24,
+          "what": "a.tr-link[svc-metrics-auth] auth"
+        },
+        {
+          "size": 24,
+          "what": "a.tr-link[svc-metrics-checkout] checkout"
+        },
+        {
+          "size": 24,
+          "what": "a.tr-link[svc-metrics-frontend] frontend"
+        },
+        {
+          "size": 24,
+          "what": "a.tr-link[svc-metrics-inventory] inventory"
+        },
+        {
+          "size": 24,
+          "what": "a.tr-link[svc-metrics-payment] payment"
+        }
+      ],
       "scrollScreens": 1
     },
     "dashboards@1440": {
       "viewport": "1440x900",
       "chromeShare": 0.22,
       "mainShare": 0.78,
-      "inkOccupancy": 0.3,
-      "contentRatio": 0.23,
-      "emptyShare": 0.55,
-      "chars": 463,
-      "controls": 27,
+      "inkOccupancy": 0.51,
+      "contentRatio": 0.4,
+      "emptyShare": 0.38,
+      "chars": 1464,
+      "controls": 37,
       "minFont": 12,
-      "medianFont": 13,
-      "lineHeight": 19.5,
+      "medianFont": 12,
+      "lineHeight": 18,
       "rowHeight": 0,
-      "charsPerControl": 17.1,
-      "pageHeight": 900,
+      "rowsPerScreen": 0,
+      "charsPerControl": 39.6,
+      "pageHeight": 1264,
       "minTarget": 28,
-      "scrollScreens": 1
+      "smallTargets": [
+        {
+          "size": 28,
+          "what": "input.nb-input Filter dashboards"
+        },
+        {
+          "size": 28,
+          "what": "button.nbd-menu-btn[db-menu-checkout-health] Actions for Checkout health"
+        },
+        {
+          "size": 28,
+          "what": "button.nbd-menu-btn[db-menu-payments] Actions for Payments latency"
+        },
+        {
+          "size": 28,
+          "what": "button.nb-btn[db-tpl-action-otel-red] Install sample data"
+        },
+        {
+          "size": 28,
+          "what": "button.nb-btn[db-tpl-use-otel-red] Use template"
+        },
+        {
+          "size": 28,
+          "what": "button.nb-btn[db-tpl-action-otel-logs-overview] Install sample data"
+        },
+        {
+          "size": 28,
+          "what": "button.nb-btn[db-tpl-use-otel-logs-overview] Use template"
+        },
+        {
+          "size": 28,
+          "what": "button.nb-btn[db-tpl-action-otel-host-process] Install sample data"
+        }
+      ],
+      "scrollScreens": 1.4
     },
     "dashboard-view@1440": {
       "viewport": "1440x900",
       "chromeShare": 0.22,
       "mainShare": 0.78,
-      "inkOccupancy": 0.51,
-      "contentRatio": 0.4,
-      "emptyShare": 0.38,
-      "chars": 822,
-      "controls": 31,
+      "inkOccupancy": 0.34,
+      "contentRatio": 0.26,
+      "emptyShare": 0.52,
+      "chars": 598,
+      "controls": 42,
       "minFont": 12,
       "medianFont": 13,
       "lineHeight": 19.5,
       "rowHeight": 0,
-      "charsPerControl": 26.5,
+      "rowsPerScreen": 0,
+      "charsPerControl": 14.2,
       "pageHeight": 900,
-      "minTarget": 21,
+      "minTarget": 24,
+      "smallTargets": [
+        {
+          "size": 24,
+          "what": "a. Dashboards"
+        },
+        {
+          "size": 24,
+          "what": "button.nbd-seg-btn[range-15m] 15m, last 15 minutes"
+        },
+        {
+          "size": 24,
+          "what": "button.nbd-seg-btn[range-1h] 1h, last hour"
+        },
+        {
+          "size": 24,
+          "what": "button.nbd-seg-btn[range-6h] 6h, last 6 hours"
+        },
+        {
+          "size": 24,
+          "what": "button.nbd-seg-btn[range-24h] 24h, last 24 hours"
+        },
+        {
+          "size": 24,
+          "what": "button.nbd-seg-btn[range-7d] 7d, last 7 days"
+        },
+        {
+          "size": 24,
+          "what": "button. value{service=\"frontend\"}"
+        },
+        {
+          "size": 24,
+          "what": "button. value{service=\"checkout\"}"
+        }
+      ],
       "scrollScreens": 1
     },
     "dashboard-editor@1440": {
       "viewport": "1440x900",
       "chromeShare": 0.22,
       "mainShare": 0.78,
-      "inkOccupancy": 0.55,
-      "contentRatio": 0.43,
-      "emptyShare": 0.35,
-      "chars": 998,
-      "controls": 42,
+      "inkOccupancy": 0.39,
+      "contentRatio": 0.3,
+      "emptyShare": 0.48,
+      "chars": 776,
+      "controls": 53,
       "minFont": 12,
       "medianFont": 13,
       "lineHeight": 19.5,
       "rowHeight": 0,
-      "charsPerControl": 23.8,
+      "rowsPerScreen": 0,
+      "charsPerControl": 14.6,
       "pageHeight": 900,
-      "minTarget": 18,
+      "minTarget": 24,
+      "smallTargets": [
+        {
+          "size": 24,
+          "what": "a. Dashboards"
+        },
+        {
+          "size": 24,
+          "what": "button.nbd-seg-btn[range-15m] 15m, last 15 minutes"
+        },
+        {
+          "size": 24,
+          "what": "button.nbd-seg-btn[range-1h] 1h, last hour"
+        },
+        {
+          "size": 24,
+          "what": "button.nbd-seg-btn[range-6h] 6h, last 6 hours"
+        },
+        {
+          "size": 24,
+          "what": "button.nbd-seg-btn[range-24h] 24h, last 24 hours"
+        },
+        {
+          "size": 24,
+          "what": "button.nbd-seg-btn[range-7d] 7d, last 7 days"
+        },
+        {
+          "size": 24,
+          "what": "span.gp-grip Drag Request rate"
+        },
+        {
+          "size": 24,
+          "what": "button.gp-btn Edit Request rate"
+        }
+      ],
       "scrollScreens": 1
     },
     "dashboard-panel-editor@1440": {
       "viewport": "1440x900",
       "chromeShare": 0.22,
       "mainShare": 0.78,
-      "inkOccupancy": 0.59,
-      "contentRatio": 0.46,
-      "emptyShare": 0.32,
-      "chars": 1131,
-      "controls": 49,
+      "inkOccupancy": 0.54,
+      "contentRatio": 0.42,
+      "emptyShare": 0.36,
+      "chars": 1055,
+      "controls": 63,
       "minFont": 12,
       "medianFont": 13,
       "lineHeight": 19.5,
       "rowHeight": 0,
-      "charsPerControl": 23.1,
+      "rowsPerScreen": 0,
+      "charsPerControl": 16.7,
       "pageHeight": 900,
-      "minTarget": 18,
+      "minTarget": 24,
+      "smallTargets": [
+        {
+          "size": 24,
+          "what": "a. Dashboards"
+        },
+        {
+          "size": 24,
+          "what": "button.nbd-seg-btn[range-15m] 15m, last 15 minutes"
+        },
+        {
+          "size": 24,
+          "what": "button.nbd-seg-btn[range-1h] 1h, last hour"
+        },
+        {
+          "size": 24,
+          "what": "button.nbd-seg-btn[range-6h] 6h, last 6 hours"
+        },
+        {
+          "size": 24,
+          "what": "button.nbd-seg-btn[range-24h] 24h, last 24 hours"
+        },
+        {
+          "size": 24,
+          "what": "button.nbd-seg-btn[range-7d] 7d, last 7 days"
+        },
+        {
+          "size": 24,
+          "what": "span.gp-grip Drag Request rate"
+        },
+        {
+          "size": 24,
+          "what": "button.gp-btn Edit Request rate"
+        }
+      ],
       "scrollScreens": 1
     },
     "search@1440": {

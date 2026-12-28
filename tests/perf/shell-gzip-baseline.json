@@ -1,9 +1,10 @@
 {
   "_comment": "R52-05 ratchet for tests/views/shell-gzip-ratchet.test.mjs: gzip size (node zlib level 9, each file alone) of the embedded shell, core/server/shellassets/dist, after npm run build:shell. The budget stays 307200 (X38.9 open). Raise only with the reason in the commit; lower it when the shell shrinks.",
-  "gzipBytes": 289290,
+  "gzipBytes": 290347,
   "measuredOn": "2026-12-28",
   "_raised": "285096: UX lane A (X25.48 panel tools menu, X25.56 Share dialog, X25.55 sandbox theming, kit breadcrumb change) grew the embedded shell by 906 B gzip; still far under the 307200 budget (X38.9 open).",
   "_raised2": "285476: UX lane C (X25.54 40 px touch rules in the shell kit CSS, X25.47 templates dialog hooks) grew the embedded shell by 380 B gzip over 285096; still far under the 307200 budget (X38.9 open).",
   "_raised3": "289285: X39 observability density (the --nb-obs-* token set and .nb-tiles in the kit stylesheet, embedded in each kit copy, about +3.6 KB gzip) on top of lane A and C (285476); still under the 307200 budget (X38.9 open).",
-  "_raised4": "289290: merge of UX lane B, X39 and X40 density and the X31 runner on main grew the embedded shell by 5 B gzip over 289285 (measured three times on the merged tree: 289290 every time, so it is deterministic); still far under the 307200 budget (X38.9 open)."
+  "_raised4": "289290: merge of UX lane B, X39 and X40 density and the X31 runner on main grew the embedded shell by 5 B gzip over 289285 (measured three times on the merged tree: 289290 every time, so it is deterministic); still far under the 307200 budget (X38.9 open).",
+  "_raised5": "290347: UX pass 7 (X25.65 24 px desktop hit-area rules and X25.69 compact density tokens in the kit stylesheet, which is embedded in each kit copy, plus the install-dialog hint and Home tone change) grew the embedded shell by 1057 B gzip over 289290; still under the 307200 budget (X38.9 open)."
 }
