@@ -38,8 +38,14 @@ func (z *sanitizer) header(h Header) (Header, bool) {
 		}
 	}
 	if h.App != "" {
-		out.App, _ = z.text(h.App, 40)
+		if reApp.MatchString(h.App) && !looksSecret(h.App) {
+			out.App = h.App
+		} else {
+			z.dropped++ // a version code, never free text (S-026)
+		}
 	}
+	// The actor is a claim of the client, not server knowledge (R48-01): it is kept for display only, next to the trust label,
+	// and nothing is decided from it.
 	switch h.Actor {
 	case "", "user":
 	case "automation", "agent":
@@ -82,7 +88,7 @@ func (z *sanitizer) expect(e *Expect) *Expect {
 	}
 	out := &Expect{Kind: e.Kind, WithinMs: e.WithinMs}
 	if e.Target != "" {
-		out.Target, _ = z.text(e.Target, 128)
+		out.Target, _ = z.target(e.Target)
 	}
 	switch v := e.Value.(type) {
 	case nil:
@@ -155,7 +161,7 @@ func (z *sanitizer) paramValue(f Field, raw any) any {
 	return redacted
 }
 
-func (z *sanitizer) step(s Step, actor string) (StoredStep, bool) {
+func (z *sanitizer) step(s Step) (StoredStep, bool) {
 	var out StoredStep
 	if s.Index < 0 || s.Index > maxIndex {
 		z.dropped++
@@ -170,7 +176,7 @@ func (z *sanitizer) step(s Step, actor string) (StoredStep, bool) {
 		z.dropped++
 		return out, false
 	}
-	target, ok := z.text(s.Action.Target, 128)
+	target, ok := z.target(s.Action.Target)
 	if !ok {
 		target = redacted
 	}
@@ -218,16 +224,10 @@ func (z *sanitizer) step(s Step, actor string) (StoredStep, bool) {
 	if s.ErrorCode != "" {
 		out.ErrorCode, _ = z.ident(s.ErrorCode)
 	}
-	// Source is decided here from what the server knows, never from the payload (S-022). Until the extension bridge can prove
-	// which extension spoke (X32.2), a step that names an extension is "ext-unverified" and is not evidence for root cause analysis.
-	switch {
-	case actor == "automation":
-		out.Source = "automation"
-	case out.Ext == nil || out.Ext.ID == "nebula.shell":
-		out.Source = "shell"
-	default:
-		out.Source = "ext-unverified"
-	}
+	// Source: the server cannot tell the shell from an extension that holds the person's session (journey:emit is checked only in
+	// the browser), so until extension bound tokens exist (X32.2) every stored step is a claim of the client (R48-01). Never "shell",
+	// never "automation"; nothing here is evidence.
+	out.Source = SourceClientClaimed
 	return out, true
 }
 

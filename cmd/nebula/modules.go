@@ -4,6 +4,7 @@ import (
 	"flag"
 	"io"
 	"log/slog"
+	"nebula.dev/nebula/core/server/auth"
 	"net/http"
 
 	"nebula.dev/nebula/core/server/audit"
@@ -33,6 +34,9 @@ type Services struct {
 	KV *extkv.Service
 	// ExtStore is the extension store (set by wire_extstore.go); the visualization module registers its id clash check on it.
 	ExtStore *extstore.Service
+	// Identity is the identity service (set by wire_auth.go when --auth is on, nil otherwise). Modules that store data about a person
+	// register an erasure hook with Identity.OnUserRemoved (S-029); they are built after wire_auth by file name order.
+	Identity *auth.Service
 }
 
 type ServeEnv struct {

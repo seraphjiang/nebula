@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"nebula.dev/nebula/api"
 	"nebula.dev/nebula/core/server/spec"
@@ -288,6 +289,28 @@ func TestPermissionMatrixResourcesAreIsolated(t *testing.T) {
 	s.mustStatus(t, "owner gets own feedback", s.Do("GET", "/v1/feedback/"+fid, viewerA, nil), 200)
 	s.mustStatus(t, "admin gets feedback", s.Do("GET", "/v1/feedback/"+fid, adminA, nil), 200)
 	s.mustStatus(t, "admin gets the datasource", s.Do("GET", "/v1/datasources/"+ds.ID, adminA, nil), 200)
+	// 2b. journeys (R48-05): a person's journeys are theirs; other users, other tenants and non admins see no trace of them
+	const jid = "01JGZ4M6Q8X3W5N7P9R2T4V6AB"
+	jbatch := func(extra string) map[string]any {
+		return map[string]any{"schema": "1", "journey": map[string]any{"id": jid, "startedAt": time.Now().UTC().Format(time.RFC3339), "session": "abcdefghijklmnop12"},
+			"steps": []any{map[string]any{"index": 0, "spanId": "00f067aa0ba902b7", "at": time.Now().UTC().Format(time.RFC3339), "route": "/x", "action": map[string]any{"kind": "click", "target": "t" + extra}, "outcome": "ok"}}}
+	}
+	s.mustStatus(t, "editor ingests a journey", s.Do("POST", "/v1/journeys", editorA, jbatch("")), 202)
+	s.mustStatus(t, "viewer sends a batch with the editor's journey id (same answer as for a new id)", s.Do("POST", "/v1/journeys", viewerA, jbatch("2")), 202)
+	s.mustStatus(t, "viewer reads the editor's journey", s.Do("GET", "/v1/journeys/"+jid, viewerA, nil), 404)
+	s.mustStatus(t, "viewer lists the editor's journeys", s.Do("GET", "/v1/journeys?user=editor", viewerA, nil), 403)
+	s.mustStatus(t, "viewer deletes everyone's journeys", s.Do("DELETE", "/v1/journeys?user=all", viewerA, nil), 403)
+	s.mustStatus(t, "other tenant admin reads the journey", s.Do("GET", "/v1/journeys/"+jid, adminB, nil), 404)
+	if r := s.Do("GET", "/v1/journeys?user=all", adminB, nil); strings.Contains(string(r.Raw), jid) {
+		t.Errorf("other tenant admin lists the journey: %s", r.Raw)
+	}
+	if r := s.Do("GET", "/v1/journeys", viewerA, nil); strings.Contains(string(r.Raw), jid) {
+		t.Errorf("viewer lists the editor's journey: %s", r.Raw)
+	}
+	if r := s.Do("GET", "/v1/journeys/"+jid, editorA, nil); r.Status != 200 || strings.Contains(string(r.Raw), `"t2"`) || !strings.Contains(string(r.Raw), "client-claimed") {
+		t.Errorf("owner read: %d %s", r.Status, r.Raw)
+	}
+	s.mustStatus(t, "tenant admin reads it (audited)", s.Do("GET", "/v1/journeys/"+jid, adminA, nil), 200)
 	// 3. datasource allowlist: a token with query scope and no datasource cannot use it; naming it works
 	none, _ := s.MintToken(adminA, "query")
 	s.mustStatus(t, "token without datasource: get", s.Do("GET", "/v1/datasources/"+ds.ID, none, nil), 403, 404)

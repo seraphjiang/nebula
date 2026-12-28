@@ -10,10 +10,13 @@ import (
 	"context"
 	"database/sql"
 	"log/slog"
+	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"nebula.dev/nebula/core/server/apierr"
 	"nebula.dev/nebula/core/server/audit"
 	"nebula.dev/nebula/core/server/store"
 	"nebula.dev/nebula/core/server/tenant"
@@ -114,7 +117,20 @@ type Service struct {
 	stop    chan struct{}
 	done    sync.WaitGroup
 	once    sync.Once
+	// erasureWired is set once the user removal flow calls DeleteUser (S-029). Server mode records nothing until then.
+	erasureWired atomic.Bool
 }
+
+// SourceClientClaimed labels every stored step: the server cannot prove which code produced it (S-022, R48-01). It is shown with the
+// journey and such steps are never evidence for root cause analysis or replay decisions.
+const SourceClientClaimed = "client-claimed"
+
+// EvidenceEligible reports whether a step with this source may be used as evidence (root cause analysis, replay). Nothing is until
+// extension bound tokens (X32.2) let the server stamp a verified source.
+func EvidenceEligible(source string) bool { return false }
+
+// MarkErasureWired records that user removal calls DeleteUser.
+func (s *Service) MarkErasureWired() { s.erasureWired.Store(true) }
 
 // Open opens <dir>/journeys.db (memory for an empty dir) and starts the retention janitor.
 func Open(dir string, o Options) (*Service, error) {
@@ -218,6 +234,19 @@ func (s *Service) audit(ctx context.Context, action, target, outcome string, det
 	if err := s.o.Audit.Record(ctx, audit.Entry{Action: action, Target: target, Outcome: outcome, Detail: detail}); err != nil {
 		s.log.Warn("journey audit failed", "err", err)
 	}
+}
+
+// auditMust records a read or delete of another person's data and fails closed: no audit service or a failed record refuses the
+// operation (S-030, R48-04).
+func (s *Service) auditMust(ctx context.Context, action, target string, detail map[string]any) error {
+	if s.o.Audit == nil {
+		return apierr.New(http.StatusServiceUnavailable, "audit_unavailable", "reading other people's journeys needs the audit log, which is not available", "Tell the operator.")
+	}
+	if err := s.o.Audit.Record(ctx, audit.Entry{Action: action, Target: target, Outcome: "ok", Detail: detail}); err != nil {
+		s.log.Warn("journey audit failed", "err", err)
+		return apierr.New(http.StatusServiceUnavailable, "audit_unavailable", "the audit record could not be written, so the request was refused", "Try again later.")
+	}
+	return nil
 }
 
 // limiter is a per tenant and person sliding window, in memory (a restart resets it, which is fine for a courtesy limit).

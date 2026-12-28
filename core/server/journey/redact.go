@@ -87,7 +87,10 @@ var (
 	reIdent = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,40}$`)
 	reCode  = regexp.MustCompile(`^[a-z0-9/][a-z0-9/:_.-]{0,63}$`)
 	reEnum  = regexp.MustCompile(`^[a-z0-9][a-z0-9._:-]{0,39}$`)
-	reRoute = regexp.MustCompile(`^/[A-Za-z0-9/:_.-]{0,127}$`)
+	// reTarget is a code: command id, route template, "nav:<extension id>", dialog id. No spaces, no free text (S-026).
+	reTarget = regexp.MustCompile(`^[A-Za-z0-9/:][A-Za-z0-9/:_.-]{0,127}$`)
+	reApp    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,39}$`)
+	reRoute  = regexp.MustCompile(`^/[A-Za-z0-9/:_.-]{0,127}$`)
 )
 
 const redacted = "redacted"
@@ -117,6 +120,15 @@ func (c *scrubber) ident(s string) (string, bool) {
 // code keeps a lower case code, route template or status (the only shape allowed for expected and observed values).
 func (c *scrubber) code(s string) (string, bool) {
 	if !reCode.MatchString(s) || looksSecret(s) {
+		c.dropped++
+		return "", false
+	}
+	return s, true
+}
+
+// target keeps an action or expectation target only when it is a code (R48-02).
+func (c *scrubber) target(s string) (string, bool) {
+	if !reTarget.MatchString(s) || looksSecret(s) {
 		c.dropped++
 		return "", false
 	}

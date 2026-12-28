@@ -79,6 +79,8 @@ type Service struct {
 	sem     chan struct{}          // bounds concurrent argon2 work (memory)
 	oidc    *oidcClient
 
+	onUserRemoved []func(ctx context.Context, tenantID, userID string) error // erasure hooks (journeys, S-029)
+
 	extraAuth  []httpapi.Authenticator // other authenticators (trusted proxy) that may identify the user at the consent screen
 	oauthForms map[string]oauthForm
 
@@ -529,6 +531,47 @@ func (s *Service) UpdateUser(ctx context.Context, tenantID, id string, p UserPat
 		}
 	}
 	return u, nil
+}
+
+// OnUserRemoved registers a hook that erases what another module stores about a person. Hooks run before the user row is deleted, so a
+// failed hook leaves the user in place and the removal can be retried (nothing is half removed silently).
+func (s *Service) OnUserRemoved(h func(ctx context.Context, tenantID, userID string) error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.onUserRemoved = append(s.onUserRemoved, h)
+}
+
+// DeleteUser removes a local user, ends their sessions, revokes their tokens and runs the erasure hooks (S-029).
+func (s *Service) DeleteUser(ctx context.Context, tenantID, id string) error {
+	u, err := s.userByID(ctx, tenantID, id)
+	if err != nil {
+		return err
+	}
+	if u == nil {
+		return apierr.NotFound("no such user", "")
+	}
+	s.mu.Lock()
+	hooks := append([]func(context.Context, string, string) error{}, s.onUserRemoved...)
+	s.mu.Unlock()
+	for _, h := range hooks {
+		if err := h(ctx, tenantID, id); err != nil {
+			return err
+		}
+	}
+	for _, q := range []string{
+		`DELETE FROM sessions WHERE tenant_id=? AND user_id=?`,
+		`UPDATE tokens SET revoked_at=? WHERE tenant_id=? AND owner_id=? AND revoked_at=0`,
+		`DELETE FROM users WHERE tenant_id=? AND id=?`,
+	} {
+		args := []any{tenantID, id}
+		if strings.Contains(q, "tokens") {
+			args = []any{s.now().Unix(), tenantID, id}
+		}
+		if _, err := s.db.ExecContext(ctx, q, args...); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // effective computes roles, scopes and datasource allowlist for a user. Group mappings apply on every request,

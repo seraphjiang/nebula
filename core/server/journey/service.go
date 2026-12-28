@@ -74,6 +74,10 @@ func (s *Service) Ingest(ctx context.Context, body json.RawMessage) (*Result, er
 	if st.Mode != ModeServer {
 		return nil, apierr.New(http.StatusNotFound, "journey_disabled", "journey telemetry is not recorded on the server", "An operator turns it on with "+KeyMode+"=server.")
 	}
+	// S-029: recording a person's activity needs the erasure on user removal to be wired (R48-03).
+	if !s.erasureWired.Load() {
+		return nil, apierr.New(http.StatusServiceUnavailable, "journey_unavailable", "journey recording is off until user removal is connected to it", "This is a server configuration problem; tell the operator.")
+	}
 	if len(body) > MaxBatchBytes {
 		return nil, apierr.New(http.StatusRequestEntityTooLarge, "journey_too_large", "the batch is larger than 64 KB", "Send fewer steps per batch.")
 	}
@@ -120,7 +124,7 @@ func (s *Service) Ingest(ctx context.Context, body json.RawMessage) (*Result, er
 	}
 	var steps []StoredStep
 	for _, in := range b.Steps {
-		if sp, ok := z.step(in, hd.Actor); ok {
+		if sp, ok := z.step(in); ok {
 			steps = append(steps, sp)
 		}
 	}
@@ -138,7 +142,8 @@ func (s *Service) Ingest(ctx context.Context, body json.RawMessage) (*Result, er
 	switch {
 	case err == nil:
 		if owner != p.UserID {
-			return nil, apierr.Conflict("journey_owned", "this journey id belongs to someone else", "")
+			// Same answer as for a new id, nothing written: the id's existence is not confirmed (R48-05).
+			return &Result{Accepted: true, Steps: len(steps), DroppedFields: z.dropped}, nil
 		}
 		json.Unmarshal([]byte(stepsJSON), &existing)
 		json.Unmarshal([]byte(logsJSON), &existingLogs)
@@ -271,7 +276,7 @@ type rowScanner interface{ Scan(...any) error }
 func scanJourney(r rowScanner, tn string) (Journey, error) {
 	var j Journey
 	err := r.Scan(&j.ID, &j.User, &j.UserName, &j.Actor, &j.Name, &j.StartedAt, &j.EndedAt, &j.IngestedAt, &j.Session, &j.App, &j.Viewport, &j.Locale, &j.Theme, &j.TraceID, &j.Mode, &j.StepCount, &j.Outcome)
-	j.Tenant = tn
+	j.Tenant, j.Trust = tn, SourceClientClaimed
 	return j, err
 }
 
@@ -333,7 +338,9 @@ func (s *Service) List(ctx context.Context, q ListQuery) (*Page, error) {
 		pg.NextCursor = last.StartedAt + "|" + last.ID
 	}
 	if !own {
-		s.audit(ctx, "journey.read", uid, "ok", map[string]any{"op": "list", "count": len(pg.Items)})
+		if err := s.auditMust(ctx, "journey.read", uid, map[string]any{"op": "list", "count": len(pg.Items)}); err != nil {
+			return nil, err
+		}
 	}
 	return pg, nil
 }
@@ -357,9 +364,12 @@ func (s *Service) Get(ctx context.Context, id string) (*Journey, error) {
 	if err != nil {
 		return nil, err
 	}
-	j.Tenant, j.Steps, j.Logs = p.TenantID, json.RawMessage(steps), json.RawMessage(logs)
+	j.Trust = SourceClientClaimed
+	j.Tenant, j.Steps, j.Logs = p.TenantID, relabel(steps), json.RawMessage(logs)
 	if j.User != p.UserID {
-		s.audit(ctx, "journey.read", id, "ok", map[string]any{"op": "get", "owner": j.User})
+		if err := s.auditMust(ctx, "journey.read", id, map[string]any{"op": "get", "owner": j.User}); err != nil {
+			return nil, err
+		}
 	}
 	return &j, nil
 }
@@ -370,7 +380,7 @@ func (s *Service) Delete(ctx context.Context, user string, dry bool) (int, error
 	if err != nil {
 		return 0, err
 	}
-	uid, _, err := s.who(p, user)
+	uid, own, err := s.who(p, user)
 	if err != nil {
 		s.audit(ctx, "journey.delete", user, "denied", map[string]any{"reason": "not_admin"})
 		return 0, err
@@ -383,6 +393,11 @@ func (s *Service) Delete(ctx context.Context, user string, dry bool) (int, error
 		var n int
 		err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM journeys WHERE `+where, args...).Scan(&n)
 		return n, err
+	}
+	if !own {
+		if err := s.auditMust(ctx, "journey.delete", uid, map[string]any{"intent": "delete"}); err != nil {
+			return 0, err
+		}
 	}
 	res, err := s.db.ExecContext(ctx, `DELETE FROM journeys WHERE `+where, args...)
 	if err != nil {
@@ -400,6 +415,19 @@ func (s *Service) DeleteUser(tn, user string) error {
 	}
 	_, err := s.db.Exec(`DELETE FROM journey_pause WHERE tenant=? AND user_id=?`, tn, user)
 	return err
+}
+
+// relabel rewrites every step's source to the claim label, so rows stored before R48-01 never serve "shell" or "ext-unverified".
+func relabel(steps string) json.RawMessage {
+	var xs []map[string]any
+	if json.Unmarshal([]byte(steps), &xs) != nil {
+		return json.RawMessage("[]")
+	}
+	for _, x := range xs {
+		x["source"] = SourceClientClaimed
+	}
+	b, _ := json.Marshal(xs)
+	return b
 }
 
 func decode[T any](b json.RawMessage) (T, error) {

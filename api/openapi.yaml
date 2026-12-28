@@ -2668,6 +2668,7 @@ components:
         theme: { type: string }
         traceId: { type: string }
         mode: { type: string }
+        trust: { type: string, enum: [client-claimed], description: "How far the content can be believed. Always client-claimed until extension bound tokens exist (X32.2): the server cannot prove which code produced a step. Every step carries source with the same value." }
         stepCount: { type: integer }
         outcome: { type: string, description: "ok, or the worst step outcome" }
         steps: { type: array, items: { type: object } }
