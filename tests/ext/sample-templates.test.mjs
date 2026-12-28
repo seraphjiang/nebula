@@ -28,8 +28,8 @@ const WAVE1 = ["timeseries", "bar", "pie", "stat", "gauge", "table", "heatmap", 
 const installed = (type, datasets, options = {}) => ({ id: type + "1", datasourceId: type + "-ds", datasourceName: type, type, state: "installed", datasets, options });
 const catalog = { sinks: [{ type: "prometheus", options: [{ name: "prefix", default: "sample_" }] }, { type: "opensearch", options: [{ name: "namespace", default: "nebula-sample" }] }] };
 
-test("the three templates validate, use only wave 1 type ids that a pack registers, and every wave 1 type is used", () => {
-  assert.deepEqual(T.TEMPLATES.map((t) => t.id), ["otel-red", "otel-logs-overview", "otel-host-process"]);
+test("the bundled templates validate, use only wave 1 type ids that a pack registers, and every wave 1 type is used", () => {
+  assert.deepEqual(T.TEMPLATES.map((t) => t.id), ["otel-red", "otel-logs-overview", "otel-host-process", "otel-host-use", "otel-k8s-cluster", "otel-runtime", "otel-db-client"]);
   const used = new Set();
   for (const t of T.TEMPLATES) {
     assert.deepEqual(T.validateTemplate(t.file), [], t.id);
@@ -94,3 +94,46 @@ test("binding fills the data source ids and sample names from the installs, and 
   // an install that is not finished, or of another kind, binds nothing
   assert.deepEqual(T.bindsFrom([{ ...installed("prometheus", ["metrics"]), state: "installing" }, installed("clickhouse", ["logs", "metrics"])], catalog), {});
 });
+
+// X40: the standard monitoring templates. Each loads, uses registered types, has queries that are balanced PromQL on the metrics source,
+// and names the OTel metric next to the Prometheus name it queries (the PromQL grammar and the generated series are checked in Go:
+// core/server/sampledata/templates_test.go).
+const X40 = {
+  "otel-host-use": ["system.cpu.utilization", "node_cpu_seconds_total", "system.filesystem.utilization", "node_filesystem_avail_bytes", "system.network.errors"],
+  "otel-k8s-cluster": ["k8s.deployment.available", "kube_deployment_status_replicas_available", "k8s.pod.phase", "kube_pod_status_phase", "k8s.container.restarts", "k8s.pod.cpu.usage", "k8s_pod_cpu_usage"],
+  "otel-runtime": ["jvm.memory.used", "jvm_memory_used_bytes", "jvm.gc.duration", "go_goroutines"],
+  "otel-db-client": ["db.client.operation.duration", "db_client_operation_duration_seconds_bucket"],
+  "otel-red": ["http.server.active_requests", "http_server_active_requests"],
+};
+for (const [id, mentions] of Object.entries(X40)) {
+  test(`X40 template ${id}: loads, registered types, PromQL on @metrics, OTel and Prometheus names listed`, () => {
+    const t = T.TEMPLATES.find((x) => x.id === id);
+    assert.ok(t, "registered in templates.ts");
+    assert.deepEqual(T.validateTemplate(t.file), []);
+    assert.deepEqual(t.datasetKinds, ["otel-metrics"]);
+    const exprs = [];
+    for (const p of t.file.panels) {
+      assert.ok(packTypes.has(p.viz.type), `${p.id}: ${p.viz.type} is registered`);
+      for (const q of p.queries) {
+        assert.equal(q.datasourceId, "@metrics");
+        assert.equal(q.query.type, "range");
+        exprs.push(q.query.expr);
+      }
+    }
+    assert.ok(exprs.length >= 6, "at least six queries");
+    for (const e of exprs) {
+      assert.ok(e.includes("{{prefix}}"), "every metric carries the prefix token: " + e);
+      let depth = 0, sq = 0;
+      for (const c of e) { depth += c === "(" ? 1 : c === ")" ? -1 : 0; sq += c === "[" ? 1 : c === "]" ? -1 : 0; assert.ok(depth >= 0 && sq >= 0, e); }
+      assert.equal(depth + sq, 0, "balanced: " + e);
+    }
+    const text = (t.file.description || "") + " " + t.file.panels.map((p) => p.description || "").join(" ");
+    for (const m of mentions) assert.ok(text.includes(m), `${id} names ${m}`);
+    assert.match(t.file.description, /Alert on/);
+    const bound = T.bindTemplate(t.file, { metrics: { id: "prometheus-ds", prefix: "sample_" } });
+    assert.equal(bound.ready, true);
+    assert.ok(!JSON.stringify(bound.dashboard).includes("{{"));
+    const declaredEntry = declared.find((d) => d.id === id);
+    assert.deepEqual(declaredEntry.datasetKinds, ["otel-metrics"]);
+  });
+}

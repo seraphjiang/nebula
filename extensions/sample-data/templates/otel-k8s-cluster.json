@@ -1,0 +1,525 @@
+{
+  "name": "Kubernetes cluster and workloads",
+  "description": "Nodes, pods and deployments of the sample shop. OTel name -> Prometheus name queried: k8s.deployment.desired / k8s.deployment.available -> kube_deployment_spec_replicas / kube_deployment_status_replicas_available (kube-state-metrics; the OTel names are sent too as k8s_deployment_desired / k8s_deployment_available); k8s.pod.phase -> kube_pod_status_phase; k8s.container.restarts -> kube_pod_container_status_restarts_total; k8s.pod.cpu.usage -> k8s_pod_cpu_usage (kubeletstats); k8s.pod.memory.working_set -> k8s_pod_memory_working_set_bytes; k8s.node.cpu.usage -> k8s_node_cpu_usage; k8s.node.memory.working_set -> k8s_node_memory_working_set_bytes; cAdvisor container_memory_working_set_bytes against kube_pod_container_resource_limits. Alert on: a deployment with available below desired for 5 minutes, any pod Pending or Failed for 10 minutes, restarts above 3 in an hour, a pod above 90 percent of its memory limit, a node above 85 percent CPU.",
+  "tags": [
+    "sample",
+    "kubernetes",
+    "k8s",
+    "otel",
+    "kube-state-metrics"
+  ],
+  "timeRange": {
+    "from": "now-3h",
+    "to": "now"
+  },
+  "variables": [],
+  "panels": [
+    {
+      "id": "about",
+      "title": "About",
+      "viz": {
+        "type": "nebula.viz.markdown",
+        "options": {
+          "text": "**Cluster and workload health** of namespace `shop` on three nodes. Demo incident: the `payment` deployment wants 3 replicas but has 2 (one pod Pending) and one pod is killed for memory again and again. Alert on: available below desired for 5 min, a pod Pending or Failed for 10 min, restarts above 3 per hour, memory above 90% of the limit, node CPU above 85%."
+        }
+      },
+      "queries": [],
+      "x": 0,
+      "y": 0,
+      "w": 12,
+      "h": 2
+    },
+    {
+      "id": "nodes",
+      "title": "Nodes",
+      "description": "Nodes reporting. OTel k8s.node.cpu.usage (kubeletstats) = k8s_node_cpu_usage.",
+      "viz": {
+        "type": "nebula.viz.stat",
+        "options": {
+          "sparkline": false
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "count({{prefix}}k8s_node_cpu_usage)"
+          }
+        }
+      ],
+      "x": 0,
+      "y": 2,
+      "w": 2,
+      "h": 3
+    },
+    {
+      "id": "running",
+      "title": "Pods running",
+      "description": "OTel k8s.pod.phase (2 = Running) = kube_pod_status_phase.",
+      "viz": {
+        "type": "nebula.viz.stat",
+        "options": {
+          "sparkline": false
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "sum({{prefix}}kube_pod_status_phase{phase=\"Running\"})"
+          }
+        }
+      ],
+      "x": 2,
+      "y": 2,
+      "w": 2,
+      "h": 3
+    },
+    {
+      "id": "notrun",
+      "title": "Pods not running",
+      "description": "OTel k8s.pod.phase (1 Pending, 4 Failed, 5 Unknown) = kube_pod_status_phase. Alert above 0 for 10 minutes.",
+      "viz": {
+        "type": "nebula.viz.stat",
+        "options": {
+          "unit": "short",
+          "thresholds": [
+            {
+              "value": 1,
+              "tone": "danger"
+            }
+          ]
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "sum({{prefix}}kube_pod_status_phase{phase=~\"Pending|Failed|Unknown\"})"
+          }
+        }
+      ],
+      "x": 4,
+      "y": 2,
+      "w": 2,
+      "h": 3
+    },
+    {
+      "id": "unavail",
+      "title": "Unavailable replicas",
+      "description": "OTel k8s.deployment.desired - k8s.deployment.available = kube_deployment_spec_replicas - kube_deployment_status_replicas_available. Alert above 0 for 5 minutes.",
+      "viz": {
+        "type": "nebula.viz.stat",
+        "options": {
+          "unit": "short",
+          "thresholds": [
+            {
+              "value": 1,
+              "tone": "danger"
+            }
+          ]
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "sum({{prefix}}kube_deployment_spec_replicas - {{prefix}}kube_deployment_status_replicas_available)"
+          }
+        }
+      ],
+      "x": 6,
+      "y": 2,
+      "w": 2,
+      "h": 3
+    },
+    {
+      "id": "restarts",
+      "title": "Restarts (1h)",
+      "description": "OTel k8s.container.restarts = kube_pod_container_status_restarts_total. Alert above 3 per hour.",
+      "viz": {
+        "type": "nebula.viz.stat",
+        "options": {
+          "unit": "short",
+          "thresholds": [
+            {
+              "value": 1,
+              "tone": "warning"
+            },
+            {
+              "value": 3,
+              "tone": "danger"
+            }
+          ]
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "sum(increase({{prefix}}kube_pod_container_status_restarts_total[1h]))"
+          }
+        }
+      ],
+      "x": 8,
+      "y": 2,
+      "w": 2,
+      "h": 3
+    },
+    {
+      "id": "node-cpu",
+      "title": "Busiest node CPU",
+      "description": "OTel k8s.node.cpu.usage over node capacity; here from node_cpu_seconds_total. Alert above 0.85.",
+      "viz": {
+        "type": "nebula.viz.stat",
+        "options": {
+          "unit": "percentunit",
+          "thresholds": [
+            {
+              "value": 0.7,
+              "tone": "warning"
+            },
+            {
+              "value": 0.85,
+              "tone": "danger"
+            }
+          ]
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "max(1 - avg by (instance) (rate({{prefix}}node_cpu_seconds_total{mode=\"idle\"}[5m])))"
+          }
+        }
+      ],
+      "x": 10,
+      "y": 2,
+      "w": 2,
+      "h": 3
+    },
+    {
+      "id": "deploy",
+      "title": "Available vs desired replicas",
+      "description": "OTel k8s.deployment.available (first line) and k8s.deployment.desired (second) = kube_deployment_status_replicas_available, kube_deployment_spec_replicas. A gap is the incident.",
+      "viz": {
+        "type": "nebula.viz.timeseries",
+        "options": {
+          "min": 0,
+          "unit": "short"
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "sum({{prefix}}kube_deployment_status_replicas_available)"
+          }
+        },
+        {
+          "ref": "B",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "sum({{prefix}}kube_deployment_spec_replicas)"
+          }
+        }
+      ],
+      "x": 0,
+      "y": 5,
+      "w": 4,
+      "h": 5
+    },
+    {
+      "id": "unavail-dep",
+      "title": "Unavailable replicas by deployment",
+      "description": "k8s.deployment.desired - k8s.deployment.available per deployment (kube-state-metrics names). payment is the one.",
+      "viz": {
+        "type": "nebula.viz.timeseries",
+        "options": {
+          "min": 0,
+          "unit": "short"
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "sum by (deployment) ({{prefix}}kube_deployment_spec_replicas - {{prefix}}kube_deployment_status_replicas_available)"
+          }
+        }
+      ],
+      "x": 4,
+      "y": 5,
+      "w": 4,
+      "h": 5
+    },
+    {
+      "id": "phase",
+      "title": "Pods by phase",
+      "description": "OTel k8s.pod.phase = kube_pod_status_phase (one series per phase, 1 for the current one).",
+      "viz": {
+        "type": "nebula.viz.timeseries",
+        "options": {
+          "unit": "short",
+          "stacking": "stacked"
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "sum by (phase) ({{prefix}}kube_pod_status_phase > 0)"
+          }
+        }
+      ],
+      "x": 8,
+      "y": 5,
+      "w": 4,
+      "h": 5
+    },
+    {
+      "id": "restart-pod",
+      "title": "Restarts by pod (10 min)",
+      "description": "OTel k8s.container.restarts = kube_pod_container_status_restarts_total, shown as increase. OOM-killed pods saw-tooth here.",
+      "viz": {
+        "type": "nebula.viz.timeseries",
+        "options": {
+          "min": 0,
+          "unit": "short"
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "sum by (pod) (increase({{prefix}}kube_pod_container_status_restarts_total[10m]))"
+          }
+        }
+      ],
+      "x": 0,
+      "y": 10,
+      "w": 4,
+      "h": 5
+    },
+    {
+      "id": "mem-limit",
+      "title": "Memory against limit",
+      "description": "cAdvisor container_memory_working_set_bytes over kube_pod_container_resource_limits (OTel k8s.pod.memory.working_set over k8s.pod.memory_limit_utilization). Alert above 0.9.",
+      "viz": {
+        "type": "nebula.viz.timeseries",
+        "options": {
+          "min": 0,
+          "max": 1.2,
+          "unit": "percentunit"
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "max by (pod) ({{prefix}}container_memory_working_set_bytes) / on (pod) max by (pod) ({{prefix}}kube_pod_container_resource_limits{resource=\"memory\"})"
+          }
+        }
+      ],
+      "x": 4,
+      "y": 10,
+      "w": 4,
+      "h": 5
+    },
+    {
+      "id": "pod-cpu",
+      "title": "Pod CPU (cores)",
+      "description": "OTel k8s.pod.cpu.usage (kubeletstats) = k8s_pod_cpu_usage, in cores.",
+      "viz": {
+        "type": "nebula.viz.timeseries",
+        "options": {
+          "min": 0,
+          "unit": "short"
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "sum by (k8s_pod_name) ({{prefix}}k8s_pod_cpu_usage)"
+          }
+        }
+      ],
+      "x": 8,
+      "y": 10,
+      "w": 4,
+      "h": 5
+    },
+    {
+      "id": "pod-mem",
+      "title": "Pod memory working set",
+      "description": "OTel k8s.pod.memory.working_set = k8s_pod_memory_working_set_bytes.",
+      "viz": {
+        "type": "nebula.viz.timeseries",
+        "options": {
+          "min": 0,
+          "unit": "bytes"
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "sum by (k8s_pod_name) ({{prefix}}k8s_pod_memory_working_set_bytes)"
+          }
+        }
+      ],
+      "x": 0,
+      "y": 15,
+      "w": 4,
+      "h": 5
+    },
+    {
+      "id": "node-cpu-ts",
+      "title": "Node CPU (cores)",
+      "description": "OTel k8s.node.cpu.usage = k8s_node_cpu_usage, in cores.",
+      "viz": {
+        "type": "nebula.viz.timeseries",
+        "options": {
+          "min": 0,
+          "unit": "short"
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "sum by (k8s_node_name) ({{prefix}}k8s_node_cpu_usage)"
+          }
+        }
+      ],
+      "x": 4,
+      "y": 15,
+      "w": 4,
+      "h": 5
+    },
+    {
+      "id": "node-mem",
+      "title": "Node memory working set",
+      "description": "OTel k8s.node.memory.working_set = k8s_node_memory_working_set_bytes.",
+      "viz": {
+        "type": "nebula.viz.timeseries",
+        "options": {
+          "min": 0,
+          "unit": "bytes"
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "sum by (k8s_node_name) ({{prefix}}k8s_node_memory_working_set_bytes)"
+          }
+        }
+      ],
+      "x": 8,
+      "y": 15,
+      "w": 4,
+      "h": 5
+    },
+    {
+      "id": "cadv-cpu",
+      "title": "Container CPU (cAdvisor)",
+      "description": "cAdvisor container_cpu_usage_seconds_total rate, the same pods as the kubeletstats panel above.",
+      "viz": {
+        "type": "nebula.viz.timeseries",
+        "options": {
+          "min": 0,
+          "unit": "short"
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "sum by (pod) (rate({{prefix}}container_cpu_usage_seconds_total[5m]))"
+          }
+        }
+      ],
+      "x": 0,
+      "y": 20,
+      "w": 6,
+      "h": 5
+    },
+    {
+      "id": "restart-bar",
+      "title": "Restarts in the last hour by pod",
+      "description": "k8s.container.restarts = kube_pod_container_status_restarts_total.",
+      "viz": {
+        "type": "nebula.viz.bar",
+        "options": {
+          "unit": "short"
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "sum by (pod) (increase({{prefix}}kube_pod_container_status_restarts_total[1h]))"
+          }
+        }
+      ],
+      "x": 6,
+      "y": 20,
+      "w": 6,
+      "h": 5
+    }
+  ],
+  "id": "otel-k8s-cluster",
+  "schemaVersion": 2,
+  "requires": [
+    {
+      "id": "nebula.viz.bar"
+    },
+    {
+      "id": "nebula.viz.markdown"
+    },
+    {
+      "id": "nebula.viz.stat"
+    },
+    {
+      "id": "nebula.viz.timeseries"
+    }
+  ]
+}

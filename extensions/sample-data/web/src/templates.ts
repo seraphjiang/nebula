@@ -7,14 +7,22 @@ import type { Install, Catalog } from "./store";
 import red from "../../templates/otel-red.json";
 import logs from "../../templates/otel-logs-overview.json";
 import host from "../../templates/otel-host-process.json";
+import hostUse from "../../templates/otel-host-use.json";
+import k8s from "../../templates/otel-k8s-cluster.json";
+import runtime from "../../templates/otel-runtime.json";
+import dbClient from "../../templates/otel-db-client.json";
 
 export const TEMPLATE_POINT = "dashboards.template";
 
 export interface TemplateDef { id: string; title: string; description: string; datasetKinds: string[]; file: unknown }
 export const TEMPLATES: TemplateDef[] = [
-  { id: "otel-red", title: "Service RED metrics", description: "Request rate, error ratio and p95 latency of every service, plus requests over time.", datasetKinds: ["otel-metrics"], file: red },
+  { id: "otel-red", title: "Service RED metrics", description: "Request rate, error ratio, p95 latency and in-flight requests of every service (http.server.request.duration, http.server.active_requests).", datasetKinds: ["otel-metrics"], file: red },
   { id: "otel-logs-overview", title: "Logs overview", description: "Log volume by severity and service, and the latest errors.", datasetKinds: ["otel-logs"], file: logs },
   { id: "otel-host-process", title: "Host and process", description: "CPU, memory, uptime and request rate of the services.", datasetKinds: ["otel-metrics"], file: host },
+  { id: "otel-host-use", title: "Host USE (system metrics)", description: "Utilisation, saturation and errors of the hosts (CPU, memory, filesystem, network, disk), with the OTel hostmetrics and node_exporter names.", datasetKinds: ["otel-metrics"], file: hostUse },
+  { id: "otel-k8s-cluster", title: "Kubernetes cluster and workloads", description: "Nodes, pods and deployments: available against desired replicas, pod phase, restarts, pod and node CPU and memory (kubeletstats, k8s_cluster, kube-state-metrics, cAdvisor).", datasetKinds: ["otel-metrics"], file: k8s },
+  { id: "otel-runtime", title: "Runtime: JVM and Go", description: "JVM heap, GC and threads, Go heap and goroutines of the services.", datasetKinds: ["otel-metrics"], file: runtime },
+  { id: "otel-db-client", title: "Database client", description: "Rate and latency of database client operations (db.client.operation.duration).", datasetKinds: ["otel-metrics"], file: dbClient },
 ];
 
 /** The Prometheus prefix and OpenSearch namespace the sample sinks accept (core/sampledata): a template token never carries anything else. */

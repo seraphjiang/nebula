@@ -162,6 +162,9 @@ func (e endpoints) seedClickHouse(ctx context.Context, d *sampledata.Dataset) er
 	}
 	byTable := map[string][]map[string]any{}
 	for _, m := range d.Metrics {
+		if m.Infra {
+			continue
+		}
 		t, rows := sampledata.CHMetricRows(m)
 		byTable[t] = append(byTable[t], rows...)
 	}

@@ -15,7 +15,9 @@ import { ALLOW_LOOPBACK } from "../harness/fakedata.mjs";
 import { checkA11y } from "../harness/a11y.mjs";
 
 test.use({ allowedErrors: { any: [/\b40[034]\b/, /\b409\b/, /\b42[02]\b/] } });
-const TPL = { "otel-red": 9, "otel-logs-overview": 7, "otel-host-process": 7 }; // panels per template
+const TPL = { "otel-red": 11, "otel-logs-overview": 7, "otel-host-process": 7, "otel-host-use": 16, "otel-k8s-cluster": 18, "otel-runtime": 11, "otel-db-client": 9 }; // panels per template
+// the templates the fake Prometheus (tests/harness/fakeprom.mjs) can draw; the X40 monitoring templates (host, Kubernetes, runtime, database) need real series and are checked in tests/ext/sample-templates.test.mjs and core/server/sampledata/templates_test.go
+const DRAWN = ["otel-red", "otel-logs-overview", "otel-host-process"];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function boot() {
@@ -92,7 +94,7 @@ test("after an install each template creates a dashboard whose panels all draw",
     expect(share.share, "the template cards use at least a third of the first screen").toBeGreaterThan(0.33);
     const shot = (name) => process.env.VIZ_SHOTS && page.screenshot({ path: join(process.env.VIZ_SHOTS, name + ".png"), fullPage: true });
     await shot("templates-light");
-    for (const [id, n] of Object.entries(TPL)) {
+    for (const [id, n] of Object.entries(TPL).filter(([k]) => DRAWN.includes(k))) {
       await page.goto(b.srv.url + "/dashboards");
       await page.waitForSelector("html[data-ready]");
       await page.getByTestId(`db-tpl-use-${id}`).click();
@@ -114,9 +116,9 @@ test("after an install each template creates a dashboard whose panels all draw",
     await expect(page.getByTestId(`success-${b.metrics.id}`)).toBeVisible();
     await page.getByTestId("go-dashboards").first().click();
     await expect(page.getByTestId("dashboards")).toBeVisible();
-    // three dashboards now exist (personal), the list shows them with their panels
+    // one dashboard per template now exists (personal), the list shows them with their panels
     await page.goto(b.srv.url + "/dashboards");
-    await expect(page.locator("[data-testid^=db-open-]")).toHaveCount(3);
+    await expect(page.locator("[data-testid^=db-open-]")).toHaveCount(DRAWN.length);
     await shot("list-after");
     await context.close();
   } finally { await b.stop(); }
@@ -129,10 +131,10 @@ test("operator option: templates:provision makes them shared dashboards once, an
     await b.call("PUT", "/v1/ext-storage/nebula.dashboards/tenant/templates:provision", { value: { templates: ["*"] } });
     const { page, context } = await openOn(browser, b.srv.url, "admin", "acme", "/dashboards");
     const tenantIds = async () => (await b.call("GET", "/v1/ext-storage/nebula.dashboards/tenant?prefix=dashboards:")).items?.map((i) => i.key).sort() ?? [];
-    await expect.poll(tenantIds, { timeout: 20000 }).toEqual(["dashboards:tpl-otel-host-process", "dashboards:tpl-otel-logs-overview", "dashboards:tpl-otel-red"]);
+    await expect.poll(tenantIds, { timeout: 20000 }).toEqual(Object.keys(TPL).map((id) => "dashboards:tpl-" + id).sort());
     await page.reload(); await page.waitForSelector("html[data-ready]");
     await expect(page.getByTestId("db-open-tpl-otel-red")).toBeVisible();
-    await expect.poll(tenantIds).toHaveLength(3); // idempotent: a second visit creates nothing more
+    await expect.poll(tenantIds).toHaveLength(Object.keys(TPL).length); // idempotent: a second visit creates nothing more
     // remove the sample data: the provisioned dashboards go with it
     for (const i of (await b.call("GET", "/v1/sampledata/status")).items) await b.call("POST", "/v1/sampledata/remove", { datasourceId: i.datasourceId, confirm: true });
     await expect.poll(async () => (await b.call("GET", "/v1/sampledata/status")).items.length, { timeout: 20000 }).toBe(0);

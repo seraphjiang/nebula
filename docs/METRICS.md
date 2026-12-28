@@ -28,6 +28,30 @@ Left out on purpose: alerts, exemplars, recording rules, dashboards (M8.10 saves
 - **Errors** are plain: PromQL parse errors read "The PromQL could not be read: ..." with the datasource's text behind `Details`.
 - Remembered per user (`ctx.storage`, key `metrics.prefs`): last data source, the builder per data source, banner seen.
 
+## Standard monitoring sets (X40)
+
+The sample data carries the metrics a team normally watches, under their OpenTelemetry names (Prometheus form) and the exporter equivalents, so the
+Metrics page can be tried on them and the dashboard templates (`otel-red`, `otel-host-use`, `otel-k8s-cluster`, `otel-runtime`, `otel-db-client`) have something to draw.
+The full tables (OTel name, Prometheus name, unit, what it tells you, what to alert on) are in `docs/SAMPLE-DATA.md` under "Standard monitoring sets".
+To watch the same things on a real system: host metrics from the OTel `hostmetrics` receiver or node_exporter; pods, containers and nodes from `kubeletstats`
+(or cAdvisor); deployments, pod phase and restarts from `k8s_cluster` (or kube-state-metrics); the JVM from the OTel Java agent's runtime metrics, Go from the
+Prometheus Go client or the OTel Go runtime instrumentation; databases from the client instrumentation's `db.client.operation.duration`; services from
+`http.server.request.duration` and `http.server.active_requests`.
+
+Starting points to type in the Metrics page (prefix `sample_` in the demo):
+
+| Question | PromQL |
+|---|---|
+| CPU used per node | `1 - avg by (instance) (rate(sample_node_cpu_seconds_total{mode="idle"}[5m]))` |
+| Memory used per node | `1 - sample_node_memory_MemAvailable_bytes / sample_node_memory_MemTotal_bytes` |
+| Filesystem fullness | `1 - sample_node_filesystem_avail_bytes / sample_node_filesystem_size_bytes` |
+| Unavailable replicas | `sum by (deployment) (sample_kube_deployment_spec_replicas - sample_kube_deployment_status_replicas_available)` |
+| Restarts in the last hour | `sum by (pod) (increase(sample_kube_pod_container_status_restarts_total[1h]))` |
+| Pod memory against its limit | `max by (pod) (sample_container_memory_working_set_bytes) / on (pod) max by (pod) (sample_kube_pod_container_resource_limits{resource="memory"})` |
+| JVM old gen against its limit | `sample_jvm_memory_used_bytes{jvm_memory_pool_name="G1 Old Gen"} / sample_jvm_memory_limit_bytes{jvm_memory_pool_name="G1 Old Gen"}` |
+| Database p95 | `histogram_quantile(0.95, sum by (le, service_name, db_operation_name) (rate(sample_db_client_operation_duration_seconds_bucket[5m])))` |
+| In-flight requests | `sum by (service) (sample_http_server_active_requests)` |
+
 ## Structure
 
 - `web/src/logic.ts` pure: ranges and steps, series from frames, cursor context and completion insertion, share links, saved model. `tests/ext/metrics.test.mjs`.

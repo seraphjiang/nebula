@@ -33,7 +33,7 @@
         {
           "id": "otel-red",
           "title": "Service RED metrics",
-          "description": "Request rate, error ratio and p95 latency of every service, plus requests over time.",
+          "description": "Request rate, error ratio, p95 latency and in-flight requests of every service (http.server.request.duration, http.server.active_requests).",
           "requires": [
             "nebula.viz.bar",
             "nebula.viz.markdown",
@@ -75,6 +75,64 @@
             "otel-metrics"
           ],
           "path": "templates/otel-host-process.json"
+        },
+        {
+          "id": "otel-host-use",
+          "title": "Host USE (system metrics)",
+          "description": "Utilisation, saturation and errors of the hosts (CPU, memory, filesystem, network, disk), with the OTel hostmetrics and node_exporter names.",
+          "requires": [
+            "nebula.viz.markdown",
+            "nebula.viz.stat",
+            "nebula.viz.timeseries"
+          ],
+          "datasetKinds": [
+            "otel-metrics"
+          ],
+          "path": "templates/otel-host-use.json"
+        },
+        {
+          "id": "otel-k8s-cluster",
+          "title": "Kubernetes cluster and workloads",
+          "description": "Nodes, pods and deployments: available against desired replicas, pod phase, restarts, pod and node CPU and memory (kubeletstats, k8s_cluster, kube-state-metrics, cAdvisor).",
+          "requires": [
+            "nebula.viz.bar",
+            "nebula.viz.markdown",
+            "nebula.viz.stat",
+            "nebula.viz.timeseries"
+          ],
+          "datasetKinds": [
+            "otel-metrics"
+          ],
+          "path": "templates/otel-k8s-cluster.json"
+        },
+        {
+          "id": "otel-runtime",
+          "title": "Runtime: JVM and Go",
+          "description": "JVM heap, GC and threads, Go heap and goroutines of the services.",
+          "requires": [
+            "nebula.viz.markdown",
+            "nebula.viz.stat",
+            "nebula.viz.timeseries"
+          ],
+          "datasetKinds": [
+            "otel-metrics"
+          ],
+          "path": "templates/otel-runtime.json"
+        },
+        {
+          "id": "otel-db-client",
+          "title": "Database client",
+          "description": "Rate and latency of database client operations (db.client.operation.duration).",
+          "requires": [
+            "nebula.viz.bar",
+            "nebula.viz.markdown",
+            "nebula.viz.stat",
+            "nebula.viz.timeseries"
+          ],
+          "datasetKinds": [
+            "otel-metrics"
+          ],
+          "path": "templates/otel-db-client.json"
         }
       ]
     }

@@ -122,7 +122,7 @@ counts, states, no credentials).
 
 ## Dashboards (X28.7)
 
-A fresh workspace used to show an empty Dashboards list. `nebula.sample-data` now contributes three ready-made dashboards to the
+A fresh workspace used to show an empty Dashboards list. `nebula.sample-data` now contributes ready-made dashboards to the
 `dashboards.template` extension point (`extensions/sample-data/templates/*.json`, declared in `nebula.json`, attached in
 `web/src/index.ts`):
 
@@ -131,6 +131,13 @@ A fresh workspace used to show an empty Dashboards list. `nebula.sample-data` no
 | `otel-red` | Prometheus with the sample metrics | markdown note; stat requests per second, error ratio, p95 latency, services up; time series rate, errors and p95 duration by service; bar requests per 5 minutes |
 | `otel-logs-overview` | OpenSearch with the sample logs | stat log lines and errors; time series volume; pie by severity; bar top services; heatmap volume by service over time; table of recent errors |
 | `otel-host-process` | Prometheus with the sample metrics | gauge CPU; stat memory, services up, requests per second; time series CPU by service, memory stacked by service, request rate by service |
+| `otel-host-use` (X40) | Prometheus with the sample metrics | host USE: stat CPU, memory, fullest filesystem, load per core, network errors, busiest disk; time series by node, mode, filesystem, network, disk, and the OTel `system_*` names |
+| `otel-k8s-cluster` (X40) | Prometheus with the sample metrics | nodes, pods running and not, unavailable replicas, restarts; available vs desired, pod phase, restarts by pod, memory against limit, pod and node CPU and memory (kubeletstats, k8s_cluster, kube-state-metrics, cAdvisor) |
+| `otel-runtime` (X40) | Prometheus with the sample metrics | JVM old generation, GC time, goroutines, heap; pools, GC pause p95, threads, Go heap and allocation rate |
+| `otel-db-client` (X40) | Prometheus with the sample metrics | database operations per second, p95, mean, share above 100 ms; p95 and rate by service and operation |
+
+`otel-red` also shows in-flight requests (`http.server.active_requests`). Each X40 template lists, in its description and in every panel description, the OTel
+metric name next to the Prometheus name the panel queries, and what to alert on (`Alert on: ...`); the tables are below.
 
 The templates are data (a dashboard v2 document, `schemaVersion: 2`, `nebula.viz.*` type ids, PromQL and PPL text), never code. They name
 their data source symbolically (`@metrics`, `@logs`) and their sample names with the tokens `{{prefix}}` and `{{logsIndex}}`; `bindTemplate`
@@ -144,6 +151,75 @@ the same cards stay under the dashboard list as **Templates**. Before the data e
 `/sample-data`; after an install **Use template** creates a personal dashboard in one click. The Sample data success state has **Open dashboards**.
 Only an administrator can see the installs, so for everyone else the cards say an administrator installs the sample data first.
 ClickHouse installs are not used by the templates (the logs and metrics shapes of its tables differ); the cards then ask for OpenSearch and Prometheus.
+
+### Standard monitoring sets (X40)
+
+Series carry `job="nebula-sample"`, `nebula_sample="true"` and an `instance` that names what exposed them (a node, a pod, `kube-state-metrics`,
+`otel-collector`, or `<service>-1` for the shop services). The OpenTelemetry names are written in their Prometheus form (dots become underscores,
+a unit suffix is added: `_bytes`, `_seconds`, `_ratio` for unit `1`, `_total` for monotonic sums). Both families are written, so a dashboard can use
+either the collector's names or the exporter's. With the default prefix a name reads `sample_node_load1`.
+
+Labels are stable and do not depend on the seed: nodes `worker-1`..`worker-3`, namespace `shop`, deployments `frontend` (3 replicas), `checkout` (2),
+`payment` (3), `inventory` (2), `auth` (2), pod names such as `payment-7d9c5b8f4-x2k9p`. The OTel names use `k8s_namespace_name`, `k8s_pod_name`,
+`k8s_node_name`, `k8s_deployment_name`, `k8s_container_name`, `service_name`; kube-state-metrics and cAdvisor use `namespace`, `pod`, `container`,
+`deployment`, `node`; hosts use `instance` (the node) plus `device`, `mountpoint`, `mode` or `state`, `cpu`.
+
+**Incident story** (the last 45 minutes of the window, a third of it for short windows): the `payment` deployment wants 3 replicas and has 2 (one pod is
+Pending), one `payment` pod is killed for memory every 10 minutes (restarts climb, memory saw-tooths up to its 512 MiB limit), `payment` leaks
+goroutines, `checkout` INSERTs on `orders` get 12 times slower, and worker-3's `/data` volume climbs to about 88 percent used. Everything else follows the daily
+load curve of the traces. Only Prometheus stores these series (OpenSearch and ClickHouse hold the request metrics only, the plan counts reflect that).
+
+#### Host (`otel-host-use`)
+
+| OTel name | Prometheus name (unit) | What it tells you |
+|---|---|---|
+| `system.cpu.utilization` (state) | `system_cpu_utilization_ratio` (ratio) / `node_cpu_seconds_total` (counter, per cpu and mode) | share of CPU time per state; alert above 0.85 for 10 minutes |
+| `system.cpu.time` | `system_cpu_time_seconds_total` (s) | CPU seconds per state |
+| `system.cpu.load_average.1m` | `node_load1` | run queue; above 2 per core is saturation |
+| `system.memory.usage` (state used, free, cached) | `system_memory_usage_bytes` (By) / `node_memory_MemTotal_bytes`, `node_memory_MemAvailable_bytes` | memory in use and left |
+| `system.memory.utilization` | `system_memory_utilization_ratio` (ratio) | used share; alert above 0.9 |
+| `system.filesystem.utilization` | `system_filesystem_utilization_ratio` / `node_filesystem_size_bytes`, `node_filesystem_avail_bytes` | disk fullness per mountpoint; alert above 0.85 |
+| `system.network.io` (direction) | `system_network_io_bytes_total` / `node_network_receive_bytes_total`, `node_network_transmit_bytes_total` | throughput |
+| `system.network.errors` | `system_network_errors_total` / `node_network_receive_errs_total`, `node_network_transmit_errs_total` | packet errors; any sustained rate is a fault (worker-2 shows rare ones) |
+| `system.disk.io` (direction) | `system_disk_io_bytes_total` / `node_disk_read_bytes_total`, `node_disk_written_bytes_total` | disk throughput |
+| `system.disk.io_time` | `system_disk_io_time_seconds_total` / `node_disk_io_time_seconds_total` | rate is the busy share; above 0.9 the disk is saturated |
+
+#### Kubernetes (`otel-k8s-cluster`)
+
+| OTel name | Prometheus name (unit) | What it tells you |
+|---|---|---|
+| `k8s.pod.cpu.usage` (kubeletstats) | `k8s_pod_cpu_usage` (cores) / cAdvisor `container_cpu_usage_seconds_total` (rate) | pod CPU use |
+| `k8s.pod.memory.working_set` | `k8s_pod_memory_working_set_bytes` / `container_memory_working_set_bytes` | memory the kernel cannot reclaim; compare with `kube_pod_container_resource_limits{resource="memory"}`, alert above 0.9 of it |
+| `k8s.node.cpu.usage` | `k8s_node_cpu_usage` (cores) | node CPU use |
+| `k8s.node.memory.working_set` | `k8s_node_memory_working_set_bytes` | node memory in use |
+| `k8s.deployment.desired` / `k8s.deployment.available` (k8s_cluster) | `k8s_deployment_desired`, `k8s_deployment_available` / `kube_deployment_spec_replicas`, `kube_deployment_status_replicas_available` | available below desired for 5 minutes means a rollout or capacity problem (`payment` here) |
+| `k8s.pod.phase` (1 Pending, 2 Running, 3 Succeeded, 4 Failed, 5 Unknown) | `k8s_pod_phase` / `kube_pod_status_phase{phase}` (1 for the current phase) | Pending or Failed for 10 minutes needs a look |
+| `k8s.container.restarts` | `k8s_container_restarts` (gauge) / `kube_pod_container_status_restarts_total` (counter) | restarts above 3 an hour: crash loop or OOM kill |
+| (none) | `kube_pod_info` (1, labels pod and node), `kube_pod_container_resource_limits` (bytes) | pod to node mapping and the memory limit |
+
+#### Runtime (`otel-runtime`)
+
+| OTel name | Prometheus name (unit) | What it tells you |
+|---|---|---|
+| `jvm.memory.used` (pool, type) | `jvm_memory_used_bytes` | heap and non-heap use of `checkout` and `inventory` |
+| `jvm.memory.limit` | `jvm_memory_limit_bytes` | old generation ceiling; used over limit above 0.85 is a leak or too small a heap |
+| `jvm.gc.duration` (histogram, gc name and action) | `jvm_gc_duration_seconds_bucket`, `_sum`, `_count` | pause p95 above 100 ms or time in GC above 10 percent |
+| `jvm.thread.count` (daemon) | `jvm_thread_count` | thread growth |
+| `go.memory.used` | `go_memstats_alloc_bytes`, `go_memstats_heap_inuse_bytes` | live heap of `frontend`, `payment`, `auth` |
+| (Go client) | `go_memstats_alloc_bytes_total` (rate is the allocation rate) | allocation churn drives GC |
+| `go.goroutine.count` | `go_goroutines`, `go_threads` | steady growth without load is a goroutine leak (`payment`) |
+
+#### Database client (`otel-db-client`)
+
+| OTel name | Prometheus name (unit) | What it tells you |
+|---|---|---|
+| `db.client.operation.duration` (histogram, s; attributes `db.system.name`, `db.namespace`, `db.operation.name`, `db.collection.name`) | `db_client_operation_duration_seconds_bucket`, `_sum`, `_count` with labels `db_system_name`, `db_namespace`, `db_operation_name`, `db_collection_name`, `service_name` | rate, mean and p95 per operation; alert on p95 above 100 ms or more than 5 percent of operations slower than 100 ms |
+
+#### Service RED additions
+
+| OTel name | Prometheus name (unit) | What it tells you |
+|---|---|---|
+| `http.server.active_requests` | `http_server_active_requests` (gauge, label `service`) | requests started and not finished (rate times mean duration); growth with a flat rate means piling up |
 
 ### Dashboards for every workspace (operator option)
 
@@ -176,6 +252,11 @@ buttons wrap under the text. The spec fails when the cards fall below a third of
 - `core/sampledata`: generator determinism and shift, deterministic and random modes (byte identical data, replay from the seed),
   every sink against a fake store (create, refresh does not double, remove, foreign collision untouched, name constraints,
   Prometheus without receiver or admin API, OpenMetrics export).
+- `core/sampledata/gen_infra_test.go` (X40): series count per metric name, label sets (k8s_*, service_name, instance once), stable pod and node names across seeds, the
+  incident (payment 2 of 3 available, restarts, one Pending pod, worker-3 `/data` above 0.85), ratios in range, determinism, no secret-like names or labels,
+  active requests above zero. `core/server/sampledata/templates_test.go`: every metric template's PromQL passes the PromQL validator, queries only series the
+  generator writes (with the prefix), lists its OTel names and an `Alert on` line. `tests/ext/sample-templates.test.mjs`: each template loads, uses registered
+  types, binds, and names the metrics.
 - `core/server/sampledata`: install, refresh, remove, tracking, audit without secrets, admin and confirmation, collision,
   separate write credential used and never exposed, other tenant sees and removes nothing, default guard blocks loopback,
   restart marks jobs failed.
