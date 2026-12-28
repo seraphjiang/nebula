@@ -1,13 +1,16 @@
 package extkv
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	api "nebula.dev/nebula/api"
+	"nebula.dev/nebula/core/server/audit"
 	"nebula.dev/nebula/core/server/extensions"
 	"nebula.dev/nebula/core/server/httpapi"
 	"nebula.dev/nebula/core/server/manifest"
@@ -20,6 +23,11 @@ import (
 // a forged header, another extension's namespace, tenant scope, any operation that is not marked x-nebula-ext-token and minting from a token all fail.
 func newTokenEnv(t *testing.T) (*httpapi.Server, func(tok, method, path, body string, hdr ...string) (int, string)) {
 	t.Helper()
+	return newTokenEnvRec(t, nil)
+}
+
+func newTokenEnvRec(t *testing.T, rec sbx.Recorder) (*httpapi.Server, func(tok, method, path, body string, hdr ...string) (int, string)) {
+	t.Helper()
 	cat, _ := manifest.Scan(t.TempDir())
 	sp, err := spec.Parse(api.Spec)
 	if err != nil {
@@ -29,7 +37,7 @@ func newTokenEnv(t *testing.T) (*httpapi.Server, func(tok, method, path, body st
 	t.Cleanup(func() { kv.Close() })
 	g := fakeGuard{"acme.a": {"kv", "viz:render"}, "acme.b": {"kv", "viz:render"}, "acme.novizkv": {"viz:render"}}
 	kv.SetGuard(g)
-	sb := sbx.New(sbx.Config{}, nil, g, nil)
+	sb := sbx.New(sbx.Config{}, nil, g, rec)
 	auth := httpapi.TokenAuth{
 		"u":   {TenantID: "A", UserID: "u", Scopes: []string{"read", "write"}},
 		"adm": {TenantID: "A", UserID: "adm", Scopes: []string{"admin"}, Roles: []string{"admin"}},
@@ -153,4 +161,17 @@ func TestMintNeedsInstalledKvAndIsPerTenant(t *testing.T) {
 		t.Errorf("tenant A saw tenant B's key: %d", c)
 	}
 	_ = http.StatusOK
+}
+
+type failingAudit struct{}
+
+func (failingAudit) Record(context.Context, audit.Entry) error { return errors.New("disk full") }
+
+// R49-08: a token is never minted when its audit row cannot be written.
+func TestMintIsRefusedWhenTheAuditWriteFails(t *testing.T) {
+	_, do := newTokenEnvRec(t, failingAudit{})
+	code, body := do("u", "POST", "/v1/extensions/acme.a/sandbox-token", "")
+	if code < 500 || strings.Contains(body, "token\":\"") {
+		t.Fatalf("mint with a failing audit log: %d %s", code, body)
+	}
 }

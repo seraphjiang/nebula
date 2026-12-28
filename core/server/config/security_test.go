@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -41,7 +42,11 @@ func secRegistry() *Registry {
 		Key{Name: "sec.tenant_mode", Type: String, Default: "off", Enum: []string{"off", "local", "server"}, Description: "tenant mode", Tenant: true, Hot: true},
 		Key{Name: "sec.tenant_flag", Type: Bool, Description: "tenant switch", Tenant: true, Hot: true},
 		Key{Name: "sec.hosts", Type: List, Description: "allowed hosts", Env: "T_HOSTS", Hot: true},
+		Key{Name: "sec.gated", Type: Bool, Description: "enable gated switch", Env: "T_GATED", Hot: true},
+		Key{Name: "sec.gated_hosts", Type: List, Description: "enable gated hosts", Env: "T_GATED_HOSTS", Hot: true},
 	)
+	r.RegisterSecurity("sec.gated", FalseIsStricter().EnableGated())
+	r.RegisterSecurity("sec.gated_hosts", SubsetIsStricter().EnableGated())
 	r.RegisterSecurity("sec.unsigned", FalseIsStricter())
 	r.RegisterSecurity("sec.scan", OrderedStrictest("enforce", "warn", "off"))
 	r.RegisterSecurity("sec.tenant_mode", OrderedStrictest("off", "local", "server").TenantOnly())
@@ -52,6 +57,11 @@ func secRegistry() *Registry {
 
 func secConfig(t *testing.T, env map[string]string, floor string) (*Config, *recAud) {
 	t.Helper()
+	return secConfigAuth(t, env, floor, nil, nil)
+}
+
+func secConfigAuth(t *testing.T, env map[string]string, floor string, key []byte, history func() bool) (*Config, *recAud) {
+	t.Helper()
 	cfg, err := Load(Options{Registry: secRegistry(), Env: func(k string) string { return env[k] }})
 	if err != nil {
 		t.Fatal(err)
@@ -61,6 +71,7 @@ func secConfig(t *testing.T, env map[string]string, floor string) (*Config, *rec
 	cfg.AttachTenantStore(ts)
 	a := &recAud{}
 	cfg.SetAuditor(a)
+	cfg.SetFloorAuth(func() []byte { return key }, history)
 	if err := cfg.ApplySecurityFloor(floor); err != nil {
 		t.Fatal(err)
 	}
@@ -263,5 +274,69 @@ func TestDamagedFloorFileRefusesToStart(t *testing.T) {
 	cfg, _ := Load(Options{Registry: secRegistry(), Env: func(string) string { return "" }})
 	if err := cfg.ApplySecurityFloor(floor); err == nil {
 		t.Fatal("a damaged floor must not silently reset")
+	}
+}
+
+// R49-02: enable gated keys can be turned on after the first start by a recorded operator change; tighten only keys stay locked.
+func TestEnableGatedKeysCanBeEnabledWithAnAuditRowAndTightenOnlyKeysStayLocked(t *testing.T) {
+	floor := filepath.Join(t.TempDir(), "floor.json")
+	secConfig(t, nil, floor)
+	cfg, aud := secConfig(t, map[string]string{"T_GATED": "true", "T_GATED_HOSTS": "llm.example", "T_UNSIGNED": "true"}, floor)
+	if !cfg.Bool("sec.gated") || len(cfg.List("sec.gated_hosts")) != 1 {
+		t.Fatalf("enabling after first start was refused: %v %v", cfg.Bool("sec.gated"), cfg.List("sec.gated_hosts"))
+	}
+	if len(aud.find("config.security.enable", "sec.gated")) != 1 || len(aud.find("config.security.enable", "sec.gated_hosts")) != 1 {
+		t.Fatalf("no enable audit rows: %+v", aud.rows)
+	}
+	if cfg.Bool("sec.unsigned") || !cfg.Degraded() {
+		t.Fatal("tighten only key must stay locked and degrade")
+	}
+	// the new value is remembered; switching back off is a recorded change too, not an alarm
+	cfg2, aud2 := secConfig(t, nil, floor)
+	if cfg2.Bool("sec.gated") || len(aud2.find("config.security.raise", "sec.gated")) != 1 {
+		t.Fatalf("%v %+v", cfg2.Bool("sec.gated"), aud2.rows)
+	}
+}
+
+// R49-03: deleting the floor file on a site with history starts degraded and audited; a changed file fails its MAC.
+func TestMissingFloorFileOnASiteWithHistoryStartsDegradedAndAudited(t *testing.T) {
+	floor := filepath.Join(t.TempDir(), "floor.json")
+	key := []byte("0123456789abcdef0123456789abcdef")
+	secConfigAuth(t, map[string]string{"T_SCAN": "enforce"}, floor, key, func() bool { return false })
+	cfg, _ := secConfigAuth(t, nil, floor, key, func() bool { return true })
+	if cfg.Degraded() {
+		t.Fatal("an intact file must not degrade")
+	}
+	os.Remove(floor)
+	cfg, aud := secConfigAuth(t, map[string]string{"T_SCAN": "off"}, floor, key, func() bool { return true })
+	if !cfg.Degraded() || len(aud.find("config.security.floor_reset", floor)) != 1 {
+		t.Fatalf("degraded=%v rows=%+v", cfg.Degraded(), aud.rows)
+	}
+	// first start of an empty site stays clean
+	fresh := filepath.Join(t.TempDir(), "floor.json")
+	if c, _ := secConfigAuth(t, nil, fresh, key, func() bool { return false }); c.Degraded() {
+		t.Fatal("first start is degraded")
+	}
+}
+
+func TestTamperedFloorFileFailsItsMAC(t *testing.T) {
+	floor := filepath.Join(t.TempDir(), "floor.json")
+	key := []byte("0123456789abcdef0123456789abcdef")
+	secConfigAuth(t, nil, floor, key, nil)
+	b, _ := os.ReadFile(floor)
+	if !strings.Contains(string(b), floorMACName) {
+		t.Fatalf("file is not authenticated: %s", b)
+	}
+	// loosen the stored floor by hand: the scan floor from enforce to off
+	b = []byte(strings.Replace(string(b), `"sec.scan": "enforce"`, `"sec.scan": "off"`, 1))
+	os.WriteFile(floor, b, 0o600)
+	cfg, aud := secConfigAuth(t, nil, floor, key, nil)
+	if !cfg.Degraded() || len(aud.find("config.security.floor_reset", floor)) != 1 {
+		t.Fatalf("tampered file accepted: %+v", aud.rows)
+	}
+	// with another key the same file fails too
+	cfg, _ = secConfigAuth(t, nil, floor, []byte("another key another key another k"), nil)
+	if !cfg.Degraded() {
+		t.Fatal("wrong key accepted")
 	}
 }

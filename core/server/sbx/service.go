@@ -164,7 +164,10 @@ func (s *Service) mint(ctx context.Context, r *httpapi.Request) (any, error) {
 		return nil, err
 	}
 	if s.audit != nil {
-		_ = s.audit.Record(ctx, audit.Entry{Action: "ext.token.mint", Target: id, Outcome: "ok", Detail: map[string]any{"scopes": c.Scopes, "jti": c.ID, "expires": time.Unix(c.Exp, 0).UTC().Format(time.RFC3339)}})
+		// R49-08: no record, no token. A mint that cannot be audited is refused (fail closed, like R47-04).
+		if err := s.audit.Record(ctx, audit.Entry{Action: "ext.token.mint", Target: id, Outcome: "ok", Detail: map[string]any{"scopes": c.Scopes, "jti": c.ID, "expires": time.Unix(c.Exp, 0).UTC().Format(time.RFC3339)}}); err != nil {
+			return nil, apierr.Internal()
+		}
 	}
 	return Minted{Token: tok, ExpiresAt: time.Unix(c.Exp, 0).UTC(), Extension: id, Scopes: c.Scopes}, nil
 }

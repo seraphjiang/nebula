@@ -10,6 +10,9 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ### Added
 
+- R49-02/03: enable gated security keys (`agent.send_page_context`, `agent.base_url_allow_hosts`) can be turned on by a recorded operator change (`config.security.enable`); `security-floor.json` is HMAC authenticated and a missing file on a site with history starts degraded (`config.security.floor_reset`).
+- R49-04/05: tutorial-video story files keep path and query keys only; typed text is checked against credential shapes; `serveDir` checks Host and symlinks.
+- R49-07/08/09/10: nested frames removed and reported by the sandbox runtime; a token mint needs its audit row; `ext.token_key` shorter than 32 characters is refused at start; erasure hooks run after sessions and tokens are revoked.
 - R49-01 (advisory NEBULA-SA-2026-0008): the server decides whether a visualization pack is sandboxed (`Extension.vizOnly`, `VisualizationPack.sandboxed`); a third-party extension that mixes visualizations with any other contribution has its types blocked; approval text corrected.
 - X32.2 (first slice): `core/server/sbx` (sandbox document, extension-bound tokens), operation `mintExtensionToken`, spec flag `x-nebula-ext-token`, `runtime` (`realm`|`frame`) on visualization types and `sandbox` on the list, config keys `viz.sandbox`, `viz.sandbox_origin`, `viz.sandbox_shell_origin`, `ext.token_key`, shell lazy chunk `shell/viz/sandbox/` (frame loader, bridge, validator), `AuthExtBound` principals. `viz.allow_in_realm_packs` stays as the explicit dev override.
 

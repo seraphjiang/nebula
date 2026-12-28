@@ -59,6 +59,15 @@ type Minter struct {
 
 // NewMinter returns a minter. A key shorter than 32 bytes is replaced by a random one (tokens then do not survive a restart or reach
 // another node: a multi node deployment sets the key, docs/CONFIG.md ext.token_key).
+// ValidateKey refuses a configured ext.token_key that is not empty and shorter than 32 bytes (R49-09): NewMinter would replace it with a random
+// key without a word, and a multi node site would then see tokens fail on the other nodes. Call it at start.
+func ValidateKey(key []byte) error {
+	if len(key) > 0 && len(key) < 32 {
+		return errors.New("ext.token_key is shorter than 32 characters; use a longer key or leave it empty for a random per process key")
+	}
+	return nil
+}
+
 func NewMinter(key []byte) *Minter {
 	if len(key) < 32 {
 		key = make([]byte, 32)

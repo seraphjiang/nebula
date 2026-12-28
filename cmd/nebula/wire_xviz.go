@@ -132,6 +132,9 @@ func sandboxService(env ServeEnv) (*sbx.Service, error) {
 		a = env.Services.Audit
 	}
 	key := []byte(string(env.Config.Secret("ext.token_key")))
+	if err := sbx.ValidateKey(key); err != nil {
+		return nil, err
+	}
 	return sbx.New(sbx.Config{BasePath: env.BasePath, Origin: origin, ShellOrigin: shellOrigin}, key, g, a), nil
 }
 

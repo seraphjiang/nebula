@@ -43,3 +43,27 @@ func TestDeleteUserRunsErasureHooks(t *testing.T) {
 		t.Error("second removal should be not found")
 	}
 }
+
+// R49-10: the person's sessions are gone before the erasure hooks run (a session still valid during the hook could write an orphan row).
+func TestDeleteUserEndsSessionsBeforeTheHooks(t *testing.T) {
+	e := newEnv(t, opts{})
+	ctx := context.Background()
+	u, err := e.s.CreateUser(ctx, "acme", "gone2", "correct horse battery 1", []string{"viewer"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.s.db.ExecContext(ctx, `INSERT INTO sessions(hash,csrf_hash,tenant_id,user_id,created_at,last_seen,expires_at) VALUES('h1','c1','acme',?,1,1,9999999999)`, u.ID); err != nil {
+		t.Fatal(err)
+	}
+	left := -1
+	e.s.OnUserRemoved(func(c context.Context, tn, id string) error {
+		_ = e.s.db.QueryRowContext(c, `SELECT COUNT(*) FROM sessions WHERE tenant_id=? AND user_id=?`, tn, id).Scan(&left)
+		return nil
+	})
+	if err := e.s.DeleteUser(ctx, "acme", u.ID); err != nil {
+		t.Fatal(err)
+	}
+	if left != 0 {
+		t.Fatalf("%d sessions were still live when the erasure hook ran", left)
+	}
+}

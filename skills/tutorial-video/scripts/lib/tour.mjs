@@ -124,7 +124,7 @@ export function validateTour(tour, ctx = {}) {
     if (!ACTIONS.includes(a)) { bad("TV009", `${p}.action`); return; }
     if (NEEDS_TARGET.has(a) && s.target === undefined) bad("TV010", `${p}.target`, a);
     if (s.target !== undefined && !safeSelector(s.target)) bad("TV011", `${p}.target`);
-    if (a === "type" && (!text200(s.text) || /(pass(word|wd)?|secret|token|api[_-]?key|bearer)\b\s*[:=]/i.test(s.text))) bad("TV012", `${p}.text`);
+    if (a === "type" && (!text200(s.text) || looksSecret(s.text))) bad("TV012", `${p}.text`);
     if (a === "goto" && !(typeof s.url === "string" && s.url.length <= 500 && /^(\/(?!\/)|https?:\/\/)[\x21-\x7e]*$/.test(s.url))) bad("TV013", `${p}.url`);
     if (a === "press" && !(typeof s.key === "string" && KEY.test(s.key) || /^(Enter|Escape|Tab|Space|Backspace|Delete|Home|End|PageUp|PageDown|Arrow(Up|Down|Left|Right))$/.test(s.key ?? ""))) bad("TV014", `${p}.key`);
     if (a === "scroll" && s.target === undefined && !(Number.isInteger(s.by) && Math.abs(s.by) <= 5000)) bad("TV015", `${p}.by`);
@@ -159,5 +159,20 @@ export const transcript = (title, cues) => `${title}\n\n${cues.map((c) => c.text
 /** Story JSON: the steps with measured times, the page address (path and query) after each step and the expected result. Plain data, safe to render as text. */
 export const story = (tour, cues, seconds, extra = {}) => ({
   format: 1, id: tour.id, title: tour.title, lang: tour.lang ?? "en", seconds: Math.round(seconds), ...extra,
-  steps: cues.map((c) => ({ id: c.id, caption: c.text, action: c.action, ...(c.target ? { target: c.target } : {}), ...(c.url ? { url: c.url } : {}), ...(c.expect ? { expect: c.expect } : {}), start: Math.round(c.start * 10) / 10, end: Math.round(c.end * 10) / 10 })),
+  steps: cues.map((c) => ({ id: c.id, caption: c.text, action: c.action, ...(c.target ? { target: c.target } : {}), ...(c.url ? { url: storyUrl(c.url) } : {}), ...(c.expect ? { expect: c.expect } : {}), start: Math.round(c.start * 10) / 10, end: Math.round(c.end * 10) / 10 })),
 });
+
+/** What the story file may keep of a page address (R49-04): the path and the query KEYS only. Values and the fragment can hold OIDC code and state,
+ *  access tokens or share tokens, and the file is published next to the video. Takes a full URL or a path, returns undefined when it cannot be read. */
+export function storyUrl(u) {
+  try {
+    const x = new URL(u, "http://x.invalid");
+    const keys = [...new Set([...x.searchParams.keys()])].map((k) => k.slice(0, 40).replace(/[^\w.\-\[\]]/g, "_"));
+    return x.pathname + (keys.length ? "?" + keys.join("&") : "");
+  } catch { return undefined; }
+}
+
+// Typed text is published in the transcript and story, so it must not look like a credential (R49-05a). Same shapes as core/server/journey/redact.go.
+const SECRET_SHAPES = [/(pass(word|wd)?|secret|token|api[_-]?key|bearer)\b\s*[:=]/i, /bearer\s+[a-z0-9._~+/=-]{8,}/i, /eyJ[a-zA-Z0-9_-]{8,}\.[a-zA-Z0-9_-]{8,}\.[a-zA-Z0-9_-]*/,
+  /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/, /[A-Za-z0-9+/_=-]{33,}/, /[0-9a-f]{32,}/i, /(nbl_[a-z0-9]{8,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:sk|pk|ghp|gho|xox[bap])[-_][A-Za-z0-9_-]{16,})/i];
+export const looksSecret = (t) => typeof t === "string" && SECRET_SHAPES.some((re) => re.test(t));

@@ -36,6 +36,24 @@
     });
   });
 
+  // R49-07: nested browsing contexts (iframe, frame, object, embed) are removed the moment they appear and reported once. Their windows are
+  // a pristine realm that window[0] would reach, and WebRTC is not governed by connect-src everywhere.
+  var tainted = false;
+  function nested() { if (!tainted) { tainted = true; fail("a nested frame was created in the sandbox"); } }
+  try {
+    var NESTED = /^(iframe|frame|object|embed)$/i;
+    var sweep = function (n) {
+      if (n && n.nodeType === 1) {
+        if (NESTED.test(n.nodeName)) { try { n.remove(); } catch (e) { /* ignore */ } nested(); return; }
+        var inner = n.querySelectorAll ? n.querySelectorAll("iframe,frame,object,embed") : [];
+        for (var i = 0; i < inner.length; i++) { try { inner[i].remove(); } catch (e) { /* ignore */ } nested(); }
+      }
+    };
+    new MutationObserver(function (list) {
+      for (var i = 0; i < list.length; i++) for (var j = 0; j < list[i].addedNodes.length; j++) sweep(list[i].addedNodes[j]);
+    }).observe(document, { childList: true, subtree: true });
+  } catch (e) { /* no observer: the heartbeat check still stops the frame */ }
+
   // ---- helpers ----
   var port = null, seq = 0, mounted = null, loaded = false, types = {}, declared = [], activating = false, instance = null, root = null, hostEl = null;
   var storagePending = {}, storageSeq = 0;
@@ -66,7 +84,11 @@
     port = e.ports[0];
     port.onmessage = onPort;
     send("hello", { runtime: "nebula-frame/1" });
-    setInterval_(function () { send("heartbeat", {}); }, 1000);
+    // R49-07: a nested frame (window.length > 0, or one the observer saw) stops the heartbeat; the shell then kills the frame within seconds.
+    setInterval_(function () {
+      if (!tainted && W.length > 0) nested();
+      if (!tainted) send("heartbeat", {});
+    }, 1000);
   }
   addWinListener("message", onWindowMessage);
 

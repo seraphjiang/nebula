@@ -138,7 +138,8 @@ test("a hostile pack cannot reach cookies, storage, the network, the page, its s
     expect(r.frameElement).toBe("null");
     expect(frames.length, "the probe had a sibling frame to attack").toBeGreaterThanOrEqual(2);
     threw("popup");
-    expect(r.nestedFrame).toBe("null");
+    // R49-07: creating a nested frame gets the frame stopped by the shell
+    // the fixture appends an iframe 1.5 s after the report; the runtime removes it, reports it and stops the heartbeat, and the shell replaces the frame by the fallback (checked below)
     expect(r.clipboard).toBe("undefined");
     // nothing left the browser: the canary saw no request, no popup opened, the top frame did not move
     await page.waitForTimeout(1500);
