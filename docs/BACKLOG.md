@@ -746,3 +746,14 @@ Recommended order across the three: X43.2 and X43.3 first (so new services are b
 - [ ] R56-02 (nit) The dashboard-view/editor @390 content floors were lowered 0.59/0.57 to 0.55 to match a regression from lane A's stacked header actions (X25.48 panel tools, X25.56 Share, X25.57 edit-mode row). Collapse those actions at 390 and restore the old floors (X25.60).
 - [ ] R56-03 (nit) The 1440 content-ratio floors fell 30 to 40 percent because denser panels leave more empty first screen; a ratio that falls as the product gets denser measures the wrong thing. Redefine the metric (for example data cells or rows per screen, already measured by X39) and re-baseline once (X25.61).
 
+## UX review pass 7 (X25, 2026-12-28; evidence in docs/UX-REVIEW-3.md section 18, shots and clips P7-*)
+- [ ] X25.62 (major, P7-01) The four new X40 templates open to walls of per-panel errors (Host USE 15 of 16 panels, k8s 17 of 18, Runtime 9 of 11, DB client 6 of 9) and "Use template" is enabled when the sample data was never installed. Probe one template metric before creating, fold identical panel errors into one summary, disable with a reason when the data is missing; check against a real Prometheus. Video P7-template-use-errors-1440.webm.
+- [ ] X25.63 (major, P7-02, carries P6-08/X25.53) The feedback toast still shows on first load although the nav shows "Feedback (5 new)"; it covers "Use template" and hides the Metrics chart at 390. Drop it when the nav shows the count, never over a primary action.
+- [ ] X25.64 (minor, P7-03, carries P6-03) Text panels clip at the default height; grow to the text or scroll with a fade.
+- [ ] X25.65 (minor, P7-04) Desktop controls after X39: Explorer row links 18 px, "Show the PPL" 14 px, Traces row links 14 px, range segments 22 px; pad the hit area to 24 px and add a desktop minimum to the ratchet.
+- [ ] X25.66 (minor, P7-05) Metrics and Traces at 390 show the form first and the answer below the fold; collapse the builder after Run and scroll the result into view. Video P7-metrics-run-below-fold-390.webm.
+- [ ] X25.67 (minor, P7-06) Help at 390: 12 topic chips above the topic text; topic first, list behind a disclosure.
+- [x] X25.68 (minor, P7-07) The 21 px Dashboards breadcrumb at 390 (fixed in e947117).
+- [ ] X25.69 (nit, P7-08/09/10) Density setting text says Default and Compact are the same; Home warns amber on a fresh workspace ("14 need attention / all unsigned"); scan note on the install dialog is small and grey and Install stays disabled without saying a checkbox is needed.
+- [ ] X25.60/X25.61 see reviewer pass 56 (R56-02, R56-03).
+
