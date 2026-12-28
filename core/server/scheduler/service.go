@@ -136,6 +136,12 @@ type Workflows interface {
 	ScheduleTarget(ctx context.Context, tenantID, workflowID string, params map[string]any) (hash string, err error)
 }
 
+// WorkflowRuntime is an optional part of Workflows: the longest the workflow may run (its own run.maxRuntimeMs, capped by the operator).
+// A Workflows that has it makes the job time limit follow the workflow (R84-01); without it the generic default stays.
+type WorkflowRuntime interface {
+	ScheduleRuntime(ctx context.Context, tenantID, workflowID string) (time.Duration, error)
+}
+
 // Options configure the service.
 type Options struct {
 	Authz      *authz.Engine

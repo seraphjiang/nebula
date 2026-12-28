@@ -92,7 +92,23 @@ func (v *memSecrets) Delete(ctx context.Context, name string) error {
 
 type fakeWorkflows struct {
 	mu     sync.Mutex
-	hashes map[string]string // tenant/id -> hash
+	hashes map[string]string        // tenant/id -> hash
+	limits map[string]time.Duration // tenant/id -> the longest the workflow may run (R84-01)
+}
+
+func (w *fakeWorkflows) setRuntime(tn, id string, d time.Duration) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.limits == nil {
+		w.limits = map[string]time.Duration{}
+	}
+	w.limits[tn+"/"+id] = d
+}
+
+func (w *fakeWorkflows) ScheduleRuntime(_ context.Context, tn, id string) (time.Duration, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.limits[tn+"/"+id], nil
 }
 
 func (w *fakeWorkflows) set(tn, id, h string) {

@@ -27,7 +27,28 @@ func (s *Service) Module() httpapi.Module {
 			if err != nil {
 				return nil, err
 			}
-			return map[string]any{"items": items}, nil
+			out := make([]*JobView, 0, len(items))
+			for _, j := range items {
+				out = append(out, s.view(ctx, j, true))
+			}
+			p, _ := principalOf(ctx)
+			return map[string]any{"items": out, "health": s.ProviderHealth(p.TenantID)}, nil
+		},
+		"approveJob": func(ctx context.Context, r *httpapi.Request) (any, error) {
+			var b struct {
+				Hash string `json:"hash"`
+			}
+			if err := json.Unmarshal(r.Body, &b); err != nil || b.Hash == "" {
+				return nil, apierr.Validation("send the hash of the version you were shown", "Open the job again and approve what is shown.")
+			}
+			if r.DryRun {
+				return nil, nil
+			}
+			j, err := s.ApproveJob(ctx, r.Path["id"], b.Hash)
+			if err != nil {
+				return nil, err
+			}
+			return s.view(ctx, j, false), nil
 		},
 		"createJob": func(ctx context.Context, r *httpapi.Request) (any, error) {
 			var b JobSpec
@@ -36,7 +57,13 @@ func (s *Service) Module() httpapi.Module {
 			}
 			return s.CreateJob(ctx, b, r.DryRun)
 		},
-		"getJob": func(ctx context.Context, r *httpapi.Request) (any, error) { return s.GetJob(ctx, r.Path["id"]) },
+		"getJob": func(ctx context.Context, r *httpapi.Request) (any, error) {
+			j, err := s.GetJob(ctx, r.Path["id"])
+			if err != nil {
+				return nil, err
+			}
+			return s.view(ctx, j, true), nil
+		},
 		"runJob": func(ctx context.Context, r *httpapi.Request) (any, error) {
 			run, _, err := s.RunNow(ctx, r.Path["id"], r.IdempotencyKey)
 			return run, err
@@ -67,13 +94,21 @@ func (s *Service) Module() httpapi.Module {
 			if r.DryRun {
 				return nil, nil
 			}
-			return s.PauseJob(ctx, r.Path["id"], b.Until, b.Reason)
+			j, err := s.PauseJob(ctx, r.Path["id"], b.Until, b.Reason)
+			if err != nil {
+				return nil, err
+			}
+			return s.view(ctx, j, false), nil
 		},
 		"resumeJob": func(ctx context.Context, r *httpapi.Request) (any, error) {
 			if r.DryRun {
 				return nil, nil
 			}
-			return s.ResumeJob(ctx, r.Path["id"])
+			j, err := s.ResumeJob(ctx, r.Path["id"])
+			if err != nil {
+				return nil, err
+			}
+			return s.view(ctx, j, false), nil
 		},
 		"revokeTriggerKey": func(ctx context.Context, r *httpapi.Request) (any, error) {
 			if r.DryRun {
@@ -88,4 +123,47 @@ func (s *Service) Module() httpapi.Module {
 			return s.RotateTriggerKey(ctx, r.Path["provider"])
 		},
 	}}
+}
+
+// JobView is a job as the API shows it: the stored job plus what is worked out when it is read (never stored).
+type JobView struct {
+	*Job
+	NextRun      *time.Time `json:"nextRun,omitempty"`
+	NotScheduled bool       `json:"notScheduled,omitempty"`
+	LastRun      *Run       `json:"lastRun,omitempty"`
+}
+
+// view adds the next occurrence (only for a job that can run: active, in its lifetime), whether the clock refused it, and the last run
+// (without its result and error text, which a list does not need and a reader may not see: the run history applies that rule).
+func (s *Service) view(ctx context.Context, j *Job, withLast bool) *JobView {
+	v := &JobView{Job: j}
+	now := s.o.Now()
+	if j.State == StateActive && (j.ExpiresAt.IsZero() || now.Before(j.ExpiresAt)) {
+		var best time.Time
+		for _, sc := range j.Schedules {
+			c, err := Compile(sc)
+			if err != nil {
+				continue
+			}
+			if n, ok := c.Next(now); ok && (best.IsZero() || n.Before(best)) {
+				best = n
+			}
+		}
+		if !best.IsZero() && (j.ExpiresAt.IsZero() || best.Before(j.ExpiresAt)) {
+			v.NextRun = &best
+		}
+	}
+	for _, id := range s.ProviderHealth(j.Tenant).Refused {
+		if id == j.ID {
+			v.NotScheduled = true
+		}
+	}
+	if withLast {
+		if rs, _, err := s.db.runsPage(ctx, j.Tenant, j.ID, "", 1); err == nil && len(rs) == 1 {
+			r := *rs[0]
+			r.ResultSummary, r.ErrorMessage = "", ""
+			v.LastRun = &r
+		}
+	}
+	return v
 }

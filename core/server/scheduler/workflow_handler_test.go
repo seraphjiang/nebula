@@ -2,6 +2,10 @@ package scheduler
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"nebula.dev/nebula/core/server/apierr"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -298,4 +302,84 @@ func TestTimeoutAfterStartIsFinalForAWorkflowWithEffects(t *testing.T) {
 	if g := e2.state("A", r2.ID); g.State != RunQueued || g.ErrorCode != "timeout" || f2.n() != 1 {
 		t.Fatalf("%+v starts %d", g, f2.n())
 	}
+}
+
+// R84-01: the time limit of a workflow.run job follows the run limit of its workflow, is part of the approved hash, and a shorter explicit one is refused.
+func TestWorkflowJobTimeoutFollowsTheWorkflowRunLimit(t *testing.T) {
+	e := newEnv(t, withRunner(&fakeRunner{}))
+	e.workflow("A", "alice", "nightly", "sha256:wf1")
+	e.wf.setRuntime("A", "nightly", 30*time.Minute)
+	alice := e.person("A", "alice", "editor")
+	j, err := e.s.CreateJob(alice, wfSpec("nightly"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (30*time.Minute + workflowTimeoutGrace).Milliseconds(); j.Policy.TimeoutMs != want {
+		t.Fatalf("timeout %d, want %d", j.Policy.TimeoutMs, want)
+	}
+	// a shorter explicit limit is a 422 that names both numbers
+	sp := wfSpec("nightly")
+	sp.Policy = &Policy{TimeoutMs: 600000}
+	_, err = e.s.CreateJob(alice, sp, false)
+	if status(err) != 422 || !strings.Contains(fmt.Sprint(errDetail(err)), "600000") || !strings.Contains(fmt.Sprint(errDetail(err)), "1800000") {
+		t.Fatalf("want 422 naming both, got %v", err)
+	}
+	// a longer explicit one is kept, within the ceiling of the kind
+	sp.Policy = &Policy{TimeoutMs: 2 * 3600 * 1000}
+	if j2, err := e.s.CreateJob(alice, sp, false); err != nil || j2.Policy.TimeoutMs != 2*3600*1000 {
+		t.Fatalf("%v", err)
+	}
+	// the limit is in the hash the person approves
+	h := j.Hash
+	j.Policy.TimeoutMs = 1000000
+	if HashJob(j, j.WorkflowHash) == h {
+		t.Fatal("the time limit is not part of the job hash")
+	}
+	j.Policy.TimeoutMs = (30*time.Minute + workflowTimeoutGrace).Milliseconds()
+	// other kinds keep the 15 minute ceiling
+	hb := JobSpec{Name: "Heartbeat", Kind: KindHeartbeat, Schedules: []Schedule{{Type: TypeCron, Expr: "0 3 * * *"}}, Policy: &Policy{TimeoutMs: 3600000}}
+	if _, err := e.s.CreateJob(alice, hb, false); status(err) != 422 {
+		t.Fatalf("a heartbeat with a one hour limit: %v", err)
+	}
+	// approving works and the approved job still passes the authority check at the next run
+	if _, err := e.s.ApproveJob(alice, j.ID, j.Hash); err != nil {
+		t.Fatal(err)
+	}
+	r := e.run(alice, j.ID, "k")
+	e.drain()
+	if g := e.state("A", r.ID); g.State != RunSucceeded {
+		t.Fatalf("%+v", g)
+	}
+}
+
+// R84-02: a run stopped because the server stops is cancelled (server stopped), not failed.
+func TestRunStoppedByShutdownIsCancelledNotFailed(t *testing.T) {
+	f := &fakeRunner{block: make(chan struct{})}
+	e := newEnv(t, withRunner(f))
+	j, alice := wfJob(t, e, nil)
+	r := e.run(alice, j.ID, "k")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	e.s.attempt(ctx, &runCtl{cancel: cancel, tenant: "A", job: j.ID}, &pend{tenant: "A", runID: r.ID, jobID: j.ID})
+	g := e.state("A", r.ID)
+	if g.State != RunCancelled || g.ErrorCode != "server_stopped" {
+		t.Fatalf("%+v", g)
+	}
+	if !strings.Contains(reasonForTest(g), "stopped") {
+		t.Fatalf("no plain reason: %+v", g)
+	}
+}
+
+func reasonForTest(r *Run) string { return r.ErrorMessage }
+
+func errDetail(err error) string {
+	var ae *apierr.Error
+	if !errors.As(err, &ae) {
+		return ""
+	}
+	var b strings.Builder
+	for _, d := range ae.Details {
+		b.WriteString(d.Path + ": " + d.Issue + "\n")
+	}
+	return b.String()
 }

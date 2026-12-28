@@ -54,6 +54,10 @@ const (
 	maxErrorMessage = 512
 	maxMissedRows   = 3
 	kindMaxTimeout  = 15 * time.Minute
+	// workflowTimeoutGrace is added to the run limit of a workflow to make the time limit of its job (R84-01): the workflow stops itself first
+	// and says why; the job limit is only the backstop. workflowMaxTimeout is the ceiling of the kind: the workflow module caps a run at 24 hours.
+	workflowTimeoutGrace = 30 * time.Second
+	workflowMaxTimeout   = 24*time.Hour + workflowTimeoutGrace
 )
 
 type pend struct {
@@ -353,7 +357,7 @@ func (s *Service) attempt(ctx context.Context, ctl *runCtl, p *pend) {
 		s.log.Error("scheduler: run row not written", "err", err)
 		return
 	}
-	timeout := min(time.Duration(j.Policy.TimeoutMs)*time.Millisecond, kindMaxTimeout)
+	timeout := min(time.Duration(j.Policy.TimeoutMs)*time.Millisecond, timeoutCeiling(j.Kind))
 	hctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	if rp != nil {
@@ -378,7 +382,8 @@ func (s *Service) attempt(ctx context.Context, ctl *runCtl, p *pend) {
 		if BuiltinKinds[j.Kind].Idempotent {
 			s.requeue(bg, j, r, "executor_lost")
 		} else {
-			s.finish(bg, nil, r, RunFailed, "executor_lost", "the server stopped while the run was executing", false)
+			// a stop is not a fault of the job: the history says cancelled (server stopped), like a run a person cancelled (R84-02)
+			s.finish(bg, nil, r, RunCancelled, "server_stopped", "the server stopped while the run was executing", false)
 			s.count(j, func(x *summary) { x.lost++ })
 		}
 	default:
@@ -569,4 +574,12 @@ func (s *Service) cancelRun(ctx context.Context, r *Run, reason string) *Run {
 		_ = s.db.updateRun(ctx, r)
 	}
 	return r
+}
+
+// timeoutCeiling is the longest time limit a job of the kind may have.
+func timeoutCeiling(kind string) time.Duration {
+	if kind == KindWorkflowRun {
+		return workflowMaxTimeout
+	}
+	return kindMaxTimeout
 }

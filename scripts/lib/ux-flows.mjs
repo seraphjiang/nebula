@@ -227,6 +227,7 @@ export const SCREENS = [
   { name: "feedback-inbox", path: "/feedback", wait: "[data-testid=feedback-table]" }, // seeded with five items in ux-env.mjs (a single row says nothing about density)
   { name: "workflows", path: "/workflows", wait: "[data-testid=wf-table]" },
   { name: "workflow-editor", path: "/workflows/refresh-latency", wait: "[data-testid=outline]" },
+  { name: "jobs", path: "/jobs", wait: "[data-testid=jb-table]" },
   { name: "migrate-wizard", path: "/migrate", act: async (p) => { await p.locator("[data-testid=new-migration]").first().click(); await p.locator("[data-testid=name]").waitFor(); await p.waitForTimeout(400); } },
   { name: "palette", path: "/", act: async (p) => { await p.keyboard.press("Control+k"); await p.waitForTimeout(500); } },
   { name: "agent-panel", path: "/", act: async (p) => { await p.locator("button[aria-label='Open agent panel']").click(); await p.waitForTimeout(700); } },

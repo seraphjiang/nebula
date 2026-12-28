@@ -259,6 +259,10 @@ func HashJob(j *Job, workflowHash string) string {
 	}
 	sort.Strings(rec)
 	doc := map[string]any{"v": 1, "kind": j.Kind, "params": json.RawMessage(canonical(j.Params)), "identity": j.Identity, "schedules": sch, "recipients": rec, "workflowHash": workflowHash}
+	if j.Kind == KindWorkflowRun {
+		// the time limit of a scheduled workflow decides whether a run with effects is cut part way (R84-01), so the person approves it with the job
+		doc["timeoutMs"] = j.Policy.TimeoutMs
+	}
 	b, _ := json.Marshal(doc)
 	s := sha256.Sum256(b)
 	return "sha256:" + b32.EncodeToString(s[:])

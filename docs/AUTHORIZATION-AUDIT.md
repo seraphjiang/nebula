@@ -230,6 +230,7 @@ Scope source DEFAULT meant the spec default applied (S-032); since X38 the build
 | GET `/v1/job-runs/{runId}` | getJobRun | read | explicit | tool | resource | needs read on the job; 404 otherwise |
 | POST `/v1/job-runs/{runId}/cancel` | cancelJobRun | run | explicit | no | resource | needs execute on the job; cancels a waiting or running run; a finished run is unchanged |
 | POST `/v1/jobs/{id}/pause` | pauseJob | write | explicit | no | resource | needs write; reason required; the pause has a level bound and ends by itself; audited |
+| POST `/v1/jobs/{id}/approve` | approveJob | write | explicit | no | resource | needs write; session only; step-up at standard and strict, four eyes at hardened (fail closed); the hash shown must match; workflow jobs need execute of author and approver; identity kinds need a live binding; audited before commit |
 | POST `/v1/jobs/{id}/resume` | resumeJob | write | explicit | no | resource | needs write; authority checked again; audited |
 <!-- matrix:end -->
 
