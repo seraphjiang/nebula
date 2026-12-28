@@ -898,9 +898,9 @@ Recommended order across the three: X43.2 and X43.3 first (so new services are b
 - [x] X25.78 P9-02 major: workflow validation shows one generic message 14 times; name the step and field, de-duplicate, a new workflow must not open red or "Unsaved changes".
 - [x] X25.79 P9-03 major: Workflows list clips Run/Open at 390. X25.80 P9-04 major: run view/history show raw user ids; show names.
 - [x] X25.81 minor (done in the Workflows extension): P9-05 cancel is not an error, Run now disabled while running; P9-06 Allow-to-run people/group picker and refusal visible; P9-07 derive workflow id from the title.
-- X25.82 minor: P9-08 duplicate group name error under the Name field with a full sentence; P9-09 Access for account-level admin (levels, "0 bindings", link); P9-10 Access side panel and "Go" buttons; P9-11 Share group labels and group picker.
-- X25.83 minor: P9-12 top-bar title clipped at 390; P9-13 closed-drawer shadow band at 390.
-- X25.84 nit: P9-14 two "New workflow" buttons; P9-15 sign-in/out wording and Sign out icon; P9-16 console 404s (Store versions, templates:provision, Dashboards list); P9-17 legends `value{service=...}` and "1 cases". Done by the Workflows lane: P9-14 and the "1 cases" part of P9-17; the rest of X25.84 (P9-15, P9-16, legend names) stays open.
+- X25.82 minor (done 2026-12-28, branch worktree-agent-a61109775dbc74e92): P9-08 duplicate group name error under the Name field with a full sentence; P9-09 Access for account-level admin (levels, "0 bindings", link); P9-10 Access side panel and "Go" buttons; P9-11 Share group labels and group picker.
+- X25.83 minor (done 2026-12-28): P9-12 top-bar title clipped at 390; P9-13 closed-drawer shadow band at 390.
+- X25.84 nit (done except P9-14 two New workflow buttons and the Workflows "1 cases" wording, which live in extensions/workflows, left to that lane): P9-14 two "New workflow" buttons; P9-15 sign-in/out wording and Sign out icon; P9-16 console 404s (Store versions, templates:provision, Dashboards list); P9-17 legends `value{service=...}` and "1 cases". (P9-14 and the '1 case' wording were done by the workflow lane.)
 - Pass 10 must cover: escalation and last-admin refusals with two admins, Store install dialog on a fresh server, Metrics/Traces/Search/Explore, Workflows editor at 390, redirect after sign-in.
 
 ### Reviewer pass 72 (R71 fixes verified; X35.1 design), main may keep deploying

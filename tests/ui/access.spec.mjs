@@ -187,6 +187,11 @@ test.describe("Access extension", () => {
     await page.getByTestId("group-name").fill("platform");
     await page.getByTestId("group-create").click();
     await expect(page.getByRole("dialog")).toContainText(/taken|already|exists|conflict/i);
+    // P9-08: the refusal is a full sentence under the Name field and the field is marked invalid
+    const nameField = page.getByTestId("group-name");
+    await expect(nameField).toHaveAttribute("aria-invalid", "true");
+    await expect(page.getByRole("dialog").getByText("A group with this name already exists. Choose another name.")).toBeVisible();
+    await expect(page.getByTestId("err-form")).toHaveCount(0);
     await page.getByRole("button", { name: "Cancel" }).click();
     // members
     await expect(page.getByTestId("no-members")).toBeVisible();
@@ -274,6 +279,34 @@ test.describe("Access extension", () => {
     await expect(page.getByTestId("checklist")).toBeVisible();
     await context.close();
   });
+
+  test("P9-09: an administrator by account shows the account level, and Given to counts the account", async ({ browser }) => {
+    const { page, context } = await open(browser, "/access");
+    await ready(page);
+    await page.getByTestId("subject-" + ids.root).click();
+    await expect(page.getByTestId("account-level")).toContainText("Administrator, set on the account");
+    await expect(page.getByTestId("account-note")).toContainText("identity provider or the workspace configuration");
+    await expect(page.getByTestId("account-link")).toBeVisible();
+    await page.getByRole("tab", { name: "Roles" }).click();
+    await expect(page.getByTestId("given-admin")).toContainText("on the account");
+    await context.close();
+  });
+
+  test("P9-10: the panel stays out of the matrix below 1500 px, is scrolled into view, and the checklist buttons name their target", async ({ browser }) => {
+    const { page, context } = await open(browser, "/access");
+    await ready(page);
+    await expect(page.getByTestId("check-go-groups")).toHaveText("Go to Groups");
+    await expect(page.getByRole("button", { name: /^Go$/ })).toHaveCount(0);
+    await page.getByTestId("subject-" + ids.carol).click();
+    const panel = page.getByTestId("subject-panel");
+    await expect(panel).toBeVisible();
+    await expect(page.getByTestId("checklist")).toHaveCount(0); // the checklist gives way once a person is open
+    const m = await page.getByTestId("matrix").boundingBox();
+    const pb = await panel.boundingBox();
+    expect(pb.y).toBeGreaterThanOrEqual(m.y + m.height - 2); // under the table at 1280, not squeezing it
+    await expect(page.locator("#ac-panel-h")).toBeFocused();
+    await context.close();
+  });
 });
 
 // target sizes, read from the real layout: every control of the page is at least 24 px on a desktop and 40 px on a phone
@@ -290,6 +323,7 @@ const smallest = (page) => page.evaluate(() => {
   };
   walk(document);
   return out;
+
 });
 
 for (const scheme of ["light", "dark"]) for (const width of [1280, 390]) {

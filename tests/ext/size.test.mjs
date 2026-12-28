@@ -53,7 +53,7 @@ const BUDGET = {
   "extensions/feedback": { js: 14_800, css: 3_700 }, // X25.46 Help link in both headers: css 3536 B gzip measured (js 14358 B, fits the old budget, raised for headroom); // R40-02 (status select commits on blur or Enter, Undo): JS measured 14112 B gzip, budget was 14100, now about 3% above; X25.31 (full width search, status select in the row): CSS measured 3318 B gzip, budget was 3300
   // X36.4 Access (nebula.access): the matrix by person and by resource, the side panel with presets, the groups editor, the role editor with the template gallery, the first run checklist,
   // the access model (reach of roles, what the actor may hand on, presets, warnings, plain refusals) and the store. Measured 14,521 B JS / 2,977 B CSS gzip (index.js 45 KB raw, the kit comes from the import map); budget about 3% above.
-  "extensions/access": { js: 15_000, css: 3_100 },
+  "extensions/access": { js: 15_300 /* X25.82 (UX pass 9): account level note, Given to counts the account, named checklist buttons: 15,170 B measured against 15,000 */, css: 3_100 },
   // X41.3 Workflows (nebula.workflows): list with last run, step outline and inspector for the 15 step kinds, parameters, settings, JSON tab, inline validation in plain words,
   // start form, run view with per step output, history, who can run it and the stored approval. New extension, so this is a first budget, not a raise:
   // measured 21,975 B JS / 3,122 B CSS gzip (index.js 68 KB raw, the kit comes from the import map); budget about 3% above.

@@ -21,7 +21,7 @@ export default defineExtension({
       if (!admin) {
         return mountApp(props, () => h("div", { class: "ac-page", "data-testid": "access-denied" }, h("h1", { class: "nb-page-title" }, "Access"), h("p", { class: "ac-lead" }, "Only administrators can manage access.")));
       }
-      return mountApp(props, () => h(AccessApp, { x: store, tab, onTab: (n: Tab) => ctx.ui.navigate(n === "matrix" ? "/access" : "/access/" + n) }));
+      return mountApp(props, () => h(AccessApp, { x: store, tab, go: (p: string) => ctx.ui.navigate(p), onTab: (n: Tab) => ctx.ui.navigate(n === "matrix" ? "/access" : "/access/" + n) }));
     };
     disposables.push(ctx.ui.registerRoute({ path: "/access", mount: page }), ctx.ui.registerRoute({ path: "/access/:tab", mount: page }));
     if (admin) disposables.push(ctx.ui.registerCommand({ id: "nebula.access.open", title: "Open Access: who can do what", keywords: ["access", "roles", "groups", "permissions", "security", "admin", "who can"], run: () => ctx.ui.navigate("/access") }));

@@ -546,7 +546,7 @@ paths:
       x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [store]
-      summary: Active, pending and previous version of a registry-installed extension, with permissions awaiting approval (admin)
+      summary: Active, pending and previous version of a registry-installed extension, with permissions awaiting approval (admin). An extension not installed from a registry answers 200 with no versions.
       x-nebula-mcp: { readOnly: true }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ExtensionVersions" } } } }

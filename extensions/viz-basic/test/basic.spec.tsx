@@ -138,9 +138,11 @@ test("reduce and toneOf", () => {
 test("timeseries: line chart draws one path per series, legend hides and shows (Shift solos)", async () => {
   const m = mountType(timeseries, [fx("timeseries", "wide")]);
   assert.equal(m.qa("path.nbc-line").length, 3); assert.equal(m.qa("path.nbc-area").length, 0);
-  const btn = m.q("[data-series='value{svc=\"api\"}']"); await click(btn);
+  // P9-17: the legend names a series by its label value, not value{svc="api"}
+  assert.equal(m.qa("[data-series^='value{']").length, 0, "no legend entry reads value{...}");
+  const btn = m.q("[data-series='api']"); await click(btn);
   assert.equal(m.qa("path.nbc-line").length, 2); assert.equal(btn.getAttribute("aria-pressed"), "false");
-  await fire(m.q("[data-series='value{svc=\"web\"}']"), "click", { shiftKey: true });
+  await fire(m.q("[data-series='web']"), "click", { shiftKey: true });
   assert.equal(m.qa("path.nbc-line").length, 1, "shift shows only this series");
 });
 test("timeseries: area mode, step interpolation, line width, thresholds, fixed axis, legend off", () => {

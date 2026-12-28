@@ -39,6 +39,12 @@ function addMessage(raw: string, kind: "user" | "group"): string {
 const LEVELS = [{ value: "read", label: "Can view" }, { value: "write", label: "Can edit" }];
 const ROW_LEVELS = [{ value: "visible", label: "Can find" }, ...LEVELS, { value: "manage", label: "Can manage" }];
 const levelLabel = (l: string) => ROW_LEVELS.find((x) => x.value === l)?.label ?? l;
+/** A group as people read it: "a (local group)", never the internal id `local:a`. A bare name is a role the grant was made to before local groups existed. */
+export function groupLabel(id: string): string {
+  if (id.startsWith("local:")) return `${id.slice(6)} (local group)`;
+  if (id.startsWith("idp:")) return `${id.slice(4)} (identity provider group)`;
+  return id;
+}
 /** The strongest level of the rows we know, for the "who has access" select when a person holds several. */
 const rowLevel = (l: string) => (l === "delete" || l === "share" ? "manage" : l);
 
@@ -61,7 +67,8 @@ export function ShareDialog({ ctx, id, name, onClose, onChanged }: { ctx: Extens
     if (!canShareNow) return;
     let live = true;
     const list = async (path: string, pick: (j: any) => string[]): Promise<string[] | null> => { try { const r = await ctx.api.fetch(path); return r.ok ? pick(await r.json()) : null; } catch { return null; } };
-    void Promise.all([list("/v1/auth/roles", (j) => (j.items ?? []).map((x: { name: string }) => x.name)), admin ? list("/v1/auth/users", (j) => (j.items ?? []).filter((x: { disabled?: boolean }) => !x.disabled).map((x: { username: string }) => x.username)) : Promise.resolve(null as string[] | null)])
+    // the group box lists the groups an administrator can read (local and identity provider ones, by name); others still get their own roles
+    void Promise.all([admin ? list("/v1/access/groups", (j) => (j.items ?? []).map((x: { name: string }) => x.name)) : Promise.resolve(null as string[] | null), admin ? list("/v1/auth/users", (j) => (j.items ?? []).filter((x: { disabled?: boolean }) => !x.disabled).map((x: { username: string }) => x.username)) : Promise.resolve(null as string[] | null)])
       .then(([groups, users]) => { if (live) setNames({ groups: [...new Set([...ctx.user.roles, ...(groups ?? [])])].slice(0, 200), users: (users ?? []).slice(0, 200), usersListed: users !== null }); });
     return () => { live = false; };
   }, [ctx, admin, canShareNow]);
@@ -101,10 +108,10 @@ export function ShareDialog({ ctx, id, name, onClose, onChanged }: { ctx: Extens
               <li class="sh-row" data-testid="share-row-owner"><span class="sh-who">{a.ownedByMe ? "You" : a.workspace ? "The workspace" : "The owner"}</span><span class="nb-hint">Owner</span></li>
               {(a.grants ?? []).filter((g) => g.kind !== "everyone").map((g) => (
                 <li class="sh-row" key={g.kind + g.id} data-testid={`share-row-${g.kind}-${g.id}`}>
-                  <span class="sh-who">{g.kind === "group" ? `Group ${g.id}` : g.name || g.id}</span>
-                  <Select aria-label={`Access for ${g.name || g.id}`} data-testid={`share-level-${g.kind}-${g.id}`} disabled={busy} value={rowLevel(g.level)} options={ROW_LEVELS}
+                  <span class="sh-who">{g.kind === "group" ? `Group ${groupLabel(g.id)}` : g.name || g.id}</span>
+                  <Select aria-label={`Access for ${g.kind === "group" ? groupLabel(g.id) : g.name || g.id}`} data-testid={`share-level-${g.kind}-${g.id}`} disabled={busy} value={rowLevel(g.level)} options={ROW_LEVELS}
                     onChange={(e) => void grant(g.kind, g.id, (e.currentTarget as HTMLSelectElement).value)} />
-                  <Button variant="ghost" size="sm" disabled={busy} data-testid={`share-remove-${g.kind}-${g.id}`} aria-label={`Remove ${g.name || g.id}`} onClick={() => void revoke(g.kind, g.id)}>Remove</Button>
+                  <Button variant="ghost" size="sm" disabled={busy} data-testid={`share-remove-${g.kind}-${g.id}`} aria-label={`Remove ${g.kind === "group" ? groupLabel(g.id) : g.name || g.id}`} onClick={() => void revoke(g.kind, g.id)}>Remove</Button>
                 </li>
               ))}
             </ul>

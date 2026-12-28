@@ -556,7 +556,10 @@ func TestInstalledStateIsTenantScoped(t *testing.T) {
 	h := newHarness(t)
 	h.pub.release("1.0.0", nil, &h.key)
 	h.do("POST", "/v1/store/extensions/"+ext+"/install", "adm-a", map[string]any{})
-	h.wantErr(h.do("GET", "/v1/extensions/"+ext+"/versions", "adm-b", nil), 404, "not_found")
+	// another tenant sees no versions of it (P9-16: an empty answer, not a 404)
+	if v := h.do("GET", "/v1/extensions/"+ext+"/versions", "adm-b", nil); v.Status != 200 || v.Body["active"] != nil || v.Body["pending"] != nil || v.Body["previous"] != nil {
+		t.Fatalf("adm-b must see no versions: %d %v", v.Status, v.Raw)
+	}
 	h.wantErr(h.do("POST", "/v1/extensions/"+ext+"/rollback", "adm-b", nil), 409, "no_previous_version")
 }
 

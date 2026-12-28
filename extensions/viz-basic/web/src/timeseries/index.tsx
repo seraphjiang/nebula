@@ -4,7 +4,7 @@
 import { useMemo, useState } from "preact/hooks";
 import type { Frame } from "@nebula/sdk";
 import { downsample, formatFull, formatTime, formatValue, linePath, medianStep, nearestIndex, niceTicks, timeTicks, type SeriesLike } from "../kit";
-import { color, legendBox, maxOf, minOf, selection, seriesOf, toneColor, type Threshold } from "../common";
+import { color, legendBox, maxOf, minOf, selection, seriesNamer, seriesOf, toneColor, type Threshold } from "../common";
 import { defineType, hasRoom, type ViewProps } from "../runtime";
 
 export const MAX_SERIES = 24;
@@ -33,7 +33,11 @@ function View(p: ViewProps<Options>) {
   const [off, setOff] = useState<ReadonlySet<string>>(new Set());
   const [drag, setDrag] = useState<{ a: number; b: number } | null>(null);
   const [anchor, setAnchor] = useState<number | null>(null);
-  const all = useMemo(() => seriesOf(p.input.frames as Frame[]).filter((s) => s.points.length), [p.input.frames]);
+  // P9-17: the legend names a series by what tells it apart ("frontend"), not by the field name and every label (`value{service="frontend"}`); a repeat gets a number so names stay keys
+  const all = useMemo(() => {
+    const ser = seriesOf(p.input.frames as Frame[]).filter((s) => s.points.length), name = seriesNamer(ser), seen = new Map<string, number>();
+    return ser.map((s) => { const n = name(s), k = seen.get(n) ?? 0; seen.set(n, k + 1); return { ...s, name: k ? `${n} (${k + 1})` : n }; });
+  }, [p.input.frames]);
   const shown = useMemo(() => all.slice(0, MAX_SERIES).map((s, i) => ({ s, i })).filter((x) => !off.has(x.s.name)), [all, off]);
   const stacked = o.stacking !== "none", pct = o.stacking === "percent", area = o.mode === "area" || stacked;
   const legendH = o.legend.show && all.length > 1 ? legendBox(all.slice(0, MAX_SERIES).map((x) => x.name), w).height : 0, ph = Math.max(60, h - legendH);

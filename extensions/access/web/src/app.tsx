@@ -11,6 +11,7 @@ import { useStore } from "./common";
 import type { Store } from "./store";
 
 export type Tab = "matrix" | "groups" | "roles";
+const TAB_NAME: Record<Tab, string> = { matrix: "Who can do what", groups: "Groups", roles: "Roles" };
 const DISMISS = "nebula.access.checklist.dismissed";
 const dismissed = () => { try { return localStorage.getItem(DISMISS) === "1"; } catch { return false; } };
 const setDismissed = (v: boolean) => { try { if (v) localStorage.setItem(DISMISS, "1"); else localStorage.removeItem(DISMISS); } catch { /* no storage: the list comes back on the next visit */ } };
@@ -23,14 +24,14 @@ function Checklist({ items, onGo, onHide }: { items: Check[]; onGo: (t: Tab) => 
         <li key={i.id} data-done={i.done ? "yes" : "no"} data-testid={`check-${i.id}`}>
           <Icon name={i.done ? "check" : "alert-circle"} size={16} />
           <span class="ac-check-t"><strong>{i.title}</strong><span class="ac-why">{i.done ? "Done. " : ""}{i.detail}</span></span>
-          {!i.done && <Button size="sm" variant="outline" onClick={() => onGo(i.tab)}>Go</Button>}
+          {!i.done && <Button size="sm" variant="outline" data-testid={`check-go-${i.id}`} onClick={() => onGo(i.tab)}>{`Go to ${TAB_NAME[i.tab]}`}</Button>}
         </li>
       ))}</ul>
     </Card>
   );
 }
 
-export function AccessApp({ x, tab, onTab }: { x: Store; tab: Tab; onTab: (t: Tab) => void }) {
+export function AccessApp({ x, tab, onTab, go }: { x: Store; tab: Tab; onTab: (t: Tab) => void; go?: (path: string) => void }) {
   const st = useStore(x);
   const { mode, pick, group } = st.ui;
   const setMode = (m: "person" | "resource") => x.setUi({ mode: m });
@@ -45,7 +46,7 @@ export function AccessApp({ x, tab, onTab }: { x: Store; tab: Tab; onTab: (t: Ta
   const matrix = (
     <div class="ac-split">
       <Matrix dir={dir} picked={pick} onPick={setPick} mode={mode} onMode={setMode} />
-      {subject && <SubjectPanel x={x} dir={dir} actor={actor} subject={subject} busy={busy} onClose={() => setPick(null)} />}
+      {subject && <SubjectPanel go={go} x={x} dir={dir} actor={actor} subject={subject} busy={busy} onClose={() => setPick(null)} />}
     </div>
   );
   return (
@@ -57,7 +58,7 @@ export function AccessApp({ x, tab, onTab }: { x: Store; tab: Tab; onTab: (t: Ta
       ) : st.error ? <ErrorState title="Could not load access" message={st.error.text} onRetry={() => void x.load()} retrying={st.loading} testId="load-error" />
         : !st.loaded ? <div data-testid="loading"><Skeleton lines={6} /></div> : (
           <>
-            {!hidden && tab === "matrix" && <Checklist items={items} onGo={onTab} onHide={() => { setHidden(true); setDismissed(true); }} />}
+            {!hidden && tab === "matrix" && !subject && <Checklist items={items} onGo={onTab} onHide={() => { setHidden(true); setDismissed(true); }} />}
             {st.truncated && <Alert tone="info">Only the first 200 data sources are listed.</Alert>}
             <Tabs label="Access" value={tab} onChange={(t) => onTab(t as Tab)} tabs={[
               { id: "matrix", label: "Who can do what", content: matrix },

@@ -64,7 +64,7 @@ test("sign-in shows the expiry notice, reports bad credentials and offers SSO on
   assert.match(m.text(), /Enter your username\./); assert.match(m.text(), /Enter your password\./); // field level errors, one per empty field
   await type(field(m, "Username"), "alice"); await type(field(m, "Password"), "pw");
   await submit(m.q("form"));
-  assert.match(m.q('[role="alert"]').textContent!, /invalid username or password/);
+  assert.match(m.q('[role="alert"]').textContent!, /invalid username or password\./i);
   assert.equal(done, 0);
   m.unmount();
 
