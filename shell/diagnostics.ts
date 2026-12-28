@@ -73,7 +73,8 @@ export function createDiagnostics(o: { enabled(): boolean; base: string; /** The
     pageAccess: () => access.map((a) => ({ ...a })),
     // Always kept (it is an audit trail of what extensions read), unlike requests, which are only recorded while devtools are on.
     recordPageAccess(a) { access.push(a); if (access.length > 200) access.splice(0, access.length - 200); },
-    journeys: () => (o.enabled() ? journeys() : []),
+    // every journey carries its trust label: content is a claim of the client until extension bound tokens exist (X32.2, R48-01)
+    journeys: () => (o.enabled() ? journeys().map((j) => ({ ...(j as object), trust: "client-claimed" })) : []),
     setJourneys(f) { journeys = f; },
     clear() { reqs.length = 0; },
   };

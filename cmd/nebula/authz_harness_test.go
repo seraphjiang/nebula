@@ -55,7 +55,7 @@ func startAuthzServer(t *testing.T) *authzServer {
 	l.Close()
 	var stderr lockedBuf
 	srv := exec.Command(bin, "serve", "--dev", "--auth", "--auth-tenant", "local", "--auth-insecure-cookies", "--agent-provider", "fake", "--addr", addr, "--home", home, "--extensions", filepath.Join(home, "extensions"))
-	srv.Env = append(os.Environ(), "NEBULA_TEST_MODE=1")
+	srv.Env = append(os.Environ(), "NEBULA_TEST_MODE=1", "NEBULA_JOURNEY_MODE=server")
 	srv.Stderr = &stderr
 	must(t, srv.Start())
 	done := make(chan struct{})

@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"strconv"
 	"strings"
@@ -161,4 +162,95 @@ func returnsToken(sp *spec.Spec, op *spec.Operation) bool {
 		}
 	}
 	return false
+}
+
+// secretProps are property names that mean a response carries a credential (R48-11). A match is judged on the lower case name.
+func secretPropName(n string) bool {
+	l := strings.ToLower(n)
+	for _, w := range []string{"secret", "token", "password", "passwd", "credential", "apikey", "api_key", "privatekey", "private_key"} {
+		if strings.Contains(l, w) {
+			return true
+		}
+	}
+	return l == "key"
+}
+
+// walkSecretProps follows $ref and returns the secret looking property names of a schema (depth bounded, cycles cut).
+func walkSecretProps(sp *spec.Spec, node any, seen map[string]bool, depth int, out *[]string) {
+	if depth > 8 {
+		return
+	}
+	switch v := node.(type) {
+	case map[string]any:
+		if ref, ok := v["$ref"].(string); ok {
+			if seen[ref] {
+				return
+			}
+			seen[ref] = true
+			cur := any(sp.Raw)
+			for _, part := range strings.Split(strings.TrimPrefix(ref, "#/"), "/") {
+				m, _ := cur.(map[string]any)
+				cur = m[part]
+			}
+			walkSecretProps(sp, cur, seen, depth+1, out)
+			return
+		}
+		if props, ok := v["properties"].(map[string]any); ok {
+			for name, p := range props {
+				if secretPropName(name) {
+					*out = append(*out, name)
+				}
+				walkSecretProps(sp, p, seen, depth+1, out)
+			}
+		}
+		for _, k := range []string{"items", "allOf", "oneOf", "anyOf", "additionalProperties"} {
+			walkSecretProps(sp, v[k], seen, depth+1, out)
+		}
+	case []any:
+		for _, x := range v {
+			walkSecretProps(sp, x, seen, depth+1, out)
+		}
+	}
+}
+
+// secretLintReviewed lists operations whose success response has a secret looking property that is not a secret (reviewed, with the reason).
+var secretLintReviewed = map[string]string{}
+
+// TestEveryPostWithASecretInItsResponseIsFlagged is the spec lint of R48-11: a POST whose 2xx response schema has a property named
+// secret, token, password, key or credential must carry x-nebula-secret-response (so the idempotency cache never stores the value).
+func TestEveryPostWithASecretInItsResponseIsFlagged(t *testing.T) {
+	sp, err := spec.Parse(api.Spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths, _ := sp.Raw["paths"].(map[string]any)
+	checked := 0
+	for _, op := range sp.Ops {
+		if op.Method != http.MethodPost {
+			continue
+		}
+		item, _ := paths[op.Path].(map[string]any)
+		ov, _ := item["post"].(map[string]any)
+		rs, _ := ov["responses"].(map[string]any)
+		var found []string
+		for code, r := range rs {
+			if !strings.HasPrefix(code, "2") {
+				continue
+			}
+			walkSecretProps(sp, r, map[string]bool{}, 0, &found)
+		}
+		checked++
+		if len(found) > 0 && !op.SecretResponse && secretLintReviewed[op.ID] == "" {
+			t.Errorf("%s returns %v but is not flagged x-nebula-secret-response (flag it, or review it into secretLintReviewed with a reason)", op.ID, found)
+		}
+	}
+	if checked < 30 {
+		t.Fatalf("only %d POST operations scanned", checked)
+	}
+	// the lint itself: an unflagged copy of createToken is caught
+	var found []string
+	walkSecretProps(sp, map[string]any{"$ref": "#/components/schemas/Token"}, map[string]bool{}, 0, &found)
+	if len(found) == 0 {
+		t.Error("the walker does not see the Token secret")
+	}
 }

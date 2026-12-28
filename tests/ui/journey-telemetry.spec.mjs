@@ -111,8 +111,9 @@ test.describe("journey telemetry", () => {
       expect(one.user).toBeTruthy();
       expect(one.mode).toBe("server");
       expect(one.steps.length).toBeGreaterThan(2);
-      expect(one.steps.some((s) => s.source === "ext-unverified" && s.ext.id === "nebula.trace")).toBe(true);
-      expect(one.steps.some((s) => s.source === "shell" && s.action.kind === "load")).toBe(true);
+      expect(one.trust).toBe("client-claimed"); // R48-01: nothing is labelled shell until extension bound tokens exist
+      expect(one.steps.every((s) => s.source === "client-claimed")).toBe(true);
+      expect(one.steps.some((s) => s.ext?.id === "nebula.trace")).toBe(true);
       expect(one.steps.find((s) => s.action.kind === "load").action.target).toBe("nav:nebula.trace");
       // the registered range parameters are kept, the unregistered ones are only named
       const load = one.steps.find((s) => s.action.kind === "load");

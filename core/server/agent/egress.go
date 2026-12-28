@@ -32,6 +32,9 @@ var secretPatterns = []secretPattern{
 	{regexp.MustCompile(`\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})`), redactedMark}, // GitHub
 	{regexp.MustCompile(`\bxox[abprs]-[A-Za-z0-9\-]{10,}`), redactedMark},                               // Slack
 	{regexp.MustCompile(`\bnbl_[A-Za-z0-9_\-]{12,}`), redactedMark},                                     // Nebula tokens
+	// R48-12: the whole Authorization / Proxy-Authorization header value (Digest and Negotiate values hold spaces, commas and quotes).
+	{regexp.MustCompile(`(?i)\b((?:proxy-)?authorization\s*:[ \t]*)[^\r\n]+`), "${1}" + redactedMark},
+	{regexp.MustCompile(`(?i)("(?:proxy-)?authorization"\s*:\s*")(?:[^"\\]|\\.)*"`), "${1}" + redactedMark + `"`},
 	// R47-03: whole Cookie / Set-Cookie header lines and JSON header members (values hold spaces and semicolons).
 	{regexp.MustCompile(`(?i)\b((?:set-)?cookie\s*:[ \t]*)[^\r\n"]+`), "${1}" + redactedMark},
 	{regexp.MustCompile(`(?i)("(?:set-)?cookie"\s*:\s*")[^"]*"`), "${1}" + redactedMark + `"`},

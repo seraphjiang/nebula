@@ -93,26 +93,28 @@ type Result struct {
 
 // Journey is what the read API returns.
 type Journey struct {
-	ID         string          `json:"id"`
-	User       string          `json:"user"`
-	UserName   string          `json:"userName,omitempty"`
-	Tenant     string          `json:"tenant,omitempty"`
-	Actor      string          `json:"actor,omitempty"`
-	Name       string          `json:"name,omitempty"`
-	StartedAt  string          `json:"startedAt"`
-	EndedAt    string          `json:"endedAt,omitempty"`
-	IngestedAt string          `json:"ingestedAt,omitempty"`
-	Session    string          `json:"session,omitempty"`
-	App        string          `json:"app,omitempty"`
-	Viewport   string          `json:"viewport,omitempty"`
-	Locale     string          `json:"locale,omitempty"`
-	Theme      string          `json:"theme,omitempty"`
-	TraceID    string          `json:"traceId,omitempty"`
-	Mode       string          `json:"mode,omitempty"`
-	StepCount  int             `json:"stepCount"`
-	Outcome    string          `json:"outcome"`
-	Steps      json.RawMessage `json:"steps,omitempty"`
-	Logs       json.RawMessage `json:"logs,omitempty"`
+	ID         string `json:"id"`
+	User       string `json:"user"`
+	UserName   string `json:"userName,omitempty"`
+	Tenant     string `json:"tenant,omitempty"`
+	Actor      string `json:"actor,omitempty"`
+	Name       string `json:"name,omitempty"`
+	StartedAt  string `json:"startedAt"`
+	EndedAt    string `json:"endedAt,omitempty"`
+	IngestedAt string `json:"ingestedAt,omitempty"`
+	Session    string `json:"session,omitempty"`
+	App        string `json:"app,omitempty"`
+	Viewport   string `json:"viewport,omitempty"`
+	Locale     string `json:"locale,omitempty"`
+	Theme      string `json:"theme,omitempty"`
+	TraceID    string `json:"traceId,omitempty"`
+	Mode       string `json:"mode,omitempty"`
+	StepCount  int    `json:"stepCount"`
+	Outcome    string `json:"outcome"`
+	// Trust says how far the content can be believed: always client-claimed until X32.2 (R48-01). Shown wherever journeys are shown.
+	Trust string          `json:"trust"`
+	Steps json.RawMessage `json:"steps,omitempty"`
+	Logs  json.RawMessage `json:"logs,omitempty"`
 }
 
 // Page is the list answer. Lists omit steps and logs.

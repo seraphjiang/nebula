@@ -58,3 +58,13 @@ Assets: the level record, the policy tables (roles, grants, groups, epochs), the
 ## 6. Consequences
 
 New: level store and guard (`core/server/seclevel`), `/v1/security/*`, `nebula security` CLI, extension manifest `engines.securityLevel`, conformance kit, the access search. Costs: first party extensions and several core services are re-implemented (`docs/POLICY-ENGINE.md` section 9), every task carries test work, and operators lose the ability to quietly loosen things; the benefit is a statement ("this site is `strict`") that is true and checkable. Phases and sizes: `docs/BACKLOG.md` X37.
+
+## Amendments from review pass 48 (R48-06 to R48-10)
+
+- **Bundle stamps are advisory (R48-06).** An import or migration bundle never changes the stored level. A stamp above the site level is refused or routed through the normal raise flow; only the host restore CLI into an empty state directory may adopt a backup stamp. No API path writes the level tables except the raise flow.
+- **Recovery tokens (R48-07).** Single use, bound to the minting operator and the redeeming address, hash only in logs, witnessed. A recovery session cannot add or elevate an admin at `strict` or `hardened` without two tokens from two operators and the level's step-up and four eyes.
+- **Four eyes on the target level, one step at a time (R48-08).** A raise to `strict` or `hardened` needs a second admin whatever the current level; levels cannot be skipped; the impact report lists the admins who can still sign in.
+- **First start is audited (R48-09).** `security.level.initial` in the audit chain, `site_born_at_level` in the sealed record and the anchor; a data directory with level audit events and no record refuses to start.
+- **Public health is minimal (R48-10).** `/healthz` says only `degraded`; the reason is on the authenticated admin status and the banner.
+
+Details: `docs/SECURITY-LEVELS.md` sections 5.1, 5.2, 5.3, 6 and 7, and `docs/POLICY-ENGINE.md` section 9.

@@ -118,6 +118,9 @@ func init() {
 				env.ProxyAuth.WithMapper(svc.MapProxy) // proxied identities become stored users with roles
 				env.Log.Info("auth: trusted-proxy identities are mapped to identity module users")
 			}
+			if env.Services != nil {
+				env.Services.Identity = svc
+			}
 			hooks.resourceMetadata = svc.ResourceMetadataURL()
 			return svc.Module(), db, nil
 		}

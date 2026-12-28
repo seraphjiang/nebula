@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"io"
 
+	"nebula.dev/nebula/core/server/audit"
 	"nebula.dev/nebula/core/server/config"
 	"nebula.dev/nebula/core/server/httpapi"
 	"nebula.dev/nebula/core/server/journey"
@@ -26,8 +28,8 @@ func init() {
 	RegisterServeModule(ServeModule{Name: "journey", Flags: func(*flag.FlagSet) func(ServeEnv) (httpapi.Module, io.Closer, error) {
 		return func(env ServeEnv) (httpapi.Module, io.Closer, error) {
 			o := journey.Options{Log: env.Log}
-			if env.Services != nil && env.Services.Audit != nil {
-				o.Audit = env.Services.Audit
+			if env.Services != nil {
+				o.Audit = strictAudit{env.Services} // reads of other people's journeys fail closed when the audit log is missing (S-030)
 			}
 			if env.Config != nil {
 				cf := env.Config
@@ -37,6 +39,15 @@ func init() {
 			if err != nil {
 				return httpapi.Module{}, nil, err
 			}
+			// User removal erases the person's journeys (S-029). Without the identity service there is no local user removal in this
+			// process (people come from a proxy or test login and are removed elsewhere): the recording stays on and the operator is warned
+			// that journeys then follow retention only.
+			if env.Services != nil && env.Services.Identity != nil {
+				env.Services.Identity.OnUserRemoved(func(_ context.Context, tn, id string) error { return svc.DeleteUser(tn, id) })
+			} else {
+				env.Log.Warn("journey: identity is off, so user removal cannot erase journeys; they follow the retention period only")
+			}
+			svc.MarkErasureWired()
 			return svc.Module(), svc, nil
 		}
 	}})
@@ -59,4 +70,14 @@ func journeyMode(cf *config.Config, ctx context.Context, dev bool) journey.Mode 
 func journeySettings(cf *config.Config, ctx context.Context, dev bool) journey.Settings {
 	v := cf.For(ctx)
 	return journey.Settings{Mode: journeyMode(cf, ctx, dev), RetentionDays: int(v.Int(journey.KeyRetention)), SamplePct: int(v.Int(journey.KeySample))}
+}
+
+// strictAudit forwards to the audit log and fails when it is not open (unlike lazyAudit): journey reads of other people need the record.
+type strictAudit struct{ s *Services }
+
+func (a strictAudit) Record(ctx context.Context, e audit.Entry) error {
+	if a.s.Audit == nil {
+		return errors.New("audit log is not open")
+	}
+	return a.s.Audit.Record(ctx, e)
 }

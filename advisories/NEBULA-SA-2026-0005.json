@@ -1,0 +1,51 @@
+{
+  "schema": "nebula.advisory/1",
+  "id": "NEBULA-SA-2026-0005",
+  "issuer": "nebula-core",
+  "published": "2026-12-27T23:00:00Z",
+  "modified": "2026-12-27T23:00:00Z",
+  "status": "fixed",
+  "severity": "major",
+  "title": "Journey telemetry labelled steps from any in-realm client as 'shell', so forged activity could be attributed to a person and used as evidence",
+  "summary": "The journey ingest stamped a step with source 'shell' whenever it named no extension, and accepted the actor 'automation' or 'agent' from the payload. Any extension running in the person's session could post forged steps (for example an extension.uninstall command) that an admin would read as that person's activity and that root cause analysis would treat as trusted evidence. Until extension bound tokens exist (X32.2), core now stamps every stored step client-claimed, serves the trust label with every journey and in the developer tools output, and never treats journey steps as evidence (journey.EvidenceEligible is false). Free text in targets and the app field is dropped (codes only), reads and deletes of other people's journeys fail closed without an audit record, a foreign journey id is no longer confirmed, and a user's journeys are erased on user removal. Journey recording is off unless an operator enables it (telemetry.journey.mode=server), and no root cause analysis exists yet.",
+  "cwe": [
+    "CWE-345",
+    "CWE-290",
+    "CWE-778"
+  ],
+  "affected": [
+    {
+      "kind": "core",
+      "versions": "<0.1.1"
+    }
+  ],
+  "fixed": [
+    {
+      "kind": "core",
+      "version": "0.1.1"
+    }
+  ],
+  "action": {
+    "revoke": [],
+    "revokeKeys": [],
+    "minSafeVersion": [],
+    "authorsMustRedo": [],
+    "operatorSteps": [
+      "Update core to 0.1.1 or later",
+      "Treat journeys stored before the update as claims of the client, not as records of what a person did (the API now labels them so)"
+    ],
+    "workaround": "Before updating: leave telemetry.journey.mode at off or local (the default in production)."
+  },
+  "detection": "Journeys stored before the update carry source shell or ext-unverified; none of them is verified.",
+  "references": [
+    "docs/REPLAY.md",
+    "docs/SECURITY-DESIGN-REVIEW.md#s-022"
+  ],
+  "credits": [
+    {
+      "name": "review pass 48 (R48-01)",
+      "role": "finder"
+    }
+  ],
+  "contacts": []
+}

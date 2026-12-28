@@ -203,3 +203,24 @@ func TestAgentAuditIsAppendOnlyAndChained(t *testing.T) {
 		t.Errorf("only %d rows", n)
 	}
 }
+
+// R48-12: Authorization header values are redacted whole, whatever the scheme.
+func TestRedactAuthorizationHeaderValues(t *testing.T) {
+	for _, c := range []struct{ name, in, secret string }{
+		{"digest", `Authorization: Digest username="bob", realm="x", nonce="abc123", uri="/p", response="6629fae49393a05397450978507c4ef1", opaque="zz"`, "6629fae49393a05397450978507c4ef1"},
+		{"digest lower", "authorization: digest username=bob, response=deadbeefdeadbeef", "deadbeefdeadbeef"},
+		{"negotiate", "Authorization: Negotiate YIIB0gYGKwYBBQUCoIIBxjCCAcKgDTAL", "YIIB0gYGKwYBBQUCoIIBxjCCAcKgDTAL"},
+		{"aws sigv4", "Authorization: AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20260101/x, Signature=abcdef0123456789", "abcdef0123456789"},
+		{"proxy", "Proxy-Authorization: Digest response=\"cafebabecafebabe\"", "cafebabecafebabe"},
+		{"json", `{"Authorization":"Digest response=\"cafebabecafe\", nc=1"}`, "cafebabecafe"},
+		{"bearer", "Authorization: Bearer abcdefghijklmnop", "abcdefghijklmnop"},
+	} {
+		got, n := Redact("GET /x\n" + c.in + "\nHost: h")
+		if strings.Contains(got, c.secret) || n == 0 {
+			t.Errorf("%s: %q (n=%d)", c.name, got, n)
+		}
+		if !strings.Contains(got, "Host: h") {
+			t.Errorf("%s: the next header line was eaten: %q", c.name, got)
+		}
+	}
+}
