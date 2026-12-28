@@ -672,3 +672,11 @@ Design done: `docs/adr/0005-security-levels-and-policy-engine.md`, `docs/SECURIT
 - [x] R50-05 Share dialog user lookup enumerates user names (ErrUnknownPrincipal vs success; the dry run writes no audit row; no rate limit). Uniform answer, audit, rate limit. FIXED (60 lookups a minute per person, audit incl. dry run, one answer).
 - [x] R50-03 MigrateManaged runs in place at every start with no snapshot and no persisted report; colliding keys renamed `-mN` change URLs. Snapshot before, persisted report, run once. FIXED (ext_kv_snapshot, ext_kv_migrations, once at start via MigrateManagedOnce, renames audited and logged at warn; renaming itself is kept because dropping data is worse).
 - [x] R50-06..10 nits: `sharing.everyone_write` is a business preference, not a one-way security floor; audit row is in a separate DB before commit (document "same transaction" honestly); Filter can return type-level actions such as "create" in the Can list; managed owner marker `r:` may collide with a user id `r:`; Create with opts.Grants must resolve grants through the Directory.
+
+### Reviewer pass 51 (2026-12-28) — verified R50-02..10; details in the review feedback file 20261228-pass51
+- [ ] R51-01 (first: privacy) `ext_kv_snapshot` keeps user dashboard content forever; extension purge (`extkv.go` ~114), user erasure and tenant delete do not touch it. Include it in erasure/purge/tenant delete, add a retention window and a purge command, regression test.
+- [ ] R51-03 = R50-01 residual: the id oracle on managed create. Server-assigned ids or a per-owner id namespace; the 20/min limit is per process and several accounts multiply it.
+- [ ] R51-04 Advisory NEBULA-SA-2026-0009: published time later than the fix commits; state the R50-01 residual instead of calling it fixed; fill `fixed[]` at release.
+- [ ] R51-06 Confirm the shell gates session-only operations (grants) for in-realm extensions until X32.2 (tokens are blocked, but extensions in the shell realm run with the user's session).
+- [ ] R51-02/05 nits: snapshot only the first managed key of a run (latent, one managed key today); legacy rows that reappear after the done marker (restore, old binary) stay invisible until a manual `nebula access migrate` — document it.
+- [ ] CHANGELOG: if Search used to index other people's personal dashboards before X36.5a, say that this is a visible change.
