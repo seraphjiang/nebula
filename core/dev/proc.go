@@ -10,6 +10,14 @@ import (
 	"time"
 )
 
+// ServerShutdownGrace is how long `nebula serve` lets in-flight requests finish after SIGTERM (http.Server.Shutdown).
+// The launcher waits longer than this before killing, so a server that is still shutting down gracefully on a loaded
+// machine is never killed; only one that ignores SIGTERM is.
+const ServerShutdownGrace = 10 * time.Second
+
+// killAfter is the SIGTERM-to-SIGKILL window: the server's grace plus a margin for process teardown and a loaded box.
+const killAfter = ServerShutdownGrace + 5*time.Second
+
 // Child is a running server instance owned by the supervisor.
 type Child interface {
 	Stop() error
@@ -101,7 +109,7 @@ func (w *lineWriter) emit(s string) {
 func (c *procChild) Done() <-chan struct{} { return c.done }
 
 // Stop asks the process to exit (SIGTERM, which the server handles with a graceful shutdown) and kills it if it
-// has not exited after five seconds.
+// has not exited after killAfter (the server's own grace plus a margin).
 func (c *procChild) Stop() error {
 	select {
 	case <-c.done:
@@ -112,7 +120,7 @@ func (c *procChild) Stop() error {
 	select {
 	case <-c.done:
 		return nil
-	case <-time.After(5 * time.Second):
+	case <-time.After(killAfter):
 		_ = c.cmd.Process.Kill()
 		<-c.done
 		return nil

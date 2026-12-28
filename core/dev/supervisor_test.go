@@ -497,7 +497,10 @@ func TestServeAppliesBatchesFromTheWatcher(t *testing.T) {
 	first := r.servedBy()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	changes, err := Watch(ctx, r.root, 15*time.Millisecond, 40*time.Millisecond)
+	// The quiet window is generous so that the three writes below land inside it even when the box is so
+	// loaded that a write stalls for a while; it must still be what coalesces them into one restart.
+	const quiet = 400 * time.Millisecond
+	changes, err := Watch(ctx, r.root, 15*time.Millisecond, quiet)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -508,14 +511,14 @@ func TestServeAppliesBatchesFromTheWatcher(t *testing.T) {
 	put(t, r.root, "core/server/a.go", "package a // one")
 	put(t, r.root, "core/server/b.go", "package a // two")
 	put(t, r.root, "core/server/c.go", "package a // three")
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(15 * time.Second)
 	for r.servedBy() == first && time.Now().Before(deadline) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	if r.servedBy() == first {
 		t.Fatal("file change never reached the running server")
 	}
-	time.Sleep(150 * time.Millisecond)
+	time.Sleep(2 * quiet) // a split burst would have produced its second restart by now
 	if r.ln.starts() != 2 {
 		t.Errorf("a burst of three saves caused %d restarts, want 1", r.ln.starts()-1)
 	}
