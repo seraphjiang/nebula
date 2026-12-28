@@ -7,7 +7,7 @@ import { ago } from "../../../_shared/src/ago";
 import { Editor } from "./editor";
 import { History, RunBadge, RunView, StartForm } from "./run";
 import { Who } from "./who";
-import { blankWorkflow, can, clone, plainProblem, said, slugify, type Access, type Def, type Path, type Plain, type Said } from "./model";
+import { wfPath, blankWorkflow, can, clone, plainProblem, said, slugify, type Access, type Def, type Path, type Plain, type Said } from "./model";
 import type { Api, RunRec, WorkflowRow } from "./store";
 
 export type Tab = "edit" | "run" | "runs" | "who";
@@ -49,10 +49,10 @@ export function WorkflowList({ api, nav }: { api: Api; nav: Nav }) {
               <thead><tr><th scope="col">Workflow</th><th scope="col">Runs as</th><th scope="col">Last run</th><th scope="col"><span class="nb-sr">Actions</span></th></tr></thead>
               <tbody>{rows.map((w) => { const r = last[w.id]; return (
                 <tr key={w.id} data-testid="wf-row" data-id={w.id}>
-                  <th scope="row" class="wf-name"><a href={`/workflows/${w.id}`} onClick={(e) => { e.preventDefault(); nav.go(`/workflows/${w.id}`); }} data-testid={`wf-open-${w.id}`}>{w.title || w.id}</a><span class="wf-id">{w.id}</span></th>
+                  <th scope="row" class="wf-name"><a href={wfPath(w.id)} onClick={(e) => { e.preventDefault(); nav.go(wfPath(w.id)); }} data-testid={`wf-open-${w.id}`}>{w.title || w.id}</a><span class="wf-id">{w.id}</span></th>
                   <td>{w.runAs === "creator" ? "Its creator" : w.runAs === "service" ? "A service" : "Whoever starts it"}</td>
                   <td data-testid={`wf-last-${w.id}`}>{r === undefined ? <span class="wf-note">Checking...</span> : r ? <><RunBadge state={r.state} /> <span class="wf-note">{ago(r.startedAt ?? r.createdAt)}</span></> : <span class="wf-note">Not run yet</span>}</td>
-                  <td class="wf-acts"><Button size="sm" variant="outline" onClick={() => nav.go(`/workflows/${w.id}/run`)} aria-label={`Run ${w.title || w.id}`} data-testid={`wf-run-${w.id}`}>Run</Button><Button size="sm" variant="ghost" onClick={() => nav.go(`/workflows/${w.id}`)} aria-label={`Edit ${w.title || w.id}`}>Edit</Button></td>
+                  <td class="wf-acts"><Button size="sm" variant="outline" onClick={() => nav.go(wfPath(w.id, "run"))} aria-label={`Run ${w.title || w.id}`} data-testid={`wf-run-${w.id}`}>Run</Button><Button size="sm" variant="ghost" onClick={() => nav.go(wfPath(w.id))} aria-label={`Edit ${w.title || w.id}`}>Edit</Button></td>
                 </tr>); })}</tbody>
             </table>
           </div>
@@ -72,7 +72,7 @@ function RunOnly({ api, id, runId, nav }: { api: Api; id: string; runId: string;
     let params: Record<string, unknown>;
     try { const v = JSON.parse(text || "{}"); if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error("x"); params = v; } catch { setErr({ code: "", status: 0, text: "Parameters are a JSON object, like {\"service\": \"api\"}." }); return; }
     setBusy(true);
-    try { const r = await api.start(id, params); nav.go(`/workflows/${id}/run/${r.id}`); } catch (x) { setErr(said(x)); } finally { setBusy(false); }
+    try { const r = await api.start(id, params); nav.go(wfPath(id, "run", r.id)); } catch (x) { setErr(said(x)); } finally { setBusy(false); }
   };
   return (
     <div class="wf-page" data-testid="run-only">
@@ -89,7 +89,7 @@ function RunOnly({ api, id, runId, nav }: { api: Api; id: string; runId: string;
   );
 }
 
-export function WorkflowPage({ api, id, tab, runId, nav, drafts }: { api: Api; id: string; tab: Tab; runId: string; nav: Nav; drafts: Drafts }) {
+export function WorkflowPage({ api, id, tab, runId, nav, drafts, scopes }: { api: Api; id: string; tab: Tab; runId: string; nav: Nav; drafts: Drafts; scopes: readonly string[] }) {
   const isNew = id === "new";
   const key = id;
   const [def, setDef] = useState<Def | null>(() => drafts.get(key)?.def ?? (isNew ? blankWorkflow() : null));
@@ -143,7 +143,7 @@ export function WorkflowPage({ api, id, tab, runId, nav, drafts }: { api: Api; i
     setBusy(true); setSaveErr(null); setNote("");
     try {
       if (isNew) {
-        const w = await api.create(def); drafts.delete(key); drafts.delete(w.id); nav.go(`/workflows/${w.id}`);
+        const w = await api.create(def); drafts.delete(key); drafts.delete(w.id); nav.go(wfPath(w.id));
       } else {
         const w = await api.update(id, def, version);
         const d = clone((w.definition ?? def) as Def);
@@ -160,7 +160,7 @@ export function WorkflowPage({ api, id, tab, runId, nav, drafts }: { api: Api; i
   };
   const start = async (params: Record<string, unknown>) => {
     setStarting(true); setStartErr(null);
-    try { const r = await api.start(id, params); nav.go(`/workflows/${id}/run/${r.id}`); } catch (e) { setStartErr(said(e)); } finally { setStarting(false); }
+    try { const r = await api.start(id, params); nav.go(wfPath(id, "run", r.id)); } catch (e) { setStartErr(said(e)); } finally { setStarting(false); }
   };
 
   // someone who may run it but not open it (the Run permission does not include reading the definition): a plain start box
@@ -171,7 +171,7 @@ export function WorkflowPage({ api, id, tab, runId, nav, drafts }: { api: Api; i
   const blocking = problems.length > 0;
   const title = String(def.title || (isNew ? "New workflow" : id));
   const why = canRun ? "" : isNew ? "Save the workflow first." : "You cannot run this workflow. Someone who can share it needs to give you \"Can run it\" (see Who can run it).";
-  const toTab = (t: string) => { if (t === "edit") nav.go(isNew ? "/workflows/new" : `/workflows/${id}`); else nav.go(`/workflows/${id}/${t}`); };
+  const toTab = (t: string) => { if (t === "edit") nav.go(isNew ? "/workflows/new" : wfPath(id)); else nav.go(wfPath(id, t)); };
   const tabs = isNew ? [{ id: "edit", label: "Edit", content: null as unknown }] : [
     { id: "edit", label: "Edit" }, { id: "run", label: "Run" }, { id: "runs", label: "Runs" }, { id: "who", label: "Who can run it" },
   ];
@@ -185,8 +185,8 @@ export function WorkflowPage({ api, id, tab, runId, nav, drafts }: { api: Api; i
       {runId && <RunView api={api} runId={runId} canCancel onChanged={() => setTick((n) => n + 1)} />}
     </div>
   ) : tab === "runs" ? (
-    runId ? <RunView api={api} runId={runId} canCancel onBack={() => nav.go(`/workflows/${id}/runs`)} onChanged={() => setTick((n) => n + 1)} /> : <History api={api} id={id} refresh={tick} onOpen={(r) => nav.go(`/workflows/${id}/runs/${r}`)} />
-  ) : <Who api={api} id={id} def={def} access={access} onAccess={setAccess} canWrite={canWrite} version={version} />;
+    runId ? <RunView api={api} runId={runId} canCancel onBack={() => nav.go(wfPath(id, "runs"))} onChanged={() => setTick((n) => n + 1)} /> : <History api={api} id={id} refresh={tick} onOpen={(r) => nav.go(wfPath(id, "runs", r))} />
+  ) : <Who api={api} id={id} def={def} access={access} onAccess={setAccess} canWrite={canWrite} version={version} dirty={dirty} scopes={scopes} />;
   return (
     <div class="wf-page" data-testid="workflow" data-id={id}>
       <PageHeader title={title}

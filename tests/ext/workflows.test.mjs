@@ -149,6 +149,16 @@ test("who can run it: execute is its own right, and the text says so", () => {
   assert.match(M.whoCanRun({ run: { as: { kind: "user" } } }, { mine: ["execute"] }).join(" "), /You can run this workflow/);
 });
 
+test("route paths encode every id (R69-03) and the approval preview names what is lent (R69-02)", () => {
+  assert.equal(M.wfPath(), "/workflows");
+  assert.equal(M.wfPath("a/b?c", "runs", "r 1"), "/workflows/a%2Fb%3Fc/runs/r%201");
+  const def = { steps: [{ id: "q", type: "query", datasource: "logs" }, { id: "w", type: "write", target: { kind: "index", datasource: "store", name: "x" } }, { id: "c", type: "workflow.call", workflow: "child" }, { id: "g", type: "sequence", steps: [{ id: "q2", type: "query", datasource: "logs" }] }] };
+  assert.deepEqual(M.authorityPreview(def, ["read", "query"]), { scopes: ["read", "query"], datasources: ["logs", "store"], children: ["child"] });
+  assert.deepEqual(M.authorityPreview({ ...def, run: { as: { kind: "creator", scopes: ["read"] } } }, ["read", "query"]).scopes, ["read"]);
+  assert.match(M.endsText("", 0), /security level/);
+  assert.equal(M.endsText("10", Date.UTC(2026, 0, 1)).includes("security"), false);
+});
+
 test("server refusals become plain sentences", () => {
   assert.match(M.said({ code: "session_required", status: 403 }).text, /signed-in person/);
   assert.match(M.said({ status: 409 }).text, /saved this workflow after you opened it/);

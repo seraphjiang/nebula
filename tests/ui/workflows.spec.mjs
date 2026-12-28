@@ -204,7 +204,19 @@ test.describe("Workflows extension", () => {
     await expect(page.getByTestId("deleg-none")).toContainText("Not approved yet");
     await checkA11y(page, testInfo);
     // a session-only action refused for this credential comes back in plain words
+    const sent = [];
+    page.on("request", (r) => { if (r.method() !== "GET" && /\/delegations/.test(r.url())) sent.push(r.url()); });
+    await page.getByTestId("approve-days").fill("30");
     await page.getByTestId("approve").click();
+    await expect(page.getByRole("dialog")).toContainText("Lend your access to this workflow?");
+    await expect(page.getByTestId("approve-ds")).toContainText("none named");
+    await expect(page.getByTestId("approve-children")).toContainText("none");
+    await expect(page.getByTestId("approve-scopes")).not.toBeEmpty();
+    await expect(page.getByTestId("approve-ends")).not.toContainText("security level");
+    await page.getByRole("button", { name: "Cancel" }).click();
+    expect(sent, "nothing is sent before Approve").toEqual([]);
+    await page.getByTestId("approve").click();
+    await page.getByTestId("approve-confirm").click();
     await expect(page.getByTestId("delegation").or(page.getByTestId("who-error")).first()).toBeVisible();
     if (await page.getByTestId("who-error").count()) await expect(page.getByTestId("who-error")).not.toContainText(/\/v1\/|[{}]/);
     await context.close();
@@ -221,7 +233,15 @@ test.describe("Workflows extension", () => {
     await call("editor", "POST", "/v1/workflows", wf("shared-run", "Shared run", [{ id: "w1", type: "wait", durationMs: 100 }]));
     const e = await open(browser, "/workflows/shared-run/who");
     await e.page.getByTestId("grant-who").fill("nobody-here");
+    const puts = [];
+    e.page.on("request", (r) => { if (r.method() === "PUT" && /\/grants/.test(r.url())) puts.push(r.url()); });
     await e.page.getByTestId("grant-add").click();
+    await expect(e.page.getByRole("dialog")).toContainText('"nobody-here"');
+    await expect(e.page.getByRole("dialog")).toContainText("replaces any other access they have");
+    await e.page.getByRole("button", { name: "Cancel" }).click();
+    expect(puts, "nothing is sent before Allow to run is confirmed").toEqual([]);
+    await e.page.getByTestId("grant-add").click();
+    await e.page.getByTestId("grant-confirm").click();
     await expect(e.page.getByTestId("who-error")).toContainText("cannot be added");
     await expect(e.page.getByTestId("who-error")).not.toContainText(/\/v1\/|[{}]/);
     await expect(e.page.getByTestId("who-none")).toBeVisible();
@@ -244,6 +264,16 @@ test.describe("Workflows extension", () => {
     await v.page.getByTestId("run-start").click();
     await expect(v.page.getByTestId("run-view")).toHaveAttribute("data-state", "succeeded");
     await v.context.close();
+  });
+
+  test("Approve as me is off while the editor has unsaved changes", async ({ browser }) => {
+    const { page, context } = await open(browser, "/workflows/approved");
+    await page.getByTestId("add-step").last().selectOption("wait");
+    await expect(page.getByTestId("dirty")).toBeVisible();
+    await page.getByRole("tab", { name: "Who can run it" }).click();
+    await expect(page.getByTestId("approve")).toBeDisabled();
+    await expect(page.getByTestId("approve-dirty")).toContainText("Save your changes first");
+    await context.close();
   });
 
   test("delete asks first and removes the workflow", async ({ browser }) => {

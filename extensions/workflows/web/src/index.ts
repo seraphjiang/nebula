@@ -17,10 +17,11 @@ export default defineExtension({
     type P = Parameters<Parameters<typeof ctx.ui.registerRoute>[0]["mount"]>[0];
     const list = (props: P) => mountApp(props, () => h(WorkflowList, { api, nav }));
     const one = (props: P) => {
-      const id = props.route.params.id ?? "new";
+      const dec = (v: string | undefined) => { try { return v ? decodeURIComponent(v) : ""; } catch { return v ?? ""; } };
+      const id = dec(props.route.params.id) || "new";
       const t = props.route.params.tab as Tab | undefined;
       const tab: Tab = t && TABS.includes(t) ? t : "edit";
-      return mountApp(props, () => h(WorkflowPage, { api, id, tab: id === "new" ? "edit" : tab, runId: props.route.params.runId ?? "", nav, drafts, key: id }));
+      return mountApp(props, () => h(WorkflowPage, { api, id, tab: id === "new" ? "edit" : tab, runId: dec(props.route.params.runId), scopes: ctx.user.scopes ?? [], nav, drafts, key: id }));
     };
     disposables.push(
       ctx.ui.registerRoute({ path: "/workflows", mount: list }),
