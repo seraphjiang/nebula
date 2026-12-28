@@ -1,11 +1,11 @@
 package dev
 
 import (
-	"bufio"
+	"bytes"
 	"context"
 	"fmt"
-	"io"
 	"os/exec"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -47,24 +47,55 @@ func (l *ProcessLauncher) Start(ctx context.Context, artifact string, port int) 
 	}
 	cmd := exec.Command(artifact, args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // Ctrl-C in the terminal reaches the supervisor, not the child directly
-	stdout, _ := cmd.StdoutPipe()
-	stderr, _ := cmd.StderrPipe()
+	// exec copies the output itself and Wait returns only after the copy ends, so every line is logged
+	// before done closes. WaitDelay bounds that wait if a grandchild keeps the pipes open.
+	w := &lineWriter{log: l.Log}
+	cmd.Stdout, cmd.Stderr = w, w
+	cmd.WaitDelay = 2 * time.Second
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
 	c := &procChild{cmd: cmd, done: make(chan struct{})}
-	pump := func(r io.Reader) {
-		sc := bufio.NewScanner(r)
-		for sc.Scan() {
-			if l.Log != nil {
-				l.Log(sc.Text())
-			}
-		}
-	}
-	go pump(stdout)
-	go pump(stderr)
-	go func() { _ = cmd.Wait(); close(c.done) }()
+	go func() { _ = cmd.Wait(); w.flush(); close(c.done) }()
 	return c, nil
+}
+
+// lineWriter splits child output into lines for Log. stdout and stderr share it (exec uses one copier when
+// both writers are the same value), and the mutex keeps Log calls serialized anyway.
+type lineWriter struct {
+	mu  sync.Mutex
+	log func(string)
+	buf []byte
+}
+
+func (w *lineWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.buf = append(w.buf, p...)
+	for {
+		i := bytes.IndexByte(w.buf, '\n')
+		if i < 0 {
+			break
+		}
+		w.emit(string(bytes.TrimRight(w.buf[:i], "\r")))
+		w.buf = w.buf[i+1:]
+	}
+	return len(p), nil
+}
+
+func (w *lineWriter) flush() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if len(w.buf) > 0 {
+		w.emit(string(w.buf))
+		w.buf = nil
+	}
+}
+
+func (w *lineWriter) emit(s string) {
+	if w.log != nil {
+		w.log(s)
+	}
 }
 
 func (c *procChild) Done() <-chan struct{} { return c.done }
