@@ -12,7 +12,7 @@ An extension lists topics in its manifest (schema: `schema/extension.manifest.sc
 | `routes` | Path prefixes of the pages the topic explains (`/traces` also matches `/traces/abc`); the Help button and the `?` key use them |
 | `content` | A markdown file under the extension's own `web/` (served same origin from `/ext/<id>/<version>/web/...`) |
 | `sections` | `id` and `title` of each level 2 heading (`## Title {#id}`), the targets of deep links |
-| `videos` | `src` (`.webm`), `captions` (`.vtt`) and `transcript` (`.txt`), all required, plus `seconds` and an optional `poster` |
+| `videos` | `src` (`.webm`), `captions` (`.vtt`) and `transcript` (`.txt`), all required, plus `seconds` (whole seconds of the file; the page shows the file's own length once its metadata is there) and an optional `poster` (a still of the page, never a frame with a loading spinner) |
 
 `@nebula/sdk` `ctx.help` (`packages/sdk/src/help.ts`): `topics()`, `topic(id)`, `forRoute(path?)`, `canOpen(topic?)`, `open(topic?, section?)`, `registerViewer(open)` (permission `help:viewer`, one viewer at a time) and `onChange`. `open` returns false with no viewer or an unknown topic, so a page draws its Help link only when `canOpen(topic)` is true (`extensions/_shared/src/help-link.tsx`: `useHelp(ctx.help)` in `activate`, `<HelpLink topic section />` in the page). Pages never build an address.
 
@@ -42,6 +42,8 @@ The source is data: `extensions/help/tours/<id>.tour.json` (format 1, schema in 
 4. only then move the four files over the old ones and update `seconds` in the manifest. A tour that fails to validate, complete, encode or fit never touches the last good recording.
 
 `--check` runs step 2 with no recording and no pauses (what `tests/ui/help-tours.spec.mjs` does in `npm test`): it fails when a page has drifted from a tour, and a second test fails when a caption was edited without re-recording (captions, transcript and story must equal the source). Media sit under `web/media` (not beside it) because the server serves only `web/`.
+
+The page draws the captions in a line under the video (the track is loaded but hidden, so the browser does not paint it over the picture); search hits show a breadcrumb (`Topic › Section`). Posters are made from the recording with ffmpeg at 5 s (`ffmpeg -ss 5 -i x-tour.webm -frames:v 1 -vf scale=800:-1 -q:v 6 x-tour.poster.jpg`): the recorder does not write them yet.
 
 ### The general skill
 

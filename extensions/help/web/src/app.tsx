@@ -36,7 +36,27 @@ function useDocs(topics: readonly HelpTopic[], want: "all" | string | undefined)
 function Video({ v }: { v: HelpVideo }) {
   const [text, setText] = useState<string | undefined>();
   const [open, setOpen] = useState(false);
+  // The length shown is the file's (P5-06): the manifest number is only the label until the metadata is there.
+  const [secs, setSecs] = useState<number | undefined>(v.seconds);
+  // The caption line sits under the picture, not on it, so it never covers what it explains (P5-06).
+  const [cue, setCue] = useState("");
   const el = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    const m = el.current;
+    if (!m) return;
+    const meta = () => { if (Number.isFinite(m.duration) && m.duration > 0) setSecs(Math.floor(m.duration)); };
+    meta(); m.addEventListener("loadedmetadata", meta); m.addEventListener("durationchange", meta);
+    let off: (() => void) | undefined;
+    const hook = () => {
+      const tr = m.textTracks[0];
+      if (!tr || off) return;
+      tr.mode = "hidden"; // still loaded and still driving cuechange, but the browser does not paint it over the picture
+      const on = () => setCue([...(tr.activeCues ?? [])].map((c) => (c as VTTCue).text).join(" "));
+      tr.addEventListener("cuechange", on); off = () => tr.removeEventListener("cuechange", on);
+    };
+    hook(); m.textTracks.addEventListener("addtrack", hook);
+    return () => { m.removeEventListener("loadedmetadata", meta); m.removeEventListener("durationchange", meta); m.textTracks.removeEventListener("addtrack", hook); off?.(); };
+  }, []);
   useEffect(() => { if (open && text === undefined) loadText(v.transcript).then(setText, () => setText("The transcript could not be loaded.")); }, [open]);
   return (
     <figure class="hp-video" data-testid="help-video">
@@ -47,7 +67,8 @@ function Video({ v }: { v: HelpVideo }) {
         Your browser cannot play this video. The transcript below says the same.
       </video>
       <figcaption>
-        <span class="hp-vt">{v.title}{v.seconds ? <span class="hp-dim"> ({Math.floor(v.seconds / 60)}:{String(v.seconds % 60).padStart(2, "0")})</span> : null}</span>
+        <span class="hp-vt">{v.title}{secs ? <span class="hp-dim" data-testid="help-video-length"> ({Math.floor(secs / 60)}:{String(secs % 60).padStart(2, "0")})</span> : null}</span>
+        <p class="hp-cue" data-testid="help-video-caption" aria-live="off">{cue || "\u00a0"}</p>
         <details class="hp-transcript" onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
           <summary>Transcript</summary>
           <div class="hp-tx" data-testid="help-transcript">{text === undefined ? <Skeleton /> : text.split(/\n{2,}/).map((p, i) => <p key={i}>{p}</p>)}</div>
@@ -110,6 +131,7 @@ export function HelpApp({ help, nav, route }: { help: HelpApi; nav: Nav; route: 
                 <ul class="hp-hits">{results.map((h) => (
                   <li key={h.topic.id + "#" + h.section}><a class="hp-hit" href={nav.base + topicPath(h.topic.id, h.section || undefined, route.from)} data-testid="help-hit"
                     onClick={(e) => { if (!(e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0)) { e.preventDefault(); setQ(""); nav.go(topicPath(h.topic.id, h.section || undefined, route.from)); } }}>
+                    <span class="hp-crumb" data-testid="help-hit-crumb">{h.crumb}</span>
                     <strong>{marks(h.title, q).map((m, i) => m.hit ? <mark key={i}>{m.v}</mark> : m.v)}</strong>
                     <span class="hp-snip">{marks(h.snippet, q).map((m, i) => m.hit ? <mark key={i}>{m.v}</mark> : m.v)}</span></a></li>
                 ))}</ul>

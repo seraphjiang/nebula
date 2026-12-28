@@ -110,6 +110,11 @@ test("search ranks titles, ANDs the words, finds sections and builds highlight p
   assert.equal(DOCS.search("zebra crossing", topics, docs).length, 1);
   assert.equal(DOCS.search("   ", topics, docs).length, 0);
   assert.equal(DOCS.search("logs", topics, docs)[0].section, "");
+  // X25.51: every hit says where it is; the intro of a topic and the topic itself do not look alike
+  const both = DOCS.search("alpha", topics, new Map([["a", { sections: [{ id: "", title: "", blocks: [], text: "alpha intro" }] }], ["b", { sections: [] }]]));
+  assert.equal(both.length, 2);
+  assert.deepEqual(both.map((h) => h.crumb).sort(), ["Alpha guide › Introduction", "Guide"]);
+  assert.equal(new Set(both.map((h) => h.crumb + "|" + h.title)).size, 2);
   assert.deepEqual(DOCS.marks("The Zebra", "zebra"), [{ v: "The ", hit: false }, { v: "Zebra", hit: true }]);
 });
 
@@ -225,6 +230,19 @@ test("every shipped video: webm with captions and a transcript, same sentences, 
     assert.ok(v.seconds >= 30 && v.seconds <= 90, `${v.src}: ${v.seconds} s`);
     const head = readFileSync(join(root, "extensions/help", v.src)).subarray(0, 4);
     assert.deepEqual([...head], [0x1a, 0x45, 0xdf, 0xa3], "an EBML (webm) header");
+    // X25.51: the length shown is the file's: the manifest number is the whole seconds of the Duration element
+    const buf = readFileSync(join(root, "extensions/help", v.src));
+    const i = buf.indexOf(Buffer.from([0x44, 0x89]));
+    if (i > 0 && i < 4096) {
+      const size = buf[i + 2] & 0x0f;
+      const dur = size === 4 ? buf.readFloatBE(i + 3) : buf.readDoubleBE(i + 3);
+      assert.equal(v.seconds, Math.floor(dur / 1000), `${v.src}: manifest seconds ${v.seconds} vs file ${dur / 1000}`);
+    }
+    // a poster that is a still of the page (a jpeg), never a frame with the loading spinner: it is made from the video at 5 s
+    assert.ok(v.poster, `${t.id}: a poster`);
+    const pj = readFileSync(join(root, "extensions/help", v.poster));
+    assert.deepEqual([...pj.subarray(0, 3)], [0xff, 0xd8, 0xff], `${v.poster} is a jpeg`);
+    assert.ok(pj.length < 60 * 1024, `${v.poster} is ${pj.length} bytes`);
     const cap = read(v.captions), tx = read(v.transcript);
     assert.match(cap, /^WEBVTT\n/);
     const cues = [...cap.matchAll(/\d\d:\d\d:\d\d\.\d{3} --> \d\d:\d\d:\d\d\.\d{3}\n(.+)\n/g)].map((m) => m[1]);
