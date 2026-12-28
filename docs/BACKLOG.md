@@ -800,3 +800,6 @@ Recommended order across the three: X43.2 and X43.3 first (so new services are b
 - [ ] R61-03 (minor) The 2x MaxString cut in engine.go `str` happens before the JSON parse, so member name rules are lost for trace and journey sinks; parse first within a bound, or cut at a structural boundary.
 - [ ] R61-04 (nit) No differential test for gates and caps (old vs new engine on a generated corpus); class cache stops at 4096 names (document or evict).
 
+### Found by the X42.2a agent (2026-12-28) — security, fix now
+- [ ] S-078 (minor to major, security, found by X42.2a) The legacy query path (`datasource.Service.Query` / `mapErr`) returns a backend error text after removing only the datasource's own stored secrets: a driver error that carries a connection string such as `postgres://user:pass@host`, or a token, reaches the caller (and logs). Redact every backend error through `core/server/redact` in `mapErr` (and every other place `Service` returns connector error text: health, test connection, native `/v1/datasources/{id}/query`); the facade already does so; unskip the test in `core/server/datasource/queryengine_test.go` that pins both behaviors.
+
