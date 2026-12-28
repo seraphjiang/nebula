@@ -88,6 +88,14 @@ The user had not overruled the section 5 defaults, so they are built as written.
 6. The egress check runs at create, at update and again at every delivery attempt (R85-03).
 7. Receivers are refused with `policy` and `ctx.alerts` is not built until 2d; smtp answers 501 until 4b.
 
+## 5c. Decisions taken while building X34.2c (2026-12-28)
+
+1. The circuit breaker has no state of its own: it is derived from the channel health row (consecutive failures, time of the last one), plus one in-memory probe marker per channel.
+2. A storm is counted per alert rule and channel (the rule is the alert group). Merged messages are not queued and use no rate limit; the digest is the `alert.group` template with the count. Top 10 names are not carried because the closed template has no field for them.
+3. Two closed system templates were added: `system.storm` and `system.rate_limited`.
+4. `Signal` takes a signal name; the rate is one per name per 15 minutes. Repeating daily while a condition persists is the caller's job (scheduler lag and others).
+5. A refused message to a rate limited address is refused with `rate`; the notice is queued once per address and hour.
+
 ## 6. Tasks, sizes and order
 
 Sizes S under 1 day, M 1 to 3, L 3 to 7. Full text in `docs/BACKLOG.md` (X34.2 to X34.6). Every task carries the definition of done of `docs/TESTING-SECURITY.md` section 1.

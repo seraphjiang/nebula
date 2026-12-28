@@ -27,6 +27,7 @@ type SendRequest struct {
 	Target         Target         `json:"target"`
 	IdempotencyKey string         `json:"idempotencyKey"`
 	Purpose        string         `json:"purpose"`
+	digest         bool           // a storm digest: it replaces the merged messages, so the storm and rate checks do not apply
 }
 
 // SendResult is the answer of Send. A refusal is a result, not an error, so a sender can handle it without parsing text.
@@ -146,8 +147,22 @@ func (s *Service) enqueue(ctx context.Context, tn, sender string, req SendReques
 	if prev, err := s.db.deliveryByEffect(ctx, tn, effect); err == nil { // the same effect key is the same message (at least once, never twice by key)
 		return &SendResult{ID: prev.ID, Status: "queued"}, nil
 	}
-	if tp.Class != ClassSystem { // system messages are bounded by signal, not by the tenant rate (NOTIFICATIONS 12)
-		lim := s.limits(ctx, tn)
+	lim := s.limits(ctx, tn)
+	grp := ""
+	if tp.Class == ClassAlert && !req.digest {
+		grp = stormGroup(req)
+		if s.stormMerge(ctx, tn, c, req, lim, now) { // merged into the digest: nothing is queued and no limit is used up
+			return &SendResult{Status: "queued"}, nil
+		}
+	}
+	var rkeys []string
+	if tp.Class != ClassSystem && !req.digest { // system messages are bounded by signal, not by the tenant rate (NOTIFICATIONS 12)
+		for _, r := range req.Target.Recipients {
+			rkeys = append(rkeys, addrKey(tn, r))
+		}
+		if len(rkeys) > 0 && s.recipientLimited(ctx, tn, c, req.Target.Recipients, lim.RecipientPerHour, now) {
+			return refused(RefRate)
+		}
 		per := lim.ChannelPerMin
 		if ct.PerMinute > 0 && ct.PerMinute < per {
 			per = ct.PerMinute
@@ -172,7 +187,7 @@ func (s *Service) enqueue(ctx context.Context, tn, sender string, req SendReques
 		return refused(RefVarsInvalid)
 	}
 	x := &Delivery{ID: id, Tenant: tn, Channel: c.ID, Template: req.Template, Class: string(tp.Class), Purpose: req.Purpose, Sender: sender, Status: "queued", EffectKey: effect,
-		BodyHash: r.BodyHash, BodyLen: len(r.Body), Redactions: r.Redacted, CreatedAt: now, NextAt: now, Payload: r.Body}
+		BodyHash: r.BodyHash, BodyLen: len(r.Body), Redactions: r.Redacted, CreatedAt: now, NextAt: now, Payload: r.Body, Group: grp}
 	auditEntry := audit.Entry{Action: "notify.send", Target: "channel/" + c.ID, Tenant: tn, Actor: sender, Outcome: "ok",
 		Detail: map[string]any{"template": req.Template, "purpose": req.Purpose, "bodyHash": r.BodyHash, "dedupeKey": req.IdempotencyKey, "recipients": len(req.Target.Recipients)}}
 	if tp.Class == ClassSystem {
@@ -189,6 +204,7 @@ func (s *Service) enqueue(ctx context.Context, tn, sender string, req SendReques
 		}
 		return nil, apierr.Internal()
 	}
+	s.db.recordRecipients(ctx, tn, rkeys, now)
 	return &SendResult{ID: id, Status: "queued"}, nil
 }
 
@@ -285,6 +301,7 @@ func (s *Service) Run(ctx context.Context) {
 
 // Tick delivers one batch of due messages and returns how many it handled.
 func (s *Service) Tick(ctx context.Context) int {
+	s.StormSweep(ctx)
 	now := s.o.Now().UTC()
 	batch, err := s.db.claim(ctx, now, time.Minute, 16)
 	if err != nil {
@@ -328,6 +345,15 @@ func (s *Service) deliver(ctx context.Context, x *Delivery) {
 		fin("suppressed", "policy", 0)
 		return
 	}
+	// circuit breaker: after five failures in a row the channel is left alone for five minutes, then one probe goes through (X34.2c)
+	ok2, until, probe := s.breakerGate(c, now)
+	if !ok2 {
+		_ = s.db.retryAt(ctx, x, "circuit_open", 0, x.Attempts, until)
+		return
+	}
+	if probe {
+		defer s.endProbe(c)
+	}
 	req, err := s.request(ctx, c, ct, x.Payload)
 	if err != nil {
 		fin("failed", "no_secret", 0)
@@ -347,6 +373,9 @@ func (s *Service) deliver(ctx context.Context, x *Delivery) {
 		if c.State == ChannelFailing {
 			_, _ = s.db.setState(ctx, x.Tenant, c.ID, ChannelFailing, ChannelActive)
 		}
+		if x.Class == string(ClassSystem) {
+			s.setDegraded(ctx, x.Tenant, false)
+		}
 		fin("sent", "", resp.Status)
 		return
 	}
@@ -354,6 +383,7 @@ func (s *Service) deliver(ctx context.Context, x *Delivery) {
 	if fails >= 5 {
 		if ok, err := s.db.setState(ctx, x.Tenant, c.ID, ChannelActive, ChannelFailing); err == nil && ok {
 			s.auditSystem(x.Tenant, "notify.channel.health", "channel/"+c.ID, "failed", map[string]any{"state": "failing", "failures": fails})
+			s.Signal(ctx, x.Tenant, "channel_failing:"+c.ID, "system.channel_failing", map[string]any{"channel": c.Name, "failures": fails, "link": "/settings/notifications"}, c.ID)
 		}
 	}
 	permanent := resp.Result == ResultBlocked || resp.Result == ResultLimit || resp.Result == ResultRedir || (resp.Result == Result4xx && resp.Status != 408 && resp.Status != 429)
@@ -361,8 +391,10 @@ func (s *Service) deliver(ctx context.Context, x *Delivery) {
 	switch {
 	case permanent:
 		fin("failed", resp.Result, resp.Status)
+		s.lost(ctx, x, c, fails)
 	case x.Attempts > max:
 		fin("dead", resp.Result, resp.Status)
+		s.lost(ctx, x, c, fails)
 	default:
 		_ = s.db.retryAt(ctx, x, resp.Result, resp.Status, x.Attempts, now.Add(Backoff(x.Attempts)))
 	}
@@ -371,4 +403,15 @@ func (s *Service) deliver(ctx context.Context, x *Delivery) {
 func shortHash(s string) string {
 	h := sha256Sum(s)
 	return h[:32]
+}
+
+// lost handles a message that will never arrive: a system notice that could not be delivered marks the tenant degraded (banner and /healthz,
+// no loop of attempts), and an alert that dead-lettered raises the system notice "channel failing" (NOTIFICATIONS 13), rate limited by signal.
+func (s *Service) lost(ctx context.Context, x *Delivery, c *Channel, fails int) {
+	switch x.Class {
+	case string(ClassSystem):
+		s.setDegraded(ctx, x.Tenant, true)
+	case string(ClassAlert):
+		s.Signal(ctx, x.Tenant, "channel_failing:"+c.ID, "system.channel_failing", map[string]any{"channel": c.Name, "failures": max(fails, 1), "link": "/settings/notifications"}, c.ID)
+	}
 }

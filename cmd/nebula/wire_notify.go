@@ -37,6 +37,7 @@ func init() {
 				o.AllowedHosts = func(context.Context) []string { return cf.List(notify.KeyAllowedHosts) }
 				o.InternalHosts = func(context.Context) []string { return cf.List(notify.KeyInternalHosts) }
 				o.Origin = func(ctx context.Context, _ string) string { return cf.For(ctx).String(notify.KeyLinkOrigin) }
+				o.SystemReceivers = func(ctx context.Context, _ string) []string { return cf.For(ctx).List(notify.KeySystemReceivers) }
 				o.Limits = func(ctx context.Context, _ string) notify.Limits {
 					v := cf.For(ctx)
 					return notify.Limits{TenantPerMin: int(v.Int(notify.KeyRateTenantPerMin)), ChannelPerMin: int(v.Int(notify.KeyRateChannelPerMin)), RecipientPerHour: int(v.Int(notify.KeyRateRecipientHour)),

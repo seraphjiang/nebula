@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"nebula.dev/nebula/core/server/apierr"
@@ -58,8 +59,10 @@ type Options struct {
 	InternalHosts func(ctx context.Context) []string
 	// InUse lists what refers to a channel (the routing policy of X34.2d); a channel in use cannot be deleted.
 	InUse func(ctx context.Context, tenantID, channelID string) []string
-	Now   func() time.Time
-	Log   *slog.Logger
+	// SystemReceivers lists the channel ids that get system class notices (config `notify.system.receivers`). Nil or empty: nothing leaves.
+	SystemReceivers func(ctx context.Context, tenantID string) []string
+	Now             func() time.Time
+	Log             *slog.Logger
 	// DialPort replaces the port of every request. For unit tests with a local TLS server only; never set from configuration.
 	DialPort int
 }
@@ -68,6 +71,9 @@ type Options struct {
 type Service struct {
 	o  Options
 	db *db
+
+	probeMu sync.Mutex
+	probing map[string]time.Time // channel key to the start of the probe the circuit breaker lets through
 }
 
 // Open opens the module database in dir (empty: memory).
