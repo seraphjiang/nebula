@@ -11,6 +11,10 @@ import { startFakeTraces } from "../harness/faketrace.mjs";
 import { ALLOW_LOOPBACK } from "../harness/fakedata.mjs";
 import { httpLogin } from "../harness/auth.mjs";
 
+// these pages load an extension and a fake data source; on a busy machine that takes longer than the default 5 s assertion timeout
+test.use({ actionTimeout: 30_000 });
+expect.configure({ timeout: 30_000 });
+
 test.use({ allowedErrors: { any: [/\b404\b/, /\b403\b/, /\b40[04]\b/, /\b50[1234]\b/] } });
 
 const manifest = (id) => JSON.parse(readFileSync(join(root, "extensions", id, "nebula.json"), "utf8"));
