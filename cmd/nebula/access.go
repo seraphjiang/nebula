@@ -22,7 +22,9 @@ const accessUsage = `usage: nebula access migrate [--dry-run] [--json] [serve fl
   migrate   move the documents stored before the access model (dashboards in user and tenant scope) to resources, keeping today's
             behaviour: personal documents stay private to their owner, workspace documents stay readable by everyone and editable by
             admins. --dry-run lists every document that would move, its new owner and grants, and every renamed key, and writes
-            nothing. The same move runs once at every start (idempotent), so this command is for looking first.
+            nothing. The same move runs once, at the first start (a marker is stored, later starts skip it). Rows that
+            reappear in the old layout afterwards (a restored backup, an older binary) stay invisible until this command runs
+            again, so it is also the repair step.
   snapshot purge   delete the copies of documents kept before the move (they hold personal dashboard content). Default: runs older than
             extensions.migration_snapshot_retention (30 days); --older-than 24h picks another age; --all deletes every copy now.`
 
