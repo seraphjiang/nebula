@@ -529,3 +529,9 @@
   .nb-btn, .nb-btn-sm, .nb-input, .nb-select, .nb-select-sm { min-height: 40px; }
   .nb-iconbtn { min-width: 40px; min-height: 40px; }
 }
+/* X25.54: touch targets on a phone or a coarse pointer */
+@media (max-width: 640px), (pointer: coarse) {
+  .nb-switch-row, .nb-check { min-height: 40px; align-items: center; }
+  .nb-chat-input { min-height: 40px; box-sizing: border-box; }
+  .nb-cmd-item { min-height: 40px; box-sizing: border-box; }
+}

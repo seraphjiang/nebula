@@ -77,3 +77,4 @@ code { font: var(--nb-text-xs) var(--nb-mono); }
 /* X25.31: the source and target types are cards (the whole card is the radio), not four bare radios in a row */
 .mg-types > * { padding: 10px 14px; border: 1px solid var(--nb-border); border-radius: var(--nb-radius-lg); background: var(--nb-card); }
 .mg-types > :has(input:checked) { border-color: var(--nb-primary); }
+@media (max-width: 640px) { .mg-stepbtn { min-height: 40px; } }

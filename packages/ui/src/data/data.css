@@ -138,7 +138,7 @@
 /* X25.27: phone targets of 40 px for the controls the kit draws on data pages; the data source gets a row of its own so its name is not cut. */
 @media (max-width: 640px) {
   .nbd-seg-btn, .nbd-seg-sm .nbd-seg-btn { height: 40px; min-width: 40px; }
-  .nbd-chip, .nbd-filters-btn, .nbd-side-toggle { min-height: 40px; }
+  .nbd-chip, .nbd-filters-btn, .nbd-side-toggle, .nbd-custom { min-height: 40px; }
   .nbd-chip { min-width: 40px; justify-content: center; }
   .nbd-legend button { min-height: 40px; }
   .nbd-chip { display: inline-flex; align-items: center; }

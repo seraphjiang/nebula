@@ -273,4 +273,6 @@ export const VIEWS_CSS = `
 .nbv-divider{display:flex;align-items:center;gap:12px;color:var(--nb-muted-fg);font-size:var(--nb-text-xs)}
 .nbv-divider::before,.nbv-divider::after{content:"";flex:1;height:1px;background:var(--nb-border)}
 .nbv-auth-foot{text-align:center;color:var(--nb-muted-fg);font-size:var(--nb-text-xs);margin:0}
+/* X25.54: touch targets, every control at least 40 px on a phone (the runner's minTarget budget) */
+@media (max-width:640px){.nb-section-head a.nb-link-quiet{display:inline-flex;align-items:center;min-height:40px;padding-block:8px;box-sizing:border-box}.nbv-hubtab{min-height:40px}.nbv-auth-foot a{display:inline-flex;align-items:center;min-height:40px}}
 `;

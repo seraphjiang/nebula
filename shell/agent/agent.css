@@ -87,3 +87,5 @@
 .nb-agent-optin[data-on="true"] strong{color:var(--nb-primary)}
 .nb-agent-optin:not([data-on]){opacity:.9}
 .nb-agent-ctxbar .nb-agent-ctx>summary{padding-left:0}
+/* X25.54: the context disclosure rows of the agent panel */
+@media (max-width:640px){.nb-agent-dock summary{display:flex;align-items:center;min-height:40px}.nb-chat-suggestion{min-height:40px}}

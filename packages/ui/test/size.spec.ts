@@ -25,7 +25,8 @@ import { fileURLToPath } from "node:url";
 // charts, so the kit and the shell do not pay for it. 12220 B gzip measured; it carries its own copies of DataTable, Button, EmptyState and the icons it draws
 // (entries do not share code in this build, same as charts.js), budget 12.5 KB.
 // X30.1: the help icon (for the Help top bar button) pushes dist/index.js to 22358 B gzip measured (about 35 B of it the icon); budget 22 KB.
-const BUDGET = { "dist/index.js": 22 * 1024, "dist/ui.css": 10.7 * 1024, "dist/charts.js": 12 * 1024, "dist/palette.js": 6 * 1024, "dist/data.js": 11.6 * 1024, "dist/viz.js": 12.5 * 1024 };
+// X25.54 (lane C): the 40 px touch rules for switches, checkboxes, the chat input and palette rows on a phone: ui.css 10961 B gzip measured, budget 10.8 KB.
+const BUDGET = { "dist/index.js": 22 * 1024, "dist/ui.css": 10.8 * 1024, "dist/charts.js": 12 * 1024, "dist/palette.js": 6 * 1024, "dist/data.js": 11.6 * 1024, "dist/viz.js": 12.5 * 1024 };
 
 for (const [file, max] of Object.entries(BUDGET)) {
   test(`size budget: ${file} <= ${max} B gzip`, () => {

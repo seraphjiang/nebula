@@ -49,3 +49,4 @@
 .sx-kind { flex: none; font-size: var(--nb-text-xs); color: var(--nb-muted-fg); }
 .sx-active .sx-kind { color: inherit; }
 @media (max-width: 900px) { .sx-cols { grid-template-columns: minmax(0, 1fr); } .sx-kind { display: none; } }
+@media (max-width: 640px) { .sx-chip, .sx-input { min-height: 40px; } }

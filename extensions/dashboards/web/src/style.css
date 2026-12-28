@@ -102,3 +102,4 @@
 .sh-who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sh-add { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 8px; align-items: center; }
 @media (max-width: 640px) { .sh-add { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .sh-add > :nth-child(2) { grid-column: 1 / -1; order: -1; } }
+@media (pointer: coarse), (max-width: 640px) { .gp-grip { min-width: 40px; min-height: 40px; display: inline-flex; align-items: center; justify-content: center; } }
