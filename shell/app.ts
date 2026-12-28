@@ -291,7 +291,19 @@ document.addEventListener("pointerdown", (ev) => { if (themeMenu && !themeWrap.c
 themeSubs.add(syncThemeBtn);
 syncThemeBtn();
 
+// X25.53 (P6-08): a notice never sits over a dialog (the modal's footer is where the person acts): while one is open the notice waits and comes up when it closes.
+const dialogOpen = (): boolean => {
+  try { if (native.probe("dialog:modal, [data-nebula-dialog], [data-nebula-confirm]")) return true; } catch { /* no :modal support: look in the roots */ }
+  return native.queryAll("[data-extension]").some((h) => { const r = closedRoots.get(h); return !!r && !!native.rootProbe(r, "[role=dialog], dialog:modal"); });
+};
+const waiting: { level: string; title: string; body?: string }[] = [];
+let waitTimer: ReturnType<typeof setInterval> | undefined;
 const notify = (m: { level: string; title: string; body?: string }) => {
+  if (!waiting.length && !dialogOpen()) return showToast(m);
+  if (waiting.length < 5) waiting.push(m);
+  waitTimer ??= setInterval(() => { if (dialogOpen()) return; clearInterval(waitTimer); waitTimer = undefined; for (const w of waiting.splice(0)) showToast(w); }, 400);
+};
+const showToast = (m: { level: string; title: string; body?: string }) => {
   const t = el("div", "nb-toast");
   t.dataset.level = m.level;
   t.setAttribute("role", m.level === "error" ? "alert" : "status");

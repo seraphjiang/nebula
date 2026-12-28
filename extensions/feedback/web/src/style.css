@@ -1,3 +1,4 @@
+/* @shared help-link.css */
 /* Feedback: the compose dialog and the admin inbox. Controls come from @nebula/ui; tokens only. */
 .fb-form, .fb-done { display: flex; flex-direction: column; gap: 16px; padding: 18px; min-width: 0; }
 .fb-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }

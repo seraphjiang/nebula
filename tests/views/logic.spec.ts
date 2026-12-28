@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { canToggle, describePermission, scanModeNotice, isAdmin, myExtensions, needsAction, permDiff, scanLine, scanSentence, signedBadge, stateBadge, storeCategories } from "../../shell/views/logic";
+import { scanModeNotice, scanLine, scanSentence } from "../../shell/views/scan";
+import { canToggle, describePermission, isAdmin, myExtensions, needsAction, permDiff, signedBadge, stateBadge, storeCategories } from "../../shell/views/logic";
 import type { Ext } from "../../shell/views/types";
 
 const ext = (o: Partial<Ext>): Ext => ({ id: "a.b", version: "1.0.0", state: "approved", policy: "opt-in", ...o });
@@ -96,12 +97,19 @@ test("scanLine never calls an extension safe, and scanModeNotice speaks up when 
   assert.equal(scanModeNotice("enforce"), null);
   assert.equal(scanModeNotice(undefined), null);
   assert.match(scanModeNotice("warn")!, /no longer refuse/i);
+  assert.ok(scanModeNotice("warn")!.length < 140 && scanModeNotice("off")!.length < 140, "one line");
   assert.match(scanModeNotice("off")!, /no scan|not scanned|does not scan/i);
 });
 
 test("scanSentence always says something: before the install when the scan runs, in review the result or that there is none (P4-08)", () => {
   const b = scanSentence(undefined, "before-install");
   assert.match(b.text, /scans this extension when you install it/); assert.match(b.text, /screen, not proof/);
+  // X25.49: the sentence follows the mode (it never promises a stop that warn or off do not make)
+  assert.match(scanSentence(undefined, "before-install", "warn").text, /does not stop the install/);
+  assert.equal(scanSentence(undefined, "before-install", "warn").tone, "warning");
+  assert.match(scanSentence(undefined, "before-install", "off").text, /without a scan/);
+  assert.doesNotMatch(scanSentence(undefined, "before-install", "off").text + scanSentence(undefined, "before-install", "warn").text, /stops the install/);
+  assert.match(scanSentence(undefined, "before-install", "enforce").text, /stops the install/);
   assert.match(scanSentence(undefined, "review").text, /No security scan result/);
   assert.match(scanSentence({ status: "skipped" }, "review").text, /turned off/);
   assert.match(scanSentence({ status: "pass", counts: {} }, "review").text, /nothing found/);

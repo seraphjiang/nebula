@@ -55,6 +55,8 @@ export async function installViews(d: ViewDeps): Promise<InstalledViews> {
   // The boot payload carries the roles and effective scopes (a custom role may carry the admin scope): no extra request.
   const admin = isAdmin({ roles: d.user.roles, scopes: d.user.scopes ?? [] });
 
+  /** The help service for the shell's own pages, read when a page mounts (the registry is created after the views are installed). */
+  const help = () => d.registry.help?.api(SHELL_ID, []);
   const view = (load: (api: Api) => Promise<(root: ShadowRoot) => Disposable>) => async (p: MountProps): Promise<Disposable> => {
     const mountIt = await load(api);
     return mountIt(p.root);
@@ -69,7 +71,7 @@ export async function installViews(d: ViewDeps): Promise<InstalledViews> {
   route("/", pages(({ h, P }) => h(P.Home, { items: d.navItems?.() ?? [], name: d.user.name || d.user.id, tenant: d.tenant, navigate: go, api, isAdmin: admin, hasQuery: (d.user.scopes ?? []).some((s) => s === "admin" || s === "query") || admin })));
   route("/me/extensions", view(async (a) => {
     const [{ mountView }, { MyExtensions }, { h }] = await Promise.all([import("./mountview"), import("./mine"), import("preact")]);
-    return (root) => mountView(root, h(MyExtensions, { api: a, isAdmin: admin, reload: () => location.reload() }));
+    return (root) => mountView(root, h(MyExtensions, { help, api: a, isAdmin: admin, reload: () => location.reload() }));
   }));
   nav("shell.my-extensions", "My extensions", "/me/extensions", 900, { icon: "user", section: "Account" });
 
@@ -90,14 +92,14 @@ export async function installViews(d: ViewDeps): Promise<InstalledViews> {
   if (admin) {
     route("/settings", view(async (a) => {
       const [{ mountView }, { Settings }, { h }] = await Promise.all([import("./mountview"), import("./settings"), import("preact")]);
-      return (root) => mountView(root, h(Settings, { api: a, tenant: d.tenant, user: d.user, navigate: go, entries: d.settingsEntries?.() ?? [] }));
+      return (root) => mountView(root, h(Settings, { help, api: a, tenant: d.tenant, user: d.user, navigate: go, entries: d.settingsEntries?.() ?? [] }));
     }));
     nav("shell.settings", "Settings", "/settings", 920, { icon: "settings", section: "Workspace" });
   } else route("/settings", notAdmin);
   if (admin) {
     route("/admin/extensions", view(async (a) => {
       const [{ mountView }, { AdminExtensions }, { h }] = await Promise.all([import("./mountview"), import("./admin"), import("preact")]);
-      return (root) => mountView(root, h(AdminExtensions, { api: a, reload: () => location.reload() }));
+      return (root) => mountView(root, h(AdminExtensions, { help, api: a, reload: () => location.reload() }));
     }));
     nav("shell.admin-extensions", "Extensions", "/admin/extensions", 910, { icon: "puzzle", section: "Workspace" });
   } else {

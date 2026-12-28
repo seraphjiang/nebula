@@ -87,6 +87,7 @@ export const VIEWS_CSS = `
 .nbv-row{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;margin:0 0 16px}
 .nbv-row>.nb-field{min-width:12rem}.nbv-grow{flex:1;min-width:12rem}
 .nbv-note{display:flex;align-items:center;gap:8px;margin:0 0 10px;font-size:var(--nb-text-xs);color:var(--nb-muted-fg)}
+.nbv-scanmode{margin:0 0 12px}
 .nbv-row-actions{min-width:8rem}
 @media (max-width:640px){
 .nbv-cards{border:0;background:transparent;box-shadow:none;overflow:visible}

@@ -426,6 +426,8 @@
 .nb-chat-empty-mark { width: 40px; height: 40px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; background: var(--nb-accent); color: var(--nb-accent-fg); margin-bottom: 4px; }
 .nb-chat-suggest { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 6px; width: min(26rem, 100%); }
 .nb-chat-suggestion { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: left; font: inherit; font-size: var(--nb-text-sm); color: var(--nb-fg); padding: 9px 12px; border: 1px solid var(--nb-border); border-radius: var(--nb-radius-lg); background: var(--nb-card); cursor: pointer; transition: border-color var(--nb-dur-1) var(--nb-ease), background var(--nb-dur-1) var(--nb-ease); }
+.nb-chat-sug-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.nb-chat-sug-note { font-size: var(--nb-text-xs); color: var(--nb-muted-fg); }
 .nb-chat-suggestion .nb-icon { color: var(--nb-muted-fg); }
 .nb-chat-suggestion:hover:not(:disabled) { border-color: var(--nb-border-strong); background: var(--nb-hover); }
 .nb-chat-suggestion:focus-visible { outline: 2px solid var(--nb-ring); outline-offset: 2px; }

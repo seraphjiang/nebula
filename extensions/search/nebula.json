@@ -6,6 +6,7 @@
   "engines": { "nebula": "^0.1.0", "sdk": "^0.1.0" },
   "web": { "entry": "web/index.js", "styles": ["web/index.css"], "isolation": "shadow" },
   "contributes": {
+    "help": [{ "id": "search", "title": "Search: find dashboards and queries", "summary": "Find dashboards, saved queries and data sources by name or by what is inside them.", "order": 30, "routes": ["/search"], "keywords": ["find", "dashboards", "saved queries", "filter"], "content": "web/help/search.md", "sections": [{ "id": "search", "title": "Search" },{ "id": "empty", "title": "Nothing found" }] }],
     "nav": [{ "id": "search", "title": "Search", "route": "/search", "icon": "search" }],
     "agentActions": [{
       "name": "search",

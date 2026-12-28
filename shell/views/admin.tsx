@@ -2,10 +2,13 @@
 import { hasOwnKit } from "../kitmode";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { RowMenu } from "@nebula/ui/data";
-import { Badge, Button, Dialog, EmptyState, Icon, Input, PageHeader, Select, Table, Tabs, ToastProvider, useToast } from "@nebula/ui";
+import { Alert as UiAlert, Badge, Button, Dialog, EmptyState, Icon, Input, PageHeader, Select, Table, Tabs, ToastProvider, useToast } from "@nebula/ui";
 import { describeError, type Api } from "./api";
 import { Alert, Confirm, Fold, Loading, PermList, useAsync, useNarrow } from "./kit";
-import { bundleGroups, formatTime, isFirstPartyId, scanModeNotice, needsAction, permDiff, scanSentence, signedBadge, stateBadge, storeCategories } from "./logic";
+import { scanModeNotice, scanSentence } from "./scan";
+import { bundleGroups, formatTime, isFirstPartyId, needsAction, permDiff, signedBadge, stateBadge, storeCategories } from "./logic";
+import type { HelpApi } from "@nebula/sdk";
+import { ShellHelpLink } from "./helplink";
 import { type Ops } from "./ops";
 import { uiOps } from "./commands";
 import { InstallDeps, RemoveDeps, installOptions, removeOptions, useInstallPlan, useRemovePlan } from "./deps";
@@ -35,8 +38,8 @@ function useAction() {
     } };
 }
 
-function ScanNote(p: { sec: Ext["security"]; phase?: "before-install" | "review" }) {
-  const l = scanSentence(p.sec, p.phase ?? "review");
+function ScanNote(p: { sec: Ext["security"]; phase?: "before-install" | "review"; mode?: string }) {
+  const l = scanSentence(p.sec, p.phase ?? "review", p.mode);
   return <p class="nbv-note" data-testid="scan-note" data-tone={l.tone}><span class="nb-dot" data-tone={l.tone === "neutral" ? undefined : l.tone} aria-hidden="true" />{l.text}</p>;
 }
 
@@ -206,7 +209,7 @@ export const samePerms = (a: readonly string[], b: readonly string[]) => a.lengt
 type InstallResult = { message: string; ok: boolean; active: boolean };
 const FLASH = "nebula.flash";
 
-function InstallDialog(p: { entry: StoreEntry; o: Ops; onClose(): void; onDone(r: InstallResult): void }) {
+function InstallDialog(p: { scanMode?: string; entry: StoreEntry; o: Ops; onClose(): void; onDone(r: InstallResult): void }) {
   const { entry } = p;
   const signed = !!entry.verified;
   const [accept, setAccept] = useState(false);
@@ -243,13 +246,13 @@ function InstallDialog(p: { entry: StoreEntry; o: Ops; onClose(): void; onDone(r
       </>}>
       <p><Badge tone={signedBadge(signed).tone}>{signedBadge(signed).text}</Badge></p>
       {entry.description && <p>{entry.description}</p>}
-      <ScanNote sec={undefined} phase="before-install" />
+      <ScanNote sec={undefined} phase="before-install" mode={p.scanMode} />
       <h3>Permissions it will be granted</h3>
       <PermList perms={requested} firstParty={isFirstPartyId(entry.id)} />
       <InstallDeps plan={plan} />
       {!signed && (
         <label class="nbv-check"><input type="checkbox" checked={accept} data-testid="install-unsigned-ack" onChange={(e) => setAccept((e.target as HTMLInputElement).checked)} />
-          <span>I understand this extension is not signed by a trusted publisher, and that a security scan is a screen, not proof that it is safe.</span></label>
+          <span>I understand this extension is not signed by a trusted publisher.</span></label>
       )}
       {!deps && <>
         <Select label="Who can use it" value={policy} onChange={(e) => setPolicy((e.target as HTMLSelectElement).value as Policy)} options={APPROVE_POLICIES.map((x) => ({ value: x, label: POLICY_HELP[x] }))} />
@@ -261,7 +264,7 @@ function InstallDialog(p: { entry: StoreEntry; o: Ops; onClose(): void; onDone(r
   );
 }
 
-function StoreTab(p: { o: Ops; version: number; onInstalled(r: InstallResult): void }) {
+function StoreTab(p: { scanMode?: string; o: Ops; version: number; onInstalled(r: InstallResult): void }) {
   const [q, setQ] = useState(""), [applied, setApplied] = useState(""), [cat, setCat] = useState("");
   const cats = useAsync(() => p.o.store("", ""), [p.version]);
   const res = useAsync(() => p.o.store(applied, cat), [applied, cat, p.version]);
@@ -305,7 +308,7 @@ function StoreTab(p: { o: Ops; version: number; onInstalled(r: InstallResult): v
           <p class="nbv-sub">Signed extensions come from a publisher you trust. Unsigned ones need your explicit confirmation. Registries are managed in the Trust tab.</p>
         </aside></div>
       )}
-      {pick && <InstallDialog entry={pick} o={p.o} onClose={() => setPick(null)} onDone={(r) => { setPick(null); toast({ title: r.message, variant: r.ok ? "success" : "error" }); p.onInstalled(r); res.reload(); }} />}
+      {pick && <InstallDialog scanMode={p.scanMode} entry={pick} o={p.o} onClose={() => setPick(null)} onDone={(r) => { setPick(null); toast({ title: r.message, variant: r.ok ? "success" : "error" }); p.onInstalled(r); res.reload(); }} />}
     </div>
   );
 }
@@ -367,6 +370,11 @@ function AuditTab(p: { o: Ops }) {
   );
 }
 
+/** One line, warning tone (the person did nothing wrong; the operator turned the scan down), on Installed, Store and Trust (X25.49). */
+function ScanModeNotice(p: { text: string; testId: string }) {
+  return <div data-testid={p.testId} class="nbv-scanmode"><UiAlert tone="warning">{p.text}</UiAlert></div>;
+}
+
 function SettingsTab(p: { o: Ops }) {
   const pol = useAsync(() => p.o.storePolicy(), []);
   const act = useAction();
@@ -378,7 +386,7 @@ function SettingsTab(p: { o: Ops }) {
   const notice = scanModeNotice(d.scanMode);
   return (
     <div>
-      {notice && <div data-testid="scan-mode-notice"><Alert>{notice}</Alert></div>}
+      {notice && <ScanModeNotice text={notice} testId="scan-mode-notice" />}
       <label class="nbv-check"><input type="checkbox" role="switch" class="nb-switch" checked={d.allowUnsigned} disabled={act.busy || d.blockedByOperator === true}
         onChange={(e) => { const v = (e.target as HTMLInputElement).checked; act.run(async () => { pol.set(await p.o.setAllowUnsigned(v)); toast({ title: v ? "Unsigned extensions allowed" : "Unsigned extensions refused", variant: "success" }); }); }} />
         <span><strong>Allow installing unsigned extensions</strong><span class="nbv-sub">Unsigned extensions have no verified publisher. Leave this off unless you trust the source.{d.blockedByOperator ? " This server's operator does not allow unsigned extensions." : ""}</span></span></label>
@@ -409,19 +417,24 @@ function Flash() {
   return null;
 }
 
-export function AdminExtensions(p: { api: Api; initialTab?: string; /** Inside Settings: the page already has a title. */ embedded?: boolean; /** Reloads the page: a newly turned on extension joins the navigation once the page loads again (extensions load at start). */ reload?(): void }) {
+export function AdminExtensions(p: { help?: () => HelpApi | undefined; api: Api; initialTab?: string; /** Inside Settings: the page already has a title. */ embedded?: boolean; /** Reloads the page: a newly turned on extension joins the navigation once the page loads again (extensions load at start). */ reload?(): void }) {
   const o = useMemo(() => uiOps(p.api), [p.api]);
   const [tab, setTab] = useState(p.initialTab ?? "installed");
   const [version, setVersion] = useState(0);
+  // the scan mode is an operator setting; it is read once and shown above the Installed and Store tabs (the Trust tab shows it with the policy)
+  const policy = useAsync(() => o.storePolicy(), []);
+  const mode = policy.data?.scanMode;
+  const modeNotice = scanModeNotice(mode);
   const bump = () => setVersion((v) => v + 1);
   return (
     <ToastProvider>
       <Flash />
       <div class="nbv" data-view="admin-extensions">
-        {!p.embedded && <PageHeader title="Extensions" description="Install, approve and control the extensions available in this workspace." />}
+        {!p.embedded && <PageHeader title="Extensions" description="Install, approve and control the extensions available in this workspace." actions={<ShellHelpLink help={p.help} topic="extensions" section="install" />} />}
+        {modeNotice && tab !== "settings" && <ScanModeNotice text={modeNotice} testId="scan-mode-bar" />}
         <Tabs label="Extension administration" variant={p.embedded ? "pill" : "line"} value={tab} onChange={setTab} tabs={[
           { id: "installed", label: "Installed", content: <InstalledTab o={o} version={version} changed={bump} /> },
-          { id: "store", label: "Store", content: <StoreTab o={o} version={version} onInstalled={(r) => {
+          { id: "store", label: "Store", content: <StoreTab scanMode={mode} o={o} version={version} onInstalled={(r) => {
             bump(); setTab("installed");
             if (r.ok && r.active && p.reload) { try { sessionStorage.setItem(FLASH, r.message); } catch { /* no storage: the page just reloads */ } p.reload(); }
           }} /> },

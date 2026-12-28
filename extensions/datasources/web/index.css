@@ -43,6 +43,13 @@
 .nb-errdetails summary::-webkit-details-marker { display: none; }
 .nb-errdetails pre { margin: 6px 0 0; padding: 8px 10px; background: var(--nb-muted, transparent); border: 1px solid var(--nb-border); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.45 var(--nb-mono, ui-monospace, monospace); color: var(--nb-fg); max-height: 9rem; overflow: auto; }
 
+/* The contextual Help link (help-link.tsx): a quiet button next to the page's main action; 40 px target, 12 px text. */
+.hlp-link { display: inline-flex; align-items: center; gap: 6px; min-height: var(--nb-control-h-sm, 28px); padding: 0 8px; border: 0; border-radius: var(--nb-radius); background: none; color: var(--nb-muted-fg); font: inherit; font-size: var(--nb-text-sm); cursor: pointer; white-space: nowrap; }
+.hlp-link:hover { color: var(--nb-fg); background: var(--nb-muted); }
+.hlp-link:focus-visible { outline: 2px solid var(--nb-ring); outline-offset: 1px; }
+@media (max-width: 640px) { .hlp-link { min-height: 40px; } } /* phone targets are 40 px; on a desktop it is as tall as the Run button, so the toolbar does not grow */
+
+/* @shared help-link.css */
 
 :host{contain:none} /* the dialogs are position:fixed, which the host's layout containment would trap */
 .nbv{padding:0;color:var(--nb-fg);font:var(--nb-text-md)/var(--nb-leading) var(--nb-font);min-width:0}

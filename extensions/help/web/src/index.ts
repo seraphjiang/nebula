@@ -13,7 +13,9 @@ export default defineExtension({
   activate(ctx) {
     const help = ctx.help;
     if (!help) throw new Error("This Nebula does not offer the help service (ctx.help).");
-    const open = (t: HelpTarget) => ctx.ui.navigate(topicPath(t.topic, t.section, t.from));
+    // The title of the page being left ("Settings · Nebula"): shown by the index as the name of a page that has no guide. Display text only.
+    const pageTitle = () => document.title.replace(/\s*·?\s*Nebula$/, "").trim().slice(0, 60) || undefined;
+    const open = (t: HelpTarget) => ctx.ui.navigate(topicPath(t.topic, t.section, t.from, t.from ? pageTitle() : undefined));
 
     // The viewer: from now on ctx.help.open(topic, section) anywhere (a page's Help link, the top bar, a command) shows the topic here.
     const viewer = help.registerViewer(open);
@@ -23,7 +25,7 @@ export default defineExtension({
       const section = props.route.query.get("s") ?? undefined;
       return mountApp(props, () => h(HelpApp, {
         help, nav: { go: (p: string) => ctx.ui.navigate(p), base: baseOf() },
-        route: { ...(topic ? { topic } : {}), ...(section && ID.test(section) ? { section } : {}), ...(sitePath(props.route.query.get("from")) ? { from: sitePath(props.route.query.get("from"))! } : {}), ...(props.route.query.get("q") ? { q: props.route.query.get("q")!.slice(0, 80) } : {}) },
+        route: { ...(topic ? { topic } : {}), ...(section && ID.test(section) ? { section } : {}), ...(sitePath(props.route.query.get("from")) ? { from: sitePath(props.route.query.get("from"))! } : {}), ...(props.route.query.get("page") ? { page: props.route.query.get("page")!.slice(0, 60) } : {}), ...(props.route.query.get("q") ? { q: props.route.query.get("q")!.slice(0, 80) } : {}) },
       }));
     };
     const routes = [ctx.ui.registerRoute({ path: "/help", mount: page }), ctx.ui.registerRoute({ path: "/help/:topic", mount: page })];

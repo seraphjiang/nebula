@@ -15,6 +15,7 @@
     "isolation": "shadow"
   },
   "contributes": {
+    "help": [{ "id": "sample-data", "title": "Sample data: try Nebula with example data", "summary": "Fill a data source with example logs, traces and metrics, and remove them again.", "order": 40, "routes": ["/sample-data"], "keywords": ["example", "demo", "seed", "shop", "install", "remove"], "content": "web/help/sample-data.md", "sections": [{ "id": "target", "title": "Choose where it goes" },{ "id": "install", "title": "Install and preview" },{ "id": "remove", "title": "Remove it" }] }],
     "nav": [
       {
         "id": "sample-data",
