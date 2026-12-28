@@ -37,7 +37,11 @@ test.beforeAll(async () => {
   cookies.viewer = await jar("viewer");
   ids = Object.fromEntries((await api("admin", "GET", "/v1/auth/users")).json.items.map((u) => [u.username, u.id]));
 });
-test.afterAll(async () => { await srv?.stop(); });
+test.afterAll(async () => {
+  await srv?.stop();
+  // The password logins set in beforeAll are for this file only: left in place they make every later spec in the same worker log in by password against a server without auth (404 on /auth/login).
+  for (const k of ["NEBULA_UI_USER_ADMIN", "NEBULA_UI_PASSWORD_ADMIN", "NEBULA_UI_USER_VIEWER", "NEBULA_UI_PASSWORD_VIEWER"]) delete process.env[k];
+});
 
 const open = async (browser, path = "/access", role = "admin", width = 1280, scheme = "light") => {
   const o = await openOn(browser, srv.url, role, "acme", "/");
