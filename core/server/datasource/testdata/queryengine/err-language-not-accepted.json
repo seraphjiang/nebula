@@ -1,0 +1,21 @@
+{
+  "case": "err-language-not-accepted",
+  "connectorSaw": null,
+  "request": {
+    "datasource": "@prom",
+    "language": "ppl",
+    "text": "source=logs-*"
+  },
+  "response": {
+    "code": "validation_failed",
+    "details": [
+      {
+        "issue": "not accepted by datasource type prometheus",
+        "path": "language"
+      }
+    ],
+    "hint": "It accepts: promql. Use POST /v1/datasources/{id}/query for its native query.",
+    "message": "datasource \u003cds:prom\u003e (prometheus) does not accept PPL (Piped Processing Language)"
+  },
+  "status": 422
+}

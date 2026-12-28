@@ -47,7 +47,17 @@ func (l *langFake) Query(_ context.Context, in connector.Instance, r connector.R
 	defer l.mu.Unlock()
 	l.last, l.req, l.inst = r.Query, r, in
 	if l.out != nil {
-		return l.out, nil
+		// a copy per call, like a real connector: the router shapes frames in place, and the query engine's shadow mode runs a second call at once
+		out := make([]connector.Frame, len(l.out))
+		for i, f := range l.out {
+			out[i] = f
+			out[i].Fields = append([]connector.Field(nil), f.Fields...)
+			out[i].Values = nil
+			for _, c := range f.Values {
+				out[i].Values = append(out[i].Values, append([]any(nil), c...))
+			}
+		}
+		return out, nil
 	}
 	return []connector.Frame{{Name: "r", Fields: []connector.Field{{Name: "n", Type: connector.TypeNumber}}, Values: [][]any{{1.0, 2.0}}}}, nil
 }

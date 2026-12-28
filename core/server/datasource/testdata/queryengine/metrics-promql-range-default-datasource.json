@@ -1,0 +1,54 @@
+{
+  "case": "metrics-promql-range-default-datasource",
+  "connectorSaw": [
+    "{\"expr\":\"sum(rate(http_requests_total[5m])) by (job)\",\"step\":\"1m\",\"type\":\"range\"}"
+  ],
+  "request": {
+    "language": "promql",
+    "step": "1m",
+    "text": "sum(rate(http_requests_total[5m])) by (job)",
+    "timeRange": {
+      "from": "2026-01-02T03:04:05Z",
+      "to": "2026-01-02T04:04:05Z"
+    }
+  },
+  "response": {
+    "datasource": "\u003cds:prom\u003e",
+    "datasourceType": "prometheus",
+    "frames": [
+      {
+        "fields": [
+          {
+            "name": "time",
+            "type": "time"
+          },
+          {
+            "labels": {
+              "job": "api"
+            },
+            "name": "value",
+            "type": "number"
+          }
+        ],
+        "meta": {
+          "language": "promql",
+          "shape": "timeseries"
+        },
+        "name": "r",
+        "values": [
+          [
+            "2026-01-02T03:04:05Z",
+            "2026-01-02T03:05:05Z"
+          ],
+          [
+            1.5,
+            2.5
+          ]
+        ]
+      }
+    ],
+    "language": "promql",
+    "text": "sum(rate(http_requests_total[5m])) by (job)"
+  },
+  "status": 200
+}

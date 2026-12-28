@@ -1,0 +1,40 @@
+{
+  "case": "metrics-promql-instant",
+  "connectorSaw": [
+    "{\"expr\":\"up\",\"type\":\"instant\"}"
+  ],
+  "request": {
+    "datasource": "@prom",
+    "language": "promql",
+    "mode": "instant",
+    "text": "up"
+  },
+  "response": {
+    "datasource": "\u003cds:prom\u003e",
+    "datasourceType": "prometheus",
+    "frames": [
+      {
+        "fields": [
+          {
+            "name": "n",
+            "type": "number"
+          }
+        ],
+        "meta": {
+          "language": "promql",
+          "shape": "table"
+        },
+        "name": "r",
+        "values": [
+          [
+            1,
+            2
+          ]
+        ]
+      }
+    ],
+    "language": "promql",
+    "text": "up"
+  },
+  "status": 200
+}

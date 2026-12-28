@@ -1,0 +1,21 @@
+{
+  "case": "err-invalid-text",
+  "connectorSaw": null,
+  "request": {
+    "datasource": "@logs",
+    "language": "ppl",
+    "text": "source=logs-* | where (level = 'x'"
+  },
+  "response": {
+    "code": "validation_failed",
+    "details": [
+      {
+        "issue": "line 1, column 23: \"(\" is never closed",
+        "path": "text"
+      }
+    ],
+    "hint": "Fix the listed problems. POST /v1/query/analyze checks text without running it.",
+    "message": "the query text is not valid PPL (Piped Processing Language)"
+  },
+  "status": 422
+}

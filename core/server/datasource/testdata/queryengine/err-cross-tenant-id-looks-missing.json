@@ -1,0 +1,15 @@
+{
+  "case": "err-cross-tenant-id-looks-missing",
+  "connectorSaw": null,
+  "request": {
+    "datasource": "@logs",
+    "language": "ppl",
+    "text": "source=logs-*"
+  },
+  "response": {
+    "code": "not_found",
+    "hint": "List datasources with GET /v1/datasources.",
+    "message": "no such datasource: \u003cds:logs\u003e"
+  },
+  "status": 404
+}

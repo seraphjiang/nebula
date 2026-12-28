@@ -1,0 +1,25 @@
+{
+  "case": "err-bad-time-range",
+  "connectorSaw": null,
+  "request": {
+    "datasource": "@logs",
+    "language": "ppl",
+    "text": "source=logs-*",
+    "timeRange": {
+      "from": "yesterday",
+      "to": "now"
+    }
+  },
+  "response": {
+    "code": "validation_failed",
+    "details": [
+      {
+        "issue": "invalid time \"yesterday\": want RFC 3339 or now-15m",
+        "path": "timeRange/from"
+      }
+    ],
+    "hint": "Use RFC 3339 or now-15m style times.",
+    "message": "invalid time \"yesterday\": want RFC 3339 or now-15m"
+  },
+  "status": 422
+}
