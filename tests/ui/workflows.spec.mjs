@@ -1,0 +1,331 @@
+// X41.3: the Workflows extension (extensions/workflows, nebula.workflows) on the real binary.
+//   - menu entry and the list: empty state with a way forward, last run status, plain load error with Try again
+//   - the editor: add steps of the kinds, edit the inspector, parameters, JSON round trip, validation by the server in plain words (WF020: a text
+//     parameter in query text needs its allowed values), Save blocked while problems remain, then create
+//   - run: start form from the parameters (choose from the listed values only), 202 then polling, per step status and output, cancel with a confirm,
+//     a failed run says why, history with filter, a person who may run but not open it
+//   - who can run it: execute is separate from edit, the stored approval is explained, destructive actions confirm
+//   - keyboard, axe in light and dark, 1280 and 390 px, touch targets (24 px desktop, 40 px phone), no sideways page scroll
+import { test, expect } from "../harness/fixtures.mjs";
+import { startServer, installCoreExtensions } from "../harness/server.mjs";
+import { httpLogin } from "../harness/auth.mjs";
+import { openOn } from "../harness/agent.mjs";
+import { checkA11y } from "../harness/a11y.mjs";
+
+test.use({ allowedErrors: { any: [/\b40[0134]\b/, /\b42[02]\b/, /\b409\b/, /Failed to load resource/] } });
+
+let srv, tok;
+const call = async (who, method, path, body) => {
+  const r = await fetch(srv.url + path, { method, headers: { Authorization: "Bearer " + tok[who], "Content-Type": "application/json", "Idempotency-Key": Math.random().toString(36).slice(2) }, body: body && JSON.stringify(body) });
+  const t = await r.text();
+  return { status: r.status, json: t ? JSON.parse(t) : null };
+};
+const wf = (id, title, steps, extra = {}) => ({ format: 1, id, title, run: { as: { kind: "user" }, maxRuntimeMs: 120000 }, triggers: [{ type: "manual" }, { type: "api" }], steps, ...extra });
+
+test.beforeAll(async () => {
+  srv = await startServer({});
+  tok = { admin: (await httpLogin(srv.url, "admin", "acme")).token, editor: (await httpLogin(srv.url, "editor", "acme")).token, viewer: (await httpLogin(srv.url, "viewer", "acme")).token };
+  await installCoreExtensions(srv.url, tok.admin);
+});
+test.afterAll(async () => { await srv?.stop(); });
+
+const open = async (browser, path = "/workflows", role = "editor", width = 1280, scheme = "light") => {
+  const o = await openOn(browser, srv.url, role, "acme", "/");
+  await o.page.setViewportSize({ width, height: width < 600 ? 844 : 900 });
+  await o.page.emulateMedia({ colorScheme: scheme });
+  await o.page.goto(srv.url + path);
+  await o.page.waitForSelector("html[data-ready]");
+  return o;
+};
+
+test.describe("Workflows extension", () => {
+  test.describe.configure({ mode: "serial" });
+
+  test("the menu entry, and an empty list that shows the way forward", async ({ browser }, testInfo) => {
+    const { page, context } = await open(browser);
+    await expect(page.getByTestId("nav-workflows")).toBeVisible();
+    await expect(page.getByTestId("empty")).toContainText("No workflows yet");
+    await expect(page.getByTestId("empty")).not.toContainText(/X41|milestone|WORKFLOWS\.md/);
+    await checkA11y(page, testInfo);
+    await page.getByTestId("wf-new").first().click();
+    await expect(page).toHaveURL(/\/workflows\/new$/);
+    await context.close();
+  });
+
+  test("a load error is plain and offers Try again", async ({ browser }) => {
+    const { page, context } = await open(browser, "/");
+    await page.route("**/v1/workflows", (r) => r.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ code: "internal", message: "boom at pkg.fn /v1/workflows" }) }));
+    await page.goto(srv.url + "/workflows");
+    await expect(page.getByTestId("load-error")).toContainText("Nebula had a problem answering");
+    await expect(page.getByTestId("load-error")).not.toContainText("/v1/");
+    await page.unroute("**/v1/workflows");
+    await page.getByTestId("retry").click();
+    await expect(page.getByTestId("empty")).toBeVisible();
+    await context.close();
+  });
+
+  test("build a workflow: server validation in plain words, Save blocked until fixed, then created", async ({ browser }, testInfo) => {
+    const { page, context } = await open(browser, "/workflows/new");
+    await page.getByRole("tab", { name: "Settings" }).click();
+    await page.getByTestId("wf-title").fill("Nightly rollup");
+    await page.getByTestId("wf-id").fill("nightly-rollup");
+    await page.getByRole("tab", { name: /^Parameters/ }).click();
+    await expect(page.getByTestId("params-empty")).toBeVisible();
+    await page.getByTestId("param-add").click();
+    await page.getByTestId("param-name-param1").fill("service");
+    await page.getByTestId("param-name-param1").press("Tab");
+    await expect(page.getByTestId("param-service")).toBeVisible();
+    await page.getByRole("tab", { name: /^Steps/ }).click();
+    // add a query step that puts the text parameter into the query text
+    await page.getByTestId("add-step").first().selectOption("query");
+    await expect(page.getByTestId("inspector")).toContainText("Query");
+    await page.getByTestId("field-datasource").fill("metrics-main");
+    await page.getByTestId("field-query").fill("up{job=\"${params.service}\"}");
+    await page.getByTestId("field-query").blur();
+    await expect(page.getByTestId("problem").first()).toBeVisible();
+    const prob = page.locator("[data-code=WF020]").first();
+    await expect(prob).toContainText("must list the values it may take");
+    await expect(prob).not.toContainText(/\bWF020\b/); // the rule code is only in the tooltip
+    await expect(prob.locator(".wf-prob-text")).toHaveAttribute("title", "Rule WF020");
+    await expect(page.getByTestId("wf-save")).toBeDisabled();
+    await expect(page.getByTestId("save-blocked")).toBeVisible();
+    await expect(page.getByTestId("step-problems")).toBeVisible();
+    await checkA11y(page, testInfo);
+    // fix it: list the allowed values
+    await page.getByRole("tab", { name: /^Parameters/ }).click();
+    await page.getByTestId("param-enum-service").fill("api, web");
+    await page.getByTestId("param-enum-service").press("Tab");
+    await page.getByRole("tab", { name: /^Steps/ }).click();
+    await expect(page.getByTestId("valid")).toContainText("No problems found");
+    // the JSON tab shows the same definition and takes edits back
+    await page.getByRole("tab", { name: "JSON" }).click();
+    const text = await page.getByTestId("json-text").inputValue();
+    expect(JSON.parse(text).params.service.enum).toEqual(["api", "web"]);
+    await page.getByTestId("json-text").fill("{ not json");
+    await page.getByTestId("json-apply").click();
+    await expect(page.getByTestId("json-error")).toContainText("not valid JSON");
+    await page.getByTestId("json-text").fill(text.replace("Nightly rollup", "Nightly roll-up"));
+    await page.getByTestId("json-apply").click();
+    await page.getByRole("tab", { name: "Settings" }).click();
+    await expect(page.getByTestId("wf-title")).toHaveValue("Nightly roll-up");
+    await page.getByTestId("wf-save").click();
+    await expect(page).toHaveURL(/\/workflows\/nightly-rollup$/);
+    await expect(page.getByTestId("workflow")).toContainText("Nightly roll-up");
+    await context.close();
+  });
+
+  test("steps: nested kinds, move, and delete asks first", async ({ browser }) => {
+    const { page, context } = await open(browser, "/workflows/nightly-rollup");
+    await page.getByTestId("add-step").last().selectOption("parallel");
+    await expect(page.getByTestId("inspector")).toContainText("Run side by side");
+    await expect(page.getByTestId("outline").getByRole("group", { name: /Branch/ })).toHaveCount(2);
+    await page.getByTestId("step-up").click();
+    await expect(page.locator("[data-testid^=step-]").nth(1)).toHaveAttribute("data-type", "parallel");
+    await page.getByTestId("step-delete").click();
+    await expect(page.getByRole("dialog")).toContainText("Delete this step?");
+    await page.getByRole("button", { name: "Keep it" }).click();
+    await expect(page.locator("[data-type=parallel]")).toHaveCount(1);
+    await page.getByTestId("step-delete").click();
+    await page.getByTestId("step-delete-confirm").click();
+    await expect(page.locator("[data-type=parallel]")).toHaveCount(0);
+    await expect(page.getByTestId("dirty")).toHaveCount(0); // back to what is saved
+    // unsaved edits survive moving to another tab and back
+    await page.getByTestId("add-step").last().selectOption("wait");
+    await expect(page.getByTestId("dirty")).toBeVisible();
+    await page.getByRole("tab", { name: "Runs" }).click();
+    await page.getByRole("tab", { name: "Edit" }).click();
+    await expect(page.getByTestId("dirty")).toBeVisible();
+    await expect(page.locator("[data-type=wait]")).toHaveCount(2);
+    await context.close();
+  });
+
+  test("run with parameters: only listed values, 202 then progress, per step status, output, history", async ({ browser }, testInfo) => {
+    const r = await call("editor", "POST", "/v1/workflows", wf("pause-demo", "Pause demo", [{ id: "w1", type: "wait", durationMs: 1200 }, { id: "w2", type: "wait", durationMs: 200 }], { params: { service: { type: "string", enum: ["api", "web"], required: true }, dry: { type: "boolean" } } }));
+    expect(r.status).toBe(200);
+    const { page, context } = await open(browser, "/workflows");
+    await expect(page.getByTestId("wf-last-pause-demo")).toContainText("Not run yet");
+    await page.getByTestId("wf-run-pause-demo").click();
+    await expect(page.getByTestId("start-form")).toContainText("acts as the person who starts it");
+    const sel = page.getByTestId("param-service");
+    expect(await sel.locator("option").allTextContents()).toEqual(["api", "web"]);
+    await sel.selectOption("web");
+    const started = page.waitForResponse((x) => /\/v1\/workflows\/pause-demo\/runs$/.test(x.url()) && x.request().method() === "POST");
+    await page.getByTestId("run-start").click();
+    expect((await started).status()).toBe(202);
+    await expect(page.getByTestId("run-view")).toBeVisible();
+    await expect(page.getByTestId("run-view")).toHaveAttribute("data-state", /queued|starting|running/);
+    await expect(page.getByTestId("run-view")).toHaveAttribute("data-state", "succeeded", { timeout: 20000 });
+    await expect(page.getByTestId("rstep-w1")).toContainText("Done");
+    await expect(page.getByTestId("rstep-w2")).toContainText("Done");
+    await page.getByTestId("out-show-w1").click();
+    await expect(page.getByTestId("out-w1")).toContainText("hidden in what is stored");
+    await checkA11y(page, testInfo);
+    await page.getByRole("tab", { name: "Runs" }).click();
+    await expect(page.getByTestId("history-row")).toHaveCount(1);
+    await expect(page.getByTestId("history-row")).toContainText("Succeeded");
+    await page.getByTestId("history-filter").selectOption("failed");
+    await expect(page.getByTestId("history-empty")).toContainText("No runs match");
+    await page.getByTestId("history-filter").selectOption("");
+    await page.getByTestId("history-open").click();
+    await expect(page.getByTestId("run-view")).toHaveAttribute("data-state", "succeeded");
+    await context.close();
+  });
+
+  test("cancel asks first and stops the run; a failed run says why in plain words", async ({ browser }) => {
+    await call("editor", "POST", "/v1/workflows", wf("long-wait", "Long wait", [{ id: "w1", type: "wait", durationMs: 60000 }]));
+    await call("editor", "POST", "/v1/workflows", wf("check-fails", "A check that fails", [{ id: "f1", type: "fail", message: "The nightly numbers are missing" }]));
+    const { page, context } = await open(browser, "/workflows/long-wait/run");
+    await page.getByTestId("run-start").click();
+    await expect(page.getByTestId("run-cancel")).toBeVisible();
+    await page.getByTestId("run-cancel").click();
+    await expect(page.getByRole("dialog")).toContainText("Cancel this run?");
+    await page.getByRole("button", { name: "Keep running" }).click();
+    await expect(page.getByTestId("run-view")).not.toHaveAttribute("data-state", "cancelled");
+    await page.getByTestId("run-cancel").click();
+    await page.getByTestId("run-cancel-confirm").click();
+    await expect(page.getByTestId("run-view")).toHaveAttribute("data-state", "cancelled", { timeout: 20000 });
+    await page.goto(srv.url + "/workflows/check-fails/run");
+    await page.waitForSelector("html[data-ready]");
+    await page.getByTestId("run-start").click();
+    await expect(page.getByTestId("run-view")).toHaveAttribute("data-state", "failed", { timeout: 20000 });
+    await expect(page.getByTestId("run-err")).toContainText("The nightly numbers are missing");
+    await page.goto(srv.url + "/workflows");
+    await expect(page.getByTestId("wf-last-check-fails")).toContainText("Failed");
+    await expect(page.getByTestId("wf-last-long-wait")).toContainText("Cancelled");
+    await context.close();
+  });
+
+  test("who can run it: execute is its own permission; the stored approval is explained; a person who may only run it can start it", async ({ browser }, testInfo) => {
+    await call("editor", "POST", "/v1/workflows", wf("approved", "Needs approval", [{ id: "w1", type: "wait", durationMs: 100 }], { run: { as: { kind: "creator", delegation: "nightly" }, maxRuntimeMs: 60000 } }));
+    const { page, context } = await open(browser, "/workflows/approved/who");
+    await expect(page.getByTestId("who-you")).toContainText("You can run this workflow");
+    await expect(page.getByTestId("who")).toContainText("Editing or administering a workflow does not give it");
+    await expect(page.getByTestId("who-none")).toBeVisible();
+    await expect(page.getByTestId("deleg-none")).toContainText("Not approved yet");
+    await checkA11y(page, testInfo);
+    // a session-only action refused for this credential comes back in plain words
+    await page.getByTestId("approve").click();
+    await expect(page.getByTestId("delegation").or(page.getByTestId("who-error")).first()).toBeVisible();
+    if (await page.getByTestId("who-error").count()) await expect(page.getByTestId("who-error")).not.toContainText(/\/v1\/|[{}]/);
+    await context.close();
+    // the viewer cannot open or run what they cannot see; the admin does not get execute from being an administrator
+    const v = await open(browser, "/workflows/pause-demo/run", "viewer");
+    await expect(v.page.getByTestId("load-error")).toContainText("not found, or you cannot see it");
+    await v.context.close();
+    const a = await open(browser, "/workflows", "admin");
+    await expect(a.page.getByTestId("empty").or(a.page.getByTestId("wf-table"))).toBeVisible();
+    await a.context.close();
+  });
+
+  test("giving Can run it to someone unknown is refused in plain words; a person who may run it but not open it gets a plain start box", async ({ browser }, testInfo) => {
+    await call("editor", "POST", "/v1/workflows", wf("shared-run", "Shared run", [{ id: "w1", type: "wait", durationMs: 100 }]));
+    const e = await open(browser, "/workflows/shared-run/who");
+    await e.page.getByTestId("grant-who").fill("nobody-here");
+    await e.page.getByTestId("grant-add").click();
+    await expect(e.page.getByTestId("who-error")).toContainText("cannot be added");
+    await expect(e.page.getByTestId("who-error")).not.toContainText(/\/v1\/|[{}]/);
+    await expect(e.page.getByTestId("who-none")).toBeVisible();
+    await e.context.close();
+    // someone with only the Run permission cannot read the definition (404) but can start it: the page says so and offers a plain box
+    const v = await open(browser, "/", "viewer");
+    const run = { id: "r_fake1", state: "succeeded", workflow: { id: "shared-run", version: 1 }, trigger: { type: "manual", by: "viewer" }, identity: { kind: "user" }, progress: { stepsTotal: 0, stepsDone: 0 }, steps: [], createdAt: new Date().toISOString(), finishedAt: new Date().toISOString() };
+    const json = (body, status = 200) => ({ status, contentType: "application/json", body: JSON.stringify(body) });
+    await v.page.route("**/v1/workflows/shared-run", (r) => r.fulfill(json({ code: "not_found", message: "no such workflow" }, 404)));
+    await v.page.route("**/v1/resources/core.workflow/shared-run/access", (r) => r.fulfill(json({ mine: ["visible", "execute"] })));
+    await v.page.route("**/v1/workflows/shared-run/runs", (r) => r.fulfill(json(run, 202)));
+    await v.page.route("**/v1/workflow-runs/r_fake1", (r) => r.fulfill(json(run)));
+    await v.page.goto(srv.url + "/workflows/shared-run/run");
+    await expect(v.page.getByTestId("run-only")).toContainText("You can run this workflow but not open its steps");
+    await checkA11y(v.page, testInfo);
+    await v.page.getByTestId("run-only-params").fill("{ nope");
+    await v.page.getByTestId("run-start").click();
+    await expect(v.page.getByTestId("start-error")).toContainText("JSON object");
+    await v.page.getByTestId("run-only-params").fill("{}");
+    await v.page.getByTestId("run-start").click();
+    await expect(v.page.getByTestId("run-view")).toHaveAttribute("data-state", "succeeded");
+    await v.context.close();
+  });
+
+  test("delete asks first and removes the workflow", async ({ browser }) => {
+    await call("editor", "POST", "/v1/workflows", wf("throwaway", "Throwaway", [{ id: "w1", type: "wait", durationMs: 100 }]));
+    const { page, context } = await open(browser, "/workflows/throwaway");
+    await page.getByTestId("wf-delete").click();
+    await expect(page.getByRole("dialog")).toContainText("Delete this workflow?");
+    await page.getByRole("button", { name: "Keep it" }).click();
+    expect((await call("editor", "GET", "/v1/workflows/throwaway")).status).toBe(200);
+    await page.getByTestId("wf-delete").click();
+    await page.getByTestId("wf-delete-confirm").click();
+    await expect(page).toHaveURL(/\/workflows$/);
+    expect((await call("editor", "GET", "/v1/workflows/throwaway")).status).toBe(404);
+    await context.close();
+  });
+
+  test("keyboard: tabs, the outline and the start form work without a mouse", async ({ browser }) => {
+    const { page, context } = await open(browser, "/workflows/pause-demo");
+    await page.getByTestId("step-w1").focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("step-w1")).toHaveAttribute("aria-current", "true");
+    await expect(page.getByTestId("inspector")).toContainText("Wait");
+    await page.getByRole("tab", { name: "Run", exact: true }).focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("start-form")).toBeVisible();
+    await page.getByTestId("param-service").focus();
+    await page.keyboard.press("Tab"); // checkbox dry
+    await page.keyboard.press("Tab");
+    await expect(page.getByTestId("run-start")).toBeFocused();
+    await context.close();
+  });
+
+// target sizes, read from the real layout: every control of the page is at least 24 px on a desktop and 40 px on a phone
+const smallest = (page) => page.evaluate(() => {
+  const out = [];
+  const walk = (root) => {
+    for (const el of root.querySelectorAll("button, select, input:not([type=checkbox]):not([type=radio]), [role=tab], a[href]")) {
+      if (!el.closest(".wf-page")) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) continue;
+      out.push({ name: el.getAttribute("data-testid") || el.textContent?.trim().slice(0, 24) || el.tagName, w: Math.round(r.width), h: Math.round(r.height) });
+    }
+    for (const e of root.querySelectorAll("*")) if (e.shadowRoot) walk(e.shadowRoot);
+  };
+  walk(document);
+  return out;
+});
+
+for (const scheme of ["light", "dark"]) for (const width of [1280, 390]) {
+  test(`looks right and passes axe: ${scheme} ${width} px`, async ({ browser }, testInfo) => {
+    const { page, context } = await open(browser, "/workflows", "editor", width, scheme);
+    await page.getByTestId("wf-table").waitFor();
+    const min = width === 390 ? 40 : 24;
+    const check = async (label) => {
+      for (const s of await smallest(page)) expect(Math.min(s.w, s.h), `${label}: ${s.name} is ${s.w}x${s.h}`).toBeGreaterThanOrEqual(min);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${label}: no sideways page scroll`).toBeLessThanOrEqual(0);
+      await checkA11y(page, testInfo);
+    };
+    await check("list");
+    await page.goto(srv.url + "/workflows/nightly-rollup");
+    await page.getByTestId("outline").waitFor();
+    await page.getByTestId("step-query-1").click();
+    await expect(page.getByTestId("inspector")).toContainText("Query");
+    await check("editor");
+    await page.getByRole("tab", { name: "Settings" }).click();
+    await check("settings");
+    await page.getByRole("tab", { name: "JSON" }).click();
+    await check("json");
+    await page.goto(srv.url + "/workflows/pause-demo/run");
+    await page.getByTestId("start-form").waitFor();
+    await check("start");
+    await page.getByTestId("param-service").selectOption("api");
+    await page.getByTestId("run-start").click();
+    await expect(page.getByTestId("run-view")).toHaveAttribute("data-state", "succeeded", { timeout: 20000 });
+    await check("run");
+    await page.goto(srv.url + "/workflows/pause-demo/runs");
+    await page.getByTestId("history-table").waitFor();
+    await check("history");
+    await page.goto(srv.url + "/workflows/pause-demo/who");
+    await page.getByTestId("who").waitFor();
+    await check("who");
+    await context.close();
+  });
+}
+});

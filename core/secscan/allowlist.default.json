@@ -19,6 +19,12 @@
       "path": "nebula.json",
       "extension": "nebula.access",
       "justification": "First-party Access page: access:admin is its function; the server still needs an administrator session (R60-02)."
+    },
+    {
+      "rule": "MAN-PERM-ACCESS",
+      "path": "nebula.json",
+      "extension": "nebula.workflows",
+      "justification": "First-party Workflows page: access:share is for granting Can run it and approving a creator delegation, both session only (X41.3)."
     }
   ]
 }

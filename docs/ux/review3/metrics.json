@@ -1535,6 +1535,168 @@
       "minTarget": 40,
       "smallTargets": [],
       "scrollScreens": 1
+    },
+    "workflows@1440": {
+      "viewport": "1440x900",
+      "chromeShare": 0.22,
+      "mainShare": 0.78,
+      "inkOccupancy": 0.11,
+      "contentRatio": 0.09,
+      "usedRatio": 0.11,
+      "usedHeight": 848,
+      "emptyShare": 0.69,
+      "chars": 671,
+      "controls": 32,
+      "minFont": 12,
+      "medianFont": 13,
+      "lineHeight": 19.5,
+      "rowHeight": 50,
+      "rowsPerScreen": 14,
+      "charsPerControl": 21,
+      "pageHeight": 900,
+      "minTarget": 24,
+      "titleClipped": 0,
+      "titleWidth": 931,
+      "smallTargets": [
+        {
+          "size": 24,
+          "what": "a.[wf-open-nightly-check] Nightly check"
+        },
+        {
+          "size": 24,
+          "what": "a.[wf-open-refresh-latency] Refresh the latency dashboard"
+        },
+        {
+          "size": 28,
+          "what": "button.hlp-link[help-link] Help: Workflows: build, run and share"
+        },
+        {
+          "size": 28,
+          "what": "button.nb-btn[wf-run-nightly-check] Run Nightly check"
+        },
+        {
+          "size": 28,
+          "what": "button.nb-btn Edit Nightly check"
+        },
+        {
+          "size": 28,
+          "what": "button.nb-btn[wf-run-refresh-latency] Run Refresh the latency dashboard"
+        },
+        {
+          "size": 28,
+          "what": "button.nb-btn Edit Refresh the latency dashboard"
+        },
+        {
+          "size": 32,
+          "what": "a.nb-nav-item[nav-home] Home"
+        }
+      ],
+      "scrollScreens": 1
+    },
+    "workflow-editor@1440": {
+      "viewport": "1440x900",
+      "chromeShare": 0.22,
+      "mainShare": 0.78,
+      "inkOccupancy": 0.26,
+      "contentRatio": 0.2,
+      "usedRatio": 0.26,
+      "usedHeight": 848,
+      "emptyShare": 0.58,
+      "chars": 733,
+      "controls": 43,
+      "minFont": 12,
+      "medianFont": 13,
+      "lineHeight": 19.5,
+      "rowHeight": 0,
+      "rowsPerScreen": 0,
+      "charsPerControl": 17,
+      "pageHeight": 900,
+      "minTarget": 28,
+      "titleClipped": 0,
+      "titleWidth": 784,
+      "smallTargets": [
+        {
+          "size": 28,
+          "what": "button.nb-btn[wf-back] All workflows"
+        },
+        {
+          "size": 28,
+          "what": "button.hlp-link[help-link] Help: Workflows: build, run and share"
+        },
+        {
+          "size": 30,
+          "what": "button.nb-tab Steps (4)"
+        },
+        {
+          "size": 30,
+          "what": "button.nb-tab Parameters (0)"
+        },
+        {
+          "size": 30,
+          "what": "button.nb-tab Settings"
+        },
+        {
+          "size": 30,
+          "what": "button.nb-tab JSON"
+        },
+        {
+          "size": 32,
+          "what": "a.nb-nav-item[nav-home] Home"
+        },
+        {
+          "size": 32,
+          "what": "a.nb-nav-item[nav-explorer] Explorer"
+        }
+      ],
+      "scrollScreens": 1
+    },
+    "workflows@390": {
+      "viewport": "390x844",
+      "chromeShare": 0.06,
+      "mainShare": 0.94,
+      "inkOccupancy": 0.29,
+      "contentRatio": 0.27,
+      "usedRatio": 0.55,
+      "usedHeight": 410,
+      "emptyShare": 0.67,
+      "chars": 374,
+      "controls": 14,
+      "minFont": 12,
+      "medianFont": 13,
+      "lineHeight": 19.5,
+      "rowHeight": 88.5,
+      "rowsPerScreen": 6,
+      "charsPerControl": 26.7,
+      "pageHeight": 844,
+      "minTarget": 40,
+      "titleClipped": 0,
+      "titleWidth": 358,
+      "smallTargets": [],
+      "scrollScreens": 1
+    },
+    "workflow-editor@390": {
+      "viewport": "390x844",
+      "chromeShare": 0.06,
+      "mainShare": 0.94,
+      "inkOccupancy": 0.7,
+      "contentRatio": 0.66,
+      "usedRatio": 0.7,
+      "usedHeight": 792,
+      "emptyShare": 0.28,
+      "chars": 312,
+      "controls": 24,
+      "minFont": 12,
+      "medianFont": 13,
+      "lineHeight": 19.5,
+      "rowHeight": 0,
+      "rowsPerScreen": 0,
+      "charsPerControl": 13,
+      "pageHeight": 1091,
+      "minTarget": 40,
+      "titleClipped": 0,
+      "titleWidth": 358,
+      "smallTargets": [],
+      "scrollScreens": 1.3
     }
   },
   "tasks": {
@@ -2362,6 +2524,10 @@
     "palette@390": "dense",
     "agent-panel@390": "dense",
     "signin@390": "sparse",
-    "not-found@390": "sparse"
+    "not-found@390": "sparse",
+    "workflows@1440": "balanced",
+    "workflow-editor@1440": "balanced",
+    "workflows@390": "balanced",
+    "workflow-editor@390": "dense"
   }
 }

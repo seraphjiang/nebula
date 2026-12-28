@@ -403,7 +403,7 @@ No secret in definitions (WF017, schema has no field for it), parameters (no sec
 
 ## 11. Editor UI sketch
 
-A core extension `extensions/workflows` (`nebula.workflows`) later; sketch for review:
+A core extension `extensions/workflows` (`nebula.workflows`, built in X41.3: form editor with outline and inspector instead of drag, JSON tab, plain validation messages, run view, history and the Who can run it tab; no dry run with cost, graph view or live events yet). Sketch for review:
 
 ```
  Workflows                                 [ New ]  [ Import JSON ]
