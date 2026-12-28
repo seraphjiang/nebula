@@ -56,6 +56,8 @@ func init() {
 			Description: "Operator ceiling for unsigned extensions. Off: no tenant policy or request can install an unsigned package (uploads included, since extension server code runs on the shared host). On: the legacy local installer skips the per-request consent, and tenants may enable unsigned installs through their own policy. Dev mode allows it."},
 		config.Key{Name: "log.level", Type: config.String, Default: "info", Env: "NEBULA_LOG_LEVEL", Flag: "log-level", Hot: true,
 			Enum: []string{"debug", "info", "warn", "error"}, Description: "Log verbosity. Changes apply on reload."},
+		config.Key{Name: "observability.trace.sample_percent", Type: config.Int, Default: 10, Hot: true, Min: ptr(int64(0)), Max: ptr(int64(100)),
+			Description: "Head sampling of child spans (query path, extension host calls, background jobs) in percent, decided by the server from the trace id; a client's sampled flag is ignored. Request spans of the telemetry exporter are not sampled."},
 	)
 }
 

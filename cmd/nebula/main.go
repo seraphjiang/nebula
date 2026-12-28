@@ -23,11 +23,13 @@ import (
 
 	"nebula.dev/nebula/api"
 	"nebula.dev/nebula/core/server/config"
+	"nebula.dev/nebula/core/server/corr"
 	"nebula.dev/nebula/core/server/events"
 	"nebula.dev/nebula/core/server/extdeps"
 	"nebula.dev/nebula/core/server/extensions"
 	"nebula.dev/nebula/core/server/httpapi"
 	"nebula.dev/nebula/core/server/manifest"
+	"nebula.dev/nebula/core/server/redact"
 	"nebula.dev/nebula/core/server/spec"
 	"nebula.dev/nebula/core/server/store"
 )
@@ -128,8 +130,12 @@ func serve(args []string) error {
 		return err
 	}
 	logLevel := new(slog.LevelVar)
-	log := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: logLevel}))
+	// X43.3a/X43.2: every log line passes the redaction engine (sink "log": floor, field and pattern rules, control characters
+	// escaped, values capped) and carries the correlation id, trace id and span id of the request that made it.
+	log := slog.New(redact.NewHandler(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: logLevel}), redact.Default(), corr.LogAttrs))
 	logLevel.Set(parseLevel(cfg.String("log.level")))
+	corr.SetSampling(int(cfg.Int("observability.trace.sample_percent")))
+	cfg.Watch(func(config.Change) { corr.SetSampling(int(cfg.Int("observability.trace.sample_percent"))) }, "observability.trace.sample_percent")
 	// Security ratchet (X37.3a, S-049): a security setting that is looser than the stored floor is ignored with an alarm. Before any
 	// module reads a value; skipped for a site with no data directory (in memory) and in dev and test mode.
 	if fdir := securityFloorDir(cfg); fdir != "" {

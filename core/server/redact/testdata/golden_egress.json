@@ -1,0 +1,272 @@
+[
+ {
+  "in": "plain text with nothing secret",
+  "out": "plain text with nothing secret",
+  "n": 0
+ },
+ {
+  "in": "Authorization: Bearer abcdef1234567890",
+  "out": "Authorization: [redacted]",
+  "n": 1
+ },
+ {
+  "in": "authorization: Basic dXNlcjpwYXNzd29yZA==",
+  "out": "authorization: [redacted]",
+  "n": 1
+ },
+ {
+  "in": "Proxy-Authorization: Digest username=\"a\", realm=\"b\", nonce=\"c\"\nnext line",
+  "out": "Proxy-Authorization: [redacted]\nnext line",
+  "n": 1
+ },
+ {
+  "in": "{\"Authorization\":\"Negotiate abc def\"}",
+  "out": "{\"Authorization\":\"[redacted]\"}",
+  "n": 1
+ },
+ {
+  "in": "Cookie: sid=abc; theme=dark\nHost: x",
+  "out": "Cookie: [redacted]\nHost: x",
+  "n": 1
+ },
+ {
+  "in": "{\"Set-Cookie\": \"a=b; Path=/\"}",
+  "out": "{\"Set-Cookie\": \"[redacted]\"}",
+  "n": 1
+ },
+ {
+  "in": "set-cookie: session=zzzz; HttpOnly",
+  "out": "set-cookie: [redacted]",
+  "n": 1
+ },
+ {
+  "in": "password=hunter2",
+  "out": "password=[redacted]",
+  "n": 1
+ },
+ {
+  "in": "password: \"correct horse battery\"",
+  "out": "password: \"[redacted]\"",
+  "n": 1
+ },
+ {
+  "in": "'api_key': 'abcd efgh'",
+  "out": "'api_key': \"[redacted]\"",
+  "n": 1
+ },
+ {
+  "in": "apikey=abcdefghijklmnop",
+  "out": "apikey=[redacted]",
+  "n": 1
+ },
+ {
+  "in": "client_secret = s3cr3tvalue",
+  "out": "client_secret = [redacted]",
+  "n": 1
+ },
+ {
+  "in": "token=abcdef",
+  "out": "token=[redacted]",
+  "n": 1
+ },
+ {
+  "in": "tokenizer=whitespace",
+  "out": "tokenizer=[redacted]",
+  "n": 1
+ },
+ {
+  "in": "auth=xyz123",
+  "out": "auth=[redacted]",
+  "n": 1
+ },
+ {
+  "in": "authority=example",
+  "out": "authority=example",
+  "n": 0
+ },
+ {
+  "in": "sid: abc12345",
+  "out": "sid: [redacted]",
+  "n": 1
+ },
+ {
+  "in": "key=ABCDEFGHIJKLMNOPQRSTUVWX",
+  "out": "key=[redacted]",
+  "n": 1
+ },
+ {
+  "in": "key=short",
+  "out": "key=short",
+  "n": 0
+ },
+ {
+  "in": "https://x.example/cb?code=abc123\u0026state=zzz\u0026other=1",
+  "out": "https://x.example/cb?code=[redacted]\u0026state=[redacted]\u0026other=1",
+  "n": 2
+ },
+ {
+  "in": "https://x.example/?session_id=abc\u0026x=1",
+  "out": "https://x.example/?session_id=[redacted]\u0026x=1",
+  "n": 1
+ },
+ {
+  "in": "-----BEGIN RSA PRIVATE KEY-----\nMIIBOgIBAAJBAK\n-----END RSA PRIVATE KEY-----",
+  "out": "[redacted]",
+  "n": 1
+ },
+ {
+  "in": "-----BEGIN PRIVATE KEY-----\ntruncated no end",
+  "out": "[redacted]",
+  "n": 1
+ },
+ {
+  "in": "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ4eHh4In0.sigsigsig",
+  "out": "[redacted]",
+  "n": 1
+ },
+ {
+  "in": "sk-abcdefghijklmnopqrstuvwxyz",
+  "out": "[redacted]",
+  "n": 1
+ },
+ {
+  "in": "pk-ABCDEFGHIJKLMNOP1234",
+  "out": "[redacted]",
+  "n": 1
+ },
+ {
+  "in": "AKIAIOSFODNN7EXAMPLE and ASIAIOSFODNN7EXAMPLE",
+  "out": "[redacted] and [redacted]",
+  "n": 2
+ },
+ {
+  "in": "ghp_abcdefghijklmnopqrstuvwxyz0123",
+  "out": "[redacted]",
+  "n": 1
+ },
+ {
+  "in": "github_pat_abcdefghijklmnopqrstuv",
+  "out": "[redacted]",
+  "n": 1
+ },
+ {
+  "in": "xoxb-1234567890-abcdefghij",
+  "out": "[redacted]",
+  "n": 1
+ },
+ {
+  "in": "nbl_abcdefgh12345678",
+  "out": "[redacted]",
+  "n": 1
+ },
+ {
+  "in": "nbl_short",
+  "out": "nbl_short",
+  "n": 0
+ },
+ {
+  "in": "aws secret: wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+  "out": "aws secret: [redacted]",
+  "n": 1
+ },
+ {
+  "in": "postgres://user:p4ssw0rd@db.internal:5432/x",
+  "out": "postgres://user:[redacted]@db.internal:5432/x",
+  "n": 1
+ },
+ {
+  "in": "http://u:pw@host/",
+  "out": "http://u:pw@host/",
+  "n": 0
+ },
+ {
+  "in": "mail me at someone@example.org please",
+  "out": "mail me at someone@example.org please",
+  "n": 0
+ },
+ {
+  "in": "card 4111 1111 1111 1111",
+  "out": "card 4111 1111 1111 1111",
+  "n": 0
+ },
+ {
+  "in": "version 1.2.3.4 build 20240101",
+  "out": "version 1.2.3.4 build 20240101",
+  "n": 0
+ },
+ {
+  "in": "{\"password\":\"x\",\"user\":\"bob\"}",
+  "out": "{\"password\":\"[redacted]\",\"user\":\"bob\"}",
+  "n": 1
+ },
+ {
+  "in": "Bearer short",
+  "out": "Bearer short",
+  "n": 0
+ },
+ {
+  "in": "bearer abcdefghijklmnop and again Bearer qrstuvwxyz1234",
+  "out": "[redacted] and again [redacted]",
+  "n": 2
+ },
+ {
+  "in": "Basic dXNlcjpwYXNzd29yZA== trailing",
+  "out": "[redacted] trailing",
+  "n": 1
+ },
+ {
+  "in": "mixed PASSWORD=Abc123 TOKEN=Def456",
+  "out": "mixed PASSWORD=[redacted] TOKEN=[redacted]",
+  "n": 2
+ },
+ {
+  "in": "session cookie text no separators",
+  "out": "session cookie text no separators",
+  "n": 0
+ },
+ {
+  "in": "the secret is out",
+  "out": "the secret is out",
+  "n": 0
+ },
+ {
+  "in": "secret: abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMN",
+  "out": "secret: [redacted]",
+  "n": 1
+ },
+ {
+  "in": "request /v1/things/abc-123 status 200",
+  "out": "request /v1/things/abc-123 status 200",
+  "n": 0
+ },
+ {
+  "in": "",
+  "out": "",
+  "n": 0
+ },
+ {
+  "in": "ünïcödé text ✓ with token=abc12345",
+  "out": "ünïcödé text ✓ with token=[redacted]",
+  "n": 1
+ },
+ {
+  "in": "a=b\u0026password=xyz\u0026c=d",
+  "out": "a=b\u0026password=[redacted]\u0026c=d",
+  "n": 1
+ },
+ {
+  "in": "x-api-key: abc.def.ghi",
+  "out": "x-api-key: [redacted]",
+  "n": 1
+ },
+ {
+  "in": "passphrase = \"two words\"",
+  "out": "passphrase = \"[redacted]\"",
+  "n": 1
+ },
+ {
+  "in": "credentials=abcd",
+  "out": "credentials=[redacted]",
+  "n": 1
+ }
+]

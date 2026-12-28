@@ -8,6 +8,7 @@ import type { HelpApi } from "./help";
 import type { JourneyApi } from "./journey";
 export type { HelpApi, HelpTopic, HelpSection, HelpVideo, HelpTarget } from "./help";
 export * from "./viz";
+export { newCorrelationId, isCorrelationId, runInAction, currentAction, type TraceInfo } from "./trace";
 export { VizRegistry, vizEngineOk } from "./viz-registry";
 export type { VizListDTO } from "./viz-registry";
 export { applyDefaults, resolveOptions, checkEditorSchema } from "./viz-schema";

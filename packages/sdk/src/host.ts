@@ -11,6 +11,8 @@ import type { PointRegistry, DeclaredPoints, PointsApi } from "./points";
 import type { VizRegistry } from "./viz-registry";
 import type { VizApi } from "./viz";
 import { newTimeService, type TimeService } from "./time";
+import { traceHeaders, readTraceInfo, type TraceInfo } from "./trace";
+export { newCorrelationId, isCorrelationId, runInAction, currentAction } from "./trace";
 import { AGENT_API_VERSION } from "./versions";
 import type { JourneyApi, JourneyService } from "./journey";
 
@@ -122,6 +124,8 @@ export interface HostDeps {
   /** The visualization type ids the manifest declares (contributes.visualizations[].id). */
   declaredViz?: readonly string[];
   fetchImpl?: typeof fetch;
+  /** Called with the ids the server returned for each API call (the journey recorder stores them). Optional; a throw is ignored. */
+  onTrace?(info: TraceInfo & { extensionId: string }): void;
 }
 
 export interface HostContext {
@@ -243,8 +247,19 @@ export function createHostContext(d: HostDeps): HostContext {
     const headers = new Headers(init?.headers);
     for (const [k, v] of Object.entries(d.headers())) if (!headers.has(k)) headers.set(k, v);
     headers.set("X-Nebula-Ext", id); // names the caller for the server's storage check (S-003); forced, not extension-chosen
+    // X43.2: the host assigns the correlation id and the trace context; an extension cannot choose or forge another action's ids
+    const t = traceHeaders();
+    headers.set("X-Nebula-Correlation", t.correlation);
+    headers.set("traceparent", t.traceparent);
+    headers.delete("tracestate");
     const signal = init?.signal ? AbortSignal.any([init.signal, ac.signal]) : ac.signal;
-    return f(url, { ...init, headers, signal, credentials: "same-origin" });
+    const p = f(url, { ...init, headers, signal, credentials: "same-origin" });
+    if (d.onTrace) {
+      void Promise.resolve(p).then((r) => {
+        try { if (r?.headers) d.onTrace?.({ ...readTraceInfo(r.headers, r.status), extensionId: id }); } catch { /* observers never break calls */ }
+      }, () => undefined);
+    }
+    return p;
   };
   const api: ApiClient = {
     fetch: (path, init) => {

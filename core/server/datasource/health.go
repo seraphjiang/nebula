@@ -2,6 +2,7 @@ package datasource
 
 import (
 	"context"
+	"nebula.dev/nebula/core/server/corr"
 	"slices"
 	"strconv"
 	"strings"
@@ -315,7 +316,10 @@ func (s *Service) probe(tn, id string, set HealthSettings) {
 		startSig = rec.sig
 	}
 	m.mu.Unlock()
-	ctx := tenant.WithPrincipal(m.ctx, tenant.Principal{TenantID: tn, Scopes: []string{"query"}})
+	// X43.2 scheduler hook: a probe is background work, so it gets its own correlation id and trace (nothing started it).
+	ctx, psp := corr.Start(corr.Detached(tenant.WithPrincipal(m.ctx, tenant.Principal{TenantID: tn, Scopes: []string{"query"}})), "scheduler.health_probe")
+	psp.Set("datasource.id", id).Set("component", "datasource.health")
+	defer func() { psp.End(nil) }()
 	ok, msg, code := true, "", ""
 	c, in, _, err := s.instance(ctx, id)
 	if err == nil {

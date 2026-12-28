@@ -3,6 +3,7 @@
 // `dispatch`, so a click and a scripted call take the same code path and the same permission checks.
 // No DOM in this file: it is unit tested on its own.
 import { validate } from "../agent/schema";
+import { runInAction } from "../../packages/sdk/src/trace";
 
 export type Schema = Record<string, unknown>;
 export type Source = "ui" | "automation";
@@ -104,7 +105,8 @@ export function createCommands(policy: Policy) {
       if (!(await policy.confirm({ id, description: c.description, input: given as Record<string, unknown> }))) fail("confirm_declined", `a person declined ${id}`);
     }
     try {
-      const r = await c.run(given as Record<string, unknown>, { source: o.source });
+      // X43.2: one correlation id for everything the command starts (API calls made before its first await carry it)
+      const r = await runInAction(() => c.run(given as Record<string, unknown>, { source: o.source }));
       if (auto) policy.onAutomation?.({ id, ok: true });
       return r === undefined ? null : r;
     } catch (e) {

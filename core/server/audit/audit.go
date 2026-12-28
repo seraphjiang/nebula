@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"nebula.dev/nebula/core/server/corr"
 	"strconv"
 	"sync"
 	"time"
@@ -124,8 +125,22 @@ func (l *Log) Record(ctx context.Context, en Entry) error {
 	if en.Actor != "" {
 		actor = en.Actor
 	}
+	ci := corr.From(ctx)
 	if en.RequestID == "" {
 		en.RequestID, _ = ctx.Value(reqKey{}).(string)
+	}
+	if en.RequestID == "" {
+		en.RequestID = ci.RequestID
+	}
+	if ci.Correlation != "" { // X43.2: the id of the user action that caused the event, inside the hashed detail
+		if _, has := en.Detail["correlationId"]; !has {
+			d := make(map[string]any, len(en.Detail)+1)
+			for k, v := range en.Detail {
+				d[k] = v
+			}
+			d["correlationId"] = ci.Correlation
+			en.Detail = d
+		}
 	}
 	if en.Outcome == "" {
 		en.Outcome = "ok"

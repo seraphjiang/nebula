@@ -1919,6 +1919,7 @@ components:
         hint: { type: string, description: How to fix it, written for humans and agents }
         details: { type: array, items: { type: object, properties: { path: { type: string }, issue: { type: string } } } }
         requestId: { type: string }
+        correlationId: { type: string, description: "Id of the user action that caused the call (c_ and 26 base32 characters); also the X-Nebula-Correlation response header" }
     Page:
       type: object
       properties:
