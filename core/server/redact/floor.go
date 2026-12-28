@@ -7,6 +7,7 @@ package redact
 import (
 	"regexp"
 	"strings"
+	"sync/atomic"
 )
 
 // MarkEgress is the replacement text the agent egress sink has always used; other sinks use "[redacted:<class>]".
@@ -96,7 +97,7 @@ var floorTriggers = []struct {
 	{"npm_", []string{"npm_"}},
 	{"AIza", []string{"aiza"}},
 	{"accountkey", []string{"key"}},
-	{"password|passwd|pass|pwd|token", []string{"--"}},
+	{"password|passwd|pass|pwd|token", []string{"-"}}, // one or two dashes: `-password x` is the Go flag style
 	{"authorization", []string{"authorization"}},
 	{"cookie", []string{"cookie"}},
 	{"(?:auth|sid)", []string{"auth", "sid"}},
@@ -140,14 +141,29 @@ func floor(s, mark string, shapesOnly bool) (string, int) {
 	return floorWith(floorPatterns, s, mark, shapesOnly)
 }
 
+// gatesOff and capsOff switch the optimizations off for the differential tests (the result must be identical with them on).
+var gatesOff, capsOff atomic.Bool
+
+func isASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
+}
+
 func floorWith(patterns []floorPattern, s, mark string, shapesOnly bool) (string, int) {
 	n := 0
+	// The triggers are lower case ASCII words. They are a necessary condition only for ASCII text: Go's (?i) also folds U+017F
+	// (long s) to s, which strings.ToLower does not, so any non ASCII text runs every rule (R61-01).
+	prefilter := isASCII(s) && !gatesOff.Load()
 	low := strings.ToLower(s)
 	for _, p := range patterns {
 		if shapesOnly && !p.shape {
 			continue
 		}
-		if !hasAny(low, p.trig) {
+		if prefilter && !hasAny(low, p.trig) {
 			continue
 		}
 		idx := p.re.FindAllStringSubmatchIndex(s, -1)
@@ -172,6 +188,7 @@ func floorWith(patterns []floorPattern, s, mark string, shapesOnly bool) (string
 			b = append(b, s[last:]...)
 			s = string(b)
 			low = strings.ToLower(s)
+			prefilter = prefilter && isASCII(s) // a mask never adds non ASCII text, but a replacement mark might
 		}
 	}
 	return s, n

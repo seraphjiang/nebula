@@ -679,19 +679,9 @@ func (c *call) str(s, name, path string, depth int) any {
 	if c.sp.FloorOnly {
 		return c.floorOnly(s)
 	}
-	// Redact first, truncate after: what is scanned is at most twice what can be written (R60-05); the cut never leaves half a
-	// token at its end.
-	scanCap := c.sp.MaxInput
-	if c.sp.MaxString > 0 && 2*c.sp.MaxString < scanCap {
-		scanCap = 2 * c.sp.MaxString
-	}
-	if len(s) > scanCap {
-		s = cutAtToken(s, scanCap)
-		c.rep.Dropped++
-	}
-	s = Hygiene(s)
-	// a JSON document carried as a string: walk it so field name rules apply to its members
-	if depth < 6 && len(s) > 1 && looksJSON(s) && json.Valid([]byte(s)) {
+	// Structured text first (R61-03): a JSON document carried as a string is parsed within MaxInput and walked, so the member name
+	// rules apply to members wherever they sit; the output is cut after redaction. Only the text path below is cut to the scan cap.
+	if depth < 6 && len(s) > 1 && looksJSON(s) && len(s) <= c.sp.MaxInput && json.Valid([]byte(s)) {
 		var g any
 		dec := json.NewDecoder(strings.NewReader(s))
 		dec.UseNumber() // a card number as a JSON number keeps its digits (R60-08)
@@ -708,6 +698,17 @@ func (c *call) str(s, name, path string, depth int) any {
 			}
 		}
 	}
+	// Redact first, truncate after: what is scanned is at most twice what can be written (R60-05); the cut never leaves half a
+	// token at its end. A text longer than MaxInput that is not JSON is cut at MaxInput first.
+	scanCap := c.sp.MaxInput
+	if c.sp.MaxString > 0 && 2*c.sp.MaxString < scanCap && !capsOff.Load() {
+		scanCap = 2 * c.sp.MaxString
+	}
+	if len(s) > scanCap {
+		s = cutAtToken(s, scanCap)
+		c.rep.Dropped++
+	}
+	s = Hygiene(s)
 	floorFn := Floor
 	if c.shapes {
 		floorFn = FloorShapes
@@ -844,6 +845,9 @@ func (c *call) variants(s string, already int) string {
 	}
 	out := s
 	f := features(out)
+	if gatesOff.Load() { // differential tests: every variant runs
+		f.b64run, f.backslash, f.nonASCII = 1<<20, true, true
+	}
 	// base64 tokens
 	for _, m := range b64Candidates(out, f) {
 		if c.over() {
@@ -858,7 +862,7 @@ func (c *call) variants(s string, already int) string {
 		c.rep.add(class)
 		return c.mark(class)
 	}
-	if strings.IndexByte(out, '%') >= 0 || strings.IndexByte(out, '+') >= 0 {
+	if gatesOff.Load() || strings.IndexByte(out, '%') >= 0 || strings.IndexByte(out, '+') >= 0 {
 		if d, err := url.PathUnescape(out); err == nil && d != out && c.hits(Hygiene(d)) {
 			return whole("encoded")
 		}
