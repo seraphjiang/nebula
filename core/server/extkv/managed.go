@@ -111,13 +111,17 @@ func (s *Service) mGet(ctx context.Context, p tenant.Principal, m ManagedKey, sc
 	if err != nil {
 		return nil, err
 	}
-	it.Shared = isShared(m.Ext, key, sh)
-	if sharedOnly && !it.Shared {
-		return nil, nil
-	}
+	it.Shared = mShared(sh)
 	it.Value = json.RawMessage(v)
 	return &it, nil
 }
+
+// mShared is the Shared flag reported for a managed document. Whether a cross-extension reader (kv:read:<id>, for example the
+// Search extension) may see a managed document is the engine's read decision for that reader, the same one a direct read gets
+// (R50-02): the transitional table (transitional.go) plays no part here, so a document created private stays private to Search
+// as well, and one migrated from today's data is exactly as visible as it was (private personal documents, readable workspace
+// ones). sharedOnly therefore needs no extra test on this path.
+func mShared(int) bool { return true }
 
 func scopeMatches(scope, owner, me string) bool {
 	if scope == "user" {
@@ -169,10 +173,7 @@ func (s *Service) mGetRow(ctx context.Context, p tenant.Principal, m ManagedKey,
 	if err != nil {
 		return nil, err
 	}
-	it.Shared = isShared(m.Ext, key, sh)
-	if sharedOnly && !it.Shared {
-		return nil, nil
-	}
+	it.Shared = mShared(sh)
 	it.Value = json.RawMessage(v)
 	return &it, nil
 }

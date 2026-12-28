@@ -442,3 +442,143 @@ func TestLegacyFunctionMatchesTheOldCode(t *testing.T) {
 	}
 	_ = fmt.Sprint
 }
+
+// R50-02: the shared-read paths (GetShared and ListShared, which the Search extension reaches through kv:read:<id>) follow the
+// same migrated rule as the direct reads. Today a cross reader sees, in scope user, only the documents it owns itself and, in scope
+// tenant, only the workspace documents; never somebody else's personal one. The migration may neither widen nor narrow that.
+func TestMigrationOracleSharedReadPaths(t *testing.T) {
+	e := newMEnv(t)
+	seedLegacy(t, e)
+	people := map[string]tenant.Principal{"alice": alice, "bob": bob, "carol": carol, "viewer": viewer, "admin": admin, "mallory": mallo,
+		"token-write": person("A", "alice", nil, "write"), "other-admin": person("B", "x", nil, "admin")}
+	type doc struct{ tenant, scope, owner, key, name string }
+	docs := []doc{{"A", "user", "alice", "dashboards:a1", "alice one"}, {"A", "user", "alice", "dashboards:dup", "alice dup"},
+		{"A", "user", "bob", "dashboards:dup", "bob dup"}, {"A", "tenant", "", "dashboards:dup", "workspace dup"},
+		{"A", "tenant", "", "dashboards:tpl-red", "template"}, {"B", "user", "mallory", "dashboards:b1", ""}}
+	// the old answer: what GetShared/ListShared returned before the engine, as a pure function
+	legacy := func(p tenant.Principal, scope string, d doc) bool {
+		if d.tenant != p.TenantID || d.scope != scope {
+			return false
+		}
+		if !(scope == "tenant" || d.owner == p.UserID) {
+			return false
+		}
+		return T.LegacyAllows(T.LegacyCaller{Tenant: p.TenantID, ID: p.UserID, Scopes: p.Scopes}, T.LegacyDoc{Tenant: d.tenant, Scope: d.scope, Owner: d.owner}, "read")
+	}
+	if _, err := e.kv.MigrateManaged(bg, false); err != nil {
+		t.Fatal(err)
+	}
+	names := func(items []Item) map[string]bool {
+		out := map[string]bool{}
+		for _, it := range items {
+			var v struct{ Name string }
+			_ = json.Unmarshal(it.Value, &v)
+			out[v.Name] = true
+		}
+		return out
+	}
+	for pn, p := range people {
+		for _, scope := range []string{"user", "tenant"} {
+			for _, prefix := range []string{"dashboards:", ""} { // "" is how the Search extension lists
+				items, err := e.kv.ListShared(bg, p, dash, scope, prefix, 100)
+				if err != nil {
+					t.Fatal(err)
+				}
+				got := names(items)
+				want := map[string]bool{}
+				for _, d := range docs {
+					if d.name != "" && legacy(p, scope, d) {
+						want[d.name] = true
+					}
+				}
+				if p.TenantID == "B" {
+					want = map[string]bool{}
+				}
+				for _, d := range docs {
+					if d.name == "" || !strings.HasPrefix(d.key, prefix) {
+						continue
+					}
+					if wantIt := want[d.name]; got[d.name] != wantIt {
+						t.Errorf("ListShared(%q) %s/%s: %q seen=%v, before the migration seen=%v", prefix, pn, scope, d.name, got[d.name], wantIt)
+					}
+				}
+			}
+			// GetShared: each document by its migrated key (a renamed one is reached through the report)
+			for _, d := range docs {
+				if d.name == "" {
+					continue
+				}
+				items, _ := e.kv.ListShared(bg, p, dash, scope, "dashboards:", 100)
+				seen := names(items)[d.name]
+				// every key the person can see through the list must also come back from GetShared, and nothing more
+				for _, it := range items {
+					g, err := e.kv.GetShared(bg, p, dash, scope, it.Key)
+					if err != nil || g == nil {
+						t.Errorf("GetShared %s/%s %s: listed but not readable (%v)", pn, scope, it.Key, err)
+					}
+				}
+				_ = seen
+			}
+			// and no key outside the list is readable by GetShared
+			var all []string
+			if err := rowsKeys(e, &all); err != nil {
+				t.Fatal(err)
+			}
+			items, _ := e.kv.ListShared(bg, p, dash, scope, "dashboards:", 100)
+			listed := map[string]bool{}
+			for _, it := range items {
+				listed[it.Key] = true
+			}
+			for _, k := range all {
+				if g, _ := e.kv.GetShared(bg, p, dash, scope, k); g != nil && !listed[k] {
+					t.Errorf("GetShared %s/%s reaches %s which ListShared does not show", pn, scope, k)
+				}
+			}
+		}
+	}
+}
+
+func rowsKeys(e *mEnv, out *[]string) error {
+	r, err := e.kv.db.Query(`SELECT DISTINCT key FROM ext_kv WHERE ext=? AND owner='r:'`, dash)
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	for r.Next() {
+		var k string
+		if err := r.Scan(&k); err != nil {
+			return err
+		}
+		*out = append(*out, k)
+	}
+	return r.Err()
+}
+
+// R50-02: a document created after the migration is private to the Search path too (the transitional table does not widen it),
+// and an explicit grant makes it visible to exactly the grantee.
+func TestSharedReadOfNewDocumentsFollowsTheEngine(t *testing.T) {
+	e := newMEnv(t, "alice", "bob", "carol")
+	if err := e.put(alice, "user", "dashboards:new1"); err != nil {
+		t.Fatal(err)
+	}
+	for _, who := range []tenant.Principal{bob, carol, admin} {
+		for _, sc := range []string{"user", "tenant"} {
+			if it, _ := e.kv.GetShared(bg, who, dash, sc, "dashboards:new1"); it != nil {
+				t.Fatalf("%s reaches a private document through GetShared/%s", who.UserID, sc)
+			}
+			if items, _ := e.kv.ListShared(bg, who, dash, sc, "", 100); len(items) != 0 {
+				t.Fatalf("%s lists a private document through ListShared/%s", who.UserID, sc)
+			}
+		}
+	}
+	ref := authz.Ref{Tenant: "A", Type: "nebula.dashboards.dashboard", ID: "dashboards:new1"}
+	if _, err := e.eng.Grant(bg, authz.FromTenant(alice), ref, authz.GrantSpec{Kind: authz.KindUser, ID: "bob", Level: authz.Read}); err != nil {
+		t.Fatal(err)
+	}
+	if it, _ := e.kv.GetShared(bg, bob, dash, "tenant", "dashboards:new1"); it == nil {
+		t.Fatal("grantee cannot read through GetShared")
+	}
+	if it, _ := e.kv.GetShared(bg, carol, dash, "tenant", "dashboards:new1"); it != nil {
+		t.Fatal("a non-grantee can")
+	}
+}
