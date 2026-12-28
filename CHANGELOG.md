@@ -10,6 +10,9 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ### Added
 
+- X37.2a and X36.3a (first slice, uncached): `core/server/authz` object level engine (resources, owner, levels, user/group/everyone grants, union, deny by default, fail closed, audited grant changes) with the `authztest` harness (reference evaluator, matrix, cross tenant, no-more-permissive, cache-equivalence stub, seeded property tests).
+- X36.5a (partial, dashboards): new dashboards are private to their owner; operations `getResourceAccess`, `setResourceGrant`, `removeResourceGrant` (`x-nebula-scope`, `x-nebula-authz: resource`); Share dialog in the Dashboards extension; policy key `sharing.everyone_write` (tenant, may only move toward forbidden); existing documents keep today's behaviour through `nebula access migrate [--dry-run]` with an oracle test.
+
 - X32.2 (first slice): `core/server/sbx` (sandbox document, extension-bound tokens), operation `mintExtensionToken`, spec flag `x-nebula-ext-token`, `runtime` (`realm`|`frame`) on visualization types and `sandbox` on the list, config keys `viz.sandbox`, `viz.sandbox_origin`, `viz.sandbox_shell_origin`, `ext.token_key`, shell lazy chunk `shell/viz/sandbox/` (frame loader, bridge, validator), `AuthExtBound` principals. `viz.allow_in_realm_packs` stays as the explicit dev override.
 
 - X33.2 (journey telemetry, phase P1; no replay, no AI): `telemetry.journey.mode` (`off` in production, `local` in dev and test mode, `server` only by operator choice, tenants may only lower it), `telemetry.journey.retention` (7 days, at most 30) and `telemetry.journey.sample`; `/v1/boot` reports `ui.journey.mode`.
