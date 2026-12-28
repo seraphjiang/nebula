@@ -2758,7 +2758,7 @@ components:
         createdBy: { type: string }
         createdAt: { type: string, format: date-time }
         version: { type: integer }
-        hash: { type: string, description: Over type, host, format, recipients and settings; a change sends the channel to review }
+        hash: { type: string, description: "Over type, host, format, recipients and settings; a change sends the channel to review" }
     NotifySendResult:
       type: object
       required: [status]
