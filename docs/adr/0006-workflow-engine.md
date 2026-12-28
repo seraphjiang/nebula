@@ -45,3 +45,7 @@ Everything in X41.2 can start on the uncached engine (`authz.Engine.Can`, one re
 ## 6. Open points
 
 The eight questions with recommended answers are in `docs/WORKFLOWS.md` section 15.
+
+## 7. As built (X41.2a, 2026-12-28)
+
+The control plane and the `inproc` executor are built as decided; the differences and the open parts are listed in `docs/WORKFLOWS.md` section 6.5. The process executor (X41.2b), editor (X41.3), service identities and scheduler (X41.5) and remote executors (X41.6) are not part of it.

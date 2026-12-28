@@ -230,6 +230,20 @@ Added only when X41.4 starts; shaped here so the contract can be reviewed first.
 
 Run resource sketch: `{id, workflow: {id, version, hash}, state, params (redacted copy), progress: {stepsTotal, stepsDone, current, percent}, identity: {kind, id}, trigger: {type, by}, startedAt, finishedAt, error: {class, code, message, stepId}, output (truncated flag), links}`. Error classes: `denied`, `invalid`, `timeout`, `unavailable`, `rate_limited`, `limit_exceeded`, `executor_lost`, `cancelled`, `internal`. The message is plain text without hosts, paths or ids (the UX rule).
 
+### 6.5 As built in X41.2a (2026-12-28)
+
+The control plane, validator, expression evaluator, `inproc` executor and the operations below exist in `core/server/workflow` and `api/openapi.yaml`. Where the build differs from the proposal above, the build wins:
+
+- Operations built: list, create, get, update (`expectVersion` query for the If-Match check), delete, validate (`POST /v1/workflows/validate`, body is the definition, so a draft can be checked before it is stored), list runs, start, get run, step output (paged), cancel, and the creator delegation operations (create, list, revoke; session only). Not built: SSE events, `approve`, delegation review.
+- Start always answers `202` with the run resource; `?wait=N` (at most 60 seconds) holds the response until the run is finished, and the state in the body tells whether it is. There is no `Prefer` header and no `Location` yet. A token starts with the `run` scope; a signed-in session starts with the `execute` right alone (the server lets a session pass the `run` scope check, the object right still decides).
+- Run states: `queued`, `starting`, `running`, `succeeded`, `failed`, `cancelled`, `timed_out`, `limit_exceeded`. Step status inside expressions is `ok`, `failed` or `skipped`. A worker reports a step that will be retried as `step.finished` with status `retrying` so the control plane stops that attempt's timer during the backoff.
+- Query values are plain words (`A-Z a-z 0-9 _ . : @ / + -`, at most 256 characters, no `--`, `/*`, `*/`, `//`); the control plane renders the query text from the definition's template, so a parameter never changes the shape of a query. Query text may not reference step outputs (WF020).
+- A run still queued at a restart fails as `unavailable` (`restarted_before_start`); a run that was executing fails as `executor_lost`.
+- Variables of a `loop` body are not visible after the loop (tighter than the schema alone; WF008).
+- Delegation lifetime follows SECURITY-LEVELS C14; at `hardened` creation answers 501 until four eyes exist; at `standard` and `strict` it needs `Options.StepUp`, which the server does not wire yet, so creator delegations are refused there (fail closed) and work at `open`.
+- Service identities: interface `ServiceIdentities` only (X35.3); a start for a service bound workflow answers unavailable.
+- Chaos: cases C1 to C7 and C10 to C12 run against `inproc` (`go test -race -tags workflowfault ./core/server/workflow`); C8 is the restart test; C9 needs a process executor.
+
 ## 7. Executor interface and RPC contract
 
 ### 7.1 Why an interface

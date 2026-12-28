@@ -21,7 +21,7 @@ Findings: three separate redaction implementations with different rule sets; no 
 
 1. One **correlation id** and one **trace context** follow a user action from the shell through every hop.
 2. **Two modes** with different guarantees: dev debug (full detail, only on a loopback developer machine) and production (nothing sensitive is written, ever, by construction).
-3. **Redaction happens before the write**, at the sink boundary, by one library used by every sink (logs, traces, audit, telemetry, journeys, agent egress). A sink cannot be given an unredacted value by the type system and by a test that finds unwrapped sinks.
+3. **Redaction happens before the write** (sink `workflow.run` for stored workflow run output and errors, X41.2a), at the sink boundary, by one library used by every sink (logs, traces, audit, telemetry, journeys, agent egress). A sink cannot be given an unredacted value by the type system and by a test that finds unwrapped sinks.
 4. Fail closed: when redaction cannot decide (error, timeout, oversize) the value is dropped, not written.
 5. Secrets and credentials are never written in any mode, including dev debug.
 

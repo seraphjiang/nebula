@@ -163,7 +163,9 @@ export function isSharingWrite(path: string, method: string | undefined): boolea
   try {
     p = decodeURIComponent(new URL(path, "http://h").pathname); // the origin does not matter, only how the browser would resolve the path
   } catch { return true; } // a path that does not parse or decode is not worth the doubt
-  return /^\/v1\/resources\/[^/]+\/[^/]+\/grants(\/|$)/i.test(p.replace(/\/{2,}/g, "/"));
+  const q = p.replace(/\/{2,}/g, "/");
+  // a creator delegation (X41.2a) lends the person's rights to a workflow's runs: the same kind of decision as sharing
+  return /^\/v1\/resources\/[^/]+\/[^/]+\/grants(\/|$)/i.test(q) || /^\/v1\/workflows\/[^/]+\/delegations(\/|$)/i.test(q) || /^\/v1\/workflow-delegations(\/|$)/i.test(q);
 }
 
 /** X36.4, R60-01: changing groups, roles, bindings and people is refused through ctx.api unless the extension holds `access:admin` (the Access

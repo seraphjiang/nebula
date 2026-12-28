@@ -20,7 +20,7 @@
     "test:security": "go test -count=1 ./core/secscan ./core/server/extscan && node --test --test-concurrency=1 tests/unit/security-scan.test.mjs tests/unit/security-ai-scan.test.mjs",
     "security:scan": "node scripts/security-scan.mjs",
     "security:ai-scan": "node scripts/security-ai-scan.mjs",
-    "test:go": "gofmt -l cmd core api schema | (! grep .) && go vet ./... && go test -race -count=1 ./...",
+    "test:go": "gofmt -l cmd core api schema | (! grep .) && go vet ./... && go test -race -count=1 ./... && go test -race -count=1 -tags workflowfault ./core/server/workflow",
     "build": "npm run build:shell && go build -ldflags \"-s -w\" -o bin/nebula ./cmd/nebula",
     "status": "node tests/status.mjs",
     "build:shell": "node scripts/build.mjs shell",
