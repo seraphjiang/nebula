@@ -192,6 +192,8 @@ ADR 0004 section 10 is the contract; this is the procedure. `nebula access migra
 
 Snapshot retention (R51-01). The copy of the moved extension documents (`ext_kv_snapshot` in `extkv.db`) holds personal dashboard content, so it is not kept forever: runs older than `extensions.migration_snapshot_retention` (default 30 days, `0` keeps them) are deleted at every server start together with their saved reports; `nebula access snapshot purge [--all | --older-than 24h]` deletes them on demand. The copies also go with an extension uninstall (purge), with a removed user (erasure hook `OnUserRemoved`) and with `extkv.Service.PurgeTenant` (to be called by the tenant delete flow when one exists; there is none yet).
 
+Migration reports (R52-04). The saved report of a run (`ext_kv_migrations`) lists, for each moved document, the tenant, the old and new key and the owner's person id, but no document content. It is not edited when a person is erased: the owner ids and keys in it stay until the run's retention window ends (30 days by default, `extensions.migration_snapshot_retention`) or an operator runs `nebula access snapshot purge`; a set retention of `0` keeps them until purged. Operators who must erase a person's ids at once run the purge command with `--all` after the erasure. `PurgeTenant` has no caller today: whoever builds the tenant delete flow must call it (the same goes for any other per-tenant store listed in this document), and its review must check that it does.
+
 Rows that reappear after the move (a restore of an old backup, an older binary writing again) are not visible to anyone until an operator runs `nebula access migrate` (safe default: the start check runs once and leaves a marker, R51-05).
 
 ## 15. Testing and security checks
