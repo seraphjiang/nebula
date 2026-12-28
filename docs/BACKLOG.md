@@ -560,12 +560,29 @@ Amended by X37.1 (`docs/EVALUATION-X33-X36.md`): journeys (P1) start after the a
 
 ## X34 Alerting, anomaly detection, notifications (user request 2026-12-27, docs/REQUIREMENTS.md)
 Amended by X37.1: order is scheduler, service identities and the authorization engine first; webhook and email channels first, a chat tool later; anomaly detection is statistical first; every extension declares `engines.securityLevel` and passes `conformAccess`.
-- [ ] X34.1 Design (ADR plus docs/ALERTING.md, docs/NOTIFICATIONS.md): rule model and evaluation (server side scheduler versus datasource ruler), alert states and history, silences and routing, anomaly detector interface (statistical first, AI model optional via X33), the core notification interface for channel extensions, tenancy, RBAC, secrets, egress, cost and load limits, security design review. Required rules (R47-08): notification channels are egress sinks (S-024 rules: named hosts through the guarded dialer, webhook SSRF protection with no redirects and no internal ranges, credential injection by host, redaction, audit with hash, third party off by default, templates without code execution or markup injection); alert silences and rule pauses need RBAC, a time limit and audit; notification storms bounded per tenant; AI anomaly detection only through the X33 gateway; agent tools that pause or silence are write tools under the R43-03 taint rule.
-- [ ] X34.2 Core interfaces in `@nebula/sdk` and the server: alert rule and state types, notification channel point (`contributes.notifications`), scheduler, audit, permissions, conformance kit.
-- [ ] X34.3 Alerting extension: rules editor from a panel or query, states, history, silences, test notification.
-- [ ] X34.4 Notification channel extensions: webhook, email (SMTP), one chat tool; each separable, with a mock channel as the sample.
-- [ ] X34.5 Anomaly detection extension: seasonal baseline detector and threshold-free alerts over metrics; detector interface so others can ship detectors; optional AI explanation via the X33 interface.
-- [ ] X34.6 Ties: Home and Dashboards show alert state; the agent panel can list and silence alerts (approval needed); Help topics and a tour; sample alerts in the sample data extension.
+- [x] X34.1 (done 2026-12-28: ADR 0010 `docs/adr/0010-alerting-and-notifications.md` with 18 decisions awaiting the user in section 5, `docs/ALERTING.md`, `docs/NOTIFICATIONS.md`, threats S-105 to S-120 in `docs/SECURITY-DESIGN-REVIEW.md` section 7g; proposed level controls C23 to C25 are added to SECURITY-LEVELS in X34.2) Design (ADR plus docs/ALERTING.md, docs/NOTIFICATIONS.md): rule model and evaluation (server side scheduler versus datasource ruler), alert states and history, silences and routing, anomaly detector interface (statistical first, AI model optional via X33), the core notification interface for channel extensions, tenancy, RBAC, secrets, egress, cost and load limits, security design review. Required rules (R47-08): notification channels are egress sinks (S-024 rules: named hosts through the guarded dialer, webhook SSRF protection with no redirects and no internal ranges, credential injection by host, redaction, audit with hash, third party off by default, templates without code execution or markup injection); alert silences and rule pauses need RBAC, a time limit and audit; notification storms bounded per tenant; AI anomaly detection only through the X33 gateway; agent tools that pause or silence are write tools under the R43-03 taint rule.
+- [ ] X34.2 Core interfaces in `@nebula/sdk` and the server (ADR 0010 section 6). Needs the scheduler core (X35.2c) and service identities (X35.3), both built.
+  - [ ] X34.2a (M) SDK types (`alerting.ts`, `notify.ts`), manifest points `contributes.notifications` and `contributes.detectors`, OpenAPI routes with `x-nebula-authz`, scopes `alerts:*` and `notify:*`, authz types `nebula.alerting.rule|group|silence|policy` and `core.channel` (action `use`), authz matrix, C23 to C25 in SECURITY-LEVELS with doc tests.
+  - [ ] X34.2b (L) `core/server/notify`: channel resource and vault slots, message model, closed templates and per profile escaping, redaction profile `notify`, egress through the guarded dialer (pinned address, no redirects), effect records, audit. Tests NTF-U, NTF-S1 to S5, S8.
+  - [ ] X34.2c (M) dispatcher: durable queue, retries, dedupe, rate limits, storm digest, circuit breaker, system class, channel health. Tests NTF-S6, S7, S9, S10, CH-N. Needs 2b.
+  - [ ] X34.2d (L) `core/server/alerting`: rule and group store, state machine, insert only history with masked samples, silences with RBAC, label registry, routing policy and dry run. Tests ALR-U, ALR-S1, S4, S5, S7, S8. Needs 2a.
+  - [ ] X34.2e (M) job kind `alert.evaluate` (query batch, content cap, binding hash, nodata and error, cost limits, auto pause, system notices). Tests ALR-S2, S3, S6. Needs 2d, X35.2c (this is X35.7a).
+  - [ ] X34.2f (M) conformance kits `conformNotify` and `conformDetector`, mock channel, chaos tests; gates the merge of 2c and 2e.
+- [ ] X34.3 Alerting extension (ADR 0010 section 6).
+  - [ ] X34.3a (L) rules and groups UI from a panel or query with preview, states, history. Needs 2e, X35.4b.
+  - [ ] X34.3b (M) silences and pauses (dry run shows scope), policy editor with dry run, channel admin, test notification. Needs 3a, 2c.
+- [ ] X34.4 Notification channel extensions, each separable, mock channel as the sample.
+  - [ ] X34.4a (S) webhook (`http-post`). Needs 2b.
+  - [ ] X34.4b (M) email (SMTP, `smtp` protocol, TLS required). Needs 2b.
+  - [ ] X34.4c (S) one chat tool, declarative over `http-post`, third party statement. Needs 4a.
+- [ ] X34.5 Anomaly detection extension.
+  - [ ] X34.5a (L) detector interface, built in seasonal baseline (robust deviation, 14 day minimum), model store, nightly `anomaly.fit`, anomaly rule type. Tests ALR-S10. Needs 2e.
+  - [ ] X34.5b (M) band chart, sensitivity, preview and tuning UI. Needs 5a, 3a.
+  - [ ] X34.5c (S) AI explanation of a firing alert through the X33 gateway (off by default, never in notifications). Needs 5a, X33.3.
+- [ ] X34.6 Ties.
+  - [ ] X34.6a (S) Home and Dashboards alert state, paused and silenced banners. Needs 3a.
+  - [ ] X34.6b (S) agent tools: list, silence and pause with approval, draft rule (R43-03). Needs 2d.
+  - [ ] X34.6c (S) Help topics, tour, sample alerts in the sample data extension, built in `inapp` channel. Needs 3b.
 
 ## X35 Job scheduler, service identities, reporting (user request 2026-12-27, docs/REQUIREMENTS.md)
 Amended by X37.1: service identities (X35.3) before the scheduler runs anything unattended; cloud scheduler adapters are an interface plus a mock until a real one is asked for; reporting starts with CSV and JSON, PNG and PDF only after a renderer isolation design is reviewed; identity lifetimes follow the level controls (C14).
