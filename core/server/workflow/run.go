@@ -412,7 +412,7 @@ func (rc *runCtl) drive() {
 	rc.mu.Unlock()
 
 	env := RunEnvelope{RunID: rc.run.ID, Attempt: attempt, Tenant: rc.tenant, Definition: rc.raw, DefHash: rc.run.Workflow.Hash, Params: rc.params,
-		Limits: EnvLimits{MemoryBytes: rc.memBytes, MaxOutput: rc.maxOutput, MaxRows: min(rc.maxRows, 1000000), StepTimeoutMs: int(rc.lim.StepTimeout / time.Millisecond)},
+		Limits: EnvLimits{MemoryBytes: rc.memBytes, MaxOutput: rc.maxOutput, MaxRows: min(rc.maxRows, 1000000), StepTimeoutMs: int(rc.lim.StepTimeout / time.Millisecond), MaxMessageBytes: max(rc.lim.MaxMessageBytes, rc.lim.MaxWriteBytes)},
 		Cred:   cred, Deadline: s.o.Now().Add(rc.maxRuntime), Heartbeat: rc.lim.Heartbeat, Correlation: rc.run.Correlation}
 	h, err := s.o.Executor.Start(rc.baseCtx, env, &session{rc: rc})
 	if err != nil {
@@ -456,7 +456,14 @@ func (rc *runCtl) drive() {
 			rc.decide(StateTimedOut, ClassTimeout, "run_timeout", "The run took longer than its time limit.", "")
 		case <-beat.C:
 			rc.mu.Lock()
-			late := s.o.Now().Sub(rc.lastBeat) > missed
+			limit := missed
+			if !rc.hello && rc.lim.StartTimeout > limit { // a worker process needs time to start before its first message
+				limit = rc.lim.StartTimeout
+			}
+			if rc.doneMsg != nil { // the run is over; the process only has to exit
+				limit = max(limit, 5*time.Second)
+			}
+			late := s.o.Now().Sub(rc.lastBeat) > limit
 			rc.mu.Unlock()
 			if late {
 				rc.decideKill(StateFailed, ClassExecutorLost, "no_heartbeat", "The worker stopped responding and was stopped.", "", true)

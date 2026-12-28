@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"nebula.dev/nebula/core/server/tenant"
 	"net/http/httptest"
 	"strings"
@@ -565,11 +566,16 @@ func TestPasswordResetEndsSessions(t *testing.T) {
 	vi, _ := e.login("vi", "a-long-password-vi")
 	var id string
 	e.s.db.QueryRow(`SELECT id FROM users WHERE username='vi'`).Scan(&id)
+	var got []string
+	e.s.OnUserSessionsRevoked(func(_ context.Context, _, user string) { got = append(got, user) }) // R65-01
 	if r := e.do("PATCH", "/v1/auth/users/"+id, map[string]any{"password": "brand-new-password"}, admin.opts()...); r.Status != 200 {
 		t.Fatalf("%d %s", r.Status, r.Raw)
 	}
 	if r := e.do("GET", "/v1/auth/me", nil, withCookie(cookieSession, vi.cookie)); r.Status != 401 {
 		t.Fatalf("old session survives password reset: %d", r.Status)
+	}
+	if len(got) != 1 || got[0] != id {
+		t.Fatalf("the session revocation hook must run once for the person: %v", got)
 	}
 	if _, r := e.login("vi", "a-long-password-vi"); r.Status != 401 {
 		t.Fatal("old password works")

@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"io"
+	"os"
 	"time"
 
 	"nebula.dev/nebula/core/server/auth"
@@ -36,6 +38,18 @@ func init() {
 		ik(workflow.KeyStepRecords, "NEBULA_WORKFLOW_MAX_STEP_RECORDS_PER_RUN", 5000, 10, 1000000, "Step records kept for one workflow run (loops count each pass)."),
 		ik(workflow.KeyHeartbeatMs, "NEBULA_WORKFLOW_HEARTBEAT_MS", 2000, 100, 60000, "Milliseconds between the heartbeats of a running workflow; a run that misses three is failed as lost."),
 	)
+	config.Default.Register(
+		config.Key{Name: workflow.KeyExecutor, Type: config.String, Default: "process", Env: "NEBULA_WORKFLOW_EXECUTOR",
+			Validate: func(v any) error {
+				if v == "process" || v == "inproc" {
+					return nil
+				}
+				return errors.New("must be process or inproc")
+			},
+			Description: "Where workflow steps run: process (default; a separate worker process per run that holds only the run credential, is killed on cancel or timeout and dies with the server) or inproc (goroutines inside the server: weaker, for development and small query-only setups). Read at startup."},
+		config.Key{Name: workflow.KeyAllowWeak, Type: config.Bool, Default: false, Env: "NEBULA_WORKFLOW_PROCESS_ALLOW_WEAK_ISOLATION",
+			Description: "Let the process executor start workers when the isolation the security level needs (user, network and pid namespaces) is not available on this host. Off: such a run fails as unavailable. On: it runs with weaker isolation and the server logs a warning at every start. Read at startup."},
+	)
 	RegisterServeModule(ServeModule{Name: "workflow", Flags: func(*flag.FlagSet) func(ServeEnv) (httpapi.Module, io.Closer, error) {
 		return func(env ServeEnv) (httpapi.Module, io.Closer, error) {
 			if env.Services == nil || env.Services.Authz == nil {
@@ -61,6 +75,29 @@ func init() {
 				}
 			}
 			o.Backends = workflowBackends{env.Services}
+			if cf := env.Config; cf == nil || cf.String(workflow.KeyExecutor) != "inproc" {
+				self, err := os.Executable()
+				if err != nil {
+					return httpapi.Module{}, nil, err
+				}
+				weak := cf != nil && cf.Bool(workflow.KeyAllowWeak)
+				px, err := workflow.NewProcess(workflow.ProcessConfig{Command: []string{self, "workflow-worker"}, AllowWeak: weak, Log: env.Log})
+				if err != nil {
+					return httpapi.Module{}, nil, err
+				}
+				o.Executor = px
+				// say at boot, not at the first run, when the default executor cannot run on this host
+				if missing := px.Startup("standard"); len(missing) > 0 {
+					if weak {
+						env.Log.Warn("workflow: this host lacks isolation the standard level needs; workers run with weaker isolation because "+workflow.KeyAllowWeak+" is on", "missing", missing)
+					} else {
+						env.Log.Error("workflow: the process executor cannot run on this host, so every workflow run will fail as unavailable until this is fixed: enable unprivileged user namespaces and Landlock (Linux 5.13+), set "+workflow.KeyAllowWeak+"=true to accept weaker isolation, or set "+workflow.KeyExecutor+"=inproc", "missing", missing)
+					}
+				}
+			} else {
+				env.Log.Warn("workflow: steps run inside the server process (workflow.executor=inproc); this is the weakest isolation class")
+				o.Executor = workflow.NewInProc()
+			}
 			if env.Services.Identity != nil {
 				// the run's identity is read again before each step: a person who is disabled, removed or loses a role stops at the next step
 				o.Principals = identityResolver{env.Services.Identity}
@@ -73,6 +110,12 @@ func init() {
 			if env.Services.Identity != nil {
 				env.Services.Identity.OnUserRemoved(func(ctx context.Context, tn, id string) error {
 					return svc.RevokeCreatorAuthority(ctx, tn, id, "user removed", true)
+				})
+			}
+			// A password reset or a disable ends the person's sessions; their runs end with them (R65-01).
+			if env.Services.Identity != nil {
+				env.Services.Identity.OnUserSessionsRevoked(func(ctx context.Context, tn, id string) {
+					svc.CancelUserRuns(tn, id, "The person who started this run was signed out.")
 				})
 			}
 			return svc.Module(), svc, nil

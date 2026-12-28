@@ -101,6 +101,7 @@ type RunEnvelope struct {
 	Heartbeat   time.Duration
 	Traceparent string
 	Correlation string
+	Faults      json.RawMessage // chaos suite only (build tag workflowfault); always empty in a release build
 }
 
 // EnvLimits are the effective limits the worker self accounts; the control plane enforces them again from outside.
@@ -109,6 +110,8 @@ type EnvLimits struct {
 	MaxOutput     int // bytes per step output
 	MaxRows       int // rows held in one frame set
 	StepTimeoutMs int
+	// MaxMessageBytes is the largest message payload the control plane accepts from the worker; the process executor bounds a frame by it.
+	MaxMessageBytes int
 }
 
 // Handle is the control plane's grip on one started worker.

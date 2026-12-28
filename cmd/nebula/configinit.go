@@ -79,6 +79,7 @@ var templatePlaceholders = map[string]any{
 	"oauth.allowed_schemes":              []string{"<app-scheme>"},
 	"flags.enabled":                      true,
 	"ui.theme":                           "nebula",
+	"workflow.executor":                  "process",
 }
 
 // ConfigTemplate renders a commented starter config file from the registry: every setting with its description,
