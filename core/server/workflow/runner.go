@@ -263,7 +263,7 @@ func (r *runner) fault(ctx context.Context, point, id string) error {
 			_, _ = r.send(ctx, m)
 		}
 		return nil
-	case FaultAlloc, FaultFDs, FaultFork:
+	case FaultAlloc, FaultFDs, FaultFork, FaultOpenFiles:
 		return r.heavyFault(f)
 	case FaultHuge:
 		big := make([]byte, f.N)

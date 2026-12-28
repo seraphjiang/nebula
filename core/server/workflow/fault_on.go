@@ -22,12 +22,14 @@ const (
 	FaultAlloc
 	FaultFDs
 	FaultFork
+	FaultOpenFiles
 )
 
 // Fault is one injected fault with a size for the kinds that need one.
 type Fault struct {
-	Kind FaultKind
-	N    int64
+	Kind  FaultKind
+	N     int64
+	Paths []string // FaultOpenFiles: paths the worker tries to open
 }
 
 var (
@@ -113,11 +115,11 @@ func (r *runner) heavyFault(f Fault) error {
 	case FaultFDs:
 		var files []*os.File
 		for i := 0; i < 100000; i++ {
-			fh, err := os.Open(os.DevNull)
+			rd, wr, err := os.Pipe() // no path: the filesystem rules do not matter for descriptor exhaustion
 			if err != nil {
 				break
 			}
-			files = append(files, fh)
+			files = append(files, rd, wr)
 		}
 		n := len(files)
 		for _, fh := range files {
@@ -128,8 +130,14 @@ func (r *runner) heavyFault(f Fault) error {
 		}
 		return nil
 	case FaultFork:
-		for i := 0; i < 10; i++ {
-			_ = exec.Command(os.Args[0], "workflow-sleep").Start()
+		started := 0
+		for i := 0; i < int(max(f.N, 10)); i++ {
+			if exec.Command(os.Args[0], "workflow-sleep").Start() == nil {
+				started++
+			}
+		}
+		if started > 400 {
+			os.Exit(9) // the process limit did not hold
 		}
 		for {
 			select {
@@ -139,6 +147,22 @@ func (r *runner) heavyFault(f Fault) error {
 			default:
 			}
 		}
+	case FaultOpenFiles:
+		// a path that opens is a hole in the filesystem rules; the private temp dir must stay usable
+		for _, p := range f.Paths {
+			for _, flag := range []int{os.O_RDONLY, os.O_RDWR} {
+				if fh, err := os.OpenFile(p, flag, 0); err == nil {
+					_ = fh.Close()
+					os.Exit(77)
+				}
+			}
+		}
+		if fh, err := os.CreateTemp(os.Getenv("TMPDIR"), "ok-"); err != nil {
+			os.Exit(78)
+		} else {
+			_ = fh.Close()
+		}
+		return nil
 	}
 	return nil
 }

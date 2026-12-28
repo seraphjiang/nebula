@@ -412,7 +412,7 @@ func (rc *runCtl) drive() {
 	rc.mu.Unlock()
 
 	env := RunEnvelope{RunID: rc.run.ID, Attempt: attempt, Tenant: rc.tenant, Definition: rc.raw, DefHash: rc.run.Workflow.Hash, Params: rc.params,
-		Limits: EnvLimits{MemoryBytes: rc.memBytes, MaxOutput: rc.maxOutput, MaxRows: min(rc.maxRows, 1000000), StepTimeoutMs: int(rc.lim.StepTimeout / time.Millisecond)},
+		Limits: EnvLimits{MemoryBytes: rc.memBytes, MaxOutput: rc.maxOutput, MaxRows: min(rc.maxRows, 1000000), StepTimeoutMs: int(rc.lim.StepTimeout / time.Millisecond), MaxMessageBytes: max(rc.lim.MaxMessageBytes, rc.lim.MaxWriteBytes)},
 		Cred:   cred, Deadline: s.o.Now().Add(rc.maxRuntime), Heartbeat: rc.lim.Heartbeat, Correlation: rc.run.Correlation}
 	h, err := s.o.Executor.Start(rc.baseCtx, env, &session{rc: rc})
 	if err != nil {

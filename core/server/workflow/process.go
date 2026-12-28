@@ -77,21 +77,22 @@ const (
 	IsoDeathSignal     = "deathSignal"
 	IsoDedicatedUser   = "dedicatedUser"
 	IsoSeccomp         = "seccomp"
-	IsoRPCOnly         = "rpcOnlyDataAccess"
+	IsoNoFilesystem    = "noFilesystem"      // a Landlock ruleset: only the private temp dir and the worker's own binary and libraries are reachable
+	IsoRPCOnly         = "rpcOnlyDataAccess" // no file, no network and no foreign process: the control plane's RPC is the only way to data
 )
 
-// requiredIsolation is what a security level demands before a worker may start (WORKFLOWS 7.1a). Seccomp and a dedicated uid are
-// not built yet (they need privileges or a filter table this build does not carry), so `hardened` refuses to run workers at all
-// until they are: failing closed is the point.
+// requiredIsolation is what a security level demands before a worker may start (WORKFLOWS 7.1a). A dedicated uid and seccomp are not
+// built (they need privileges or a filter table this build does not carry), so `hardened` refuses to run workers at all until they
+// are: failing closed is the point. `noFilesystem` needs a kernel with Landlock; without it standard and above refuse too.
 func requiredIsolation(level string) []string {
-	base := []string{IsoSeparateProcess, IsoRlimits, IsoCleanEnv, IsoNoInheritedFds, IsoDeathSignal, IsoRPCOnly}
+	base := []string{IsoSeparateProcess, IsoRlimits, IsoCleanEnv, IsoNoInheritedFds, IsoDeathSignal}
 	switch level {
 	case "open":
 		return base
 	case "hardened":
-		return append(base, IsoNoNetwork, IsoPidNamespace, IsoUserNamespace, IsoPrivateTemp, IsoDedicatedUser, IsoSeccomp)
+		return append(base, IsoNoNetwork, IsoPidNamespace, IsoUserNamespace, IsoPrivateTemp, IsoNoFilesystem, IsoRPCOnly, IsoDedicatedUser, IsoSeccomp)
 	}
-	return append(base, IsoNoNetwork, IsoPidNamespace, IsoUserNamespace, IsoPrivateTemp)
+	return append(base, IsoNoNetwork, IsoPidNamespace, IsoUserNamespace, IsoPrivateTemp, IsoNoFilesystem, IsoRPCOnly)
 }
 
 // ProcessConfig configures the process executor.
@@ -103,7 +104,8 @@ type ProcessConfig struct {
 	// AllowWeak lets a run start when the isolation of the level is not available (an operator decision, logged loudly on every
 	// start). Off by default: the run then fails with `unavailable` and never falls back to inproc.
 	AllowWeak bool
-	// MaxFrame is the largest line a worker may send (default 20 MiB).
+	// MaxFrame is the ceiling of the largest line a worker may send (default 20 MiB). The bound of a run is derived from its limits
+	// (largest message plus slack) and never exceeds this.
 	MaxFrame int
 	// TempRoot holds the private directories of the workers (default the system temp dir).
 	TempRoot string
@@ -115,16 +117,18 @@ type Process struct {
 	cfg ProcessConfig
 	log *slog.Logger
 
-	mu      sync.Mutex
-	probed  time.Time
-	iso     map[string]bool
-	userns  bool
-	pids    map[string]int // run id to worker pid, for the tests and the status view
-	started atomic.Int64
+	mu       sync.Mutex
+	probed   time.Time
+	iso      map[string]bool
+	userns   bool
+	pids     map[string]int // run id to worker pid, for the tests and the status view
+	started  atomic.Int64
+	signalFn func(pid int, p *os.Process) // signalWorker; replaced by a test
 }
 
-// NewProcess returns the process executor. It does not start anything; the isolation check runs at the first start and is
-// repeated at most once a minute (and on every start after a failed check).
+// NewProcess returns the process executor. It starts nothing; the isolation probe runs at the first call (the server wiring calls
+// Startup so the answer is in the log at boot) and is cached for a minute, failures included: a start within that minute uses the
+// cached answer, so a host that gains a capability is noticed at most a minute later.
 func NewProcess(cfg ProcessConfig) (*Process, error) {
 	if len(cfg.Command) == 0 || cfg.Command[0] == "" {
 		return nil, errors.New("workflow: the process executor needs a worker command")
@@ -138,7 +142,7 @@ func NewProcess(cfg ProcessConfig) (*Process, error) {
 	if cfg.Log == nil {
 		cfg.Log = slog.Default()
 	}
-	return &Process{cfg: cfg, log: cfg.Log, pids: map[string]int{}}, nil
+	return &Process{cfg: cfg, log: cfg.Log, pids: map[string]int{}, signalFn: signalWorker}, nil
 }
 
 func (*Process) Class() string { return "process" }
@@ -153,23 +157,37 @@ func (p *Process) Isolation() map[string]bool {
 	return out
 }
 
-// probe starts a throwaway worker with the full isolation set to learn what this host allows (user namespaces may be disabled).
+// probe starts a throwaway worker with the full isolation set to learn what this host allows (user namespaces may be disabled,
+// the kernel may lack Landlock). The answer, failures included, is cached for a minute.
 func (p *Process) probe() (map[string]bool, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.iso != nil && time.Since(p.probed) < time.Minute {
 		return p.iso, p.userns
 	}
-	userns := probeNamespaces(p.cfg.Command)
+	userns, landlock := probeHost(p.cfg.Command)
 	p.userns = userns
 	p.probed = time.Now()
 	p.iso = map[string]bool{
-		IsoSeparateProcess: true, IsoRlimits: true, IsoCleanEnv: true, IsoNoInheritedFds: true, IsoPrivateTemp: true,
-		IsoDeathSignal: true, IsoRPCOnly: true,
-		IsoNoNetwork: userns, IsoPidNamespace: userns, IsoUserNamespace: userns,
+		IsoSeparateProcess: true, IsoRlimits: true, IsoCleanEnv: true, IsoNoInheritedFds: true, IsoPrivateTemp: true, IsoDeathSignal: true,
+		IsoNoNetwork: userns, IsoPidNamespace: userns, IsoUserNamespace: userns, IsoNoFilesystem: landlock,
+		IsoRPCOnly:       userns && landlock, // no network, no foreign process or file: only the pipes remain
 		IsoDedicatedUser: false, IsoSeccomp: false,
 	}
 	return p.iso, userns
+}
+
+// Startup runs the probe now and reports which elements the given level needs and this host lacks (nil when none), so the server can
+// say at boot that the default executor cannot run here.
+func (p *Process) Startup(level string) []string {
+	iso, _ := p.probe()
+	var missing []string
+	for _, k := range requiredIsolation(level) {
+		if !iso[k] {
+			missing = append(missing, k)
+		}
+	}
+	return missing
 }
 
 // check fails closed when the level needs more than this host gives.
@@ -180,13 +198,8 @@ func (p *Process) check(tenantID string) (userns bool, err error) {
 			level = l
 		}
 	}
-	iso, userns := p.probe()
-	var missing []string
-	for _, k := range requiredIsolation(level) {
-		if !iso[k] {
-			missing = append(missing, k)
-		}
-	}
+	missing := p.Startup(level)
+	_, userns = p.probe()
 	if len(missing) == 0 {
 		return userns, nil
 	}
@@ -217,6 +230,8 @@ type procHandle struct {
 	fenced  atomic.Bool
 	killing sync.Once
 	pid     int
+	sigMu   sync.Mutex
+	reaped  bool // the leader was waited for: its pid may belong to anyone now, so nothing is signalled any more
 }
 
 func (h *procHandle) Done() <-chan struct{} { return h.done }
@@ -226,7 +241,11 @@ func (h *procHandle) Kill() error {
 	h.killing.Do(func() {
 		h.fenced.Store(true)
 		h.cancel()
-		killGroup(h.pid, h.cmd.Process)
+		h.sigMu.Lock()
+		defer h.sigMu.Unlock()
+		if !h.reaped { // a worker that is gone and waited for must not cause a signal to a reused pid
+			h.p.signalFn(h.pid, h.cmd.Process)
+		}
 	})
 	return nil
 }
@@ -289,7 +308,11 @@ func (p *Process) Start(ctx context.Context, env RunEnvelope, conn Conn) (Handle
 		return nil, err
 	}
 	mem := env.Limits.MemoryBytes
-	cmd := exec.Command(p.cfg.Command[0], p.cfg.Command[1:]...)
+	args := append([]string{}, p.cfg.Command[1:]...)
+	if iso, _ := p.probe(); iso[IsoNoFilesystem] {
+		args = append(args, "--confine") // the worker installs its filesystem rules first thing and exits when it cannot
+	}
+	cmd := exec.Command(p.cfg.Command[0], args...)
 	cmd.Env = []string{"TMPDIR=" + tmp, "HOME=" + tmp, "GOMAXPROCS=2", "GOMEMLIMIT=" + strconv.FormatInt(max(mem, 64<<20), 10), "GOGC=50"}
 	cmd.Dir = tmp
 	cmd.ExtraFiles = []*os.File{toChildR, fromChildW} // descriptors 3 and 4 of the child; nothing else is inherited
@@ -314,6 +337,11 @@ func (p *Process) Start(ctx context.Context, env RunEnvelope, conn Conn) (Handle
 			return
 		}
 		h.pid = cmd.Process.Pid
+		cpu := uint64(time.Until(env.Deadline)/time.Second) + 15
+		if env.Deadline.IsZero() || cpu < 15 || cpu > 7*86400 {
+			cpu = 86400
+		}
+		applyRlimits(h.pid, mem, cpu, userns) // before the worker is told anything
 		_ = toChildR.Close()
 		_ = fromChildW.Close()
 		p.mu.Lock()
@@ -322,8 +350,12 @@ func (p *Process) Start(ctx context.Context, env RunEnvelope, conn Conn) (Handle
 		p.started.Add(1)
 		started <- nil
 		_ = cmd.Wait()
-		// whatever the worker left behind dies with it
-		killGroup(h.pid, nil)
+		h.sigMu.Lock()
+		h.reaped = true
+		h.sigMu.Unlock()
+		if !userns { // inside a pid namespace the worker was init and took everything with it
+			killLeftovers(h.pid)
+		}
 		h.fenced.Store(true)
 		_ = toChildW.Close()
 		_ = fromChildR.Close()
@@ -340,15 +372,28 @@ func (p *Process) Start(ctx context.Context, env RunEnvelope, conn Conn) (Handle
 		_ = h.Kill()
 		return nil, err
 	}
-	go h.serve(bufio.NewReaderSize(fromChildR, 64<<10), conn)
+	go h.serve(bufio.NewReaderSize(fromChildR, 64<<10), conn, p.frameBound(env))
 	return h, nil
 }
 
+// frameSlack is what a frame carries around its payload (ids, kind, credential, envelope of the message).
+const frameSlack = 16 << 10
+
+// frameBound is the longest line a worker may send in this run: the largest message the control plane accepts plus the framing, and
+// never more than the configured ceiling. A longer line ends the worker before anything is decoded.
+func (p *Process) frameBound(env RunEnvelope) int {
+	b := p.cfg.MaxFrame
+	if m := env.Limits.MaxMessageBytes; m > 0 && m+frameSlack < b {
+		b = m + frameSlack
+	}
+	return b
+}
+
 // serve answers the worker's calls. Calls run concurrently (parallel branches), bounded; a worker that floods is stopped.
-func (h *procHandle) serve(r *bufio.Reader, conn Conn) {
+func (h *procHandle) serve(r *bufio.Reader, conn Conn, bound int) {
 	sem := make(chan struct{}, maxInFlightCalls)
 	for {
-		line, err := readFrame(r, h.p.cfg.MaxFrame)
+		line, err := readFrame(r, bound)
 		if err != nil {
 			if errors.Is(err, errFrameTooBig) {
 				h.p.log.Warn("workflow: a worker sent an oversized frame and was stopped", "run", h.runID)

@@ -6,18 +6,60 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"runtime"
 	"sync"
 	"sync/atomic"
-	"time"
+	"syscall"
 )
 
 // WorkerMain is the `workflow-worker` subcommand: the child side of the process executor. It reads the envelope from descriptor 3,
 // applies its resource limits, runs the step runner with a connection that speaks to the control plane over descriptor 4, and exits
 // when the run is over, the control plane closed the pipe (the server died) or it was cancelled and finished. It returns the exit code.
 func WorkerMain(args []string) int {
+	confine, confined := false, false
 	for _, a := range args {
-		if a == "--probe" {
-			return 0
+		switch a {
+		case "--probe":
+			// the host probe: 0 when Landlock can be installed, probeLandlockMissing when only that is missing
+			runtime.LockOSThread()
+			if restrictFilesystem(os.Getenv("TMPDIR")) {
+				return 0
+			}
+			return probeLandlockMissing
+		case "--confine":
+			confine = true
+		case "--confined":
+			confined = true
+		}
+	}
+	// Landlock restricts the calling thread, not the process, and a Go program has many threads. So the filesystem rules are
+	// installed on this one locked thread and the program then executes itself: the new image has a single thread that carries the
+	// rules, and every thread it creates inherits them. A worker that was told to confine itself and cannot does not run.
+	if confine {
+		exe, err := os.Executable()
+		if err != nil {
+			return 5
+		}
+		runtime.LockOSThread()
+		if !restrictFilesystem(os.Getenv("TMPDIR")) {
+			return 5
+		}
+		next := make([]string, 0, len(os.Args))
+		next = append(next, os.Args[0])
+		for _, a := range os.Args[1:] {
+			if a == "--confine" {
+				a = "--confined"
+			}
+			next = append(next, a)
+		}
+		_ = syscall.Exec(exe, next, os.Environ())
+		return 5
+	}
+	if confined {
+		// verify that the rules are in force on this thread before anything is read: the data below the root must be out of reach
+		if d, err := os.Open("/etc"); err == nil {
+			_ = d.Close()
+			return 5
 		}
 	}
 	in := os.NewFile(3, "from-control-plane")
@@ -35,11 +77,6 @@ func WorkerMain(args []string) int {
 		return 2
 	}
 	env := *f.Env
-	cpu := uint64(time.Until(env.Deadline)/time.Second) + 15
-	if env.Deadline.IsZero() || cpu < 15 || cpu > 7*86400 {
-		cpu = 86400
-	}
-	setRlimits(env.Limits.MemoryBytes, cpu)
 	installFaultPlan(env.Faults)
 
 	ctx, cancel := context.WithCancel(context.Background())

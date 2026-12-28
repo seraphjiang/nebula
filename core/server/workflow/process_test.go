@@ -1,11 +1,13 @@
 package workflow
 
 import (
+	"bufio"
 	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -50,9 +52,9 @@ func testProcess(t *testing.T, cfg ProcessConfig) *Process {
 // `standard` level is not available; the tests then allow the weaker set (the isolation tests below cover the refusal).
 func withProcess(t *testing.T) envOpt {
 	p := testProcess(t, ProcessConfig{TempRoot: t.TempDir()})
-	if _, ns := p.probe(); !ns {
+	if len(p.Startup("standard")) > 0 {
 		p.cfg.AllowWeak = true
-		t.Log("no user namespaces on this host: running workers with the weaker isolation set")
+		t.Logf("this host lacks %v: running workers with the weaker isolation set", p.Startup("standard"))
 	}
 	return func(o *Options, e *env) {
 		e.lim.Heartbeat = 200 * time.Millisecond // a worker process answers slower than a goroutine, most of all under -race
@@ -232,7 +234,7 @@ func TestProcessRefusesToStartWithoutTheRequiredIsolation(t *testing.T) {
 	if r.State != StateFailed || r.Error == nil || r.Error.Class != ClassUnavailable {
 		t.Fatalf("a run must fail as unavailable and never fall back to inproc: %s %+v", r.State, r.Error)
 	}
-	if iso := p.Isolation(); iso[IsoNoNetwork] || !iso[IsoSeparateProcess] || iso[IsoSeccomp] {
+	if iso := p.Isolation(); iso[IsoNoNetwork] || iso[IsoNoFilesystem] || iso[IsoRPCOnly] || !iso[IsoSeparateProcess] || iso[IsoSeccomp] {
 		t.Fatalf("isolation is reported honestly: %v", iso)
 	}
 	for _, lvl := range []string{"standard", "strict", "hardened"} {
@@ -327,5 +329,70 @@ func TestNestedThousandLoopsStopAtTheStepRecordLimit(t *testing.T) {
 				t.Fatalf("%d step records kept, limit 300", len(steps))
 			}
 		})
+	}
+}
+
+// R66-03: a worker that was waited for is never signalled again (its pid may belong to someone else by then).
+func TestKillAfterTheWorkerEndedSignalsNothing(t *testing.T) {
+	px := testProcess(t, ProcessConfig{TempRoot: t.TempDir(), AllowWeak: true})
+	var mu sync.Mutex
+	var calls []int
+	px.signalFn = func(pid int, p *os.Process) {
+		mu.Lock()
+		calls = append(calls, pid)
+		mu.Unlock()
+		signalWorker(pid, p)
+	}
+	env := RunEnvelope{RunID: "r_k", Attempt: 1, Tenant: "A", Cred: "c", Heartbeat: time.Second, Deadline: time.Now().Add(time.Minute),
+		Definition: def("k", `[{"id":"w","type":"wait","durationMs":100}]`, ""), Limits: EnvLimits{MemoryBytes: 256 << 20, MaxOutput: 1 << 20, MaxRows: 1000}}
+	h, err := px.Start(context.Background(), env, okConn{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-h.Done():
+	case <-time.After(20 * time.Second):
+		t.Fatal("the worker did not end")
+	}
+	for i := 0; i < 3; i++ {
+		_ = h.Kill()
+		h.Cancel(time.Millisecond)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(calls) != 0 {
+		t.Fatalf("signalled %v after the worker ended", calls)
+	}
+}
+
+// R66-04: a line longer than the run's bound is refused before anything is decoded, and the bound follows the run's limits.
+func TestFrameBoundFollowsTheRunLimits(t *testing.T) {
+	px := testProcess(t, ProcessConfig{MaxFrame: 20 << 20})
+	if got := px.frameBound(RunEnvelope{Limits: EnvLimits{MaxMessageBytes: 4 << 20}}); got != 4<<20+frameSlack {
+		t.Fatalf("bound %d", got)
+	}
+	if got := px.frameBound(RunEnvelope{Limits: EnvLimits{MaxMessageBytes: 64 << 20}}); got != 20<<20 {
+		t.Fatalf("the ceiling holds: %d", got)
+	}
+	if got := px.frameBound(RunEnvelope{}); got != 20<<20 {
+		t.Fatalf("no limit given: %d", got)
+	}
+	big := strings.Repeat("a", 1<<20) + "\n"
+	if _, err := readFrame(bufio.NewReaderSize(strings.NewReader(big), 4096), 1<<20-1); err != errFrameTooBig {
+		t.Fatalf("limit+1 must be refused: %v", err)
+	}
+	if b, err := readFrame(bufio.NewReaderSize(strings.NewReader(big), 4096), 1<<20+1); err != nil || len(b) != 1<<20 {
+		t.Fatalf("a line within the bound is read: %d %v", len(b), err)
+	}
+}
+
+// R66-05: the probe answer is available at startup, and the level decides what is missing.
+func TestStartupReportsWhatTheHostLacks(t *testing.T) {
+	p := testProcess(t, ProcessConfig{Command: []string{"/bin/false"}})
+	if m := p.Startup("standard"); len(m) == 0 {
+		t.Fatal("a host that cannot start the worker must report missing elements")
+	}
+	if m := p.Startup("open"); len(m) != 0 {
+		t.Fatalf("open needs only the always present set: %v", m)
 	}
 }

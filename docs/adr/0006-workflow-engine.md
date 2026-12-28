@@ -52,4 +52,4 @@ The control plane and the `inproc` executor are built as decided; the difference
 
 ## 8. As built (X41.2b, 2026-12-28)
 
-The `process` executor exists and is the server default (`workflow.executor`); `inproc` stays as the development choice. The chaos suite C1 to C12 runs against both. What is and is not in the isolation set (no seccomp and no dedicated uid yet, so `hardened` starts no workers) is in `docs/WORKFLOWS.md` section 6.6.
+The `process` executor exists and is the server default (`workflow.executor`); `inproc` stays as the development choice. The chaos suite C1 to C12 runs against both. What is and is not in the isolation set (Landlock filesystem rules, namespaces and rlimits; no seccomp and no dedicated uid yet, so `hardened` starts no workers; a kernel without Landlock or user namespaces fails closed at `standard`) is in `docs/WORKFLOWS.md` section 6.6.

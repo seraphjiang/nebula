@@ -10,10 +10,14 @@ import (
 const processSupported = false
 
 func workerSysProcAttr(bool) *syscall.SysProcAttr { return &syscall.SysProcAttr{} }
-func killGroup(_ int, p *os.Process) {
+func signalWorker(_ int, p *os.Process) {
 	if p != nil {
 		_ = p.Kill()
 	}
 }
-func probeNamespaces([]string) bool { return false }
-func setRlimits(int64, uint64)      {}
+func killLeftovers(int)                     {}
+func probeHost([]string) (bool, bool)       { return false, false }
+func applyRlimits(int, int64, uint64, bool) {}
+func restrictFilesystem(string) bool        { return false }
+
+const probeLandlockMissing = 10

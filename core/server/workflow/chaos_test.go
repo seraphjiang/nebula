@@ -407,11 +407,12 @@ func helperProcs() int {
 	return n
 }
 
+// 5000 fork attempts: the process limit of the worker's user namespace (256) stops them, the worker exits 9 if it did not.
 func TestChaosC9ForkedHelpersDieWithTheirWorker(t *testing.T) {
 	e := newEnv(t, withProcess(t))
 	ctx := sess("A", "alice")
 	e.create(ctx, []byte(`{"format":1,"id":"fork","title":"F","run":{"as":{"kind":"user"},"maxRuntimeMs":30000},"steps":[{"id":"qf","type":"query","datasource":"d","language":"promql","query":"up","timeoutMs":300}]}`))
-	defer SetFault("query.begin", func(id string) Fault { return Fault{Kind: FaultFork} })()
+	defer SetFault("query.begin", func(id string) Fault { return Fault{Kind: FaultFork, N: 5000} })()
 	p := newProbe(e)
 	r := e.runWait(ctx, "fork", nil)
 	p.finish(t)
@@ -465,6 +466,35 @@ func TestChaosC9RealMemoryExhaustionKillsOnlyTheWorker(t *testing.T) {
 	runtime.ReadMemStats(&ms)
 	if ms.HeapSys > before+512<<20 {
 		t.Fatalf("the server's heap grew from %d to %d", before, ms.HeapSys)
+	}
+	consistent(t, e)
+}
+
+// R66-01: with the filesystem rules in place a worker cannot open the database, the vault key, the server's memory or its environment.
+func TestChaosC9WorkerCannotReachTheServersFiles(t *testing.T) {
+	p := testProcess(t, ProcessConfig{TempRoot: t.TempDir()})
+	if !p.Isolation()[IsoNoFilesystem] {
+		t.Skip("this kernel has no Landlock: the process executor refuses to start at standard here (see TestProcessRefusesToStartWithoutTheRequiredIsolation)")
+	}
+	if len(p.Startup("standard")) > 0 {
+		p.cfg.AllowWeak = true // user namespaces may be off while Landlock is on
+	}
+	data := t.TempDir()
+	db, key := filepath.Join(data, "workflow.db"), filepath.Join(data, "vault.key")
+	for _, f := range []string{db, key} {
+		if err := os.WriteFile(f, []byte("secret"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pid := os.Getpid()
+	paths := []string{db, key, data, fmt.Sprintf("/proc/%d/mem", pid), fmt.Sprintf("/proc/%d/environ", pid), "/proc/self/environ", "/etc/passwd", "/proc/self/mem"}
+	e := newEnv(t, withExec(p), func(o *Options, e *env) { e.lim.Heartbeat = 200 * time.Millisecond })
+	ctx := sess("A", "alice")
+	chaosDef(e, ctx, "fs", "qfs", "")
+	defer SetFault("query.begin", func(id string) Fault { return Fault{Kind: FaultOpenFiles, Paths: paths} })()
+	r := e.runWait(ctx, "fs", nil)
+	if r.State != StateSucceeded {
+		t.Fatalf("a path opened (worker exit 77) or the private temp dir was not usable (78): %s %+v", r.State, r.Error)
 	}
 	consistent(t, e)
 }

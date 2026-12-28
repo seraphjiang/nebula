@@ -110,6 +110,8 @@ type EnvLimits struct {
 	MaxOutput     int // bytes per step output
 	MaxRows       int // rows held in one frame set
 	StepTimeoutMs int
+	// MaxMessageBytes is the largest message payload the control plane accepts from the worker; the process executor bounds a frame by it.
+	MaxMessageBytes int
 }
 
 // Handle is the control plane's grip on one started worker.

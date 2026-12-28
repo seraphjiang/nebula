@@ -86,6 +86,14 @@ func init() {
 					return httpapi.Module{}, nil, err
 				}
 				o.Executor = px
+				// say at boot, not at the first run, when the default executor cannot run on this host
+				if missing := px.Startup("standard"); len(missing) > 0 {
+					if weak {
+						env.Log.Warn("workflow: this host lacks isolation the standard level needs; workers run with weaker isolation because "+workflow.KeyAllowWeak+" is on", "missing", missing)
+					} else {
+						env.Log.Error("workflow: the process executor cannot run on this host, so every workflow run will fail as unavailable until this is fixed: enable unprivileged user namespaces and Landlock (Linux 5.13+), set "+workflow.KeyAllowWeak+"=true to accept weaker isolation, or set "+workflow.KeyExecutor+"=inproc", "missing", missing)
+					}
+				}
 			} else {
 				env.Log.Warn("workflow: steps run inside the server process (workflow.executor=inproc); this is the weakest isolation class")
 				o.Executor = workflow.NewInProc()

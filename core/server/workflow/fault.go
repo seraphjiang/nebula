@@ -10,22 +10,24 @@ import "encoding/json"
 type FaultKind int
 
 const (
-	FaultNone    FaultKind = iota
-	FaultDie               // the worker vanishes: no more messages, no heartbeats (a SIGKILL)
-	FaultSpin              // the worker burns CPU and ignores cancellation, still heartbeating (an infinite loop)
-	FaultStall             // the worker stops all I/O and ignores cancellation (a hang)
-	FaultOOM               // the worker tries to hold far more memory than its limit
-	FaultGarbage           // the worker sends malformed, replayed and foreign frames
-	FaultHuge              // the worker sends one oversized message
-	FaultAlloc             // the worker really allocates N bytes (process executor: the address space limit stops it)
-	FaultFDs               // the worker opens files until the descriptor limit stops it
-	FaultFork              // the worker starts helper processes and then spins
+	FaultNone      FaultKind = iota
+	FaultDie                 // the worker vanishes: no more messages, no heartbeats (a SIGKILL)
+	FaultSpin                // the worker burns CPU and ignores cancellation, still heartbeating (an infinite loop)
+	FaultStall               // the worker stops all I/O and ignores cancellation (a hang)
+	FaultOOM                 // the worker tries to hold far more memory than its limit
+	FaultGarbage             // the worker sends malformed, replayed and foreign frames
+	FaultHuge                // the worker sends one oversized message
+	FaultAlloc               // the worker really allocates N bytes (process executor: the address space limit stops it)
+	FaultFDs                 // the worker opens files until the descriptor limit stops it
+	FaultFork                // the worker starts N helper processes and then spins
+	FaultOpenFiles           // the worker tries to open the given paths and exits with 77 when one opens
 )
 
 // Fault is one injected fault with a size for the kinds that need one.
 type Fault struct {
-	Kind FaultKind
-	N    int64
+	Kind  FaultKind
+	N     int64
+	Paths []string // FaultOpenFiles: paths the worker tries to open
 }
 
 func faultAt(point, id string) Fault { return Fault{} }
