@@ -20,12 +20,13 @@ import (
 func init() {
 	RegisterServeModule(ServeModule{Name: "alerting", Flags: func(*flag.FlagSet) func(ServeEnv) (httpapi.Module, io.Closer, error) {
 		return func(env ServeEnv) (httpapi.Module, io.Closer, error) {
-			o := alerting.Options{Log: env.Log}
-			if env.Services != nil {
-				o.Authz = env.Services.Authz
-				if env.Services.Audit != nil {
-					o.Audit = env.Services.Audit
-				}
+			eng, err := requireAuthz(env, "alerting")
+			if err != nil {
+				return httpapi.Module{}, nil, err
+			}
+			o := alerting.Options{Log: env.Log, Authz: eng}
+			if env.Services.Audit != nil {
+				o.Audit = env.Services.Audit
 			}
 			if cf := env.Config; cf != nil {
 				lvl := cf.String("serviceidentity.level") // the interim level until the security levels land (X37.2)
