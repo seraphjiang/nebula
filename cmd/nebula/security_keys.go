@@ -20,6 +20,7 @@ func init() {
 	r.RegisterSecurity("agent.send_page_context", config.FalseIsStricter())
 	r.RegisterSecurity("agent.base_url_allow_hosts", config.SubsetIsStricter())
 	r.RegisterSecurity(journey.KeyMode, config.OrderedStrictest("off", "local", "server").TenantOnly())
+	r.RegisterSecurity(KeyEveryoneWrite, config.FalseIsStricter().TenantOnly()) // X36.5a: an admin forbids everyone-can-edit, nothing loosens it
 	r.RegisterSecurity("ui.automation.enabled", config.FalseIsStricter().TenantOnly())
 	r.RegisterSecurity("ui.devtools.enabled", config.FalseIsStricter().TenantOnly())
 }

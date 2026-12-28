@@ -25,6 +25,9 @@ func init() {
 			}
 			if env.Services != nil {
 				env.Services.KV = svc
+				if env.Services.Authz != nil { // dashboards documents are resources: owner, grants, share (X36.5a)
+					svc.SetAccess(env.Services.Authz)
+				}
 			}
 			if env.Ext != nil {
 				svc.SetGuard(env.Ext) // cross-extension reads are checked against kv:read:<id> on the server (S-003)

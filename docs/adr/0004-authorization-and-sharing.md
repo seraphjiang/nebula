@@ -132,3 +132,13 @@ The migration (X36.3d) runs once per tenant at startup after a snapshot, support
 ## 12. Consequences
 
 New package `core/server/authz`, tables and API (`/v1/access/*`), manifest point and SDK `ctx.access`, spec extension `x-nebula-authz`, admin pages and a Share dialog, one migration. Every new feature gains sharing for free. Costs: a SQL lookup per request (cached by epoch), list queries that must use `AccessPredicate`, a migration that must be proven equivalent, and a breaking rename for extensions that store documents (they keep working; `ctx.storage` scopes `user` and `tenant` stay and map as above; `contributes.resources` is optional for them). Phases and sizes: `docs/BACKLOG.md` X36.2 to X36.8.
+
+## As built (X36.3a first slice and X36.5a for dashboards)
+
+- Engine: `core/server/authz`, uncached. Held actions are the union of role permissions (each with `Applies` all, own or unowned), the owner (all object actions) and grants to user, group or everyone. Groups are role names until local groups exist (X36.3b). The tenant comes from the credential only.
+- Credential ceiling comes first: `visible` and `read` need scope `read`, other object actions and `create` need `write`, `create_shared` needs `admin`. A ceiling denial is 403 `insufficient_scope` whether or not the object exists. Without `visible` the answer is 404; with `visible` but no right it is 403 `forbidden_resource`.
+- Any error in evaluation denies (fail closed). A grant change and its audit row share one transaction; no audit writer means no change.
+- The `everyone` cap is evaluated at decision time: with `sharing.everyone_write` off, an existing everyone write grant acts as read, and a new one is refused. Everyone never gets delete, share or admin.
+- Dashboards: documents live in extension storage under managed keys (owner marker `r:`). Scope `user` means documents I own; scope `tenant` means documents I can read but do not own. Admins keep today's reach: workspace documents yes, other people's private documents no.
+- Migration: `nebula access migrate [--dry-run]` (also run at start, idempotent). The oracle test asserts no decision becomes more permissive, and none stricter.
+- Not yet built: cache, level store, admin matrix UI, resource history table, manifest `contributes.resources`, `/openapi.json` and `/llms.txt` credential (`api.public_docs`). Looking up a user name when sharing can reveal that the name exists to people who may share.

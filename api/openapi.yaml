@@ -25,6 +25,7 @@ tags:
   - { name: feedback }
   - { name: journeys }
   - { name: migrate }
+  - { name: access }
 paths:
   /healthz:
     get:
@@ -1149,11 +1150,58 @@ paths:
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [token, expiresAt, extension, scopes], properties: { token: { type: string }, expiresAt: { type: string, format: date-time }, extension: { type: string }, scopes: { type: array, items: { type: string } } } } } } }
         default: { $ref: "#/components/responses/Error" }
+  # >>> paths:X36.5 (per object access: owner, grants, sharing; docs/SHARING.md, ADR 0004)
+  /v1/resources/{type}/{id}/access:
+    parameters:
+      - { name: type, in: path, required: true, description: The resource type, for example nebula.dashboards.dashboard, schema: { type: string, pattern: "^[a-z0-9]+(\\.[a-z0-9-]+)+$", maxLength: 128 } }
+      - { name: id, in: path, required: true, description: The object's id (its storage key), schema: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" } }
+    get:
+      operationId: getResourceAccess
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: read
+      tags: [access]
+      summary: What the caller may do with one object, and, for a caller who may share it, who else has access. Needs at least `visible`; everyone else gets 404.
+      x-nebula-mcp: { readOnly: true }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ResourceAccess" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/resources/{type}/{id}/grants:
+    parameters:
+      - { name: type, in: path, required: true, schema: { type: string, pattern: "^[a-z0-9]+(\\.[a-z0-9-]+)+$", maxLength: 128 } }
+      - { name: id, in: path, required: true, schema: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" } }
+    put:
+      operationId: setResourceGrant
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: write
+      tags: [access]
+      summary: Give one person, one group or everyone in the workspace access to an object, replacing what that principal had. Needs `share` on the object; you cannot give more than you hold; everyone may get view or edit only, and edit only when the workspace policy allows it.
+      x-nebula-mcp: { readOnly: false, requiresApproval: true }
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/GrantRequest" } } }
+      responses:
+        "200": { description: Granted (or validated, with dryRun), content: { application/json: { schema: { $ref: "#/components/schemas/ResourceAccess" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: removeResourceGrant
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: write
+      tags: [access]
+      summary: Take away the access of one person, one group or everyone (idempotent). Needs `share`; you cannot take away more than you hold.
+      x-nebula-mcp: { readOnly: false, requiresApproval: true }
+      parameters:
+        - { $ref: "#/components/parameters/DryRun" }
+        - { name: kind, in: query, required: true, schema: { enum: [user, group, everyone] } }
+        - { name: principal, in: query, description: The person's id or name, or the group name; not used for everyone, schema: { type: string, maxLength: 128 } }
+      responses:
+        "200": { description: Removed (or validated, with dryRun), content: { application/json: { schema: { $ref: "#/components/schemas/ResourceAccess" } } } }
+        default: { $ref: "#/components/responses/Error" }
   # >>> paths:M7 (extension storage for ctx.storage)
   /v1/ext-storage/{extId}/{scope}:
     parameters:
       - { name: extId, in: path, required: true, schema: { type: string, pattern: "^[a-z0-9]+(\\.[a-z0-9-]+)+$" } }
-      - { name: scope, in: path, required: true, schema: { enum: [user, tenant] } }
+      - { name: scope, in: path, required: true, description: "user: your own documents; tenant: workspace documents. For documents whose access is managed (dashboards) user means the ones you own and tenant the ones shared with you or the workspace", schema: { enum: [user, tenant] } }
     get:
       operationId: extStorageList
       x-nebula-ext-token: true
@@ -2495,6 +2543,33 @@ components:
             type: object
             required: [enabled, variant, reason]
             properties: { enabled: { type: boolean }, variant: { type: string }, reason: { type: string } }
+    # >>> schemas:X36.5
+    GrantRequest:
+      type: object
+      required: [kind, level]
+      additionalProperties: false
+      properties:
+        kind: { enum: [user, group, everyone] }
+        principal: { type: string, maxLength: 128, description: The person's name or id, or the group name; omit for everyone }
+        level: { enum: [visible, read, write, manage], description: "visible: can find it; read: can open it; write: can edit; manage: can edit, delete and share it" }
+    ResourceAccess:
+      type: object
+      required: [ownedByMe, workspace, mine, policy]
+      properties:
+        ownedByMe: { type: boolean }
+        workspace: { type: boolean, description: Nobody owns it; it belongs to the workspace }
+        mine: { type: array, items: { enum: [visible, read, write, delete, share, admin] }, description: What the caller may do with it }
+        grants:
+          type: array
+          description: Only for a caller who may share the object
+          items:
+            type: object
+            required: [kind, id, level]
+            properties: { kind: { enum: [user, group, everyone] }, id: { type: string }, level: { type: string }, grantedBy: { type: string }, grantedAt: { type: string, format: date-time } }
+        policy:
+          type: object
+          required: [everyoneWrite]
+          properties: { everyoneWrite: { type: boolean, description: Whether the workspace policy lets an owner give everyone edit access } }
     # >>> schemas:M7
     ExtStorageItem:
       type: object

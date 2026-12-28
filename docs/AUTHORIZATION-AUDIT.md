@@ -1,6 +1,6 @@
 # Authorization audit: coverage matrix (X36.1 and the read-only part of X36.2, 2026-12-27)
 
-Method: every operation of `api/openapi.yaml` (115, generated below by `scripts/authz-audit.mjs`, kept current by `tests/unit/authz-audit.test.mjs`), the routes the Go server mounts outside the spec, the MCP tool surface, and every path an extension has to data (storage, WASM host functions, datasource access, the agent). Code read: `core/server/httpapi/server.go` (`execute`, `opHandler`), `core/server/spec`, `core/server/tenant`, `core/server/auth`, `core/server/extkv`, `datasource`, `agent`, `feedback`, `wasmhost`. No code was run against a server; where a conclusion is reasoned and not exercised it says so. Design that answers the findings: `docs/adr/0004-authorization-and-sharing.md`, `docs/AUTHORIZATION.md`, `docs/SHARING.md`. Findings are S-031 to S-035 and S-036 in `docs/SECURITY-DESIGN-REVIEW.md` section 7b.
+Method: every operation of `api/openapi.yaml` (125, generated below by `scripts/authz-audit.mjs`, kept current by `tests/unit/authz-audit.test.mjs`), the routes the Go server mounts outside the spec, the MCP tool surface, and every path an extension has to data (storage, WASM host functions, datasource access, the agent). Code read: `core/server/httpapi/server.go` (`execute`, `opHandler`), `core/server/spec`, `core/server/tenant`, `core/server/auth`, `core/server/extkv`, `datasource`, `agent`, `feedback`, `wasmhost`. No code was run against a server; where a conclusion is reasoned and not exercised it says so. Design that answers the findings: `docs/adr/0004-authorization-and-sharing.md`, `docs/AUTHORIZATION.md`, `docs/SHARING.md`. Findings are S-031 to S-035 and S-036 in `docs/SECURITY-DESIGN-REVIEW.md` section 7b.
 
 ## 1. How authorization works today
 
@@ -25,7 +25,7 @@ So the model is: **tenant isolation (strong) plus scope by operation (coarse) pl
 
 Routes outside the spec (served by `httpapi` and the auth module): `GET /openapi.json` and `GET /llms.txt` (public, describe the API: S-036), `GET /ext/{id}/{version}/{path}` (authenticated, tenant scoped, type allowlisted, S-001 fixed), `POST|DELETE /ext/_session` (mints and clears the asset session; authenticated), `GET /` and `/_shell/*` (public static shell), `/auth/status|setup|login|logout|oidc/*` (login surface; `setup` only while no user exists), `/oauth/*` and the two `/.well-known` documents (OAuth server, each handler checks its own state; X30.14), the test mode login (`NEBULA_TEST_MODE`, refused in production by S-019). None of these touches tenant data without a credential, except the login surface by design.
 
-MCP: `POST /mcp` needs `read`; `tools/list` shows only tools whose scope the caller has; `tools/call` checks the scope again and runs `execute`, so MCP cannot be looser than REST (the same code path). Tools marked `requiresApproval` stop unless the token has `approve:auto`. 79 of 115 operations are tools. Gap: the tool surface has no resource level rule either, so an agent with `query` and a datasource allowlist is the only resource scoped path.
+MCP: `POST /mcp` needs `read`; `tools/list` shows only tools whose scope the caller has; `tools/call` checks the scope again and runs `execute`, so MCP cannot be looser than REST (the same code path). Tools marked `requiresApproval` stop unless the token has `approve:auto`. 82 of 125 operations are tools. Gap: the tool surface has no resource level rule either, so an agent with `query` and a datasource allowlist is the only resource scoped path.
 
 Extension facing capabilities: storage (`/v1/ext-storage`, user and tenant scope, shared flag, `kv:read:<id>`), WASM host functions (`kv`, `datasource:<id>`, `events:<topic>`, `http` through the guard), `ctx.data` (datasource queries as the user, subject to the allowlist), `ctx.agent`, `ctx.page`, `ctx.ui`. Permissions are per extension and per tenant (admin approves), not per user or resource, and the extension identity on HTTP is the unauthenticated `X-Nebula-Ext` claim until S-002 (X32.2).
 
@@ -46,7 +46,7 @@ What was checked and holds: tenant comes from the credential in every handler re
 
 ## 4. Matrix (generated: `node scripts/authz-audit.mjs`)
 
-Scope source DEFAULT meant the spec default applied (S-032); since X38 the build refuses it, so none remain. Resource level check kinds: public, tools (the MCP endpoint), scope (scope only), self (derived from the principal), owner and owner-or-admin (row ownership), allowlist (datasource allowlist), admin (tenant wide admin), ext (the extension decides).
+Scope source DEFAULT meant the spec default applied (S-032); since X38 the build refuses it, so none remain. Resource level check kinds: public, tools (the MCP endpoint), scope (scope only), self (derived from the principal), owner and owner-or-admin (row ownership), allowlist (datasource allowlist), admin (tenant wide admin), ext (the extension decides), resource (the object level engine of `core/server/authz` decides: type and id from the path; X36.3a).
 
 <!-- matrix:begin -->
 | Method and path | operationId | Scope | Scope source | MCP | Resource level check | Note |
@@ -136,6 +136,10 @@ Scope source DEFAULT meant the spec default applied (S-032); since X38 the build
 | GET `/v1/flags/evaluate` | evaluateFlags | read | explicit | tool | self | subject is the caller |
 | PUT `/v1/flags/{key}` | upsertFlag | admin | explicit | tool, approval | admin |  |
 | DELETE `/v1/flags/{key}` | deleteFlag | admin | explicit | tool, approval | admin |  |
+| POST `/v1/extensions/{id}/sandbox-token` | mintExtensionToken | read | explicit | no | self | extension bound token for the caller only; read and write scope at most, never admin; needs the kv grant (X32.2) |
+| GET `/v1/resources/{type}/{id}/access` | getResourceAccess | read | explicit | tool | resource | needs visible on the object; 404 otherwise; the ACL only for a caller who may share |
+| PUT `/v1/resources/{type}/{id}/grants` | setResourceGrant | write | explicit | tool, approval | resource | needs share; never above the granter's own level; principals must exist; everyone capped by the type and the workspace policy; audited |
+| DELETE `/v1/resources/{type}/{id}/grants` | removeResourceGrant | write | explicit | tool, approval | resource | needs share; audited |
 | GET `/v1/ext-storage/{extId}/{scope}` | extStorageList | read | explicit | no | self | owner key from principal; tenant scope readable by every reader; X-Nebula-Ext claim (S-033, S-034) |
 | GET `/v1/ext-storage/{extId}/{scope}/{key}` | extStorageGet | read | explicit | no | self | same |
 | PUT `/v1/ext-storage/{extId}/{scope}/{key}` | extStoragePut | write | explicit | no | self | tenant scope needs admin |

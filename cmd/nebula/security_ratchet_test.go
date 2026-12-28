@@ -53,7 +53,7 @@ func TestPatchConfigRefusesToLoosenOverRESTAndMCP(t *testing.T) {
 // Every name on the ratchet list is a declared, non secret key (S-049); the list is small and explicit.
 func TestSecurityRatchetListIsDeclared(t *testing.T) {
 	want := []string{"agent.base_url_allow_hosts", "agent.send_page_context", "extensions.allow_unsigned", "extensions.scan.mode",
-		"registry.allow_unsigned_index", "telemetry.journey.mode", "ui.automation.enabled", "ui.devtools.enabled", "viz.allow_in_realm_packs"}
+		"registry.allow_unsigned_index", "sharing.everyone_write", "telemetry.journey.mode", "ui.automation.enabled", "ui.devtools.enabled", "viz.allow_in_realm_packs"}
 	got := config.Default.SecurityKeys()
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("ratchet list changed: %v (update the test and docs/SECURITY-LEVELS.md when you add a key)", got)

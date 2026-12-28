@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	"nebula.dev/nebula/core/server/audit"
+	"nebula.dev/nebula/core/server/authz"
 	"nebula.dev/nebula/core/server/config"
 	"nebula.dev/nebula/core/server/datasource"
 	"nebula.dev/nebula/core/server/events"
@@ -30,6 +31,8 @@ type Services struct {
 	Audit       *audit.Log // set by wire_extstore; nil until then
 	// Secrets is the credential vault (set by wire_vault.go). Modules built earlier must look it up lazily, at call time.
 	Secrets datasource.Secrets
+	// Authz is the authorization engine (set by wire_authz.go, built before the modules that use it).
+	Authz *authz.Engine
 	// KV is extension storage (set by wire_extkv.go); the migration module saves imported dashboards through it.
 	KV *extkv.Service
 	// ExtStore is the extension store (set by wire_extstore.go); the visualization module registers its id clash check on it.

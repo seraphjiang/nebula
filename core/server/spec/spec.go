@@ -61,7 +61,7 @@ type Authz struct {
 
 // AuthzChecks are the allowed values of x-nebula-authz.check.
 var AuthzChecks = map[string]bool{
-	"public": true, "scope": true, "self": true, "owner": true, "owner-or-admin": true, "allowlist": true, "admin": true, "ext": true, "tools": true,
+	"public": true, "scope": true, "resource": true, "self": true, "owner": true, "owner-or-admin": true, "allowlist": true, "admin": true, "ext": true, "tools": true,
 }
 
 type Spec struct {

@@ -12,6 +12,7 @@ const PLANNED = ["nebula.sample-data", "nebula.migrate", "nebula.migration"];
 // path -> reason. Empty on purpose: add an entry only with a reason a reviewer accepts.
 const ALLOW = {
   "core/server/extkv/transitional.go": "S-003 transitional table: keys nebula.search has always read from dashboards and explore count as shared until those extensions mark them (closed table, see the file header)",
+  "core/server/extkv/managed.go": "X36.5a managed keys: the first adopter of the authorization engine (dashboards) is named once here as the resource-type table; to move into the extension manifest with X36.3c",
 };
 
 const SCAN = ["core", "cmd", "shell", "packages/sdk/src", "packages/ui/src"];

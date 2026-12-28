@@ -10,11 +10,13 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
 	"nebula.dev/nebula/core/server/apierr"
 	"nebula.dev/nebula/core/server/audit"
+	"nebula.dev/nebula/core/server/authz"
 	"nebula.dev/nebula/core/server/config"
 	"nebula.dev/nebula/core/server/httpapi"
 	"nebula.dev/nebula/core/server/store"
@@ -77,6 +79,7 @@ type Service struct {
 	limits Limits
 	guard  Guard
 	audit  Auditor
+	acl    *authz.Engine // resource authorization of the managed keys (managed.go)
 }
 
 // SetGuard turns on server-side caller checks for the HTTP API. Without a guard only the "direct call" rule applies.
@@ -103,6 +106,13 @@ func (s *Service) Close() error { return s.db.Close() }
 // when the extension is uninstalled, so a later install of the same id starts empty.
 func (s *Service) PurgeExt(ctx context.Context, tenantID, ext string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM ext_kv WHERE tenant=? AND ext=?`, tenantID, ext)
+	if err == nil && s.acl != nil {
+		for _, m := range managedKeys {
+			if m.Ext == ext {
+				err = s.acl.PurgeType(ctx, tenantID, m.Type) // the documents are gone, so are their owners and grants
+			}
+		}
+	}
 	return err
 }
 
@@ -144,6 +154,9 @@ func (s *Service) GetShared(ctx context.Context, p tenant.Principal, ext, scope,
 }
 
 func (s *Service) get(ctx context.Context, p tenant.Principal, ext, scope, key string, sharedOnly bool) (*Item, error) {
+	if m, ok := managedFor(ext, key); ok {
+		return s.mGet(ctx, p, m, scope, key, sharedOnly)
+	}
 	o, err := owner(p, scope, false)
 	if err != nil {
 		return nil, err
@@ -184,6 +197,31 @@ func (s *Service) ListShared(ctx context.Context, p tenant.Principal, ext, scope
 }
 
 func (s *Service) list(ctx context.Context, p tenant.Principal, ext, scope, prefix string, limit int, sharedOnly bool) ([]Item, error) {
+	if m, ok := managedForList(ext, prefix); ok {
+		return s.mList(ctx, p, m, scope, prefix, limit, sharedOnly)
+	}
+	if ms := managedUnder(ext, prefix); len(ms) > 0 { // a shorter prefix lists the managed documents too (the Search extension lists with none)
+		plain, err := s.listPlain(ctx, p, ext, scope, prefix, limit, sharedOnly)
+		if err != nil {
+			return nil, err
+		}
+		for _, m := range ms {
+			more, err := s.mList(ctx, p, m, scope, m.Prefix, limit, sharedOnly)
+			if err != nil {
+				return nil, err
+			}
+			plain = append(plain, more...)
+		}
+		sort.Slice(plain, func(i, j int) bool { return plain[i].Key < plain[j].Key })
+		if len(plain) > limit {
+			plain = plain[:limit]
+		}
+		return plain, nil
+	}
+	return s.listPlain(ctx, p, ext, scope, prefix, limit, sharedOnly)
+}
+
+func (s *Service) listPlain(ctx context.Context, p tenant.Principal, ext, scope, prefix string, limit int, sharedOnly bool) ([]Item, error) {
 	o, err := owner(p, scope, false)
 	if err != nil {
 		return nil, err
@@ -219,6 +257,9 @@ func (s *Service) Put(ctx context.Context, p tenant.Principal, ext, scope, key s
 
 // PutShared stores a document. shared nil keeps the key's current visibility (private for a new key); true or false sets it.
 func (s *Service) PutShared(ctx context.Context, p tenant.Principal, ext, scope, key string, value json.RawMessage, shared *bool) (*Item, error) {
+	if m, ok := managedFor(ext, key); ok {
+		return s.mPut(ctx, p, m, scope, key, value, shared, false)
+	}
 	o, err := owner(p, scope, true)
 	if err != nil {
 		return nil, err
@@ -250,6 +291,9 @@ func (s *Service) PutShared(ctx context.Context, p tenant.Principal, ext, scope,
 }
 
 func (s *Service) Delete(ctx context.Context, p tenant.Principal, ext, scope, key string) error {
+	if m, ok := managedFor(ext, key); ok {
+		return s.mDelete(ctx, p, m, scope, key, false)
+	}
 	o, err := owner(p, scope, true)
 	if err != nil {
 		return err
