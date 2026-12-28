@@ -1,0 +1,243 @@
+{
+ "schema_version": 2,
+ "diagram_type": "workflow",
+ "meta": {
+  "title": "Data flow: extension install and admission",
+  "locale": "en",
+  "output": "03-dataflow-install.html",
+  "quality_profile": "showcase"
+ },
+ "lanes": [
+  {
+   "id": "adm",
+   "label": "Administrator"
+  },
+  {
+   "id": "core",
+   "label": "Core server"
+  },
+  {
+   "id": "st",
+   "label": "State"
+  },
+  {
+   "id": "EX",
+   "label": "Refusals",
+   "variant": "exception"
+  }
+ ],
+ "mainPath": [
+  "pick",
+  "fetch",
+  "verify",
+  "scan",
+  "plan",
+  "approve",
+  "store",
+  "enable",
+  "load"
+ ],
+ "nodes": [
+  {
+   "id": "pick",
+   "lane": "adm",
+   "col": 0,
+   "type": "frontend",
+   "icon": "person",
+   "label": "Choose extension",
+   "sublabel": "Store, upload, source"
+  },
+  {
+   "id": "fetch",
+   "lane": "core",
+   "col": 0,
+   "type": "backend",
+   "icon": "download",
+   "label": "Fetch package",
+   "sublabel": "From a source"
+  },
+  {
+   "id": "verify",
+   "lane": "core",
+   "col": 1,
+   "type": "security",
+   "icon": "key",
+   "label": "Verify",
+   "sublabel": "Digest and signature"
+  },
+  {
+   "id": "scan",
+   "lane": "core",
+   "col": 2,
+   "type": "security",
+   "icon": "filter",
+   "label": "Scan code",
+   "sublabel": "Static rules"
+  },
+  {
+   "id": "plan",
+   "lane": "core",
+   "col": 3,
+   "type": "backend",
+   "icon": "sync",
+   "label": "Plan dependencies",
+   "sublabel": "Dry run, confirm token"
+  },
+  {
+   "id": "approve",
+   "lane": "adm",
+   "col": 3,
+   "type": "frontend",
+   "icon": "eye",
+   "label": "Approve",
+   "sublabel": "Permissions and plan"
+  },
+  {
+   "id": "store",
+   "lane": "st",
+   "col": 4,
+   "type": "database",
+   "icon": "bucket",
+   "label": "Store package",
+   "sublabel": "Versioned"
+  },
+  {
+   "id": "enable",
+   "lane": "st",
+   "col": 5,
+   "type": "database",
+   "icon": "flag",
+   "label": "Enable for tenant",
+   "sublabel": "Audited"
+  },
+  {
+   "id": "load",
+   "lane": "adm",
+   "col": 5,
+   "type": "frontend",
+   "icon": "globe",
+   "label": "Next page load",
+   "sublabel": "Import map lists it"
+  },
+  {
+   "id": "bad",
+   "lane": "EX",
+   "col": 1,
+   "type": "security",
+   "icon": "stop",
+   "label": "Revoked or unsigned",
+   "sublabel": "Refused by policy"
+  },
+  {
+   "id": "blocked",
+   "lane": "EX",
+   "col": 2,
+   "type": "security",
+   "icon": "failure",
+   "label": "High finding",
+   "sublabel": "403, nothing stored"
+  },
+  {
+   "id": "dep",
+   "lane": "EX",
+   "col": 3,
+   "type": "security",
+   "icon": "failure",
+   "label": "Plan problem",
+   "sublabel": "Missing, cycle, level"
+  }
+ ],
+ "edges": [
+  {
+   "id": "a",
+   "from": "pick",
+   "to": "fetch",
+   "label": "Install",
+   "variant": "emphasis"
+  },
+  {
+   "id": "b",
+   "from": "fetch",
+   "to": "verify",
+   "variant": "emphasis"
+  },
+  {
+   "id": "c",
+   "from": "verify",
+   "to": "scan",
+   "label": "Trusted",
+   "variant": "emphasis"
+  },
+  {
+   "id": "d",
+   "from": "scan",
+   "to": "plan",
+   "label": "No high finding",
+   "variant": "emphasis"
+  },
+  {
+   "id": "e",
+   "from": "plan",
+   "to": "approve",
+   "label": "Plan ready"
+  },
+  {
+   "id": "f",
+   "from": "approve",
+   "to": "store",
+   "label": "Confirm",
+   "variant": "emphasis"
+  },
+  {
+   "id": "g",
+   "from": "store",
+   "to": "enable",
+   "variant": "emphasis"
+  },
+  {
+   "id": "h",
+   "from": "enable",
+   "to": "load",
+   "label": "Appears",
+   "variant": "emphasis"
+  },
+  {
+   "id": "x1",
+   "from": "verify",
+   "to": "bad",
+   "label": "Fails",
+   "variant": "security"
+  },
+  {
+   "id": "x2",
+   "from": "scan",
+   "to": "blocked",
+   "label": "Fails",
+   "variant": "security"
+  },
+  {
+   "id": "x3",
+   "from": "plan",
+   "to": "dep",
+   "label": "Fails",
+   "variant": "security"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "rose",
+   "title": "Scan before anything is stored",
+   "items": [
+    "Install, staged update, upload and registry installs all pass the same scan.",
+    "A refusal is audited and the running version keeps running."
+   ]
+  },
+  {
+   "dot": "cyan",
+   "title": "Rules change, results follow",
+   "items": [
+    "When the scanner rules change, installed versions are scanned again on next read."
+   ]
+  }
+ ]
+}

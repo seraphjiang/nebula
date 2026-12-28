@@ -1,0 +1,271 @@
+{
+ "schema_version": 1,
+ "diagram_type": "architecture",
+ "meta": {
+  "title": "Nebula system architecture",
+  "locale": "en",
+  "output": "01-system.html",
+  "quality_profile": "showcase"
+ },
+ "layout": {
+  "mode": "grid"
+ },
+ "components": [
+  {
+   "id": "shell",
+   "type": "frontend",
+   "icon": "globe",
+   "label": "Browser shell",
+   "sublabel": "Preact, closed shadow roots",
+   "row": 0,
+   "col": 0
+  },
+  {
+   "id": "api",
+   "type": "backend",
+   "icon": "server",
+   "label": "HTTP API",
+   "sublabel": "OpenAPI 3.1 under /v1",
+   "row": 0,
+   "col": 1
+  },
+  {
+   "id": "authz",
+   "type": "security",
+   "icon": "lock",
+   "label": "Authn and authz",
+   "sublabel": "Sessions, tokens, policy engine",
+   "row": 0,
+   "col": 2
+  },
+  {
+   "id": "stores",
+   "type": "database",
+   "icon": "database",
+   "label": "Module stores",
+   "sublabel": "One SQLite file per module",
+   "row": 0,
+   "col": 3
+  },
+  {
+   "id": "sbx",
+   "type": "frontend",
+   "icon": "frontend",
+   "label": "Sandbox origin",
+   "sublabel": "Frame for third-party packs",
+   "row": 1,
+   "col": 0
+  },
+  {
+   "id": "exthost",
+   "type": "backend",
+   "icon": "tool",
+   "label": "Extension host",
+   "sublabel": "Registry, store, admission",
+   "row": 1,
+   "col": 1
+  },
+  {
+   "id": "wasm",
+   "type": "backend",
+   "icon": "terminal",
+   "label": "WASM host",
+   "sublabel": "Server-side extension code",
+   "row": 1,
+   "col": 2
+  },
+  {
+   "id": "vault",
+   "type": "security",
+   "icon": "key",
+   "label": "Vault",
+   "sublabel": "Encrypted credentials",
+   "row": 1,
+   "col": 3
+  },
+  {
+   "id": "mcp",
+   "type": "external",
+   "icon": "bot",
+   "label": "Agents and CLI",
+   "sublabel": "MCP clients, nebula commands",
+   "row": 2,
+   "col": 0
+  },
+  {
+   "id": "agent",
+   "type": "backend",
+   "icon": "brain",
+   "label": "Agent gateway",
+   "sublabel": "Sessions, tool calls, approvals",
+   "row": 2,
+   "col": 1
+  },
+  {
+   "id": "conn",
+   "type": "backend",
+   "icon": "gateway",
+   "label": "Connectors",
+   "sublabel": "Query languages, network guard",
+   "row": 2,
+   "col": 2
+  },
+  {
+   "id": "ds",
+   "type": "external",
+   "icon": "cloud",
+   "label": "Datasources",
+   "sublabel": "OpenSearch, Prometheus, ClickHouse",
+   "row": 3,
+   "col": 3
+  },
+  {
+   "id": "models",
+   "type": "external",
+   "icon": "ai",
+   "label": "Model providers",
+   "sublabel": "Reached only after redaction",
+   "row": 3,
+   "col": 1
+  },
+  {
+   "id": "audit",
+   "type": "database",
+   "icon": "doc",
+   "label": "Audit store",
+   "sublabel": "Hash chained, insert only",
+   "row": 2,
+   "col": 3
+  }
+ ],
+ "boundaries": [
+  {
+   "kind": "region",
+   "label": "Core server (one Go binary)",
+   "wraps": [
+    "api",
+    "authz",
+    "exthost",
+    "wasm",
+    "agent",
+    "conn"
+   ]
+  },
+  {
+   "kind": "security-group",
+   "label": "State",
+   "wraps": [
+    "stores",
+    "vault",
+    "audit"
+   ]
+  }
+ ],
+ "connections": [
+  {
+   "id": "rest",
+   "from": "shell",
+   "to": "api",
+   "label": "REST and SSE",
+   "variant": "emphasis"
+  },
+  {
+   "id": "mcpin",
+   "from": "mcp",
+   "to": "api",
+   "label": "MCP at /mcp"
+  },
+  {
+   "id": "guard",
+   "from": "api",
+   "to": "authz",
+   "label": "Check every call",
+   "variant": "security"
+  },
+  {
+   "id": "persist",
+   "from": "api",
+   "to": "stores",
+   "label": "Read and write"
+  },
+  {
+   "id": "install",
+   "from": "api",
+   "to": "exthost",
+   "label": "Install and enable"
+  },
+  {
+   "id": "run",
+   "from": "exthost",
+   "to": "wasm",
+   "label": "Load approved code",
+   "variant": "dashed"
+  },
+  {
+   "id": "frame",
+   "from": "shell",
+   "to": "sbx",
+   "label": "Frame and bridge",
+   "variant": "security"
+  },
+  {
+   "id": "qry",
+   "from": "api",
+   "to": "conn",
+   "label": "Query",
+   "variant": "emphasis"
+  },
+  {
+   "id": "creds",
+   "from": "conn",
+   "to": "vault",
+   "label": "Read secret",
+   "variant": "security"
+  },
+  {
+   "id": "out",
+   "from": "conn",
+   "to": "ds",
+   "label": "Guarded dial",
+   "variant": "emphasis"
+  },
+  {
+   "id": "ag",
+   "from": "api",
+   "to": "agent",
+   "label": "Agent sessions"
+  },
+  {
+   "id": "mdl",
+   "from": "agent",
+   "to": "models",
+   "label": "Redacted prompt",
+   "variant": "security"
+  },
+  {
+   "id": "aud",
+   "from": "authz",
+   "to": "audit",
+   "label": "Decisions and changes",
+   "variant": "dashed"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "cyan",
+   "title": "Core only runs and manages",
+   "items": [
+    "Features ship as extensions loaded at runtime; the core has no feature pages of its own.",
+    "One static binary, no cgo."
+   ]
+  },
+  {
+   "dot": "rose",
+   "title": "Two trust zones for web code",
+   "items": [
+    "First-party extensions run in the shell realm inside closed shadow roots.",
+    "Third-party packs run in a sandboxed frame served from a separate origin."
+   ]
+  }
+ ]
+}

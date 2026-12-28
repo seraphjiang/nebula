@@ -1,0 +1,246 @@
+{
+ "schema_version": 1,
+ "diagram_type": "architecture",
+ "meta": {
+  "title": "Public interfaces and who depends on whom",
+  "locale": "en",
+  "output": "04-interfaces.html",
+  "quality_profile": "showcase"
+ },
+ "layout": {
+  "mode": "grid"
+ },
+ "components": [
+  {
+   "id": "spec",
+   "type": "backend",
+   "icon": "doc",
+   "label": "OpenAPI 3.1 spec",
+   "sublabel": "api/openapi.yaml, single source",
+   "row": 0,
+   "col": 0
+  },
+  {
+   "id": "rest",
+   "type": "backend",
+   "icon": "server",
+   "label": "REST under /v1",
+   "sublabel": "Routes, scopes, validation",
+   "row": 0,
+   "col": 1
+  },
+  {
+   "id": "mcp",
+   "type": "backend",
+   "icon": "bot",
+   "label": "MCP tools at /mcp",
+   "sublabel": "From operations marked for agents",
+   "row": 0,
+   "col": 2
+  },
+  {
+   "id": "cli",
+   "type": "external",
+   "icon": "terminal",
+   "label": "CLI and agents",
+   "sublabel": "nebula, MCP clients, CI",
+   "row": 0,
+   "col": 3
+  },
+  {
+   "id": "manifest",
+   "type": "backend",
+   "icon": "briefcase",
+   "label": "Manifest schema",
+   "sublabel": "nebula.json, checked twice",
+   "row": 1,
+   "col": 0
+  },
+  {
+   "id": "sdk",
+   "type": "frontend",
+   "icon": "tool",
+   "label": "SDK context",
+   "sublabel": "@nebula/sdk: ctx.api, ui, points",
+   "row": 1,
+   "col": 1
+  },
+  {
+   "id": "kit",
+   "type": "frontend",
+   "icon": "star",
+   "label": "UI kit and tokens",
+   "sublabel": "@nebula/ui, one shared copy",
+   "row": 1,
+   "col": 2
+  },
+  {
+   "id": "conn",
+   "type": "backend",
+   "icon": "gateway",
+   "label": "Connector interface",
+   "sublabel": "Descriptor, schemas, Frames",
+   "row": 1,
+   "col": 3
+  },
+  {
+   "id": "fp",
+   "type": "frontend",
+   "icon": "globe",
+   "label": "First-party extensions",
+   "sublabel": "Built like any other",
+   "row": 2,
+   "col": 0
+  },
+  {
+   "id": "tp",
+   "type": "external",
+   "icon": "cloud",
+   "label": "Third-party packs",
+   "sublabel": "Frame runtime, bridge only",
+   "row": 2,
+   "col": 1
+  },
+  {
+   "id": "seams",
+   "type": "backend",
+   "icon": "sync",
+   "label": "Go seams",
+   "sublabel": "httpapi.Module, Source, Language",
+   "row": 2,
+   "col": 2
+  },
+  {
+   "id": "points",
+   "type": "messagebus",
+   "icon": "webhook",
+   "label": "Extension points",
+   "sublabel": "provides and contributes.points",
+   "row": 2,
+   "col": 3
+  }
+ ],
+ "boundaries": [
+  {
+   "kind": "region",
+   "label": "Run time contracts",
+   "wraps": [
+    "rest",
+    "mcp"
+   ]
+  }
+ ],
+ "connections": [
+  {
+   "id": "d1",
+   "from": "spec",
+   "to": "rest",
+   "label": "Derives routes and scopes",
+   "variant": "emphasis"
+  },
+  {
+   "id": "d2",
+   "from": "spec",
+   "to": "mcp",
+   "label": "Derives tools"
+  },
+  {
+   "id": "d3",
+   "from": "cli",
+   "to": "mcp",
+   "label": "Tool calls"
+  },
+  {
+   "id": "d4",
+   "from": "cli",
+   "to": "rest",
+   "label": "HTTP"
+  },
+  {
+   "id": "d5",
+   "from": "sdk",
+   "to": "rest",
+   "label": "ctx.api.fetch",
+   "variant": "emphasis"
+  },
+  {
+   "id": "d6",
+   "from": "manifest",
+   "to": "sdk",
+   "label": "Permissions gate ctx",
+   "variant": "security"
+  },
+  {
+   "id": "d7",
+   "from": "fp",
+   "to": "manifest",
+   "label": "Declares contributes"
+  },
+  {
+   "id": "d8",
+   "from": "fp",
+   "to": "sdk",
+   "label": "Uses only ctx",
+   "variant": "emphasis"
+  },
+  {
+   "id": "d9",
+   "from": "tp",
+   "to": "sdk",
+   "label": "Bridge subset",
+   "variant": "security"
+  },
+  {
+   "id": "d10",
+   "from": "fp",
+   "to": "kit",
+   "label": "Imports kit",
+   "variant": "dashed"
+  },
+  {
+   "id": "d11",
+   "from": "manifest",
+   "to": "conn",
+   "label": "datasourceTypes",
+   "variant": "dashed"
+  },
+  {
+   "id": "d12",
+   "from": "seams",
+   "to": "rest",
+   "label": "Adds handlers by operationId"
+  },
+  {
+   "id": "d13",
+   "from": "sdk",
+   "to": "points",
+   "label": "provide, contribute",
+   "variant": "dashed"
+  },
+  {
+   "id": "d14",
+   "from": "fp",
+   "to": "points",
+   "label": "Declared dependency",
+   "variant": "dashed"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "cyan",
+   "title": "One rule for everybody",
+   "items": [
+    "First-party extensions use the same public interfaces as third parties.",
+    "A change to a public surface goes through the OpenAPI file or the manifest schema first."
+   ]
+  },
+  {
+   "dot": "amber",
+   "title": "Versioned and additive",
+   "items": [
+    "Within /v1 only optional fields, endpoints and enum values are added.",
+    "Runtime packages come from the core through the import map."
+   ]
+  }
+ ]
+}
