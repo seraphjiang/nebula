@@ -276,6 +276,9 @@ type fileDoc struct {
 func (p *Provider) path() string { return filepath.Join(p.dir, fileName) }
 
 func (p *Provider) load() error {
+	if p.dir == "" { // no data directory (in memory use, tests): nothing is persisted and nothing is written to the working directory
+		return nil
+	}
 	st, err := os.Stat(p.path())
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -312,6 +315,9 @@ func (p *Provider) load() error {
 }
 
 func (p *Provider) saveLocked() error {
+	if p.dir == "" {
+		return nil
+	}
 	b, err := json.Marshal(fileDoc{V: 1, Jobs: p.jobs})
 	if err != nil {
 		return err
