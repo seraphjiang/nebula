@@ -1,6 +1,6 @@
 {
   "_comment": "R52-05 ratchet for tests/views/shell-gzip-ratchet.test.mjs: gzip size (node zlib level 9, each file alone) of the embedded shell, core/server/shellassets/dist, after npm run build:shell. The budget stays 307200 (X38.9 open). Raise only with the reason in the commit; lower it when the shell shrinks.",
-  "gzipBytes": 292923,
+  "gzipBytes": 292942,
   "measuredOn": "2026-12-28",
   "_raised": "285096: UX lane A (X25.48 panel tools menu, X25.56 Share dialog, X25.55 sandbox theming, kit breadcrumb change) grew the embedded shell by 906 B gzip; still far under the 307200 budget (X38.9 open).",
   "_raised2": "285476: UX lane C (X25.54 40 px touch rules in the shell kit CSS, X25.47 templates dialog hooks) grew the embedded shell by 380 B gzip over 285096; still far under the 307200 budget (X38.9 open).",
@@ -18,5 +18,6 @@
   "_raised14": "292660: merge of the R77 SDK guard (292635) with the dashboards phone fix and the scheduler fixes, measured on the merged tree (25 B more); still under the 307200 budget (X38.9 open).",
   "_raised15": "292690: UX pass 10 (X25.92 the brand is a div, X25.94 the folded permission list and the Query all data sources text, X25.95 the focus effect on the sign-in) grew the embedded shell by 30 B gzip over 292660; still under the 307200 budget (X38.9 open).",
   "_raised16": "292715: merge of the P10-14 and Access UX fixes (X25.87 to X25.91 touch the shell chunk) with the UX pass 10 polish (292690), measured on the merged tree (25 B more); still under the 307200 budget (X38.9 open).",
-  "_raised17": "292923: merge of R87-01 (token and identity buttons say why they are greyed, 292769) with X34.2b (ctx.notify and the notify permission texts, 292815), measured on the merged tree; still under the 307200 budget (X38.9 open)."
+  "_raised17": "292923: merge of R87-01 (token and identity buttons say why they are greyed, 292769) with X34.2b (ctx.notify and the notify permission texts, 292815), measured on the merged tree; still under the 307200 budget (X38.9 open).",
+  "_raised18": "292942: merge of X34.2d-1 (alerting session-only approve in the SDK guard) with X35.7d/X35.2f and R89, measured on the merged tree (19 B over 292923); still under the 307200 budget (X38.9 open)."
 }
