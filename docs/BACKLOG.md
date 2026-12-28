@@ -1012,3 +1012,9 @@ Recommended order across the three: X43.2 and X43.3 first (so new services are b
 - [x] R88-02 (nit) effect key shared between senders (second sender told "queued" with the first's delivery id, its message never sent). DONE (branch worktree-r88): the effect key includes the sender; a second sender gets its own delivery.
 - [x] R88-03 (minor) the channel hash does not cover the channel type's adapter (body map, inject mode, content type, hosts): an extension update changes what an approved channel sends without review. DONE (branch worktree-r88): the hash covers `adapterDigest` (extension, protocol, method, content type, body map, inject mode, credential slot, hosts); a change sends the channel to review and suppresses what was queued. Legacy channels adopt their current hash once (audited `notify.channel.approve_legacy`). The extension version is not part of the type record yet.
 - [x] R88-04 (nit) `netguard` lets 198.18.0.0/15, 192.0.0.0/24, 240.0.0.0/4, 255.255.255.255, 192.88.99.0/24 and Teredo 2001::/32 through the egress policy. DONE (branch worktree-r88): `netguard.reserved` (198.18.0.0/15, 192.0.0.0/24, 240.0.0.0/4, 255.255.255.255, 192.88.99.0/24, Teredo 2001::/32), blocked unless the operator allows the range; NAT64 and 6to4 still follow the embedded address. Table tests in netguard and notify.
+
+### Reviewer pass 89 (2026-12-28)
+- [x] R88-01..04 verified fixed. X34.2c and X35.2f/X35.7d: no bypass.
+- [ ] R89-01 (minor) dispatcher and storm sweep read config without a tenant (wire_notify.go cf.For(ctx) with no principal): tenant receivers, limits and retry maximum ignored. Owner: service identity agent.
+- [ ] R89-02 (nit) the local-use NAT64 prefix 64:ff9b:1::/48 passes the egress policy. Owner: same.
+- [ ] R89-03 (nit) RecheckJob/OnHealth/LagOverall unwired (in progress under X35.7d); `/healthz` degraded is instance wide, flipped by one tenant's failed system channel. Owner: scheduler agent.
