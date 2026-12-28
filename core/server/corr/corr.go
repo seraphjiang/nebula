@@ -15,6 +15,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"log/slog"
+	mrand "math/rand/v2"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -138,20 +139,19 @@ func SetSampling(percent int) {
 	sampleRate.Store(uint32(percent))
 }
 
-func sampledFor(traceID string) bool {
-	// head sampling by trace id: the same trace id gives the same decision on every hop
-	var v uint32
-	for i := 0; i < 8; i++ {
-		v = v*16 + uint32(hexVal(traceID[len(traceID)-1-i]))
+// sampledNow is the head sampling decision: a fresh random draw per request against the operator's rate. It is never a function
+// of an id a client chose (R60-04: a chosen trace id could force "always" or "never"). A client trace id is kept for correlation
+// only. Internal hops that must agree on the decision carry it in the server's own traceparent flags (Info.Traceparent); this
+// package does not read flags from outside.
+func sampledNow() bool {
+	p := sampleRate.Load()
+	if p == 0 {
+		return false
 	}
-	return v%100 < sampleRate.Load()
-}
-
-func hexVal(c byte) byte {
-	if c >= 'a' {
-		return c - 'a' + 10
+	if p >= 100 {
+		return true
 	}
-	return c - '0'
+	return uint32(mrand.IntN(100)) < p
 }
 
 // Begin reads the incoming headers of r, validates them, and returns r with the Info in its context plus the Info. It is
@@ -177,7 +177,7 @@ func Begin(r *http.Request) (*http.Request, Info) {
 	}
 	i.SpanID = randHex(8)
 	i.RequestID = NewRequestID()
-	i.Sampled = sampledFor(i.TraceID)
+	i.Sampled = sampledNow()
 	return r.WithContext(With(r.Context(), i)), i
 }
 
@@ -189,10 +189,10 @@ func SetResponseHeaders(h http.Header, i Info) {
 }
 
 // Detached starts a unit of background work (a scheduled job, a probe, a signed trigger): a fresh correlation id and a fresh
-// trace, with the caller's id kept as a link when there is one.
+// trace. The caller's id is not kept (no link yet; a workflow run will carry its starter's id in its own record).
 func Detached(ctx context.Context) context.Context {
 	i := Info{Correlation: NewCorrelation(), TraceID: randHex(16), SpanID: randHex(8), RequestID: NewRequestID()}
-	i.Sampled = sampledFor(i.TraceID)
+	i.Sampled = sampledNow()
 	return With(ctx, i)
 }
 

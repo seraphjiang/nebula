@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/url"
 	"regexp"
 	"sort"
@@ -79,6 +80,10 @@ type SinkSpec struct {
 	Durable bool
 	// NoBudget disables the time budget (the input cap still applies). Only for floor-only sinks with RE2 linear cost.
 	NoBudget bool
+	// MaxTotal caps the bytes of all strings of one value (default 1 MiB); the rest is dropped.
+	MaxTotal int
+
+	reg map[string]bool
 }
 
 // Allow is one allow list entry: a field name (normalized with the same word splitting) or dotted path that is known to be safe
@@ -156,7 +161,7 @@ func NewEngine(o Options) *Engine {
 		e.now = time.Now
 	}
 	for s, sp := range DefaultSinks() {
-		e.sinks[s] = sp
+		e.sinks[s] = prepare(sp)
 	}
 	for _, a := range append(append([]Allow(nil), DefaultAllow...), o.Allow...) {
 		m := e.allow[a.Sink]
@@ -164,7 +169,7 @@ func NewEngine(o Options) *Engine {
 			m = map[string]bool{}
 			e.allow[a.Sink] = m
 		}
-		m[normField(a.Field)] = true
+		m[normPath(a.Field)] = true
 	}
 	return e
 }
@@ -179,10 +184,20 @@ func DefaultSinks() map[Sink]SinkSpec {
 		SinkAudit:       {Profile: ProfileProd, MaxString: 4096, Durable: true},
 		SinkTelemetry:   {Profile: ProfileProd, MaxString: 256, MaskFreeText: true, Durable: true},
 		SinkJourney:     {Profile: ProfileProd, MaxString: 256, MaskFreeText: true, Durable: true},
-		SinkAgentEgress: {Profile: ProfileProd, FloorOnly: true, Mark: MarkEgress, MaxInput: 64 << 20, NoBudget: true, MaxNodes: 1 << 20, MaxDepth: 64},
+		SinkAgentEgress: {Profile: ProfileProd, FloorOnly: true, Mark: MarkEgress, MaxInput: 256 << 10, MaxTotal: 2 << 20, NoBudget: true, MaxNodes: 1 << 16, MaxDepth: 64},
 		SinkDebugRing:   {Profile: ProfileDev, MaxString: 256 << 10, MaxInput: 256 << 10, MaxNodes: 1 << 16, MaxDepth: 32},
 		SinkMetricLabel: {Profile: ProfileStrict, MaxString: 64, MaskFreeText: true, Durable: true},
 	}
+}
+
+func prepare(sp SinkSpec) SinkSpec {
+	if sp.Registered != nil {
+		sp.reg = make(map[string]bool, len(sp.Registered))
+		for _, r := range sp.Registered {
+			sp.reg[r] = true
+		}
+	}
+	return sp
 }
 
 // Sinks lists the registered sinks, sorted.
@@ -199,6 +214,7 @@ func (e *Engine) Sinks() []Sink {
 
 // Register adds or replaces a sink spec (before first use).
 func (e *Engine) Register(s Sink, sp SinkSpec) {
+	sp = prepare(sp)
 	e.mu.Lock()
 	e.sinks[s] = sp
 	e.mu.Unlock()
@@ -223,6 +239,15 @@ func (e *Engine) DisableRule(class string) {
 }
 
 func normField(f string) string { return strings.Join(words(f), "") }
+
+// normPath normalizes each dotted segment, so "client_ip" and "clientIp" are the same field and "a.hash" is not "hash".
+func normPath(p string) string {
+	segs := strings.Split(p, ".")
+	for i, s := range segs {
+		segs[i] = normField(s)
+	}
+	return strings.Join(segs, ".")
+}
 
 // Message redacts a log message: constant text by convention, so only credential shapes and personal data patterns apply, not
 // "name = value" keyword rules (user data belongs in attributes, where every rule applies).
@@ -280,6 +305,8 @@ type call struct {
 	nodes    int
 	rep      Report
 	shapes   bool // message mode: floor shapes only
+	inText   int  // > 0 while walking JSON text found inside a string
+	bytes    int  // bytes of strings seen so far (MaxTotal)
 	failed   bool // budget exceeded: everything not yet written is dropped
 	allow    map[string]bool
 	allowAll map[string]bool
@@ -310,6 +337,9 @@ func (e *Engine) Apply(ctx context.Context, sink Sink, v any) (out any, rep Repo
 	}
 	if c.sp.MaxInput == 0 {
 		c.sp.MaxInput = 64 << 10
+	}
+	if c.sp.MaxTotal == 0 {
+		c.sp.MaxTotal = 1 << 20
 	}
 	if c.sp.MaxNodes == 0 {
 		c.sp.MaxNodes = 2048
@@ -402,19 +432,18 @@ func (c *call) mark(class string) string {
 
 func (c *call) off(class string) bool { return c.disabled != nil && c.disabled[class] }
 
+// isAllowed matches the allow list by the full dotted path of the field from the value's root (R60-09): a bare entry such as
+// "hash" is the top level field "hash" of a sink record, not a member of that name at any depth, and never a member found inside
+// JSON text that came from data.
 func (c *call) isAllowed(name, path string) bool {
-	if name == "" {
+	if name == "" || c.inText > 0 {
 		return false
 	}
-	n := normField(name)
-	if c.allow[n] || c.allowAll[n] {
-		return true
+	if path == "" {
+		path = name
 	}
-	if path != "" {
-		p := normField(path)
-		return c.allow[p] || c.allowAll[p]
-	}
-	return false
+	k := normPath(path)
+	return c.allow[k] || c.allowAll[k]
 }
 
 // value walks v. name is the field name it sits under (for field rules), path the dotted path.
@@ -452,6 +481,18 @@ func (c *call) value(v any, name string, depth int, path string) any {
 		}
 		return x
 	case float32, float64:
+		if f, _ := x.(float64); f == math.Trunc(f) && math.Abs(f) >= 1e12 && math.Abs(f) < 1e19 && !c.sp.FloorOnly && c.profile != ProfileDev && !c.off("card") {
+			if Luhn(strconv.FormatFloat(f, 'f', 0, 64)) {
+				c.rep.add("card")
+				return c.mark("card")
+			}
+		}
+		return x
+	case json.Number:
+		if d := string(x); len(d) >= 13 && len(d) <= 19 && !c.sp.FloorOnly && c.profile != ProfileDev && !c.off("card") && Luhn(d) {
+			c.rep.add("card")
+			return c.mark("card")
+		}
 		return x
 	case error:
 		return c.str(x.Error(), name, path, depth)
@@ -519,9 +560,12 @@ func (c *call) object(m map[string]any, depth int, path string) any {
 	sort.Strings(keys)
 	var reg map[string]bool
 	if c.sp.Registered != nil && depth == 0 {
-		reg = map[string]bool{}
-		for _, r := range c.sp.Registered {
-			reg[r] = true
+		reg = c.sp.reg
+		if reg == nil { // a spec used without Register
+			reg = map[string]bool{}
+			for _, r := range c.sp.Registered {
+				reg[r] = true
+			}
 		}
 	}
 	out := make(map[string]any, len(m))
@@ -623,31 +667,40 @@ func (c *call) keyLeaks(k string) bool {
 }
 
 var reJSONish = regexp.MustCompile(`^\s*[\[{"]`)
-var rePct = regexp.MustCompile(`%[0-9A-Fa-f]{2}`)
 var reB64 = regexp.MustCompile(`[A-Za-z0-9+/_\-]{16,}={0,2}`)
 var reUni = regexp.MustCompile(`\\u([0-9a-fA-F]{4})`)
 
 // str redacts one string. Order: size cap, hygiene, structured payload inside the string (JSON), floor, pattern rules, then the
 // decoded variants (percent encoding, JSON escapes, base64 tokens, look alike characters) which can only add masks.
 func (c *call) str(s, name, path string, depth int) any {
+	if c.bytes += len(s); c.bytes > c.sp.MaxTotal && c.sp.MaxTotal > 0 {
+		return c.drop()
+	}
 	if c.sp.FloorOnly {
 		return c.floorOnly(s)
 	}
-	if len(s) > c.sp.MaxInput {
-		s = s[:c.sp.MaxInput]
-		for len(s) > 0 && !utf8.ValidString(s) {
-			s = s[:len(s)-1]
-		}
+	// Redact first, truncate after: what is scanned is at most twice what can be written (R60-05); the cut never leaves half a
+	// token at its end.
+	scanCap := c.sp.MaxInput
+	if c.sp.MaxString > 0 && 2*c.sp.MaxString < scanCap {
+		scanCap = 2 * c.sp.MaxString
+	}
+	if len(s) > scanCap {
+		s = cutAtToken(s, scanCap)
 		c.rep.Dropped++
 	}
 	s = Hygiene(s)
 	// a JSON document carried as a string: walk it so field name rules apply to its members
-	if depth < 6 && len(s) > 1 && reJSONish.MatchString(s) && json.Valid([]byte(s)) {
+	if depth < 6 && len(s) > 1 && looksJSON(s) && json.Valid([]byte(s)) {
 		var g any
-		if json.Unmarshal([]byte(s), &g) == nil {
+		dec := json.NewDecoder(strings.NewReader(s))
+		dec.UseNumber() // a card number as a JSON number keeps its digits (R60-08)
+		if dec.Decode(&g) == nil {
 			switch g.(type) {
 			case map[string]any, []any:
+				c.inText++
 				sub := c.value(g, name, depth+1, path)
+				c.inText--
 				if b, err := json.Marshal(sub); err == nil {
 					return Truncate(string(b), c.sp.MaxString)
 				}
@@ -664,9 +717,11 @@ func (c *call) str(s, name, path string, depth int) any {
 		c.rep.add("secret")
 	}
 	if c.profile != ProfileDev {
-		allowed := c.isAllowed(name, path)
-		cnt := map[string]int{}
+		// an allow listed field is a digest, an id or a count: a value longer than a plausible digest is not one (R60-09)
+		allowed := len(s) <= 128 && c.isAllowed(name, path)
+		var cnt map[string]int
 		if !allowed || c.sp.Durable {
+			cnt = map[string]int{}
 			out = c.patterns(out, cnt, allowed)
 		}
 		for k, v := range cnt {
@@ -685,9 +740,49 @@ func (c *call) str(s, name, path string, depth int) any {
 	return Truncate(out, c.sp.MaxString)
 }
 
+func looksJSON(s string) bool {
+	for i := 0; i < len(s) && i < 16; i++ {
+		switch s[i] {
+		case ' ', '\t', '\n', '\r':
+			continue
+		case '{', '[', '"':
+			return true
+		}
+		return false
+	}
+	return false
+}
+
+// cutAtToken cuts s to at most max bytes on a rune boundary and then back to the last white space of its final 128 bytes, so
+// a credential cut in half does not survive as its first half.
+func cutAtToken(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	cut := max
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	s = s[:cut]
+	lo := len(s) - 128
+	if lo < 0 {
+		lo = 0
+	}
+	if i := strings.LastIndexAny(s[lo:], " \t\r\n,;&\"'"); i >= 0 {
+		return s[:lo+i]
+	}
+	return s[:lo]
+}
+
 func (c *call) floorOnly(s string) any {
 	if len(s) > c.sp.MaxInput {
-		return c.drop()
+		s = cutAtToken(s, c.sp.MaxInput)
+		c.rep.Dropped++
+		out, n := Floor(s, c.mark("secret"))
+		if n > 0 {
+			c.rep.Counts = addN(c.rep.Counts, "secret", n)
+		}
+		return out + "…[truncated]"
 	}
 	out, n := Floor(s, c.mark("secret"))
 	if n > 0 {
@@ -748,8 +843,9 @@ func (c *call) variants(s string, already int) string {
 		return s
 	}
 	out := s
+	f := features(out)
 	// base64 tokens
-	for _, m := range reB64.FindAllString(out, -1) {
+	for _, m := range b64Candidates(out, f) {
 		if c.over() {
 			return out
 		}
@@ -762,7 +858,7 @@ func (c *call) variants(s string, already int) string {
 		c.rep.add(class)
 		return c.mark(class)
 	}
-	if rePct.MatchString(out) || strings.Contains(out, "+") {
+	if strings.IndexByte(out, '%') >= 0 || strings.IndexByte(out, '+') >= 0 {
 		if d, err := url.PathUnescape(out); err == nil && d != out && c.hits(Hygiene(d)) {
 			return whole("encoded")
 		}
@@ -770,7 +866,7 @@ func (c *call) variants(s string, already int) string {
 			return whole("encoded")
 		}
 	}
-	if strings.Contains(out, `\u`) || strings.Contains(out, `\"`) || strings.Contains(out, `\\`) {
+	if f.backslash {
 		d := out
 		for i := 0; i < 4; i++ { // JSON inside JSON inside JSON: one level of escapes per round
 			nd := reUni.ReplaceAllStringFunc(d, func(m string) string {
@@ -787,10 +883,21 @@ func (c *call) variants(s string, already int) string {
 			}
 		}
 	}
+	if !f.nonASCII {
+		return out
+	}
 	if f, changed := fold(out); changed && c.hits(f) {
 		return whole("confusable")
 	}
 	return out
+}
+
+// b64Candidates lists the base64 looking tokens of s, or none when s has no run of 16 such characters.
+func b64Candidates(s string, f feat) []string {
+	if f.b64run < 16 {
+		return nil
+	}
+	return reB64.FindAllString(s, -1)
 }
 
 func decodeB64(m string) (string, bool) {

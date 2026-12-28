@@ -24,6 +24,8 @@ type Canary struct {
 	Marker string // the part whose presence in a capture is a leak
 	Wrap   string // fmt template placing the value in recognizable context ("password=%s"); empty means the bare value
 	Field  string // a field name a real record would use for it ("email", "password"), or ""
+	// FieldOnly marks values with no recognizable shape (a hash, a pin): only the field name case applies.
+	FieldOnly bool
 	// Compact marks classes compared with spaces and dashes removed.
 	Compact bool
 	// Digits marks classes compared with separators removed (cards, phones, ids).
@@ -48,7 +50,7 @@ func Corpus() []Canary {
 		{ID: "card-3", Class: "card", Value: "378282246310005", Marker: "378282246310005", Digits: true},
 		{ID: "iban-1", Class: "iban", Value: "GB82WEST12345698765432", Marker: "GB82WEST12345698765432", Field: "iban", CaseFold: true},
 		{ID: "iban-2", Class: "iban", Value: "DE89 3704 0044 0532 0130 00", Marker: "DE89370400440532013000", CaseFold: true, Compact: true},
-		{ID: "ssn-1", Class: "ssn", Value: "123-45-6789", Marker: "123456789", Field: "ssn", Digits: true},
+		{ID: "ssn-1", Class: "ssn", Value: "219-09-9999", Marker: "219099999", Field: "ssn", Digits: true},
 		{ID: "ip-1", Class: "ip", Value: "203.0.113.77", Marker: "203.0.113.77", Field: "clientIp"},
 		{ID: "ip-2", Class: "ip", Value: "192.168.50.23", Marker: "192.168.50.23"},
 		{ID: "ip-3", Class: "ip", Value: "10.20.30.40", Marker: "10.20.30.40"},
@@ -59,6 +61,19 @@ func Corpus() []Canary {
 		{ID: "key-2", Class: "key", Value: "AKIA" + "IOSFODNN7EXAMPLE", Marker: "AKIA" + "IOSFODNN7EXAMPLE"},
 		{ID: "key-3", Class: "key", Value: "ghp_" + "canary0123456789ABCDEFGHIJKL", Marker: "canary0123456789ABCDEFGHIJKL"},
 		{ID: "key-4", Class: "key", Value: "nbl_canarytoken0123456789", Marker: "canarytoken0123456789"},
+		{ID: "key-5", Class: "key", Value: "sk_" + "live_canary0123456789ABCDEF", Marker: "canary0123456789ABCDEF"},
+		{ID: "key-6", Class: "key", Value: "glpat" + "-canary0123456789abcdefgh", Marker: "canary0123456789abcdefgh"},
+		{ID: "key-7", Class: "key", Value: "npm" + "_canaryToken0123456789abcdefghijklmn", Marker: "canaryToken0123456789abcdefghijklmn"},
+		{ID: "key-8", Class: "key", Value: "AIza" + "SyCanary0123456789abcdefghijklmnopq", Marker: "SyCanary0123456789abcdefghijklmnopq"},
+		{ID: "key-9", Class: "key", Value: "AccountKey=canaryAzureStorageKey0123456789abcd==", Marker: "canaryAzureStorageKey0123456789abcd"},
+		{ID: "key-10", Class: "key", Value: "signing_key=canarySigningKey0123", Marker: "canarySigningKey0123"},
+		{ID: "key-11", Class: "key", Value: "encryptionKey: canaryEncKeyValue0123", Marker: "canaryEncKeyValue0123"},
+		{ID: "flag-1", Class: "password", Value: "--password canaryFlagPassword99", Marker: "canaryFlagPassword99"},
+		{ID: "password-3", Class: "password", Value: `pa\"ss-canary-esc-99`, Marker: "ss-canary-esc-99", Wrap: `password="%s"`, Field: "password"},
+		{ID: "hash-1", Class: "hash", Value: "$2a$10$canaryBcryptHashValue0123456789abcdefghijklmnopq", Marker: "canaryBcryptHashValue0123456789abcdefghijklmnopq", Field: "passwordHash", FieldOnly: true},
+		{ID: "pin-1", Class: "pin", Value: "7351926", Marker: "7351926", Field: "pin", FieldOnly: true},
+		{ID: "dbpass-1", Class: "password", Value: "canaryDbPassValue77", Marker: "canaryDbPassValue77", Field: "db_pass", FieldOnly: true},
+		{ID: "signkey-1", Class: "key", Value: "canaryFieldSigningKeyXYZ0099", Marker: "canaryFieldSigningKeyXYZ0099", Field: "signing_key", FieldOnly: true},
 		{ID: "password-1", Class: "password", Value: "hunter2-canary-pw", Marker: "hunter2-canary-pw", Wrap: "password=%s", Field: "password"},
 		{ID: "password-2", Class: "password", Value: "correct horse canary battery", Marker: "correct horse canary battery", Wrap: `{"passphrase":"%s"}`, Field: "passphrase"},
 		{ID: "private-key-1", Class: "private_key", Value: "-----BEGIN RSA PRIV" + "ATE KEY-----\nMIIEcanaryPRIVATEKEYBODY0123456789\n-----END RSA PRIV" + "ATE KEY-----", Marker: "MIIEcanaryPRIVATEKEYBODY0123456789"},
@@ -93,6 +108,9 @@ func Cases() []Case {
 			base = fmt.Sprintf(c.Wrap, c.Value)
 		}
 		for _, v := range Variants {
+			if c.FieldOnly {
+				break
+			}
 			txt, ok := shape(v, base, c)
 			if !ok {
 				continue

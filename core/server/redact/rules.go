@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"unicode"
 )
 
@@ -52,11 +54,11 @@ func words(name string) []string {
 }
 
 var (
-	secretWord = set("password", "passwd", "passphrase", "pwd", "secret", "secrets", "token", "apikey", "authorization", "auth", "session", "cookie", "signature",
-		"jwt", "bearer", "credential", "credentials", "sid", "otp", "csrf", "xsrf", "privatekey", "accesskey", "secretkey")
+	secretWord = set("password", "passwd", "passphrase", "pwd", "pass", "passcode", "pin", "seed", "mnemonic", "secret", "secrets", "token", "apikey", "authorization", "auth", "session", "cookie", "signature",
+		"jwt", "bearer", "credential", "credentials", "sid", "otp", "csrf", "xsrf", "privatekey", "accesskey", "secretkey", "signingkey", "encryptionkey", "hmackey", "masterkey", "sharedkey")
 	// a trailing word that says the value is a measure or a label of a secret, not the secret
 	secretSuffixOK = set("count", "total", "size", "length", "len", "max", "min", "limit", "type", "kind", "ttl", "ms", "bytes", "present", "set", "configured",
-		"enabled", "ok", "status", "hash", "prefix", "expires", "expiry", "age", "scheme", "name", "source", "kinds", "required", "ratio", "rate")
+		"enabled", "ok", "status", "expires", "expiry", "age", "scheme", "name", "source", "kinds", "required", "ratio", "rate")
 	identityWord = set("email", "emails", "phone", "mobile", "street", "zip", "zipcode", "postcode", "dob", "birthdate", "birthday", "ssn", "nationalid", "passport",
 		"license", "licence", "firstname", "lastname", "fullname", "surname", "givenname", "familyname", "displayname", "username", "login", "address", "addr1", "addr2")
 	networkWord   = set("ip", "ips", "ipaddress", "ipaddr", "remoteaddr", "remoteip", "clientip", "useragent", "ua", "deviceid", "xforwardedfor", "forwardedfor", "realip")
@@ -77,6 +79,10 @@ func set(v ...string) map[string]bool {
 // and "keyboard" do not match, "api_key", "sessionId", "X-Auth-Token" and "client.secret" do; a measure suffix ("tokenCount",
 // "passwordSet") says the value is not the secret.
 func SecretFieldName(name string) bool {
+	return fieldClass(name) == ClassSecret
+}
+
+func secretFieldName(name string) bool {
 	w := words(name)
 	if len(w) == 0 {
 		return false
@@ -88,7 +94,7 @@ func SecretFieldName(name string) bool {
 		}
 		if i+1 < len(w) {
 			switch x + w[i+1] {
-			case "apikey", "privatekey", "accesskey", "secretkey", "clientsecret":
+			case "apikey", "privatekey", "accesskey", "secretkey", "clientsecret", "signingkey", "encryptionkey", "hmackey", "masterkey", "sharedkey", "authkey", "sessionkey", "jwtkey", "accountkey", "sharedaccesskey":
 				hit = true
 			}
 		}
@@ -114,7 +120,26 @@ func SecretFieldName(name string) bool {
 
 // fieldClass returns the class of a field name, or "".
 func fieldClass(name string) Class {
-	if SecretFieldName(name) {
+	if len(name) > 64 {
+		return ""
+	}
+	if c, ok := classCache.Load(name); ok {
+		return c.(Class)
+	}
+	c := computeFieldClass(name)
+	if classCacheN.Add(1) <= 4096 { // names are mostly code constants; the cap keeps data keys from growing it
+		classCache.Store(name, c)
+	}
+	return c
+}
+
+var (
+	classCache  sync.Map
+	classCacheN atomic.Int64
+)
+
+func computeFieldClass(name string) Class {
+	if secretFieldName(name) {
 		return ClassSecret
 	}
 	w := words(name)
@@ -305,8 +330,12 @@ var patternRules = []patternRule{
 // scanPatterns applies the pattern rules to s and returns the cleaned text and the number of hits per class. The mark has the
 // class name filled in by the caller through mark(class).
 func scanPatterns(rules []patternRule, s string, mark func(class string) string, counts map[string]int, strict bool) string {
+	f := features(s)
 	for _, p := range rules {
 		if p.strictOnly && !strict {
+			continue
+		}
+		if !f.gate(p.class) {
 			continue
 		}
 		idx := p.re.FindAllStringSubmatchIndex(s, -1)
@@ -349,6 +378,95 @@ func ipBoundary(s string, a, z int) bool {
 	}
 	if z < len(s) && s[z] == '.' && z+1 < len(s) && s[z+1] >= '0' && s[z+1] <= '9' {
 		return false
+	}
+	return true
+}
+
+// feat is what one byte pass over a string says about it; rules whose pattern cannot match are skipped (R60-05).
+type feat struct {
+	digits, run, b64run              int
+	at, q, dot, colon, comma         bool
+	dash, slash, backslash, nonASCII bool
+	long                             int
+}
+
+func features(s string) feat {
+	var f feat
+	run, brun := 0, 0
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c >= '0' && c <= '9':
+			f.digits++
+			run++
+			brun++
+		case c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_':
+			run++
+			brun++
+		case c == '-':
+			f.dash = true
+			run++
+			brun++
+		case c == '+' || c == '/' || c == '=':
+			run = 0
+			brun++
+			if c == '/' {
+				f.slash = true
+			}
+		default:
+			run, brun = 0, 0
+			switch c {
+			case '@':
+				f.at = true
+			case '?':
+				f.q = true
+			case '.':
+				f.dot = true
+			case ':':
+				f.colon = true
+			case ',':
+				f.comma = true
+			case '\\':
+				f.backslash = true
+			default:
+				if c >= 0x80 {
+					f.nonASCII = true
+				}
+			}
+		}
+		if run > f.run {
+			f.run = run
+		}
+		if brun > f.b64run {
+			f.b64run = brun
+		}
+	}
+	return f
+}
+
+// gate says whether a rule class can match at all.
+func (f feat) gate(class string) bool {
+	switch class {
+	case "url_query":
+		return f.q
+	case "email":
+		return f.at
+	case "iban":
+		return f.digits >= 2
+	case "card":
+		return f.digits >= 13
+	case "national_id":
+		return f.dash && f.digits >= 9
+	case "ip":
+		return f.digits >= 2 && (f.dot || f.colon)
+	case "phone":
+		return f.digits >= 8
+	case "geo":
+		return f.comma && f.dot && f.digits >= 8
+	case "user_path":
+		return f.slash || f.backslash
+	case "token":
+		return f.run >= 32
 	}
 	return true
 }
