@@ -47,6 +47,12 @@ export async function bootEnv({ exts = OPTIONAL.filter((e) => e !== "devtools" &
   // a realistic inbox: five items sent through the API (X25.19 measures the inbox with rows, not with one)
   if (seedFeedback) for (const [category, text, route] of [["bug", "The Home page shows an empty health list", "/"], ["idea", "Let me pin a time range to a dashboard", "/dashboards"], ["question", "Where do I add a Grafana dashboard?", "/migrate"], ["bug", "Trace waterfall labels are cut off on a phone", "/traces"], ["idea", "A theme switch in the top bar", "/"]])
     await A("POST", "/v1/feedback", { category, text, route }).catch((x) => console.error("seed feedback", String(x).slice(0, 160)));
+  // X41.3: a couple of workflows so the Workflows list and editor are measured with rows and steps, not an empty state (waits and a check only: no data source needed)
+  const wfDef = (id, title, steps) => ({ format: 1, id, title, run: { as: { kind: "user" }, maxRuntimeMs: 120000 }, triggers: [{ type: "manual" }, { type: "api" }], steps });
+  for (const d of [
+    wfDef("refresh-latency", "Refresh the latency dashboard", [{ id: "settle", type: "wait", durationMs: 500 }, { id: "check", type: "decision", cases: [{ when: "1 == 1", steps: [{ id: "pause", type: "wait", durationMs: 200 }] }], otherwise: [{ id: "stop", type: "fail", message: "Nothing to do" }] }]),
+    wfDef("nightly-check", "Nightly check", [{ id: "pause-a", type: "wait", durationMs: 200 }]),
+  ]) await A("POST", "/v1/workflows", d).catch((x) => console.error("seed workflow", String(x).slice(0, 160)));
   // seeded dashboards point at the real Prometheus source with real queries (X25.25: panels that fail to load measured an error state, not a dashboard)
   const dsIds = Object.fromEntries(((await A("GET", "/v1/datasources").catch(() => ({ items: [] }))).items ?? []).map((d) => [d.name, d.id]));
   const QUERIES = ["sum by (service) (rate(http_requests_total[5m]))", "process_cpu_usage", "sum(rate(http_requests_total[5m]))"];

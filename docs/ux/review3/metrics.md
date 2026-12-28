@@ -6,72 +6,76 @@ Task runs: 75 measured, 3 skipped (listed below with the reason), 0 failed.
 
 ## Density
 
-| Screen | Viewport | Content | Chrome | Empty | Chars | Controls | Min font | Min target | Row h | Class |
-|---|---|---|---|---|---|---|---|---|---|---|
-| home@1440 | 1440x900 | 27% | 22% | 51% | 919 | 37 | 12px | 22px | 0 | balanced |
-| home-empty@1440 | 1440x900 | 19% | 22% | 59% | 1020 | 21 | 12px | 22px | 0 | balanced |
-| explorer@1440 | 1440x900 | 33% | 9% | 57% | 699 | 58 | 12px | 18px | 29 | balanced |
-| explorer-row-open@1440 | 1440x900 | 36% | 9% | 54% | 779 | 74 | 12px | 18px | 29 | balanced |
-| metrics@1440 | 1440x900 | 38% | 22% | 40% | 936 | 61 | 12px | 18px | 0 | balanced |
-| traces@1440 | 1440x900 | 27% | 22% | 51% | 974 | 48 | 12px | 22px | 59.5 | balanced |
-| traces-results@1440 | 1440x900 | 24% | 22% | 54% | 822 | 47 | 12px | 22px | 59.5 | balanced |
-| trace-detail@1440 | 1440x900 | 31% | 22% | 47% | 892 | 33 | 12px | 18px | 42.8 | balanced |
-| dashboards@1440 | 1440x900 | 23% | 22% | 55% | 463 | 27 | 12px | 28px | 0 | balanced |
-| dashboard-view@1440 | 1440x900 | 40% | 22% | 38% | 822 | 31 | 12px | 21px | 0 | balanced |
-| dashboard-editor@1440 | 1440x900 | 43% | 22% | 35% | 998 | 42 | 12px | 18px | 0 | balanced |
-| dashboard-panel-editor@1440 | 1440x900 | 46% | 22% | 32% | 1131 | 49 | 12px | 18px | 0 | balanced |
-| search@1440 | 1440x900 | 29% | 22% | 49% | 822 | 30 | 12px | 24px | 0 | balanced |
-| datasources@1440 | 1440x900 | 20% | 22% | 58% | 1104 | 33 | 12px | 18px | 59.5 | balanced |
-| datasources-add@1440 | 1440x900 | 39% | 22% | 39% | 1709 | 53 | 12px | 18px | 59.5 | balanced |
-| sample-data@1440 | 1440x900 | 28% | 22% | 50% | 1556 | 31 | 12px | 32px | 0 | balanced |
-| migrate@1440 | 1440x900 | 21% | 22% | 57% | 998 | 30 | 12px | 32px | 0 | balanced |
-| settings@1440 | 1440x900 | 22% | 22% | 56% | 1127 | 30 | 12px | 21px | 0 | balanced |
-| settings-tokens@1440 | 1440x900 | 19% | 22% | 59% | 1191 | 26 | 12px | 32px | 0 | balanced |
-| admin-installed@1440 | 1440x900 | 19% | 22% | 59% | 1080 | 37 | 12px | 28px | 56.5 | balanced |
-| admin-store@1440 | 1440x900 | 18% | 22% | 60% | 1277 | 18 | 12px | 28px | 74.5 | balanced |
-| admin-audit@1440 | 1440x900 | 30% | 22% | 48% | 2862 | 42 | 12px | 20px | 43 | dense |
-| me-extensions@1440 | 1440x900 | 29% | 22% | 49% | 2597 | 30 | 12px | 20px | 0 | balanced |
-| devtools@1440 | 1440x900 | 36% | 22% | 42% | 5283 | 40 | 12px | 18px | 52 | dense |
-| hello@1440 | 1440x900 | 3% | 22% | 75% | 303 | 20 | 12px | 32px | 0 | balanced |
-| feedback-dialog@1440 | 1440x900 | 38% | 22% | 40% | 1516 | 47 | 12px | 22px | 0 | balanced |
-| feedback-inbox@1440 | 1440x900 | 20% | 22% | 58% | 749 | 42 | 12px | 26px | 57 | balanced |
-| migrate-wizard@1440 | 1440x900 | 21% | 22% | 57% | 923 | 35 | 12px | 21px | 0 | balanced |
-| palette@1440 | 1440x900 | 52% | 22% | 26% | 1151 | 53 | 12px | 22px | 0 | balanced |
-| agent-panel@1440 | 1440x900 | 25% | 20% | 54% | 1481 | 50 | 12px | 20px | 0 | balanced |
-| signin@1440 | 1440x900 | 3% | 0% | 97% | 176 | 2 | 12px | 22px | 0 | sparse |
-| not-found@1440 | 1440x900 | 2% | 22% | 76% | 336 | 22 | 12px | 32px | 0 | balanced |
-| home@390 | 390x844 | 70% | 6% | 24% | 447 | 19 | 12px | 40px | 0 | dense |
-| home-empty@390 | 390x844 | 39% | 6% | 55% | 609 | 12 | 12px | 40px | 0 | balanced |
-| explorer@390 | 390x844 | 58% | 6% | 36% | 387 | 22 | 12px | 40px | 50 | balanced |
-| explorer-row-open@390 | 390x844 | 62% | 6% | 31% | 358 | 29 | 12px | 40px | 321.5 | balanced |
-| metrics@390 | 390x844 | 57% | 6% | 37% | 356 | 28 | 12px | 40px | 0 | balanced |
-| traces@390 | 390x844 | 53% | 6% | 41% | 591 | 21 | 12px | 40px | 92.5 | balanced |
-| traces-results@390 | 390x844 | 59% | 6% | 35% | 495 | 22 | 12px | 40px | 92.5 | balanced |
-| trace-detail@390 | 390x844 | 56% | 6% | 38% | 304 | 18 | 12px | 40px | 0 | balanced |
-| dashboards@390 | 390x844 | 65% | 6% | 29% | 446 | 13 | 12px | 40px | 0 | dense |
-| dashboard-view@390 | 390x844 | 60% | 6% | 34% | 263 | 23 | 12px | 40px | 0 | balanced |
-| dashboard-editor@390 | 390x844 | 61% | 6% | 33% | 372 | 30 | 12px | 40px | 0 | balanced |
-| dashboard-panel-editor@390 | 390x844 | 75% | 6% | 19% | 574 | 40 | 12px | 40px | 0 | dense |
-| search@390 | 390x844 | 60% | 6% | 34% | 557 | 16 | 12px | 40px | 0 | balanced |
-| datasources@390 | 390x844 | 32% | 6% | 62% | 474 | 11 | 12px | 40px | 159.3 | balanced |
-| datasources-add@390 | 390x844 | 69% | 6% | 24% | 1037 | 30 | 12px | 40px | 159.3 | dense |
-| sample-data@390 | 390x844 | 53% | 6% | 41% | 884 | 13 | 12px | 40px | 0 | balanced |
-| migrate@390 | 390x844 | 43% | 6% | 51% | 577 | 14 | 12px | 40px | 0 | balanced |
-| settings@390 | 390x844 | 41% | 6% | 53% | 640 | 12 | 12px | 40px | 0 | balanced |
-| settings-tokens@390 | 390x844 | 38% | 6% | 56% | 717 | 12 | 12px | 40px | 0 | balanced |
-| admin-installed@390 | 390x844 | 42% | 6% | 52% | 454 | 17 | 12px | 40px | 145 | balanced |
-| admin-store@390 | 390x844 | 41% | 6% | 53% | 637 | 13 | 12px | 40px | 207 | balanced |
-| admin-audit@390 | 390x844 | 45% | 6% | 48% | 497 | 15 | 12px | 40px | 60 | balanced |
-| me-extensions@390 | 390x844 | 49% | 6% | 45% | 858 | 11 | 12px | 40px | 0 | balanced |
-| devtools@390 | 390x844 | 51% | 6% | 43% | 761 | 14 | 12px | 40px | 59.5 | balanced |
-| hello@390 | 390x844 | 11% | 6% | 82% | 131 | 6 | 13px | 40px | 0 | sparse |
-| feedback-dialog@390 | 390x844 | 76% | 6% | 18% | 1046 | 29 | 12px | 40px | 0 | dense |
-| feedback-inbox@390 | 390x844 | 55% | 6% | 39% | 491 | 28 | 12px | 40px | 70.5 | balanced |
-| migrate-wizard@390 | 390x844 | 36% | 6% | 58% | 400 | 18 | 12px | 40px | 0 | balanced |
-| palette@390 | 390x844 | 85% | 6% | 9% | 668 | 35 | 12px | 40px | 0 | dense |
-| agent-panel@390 | 390x844 | 80% | 6% | 13% | 1011 | 32 | 12px | 40px | 0 | dense |
-| signin@390 | 390x844 | 12% | 0% | 88% | 166 | 2 | 12px | 40px | 0 | sparse |
-| not-found@390 | 390x844 | 9% | 6% | 85% | 164 | 8 | 12px | 40px | 0 | sparse |
+| Screen | Viewport | Content | Used | Chrome | Empty | Chars | Controls | Min font | Min target | Row h | Rows/screen | Class |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| home@1440 | 1440x900 | 27% | n/a | 22% | 51% | 919 | 37 | 12px | 22px | 0 | n/a | balanced |
+| home-empty@1440 | 1440x900 | 19% | n/a | 22% | 59% | 1020 | 21 | 12px | 22px | 0 | n/a | balanced |
+| explorer@1440 | 1440x900 | 29% | n/a | 9% | 62% | 939 | 61 | 12px | 20px | 21 | 23 | dense |
+| explorer-row-open@1440 | 1440x900 | 30% | n/a | 9% | 60% | 1019 | 77 | 12px | 20px | 21 | 25 | dense |
+| metrics@1440 | 1440x900 | 42% | n/a | 22% | 36% | 1112 | 72 | 12px | 24px | 0 | n/a | balanced |
+| traces@1440 | 1440x900 | 25% | n/a | 22% | 53% | 982 | 51 | 12px | 24px | 34.5 | 16 | balanced |
+| traces-results@1440 | 1440x900 | 23% | n/a | 22% | 55% | 830 | 50 | 12px | 24px | 34.5 | 17 | balanced |
+| trace-detail@1440 | 1440x900 | 32% | n/a | 22% | 46% | 900 | 36 | 12px | 20px | 28.8 | 12 | balanced |
+| dashboards@1440 | 1440x900 | 40% | n/a | 22% | 38% | 1464 | 37 | 12px | 28px | 0 | n/a | balanced |
+| dashboard-view@1440 | 1440x900 | 26% | n/a | 22% | 52% | 598 | 42 | 12px | 24px | 0 | n/a | balanced |
+| dashboard-editor@1440 | 1440x900 | 30% | n/a | 22% | 48% | 776 | 53 | 12px | 24px | 0 | n/a | balanced |
+| dashboard-panel-editor@1440 | 1440x900 | 42% | n/a | 22% | 36% | 1055 | 63 | 12px | 24px | 0 | n/a | balanced |
+| search@1440 | 1440x900 | 29% | n/a | 22% | 49% | 822 | 30 | 12px | 24px | 0 | n/a | balanced |
+| datasources@1440 | 1440x900 | 20% | n/a | 22% | 58% | 1104 | 33 | 12px | 18px | 59.5 | n/a | balanced |
+| datasources-add@1440 | 1440x900 | 39% | n/a | 22% | 39% | 1709 | 53 | 12px | 18px | 59.5 | n/a | balanced |
+| sample-data@1440 | 1440x900 | 28% | n/a | 22% | 50% | 1556 | 31 | 12px | 32px | 0 | n/a | balanced |
+| migrate@1440 | 1440x900 | 21% | n/a | 22% | 57% | 998 | 30 | 12px | 32px | 0 | n/a | balanced |
+| settings@1440 | 1440x900 | 22% | n/a | 22% | 56% | 1127 | 30 | 12px | 21px | 0 | n/a | balanced |
+| settings-tokens@1440 | 1440x900 | 19% | n/a | 22% | 59% | 1191 | 26 | 12px | 32px | 0 | n/a | balanced |
+| admin-installed@1440 | 1440x900 | 19% | n/a | 22% | 59% | 1080 | 37 | 12px | 28px | 56.5 | n/a | balanced |
+| admin-store@1440 | 1440x900 | 18% | n/a | 22% | 60% | 1277 | 18 | 12px | 28px | 74.5 | n/a | balanced |
+| admin-audit@1440 | 1440x900 | 30% | n/a | 22% | 48% | 2862 | 42 | 12px | 20px | 43 | n/a | dense |
+| me-extensions@1440 | 1440x900 | 29% | n/a | 22% | 49% | 2597 | 30 | 12px | 20px | 0 | n/a | balanced |
+| devtools@1440 | 1440x900 | 36% | n/a | 22% | 42% | 5283 | 40 | 12px | 18px | 52 | n/a | dense |
+| hello@1440 | 1440x900 | 3% | n/a | 22% | 75% | 303 | 20 | 12px | 32px | 0 | n/a | balanced |
+| feedback-dialog@1440 | 1440x900 | 38% | n/a | 22% | 40% | 1516 | 47 | 12px | 22px | 0 | n/a | balanced |
+| feedback-inbox@1440 | 1440x900 | 20% | n/a | 22% | 58% | 749 | 42 | 12px | 26px | 57 | n/a | balanced |
+| migrate-wizard@1440 | 1440x900 | 21% | n/a | 22% | 57% | 923 | 35 | 12px | 21px | 0 | n/a | balanced |
+| palette@1440 | 1440x900 | 52% | n/a | 22% | 26% | 1151 | 53 | 12px | 22px | 0 | n/a | balanced |
+| agent-panel@1440 | 1440x900 | 25% | n/a | 20% | 54% | 1481 | 50 | 12px | 20px | 0 | n/a | balanced |
+| signin@1440 | 1440x900 | 3% | n/a | 0% | 97% | 176 | 2 | 12px | 22px | 0 | n/a | sparse |
+| not-found@1440 | 1440x900 | 2% | n/a | 22% | 76% | 336 | 22 | 12px | 32px | 0 | n/a | balanced |
+| home@390 | 390x844 | 70% | n/a | 6% | 24% | 447 | 19 | 12px | 40px | 0 | n/a | dense |
+| home-empty@390 | 390x844 | 39% | n/a | 6% | 55% | 609 | 12 | 12px | 40px | 0 | n/a | balanced |
+| explorer@390 | 390x844 | 58% | n/a | 6% | 36% | 387 | 22 | 12px | 40px | 50 | n/a | balanced |
+| explorer-row-open@390 | 390x844 | 62% | n/a | 6% | 31% | 358 | 29 | 12px | 40px | 321.5 | n/a | balanced |
+| metrics@390 | 390x844 | 57% | n/a | 6% | 37% | 356 | 28 | 12px | 40px | 0 | n/a | balanced |
+| traces@390 | 390x844 | 53% | n/a | 6% | 41% | 591 | 21 | 12px | 40px | 92.5 | n/a | balanced |
+| traces-results@390 | 390x844 | 59% | n/a | 6% | 35% | 495 | 22 | 12px | 40px | 92.5 | n/a | balanced |
+| trace-detail@390 | 390x844 | 56% | n/a | 6% | 38% | 304 | 18 | 12px | 40px | 0 | n/a | balanced |
+| dashboards@390 | 390x844 | 65% | n/a | 6% | 29% | 446 | 13 | 12px | 40px | 0 | n/a | dense |
+| dashboard-view@390 | 390x844 | 60% | n/a | 6% | 34% | 263 | 23 | 12px | 40px | 0 | n/a | balanced |
+| dashboard-editor@390 | 390x844 | 61% | n/a | 6% | 33% | 372 | 30 | 12px | 40px | 0 | n/a | balanced |
+| dashboard-panel-editor@390 | 390x844 | 75% | n/a | 6% | 19% | 574 | 40 | 12px | 40px | 0 | n/a | dense |
+| search@390 | 390x844 | 60% | n/a | 6% | 34% | 557 | 16 | 12px | 40px | 0 | n/a | balanced |
+| datasources@390 | 390x844 | 32% | n/a | 6% | 62% | 474 | 11 | 12px | 40px | 159.3 | n/a | balanced |
+| datasources-add@390 | 390x844 | 69% | n/a | 6% | 24% | 1037 | 30 | 12px | 40px | 159.3 | n/a | dense |
+| sample-data@390 | 390x844 | 53% | n/a | 6% | 41% | 884 | 13 | 12px | 40px | 0 | n/a | balanced |
+| migrate@390 | 390x844 | 43% | n/a | 6% | 51% | 577 | 14 | 12px | 40px | 0 | n/a | balanced |
+| settings@390 | 390x844 | 41% | n/a | 6% | 53% | 640 | 12 | 12px | 40px | 0 | n/a | balanced |
+| settings-tokens@390 | 390x844 | 38% | n/a | 6% | 56% | 717 | 12 | 12px | 40px | 0 | n/a | balanced |
+| admin-installed@390 | 390x844 | 42% | n/a | 6% | 52% | 454 | 17 | 12px | 40px | 145 | n/a | balanced |
+| admin-store@390 | 390x844 | 41% | n/a | 6% | 53% | 637 | 13 | 12px | 40px | 207 | n/a | balanced |
+| admin-audit@390 | 390x844 | 45% | n/a | 6% | 48% | 497 | 15 | 12px | 40px | 60 | n/a | balanced |
+| me-extensions@390 | 390x844 | 49% | n/a | 6% | 45% | 858 | 11 | 12px | 40px | 0 | n/a | balanced |
+| devtools@390 | 390x844 | 51% | n/a | 6% | 43% | 761 | 14 | 12px | 40px | 59.5 | n/a | balanced |
+| hello@390 | 390x844 | 11% | n/a | 6% | 82% | 131 | 6 | 13px | 40px | 0 | n/a | sparse |
+| feedback-dialog@390 | 390x844 | 76% | n/a | 6% | 18% | 1046 | 29 | 12px | 40px | 0 | n/a | dense |
+| feedback-inbox@390 | 390x844 | 55% | n/a | 6% | 39% | 491 | 28 | 12px | 40px | 70.5 | n/a | balanced |
+| migrate-wizard@390 | 390x844 | 36% | n/a | 6% | 58% | 400 | 18 | 12px | 40px | 0 | n/a | balanced |
+| palette@390 | 390x844 | 85% | n/a | 6% | 9% | 668 | 35 | 12px | 40px | 0 | n/a | dense |
+| agent-panel@390 | 390x844 | 80% | n/a | 6% | 13% | 1011 | 32 | 12px | 40px | 0 | n/a | dense |
+| signin@390 | 390x844 | 12% | n/a | 0% | 88% | 166 | 2 | 12px | 40px | 0 | n/a | sparse |
+| not-found@390 | 390x844 | 9% | n/a | 6% | 85% | 164 | 8 | 12px | 40px | 0 | n/a | sparse |
+| workflows@1440 | 1440x900 | 9% | 11% | 22% | 69% | 671 | 32 | 12px | 24px | 50 | 14 | balanced |
+| workflow-editor@1440 | 1440x900 | 20% | 26% | 22% | 58% | 733 | 43 | 12px | 28px | 0 | n/a | balanced |
+| workflows@390 | 390x844 | 27% | 55% | 6% | 67% | 374 | 14 | 12px | 40px | 88.5 | 6 | balanced |
+| workflow-editor@390 | 390x844 | 66% | 70% | 6% | 28% | 312 | 24 | 12px | 40px | 0 | n/a | dense |
 
 ## Navigation effort from Home
 

@@ -8,6 +8,11 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ## Unreleased
 
+### Added
+
+- Workflows page (extension `nebula.workflows`, X41.3): list, editor for all 15 step kinds, run with parameters, run history, and who can run a workflow.
+
+
 ### Security
 
 - R63-01 (minor) and R63-02 (major, not live), R63-03/04: the S-078 fix now also covers an `*apierr.Error` built by a connector from upstream text (the built in clickhouse and cloudwatch connectors do): `mapErr` copies and redacts it, keeping status and code, and the query engine shell uses the same credential rule set (`redact.Credentials`), so the text does not depend on the mode. The query engine restriction check no longer lets a star projection (`select *`, `t.*`, `* except`, `columns(...)`) be ordered, grouped, made distinct or filtered by position, `ALL` or `tuple(*)` (refused with `restriction_unsupported`; oracle cases and a generated sweep). Shadow runs skip the cost guard, are not started for a request the budget refused, and their audit rows (datasource and engine) say shadow. The S-074 hygiene test reads imports and selectors (go/parser), so an alias or a direct connector import no longer hides.
