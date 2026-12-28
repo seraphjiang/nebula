@@ -12,6 +12,7 @@ import (
 
 	"nebula.dev/nebula/core/server/audit"
 	"nebula.dev/nebula/core/server/redact"
+	"nebula.dev/nebula/core/server/tenant"
 )
 
 // The run engine (X35.2c, SCHEDULER 7): the core owns retry, concurrency, the fair queue, timeouts, history and the missed run policy,
@@ -115,6 +116,7 @@ func (s *Service) poke() {
 // idempotent: that is refused when the job is created). The returned run is the stored row.
 func (s *Service) enqueue(ctx context.Context, j *Job, r *Run) *Run {
 	e := &s.eng
+	var cancelIDs []string
 	e.mu.Lock()
 	busy := false
 	_, running := e.byJob[rk(j.Tenant, j.ID)]
@@ -133,7 +135,7 @@ func (s *Service) enqueue(ctx context.Context, j *Job, r *Run) *Run {
 		}
 	case "replace":
 		if busy {
-			s.replaceLocked(ctx, j)
+			cancelIDs = s.replaceLocked(j)
 		}
 	default: // forbid
 		if busy {
@@ -154,23 +156,28 @@ func (s *Service) enqueue(ctx context.Context, j *Job, r *Run) *Run {
 	}
 	e.pend[j.Tenant] = append(e.pend[j.Tenant], &pend{tenant: j.Tenant, runID: r.ID, jobID: j.ID, due: due})
 	e.mu.Unlock()
+	for _, id := range cancelIDs { // the store is written after the lock is released
+		if old, err := s.db.getRun(ctx, j.Tenant, id); err == nil && old.State == RunQueued {
+			old.State, old.Reason, old.FinishedAt = RunCancelled, "replaced", s.o.Now()
+			_ = s.db.updateRun(ctx, old)
+		}
+	}
 	s.poke()
 	return r
 }
 
-// replaceLocked cancels what the job has now: waiting runs become cancelled, a running one is told to stop. e.mu is held.
-func (s *Service) replaceLocked(ctx context.Context, j *Job) {
+// replaceLocked takes the waiting runs of the job out of the queue (the caller marks them cancelled after it released the lock) and tells
+// the running one to stop. e.mu is held; it returns the ids of the waiting runs.
+func (s *Service) replaceLocked(j *Job) []string {
 	e := &s.eng
+	var ids []string
 	keep := e.pend[j.Tenant][:0]
 	for _, p := range e.pend[j.Tenant] {
 		if p.jobID != j.ID {
 			keep = append(keep, p)
 			continue
 		}
-		if r, err := s.db.getRun(ctx, j.Tenant, p.runID); err == nil && r.State == RunQueued {
-			r.State, r.Reason, r.FinishedAt = RunCancelled, "replaced", s.o.Now()
-			_ = s.db.updateRun(ctx, r)
-		}
+		ids = append(ids, p.runID)
 	}
 	e.pend[j.Tenant] = keep
 	if id, ok := e.byJob[rk(j.Tenant, j.ID)]; ok {
@@ -179,6 +186,7 @@ func (s *Service) replaceLocked(ctx context.Context, j *Job) {
 			c.cancel()
 		}
 	}
+	return ids
 }
 
 // ---- dispatch (fair per tenant) ----
@@ -316,6 +324,16 @@ func (s *Service) attempt(ctx context.Context, ctl *runCtl, p *pend) {
 		s.pauseKindMissing(bg, j, r)
 		return
 	}
+	// a kind that runs as a service identity gets its principal minted from the live binding now; the handler reads it from its context
+	// with tenant.PrincipalFrom, so everything it does is checked as that identity and never as the person who approved the job
+	var rp *tenant.Principal
+	if mp, ok, why := s.mintPrincipal(bg, j, r.ID); why != "" {
+		_ = s.denyMint(bg, j, r, why, now)
+		s.count(j, func(x *summary) { x.denied++ })
+		return
+	} else if ok {
+		rp = &mp
+	}
 	lvl := s.level(bg, j.Tenant)
 	kind := BuiltinKinds[j.Kind]
 	if kind.Audit == "perRun" {
@@ -338,6 +356,9 @@ func (s *Service) attempt(ctx context.Context, ctl *runCtl, p *pend) {
 	timeout := min(time.Duration(j.Policy.TimeoutMs)*time.Millisecond, kindMaxTimeout)
 	hctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	if rp != nil {
+		hctx = tenant.WithPrincipal(hctx, *rp)
+	}
 	res, herr := s.callHandler(hctx, h, j, r)
 	switch {
 	case herr == nil:
@@ -348,7 +369,12 @@ func (s *Service) attempt(ctx context.Context, ctl *runCtl, p *pend) {
 	case errors.Is(hctx.Err(), context.DeadlineExceeded):
 		s.finish(bg, j, r, RunTimedOut, "timeout", "the run took longer than its time limit", true)
 	case errors.Is(ctx.Err(), context.Canceled): // the server is stopping: the run is picked up again at the next start
-		s.requeue(bg, j, r, "executor_lost")
+		if BuiltinKinds[j.Kind].Idempotent {
+			s.requeue(bg, j, r, "executor_lost")
+		} else {
+			s.finish(bg, nil, r, RunFailed, "executor_lost", "the server stopped while the run was executing", false)
+			s.count(j, func(x *summary) { x.lost++ })
+		}
 	default:
 		var he *HandlerError
 		if errors.As(herr, &he) {

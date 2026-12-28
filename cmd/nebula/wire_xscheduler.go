@@ -12,6 +12,7 @@ import (
 	"nebula.dev/nebula/core/server/config"
 	"nebula.dev/nebula/core/server/httpapi"
 	"nebula.dev/nebula/core/server/scheduler"
+	"nebula.dev/nebula/core/server/scheduler/builtin"
 	"nebula.dev/nebula/core/server/svcid"
 	"nebula.dev/nebula/core/server/tenant"
 	"nebula.dev/nebula/core/server/workflow"
@@ -59,6 +60,10 @@ func init() {
 		ik(scheduler.KeyPauseMaxDays, "NEBULA_SCHEDULER_PAUSE_MAX_DAYS", 30, 1, 365, "Longest pause of a job. The security level shortens it (strict 7 days, hardened 24 hours)."),
 		config.Key{Name: scheduler.KeySweepEvery, Type: config.Duration, Default: time.Minute, Hot: true, Env: "NEBULA_SCHEDULER_SWEEP_INTERVAL", Min: i64(5), Max: i64(3600),
 			Description: "How often the scheduler checks lifetimes, authority, missed occurrences and history retention."},
+		config.Key{Name: scheduler.KeyEnabled, Type: config.Bool, Default: true, Hot: true, Tenant: true, Env: "NEBULA_SCHEDULER_ENABLED",
+			Description: "Whether scheduled jobs run. When off, jobs stay stored and active but their occurrences are skipped (reason scheduler_off) and the clock gets an empty set; a person with execute can still run a job by hand. A tenant may turn it off for itself."},
+		config.Key{Name: scheduler.KeySyncMinInterval, Type: config.Duration, Default: 10 * time.Second, Hot: true, Env: "NEBULA_SCHEDULER_SYNC_MIN_INTERVAL", Min: i64(1), Max: i64(3600),
+			Description: "At most one full Sync of the schedule set per workspace and provider per this long; a burst of edits becomes one call with the latest set."},
 		config.Key{Name: scheduler.KeyKeyOverlap, Type: config.Duration, Default: 24 * time.Hour, Hot: true, Env: "NEBULA_SCHEDULER_TRIGGER_KEY_OVERLAP", Min: i64(60), Max: i64(604800),
 			Description: "How long a rotated trigger key keeps working next to its replacement, so a cloud scheduler can be updated without a gap."},
 	)
@@ -95,6 +100,7 @@ func init() {
 					l.CatchUpMax = int(cf.Int(scheduler.KeyCatchUpMax))
 					l.PauseMax = time.Duration(cf.Int(scheduler.KeyPauseMaxDays)) * 24 * time.Hour
 					l.SweepEvery = cf.Duration(scheduler.KeySweepEvery)
+					l.SyncMinInterval = cf.Duration(scheduler.KeySyncMinInterval)
 					return l
 				}
 				// a list that does not parse is read as empty (no range is exempt, no proxy is trusted): the safe direction for both
@@ -102,6 +108,7 @@ func init() {
 				o.TrustedProxies = func() []netip.Prefix { p, _ := svcid.ParseTrusted(cf.List(scheduler.KeyTrustedProxies)); return p }
 				// the key of a provider that is not the active one is refused (R76-04); the switch itself is X35.2d
 				o.Provider = func(context.Context, string) (string, bool) { return cf.String(scheduler.KeyProvider), false }
+				o.Enabled = func(ctx context.Context, _ string) bool { return cf.For(ctx).Bool(scheduler.KeyEnabled) }
 			} else {
 				o.Provider = func(context.Context, string) (string, bool) { return "nebula.scheduler.builtin", false }
 			}
@@ -123,6 +130,15 @@ func init() {
 			}
 			if wf := currentWorkflow; wf != nil {
 				o.Workflows.(*workflowTargets).svc = wf
+			}
+			// the built in clock (X35.4a); another provider id in `scheduler.provider` means a provider extension owns the clock instead
+			if cf == nil || cf.String(scheduler.KeyProvider) == builtin.ID {
+				clock, err := builtin.New(env.DBDir, nil, env.Log)
+				if err != nil {
+					_ = svc.Close()
+					return httpapi.Module{}, nil, err
+				}
+				svc.UseProvider(clock)
 			}
 			currentScheduler = svc
 			return svc.Module(), svc, nil

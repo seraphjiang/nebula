@@ -478,6 +478,11 @@ func TestRetentionAndHistoryPaging(t *testing.T) {
 		t.Fatalf("page 2: %d", len(rs2))
 	}
 	e.s.Sweep(context.Background())
+	if all, _, _ := e.s.ListRuns(a, j.ID, "", 100); len(all) != 12 {
+		t.Fatalf("runs inside the catch-up window were pruned: %d", len(all))
+	}
+	e.advance(2 * time.Hour)
+	e.s.Sweep(context.Background())
 	all, _, _ := e.s.ListRuns(a, j.ID, "", 100)
 	if len(all) != 5 {
 		t.Fatalf("kept %d", len(all))

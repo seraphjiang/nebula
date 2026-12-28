@@ -43,6 +43,8 @@ const (
 	KeyMissedGraceSec      = "scheduler.missed_grace_seconds"
 	KeyCatchUpMax          = "scheduler.catch_up_max"
 	KeyPauseMaxDays        = "scheduler.pause_max_days"
+	KeyEnabled             = "scheduler.enabled"
+	KeySyncMinInterval     = "scheduler.sync_min_interval"
 	KeySweepEvery          = "scheduler.sweep_interval"
 	KeyTrustedProxies      = "auth.trusted_proxies"
 )
@@ -70,6 +72,7 @@ type Limits struct {
 	MissedGrace          time.Duration // an occurrence is "missed" only this long after it was due (the provider may still deliver it)
 	CatchUpMax           int           // runs of a catch_up policy at most
 	PauseMax             time.Duration // longest pause of a job
+	SyncMinInterval      time.Duration // at most one Sync per tenant per this long (a burst of edits is one call)
 	SweepEvery           time.Duration
 }
 
@@ -78,7 +81,7 @@ func DefaultLimits() Limits {
 	return Limits{MinIntervalSec: 60, MaxJobs: 200, CatchUpWindow: time.Hour, TriggerMaxInFlight: 64, AddrFailuresPerMin: 30, AddrBlock: 10 * time.Minute,
 		ManualPerJobHour: 6, ManualPerPersonHour: 20, IdentityRunsPerHour: 120, KeyOverlap: 24 * time.Hour, ReplayPerMinute: 10,
 		MaxConcurrentRuns: 10, GlobalConcurrentRuns: 32, RetryMaxCeiling: 5, RetryBase: 30 * time.Second, RetryCap: 15 * time.Minute, HistoryDays: 30, HistoryMaxPerJob: 1000,
-		MissedGrace: 2 * time.Minute, CatchUpMax: 3, PauseMax: 30 * 24 * time.Hour, SweepEvery: time.Minute}
+		MissedGrace: 2 * time.Minute, CatchUpMax: 3, PauseMax: 30 * 24 * time.Hour, SweepEvery: time.Minute, SyncMinInterval: 10 * time.Second}
 }
 
 // levelFloor tightens the limits to the level (never loosens: the configured value is the standard column).
@@ -151,6 +154,9 @@ type Options struct {
 	Rand   func() float64
 	Redact *redact.Engine
 	Limits func(ctx context.Context, tenantID string) Limits
+	// Enabled says whether the scheduler is on for a tenant (config scheduler.enabled). Nil means on. While off, scheduled runs are skipped
+	// with reason scheduler_off, the clock gets an empty set, and a manual run still works.
+	Enabled func(ctx context.Context, tenantID string) bool
 	// Level returns the security level of the tenant. Nil means standard until X37.2 lands.
 	Level func(ctx context.Context, tenantID string) string
 	// StepUp reports whether the caller confirmed their identity again recently (X37 step-up). Nil means never: approving a job and
@@ -180,6 +186,10 @@ type Service struct {
 	warned   sync.Once
 	manualMu sync.Mutex // count and insert of manual runs are one step (R76-03)
 	eng      engine
+	sync     syncState
+	prov     Provider
+	provMu   sync.Mutex
+	keyMu    sync.Mutex
 	infl     inflight
 	holdFor  time.Duration
 	slow     inflight // requests held by the unattributed failure delay (R77-03)
@@ -225,6 +235,7 @@ func Open(dir string, o Options) (*Service, error) {
 	}
 	s := &Service{o: o, db: d, log: o.Log, agg: newAggregator(), addr: newAddrLimiter(), keys: newKeyLimiter(), replay: newKeyLimiter(), done: make(chan struct{}), replays: map[string]*replayCount{}, holdFor: UnattributedFailureDelay}
 	s.eng.init()
+	s.sync.init()
 	s.startEngine()
 	s.wg.Add(1)
 	go func() {
@@ -253,6 +264,9 @@ func (s *Service) Close() error {
 	}
 	s.mu.Unlock()
 	s.wg.Wait()
+	if p := s.provider(); p != nil {
+		_ = p.Close(context.Background())
+	}
 	s.eng.mu.Lock()
 	s.eng.closed = true
 	for _, c := range s.eng.running {

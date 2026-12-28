@@ -149,6 +149,7 @@ log:
 | `sampledata.job_timeout` | duration | `15m0s` | `NEBULA_SAMPLEDATA_JOB_TIMEOUT` |  | hot | Longest an install or remove job of sample data may run. |
 | `scheduler.catch_up_max` | int | `3` | `NEBULA_SCHEDULER_CATCH_UP_MAX` |  | hot | Most missed occurrences a job with the catch_up policy runs after a gap. The security level lowers it (strict 1, hardened 0). |
 | `scheduler.catch_up_window` | duration | `1h0m0s` | `NEBULA_SCHEDULER_CATCH_UP_WINDOW` |  | hot | How far back an occurrence may be and still be accepted from a trigger (never less than 10 minutes). The security level shortens it (strict 15 minutes, hardened none). |
+| `scheduler.enabled` | bool | `true` | `NEBULA_SCHEDULER_ENABLED` |  | tenant, hot | Whether scheduled jobs run. When off, jobs stay stored and active but their occurrences are skipped (reason scheduler_off) and the clock gets an empty set; a person with execute can still run a job by hand. A tenant may turn it off for itself. |
 | `scheduler.history_days` | int | `30` | `NEBULA_SCHEDULER_HISTORY_DAYS` |  | tenant (tighten only), hot | Days finished runs are kept. The security level shortens it (strict 14, hardened 7). A tenant may shorten it for itself, never extend it. |
 | `scheduler.history_max_per_job` | int | `1000` | `NEBULA_SCHEDULER_HISTORY_MAX_PER_JOB` |  | hot | Finished runs kept per job; the oldest are removed first. |
 | `scheduler.identity_runs_per_hour` | int | `120` | `NEBULA_SCHEDULER_IDENTITY_RUNS_PER_HOUR` |  | hot | Runs one service identity may have in an hour; manual runs may use at most half of it, the rest is kept for scheduled runs. |
@@ -164,6 +165,7 @@ log:
 | `scheduler.retry_base_seconds` | int | `30` | `NEBULA_SCHEDULER_RETRY_BASE_SECONDS` |  | hot | Base of the retry delay of a failed run: base x 2 to the attempt, with full jitter, at most the cap. |
 | `scheduler.retry_cap_seconds` | int | `900` | `NEBULA_SCHEDULER_RETRY_CAP_SECONDS` |  | hot | Longest delay between two attempts of a run. |
 | `scheduler.sweep_interval` | duration | `1m0s` | `NEBULA_SCHEDULER_SWEEP_INTERVAL` |  | hot | How often the scheduler checks lifetimes, authority, missed occurrences and history retention. |
+| `scheduler.sync_min_interval` | duration | `10s` | `NEBULA_SCHEDULER_SYNC_MIN_INTERVAL` |  | hot | At most one full Sync of the schedule set per workspace and provider per this long; a burst of edits becomes one call with the latest set. |
 | `scheduler.trigger_block_seconds` | int | `600` | `NEBULA_SCHEDULER_TRIGGER_BLOCK_SECONDS` |  | hot | Seconds a source address stays refused after it exceeded the failure limit of the trigger endpoint. |
 | `scheduler.trigger_failures_per_minute` | int | `30` | `NEBULA_SCHEDULER_TRIGGER_FAILURES_PER_MINUTE` |  | hot | Failed trigger verifications (bad signature, unknown key id, malformed body) one source address may cause per minute before it is refused. Valid requests are never counted. IPv6 counts per /64. |
 | `scheduler.trigger_key_overlap` | duration | `24h0m0s` | `NEBULA_SCHEDULER_TRIGGER_KEY_OVERLAP` |  | hot | How long a rotated trigger key keeps working next to its replacement, so a cloud scheduler can be updated without a gap. |
