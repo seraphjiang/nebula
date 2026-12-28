@@ -68,12 +68,25 @@ func (p Principal) MayUseDatasource(id string) bool {
 
 // impliedByAdmin are the scopes "admin" grants automatically. Anything else (for example "approve:auto",
 // which lets an agent skip human approval) must be granted explicitly and is never implied.
-var impliedByAdmin = []string{"read", "write", "query", "agent", "admin"}
+var impliedByAdmin = []string{"read", "write", "query", "agent", "admin", "alerts:read", "alerts:write", "alerts:silence", "alerts:admin"}
+
+// impliedBy lists, per alerting scope, the stronger alerting scopes that carry it (X34.2a, ALERTING 9): write includes read, admin includes
+// all three. notify:send is never implied. Nothing else implies an alerting scope except `admin`.
+var impliedBy = map[string][]string{
+	"alerts:read":    {"alerts:write", "alerts:admin"},
+	"alerts:write":   {"alerts:admin"},
+	"alerts:silence": {"alerts:admin"},
+}
 
 // HasScope reports whether the principal may use a scope.
 func (p Principal) HasScope(scope string) bool {
 	if slices.Contains(p.Scopes, scope) {
 		return true
+	}
+	for _, s := range impliedBy[scope] {
+		if slices.Contains(p.Scopes, s) {
+			return true
+		}
 	}
 	return slices.Contains(p.Scopes, "admin") && slices.Contains(impliedByAdmin, scope)
 }

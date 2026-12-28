@@ -47,6 +47,10 @@ type Manifest struct {
 		QueryLanguages  []QueryLanguage  `json:"queryLanguages"`
 		// Visualizations are the visualization types the extension provides (ADR 0002); core/server/viz serves them.
 		Visualizations []Visualization `json:"visualizations"`
+		// Notifications are channel types (X34.2a, ADR 0010): declarative adapters, core does the transport. Detectors are anomaly
+		// detectors (pure compute). See notify.go.
+		Notifications []Notification `json:"notifications"`
+		Detectors     []Detector     `json:"detectors"`
 		// Points are contributions to extension points: point id -> contribution objects, validated against
 		// the owner's Point.Schema by core/server/extdeps.
 		Points map[string][]json.RawMessage `json:"points"`
@@ -229,6 +233,12 @@ func (m *Manifest) validateGraphFields() error {
 		if _, err := CompilePointSchema(p.Schema); err != nil {
 			return fmt.Errorf("provides.points[%d].schema: %w", i, err)
 		}
+	}
+	if err := m.validateNotifications(); err != nil {
+		return err
+	}
+	if err := m.validateDetectors(); err != nil {
+		return err
 	}
 	return m.validateVisualizations()
 }

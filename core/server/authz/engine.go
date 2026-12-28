@@ -204,7 +204,7 @@ func (e *Engine) Can(ctx context.Context, p Principal, action string, ref Ref) (
 	if !IsTypeAction(action) && !typeHas(td, action) {
 		return deny(true, "no_such_action", nil)
 	}
-	if !p.ceilingOK(action) { // the credential ceiling: answered the same whether or not the object exists
+	if !p.ceilingOK(td, action) { // the credential ceiling: answered the same whether or not the object exists
 		return deny(false, "ceiling", nil)
 	}
 	if IsTypeAction(action) {
@@ -253,7 +253,7 @@ func (e *Engine) Filter(ctx context.Context, p Principal, action, typ string) (o
 		return nil, nil
 	}
 	td, ok := e.types.Get(typ)
-	if !ok || IsTypeAction(action) || !typeHas(td, action) || !p.ceilingOK(action) {
+	if !ok || IsTypeAction(action) || !typeHas(td, action) || !p.ceilingOK(td, action) {
 		return nil, nil
 	}
 	rs, err := e.st.listResources(ctx, p.Tenant, typ)

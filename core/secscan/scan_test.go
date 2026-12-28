@@ -181,6 +181,15 @@ func TestManifestRules(t *testing.T) {
 		{"MAN-HASH-MISSING", `{"web":{"entry":"a.js"}}`},
 		{"MAN-WASM-LIMITS", `{"server":{"wasm":"a.wasm"}}`},
 		{"MAN-CORE-CLAIM", `{"coreExtension":true}`},
+		{"MAN-PERM-NOTIFY", `{"permissions":["notify:provide"]}`},
+		{"MAN-PERM-NOTIFY", `{"permissions":["notify:send"]}`},
+		{"MAN-NOTIFY-HOST", `{"contributes":{"notifications":[{"id":"a.b.c","egress":{"hosts":["*.example.com"]}}]}}`},
+		{"MAN-NOTIFY-HOST", `{"contributes":{"notifications":[{"id":"a.b.c","egress":{"hosts":["169.254.169.254"]}}]}}`},
+		{"MAN-NOTIFY-HOST", `{"contributes":{"notifications":[{"id":"a.b.c","egress":{"hosts":["localhost"]}}]}}`},
+		{"MAN-NOTIFY-HOST", `{"contributes":{"notifications":[{"id":"a.b.c","egress":{"hosts":["db.internal"]}}]}}`},
+		{"MAN-NOTIFY-WASM", `{"contributes":{"notifications":[{"id":"a.b.c","adapter":{"kind":"wasm"}}]}}`},
+		{"MAN-NOTIFY-WASM", `{"contributes":{"detectors":[{"id":"a.b.c","runtime":{"kind":"wasm","module":"server/d.wasm"}}]}}`},
+		{"MAN-NOTIFY-OPEN-HOST", `{"contributes":{"notifications":[{"id":"a.b.c","egress":{"hosts":[]}}]}}`},
 	}
 	for _, c := range cases {
 		if got := scan(c.js); !got[c.rule] {
@@ -191,6 +200,15 @@ func TestManifestRules(t *testing.T) {
 	r := ScanFiles("t", map[string][]byte{"nebula.json": []byte(good), ".nebulaext/hashes.json": nil}, Options{})
 	if r.Max() >= Low {
 		t.Fatalf("a modest manifest must not reach low: %+v", r.Active())
+	}
+}
+
+// A declarative channel with one exact public host and a builtin detector raise nothing above info (X34.2a).
+func TestNotifyManifestGood(t *testing.T) {
+	good := `{"id":"a.b","permissions":[],"contributes":{"notifications":[{"id":"a.b.mail","adapter":{"kind":"declarative","protocol":"smtp"},"egress":{"hosts":["smtp.example.com"]}}],"detectors":[{"id":"nebula.x.y","runtime":{"kind":"builtin"}}]}}`
+	r := ScanFiles("t", map[string][]byte{"nebula.json": []byte(good), ".nebulaext/hashes.json": nil}, Options{})
+	if r.Max() >= Low {
+		t.Fatalf("a declarative channel must not reach low: %+v", r.Active())
 	}
 }
 

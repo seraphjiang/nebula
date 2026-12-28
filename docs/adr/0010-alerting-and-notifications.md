@@ -67,6 +67,17 @@ Each has a recommended default that is built unless overruled. Security items fi
 17. **Delivery semantics**: at least once with an effect key per delivery (a duplicate is possible after a crash, a loss is not). Alternative: at most once (silent loss on crash, rejected).
 18. **Level controls**: add C23 (silence duration), C24 (notification rates and third party channels), C25 (alert history retention) to SECURITY-LEVELS in X34.2.
 
+## 5a. Decisions taken while building X34.2a (2026-12-28)
+
+The user had not overruled the section 5 defaults, so they are built as written. Where the build had to choose, the choice is recorded here (a different choice needs a change to this list first):
+
+1. Approving and pausing a rule group are `write` plus step-up, not new actions; the engine's type specific actions stay `execute` and `use`. "Evaluate now" is `read` with `query`.
+2. The scopes `alerts:read`, `alerts:write`, `alerts:silence`, `alerts:admin` are known token scopes with implications (write carries read, admin carries read, write, silence; `admin` carries all four) and are ceilings only on the alerting types (`authz.TypeDef.Ceilings`); `notify:send` is a known scope that nothing implies. A service identity may hold none of them (ALERTING 9 said it may hold `alerts:read`; the evaluator does not need it). OAuth consent never offers them.
+3. `notify:provide` is a manifest permission an extension must declare to contribute `contributes.notifications` (shown at install, like `viz:render`); `notify:send` is a manifest permission for extensions that send through an existing channel. Detectors need no permission.
+4. Channel types are declarative in this version: the manifest validator refuses `adapter.kind: wasm`. Detectors may be `wasm` (pure compute) or `builtin` for ids starting with `nebula.`.
+5. The routing policy is `Everyone: none` and admin only; rules, groups and silences are shared `read` with everyone only by a grant.
+6. OpenAPI routes and `ctx.alerts` / `ctx.notify` host bindings are not in 2a: they arrive with the services (X34.2b, X34.2d) so the contract check and the route handlers land together.
+
 ## 6. Tasks, sizes and order
 
 Sizes S under 1 day, M 1 to 3, L 3 to 7. Full text in `docs/BACKLOG.md` (X34.2 to X34.6). Every task carries the definition of done of `docs/TESTING-SECURITY.md` section 1.

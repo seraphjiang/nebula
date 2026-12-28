@@ -23,9 +23,57 @@ const ServiceIdentityType = "core.serviceidentity"
 // person who created it (the owner is accountable); administrators govern workspace jobs but start none.
 const JobType = "core.job"
 
+// Alerting and notification types (X34.2a, ADR 0010, docs/ALERTING.md 9, docs/NOTIFICATIONS.md 9). The names are frozen by the ADR.
+//   - rules, groups and silences are owned by their author (the author's live rights cap what a rule reads, ALERTING 3.2); a workspace
+//     object is governed by administrators; a person with write creates; sharing may give everyone read;
+//   - the routing policy is administration: only the admin scopes create, read or change it, never shared with everyone (a rule author must
+//     not learn or change where notifications go);
+//   - a channel has the `use` action (never implied by write or admin, never for everyone, the owner and explicit grants hold it, a token
+//     needs the admin scope); administrators govern channels and read metadata, secrets are not part of any action (`none`).
+//
+// Approving or pausing a group is `write` plus step-up (four eyes at hardened), as for core.job: there is no extra action. The scopes
+// alerts:read, alerts:write, alerts:silence and alerts:admin are ceilings for tokens on these types (TypeDef.Ceilings).
+const (
+	AlertRuleType    = "nebula.alerting.rule"
+	AlertGroupType   = "nebula.alerting.group"
+	AlertSilenceType = "nebula.alerting.silence"
+	AlertPolicyType  = "nebula.alerting.policy"
+	ChannelType      = "core.channel"
+)
+
+func alertingTypes() []TypeDef {
+	adminPerms := func(scope string) []RolePerm {
+		return []RolePerm{
+			{Scope: scope, Applies: AppliesUnowned, Actions: []string{Visible, Read, Write, Delete, Share}},
+			{Scope: scope, Applies: AppliesAll, Actions: []string{Create, CreateShared}},
+		}
+	}
+	authored := func(title, name, createScope string, ceil map[string]string) TypeDef {
+		rp := []RolePerm{{Scope: createScope, Applies: AppliesAll, Actions: []string{Create}}}
+		rp = append(rp, adminPerms("admin")...)
+		rp = append(rp, adminPerms("alerts:admin")...)
+		return TypeDef{Name: name, Title: title, RolePerms: rp, Sharing: Sharing{Everyone: "read", Groups: true, Users: true}, Ceilings: ceil}
+	}
+	rule := authored("Alert rule", AlertRuleType, "write", map[string]string{"read": "alerts:read", "write": "alerts:write", "admin": "alerts:admin"})
+	rule.RolePerms = append(rule.RolePerms, RolePerm{Scope: "alerts:write", Applies: AppliesAll, Actions: []string{Create}})
+	group := authored("Alert rule group", AlertGroupType, "write", map[string]string{"read": "alerts:read", "write": "alerts:write", "admin": "alerts:admin"})
+	group.RolePerms = append(group.RolePerms, RolePerm{Scope: "alerts:write", Applies: AppliesAll, Actions: []string{Create}})
+	silence := authored("Alert silence", AlertSilenceType, "write", map[string]string{"read": "alerts:read", "write": "alerts:silence", "admin": "alerts:admin"})
+	silence.RolePerms = append(silence.RolePerms, RolePerm{Scope: "alerts:silence", Applies: AppliesAll, Actions: []string{Create}})
+	policy := TypeDef{Name: AlertPolicyType, Title: "Alert routing policy", Sharing: Sharing{Everyone: "none", Groups: true, Users: true},
+		Ceilings: map[string]string{"read": "alerts:admin", "write": "alerts:admin", "admin": "alerts:admin"}}
+	for _, sc := range []string{"admin", "alerts:admin"} {
+		policy.RolePerms = append(policy.RolePerms, RolePerm{Scope: sc, Applies: AppliesAll, Actions: []string{Create, CreateShared, Visible, Read, Write, Delete, Share}})
+	}
+	channel := TypeDef{Name: ChannelType, Title: "Notification channel", Actions: []string{Use},
+		RolePerms: []RolePerm{{Scope: "admin", Applies: AppliesAll, Actions: []string{Create, Visible, Read, Write, Delete, Share}}},
+		Sharing:   Sharing{Everyone: "none", Groups: true, Users: true}}
+	return []TypeDef{rule, group, silence, policy, channel}
+}
+
 // CoreTypes are the resource types core registers beside those of the first party adopters (extkv.ManagedTypes).
 func CoreTypes() []TypeDef {
-	return []TypeDef{{
+	out := []TypeDef{{
 		Name: WorkflowType, Title: "Workflow", Actions: []string{Execute},
 		RolePerms: []RolePerm{
 			{Scope: "write", Applies: AppliesAll, Actions: []string{Create}},
@@ -51,4 +99,5 @@ func CoreTypes() []TypeDef {
 		},
 		Sharing: Sharing{Everyone: "read", Groups: true, Users: true},
 	}}
+	return append(out, alertingTypes()...)
 }

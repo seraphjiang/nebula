@@ -124,6 +124,60 @@
             }
           }
         },
+        "notifications": {
+          "type": "array",
+          "maxItems": 8,
+          "description": "Notification channel types this extension provides (ADR 0010, docs/NOTIFICATIONS.md 3). Declarative only: core performs the HTTP or SMTP transport (guarded dialer, no redirects, secrets injected by host), so the extension holds no code that sees a message. Needs the notify:provide permission. A channel instance is tenant data (core.channel); an admin creates it with step-up and approves its host.",
+          "items": {
+            "type": "object",
+            "required": ["id", "title", "engines", "adapter", "egress", "format"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "pattern": "^[a-z0-9]+(\\.[a-z0-9-]+)+$", "maxLength": 100, "description": "Channel type id, dotted, unique per tenant; the nebula. prefix is reserved for first party." },
+              "title": { "type": "string", "minLength": 1, "maxLength": 80 },
+              "engines": { "type": "object", "required": ["notify"], "additionalProperties": false, "properties": { "notify": { "type": "string", "maxLength": 40 } } },
+              "adapter": {
+                "type": "object", "required": ["kind", "protocol"], "additionalProperties": false,
+                "properties": {
+                  "kind": { "enum": ["declarative", "wasm"], "description": "Only declarative is accepted in v1; wasm channel code is a later, separately approved step." },
+                  "protocol": { "enum": ["http-post", "smtp"], "description": "A wire protocol core implements." },
+                  "request": { "type": "object", "required": ["method", "contentType", "bodyMap"], "additionalProperties": false, "properties": {
+                    "method": { "enum": ["POST"] },
+                    "contentType": { "enum": ["application/json", "application/x-www-form-urlencoded", "text/plain"] },
+                    "bodyMap": { "type": "object", "maxProperties": 16, "description": "Body fields to message variables: only {{title}}, {{summary}}, {{state}}, {{severity}}, {{at}}, {{link}}, {{count}}, {{class}}, {{id}} slots, no logic.", "additionalProperties": { "type": "string", "maxLength": 300 } }
+                  } },
+                  "credential": { "type": "object", "required": ["slot", "inject"], "additionalProperties": false, "properties": { "slot": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,30}$" }, "inject": { "enum": ["url", "header", "smtp-auth"] } } }
+                }
+              },
+              "egress": { "type": "object", "required": ["hosts"], "additionalProperties": false, "properties": { "hosts": { "type": "array", "maxItems": 8, "items": { "type": "string", "maxLength": 253 }, "description": "Exact public host names. Empty: the tenant names the host in the channel instance and an admin approves it." } } },
+              "configSchema": { "type": "object", "description": "JSON Schema of the non-secret settings of a channel instance (at most 16 KiB)." },
+              "credentialSlots": { "type": "array", "maxItems": 4, "items": { "type": "object", "required": ["slot", "label", "kind"], "additionalProperties": false, "properties": { "slot": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,30}$" }, "label": { "type": "string", "minLength": 1, "maxLength": 60 }, "kind": { "enum": ["url", "bearer", "basic", "password"] } } } },
+              "format": { "enum": ["text", "markdown-lite", "html-email", "json"], "description": "The escaping profile applied to every variable." },
+              "limits": { "type": "object", "additionalProperties": false, "properties": { "maxBodyBytes": { "type": "integer", "minimum": 256, "maximum": 65536 }, "maxPerMinute": { "type": "integer", "minimum": 1, "maximum": 600 }, "timeoutMs": { "type": "integer", "minimum": 100, "maximum": 10000 } } },
+              "recipients": { "type": "object", "required": ["kind"], "additionalProperties": false, "properties": { "kind": { "enum": ["none", "address", "handle"] } } }
+            }
+          }
+        },
+        "detectors": {
+          "type": "array",
+          "maxItems": 8,
+          "description": "Anomaly detectors this extension provides (ADR 0010, docs/ALERTING.md 8.1). A detector is pure compute: it receives numbers and timestamps only, has no network, storage, clock or secrets, and runs under fuel and memory limits. runtime builtin is for first party ids (nebula.*).",
+          "items": {
+            "type": "object",
+            "required": ["id", "title", "engines", "runtime"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "pattern": "^[a-z0-9]+(\\.[a-z0-9-]+)+$", "maxLength": 100 },
+              "title": { "type": "string", "minLength": 1, "maxLength": 80 },
+              "engines": { "type": "object", "required": ["detector"], "additionalProperties": false, "properties": { "detector": { "type": "string", "maxLength": 40 } } },
+              "runtime": { "type": "object", "required": ["kind"], "additionalProperties": false, "properties": { "kind": { "enum": ["builtin", "wasm"] }, "module": { "type": "string", "maxLength": 200, "description": "Package relative path of the WASM module (wasm only)." } } },
+              "params": { "type": "array", "maxItems": 16, "items": { "type": "object", "required": ["key", "type"], "additionalProperties": false, "properties": { "key": { "type": "string", "pattern": "^[a-z][A-Za-z0-9]{0,31}$" }, "type": { "enum": ["enum", "number", "integer", "boolean"] }, "values": { "type": "array", "maxItems": 20, "items": { "type": "string", "maxLength": 40 } }, "default": {}, "min": { "type": "number" }, "max": { "type": "number" } } } },
+              "minHistory": { "type": "string", "pattern": "^[0-9]{1,3}[dh]$", "description": "History the detector needs before it may fire, such as 14d." },
+              "step": { "type": "string", "maxLength": 20 },
+              "limits": { "type": "object", "additionalProperties": false, "properties": { "maxPoints": { "type": "integer", "minimum": 100, "maximum": 100000 }, "maxMillis": { "type": "integer", "minimum": 10, "maximum": 5000 } } }
+            }
+          }
+        },
         "queryLanguages": {
           "type": "array",
           "description": "Query languages this extension adds to the core registry (built in: ppl, promql, sql). Declared in data: core validates size, brackets, quotes, allowed first words and forbidden words, and offers the keywords and functions as completions. Datasource types (contributes.datasourceTypes) name languages in their own queryLanguages.",
@@ -166,7 +220,7 @@
     },
     "permissions": {
       "type": "array",
-      "items": { "type": "string", "pattern": "^(datasource:(\\*|[a-z0-9-]+)|http:[^\\s]+|kv|kv:read:[a-z0-9]+(\\.[a-z0-9-]+)+|events:[A-Za-z0-9._-]+|secret:[A-Za-z0-9_-]+|agent:invoke|agent:admin|agent:contribute|page:capture|page:context|help:viewer|viz:render|access:share|access:admin|journey:emit|mcp:[a-z0-9-]+)$" }
+      "items": { "type": "string", "pattern": "^(datasource:(\\*|[a-z0-9-]+)|http:[^\\s]+|kv|kv:read:[a-z0-9]+(\\.[a-z0-9-]+)+|events:[A-Za-z0-9._-]+|secret:[A-Za-z0-9_-]+|agent:invoke|agent:admin|agent:contribute|page:capture|page:context|help:viewer|viz:render|notify:provide|notify:send|access:share|access:admin|journey:emit|mcp:[a-z0-9-]+)$" }
     },
     "dependencies": {
       "type": "array",

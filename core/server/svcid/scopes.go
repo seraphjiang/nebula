@@ -18,7 +18,10 @@ var ServiceScopes = []string{"read", "query", "write", "run"}
 // ForbiddenScopes are the scopes and permissions a service identity never holds, whatever anyone approves: administration, the agent,
 // skipping human approval, and the permission that changes who may do what. A doc test compares both lists with the design text and
 // with auth.KnownScopes, so a new scope has to be classified before it can ship.
-var ForbiddenScopes = []string{"admin", "agent", "approve:auto", "access:admin"}
+//
+// The alerting and notification scopes are forbidden too (X34.2a, ADR 0010 amended): an alert group runs with `query` on its datasources, the
+// evaluator and the dispatcher are core code, and an identity must never silence an alert, edit a rule, change a policy or send a message.
+var ForbiddenScopes = []string{"admin", "agent", "approve:auto", "access:admin", "alerts:read", "alerts:write", "alerts:silence", "alerts:admin", "notify:send"}
 
 // WriteKinds are the purpose kinds that may hold `write` (SERVICE-IDENTITIES 2: "refused unless the identity's purpose kind is listed as
 // needing it"). Reports and alert evaluation read; only a workflow or an external CI caller may change things.

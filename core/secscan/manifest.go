@@ -2,6 +2,7 @@ package secscan
 
 import (
 	"encoding/json"
+	"net"
 	"path"
 	"regexp"
 	"strings"
@@ -22,6 +23,10 @@ var manifestRules = []Rule{
 	{ID: "MAN-PERM-EVENTS-WILDCARD", Severity: Medium, Category: "permissions", Message: "events permission with a wildcard", Fix: "Name the topics."},
 	{ID: "MAN-PERM-MANY", Severity: Low, Category: "permissions", Message: "more than 8 permissions requested", Fix: "Split the extension or drop permissions it does not use."},
 	{ID: "MAN-PERM-UNKNOWN", Severity: Medium, Category: "permissions", Message: "permission string the scanner does not know", Fix: "Check the spelling; unknown permissions are ignored by the host and may mean a newer manifest."},
+	{ID: "MAN-PERM-NOTIFY", Severity: Medium, Category: "permissions", Message: "notify:provide or notify:send: the extension provides a notification channel type or sends messages through the tenant's channels", Fix: "Declare the egress hosts exactly; the install dialog lists them. Third party channels are off by default (notify.third_party)."},
+	{ID: "MAN-NOTIFY-HOST", Severity: High, Category: "permissions", Message: "a notification channel type names a wildcard, an IP address, a loopback, private or internal host as its egress host", Fix: "Name one exact public host. A channel is a data egress sink; the dialer refuses internal addresses again at send."},
+	{ID: "MAN-NOTIFY-WASM", Severity: Medium, Category: "supply-chain", Message: "a channel adapter or a detector is WASM code in the data path (messages or series pass through it); the scanner does not look inside .wasm", Fix: "Prefer a declarative adapter (core does the transport). A WASM detector gets numbers only and runs with fuel and memory limits."},
+	{ID: "MAN-NOTIFY-OPEN-HOST", Severity: Info, Category: "permissions", Message: "a channel type names no egress host: the tenant names it in each channel instance and an admin approves it", Fix: "No action; the approval dialog shows the host."},
 	{ID: "MAN-CSP-UNSAFE", Severity: High, Category: "csp", Message: "manifest declares a CSP with unsafe-eval, unsafe-inline for scripts, a wildcard or a remote origin", Fix: "An extension may only narrow the shell CSP, never widen it."},
 	{ID: "MAN-CSP-MISSING", Severity: Info, Category: "csp", Message: "manifest declares no csp; the extension runs under the shell page's CSP (docs/ISOLATION.md) and cannot narrow it", Fix: "No action today: the manifest schema has no csp field (listed as an architecture gap in docs/SECURITY-SCANNING.md)."},
 	{ID: "MAN-URL-REMOTE", Severity: High, Category: "supply-chain", Message: "a path field (entry, styles, wasm, icon, screenshots, preview, bundle) is a remote or data URL", Fix: "Reference files inside the package; the package is what was signed."},
@@ -34,7 +39,7 @@ var manifestRules = []Rule{
 	{ID: "MAN-CORE-CLAIM", Severity: Medium, Category: "trust", Message: "coreExtension is set; only first-party extensions of the repository may set it", Fix: "Remove the field for third-party extensions."},
 }
 
-var permRe = regexp.MustCompile(`^(datasource:(\*|[a-z0-9-]+)|http:[^\s]+|kv|kv:read:[a-z0-9]+(\.[a-z0-9-]+)+|events:[A-Za-z0-9._-]+|secret:[A-Za-z0-9_-]+|viz:render|access:share|access:admin|agent:admin|agent:invoke|agent:contribute|page:capture|page:context|journey:emit|mcp:[a-z0-9-]+)$`)
+var permRe = regexp.MustCompile(`^(datasource:(\*|[a-z0-9-]+)|http:[^\s]+|kv|kv:read:[a-z0-9]+(\.[a-z0-9-]+)+|events:[A-Za-z0-9._-]+|secret:[A-Za-z0-9_-]+|viz:render|notify:provide|notify:send|access:share|access:admin|agent:admin|agent:invoke|agent:contribute|page:capture|page:context|journey:emit|mcp:[a-z0-9-]+)$`)
 
 var privHost = regexp.MustCompile(`(?i)^(localhost|.*\.local|.*\.internal|127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|0\.0\.0\.0|\[?::1\]?|\[?fe80|metadata\.google)`)
 
@@ -80,6 +85,8 @@ func scanManifest(file string, raw []byte, hasHashList bool, isArchive bool) []F
 			add("MAN-PERM-MCP", -1, "", s)
 		case s == "access:admin" || s == "access:share" || s == "agent:admin":
 			add("MAN-PERM-ACCESS", -1, "", s)
+		case s == "notify:provide" || s == "notify:send":
+			add("MAN-PERM-NOTIFY", -1, "", s)
 		case s == "agent:invoke":
 			add("MAN-PERM-AGENT", -1, "", s)
 		case strings.HasPrefix(s, "events:") && strings.Contains(s, "*"):
@@ -98,6 +105,7 @@ func scanManifest(file string, raw []byte, hasHashList bool, isArchive bool) []F
 			}
 		}
 	}
+	scanNotifyContributions(m, add)
 	if v, ok := m["coreExtension"].(bool); ok && v {
 		add("MAN-CORE-CLAIM", -1, "", "coreExtension: true")
 	}
@@ -192,5 +200,41 @@ func checkCSP(add func(string, Severity, string, string), key string, v any) {
 	}
 	if cspBad.MatchString(s) {
 		add("MAN-CSP-UNSAFE", -1, "", key+": "+clip(s))
+	}
+}
+
+// scanNotifyContributions checks the channel types and detectors an extension contributes (X34.2a, ADR 0010).
+func scanNotifyContributions(m map[string]any, add func(string, Severity, string, string)) {
+	contrib, _ := m["contributes"].(map[string]any)
+	notes, _ := contrib["notifications"].([]any)
+	for _, n := range notes {
+		nm, _ := n.(map[string]any)
+		id, _ := nm["id"].(string)
+		if ad, _ := nm["adapter"].(map[string]any); ad != nil {
+			if k, _ := ad["kind"].(string); k == "wasm" {
+				add("MAN-NOTIFY-WASM", -1, "", "notifications: "+clip(id))
+			}
+		}
+		eg, _ := nm["egress"].(map[string]any)
+		hosts, has := eg["hosts"].([]any)
+		if eg != nil && has && len(hosts) == 0 {
+			add("MAN-NOTIFY-OPEN-HOST", -1, "", "notifications: "+clip(id))
+		}
+		for _, h := range hosts {
+			hs, _ := h.(string)
+			if strings.ContainsAny(hs, "*[]:/") || privHost.MatchString(hs) || net.ParseIP(hs) != nil || strings.HasSuffix(hs, ".localhost") || regexp.MustCompile(`^[0-9.x]+$`).MatchString(hs) {
+				add("MAN-NOTIFY-HOST", -1, "", "egress host: "+clip(hs))
+			}
+		}
+	}
+	dets, _ := contrib["detectors"].([]any)
+	for _, d := range dets {
+		dm, _ := d.(map[string]any)
+		id, _ := dm["id"].(string)
+		if rt, _ := dm["runtime"].(map[string]any); rt != nil {
+			if k, _ := rt["kind"].(string); k == "wasm" {
+				add("MAN-NOTIFY-WASM", -1, "", "detectors: "+clip(id))
+			}
+		}
 	}
 }
