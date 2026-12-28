@@ -1,0 +1,290 @@
+package workflow
+
+import (
+	"context"
+	"os"
+	"regexp"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"nebula.dev/nebula/core/server/authz"
+	"nebula.dev/nebula/core/server/tenant"
+)
+
+// people is a PrincipalResolver whose rights the test changes (role loss, promotion, removal).
+type people struct {
+	mu sync.Mutex
+	m  map[string]tenant.Principal
+}
+
+func (p *people) set(user string, scopes ...string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.m == nil {
+		p.m = map[string]tenant.Principal{}
+	}
+	p.m[user] = tenant.Principal{TenantID: "A", UserID: user, Scopes: scopes, Roles: []string{"editor"}}
+}
+func (p *people) remove(user string) { p.mu.Lock(); delete(p.m, user); p.mu.Unlock() }
+func (p *people) Resolve(_ context.Context, tn, user string) (tenant.Principal, bool, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	x, ok := p.m[user]
+	return x, ok, nil
+}
+
+func delegEnv(t *testing.T, level string) (*env, *people) {
+	pp := &people{}
+	pp.set("alice", "read", "write", "query")
+	e := newEnv(t, func(o *Options, _ *env) {
+		o.Principals = pp
+		o.Level = func(context.Context, string) string { return level }
+		o.StepUp = func(context.Context, tenant.Principal) bool { return true }
+	})
+	return e, pp
+}
+
+const schedDef = `{"format":1,"id":"nightly","title":"Nightly","run":{"as":{"kind":"creator","delegation":"dlg-nightly"},"maxRuntimeMs":30000},
+ "triggers":[{"type":"schedule","everyMs":3600000},{"type":"manual"}],
+ "steps":[{"id":"q","type":"query","datasource":"d","language":"promql","query":"up"}]}`
+
+func TestCreatorDelegationLifecycle(t *testing.T) {
+	e, pp := delegEnv(t, "standard")
+	alice := sess("A", "alice")
+	e.create(alice, []byte(schedDef))
+	// without an approved delegation the workflow cannot run, not even by the creator
+	if _, _, err := e.s.Start(alice, StartRequest{Workflow: "nightly"}); status(err) != 403 {
+		t.Fatalf("no delegation: %v", err)
+	}
+	x, err := e.s.CreateDelegation(alice, "nightly", DelegationRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"query", "read"}; strings.Join(x.Ceiling, ",") != strings.Join(want, ",") {
+		t.Fatalf("ceiling %v (the steps need query and read, never write)", x.Ceiling)
+	}
+	if got := x.ExpiresAt.Sub(x.ApprovedAt); got != LevelLifetime["standard"] {
+		t.Fatalf("lifetime %v", got)
+	}
+	r := e.runWait(alice, "nightly", nil)
+	if r.State != StateSucceeded || r.Identity.Kind != "creator" || r.Identity.ID != "dlg-nightly" {
+		t.Fatalf("%s %+v %+v", r.State, r.Error, r.Identity)
+	}
+	// promotion after approval does not widen: the run credential is capped by the ceiling
+	pp.set("alice", "read", "write", "query", "admin")
+	e.runWait(alice, "nightly", nil)
+	last := e.be.principal[len(e.be.principal)-1]
+	if last.HasScope("write") || last.HasScope("admin") || !last.HasScope("query") {
+		t.Fatalf("promotion widened the run: %v", last.Scopes)
+	}
+	// demotion narrows at once: a run that needs a right it no longer has is denied, not retried
+	pp.set("alice", "read")
+	r = e.runWait(alice, "nightly", nil)
+	if r.State != StateFailed || r.Error.Class != ClassDenied {
+		t.Fatalf("demotion: %s %+v", r.State, r.Error)
+	}
+	pp.set("alice", "read", "write", "query")
+	// editing the steps invalidates the delegation until it is approved again
+	edited := strings.Replace(schedDef, `"query":"up"`, `"query":"up2"`, 1)
+	if _, err := e.s.Update(alice, "nightly", []byte(edited), 0, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := e.s.Start(alice, StartRequest{Workflow: "nightly"}); status(err) != 403 {
+		t.Fatalf("stale binding must refuse: %v", err)
+	}
+	ds, _ := e.s.ListDelegations(alice, "nightly")
+	if len(ds) != 1 || ds[0].Status != "stale" {
+		t.Fatalf("status %+v", ds)
+	}
+	if _, err := e.s.CreateDelegation(alice, "nightly", DelegationRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	if r := e.runWait(alice, "nightly", nil); r.State != StateSucceeded {
+		t.Fatalf("re-approved: %s %+v", r.State, r.Error)
+	}
+	// a title edit does not invalidate (the binding covers steps, run, triggers and parameters)
+	if _, err := e.s.Update(alice, "nightly", []byte(strings.Replace(edited, `"title":"Nightly"`, `"title":"Nightly report"`, 1)), 0, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := e.s.Start(alice, StartRequest{Workflow: "nightly"}); err != nil {
+		t.Fatalf("title edit: %v", err)
+	}
+	// a delegation cannot be started by a token, whatever its scopes (R54-03), and is never a credential at any endpoint
+	tok := token("A", "alice", "read", "run", "query")
+	if _, _, err := e.s.Start(tok, StartRequest{Workflow: "nightly"}); status(err) != 403 {
+		t.Fatalf("token start of a delegated workflow: %v", err)
+	}
+	if err := e.s.RevokeDelegation(alice, "dlg-nightly"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := e.s.Start(alice, StartRequest{Workflow: "nightly"}); status(err) != 403 {
+		t.Fatalf("revoked: %v", err)
+	}
+}
+
+func TestDelegationExpiryReviewAndLevels(t *testing.T) {
+	for lvl, want := range map[string]time.Duration{"open": 365 * 24 * time.Hour, "standard": 90 * 24 * time.Hour, "strict": 30 * 24 * time.Hour} {
+		e, _ := delegEnv(t, lvl)
+		alice := sess("A", "alice")
+		e.create(alice, []byte(schedDef))
+		x, err := e.s.CreateDelegation(alice, "nightly", DelegationRequest{ExpiresInDays: 4000})
+		if err != nil {
+			t.Fatalf("%s: %v", lvl, err)
+		}
+		if got := x.ExpiresAt.Sub(x.ApprovedAt); got != want {
+			t.Fatalf("%s: lifetime %v, want the ceiling %v (a longer request is cut)", lvl, got, want)
+		}
+		// expiry pauses the schedule
+		now := time.Now()
+		e.now = func() time.Time { return now.Add(want + time.Hour) }
+		if _, _, err := e.s.Start(alice, StartRequest{Workflow: "nightly"}); status(err) != 403 {
+			t.Fatalf("%s expired: %v", lvl, err)
+		}
+	}
+	// hardened needs four eyes, which are not built: refused, never silently accepted
+	e, _ := delegEnv(t, "hardened")
+	alice := sess("A", "alice")
+	e.create(alice, []byte(schedDef))
+	if _, err := e.s.CreateDelegation(alice, "nightly", DelegationRequest{}); status(err) != 501 {
+		t.Fatalf("hardened: %v", err)
+	}
+	// step-up is required at standard and strict
+	pp := &people{}
+	pp.set("alice", "read", "write", "query")
+	e2 := newEnv(t, func(o *Options, _ *env) { o.Principals = pp })
+	e2.create(alice, []byte(schedDef))
+	if _, err := e2.s.CreateDelegation(alice, "nightly", DelegationRequest{}); status(err) != 403 {
+		t.Fatalf("no step-up: %v", err)
+	}
+	// only a session approves
+	if _, err := e.s.CreateDelegation(token("A", "alice", "read", "write", "run"), "nightly", DelegationRequest{}); status(err) != 403 {
+		t.Fatalf("token approves: %v", err)
+	}
+}
+
+// the lifetime ceilings follow SECURITY-LEVELS C14 exactly (R55-01)
+func TestLifetimeCeilingsFollowTheC14Row(t *testing.T) {
+	b, err := os.ReadFile("../../../docs/SECURITY-LEVELS.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var row string
+	for _, l := range strings.Split(string(b), "\n") {
+		if strings.HasPrefix(l, "| C14 |") {
+			row = l
+		}
+	}
+	cells := strings.Split(row, "|")
+	if len(cells) < 7 {
+		t.Fatalf("C14 row: %q", row)
+	}
+	re := regexp.MustCompile(`up to (\d+) (year|days)`)
+	for i, lvl := range []string{"open", "standard", "strict", "hardened"} {
+		m := re.FindStringSubmatch(cells[3+i])
+		if m == nil {
+			t.Fatalf("level %s: no lifetime in %q", lvl, cells[3+i])
+		}
+		days := map[string]int{"year": 365, "days": 1}[m[2]]
+		n := 0
+		for _, c := range m[1] {
+			n = n*10 + int(c-'0')
+		}
+		if got := LevelLifetime[lvl]; got != time.Duration(n*days)*24*time.Hour {
+			t.Errorf("%s: code %v, C14 %q", lvl, got, cells[3+i])
+		}
+	}
+}
+
+func TestDelegationRefusesOtherWorkflowsAndPeople(t *testing.T) {
+	e, _ := delegEnv(t, "open")
+	alice, bob := sess("A", "alice"), sess("A", "bob")
+	e.create(alice, []byte(schedDef))
+	other := strings.Replace(strings.Replace(schedDef, `"id":"nightly"`, `"id":"other"`, 1), `"title":"Nightly"`, `"title":"Other"`, 1)
+	e.create(bob, []byte(other)) // bob's workflow names the same delegation id
+	if _, err := e.s.CreateDelegation(alice, "nightly", DelegationRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	// bob's workflow names alice's delegation: workflow id and approver must match
+	if _, _, err := e.s.Start(bob, StartRequest{Workflow: "other"}); status(err) != 403 {
+		t.Fatalf("a definition naming another workflow's delegation must be refused: %v", err)
+	}
+	// bob cannot approve, review or revoke alice's
+	if _, err := e.s.CreateDelegation(bob, "nightly", DelegationRequest{}); status(err) != 404 {
+		t.Fatalf("bob approves alice's workflow: %v", err)
+	}
+	if err := e.s.RevokeDelegation(bob, "dlg-nightly"); status(err) != 404 {
+		t.Fatalf("bob revokes: %v", err)
+	}
+	if _, err := e.s.ReviewDelegation(bob, "dlg-nightly"); status(err) != 404 {
+		t.Fatalf("bob reviews: %v", err)
+	}
+}
+
+func TestChildWorkflowEditInvalidatesTheParentDelegation(t *testing.T) {
+	e, _ := delegEnv(t, "open")
+	alice := sess("A", "alice")
+	child := `{"format":1,"id":"child","title":"Child","run":{"as":{"kind":"user"},"maxRuntimeMs":30000},"steps":[{"id":"w","type":"wait","durationMs":100}]}`
+	e.create(alice, []byte(child))
+	parent := `{"format":1,"id":"parent","title":"P","run":{"as":{"kind":"creator","delegation":"dlg-p"},"maxRuntimeMs":30000},"steps":[{"id":"c","type":"workflow.call","workflow":"child"}]}`
+	e.create(alice, []byte(parent))
+	if _, err := e.s.CreateDelegation(alice, "parent", DelegationRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	if r := e.runWait(alice, "parent", nil); r.State != StateSucceeded {
+		t.Fatalf("%s %+v", r.State, r.Error)
+	}
+	if _, err := e.s.Update(alice, "child", []byte(strings.Replace(child, `"durationMs":100`, `"durationMs":200`, 1)), 0, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := e.s.Start(alice, StartRequest{Workflow: "parent"}); status(err) != 403 {
+		t.Fatalf("the child was edited after approval: %v", err)
+	}
+}
+
+func TestRevocationCancelsRunningRunsAndPauses(t *testing.T) {
+	e, pp := delegEnv(t, "open")
+	alice := sess("A", "alice")
+	gate := make(chan struct{})
+	e.be.queryFn = blockOn(gate)
+	e.create(alice, []byte(schedDef))
+	if _, err := e.s.CreateDelegation(alice, "nightly", DelegationRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	r, _, err := e.s.Start(alice, StartRequest{Workflow: "nightly"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.waitState(alice, r.ID, StateRunning)
+	waitFor(t, "query reached", func() bool { e.be.mu.Lock(); defer e.be.mu.Unlock(); return len(e.be.queries) > 0 })
+	// the creator is removed: delegations are revoked and the run is cancelled
+	pp.remove("alice")
+	if err := e.s.RevokeCreatorAuthority(context.Background(), "A", "alice", "the creator was removed", false); err != nil {
+		t.Fatal(err)
+	}
+	got := e.waitTerminal(alice, r.ID)
+	if got.State != StateCancelled {
+		t.Fatalf("%s %+v", got.State, got.Error)
+	}
+	ds, _ := e.s.ListDelegations(alice, "nightly")
+	if len(ds) != 1 || ds[0].Status != "revoked" {
+		t.Fatalf("%+v", ds)
+	}
+	close(gate)
+}
+
+func TestServiceIdentitiesAreAStubUntilX35(t *testing.T) {
+	e := newEnv(t)
+	alice := sess("A", "alice")
+	svc := strings.Replace(schedDef, `{"kind":"creator","delegation":"dlg-nightly"}`, `{"kind":"service","identity":"svc-reports"}`, 1)
+	e.create(alice, []byte(svc)) // valid and stored
+	if _, _, err := e.s.Start(alice, StartRequest{Workflow: "nightly"}); status(err) != 501 {
+		t.Fatalf("no service identities yet: %v", err)
+	}
+	// a token cannot bind or start it
+	if _, err := e.s.Create(token("A", "alice", "read", "write", "run"), []byte(strings.Replace(svc, `"id":"nightly"`, `"id":"nightly2"`, 1)), false); status(err) != 403 {
+		t.Fatalf("a token binds a stored identity: %v", err)
+	}
+	var _ = authz.WorkflowType
+}

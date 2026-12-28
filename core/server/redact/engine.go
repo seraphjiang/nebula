@@ -32,6 +32,9 @@ const (
 	SinkAgentEgress Sink = "agent.egress"
 	SinkDebugRing   Sink = "debug.ring"
 	SinkMetricLabel Sink = "metric.label"
+	// SinkWorkflowRun is what a workflow run stores: parameters, step outputs and results (X41.2a, WORKFLOWS 9.4). Data the tenant
+	// queried is expected here, so strings may be long; the credential floor, field names and the size caps still apply.
+	SinkWorkflowRun Sink = "workflow.run"
 )
 
 // Profile is how strict a sink is. A sink spec has a minimum; the engine profile can only raise it (a level raises the floor).
@@ -187,6 +190,7 @@ func DefaultSinks() map[Sink]SinkSpec {
 		SinkAgentEgress: {Profile: ProfileProd, FloorOnly: true, Mark: MarkEgress, MaxInput: 256 << 10, MaxTotal: 2 << 20, NoBudget: true, MaxNodes: 1 << 16, MaxDepth: 64},
 		SinkDebugRing:   {Profile: ProfileDev, MaxString: 256 << 10, MaxInput: 256 << 10, MaxNodes: 1 << 16, MaxDepth: 32},
 		SinkMetricLabel: {Profile: ProfileStrict, MaxString: 64, MaskFreeText: true, Durable: true},
+		SinkWorkflowRun: {Profile: ProfileProd, MaxString: 8192, MaxInput: 64 << 10, MaxNodes: 1 << 17, MaxDepth: 32, MaxTotal: 2 << 20, Durable: true},
 	}
 }
 
