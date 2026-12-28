@@ -854,3 +854,60 @@ func TestAliasesGoWithErasureAndPurge(t *testing.T) {
 		t.Fatalf("purge: %v %d", err, count())
 	}
 }
+
+// R51-02: every managed key of a run is snapshotted before it moves, and a run that stops in the middle still leaves its report.
+func withSecondManagedKey(t *testing.T) {
+	t.Helper()
+	saved := managedKeys
+	managedKeys = append(append([]ManagedKey{}, saved...), ManagedKey{Ext: "nebula.other", Prefix: "boards:", Type: "nebula.other.board"})
+	t.Cleanup(func() { managedKeys = saved })
+}
+
+func TestMigrationSnapshotsEveryManagedKeyOfARun(t *testing.T) {
+	withSecondManagedKey(t)
+	e := newMEnv(t)
+	seedLegacy(t, e)
+	if _, err := e.kv.db.Exec(`INSERT INTO ext_kv(tenant,ext,owner,key,value,updated_at,shared) VALUES('A','nebula.other','u:alice','boards:b1','{"id":"b1"}','2026-01-01T00:00:00Z',0)`); err != nil {
+		t.Fatal(err)
+	}
+	rep, err := e.kv.MigrateManaged(bg, false)
+	if err != nil || rep.Run == "" {
+		t.Fatalf("%v %+v", err, rep)
+	}
+	if snapRows(e, `run='`+rep.Run+`' AND ext='nebula.other'`) != 1 || snapRows(e, `run='`+rep.Run+`' AND ext='`+dash+`'`) == 0 {
+		t.Fatal("a managed key of the run was moved without a snapshot")
+	}
+}
+
+func TestMigrationFailureMidRunKeepsTheReport(t *testing.T) {
+	withSecondManagedKey(t)
+	kv, err := Open(t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer kv.Close()
+	reg := authz.NewRegistry() // only the first type: the second key fails at the engine
+	for _, d := range ManagedTypes()[:1] {
+		if err := reg.Register(d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	eng, err := authz.New(authz.Config{Dir: t.TempDir(), Types: reg, Audit: &recAudit{}, Policy: authz.PolicyFunc(func(context.Context, string, string) bool { return true })})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer eng.Close()
+	kv.SetAccess(eng)
+	for _, r := range [][3]string{{dash, "u:alice", "dashboards:ok"}, {"nebula.other", "u:alice", "boards:bad"}} {
+		if _, err := kv.db.Exec(`INSERT INTO ext_kv(tenant,ext,owner,key,value,updated_at,shared) VALUES('A',?,?,?,'{}','2026-01-01T00:00:00Z',0)`, r[0], r[1], r[2]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := kv.MigrateManaged(bg, false); err == nil {
+		t.Fatal("the second key should fail")
+	}
+	var js string
+	if err := kv.db.QueryRow(`SELECT report FROM ext_kv_migrations WHERE run<>'done'`).Scan(&js); err != nil || !strings.Contains(js, "dashboards:ok") || !strings.Contains(js, `"failed"`) {
+		t.Fatalf("no report after a failed run: %v %s", err, js)
+	}
+}

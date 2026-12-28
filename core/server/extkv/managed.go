@@ -432,6 +432,7 @@ type MigrationReport struct {
 	DryRun bool            `json:"dryRun"`
 	Run    string          `json:"run,omitempty"` // id of the persisted run (ext_kv_migrations, and ext_kv_snapshot holds the rows as they were)
 	Lines  []MigrationLine `json:"lines"`
+	Failed string          `json:"failed,omitempty"` // set on a report saved after a run stopped on an error
 }
 
 // MigrateManaged moves documents of managed keys that still sit under the old owner markers ("u:<user>" and "t:") to the resource
@@ -446,27 +447,51 @@ func (s *Service) MigrateManaged(ctx context.Context, dryRun bool) (*MigrationRe
 	}
 	rep := &MigrationReport{DryRun: dryRun, Lines: []MigrationLine{}}
 	run := ""
+	// R51-02: the report is saved whatever happens after the first snapshot, so a failure in the middle of a run still leaves what was moved so far.
+	saved := false
+	save := func(cause error) error {
+		if run == "" || saved || len(rep.Lines) == 0 {
+			return nil
+		}
+		saved = true
+		out := *rep
+		if cause != nil {
+			out.Failed = cause.Error()
+		}
+		b, _ := json.Marshal(out)
+		if _, err := s.db.ExecContext(ctx, `INSERT INTO ext_kv_migrations(run,at,report) VALUES(?,?,?)`, run, time.Now().UTC().Format(time.RFC3339), string(b)); err != nil {
+			return fmt.Errorf("saving the migration report: %w", err)
+		}
+		rep.Run = run
+		return nil
+	}
+	fail := func(err error) (*MigrationReport, error) {
+		_ = save(err)
+		return nil, err
+	}
 	for _, m := range managedKeys {
 		type row struct{ tenant, owner, key, value string }
 		rows, err := s.db.QueryContext(ctx, `SELECT tenant, owner, key, value FROM ext_kv WHERE ext=? AND owner<>? AND substr(key,1,?)=? ORDER BY tenant, owner, key`, m.Ext, managedOwner, len(m.Prefix), m.Prefix)
 		if err != nil {
-			return nil, err
+			return fail(err)
 		}
 		var legacy []row
 		for rows.Next() {
 			var r row
 			if err := rows.Scan(&r.tenant, &r.owner, &r.key, &r.value); err != nil {
 				rows.Close()
-				return nil, err
+				return fail(err)
 			}
 			legacy = append(legacy, r)
 		}
 		rows.Close()
-		if !dryRun && len(legacy) > 0 && run == "" { // first change of this run: snapshot every row that is about to move
-			run = time.Now().UTC().Format("20060102T150405.000000000Z")
+		if !dryRun && len(legacy) > 0 { // snapshot the rows of every managed key of the run before the first of them moves (R51-02)
+			if run == "" {
+				run = time.Now().UTC().Format("20060102T150405.000000000Z")
+			}
 			if _, err := s.db.ExecContext(ctx, `INSERT INTO ext_kv_snapshot(run,tenant,ext,owner,key,value,updated_at,shared)
 				SELECT ?,tenant,ext,owner,key,value,updated_at,shared FROM ext_kv WHERE ext<>'' AND owner<>? AND ext=? AND substr(key,1,?)=?`, run, managedOwner, m.Ext, len(m.Prefix), m.Prefix); err != nil {
-				return nil, fmt.Errorf("snapshot before the move: %w", err)
+				return fail(fmt.Errorf("snapshot before the move: %w", err))
 			}
 		}
 		planned := map[string]bool{} // keys this dry run has already given out
@@ -493,7 +518,7 @@ func (s *Service) MigrateManaged(ctx context.Context, dryRun bool) (*MigrationRe
 				ref := authz.Ref{Tenant: r.tenant, Type: m.Type, ID: newKey}
 				exOwner, ex, err := s.acl.Exists(ctx, ref)
 				if err != nil {
-					return nil, err
+					return fail(err)
 				}
 				if ex && exOwner != owner { // someone else's
 					continue
@@ -514,7 +539,7 @@ func (s *Service) MigrateManaged(ctx context.Context, dryRun bool) (*MigrationRe
 			}
 			ref := authz.Ref{Tenant: r.tenant, Type: m.Type, ID: newKey}
 			if _, _, err := s.acl.Adopt(ctx, ref, authz.AdoptOpts{Owner: owner, Grants: grants, Source: "migration"}); err != nil {
-				return nil, err
+				return fail(err)
 			}
 			val := r.value
 			if renamed {
@@ -522,16 +547,12 @@ func (s *Service) MigrateManaged(ctx context.Context, dryRun bool) (*MigrationRe
 			}
 			if _, err := s.db.ExecContext(ctx, `UPDATE ext_kv SET owner=?, key=?, value=? WHERE tenant=? AND ext=? AND owner=? AND key=?`,
 				managedOwner, newKey, val, r.tenant, m.Ext, r.owner, r.key); err != nil {
-				return nil, err
+				return fail(err)
 			}
 		}
 	}
-	if run != "" && len(rep.Lines) > 0 {
-		b, _ := json.Marshal(rep)
-		if _, err := s.db.ExecContext(ctx, `INSERT INTO ext_kv_migrations(run,at,report) VALUES(?,?,?)`, run, time.Now().UTC().Format(time.RFC3339), string(b)); err != nil {
-			return nil, fmt.Errorf("saving the migration report: %w", err)
-		}
-		rep.Run = run
+	if err := save(nil); err != nil {
+		return nil, err
 	}
 	return rep, nil
 }
