@@ -861,3 +861,8 @@ Recommended order across the three: X43.2 and X43.3 first (so new services are b
 ### Reviewer pass 70 (workflows consent), main may deploy; fixes delegated to the X41.3 agent
 - R70-01 minor (security): delegation approval not bound to the version the approver saw; add version/binding hash to the create-delegation body, 409 on mismatch.
 - R70-02 minor: Approve dialog preview is a client estimate; use the server dryRun ceiling, drop scopes narrow() never lends, list dashboard.refresh/action.call targets and child workflows, reword the promise.
+
+### Reviewer pass 71 (workflow delegation binding), delegated to the X41.3 agent; the branch merges after these
+- R71-01 minor (security): approval binds the parent version but not the child workflows; bindingHash from the preview, 409 on mismatch.
+- R71-02 minor: absent/zero/negative version still approves the latest; require positive version and bindingHash (400 version_required).
+- R71-03 nit: do not return the children definition hash map to callers who cannot read those children.
