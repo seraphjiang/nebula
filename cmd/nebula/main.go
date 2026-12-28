@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"nebula.dev/nebula/api"
+	devsup "nebula.dev/nebula/core/dev"
 	"nebula.dev/nebula/core/server/config"
 	"nebula.dev/nebula/core/server/corr"
 	"nebula.dev/nebula/core/server/events"
@@ -294,7 +295,7 @@ func serve(args []string) error {
 		return err
 	case <-ctx.Done():
 	}
-	sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	sctx, cancel := context.WithTimeout(context.Background(), devsup.ServerShutdownGrace)
 	defer cancel()
 	log.Info("shutting down")
 	return hs.Shutdown(sctx)

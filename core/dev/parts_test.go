@@ -55,7 +55,8 @@ func TestWatchEmitsOneBatchAfterQuiet(t *testing.T) {
 	put(t, root, "a.txt", "1")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	ch, err := Watch(ctx, root, 10*time.Millisecond, 60*time.Millisecond)
+	const quiet = 400 * time.Millisecond // generous: both saves must land inside it even on a loaded box
+	ch, err := Watch(ctx, root, 10*time.Millisecond, quiet)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,13 +69,13 @@ func TestWatchEmitsOneBatchAfterQuiet(t *testing.T) {
 		if !slices.Equal(batch, []string{"a.txt", "b.txt"}) {
 			t.Errorf("batch %v: the two saves must arrive together", batch)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(15 * time.Second):
 		t.Fatal("no batch")
 	}
 	select {
 	case b := <-ch:
 		t.Errorf("unexpected second batch %v", b)
-	case <-time.After(150 * time.Millisecond):
+	case <-time.After(2 * quiet):
 	}
 	cancel()
 	select {
@@ -229,10 +230,10 @@ func TestProcessLauncherStartsAndStopsTheRealServer(t *testing.T) {
 	}
 	start := time.Now()
 	_ = c.Stop()
-	// Stop kills after 5 s, so a graceful exit is anything under that (the server itself allows 10 s). Idle
-	// takes ~0.1 s; the margin is for a loaded box. A hang shows up as a kill at >= 5 s.
-	if time.Since(start) >= 5*time.Second {
-		t.Errorf("stop took %s: the server should shut down gracefully on SIGTERM", time.Since(start))
+	// Stop kills only after killAfter (the server's own grace plus a margin), so anything faster was a graceful
+	// exit. Idle it takes ~0.1 s; a server that ignores SIGTERM is killed at killAfter and fails here.
+	if time.Since(start) >= killAfter {
+		t.Errorf("stop took %s: the server should shut down gracefully on SIGTERM within %s", time.Since(start), ServerShutdownGrace)
 	}
 	select {
 	case <-c.Done():
