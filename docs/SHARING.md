@@ -61,3 +61,8 @@ See ADR 0004 section 10: personal documents stay private, workspace documents st
 | "Everyone should see this board on the TV." | Quick choice Everyone can view (needs the policy to allow it, default yes). |
 | "Alice left." | Admin sees her private resources under Access > Orphaned, reassigns them (audited) or deletes them. |
 | "Why can Bob see this?" | Admin simulator: "Bob is in Ops, which was granted Can view by Alice on 3 March". |
+
+## 8. Document ids and collisions (R51-03)
+
+A person who creates a personal document with an id that someone else already uses gets the same answer as for a free id: success, naming the id they chose. Behind it the server stores the document under that id plus a random suffix, rewrites the document's own `id` field to match, and remembers the mapping for that person (table `ext_kv_alias`), so their reads, updates and deletes by the id they chose keep working. What the person lists, and what others they share it with see, is the stored id. Nothing about other people's ids can be learned from a create, so there is no rate limit to bypass; the operator sees an audit row `extstorage.id_collision` (outcome ok, actor, requested id, stored id). Existing documents keep their ids and URLs. Residual: a workspace (tenant scope) create by an admin on an id held by someone's private document is still refused (admin only, the admin cannot read that document either).
+

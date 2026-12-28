@@ -42,13 +42,19 @@ func (s *Service) ExpireSnapshots(ctx context.Context, retention time.Duration) 
 
 // EraseUser deletes the snapshot rows that belong to one person (the erasure hook of a removed user, S-029).
 func (s *Service) EraseUser(ctx context.Context, tenantID, userID string) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM ext_kv_snapshot WHERE tenant=? AND owner=?`, tenantID, "u:"+userID)
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM ext_kv_snapshot WHERE tenant=? AND owner=?`, tenantID, "u:"+userID); err != nil {
+		return err
+	}
+	_, err := s.db.ExecContext(ctx, `DELETE FROM ext_kv_alias WHERE tenant=? AND owner=?`, tenantID, userID)
 	return err
 }
 
 // PurgeTenant deletes the snapshot rows of a tenant (called when a tenant is deleted).
 func (s *Service) PurgeTenant(ctx context.Context, tenantID string) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM ext_kv_snapshot WHERE tenant=?`, tenantID)
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM ext_kv_snapshot WHERE tenant=?`, tenantID); err != nil {
+		return err
+	}
+	_, err := s.db.ExecContext(ctx, `DELETE FROM ext_kv_alias WHERE tenant=?`, tenantID)
 	return err
 }
 

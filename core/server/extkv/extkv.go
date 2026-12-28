@@ -63,6 +63,9 @@ var migrations = []string{
 	// each run and marks the move as done so a start does not scan again.
 	`CREATE TABLE ext_kv_snapshot (run TEXT NOT NULL, tenant TEXT NOT NULL, ext TEXT NOT NULL, owner TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, updated_at TEXT NOT NULL, shared INTEGER NOT NULL)`,
 	`CREATE TABLE ext_kv_migrations (run TEXT PRIMARY KEY, at TEXT NOT NULL, report TEXT NOT NULL)`,
+	// R51-03: a managed id that was already used by someone else is stored under another key; the person who asked keeps using the id they chose
+	// (owner, key) -> the stored key (managed.go aliasFor).
+	`CREATE TABLE ext_kv_alias (tenant TEXT NOT NULL, ext TEXT NOT NULL, owner TEXT NOT NULL, key TEXT NOT NULL, internal TEXT NOT NULL, PRIMARY KEY (tenant, ext, owner, key))`,
 }
 
 // Guard tells the storage API which extensions the calling tenant runs and what they were granted. It is how a
@@ -86,7 +89,6 @@ type Service struct {
 	limits Limits
 	guard  Guard
 	audit  Auditor
-	taken  *probeLimit   // R50-01: collisions with other people's managed ids, per person
 	acl    *authz.Engine // resource authorization of the managed keys (managed.go)
 }
 
@@ -105,7 +107,7 @@ func Open(dir string, limits Limits) (*Service, error) {
 	if limits == nil {
 		limits = func() (int, int) { return 262144, 2000 }
 	}
-	return &Service{db: db, limits: limits, taken: newProbeLimit(20, time.Minute)}, nil
+	return &Service{db: db, limits: limits}, nil
 }
 
 func (s *Service) Close() error { return s.db.Close() }
@@ -116,6 +118,9 @@ func (s *Service) PurgeExt(ctx context.Context, tenantID, ext string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM ext_kv WHERE tenant=? AND ext=?`, tenantID, ext)
 	if err == nil { // R51-01: the pre-move copies of its documents go too
 		_, err = s.db.ExecContext(ctx, `DELETE FROM ext_kv_snapshot WHERE tenant=? AND ext=?`, tenantID, ext)
+	}
+	if err == nil {
+		_, err = s.db.ExecContext(ctx, `DELETE FROM ext_kv_alias WHERE tenant=? AND ext=?`, tenantID, ext)
 	}
 	if err == nil && s.acl != nil {
 		for _, m := range managedKeys {

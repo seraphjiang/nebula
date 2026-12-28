@@ -2,8 +2,10 @@ package extkv
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -100,6 +102,12 @@ func (s *Service) mGet(ctx context.Context, p tenant.Principal, m ManagedKey, sc
 		return nil, errBadPerson
 	}
 	ap := authz.FromTenant(p)
+	asked := key
+	if scope == "user" { // R51-03: the key a person created is theirs even when the stored key had to differ
+		if k2 := s.aliasFor(ctx, p, m, key); k2 != "" {
+			key = k2
+		}
+	}
 	ref := authz.Ref{Tenant: p.TenantID, Type: m.Type, ID: key}
 	if d := s.acl.Can(ctx, ap, authz.Read, ref); !d.Allow {
 		if d.Err != nil {
@@ -114,7 +122,7 @@ func (s *Service) mGet(ctx context.Context, p tenant.Principal, m ManagedKey, sc
 	if !scopeMatches(scope, owner, p.UserID) {
 		return nil, nil
 	}
-	it := Item{Key: key}
+	it := Item{Key: asked}
 	var v string
 	var sh int
 	err = s.db.QueryRowContext(ctx, `SELECT value, updated_at, shared FROM ext_kv WHERE tenant=? AND ext=? AND owner=? AND key=?`, p.TenantID, m.Ext, managedOwner, key).Scan(&v, &it.UpdatedAt, &sh)
@@ -210,23 +218,26 @@ func (s *Service) mPut(ctx context.Context, p tenant.Principal, m ManagedKey, sc
 		return nil, fmt.Errorf("%w: %d bytes, limit %d", errTooBig, len(value), maxBytes)
 	}
 	ap := authz.FromTenant(p)
+	asked := key // what the caller named; the answer always names it, whatever the stored key is (R51-03)
+	if scope == "user" {
+		if k2 := s.aliasFor(ctx, p, m, key); k2 != "" { // an earlier create of this id had to be stored under another key
+			value = rewriteValueID(value, strings.TrimPrefix(key, m.Prefix), strings.TrimPrefix(k2, m.Prefix))
+			key = k2
+		}
+	}
 	ref := authz.Ref{Tenant: p.TenantID, Type: m.Type, ID: key}
 	owner, found, err := s.acl.Exists(ctx, ref)
 	if err != nil {
 		return nil, apierr.Internal()
 	}
+	// R51-03: an id that someone else already uses is not an error and not a different answer. The document is stored under a key the
+	// server picks (the requested id plus a random suffix), the person's own id keeps working for them through ext_kv_alias, and the
+	// answer is the one a free id gets. So a create tells nothing about other people's ids, and there is no per-process limiter to bypass.
+	collide := found && scope == "user" && owner != p.UserID
+	aliasOf := ""
 	created := false
 	switch {
-	case found:
-		if scope == "user" && owner != p.UserID {
-			// The id is in use by someone else. The answer is the same hidden 404 as for no access, every hit is audited and a person
-			// can only run into other people's ids a few times a minute (R50-01), so ids cannot be enumerated or squatted by guessing.
-			s.auditTaken(ctx, p, m, key)
-			if !s.taken.allow(p.TenantID + "|" + p.UserID) {
-				return nil, apierr.RateLimited("too many attempts on ids that belong to other people", "Wait a minute and use a fresh id.", time.Minute)
-			}
-			return nil, authz.APIError(&authz.DenialError{Hidden: true, Reason: "taken"})
-		}
+	case found && !collide:
 		if d := s.acl.Can(ctx, ap, authz.Write, ref); !d.Allow {
 			if d.Err != nil {
 				return nil, apierr.Internal()
@@ -251,10 +262,26 @@ func (s *Service) mPut(ctx context.Context, p tenant.Principal, m ManagedKey, sc
 			return nil, authz.APIError(&authz.DenialError{Hidden: d.Hidden, Reason: d.Reason, Err: d.Err})
 		}
 		if !dry {
-			if err := s.acl.Create(ctx, ap, ref, authz.CreateOpts{}); err != nil {
+			for try := 0; ; try++ {
+				cand := key
+				if collide {
+					cand, aliasOf = freshKey(m, asked), asked
+				}
+				ref.ID = cand
+				err := s.acl.Create(ctx, ap, ref, authz.CreateOpts{})
+				if err == nil {
+					key, created = cand, true
+					break
+				}
+				if errors.Is(err, authz.ErrExists) && try < 5 { // lost a race for the id: same treatment as a taken id
+					collide = true
+					continue
+				}
 				return nil, authz.APIError(err)
 			}
-			created = true
+			if aliasOf != "" {
+				value = rewriteValueID(value, strings.TrimPrefix(aliasOf, m.Prefix), strings.TrimPrefix(key, m.Prefix))
+			}
 		}
 	default: // a new workspace document
 		if d := s.acl.Can(ctx, ap, authz.CreateShared, ref); !d.Allow {
@@ -271,7 +298,7 @@ func (s *Service) mPut(ctx context.Context, p tenant.Principal, m ManagedKey, sc
 		}
 	}
 	if dry {
-		return &Item{Key: key, Value: value}, nil
+		return &Item{Key: asked, Value: value}, nil
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
 	sh, keep := 0, 1
@@ -286,18 +313,62 @@ func (s *Service) mPut(ctx context.Context, p tenant.Principal, m ManagedKey, sc
 		p.TenantID, m.Ext, managedOwner, key, string(value), now, sh, keep)
 	if err != nil {
 		if created {
+			ref.ID = key
 			_ = s.acl.Remove(ctx, ref) // no data, no resource
 		}
 		return nil, err
 	}
-	return &Item{Key: key, Value: value, UpdatedAt: now, Shared: isShared(m.Ext, key, sh)}, nil
+	if aliasOf != "" {
+		if _, err := s.db.ExecContext(ctx, `INSERT OR REPLACE INTO ext_kv_alias(tenant,ext,owner,key,internal) VALUES(?,?,?,?,?)`, p.TenantID, m.Ext, p.UserID, aliasOf, key); err != nil {
+			ref.ID = key
+			_, _ = s.db.ExecContext(ctx, `DELETE FROM ext_kv WHERE tenant=? AND ext=? AND owner=? AND key=?`, p.TenantID, m.Ext, managedOwner, key)
+			_ = s.acl.Remove(ctx, ref)
+			return nil, err
+		}
+		s.auditTaken(ctx, p, m, aliasOf, key)
+	}
+	return &Item{Key: asked, Value: value, UpdatedAt: now, Shared: isShared(m.Ext, asked, sh)}, nil
 }
 
-func (s *Service) auditTaken(ctx context.Context, p tenant.Principal, m ManagedKey, key string) {
+// auditTaken records that a requested id was already in use and the document was stored under another key. The caller is told
+// nothing; the row is for the operator (extstorage.id_collision, outcome ok).
+func (s *Service) auditTaken(ctx context.Context, p tenant.Principal, m ManagedKey, asked, stored string) {
 	if s.audit == nil {
 		return
 	}
-	_ = s.audit.Record(ctx, audit.Entry{Action: "extstorage.id_collision", Target: m.Type + "/" + key, Outcome: "denied", Tenant: p.TenantID, Actor: p.UserID})
+	_ = s.audit.Record(ctx, audit.Entry{Action: "extstorage.id_collision", Target: m.Type + "/" + asked, Outcome: "ok", Tenant: p.TenantID, Actor: p.UserID, Detail: map[string]any{"storedAs": stored}})
+}
+
+// aliasFor returns the stored key behind a key this person created while it was taken, or "" when there is none (or it is gone or no longer theirs).
+func (s *Service) aliasFor(ctx context.Context, p tenant.Principal, m ManagedKey, key string) string {
+	var in string
+	if s.db.QueryRowContext(ctx, `SELECT internal FROM ext_kv_alias WHERE tenant=? AND ext=? AND owner=? AND key=?`, p.TenantID, m.Ext, p.UserID, key).Scan(&in) != nil {
+		return ""
+	}
+	if o, ok, err := s.acl.Exists(ctx, authz.Ref{Tenant: p.TenantID, Type: m.Type, ID: in}); err != nil || !ok || o != p.UserID {
+		return ""
+	}
+	return in
+}
+
+// freshKey is the requested key plus a random suffix, within the key length limit.
+func freshKey(m ManagedKey, asked string) string {
+	var b [6]byte
+	_, _ = rand.Read(b[:])
+	const al = "0123456789abcdefghijklmnopqrstuvwxyz"
+	suf := []byte{'-'}
+	for _, c := range b {
+		suf = append(suf, al[int(c)%len(al)])
+	}
+	if len(asked) > 120 {
+		asked = asked[:120]
+	}
+	return asked + string(suf)
+}
+
+// rewriteValueID sets the document's own "id" field to newID when it names oldID (the stored key changed, the document follows).
+func rewriteValueID(v json.RawMessage, oldID, newID string) json.RawMessage {
+	return json.RawMessage(rewriteID(string(v), oldID, newID))
 }
 
 func (s *Service) mDelete(ctx context.Context, p tenant.Principal, m ManagedKey, scope, key string, dry bool) error {
@@ -308,6 +379,11 @@ func (s *Service) mDelete(ctx context.Context, p tenant.Principal, m ManagedKey,
 		return errBadPerson
 	}
 	ap := authz.FromTenant(p)
+	if scope == "user" {
+		if k2 := s.aliasFor(ctx, p, m, key); k2 != "" {
+			key = k2
+		}
+	}
 	ref := authz.Ref{Tenant: p.TenantID, Type: m.Type, ID: key}
 	owner, found, err := s.acl.Exists(ctx, ref)
 	if err != nil {
@@ -335,6 +411,7 @@ func (s *Service) mDelete(ctx context.Context, p tenant.Principal, m ManagedKey,
 	if err := s.acl.Delete(ctx, ap, ref); err != nil {
 		return authz.APIError(err)
 	}
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM ext_kv_alias WHERE tenant=? AND ext=? AND internal=?`, p.TenantID, m.Ext, key)
 	return nil
 }
 
