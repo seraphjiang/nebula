@@ -198,7 +198,7 @@ check("X26 feedback update, delete and export need the admin scope", ["feedbackU
 // X35.3 service identities (S-087, S-088, S-098, S-099): x-nebula-service opens an operation to `nbsi_` credentials and nothing else does. Mirrors spec.CheckService.
 {
   const svcOps = ops.filter((x) => x.op["x-nebula-service"] === true);
-  const closed = ["/v1/auth", "/v1/tokens", "/v1/access", "/v1/service-identities", "/v1/agent", "/v1/ext", "/v1/extensions", "/mcp", "/oauth"];
+  const closed = ["/v1/auth", "/v1/tokens", "/v1/access", "/v1/service-identities", "/v1/agent", "/v1/notify", "/v1/alerting", "/v1/ext", "/v1/extensions", "/mcp", "/oauth"];
   check("X35.3 some read operations are open to service credentials", svcOps.length > 0 && svcOps.every((x) => ["read", "query", "write", "run"].includes(x.op["x-nebula-scope"])));
   check("X35.3 no service operation is public, session only, secret returning, an MCP write, admin scoped or under a closed prefix",
     svcOps.every((x) => !(x.op.security && x.op.security.length === 0) && !x.op["x-nebula-session-only"] && !x.op["x-nebula-secret-response"] && !(x.op["x-nebula-mcp"] && x.op["x-nebula-mcp"].readOnly !== true) && !closed.some((c) => x.path === c || x.path.startsWith(c + "/")) && !/delegation|token/i.test(x.op.operationId)),

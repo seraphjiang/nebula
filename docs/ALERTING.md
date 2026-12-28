@@ -1,6 +1,6 @@
 # Alerting and anomaly detection (design, X34.1)
 
-Status: design, 2026-12-28. Nothing is built. Decision record: `docs/adr/0010-alerting-and-notifications.md`; the delivery side is `docs/NOTIFICATIONS.md`; the clock and the runner are `docs/SCHEDULER.md` and `docs/SERVICE-IDENTITIES.md` (ADR 0009). Threats: `docs/SECURITY-DESIGN-REVIEW.md` section 7g (S-105 to S-120). Requirement: `docs/REQUIREMENTS.md` ("Alerting, anomaly detection and notifications"); R47-08.
+Status: design, 2026-12-28. Built: the store, state machine, history, label registry, approval and API (X34.2d-1). Not yet built: silences, routing policy, receivers, `ctx.alerts`, the evaluator. Decision record: `docs/adr/0010-alerting-and-notifications.md`; the delivery side is `docs/NOTIFICATIONS.md`; the clock and the runner are `docs/SCHEDULER.md` and `docs/SERVICE-IDENTITIES.md` (ADR 0009). Threats: `docs/SECURITY-DESIGN-REVIEW.md` section 7g (S-105 to S-120). Requirement: `docs/REQUIREMENTS.md` ("Alerting, anomaly detection and notifications"); R47-08.
 
 ## 1. Shape
 

@@ -224,6 +224,12 @@ func denial(d authz.Decision) error {
 	return apierr.Forbidden("forbidden_resource", "you do not have access to do that", "Ask the owner of the identity for access.")
 }
 
+// RequireUse is the check of another module that binds work to an identity (the alert rule groups): the person holds `use` on it. It answers
+// a refusal exactly like the identity's own routes do.
+func (s *Service) RequireUse(ctx context.Context, p tenant.Principal, id string) error {
+	return s.need(ctx, p, authz.Use, id)
+}
+
 func (s *Service) need(ctx context.Context, p tenant.Principal, action, id string) error {
 	if s.o.Authz == nil {
 		return apierr.Internal() // fail closed: no engine, no access

@@ -31,18 +31,7 @@ func init() {
 				}
 			}
 			if cf := env.Config; cf != nil {
-				lvl := cf.String("serviceidentity.level") // the interim level until the security levels land (X37.2), like service identities
-				o.Level = func(context.Context, string) string { return lvl }
-				o.ThirdParty = func(ctx context.Context, _ string) bool { return cf.For(ctx).Bool(notify.KeyThirdParty) }
-				o.AllowedHosts = func(context.Context) []string { return cf.List(notify.KeyAllowedHosts) }
-				o.InternalHosts = func(context.Context) []string { return cf.List(notify.KeyInternalHosts) }
-				o.Origin = func(ctx context.Context, _ string) string { return cf.For(ctx).String(notify.KeyLinkOrigin) }
-				o.SystemReceivers = func(ctx context.Context, _ string) []string { return cf.For(ctx).List(notify.KeySystemReceivers) }
-				o.Limits = func(ctx context.Context, _ string) notify.Limits {
-					v := cf.For(ctx)
-					return notify.Limits{TenantPerMin: int(v.Int(notify.KeyRateTenantPerMin)), ChannelPerMin: int(v.Int(notify.KeyRateChannelPerMin)), RecipientPerHour: int(v.Int(notify.KeyRateRecipientHour)),
-						MaxRecipients: int(v.Int(notify.KeyMaxRecipients)), StormThreshold: int(v.Int(notify.KeyStormThreshold)), QueueMax: int(v.Int(notify.KeyQueueMax)), RetryMax: int(v.Int(notify.KeyRetryMax))}
-				}
+				wireNotifyConfig(cf, &o)
 			}
 			if env.Cat != nil {
 				o.Types = func(ctx context.Context, id string) (notify.ChannelType, bool) { return channelTypeFor(ctx, env, id) }
@@ -59,6 +48,36 @@ func init() {
 			return notifyapi.Module(svc), c, nil
 		}
 	}})
+}
+
+// notifyView is the configuration of one tenant. The dispatcher, the storm sweep and the signals run on a background context with no principal,
+// and config.For takes the tenant from the principal, so the tenant argument of every option function becomes one here (R89-01); a context that
+// already carries a principal (a request) is left alone.
+func notifyView(cf *config.Config, ctx context.Context, tn string) config.View {
+	if _, ok := tenant.PrincipalFrom(ctx); !ok && tn != "" {
+		ctx = tenant.WithPrincipal(ctx, tenant.Principal{TenantID: tn, UserID: "_notify", AuthMethod: tenant.AuthService})
+	}
+	return cf.For(ctx)
+}
+
+// wireNotifyConfig reads the notification limits and policy keys live, per tenant.
+func wireNotifyConfig(cf *config.Config, o *notify.Options) {
+	lvl := cf.String("serviceidentity.level") // the interim level until the security levels land (X37.2), like service identities
+	o.Level = func(context.Context, string) string { return lvl }
+	o.ThirdParty = func(ctx context.Context, tn string) bool { return notifyView(cf, ctx, tn).Bool(notify.KeyThirdParty) }
+	o.AllowedHosts = func(context.Context) []string { return cf.List(notify.KeyAllowedHosts) }
+	o.InternalHosts = func(context.Context) []string { return cf.List(notify.KeyInternalHosts) }
+	o.Origin = func(ctx context.Context, tn string) string {
+		return notifyView(cf, ctx, tn).String(notify.KeyLinkOrigin)
+	}
+	o.SystemReceivers = func(ctx context.Context, tn string) []string {
+		return notifyView(cf, ctx, tn).List(notify.KeySystemReceivers)
+	}
+	o.Limits = func(ctx context.Context, tn string) notify.Limits {
+		v := notifyView(cf, ctx, tn)
+		return notify.Limits{TenantPerMin: int(v.Int(notify.KeyRateTenantPerMin)), ChannelPerMin: int(v.Int(notify.KeyRateChannelPerMin)), RecipientPerHour: int(v.Int(notify.KeyRateRecipientHour)),
+			MaxRecipients: int(v.Int(notify.KeyMaxRecipients)), StormThreshold: int(v.Int(notify.KeyStormThreshold)), QueueMax: int(v.Int(notify.KeyQueueMax)), RetryMax: int(v.Int(notify.KeyRetryMax))}
+	}
 }
 
 // currentNotify is the notification service (nil when it is not served); alerting, reports and the scheduler send through it.

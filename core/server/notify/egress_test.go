@@ -45,6 +45,7 @@ func TestDialerRefusesInternalAnswers(t *testing.T) {
 		{"reserved class E", "e.example.com", []string{"240.0.0.1"}},
 		{"limited broadcast", "bcast.example.com", []string{"255.255.255.255"}},
 		{"6to4 relay anycast", "relay.example.com", []string{"192.88.99.1"}},
+		{"local use nat64 wrapping loopback", "nat64lu.example.com", []string{"64:ff9b:1::7f00:1"}},
 		{"teredo", "teredo.example.com", []string{"2001:0:4136:e378:8000:63bf:3fff:fdd2"}},
 	} {
 		d := NewDialer(DialerOptions{Resolve: fixed(c.addrs...)})

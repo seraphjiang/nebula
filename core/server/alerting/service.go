@@ -1,0 +1,563 @@
+package alerting
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/base32"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"time"
+
+	"nebula.dev/nebula/core/server/apierr"
+	"nebula.dev/nebula/core/server/audit"
+	"nebula.dev/nebula/core/server/authz"
+	"nebula.dev/nebula/core/server/notify"
+	"nebula.dev/nebula/core/server/tenant"
+)
+
+// Auditor records audit rows. Definition changes are refused without one (fail closed).
+type Auditor interface {
+	Record(ctx context.Context, e audit.Entry) error
+}
+
+// Options wire the service to the rest of the server.
+type Options struct {
+	Authz *authz.Engine
+	Audit Auditor
+	// Labels returns the label registry of a tenant (nil: empty, so no rule may carry labels).
+	Labels func(ctx context.Context, tenantID string) LabelRegistry
+	Limits func(ctx context.Context, tenantID string) Limits
+	// Level returns the security level of the tenant (nil: standard). StepUp reports a recent confirmation of identity; approving a group needs it
+	// above `open` until X32.3 (four eyes at hardened, X37.4).
+	Level  func(ctx context.Context, tenantID string) string
+	StepUp func(ctx context.Context, p tenant.Principal) bool
+	// IdentityOK checks that the person may bind a group to a service identity: it exists, has purpose `alert` and the person holds `use` on it.
+	// Nil: refused (fail closed), so a server that does not wire it cannot bind groups.
+	IdentityOK func(ctx context.Context, p tenant.Principal, identity string) error
+	// MinInterval is the floor of a group interval (scheduler.min_interval_sec, at least 30 s at open and standard, 60 s above).
+	MinInterval func(ctx context.Context, tenantID string) time.Duration
+	// HistoryDays is the retention of alert history (config alerting.history_days; the level caps it).
+	HistoryDays func(ctx context.Context, tenantID string) int
+	Now         func() time.Time
+	Log         *slog.Logger
+}
+
+// Service is the alerting store: groups, rules, instances and history.
+type Service struct {
+	o  Options
+	db *db
+}
+
+// Open opens the module database in dir (empty: memory).
+func Open(dir string, o Options) (*Service, error) {
+	if o.Now == nil {
+		o.Now = time.Now
+	}
+	if o.Log == nil {
+		o.Log = slog.New(slog.NewTextHandler(io.Discard, nil))
+	}
+	d, err := openDB(dir)
+	if err != nil {
+		return nil, err
+	}
+	return &Service{o: o, db: d}, nil
+}
+
+// Close closes the database.
+func (s *Service) Close() error { return s.db.Close() }
+
+var idAlphabet = base32.NewEncoding("abcdefghijklmnopqrstuvwxyz234567").WithPadding(base32.NoPadding)
+
+func newID(prefix string) string {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	return prefix + idAlphabet.EncodeToString(b)[:26]
+}
+
+func (s *Service) level(ctx context.Context, tn string) string {
+	if s.o.Level != nil {
+		switch l := s.o.Level(ctx, tn); l {
+		case "open", "standard", "strict", "hardened":
+			return l
+		}
+	}
+	return "standard"
+}
+
+func (s *Service) limits(ctx context.Context, tn string) Limits {
+	if s.o.Limits != nil {
+		return s.o.Limits(ctx, tn)
+	}
+	return DefaultLimits()
+}
+
+func (s *Service) labels(ctx context.Context, tn string) LabelRegistry {
+	if s.o.Labels != nil {
+		return s.o.Labels(ctx, tn)
+	}
+	return nil
+}
+
+func (s *Service) minInterval(ctx context.Context, tn string) time.Duration {
+	if s.o.MinInterval != nil {
+		return s.o.MinInterval(ctx, tn)
+	}
+	if l := s.level(ctx, tn); l == "open" || l == "standard" {
+		return 30 * time.Second
+	}
+	return time.Minute
+}
+
+// strong is the approval strength: none at open, step-up at standard and strict (refused until X32.3 provides it), four eyes at hardened.
+func (s *Service) strong(ctx context.Context, p tenant.Principal, what string) error {
+	switch s.level(ctx, p.TenantID) {
+	case "hardened":
+		return apierr.New(501, "four_eyes_unavailable", "a second approver is needed at this security level and approvals by two people are not available yet", "Ask an operator.")
+	case "standard", "strict":
+		if s.o.StepUp == nil || !s.o.StepUp(ctx, p) {
+			return apierr.Forbidden("step_up_required", "confirm your identity again to "+what, "Sign in again and retry.")
+		}
+	}
+	return nil
+}
+
+func (s *Service) auditThen(ctx context.Context, e audit.Entry, commit func() error) error {
+	if s.o.Audit == nil {
+		return apierr.New(503, "audit_unavailable", "the audit log is not available", "Try again later; nothing was changed.")
+	}
+	e.Outcome = "ok"
+	if err := s.o.Audit.Record(ctx, e); err != nil {
+		return apierr.New(503, "audit_unavailable", "the audit log is not available", "Try again later; nothing was changed.")
+	}
+	if err := commit(); err != nil {
+		e.Outcome = "failed"
+		_ = s.o.Audit.Record(ctx, e)
+		return err
+	}
+	return nil
+}
+
+func (s *Service) auditSystem(tn, action, target, outcome string, detail map[string]any) {
+	if s.o.Audit == nil {
+		return
+	}
+	if err := s.o.Audit.Record(context.Background(), audit.Entry{Action: action, Target: target, Outcome: outcome, Tenant: tn, Actor: "_alerting", Detail: detail}); err != nil {
+		s.o.Log.Warn("alerting: audit row not written", "action", action)
+	}
+}
+
+func person(ctx context.Context) (tenant.Principal, error) {
+	p, ok := tenant.PrincipalFrom(ctx)
+	if !ok || p.UserID == "" {
+		return p, apierr.Unauthorized("missing or invalid credentials")
+	}
+	return p, nil
+}
+
+func what(typ string) string {
+	if typ == authz.AlertRuleType {
+		return "rule"
+	}
+	return "group"
+}
+
+func denial(d authz.Decision, typ string) error {
+	switch {
+	case d.Err != nil:
+		return apierr.Internal()
+	case d.Hidden:
+		return apierr.NotFound("no such "+what(typ), "It may not exist, or you may not have access to it.")
+	case d.Reason == "ceiling":
+		return apierr.Forbidden("insufficient_scope", "this credential is not allowed to do that", "Use a token with the alerts scopes.")
+	}
+	return apierr.Forbidden("forbidden_resource", "you do not have access to do that", "Ask a workspace administrator.")
+}
+
+func (s *Service) need(ctx context.Context, p tenant.Principal, action, typ, id string) error {
+	if s.o.Authz == nil {
+		return apierr.Internal()
+	}
+	d := s.o.Authz.Can(ctx, authz.FromTenant(p), action, authz.Ref{Tenant: p.TenantID, Type: typ, ID: id})
+	if !d.Allow {
+		if s.o.Audit != nil {
+			_ = s.o.Audit.Record(ctx, audit.Entry{Action: "alerting.denied", Target: what(typ) + "/" + id, Outcome: "denied", Tenant: p.TenantID, Actor: p.UserID, Detail: map[string]any{"action": action, "reason": d.Reason}})
+		}
+		return denial(d, typ)
+	}
+	return nil
+}
+
+func mapErr(err error, kind string) error {
+	var ae *apierr.Error
+	switch {
+	case err == nil:
+		return nil
+	case errors.As(err, &ae):
+		return err
+	case errors.Is(err, errNotFound):
+		return apierr.NotFound("no such "+kind, "It may not exist, or you may not have access to it.")
+	case errors.Is(err, errTaken):
+		return apierr.Conflict("name_taken", "a "+kind+" with this name exists", "Pick another name.")
+	case errors.Is(err, errConflict):
+		return apierr.Conflict("version_conflict", "the "+kind+" was changed by someone else", "Reload it and apply your change again.")
+	case errors.Is(err, authz.ErrDenied), errors.Is(err, authz.ErrExists):
+		return authz.APIError(err)
+	}
+	return apierr.Internal()
+}
+
+// exprDatasource is the datasource an expression reads (the first one for an anomaly rule's source), "" for a saved query.
+func exprDatasource(e Expr) string {
+	for x := &e; x != nil; x = x.Source {
+		if x.Datasource != "" {
+			return x.Datasource
+		}
+	}
+	return ""
+}
+
+// canQuery reports whether the principal may query the datasource of an expression now (R72-05: a rule is written, and its values are read,
+// only with live query rights).
+func canQuery(p tenant.Principal, e Expr) bool {
+	if !p.HasScope("query") {
+		return false
+	}
+	ds := exprDatasource(e)
+	return ds == "" || p.MayUseDatasource(ds)
+}
+
+// ---- groups ----
+
+// GroupView is a group as the API shows it.
+type GroupView struct {
+	ID           string     `json:"id"`
+	Name         string     `json:"name"`
+	Interval     Duration   `json:"interval"`
+	Identity     string     `json:"identity"`
+	State        string     `json:"state"`
+	Approved     *GroupBody `json:"approved,omitempty"`
+	Hash         string     `json:"hash"`
+	ApprovedHash string     `json:"approvedHash,omitempty"`
+	Rules        []string   `json:"rules"`
+	PausedUntil  *time.Time `json:"pausedUntil,omitempty"`
+	PauseReason  string     `json:"pauseReason,omitempty"`
+	Version      int        `json:"version"`
+	CreatedBy    string     `json:"createdBy"`
+	CreatedAt    time.Time  `json:"createdAt"`
+}
+
+func (s *Service) viewGroup(ctx context.Context, g *GroupRow) (*GroupView, error) {
+	rs, err := s.db.rules(ctx, g.Tenant, g.ID)
+	if err != nil {
+		return nil, err
+	}
+	cur := Group{ID: g.ID, Interval: g.Body.Interval, Identity: g.Body.Identity}
+	var apr Group
+	if g.Approved != nil {
+		apr = Group{ID: g.ID, Interval: g.Approved.Interval, Identity: g.Approved.Identity}
+	}
+	v := &GroupView{ID: g.ID, Name: g.Body.Name, Interval: g.Body.Interval, Identity: g.Body.Identity, State: g.State, Approved: g.Approved, Rules: []string{}, PauseReason: g.PauseReason,
+		Version: g.Version, CreatedBy: g.CreatedBy, CreatedAt: g.CreatedAt}
+	if !g.PausedUntil.IsZero() {
+		t := g.PausedUntil
+		v.PausedUntil = &t
+	}
+	for _, r := range rs {
+		v.Rules = append(v.Rules, r.Body.ID)
+		cur.Rules = append(cur.Rules, r.Body)
+		if r.Approved != nil {
+			apr.Rules = append(apr.Rules, *r.Approved)
+		}
+	}
+	v.Hash = cur.BindingHash()
+	if g.Approved != nil {
+		v.ApprovedHash = apr.BindingHash()
+	}
+	return v, nil
+}
+
+// GroupRequest creates a group. The group is never evaluated until a person approves it (ApproveGroup).
+type GroupRequest struct {
+	Name     string   `json:"name"`
+	Interval Duration `json:"interval"`
+	Identity string   `json:"identity"`
+	DryRun   bool     `json:"-"`
+}
+
+// ValidateGroupMeta checks the name, the interval floor and that an identity is named.
+func ValidateGroupMeta(b GroupBody, floor time.Duration) error {
+	if err := notify.PlainName(b.Name); err != nil {
+		return err
+	}
+	if time.Duration(b.Interval) < floor || time.Duration(b.Interval) > 24*time.Hour {
+		return fmt.Errorf("the interval is between %s and 24h", floor)
+	}
+	if b.Identity == "" {
+		return errors.New("a group is bound to a service identity (purpose alert)")
+	}
+	return nil
+}
+
+func (s *Service) checkGroupBody(ctx context.Context, p tenant.Principal, b GroupBody) error {
+	if err := ValidateGroupMeta(b, s.minInterval(ctx, p.TenantID)); err != nil {
+		return apierr.Validation(err.Error(), "")
+	}
+	return nil
+}
+
+func (s *Service) bindOK(ctx context.Context, p tenant.Principal, identity string) error {
+	if s.o.IdentityOK == nil {
+		return apierr.New(503, "unavailable", "binding to service identities is not available on this server", "Ask an operator.")
+	}
+	return s.o.IdentityOK(ctx, p, identity)
+}
+
+// CreateGroup stores a group in state pending_review.
+func (s *Service) CreateGroup(ctx context.Context, req GroupRequest) (*GroupView, error) {
+	p, err := person(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if s.o.Authz == nil {
+		return nil, apierr.Internal()
+	}
+	body := GroupBody{Name: req.Name, Interval: req.Interval, Identity: req.Identity}
+	if err := s.checkGroupBody(ctx, p, body); err != nil {
+		return nil, err
+	}
+	if err := s.bindOK(ctx, p, body.Identity); err != nil {
+		return nil, err
+	}
+	now := s.o.Now().UTC()
+	g := &GroupRow{ID: newID("ag_"), Tenant: p.TenantID, Body: body, State: "pending_review", Version: 1, CreatedBy: p.UserID, CreatedAt: now, UpdatedAt: now}
+	if req.DryRun {
+		return s.viewGroup(ctx, g)
+	}
+	ref := authz.Ref{Tenant: p.TenantID, Type: authz.AlertGroupType, ID: g.ID}
+	err = s.auditThen(ctx, audit.Entry{Action: "alerting.group.create", Target: "group/" + g.ID, Tenant: p.TenantID, Actor: p.UserID, Detail: map[string]any{"name": body.Name, "identity": body.Identity, "interval": body.Interval}}, func() error {
+		if err := s.o.Authz.Create(ctx, authz.FromTenant(p), ref, authz.CreateOpts{}); err != nil {
+			return err
+		}
+		if err := s.db.putGroup(ctx, g, 0, true); err != nil {
+			_ = s.o.Authz.Remove(ctx, ref)
+			return err
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, mapErr(err, "group")
+	}
+	return s.viewGroup(ctx, g)
+}
+
+// GroupUpdate changes a group. A change of identity or interval needs a new approval; the approved version keeps evaluating meanwhile.
+type GroupUpdate struct {
+	Name     *string   `json:"name"`
+	Interval *Duration `json:"interval"`
+	Identity *string   `json:"identity"`
+	Version  int       `json:"version"`
+	DryRun   bool      `json:"-"`
+}
+
+// UpdateGroup applies a change.
+func (s *Service) UpdateGroup(ctx context.Context, id string, req GroupUpdate) (*GroupView, error) {
+	p, err := person(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.need(ctx, p, authz.Write, authz.AlertGroupType, id); err != nil {
+		return nil, err
+	}
+	g, err := s.db.group(ctx, p.TenantID, id)
+	if err != nil {
+		return nil, mapErr(err, "group")
+	}
+	if req.Version != 0 && req.Version != g.Version {
+		return nil, mapErr(errConflict, "group")
+	}
+	before := Group{ID: g.ID, Interval: g.Body.Interval, Identity: g.Body.Identity}
+	b := g.Body
+	if req.Name != nil {
+		b.Name = *req.Name
+	}
+	if req.Interval != nil {
+		b.Interval = *req.Interval
+	}
+	if req.Identity != nil && *req.Identity != b.Identity {
+		if err := s.bindOK(ctx, p, *req.Identity); err != nil {
+			return nil, err
+		}
+		b.Identity = *req.Identity
+	}
+	if err := s.checkGroupBody(ctx, p, b); err != nil {
+		return nil, err
+	}
+	after := Group{ID: g.ID, Interval: b.Interval, Identity: b.Identity}
+	g.Body = b
+	if before.BindingHash() != after.BindingHash() && (g.State == "active" || g.State == "paused") { // identity or interval: a new approval; the approved version keeps running
+		g.State = "pending_review"
+	}
+	prev := g.Version
+	g.Version++
+	g.UpdatedAt = s.o.Now().UTC()
+	if req.DryRun {
+		return s.viewGroup(ctx, g)
+	}
+	err = s.auditThen(ctx, audit.Entry{Action: "alerting.group.update", Target: "group/" + id, Tenant: p.TenantID, Actor: p.UserID, Detail: map[string]any{"name": b.Name, "identity": b.Identity, "interval": b.Interval, "state": g.State}}, func() error {
+		return s.db.putGroup(ctx, g, prev, false)
+	})
+	if err != nil {
+		return nil, mapErr(err, "group")
+	}
+	return s.viewGroup(ctx, g)
+}
+
+// GetGroup reads a group.
+func (s *Service) GetGroup(ctx context.Context, id string) (*GroupView, error) {
+	p, err := person(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.need(ctx, p, authz.Read, authz.AlertGroupType, id); err != nil {
+		return nil, err
+	}
+	g, err := s.db.group(ctx, p.TenantID, id)
+	if err != nil {
+		return nil, mapErr(err, "group")
+	}
+	return s.viewGroup(ctx, g)
+}
+
+// ListGroups returns the groups the caller may read.
+func (s *Service) ListGroups(ctx context.Context) ([]*GroupView, error) {
+	p, err := person(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if s.o.Authz == nil {
+		return nil, apierr.Internal()
+	}
+	items, err := s.o.Authz.Filter(ctx, authz.FromTenant(p), authz.Read, authz.AlertGroupType)
+	if err != nil {
+		return nil, apierr.Internal()
+	}
+	ok := map[string]bool{}
+	for _, it := range items {
+		ok[it.ID] = true
+	}
+	all, err := s.db.groups(ctx, p.TenantID)
+	if err != nil {
+		return nil, apierr.Internal()
+	}
+	out := []*GroupView{}
+	for _, g := range all {
+		if ok[g.ID] {
+			v, err := s.viewGroup(ctx, g)
+			if err != nil {
+				return nil, apierr.Internal()
+			}
+			out = append(out, v)
+		}
+	}
+	return out, nil
+}
+
+// DeleteGroup removes a group with its rules, instances and authorization records. History stays until retention.
+func (s *Service) DeleteGroup(ctx context.Context, id string) error {
+	p, err := person(ctx)
+	if err != nil {
+		return err
+	}
+	if err := s.need(ctx, p, authz.Delete, authz.AlertGroupType, id); err != nil {
+		return err
+	}
+	rs, err := s.db.rules(ctx, p.TenantID, id)
+	if err != nil {
+		return apierr.Internal()
+	}
+	err = s.auditThen(ctx, audit.Entry{Action: "alerting.group.delete", Target: "group/" + id, Tenant: p.TenantID, Actor: p.UserID, Detail: map[string]any{"rules": len(rs)}}, func() error {
+		if err := s.db.deleteGroup(ctx, p.TenantID, id); err != nil {
+			return err
+		}
+		for _, r := range rs {
+			_ = s.o.Authz.Remove(ctx, authz.Ref{Tenant: p.TenantID, Type: authz.AlertRuleType, ID: r.Body.ID})
+		}
+		return s.o.Authz.Remove(ctx, authz.Ref{Tenant: p.TenantID, Type: authz.AlertGroupType, ID: id})
+	})
+	return mapErr(err, "group")
+}
+
+// ApproveGroup approves what the group is now: its identity and interval and the expressions of its rules (the binding hash). Until then the
+// previously approved version, if any, keeps evaluating (decision 10). It needs a session, `write` on the group, `use` on the identity,
+// `query` on the data sources of the rules and step-up.
+func (s *Service) ApproveGroup(ctx context.Context, id, expectHash string, dry bool) (*GroupView, error) {
+	p, err := person(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if p.AuthMethod != tenant.AuthSession {
+		return nil, apierr.Forbidden("session_required", "approving a group is done by a signed-in person", "Sign in and use the Alerting page.")
+	}
+	if err := s.need(ctx, p, authz.Write, authz.AlertGroupType, id); err != nil {
+		return nil, err
+	}
+	g, err := s.db.group(ctx, p.TenantID, id)
+	if err != nil {
+		return nil, mapErr(err, "group")
+	}
+	cur, err := s.viewGroup(ctx, g)
+	if err != nil {
+		return nil, apierr.Internal()
+	}
+	if expectHash == "" || expectHash != cur.Hash {
+		return nil, apierr.Conflict("hash_mismatch", "the group changed after you looked at it", "Reload it and review what it does now.")
+	}
+	if err := s.bindOK(ctx, p, g.Body.Identity); err != nil {
+		return nil, err
+	}
+	if err := s.strong(ctx, p, "approve an alert rule group"); err != nil {
+		return nil, err
+	}
+	rs, err := s.db.rules(ctx, p.TenantID, id)
+	if err != nil {
+		return nil, apierr.Internal()
+	}
+	for _, r := range rs { // the approver must be able to query what he approves
+		if r.State != "draft" && r.State != "denied" && !canQuery(p, r.Body.Expr) {
+			return nil, apierr.Forbidden("datasource_not_held", "you cannot approve rule "+r.Body.Name+" because you cannot query its data source", "Ask someone who can.")
+		}
+	}
+	b := g.Body
+	g.Approved, g.State = &b, "active"
+	g.UpdatedAt = s.o.Now().UTC()
+	prev := g.Version
+	g.Version++
+	if dry {
+		return s.viewGroup(ctx, g)
+	}
+	err = s.auditThen(ctx, audit.Entry{Action: "alerting.group.approve", Target: "group/" + id, Tenant: p.TenantID, Actor: p.UserID, Detail: map[string]any{"hash": cur.Hash, "rules": len(rs)}}, func() error {
+		if err := s.db.putGroup(ctx, g, prev, false); err != nil {
+			return err
+		}
+		for _, r := range rs {
+			if r.State == "draft" || r.State == "denied" {
+				continue
+			}
+			body := r.Body
+			r.Approved = &body
+			if r.State == "pending_review" {
+				r.State = "active"
+			}
+			if err := s.db.putRule(ctx, r, r.Body.Version, false); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, mapErr(err, "group")
+	}
+	return s.viewGroup(ctx, g)
+}
