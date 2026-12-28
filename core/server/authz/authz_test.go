@@ -707,3 +707,30 @@ func TestShareLookupsAreAuditedAndLimited(t *testing.T) {
 		t.Fatal("limit leaks across actors")
 	}
 }
+
+// R50-08 and R50-10: Filter lists object actions only; Create with named grants resolves them through the directory.
+func TestFilterObjectActionsAndCreateResolvesGrants(t *testing.T) {
+	f := newFix(t)
+	f.w.Create(f.alice, "docf", false)
+	items, err := f.w.Eng.Filter(ctx, f.alice, authz.Read, T.DocType.Name)
+	if err != nil || len(items) == 0 {
+		t.Fatalf("filter: %v %v", err, items)
+	}
+	for _, it := range items {
+		for _, a := range it.Can {
+			if authz.IsTypeAction(a) {
+				t.Fatalf("type level action %q in the object's Can list", a)
+			}
+		}
+	}
+	ref := authz.Ref{Tenant: "A", Type: T.DocType.Name, ID: "docg"}
+	if err := f.w.Eng.Create(ctx, f.alice, ref, authz.CreateOpts{Grants: []authz.GrantSpec{{Kind: authz.KindUser, ID: "ghost", Level: authz.Read}}}); !errors.Is(err, authz.ErrUnknownPrincipal) {
+		t.Fatalf("create with an unknown person: %v", err)
+	}
+	if _, found, _ := f.w.Eng.Exists(ctx, ref); found {
+		t.Fatal("a refused create left a resource")
+	}
+	if err := f.w.Eng.Create(ctx, f.alice, ref, authz.CreateOpts{Grants: []authz.GrantSpec{{Kind: authz.KindUser, ID: "bob", Level: authz.Read}}}); err != nil {
+		t.Fatalf("create with a known person: %v", err)
+	}
+}

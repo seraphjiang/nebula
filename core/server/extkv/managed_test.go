@@ -672,3 +672,17 @@ func TestMigrationSnapshotsReportsAndRunsOnce(t *testing.T) {
 		t.Fatalf("explicit command: %+v", explicit)
 	}
 }
+
+// R50-09: an account id that looks like a storage owner marker cannot own managed documents.
+func TestManagedRefusesIDsThatLookLikeOwnerMarkers(t *testing.T) {
+	e := newMEnv(t)
+	for _, id := range []string{"r:", "t:", "u:x", "r:evil"} {
+		p := person("A", id, nil, "read", "write")
+		if err := e.put(p, "user", "dashboards:x"); code(err) != "unsupported_user_id" {
+			t.Errorf("%q wrote: %v", id, err)
+		}
+		if _, err := e.kv.Get(bg, p, dash, "user", "dashboards:x"); code(err) != "unsupported_user_id" {
+			t.Errorf("%q read: %v", id, err)
+		}
+	}
+}

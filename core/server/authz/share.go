@@ -77,7 +77,7 @@ func subset(level string, held []string) bool {
 
 // Grant sets the access of one principal on an object (replacing what that principal had). The actor needs `share`, may not give
 // more than they hold, and may only name people and groups that exist in the tenant. Everyone is capped by the type and by the
-// tenant policy for edit. The change and its audit row commit together or not at all.
+// tenant policy for edit. The audit row is written (to the audit database, a separate file) before the grant transaction commits: no change without an audit row; if the commit then fails there is an audit row for a change that did not happen (R50-07).
 func (e *Engine) Grant(ctx context.Context, actor Principal, ref Ref, g GrantSpec) (GrantSpec, error) {
 	return e.grant(ctx, actor, ref, g, false)
 }

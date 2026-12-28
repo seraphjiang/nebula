@@ -81,11 +81,23 @@ func managedUnder(ext, prefix string) []ManagedKey {
 	return out
 }
 
+// confusableID reports a person id that could be mistaken for an owner marker of the storage rows ("r:", "t:" or "u:<id>"). The row owner of
+// a managed document is the constant managedOwner and the person is kept in the engine, so there is no known collision; refusing such ids
+// at the door keeps it that way (R50-09).
+func confusableID(id string) bool {
+	return id == "" || strings.HasPrefix(id, "r:") || strings.HasPrefix(id, "t:") || strings.HasPrefix(id, "u:")
+}
+
+var errBadPerson = apierr.Forbidden("unsupported_user_id", "this account's id cannot own shared documents", "Ask an administrator to give the account a plain id.")
+
 var errNoAccess = apierr.New(503, "access_engine_unavailable", "access control is not available", "Try again in a moment; if it persists ask an administrator.")
 
 func (s *Service) mGet(ctx context.Context, p tenant.Principal, m ManagedKey, scope, key string, sharedOnly bool) (*Item, error) {
 	if s.acl == nil {
 		return nil, errNoAccess
+	}
+	if confusableID(p.UserID) {
+		return nil, errBadPerson
 	}
 	ap := authz.FromTenant(p)
 	ref := authz.Ref{Tenant: p.TenantID, Type: m.Type, ID: key}
@@ -135,6 +147,9 @@ func (s *Service) mList(ctx context.Context, p tenant.Principal, m ManagedKey, s
 	if s.acl == nil {
 		return nil, errNoAccess
 	}
+	if confusableID(p.UserID) {
+		return nil, errBadPerson
+	}
 	items, err := s.acl.Filter(ctx, authz.FromTenant(p), authz.Read, m.Type)
 	if err != nil {
 		return nil, apierr.Internal()
@@ -183,6 +198,9 @@ func (s *Service) mGetRow(ctx context.Context, p tenant.Principal, m ManagedKey,
 func (s *Service) mPut(ctx context.Context, p tenant.Principal, m ManagedKey, scope, key string, value json.RawMessage, shared *bool, dry bool) (*Item, error) {
 	if s.acl == nil {
 		return nil, errNoAccess
+	}
+	if confusableID(p.UserID) {
+		return nil, errBadPerson
 	}
 	if scope != "user" && scope != "tenant" {
 		return nil, errScope
@@ -285,6 +303,9 @@ func (s *Service) auditTaken(ctx context.Context, p tenant.Principal, m ManagedK
 func (s *Service) mDelete(ctx context.Context, p tenant.Principal, m ManagedKey, scope, key string, dry bool) error {
 	if s.acl == nil {
 		return errNoAccess
+	}
+	if confusableID(p.UserID) {
+		return errBadPerson
 	}
 	ap := authz.FromTenant(p)
 	ref := authz.Ref{Tenant: p.TenantID, Type: m.Type, ID: key}

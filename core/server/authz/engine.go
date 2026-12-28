@@ -254,6 +254,7 @@ func (e *Engine) Filter(ctx context.Context, p Principal, action, typ string) (o
 			if slices.Contains(acts, Admin) {
 				can = objectActions
 			}
+			can = slices.DeleteFunc(slices.Clone(can), func(a string) bool { return !slices.Contains(objectActions, a) }) // R50-08: object actions only
 			out = append(out, Item{ID: r.Ref.ID, Owner: r.Owner, Can: slices.Clone(can)})
 		}
 	}
@@ -298,12 +299,26 @@ func (e *Engine) Create(ctx context.Context, actor Principal, ref Ref, opts Crea
 		return fmt.Errorf("%w: bad id", ErrDenied)
 	}
 	td, _ := e.types.Get(ref.Type)
-	for _, g := range opts.Grants {
+	opts.Grants = slices.Clone(opts.Grants)
+	for i, g := range opts.Grants {
 		if g.Kind == KindEveryone && len(e.capEveryone(ctx, td, ref.Tenant, levelActions[g.Level])) != len(levelActions[g.Level]) {
 			return fmt.Errorf("%w: sharing with everyone is limited to read for this type", ErrDenied)
 		}
 		if !ValidLevel(g.Level) || g.Kind != KindEveryone && g.Kind != KindGroup && g.Kind != KindUser {
 			return fmt.Errorf("%w: bad grant", ErrDenied)
+		}
+		if g.Kind != KindEveryone { // R50-10: a named person or group must exist in the tenant, like in Grant
+			if e.dir == nil {
+				return ErrUnknownPrincipal
+			}
+			id, ok, err := e.dir.ResolvePrincipal(ctx, ref.Tenant, g.Kind, g.ID)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return ErrUnknownPrincipal
+			}
+			opts.Grants[i].ID = id
 		}
 	}
 	owner := actor.ID
