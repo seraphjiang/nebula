@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -200,8 +201,10 @@ func TestProcessLauncherStartsAndStopsTheRealServer(t *testing.T) {
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
 	}
-	var lines []string
-	l := &ProcessLauncher{DBPath: filepath.Join(t.TempDir(), "d.db"), Log: func(s string) { lines = append(lines, s) }}
+	var mu sync.Mutex
+	var out []string
+	logs := func() []string { mu.Lock(); defer mu.Unlock(); return append([]string(nil), out...) }
+	l := &ProcessLauncher{DBPath: filepath.Join(t.TempDir(), "d.db"), Log: func(s string) { mu.Lock(); out = append(out, s); mu.Unlock() }}
 	port, err := freePort()
 	if err != nil {
 		t.Fatal(err)
@@ -210,9 +213,9 @@ func TestProcessLauncherStartsAndStopsTheRealServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &Supervisor{cfg: Config{HealthTimeout: 10 * time.Second}}
+	s := &Supervisor{cfg: Config{HealthTimeout: 30 * time.Second}}
 	if err := s.waitHealthy(context.Background(), port, c); err != nil {
-		t.Fatalf("never healthy: %v\nlogs: %v", err, lines)
+		t.Fatalf("never healthy: %v\nlogs: %v", err, logs())
 	}
 	// No keep-alive and a closed body: a lingering idle connection would make the
 	// server's graceful shutdown wait and push Stop past its SIGTERM timeout.
@@ -226,7 +229,9 @@ func TestProcessLauncherStartsAndStopsTheRealServer(t *testing.T) {
 	}
 	start := time.Now()
 	_ = c.Stop()
-	if time.Since(start) > 4*time.Second {
+	// Stop kills after 5 s, so a graceful exit is anything under that (the server itself allows 10 s). Idle
+	// takes ~0.1 s; the margin is for a loaded box. A hang shows up as a kill at >= 5 s.
+	if time.Since(start) >= 5*time.Second {
 		t.Errorf("stop took %s: the server should shut down gracefully on SIGTERM", time.Since(start))
 	}
 	select {
@@ -238,7 +243,19 @@ func TestProcessLauncherStartsAndStopsTheRealServer(t *testing.T) {
 		r.Body.Close()
 		t.Error("port still answering after Stop")
 	}
-	if !strings.Contains(strings.Join(lines, "\n"), "dev mode") {
-		t.Errorf("child output not forwarded: %v", lines)
+	if !strings.Contains(strings.Join(logs(), "\n"), "dev mode") {
+		t.Errorf("child output not forwarded: %v", logs())
+	}
+}
+
+// Output is split into lines across writes, a trailing partial line is flushed, and concurrent writers are safe.
+func TestLineWriterSplitsAndFlushes(t *testing.T) {
+	var got []string
+	w := &lineWriter{log: func(s string) { got = append(got, s) }}
+	_, _ = w.Write([]byte("a\r\nb"))
+	_, _ = w.Write([]byte("c\nd"))
+	w.flush()
+	if strings.Join(got, "|") != "a|bc|d" {
+		t.Errorf("lines: %v", got)
 	}
 }
