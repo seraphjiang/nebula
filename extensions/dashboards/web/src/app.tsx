@@ -375,7 +375,7 @@ function DashboardView({ ctx, id }: { ctx: ExtensionContext; id: string }) {
           <Button size="sm" variant="outline" data-testid="db-retry-all" onClick={() => setTick((t) => t + 1)}><Icon name="refresh" size={14} />Try all again</Button>
         </div>
       )}
-      {editing && n > 0 && <p class="nb-hint">Drag the grip to move a panel and the corner to resize it. With the keyboard: focus a panel, arrow keys move it, Shift plus arrows resize it.</p>}
+      {editing && n > 0 && <p class="nb-hint db-edit-hint">Drag the grip to move a panel and the corner to resize it. With the keyboard: focus a panel, arrow keys move it, Shift plus arrows resize it.</p>}
       {n === 0 && (
         <EmptyState icon="grid" title="No panels yet" description={editing ? "Add a panel to run a query and see it here." : "Add a panel to run a query on a data source and see the result here."}
           actions={ds.loading || editing ? undefined : ds.list.length ? <Button onClick={addNew}><Icon name="plus" size={14} />Add panel</Button> : <Button variant="outline" onClick={() => ctx.ui.navigate("/settings/datasources")}>Add a data source first</Button>} />
