@@ -122,9 +122,13 @@ test("a hostile pack cannot reach cookies, storage, the network, the page, its s
     const { page, context, hits, popups } = await open(browser, b);
     const before = page.url();
     const frames = await frameOf(page, 2);
+    // Poll: on a slow runner the frames exist before the pack has drawn its report element.
     let hostile;
-    for (const f of frames) if (await f.locator("[data-testid=hostile-report]").count()) hostile = f;
-    expect(hostile, "the hostile pack's frame").toBeTruthy();
+    await expect.poll(async () => {
+      hostile = undefined;
+      for (const f of frames) if (await f.locator("[data-testid=hostile-report]").count()) hostile = f;
+      return !!hostile;
+    }, { message: "the hostile pack's frame", timeout: 30000 }).toBe(true);
     await hostile.locator("[data-testid=hostile-report][data-done]").waitFor({ timeout: 30000 });
     const r = JSON.parse(await hostile.locator("[data-testid=hostile-report]").textContent());
     const threw = (k, name) => expect(r[k], `${k} (${name ?? "must fail"})`).toMatch(/^threw:/);
