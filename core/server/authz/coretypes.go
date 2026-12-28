@@ -18,6 +18,11 @@ const WorkflowType = "core.workflow"
 // (access:admin), they never use them without a grant.
 const ServiceIdentityType = "core.serviceidentity"
 
+// JobType is the resource type of a scheduled job (X35.2a, docs/SCHEDULER.md 2). Same rules as the workflow type: `execute` (run it now,
+// by hand) is separate from read and write, never implied by write or by the admin role, never given to everyone. A job is owned by the
+// person who created it (the owner is accountable); administrators govern workspace jobs but start none.
+const JobType = "core.job"
+
 // CoreTypes are the resource types core registers beside those of the first party adopters (extkv.ManagedTypes).
 func CoreTypes() []TypeDef {
 	return []TypeDef{{
@@ -37,5 +42,13 @@ func CoreTypes() []TypeDef {
 			{Scope: "admin", Applies: AppliesAll, Actions: []string{Create, Visible, Read, Write, Delete, Share}},
 		},
 		Sharing: Sharing{Everyone: "none", Groups: true, Users: true},
+	}, {
+		Name: JobType, Title: "Scheduled job", Actions: []string{Execute},
+		RolePerms: []RolePerm{
+			{Scope: "write", Applies: AppliesAll, Actions: []string{Create}},
+			{Scope: "admin", Applies: AppliesUnowned, Actions: []string{Visible, Read, Write, Delete, Share}},
+			{Scope: "admin", Applies: AppliesAll, Actions: []string{Create, CreateShared}},
+		},
+		Sharing: Sharing{Everyone: "read", Groups: true, Users: true},
 	}}
 }

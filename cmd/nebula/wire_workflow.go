@@ -113,6 +113,7 @@ func init() {
 					svc.CancelUserRuns(tn, id, "The person who started this run was signed out.")
 				})
 			}
+			currentWorkflow = svc
 			return svc.Module(), svc, nil
 		}
 	}})

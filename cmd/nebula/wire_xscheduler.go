@@ -1,0 +1,119 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"io"
+	"net/netip"
+	"time"
+
+	"nebula.dev/nebula/core/server/auth"
+	"nebula.dev/nebula/core/server/config"
+	"nebula.dev/nebula/core/server/httpapi"
+	"nebula.dev/nebula/core/server/scheduler"
+	"nebula.dev/nebula/core/server/tenant"
+	"nebula.dev/nebula/core/server/workflow"
+)
+
+// Scheduler core (X35.2a, X35.2b; docs/SCHEDULER.md, ADR 0009). Jobs, schedules, the signed trigger endpoint and the manual run. The
+// file name sorts after wire_workflow and wire_vault: the module needs the authorization engine, the audit log, the vault and the
+// workflow store. No scheduler implementation ships yet (X35.4a), so nothing triggers by itself; run policy is X35.2c.
+func init() {
+	i64 := func(v int64) *int64 { return &v }
+	ik := func(name, env string, def, lo, hi int64, desc string) config.Key {
+		return config.Key{Name: name, Type: config.Int, Default: def, Min: i64(lo), Max: i64(hi), Hot: true, Env: env, Description: desc}
+	}
+	tik := func(name, env string, def, lo, hi int64, bound, desc string) config.Key {
+		k := ik(name, env, def, lo, hi, desc)
+		k.Tenant, k.TenantBound = true, bound
+		return k
+	}
+	config.Default.Register(
+		config.Key{Name: scheduler.KeyTriggerSources, Type: config.List, Hot: true, Env: "NEBULA_SCHEDULER_TRIGGER_SOURCES",
+			Description: "Address ranges (CIDR or single addresses) the scheduler providers call the trigger endpoint from, for example the egress ranges of a cloud scheduler. A request from a listed range is exempt from the failure penalty of the trigger endpoint, but never from the signature check or the global bound. Empty (default): no range is exempt."},
+		config.Key{Name: scheduler.KeyTrustedProxies, Type: config.List, Hot: true, Env: "NEBULA_AUTH_TRUSTED_PROXIES",
+			Description: "Addresses and ranges of reverse proxies whose forwarded client address (X-Forwarded-For, read from the right) is believed. Used by the trigger endpoint's per address limits. Empty (default): the header is never read and the peer address counts."},
+		ik(scheduler.KeyTriggerMaxInFlight, "NEBULA_SCHEDULER_TRIGGER_MAX_IN_FLIGHT", 64, 1, 100000, "Scheduler trigger requests handled at once on this server, before any signature is checked; more get 429."),
+		ik(scheduler.KeyAddrFailures, "NEBULA_SCHEDULER_TRIGGER_FAILURES_PER_MINUTE", 30, 1, 100000, "Failed trigger verifications (bad signature, unknown key id, malformed body) one source address may cause per minute before it is refused. Valid requests are never counted. IPv6 counts per /64."),
+		ik(scheduler.KeyAddrBlockSec, "NEBULA_SCHEDULER_TRIGGER_BLOCK_SECONDS", 600, 1, 86400, "Seconds a source address stays refused after it exceeded the failure limit of the trigger endpoint."),
+		tik(scheduler.KeyMinIntervalSec, "NEBULA_SCHEDULER_MIN_INTERVAL_SECONDS", 60, 1, 86400, "min", "Smallest gap in seconds between two occurrences of a job. The security level raises it (strict 300, hardened 900). A tenant may raise it for itself, never lower it."),
+		tik(scheduler.KeyMaxJobs, "NEBULA_SCHEDULER_MAX_JOBS", 200, 1, 100000, "max", "Scheduled jobs one workspace may have. The security level lowers it (strict 100, hardened 50). A tenant may lower it for itself, never raise it."),
+		config.Key{Name: scheduler.KeyCatchUpWindow, Type: config.Duration, Default: time.Hour, Hot: true, Env: "NEBULA_SCHEDULER_CATCH_UP_WINDOW", Min: i64(0), Max: i64(86400),
+			Description: "How far back an occurrence may be and still be accepted from a trigger (never less than 10 minutes). The security level shortens it (strict 15 minutes, hardened none)."},
+		ik(scheduler.KeyManualPerJobHour, "NEBULA_SCHEDULER_MANUAL_RUNS_PER_JOB_HOUR", 6, 1, 1000, "Runs started by hand or by API for one job in an hour."),
+		ik(scheduler.KeyManualPerPersonHour, "NEBULA_SCHEDULER_MANUAL_RUNS_PER_PERSON_HOUR", 20, 1, 10000, "Runs one person may start by hand or by API in an hour."),
+		ik(scheduler.KeyIdentityRunsHour, "NEBULA_SCHEDULER_IDENTITY_RUNS_PER_HOUR", 120, 2, 1000000, "Runs one service identity may have in an hour; manual runs may use at most half of it, the rest is kept for scheduled runs."),
+		config.Key{Name: scheduler.KeyKeyOverlap, Type: config.Duration, Default: 24 * time.Hour, Hot: true, Env: "NEBULA_SCHEDULER_TRIGGER_KEY_OVERLAP", Min: i64(60), Max: i64(604800),
+			Description: "How long a rotated trigger key keeps working next to its replacement, so a cloud scheduler can be updated without a gap."},
+	)
+	RegisterServeModule(ServeModule{Name: "scheduler", Flags: func(*flag.FlagSet) func(ServeEnv) (httpapi.Module, io.Closer, error) {
+		return func(env ServeEnv) (httpapi.Module, io.Closer, error) {
+			if env.Services == nil || env.Services.Authz == nil || env.Services.Secrets == nil {
+				env.Log.Warn("scheduler: the authorization engine or the vault is off, so the scheduler is not served")
+				return httpapi.Module{}, nil, nil
+			}
+			cf := env.Config
+			o := scheduler.Options{Authz: env.Services.Authz, Audit: strictAudit{env.Services}, Secrets: env.Services.Secrets, Log: env.Log}
+			if cf != nil {
+				o.Limits = func(ctx context.Context, tenantID string) scheduler.Limits {
+					v := cf.For(ctx)
+					l := scheduler.DefaultLimits()
+					l.MinIntervalSec = v.Int(scheduler.KeyMinIntervalSec)
+					l.MaxJobs = int(v.Int(scheduler.KeyMaxJobs))
+					l.CatchUpWindow = v.Duration(scheduler.KeyCatchUpWindow)
+					l.TriggerMaxInFlight = cf.Int(scheduler.KeyTriggerMaxInFlight)
+					l.AddrFailuresPerMin = int(cf.Int(scheduler.KeyAddrFailures))
+					l.AddrBlock = time.Duration(cf.Int(scheduler.KeyAddrBlockSec)) * time.Second
+					l.ManualPerJobHour = int(cf.Int(scheduler.KeyManualPerJobHour))
+					l.ManualPerPersonHour = int(cf.Int(scheduler.KeyManualPerPersonHour))
+					l.IdentityRunsPerHour = int(cf.Int(scheduler.KeyIdentityRunsHour))
+					l.KeyOverlap = cf.Duration(scheduler.KeyKeyOverlap)
+					return l
+				}
+				o.TriggerSources = func() []netip.Prefix { p, _ := httpapi.ParseProxies(cf.List(scheduler.KeyTriggerSources)); return p }
+				o.TrustedProxies = func() []netip.Prefix { p, _ := httpapi.ParseProxies(cf.List(scheduler.KeyTrustedProxies)); return p }
+			}
+			// Development and test servers have no step-up and no security level yet: they run as `open` so the admin session of a
+			// fixture can rotate a key. Every other server is `standard` until X37.2 lands, where the operations that need step-up fail closed.
+			if env.Dev || (cf != nil && (cf.Bool("server.dev") || cf.Bool("testmode.enabled"))) {
+				o.Level = func(context.Context, string) string { return "open" }
+			}
+			if env.Services.Identity != nil {
+				o.Principals = schedulerPrincipals{env.Services.Identity}
+			}
+			o.Workflows = &workflowTargets{}
+			svc, err := scheduler.Open(env.DBDir, o)
+			if err != nil {
+				return httpapi.Module{}, nil, err
+			}
+			if wf := currentWorkflow; wf != nil {
+				o.Workflows.(*workflowTargets).svc = wf
+			}
+			return svc.Module(), svc, nil
+		}
+	}})
+}
+
+// currentWorkflow is the workflow service built by wire_workflow.go (which sorts first); nil when workflows are not served.
+var currentWorkflow *workflow.Service
+
+type schedulerPrincipals struct{ s *auth.Service }
+
+func (r schedulerPrincipals) Resolve(ctx context.Context, tenantID, userID string) (tenant.Principal, bool, error) {
+	return r.s.CurrentPrincipal(ctx, tenantID, userID)
+}
+
+// workflowTargets adapts the workflow service to what the scheduler asks of it.
+type workflowTargets struct{ svc *workflow.Service }
+
+func (w *workflowTargets) ScheduleTarget(ctx context.Context, tenantID, id string, params map[string]any) (string, error) {
+	if w.svc == nil {
+		return "", errors.New("workflows are not served")
+	}
+	h, err := w.svc.ScheduleTarget(ctx, tenantID, id, params)
+	if errors.Is(err, workflow.ErrNotFound) {
+		return "", scheduler.ErrNotFound
+	}
+	return h, err
+}

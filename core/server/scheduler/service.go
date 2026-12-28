@@ -1,0 +1,227 @@
+// Package scheduler is the core of unattended work (X35.2, ADR 0009, docs/SCHEDULER.md): jobs, schedules, runs, the signed trigger
+// endpoint and the checks around them. The core owns jobs, authorization and runs; an implementation (provider) owns only the clock and
+// is told ids and schedules, never parameters or identities. Every entry (clock, manual, API) goes through the same checks. Run policy
+// (retry, concurrency, missed run enumeration, history, sweeper) is X35.2c; until then a run that passes the checks is handed to the
+// Executor, whose default leaves it queued.
+package scheduler
+
+import (
+	"context"
+	"log/slog"
+	"net/netip"
+	"sync"
+	"time"
+
+	"nebula.dev/nebula/core/server/audit"
+	"nebula.dev/nebula/core/server/authz"
+	"nebula.dev/nebula/core/server/redact"
+	"nebula.dev/nebula/core/server/tenant"
+)
+
+// Configuration keys (registered in cmd/nebula/wire_scheduler.go).
+const (
+	KeyTriggerSources      = "scheduler.trigger_sources"
+	KeyTriggerMaxInFlight  = "scheduler.trigger_max_in_flight"
+	KeyAddrFailures        = "scheduler.trigger_failures_per_minute"
+	KeyAddrBlockSec        = "scheduler.trigger_block_seconds"
+	KeyMinIntervalSec      = "scheduler.min_interval_sec"
+	KeyMaxJobs             = "scheduler.max_jobs"
+	KeyCatchUpWindow       = "scheduler.catch_up_window"
+	KeyManualPerJobHour    = "scheduler.manual_runs_per_job_hour"
+	KeyManualPerPersonHour = "scheduler.manual_runs_per_person_hour"
+	KeyIdentityRunsHour    = "scheduler.identity_runs_per_hour"
+	KeyKeyOverlap          = "scheduler.trigger_key_overlap"
+	KeyTrustedProxies      = "auth.trusted_proxies"
+)
+
+// Limits are the ceilings the service reads per call (the configuration is hot) and the level tightens (SCHEDULER 11, C19 to C22).
+type Limits struct {
+	MinIntervalSec      int64
+	MaxJobs             int
+	CatchUpWindow       time.Duration
+	TriggerMaxInFlight  int64
+	AddrFailuresPerMin  int
+	AddrBlock           time.Duration
+	ManualPerJobHour    int
+	ManualPerPersonHour int
+	IdentityRunsPerHour int // hourly run budget of one identity; scheduled runs keep half
+	KeyOverlap          time.Duration
+}
+
+// DefaultLimits are the `standard` column of SCHEDULER 11 and the numbers of SCHEDULER 5 and 8.
+func DefaultLimits() Limits {
+	return Limits{MinIntervalSec: 60, MaxJobs: 200, CatchUpWindow: time.Hour, TriggerMaxInFlight: 64, AddrFailuresPerMin: 30, AddrBlock: 10 * time.Minute,
+		ManualPerJobHour: 6, ManualPerPersonHour: 20, IdentityRunsPerHour: 120, KeyOverlap: 24 * time.Hour}
+}
+
+// levelFloor tightens the limits to the level (never loosens: the configured value is the standard column).
+func levelFloor(l Limits, level string) Limits {
+	switch level {
+	case "strict":
+		l.MinIntervalSec = max(l.MinIntervalSec, 300)
+		l.MaxJobs = min(l.MaxJobs, 100)
+		l.CatchUpWindow = min(l.CatchUpWindow, 15*time.Minute)
+		l.ManualPerJobHour = min(l.ManualPerJobHour, 4)
+		l.ManualPerPersonHour = min(l.ManualPerPersonHour, 10)
+	case "hardened":
+		l.MinIntervalSec = max(l.MinIntervalSec, 900)
+		l.MaxJobs = min(l.MaxJobs, 50)
+		l.CatchUpWindow = 0
+		l.ManualPerJobHour = min(l.ManualPerJobHour, 2)
+		l.ManualPerPersonHour = min(l.ManualPerPersonHour, 5)
+	}
+	return l
+}
+
+// LevelLifetime is SECURITY-LEVELS C14 for job approvals and bindings: 1 year, 90, 30 and 7 days.
+var LevelLifetime = map[string]time.Duration{
+	"open": 365 * 24 * time.Hour, "standard": 90 * 24 * time.Hour, "strict": 30 * 24 * time.Hour, "hardened": 7 * 24 * time.Hour,
+}
+
+// Auditor records audit entries. A nil auditor makes every state change fail closed.
+type Auditor interface {
+	Record(ctx context.Context, e audit.Entry) error
+}
+
+// Secrets is the vault. Trigger keys are stored under the key's tenant, never in the scheduler's database.
+type Secrets interface {
+	Put(ctx context.Context, name string, values map[string]string) error
+	Get(ctx context.Context, name string) (map[string]string, error)
+	Delete(ctx context.Context, name string) error
+}
+
+// PrincipalResolver returns the current rights of a person (a job's author and approver are checked live at every trigger).
+type PrincipalResolver interface {
+	Resolve(ctx context.Context, tenantID, userID string) (p tenant.Principal, ok bool, err error)
+}
+
+// Workflows is what a workflow.run job needs from the workflow store.
+type Workflows interface {
+	// ScheduleTarget validates the parameters against the workflow's schema and returns the stored definition hash. A missing workflow
+	// is ErrNotFound; any other error is shown to the person as the reason.
+	ScheduleTarget(ctx context.Context, tenantID, workflowID string, params map[string]any) (hash string, err error)
+}
+
+// Executor runs a run that passed every check. The stub leaves the run queued; X35.2c replaces it with the run policy (retry,
+// concurrency, kind handlers).
+type Executor interface {
+	Execute(ctx context.Context, job *Job, run *Run) error
+}
+
+type nopExecutor struct{}
+
+func (nopExecutor) Execute(context.Context, *Job, *Run) error { return nil }
+
+// Options configure the service.
+type Options struct {
+	Authz      *authz.Engine
+	Audit      Auditor
+	Secrets    Secrets
+	Principals PrincipalResolver
+	Workflows  Workflows
+	Executor   Executor
+	Redact     *redact.Engine
+	Limits     func(ctx context.Context, tenantID string) Limits
+	// Level returns the security level of the tenant. Nil means standard until X37.2 lands.
+	Level func(ctx context.Context, tenantID string) string
+	// StepUp reports whether the caller confirmed their identity again recently (X37 step-up). Nil means never: approving a job and
+	// rotating a trigger key then fail closed at standard and above.
+	StepUp func(ctx context.Context, p tenant.Principal) bool
+	// Provider returns the id of the tenant's active scheduler implementation and whether a switch is in progress. Nil accepts the
+	// provider of any key (the admin on/off and switch is X35.2d).
+	Provider func(ctx context.Context, tenantID string) (id string, switching bool)
+	// TriggerSources are the address ranges of the operator's providers (scheduler.trigger_sources): exempt from the failure penalty,
+	// not from the signature or the global bound. TrustedProxies is auth.trusted_proxies.
+	TriggerSources func() []netip.Prefix
+	TrustedProxies func() []netip.Prefix
+	Log            *slog.Logger
+	Now            func() time.Time
+}
+
+// Service is the scheduler core.
+type Service struct {
+	o    Options
+	db   *db
+	log  *slog.Logger
+	agg  *aggregator
+	addr *addrLimiter
+	keys *keyLimiter
+	infl inflight
+	mu   sync.Mutex
+	done chan struct{}
+	wg   sync.WaitGroup
+	// replays counts replays per key per hour for the replay alarm (more than 20 an hour raises a health warning).
+	replayMu sync.Mutex
+	replays  map[string]*replayCount
+}
+
+type replayCount struct {
+	hour int64
+	n    int
+}
+
+// Open opens <dir>/scheduler.db (memory for an empty dir) and starts the audit flusher.
+func Open(dir string, o Options) (*Service, error) {
+	d, err := openDB(dir)
+	if err != nil {
+		return nil, err
+	}
+	if o.Now == nil {
+		o.Now = time.Now
+	}
+	if o.Limits == nil {
+		o.Limits = func(context.Context, string) Limits { return DefaultLimits() }
+	}
+	if o.Executor == nil {
+		o.Executor = nopExecutor{}
+	}
+	if o.Redact == nil {
+		o.Redact = redact.Default()
+	}
+	if o.Log == nil {
+		o.Log = slog.Default()
+	}
+	s := &Service{o: o, db: d, log: o.Log, agg: newAggregator(), addr: newAddrLimiter(), keys: newKeyLimiter(), done: make(chan struct{}), replays: map[string]*replayCount{}}
+	s.wg.Add(1)
+	go func() {
+		defer s.wg.Done()
+		t := time.NewTicker(20 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-s.done:
+				return
+			case <-t.C:
+				s.FlushAudit(false)
+			}
+		}
+	}()
+	return s, nil
+}
+
+// Close stops the flusher, writes the pending aggregated rows and closes the database.
+func (s *Service) Close() error {
+	s.mu.Lock()
+	select {
+	case <-s.done:
+	default:
+		close(s.done)
+	}
+	s.mu.Unlock()
+	s.wg.Wait()
+	s.FlushAudit(true)
+	return s.db.Close()
+}
+
+func (s *Service) level(ctx context.Context, tenantID string) string {
+	if s.o.Level != nil {
+		if l := s.o.Level(ctx, tenantID); LevelLifetime[l] > 0 {
+			return l
+		}
+	}
+	return "standard"
+}
+
+func (s *Service) limits(ctx context.Context, tenantID string) Limits {
+	return levelFloor(s.o.Limits(ctx, tenantID), s.level(ctx, tenantID))
+}

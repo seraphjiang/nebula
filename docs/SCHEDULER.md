@@ -233,3 +233,17 @@ Test ids `SCH-*`; every task carries the definition of done of `docs/TESTING-SEC
 ## 14. Task split
 
 See the backlog (X35.2 to X35.7, each with sub tasks, sizes and dependencies) and the order in `docs/adr/0009-scheduler-and-service-identities.md` section 6. Decisions that need the user: ADR 0009 section 5.
+
+## 15. Choices made while building X35.2a and X35.2b (2026-12-28)
+
+- Run key text: every part is length prefixed (8 byte big endian) before hashing, so `|` in the formula means "unambiguous concatenation" and no Idempotency-Key text can be read as another field. `at` is UTC RFC 3339 with nanoseconds trimmed.
+- Status: a new trigger and a replay both answer 200 (the spec has one success status); `replayed` tells them apart.
+- Failures that count against the source address are only malformed bodies, unknown key ids and bad signatures. A valid signature with an expired time, a missing job or an off schedule time is audited (aggregated) but never penalizes the address, so a provider with a clock problem cannot lock itself out.
+- The accepted time window is `max(scheduler.catch_up_window, 10 minutes)` back and 60 seconds forward, because the provider retries until the envelope expires (300 seconds); at `hardened` the catch up window is none but the retry window still exists.
+- The global bound counts requests in flight (config `scheduler.trigger_max_in_flight`); the bytes bound is the 1 MiB body ceiling of the server plus the 2 KiB read cap of the handler, which never reads more than 2049 bytes.
+- Trigger keys: a rotation makes the new key active and the previous one `previous` for `scheduler.trigger_key_overlap`; there is one kid per secret, so rotation never reuses a kid. The vault name is `scheduler/trigger-key/<kid>`; the scheduler database holds no secret.
+- Level: no level service exists yet (X37.2), so `Options.Level` nil means `standard`; development and test servers run as `open` so a fixture admin can rotate a key. Operations that need step-up fail closed above `open` until `Options.StepUp` is wired.
+- Binding approval of kinds that need a service identity answers 501 until X35.3; such jobs stay `pending_review` and their runs are `denied` (`pending_review`). A job of a kind with no identity (`heartbeat`) is active at create with an expiry by the C14 lifetime. `workflow.run` jobs wait for `ApproveJob`.
+- Manual runs are counted by run rows of class `man`, so a denied manual run still counts; a replay of the same key creates and counts nothing.
+- `auth.trusted_proxies` is registered here (it did not exist); the address helper is `httpapi.ClientAddr` and `httpapi.LimitKey` (IPv6 by /64). The older `auth.clientIP` is not changed.
+- The HTTP surface added is the minimum the trigger needs to be tested end to end: `listJobs`, `createJob`, `getJob`, `runJob`, `getJobRun`, `rotateTriggerKey`, `triggerScheduler`. Update, delete, pause, approve over HTTP and the settings API come with X35.2c and X35.2d.

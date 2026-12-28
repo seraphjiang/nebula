@@ -81,6 +81,10 @@ type Request struct {
 	// must bound what it reads: the server only enforces a generous ceiling (maxStream).
 	Stream      io.Reader
 	ContentType string
+	// RemoteAddr is the peer address of the connection (host:port) and Header the request headers; only operations that are signed in
+	// the body (spec SignedBody) use them: the scheduler trigger limits by source address before it reads the body.
+	RemoteAddr string
+	Header     http.Header
 }
 
 type Handler func(ctx context.Context, r *Request) (any, error)
@@ -453,6 +457,9 @@ func (s *Server) requestFrom(op *spec.Operation, r *http.Request) (*Request, err
 		}
 	}
 	req.DryRun = req.Query.Get("dryRun") == "true"
+	if op.SignedBody {
+		req.RemoteAddr, req.Header = r.RemoteAddr, r.Header
+	}
 	if op.RawBody && r.Body != nil {
 		req.Stream = io.LimitReader(r.Body, maxStream)
 		req.ContentType = r.Header.Get("Content-Type")

@@ -71,6 +71,12 @@ export const RESOURCE = {
   getServiceIdentity: ["resource", "needs read; 404 otherwise"], updateServiceIdentity: ["resource", "session only; needs write; widening needs admin, held scopes and step-up; null datasources refused"],
   setServiceIdentityState: ["resource", "session only; needs write; revoke is final and immediate; enable needs the strength of a widening"], listServiceIdentityCredentials: ["resource", "needs read; kid, dates and use only, never a secret or a hash"],
   issueServiceIdentityCredential: ["resource", "session only; off unless serviceidentity.credentials; needs write, admin and step-up; secret shown once, never replayed from the idempotency cache; audit row names the kid only"],
+  // scheduler (X35.2a, X35.2b): the core.job type; execute is its own action; the trigger is anonymous by design and authenticated by its signature
+  triggerScheduler: ["signed-trigger", "no cookie or bearer; HMAC envelope of a vault held per tenant and provider key; tenant from the key; single use; time must be a real occurrence; limits by source address (failures only), then global, then per key after the MAC (SCHEDULER 5); identical 401 for every refusal"],
+  rotateTriggerKey: ["admin", "session only; step-up at standard and strict; secret returned once; audited before commit"],
+  listJobs: ["resource", "filtered by the engine"], createJob: ["resource", "caller becomes owner; kind, parameters, schedules validated; no secrets; workflow.run needs execute on the workflow; audit before commit"],
+  getJob: ["resource", "needs read; 404 otherwise"], runJob: ["resource", "needs execute on the job (never implied); stored version and parameters only; class man key with the person id; rate limited"],
+  getJobRun: ["resource", "needs read on the job; 404 otherwise"],
   mcp: ["tools", "read to connect; each tool re-checks its own scope and approval"],
 };
 
