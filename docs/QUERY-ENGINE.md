@@ -144,6 +144,7 @@ Allowed only when exact: a field deny or mask is applied after the fetch (the fe
 ### 6.4 Federation, derived data, side channels
 
 - Restrictions apply per source before any join or compute. A join key over a masked field is refused (a join is an equality oracle); a derived field inherits the strictest restriction of the fields it reads (field lineage is tracked through `Compute`), so `aggregate(count)` over a denied field is refused unless a policy marks the field `aggregate_only` (later, explicit).
+- **Restricted or masked fields are refused in every non projection position (R54-06).** Lineage covers predicates (`WHERE`, `HAVING`, join conditions), `ORDER BY`, `GROUP BY`, window partitions and orders, `DISTINCT`, top-k and limit-with-sort, and any compute input: a masked or denied field in such a position is refused with `restriction_unsupported`, because filtering, ordering or grouping on it is a search oracle (`WHERE ssn LIKE '1%'`, binary search on row presence, `ORDER BY field LIMIT 1`). Only projection (where the mask is applied to the output) is allowed. A language without a parser that can prove the positions refuses restricted sources. Row filters have the dual problem: counts, ordering, limits and totals are computed after the row filter.
 - The cache key includes the restriction fingerprint (hash of the effective restriction), so two principals with different masks never share an entry, and a principal never sees a result computed for a broader one (section 7).
 - Error messages and `Plan` output never contain the restriction predicate, only that one exists.
 - Time range, row counts and cost estimates are computed after restriction so the `total` is not an oracle for hidden rows (S-047 test).
@@ -158,7 +159,7 @@ Allowed only when exact: a field deny or mask is applied after the fetch (the fe
 
 ## 8. Migration plan: every extension backend through the engine, no big bang
 
-Principle: the engine ships first as a facade over today's `datasource.Service.Query` with identical behavior, every consumer already enters through the choke point, so most migrations are "no code change, same tests green, then opt in to features". Each step lands with the conformance tests of 8.2 and a rollback (a config flag `queryengine.mode`: `legacy` (direct), `shadow` (engine runs and its answer is compared with the legacy one, legacy is returned), `engine`).
+Principle: the engine ships first as a facade over today's `datasource.Service.Query` with identical behavior, every consumer already enters through the choke point, so most migrations are "no code change, same tests green, then opt in to features". Each step lands with the conformance tests of 8.2 and a rollback (a config flag `queryengine.mode`: `legacy` (direct), `shadow` (engine runs and its answer is compared with the legacy one, legacy is returned; diffs hold hashes and shapes only, never rows, and shadow runs as the same principal with the same restriction under a bounded load share since it doubles query load), `engine`).
 
 ### 8.1 Ordered steps with risk
 
@@ -180,7 +181,7 @@ Principle: the engine ships first as a facade over today's `datasource.Service.Q
 
 1. **Equivalence**: for a corpus of requests per connector type, `legacy` and `engine` frames are equal (names, types, values, meta that is not new).
 2. **Authorization**: a principal without the datasource permission gets the same error code and shape on every entry (REST, MCP, SDK, WASM, workflow); cross tenant ids look like not found.
-3. **Restriction**: for each restriction kind, results contain no forbidden field or row on a generated corpus including adversarial queries (aliases, subqueries, unions, wildcards, `SELECT *`, aggregates over masked fields, joins on masked keys); a connector declaring `rowFilter` that leaks fails.
+3. **Restriction**: for each restriction kind, results contain no forbidden field or row on a generated corpus including adversarial queries (aliases, subqueries, unions, wildcards, `SELECT *`, aggregates over masked fields, joins on masked keys); a connector declaring `rowFilter` that leaks fails. Oracle cases (R54-06): `WHERE <masked> LIKE 'a%'`, range and equality predicates, `ORDER BY <masked> LIMIT 1`, `GROUP BY <masked>`, `HAVING`, `DISTINCT`, window `PARTITION BY` and `ORDER BY`, top-k on a masked field, `COUNT` with a masked predicate, binary search on row presence, a restricted field reached through an alias or subquery; each is refused with `restriction_unsupported`.
 4. **Limits**: rows, bytes, timeout, concurrency and federation limits trip with the right code and free resources (no goroutine or memory leak).
 5. **Cache**: a hit equals a miss; each epoch bump (policy, datasource edit, secret rotation, workflow write) causes a miss; two principals with different restrictions never share; cross tenant keys never collide.
 6. **Pushdown equivalence**: pushed down and engine side results equal on a fixed dataset.

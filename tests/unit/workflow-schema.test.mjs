@@ -82,9 +82,9 @@ export function semantic(wf) {
   refs({ outputs: wf.outputs ?? {} }, seen, new Set());
   if (maxDepth > 6) add("WF013");
   if (count > 300) add("WF014");
-  if (wf.triggers?.some((t) => t.type === "schedule") && wf.run.as.kind !== "service") add("WF015");
+  if (wf.triggers?.some((t) => t.type === "schedule") && !["service", "creator"].includes(wf.run.as.kind)) add("WF015");
   if (wf.run.mode === "sync" && wf.run.maxRuntimeMs > SYNC_CAP_MS) add("WF023");
-  if (wf.triggers?.some((t) => t.type === "mcp" && t.approval === "never") && (hasWrite || wf.run.as.kind === "service")) add("WF025");
+  if (wf.triggers?.some((t) => t.type === "mcp" && t.approval === "never") && (hasWrite || ["service", "creator"].includes(wf.run.as.kind))) add("WF025");
   if (wf.triggers?.some((t) => t.type === "schedule" && t.everyMs && t.everyMs < 60000)) add("WF026");
   const dup = (wf.triggers ?? []).map((t) => JSON.stringify(t)); if (new Set(dup).size !== dup.length) add("WF026");
   return [...codes].sort();
@@ -187,6 +187,22 @@ test("each rule can be provoked by a mutation (stable codes)", () => {
   const documented = [...section.matchAll(/^\| (WF0\d\d) \|/gm)].map((m) => m[1]);
   for (const c of documented) assert.ok(cases[c] || engineOnly.includes(c), `${c} has no test case`);
   for (const [code, mk] of Object.entries(cases)) assert.ok(check(mk()).includes(code), `${code} not raised, got ${check(mk())}`);
+});
+
+test("a schedule may run as the creator only with a delegation reference (R54-01, R54-02)", () => {
+  const ok = clone(examples["refresh-dashboard-from-promql.json"]);
+  ok.run.as = { kind: "creator", delegation: "dlg-nightly" };
+  assert.ok(!check(ok).includes("WF015"), "creator with delegation passes WF015");
+  assert.ok(!check(ok).includes("WF016"), "creator with delegation is a valid run.as");
+  const noRef = clone(ok);
+  noRef.run.as = { kind: "creator" };
+  assert.ok(check(noRef).includes("WF016"), "creator without a delegation reference is refused");
+  const sneaky = clone(ok);
+  sneaky.run.as.token = "x";
+  assert.ok(check(sneaky).includes("WF016"), "a delegation is a reference, never carries a token");
+  const user = clone(ok);
+  user.run.as = { kind: "user" };
+  assert.ok(check(user).includes("WF015"), "a schedule cannot run as the starting user");
 });
 
 test("a definition cannot carry what the design forbids", () => {
