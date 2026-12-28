@@ -759,3 +759,91 @@ Reading: Explorer reaches 1.8x to 1.9x rows per screen (target 2x: not quite met
 What changed: compact log rows (20 px token plus border, fixed columns, monospace message, chips, selection ring, arrow keys), page margins 12 x 16 px up to 1760 px wide (were 28 x 32 up to 1200), card, toolbar and panel padding, histogram 52 px (was 96), Traces list rows 3 px padding, summary tiles one height, dashboard grid rows 44 px and gap 6 px, panel head 28 px. Shots: `shots/X39-before-explorer-light-1440.jpg`, `shots/X39-after-explorer-light-1440.jpg`, `-after-explorer-light-390.jpg`, `-after-metrics-light-1440.jpg`, `-after-traces-light-1440.jpg`, `-after-dashboard-view-light-1440.jpg`. Evidence in Playwright: `tests/ui/density.spec.mjs` (columns aligned, row pitch at most 24 px, chips, keys, the setting, 390 px, axe in light, dark and at 390 px).
 
 Not done: stat tile width on the Metrics page (it has no tiles today), equal widths of stat panels in the dashboard grid (heights are evened in view mode, widths follow the template; X40 templates should give a row of stat panels one width), a second pass on Explorer's first screen to reach 2x.
+
+## 18. Pass 7 (2026-12-28, independent re-review of main at 882637b)
+
+Method: binary built from the worktree (`npm run build:shell`, `build:ext`, Go), `NEBULA_UI_BIN=bin/nebula.new node scripts/ux-metrics.mjs --reps=1 --out=docs/ux/review3/p7` (64 screens, 75 task runs measured, 3 skipped, 0 failed; `docs/ux/review3/p7/metrics.json`, `metrics.md`), the same screens again in dark (not kept), then a hand walk with Playwright at 1440 (light) and 390 (dark and light) over Help, density setting, templates (all 7), panel tools menu, Share, scan notice, agent starters, toast. Shots in `docs/ux/review3/shots/P7-*`, clips in `docs/ux/review3/video/P7-*` (VP9, 10 fps, under 100 KB each). The harness uses a fake Prometheus; see P7-01.
+
+### 18.1 Numbers against pass 6
+
+Computed with one script over both json files (median of all screens except sign-in, 404, Hello; pass 6 reads 29.0 and 56.0 with this script, 28.0 and 55 in its own section).
+
+| Measure | Pass 6 | Pass 7 | Note |
+|---|---|---|---|
+| Median content share 1440 | 29.0% (28.0) | 28.0% | -1 point; bar 30% still missed (4th pass) |
+| Median content share 390 | 56% (55) | 55% | flat |
+| Screens under 20% at 1440 (no sign-in, 404, Hello) | 3 | 2 (Home empty 19, Settings tokens 19) | Extensions Installed rose above 20 |
+| Screens at 390 with a control under 40 px | 17 | **3** (Dashboard view, editor, panel editor: the "Dashboards" breadcrumb link, 21 px) | big win of lane C; this is the known `npm run test:ux` red |
+| Explorer @1440 rows per screen / row height | 13 / 29 px (X39 before) | 24 / 21 px | 1.8x, target 2x not met; characters 703 to 939 |
+| Traces results @1440 rows per screen / row | 9 / 59.5 px | 18 / 34.5 px | 2.0x, met |
+| Dashboard view @1440 content share | 47% (p6) | 25% | panels shorter (44 px rows), so more empty space below; capacity went up, the share number reads as a drop |
+| Task runs | 62 | 75 measured, 3 skipped (api-token x2 harness test mode, `?` on a phone), 0 failed | skips now reported as skips |
+| Steps (all pass 6 tasks) | | identical in every task | no step regression at 1440 or 390 |
+| New flows: Help from page / `?` | | 2 / 2 (390: 3) | |
+| New: add panel (any pack, incl. sandboxed) | | 8 at 1440, 9 at 390 | 2 decisions each (source, query) |
+| New: template via card, install sample data then use | | 4 at 1440, 5 at 390 (was a detour out of Dashboards) | P6-04 closed |
+| New: share with a group | | 6 / 7 | was 5 / 5 by hand, now counted with the kind decision |
+| Time: install and enable | 1.28 s / 1.65 s | 0.87 s / 1.83 s | noise |
+
+### 18.2 Scorecard deltas (judgement)
+
+| Dimension | Pass 6 | Pass 7 | Why |
+|---|---|---|---|
+| Layout | 3.7 | 3.8 | Share dialog tidy at 390; panel clipping better for charts (legends visible), still clipped for text panels (P7-03) |
+| Information density | 3.7 | 4.0 | X39: Explorer 24 rows and Traces 18 rows per screen, 12 x 16 margins, density setting; target 2x on Explorer missed by a little |
+| Findability | 4.1 | 4.3 | Help has a Dashboards topic with in-page links; panel tools in one menu; Share where people look |
+| Configurability | 3.6 | 3.8 | density Default / Compact / Comfortable in Settings and the theme menu; Default and Compact are nearly the same (P7-08) |
+| Add data | 3.6 | 3.9 | "Install sample data" now opens a small dialog in place and returns to Dashboards with "You can use the template now" (4 steps); seven templates |
+| Correlation | 3.8 | 3.8 | 75 of 75 |
+| Consistency | 3.5 | 3.6 | toast still over content (P7-02) |
+| Phone (390) | 3.5 | 3.8 | targets 17 screens down to 3; first screens of Metrics and Traces still all form (P7-05) |
+| Visualization | 3.8 | 3.8 | white sandbox box not re-driven this pass (no pack run); chart legends fit |
+| Help | 3.6 | 4.0 | Help opens the topic of the page (Dashboards, Data sources checked); coverage 12 topics; 390 shows the topic chips before the text (P7-06) |
+| Sharing | 3.7 | 4.0 | error now says what to check ("Check the spelling, and that Person is the right kind"); intro sentence, the button reads "Add person" |
+| Templates (new) | n/a | 3.4 | good flow, but the four new X40 templates open to walls of errors on the harness (P7-01) |
+
+### 18.3 New problems (ranked)
+
+| Id | Rank | Finding | Evidence | Suggested fix |
+|---|---|---|---|---|
+| P7-01 | **major** | **The new X40 templates open as a wall of errors, and the page said they were ready.** After "Sample data installed for Service RED metrics. You can use the template now" I used Host USE, Kubernetes, Runtime and Database client in turn: Host USE shows "15 of 16 panels cannot load", Kubernetes 17 of 18, Runtime 9 of 11, Database client 6 of 9, each panel its own card with "The data source did not accept this query: unknown metric in expression" plus Edit panel and Details. Caveat: the harness Prometheus only knows a few metrics, so on a real Prometheus with the generated sample data this may be fine; but the product cannot tell the person that, and 16 identical cards say the same thing 16 times. Also "Use template" is enabled on templates whose sample data was never installed (Host and process, Host USE, k8s, Runtime, DB: I installed only Service RED). | video/P7-template-use-errors-1440.webm; shots/P7-template-hostuse-errors-1440.jpg, P7-template-k8s-errors-1440.jpg | Before create, probe one metric of the template and say "not found: ..." on the card; on the page fold identical panel errors into the top summary and keep short cards; verify the sample pack against a real Prometheus |
+| P7-02 | **major** | **The "5 new feedback items" toast is still there on every first load (carry P6-08 / X25.53),** over the templates list on Dashboards (it covers the "Use template" button of the third card) and over the first result of Metrics at 390 (it hides the chart that Run just drew). The feedback count is also in the nav ("Feedback (5 new)"), so the toast adds nothing. | shots/P7-toast-over-templates-1440.jpg, P7-metrics-after-run-390.jpg | Show once per session, bottom right on desktop, never over a primary action; or drop it when the nav already shows the count |
+| P7-03 | minor | **Text panels still clip at the default height (carry P6-03).** The About markdown on Kubernetes ends in the middle of a sentence ("... node CPU above 90% ...") with no scroll hint; legends of charts now fit. | shots/P7-template-k8s-errors-1440.jpg | Grow the panel to its text or scroll with a visible fade |
+| P7-04 | minor | **Desktop controls got small along with the density gain.** At 1440: Explorer row links "Trace" "Metrics" 18 px, "Show the PPL this runs" 14 px, Traces row links 14 px, range segments 22 px (Metrics, Dashboards). Nothing enforces a minimum at desktop (the budget is 390 only); 24 px is the WCAG 2.2 AA floor. | p7/metrics.json (`smallTargets` of explorer, traces-results, metrics @1440) | Pad the hit area to 24 px without changing the visual row (min-height on the link box, negative margin) |
+| P7-05 | minor | **Metrics and Traces at 390 start with the form, and the answer is below the first screen.** Metrics: source, Filters, Related, then the whole query builder (Start from chips, Metric, Show, Combine, Group by, Filters, PromQL, Add query) before "Showing rate of ..."; after Run you scroll about two screens to see the chart. Traces: the first-run notice takes 4 lines before the tabs. | video/P7-metrics-run-below-fold-390.webm; shots/P7-390-dash-traces-metrics-explorer.jpg | Collapse the builder after Run into a one-line summary with an Edit button; scroll the result into view |
+| P7-06 | minor | **Help at 390 puts all 12 topic chips above the text.** You open Help from Dashboards and see the title, the search and eleven chips; the topic text starts below the first screen. | shots/P7-help-dashboards-dark-390.jpg | Show the topic first on a phone and the list behind a "Topics" disclosure |
+| P7-07 | minor | **Known `npm run test:ux` red:** `dashboard-view`, `dashboard-editor` (and `dashboard-panel-editor`) at 390 have the "Dashboards" breadcrumb at 21 px, under the 40 px minTarget. All other 390 screens pass. | shots/P7-dash-view-390.jpg; p7/metrics.json | min-height 40 on the breadcrumb link (the row above the H1 has room) |
+| P7-08 | nit | **Density options: Default and Compact are described as the same** ("Default and Compact keep Explorer ... tight"); a person cannot tell what Compact adds, and the Settings tab is the only place that says it. | shots/P7-settings-density-1440.jpg | Make Default 10 percent roomier than Compact, or drop one |
+| P7-09 | nit | Home shows "14 need attention" and "All 14 extensions are unsigned" in amber on a fresh workspace; every extension in a test workspace is unsigned, so the warning is the normal state and teaches people to ignore it. | shots/P7-home-agent-1440.jpg | Show the count in neutral and only warn on revoked or expired |
+| P7-10 | nit | Scan note on the install dialog is correct but small, grey and below the description ("A scan is a screen, not proof"); the Install buttons stay disabled until the checkbox with no text saying so. | shots/P7-scan-note-install-1440.jpg | Larger text for the scan sentence; a one-line "Tick the box to continue" under the buttons |
+
+### 18.4 Pass 6 items checked again
+
+| Pass 6 id | Status | Evidence |
+|---|---|---|
+| P6-01 Help coverage, Share | **closed**: Dashboards topic with Start from a template and Share sections, Data sources topic links to "Share a dashboard"; (390 order: P7-06) | shots/P7-help-dashboards-dark-390.jpg |
+| P6-02 Sandbox white box | not re-driven (no pack run); `viz-sbx` appears in the add-panel flow at 8 / 9 steps | p7/metrics.json |
+| P6-03 Panel clipping | charts fixed, text panels open (P7-03); panel tools "..." menu (data table, SVG, CSV, Options) works | shots/P7-panel-tools-1440.jpg |
+| P6-04 Templates detour | **closed**: dialog in place, 4 steps; gate text on the cards ("Needs Prometheus with the sample metrics. Install it first.") | shots/P7-dashboards-templates-light-dark-1440.jpg, video/P7-template-use-errors-1440.webm |
+| P6-05 to P6-07 Share | errors, wrapping and Add label **closed**: red hint names the check; people picker still absent | shots/P7-share-error-1440.jpg, video/P7-share-unknown-name-1440.webm |
+| P6-08 Toast | **open** (P7-02) | |
+| P6-09 Edit mode 390 | not re-driven in detail; metrics unchanged | |
+| P6-10 Targets | **mostly closed**: 17 screens down to 3 (P7-07); desktop has no floor (P7-04) | p7/metrics.json |
+| P6-11 Runner | **closed**: flows for Help, `?`, templates, Share, each pack; skips counted as skips | p7/metrics.md |
+| P5-04/05 Scan notice, agent starters | scan note present (P7-10); starters present on Home and Agent panel (three generic questions; nothing page specific on Home) | shots/P7-home-agent-1440.jpg |
+
+### 18.5 Regressions
+
+None in steps or tasks. Dashboard view content share 47 to 25% is the intended shorter panel rows (capacity up), not a loss. The desktop touch size is a trade-off made by X39 (P7-04).
+
+### 18.6 What is good (do not regress)
+
+Rows per screen on Explorer and Traces; panel tools in one menu with plain labels; the Share error hint; templates installing their sample data from a dialog and returning with a success line; Help that opens at the page's topic with section links; all four themes of the pages I walked (light and dark at 1440 and 390) are clean, no horizontal scroll at 390, no contrast failure seen.
+
+### 18.7 Raised bar for pass 8
+
+Template readiness is real (the card states what is missing before Use, and a created dashboard never opens with more than one error line); no toast over an action or a result; no clipped text panel at default size; 24 px minimum at desktop and 40 px at 390 on every screen (`test:ux` green); median content share 30% at 1440 (4 passes missed); Explorer at 2x rows per screen; Metrics and Traces answer in the first phone screen after Run; Help shows the topic first at 390.
+
+### 18.8 Not measured
+
+Real Prometheus with the generated infra sample data (P7-01 depends on it); sandbox pack look (not run this pass); sharing between two real people; screen readers and real devices; the comfortable and compact Explorer rows by measurement (set the attribute but the row sits in a shadow root my probe did not reach); full dark walk was captured for all 64 screens at both widths and looked at on the key pages only.
