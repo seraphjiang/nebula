@@ -88,6 +88,10 @@ type Server struct {
 	openapi  []byte
 	idem     *idemCache
 	log      *slog.Logger
+	// extPatterns are the route patterns an extension-bound token may call (operations marked x-nebula-ext-token, X32.2).
+	extPatterns map[string]bool
+	// frameSrc is the frame-src source list of the shell page when a sandbox frame host is configured (module hook); nil means 'none'.
+	frameSrc func(r *http.Request) string
 }
 
 // Planned lists spec operations that are defined but not built yet, with the milestone that delivers them.
@@ -107,6 +111,12 @@ func New(cfg Config, sp *spec.Spec, ext *extensions.Service, cat *manifest.Catal
 		s.log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
 	s.handlers = s.buildHandlers()
+	s.extPatterns = map[string]bool{}
+	for _, op := range sp.Ops {
+		if op.ExtToken {
+			s.extPatterns[op.Method+" "+op.Path] = true
+		}
+	}
 	if err := s.applyModules(); err != nil {
 		return nil, err
 	}
@@ -254,6 +264,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (s *Server) authenticate(r *http.Request) (tenant.Principal, bool) {
 	for _, a := range s.cfg.Auth {
 		if p, ok := a.Authenticate(r); ok && p.TenantID != "" {
+			// An extension-bound token is valid for the few operations marked x-nebula-ext-token and nothing else: not another
+			// operation, not a route outside the spec, not the /ext/ cookie or MCP (X32.2). r.Pattern is the matched route.
+			if p.ExtID != "" && !s.extPatterns[r.Pattern] {
+				return tenant.Principal{}, false
+			}
 			return p, true
 		}
 	}
@@ -303,8 +318,15 @@ func (s *Server) opHandler(op *spec.Operation) http.HandlerFunc {
 		if r.Header.Get("X-Nebula-Source") == "automation" {
 			ctx = tenant.WithSource(ctx, "automation") // audit label only, see tenant.WithSource
 		}
-		if x := r.Header.Get("X-Nebula-Ext"); x != "" && len(x) <= 128 && extIDPattern.MatchString(x) {
-			ctx = tenant.WithExtCaller(ctx, x) // S-003: the SDK names the calling extension; extkv checks it
+		if authed && p.ExtID != "" {
+			// S-003/S-034: the extension id comes from the verified token. A header that names another extension is a forgery.
+			if x := r.Header.Get("X-Nebula-Ext"); x != "" && x != p.ExtID {
+				s.writeErr(w, r, apierr.Forbidden("ext_claim_mismatch", "the token belongs to another extension than the one named in X-Nebula-Ext", "Do not send X-Nebula-Ext with an extension-bound token; the server reads the extension from the token."))
+				return
+			}
+			ctx = tenant.WithExtCaller(ctx, p.ExtID)
+		} else if x := r.Header.Get("X-Nebula-Ext"); x != "" && len(x) <= 128 && extIDPattern.MatchString(x) {
+			ctx = tenant.WithExtCaller(ctx, x) // legacy in-realm claim (first-party code): it can only narrow, extkv checks it
 		}
 		r = r.WithContext(ctx)
 		if op.ID == "mcp" {
@@ -671,7 +693,7 @@ func (s *Server) mintExtSession(w http.ResponseWriter, r *http.Request) {
 	}
 	r2 := r.Clone(r.Context())
 	r2.Header.Del("Cookie")
-	if _, authed := s.authenticate(r2); !authed {
+	if p, authed := s.authenticate(r2); !authed || p.ExtID != "" {
 		s.writeErr(w, r, apierr.Unauthorized("invalid token"))
 		return
 	}

@@ -1,0 +1,189 @@
+// Nebula sandbox frame runtime (X32.2, ADR 0002 section 15). Core owned and fixed: this exact text is inlined in the sandbox document and
+// its sha256 is the only script hash the document's CSP allows (core/server/sbx/frame.go). It runs in an opaque origin (iframe
+// sandbox="allow-scripts", no allow-same-origin) with connect-src 'none', no nested frames and no workers.
+//
+// What it does: (1) removes the network and escape globals before any pack code exists, (2) waits for the shell's one `init` message that
+// carries a MessagePort, (3) receives the pack's bytes over that port, imports them as a blob module, (4) lets the pack register its
+// visualization types and draw into a closed shadow root, (5) relays events, exports, storage requests and a heartbeat to the shell.
+// The pack never sees a token, a cookie, an identity or any URL: the shell is the only party that talks to the server.
+// Do not write the two characters "</" followed by "script" anywhere in this file: it is inlined in an HTML document.
+(function () {
+  "use strict";
+  var W = window, D = document;
+  var V = 1;
+  var MAX_BYTES = 8 * 1024 * 1024; // pack bundle
+  var MAX_STR = 65536;
+
+  // ---- capture what we need before the pack can change anything ----
+  var Blob_ = Blob, URL_ = URL, setInterval_ = setInterval, setTimeout_ = setTimeout, clearTimeout_ = clearTimeout;
+  var isArray = Array.isArray, keys = Object.keys, freeze = Object.freeze, defProp = Object.defineProperty;
+  var createObjectURL = URL.createObjectURL.bind(URL), revokeObjectURL = URL.revokeObjectURL.bind(URL);
+  var parentWin = W.parent;
+  var addWinListener = W.addEventListener.bind(W), removeWinListener = W.removeEventListener.bind(W);
+
+  // ---- (1) lock down: network, workers, windows, nested browsing contexts. CSP is the real control; this removes the surface. ----
+  function kill(obj, name) { try { defProp(obj, name, { value: undefined, writable: false, configurable: false }); } catch (e) { try { obj[name] = undefined; } catch (e2) { /* ignore */ } } }
+  ["fetch", "XMLHttpRequest", "WebSocket", "WebSocketStream", "EventSource", "RTCPeerConnection", "webkitRTCPeerConnection", "RTCDataChannel", "RTCSessionDescription",
+    "WebTransport", "Worker", "SharedWorker", "BroadcastChannel", "open", "indexedDB", "caches", "openDatabase", "showOpenFilePicker", "showSaveFilePicker", "showDirectoryPicker"
+  ].forEach(function (n) { kill(W, n); });
+  try { kill(Navigator.prototype, "sendBeacon"); kill(Navigator.prototype, "clipboard"); } catch (e) { /* ignore */ }
+  // A nested about:blank frame would be a pristine realm; its window can never be reached.
+  ["HTMLIFrameElement", "HTMLFrameElement", "HTMLObjectElement", "HTMLEmbedElement"].forEach(function (c) {
+    var proto = W[c] && W[c].prototype;
+    if (!proto) return;
+    ["contentWindow", "contentDocument", "getSVGDocument"].forEach(function (p) {
+      try { defProp(proto, p, { get: function () { return null; }, configurable: false }); } catch (e) { /* ignore */ }
+    });
+  });
+
+  // ---- helpers ----
+  var port = null, seq = 0, mounted = null, loaded = false, types = {}, declared = [], activating = false, instance = null, root = null, hostEl = null;
+  var storagePending = {}, storageSeq = 0;
+
+  function send(t, body, transfer) {
+    if (!port) return;
+    var m = body || {}; m.v = V; m.t = t; m.seq = ++seq;
+    try { port.postMessage(m, transfer || []); } catch (e) { /* a value that cannot be cloned: dropped, the shell sees nothing */ }
+  }
+  function fail(msg) { send("error", { message: String(msg && msg.message ? msg.message : msg).slice(0, 500) }); }
+  function plain(v, d) {
+    if (d > 8) return false;
+    if (v === null || typeof v === "string" || typeof v === "number" || typeof v === "boolean") return typeof v !== "string" || v.length <= MAX_STR;
+    if (typeof v !== "object") return false;
+    if (isArray(v)) { if (v.length > 100000) return false; for (var i = 0; i < v.length; i++) if (!plain(v[i], d + 1)) return false; return true; }
+    var p = Object.getPrototypeOf(v);
+    if (p !== Object.prototype && p !== null) return false;
+    var ks = keys(v);
+    for (var j = 0; j < ks.length; j++) if (!plain(v[ks[j]], d + 1)) return false;
+    return true;
+  }
+
+  // ---- (2) the one init message ----
+  function onWindowMessage(e) {
+    // Only the parent window, only once, only with a port. Everything else on window is ignored forever after.
+    if (port || e.source !== parentWin || !e.data || e.data.t !== "init" || e.data.v !== V || !e.ports || e.ports.length !== 1) return;
+    removeWinListener("message", onWindowMessage);
+    port = e.ports[0];
+    port.onmessage = onPort;
+    send("hello", { runtime: "nebula-frame/1" });
+    setInterval_(function () { send("heartbeat", {}); }, 1000);
+  }
+  addWinListener("message", onWindowMessage);
+
+  // ---- (3) messages from the shell ----
+  function onPort(e) {
+    var m = e.data;
+    if (!m || typeof m !== "object" || m.v !== V || typeof m.t !== "string") return;
+    try {
+      switch (m.t) {
+        case "load": return load(m);
+        case "mount": return mount(m);
+        case "update": if (instance && m.props && typeof m.props === "object") { merge(m.props); instance.update(m.props); send("rendered", {}); } return;
+        case "resize": if (instance && m.size) { sizeHost(m.size); instance.resize(m.size); } return;
+        case "highlight": if (instance && instance.highlight) instance.highlight(m.selection || null); return;
+        case "export": return doExport(m);
+        case "focus": if (instance && instance.focus) instance.focus(); return;
+        case "destroy": return destroy();
+        case "storage.reply": return storageReply(m);
+      }
+    } catch (err) { fail(err); }
+  }
+
+  function load(m) {
+    if (loaded || !(m.bytes instanceof ArrayBuffer) || m.bytes.byteLength > MAX_BYTES || !isArray(m.ids)) return;
+    loaded = true;
+    declared = m.ids.filter(function (x) { return typeof x === "string" && x.length <= 100; });
+    var url = createObjectURL(new Blob_([m.bytes], { type: "text/javascript" }));
+    var ctx = freeze({
+      runtime: "frame",
+      viz: freeze({
+        register: function (id, type) {
+          if (!activating || typeof id !== "string" || declared.indexOf(id) < 0 || types[id]) throw new Error("This pack may not register " + String(id).slice(0, 100));
+          if (!type || typeof type.mount !== "function") throw new Error("A visualization type needs a mount function");
+          types[id] = type;
+        },
+        list: function () { return []; },
+      }),
+      storage: freeze({
+        get: function (k) { return storage({ op: "get", key: k }); },
+        set: function (k, v, o) { return storage({ op: "put", key: k, value: v, shared: !!(o && o.shared) }); },
+        delete: function (k) { return storage({ op: "delete", key: k }); },
+        list: function (p) { return storage({ op: "list", prefix: p }); },
+      }),
+    });
+    // A dynamic import of a blob: URL is allowed by script-src blob:. Bare specifiers (preact, @nebula/sdk) do not resolve here: a pack
+    // for the frame is one self contained module (nebula ext build --bundle-kit).
+    import(url).then(function (mod) {
+      revokeObjectURL(url);
+      var entry = (mod && mod.default && typeof mod.default.activate === "function") ? mod.default.activate : (mod && typeof mod.activate === "function" ? mod.activate : null);
+      if (!entry) throw new Error("The pack has no activate function");
+      activating = true;
+      return Promise.resolve(entry(ctx)).then(function () { activating = false; send("ready", { types: keys(types) }); });
+    }).catch(function (err) { activating = false; revokeObjectURL(url); fail("The pack could not start: " + (err && err.message ? err.message : err)); });
+  }
+
+  // ---- (4) draw ----
+  var cur = null; // last props, merged
+  function merge(p) { cur = cur || {}; for (var k in p) if (Object.prototype.hasOwnProperty.call(p, k)) cur[k] = p[k]; applyTheme(); }
+  function sizeHost(s) { if (hostEl && s && s.width >= 0 && s.height >= 0) { hostEl.style.width = s.width + "px"; hostEl.style.height = s.height + "px"; } }
+  function applyTheme() {
+    var t = cur && cur.theme; if (!t || !hostEl) return;
+    var st = hostEl.style, i;
+    try {
+      st.colorScheme = t.mode === "dark" ? "dark" : "light";
+      st.setProperty("--nb-fg", String(t.text || "")); st.setProperty("--nb-border", String(t.grid || ""));
+      if (t.status) { st.setProperty("--nb-success", String(t.status.ok)); st.setProperty("--nb-warning", String(t.status.warn)); st.setProperty("--nb-danger", String(t.status.error)); st.setProperty("--nb-info", String(t.status.info)); }
+      if (isArray(t.series)) for (i = 0; i < t.series.length && i < 16; i++) st.setProperty("--nb-series-" + (i + 1), String(t.series[i]));
+    } catch (e) { /* ignore */ }
+  }
+  function mount(m) {
+    if (mounted || !loaded || typeof m.typeId !== "string" || !types[m.typeId] || !m.props || typeof m.props !== "object") { if (!types[m.typeId]) fail("Type " + String(m.typeId).slice(0, 100) + " is not registered by this pack"); return; }
+    mounted = m.typeId; cur = null;
+    D.documentElement.style.cssText = "margin:0;overflow:hidden;background:transparent";
+    D.body.style.cssText = "margin:0;overflow:hidden;background:transparent";
+    hostEl = D.createElement("div"); hostEl.style.cssText = "position:relative;overflow:hidden;contain:strict";
+    D.body.appendChild(hostEl);
+    root = hostEl.attachShadow({ mode: "closed" });
+    merge(m.props); sizeHost(m.props.size);
+    var p = {};
+    for (var k in cur) if (Object.prototype.hasOwnProperty.call(cur, k)) p[k] = cur[k];
+    p.emit = function (ev) { if (ev && typeof ev === "object" && plain(ev, 0)) send("event", { event: ev }); };
+    p.onState = function (s) { if (plain(s, 0)) send("state", { state: s }); };
+    p.report = function (s) { if (s && plain(s, 0)) send("report", { state: s.state, message: typeof s.message === "string" ? s.message.slice(0, 500) : undefined }); };
+    instance = types[m.typeId].mount(root, p);
+    if (!instance || typeof instance.destroy !== "function") throw new Error("mount must return an instance with destroy()");
+    send("rendered", {});
+  }
+  function destroy() {
+    try { if (instance) instance.destroy(); } catch (e) { /* ignore */ }
+    instance = null; mounted = null;
+    if (hostEl) { hostEl.remove(); hostEl = null; root = null; }
+  }
+
+  // ---- export: bytes go to the shell; it decides what they are allowed to be ----
+  function doExport(m) {
+    if (!instance || typeof m.id !== "number" || ["png", "svg", "csv", "json"].indexOf(m.kind) < 0) return;
+    Promise.resolve(instance.export(m.kind)).then(function (b) {
+      if (!(b instanceof Blob_)) throw new Error("export must return a Blob");
+      return b.arrayBuffer().then(function (buf) { send("exported", { id: m.id, kind: m.kind, mime: String(b.type).slice(0, 100), bytes: buf }, [buf]); });
+    }).catch(function (err) { send("exported", { id: m.id, kind: m.kind, error: String(err && err.message || err).slice(0, 200) }); });
+  }
+
+  // ---- storage: requests only; the shell owns the credential ----
+  function storage(req) {
+    return new Promise(function (ok, bad) {
+      if (!port) return bad(new Error("not connected"));
+      var id = ++storageSeq;
+      var timer = setTimeout_(function () { delete storagePending[id]; bad(new Error("storage timed out")); }, 10000);
+      storagePending[id] = { ok: ok, bad: bad, timer: timer };
+      req.id = id;
+      if (req.value !== undefined && !plain(req.value, 0)) { clearTimeout_(timer); delete storagePending[id]; return bad(new Error("the value must be plain JSON")); }
+      send("storage", req);
+    });
+  }
+  function storageReply(m) {
+    var p = storagePending[m.id]; if (!p) return;
+    delete storagePending[m.id]; clearTimeout_(p.timer);
+    if (m.ok) p.ok(m.value); else p.bad(new Error(typeof m.error === "string" ? m.error.slice(0, 200) : "storage refused"));
+  }
+})();

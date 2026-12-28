@@ -21,10 +21,13 @@ const (
 	AuthToken AuthMethod = "token"
 	// AuthOAuth is an OAuth grant (an MCP or other client acting for a user).
 	AuthOAuth AuthMethod = "oauth"
+	// AuthExtBound is an extension-bound capability token (X32.2): code of one sandboxed extension acting for a person with the
+	// minimal scopes the shell asked for. It is automated for every rule that treats a person and an automation differently.
+	AuthExtBound AuthMethod = "ext-bound"
 )
 
 // Automated reports whether the credential is an API token or an OAuth grant rather than a person at a browser.
-func (m AuthMethod) Automated() bool { return m == AuthToken || m == AuthOAuth }
+func (m AuthMethod) Automated() bool { return m == AuthToken || m == AuthOAuth || m == AuthExtBound }
 
 type Principal struct {
 	// AuthMethod is how the credential was checked (R37-04). Use it, not Roles, to tell a person from an automation.
@@ -40,6 +43,9 @@ type Principal struct {
 	// TokenID identifies the credential a request came with (a hash prefix, never the secret). Empty for
 	// requests that were not made with a bearer token. Set by the HTTP layer; used for per-token budgets.
 	TokenID string `json:"-"`
+	// ExtID is the extension an extension-bound token was minted for ("" for every other credential). It comes only from the
+	// verified token, never from a header or a body, and the HTTP layer copies it into WithExtCaller (S-003, S-034).
+	ExtID string `json:"-"`
 }
 
 // MayUseDatasource reports whether the datasource allowlist (if any) permits id. Datasource operations must call it.
