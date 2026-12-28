@@ -349,6 +349,7 @@ func (s *Service) CreateJob(ctx context.Context, spec JobSpec, dry bool) (*Job, 
 	if err != nil {
 		return nil, mapErr(err)
 	}
+	s.markDirty(j.Tenant)
 	return j, nil
 }
 
@@ -501,6 +502,7 @@ func (s *Service) ApproveJob(ctx context.Context, id, expectHash string) (*Job, 
 	if err != nil {
 		return nil, mapErr(err)
 	}
+	s.markDirty(j.Tenant)
 	return j, nil
 }
 
@@ -521,6 +523,18 @@ func (s *Service) admit(ctx context.Context, j *Job, now time.Time) (state, reas
 		return RunDenied, "job_" + j.State, ""
 	}
 	if !j.ExpiresAt.IsZero() && !now.Before(j.ExpiresAt) {
+		return RunDenied, "expired", StateExpired
+	}
+	// a job approved at a weaker level than the tenant has now is pended, and its lifetime is capped by the current level (R81-04, like svcid R80-01)
+	cur := s.level(ctx, j.Tenant)
+	start := j.CreatedAt
+	if j.Binding != nil {
+		start = j.Binding.ApprovedAt
+		if levelRank[j.Binding.Level] < levelRank[cur] {
+			return RunDenied, "level_raised", StatePendingReview
+		}
+	}
+	if life := LevelLifetime[cur]; life > 0 && !start.IsZero() && !now.Before(start.Add(life)) {
 		return RunDenied, "expired", StateExpired
 	}
 	kind := BuiltinKinds[j.Kind]
@@ -596,15 +610,9 @@ func (s *Service) admitRun(ctx context.Context, j *Job, r *Run) (out *Run, exist
 		return r, false, nil
 	}
 	if reason := s.mintForRun(ctx, j, r.ID); reason != "" { // an identity kind runs only with a principal minted from a live binding (X35.3d)
-		move := StatePendingReview
-		if reason == "unavailable" || reason == "bad_request" {
-			move = ""
-		}
-		r.State, r.Reason, r.ErrorCode, r.FinishedAt = RunDenied, reason, reason, now
-		if err := s.db.updateRun(ctx, r); err != nil {
+		if err := s.denyMint(ctx, j, r, reason, now); err != nil {
 			return r, false, err
 		}
-		s.afterDenied(ctx, j, r, reason, move)
 		return r, false, nil
 	}
 	if j.ConsecutiveDenied != 0 {
@@ -616,6 +624,12 @@ func (s *Service) admitRun(ctx context.Context, j *Job, r *Run) (out *Run, exist
 				x.LastScheduledFor = r.ScheduledFor
 			}
 		})
+	}
+	if r.Class == ClassSched && !s.enabled(ctx, j.Tenant) { // the scheduler is off for this tenant: occurrences are skipped, a manual run still works
+		r.State, r.Reason, r.FinishedAt = RunSkipped, "scheduler_off", now
+		_ = s.db.updateRun(ctx, r)
+		s.note(j.Tenant, "run.skipped", "job/"+j.ID, "skipped")
+		return r, false, nil
 	}
 	if r.Class == ClassSched && j.Identity.ID != "" {
 		lim := s.limits(ctx, j.Tenant)
@@ -655,7 +669,11 @@ func (s *Service) setJob(ctx context.Context, j *Job, f func(*Job)) {
 			return
 		}
 		old := cur.Version
+		before := cur.State
 		f(cur)
+		if cur.State != before {
+			s.markDirty(cur.Tenant)
+		}
 		cur.UpdatedAt = s.o.Now()
 		if err := s.db.updateJob(ctx, cur, old); err == nil {
 			*j = *cur
@@ -763,5 +781,23 @@ func (s *Service) GetRun(ctx context.Context, id string) (*Run, error) {
 	if err := s.need(ctx, authz.FromTenant(p), authz.Read, r.JobID); err != nil {
 		return nil, err
 	}
+	s.limitRunView(ctx, authz.FromTenant(p), r, r.JobID)
 	return r, nil
 }
+
+// denyMint ends a run whose run principal could not be minted (the binding or the identity no longer allows it) and pends the job for
+// review, except for a cause that is the identity module being unavailable (a state of the server, not of the job).
+func (s *Service) denyMint(ctx context.Context, j *Job, r *Run, reason string, now time.Time) error {
+	move := StatePendingReview
+	if reason == "unavailable" || reason == "bad_request" {
+		move = ""
+	}
+	r.State, r.Reason, r.ErrorCode, r.FinishedAt, r.NextAttemptAt = RunDenied, reason, reason, now, time.Time{}
+	if err := s.db.updateRun(ctx, r); err != nil {
+		return err
+	}
+	s.afterDenied(ctx, j, r, reason, move)
+	return nil
+}
+
+var levelRank = map[string]int{"open": 0, "standard": 1, "strict": 2, "hardened": 3}

@@ -48,23 +48,29 @@ func (s *Service) BindingHash(ctx context.Context, tenantID, id string) (string,
 	return HashJob(j, ""), nil
 }
 
-// mintForRun is the last gate of a run of an identity kind: the principal is minted from the binding (which re-checks the binder, the hash,
-// the level and the identity) before the executor sees the run. The principal itself is handed to the executor later (X35.2c); here it proves
-// the authority exists now. The returned reason is "" when the run may go on.
-func (s *Service) mintForRun(ctx context.Context, j *Job, runID string) (reason string) {
+// mintPrincipal is the last gate of a run of an identity kind: the principal is minted from the binding (which re-checks the binder, the hash,
+// the level and the identity). The returned reason is "" when the run may go on; ok is false for a kind that has no identity of its own.
+func (s *Service) mintPrincipal(ctx context.Context, j *Job, runID string) (p tenant.Principal, ok bool, reason string) {
 	if BuiltinKinds[j.Kind].Identity != "required" {
-		return ""
+		return p, false, ""
 	}
 	if s.o.Identities == nil || j.Identity.ID == "" {
-		return "binding_missing"
+		return p, false, "binding_missing"
 	}
-	_, err := s.o.Identities.Principal(ctx, JobMint{Tenant: j.Tenant, Job: j.ID, Identity: j.Identity.ID, RunID: runID, Hash: HashJob(j, ""), Scopes: identityScopes})
+	p, err := s.o.Identities.Principal(ctx, JobMint{Tenant: j.Tenant, Job: j.ID, Identity: j.Identity.ID, RunID: runID, Hash: HashJob(j, ""), Scopes: identityScopes})
 	if err == nil {
-		return ""
+		return p, true, ""
 	}
 	var d *svcid.ErrDenied
 	if errors.As(err, &d) {
-		return d.Reason
+		return p, false, d.Reason
 	}
-	return "unavailable"
+	return p, false, "unavailable"
+}
+
+// mintForRun checks at admission (a denied run never queues) that a principal can be minted now; the handler gets the principal minted
+// again at the start of the attempt (engine.go), so a binding that ends while the run waits stops it.
+func (s *Service) mintForRun(ctx context.Context, j *Job, runID string) (reason string) {
+	_, _, reason = s.mintPrincipal(ctx, j, runID)
+	return reason
 }

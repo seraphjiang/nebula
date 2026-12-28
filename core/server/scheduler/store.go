@@ -410,17 +410,18 @@ func (d *db) countIdentityRuns(ctx context.Context, tenantID, identityID string,
 	return n, err
 }
 
-// pruneRuns deletes finished runs older than the cutoff and, per job, finished runs beyond the newest max. Runs that are not finished are
+// pruneRuns never deletes a run newer than keepSince (the run key of an occurrence inside the catch-up window must stay, or a second provider's
+// envelope for it would start a second run, R81-02). It deletes finished runs older than the cutoff and, per job, finished runs beyond the newest max. Runs that are not finished are
 // never deleted. It returns the number of rows removed.
-func (d *db) pruneRuns(ctx context.Context, tenantID string, cutoff time.Time, max int) (int64, error) {
+func (d *db) pruneRuns(ctx context.Context, tenantID string, cutoff, keepSince time.Time, max int) (int64, error) {
 	fin := `('succeeded','failed','denied','skipped','timed_out','cancelled','missed')`
-	res, err := d.ExecContext(ctx, `DELETE FROM sch_runs WHERE tenant=? AND state IN `+fin+` AND created_at < ?`, tenantID, ts(cutoff))
+	res, err := d.ExecContext(ctx, `DELETE FROM sch_runs WHERE tenant=? AND state IN `+fin+` AND created_at < ? AND created_at < ?`, tenantID, ts(cutoff), ts(keepSince))
 	if err != nil {
 		return 0, err
 	}
 	n, _ := res.RowsAffected()
-	res, err = d.ExecContext(ctx, `DELETE FROM sch_runs WHERE tenant=? AND state IN `+fin+` AND rowid IN (
-		SELECT rowid FROM (SELECT rowid, ROW_NUMBER() OVER (PARTITION BY job_id ORDER BY created_at DESC, id) AS n FROM sch_runs WHERE tenant=?) WHERE n > ?)`, tenantID, tenantID, max)
+	res, err = d.ExecContext(ctx, `DELETE FROM sch_runs WHERE tenant=? AND state IN `+fin+` AND created_at < ? AND rowid IN (
+		SELECT rowid FROM (SELECT rowid, ROW_NUMBER() OVER (PARTITION BY job_id ORDER BY created_at DESC, id) AS n FROM sch_runs WHERE tenant=?) WHERE n > ?)`, tenantID, ts(keepSince), tenantID, max)
 	if err != nil {
 		return n, err
 	}
@@ -441,6 +442,26 @@ func (d *db) tenants(ctx context.Context) ([]string, error) {
 			return nil, err
 		}
 		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+// queuedRunsForJob lists the waiting runs of one job of one tenant.
+func (d *db) queuedRunsForJob(ctx context.Context, tenantID, jobID string) ([]*Run, error) {
+	rows, err := d.QueryContext(ctx, `SELECT doc FROM sch_runs WHERE tenant=? AND job_id=? AND state=?`, tenantID, jobID, RunQueued)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*Run
+	for rows.Next() {
+		var doc string
+		if err := rows.Scan(&doc); err != nil {
+			return nil, err
+		}
+		if r, err := scanRun(tenantID, doc); err == nil {
+			out = append(out, r)
+		}
 	}
 	return out, rows.Err()
 }

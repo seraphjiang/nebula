@@ -31,6 +31,7 @@ func (s *Service) startEngine() {
 				s.Dispatch()
 			case <-t.C:
 				s.Dispatch()
+				s.syncDirty(ctx)
 				if now := s.o.Now(); now.Sub(last) >= s.limits(ctx, "").SweepEvery {
 					last = now
 					s.Sweep(ctx)
@@ -88,9 +89,11 @@ func (s *Service) Sweep(ctx context.Context) {
 	tenants, _ := s.db.tenants(ctx)
 	for _, t := range tenants {
 		lim := s.limits(ctx, t)
-		_, _ = s.db.pruneRuns(ctx, t, now.Add(-time.Duration(lim.HistoryDays)*24*time.Hour), lim.HistoryMaxPerJob)
+		keep := max(lim.CatchUpWindow, time.Hour) // the run key of an occurrence a provider may still deliver must stay (R81-02)
+		_, _ = s.db.pruneRuns(ctx, t, now.Add(-time.Duration(lim.HistoryDays)*24*time.Hour), now.Add(-keep), lim.HistoryMaxPerJob)
 	}
 	s.flushSummaries(false)
+	s.syncDirty(ctx)
 	s.Dispatch()
 }
 
@@ -112,16 +115,16 @@ func (s *Service) sweepJob(ctx context.Context, j *Job, now time.Time) {
 		return
 	}
 	if !j.ExpiresAt.IsZero() && !now.Before(j.ExpiresAt) {
+		_ = s.recordAudit(ctx, audit.Entry{Action: "job.expire", Target: "job/" + j.ID, Tenant: j.Tenant, Actor: "scheduler", Outcome: "ok", Detail: map[string]any{"reason": "lifetime"}}) // restricting: applied even when the row fails
 		s.setJob(ctx, j, func(x *Job) { x.State, x.StateReason = StateExpired, "lifetime" })
-		_ = s.recordAudit(ctx, audit.Entry{Action: "job.expire", Target: "job/" + j.ID, Tenant: j.Tenant, Actor: "scheduler", Detail: map[string]any{"reason": "lifetime"}})
 		return
 	}
 	if state, reason, move := s.admit(ctx, j, now); state == RunDenied {
 		if move == "" {
 			move = StatePendingReview
 		}
+		_ = s.recordAudit(ctx, audit.Entry{Action: "job.review", Target: "job/" + j.ID, Tenant: j.Tenant, Actor: "scheduler", Outcome: "denied", Detail: map[string]any{"reason": reason}})
 		s.setJob(ctx, j, func(x *Job) { x.State, x.StateReason = move, reason })
-		_ = s.recordAudit(ctx, audit.Entry{Action: "job.review", Target: "job/" + j.ID, Tenant: j.Tenant, Actor: "scheduler", Detail: map[string]any{"reason": reason}})
 		return
 	}
 	s.missedPass(ctx, j, now)
@@ -137,11 +140,14 @@ func (s *Service) resume(ctx context.Context, j *Job, who string) bool {
 		s.setJob(ctx, j, func(x *Job) { x.State, x.StateReason, x.StateUntil = move, reason, time.Time{} })
 		return false
 	}
+	// restoring authority is audited first and fails closed at strict and hardened: no row, no resume (R81-06)
+	if err := s.recordAudit(ctx, audit.Entry{Action: "job.resume", Target: "job/" + j.ID, Tenant: j.Tenant, Actor: who, Outcome: "ok"}); err != nil && s.auditStrict(ctx, s.level(ctx, j.Tenant)) {
+		return false
+	}
 	s.setJob(ctx, j, func(x *Job) {
 		x.State, x.StateReason, x.StateUntil = StateActive, "", time.Time{}
 		x.CheckedUntil = now // the pause is not a gap: nothing is caught up for it
 	})
-	_ = s.recordAudit(ctx, audit.Entry{Action: "job.resume", Target: "job/" + j.ID, Tenant: j.Tenant, Actor: who})
 	return true
 }
 
@@ -260,16 +266,21 @@ func (s *Service) ResumeJob(ctx context.Context, id string) (*Job, error) {
 	if j.State != StatePaused {
 		return nil, apierr.Conflict("job_not_paused", "the job is not paused", "Check the state of the job.")
 	}
-	s.resume(ctx, j, p.UserID)
+	if !s.resume(ctx, j, p.UserID) {
+		if cur, err := s.db.getJob(ctx, p.TenantID, id); err == nil && cur.State == StatePaused {
+			return nil, apierr.New(503, "audit_unavailable", "the audit log is not available", "Try again later; nothing was changed.")
+		}
+	}
+	if cur, err := s.db.getJob(ctx, p.TenantID, id); err == nil {
+		j = cur
+	}
 	return j, nil
 }
 
 func (s *Service) cancelWaiting(ctx context.Context, j *Job, reason string) {
-	rs, _ := s.db.runsInStates(ctx, RunQueued)
+	rs, _ := s.db.queuedRunsForJob(ctx, j.Tenant, j.ID)
 	for _, r := range rs {
-		if r.Tenant == j.Tenant && r.JobID == j.ID {
-			s.cancelRun(ctx, r, reason)
-		}
+		s.cancelRun(ctx, r, reason)
 	}
 }
 
@@ -293,7 +304,7 @@ func (s *Service) CancelRun(ctx context.Context, runID string) (*Run, error) {
 	if got, err := s.db.getRun(ctx, p.TenantID, runID); err == nil {
 		r = got
 	}
-	return r, nil
+	return r, nil // the caller holds execute, so the full view is theirs
 }
 
 // ListRuns pages the run history of a job, newest first (needs read on the job).
@@ -312,5 +323,25 @@ func (s *Service) ListRuns(ctx context.Context, jobID, cursor string, limit int)
 	if err != nil {
 		return nil, "", apierr.Internal()
 	}
+	for _, r := range rs {
+		s.limitRunView(ctx, authz.FromTenant(p), r, jobID)
+	}
 	return rs, next, nil
+}
+
+// limitRunView removes what a reader of the job may not see: the result summary and the error text of a run of an identity kind are data
+// read with the identity's datasources, shown only to callers who may run the job (`execute`), others get state, counts and the error code
+// (R81-05).
+func (s *Service) limitRunView(ctx context.Context, ap authz.Principal, r *Run, jobID string) {
+	if r.ResultSummary == "" && r.ErrorMessage == "" {
+		return
+	}
+	j, err := s.db.getJob(ctx, r.Tenant, jobID)
+	if err != nil || BuiltinKinds[j.Kind].Identity != "required" {
+		return
+	}
+	if s.o.Authz != nil && s.o.Authz.Can(ctx, ap, authz.Execute, s.ref(r.Tenant, jobID)).Allow {
+		return
+	}
+	r.ResultSummary, r.ErrorMessage = "", ""
 }

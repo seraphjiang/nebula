@@ -66,26 +66,32 @@ func (s *Service) RotateTriggerKey(ctx context.Context, provider string) (*Issue
 			return nil, apierr.Forbidden("step_up_required", "confirm your identity again to change a trigger key", "Confirm your password or passkey and try again.")
 		}
 	}
+	return s.issueKey(ctx, p.TenantID, provider)
+}
+
+// issueKey creates the active trigger key of a tenant and provider (the caller has checked who may ask: an administrator through
+// RotateTriggerKey, or the core itself for the provider it hosts, see localKey).
+func (s *Service) issueKey(ctx context.Context, tenantID, provider string) (*IssuedKey, error) {
 	now := s.o.Now()
-	lim := s.limits(ctx, p.TenantID)
+	lim := s.limits(ctx, tenantID)
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
 		return nil, apierr.Internal()
 	}
 	idb := make([]byte, idRandomBytes)
 	_, _ = rand.Read(idb)
-	k := &TriggerKey{Kid: triggerKeyPrefix + b32.EncodeToString(idb)[:26], Tenant: p.TenantID, Provider: provider, Status: KeyActive, CreatedAt: now}
-	old, err := s.db.listKeys(ctx, p.TenantID, provider)
+	k := &TriggerKey{Kid: triggerKeyPrefix + b32.EncodeToString(idb)[:26], Tenant: tenantID, Provider: provider, Status: KeyActive, CreatedAt: now}
+	old, err := s.db.listKeys(ctx, tenantID, provider)
 	if err != nil {
 		return nil, apierr.Internal()
 	}
 	out := &IssuedKey{Kid: k.Kid, Provider: provider, Secret: base64.RawURLEncoding.EncodeToString(raw)}
 	err = s.auditThen(ctx, audit.Entry{Action: "scheduler.trigger_key.rotate", Target: "scheduler/trigger-key/" + k.Kid, Detail: map[string]any{"provider": provider, "previous": len(old)}}, func() error {
-		if err := s.o.Secrets.Put(tenantCtx(ctx, p.TenantID), secretName(k.Kid), map[string]string{"secret": out.Secret}); err != nil {
+		if err := s.o.Secrets.Put(tenantCtx(ctx, tenantID), secretName(k.Kid), map[string]string{"secret": out.Secret}); err != nil {
 			return err
 		}
 		if err := s.db.insertKey(ctx, k); err != nil {
-			_ = s.o.Secrets.Delete(tenantCtx(ctx, p.TenantID), secretName(k.Kid))
+			_ = s.o.Secrets.Delete(tenantCtx(ctx, tenantID), secretName(k.Kid))
 			return err
 		}
 		for _, o := range old {
