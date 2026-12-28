@@ -410,7 +410,29 @@ export function buildParams(fields: StartField[], v: Record<string, string | boo
   return { params, errors };
 }
 
+/** A path under /workflows with every segment encoded, so an id can never split or end a route. */
+export const wfPath = (...parts: string[]) => "/workflows" + parts.map((x) => "/" + encodeURIComponent(x)).join("");
+
 // ---------- who can run it ----------
+
+export interface Lent { scopes: string[]; datasources: string[]; children: string[] }
+/** What a stored approval would lend, as far as the definition shows: the person's own scopes (the approval can only be narrower), the data sources the
+ *  steps name, and the workflows they call. The server records the exact ceiling when it is approved and the page shows it afterwards. */
+export function authorityPreview(def: Def, scopes: readonly string[]): Lent {
+  const ds = new Set<string>(), kids = new Set<string>();
+  for (const r of walk(def)) {
+    const s = r.step;
+    if (s.type === "query" && s.datasource) ds.add(String(s.datasource));
+    if (s.type === "write" && (s.target as Json | undefined)?.datasource) ds.add(String((s.target as Json).datasource));
+    if (s.type === "workflow.call" && s.workflow) kids.add(String(s.workflow));
+  }
+  const narrow = (((def.run as Json | undefined)?.as as Json | undefined)?.scopes as string[] | undefined);
+  return { scopes: narrow?.length ? narrow.filter((x) => scopes.includes(x) || !scopes.length) : [...scopes], datasources: [...ds], children: [...kids] };
+}
+export function endsText(days: string, now = Date.now()): string {
+  const n = Number(days);
+  return Number.isInteger(n) && n > 0 ? new Date(now + n * 86400000).toLocaleDateString() : "the latest date your security level allows";
+}
 
 export interface Access { ownedByMe?: boolean; workspace?: boolean; mine: string[]; grants?: { kind: string; id: string; level: string; name?: string }[] }
 export const can = (a: Access | null | undefined, action: string) => !!a?.mine?.includes(action);
