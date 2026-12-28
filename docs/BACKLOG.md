@@ -813,3 +813,10 @@ Recommended order across the three: X43.2 and X43.3 first (so new services are b
 - [ ] R63-04 (nit) Shadow runs end in `Service.Query`, so they use the user's cost-guard budget a second time and write a second audit row: skip the cost guard and mark audit rows as shadow.
 - [ ] R63-05 (note) The facade replaces only the runner of `POST /v1/query`; the native route and the WASM host call `Service.Query` directly and would bypass restrictions once they exist (X42.4 / X42.6); `AuthorizeQuery` duplicates `Service.Query` checks and must stay in step when X36.3e adds the datasource permission.
 
+
+### Reviewer pass 64 (workflow branch)
+- R64-01 major: creator delegation hash checked only against latest version; older versions run unapproved. Fix before X41.2a merges (delegated).
+- R64-02 minor: delegation id is tenant-wide key, overwrite across workflows. Key by (tenant, workflow, id) (delegated).
+- R64-03 minor: starter disabled/demoted mid-run keeps running; re-check per step (delegated).
+- R64-04 nit: query parameters concatenated, not bound (delegated).
+- R64-05 nit: workflow query steps call Router().Run directly; route through the query engine facade in X42.2b (deferred).
