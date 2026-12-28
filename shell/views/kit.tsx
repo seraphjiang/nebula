@@ -49,12 +49,12 @@ export function Loading(p: { rows?: number }) {
 }
 
 /** firstParty: the extension is one of the project's own (id in the nebula. namespace); display only, the server decides what mounts. */
-export function PermList(p: { perms: readonly string[]; mark?: readonly string[]; empty?: string; firstParty?: boolean }) {
+export function PermList(p: { perms: readonly string[]; mark?: readonly string[]; empty?: string; firstParty?: boolean; vizOnly?: boolean }) {
   if (!p.perms.length) return <p class="nbv-muted">{p.empty ?? "No permissions requested."}</p>;
   return (
     <ul class="nbv-perms">
       {p.perms.map((x) => (
-        <li key={x}><code>{x}</code> <span class="nbv-muted">{describePermission(x, { firstParty: p.firstParty })}</span>{p.mark?.includes(x) && <> <Badge tone="warning">new</Badge></>}</li>
+        <li key={x}><code>{x}</code> <span class="nbv-muted">{describePermission(x, { firstParty: p.firstParty, vizOnly: p.vizOnly })}</span>{p.mark?.includes(x) && <> <Badge tone="warning">new</Badge></>}</li>
       ))}
     </ul>
   );

@@ -1,11 +1,11 @@
 // The recorder: drives a real Chromium through a validated tour and writes the video (webm), captions (vtt), transcript, story JSON and a poster.
 // Deterministic: every step waits for its target and its expected result (no fixed sleeps except the deliberate pacing: reading time and pointer glide).
 // Secrets: never in the tour. Sign-in uses a storage state file or TUTORIAL_USER and TUTORIAL_PASSWORD with the selectors of tour.login.
-import { mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync, existsSync, statSync, readFileSync } from "node:fs";
+import { realpathSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync, existsSync, statSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join, resolve, extname, normalize, sep } from "node:path";
 import { tmpdir } from "node:os";
-import { mergeTheme, readingMs, vtt, transcript, story, validateTour } from "./tour.mjs";
+import { mergeTheme, readingMs, vtt, transcript, story, storyUrl, validateTour } from "./tour.mjs";
 import { overlayScript } from "./overlay.mjs";
 
 export const VIEWPORTS = { desktop: { width: 1280, height: 720 }, phone: { width: 390, height: 844, mobile: true } };
@@ -35,19 +35,22 @@ export async function launch({ headless = true } = {}) {
 const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".txt": "text/plain" };
 /** Serve a directory on a free 127.0.0.1 port (for demo pages and static builds). Returns { url, close }. Read only, no directory listings, no path escape. */
 export function serveDir(dir) {
-  const root = resolve(dir);
+  const root = realpathSync(resolve(dir));
+  let hostOK = () => false;
   const srv = createServer((req, res) => {
+    if (!hostOK(req.headers.host)) { res.writeHead(403).end(); return; } // DNS rebinding: only the literal loopback address and port (R49-05b)
     let p; try { p = decodeURIComponent(new URL(req.url, "http://x").pathname); } catch { res.writeHead(400).end(); return; }
     let f = normalize(join(root, p));
     if (f !== root && !f.startsWith(root + sep)) { res.writeHead(403).end(); return; }
     if (existsSync(f) && statSync(f).isDirectory()) f = join(f, "index.html");
     if (!existsSync(f)) { res.writeHead(404).end("not found"); return; }
+    try { const real = realpathSync(f); if (real !== root && !real.startsWith(root + sep)) { res.writeHead(403).end(); return; } } catch { res.writeHead(404).end(); return; } // a symlink must not leave the root (R49-05c)
     res.writeHead(200, { "content-type": MIME[extname(f)] ?? "application/octet-stream", "cache-control": "no-store" }).end(readFileSync(f));
   });
-  return new Promise((ok) => srv.listen(0, "127.0.0.1", () => ok({ url: `http://127.0.0.1:${srv.address().port}`, close: () => new Promise((r) => srv.close(r)) })));
+  return new Promise((ok) => srv.listen(0, "127.0.0.1", () => { hostOK = (h) => h === `127.0.0.1:${srv.address().port}`; ok({ url: `http://127.0.0.1:${srv.address().port}`, close: () => new Promise((r) => srv.close(r)) }); }));
 }
 
-const pathOf = (u) => { try { const x = new URL(u); return x.pathname + x.search + x.hash; } catch { return undefined; } };
+const pathOf = (u) => storyUrl(u); // path and query keys only (R49-04): values and the fragment may hold tokens
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function waitCondition(page, c, timeout) {

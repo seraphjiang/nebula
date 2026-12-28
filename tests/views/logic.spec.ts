@@ -22,8 +22,12 @@ test("describePermission explains known permissions and flags unknown ones", () 
   assert.match(describePermission("datasource:logs"), /"logs"/);
   assert.match(describePermission("kv"), /key\/value/);
   // R44-01: without the first-party flag the text must not understate what a pack can do (it runs with the full session until the sandbox exists)
-  assert.match(describePermission("viz:render"), /full session.*sandbox/i);
-  assert.match(describePermission("viz:render", { firstParty: false }), /full session.*sandbox/i);
+  assert.match(describePermission("viz:render"), /full session/i);
+  assert.doesNotMatch(describePermission("viz:render"), /until the sandbox exists/i);
+  assert.match(describePermission("viz:render", { firstParty: false }), /pages and commands run.*full session/i);
+  // R49-01 hostile mixed manifest: the server says vizOnly false, so the text must never promise a sandbox
+  assert.doesNotMatch(describePermission("viz:render", { firstParty: false, vizOnly: false }), /sandboxed frame/i);
+  assert.match(describePermission("viz:render", { firstParty: false, vizOnly: true }), /sandboxed frame/i);
   assert.equal(describePermission("viz:render", { firstParty: true }), "Can see the data shown in panels of its types");
   assert.equal(describePermission("weird"), "Unknown permission");
 });

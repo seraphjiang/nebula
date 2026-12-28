@@ -54,7 +54,7 @@ All paths below are relative to this skill's directory (`skills/tutorial-video/`
 
 ## Outputs (all next to each other in `--out`)
 
-`<id>.webm` (silent VP9 video), `<id>.vtt` (captions), `<id>.txt` (transcript), `<id>.story.json` (steps with `start`, `end`, `action`, `target`, the page path and query after the step, and `expect`: also useful as a test oracle or for a step-by-step player), `<id>.poster.png` (taken after `ready`, or after step `poster`, with the overlay hidden and no spinner).
+`<id>.webm` (silent VP9 video), `<id>.vtt` (captions), `<id>.txt` (transcript), `<id>.story.json` (steps with `start`, `end`, `action`, `target`, the page path and the query keys (never values or the fragment) after the step, and `expect`: also useful as a test oracle or for a step-by-step player), `<id>.poster.png` (taken after `ready`, or after step `poster`, with the overlay hidden and no spinner).
 
 ## Rules this skill holds to
 

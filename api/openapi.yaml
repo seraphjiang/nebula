@@ -1736,6 +1736,7 @@ components:
       type: object
       required: [id, version, state, policy]
       properties:
+        vizOnly: { type: boolean, description: "Server verdict (R49-01): the manifest contributes visualization types and nothing else. Only then can a third-party pack run in the sandbox frame; otherwise it runs in the shell realm with the full session." }
         id: { type: string }
         name: { type: string }
         version: { type: string }
@@ -2139,13 +2140,14 @@ components:
         enabled: { type: boolean }
     VisualizationPack:
       type: object
-      required: [extension, version, state, types]
+      required: [extension, version, state, types, sandboxed]
       properties:
         extension: { type: string }
         name: { type: string }
         version: { type: string }
         state: { enum: [enabled, disabled, blocked] }
         types: { type: array, items: { type: string } }
+        sandboxed: { type: boolean, description: "Server verdict (R49-01): true only for a third-party extension whose manifest contributes visualization types and nothing else, so its code runs in the sandbox frame. False for first-party packs (realm) and for mixed extensions (blocked)." }
     VisualizationType:
       type: object
       required: [id, version, title, extension, extensionVersion, state]

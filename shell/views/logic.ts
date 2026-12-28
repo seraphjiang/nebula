@@ -13,7 +13,7 @@ export function permDiff(granted: readonly string[] = [], requested: readonly st
 }
 
 /** firstParty: the extension is one of the project's own packs. Anything else gets the plain statement of what viz:render means today (R44-01). */
-export interface PermContext { firstParty?: boolean }
+export interface PermContext { firstParty?: boolean; vizOnly?: boolean }
 const PERM_TEXT: [RegExp, (m: RegExpExecArray, o?: PermContext) => string][] = [
   [/^kv$/, () => "Keep its own small key/value data"],
   [/^datasource:(.+)$/, (m) => `Query the data source "${m[1]}"`],
@@ -28,7 +28,9 @@ const PERM_TEXT: [RegExp, (m: RegExpExecArray, o?: PermContext) => string][] = [
   [/^help:viewer$/, () => "Show the help pages of the product (the help window that opens from the Help button and the ? key)"],
   [/^viz:render$/, (_m, o) => o?.firstParty === true
     ? "Can see the data shown in panels of its types"
-    : "Runs inside the application with your full session until the sandbox exists (no sandbox yet), and sees the data of every panel that uses its charts"],
+    : o?.vizOnly === true
+      ? "Runs in a sandboxed frame without your session; sees the data of every panel that uses its charts"
+      : "Its pages and commands run inside the application with your full session, and it sees the data of every panel that uses its charts"],
   [/^mcp:(.+)$/, (m) => `Use the MCP server "${m[1]}"`],
 ];
 export function describePermission(p: string, o?: PermContext): string {

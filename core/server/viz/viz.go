@@ -47,6 +47,9 @@ type Settings interface {
 // KeyAllowInRealmPacks is the operator (global, not tenant) config key that lets non-first-party packs mount in the shell realm.
 const KeyAllowInRealmPacks = "viz.allow_in_realm_packs"
 
+// MixedManifest is the reason shown for a third-party extension that contributes anything besides visualization types (R49-01).
+const MixedManifest = "this extension also contributes pages, commands or points, so it runs in the application with the full session of the person using it and cannot be sandboxed: split the visualizations into their own extension"
+
 // NeedsSandbox is the reason shown for a blocked third-party pack when the sandbox runtime is off (R44-01, S-008).
 const NeedsSandbox = "needs sandbox support (the sandbox runtime viz.sandbox is off): packs that are not first-party would run with the full session of the person using them"
 
@@ -65,6 +68,8 @@ func (s *Service) runtimeOf(e extensions.Extension) string {
 		return RuntimeRealm
 	case s.o.AllowInRealmPacks != nil && s.o.AllowInRealmPacks():
 		return RuntimeRealm
+	case !manifest.VizOnlyJSON(e.Manifest):
+		return "" // R49-01: a mixed extension runs in the realm with the full session; never label its viz types sandboxed
 	case s.o.Sandbox != nil && s.o.Sandbox() != nil:
 		return RuntimeFrame
 	}
@@ -141,6 +146,9 @@ type Pack struct {
 	Version   string   `json:"version"`
 	State     string   `json:"state"` // enabled | disabled | blocked
 	Types     []string `json:"types"`
+	// Sandboxed is the server's verdict (R49-01): true only when every type of the pack runs in the sandbox frame and the extension has
+	// no other contribution. The shell never decides this from the manifest.
+	Sandboxed bool `json:"sandboxed"`
 }
 
 type List struct {
@@ -256,13 +264,16 @@ func (s *Service) List(ctx context.Context) (List, error) {
 			packState = "blocked"
 		case !s.inRealmOK(e):
 			packState, why = "blocked", NeedsSandbox
+			if (s.o.Sandbox != nil && s.o.Sandbox() != nil) && !manifest.VizOnlyJSON(e.Manifest) {
+				why = MixedManifest
+			}
 		case !slices.Contains(e.GrantedPermissions, manifest.VizRenderPermission):
 			// Its code would receive the data of every panel of its types: never without the grant.
 			packState, why = "blocked", "the extension has not been granted "+manifest.VizRenderPermission
 		case offPacks[e.ID] || e.State != "enabled":
 			packState, by = "disabled", "pack"
 		}
-		pack := Pack{Extension: e.ID, Name: e.Name, Version: e.Version, State: packState, Types: []string{}}
+		pack := Pack{Extension: e.ID, Name: e.Name, Version: e.Version, State: packState, Types: []string{}, Sandboxed: packState != "blocked" && s.runtimeOf(e) == RuntimeFrame}
 		for _, v := range m.Contributes.Visualizations {
 			ti := TypeInfo{Visualization: v, Extension: e.ID, ExtensionVersion: e.Version, State: packState, DisabledBy: by, Bundle: s.o.Source.EntryURL(m), Incompatible: why}
 			if packState != "blocked" {

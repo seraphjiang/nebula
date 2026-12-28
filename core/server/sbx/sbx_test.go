@@ -258,3 +258,13 @@ func TestMintHandlerRules(t *testing.T) {
 		t.Error("an extension token must not mint")
 	}
 }
+
+// R49-09: a short configured key is refused, not silently replaced.
+func TestValidateKeyRefusesAShortKey(t *testing.T) {
+	if ValidateKey([]byte("short")) == nil {
+		t.Fatal("a short key was accepted")
+	}
+	if ValidateKey(nil) != nil || ValidateKey([]byte(strings.Repeat("k", 32))) != nil {
+		t.Fatal("empty and 32 byte keys are valid")
+	}
+}

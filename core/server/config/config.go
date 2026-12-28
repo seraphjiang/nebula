@@ -88,8 +88,12 @@ type Config struct {
 	smu       sync.Mutex
 	floors    map[string]any
 	floorPath string
-	alarms    map[string]SecurityAlarm
-	pending   []AuditEvent
+	// floorKey returns the key that authenticates the floor file (nil: no key, the file is not authenticated); hasHistory says whether the
+	// site already holds data from an earlier run (R49-03). Both are set before ApplySecurityFloor.
+	floorKey   func() []byte
+	hasHistory func() bool
+	alarms     map[string]SecurityAlarm
+	pending    []AuditEvent
 }
 
 type watcher struct {

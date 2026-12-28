@@ -575,3 +575,70 @@ func TestThirdPartyPackRunsInTheFrameWhenTheSandboxIsAvailable(t *testing.T) {
 		t.Errorf("no sandbox info when off: %+v", l.Sandbox)
 	}
 }
+
+// R49-01 (NEBULA-SA-2026-0008): a hostile third-party extension adds one nav item (or a command, or a point) to its visualization pack. It then
+// loads in the shell realm with the full session, so the server must not report its types as frame; it is blocked with the split advice.
+func TestMixedThirdPartyManifestIsNeverReportedAsSandboxed(t *testing.T) {
+	for name, extra := range map[string]string{
+		"nav":      `"nav":[{"id":"n","title":"N","route":"/n"}]`,
+		"topbar":   `"topbar":[{"id":"t","title":"T","command":"c"}]`,
+		"points":   `"points":{"x.p":[{}]}`,
+		"datasrc":  `"datasourceTypes":[]`,
+		"emptykey": `"commands":[]`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newStrictWorld(t)
+			dir := t.TempDir()
+			body := `{"id":"x.mixed","version":"1.0.0",` + head + `,"permissions":["viz:render"],"contributes":{"visualizations":[` + ty("x.viz.mixed", "") + `],` + extra + `}}`
+			write(t, dir, "m", body)
+			cat, errs := manifest.Scan(dir)
+			if len(errs) > 0 {
+				t.Skip("manifest validation already refuses this shape: ", errs)
+			}
+			ext := extensions.New(store.NewMemory(), cat, extensions.Config{AllowUnsigned: true, BasePath: "/base"})
+			w.svc.o.Source = ext
+			w.svc.o.Sandbox = func() *Sandbox { return &Sandbox{FrameURL: "/_sbx/frame/abc/frame.html", Rev: "abc"} }
+			if _, err := ext.Install(as("A", "admin"), extensions.InstallRequest{ID: "x.mixed", GrantPermissions: []string{"viz:render"}}, false); err != nil {
+				t.Fatal(err)
+			}
+			p := "default-on"
+			if _, err := ext.Patch(as("A", "admin"), "x.mixed", extensions.PolicyPatch{Policy: &p}, false); err != nil {
+				t.Fatal(err)
+			}
+			l, err := w.svc.List(as("A", "read"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(l.Items) != 1 || l.Items[0].State != "blocked" || l.Items[0].Runtime != "" || l.Items[0].Incompatible != MixedManifest {
+				t.Fatalf("mixed extension must be blocked, never frame: %+v", l.Items)
+			}
+			if len(l.Packs) != 1 || l.Packs[0].Sandboxed {
+				t.Fatalf("pack must not be sandboxed: %+v", l.Packs)
+			}
+		})
+	}
+}
+
+func TestVizOnlyVerdict(t *testing.T) {
+	for raw, want := range map[string]bool{
+		`{"contributes":{"visualizations":[{}]}}`:                            true,
+		`{"contributes":{"visualizations":[{}],"nav":[{}]}}`:                 false,
+		`{"contributes":{"visualizations":[{}]},"provides":{"points":[{}]}}`: false,
+		`{"contributes":{}}`: false,
+		`{`:                  false,
+	} {
+		if got := manifest.VizOnlyJSON([]byte(raw)); got != want {
+			t.Errorf("%s: %v", raw, got)
+		}
+	}
+}
+
+func TestPureThirdPartyPackIsReportedSandboxed(t *testing.T) {
+	w := newStrictWorld(t)
+	w.svc.o.Sandbox = func() *Sandbox { return &Sandbox{FrameURL: "/f", Rev: "r"} }
+	w.install(t, "A", "x.packa")
+	l, _ := w.svc.List(as("A", "read"))
+	if len(l.Packs) != 1 || !l.Packs[0].Sandboxed {
+		t.Fatalf("%+v", l.Packs)
+	}
+}

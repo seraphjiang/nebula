@@ -133,6 +133,7 @@ func serve(args []string) error {
 	// Security ratchet (X37.3a, S-049): a security setting that is looser than the stored floor is ignored with an alarm. Before any
 	// module reads a value; skipped for a site with no data directory (in memory) and in dev and test mode.
 	if fdir := securityFloorDir(cfg); fdir != "" {
+		cfg.SetFloorAuth(func() []byte { return floorKey(cfg) }, func() bool { return siteHasHistory(cfg) })
 		if err := cfg.ApplySecurityFloor(filepath.Join(fdir, "security-floor.json")); err != nil {
 			return err
 		}

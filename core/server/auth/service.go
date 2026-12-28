@@ -550,18 +550,10 @@ func (s *Service) DeleteUser(ctx context.Context, tenantID, id string) error {
 	if u == nil {
 		return apierr.NotFound("no such user", "")
 	}
-	s.mu.Lock()
-	hooks := append([]func(context.Context, string, string) error{}, s.onUserRemoved...)
-	s.mu.Unlock()
-	for _, h := range hooks {
-		if err := h(ctx, tenantID, id); err != nil {
-			return err
-		}
-	}
+	// R49-10: end the person's sessions and tokens first, so nothing they still hold can write after the erasure hooks ran.
 	for _, q := range []string{
 		`DELETE FROM sessions WHERE tenant_id=? AND user_id=?`,
 		`UPDATE tokens SET revoked_at=? WHERE tenant_id=? AND owner_id=? AND revoked_at=0`,
-		`DELETE FROM users WHERE tenant_id=? AND id=?`,
 	} {
 		args := []any{tenantID, id}
 		if strings.Contains(q, "tokens") {
@@ -570,6 +562,17 @@ func (s *Service) DeleteUser(ctx context.Context, tenantID, id string) error {
 		if _, err := s.db.ExecContext(ctx, q, args...); err != nil {
 			return err
 		}
+	}
+	s.mu.Lock()
+	hooks := append([]func(context.Context, string, string) error{}, s.onUserRemoved...)
+	s.mu.Unlock()
+	for _, h := range hooks {
+		if err := h(ctx, tenantID, id); err != nil {
+			return err
+		}
+	}
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM users WHERE tenant_id=? AND id=?`, tenantID, id); err != nil {
+		return err
 	}
 	return nil
 }

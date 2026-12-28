@@ -6,7 +6,7 @@ import { readFileSync, existsSync, mkdtempSync, rmSync, readdirSync } from "node
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
-import { validateTour, parseTour, readingMs, vtt, transcript, story, mergeTheme, RULES } from "../scripts/lib/tour.mjs";
+import { storyUrl, validateTour, parseTour, readingMs, vtt, transcript, story, mergeTheme, RULES } from "../scripts/lib/tour.mjs";
 import { serveDir, launch, record, parseViewport } from "../scripts/lib/record.mjs";
 import { postprocess, hasFfmpeg, INSTALL_HINT } from "../scripts/postprocess.mjs";
 
@@ -81,7 +81,7 @@ test("captions, transcript and story are built from the cues", () => {
   assert.equal(transcript("T", cues), "T\n\nFirst.\n\nSecond.\n");
   const s = story({ id: "t", title: "T" }, cues, 7.4);
   assert.equal(s.seconds, 7);
-  assert.deepEqual(s.steps[0], { id: "a", caption: "First.", action: "click", target: "#x", url: "/?tab=1", start: 0.5, end: 3.2 });
+  assert.deepEqual(s.steps[0], { id: "a", caption: "First.", action: "click", target: "#x", url: "/?tab", start: 0.5, end: 3.2 });
 });
 
 test("the static server stays inside its directory", async () => {
@@ -110,7 +110,7 @@ test("--check drives the demo page and fails when the page drifts", needsBrowser
   try {
     const r = await record({ tour: demo(), baseUrl: s.url, check: true });
     assert.equal(r.cues.length, 6);
-    assert.equal(r.cues[2].url, "/?tab=report");
+    assert.equal(r.cues[2].url, "/?tab");
     const broken = demo(); broken.steps[3].target = "[data-testid=gone]"; broken.timeoutMs = 1000;
     await assert.rejects(record({ tour: broken, baseUrl: s.url, check: true }), /step 4 "load".*Press Load report/);
   } finally { await s.close(); }
@@ -130,7 +130,7 @@ test("a recording of the demo has video, captions, transcript, story and a poste
     const st = JSON.parse(readFileSync(join(out, "demo-phone-dark.story.json"), "utf8"));
     assert.equal(st.steps.length, 6);
     assert.ok(st.steps.every((x, i) => x.end > x.start && (i === 0 || x.start >= st.steps[i - 1].start)));
-    assert.equal(st.steps[2].url, "/?tab=report");
+    assert.equal(st.steps[2].url, "/?tab");
     assert.deepEqual(st.steps[2].expect, tour.steps[2].expect);
     assert.match(readFileSync(join(out, "demo-phone-dark.vtt"), "utf8"), /^WEBVTT/);
     assert.ok(r.seconds > 5);
@@ -156,4 +156,31 @@ test("typing into a password field is refused", needsBrowser, async () => {
     t.steps[1] = { id: "pw", caption: "Never type a secret.", action: "type", target: "[data-testid=pw]", text: "hunter2" };
     await assert.rejects(record({ tour: t, baseUrl: s.url, check: true }), /refusing to type into a password field/);
   } finally { await s.close(); }
+});
+
+test("R49-04: the story keeps paths and query keys only, never values or the fragment", () => {
+  const canary = "CANARY_SECRET_123";
+  const u = `https://app.example/oauth/callback?code=${canary}&state=${canary}&tab=2#access_token=${canary}`;
+  assert.equal(storyUrl(u), "/oauth/callback?code&state&tab");
+  assert.equal(storyUrl("/a/b#frag"), "/a/b");
+  const st = story({ id: "t", title: "T" }, [{ id: "s", start: 0, end: 1, text: "x", action: "point", url: u }], 1);
+  assert.ok(!JSON.stringify(st).includes(canary), "a canary leaked into the story file");
+  assert.ok(!JSON.stringify(st).includes("access_token"));
+});
+
+test("R49-05: typed text that looks like a credential is refused; serveDir checks Host and symlinks", async () => {
+  const bad = (text) => codes({ id: "t", title: "T", steps: [{ id: "a", caption: "Type.", action: "type", target: "#q", text }] }).join(",");
+  for (const t of ["eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abc", "AKIAABCDEFGHIJKLMNOP", "Bearer abcdefgh12345678", "a".repeat(40), "0123456789abcdef0123456789abcdef"]) assert.ok(bad(t).includes("TV012"), t);
+  assert.ok(!bad("error rate by service").includes("TV012"));
+  const { mkdtempSync: mk, writeFileSync: wf, symlinkSync } = await import("node:fs");
+  const dir = mk(join(tmpdir(), "tv-serve-")), out = mk(join(tmpdir(), "tv-secret-"));
+  wf(join(dir, "index.html"), "ok"); wf(join(out, "s.txt"), "secret"); symlinkSync(out, join(dir, "link"));
+  const srv = await serveDir(dir);
+  try {
+    const port = new URL(srv.url).port;
+    const get = (path, host) => new Promise((ok) => import("node:http").then(({ request }) => request({ host: "127.0.0.1", port, path, headers: { host } }, (r) => { r.resume(); ok(r.statusCode); }).end()));
+    assert.equal(await get("/", `127.0.0.1:${port}`), 200);
+    assert.equal(await get("/", `evil.example:${port}`), 403);
+    assert.equal(await get("/link/s.txt", `127.0.0.1:${port}`), 403);
+  } finally { await srv.close(); rmSync(dir, { recursive: true, force: true }); rmSync(out, { recursive: true, force: true }); }
 });

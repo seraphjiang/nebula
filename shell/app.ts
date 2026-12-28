@@ -17,7 +17,7 @@ import type { installAutomation as InstallAutomation } from "./automation/instal
 import type { Disposable, ExtensionModule, MountProps, ThemeApi } from "@nebula/sdk";
 
 interface BootExt {
-  id: string; firstParty?: boolean; version: string; name?: string; grantedPermissions: string[];
+  id: string; firstParty?: boolean; vizOnly?: boolean; version: string; name?: string; grantedPermissions: string[];
   manifest?: { engines?: { ui?: string }; provides?: { points?: { id: string }[] }; web?: { styles?: string[]; entry?: string; bundledEntry?: string }; contributes?: { visualizations?: { id: string }[]; points?: Record<string, unknown[]>; nav?: { id: string; title: string; route: string; order?: number; navMode?: "rail" }[]; topbar?: { id: string; title: string; command: string; icon?: string; shortcut?: string; order?: number }[]; agent?: import("../packages/sdk/src/host").AgentContributes } };
 }
 interface Boot {
@@ -688,7 +688,8 @@ async function loadExtensionPoints() {
 // makes the list request. An extension whose only contribution is visualization types is NOT activated at boot: the loader activates it when a panel
 // first needs one of its types (lazy per pack).
 const declaresViz = (e: BootExt) => (e.manifest?.contributes?.visualizations ?? []).length > 0;
-const vizOnly = (e: BootExt) => declaresViz(e) && Object.keys(e.manifest?.contributes ?? {}).every((k) => k === "visualizations") && !(e.manifest?.provides?.points ?? []).length;
+// R49-01: the server decides (BootExtension.vizOnly: visualizations and nothing else). The browser never infers it from the manifest, so a mixed extension is always loaded in the realm.
+const vizOnly = (e: BootExt) => declaresViz(e) && e.vizOnly === true;
 let vizLoader: import("./viz/loader").VizLoader | undefined;
 let vizBind: ((facade: never, host: never) => void) | undefined;
 const declaredViz = (m: BootExt["manifest"]): string[] => (m?.contributes?.visualizations ?? []).map((v) => v.id).filter((x) => typeof x === "string");

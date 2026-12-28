@@ -2,6 +2,9 @@ package config
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -33,7 +36,14 @@ type Strictness struct {
 	// tenantOnly keys are guarded where a tenant admin changes them (patchConfig, restored overrides) but the operator's platform
 	// value has no floor: they are feature switches that are off by default, and a floor would make them impossible to enable.
 	tenantOnly bool
+	// enableGated keys (R49-02) have no one-way floor: an operator may move them toward looser (enable a feature, add a provider host)
+	// by changing the platform value, but never silently. The change is recorded (audit row config.security.enable, the stored value
+	// follows) and tenants still cannot loosen them. Tighten-only keys, the default, stay locked.
+	enableGated bool
 }
+
+// EnableGated marks a key the operator must be able to turn on after the first start (agent.send_page_context, the provider host list).
+func (s Strictness) EnableGated() Strictness { s.enableGated = true; return s }
 
 // TenantOnly limits the ratchet to tenant overrides (no platform floor).
 func (s Strictness) TenantOnly() Strictness { s.tenantOnly = true; return s }
@@ -242,11 +252,42 @@ func (c *Config) ApplySecurityFloor(path string) error {
 		return err
 	}
 	raw := map[string]json.RawMessage{}
+	resave := false
 	if b, err := os.ReadFile(path); err == nil {
 		if err := json.Unmarshal(b, &raw); err != nil {
 			return fmt.Errorf("config: security floor file %s is damaged (%v); refusing to start rather than forget the floor", path, err)
 		}
-	} else if !os.IsNotExist(err) {
+		// R49-03: authenticate the file with a key kept elsewhere (the vault master key). A file that fails the check is not trusted.
+		if key := c.floorKeyBytes(); len(key) > 0 {
+			var mac string
+			if m, ok := raw[floorMACName]; ok {
+				_ = json.Unmarshal(m, &mac)
+			}
+			delete(raw, floorMACName)
+			switch {
+			case mac == "":
+				resave = true // a file written before authentication existed (or with the MAC removed): accepted once and sealed
+				c.smu.Lock()
+				c.pend(AuditEvent{Action: "config.security.floor_sealed", Target: path, Outcome: "ok"})
+				c.smu.Unlock()
+			case !hmac.Equal([]byte(mac), []byte(floorMAC(key, raw))):
+				c.smu.Lock()
+				c.setAlarm(SecurityAlarm{Key: "security-floor.json", Requested: "file failed its integrity check", Kept: "floors rebuilt from the values in force", Source: LayerFile})
+				c.pend(AuditEvent{Action: "config.security.floor_reset", Target: path, After: "integrity check failed", Outcome: "denied"})
+				c.smu.Unlock()
+				raw = map[string]json.RawMessage{}
+				resave = true
+			}
+		}
+	} else if os.IsNotExist(err) {
+		// R49-03: a missing file on a site that already holds data is not a first start. Start (the operator can recover) but degraded and audited.
+		if c.hasHistory != nil && c.hasHistory() {
+			c.smu.Lock()
+			c.setAlarm(SecurityAlarm{Key: "security-floor.json", Requested: "file missing on a site with history", Kept: "floors rebuilt from the values in force", Source: LayerFile})
+			c.pend(AuditEvent{Action: "config.security.floor_reset", Target: path, After: "file missing", Outcome: "denied"})
+			c.smu.Unlock()
+		}
+	} else {
 		return err
 	}
 	c.smu.Lock()
@@ -267,7 +308,7 @@ func (c *Config) ApplySecurityFloor(path string) error {
 	changed := c.ratchet(c.vals, true)
 	c.mu.Unlock()
 	var err error
-	if changed {
+	if changed || resave {
 		err = c.saveFloors()
 	}
 	c.flushAudit(context.Background())
@@ -295,6 +336,15 @@ func (c *Config) ratchet(vals map[string]entry, enforced bool) bool {
 		}
 		f, have := c.floors[name]
 		switch {
+		case have && s.enableGated && !valuesEqual(e.val, f):
+			// R49-02: a deliberate, audited change by the operator (config file, environment, flag or reload), in either direction.
+			action := "config.security.enable"
+			if s.atLeast(e.val, f) {
+				action = "config.security.raise"
+			}
+			c.floors[name] = e.val
+			raised = true
+			c.pend(AuditEvent{Action: action, Target: name, Before: format(f), After: format(e.val), Outcome: "ok"})
 		case !have:
 			c.floors[name] = e.val
 			raised = true
@@ -361,6 +411,13 @@ func (c *Config) saveFloors() error {
 	for k, v := range c.floors {
 		out[k] = jsonOf(v)
 	}
+	if key := c.floorKeyBytes(); len(key) > 0 {
+		raw := map[string]json.RawMessage{}
+		for k, v := range out {
+			raw[k], _ = json.Marshal(v)
+		}
+		out[floorMACName] = floorMAC(key, raw)
+	}
 	b, _ := json.MarshalIndent(out, "", "  ")
 	if err := os.MkdirAll(filepath.Dir(c.floorPath), 0o700); err != nil {
 		return err
@@ -370,4 +427,46 @@ func (c *Config) saveFloors() error {
 		return err
 	}
 	return os.Rename(tmp, c.floorPath)
+}
+
+// floorMACName is the member of the floor file that holds its HMAC.
+const floorMACName = "_mac"
+
+func (c *Config) floorKeyBytes() []byte {
+	if c.floorKey == nil {
+		return nil
+	}
+	return c.floorKey()
+}
+
+// SetFloorAuth sets the key that authenticates the floor file (nil or an empty key: not authenticated) and the probe that says whether the
+// site already holds data from an earlier run. Call before ApplySecurityFloor.
+func (c *Config) SetFloorAuth(key func() []byte, hasHistory func() bool) {
+	c.smu.Lock()
+	c.floorKey, c.hasHistory = key, hasHistory
+	c.smu.Unlock()
+}
+
+// floorMAC is HMAC-SHA256 over the sorted name=value lines, with the values compacted so formatting of the file does not matter.
+func floorMAC(key []byte, raw map[string]json.RawMessage) string {
+	names := make([]string, 0, len(raw))
+	for k := range raw {
+		names = append(names, k)
+	}
+	sort.Strings(names)
+	h := hmac.New(sha256.New, key)
+	h.Write([]byte("nebula security floor v1\n"))
+	for _, k := range names {
+		var v any
+		_ = json.Unmarshal(raw[k], &v)
+		b, _ := json.Marshal(v)
+		h.Write([]byte(k + "=" + string(b) + "\n"))
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+func valuesEqual(a, b any) bool {
+	x, _ := json.Marshal(jsonOf(a))
+	y, _ := json.Marshal(jsonOf(b))
+	return string(x) == string(y)
 }
