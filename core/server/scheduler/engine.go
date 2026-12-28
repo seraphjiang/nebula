@@ -69,6 +69,7 @@ type runCtl struct {
 	cancel    context.CancelFunc
 	reason    string // set before cancel: "cancelled" or "replaced"
 	cancelled bool
+	detail    string // why a run stopped by the core was stopped (authority_lost: the denial reason)
 	tenant    string
 	job       string
 }
@@ -377,7 +378,11 @@ func (s *Service) attempt(ctx context.Context, ctl *runCtl, p *pend) {
 	case herr == nil:
 		s.finish(bg, j, r, RunSucceeded, "", "", false)
 	case ctl.cancelled:
-		s.finish(bg, j, r, RunCancelled, ctl.reason, "", false)
+		msg := ""
+		if ctl.detail != "" {
+			msg = "the job lost its authority (" + ctl.detail + "); the run was stopped and is not started again"
+		}
+		s.finish(bg, j, r, RunCancelled, ctl.reason, msg, false)
 	case errors.Is(hctx.Err(), context.DeadlineExceeded) && asHandlerError(herr) != nil:
 		// the handler decided what a timeout means for its kind (a started run with effects must not run again), so its answer wins
 		he := asHandlerError(herr)
@@ -580,6 +585,48 @@ func (s *Service) cancelRun(ctx context.Context, r *Run, reason string) *Run {
 		_ = s.db.updateRun(ctx, r)
 	}
 	return r
+}
+
+// stopRunning tells every executing run of the job to stop because the job lost its authority (X35.2f). The run ends cancelled with code
+// authority_lost and the reason in its message; it is never started again, whatever the kind (a cancelled run is final). It returns how
+// many runs it told to stop; one audit row names the job, the reason and the count.
+func (s *Service) stopRunning(ctx context.Context, j *Job, why string) int {
+	e := &s.eng
+	n := 0
+	e.mu.Lock()
+	for _, c := range e.running {
+		if c.tenant == j.Tenant && c.job == j.ID && !c.cancelled {
+			c.reason, c.detail, c.cancelled = "authority_lost", why, true
+			c.cancel()
+			n++
+		}
+	}
+	e.mu.Unlock()
+	if n > 0 {
+		_ = s.recordAudit(ctx, audit.Entry{Action: "run.stopped", Target: "job/" + j.ID, Tenant: j.Tenant, Actor: "scheduler", Outcome: "denied", Detail: map[string]any{"reason": why, "runs": n}})
+	}
+	return n
+}
+
+// hasRunning says whether a run of the job is executing now.
+func (s *Service) hasRunning(j *Job) bool {
+	e := &s.eng
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, c := range e.running {
+		if c.tenant == j.Tenant && c.job == j.ID && !c.cancelled {
+			return true
+		}
+	}
+	return false
+}
+
+// RecheckJob is the hook for whoever ends an authority (a service identity revoked or disabled, a binder demoted, a level raised): it
+// runs the sweep's check for one job now instead of at the next sweep.
+func (s *Service) RecheckJob(ctx context.Context, tenantID, jobID string) {
+	if j, err := s.db.getJob(ctx, tenantID, jobID); err == nil {
+		s.sweepJob(ctx, j, s.o.Now())
+	}
 }
 
 // timeoutCeiling is the longest time limit a job of the kind may have.

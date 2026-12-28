@@ -415,7 +415,7 @@ func TestCHS9ThunderingHerd(t *testing.T) {
 }
 
 // CH-S10: the authority of a job is gone while it has runs: the sweep moves it to review, waiting runs are cancelled with the reason, no new run
-// starts. (A run that is already executing is not stopped by the sweep today: X35.2f in the backlog.)
+// starts. The run that is executing is stopped by the same sweep (X35.2f): cancelled, code authority_lost, never started again.
 func TestCHS10AuthorityRevokedDuringRuns(t *testing.T) {
 	f := &fakeRunner{block: make(chan struct{})}
 	e := newEnv(t, withRunner(f))
@@ -431,9 +431,18 @@ func TestCHS10AuthorityRevokedDuringRuns(t *testing.T) {
 	if g, _ := e.s.db.getJob(context.Background(), "A", j.ID); g.State != StatePendingReview {
 		t.Fatalf("job state %s", g.State)
 	}
+	e.s.WaitIdle() // the sweep told the executing run to stop
+	if g := e.state("A", r1.ID); g.State != RunCancelled || g.ErrorCode != "authority_lost" {
+		t.Fatalf("the executing run: %+v", g)
+	}
 	close(f.block)
 	e.drain()
 	e.drain()
+	e.restart() // a restart does not bring it back
+	e.drain()
+	if g := e.state("A", r1.ID); g.State != RunCancelled || f.n() != 1 {
+		t.Fatalf("after the restart: %+v starts %d", g, f.n())
+	}
 	if g := e.state("A", r2.ID); g.State == RunSucceeded || g.State == RunRunning || g.State == RunQueued {
 		t.Fatalf("the waiting run of a job without authority is %+v", g)
 	}
