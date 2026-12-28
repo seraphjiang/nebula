@@ -27,7 +27,7 @@ func init() {
 	RegisterServeModule(ServeModule{Name: "authz", Flags: func(*flag.FlagSet) func(ServeEnv) (httpapi.Module, io.Closer, error) {
 		return func(env ServeEnv) (httpapi.Module, io.Closer, error) {
 			reg := authz.NewRegistry()
-			for _, d := range extkv.ManagedTypes() {
+			for _, d := range append(extkv.ManagedTypes(), authz.CoreTypes()...) {
 				if err := reg.Register(d); err != nil {
 					return httpapi.Module{}, nil, err
 				}
@@ -55,6 +55,12 @@ func init() {
 					env.Services.Identity.OnUserRemoved(func(ctx context.Context, tenantID, userID string) error {
 						return eng.RemovePrincipalGrants(ctx, tenantID, authz.KindUser, userID)
 					})
+					// groups, memberships, roles and bindings live in the identity database: every committed change bumps the
+					// tenant's policy epoch, and a deleted group takes the grants made to it along (X36.3b)
+					env.Services.Identity.OnAccessChange(func(ctx context.Context, tenantID string) { _ = eng.BumpEpoch(ctx, tenantID) })
+					env.Services.Identity.OnGroupRemoved(func(ctx context.Context, tenantID, groupID string) {
+						_ = eng.RemovePrincipalGrants(ctx, tenantID, authz.KindGroup, groupID)
+					})
 				}
 			}
 			resolve := func(ctx context.Context, p tenant.Principal, typ, id string) string {
@@ -63,12 +69,14 @@ func init() {
 				}
 				return env.Services.KV.ResolveManaged(ctx, p, typ, id)
 			}
-			return accessapi.Module(eng, namer, resolve), eng, nil
+			mod := accessapi.Module(eng, namer, resolve)
+			return mod, eng, nil
 		}
 	}})
 }
 
-// identityDirectory adapts the identity service to authz.Directory. A group is a role name until local groups exist (X36.3b).
+// identityDirectory adapts the identity service to authz.Directory. A group is local:<name>, idp:<name>, a role name (grants made
+// before local groups existed) or the bare name of a local group.
 type identityDirectory struct{ s *auth.Service }
 
 func (d identityDirectory) ResolvePrincipal(ctx context.Context, tenantID string, kind authz.Kind, name string) (string, bool, error) {
@@ -77,8 +85,7 @@ func (d identityDirectory) ResolvePrincipal(ctx context.Context, tenantID string
 		id, _, ok, err := d.s.LookupUser(ctx, tenantID, name)
 		return id, ok, err
 	case authz.KindGroup:
-		ok, err := d.s.HasRole(ctx, tenantID, name)
-		return name, ok, err
+		return d.s.ResolveGroup(ctx, tenantID, name)
 	}
 	return "", false, nil
 }

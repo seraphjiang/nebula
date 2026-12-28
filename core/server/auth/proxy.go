@@ -44,6 +44,7 @@ func (s *Service) MapProxy(ctx context.Context, base tenant.Principal, id httpap
 	out.AuthMethod = tenant.AuthSession
 	out.UserID = u.ID
 	out.Roles = uniq(append(append([]string{}, base.Roles...), eff.Roles...))
+	out.Groups = eff.Groups
 	out.Scopes = uniq(append(append([]string{}, base.Scopes...), eff.Scopes...))
 	if slices.Contains(out.Scopes, "admin") {
 		out.Datasources = nil
@@ -69,6 +70,7 @@ func (s *Service) proxyUser(ctx context.Context, tid string, id httpapi.ProxyIde
 					return nil, err
 				}
 				u.Roles, u.Groups = roles, groups
+				s.noteIdPGroups(ctx, tid, groups)
 			}
 			return u, nil
 		}
@@ -97,6 +99,7 @@ func (s *Service) proxyUser(ctx context.Context, tid string, id httpapi.ProxyIde
 			}
 			return nil, err
 		}
+		s.noteIdPGroups(ctx, tid, groups)
 		return nu, nil
 	}
 	return nil, errors.New("auth: could not provision proxy user")

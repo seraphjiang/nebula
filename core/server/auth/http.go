@@ -26,9 +26,13 @@ const (
 
 // Module returns the httpapi.Module: operations, non-spec routes (login, logout, setup, OIDC) and authenticators.
 func (s *Service) Module() httpapi.Module {
+	hs := s.handlers()
+	for id, h := range s.accessHandlers() {
+		hs[id] = h
+	}
 	return httpapi.Module{
 		Name:           "auth",
-		Handlers:       s.handlers(),
+		Handlers:       hs,
 		Routes:         s.routes,
 		Authenticators: []httpapi.Authenticator{tokenAuthenticator{s}, sessionAuthenticator{s}},
 	}
@@ -434,10 +438,7 @@ func (s *Service) handlers() map[string]httpapi.Handler {
 				return nil, err
 			}
 			b.Name = r.Path["name"]
-			if r.DryRun {
-				return b, nil
-			}
-			if err := s.PutRole(ctx, p.TenantID, b); err != nil {
+			if err := s.PutRoleBy(ctx, p, b, r.DryRun); err != nil {
 				return nil, err
 			}
 			return b, nil
@@ -447,7 +448,7 @@ func (s *Service) handlers() map[string]httpapi.Handler {
 			if err != nil {
 				return nil, err
 			}
-			return nil, s.DeleteRole(ctx, p.TenantID, r.Path["name"])
+			return nil, s.DeleteRoleBy(ctx, p, r.Path["name"], r.DryRun)
 		},
 		"listGroupMappings": func(ctx context.Context, r *httpapi.Request) (any, error) {
 			p, err := me(ctx)
@@ -469,14 +470,14 @@ func (s *Service) handlers() map[string]httpapi.Handler {
 			if r.DryRun {
 				return b, nil
 			}
-			return b, s.PutGroupMapping(ctx, p.TenantID, b.Group, b.Role)
+			return b, s.PutGroupMappingBy(ctx, p, b.Group, b.Role)
 		},
 		"deleteGroupMapping": func(ctx context.Context, r *httpapi.Request) (any, error) {
 			p, err := me(ctx)
 			if err != nil {
 				return nil, err
 			}
-			return nil, s.DeleteGroupMapping(ctx, p.TenantID, r.Query.Get("group"), r.Query.Get("role"))
+			return nil, s.DeleteGroupMappingBy(ctx, p, r.Query.Get("group"), r.Query.Get("role"))
 		},
 		"listUsers": func(ctx context.Context, r *httpapi.Request) (any, error) {
 			p, err := me(ctx)
@@ -499,6 +500,9 @@ func (s *Service) handlers() map[string]httpapi.Handler {
 			if err != nil {
 				return nil, err
 			}
+			if err := s.CheckHold(ctx, p, b.Roles); err != nil { // nobody creates a person with a role they do not hold
+				return nil, err
+			}
 			if r.DryRun {
 				return nil, nil
 			}
@@ -517,6 +521,11 @@ func (s *Service) handlers() map[string]httpapi.Handler {
 			}](r)
 			if err != nil {
 				return nil, err
+			}
+			if b.Roles != nil {
+				if err := s.CheckHold(ctx, p, *b.Roles); err != nil {
+					return nil, err
+				}
 			}
 			if r.DryRun {
 				return nil, nil

@@ -102,7 +102,7 @@ func (e *Engine) grant(ctx context.Context, actor Principal, ref Ref, g GrantSpe
 		_ = e.auditChange(ctx, actor, "access.grant", ref, "denied", map[string]any{"kind": g.Kind, "level": g.Level, "reason": err.Error()})
 		return g, err
 	}
-	if !ValidLevel(g.Level) {
+	if !ValidLevel(g.Level) || slices.Contains(levelActions[g.Level], Execute) && !typeHas(td, Execute) {
 		return g, fmt.Errorf("%w: unknown level", ErrBadGrant)
 	}
 	if !subset(g.Level, held) {
@@ -252,9 +252,8 @@ func (e *Engine) Describe(ctx context.Context, actor Principal, ref Ref) (*Acces
 	if err != nil {
 		return nil, err
 	}
-	_ = td
 	a := &Access{Owned: res.Owner != "" && res.Owner == actor.ID, Workspace: res.Owner == "", Mine: []string{}}
-	for _, x := range objectActions {
+	for _, x := range actionsOf(td) {
 		if hasAction(held, x) {
 			a.Mine = append(a.Mine, x)
 		}

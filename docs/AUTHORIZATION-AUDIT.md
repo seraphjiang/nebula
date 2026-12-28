@@ -140,6 +140,22 @@ Scope source DEFAULT meant the spec default applied (S-032); since X38 the build
 | GET `/v1/resources/{type}/{id}/access` | getResourceAccess | read | explicit | tool | resource | needs visible on the object; 404 otherwise; the ACL only for a caller who may share |
 | PUT `/v1/resources/{type}/{id}/grants` | setResourceGrant | write | explicit | no | resource | session only (R50-04); needs share; never above the granter's own level; principals must exist; everyone capped by the type and the workspace policy; audited |
 | DELETE `/v1/resources/{type}/{id}/grants` | removeResourceGrant | write | explicit | no | resource | session only (R50-04); needs share; audited |
+| GET `/v1/access/types` | listAccessTypes | read | explicit | tool | scope | catalog of resource types, no object data |
+| GET `/v1/access/groups` | listAccessGroups | admin | explicit | tool | admin | tenant wide |
+| POST `/v1/access/groups` | createAccessGroup | admin | explicit | no | admin | session only (R50-04); audited before commit |
+| GET `/v1/access/groups/{id}` | getAccessGroup | admin | explicit | tool | admin |  |
+| PATCH `/v1/access/groups/{id}` | updateAccessGroup | admin | explicit | no | admin | session only; local groups only |
+| DELETE `/v1/access/groups/{id}` | deleteAccessGroup | admin | explicit | no | admin | session only; last administrator guard |
+| PUT `/v1/access/groups/{id}/members/{user}` | addAccessGroupMember | admin | explicit | no | admin | session only; escalation refused for roles the actor lacks |
+| DELETE `/v1/access/groups/{id}/members/{user}` | removeAccessGroupMember | admin | explicit | no | admin | session only; last administrator guard |
+| GET `/v1/access/roles` | listAccessRoles | admin | explicit | tool | admin |  |
+| GET `/v1/access/role-templates` | listAccessRoleTemplates | admin | explicit | tool | admin |  |
+| GET `/v1/access/roles/{name}` | getAccessRole | admin | explicit | tool | admin |  |
+| PUT `/v1/access/roles/{name}` | putAccessRole | admin | explicit | no | admin | session only; escalation refused |
+| DELETE `/v1/access/roles/{name}` | deleteAccessRole | admin | explicit | no | admin | session only; last administrator guard |
+| GET `/v1/access/bindings` | listAccessBindings | admin | explicit | tool | admin |  |
+| PUT `/v1/access/bindings` | putAccessBinding | admin | explicit | no | admin | session only; escalation refused; no ghost principals |
+| DELETE `/v1/access/bindings` | deleteAccessBinding | admin | explicit | no | admin | session only; last administrator guard |
 | GET `/v1/ext-storage/{extId}/{scope}` | extStorageList | read | explicit | no | self | owner key from principal; tenant scope readable by every reader; X-Nebula-Ext claim (S-033, S-034) |
 | GET `/v1/ext-storage/{extId}/{scope}/{key}` | extStorageGet | read | explicit | no | self | same |
 | PUT `/v1/ext-storage/{extId}/{scope}/{key}` | extStoragePut | write | explicit | no | self | tenant scope needs admin |

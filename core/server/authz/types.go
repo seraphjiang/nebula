@@ -31,9 +31,31 @@ const (
 	Admin        = "admin"
 	Create       = "create"
 	CreateShared = "create_shared" // create an object nobody owns, for the whole workspace (today: tenant scoped storage, admin only)
+
+	// Execute is a type specific action (a type lists it in TypeDef.Actions; today the workflow type): start something the object
+	// describes. User decision 2026-12-28 (docs/WORKFLOWS.md 4.2a, 9.1, S-062): it is separate from read and write, NEVER implied by
+	// write or by a role's "*", never given to everyone (grants and creates refuse it), and grantable to users and groups by whoever
+	// holds it and may share. Only the owner, an object admin and an explicit grant hold it.
+	Execute = "execute"
 )
 
 var objectActions = []string{Visible, Read, Write, Delete, Share, Admin}
+
+// typeSpecific are the actions a type may add to the six. A type that does not list one answers it with no_such_action.
+var typeSpecific = []string{Execute}
+
+// actionsOf returns the object actions that exist for the type: the six plus its own.
+func actionsOf(td TypeDef) []string {
+	out := slices.Clone(objectActions)
+	for _, a := range td.Actions {
+		if slices.Contains(typeSpecific, a) && !slices.Contains(out, a) {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+func typeHas(td TypeDef, action string) bool { return slices.Contains(actionsOf(td), action) }
 
 // IsTypeAction reports the actions that are checked against a type, not an object.
 func IsTypeAction(a string) bool { return a == Create || a == CreateShared }
@@ -47,6 +69,9 @@ var levelActions = map[string][]string{
 	Share:    {Visible, Read, Share},
 	"manage": {Visible, Read, Write, Delete, Share},
 	Admin:    {Visible, Read, Write, Delete, Share, Admin},
+	// execute: may start it; may see it exists. It does NOT include read (a starter reads their own runs only, WORKFLOWS 9.1) and no
+	// level of the six includes execute. Valid only on a type that lists the action.
+	Execute: {Visible, Execute},
 }
 
 // LevelActions returns the actions a level carries (nil for an unknown level).
@@ -73,9 +98,12 @@ type Principal struct {
 	Tenant string
 	ID     string
 	Kind   Kind
-	// Groups are the groups the person belongs to. Until local groups exist (X36.3b) these are the person's role names, which is
-	// what IdP group mappings produce today.
+	// Groups are the groups the person belongs to: "local:<name>" and "idp:<name>" groups (X36.3b) and, kept for the grants made before
+	// local groups existed, the person's role names. A local group can never be called like a role or an IdP group (the prefix).
 	Groups []string
+	// Session is true for a signed-in user session (not an API token or an OAuth grant). The execute action accepts a session or the
+	// distinct `run` scope (R55-02).
+	Session bool
 	// Scopes are the credential's scopes: the ceiling (a credential can never exceed them) and the base of the role permissions.
 	Scopes []string
 }
@@ -83,7 +111,13 @@ type Principal struct {
 // FromTenant builds the principal from the authenticated one. A principal without tenant or user id is returned as is and
 // every check on it is denied.
 func FromTenant(p tenant.Principal) Principal {
-	return Principal{Tenant: p.TenantID, ID: p.UserID, Kind: KindUser, Groups: slices.Clone(p.Roles), Scopes: slices.Clone(p.Scopes)}
+	groups := slices.Clone(p.Roles)
+	for _, g := range p.Groups {
+		if !slices.Contains(groups, g) {
+			groups = append(groups, g)
+		}
+	}
+	return Principal{Tenant: p.TenantID, ID: p.UserID, Kind: KindUser, Groups: groups, Scopes: slices.Clone(p.Scopes), Session: p.AuthMethod == tenant.AuthSession}
 }
 
 // HasScope applies the same rule as tenant.Principal.HasScope (admin implies the four standard scopes).
@@ -124,8 +158,10 @@ type Sharing struct {
 
 // TypeDef declares a resource type. Core registers its types in Go; extensions declare theirs in the manifest later (X36.3c).
 type TypeDef struct {
-	Name      string // <namespace>.<name>
-	Title     string
+	Name  string // <namespace>.<name>
+	Title string
+	// Actions lists the type specific actions the type has beside the six (only "execute" exists).
+	Actions   []string
 	RolePerms []RolePerm
 	Sharing   Sharing
 }
@@ -161,9 +197,14 @@ func (r *Registry) Register(d TypeDef) error {
 			return fmt.Errorf("authz: type %s: bad applies %q", d.Name, rp.Applies)
 		}
 		for _, a := range rp.Actions {
-			if a != "*" && !slices.Contains(objectActions, a) && !IsTypeAction(a) {
+			if a != "*" && !slices.Contains(objectActions, a) && !IsTypeAction(a) && !(slices.Contains(typeSpecific, a) && slices.Contains(d.Actions, a)) {
 				return fmt.Errorf("authz: type %s: unknown action %q", d.Name, a)
 			}
+		}
+	}
+	for _, a := range d.Actions {
+		if !slices.Contains(typeSpecific, a) {
+			return fmt.Errorf("authz: type %s: unknown type action %q", d.Name, a)
 		}
 	}
 	r.types[d.Name] = d
@@ -189,8 +230,20 @@ func requiredScope(action string) string {
 		return "read"
 	case CreateShared:
 		return "admin"
+	case Execute:
+		return "run"
 	}
 	return "write"
+}
+
+// ceilingOK applies the credential ceiling. Execute is the one action a session may do without holding the scope: a person who is
+// signed in and holds execute on the object starts it (WORKFLOWS 5); every other credential needs the distinct `run` scope, which
+// neither write nor admin implies (tenant.Principal.HasScope, R55-02).
+func (p Principal) ceilingOK(action string) bool {
+	if action == Execute && p.Session {
+		return true
+	}
+	return p.HasScope(requiredScope(action))
 }
 
 // Decision is the answer of Can. Allow false with Hidden true means "answer as if it does not exist" (404); Allow false and
@@ -228,3 +281,6 @@ func union(sets ...[]string) []string {
 }
 
 func sanitize(s string) string { return strings.TrimSpace(s) }
+
+// AllActions lists the object actions the type has: the six and its own (execute).
+func (d TypeDef) AllActions() []string { return actionsOf(d) }

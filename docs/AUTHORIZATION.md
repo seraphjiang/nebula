@@ -1,5 +1,7 @@
 # Authorization: model, rules, API and admin UI (design, X36.1)
 
+Built so far: see "As built" in the ADR (X36.3a engine, X36.3b groups, roles, bindings, the `execute` action and the `run` scope). Section 10 lists the `/v1/access/*` operations; `matrix`, `simulate`, `history`, `me/access`, `grants:add` and owner transfer are still to build.
+
 Design only. Decision record: `docs/adr/0004-authorization-and-sharing.md`. What a person sees and may do when sharing: `docs/SHARING.md`. Evidence and gaps found: `docs/AUTHORIZATION-AUDIT.md`. Findings S-031 to S-048: `docs/SECURITY-DESIGN-REVIEW.md` section 7b. Today's scopes and tokens: `docs/INTERFACES.md`, `docs/PROVISIONING.md`.
 
 ## 1. Concepts

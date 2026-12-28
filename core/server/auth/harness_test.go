@@ -58,6 +58,7 @@ func newEnv(t *testing.T, o opts) *env {
 	url := "http://" + e.ts.Listener.Addr().String()
 	cfg := Config{DB: db, BasePath: o.base, DefaultTenant: "acme", InsecureCookies: false, HashParams: &fastHash, Out: e.out, Now: e.clk.Now,
 		TenantDomains: map[string]string{"globex.test": "globex"}}
+	cfg.Audit = &recAudit{} // access changes need an audit writer (fail closed); a test may replace it
 	if o.mutate != nil {
 		o.mutate(&cfg, url)
 	}

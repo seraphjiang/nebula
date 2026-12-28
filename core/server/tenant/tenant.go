@@ -46,6 +46,10 @@ type Principal struct {
 	// ExtID is the extension an extension-bound token was minted for ("" for every other credential). It comes only from the
 	// verified token, never from a header or a body, and the HTTP layer copies it into WithExtCaller (S-003, S-034).
 	ExtID string `json:"-"`
+	// Groups are the access groups the person belongs to right now: "local:<name>" for a group managed in Nebula and "idp:<name>" for a
+	// group the identity provider named in the login claim (X36.3b). Computed from the stores at every request, never from a
+	// request or a credential; empty for API tokens and OAuth grants (a token acts with its own scopes, not its owner's groups).
+	Groups []string `json:"-"`
 }
 
 // MayUseDatasource reports whether the datasource allowlist (if any) permits id. Datasource operations must call it.

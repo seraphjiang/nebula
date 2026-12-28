@@ -51,7 +51,7 @@ func newPxEnv(t *testing.T, admins []string, withALB bool) *pxEnv {
 	}
 	t.Cleanup(func() { db.Close() })
 	var out bytes.Buffer
-	svc, err := New(Config{DB: db, BasePath: pxBase, DefaultTenant: "local", HashParams: &fastHash, Out: &out, InsecureCookies: true})
+	svc, err := New(Config{DB: db, BasePath: pxBase, DefaultTenant: "local", HashParams: &fastHash, Out: &out, InsecureCookies: true, Audit: &recAudit{}})
 	if err != nil {
 		t.Fatal(err)
 	}

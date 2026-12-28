@@ -370,6 +370,7 @@ func (s *Service) oidcUser(ctx context.Context, c *idClaims, host string) (*User
 	if u.Disabled {
 		return nil, OIDCError{"this account is disabled"}
 	}
+	s.noteIdPGroups(ctx, tid, groups)
 	s.touchExternal(ctx, tid, u.ID)
 	return u, nil
 }

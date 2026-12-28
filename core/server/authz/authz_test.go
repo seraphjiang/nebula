@@ -448,7 +448,7 @@ func randomWorld(t *testing.T, r *rand.Rand) *world {
 	return wd
 }
 
-var allActions = []string{authz.Visible, authz.Read, authz.Write, authz.Delete, authz.Share, authz.Admin}
+var allActions = []string{authz.Visible, authz.Read, authz.Write, authz.Delete, authz.Share, authz.Admin, authz.Execute} // execute: the harness type has none, both sides must say so
 
 func TestPropEngineEqualsReference(t *testing.T) {
 	r := T.Seeded(t)

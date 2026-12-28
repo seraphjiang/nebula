@@ -1197,6 +1197,210 @@ paths:
       responses:
         "200": { description: Removed (or validated, with dryRun), content: { application/json: { schema: { $ref: "#/components/schemas/ResourceAccess" } } } }
         default: { $ref: "#/components/responses/Error" }
+  # >>> paths:X36.3b (groups, roles, bindings: who has which role; docs/AUTHORIZATION.md sections 3, 4 and 10, ADR 0004)
+  /v1/access/types:
+    get:
+      operationId: listAccessTypes
+      x-nebula-authz: { check: scope }
+      x-nebula-scope: read
+      tags: [access]
+      summary: The resource types that can be shared, with their actions and sharing limits (catalog data, nothing about any object)
+      x-nebula-mcp: { readOnly: true }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/AccessType" } } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/access/groups:
+    get:
+      operationId: listAccessGroups
+      x-nebula-authz: { check: admin }
+      x-nebula-scope: admin
+      tags: [access]
+      summary: Groups of the workspace, local ones and the ones the identity provider named in a login (admin)
+      x-nebula-mcp: { readOnly: true }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/AccessGroup" } } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createAccessGroup
+      x-nebula-authz: { check: admin }
+      x-nebula-scope: admin
+      x-nebula-session-only: true
+      tags: [access]
+      summary: Create a local group (admin). The id is local:<name>; it can never take the name of an identity provider group. Needs a signed-in session (403 session_required for a token).
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/AccessGroupCreate" } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/AccessGroup" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/access/groups/{id}:
+    parameters:
+      - { name: id, in: path, required: true, description: "local:<name> or idp:<name>", schema: { type: string, pattern: "^(local|idp):.{1,256}$", maxLength: 262 } }
+    get:
+      operationId: getAccessGroup
+      x-nebula-authz: { check: admin }
+      x-nebula-scope: admin
+      tags: [access]
+      summary: One group with its members and the roles bound to it (admin)
+      x-nebula-mcp: { readOnly: true }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AccessGroup" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    patch:
+      operationId: updateAccessGroup
+      x-nebula-authz: { check: admin }
+      x-nebula-scope: admin
+      x-nebula-session-only: true
+      tags: [access]
+      summary: Change the description of a local group (admin). Identity provider groups are read only (409 group_read_only).
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [description], properties: { description: { type: string, maxLength: 300 } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AccessGroup" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteAccessGroup
+      x-nebula-authz: { check: admin }
+      x-nebula-scope: admin
+      x-nebula-session-only: true
+      tags: [access]
+      summary: Delete a local group with its memberships, its bindings and every access-list entry that named it (admin). Refused with 409 last_admin when it would leave the workspace without an administrator.
+      parameters: [ { $ref: "#/components/parameters/DryRun" } ]
+      responses:
+        "204": { description: Deleted }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/access/groups/{id}/members/{user}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, pattern: "^local:[A-Za-z0-9][A-Za-z0-9._-]{0,63}$" } }
+      - { name: user, in: path, required: true, description: The person's id or user name, schema: { type: string, maxLength: 128 } }
+    put:
+      operationId: addAccessGroupMember
+      x-nebula-authz: { check: admin }
+      x-nebula-scope: admin
+      x-nebula-session-only: true
+      tags: [access]
+      summary: Add an active person to a local group (admin; idempotent). Adding someone to a group that carries roles hands them those roles, so you need to hold them yourself (403 escalation_refused).
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AccessGroup" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: removeAccessGroupMember
+      x-nebula-authz: { check: admin }
+      x-nebula-scope: admin
+      x-nebula-session-only: true
+      tags: [access]
+      summary: Take a person out of a local group (admin; idempotent). Refused with 409 last_admin when it would leave the workspace without an administrator.
+      parameters: [ { $ref: "#/components/parameters/DryRun" } ]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AccessGroup" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/access/roles:
+    get:
+      operationId: listAccessRoles
+      x-nebula-authz: { check: admin }
+      x-nebula-scope: admin
+      tags: [access]
+      summary: Built in and custom roles with the number of bindings of each (admin)
+      x-nebula-mcp: { readOnly: true }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/AccessRole" } } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/access/role-templates:
+    get:
+      operationId: listAccessRoleTemplates
+      x-nebula-authz: { check: admin }
+      x-nebula-scope: admin
+      tags: [access]
+      summary: Role templates an administrator copies into a custom role (admin)
+      x-nebula-mcp: { readOnly: true }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/AccessRoleTemplate" } } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/access/roles/{name}:
+    parameters:
+      - { name: name, in: path, required: true, schema: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9._@:-]{0,127}$" } }
+    get:
+      operationId: getAccessRole
+      x-nebula-authz: { check: admin }
+      x-nebula-scope: admin
+      tags: [access]
+      summary: One role (admin)
+      x-nebula-mcp: { readOnly: true }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AccessRole" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      operationId: putAccessRole
+      x-nebula-authz: { check: admin }
+      x-nebula-scope: admin
+      x-nebula-session-only: true
+      tags: [access]
+      summary: Create or replace a custom role (admin). You can only put scopes and data sources you hold yourself (403 escalation_refused); `approve:auto` and `run` are never implied by admin. Built in roles cannot be changed.
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/RoleInput" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AccessRole" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteAccessRole
+      x-nebula-authz: { check: admin }
+      x-nebula-scope: admin
+      x-nebula-session-only: true
+      tags: [access]
+      summary: Delete a custom role and its bindings (admin). Refused with 409 last_admin when it would leave the workspace without an administrator.
+      parameters: [ { $ref: "#/components/parameters/DryRun" } ]
+      responses:
+        "204": { description: Deleted }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/access/bindings:
+    get:
+      operationId: listAccessBindings
+      x-nebula-authz: { check: admin }
+      x-nebula-scope: admin
+      tags: [access]
+      summary: Which role is bound to which person or group (admin). Replaces the group mappings, which stay as an alias for one release.
+      x-nebula-mcp: { readOnly: true }
+      parameters:
+        - { name: role, in: query, schema: { type: string, maxLength: 128 } }
+        - { name: principal, in: query, description: A person's id or a group id, schema: { type: string, maxLength: 262 } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/AccessBinding" } } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      operationId: putAccessBinding
+      x-nebula-authz: { check: admin }
+      x-nebula-scope: admin
+      x-nebula-session-only: true
+      tags: [access]
+      summary: Give a role to an active person or to a group (admin; idempotent). You can only give a role you hold yourself (403 escalation_refused); a person or local group that does not exist is 422 unknown_principal.
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/AccessBindingInput" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AccessBinding" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteAccessBinding
+      x-nebula-authz: { check: admin }
+      x-nebula-scope: admin
+      x-nebula-session-only: true
+      tags: [access]
+      summary: Take a role away from a person or a group (admin). Refused with 409 last_admin when it would leave the workspace without an administrator.
+      parameters:
+        - { $ref: "#/components/parameters/DryRun" }
+        - { name: kind, in: query, required: true, schema: { enum: [user, group] } }
+        - { name: principal, in: query, required: true, schema: { type: string, maxLength: 262 } }
+        - { name: role, in: query, required: true, schema: { type: string, maxLength: 128 } }
+      responses:
+        "204": { description: Deleted }
+        default: { $ref: "#/components/responses/Error" }
   # >>> paths:M7 (extension storage for ctx.storage)
   /v1/ext-storage/{extId}/{scope}:
     parameters:
@@ -2000,7 +2204,7 @@ components:
       type: object
       required: [scopes]
       properties:
-        scopes: { type: array, items: { enum: [read, write, admin, query, agent] } }
+        scopes: { type: array, items: { enum: [read, write, admin, query, agent, run] } }
         datasources: { type: array, items: { type: string }, description: Allowlist. Empty means none. }
         ttlSeconds: { type: integer, minimum: 60, maximum: 7776000, default: 3600, description: Lifetime in seconds; the server may enforce a lower maximum. }
         label: { type: string }
@@ -2388,7 +2592,7 @@ components:
       type: object
       required: [scopes]
       properties:
-        scopes: { type: array, items: { enum: [read, write, query, agent, admin, "approve:auto"] } }
+        scopes: { type: array, items: { enum: [read, write, query, agent, admin, "approve:auto", run] } }
         datasources: { type: array, items: { type: string } }
     RoleList:
       type: object
@@ -2553,14 +2757,14 @@ components:
       properties:
         kind: { enum: [user, group, everyone] }
         principal: { type: string, maxLength: 128, description: The person's name or id, or the group name; omit for everyone }
-        level: { enum: [visible, read, write, manage], description: "visible: can find it; read: can open it; write: can edit; manage: can edit, delete and share it" }
+        level: { enum: [visible, read, write, manage, execute], description: "visible: can find it; read: can open it; write: can edit; manage: can edit, delete and share it; execute: can start it (types with an execute action only, such as workflows; separate from read and write, never implied by them, never for everyone)" }
     ResourceAccess:
       type: object
       required: [ownedByMe, workspace, mine, policy]
       properties:
         ownedByMe: { type: boolean }
         workspace: { type: boolean, description: Nobody owns it; it belongs to the workspace }
-        mine: { type: array, items: { enum: [visible, read, write, delete, share, admin] }, description: What the caller may do with it }
+        mine: { type: array, items: { enum: [visible, read, write, delete, share, admin, execute] }, description: What the caller may do with it }
         grants:
           type: array
           description: Only for a caller who may share the object
@@ -2572,6 +2776,69 @@ components:
           type: object
           required: [everyoneWrite]
           properties: { everyoneWrite: { type: boolean, description: Whether the workspace policy lets an owner give everyone edit access } }
+    # >>> schemas:X36.3b
+    AccessType:
+      type: object
+      required: [name, title, actions, sharing]
+      properties:
+        name: { type: string }
+        title: { type: string }
+        actions: { type: array, items: { enum: [visible, read, write, delete, share, admin, execute] }, description: "execute exists only on types that declare it (workflows); it is never implied by write and never given to everyone" }
+        sharing: { type: object, required: [everyone, groups, users], properties: { everyone: { enum: [none, read, write] }, groups: { type: boolean }, users: { type: boolean } } }
+    AccessGroupCreate:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$" }
+        description: { type: string, maxLength: 300 }
+    AccessGroup:
+      type: object
+      required: [id, name, source, memberCount, roles]
+      properties:
+        id: { type: string, description: "local:<name> or idp:<name>" }
+        name: { type: string }
+        source: { enum: [local, idp] }
+        description: { type: string }
+        memberCount: { type: integer }
+        roles: { type: array, items: { type: string }, description: Roles bound to the group }
+        members: { type: array, description: Only in the detail of one group, items: { type: object, required: [id, name], properties: { id: { type: string }, name: { type: string } } } }
+    AccessRole:
+      type: object
+      required: [name, scopes, datasources, builtin, bindings]
+      properties:
+        name: { type: string }
+        scopes: { type: array, items: { enum: [read, write, query, agent, admin, "approve:auto", run] } }
+        datasources: { type: array, items: { type: string } }
+        builtin: { type: boolean }
+        bindings: { type: integer, description: How many people and groups hold the role through a binding }
+    AccessRoleTemplate:
+      type: object
+      required: [name, title, description, scopes, datasources, builtin]
+      properties:
+        name: { type: string }
+        title: { type: string }
+        description: { type: string }
+        scopes: { type: array, items: { type: string } }
+        datasources: { type: array, items: { type: string } }
+        builtin: { type: boolean }
+    AccessBindingInput:
+      type: object
+      additionalProperties: false
+      required: [kind, principal, role]
+      properties:
+        kind: { enum: [user, group] }
+        principal: { type: string, maxLength: 262, description: "A person's id (u_...) or a group id (local:<name>, idp:<name>)" }
+        role: { type: string, maxLength: 128 }
+    AccessBinding:
+      type: object
+      required: [kind, principal, role]
+      properties:
+        kind: { enum: [user, group] }
+        principal: { type: string }
+        principalName: { type: string, description: The user name, for a person }
+        role: { type: string }
+        createdBy: { type: string }
     # >>> schemas:M7
     ExtStorageItem:
       type: object

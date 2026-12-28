@@ -139,6 +139,23 @@ check("uninstallExtension declares cascade and confirm", ["cascade", "confirm"].
 }
 check("plan problem codes are an enum", Array.isArray(api.components.schemas.ExtensionPlanProblem.properties.code.enum));
 
+// X36.3b access administration: reads are admin MCP read tools (the catalog needs read only), every change is admin scoped, session only,
+// idempotent and not an MCP tool; the `run` scope (R55-02) exists beside the others and is never offered by default roles; `execute` is
+// a level and an action.
+{
+  const ao = (id) => ops.find((x) => x.op.operationId === id)?.op;
+  const reads = ["listAccessGroups", "getAccessGroup", "listAccessRoles", "getAccessRole", "listAccessRoleTemplates", "listAccessBindings"];
+  const writes = ["createAccessGroup", "updateAccessGroup", "deleteAccessGroup", "addAccessGroupMember", "removeAccessGroupMember", "putAccessRole", "deleteAccessRole", "putAccessBinding", "deleteAccessBinding"];
+  check("X36.3b listAccessTypes: read scope, read-only MCP tool", ao("listAccessTypes")?.["x-nebula-scope"] === "read" && ao("listAccessTypes")["x-nebula-mcp"]?.readOnly === true);
+  check("X36.3b access reads are admin scope and read-only MCP tools", reads.every((id) => ao(id)?.["x-nebula-scope"] === "admin" && ao(id)["x-nebula-authz"]?.check === "admin" && ao(id)["x-nebula-mcp"]?.readOnly === true));
+  check("X36.3b access changes are admin, session only and not MCP tools", writes.every((id) => ao(id)?.["x-nebula-scope"] === "admin" && ao(id)["x-nebula-session-only"] === true && !ao(id)["x-nebula-mcp"]));
+  check("X36.3b access changes support dryRun", writes.every((id) => JSON.stringify(ao(id).parameters ?? []).includes("DryRun")));
+  check("X36.3b access creates and puts carry an Idempotency-Key", ["createAccessGroup", "putAccessRole", "putAccessBinding", "addAccessGroupMember"].every((id) => JSON.stringify(ao(id).parameters ?? []).includes("IdempotencyKey")));
+  const S = api.components.schemas;
+  check("X36.3b the run scope is in role and token scope enums", S.RoleInput.properties.scopes.items.enum.includes("run") && JSON.stringify(S).includes('"run"'));
+  check("X36.3b execute is a grant level and an action, not part of the manage preset text", S.GrantRequest.properties.level.enum.includes("execute") && S.ResourceAccess.properties.mine.items.enum.includes("execute"));
+}
+
 // X33.2 journey telemetry: ingest is for sessions only and never an MCP tool; the batch schema is strict and has no field for
 // source, tenant or person (the server stamps them); reads are MCP read tools; deletes need approval; sizes are bounded.
 {

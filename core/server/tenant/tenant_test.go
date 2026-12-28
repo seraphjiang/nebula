@@ -13,7 +13,7 @@ func TestAdminImpliesStandardScopesOnly(t *testing.T) {
 			t.Errorf("admin should imply %s", s)
 		}
 	}
-	for _, s := range []string{"approve:auto", "something:else", ""} {
+	for _, s := range []string{"approve:auto", "run", "something:else", ""} { // run (R55-02) is never implied by admin or write
 		if admin.HasScope(s) {
 			t.Errorf("admin must not imply %q", s)
 		}

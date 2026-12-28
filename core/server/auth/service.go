@@ -80,6 +80,7 @@ type Service struct {
 	oidc    *oidcClient
 
 	onUserRemoved []func(ctx context.Context, tenantID, userID string) error // erasure hooks (journeys, S-029)
+	acc           accessState                                                // groups, bindings and the last administrator guard (access.go)
 
 	extraAuth  []httpapi.Authenticator // other authenticators (trusted proxy) that may identify the user at the consent screen
 	oauthForms map[string]oauthForm
@@ -225,7 +226,10 @@ func (s *Service) verify(pw, enc string) bool {
 // ---- roles ----
 
 // KnownScopes are the scopes a role or token may carry.
-var KnownScopes = []string{"read", "write", "query", "agent", "admin", "approve:auto"}
+//
+// `run` (R55-02) starts a workflow run with an API token. It is a distinct scope: neither write nor admin implies it
+// (tenant.Principal.HasScope) and, like approve:auto, a consent screen never offers it. A signed-in session starts runs without it.
+var KnownScopes = []string{"read", "write", "query", "agent", "admin", "approve:auto", "run"}
 
 type Role struct {
 	Name        string   `json:"name"`
@@ -247,11 +251,15 @@ var nameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._@:-]{0,127}$`)
 func validName(n string) bool { return nameRe.MatchString(n) }
 
 func (s *Service) roleTable(ctx context.Context, tenantID string) (map[string]Role, error) {
+	return s.roleTableQ(ctx, s.db, tenantID)
+}
+
+func (s *Service) roleTableQ(ctx context.Context, q dbq, tenantID string) (map[string]Role, error) {
 	m := map[string]Role{}
 	for k, v := range builtinRoles {
 		m[k] = v
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT name, scopes, datasources FROM roles WHERE tenant_id=?`, tenantID)
+	rows, err := q.QueryContext(ctx, `SELECT name, scopes, datasources FROM roles WHERE tenant_id=?`, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -318,18 +326,24 @@ func (s *Service) DeleteRole(ctx context.Context, tenantID, name string) error {
 		return apierr.NotFound("no such role", "List roles with GET /v1/auth/roles.")
 	}
 	_, err = s.db.ExecContext(ctx, `DELETE FROM group_roles WHERE tenant_id=? AND role=?`, tenantID, name)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, `DELETE FROM bindings WHERE tenant_id=? AND role=?`, tenantID, name)
 	return err
 }
 
-// ---- group mapping ----
+// ---- group mapping (alias of bindings, kept for one release) ----
 
+// GroupMapping is the old shape of a binding of a role to an identity provider group. It stays as an alias for one release
+// (ADR 0004, X36.3b): the rows are bindings of the group "idp:<group>".
 type GroupMapping struct {
 	Group string `json:"group"`
 	Role  string `json:"role"`
 }
 
 func (s *Service) ListGroupMappings(ctx context.Context, tenantID string) ([]GroupMapping, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT grp, role FROM group_roles WHERE tenant_id=? ORDER BY grp, role`, tenantID)
+	rows, err := s.db.QueryContext(ctx, `SELECT principal, role FROM bindings WHERE tenant_id=? AND kind='group' AND principal LIKE 'idp:%' ORDER BY principal, role`, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -340,35 +354,37 @@ func (s *Service) ListGroupMappings(ctx context.Context, tenantID string) ([]Gro
 		if err := rows.Scan(&g.Group, &g.Role); err != nil {
 			return nil, err
 		}
+		g.Group = strings.TrimPrefix(g.Group, idpPrefix)
 		out = append(out, g)
 	}
 	return out, rows.Err()
 }
 
+// PutGroupMapping binds a role to an identity provider group as the system (no actor: tests, provisioning code). The group need not
+// have logged in yet (it is recorded as declared). The HTTP handler uses PutGroupMappingBy, which checks the actor holds the role.
 func (s *Service) PutGroupMapping(ctx context.Context, tenantID, group, role string) error {
-	if group == "" || len(group) > 256 {
-		return apierr.Validation("invalid group", "")
-	}
-	roles, err := s.roleTable(ctx, tenantID)
-	if err != nil {
-		return err
-	}
-	if _, ok := roles[role]; !ok {
-		return apierr.Validation("unknown role "+role, "Create it first with PUT /v1/auth/roles/{name}.")
-	}
-	_, err = s.db.ExecContext(ctx, `INSERT OR IGNORE INTO group_roles(tenant_id,grp,role) VALUES(?,?,?)`, tenantID, group, role)
-	return err
+	return s.putGroupMapping(ctx, tenant.Principal{TenantID: tenantID, UserID: "system"}, group, role, false)
 }
 
 func (s *Service) DeleteGroupMapping(ctx context.Context, tenantID, group, role string) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM group_roles WHERE tenant_id=? AND grp=? AND role=?`, tenantID, group, role)
-	if err != nil {
-		return err
+	return s.DeleteBinding(ctx, tenant.Principal{TenantID: tenantID, UserID: "system"}, Binding{Kind: "group", Principal: idpPrefix + group, Role: role}, false)
+}
+
+// PutGroupMappingBy is PutGroupMapping for an administrator: nobody binds a role they do not hold themselves (escalation refusal).
+func (s *Service) PutGroupMappingBy(ctx context.Context, actor tenant.Principal, group, role string) error {
+	return s.putGroupMapping(ctx, actor, group, role, true)
+}
+
+func (s *Service) DeleteGroupMappingBy(ctx context.Context, actor tenant.Principal, group, role string) error {
+	return s.DeleteBinding(ctx, actor, Binding{Kind: "group", Principal: idpPrefix + group, Role: role}, true)
+}
+
+func (s *Service) putGroupMapping(ctx context.Context, actor tenant.Principal, group, role string, hold bool) error {
+	if !validIdpName(group) {
+		return apierr.Validation("invalid group", "Use the group name exactly as the identity provider sends it (at most 256 characters, no control characters).")
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return apierr.NotFound("no such group mapping", "")
-	}
-	return nil
+	_, err := s.PutBinding(ctx, actor, Binding{Kind: "group", Principal: idpPrefix + group, Role: role}, hold)
+	return err
 }
 
 // ---- users ----
@@ -516,6 +532,14 @@ func (s *Service) UpdateUser(ctx context.Context, tenantID, id string, p UserPat
 	if u.Disabled {
 		dis = 1
 	}
+	if p.Roles != nil || p.Disabled != nil { // the last administrator cannot be demoted or disabled
+		if err := s.guardUserChange(ctx, tenantID, func(tx *sql.Tx) error {
+			_, err := tx.ExecContext(ctx, `UPDATE users SET roles=?, disabled=? WHERE tenant_id=? AND id=?`, jsonList(u.Roles), dis, tenantID, id)
+			return err
+		}); err != nil {
+			return nil, err
+		}
+	}
 	if _, err := s.db.ExecContext(ctx, `UPDATE users SET roles=?, disabled=?, pw_hash=? WHERE tenant_id=? AND id=?`,
 		jsonList(u.Roles), dis, u.pwHash, tenantID, id); err != nil {
 		return nil, err
@@ -550,6 +574,12 @@ func (s *Service) DeleteUser(ctx context.Context, tenantID, id string) error {
 	if u == nil {
 		return apierr.NotFound("no such user", "")
 	}
+	if err := s.guardUserChange(ctx, tenantID, func(tx *sql.Tx) error { // the last administrator cannot be removed
+		_, err := tx.ExecContext(ctx, `DELETE FROM users WHERE tenant_id=? AND id=?`, tenantID, id)
+		return err
+	}); err != nil {
+		return err
+	}
 	// R49-10: end the person's sessions and tokens first, so nothing they still hold can write after the erasure hooks ran.
 	for _, q := range []string{
 		`DELETE FROM sessions WHERE tenant_id=? AND user_id=?`,
@@ -571,37 +601,56 @@ func (s *Service) DeleteUser(ctx context.Context, tenantID, id string) error {
 			return err
 		}
 	}
+	for _, q := range []string{ // no ghost memberships or bindings of a person who is gone
+		`DELETE FROM local_group_members WHERE tenant_id=? AND user_id=?`,
+		`DELETE FROM bindings WHERE tenant_id=? AND kind='user' AND principal=?`,
+	} {
+		if _, err := s.db.ExecContext(ctx, q, tenantID, id); err != nil {
+			return err
+		}
+	}
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM users WHERE tenant_id=? AND id=?`, tenantID, id); err != nil {
 		return err
 	}
+	s.changed(ctx, tenantID)
 	return nil
 }
 
-// effective computes roles, scopes and datasource allowlist for a user. Group mappings apply on every request,
-// so removing a mapping takes effect immediately.
+// effective computes roles, scopes and datasource allowlist for a user. Bindings and group memberships apply on every request, so
+// removing a binding or a member takes effect immediately.
 func (s *Service) effective(ctx context.Context, u *User) (tenant.Principal, error) {
-	tab, err := s.roleTable(ctx, u.tenantID)
+	return s.effectiveQ(ctx, s.db, u)
+}
+
+func (s *Service) effectiveQ(ctx context.Context, q dbq, u *User) (tenant.Principal, error) {
+	tab, err := s.roleTableQ(ctx, q, u.tenantID)
+	if err != nil {
+		return tenant.Principal{}, err
+	}
+	groups, err := s.groupIDsQ(ctx, q, u)
 	if err != nil {
 		return tenant.Principal{}, err
 	}
 	roles := append([]string{}, u.Roles...)
-	if len(u.Groups) > 0 {
-		rows, err := s.db.QueryContext(ctx, `SELECT grp, role FROM group_roles WHERE tenant_id=?`, u.tenantID)
-		if err != nil {
+	rows, err := q.QueryContext(ctx, `SELECT kind, principal, role FROM bindings WHERE tenant_id=?`, u.tenantID)
+	if err != nil {
+		return tenant.Principal{}, err
+	}
+	for rows.Next() {
+		var k, pr, r string
+		if err := rows.Scan(&k, &pr, &r); err != nil {
+			rows.Close()
 			return tenant.Principal{}, err
 		}
-		for rows.Next() {
-			var g, r string
-			if err := rows.Scan(&g, &r); err != nil {
-				rows.Close()
-				return tenant.Principal{}, err
-			}
-			if slices.Contains(u.Groups, g) {
-				roles = append(roles, r)
-			}
+		if k == "user" && pr == u.ID || k == "group" && slices.Contains(groups, pr) {
+			roles = append(roles, r)
 		}
-		rows.Close()
 	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return tenant.Principal{}, err
+	}
+	rows.Close()
 	roles = uniq(roles)
 	var scopes, ds []string
 	for _, r := range roles {
@@ -613,7 +662,7 @@ func (s *Service) effective(ctx context.Context, u *User) (tenant.Principal, err
 		ds = append(ds, role.Datasources...)
 	}
 	scopes = uniq(scopes)
-	p := tenant.Principal{TenantID: u.tenantID, UserID: u.ID, Name: u.Username, Roles: roles, Scopes: scopes, AuthMethod: tenant.AuthSession}
+	p := tenant.Principal{TenantID: u.tenantID, UserID: u.ID, Name: u.Username, Roles: roles, Groups: groups, Scopes: scopes, AuthMethod: tenant.AuthSession}
 	if slices.Contains(scopes, "admin") || slices.Contains(ds, "*") {
 		p.Datasources = nil // unrestricted
 	} else {

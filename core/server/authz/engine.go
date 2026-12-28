@@ -78,6 +78,23 @@ func (e *Engine) Epoch(ctx context.Context, tenantID string) (int64, error) {
 	return e.st.epoch(ctx, tenantID)
 }
 
+// BumpEpoch increments the tenant's policy epoch. The identity module calls it after it changed groups, memberships, roles or bindings
+// (they live in its database; the engine's cache keys on the epoch, docs/AUTHORIZATION.md section 7).
+func (e *Engine) BumpEpoch(ctx context.Context, tenantID string) error {
+	if tenantID == "" {
+		return ErrBadGrant
+	}
+	tx, err := e.st.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := bumpEpoch(ctx, tx, tenantID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // EveryoneWriteAllowed reports the tenant policy for giving everyone edit access to objects of a type: false when the type does not
 // allow it at all.
 func (e *Engine) EveryoneWriteAllowed(ctx context.Context, tenantID, typ string) bool {
@@ -147,7 +164,7 @@ func (e *Engine) held(ctx context.Context, td TypeDef, p Principal, owner string
 		acts, via = append(acts, r...), append(via, "role")
 	}
 	if owner != "" && owner == p.ID {
-		acts, via = append(acts, objectActions...), append(via, "owner")
+		acts, via = append(acts, actionsOf(td)...), append(via, "owner")
 	}
 	for _, g := range grants {
 		la := levelActions[g.Level]
@@ -184,10 +201,10 @@ func (e *Engine) Can(ctx context.Context, p Principal, action string, ref Ref) (
 	if !ok {
 		return deny(true, "no_such_type", nil)
 	}
-	if !IsTypeAction(action) && !slices.Contains(objectActions, action) {
+	if !IsTypeAction(action) && !typeHas(td, action) {
 		return deny(true, "no_such_action", nil)
 	}
-	if !p.HasScope(requiredScope(action)) { // the credential ceiling: answered the same whether or not the object exists
+	if !p.ceilingOK(action) { // the credential ceiling: answered the same whether or not the object exists
 		return deny(false, "ceiling", nil)
 	}
 	if IsTypeAction(action) {
@@ -236,7 +253,7 @@ func (e *Engine) Filter(ctx context.Context, p Principal, action, typ string) (o
 		return nil, nil
 	}
 	td, ok := e.types.Get(typ)
-	if !ok || IsTypeAction(action) || !slices.Contains(objectActions, action) || !p.HasScope(requiredScope(action)) {
+	if !ok || IsTypeAction(action) || !typeHas(td, action) || !p.ceilingOK(action) {
 		return nil, nil
 	}
 	rs, err := e.st.listResources(ctx, p.Tenant, typ)
@@ -252,9 +269,9 @@ func (e *Engine) Filter(ctx context.Context, p Principal, action, typ string) (o
 		if hasAction(acts, action) {
 			can := acts
 			if slices.Contains(acts, Admin) {
-				can = objectActions
+				can = actionsOf(td)
 			}
-			can = slices.DeleteFunc(slices.Clone(can), func(a string) bool { return !slices.Contains(objectActions, a) }) // R50-08: object actions only
+			can = slices.DeleteFunc(slices.Clone(can), func(a string) bool { return !typeHas(td, a) }) // R50-08: object actions only
 			out = append(out, Item{ID: r.Ref.ID, Owner: r.Owner, Can: slices.Clone(can)})
 		}
 	}
@@ -304,8 +321,11 @@ func (e *Engine) Create(ctx context.Context, actor Principal, ref Ref, opts Crea
 		if g.Kind == KindEveryone && len(e.capEveryone(ctx, td, ref.Tenant, levelActions[g.Level])) != len(levelActions[g.Level]) {
 			return fmt.Errorf("%w: sharing with everyone is limited to read for this type", ErrDenied)
 		}
-		if !ValidLevel(g.Level) || g.Kind != KindEveryone && g.Kind != KindGroup && g.Kind != KindUser {
+		if !ValidLevel(g.Level) || slices.Contains(levelActions[g.Level], Execute) && !typeHas(td, Execute) || g.Kind != KindEveryone && g.Kind != KindGroup && g.Kind != KindUser {
 			return fmt.Errorf("%w: bad grant", ErrDenied)
+		}
+		if opts.Workspace && slices.Contains(levelActions[g.Level], Execute) { // an object nobody owns has nobody who holds execute to hand on
+			return fmt.Errorf("%w: execute cannot be granted on a workspace object", ErrDenied)
 		}
 		if g.Kind != KindEveryone { // R50-10: a named person or group must exist in the tenant, like in Grant
 			if e.dir == nil {
