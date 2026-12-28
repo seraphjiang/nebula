@@ -822,3 +822,13 @@ Recommended order across the three: X43.2 and X43.3 first (so new services are b
 - R64-05 nit: workflow query steps call Router().Run directly; route through the query engine facade in X42.2b (deferred).
 - R65-01 nit: password reset / revoke-all-sessions do not cancel that person's runs (hook carries only tenant id). Add a user-id hook (X41.4).
 - R65-02 nit: nested loops (depth 6 x 1000) bounded only by run limits; add a test with three nested 1000-item non-query loops (X41.2b).
+
+### UX review pass 8 (2026-12-28), evidence in docs/UX-REVIEW-3.md section 19
+- X25.70 P8-01 blocker?: Access page 501 on all five calls in the harness (auth service not running in test mode). Check against a real auth-enabled server; if auth is off the page must show a plain "sign-in is not enabled" state, not an error.
+- X25.71 P8-02 major: map 501 to plain product text; operation id in a details disclosure; no milestone or doc names in user text.
+- X25.72 P8-03 major: sign out discoverable (user chip menu, palette entry with exact match first).
+- X25.73 P8-04 major: Dashboards list title clipped at 390.
+- X25.74 P8-05 major: Share people picker when user listing is unavailable (carry P6-07).
+- X25.75 minor: P8-06 Access help text, P8-07 raw "no such route" on sign-in, P8-08 first-run banner after a query, P8-09 Add panel dialog, P8-10 install dialog disabled reason and 404 on versions.
+- X25.76 nit: P8-11 checkbox spacing and 404 on templates:provision, P8-12 Hello neon green, P8-13 "17 need attention" on a fresh workspace.
+- Pass 9 must cover Access with working APIs, form sign-in/out, explore and points extensions.
