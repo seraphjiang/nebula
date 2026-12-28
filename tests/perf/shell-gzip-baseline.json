@@ -1,6 +1,6 @@
 {
   "_comment": "R52-05 ratchet for tests/views/shell-gzip-ratchet.test.mjs: gzip size (node zlib level 9, each file alone) of the embedded shell, core/server/shellassets/dist, after npm run build:shell. The budget stays 307200 (X38.9 open). Raise only with the reason in the commit; lower it when the shell shrinks.",
-  "gzipBytes": 292233,
+  "gzipBytes": 292261,
   "measuredOn": "2026-12-28",
   "_raised": "285096: UX lane A (X25.48 panel tools menu, X25.56 Share dialog, X25.55 sandbox theming, kit breadcrumb change) grew the embedded shell by 906 B gzip; still far under the 307200 budget (X38.9 open).",
   "_raised2": "285476: UX lane C (X25.54 40 px touch rules in the shell kit CSS, X25.47 templates dialog hooks) grew the embedded shell by 380 B gzip over 285096; still far under the 307200 budget (X38.9 open).",
@@ -11,5 +11,5 @@
   "_raised7": "291276: R60-01 (the access:admin guard regex also covers the legacy /v1/auth/(users|roles|group-mappings) routes in packages/sdk/src/host.ts and the install text) grew the embedded shell by 38 B gzip over 291238; still under the 307200 budget (X38.9 open).",
   "_raised8": "291645: UX pass 8 (X25.72 user chip hint and Sign out palette entry, X25.75 plain sign-in error, the palette rank rule, X25.76 Home neutral count) grew the embedded shell by 369 B gzip over 291276; still under the 307200 budget (X38.9 open).",
   "_raised9": "291660: merge of UX pass 8 fixes (291645) and the X41.2a SDK guard routes (+15 B net after merge), measured on the merged tree; still under the 307200 budget (X38.9 open).",
-  "_raised10": "292233: UX pass 9 (X25.83 closed-drawer shadow and phone top bar title rule in the kit stylesheet, X25.84 labelled Sign out button in the nav footer, signed-out note, sentence-cased sign-in errors) grew the embedded shell by 573 B gzip over 291660, measured exactly; still under the 307200 budget (X38.9 open)."
+  "_raised10": "292261: merge of the UX pass 9 general lane (292233) with the workflow lane's request path encoding (28 B gzip more), measured on the merged tree; still under the 307200 budget (X38.9 open)."
 }
