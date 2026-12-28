@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../schema/workflow.schema.json",
+  "format": 1,
+  "id": "weekly-slo-report",
+  "title": "Weekly SLO report as a service identity",
+  "description": "Runs on Monday morning as a service identity with a narrowed scope. Binding it needs the use grant and step-up (ADR 0006 section 5).",
+  "params": { "recipientsGroup": { "type": "string", "default": "sre-weekly", "maxLength": 64 } },
+  "run": { "as": { "kind": "service", "identity": "svc-weekly-reports", "scopes": ["query:run", "report:render", "notify:send"] }, "mode": "async", "maxRuntimeMs": 900000, "memoryMb": 512, "concurrency": 1, "executorClass": "reports" },
+  "triggers": [{ "type": "schedule", "cron": "0 7 * * 1", "timezone": "UTC", "missed": "run_once" }, { "type": "mcp", "approval": "always" }],
+  "steps": [
+    { "id": "burn", "type": "query", "datasource": "prometheus-main", "language": "promql", "query": "sum(increase(slo_errors_total[7d])) / sum(increase(slo_requests_total[7d]))", "retry": { "attempts": 3, "backoff": { "kind": "fixed", "initialMs": 1000 }, "on": ["unavailable"] } },
+    { "id": "render", "type": "report.render", "resource": "weekly-slo", "args": { "format": "pdf" } },
+    { "id": "send", "type": "action.call", "extension": "nebula.notify", "action": "notify.send", "args": { "channelGroup": "${params.recipientsGroup}", "report": "${steps.render.output.id}" } }
+  ],
+  "outputs": { "report": "${steps.render.output.id}" }
+}
