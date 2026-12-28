@@ -52,8 +52,8 @@ export function createApi(ctx: ExtensionContext) {
     delegations: async (id: string): Promise<Delegation[]> => (await call<{ items?: Delegation[] }>("GET", wf(id) + "/delegations")).items ?? [],
     /** What the server would record for this version (nothing is recorded): its ceiling, the pinned children and the end date. 409 when a newer version is stored. */
     previewApproval: (id: string, version: number, days?: number) => call<Delegation>("POST", wf(id) + "/delegations?dryRun=true", { version, ...(days ? { expiresInDays: days } : {}) }),
-    /** Approves exactly the version that was shown. */
-    approve: (id: string, version: number, days?: number) => call<Delegation>("POST", wf(id) + "/delegations", { version, ...(days ? { expiresInDays: days } : {}) }),
+    /** Approves exactly what was shown: the version and the hash (and children map) the preview returned. 409 when either has changed since. */
+    approve: (id: string, shown: { version: number; bindingHash: string; children?: Record<string, string> }, days?: number) => call<Delegation>("POST", wf(id) + "/delegations", { version: shown.version, bindingHash: shown.bindingHash, ...(shown.children ? { children: shown.children } : {}), ...(days ? { expiresInDays: days } : {}) }),
     revoke: (id: string, delegationId: string) => call<void>("DELETE", wf(id) + "/delegations/" + encodeURIComponent(delegationId)),
     datasources: async (): Promise<string[]> => { try { return ((await call<{ items?: { id: string }[] }>("GET", "/v1/datasources?limit=200")).items ?? []).map((d) => d.id); } catch { return []; } },
   };

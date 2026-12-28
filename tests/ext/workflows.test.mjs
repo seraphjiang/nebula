@@ -165,6 +165,7 @@ test("route paths encode every id (R69-03) and the approval preview names what i
 test("server refusals become plain sentences", () => {
   assert.match(M.said({ code: "session_required", status: 403 }).text, /signed-in person/);
   assert.match(M.said({ code: "step_up_required", status: 403 }).text, /confirm your identity again/);
+  assert.match(M.said({ code: "child_changed", status: 409, message: "a workflow this one calls was changed after the preview: kid", hint: "Reload." }).text, /^A workflow this one calls was changed after the preview: kid\. Reload\./);
   assert.match(M.said({ status: 409 }).text, /saved this workflow after you opened it/);
   assert.match(M.said({ status: 404 }).text, /not found, or you cannot see it/);
   assert.match(M.said({ status: 500, message: "boom at x.y /v1/z" }).text, /problem answering/);
@@ -200,7 +201,7 @@ test("the API wrapper: paths, versions, idempotency keys, execute grants, encode
 
 test("an error body becomes an Error with status and code (no raw JSON for the person)", async () => {
   const { ctx } = fakeCtx(() => ({ status: 403, body: { error: { code: "session_required", message: "needs a session", hint: "sign in" } } }));
-  await assert.rejects(() => S.createApi(ctx).approve("w"), (e) => e.status === 403 && e.code === "session_required");
+  await assert.rejects(() => S.createApi(ctx).approve("w", { version: 1, bindingHash: "h" }), (e) => e.status === 403 && e.code === "session_required");
 });
 
 test("source and manifest rules", () => {

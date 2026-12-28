@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"nebula.dev/nebula/core/server/apierr"
@@ -157,11 +158,15 @@ func (s *Service) bindingHashOfVersion(ctx context.Context, tenantID, id string,
 // DelegationRequest asks for a stored authority for the workflow named in run.as.delegation.
 type DelegationRequest struct {
 	ExpiresInDays int `json:"expiresInDays"` // 0: the ceiling of the level
-	// Version is the stored version the approver was shown (R70-01). When it is set and the latest stored version differs, the answer is 409
-	// and nothing is recorded, so a change saved while the approver was deciding is never approved unseen. 0 approves the latest (kept for
-	// callers that predate the field; the extension always sends it).
-	Version int  `json:"version,omitempty"`
-	DryRun  bool `json:"-"` // check everything and return what would be recorded (the ceiling, the pinned children, the end date) without recording it
+	// Version is the stored version the approver was shown (R70-01) and is required (R71-02): a missing, zero or negative value answers 400
+	// version_required. When the latest stored version differs the answer is 409 and nothing is recorded.
+	Version int `json:"version"`
+	// BindingHash is the hash the preview returned (parent version plus every called workflow as it was then) and is required to approve
+	// (R71-01): an edit of a called workflow after the preview answers 409 child_changed and names it. Children is the preview's id to hash
+	// map, used only to name what changed; the hash alone decides.
+	BindingHash string            `json:"bindingHash,omitempty"`
+	Children    map[string]string `json:"children,omitempty"`
+	DryRun      bool              `json:"-"` // check everything and return what would be recorded (the ceiling, the pinned children, the end date) without recording it
 }
 
 // CreateDelegation records the authority for the workflow's run.as.delegation id: the caller (a signed-in session holding write on
@@ -186,7 +191,13 @@ func (s *Service) CreateDelegation(ctx context.Context, workflowID string, req D
 	if err != nil {
 		return nil, mapErr(err)
 	}
-	if req.Version > 0 && req.Version != w.Version {
+	if req.Version <= 0 {
+		return nil, apierr.New(400, "version_required", "the version you were shown is required", "Send version, and bindingHash when approving, from the preview.")
+	}
+	if !req.DryRun && req.BindingHash == "" {
+		return nil, apierr.New(400, "version_required", "the binding hash of the preview is required", "Ask for the preview first and send its bindingHash with the approval.")
+	}
+	if req.Version != w.Version {
 		return nil, apierr.Conflict("version_conflict", "the workflow was changed after you opened it", "Reload it, look at the new steps and approve again.")
 	}
 	def, err := ParseDefinition(w.Definition)
@@ -214,6 +225,22 @@ func (s *Service) CreateDelegation(ctx context.Context, workflowID string, req D
 	hash, children, err := s.bindingHashOfVersion(ctx, p.TenantID, workflowID, w.Version, 0) // the exact version checked above, never a newer one
 	if err != nil {
 		return nil, apierr.Internal()
+	}
+	// the approver must be able to read every workflow it calls: they are consenting to what those steps do (R71-03, so no hash goes to someone who may not read it)
+	for c := range children {
+		if err := s.need(ctx, ap, authz.Read, c); err != nil {
+			return nil, apierr.Forbidden("child_not_readable", "you cannot read a workflow this one calls ("+c+"), so you cannot lend your access to it", "Ask for read access to it, or remove the call.")
+		}
+	}
+	if !req.DryRun && hash != req.BindingHash { // a called workflow was edited after the preview (the parent's own version was checked above)
+		var changed []string
+		for c, h := range children {
+			if req.Children[c] != h {
+				changed = append(changed, c)
+			}
+		}
+		slices.Sort(changed)
+		return nil, apierr.Conflict("child_changed", "a workflow this one calls was changed after the preview: "+strings.Join(changed, ", "), "Reload, look at the new steps and approve again.")
 	}
 	// the ceiling: the creator's rights now, narrowed to what the steps need (never admin, run, agent or approve:auto)
 	var ceiling []string

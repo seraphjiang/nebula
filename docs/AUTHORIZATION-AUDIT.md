@@ -204,7 +204,7 @@ Scope source DEFAULT meant the spec default applied (S-032); since X38 the build
 | GET `/v1/workflow-runs/{runId}/steps/{stepId}/output` | getWorkflowStepOutput | read | explicit | tool | resource | same; paged, redacted |
 | POST `/v1/workflow-runs/{runId}/cancel` | cancelWorkflowRun | write | explicit | tool, approval | resource | starter or writer of the workflow |
 | GET `/v1/workflows/{id}/delegations` | listWorkflowDelegations | read | explicit | tool | resource | needs read on the workflow |
-| POST `/v1/workflows/{id}/delegations` | createWorkflowDelegation | write | explicit | no | resource | session only; needs write; hash bound to the version shown (409 if newer), capped at the creator's scopes, expiring; dryRun previews the ceiling |
+| POST `/v1/workflows/{id}/delegations` | createWorkflowDelegation | write | explicit | no | resource | session only; needs write; version and hash required, bound to what was shown (409 if the workflow or a called one changed); needs read on each called workflow, capped at the creator's scopes, expiring; dryRun previews the ceiling |
 | DELETE `/v1/workflows/{id}/delegations/{delegationId}` | revokeWorkflowDelegation | write | explicit | no | resource | session only; needs write; cancels runs using it |
 <!-- matrix:end -->
 

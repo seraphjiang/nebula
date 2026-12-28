@@ -482,6 +482,8 @@ export function said(e: unknown): Said {
     four_eyes_unavailable: "At this security level a second person must approve as well, and this server cannot ask for that yet. Approval is not available here.",
     disabled: "Starting workflows is turned off on this server.",
   };
+  // these arrive from the server already in plain words (they name what changed or what cannot be read)
+  if (["child_changed", "child_not_readable", "version_required"].includes(code) && x.message) return { code, text: x.message.replace(/^./, (c) => c.toUpperCase()) + (/[.!?]$/.test(x.message) ? " " : ". ") + (x.hint ?? ""), status };
   if (map[code]) return { code, text: map[code], status };
   if (status === 409) return { code, text: map.version_conflict, status };
   if (status === 403) return { code, text: "You do not have permission for this." + (x.message ? " " + x.message : ""), status };

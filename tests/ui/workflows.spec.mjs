@@ -274,6 +274,7 @@ test.describe("Workflows extension", () => {
     const seen = [];
     // a stand-in for the session-only endpoint (this harness signs in with a token): it answers like the server does, 409 when the version is not the latest
     let approved = null;
+    const hashOf = async () => { const k = (await call("editor", "GET", "/v1/workflows/kid-flow")).json.version; const b = (await call("editor", "GET", "/v1/workflows/bound")).json.version; return `h-${b}-${k}`; };
     await page.route("**/v1/workflows/bound/delegations*", async (r) => {
       if (r.request().method() === "GET") return approved ? r.fulfill(json({ items: [approved] })) : r.fallback();
       if (r.request().method() !== "POST") return r.fallback();
@@ -281,7 +282,9 @@ test.describe("Workflows extension", () => {
       seen.push({ dry, body });
       const cur = (await call("editor", "GET", "/v1/workflows/bound")).json.version;
       if (body.version !== cur) return r.fulfill(json({ code: "version_conflict", message: "the workflow was changed after you opened it" }, 409));
-      const d = { id: "bound-nightly", workflow: "bound", creator: "test-editor", version: cur, ceiling: ["read", "query", "admin", "run", "agent", "approve:auto"], children: { "kid-flow": "h" }, expiresAt: "2027-03-01T00:00:00Z", status: dry ? "preview" : "active" };
+      const hash = await hashOf();
+      if (!dry && body.bindingHash !== hash) return r.fulfill(json({ code: "child_changed", message: "a workflow this one calls was changed after the preview: kid-flow", hint: "Reload, look at the new steps and approve again." }, 409));
+      const d = { id: "bound-nightly", bindingHash: hash, workflow: "bound", creator: "test-editor", version: cur, ceiling: ["read", "query", "admin", "run", "agent", "approve:auto"], children: { "kid-flow": "h" }, expiresAt: "2027-03-01T00:00:00Z", status: dry ? "preview" : "active" };
       if (!dry) approved = { ...d, creator: "test-editor", ceiling: ["read", "query"], approvedAt: new Date().toISOString() };
       return r.fulfill(json(d));
     });
@@ -294,11 +297,25 @@ test.describe("Workflows extension", () => {
     await expect(page.getByTestId("approve-ds")).toContainText("kid-logs (in kid-flow)"); // the called workflow's own data sources
     await expect(page.getByTestId("approve-version")).toHaveText("1");
     expect(seen.every((x) => x.dry && x.body.version === 1), "only a preview is sent, with the version shown").toBe(true);
+    await expect(page.getByTestId("approve-preview")).toBeVisible();
+    // a called workflow is edited while the dialog is open: the approval is refused, names it, and records nothing
+    const kid = (await call("editor", "GET", "/v1/workflows/kid-flow")).json;
+    expect((await call("editor", "PUT", "/v1/workflows/kid-flow?expectVersion=1", { ...kid.definition, steps: [{ ...kid.definition.steps[0], query: "up2" }] })).status).toBe(200);
+    await page.getByTestId("approve-confirm").click();
+    await expect(page.getByTestId("approve-error")).toContainText("kid-flow");
+    await expect(page.getByTestId("approve-error")).toContainText("changed after the preview");
+    await expect(page.getByTestId("delegation")).toHaveCount(0);
+    await page.getByRole("button", { name: "Cancel" }).click();
+    // asking again shows the new child and approves what is shown now
+    seen.length = 0;
+    await page.getByTestId("approve").click();
+    await expect(page.getByTestId("approve-preview")).toBeVisible();
     await page.getByTestId("approve-confirm").click();
     await expect(page.getByTestId("delegation")).toBeVisible();
     const real = seen.filter((x) => !x.dry);
     expect(real.length).toBe(1);
     expect(real[0].body.version, "the approval names the version it showed").toBe(1);
+    expect(real[0].body.bindingHash, "and the hash the preview returned").toMatch(/^h-1-2$/);
     // someone saves new steps while this page is open: the next approval is refused and nothing real is sent
     const w = (await call("editor", "GET", "/v1/workflows/bound")).json;
     const next = { ...w.definition, steps: [...w.definition.steps, { id: "late", type: "wait", durationMs: 100 }] };

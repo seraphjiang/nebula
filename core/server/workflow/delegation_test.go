@@ -2,6 +2,7 @@ package workflow
 
 import (
 	"context"
+	"errors"
 	"os"
 	"regexp"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"nebula.dev/nebula/core/server/apierr"
 	"nebula.dev/nebula/core/server/authz"
 	"nebula.dev/nebula/core/server/tenant"
 )
@@ -58,7 +60,7 @@ func TestCreatorDelegationLifecycle(t *testing.T) {
 	if _, _, err := e.s.Start(alice, StartRequest{Workflow: "nightly"}); status(err) != 403 {
 		t.Fatalf("no delegation: %v", err)
 	}
-	x, err := e.s.CreateDelegation(alice, "nightly", DelegationRequest{})
+	x, err := e.s.CreateDelegation(alice, "nightly", e.req(alice, "nightly", 0))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +100,7 @@ func TestCreatorDelegationLifecycle(t *testing.T) {
 	if len(ds) != 1 || ds[0].Status != "stale" {
 		t.Fatalf("status %+v", ds)
 	}
-	if _, err := e.s.CreateDelegation(alice, "nightly", DelegationRequest{}); err != nil {
+	if _, err := e.s.CreateDelegation(alice, "nightly", e.req(alice, "nightly", 0)); err != nil {
 		t.Fatal(err)
 	}
 	if r := e.runWait(alice, "nightly", nil); r.State != StateSucceeded {
@@ -129,7 +131,7 @@ func TestDelegationExpiryReviewAndLevels(t *testing.T) {
 		e, _ := delegEnv(t, lvl)
 		alice := sess("A", "alice")
 		e.create(alice, []byte(schedDef))
-		x, err := e.s.CreateDelegation(alice, "nightly", DelegationRequest{ExpiresInDays: 4000})
+		x, err := e.s.CreateDelegation(alice, "nightly", e.req(alice, "nightly", 4000))
 		if err != nil {
 			t.Fatalf("%s: %v", lvl, err)
 		}
@@ -147,7 +149,7 @@ func TestDelegationExpiryReviewAndLevels(t *testing.T) {
 	e, _ := delegEnv(t, "hardened")
 	alice := sess("A", "alice")
 	e.create(alice, []byte(schedDef))
-	if _, err := e.s.CreateDelegation(alice, "nightly", DelegationRequest{}); status(err) != 501 {
+	if _, err := e.s.CreateDelegation(alice, "nightly", e.req(alice, "nightly", 0)); status(err) != 501 {
 		t.Fatalf("hardened: %v", err)
 	}
 	// step-up is required at standard and strict
@@ -155,11 +157,11 @@ func TestDelegationExpiryReviewAndLevels(t *testing.T) {
 	pp.set("alice", "read", "write", "query")
 	e2 := newEnv(t, func(o *Options, _ *env) { o.Principals = pp })
 	e2.create(alice, []byte(schedDef))
-	if _, err := e2.s.CreateDelegation(alice, "nightly", DelegationRequest{}); status(err) != 403 {
+	if _, err := e2.s.CreateDelegation(alice, "nightly", e2.req(alice, "nightly", 0)); status(err) != 403 {
 		t.Fatalf("no step-up: %v", err)
 	}
 	// only a session approves
-	if _, err := e.s.CreateDelegation(token("A", "alice", "read", "write", "run"), "nightly", DelegationRequest{}); status(err) != 403 {
+	if _, err := e.s.CreateDelegation(token("A", "alice", "read", "write", "run"), "nightly", e.req(alice, "nightly", 0)); status(err) != 403 {
 		t.Fatalf("token approves: %v", err)
 	}
 }
@@ -204,7 +206,7 @@ func TestDelegationRefusesOtherWorkflowsAndPeople(t *testing.T) {
 	e.create(alice, []byte(schedDef))
 	other := strings.Replace(strings.Replace(schedDef, `"id":"nightly"`, `"id":"other"`, 1), `"title":"Nightly"`, `"title":"Other"`, 1)
 	e.create(bob, []byte(other)) // bob's workflow names the same delegation id
-	if _, err := e.s.CreateDelegation(alice, "nightly", DelegationRequest{}); err != nil {
+	if _, err := e.s.CreateDelegation(alice, "nightly", e.req(alice, "nightly", 0)); err != nil {
 		t.Fatal(err)
 	}
 	// bob's workflow names alice's delegation: workflow id and approver must match
@@ -212,7 +214,7 @@ func TestDelegationRefusesOtherWorkflowsAndPeople(t *testing.T) {
 		t.Fatalf("a definition naming another workflow's delegation must be refused: %v", err)
 	}
 	// bob approves his own workflow's delegation of the same name: it is a separate record, alice's is untouched (R64-02)
-	if _, err := e.s.CreateDelegation(bob, "other", DelegationRequest{}); err != nil {
+	if _, err := e.s.CreateDelegation(bob, "other", e.req(bob, "other", 0)); err != nil {
 		t.Fatalf("bob approves his own: %v", err)
 	}
 	if r, _, err := e.s.Start(alice, StartRequest{Workflow: "nightly"}); err != nil || r == nil {
@@ -242,7 +244,7 @@ func TestOlderVersionNeverRunsUnderTheDelegation(t *testing.T) {
 	if _, err := e.s.Update(alice, "nightly", []byte(v2), 0, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.s.CreateDelegation(alice, "nightly", DelegationRequest{}); err != nil { // approves version 2
+	if _, err := e.s.CreateDelegation(alice, "nightly", e.req(alice, "nightly", 0)); err != nil { // approves version 2
 		t.Fatal(err)
 	}
 	if _, _, err := e.s.Start(alice, StartRequest{Workflow: "nightly", Version: 1}); status(err) != 403 {
@@ -268,7 +270,7 @@ func TestChildWorkflowEditInvalidatesTheParentDelegation(t *testing.T) {
 	e.create(alice, []byte(child))
 	parent := `{"format":1,"id":"parent","title":"P","run":{"as":{"kind":"creator","delegation":"dlg-p"},"maxRuntimeMs":30000},"steps":[{"id":"c","type":"workflow.call","workflow":"child"}]}`
 	e.create(alice, []byte(parent))
-	if _, err := e.s.CreateDelegation(alice, "parent", DelegationRequest{}); err != nil {
+	if _, err := e.s.CreateDelegation(alice, "parent", e.req(alice, "parent", 0)); err != nil {
 		t.Fatal(err)
 	}
 	if r := e.runWait(alice, "parent", nil); r.State != StateSucceeded {
@@ -288,7 +290,7 @@ func TestRevocationCancelsRunningRunsAndPauses(t *testing.T) {
 	gate := make(chan struct{})
 	e.be.queryFn = blockOn(gate)
 	e.create(alice, []byte(schedDef))
-	if _, err := e.s.CreateDelegation(alice, "nightly", DelegationRequest{}); err != nil {
+	if _, err := e.s.CreateDelegation(alice, "nightly", e.req(alice, "nightly", 0)); err != nil {
 		t.Fatal(err)
 	}
 	r, _, err := e.s.Start(alice, StartRequest{Workflow: "nightly"})
@@ -373,7 +375,7 @@ func TestDelegationApprovalIsBoundToTheShownVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, dry := range []bool{true, false} {
-		if _, err := e.s.CreateDelegation(alice, "nightly", DelegationRequest{Version: w.Version, DryRun: dry}); status(err) != 409 {
+		if _, err := e.s.CreateDelegation(alice, "nightly", DelegationRequest{Version: w.Version, BindingHash: "x", DryRun: dry}); status(err) != 409 {
 			t.Fatalf("dry=%v: an older shown version must answer 409, got %v", dry, err)
 		}
 	}
@@ -389,8 +391,97 @@ func TestDelegationApprovalIsBoundToTheShownVersion(t *testing.T) {
 	if ds, _ := e.s.ListDelegations(alice, "nightly"); len(ds) != 0 {
 		t.Fatalf("a preview records nothing: %+v", ds)
 	}
-	x, err := e.s.CreateDelegation(alice, "nightly", DelegationRequest{Version: cur})
+	x, err := e.s.CreateDelegation(alice, "nightly", DelegationRequest{Version: cur, BindingHash: pv.BindingHash})
 	if err != nil || x.Version != cur || x.BindingHash != pv.BindingHash {
 		t.Fatalf("approve %+v %v", x, err)
+	}
+}
+
+// req builds the approval request a client sends: the version it was shown and the hash the preview returned (R70-01, R71-01, R71-02).
+func (e *env) req(ctx context.Context, id string, days int) DelegationRequest {
+	w, err := e.s.Get(ctx, id, 0)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	r := DelegationRequest{Version: w.Version, ExpiresInDays: days}
+	if pv, err := e.s.CreateDelegation(ctx, id, DelegationRequest{Version: w.Version, ExpiresInDays: days, DryRun: true}); err == nil {
+		r.BindingHash, r.Children = pv.BindingHash, pv.Children
+	} else {
+		r.BindingHash = "unchecked" // the preview itself is refused (level, session): the same refusal must come back from the real call
+	}
+	return r
+}
+
+const r71Child = `{"format":1,"id":"child","title":"Child","run":{"as":{"kind":"user"},"maxRuntimeMs":30000},"steps":[{"id":"w","type":"wait","durationMs":100}]}`
+const r71Parent = `{"format":1,"id":"parent","title":"P","run":{"as":{"kind":"creator","delegation":"dlg-p"},"maxRuntimeMs":30000},"steps":[{"id":"c","type":"workflow.call","workflow":"child"}]}`
+
+// R71-01: the approval pins the called workflows as previewed; an edit of a child after the preview is refused, names the child and records nothing.
+func TestR71ChildEditedBetweenPreviewAndApprove(t *testing.T) {
+	e, _ := delegEnv(t, "open")
+	alice := sess("A", "alice")
+	e.create(alice, []byte(r71Child))
+	e.create(alice, []byte(r71Parent))
+	req := e.req(alice, "parent", 0)
+	if req.BindingHash == "" || req.BindingHash == "unchecked" || len(req.Children) != 1 {
+		t.Fatalf("preview %+v", req)
+	}
+	// a collaborator edits the CHILD while the approver reads the dialog
+	if _, err := e.s.Update(alice, "child", []byte(strings.Replace(r71Child, `"durationMs":100`, `"durationMs":999`, 1)), 0, false); err != nil {
+		t.Fatal(err)
+	}
+	_, err := e.s.CreateDelegation(alice, "parent", req)
+	var ae *apierr.Error
+	if !errors.As(err, &ae) || ae.Status != 409 || ae.Code != "child_changed" || !strings.Contains(ae.Message, "child") {
+		t.Fatalf("a child edited after the preview must answer 409 child_changed naming it, got %v", err)
+	}
+	if ds, _ := e.s.ListDelegations(alice, "parent"); len(ds) != 0 {
+		t.Fatalf("nothing is recorded: %+v", ds)
+	}
+	// previewing again and approving that works, and the recorded hash is the previewed one
+	req = e.req(alice, "parent", 0)
+	x, err := e.s.CreateDelegation(alice, "parent", req)
+	if err != nil || x.BindingHash != req.BindingHash {
+		t.Fatalf("approve %+v %v", x, err)
+	}
+	// a wrong hash for the unchanged workflow is refused too
+	bad := e.req(alice, "parent", 0)
+	bad.BindingHash = strings.Repeat("0", 64)
+	if _, err := e.s.CreateDelegation(alice, "parent", bad); status(err) != 409 {
+		t.Fatalf("a hash that is not the preview's: %v", err)
+	}
+}
+
+// R71-02: a missing, zero or negative version, and an approval without the preview's hash, answer 400 version_required and record nothing.
+func TestR71VersionAndHashAreRequired(t *testing.T) {
+	e, _ := delegEnv(t, "open")
+	alice := sess("A", "alice")
+	e.create(alice, []byte(schedDef))
+	w, _ := e.s.Get(alice, "nightly", 0)
+	for _, r := range []DelegationRequest{{}, {DryRun: true}, {Version: -1, DryRun: true}, {Version: w.Version}, {Version: w.Version, BindingHash: ""}} {
+		_, err := e.s.CreateDelegation(alice, "nightly", r)
+		var ae *apierr.Error
+		if !errors.As(err, &ae) || ae.Status != 400 || ae.Code != "version_required" {
+			t.Fatalf("%+v: want 400 version_required, got %v", r, err)
+		}
+	}
+	if ds, _ := e.s.ListDelegations(alice, "nightly"); len(ds) != 0 {
+		t.Fatalf("nothing is recorded: %+v", ds)
+	}
+}
+
+// R71-03: someone who cannot read a called workflow cannot approve lending to it, and gets no hash of it.
+func TestR71CalledWorkflowMustBeReadable(t *testing.T) {
+	e, pp := delegEnv(t, "open")
+	pp.set("bob", "read", "write", "query")
+	alice, bob := sess("A", "alice"), sess("A", "bob")
+	e.create(bob, []byte(r71Child)) // bob's private workflow, not shared with alice
+	e.create(alice, []byte(r71Parent))
+	w, _ := e.s.Get(alice, "parent", 0)
+	for _, dry := range []bool{true, false} {
+		x, err := e.s.CreateDelegation(alice, "parent", DelegationRequest{Version: w.Version, BindingHash: "x", DryRun: dry})
+		var ae *apierr.Error
+		if !errors.As(err, &ae) || ae.Status != 403 || ae.Code != "child_not_readable" || x != nil {
+			t.Fatalf("dry=%v: %v %+v", dry, err, x)
+		}
 	}
 }
