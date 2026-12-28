@@ -12,6 +12,7 @@ import (
 	"nebula.dev/nebula/core/server/config"
 	"nebula.dev/nebula/core/server/httpapi"
 	"nebula.dev/nebula/core/server/scheduler"
+	"nebula.dev/nebula/core/server/svcid"
 	"nebula.dev/nebula/core/server/tenant"
 	"nebula.dev/nebula/core/server/workflow"
 )
@@ -44,6 +45,9 @@ func init() {
 		ik(scheduler.KeyManualPerJobHour, "NEBULA_SCHEDULER_MANUAL_RUNS_PER_JOB_HOUR", 6, 1, 1000, "Runs started by hand or by API for one job in an hour."),
 		ik(scheduler.KeyManualPerPersonHour, "NEBULA_SCHEDULER_MANUAL_RUNS_PER_PERSON_HOUR", 20, 1, 10000, "Runs one person may start by hand or by API in an hour."),
 		ik(scheduler.KeyIdentityRunsHour, "NEBULA_SCHEDULER_IDENTITY_RUNS_PER_HOUR", 120, 2, 1000000, "Runs one service identity may have in an hour; manual runs may use at most half of it, the rest is kept for scheduled runs."),
+		config.Key{Name: scheduler.KeyProvider, Type: config.String, Default: "nebula.scheduler.builtin", Hot: true, Env: "NEBULA_SCHEDULER_PROVIDER",
+			Description: "Id of the active scheduler implementation. A trigger signed by the key of another provider is refused. Changing it moves the clock; the switch protocol with step-up is X35.2d."},
+		ik(scheduler.KeyReplayPerMinute, "NEBULA_SCHEDULER_TRIGGER_REPLAYS_PER_MINUTE", 10, 1, 1000, "How often one occurrence (one run key) may be sent again per minute, and one refused envelope may be sent again; counted per run key, never against the signing key's budget."),
 		config.Key{Name: scheduler.KeyKeyOverlap, Type: config.Duration, Default: 24 * time.Hour, Hot: true, Env: "NEBULA_SCHEDULER_TRIGGER_KEY_OVERLAP", Min: i64(60), Max: i64(604800),
 			Description: "How long a rotated trigger key keeps working next to its replacement, so a cloud scheduler can be updated without a gap."},
 	)
@@ -69,10 +73,16 @@ func init() {
 					l.ManualPerPersonHour = int(cf.Int(scheduler.KeyManualPerPersonHour))
 					l.IdentityRunsPerHour = int(cf.Int(scheduler.KeyIdentityRunsHour))
 					l.KeyOverlap = cf.Duration(scheduler.KeyKeyOverlap)
+					l.ReplayPerMinute = int(cf.Int(scheduler.KeyReplayPerMinute))
 					return l
 				}
-				o.TriggerSources = func() []netip.Prefix { p, _ := httpapi.ParseProxies(cf.List(scheduler.KeyTriggerSources)); return p }
-				o.TrustedProxies = func() []netip.Prefix { p, _ := httpapi.ParseProxies(cf.List(scheduler.KeyTrustedProxies)); return p }
+				// a list that does not parse is read as empty (no range is exempt, no proxy is trusted): the safe direction for both
+				o.TriggerSources = func() []netip.Prefix { p, _ := svcid.ParseTrusted(cf.List(scheduler.KeyTriggerSources)); return p }
+				o.TrustedProxies = func() []netip.Prefix { p, _ := svcid.ParseTrusted(cf.List(scheduler.KeyTrustedProxies)); return p }
+				// the key of a provider that is not the active one is refused (R76-04); the switch itself is X35.2d
+				o.Provider = func(context.Context, string) (string, bool) { return cf.String(scheduler.KeyProvider), false }
+			} else {
+				o.Provider = func(context.Context, string) (string, bool) { return "nebula.scheduler.builtin", false }
 			}
 			// Development and test servers have no step-up and no security level yet: they run as `open` so the admin session of a
 			// fixture can rotate a key. Every other server is `standard` until X37.2 lands, where the operations that need step-up fail closed.

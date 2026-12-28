@@ -6,14 +6,16 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"net/netip"
 	"regexp"
+	"strings"
 	"time"
 
 	"nebula.dev/nebula/core/server/apierr"
 	"nebula.dev/nebula/core/server/audit"
-	"nebula.dev/nebula/core/server/httpapi"
+	"nebula.dev/nebula/core/server/svcid"
 	"nebula.dev/nebula/core/server/tenant"
 )
 
@@ -113,6 +115,9 @@ func (s *Service) RevokeTriggerKey(ctx context.Context, kid string) error {
 	if !p.HasScope("admin") {
 		return apierr.Forbidden("insufficient_scope", "this operation needs the 'admin' scope", "Use an administrator session.")
 	}
+	if p.AuthMethod != tenant.AuthSession { // like rotation: handled by a signed-in administrator, never by a token or an agent (R76-05)
+		return apierr.Forbidden("session_required", "a trigger key is handled by a signed-in administrator", "Sign in and try again.")
+	}
 	k, err := s.db.getKey(ctx, kid)
 	if err != nil || k.Tenant != p.TenantID {
 		return apierr.NotFound("no such trigger key", "")
@@ -174,23 +179,23 @@ func (s *Service) Trigger(ctx context.Context, req TriggerRequest) (*TriggerResu
 	if s.o.TriggerSources != nil {
 		sources = s.o.TriggerSources()
 	}
-	addrKey, allowlisted := "unknown", false
-	if a, ok := httpapi.ClientAddr(req.RemoteAddr, req.Header, trusted); ok {
-		addrKey = httpapi.LimitKey(a)
+	addr, addrKey := s.source(req, trusted)
+	allowlisted := false
+	if addr.IsValid() {
 		for _, p := range sources {
-			if p.Contains(a) {
+			if p.Contains(addr) {
 				allowlisted = true
 			}
 		}
 	}
-	if !allowlisted {
+	if !allowlisted && addrKey != "" {
 		if wait := s.addr.blockedFor(addrKey, now); wait > 0 {
 			return nil, apierr.RateLimited("too many failed triggers from this address", "Wait before sending again.", wait)
 		}
 	}
 	// failure of verification: counts against the address unless the address is allowlisted
 	fail := func() error {
-		if !allowlisted {
+		if !allowlisted && addrKey != "" { // a request whose source cannot be told is limited only by the global bound and the signature
 			if s.addr.fail(addrKey, now, base.AddrFailuresPerMin, base.AddrBlock) {
 				s.note("", "trigger.address_blocked", "address/"+addrKey, "denied")
 			}
@@ -227,21 +232,22 @@ func (s *Service) Trigger(ctx context.Context, req TriggerRequest) (*TriggerResu
 	}
 	// the signature held: from here the request belongs to the key
 	lim := s.limits(tctx, k.Tenant)
-	jobs, _ := s.db.countJobs(ctx, k.Tenant)
-	limit := max(60, 2*jobs*60/int(max(lim.MinIntervalSec, 1)))
-	if ok, retry := s.keys.allow(k.Kid, limit, now); !ok {
-		s.note(k.Tenant, "trigger.rate_limited", "scheduler/trigger-key/"+k.Kid, "denied")
-		return nil, apierr.RateLimited("too many triggers for this key", "Retry after the given time; the envelope stays valid until it expires.", retry)
+	// what a verified envelope can still be refused for (expired, wrong time, unknown job) is counted per envelope, never against the
+	// key: a captured envelope must not be able to use up the key's budget (R76-02)
+	reject := func(action string) error {
+		s.note(k.Tenant, action, "scheduler/trigger-key/"+k.Kid, "denied")
+		if ok, retry := s.replay.allow("rej:"+env.Sig, lim.ReplayPerMinute, now); !ok {
+			return apierr.RateLimited("this trigger was refused too often", "Do not send it again.", retry)
+		}
+		return errRejected()
 	}
 	iat, exp := time.Unix(env.Iat, 0), time.Unix(env.Exp, 0)
 	if !exp.After(now.Add(-ClockSkew)) || exp.Sub(iat) > MaxEnvelopeTTL || exp.Before(iat) || iat.After(now.Add(ClockSkew)) {
-		s.note(k.Tenant, "trigger.expired", "scheduler/trigger-key/"+k.Kid, "denied")
-		return nil, errRejected()
+		return nil, reject("trigger.expired")
 	}
 	if s.o.Provider != nil {
 		if id, switching := s.o.Provider(tctx, k.Tenant); switching || id != k.Provider {
-			s.note(k.Tenant, "trigger.wrong_provider", "scheduler/trigger-key/"+k.Kid, "denied")
-			return nil, errRejected()
+			return nil, reject("trigger.wrong_provider")
 		}
 	}
 	at, err := time.Parse(time.RFC3339Nano, env.At)
@@ -254,18 +260,31 @@ func (s *Service) Trigger(ctx context.Context, req TriggerRequest) (*TriggerResu
 		if err != nil && !errors.Is(err, ErrNotFound) {
 			return nil, apierr.New(503, "unavailable", "the scheduler is not available", "Retry shortly.")
 		}
-		s.note(k.Tenant, "trigger.unknown_job", "scheduler/trigger-key/"+k.Kid, "denied")
-		return nil, errRejected()
+		return nil, reject("trigger.unknown_job")
 	}
 	window := max(lim.CatchUpWindow, 10*time.Minute)
 	if at.Before(now.Add(-window)) || at.After(now.Add(ClockSkew)) || !jobHasOccurrence(job, at) {
-		s.note(k.Tenant, "trigger.off_schedule", "scheduler/trigger-key/"+k.Kid, "denied") // a valid signature for a time that is not ours
-		return nil, errRejected()
+		return nil, reject("trigger.off_schedule") // a valid signature for a time that is not ours
 	}
 	key := SchedKey(k.Tenant, job.ID, at)
 	if env.Key != key {
-		s.note(k.Tenant, "trigger.off_schedule", "scheduler/trigger-key/"+k.Kid, "denied")
-		return nil, errRejected()
+		return nil, reject("trigger.off_schedule")
+	}
+	// a known run key is a replay: it is limited per run key (small), and never counted against the key's budget (R76-02)
+	if old, err := s.db.getRunByKey(ctx, k.Tenant, key); err == nil {
+		if ok, retry := s.replay.allow("run:"+key, lim.ReplayPerMinute, now); !ok {
+			s.note(k.Tenant, "trigger.replay_limited", "scheduler/trigger-key/"+k.Kid, "denied")
+			return nil, apierr.RateLimited("this occurrence was sent too often", "It already has a run; do not send it again.", retry)
+		}
+		s.note(k.Tenant, "trigger.replay", "scheduler/trigger-key/"+k.Kid, "ok")
+		s.countReplay(k, now)
+		return &TriggerResult{RunID: old.ID, State: old.State, Replayed: true}, nil
+	}
+	jobs, _ := s.db.countJobs(ctx, k.Tenant)
+	limit := max(60, 2*jobs*60/int(max(lim.MinIntervalSec, 1)))
+	if ok, retry := s.keys.allow(k.Kid, limit, now); !ok {
+		s.note(k.Tenant, "trigger.rate_limited", "scheduler/trigger-key/"+k.Kid, "denied")
+		return nil, apierr.RateLimited("too many triggers for this key", "Retry after the given time; the envelope stays valid until it expires.", retry)
 	}
 	r := &Run{ID: newID(runIDPrefix), Tenant: k.Tenant, JobID: job.ID, JobVersion: job.Version, Class: ClassSched, RunKey: key, ScheduledFor: at, TriggerSource: SourceSchedule,
 		StartedBy: "scheduler:" + k.Provider, IdentityType: job.Identity.Type, IdentityID: job.Identity.ID, State: RunQueued, CreatedAt: now}
@@ -273,11 +292,49 @@ func (s *Service) Trigger(ctx context.Context, req TriggerRequest) (*TriggerResu
 	if err != nil {
 		return nil, apierr.New(503, "unavailable", "the scheduler is not available", "Retry shortly.")
 	}
-	if existing {
+	if existing { // lost a race with another request for the same occurrence
 		s.note(k.Tenant, "trigger.replay", "scheduler/trigger-key/"+k.Kid, "ok")
 		s.countReplay(k, now)
 	}
 	return &TriggerResult{RunID: got.ID, State: got.State, Replayed: existing}, nil
+}
+
+// source resolves where a request came from with the shared resolver (trusted proxies, forwarded chain read from the right, IPv6 by /64).
+// A peer that is not an IP address (a unix socket) is the proxy by definition when trusted proxies are configured, so its forwarded chain
+// is read. When no client address can be told (no forwarded entry, or the peer is itself a proxy with nothing behind it) the key is "":
+// no per address limit applies to such a request, because one shared bucket could be filled by an anonymous caller and lock every
+// provider out (R76-01). The global bound and the signature still apply.
+func (s *Service) source(req TriggerRequest, trusted []netip.Prefix) (netip.Addr, string) {
+	h := req.Header
+	if h == nil {
+		h = http.Header{}
+	}
+	r := &http.Request{RemoteAddr: req.RemoteAddr, Header: h}
+	host, _, err := net.SplitHostPort(req.RemoteAddr)
+	if err != nil {
+		host = req.RemoteAddr
+	}
+	if _, perr := netip.ParseAddr(strings.TrimSpace(host)); perr != nil {
+		if len(trusted) == 0 {
+			s.warnOnce("the trigger endpoint sees peers that are not IP addresses and no auth.trusted_proxies is set, so no per address limit applies")
+			return netip.Addr{}, ""
+		}
+		r.RemoteAddr = trusted[0].Addr().String() + ":0"
+	}
+	a := svcid.SourceResolver{Trusted: trusted}.Addr(r)
+	if !a.IsValid() {
+		return netip.Addr{}, ""
+	}
+	for _, p := range trusted {
+		if p.Contains(a) {
+			return a, "" // only a proxy is known: not attributable
+		}
+	}
+	return a, svcid.Bucket(a)
+}
+
+func (s *Service) warnOnce(msg string) {
+	s.warned.Do(func() { s.log.Warn("scheduler: " + msg) })
 }
 
 func jobHasOccurrence(j *Job, at time.Time) bool {

@@ -562,6 +562,11 @@ func (s *Service) startRun(ctx context.Context, j *Job, r *Run) (out *Run, exist
 		}
 		return nil, false, err
 	}
+	return s.admitRun(ctx, j, r)
+}
+
+// admitRun applies the authority checks to a run row that was just inserted and hands it to the executor.
+func (s *Service) admitRun(ctx context.Context, j *Job, r *Run) (out *Run, existing bool, err error) {
 	now := s.o.Now()
 	state, reason, move := s.admit(ctx, j, now)
 	if state != "" {
@@ -661,35 +666,57 @@ func (s *Service) RunNow(ctx context.Context, jobID, idem string) (run *Run, rep
 	}
 	lim := s.limits(ctx, p.TenantID)
 	since := now.Add(-time.Hour)
-	if n, err := s.db.countManual(ctx, p.TenantID, jobID, "", "", since); err != nil {
-		return nil, false, apierr.Internal()
-	} else if n >= lim.ManualPerJobHour {
-		return nil, false, apierr.RateLimited("this job was started by hand too often", "Wait and try again.", time.Hour)
-	}
-	if n, err := s.db.countManual(ctx, p.TenantID, "", p.UserID, "", since); err != nil {
-		return nil, false, apierr.Internal()
-	} else if n >= lim.ManualPerPersonHour {
-		return nil, false, apierr.RateLimited("you started jobs by hand too often", "Wait and try again.", time.Hour)
-	}
-	if j.Identity.ID != "" {
-		if n, err := s.db.countManual(ctx, p.TenantID, "", "", j.Identity.ID, since); err != nil {
-			return nil, false, apierr.Internal()
-		} else if n >= lim.IdentityRunsPerHour/2 {
-			return nil, false, apierr.RateLimited("the identity of this job has used its share of manual runs this hour", "Wait and try again.", time.Hour)
-		}
-	}
 	src := SourceAPI
 	if p.AuthMethod == tenant.AuthSession {
 		src = SourceManual
 	}
 	r := &Run{ID: newID(runIDPrefix), Tenant: p.TenantID, JobID: j.ID, JobVersion: j.Version, Class: ClassMan, RunKey: key, TriggerSource: src, StartedBy: p.UserID,
 		IdentityType: j.Identity.Type, IdentityID: j.Identity.ID, State: RunQueued, CreatedAt: now}
-	var existing bool
-	r, existing, err = s.startRun(ctx, j, r)
+	// counting and inserting are one step: two callers cannot both see room for the last slot (R76-03)
+	s.manualMu.Lock()
+	if old, err := s.db.getRunByKey(ctx, p.TenantID, key); err == nil {
+		s.manualMu.Unlock()
+		return old, true, nil
+	}
+	over := func(msg string) (*Run, bool, error) {
+		s.manualMu.Unlock()
+		return nil, false, apierr.RateLimited(msg, "Wait and try again.", time.Hour)
+	}
+	if n, err := s.db.countManual(ctx, p.TenantID, jobID, "", "", since); err != nil {
+		s.manualMu.Unlock()
+		return nil, false, apierr.Internal()
+	} else if n >= lim.ManualPerJobHour {
+		return over("this job was started by hand too often")
+	}
+	if n, err := s.db.countManual(ctx, p.TenantID, "", p.UserID, "", since); err != nil {
+		s.manualMu.Unlock()
+		return nil, false, apierr.Internal()
+	} else if n >= lim.ManualPerPersonHour {
+		return over("you started jobs by hand too often")
+	}
+	if j.Identity.ID != "" {
+		if n, err := s.db.countManual(ctx, p.TenantID, "", "", j.Identity.ID, since); err != nil {
+			s.manualMu.Unlock()
+			return nil, false, apierr.Internal()
+		} else if n >= lim.IdentityRunsPerHour/2 {
+			return over("the identity of this job has used its share of manual runs this hour")
+		}
+	}
+	ierr := s.db.insertRun(ctx, r)
+	s.manualMu.Unlock()
+	if ierr != nil {
+		if errors.Is(ierr, ErrDuplicateRun) {
+			if old, err := s.db.getRunByKey(ctx, p.TenantID, key); err == nil {
+				return old, true, nil
+			}
+		}
+		return nil, false, apierr.Internal()
+	}
+	got, _, err := s.admitRun(ctx, j, r)
 	if err != nil {
 		return nil, false, apierr.Internal()
 	}
-	return r, existing, nil
+	return got, false, nil
 }
 
 // GetRun returns a run when the caller may read its job.

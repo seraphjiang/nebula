@@ -18,7 +18,7 @@ func TestSchedulerTriggerEndToEnd(t *testing.T) {
 	adminB, edB := s.Login("admin", "tb"), s.Login("editor", "tb")
 
 	key := func(adm string) (string, []byte) {
-		r := s.Do("POST", "/v1/scheduler/trigger-keys/builtin/rotate", adm, nil)
+		r := s.Do("POST", "/v1/scheduler/trigger-keys/nebula.scheduler.builtin/rotate", adm, nil)
 		if r.Status != 200 {
 			t.Fatalf("rotate: %d %s", r.Status, r.Raw)
 		}
@@ -31,7 +31,7 @@ func TestSchedulerTriggerEndToEnd(t *testing.T) {
 		return kid, b
 	}
 	// only an administrator session rotates a key; the secret response is never cached for replay
-	if r := s.Do("POST", "/v1/scheduler/trigger-keys/builtin/rotate", edA, nil); r.Status != 403 {
+	if r := s.Do("POST", "/v1/scheduler/trigger-keys/nebula.scheduler.builtin/rotate", edA, nil); r.Status != 403 {
 		t.Fatalf("editor rotate: %d %s", r.Status, r.Raw)
 	}
 	kidA, secA := key(adminA)
@@ -86,6 +86,16 @@ func TestSchedulerTriggerEndToEnd(t *testing.T) {
 	rn := send(env("ta", "tk_nope", secA, job), "")
 	if rn.Status != 401 || string(rn.Raw) != string(rb.Raw) && rn.JSON["message"] != rb.JSON["message"] {
 		t.Fatalf("unknown key differs: %s vs %s", rn.Raw, rb.Raw)
+	}
+	// the key of a provider that is not the active one (scheduler.provider) is refused, even with a good signature (R76-04)
+	if kr := s.Do("POST", "/v1/scheduler/trigger-keys/other.provider/rotate", adminA, nil); kr.Status != 200 {
+		t.Fatalf("rotate other: %d %s", kr.Status, kr.Raw)
+	} else {
+		okid, _ := kr.JSON["kid"].(string)
+		osec, _ := base64.RawURLEncoding.DecodeString(kr.JSON["secret"].(string))
+		if x := send(scheduler.NewEnvelope("ta", okid, osec, job, at, time.Now(), 5*time.Minute), ""); x.Status != 401 {
+			t.Fatalf("a key of an inactive provider: %d %s", x.Status, x.Raw)
+		}
 	}
 	// off schedule: a valid signature for a time that is not an occurrence
 	off := scheduler.NewEnvelope("ta", kidA, secA, job, at.Add(30*time.Second), time.Now(), 5*time.Minute)

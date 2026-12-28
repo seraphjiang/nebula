@@ -31,6 +31,8 @@ const (
 	KeyManualPerPersonHour = "scheduler.manual_runs_per_person_hour"
 	KeyIdentityRunsHour    = "scheduler.identity_runs_per_hour"
 	KeyKeyOverlap          = "scheduler.trigger_key_overlap"
+	KeyReplayPerMinute     = "scheduler.trigger_replays_per_minute"
+	KeyProvider            = "scheduler.provider"
 	KeyTrustedProxies      = "auth.trusted_proxies"
 )
 
@@ -46,12 +48,13 @@ type Limits struct {
 	ManualPerPersonHour int
 	IdentityRunsPerHour int // hourly run budget of one identity; scheduled runs keep half
 	KeyOverlap          time.Duration
+	ReplayPerMinute     int // sends of one occurrence (or one refused envelope) a minute, counted per run key, never against the key
 }
 
 // DefaultLimits are the `standard` column of SCHEDULER 11 and the numbers of SCHEDULER 5 and 8.
 func DefaultLimits() Limits {
 	return Limits{MinIntervalSec: 60, MaxJobs: 200, CatchUpWindow: time.Hour, TriggerMaxInFlight: 64, AddrFailuresPerMin: 30, AddrBlock: 10 * time.Minute,
-		ManualPerJobHour: 6, ManualPerPersonHour: 20, IdentityRunsPerHour: 120, KeyOverlap: 24 * time.Hour}
+		ManualPerJobHour: 6, ManualPerPersonHour: 20, IdentityRunsPerHour: 120, KeyOverlap: 24 * time.Hour, ReplayPerMinute: 10}
 }
 
 // levelFloor tightens the limits to the level (never loosens: the configured value is the standard column).
@@ -127,8 +130,9 @@ type Options struct {
 	// StepUp reports whether the caller confirmed their identity again recently (X37 step-up). Nil means never: approving a job and
 	// rotating a trigger key then fail closed at standard and above.
 	StepUp func(ctx context.Context, p tenant.Principal) bool
-	// Provider returns the id of the tenant's active scheduler implementation and whether a switch is in progress. Nil accepts the
-	// provider of any key (the admin on/off and switch is X35.2d).
+	// Provider returns the id of the tenant's active scheduler implementation and whether a switch is in progress; a trigger signed by
+	// the key of another provider is refused. The server wiring always sets it (config scheduler.provider); nil accepts any provider and
+	// is for tests only.
 	Provider func(ctx context.Context, tenantID string) (id string, switching bool)
 	// TriggerSources are the address ranges of the operator's providers (scheduler.trigger_sources): exempt from the failure penalty,
 	// not from the signature or the global bound. TrustedProxies is auth.trusted_proxies.
@@ -140,16 +144,19 @@ type Options struct {
 
 // Service is the scheduler core.
 type Service struct {
-	o    Options
-	db   *db
-	log  *slog.Logger
-	agg  *aggregator
-	addr *addrLimiter
-	keys *keyLimiter
-	infl inflight
-	mu   sync.Mutex
-	done chan struct{}
-	wg   sync.WaitGroup
+	o        Options
+	db       *db
+	log      *slog.Logger
+	agg      *aggregator
+	addr     *addrLimiter
+	keys     *keyLimiter
+	replay   *keyLimiter
+	warned   sync.Once
+	manualMu sync.Mutex // count and insert of manual runs are one step (R76-03)
+	infl     inflight
+	mu       sync.Mutex
+	done     chan struct{}
+	wg       sync.WaitGroup
 	// replays counts replays per key per hour for the replay alarm (more than 20 an hour raises a health warning).
 	replayMu sync.Mutex
 	replays  map[string]*replayCount
@@ -181,7 +188,7 @@ func Open(dir string, o Options) (*Service, error) {
 	if o.Log == nil {
 		o.Log = slog.Default()
 	}
-	s := &Service{o: o, db: d, log: o.Log, agg: newAggregator(), addr: newAddrLimiter(), keys: newKeyLimiter(), done: make(chan struct{}), replays: map[string]*replayCount{}}
+	s := &Service{o: o, db: d, log: o.Log, agg: newAggregator(), addr: newAddrLimiter(), keys: newKeyLimiter(), replay: newKeyLimiter(), done: make(chan struct{}), replays: map[string]*replayCount{}}
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()

@@ -475,6 +475,27 @@
    "tier": 1
   },
   {
+   "id": "go-fuzz",
+   "title": "Go fuzz targets, 10 seconds each (scripts/fuzz.mjs: FuzzCronNext, FuzzTriggerEnvelope)",
+   "command": "node scripts/fuzz.mjs",
+   "weight": 30,
+   "timeoutSec": 300,
+   "paths": [
+    "core/server/scheduler/**",
+    "scripts/fuzz.mjs",
+    "go.mod",
+    "go.sum"
+   ],
+   "graph": [
+    "server"
+   ],
+   "cpu": 2,
+   "needs": [
+    "build-shell"
+   ],
+   "tier": 1
+  },
+  {
    "id": "go-hygiene",
    "title": "Go hygiene (tracked files scan)",
    "command": "go test -race -count=1 {{gocover}} {{go}}",
