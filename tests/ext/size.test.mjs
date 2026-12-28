@@ -40,7 +40,8 @@ const BUDGET = {
   "extensions/devtools": { js: 11300, css: 2500 },
   // X28.7: the three dashboard templates (JSON under extensions/sample-data/templates, bundled so they work offline and are served with the extension), their validator and binder (web/src/templates.ts)
   // and the point contribution: sample-data js 8.5 KB (about 8.4 to 8.7 before) to 11,420 B gzip measured (+ about 2.9 KB, most of it the template JSON), css 2,514 B (go-dashboards button, no new rules). Budget about 3% above.
-  "extensions/sample-data": { js: 11_800, css: 2600 },
+  // X25.47: installInto() (install one source and wait for the job) and the install action the Dashboards template dialog uses: 11,882 B gzip measured (+ 0.46 KB), budget 12,100.
+  "extensions/sample-data": { js: 12_100, css: 2600 },
   // M9.6 Migration (nebula.migrate): list, five step wizard, query and dashboard tools, thirteen commands; kit shared via import map.
   // X25.21 (lane F): source and importer tiles, startFrom/startImporter, default target: 13,084 B JS and 3,075 B CSS gzip measured, budgets 13,000 to 13,400 and 3,000 to 3,200
   "extensions/migrate": { js: 13_900, css: 3_400 }, // X30.2 (Help link on the list and the wizard): js 13229 to 13490 B, css 3168 to 3311 B gzip measured

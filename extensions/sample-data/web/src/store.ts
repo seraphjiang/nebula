@@ -120,6 +120,20 @@ export function createStore(ctx: ExtensionContext, opts: { pollMs?: number } = {
         return r;
       } catch (e) { fail(e); throw e; }
     },
+    /** Install `datasets` into one datasource without touching the page selection, and wait until the job ends (the Dashboards template dialog, X25.47). An existing install keeps its datasets. */
+    async installInto(datasourceId: string, datasets: string[], timeoutMs = 120000) {
+      const have = s.installs.find((i) => i.datasourceId === datasourceId);
+      const r = await call<Install>("POST", "/v1/sampledata/install", { datasourceId, datasets: [...new Set([...(have?.datasets ?? []), ...datasets])], preset: have?.preset ?? "small", mode: have?.mode ?? "deterministic", options: have?.options ?? defaultsFor(s.datasources.find((x) => x.id === datasourceId)?.type ?? ""), confirm: true });
+      const end = Date.now() + timeoutMs;
+      for (;;) {
+        await api.refreshStatus();
+        const i = s.installs.find((x) => x.id === r.id) ?? s.installs.find((x) => x.datasourceId === datasourceId);
+        if (i?.state === "installed") return;
+        if (i?.state === "failed") throw new Error(i.error || "The install failed.");
+        if (gone || Date.now() > end) throw new Error("The install did not finish in time. It keeps running; check the Sample data page.");
+        await new Promise((res) => setTimeout(res, opts.pollMs ?? 500));
+      }
+    },
     askRemove(id: string) { set({ removing: id }); },
     cancelRemove() { set({ removing: "" }); },
     async remove(datasourceId: string, forget = false) {
