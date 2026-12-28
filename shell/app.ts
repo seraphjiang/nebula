@@ -358,7 +358,7 @@ const navigate = (path: string, opts?: { replace?: boolean }): Promise<void> => 
 };
 addEventListener("popstate", () => route());
 
-interface NavEntry { id: string; title: string; route: string; order?: number; navMode?: "rail"; pageDensity?: "dense"; ext: string; icon?: string; section?: string }
+interface NavEntry { id: string; title: string; route: string; order?: number; navMode?: "rail"; pageDensity?: "dense"; adminOnly?: boolean; ext: string; icon?: string; section?: string }
 const manifestNav: NavEntry[] = [];
 const samples = new Set(boot.extensions.filter((e) => (e.manifest as { categories?: string[] } | undefined)?.categories?.includes("sample")).map((e) => e.id));
 for (const e of boot.extensions) for (const n of e.manifest?.contributes?.nav ?? []) manifestNav.push({ ...n, ext: e.id });
@@ -378,9 +378,11 @@ function renderTopbarExt() {
   }));
 }
 
+/** X36.4: a manifest nav entry with adminOnly is listed for administrators only (data from the manifest, the shell names no extension). The page's own routes still check on the server. */
+const isAdminUser = () => (boot.user.scopes ?? []).includes("admin") || (boot.user.roles ?? []).includes("admin");
 const allNav = (): NavEntry[] => {
   const seen = new Set<string>();
-  return [...manifestNav.map((n) => ({ ...n })), ...[...registry.nav.values()].map((n) => ({ id: n.id, title: n.title, route: n.route, order: n.order, ext: n.extensionId, icon: n.icon, section: n.section }))]
+  return [...manifestNav.filter((n) => !n.adminOnly || isAdminUser()).map((n) => ({ ...n })), ...[...registry.nav.values()].map((n) => ({ id: n.id, title: n.title, route: n.route, order: n.order, ext: n.extensionId, icon: n.icon, section: n.section }))]
     .filter((n) => (seen.has(n.ext + ":" + n.id) ? false : (seen.add(n.ext + ":" + n.id), true)))
     .sort((a, b) => (a.order ?? 100) - (b.order ?? 100) || a.title.localeCompare(b.title));
 };

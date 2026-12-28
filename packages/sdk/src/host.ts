@@ -162,6 +162,16 @@ export function isSharingWrite(path: string, method: string | undefined): boolea
   return /^\/v1\/resources\/[^/]+\/[^/]+\/grants(\/|$)/i.test(p.replace(/\/{2,}/g, "/"));
 }
 
+/** X36.4: changing groups, roles and bindings (`/v1/access/*`, not the read only catalog) is refused through ctx.api unless the extension holds `access:admin`
+ *  (the Access extension). Same guard rail and same limits as isSharingWrite; the server still requires an administrator session. */
+export function isAccessAdminWrite(path: string, method: string | undefined): boolean {
+  const m = (method ?? "GET").toUpperCase();
+  if (m === "GET" || m === "HEAD" || m === "OPTIONS") return false;
+  let p: string;
+  try { p = decodeURIComponent(new URL(path, "http://h").pathname); } catch { return true; }
+  return /^\/v1\/access(\/|$)/i.test(p.replace(/\/{2,}/g, "/"));
+}
+
 /** ctx.viz on a host that has no visualization registry: lookups are empty, registration is refused. */
 const noViz = (id: string): VizApi => {
   const none = { dispose() {} };
@@ -241,6 +251,9 @@ export function createHostContext(d: HostDeps): HostContext {
       const url = resolveApiPath(d.basePath, id, path);
       if (isSharingWrite(path, init?.method) && !d.grantedPermissions.includes("access:share")) {
         throw new Error(`ctx.api.fetch: ${id} needs the "access:share" permission to change who can reach a document`);
+      }
+      if (isAccessAdminWrite(path, init?.method) && !d.grantedPermissions.includes("access:admin")) {
+        throw new Error(`ctx.api.fetch: ${id} needs the "access:admin" permission to change groups, roles or role assignments`);
       }
       return send(url, init);
     },

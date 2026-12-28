@@ -213,6 +213,11 @@
       "justification": "First-party required core extension of this repository (the only ones allowed to set coreExtension)."
     },
     {
+      "rule": "MAN-CORE-CLAIM",
+      "path": "extensions/access/nebula.json",
+      "justification": "First-party required core extension of this repository (the only ones allowed to set coreExtension)."
+    },
+    {
       "rule": "MAN-PERM-PAGE",
       "path": "extensions/feedback/nebula.json",
       "justification": "First-party feedback extension: the screenshot and page context are its function; the shell asks for a gesture and shows a notice for every call (R36-01)."

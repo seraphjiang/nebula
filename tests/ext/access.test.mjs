@@ -1,0 +1,223 @@
+// Unit tests of the Access extension (X36.4): the pure access model (who holds what, derived from the list endpoints, mirroring the server's
+// effective roles), the matrix cases, what the signed-in administrator may hand on, presets and their order, warnings, the plain-language
+// mapping of server refusals, the store (every write is a dry run first, a refusal stops before anything real), and source rules
+// (no HTML sinks, manifest permission and administrator-only navigation).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { build } from "esbuild";
+import { mkdtempSync, readFileSync, readdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve, dirname } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const dir = mkdtempSync(join(tmpdir(), "access-unit-"));
+const load = async (entry, name) => {
+  const outfile = join(dir, name + ".mjs");
+  await build({ entryPoints: [join(root, entry)], outfile, bundle: true, format: "esm", platform: "node", logLevel: "silent", external: ["preact", "preact/*", "@nebula/*"] });
+  return import(pathToFileURL(outfile).href);
+};
+const M = await load("extensions/access/web/src/model.ts", "model");
+const S = await load("extensions/access/web/src/store.ts", "store");
+
+const role = (name, scopes, datasources = ["*"], builtin = false) => ({ name, scopes, datasources, builtin, bindings: 0 });
+const base = () => ({
+  people: [
+    { id: "u_ann", username: "ann", roles: ["admin"], groups: [] },
+    { id: "u_bob", username: "bob", roles: [], groups: ["sre"] },
+    { id: "u_cy", username: "cy", roles: ["viewer"], groups: [] },
+    { id: "u_dee", username: "dee", roles: [], groups: [], disabled: true },
+  ],
+  groups: [
+    { id: "local:ops", name: "ops", source: "local", memberCount: 1, roles: ["editor"], members: [{ id: "u_cy", name: "cy" }] },
+    { id: "idp:sre", name: "sre", source: "idp", memberCount: 0, roles: ["pager"] },
+  ],
+  roles: [role("admin", ["admin"], ["*"], true), role("editor", ["read", "write", "query", "agent"], ["*"], true), role("member", ["read", "query", "agent"], ["*"], true), role("viewer", ["read", "query"], ["*"], true),
+    role("pager", ["read", "query"], ["logs"]), role("auto", ["read", "approve:auto"], []), role("runner", ["read", "run"], [])],
+  templates: [], types: [{ name: "nebula.dashboards.dashboard", title: "Dashboard", actions: ["visible", "read", "write", "delete", "share", "admin"], sharing: { everyone: "read", groups: true, users: true } }],
+  bindings: [{ kind: "group", principal: "local:ops", role: "editor" }, { kind: "group", principal: "idp:sre", role: "pager" }, { kind: "user", principal: "u_bob", role: "member" }],
+  datasources: [{ id: "logs" }, { id: "metrics" }],
+});
+const sub = (d, id) => M.subjects(d).find((s) => s.id === id);
+
+test("effective roles: account, direct binding and group (local by membership, idp by login claim); admin implies four scopes, never approve:auto or run", () => {
+  const d = base();
+  const ann = M.reachOf(sub(d, "u_ann"), d);
+  for (const s of ["read", "write", "query", "agent", "admin"]) assert.ok(M.has(ann, s), s);
+  assert.ok(!M.has(ann, "approve:auto") && !M.has(ann, "run"));
+  assert.ok(ann.allDs);
+  const bob = M.reachOf(sub(d, "u_bob"), d);
+  assert.deepEqual(bob.roles.map((v) => v.role + ":" + v.how).sort(), ["member:binding", "pager:group"]);
+  assert.ok(M.has(bob, "agent") && !M.has(bob, "write"));
+  assert.match(M.whyText(bob, "query", d), /member given here.*pager through group sre|pager through group sre.*member given here/);
+  const cy = M.reachOf(sub(d, "u_cy"), d);
+  assert.ok(M.has(cy, "write"), "through the local group ops");
+  assert.deepEqual(cy.groups, ["local:ops"]);
+  assert.equal(M.whyText(M.reachOf(sub(d, "u_dee"), d), "read", d), "Not given by any role");
+});
+
+test("data sources: a star or admin reaches all, otherwise only the named ones", () => {
+  const d = base();
+  const dee = { kind: "user", id: "u_bob", name: "bob" };
+  const r = M.reachOf(dee, { ...d, bindings: [{ kind: "user", principal: "u_bob", role: "pager" }], people: d.people.map((p) => (p.id === "u_bob" ? { ...p, groups: [] } : p)) });
+  assert.ok(!r.allDs); assert.ok(M.mayUseDatasource(r, "logs")); assert.ok(!M.mayUseDatasource(r, "metrics"));
+  assert.ok(M.reachOf(sub(d, "u_cy"), d).allDs);
+});
+
+test("a group is a row of its own; the matrix by resource maps actions to scopes and execute is never given by a role", () => {
+  const d = base();
+  const g = M.reachOf(sub(d, "idp:sre"), d);
+  assert.deepEqual(g.roles.map((v) => v.role), ["pager"]);
+  assert.equal(M.scopeForAction("visible"), "read"); assert.equal(M.scopeForAction("read"), "read");
+  for (const a of ["write", "delete", "share"]) assert.equal(M.scopeForAction(a), "write");
+  assert.equal(M.scopeForAction("admin"), "admin"); assert.equal(M.scopeForAction("execute"), null);
+  assert.equal(M.subjects(d).length, 6);
+});
+
+test("the administrator is never offered what they do not hold: approve:auto and run are not implied by admin", () => {
+  const d = base();
+  const actor = M.actorOf("u_ann", ["admin", "read", "write", "query", "agent"], d);
+  assert.ok(actor.allDs);
+  assert.equal(M.mayGive(actor, ["read", "write"], ["*"]), true);
+  assert.equal(M.mayGive(actor, ["read", "approve:auto"], []), false);
+  assert.equal(M.mayGive(actor, ["run"], []), false);
+  assert.deepEqual(M.missing(actor, ["read", "run"], []), ["Run workflows"]);
+  const holder = M.actorOf("u_ann", ["admin", "run", "approve:auto"], d);
+  assert.equal(M.mayGive(holder, ["run", "approve:auto"], []), true);
+  // a restricted administrator-like actor: only the data sources of their own roles
+  const limited = M.actorOf("u_bob", ["read", "query", "agent"], { ...d, bindings: [{ kind: "user", principal: "u_bob", role: "pager" }], people: d.people.map((p) => (p.id === "u_bob" ? { ...p, groups: [] } : p)) });
+  assert.equal(limited.allDs, false);
+  assert.equal(M.mayGive(limited, ["read"], ["logs"]), true);
+  assert.equal(M.mayGive(limited, ["read"], ["metrics"]), false);
+  assert.equal(M.mayGive(limited, ["read"], ["*"]), false);
+  assert.equal(M.mayGive(limited, ["write"], []), false);
+});
+
+test("presets: the new level is bound before the old ones are removed; other roles stay; nothing to do when unchanged", () => {
+  const d = { ...base(), bindings: [...base().bindings, { kind: "user", principal: "u_cy", role: "viewer" }, { kind: "user", principal: "u_cy", role: "pager" }] };
+  const cy = sub(d, "u_cy");
+  assert.deepEqual(M.planLevel(cy, "editor", d), [{ op: "put", kind: "user", principal: "u_cy", role: "editor" }, { op: "delete", kind: "user", principal: "u_cy", role: "viewer" }]);
+  assert.deepEqual(M.planLevel(cy, "viewer", d), []);
+  assert.deepEqual(M.planLevel(cy, null, d), [{ op: "delete", kind: "user", principal: "u_cy", role: "viewer" }]);
+});
+
+test("warnings in plain words: administrator, auto-approve, write, wildcard data sources, the only administrator", () => {
+  const w = (s, ds = ["*"]) => M.roleWarnings(s, ds).map((x) => x.text).join("|");
+  assert.match(w(["admin"]), /change who has access/);
+  assert.match(w(["read", "approve:auto"], []), /without asking/);
+  assert.match(w(["read", "run"], []), /workflows/);
+  assert.match(w(["read", "write"], []), /shared content/);
+  assert.match(w(["read", "query"], ["*"]), /every data source/);
+  assert.equal(w(["read", "query"], ["logs"]), "");
+  const d = { ...base(), bindings: [{ kind: "user", principal: "u_ann", role: "admin" }], people: base().people.map((p) => (p.id === "u_ann" ? { ...p, roles: [] } : p)) };
+  assert.deepEqual(M.administrators(d), ["u_ann"]);
+  const lw = M.levelWarnings(sub(d, "u_ann"), "viewer", d);
+  assert.ok(lw.some((x) => x.tone === "danger" && /only administrator/.test(x.text)));
+});
+
+test("first run checklist follows the data", () => {
+  const d = base();
+  const byId = (c) => Object.fromEntries(c.map((i) => [i.id, i.done]));
+  assert.deepEqual(byId(M.checklist(d)), { admins: false, groups: true, bound: true, review: true });
+  const d2 = { ...d, people: [...d.people, { id: "u_eve", username: "eve", roles: ["admin"] }], groups: [...d.groups, { id: "local:new", name: "new", source: "local", memberCount: 0, roles: [] }], bindings: [...d.bindings, { kind: "user", principal: "u_cy", role: "runner" }] };
+  assert.deepEqual(byId(M.checklist(d2)), { admins: true, groups: true, bound: false, review: false });
+  assert.deepEqual(byId(M.checklist({ ...d, groups: [], bindings: [] })).groups, false);
+});
+
+test("server refusals become plain sentences", () => {
+  assert.match(M.plainError({ code: "escalation_refused" }).text, /cannot give access you do not have/);
+  assert.match(M.plainError({ code: "last_admin" }).text, /without an administrator/);
+  assert.match(M.plainError({ code: "unknown_principal" }).text, /not found/);
+  assert.match(M.plainError({ code: "session_required" }).text, /signed-in session/);
+  assert.equal(M.plainError({ code: "group_read_only" }).code, "group_read_only");
+  assert.match(M.plainError({ status: 403, message: "x" }).text, /administrator/);
+  assert.match(M.plainError({ status: 422, message: "bad scope", hint: "use read" }).text, /bad scope use read/);
+  assert.match(M.plainError(new Error("boom")).text, /boom/);
+  assert.ok(M.nameProblem("group", "") && M.nameProblem("group", "-x") && M.nameProblem("group", "a b") && !M.nameProblem("group", "platform-team"));
+  assert.ok(!M.nameProblem("role", "ops@acme:x"));
+});
+
+// ---- the store against a fake host ----
+const fakeCtx = (handler, scopes = ["admin"]) => {
+  const calls = [];
+  return {
+    calls,
+    ctx: { user: { id: "u_ann", roles: ["admin"], scopes }, log: { warn() {} },
+      api: { fetch: async (path, init = {}) => { calls.push({ path, method: init.method ?? "GET", body: init.body ? JSON.parse(init.body) : undefined, key: init.headers?.["Idempotency-Key"] }); const r = await handler(path, init.method ?? "GET"); return new Response(r.status === 204 ? null : JSON.stringify(r.body ?? {}), { status: r.status ?? 200 }); } } },
+  };
+};
+const lists = (d) => (path) => {
+  if (path.startsWith("/v1/auth/users")) return { body: { items: d.people } };
+  if (path === "/v1/access/groups") return { body: { items: d.groups.map(({ members, ...g }) => g) } };
+  if (path.startsWith("/v1/access/groups/")) return { body: d.groups.find((g) => g.id === decodeURIComponent(path.split("/")[4])) };
+  if (path === "/v1/access/roles") return { body: { items: d.roles } };
+  if (path === "/v1/access/role-templates") return { body: { items: [] } };
+  if (path === "/v1/access/bindings") return { body: { items: d.bindings } };
+  if (path === "/v1/access/types") return { body: { items: d.types } };
+  if (path.startsWith("/v1/datasources")) return { body: { items: d.datasources } };
+  return null;
+};
+
+test("the store builds the directory from the list endpoints and reads members of local groups only", async () => {
+  const d = base();
+  const { ctx, calls } = fakeCtx((p) => lists(d)(p) ?? { status: 404 });
+  const st = S.createStore(ctx);
+  await st.load();
+  const s = st.get();
+  assert.equal(s.loaded, true); assert.equal(s.error, null);
+  assert.equal(s.dir.people.length, 4);
+  assert.deepEqual(s.dir.groups.find((g) => g.id === "local:ops").members, [{ id: "u_cy", name: "cy" }]);
+  assert.ok(calls.some((c) => c.path === "/v1/access/groups/local%3Aops"));
+  assert.ok(!calls.some((c) => c.path.includes("idp")), "idp groups have no member list");
+  assert.ok(calls.every((c) => c.method === "GET"), "loading never writes");
+  assert.ok(s.actor.scopes.has("read") && !s.actor.scopes.has("run"));
+});
+
+test("every change is a dry run first, then real, with fresh idempotency keys; a refusal stops before anything real", async () => {
+  const d = base();
+  let refuse = "";
+  const { ctx, calls } = fakeCtx((p, m) => {
+    if (m !== "GET" && refuse && p.includes("dryRun=true")) return { status: 403, body: { code: refuse, message: "no", hint: "" } };
+    return lists(d)(p) ?? { status: m === "DELETE" ? 204 : 200 };
+  });
+  const st = S.createStore(ctx);
+  await st.load();
+  calls.length = 0;
+  await st.bind("user", "u_cy", "editor");
+  const writes = calls.filter((c) => c.method !== "GET");
+  assert.deepEqual(writes.map((c) => c.method + " " + c.path), ["PUT /v1/access/bindings?dryRun=true", "PUT /v1/access/bindings"]);
+  assert.deepEqual(writes[1].body, { kind: "user", principal: "u_cy", role: "editor" });
+  assert.notEqual(writes[0].key, writes[1].key);
+  calls.length = 0;
+  refuse = "escalation_refused";
+  await assert.rejects(() => st.putRole("x", ["run"], []), (e) => e.code === "escalation_refused" && /cannot give access/.test(e.text));
+  assert.equal(calls.filter((c) => c.method !== "GET").length, 1, "only the dry run was sent");
+  calls.length = 0;
+  refuse = "last_admin";
+  await assert.rejects(() => st.applySteps([{ op: "put", kind: "user", principal: "u_ann", role: "viewer" }, { op: "delete", kind: "user", principal: "u_ann", role: "admin" }]), (e) => e.code === "last_admin");
+  assert.ok(calls.filter((c) => c.method !== "GET").every((c) => c.path.includes("dryRun=true")), "no real step ran after a refused dry run");
+  refuse = "";
+  calls.length = 0;
+  await st.applySteps([{ op: "put", kind: "group", principal: "local:ops", role: "viewer" }, { op: "delete", kind: "group", principal: "local:ops", role: "editor" }]);
+  assert.deepEqual(calls.filter((c) => c.method !== "GET").map((c) => c.method + " " + c.path), [
+    "PUT /v1/access/bindings?dryRun=true", "DELETE /v1/access/bindings?kind=group&principal=local%3Aops&role=editor&dryRun=true",
+    "PUT /v1/access/bindings", "DELETE /v1/access/bindings?kind=group&principal=local%3Aops&role=editor"]);
+});
+
+// ---- source and manifest rules ----
+test("no HTML sinks, no storage of secrets, administrator-only navigation, the access:admin permission", () => {
+  const src = join(root, "extensions/access/web/src");
+  for (const f of readdirSync(src)) {
+    const t = readFileSync(join(src, f), "utf8");
+    assert.doesNotMatch(t, /innerHTML|outerHTML|insertAdjacentHTML|dangerouslySetInnerHTML|document\.write|\beval\(|new Function/, f);
+    assert.doesNotMatch(t, /sessionStorage|document\.cookie|Authorization|Bearer/, f + " touches no credentials");
+    assert.doesNotMatch(t, /(?<!api\.)\bfetch\(/, f + " goes through ctx.api.fetch");
+  }
+  const man = JSON.parse(readFileSync(join(root, "extensions/access/nebula.json"), "utf8"));
+  assert.equal(man.id, "nebula.access"); assert.equal(man.coreExtension, true);
+  assert.ok(man.permissions.includes("access:admin"));
+  const nav = man.contributes.nav[0];
+  assert.equal(nav.adminOnly, true); assert.equal(nav.pageDensity, "dense"); assert.equal(nav.route, "/access");
+  const shell = readFileSync(join(root, "shell/app.ts"), "utf8");
+  assert.match(shell, /manifestNav\.filter\(\(n\) => !n\.adminOnly \|\| isAdminUser\(\)\)/);
+});
