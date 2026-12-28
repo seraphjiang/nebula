@@ -89,6 +89,9 @@ func TestPermissionMatrixSharingDashboards(t *testing.T) {
 	if r.Status != 403 || r.Code() != "everyone_edit_not_allowed" {
 		t.Errorf("policy ignored: %d %s", r.Status, r.Raw)
 	}
+	// R50-06: a business preference, not a one way door: the admin may allow it again
+	s.mustStatus(t, "admin allows everyone-can-edit again", s.Do("PATCH", "/v1/config", adminA, map[string]any{"set": map[string]any{"sharing.everyone_write": true}}), 200)
+	s.mustStatus(t, "and forbids it once more", s.Do("PATCH", "/v1/config", adminA, map[string]any{"set": map[string]any{"sharing.everyone_write": false}}), 200)
 	s.mustStatus(t, "an existing edit-for-everyone no longer lets a stranger write", s.Do("PUT", shared, adminA, map[string]any{"value": map[string]any{"x": 2}}), 403)
 	s.mustStatus(t, "it still reads", s.Do("GET", shared, adminA, nil), 200)
 	s.mustStatus(t, "the owner still edits", s.Do("PUT", doc, editorA, map[string]any{"value": map[string]any{"id": "shared1", "name": "owner edit"}}), 200)

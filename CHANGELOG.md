@@ -11,7 +11,7 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 ### Added
 
 - X37.2a and X36.3a (first slice, uncached): `core/server/authz` object level engine (resources, owner, levels, user/group/everyone grants, union, deny by default, fail closed, audited grant changes) with the `authztest` harness (reference evaluator, matrix, cross tenant, no-more-permissive, cache-equivalence stub, seeded property tests).
-- X36.5a (partial, dashboards): new dashboards are private to their owner; operations `getResourceAccess`, `setResourceGrant`, `removeResourceGrant` (`x-nebula-scope`, `x-nebula-authz: resource`); Share dialog in the Dashboards extension; policy key `sharing.everyone_write` (tenant, may only move toward forbidden); existing documents keep today's behaviour through `nebula access migrate [--dry-run]` with an oracle test.
+- X36.5a (partial, dashboards): new dashboards are private to their owner; operations `getResourceAccess`, `setResourceGrant`, `removeResourceGrant` (`x-nebula-scope`, `x-nebula-authz: resource`); Share dialog in the Dashboards extension; policy key `sharing.everyone_write` (tenant; an ordinary setting, an admin may forbid and allow it); existing documents keep today's behaviour through `nebula access migrate [--dry-run]` with an oracle test.
 
 - R49-02/03: enable gated security keys (`agent.send_page_context`, `agent.base_url_allow_hosts`) can be turned on by a recorded operator change (`config.security.enable`); `security-floor.json` is HMAC authenticated and a missing file on a site with history starts degraded (`config.security.floor_reset`).
 - R49-04/05: tutorial-video story files keep path and query keys only; typed text is checked against credential shapes; `serveDir` checks Host and symlinks.
