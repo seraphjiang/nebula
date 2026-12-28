@@ -14,9 +14,12 @@ await build({
   jsx: "automatic", jsxImportSource: "preact", loader: { ".css": "text" }, outExtension: { ".js": ".mjs" },
   external: ["happy-dom", "node:*"], logLevel: "warning",
 });
-// size test reads dist/, so make sure it exists
-const b = spawnSync(process.execPath, [join(root, "scripts/build.mjs")], { stdio: "inherit" });
-if (b.status) process.exit(b.status);
+// size test reads dist/, so make sure it exists. The parallel test runner (docs/TEST-RUNNER.md) builds it once in its own group and sets
+// NEBULA_UI_PREBUILT=1: rebuilding in place would delete dist/ under the type checks that read it at the same time.
+if (!process.env.NEBULA_UI_PREBUILT) {
+  const b = spawnSync(process.execPath, [join(root, "scripts/build.mjs")], { stdio: "inherit" });
+  if (b.status) process.exit(b.status);
+}
 const files = readdirSync(out).filter((f) => f.endsWith(".mjs")).map((f) => join(out, f));
 // CI sets NEBULA_JUNIT_FILE to also get a machine-readable report next to the normal console output.
 const junit = process.env.NEBULA_JUNIT_FILE;

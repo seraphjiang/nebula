@@ -1,5 +1,5 @@
 {
- "note": "No-regression ratchet: today's step counts (max) and content ratio minus 3 points (min). Lower the numbers when a fix lands. Pass 2 (2026-12-27) added the feedback flows, start-migration, the Store tab and the three new screens. Run: node scripts/ux-metrics.mjs --budget=ratchet Pass 2 lane F (X25.21 to X25.24): start-migration 7 to 5 (390: 8 to 6, 4 and 5 with one data source per type), migrate@1440 content 14% to 21%; configure:extension-policy@390 4 to 5 on purpose: the approved extensions of one publisher are a collapsed group on a phone, one step to open it (12 rows to 1). Lane E (X25.18, X25.19): added send-feedback-via-topbar; the inbox is measured with five items (ux-env.mjs), so its minimum content ratio went from 0.05 to 0.13 (1440) and 0.23 to 0.45 (390). X25.27 to X25.29: minTarget (the smallest control in the first screen, px) at least 40 on Explorer, Metrics, Traces and Dashboards at 390; Traces at 390 content 34% to 59%, floor 0.34 to 0.5. Lane C (X25.54, P5-12, P6-10): minTarget at least 40 on EVERY screen at 390 (all 32; 17 of them were 18 to 36 px): the hub and tool tabs, Home Manage links, sign-in footer links, switches and checkboxes (label row 40), search chips and input, the panel grip, range Custom, datasource disclosure rows, feedback and migrate chips, the agent panel context rows, the palette rows. `npm run test:ux` measures it against this file and fails the build. me-extensions@390 content floor 0.51 to 0.46 on purpose: the On/Off switch rows are 40 px tall now (measured 0.49). X25.58 (lane C): flows for Help (link, ? key), templates (install sample data in the card dialog and use), Share (add a group), a panel of each viz pack and a sandboxed third party pack; steps max = measured today (the data source and the query are two steps of every add-panel flow).",
+ "note": "No-regression ratchet: today's step counts (max) and content ratio minus 3 points (min). Lower the numbers when a fix lands. Pass 2 (2026-12-27) added the feedback flows, start-migration, the Store tab and the three new screens. Run: node scripts/ux-metrics.mjs --budget=ratchet Pass 2 lane F (X25.21 to X25.24): start-migration 7 to 5 (390: 8 to 6, 4 and 5 with one data source per type), migrate@1440 content 14% to 21%; configure:extension-policy@390 4 to 5 on purpose: the approved extensions of one publisher are a collapsed group on a phone, one step to open it (12 rows to 1). Lane E (X25.18, X25.19): added send-feedback-via-topbar; the inbox is measured with five items (ux-env.mjs), so its minimum content ratio went from 0.05 to 0.13 (1440) and 0.23 to 0.45 (390). X25.27 to X25.29: minTarget (the smallest control in the first screen, px) at least 40 on Explorer, Metrics, Traces and Dashboards at 390; Traces at 390 content 34% to 59%, floor 0.34 to 0.5. Lane C (X25.54, P5-12, P6-10): minTarget at least 40 on EVERY screen at 390 (all 32; 17 of them were 18 to 36 px): the hub and tool tabs, Home Manage links, sign-in footer links, switches and checkboxes (label row 40), search chips and input, the panel grip, range Custom, datasource disclosure rows, feedback and migrate chips, the agent panel context rows, the palette rows. `npm run test:ux` measures it against this file and fails the build. me-extensions@390 content floor 0.51 to 0.46 on purpose: the On/Off switch rows are 40 px tall now (measured 0.49). X25.58 (lane C): flows for Help (link, ? key), templates (install sample data in the card dialog and use), Share (add a group), a panel of each viz pack and a sandboxed third party pack; steps max = measured today (the data source and the query are two steps of every add-panel flow). 2026-12-28 (X31 merge fix, floors lowered with the reasons here, nothing else loosened; minTarget stays 40): traces@1440 0.26 to 0.23 and dashboard-view/editor/panel-editor@1440 0.39/0.42/0.45 to 0.24/0.27/0.40 are X39 (compact density tokens: Traces rows and chrome, and the dashboard grid row and gap tokens make the same panels shorter, so a larger part of the 1440x800 first screen is empty although the content is unchanged; chrome share is unchanged at 0.22). settings@390 0.38 to 0.36 and settings-tokens@390 0.36 to 0.33: X25.46 put a Help link button in the page header actions and X39 lengthened the Density hint, so the first phone screen has more text rows above the content. dashboards@390 view/editor 0.59/0.57 to 0.55: the measured 0.55 to 0.56 was already there before X39 (the ratchet was red on main at b834efa), it comes from the stacked header actions of the UX lane A work (X25.48 panel tools, X25.56 Share, X25.57 one action row in edit mode); lowered on that evidence, not on an X39 explanation. The 21 px dashboard breadcrumb link at 390 was a real touch target bug and is fixed in extensions/dashboards (style.css), not lowered.",
  "tasks": {
   "reach:Explorer@1440": {
    "steps": {
@@ -414,7 +414,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.26
+    "min": 0.23
    }
   },
   "traces-results@1440": {
@@ -443,7 +443,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.39
+    "min": 0.24
    }
   },
   "dashboard-editor@1440": {
@@ -451,7 +451,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.42
+    "min": 0.27
    }
   },
   "dashboard-panel-editor@1440": {
@@ -459,7 +459,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.45
+    "min": 0.4
    }
   },
   "search@1440": {
@@ -669,7 +669,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.59
+    "min": 0.55
    },
    "minTarget": {
     "min": 40
@@ -680,7 +680,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.57
+    "min": 0.55
    },
    "minTarget": {
     "min": 40
@@ -754,7 +754,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.38
+    "min": 0.36
    },
    "minTarget": {
     "min": 40
@@ -765,7 +765,7 @@
     "min": 12
    },
    "contentRatio": {
-    "min": 0.36
+    "min": 0.33
    },
    "minTarget": {
     "min": 40
