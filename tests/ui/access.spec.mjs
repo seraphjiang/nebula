@@ -145,6 +145,7 @@ test.describe("Access extension", () => {
     expect(writes).toEqual([]);
     // take the binding away again
     await page.getByTestId("unbind-editor").click();
+    await page.getByTestId("takeaway-confirm").click();
     await expect(cell(page, "carol", "write")).toHaveAttribute("data-on", "no");
     await context.close();
   });

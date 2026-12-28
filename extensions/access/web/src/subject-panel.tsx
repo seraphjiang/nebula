@@ -1,8 +1,8 @@
 // The side panel of one person or group: why each ability is held, the roles behind it, and one-click changes (an access level preset, one more
 // role, taking a role away). A change is previewed with its warnings first; the server's refusals are shown under the control they belong to.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Icon, Radio, Select } from "@nebula/ui";
-import { CAPS, LEVELS, accountLevel, currentLevels, describeVia, groupName, has, levelWarnings, mayGive, missing, planLevel, reachOf, roleWarnings, whyText, type Directory, type Actor, type Plain, type Subject } from "./model";
+import { Button, Dialog, Icon, Radio, Select } from "@nebula/ui";
+import { CAPS, LEVELS, accountLevel, currentLevels, describeVia, groupName, has, levelWarnings, lostByUnbind, mayGive, missing, planLevel, reachOf, roleWarnings, whyText, type Directory, type Actor, type Plain, type Subject } from "./model";
 import { FieldError, Warnings } from "./common";
 import type { Store } from "./store";
 
@@ -13,7 +13,8 @@ export function SubjectPanel({ x, dir, actor, subject, onClose, busy, go }: { go
   const [extra, setExtra] = useState("");
   const [err, setErr] = useState<{ at: string; p: Plain } | null>(null);
   const [done, setDone] = useState("");
-  useEffect(() => { head.current?.focus(); head.current?.scrollIntoView?.({ block: "nearest" }); setWant(undefined); setErr(null); setDone(""); setExtra(""); }, [subject.kind, subject.id]);
+  const [takeaway, setTakeaway] = useState<string | null>(null);
+  useEffect(() => { head.current?.focus(); head.current?.scrollIntoView?.({ block: "nearest" }); setWant(undefined); setErr(null); setDone(""); setExtra(""); setTakeaway(null); }, [subject.kind, subject.id]);
 
   const levels = currentLevels(subject, dir);
   const acct = accountLevel(subject, dir);
@@ -60,7 +61,7 @@ export function SubjectPanel({ x, dir, actor, subject, onClose, busy, go }: { go
               <li key={v.role + v.how + (v.group ?? "")}>
                 <span><strong>{v.role}</strong> <span class="ac-why">{describeVia(v, dir).replace(/^role \S+ /, "")}</span></span>
                 {b && <Button variant="ghost" size="sm" data-testid={`unbind-${v.role}`} disabled={busy} aria-label={`Take away the role ${v.role} from ${subject.name}`}
-                  onClick={() => void run("roles", () => x.unbind(subject.kind, subject.id, v.role), `Took ${v.role} away.`)}>Take away</Button>}
+                  onClick={() => { setErr(null); setDone(""); setTakeaway(v.role); }}>Take away</Button>}
               </li>
             );
           })}
@@ -105,6 +106,23 @@ export function SubjectPanel({ x, dir, actor, subject, onClose, busy, go }: { go
         </div>
       )}
       {extra && <Warnings list={(() => { const r = dir.roles.find((x2) => x2.name === extra); return r ? roleWarnings(r.scopes, r.datasources) : []; })()} />}
+      {takeaway && (() => {
+        const mine = subject.kind === "user" && actor.me === subject.id;
+        const r = dir.roles.find((q) => q.name === takeaway);
+        const isAdmin = !!r?.scopes.includes("admin");
+        const lost = lostByUnbind(subject, takeaway, dir);
+        const who = mine ? "you" : subject.name;
+        const effect = lost.length ? `${mine ? "You" : subject.name} will lose: ${lost.join(", ")}.` : `${mine ? "You" : subject.name} will keep every ability, because another role still gives it.`;
+        const head = mine && isAdmin ? "You will stop being an administrator. Another administrator can give it back." : isAdmin ? `${subject.name} will stop being an administrator.` : "";
+        return (
+          <Dialog open onClose={() => setTakeaway(null)} title={mine ? `Take away your own ${takeaway} role?` : `Take away ${takeaway} from ${subject.name}?`} description={[head, effect].filter(Boolean).join(" ")}>
+            <div class="nb-dialog-actions" data-testid="takeaway-dialog">
+              <Button variant="ghost" data-testid="takeaway-cancel" onClick={() => setTakeaway(null)}>Cancel</Button>
+              <Button variant="danger" loading={busy} data-testid="takeaway-confirm" onClick={() => { const role = takeaway; setTakeaway(null); void run("roles", () => x.unbind(subject.kind, subject.id, role), mine ? `You no longer have ${role}.` : `Took ${role} away from ${subject.name}.`); }}>{mine ? "Take away my role" : "Take away"}</Button>
+            </div>
+          </Dialog>
+        );
+      })()}
       {done && <p class="ac-ok" role="status" data-testid="panel-done"><Icon name="check" size={14} />{done}</p>}
       {subject.kind === "group" && <p class="ac-note">{groupName(subject.id, dir)} has {dir.groups.find((g) => g.id === subject.id)?.memberCount ?? 0} members. Add or remove members on the Groups tab.</p>}
     </aside>

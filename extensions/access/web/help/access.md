@@ -28,6 +28,8 @@ The identity is lent to a workflow or a scheduled job from that workflow or job,
 
 **Disable** stops everything that uses the identity at its next run, and you can enable it again. **Revoke for good** is final. Jobs and workflows never need a credential; **Issue a credential** is only for a caller outside Nebula, only when an operator allows it, and the secret is shown once.
 
+Taking a role away always asks first and says what the person would lose. If you remove your own administrator role the page says so and, afterwards, tells you that you are no longer an administrator; another administrator can give it back. The credential of a service identity is shown once: Escape does not close it, and Copy puts it on the clipboard.
+
 ## When the server says no {#refusals}
 
 The message appears next to the control you used.

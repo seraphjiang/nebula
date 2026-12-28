@@ -8,6 +8,10 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ## Unreleased
 
+### Changed
+
+- Access (UX pass 10): taking a role away asks first and names what is lost; removing your own administrator role is confirmed and ends on a plain page; service identity creation and credentials say up front when the server cannot do them; the credential dialog is copyable and is not closed by Escape.
+
 ### Added
 
 - Workflows page (extension `nebula.workflows`, X41.3): list, editor for all 15 step kinds, run with parameters, run history, and who can run a workflow.
