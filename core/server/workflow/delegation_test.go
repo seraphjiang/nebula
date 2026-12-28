@@ -116,7 +116,7 @@ func TestCreatorDelegationLifecycle(t *testing.T) {
 	if _, _, err := e.s.Start(tok, StartRequest{Workflow: "nightly"}); status(err) != 403 {
 		t.Fatalf("token start of a delegated workflow: %v", err)
 	}
-	if err := e.s.RevokeDelegation(alice, "dlg-nightly"); err != nil {
+	if err := e.s.RevokeDelegation(alice, "nightly", "dlg-nightly"); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := e.s.Start(alice, StartRequest{Workflow: "nightly"}); status(err) != 403 {
@@ -198,7 +198,8 @@ func TestLifetimeCeilingsFollowTheC14Row(t *testing.T) {
 }
 
 func TestDelegationRefusesOtherWorkflowsAndPeople(t *testing.T) {
-	e, _ := delegEnv(t, "open")
+	e, pp := delegEnv(t, "open")
+	pp.set("bob", "read", "write", "query")
 	alice, bob := sess("A", "alice"), sess("A", "bob")
 	e.create(alice, []byte(schedDef))
 	other := strings.Replace(strings.Replace(schedDef, `"id":"nightly"`, `"id":"other"`, 1), `"title":"Nightly"`, `"title":"Other"`, 1)
@@ -210,15 +211,53 @@ func TestDelegationRefusesOtherWorkflowsAndPeople(t *testing.T) {
 	if _, _, err := e.s.Start(bob, StartRequest{Workflow: "other"}); status(err) != 403 {
 		t.Fatalf("a definition naming another workflow's delegation must be refused: %v", err)
 	}
-	// bob cannot approve, review or revoke alice's
-	if _, err := e.s.CreateDelegation(bob, "nightly", DelegationRequest{}); status(err) != 404 {
-		t.Fatalf("bob approves alice's workflow: %v", err)
+	// bob approves his own workflow's delegation of the same name: it is a separate record, alice's is untouched (R64-02)
+	if _, err := e.s.CreateDelegation(bob, "other", DelegationRequest{}); err != nil {
+		t.Fatalf("bob approves his own: %v", err)
 	}
-	if err := e.s.RevokeDelegation(bob, "dlg-nightly"); status(err) != 404 {
+	if r, _, err := e.s.Start(alice, StartRequest{Workflow: "nightly"}); err != nil || r == nil {
+		t.Fatalf("alice's delegation must survive bob's: %v", err)
+	}
+	if r, _, err := e.s.Start(bob, StartRequest{Workflow: "other"}); err != nil || r == nil {
+		t.Fatalf("bob's own delegation: %v", err)
+	}
+	if xs, _ := e.s.ListDelegations(alice, "nightly"); len(xs) != 1 || xs[0].Creator != "alice" || xs[0].Status != "active" {
+		t.Fatalf("alice's record changed: %+v", xs)
+	}
+	// bob cannot review or revoke alice's
+	if err := e.s.RevokeDelegation(bob, "nightly", "dlg-nightly"); status(err) != 404 {
 		t.Fatalf("bob revokes: %v", err)
 	}
-	if _, err := e.s.ReviewDelegation(bob, "dlg-nightly"); status(err) != 404 {
+	if _, err := e.s.ReviewDelegation(bob, "nightly", "dlg-nightly"); status(err) != 404 {
 		t.Fatalf("bob reviews: %v", err)
+	}
+}
+
+// R64-01: the approval is of one exact definition; an older stored version never runs under it.
+func TestOlderVersionNeverRunsUnderTheDelegation(t *testing.T) {
+	e, _ := delegEnv(t, "open")
+	alice := sess("A", "alice")
+	e.create(alice, []byte(schedDef))
+	v2 := strings.Replace(schedDef, `"query":"up"`, `"query":"up2"`, 1)
+	if _, err := e.s.Update(alice, "nightly", []byte(v2), 0, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.s.CreateDelegation(alice, "nightly", DelegationRequest{}); err != nil { // approves version 2
+		t.Fatal(err)
+	}
+	if _, _, err := e.s.Start(alice, StartRequest{Workflow: "nightly", Version: 1}); status(err) != 403 {
+		t.Fatalf("version 1 was never approved: %v", err)
+	}
+	if _, err := e.s.StartDryRun(alice, StartRequest{Workflow: "nightly", Version: 1}); status(err) != 403 {
+		t.Fatalf("dry run of version 1: %v", err)
+	}
+	if _, err := e.s.StartDryRun(alice, StartRequest{Workflow: "nightly", Version: 2}); err != nil {
+		t.Fatalf("dry run of version 2: %v", err)
+	}
+	for _, v := range []int{0, 2} {
+		if r, _, err := e.s.Start(alice, StartRequest{Workflow: "nightly", Version: v}); err != nil || r == nil {
+			t.Fatalf("version %d: %v", v, err)
+		}
 	}
 }
 
@@ -287,4 +326,34 @@ func TestServiceIdentitiesAreAStubUntilX35(t *testing.T) {
 		t.Fatalf("a token binds a stored identity: %v", err)
 	}
 	var _ = authz.WorkflowType
+}
+
+// S-063, R64-03: a person who loses a right, or is removed, mid run is denied at the next step (run as user).
+func TestRunAsUserIsDeniedAtTheNextStepAfterRoleLoss(t *testing.T) {
+	for name, change := range map[string]func(pp *people){
+		"demoted": func(pp *people) { pp.set("alice", "read") },
+		"removed": func(pp *people) { pp.remove("alice") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, pp := delegEnv(t, "open")
+			alice := sess("A", "alice")
+			gate := make(chan struct{})
+			e.be.queryFn = blockOn(gate)
+			e.create(alice, def("two", `[{"id":"a","type":"query","datasource":"d","language":"promql","query":"up"},{"id":"b","type":"query","datasource":"d","language":"promql","query":"up"}]`, ""))
+			r, _, err := e.s.Start(alice, StartRequest{Workflow: "two"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			e.waitState(alice, r.ID, StateRunning)
+			change(pp)
+			close(gate)
+			got := e.waitTerminal(alice, r.ID)
+			if got.State == StateSucceeded || got.Error == nil || got.Error.Class != ClassDenied {
+				t.Fatalf("%s %+v", got.State, got.Error)
+			}
+			if n := len(e.be.queries); n > 1 {
+				t.Fatalf("the second step reached the data source after the right was lost: %d queries", n)
+			}
+		})
+	}
 }

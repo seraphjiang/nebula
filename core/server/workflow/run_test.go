@@ -58,7 +58,7 @@ func TestSimpleRunSucceeds(t *testing.T) {
 func TestParametersAreBoundNotInterpolated(t *testing.T) {
 	e := newEnv(t)
 	ctx := sess("A", "alice")
-	e.create(ctx, []byte(`{"format":1,"id":"bound","title":"Bound","params":{"service":{"type":"string","required":true}},
+	e.create(ctx, []byte(`{"format":1,"id":"bound","title":"Bound","params":{"service":{"type":"string","required":true,"enum":["checkout-api","search"]}},
 	 "run":{"as":{"kind":"user"},"maxRuntimeMs":30000},
 	 "steps":[{"id":"q","type":"query","datasource":"prom","language":"promql","query":"up{service=\"${params.service}\"}"}]}`))
 	if r := e.runWait(ctx, "bound", map[string]any{"service": "checkout-api"}); r.State != StateSucceeded {
@@ -70,9 +70,8 @@ func TestParametersAreBoundNotInterpolated(t *testing.T) {
 	// a value that would add a clause, a quote, a comment or a space is never put into the text
 	for _, bad := range []string{`x"} or up{a="`, "a b", "a--b", "a/*b", "a;b", "a|b", "{x}", "a'b", "\\"} {
 		n := len(e.be.queries)
-		r := e.runWait(ctx, "bound", map[string]any{"service": bad})
-		if r.State != StateFailed || r.Error == nil || r.Error.Class != ClassInvalid {
-			t.Fatalf("%q: state %s err %+v", bad, r.State, r.Error)
+		if _, _, err := e.s.Start(ctx, StartRequest{Workflow: "bound", Params: map[string]any{"service": bad}}); err == nil { // the enum refuses it at the start (R64-04)
+			t.Fatalf("%q must be refused", bad)
 		}
 		if len(e.be.queries) != n {
 			t.Fatalf("%q reached the data source", bad)
@@ -269,5 +268,19 @@ func TestSyncWaitAndPartialResults(t *testing.T) {
 	r2, done, err := e.s.Start(ctx, StartRequest{Workflow: "sync1", Wait: 5 * time.Second})
 	if err != nil || !done || r2.State != StateSucceeded {
 		t.Fatalf("sync: %v %v %+v", err, done, r2)
+	}
+}
+
+// R64-04: a string parameter used in query text must come from a fixed list; a number or boolean may be used as is.
+func TestQueryParametersNeedAnEnum(t *testing.T) {
+	mk := func(param string) []byte {
+		return []byte(`{"format":1,"id":"p","title":"P","params":{"x":` + param + `},"run":{"as":{"kind":"user"},"maxRuntimeMs":30000},
+		 "steps":[{"id":"q","type":"query","datasource":"d","language":"promql","query":"up{a=\"${params.x}\"}"}]}`)
+	}
+	for param, ok := range map[string]bool{`{"type":"string"}`: false, `{"type":"string","enum":["a"]}`: true, `{"type":"integer"}`: true, `{"type":"boolean"}`: true} {
+		ps, _ := Validate(mk(param), ValidateOptions{})
+		if (len(ps) == 0) != ok {
+			t.Errorf("%s: problems %v, want ok=%v", param, ps, ok)
+		}
 	}
 }

@@ -109,7 +109,7 @@ func (s *Service) Module() httpapi.Module {
 			if r.DryRun {
 				return nil, nil
 			}
-			return nil, s.RevokeDelegation(ctx, strings.TrimSpace(r.Path["delegationId"]))
+			return nil, s.RevokeDelegation(ctx, r.Path["id"], strings.TrimSpace(r.Path["delegationId"]))
 		},
 	}}
 }

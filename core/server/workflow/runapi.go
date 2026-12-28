@@ -63,7 +63,7 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (run *Run, done b
 	}
 	switch def.Run.As.Kind {
 	case "creator":
-		delegation, err = s.checkDelegation(ctx, p.TenantID, def.ID, def.Run.As.Delegation)
+		delegation, err = s.checkDelegation(ctx, p.TenantID, def.ID, def.Run.As.Delegation, w.Version)
 		if err != nil {
 			return nil, false, err
 		}
@@ -402,6 +402,14 @@ func (s *Service) StartDryRun(ctx context.Context, req StartRequest) (map[string
 	}
 	if _, perr := ResolveParams(def, req.Params); perr != nil {
 		return nil, perr
+	}
+	if def.Run.As.Kind == "creator" {
+		if p.AuthMethod != tenant.AuthSession {
+			return nil, apierr.Forbidden("session_required", "this workflow runs with a stored identity, so it can only be started from a signed-in session", "Open it in the workflow editor and press Run.")
+		}
+		if _, err := s.checkDelegation(ctx, p.TenantID, def.ID, def.Run.As.Delegation, w.Version); err != nil {
+			return nil, err
+		}
 	}
 	return map[string]any{"dryRun": true, "workflow": RunWorkflow{ID: w.ID, Version: w.Version, Hash: w.Hash}, "trigger": trigger}, nil
 }

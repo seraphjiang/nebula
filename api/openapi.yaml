@@ -2070,7 +2070,9 @@ paths:
       responses:
         "200": { description: Recorded, content: { application/json: { schema: { $ref: "#/components/schemas/WorkflowDelegation" } } } }
         default: { $ref: "#/components/responses/Error" }
-  /v1/workflow-delegations/{delegationId}:
+  /v1/workflows/{id}/delegations/{delegationId}:
+    parameters:
+      - { $ref: "#/components/parameters/WorkflowId" }
     delete:
       operationId: revokeWorkflowDelegation
       x-nebula-authz: { check: resource }

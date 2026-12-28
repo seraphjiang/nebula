@@ -6,7 +6,7 @@
   "description": "Runs one PromQL query, reshapes the series, stores them in a dataset and refreshes the dashboard that reads it.",
   "params": {
     "window": { "type": "duration", "default": "15m", "description": "How far back the query looks." },
-    "service": { "type": "string", "default": "checkout", "maxLength": 64 }
+    "service": { "type": "string", "default": "checkout", "enum": ["checkout", "search", "payments"], "maxLength": 64 }
   },
   "run": { "as": { "kind": "service", "identity": "svc-dashboard-refresh" }, "mode": "async", "maxRuntimeMs": 120000, "stepTimeoutMs": 30000, "memoryMb": 128, "maxRows": 200000, "executorClass": "default" },
   "triggers": [

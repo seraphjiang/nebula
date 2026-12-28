@@ -573,6 +573,15 @@ func (s *sem) checkString(str, p string, sc *vscope, vars map[string]bool, query
 				}
 			}
 		}
+		if queryText {
+			// a value in query text is a word the starter picks (table, index, metric): it must come from a fixed list in the definition,
+			// unless it is a number or a flag (R64-04)
+			for _, n := range a.Params {
+				if pd, ok := s.d.Params[n]; ok && pd.Type != "integer" && pd.Type != "number" && pd.Type != "boolean" && len(pd.Enum) == 0 {
+					s.c.add("WF020", p, "a parameter used in query text must have an enum (or be a number or boolean): "+n)
+				}
+			}
+		}
 		if queryText && len(a.Steps) > 0 {
 			s.c.add("WF020", p, "query text may use parameters and loop variables only, never the output of another step")
 		}

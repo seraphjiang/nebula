@@ -6,9 +6,11 @@ import (
 	"io"
 	"time"
 
+	"nebula.dev/nebula/core/server/auth"
 	"nebula.dev/nebula/core/server/config"
 	"nebula.dev/nebula/core/server/httpapi"
 	"nebula.dev/nebula/core/server/query"
+	"nebula.dev/nebula/core/server/tenant"
 	"nebula.dev/nebula/core/server/workflow"
 )
 
@@ -59,6 +61,10 @@ func init() {
 				}
 			}
 			o.Backends = workflowBackends{env.Services}
+			if env.Services.Identity != nil {
+				// the run's identity is read again before each step: a person who is disabled, removed or loses a role stops at the next step
+				o.Principals = identityResolver{env.Services.Identity}
+			}
 			svc, err := workflow.Open(env.DBDir, o)
 			if err != nil {
 				return httpapi.Module{}, nil, err
@@ -92,4 +98,11 @@ func (workflowBackends) Refresh(context.Context, string, string, map[string]any)
 }
 func (workflowBackends) Action(context.Context, string, string, map[string]any) (any, error) {
 	return nil, workflow.ErrUnavailable
+}
+
+// identityResolver gives the workflow engine the current rights of a person (S-063, R64-03).
+type identityResolver struct{ s *auth.Service }
+
+func (r identityResolver) Resolve(ctx context.Context, tenantID, userID string) (tenant.Principal, bool, error) {
+	return r.s.CurrentPrincipal(ctx, tenantID, userID)
 }

@@ -47,7 +47,7 @@ var migrations = []string{
 		tenant TEXT NOT NULL, id TEXT NOT NULL, workflow TEXT NOT NULL, creator TEXT NOT NULL, binding_hash TEXT NOT NULL, children TEXT NOT NULL,
 		ceiling TEXT NOT NULL, level TEXT NOT NULL, approver TEXT NOT NULL DEFAULT '', approved_at TEXT NOT NULL, expires_at TEXT NOT NULL,
 		last_reviewed_at TEXT NOT NULL, revoked_at TEXT NOT NULL DEFAULT '', revoked_reason TEXT NOT NULL DEFAULT '',
-		PRIMARY KEY (tenant, id))`,
+		PRIMARY KEY (tenant, workflow, id))`,
 }
 
 type db struct{ *sql.DB }

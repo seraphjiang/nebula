@@ -325,9 +325,13 @@ func (rc *runCtl) principal(ctx context.Context) (tenant.Principal, error) {
 		if !found {
 			return tenant.Principal{}, errNoAccess
 		}
-		return narrow(cur, rc.allowed, "run:"+rc.run.ID), nil
+		np := narrow(cur, rc.allowed, "run:"+rc.run.ID)
+		if rc.starter.Datasources != nil { // a token limited to some data sources keeps that limit for the whole run
+			np.Datasources = rc.starter.Datasources
+		}
+		return np, nil
 	case "creator":
-		x, err := s.checkDelegation(ctx, rc.tenant, rc.run.Workflow.ID, rc.delegation)
+		x, err := s.checkDelegation(ctx, rc.tenant, rc.run.Workflow.ID, rc.delegation, rc.run.Workflow.Version)
 		if err != nil {
 			return tenant.Principal{}, errNoAccess
 		}

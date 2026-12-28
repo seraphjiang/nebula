@@ -67,7 +67,7 @@ func (d *db) putDelegation(ctx context.Context, tenantID string, x *Delegation) 
 	ce, _ := json.Marshal(x.Ceiling)
 	_, err := d.ExecContext(ctx, `INSERT INTO wf_delegations(tenant,id,workflow,creator,binding_hash,children,ceiling,level,approver,approved_at,expires_at,last_reviewed_at)
 		VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
-		ON CONFLICT(tenant,id) DO UPDATE SET workflow=excluded.workflow, creator=excluded.creator, binding_hash=excluded.binding_hash, children=excluded.children,
+		ON CONFLICT(tenant,workflow,id) DO UPDATE SET creator=excluded.creator, binding_hash=excluded.binding_hash, children=excluded.children,
 		  ceiling=excluded.ceiling, level=excluded.level, approver=excluded.approver, approved_at=excluded.approved_at, expires_at=excluded.expires_at,
 		  last_reviewed_at=excluded.last_reviewed_at, revoked_at='', revoked_reason=''`,
 		tenantID, x.ID, x.Workflow, x.Creator, x.BindingHash, string(ch), string(ce), x.Level, x.Approver, ts(x.ApprovedAt), ts(x.ExpiresAt), ts(x.LastReviewedAt))
@@ -91,8 +91,9 @@ func scanDelegation(sc interface{ Scan(...any) error }) (*Delegation, error) {
 
 const delegCols = `id, workflow, creator, binding_hash, children, ceiling, level, approver, approved_at, expires_at, last_reviewed_at, revoked_at, revoked_reason`
 
-func (d *db) getDelegation(ctx context.Context, tenantID, id string) (*Delegation, error) {
-	x, err := scanDelegation(d.QueryRowContext(ctx, `SELECT `+delegCols+` FROM wf_delegations WHERE tenant=? AND id=?`, tenantID, id))
+// getDelegation is keyed by (tenant, workflow, id): the name a definition chooses is private to that workflow (R64-02).
+func (d *db) getDelegation(ctx context.Context, tenantID, workflowID, id string) (*Delegation, error) {
+	x, err := scanDelegation(d.QueryRowContext(ctx, `SELECT `+delegCols+` FROM wf_delegations WHERE tenant=? AND workflow=? AND id=?`, tenantID, workflowID, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -124,7 +125,12 @@ func (d *db) listDelegations(ctx context.Context, tenantID, workflow string) ([]
 
 // bindingHashOf computes the binding hash of a stored workflow including its pinned children (recursively, depth bounded).
 func (s *Service) bindingHashOf(ctx context.Context, tenantID, id string, depth int) (hash string, children map[string]string, err error) {
-	w, err := s.db.getDef(ctx, tenantID, id, 0)
+	return s.bindingHashOfVersion(ctx, tenantID, id, 0, depth)
+}
+
+// bindingHashOfVersion hashes one exact stored version of the workflow (0: the latest); its children are the latest versions, pinned by hash.
+func (s *Service) bindingHashOfVersion(ctx context.Context, tenantID, id string, version, depth int) (hash string, children map[string]string, err error) {
+	w, err := s.db.getDef(ctx, tenantID, id, version)
 	if err != nil {
 		return "", nil, err
 	}
@@ -222,12 +228,12 @@ func (s *Service) CreateDelegation(ctx context.Context, workflowID string, req D
 }
 
 // Review records that the creator looked at the delegation again (needs the same access as creating it).
-func (s *Service) ReviewDelegation(ctx context.Context, id string) (*Delegation, error) {
+func (s *Service) ReviewDelegation(ctx context.Context, workflowID, id string) (*Delegation, error) {
 	p, err := principalOf(ctx)
 	if err != nil {
 		return nil, err
 	}
-	x, err := s.db.getDelegation(ctx, p.TenantID, id)
+	x, err := s.db.getDelegation(ctx, p.TenantID, workflowID, id)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -240,7 +246,7 @@ func (s *Service) ReviewDelegation(ctx context.Context, id string) (*Delegation,
 	}
 	now := s.o.Now()
 	err = s.auditThen(ctx, audit.Entry{Action: "workflow.bind", Target: "workflow/" + x.Workflow, Detail: map[string]any{"delegation": id, "review": true}}, func() error {
-		_, e := s.db.ExecContext(ctx, `UPDATE wf_delegations SET last_reviewed_at=? WHERE tenant=? AND id=? AND revoked_at=''`, ts(now), p.TenantID, id)
+		_, e := s.db.ExecContext(ctx, `UPDATE wf_delegations SET last_reviewed_at=? WHERE tenant=? AND workflow=? AND id=? AND revoked_at=''`, ts(now), p.TenantID, x.Workflow, id)
 		return e
 	})
 	if err != nil {
@@ -280,12 +286,12 @@ func (s *Service) ListDelegations(ctx context.Context, workflowID string) ([]*De
 }
 
 // RevokeDelegation ends the authority (the creator, or anyone holding write on the workflow) and cancels runs that use it.
-func (s *Service) RevokeDelegation(ctx context.Context, id string) error {
+func (s *Service) RevokeDelegation(ctx context.Context, workflowID, id string) error {
 	p, err := principalOf(ctx)
 	if err != nil {
 		return err
 	}
-	x, err := s.db.getDelegation(ctx, p.TenantID, id)
+	x, err := s.db.getDelegation(ctx, p.TenantID, workflowID, id)
 	if err != nil {
 		return mapErr(err)
 	}
@@ -297,7 +303,7 @@ func (s *Service) RevokeDelegation(ctx context.Context, id string) error {
 
 func (s *Service) revoke(ctx context.Context, tenantID string, x *Delegation, reason, actor string) error {
 	err := s.auditThen(ctx, audit.Entry{Action: "workflow.bind", Target: "workflow/" + x.Workflow, Tenant: tenantID, Actor: actor, Detail: map[string]any{"delegation": x.ID, "revoked": true, "reason": reason}}, func() error {
-		_, e := s.db.ExecContext(ctx, `UPDATE wf_delegations SET revoked_at=?, revoked_reason=? WHERE tenant=? AND id=? AND revoked_at=''`, ts(s.o.Now()), reason, tenantID, x.ID)
+		_, e := s.db.ExecContext(ctx, `UPDATE wf_delegations SET revoked_at=?, revoked_reason=? WHERE tenant=? AND workflow=? AND id=? AND revoked_at=''`, ts(s.o.Now()), reason, tenantID, x.Workflow, x.ID)
 		return e
 	})
 	if err != nil {
@@ -347,13 +353,20 @@ func (s *Service) statusOf(ctx context.Context, tenantID string, x *Delegation) 
 }
 
 // checkDelegation is the live check of a start (and of a child call): active, bound to this exact definition and children.
-func (s *Service) checkDelegation(ctx context.Context, tenantID, workflowID, id string) (*Delegation, error) {
-	x, err := s.db.getDelegation(ctx, tenantID, id)
-	if err != nil || x.Workflow != workflowID { // a delegation of another workflow is never valid here (R55-02)
+//
+// version is the exact stored version that will run (0: the latest). The approved hash must equal the hash of THAT version, so an older
+// stored version never runs under an authority nobody approved for it (R64-01).
+func (s *Service) checkDelegation(ctx context.Context, tenantID, workflowID, id string, version int) (*Delegation, error) {
+	x, err := s.db.getDelegation(ctx, tenantID, workflowID, id) // a delegation of another workflow is never found here (R55-02, R64-02)
+	if err != nil {
 		return nil, errDelegationMissing
 	}
 	s.statusOf(ctx, tenantID, x)
 	if x.Status != "active" {
+		return nil, errDelegationMissing
+	}
+	h, _, err := s.bindingHashOfVersion(ctx, tenantID, workflowID, version, 0)
+	if err != nil || h != x.BindingHash {
 		return nil, errDelegationMissing
 	}
 	return x, nil

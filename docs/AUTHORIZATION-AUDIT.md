@@ -205,7 +205,7 @@ Scope source DEFAULT meant the spec default applied (S-032); since X38 the build
 | POST `/v1/workflow-runs/{runId}/cancel` | cancelWorkflowRun | write | explicit | tool, approval | resource | starter or writer of the workflow |
 | GET `/v1/workflows/{id}/delegations` | listWorkflowDelegations | read | explicit | tool | resource | needs read on the workflow |
 | POST `/v1/workflows/{id}/delegations` | createWorkflowDelegation | write | explicit | no | resource | session only; needs write; hash bound, capped at the creator's scopes, expiring |
-| DELETE `/v1/workflow-delegations/{delegationId}` | revokeWorkflowDelegation | write | explicit | no | resource | session only; needs write; cancels runs using it |
+| DELETE `/v1/workflows/{id}/delegations/{delegationId}` | revokeWorkflowDelegation | write | explicit | no | resource | session only; needs write; cancels runs using it |
 <!-- matrix:end -->
 
 ## 5. Coverage target
