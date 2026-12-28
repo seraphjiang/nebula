@@ -152,7 +152,13 @@
     var t = cur && cur.theme; if (!t || !hostEl) return;
     var st = hostEl.style, i;
     try {
-      st.colorScheme = t.mode === "dark" ? "dark" : "light";
+      var scheme = t.mode === "dark" ? "dark" : "light";
+      st.colorScheme = scheme;
+      // X25.55: the document root follows the theme too. The shell sets the same colour-scheme on the iframe element; when the two agree the
+      // browser paints the frame transparent, when they differ it paints an opaque canvas (the white box in dark mode).
+      D.documentElement.style.colorScheme = scheme;
+      st.color = String(t.text || ""); st.fontFamily = "var(--nb-font, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif)"; st.fontSize = "13px"; st.lineHeight = "1.4";
+      st.setProperty("--nb-scheme", scheme);
       st.setProperty("--nb-fg", String(t.text || "")); st.setProperty("--nb-border", String(t.grid || ""));
       if (t.status) { st.setProperty("--nb-success", String(t.status.ok)); st.setProperty("--nb-warning", String(t.status.warn)); st.setProperty("--nb-danger", String(t.status.error)); st.setProperty("--nb-info", String(t.status.info)); }
       if (isArray(t.series)) for (i = 0; i < t.series.length && i < 16; i++) st.setProperty("--nb-series-" + (i + 1), String(t.series[i]));

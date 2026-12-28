@@ -13,6 +13,8 @@ import { startServer, installExtension, installCoreExtensions } from "../harness
 import { httpLogin } from "../harness/auth.mjs";
 import { root } from "../harness/env.mjs";
 import { captureRoots } from "../e2e/lib.mjs";
+import { checkA11y, axePath } from "../harness/a11y.mjs";
+import { inflateSync } from "node:zlib";
 
 // the sandbox and the canary make the browser log CSP refusals and aborted requests: that is the point of the test
 test.use({ allowedErrors: { any: [/\b40[034]\b/, /\b409\b/, /Content Security Policy|Content-Security-Policy|Refused to|Unsafe attempt|Blocked a frame|sandbox|example\.invalid|ERR_BLOCKED|ERR_FAILED|ERR_NAME_NOT_RESOLVED/i] } });
@@ -229,3 +231,54 @@ test("with viz.sandbox off a third party pack is blocked again (fail closed) and
     await context.close();
   } finally { await b.srv.stop(); }
 });
+
+// X25.55 (P6-02): the frame follows the theme. It is transparent (no white box in dark mode), its colour-scheme matches the page, the pack
+// gets the colour tokens, and the frame is as high as the panel body. Pixels are read from a real screenshot of the frame.
+function pixel(png, x, y) {
+  let o = 8, w = 0, h = 0, ct = 0; const idat = [];
+  while (o < png.length) { const n = png.readUInt32BE(o), t = png.toString("latin1", o + 4, o + 8); if (t === "IHDR") { w = png.readUInt32BE(o + 8); h = png.readUInt32BE(o + 12); ct = png[o + 17]; } if (t === "IDAT") idat.push(png.subarray(o + 8, o + 8 + n)); o += 12 + n; }
+  const bpp = ct === 6 ? 4 : 3, raw = inflateSync(Buffer.concat(idat)), stride = w * bpp, out = Buffer.alloc(h * stride);
+  for (let r = 0; r < h; r++) {
+    const f = raw[r * (stride + 1)], line = raw.subarray(r * (stride + 1) + 1, (r + 1) * (stride + 1));
+    for (let i = 0; i < stride; i++) {
+      const a = i >= bpp ? out[r * stride + i - bpp] : 0, up = r ? out[(r - 1) * stride + i] : 0, c = i >= bpp && r ? out[(r - 1) * stride + i - bpp] : 0;
+      const pa = Math.abs(up - c), pb = Math.abs(a - c), pc = Math.abs(a + up - 2 * c);
+      out[r * stride + i] = (line[i] + (f === 0 ? 0 : f === 1 ? a : f === 2 ? up : f === 3 ? (a + up) >> 1 : (pa <= pb && pa <= pc ? a : pb <= pc ? up : c))) & 255;
+    }
+  }
+  const i = y * stride + x * bpp; return [out[i], out[i + 1], out[i + 2]];
+}
+for (const [name, scheme, vp] of [["light 1280", "light", { width: 1280, height: 800 }], ["dark 1280", "dark", { width: 1280, height: 800 }], ["dark 390", "dark", { width: 390, height: 844 }]]) {
+  test(`the sandbox frame is transparent, themed and as high as its panel (${name})`, async ({ browser }, testInfo) => {
+    const b = await boot({ fixtures: [FIX("viz-sbx-benign")] });
+    try {
+      await approve(b, "acme.viz-sbx-benign", ["viz:render", "kv"]);
+      await dashboard(b, [["benign", "Benign panel", "acme.viz.sbx-benign", "cats"]]);
+      const context = await browser.newContext({ baseURL: b.srv.url, storageState: b.storageState, viewport: vp, colorScheme: scheme });
+      await context.addInitScript({ path: axePath });
+      await captureRoots(context, { forceOpen: true });
+      await context.addInitScript((t) => { try { sessionStorage.setItem("nebula.token", t); } catch { /* blocked */ } }, b.token);
+      const page = await context.newPage();
+      await page.goto(b.srv.url + "/dashboards/sbx");
+      await page.waitForSelector("html[data-ready]");
+      const [f] = await frameOf(page);
+      await expect(f.getByTestId("benign-rows")).toHaveText(new RegExp(`:${scheme}$`), { timeout: 20000 });
+      const el = page.locator("iframe[data-sandbox-frame]");
+      // the frame appears with a short fade; wait until it is fully shown and its box settled (poll, no fixed sleep)
+      await expect.poll(() => el.evaluate((e) => getComputedStyle(e).opacity), { timeout: 10000 }).toBe("1");
+      await expect.poll(() => el.evaluate((e) => getComputedStyle(e).colorScheme)).toBe(scheme);
+      await expect.poll(() => f.evaluate(() => document.documentElement.style.colorScheme)).toBe(scheme);
+      // the pack gets the tokens and a readable font/colour
+      const tok = await f.evaluate(() => { const h = document.body.lastElementChild; const cs = getComputedStyle(h); return { fg: cs.getPropertyValue("--nb-fg").trim(), s1: cs.getPropertyValue("--nb-series-1").trim(), scheme: cs.getPropertyValue("--nb-scheme").trim(), font: cs.fontFamily }; });
+      expect(tok.fg).not.toBe(""); expect(tok.s1).not.toBe(""); expect(tok.scheme).toBe(scheme); expect(tok.font).not.toMatch(/^"?Times/i);
+      // the frame is as high as the viz stage of its panel
+      await expect.poll(async () => { const [fh, sh] = await Promise.all([el.evaluate((e) => e.getBoundingClientRect().height), page.locator('[data-panel="benign"] [data-testid=viz-stage]').evaluate((e) => e.getBoundingClientRect().height)]); return Math.abs(fh - sh) <= 1 && fh > 100; }).toBe(true);
+      // transparent: a pixel in the empty lower right corner of the frame is the card colour, not white (dark) 
+      await el.scrollIntoViewIfNeeded();
+      await expect.poll(async () => { const png = await el.screenshot(); const bb = await el.boundingBox(); const [r, g, bl] = pixel(png, Math.floor(bb.width) - 6, Math.floor(bb.height) - 6); const lum = (r + g + bl) / 3; return scheme === "dark" ? lum < 80 : lum > 200; }, { timeout: 10000 }).toBe(true);
+      await checkA11y(page, testInfo, { disable: ["label-content-name-mismatch"] });
+      if (process.env.SBX_SHOTS) await page.screenshot({ path: `${process.env.SBX_SHOTS}/X25-55-sandbox-${scheme}-${vp.width}.png` });
+      await context.close();
+    } finally { await b.srv.stop(); }
+  });
+}
