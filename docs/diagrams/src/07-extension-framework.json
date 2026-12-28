@@ -1,0 +1,232 @@
+{
+ "schema_version": 1,
+ "diagram_type": "architecture",
+ "meta": {
+  "title": "Extension framework",
+  "locale": "en",
+  "output": "07-extension-framework.html",
+  "quality_profile": "showcase"
+ },
+ "layout": {
+  "mode": "grid"
+ },
+ "components": [
+  {
+   "id": "cli",
+   "type": "external",
+   "icon": "terminal",
+   "label": "Author tooling",
+   "sublabel": "nebula ext new, build, validate, pack, sign",
+   "row": 0,
+   "col": 0
+  },
+  {
+   "id": "manifest",
+   "type": "backend",
+   "icon": "briefcase",
+   "label": "Manifest",
+   "sublabel": "Contributes, permissions, dependencies",
+   "row": 0,
+   "col": 1
+  },
+  {
+   "id": "src",
+   "type": "cloud",
+   "icon": "cloud",
+   "label": "Sources",
+   "sublabel": "Catalog, directory, upload, registry, S3",
+   "row": 0,
+   "col": 2
+  },
+  {
+   "id": "store",
+   "type": "database",
+   "icon": "bucket",
+   "label": "Package store",
+   "sublabel": "Local directory or S3, versioned",
+   "row": 0,
+   "col": 3
+  },
+  {
+   "id": "adm",
+   "type": "security",
+   "icon": "filter",
+   "label": "Admission",
+   "sublabel": "Digest, signature, security scan",
+   "row": 1,
+   "col": 0
+  },
+  {
+   "id": "deps",
+   "type": "backend",
+   "icon": "sync",
+   "label": "Dependency planner",
+   "sublabel": "Plan, confirm token, cascades",
+   "row": 1,
+   "col": 1
+  },
+  {
+   "id": "state",
+   "type": "backend",
+   "icon": "flag",
+   "label": "Per-tenant state",
+   "sublabel": "Install, enable, update, roll back, revoke",
+   "row": 1,
+   "col": 2
+  },
+  {
+   "id": "contrib",
+   "type": "backend",
+   "icon": "star",
+   "label": "Contributions",
+   "sublabel": "Nav, commands, datasources, tools, viz",
+   "row": 1,
+   "col": 3
+  },
+  {
+   "id": "web",
+   "type": "frontend",
+   "icon": "globe",
+   "label": "Web runtime",
+   "sublabel": "Shell realm or sandbox frame",
+   "row": 2,
+   "col": 0
+  },
+  {
+   "id": "wasm",
+   "type": "backend",
+   "icon": "terminal",
+   "label": "Server runtime",
+   "sublabel": "WASM with declared permissions",
+   "row": 2,
+   "col": 1
+  },
+  {
+   "id": "viz",
+   "type": "frontend",
+   "icon": "chart",
+   "label": "Visualization packs",
+   "sublabel": "Types declared in the manifest",
+   "row": 2,
+   "col": 2
+  },
+  {
+   "id": "points",
+   "type": "messagebus",
+   "icon": "webhook",
+   "label": "Extension points",
+   "sublabel": "One extension extends another",
+   "row": 2,
+   "col": 3
+  }
+ ],
+ "boundaries": [
+  {
+   "kind": "region",
+   "label": "Admin approves before anything runs",
+   "wraps": [
+    "adm",
+    "deps",
+    "state"
+   ]
+  }
+ ],
+ "connections": [
+  {
+   "id": "e1",
+   "from": "cli",
+   "to": "manifest",
+   "label": "Validates and packs"
+  },
+  {
+   "id": "e2",
+   "from": "manifest",
+   "to": "src",
+   "label": "Published as .nebulaext"
+  },
+  {
+   "id": "e3",
+   "from": "src",
+   "to": "adm",
+   "label": "Fetch and verify",
+   "variant": "emphasis"
+  },
+  {
+   "id": "e4",
+   "from": "adm",
+   "to": "deps",
+   "label": "Admitted package",
+   "variant": "emphasis"
+  },
+  {
+   "id": "e5",
+   "from": "deps",
+   "to": "state",
+   "label": "Approved plan",
+   "variant": "emphasis"
+  },
+  {
+   "id": "e6",
+   "from": "state",
+   "to": "store",
+   "label": "Keeps current and previous",
+   "variant": "dashed"
+  },
+  {
+   "id": "e7",
+   "from": "state",
+   "to": "contrib",
+   "label": "Enabled extensions"
+  },
+  {
+   "id": "e8",
+   "from": "contrib",
+   "to": "web",
+   "label": "Pages, panels, commands"
+  },
+  {
+   "id": "e9",
+   "from": "contrib",
+   "to": "wasm",
+   "label": "Routes, tools"
+  },
+  {
+   "id": "e10",
+   "from": "contrib",
+   "to": "viz",
+   "label": "Visualizations"
+  },
+  {
+   "id": "e11",
+   "from": "deps",
+   "to": "points",
+   "label": "Owner and contributor check",
+   "variant": "dashed"
+  },
+  {
+   "id": "e12",
+   "from": "adm",
+   "to": "state",
+   "label": "Blocked: nothing written",
+   "variant": "security"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "emerald",
+   "title": "Lifecycle",
+   "items": [
+    "Install, enable, disable, update (staged, previous kept), roll back, uninstall.",
+    "A disable or uninstall with dependents needs an explicit cascade and confirm token."
+   ]
+  },
+  {
+   "dot": "cyan",
+   "title": "Same path for every kind",
+   "items": [
+    "Pages, visualization packs, datasource types, query languages and agent tools are all manifest contributions.",
+    "The core has no feature of its own to remove."
+   ]
+  }
+ ]
+}

@@ -1,0 +1,235 @@
+{
+ "schema_version": 1,
+ "diagram_type": "architecture",
+ "meta": {
+  "title": "Micro-frontend framework",
+  "locale": "en",
+  "output": "06-microfrontend.html",
+  "quality_profile": "showcase"
+ },
+ "layout": {
+  "mode": "grid"
+ },
+ "components": [
+  {
+   "id": "boot",
+   "type": "frontend",
+   "icon": "start",
+   "label": "Boot script",
+   "sublabel": "Freezes globals, then loads the shell",
+   "row": 0,
+   "col": 0
+  },
+  {
+   "id": "bootapi",
+   "type": "backend",
+   "icon": "server",
+   "label": "Boot data",
+   "sublabel": "Enabled extensions for this tenant",
+   "row": 0,
+   "col": 1
+  },
+  {
+   "id": "imap",
+   "type": "frontend",
+   "icon": "bookmark",
+   "label": "Import map",
+   "sublabel": "sdk, preact, kit, one per extension",
+   "row": 0,
+   "col": 2
+  },
+  {
+   "id": "csp",
+   "type": "security",
+   "icon": "eye",
+   "label": "Page CSP",
+   "sublabel": "Same origin only, no inline except map",
+   "row": 0,
+   "col": 3
+  },
+  {
+   "id": "shell",
+   "type": "frontend",
+   "icon": "globe",
+   "label": "Shell app",
+   "sublabel": "Router, layout, palette, dialogs",
+   "row": 1,
+   "col": 0
+  },
+  {
+   "id": "host",
+   "type": "frontend",
+   "icon": "frontend",
+   "label": "Extension host element",
+   "sublabel": "One closed shadow root each",
+   "row": 1,
+   "col": 1
+  },
+  {
+   "id": "bundle",
+   "type": "backend",
+   "icon": "download",
+   "label": "Extension bundle",
+   "sublabel": "Authenticated, tenant scoped files",
+   "row": 1,
+   "col": 2
+  },
+  {
+   "id": "kit",
+   "type": "frontend",
+   "icon": "star",
+   "label": "UI kit and tokens",
+   "sublabel": "Themes pass through shadow roots",
+   "row": 1,
+   "col": 3
+  },
+  {
+   "id": "slots",
+   "type": "frontend",
+   "icon": "bookmark",
+   "label": "Contribution slots",
+   "sublabel": "Nav, topbar, commands, settings, panels",
+   "row": 2,
+   "col": 0
+  },
+  {
+   "id": "sdk",
+   "type": "frontend",
+   "icon": "tool",
+   "label": "SDK context",
+   "sublabel": "ctx.api, ui, storage, points",
+   "row": 2,
+   "col": 1
+  },
+  {
+   "id": "points",
+   "type": "messagebus",
+   "icon": "webhook",
+   "label": "Extension points",
+   "sublabel": "Schema checked contributions",
+   "row": 2,
+   "col": 2
+  },
+  {
+   "id": "viz",
+   "type": "external",
+   "icon": "eye",
+   "label": "Visualization loader",
+   "sublabel": "Third-party packs go to a frame",
+   "row": 2,
+   "col": 3
+  }
+ ],
+ "boundaries": [
+  {
+   "kind": "region",
+   "label": "Shell realm",
+   "wraps": [
+    "shell",
+    "host",
+    "bundle",
+    "kit"
+   ]
+  }
+ ],
+ "connections": [
+  {
+   "id": "m1",
+   "from": "boot",
+   "to": "bootapi",
+   "label": "Fetch boot data",
+   "variant": "emphasis"
+  },
+  {
+   "id": "m2",
+   "from": "bootapi",
+   "to": "imap",
+   "label": "Build map"
+  },
+  {
+   "id": "m3",
+   "from": "imap",
+   "to": "bundle",
+   "label": "Resolves @ext/id",
+   "variant": "emphasis"
+  },
+  {
+   "id": "m4",
+   "from": "bundle",
+   "to": "host",
+   "label": "Default export mounts"
+  },
+  {
+   "id": "m5",
+   "from": "shell",
+   "to": "host",
+   "label": "Creates closed root",
+   "variant": "emphasis"
+  },
+  {
+   "id": "m6",
+   "from": "host",
+   "to": "kit",
+   "label": "Adopts styles"
+  },
+  {
+   "id": "m7",
+   "from": "shell",
+   "to": "slots",
+   "label": "Reads contributes"
+  },
+  {
+   "id": "m8",
+   "from": "host",
+   "to": "sdk",
+   "label": "Receives ctx",
+   "variant": "emphasis"
+  },
+  {
+   "id": "m9",
+   "from": "sdk",
+   "to": "points",
+   "label": "provide, contribute",
+   "variant": "dashed"
+  },
+  {
+   "id": "m10",
+   "from": "csp",
+   "to": "bundle",
+   "label": "Blocks other origins",
+   "variant": "security"
+  },
+  {
+   "id": "m11",
+   "from": "shell",
+   "to": "viz",
+   "label": "Pack runtime lookup",
+   "variant": "dashed"
+  },
+  {
+   "id": "m12",
+   "from": "boot",
+   "to": "shell",
+   "label": "Starts after map",
+   "variant": "emphasis"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "cyan",
+   "title": "No rebuild to add a page",
+   "items": [
+    "The import map is built at load from the server's list, so an enabled extension appears on the next page load.",
+    "Extensions bundle their own libraries; only the shared packages come from the core."
+   ]
+  },
+  {
+   "dot": "rose",
+   "title": "Isolation in the same realm",
+   "items": [
+    "Shadow roots are closed and the shell holds the only handle.",
+    "Built-ins and fetch are frozen before any extension code runs."
+   ]
+  }
+ ]
+}

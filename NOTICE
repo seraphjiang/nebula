@@ -1,0 +1,12 @@
+Nebula
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Third-party material included in this repository
+
+Archify (https://github.com/tt-a1i/archify), Apache License 2.0, copyright its authors.
+  The generated files in docs/diagrams/*.html and docs/diagrams/img/*.svg contain Archify's viewer
+  template and runtime. No other Archify code is vendored; the tool itself is not part of this
+  repository (docs/diagrams/README.md explains how to run it).
+
+JetBrains Mono, SIL Open Font License 1.1 (https://www.jetbrains.com/lp/mono/).
+  Embedded as web font data in the same generated diagram files.

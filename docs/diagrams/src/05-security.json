@@ -1,0 +1,285 @@
+{
+ "schema_version": 1,
+ "diagram_type": "architecture",
+ "meta": {
+  "title": "Security design and interfaces",
+  "locale": "en",
+  "output": "05-security.html",
+  "quality_profile": "showcase"
+ },
+ "layout": {
+  "mode": "grid"
+ },
+ "components": [
+  {
+   "id": "caller",
+   "type": "external",
+   "icon": "person",
+   "label": "Callers",
+   "sublabel": "Browser, token, agent, proxy",
+   "row": 0,
+   "col": 0
+  },
+  {
+   "id": "authn",
+   "type": "security",
+   "icon": "key",
+   "label": "Authentication",
+   "sublabel": "Password, tokens, OAuth, OIDC, proxy",
+   "row": 0,
+   "col": 1
+  },
+  {
+   "id": "policy",
+   "type": "security",
+   "icon": "lock",
+   "label": "Policy engine",
+   "sublabel": "Ceiling, type gate, roles, owner, ACL",
+   "row": 0,
+   "col": 2
+  },
+  {
+   "id": "level",
+   "type": "security",
+   "icon": "flag",
+   "label": "Security level",
+   "sublabel": "One way: open to hardened",
+   "row": 0,
+   "col": 3
+  },
+  {
+   "id": "frame",
+   "type": "external",
+   "icon": "frontend",
+   "label": "Sandbox frame",
+   "sublabel": "Opaque origin, no network",
+   "row": 1,
+   "col": 0
+  },
+  {
+   "id": "token",
+   "type": "security",
+   "icon": "key",
+   "label": "Extension-bound token",
+   "sublabel": "10 min, one extension, storage only",
+   "row": 1,
+   "col": 1
+  },
+  {
+   "id": "share",
+   "type": "security",
+   "icon": "person",
+   "label": "Sharing",
+   "sublabel": "Owner only by default, grants",
+   "row": 1,
+   "col": 2
+  },
+  {
+   "id": "audit",
+   "type": "database",
+   "icon": "doc",
+   "label": "Audit chain",
+   "sublabel": "Hash chained, insert only",
+   "row": 1,
+   "col": 3
+  },
+  {
+   "id": "csp",
+   "type": "frontend",
+   "icon": "eye",
+   "label": "Shell hardening",
+   "sublabel": "Strict CSP, closed roots, frozen globals",
+   "row": 2,
+   "col": 0
+  },
+  {
+   "id": "adm",
+   "type": "security",
+   "icon": "filter",
+   "label": "Admission",
+   "sublabel": "Signature, scan, level check",
+   "row": 2,
+   "col": 1
+  },
+  {
+   "id": "net",
+   "type": "security",
+   "icon": "gateway",
+   "label": "Network guard",
+   "sublabel": "Checks the resolved address",
+   "row": 2,
+   "col": 2
+  },
+  {
+   "id": "vault",
+   "type": "database",
+   "icon": "lock",
+   "label": "Vault",
+   "sublabel": "Write-only secrets",
+   "row": 2,
+   "col": 3
+  },
+  {
+   "id": "egress",
+   "type": "security",
+   "icon": "filter",
+   "label": "Agent egress redaction",
+   "sublabel": "One pass before any model call",
+   "row": 3,
+   "col": 1
+  },
+  {
+   "id": "out",
+   "type": "external",
+   "icon": "cloud",
+   "label": "Outside services",
+   "sublabel": "Datasources and model providers",
+   "row": 3,
+   "col": 0
+  }
+ ],
+ "boundaries": [
+  {
+   "kind": "security-group",
+   "label": "Untrusted: browser code and callers",
+   "wraps": [
+    "caller",
+    "frame"
+   ]
+  },
+  {
+   "kind": "region",
+   "label": "Core server trust zone",
+   "wraps": [
+    "authn",
+    "policy",
+    "level",
+    "token",
+    "share",
+    "audit",
+    "adm",
+    "net",
+    "vault",
+    "egress"
+   ]
+  }
+ ],
+ "connections": [
+  {
+   "id": "s1",
+   "from": "caller",
+   "to": "authn",
+   "label": "Credential",
+   "variant": "security"
+  },
+  {
+   "id": "s2",
+   "from": "authn",
+   "to": "policy",
+   "label": "Principal",
+   "variant": "emphasis"
+  },
+  {
+   "id": "s3",
+   "from": "policy",
+   "to": "share",
+   "label": "Grants",
+   "variant": "emphasis"
+  },
+  {
+   "id": "s4",
+   "from": "level",
+   "to": "policy",
+   "label": "Floors",
+   "variant": "security"
+  },
+  {
+   "id": "s5",
+   "from": "policy",
+   "to": "audit",
+   "label": "Decisions, changes",
+   "variant": "dashed"
+  },
+  {
+   "id": "s6",
+   "from": "frame",
+   "to": "csp",
+   "label": "Bridge messages only",
+   "variant": "security"
+  },
+  {
+   "id": "s7",
+   "from": "csp",
+   "to": "token",
+   "label": "Shell asks for a token",
+   "variant": "security"
+  },
+  {
+   "id": "s8",
+   "from": "token",
+   "to": "policy",
+   "label": "Allowed operations only",
+   "variant": "security"
+  },
+  {
+   "id": "s9",
+   "from": "adm",
+   "to": "level",
+   "label": "Level blocks extensions",
+   "variant": "security"
+  },
+  {
+   "id": "s10",
+   "from": "vault",
+   "to": "net",
+   "label": "Credentials to connector"
+  },
+  {
+   "id": "s11",
+   "from": "net",
+   "to": "out",
+   "label": "Allowed addresses only",
+   "variant": "emphasis"
+  },
+  {
+   "id": "s12",
+   "from": "egress",
+   "to": "out",
+   "label": "Redacted prompt",
+   "variant": "security"
+  },
+  {
+   "id": "s13",
+   "from": "egress",
+   "to": "audit",
+   "label": "Payload hash and size",
+   "variant": "dashed"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "rose",
+   "title": "Fail closed",
+   "items": [
+    "Every operation is authenticated except health and shell assets.",
+    "The tenant comes only from the credential, a cross-tenant lookup answers 404."
+   ]
+  },
+  {
+   "dot": "violet",
+   "title": "Ratchet",
+   "items": [
+    "A level can be raised one step at a time and is stored in three places.",
+    "Config, flags and backups cannot lower it."
+   ]
+  },
+  {
+   "dot": "amber",
+   "title": "Honest limit",
+   "items": [
+    "First-party code runs in the shell realm, so the closed roots protect siblings, not the page.",
+    "Only the sandbox frame is a boundary against hostile code."
+   ]
+  }
+ ]
+}

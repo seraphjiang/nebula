@@ -1,0 +1,214 @@
+{
+ "schema_version": 1,
+ "diagram_type": "sequence",
+ "meta": {
+  "title": "Data flow: a query from the UI",
+  "locale": "en",
+  "output": "02-dataflow-query.html",
+  "quality_profile": "showcase"
+ },
+ "participants": [
+  {
+   "id": "ui",
+   "type": "frontend",
+   "label": "Browser",
+   "sublabel": "Panel or palette"
+  },
+  {
+   "id": "api",
+   "type": "backend",
+   "label": "HTTP API",
+   "sublabel": "Spec validation"
+  },
+  {
+   "id": "authn",
+   "type": "security",
+   "label": "Authn",
+   "sublabel": "Who is calling"
+  },
+  {
+   "id": "authz",
+   "type": "security",
+   "label": "Authz",
+   "sublabel": "Scope and datasource"
+  },
+  {
+   "id": "qry",
+   "type": "backend",
+   "label": "Query router",
+   "sublabel": "Language checks"
+  },
+  {
+   "id": "conn",
+   "type": "backend",
+   "label": "Connector",
+   "sublabel": "Network guard"
+  },
+  {
+   "id": "vault",
+   "type": "database",
+   "label": "Vault",
+   "sublabel": "Credentials"
+  },
+  {
+   "id": "ds",
+   "type": "external",
+   "label": "Datasource",
+   "sublabel": "Remote system"
+  }
+ ],
+ "segments": [
+  {
+   "from": 150,
+   "to": 308,
+   "label": "Authenticate and authorize"
+  },
+  {
+   "from": 310,
+   "to": 372,
+   "label": "Validate and route"
+  },
+  {
+   "from": 374,
+   "to": 500,
+   "label": "Connect"
+  },
+  {
+   "from": 502,
+   "to": 600,
+   "label": "Return"
+  }
+ ],
+ "messages": [
+  {
+   "id": "q1",
+   "from": "ui",
+   "to": "api",
+   "y": 165,
+   "label": "POST /v1/query",
+   "variant": "emphasis"
+  },
+  {
+   "id": "q2",
+   "from": "api",
+   "to": "authn",
+   "y": 197,
+   "label": "Check credential",
+   "variant": "security"
+  },
+  {
+   "id": "q3",
+   "from": "authn",
+   "to": "api",
+   "y": 229,
+   "label": "Principal and tenant",
+   "variant": "return"
+  },
+  {
+   "id": "q4",
+   "from": "api",
+   "to": "authz",
+   "y": 261,
+   "label": "Scope query, datasource",
+   "variant": "security"
+  },
+  {
+   "id": "q5",
+   "from": "authz",
+   "to": "api",
+   "y": 293,
+   "label": "Allow, or 403 or 404",
+   "variant": "return"
+  },
+  {
+   "id": "q6",
+   "from": "api",
+   "to": "qry",
+   "y": 325,
+   "label": "Validate and normalize text",
+   "variant": "default"
+  },
+  {
+   "id": "q8",
+   "from": "qry",
+   "to": "conn",
+   "y": 357,
+   "label": "Run on default datasource",
+   "variant": "emphasis"
+  },
+  {
+   "id": "q9",
+   "from": "conn",
+   "to": "vault",
+   "y": 389,
+   "label": "Read secret",
+   "variant": "default"
+  },
+  {
+   "id": "q10",
+   "from": "vault",
+   "to": "conn",
+   "y": 421,
+   "label": "Secret, never returned",
+   "variant": "return"
+  },
+  {
+   "id": "q11",
+   "from": "conn",
+   "to": "ds",
+   "y": 453,
+   "label": "Dial after address check",
+   "variant": "emphasis"
+  },
+  {
+   "id": "q12",
+   "from": "ds",
+   "to": "conn",
+   "y": 485,
+   "label": "Rows",
+   "variant": "return"
+  },
+  {
+   "id": "q13",
+   "from": "conn",
+   "to": "qry",
+   "y": 517,
+   "label": "Frame with shape",
+   "variant": "return"
+  },
+  {
+   "id": "q14",
+   "from": "qry",
+   "to": "api",
+   "y": 549,
+   "label": "Frame, row cap",
+   "variant": "return"
+  },
+  {
+   "id": "q15",
+   "from": "api",
+   "to": "ui",
+   "y": 581,
+   "label": "200 with frames",
+   "variant": "return"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "rose",
+   "title": "Where it stops",
+   "items": [
+    "No credential or wrong scope: refused before any parsing of the query.",
+    "An address the operator blocks (loopback, metadata, private ranges) is refused at dial time."
+   ]
+  },
+  {
+   "dot": "cyan",
+   "title": "What the caller never gets",
+   "items": [
+    "Datasource secrets stay in the vault.",
+    "The tenant is taken from the credential, not from the request."
+   ]
+  }
+ ]
+}
