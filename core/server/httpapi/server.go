@@ -26,6 +26,7 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"nebula.dev/nebula/core/schemasafe"
 	"nebula.dev/nebula/core/server/apierr"
+	"nebula.dev/nebula/core/server/corr"
 	"nebula.dev/nebula/core/server/extensions"
 	"nebula.dev/nebula/core/server/manifest"
 	"nebula.dev/nebula/core/server/spec"
@@ -248,18 +249,21 @@ func (s *Server) stripBase(r *http.Request) *http.Request {
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
-	id := newID()
-	w.Header().Set("X-Request-Id", id)
+	// X43.2: the correlation id and the W3C trace context. Client values are parsed strictly and replaced when invalid; the ids
+	// are never used for authorization, the tenant or sampling. An outer middleware (telemetry) may have run Begin already.
+	r, info := corr.Begin(r)
+	id := info.RequestID
+	corr.SetResponseHeaders(w.Header(), info)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	rec := &recorder{ResponseWriter: w, status: 200}
 	r = s.stripBase(r)
 	r = r.WithContext(context.WithValue(r.Context(), reqIDKey, id))
 	defer func() {
 		if v := recover(); v != nil {
-			s.log.Error("panic", "requestId", id, "panic", v)
+			s.log.ErrorContext(r.Context(), "panic", "requestId", id, "panic", v)
 			s.writeErr(rec, r, apierr.Internal())
 		}
-		s.log.Info("request", "requestId", id, "method", r.Method, "path", r.URL.Path, "status", rec.status, "ms", time.Since(start).Milliseconds())
+		s.log.InfoContext(r.Context(), "request", "requestId", id, "method", r.Method, "path", r.URL.Path, "status", rec.status, "ms", time.Since(start).Milliseconds())
 	}()
 	s.mux.ServeHTTP(rec, r)
 }
@@ -290,6 +294,7 @@ func (s *Server) writeErr(w http.ResponseWriter, r *http.Request, err error) {
 	e := apierr.From(err)
 	c := *e
 	c.RequestID = requestID(r.Context())
+	c.CorrelationID = corr.CorrelationID(r.Context())
 	if c.Status == http.StatusUnauthorized {
 		h := `Bearer realm="nebula"`
 		if s.cfg.ResourceMetadataURL != "" {
@@ -396,6 +401,7 @@ func (s *Server) renderResult(w http.ResponseWriter, r *http.Request, op *spec.O
 	if err != nil {
 		e := *apierr.From(err)
 		e.RequestID = requestID(r.Context())
+		e.CorrelationID = corr.CorrelationID(r.Context())
 		if w != nil && e.RetryAfter > 0 {
 			w.Header().Set("Retry-After", strconv.Itoa(int((e.RetryAfter+time.Second-1)/time.Second)))
 		}

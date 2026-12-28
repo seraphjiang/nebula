@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"database/sql"
@@ -31,6 +32,7 @@ import (
 	"nebula.dev/nebula/core/schemasafe"
 	"nebula.dev/nebula/core/server/apierr"
 	"nebula.dev/nebula/core/server/connector"
+	"nebula.dev/nebula/core/server/corr"
 	"nebula.dev/nebula/core/server/query"
 	"nebula.dev/nebula/core/server/store"
 	"nebula.dev/nebula/core/server/tenant"
@@ -942,8 +944,30 @@ func (s *Service) Test(ctx context.Context, id string) (map[string]any, error) {
 	return out, nil
 }
 
-// Query runs one read-only query: schema checked, row capped, time limited, audited.
+// Query runs one read-only query: schema checked, row capped, time limited, audited. It is the query path span of X43.2
+// ("datasource.query"): datasource id, type, rows and the hash and length of the query text, never the text.
 func (s *Service) Query(ctx context.Context, id string, req QueryRequest) (*QueryResult, error) {
+	ctx, sp := corr.Start(ctx, "datasource.query")
+	sp.Set("datasource.id", id)
+	if sp != nil {
+		sum := sha256.Sum256(req.Query)
+		sp.Set("query.hash", hex.EncodeToString(sum[:6])).Set("query.len", len(req.Query))
+	}
+	res, err := s.query(ctx, id, req)
+	if res != nil {
+		rows := 0
+		for _, f := range res.Frames {
+			if len(f.Values) > 0 {
+				rows += len(f.Values[0])
+			}
+		}
+		sp.Set("rows", rows)
+	}
+	sp.End(err)
+	return res, err
+}
+
+func (s *Service) query(ctx context.Context, id string, req QueryRequest) (*QueryResult, error) {
 	p, ok := tenant.PrincipalFrom(ctx)
 	if !ok {
 		return nil, apierr.Unauthorized("missing or invalid credentials")

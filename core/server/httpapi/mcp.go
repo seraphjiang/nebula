@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"nebula.dev/nebula/core/server/apierr"
+	"nebula.dev/nebula/core/server/corr"
 	"nebula.dev/nebula/core/server/spec"
 	"nebula.dev/nebula/core/server/tenant"
 )
@@ -180,6 +181,7 @@ func (s *Server) toolResult(w http.ResponseWriter, id json.RawMessage, r *http.R
 	if err != nil {
 		e := *apierr.From(err)
 		e.RequestID = requestID(r.Context())
+		e.CorrelationID = corr.CorrelationID(r.Context())
 		b, _ := json.Marshal(e)
 		s.rpc(w, id, map[string]any{"isError": true, "content": []any{map[string]any{"type": "text", "text": string(b)}}, "structuredContent": e}, nil)
 		return

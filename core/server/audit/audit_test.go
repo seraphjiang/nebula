@@ -2,10 +2,12 @@ package audit
 
 import (
 	"context"
+	"encoding/json"
 	"strconv"
 	"testing"
 	"time"
 
+	"nebula.dev/nebula/core/server/corr"
 	"nebula.dev/nebula/core/server/tenant"
 )
 
@@ -122,5 +124,31 @@ func TestConcurrentRecordsKeepChainValid(t *testing.T) {
 	p, _ := l.Query(ctxFor("t", "u"), Filter{Limit: 200})
 	if len(p.Items) != 80 {
 		t.Fatalf("got %d", len(p.Items))
+	}
+}
+
+// X43.2: the correlation id of the request goes into the hashed detail and the request id falls back to the context's.
+func TestRecordCarriesCorrelationID(t *testing.T) {
+	l := open(t)
+	ctx := corr.Detached(ctxFor("t1", "alice"))
+	in := map[string]any{"k": "v"}
+	if err := l.Record(ctx, Entry{Action: "x.y", Target: "t", Detail: in}); err != nil {
+		t.Fatal(err)
+	}
+	p, err := l.Query(ctx, Filter{Limit: 5})
+	if err != nil || len(p.Items) != 1 {
+		t.Fatal(err, p)
+	}
+	ev := p.Items[0]
+	var d map[string]any
+	_ = json.Unmarshal(ev.Detail, &d)
+	if d["correlationId"] != corr.CorrelationID(ctx) || d["k"] != "v" || ev.RequestID != corr.From(ctx).RequestID {
+		t.Errorf("%+v", ev)
+	}
+	if _, has := in["correlationId"]; has {
+		t.Error("caller's map was changed")
+	}
+	if err := l.Verify(ctx); err != nil {
+		t.Errorf("chain: %v", err)
 	}
 }

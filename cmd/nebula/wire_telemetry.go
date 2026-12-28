@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"nebula.dev/nebula/core/server/config"
+	"nebula.dev/nebula/core/server/corr"
 	"nebula.dev/nebula/core/server/httpapi"
 	"nebula.dev/nebula/core/server/telemetry"
 )
@@ -38,6 +39,7 @@ func init() {
 			if err != nil {
 				return m, nil, err
 			}
+			corr.SetSpanSink(exp.Record) // child spans: query path, extension host calls, background jobs (X43.2)
 			hooks.auth = append(hooks.auth, telemetry.WrapAuth)
 			hooks.handler = append(hooks.handler, func(h http.Handler) http.Handler { return exp.Middleware(h) })
 			env.Log.Info("telemetry enabled", "endpoint", ep)

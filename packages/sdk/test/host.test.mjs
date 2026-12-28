@@ -232,3 +232,44 @@ test("api.fetch refuses sharing writes without access:share (hostile extension),
   const sharer = mk({ grantedPermissions: ["access:share"] });
   assert.equal((await sharer.hc.ctx.api.fetch(grants, { method: "PUT", body: "{}" })).url, "/base" + grants);
 });
+
+// ---- X43.2: correlation id and trace context on every API call ----
+test("api.fetch adds a correlation id and traceparent the extension cannot forge, one id per action", async () => {
+  const seen = [];
+  const { hc } = mk({ fetchImpl: async (url, init) => { seen.push(new Headers(init.headers)); return { status: 200, headers: new Headers({ "X-Nebula-Correlation": "c_" + "a".repeat(26), "Traceresponse": "00-" + "1".repeat(32) + "-" + "2".repeat(16) + "-00", "X-Request-Id": "0123456789abcdef" }) }; } });
+  await hc.ctx.api.fetch("/v1/boot", { headers: { "X-Nebula-Correlation": "c_forgedforgedforgedforgedaa", traceparent: "00-bad", tracestate: "x=y" } });
+  const a = seen[0];
+  assert.match(a.get("x-nebula-correlation"), /^c_[a-z2-7]{26}$/);
+  assert.notEqual(a.get("x-nebula-correlation"), "c_forgedforgedforgedforgedaa");
+  assert.match(a.get("traceparent"), /^00-[0-9a-f]{32}-[0-9a-f]{16}-00$/, "flags 00: the server decides sampling");
+  assert.equal(a.get("tracestate"), null);
+  // two calls outside an action get two ids; inside one action both calls share the id
+  await hc.ctx.api.fetch("/v1/boot");
+  assert.notEqual(seen[1].get("x-nebula-correlation"), a.get("x-nebula-correlation"));
+});
+
+test("runInAction shares one correlation id between the calls of an action", async () => {
+  const seen = [];
+  const { hc } = mk({ fetchImpl: async (url, init) => { seen.push(new Headers(init.headers).get("x-nebula-correlation")); return { status: 200 }; } });
+  const { runInAction, newCorrelationId, isCorrelationId, currentAction } = H;
+  const id = newCorrelationId();
+  assert.ok(isCorrelationId(id) && id.length === 28);
+  assert.ok(!isCorrelationId(id.toUpperCase()) && !isCorrelationId(id + "x") && !isCorrelationId("c_" + "1".repeat(26)));
+  runInAction(() => { hc.ctx.api.fetch("/v1/a"); hc.ctx.api.fetch("/v1/b"); assert.equal(currentAction(), id); }, id);
+  assert.equal(currentAction(), undefined, "the action ends with its function");
+  await hc.ctx.api.fetch("/v1/c");
+  assert.deepEqual(seen.slice(0, 2), [id, id]);
+  assert.notEqual(seen[2], id);
+});
+
+test("onTrace gets only well formed ids from the response, and its failure never breaks the call", async () => {
+  const got = [];
+  const { hc } = mk({
+    fetchImpl: async () => ({ status: 401, headers: new Headers({ "X-Nebula-Correlation": "<script>", "Traceresponse": "junk", "X-Request-Id": "0123456789abcdef" }) }),
+    onTrace: (i) => { got.push(i); throw new Error("observer bug"); },
+  });
+  const r = await hc.ctx.api.fetch("/v1/boot");
+  assert.equal(r.status, 401);
+  await new Promise((res) => setTimeout(res, 5));
+  assert.deepEqual(got, [{ correlation: "", traceresponse: "", requestId: "0123456789abcdef", status: 401, extensionId: "a.b" }]);
+});

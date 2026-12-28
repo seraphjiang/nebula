@@ -16,8 +16,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"nebula.dev/nebula/core/server/corr"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -222,12 +224,9 @@ func (e *Exporter) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		h := &holder{}
-		sp := span{SpanID: randHex(8), Kind: 2}
-		if tid, pid, ok := parseTraceparent(r.Header.Get("Traceparent")); ok {
-			sp.TraceID, sp.ParentSpanID = tid, pid
-		} else {
-			sp.TraceID = randHex(16)
-		}
+		// X43.2: ids come from corr (strict parsing, invalid values replaced); httpapi continues the same context.
+		r, info := corr.Begin(r)
+		sp := span{SpanID: info.SpanID, Kind: 2, TraceID: info.TraceID, ParentSpanID: info.ParentSpanID}
 		sw := &statusWriter{ResponseWriter: w, status: 200}
 		func() {
 			defer func() {
@@ -293,18 +292,32 @@ func randHex(n int) string {
 	return hex.EncodeToString(b)
 }
 
-func parseTraceparent(s string) (traceID, parentID string, ok bool) {
-	p := strings.Split(strings.TrimSpace(s), "-")
-	if len(p) < 4 || p[0] != "00" || len(p[1]) != 32 || len(p[2]) != 16 {
-		return "", "", false
+// Record exports a finished child span from the corr package (query path, extension host calls, scheduler). Attribute values
+// already passed the redaction engine; keys are on the allow list. Install with corr.SetSpanSink(exp.Record).
+func (e *Exporter) Record(r corr.SpanRecord) {
+	sp := span{TraceID: r.TraceID, SpanID: r.SpanID, ParentSpanID: r.ParentSpanID, Name: r.Name, Kind: 1,
+		StartTimeUnixNano: strconv.FormatInt(r.Start.UnixNano(), 10), EndTimeUnixNano: strconv.FormatInt(r.End.UnixNano(), 10)}
+	sp.Attributes = append(sp.Attributes, sv("nebula.correlation", r.Correlation))
+	keys := make([]string, 0, len(r.Attrs))
+	for k := range r.Attrs {
+		keys = append(keys, k)
 	}
-	for _, x := range []string{p[1], p[2]} {
-		if _, err := hex.DecodeString(x); err != nil {
-			return "", "", false
+	sort.Strings(keys)
+	for _, k := range keys {
+		switch v := r.Attrs[k].(type) {
+		case string:
+			sp.Attributes = append(sp.Attributes, sv(k, v))
+		case int:
+			sp.Attributes = append(sp.Attributes, iv(k, v))
+		case float64:
+			sp.Attributes = append(sp.Attributes, iv(k, int(v)))
+		case bool:
+			sp.Attributes = append(sp.Attributes, sv(k, strconv.FormatBool(v)))
 		}
 	}
-	if strings.Trim(p[1], "0") == "" || strings.Trim(p[2], "0") == "" {
-		return "", "", false
+	if r.ErrorClass != "" {
+		sp.Status.Code = 2
+		sp.Attributes = append(sp.Attributes, sv("error.class", r.ErrorClass))
 	}
-	return strings.ToLower(p[1]), strings.ToLower(p[2]), true
+	e.add(sp)
 }

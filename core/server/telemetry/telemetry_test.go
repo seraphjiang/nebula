@@ -224,11 +224,3 @@ func TestNormalizeRoute(t *testing.T) {
 		}
 	}
 }
-
-func TestParseTraceparentRejectsGarbage(t *testing.T) {
-	for _, s := range []string{"", "x", "01-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01", "00-00000000000000000000000000000000-00f067aa0ba902b7-01", "00-zzf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"} {
-		if _, _, ok := parseTraceparent(s); ok {
-			t.Errorf("accepted %q", s)
-		}
-	}
-}

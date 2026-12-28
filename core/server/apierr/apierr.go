@@ -19,7 +19,9 @@ type Error struct {
 	Hint      string   `json:"hint,omitempty"`
 	Details   []Detail `json:"details,omitempty"`
 	RequestID string   `json:"requestId,omitempty"`
-	Status    int      `json:"-"`
+	// CorrelationID is the id of the user action that caused the call (X43.2); server minted or validated, never client text.
+	CorrelationID string `json:"correlationId,omitempty"`
+	Status        int    `json:"-"`
 	// RetryAfter, when positive, is sent as the Retry-After header (whole seconds, rounded up).
 	RetryAfter time.Duration `json:"-"`
 }

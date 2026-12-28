@@ -1,0 +1,270 @@
+{
+ "names": [
+  {
+   "in": "token",
+   "yes": true
+  },
+  {
+   "in": "Access_Token",
+   "yes": true
+  },
+  {
+   "in": "id_token",
+   "yes": true
+  },
+  {
+   "in": "code",
+   "yes": true
+  },
+  {
+   "in": "STATE",
+   "yes": true
+  },
+  {
+   "in": "secret",
+   "yes": true
+  },
+  {
+   "in": "password",
+   "yes": true
+  },
+  {
+   "in": "pass",
+   "yes": true
+  },
+  {
+   "in": "key",
+   "yes": true
+  },
+  {
+   "in": "apiKey",
+   "yes": true
+  },
+  {
+   "in": "auth",
+   "yes": true
+  },
+  {
+   "in": "session",
+   "yes": true
+  },
+  {
+   "in": "cookie",
+   "yes": true
+  },
+  {
+   "in": "sig",
+   "yes": true
+  },
+  {
+   "in": "signature",
+   "yes": true
+  },
+  {
+   "in": "jwt",
+   "yes": true
+  },
+  {
+   "in": "bearer",
+   "yes": true
+  },
+  {
+   "in": "authorization",
+   "yes": true
+  },
+  {
+   "in": "user_token",
+   "yes": true
+  },
+  {
+   "in": "x-api-key",
+   "yes": true
+  },
+  {
+   "in": "sessionId",
+   "yes": true
+  },
+  {
+   "in": "range",
+   "yes": false
+  },
+  {
+   "in": "limit",
+   "yes": false
+  },
+  {
+   "in": "template",
+   "yes": false
+  },
+  {
+   "in": "id",
+   "yes": false
+  },
+  {
+   "in": "groupBy",
+   "yes": false
+  },
+  {
+   "in": "keyboard",
+   "yes": false
+  },
+  {
+   "in": "monkey",
+   "yes": false
+  },
+  {
+   "in": "codec",
+   "yes": false
+  },
+  {
+   "in": "statement",
+   "yes": false
+  },
+  {
+   "in": "passwd",
+   "yes": true
+  },
+  {
+   "in": "private-key",
+   "yes": true
+  },
+  {
+   "in": "passport",
+   "yes": false
+  },
+  {
+   "in": "compass",
+   "yes": false
+  },
+  {
+   "in": "tokens",
+   "yes": true
+  },
+  {
+   "in": "sessions",
+   "yes": true
+  },
+  {
+   "in": "name",
+   "yes": false
+  },
+  {
+   "in": "email",
+   "yes": false
+  },
+  {
+   "in": "x.session.id",
+   "yes": true
+  },
+  {
+   "in": "a_b_cookie",
+   "yes": true
+  }
+ ],
+ "secrets": [
+  {
+   "in": "Bearer abcdefghijkl",
+   "yes": true
+  },
+  {
+   "in": "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ4In0.sig",
+   "yes": true
+  },
+  {
+   "in": "AKIAIOSFODNN7EXAMPLE",
+   "yes": true
+  },
+  {
+   "in": "0af7651916cd43dd8448eb211c80319c",
+   "yes": true
+  },
+  {
+   "in": "a@b.io",
+   "yes": true
+  },
+  {
+   "in": "4111 1111 1111 1111",
+   "yes": true
+  },
+  {
+   "in": "4111111111111111",
+   "yes": true
+  },
+  {
+   "in": "1234 5678",
+   "yes": false
+  },
+  {
+   "in": "nbl_abcdefgh12345",
+   "yes": true
+  },
+  {
+   "in": "-----BEGIN PRIVATE KEY-----",
+   "yes": true
+  },
+  {
+   "in": "ghp_abcdefghijklmnopqrstuv",
+   "yes": true
+  },
+  {
+   "in": "1h",
+   "yes": false
+  },
+  {
+   "in": "/traces/:id",
+   "yes": false
+  },
+  {
+   "in": "api.403",
+   "yes": false
+  },
+  {
+   "in": "span-12",
+   "yes": false
+  },
+  {
+   "in": "search.results",
+   "yes": false
+  },
+  {
+   "in": "abcdefghijklmnopqrstuvwxyzabcdefghij",
+   "yes": true
+  },
+  {
+   "in": "short",
+   "yes": false
+  },
+  {
+   "in": "sk-abcdefghijklmnop12",
+   "yes": true
+  },
+  {
+   "in": "xoxb-abcdefghijklmn",
+   "yes": false
+  },
+  {
+   "in": "hello world",
+   "yes": false
+  },
+  {
+   "in": "12345678901234567890",
+   "yes": false
+  },
+  {
+   "in": "0000 0000 0000 0000",
+   "yes": true
+  },
+  {
+   "in": "user@host",
+   "yes": false
+  },
+  {
+   "in": "a/b@c.de/f",
+   "yes": true
+  },
+  {
+   "in": "2024-01-01T00:00:00Z",
+   "yes": false
+  }
+ ]
+}

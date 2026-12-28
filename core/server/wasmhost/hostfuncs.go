@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"nebula.dev/nebula/core/server/corr"
 	"net"
 	"net/http"
 	"net/url"
@@ -58,7 +59,11 @@ func (h *Host) dispatch(ctx context.Context, st *callState, raw []byte) []byte {
 	} else if st.hostCalls++; st.hostCalls > st.ext.lim.MaxHostCalls {
 		err = &hostErr{"quota_exceeded", "too many host calls in one request"}
 	} else {
-		result, err = h.runOp(ctx, st, req)
+		// X43.2: one span per host call (extension id, call name, outcome); no arguments, no results
+		sctx, sp := corr.Start(ctx, "wasm.host_call")
+		sp.Set("extension.id", st.ext.id).Set("host.call", req.Op)
+		result, err = h.runOp(sctx, st, req)
+		sp.End(err)
 	}
 	var resp HostResponse
 	if err != nil {
