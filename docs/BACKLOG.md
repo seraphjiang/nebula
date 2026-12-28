@@ -996,3 +996,7 @@ Recommended order across the three: X43.2 and X43.3 first (so new services are b
 - [x] R85-01 = X25.86 (P10-14): admin-scope role with a data source list was unrestricted. Accepted as a security fix: unrestricted only with `*`, grants may not exceed the granter. Owner: worktree-x25-86 branch (service identity agent); the Access role editor also explains the data source picker.
 - [x] R85-02 (done on ux-pass10-polish) (minor) a workflow job can become impossible to approve after the workflow is edited or the timeout raised (ApproveJob recomputes a hash that differs from the stored one the UI sends; version_conflict every time). Return the live hash in the conflict and refresh the stored hash on read. Owner: scheduler agent, with the X25.92-95 branch.
 - [ ] R85-03 (nit) names resolving to internal addresses (localtest.me, *.nip.io) pass the egress host check; the dialer re-check must land with the notify dispatcher (X34.2b). Owner: X34.2b.
+
+### Reviewer pass 86 (2026-12-28)
+- [ ] R86-01 (major) the Access UI still treats `admin` as all data sources: saving an existing limited admin role widens it to `*`; matrix and subject panel say "All". Derive all-data-sources only from `*`. Owner: service identity agent, small branch first.
+- [ ] R86-02 (minor) a restricted admin can still overwrite/delete roles, remove admin bindings and group members he could not grant (hold check missing on the existing target). Owner: same branch.
