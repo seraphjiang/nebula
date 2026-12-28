@@ -921,3 +921,7 @@ Recommended order across the three: X43.2 and X43.3 first (so new services are b
 - R76-02 minor: replays of one captured envelope count against the per-key limit and starve the real provider; count replays per run key.
 - R76-03 minor: manual run limits are check-then-insert (60 concurrent accepted 7 of 6); make atomic.
 - R76-04 nit: Options.Provider never set in wiring. R76-05 nit: revoke accepts any admin-scope caller; make it session-only. Fuzz targets get a bounded fuzz group in the runner.
+
+### Reviewer pass 77 (R75 and R76 fixes verified), main may deploy; delegated to the X35.3 agent
+- R77-01 minor (security): PUT /v1/agent/provider/key and the agent.* config keys written through /v1/config are not covered by the SDK host guard; add agent:admin (or equivalent) and guard them.
+- R77-02 nit: scripts/fuzz.mjs FUZZ_TIME cap and import side effect. R77-03 nit: bounded delay for failures from requests with no attributable client address. Also: HTTP route to revoke a trigger key (session-only).
