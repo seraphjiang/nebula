@@ -59,6 +59,7 @@ type Provider struct {
 	inflight int
 	fires    sync.WaitGroup
 	retryGap time.Duration
+	lastDrop time.Time
 	wg       sync.WaitGroup
 	stop     chan struct{}
 	once     sync.Once
@@ -226,6 +227,10 @@ func (p *Provider) Poll(ctx context.Context) {
 					}
 					if len(q.pending) >= maxPending {
 						q.pending = q.pending[1:] // the oldest is the one least likely to still be wanted
+						if now.Sub(p.lastDrop) >= time.Minute {
+							p.lastDrop = now
+							p.log.Warn("scheduler: the clock holds too many occurrences waiting for this tenant; the oldest is dropped to the missed run pass", "tenant", tn)
+						}
 					}
 					q.pending = append(q.pending, due{tn, id, at})
 				}

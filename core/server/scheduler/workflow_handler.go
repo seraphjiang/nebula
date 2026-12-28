@@ -15,11 +15,17 @@ import (
 type WorkflowRunner interface {
 	// Start starts a run for a job. hash is the definition hash the job approval covers; key is the scheduler run key and attempt (the same
 	// key returns the same run). A refusal is a *RunnerError.
-	Start(ctx context.Context, r WorkflowStart) (runID string, err error)
+	Start(ctx context.Context, r WorkflowStart) (WorkflowRef, error)
 	// Wait blocks until the run ends or ctx ends.
 	Wait(ctx context.Context, tenantID, runID string) (WorkflowOutcome, error)
 	// Cancel stops a run (the attempt was cancelled or timed out).
 	Cancel(tenantID, runID string)
+}
+
+// WorkflowRef names a run that was started and says whether its workflow only reads.
+type WorkflowRef struct {
+	ID       string
+	ReadOnly bool
 }
 
 // WorkflowStart is one request to start a scheduled workflow run.
@@ -59,7 +65,7 @@ func (h workflowHandler) Run(ctx context.Context, j *Job, r *Run) (any, error) {
 	}
 	// the workflow run's idempotency key is the scheduler run key and the attempt: a retry after a refusal never starts a second run for
 	// the same attempt, and an attempt after a failed run is a new run only when the workflow has no effects (below)
-	id, err := h.r.Start(ctx, WorkflowStart{Tenant: j.Tenant, Workflow: wp.WorkflowID, Hash: j.WorkflowHash, Params: wp.Parameters, Job: j.ID, JobRun: r.ID, Key: r.RunKey + "/" + strconv.Itoa(r.Attempt)})
+	ref, err := h.r.Start(ctx, WorkflowStart{Tenant: j.Tenant, Workflow: wp.WorkflowID, Hash: j.WorkflowHash, Params: wp.Parameters, Job: j.ID, JobRun: r.ID, Key: r.RunKey + "/" + strconv.Itoa(r.Attempt)})
 	if err != nil {
 		var re *RunnerError
 		if errors.As(err, &re) {
@@ -73,10 +79,16 @@ func (h workflowHandler) Run(ctx context.Context, j *Job, r *Run) (any, error) {
 		}
 		return nil, Transient("unavailable", "the workflow module is not available")
 	}
+	id := ref.ID
 	out, err := h.r.Wait(ctx, j.Tenant, id)
 	if err != nil {
-		if ctx.Err() != nil { // timed out or cancelled: the workflow run is told to stop, the engine decides the state of this run
+		if ctx.Err() != nil { // timed out or cancelled: the workflow run is told to stop
 			h.r.Cancel(j.Tenant, id)
+			if !ref.ReadOnly {
+				// a run that started and has effects is never started again: it may have done part of its work (R83-01). The handler's decision
+				// beats the engine's own rule that a timeout is retried.
+				return map[string]any{"workflowRun": id, "workflow": wp.WorkflowID, "state": "stopped"}, Permanent("timeout", "the workflow run was stopped and is not started again because it has effects")
+			}
 			return nil, ctx.Err()
 		}
 		return nil, Transient("unavailable", "the workflow run could not be read")
