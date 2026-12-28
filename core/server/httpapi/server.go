@@ -43,6 +43,12 @@ type Authenticator interface {
 	Authenticate(r *http.Request) (tenant.Principal, bool)
 }
 
+// ServiceRouteAware is implemented by an authenticator that must know which route patterns ("GET /v1/version") are open to service
+// credentials. The server calls SetServiceRoutes once, after the spec and the modules are loaded and before the first request.
+type ServiceRouteAware interface {
+	SetServiceRoutes(allowed func(pattern string) bool)
+}
+
 type Config struct {
 	Version string
 	// HealthVersion adds the release version to the unauthenticated /healthz answer (default off: GET /v1/version is
@@ -94,6 +100,8 @@ type Server struct {
 	log      *slog.Logger
 	// extPatterns are the route patterns an extension-bound token may call (operations marked x-nebula-ext-token, X32.2).
 	extPatterns map[string]bool
+	// servicePatterns are the route patterns a service identity credential may call (operations marked x-nebula-service, X35.3b).
+	servicePatterns map[string]bool
 	// frameSrc is the frame-src source list of the shell page when a sandbox frame host is configured (module hook); nil means 'none'.
 	frameSrc func(r *http.Request) string
 }
@@ -121,8 +129,22 @@ func New(cfg Config, sp *spec.Spec, ext *extensions.Service, cat *manifest.Catal
 			s.extPatterns[op.Method+" "+op.Path] = true
 		}
 	}
+	s.servicePatterns = map[string]bool{}
+	for _, op := range sp.Ops {
+		if op.Service {
+			s.servicePatterns[op.Method+" "+op.Path] = true
+		}
+	}
 	if err := s.applyModules(); err != nil {
 		return nil, err
+	}
+	for _, a := range s.cfg.Auth { // authenticators that care which routes services may call learn it here
+		if sa, ok := a.(ServiceRouteAware); ok {
+			sa.SetServiceRoutes(func(pattern string) bool { return s.servicePatterns[pattern] })
+		}
+	}
+	if probs := sp.CheckService(); len(probs) > 0 {
+		return nil, fmt.Errorf("api/openapi.yaml service operations: %s", strings.Join(probs, "; "))
 	}
 	for id := range s.handlers {
 		if _, ok := sp.ByID[id]; !ok {
@@ -274,6 +296,11 @@ func (s *Server) authenticate(r *http.Request) (tenant.Principal, bool) {
 			// An extension-bound token is valid for the few operations marked x-nebula-ext-token and nothing else: not another
 			// operation, not a route outside the spec, not the /ext/ cookie or MCP (X32.2). r.Pattern is the matched route.
 			if p.ExtID != "" && !s.extPatterns[r.Pattern] {
+				return tenant.Principal{}, false
+			}
+			// A service credential or run principal is valid for the operations marked x-nebula-service and nothing else (S-087): the
+			// authenticator checks it too, this is the second barrier, whatever module produced the principal.
+			if p.AuthMethod == tenant.AuthService && !s.servicePatterns[r.Pattern] {
 				return tenant.Principal{}, false
 			}
 			return p, true

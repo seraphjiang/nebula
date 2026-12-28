@@ -102,7 +102,7 @@ func (e *Engine) grant(ctx context.Context, actor Principal, ref Ref, g GrantSpe
 		_ = e.auditChange(ctx, actor, "access.grant", ref, "denied", map[string]any{"kind": g.Kind, "level": g.Level, "reason": err.Error()})
 		return g, err
 	}
-	if !ValidLevel(g.Level) || slices.Contains(levelActions[g.Level], Execute) && !typeHas(td, Execute) {
+	if !ValidLevel(g.Level) || levelMissingAction(td, g.Level) {
 		return g, fmt.Errorf("%w: unknown level", ErrBadGrant)
 	}
 	if !subset(g.Level, held) {

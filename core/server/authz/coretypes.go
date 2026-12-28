@@ -11,6 +11,13 @@ package authz
 // A person with only execute sees that the workflow exists (visible) and starts it; reading the definition needs read.
 const WorkflowType = "core.workflow"
 
+// ServiceIdentityType is the resource type of a service identity (X35.3, ADR 0009, docs/SERVICE-IDENTITIES.md 4). It has the `use` action:
+// lending the identity's authority to a job or workflow. Rules, each with a test: `use` is never implied by write, admin or a role's "*"
+// (so the tenant admin role does not hold it), the owner and an explicit grant hold it, only a holder hands it on, it is never given to
+// everyone, and a service principal is denied every decision (Kind service). Administrators read and govern identities of their tenant
+// (access:admin), they never use them without a grant.
+const ServiceIdentityType = "core.serviceidentity"
+
 // CoreTypes are the resource types core registers beside those of the first party adopters (extkv.ManagedTypes).
 func CoreTypes() []TypeDef {
 	return []TypeDef{{
@@ -23,5 +30,12 @@ func CoreTypes() []TypeDef {
 			{Scope: "admin", Applies: AppliesAll, Actions: []string{Create, CreateShared}},
 		},
 		Sharing: Sharing{Everyone: "read", Groups: true, Users: true},
+	}, {
+		Name: ServiceIdentityType, Title: "Service identity", Actions: []string{Use},
+		RolePerms: []RolePerm{
+			// creating needs the admin scope (access:admin in the design); the admin reads and governs every identity of the tenant but holds no `use`
+			{Scope: "admin", Applies: AppliesAll, Actions: []string{Create, Visible, Read, Write, Delete, Share}},
+		},
+		Sharing: Sharing{Everyone: "none", Groups: true, Users: true},
 	}}
 }

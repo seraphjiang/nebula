@@ -67,3 +67,16 @@ func TestDeleteUserEndsSessionsBeforeTheHooks(t *testing.T) {
 		t.Fatalf("%d sessions were still live when the erasure hook ran", left)
 	}
 }
+
+// SERVICE-IDENTITIES 7: a person is never called svc:... so an audit row or an access list cannot confuse them with a service identity
+func TestUsernamesStartingWithSvcAreReserved(t *testing.T) {
+	e := newEnv(t, opts{})
+	for _, n := range []string{"svc:bot", "SVC:Bot", " svc:x"} {
+		if _, err := e.s.CreateUser(context.Background(), "acme", n, "correct horse battery 1", []string{"viewer"}); err == nil {
+			t.Errorf("%q was created", n)
+		}
+	}
+	if _, err := e.s.CreateUser(context.Background(), "acme", "svcbot", "correct horse battery 1", []string{"viewer"}); err != nil {
+		t.Fatal(err)
+	}
+}

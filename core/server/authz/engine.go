@@ -321,11 +321,11 @@ func (e *Engine) Create(ctx context.Context, actor Principal, ref Ref, opts Crea
 		if g.Kind == KindEveryone && len(e.capEveryone(ctx, td, ref.Tenant, levelActions[g.Level])) != len(levelActions[g.Level]) {
 			return fmt.Errorf("%w: sharing with everyone is limited to read for this type", ErrDenied)
 		}
-		if !ValidLevel(g.Level) || slices.Contains(levelActions[g.Level], Execute) && !typeHas(td, Execute) || g.Kind != KindEveryone && g.Kind != KindGroup && g.Kind != KindUser {
+		if !ValidLevel(g.Level) || levelMissingAction(td, g.Level) || g.Kind != KindEveryone && g.Kind != KindGroup && g.Kind != KindUser {
 			return fmt.Errorf("%w: bad grant", ErrDenied)
 		}
-		if opts.Workspace && slices.Contains(levelActions[g.Level], Execute) { // an object nobody owns has nobody who holds execute to hand on
-			return fmt.Errorf("%w: execute cannot be granted on a workspace object", ErrDenied)
+		if opts.Workspace && levelHasTypeSpecific(g.Level) { // an object nobody owns has nobody who holds execute or use to hand on
+			return fmt.Errorf("%w: execute and use cannot be granted on a workspace object", ErrDenied)
 		}
 		if g.Kind != KindEveryone { // R50-10: a named person or group must exist in the tenant, like in Grant
 			if e.dir == nil {

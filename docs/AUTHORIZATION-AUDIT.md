@@ -52,7 +52,7 @@ Scope source DEFAULT meant the spec default applied (S-032); since X38 the build
 | Method and path | operationId | Scope | Scope source | MCP | Resource level check | Note |
 |---|---|---|---|---|---|---|
 | GET `/healthz` | getHealth | none | public | no | public | liveness only |
-| GET `/v1/version` | getVersion | read | explicit | no | scope | static |
+| GET `/v1/version` | getVersion | read | explicit | no | scope | static; open to service credentials (x-nebula-service) |
 | GET `/v1/boot` | getBoot | read | explicit | no | self | per user extension list, role names |
 | GET `/v1/extensions` | listExtensions | read | explicit | tool | scope | tenant catalog; blocked extensions hidden from non admin |
 | POST `/v1/extensions` | installExtension | admin | explicit | tool, approval | admin | tenant wide |
@@ -61,7 +61,7 @@ Scope source DEFAULT meant the spec default applied (S-032); since X38 the build
 | DELETE `/v1/extensions/{id}` | uninstallExtension | admin | explicit | tool, approval | admin | purges extension storage of the tenant |
 | PUT `/v1/me/extensions/{id}` | setMyExtensionEnabled | read | explicit | no | self | per user preference |
 | GET `/v1/store/extensions` | searchStore | read | explicit | tool | scope | catalog |
-| GET `/v1/datasources` | listDatasources | read | explicit | tool | allowlist | role and token datasource list, hidden ids not revealed |
+| GET `/v1/datasources` | listDatasources | read | explicit | tool | allowlist | role and token datasource list, hidden ids not revealed; open to service credentials, whose list is the identity's explicit set (an empty set lists none) |
 | POST `/v1/datasources` | createDatasource | admin | explicit | tool, approval | admin |  |
 | GET `/v1/datasources/health` | getDatasourceHealth | query | explicit | tool | allowlist | filtered |
 | POST `/v1/datasources/health/refresh` | refreshDatasourceHealth | admin | explicit | no | admin |  |
@@ -206,7 +206,13 @@ Scope source DEFAULT meant the spec default applied (S-032); since X38 the build
 | GET `/v1/workflows/{id}/delegations` | listWorkflowDelegations | read | explicit | tool | resource | needs read on the workflow |
 | POST `/v1/workflows/{id}/delegations` | createWorkflowDelegation | write | explicit | no | resource | session only; needs write; version and hash required, bound to what was shown (409 if the workflow or a called one changed); needs read on each called workflow, capped at the creator's scopes, expiring; dryRun previews the ceiling |
 | DELETE `/v1/workflows/{id}/delegations/{delegationId}` | revokeWorkflowDelegation | write | explicit | no | resource | session only; needs write; cancels runs using it |
-<!-- matrix:end -->
+| GET `/v1/service-identities` | listServiceIdentities | read | explicit | no | resource | filtered by the engine (owner, grant, administrator); metadata only, no credential or hash |
+| POST `/v1/service-identities` | createServiceIdentity | admin | explicit | no | resource | session only; create needs the admin scope; step-up at standard and strict, four eyes at hardened (fail closed until X32.3, X37.4); scopes from the service set; datasources required, null refused; audit before commit |
+| GET `/v1/service-identities/{id}` | getServiceIdentity | read | explicit | no | resource | needs read; 404 otherwise |
+| PATCH `/v1/service-identities/{id}` | updateServiceIdentity | write | explicit | no | resource | session only; needs write; widening needs admin, held scopes and step-up; null datasources refused |
+| POST `/v1/service-identities/{id}/state` | setServiceIdentityState | write | explicit | no | resource | session only; needs write; revoke is final and immediate; enable needs the strength of a widening |
+| GET `/v1/service-identities/{id}/credentials` | listServiceIdentityCredentials | read | explicit | no | resource | needs read; kid, dates and use only, never a secret or a hash |
+| POST `/v1/service-identities/{id}/credentials` | issueServiceIdentityCredential | admin | explicit | no | resource | session only; off unless serviceidentity.credentials; needs write, admin and step-up; secret shown once, never replayed from the idempotency cache; audit row names the kid only |
 
 ## 5. Coverage target
 

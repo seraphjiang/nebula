@@ -51,6 +51,11 @@ type Operation struct {
 	// Every other operation, and every route outside the spec, answers 401 to such a token. A first slice of the permission to
 	// operation map; the permission names come with the rest of X32.2.
 	ExtToken bool
+	// Service (x-nebula-service: true) marks an operation a service identity credential (`nbsi_`, X35.3b) may call. Default false: a new
+	// operation is closed to service credentials until someone opens it on purpose (SERVICE-IDENTITIES 3, S-087). CheckService limits what may be opened.
+	Service bool
+	// SessionOnly mirrors x-nebula-session-only (a signed-in person only; enforced by the handler, used here to keep it away from services).
+	SessionOnly bool
 }
 
 // Authz is the interim authorization rule of an operation (X36.2c): which kind of resource level check protects it.
@@ -141,6 +146,8 @@ func (s *Spec) operation(path, method string, ov map[string]any, shared []any) (
 	}
 	op.SecretResponse, _ = ov["x-nebula-secret-response"].(bool)
 	op.ExtToken, _ = ov["x-nebula-ext-token"].(bool)
+	op.Service, _ = ov["x-nebula-service"].(bool)
+	op.SessionOnly, _ = ov["x-nebula-session-only"].(bool)
 	if sec, ok := ov["security"].([]any); ok && len(sec) == 0 {
 		op.Public = true
 	}
@@ -344,6 +351,44 @@ func (s *Spec) CheckAuthz() []string {
 			out = append(out, id+": check admin needs scope admin, has "+op.Scope)
 		case op.Method != "GET" && op.Scope == "read" && c != "self" && c != "owner" && c != "owner-or-admin" && c != "tools" && (op.MCP == nil || !op.MCP.ReadOnly):
 			out = append(out, id+": a "+op.Method+" with scope read must be declared read only (x-nebula-mcp readOnly) or check the caller's own data (self, owner, owner-or-admin), has "+c)
+		}
+	}
+	return out
+}
+
+// serviceClosedPrefixes are the route prefixes no service credential may ever reach (SERVICE-IDENTITIES 3 and 7): sign in and session
+// routes, token and delegation creation, access and identity administration, the agent, the extension bridge.
+var serviceClosedPrefixes = []string{"/v1/auth", "/v1/tokens", "/v1/access", "/v1/service-identities", "/v1/agent", "/v1/ext", "/v1/extensions", "/mcp", "/oauth"}
+
+// CheckService returns the problems with the operations opened to service credentials (x-nebula-service): none may be public, session
+// only, return a secret, need the admin scope, change state through MCP without approval, sit under a closed prefix, or be an
+// operation that administers tokens, delegations, access or identities by name. A flag on such an operation fails startup.
+func (s *Spec) CheckService() []string {
+	var out []string
+	for _, op := range s.Ops {
+		if !op.Service {
+			continue
+		}
+		id := op.Method + " " + op.Path
+		switch {
+		case op.Public:
+			out = append(out, id+": a public operation cannot be a service operation")
+		case op.SessionOnly:
+			out = append(out, id+": a session only operation cannot be opened to services")
+		case op.SecretResponse:
+			out = append(out, id+": an operation that returns a secret cannot be opened to services")
+		case op.Scope != "read" && op.Scope != "query" && op.Scope != "write" && op.Scope != "run":
+			out = append(out, id+": scope "+op.Scope+" is not in the service scope set (read, query, write, run)")
+		case op.MCP != nil && !op.MCP.ReadOnly:
+			out = append(out, id+": an MCP write tool cannot be opened to services")
+		}
+		for _, pre := range serviceClosedPrefixes {
+			if op.Path == pre || strings.HasPrefix(op.Path, pre+"/") {
+				out = append(out, id+": paths under "+pre+" are closed to service credentials")
+			}
+		}
+		if strings.Contains(strings.ToLower(op.ID), "delegation") || strings.Contains(strings.ToLower(op.ID), "token") {
+			out = append(out, id+": token and delegation operations are closed to service credentials")
 		}
 	}
 	return out
