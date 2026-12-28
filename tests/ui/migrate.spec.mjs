@@ -22,7 +22,7 @@ async function boot(env = ALLOW_LOOPBACK) {
   const srv = await startServer({ env, extensions: ["migrate", "dashboards"] });
   const { token } = await httpLogin(srv.url, "admin", "acme");
   await installExtension(srv.url, token, "nebula.migrate", ["datasource:*"]);
-  await installExtension(srv.url, token, "nebula.dashboards", ["datasource:*", "kv"]);
+  await installExtension(srv.url, token, "nebula.dashboards", ["datasource:*", "kv", "access:share"]);
   const api = async (method, path, body, ok = true) => {
     const r = await fetch(srv.url + path, { method, headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", "Idempotency-Key": Math.random().toString(36).slice(2) }, body: body && JSON.stringify(body) });
     const t = await r.text();

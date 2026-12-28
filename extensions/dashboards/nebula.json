@@ -30,6 +30,7 @@
   "permissions": [
     "datasource:*",
     "kv",
+    "access:share",
     "journey:emit"
   ],
   "provides": {

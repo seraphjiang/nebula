@@ -206,3 +206,20 @@ test("ctx.page and ctx.ui.openDialog (X26): each page call needs its permission;
   assert.throws(() => bare.hc.ctx.ui.openDialog({ title: "x", mount() {} }), /cannot show dialogs/);
   void h;
 });
+
+// R51-06: an extension in the shell realm cannot change who may reach a document through ctx.api unless it holds access:share.
+test("api.fetch refuses sharing writes without access:share (hostile extension), reads and other calls stay free", async () => {
+  const { hc } = mk();
+  const grants = "/v1/resources/nebula.dashboards.dashboard/dashboards%3Amine/grants";
+  for (const method of ["PUT", "DELETE", "POST", "PATCH", "put"]) {
+    assert.throws(() => hc.ctx.api.fetch(grants, { method, body: "{}" }), /access:share/, method);
+  }
+  for (const sneaky of [grants + "?x=1", grants + "/", "/v1/resources/t/a%2Fb/grants".replace("%2F", "/").replace("a/b", "id"), "/v1/resources/nebula.dashboards.dashboard//dashboards:mine/grants".replace("//", "/x/").replace("/x/", "/"), "/v1/resources/T/%64ashboards/grants"]) {
+    assert.throws(() => hc.ctx.api.fetch(sneaky, { method: "PUT" }), /access:share/, sneaky);
+  }
+  assert.equal((await hc.ctx.api.fetch("/v1/resources/nebula.dashboards.dashboard/dashboards%3Amine/access")).url.endsWith("/access"), true);
+  assert.equal((await hc.ctx.api.fetch(grants)).url, "/base" + grants); // reading is allowed
+  await hc.ctx.api.fetch("/v1/boot", { method: "POST" });
+  const sharer = mk({ grantedPermissions: ["access:share"] });
+  assert.equal((await sharer.hc.ctx.api.fetch(grants, { method: "PUT", body: "{}" })).url, "/base" + grants);
+});

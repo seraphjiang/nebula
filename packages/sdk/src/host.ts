@@ -146,6 +146,18 @@ export function resolveApiPath(basePath: string, extId: string, path: string): s
   return basePath + path;
 }
 
+/** Session-only operations (R50-04, R51-06): changing who may reach a document is a decision of the signed-in person, so it is refused through
+ *  ctx.api unless the extension holds `access:share` (the Share dialog of the dashboards extension today, the shell's own dialog after
+ *  X36.3c). Reading the grants is free. This is a guard rail in the SDK: code in the shell realm can still call `fetch` itself with the
+ *  person's cookie until extensions run behind their own tokens (X32.2); the server answers it as the person. */
+export function isSharingWrite(path: string, method: string | undefined): boolean {
+  const m = (method ?? "GET").toUpperCase();
+  if (m === "GET" || m === "HEAD" || m === "OPTIONS") return false;
+  let p = path.split("?")[0]!;
+  try { p = decodeURIComponent(p); } catch { return true; } // an undecodable path is not worth the doubt
+  return /^\/v1\/resources\/[^/]+\/[^/]+\/grants(\/|$)/i.test(p.replace(/\/{2,}/g, "/"));
+}
+
 /** ctx.viz on a host that has no visualization registry: lookups are empty, registration is refused. */
 const noViz = (id: string): VizApi => {
   const none = { dispose() {} };
@@ -220,7 +232,15 @@ export function createHostContext(d: HostDeps): HostContext {
     const signal = init?.signal ? AbortSignal.any([init.signal, ac.signal]) : ac.signal;
     return f(url, { ...init, headers, signal, credentials: "same-origin" });
   };
-  const api: ApiClient = { fetch: (path, init) => send(resolveApiPath(d.basePath, id, path), init) };
+  const api: ApiClient = {
+    fetch: (path, init) => {
+      const url = resolveApiPath(d.basePath, id, path);
+      if (isSharingWrite(path, init?.method) && !d.grantedPermissions.includes("access:share")) {
+        throw new Error(`ctx.api.fetch: ${id} needs the "access:share" permission to change who can reach a document`);
+      }
+      return send(url, init);
+    },
+  };
   // Internal JSON calls for ctx.data and ctx.storage: fixed paths built here, never extension-chosen URLs.
   const json = async <T,>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T | undefined> => {
     const r = await send(d.basePath + path, {

@@ -28,6 +28,8 @@ Opened from every shareable object (dashboard, saved query, data source for admi
 - A warning in words when the share widens access to something that references data sources the recipient cannot query.
 - Save writes the whole change at once (one audit event) with an undo toast.
 
+Until the shell draws this dialog (X36.3c) it lives in the Dashboards extension and calls the grant operations through `ctx.api`; the SDK refuses those calls for an extension that does not hold the permission `access:share` (R51-06). That is a guard rail: the grant operations are session only (not available to API tokens or MCP), but an extension that runs in the shell realm holds the person's session and could call `fetch` directly. Third-party extensions with a nav item or any non-visualization contribution run there until X32.2; approve such an extension only if you would trust it with your own session.
+
 ## 4. Where the controls are
 
 My dashboards and My saved queries lists show a share state chip (Private, Shared with 3, Everyone can view). The command palette has "Share ...". Dashboards created from a template or by an admin for the workspace start as "Everyone can view". Bulk: select several, Share.

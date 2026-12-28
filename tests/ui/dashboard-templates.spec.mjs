@@ -22,7 +22,7 @@ async function boot() {
   const prom = await startFakeProm(), sink = await startFakeSink();
   const srv = await startServer({ env: ALLOW_LOOPBACK, extensions: ["dashboards", "sample-data"] });
   const { token } = await httpLogin(srv.url, "admin", "acme");
-  await installExtension(srv.url, token, "nebula.dashboards", ["datasource:*", "kv"]);
+  await installExtension(srv.url, token, "nebula.dashboards", ["datasource:*", "kv", "access:share"]);
   await installCoreExtensions(srv.url, token);
   await installExtension(srv.url, token, "nebula.sample-data", ["datasource:*"]);
   const call = async (method, path, body) => {

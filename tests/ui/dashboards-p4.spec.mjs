@@ -20,7 +20,7 @@ async function boot({ prom = false } = {}) {
   const fp = prom ? await startFakeProm() : null;
   const srv = await startServer({ env: ALLOW_LOOPBACK, extensions: ["dashboards"] });
   const { token } = await httpLogin(srv.url, "admin", "acme");
-  await installExtension(srv.url, token, "nebula.dashboards", ["datasource:*", "kv"]);
+  await installExtension(srv.url, token, "nebula.dashboards", ["datasource:*", "kv", "access:share"]);
   await installCoreExtensions(srv.url, token);
   const call = async (method, path, body) => {
     const r = await fetch(srv.url + path, { method, headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", "Idempotency-Key": "k" + Math.random() }, body: body && JSON.stringify(body) });

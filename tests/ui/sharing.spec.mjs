@@ -28,7 +28,7 @@ const shot = async (page, name) => (process.env.SHARING_SHOTS ? (await page.wait
 async function boot() {
   const srv = await startServer({ extensions: ["dashboards"] });
   const admin = await httpLogin(srv.url, "admin", "acme");
-  await installExtension(srv.url, admin.token, "nebula.dashboards", ["datasource:*", "kv"]);
+  await installExtension(srv.url, admin.token, "nebula.dashboards", ["datasource:*", "kv", "access:share"]);
   await installCoreExtensions(srv.url, admin.token);
   const editor = await httpLogin(srv.url, "editor", "acme");
   const call = async (token, method, path, body) => {
