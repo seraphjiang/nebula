@@ -162,3 +162,87 @@ for (const [scheme, vp] of VIEWS) {
     } finally { await b.stop(); }
   });
 }
+
+// X25.56 (P6-05..07, P6-12): the Share dialog. Settled-opacity poll before axe, as in sharing.spec.mjs.
+const settledDialog = (p) => expect.poll(() => p.evaluate(() => {
+  const walk = (root) => { const d = root.querySelector("[data-testid=share-dialog]"); if (d) return d; for (const e of root.querySelectorAll("*")) { if (e.shadowRoot) { const x = walk(e.shadowRoot); if (x) return x; } } return null; };
+  let n = walk(document), worst = 1;
+  while (n) { if (n.nodeType === 1) worst = Math.min(worst, Number(getComputedStyle(n).opacity)); n = n.parentNode && (n.parentNode.host || n.parentNode); }
+  return String(worst);
+}), { message: "the dialog finished fading in" }).toBe("1");
+const lum = (c) => { const [r, g, b] = c.match(/\d+(\.\d+)?/g).slice(0, 3).map((x) => { const v = Number(x) / 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+
+for (const [scheme, vp] of VIEWS) {
+  test(`X25.56 Share dialog: error beside the field with a hint, suggestions, intro follows the mode, rows wrap, Add readable (${scheme} ${vp.width})`, async ({ browser }, info) => {
+    const b = await boot();
+    try {
+      await b.dash("sh", []);
+      const { page: p, context } = await openOn(browser, b.srv.url, "admin", "acme", "/dashboards/sh");
+      await p.setViewportSize(vp); await p.emulateMedia({ colorScheme: scheme });
+      await p.getByTestId("db-share").click();
+      const dlg = p.getByTestId("share-dialog");
+      await expect(dlg).toBeVisible();
+      // the intro sentence follows the selected mode
+      const intro = p.locator("[role=dialog] .nb-dialog-desc, [role=dialog] p").first();
+      await expect(p.getByRole("dialog")).toContainText("Only you and the people listed below can open it.");
+      await p.getByTestId("share-general").selectOption("write");
+      await expect(p.getByRole("dialog")).toContainText("Everyone in this workspace can view and edit it");
+      await expect(p.getByRole("dialog")).not.toContainText("Only you and the people");
+      await p.getByTestId("share-general").selectOption("read");
+      await expect(p.getByRole("dialog")).toContainText("Everyone in this workspace can open it");
+      await p.getByTestId("share-general").selectOption("none");
+      await expect(p.getByRole("dialog")).toContainText("Only you and the people listed below can open it.");
+      void intro;
+      // Add is readable while disabled (text against its own background at least 3:1)
+      const add = p.getByTestId("share-add");
+      await expect(add).toBeDisabled();
+      await expect(add).toHaveText("Add person");
+      const colors = await add.evaluate((e) => { const cs = getComputedStyle(e); return { fg: cs.color, bg: cs.backgroundColor, op: cs.opacity }; });
+      expect(colors.op).toBe("1");
+      expect(contrast(colors.fg, colors.bg), `disabled Add ${colors.fg} on ${colors.bg}`).toBeGreaterThanOrEqual(3);
+      // suggestions: groups offer the person's own groups (the people directory, listUsers, is not implemented yet: no list, no error)
+      await p.getByTestId("share-add-kind").selectOption("group");
+      await expect(add).toHaveText("Add group");
+      await expect.poll(() => p.locator("#sh-names option").evaluateAll((o) => o.map((x) => x.value))).toContain("admin");
+      await expect(p.getByTestId("share-add-name")).toHaveAttribute("placeholder", "Group name");
+      // the refusal: beside the field, sentence case, with the hint, and nothing above it moves
+      await p.getByTestId("share-add-kind").selectOption("user");
+      const name = p.getByTestId("share-add-name");
+      await name.fill("viewer"); // a group typed while Person is selected
+      // the dialog is centred, so it grows both ways: measure the field against the heading above it, not the page
+      const head = p.getByRole("heading", { name: "Add a person or a group" });
+      const top = async () => Math.round((await name.boundingBox()).y - (await head.boundingBox()).y);
+      const y0 = await top();
+      await p.getByTestId("share-add").click();
+      const err = p.getByTestId("share-error");
+      await expect(err).toBeVisible();
+      await expect(err).toHaveText(/^That person or group cannot be added\. Check the spelling, and that Person is the right kind/);
+      await expect.poll(top).toBe(y0);
+      const eb = await err.boundingBox(), nb = await name.boundingBox();
+      expect(eb.y).toBeGreaterThanOrEqual(nb.y + nb.height - 1); // under the field it is about
+      await expect(name).toHaveAttribute("aria-invalid", "true");
+      // typing clears it; a real group is added and its row keeps the whole name, wrapping on a phone
+      await p.getByTestId("share-add-kind").selectOption("group");
+      await expect(err).toHaveCount(0);
+      await name.fill("viewer");
+      await p.getByTestId("share-add").click();
+      const row = p.getByTestId("share-row-group-viewer");
+      await expect(row).toBeVisible();
+      await expect.poll(() => row.locator(".sh-who").evaluate((e) => e.scrollWidth <= e.clientWidth + 1 && getComputedStyle(e).textOverflow !== "" )).toBe(true);
+      await expect(row.locator(".sh-who")).toHaveText("Group viewer");
+      await expect.poll(() => p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+      await settledDialog(p);
+      await p.waitForTimeout(600); // colour transitions of the theme switch end
+      await checkA11y(p, info, { disable: ["label-content-name-mismatch"] });
+      await shot(p, `X25-56-after-share-${scheme}-${vp.width}`);
+      await name.fill("nobody-here"); await p.getByTestId("share-add-kind").selectOption("user"); await name.fill("nobody-here");
+      await p.getByTestId("share-add").click();
+      await expect(p.getByTestId("share-error")).toBeVisible();
+      await shot(p, `X25-56-after-share-error-${scheme}-${vp.width}`);
+      await p.getByTestId("share-done").click();
+      await expect(dlg).toHaveCount(0);
+      await context.close();
+    } finally { await b.srv.stop(); }
+  });
+}

@@ -103,8 +103,10 @@
 .sh-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; min-width: 0; }
 .sh-row + .sh-row { border-top: 1px solid var(--nb-border); }
 .sh-who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sh-add-err { grid-column: 1 / -1; }
+.sh-add button:disabled { opacity: 1; background: var(--nb-muted); color: var(--nb-muted-fg); border-color: var(--nb-border-strong); }
 .sh-add { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 8px; align-items: center; }
-@media (max-width: 640px) { .sh-add { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .sh-add > :nth-child(2) { grid-column: 1 / -1; order: -1; } }
+@media (max-width: 640px) { .sh-row { flex-wrap: wrap; } .sh-who { flex: 1 1 100%; white-space: normal; overflow-wrap: anywhere; } .sh-row > :not(.sh-who) { flex: 0 1 auto; } .sh-add { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .sh-add > :nth-child(2) { grid-column: 1 / -1; order: -1; } .sh-add-err { order: -1; } }
 
 /* X25.57 (P6-09): edit mode on a phone. Panels stay on the 12 column grid (the keyboard maths needs it), so a panel is about 160 px wide: the title gets a line of its own and wraps, the Edit and remove buttons sit under it, and nothing is cut to "Re...". */
 @media (max-width: 640px) {

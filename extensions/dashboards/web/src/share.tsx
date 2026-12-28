@@ -31,6 +31,11 @@ async function call(ctx: ExtensionContext, method: string, url: string, body?: u
   return j;
 }
 
+/** Sentence case, a full stop, and what to check: one answer covers an unknown name and a name of the other kind (on purpose), so the hint names both. */
+function addMessage(raw: string, kind: "user" | "group"): string {
+  const s = humanError(raw).summary.trim().replace(/^./, (c) => c.toUpperCase()).replace(/\.?$/, ".");
+  return /cannot be added/i.test(s) ? `${s} Check the spelling, and that ${kind === "user" ? "Person" : "Group"} is the right kind: a group name needs Group, a user name needs Person.` : s;
+}
 const LEVELS = [{ value: "read", label: "Can view" }, { value: "write", label: "Can edit" }];
 const ROW_LEVELS = [{ value: "visible", label: "Can find" }, ...LEVELS, { value: "manage", label: "Can manage" }];
 const levelLabel = (l: string) => ROW_LEVELS.find((x) => x.value === l)?.label ?? l;
@@ -44,7 +49,22 @@ export function ShareDialog({ ctx, id, name, onClose, onChanged }: { ctx: Extens
   const [kind, setKind] = useState<"user" | "group">("user");
   const [who, setWho] = useState("");
   const [level, setLevel] = useState("read");
+  const [addErr, setAddErr] = useState("");
+  const [names, setNames] = useState<{ users: string[]; groups: string[] }>({ users: [], groups: [...ctx.user.roles] });
   const url = accessPath(id);
+  const admin = !!ctx.user?.scopes?.includes("admin") || !!ctx.user?.roles?.includes("admin");
+  const canShareNow = !!a?.mine.includes("share") || !!a?.mine.includes("admin");
+  // Suggestions (P6-07). Groups: the person's own roles, plus the workspace roles when listRoles answers. People: only for an administrator and only
+  // when listUsers answers (both are 501 until milestone M3; the directory is not opened to everyone, a lookup is rate limited and audited).
+  // Failure is silent: the field still takes a typed name.
+  useEffect(() => {
+    if (!canShareNow) return;
+    let live = true;
+    const list = async (path: string, pick: (j: any) => string[]) => { try { const r = await ctx.api.fetch(path); return r.ok ? pick(await r.json()) : []; } catch { return []; } };
+    void Promise.all([list("/v1/auth/roles", (j) => (j.items ?? []).map((x: { name: string }) => x.name)), admin ? list("/v1/auth/users", (j) => (j.items ?? []).filter((x: { disabled?: boolean }) => !x.disabled).map((x: { username: string }) => x.username)) : Promise.resolve([] as string[])])
+      .then(([groups, users]) => { if (live) setNames({ groups: [...new Set([...ctx.user.roles, ...groups])].slice(0, 200), users: users.slice(0, 200) }); });
+    return () => { live = false; };
+  }, [ctx, admin, canShareNow]);
   useEffect(() => { void readAccess(ctx, id).then(setA, (e) => setErr(errText(e))); }, [ctx, id]);
   const run = useCallback(async (fn: () => Promise<Access>) => {
     setBusy(true); setErr("");
@@ -57,19 +77,22 @@ export function ShareDialog({ ctx, id, name, onClose, onChanged }: { ctx: Extens
   const canShare = !!a?.mine.includes("share") || !!a?.mine.includes("admin");
   const add = async () => {
     if (!who.trim()) return;
-    if (await grant(kind, who.trim(), level)) setWho("");
+    setBusy(true); setErr(""); setAddErr("");
+    try { const n = await call(ctx, "PUT", url + "/grants", { kind, principal: who.trim(), level }); setA(n); onChanged?.(n); setWho(""); } catch (e) { setAddErr(addMessage(errText(e), kind)); } finally { setBusy(false); }
   };
+  const mode = !a ? "" : general === "write" ? "Everyone in this workspace can view and edit it, and so can the people listed below." : general === "read" ? "Everyone in this workspace can open it. The people listed below can do more." : "Only you and the people listed below can open it.";
+  const datalist = kind === "user" ? names.users : names.groups;
   return (
-    <Dialog open onClose={onClose} title={`Share ${name}`} description="Only you can open it until you add people here. People also need access to the data sources the panels use, or those panels stay empty for them."
-      actions={<Button data-testid="share-done" onClick={onClose}>Done</Button>}>
+    <Dialog open onClose={onClose} title={`Share ${name}`} description={`${a && canShare ? mode : "Who can open this dashboard."} People also need access to the data sources the panels use, or those panels stay empty for them.`}
+      actions={<Button data-testid="share-done" onClick={onClose}>Close</Button>}>
       <div data-testid="share-dialog">
         {a === null && !err && <div role="status" aria-label="Loading who has access"><Skeleton lines={3} /></div>}
-        {err && <Alert tone="danger"><span data-testid="share-error">{humanError(err).summary}</span></Alert>}
+        {err && <Alert tone="danger"><span data-testid="share-error-general">{humanError(err).summary}</span></Alert>}
         {a && !canShare && <p class="nb-hint" data-testid="share-readonly">You can open this dashboard but not change who has access. Ask the owner.</p>}
         {a && canShare && (
           <>
             <Select label="General access" data-testid="share-general" disabled={busy} value={general}
-              hint={a.policy.everyoneWrite ? undefined : "Your administrator does not allow giving everyone edit access."}
+              hint={[general === "write" ? "Anyone in this workspace can change this dashboard." : general === "read" ? "Anyone in this workspace can open it, nobody else can change it." : "", a.policy.everyoneWrite ? "" : "Your administrator does not allow giving everyone edit access."].filter(Boolean).join(" ") || undefined}
               onChange={(e) => { const v = (e.currentTarget as HTMLSelectElement).value; void (v === "none" ? revoke("everyone") : grant("everyone", undefined, v)); }}
               options={[{ value: "none", label: "Only the people listed below" }, { value: "read", label: "Everyone in this workspace can view" },
                 { value: "write", label: "Everyone in this workspace can edit", disabled: !a.policy.everyoneWrite && general !== "write" }]} />
@@ -87,10 +110,14 @@ export function ShareDialog({ ctx, id, name, onClose, onChanged }: { ctx: Extens
             </ul>
             <h3 class="nb-h3 sh-h">Add a person or a group</h3>
             <form class="sh-add" onSubmit={(e) => { e.preventDefault(); void add(); }}>
-              <Select aria-label="Person or group" data-testid="share-add-kind" value={kind} onChange={(e) => setKind((e.currentTarget as HTMLSelectElement).value as "user" | "group")} options={[{ value: "user", label: "Person" }, { value: "group", label: "Group" }]} />
-              <Input aria-label={kind === "user" ? "User name" : "Group name"} data-testid="share-add-name" placeholder={kind === "user" ? "User name" : "Group name, for example viewer"} value={who} onInput={(e) => setWho((e.currentTarget as HTMLInputElement).value)} />
+              <Select aria-label="Person or group" data-testid="share-add-kind" value={kind} onChange={(e) => { setKind((e.currentTarget as HTMLSelectElement).value as "user" | "group"); setAddErr(""); }} options={[{ value: "user", label: "Person" }, { value: "group", label: "Group" }]} />
+              <Input aria-label={kind === "user" ? "User name" : "Group name"} data-testid="share-add-name" placeholder={kind === "user" ? "User name" : "Group name"} list="sh-names" autocomplete="off"
+                aria-invalid={addErr ? "true" : undefined} aria-describedby={addErr ? "sh-add-err" : undefined} value={who} onInput={(e) => { setWho((e.currentTarget as HTMLInputElement).value); setAddErr(""); }} />
+              <datalist id="sh-names">{datalist.map((n) => <option key={n} value={n} />)}</datalist>
               <Select aria-label="Access" data-testid="share-add-level" value={level} onChange={(e) => setLevel((e.currentTarget as HTMLSelectElement).value)} options={LEVELS} />
-              <Button type="submit" disabled={busy || !who.trim()} data-testid="share-add">Add</Button>
+              <Button type="submit" disabled={busy || !who.trim()} data-testid="share-add">{kind === "user" ? "Add person" : "Add group"}</Button>
+              {/* the refusal sits under the field it is about, in its own row: nothing above it moves */}
+              {addErr && <span id="sh-add-err" class="nb-error sh-add-err" role="alert" data-testid="share-error">{addErr}</span>}
             </form>
           </>
         )}
