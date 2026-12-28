@@ -49,6 +49,10 @@ type Options struct {
 	Principals PrincipalResolver
 	// SubjectWrite checks that the caller holds `write` on the workflow or job being bound (the owners of those types decide). Nil: no binding.
 	SubjectWrite func(ctx context.Context, p tenant.Principal, kind, id string) error
+	// SubjectHash returns the content hash of what a subject would run now (workflow BindingHash with pinned children, the job hash with its
+	// source). With it set, Bind and Review take the hash from the owner of the subject and a client-sent hash is only an expectation that must
+	// match (a stale view is a conflict); without it only in-process callers that compute the hash themselves can bind.
+	SubjectHash func(ctx context.Context, p tenant.Principal, kind, id string) (string, error)
 	// SecondApprover names the second administrator who approved a binding at the hardened level (four eyes, X37.4). Nil: 501 there.
 	SecondApprover func(ctx context.Context, binder tenant.Principal, what string) (approverID string, err error)
 	// CredentialsEnabled is the switch for issued credentials (decision 3: off by default, internal run principals only).
@@ -262,8 +266,9 @@ func randBase32(nbytes int) string {
 
 func newID() string { return "si_" + randBase32(16)[:26] }
 
-func effectiveState(x *Identity, now time.Time) string {
-	if x.State == StateActive && !now.Before(x.ExpiresAt) {
+func (s *Service) effectiveState(ctx context.Context, x *Identity, now time.Time) string {
+	if x.State == StateActive && (!now.Before(x.ExpiresAt) || !now.Before(x.LastReviewedAt.Add(LevelLifetime[s.level(ctx, x.Tenant)]))) {
+		// the second term caps an approval made at a weaker level by the lifetime of the current level (R80-01), until the raise sweeper (X35.3f) exists
 		return StateExpired
 	}
 	return x.State
@@ -450,7 +455,7 @@ func (s *Service) Get(ctx context.Context, id string) (*Identity, error) {
 	if err != nil {
 		return nil, mapErr(err)
 	}
-	x.State = effectiveState(x, s.o.Now())
+	x.State = s.effectiveState(ctx, x, s.o.Now())
 	return x, nil
 }
 
@@ -479,7 +484,7 @@ func (s *Service) List(ctx context.Context) ([]*Identity, error) {
 	now := s.o.Now()
 	for _, x := range all {
 		if allowed[x.ID] {
-			x.State = effectiveState(x, now)
+			x.State = s.effectiveState(ctx, x, now)
 			out = append(out, x)
 		}
 	}
@@ -593,6 +598,10 @@ func (s *Service) SetState(ctx context.Context, id, action string, dry bool) (*I
 	if err != nil {
 		return nil, err
 	}
+	return s.setState(ctx, p, id, action, dry)
+}
+
+func (s *Service) setState(ctx context.Context, p tenant.Principal, id, action string, dry bool) (*Identity, error) {
 	if !slices.Contains([]string{ActionDisable, ActionEnable, ActionRevoke, ActionRevokeCredentials}, action) {
 		return nil, apierr.Validation("action must be disable, enable, revoke or revoke_credentials", "")
 	}
@@ -704,7 +713,7 @@ func (s *Service) Mint(ctx context.Context, tenantID, id string, req MintRequest
 		}
 		return tenant.Principal{}, &ErrDenied{"unavailable"} // an unreadable or corrupt record (a null list) mints nothing
 	}
-	if st := effectiveState(x, s.o.Now()); st != StateActive {
+	if st := s.effectiveState(ctx, x, s.o.Now()); st != StateActive {
 		return tenant.Principal{}, &ErrDenied{"identity_" + st}
 	}
 	return buildPrincipal(x, intersectScopes(x.Scopes, req.Scopes), x.Datasources.Intersect(*req.Datasources), req.RunID)

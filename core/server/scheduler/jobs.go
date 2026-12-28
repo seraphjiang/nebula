@@ -455,8 +455,8 @@ func (s *Service) ApproveJob(ctx context.Context, id, expectHash string) (*Job, 
 		}
 	}
 	kind := BuiltinKinds[j.Kind]
-	if kind.Identity == "required" {
-		return nil, apierr.New(501, "identity_unavailable", "service identities are not available yet, so this kind of job cannot be approved", "Ask an operator.")
+	if kind.Identity == "required" && s.o.Identities == nil {
+		return nil, apierr.New(501, "identity_unavailable", "service identities are not available on this server, so this kind of job cannot be approved", "Ask an operator.")
 	}
 	wh := ""
 	if j.Kind == KindWorkflowRun {
@@ -479,9 +479,19 @@ func (s *Service) ApproveJob(ctx context.Context, id, expectHash string) (*Job, 
 	if expectHash == "" || expectHash != nh {
 		return nil, apierr.Conflict("version_conflict", "the job changed after you looked at it", "Load it again, check what it does and approve again.")
 	}
+	ceil := Ceiling{Scopes: []string{}, Datasources: []string{}}
+	if kind.Identity == "required" {
+		// the approval of authority is the binding of the identity (use, step-up or four eyes were applied there): it has to be active, for this
+		// identity and for exactly this version of the job; the ceiling is the binding's
+		bj, err := s.o.Identities.Bound(ctx, p.TenantID, id)
+		if err != nil || bj.Identity != j.Identity.ID || bj.Hash != nh {
+			return nil, apierr.Conflict("binding_required", "bind the service identity to this version of the job first", "Open the job, choose the identity and confirm; then approve.")
+		}
+		ceil = Ceiling{Scopes: append([]string{}, bj.Scopes...), Datasources: append([]string{}, bj.Datasources...)}
+	}
 	old := j.Version
 	j.WorkflowHash, j.Hash = wh, nh
-	j.Binding = &Binding{Hash: nh, Ceiling: Ceiling{Scopes: []string{}, Datasources: []string{}}, ApprovedBy: p.UserID, ApprovedAt: now, ExpiresAt: now.Add(LevelLifetime[lvl]), LastReviewedAt: now, Level: lvl}
+	j.Binding = &Binding{Hash: nh, Ceiling: ceil, ApprovedBy: p.UserID, ApprovedAt: now, ExpiresAt: now.Add(LevelLifetime[lvl]), LastReviewedAt: now, Level: lvl}
 	j.ExpiresAt = j.Binding.ExpiresAt
 	j.State, j.StateReason, j.ConsecutiveDenied, j.UpdatedAt = StateActive, "", 0, now
 	err = s.auditThen(ctx, audit.Entry{Action: "job.approve", Target: "job/" + id, Detail: map[string]any{"hash": nh, "level": lvl}}, func() error { return s.db.updateJob(ctx, j, old) })
@@ -580,6 +590,18 @@ func (s *Service) admitRun(ctx context.Context, j *Job, r *Run) (out *Run, exist
 		} else {
 			s.note(j.Tenant, "run.skipped", "job/"+j.ID, "skipped")
 		}
+		return r, false, nil
+	}
+	if reason := s.mintForRun(ctx, j, r.ID); reason != "" { // an identity kind runs only with a principal minted from a live binding (X35.3d)
+		move := StatePendingReview
+		if reason == "unavailable" || reason == "bad_request" {
+			move = ""
+		}
+		r.State, r.Reason, r.ErrorCode, r.FinishedAt = RunDenied, reason, reason, now
+		if err := s.db.updateRun(ctx, r); err != nil {
+			return r, false, err
+		}
+		s.afterDenied(ctx, j, r, reason, move)
 		return r, false, nil
 	}
 	if j.ConsecutiveDenied != 0 {

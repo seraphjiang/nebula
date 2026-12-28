@@ -122,6 +122,8 @@ type Options struct {
 	Secrets    Secrets
 	Principals PrincipalResolver
 	Workflows  Workflows
+	// Identities binds jobs of the identity kinds to a service identity and mints their run principals (X35.3d). Nil: such jobs cannot be approved.
+	Identities JobIdentities
 	Executor   Executor
 	Redact     *redact.Engine
 	Limits     func(ctx context.Context, tenantID string) Limits

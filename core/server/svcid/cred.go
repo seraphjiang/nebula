@@ -120,7 +120,7 @@ func (s *Service) IssueCredential(ctx context.Context, id string, req IssueReque
 	if err != nil {
 		return nil, mapErr(err)
 	}
-	if st := effectiveState(x, s.o.Now()); st != StateActive {
+	if st := s.effectiveState(ctx, x, s.o.Now()); st != StateActive {
 		return nil, apierr.Conflict("identity_"+st, "only an active identity can hold a credential", "")
 	}
 	if err := s.strong(ctx, p, "issue a credential"); err != nil {
@@ -339,7 +339,7 @@ func (s *Service) recordCheck(ctx context.Context, c *Credential, x *Identity, s
 	case x.CredentialMode != "issued":
 		return "credentials_off"
 	}
-	if st := effectiveState(x, now); st != StateActive {
+	if st := s.effectiveState(ctx, x, now); st != StateActive {
 		return "identity_" + st
 	}
 	switch {

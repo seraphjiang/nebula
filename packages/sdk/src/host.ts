@@ -180,6 +180,8 @@ export function isAccessAdminWrite(path: string, method: string | undefined): bo
   const q = p.replace(/\/{2,}/g, "/");
   // R75-01: service identities (X35.3): every write, and also the credential list of an identity (kids, use, dates of a secret holder)
   if (/^\/v1\/service-identities(\/|$)/i.test(q)) return !read || /\/credentials\/?$/i.test(q);
+  // X35.3d: binding an identity to a workflow or job lends its authority to unattended code: every write is the same kind of act
+  if (/^\/v1\/service-identity-bindings(\/|$)/i.test(q)) return !read;
   // the scheduler's trigger keys (X35.2b) are secrets that start jobs: rotating one is an authority change of the same kind
   if (/^\/v1\/scheduler\/trigger-keys(\/|$)/i.test(q)) return !read;
   if (read) return false;

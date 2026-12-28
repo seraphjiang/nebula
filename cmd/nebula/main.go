@@ -72,6 +72,8 @@ func main() {
 		os.Exit(runConfig(os.Args[2:], os.Stdout, os.Stderr))
 	case "keys":
 		os.Exit(runKeys(os.Args[2:], os.Stdout, os.Stderr))
+	case "identity":
+		os.Exit(runIdentity(os.Args[2:], os.Stdout, os.Stderr))
 	case "access":
 		os.Exit(runAccess(os.Args[2:], os.Stdout, os.Stderr))
 	case "migrate":
@@ -88,7 +90,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: nebula serve [flags] | nebula dev [flags] | nebula config show|validate|keys|docs|init | nebula keys init|status|rotate | nebula access migrate [--dry-run] | nebula access snapshot purge | nebula provision | nebula migrate plan|run|resume|verify|types | nebula ext pack|verify|keygen|scan|sign | nebula scan repo|rules | nebula healthcheck | nebula version")
+	fmt.Fprintln(os.Stderr, "usage: nebula serve [flags] | nebula dev [flags] | nebula config show|validate|keys|docs|init | nebula keys init|status|rotate | nebula access migrate [--dry-run] | nebula access snapshot purge | nebula identity list|show|binding|disable|revoke | nebula provision | nebula migrate plan|run|resume|verify|types | nebula ext pack|verify|keygen|scan|sign | nebula scan repo|rules | nebula healthcheck | nebula version")
 }
 
 func readSecretFile(path string) (string, error) {
