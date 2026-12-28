@@ -120,7 +120,11 @@ func init() {
 			if env.Services.Identity != nil {
 				o.Principals = schedulerPrincipals{env.Services.Identity}
 			}
-			o.Workflows = &workflowTargets{}
+			wt := &workflowTargets{svc: currentWorkflow}
+			o.Workflows = wt
+			if currentWorkflow != nil {
+				o.WorkflowRunner = wt // the kind workflow.run exists only where workflows are served; otherwise such jobs pause as kind_missing
+			}
 			if currentSvcid != nil {
 				o.Identities = svcidJobs{currentSvcid} // jobs of the identity kinds take their run principal from a binding (X35.3d)
 			}
@@ -171,3 +175,29 @@ func (w *workflowTargets) ScheduleTarget(ctx context.Context, tenantID, id strin
 	}
 	return h, err
 }
+
+// Start, Wait and Cancel are the workflow.run kind (X41.5): they map the workflow module's refusals to the scheduler's own error type.
+func (w *workflowTargets) Start(ctx context.Context, r scheduler.WorkflowStart) (string, error) {
+	if w.svc == nil {
+		return "", &scheduler.RunnerError{Code: "unavailable", Message: "workflows are not served", Retry: true}
+	}
+	run, err := w.svc.StartScheduled(ctx, workflow.ScheduledStart{Tenant: r.Tenant, Workflow: r.Workflow, Hash: r.Hash, Params: r.Params, Job: r.Job, JobRun: r.JobRun, Key: r.Key})
+	if err != nil {
+		var se *workflow.ScheduledError
+		if errors.As(err, &se) {
+			return "", &scheduler.RunnerError{Code: se.Code, Message: se.Message, Retry: se.Retry}
+		}
+		return "", &scheduler.RunnerError{Code: "unavailable", Message: "the workflow run could not be started", Retry: true}
+	}
+	return run.ID, nil
+}
+
+func (w *workflowTargets) Wait(ctx context.Context, tenantID, runID string) (scheduler.WorkflowOutcome, error) {
+	v, err := w.svc.WaitScheduled(ctx, tenantID, runID)
+	if err != nil {
+		return scheduler.WorkflowOutcome{}, err
+	}
+	return scheduler.WorkflowOutcome{RunID: v.ID, Workflow: v.Workflow, Version: v.Version, State: v.State, ErrorClass: v.ErrorClass, ErrorCode: v.ErrorCode, ReadOnly: v.ReadOnly}, nil
+}
+
+func (w *workflowTargets) Cancel(tenantID, runID string) { w.svc.CancelScheduled(tenantID, runID) }

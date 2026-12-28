@@ -360,9 +360,11 @@ func (s *Service) attempt(ctx context.Context, ctl *runCtl, p *pend) {
 		hctx = tenant.WithPrincipal(hctx, *rp)
 	}
 	res, herr := s.callHandler(hctx, h, j, r)
+	if res != nil { // a handler may return what it did even when it failed (the link to the workflow run of a failed attempt)
+		r.ResultSummary = s.summarize(res)
+	}
 	switch {
 	case herr == nil:
-		r.ResultSummary = s.summarize(res)
 		s.finish(bg, j, r, RunSucceeded, "", "", false)
 	case ctl.cancelled:
 		s.finish(bg, j, r, RunCancelled, ctl.reason, "", false)

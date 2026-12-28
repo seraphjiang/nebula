@@ -143,6 +143,8 @@ type Options struct {
 	Secrets    Secrets
 	Principals PrincipalResolver
 	Workflows  Workflows
+	// WorkflowRunner runs the kind workflow.run (X41.5). Nil: such jobs have no handler and pause as kind_missing.
+	WorkflowRunner WorkflowRunner
 	// Identities binds jobs of the identity kinds to a service identity and mints their run principals (X35.3d). Nil: such jobs cannot be approved.
 	Identities JobIdentities
 	// Handlers run the kinds. `heartbeat` is built in; every other kind needs a handler here, and a job whose kind has none is paused as
@@ -226,6 +228,9 @@ func Open(dir string, o Options) (*Service, error) {
 	}
 	if _, ok := o.Handlers[KindHeartbeat]; !ok {
 		o.Handlers[KindHeartbeat] = HandlerFunc(func(context.Context, *Job, *Run) (any, error) { return map[string]any{"ok": true}, nil })
+	}
+	if _, ok := o.Handlers[KindWorkflowRun]; !ok && o.WorkflowRunner != nil {
+		o.Handlers[KindWorkflowRun] = workflowHandler{o.WorkflowRunner}
 	}
 	if o.Redact == nil {
 		o.Redact = redact.Default()
