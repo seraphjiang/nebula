@@ -77,3 +77,8 @@
 .ac-dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; font-size: var(--nb-text-sm); }
 .ac-dl dt { color: var(--nb-muted-fg); } .ac-dl dd { margin: 0; overflow-wrap: anywhere; }
 .ac-secret { display: block; padding: 8px 10px; border: 1px solid var(--nb-border); border-radius: var(--nb-radius-md); background: var(--nb-muted); overflow-wrap: anywhere; user-select: all; font-size: var(--nb-text-sm); }
+
+.ac-date { white-space: normal; min-width: 6.5rem; }
+.ac-warn { color: var(--nb-warning-fg, var(--nb-fg)); }
+.ac-secret-line { white-space: nowrap; overflow-x: auto; overflow-wrap: normal; }
+.ac-who-btn:hover .ac-who-name { text-decoration: underline; }
