@@ -408,3 +408,18 @@ test("service identity binding writes are guarded by access:admin in ctx.api, re
   assert.throws(() => hc.ctx.api.fetch("/v1/service-identity-bindings/workflow/nightly", { method: "PUT", body: "{}" }), /access:admin/);
   assert.throws(() => hc.ctx.api.fetch("/v1/service-identities/si_aaaaaaaaaaaaaaaaaaaaaaaaaa/disable", { method: "POST" }), /access:admin/);
 });
+
+test("ctx.notify needs notify:send and goes through the notify routes (X34.2b)", async () => {
+  const seen = [];
+  const fetchImpl = async (url, init) => { seen.push((init?.method ?? "GET") + " " + url); return { ok: true, status: 200, headers: new Headers({ "content-type": "application/json" }), json: async () => ({ items: [], id: "d1", status: "queued" }), text: async () => "{}" }; };
+  const none = mk({ fetchImpl }).hc.ctx;
+  await assert.rejects(() => none.notify.send({ template: "report.ready", vars: {}, target: { channel: "nc_x" }, idempotencyKey: "k", purpose: "p" }), /notify:send/);
+  await assert.rejects(() => none.notify.channels(), /notify:send/);
+  const ok = mk({ fetchImpl, grantedPermissions: ["notify:send"] }).hc.ctx;
+  assert.deepEqual(await ok.notify.channels(), []);
+  assert.equal((await ok.notify.send({ template: "report.ready", vars: {}, target: { channel: "nc_x" }, idempotencyKey: "k", purpose: "p" })).status, "queued");
+  await ok.notify.status("d 1");
+  assert.deepEqual(seen, ["GET /base/v1/notify/channels", "POST /base/v1/notify/send", "GET /base/v1/notify/deliveries/d%201"]);
+  // channel writes through ctx.api need access:admin
+  await assert.rejects(async () => ok.api.fetch("/v1/notify/channels", { method: "POST", body: "{}" }), /access:admin|permission/i);
+});

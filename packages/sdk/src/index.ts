@@ -63,6 +63,8 @@ export interface ExtensionContext {
   readonly help?: HelpApi;
   /** Journey telemetry (X33.2): record the steps a person takes on your pages with what you expected and what happened. A no-op unless the operator turned it on and the manifest has "journey:emit". */
   readonly journey: JourneyApi;
+  /** Send a notification through a channel you may use (X34.2b). Needs the notify:send permission; absent on hosts that predate it. */
+  readonly notify?: NotifyApi;
 }
 
 // ---------- UI (framework-agnostic micro-frontend contract) ----------
@@ -387,5 +389,6 @@ export type { Schedule, ScheduleType, Entry as SchedulerEntry, EntryResult as Sc
 export type { JourneyApi, JourneyStepDef, JourneyStepHandle, JourneyFields, FieldDef, JourneyMode, StepExpect, StepOutcome, ActionKind, ExpectKind, ReplayClass } from "./journey";
 export type { PointsApi, PointContribution, PointHandler, ResolvedPointDTO, DeclaredPoints } from "./points";
 
+import type { NotifyApi } from "./notify";
 export type { NotifyClass, ChannelState, NotifyRefusal, NotifyProtocol, NotifyFormat, TemplateVarType, TemplateVar, NotifyTemplate, NotifyMessage, NotifyRequest, DeliveryStatus, ChannelInfo, NotifyApi, NotificationContribution } from "./notify";
 export type { Duration as AlertDuration, Severity, RuleState, Expr as AlertExpr, Condition as AlertCondition, AlertRule, RuleGroup, LabelDef, AlertState, AlertInstance, MatcherOp, Matcher, Silence, Receiver, Route, RoutingPolicy, AlertsApi, ScoreResult, DetectorParams, FitResult, Detector, DetectorContribution } from "./alerting";

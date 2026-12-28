@@ -78,6 +78,16 @@ The user had not overruled the section 5 defaults, so they are built as written.
 5. The routing policy is `Everyone: none` and admin only; rules, groups and silences are shared `read` with everyone only by a grant.
 6. OpenAPI routes and `ctx.alerts` / `ctx.notify` host bindings are not in 2a: they arrive with the services (X34.2b, X34.2d) so the contract check and the route handlers land together.
 
+## 5b. Decisions taken while building X34.2b (2026-12-28)
+
+1. Step-up is read from config `serviceidentity.level` until the level service exists: none at open, step-up at standard and strict (refused while none exists), four eyes at hardened (501).
+2. `notify:send` is required to send, also for sessions; it is never implied by admin. The creator of a channel holds `use`; write and admin never imply it. A `notify:send` token may `use` a granted channel (ceiling on the channel type).
+3. A `failing` channel still delivers; the circuit breaker is 2c.
+4. Delivery bodies are kept 7 days for classes `test` and `system` only; provider responses are never kept.
+5. The channel's `host` is a field of the channel; a config schema key named `host` is skipped. New config key `notify.link_origin` (https origin) builds links.
+6. The egress check runs at create, at update and again at every delivery attempt (R85-03).
+7. Receivers are refused with `policy` and `ctx.alerts` is not built until 2d; smtp answers 501 until 4b.
+
 ## 6. Tasks, sizes and order
 
 Sizes S under 1 day, M 1 to 3, L 3 to 7. Full text in `docs/BACKLOG.md` (X34.2 to X34.6). Every task carries the definition of done of `docs/TESTING-SECURITY.md` section 1.

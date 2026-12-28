@@ -232,6 +232,17 @@ Scope source DEFAULT meant the spec default applied (S-032); since X38 the build
 | POST `/v1/jobs/{id}/pause` | pauseJob | write | explicit | no | resource | needs write; reason required; the pause has a level bound and ends by itself; audited |
 | POST `/v1/jobs/{id}/approve` | approveJob | write | explicit | no | resource | needs write; session only; step-up at standard and strict, four eyes at hardened (fail closed); the hash shown must match; workflow jobs need execute of author and approver; identity kinds need a live binding; audited before commit |
 | POST `/v1/jobs/{id}/resume` | resumeJob | write | explicit | no | resource | needs write; authority checked again; audited |
+| GET `/v1/notify/channels` | listNotifyChannels | read | explicit | tool | resource | filtered by the engine (owner, grant, administrator); metadata and health, never a secret |
+| POST `/v1/notify/channels` | createNotifyChannel | admin | explicit | no | resource | session only; create needs the admin scope; step-up at standard and strict, four eyes at hardened (fail closed until X32.3, X37.4); the host is checked against the platform policy at create and again at every send; audit before commit |
+| GET `/v1/notify/channels/{id}` | getNotifyChannel | read | explicit | tool | resource | needs read; 404 otherwise |
+| PATCH `/v1/notify/channels/{id}` | updateNotifyChannel | write | explicit | no | resource | session only; needs write; a change of host, settings or recipients sends the channel to review (it stops sending); step-up |
+| DELETE `/v1/notify/channels/{id}` | deleteNotifyChannel | write | explicit | no | resource | session only; needs delete; refused while the routing policy uses it; removes the secret |
+| PUT `/v1/notify/channels/{id}/secrets/{slot}` | setNotifyChannelSecret | write | explicit | no | resource | session only; needs write; write only, never returned or audited; a URL secret must name the channel's own host; step-up |
+| POST `/v1/notify/channels/{id}/state` | setNotifyChannelState | write | explicit | no | resource | session only; needs write; disable is the safe direction, enable needs step-up |
+| POST `/v1/notify/channels/{id}/review` | reviewNotifyChannel | write | explicit | no | resource | session only; needs write; refuses a changed hash; step-up |
+| POST `/v1/notify/channels/{id}/test` | testNotifyChannel | write | explicit | no | resource | session only; needs use (never implied by write or admin); fixed message with no data; 5 an hour per person, 20 per workspace |
+| POST `/v1/notify/send` | sendNotification | notify:send | explicit | no | resource | needs the notify:send scope (never implied, not even by admin) and use on the channel; a channel the caller may not use reads as unknown; closed template and typed variables, no free text, no host; refusals are codes |
+| GET `/v1/notify/deliveries/{id}` | getNotifyDelivery | read | explicit | tool | resource | the sender, or read on the channel; 404 otherwise; status codes only, never the body or a provider response |
 <!-- matrix:end -->
 
 ## 5. Coverage target

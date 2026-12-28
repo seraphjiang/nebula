@@ -371,6 +371,10 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (*Channel, erro
 	if req.Config == nil {
 		req.Config = map[string]any{}
 	}
+	if h, ok := req.Config["host"].(string); ok && req.Host == "" { // a type whose schema has a host property: it is the egress host, not a setting
+		req.Host = h
+		delete(req.Config, "host")
+	}
 	if err := checkConfig(ct, req.Config); err != nil {
 		return nil, apierr.Validation(err.Error(), "")
 	}

@@ -5,6 +5,7 @@ import type {
   AgentActionDef, AgentApi, AgentComponentDef, ApiClient, CommandDef, FrontendActionDef, DataApi, Datasource, DatasourceType, Disposable, EventsApi, ExtensionContext, Logger, MountFn,
   NavItem, PanelDef, PageApi, DialogDef, DialogHandle, QueryResult, RouteDef, StorageApi, StorageEntry, StorageScope, UiApi,
 } from "./index";
+import type { NotifyApi, ChannelInfo, DeliveryStatus, NotifyRefusal } from "./notify";
 import { resolveRange } from "./frames";
 import type { HelpRegistry } from "./help";
 import type { PointRegistry, DeclaredPoints, PointsApi } from "./points";
@@ -184,6 +185,8 @@ export function isAccessAdminWrite(path: string, method: string | undefined): bo
   if (/^\/v1\/service-identity-bindings(\/|$)/i.test(q)) return !read;
   // the scheduler's trigger keys (X35.2b) are secrets that start jobs: rotating one is an authority change of the same kind
   if (/^\/v1\/scheduler\/trigger-keys(\/|$)/i.test(q)) return !read;
+  // X34.2b: channels are egress sinks with their own allowlists and secrets: every channel write is an authority change
+  if (/^\/v1\/notify\/channels(\/|$)/i.test(q)) return !read;
   if (read) return false;
   return /^\/v1\/(access|auth\/(users|roles|group-mappings))(\/|$)/i.test(q);
 }
@@ -489,12 +492,24 @@ export function createHostContext(d: HostDeps): HostContext {
   const journey: JourneyApi = reg.journey ? reg.journey.handle({ id, version: d.extension.version }, d.grantedPermissions.includes("journey:emit")) : NO_JOURNEY;
   const timeH = (reg.time ??= newTimeService()).handle();
   disposables.push({ dispose: timeH.dispose });
+  // X34.2b: ctx.notify. The sender names a template, typed variables and a channel; the core renders, redacts, escapes and sends.
+  const notifyApi: NotifyApi = {
+    async channels() { need("notify:send", "ctx.notify.channels"); return (await json<{ items: ChannelInfo[] }>("GET", "/v1/notify/channels"))?.items ?? []; },
+    async send(req) {
+      need("notify:send", "ctx.notify.send");
+      const r = await json<{ id: string; status: "queued" | "refused"; reason?: NotifyRefusal }>("POST", "/v1/notify/send", req);
+      if (!r) throw new Error("ctx.notify.send: empty answer");
+      return r;
+    },
+    async status(sid) { need("notify:send", "ctx.notify.status"); const r = await json<DeliveryStatus>("GET", `/v1/notify/deliveries/${enc(sid)}`); if (!r) throw new Error("ctx.notify.status: empty answer"); return r; },
+  };
   const ctx: ExtensionContext = {
     extension: Object.freeze({ ...d.extension }),
     tenant: Object.freeze({ ...d.tenant }),
     user: Object.freeze({ id: d.user.id, roles: Object.freeze([...d.user.roles]), scopes: Object.freeze([...(d.user.scopes ?? [])]) }),
     signal: ac.signal, ui, data, agent, storage, api, events, log,
     time: timeH.api, page, journey,
+    notify: notifyApi,
     help: reg.help?.api(id, d.grantedPermissions), // absent when no installed extension contributes or shows help (ctx.help is optional in the SDK)
     points: reg.points ? reg.points.api(id, d.declaredPoints, track) : noPoints(id),
     viz: reg.viz ? gateViz(reg.viz.api(id, d.declaredViz), id, d.grantedPermissions) : noViz(id),
