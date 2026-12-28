@@ -3896,6 +3896,7 @@ components:
         state: { enum: [queued, starting, running, succeeded, failed, cancelled, timed_out, limit_exceeded] }
         workflow: { type: object }
         trigger: { type: object }
+        schedule: { type: object, description: "Set when the scheduler started the run: the job id and the scheduler run id (the link to the job's run history)." }
         identity: { type: object }
         progress: { type: object }
         error: { type: object }

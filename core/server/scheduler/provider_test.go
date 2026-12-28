@@ -21,15 +21,18 @@ type fakeClock struct {
 	fail    bool
 	closed  bool
 	enabled bool
+	max     int
 }
 
 func newFakeClock() *fakeClock {
 	return &fakeClock{sets: map[string][]Entry{}, refuse: map[string]bool{}}
 }
 
-func (f *fakeClock) ID() string                 { return "test.clock" }
-func (f *fakeClock) Capabilities() Capabilities { return Capabilities{Types: []string{TypeCron}} }
-func (f *fakeClock) Attach(h Host)              { f.host = h }
+func (f *fakeClock) ID() string { return "test.clock" }
+func (f *fakeClock) Capabilities() Capabilities {
+	return Capabilities{Types: []string{TypeCron}, MaxJobs: f.max}
+}
+func (f *fakeClock) Attach(h Host) { f.host = h }
 func (f *fakeClock) Health(context.Context, string) Health {
 	return Health{State: HealthOK}
 }
@@ -54,6 +57,7 @@ func provEnv(t *testing.T) (*env, *fakeClock) {
 	e := newEnv(t, func(o *Options, _ *env) {
 		o.Provider = func(context.Context, string) (string, bool) { return "test.clock", false }
 	})
+	e.s.o.Rand = func() float64 { return 0.9 } // the drift repair jitter is not left to chance
 	f := newFakeClock()
 	e.s.UseProvider(f)
 	return e, f
@@ -460,5 +464,67 @@ func TestShutdownRequeueObeysIdempotency(t *testing.T) {
 	}
 	if other, _ := e.s.db.queuedRunsForJob(context.Background(), "B", j.ID); len(other) != 0 {
 		t.Fatal("cross tenant")
+	}
+}
+
+// R82-02: the clock's own trigger never counts against the address bucket that anonymous callers (behind a local proxy) share.
+func TestFireIgnoresTheAddressBucketOfAnonymousCallers(t *testing.T) {
+	e, f := provEnv(t)
+	a := e.person("A", "alice", "editor")
+	j := e.heartbeat(a, "* * * * *")
+	at := at0(e)
+	if _, err := f.host.Fire(context.Background(), "A", j.ID, at); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 40; i++ {
+		_, err := e.s.Trigger(context.Background(), TriggerRequest{Body: []byte(`{"v":1,"kid":"tk_nope"}`), RemoteAddr: "127.0.0.1:5555"})
+		if err == nil {
+			t.Fatal("bad request accepted")
+		}
+	}
+	// the address is now blocked for anonymous callers
+	if _, err := e.s.Trigger(context.Background(), TriggerRequest{Body: []byte(`{"v":1,"kid":"tk_nope"}`), RemoteAddr: "127.0.0.1:5555"}); status(err) != 429 {
+		t.Fatalf("the flood did not block the address: %v", err)
+	}
+	// but the clock still fires, and its own failures do not touch the bucket either
+	if _, err := f.host.Fire(context.Background(), "A", j.ID, at.Add(time.Minute)); err != nil {
+		t.Fatalf("Fire blocked by the shared address bucket: %v", err)
+	}
+	if _, err := f.host.Fire(context.Background(), "A", j.ID, at.Add(time.Minute+7*time.Second)); err == nil {
+		t.Fatal("off schedule accepted")
+	}
+}
+
+// R82-03: a set larger than the provider can hold is an incident with the jobs named, never a quiet cut.
+func TestSyncOverTheProviderCapIsARefusal(t *testing.T) {
+	e, f := provEnv(t)
+	f.max = 2
+	a := e.person("A", "alice", "editor")
+	for i := 0; i < 4; i++ {
+		e.heartbeat(a, "0 3 * * *")
+	}
+	e.s.syncDirty(context.Background())
+	f.mu.Lock()
+	n := len(f.sets["A"])
+	f.mu.Unlock()
+	h := e.s.ProviderHealth("A")
+	if n != 2 || h.State != HealthDegraded || len(h.Refused) != 2 {
+		t.Fatalf("sent %d, health %+v", n, h)
+	}
+	if e.aud.count("scheduler.provider.refused") != 1 {
+		t.Fatal("no audit row")
+	}
+	// the same jobs are cut every time
+	first := map[string]bool{}
+	for _, id := range h.Refused {
+		first[id] = true
+	}
+	e.s.markDirty("A")
+	e.advance(time.Minute)
+	e.s.syncDirty(context.Background())
+	for _, id := range e.s.ProviderHealth("A").Refused {
+		if !first[id] {
+			t.Fatal("a different job was cut")
+		}
 	}
 }

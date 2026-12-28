@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -166,7 +167,13 @@ func (s *Service) SyncTenant(ctx context.Context, tenantID string) error {
 	if err != nil {
 		return err
 	}
+	// beyond what the provider can hold the jobs are reported as refused (an incident), never dropped quietly (R82-03); the order is fixed so the same jobs are cut every time
+	var over []string
 	if max := p.Capabilities().MaxJobs; max > 0 && len(want) > max {
+		slices.SortFunc(want, func(a, b Entry) int { return strings.Compare(a.JobID, b.JobID) })
+		for _, e := range want[max:] {
+			over = append(over, e.JobID)
+		}
 		want = want[:max]
 	}
 	sctx, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -177,12 +184,14 @@ func (s *Service) SyncTenant(ctx context.Context, tenantID string) error {
 	s.sync.last[tenantID] = now
 	s.sync.mu.Unlock()
 	if err != nil {
+		if prev := s.ProviderHealth(tenantID); prev.State != HealthDegraded || prev.Detail != "the provider could not be reached" {
+			s.log.Warn("scheduler: provider sync failed", "provider", p.ID(), "err", err) // once per change of state, not at every interval of an outage
+		}
 		s.setHealth(tenantID, Health{State: HealthDegraded, Detail: "the provider could not be reached", At: now})
 		s.markDirty(tenantID) // try again at the next interval
-		s.log.Warn("scheduler: provider sync failed", "provider", p.ID(), "err", err)
 		return nil
 	}
-	var refused []string
+	refused := slices.Clone(over)
 	for _, r := range res {
 		if !r.Accepted {
 			refused = append(refused, r.JobID)
@@ -295,5 +304,5 @@ func (s *Service) Fire(ctx context.Context, tenantID, jobID string, at time.Time
 	if err != nil {
 		return nil, err
 	}
-	return s.Trigger(ctx, TriggerRequest{Body: b, RemoteAddr: "127.0.0.1:0", Header: http.Header{}})
+	return s.Trigger(ctx, TriggerRequest{Body: b, Header: http.Header{}, internal: true})
 }

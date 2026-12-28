@@ -48,6 +48,11 @@ var migrations = []string{
 		ceiling TEXT NOT NULL, level TEXT NOT NULL, approver TEXT NOT NULL DEFAULT '', approved_at TEXT NOT NULL, expires_at TEXT NOT NULL,
 		last_reviewed_at TEXT NOT NULL, revoked_at TEXT NOT NULL DEFAULT '', revoked_reason TEXT NOT NULL DEFAULT '',
 		PRIMARY KEY (tenant, workflow, id))`,
+	// X41.5: a run started by the scheduler remembers the job, the scheduler run and an idempotency key (the scheduler run key and attempt)
+	`ALTER TABLE wf_runs ADD COLUMN sched_job TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE wf_runs ADD COLUMN sched_run TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE wf_runs ADD COLUMN sched_key TEXT NOT NULL DEFAULT ''`,
+	`CREATE UNIQUE INDEX wf_runs_by_sched_key ON wf_runs (tenant, sched_key) WHERE sched_key <> ''`,
 }
 
 type db struct{ *sql.DB }
@@ -238,10 +243,18 @@ type Run struct {
 	Retries         int64           `json:"retries"`
 	Correlation     string          `json:"correlationId,omitempty"`
 	Parent          string          `json:"parent,omitempty"`
-	Steps           []StepRecord    `json:"steps,omitempty"` // for a reader of the workflow only, without outputs
+	// Schedule links a run started by the scheduler to its job and its scheduler run (X41.5): the history of the job shows this run and the run shows who asked.
+	Schedule *RunSchedule `json:"schedule,omitempty"`
+	Steps    []StepRecord `json:"steps,omitempty"` // for a reader of the workflow only, without outputs
 
 	starter string
 	depth   int
+}
+
+// RunSchedule is the link of a scheduled run.
+type RunSchedule struct {
+	Job string `json:"job"`
+	Run string `json:"run"`
 }
 
 type RunWorkflow struct {
@@ -299,17 +312,20 @@ func CanMove(from, to string) bool {
 }
 
 const runCols = `id, workflow, version, def_hash, state, error_class, error_code, error_message, error_step, starter, identity_kind, identity_id, trigger_type,
-	params, correlation, created_at, started_at, finished_at, output, output_truncated, rows_read, rows_written, queries, retries, steps_total, steps_done, parent, depth`
+	params, correlation, created_at, started_at, finished_at, output, output_truncated, rows_read, rows_written, queries, retries, steps_total, steps_done, parent, depth, sched_job, sched_run`
 
 func scanRun(sc interface{ Scan(...any) error }) (*Run, error) {
 	var r Run
 	var created, started, finished, params, output string
-	var ec, ecode, emsg, estep string
+	var ec, ecode, emsg, estep, sj, sr string
 	var trunc int
 	err := sc.Scan(&r.ID, &r.Workflow.ID, &r.Workflow.Version, &r.Workflow.Hash, &r.State, &ec, &ecode, &emsg, &estep, &r.starter, &r.Identity.Kind, &r.Identity.ID, &r.Trigger.Type,
-		&params, &r.Correlation, &created, &started, &finished, &output, &trunc, &r.RowsRead, &r.RowsWritten, &r.Queries, &r.Retries, &r.Progress.StepsTotal, &r.Progress.StepsDone, &r.Parent, &r.depth)
+		&params, &r.Correlation, &created, &started, &finished, &output, &trunc, &r.RowsRead, &r.RowsWritten, &r.Queries, &r.Retries, &r.Progress.StepsTotal, &r.Progress.StepsDone, &r.Parent, &r.depth, &sj, &sr)
 	if err != nil {
 		return nil, err
+	}
+	if sj != "" {
+		r.Schedule = &RunSchedule{Job: sj, Run: sr}
 	}
 	r.Trigger.By = r.starter
 	r.CreatedAt = parseTS(created)
@@ -618,12 +634,15 @@ func (d *db) failInterrupted(ctx context.Context, now time.Time) ([]interrupted,
 		var tn string
 		var r Run
 		var created, started, finished, params, output string
-		var ec, ecode, emsg, estep string
+		var ec, ecode, emsg, estep, sj, sr string
 		var trunc int
 		if err := rows.Scan(&tn, &r.ID, &r.Workflow.ID, &r.Workflow.Version, &r.Workflow.Hash, &r.State, &ec, &ecode, &emsg, &estep, &r.starter, &r.Identity.Kind, &r.Identity.ID, &r.Trigger.Type,
-			&params, &r.Correlation, &created, &started, &finished, &output, &trunc, &r.RowsRead, &r.RowsWritten, &r.Queries, &r.Retries, &r.Progress.StepsTotal, &r.Progress.StepsDone, &r.Parent, &r.depth); err != nil {
+			&params, &r.Correlation, &created, &started, &finished, &output, &trunc, &r.RowsRead, &r.RowsWritten, &r.Queries, &r.Retries, &r.Progress.StepsTotal, &r.Progress.StepsDone, &r.Parent, &r.depth, &sj, &sr); err != nil {
 			rows.Close()
 			return nil, err
+		}
+		if sj != "" {
+			r.Schedule = &RunSchedule{Job: sj, Run: sr}
 		}
 		list = append(list, tr{tn, &r})
 	}
@@ -674,4 +693,37 @@ func (d *db) deleteUserRuns(ctx context.Context, tenant, user string) error {
 	}
 	_, err := d.ExecContext(ctx, `DELETE FROM wf_runs WHERE tenant=? AND starter=?`, tenant, user)
 	return err
+}
+
+// linkSchedule records which scheduler job and run started a workflow run, under an idempotency key: a second run with the same key is refused
+// by the unique index, so one scheduler attempt starts at most one workflow run.
+func (d *db) linkSchedule(ctx context.Context, tenantID, runID, job, schedRun, key string) error {
+	_, err := d.ExecContext(ctx, `UPDATE wf_runs SET sched_job=?, sched_run=?, sched_key=? WHERE tenant=? AND id=?`, job, schedRun, key, tenantID, runID)
+	return err
+}
+
+func (d *db) getRunBySchedKey(ctx context.Context, tenantID, key string) (*Run, error) {
+	r, err := scanRun(d.QueryRowContext(ctx, `SELECT `+runCols+` FROM wf_runs WHERE tenant=? AND sched_key=?`, tenantID, key))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return r, err
+}
+
+// runsOfSchedulerRun lists the workflow runs a scheduler run started (one per attempt that started a run), newest first.
+func (d *db) runsOfSchedulerJob(ctx context.Context, tenantID, job string, limit int) ([]*Run, error) {
+	rows, err := d.QueryContext(ctx, `SELECT `+runCols+` FROM wf_runs WHERE tenant=? AND sched_job=? ORDER BY created_at DESC LIMIT ?`, tenantID, job, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*Run
+	for rows.Next() {
+		r, err := scanRun(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
 }

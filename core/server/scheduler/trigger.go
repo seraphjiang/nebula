@@ -143,6 +143,10 @@ type TriggerRequest struct {
 	Body       []byte
 	RemoteAddr string
 	Header     http.Header
+	// internal marks the request of the clock this process hosts (Service.Fire, never settable over HTTP: the field is unexported). It skips
+	// the per address accounting, which exists for anonymous callers and is shared by every client behind a local proxy (R82-02); the global
+	// bound, the signature and the key limit still apply.
+	internal bool
 }
 
 // TriggerResult is the answer to an accepted trigger. State is the run's state now; Replayed is true when the run key was known.
@@ -193,6 +197,9 @@ func (s *Service) Trigger(ctx context.Context, req TriggerRequest) (*TriggerResu
 		sources = s.o.TriggerSources()
 	}
 	addr, addrKey := s.source(req, trusted)
+	if req.internal {
+		addr, addrKey = netip.Addr{}, ""
+	}
 	allowlisted := false
 	if addr.IsValid() {
 		for _, p := range sources {
@@ -212,7 +219,7 @@ func (s *Service) Trigger(ctx context.Context, req TriggerRequest) (*TriggerResu
 			if s.addr.fail(addrKey, now, base.AddrFailuresPerMin, base.AddrBlock) {
 				s.note("", "trigger.address_blocked", "address/"+addrKey, "denied")
 			}
-		} else if !allowlisted {
+		} else if !allowlisted && !req.internal {
 			release()               // R78-02: the delay must not hold a slot of the global bound, or the flood it slows would starve valid triggers
 			s.holdUnattributed(ctx) // R77-03: no per address bucket exists, so a failure costs the sender time instead
 		}

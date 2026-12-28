@@ -29,10 +29,13 @@ const (
 	// retryFor is how long a refused fire (rate limit, core busy) is retried before the occurrence is dropped to the missed pass.
 	retryFor     = 5 * time.Minute
 	fireTimeout  = 15 * time.Second
-	maxInflight  = 8
+	maxInflight  = 8 // fires at once in all
+	perTenant    = 2 // and for one tenant, so a tenant that is refused cannot take every worker
+	maxPending   = 1000
 	maxEntries   = 2000
 	fileName     = "scheduler-clock.json"
 	maxFileBytes = 64 << 20
+	maxTenants   = 10000
 )
 
 type job struct {
@@ -46,16 +49,19 @@ type job struct {
 
 // Provider is the in process clock.
 type Provider struct {
-	dir  string
-	now  func() time.Time
-	log  *slog.Logger
-	mu   sync.Mutex
-	jobs map[string]map[string]*job // tenant -> job id -> entry
-	host scheduler.Host
-	sem  chan struct{}
-	wg   sync.WaitGroup
-	stop chan struct{}
-	once sync.Once
+	dir      string
+	now      func() time.Time
+	log      *slog.Logger
+	mu       sync.Mutex
+	jobs     map[string]map[string]*job // tenant -> job id -> entry
+	host     scheduler.Host
+	queues   map[string]*tenantQ
+	inflight int
+	fires    sync.WaitGroup
+	retryGap time.Duration
+	wg       sync.WaitGroup
+	stop     chan struct{}
+	once     sync.Once
 }
 
 // New opens the provider and loads the persisted clock. now may be nil (time.Now).
@@ -66,7 +72,7 @@ func New(dir string, now func() time.Time, log *slog.Logger) (*Provider, error) 
 	if log == nil {
 		log = slog.Default()
 	}
-	p := &Provider{dir: dir, now: now, log: log, jobs: map[string]map[string]*job{}, sem: make(chan struct{}, maxInflight), stop: make(chan struct{})}
+	p := &Provider{dir: dir, now: now, log: log, jobs: map[string]map[string]*job{}, queues: map[string]*tenantQ{}, retryGap: 2 * time.Second, stop: make(chan struct{})}
 	if err := p.load(); err != nil {
 		return nil, err
 	}
@@ -113,6 +119,7 @@ func (p *Provider) Close(ctx context.Context) error {
 		close(p.stop)
 	}
 	p.wg.Wait()
+	p.fires.Wait()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.saveLocked()
@@ -196,13 +203,13 @@ type due struct {
 	at          time.Time
 }
 
-// Poll fires what is due. The timer loop calls it every second; tests call it with their own clock.
+// Poll moves the clock forward and hands what is due to the workers; it never waits for a fire and never retries (R82-01): a tenant whose
+// triggers are refused or slow occupies at most perTenant workers, and the others keep their time. The timer loop calls it every second;
+// tests call it with their own clock and use Flush to wait for the workers.
 func (p *Provider) Poll(ctx context.Context) {
 	now := p.now()
-	var fire []due
 	p.mu.Lock()
-	host := p.host
-	if host == nil {
+	if p.host == nil {
 		p.mu.Unlock()
 		return
 	}
@@ -211,9 +218,17 @@ func (p *Provider) Poll(ctx context.Context) {
 		for id, j := range m {
 			for !j.Next.IsZero() && !j.Next.After(now) {
 				at := j.Next
-				if now.Sub(at) <= lateFire {
-					fire = append(fire, due{tn, id, at})
-				} // an older occurrence is the core's missed run pass, not ours
+				if now.Sub(at) <= lateFire { // an older occurrence is the core's missed run pass, not ours
+					q := p.queues[tn]
+					if q == nil {
+						q = &tenantQ{}
+						p.queues[tn] = q
+					}
+					if len(q.pending) >= maxPending {
+						q.pending = q.pending[1:] // the oldest is the one least likely to still be wanted
+					}
+					q.pending = append(q.pending, due{tn, id, at})
+				}
 				base := at
 				if now.Sub(at) > lateFire {
 					base = now.Add(-lateFire) // a long stop is not replayed occurrence by occurrence
@@ -228,24 +243,51 @@ func (p *Provider) Poll(ctx context.Context) {
 			p.log.Error("scheduler clock not saved", "err", err)
 		}
 	}
+	p.dispatchLocked(ctx)
 	p.mu.Unlock()
-	var wg sync.WaitGroup
-	for _, d := range fire {
-		d := d
-		p.sem <- struct{}{}
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			defer func() { <-p.sem }()
-			p.fire(ctx, host, d)
-		}()
-	}
-	wg.Wait()
 }
 
-// fire delivers one occurrence; a refusal that may pass (rate limit, busy) is retried until retryFor is over.
+type tenantQ struct {
+	pending []due
+	running int
+}
+
+// dispatchLocked starts workers for pending occurrences: at most perTenant per tenant and maxInflight in all.
+func (p *Provider) dispatchLocked(ctx context.Context) {
+	for tn, q := range p.queues {
+		for len(q.pending) > 0 && q.running < perTenant && p.inflight < maxInflight {
+			d := q.pending[0]
+			q.pending = q.pending[1:]
+			q.running++
+			p.inflight++
+			p.fires.Add(1)
+			host := p.host
+			go func() {
+				defer p.fires.Done()
+				p.fire(ctx, host, d)
+				p.mu.Lock()
+				q.running--
+				p.inflight--
+				p.dispatchLocked(ctx)
+				p.mu.Unlock()
+			}()
+		}
+		if len(q.pending) == 0 && q.running == 0 {
+			delete(p.queues, tn)
+		}
+	}
+}
+
+// Flush waits until no fire is going on (tests; Close).
+func (p *Provider) Flush() { p.fires.Wait() }
+
+// fire delivers one occurrence; a refusal that may pass (rate limit, busy) is retried until retryFor is over, inside the worker.
 func (p *Provider) fire(ctx context.Context, host scheduler.Host, d due) {
 	for {
+		if p.now().Sub(d.at) > retryFor {
+			p.log.Warn("scheduler trigger dropped to the missed run pass", "job", d.job, "at", d.at.UTC().Format(time.RFC3339))
+			return
+		}
 		fctx, cancel := context.WithTimeout(ctx, fireTimeout)
 		_, err := host.Fire(fctx, d.tenant, d.job, d.at)
 		cancel()
@@ -254,14 +296,14 @@ func (p *Provider) fire(ctx context.Context, host scheduler.Host, d due) {
 		}
 		var ae *apierr.Error
 		retry := errors.As(err, &ae) && (ae.Status == 429 || ae.Status >= 500)
-		if !retry || p.now().Sub(d.at) > retryFor {
-			p.log.Warn("scheduler trigger not accepted", "job", d.job, "at", d.at.UTC().Format(time.RFC3339), "retry", retry)
+		if !retry {
+			p.log.Warn("scheduler trigger not accepted", "job", d.job, "at", d.at.UTC().Format(time.RFC3339))
 			return
 		}
 		select {
 		case <-p.stop:
 			return
-		case <-time.After(2 * time.Second):
+		case <-time.After(p.retryGap):
 		}
 	}
 }
@@ -298,8 +340,17 @@ func (p *Provider) load() error {
 		p.log.Error("scheduler clock file unreadable; the core will sync it again", "err", err)
 		return nil // the clock is rebuilt by the startup reconcile; it holds nothing that cannot be derived
 	}
+	if len(d.Jobs) > maxTenants {
+		p.log.Error("scheduler clock file has too many tenants; the core will sync it again")
+		return nil
+	}
 	for tn, m := range d.Jobs {
+		n := 0
 		for id, j := range m {
+			if n++; n > maxEntries {
+				delete(m, id)
+				continue
+			}
 			cs, reason := compile(j.Schedules)
 			if reason != "" {
 				delete(m, id)
@@ -341,5 +392,12 @@ func (p *Provider) saveLocked() error {
 		os.Remove(tmp.Name())
 		return err
 	}
-	return os.Rename(tmp.Name(), p.path())
+	if err := os.Rename(tmp.Name(), p.path()); err != nil {
+		return err
+	}
+	if d, err := os.Open(p.dir); err == nil { // the rename itself must survive a crash
+		_ = d.Sync()
+		d.Close()
+	}
+	return nil
 }
