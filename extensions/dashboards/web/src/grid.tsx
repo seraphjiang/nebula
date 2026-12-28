@@ -68,7 +68,7 @@ export function Grid<T extends Panel>(p: { panels: T[]; editing: boolean; onChan
     p.onChange(next); say(next, q.id);
   };
   return (
-    <div class="grid" ref={ref} style={{ height: `${Math.max(1, layoutHeight(panels)) * cellY}px` }} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+    <div class="grid" ref={ref} data-editing={p.editing ? "true" : undefined} style={{ height: `${Math.max(1, layoutHeight(panels)) * cellY}px` }} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
       {panels.map((q) => {
         const r = rect(q);
         return (

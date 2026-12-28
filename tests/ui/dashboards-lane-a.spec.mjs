@@ -6,14 +6,17 @@ import { startServer, installExtension, installCoreExtensions } from "../harness
 import { httpLogin } from "../harness/auth.mjs";
 import { openOn } from "../harness/agent.mjs";
 import { checkA11y } from "../harness/a11y.mjs";
+import { startFakeProm } from "../harness/fakeprom.mjs";
+import { ALLOW_LOOPBACK } from "../harness/fakedata.mjs";
 
 test.use({ allowedErrors: { any: [/\b40[034]\b/, /\b50[1234]\b/, /\b42[02]\b/, /Failed to load resource/] } });
 const T = "2026-01-01T00:00:00Z";
 const shot = async (page, name) => { if (process.env.LANE_A_SHOTS) { await page.waitForTimeout(400); await page.screenshot({ path: `${process.env.LANE_A_SHOTS}/${name}.png` }); } };
 const VIEWS = [["light", { width: 1280, height: 900 }], ["dark", { width: 1280, height: 900 }], ["dark", { width: 390, height: 844 }]];
 
-async function boot() {
-  const srv = await startServer({ extensions: ["dashboards"] });
+async function boot({ prom = false } = {}) {
+  const fp = prom ? await startFakeProm() : null;
+  const srv = await startServer({ extensions: ["dashboards"], ...(prom ? { env: ALLOW_LOOPBACK } : {}) });
   const { token } = await httpLogin(srv.url, "admin", "acme");
   await installExtension(srv.url, token, "nebula.dashboards", ["datasource:*", "kv", "access:share"]);
   await installCoreExtensions(srv.url, token);
@@ -29,7 +32,9 @@ async function boot() {
   const put = (id, value) => call("PUT", `/v1/ext-storage/nebula.dashboards/user/dashboards:${id}`, { value });
   const dash = (id, panels) => put(id, { id, name: "Checkout health", timeRange: { from: "now-1h", to: "now" }, updatedAt: T, schemaVersion: 2, requires: [], variables: [], panels });
   const panel = (id, title, type, x, y, w = 6, h = 3) => ({ id, title, viz: { type, options: {} }, queries: [{ ref: "A", datasourceId: ds, query: { mode: "frames" } }], x, y, w, h });
-  return { srv, call, put, dash, panel, ds };
+  const promId = fp ? (await call("POST", "/v1/datasources", { name: "prom", type: "prometheus", config: { baseUrl: fp.url } })).id : null;
+  const stop = async () => { await srv.stop(); await fp?.stop(); };
+  return { srv, call, put, dash, panel, ds, promId, stop };
 }
 
 /** Everything a panel draws sits inside its body: the frame is the box, nothing is cut. Polled: charts size in a frame or two. */
@@ -83,5 +88,77 @@ for (const [scheme, vp] of VIEWS) {
       await checkA11y(page, info, { disable: ["label-content-name-mismatch"] });
       await context.close();
     } finally { await b.srv.stop(); }
+  });
+}
+
+for (const [scheme, vp] of VIEWS) {
+  test(`X25.57 edit mode: one title, one action row, Share and Export stay out of it, panel titles readable (${scheme} ${vp.width})`, async ({ browser }, info) => {
+    const b = await boot();
+    try {
+      await b.dash("edit", [b.panel("a", "Request rate by service", "nebula.viz.timeseries", 0, 0), b.panel("b", "CPU saturation", "nebula.viz.bar", 6, 0)]);
+      const { page, context } = await openOn(browser, b.srv.url, "admin", "acme", "/dashboards/edit");
+      await page.setViewportSize(vp); await page.emulateMedia({ colorScheme: scheme });
+      await expect(page.getByTestId("dashboard")).toBeVisible();
+      // view mode: the name once (the heading), the way back is the parent link, Export and Share are there
+      await expect(page.getByRole("heading", { level: 1, name: "Checkout health" })).toBeVisible();
+      await expect(page.getByText("Checkout health", { exact: true })).toHaveCount(1);
+      await expect(page.getByRole("button", { name: "Export", exact: true })).toBeVisible();
+      await expect(page.getByTestId("db-share")).toBeVisible();
+      await page.getByRole("button", { name: "Edit", exact: true }).click();
+      await expect(page.getByRole("button", { name: "Done editing" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Export", exact: true })).toHaveCount(0);
+      await expect(page.getByTestId("db-share")).toHaveCount(0);
+      await expect(page.getByText("Checkout health", { exact: true })).toHaveCount(1);
+      // one action row: Done editing and Save sit on the same line
+      const ys = await Promise.all([page.getByRole("button", { name: "Done editing" }), page.getByRole("button", { name: "Save", exact: true })].map((l) => l.boundingBox().then((r) => Math.round(r.y))));
+      expect(ys[0]).toBe(ys[1]);
+      // titles are whole words, not "Re..."
+      for (const id of ["a", "b"]) {
+        const t = page.locator(`[data-panel="${id}"] .gp-title`);
+        await expect.poll(() => t.evaluate((e) => e.scrollHeight <= e.clientHeight + 1 && e.scrollWidth <= e.clientWidth + 1)).toBe(true);
+      }
+      await expect(page.locator('[data-panel="a"] .gp-title')).toHaveText("Request rate by service");
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+      await checkA11y(page, info, { disable: ["label-content-name-mismatch"] });
+      await shot(page, `X25-57-after-edit-${scheme}-${vp.width}`);
+      await page.getByRole("button", { name: "Done editing" }).click();
+      await expect(page.getByTestId("db-share")).toBeVisible();
+      await context.close();
+    } finally { await b.srv.stop(); }
+  });
+}
+
+for (const [scheme, vp] of VIEWS) {
+  test(`X25.52 panel editor: raw settings behind Advanced, Controls not under Charts, readable at 390 (${scheme} ${vp.width})`, async ({ browser }, info) => {
+    const b = await boot({ prom: true });
+    try {
+      await b.dash("ed", []);
+      const { page, context } = await openOn(browser, b.srv.url, "admin", "acme", "/dashboards/ed?edit=1");
+      await page.setViewportSize(vp); await page.emulateMedia({ colorScheme: scheme });
+      await page.getByTestId("db-add-panel").click();
+      await page.getByLabel("Datasource").selectOption(b.promId);
+      await expect(page.getByTestId("pd-query")).toBeVisible();
+      // the second raw JSON box is gone from the first view: it sits behind "Advanced", closed
+      const adv = page.getByTestId("query-advanced");
+      await expect(adv).toBeVisible();
+      await expect(adv.locator("summary")).toHaveText("Advanced");
+      await expect(adv).not.toHaveAttribute("open", /.*/);
+      await expect(page.getByTestId("query-field").locator("textarea:visible")).toHaveCount(1);
+      // Controls is listed with the text and input types, not with the charts
+      const groups = await page.getByTestId("pd-type").evaluate((sel) => [...sel.querySelectorAll("optgroup")].map((g) => [g.label, [...g.querySelectorAll("option")].map((o) => o.textContent)]));
+      const chartsGroup = groups.find(([l]) => l === "Charts");
+      expect(chartsGroup, "a Charts group").toBeTruthy();
+      expect(chartsGroup[1]).not.toContain("Controls");
+      expect(groups.find(([l]) => /controls/i.test(l))?.[1]).toContain("Controls");
+      // Advanced opens on request and shows the settings
+      await adv.locator("summary").click();
+      await expect(adv).toHaveAttribute("open", /.*/);
+      await expect(adv.locator("textarea, input").first()).toBeVisible();
+      await expect.poll(() => page.getByTestId("pd-preview").evaluate((e) => { let n = e, o = 1; while (n) { if (n.nodeType === 1) o = Math.min(o, Number(getComputedStyle(n).opacity)); n = n.parentNode && (n.parentNode.host || n.parentNode); } return o; })).toBe(1);
+      await expect.poll(() => page.waitForTimeout(500).then(() => true)).toBe(true); // the dialog's colour transitions end
+      await checkA11y(page, info, { disable: ["label-content-name-mismatch"] });
+      await shot(page, `X25-52-after-editor-${scheme}-${vp.width}`);
+      await context.close();
+    } finally { await b.stop(); }
   });
 }
