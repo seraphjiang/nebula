@@ -21,7 +21,8 @@ const BUDGET = {
   // X36.5a: the Share dialog (who has access, general access, add a person or group) and the access state on the page: js 22,351 B gzip measured (budget unchanged),
   // css 3,605 B (+0.3 KB for the .sh-* rules) against 3,500, raised to 3,700. Not on the homepage critical path (loaded on /dashboards only).
   // X25.48/X25.57: the panel body fills its frame, and edit mode on a phone wraps the panel title (a few rules): css 3,913 B against 3,700, raised to 3,950; X25.56 (Share rows wrap, readable disabled Add, error row): 3,970 B, raised to 4,100.
-  "extensions/dashboards": { js: 23600, css: 4100 },
+  // X25.47 + X25.55..57 merged: lane C templates dialog on top of lane A panel tools, editor and Share changes: js 23,654 B gzip measured, budget 23,600 -> 23,800.
+  "extensions/dashboards": { js: 23800, css: 4100 },
   "extensions/search": { js: 6400, css: 2700 }, // X25.11: browse-all list and tips panel
   // X24.2 Explorer redesign: plain search compiler and assist, events list, pills, saved menu, prefs. Measured 25.0 KB JS / 4.6 KB CSS gzip (was 16.1 / 3.2); budget about 3% above.
   // X24.3: the scope pieces Explorer, Metrics and Traces share (extensions/_shared/scope.css and src/scope*.ts) add about 0.15 KB CSS gzip to the Explorer (css 4.83, js unchanged).
