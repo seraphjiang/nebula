@@ -1,0 +1,230 @@
+// Package authz is the central, deny by default authorization engine (X36.3a, ADR 0004, docs/AUTHORIZATION.md).
+//
+// A resource is (tenant, type, id) with an owner. A principal may act on it when the UNION of three sources allows the
+// action: the type level permissions of its roles (scopes), ownership, and the object level grants (user, group,
+// everyone). There is no explicit deny in v1. Everything else is denied, a caller without `visible` gets the same
+// "hidden" answer as for a missing id, and any error while deciding is a denial (fail closed).
+//
+// This first slice is uncached: every decision reads the store. The cache (docs/POLICY-ENGINE.md) comes later and
+// must stay equal to this implementation (authztest.CacheEquivalence).
+package authz
+
+import (
+	"errors"
+	"fmt"
+	"regexp"
+	"slices"
+	"sort"
+	"strings"
+
+	"nebula.dev/nebula/core/server/tenant"
+)
+
+// Actions. visible < read < write by implication; delete and share are separate; admin implies all. Create and
+// CreateShared are type level (no object exists yet).
+const (
+	Visible      = "visible"
+	Read         = "read"
+	Write        = "write"
+	Delete       = "delete"
+	Share        = "share"
+	Admin        = "admin"
+	Create       = "create"
+	CreateShared = "create_shared" // create an object nobody owns, for the whole workspace (today: tenant scoped storage, admin only)
+)
+
+var objectActions = []string{Visible, Read, Write, Delete, Share, Admin}
+
+// IsTypeAction reports the actions that are checked against a type, not an object.
+func IsTypeAction(a string) bool { return a == Create || a == CreateShared }
+
+// Levels are what a grant gives. A level is a set of actions; `manage` is the preset "can edit, delete and share".
+var levelActions = map[string][]string{
+	Visible:  {Visible},
+	Read:     {Visible, Read},
+	Write:    {Visible, Read, Write},
+	Delete:   {Visible, Read, Delete},
+	Share:    {Visible, Read, Share},
+	"manage": {Visible, Read, Write, Delete, Share},
+	Admin:    {Visible, Read, Write, Delete, Share, Admin},
+}
+
+// LevelActions returns the actions a level carries (nil for an unknown level).
+func LevelActions(level string) []string { return slices.Clone(levelActions[level]) }
+
+// ValidLevel reports a known level name.
+func ValidLevel(level string) bool { _, ok := levelActions[level]; return ok }
+
+// Kind is the kind of a principal in a grant.
+type Kind string
+
+const (
+	KindUser     Kind = "user"
+	KindGroup    Kind = "group"
+	KindEveryone Kind = "everyone" // every person of the tenant (not service identities)
+	KindService  Kind = "service"  // placeholder for X35.3: never matches yet, grants to it are refused
+)
+
+// EveryoneID is the principal id stored for the everyone grant.
+const EveryoneID = "*"
+
+// Principal is who acts. Built from the credential (FromTenant), never from a request body.
+type Principal struct {
+	Tenant string
+	ID     string
+	Kind   Kind
+	// Groups are the groups the person belongs to. Until local groups exist (X36.3b) these are the person's role names, which is
+	// what IdP group mappings produce today.
+	Groups []string
+	// Scopes are the credential's scopes: the ceiling (a credential can never exceed them) and the base of the role permissions.
+	Scopes []string
+}
+
+// FromTenant builds the principal from the authenticated one. A principal without tenant or user id is returned as is and
+// every check on it is denied.
+func FromTenant(p tenant.Principal) Principal {
+	return Principal{Tenant: p.TenantID, ID: p.UserID, Kind: KindUser, Groups: slices.Clone(p.Roles), Scopes: slices.Clone(p.Scopes)}
+}
+
+// HasScope applies the same rule as tenant.Principal.HasScope (admin implies the four standard scopes).
+func (p Principal) HasScope(scope string) bool {
+	return tenant.Principal{Scopes: p.Scopes}.HasScope(scope)
+}
+
+func (p Principal) valid() bool { return p.Tenant != "" && p.ID != "" && p.Kind == KindUser }
+
+// Ref names a resource. For a type level action ID may be empty.
+type Ref struct{ Tenant, Type, ID string }
+
+func (r Ref) String() string { return r.Type + "/" + r.ID }
+
+// Applies says which objects a role permission covers.
+type Applies string
+
+const (
+	AppliesAll     Applies = "all"     // every object of the type
+	AppliesOwn     Applies = "own"     // objects the principal owns (already implied by ownership)
+	AppliesUnowned Applies = "unowned" // objects nobody owns (workspace objects)
+)
+
+// RolePerm is a type level permission: a principal holding Scope gets Actions on the objects it Applies to. ("*" is every action.)
+type RolePerm struct {
+	Scope   string
+	Applies Applies
+	Actions []string
+}
+
+// Sharing is the ceiling of what an owner may share.
+type Sharing struct {
+	// Everyone is the most an owner may give to everyone in the workspace: "none", "read" or "write".
+	Everyone string
+	Groups   bool
+	Users    bool
+}
+
+// TypeDef declares a resource type. Core registers its types in Go; extensions declare theirs in the manifest later (X36.3c).
+type TypeDef struct {
+	Name      string // <namespace>.<name>
+	Title     string
+	RolePerms []RolePerm
+	Sharing   Sharing
+}
+
+var typeNameRe = regexp.MustCompile(`^[a-z0-9]+(\.[a-z0-9-]+)+$`)
+var idRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
+
+// ValidID reports an id the store accepts (the same alphabet as extension storage keys).
+func ValidID(id string) bool { return idRe.MatchString(id) }
+
+// Registry holds the known types.
+type Registry struct{ types map[string]TypeDef }
+
+func NewRegistry() *Registry { return &Registry{types: map[string]TypeDef{}} }
+
+// Register adds a type; a bad definition is an error, a second registration of a name too.
+func (r *Registry) Register(d TypeDef) error {
+	if !typeNameRe.MatchString(d.Name) {
+		return fmt.Errorf("authz: bad type name %q", d.Name)
+	}
+	if _, dup := r.types[d.Name]; dup {
+		return fmt.Errorf("authz: type %s registered twice", d.Name)
+	}
+	switch d.Sharing.Everyone {
+	case "none", "read", "write":
+	default:
+		return fmt.Errorf("authz: type %s: sharing.everyone must be none, read or write", d.Name)
+	}
+	for _, rp := range d.RolePerms {
+		switch rp.Applies {
+		case AppliesAll, AppliesOwn, AppliesUnowned:
+		default:
+			return fmt.Errorf("authz: type %s: bad applies %q", d.Name, rp.Applies)
+		}
+		for _, a := range rp.Actions {
+			if a != "*" && !slices.Contains(objectActions, a) && !IsTypeAction(a) {
+				return fmt.Errorf("authz: type %s: unknown action %q", d.Name, a)
+			}
+		}
+	}
+	r.types[d.Name] = d
+	return nil
+}
+
+func (r *Registry) Get(name string) (TypeDef, bool) { d, ok := r.types[name]; return d, ok }
+
+// Types lists the registered type names, sorted.
+func (r *Registry) Types() []string {
+	out := make([]string, 0, len(r.types))
+	for n := range r.types {
+		out = append(out, n)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// requiredScope is the credential ceiling of an action.
+func requiredScope(action string) string {
+	switch action {
+	case Visible, Read:
+		return "read"
+	case CreateShared:
+		return "admin"
+	}
+	return "write"
+}
+
+// Decision is the answer of Can. Allow false with Hidden true means "answer as if it does not exist" (404); Allow false and
+// Hidden false means the caller may know it exists (403). Err is set when the decision could not be made (always a denial).
+type Decision struct {
+	Allow  bool
+	Hidden bool
+	Reason string   // short code: owner, grant, role, ceiling, no_grant, no_such_type, tenant, error
+	Via    []string // what allowed it, for the audit and the future simulator
+	Err    error
+}
+
+var (
+	ErrDenied   = errors.New("authz: denied")
+	ErrNotFound = errors.New("authz: not found")
+)
+
+func hasAction(set []string, a string) bool {
+	return slices.Contains(set, a) || slices.Contains(set, Admin) && !IsTypeAction(a)
+}
+
+func union(sets ...[]string) []string {
+	m := map[string]bool{}
+	for _, s := range sets {
+		for _, a := range s {
+			m[a] = true
+		}
+	}
+	out := make([]string, 0, len(m))
+	for a := range m {
+		out = append(out, a)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func sanitize(s string) string { return strings.TrimSpace(s) }
