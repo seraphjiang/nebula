@@ -25,6 +25,7 @@ compare.json
 extensions/explorer/web/index.css
 extensions/sample-data/web/index.css
 extensions/feedback/web/index.css
+extensions/access/web/index.css
 extensions/metrics/web/index.css
 # Playwright default output (the harness writes to reports/)
 test-results/

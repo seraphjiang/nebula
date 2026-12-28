@@ -1,0 +1,14 @@
+{
+  "id": "nebula.access",
+  "name": "Access",
+  "version": "0.1.0",
+  "description": "Administrators see who can do what in the workspace by person and by resource, and manage local groups, their members, roles and role assignments, with role templates, a setup checklist and plain language warnings. Every change is checked by the server first; nothing is offered that the signed-in administrator does not hold themselves.",
+  "engines": { "nebula": "^0.1.0", "sdk": "^0.1.0" },
+  "coreExtension": true,
+  "web": { "entry": "web/index.js", "styles": ["web/index.css"], "isolation": "shadow" },
+  "contributes": {
+    "nav": [{ "id": "access", "title": "Access", "route": "/access", "icon": "shield", "order": 84, "section": "Admin", "adminOnly": true, "pageDensity": "dense" }],
+    "help": [{ "id": "access", "title": "Access: who can do what", "summary": "See who can do what by person or by resource, and manage groups, roles and role assignments.", "order": 22, "routes": ["/access"], "keywords": ["permissions", "roles", "groups", "security", "admin", "members", "template", "escalation", "last administrator"], "content": "web/help/access.md", "sections": [{ "id": "matrix", "title": "Who can do what" }, { "id": "groups", "title": "Groups" }, { "id": "roles", "title": "Roles and templates" }, { "id": "refusals", "title": "When the server says no" }] }]
+  },
+  "permissions": ["access:admin", "help:viewer"]
+}

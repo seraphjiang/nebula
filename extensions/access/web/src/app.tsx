@@ -1,0 +1,69 @@
+import { useEffect, useMemo, useState } from "preact/hooks";
+import { Alert, Button, Card, Icon, PageHeader, Skeleton, Tabs } from "@nebula/ui";
+import { ErrorState } from "@nebula/ui/data";
+import { HelpLink } from "../../../_shared/src/help-link";
+import { checklist, subjects, type Check } from "./model";
+import { Matrix, type Pick } from "./matrix";
+import { SubjectPanel } from "./subject-panel";
+import { Groups } from "./groups";
+import { Roles } from "./roles";
+import { useStore } from "./common";
+import type { Store } from "./store";
+
+export type Tab = "matrix" | "groups" | "roles";
+const DISMISS = "nebula.access.checklist.dismissed";
+const dismissed = () => { try { return localStorage.getItem(DISMISS) === "1"; } catch { return false; } };
+const setDismissed = (v: boolean) => { try { if (v) localStorage.setItem(DISMISS, "1"); else localStorage.removeItem(DISMISS); } catch { /* no storage: the list comes back on the next visit */ } };
+
+function Checklist({ items, onGo, onHide }: { items: Check[]; onGo: (t: Tab) => void; onHide: () => void }) {
+  const left = items.filter((i) => !i.done).length;
+  return (
+    <Card title={left ? `Set up access: ${left} of ${items.length} to do` : "Access is set up"} actions={<Button variant="ghost" size="sm" data-testid="checklist-hide" onClick={onHide}>Hide</Button>}>
+      <ul class="ac-check" data-testid="checklist">{items.map((i) => (
+        <li key={i.id} data-done={i.done ? "yes" : "no"} data-testid={`check-${i.id}`}>
+          <Icon name={i.done ? "check" : "alert-circle"} size={16} />
+          <span class="ac-check-t"><strong>{i.title}</strong><span class="ac-why">{i.done ? "Done. " : ""}{i.detail}</span></span>
+          {!i.done && <Button size="sm" variant="outline" onClick={() => onGo(i.tab)}>Go</Button>}
+        </li>
+      ))}</ul>
+    </Card>
+  );
+}
+
+export function AccessApp({ x, tab, onTab }: { x: Store; tab: Tab; onTab: (t: Tab) => void }) {
+  const st = useStore(x);
+  const { mode, pick, group } = st.ui;
+  const setMode = (m: "person" | "resource") => x.setUi({ mode: m });
+  const setPick = (p: Pick | null) => x.setUi({ pick: p });
+  const setGroup = (g: string) => x.setUi({ group: g });
+  const [hidden, setHidden] = useState(dismissed());
+  useEffect(() => { void x.load(); }, [x]);
+  const { dir, actor, busy } = st;
+  const subject = useMemo(() => (pick ? subjects(dir).find((s) => s.kind === pick.kind && s.id === pick.id) ?? null : null), [dir, pick]);
+  const items = useMemo(() => checklist(dir), [dir]);
+
+  const matrix = (
+    <div class="ac-split">
+      <Matrix dir={dir} picked={pick} onPick={setPick} mode={mode} onMode={setMode} />
+      {subject && <SubjectPanel x={x} dir={dir} actor={actor} subject={subject} busy={busy} onClose={() => setPick(null)} />}
+    </div>
+  );
+  return (
+    <div class="ac-page" data-testid="access">
+      <PageHeader title="Access" description="Who can do what in this workspace. Give people and groups roles, and see what each role allows."
+        actions={<><HelpLink topic="access" section="matrix" />{hidden && <Button variant="outline" size="sm" data-testid="checklist-show" onClick={() => { setHidden(false); setDismissed(false); }}>Setup checklist</Button>}</>} />
+      {st.error ? <ErrorState title="Could not load access" message={st.error.text} onRetry={() => void x.load()} retrying={st.loading} testId="load-error" />
+        : !st.loaded ? <div data-testid="loading"><Skeleton lines={6} /></div> : (
+          <>
+            {!hidden && tab === "matrix" && <Checklist items={items} onGo={onTab} onHide={() => { setHidden(true); setDismissed(true); }} />}
+            {st.truncated && <Alert tone="info">Only the first 200 data sources are listed.</Alert>}
+            <Tabs label="Access" value={tab} onChange={(t) => onTab(t as Tab)} tabs={[
+              { id: "matrix", label: "Who can do what", content: matrix },
+              { id: "groups", label: "Groups", content: <Groups x={x} dir={dir} actor={actor} busy={busy} selected={group} onSelect={setGroup} /> },
+              { id: "roles", label: "Roles", content: <Roles x={x} dir={dir} actor={actor} busy={busy} /> },
+            ]} />
+          </>
+        )}
+    </div>
+  );
+}

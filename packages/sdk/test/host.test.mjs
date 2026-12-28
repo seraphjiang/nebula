@@ -232,3 +232,17 @@ test("api.fetch refuses sharing writes without access:share (hostile extension),
   const sharer = mk({ grantedPermissions: ["access:share"] });
   assert.equal((await sharer.hc.ctx.api.fetch(grants, { method: "PUT", body: "{}" })).url, "/base" + grants);
 });
+
+// X36.4: an extension cannot change groups, roles or role assignments through ctx.api without access:admin; reads stay free.
+test("api.fetch refuses /v1/access writes without access:admin, reads and other calls stay free", async () => {
+  const { hc } = mk();
+  for (const p of ["/v1/access/groups", "/v1/access/groups/local%3Aops/members/u_1", "/v1/access/roles/x", "/v1/access/bindings?role=a", "/v1/access"]) {
+    for (const method of ["PUT", "POST", "PATCH", "DELETE"]) assert.throws(() => hc.ctx.api.fetch(p, { method }), /access:admin/, method + " " + p);
+  }
+  for (const p of ["/v1/access/groups", "/v1/access/types", "/v1/access/bindings"]) assert.equal((await hc.ctx.api.fetch(p)).url, "/base" + p);
+  for (const p of ["/v1/x/../access/bindings", "/v1/x/%2e%2e/access/roles/a", "/v1//access//bindings", "/v1/access%2Fgroups"]) assert.equal(H.isAccessAdminWrite(p, "PUT"), true, p);
+  assert.equal(H.isAccessAdminWrite("/v1/accessx/foo", "PUT"), false);
+  assert.equal(H.isAccessAdminWrite("/v1/resources/t/i/grants", "PUT"), false); // that one is access:share
+  const adm = mk({ grantedPermissions: ["access:admin"] });
+  assert.equal((await adm.hc.ctx.api.fetch("/v1/access/groups", { method: "POST", body: "{}" })).url, "/base/v1/access/groups");
+});
