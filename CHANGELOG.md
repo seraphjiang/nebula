@@ -20,6 +20,7 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ### Added
 
+- Notification controls (X34.2c): circuit breaker per channel, storm digests, an hourly limit per recipient with one notice, and rate limited system signals; `/healthz` turns degraded when a system notice cannot be delivered.
 - Notifications core (X34.2b): channels with write-only secrets, `/v1/notify` routes, queue and dispatcher with retries, a guarded egress dialer that dials only the checked address (R85-03), redaction profile `notify`, and `ctx.notify` for extensions.
 - Workflows page (extension `nebula.workflows`, X41.3): list, editor for all 15 step kinds, run with parameters, run history, and who can run a workflow.
 - UX pass 10 polish (X25.92 to X25.95): page names of Metrics, Traces and Explorer on a phone, plain refused-search errors, a shorter Store install dialog that keeps its tab, Workflows form and card fixes, one way back on a trace, quiet console, focus after a wrong password. Jobs page (extension `nebula.jobs`, X35.4b); a pending workflow job shows the hash approval checks (R85-02).

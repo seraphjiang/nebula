@@ -97,6 +97,13 @@ func (s *Service) Degraded(ctx context.Context, tn string) bool {
 	return ok
 }
 
+// DegradedAny reports whether any tenant is degraded (for the unauthenticated /healthz status, which carries no tenant detail).
+func (s *Service) DegradedAny() bool {
+	var n int
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM nt_flag WHERE kind='degraded'`).Scan(&n)
+	return n > 0
+}
+
 func (s *Service) setDegraded(ctx context.Context, tn string, on bool) {
 	if on {
 		_ = s.db.setFlag(ctx, tn, "degraded", "system", s.o.Now().UTC())
