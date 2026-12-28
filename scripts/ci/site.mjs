@@ -4,9 +4,10 @@
 //
 //   node scripts/ci/site.mjs --out site [--ci ci-results.json] [--perf perf-results.json] [--perf-compare compare.json]
 //        [--size-history docs/perf/size-history.jsonl] [--size-report size-report.json]
-//        [--prev prev-data] [--repo owner/name] [--commit SHA] [--branch main] [--run-url URL] [--max-history 50]
+//        [--diagrams docs/diagrams] [--prev prev-data] [--repo owner/name] [--commit SHA] [--branch main] [--run-url URL] [--max-history 50]
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
-import { join } from "node:path";
+import { join, dirname } from "node:path";
+import { readdirSync } from "node:fs";
 import { badgeSvg, covColor, htmlEsc, pushHistory } from "./lib.mjs";
 import { flatten } from "../../tests/perf/lib.mjs";
 import { parseHistory, TREND_GROUPS } from "../../tests/perf/size-lib.mjs";
@@ -46,7 +47,29 @@ export function buildSite(o) {
   files["perf.html"] = page("Nebula performance", "perf", perfPage(perfLatest, perfCmp, perfHist, o));
   const sizeHist = sizeEntries(o);
   if (sizeHist.length) { files["data/size-history.json"] = sizeHist; files["size.html"] = page("Nebula bundle and homepage size", "size", sizePage(sizeHist, o)); }
+  Object.assign(files, diagramsFiles(o.diagramsDir));
   files[".nojekyll"] = "";
+  return files;
+}
+
+/** The live architecture diagrams: the interactive single-file viewers (docs/diagrams/NN-*.html) plus diagrams/index.html,
+ *  which embeds each in an iframe. The README links this page first. Missing directory: no diagrams, no error. */
+export function diagramsFiles(dir) {
+  if (!dir || !existsSync(dir)) return {};
+  const stems = readdirSync(dir).filter((f) => /^\d\d-[a-z0-9-]+\.html$/.test(f)).map((f) => f.slice(0, -5)).sort();
+  if (!stems.length) return {};
+  const files = {};
+  const items = stems.map((stem) => {
+    files[`diagrams/${stem}.html`] = readFileSync(join(dir, stem + ".html"), "utf8");
+    const src = readJson(join(dir, "src", stem + ".json"));
+    return { stem, title: src?.meta?.title ?? stem, desc: src?.meta?.description ?? "" };
+  });
+  const body = `<p class="meta">Interactive and live (motion is on by default; the Live switch in each diagram pauses it). Hover or focus a node to trace its connections. Each diagram also opens full screen.</p>` +
+    items.map(({ stem, title, desc }, i) => `<section aria-labelledby="h-${stem}"><h2 id="h-${stem}">${htmlEsc(title)}</h2>${desc ? `<p class="meta">${htmlEsc(desc)}</p>` : ""}
+<p><a href="${stem}.html">Open ${htmlEsc(title)} full screen</a></p>
+<iframe src="${stem}.html" title="${htmlEsc(title)} (interactive diagram)" loading="${i < 1 ? "eager" : "lazy"}" allowfullscreen sandbox="allow-scripts allow-same-origin" class="dg"></iframe></section>`).join("\n");
+  files["diagrams/index.html"] = page("Nebula architecture diagrams", "diagrams", body, "../",
+    ".dg{display:block;width:100%;height:min(75vh,640px);min-height:420px;border:1px solid var(--line);border-radius:8px;background:var(--card)}main{max-width:1200px}");
   return files;
 }
 
@@ -123,7 +146,7 @@ function sizePage(hist, o) {
   return `<p class="meta">${hist.length} run(s). Latest ${commitLink(o, last.sha)} ${htmlEsc(last.subject ?? "")}, ${ago(last.ts)}. Gzip level 9, brotli quality 11. Browser numbers are headless Chromium on loopback with a cold cache. Raw data: <a href="data/size-history.json">size-history.json</a>.</p>${sections}`;
 }
 
-function page(title, active, body) {
+function page(title, active, body, up = "", extraCss = "") {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${htmlEsc(title)}</title>
 <style>
 :root{--bg:#fff;--fg:#1c1f24;--mut:#5b6470;--line:#d8dde3;--good:#1f7a3a;--bad:#b3261e;--card:#f6f8fa}
@@ -133,8 +156,8 @@ nav a{margin-right:16px;color:var(--mut);text-decoration:none}nav a.on{color:var
 h1{font-size:22px;margin:16px 0 4px}h2{font-size:17px;margin:28px 0 8px}table{border-collapse:collapse;width:100%;display:block;overflow-x:auto}
 th,td{padding:5px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}th{color:var(--mut);font-weight:600}.n{text-align:right;font-variant-numeric:tabular-nums}
 .status{font-size:18px;font-weight:600}.good{color:var(--good)}.bad{color:var(--bad)}.badrow{background:color-mix(in srgb,var(--bad) 12%,transparent)}.meta{color:var(--mut)}
-pre{background:var(--card);padding:10px;overflow-x:auto;border-radius:6px}code{font-size:13px}.spark{vertical-align:middle;color:var(--mut)}details{margin:6px 0}
-</style></head><body><main><nav><a href="index.html"${active === "ci" ? ' class="on"' : ""}>Tests</a><a href="perf.html"${active === "perf" ? ' class="on"' : ""}>Performance</a><a href="size.html"${active === "size" ? ' class="on"' : ""}>Size</a></nav><h1>${htmlEsc(title)}</h1>${body}</main></body></html>`;
+pre{background:var(--card);padding:10px;overflow-x:auto;border-radius:6px}code{font-size:13px}.spark{vertical-align:middle;color:var(--mut)}details{margin:6px 0}a{color:inherit}a:focus-visible{outline:2px solid currentColor;outline-offset:2px}${extraCss}
+</style></head><body><main id="main"><nav aria-label="Pages"><a href="${up}index.html"${active === "ci" ? ' class="on" aria-current="page"' : ""}>Tests</a><a href="${up}perf.html"${active === "perf" ? ' class="on" aria-current="page"' : ""}>Performance</a><a href="${up}size.html"${active === "size" ? ' class="on" aria-current="page"' : ""}>Size</a><a href="${up}diagrams/index.html"${active === "diagrams" ? ' class="on" aria-current="page"' : ""}>Diagrams</a></nav><h1>${htmlEsc(title)}</h1>${body}</main></body></html>`;
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
@@ -145,7 +168,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     prev: { ciLatest: p("ci-latest.json"), ciHistory: p("ci-history.json"), perfLatest: p("perf-latest.json"), perfHistory: p("perf-history.json"), perfCompare: p("perf-compare.json") },
     repo: val("repo", process.env.GITHUB_REPOSITORY), commit: val("commit", process.env.GITHUB_SHA), branch: val("branch", process.env.GITHUB_REF_NAME),
     sizeHistory: (() => { try { return val("size-history") ? readFileSync(val("size-history"), "utf8") : null; } catch { return null; } })(), sizeReport: readJson(val("size-report")),
-    runUrl: val("run-url", ""), maxHistory: Number(val("max-history", "50")),
+    diagramsDir: val("diagrams"), runUrl: val("run-url", ""), maxHistory: Number(val("max-history", "50")),
   });
   const out = val("out", "site");
   for (const [f, c] of Object.entries(files)) {

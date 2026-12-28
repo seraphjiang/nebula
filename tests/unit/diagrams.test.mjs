@@ -5,6 +5,8 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync, existsSync, statSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildSite } from "../../scripts/ci/site.mjs";
+import { makeLive, isLive } from "../../scripts/lib/diagrams-live.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const dir = join(root, "docs", "diagrams");
@@ -72,11 +74,19 @@ test("there are seven diagram sources and each has its generated files", () => {
   assert.equal(sources.length, 7);
   for (const f of sources) {
     const stem = f.replace(/\.json$/, "");
-    for (const p of [`${stem}.html`, `img/${stem}-light.svg`, `img/${stem}-dark.svg`, `img/${stem}-light.png`]) {
+    for (const p of [`${stem}.html`, `img/${stem}-light.svg`, `img/${stem}-dark.svg`, `img/${stem}-light.png`, `img/${stem}-light.webp`, `img/${stem}-dark.webp`]) {
       assert.ok(existsSync(join(dir, p)), `docs/diagrams/${p} is missing`);
     }
     assert.match(readFileSync(join(dir, `img/${stem}-light.svg`), "utf8").trimStart(), /^(<\?xml[^>]*\?>\s*)?<svg\b/);
     assert.ok(statSync(join(dir, `img/${stem}-light.png`)).size < 400_000, "PNG fallback stays small");
+    for (const t of ["light", "dark"]) {
+      const b = readFileSync(join(dir, `img/${stem}-${t}.webp`));
+      assert.ok(b.length < 1.5 * 1024 * 1024, `${stem}-${t}.webp over 1.5 MB`);
+      assert.equal(b.subarray(0, 4).toString(), "RIFF"); assert.equal(b.subarray(8, 12).toString(), "WEBP");
+      assert.ok(b.includes("ANIM") && b.includes("ANMF"), `${stem}-${t}.webp is not animated`);
+      assert.ok(!/\/(?:home|Users|tmp|opt)\/[\w.-]|ubuntu/.test(b.toString("latin1")), `${stem}-${t}.webp embeds a path or user name`);
+    }
+    assert.ok(isLive(readFileSync(join(dir, `${stem}.html`), "utf8")), `${stem}.html does not start in Live motion (node scripts/diagrams-live.mjs)`);
   }
 });
 
@@ -102,7 +112,11 @@ test("README embeds every diagram and every referenced image or page exists", ()
   for (const r of refs) assert.ok(existsSync(join(root, r)), `README references missing file ${r}`);
   for (const f of sources) {
     const stem = f.replace(/\.json$/, "");
-    for (const p of [`docs/diagrams/${stem}.html`, `docs/diagrams/img/${stem}-light.svg`, `docs/diagrams/img/${stem}-dark.svg`]) assert.ok(refs.includes(p), `README does not reference ${p}`);
+    for (const p of [`docs/diagrams/${stem}.html`, `docs/diagrams/img/${stem}-light.svg`, `docs/diagrams/img/${stem}-dark.svg`, `docs/diagrams/img/${stem}-light.webp`, `docs/diagrams/img/${stem}-dark.webp`]) assert.ok(refs.includes(p), `README does not reference ${p}`);
+    // The live page comes first under each animation, the raw HTML second.
+    const cap = readme.split("\n").find((l) => l.includes(`docs/diagrams/${stem}.html)`) && l.includes("Open the live diagram"));
+    assert.ok(cap, `no caption for ${stem}`);
+    assert.ok(cap.indexOf("https://seraphjiang.github.io/nebula/diagrams/") >= 0 && cap.indexOf("Open the live diagram") < cap.indexOf("interactive HTML"), `live link must come first for ${stem}`);
   }
 });
 
@@ -139,4 +153,30 @@ test("the forbidden-text scan catches each kind (negative)", () => {
   for (const s of ["api/openapi.yaml", "nebula.json", "@nebula/sdk", "/v1/query", "ctx.api.fetch", "OpenAPI 3.1 under /v1"]) {
     assert.ok(!FORBIDDEN.some(([re]) => re.test(s)), `false positive: ${s}`);
   }
+});
+
+test("Pages assembly contains the diagrams page and every iframe target exists", () => {
+  const files = buildSite({ prev: {}, maxHistory: 5, diagramsDir: dir });
+  const page = files["diagrams/index.html"];
+  assert.ok(page, "diagrams/index.html missing from the site");
+  const frames = [...page.matchAll(/<iframe\b[^>]*>/g)].map((m) => m[0]);
+  assert.equal(frames.length, sources.length);
+  for (const tag of frames) {
+    const src = /src="([^"]+)"/.exec(tag)?.[1];
+    assert.ok(src && !/^[a-z]+:|^\//.test(src), `iframe src must be relative: ${tag}`);
+    assert.ok(`diagrams/${src}` in files, `iframe target ${src} not in the site`);
+    assert.match(tag, /\btitle="[^"]+"/, "iframe needs a title");
+    assert.ok(page.includes(`<a href="${src}">Open`), `no full screen link for ${src}`);
+  }
+  assert.match(page, /<meta name="viewport"/); assert.match(page, /prefers-color-scheme:dark/); assert.match(page, /<html lang="en"/);
+  assert.ok(files["index.html"].includes("diagrams/index.html"), "results page links the diagrams page");
+  assert.ok(Object.keys(buildSite({ prev: {}, maxHistory: 5 })).every((f) => !f.startsWith("diagrams/")), "no diagrams without a directory");
+});
+
+test("makeLive patches once, is idempotent and refuses unknown viewer code (negative)", () => {
+  const html = "x readerPaused=readStored()!=='live'; y if(readerPaused)localStorage.removeItem(STORAGE_KEY);\nelse localStorage.setItem(STORAGE_KEY,'live'); z";
+  const live = makeLive(html);
+  assert.ok(isLive(live) && !isLive(html));
+  assert.equal(makeLive(live), live);
+  assert.throws(() => makeLive("<html></html>"), /Archify changed/);
 });

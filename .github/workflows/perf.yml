@@ -92,7 +92,7 @@ jobs:
         env:
           BRANCH: ${{ github.ref_name }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: node scripts/ci/site.mjs --out site --prev prev --perf perf-results.json --size-history docs/perf/size-history.jsonl --size-report size-report.json --perf-compare compare.json --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --branch "$BRANCH" --run-url "$RUN_URL"
+        run: node scripts/ci/site.mjs --out site --prev prev --diagrams docs/diagrams --perf perf-results.json --size-history docs/perf/size-history.jsonl --size-report size-report.json --perf-compare compare.json --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --branch "$BRANCH" --run-url "$RUN_URL"
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
