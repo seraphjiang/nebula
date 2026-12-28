@@ -161,6 +161,14 @@ type ChannelType struct {
 	TimeoutMs   int
 	Recipients  string
 	Slots       []string // credential slot names
+	Config      []ConfigField
+}
+
+// ConfigField is one property of a channel type's configSchema (strings only in this version: nothing in a config can hold a secret or a host).
+type ConfigField struct {
+	Key      string
+	Required bool
+	Max      int
 }
 
 func (c ChannelType) maxBody() int {

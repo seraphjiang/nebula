@@ -67,7 +67,9 @@ func alertingTypes() []TypeDef {
 	}
 	channel := TypeDef{Name: ChannelType, Title: "Notification channel", Actions: []string{Use},
 		RolePerms: []RolePerm{{Scope: "admin", Applies: AppliesAll, Actions: []string{Create, Visible, Read, Write, Delete, Share}}},
-		Sharing:   Sharing{Everyone: "none", Groups: true, Users: true}}
+		Sharing:   Sharing{Everyone: "none", Groups: true, Users: true},
+		// a token that holds notify:send may `use` a channel it was given (the grant still decides); `use` otherwise needs the admin scope of a token
+		Ceilings: map[string]string{"admin": "notify:send"}}
 	return []TypeDef{rule, group, silence, policy, channel}
 }
 
