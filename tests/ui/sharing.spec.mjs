@@ -40,6 +40,9 @@ async function boot() {
   return { srv, admin, editor, call };
 }
 
+// R52-01: what others are shown is the server key (sh1, a dash, six characters), not the id the owner chose.
+const OPEN_OTHERS = /^db-open-sh1-[0-9a-z]{6}$/;
+
 test("share a dashboard: private first, then a group, then everyone, with the policy that forbids edit for everyone", async ({ browser }, testInfo) => {
   const b = await boot();
   try {
@@ -61,8 +64,8 @@ test("share a dashboard: private first, then a group, then everyone, with the po
     // the other two people see nothing yet
     const viewer = await openOn(browser, b.srv.url, "viewer", "acme", "/dashboards");
     const admin = await openOn(browser, b.srv.url, "admin", "acme", "/dashboards");
-    await expect(viewer.page.getByTestId("db-open-sh1")).toHaveCount(0);
-    await expect(admin.page.getByTestId("db-open-sh1")).toHaveCount(0);
+    await expect(viewer.page.getByTestId(OPEN_OTHERS)).toHaveCount(0);
+    await expect(admin.page.getByTestId(OPEN_OTHERS)).toHaveCount(0);
 
     // a name that does not exist is refused in plain words and nothing is added
     await p.getByTestId("share-add-name").fill("nobody-here");
@@ -80,8 +83,8 @@ test("share a dashboard: private first, then a group, then everyone, with the po
 
     // the viewer now finds it, can open it, and has no Edit and no Share
     await viewer.page.reload(); await viewer.page.waitForSelector("html[data-ready]");
-    await expect(viewer.page.getByTestId("db-open-sh1")).toBeVisible();
-    await viewer.page.getByTestId("db-open-sh1").click();
+    await expect(viewer.page.getByTestId(OPEN_OTHERS)).toBeVisible();
+    await viewer.page.getByTestId(OPEN_OTHERS).click();
     await expect(viewer.page.getByTestId("dashboard")).toBeVisible();
     await expect(viewer.page.getByTestId("db-access-state")).toContainText("to view");
     await expect(viewer.page.getByRole("button", { name: "Edit", exact: true })).toHaveCount(0);
@@ -92,7 +95,7 @@ test("share a dashboard: private first, then a group, then everyone, with the po
     await p.getByTestId("share-general").selectOption("write");
     await expect(p.getByTestId("share-general")).toHaveValue("write");
     await admin.page.reload(); await admin.page.waitForSelector("html[data-ready]");
-    await admin.page.getByTestId("db-open-sh1").click();
+    await admin.page.getByTestId(OPEN_OTHERS).click();
     await expect(admin.page.getByTestId("db-access-state")).toContainText("to edit");
     await expect(admin.page.getByRole("button", { name: "Edit", exact: true })).toBeVisible();
     await expect(admin.page.getByTestId("db-share")).toHaveCount(0); // edit does not include sharing
@@ -114,7 +117,7 @@ test("share a dashboard: private first, then a group, then everyone, with the po
     await p.getByTestId("share-remove-group-viewer").click();
     await expect(p.getByTestId("share-row-group-viewer")).toHaveCount(0);
     await viewer.page.goto(b.srv.url + "/dashboards"); await viewer.page.waitForSelector("html[data-ready]");
-    await expect(viewer.page.getByTestId("db-open-sh1")).toHaveCount(0);
+    await expect(viewer.page.getByTestId(OPEN_OTHERS)).toHaveCount(0);
 
     // dark theme and a phone
     for (const [scheme, size] of [["dark", { width: 1280, height: 800 }], ["light", { width: 390, height: 844 }]]) {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -12,7 +13,8 @@ func TestPermissionMatrixSharingDashboards(t *testing.T) {
 	s := startAuthzServer(t)
 	adminA, editorA, viewerA, adminB, editorB := s.Login("admin", "ta"), s.Login("editor", "ta"), s.Login("viewer", "ta"), s.Login("admin", "tb"), s.Login("editor", "tb")
 	const doc = "/v1/ext-storage/nebula.dashboards/user/dashboards:shared1"
-	const shared = "/v1/ext-storage/nebula.dashboards/tenant/dashboards:shared1"
+	shared := "/v1/ext-storage/nebula.dashboards/tenant/dashboards:shared1" // until the document is shared: the server keeps it under another key (R52-01)
+	accS := ""
 	const acc = "/v1/resources/nebula.dashboards.dashboard/dashboards:shared1"
 
 	// 1. created private
@@ -48,17 +50,25 @@ func TestPermissionMatrixSharingDashboards(t *testing.T) {
 	if !strings.Contains(string(r.Raw), `"viewer"`) {
 		t.Fatalf("grant not listed: %s", r.Raw)
 	}
+	// R52-01: the owner's own id is only an alias; the person it is shared with finds the stored key in their list
+	lr := s.Do("GET", "/v1/ext-storage/nebula.dashboards/tenant?prefix=dashboards:", viewerA, nil)
+	stored := regexp.MustCompile(`dashboards:shared1-[0-9a-z]{6}`).FindString(string(lr.Raw))
+	if stored == "" {
+		t.Fatalf("the shared document is not listed under a server key: %s", lr.Raw)
+	}
+	shared = "/v1/ext-storage/nebula.dashboards/tenant/" + stored
+	accS = "/v1/resources/nebula.dashboards.dashboard/" + stored
 	s.mustStatus(t, "group member reads", s.Do("GET", shared, viewerA, nil), 200)
 	if r := s.Do("GET", "/v1/ext-storage/nebula.dashboards/tenant?prefix=dashboards:", viewerA, nil); !strings.Contains(string(r.Raw), "shared1") {
 		t.Errorf("shared dashboard is not listed for the group: %s", r.Raw)
 	}
-	s.mustStatus(t, "group member reads its access", s.Do("GET", acc+"/access", viewerA, nil), 200)
-	if r := s.Do("GET", acc+"/access", viewerA, nil); strings.Contains(string(r.Raw), `"grants"`) {
+	s.mustStatus(t, "group member reads its access", s.Do("GET", accS+"/access", viewerA, nil), 200)
+	if r := s.Do("GET", accS+"/access", viewerA, nil); strings.Contains(string(r.Raw), `"grants"`) {
 		t.Errorf("a reader sees the access list: %s", r.Raw)
 	}
 	s.mustStatus(t, "reader edits", s.Do("PUT", shared, viewerA, map[string]any{"value": map[string]any{"x": 1}}), 403)
-	s.mustStatus(t, "reader shares", s.Do("PUT", acc+"/grants", viewerA, map[string]any{"kind": "everyone", "level": "read"}), 403)
-	s.mustStatus(t, "reader removes a grant", s.Do("DELETE", acc+"/grants?kind=group&principal=viewer", viewerA, nil), 403)
+	s.mustStatus(t, "reader shares", s.Do("PUT", accS+"/grants", viewerA, map[string]any{"kind": "everyone", "level": "read"}), 403)
+	s.mustStatus(t, "reader removes a grant", s.Do("DELETE", accS+"/grants?kind=group&principal=viewer", viewerA, nil), 403)
 	s.mustStatus(t, "reader deletes", s.Do("DELETE", shared, viewerA, nil), 403)
 	s.mustStatus(t, "admin is not in the group, still sees nothing", s.Do("GET", shared, adminA, nil), 404)
 	s.mustStatus(t, "other tenant's viewer group member", s.Do("GET", shared, s.Login("viewer", "tb"), nil), 404)

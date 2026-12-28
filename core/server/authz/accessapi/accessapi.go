@@ -40,14 +40,22 @@ type policyOut struct {
 	EveryoneWrite bool `json:"everyoneWrite"`
 }
 
-// Module returns the handlers. namer may be nil.
-func Module(eng *authz.Engine, namer Namer) httpapi.Module {
+// Resolver maps the id a person knows a document by to the id it is stored under (R52-01: the id they chose is only their alias).
+// It returns id unchanged when there is no alias.
+type Resolver func(ctx context.Context, p tenant.Principal, typ, id string) string
+
+// Module returns the handlers. namer and resolve may be nil.
+func Module(eng *authz.Engine, namer Namer, resolve Resolver) httpapi.Module {
 	ref := func(ctx context.Context, r *httpapi.Request) (authz.Principal, authz.Ref, error) {
 		p, ok := tenant.PrincipalFrom(ctx)
 		if !ok {
 			return authz.Principal{}, authz.Ref{}, apierr.Unauthorized("missing or invalid credentials")
 		}
-		return authz.FromTenant(p), authz.Ref{Tenant: p.TenantID, Type: r.Path["type"], ID: r.Path["id"]}, nil
+		id := r.Path["id"]
+		if resolve != nil {
+			id = resolve(ctx, p, r.Path["type"], id)
+		}
+		return authz.FromTenant(p), authz.Ref{Tenant: p.TenantID, Type: r.Path["type"], ID: id}, nil
 	}
 	// R50-04: changing who has access is a person's decision made in a signed-in session. An API token (even with scope write), an OAuth
 	// grant (an automation or an MCP client) and a static operator token are refused, so a leaked write token cannot share documents with

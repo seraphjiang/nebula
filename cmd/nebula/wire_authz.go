@@ -11,6 +11,7 @@ import (
 	"nebula.dev/nebula/core/server/config"
 	"nebula.dev/nebula/core/server/extkv"
 	"nebula.dev/nebula/core/server/httpapi"
+	"nebula.dev/nebula/core/server/tenant"
 )
 
 // KeyEveryoneWrite is the workspace policy "an owner may give everyone edit access" (X36.5a, ADR 0004 section 6, user answer
@@ -56,7 +57,13 @@ func init() {
 					})
 				}
 			}
-			return accessapi.Module(eng, namer), eng, nil
+			resolve := func(ctx context.Context, p tenant.Principal, typ, id string) string {
+				if env.Services == nil || env.Services.KV == nil {
+					return id
+				}
+				return env.Services.KV.ResolveManaged(ctx, p, typ, id)
+			}
+			return accessapi.Module(eng, namer, resolve), eng, nil
 		}
 	}})
 }

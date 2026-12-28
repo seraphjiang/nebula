@@ -153,8 +153,12 @@ export function resolveApiPath(basePath: string, extId: string, path: string): s
 export function isSharingWrite(path: string, method: string | undefined): boolean {
   const m = (method ?? "GET").toUpperCase();
   if (m === "GET" || m === "HEAD" || m === "OPTIONS") return false;
-  let p = path.split("?")[0]!;
-  try { p = decodeURIComponent(p); } catch { return true; } // an undecodable path is not worth the doubt
+  // R52-03: judge what fetch will send, not the text the extension wrote. `new URL` resolves dot segments (also %2e), backslashes and a
+  // fragment the way the browser does; the pathname is then decoded and double slashes are folded before the test.
+  let p: string;
+  try {
+    p = decodeURIComponent(new URL(path, "http://h").pathname); // the origin does not matter, only how the browser would resolve the path
+  } catch { return true; } // a path that does not parse or decode is not worth the doubt
   return /^\/v1\/resources\/[^/]+\/[^/]+\/grants(\/|$)/i.test(p.replace(/\/{2,}/g, "/"));
 }
 
