@@ -386,3 +386,6 @@ export * from "./frames";
 export type { Schedule, ScheduleType, Entry as SchedulerEntry, EntryResult as SchedulerEntryResult, Capabilities as SchedulerCapabilities, Health as SchedulerHealth, SchedulerProvider, TriggerEnvelope, TriggerResult, JobState, RunState, RunClass } from "./scheduler";
 export type { JourneyApi, JourneyStepDef, JourneyStepHandle, JourneyFields, FieldDef, JourneyMode, StepExpect, StepOutcome, ActionKind, ExpectKind, ReplayClass } from "./journey";
 export type { PointsApi, PointContribution, PointHandler, ResolvedPointDTO, DeclaredPoints } from "./points";
+
+export type { NotifyClass, ChannelState, NotifyRefusal, NotifyProtocol, NotifyFormat, TemplateVarType, TemplateVar, NotifyTemplate, NotifyMessage, NotifyRequest, DeliveryStatus, ChannelInfo, NotifyApi, NotificationContribution } from "./notify";
+export type { Duration as AlertDuration, Severity, RuleState, Expr as AlertExpr, Condition as AlertCondition, AlertRule, RuleGroup, LabelDef, AlertState, AlertInstance, MatcherOp, Matcher, Silence, Receiver, Route, RoutingPolicy, AlertsApi, ScoreResult, DetectorParams, FitResult, Detector, DetectorContribution } from "./alerting";

@@ -43,6 +43,9 @@ A control has a direction; "more restrictive" is larger. The effective value is 
 | C20 | Jobs per tenant (`scheduler.max_jobs`) | 500 | 200 | 100 | 50 |
 | C21 | Scheduler catch up (`scheduler.catch_up_window`, max runs) | 24 h, 10 | 1 h, 3 | 15 min, 1 | none (`skip` or `run_latest`) |
 | C22 | Job pause time limit (`until`) | 30 d | 30 d | 7 d | 24 h |
+| C23 | Silence and alert group pause time limit (`alerting.silence.max_hours`; X34, ALERTING 6) | 168 h | 168 h | 24 h | 4 h |
+| C24 | Notification limits (`notify.rate.tenant_per_min`, third party channels, external recipients; X34, NOTIFICATIONS 11) | 240 per minute, third party with a host statement, external recipients approved for up to 90 d | 120 per minute, third party with a host statement, external recipients approved for up to 30 d | 60 per minute, third party only on operator allowlisted hosts, external recipients approved for up to 7 d | 30 per minute, third party only on operator allowlisted hosts, external recipients refused |
+| C25 | Alert history retention (`alerting.history_days`; X34, ALERTING 5) | 90 d | 90 d | 30 d | 14 d |
 
 Rules for adding a control: it needs a direction, a floor per level, a shadow evaluation (what would break), an entry in the impact report, and a test row (`docs/TESTING-SECURITY.md` section 4). A control cannot be added to a level retroactively in a way that breaks a running site: new controls appear first at the next major version with the floor at the lowest level where the site already conforms, and the release notes say so.
 

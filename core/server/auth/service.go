@@ -233,7 +233,10 @@ func (s *Service) verify(pw, enc string) bool {
 //
 // `run` (R55-02) starts a workflow run with an API token. It is a distinct scope: neither write nor admin implies it
 // (tenant.Principal.HasScope) and, like approve:auto, a consent screen never offers it. A signed-in session starts runs without it.
-var KnownScopes = []string{"read", "write", "query", "agent", "admin", "approve:auto", "run"}
+//
+// The alerting and notification scopes (X34.2a, ADR 0010) narrow a token to alerts or to sending: alerts:read, alerts:write, alerts:silence,
+// alerts:admin (alerts:admin carries the other three) and notify:send (never implied, even by admin). A consent screen never offers them.
+var KnownScopes = []string{"read", "write", "query", "agent", "admin", "approve:auto", "run", "alerts:read", "alerts:write", "alerts:silence", "alerts:admin", "notify:send"}
 
 type Role struct {
 	Name        string   `json:"name"`

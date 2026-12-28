@@ -201,6 +201,10 @@ type TypeDef struct {
 	Actions   []string
 	RolePerms []RolePerm
 	Sharing   Sharing
+	// Ceilings names, per generic ceiling scope ("read", "write", "admin"), one more scope the type accepts for it: a token that holds
+	// the named scope passes the ceiling of the actions that need the generic one, on this type only (alerting: alerts:read, alerts:write,
+	// alerts:admin, ALERTING 9). It widens nothing by itself: role permissions, ownership and grants still decide.
+	Ceilings map[string]string
 }
 
 var typeNameRe = regexp.MustCompile(`^[a-z0-9]+(\.[a-z0-9-]+)+$`)
@@ -278,11 +282,16 @@ func requiredScope(action string) string {
 // ceilingOK applies the credential ceiling. Execute is the one action a session may do without holding the scope: a person who is
 // signed in and holds execute on the object starts it (WORKFLOWS 5); every other credential needs the distinct `run` scope, which
 // neither write nor admin implies (tenant.Principal.HasScope, R55-02).
-func (p Principal) ceilingOK(action string) bool {
+func (p Principal) ceilingOK(td TypeDef, action string) bool {
 	if (action == Execute || action == Use) && p.Session {
 		return true
 	}
-	return p.HasScope(requiredScope(action))
+	req := requiredScope(action)
+	if p.HasScope(req) {
+		return true
+	}
+	alt, ok := td.Ceilings[req]
+	return ok && p.HasScope(alt)
 }
 
 // Decision is the answer of Can. Allow false with Hidden true means "answer as if it does not exist" (404); Allow false and
