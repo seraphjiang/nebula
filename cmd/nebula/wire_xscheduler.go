@@ -93,6 +93,9 @@ func init() {
 				o.Principals = schedulerPrincipals{env.Services.Identity}
 			}
 			o.Workflows = &workflowTargets{}
+			if currentSvcid != nil {
+				o.Identities = svcidJobs{currentSvcid} // jobs of the identity kinds take their run principal from a binding (X35.3d)
+			}
 			svc, err := scheduler.Open(env.DBDir, o)
 			if err != nil {
 				return httpapi.Module{}, nil, err
@@ -100,10 +103,14 @@ func init() {
 			if wf := currentWorkflow; wf != nil {
 				o.Workflows.(*workflowTargets).svc = wf
 			}
+			currentScheduler = svc
 			return svc.Module(), svc, nil
 		}
 	}})
 }
+
+// currentScheduler is the scheduler service (built after the identity module, which reads it when a job binding needs its hash); nil when not served.
+var currentScheduler *scheduler.Service
 
 // currentWorkflow is the workflow service built by wire_workflow.go (which sorts first); nil when workflows are not served.
 var currentWorkflow *workflow.Service

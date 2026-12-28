@@ -204,8 +204,15 @@ check("X26 feedback update, delete and export need the admin scope", ["feedbackU
     svcOps.every((x) => !(x.op.security && x.op.security.length === 0) && !x.op["x-nebula-session-only"] && !x.op["x-nebula-secret-response"] && !(x.op["x-nebula-mcp"] && x.op["x-nebula-mcp"].readOnly !== true) && !closed.some((c) => x.path === c || x.path.startsWith(c + "/")) && !/delegation|token/i.test(x.op.operationId)),
     svcOps.map((x) => x.op.operationId).join(","));
   const so = (id) => ops.find((x) => x.op.operationId === id)?.op;
-  const admin = ["listServiceIdentities", "createServiceIdentity", "getServiceIdentity", "updateServiceIdentity", "setServiceIdentityState", "issueServiceIdentityCredential", "listServiceIdentityCredentials"];
-  check("X35.3 every identity administration operation exists, is closed to services and is not an MCP tool", admin.every((id) => so(id) && !so(id)["x-nebula-service"] && !so(id)["x-nebula-mcp"]));
+  const admin = ["createServiceIdentity", "updateServiceIdentity", "setServiceIdentityState", "issueServiceIdentityCredential", "listServiceIdentityCredentials", "bindServiceIdentity", "reviewServiceIdentityBinding", "unbindServiceIdentity"];
+  const family = ["listServiceIdentities", "getServiceIdentity", "disableServiceIdentity", "revokeServiceIdentity", "getServiceIdentityBinding", ...admin];
+  check("X35.3 every identity operation exists and is closed to services", family.every((id) => so(id) && !so(id)["x-nebula-service"]));
+  // ADR 0009 decision 12: agents may list and read, and with approval disable or revoke; never create, widen, bind, review, issue or rotate
+  check("X35.3 identity administration is not an MCP tool; the only MCP writes are disable and revoke, with approval", admin.every((id) => !so(id)["x-nebula-mcp"])
+    && ["disableServiceIdentity", "revokeServiceIdentity"].every((id) => so(id)["x-nebula-mcp"]?.requiresApproval === true && so(id)["x-nebula-mcp"].readOnly === false && !so(id)["x-nebula-session-only"])
+    && ["listServiceIdentities", "getServiceIdentity", "getServiceIdentityBinding"].every((id) => so(id)["x-nebula-mcp"]?.readOnly === true)
+    && ops.filter((x) => /service-identit/.test(x.path) && x["x-nebula-mcp"] === undefined && x.op["x-nebula-mcp"] && x.op["x-nebula-mcp"].readOnly === false).every((x) => ["disableServiceIdentity", "revokeServiceIdentity"].includes(x.op.operationId)));
+  check("X35.3 binding writes are session only", ["bindServiceIdentity", "reviewServiceIdentityBinding", "unbindServiceIdentity"].every((id) => so(id)["x-nebula-session-only"] === true));
   check("X35.3 issuing a credential returns a secret (x-nebula-secret-response), is session only and admin scoped", so("issueServiceIdentityCredential")?.["x-nebula-secret-response"] === true && so("issueServiceIdentityCredential")["x-nebula-session-only"] === true && so("issueServiceIdentityCredential")["x-nebula-scope"] === "admin");
   const S = api.components.schemas;
   const create = so("createServiceIdentity").requestBody.content["application/json"].schema;

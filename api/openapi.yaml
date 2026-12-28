@@ -2103,6 +2103,7 @@ paths:
       operationId: listServiceIdentities
       x-nebula-authz: { check: resource }
       x-nebula-scope: read
+      x-nebula-mcp: { readOnly: true }
       tags: [service-identities]
       summary: The service identities the caller may see (owner, grant or administrator). Metadata only, never a credential or a hash.
       responses:
@@ -2140,6 +2141,7 @@ paths:
       operationId: getServiceIdentity
       x-nebula-authz: { check: resource }
       x-nebula-scope: read
+      x-nebula-mcp: { readOnly: true }
       tags: [service-identities]
       summary: One service identity (needs read on it; hidden otherwise). The state reads expired once the date has passed.
       responses:
@@ -2209,6 +2211,99 @@ paths:
         content: { application/json: { schema: { type: object, additionalProperties: false, properties: { now: { type: boolean, description: End the previous version at once } } } } }
       responses:
         "201": { description: Issued, content: { application/json: { schema: { type: object, required: [token, kid, version, expiresAt], properties: { token: { type: string }, kid: { type: string }, version: { type: integer }, expiresAt: { type: string, format: date-time }, previousValidUntil: { type: string, format: date-time } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/service-identities/{id}/disable:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, pattern: "^si_[a-z2-7]{26}$" } }
+    post:
+      operationId: disableServiceIdentity
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: write
+      x-nebula-mcp: { readOnly: false, requiresApproval: true }
+      tags: [service-identities]
+      summary: Disable an identity at once (the safe direction; needs write on it). Runs and credentials stop on their next check. An agent may call it with approval; enabling again needs a person in a session.
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      responses:
+        "200": { description: Done, content: { application/json: { schema: { $ref: "#/components/schemas/ServiceIdentity" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/service-identities/{id}/revoke:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, pattern: "^si_[a-z2-7]{26}$" } }
+    post:
+      operationId: revokeServiceIdentity
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: write
+      x-nebula-mcp: { readOnly: false, requiresApproval: true }
+      tags: [service-identities]
+      summary: Revoke an identity for good (final; needs write on it). Every credential ends and every binding stops at its next mint. An agent may call it with approval.
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      responses:
+        "200": { description: Done, content: { application/json: { schema: { $ref: "#/components/schemas/ServiceIdentity" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/service-identity-bindings/{kind}/{subject}:
+    parameters:
+      - { name: kind, in: path, required: true, schema: { enum: [workflow, job] } }
+      - { name: subject, in: path, required: true, schema: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" } }
+    get:
+      operationId: getServiceIdentityBinding
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: read
+      x-nebula-mcp: { readOnly: true }
+      tags: [service-identities]
+      summary: The binding of a workflow or job to a service identity (needs read on the identity; 404 otherwise). The hash is the content hash of what was approved, not a secret.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ServiceIdentityBinding" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      operationId: bindServiceIdentity
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: write
+      x-nebula-session-only: true
+      tags: [service-identities]
+      summary: Bind a service identity to a workflow or job, or bind again (the only way to widen). Needs `use` on the identity and write on the subject, a signed-in session, step-up at standard and strict, four eyes at hardened. Not an MCP tool.
+      description: >
+        The ceiling is the identity's scopes, cut to `scopes` (what the subject needs) and to what the caller holds now; the answer lists what was cut.
+        The server computes the content hash of what will run; `expectHash` (the hash shown to the person) must match it or the call is a conflict.
+        No credential is created: runs get a principal minted by the server and checked again at every run.
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [identity, scopes], properties: {
+          identity: { type: string, pattern: "^si_[a-z2-7]{26}$" },
+          scopes: { type: array, maxItems: 4, items: { enum: [read, query, write, run] } },
+          datasources: { type: array, maxItems: 200, items: { type: string, maxLength: 128 }, description: "Narrow the data sources (omitted: all of the identity's, cut to the caller's); [] is none" },
+          expectHash: { type: string, maxLength: 128 } } } } }
+      responses:
+        "200": { description: Bound (or previewed, with dryRun), content: { application/json: { schema: { $ref: "#/components/schemas/ServiceIdentityBinding" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: unbindServiceIdentity
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: write
+      x-nebula-session-only: true
+      tags: [service-identities]
+      summary: End a binding (it only removes authority, so it needs write on the subject and no step-up). Not an MCP tool.
+      parameters: [ { $ref: "#/components/parameters/DryRun" } ]
+      responses:
+        "204": { description: Unbound }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/service-identity-bindings/{kind}/{subject}/review:
+    parameters:
+      - { name: kind, in: path, required: true, schema: { enum: [workflow, job] } }
+      - { name: subject, in: path, required: true, schema: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" } }
+    post:
+      operationId: reviewServiceIdentityBinding
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: write
+      x-nebula-session-only: true
+      tags: [service-identities]
+      summary: Review a binding that is overdue or paused (an approval, so it needs use on the identity, write on the subject, step-up at standard and strict, four eyes at hardened). It never widens, and refuses when what the subject covers changed. Not an MCP tool.
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [expectHash], properties: { expectHash: { type: string, maxLength: 128 } } } } }
+      responses:
+        "200": { description: Reviewed, content: { application/json: { schema: { $ref: "#/components/schemas/ServiceIdentityBinding" } } } }
         default: { $ref: "#/components/responses/Error" }
   # <<< paths:X35.3
   /v1/scheduler/triggers:
@@ -2353,6 +2448,28 @@ components:
   responses:
     Error: { description: Error, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   schemas:
+    ServiceIdentityBinding:
+      type: object
+      required: [id, subjectKind, subjectId, identity, binder, scopes, datasources, hash, state, level, approvedAt, expiresAt, lastReviewedAt, reviewDueAt, version]
+      properties:
+        id: { type: string }
+        subjectKind: { enum: [workflow, job] }
+        subjectId: { type: string }
+        identity: { type: string }
+        binder: { type: string }
+        approver: { type: string }
+        scopes: { type: array, items: { type: string } }
+        datasources: { type: array, items: { type: string } }
+        hash: { type: string, description: The content hash of what was approved }
+        state: { enum: [active, pending_review, revoked] }
+        reason: { type: string }
+        level: { type: string }
+        approvedAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        lastReviewedAt: { type: string, format: date-time }
+        reviewDueAt: { type: string, format: date-time }
+        version: { type: integer }
+        cut: { type: array, items: { type: string }, description: Requested scopes that did not make it into the ceiling }
     ServiceIdentity:
       type: object
       required: [id, name, purpose, purposeKind, owner, scopes, datasources, state, expiresAt, credentialMode, credentialVersion, version]

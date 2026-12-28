@@ -75,6 +75,7 @@ type BindRequest struct {
 	Scopes      []string
 	Datasources *DatasourceSet
 	Hash        string
+	DryRun      bool // check everything and compute the ceiling, store and audit nothing
 }
 
 // RunRequest is what the control plane gives to Principal for one run.
@@ -126,6 +127,8 @@ func scanBinding(tenantID string, r scanner) (*Binding, error) {
 	b.ReviewDueAt = b.LastReviewedAt.Add(reviewPeriod(b.Level))
 	return &b, nil
 }
+
+var levelRank = map[string]int{"open": 0, "standard": 1, "strict": 2, "hardened": 3}
 
 // reviewPeriod is half the lifetime of the level, at most 90 days (SERVICE-IDENTITIES 6).
 func reviewPeriod(level string) time.Duration {
@@ -231,6 +234,22 @@ func (s *Service) subjectWrite(ctx context.Context, p tenant.Principal, kind, id
 	return s.o.SubjectWrite(ctx, p, kind, id)
 }
 
+// resolveHash is the hash a binding or review is made for. With SubjectHash wired the owner of the subject decides and a given hash must
+// agree (the person saw an older version otherwise); without it the in-process caller's hash is used.
+func (s *Service) resolveHash(ctx context.Context, p tenant.Principal, kind, id, given string) (string, error) {
+	if s.o.SubjectHash == nil {
+		return given, nil
+	}
+	h, err := s.o.SubjectHash(ctx, p, kind, id)
+	if err != nil {
+		return "", err
+	}
+	if given != "" && given != h {
+		return "", apierr.Conflict("version_conflict", "the "+kind+" changed after you looked at it", "Load it again, check what it does and bind again.")
+	}
+	return h, nil
+}
+
 func validSubject(kind, id string) error {
 	if kind != SubjectWorkflow && kind != SubjectJob {
 		return apierr.Validation("the subject kind is not valid", "Use workflow or job.")
@@ -254,9 +273,6 @@ func (s *Service) Bind(ctx context.Context, req BindRequest) (*Binding, error) {
 	if err := validSubject(req.SubjectKind, req.SubjectID); err != nil {
 		return nil, err
 	}
-	if !hashRe.MatchString(req.Hash) {
-		return nil, apierr.Validation("the content hash is missing or not valid", "Bind the subject from its own page.")
-	}
 	if req.Scopes == nil || len(req.Scopes) > 16 {
 		return nil, apierr.Validation("scopes are required", "List the scopes the subject needs (it may be an empty list).")
 	}
@@ -266,11 +282,19 @@ func (s *Service) Bind(ctx context.Context, req BindRequest) (*Binding, error) {
 	if err := s.subjectWrite(ctx, p, req.SubjectKind, req.SubjectID); err != nil {
 		return nil, err
 	}
+	hash, err := s.resolveHash(ctx, p, req.SubjectKind, req.SubjectID, req.Hash)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	if !hashRe.MatchString(hash) {
+		return nil, apierr.Validation("the content hash is missing or not valid", "Bind the subject from its own page.")
+	}
+	req.Hash = hash
 	x, err := s.db.get(ctx, p.TenantID, req.Identity)
 	if err != nil {
 		return nil, apierr.NotFound("no such service identity", "It may not exist, or you may not have access to it.")
 	}
-	if st := effectiveState(x, s.o.Now()); st != StateActive {
+	if st := s.effectiveState(ctx, x, s.o.Now()); st != StateActive {
 		return nil, apierr.Conflict("identity_not_active", "this service identity is "+st+" and cannot be bound", "Use another identity or ask an administrator.")
 	}
 	approver, err := s.approval(ctx, p, "bind this identity")
@@ -296,6 +320,10 @@ func (s *Service) Bind(ctx context.Context, req BindRequest) (*Binding, error) {
 		b.ID, b.Version, expect = old.ID, old.Version+1, old.Version
 	} else if !errors.Is(err, errNotFound) {
 		return nil, apierr.Internal()
+	}
+	if req.DryRun {
+		b.Cut = cut
+		return b, nil
 	}
 	err = s.auditThen(ctx, audit.Entry{Action: "serviceidentity.bind", Target: "serviceidentity/" + x.ID, Detail: map[string]any{
 		"subject": req.SubjectKind + "/" + req.SubjectID, "hash": req.Hash, "scopes": ceilingScopes, "cut": cut, "level": lvl, "approver": approver}},
@@ -345,12 +373,17 @@ func (s *Service) Review(ctx context.Context, kind, id, hash string) (*Binding, 
 	if err := s.subjectWrite(ctx, p, kind, id); err != nil {
 		return nil, err
 	}
+	// the subject's CURRENT hash decides, not what the reviewer sent: a changed subject needs a new bind, and the audit row says what it covered (R80-02)
+	hash, err = s.resolveHash(ctx, p, kind, id, hash)
+	if err != nil {
+		return nil, mapErr(err)
+	}
 	now := s.o.Now()
-	if b.State == BindingRevoked || !now.Before(b.ExpiresAt) || hash != b.Hash {
+	if b.State == BindingRevoked || !now.Before(b.ExpiresAt) || !now.Before(b.ApprovedAt.Add(LevelLifetime[s.level(ctx, p.TenantID)])) || hash != b.Hash {
 		return nil, apierr.Conflict("bind_again", "this binding cannot be reviewed because it ended or what it covers changed", "Bind the identity again.")
 	}
 	x, err := s.db.get(ctx, p.TenantID, b.Identity)
-	if err != nil || effectiveState(x, now) != StateActive {
+	if err != nil || s.effectiveState(ctx, x, now) != StateActive {
 		return nil, apierr.Conflict("identity_not_active", "the service identity is not active", "Use another identity or ask an administrator.")
 	}
 	approver, err := s.approval(ctx, p, "review this binding")
@@ -361,6 +394,12 @@ func (s *Service) Review(ctx context.Context, kind, id, hash string) (*Binding, 
 	nb.Scopes, _ = cutScopes(x.Scopes, b.Scopes, p) // never grows: only scopes already in the ceiling that the reviewer and the identity still hold
 	nb.Datasources = b.Datasources.Intersect(x.Datasources).Intersect(datasourcesOf(p))
 	nb.State, nb.Reason, nb.LastReviewedAt, nb.Approver, nb.Binder, nb.Version = BindingActive, "", now, approver, p.UserID, b.Version+1
+	if cur := s.level(ctx, p.TenantID); levelRank[cur] > levelRank[nb.Level] { // approved at the stronger level now: record it and cap the end by it
+		nb.Level = cur
+	}
+	if end := nb.ApprovedAt.Add(LevelLifetime[nb.Level]); end.Before(nb.ExpiresAt) {
+		nb.ExpiresAt = end
+	}
 	nb.ReviewDueAt = now.Add(reviewPeriod(nb.Level))
 	err = s.auditThen(ctx, audit.Entry{Action: "serviceidentity.binding.review", Target: "serviceidentity/" + b.Identity, Detail: map[string]any{
 		"subject": kind + "/" + id, "hash": b.Hash, "approver": approver}}, func() error { return s.db.putBinding(ctx, &nb, b.Version) })
@@ -417,7 +456,7 @@ func (s *Service) State(ctx context.Context, tenantID, id string) (IdentityState
 	if err != nil {
 		return IdentityState{}, &ErrDenied{"unknown_identity"}
 	}
-	return IdentityState{State: effectiveState(x, s.o.Now()), CredentialVersion: x.CredentialVersion}, nil
+	return IdentityState{State: s.effectiveState(ctx, x, s.o.Now()), CredentialVersion: x.CredentialVersion}, nil
 }
 
 // pend moves an active binding to pending_review (once, audited as the system) and returns the denial. A binding that changed state in the
@@ -451,9 +490,13 @@ func (s *Service) Principal(ctx context.Context, r RunRequest) (tenant.Principal
 	switch {
 	case r.Hash == "" || r.Hash != b.Hash:
 		return tenant.Principal{}, s.pend(ctx, b, "hash_mismatch")
-	case !now.Before(b.ExpiresAt):
+	case levelRank[s.level(ctx, r.Tenant)] > levelRank[b.Level]:
+		// the level was raised after the approval: an approval of a weaker strength (no step-up, one person) is not valid any more; the review
+		// at the new level re-approves with the right strength (R80-01)
+		return tenant.Principal{}, s.pend(ctx, b, "level_raised")
+	case !now.Before(b.ExpiresAt), !now.Before(b.ApprovedAt.Add(LevelLifetime[s.level(ctx, r.Tenant)])):
 		return tenant.Principal{}, s.pend(ctx, b, "expired")
-	case !now.Before(b.ReviewDueAt):
+	case !now.Before(b.ReviewDueAt), !now.Before(b.LastReviewedAt.Add(reviewPeriod(s.level(ctx, r.Tenant)))):
 		return tenant.Principal{}, s.pend(ctx, b, "review_overdue")
 	}
 	if s.o.Principals == nil || s.o.Authz == nil {
@@ -490,4 +533,36 @@ func (s *Service) Principal(ctx context.Context, r RunRequest) (tenant.Principal
 	}
 	ds := b.Datasources
 	return s.Mint(ctx, r.Tenant, b.Identity, MintRequest{RunID: r.RunID, Scopes: intersectScopes(b.Scopes, r.Scopes), Datasources: &ds})
+}
+
+// Retire disables or revokes an identity from a person's session or an API token holding `write` (the safe direction, ADR 0009 decision 12:
+// an agent may do it with approval; the MCP layer demands the approval). Enable, widening and credentials stay with SetState and a session.
+func (s *Service) Retire(ctx context.Context, id, action string, dry bool) (*Identity, error) {
+	p, err := principalOf(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if action != ActionDisable && action != ActionRevoke {
+		return nil, apierr.Validation("action must be disable or revoke", "")
+	}
+	if p.AuthMethod != tenant.AuthSession && p.AuthMethod != tenant.AuthToken { // never a service principal, an extension or a third party grant
+		return nil, apierr.Forbidden("session_required", "this is done by a person or their API token", "Use the Access page or your token.")
+	}
+	if !p.HasScope("write") {
+		return nil, apierr.Forbidden("insufficient_scope", "this operation needs the 'write' scope", "Use a token with write.")
+	}
+	return s.setState(ctx, p, id, action, dry)
+}
+
+// ActiveBinding is the control plane's read of a binding (no caller, no engine decision): nil error only for an active one. The scheduler
+// uses it to see whether a job may be approved.
+func (s *Service) ActiveBinding(ctx context.Context, tenantID, kind, id string) (*Binding, error) {
+	b, err := s.db.getBinding(ctx, tenantID, kind, id)
+	if err != nil {
+		return nil, err
+	}
+	if b.State != BindingActive || !s.o.Now().Before(b.ExpiresAt) {
+		return nil, errNotFound
+	}
+	return b, nil
 }

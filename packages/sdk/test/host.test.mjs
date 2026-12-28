@@ -396,3 +396,15 @@ test("agent:admin guard: every /v1/config write (R78-01: duplicate key bodies ca
   const { hc } = mk();
   assert.throws(() => hc.ctx.api.fetch("/v1/config", { method: "PATCH", body: b({ set: { "agent.base_url": "https://x" } }) }), /agent:admin/);
 });
+
+// X35.3d: binding routes. Writes are guarded by access:admin through ctx.api (the spec derived tests above cover the operations; this covers the forms).
+test("service identity binding writes are guarded by access:admin in ctx.api, reads are free", () => {
+  for (const p of ["/v1/service-identity-bindings/workflow/nightly", "/v1/service-identity-bindings/job/j1/review", "/v1//service-identity-bindings/workflow/x", "/v1/x/../service-identity-bindings/job/x", "/v1/service-identity-bindings%2Fworkflow/x", "/v1/Service-Identity-Bindings/job/x/"]) {
+    for (const m of ["PUT", "POST", "DELETE", "put"]) assert.equal(H.isAccessAdminWrite(p, m), true, m + " " + p);
+    assert.equal(H.isAccessAdminWrite(p, "GET"), false, "read " + p);
+  }
+  assert.equal(H.isAccessAdminWrite("/v1/service-identity-bindingsx/workflow/x", "PUT"), false);
+  const { hc } = mk();
+  assert.throws(() => hc.ctx.api.fetch("/v1/service-identity-bindings/workflow/nightly", { method: "PUT", body: "{}" }), /access:admin/);
+  assert.throws(() => hc.ctx.api.fetch("/v1/service-identities/si_aaaaaaaaaaaaaaaaaaaaaaaaaa/disable", { method: "POST" }), /access:admin/);
+});

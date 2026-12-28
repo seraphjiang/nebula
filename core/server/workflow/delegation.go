@@ -485,6 +485,16 @@ func (s *Service) creatorPrincipal(ctx context.Context, tenantID string, x *Dele
 	return narrow(cur, intersect(x.Ceiling, need), "delegation:"+x.ID), nil
 }
 
+// CurrentBindingHash is the binding hash of the latest stored version of a workflow (what a service identity binding is made for now).
+func (s *Service) CurrentBindingHash(ctx context.Context, tenantID, id string) (string, error) {
+	w, err := s.db.getDef(ctx, tenantID, id, 0)
+	if err != nil {
+		return "", err
+	}
+	h, _, err := s.bindingHashOfVersion(ctx, tenantID, id, w.Version, 0)
+	return h, err
+}
+
 // identityPrincipal mints the run principal of a workflow that runs as a service identity: the binding hash of the exact version that runs
 // is computed here (steps, run, triggers, params and pinned children, WORKFLOWS 4.2a), so an edit after the approval stops the run.
 func (s *Service) identityPrincipal(ctx context.Context, tenantID string, def *Definition, version int, runID string) (tenant.Principal, error) {
