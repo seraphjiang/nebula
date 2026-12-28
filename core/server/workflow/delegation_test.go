@@ -498,7 +498,7 @@ func TestR72GrandchildMustBeReadable(t *testing.T) {
 	for _, dry := range []bool{true, false} {
 		x, err := e.s.CreateDelegation(alice, "parent", DelegationRequest{Version: w.Version, BindingHash: "x", DryRun: dry})
 		var ae *apierr.Error
-		if !errors.As(err, &ae) || ae.Status != 403 || ae.Code != "child_not_readable" || !strings.Contains(ae.Message, "grand") || x != nil {
+		if !errors.As(err, &ae) || ae.Status != 403 || ae.Code != "child_not_readable" || !strings.Contains(ae.Message, "mid") || strings.Contains(ae.Message, "grand") || x != nil { // names the readable direct child, never the grandchild (R74-01)
 			t.Fatalf("dry=%v: a workflow two calls down that the approver cannot read must refuse: %v %+v", dry, err, x)
 		}
 	}
@@ -517,6 +517,36 @@ func TestR72WrongHashWithoutChildrenNamesNoChild(t *testing.T) {
 	_, err := e.s.CreateDelegation(alice, "parent", DelegationRequest{Version: w.Version, BindingHash: "deadbeef"})
 	var ae *apierr.Error
 	if !errors.As(err, &ae) || ae.Status != 409 || ae.Code != "preview_outdated" || strings.Contains(ae.Message, "child") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+// R74-01: a direct child that cannot be read is named even when a deeper workflow sorts first.
+func TestR74DirectUnreadableChildIsNamedFirst(t *testing.T) {
+	e, pp := delegEnv(t, "open")
+	pp.set("bob", "read", "write", "query")
+	alice, bob := sess("A", "alice"), sess("A", "bob")
+	wfj := func(id string, calls ...string) []byte {
+		st := ""
+		for i, c := range calls {
+			if i > 0 {
+				st += ","
+			}
+			st += `{"id":"c` + string(rune('a'+i)) + `","type":"workflow.call","workflow":"` + c + `"}`
+		}
+		if st == "" {
+			st = `{"id":"w","type":"wait","durationMs":100}`
+		}
+		return []byte(`{"format":1,"id":"` + id + `","title":"T","run":{"as":{"kind":"user"},"maxRuntimeMs":30000},"steps":[` + st + `]}`)
+	}
+	e.create(bob, wfj("aaa-grand"))
+	e.create(alice, wfj("mid", "aaa-grand"))
+	e.create(bob, wfj("zzz-direct"))
+	e.create(alice, []byte(strings.Replace(strings.Replace(r71Parent, `"workflow":"child"`, `"workflow":"mid"},{"id":"d","type":"workflow.call","workflow":"zzz-direct"`, 1), `"id":"parent"`, `"id":"parent"`, 1)))
+	w, _ := e.s.Get(alice, "parent", 0)
+	_, err := e.s.CreateDelegation(alice, "parent", DelegationRequest{Version: w.Version, BindingHash: "x", DryRun: true})
+	var ae *apierr.Error
+	if !errors.As(err, &ae) || ae.Code != "child_not_readable" || !strings.Contains(ae.Message, "zzz-direct") || strings.Contains(ae.Message, "aaa-grand") {
 		t.Fatalf("got %v", err)
 	}
 }

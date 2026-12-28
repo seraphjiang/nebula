@@ -39,7 +39,9 @@ export function createApi(ctx: ExtensionContext) {
   let dir: Promise<Directory> | null = null;
   const directory = (): Promise<Directory> => (dir ??= (async () => {
     const get = async (path: string): Promise<Json[] | null> => { try { const r = await ctx.api.fetch(path); return r.ok ? (((await r.json()) as Json).items as Json[] | undefined) ?? [] : null; } catch { return null; } };
-    const [users, roles] = await Promise.all([get("/v1/auth/users"), get("/v1/auth/roles")]);
+    // the user list answers 403 to anyone but an administrator (and each refusal is audited), so only an administrator asks (R74-02)
+    const admin = !!ctx.user?.scopes?.includes("admin") || !!ctx.user?.roles?.includes("admin");
+    const [users, roles] = await Promise.all([admin ? get("/v1/auth/users") : Promise.resolve(null), get("/v1/auth/roles")]);
     const byId: Record<string, string> = {};
     for (const u of users ?? []) if (typeof u.id === "string" && typeof u.username === "string") byId[u.id] = u.username;
     return { me: String(ctx.user?.id ?? ""), byId, people: (users ?? []).filter((u) => !u.disabled).map((u) => String(u.username)), groups: [...new Set([...(ctx.user?.roles ?? []), ...(roles ?? []).map((r) => String(r.name))])].slice(0, 200), listed: users !== null };

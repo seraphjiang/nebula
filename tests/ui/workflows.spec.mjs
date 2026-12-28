@@ -438,6 +438,15 @@ test.describe("Workflows extension", () => {
     await context.close();
   });
 
+  test("a person who is not an administrator never asks for the list of users (R74-02)", async ({ browser }) => {
+    const { page, context } = await open(browser, "/");
+    const asked = [];
+    page.on("request", (r) => { if (/\/v1\/auth\/users/.test(r.url())) asked.push(r.url()); });
+    for (const path of ["/workflows", "/workflows/shared-run/who", "/workflows/shared-run/runs"]) { await page.goto(srv.url + path); await page.waitForSelector("html[data-ready]"); await page.waitForTimeout(600); }
+    expect(asked, "no request to the user list").toEqual([]);
+    await context.close();
+  });
+
   test("keyboard: tabs, the outline and the start form work without a mouse", async ({ browser }) => {
     const { page, context } = await open(browser, "/workflows/pause-demo");
     await page.getByTestId("step-w1").focus();

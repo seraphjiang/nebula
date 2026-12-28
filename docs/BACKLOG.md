@@ -891,6 +891,7 @@ Recommended order across the three: X43.2 and X43.3 first (so new services are b
 - R71-01 minor (security): approval binds the parent version but not the child workflows; bindingHash from the preview, 409 on mismatch.
 - R71-02 minor: absent/zero/negative version still approves the latest; require positive version and bindingHash (400 version_required).
 - R71-03 nit: do not return the children definition hash map to callers who cannot read those children.
+- R74-01 nit: child_not_readable names only a direct child (a deeper one is described as "a workflow that X calls"); R74-02 nit: only an administrator asks for the user list. Both done.
 - R72-01 minor (security): read check covers every workflow reachable through workflow.call (done, with a grandchild test); R72-02 nit: a wrong hash with no children map answers 409 preview_outdated and names no child (done).
 
 ### UX review pass 9 (2026-12-28), evidence in docs/UX-REVIEW-3.md section 20
