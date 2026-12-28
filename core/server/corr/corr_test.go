@@ -153,3 +153,38 @@ func TestDetachedAndInject(t *testing.T) {
 		t.Error("injected without context")
 	}
 }
+
+// R60-04: a client cannot choose the sampling outcome by choosing its trace id.
+func TestClientTraceIDCannotForceSampling(t *testing.T) {
+	defer corr.SetSampling(10)
+	corr.SetSampling(10)
+	n, hit := 3000, 0
+	for i := 0; i < n; i++ {
+		// a trace id whose last eight hex digits are zero was always sampled by the old rule
+		tp := "00-4bf92f3577b34da6a3ce929d00000000-00f067aa0ba902b7-01"
+		if _, i2 := corr.Begin(req(map[string]string{corr.HeaderTraceparent: tp})); i2.Sampled {
+			hit++
+		}
+	}
+	if share := float64(hit) / float64(n); share < 0.05 || share > 0.17 {
+		t.Errorf("chosen low-tail ids are sampled %.3f of the time, want about 0.10", share)
+	}
+	lo := 0
+	for i := 0; i < n; i++ {
+		tp := "00-4bf92f3577b34da6a3ce929dffffffff-00f067aa0ba902b7-00"
+		if _, i2 := corr.Begin(req(map[string]string{corr.HeaderTraceparent: tp})); i2.Sampled {
+			lo++
+		}
+	}
+	if lo == 0 {
+		t.Error("high-tail ids are never sampled: the client chooses the outcome")
+	}
+	corr.SetSampling(0)
+	if _, i3 := corr.Begin(req(map[string]string{corr.HeaderTraceparent: goodTP})); i3.Sampled {
+		t.Error("rate 0 sampled")
+	}
+	corr.SetSampling(100)
+	if _, i3 := corr.Begin(req(map[string]string{corr.HeaderTraceparent: strings.TrimSuffix(goodTP, "01") + "00"})); !i3.Sampled {
+		t.Error("rate 100 not sampled")
+	}
+}

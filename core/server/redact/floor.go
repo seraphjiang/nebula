@@ -21,6 +21,7 @@ type floorPattern struct {
 	// shape is false only for the loose rule ("auth: <word>") that reads ordinary sentences such as "proxy auth: not set" as an
 	// assignment. FloorShapes (log messages, which are constant text) skips it; attributes and prompts get every rule.
 	shape bool
+	trig  []string // see floorTriggers
 }
 
 const secretWords = `password|passwd|passphrase|pass|pwd|secret|token|api[_\-]?key|apikey|authorization|credential|private[_\-]?key|cookie|session`
@@ -29,34 +30,41 @@ const secretWords = `password|passwd|passphrase|pass|pwd|secret|token|api[_\-]?k
 // agent/egress.go, moved unchanged (golden tests in testdata/golden_egress.json prove it). It is about recognizable credential
 // shapes, not about sensitive data in general (that is the pattern rule set and the AI gateway data classes).
 var floorPatterns = []floorPattern{
-	{regexp.MustCompile(`(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)`), markTpl, true},
-	{regexp.MustCompile(`(?i)\bBearer\s+[A-Za-z0-9._~+/=\-]{8,}`), markTpl, true},
-	{regexp.MustCompile(`(?i)\bBasic\s+[A-Za-z0-9+/=]{12,}`), markTpl, true},
-	{regexp.MustCompile(`\beyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]*`), markTpl, true},  // JWT
-	{regexp.MustCompile(`\b(?:sk|pk|rk)-[A-Za-z0-9_\-]{16,}`), markTpl, true},                            // vendor style API keys
-	{regexp.MustCompile(`\b(?:AKIA|ASIA)[A-Z0-9]{16}\b`), markTpl, true},                                 // AWS access key id
-	{regexp.MustCompile(`\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})`), markTpl, true}, // GitHub
-	{regexp.MustCompile(`\bxox[abprs]-[A-Za-z0-9\-]{10,}`), markTpl, true},                               // Slack
-	{regexp.MustCompile(`\bnbl_[A-Za-z0-9_\-]{12,}`), markTpl, true},                                     // Nebula tokens
+	{regexp.MustCompile(`(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)`), markTpl, true, nil},
+	{regexp.MustCompile(`(?i)\bBearer\s+[A-Za-z0-9._~+/=\-]{8,}`), markTpl, true, nil},
+	{regexp.MustCompile(`(?i)\bBasic\s+[A-Za-z0-9+/=]{12,}`), markTpl, true, nil},
+	{regexp.MustCompile(`\beyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]*`), markTpl, true, nil},  // JWT
+	{regexp.MustCompile(`\b(?:sk|pk|rk)-[A-Za-z0-9_\-]{16,}`), markTpl, true, nil},                            // vendor style API keys
+	{regexp.MustCompile(`\b(?:AKIA|ASIA)[A-Z0-9]{16}\b`), markTpl, true, nil},                                 // AWS access key id
+	{regexp.MustCompile(`\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})`), markTpl, true, nil}, // GitHub
+	{regexp.MustCompile(`\bxox[abprs]-[A-Za-z0-9\-]{10,}`), markTpl, true, nil},                               // Slack
+	{regexp.MustCompile(`\bnbl_[A-Za-z0-9_\-]{12,}`), markTpl, true, nil},                                     // Nebula tokens
+	// R60-06: more vendor tokens, key names with a prefix word, command line flags
+	{regexp.MustCompile(`\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{10,}`), markTpl, true, nil}, // Stripe
+	{regexp.MustCompile(`\bglpat-[A-Za-z0-9_\-]{20,}`), markTpl, true, nil},                   // GitLab
+	{regexp.MustCompile(`\bnpm_[A-Za-z0-9]{30,}`), markTpl, true, nil},                        // npm
+	{regexp.MustCompile(`\bAIza[A-Za-z0-9_\-]{30,}`), markTpl, true, nil},                     // Google API key
+	{regexp.MustCompile(`(?i)([A-Za-z0-9_.\-]*(?:accountkey|accesskey|access[_\-]key|encryption[_\-]?key|signing[_\-]?key|hmac[_\-]?key|master[_\-]?key|secret[_\-]?key|auth[_\-]?key)["']?\s*[:=]\s*["']?)[^\s"',;&}\[]{3,}`), "${1}" + markTpl, true, nil},
+	{regexp.MustCompile(`(?i)((?:^|[\s=("'])--?(?:password|passwd|pass|pwd|token|secret|api[_\-]?key|apikey|auth[_\-]?token|access[_\-]?token)[ \t]+)[^\s\-][^\s]*`), "${1}" + markTpl, true, nil},
 	// R48-12: the whole Authorization / Proxy-Authorization header value (Digest and Negotiate values hold spaces, commas and quotes).
-	{regexp.MustCompile(`(?i)\b((?:proxy-)?authorization\s*:[ \t]*)[^\r\n]+`), "${1}" + markTpl, true},
-	{regexp.MustCompile(`(?i)("(?:proxy-)?authorization"\s*:\s*")(?:[^"\\]|\\.)*"`), "${1}" + markTpl + `"`, true},
+	{regexp.MustCompile(`(?i)\b((?:proxy-)?authorization\s*:[ \t]*)[^\r\n]+`), "${1}" + markTpl, true, nil},
+	{regexp.MustCompile(`(?i)("(?:proxy-)?authorization"\s*:\s*")(?:[^"\\]|\\.)*"`), "${1}" + markTpl + `"`, true, nil},
 	// R47-03: whole Cookie / Set-Cookie header lines and JSON header members (values hold spaces and semicolons).
-	{regexp.MustCompile(`(?i)\b((?:set-)?cookie\s*:[ \t]*)[^\r\n"]+`), "${1}" + markTpl, true},
-	{regexp.MustCompile(`(?i)("(?:set-)?cookie"\s*:\s*")[^"]*"`), "${1}" + markTpl + `"`, true},
+	{regexp.MustCompile(`(?i)\b((?:set-)?cookie\s*:[ \t]*)[^\r\n"]+`), "${1}" + markTpl, true, nil},
+	{regexp.MustCompile(`(?i)("(?:set-)?cookie"\s*:\s*")[^"]*"`), "${1}" + markTpl + `"`, true, nil},
 	// quoted values may contain spaces: take everything up to the closing quote
-	{regexp.MustCompile(`(?i)([A-Za-z0-9_.\-]*(?:` + secretWords + `)[A-Za-z0-9_.\-]*["']?\s*[:=]\s*)(?:"[^"\r\n]*"|'[^'\r\n]*')`), `${1}"` + markTpl + `"`, true},
+	{regexp.MustCompile(`(?i)([A-Za-z0-9_.\-]*(?:` + secretWords + `)[A-Za-z0-9_.\-]*["']?\s*[:=]\s*)(?:"(?:[^"\\\r\n]|\\.)*"|'(?:[^'\\\r\n]|\\.)*')`), `${1}"` + markTpl + `"`, true, nil},
 	// JSON text inside a JSON string (escaped quotes): the value ends at the next escaped quote (found by the canary sweep, X43.5)
-	{regexp.MustCompile(`(?i)([A-Za-z0-9_.\-]*(?:` + secretWords + `)[A-Za-z0-9_.\-]*\\+"\s*:\s*\\+")(?:[^\\"]|\\[^"])*\\+"`), "${1}" + markTpl + `\"`, true},
-	{regexp.MustCompile(`(?i)([A-Za-z0-9_.\-]*(?:` + secretWords + `)[A-Za-z0-9_.\-]*["']?\s*[:=]\s*["']?)[^\s"',;&}\[][^\s"',;&}]{2,}`), "${1}" + markTpl, true},
+	{regexp.MustCompile(`(?i)([A-Za-z0-9_.\-]*(?:` + secretWords + `)[A-Za-z0-9_.\-]*\\+"\s*:\s*\\+")(?:[^\\"]|\\[^"])*\\+"`), "${1}" + markTpl + `\"`, true, nil},
+	{regexp.MustCompile(`(?i)([A-Za-z0-9_.\-]*(?:` + secretWords + `)[A-Za-z0-9_.\-]*["']?\s*[:=]\s*["']?)[^\s"',;&}\[][^\s"',;&}]{2,}`), "${1}" + markTpl, true, nil},
 	// short generic names need a word boundary (auth, sid) or a long high entropy value (key)
-	{regexp.MustCompile(`(?i)(\b(?:auth|sid)["']?\s*[:=]\s*["']?)[^\s"',;&}\[][^\s"',;&}]{2,}`), "${1}" + markTpl, false},
-	{regexp.MustCompile(`(?i)(\bkey["']?\s*[:=]\s*["']?)[A-Za-z0-9+/_\-]{20,}`), "${1}" + markTpl, true},
+	{regexp.MustCompile(`(?i)(\b(?:auth|sid)["']?\s*[:=]\s*["']?)[^\s"',;&}\[][^\s"',;&}]{2,}`), "${1}" + markTpl, false, nil},
+	{regexp.MustCompile(`(?i)(\bkey["']?\s*[:=]\s*["']?)[A-Za-z0-9+/_\-]{20,}`), "${1}" + markTpl, true, nil},
 	// OAuth style callback parameters
-	{regexp.MustCompile(`(?i)([?&](?:code|state|sid|session[_\-]?id)=)[^\s&"'#]+`), "${1}" + markTpl, true},
+	{regexp.MustCompile(`(?i)([?&](?:code|state|sid|session[_\-]?id)=)[^\s&"'#]+`), "${1}" + markTpl, true, nil},
 	// a 40 character base64 string close to the word "secret" (AWS secret access key)
-	{regexp.MustCompile(`(?i)(secret[^\r\n]{0,40}?[\s:="']+)[A-Za-z0-9/+]{40}\b`), "${1}" + markTpl, true},
-	{regexp.MustCompile(`(?i)(://[^/\s:@]*:)[^@\s/\[][^@\s/]{2,}@`), "${1}" + markTpl + "@", true}, // password inside a URL
+	{regexp.MustCompile(`(?i)(secret[^\r\n]{0,40}?[\s:="']+)[A-Za-z0-9/+]{40}\b`), "${1}" + markTpl, true, nil},
+	{regexp.MustCompile(`(?i)(://[^/\s:@]*:)[^@\s/\[][^\s/]{2,}@`), "${1}" + markTpl + "@", true, nil}, // password inside a URL
 }
 
 // Floor removes credential shaped text from s with mark as the replacement and returns the cleaned text and the number of
@@ -67,20 +75,104 @@ func Floor(s, mark string) (string, int) { return floor(s, mark, false) }
 // such as "proxy auth: not set" must stay readable. Every other rule applies, so a secret concatenated into a message is masked.
 func FloorShapes(s, mark string) (string, int) { return floor(s, mark, true) }
 
+// floorTriggers: a pattern can only match when one of its trigger words occurs (lower case, found with strings.Contains in a
+// lower cased copy). A text with none of them (most log values) costs a handful of substring scans instead of 25 regex passes
+// (R60-05). Keyed by a distinctive part of the pattern source; init checks that every pattern has one.
+var floorTriggers = []struct {
+	key  string
+	trig []string
+}{
+	{"PRIVATE KEY-----", []string{"-----begin"}},
+	{"Bearer", []string{"bearer"}},
+	{"Basic", []string{"basic"}},
+	{"eyJ", []string{"eyj"}},
+	{`(?:sk|pk|rk)-`, []string{"sk-", "pk-", "rk-"}},
+	{"AKIA|ASIA", []string{"akia", "asia"}},
+	{"github_pat_", []string{"gh", "github_pat_"}},
+	{"xox", []string{"xox"}},
+	{"nbl_", []string{"nbl_"}},
+	{"_(?:live|test)_", []string{"_live_", "_test_"}},
+	{"glpat-", []string{"glpat-"}},
+	{"npm_", []string{"npm_"}},
+	{"AIza", []string{"aiza"}},
+	{"accountkey", []string{"key"}},
+	{"password|passwd|pass|pwd|token", []string{"--"}},
+	{"authorization", []string{"authorization"}},
+	{"cookie", []string{"cookie"}},
+	{"(?:auth|sid)", []string{"auth", "sid"}},
+	{`(\bkey`, []string{"key"}},
+	{"(?:code|state|sid|session", []string{"code=", "state=", "sid=", "session"}},
+	{"(secret[^", []string{"secret"}},
+	{"(://[^/", []string{"://"}},
+}
+
+var secretTrig = []string{"pass", "pwd", "secret", "token", "api", "key", "authorization", "credential", "private", "cookie", "session"}
+
+func init() {
+	for i := range floorPatterns {
+		src := floorPatterns[i].re.String()
+		if strings.Contains(src, "(?:"+secretWords+")") {
+			floorPatterns[i].trig = secretTrig
+			continue
+		}
+		for _, t := range floorTriggers {
+			if strings.Contains(src, t.key) {
+				floorPatterns[i].trig = t.trig
+				break
+			}
+		}
+		if floorPatterns[i].trig == nil {
+			panic("redact: floor pattern without trigger: " + src)
+		}
+	}
+}
+
+func hasAny(low string, trig []string) bool {
+	for _, t := range trig {
+		if strings.Contains(low, t) {
+			return true
+		}
+	}
+	return false
+}
+
 func floor(s, mark string, shapesOnly bool) (string, int) {
+	return floorWith(floorPatterns, s, mark, shapesOnly)
+}
+
+func floorWith(patterns []floorPattern, s, mark string, shapesOnly bool) (string, int) {
 	n := 0
-	for _, p := range floorPatterns {
+	low := strings.ToLower(s)
+	for _, p := range patterns {
 		if shapesOnly && !p.shape {
 			continue
 		}
+		if !hasAny(low, p.trig) {
+			continue
+		}
+		idx := p.re.FindAllStringSubmatchIndex(s, -1)
+		if len(idx) == 0 {
+			continue
+		}
 		repl := strings.ReplaceAll(p.repl, markTpl, mark)
-		s = p.re.ReplaceAllStringFunc(s, func(m string) string {
-			r := p.re.ReplaceAllString(m, repl)
-			if r != m { // already redacted text is left alone and not counted again
+		var b []byte
+		last := 0
+		changed := false
+		for _, m := range idx {
+			b = append(b, s[last:m[0]]...)
+			start := len(b)
+			b = p.re.ExpandString(b, repl, s, m)
+			if string(b[start:]) != s[m[0]:m[1]] { // already redacted text is left alone and not counted again
 				n++
+				changed = true
 			}
-			return r
-		})
+			last = m[1]
+		}
+		if changed {
+			b = append(b, s[last:]...)
+			s = string(b)
+			low = strings.ToLower(s)
+		}
 	}
 	return s, n
 }
