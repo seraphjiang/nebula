@@ -2,15 +2,15 @@
 // session only, idempotent and are always sent as a dry run first (the server validates and refuses with its own plain codes) and only then
 // for real. Nothing here keeps a credential; the page runs with the signed-in session.
 import type { ExtensionContext } from "@nebula/sdk";
-import { actorOf, emptyDirectory, plainError, type Actor, type AccType, type Binding, type Datasource, type Directory, type Group, type Person, type Plain, type Role, type Step, type Template } from "./model";
+import { actorOf, emptyDirectory, plainError, svcPlainError, type SvcBinding, type SvcIdentity, type Actor, type AccType, type Binding, type Datasource, type Directory, type Group, type Person, type Plain, type Role, type Step, type Template } from "./model";
 
-export interface Ui { mode: "person" | "resource"; pick: { kind: "user" | "group"; id: string } | null; group: string }
-export interface State { ui: Ui; loading: boolean; error: Plain | null; dir: Directory; actor: Actor; busy: boolean; loaded: boolean; truncated: boolean }
+export interface Ui { mode: "person" | "resource"; pick: { kind: "user" | "group"; id: string } | null; group: string; identity: string }
+export interface State { ui: Ui; loading: boolean; error: Plain | null; dir: Directory; actor: Actor; busy: boolean; loaded: boolean; truncated: boolean; identities: SvcIdentity[] }
 type Json = Record<string, unknown>;
 
 export function createStore(ctx: ExtensionContext) {
   const mine = (): readonly string[] => ctx.user.scopes ?? [];
-  let s: State = { ui: { mode: "person", pick: null, group: "" }, loading: true, error: null, dir: emptyDirectory(), actor: actorOf(ctx.user.id, mine(), emptyDirectory()), busy: false, loaded: false, truncated: false };
+  let s: State = { ui: { mode: "person", pick: null, group: "", identity: "" }, loading: true, error: null, dir: emptyDirectory(), actor: actorOf(ctx.user.id, mine(), emptyDirectory()), busy: false, loaded: false, truncated: false, identities: [] };
   const subs = new Set<() => void>();
   const set = (p: Partial<State>) => { s = { ...s, ...p }; for (const f of [...subs]) { try { f(); } catch (e) { ctx.log.warn("access subscriber failed", { error: String((e as Error)?.message ?? e) }); } } };
   let seq = 0;
@@ -48,9 +48,11 @@ export function createStore(ctx: ExtensionContext) {
         for (let i = 0; i < todo.length; i += 6) {
           await Promise.all(todo.slice(i, i + 6).map(async (g) => { const d = await call<Group>("GET", "/v1/access/groups/" + encodeURIComponent(g.id)); g.members = d.members ?? []; }));
         }
+        // service identities are optional on a server: a failure to read them leaves the other tabs working
+        const identities = await items<SvcIdentity>("/v1/service-identities").catch(() => [] as SvcIdentity[]);
         if (my !== seq) return;
         const dir: Directory = { people, groups: withMembers, roles, templates, bindings, types, datasources: ds.items ?? [] };
-        set({ loading: false, loaded: true, dir, actor: actorOf(ctx.user.id, mine(), dir), truncated: !!ds.nextCursor });
+        set({ loading: false, loaded: true, identities, dir, actor: actorOf(ctx.user.id, mine(), dir), truncated: !!ds.nextCursor });
       } catch (e) { if (my === seq) set({ loading: false, error: plainError(e) }); }
     },
     /** Run one change: first as a dry run (nothing changes, the server may refuse), then for real; then reload. Throws the plain refusal. */
@@ -72,6 +74,30 @@ export function createStore(ctx: ExtensionContext) {
     deleteRole: (name: string) => api.commit((dry) => call("DELETE", "/v1/access/roles/" + encodeURIComponent(name), undefined, dry)),
     bind: (kind: "user" | "group", principal: string, role: string) => api.commit((dry) => call("PUT", "/v1/access/bindings", { kind, principal, role }, dry)),
     unbind: (kind: "user" | "group", principal: string, role: string) => api.commit((dry) => call("DELETE", `/v1/access/bindings?kind=${kind}&principal=${encodeURIComponent(principal)}&role=${encodeURIComponent(role)}`, undefined, dry)),
+    /** Service identities. Creating and enabling are session only and checked first as a dry run; the page never holds a credential except the one
+     *  it has just been given to show once (issueCredential), and that is not kept in the store. */
+    async createIdentity(b: { name: string; purpose: string; purposeKind: string; scopes: string[]; datasources: string[] }): Promise<void> {
+      set({ busy: true });
+      try { await call("POST", "/v1/service-identities", b, true); await call("POST", "/v1/service-identities", b); } catch (e) { set({ busy: false }); throw svcPlainError(e); }
+      set({ busy: false }); await api.load();
+    },
+    async stopIdentity(id: string, action: "disable" | "revoke" | "enable"): Promise<void> {
+      set({ busy: true });
+      try {
+        if (action === "enable") { await call("POST", `/v1/service-identities/${id}/state`, { action }, true); await call("POST", `/v1/service-identities/${id}/state`, { action }); }
+        else await call("POST", `/v1/service-identities/${id}/${action}`);
+      } catch (e) { set({ busy: false }); throw svcPlainError(e); }
+      set({ busy: false }); await api.load();
+    },
+    /** Issue or rotate a credential. The secret is returned to the caller once and goes nowhere else. */
+    async issueCredential(id: string): Promise<{ token: string; expiresAt: string }> {
+      set({ busy: true });
+      try { await call("POST", `/v1/service-identities/${id}/credentials`, {}, true); const r = await call<{ token: string; expiresAt: string }>("POST", `/v1/service-identities/${id}/credentials`, {}); set({ busy: false }); void api.load(); return r; }
+      catch (e) { set({ busy: false }); throw svcPlainError(e); }
+    },
+    async identityBinding(kind: "workflow" | "job", subject: string): Promise<SvcBinding | null> {
+      try { return await call<SvcBinding>("GET", `/v1/service-identity-bindings/${kind}/${encodeURIComponent(subject)}`); } catch (e) { if ((e as { status?: number }).status === 404) return null; throw svcPlainError(e); }
+    },
     /** Several binding changes of one preset. Every step is first checked as a dry run against the current state, so most refusals stop before anything
      *  changes. That is not a transaction: a step can still fail after earlier real ones (a change made by someone else in between, or the actor's own
      *  rights shrinking). The steps are ordered by planLevel so a stop leaves the safer state (new level given, old ones kept), and the error then says

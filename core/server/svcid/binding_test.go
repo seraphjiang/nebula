@@ -580,3 +580,30 @@ func TestReviewUsesTheSubjectsCurrentHash(t *testing.T) {
 		t.Fatal(e.aud.actions())
 	}
 }
+
+// R81-01: with the owner's hash wired, bind needs the hash the person was shown; a preview needs none and returns it.
+func TestBindRequiresTheHashTheOwnerShowed(t *testing.T) {
+	e, a, x := openEnv(t)
+	e.svc.o.SubjectHash = func(context.Context, tenant.Principal, string, string) (string, error) { return h1, nil }
+	req := BindRequest{SubjectKind: SubjectWorkflow, SubjectID: "nightly", Identity: x.ID, Scopes: []string{"read"}}
+	if _, err := e.svc.Bind(as(a), req); code(err) != "hash_required" || status(err) != 400 {
+		t.Fatalf("bind without the hash: %v", err)
+	}
+	pv := req
+	pv.DryRun = true
+	b, err := e.svc.Bind(as(a), pv)
+	if err != nil || b.Hash != h1 {
+		t.Fatalf("preview: %+v %v", b, err)
+	}
+	if _, err := e.svc.GetBinding(as(a), SubjectWorkflow, "nightly"); status(err) != 404 {
+		t.Fatalf("a preview stored a binding: %v", err)
+	}
+	req.Hash = "a-stale-hash"
+	if _, err := e.svc.Bind(as(a), req); code(err) != "version_conflict" {
+		t.Fatalf("stale hash: %v", err)
+	}
+	req.Hash = b.Hash
+	if _, err := e.svc.Bind(as(a), req); err != nil {
+		t.Fatalf("bind with the previewed hash: %v", err)
+	}
+}

@@ -2263,7 +2263,7 @@ paths:
       summary: Bind a service identity to a workflow or job, or bind again (the only way to widen). Needs `use` on the identity and write on the subject, a signed-in session, step-up at standard and strict, four eyes at hardened. Not an MCP tool.
       description: >
         The ceiling is the identity's scopes, cut to `scopes` (what the subject needs) and to what the caller holds now; the answer lists what was cut.
-        The server computes the content hash of what will run; `expectHash` (the hash shown to the person) must match it or the call is a conflict.
+        The server computes the content hash of what will run; `expectHash` (the hash shown to the person, from a dryRun preview) is required and must match it, or the call is 400 hash_required or a 409 conflict.
         No credential is created: runs get a principal minted by the server and checked again at every run.
       parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
       requestBody:
@@ -2272,7 +2272,7 @@ paths:
           identity: { type: string, pattern: "^si_[a-z2-7]{26}$" },
           scopes: { type: array, maxItems: 4, items: { enum: [read, query, write, run] } },
           datasources: { type: array, maxItems: 200, items: { type: string, maxLength: 128 }, description: "Narrow the data sources (omitted: all of the identity's, cut to the caller's); [] is none" },
-          expectHash: { type: string, maxLength: 128 } } } } }
+          expectHash: { type: string, maxLength: 128, description: "Required to bind (not for dryRun, which returns it as `hash`). The hash of the subject the person was shown. Missing answers 400 hash_required; a subject that changed since answers 409 version_conflict. Nothing is stored." } } } } }
       responses:
         "200": { description: Bound (or previewed, with dryRun), content: { application/json: { schema: { $ref: "#/components/schemas/ServiceIdentityBinding" } } } }
         default: { $ref: "#/components/responses/Error" }

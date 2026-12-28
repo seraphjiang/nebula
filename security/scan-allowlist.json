@@ -89,6 +89,11 @@
     },
     {
       "rule": "GO-SQL-INJECTION",
+      "path": "core/server/svcid/raise.go",
+      "justification": "Query text is a constant plus the constant column list bindCols; every value is a bound parameter (X35.3f)."
+    },
+    {
+      "rule": "GO-SQL-INJECTION",
       "path": "core/server/auth/oidc.go",
       "justification": "Query text is assembled only from constant fragments and constant column lists; every value is a bound parameter (reviewed for X29.2)."
     },

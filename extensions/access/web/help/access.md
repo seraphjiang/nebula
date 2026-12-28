@@ -18,6 +18,16 @@ A role is a set of abilities and the data sources it reaches. The four built-in 
 
 You can only give what you hold yourself. Roles that carry something you do not hold are disabled with the reason. The abilities **Let the assistant act without asking** and **Run workflows** are not implied by Administrator, so their controls appear only if you hold them.
 
+## Service identities {#identities}
+
+A service identity is an account for unattended work, such as a nightly report or a workflow that runs on a schedule. It cannot sign in, it owns nothing, and it can only do what you list: **read**, **query** and **run**, plus **write** for a workflow or CI, on the data sources you choose. It never gets administrator rights.
+
+Choose **New service identity**, give it a name and a reason, choose what it may do and which data sources it may use, and check the summary. You can only give what you hold yourself. At higher security levels the server asks you to confirm your identity again first.
+
+The identity is lent to a workflow or a scheduled job from that workflow or job, not from here. A workflow or job that is changed after it was approved stops until a person approves it again, and so does one whose approver lost the right to give the identity's access. **Where it is used** looks up what a workflow or job is bound to.
+
+**Disable** stops everything that uses the identity at its next run, and you can enable it again. **Revoke for good** is final. Jobs and workflows never need a credential; **Issue a credential** is only for a caller outside Nebula, only when an operator allows it, and the secret is shown once.
+
 ## When the server says no {#refusals}
 
 The message appears next to the control you used.
@@ -26,3 +36,5 @@ The message appears next to the control you used.
 - **This would leave the workspace without an administrator**: make someone else an administrator first.
 - **That person or group was not found**: only active people and existing groups can be added.
 - **Access can only be changed from a signed-in session**: sign in to the web app; an API token cannot do this.
+- **Confirm your identity again**: at this security level an administrator re-confirms before lending authority to unattended work.
+- **You cannot give the identity something you do not hold yourself**: take that ability or data source off the list.

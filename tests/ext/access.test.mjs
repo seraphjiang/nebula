@@ -257,3 +257,66 @@ test("a failing second delete leaves the safer state and the error says how many
   assert.match(real[2], /role=admin/, "the administrator binding was the last step tried");
   assert.ok(!real.slice(0, 2).some((r) => /role=admin/.test(r)), "admin was not taken away before the others");
 });
+
+// ---- service identities (X35.3e) ----
+test("service identity form rules: names, scope choices by purpose, state texts", () => {
+  assert.equal(M.svcNameProblem("nightly-report"), "");
+  for (const bad of ["", "ab", "Nightly", "9lives", "svc-x", "a_b_c", "x".repeat(41)]) assert.notEqual(M.svcNameProblem(bad), "", bad);
+  assert.deepEqual(M.svcScopeChoices("report"), ["read", "query", "run"]);
+  assert.ok(M.svcScopeChoices("workflow").includes("write") && M.svcScopeChoices("ci").includes("write") && !M.svcScopeChoices("alert").includes("write"));
+  assert.ok(!M.svcScopeChoices("report").includes("admin") && !M.svcScopeChoices("workflow").includes("admin"));
+  const now = Date.parse("2026-12-28T00:00:00Z");
+  assert.equal(M.svcStateText({ state: "active", expiresAt: "2027-06-01T00:00:00Z" }, now).tone, "success");
+  assert.equal(M.svcStateText({ state: "active", expiresAt: "2026-12-30T00:00:00Z" }, now).tone, "warning");
+  assert.equal(M.svcStateText({ state: "revoked", expiresAt: "" }, now).tone, "danger");
+  assert.match(M.svcPlainError({ code: "step_up_required", status: 403 }).text, /Confirm your identity/);
+  assert.match(M.svcPlainError({ code: "scope_not_held" }).text, /do not hold/);
+  assert.equal(M.svcPlainError({ code: "scope_not_held" }).field, "scopes");
+  assert.match(M.svcPlainError({ status: 501, code: "four_eyes_unavailable" }).text, /second person/);
+});
+
+test("the store reads identities without breaking the page when the server has none, and every write is dry run first", async () => {
+  const d = base();
+  const mkId = { id: "si_aaaaaaaaaaaaaaaaaaaaaaaaaa", name: "bot", purpose: "p", purposeKind: "report", owner: "ann", scopes: ["read"], datasources: [], state: "active", expiresAt: "2027-01-01T00:00:00Z", credentialMode: "none", credentialVersion: 0, version: 1 };
+  let have = true, refuse = "";
+  const { ctx, calls } = fakeCtx((p, m) => {
+    if (p.startsWith("/v1/service-identities") && m === "GET" && !have) return { status: 404, body: { code: "not_found" } };
+    if (p === "/v1/service-identities" && m === "GET") return { body: { items: [mkId] } };
+    if (m !== "GET" && p.includes("service-identities") && refuse && p.includes("dryRun=true")) return { status: 403, body: { code: refuse, message: "no" } };
+    if (p.includes("/credentials")) return { body: { token: "nbsi_secret", expiresAt: "2027-01-01T00:00:00Z" } };
+    if (p.startsWith("/v1/service-identity-bindings/")) return p.endsWith("/none") ? { status: 404, body: { code: "not_found" } } : { body: { identity: mkId.id, state: "active", scopes: ["read"], datasources: [] } };
+    return lists(d)(p) ?? { status: 200, body: {} };
+  });
+  const st = S.createStore(ctx);
+  await st.load();
+  assert.equal(st.get().identities.length, 1);
+  calls.length = 0;
+  await st.createIdentity({ name: "bot2", purpose: "p2", purposeKind: "report", scopes: ["read"], datasources: [] });
+  assert.deepEqual(calls.filter((c) => c.method !== "GET").map((c) => c.method + " " + c.path), ["POST /v1/service-identities?dryRun=true", "POST /v1/service-identities"]);
+  calls.length = 0;
+  await st.stopIdentity(mkId.id, "disable");
+  assert.deepEqual(calls.filter((c) => c.method !== "GET").map((c) => c.path), ["/v1/service-identities/" + mkId.id + "/disable"]);
+  calls.length = 0;
+  await st.stopIdentity(mkId.id, "enable");
+  assert.deepEqual(calls.filter((c) => c.method !== "GET").map((c) => c.path), [`/v1/service-identities/${mkId.id}/state?dryRun=true`, `/v1/service-identities/${mkId.id}/state`]);
+  refuse = "step_up_required"; calls.length = 0;
+  await assert.rejects(() => st.createIdentity({ name: "bot3", purpose: "p3", purposeKind: "report", scopes: ["read"], datasources: [] }), (e) => e.code === "step_up_required");
+  assert.equal(calls.filter((c) => c.method !== "GET").length, 1, "only the dry run was sent");
+  refuse = "";
+  const cred = await st.issueCredential(mkId.id);
+  assert.equal(cred.token, "nbsi_secret");
+  assert.ok(!JSON.stringify(st.get()).includes("nbsi_secret"), "the secret is not kept in the store");
+  assert.equal(await st.identityBinding("workflow", "none"), null);
+  assert.equal((await st.identityBinding("workflow", "nightly")).state, "active");
+  have = false;
+  await st.load();
+  assert.equal(st.get().error, null, "a server without service identities still shows the other tabs");
+  assert.deepEqual(st.get().identities, []);
+});
+
+test("the Access manifest offers the service identities tab and its help", () => {
+  const man = JSON.parse(readFileSync(join(root, "extensions/access/nebula.json"), "utf8"));
+  assert.ok(man.contributes.help[0].sections.some((s) => s.id === "identities"));
+  assert.match(readFileSync(join(root, "extensions/access/web/help/access.md"), "utf8"), /## Service identities \{#identities\}/);
+  assert.match(readFileSync(join(root, "extensions/access/web/src/index.ts"), "utf8"), /"identities"/);
+});

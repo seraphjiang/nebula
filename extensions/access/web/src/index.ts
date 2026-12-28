@@ -5,7 +5,7 @@ import { useHelp } from "../../../_shared/src/help-link";
 import { AccessApp, type Tab } from "./app";
 import { createStore } from "./store";
 
-const TABS: Tab[] = ["matrix", "groups", "roles"];
+const TABS: Tab[] = ["matrix", "groups", "roles", "identities"];
 
 export default defineExtension({
   activate(ctx) {

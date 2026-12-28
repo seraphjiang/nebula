@@ -70,3 +70,10 @@
   .ac-bar .nb-field { min-width: 100%; }
   .ac-table td, .ac-table th { padding: 4px 8px; }
 }
+.ac-identities { display: flex; flex-direction: column; gap: var(--nb-obs-gap-sm, 10px); min-width: 0; }
+.ac-fieldset { border: 1px solid var(--nb-border); border-radius: var(--nb-radius-md); padding: 8px 12px; margin: 0; display: flex; flex-direction: column; gap: 4px; }
+.ac-fieldset legend { padding: 0 4px; font-weight: 600; font-size: var(--nb-text-sm); }
+.ac-check-row { display: flex; align-items: center; gap: 8px; min-height: 24px; font-size: var(--nb-text-sm); }
+.ac-dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; font-size: var(--nb-text-sm); }
+.ac-dl dt { color: var(--nb-muted-fg); } .ac-dl dd { margin: 0; overflow-wrap: anywhere; }
+.ac-secret { display: block; padding: 8px 10px; border: 1px solid var(--nb-border); border-radius: var(--nb-radius-md); background: var(--nb-muted); overflow-wrap: anywhere; user-select: all; font-size: var(--nb-text-sm); }

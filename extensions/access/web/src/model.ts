@@ -261,3 +261,41 @@ export const roleSummary = (r: { scopes: readonly string[]; datasources: readonl
 };
 export const dsSummary = (r: { scopes: readonly string[]; datasources: readonly string[] }, count?: number) =>
   r.scopes.includes("admin") || r.datasources.includes("*") ? "All data sources" : r.datasources.length ? `${r.datasources.length} data ${r.datasources.length === 1 ? "source" : "sources"}` : (count === 0 ? "No data sources" : "No data sources");
+
+// ---- service identities (X35.3e) ----
+export interface SvcIdentity { id: string; name: string; purpose: string; purposeKind: string; owner: string; scopes: string[]; datasources: string[]; state: string; expiresAt: string; credentialMode: string; credentialVersion: number; version: number }
+export interface SvcBinding { subjectKind: string; subjectId: string; identity: string; binder: string; scopes: string[]; datasources: string[]; state: string; reason?: string; expiresAt: string }
+export const SVC_PURPOSES: { id: string; label: string }[] = [{ id: "report", label: "Reports" }, { id: "alert", label: "Alerts" }, { id: "workflow", label: "A workflow" }, { id: "ci", label: "Automation outside Nebula (CI)" }, { id: "other", label: "Something else" }];
+const SVC_SCOPE_TEXT: Record<string, string> = { read: "Read dashboards and data", query: "Run queries on its data sources", run: "Start runs", write: "Change things (only for a workflow or CI)" };
+export const svcScopeText = (s: string) => SVC_SCOPE_TEXT[s] ?? s;
+/** Scopes the form offers: the service set only, and write only for the purposes that need it. The server decides again. */
+export const svcScopeChoices = (purpose: string): string[] => (purpose === "workflow" || purpose === "ci" ? ["read", "query", "run", "write"] : ["read", "query", "run"]);
+/** Same rule as the server: lower case, 3 to 40 characters, starts with a letter. Empty when fine. */
+export function svcNameProblem(name: string): string {
+  if (!/^[a-z][a-z0-9-]{2,39}$/.test(name)) return "Use 3 to 40 lower case letters, digits and dashes, starting with a letter, for example nightly-report.";
+  if (name.startsWith("svc-")) return "Names starting with svc- are reserved.";
+  return "";
+}
+export function svcStateText(i: { state: string; expiresAt: string }, now = Date.now()): { text: string; tone: "success" | "warning" | "danger" | "neutral" } {
+  const exp = Date.parse(i.expiresAt);
+  switch (i.state) {
+    case "active": return !Number.isNaN(exp) && exp - now < 7 * 864e5 ? { text: "Active, ends soon", tone: "warning" } : { text: "Active", tone: "success" };
+    case "disabled": return { text: "Disabled", tone: "warning" };
+    case "revoked": return { text: "Revoked", tone: "danger" };
+    case "expired": return { text: "Expired", tone: "neutral" };
+  }
+  return { text: i.state || "Unknown", tone: "neutral" };
+}
+/** Plain words for the refusals only this part of the page meets; everything else goes through plainError. */
+export function svcPlainError(e: unknown): Plain {
+  const x = (e ?? {}) as { code?: string; message?: string; status?: number };
+  switch (x.code) {
+    case "step_up_required": return { code: x.code, field: "form", text: "Confirm your identity again first. Sign in again and retry; at this security level an administrator has to re-confirm before authority is lent." };
+    case "four_eyes_unavailable": return { code: x.code, field: "form", text: "This security level needs a second person to approve, and approval by two people is not available yet. Ask an operator." };
+    case "scope_not_held": return { code: x.code, field: "scopes", text: "You cannot give the identity something you do not hold yourself. Take that ability off." };
+    case "datasource_not_held": return { code: x.code, field: "datasources", text: "You cannot give the identity a data source you cannot use yourself. Take it off the list." };
+    case "revoked": return { code: x.code, field: "form", text: "A revoked identity is final. Create a new one." };
+    case "credentials_disabled": return { code: x.code, field: "form", text: "Issuing credentials is switched off on this server. Jobs and workflows do not need one." };
+  }
+  return plainError(e);
+}

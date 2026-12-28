@@ -282,6 +282,9 @@ func (s *Service) Bind(ctx context.Context, req BindRequest) (*Binding, error) {
 	if err := s.subjectWrite(ctx, p, req.SubjectKind, req.SubjectID); err != nil {
 		return nil, err
 	}
+	if s.o.SubjectHash != nil && req.Hash == "" && !req.DryRun { // R81-01: the person must have seen what they bind (the preview returns the hash)
+		return nil, apierr.New(400, "hash_required", "the hash of what you are binding is required", "Preview with dryRun first and send its hash as expectHash.")
+	}
 	hash, err := s.resolveHash(ctx, p, req.SubjectKind, req.SubjectID, req.Hash)
 	if err != nil {
 		return nil, mapErr(err)
@@ -490,14 +493,9 @@ func (s *Service) Principal(ctx context.Context, r RunRequest) (tenant.Principal
 	switch {
 	case r.Hash == "" || r.Hash != b.Hash:
 		return tenant.Principal{}, s.pend(ctx, b, "hash_mismatch")
-	case levelRank[s.level(ctx, r.Tenant)] > levelRank[b.Level]:
-		// the level was raised after the approval: an approval of a weaker strength (no step-up, one person) is not valid any more; the review
-		// at the new level re-approves with the right strength (R80-01)
-		return tenant.Principal{}, s.pend(ctx, b, "level_raised")
-	case !now.Before(b.ExpiresAt), !now.Before(b.ApprovedAt.Add(LevelLifetime[s.level(ctx, r.Tenant)])):
-		return tenant.Principal{}, s.pend(ctx, b, "expired")
-	case !now.Before(b.ReviewDueAt), !now.Before(b.LastReviewedAt.Add(reviewPeriod(s.level(ctx, r.Tenant)))):
-		return tenant.Principal{}, s.pend(ctx, b, "review_overdue")
+	}
+	if why := bindingStop(b, s.level(ctx, r.Tenant), now); why != "" { // level raised, expired or review overdue (R80-01), the same rule the sweeper applies
+		return tenant.Principal{}, s.pend(ctx, b, why)
 	}
 	if s.o.Principals == nil || s.o.Authz == nil {
 		return tenant.Principal{}, &ErrDenied{"unavailable"} // nothing to prove the binder with: no mint
