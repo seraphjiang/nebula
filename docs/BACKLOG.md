@@ -852,3 +852,8 @@ Recommended order across the three: X43.2 and X43.3 first (so new services are b
 - R68-01 minor: seccomp filter lacks the x32 syscall bit guard (nr >= 0x40000000) on amd64; add guard and an attack-table row.
 - R68-02 minor (test): TestChaosC9ForkedHelpersDieWithTheirWorker flaky since the 5000-helper change; accept both safe outcomes or leave headroom.
 - R68-03 nit: file metadata (stat, inotify, name_to_handle_at) stays readable; document with the isolation view.
+
+### Reviewer pass 69 (syscall probes and X41.3 editor), main may deploy; fixes delegated
+- R69-01 minor: deny perf_event_open, bpf, userfaultfd, kcmp, add_key, request_key, keyctl in the worker seccomp list; attack table rows (X41.2b agent).
+- R69-02 minor: confirm dialogs for "Allow to run" (names the person/group and access lost) and "Approve as me" (shows ceiling scopes, data sources, child workflows, end date; disabled while dirty) (X41.3 agent).
+- R69-03 nit: encode workflow/delegation ids in route paths.
