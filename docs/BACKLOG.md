@@ -857,3 +857,7 @@ Recommended order across the three: X43.2 and X43.3 first (so new services are b
 - R69-01 minor: deny perf_event_open, bpf, userfaultfd, kcmp, add_key, request_key, keyctl in the worker seccomp list; attack table rows (X41.2b agent).
 - R69-02 minor: confirm dialogs for "Allow to run" (names the person/group and access lost) and "Approve as me" (shows ceiling scopes, data sources, child workflows, end date; disabled while dirty) (X41.3 agent).
 - R69-03 nit: encode workflow/delegation ids in route paths.
+
+### Reviewer pass 70 (workflows consent), main may deploy; fixes delegated to the X41.3 agent
+- R70-01 minor (security): delegation approval not bound to the version the approver saw; add version/binding hash to the create-delegation body, 409 on mismatch.
+- R70-02 minor: Approve dialog preview is a client estimate; use the server dryRun ceiling, drop scopes narrow() never lends, list dashboard.refresh/action.call targets and child workflows, reword the promise.
