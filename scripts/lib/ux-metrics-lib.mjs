@@ -54,10 +54,15 @@ export function density(raw) {
   const occ = occupancy(raw.ink, main);
   const mainShare = (main.w * main.h) / view;
   const contentRatio = mainShare * occ;
+  // X25.61 (R56-03): usedRatio = share of the USED part of the main area that carries ink; the used part runs from the top of main to the lowest ink in the first screen.
+  // contentRatio falls when denser panels (X39) leave more empty first screen below the content; usedRatio does not count that empty tail, so it rises when the content is packed tighter.
+  const inkBottom = Math.max(main.y, ...raw.ink.map((r) => Math.min(main.y + main.h, vh, r.y + r.h)));
+  const used = { x: main.x, y: main.y, w: main.w, h: Math.max(0, inkBottom - main.y) };
+  const usedRatio = used.h > 0 ? occupancy(raw.ink, used) : 0;
   return {
     viewport: `${vw}x${vh}`,
     chromeShare: round(chromeShare), mainShare: round(mainShare), inkOccupancy: round(occ),
-    contentRatio: round(contentRatio), emptyShare: round(Math.max(0, 1 - chromeShare - contentRatio)),
+    contentRatio: round(contentRatio), usedRatio: round(usedRatio), usedHeight: Math.round(used.h), emptyShare: round(Math.max(0, 1 - chromeShare - contentRatio)),
     chars: raw.chars, controls: raw.controls,
     minFont: raw.fontSizes.length ? Math.min(...raw.fontSizes) : 0,
     medianFont: round(median(raw.fontSizes), 1),
@@ -110,8 +115,8 @@ export function checkBudget(measured, budget) {
 const cell = (v) => (v == null ? "n/a" : String(v));
 /** Markdown table of the density figures: results = {screenName: density}. */
 export function densityTable(results) {
-  const head = "| Screen | Viewport | Content | Chrome | Empty | Chars | Controls | Min font | Min target | Row h | Rows/screen | Class |\n|---|---|---|---|---|---|---|---|---|---|---|---|";
-  const rows = Object.entries(results).map(([n, d]) => `| ${n} | ${d.viewport} | ${pct(d.contentRatio)} | ${pct(d.chromeShare)} | ${pct(d.emptyShare)} | ${d.chars} | ${d.controls} | ${d.minFont}px | ${d.minTarget == null ? "-" : d.minTarget + "px"} | ${cell(d.rowHeight)} | ${d.rowsPerScreen || "n/a"} | ${densityClass(d)} |`);
+  const head = "| Screen | Viewport | Content | Used | Chrome | Empty | Chars | Controls | Min font | Min target | Row h | Rows/screen | Class |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|";
+  const rows = Object.entries(results).map(([n, d]) => `| ${n} | ${d.viewport} | ${pct(d.contentRatio)} | ${d.usedRatio == null ? "n/a" : pct(d.usedRatio)} | ${pct(d.chromeShare)} | ${pct(d.emptyShare)} | ${d.chars} | ${d.controls} | ${d.minFont}px | ${d.minTarget == null ? "-" : d.minTarget + "px"} | ${cell(d.rowHeight)} | ${d.rowsPerScreen || "n/a"} | ${densityClass(d)} |`);
   return [head, ...rows].join("\n");
 }
 const pct = (v) => Math.round(v * 100) + "%";

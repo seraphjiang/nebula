@@ -9,6 +9,9 @@ import { checkA11y } from "../harness/a11y.mjs";
 import { startFakeProm } from "../harness/fakeprom.mjs";
 import { ALLOW_LOOPBACK } from "../harness/fakedata.mjs";
 
+// X25.60: on a phone Export and Share live in the 40 px "More" menu next to Edit
+const more = async (page, vp) => { if (vp.width <= 480) await page.getByTestId("db-more").click(); };
+
 test.use({ allowedErrors: { any: [/\b40[034]\b/, /\b50[1234]\b/, /\b42[02]\b/, /Failed to load resource/] } });
 const T = "2026-01-01T00:00:00Z";
 const shot = async (page, name) => { if (process.env.LANE_A_SHOTS) { await page.waitForTimeout(400); await page.screenshot({ path: `${process.env.LANE_A_SHOTS}/${name}.png` }); } };
@@ -102,11 +105,14 @@ for (const [scheme, vp] of VIEWS) {
       // view mode: the name once (the heading), the way back is the parent link, Export and Share are there
       await expect(page.getByRole("heading", { level: 1, name: "Checkout health" })).toBeVisible();
       await expect(page.getByText("Checkout health", { exact: true })).toHaveCount(1);
-      await expect(page.getByRole("button", { name: "Export", exact: true })).toBeVisible();
+      await more(page, vp);
+      await expect(vp.width <= 480 ? page.getByRole("menuitem", { name: "Export" }) : page.getByRole("button", { name: "Export", exact: true })).toBeVisible();
       await expect(page.getByTestId("db-share")).toBeVisible();
+      if (vp.width <= 480) await page.keyboard.press("Escape");
       await page.getByRole("button", { name: "Edit", exact: true }).click();
       await expect(page.getByRole("button", { name: "Done editing" })).toBeVisible();
       await expect(page.getByRole("button", { name: "Export", exact: true })).toHaveCount(0);
+      await expect(page.getByTestId("db-more")).toHaveCount(0);
       await expect(page.getByTestId("db-share")).toHaveCount(0);
       await expect(page.getByText("Checkout health", { exact: true })).toHaveCount(1);
       // one action row: Done editing and Save sit on the same line
@@ -122,6 +128,7 @@ for (const [scheme, vp] of VIEWS) {
       await checkA11y(page, info, { disable: ["label-content-name-mismatch"] });
       await shot(page, `X25-57-after-edit-${scheme}-${vp.width}`);
       await page.getByRole("button", { name: "Done editing" }).click();
+      await more(page, vp);
       await expect(page.getByTestId("db-share")).toBeVisible();
       await context.close();
     } finally { await b.srv.stop(); }
@@ -180,6 +187,7 @@ for (const [scheme, vp] of VIEWS) {
       await b.dash("sh", []);
       const { page: p, context } = await openOn(browser, b.srv.url, "admin", "acme", "/dashboards/sh");
       await p.setViewportSize(vp); await p.emulateMedia({ colorScheme: scheme });
+      await more(p, vp);
       await p.getByTestId("db-share").click();
       const dlg = p.getByTestId("share-dialog");
       await expect(dlg).toBeVisible();

@@ -847,3 +847,11 @@ Template readiness is real (the card states what is missing before Use, and a cr
 ### 18.8 Not measured
 
 Real Prometheus with the generated infra sample data (P7-01 depends on it); sandbox pack look (not run this pass); sharing between two real people; screen readers and real devices; the comfortable and compact Explorer rows by measurement (set the attribute but the row sits in a shadow root my probe did not reach); full dark walk was captured for all 64 screens at both widths and looked at on the key pages only.
+
+### 18.9 X25.60 and X25.61 (R56-02, R56-03), before and after
+
+Measured with `node scripts/ux-metrics.mjs --only=density` on the built binary, light theme.
+
+X25.60, dashboards at 390 (content ratio): view 0.56 to 0.59, editor 0.56 to 0.57, list 0.65 to 0.61 (the list is unchanged; its run-to-run spread is the card thumbnails), panel editor unchanged 0.72 to 0.74. On a phone Export and Share are items of one 40 px "More" menu (`db-more`, the Share item keeps `db-share`) and the actions (Edit, More; Done editing, Save) sit on the title row. Minimum target stays 40 px. The floors in `budget-ratchet.json` are back at 0.59/0.57.
+
+X25.61: a new metric `usedRatio` (ink share of the used area, from the top of the main area to the lowest ink of the first screen) and `rowsPerScreen` floors replace the 1440 `contentRatio` floors that X39 made fall. After (1440, contentRatio / usedRatio): traces 0.25 / 0.33, traces-results 0.23 / 0.29, dashboards 0.40 / 0.51, dashboard-view 0.26 / 0.34, dashboard-editor 0.30 / 0.39, dashboard-panel-editor 0.42 / 0.54; rows per screen explorer 23, traces 16, traces-results 17. The floors are the measured value minus 3 points (rows: minus 1). This is the one re-baseline; the reason is in the ratchet note. Honest limit: usedRatio drops only the empty tail below the content, so it is a fairer measure rather than a proof of density; rowsPerScreen is the metric that rises directly when rows get shorter. `npm run test:ux` enforces both (checkBudget reads any measured key). Not checked: a real Prometheus (P7-01 follow-up), skipped as agreed.
