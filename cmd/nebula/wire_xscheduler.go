@@ -203,3 +203,11 @@ func (w *workflowTargets) Wait(ctx context.Context, tenantID, runID string) (sch
 }
 
 func (w *workflowTargets) Cancel(tenantID, runID string) { w.svc.CancelScheduled(tenantID, runID) }
+
+// ScheduleRuntime lets the job time limit follow the run limit of its workflow (R84-01).
+func (w *workflowTargets) ScheduleRuntime(ctx context.Context, tenantID, id string) (time.Duration, error) {
+	if w.svc == nil {
+		return 0, errors.New("workflows are not served")
+	}
+	return w.svc.ScheduleRuntime(ctx, tenantID, id)
+}

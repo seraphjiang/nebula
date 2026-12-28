@@ -602,7 +602,7 @@ Amended by X37.1: service identities (X35.3) before the scheduler runs anything 
   - [x] X35.3f (S) (done 2026-12-28; `SweepLevel` and `LevelImpact`; the level change screen that shows the impact lines is X37) level ceilings read from the C14 row (doc test), sweeper that caps lifetimes at a level raise, impact report lines. Needs 3a, X37.4a.
 - [ ] X35.4 Built-in scheduler extension (our implementation; admin can turn it off or replace it)
   - [x] X35.4a (M) (done 2026-12-28 as a built in Go provider in `core/server/scheduler/builtin`, wired in `wire_xscheduler.go`; remaining: the manifest point `contributes.scheduler`, loading a provider from an extension, the switch protocol with step-up and `scheduler.provider` change audit (X35.2d), Home banner for `provider_degraded`) provider extension `nebula.scheduler.builtin`: in process timer loop, persisted next fire time, startup reconcile, signs triggers locally and calls `Service.Trigger`. Needs 2b to 2d.
-  - [ ] X35.4b (M) Jobs admin and list UI (state, next run, run history, pause with reason and until, approve binding, orphaned jobs queue). Needs 2d, 3c.
+  - [x] X35.4b (M) (done 2026-12-28 on branch x35.4b-jobs-ui: extension `nebula.jobs`, `GET /v1/jobs` gains `health`, jobs carry `nextRun`, `lastRun`, `notScheduled`, new `POST /v1/jobs/{id}/approve`; Playwright spec at 1440 and 390, light and dark, axe) Jobs admin and list UI (state, next run, run history, pause with reason and until, approve binding, orphaned jobs queue). Needs 2d, 3c.
   - [ ] X35.4c (S) Help topic, tour, docs. Needs 4b.
 - [ ] X35.5 Cloud scheduler extension sample (interface proof)
   - [ ] X35.5a (S) mock provider (late, early, duplicate, out of order, dropped triggers) as the conformance target. Needs 2e.
@@ -615,6 +615,7 @@ Amended by X37.1: service identities (X35.3) before the scheduler runs anything 
   - [ ] X35.6e (S) tests RPT-1 to RPT-7, written with 6a and 6b.
 - [ ] X35.7 Ties
   - [x] R83-01..R83-03 (done 2026-12-28 on branch r83-workflow-timeout) timeout after a workflow start is final for workflows with effects; scheduled start is one INSERT with the key (concurrency test); separate scheduled and manual daily quotas; rate-limited log when the built-in clock drops an occurrence. See SCHEDULER 19.
+  - [x] R84-01, R84-02 (done 2026-12-28 on branch x35.4b-jobs-ui) workflow.run job time limit follows the workflow run limit (derived, in the hash, 422 for a shorter one, shown in the approve dialog, kind ceiling 24 h + grace); a shutdown stop is `cancelled` (server_stopped). Open: a separate concurrency cap for long scheduled workflows (SCHEDULER 20).
   - [ ] X35.7a (M) job kind `alert.evaluate` (rule groups), alerting evaluates through the scheduler. Needs X34.3, 2c. Pass 72 (R72-05): rule author live rights cap evaluation, closed notification text template; test SCH-S9. Also X41.5 gains R72-04: `execute` on the target at create, approval and every trigger, validated parameters, workflow hash in the job hash (SCH-S10).
   - [ ] X35.7b (S) Home tiles for jobs and reports. Needs 4b, 6a.
   - [ ] X35.7c (S) agent panel can list and pause jobs (approval, R43-03). Needs 2d.

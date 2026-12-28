@@ -283,10 +283,10 @@ func TestConcurrencyPolicies(t *testing.T) {
 }
 
 func TestReplaceRefusedForNonIdempotentKind(t *testing.T) {
-	if _, err := validatePolicy(&Policy{Concurrency: "replace", RetryMax: 1}, "standard", 5, false); err == nil {
+	if _, err := validatePolicy(&Policy{Concurrency: "replace", RetryMax: 1}, "standard", 5, false, kindMaxTimeout); err == nil {
 		t.Fatal("replace accepted for a kind with effects")
 	}
-	if _, err := validatePolicy(&Policy{Concurrency: "forbid", RetryMax: 4}, "standard", 3, true); err == nil {
+	if _, err := validatePolicy(&Policy{Concurrency: "forbid", RetryMax: 4}, "standard", 3, true, kindMaxTimeout); err == nil {
 		t.Fatal("retry above the ceiling accepted")
 	}
 }

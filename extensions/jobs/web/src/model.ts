@@ -79,6 +79,7 @@ const REASON: Record<string, string> = {
   missed: "The scheduler was not running when this was due.",
   replaced: "A newer run replaced it.",
   cancelled: "A person cancelled it.",
+  server_stopped: "The server stopped while the run was going. It is not started again, because it may have done part of its work.",
 };
 export const reasonText = (code?: string): string => {
   if (!code) return "";
@@ -132,6 +133,16 @@ export function until(iso: string | undefined, now = Date.now()): string {
   if (h < 24) return `in ${h} h`;
   const d = Math.round(h / 24);
   return d === 1 ? "tomorrow" : `in ${d} days`;
+}
+/** A time limit in words: "30 s", "10 min", "2 h 30 min". */
+export function limitText(ms?: number): string {
+  if (!ms || ms < 1000) return "";
+  const s = Math.round(ms / 1000);
+  if (s < 60) return `${s} s`;
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60), r = m % 60;
+  return r ? `${h} h ${r} min` : `${h} h`;
 }
 export const stamp = (iso?: string): string => { const t = iso ? Date.parse(iso) : NaN; return Number.isFinite(t) ? new Date(t).toISOString().slice(0, 16).replace("T", " ") + " UTC" : ""; };
 export function took(r: RunRec): string {

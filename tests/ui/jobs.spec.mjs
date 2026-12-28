@@ -1,0 +1,135 @@
+// X35.4b: the Jobs extension (extensions/jobs, nebula.jobs) on the real binary.
+//   - menu entry, empty state, plain load error with Try again
+//   - the list: state, when, next run, last run; the provider banner
+//   - one job: Run now (history gains a run), Pause needs a reason (focus goes to it), Pause then Resume
+//   - the "Needs a person" queue and the approve dialog (the hash shown is the one sent; a conflict is explained)
+//   - axe in light and dark at 1440 and 390 px, no console errors, no sideways page scroll, touch targets on the phone
+import { test, expect } from "../harness/fixtures.mjs";
+import { startServer, installCoreExtensions } from "../harness/server.mjs";
+import { httpLogin } from "../harness/auth.mjs";
+import { openOn } from "../harness/agent.mjs";
+import { checkA11y } from "../harness/a11y.mjs";
+
+test.use({ allowedErrors: { any: [/\b40[0134]\b/, /\b409\b/, /\b422\b/, /\b500\b/, /Failed to load resource/] } });
+
+let srv, tok;
+const call = async (who, method, path, body) => {
+  const r = await fetch(srv.url + path, { method, headers: { Authorization: "Bearer " + tok[who], "Content-Type": "application/json", "Idempotency-Key": Math.random().toString(36).slice(2) }, body: body && JSON.stringify(body) });
+  const t = await r.text();
+  return { status: r.status, json: t ? JSON.parse(t) : null };
+};
+const hb = (name, extra = {}) => ({ name, kind: "heartbeat", schedules: [{ type: "interval", everySec: 3600 }], ...extra });
+
+test.beforeAll(async () => {
+  srv = await startServer({});
+  tok = { admin: (await httpLogin(srv.url, "admin", "acme")).token, editor: (await httpLogin(srv.url, "editor", "acme")).token };
+  await installCoreExtensions(srv.url, tok.admin);
+});
+test.afterAll(async () => { await srv?.stop(); });
+
+const open = async (browser, path = "/jobs", width = 1440, scheme = "light") => {
+  const o = await openOn(browser, srv.url, "editor", "acme", "/");
+  await o.page.setViewportSize({ width, height: width < 600 ? 844 : 900 });
+  await o.page.emulateMedia({ colorScheme: scheme });
+  await o.page.goto(srv.url + path);
+  await o.page.waitForSelector("html[data-ready]");
+  return o;
+};
+const noSideways = async (page) => expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+
+test.describe("Jobs extension", () => {
+  test.describe.configure({ mode: "serial" });
+  let id;
+
+  test("the menu entry, and an empty list that says what a job is", async ({ browser }, testInfo) => {
+    const { page, context } = await open(browser);
+    await expect(page.getByTestId("nav-jobs")).toBeVisible();
+    await expect(page.getByTestId("empty")).toContainText("No jobs yet");
+    await expect(page.getByTestId("empty")).not.toContainText(/X35|ADR|SCHEDULER\.md/);
+    await checkA11y(page, testInfo);
+    await context.close();
+  });
+
+  test("a load error is plain and offers Try again", async ({ browser }) => {
+    const { page, context } = await open(browser, "/");
+    await page.route("**/v1/jobs", (r) => r.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ code: "internal", message: "boom at pkg.fn /v1/jobs" }) }));
+    await page.goto(srv.url + "/jobs");
+    await expect(page.getByTestId("load-error")).toContainText("Nebula had a problem answering");
+    await expect(page.getByTestId("load-error")).not.toContainText("/v1/");
+    await page.unroute("**/v1/jobs");
+    await page.getByTestId("retry").click();
+    await expect(page.getByTestId("empty")).toBeVisible();
+    await context.close();
+  });
+
+  test("the list shows state, schedule and next run; the job page runs, pauses and resumes it", async ({ browser }, testInfo) => {
+    const c = await call("editor", "POST", "/v1/jobs", hb("Nightly heartbeat"));
+    expect(c.status).toBe(200);
+    id = c.json.id;
+    const { page, context } = await open(browser);
+    const row = page.locator(`[data-testid=jb-row][data-id="${id}"]`);
+    await expect(row).toContainText("Nightly heartbeat");
+    await expect(row).toContainText("Every hour");
+    await expect(page.getByTestId(`jb-last-${id}`)).toContainText("Not run yet");
+    await checkA11y(page, testInfo);
+    await page.getByTestId(`jb-open-${id}`).click();
+    await expect(page.getByTestId("no-runs")).toBeVisible();
+    await page.getByTestId("run-now").click();
+    await expect(page.getByTestId("run-item").first()).toBeVisible();
+    await expect(page.getByTestId("run-item").first()).toHaveAttribute("data-state", /queued|running|succeeded/);
+    await page.getByTestId("pause-open").click();
+    await page.getByTestId("pause-confirm").click();
+    await expect(page.getByTestId("pause-error")).toContainText("Say why you pause it");
+    await expect(page.getByTestId("pause-reason")).toBeFocused();
+    await page.getByTestId("pause-reason").fill("deploy freeze");
+    await page.getByTestId("pause-24").click();
+    await page.getByTestId("pause-confirm").click();
+    await expect(page.getByTestId("resume")).toBeVisible();
+    await expect(page.getByTestId("state-reason")).toBeVisible();
+    await checkA11y(page, testInfo);
+    await page.getByTestId("resume").click();
+    await expect(page.getByTestId("pause-open")).toBeVisible();
+    await context.close();
+  });
+
+  test("the provider banner appears when the clock is unhealthy", async ({ browser }) => {
+    const { page, context } = await open(browser, "/");
+    await page.route("**/v1/jobs", async (r) => { const res = await r.fetch(); const j = await res.json(); await r.fulfill({ response: res, json: { ...j, health: { state: "degraded", detail: "The clock is slow." } } }); });
+    await page.goto(srv.url + "/jobs");
+    await expect(page.getByTestId("provider-banner")).toContainText("not lost");
+    await context.close();
+  });
+
+  test("a job that waits for approval is in the queue; approving shows what is approved and explains a conflict", async ({ browser }, testInfo) => {
+    const pending = { id: "wait1", name: "Waiting job", kind: "heartbeat", state: "pending_review", stateReason: "binding_not_approved", hash: "h1", schedules: [{ type: "interval", everySec: 86400 }], policy: { retryMax: 2, timeoutMs: 600000 } };
+    const { page, context } = await open(browser, "/");
+    let posted = null;
+    await page.route("**/v1/jobs", async (r) => { if (r.request().method() !== "GET") return r.continue(); const res = await r.fetch(); const j = await res.json(); await r.fulfill({ response: res, json: { ...j, items: [...j.items, pending] } }); });
+    await page.route("**/v1/jobs/wait1/approve", (r) => { posted = r.request().postDataJSON(); return r.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ code: "version_conflict", message: "changed" }) }); });
+    await page.goto(srv.url + "/jobs");
+    await expect(page.getByTestId("needs-person")).toContainText("Waiting job");
+    await checkA11y(page, testInfo);
+    await page.getByTestId("approve-wait1").click();
+    await expect(page.getByTestId("approve-facts")).toContainText("Every day");
+    await expect(page.getByTestId("approve-facts")).toContainText("10 min");
+    await page.getByTestId("approve-confirm").click();
+    await expect(page.getByTestId("approve-error")).toContainText("changed this job after you opened it");
+    expect(posted).toEqual({ hash: "h1" });
+    await context.close();
+  });
+
+  for (const [width, scheme] of [[1440, "dark"], [390, "light"], [390, "dark"]]) {
+    test(`the list and a job page at ${width} px in ${scheme}: axe, no sideways scroll, touch targets`, async ({ browser }, testInfo) => {
+      const { page, context } = await open(browser, "/jobs", width, scheme);
+      await expect(page.getByTestId("jb-table")).toBeVisible();
+      await noSideways(page);
+      await checkA11y(page, testInfo);
+      await page.goto(srv.url + "/jobs/" + encodeURIComponent(id));
+      await expect(page.getByTestId("job")).toBeVisible();
+      await noSideways(page);
+      await checkA11y(page, testInfo);
+      if (width < 600) for (const b of await page.locator("[data-testid=run-now], [data-testid=pause-open]").all()) expect((await b.boundingBox()).height).toBeGreaterThanOrEqual(36);
+      await context.close();
+    });
+  }
+});

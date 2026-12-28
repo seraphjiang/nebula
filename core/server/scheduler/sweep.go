@@ -133,7 +133,7 @@ func (s *Service) sweepJob(ctx context.Context, j *Job, now time.Time) {
 // resume sets a paused job active again after the authority check (a paused job that lost its rights goes to review instead).
 func (s *Service) resume(ctx context.Context, j *Job, who string) bool {
 	now := s.o.Now()
-	if state, reason, move := s.admit(ctx, &Job{ID: j.ID, Tenant: j.Tenant, Kind: j.Kind, Identity: j.Identity, Binding: j.Binding, Hash: j.Hash, WorkflowHash: j.WorkflowHash, Params: j.Params, Owner: j.Owner, CreatedBy: j.CreatedBy, State: StateActive, ExpiresAt: j.ExpiresAt, Version: j.Version}, now); state == RunDenied {
+	if state, reason, move := s.admit(ctx, &Job{ID: j.ID, Tenant: j.Tenant, Kind: j.Kind, Identity: j.Identity, Binding: j.Binding, Hash: j.Hash, WorkflowHash: j.WorkflowHash, Policy: j.Policy, Params: j.Params, Owner: j.Owner, CreatedBy: j.CreatedBy, State: StateActive, ExpiresAt: j.ExpiresAt, Version: j.Version}, now); state == RunDenied {
 		if move == "" {
 			move = StatePendingReview
 		}

@@ -1,0 +1,43 @@
+/* @shared help-link.css */
+/* Jobs: banner, attention queue, list, one job and its runs. Controls come from @nebula/ui; spacing from the density tokens (X39), tokens only. */
+.jb-page { display: flex; flex-direction: column; gap: var(--nb-obs-gap, 14px); min-width: 0; }
+.jb-note { margin: 0; color: var(--nb-muted-fg); font-size: var(--nb-text-sm); max-width: 70ch; overflow-wrap: anywhere; }
+.jb-err { margin: 0; color: var(--nb-danger); font-size: var(--nb-text-sm); overflow-wrap: anywhere; }
+.jb-id { color: var(--nb-muted-fg); font-size: var(--nb-text-xs); font-family: var(--nb-font-mono, monospace); overflow-wrap: anywhere; }
+.jb-h3 { margin: 0 0 6px; font-size: var(--nb-text-lg); }
+.jb-scroll { overflow-x: auto; border: 1px solid var(--nb-border); border-radius: var(--nb-radius-lg); background: var(--nb-card); }
+.jb-scroll:focus-visible { outline: 2px solid var(--nb-ring); outline-offset: 1px; }
+.jb-table { width: 100%; border-collapse: collapse; font-size: var(--nb-text-sm); }
+.jb-table th, .jb-table td { padding: var(--nb-obs-cell-y, 4px) 10px; text-align: left; vertical-align: middle; }
+.jb-table thead th { font-weight: 600; color: var(--nb-muted-fg); border-bottom: 1px solid var(--nb-border); white-space: nowrap; }
+.jb-table tbody tr + tr > * { border-top: 1px solid var(--nb-border); }
+.jb-name { font-weight: 550; display: flex; flex-direction: column; min-width: 10rem; }
+.jb-name a { display: inline-flex; align-items: center; min-height: 24px; color: var(--nb-fg); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
+.jb-name a:focus-visible { outline: 2px solid var(--nb-ring); outline-offset: 2px; }
+.jb-acts { white-space: nowrap; text-align: right !important; }
+.jb-queue { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.jb-queue li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; justify-content: space-between; }
+.jb-queue li > span { flex: 1; min-width: 12rem; overflow-wrap: anywhere; }
+.jb-pane { border: 1px solid var(--nb-border); border-radius: var(--nb-radius-lg); background: var(--nb-card); padding: 12px 14px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.jb-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 6px 14px; margin: 0; font-size: var(--nb-text-sm); }
+.jb-facts div { display: flex; flex-direction: column; } .jb-facts dt { color: var(--nb-muted-fg); font-size: var(--nb-text-xs); } .jb-facts dd { margin: 0; overflow-wrap: anywhere; }
+.jb-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.jb-runs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.jb-runs > li { border: 1px solid var(--nb-border); border-radius: var(--nb-radius); padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.jb-run-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.jb-presets { display: flex; flex-wrap: wrap; gap: 8px; }
+.jb-form { display: flex; flex-direction: column; gap: 10px; }
+.jb-area { width: 100%; min-height: 4rem; resize: vertical; font-family: inherit; box-sizing: border-box; }
+@media (max-width: 600px) {
+  .jb-pane { padding: 10px; }
+  .jb-name a { min-height: 40px; }
+  .jb-acts { white-space: normal; }
+  .jb-cards { overflow: visible; border: 0; background: none; }
+  .jb-cards .jb-table, .jb-cards tbody, .jb-cards tr, .jb-cards th, .jb-cards td { display: block; width: auto; }
+  .jb-cards thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .jb-cards tr { border: 1px solid var(--nb-border); border-radius: var(--nb-radius-lg); background: var(--nb-card); padding: 6px 4px; margin-bottom: 10px; }
+  .jb-cards tbody tr + tr > * { border-top: 0; }
+  .jb-cards td[data-label]:not([data-label=""])::before { content: attr(data-label) ": "; color: var(--nb-muted-fg); }
+  .jb-cards .jb-acts { display: flex; gap: 8px; text-align: left !important; }
+  .jb-cards .jb-acts .nb-btn, .jb-queue .nb-btn, .jb-presets .nb-btn { min-height: 40px; }
+}

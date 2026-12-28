@@ -3,6 +3,7 @@ package workflow
 import (
 	"context"
 	"errors"
+	"time"
 
 	"nebula.dev/nebula/core/server/apierr"
 )
@@ -31,4 +32,19 @@ func (s *Service) ScheduleTarget(ctx context.Context, tenantID, workflowID strin
 		return "", perr
 	}
 	return w.Hash, nil
+}
+
+// ScheduleRuntime is the longest a run of the workflow may take now: its own run.maxRuntimeMs capped by the operator ceiling, the same
+// number a run is given (R84-01). The scheduler derives the time limit of the job from it.
+func (s *Service) ScheduleRuntime(ctx context.Context, tenantID, workflowID string) (time.Duration, error) {
+	w, err := s.db.getDef(ctx, tenantID, workflowID, 0)
+	if err != nil {
+		return 0, err
+	}
+	def, err := ParseDefinition(w.Definition)
+	if err != nil {
+		return 0, err
+	}
+	rt, _, _, _, _, _ := effective(def, s.o.Limits(ctx))
+	return rt, nil
 }

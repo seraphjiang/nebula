@@ -1,0 +1,219 @@
+// The Jobs page: the list with the "needs a person" queue, and one job with its facts, actions and run history.
+import { useEffect, useRef, useState } from "preact/hooks";
+import { Alert, Badge, Button, Dialog, EmptyState, Icon, PageHeader, Skeleton } from "@nebula/ui";
+import { ErrorState } from "@nebula/ui/data";
+import { HelpLink } from "../../../_shared/src/help-link";
+import { ago } from "../../../_shared/src/ago";
+import { PAUSE_PRESETS, attention, checkPause, isLive, jobState, kindLabel, limitText, reasonText, runState, said, schedulesText, stamp, took, until, workflowRunOf, workflowRunPath, type Health, type Job, type RunRec, type Said } from "./model";
+import type { Api } from "./store";
+
+export interface Nav { go: (path: string) => void }
+const jobPath = (id: string) => "/jobs/" + encodeURIComponent(id);
+const MAX_PAUSE_HOURS = 24 * 30;
+
+const StateBadge = ({ state }: { state?: string }) => { const s = jobState(state); return <Badge tone={s.tone} dot>{s.label}</Badge>; };
+const RunBadge = ({ state }: { state?: string }) => { const s = runState(state); return <Badge tone={s.tone} dot>{s.label}</Badge>; };
+
+function ProviderBanner({ health }: { health: Health }) {
+  if (health.state === "ok" || !health.state) return null;
+  const down = health.state === "down" || health.state === "unavailable";
+  return (
+    <Alert tone={down ? "danger" : "warning"} title={down ? "The clock that starts jobs is not running" : "The clock that starts jobs is struggling"}>
+      <span data-testid="provider-banner">{health.detail ? health.detail + " " : ""}Jobs are not lost: they start late or are caught up by their missed-run rule.{health.refused?.length ? ` ${health.refused.length} job${health.refused.length === 1 ? " was" : "s were"} refused by the clock.` : ""}</span>
+    </Alert>
+  );
+}
+
+function ApproveDialog({ job, api, onClose, onDone }: { job: Job | null; api: Api; onClose: () => void; onDone: (j: Job) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<Said | null>(null);
+  useEffect(() => { setErr(null); setBusy(false); }, [job?.id]);
+  if (!job) return null;
+  const go = async () => {
+    setBusy(true); setErr(null);
+    try { onDone(await api.approve(job.id, job.hash)); } catch (e) { setErr(said(e)); } finally { setBusy(false); }
+  };
+  return (
+    <Dialog open onClose={onClose} title={`Approve "${job.name}"?`} description="Approval is for exactly this version. If it changes first, nothing is approved."
+      actions={<><Button variant="ghost" onClick={onClose}>Not now</Button><Button loading={busy} onClick={() => void go()} data-testid="approve-confirm">Approve job</Button></>}>
+      <dl class="jb-facts" data-testid="approve-facts">
+        <div><dt>What it does</dt><dd>{kindLabel(job.kind)}</dd></div>
+        <div><dt>When</dt><dd>{schedulesText(job)}</dd></div>
+        <div><dt>Runs as</dt><dd>{job.identity?.id ? `${job.identity.type ?? "identity"} ${job.identity.id}` : "The person who approves it"}</dd></div>
+        <div><dt>Retries</dt><dd>{job.policy?.retryMax ?? 0}</dd></div>
+        {limitText(job.policy?.timeoutMs) && <div><dt>Time limit</dt><dd>{limitText(job.policy?.timeoutMs)}{job.kind === "workflow.run" ? " (the workflow's own limit plus a short grace). A run that reaches it is stopped and not repeated." : ""}</dd></div>}
+      </dl>
+      {err && <p class="jb-err" role="alert" data-testid="approve-error">{err.text}</p>}
+    </Dialog>
+  );
+}
+
+// ---------- list ----------
+
+export function JobsList({ api, nav }: { api: Api; nav: Nav }) {
+  const [jobs, setJobs] = useState<Job[] | null>(null);
+  const [health, setHealth] = useState<Health>({ state: "ok" });
+  const [err, setErr] = useState<Said | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [appr, setAppr] = useState<Job | null>(null);
+  const load = async (quiet = false) => {
+    if (!quiet) { setLoading(true); setErr(null); }
+    try { const r = await api.list(); setJobs(r.items); setHealth(r.health); setErr(null); }
+    catch (e) { if (!quiet || !jobs) setErr(said(e)); } finally { setLoading(false); }
+  };
+  useEffect(() => { void load(); const t = setInterval(() => void load(true), 30000); return () => clearInterval(t); }, []);
+  const queue = jobs ? attention(jobs) : [];
+  return (
+    <div class="jb-page" data-testid="jobs">
+      <PageHeader title="Jobs" description="What Nebula does on a schedule, when it runs next and how the last runs went." actions={<HelpLink topic="jobs" section="list" />} />
+      {err ? <ErrorState title="Could not load jobs" message={err.text} onRetry={() => void load()} retrying={loading} testId="load-error" />
+        : !jobs ? <div data-testid="loading"><Skeleton lines={5} /></div>
+        : (
+          <>
+            <ProviderBanner health={health} />
+            {queue.length > 0 && (
+              <section class="jb-pane" aria-labelledby="jb-q" data-testid="needs-person">
+                <h2 class="jb-h3" id="jb-q">Needs a person <HelpLink topic="jobs" section="queue" /></h2>
+                <ul class="jb-queue">{queue.map((a) => (
+                  <li key={a.job.id} data-testid="queue-item" data-id={a.job.id}>
+                    <span><strong>{a.job.name}</strong><br /><span class="jb-note">{a.why}</span></span>
+                    {a.action === "approve" ? <Button size="sm" onClick={() => setAppr(a.job)} aria-label={`Review and approve ${a.job.name}`} data-testid={`approve-${a.job.id}`}>Review and approve</Button>
+                      : <Button size="sm" variant="outline" onClick={() => nav.go(jobPath(a.job.id))} aria-label={`Open ${a.job.name}`}>Open</Button>}
+                  </li>))}</ul>
+              </section>
+            )}
+            {!jobs.length ? <div data-testid="empty"><EmptyState icon="clock" title="No jobs yet" description="A job runs something on its own, such as a workflow every night. Jobs appear here once someone schedules one." /></div> : (
+              <div class="jb-scroll jb-cards" tabIndex={0} role="region" aria-label="Jobs">
+                <table class="jb-table" data-testid="jb-table"><caption class="nb-sr">Jobs, their state, when they run next and how the last run went</caption>
+                  <thead><tr><th scope="col">Job</th><th scope="col">State</th><th scope="col">When</th><th scope="col">Next run</th><th scope="col">Last run</th><th scope="col"><span class="nb-sr">Actions</span></th></tr></thead>
+                  <tbody>{jobs.map((j) => (
+                    <tr key={j.id} data-testid="jb-row" data-id={j.id}>
+                      <th scope="row" class="jb-name"><a href={jobPath(j.id)} onClick={(e) => { e.preventDefault(); nav.go(jobPath(j.id)); }} data-testid={`jb-open-${j.id}`}>{j.name || j.id}</a><span class="jb-id">{kindLabel(j.kind)}</span></th>
+                      <td data-label="State"><StateBadge state={j.state} /></td>
+                      <td data-label="When">{schedulesText(j)}</td>
+                      <td data-label="Next run" data-testid={`jb-next-${j.id}`}>{j.state === "active" && j.nextRun ? <span title={stamp(j.nextRun)}>{until(j.nextRun)}</span> : <span class="jb-note">{j.state === "paused" && j.stateUntil ? `Resumes ${until(j.stateUntil)}` : "None"}</span>}</td>
+                      <td data-label="Last run" data-testid={`jb-last-${j.id}`}>{j.lastRun ? <><RunBadge state={j.lastRun.state} /> <span class="jb-note">{ago(j.lastRun.finishedAt ?? j.lastRun.startedAt ?? j.lastRun.createdAt)}</span></> : <span class="jb-note">Not run yet</span>}</td>
+                      <td class="jb-acts" data-label=""><Button size="sm" variant="outline" onClick={() => nav.go(jobPath(j.id))} aria-label={`Open ${j.name || j.id}`}>Open</Button></td>
+                    </tr>))}</tbody>
+                </table>
+              </div>
+            )}
+          </>
+        )}
+      <ApproveDialog job={appr} api={api} onClose={() => setAppr(null)} onDone={() => { setAppr(null); void load(true); }} />
+    </div>
+  );
+}
+
+// ---------- one job ----------
+
+function PauseDialog({ open, api, job, onClose, onDone }: { open: boolean; api: Api; job: Job; onClose: () => void; onDone: (j: Job) => void }) {
+  const [reason, setReason] = useState("");
+  const [hours, setHours] = useState(24);
+  const [err, setErr] = useState<string>("");
+  const [busy, setBusy] = useState(false);
+  const field = useRef<HTMLTextAreaElement>(null);
+  if (!open) return null;
+  const go = async () => {
+    const c = checkPause(reason, hours, MAX_PAUSE_HOURS);
+    if (c.error) { setErr(c.error); if (c.field === "reason") field.current?.focus(); return; }
+    setBusy(true); setErr("");
+    try { onDone(await api.pause(job.id, new Date(Date.now() + hours * 3600_000).toISOString(), reason.trim())); } catch (e) { setErr(said(e).text); } finally { setBusy(false); }
+  };
+  return (
+    <Dialog open onClose={onClose} title={`Pause "${job.name}"?`} description="It will not start new runs until the end time, or until someone resumes it."
+      actions={<><Button variant="ghost" onClick={onClose}>Keep running</Button><Button loading={busy} onClick={() => void go()} data-testid="pause-confirm">Pause job</Button></>}>
+      <div class="jb-form">
+        <div class="nb-field"><label class="nb-label" for="jb-reason">Why</label>
+          <textarea id="jb-reason" ref={field} class="nb-input jb-area" value={reason} maxLength={400} onInput={(e: Event) => setReason((e.target as HTMLTextAreaElement).value)} data-testid="pause-reason" /></div>
+        <div class="nb-field"><span class="nb-label" id="jb-for">For how long</span>
+          <div class="jb-presets" role="group" aria-labelledby="jb-for">{PAUSE_PRESETS.map((p) => <Button key={p.hours} size="sm" variant={hours === p.hours ? "primary" : "outline"} aria-pressed={hours === p.hours} onClick={() => setHours(p.hours)} data-testid={`pause-${p.hours}`}>{p.label}</Button>)}</div>
+          <span class="nb-hint">Resumes {stamp(new Date(Date.now() + hours * 3600_000).toISOString())}</span></div>
+        {err && <p class="jb-err" role="alert" data-testid="pause-error">{err}</p>}
+      </div>
+    </Dialog>
+  );
+}
+
+function RunItem({ r, onCancel }: { r: RunRec; onCancel: (r: RunRec) => void }) {
+  const wf = workflowRunOf(r);
+  const why = reasonText(r.reason || r.errorCode);
+  return (
+    <li data-testid="run-item" data-id={r.id} data-state={r.state}>
+      <div class="jb-run-head"><RunBadge state={r.state} /><span>{stamp(r.scheduledFor ?? r.createdAt)}</span>
+        {r.triggerSource === "manual" && <Badge tone="neutral">By hand</Badge>}
+        {(r.attempt ?? 1) > 1 && <span class="jb-note">Try {r.attempt}</span>}
+        {took(r) && <span class="jb-note">took {took(r)}</span>}
+        {isLive(r.state) && <Button size="sm" variant="danger" onClick={() => onCancel(r)} aria-label="Cancel this run" data-testid="run-cancel">Cancel run</Button>}</div>
+      {why && <p class="jb-note">{why}</p>}
+      {r.state === "queued" && r.nextAttemptAt && <p class="jb-note">Tries again {until(r.nextAttemptAt)}.</p>}
+      {wf && <a href={workflowRunPath(wf)} data-testid="wf-run-link">Open the workflow run</a>}
+    </li>
+  );
+}
+
+export function JobPage({ api, id, nav }: { api: Api; id: string; nav: Nav }) {
+  const [job, setJob] = useState<Job | null>(null);
+  const [runs, setRuns] = useState<RunRec[]>([]);
+  const [more, setMore] = useState("");
+  const [err, setErr] = useState<Said | null>(null);
+  const [actErr, setActErr] = useState<Said | null>(null);
+  const [busy, setBusy] = useState("");
+  const [pause, setPause] = useState(false);
+  const [appr, setAppr] = useState(false);
+  const [cancel, setCancel] = useState<RunRec | null>(null);
+  const load = async (quiet = false) => {
+    try {
+      const [j, r] = await Promise.all([api.get(id), api.runs(id)]);
+      setJob(j); setRuns(r.items); setMore(r.nextCursor); setErr(null);
+    } catch (e) { if (!quiet || !job) setErr(said(e)); }
+  };
+  useEffect(() => { void load(); const t = setInterval(() => void load(true), 15000); return () => clearInterval(t); }, [id]);
+  const act = async (name: string, f: () => Promise<unknown>) => {
+    setBusy(name); setActErr(null);
+    try { await f(); await load(true); } catch (e) { setActErr(said(e)); } finally { setBusy(""); }
+  };
+  const older = async () => { setBusy("older"); try { const r = await api.runs(id, more); setRuns((o) => [...o, ...r.items]); setMore(r.nextCursor); } catch (e) { setActErr(said(e)); } finally { setBusy(""); } };
+  const back = <Button variant="ghost" size="sm" onClick={() => nav.go("/jobs")}><Icon name="chevron-left" size={14} />All jobs</Button>;
+  if (err) return <div class="jb-page"><PageHeader title="Job" actions={back} /><ErrorState title="Could not load this job" message={err.text} onRetry={() => void load()} testId="load-error" /></div>;
+  if (!job) return <div class="jb-page" data-testid="loading"><Skeleton lines={5} /></div>;
+  const active = job.state === "active", paused = job.state === "paused", waiting = job.state === "pending_review";
+  return (
+    <div class="jb-page" data-testid="job">
+      <PageHeader title={job.name || job.id} description={job.description || kindLabel(job.kind)} actions={<>{back}<HelpLink topic="jobs" section="one" /></>} />
+      <section class="jb-pane" aria-label="About this job">
+        <div class="jb-row"><StateBadge state={job.state} />
+          {reasonText(job.stateReason) && <span class="jb-note" data-testid="state-reason">{reasonText(job.stateReason)}</span>}
+          {paused && job.stateUntil && <span class="jb-note">Resumes {until(job.stateUntil)} ({stamp(job.stateUntil)})</span>}</div>
+        <dl class="jb-facts">
+          <div><dt>What it does</dt><dd>{kindLabel(job.kind)}</dd></div>
+          <div><dt>When</dt><dd>{schedulesText(job)}</dd></div>
+          <div><dt>Next run</dt><dd data-testid="next-run">{active && job.nextRun ? `${until(job.nextRun)} (${stamp(job.nextRun)})` : "None"}</dd></div>
+          <div><dt>Runs as</dt><dd>{job.identity?.id ? `${job.identity.type ?? "identity"} ${job.identity.id}` : "The person who approved it"}</dd></div>
+          {job.binding?.approvedAt && <div><dt>Approved</dt><dd>{stamp(job.binding.approvedAt)}</dd></div>}
+          {job.expiresAt && <div><dt>Ends</dt><dd>{stamp(job.expiresAt)}</dd></div>}
+          <div><dt>Retries</dt><dd>{job.policy?.retryMax ?? 0}</dd></div>
+          {limitText(job.policy?.timeoutMs) && <div><dt>Time limit</dt><dd data-testid="time-limit">{limitText(job.policy?.timeoutMs)}</dd></div>}
+          <div><dt>If a run is still going</dt><dd>{({ forbid: "Skip the new one", queue: "Wait for it", replace: "Replace it" } as Record<string, string>)[job.policy?.concurrency ?? "forbid"] ?? job.policy?.concurrency}</dd></div>
+        </dl>
+        {job.notScheduled && active && <Alert tone="warning" title="The clock did not take this job">Nothing will start it until the clock accepts it. Run now still works.</Alert>}
+        <div class="jb-row">
+          {(active || paused) && <Button loading={busy === "run"} onClick={() => void act("run", () => api.runNow(id))} data-testid="run-now"><Icon name="send" size={14} />Run now</Button>}
+          {active && <Button variant="outline" onClick={() => setPause(true)} data-testid="pause-open">Pause</Button>}
+          {paused && <Button variant="outline" loading={busy === "resume"} onClick={() => void act("resume", () => api.resume(id))} data-testid="resume">Resume</Button>}
+          {waiting && <Button onClick={() => setAppr(true)} data-testid="approve-open">Review and approve</Button>}
+        </div>
+        {actErr && <p class="jb-err" role="alert" data-testid="action-error">{actErr.text}</p>}
+      </section>
+      <section class="jb-pane" aria-labelledby="jb-h" data-testid="history">
+        <h2 class="jb-h3" id="jb-h">Run history</h2>
+        {!runs.length ? <p class="jb-note" data-testid="no-runs">No runs yet.</p> : <ul class="jb-runs">{runs.map((r) => <RunItem key={r.id} r={r} onCancel={setCancel} />)}</ul>}
+        {more && <div><Button variant="outline" size="sm" loading={busy === "older"} onClick={() => void older()} data-testid="older">Show older runs</Button></div>}
+      </section>
+      <PauseDialog open={pause} api={api} job={job} onClose={() => setPause(false)} onDone={(j) => { setPause(false); setJob(j); void load(true); }} />
+      {appr && <ApproveDialog job={job} api={api} onClose={() => setAppr(false)} onDone={(j) => { setAppr(false); setJob(j); void load(true); }} />}
+      <Dialog open={!!cancel} onClose={() => setCancel(null)} title="Cancel this run?" description="It stops at the next safe point. A run with effects that already happened is not undone."
+        actions={<><Button variant="ghost" onClick={() => setCancel(null)}>Keep it going</Button><Button variant="danger" onClick={() => { const r = cancel!; setCancel(null); void act("cancel", () => api.cancel(r.id)); }} data-testid="cancel-confirm">Cancel run</Button></>} />
+    </div>
+  );
+}

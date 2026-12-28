@@ -271,3 +271,21 @@ func TestScheduledAndManualRunsHaveSeparateDailyBudgets(t *testing.T) {
 		}
 	}
 }
+
+// R84-01: the scheduler asks how long a workflow may run: its own limit, capped by the operator ceiling at that moment.
+func TestScheduleRuntimeIsTheDefinitionLimitCappedByTheOperator(t *testing.T) {
+	e, _ := delegEnv(t, "standard")
+	alice := sess("A", "alice")
+	e.create(alice, []byte(schedDef))
+	got, err := e.s.ScheduleRuntime(context.Background(), "A", "nightly")
+	if err != nil || got != 30*time.Second {
+		t.Fatalf("%v %v", got, err)
+	}
+	e.setLimits(func(l *Limits) { l.MaxRuntime = 10 * time.Second })
+	if got, _ := e.s.ScheduleRuntime(context.Background(), "A", "nightly"); got != 10*time.Second {
+		t.Fatalf("%v", got)
+	}
+	if _, err := e.s.ScheduleRuntime(context.Background(), "A", "missing"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("%v", err)
+	}
+}

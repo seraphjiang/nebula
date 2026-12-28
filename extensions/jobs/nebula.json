@@ -1,0 +1,14 @@
+{
+  "id": "nebula.jobs",
+  "name": "Jobs",
+  "version": "0.1.0",
+  "description": "See every scheduled job with its state, next run and last run; follow the run history; run a job now; pause it with a reason and an end time; approve the binding of a job that waits for a person. Every action is checked by the server; nothing is offered that the signed-in person does not hold.",
+  "engines": { "nebula": "^0.1.0", "sdk": "^0.1.0" },
+  "coreExtension": true,
+  "web": { "entry": "web/index.js", "styles": ["web/index.css"], "isolation": "shadow" },
+  "contributes": {
+    "nav": [{ "id": "jobs", "title": "Jobs", "route": "/jobs", "icon": "clock", "order": 18, "pageDensity": "dense" }],
+    "help": [{ "id": "jobs", "title": "Jobs: schedules, runs and approvals", "summary": "See what runs on its own, when it runs next, how the last runs went, and which jobs wait for a person.", "order": 24, "routes": ["/jobs"], "keywords": ["schedule", "cron", "pause", "resume", "approve", "run now", "history", "retry", "orphaned"], "content": "web/help/jobs.md", "sections": [{ "id": "list", "title": "The list" }, { "id": "queue", "title": "Needs a person" }, { "id": "one", "title": "One job" }, { "id": "pause", "title": "Pause and resume" }, { "id": "approve", "title": "Approve a job" }] }]
+  },
+  "permissions": ["help:viewer"]
+}

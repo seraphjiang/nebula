@@ -166,7 +166,7 @@ func (s *Service) checkParams(raw json.RawMessage) (json.RawMessage, error) {
 	return canonical(raw), nil
 }
 
-func validatePolicy(p *Policy, level string, retryCeiling int, idempotent bool) (Policy, error) {
+func validatePolicy(p *Policy, level string, retryCeiling int, idempotent bool, maxTimeout time.Duration) (Policy, error) {
 	out := DefaultPolicy()
 	if p == nil {
 		if level == "hardened" {
@@ -195,8 +195,8 @@ func validatePolicy(p *Policy, level string, retryCeiling int, idempotent bool) 
 		return out, validationErr("policy.missed", "skip, run_latest or catch_up")
 	case out.Missed == "catch_up" && level == "hardened":
 		return out, validationErr("policy.missed", "catch up is not allowed at this security level")
-	case out.TimeoutMs < 1000 || out.TimeoutMs > 900000:
-		return out, validationErr("policy.timeoutMs", "1000 to 900000")
+	case out.TimeoutMs < 1000 || out.TimeoutMs > maxTimeout.Milliseconds():
+		return out, validationErr("policy.timeoutMs", fmt.Sprintf("1000 to %d", maxTimeout.Milliseconds()))
 	case len(out.NotifyOnFailure) > 10:
 		return out, validationErr("policy.notifyOnFailure", "at most 10 channels")
 	}
@@ -300,7 +300,7 @@ func (s *Service) CreateJob(ctx context.Context, spec JobSpec, dry bool) (*Job, 
 			return nil, validationErr("identity", "this kind runs as a service identity: {type: service, id}")
 		}
 	}
-	pol, err := validatePolicy(spec.Policy, lvl, s.limits(ctx, p.TenantID).RetryMaxCeiling, kind.Idempotent)
+	pol, err := validatePolicy(spec.Policy, lvl, s.limits(ctx, p.TenantID).RetryMaxCeiling, kind.Idempotent, timeoutCeiling(spec.Kind))
 	if err != nil {
 		return nil, err
 	}
@@ -312,8 +312,11 @@ func (s *Service) CreateJob(ctx context.Context, spec JobSpec, dry bool) (*Job, 
 		if err != nil {
 			return nil, err
 		}
-		wh, err := s.workflowTarget(ctx, p.TenantID, wp)
+		wh, runtime, err := s.workflowTarget(ctx, p.TenantID, wp)
 		if err != nil {
+			return nil, err
+		}
+		if j.Policy.TimeoutMs, err = alignTimeout(spec.Policy, j.Policy.TimeoutMs, runtime); err != nil {
 			return nil, err
 		}
 		// the author must be able to run the workflow now: scheduling it is unattended use of that right (S-094). `write` on the job never implies it.
@@ -365,22 +368,45 @@ func paramFields(raw json.RawMessage) []string {
 	return out
 }
 
-func (s *Service) workflowTarget(ctx context.Context, tenantID string, wp workflowParams) (string, error) {
+// workflowTarget returns the stored definition hash of the workflow and the longest it may run (0 when the store does not say).
+func (s *Service) workflowTarget(ctx context.Context, tenantID string, wp workflowParams) (string, time.Duration, error) {
 	if s.o.Workflows == nil {
-		return "", apierr.New(503, "unavailable", "workflows are not available on this server", "Ask an operator.")
+		return "", 0, apierr.New(503, "unavailable", "workflows are not available on this server", "Ask an operator.")
 	}
 	h, err := s.o.Workflows.ScheduleTarget(ctx, tenantID, wp.WorkflowID, wp.Parameters)
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
-			return "", apierr.NotFound("no such workflow", "It may not exist, or you may not have access to it.")
+			return "", 0, apierr.NotFound("no such workflow", "It may not exist, or you may not have access to it.")
 		}
 		var ae *apierr.Error
 		if errors.As(err, &ae) {
-			return "", err
+			return "", 0, err
 		}
-		return "", apierr.Internal()
+		return "", 0, apierr.Internal()
 	}
-	return h, nil
+	var runtime time.Duration
+	if rl, ok := s.o.Workflows.(WorkflowRuntime); ok {
+		if runtime, err = rl.ScheduleRuntime(ctx, tenantID, wp.WorkflowID); err != nil {
+			return "", 0, apierr.Internal()
+		}
+	}
+	return h, runtime, nil
+}
+
+// alignTimeout derives the time limit of a workflow.run job from the run limit of its workflow (R84-01): none given means the run limit plus
+// a grace; a limit shorter than the run limit is refused, naming both, because the job would cut a run part way and never repeat it.
+func alignTimeout(given *Policy, current int64, runtime time.Duration) (int64, error) {
+	if runtime <= 0 {
+		return current, nil
+	}
+	need := (runtime + workflowTimeoutGrace).Milliseconds()
+	if given == nil || given.TimeoutMs == 0 {
+		return need, nil
+	}
+	if time.Duration(current)*time.Millisecond < runtime {
+		return 0, validationErr("policy.timeoutMs", fmt.Sprintf("%d ms is shorter than the %d ms this workflow may run (run.maxRuntimeMs); use at least %d ms or leave it out", current, runtime.Milliseconds(), runtime.Milliseconds()))
+	}
+	return current, nil
 }
 
 // GetJob returns a job the caller may read; a job the caller may not see answers like a missing one.
@@ -468,8 +494,12 @@ func (s *Service) ApproveJob(ctx context.Context, id, expectHash string) (*Job, 
 		if err != nil {
 			return nil, apierr.Internal()
 		}
-		if wh, err = s.workflowTarget(ctx, p.TenantID, wp); err != nil {
+		var runtime time.Duration
+		if wh, runtime, err = s.workflowTarget(ctx, p.TenantID, wp); err != nil {
 			return nil, err
+		}
+		if runtime > 0 && time.Duration(j.Policy.TimeoutMs)*time.Millisecond < runtime { // the workflow may run longer than when the job was made
+			j.Policy.TimeoutMs = (runtime + workflowTimeoutGrace).Milliseconds()
 		}
 		for _, who := range []string{j.CreatedBy, p.UserID} { // the author and the approver
 			if ok, why := s.workflowExecute(ctx, p.TenantID, who, wp.WorkflowID); !ok {
