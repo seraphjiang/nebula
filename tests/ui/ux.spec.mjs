@@ -145,8 +145,9 @@ test.describe("shell polish (docs/UX-CRITIQUE.md M3, M6, M7)", () => {
     await page.goto("/"); await ready(page);
     const nav = page.getByTestId("main-nav");
     const labels = await nav.locator(".nb-nav-label").allTextContents();
-    // This fixture installs only the hello sample, which now lives in the quiet Samples group instead of under Apps.
-    expect(labels).toEqual(["Workspace", "Samples"]);
+    // The built-in Workflows extension (X41.3) is an app, so it sits under Apps; the hello sample lives in the quiet Samples group instead of under Apps.
+    expect(labels).toEqual(["Apps", "Workspace", "Samples"]);
+    await expect(nav.getByTestId("nav-workflows")).toHaveCount(1);
     await expect(nav.locator('[data-group="samples"]').getByTestId("nav-hello")).toHaveCount(1);
     await page.goto("/settings/datasources"); await ready(page);
     await expect(nav.locator('[aria-current="page"]'), "exactly one nav item is current (Data sources, not Settings too)").toHaveCount(1);
