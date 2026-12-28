@@ -909,3 +909,8 @@ Recommended order across the three: X43.2 and X43.3 first (so new services are b
 - X35.1 design majors accepted, to be written into the docs before X35.2 starts (design agent): R72-03 trigger endpoint pre-auth limits, R72-04 execute on the target for workflow.run jobs, R72-05 author rights cap every job kind (closed alert template, export download rule), R72-06 report source hash in the binding hash.
 - Mediums and minors accepted: R72-07 core sweeper for the dead man's switch, R72-08 explicit empty data source set, R72-09 lockout and credential format, R72-10 manual run key space, R72-11 demoted binder pauses live, R72-12 Sync load and unsupported provider incident, R72-13..16 cron/missed bounds, audit flood, secretRef rules, agent tools session-only, CSV header guard, empty allowlist defaults, plain report names.
 - R74-01 nit: child_not_readable names a grandchild reached through an unreadable workflow; name only a direct child. R74-02 nit: non-admins send GET /v1/auth/users on every workflow page (403 noise); call it only for admins (X41.3 agent).
+
+### Reviewer pass 75 (service identities X35.3a/b), delegated to the X35.3 agent; credentials stay off meanwhile
+- R75-01 major: SDK host guard has no /v1/service-identities entry; an extension without an access permission can obtain a secret. Guard writes and GET credentials under access:admin from the spec flags, with a spec-driven coverage test.
+- R75-02 minor: OIDC and proxy JIT users skip the svc: prefix and identity-name checks; one shared username check.
+- R75-03 nit: blocked source refuses valid credentials on shared egress. R75-04 nit: throttle touchCred writes, cap kid-flood delays.
