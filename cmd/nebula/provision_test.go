@@ -73,6 +73,7 @@ func startProvisionServerWith(t *testing.T, corePerms string) *provEnv {
 	l.Close()
 	var stderr lockedBuf
 	srv := exec.Command(bin, "serve", "--dev", "--addr", addr, "--home", dir, "--extensions", exts, "--base-path", "/nb")
+	srv.Env = append(os.Environ(), "NEBULA_DEV_LOCAL_ONLY=1")
 	srv.Stderr = &stderr
 	if err := srv.Start(); err != nil {
 		t.Fatal(err)

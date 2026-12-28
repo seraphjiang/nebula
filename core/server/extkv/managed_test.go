@@ -1000,3 +1000,33 @@ func TestManagedTenantCreateOnTakenKeyIsAudited(t *testing.T) {
 		t.Fatalf("audit rows: %d", n)
 	}
 }
+
+// R53-01: a sharee with write edits a document they read under the stored key; the owner still reads the id they chose.
+func TestManagedShareeWriteKeepsOwnersAlias(t *testing.T) {
+	e := newMEnv(t, "alice", "bob")
+	if _, err := e.kv.Put(bg, alice, dash, "user", "dashboards:mine", json.RawMessage(`{"id":"mine","name":"v1"}`)); err != nil {
+		t.Fatal(err)
+	}
+	stored := e.stored(alice, "dashboards:mine")
+	ref := authz.Ref{Tenant: "A", Type: "nebula.dashboards.dashboard", ID: stored}
+	if _, err := e.eng.Grant(bg, authz.FromTenant(alice), ref, authz.GrantSpec{Kind: authz.KindUser, ID: "bob", Level: authz.Write}); err != nil {
+		t.Fatal(err)
+	}
+	it, _ := e.kv.Get(bg, bob, dash, "tenant", stored)
+	if it == nil || !strings.Contains(string(it.Value), `"id":"`+strings.TrimPrefix(stored, "dashboards:")+`"`) {
+		t.Fatalf("sharee reads: %+v", it)
+	}
+	// bob writes back what he read, edited
+	edited := strings.Replace(string(it.Value), "v1", "v2", 1)
+	if _, err := e.kv.Put(bg, bob, dash, "tenant", stored, json.RawMessage(edited)); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := e.kv.Get(bg, alice, dash, "user", "dashboards:mine")
+	if got == nil || !strings.Contains(string(got.Value), `"id":"mine"`) || !strings.Contains(string(got.Value), "v2") {
+		t.Fatalf("owner reads %+v", got)
+	}
+	// and bob still reads it under the stored key
+	if g, _ := e.kv.Get(bg, bob, dash, "tenant", stored); g == nil || !strings.Contains(string(g.Value), `"id":"`+strings.TrimPrefix(stored, "dashboards:")+`"`) {
+		t.Fatalf("sharee re-reads %+v", g)
+	}
+}

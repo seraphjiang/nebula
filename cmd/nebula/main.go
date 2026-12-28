@@ -141,6 +141,9 @@ func serve(args []string) error {
 			log.Error("SECURITY: a looser value for a security setting was ignored; the stricter stored value stays in force (health is degraded)", "key", a.Key, "requested", a.Requested, "kept", a.Kept, "source", a.Source)
 		}
 	}
+	if err := checkDevSurfaces(cfg, log); err != nil {
+		return err
+	}
 	home, addr, extDir := cfg.String("server.home"), cfg.String("server.addr"), cfg.String("server.extensions_dir")
 	basePath, dev, unsigned := cfg.String("server.base_path"), cfg.Bool("server.dev"), cfg.Bool("extensions.allow_unsigned")
 	tokensFile, secretFile := cfg.String("auth.tokens_file"), cfg.String("auth.proxy_secret_file")

@@ -280,6 +280,11 @@ func (s *Service) mPut(ctx context.Context, p tenant.Principal, m ManagedKey, sc
 			}
 			return nil, authz.APIError(&authz.DenialError{Hidden: d.Hidden, Reason: d.Reason})
 		}
+		if owner != "" && owner != p.UserID {
+			// R53-01: a sharee reads the document under the stored key, so their copy carries that key as its id. Writing it back must
+			// not change what the owner reads: restore the id the owner knows (their alias, or the stored key when it never had one).
+			value = rewriteValueID(value, "", s.ownerID(ctx, p.TenantID, m, owner, key))
+		}
 	case scope == "user":
 		mine, err := s.acl.Filter(ctx, ap, authz.Read, m.Type)
 		if err != nil {
@@ -390,6 +395,16 @@ func (s *Service) aliasFor(ctx context.Context, p tenant.Principal, m ManagedKey
 		return ""
 	}
 	return in
+}
+
+// ownerID is the id (without the managed prefix) the owner of a document stored under key sees in its id field: the alias they chose
+// when one exists, else the stored key.
+func (s *Service) ownerID(ctx context.Context, tenantID string, m ManagedKey, owner, key string) string {
+	var alias string
+	if s.db.QueryRowContext(ctx, `SELECT key FROM ext_kv_alias WHERE tenant=? AND ext=? AND owner=? AND internal=?`, tenantID, m.Ext, owner, key).Scan(&alias) == nil && alias != "" {
+		return strings.TrimPrefix(alias, m.Prefix)
+	}
+	return strings.TrimPrefix(key, m.Prefix)
 }
 
 // ResolveManaged maps the id a person chose for a managed document of resource type typ to the key it is stored under (their alias),

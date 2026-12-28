@@ -55,7 +55,7 @@ async function startServer(basePath = "") {
   const port = await freePort();
   const args = ["serve", "--dev", "--addr", `127.0.0.1:${port}`, "--home", dir, "--extensions", extDir];
   if (basePath) args.push("--base-path", basePath);
-  const p = spawn(bin, args, { stdio: ["ignore", "ignore", "pipe"] });
+  const p = spawn(bin, args, { stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, NEBULA_DEV_LOCAL_ONLY: "1" } }); // --dev behind a base path needs the local-only statement (R49-03b)
   procs.push(p);
   let log = "";
   p.stderr.on("data", (d) => (log += d));

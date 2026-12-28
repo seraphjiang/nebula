@@ -97,6 +97,13 @@ test.describe("Help covers every core page", () => {
     const covers = page.getByTestId("help-covers");
     for (const t of ["Dashboards", "Data sources", "Extensions", "Settings", "Search", "Sample data", "Feedback"]) await expect(covers).toContainText(t);
     // a page that has a guide gets no such note, and the plain index (no page) states the coverage without naming a page
+    // R54-08: words smuggled in through the address are never shown as help copy; only a label the shell shows is
+    await page.goto(srv.url + "/help?from=%2Fhello&page=Call%20555-0100%20for%20your%20prize");
+    await expect(page.getByTestId("help-no-guide")).toContainText("Hello");
+    await expect(page.getByTestId("help-no-guide")).not.toContainText("prize");
+    await page.goto(srv.url + "/help?from=%2Fnowhere-known&page=Call%20555-0100%20for%20your%20prize");
+    await expect(page.getByTestId("help-no-guide")).not.toContainText("prize");
+    await expect(page.getByTestId("help-no-guide")).not.toContainText("nowhere-known");
     await page.goto(srv.url + "/help");
     await expect(page.getByTestId("help-covers")).toBeVisible();
     await expect(page.getByTestId("help-no-guide")).toHaveCount(0);

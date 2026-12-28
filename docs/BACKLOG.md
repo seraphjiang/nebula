@@ -736,4 +736,4 @@ Recommended order across the three: X43.2 and X43.3 first (so new services are b
 
 ### Reviewer pass 53 (2026-12-28) — verified R52-01..05 and the UX lane A sandbox change (no isolation regression); details in the review feedback file 20261228-pass53
 - [ ] R53-01 (nit, verify) A sharee with write receives the document with `id` rewritten to the stored key and writes it back unchanged, so the owner then reads an `id` field that is the stored key, not their alias. Restore the owner's alias on a non-owner write, or ignore the `id` field on write; add a test.
-- [ ] R53-02 (nit) Dockerfile `golang:${GO_VERSION}` and distroless tags are floating; `dependabot.yml` has no docker ecosystem. Pin by digest and add the ecosystem.
+- [x] R53-02 (nit) Dockerfile `golang:${GO_VERSION}` and distroless tags are floating; `dependabot.yml` has no docker ecosystem. Pin by digest and add the ecosystem.
