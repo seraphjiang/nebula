@@ -8,3 +8,4 @@ export {
   checkManifest, checkPermissions, checkBundleBudget, checkCommands, checkNoSecretsAccepted, checkIsolation, checkA11y,
   checkUninstallCleanup, runConformance, assertConformance, formatResults, readManifest,
 } from "./conformance.mjs";
+export { conformScheduler, conformJob } from "./scheduler.mjs";

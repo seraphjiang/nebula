@@ -169,6 +169,8 @@ type env struct {
 	proxies []netip.Prefix
 	lim     Limits
 	limMu   sync.Mutex
+	dir     string  // the data directory: a restart opens the same one (chaos suite)
+	opts    Options // the options the service was opened with
 }
 
 func (e *env) now() time.Time { e.clock.Lock(); defer e.clock.Unlock(); return e.clock.t }
@@ -203,7 +205,8 @@ func newEnv(t *testing.T, opts ...envOpt) *env {
 	for _, f := range opts {
 		f(&o, e)
 	}
-	s, err := Open(t.TempDir(), o)
+	e.dir, e.opts = t.TempDir(), o
+	s, err := Open(e.dir, o)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,3 +270,12 @@ func (e *env) sendEnv(en Envelope, from string) (*TriggerResult, error) {
 	b, _ := jsonMarshal(en)
 	return e.s.Trigger(context.Background(), TriggerRequest{Body: b, RemoteAddr: from + ":4000", Header: http.Header{}})
 }
+
+// drainAll dispatches until the queue is empty: runs of one job under "queue" start one after another.
+func (e *env) drainAll() {
+	for i := 0; i < 20; i++ {
+		e.drain()
+	}
+}
+
+func ctxBG() context.Context { return context.Background() }

@@ -66,6 +66,9 @@ var (
 // ---- jobs ----
 
 func (d *db) insertJob(ctx context.Context, j *Job) error {
+	if err := faultAt("db.write"); err != nil {
+		return err
+	}
 	b, err := json.Marshal(j)
 	if err != nil {
 		return err
@@ -77,6 +80,9 @@ func (d *db) insertJob(ctx context.Context, j *Job) error {
 
 // updateJob replaces the job when the stored version equals expect, and stores j with version expect+1.
 func (d *db) updateJob(ctx context.Context, j *Job, expect int64) error {
+	if err := faultAt("db.write"); err != nil {
+		return err
+	}
 	j.Version = expect + 1
 	b, err := json.Marshal(j)
 	if err != nil {
@@ -144,6 +150,9 @@ func (d *db) countJobs(ctx context.Context, tenantID string) (int, error) {
 // ---- runs ----
 
 func (d *db) insertRun(ctx context.Context, r *Run) error {
+	if err := faultAt("db.write"); err != nil {
+		return err
+	}
 	b, err := json.Marshal(r)
 	if err != nil {
 		return err
@@ -157,6 +166,9 @@ func (d *db) insertRun(ctx context.Context, r *Run) error {
 }
 
 func (d *db) updateRun(ctx context.Context, r *Run) error {
+	if err := faultAt("db.write"); err != nil {
+		return err
+	}
 	b, err := json.Marshal(r)
 	if err != nil {
 		return err
