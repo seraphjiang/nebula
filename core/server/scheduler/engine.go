@@ -530,7 +530,11 @@ func (s *Service) count(j *Job, f func(*summary)) {
 		x = &summary{tenant: j.Tenant, job: j.ID, hour: h}
 		s.eng.sums[k] = x
 	}
+	failed, denied := x.failed, x.denied
 	f(x)
+	if d, dd := x.failed-failed, x.denied-denied; d > 0 || dd > 0 {
+		s.met.add(j.Tenant, func(m *Metrics) { m.RunsFailed += int64(d); m.RunsDenied += int64(dd) })
+	}
 }
 
 func (s *Service) flushSummaryLocked(x *summary) {

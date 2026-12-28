@@ -120,6 +120,12 @@ func init() {
 			if env.Services.Identity != nil {
 				o.Principals = schedulerPrincipals{env.Services.Identity}
 			}
+			o.OnHealth = schedulerLagSignal(func() lagSignaler {
+				if currentNotify == nil {
+					return nil
+				}
+				return currentNotify
+			})
 			wt := &workflowTargets{svc: currentWorkflow}
 			o.Workflows = wt
 			if currentWorkflow != nil {

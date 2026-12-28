@@ -90,18 +90,11 @@ func (s *Service) Signal(ctx context.Context, tn, name, template string, vars ma
 	return sent
 }
 
-// Degraded reports that a system notice could not be delivered (the channel that carries them is failing): Home shows a banner and /healthz a
-// `notify: degraded` field (NOTIFICATIONS 12).
+// Degraded reports that a system notice could not be delivered (the channel that carries them is failing): Home shows a banner, read from the authenticated
+// channel list (`degraded`). It is per workspace and never on the unauthenticated /healthz (R89-03).
 func (s *Service) Degraded(ctx context.Context, tn string) bool {
 	ok, _ := s.db.flagWithin(ctx, tn, "degraded", "system", s.o.Now().UTC(), 1<<62)
 	return ok
-}
-
-// DegradedAny reports whether any tenant is degraded (for the unauthenticated /healthz status, which carries no tenant detail).
-func (s *Service) DegradedAny() bool {
-	var n int
-	_ = s.db.QueryRow(`SELECT COUNT(*) FROM nt_flag WHERE kind='degraded'`).Scan(&n)
-	return n > 0
 }
 
 func (s *Service) setDegraded(ctx context.Context, tn string, on bool) {

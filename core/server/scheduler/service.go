@@ -211,6 +211,7 @@ type Service struct {
 	replayMu sync.Mutex
 	replays  map[string]*replayCount
 	lag      lagTable
+	met      counters
 }
 
 type replayCount struct {

@@ -165,6 +165,9 @@ func TestSystemSignalsAreRateLimitedByNameAndNeverLoop(t *testing.T) {
 	if !e.svc.Degraded(ctx, "A") {
 		t.Error("a system notice that cannot be delivered must mark the tenant degraded")
 	}
+	if e.svc.Degraded(ctx, "B") { // R89-03: one workspace's failing system channel says nothing about another
+		t.Error("the degraded mark of one tenant leaked to another")
+	}
 	var loops int
 	_ = e.svc.db.QueryRow(`SELECT COUNT(*) FROM nt_delivery WHERE template='system.channel_failing'`).Scan(&loops)
 	if loops != 0 {

@@ -2363,7 +2363,7 @@ paths:
       summary: Scheduled jobs the caller may read.
       x-nebula-mcp: { readOnly: true }
       responses:
-        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/SchedulerJob" } }, health: { $ref: "#/components/schemas/SchedulerHealth" } } } } } }
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/SchedulerJob" } }, health: { $ref: "#/components/schemas/SchedulerHealth" }, lag: { $ref: "#/components/schemas/SchedulerLag" }, metrics: { $ref: "#/components/schemas/SchedulerMetrics" } } } } } }
         default: { $ref: "#/components/responses/Error" }
     post:
       operationId: createJob
@@ -2506,7 +2506,7 @@ paths:
       tags: [notify]
       summary: The notification channels the caller may read (an administrator, an owner or a grant). Metadata and health only, never a secret.
       responses:
-        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/NotifyChannel" } } } } } } }
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/NotifyChannel" } }, degraded: { type: boolean, description: "A system notice of this workspace could not be delivered; the banner on Home. Per workspace, never on /healthz." } } } } } }
         default: { $ref: "#/components/responses/Error" }
     post:
       operationId: createNotifyChannel
@@ -4252,6 +4252,22 @@ components:
         workflowChanged: { type: boolean, description: "A workflow job that waits for approval: the workflow was edited or may run longer since the job was made. hash and policy.timeoutMs are then the values approval checks now" }
         notScheduled: { type: boolean, description: The clock refused this job (provider incident); it stays active but nothing will start it. }
         lastRun: { $ref: "#/components/schemas/SchedulerRun" }
+    SchedulerLag:
+      type: object
+      description: How late the clock of this workspace is, found by the core's own sweep (not by a provider or a job). State ok, scheduler_lag (late) or scheduler_down.
+      properties:
+        state: { enum: [ok, scheduler_lag, scheduler_down] }
+        lagSeconds: { type: integer }
+        jobsLate: { type: integer }
+        since: { type: string, format: date-time }
+    SchedulerMetrics:
+      type: object
+      description: Counters of this workspace since the server started (runs_failed, runs_denied, occurrences_missed) and the lag now. Counts only.
+      properties:
+        runsFailed: { type: integer }
+        runsDenied: { type: integer }
+        occurrencesMissed: { type: integer }
+        lagSeconds: { type: integer }
     SchedulerHealth:
       type: object
       required: [state]
