@@ -1018,3 +1018,10 @@ Recommended order across the three: X43.2 and X43.3 first (so new services are b
 - [x] R89-01 (minor) dispatcher and storm sweep read config without a tenant (wire_notify.go cf.For(ctx) with no principal): tenant receivers, limits and retry maximum ignored. Owner: service identity agent. DONE (branch worktree-x34-2d1): `notifyView` in `cmd/nebula/wire_notify.go` puts the tenant argument into the context; test `wire_notify_test.go`.
 - [x] R89-02 (nit) the local-use NAT64 prefix 64:ff9b:1::/48 passes the egress policy. Owner: same. DONE (branch worktree-x34-2d1): 64:ff9b:1::/48 is in `netguard.reserved`; table tests.
 - [ ] R89-03 (nit) RecheckJob/OnHealth/LagOverall unwired (in progress under X35.7d); `/healthz` degraded is instance wide, flipped by one tenant's failed system channel. Owner: scheduler agent.
+
+### Reviewer pass 90 (2026-12-28)
+- [x] R89-01..03 verified fixed.
+- [ ] R90-02 (major, before the evaluator X34.2e ships) an error round or series-cap round steps every existing instance as nodata (a firing alert resolved with a notification when noData is ok, or silently left firing). Owner: service identity agent, first in the 2d-2 branch.
+- [ ] R90-01 (minor) a `savedQuery` rule is accepted with no data source, read check or hash; refuse (422) until X34.2e resolves it.
+- [ ] R90-03 (minor) `ApproveGroup` reads the rules twice and never recomputes the hash; recompute in one transaction.
+- [ ] R90-04 (nit) alerting `Open` must refuse to start without Authz.
