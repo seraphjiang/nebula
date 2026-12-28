@@ -89,6 +89,17 @@ func WithAllowlist(ctx context.Context, ids []string) context.Context {
 	return context.WithValue(ctx, allowKey{}, ids)
 }
 
+type shadowKey struct{}
+
+// WithShadow marks a query as a shadow run of the query engine (R63-04): it is a second execution of a request the person already made,
+// so it does not use the person's cost guard budget a second time, and its audit row says "shadow". Only server code can set it (an
+// unexported context key); nothing a client sends is read as this mark.
+func WithShadow(ctx context.Context) context.Context {
+	return context.WithValue(ctx, shadowKey{}, true)
+}
+
+func isShadow(ctx context.Context) bool { v, _ := ctx.Value(shadowKey{}).(bool); return v }
+
 func allowlist(ctx context.Context) ([]string, bool) {
 	if p, ok := tenant.PrincipalFrom(ctx); ok && p.Datasources != nil {
 		return p.Datasources, true
@@ -397,6 +408,9 @@ func (s *Service) audit(ctx context.Context, e AuditEvent) {
 	p, _ := tenant.PrincipalFrom(ctx)
 	e.Tenant, e.User, e.Time = p.TenantID, p.UserID, time.Now().UTC()
 	e.Source = tenant.SourceFrom(ctx)
+	if isShadow(ctx) {
+		e.Source = "shadow"
+	}
 	if len(e.Query) > 2048 {
 		e.Query = e.Query[:2048] + "...(truncated)"
 	}
@@ -886,8 +900,29 @@ func redact(msg string, secrets map[string]string) string {
 			msg = strings.ReplaceAll(msg, v, "[redacted]")
 		}
 	}
-	out, _ := rdx.Floor(msg, "[redacted]")
-	return out
+	return rdx.Credentials(msg)
+}
+
+// redactAPI returns e with every text passed through redact (R63-01: a connector may build an apierr from upstream text, which
+// must not skip the rule). The status and the code stay; the error is copied, never changed in place; an unchanged error is returned as it is.
+func redactAPI(e *apierr.Error, secrets map[string]string) *apierr.Error {
+	msg, hint := redact(e.Message, secrets), redact(e.Hint, secrets)
+	changed := msg != e.Message || hint != e.Hint
+	det, copied := e.Details, false
+	for i, d := range e.Details {
+		if iss := redact(d.Issue, secrets); iss != d.Issue {
+			if !copied {
+				det, copied = append([]apierr.Detail(nil), e.Details...), true
+			}
+			det[i].Issue, changed = iss, true
+		}
+	}
+	if !changed {
+		return e
+	}
+	out := *e
+	out.Message, out.Hint, out.Details = msg, hint, det
+	return &out
 }
 
 type result struct {
@@ -921,7 +956,7 @@ func (s *Service) run(ctx context.Context, f func(ctx context.Context) ([]connec
 func (s *Service) mapErr(ctx context.Context, err error, secrets map[string]string) error {
 	var ae *apierr.Error
 	if errors.As(err, &ae) {
-		return err
+		return redactAPI(ae, secrets)
 	}
 	if errors.Is(err, connector.ErrBackendUnavailable) {
 		return apierr.New(http.StatusNotImplemented, "datasource_type_backend_unavailable", redact(err.Error(), secrets), "Install or enable a build of the extension that includes its server component.")
@@ -1048,7 +1083,7 @@ func (s *Service) query(ctx context.Context, id string, req QueryRequest) (*Quer
 	hardCap, _ := s.limits(ctx)
 	limit = min(limit, hardCap)
 	cr.MaxRows = limit
-	if s.cfg.Guard != nil {
+	if s.cfg.Guard != nil && !isShadow(ctx) {
 		release, gerr := s.cfg.Guard.Admit(ctx, p.TenantID, p.TokenID, EstimateCost(limit, cr.From, cr.To))
 		if gerr != nil {
 			ev.Outcome, ev.Error = "denied", apierr.From(gerr).Code

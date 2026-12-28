@@ -109,6 +109,8 @@ type Request struct {
 	// checks against it are in place so no consumer changes later. A non empty restriction is enforced or refused, never ignored.
 	Restrict *Restriction `json:"-"`
 	Caller   Caller       `json:"caller,omitempty"`
+	// Shadow marks the second execution of shadow mode: it takes no concurrency slot of the tenant and its audit row says so (R63-04).
+	Shadow bool `json:"-"`
 }
 
 // SourcePlan describes one resolved source. Text is the user's query after normalization, never an injected predicate.
@@ -144,6 +146,7 @@ type AuditEvent struct {
 	Correlation    string
 	Caller         Caller
 	Mode           string // the server mode the request ran under
+	Shadow         bool   // a shadow run: the answer was not returned to anyone
 	Datasource     string
 	DatasourceType string
 	Language       string

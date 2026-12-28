@@ -221,7 +221,7 @@ func sqlProjectionOnly(text string, rules map[string]string) (bool, map[string]s
 		distinct = distinct || list[0].text == "distinct"
 		list = list[1:]
 	}
-	restrictedSelected := false
+	restrictedSelected, star := false, false
 	var items [][]tok
 	d, cur := 0, []tok{}
 	for _, t := range list {
@@ -245,10 +245,17 @@ func sqlProjectionOnly(text string, rules map[string]string) (bool, map[string]s
 		}
 		// plain star
 		if len(it) == 1 && it[0].kind == kPunct && it[0].text == "*" {
+			star = true
 			continue
 		}
 		if len(it) == 2 && it[0].kind == kWord && strings.HasSuffix(it[0].text, ".") && it[1].text == "*" {
+			star = true
 			continue
+		}
+		for i, t := range it { // any other star form (tuple(*), * with a modifier): not a plain projection; count(*) selects no column
+			if t.kind == kPunct && t.text == "*" && !isCountStar(it, i) {
+				return false, nil
+			}
 		}
 		isName := func(t tok) bool { return t.kind == kWord || t.kind == kIdent }
 		var name, alias string
@@ -287,8 +294,23 @@ func sqlProjectionOnly(text string, rules map[string]string) (bool, map[string]s
 			}
 		}
 	}
+	if star {
+		// R63-02: a star projects columns the query never names, so a position, ALL or a tuple of the star reaches the restricted one
+		if distinct {
+			return false, nil
+		}
+		for i, t := range ts {
+			if t.kind == kWord && (t.text == "tuple" || t.text == "replace" || t.text == "exclude" || t.text == "rename" || t.text == "transform") {
+				return false, nil
+			}
+			if t.kind == kPunct && t.text == "*" && i > end && !isCountStar(ts, i) { // outside the select list only count(*) is a star that selects no column
+				return false, nil
+			}
+		}
+	}
 	if from >= 0 {
 		ordinals := false
+		byAfterLimit := false
 		for _, t := range ts[from:] {
 			if mentions(t, rules, aliases) {
 				return false, nil
@@ -299,9 +321,16 @@ func sqlProjectionOnly(text string, rules map[string]string) (bool, map[string]s
 					ordinals = true
 				case "limit", "offset", "settings", "format", "having":
 					ordinals = false
+					byAfterLimit = t.text == "limit"
+				case "by":
+					if byAfterLimit { // LIMIT n BY 2
+						ordinals = true
+					}
 				default:
-					if ordinals && restrictedSelected && t.text != "" && t.text[0] >= '0' && t.text[0] <= '9' {
-						return false, nil // ORDER BY 1 / GROUP BY 1 names a restricted select item by position
+					if ordinals && (restrictedSelected || star) {
+						if t.text != "" && t.text[0] >= '0' && t.text[0] <= '9' || t.text == "all" {
+							return false, nil // ORDER BY 1, GROUP BY 1, ORDER BY ALL name a hidden select item by position
+						}
 					}
 				}
 			}
@@ -384,4 +413,8 @@ func promqlNoMention(text string, rules map[string]string) (bool, map[string]str
 		}
 	}
 	return true, map[string]string{}
+}
+
+func isCountStar(ts []tok, i int) bool {
+	return i >= 2 && i+1 < len(ts) && ts[i-1].text == "(" && ts[i-2].kind == kWord && ts[i-2].text == "count" && ts[i+1].text == ")"
 }

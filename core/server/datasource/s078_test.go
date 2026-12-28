@@ -6,7 +6,9 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
+	"nebula.dev/nebula/core/server/apierr"
 	"nebula.dev/nebula/core/server/connector"
 	"nebula.dev/nebula/core/server/datasource"
 )
@@ -16,10 +18,19 @@ import (
 
 type errConn struct {
 	langFake
-	msg atomic.Pointer[string]
+	msg   atomic.Pointer[string]
+	asAPI atomic.Bool // R63-01: the built in clickhouse and cloudwatch connectors build an apierr from upstream text
 }
 
-func (c *errConn) err() error { return errors.New(*c.msg.Load()) }
+func (c *errConn) err() error {
+	if c.asAPI.Load() {
+		m := *c.msg.Load()
+		e := apierr.New(502, "datasource_error", m, "upstream said: "+m)
+		e.Details = []apierr.Detail{{Path: "upstream", Issue: m}}
+		return e
+	}
+	return errors.New(*c.msg.Load())
+}
 func (c *errConn) Query(context.Context, connector.Instance, connector.Request) ([]connector.Frame, error) {
 	return nil, c.err()
 }
@@ -45,12 +56,23 @@ var driverErrors = []struct {
 }
 
 func TestBackendErrorTextIsRedactedOnEveryServicePath(t *testing.T) {
+	for _, asAPI := range []bool{false, true} {
+		name := "plain error"
+		if asAPI {
+			name = "apierr built from upstream text"
+		}
+		t.Run(name, func(t *testing.T) { backendErrorTable(t, asAPI) })
+	}
+}
+
+func backendErrorTable(t *testing.T, asAPI bool) {
 	var ec *errConn
 	e := newEnv(t, func(c *datasource.Config) {
 		ec = &errConn{langFake: langFake{typ: "errtype", langs: []string{"sql"}, caps: []string{"logs"}}}
 		c.Registry.Register(ec)
 		c.Health = func() datasource.HealthSettings { return datasource.HealthSettings{} }
 	})
+	ec.asAPI.Store(asAPI)
 	r := mk(e, "admin-a", "errtype", "bad", nil)
 	e.want(r, 201, "")
 	id := r.JSON["id"].(string)
@@ -103,26 +125,40 @@ func TestBackendErrorTextIsRedactedOnEveryServicePath(t *testing.T) {
 }
 
 func TestHealthProbeRedactsBackendErrors(t *testing.T) {
-	var ec *errConn
-	e := newEnv(t, func(c *datasource.Config) {
-		ec = &errConn{langFake: langFake{typ: "errtype", langs: []string{"sql"}, caps: []string{"logs"}}}
-		c.Registry.Register(ec)
-		c.Health = func() datasource.HealthSettings {
-			return datasource.HealthSettings{Interval: 1, Concurrency: 2, PerTenant: 2, RefreshMin: 0}
+	for _, asAPI := range []bool{false, true} {
+		var ec *errConn
+		e := newEnv(t, func(c *datasource.Config) {
+			ec = &errConn{langFake: langFake{typ: "errtype", langs: []string{"sql"}, caps: []string{"logs"}}}
+			c.Registry.Register(ec)
+			c.HealthTick = 5 * time.Millisecond
+			c.Health = func() datasource.HealthSettings {
+				return datasource.HealthSettings{Interval: time.Hour, Concurrency: 2, PerTenant: 2}
+			}
+		})
+		ec.asAPI.Store(asAPI)
+		msg := `pq: password authentication failed (postgres://app:hunter2hunter2@db.internal:5432/prod) host=db.internal password=hunter2hunter2`
+		ec.msg.Store(&msg)
+		e.want(mk(e, "admin-a", "errtype", "bad", nil), 201, "")
+		var message string
+		eventually(t, "the failed probe shows up", func() bool {
+			h := e.do("GET", "/v1/datasources/health", "admin-a", nil)
+			if strings.Contains(string(h.Raw), "hunter2hunter2") {
+				t.Fatalf("apierr=%v: health returns the password: %s", asAPI, h.Raw)
+			}
+			for _, it := range h.JSON["items"].([]any) {
+				if m, _ := it.(map[string]any)["message"].(string); m != "" && it.(map[string]any)["status"] == "error" {
+					message = m
+					return true
+				}
+			}
+			return false
+		})
+		// the administrator still gets the useful text, with the credentials removed
+		if !strings.Contains(message, "password authentication failed") || strings.Contains(message, "hunter2") {
+			t.Fatalf("apierr=%v: admin message %q", asAPI, message)
 		}
-	})
-	msg := driverErrors[0].msg
-	ec.msg.Store(&msg)
-	r := mk(e, "admin-a", "errtype", "bad", nil)
-	e.want(r, 201, "")
-	rr := e.do("POST", "/v1/datasources/health/refresh", "admin-a", nil)
-	h := e.do("GET", "/v1/datasources/health", "admin-a", nil)
-	for _, x := range []resp{rr, h} {
-		if strings.Contains(string(x.Raw), "hunter2hunter2") {
-			t.Fatalf("health returns the password: %s", x.Raw)
+		if strings.Contains(e.logs.String(), "hunter2hunter2") {
+			t.Fatalf("log: %s", e.logs.String())
 		}
-	}
-	if strings.Contains(e.logs.String(), "hunter2hunter2") {
-		t.Fatalf("log: %s", e.logs.String())
 	}
 }
