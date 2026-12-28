@@ -1015,6 +1015,6 @@ Recommended order across the three: X43.2 and X43.3 first (so new services are b
 
 ### Reviewer pass 89 (2026-12-28)
 - [x] R88-01..04 verified fixed. X34.2c and X35.2f/X35.7d: no bypass.
-- [ ] R89-01 (minor) dispatcher and storm sweep read config without a tenant (wire_notify.go cf.For(ctx) with no principal): tenant receivers, limits and retry maximum ignored. Owner: service identity agent.
-- [ ] R89-02 (nit) the local-use NAT64 prefix 64:ff9b:1::/48 passes the egress policy. Owner: same.
+- [x] R89-01 (minor) dispatcher and storm sweep read config without a tenant (wire_notify.go cf.For(ctx) with no principal): tenant receivers, limits and retry maximum ignored. Owner: service identity agent. DONE (branch worktree-x34-2d1): `notifyView` in `cmd/nebula/wire_notify.go` puts the tenant argument into the context; test `wire_notify_test.go`.
+- [x] R89-02 (nit) the local-use NAT64 prefix 64:ff9b:1::/48 passes the egress policy. Owner: same. DONE (branch worktree-x34-2d1): 64:ff9b:1::/48 is in `netguard.reserved`; table tests.
 - [ ] R89-03 (nit) RecheckJob/OnHealth/LagOverall unwired (in progress under X35.7d); `/healthz` degraded is instance wide, flipped by one tenant's failed system channel. Owner: scheduler agent.
