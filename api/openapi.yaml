@@ -27,6 +27,7 @@ tags:
   - { name: migrate }
   - { name: access }
   - { name: workflows }
+  - { name: service-identities }
 paths:
   /healthz:
     get:
@@ -45,6 +46,7 @@ paths:
       summary: Release version of this server
       description: The release version x.y.z of the running binary (stamped from the VERSION file at build time, `0.1.0-dev` when unstamped) and the version of this API description.
       x-nebula-scope: read
+      x-nebula-service: true
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [version], properties: { version: { type: string, description: Release version x.y.z of the server }, apiVersion: { type: string, description: Version of this OpenAPI document } } } } } }
         default: { $ref: "#/components/responses/Error" }
@@ -161,6 +163,7 @@ paths:
       operationId: listDatasources
       x-nebula-scope: read
       x-nebula-authz: { check: allowlist }
+      x-nebula-service: true
       tags: [datasources]
       x-nebula-mcp: { readOnly: true }
       parameters: [ { name: type, in: query, schema: { type: string } }, { $ref: "#/components/parameters/Cursor" }, { $ref: "#/components/parameters/Limit" } ]
@@ -2093,6 +2096,120 @@ paths:
         "204": { description: Revoked }
         default: { $ref: "#/components/responses/Error" }
   # <<< paths:X41.2a
+  # >>> paths:X35.3 (service identities, docs/SERVICE-IDENTITIES.md). Every operation is for a signed-in person; none carries x-nebula-service.
+  /v1/service-identities:
+    get:
+      operationId: listServiceIdentities
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: read
+      tags: [service-identities]
+      summary: The service identities the caller may see (owner, grant or administrator). Metadata only, never a credential or a hash.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/ServiceIdentity" } } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createServiceIdentity
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: admin
+      x-nebula-session-only: true
+      tags: [service-identities]
+      summary: Create a service identity (an account for unattended work; it cannot sign in and owns nothing). Needs the admin permission and a signed-in session, step-up at standard and strict, four eyes at hardened. Not an MCP tool.
+      description: >
+        Scopes come from the service scope set (read, query, write, run; never admin, agent or approve:auto) and `write` only for the purpose kinds workflow and ci.
+        `datasources` is required: list the data sources, or send [] for none. A missing or null list is refused; an empty list never means all.
+        The identity starts without a credential.
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [name, purpose, purposeKind, scopes, datasources], properties: {
+          name: { type: string, minLength: 3, maxLength: 40, pattern: "^[a-z][a-z0-9-]{2,39}$" },
+          purpose: { type: string, minLength: 3, maxLength: 500 },
+          purposeKind: { enum: [report, alert, workflow, ci, other] },
+          scopes: { type: array, maxItems: 4, items: { enum: [read, query, write, run] } },
+          datasources: { type: array, maxItems: 200, items: { type: string, maxLength: 128 }, description: "Data source ids, \"*\" for all (open and standard only), [] for none. Required." },
+          allowedSources: { type: array, maxItems: 20, items: { type: string, maxLength: 64 }, description: Address ranges the credential may be used from (optional) },
+          expiresInDays: { type: integer, minimum: 0, maximum: 365, description: "0 means the ceiling of the security level" } } } } }
+      responses:
+        "200": { description: Created (or validated, with dryRun), content: { application/json: { schema: { $ref: "#/components/schemas/ServiceIdentity" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/service-identities/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, pattern: "^si_[a-z2-7]{26}$" } }
+    get:
+      operationId: getServiceIdentity
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: read
+      tags: [service-identities]
+      summary: One service identity (needs read on it; hidden otherwise). The state reads expired once the date has passed.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ServiceIdentity" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    patch:
+      operationId: updateServiceIdentity
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: write
+      x-nebula-session-only: true
+      tags: [service-identities]
+      summary: Change scopes, data sources or allowed sources. Narrowing needs write; widening also needs the admin permission, scopes the editor holds, and step-up (four eyes at hardened). Not an MCP tool.
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, properties: {
+          scopes: { type: array, maxItems: 4, items: { enum: [read, query, write, run] } },
+          datasources: { type: array, maxItems: 200, items: { type: string, maxLength: 128 }, description: "[] means none, never all; null is refused" },
+          allowedSources: { type: array, maxItems: 20, items: { type: string, maxLength: 64 } },
+          version: { type: integer, minimum: 0, description: "The version you read; 0 skips the check" } } } } }
+      responses:
+        "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/ServiceIdentity" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/service-identities/{id}/state:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, pattern: "^si_[a-z2-7]{26}$" } }
+    post:
+      operationId: setServiceIdentityState
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: write
+      x-nebula-session-only: true
+      tags: [service-identities]
+      summary: Disable, enable or revoke an identity, or end its credentials. Disable and revoke need write only (the safe direction); revoke is final and takes effect on the next request; enable needs the approval of a widening. Not an MCP tool.
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [action], properties: { action: { enum: [disable, enable, revoke, revoke_credentials] } } } } }
+      responses:
+        "200": { description: Done, content: { application/json: { schema: { $ref: "#/components/schemas/ServiceIdentity" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/service-identities/{id}/credentials:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, pattern: "^si_[a-z2-7]{26}$" } }
+    get:
+      operationId: listServiceIdentityCredentials
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: read
+      tags: [service-identities]
+      summary: The credential versions of an identity (kid, dates, last use). Never the secret or its hash.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { type: object, additionalProperties: true } } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: issueServiceIdentityCredential
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: admin
+      x-nebula-session-only: true
+      x-nebula-secret-response: true
+      tags: [service-identities]
+      summary: Issue the first credential or rotate it. Off unless an operator allows credentials; needs write on the identity, the admin permission and step-up (four eyes at hardened). The secret is shown once. Not an MCP tool.
+      description: >
+        Rotation creates version n+1; the previous version stays valid for a grace period of one day at most (none at hardened, none with now=true, the emergency path).
+        A credential is valid only for operations marked x-nebula-service, and the server reads the identity record on every use, so claims can only narrow it.
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: false
+        content: { application/json: { schema: { type: object, additionalProperties: false, properties: { now: { type: boolean, description: End the previous version at once } } } } }
+      responses:
+        "201": { description: Issued, content: { application/json: { schema: { type: object, required: [token, kid, version, expiresAt], properties: { token: { type: string }, kid: { type: string }, version: { type: integer }, expiresAt: { type: string, format: date-time }, previousValidUntil: { type: string, format: date-time } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  # <<< paths:X35.3
 components:
   securitySchemes:
     bearer: { type: http, scheme: bearer }
@@ -2120,6 +2237,29 @@ components:
   responses:
     Error: { description: Error, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   schemas:
+    ServiceIdentity:
+      type: object
+      required: [id, name, purpose, purposeKind, owner, scopes, datasources, state, expiresAt, credentialMode, credentialVersion, version]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        purpose: { type: string }
+        purposeKind: { enum: [report, alert, workflow, ci, other] }
+        owner: { type: string }
+        scopes: { type: array, items: { enum: [read, query, write, run] } }
+        datasources: { type: array, items: { type: string }, description: "Never null: [] is no data source, [\"*\"] is all" }
+        allowedSources: { type: array, items: { type: string } }
+        state: { enum: [active, disabled, revoked, expired] }
+        expiresAt: { type: string, format: date-time }
+        lastReviewedAt: { type: string, format: date-time }
+        reviewDueAt: { type: string, format: date-time }
+        credentialMode: { enum: [none, issued] }
+        credentialVersion: { type: integer }
+        createdBy: { type: string }
+        approvedBy: { type: string }
+        level: { type: string }
+        createdAt: { type: string, format: date-time }
+        version: { type: integer }
     Error:
       type: object
       required: [code, message]
@@ -2974,14 +3114,14 @@ components:
       properties:
         kind: { enum: [user, group, everyone] }
         principal: { type: string, maxLength: 128, description: The person's name or id, or the group name; omit for everyone }
-        level: { enum: [visible, read, write, manage, execute], description: "visible: can find it; read: can open it; write: can edit; manage: can edit, delete and share it; execute: can start it (types with an execute action only, such as workflows; separate from read and write, never implied by them, never for everyone)" }
+        level: { enum: [visible, read, write, manage, execute, use], description: "visible: can find it; read: can open it; write: can edit; manage: can edit, delete and share it; execute: can start it (types with an execute action only, such as workflows; separate from read and write, never implied by them, never for everyone); use: can lend a service identity's authority to a job or workflow (service identities only; same rules as execute)" }
     ResourceAccess:
       type: object
       required: [ownedByMe, workspace, mine, policy]
       properties:
         ownedByMe: { type: boolean }
         workspace: { type: boolean, description: Nobody owns it; it belongs to the workspace }
-        mine: { type: array, items: { enum: [visible, read, write, delete, share, admin, execute] }, description: What the caller may do with it }
+        mine: { type: array, items: { enum: [visible, read, write, delete, share, admin, execute, use] }, description: What the caller may do with it }
         grants:
           type: array
           description: Only for a caller who may share the object
@@ -3000,7 +3140,7 @@ components:
       properties:
         name: { type: string }
         title: { type: string }
-        actions: { type: array, items: { enum: [visible, read, write, delete, share, admin, execute] }, description: "execute exists only on types that declare it (workflows); it is never implied by write and never given to everyone" }
+        actions: { type: array, items: { enum: [visible, read, write, delete, share, admin, execute, use] }, description: "execute and use exist only on types that declare them (workflows, service identities); they are never implied by write and never given to everyone" }
         sharing: { type: object, required: [everyone, groups, users], properties: { everyone: { enum: [none, read, write] }, groups: { type: boolean }, users: { type: boolean } } }
     AccessGroupCreate:
       type: object

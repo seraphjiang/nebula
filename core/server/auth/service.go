@@ -473,6 +473,9 @@ func (s *Service) CreateUser(ctx context.Context, tenantID, username, password s
 	if !validName(username) {
 		return nil, apierr.Validation("invalid username", "Use letters, digits and . _ @ : - (max 128).")
 	}
+	if strings.HasPrefix(username, "svc:") { // reserved for service identities (X35.3, SERVICE-IDENTITIES 7): a person must never look like one
+		return nil, apierr.Validation("invalid username", "Names that start with svc: are reserved for service identities.")
+	}
 	if err := validatePassword(password, username); err != nil {
 		return nil, apierr.Validation(err.Error(), "")
 	}

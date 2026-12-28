@@ -14,11 +14,11 @@ import { fileURLToPath } from "node:url";
 export const RESOURCE = {
   journeyList: ["owner-or-admin", "own journeys; other people only for an admin, audited"], journeyGet: ["owner-or-admin", "same"], journeyIngest: ["self", "session only; tenant and person from the credential"],
   journeyDelete: ["owner-or-admin", "own, or any for admin; audited"], journeyPauseGet: ["self", "own recording pause"], journeyPauseSet: ["self", "session only"],
-  getHealth: ["public", "liveness only"], getVersion: ["scope", "static"], getBoot: ["self", "per user extension list, role names"],
+  getHealth: ["public", "liveness only"], getVersion: ["scope", "static; open to service credentials (x-nebula-service)"], getBoot: ["self", "per user extension list, role names"],
   listExtensions: ["scope", "tenant catalog; blocked extensions hidden from non admin"], getExtension: ["scope", "same"],
   installExtension: ["admin", "tenant wide"], updateExtensionPolicy: ["admin", "tenant wide"], uninstallExtension: ["admin", "purges extension storage of the tenant"],
   setMyExtensionEnabled: ["self", "per user preference"], searchStore: ["scope", "catalog"],
-  listDatasources: ["allowlist", "role and token datasource list, hidden ids not revealed"], createDatasource: ["admin", ""],
+  listDatasources: ["allowlist", "role and token datasource list, hidden ids not revealed; open to service credentials, whose list is the identity's explicit set (an empty set lists none)"], createDatasource: ["admin", ""],
   getDatasourceHealth: ["allowlist", "filtered"], refreshDatasourceHealth: ["admin", ""], getDatasource: ["allowlist", ""],
   updateDatasource: ["admin", ""], deleteDatasource: ["admin", ""], testDatasource: ["allowlist", ""], listDatasourceTypes: ["scope", "type gate per tenant"],
   getDatasourceType: ["scope", ""], queryDatasource: ["allowlist", "plus rate, cost and row guards"], runQuery: ["allowlist", "datasource id in body"],
@@ -66,6 +66,11 @@ export const RESOURCE = {
   getWorkflowRun: ["resource", "starter or reader; 404 otherwise; output redacted and bounded"], getWorkflowStepOutput: ["resource", "same; paged, redacted"],
   cancelWorkflowRun: ["resource", "starter or writer of the workflow"], listWorkflowDelegations: ["resource", "needs read on the workflow"],
   createWorkflowDelegation: ["resource", "session only; needs write; version and hash required, bound to what was shown (409 if the workflow or a called one changed); needs read on each called workflow, capped at the creator's scopes, expiring; dryRun previews the ceiling"], revokeWorkflowDelegation: ["resource", "session only; needs write; cancels runs using it"],
+  // service identities (X35.3a, X35.3b): the core.serviceidentity type with the use action; session only, none open to service credentials (S-087)
+  listServiceIdentities: ["resource", "filtered by the engine (owner, grant, administrator); metadata only, no credential or hash"], createServiceIdentity: ["resource", "session only; create needs the admin scope; step-up at standard and strict, four eyes at hardened (fail closed until X32.3, X37.4); scopes from the service set; datasources required, null refused; audit before commit"],
+  getServiceIdentity: ["resource", "needs read; 404 otherwise"], updateServiceIdentity: ["resource", "session only; needs write; widening needs admin, held scopes and step-up; null datasources refused"],
+  setServiceIdentityState: ["resource", "session only; needs write; revoke is final and immediate; enable needs the strength of a widening"], listServiceIdentityCredentials: ["resource", "needs read; kid, dates and use only, never a secret or a hash"],
+  issueServiceIdentityCredential: ["resource", "session only; off unless serviceidentity.credentials; needs write, admin and step-up; secret shown once, never replayed from the idempotency cache; audit row names the kid only"],
   mcp: ["tools", "read to connect; each tool re-checks its own scope and approval"],
 };
 

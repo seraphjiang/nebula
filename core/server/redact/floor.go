@@ -40,6 +40,7 @@ var floorPatterns = []floorPattern{
 	{regexp.MustCompile(`\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})`), markTpl, true, nil}, // GitHub
 	{regexp.MustCompile(`\bxox[abprs]-[A-Za-z0-9\-]{10,}`), markTpl, true, nil},                               // Slack
 	{regexp.MustCompile(`\bnbl_[A-Za-z0-9_\-]{12,}`), markTpl, true, nil},                                     // Nebula tokens
+	{regexp.MustCompile(`\bnbsi_[A-Za-z0-9_\-]+(?:\.[A-Za-z0-9_\-]*){0,2}`), markTpl, true, nil},              // Nebula service identity credentials (X35.3b): kid.claims.secret, all of it
 	// R60-06: more vendor tokens, key names with a prefix word, command line flags
 	{regexp.MustCompile(`\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{10,}`), markTpl, true, nil}, // Stripe
 	{regexp.MustCompile(`\bglpat-[A-Za-z0-9_\-]{20,}`), markTpl, true, nil},                   // GitLab
@@ -96,6 +97,7 @@ var floorTriggers = []struct {
 	{"github_pat_", []string{"gh", "github_pat_"}},
 	{"xox", []string{"xox"}},
 	{"nbl_", []string{"nbl_"}},
+	{"nbsi_", []string{"nbsi_"}},
 	{"_(?:live|test)_", []string{"_live_", "_test_"}},
 	{"glpat-", []string{"glpat-"}},
 	{"npm_", []string{"npm_"}},

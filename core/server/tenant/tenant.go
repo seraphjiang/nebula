@@ -24,10 +24,16 @@ const (
 	// AuthExtBound is an extension-bound capability token (X32.2): code of one sandboxed extension acting for a person with the
 	// minimal scopes the shell asked for. It is automated for every rule that treats a person and an automation differently.
 	AuthExtBound AuthMethod = "ext-bound"
+	// AuthService is a service identity (X35.3, ADR 0009): a run principal minted by the control plane or a presented `nbsi_` credential.
+	// It is automated for every rule that treats a person and an automation differently, is never a session, never an approver and
+	// never the second party of a four eyes approval. The authorization engine knows it as KindService and answers no object decision.
+	AuthService AuthMethod = "service"
 )
 
 // Automated reports whether the credential is an API token or an OAuth grant rather than a person at a browser.
-func (m AuthMethod) Automated() bool { return m == AuthToken || m == AuthOAuth || m == AuthExtBound }
+func (m AuthMethod) Automated() bool {
+	return m == AuthToken || m == AuthOAuth || m == AuthExtBound || m == AuthService
+}
 
 type Principal struct {
 	// AuthMethod is how the credential was checked (R37-04). Use it, not Roles, to tell a person from an automation.

@@ -18,10 +18,12 @@ func Reference(m *Model, everyoneWrite bool, p authz.Principal, action string, r
 		return false, true
 	}
 	all := []string{"visible", "read", "write", "delete", "share", "admin"}
-	if slices.Contains(td.Actions, authz.Execute) {
-		all = append(all, authz.Execute)
+	for _, ts := range []string{authz.Execute, authz.Use} {
+		if slices.Contains(td.Actions, ts) {
+			all = append(all, ts)
+		}
 	}
-	if action == authz.Execute && !slices.Contains(all, action) {
+	if (action == authz.Execute || action == authz.Use) && !slices.Contains(all, action) {
 		return false, true // the type has no such action
 	}
 	need := "write"
@@ -34,7 +36,10 @@ func Reference(m *Model, everyoneWrite bool, p authz.Principal, action string, r
 	if action == authz.Execute {
 		need = "run"
 	}
-	if !p.HasScope(need) && !(action == authz.Execute && p.Session) {
+	if action == authz.Use {
+		need = "admin"
+	}
+	if !p.HasScope(need) && !((action == authz.Execute || action == authz.Use) && p.Session) {
 		return false, false
 	}
 	typeLevel := action == authz.Create || action == authz.CreateShared
@@ -80,7 +85,7 @@ func Reference(m *Model, everyoneWrite bool, p authz.Principal, action string, r
 				max = "read"
 			}
 			acts = slices.DeleteFunc(acts, func(a string) bool {
-				return max == "none" || max == "read" && a == "write" || a == "delete" || a == "share" || a == "admin" || a == authz.Execute
+				return max == "none" || max == "read" && a == "write" || a == "delete" || a == "share" || a == "admin" || a == authz.Execute || a == authz.Use
 			})
 		}
 		for _, a := range acts {

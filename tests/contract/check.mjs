@@ -195,5 +195,24 @@ check("X26 feedback update, delete and export need the admin scope", ["feedbackU
   check("X26 feedback id path parameter is a pattern, not free text", !!api.paths["/v1/feedback/{id}"].parameters[0].schema.pattern);
 }
 
+// X35.3 service identities (S-087, S-088, S-098, S-099): x-nebula-service opens an operation to `nbsi_` credentials and nothing else does. Mirrors spec.CheckService.
+{
+  const svcOps = ops.filter((x) => x.op["x-nebula-service"] === true);
+  const closed = ["/v1/auth", "/v1/tokens", "/v1/access", "/v1/service-identities", "/v1/agent", "/v1/ext", "/v1/extensions", "/mcp", "/oauth"];
+  check("X35.3 some read operations are open to service credentials", svcOps.length > 0 && svcOps.every((x) => ["read", "query", "write", "run"].includes(x.op["x-nebula-scope"])));
+  check("X35.3 no service operation is public, session only, secret returning, an MCP write, admin scoped or under a closed prefix",
+    svcOps.every((x) => !(x.op.security && x.op.security.length === 0) && !x.op["x-nebula-session-only"] && !x.op["x-nebula-secret-response"] && !(x.op["x-nebula-mcp"] && x.op["x-nebula-mcp"].readOnly !== true) && !closed.some((c) => x.path === c || x.path.startsWith(c + "/")) && !/delegation|token/i.test(x.op.operationId)),
+    svcOps.map((x) => x.op.operationId).join(","));
+  const so = (id) => ops.find((x) => x.op.operationId === id)?.op;
+  const admin = ["listServiceIdentities", "createServiceIdentity", "getServiceIdentity", "updateServiceIdentity", "setServiceIdentityState", "issueServiceIdentityCredential", "listServiceIdentityCredentials"];
+  check("X35.3 every identity administration operation exists, is closed to services and is not an MCP tool", admin.every((id) => so(id) && !so(id)["x-nebula-service"] && !so(id)["x-nebula-mcp"]));
+  check("X35.3 issuing a credential returns a secret (x-nebula-secret-response), is session only and admin scoped", so("issueServiceIdentityCredential")?.["x-nebula-secret-response"] === true && so("issueServiceIdentityCredential")["x-nebula-session-only"] === true && so("issueServiceIdentityCredential")["x-nebula-scope"] === "admin");
+  const S = api.components.schemas;
+  const create = so("createServiceIdentity").requestBody.content["application/json"].schema;
+  check("X35.3 create requires datasources (null and missing are refused), is strict and takes scopes only from the service set", create.required.includes("datasources") && create.additionalProperties === false && JSON.stringify(create.properties.scopes.items.enum) === '["read","query","write","run"]');
+  check("X35.3 the identity schema never shows a null datasource list or a secret", S.ServiceIdentity.properties.datasources.type === "array" && !JSON.stringify(S.ServiceIdentity).match(/secret|hash|token/i));
+  check("X35.3 the access API knows the use level and action", JSON.stringify(api).includes("execute, use") || JSON.stringify(api).includes('"use"'));
+}
+
 console.log(failures ? `\n${failures} check(s) failed` : "\nAll contract checks passed");
 process.exit(failures ? 1 : 0);

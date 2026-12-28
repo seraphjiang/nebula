@@ -37,12 +37,18 @@ const (
 	// write or by a role's "*", never given to everyone (grants and creates refuse it), and grantable to users and groups by whoever
 	// holds it and may share. Only the owner, an object admin and an explicit grant hold it.
 	Execute = "execute"
+
+	// Use is the second type specific action (service identities, ADR 0009, SERVICE-IDENTITIES 4): lend the identity's authority to a
+	// job or workflow. Same rules as Execute (R55-02 style): separate from read and write, never implied by write, admin or a role's "*",
+	// never given to everyone, held by the owner and by explicit grant, and handed on only by someone who holds it. A token never
+	// holds it: only a signed-in session (or a token with the admin scope, for the admin tooling) can exercise it.
+	Use = "use"
 )
 
 var objectActions = []string{Visible, Read, Write, Delete, Share, Admin}
 
 // typeSpecific are the actions a type may add to the six. A type that does not list one answers it with no_such_action.
-var typeSpecific = []string{Execute}
+var typeSpecific = []string{Execute, Use}
 
 // actionsOf returns the object actions that exist for the type: the six plus its own.
 func actionsOf(td TypeDef) []string {
@@ -56,6 +62,26 @@ func actionsOf(td TypeDef) []string {
 }
 
 func typeHas(td TypeDef, action string) bool { return slices.Contains(actionsOf(td), action) }
+
+// levelMissingAction reports whether the level carries a type specific action the type does not have.
+func levelMissingAction(td TypeDef, level string) bool {
+	for _, a := range levelActions[level] {
+		if slices.Contains(typeSpecific, a) && !typeHas(td, a) {
+			return true
+		}
+	}
+	return false
+}
+
+// levelHasTypeSpecific reports whether the level carries execute or use (actions nobody holds on a workspace object).
+func levelHasTypeSpecific(level string) bool {
+	for _, a := range levelActions[level] {
+		if slices.Contains(typeSpecific, a) {
+			return true
+		}
+	}
+	return false
+}
 
 // IsTypeAction reports the actions that are checked against a type, not an object.
 func IsTypeAction(a string) bool { return a == Create || a == CreateShared }
@@ -72,6 +98,8 @@ var levelActions = map[string][]string{
 	// execute: may start it; may see it exists. It does NOT include read (a starter reads their own runs only, WORKFLOWS 9.1) and no
 	// level of the six includes execute. Valid only on a type that lists the action.
 	Execute: {Visible, Execute},
+	// use: may lend the identity's authority; may see it exists. It does NOT include read (a binder sees the metadata only through read).
+	Use: {Visible, Use},
 }
 
 // LevelActions returns the actions a level carries (nil for an unknown level).
@@ -87,7 +115,7 @@ const (
 	KindUser     Kind = "user"
 	KindGroup    Kind = "group"
 	KindEveryone Kind = "everyone" // every person of the tenant (not service identities)
-	KindService  Kind = "service"  // placeholder for X35.3: never matches yet, grants to it are refused
+	KindService  Kind = "service"  // a service identity (X35.3): no decision is ever allowed for it (valid() is false) and grants to it are refused until direct grants are designed
 )
 
 // EveryoneID is the principal id stored for the everyone grant.
@@ -122,7 +150,11 @@ func FromTenant(p tenant.Principal) Principal {
 			groups = append(groups, g)
 		}
 	}
-	return Principal{Tenant: p.TenantID, ID: p.UserID, Kind: KindUser, Groups: groups, Scopes: slices.Clone(p.Scopes), Session: p.AuthMethod == tenant.AuthSession}
+	kind := KindUser
+	if p.AuthMethod == tenant.AuthService {
+		kind = KindService // fail closed: the engine decides nothing for a service principal (valid() is false), whatever its scopes say
+	}
+	return Principal{Tenant: p.TenantID, ID: p.UserID, Kind: kind, Groups: groups, Scopes: slices.Clone(p.Scopes), Session: p.AuthMethod == tenant.AuthSession}
 }
 
 // HasScope applies the same rule as tenant.Principal.HasScope (admin implies the four standard scopes).
@@ -165,7 +197,7 @@ type Sharing struct {
 type TypeDef struct {
 	Name  string // <namespace>.<name>
 	Title string
-	// Actions lists the type specific actions the type has beside the six (only "execute" exists).
+	// Actions lists the type specific actions the type has beside the six ("execute" and "use" exist).
 	Actions   []string
 	RolePerms []RolePerm
 	Sharing   Sharing
@@ -237,6 +269,8 @@ func requiredScope(action string) string {
 		return "admin"
 	case Execute:
 		return "run"
+	case Use:
+		return "admin"
 	}
 	return "write"
 }
@@ -245,7 +279,7 @@ func requiredScope(action string) string {
 // signed in and holds execute on the object starts it (WORKFLOWS 5); every other credential needs the distinct `run` scope, which
 // neither write nor admin implies (tenant.Principal.HasScope, R55-02).
 func (p Principal) ceilingOK(action string) bool {
-	if action == Execute && p.Session {
+	if (action == Execute || action == Use) && p.Session {
 		return true
 	}
 	return p.HasScope(requiredScope(action))
@@ -287,5 +321,5 @@ func union(sets ...[]string) []string {
 
 func sanitize(s string) string { return strings.TrimSpace(s) }
 
-// AllActions lists the object actions the type has: the six and its own (execute).
+// AllActions lists the object actions the type has: the six and its own (execute, use).
 func (d TypeDef) AllActions() []string { return actionsOf(d) }

@@ -34,7 +34,10 @@ type authzResp struct {
 func (r authzResp) Code() string { s, _ := r.JSON["code"].(string); return s }
 
 // startAuthzServer builds (or takes NEBULA_BIN) and starts the binary with the dev tokens and test mode on. Stops with the test.
-func startAuthzServer(t *testing.T) *authzServer {
+func startAuthzServer(t *testing.T) *authzServer { return startAuthzServerEnv(t) }
+
+// startAuthzServerEnv is startAuthzServer with extra environment variables (KEY=value) for the binary.
+func startAuthzServerEnv(t *testing.T, extra ...string) *authzServer {
 	t.Helper()
 	if testing.Short() {
 		t.Skip("builds and starts the real binary")
@@ -55,7 +58,7 @@ func startAuthzServer(t *testing.T) *authzServer {
 	l.Close()
 	var stderr lockedBuf
 	srv := exec.Command(bin, "serve", "--dev", "--dev-local-only", "--auth", "--auth-tenant", "local", "--auth-insecure-cookies", "--agent-provider", "fake", "--addr", addr, "--home", home, "--extensions", filepath.Join(home, "extensions"))
-	srv.Env = append(os.Environ(), "NEBULA_TEST_MODE=1", "NEBULA_JOURNEY_MODE=server")
+	srv.Env = append(append(os.Environ(), "NEBULA_TEST_MODE=1", "NEBULA_JOURNEY_MODE=server"), extra...)
 	srv.Stderr = &stderr
 	must(t, srv.Start())
 	done := make(chan struct{})

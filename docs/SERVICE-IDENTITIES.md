@@ -145,3 +145,18 @@ Keep `ServiceIdentities.Principal(ctx, tenant, id, scopes)` and add: `State(ctx,
 ## 14. Migration and compatibility
 
 Nothing exists today; no migration. `KnownScopes` gains no member visible to roles; the service scope set is separate so a role editor cannot hand `run` plus `admin` to a service. Existing personal API tokens are untouched and remain for people (and are still the way a person's CI works until they move it to an identity; the docs recommend identity, the UI offers "convert this token's use" later).
+
+## 15. Built in X35.3a and X35.3b: decisions the code took
+
+Package `core/server/svcid`; wiring `cmd/nebula/wire_svcid.go`; tests `core/server/svcid`, `core/server/spec/service_test.go`, `core/server/httpapi/service_route_test.go`, `cmd/nebula/svcid_e2e_test.go`.
+
+- **`use`** is the second type specific engine action beside `execute`, with the same rules (separate level `use`, never implied, never for everyone, none on workspace objects). Its credential ceiling: a signed-in session, or a token with the admin scope. Tenant administrators read and govern identities but hold no `use` (they cannot hand it on either: the engine requires the granter to hold it).
+- **Service principals in the engine.** `authz.FromTenant` maps `AuthService` to `KindService`, which `valid()` refuses: a service principal gets no object decision at all (fail closed) until direct `svc:` grants are designed. A service credential can therefore only do what a scope check alone decides, on the operations marked `x-nebula-service`.
+- **Purpose kinds** (`report`, `alert`, `workflow`, `ci`, `other`) decide who may hold `write`: only `workflow` and `ci`.
+- **Names** are lower case, 3 to 40 characters, no reserved prefix (`svc`, `system`, `nebula`, `admin`, ...), and not the name of a person (hook). Usernames starting with `svc:` are refused at user creation.
+- **Create** checks that the creator holds every scope and data source they give (the confused deputy rule, applied at the first step). Enabling a disabled identity and dropping the allowed source list count as widening.
+- **Levels.** `serviceidentity.level` is an interim key (default `standard`, ratcheted stricter only) until X37.2. Step-up and four eyes fail closed above `open`, so on a default install nothing can be created yet; this is the design's fail closed rule, not a bug.
+- **Credential claims** are stored in the clear in the credential row (they are in every presented string anyway); the vault envelope named in section 3 is not used yet because the row holds no secret (only the hash).
+- **Source address** resolution is `svcid.SourceResolver` (config `serviceidentity.trusted_proxies`); the trigger endpoint (X35.2b) should reuse it.
+- **Locked** is set only by the allowed source rule after a correct secret; an admin lock action and unlock (rotate is the way out today) come with X35.3d.
+- **Not built here:** binding and the shared delegation record (X35.3c), MCP and CLI (X35.3d), UI (X35.3e), the level raise cap sweeper (X35.3f), per identity run budgets.
