@@ -95,6 +95,8 @@ export function QueryField(p: { language?: string; schema?: Schema; value: unkno
   if (!key || !p.schema) return <QueryEditor schema={p.schema} value={p.value} onChange={p.onChange} idPrefix="pd" />;
   const rest = without(p.schema, key);
   const hasMore = Object.keys(rest.properties ?? {}).length > 0;
+  // X25.52 (P5-10): the settings besides the query (for PromQL the raw {"type":"range"} JSON) sit behind "Advanced"; they open by themselves only when one is required and still empty
+  const needsMore = (rest.required ?? []).some((k: string) => obj[k] === undefined || obj[k] === "");
   const text = typeof obj[key] === "string" ? (obj[key] as string) : "";
   const set = (next: Record<string, unknown>) => { const e = validate(p.schema, next); p.onChange(e.length ? undefined : next, e); };
   const restValue = Object.fromEntries(Object.entries(obj).filter(([k]) => k !== key));
@@ -107,7 +109,7 @@ export function QueryField(p: { language?: string; schema?: Schema; value: unkno
         <span class="nb-hint">{p.variables.length ? `Variables you can use: ${p.variables.map((v) => "$" + v).join(", ")}.` : "Add dashboard variables to use $name here."}</span>
       </div>
       {hasMore && (
-        <details class="qf-more" open><summary>Query settings</summary>
+        <details class="qf-more" data-testid="query-advanced" open={needsMore}><summary>Advanced</summary>
           <QueryEditor schema={rest} value={restValue} idPrefix="pd" onChange={(v, e) => { if (v === undefined) { p.onChange(undefined, e); return; } set({ ...(v as object), [key]: text }); }} />
         </details>
       )}
