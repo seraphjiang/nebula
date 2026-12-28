@@ -27,7 +27,7 @@ const freePort = () => new Promise((res, rej) => {
   s.on("error", rej);
 });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const skipDirs = new Set(["node_modules", ".git", ".claude", "dist", "bin", ".nebula"]);
+const skipDirs = new Set(["node_modules", ".git", ".claude", "dist", "bin", ".nebula", "reports", "test-results"]); // reports/ is written by the other test groups while this copy runs (docs/TEST-RUNNER.md)
 
 let tmp, scratch, bin, browser, dev, devUrl, devLog = "";
 const procs = [];

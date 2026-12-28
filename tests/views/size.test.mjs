@@ -1,8 +1,8 @@
 // Size budget for the shell bundle. "Initial" = an entry file plus the chunks it imports statically (what a first paint costs);
 // the admin and "my extensions" screens are lazy chunks, budgeted separately. Budgets are gzip bytes: raise them deliberately.
-import { test } from "node:test";
+import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 import { join } from "node:path";
 import { buildShell, root } from "../../scripts/build.mjs";
@@ -68,14 +68,17 @@ import { buildShell, root } from "../../scripts/build.mjs";
 // goes 163 -> 169 KB. Initial app, login and lazy screens did not move (the frame host is not on any first paint path).
 // X25.54 (lane C): the 40 px touch rules of the shell kit CSS (hub tabs, Home section links, sign-in footer links; kit.tsx is part of the login closure): login 38451 B gzip measured, budget 37.4 -> 37.7 KB.
 const BUDGET = { initialApp: 31 * 1024, initialLogin: 37.7 * 1024, loginWithKit: 37.7 * 1024, lazyScreens: 84 * 1024, total: 169 * 1024, kit: 61.5 * 1024 }; // X25.48 (panel tools menu in kit-ui-viz, compact fallback, tabbable data table): kit files 60.5 -> 61.2 KB gzip, budget 61.5
-const out = join(root, "dist/shell");
+// Its own build output, so the budget test reads exactly what it measured and never wipes the dist/shell other groups use (docs/TEST-RUNNER.md).
+mkdirSync(join(root, "dist"), { recursive: true });
+const out = mkdtempSync(join(root, "dist/size-shell-"));
+after(() => rmSync(out, { recursive: true, force: true }));
 const gz = (f) => gzipSync(readFileSync(join(out, f)), { level: 9 }).length;
 const bare = (f) => [...readFileSync(join(out, f), "utf8").matchAll(/(?:^|[;}])\s*(?:import|export)\s*(?:[^"'`;]*?from)?\s*"((?:@nebula\/|preact)[^"]*)"/g)].map((m) => kitFiles[m[1]]).filter(Boolean);
 const staticImports = (f) => [...readFileSync(join(out, f), "utf8").matchAll(/(?:^|[;}])\s*(?:import|export)\s*(?:[^"'`;]*?from)?\s*"\.\/([^"]+\.js)"/g)].map((m) => m[1]);
 const dynamicImports = (f) => [...readFileSync(join(out, f), "utf8").matchAll(/import\("\.\/([^"]+\.js)"\)/g)].map((m) => m[1]);
 function closure(f, seen = new Set(), withKit = false) { if (seen.has(f)) return seen; seen.add(f); for (const c of [...staticImports(f), ...(withKit ? bare(f) : [])]) closure(c, seen, withKit); return seen; }
 
-const files = await buildShell();
+const files = await buildShell(root, { out });
 const kitFiles = JSON.parse(readFileSync(join(out, "kit.json"), "utf8")).files;
 const report = (name, set) => { const n = [...set].reduce((a, f) => a + gz(f), 0); console.log(`  ${name}: ${n} B gzip (${[...set].join(", ")})`); return n; };
 
@@ -108,7 +111,7 @@ test("whole shell build stays within budget", () => {
 test("homepage critical path gzip did not grow more than 10% since the last recorded run", async () => {
   const { measureShell, readHistory } = await import("../perf/size-report.mjs");
   const { checkRegression, flattenReport } = await import("../perf/size-lib.mjs");
-  const cur = flattenReport(measureShell());
+  const cur = flattenReport(measureShell(root, out));
   const r = checkRegression(cur, readHistory(), { allow: process.env.NEBULA_SIZE_ALLOW_GROWTH === "1" });
   console.log("  " + r.note);
   assert.ok(r.ok, r.note);

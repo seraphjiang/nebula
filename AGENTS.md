@@ -81,7 +81,10 @@ Setup: `npm install` (Go 1.27 and Node needed). In a fresh worktree you may syml
 
 | Goal | Command |
 |---|---|
-| Everything CI runs | `npm test` |
+| Everything CI runs, in parallel by groups (`tests/groups.json`, design `docs/TEST-RUNNER.md`) | `npm test` |
+| Cheap deterministic checks only, while editing (fail fast order, `quick: true` groups; the slow browser stage is skipped) | `npm run test:quick` (contract, typecheck, unit, UI kit, views and size budgets, shell gzip ratchet, security scan, ux ratchet) |
+| Named groups / only what your diff affects / the old serial chain (also `NEBULA_TEST_SERIAL=1 npm test`) | `npm run test:group -- go-auth ui-e2e`, `npm run test:changed`, `npm run test:serial` |
+| Serial chain and groups run the same tests | `npm run test:parity` (add a test file to a group in `tests/groups.json` when you add it to a script; the parity test also fails on a `*.test.mjs` no script runs) |
 | Contract (OpenAPI, manifests, SDK types) | `npm run test:contract` |
 | Type check all TS | `npm run typecheck` |
 | Node unit tests | `npm run test:unit` (one file: `node --test tests/unit/theme.test.mjs`) |

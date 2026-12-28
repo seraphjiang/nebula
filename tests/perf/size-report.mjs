@@ -25,8 +25,8 @@ const table = (dir, files) => {
 };
 
 /** Static view of the shell: which files the homepage and the sign-in page need, and what every file weighs. */
-export function measureShell(rootDir = root) {
-  const dir = join(rootDir, "dist/shell");
+export function measureShell(rootDir = root, shellDir) {
+  const dir = shellDir ?? join(rootDir, "dist/shell");
   if (!existsSync(join(dir, "app.js"))) throw new Error("dist/shell is missing: run `npm run build:shell` (or `npm run size -- --build`)");
   const entry = ["index.html", "shell.css", "boot.js"];
   const kit = existsSync(join(dir, "kit.json")) ? JSON.parse(readFileSync(join(dir, "kit.json"), "utf8")) : undefined; // preact and the UI kit: shared with every extension (X23)
