@@ -670,3 +670,67 @@ func TestGrantsDoNotSurviveTheirPerson(t *testing.T) {
 		t.Fatal("no tenant accepted")
 	}
 }
+
+// R50-05: name lookups for sharing are audited (a dry run included), look the same whether or not the name exists, and are rate limited.
+func TestShareLookupsAreAuditedAndLimited(t *testing.T) {
+	f := newFix(t)
+	ref := f.w.Create(f.alice, "docl", false)
+	count := func(action, outcome string) int {
+		n := 0
+		for _, e := range f.w.Audit.Entries {
+			if e.Action == action && e.Outcome == outcome {
+				n++
+			}
+		}
+		return n
+	}
+	_, e1 := f.w.Eng.CheckGrant(ctx, f.alice, ref, authz.GrantSpec{Kind: authz.KindUser, ID: "ghost", Level: authz.Read})
+	_, e2 := f.w.Eng.CheckGrant(ctx, f.alice, ref, authz.GrantSpec{Kind: authz.KindUser, ID: "bob", Level: authz.Read})
+	if !errors.Is(e1, authz.ErrUnknownPrincipal) || e2 != nil {
+		t.Fatalf("dry runs: %v %v", e1, e2)
+	}
+	if count("access.lookup", "unknown") != 1 || count("access.lookup", "ok") != 1 {
+		t.Fatalf("dry run lookups not audited: %v", f.w.Audit.Actions())
+	}
+	var last error
+	for i := 0; i < 80; i++ {
+		_, last = f.w.Eng.CheckGrant(ctx, f.alice, ref, authz.GrantSpec{Kind: authz.KindUser, ID: fmt.Sprint("guess", i), Level: authz.Read})
+	}
+	if !errors.Is(last, authz.ErrLookupLimit) {
+		t.Fatalf("no rate limit: %v", last)
+	}
+	if count("access.lookup", "denied") == 0 {
+		t.Fatal("the limit hit is not audited")
+	}
+	// another actor has their own budget
+	if _, err := f.w.Eng.CheckGrant(ctx, f.erin, ref, authz.GrantSpec{Kind: authz.KindEveryone, Level: authz.Read}); err != nil && errors.Is(err, authz.ErrLookupLimit) {
+		t.Fatal("limit leaks across actors")
+	}
+}
+
+// R50-08 and R50-10: Filter lists object actions only; Create with named grants resolves them through the directory.
+func TestFilterObjectActionsAndCreateResolvesGrants(t *testing.T) {
+	f := newFix(t)
+	f.w.Create(f.alice, "docf", false)
+	items, err := f.w.Eng.Filter(ctx, f.alice, authz.Read, T.DocType.Name)
+	if err != nil || len(items) == 0 {
+		t.Fatalf("filter: %v %v", err, items)
+	}
+	for _, it := range items {
+		for _, a := range it.Can {
+			if authz.IsTypeAction(a) {
+				t.Fatalf("type level action %q in the object's Can list", a)
+			}
+		}
+	}
+	ref := authz.Ref{Tenant: "A", Type: T.DocType.Name, ID: "docg"}
+	if err := f.w.Eng.Create(ctx, f.alice, ref, authz.CreateOpts{Grants: []authz.GrantSpec{{Kind: authz.KindUser, ID: "ghost", Level: authz.Read}}}); !errors.Is(err, authz.ErrUnknownPrincipal) {
+		t.Fatalf("create with an unknown person: %v", err)
+	}
+	if _, found, _ := f.w.Eng.Exists(ctx, ref); found {
+		t.Fatal("a refused create left a resource")
+	}
+	if err := f.w.Eng.Create(ctx, f.alice, ref, authz.CreateOpts{Grants: []authz.GrantSpec{{Kind: authz.KindUser, ID: "bob", Level: authz.Read}}}); err != nil {
+		t.Fatalf("create with a known person: %v", err)
+	}
+}

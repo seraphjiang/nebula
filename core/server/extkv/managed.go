@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"nebula.dev/nebula/core/server/apierr"
+	"nebula.dev/nebula/core/server/audit"
 	"nebula.dev/nebula/core/server/authz"
 	"nebula.dev/nebula/core/server/tenant"
 )
@@ -80,11 +81,23 @@ func managedUnder(ext, prefix string) []ManagedKey {
 	return out
 }
 
+// confusableID reports a person id that could be mistaken for an owner marker of the storage rows ("r:", "t:" or "u:<id>"). The row owner of
+// a managed document is the constant managedOwner and the person is kept in the engine, so there is no known collision; refusing such ids
+// at the door keeps it that way (R50-09).
+func confusableID(id string) bool {
+	return id == "" || strings.HasPrefix(id, "r:") || strings.HasPrefix(id, "t:") || strings.HasPrefix(id, "u:")
+}
+
+var errBadPerson = apierr.Forbidden("unsupported_user_id", "this account's id cannot own shared documents", "Ask an administrator to give the account a plain id.")
+
 var errNoAccess = apierr.New(503, "access_engine_unavailable", "access control is not available", "Try again in a moment; if it persists ask an administrator.")
 
 func (s *Service) mGet(ctx context.Context, p tenant.Principal, m ManagedKey, scope, key string, sharedOnly bool) (*Item, error) {
 	if s.acl == nil {
 		return nil, errNoAccess
+	}
+	if confusableID(p.UserID) {
+		return nil, errBadPerson
 	}
 	ap := authz.FromTenant(p)
 	ref := authz.Ref{Tenant: p.TenantID, Type: m.Type, ID: key}
@@ -111,13 +124,17 @@ func (s *Service) mGet(ctx context.Context, p tenant.Principal, m ManagedKey, sc
 	if err != nil {
 		return nil, err
 	}
-	it.Shared = isShared(m.Ext, key, sh)
-	if sharedOnly && !it.Shared {
-		return nil, nil
-	}
+	it.Shared = mShared(sh)
 	it.Value = json.RawMessage(v)
 	return &it, nil
 }
+
+// mShared is the Shared flag reported for a managed document. Whether a cross-extension reader (kv:read:<id>, for example the
+// Search extension) may see a managed document is the engine's read decision for that reader, the same one a direct read gets
+// (R50-02): the transitional table (transitional.go) plays no part here, so a document created private stays private to Search
+// as well, and one migrated from today's data is exactly as visible as it was (private personal documents, readable workspace
+// ones). sharedOnly therefore needs no extra test on this path.
+func mShared(int) bool { return true }
 
 func scopeMatches(scope, owner, me string) bool {
 	if scope == "user" {
@@ -129,6 +146,9 @@ func scopeMatches(scope, owner, me string) bool {
 func (s *Service) mList(ctx context.Context, p tenant.Principal, m ManagedKey, scope, prefix string, limit int, sharedOnly bool) ([]Item, error) {
 	if s.acl == nil {
 		return nil, errNoAccess
+	}
+	if confusableID(p.UserID) {
+		return nil, errBadPerson
 	}
 	items, err := s.acl.Filter(ctx, authz.FromTenant(p), authz.Read, m.Type)
 	if err != nil {
@@ -169,10 +189,7 @@ func (s *Service) mGetRow(ctx context.Context, p tenant.Principal, m ManagedKey,
 	if err != nil {
 		return nil, err
 	}
-	it.Shared = isShared(m.Ext, key, sh)
-	if sharedOnly && !it.Shared {
-		return nil, nil
-	}
+	it.Shared = mShared(sh)
 	it.Value = json.RawMessage(v)
 	return &it, nil
 }
@@ -181,6 +198,9 @@ func (s *Service) mGetRow(ctx context.Context, p tenant.Principal, m ManagedKey,
 func (s *Service) mPut(ctx context.Context, p tenant.Principal, m ManagedKey, scope, key string, value json.RawMessage, shared *bool, dry bool) (*Item, error) {
 	if s.acl == nil {
 		return nil, errNoAccess
+	}
+	if confusableID(p.UserID) {
+		return nil, errBadPerson
 	}
 	if scope != "user" && scope != "tenant" {
 		return nil, errScope
@@ -199,7 +219,13 @@ func (s *Service) mPut(ctx context.Context, p tenant.Principal, m ManagedKey, sc
 	switch {
 	case found:
 		if scope == "user" && owner != p.UserID {
-			return nil, authz.APIError(&authz.DenialError{Hidden: true, Reason: "taken"}) // the id is in use by someone else: the same answer as no access
+			// The id is in use by someone else. The answer is the same hidden 404 as for no access, every hit is audited and a person
+			// can only run into other people's ids a few times a minute (R50-01), so ids cannot be enumerated or squatted by guessing.
+			s.auditTaken(ctx, p, m, key)
+			if !s.taken.allow(p.TenantID + "|" + p.UserID) {
+				return nil, apierr.RateLimited("too many attempts on ids that belong to other people", "Wait a minute and use a fresh id.", time.Minute)
+			}
+			return nil, authz.APIError(&authz.DenialError{Hidden: true, Reason: "taken"})
 		}
 		if d := s.acl.Can(ctx, ap, authz.Write, ref); !d.Allow {
 			if d.Err != nil {
@@ -267,9 +293,19 @@ func (s *Service) mPut(ctx context.Context, p tenant.Principal, m ManagedKey, sc
 	return &Item{Key: key, Value: value, UpdatedAt: now, Shared: isShared(m.Ext, key, sh)}, nil
 }
 
+func (s *Service) auditTaken(ctx context.Context, p tenant.Principal, m ManagedKey, key string) {
+	if s.audit == nil {
+		return
+	}
+	_ = s.audit.Record(ctx, audit.Entry{Action: "extstorage.id_collision", Target: m.Type + "/" + key, Outcome: "denied", Tenant: p.TenantID, Actor: p.UserID})
+}
+
 func (s *Service) mDelete(ctx context.Context, p tenant.Principal, m ManagedKey, scope, key string, dry bool) error {
 	if s.acl == nil {
 		return errNoAccess
+	}
+	if confusableID(p.UserID) {
+		return errBadPerson
 	}
 	ap := authz.FromTenant(p)
 	ref := authz.Ref{Tenant: p.TenantID, Type: m.Type, ID: key}
@@ -317,12 +353,14 @@ type MigrationLine struct {
 // MigrationReport lists every document that moves (or would move).
 type MigrationReport struct {
 	DryRun bool            `json:"dryRun"`
+	Run    string          `json:"run,omitempty"` // id of the persisted run (ext_kv_migrations, and ext_kv_snapshot holds the rows as they were)
 	Lines  []MigrationLine `json:"lines"`
 }
 
 // MigrateManaged moves documents of managed keys that still sit under the old owner markers ("u:<user>" and "t:") to the resource
 // model, keeping today's behaviour: a personal document is owned by its user with an empty ACL (private); a workspace
-// document has no owner and everyone may read it (admins keep writing it by their role). Idempotent; a second run finds nothing.
+// document has no owner and everyone may read it (admins keep writing it by their role). Idempotent; a second run finds nothing. Before the first
+// change of a run the affected rows are copied to ext_kv_snapshot and the report is saved to ext_kv_migrations (R50-03).
 // A key already used by another document is renamed with a suffix (listed in the report); a document's own "id" field follows. With
 // dryRun nothing is written. Needs the access engine (SetAccess).
 func (s *Service) MigrateManaged(ctx context.Context, dryRun bool) (*MigrationReport, error) {
@@ -330,6 +368,7 @@ func (s *Service) MigrateManaged(ctx context.Context, dryRun bool) (*MigrationRe
 		return nil, errNoAccess
 	}
 	rep := &MigrationReport{DryRun: dryRun, Lines: []MigrationLine{}}
+	run := ""
 	for _, m := range managedKeys {
 		type row struct{ tenant, owner, key, value string }
 		rows, err := s.db.QueryContext(ctx, `SELECT tenant, owner, key, value FROM ext_kv WHERE ext=? AND owner<>? AND substr(key,1,?)=? ORDER BY tenant, owner, key`, m.Ext, managedOwner, len(m.Prefix), m.Prefix)
@@ -346,6 +385,13 @@ func (s *Service) MigrateManaged(ctx context.Context, dryRun bool) (*MigrationRe
 			legacy = append(legacy, r)
 		}
 		rows.Close()
+		if !dryRun && len(legacy) > 0 && run == "" { // first change of this run: snapshot every row that is about to move
+			run = time.Now().UTC().Format("20060102T150405.000000000Z")
+			if _, err := s.db.ExecContext(ctx, `INSERT INTO ext_kv_snapshot(run,tenant,ext,owner,key,value,updated_at,shared)
+				SELECT ?,tenant,ext,owner,key,value,updated_at,shared FROM ext_kv WHERE ext<>'' AND owner<>? AND ext=? AND substr(key,1,?)=?`, run, managedOwner, m.Ext, len(m.Prefix), m.Prefix); err != nil {
+				return nil, fmt.Errorf("snapshot before the move: %w", err)
+			}
+		}
 		planned := map[string]bool{} // keys this dry run has already given out
 		for _, r := range legacy {
 			var owner, from string
@@ -386,6 +432,9 @@ func (s *Service) MigrateManaged(ctx context.Context, dryRun bool) (*MigrationRe
 			if dryRun {
 				continue
 			}
+			if renamed { // a different key than the document had: loud, not silent (R50-03)
+				s.auditMigration(ctx, r.tenant, "extstorage.migrate_rename", m.Type+"/"+newKey, map[string]any{"from": from, "to": newKey})
+			}
 			ref := authz.Ref{Tenant: r.tenant, Type: m.Type, ID: newKey}
 			if _, _, err := s.acl.Adopt(ctx, ref, authz.AdoptOpts{Owner: owner, Grants: grants, Source: "migration"}); err != nil {
 				return nil, err
@@ -399,6 +448,46 @@ func (s *Service) MigrateManaged(ctx context.Context, dryRun bool) (*MigrationRe
 				return nil, err
 			}
 		}
+	}
+	if run != "" && len(rep.Lines) > 0 {
+		b, _ := json.Marshal(rep)
+		if _, err := s.db.ExecContext(ctx, `INSERT INTO ext_kv_migrations(run,at,report) VALUES(?,?,?)`, run, time.Now().UTC().Format(time.RFC3339), string(b)); err != nil {
+			return nil, fmt.Errorf("saving the migration report: %w", err)
+		}
+		rep.Run = run
+	}
+	return rep, nil
+}
+
+func (s *Service) auditMigration(ctx context.Context, tn, action, target string, detail map[string]any) {
+	if s.audit == nil {
+		return
+	}
+	_ = s.audit.Record(ctx, audit.Entry{Action: action, Target: target, Outcome: "ok", Tenant: tn, Actor: "system:migration", Detail: detail})
+}
+
+// MigrationDone reports whether a run of the move was recorded or the start check found nothing to move (see MigrateManagedOnce).
+func (s *Service) migrationDone(ctx context.Context) bool {
+	var n int
+	_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM ext_kv_migrations WHERE run='done'`).Scan(&n)
+	return n > 0
+}
+
+// MigrateManagedOnce is what a server start calls: the move runs once. After it ran (or found nothing) a marker is stored and later
+// starts do not scan the table again. The explicit command (`nebula access migrate`) still runs MigrateManaged at any time.
+func (s *Service) MigrateManagedOnce(ctx context.Context) (*MigrationReport, error) {
+	if s.acl == nil {
+		return nil, errNoAccess
+	}
+	if s.migrationDone(ctx) {
+		return &MigrationReport{Lines: []MigrationLine{}}, nil
+	}
+	rep, err := s.MigrateManaged(ctx, false)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO ext_kv_migrations(run,at,report) VALUES('done',?,?)`, time.Now().UTC().Format(time.RFC3339), `{}`); err != nil {
+		return nil, err
 	}
 	return rep, nil
 }

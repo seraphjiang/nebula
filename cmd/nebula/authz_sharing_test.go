@@ -89,6 +89,9 @@ func TestPermissionMatrixSharingDashboards(t *testing.T) {
 	if r.Status != 403 || r.Code() != "everyone_edit_not_allowed" {
 		t.Errorf("policy ignored: %d %s", r.Status, r.Raw)
 	}
+	// R50-06: a business preference, not a one way door: the admin may allow it again
+	s.mustStatus(t, "admin allows everyone-can-edit again", s.Do("PATCH", "/v1/config", adminA, map[string]any{"set": map[string]any{"sharing.everyone_write": true}}), 200)
+	s.mustStatus(t, "and forbids it once more", s.Do("PATCH", "/v1/config", adminA, map[string]any{"set": map[string]any{"sharing.everyone_write": false}}), 200)
 	s.mustStatus(t, "an existing edit-for-everyone no longer lets a stranger write", s.Do("PUT", shared, adminA, map[string]any{"value": map[string]any{"x": 2}}), 403)
 	s.mustStatus(t, "it still reads", s.Do("GET", shared, adminA, nil), 200)
 	s.mustStatus(t, "the owner still edits", s.Do("PUT", doc, editorA, map[string]any{"value": map[string]any{"id": "shared1", "name": "owner edit"}}), 200)
@@ -122,4 +125,26 @@ func TestPermissionMatrixSharingDashboards(t *testing.T) {
 	s.mustStatus(t, "admin edits it", s.Do("PUT", ws, adminA, map[string]any{"value": map[string]any{"id": "ws1", "x": 1}}), 200)
 	s.mustStatus(t, "tenant b does not see it", s.Do("GET", ws, adminB, nil), 404)
 	s.mustStatus(t, "editor cannot delete it", s.Do("DELETE", ws, editorA, nil), 403)
+}
+
+// R50-04: changing who has access is session only. A write-scoped API token of the owner reads the access but can neither add nor
+// remove a grant (403 session_required), while the same person in a session can.
+func TestSharingNeedsASessionNotAWriteToken(t *testing.T) {
+	s := startAuthzServer(t)
+	editorA := s.Login("editor", "ta")
+	const doc = "/v1/ext-storage/nebula.dashboards/user/dashboards:tok1"
+	const acc = "/v1/resources/nebula.dashboards.dashboard/dashboards:tok1"
+	s.mustStatus(t, "editor creates", s.Do("PUT", doc, editorA, map[string]any{"value": map[string]any{"id": "tok1"}}), 200)
+	wTok, _ := s.MintToken(editorA, "write")
+	for name, r := range map[string]authzResp{
+		"write token shares with everyone": s.Do("PUT", acc+"/grants", wTok, map[string]any{"kind": "everyone", "level": "read"}),
+		"write token dry run":              s.Do("PUT", acc+"/grants?dryRun=true", wTok, map[string]any{"kind": "everyone", "level": "read"}),
+		"write token revokes":              s.Do("DELETE", acc+"/grants?kind=everyone", wTok, nil),
+	} {
+		if r.Status != 403 || r.Code() != "session_required" {
+			t.Errorf("%s: %d %s", name, r.Status, r.Raw)
+		}
+	}
+	s.mustStatus(t, "still private", s.Do("GET", "/v1/ext-storage/nebula.dashboards/tenant/dashboards:tok1", s.Login("viewer", "ta"), nil), 404)
+	s.mustStatus(t, "the session shares", s.Do("PUT", acc+"/grants", editorA, map[string]any{"kind": "everyone", "level": "read"}), 200)
 }

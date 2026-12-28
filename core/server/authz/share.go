@@ -25,6 +25,7 @@ var (
 	ErrEveryoneLimit    = errors.New("authz: sharing with everyone is limited for this type")
 	ErrEveryoneWrite    = errors.New("authz: your administrator does not allow everyone to edit")
 	ErrBadGrant         = errors.New("authz: not a valid grant")
+	ErrLookupLimit      = errors.New("authz: too many people lookups")
 )
 
 func (e *Engine) auditChange(ctx context.Context, actor Principal, action string, ref Ref, outcome string, detail map[string]any) error {
@@ -32,6 +33,11 @@ func (e *Engine) auditChange(ctx context.Context, actor Principal, action string
 		return ErrNoAudit
 	}
 	return e.aud.Record(ctx, audit.Entry{Action: action, Target: ref.String(), Outcome: outcome, Detail: detail, Tenant: actor.Tenant, Actor: actor.ID})
+}
+
+// AuditDenied records a refused sharing call that never reached the engine (for example a token where a session is required).
+func (e *Engine) AuditDenied(ctx context.Context, actor Principal, action string, ref Ref, reason string) {
+	_ = e.auditChange(ctx, actor, action, ref, "denied", map[string]any{"reason": reason})
 }
 
 // loadHeld returns the actor's held actions on the object after requiring `need`.
@@ -71,7 +77,7 @@ func subset(level string, held []string) bool {
 
 // Grant sets the access of one principal on an object (replacing what that principal had). The actor needs `share`, may not give
 // more than they hold, and may only name people and groups that exist in the tenant. Everyone is capped by the type and by the
-// tenant policy for edit. The change and its audit row commit together or not at all.
+// tenant policy for edit. The audit row is written (to the audit database, a separate file) before the grant transaction commits: no change without an audit row; if the commit then fails there is an audit row for a change that did not happen (R50-07).
 func (e *Engine) Grant(ctx context.Context, actor Principal, ref Ref, g GrantSpec) (GrantSpec, error) {
 	return e.grant(ctx, actor, ref, g, false)
 }
@@ -118,12 +124,25 @@ func (e *Engine) grant(ctx context.Context, actor Principal, ref Ref, g GrantSpe
 		if g.Kind == KindUser && !td.Sharing.Users || g.Kind == KindGroup && !td.Sharing.Groups {
 			return deny(ErrEveryoneLimit)
 		}
+		// R50-05: looking people up by name is bounded per actor, and every lookup (a dry run included) leaves an audit row, so the
+		// share dialog cannot be used to enumerate the directory unseen. The refusal for a name that does not resolve is one answer.
+		if !e.lookups.allow(ref.Tenant + "|" + actor.ID) {
+			_ = e.auditChange(ctx, actor, "access.lookup", ref, "denied", map[string]any{"kind": g.Kind, "reason": "rate_limited", "dryRun": dry})
+			return g, ErrLookupLimit
+		}
 		if e.dir == nil {
 			return deny(ErrUnknownPrincipal)
 		}
 		id, ok, err := e.dir.ResolvePrincipal(ctx, ref.Tenant, g.Kind, g.ID)
 		if err != nil {
 			return g, err
+		}
+		if dry {
+			out := "ok"
+			if !ok {
+				out = "unknown"
+			}
+			_ = e.auditChange(ctx, actor, "access.lookup", ref, out, map[string]any{"kind": g.Kind, "dryRun": true})
 		}
 		if !ok {
 			return deny(ErrUnknownPrincipal)

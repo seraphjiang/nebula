@@ -138,8 +138,8 @@ Scope source DEFAULT meant the spec default applied (S-032); since X38 the build
 | DELETE `/v1/flags/{key}` | deleteFlag | admin | explicit | tool, approval | admin |  |
 | POST `/v1/extensions/{id}/sandbox-token` | mintExtensionToken | read | explicit | no | self | extension bound token for the caller only; read and write scope at most, never admin; needs the kv grant (X32.2) |
 | GET `/v1/resources/{type}/{id}/access` | getResourceAccess | read | explicit | tool | resource | needs visible on the object; 404 otherwise; the ACL only for a caller who may share |
-| PUT `/v1/resources/{type}/{id}/grants` | setResourceGrant | write | explicit | tool, approval | resource | needs share; never above the granter's own level; principals must exist; everyone capped by the type and the workspace policy; audited |
-| DELETE `/v1/resources/{type}/{id}/grants` | removeResourceGrant | write | explicit | tool, approval | resource | needs share; audited |
+| PUT `/v1/resources/{type}/{id}/grants` | setResourceGrant | write | explicit | no | resource | session only (R50-04); needs share; never above the granter's own level; principals must exist; everyone capped by the type and the workspace policy; audited |
+| DELETE `/v1/resources/{type}/{id}/grants` | removeResourceGrant | write | explicit | no | resource | session only (R50-04); needs share; audited |
 | GET `/v1/ext-storage/{extId}/{scope}` | extStorageList | read | explicit | no | self | owner key from principal; tenant scope readable by every reader; X-Nebula-Ext claim (S-033, S-034) |
 | GET `/v1/ext-storage/{extId}/{scope}/{key}` | extStorageGet | read | explicit | no | self | same |
 | PUT `/v1/ext-storage/{extId}/{scope}/{key}` | extStoragePut | write | explicit | no | self | tenant scope needs admin |

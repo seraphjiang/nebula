@@ -150,7 +150,7 @@ Delegation: role `access-admin` can manage groups, bindings and grants but not e
 | `GET /v1/resources/{type}/{id}/access` (effective access list: who can do what, for the Share dialog) | `share` or `admin` | tool |
 | `GET /v1/me/access` (my effective permission per type, for the UI to hide controls) | read | tool |
 
-All writes have `dryRun`, `Idempotency-Key`, validate that principals exist in the tenant, and bump the epoch in the same transaction as the audit row.
+All writes have `dryRun`, `Idempotency-Key`, validate that principals exist in the tenant, and bump the epoch in the same transaction as the grant change; the audit row goes to the separate audit database just before that transaction commits (no change without a row; a failed commit can leave a row for a change that did not happen, R50-07).
 
 ## 11. Extensions (SDK and host)
 

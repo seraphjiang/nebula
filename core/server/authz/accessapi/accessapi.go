@@ -49,6 +49,16 @@ func Module(eng *authz.Engine, namer Namer) httpapi.Module {
 		}
 		return authz.FromTenant(p), authz.Ref{Tenant: p.TenantID, Type: r.Path["type"], ID: r.Path["id"]}, nil
 	}
+	// R50-04: changing who has access is a person's decision made in a signed-in session. An API token (even with scope write), an OAuth
+	// grant (an automation or an MCP client) and a static operator token are refused, so a leaked write token cannot share documents with
+	// everyone. Test mode and the proxy authenticator build sessions. The decision is the typed AuthMethod, never a role name.
+	sessionOnly := func(ctx context.Context, eng *authz.Engine, ap authz.Principal, rf authz.Ref, action string) error {
+		if p, ok := tenant.PrincipalFrom(ctx); ok && p.AuthMethod == tenant.AuthSession {
+			return nil
+		}
+		eng.AuditDenied(ctx, ap, action, rf, "not_a_session")
+		return apierr.Forbidden("session_required", "access to documents can only be changed from a signed-in session, not with an API token", "Open the document in the web app and use Share.")
+	}
 	describe := func(ctx context.Context, ap authz.Principal, rf authz.Ref) (any, error) {
 		a, err := eng.Describe(ctx, ap, rf)
 		if err != nil {
@@ -85,6 +95,9 @@ func Module(eng *authz.Engine, namer Namer) httpapi.Module {
 			if err := json.Unmarshal(r.Body, &b); err != nil {
 				return nil, apierr.Validation("the request body must be {kind, principal, level}", "Send kind (user, group or everyone), the principal's name and a level.")
 			}
+			if err := sessionOnly(ctx, eng, ap, rf, "access.grant"); err != nil {
+				return nil, err
+			}
 			spec := authz.GrantSpec{Kind: authz.Kind(b.Kind), ID: strings.TrimSpace(b.Principal), Level: b.Level}
 			if spec.Kind != authz.KindEveryone && spec.ID == "" {
 				return nil, apierr.Validation("principal is required for a person or a group", "Name the person or the group.")
@@ -103,6 +116,9 @@ func Module(eng *authz.Engine, namer Namer) httpapi.Module {
 		"removeResourceGrant": func(ctx context.Context, r *httpapi.Request) (any, error) {
 			ap, rf, err := ref(ctx, r)
 			if err != nil {
+				return nil, err
+			}
+			if err := sessionOnly(ctx, eng, ap, rf, "access.revoke"); err != nil {
 				return nil, err
 			}
 			kind, id := authz.Kind(r.Query.Get("kind")), strings.TrimSpace(r.Query.Get("principal"))

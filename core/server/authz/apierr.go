@@ -3,6 +3,7 @@ package authz
 import (
 	"errors"
 	"net/http"
+	"time"
 
 	"nebula.dev/nebula/core/server/apierr"
 )
@@ -27,7 +28,9 @@ func APIError(err error) error {
 	case errors.Is(err, ErrNotFound):
 		return apierr.NotFound("no such item", "It may not exist, or you may not have access to it.")
 	case errors.Is(err, ErrUnknownPrincipal):
-		return apierr.New(http.StatusUnprocessableEntity, "unknown_principal", "no such person or group", "Check the spelling; only people and groups of this workspace can be added.")
+		return apierr.New(http.StatusUnprocessableEntity, "unknown_principal", "that person or group cannot be added", "Check the spelling; only people and groups of this workspace can be added.")
+	case errors.Is(err, ErrLookupLimit):
+		return apierr.RateLimited("too many people looked up", "Wait a minute and try again.", time.Minute)
 	case errors.Is(err, ErrAboveOwnLevel):
 		return apierr.Forbidden("share_above_own_level", "you cannot give or take away more access than you have yourself", "Ask the owner.")
 	case errors.Is(err, ErrEveryoneLimit):

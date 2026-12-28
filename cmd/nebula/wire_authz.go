@@ -14,15 +14,15 @@ import (
 )
 
 // KeyEveryoneWrite is the workspace policy "an owner may give everyone edit access" (X36.5a, ADR 0004 section 6, user answer
-// 2026-12-27: allowed by the owner's choice, an administrator can forbid it). It is on the security ratchet list: it only moves to
-// false (cmd/nebula/security_keys.go). The security levels (X37.4) will set it to false at strict and hardened.
+// 2026-12-27: allowed by the owner's choice, an administrator can forbid it). It is an ordinary tenant setting, not on the security
+// ratchet list (R50-06): an admin can forbid it and allow it again. The security levels (X37.4) will set it to false at strict and hardened.
 const KeyEveryoneWrite = "sharing.everyone_write"
 
 // The authorization engine (X36.3a). It is built before the modules that use it (file name order: wire_auth, wire_authz,
 // wire_extkv) and shared through Services.Authz.
 func init() {
 	config.Default.Register(config.Key{Name: KeyEveryoneWrite, Type: config.Bool, Default: true, Tenant: true, Hot: true, Env: "NEBULA_SHARING_EVERYONE_WRITE",
-		Description: "Whether the owner of an item (a dashboard) may give everyone in the workspace edit access to it. Viewing by everyone is always the owner's choice. Setting it to false does not delete grants already made: they stop counting beyond view access. It only moves to false (a looser value from the file or environment is ignored with an alarm)."})
+		Description: "Whether the owner of an item (a dashboard) may give everyone in the workspace edit access to it. Viewing by everyone is always the owner's choice. Setting it to false does not delete grants already made: they stop counting beyond view access. An administrator can change it either way."})
 	RegisterServeModule(ServeModule{Name: "authz", Flags: func(*flag.FlagSet) func(ServeEnv) (httpapi.Module, io.Closer, error) {
 		return func(env ServeEnv) (httpapi.Module, io.Closer, error) {
 			reg := authz.NewRegistry()
