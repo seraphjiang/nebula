@@ -1,0 +1,36 @@
+{
+  "schema": "nebula.advisory/1",
+  "id": "NEBULA-SA-2026-0005",
+  "issuer": "nebula-core",
+  "published": "2026-12-28T09:00:00Z",
+  "modified": "2026-12-28T09:00:00Z",
+  "status": "active",
+  "severity": "blocker",
+  "title": "Extension web code runs in the shell realm with the full session; the sandboxed frame runtime closes this for visualization packs only",
+  "summary": "Web code of an extension runs in the same page and origin as the shell, with the session of the person using it, and its declared permissions do not gate the REST API (S-002). Storage ownership and the calling extension were a claim made by that code (X-Nebula-Ext, S-003 and S-034). Core now runs visualization packs that are not first-party in a sandboxed iframe with an opaque origin, its own strict CSP and a message bridge in which the shell is the only party that talks to the server; storage calls of such a pack carry a short lived extension-bound token and the server reads the extension id from the token, never from a header. Every other kind of third-party extension (pages, panels, commands) still runs in the shell realm: the advisory stays active until they move to frames (X32.2 remainder).",
+  "cwe": ["CWE-269", "CWE-653", "CWE-639"],
+  "affected": [
+    { "kind": "core", "versions": "<0.1.1" },
+    { "kind": "extension", "id": "*", "versions": "*", "note": "any third-party extension with web code; visualization packs are protected from core 0.1.1, the other kinds are not yet" }
+  ],
+  "fixed": [],
+  "action": {
+    "revoke": [],
+    "revokeKeys": [],
+    "minSafeVersion": [],
+    "authorsMustRedo": [
+      "Visualization pack authors: build the pack as one self contained ES module (no bare imports: build with the kit bundled), export default { activate(ctx) } and register types with ctx.viz.register; remove any use of document outside the given root, window.parent, localStorage, fetch, XMLHttpRequest, WebSocket and eval (absent or blocked in the frame); bump the version, rebuild and re-sign"
+    ],
+    "operatorSteps": [
+      "Update core to 0.1.1 or later; third-party visualization packs now run in the sandbox frame (viz.sandbox, on by default) instead of being blocked",
+      "Production: set viz.sandbox_origin to a separate registrable domain and viz.sandbox_shell_origin to the shell origin; without it the frame is still an opaque origin but shares the site (docs/ISOLATION.md)",
+      "Keep approving third-party extensions that are not visualization packs only after review: they still run with the full session until their web code moves to frames",
+      "Do not set viz.allow_in_realm_packs on a server that people use"
+    ],
+    "workaround": "Block third-party extensions you do not trust (policy blocked) and use only first-party visualization packs (set viz.sandbox to false to block all other packs)."
+  },
+  "detection": "GET /v1/visualizations: types with runtime frame are sandboxed; audit rows ext.token.mint show which extension got a storage token for whom.",
+  "references": ["docs/SECURITY-DESIGN-REVIEW.md#s-002", "docs/SECURITY-DESIGN-REVIEW.md#s-003", "docs/SECURITY-DESIGN-REVIEW.md#s-034", "docs/SECURITY-DESIGN-REVIEW.md#s-008", "docs/adr/0002-visualizations-as-extensions.md", "docs/ISOLATION.md"],
+  "credits": [{ "name": "design security review (S-002)", "role": "finder" }],
+  "contacts": []
+}

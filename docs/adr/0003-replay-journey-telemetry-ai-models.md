@@ -9,7 +9,7 @@ The user's request (`docs/REQUIREMENTS.md`, "Trace and span replay ..."): a well
 - Server request tracing: OpenTelemetry OTLP/HTTP behind `telemetry.enabled` (`core/server/telemetry`, config `telemetry.*`). The shell sends a W3C `traceparent` on recorded calls (`docs/DEVTOOLS.md`), so a browser call and its server span share a trace id.
 - `window.nebula.diagnostics` (admin, `ui.devtools.enabled`): last 200 API calls with query values removed, never headers or bodies.
 - Agent: `core/server/agent` has two hard coded provider adapters (`anthropic.go`, `openai.go`), a resolver, retries, guards (`agent.guard.*`), a vault key reference (`agent.key_secret`, must start with `agent/`), MCP client, approvals, SSE events. Model choice is a config key, not an extension. Extensions contribute tools, context providers and renderers (`contributes.agent`).
-- Sandbox design (ADR 0002 section 15, X32.2, not built): separate-site sandbox origin, `sandbox allow-scripts` header and attribute, CSP `default-src 'none'`, `frame-src 'none'` inside sandbox documents, `MessageChannel` bridge checking granted permissions against an operationId map, extension-bound capability tokens, `frame-ancestors` on the shell.
+- Sandbox design (ADR 0002 section 15, X32.2; first slice for visualization packs built 2026-12-28, see section 15 below): separate-site sandbox origin, `sandbox allow-scripts` header and attribute, CSP `default-src 'none'`, `frame-src 'none'` inside sandbox documents, `MessageChannel` bridge checking granted permissions against an operationId map, extension-bound capability tokens, `frame-ancestors` on the shell.
 - There is no structured record of what a person did and what they expected. Traces describe servers; the shell records nothing about intent.
 
 ## 2. Decisions
@@ -194,3 +194,7 @@ Open items go in the backlog with those ids. The risk the design shows in today'
 ## 14. Decisions the user should confirm
 
 See the report of X33.1 and the list at the end of `docs/AI-MODELS.md` (section 12) and `docs/REPLAY.md` (section 11).
+
+## 15. Note from the first slice of X32.2 (2026-12-28)
+
+The replay stage (X33.4c to f) can now reuse what exists: `core/server/sbx` (core owned frame document with an inline script pinned by hash, `Frame.CSP`, `Frame.Handler`), the extension-bound token minter (`sbx.Minter`; a replay token is another claim kind with its own prefix and a server side operation class list, not a viz token), `shell/viz/sandbox/protocol.ts` and `channel.ts` (validator, rate limits, strikes, heartbeat kill) and the frame cap. What the stage still needs and is not built: `/_sbx/replay/<rev>/stage.html` with its own CSP (nested frames are `frame-src 'none'` in the viz frame, the stage needs a different decision), the driver, the slot clamp and label (S-028), `x-nebula-replay` classes, and the replay token kind. The viz frame does not widen the shell `frame-src` beyond `/_sbx/frame/`; the stage needs its own path entry added the same way (module `FrameSrc` hook, never `'self'`).
