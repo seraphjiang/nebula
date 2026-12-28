@@ -944,3 +944,9 @@ Recommended order across the three: X43.2 and X43.3 first (so new services are b
 - [x] R81-06 (minor) `ResumeJob` audit error ignored at hardened; audit-before-commit. Owner: X35.4a branch.
 - [x] R81-07 (nit) shutdown requeue ignores idempotency, `cancelWaiting` scans all tenants, `replaceLocked` writes DB under the lock. Owner: X35.4a branch.
 - [x] R81-01 FIXED: `expectHash` is required to bind (400 `hash_required`; a dryRun preview returns the hash); spec, e2e and `TestBindRequiresTheHashTheOwnerShowed`. R81-02 to R81-07 concern the scheduler and are with its owner.
+
+### Reviewer pass 82 (2026-12-28)
+- [ ] R82-01 (major) built-in clock `Poll` waits for fires and retries 429/5xx for 5 min in the timer loop: one rate-limited tenant delays every tenant. Fire from bounded per-tenant workers. Owner: X41.5 branch, first.
+- [ ] R82-02 (major) `Fire` uses RemoteAddr 127.0.0.1, the bucket anonymous clients share behind a loopback proxy: 40 bad requests block the clock. Skip the HTTP address accounting for Fire. Owner: X41.5 branch.
+- [ ] R82-03 (minor) `SyncTenant` silently truncates at MaxJobs (2000); refuse with audit and health change.
+- [ ] R82-04 (nit) clock file: entry caps on load, dir fsync, rate-limit sync-failure logs.
