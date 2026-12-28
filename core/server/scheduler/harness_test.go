@@ -179,7 +179,7 @@ func newEnv(t *testing.T, opts ...envOpt) *env {
 		t.Fatal(err)
 	}
 	e.eng = eng
-	o := Options{Authz: eng, Audit: e.aud, Secrets: e.sec, Principals: e.people, Workflows: e.wf, Now: e.now,
+	o := Options{ManualDispatch: true, Authz: eng, Audit: e.aud, Secrets: e.sec, Principals: e.people, Workflows: e.wf, Now: e.now,
 		Level:          func(context.Context, string) string { return e.level },
 		StepUp:         func(context.Context, tenant.Principal) bool { return e.stepUp },
 		Limits:         func(context.Context, string) Limits { e.limMu.Lock(); defer e.limMu.Unlock(); return e.lim },

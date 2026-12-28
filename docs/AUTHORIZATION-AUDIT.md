@@ -219,8 +219,12 @@ Scope source DEFAULT meant the spec default applied (S-032); since X38 the build
 | GET `/v1/jobs` | listJobs | read | explicit | tool | resource | filtered by the engine |
 | POST `/v1/jobs` | createJob | write | explicit | no | resource | caller becomes owner; kind, parameters, schedules validated; no secrets; workflow.run needs execute on the workflow; audit before commit |
 | GET `/v1/jobs/{id}` | getJob | read | explicit | tool | resource | needs read; 404 otherwise |
+| GET `/v1/jobs/{id}/runs` | listJobRuns | read | explicit | tool | resource | needs read on the job; 404 otherwise; paged, newest first |
 | POST `/v1/jobs/{id}/runs` | runJob | run | explicit | no | resource | needs execute on the job (never implied); stored version and parameters only; class man key with the person id; rate limited |
 | GET `/v1/job-runs/{runId}` | getJobRun | read | explicit | tool | resource | needs read on the job; 404 otherwise |
+| POST `/v1/job-runs/{runId}/cancel` | cancelJobRun | run | explicit | no | resource | needs execute on the job; cancels a waiting or running run; a finished run is unchanged |
+| POST `/v1/jobs/{id}/pause` | pauseJob | write | explicit | no | resource | needs write; reason required; the pause has a level bound and ends by itself; audited |
+| POST `/v1/jobs/{id}/resume` | resumeJob | write | explicit | no | resource | needs write; authority checked again; audited |
 <!-- matrix:end -->
 
 ## 5. Coverage target

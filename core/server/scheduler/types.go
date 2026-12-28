@@ -167,6 +167,8 @@ type Job struct {
 	ConsecutiveDenied int `json:"consecutiveDenied,omitempty"`
 	// LastScheduledFor is the newest occurrence the core has accepted (the base of the missed run computation, X35.2c).
 	LastScheduledFor time.Time `json:"lastScheduledFor,omitempty"`
+	// CheckedUntil is how far the missed run pass has looked: occurrences up to it were either delivered, run, or recorded as missed.
+	CheckedUntil time.Time `json:"checkedUntil,omitempty"`
 }
 
 // Run is one execution attempt series for one occurrence.
@@ -193,6 +195,8 @@ type Run struct {
 	ErrorCode     string `json:"errorCode,omitempty"`
 	ErrorMessage  string `json:"errorMessage,omitempty"`
 	CorrelationID string `json:"correlationId,omitempty"`
+	// NextAttemptAt is the persisted retry timer: a queued run is not started before it (zero: now). A restart resumes from it.
+	NextAttemptAt time.Time `json:"nextAttemptAt,omitempty"`
 }
 
 // ---- hashes and keys ----

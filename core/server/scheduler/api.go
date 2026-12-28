@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"strconv"
+	"time"
 
 	"nebula.dev/nebula/core/server/apierr"
 	"nebula.dev/nebula/core/server/httpapi"
@@ -40,6 +42,39 @@ func (s *Service) Module() httpapi.Module {
 			return run, err
 		},
 		"getJobRun": func(ctx context.Context, r *httpapi.Request) (any, error) { return s.GetRun(ctx, r.Path["runId"]) },
+		"listJobRuns": func(ctx context.Context, r *httpapi.Request) (any, error) {
+			limit, _ := strconv.Atoi(r.Query.Get("limit"))
+			items, next, err := s.ListRuns(ctx, r.Path["id"], r.Query.Get("cursor"), limit)
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"items": items, "nextCursor": next}, nil
+		},
+		"cancelJobRun": func(ctx context.Context, r *httpapi.Request) (any, error) {
+			if r.DryRun {
+				return nil, nil
+			}
+			return s.CancelRun(ctx, r.Path["runId"])
+		},
+		"pauseJob": func(ctx context.Context, r *httpapi.Request) (any, error) {
+			var b struct {
+				Until  time.Time `json:"until"`
+				Reason string    `json:"reason"`
+			}
+			if err := json.Unmarshal(r.Body, &b); err != nil {
+				return nil, apierr.Validation("the request body does not match the schema", "")
+			}
+			if r.DryRun {
+				return nil, nil
+			}
+			return s.PauseJob(ctx, r.Path["id"], b.Until, b.Reason)
+		},
+		"resumeJob": func(ctx context.Context, r *httpapi.Request) (any, error) {
+			if r.DryRun {
+				return nil, nil
+			}
+			return s.ResumeJob(ctx, r.Path["id"])
+		},
 		"revokeTriggerKey": func(ctx context.Context, r *httpapi.Request) (any, error) {
 			if r.DryRun {
 				return nil, nil

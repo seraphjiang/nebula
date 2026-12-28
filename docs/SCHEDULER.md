@@ -257,3 +257,17 @@ See the backlog (X35.2 to X35.7, each with sub tasks, sizes and dependencies) an
 - R76-05: revoking a trigger key is session only, like rotation.
 - Fuzz: `scripts/fuzz.mjs` runs `FuzzCronNext` and `FuzzTriggerEnvelope` for 10 seconds each (`FUZZ_TIME` for a longer run); group `go-fuzz` in `tests/groups.json` and part of `npm run test:go`.
 - R77-03: a failed trigger from a request with no attributable client address is held for 250 ms (at most 64 held at once, the rest answered at once). An administrator revokes a key over `DELETE /v1/scheduler/trigger-keys/{kid}` (session only, audited, no overlap).
+
+## 16. Choices made while building X35.2c (2026-12-28)
+
+- Handlers: `Options.Handlers` maps a kind to `Handler.Run(ctx, job, run)`. An error is retried only when it is a `HandlerError` with `Retry` set (`Transient`); every other error, a panic and a denial are final. A job whose kind has no handler is paused with reason `kind_missing`, and resumes by itself when the handler returns. `workflow.run` has no runner yet (X41.5), so such jobs pause the same way.
+- Queue: in memory, rebuilt at start from the run rows (`queued` rows keep `nextAttemptAt`, so a restart resumes the timers). Tenants are served round robin, runs of a tenant in order, per tenant cap `scheduler.max_concurrent_runs`, global cap `scheduler.max_concurrent_runs_global`.
+- Retry: `retry.max` retries after the first attempt (at most `min(5, level ceiling)`: strict 3, hardened 2). Delay is a uniform random value in `[0, min(cap, base x 2^(attempt-1))]` (full jitter). Timeout is a retryable failure; cancel and denial are not.
+- Concurrency: `forbid` skips an occurrence that finds the job running or waiting (reason `overlap`); `queue` lets one wait; `replace` cancels the old run (reason `replaced`) and is refused when the job is created for a kind that is not idempotent.
+- Authority is checked again at the start of every attempt (`admit`); a denial ends the run and follows the pause rules of SCHEDULER 9.
+- Audit: kinds with `perRun` audit write `run.start` and `run.finish`; at strict and hardened a run whose start row cannot be written fails with retryable `audit_unavailable`. Other kinds write an hourly `run.summary` row per job; failures write `run.failed`.
+- Missed runs (sweeper, every `scheduler.sweep_interval`): occurrences between the later of the last accepted occurrence, the last check and the job creation, and now minus `scheduler.missed_grace_seconds`. `skip` records up to 3 `missed` rows, `run_latest` runs the newest one (any age), `catch_up` runs the newest `scheduler.catch_up_max` inside the catch up window. Runs use the run key of the occurrence, so a late delivery from the provider is a replay. Resuming from a pause does not catch up the paused time.
+- Quota: scheduled runs count against the hourly identity budget in full (a run over it is `skipped` with reason `quota`); manual runs keep their half.
+- A run that was `running` when the process stopped is `executor_lost`: it runs again only for an idempotent kind with attempts left, otherwise it fails.
+- Retention: finished runs older than `scheduler.history_days` and beyond `scheduler.history_max_per_job` per job are deleted by the sweeper; unfinished runs never.
+- HTTP added: `listJobRuns`, `cancelJobRun`, `pauseJob` (bounded by `scheduler.pause_max_days`, strict 7 days, hardened 24 hours), `resumeJob`.

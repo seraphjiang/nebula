@@ -48,6 +48,17 @@ func init() {
 		config.Key{Name: scheduler.KeyProvider, Type: config.String, Default: "nebula.scheduler.builtin", Hot: true, Env: "NEBULA_SCHEDULER_PROVIDER",
 			Description: "Id of the active scheduler implementation. A trigger signed by the key of another provider is refused. Changing it moves the clock; the switch protocol with step-up is X35.2d."},
 		ik(scheduler.KeyReplayPerMinute, "NEBULA_SCHEDULER_TRIGGER_REPLAYS_PER_MINUTE", 10, 1, 1000, "How often one occurrence (one run key) may be sent again per minute, and one refused envelope may be sent again; counted per run key, never against the signing key's budget."),
+		tik(scheduler.KeyMaxConcurrent, "NEBULA_SCHEDULER_MAX_CONCURRENT_RUNS", 10, 1, 1000, "max", "Runs of one workspace executing at once; more wait in a fair queue. The security level lowers it (strict 5, hardened 3). A tenant may lower it for itself, never raise it."),
+		ik(scheduler.KeyGlobalConcurrent, "NEBULA_SCHEDULER_MAX_CONCURRENT_RUNS_GLOBAL", 32, 1, 10000, "Runs executing at once on this server, over all workspaces."),
+		ik(scheduler.KeyRetryBaseSec, "NEBULA_SCHEDULER_RETRY_BASE_SECONDS", 30, 1, 3600, "Base of the retry delay of a failed run: base x 2 to the attempt, with full jitter, at most the cap."),
+		ik(scheduler.KeyRetryCapSec, "NEBULA_SCHEDULER_RETRY_CAP_SECONDS", 900, 1, 86400, "Longest delay between two attempts of a run."),
+		tik(scheduler.KeyHistoryDays, "NEBULA_SCHEDULER_HISTORY_DAYS", 30, 1, 3650, "max", "Days finished runs are kept. The security level shortens it (strict 14, hardened 7). A tenant may shorten it for itself, never extend it."),
+		ik(scheduler.KeyHistoryMaxPerJob, "NEBULA_SCHEDULER_HISTORY_MAX_PER_JOB", 1000, 10, 1000000, "Finished runs kept per job; the oldest are removed first."),
+		ik(scheduler.KeyMissedGraceSec, "NEBULA_SCHEDULER_MISSED_GRACE_SECONDS", 120, 10, 86400, "How long after its time an occurrence must be unseen before it counts as missed (the provider may still deliver it)."),
+		ik(scheduler.KeyCatchUpMax, "NEBULA_SCHEDULER_CATCH_UP_MAX", 3, 0, 100, "Most missed occurrences a job with the catch_up policy runs after a gap. The security level lowers it (strict 1, hardened 0)."),
+		ik(scheduler.KeyPauseMaxDays, "NEBULA_SCHEDULER_PAUSE_MAX_DAYS", 30, 1, 365, "Longest pause of a job. The security level shortens it (strict 7 days, hardened 24 hours)."),
+		config.Key{Name: scheduler.KeySweepEvery, Type: config.Duration, Default: time.Minute, Hot: true, Env: "NEBULA_SCHEDULER_SWEEP_INTERVAL", Min: i64(5), Max: i64(3600),
+			Description: "How often the scheduler checks lifetimes, authority, missed occurrences and history retention."},
 		config.Key{Name: scheduler.KeyKeyOverlap, Type: config.Duration, Default: 24 * time.Hour, Hot: true, Env: "NEBULA_SCHEDULER_TRIGGER_KEY_OVERLAP", Min: i64(60), Max: i64(604800),
 			Description: "How long a rotated trigger key keeps working next to its replacement, so a cloud scheduler can be updated without a gap."},
 	)
@@ -74,6 +85,16 @@ func init() {
 					l.IdentityRunsPerHour = int(cf.Int(scheduler.KeyIdentityRunsHour))
 					l.KeyOverlap = cf.Duration(scheduler.KeyKeyOverlap)
 					l.ReplayPerMinute = int(cf.Int(scheduler.KeyReplayPerMinute))
+					l.MaxConcurrentRuns = int(v.Int(scheduler.KeyMaxConcurrent))
+					l.GlobalConcurrentRuns = int(cf.Int(scheduler.KeyGlobalConcurrent))
+					l.RetryBase = time.Duration(cf.Int(scheduler.KeyRetryBaseSec)) * time.Second
+					l.RetryCap = time.Duration(cf.Int(scheduler.KeyRetryCapSec)) * time.Second
+					l.HistoryDays = int(v.Int(scheduler.KeyHistoryDays))
+					l.HistoryMaxPerJob = int(cf.Int(scheduler.KeyHistoryMaxPerJob))
+					l.MissedGrace = time.Duration(cf.Int(scheduler.KeyMissedGraceSec)) * time.Second
+					l.CatchUpMax = int(cf.Int(scheduler.KeyCatchUpMax))
+					l.PauseMax = time.Duration(cf.Int(scheduler.KeyPauseMaxDays)) * 24 * time.Hour
+					l.SweepEvery = cf.Duration(scheduler.KeySweepEvery)
 					return l
 				}
 				// a list that does not parse is read as empty (no range is exempt, no proxy is trusted): the safe direction for both

@@ -78,6 +78,8 @@ export const RESOURCE = {
   listJobs: ["resource", "filtered by the engine"], createJob: ["resource", "caller becomes owner; kind, parameters, schedules validated; no secrets; workflow.run needs execute on the workflow; audit before commit"],
   getJob: ["resource", "needs read; 404 otherwise"], runJob: ["resource", "needs execute on the job (never implied); stored version and parameters only; class man key with the person id; rate limited"],
   getJobRun: ["resource", "needs read on the job; 404 otherwise"],
+  listJobRuns: ["resource", "needs read on the job; 404 otherwise; paged, newest first"], cancelJobRun: ["resource", "needs execute on the job; cancels a waiting or running run; a finished run is unchanged"],
+  pauseJob: ["resource", "needs write; reason required; the pause has a level bound and ends by itself; audited"], resumeJob: ["resource", "needs write; authority checked again; audited"],
   mcp: ["tools", "read to connect; each tool re-checks its own scope and approval"],
 };
 

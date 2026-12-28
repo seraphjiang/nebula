@@ -8,6 +8,7 @@ package scheduler
 import (
 	"context"
 	"log/slog"
+	"math/rand"
 	"net/netip"
 	"sync"
 	"time"
@@ -33,6 +34,16 @@ const (
 	KeyKeyOverlap          = "scheduler.trigger_key_overlap"
 	KeyReplayPerMinute     = "scheduler.trigger_replays_per_minute"
 	KeyProvider            = "scheduler.provider"
+	KeyMaxConcurrent       = "scheduler.max_concurrent_runs"
+	KeyGlobalConcurrent    = "scheduler.max_concurrent_runs_global"
+	KeyRetryBaseSec        = "scheduler.retry_base_seconds"
+	KeyRetryCapSec         = "scheduler.retry_cap_seconds"
+	KeyHistoryDays         = "scheduler.history_days"
+	KeyHistoryMaxPerJob    = "scheduler.history_max_per_job"
+	KeyMissedGraceSec      = "scheduler.missed_grace_seconds"
+	KeyCatchUpMax          = "scheduler.catch_up_max"
+	KeyPauseMaxDays        = "scheduler.pause_max_days"
+	KeySweepEvery          = "scheduler.sweep_interval"
 	KeyTrustedProxies      = "auth.trusted_proxies"
 )
 
@@ -49,12 +60,25 @@ type Limits struct {
 	IdentityRunsPerHour int // hourly run budget of one identity; scheduled runs keep half
 	KeyOverlap          time.Duration
 	ReplayPerMinute     int // sends of one occurrence (or one refused envelope) a minute, counted per run key, never against the key
+	// run policy (X35.2c)
+	MaxConcurrentRuns    int           // runs executing at once for one tenant (fair queue beyond it)
+	GlobalConcurrentRuns int           // runs executing at once on this server
+	RetryMaxCeiling      int           // the most `retry.max` a job may ask for
+	RetryBase, RetryCap  time.Duration // backoff: base x 2^(attempt-1) with full jitter, at most cap
+	HistoryDays          int           // finished runs are kept this long
+	HistoryMaxPerJob     int           // and at most this many per job
+	MissedGrace          time.Duration // an occurrence is "missed" only this long after it was due (the provider may still deliver it)
+	CatchUpMax           int           // runs of a catch_up policy at most
+	PauseMax             time.Duration // longest pause of a job
+	SweepEvery           time.Duration
 }
 
 // DefaultLimits are the `standard` column of SCHEDULER 11 and the numbers of SCHEDULER 5 and 8.
 func DefaultLimits() Limits {
 	return Limits{MinIntervalSec: 60, MaxJobs: 200, CatchUpWindow: time.Hour, TriggerMaxInFlight: 64, AddrFailuresPerMin: 30, AddrBlock: 10 * time.Minute,
-		ManualPerJobHour: 6, ManualPerPersonHour: 20, IdentityRunsPerHour: 120, KeyOverlap: 24 * time.Hour, ReplayPerMinute: 10}
+		ManualPerJobHour: 6, ManualPerPersonHour: 20, IdentityRunsPerHour: 120, KeyOverlap: 24 * time.Hour, ReplayPerMinute: 10,
+		MaxConcurrentRuns: 10, GlobalConcurrentRuns: 32, RetryMaxCeiling: 5, RetryBase: 30 * time.Second, RetryCap: 15 * time.Minute, HistoryDays: 30, HistoryMaxPerJob: 1000,
+		MissedGrace: 2 * time.Minute, CatchUpMax: 3, PauseMax: 30 * 24 * time.Hour, SweepEvery: time.Minute}
 }
 
 // levelFloor tightens the limits to the level (never loosens: the configured value is the standard column).
@@ -66,12 +90,16 @@ func levelFloor(l Limits, level string) Limits {
 		l.CatchUpWindow = min(l.CatchUpWindow, 15*time.Minute)
 		l.ManualPerJobHour = min(l.ManualPerJobHour, 4)
 		l.ManualPerPersonHour = min(l.ManualPerPersonHour, 10)
+		l.MaxConcurrentRuns, l.RetryMaxCeiling, l.HistoryDays = min(l.MaxConcurrentRuns, 5), min(l.RetryMaxCeiling, 3), min(l.HistoryDays, 14)
+		l.CatchUpMax, l.PauseMax = min(l.CatchUpMax, 1), min(l.PauseMax, 7*24*time.Hour)
 	case "hardened":
 		l.MinIntervalSec = max(l.MinIntervalSec, 900)
 		l.MaxJobs = min(l.MaxJobs, 50)
 		l.CatchUpWindow = 0
 		l.ManualPerJobHour = min(l.ManualPerJobHour, 2)
 		l.ManualPerPersonHour = min(l.ManualPerPersonHour, 5)
+		l.MaxConcurrentRuns, l.RetryMaxCeiling, l.HistoryDays = min(l.MaxConcurrentRuns, 3), min(l.RetryMaxCeiling, 2), min(l.HistoryDays, 7)
+		l.CatchUpMax, l.PauseMax = 0, min(l.PauseMax, 24*time.Hour)
 	}
 	return l
 }
@@ -105,16 +133,6 @@ type Workflows interface {
 	ScheduleTarget(ctx context.Context, tenantID, workflowID string, params map[string]any) (hash string, err error)
 }
 
-// Executor runs a run that passed every check. The stub leaves the run queued; X35.2c replaces it with the run policy (retry,
-// concurrency, kind handlers).
-type Executor interface {
-	Execute(ctx context.Context, job *Job, run *Run) error
-}
-
-type nopExecutor struct{}
-
-func (nopExecutor) Execute(context.Context, *Job, *Run) error { return nil }
-
 // Options configure the service.
 type Options struct {
 	Authz      *authz.Engine
@@ -122,9 +140,15 @@ type Options struct {
 	Secrets    Secrets
 	Principals PrincipalResolver
 	Workflows  Workflows
-	Executor   Executor
-	Redact     *redact.Engine
-	Limits     func(ctx context.Context, tenantID string) Limits
+	// Handlers run the kinds. `heartbeat` is built in; every other kind needs a handler here, and a job whose kind has none is paused as
+	// kind_missing (SCHEDULER 6). Extension contributed kinds as workflow templates come with X35.2d and X41.5.
+	Handlers map[string]Handler
+	// ManualDispatch turns the background dispatcher and sweeper off: the caller drives them with Dispatch and Sweep (tests).
+	ManualDispatch bool
+	// Rand returns a number in [0,1) for the retry jitter. Nil means math/rand.
+	Rand   func() float64
+	Redact *redact.Engine
+	Limits func(ctx context.Context, tenantID string) Limits
 	// Level returns the security level of the tenant. Nil means standard until X37.2 lands.
 	Level func(ctx context.Context, tenantID string) string
 	// StepUp reports whether the caller confirmed their identity again recently (X37 step-up). Nil means never: approving a job and
@@ -153,6 +177,7 @@ type Service struct {
 	replay   *keyLimiter
 	warned   sync.Once
 	manualMu sync.Mutex // count and insert of manual runs are one step (R76-03)
+	eng      engine
 	infl     inflight
 	holdFor  time.Duration
 	slow     inflight // requests held by the unattributed failure delay (R77-03)
@@ -181,8 +206,14 @@ func Open(dir string, o Options) (*Service, error) {
 	if o.Limits == nil {
 		o.Limits = func(context.Context, string) Limits { return DefaultLimits() }
 	}
-	if o.Executor == nil {
-		o.Executor = nopExecutor{}
+	if o.Rand == nil {
+		o.Rand = rand.Float64
+	}
+	if o.Handlers == nil {
+		o.Handlers = map[string]Handler{}
+	}
+	if _, ok := o.Handlers[KindHeartbeat]; !ok {
+		o.Handlers[KindHeartbeat] = HandlerFunc(func(context.Context, *Job, *Run) (any, error) { return map[string]any{"ok": true}, nil })
 	}
 	if o.Redact == nil {
 		o.Redact = redact.Default()
@@ -191,6 +222,8 @@ func Open(dir string, o Options) (*Service, error) {
 		o.Log = slog.Default()
 	}
 	s := &Service{o: o, db: d, log: o.Log, agg: newAggregator(), addr: newAddrLimiter(), keys: newKeyLimiter(), replay: newKeyLimiter(), done: make(chan struct{}), replays: map[string]*replayCount{}, holdFor: UnattributedFailureDelay}
+	s.eng.init()
+	s.startEngine()
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
@@ -218,6 +251,14 @@ func (s *Service) Close() error {
 	}
 	s.mu.Unlock()
 	s.wg.Wait()
+	s.eng.mu.Lock()
+	s.eng.closed = true
+	for _, c := range s.eng.running {
+		c.cancel()
+	}
+	s.eng.mu.Unlock()
+	s.eng.wg.Wait()
+	s.flushSummaries(true)
 	s.FlushAudit(true)
 	return s.db.Close()
 }

@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"regexp"
 	"slices"
 	"strconv"
@@ -165,7 +166,7 @@ func (s *Service) checkParams(raw json.RawMessage) (json.RawMessage, error) {
 	return canonical(raw), nil
 }
 
-func validatePolicy(p *Policy, level string) (Policy, error) {
+func validatePolicy(p *Policy, level string, retryCeiling int, idempotent bool) (Policy, error) {
 	out := DefaultPolicy()
 	if p == nil {
 		if level == "hardened" {
@@ -184,8 +185,10 @@ func validatePolicy(p *Policy, level string) (Policy, error) {
 		out.TimeoutMs = 300000
 	}
 	switch {
-	case out.RetryMax < 0 || out.RetryMax > 5:
-		return out, validationErr("policy.retryMax", "0 to 5")
+	case out.RetryMax < 0 || out.RetryMax > min(5, retryCeiling):
+		return out, validationErr("policy.retryMax", fmt.Sprintf("0 to %d", min(5, retryCeiling)))
+	case out.Concurrency == "replace" && !idempotent:
+		return out, validationErr("policy.concurrency", "replace needs a kind that is safe to repeat")
 	case !slices.Contains([]string{"forbid", "queue", "replace"}, out.Concurrency):
 		return out, validationErr("policy.concurrency", "forbid, queue or replace")
 	case !slices.Contains([]string{"skip", "run_latest", "catch_up"}, out.Missed):
@@ -297,7 +300,7 @@ func (s *Service) CreateJob(ctx context.Context, spec JobSpec, dry bool) (*Job, 
 			return nil, validationErr("identity", "this kind runs as a service identity: {type: service, id}")
 		}
 	}
-	pol, err := validatePolicy(spec.Policy, lvl)
+	pol, err := validatePolicy(spec.Policy, lvl, s.limits(ctx, p.TenantID).RetryMaxCeiling, kind.Idempotent)
 	if err != nil {
 		return nil, err
 	}
@@ -592,10 +595,16 @@ func (s *Service) admitRun(ctx context.Context, j *Job, r *Run) (out *Run, exist
 			}
 		})
 	}
-	if err := s.o.Executor.Execute(ctx, j, r); err != nil {
-		r.State, r.ErrorCode, r.ErrorMessage, r.FinishedAt = RunFailed, "executor_unavailable", "the run could not be started", s.o.Now()
-		_ = s.db.updateRun(ctx, r)
+	if r.Class == ClassSched && j.Identity.ID != "" {
+		lim := s.limits(ctx, j.Tenant)
+		if n, err := s.db.countIdentityRuns(ctx, j.Tenant, j.Identity.ID, now.Add(-time.Hour)); err == nil && n > lim.IdentityRunsPerHour {
+			r.State, r.Reason, r.FinishedAt = RunSkipped, "quota", now
+			_ = s.db.updateRun(ctx, r)
+			s.note(j.Tenant, "run.skipped", "job/"+j.ID, "skipped")
+			return r, false, nil
+		}
 	}
+	r = s.enqueue(ctx, j, r)
 	return r, false, nil
 }
 

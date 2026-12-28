@@ -306,3 +306,141 @@ func (d *db) setKeyStatus(ctx context.Context, kid, status string, validUntil ti
 	_, err := d.ExecContext(ctx, `UPDATE sch_trigger_keys SET status=?, valid_until=?, revoked_at=? WHERE kid=?`, status, ts(validUntil), revoked, kid)
 	return err
 }
+
+// ---- run policy queries (X35.2c) ----
+
+// runsInStates lists the runs of every tenant in the given states (recovery after a restart and the orphan check of the sweeper).
+func (d *db) runsInStates(ctx context.Context, states ...string) ([]*Run, error) {
+	q := `SELECT tenant, doc FROM sch_runs WHERE state IN (` + strings.TrimSuffix(strings.Repeat("?,", len(states)), ",") + `) ORDER BY created_at, id`
+	args := make([]any, len(states))
+	for i, s := range states {
+		args[i] = s
+	}
+	rows, err := d.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*Run
+	for rows.Next() {
+		var tn, doc string
+		if err := rows.Scan(&tn, &doc); err != nil {
+			return nil, err
+		}
+		r, err := scanRun(tn, doc)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// allJobs lists the jobs of every tenant that the sweeper looks at.
+func (d *db) allJobs(ctx context.Context) ([]*Job, error) {
+	rows, err := d.QueryContext(ctx, `SELECT tenant, doc FROM sch_jobs WHERE state IN (?,?,?) ORDER BY tenant, id`, StateActive, StatePaused, StatePendingReview)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*Job
+	for rows.Next() {
+		var tn, doc string
+		if err := rows.Scan(&tn, &doc); err != nil {
+			return nil, err
+		}
+		j, err := scanJob(tn, doc)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, j)
+	}
+	return out, rows.Err()
+}
+
+// runsPage is a page of the history of one job, newest first. The cursor is "<created_at>|<id>" of the last row of the previous page.
+func (d *db) runsPage(ctx context.Context, tenantID, jobID, cursor string, limit int) ([]*Run, string, error) {
+	q := `SELECT doc, created_at, id FROM sch_runs WHERE tenant=? AND job_id=?`
+	args := []any{tenantID, jobID}
+	if cursor != "" {
+		parts := strings.SplitN(cursor, "|", 2)
+		if len(parts) != 2 {
+			return nil, "", ErrNotFound
+		}
+		q += ` AND (created_at < ? OR (created_at = ? AND id > ?))`
+		args = append(args, parts[0], parts[0], parts[1])
+	}
+	q += ` ORDER BY created_at DESC, id ASC LIMIT ?`
+	args = append(args, limit+1)
+	rows, err := d.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, "", err
+	}
+	defer rows.Close()
+	var out []*Run
+	var lastC, lastID []string
+	for rows.Next() {
+		var doc, c, id string
+		if err := rows.Scan(&doc, &c, &id); err != nil {
+			return nil, "", err
+		}
+		r, err := scanRun(tenantID, doc)
+		if err != nil {
+			return nil, "", err
+		}
+		out = append(out, r)
+		lastC, lastID = append(lastC, c), append(lastID, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, "", err
+	}
+	next := ""
+	if len(out) > limit {
+		out = out[:limit]
+		next = lastC[limit-1] + "|" + lastID[limit-1]
+	}
+	return out, next, nil
+}
+
+// countIdentityRuns counts the runs of an identity since the time that used its budget (every class, not skipped or missed).
+func (d *db) countIdentityRuns(ctx context.Context, tenantID, identityID string, since time.Time) (int, error) {
+	var n int
+	err := d.QueryRowContext(ctx, `SELECT COUNT(*) FROM sch_runs WHERE tenant=? AND identity_id=? AND created_at>=? AND state NOT IN (?,?)`,
+		tenantID, identityID, ts(since), RunSkipped, RunMissed).Scan(&n)
+	return n, err
+}
+
+// pruneRuns deletes finished runs older than the cutoff and, per job, finished runs beyond the newest max. Runs that are not finished are
+// never deleted. It returns the number of rows removed.
+func (d *db) pruneRuns(ctx context.Context, tenantID string, cutoff time.Time, max int) (int64, error) {
+	fin := `('succeeded','failed','denied','skipped','timed_out','cancelled','missed')`
+	res, err := d.ExecContext(ctx, `DELETE FROM sch_runs WHERE tenant=? AND state IN `+fin+` AND created_at < ?`, tenantID, ts(cutoff))
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	res, err = d.ExecContext(ctx, `DELETE FROM sch_runs WHERE tenant=? AND state IN `+fin+` AND rowid IN (
+		SELECT rowid FROM (SELECT rowid, ROW_NUMBER() OVER (PARTITION BY job_id ORDER BY created_at DESC, id) AS n FROM sch_runs WHERE tenant=?) WHERE n > ?)`, tenantID, tenantID, max)
+	if err != nil {
+		return n, err
+	}
+	m, _ := res.RowsAffected()
+	return n + m, nil
+}
+
+func (d *db) tenants(ctx context.Context) ([]string, error) {
+	rows, err := d.QueryContext(ctx, `SELECT DISTINCT tenant FROM sch_jobs`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var t string
+		if err := rows.Scan(&t); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}

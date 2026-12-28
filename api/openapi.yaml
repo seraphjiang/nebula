@@ -2300,6 +2300,19 @@ paths:
   /v1/jobs/{id}/runs:
     parameters:
       - { name: id, in: path, required: true, schema: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" } }
+    get:
+      operationId: listJobRuns
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: read
+      tags: [scheduler]
+      summary: The run history of a job, newest first. Needs read on the job. Kept for a bounded time and count (retention is set by the security level).
+      x-nebula-mcp: { readOnly: true }
+      parameters:
+        - { $ref: "#/components/parameters/Cursor" }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200 } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/SchedulerRun" } }, nextCursor: { type: string } } } } } }
+        default: { $ref: "#/components/responses/Error" }
     post:
       operationId: runJob
       x-nebula-authz: { check: resource }
@@ -2324,6 +2337,51 @@ paths:
       x-nebula-mcp: { readOnly: true }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SchedulerRun" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/job-runs/{runId}/cancel:
+    parameters:
+      - { name: runId, in: path, required: true, schema: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" } }
+    post:
+      operationId: cancelJobRun
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: run
+      tags: [scheduler]
+      summary: Cancel a waiting or running run. Needs execute on the job. A finished run is returned unchanged.
+      parameters:
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+      responses:
+        "200": { description: The run, content: { application/json: { schema: { $ref: "#/components/schemas/SchedulerRun" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/jobs/{id}/pause:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" } }
+    post:
+      operationId: pauseJob
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: write
+      tags: [scheduler]
+      summary: Pause a job until a time. Needs write. The pause has a maximum set by the security level, ends by itself, and cancels waiting runs.
+      parameters:
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [until, reason], properties: { until: { type: string, format: date-time }, reason: { type: string, minLength: 1, maxLength: 200 } } } } }
+      responses:
+        "200": { description: The job, content: { application/json: { schema: { $ref: "#/components/schemas/SchedulerJob" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/jobs/{id}/resume:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" } }
+    post:
+      operationId: resumeJob
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: write
+      tags: [scheduler]
+      summary: End a pause early. Needs write; the authority of the job is checked again and a job that lost it goes to review.
+      parameters:
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+      responses:
+        "200": { description: The job, content: { application/json: { schema: { $ref: "#/components/schemas/SchedulerJob" } } } }
         default: { $ref: "#/components/responses/Error" }
   # <<< paths:X35.2
 components:

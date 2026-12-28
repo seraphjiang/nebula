@@ -103,7 +103,7 @@ func TestSchedulerTriggerEndToEnd(t *testing.T) {
 		t.Fatalf("off schedule: %d %s", x.Status, x.Raw)
 	}
 	// the run is readable by the owner, not by another tenant, and the manual run is a different one
-	if g := s.Do("GET", "/v1/job-runs/"+run, edA, nil); g.Status != 200 || g.JSON["class"] != "sched" || g.JSON["state"] != "queued" {
+	if g := s.Do("GET", "/v1/job-runs/"+run, edA, nil); g.Status != 200 || g.JSON["class"] != "sched" || (g.JSON["state"] != "queued" && g.JSON["state"] != "running" && g.JSON["state"] != "succeeded") {
 		t.Fatalf("get run: %d %s", g.Status, g.Raw)
 	}
 	if g := s.Do("GET", "/v1/job-runs/"+run, edB, nil); g.Status != 404 {
