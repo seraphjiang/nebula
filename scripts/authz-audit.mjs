@@ -58,6 +58,14 @@ export const RESOURCE = {
   getResourceAccess: ["resource", "needs visible on the object; 404 otherwise; the ACL only for a caller who may share"],
   setResourceGrant: ["resource", "session only (R50-04); needs share; never above the granter's own level; principals must exist; everyone capped by the type and the workspace policy; audited"],
   removeResourceGrant: ["resource", "session only (R50-04); needs share; audited"],
+  // workflows (X41.2a): the core.workflow type; execute is its own action, never implied by write or admin (S-062)
+  listWorkflows: ["resource", "filtered by the engine: only workflows the caller may see"], createWorkflow: ["resource", "caller becomes owner; definition validated; no credentials or URLs; audit before commit"],
+  validateWorkflow: ["scope", "no storage, no data access"], getWorkflow: ["resource", "needs read; 404 otherwise"], updateWorkflow: ["resource", "needs write; If-Match version; stale delegations"],
+  deleteWorkflow: ["resource", "needs manage; cancels runs in progress"], listWorkflowRuns: ["resource", "reader of the workflow sees all runs, others their own"],
+  startWorkflowRun: ["resource", "needs execute (never implied); session or the run scope (R55-02); identity, quotas and parameters checked; audit before the run exists"],
+  getWorkflowRun: ["resource", "starter or reader; 404 otherwise; output redacted and bounded"], getWorkflowStepOutput: ["resource", "same; paged, redacted"],
+  cancelWorkflowRun: ["resource", "starter or writer of the workflow"], listWorkflowDelegations: ["resource", "needs read on the workflow"],
+  createWorkflowDelegation: ["resource", "session only; needs write; hash bound, capped at the creator's scopes, expiring"], revokeWorkflowDelegation: ["resource", "session only; needs write; cancels runs using it"],
   mcp: ["tools", "read to connect; each tool re-checks its own scope and approval"],
 };
 

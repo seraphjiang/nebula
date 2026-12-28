@@ -50,7 +50,7 @@ func TestParseRealSpec(t *testing.T) {
 }
 
 func TestEveryOperationScopeIsKnown(t *testing.T) {
-	ok := map[string]bool{"read": true, "write": true, "admin": true, "query": true, "agent": true}
+	ok := map[string]bool{"read": true, "write": true, "admin": true, "query": true, "agent": true, "run": true}
 	for _, o := range load(t).Ops {
 		if !ok[o.Scope] {
 			t.Errorf("%s has unknown scope %q", o.ID, o.Scope)

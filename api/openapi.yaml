@@ -26,6 +26,7 @@ tags:
   - { name: journeys }
   - { name: migrate }
   - { name: access }
+  - { name: workflows }
 paths:
   /healthz:
     get:
@@ -1885,6 +1886,206 @@ paths:
       summary: MCP server (streamable HTTP). Tools are generated from operations that have x-nebula-mcp.
       responses:
         "200": { description: MCP response }
+  # >>> paths:X41.2a (workflow control plane, docs/WORKFLOWS.md 6.4; ADR 0006)
+  /v1/workflows:
+    get:
+      operationId: listWorkflows
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: read
+      tags: [workflows]
+      summary: The workflows the caller may see (owner, grant or admin; others stay hidden).
+      x-nebula-mcp: { readOnly: true }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/WorkflowList" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createWorkflow
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: write
+      tags: [workflows]
+      summary: Store a new workflow definition owned by the caller. The definition is validated (rule codes WF001 to WF026, schema/workflow.schema.json); with dryRun it is only validated. A definition holds no credentials and no URLs.
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object } } }
+      responses:
+        "200": { description: Stored (or validated, with dryRun), content: { application/json: { schema: { $ref: "#/components/schemas/Workflow" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/workflows/validate:
+    post:
+      operationId: validateWorkflow
+      x-nebula-authz: { check: scope }
+      x-nebula-scope: read
+      tags: [workflows]
+      summary: Check a definition without storing it. Returns every problem with its rule code, path and plain message.
+      x-nebula-mcp: { readOnly: true }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/WorkflowValidation" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/workflows/{id}:
+    parameters:
+      - { $ref: "#/components/parameters/WorkflowId" }
+    get:
+      operationId: getWorkflow
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: read
+      tags: [workflows]
+      summary: One workflow with its definition (the latest version, or the version in the query). Needs read on it; others get 404.
+      x-nebula-mcp: { readOnly: true }
+      parameters:
+        - { name: version, in: query, schema: { type: integer, minimum: 1 } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Workflow" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      operationId: updateWorkflow
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: write
+      tags: [workflows]
+      summary: Replace the definition (needs write). expectVersion refuses the change when someone else saved first (409). Changing steps, run identity, triggers or parameters makes delegations bound to the old definition stale until they are approved again.
+      parameters:
+        - { name: expectVersion, in: query, schema: { type: integer, minimum: 0 } }
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+        - { $ref: "#/components/parameters/DryRun" }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object } } }
+      responses:
+        "200": { description: Stored (or validated, with dryRun), content: { application/json: { schema: { $ref: "#/components/schemas/Workflow" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteWorkflow
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: write
+      tags: [workflows]
+      summary: Delete a workflow (needs manage). Runs in progress are cancelled; run history follows retention.
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      responses:
+        "204": { description: Deleted }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/workflows/{id}/runs:
+    parameters:
+      - { $ref: "#/components/parameters/WorkflowId" }
+    get:
+      operationId: listWorkflowRuns
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: read
+      tags: [workflows]
+      summary: Runs of one workflow. A reader of the workflow sees all of them; anyone else sees only the runs they started.
+      x-nebula-mcp: { readOnly: true }
+      parameters:
+        - { name: state, in: query, schema: { type: string, maxLength: 32 } }
+        - { name: since, in: query, schema: { type: string, format: date-time } }
+        - { $ref: "#/components/parameters/Cursor" }
+        - { $ref: "#/components/parameters/Limit" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/WorkflowRunList" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: startWorkflowRun
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: run
+      tags: [workflows]
+      summary: Start a run. Needs the execute action on the workflow (never implied by write or admin) and a signed-in session or a token with the `run` scope. Always answers 202 with the run; `wait` (seconds, at most 60) holds the response until the run finishes, so the state in the body tells whether it is done. Parameters are bound, never interpolated; a workflow that runs as a stored identity starts from a session only.
+      x-nebula-mcp: { readOnly: false, requiresApproval: true }
+      parameters:
+        - { name: wait, in: query, schema: { type: integer, minimum: 0, maximum: 60 } }
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+        - { $ref: "#/components/parameters/DryRun" }
+      requestBody:
+        content: { application/json: { schema: { $ref: "#/components/schemas/WorkflowStart" } } }
+      responses:
+        "202": { description: Accepted (or checked, with dryRun), content: { application/json: { schema: { $ref: "#/components/schemas/WorkflowRun" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/workflow-runs/{runId}:
+    parameters:
+      - { $ref: "#/components/parameters/WorkflowRunId" }
+    get:
+      operationId: getWorkflowRun
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: read
+      tags: [workflows]
+      summary: One run with its state, progress, steps, error class and bounded redacted output. The starter or a reader of the workflow; others get 404.
+      x-nebula-mcp: { readOnly: true }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/WorkflowRun" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/workflow-runs/{runId}/steps/{stepId}/output:
+    parameters:
+      - { $ref: "#/components/parameters/WorkflowRunId" }
+      - { name: stepId, in: path, required: true, schema: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9_.:#-]{0,127}$" } }
+    get:
+      operationId: getWorkflowStepOutput
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: read
+      tags: [workflows]
+      summary: The stored output of one step, redacted and capped at 1 MiB, with a truncated flag. Available while the run is still running.
+      x-nebula-mcp: { readOnly: true }
+      parameters:
+        - { $ref: "#/components/parameters/Cursor" }
+        - { $ref: "#/components/parameters/Limit" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/WorkflowStepOutput" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/workflow-runs/{runId}/cancel:
+    parameters:
+      - { $ref: "#/components/parameters/WorkflowRunId" }
+    post:
+      operationId: cancelWorkflowRun
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: write
+      tags: [workflows]
+      summary: Cancel a queued or running run (the starter, or someone who can write the workflow). A finished run stays as it is.
+      x-nebula-mcp: { readOnly: false, requiresApproval: true }
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/WorkflowRun" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/workflows/{id}/delegations:
+    parameters:
+      - { $ref: "#/components/parameters/WorkflowId" }
+    get:
+      operationId: listWorkflowDelegations
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: read
+      tags: [workflows]
+      summary: The creator delegations of one workflow (creator, ceiling, expiry, last review, status).
+      x-nebula-mcp: { readOnly: true }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/WorkflowDelegationList" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createWorkflowDelegation
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: write
+      x-nebula-session-only: true
+      tags: [workflows]
+      summary: Record the caller's authority for the workflow's `run.as` delegation, bound to the definition by hash, capped at the caller's own scopes, expiring. Needs write on the workflow and a signed-in session (403 session_required otherwise). Not an MCP tool.
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        content: { application/json: { schema: { type: object, additionalProperties: false, properties: { expiresInDays: { type: integer, minimum: 0, maximum: 365 } } } } }
+      responses:
+        "200": { description: Recorded, content: { application/json: { schema: { $ref: "#/components/schemas/WorkflowDelegation" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/workflow-delegations/{delegationId}:
+    delete:
+      operationId: revokeWorkflowDelegation
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: write
+      x-nebula-session-only: true
+      tags: [workflows]
+      summary: End a delegation and cancel the runs that use it. Needs write on the workflow and a signed-in session. Not an MCP tool.
+      parameters:
+        - { name: delegationId, in: path, required: true, schema: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" } }
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+        - { $ref: "#/components/parameters/DryRun" }
+      responses:
+        "204": { description: Revoked }
+        default: { $ref: "#/components/responses/Error" }
+  # <<< paths:X41.2a
 components:
   securitySchemes:
     bearer: { type: http, scheme: bearer }
@@ -1905,6 +2106,8 @@ components:
     Limit: { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
     DryRun: { name: dryRun, in: query, schema: { type: boolean, default: false }, description: Validate and return the would-be result without changing anything }
     IdempotencyKey: { name: Idempotency-Key, in: header, schema: { type: string, maxLength: 128 } }
+    WorkflowId: { name: id, in: path, required: true, schema: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" } }
+    WorkflowRunId: { name: runId, in: path, required: true, schema: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" } }
     MigrationId: { name: id, in: path, required: true, schema: { type: string, pattern: "^mj_[0-9a-z]{6,40}$" } }
     ExtensionId: { name: id, in: path, required: true, schema: { type: string, pattern: "^[a-z0-9]+(\\.[a-z0-9-]+)+$" } }
   responses:
@@ -3213,3 +3416,89 @@ components:
         bindings: { type: object, additionalProperties: { type: string, maxLength: 128 } }
         save: { type: boolean }
         jobId: { type: string, pattern: "^mj_[0-9a-z]{6,40}$" }
+    # >>> schemas:X41.2a
+    Workflow:
+      type: object
+      required: [id, title, version, hash]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        version: { type: integer }
+        hash: { type: string }
+        owner: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        updatedBy: { type: string }
+        runAs: { type: string }
+        definition: { type: object }
+    WorkflowList:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Workflow" } }
+    WorkflowValidation:
+      type: object
+      required: [valid, problems]
+      properties:
+        valid: { type: boolean }
+        problems:
+          type: array
+          items: { type: object, required: [code, path, message], properties: { code: { type: string }, path: { type: string }, message: { type: string } } }
+    WorkflowStart:
+      type: object
+      additionalProperties: false
+      properties:
+        params: { type: object }
+        version: { type: integer, minimum: 0 }
+    WorkflowRun:
+      type: object
+      required: [id, state]
+      properties:
+        id: { type: string }
+        state: { enum: [queued, starting, running, succeeded, failed, cancelled, timed_out, limit_exceeded] }
+        workflow: { type: object }
+        trigger: { type: object }
+        identity: { type: object }
+        progress: { type: object }
+        error: { type: object }
+        output: { type: object }
+        steps: { type: array, items: { type: object } }
+        queuedAt: { type: string, format: date-time }
+        startedAt: { type: string, format: date-time }
+        finishedAt: { type: string, format: date-time }
+    WorkflowRunList:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/WorkflowRun" } }
+        nextCursor: { type: [string, "null"] }
+    WorkflowStepOutput:
+      type: object
+      required: [key, state, truncated]
+      properties:
+        key: { type: string }
+        stepId: { type: string }
+        state: { type: string }
+        truncated: { type: boolean }
+        output: { }
+        nextCursor: { type: [string, "null"] }
+    WorkflowDelegation:
+      type: object
+      required: [id, workflow, creator, status]
+      properties:
+        id: { type: string }
+        workflow: { type: string }
+        creator: { type: string }
+        bindingHash: { type: string }
+        ceiling: { type: array, items: { type: string } }
+        level: { type: string }
+        approvedAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        lastReviewedAt: { type: string, format: date-time }
+        status: { enum: [active, expired, review_due, stale, revoked] }
+    WorkflowDelegationList:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/WorkflowDelegation" } }
+    # <<< schemas:X41.2a

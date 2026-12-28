@@ -101,7 +101,7 @@ const mcp = ops.filter((o) => o.op["x-nebula-mcp"]);
 check(`MCP tools generated from ${mcp.length} operations`, mcp.length > 0);
 const writesWithoutApproval = mcp.filter((o) => o.op["x-nebula-mcp"].readOnly === false && !o.op["x-nebula-mcp"].requiresApproval);
 check("every non-read-only MCP tool requires approval", writesWithoutApproval.length === 0, writesWithoutApproval.map((o) => o.op.operationId).join(", "));
-const readOnlyMismatch = mcp.filter((o) => o.op["x-nebula-mcp"].readOnly === true && o.m !== "get" && !["queryDatasource", "testDatasource", "runQuery", "analyzeQuery", "planExtensionChange", "sampledataPlan", "migrateJobPlan", "migrateQueriesTranslate"].includes(o.op.operationId));
+const readOnlyMismatch = mcp.filter((o) => o.op["x-nebula-mcp"].readOnly === true && o.m !== "get" && !["queryDatasource", "testDatasource", "runQuery", "analyzeQuery", "planExtensionChange", "sampledataPlan", "migrateJobPlan", "migrateQueriesTranslate", "validateWorkflow"].includes(o.op.operationId));
 check("read-only MCP tools are GET (or reviewed exceptions)", readOnlyMismatch.length === 0, readOnlyMismatch.map((o) => o.op.operationId).join(", "));
 const creatorsWithoutIdem = ops.filter((o) => o.m === "post" && ["installExtension", "createDatasource"].includes(o.op.operationId))
   .filter((o) => !JSON.stringify(o.op.parameters).includes("IdempotencyKey"));

@@ -68,7 +68,7 @@ func TestMCPToolsAreGeneratedFromTheSpec(t *testing.T) {
 	admin := toolNames(t, e.mcp("admin-a", 1, "tools/list", nil))
 	want := 0
 	for _, op := range e.srv.spec.Ops {
-		if op.MCP != nil {
+		if op.MCP != nil && op.Scope != "run" { // admin never implies run (R55-02): a token needs it explicitly
 			want++
 			if _, ok := admin[op.ID]; !ok {
 				t.Errorf("admin is missing tool %s", op.ID)

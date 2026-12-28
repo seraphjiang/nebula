@@ -452,6 +452,11 @@ func (s *Server) authorize(ctx context.Context, op *spec.Operation) error {
 	if !ok {
 		return apierr.Unauthorized("missing or invalid credentials")
 	}
+	// start by session or by a token that holds `run`: a signed-in person starts a workflow by the right on the object alone (execute,
+	// checked by the handler), while a token needs the separate run scope (WORKFLOWS 4, R55-02)
+	if op.Scope == "run" && p.AuthMethod == tenant.AuthSession {
+		return nil
+	}
 	if !p.HasScope(op.Scope) {
 		return apierr.Forbidden("insufficient_scope", "this operation needs the '"+op.Scope+"' scope",
 			"Use a token that has the "+op.Scope+" scope.")

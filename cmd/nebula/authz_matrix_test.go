@@ -32,7 +32,16 @@ type caller struct {
 	status int // expected status for unauthenticated callers (401), 0 otherwise
 }
 
+// has is the REST rule: a signed-in session starts a workflow by the right on the object alone, so it passes the run scope check
+// (R55-02, WORKFLOWS 4); an API token needs the scope. MCP tools are different: hasTool needs the scope for every credential.
 func (c caller) has(scope string) bool {
+	if scope == "run" && c.token != "" && c.status == 0 && !strings.HasPrefix(c.name, "token:") {
+		return true
+	}
+	return c.hasTool(scope)
+}
+
+func (c caller) hasTool(scope string) bool {
 	for _, s := range c.scopes {
 		if s == scope || (s == "admin" && (scope == "read" || scope == "write" || scope == "query" || scope == "agent")) {
 			return true
@@ -351,7 +360,7 @@ func TestPermissionMatrixMCPTools(t *testing.T) {
 	}
 	for _, c := range m.callers {
 		r := mcpCall(m.s, c.token, "tools/list", map[string]any{})
-		if !c.has("read") { // connecting needs read
+		if !c.hasTool("read") { // connecting needs read
 			if r.Status != 403 {
 				t.Errorf("MCP as %s (no read scope): want 403, got %d %s", c.name, r.Status, r.Raw)
 			}
@@ -365,10 +374,10 @@ func TestPermissionMatrixMCPTools(t *testing.T) {
 		}
 		before := m.s.fingerprint(m.admin.token)
 		for _, op := range tools {
-			if want := c.has(op.Scope); listed[op.ID] != want {
+			if want := c.hasTool(op.Scope); listed[op.ID] != want {
 				t.Errorf("MCP tools/list as %s: tool %s (scope %s) listed=%v, want %v", c.name, op.ID, op.Scope, listed[op.ID], want)
 			}
-			if c.has(op.Scope) {
+			if c.hasTool(op.Scope) {
 				continue
 			}
 			// a tool above the credential is not callable either, even when its name is known
@@ -385,7 +394,7 @@ func TestPermissionMatrixMCPTools(t *testing.T) {
 	}
 	// a write tool that needs approval does not run for an admin session or an admin token without approve:auto
 	for _, op := range tools {
-		if !op.MCP.RequiresApproval {
+		if !op.MCP.RequiresApproval || op.Scope == "run" { // admin never holds run, so the tool is not even listed for it
 			continue
 		}
 		call := mcpCall(m.s, m.admin.token, "tools/call", map[string]any{"name": op.ID, "arguments": map[string]any{}})

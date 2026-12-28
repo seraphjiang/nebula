@@ -192,6 +192,20 @@ Scope source DEFAULT meant the spec default applied (S-032); since X38 the build
 | POST `/v1/migrate/queries/translate` | migrateQueriesTranslate | admin | explicit | tool | admin |  |
 | POST `/v1/migrate/dashboards/import` | migrateDashboardsImport | admin | explicit | tool, approval | admin |  |
 | POST `/mcp` | mcp | read | explicit | tool | tools | read to connect; each tool re-checks its own scope and approval |
+| GET `/v1/workflows` | listWorkflows | read | explicit | tool | resource | filtered by the engine: only workflows the caller may see |
+| POST `/v1/workflows` | createWorkflow | write | explicit | no | resource | caller becomes owner; definition validated; no credentials or URLs; audit before commit |
+| POST `/v1/workflows/validate` | validateWorkflow | read | explicit | tool | scope | no storage, no data access |
+| GET `/v1/workflows/{id}` | getWorkflow | read | explicit | tool | resource | needs read; 404 otherwise |
+| PUT `/v1/workflows/{id}` | updateWorkflow | write | explicit | no | resource | needs write; If-Match version; stale delegations |
+| DELETE `/v1/workflows/{id}` | deleteWorkflow | write | explicit | no | resource | needs manage; cancels runs in progress |
+| GET `/v1/workflows/{id}/runs` | listWorkflowRuns | read | explicit | tool | resource | reader of the workflow sees all runs, others their own |
+| POST `/v1/workflows/{id}/runs` | startWorkflowRun | run | explicit | tool, approval | resource | needs execute (never implied); session or the run scope (R55-02); identity, quotas and parameters checked; audit before the run exists |
+| GET `/v1/workflow-runs/{runId}` | getWorkflowRun | read | explicit | tool | resource | starter or reader; 404 otherwise; output redacted and bounded |
+| GET `/v1/workflow-runs/{runId}/steps/{stepId}/output` | getWorkflowStepOutput | read | explicit | tool | resource | same; paged, redacted |
+| POST `/v1/workflow-runs/{runId}/cancel` | cancelWorkflowRun | write | explicit | tool, approval | resource | starter or writer of the workflow |
+| GET `/v1/workflows/{id}/delegations` | listWorkflowDelegations | read | explicit | tool | resource | needs read on the workflow |
+| POST `/v1/workflows/{id}/delegations` | createWorkflowDelegation | write | explicit | no | resource | session only; needs write; hash bound, capped at the creator's scopes, expiring |
+| DELETE `/v1/workflow-delegations/{delegationId}` | revokeWorkflowDelegation | write | explicit | no | resource | session only; needs write; cancels runs using it |
 <!-- matrix:end -->
 
 ## 5. Coverage target

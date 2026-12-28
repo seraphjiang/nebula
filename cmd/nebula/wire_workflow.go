@@ -1,0 +1,95 @@
+package main
+
+import (
+	"context"
+	"flag"
+	"io"
+	"time"
+
+	"nebula.dev/nebula/core/server/config"
+	"nebula.dev/nebula/core/server/httpapi"
+	"nebula.dev/nebula/core/server/query"
+	"nebula.dev/nebula/core/server/workflow"
+)
+
+// Workflow control plane (X41.2a, docs/WORKFLOWS.md, ADR 0006). The file name sorts after wire_authz and wire_vault on purpose: the
+// module needs the authorization engine, the audit log and the datasource service. Steps run in the isolated in process executor; the
+// separate process executor is X41.2b. Query steps go through datasource.Service.Query as the run's principal.
+func init() {
+	i64 := func(v int64) *int64 { return &v }
+	ik := func(name, env string, def, lo, hi int64, desc string) config.Key {
+		return config.Key{Name: name, Type: config.Int, Default: def, Min: i64(lo), Max: i64(hi), Hot: true, Env: env, Description: desc}
+	}
+	config.Default.Register(
+		config.Key{Name: workflow.KeyEnabled, Type: config.Bool, Default: true, Hot: true, Env: "NEBULA_WORKFLOW_ENABLED",
+			Description: "Whether workflows can be started. Off refuses every start with a plain message; stored definitions and past runs stay readable."},
+		ik(workflow.KeyMaxConcurrent, "NEBULA_WORKFLOW_MAX_CONCURRENT_RUNS", 16, 1, 1024, "Workflow runs executing at once on this server; more wait in the queue."),
+		ik(workflow.KeyMaxPerTenant, "NEBULA_WORKFLOW_MAX_CONCURRENT_RUNS_PER_TENANT", 8, 1, 1024, "Workflow runs executing at once for one workspace."),
+		ik(workflow.KeyMaxPerStarter, "NEBULA_WORKFLOW_MAX_CONCURRENT_RUNS_PER_PERSON", 4, 1, 1024, "Workflow runs executing at once for one person or token."),
+		ik(workflow.KeyMaxQueued, "NEBULA_WORKFLOW_MAX_QUEUED_RUNS_PER_TENANT", 50, 0, 100000, "Workflow runs one workspace may have waiting; a start beyond it is refused."),
+		ik(workflow.KeyQueueTimeoutSec, "NEBULA_WORKFLOW_QUEUE_TIMEOUT_SECONDS", 60, 1, 86400, "Seconds a workflow run may wait for a free slot before it fails."),
+		ik(workflow.KeyRunsPerDay, "NEBULA_WORKFLOW_MAX_RUNS_PER_DAY", 2000, 1, 10000000, "Workflow runs one workspace may start in 24 hours."),
+		ik(workflow.KeyMaxRuntimeSec, "NEBULA_WORKFLOW_MAX_RUNTIME_SECONDS", 86400, 1, 604800, "Longest a workflow run may take; a definition can ask for less, never more."),
+		ik(workflow.KeyRetentionDays, "NEBULA_WORKFLOW_RUN_RETENTION_DAYS", 30, 1, 3650, "Days finished workflow runs and their step records are kept."),
+		ik(workflow.KeyStepRecords, "NEBULA_WORKFLOW_MAX_STEP_RECORDS_PER_RUN", 5000, 10, 1000000, "Step records kept for one workflow run (loops count each pass)."),
+		ik(workflow.KeyHeartbeatMs, "NEBULA_WORKFLOW_HEARTBEAT_MS", 2000, 100, 60000, "Milliseconds between the heartbeats of a running workflow; a run that misses three is failed as lost."),
+	)
+	RegisterServeModule(ServeModule{Name: "workflow", Flags: func(*flag.FlagSet) func(ServeEnv) (httpapi.Module, io.Closer, error) {
+		return func(env ServeEnv) (httpapi.Module, io.Closer, error) {
+			if env.Services == nil || env.Services.Authz == nil {
+				env.Log.Warn("workflow: the authorization engine is off, so workflows are not served")
+				return httpapi.Module{}, nil, nil
+			}
+			o := workflow.Options{Authz: env.Services.Authz, Audit: strictAudit{env.Services}, Log: env.Log}
+			if cf := env.Config; cf != nil {
+				o.Limits = func(context.Context) workflow.Limits {
+					l := workflow.DefaultLimits()
+					l.Enabled = cf.Bool(workflow.KeyEnabled)
+					l.MaxConcurrent = int(cf.Int(workflow.KeyMaxConcurrent))
+					l.MaxPerTenant = int(cf.Int(workflow.KeyMaxPerTenant))
+					l.MaxPerStarter = int(cf.Int(workflow.KeyMaxPerStarter))
+					l.MaxQueued = int(cf.Int(workflow.KeyMaxQueued))
+					l.QueueTimeout = time.Duration(cf.Int(workflow.KeyQueueTimeoutSec)) * time.Second
+					l.RunsPerDay = int(cf.Int(workflow.KeyRunsPerDay))
+					l.MaxRuntime = time.Duration(cf.Int(workflow.KeyMaxRuntimeSec)) * time.Second
+					l.RetentionDays = int(cf.Int(workflow.KeyRetentionDays))
+					l.MaxStepRecords = int(cf.Int(workflow.KeyStepRecords))
+					l.Heartbeat = time.Duration(cf.Int(workflow.KeyHeartbeatMs)) * time.Millisecond
+					return l
+				}
+			}
+			o.Backends = workflowBackends{env.Services}
+			svc, err := workflow.Open(env.DBDir, o)
+			if err != nil {
+				return httpapi.Module{}, nil, err
+			}
+			// A removed person's stored authority ends with them (S-070): delegations are revoked and runs that use them cancelled.
+			if env.Services.Identity != nil {
+				env.Services.Identity.OnUserRemoved(func(ctx context.Context, tn, id string) error {
+					return svc.RevokeCreatorAuthority(ctx, tn, id, "user removed", true)
+				})
+			}
+			return svc.Module(), svc, nil
+		}
+	}})
+}
+
+// workflowBackends connects what steps may reach. Only queries are connected: they run through datasource.Service.Query as the run's
+// principal. Writes, refreshes and extension actions answer "not connected" until their owners (X42, X43) provide the call.
+type workflowBackends struct{ s *Services }
+
+func (b workflowBackends) Query(ctx context.Context, req query.Request) (*query.Result, error) {
+	if b.s.Datasources == nil {
+		return nil, workflow.ErrUnavailable
+	}
+	return b.s.Datasources.Router().Run(ctx, req)
+}
+func (workflowBackends) Write(context.Context, workflow.WriteCall) (int64, error) {
+	return 0, workflow.ErrUnavailable
+}
+func (workflowBackends) Refresh(context.Context, string, string, map[string]any) (any, error) {
+	return nil, workflow.ErrUnavailable
+}
+func (workflowBackends) Action(context.Context, string, string, map[string]any) (any, error) {
+	return nil, workflow.ErrUnavailable
+}

@@ -371,3 +371,37 @@ func itoa(n int) string {
 func (s *Service) Isolation() (string, map[string]bool) {
 	return s.o.Executor.Class(), s.o.Executor.Isolation()
 }
+
+// StartDryRun checks what Start checks before it creates anything (right to execute, trigger, parameters) and creates no run, no
+// audit row of a start and no effect.
+func (s *Service) StartDryRun(ctx context.Context, req StartRequest) (map[string]any, error) {
+	p, err := principalOf(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !s.o.Limits(ctx).Enabled {
+		return nil, apierr.New(503, "unavailable", "workflows are switched off on this server", "Ask an operator.")
+	}
+	if err := s.need(ctx, authz.FromTenant(p), authz.Execute, req.Workflow); err != nil {
+		return nil, err
+	}
+	w, err := s.db.getDef(ctx, p.TenantID, req.Workflow, req.Version)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	def, err := ParseDefinition(w.Definition)
+	if err != nil {
+		return nil, apierr.Internal()
+	}
+	trigger := "api"
+	if p.AuthMethod == tenant.AuthSession {
+		trigger = "manual"
+	}
+	if !triggerAllowed(def, trigger) {
+		return nil, apierr.Forbidden("trigger_not_enabled", "this workflow cannot be started this way", "Add the trigger to the workflow, or start it another way.")
+	}
+	if _, perr := ResolveParams(def, req.Params); perr != nil {
+		return nil, perr
+	}
+	return map[string]any{"dryRun": true, "workflow": RunWorkflow{ID: w.ID, Version: w.Version, Hash: w.Hash}, "trigger": trigger}, nil
+}

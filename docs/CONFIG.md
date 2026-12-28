@@ -178,5 +178,16 @@ log:
 | `viz.sandbox_shell_origin` | string | `(empty)` | `NEBULA_VIZ_SANDBOX_SHELL_ORIGIN` |  |  | The origin of the shell page (scheme://host[:port]); the only origin allowed to put the sandbox frame in a frame (frame-ancestors). Required with viz.sandbox_origin. |
 | `wasm.enabled` | bool | `false` |  | `--wasm` |  | Run sandboxed server-side (WASM) extensions found in the extensions directory. |
 | `wasm.extensions_dir` | string | `<server.home>/extensions` |  | `--wasm-extensions` |  | Directory scanned for extensions with a server entry. |
+| `workflow.enabled` | bool | `true` | `NEBULA_WORKFLOW_ENABLED` |  | hot | Whether workflows can be started. Off refuses every start with a plain message; stored definitions and past runs stay readable. |
+| `workflow.heartbeat_ms` | int | `2000` | `NEBULA_WORKFLOW_HEARTBEAT_MS` |  | hot | Milliseconds between the heartbeats of a running workflow; a run that misses three is failed as lost. |
+| `workflow.max_concurrent_runs` | int | `16` | `NEBULA_WORKFLOW_MAX_CONCURRENT_RUNS` |  | hot | Workflow runs executing at once on this server; more wait in the queue. |
+| `workflow.max_concurrent_runs_per_person` | int | `4` | `NEBULA_WORKFLOW_MAX_CONCURRENT_RUNS_PER_PERSON` |  | hot | Workflow runs executing at once for one person or token. |
+| `workflow.max_concurrent_runs_per_tenant` | int | `8` | `NEBULA_WORKFLOW_MAX_CONCURRENT_RUNS_PER_TENANT` |  | hot | Workflow runs executing at once for one workspace. |
+| `workflow.max_queued_runs_per_tenant` | int | `50` | `NEBULA_WORKFLOW_MAX_QUEUED_RUNS_PER_TENANT` |  | hot | Workflow runs one workspace may have waiting; a start beyond it is refused. |
+| `workflow.max_runs_per_day` | int | `2000` | `NEBULA_WORKFLOW_MAX_RUNS_PER_DAY` |  | hot | Workflow runs one workspace may start in 24 hours. |
+| `workflow.max_runtime_seconds` | int | `86400` | `NEBULA_WORKFLOW_MAX_RUNTIME_SECONDS` |  | hot | Longest a workflow run may take; a definition can ask for less, never more. |
+| `workflow.max_step_records_per_run` | int | `5000` | `NEBULA_WORKFLOW_MAX_STEP_RECORDS_PER_RUN` |  | hot | Step records kept for one workflow run (loops count each pass). |
+| `workflow.queue_timeout_seconds` | int | `60` | `NEBULA_WORKFLOW_QUEUE_TIMEOUT_SECONDS` |  | hot | Seconds a workflow run may wait for a free slot before it fails. |
+| `workflow.run_retention_days` | int | `30` | `NEBULA_WORKFLOW_RUN_RETENTION_DAYS` |  | hot | Days finished workflow runs and their step records are kept. |
 
 Property legend: `secret` redacted everywhere; `tenant` tenants may override through the API (`tighten only`: never above the platform value; `raise only`: never below it); `hot` applies without restart; `bootstrap` read before the config file and not allowed inside it.
