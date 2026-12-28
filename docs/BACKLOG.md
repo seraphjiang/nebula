@@ -782,3 +782,15 @@ Recommended order across the three: X43.2 and X43.3 first (so new services are b
 - [ ] R59-03 (nit) The last-admin concurrency test passes without the lock (SQLite serialises writers); add a deterministic test that blocks inside the guard.
 - [ ] R59-04 (nit) Legacy roles named `local:` or `idp:` stay in the DB and still grant scopes through the role path: one-time report or rename.
 
+### Reviewer pass 60 (2026-12-28) — Access extension (X36.4a/b) and X43.2/X43.3a; feedback file 20261228-pass60
+- [ ] R60-01 (major, security) The `access:admin` guard `isAccessAdminWrite` (packages/sdk/src/host.ts) only matches `/v1/access/*`; the six session-only legacy routes (`/v1/auth/users`, `/v1/auth/users/{id}`, `/v1/auth/roles/{name}`, `/v1/auth/group-mappings`) can still be called through `ctx.api.fetch` by any extension without permission (server still needs an admin session; the install text says otherwise). Guard them too; test derives the guarded paths from the OpenAPI `x-nebula-session-only` operations.
+- [ ] R60-02 (minor) `core/secscan` raises no finding for `access:admin` or `access:share` in third-party manifests.
+- [ ] R60-03 (minor) The Access preset multi-step apply can half-apply (admin demotes self with two old levels: binding deleted before the other delete fails 403); order the steps so a failure leaves the safer state and fix the "nothing half done" comment.
+- [ ] R60-04 (minor) Sampling uses the client's trace id (`sampledFor(TraceID)`): a client can force always or never sampled; sample on a server minted value (contradicts "ids never an input to sampling", OBSERVABILITY-E2E 13 item 3).
+- [ ] R60-05 (minor, performance) `Floor` costs about 0.3 to 2.9 s per MiB, a 64 KiB value about 0.2 to 0.3 s CPU before the budget drops it, a log line about 190 us and 875 allocations; add a cheap pre-filter and an input cap before the rules run; give the agent egress sink its own cap (today 64 MiB, bounded only by tool caps).
+- [ ] R60-06 (minor) Credential gaps: not masked `sk_live_`, `glpat-`, `npm_`, `AIza`, `AccountKey=`, `encryption_key=`, `signing_key=`, `--password X`; `password="pa\"ss"` leaves `ss"` visible.
+- [ ] R60-07 (minor) Log attributes `signing_key`, `encryptionKey`, `pass`, `db_pass`, `pin` are written as is; `passwordHash` is treated as harmless ("hash" counts as a measure suffix).
+- [ ] R60-08 (nit) A card number as a JSON number (float64) is not masked.
+- [ ] R60-09 (nit) The allow list matches bare key names at any depth: a value under `hash`, `etag`, `digest` or `tenant` skips the entropy rule, even inside parsed JSON text.
+- [ ] R60-10 (nit) Sinks `audit`, `telemetry`, `trace.event`, `debug.ring`, `metric.label` are registered but nothing calls them (say so in OBSERVABILITY-E2E 13, as X43.3b work); remove the `Detached` "kept as a link" comment the code does not honour.
+
