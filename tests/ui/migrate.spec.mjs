@@ -192,6 +192,9 @@ test.describe("Migration extension", () => {
   });
 
   test("390 px: the list, the connection form and the plan are usable without sideways scrolling", async ({ browser }, info) => {
+    // The server is shared by the tests of a worker and the others leave jobs behind in an order that depends on scheduling
+    // (workers, retries), which changed this page's height. Start from the empty page, as the test above does.
+    for (const j of (await env.api("GET", "/v1/migrate/jobs")).body.items) await env.api("DELETE", `/v1/migrate/jobs/${j.id}`);
     const { page, context } = await openOn(browser, env.srv.url, { path: "/migrate", viewport: { width: 390, height: 844 } });
     await loaded(page);
     const noOverflow = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
