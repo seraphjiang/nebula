@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"nebula.dev/nebula/core/server/apierr"
 	"nebula.dev/nebula/core/server/authz"
@@ -684,5 +685,89 @@ func TestManagedRefusesIDsThatLookLikeOwnerMarkers(t *testing.T) {
 		if _, err := e.kv.Get(bg, p, dash, "user", "dashboards:x"); code(err) != "unsupported_user_id" {
 			t.Errorf("%q read: %v", id, err)
 		}
+	}
+}
+
+// R51-01: the pre-move copies hold personal content, so purge, erasure, tenant delete and retention reach them.
+func snapRows(e *mEnv, where string) int {
+	var n int
+	_ = e.kv.db.QueryRow(`SELECT COUNT(*) FROM ext_kv_snapshot WHERE ` + where).Scan(&n)
+	return n
+}
+
+func seedSnapshots(t *testing.T) *mEnv {
+	e := newMEnv(t)
+	seedLegacy(t, e)
+	if _, err := e.kv.MigrateManagedOnce(bg); err != nil {
+		t.Fatal(err)
+	}
+	if snapRows(e, `1=1`) == 0 {
+		t.Fatal("setup: no snapshot")
+	}
+	return e
+}
+
+func TestSnapshotGoesWithAnExtensionPurge(t *testing.T) {
+	e := seedSnapshots(t)
+	if err := e.kv.PurgeExt(bg, "A", dash); err != nil {
+		t.Fatal(err)
+	}
+	if snapRows(e, `tenant='A'`) != 0 || snapRows(e, `tenant='B'`) == 0 {
+		t.Fatalf("purge of A: A=%d B=%d", snapRows(e, `tenant='A'`), snapRows(e, `tenant='B'`))
+	}
+}
+
+func TestSnapshotGoesWithUserErasure(t *testing.T) {
+	e := seedSnapshots(t)
+	if err := e.kv.EraseUser(bg, "A", "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if snapRows(e, `tenant='A' AND owner='u:alice'`) != 0 {
+		t.Fatal("alice's snapshot rows remain")
+	}
+	if snapRows(e, `owner='u:bob'`) != 1 || snapRows(e, `owner='u:mallory'`) != 1 {
+		t.Fatal("other people's rows were removed")
+	}
+}
+
+func TestSnapshotGoesWithTenantDelete(t *testing.T) {
+	e := seedSnapshots(t)
+	if err := e.kv.PurgeTenant(bg, "B"); err != nil {
+		t.Fatal(err)
+	}
+	if snapRows(e, `tenant='B'`) != 0 || snapRows(e, `tenant='A'`) == 0 {
+		t.Fatal("tenant purge hit the wrong rows")
+	}
+}
+
+func TestSnapshotRetentionExpiresOldRunsOnly(t *testing.T) {
+	e := seedSnapshots(t)
+	old := time.Now().Add(-40 * 24 * time.Hour).UTC().Format(snapshotRunLayout)
+	if _, err := e.kv.db.Exec(`INSERT INTO ext_kv_snapshot(run,tenant,ext,owner,key,value,updated_at,shared) VALUES(?,'A',?,'u:old','dashboards:o','{}','x',0)`, old, dash); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.kv.db.Exec(`INSERT INTO ext_kv_migrations(run,at,report) VALUES(?, 'x', '{}')`, old); err != nil {
+		t.Fatal(err)
+	}
+	fresh := snapRows(e, `owner<>'u:old'`)
+	if n, err := e.kv.ExpireSnapshots(bg, 0); err != nil || n != 0 {
+		t.Fatalf("retention 0 must keep: %d %v", n, err)
+	}
+	if n, err := e.kv.ExpireSnapshots(bg, 30*24*time.Hour); err != nil || n != 1 {
+		t.Fatalf("expire: %d %v", n, err)
+	}
+	if snapRows(e, `owner='u:old'`) != 0 || snapRows(e, `owner<>'u:old'`) != fresh {
+		t.Fatal("wrong rows expired")
+	}
+	var c int
+	_ = e.kv.db.QueryRow(`SELECT COUNT(*) FROM ext_kv_migrations WHERE run=?`, old).Scan(&c)
+	if c != 0 || !e.kv.migrationDone(bg) {
+		t.Fatalf("old report kept (%d) or done marker lost", c)
+	}
+	if n, err := e.kv.PurgeSnapshots(bg, time.Time{}); err != nil || int(n) != fresh {
+		t.Fatalf("purge all: %d %v", n, err)
+	}
+	if snapRows(e, `1=1`) != 0 || !e.kv.migrationDone(bg) {
+		t.Fatal("purge all left rows or removed the done marker")
 	}
 }

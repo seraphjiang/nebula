@@ -49,7 +49,7 @@ My dashboards and My saved queries lists show a share state chip (Private, Share
 
 ## 6. What happens to existing content
 
-See ADR 0004 section 10: personal documents stay private, workspace documents stay readable by everyone and editable by admins, and the first time a person opens the Share dialog on a workspace document they see exactly that ("Everyone can view; admins can edit") and can change it if they manage it. Nothing becomes more visible by the upgrade.
+See ADR 0004 section 10: personal documents stay private, workspace documents stay readable by everyone and editable by admins, and the first time a person opens the Share dialog on a workspace document they see exactly that ("Everyone can view; admins can edit") and can change it if they manage it. Nothing becomes more visible by the upgrade. The move runs once; documents that reappear in the old layout afterwards (a restored backup, an older binary) stay invisible until an operator runs `nebula access migrate`. The copy kept before the move is deleted after `extensions.migration_snapshot_retention` (30 days) or with `nebula access snapshot purge`.
 
 ## 7. Examples
 

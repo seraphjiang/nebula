@@ -35,6 +35,8 @@ func init() { Register(config.Default) }
 func Register(r *config.Registry) {
 	min1 := int64(1)
 	r.Register(
+		config.Key{Name: KeySnapshotRetention, Type: config.Duration, Default: 30 * 24 * time.Hour, Env: "NEBULA_EXTENSIONS_MIGRATION_SNAPSHOT_RETENTION",
+			Description: "How long the copy of extension documents made before the move to the access model (table ext_kv_snapshot, personal dashboard content) is kept; older copies are deleted at server start and by `nebula access snapshot purge`. 0 keeps them until purged by hand."},
 		config.Key{Name: KeyMaxValueBytes, Type: config.Int, Default: 262144, Min: &min1, Hot: true, Env: "NEBULA_EXTSTORAGE_MAX_VALUE_BYTES",
 			Description: "Largest JSON value one extension storage key may hold, in bytes."},
 		config.Key{Name: KeyMaxKeys, Type: config.Int, Default: 2000, Min: &min1, Hot: true, Env: "NEBULA_EXTSTORAGE_MAX_KEYS",
@@ -112,6 +114,9 @@ func (s *Service) Close() error { return s.db.Close() }
 // when the extension is uninstalled, so a later install of the same id starts empty.
 func (s *Service) PurgeExt(ctx context.Context, tenantID, ext string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM ext_kv WHERE tenant=? AND ext=?`, tenantID, ext)
+	if err == nil { // R51-01: the pre-move copies of its documents go too
+		_, err = s.db.ExecContext(ctx, `DELETE FROM ext_kv_snapshot WHERE tenant=? AND ext=?`, tenantID, ext)
+	}
 	if err == nil && s.acl != nil {
 		for _, m := range managedKeys {
 			if m.Ext == ext {

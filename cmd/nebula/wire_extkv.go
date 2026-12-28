@@ -29,6 +29,16 @@ func init() {
 					svc.SetAccess(env.Services.Authz)
 				}
 			}
+			if env.Config != nil { // R51-01: pre-move copies of documents expire (extensions.migration_snapshot_retention)
+				if n, err := svc.ExpireSnapshots(context.Background(), env.Config.Duration(extkv.KeySnapshotRetention)); err != nil && env.Log != nil {
+					env.Log.Warn("extkv: expiring old migration snapshots failed", "err", err.Error())
+				} else if n > 0 && env.Log != nil {
+					env.Log.Info("extkv: expired old migration snapshots", "rows", n)
+				}
+			}
+			if env.Services != nil && env.Services.Identity != nil { // a removed person's snapshot rows go with them
+				env.Services.Identity.OnUserRemoved(svc.EraseUser)
+			}
 			if env.Ext != nil {
 				svc.SetGuard(env.Ext) // cross-extension reads are checked against kv:read:<id> on the server (S-003)
 			}
