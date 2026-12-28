@@ -843,3 +843,7 @@ Recommended order across the three: X43.2 and X43.3 first (so new services are b
 ### Reviewer pass 66 (process executor), all delegated to the X41.2b agent, merge blocked until fixed
 - R66-01 major: worker not confined in the filesystem (Landlock or mount namespace + fresh /proc; noFilesystem in requiredIsolation; fix 6.6 doc claims).
 - R66-02 minor: no RLIMIT_NPROC/pid cap. R66-03 minor: Kill can signal a reused pid. R66-04 nit: frame bound fixed 20 MiB, decoded before size check. R66-05 nit: default executor fails every run on hosts without user namespaces; probe and log at startup.
+
+### Reviewer pass 67 (process executor confinement), delegated to the X41.2b agent, deploy of the process executor held
+- R67-01 major: Landlock handled-rights mask is ABI v1 only; a worker can truncate/chmod the database and vault key. Build the mask from the kernel ABI, fail closed below ABI 3, cover chmod/chown/utimes/xattr by mount namespace or honest docs, do not report rpcOnlyDataAccess true then; regression table test from the reviewer's attack list.
+- R67-02 minor: pathname unix socket connect allowed; use the unix-resolve right where available; rule that the server home holds no authority-granting pathname socket.
