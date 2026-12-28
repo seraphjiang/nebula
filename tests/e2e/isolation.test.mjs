@@ -72,7 +72,7 @@ before(async () => {
   const url = `http://127.0.0.1:${port}`;
   for (let i = 0; ; i++) {
     try { if ((await fetch(url + "/healthz")).ok) break; } catch { /* starting */ }
-    if (i > 100) throw new Error("server did not start");
+    if (i > 600) throw new Error("server did not start");
     await sleep(100);
   }
   const call = (m, path, b) => fetch(url + path, { method: m, headers: { Authorization: "Bearer dev-admin", "Content-Type": "application/json", "Idempotency-Key": Math.random().toString(36).slice(2) }, body: b && JSON.stringify(b) });

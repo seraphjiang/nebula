@@ -227,6 +227,18 @@ test("scheduler: cheap tiers start first, and a red cheap group holds the slow b
   assert.equal(kept.find((r) => r.id === "slow").status, "passed");
 });
 
+test("every extension with a web/src is built by `npm run build:ext` and by the build-ext group (a missing one is built, or worse reused stale, by whichever browser group needs it first)", () => {
+  const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+  const groups = loadManifest(join(root, "tests/groups.json"));
+  const cmd = groups.find((g) => g.id === "build-ext").command;
+  const ids = readdirSync(join(root, "extensions")).filter((d) => existsSync(join(root, "extensions", d, "web/src/index.ts")));
+  assert.ok(ids.length > 15);
+  for (const id of ids) {
+    assert.ok(pkg.scripts["build:ext"].includes(`scripts/build.mjs ext extensions/${id}`), `build:ext lacks extensions/${id}`);
+    assert.ok(cmd.includes(`scripts/build.mjs ext extensions/${id}`), `the build-ext group lacks extensions/${id}`);
+  }
+});
+
 test("the quick tier: parity of `npm run test:quick` with its serial twin, cheap groups only, and the slow browser stage is last", () => {
   const groups = loadManifest(join(root, "tests/groups.json"));
   const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));

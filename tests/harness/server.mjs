@@ -79,7 +79,8 @@ export async function startServer({ bin = process.env.NEBULA_UI_BIN, basePath = 
   p.stderr.on("data", (d) => (log += d));
   for (let i = 0; ; i++) {
     try { if ((await fetch(url + "/healthz")).ok) break; } catch { /* not up yet */ }
-    if (i > 150 || p.exitCode !== null) { p.kill("SIGTERM"); throw new Error("server did not start: " + log.slice(-2000)); }
+    // up to 60 s (it was 15): a cold start takes 10 s or more when nine browser groups share the box (the parallel runner); a server that is up answers at once
+    if (i > 600 || p.exitCode !== null) { p.kill("SIGTERM"); throw new Error("server did not start: " + log.slice(-2000)); }
     await new Promise((r) => setTimeout(r, 100));
   }
   return { url, dir, extDir, pid: p.pid, logs: () => log, stdout: () => out, stop: async () => { if (p.exitCode === null) { p.kill("SIGTERM"); await new Promise((r) => p.once("exit", r)); } rmSync(dir, { recursive: true, force: true }); } };
