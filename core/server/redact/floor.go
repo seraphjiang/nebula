@@ -281,3 +281,14 @@ func Luhn(s string) bool {
 	}
 	return sum%10 == 0
 }
+
+// CredentialMark replaces credential shaped text in Credentials.
+const CredentialMark = "[redacted]"
+
+// Credentials removes credential shaped text only (the floor): connection strings and DSNs with a password, basic-auth URLs, tokens,
+// Authorization headers, key ids and signatures. It keeps addresses and names, so an administrator or an operator still gets a useful
+// error. It is the rule set for connector error text in every mode of the query path (S-078, R63-01).
+func Credentials(s string) string {
+	out, _ := Floor(s, CredentialMark)
+	return out
+}

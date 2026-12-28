@@ -38,8 +38,6 @@ type Config struct {
 	Authorize func(ctx context.Context, datasource string) error
 	Ceilings  func(ctx context.Context) Ceilings
 	Auditor   Auditor
-	// Redact is the redaction engine for error text (default redact.Default()).
-	Redact *redact.Engine
 	// Mode names the server mode in audit rows.
 	Mode func(ctx context.Context) Mode
 	Log  *slog.Logger
@@ -57,9 +55,6 @@ var _ Engine = (*Shell)(nil)
 
 // New returns a shell.
 func New(cfg Config) *Shell {
-	if cfg.Redact == nil {
-		cfg.Redact = redact.Default()
-	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
@@ -195,7 +190,7 @@ func (s *Shell) Query(ctx context.Context, r Request) (res *Result, err error) {
 	}
 	st := &runState{}
 	ev := AuditEvent{Time: start.UTC(), Tenant: r.Principal.TenantID, User: r.Principal.UserID, Correlation: corr.CorrelationID(ctx), Caller: r.Caller,
-		RestrictionFP: r.Restrict.Fingerprint()}
+		RestrictionFP: r.Restrict.Fingerprint(), Shadow: r.Shadow}
 	if s.cfg.Mode != nil {
 		ev.Mode = string(s.cfg.Mode(ctx))
 	}
@@ -233,7 +228,11 @@ func (s *Shell) Query(ctx context.Context, r Request) (res *Result, err error) {
 		return nil, s.safeErr(err)
 	}
 	cl := s.ceilings(ctx)
-	release, err := s.acquire(r.Principal.TenantID, cl.MaxConcurrent)
+	maxc := cl.MaxConcurrent
+	if r.Shadow {
+		maxc = 0 // a shadow run is bounded by the facade, and must not take the person's slot
+	}
+	release, err := s.acquire(r.Principal.TenantID, maxc)
 	if err != nil {
 		return nil, s.safeErr(err)
 	}
@@ -376,11 +375,11 @@ func (s *Shell) safeErr(err error) error {
 }
 
 func (s *Shell) scrub(in *apierr.Error) *apierr.Error {
-	msg, hint := s.cfg.Redact.Message(redact.SinkLog, in.Message), s.cfg.Redact.Message(redact.SinkLog, in.Hint)
+	msg, hint := redact.Credentials(in.Message), redact.Credentials(in.Hint)
 	changed := msg != in.Message || hint != in.Hint
 	det, copied := in.Details, false
 	for i, d := range in.Details {
-		if iss := s.cfg.Redact.Message(redact.SinkLog, d.Issue); iss != d.Issue {
+		if iss := redact.Credentials(d.Issue); iss != d.Issue {
 			if !copied {
 				det, copied = append([]apierr.Detail(nil), in.Details...), true
 			}

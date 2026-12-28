@@ -116,6 +116,11 @@ func (a *audits) Record(_ context.Context, e datasource.AuditEvent) {
 	a.ev = append(a.ev, e)
 	a.mu.Unlock()
 }
+func (a *audits) snapshot() []datasource.AuditEvent {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return append([]datasource.AuditEvent(nil), a.ev...)
+}
 func (a *audits) last() datasource.AuditEvent {
 	a.mu.Lock()
 	defer a.mu.Unlock()

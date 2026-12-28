@@ -8,6 +8,7 @@ import (
 	"errors"
 	"log/slog"
 	"math/rand/v2"
+	"net/http"
 	"sync"
 	"time"
 
@@ -46,6 +47,8 @@ type Facade struct {
 	Mode   func(ctx context.Context) Mode
 	Shadow func(ctx context.Context) ShadowSettings
 	Log    *slog.Logger
+	// ShadowContext prepares the context of a shadow run (the datasource service marks it so it skips the cost guard and its audit row says shadow).
+	ShadowContext func(context.Context) context.Context
 	// OnDiff receives every shadow comparison (tests and metrics); it must not block.
 	OnDiff func(Diff)
 
@@ -61,16 +64,16 @@ func (f *Facade) Run(ctx context.Context, req query.Request) (*query.Result, err
 	}
 	switch mode {
 	case ModeEngine:
-		return f.engine(ctx, req, time.Time{})
+		return f.engine(ctx, req, time.Time{}, false)
 	case ModeShadow:
 		return f.shadow(ctx, req)
 	}
 	return f.Legacy(ctx, req, time.Time{})
 }
 
-func (f *Facade) engine(ctx context.Context, req query.Request, now time.Time) (*query.Result, error) {
+func (f *Facade) engine(ctx context.Context, req query.Request, now time.Time, shadow bool) (*query.Result, error) {
 	r := FromQuery(req)
-	r.Now = now
+	r.Now, r.Shadow = now, shadow
 	res, err := f.Shell.Query(ctx, r)
 	if err != nil {
 		return nil, err
@@ -134,6 +137,10 @@ func (f *Facade) shadow(ctx context.Context, req query.Request) (*query.Result, 
 	if st.Percent <= 0 || (st.Percent < 100 && rand.IntN(100) >= st.Percent) {
 		return res, err
 	}
+	var ae *apierr.Error
+	if errors.As(err, &ae) && ae.Status == http.StatusTooManyRequests {
+		return res, err // the person was refused by the budget: a shadow run would run what the guard just refused
+	}
 	rel := f.slot()
 	if rel == nil {
 		return res, err
@@ -149,7 +156,10 @@ func (f *Facade) shadow(ctx context.Context, req query.Request) (*query.Result, 
 		defer rel()
 		defer cancel()
 		defer func() { _ = recover() }() // a shadow run never takes the server down
-		eres, eerr := f.engine(bg, req, now)
+		if f.ShadowContext != nil {
+			bg = f.ShadowContext(bg)
+		}
+		eres, eerr := f.engine(bg, req, now, true)
 		d := Diff{Legacy: legacy, Engine: summarize(eres, eerr)}
 		d.Equal = d.Legacy == d.Engine
 		if f.Log != nil && !d.Equal {

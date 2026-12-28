@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"nebula.dev/nebula/core/server/config"
+	"nebula.dev/nebula/core/server/datasource"
 	"nebula.dev/nebula/core/server/httpapi"
 	"nebula.dev/nebula/core/server/query"
 	"nebula.dev/nebula/core/server/queryengine"
@@ -54,7 +55,7 @@ func init() {
 				Mode:    mode,
 				Log:     env.Log,
 			})
-			fac := &queryengine.Facade{Shell: shell, Mode: mode, Log: env.Log,
+			fac := &queryengine.Facade{Shell: shell, Mode: mode, Log: env.Log, ShadowContext: datasource.WithShadow,
 				Legacy: func(ctx context.Context, req query.Request, now time.Time) (*query.Result, error) {
 					rt := svc.Router()
 					if !now.IsZero() {
@@ -80,7 +81,7 @@ func (a logEngineAuditor) Record(ctx context.Context, e queryengine.AuditEvent) 
 	if a.log == nil {
 		return
 	}
-	a.log.Info("audit", "action", "queryengine.query", "tenant", e.Tenant, "user", e.User, "correlation", e.Correlation, "caller", e.Caller.Kind, "mode", e.Mode,
+	a.log.Info("audit", "action", "queryengine.query", "tenant", e.Tenant, "user", e.User, "correlation", e.Correlation, "caller", e.Caller.Kind, "mode", e.Mode, "shadow", e.Shadow,
 		"datasource", e.Datasource, "type", e.DatasourceType, "language", e.Language, "queryHash", e.QueryHash, "queryLen", e.QueryLen, "restriction", e.RestrictionFP,
 		"rows", e.Rows, "bytes", e.Bytes, "ms", e.Duration.Milliseconds(), "outcome", e.Outcome, "code", e.Code)
 }

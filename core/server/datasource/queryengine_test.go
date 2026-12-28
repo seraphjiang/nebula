@@ -60,12 +60,15 @@ func (a *qeAudits) all() []queryengine.AuditEvent {
 	return append([]queryengine.AuditEvent(nil), a.ev...)
 }
 
-func newQEEnv(t *testing.T, mode queryengine.Mode, ceil queryengine.Ceilings) *qeEnv {
+func newQEEnv(t *testing.T, mode queryengine.Mode, ceil queryengine.Ceilings, opts ...func(*datasource.Config)) *qeEnv {
 	q := &qeEnv{ids: map[string]string{}, diffs: make(chan queryengine.Diff, 64), aud: &qeAudits{}}
 	q.mode.Store(mode)
 	q.env = newEnv(t, func(c *datasource.Config) {
 		q.os, q.prom, q.ch = addLangFakes(c)
 		c.Registry.Register(&leaky{langFake{typ: "leaky", langs: []string{"sql"}}})
+		for _, o := range opts {
+			o(c)
+		}
 	})
 	for name, typ := range map[string]string{"logs": "opensearch", "prom": "prometheus", "ch": "clickhouse", "leak": "leaky"} {
 		r := mk(q.env, "admin-a", typ, name, nil)
@@ -89,7 +92,8 @@ func newQEEnv(t *testing.T, mode queryengine.Mode, ceil queryengine.Ceilings) *q
 		Shadow: func(context.Context) queryengine.ShadowSettings {
 			return queryengine.ShadowSettings{Percent: 100, MaxInFlight: 64}
 		},
-		OnDiff: func(d queryengine.Diff) { q.diffs <- d }}
+		ShadowContext: datasource.WithShadow,
+		OnDiff:        func(d queryengine.Diff) { q.diffs <- d }}
 	svc.SetQueryRunner(fac.Run)
 	return q
 }
@@ -296,5 +300,50 @@ func TestQueryEngineAuditsEveryEngineRequestOncePerCall(t *testing.T) {
 		if e.QueryHash == "" || e.Mode != "engine" {
 			t.Fatalf("%+v", e)
 		}
+	}
+}
+
+// R63-04: the shadow run is a second execution of a request the person already made. It must not spend the person's cost guard budget
+// a second time, and its audit rows say shadow (the datasource row and the engine row).
+func TestShadowRunsSpendNoBudgetAndAreMarked(t *testing.T) {
+	q := newQEEnv(t, queryengine.ModeShadow, queryengine.Ceilings{}, func(c *datasource.Config) {
+		c.Guard = datasource.NewGuard(func(context.Context) datasource.GuardLimits { return datasource.GuardLimits{TenantPerMinute: 2} })
+	})
+	body := map[string]any{"datasource": q.ids["logs"], "language": "ppl", "text": "source=logs-*", "maxRows": 10}
+	for i := 0; i < 2; i++ { // a budget of two queries: spent twice by shadow runs would refuse the second one
+		r := q.do("POST", "/v1/query", "user-a", body)
+		q.want(r, 200, "")
+		select {
+		case d := <-q.diffs:
+			if !d.Equal {
+				t.Fatalf("diff %+v", d)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("no shadow comparison")
+		}
+	}
+	q.want(q.do("POST", "/v1/query", "user-a", body), 429, "rate_limited") // the budget is really two
+	var dsShadow, dsUser int
+	for _, e := range q.env.aud.snapshot() {
+		if e.Action != "query" {
+			continue
+		}
+		if e.Source == "shadow" {
+			dsShadow++
+		} else {
+			dsUser++
+		}
+	}
+	if dsShadow != 2 || dsUser < 2 {
+		t.Fatalf("datasource audit rows: shadow %d user %d", dsShadow, dsUser)
+	}
+	engShadow := 0
+	for _, e := range q.aud.all() {
+		if e.Shadow {
+			engShadow++
+		}
+	}
+	if engShadow != 2 {
+		t.Fatalf("engine audit rows marked shadow: %d", engShadow)
 	}
 }

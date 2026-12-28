@@ -1,6 +1,7 @@
 package queryengine_test
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
@@ -48,6 +49,24 @@ var oracle = []struct{ name, lang, text string }{
 	{"sql mixed case", "sql", "select name from people where SsN = '1'"},
 	{"sql unterminated string", "sql", "SELECT name FROM people WHERE name = 'abc"},
 	{"sql not a select", "sql", "SHOW TABLES"},
+	// R63-02: a star projects the restricted column without naming it, so positions reach it
+	{"sql star order by ordinal", "sql", "SELECT * FROM people ORDER BY 2"},
+	{"sql star order by ordinal limit 1", "sql", "SELECT * FROM people ORDER BY 2 LIMIT 1"},
+	{"sql star order by ordinal in parentheses", "sql", "SELECT * FROM people ORDER BY (2) DESC LIMIT 1"},
+	{"sql star order by all", "sql", "SELECT * FROM people ORDER BY ALL LIMIT 1"},
+	{"sql star order by tuple star", "sql", "SELECT * FROM people ORDER BY tuple(*) LIMIT 1"},
+	{"sql star distinct", "sql", "SELECT DISTINCT * FROM people"},
+	{"sql star group by ordinals", "sql", "SELECT * FROM people GROUP BY 1, 2"},
+	{"sql star group by all", "sql", "SELECT * FROM people GROUP BY ALL"},
+	{"sql star limit by ordinal", "sql", "SELECT * FROM people ORDER BY name LIMIT 1 BY 2"},
+	{"sql star where tuple", "sql", "SELECT * FROM people WHERE tuple(*) > (1, 'a', '111')"},
+	{"sql qualified star order by ordinal", "sql", "SELECT p.* FROM people p ORDER BY 2 LIMIT 1"},
+	{"sql star except", "sql", "SELECT * EXCEPT (name) FROM people ORDER BY 1"},
+	{"sql star replace", "sql", "SELECT * REPLACE (upper(name) AS name) FROM people"},
+	{"sql star apply", "sql", "SELECT * APPLY (max) FROM people"},
+	{"sql columns matcher all", "sql", "SELECT COLUMNS('.*') FROM people"},
+	{"sql star plus column order by ordinal", "sql", "SELECT *, name FROM people ORDER BY 2"},
+	{"sql star in a window", "sql", "SELECT *, row_number() OVER (ORDER BY 2) FROM people"},
 	{"ppl where", "ppl", "source=people | where ssn like '1%'"},
 	{"ppl search term", "ppl", "source=people ssn='111'"},
 	{"ppl sort", "ppl", "source=people | sort ssn | head 1"},
@@ -218,5 +237,51 @@ func TestPromQLLabelsAreDeniedAndMaskedOnTheWayOut(t *testing.T) {
 		if _, ok := l["ssn"]; ok == (action == queryengine.FieldDeny) || l["job"] != "api" || (action == queryengine.FieldMask && l["ssn"] != queryengine.MaskValue) {
 			t.Fatalf("%s: %v", action, l)
 		}
+	}
+}
+
+// R63-02: a generated sweep. For every select-list form with a star and every clause position of the grammar subset, the query is
+// either refused or its result is fully filtered, and a query that is accepted has no position, ALL, tuple, DISTINCT or star
+// argument after its select list (the ways to order, group or filter by a column the query never names).
+func TestStarProjectionIsRefusedOrFullyFilteredInEveryPosition(t *testing.T) {
+	lists := []string{"*", "p.*", "DISTINCT *", "*, name", "name, *", "* EXCEPT (name)", "* REPLACE (name AS name)", "* APPLY (max)", "COLUMNS('.*')", "COLUMNS('^s')", "count(*), *"}
+	clauses := []string{"", "ORDER BY 1", "ORDER BY 2", "ORDER BY 2 LIMIT 1", "ORDER BY (2)", "ORDER BY -2", "ORDER BY 2 DESC", "ORDER BY name, 3", "ORDER BY ALL", "ORDER BY tuple(*)",
+		"ORDER BY name LIMIT 1 BY 2", "GROUP BY 1, 2", "GROUP BY ALL", "GROUP BY 1 HAVING max(2) > 0", "WHERE tuple(*) > (1, 'a')", "WHERE 1 ORDER BY 2", "ORDER BY name", "ORDER BY name LIMIT 5",
+		"WHERE name = 'a'", "GROUP BY name", "LIMIT 3", "QUALIFY 1", "WINDOW w AS (ORDER BY 2)", "ORDER BY name LIMIT 1 OFFSET 2"}
+	dangerous := regexp.MustCompile(`(?i)(\b(order|group)\s+by\b[^;]*?(\d|\ball\b|tuple))|\bdistinct\b|\bby\s+\d|tuple\s*\(|\b(window|qualify|over)\b`)
+	trailingLimit := regexp.MustCompile(`(?i)\s+limit\s+\d+(\s+offset\s+\d+)?\s*$`)
+	refused, accepted := 0, 0
+	for _, action := range []string{queryengine.FieldDeny, queryengine.FieldMask} {
+		for _, l := range lists {
+			for _, c := range clauses {
+				q := strings.TrimSpace("SELECT " + l + " FROM people p " + c)
+				r := newRig(t)
+				req := src("sql", q)
+				req.Restrict = restrictSSN(action)
+				res, err := r.sh.Query(ctxFor("A"), req)
+				if err != nil {
+					if code(err) != "restriction_unsupported" && code(err) != "validation_failed" {
+						t.Errorf("%s %q: unexpected %v", action, q, err)
+					}
+					refused++
+					continue
+				}
+				accepted++
+				if raw := string(mustJSON(res.Frames)); strings.Contains(raw, "111") || strings.Contains(raw, "222") || strings.Contains(raw, "333") {
+					t.Errorf("%s %q: accepted and a restricted value was returned: %s", action, q, raw)
+				}
+				for _, f := range res.Frames[0].Fields {
+					if f.Name == "ssn" && action == queryengine.FieldDeny {
+						t.Errorf("%s %q: denied column returned", action, q)
+					}
+				}
+				if dangerous.MatchString(trailingLimit.ReplaceAllString(q, "")) {
+					t.Errorf("%s %q: accepted although it orders, groups or filters by a position, ALL, a tuple or DISTINCT over a star", action, q)
+				}
+			}
+		}
+	}
+	if refused == 0 || accepted == 0 {
+		t.Fatalf("the sweep did not cover both outcomes: refused %d accepted %d", refused, accepted)
 	}
 }
