@@ -1173,9 +1173,9 @@ paths:
       operationId: setResourceGrant
       x-nebula-authz: { check: resource }
       x-nebula-scope: write
+      x-nebula-session-only: true
       tags: [access]
-      summary: Give one person, one group or everyone in the workspace access to an object, replacing what that principal had. Needs `share` on the object; you cannot give more than you hold; everyone may get view or edit only, and edit only when the workspace policy allows it.
-      x-nebula-mcp: { readOnly: false, requiresApproval: true }
+      summary: Give one person, one group or everyone in the workspace access to an object, replacing what that principal had. Needs `share` on the object; you cannot give more than you hold; everyone may get view or edit only, and edit only when the workspace policy allows it. Needs a signed-in user session; an API token or an OAuth grant is refused with 403 session_required whatever its scopes (R50-04). Not an MCP tool.
       parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
       requestBody:
         required: true
@@ -1187,9 +1187,9 @@ paths:
       operationId: removeResourceGrant
       x-nebula-authz: { check: resource }
       x-nebula-scope: write
+      x-nebula-session-only: true
       tags: [access]
-      summary: Take away the access of one person, one group or everyone (idempotent). Needs `share`; you cannot take away more than you hold.
-      x-nebula-mcp: { readOnly: false, requiresApproval: true }
+      summary: Take away the access of one person, one group or everyone (idempotent). Needs `share`; you cannot take away more than you hold. Needs a signed-in user session (403 session_required for a token or OAuth grant, R50-04). Not an MCP tool.
       parameters:
         - { $ref: "#/components/parameters/DryRun" }
         - { name: kind, in: query, required: true, schema: { enum: [user, group, everyone] } }

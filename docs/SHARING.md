@@ -45,6 +45,7 @@ My dashboards and My saved queries lists show a share state chip (Private, Share
 9. No link or anonymous sharing in v1, no sharing outside the tenant. Exporting a dashboard file is a read action and is audited like a read of the resource when the type has `auditReads`.
 10. Every change writes an audit row with before and after and shows in the admin History tab and in the resource's own "Activity" list for managers.
 11. The person who owns a resource always sees its Access list; a person with only Can view sees "Shared with N people" without names unless policy says otherwise.
+12. Changing access is a signed-in session action (R50-04): `setResourceGrant` and `removeResourceGrant` are `x-nebula-session-only` and not MCP tools. An API token or OAuth grant, whatever its scopes, gets 403 `session_required` (audited), so a leaked write token cannot share documents with everyone. Reading the access (`getResourceAccess`) stays on scope `read`.
 
 ## 6. What happens to existing content
 

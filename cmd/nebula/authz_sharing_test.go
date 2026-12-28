@@ -123,3 +123,25 @@ func TestPermissionMatrixSharingDashboards(t *testing.T) {
 	s.mustStatus(t, "tenant b does not see it", s.Do("GET", ws, adminB, nil), 404)
 	s.mustStatus(t, "editor cannot delete it", s.Do("DELETE", ws, editorA, nil), 403)
 }
+
+// R50-04: changing who has access is session only. A write-scoped API token of the owner reads the access but can neither add nor
+// remove a grant (403 session_required), while the same person in a session can.
+func TestSharingNeedsASessionNotAWriteToken(t *testing.T) {
+	s := startAuthzServer(t)
+	editorA := s.Login("editor", "ta")
+	const doc = "/v1/ext-storage/nebula.dashboards/user/dashboards:tok1"
+	const acc = "/v1/resources/nebula.dashboards.dashboard/dashboards:tok1"
+	s.mustStatus(t, "editor creates", s.Do("PUT", doc, editorA, map[string]any{"value": map[string]any{"id": "tok1"}}), 200)
+	wTok, _ := s.MintToken(editorA, "write")
+	for name, r := range map[string]authzResp{
+		"write token shares with everyone": s.Do("PUT", acc+"/grants", wTok, map[string]any{"kind": "everyone", "level": "read"}),
+		"write token dry run":              s.Do("PUT", acc+"/grants?dryRun=true", wTok, map[string]any{"kind": "everyone", "level": "read"}),
+		"write token revokes":              s.Do("DELETE", acc+"/grants?kind=everyone", wTok, nil),
+	} {
+		if r.Status != 403 || r.Code() != "session_required" {
+			t.Errorf("%s: %d %s", name, r.Status, r.Raw)
+		}
+	}
+	s.mustStatus(t, "still private", s.Do("GET", "/v1/ext-storage/nebula.dashboards/tenant/dashboards:tok1", s.Login("viewer", "ta"), nil), 404)
+	s.mustStatus(t, "the session shares", s.Do("PUT", acc+"/grants", editorA, map[string]any{"kind": "everyone", "level": "read"}), 200)
+}

@@ -34,6 +34,11 @@ func (e *Engine) auditChange(ctx context.Context, actor Principal, action string
 	return e.aud.Record(ctx, audit.Entry{Action: action, Target: ref.String(), Outcome: outcome, Detail: detail, Tenant: actor.Tenant, Actor: actor.ID})
 }
 
+// AuditDenied records a refused sharing call that never reached the engine (for example a token where a session is required).
+func (e *Engine) AuditDenied(ctx context.Context, actor Principal, action string, ref Ref, reason string) {
+	_ = e.auditChange(ctx, actor, action, ref, "denied", map[string]any{"reason": reason})
+}
+
 // loadHeld returns the actor's held actions on the object after requiring `need`.
 func (e *Engine) loadHeld(ctx context.Context, actor Principal, need string, ref Ref) (TypeDef, *resource, []grantRow, []string, error) {
 	if d := e.Can(ctx, actor, need, ref); !d.Allow {
