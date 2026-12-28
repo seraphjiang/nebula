@@ -3,8 +3,8 @@
 //   BASE_URL=https://x  tests that target instead; nothing is built or started
 //   NEBULA_UI_HEADED=1  watch the browser
 import { defineConfig, devices } from "@playwright/test";
-import { existsSync, readdirSync } from "node:fs";
-import { homedir } from "node:os";
+import { existsSync, readdirSync, mkdirSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { artifactDir, reportDir, root } from "./env.mjs";
 
@@ -18,6 +18,23 @@ function chromiumPath() {
   const p = dirs.length && join(cache, dirs[dirs.length - 1], "chrome-linux64/chrome");
   return p && existsSync(p) ? p : undefined;
 }
+// Deterministic text layout: Chromium sees only the fonts in tests/harness/fonts (DejaVu), through a private fontconfig,
+// so the dev box, a CI runner and a container all lay text out the same and the baselines are portable.
+// NEBULA_UI_SYSTEM_FONTS=1 uses the machine's own fonts instead (baselines will not match).
+function fontEnv() {
+  if (process.env.NEBULA_UI_SYSTEM_FONTS) return process.env;
+  const dir = join(root, "tests/harness/fonts"), work = join(tmpdir(), "nebula-ui-fontconfig");
+  mkdirSync(work, { recursive: true });
+  const conf = join(work, "fonts.conf");
+  const alias = (f, t) => `<alias binding="same"><family>${f}</family><prefer><family>${t}</family></prefer></alias>`;
+  writeFileSync(conf, `<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd"><fontconfig>
+<dir>${dir}</dir><cachedir>${work}/cache</cachedir>
+${["sans-serif", "system-ui", "ui-sans-serif", "Arial", "Helvetica", "Roboto", "Segoe UI"].map((f) => alias(f, "DejaVu Sans")).join("")}
+${["monospace", "ui-monospace", "Consolas", "Menlo", "Liberation Mono"].map((f) => alias(f, "DejaVu Sans Mono")).join("")}
+${["serif", "ui-serif", "Georgia", "Times New Roman"].map((f) => alias(f, "DejaVu Serif")).join("")}
+</fontconfig>`);
+  return { ...process.env, FONTCONFIG_FILE: conf };
+}
 const exe = process.env.NEBULA_UI_BUNDLED_CHROMIUM ? undefined : chromiumPath();
 const ci = !!process.env.CI;
 // Traces, videos and screenshots can contain request headers. NEBULA_UI_ARTIFACTS=off disables them (use it when a
@@ -29,7 +46,7 @@ export default defineConfig({
   testMatch: ["ui/**/*.spec.mjs"],
   outputDir: artifactDir,
   globalSetup: join(root, "tests/harness/global-setup.mjs"),
-  snapshotPathTemplate: "{testDir}/ui/__snapshots__/{testFileName}/{arg}-{projectName}{ext}", // no platform suffix: one baseline set, tolerant thresholds
+  snapshotPathTemplate: "{testDir}/ui/__snapshots__/{testFileName}/{arg}-{projectName}{ext}", // no platform suffix: fonts are pinned (see fontEnv), so one baseline set
   fullyParallel: true,
   workers: process.env.NEBULA_UI_WORKERS ? Number(process.env.NEBULA_UI_WORKERS) : ci ? 2 : undefined,
   retries: process.env.NEBULA_UI_RETRIES ? Number(process.env.NEBULA_UI_RETRIES) : ci ? 2 : 0,
@@ -51,7 +68,7 @@ export default defineConfig({
     video: artifacts ? "retain-on-failure" : "off",
     screenshot: artifacts ? "only-on-failure" : "off",
     actionTimeout: 10_000,
-    launchOptions: { executablePath: exe, args: ["--no-sandbox"] },
+    launchOptions: { executablePath: exe, args: ["--no-sandbox"], env: fontEnv() },
   },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 } } }],
 });

@@ -10,3 +10,6 @@ Archify (https://github.com/tt-a1i/archify), Apache License 2.0, copyright its a
 
 JetBrains Mono, SIL Open Font License 1.1 (https://www.jetbrains.com/lp/mono/).
   Embedded as web font data in the same generated diagram files.
+
+DejaVu Sans, Sans Mono and Serif, Bitstream Vera licence (tests/harness/fonts/LICENSE-DejaVu.txt).
+  Test harness only: pinned fonts for deterministic visual snapshots, not shipped in any build.
