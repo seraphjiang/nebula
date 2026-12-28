@@ -27,7 +27,8 @@ const (
 type Fault struct {
 	Kind  FaultKind
 	N     int64
-	Paths []string // FaultOpenFiles: paths the worker tries to open
+	Paths []string // FaultOpenFiles: paths the worker tries to open, truncate, chmod, retime, label, rename and remove
+	Socks []string // FaultOpenFiles: unix socket paths the worker tries to connect to
 }
 
 func faultAt(point, id string) Fault { return Fault{} }

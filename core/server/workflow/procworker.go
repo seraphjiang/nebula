@@ -15,52 +15,73 @@ import (
 // WorkerMain is the `workflow-worker` subcommand: the child side of the process executor. It reads the envelope from descriptor 3,
 // applies its resource limits, runs the step runner with a connection that speaks to the control plane over descriptor 4, and exits
 // when the run is over, the control plane closed the pipe (the server died) or it was cancelled and finished. It returns the exit code.
+// selfBinary is this process's executable path, resolved before the filesystem rules are in force (the chaos build starts helpers
+// from it).
+var selfBinary string
+
 func WorkerMain(args []string) int {
-	confine, confined := false, false
+	selfBinary, _ = os.Executable()
+	confine, seal, confined, sealed := false, false, false, false
 	for _, a := range args {
 		switch a {
 		case "--probe":
-			// the host probe: 0 when Landlock can be installed, probeLandlockMissing when only that is missing
+			// the host probe: which confinement this host cannot install (exit codes probeLandlockMissing .. probeBothMissing)
 			runtime.LockOSThread()
-			if restrictFilesystem(os.Getenv("TMPDIR")) {
+			ll, sc := restrictFilesystem(os.Getenv("TMPDIR")), sealFileMetadata()
+			switch {
+			case ll && sc:
 				return 0
+			case sc:
+				return probeLandlockMissing
+			case ll:
+				return probeSeccompMissing
 			}
-			return probeLandlockMissing
+			return probeBothMissing
 		case "--confine":
 			confine = true
+		case "--seal":
+			seal = true
 		case "--confined":
 			confined = true
+		case "--sealed":
+			sealed = true
 		}
 	}
-	// Landlock restricts the calling thread, not the process, and a Go program has many threads. So the filesystem rules are
-	// installed on this one locked thread and the program then executes itself: the new image has a single thread that carries the
-	// rules, and every thread it creates inherits them. A worker that was told to confine itself and cannot does not run.
-	if confine {
+	// Landlock and seccomp apply to the calling thread, and a Go program has many threads. So both are installed on this one locked
+	// thread and the program then executes itself: the new image has a single thread that carries them, and every thread it creates
+	// inherits them. A worker that was told to confine itself and cannot does not run.
+	if confine || seal {
 		exe, err := os.Executable()
 		if err != nil {
 			return 5
 		}
 		runtime.LockOSThread()
-		if !restrictFilesystem(os.Getenv("TMPDIR")) {
+		if confine && !restrictFilesystem(os.Getenv("TMPDIR")) || seal && !sealFileMetadata() {
 			return 5
 		}
 		next := make([]string, 0, len(os.Args))
 		next = append(next, os.Args[0])
 		for _, a := range os.Args[1:] {
-			if a == "--confine" {
+			switch a {
+			case "--confine":
 				a = "--confined"
+			case "--seal":
+				a = "--sealed"
 			}
 			next = append(next, a)
 		}
 		_ = syscall.Exec(exe, next, os.Environ())
 		return 5
 	}
+	// verify that the rules are in force before anything is read: the data below the root must be out of reach
 	if confined {
-		// verify that the rules are in force on this thread before anything is read: the data below the root must be out of reach
 		if d, err := os.Open("/etc"); err == nil {
 			_ = d.Close()
 			return 5
 		}
+	}
+	if sealed && !sealedHere() {
+		return 5
 	}
 	in := os.NewFile(3, "from-control-plane")
 	out := os.NewFile(4, "to-control-plane")

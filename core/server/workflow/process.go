@@ -77,8 +77,9 @@ const (
 	IsoDeathSignal     = "deathSignal"
 	IsoDedicatedUser   = "dedicatedUser"
 	IsoSeccomp         = "seccomp"
-	IsoNoFilesystem    = "noFilesystem"      // a Landlock ruleset: only the private temp dir and the worker's own binary and libraries are reachable
-	IsoRPCOnly         = "rpcOnlyDataAccess" // no file, no network and no foreign process: the control plane's RPC is the only way to data
+	IsoNoFilesystem    = "noFilesystem"      // a Landlock ruleset (ABI 3 or newer): only the private temp dir and the worker's own binary and libraries are reachable by path
+	IsoNoFileMetadata  = "noFileMetadata"    // a seccomp deny list: no chmod, chown, utimes or xattr change, no unix sockets, no ptrace
+	IsoRPCOnly         = "rpcOnlyDataAccess" // no file, no file metadata, no network, no unix socket and no foreign process: the RPC is the only way to data
 )
 
 // requiredIsolation is what a security level demands before a worker may start (WORKFLOWS 7.1a). A dedicated uid and seccomp are not
@@ -90,15 +91,17 @@ func requiredIsolation(level string) []string {
 	case "open":
 		return base
 	case "hardened":
-		return append(base, IsoNoNetwork, IsoPidNamespace, IsoUserNamespace, IsoPrivateTemp, IsoNoFilesystem, IsoRPCOnly, IsoDedicatedUser, IsoSeccomp)
+		return append(base, IsoNoNetwork, IsoPidNamespace, IsoUserNamespace, IsoPrivateTemp, IsoNoFilesystem, IsoNoFileMetadata, IsoRPCOnly, IsoDedicatedUser, IsoSeccomp)
 	}
-	return append(base, IsoNoNetwork, IsoPidNamespace, IsoUserNamespace, IsoPrivateTemp, IsoNoFilesystem, IsoRPCOnly)
+	return append(base, IsoNoNetwork, IsoPidNamespace, IsoUserNamespace, IsoPrivateTemp, IsoNoFilesystem, IsoNoFileMetadata, IsoRPCOnly)
 }
 
 // ProcessConfig configures the process executor.
 type ProcessConfig struct {
-	// Command is the worker command line: the binary and its subcommand, for example {"/usr/bin/nebula", "workflow-worker"}.
-	Command []string
+	// Args is the worker's argument list, fixed by the code that wires the executor (default {"workflow-worker"}). The binary is not
+	// configurable: it is always the server's own executable (/proc/self/exe), never taken from a request, a definition or a
+	// tenant setting.
+	Args []string
 	// Level returns the security level of the tenant (nil: standard).
 	Level func(tenantID string) string
 	// AllowWeak lets a run start when the isolation of the level is not available (an operator decision, logged loudly on every
@@ -130,8 +133,8 @@ type Process struct {
 // Startup so the answer is in the log at boot) and is cached for a minute, failures included: a start within that minute uses the
 // cached answer, so a host that gains a capability is noticed at most a minute later.
 func NewProcess(cfg ProcessConfig) (*Process, error) {
-	if len(cfg.Command) == 0 || cfg.Command[0] == "" {
-		return nil, errors.New("workflow: the process executor needs a worker command")
+	if len(cfg.Args) == 0 {
+		cfg.Args = []string{"workflow-worker"}
 	}
 	if !processSupported {
 		return nil, errors.New("workflow: the process executor is only available on Linux")
@@ -165,13 +168,13 @@ func (p *Process) probe() (map[string]bool, bool) {
 	if p.iso != nil && time.Since(p.probed) < time.Minute {
 		return p.iso, p.userns
 	}
-	userns, landlock := probeHost(p.cfg.Command)
+	userns, landlock, seccomp := probeHost(p.cfg.Args)
 	p.userns = userns
 	p.probed = time.Now()
 	p.iso = map[string]bool{
 		IsoSeparateProcess: true, IsoRlimits: true, IsoCleanEnv: true, IsoNoInheritedFds: true, IsoPrivateTemp: true, IsoDeathSignal: true,
-		IsoNoNetwork: userns, IsoPidNamespace: userns, IsoUserNamespace: userns, IsoNoFilesystem: landlock,
-		IsoRPCOnly:       userns && landlock, // no network, no foreign process or file: only the pipes remain
+		IsoNoNetwork: userns, IsoPidNamespace: userns, IsoUserNamespace: userns, IsoNoFilesystem: landlock, IsoNoFileMetadata: seccomp,
+		IsoRPCOnly:       userns && landlock && seccomp, // no network, file, file metadata, unix socket or foreign process: only the pipes remain
 		IsoDedicatedUser: false, IsoSeccomp: false,
 	}
 	return p.iso, userns
@@ -282,6 +285,10 @@ func (h *procHandle) write(f procFrame) error {
 	return err
 }
 
+// selfExe is the worker binary: this process's own executable, resolved by the kernel at exec time (so a binary replaced on disk
+// during an upgrade does not change what runs). A constant, by design.
+const selfExe = "/proc/self/exe"
+
 const maxInFlightCalls = 64
 
 // Start launches the worker for one run. It never blocks on the run.
@@ -308,11 +315,15 @@ func (p *Process) Start(ctx context.Context, env RunEnvelope, conn Conn) (Handle
 		return nil, err
 	}
 	mem := env.Limits.MemoryBytes
-	args := append([]string{}, p.cfg.Command[1:]...)
-	if iso, _ := p.probe(); iso[IsoNoFilesystem] {
+	args := append([]string{}, p.cfg.Args...)
+	iso, _ := p.probe()
+	if iso[IsoNoFilesystem] {
 		args = append(args, "--confine") // the worker installs its filesystem rules first thing and exits when it cannot
 	}
-	cmd := exec.Command(p.cfg.Command[0], args...)
+	if iso[IsoNoFileMetadata] {
+		args = append(args, "--seal")
+	}
+	cmd := exec.Command(selfExe, args...)
 	cmd.Env = []string{"TMPDIR=" + tmp, "HOME=" + tmp, "GOMAXPROCS=2", "GOMEMLIMIT=" + strconv.FormatInt(max(mem, 64<<20), 10), "GOGC=50"}
 	cmd.Dir = tmp
 	cmd.ExtraFiles = []*os.File{toChildR, fromChildW} // descriptors 3 and 4 of the child; nothing else is inherited
@@ -349,13 +360,16 @@ func (p *Process) Start(ctx context.Context, env RunEnvelope, conn Conn) (Handle
 		p.mu.Unlock()
 		p.started.Add(1)
 		started <- nil
+		if !userns { // inside a pid namespace the worker was init and took everything with it
+			waitNoReap(h.pid) // the leader stays a zombie, so its pid cannot be reused while the leftovers of its group are ended
+			h.sigMu.Lock()
+			killLeftovers(h.pid)
+			h.sigMu.Unlock()
+		}
 		_ = cmd.Wait()
 		h.sigMu.Lock()
 		h.reaped = true
 		h.sigMu.Unlock()
-		if !userns { // inside a pid namespace the worker was init and took everything with it
-			killLeftovers(h.pid)
-		}
 		h.fenced.Store(true)
 		_ = toChildW.Close()
 		_ = fromChildR.Close()

@@ -16,8 +16,14 @@ func signalWorker(_ int, p *os.Process) {
 	}
 }
 func killLeftovers(int)                     {}
-func probeHost([]string) (bool, bool)       { return false, false }
+func probeHost([]string) (bool, bool, bool) { return false, false, false }
 func applyRlimits(int, int64, uint64, bool) {}
 func restrictFilesystem(string) bool        { return false }
 
-const probeLandlockMissing = 10
+const (
+	probeLandlockMissing = 10
+	probeSeccompMissing  = 11
+	probeBothMissing     = 12
+)
+
+func waitNoReap(int) {}
