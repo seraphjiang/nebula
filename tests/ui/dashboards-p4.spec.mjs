@@ -180,6 +180,7 @@ test("P4-08: the install dialog and the approve dialog say what the security sca
     await shot(page, "p4-08-install");
     await page.getByTestId("install-unsigned-ack").check();
     await page.getByTestId("install-only").click();
+    await page.getByRole("tab", { name: "Installed" }).click(); // the Store tab stays after an install (P10-10); approving is on Installed
     await page.getByTestId("approve-nebula.hello").click();
     const ap = page.getByRole("dialog");
     await expect(ap.getByTestId("scan-note")).toContainText(/scan/i); // clean, warnings or blocked, and when nothing is stored it says so

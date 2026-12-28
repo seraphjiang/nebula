@@ -32,7 +32,8 @@ test("admin installs, approves, filters, changes policy and uninstalls from /adm
     await page.getByTestId("install-nebula.hello").click();
     await page.getByTestId("install-unsigned-ack").check(); // unsigned: the admin accepts the risk
     await page.getByRole("button", { name: "Install only", exact: true }).click();
-    await expect(page.getByRole("tab", { name: "Installed" })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("tab", { name: "Store" })).toHaveAttribute("aria-selected", "true"); // P10-10: the Store tab stays after an install
+    await page.getByRole("tab", { name: "Installed" }).click();
     const row = page.locator('tr[data-ext="nebula.hello"]');
     await expect(row).toContainText("Awaiting approval");
     // review the permissions, then approve
@@ -161,7 +162,8 @@ test("settings: two tab levels at most, one unsigned note, no empty Categories c
     await page.getByTestId("install-nebula.hello").click();
     await page.getByTestId("install-unsigned-ack").check(); // unsigned: accepted
     await page.getByRole("button", { name: "Install only", exact: true }).click();
-    await expect(page.getByRole("tab", { name: "Installed" })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("tab", { name: "Store" })).toHaveAttribute("aria-selected", "true"); // P10-10: the Store tab stays after an install
+    await page.getByRole("tab", { name: "Installed" }).click();
     expect(await page.getByRole("tablist").count(), "the Extensions tabs, nothing more (Extensions is its own destination since X21.7)").toBeLessThanOrEqual(2);
     await expect(page.getByTestId("unsigned-note")).toHaveCount(1);
     await expect(page.locator("tr[data-ext]").first()).not.toContainText("Unsigned");
