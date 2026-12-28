@@ -176,7 +176,7 @@ test("a build error on page load still shows the overlay (events replay to late 
 test("production server has no dev client, overlay or event stream", { skip, timeout: 120000 }, async () => {
   const dir = mkdtempSync(join(tmp, "prod-"));
   const port = await freePort();
-  const p = spawn(bin, ["serve", "--dev", "--addr", `127.0.0.1:${port}`, "--home", dir], { stdio: "ignore" });
+  const p = spawn(bin, ["serve", "--dev", "--dev-local-only", "--addr", `127.0.0.1:${port}`, "--home", dir], { stdio: "ignore" });
   procs.push(p);
   const url = `http://127.0.0.1:${port}`;
   await until(async () => (await fetch(url + "/healthz")).ok, "prod server");

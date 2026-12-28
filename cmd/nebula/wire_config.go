@@ -37,7 +37,7 @@ func init() {
 		config.Key{Name: "server.dev", Type: config.Bool, Flag: "dev",
 			Description: "Development mode: static dev tokens, unsigned extensions allowed; loopback only."},
 		config.Key{Name: "server.dev_local_only", Type: config.Bool, Flag: "dev-local-only", Env: "NEBULA_DEV_LOCAL_ONLY", Bootstrap: true,
-			Description: "Operator statement that this server is reachable only from this machine. server.dev and testmode.enabled are refused when the server sits behind a base path (server.base_path) or a trusted proxy (auth.proxy_secret_file, auth.alb_signer) unless this is on, because a local reverse proxy makes remote clients look like loopback. Environment or flag only, never the config file. Logs a SECURITY alarm at start when it is used. Never set in production."},
+			Description: "Operator statement that this server is reachable only from this machine. Positive proof for every dev or test start: server.dev and testmode.enabled are refused unless this is on, whatever the proxy settings, because a local reverse proxy (even at the root, with no base path or proxy auth configured) makes remote clients look like loopback. nebula dev and the test harness set it themselves. Dev tokens and the test login also refuse any request with a forwarding header (Forwarded, X-Forwarded-*, X-Real-Ip, Via) or a non-loopback peer. Environment or flag only, never the config file. Logs a SECURITY alarm at start when it is used. Never set in production."},
 		config.Key{Name: "auth.tokens_file", Type: config.String, Flag: "tokens-file", Env: "NEBULA_TOKENS_FILE",
 			Description: "JSON file of bearer token to principal (mode 0600)."},
 		config.Key{Name: "auth.proxy_secret_file", Type: config.String, Flag: "proxy-secret-file", Env: "NEBULA_PROXY_SECRET_FILE",

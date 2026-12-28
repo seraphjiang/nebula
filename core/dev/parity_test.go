@@ -144,7 +144,7 @@ func startServer(t *testing.T, bin, home, extDir string, extra ...string) string
 	}
 	port := l.Addr().(*net.TCPAddr).Port
 	l.Close()
-	args := append([]string{"serve", "--dev", "--addr", fmt.Sprintf("127.0.0.1:%d", port), "--home", home, "--extensions", extDir}, extra...)
+	args := append([]string{"serve", "--dev", "--dev-local-only", "--addr", fmt.Sprintf("127.0.0.1:%d", port), "--home", home, "--extensions", extDir}, extra...)
 	cmd := exec.Command(bin, args...)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)

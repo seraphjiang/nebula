@@ -16,7 +16,11 @@ func TestDevSurfacesRefusedBehindProxyUnlessLocalOnly(t *testing.T) {
 		want  string // "" = allowed
 	}{
 		{"off anywhere", nil, map[string]string{"addr": "0.0.0.0:8210", "base-path": "/n"}, ""},
-		{"dev loopback plain", nil, map[string]string{"dev": "true"}, ""},
+		{"dev loopback plain refused", nil, map[string]string{"dev": "true"}, "NEBULA_DEV_LOCAL_ONLY"},
+		{"dev loopback local only", map[string]string{"NEBULA_DEV_LOCAL_ONLY": "1"}, map[string]string{"dev": "true"}, ""},
+		{"test loopback plain refused", map[string]string{"NEBULA_TEST_MODE": "1"}, nil, "NEBULA_DEV_LOCAL_ONLY"},
+		{"test loopback local only", map[string]string{"NEBULA_TEST_MODE": "1", "NEBULA_DEV_LOCAL_ONLY": "1"}, nil, ""},
+		{"dev flag local only", nil, map[string]string{"dev": "true", "dev-local-only": "true"}, ""},
 		{"dev public", nil, map[string]string{"dev": "true", "addr": "0.0.0.0:8210"}, "not loopback"},
 		{"dev base path", nil, map[string]string{"dev": "true", "base-path": "/n"}, "NEBULA_DEV_LOCAL_ONLY"},
 		{"dev base path local only", map[string]string{"NEBULA_DEV_LOCAL_ONLY": "1"}, map[string]string{"dev": "true", "base-path": "/n"}, ""},

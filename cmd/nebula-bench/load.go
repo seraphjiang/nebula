@@ -55,7 +55,7 @@ func startServer(bin, home string, extra ...string) (*serverProc, error) {
 		return nil, err
 	}
 	// No --db: the store is in memory, so a run never leaves state behind and never touches a real database.
-	s.cmd = exec.Command(bin, "serve", "--dev", "--agent-provider", "fake", "--config", cfg, "--addr", addr, "--home", home, "--extensions", filepath.Join(home, "extensions"))
+	s.cmd = exec.Command(bin, "serve", "--dev", "--dev-local-only", "--agent-provider", "fake", "--config", cfg, "--addr", addr, "--home", home, "--extensions", filepath.Join(home, "extensions"))
 	s.cmd.Args = append(s.cmd.Args, extra...)
 	s.cmd.Stderr = &s.log
 	// the fake connector backend listens on loopback; connectors may reach it only when the operator allows it

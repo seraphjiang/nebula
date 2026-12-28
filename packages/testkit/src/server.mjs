@@ -120,6 +120,7 @@ export async function startServer({ extensions = [], extensionDir, package: pkg,
   const childEnv = { ...process.env, ...env };
   // The testkit installs deliberately bad extensions to see them caught; the install scan only warns here (`nebula ext scan` is the gate).
   childEnv.NEBULA_EXTENSIONS_SCAN_MODE ||= "warn";
+  childEnv.NEBULA_DEV_LOCAL_ONLY = "1"; // the kit binds 127.0.0.1 only; dev and test starts need this statement (R56-01)
   if (testMode) childEnv.NEBULA_TEST_MODE = "1"; else delete childEnv.NEBULA_TEST_MODE;
   const p = spawn(bin, full, { stdio: ["ignore", "pipe", "pipe"], env: childEnv });
   let log = "", out = "";
