@@ -1,0 +1,35 @@
+package auth
+
+import "context"
+
+// LookupUser finds an active user of the tenant by id or by user name. Used by the access engine to check that a person named in a
+// grant exists; a disabled user is not found, so nothing new is shared with an account that cannot sign in.
+func (s *Service) LookupUser(ctx context.Context, tenantID, nameOrID string) (id, username string, ok bool, err error) {
+	u, err := s.userByID(ctx, tenantID, nameOrID)
+	if err == nil && u == nil {
+		u, err = s.userByName(ctx, tenantID, nameOrID)
+	}
+	if err != nil || u == nil || u.Disabled {
+		return "", "", false, err
+	}
+	return u.ID, u.Username, true, nil
+}
+
+// UserName returns the user name for an id, or "" when the user does not exist (any more).
+func (s *Service) UserName(ctx context.Context, tenantID, id string) string {
+	if u, err := s.userByID(ctx, tenantID, id); err == nil && u != nil {
+		return u.Username
+	}
+	return ""
+}
+
+// HasRole reports whether the tenant has a role with that name (built in or custom). Until local groups exist a group in an access
+// list is a role: it is what an identity provider's groups map to.
+func (s *Service) HasRole(ctx context.Context, tenantID, name string) (bool, error) {
+	tab, err := s.roleTable(ctx, tenantID)
+	if err != nil {
+		return false, err
+	}
+	_, ok := tab[name]
+	return ok, nil
+}

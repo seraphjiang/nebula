@@ -46,7 +46,7 @@ What was checked and holds: tenant comes from the credential in every handler re
 
 ## 4. Matrix (generated: `node scripts/authz-audit.mjs`)
 
-Scope source DEFAULT meant the spec default applied (S-032); since X38 the build refuses it, so none remain. Resource level check kinds: public, tools (the MCP endpoint), scope (scope only), self (derived from the principal), owner and owner-or-admin (row ownership), allowlist (datasource allowlist), admin (tenant wide admin), ext (the extension decides).
+Scope source DEFAULT meant the spec default applied (S-032); since X38 the build refuses it, so none remain. Resource level check kinds: public, tools (the MCP endpoint), scope (scope only), self (derived from the principal), owner and owner-or-admin (row ownership), allowlist (datasource allowlist), admin (tenant wide admin), ext (the extension decides), resource (the object level engine of `core/server/authz` decides: type and id from the path; X36.3a).
 
 <!-- matrix:begin -->
 | Method and path | operationId | Scope | Scope source | MCP | Resource level check | Note |
@@ -136,6 +136,10 @@ Scope source DEFAULT meant the spec default applied (S-032); since X38 the build
 | GET `/v1/flags/evaluate` | evaluateFlags | read | explicit | tool | self | subject is the caller |
 | PUT `/v1/flags/{key}` | upsertFlag | admin | explicit | tool, approval | admin |  |
 | DELETE `/v1/flags/{key}` | deleteFlag | admin | explicit | tool, approval | admin |  |
+| POST `/v1/extensions/{id}/sandbox-token` | mintExtensionToken | read | explicit | no | self | extension bound token for the caller only; read and write scope at most, never admin; needs the kv grant (X32.2) |
+| GET `/v1/resources/{type}/{id}/access` | getResourceAccess | read | explicit | tool | resource | needs visible on the object; 404 otherwise; the ACL only for a caller who may share |
+| PUT `/v1/resources/{type}/{id}/grants` | setResourceGrant | write | explicit | tool, approval | resource | needs share; never above the granter's own level; principals must exist; everyone capped by the type and the workspace policy; audited |
+| DELETE `/v1/resources/{type}/{id}/grants` | removeResourceGrant | write | explicit | tool, approval | resource | needs share; audited |
 | GET `/v1/ext-storage/{extId}/{scope}` | extStorageList | read | explicit | no | self | owner key from principal; tenant scope readable by every reader; X-Nebula-Ext claim (S-033, S-034) |
 | GET `/v1/ext-storage/{extId}/{scope}/{key}` | extStorageGet | read | explicit | no | self | same |
 | PUT `/v1/ext-storage/{extId}/{scope}/{key}` | extStoragePut | write | explicit | no | self | tenant scope needs admin |

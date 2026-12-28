@@ -75,6 +75,13 @@ func (e *Engine) Epoch(ctx context.Context, tenantID string) (int64, error) {
 	return e.st.epoch(ctx, tenantID)
 }
 
+// EveryoneWriteAllowed reports the tenant policy for giving everyone edit access to objects of a type: false when the type does not
+// allow it at all.
+func (e *Engine) EveryoneWriteAllowed(ctx context.Context, tenantID, typ string) bool {
+	td, ok := e.types.Get(typ)
+	return ok && td.Sharing.Everyone == "write" && e.everyoneWriteOK(ctx, tenantID, typ)
+}
+
 func (e *Engine) everyoneWriteOK(ctx context.Context, tenantID, typ string) bool {
 	return e.pol != nil && e.pol.EveryoneWrite(ctx, tenantID, typ)
 }

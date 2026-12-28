@@ -639,3 +639,34 @@ func TestRegistryRejectsBadTypes(t *testing.T) {
 		t.Fatal("registered twice")
 	}
 }
+
+func TestGrantsDoNotSurviveTheirPerson(t *testing.T) {
+	f := newFix(t)
+	a := f.w.Create(f.alice, "a", false)
+	b := f.w.Create(f.alice, "b", false)
+	_ = f.w.Share(f.alice, a, authz.KindUser, "bob", authz.Read)
+	_ = f.w.Share(f.alice, b, authz.KindUser, "bob", authz.Write)
+	_ = f.w.Share(f.alice, a, authz.KindUser, "carol", authz.Read)
+	if err := f.w.Eng.RemovePrincipalGrants(ctx, "A", authz.KindUser, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range []authz.Ref{a, b} {
+		if d := f.w.Eng.Can(ctx, f.bob, authz.Read, r); d.Allow {
+			t.Fatalf("bob keeps %s", r)
+		}
+	}
+	if d := f.w.Eng.Can(ctx, f.carol, authz.Read, a); !d.Allow {
+		t.Fatal("carol lost hers")
+	}
+	// another tenant's person with the same id is untouched
+	other := f.w.Person("B", "bob", nil)
+	r := f.w.Create(f.mal, "z", false)
+	_ = f.w.Share(f.mal, r, authz.KindUser, "bob", authz.Read)
+	_ = f.w.Eng.RemovePrincipalGrants(ctx, "A", authz.KindUser, "bob")
+	if d := f.w.Eng.Can(ctx, other, authz.Read, r); !d.Allow {
+		t.Fatal("removing a person of tenant A removed a grant in tenant B")
+	}
+	if err := f.w.Eng.RemovePrincipalGrants(ctx, "", authz.KindUser, "bob"); err == nil {
+		t.Fatal("no tenant accepted")
+	}
+}

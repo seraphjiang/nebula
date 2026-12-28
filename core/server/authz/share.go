@@ -73,12 +73,26 @@ func subset(level string, held []string) bool {
 // more than they hold, and may only name people and groups that exist in the tenant. Everyone is capped by the type and by the
 // tenant policy for edit. The change and its audit row commit together or not at all.
 func (e *Engine) Grant(ctx context.Context, actor Principal, ref Ref, g GrantSpec) (GrantSpec, error) {
+	return e.grant(ctx, actor, ref, g, false)
+}
+
+// CheckGrant runs every rule of Grant without writing (a dry run): it returns the grant as it would be stored.
+func (e *Engine) CheckGrant(ctx context.Context, actor Principal, ref Ref, g GrantSpec) (GrantSpec, error) {
+	return e.grant(ctx, actor, ref, g, true)
+}
+
+func (e *Engine) grant(ctx context.Context, actor Principal, ref Ref, g GrantSpec, dry bool) (GrantSpec, error) {
 	td, res, gs, held, err := e.loadHeld(ctx, actor, Share, ref)
 	if err != nil {
-		_ = e.auditChange(ctx, actor, "access.grant", ref, "denied", map[string]any{"kind": g.Kind, "level": g.Level})
+		if !dry {
+			_ = e.auditChange(ctx, actor, "access.grant", ref, "denied", map[string]any{"kind": g.Kind, "level": g.Level})
+		}
 		return g, err
 	}
 	deny := func(err error) (GrantSpec, error) {
+		if dry {
+			return g, err
+		}
 		_ = e.auditChange(ctx, actor, "access.grant", ref, "denied", map[string]any{"kind": g.Kind, "level": g.Level, "reason": err.Error()})
 		return g, err
 	}
@@ -121,6 +135,9 @@ func (e *Engine) Grant(ctx context.Context, actor Principal, ref Ref, g GrantSpe
 	default:
 		return g, fmt.Errorf("%w: unsupported principal kind", ErrBadGrant)
 	}
+	if dry {
+		return g, nil
+	}
 	before := levelsOf(gs, g.Kind, g.ID)
 	tx, err := e.st.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -155,6 +172,17 @@ func levelsOf(gs []grantRow, k Kind, id string) []string {
 // Revoke removes every grant of one principal. The actor needs `share` and may only remove access that does not exceed what they hold
 // (so nobody can strip someone with more access than themselves). id is the stored id: for users and groups the canonical one
 // (a user that was deleted still has revocable grants).
+// RevokeByName is Revoke for a name typed by a person: a user name is resolved to its id when the directory knows it, otherwise
+// the text is used as the stored id (so the grants of a deleted person can still be removed).
+func (e *Engine) RevokeByName(ctx context.Context, actor Principal, ref Ref, kind Kind, name string) error {
+	if (kind == KindUser || kind == KindGroup) && e.dir != nil {
+		if id, ok, err := e.dir.ResolvePrincipal(ctx, ref.Tenant, kind, name); err == nil && ok {
+			name = id
+		}
+	}
+	return e.Revoke(ctx, actor, ref, kind, name)
+}
+
 func (e *Engine) Revoke(ctx context.Context, actor Principal, ref Ref, kind Kind, id string) error {
 	_, _, gs, held, err := e.loadHeld(ctx, actor, Share, ref)
 	if err != nil {
@@ -265,4 +293,36 @@ func (e *Engine) Adopt(ctx context.Context, ref Ref, o AdoptOpts) (created bool,
 		return false, "", err
 	}
 	return true, "", tx.Commit()
+}
+
+// RemovePrincipalGrants deletes every grant given to a user or group of the tenant, on every object and type (the person or the group
+// was deleted: a grant never survives its principal, docs/SHARING.md rule 5). It writes one audit row with the count.
+func (e *Engine) RemovePrincipalGrants(ctx context.Context, tenantID string, kind Kind, id string) error {
+	if e.aud == nil {
+		return ErrNoAudit
+	}
+	if tenantID == "" || id == "" || kind != KindUser && kind != KindGroup {
+		return ErrBadGrant
+	}
+	tx, err := e.st.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, `DELETE FROM authz_grants WHERE tenant=? AND pkind=? AND pid=?`, tenantID, string(kind), id)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return nil
+	}
+	if err := bumpEpoch(ctx, tx, tenantID); err != nil {
+		return err
+	}
+	if err := e.aud.Record(ctx, audit.Entry{Action: "access.principal_removed", Target: string(kind) + "/" + id, Outcome: "ok", Tenant: tenantID, Actor: "system:directory",
+		Detail: map[string]any{"grantsRemoved": n}}); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

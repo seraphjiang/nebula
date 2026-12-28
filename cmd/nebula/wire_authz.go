@@ -1,0 +1,91 @@
+package main
+
+import (
+	"context"
+	"flag"
+	"io"
+
+	"nebula.dev/nebula/core/server/auth"
+	"nebula.dev/nebula/core/server/authz"
+	"nebula.dev/nebula/core/server/authz/accessapi"
+	"nebula.dev/nebula/core/server/config"
+	"nebula.dev/nebula/core/server/extkv"
+	"nebula.dev/nebula/core/server/httpapi"
+)
+
+// KeyEveryoneWrite is the workspace policy "an owner may give everyone edit access" (X36.5a, ADR 0004 section 6, user answer
+// 2026-12-27: allowed by the owner's choice, an administrator can forbid it). It is on the security ratchet list: it only moves to
+// false (cmd/nebula/security_keys.go). The security levels (X37.4) will set it to false at strict and hardened.
+const KeyEveryoneWrite = "sharing.everyone_write"
+
+// The authorization engine (X36.3a). It is built before the modules that use it (file name order: wire_auth, wire_authz,
+// wire_extkv) and shared through Services.Authz.
+func init() {
+	config.Default.Register(config.Key{Name: KeyEveryoneWrite, Type: config.Bool, Default: true, Tenant: true, Hot: true, Env: "NEBULA_SHARING_EVERYONE_WRITE",
+		Description: "Whether the owner of an item (a dashboard) may give everyone in the workspace edit access to it. Viewing by everyone is always the owner's choice. Setting it to false does not delete grants already made: they stop counting beyond view access. It only moves to false (a looser value from the file or environment is ignored with an alarm)."})
+	RegisterServeModule(ServeModule{Name: "authz", Flags: func(*flag.FlagSet) func(ServeEnv) (httpapi.Module, io.Closer, error) {
+		return func(env ServeEnv) (httpapi.Module, io.Closer, error) {
+			reg := authz.NewRegistry()
+			for _, d := range extkv.ManagedTypes() {
+				if err := reg.Register(d); err != nil {
+					return httpapi.Module{}, nil, err
+				}
+			}
+			var dir authz.Directory
+			var namer accessapi.Namer
+			if env.Services != nil && env.Services.Identity != nil {
+				d := identityDirectory{env.Services.Identity}
+				dir, namer = d, d
+			}
+			cf := env.Config
+			eng, err := authz.New(authz.Config{Dir: env.DBDir, Types: reg, Audit: auditFor(env.Services), Directory: dir,
+				Policy: authz.PolicyFunc(func(ctx context.Context, _ string, _ string) bool {
+					if cf == nil {
+						return false // no configuration: the safe answer
+					}
+					return cf.For(ctx).Bool(KeyEveryoneWrite)
+				})})
+			if err != nil {
+				return httpapi.Module{}, nil, err
+			}
+			if env.Services != nil {
+				env.Services.Authz = eng
+				if env.Services.Identity != nil { // a grant never survives its person (docs/SHARING.md rule 5)
+					env.Services.Identity.OnUserRemoved(func(ctx context.Context, tenantID, userID string) error {
+						return eng.RemovePrincipalGrants(ctx, tenantID, authz.KindUser, userID)
+					})
+				}
+			}
+			return accessapi.Module(eng, namer), eng, nil
+		}
+	}})
+}
+
+// identityDirectory adapts the identity service to authz.Directory. A group is a role name until local groups exist (X36.3b).
+type identityDirectory struct{ s *auth.Service }
+
+func (d identityDirectory) ResolvePrincipal(ctx context.Context, tenantID string, kind authz.Kind, name string) (string, bool, error) {
+	switch kind {
+	case authz.KindUser:
+		id, _, ok, err := d.s.LookupUser(ctx, tenantID, name)
+		return id, ok, err
+	case authz.KindGroup:
+		ok, err := d.s.HasRole(ctx, tenantID, name)
+		return name, ok, err
+	}
+	return "", false, nil
+}
+
+func (d identityDirectory) DisplayName(ctx context.Context, tenantID string, kind authz.Kind, id string) string {
+	if kind == authz.KindUser {
+		return d.s.UserName(ctx, tenantID, id)
+	}
+	return ""
+}
+
+func auditFor(s *Services) authz.Auditor {
+	if s == nil {
+		return nil // no auditor: the engine refuses to change a grant (fail closed)
+	}
+	return strictAudit{s}
+}

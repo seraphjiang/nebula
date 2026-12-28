@@ -48,6 +48,10 @@ export const RESOURCE = {
   migrateTypes: ["scope", ""], migrateJobList: ["admin", ""], migrateJobCreate: ["admin", ""], migrateJobGet: ["admin", ""], migrateJobDelete: ["admin", ""],
   migrateJobPlan: ["admin", ""], migrateJobRun: ["admin", ""], migrateJobPause: ["admin", ""], migrateJobCancel: ["admin", ""], migrateJobVerify: ["admin", ""],
   migrateJobReport: ["admin", ""], migrateQueriesTranslate: ["admin", ""], migrateDashboardsImport: ["admin", ""],
+  mintExtensionToken: ["self", "extension bound token for the caller only; read and write scope at most, never admin; needs the kv grant (X32.2)"],
+  getResourceAccess: ["resource", "needs visible on the object; 404 otherwise; the ACL only for a caller who may share"],
+  setResourceGrant: ["resource", "needs share; never above the granter's own level; principals must exist; everyone capped by the type and the workspace policy; audited"],
+  removeResourceGrant: ["resource", "needs share; audited"],
   mcp: ["tools", "read to connect; each tool re-checks its own scope and approval"],
 };
 
