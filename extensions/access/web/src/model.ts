@@ -129,7 +129,7 @@ export function describeVia(v: Via, dir?: Directory): string {
 export const groupName = (id: string, dir?: Directory) => dir?.groups.find((g) => g.id === id)?.name ?? id.replace(/^(local|idp):/, "");
 
 // ---- what the signed-in administrator holds ----
-export interface Actor { scopes: Set<Scope>; allDs: boolean; ds: Set<string> }
+export interface Actor { scopes: Set<Scope>; allDs: boolean; ds: Set<string>; me?: string }
 /** The actor's own holdings. `scopes` are the effective scopes the host gives the page (the server's own answer); data sources come from the roles. */
 export function actorOf(userId: string, scopes: readonly string[], dir: Directory): Actor {
   const set = new Set<Scope>();
@@ -137,7 +137,7 @@ export function actorOf(userId: string, scopes: readonly string[], dir: Director
   if (set.has("admin")) for (const i of IMPLIED_BY_ADMIN) set.add(i);
   const me = dir.people.find((p) => p.id === userId);
   const r = me ? reachOf({ kind: "user", id: me.id, name: me.username }, dir) : null;
-  return { scopes: set, allDs: set.has("admin") || !!r?.allDs, ds: new Set(r ? [...r.ds.keys()] : []) };
+  return { scopes: set, allDs: set.has("admin") || !!r?.allDs, ds: new Set(r ? [...r.ds.keys()] : []), me: userId };
 }
 /** True when the actor may hand this scope list and data source list on (the server refuses the rest with 403 escalation_refused). */
 export function mayGive(a: Actor, scopes: readonly string[], datasources: readonly string[]): boolean {
@@ -271,6 +271,11 @@ export const svcScopeText = (s: string) => SVC_SCOPE_TEXT[s] ?? s;
 /** Scopes the form offers: the service set only, and write only for the purposes that need it. The server decides again. */
 export const svcScopeChoices = (purpose: string): string[] => (purpose === "workflow" || purpose === "ci" ? ["read", "query", "run", "write"] : ["read", "query", "run"]);
 /** Same rule as the server: lower case, 3 to 40 characters, starts with a letter. Empty when fine. */
+/** A date as "28 Dec 2027" in every locale (the table cell wraps instead of clipping). */
+export function svcDate(iso: string): string {
+  const d = new Date(iso); if (!iso || Number.isNaN(d.getTime())) return "";
+  return d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+}
 export function svcNameProblem(name: string): string {
   if (!/^[a-z][a-z0-9-]{2,39}$/.test(name)) return "Use 3 to 40 lower case letters, digits and dashes, starting with a letter, for example nightly-report.";
   if (name.startsWith("svc-")) return "Names starting with svc- are reserved.";
@@ -290,12 +295,19 @@ export function svcStateText(i: { state: string; expiresAt: string }, now = Date
 export function svcPlainError(e: unknown): Plain {
   const x = (e ?? {}) as { code?: string; message?: string; status?: number };
   switch (x.code) {
-    case "step_up_required": return { code: x.code, field: "form", text: "Confirm your identity again first. Sign in again and retry; at this security level an administrator has to re-confirm before authority is lent." };
-    case "four_eyes_unavailable": return { code: x.code, field: "form", text: "This security level needs a second person to approve, and approval by two people is not available yet. Ask an operator." };
+    case "step_up_required": return { code: x.code, field: "form", text: "At this security level an administrator has to confirm their identity again before authority is lent, and this server cannot ask for that yet. Making a service identity is not available here." };
+    case "four_eyes_unavailable": return { code: x.code, field: "form", text: "This security level needs a second person to approve, and this server cannot ask for that yet. Making a service identity is not available here. Ask an operator." };
     case "scope_not_held": return { code: x.code, field: "scopes", text: "You cannot give the identity something you do not hold yourself. Take that ability off." };
     case "datasource_not_held": return { code: x.code, field: "datasources", text: "You cannot give the identity a data source you cannot use yourself. Take it off the list." };
     case "revoked": return { code: x.code, field: "form", text: "A revoked identity is final. Create a new one." };
     case "credentials_disabled": return { code: x.code, field: "form", text: "Issuing credentials is switched off on this server. Jobs and workflows do not need one." };
   }
   return plainError(e);
+}
+
+/** The abilities (CAPS labels) a subject would lose if one binding were taken away (X25.88). Computed from the directory, so it names the real effect. */
+export function lostByUnbind(s: Subject, role: string, dir: Directory): string[] {
+  const after = { ...dir, bindings: dir.bindings.filter((b) => !(b.kind === s.kind && b.principal === s.id && b.role === role)) };
+  const before = reachOf(s, dir), now = reachOf(s, after);
+  return CAPS.filter((c) => has(before, c.scope) && !has(now, c.scope)).map((c) => c.label.toLowerCase());
 }

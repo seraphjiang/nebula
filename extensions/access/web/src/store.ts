@@ -5,12 +5,12 @@ import type { ExtensionContext } from "@nebula/sdk";
 import { actorOf, emptyDirectory, plainError, svcPlainError, type SvcBinding, type SvcIdentity, type Actor, type AccType, type Binding, type Datasource, type Directory, type Group, type Person, type Plain, type Role, type Step, type Template } from "./model";
 
 export interface Ui { mode: "person" | "resource"; pick: { kind: "user" | "group"; id: string } | null; group: string; identity: string }
-export interface State { ui: Ui; loading: boolean; error: Plain | null; dir: Directory; actor: Actor; busy: boolean; loaded: boolean; truncated: boolean; identities: SvcIdentity[] }
+export interface State { ui: Ui; loading: boolean; error: Plain | null; dir: Directory; actor: Actor; busy: boolean; loaded: boolean; truncated: boolean; identities: SvcIdentity[]; svc: { createBlocked: string; credentials: boolean } }
 type Json = Record<string, unknown>;
 
 export function createStore(ctx: ExtensionContext) {
   const mine = (): readonly string[] => ctx.user.scopes ?? [];
-  let s: State = { ui: { mode: "person", pick: null, group: "", identity: "" }, loading: true, error: null, dir: emptyDirectory(), actor: actorOf(ctx.user.id, mine(), emptyDirectory()), busy: false, loaded: false, truncated: false, identities: [] };
+  let s: State = { ui: { mode: "person", pick: null, group: "", identity: "" }, loading: true, error: null, dir: emptyDirectory(), actor: actorOf(ctx.user.id, mine(), emptyDirectory()), busy: false, loaded: false, truncated: false, identities: [], svc: { createBlocked: "", credentials: true } };
   const subs = new Set<() => void>();
   const set = (p: Partial<State>) => { s = { ...s, ...p }; for (const f of [...subs]) { try { f(); } catch (e) { ctx.log.warn("access subscriber failed", { error: String((e as Error)?.message ?? e) }); } } };
   let seq = 0;
@@ -80,6 +80,15 @@ export function createStore(ctx: ExtensionContext) {
       set({ busy: true });
       try { await call("POST", "/v1/service-identities", b, true); await call("POST", "/v1/service-identities", b); } catch (e) { set({ busy: false }); throw svcPlainError(e); }
       set({ busy: false }); await api.load();
+    },
+    /** What the server will allow, found by two dry runs (nothing is stored): making an identity (some security levels need a step up this server cannot ask
+     *  for yet) and issuing a credential (a setting). Run when the Service identities tab opens, never while loading. A failed probe leaves the controls usable. */
+    async probeIdentities(): Promise<void> {
+      let createBlocked = ""; let credentials = true;
+      await call("POST", "/v1/service-identities", { name: "access-probe", purpose: "probe", purposeKind: "report", scopes: ["read"], datasources: [] }, true).catch((e) => { const c = svcPlainError(e); if (c.code === "step_up_required" || c.code === "four_eyes_unavailable") createBlocked = c.text; });
+      const live = s.identities.find((i) => i.state === "active");
+      if (live) await call("POST", `/v1/service-identities/${live.id}/credentials`, {}, true).catch((e) => { if (svcPlainError(e).code === "credentials_disabled") credentials = false; });
+      set({ svc: { createBlocked, credentials } });
     },
     async stopIdentity(id: string, action: "disable" | "revoke" | "enable"): Promise<void> {
       set({ busy: true });

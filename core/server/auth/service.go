@@ -146,6 +146,7 @@ func New(cfg Config) (*Service, error) {
 	if cfg.HashParams != nil {
 		s.hp = *cfg.HashParams
 	}
+	s.reportLimitedAdminRoles(context.Background())
 	if cfg.OIDC != nil {
 		c, err := newOIDCClient(*cfg.OIDC, s.now)
 		if err != nil {
@@ -786,7 +787,9 @@ func (s *Service) effectiveQ(ctx context.Context, q dbq, u *User) (tenant.Princi
 	}
 	scopes = uniq(scopes)
 	p := tenant.Principal{TenantID: u.tenantID, UserID: u.ID, Name: u.Username, Roles: roles, Groups: groups, Scopes: scopes, AuthMethod: tenant.AuthSession}
-	if slices.Contains(scopes, "admin") || slices.Contains(ds, "*") {
+	// Unrestricted only when a role says "*". The admin scope does not widen the data source list (P10-14, X25.86): a delegated administrator
+	// limited to one data source must not be able to reach, or hand out, the others.
+	if slices.Contains(ds, "*") {
 		p.Datasources = nil // unrestricted
 	} else {
 		p.Datasources = uniq(ds)
@@ -1323,5 +1326,47 @@ func (s *Service) reportReservedRoles() {
 		if rows.Scan(&t, &n) == nil {
 			s.log.Warn("auth: a role is named like a group and is never matched in access lists; rename it", "tenant", t, "role", n)
 		}
+	}
+}
+
+// LimitedAdminRole is a stored role that has the admin scope and a data source list that is not "*".
+type LimitedAdminRole struct {
+	Tenant      string   `json:"tenant"`
+	Role        string   `json:"role"`
+	Datasources []string `json:"datasources"`
+}
+
+// LimitedAdminRoles lists the stored custom roles with the admin scope whose data source list is not "*". Before X25.86 (P10-14) the admin
+// scope made the holder unrestricted whatever the list said; since then the list is a limit, so these roles now mean what they say (an empty
+// list means no data source). No data migration is made (the stored rows are right as they are); this report is what an operator reads at
+// start to see which roles changed meaning.
+func (s *Service) LimitedAdminRoles(ctx context.Context) ([]LimitedAdminRole, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT tenant_id, name, scopes, datasources FROM roles ORDER BY tenant_id, name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []LimitedAdminRole
+	for rows.Next() {
+		var t, n, sc, ds string
+		if err := rows.Scan(&t, &n, &sc, &ds); err != nil {
+			return nil, err
+		}
+		scopes, sources := parseList(sc), parseList(ds)
+		if slices.Contains(scopes, "admin") && !slices.Contains(sources, "*") {
+			out = append(out, LimitedAdminRole{Tenant: t, Role: n, Datasources: uniq(sources)})
+		}
+	}
+	return out, rows.Err()
+}
+
+func (s *Service) reportLimitedAdminRoles(ctx context.Context) {
+	rs, err := s.LimitedAdminRoles(ctx)
+	if err != nil {
+		return
+	}
+	for _, r := range rs {
+		s.log.Warn("auth: a role with the admin scope has a data source list; since X25.86 the list is a limit (it used to be ignored)",
+			"tenant", r.Tenant, "role", r.Role, "datasources", r.Datasources)
 	}
 }

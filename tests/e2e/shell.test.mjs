@@ -126,7 +126,7 @@ for (const basePath of ["", "/host-app/nebula"]) {
       assert.equal(inner.styles, 1);
       // ...and does not leak to the shell (which has an h1, a body and paragraphs of its own)
       const outer = await page.evaluate(() => ({
-        h1: getComputedStyle(document.querySelector(".nb-nav h1")).color,
+        h1: getComputedStyle(document.querySelector(".nb-nav .nb-brand")).color,
         body: getComputedStyle(document.body).backgroundColor,
         navLink: getComputedStyle(document.querySelector(".nb-nav a")).backgroundColor,
       }));

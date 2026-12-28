@@ -3,24 +3,27 @@
 // is bound to. Binding itself is done from the workflow or job page. Every refusal of the server is shown beside the control it came from.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Alert, Badge, Button, Dialog, EmptyState, Icon, Input, Select } from "@nebula/ui";
-import { svcNameProblem, svcScopeChoices, svcScopeText, svcStateText, SVC_PURPOSES, type Directory, type Plain, type SvcBinding, type SvcIdentity } from "./model";
+import { svcDate, svcNameProblem, svcScopeChoices, svcScopeText, svcStateText, SVC_PURPOSES, type Directory, type Plain, type SvcBinding, type SvcIdentity } from "./model";
 import { FieldError } from "./common";
 import type { Store } from "./store";
 
-export function Identities({ x, dir, identities, busy, selected, onSelect }: { x: Store; dir: Directory; identities: SvcIdentity[]; busy: boolean; selected: string; onSelect: (id: string) => void }) {
+export function Identities({ x, dir, identities, busy, selected, onSelect, svc }: { x: Store; dir: Directory; identities: SvcIdentity[]; busy: boolean; svc?: { createBlocked: string; credentials: boolean }; selected: string; onSelect: (id: string) => void }) {
   const [making, setMaking] = useState(false);
+  useEffect(() => { void x.probeIdentities?.(); }, [x, identities.length]);
+  const blocked = svc?.createBlocked ?? "";
   const one = identities.find((i) => i.id === selected);
   const dsName = (id: string) => (id === "*" ? "Every data source" : dir.datasources.find((d) => d.id === id)?.name ?? id);
   return (
     <section class="ac-identities" aria-label="Service identities" data-testid="identities">
       <div class="ac-bar ac-bar-end">
         <p class="ac-lead">A service identity is an account for unattended work, such as a nightly report. It cannot sign in, it owns nothing, and it can only do what you list here. It is lent to a workflow or job from that workflow or job.</p>
-        <Button data-testid="new-identity" onClick={() => setMaking(true)}><Icon name="plus" size={15} />New service identity</Button>
+        <Button data-testid="new-identity" disabled={!!blocked} aria-describedby={blocked ? "ac-new-blocked" : undefined} onClick={() => setMaking(true)}><Icon name="plus" size={15} />New service identity</Button>
       </div>
+      {blocked && <Alert tone="warning"><span id="ac-new-blocked" data-testid="new-identity-blocked">{blocked}</span></Alert>}
       <div class="ac-split">
         <div>
           {identities.length === 0 ? (
-            <EmptyState icon="shield" title="No service identities yet" description="Make one when a report, alert or workflow has to run without a person. Most workspaces need only a few." actions={<Button onClick={() => setMaking(true)} data-testid="new-identity-empty">New service identity</Button>} />
+            <EmptyState icon="shield" title="No service identities yet" description="Make one when a report, alert or workflow has to run without a person. Most workspaces need only a few." actions={<Button disabled={!!blocked} onClick={() => setMaking(true)} data-testid="new-identity-empty">New service identity</Button>} />
           ) : (
             <div class="ac-scroll" tabIndex={0} role="region" aria-label="Service identities, scroll sideways for more">
               <table class="nb-table ac-table" data-testid="identity-table">
@@ -30,14 +33,14 @@ export function Identities({ x, dir, identities, busy, selected, onSelect }: { x
                   <tr key={i.id} data-testid={`identity-${i.name}`}>
                     <th scope="row" class="ac-who"><button type="button" class="ac-who-btn" aria-pressed={i.id === selected} data-testid={`open-identity-${i.name}`} onClick={() => onSelect(i.id)}><span class="ac-who-name">{i.name}</span></button></th>
                     <td><Badge tone={st.tone}>{st.text}</Badge></td>
-                    <td>{i.scopes.length ? i.scopes.join(", ") : <span class="ac-note">Nothing</span>}</td>
-                    <td>{i.expiresAt ? new Date(i.expiresAt).toLocaleDateString() : ""}</td>
+                    <td>{i.scopes.length ? i.scopes.map(svcScopeText).join("; ") : <span class="ac-note">Nothing</span>}</td>
+                    <td class="ac-date">{svcDate(i.expiresAt)}</td>
                   </tr>); })}</tbody>
               </table>
             </div>
           )}
         </div>
-        {one && <IdentityPanel key={one.id} x={x} identity={one} dsName={dsName} busy={busy} onClose={() => onSelect("")} />}
+        {one && <IdentityPanel key={one.id} x={x} credentials={svc?.credentials ?? true} identity={one} dsName={dsName} busy={busy} onClose={() => onSelect("")} />}
       </div>
       <NewIdentity open={making} x={x} dir={dir} onClose={() => setMaking(false)} onMade={() => setMaking(false)} />
     </section>
@@ -63,9 +66,9 @@ function NewIdentity({ open, x, dir, onClose, onMade }: { open: boolean; x: Stor
       <div class="ac-form" data-testid="identity-form" data-step={step}>
         {step === 1 && (
           <>
-            <Input label="Name" value={name} required maxLength={40} data-testid="identity-name" error={bad || undefined} hint="For example nightly-report. It cannot be changed later." onInput={(e: Event) => setName((e.target as HTMLInputElement).value)} />
+            <Input label="Name" value={name} required maxLength={40} data-testid="identity-name" error={bad || undefined} hint="Required. For example nightly-report. It cannot be changed later." onInput={(e: Event) => setName((e.target as HTMLInputElement).value)} />
             <Select label="What is it for" value={kind} data-testid="identity-kind" onChange={(e: Event) => { const k = (e.target as HTMLSelectElement).value; setKind(k); setScopes((s) => s.filter((v) => svcScopeChoices(k).includes(v))); }} options={SVC_PURPOSES.map((p) => ({ value: p.id, label: p.label }))} />
-            <Input label="Why does it exist" value={purpose} maxLength={500} data-testid="identity-purpose" hint="Shown to whoever reviews it later." onInput={(e: Event) => setPurpose((e.target as HTMLInputElement).value)} />
+            <Input label="Why does it exist" value={purpose} required maxLength={500} data-testid="identity-purpose" hint="Required, at least 3 characters. Shown to whoever reviews it later." onInput={(e: Event) => setPurpose((e.target as HTMLInputElement).value)} />
           </>
         )}
         {step === 2 && (
@@ -76,7 +79,7 @@ function NewIdentity({ open, x, dir, onClose, onMade }: { open: boolean; x: Stor
             <FieldError err={err && err.field === "scopes" ? { at: "scopes", p: err } : null} at="scopes" />
             <fieldset class="ac-fieldset"><legend>Which data sources it may use</legend>
               {dir.datasources.length === 0 ? <p class="ac-note">There are no data sources yet, so it will have none.</p> : dir.datasources.map((d) => <label key={d.id} class="ac-check-row"><input type="checkbox" checked={ds.includes(d.id)} data-testid={`identity-ds-${d.name}`} onChange={() => setDs((l) => toggle(l, d.id))} /> <span>{d.name}</span></label>)}
-              {ds.length === 0 && <p class="ac-note" data-testid="identity-no-ds">None chosen: it will not be able to read any data source.</p>}
+              {ds.length === 0 && <p class="ac-note ac-warn" data-testid="identity-no-ds">None chosen: it will not be able to read any data source.</p>}
             </fieldset>
             <FieldError err={err && err.field === "datasources" ? { at: "datasources", p: err } : null} at="datasources" />
           </>
@@ -87,13 +90,15 @@ function NewIdentity({ open, x, dir, onClose, onMade }: { open: boolean; x: Stor
               <dt>Name</dt><dd>{name}</dd><dt>For</dt><dd>{SVC_PURPOSES.find((p) => p.id === kind)?.label}</dd><dt>May</dt><dd>{scopes.length ? scopes.map(svcScopeText).join("; ") : "Nothing"}</dd>
               <dt>Data sources</dt><dd>{ds.length ? ds.map((id) => dir.datasources.find((d) => d.id === id)?.name ?? id).join(", ") : "None"}</dd>
             </dl>
-            <Alert tone="info">It starts without a credential and ends on a date set by the security level. You can only give what you hold yourself. At higher security levels the server asks you to confirm your identity again.</Alert>
+            <Alert tone="info">It starts without a credential and ends on a date set by the security level. You can only give what you hold yourself.</Alert>
           </>
         )}
         {err && err.field !== "scopes" && err.field !== "datasources" && <p class="ac-err" role="alert" data-testid="err-identity" data-code={err.code}><Icon name="alert-circle" size={14} /><span>{err.text}</span></p>}
+        {step === 1 && !ok1 && <p class="ac-note" id="ac-next-why" data-testid="identity-next-why">{!name ? "Give it a name" : bad ? "Fix the name" : "Say why it exists, in at least 3 characters"} to continue.</p>}
+        {step === 3 && ds.length === 0 && <p class="ac-note ac-warn" role="note" data-testid="identity-review-no-ds">No data source is chosen, so it will not be able to read any data source. Go back to add one if it needs data.</p>}
         <div class="nb-dialog-actions">
           <Button variant="ghost" onClick={step === 1 ? onClose : () => { setErr(null); setStep(step - 1); }}>{step === 1 ? "Cancel" : "Back"}</Button>
-          {step < 3 ? <Button data-testid="identity-next" disabled={step === 1 && !ok1} onClick={() => setStep(step + 1)}>Next</Button>
+          {step < 3 ? <Button data-testid="identity-next" disabled={step === 1 && !ok1} aria-describedby={step === 1 && !ok1 ? "ac-next-why" : undefined} onClick={() => setStep(step + 1)}>Next</Button>
             : <Button loading={busy} data-testid="identity-create" onClick={() => void submit()}>Create service identity</Button>}
         </div>
       </div>
@@ -101,13 +106,14 @@ function NewIdentity({ open, x, dir, onClose, onMade }: { open: boolean; x: Stor
   );
 }
 
-function IdentityPanel({ x, identity, dsName, busy, onClose }: { x: Store; identity: SvcIdentity; dsName: (id: string) => string; busy: boolean; onClose: () => void }) {
+function IdentityPanel({ x, identity, dsName, busy, onClose, credentials }: { credentials: boolean; x: Store; identity: SvcIdentity; dsName: (id: string) => string; busy: boolean; onClose: () => void }) {
   const head = useRef<HTMLHeadingElement>(null);
   const [err, setErr] = useState<{ at: string; p: Plain } | null>(null);
   const [done, setDone] = useState(""); const [confirm, setConfirm] = useState<"" | "revoke" | "disable">("");
   const [secret, setSecret] = useState<{ token: string; expiresAt: string } | null>(null);
   const [kind, setKind] = useState<"workflow" | "job">("workflow"); const [subject, setSubject] = useState(""); const [bound, setBound] = useState<SvcBinding | null | undefined>(undefined);
-  useEffect(() => { head.current?.focus(); }, []);
+  useEffect(() => { head.current?.focus(); head.current?.scrollIntoView?.({ block: "nearest" }); }, []);
+  const [warnClose, setWarnClose] = useState(false); const [copied, setCopied] = useState(false);
   useEffect(() => () => setSecret(null), []); // leaving the panel forgets the secret
   const st = svcStateText(identity);
   const run = async (at: string, f: () => Promise<void>, ok: string) => { setErr(null); setDone(""); try { await f(); setDone(ok); } catch (e) { setErr({ at, p: e as Plain }); } };
@@ -120,10 +126,10 @@ function IdentityPanel({ x, identity, dsName, busy, onClose }: { x: Store; ident
       </div>
       <p class="ac-sub"><Badge tone={st.tone}>{st.text}</Badge> {identity.purpose}</p>
       <h3 class="ac-h3">What it can do</h3>
-      <p class="ac-note" data-testid="identity-scopes">{identity.scopes.length ? identity.scopes.map((s) => s).join(", ") : "Nothing"}</p>
+      <p class="ac-note" data-testid="identity-scopes">{identity.scopes.length ? identity.scopes.map(svcScopeText).join("; ") : "Nothing"}</p>
       <h3 class="ac-h3">Data sources</h3>
       <p class="ac-note" data-testid="identity-datasources">{identity.datasources.length ? identity.datasources.map(dsName).join(", ") : "None"}</p>
-      <p class="ac-note">Ends {identity.expiresAt ? new Date(identity.expiresAt).toLocaleDateString() : "never"}. Credential: {identity.credentialMode === "none" ? "none (jobs and workflows use run principals)" : `version ${identity.credentialVersion}`}.</p>
+      <p class="ac-note">Ends {identity.expiresAt ? svcDate(identity.expiresAt) : "never"}. Credential: {identity.credentialMode === "none" ? "none (jobs and workflows use run principals)" : `version ${identity.credentialVersion}`}.</p>
 
       <h3 class="ac-h3">Where it is used</h3>
       <div class="ac-add">
@@ -148,7 +154,8 @@ function IdentityPanel({ x, identity, dsName, busy, onClose }: { x: Store; ident
         <>
           <h3 class="ac-h3">Credential</h3>
           <p class="ac-note">Only for a caller outside Nebula (for example CI). Off unless an operator allows it. Jobs and workflows never need one.</p>
-          <Button size="sm" variant="outline" disabled={busy || !live} data-testid="identity-issue" onClick={() => void run("credential", async () => { setSecret(await x.issueCredential(identity.id)); }, "")}>{identity.credentialMode === "none" ? "Issue a credential" : "Rotate the credential"}</Button>
+          <Button size="sm" variant="outline" disabled={busy || !live || !credentials} aria-describedby={!credentials ? "ac-cred-off" : undefined} data-testid="identity-issue" onClick={() => void run("credential", async () => { setSecret(await x.issueCredential(identity.id)); }, "")}>{identity.credentialMode === "none" ? "Issue a credential" : "Rotate the credential"}</Button>
+          {!credentials && <p class="ac-note" id="ac-cred-off" data-testid="credentials-off">Credentials are switched off on this server, so none can be issued. An operator can turn them on.</p>}
           <FieldError err={err} at="credential" />
         </>
       ) : null}
@@ -158,10 +165,13 @@ function IdentityPanel({ x, identity, dsName, busy, onClose }: { x: Store; ident
         <div class="nb-dialog-actions"><Button variant="ghost" onClick={() => setConfirm("")}>Cancel</Button>
           <Button data-testid="identity-confirm" loading={busy} onClick={() => { const c = confirm as "revoke" | "disable"; setConfirm(""); void run("state", () => x.stopIdentity(identity.id, c), c === "revoke" ? "Revoked." : "Disabled."); }}>{confirm === "revoke" ? "Revoke for good" : "Disable"}</Button></div>
       </Dialog>
-      <Dialog open={secret !== null} onClose={() => setSecret(null)} title="Your credential" description="Copy it now. It is shown once and Nebula keeps only a check value, so it cannot be shown again.">
-        <div class="ac-form"><code class="ac-secret" data-testid="identity-secret">{secret?.token}</code>
-          <p class="ac-note">Valid until {secret ? new Date(secret.expiresAt).toLocaleDateString() : ""}. It works only on the routes marked for service use.</p>
-          <div class="nb-dialog-actions"><Button data-testid="identity-secret-done" onClick={() => setSecret(null)}>I have copied it</Button></div></div>
+      <Dialog open={secret !== null} onClose={() => setWarnClose(true)} title="Your credential" description="Copy it now. It is shown once and Nebula keeps only a check value, so it cannot be shown again.">
+        <div class="ac-form"><code class="ac-secret ac-secret-line" tabIndex={0} data-testid="identity-secret">{secret?.token}</code>
+          <div class="ac-row"><Button size="sm" variant="outline" data-testid="identity-secret-copy" onClick={() => { void (async () => { try { await navigator.clipboard.writeText(secret?.token ?? ""); setCopied(true); } catch { setCopied(false); } })(); }}><Icon name="copy" size={14} />{copied ? "Copied" : "Copy"}</Button>
+            <span role="status" class="ac-ok" data-testid="identity-secret-copied">{copied ? "Copied to the clipboard." : ""}</span></div>
+          <p class="ac-note ac-warn" data-testid="identity-secret-warn">{warnClose ? "You will not see it again. Close anyway? Use the button below if you have copied it." : "You will not see it again after you close this."}</p>
+          <p class="ac-note">Valid until {secret ? svcDate(secret.expiresAt) : ""}. It works only on the routes marked for service use.</p>
+          <div class="nb-dialog-actions"><Button data-testid="identity-secret-done" onClick={() => { setSecret(null); setWarnClose(false); setCopied(false); }}>{copied ? "Close" : "Close without copying"}</Button></div></div>
       </Dialog>
     </aside>
   );

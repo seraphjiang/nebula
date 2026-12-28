@@ -136,7 +136,7 @@ export async function checkNoSecretsAccepted(page, id) {
 export async function checkIsolation(opened) {
   const { page, host, id } = opened;
   const errors = [];
-  const probes = [".nb-nav h1", ".nb-nav a:not([aria-current])", "body", "header button", "main"];
+  const probes = [".nb-nav .nb-brand", ".nb-nav a:not([aria-current])", "body", "header button", "main"];
   const sigs = (pg) => pg.evaluate((sels) => sels.map((sel) => { const e = document.querySelector(sel); if (!e) return ""; const c = getComputedStyle(e); return [c.color, c.backgroundColor, c.fontSize, c.fontFamily].join("|"); }), probes);
   // Baseline: the same session on the home page, where the extension is not mounted.
   const home = await openPage(opened.browser, opened.server, { role: opened.role, tenant: opened.tenant, who: opened.who });
@@ -162,7 +162,7 @@ export async function checkIsolation(opened) {
   // Hostile CSS inside the root must not reach the shell.
   const hostile = await host.evaluate((h) => {
     const root = window.__root(h); if (!root) return null;
-    const probe = ".nb-nav h1, .nb-nav a, header button, body";
+    const probe = ".nb-nav .nb-brand, .nb-nav a, header button, body";
     const read = () => [...document.querySelectorAll(probe)].map((e) => getComputedStyle(e).color + getComputedStyle(e).backgroundColor).join(",");
     const before = read();
     const st = document.createElement("style");

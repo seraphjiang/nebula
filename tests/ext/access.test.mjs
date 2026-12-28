@@ -269,7 +269,7 @@ test("service identity form rules: names, scope choices by purpose, state texts"
   assert.equal(M.svcStateText({ state: "active", expiresAt: "2027-06-01T00:00:00Z" }, now).tone, "success");
   assert.equal(M.svcStateText({ state: "active", expiresAt: "2026-12-30T00:00:00Z" }, now).tone, "warning");
   assert.equal(M.svcStateText({ state: "revoked", expiresAt: "" }, now).tone, "danger");
-  assert.match(M.svcPlainError({ code: "step_up_required", status: 403 }).text, /Confirm your identity/);
+  assert.match(M.svcPlainError({ code: "step_up_required", status: 403 }).text, /cannot ask for that yet/);
   assert.match(M.svcPlainError({ code: "scope_not_held" }).text, /do not hold/);
   assert.equal(M.svcPlainError({ code: "scope_not_held" }).field, "scopes");
   assert.match(M.svcPlainError({ status: 501, code: "four_eyes_unavailable" }).text, /second person/);
@@ -319,4 +319,43 @@ test("the Access manifest offers the service identities tab and its help", () =>
   assert.ok(man.contributes.help[0].sections.some((s) => s.id === "identities"));
   assert.match(readFileSync(join(root, "extensions/access/web/help/access.md"), "utf8"), /## Service identities \{#identities\}/);
   assert.match(readFileSync(join(root, "extensions/access/web/src/index.ts"), "utf8"), /"identities"/);
+});
+
+test("lostByUnbind names exactly the abilities a role alone gave (X25.88); svcDate is a short stable date (X25.91)", () => {
+  const d = base();
+  const ann = { kind: "user", id: "u_ann", name: "ann" };
+  d.bindings.push({ kind: "user", principal: "u_cy", role: "editor" });
+  const cy = { kind: "user", id: "u_cy", name: "cy" };
+  assert.deepEqual(M.lostByUnbind(cy, "editor", d), [], "cy keeps everything: the ops group gives editor too");
+  assert.deepEqual(M.lostByUnbind(cy, "pager", d), [], "a role that is not held changes nothing");
+  assert.deepEqual(M.lostByUnbind({ kind: "user", id: "u_bob", name: "bob" }, "member", d), ["use the assistant"], "the group's pager role still gives read and query");
+  assert.equal(M.actorOf("u_ann", ["admin"], d).me, "u_ann");
+  assert.equal(M.svcDate("2027-12-28T10:00:00Z"), "28 Dec 2027");
+  assert.equal(M.svcDate(""), "");
+  assert.ok(ann.id);
+});
+
+test("the identity probe turns a refused dry run into a reason, writes nothing and leaves the controls usable on other failures (X25.89, X25.91)", async () => {
+  const mkId = { id: "si_aaaaaaaaaaaaaaaaaaaaaaaaaa", name: "bot", purpose: "p", purposeKind: "report", owner: "ann", scopes: ["read"], datasources: [], state: "active", expiresAt: "2027-01-01T00:00:00Z", credentialMode: "none", credentialVersion: 0, version: 1 };
+  let create = "", cred = "";
+  const { ctx, calls } = fakeCtx((p, m) => {
+    if (p === "/v1/service-identities" && m === "GET") return { body: { items: [mkId] } };
+    if (m === "POST" && p.startsWith("/v1/service-identities?") && create) return { status: 403, body: { code: create, message: "no" } };
+    if (m === "POST" && p.includes("/credentials") && cred) return { status: 403, body: { code: cred, message: "no" } };
+    return lists(base())(p) ?? { status: 200, body: {} };
+  });
+  const st = S.createStore(ctx);
+  await st.load();
+  assert.ok(calls.every((c) => c.method === "GET"), "loading never writes");
+  await st.probeIdentities();
+  assert.deepEqual(st.get().svc, { createBlocked: "", credentials: true });
+  create = "step_up_required"; cred = "credentials_disabled";
+  await st.probeIdentities();
+  assert.match(st.get().svc.createBlocked, /cannot ask for that yet/);
+  assert.doesNotMatch(st.get().svc.createBlocked, /Sign in again/);
+  assert.equal(st.get().svc.credentials, false);
+  create = "internal"; cred = "internal";
+  await st.probeIdentities();
+  assert.deepEqual(st.get().svc, { createBlocked: "", credentials: true });
+  assert.ok(calls.filter((c) => c.method !== "GET").every((c) => c.path.includes("dryRun=true")), "a probe is only ever a dry run");
 });
