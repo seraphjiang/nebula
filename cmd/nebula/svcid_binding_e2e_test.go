@@ -58,12 +58,19 @@ func TestServiceIdentityBindingEndToEnd(t *testing.T) {
 	if r := s.Do("PUT", bind, adminB, body); r.Status != 404 && r.Status != 403 {
 		t.Fatalf("other tenant bind: %d %s", r.Status, r.Raw)
 	}
+	// the hash comes from the preview: bind without it is refused (R81-01)
+	pv := do("PUT", bind+"?dryRun=true", body)
+	s.mustStatus(t, "dry run", pv, 200)
+	hash1, _ := pv.JSON["hash"].(string)
+	if r := do("PUT", bind, body); r.Status != 400 || r.Code() != "hash_required" {
+		t.Fatalf("bind without expectHash: %d %s", r.Status, r.Raw)
+	}
 	s.mustStatus(t, "stale hash", do("PUT", bind, map[string]any{"identity": id, "scopes": []string{"read"}, "expectHash": "0000000000000000"}), 409)
 	s.mustStatus(t, "no scopes", do("PUT", bind, map[string]any{"identity": id}), 422)
 	s.mustStatus(t, "unknown field", do("PUT", bind, map[string]any{"identity": id, "scopes": []string{"read"}, "hash": "x"}), 422)
-	s.mustStatus(t, "dry run", do("PUT", bind+"?dryRun=true", body), 200)
 	s.mustStatus(t, "dry run stored nothing", do("GET", bind, nil), 404)
 
+	body["expectHash"] = hash1
 	r := do("PUT", bind, body)
 	s.mustStatus(t, "bind", r, 200)
 	if got, _ := r.JSON["scopes"].([]any); len(got) != 1 || got[0] != "read" || r.JSON["state"] != "active" {
@@ -96,6 +103,12 @@ func TestServiceIdentityBindingEndToEnd(t *testing.T) {
 	}
 	// a review of the changed workflow is refused (it needs a new bind); the bind restores it
 	s.mustStatus(t, "review changed", do("POST", bind+"/review", map[string]any{"expectHash": "0000000000000000"}), 409)
+	pv2 := do("PUT", bind+"?dryRun=true", map[string]any{"identity": id, "scopes": []string{"read", "write"}})
+	s.mustStatus(t, "preview after the edit", pv2, 200)
+	if h2, _ := pv2.JSON["hash"].(string); h2 == "" || h2 == hash1 {
+		t.Fatalf("the edit did not change the hash: %s", pv2.Raw)
+	}
+	body["expectHash"], _ = pv2.JSON["hash"].(string)
 	s.mustStatus(t, "rebind", do("PUT", bind, body), 200)
 	if r := start(); r.Status != 202 || r.JSON["state"] != "succeeded" {
 		t.Fatalf("start after rebind: %d %s", r.Status, r.Raw)

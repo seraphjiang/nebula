@@ -7,11 +7,12 @@ import { Matrix, type Pick } from "./matrix";
 import { SubjectPanel } from "./subject-panel";
 import { Groups } from "./groups";
 import { Roles } from "./roles";
+import { Identities } from "./identities";
 import { useStore } from "./common";
 import type { Store } from "./store";
 
-export type Tab = "matrix" | "groups" | "roles";
-const TAB_NAME: Record<Tab, string> = { matrix: "Who can do what", groups: "Groups", roles: "Roles" };
+export type Tab = "matrix" | "groups" | "roles" | "identities";
+const TAB_NAME: Record<Tab, string> = { matrix: "Who can do what", groups: "Groups", roles: "Roles", identities: "Service identities" };
 const DISMISS = "nebula.access.checklist.dismissed";
 const dismissed = () => { try { return localStorage.getItem(DISMISS) === "1"; } catch { return false; } };
 const setDismissed = (v: boolean) => { try { if (v) localStorage.setItem(DISMISS, "1"); else localStorage.removeItem(DISMISS); } catch { /* no storage: the list comes back on the next visit */ } };
@@ -33,10 +34,11 @@ function Checklist({ items, onGo, onHide }: { items: Check[]; onGo: (t: Tab) => 
 
 export function AccessApp({ x, tab, onTab, go }: { x: Store; tab: Tab; onTab: (t: Tab) => void; go?: (path: string) => void }) {
   const st = useStore(x);
-  const { mode, pick, group } = st.ui;
+  const { mode, pick, group, identity } = st.ui;
   const setMode = (m: "person" | "resource") => x.setUi({ mode: m });
   const setPick = (p: Pick | null) => x.setUi({ pick: p });
   const setGroup = (g: string) => x.setUi({ group: g });
+  const setIdentity = (i: string) => x.setUi({ identity: i });
   const [hidden, setHidden] = useState(dismissed());
   useEffect(() => { void x.load(); }, [x]);
   const { dir, actor, busy } = st;
@@ -64,6 +66,7 @@ export function AccessApp({ x, tab, onTab, go }: { x: Store; tab: Tab; onTab: (t
               { id: "matrix", label: "Who can do what", content: matrix },
               { id: "groups", label: "Groups", content: <Groups x={x} dir={dir} actor={actor} busy={busy} selected={group} onSelect={setGroup} /> },
               { id: "roles", label: "Roles", content: <Roles x={x} dir={dir} actor={actor} busy={busy} /> },
+              { id: "identities", label: "Service identities", content: <Identities x={x} dir={dir} identities={st.identities} busy={busy} selected={identity} onSelect={setIdentity} /> },
             ]} />
           </>
         )}

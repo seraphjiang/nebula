@@ -212,6 +212,7 @@ check("X26 feedback update, delete and export need the admin scope", ["feedbackU
     && ["disableServiceIdentity", "revokeServiceIdentity"].every((id) => so(id)["x-nebula-mcp"]?.requiresApproval === true && so(id)["x-nebula-mcp"].readOnly === false && !so(id)["x-nebula-session-only"])
     && ["listServiceIdentities", "getServiceIdentity", "getServiceIdentityBinding"].every((id) => so(id)["x-nebula-mcp"]?.readOnly === true)
     && ops.filter((x) => /service-identit/.test(x.path) && x["x-nebula-mcp"] === undefined && x.op["x-nebula-mcp"] && x.op["x-nebula-mcp"].readOnly === false).every((x) => ["disableServiceIdentity", "revokeServiceIdentity"].includes(x.op.operationId)));
+  check("X35.3 bind documents the required expectHash (R81-01)", /400 hash_required/.test(so("bindServiceIdentity").requestBody.content["application/json"].schema.properties.expectHash.description || ""));
   check("X35.3 binding writes are session only", ["bindServiceIdentity", "reviewServiceIdentityBinding", "unbindServiceIdentity"].every((id) => so(id)["x-nebula-session-only"] === true));
   check("X35.3 issuing a credential returns a secret (x-nebula-secret-response), is session only and admin scoped", so("issueServiceIdentityCredential")?.["x-nebula-secret-response"] === true && so("issueServiceIdentityCredential")["x-nebula-session-only"] === true && so("issueServiceIdentityCredential")["x-nebula-scope"] === "admin");
   const S = api.components.schemas;
