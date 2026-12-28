@@ -201,3 +201,7 @@ Rows that reappear after the move (a restore of an old backup, an older binary w
 ## 15. Testing and security checks
 
 Unit: evaluation table tests (every step, deny by default, ceiling, parent, `none`, tenant), epoch invalidation, last admin guard, grant escalation refused, no explicit deny. Property test: random grants, `Filter` equals per row `Can`. Contract: section 6. e2e: two users, shared dashboard, revoke, immediate denial (no cache window on one node), cross tenant negative, replay of S-031. Mutation checks per `AGENTS.md` section 8 on the step order, the ceiling, the `everyone` expansion and the owner step. Security review of the built system is X36.9 (second pass: ingest paths of every store, search, export, agent tools).
+
+## Data source lists of roles (P10-14, X25.86)
+
+The data source list of a role is a limit, also for a role that carries the `admin` scope. A principal is unrestricted only when one of its roles lists `*` (the built in `admin` role does; an operator configured proxy administrator keeps every data source). What a person may hand out (binding, role, group membership, user roles, token) never exceeds the scopes and the data sources they hold; the refusal is `403 escalation_refused` (tokens: `datasource_escalation`) and is audited as a denied row. An empty list means no data source.
