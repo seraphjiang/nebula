@@ -935,3 +935,12 @@ Recommended order across the three: X43.2 and X43.3 first (so new services are b
 
 ### Reviewer pass 80 (2026-12-28)
 - [x] R80-01 FIXED: `Principal` pends a binding approved at a weaker level (`level_raised`) and caps validity by the current level lifetime; the identity expiry follows the same cap until X35.3f. R80-02 FIXED: `Review` compares the subject's current hash. Tests `TestRaisedLevelStopsWeakerApprovals`, `TestOldBindingIsCappedByTheCurrentLevelLifetime`, `TestIdentityExpiryIsCappedByTheCurrentLevel`, `TestReviewUsesTheSubjectsCurrentHash`.
+
+### Reviewer pass 81 (2026-12-28)
+- [ ] R81-03 (major, before any identity-kind handler) `attempt()` never re-mints the identity principal and `Handler.Run` gets none. Owner: X35.4a branch.
+- [ ] R81-01 (minor) `expectHash` optional on bind; make it required (400 `hash_required`). Owner: X35.3f branch.
+- [ ] R81-02 (minor) `pruneRuns` must not delete rows inside the catch-up window (duplicate run from a second provider). Owner: X35.4a branch.
+- [ ] R81-04 (minor) `admit` has no level check: a job approved at `open` runs after the level is raised. Owner: X35.4a branch.
+- [ ] R81-05 (minor) `resultSummary` readable with `read`; gate on `execute`. Owner: X35.4a branch.
+- [ ] R81-06 (minor) `ResumeJob` audit error ignored at hardened; audit-before-commit. Owner: X35.4a branch.
+- [ ] R81-07 (nit) shutdown requeue ignores idempotency, `cancelWaiting` scans all tenants, `replaceLocked` writes DB under the lock. Owner: X35.4a branch.
