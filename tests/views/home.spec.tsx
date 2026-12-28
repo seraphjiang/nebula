@@ -77,10 +77,10 @@ test("X25.20/X25.33: Explorer, Metrics and Traces are cards with a line of text;
 const extApi = (items: unknown[]) => fakeApi({ "GET /v1/datasources": { items: ds }, "GET /v1/datasources/health": { items: [] }, "GET /v1/extensions": { items } });
 const stat = (m: { qa(s: string): HTMLElement[] }) => m.qa(".nbh-stat").map((e) => e.textContent);
 
-test("X25.33: unsigned extensions count as needing attention, the same set the Extensions page warns about, with one line", async () => {
+test("X25.33 and P8-13: unsigned extensions count as needing attention, except when every extension is unsigned (then one neutral line, count 0)", async () => {
   const unsigned = ["a", "b", "c"].map((id) => ({ id, name: id, state: "enabled", policy: "enabled", verified: false }));
   const m = await mountShadow(<Home items={apps} name="Una" navigate={() => {}} api={extApi(unsigned)} isAdmin hasQuery />);
-  assert.deepEqual(stat(m), ["3installed", "3need attention"]);
+  assert.deepEqual(stat(m), ["3installed", "0need attention"]);
   const list = m.q('ul[aria-label="Needs attention"]');
   assert.equal(list.querySelectorAll("li").length, 1, "one line for all unsigned, not one per extension");
   assert.match(list.textContent ?? "", /All 3 extensions are unsigned/);

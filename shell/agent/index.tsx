@@ -137,6 +137,7 @@ export function install(d: InstallDeps): Disposable & { controller: ReturnType<t
     const have = new Set<string>();
     for (const c of d.registry.commands.values()) { have.add(c.id); cmds.push({ id: "cmd:" + c.extensionId + ":" + c.id, label: c.title, tip: c.extensionId, group: "Extensions", icon: "puzzle", run: guard(() => c.run()) }); }
     for (const c of d.commands?.runnable() ?? []) {
+      if (c.id === "session.signOut") { cmds.push({ id: "shell:session.signOut", label: "Sign out", tip: c.id, group: "Commands", icon: "log-out", keywords: "log out logout sign off", run: () => d.commands!.ui(c.id, {}).catch(() => { /* the button path reports the same refusal */ }) }); continue; }
       if (HIDDEN.has(c.id) || c.destructive || c.id.startsWith("ext.")) continue;
       const [label, icon, shortcut] = LABELS[c.id] ?? [short(c.description), "command"];
       cmds.push({ id: "shell:" + c.id, label, tip: c.id, group: "Commands", icon, shortcut, keywords: c.id + " " + c.description, fields: fieldsFromSchema(c.input),

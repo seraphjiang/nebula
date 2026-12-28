@@ -126,7 +126,9 @@ export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navi
   // X25.33: the count agrees with the Extensions page, which warns about unsigned extensions: problems (revoked, blocked, waiting for approval) and unsigned ones are counted once each
   const problems = (exts ?? []).filter((e) => e.state === "revoked" || e.policy === "blocked" || (e.pendingPermissions?.length ?? 0) > 0);
   const unsigned = (exts ?? []).filter((e) => e.verified === false && !problems.includes(e));
-  const attention = [...problems, ...unsigned];
+  // P8-13: when every extension is unsigned (a fresh or test workspace) that is the state of the workspace, not something that changed: it stays as one neutral line and is not counted
+  const allUnsigned = !extsMore && unsigned.length > 0 && unsigned.length === (exts ?? []).length;
+  const attention = allUnsigned ? [...problems] : [...problems, ...unsigned];
   // one-click starts for the three signals (only for pages that are installed); each opens on an answer, with Related links to the other two
   const signals = ([["logs", "/explorer", "Search logs", "compass", "Query events, open a row, jump to its trace"], ["metrics", "/metrics", "Check metrics", "chart-line", "Charts and PromQL for one service"], ["traces", "/traces", "Find traces", "clock", "Slow and failing requests, span by span"]] as const)
     .filter(([, route]) => apps.some((a) => a.route === route)).map(([id, route, label, icon, text]) => ({ id, route, label, icon, text }));
@@ -216,7 +218,7 @@ export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navi
                 <div class="nbh-stat" data-testid="home-attention" data-tone={problems.length ? "warning" : attention.length ? undefined : "success"}><span class="nbh-stat-n">{attention.length}{extsMore ? "+" : ""}</span><span class="nbh-stat-l">{attention.length === 1 && !extsMore ? "needs attention" : "need attention"}</span></div>
               </div>
             )}
-            {attention.length > 0 && <ul class="nbh-list" aria-label="Needs attention">{problems.slice(0, 3).map((e) => <li key={e.id}><a class="nbh-link" href="/admin/extensions" onClick={go("/admin/extensions")}><span class="nb-dot" data-tone="warning" aria-hidden="true" /><span class="nbh-main"><span class="nbh-title">{e.name ?? e.id}</span><span class="nbh-sub">{e.state === "revoked" ? "Revoked" : "Awaiting approval"}</span></span></a></li>)}{unsigned.length > 0 && <li data-testid="home-unsigned"><a class="nbh-link" href="/admin/extensions" onClick={go("/admin/extensions")}><span class="nb-dot" aria-hidden="true" /><span class="nbh-main"><span class="nbh-title">{unsigned.length === (exts ?? []).length && !extsMore ? `All ${unsigned.length} extensions are unsigned` : `${unsigned.length} unsigned`}</span><span class="nbh-sub">No trusted publisher signature</span></span></a></li>}</ul>}
+            {(attention.length > 0 || allUnsigned) && <ul class="nbh-list" aria-label="Needs attention">{problems.slice(0, 3).map((e) => <li key={e.id}><a class="nbh-link" href="/admin/extensions" onClick={go("/admin/extensions")}><span class="nb-dot" data-tone="warning" aria-hidden="true" /><span class="nbh-main"><span class="nbh-title">{e.name ?? e.id}</span><span class="nbh-sub">{e.state === "revoked" ? "Revoked" : "Awaiting approval"}</span></span></a></li>)}{unsigned.length > 0 && <li data-testid="home-unsigned"><a class="nbh-link" href="/admin/extensions" onClick={go("/admin/extensions")}><span class="nb-dot" aria-hidden="true" /><span class="nbh-main"><span class="nbh-title">{unsigned.length === (exts ?? []).length && !extsMore ? `All ${unsigned.length} extensions are unsigned` : `${unsigned.length} unsigned`}</span><span class="nbh-sub">No trusted publisher signature</span></span></a></li>}</ul>}
           </section>
         )}
 

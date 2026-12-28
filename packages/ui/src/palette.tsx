@@ -31,6 +31,8 @@ export function fuzzy(query: string, text: string): ScoredMatch | null {
   if (!q) return { score: 0, marks: [] };
   const direct = t.indexOf(query.trim().toLowerCase());
   if (direct >= 0 && query.trim()) return { score: 1000 - direct * 3 + (direct === 0 ? 200 : /\W/.test(t[direct - 1] ?? " ") ? 100 : 0), marks: Array.from({ length: query.trim().length }, (_, i) => direct + i) };
+  // Scattered letters across a long text are not a match a person meant: the matched span must stay close to the query length (a description of 80
+  // characters contains "signout" in order by chance), and a scattered match always ranks below any whole-text match (score under 900).
   const marks: number[] = []; let ti = 0, score = 0, run = 0;
   for (const ch of q) {
     const at = t.indexOf(ch, ti);
@@ -39,7 +41,8 @@ export function fuzzy(query: string, text: string): ScoredMatch | null {
     score += 10 + run * 8 + (at === 0 || /\W/.test(t[at - 1]) ? 14 : 0) - Math.min(at - ti, 8);
     marks.push(at); ti = at + 1;
   }
-  return { score, marks };
+  if (marks.length > 1 && marks[marks.length - 1] - marks[0] + 1 > q.length * 2 + 4) return null;
+  return { score: Math.min(score, 899), marks };
 }
 
 function Marked({ text, marks }: { text: string; marks: number[] }) {

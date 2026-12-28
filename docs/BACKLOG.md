@@ -824,11 +824,22 @@ Recommended order across the three: X43.2 and X43.3 first (so new services are b
 - [x] R65-02 nit: nested loops bounded only by run limits. Done in X41.2b: `TestNestedThousandLoopsStopAtTheStepRecordLimit`.
 
 ### UX review pass 8 (2026-12-28), evidence in docs/UX-REVIEW-3.md section 19
-- X25.70 P8-01 blocker?: Access page 501 on all five calls in the harness (auth service not running in test mode). Check against a real auth-enabled server; if auth is off the page must show a plain "sign-in is not enabled" state, not an error.
-- X25.71 P8-02 major: map 501 to plain product text; operation id in a details disclosure; no milestone or doc names in user text.
-- X25.72 P8-03 major: sign out discoverable (user chip menu, palette entry with exact match first).
-- X25.73 P8-04 major: Dashboards list title clipped at 390.
-- X25.74 P8-05 major: Share people picker when user listing is unavailable (carry P6-07).
-- X25.75 minor: P8-06 Access help text, P8-07 raw "no such route" on sign-in, P8-08 first-run banner after a query, P8-09 Add panel dialog, P8-10 install dialog disabled reason and 404 on versions.
-- X25.76 nit: P8-11 checkbox spacing and 404 on templates:provision, P8-12 Hello neon green, P8-13 "17 need attention" on a fresh workspace.
+- [x] X25.70 P8-01 blocker?: Access page 501 on all five calls in the harness (auth service not running in test mode). Check against a real auth-enabled server; if auth is off the page must show a plain "sign-in is not enabled" state, not an error.
+- [x] X25.71 P8-02 major: map 501 to plain product text; operation id in a details disclosure; no milestone or doc names in user text.
+- [x] X25.72 P8-03 major: sign out discoverable (user chip menu, palette entry with exact match first).
+- [x] X25.73 P8-04 major: Dashboards list title clipped at 390.
+- [x] X25.74 P8-05 major: Share people picker when user listing is unavailable (carry P6-07).
+- [~] X25.75 minor (partly done): P8-06 Access help text, P8-07 raw "no such route" on sign-in, P8-08 first-run banner after a query, P8-09 Add panel dialog, P8-10 install dialog disabled reason and 404 on versions.
+- [~] X25.76 nit (partly done): P8-11 checkbox spacing and 404 on templates:provision, P8-12 Hello neon green, P8-13 "17 need attention" on a fresh workspace.
 - Pass 9 must cover Access with working APIs, form sign-in/out, explore and points extensions.
+  - X25.70 done: the 501s only come from a server without the auth service (the real auth server loads, `tests/ui/access.spec.mjs`); Access now shows "Sign-in is not enabled on this server" (`access-unavailable`), Help says so. `tests/ui/ux-pass8.spec.mjs`.
+  - X25.71 done: the server 501 hint no longer names a milestone or a doc; `humanError` and Access `plainError` map `not_implemented` to one product sentence, the original text stays behind Details. Unit tests in `tests/ext/logic.test.mjs`, `tests/ext/access.test.mjs`.
+  - X25.72 done: palette entry "Sign out" (exact title first; scattered letter matches over long descriptions are rejected and rank below any whole match: `packages/ui/test/palette-rank.spec.tsx`); the user chip says why there is no Sign out for a session not opened with the form.
+  - X25.73 done: Dashboards list header wraps at 390 (the X25.60 nowrap rule is for the dashboard view only). New ratchet keys `titleClipped` max 0 and `titleWidth` min 250 on dashboards@390 (measured by `scripts/lib/ux-page.mjs`).
+  - X25.74 done: Share people box says "People cannot be listed on this server; type the exact sign-in name." (admin) or a short typed-name hint when the directory is unavailable.
+  - X25.75 done: P8-06 (Help), P8-07 (sign-in error plain, Details), P8-08 (banner leaves after Run or an edit), P8-09 ("Data source" label, a setting with a default no longer opens Advanced, preview hint). Remaining: P8-10 console 404 for `/v1/extensions/<id>/versions` (the request is the probe; needs a server answer of 200 with an empty list, not changed here); the install dialog already has the disabled hint (`install-disabled-hint`).
+  - X25.76 done: P8-11 spacing and the share wording, P8-12 Hello says it is the isolation sample (colours stay, the e2e test pins them), P8-13 an all-unsigned workspace is one neutral line and counts 0. Remaining: P8-11 console 404 for `templates:provision` (the storage read of a missing key).
+
+### Reviewer pass 66 (process executor), all delegated to the X41.2b agent, merge blocked until fixed
+- R66-01 major: worker not confined in the filesystem (Landlock or mount namespace + fresh /proc; noFilesystem in requiredIsolation; fix 6.6 doc claims).
+- R66-02 minor: no RLIMIT_NPROC/pid cap. R66-03 minor: Kill can signal a reused pid. R66-04 nit: frame bound fixed 20 MiB, decoded before size check. R66-05 nit: default executor fails every run on hosts without user namespaces; probe and log at startup.
