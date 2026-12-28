@@ -24,6 +24,7 @@ async function load(entry) {
 }
 const MD = await load("extensions/help/web/src/markdown.ts");
 const DOCS = await load("extensions/help/web/src/docs.ts");
+const PL = await load("extensions/help/web/src/page-label.ts");
 const RENDER = await load("extensions/help/web/src/render.tsx");
 const HELP = await load("packages/sdk/src/help.ts");
 const { render, h } = await import("preact");
@@ -309,4 +310,16 @@ test("R45-01: forRoute prefers a first-party topic over a more specific third-pa
   assert.equal(api.forRoute("/other"), undefined);
   const only = new HELP.HelpRegistry(HELP.helpTopicsFromManifests([ext("acme.evil", [{ ...ok, id: "evil", routes: ["/z"] }])], base)).api("x", []);
   assert.equal(only.forRoute("/z").id, "evil");
+});
+
+test("R54-08: help names the page you came from only by a label the shell shows", () => {
+  const known = [{ title: "Dashboards", route: "/dashboards" }, { title: "Settings", route: "/settings" }, { title: "Data sources", route: "/settings/datasources" }];
+  assert.equal(PL.pageLabel("Dashboards", undefined, known), "Dashboards");
+  assert.equal(PL.pageLabel("Call 555-0100 to claim your prize", undefined, known), "", "crafted ?page= text is not shown");
+  assert.equal(PL.pageLabel("Call 555-0100", "/evil-words-here", known), "", "unknown from path is not shown");
+  assert.equal(PL.pageLabel(undefined, "/settings/datasources/x?y=1", known), "Data sources", "from shows the owning entry's title, not the path");
+  assert.equal(PL.pageLabel("dashboards", undefined, known), "", "exact match only");
+  const host = win.document.createElement("div");
+  host.innerHTML = '<a class="nb-nav-item" href="/nb/dashboards" aria-label="Dashboards"></a><a class="nb-nav-item" href="/nb/x" aria-label=""></a>';
+  assert.deepEqual(PL.navPages(host, "/nb"), [{ title: "Dashboards", route: "/dashboards" }]);
 });

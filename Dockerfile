@@ -1,10 +1,11 @@
 # syntax=docker/dockerfile:1
 # Nebula: one static binary in a distroless, non-root image.
 #   docker build --build-arg VERSION=$(git describe --tags --always) -t nebula:local .
-ARG GO_VERSION=1.27
-ARG DISTROLESS=gcr.io/distroless/static-debian12:nonroot
+# R53-02: base images are pinned by digest (the multi-arch index, looked up from the registries on 2026-12-28). Dependabot's docker
+# ecosystem proposes the bumps; update tag and digest together.
+ARG DISTROLESS=gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
 
-FROM golang:${GO_VERSION} AS build
+FROM golang:1.27@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a AS build
 ARG VERSION=0.0.0-docker
 ARG TARGETOS
 ARG TARGETARCH

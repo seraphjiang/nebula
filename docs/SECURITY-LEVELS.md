@@ -36,7 +36,7 @@ A control has a direction; "more restrictive" is larger. The effective value is 
 | C13 | AI model use (`ai.*`) | as ADR 0003, confirm once per session | same, plus payload class ceilings enforced | no third party provider without an egress statement per tenant | local or statement-covered providers only, confirm on every call |
 | C14 | Service identities | allowed, credential lifetime up to 1 year | lifetime up to 90 days, `use` grant required | up to 30 days, step-up on bind | up to 7 days, four eyes on bind |
 | C15 | Access search and simulator (`access.search`) | admin and access-admin | same | exports need step-up | exports need four eyes, results capped |
-| C16 | Test and debug surfaces (`NEBULA_TEST_MODE`, `ui.devtools`) | refused off loopback (existing) | removed from production builds' routes | removed | removed, and `window.nebula.diagnostics` off |
+| C16 | Test and debug surfaces (`NEBULA_TEST_MODE`, `ui.devtools`) | refused off loopback, and refused behind a base path or trusted proxy unless the operator sets `server.dev_local_only` (R49-03b, R54-07), which logs a SECURITY alarm | removed from production builds' routes | removed | removed, and `window.nebula.diagnostics` off |
 | C17 | API token lifetime ceiling | 1 year | 180 days | 90 days | 30 days |
 | C18 | Policy decision log | denies only | denies and sampled allows (1 percent) | denies and 10 percent | denies and all admin allows |
 

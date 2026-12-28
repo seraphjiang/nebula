@@ -4,6 +4,7 @@ import type { HelpApi, HelpTopic, HelpVideo } from "@nebula/sdk";
 import { loadDoc, loadText, marks, search, type Doc } from "./docs";
 import { Blocks, type LinkEnv } from "./render";
 import { StoryMode } from "./story-mode";
+import { pageLabel, type KnownPage } from "./page-label";
 
 export interface Nav { go(path: string): void; base: string }
 export const topicPath = (topic?: string, section?: string, from?: string, page?: string) => {
@@ -79,7 +80,7 @@ function Video({ v }: { v: HelpVideo }) {
   );
 }
 
-export function HelpApp({ help, nav, route }: { help: HelpApi; nav: Nav; route: { topic?: string; section?: string; from?: string; q?: string; page?: string } }) {
+export function HelpApp({ help, nav, route, pages = [] }: { help: HelpApi; nav: Nav; pages?: KnownPage[]; route: { topic?: string; section?: string; from?: string; q?: string; page?: string } }) {
   const [, tick] = useState(0);
   useEffect(() => { const d = help.onChange(() => tick((x) => x + 1)); return () => d.dispose(); }, [help]);
   const topics = help.topics();
@@ -104,7 +105,7 @@ export function HelpApp({ help, nav, route }: { help: HelpApi; nav: Nav; route: 
   const results = searching ? search(q, topics, docs) : [];
   /** The page the person came from has no guide: say so, by name, and say what the guides do cover (P5-01, P6-01). */
   const coveredHere = !!route.from && help.forRoute(route.from.split(/[?#]/)[0]) !== undefined;
-  const pageName = route.page || (route.from ? route.from.split(/[?#]/)[0]! : "");
+  const pageName = pageLabel(route.page, route.from, pages); // R54-08: only a label the shell shows, never text from the address
   const loadingAll = searching && topics.some((t) => !docs.has(t.id) && !err[t.id]);
 
   return (
@@ -138,7 +139,7 @@ export function HelpApp({ help, nav, route }: { help: HelpApi; nav: Nav; route: 
               </section>
             ) : !topic ? (
               <section aria-label="All topics">
-                {route.topic && <p class="hp-dim" data-testid="help-unknown">There is no help page called “{route.topic}”. Pick one below.</p>}
+                {route.topic && <p class="hp-dim" data-testid="help-unknown">There is no help page with that name. Pick one below.</p>}
                 {!route.topic && route.from && !coveredHere && <p class="hp-note" role="status" data-testid="help-no-guide"><strong>No guide for this page yet.</strong> {pageName ? <>There is no guide for “{pageName}”. </> : null}Pick one of the guides below.</p>}
                 <p class="hp-dim" data-testid="help-covers">{topics.length === 1 ? "1 guide covers" : `${topics.length} guides cover`} these parts of Nebula: {topics.map((t) => t.title.split(":")[0]).join(", ")}. Pages that are not listed have no guide yet.</p>
                 <ul class="hp-cards">{topics.map((t) => (

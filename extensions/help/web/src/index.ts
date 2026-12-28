@@ -2,6 +2,7 @@ import { defineExtension, type HelpTarget } from "@nebula/sdk";
 import { h } from "preact";
 import { mountApp } from "../../../_shared/src/mount";
 import { HelpApp, topicPath } from "./app";
+import { navPages } from "./page-label";
 
 const ID = /^[a-z][a-z0-9-]{0,40}$/;
 /** Same-site path only (one slash, no dot segments): what the "from" query may carry back to the page. */
@@ -24,7 +25,7 @@ export default defineExtension({
       const topic = props.route.params.topic;
       const section = props.route.query.get("s") ?? undefined;
       return mountApp(props, () => h(HelpApp, {
-        help, nav: { go: (p: string) => ctx.ui.navigate(p), base: baseOf() },
+        help, nav: { go: (p: string) => ctx.ui.navigate(p), base: baseOf() }, pages: navPages(document, baseOf()),
         route: { ...(topic ? { topic } : {}), ...(section && ID.test(section) ? { section } : {}), ...(sitePath(props.route.query.get("from")) ? { from: sitePath(props.route.query.get("from"))! } : {}), ...(props.route.query.get("page") ? { page: props.route.query.get("page")!.slice(0, 60) } : {}), ...(props.route.query.get("q") ? { q: props.route.query.get("q")!.slice(0, 80) } : {}) },
       }));
     };

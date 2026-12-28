@@ -71,6 +71,7 @@ export async function startServer({ bin = process.env.NEBULA_UI_BIN, basePath = 
   const extra = typeof args === "function" ? args({ port, url, origin: `http://127.0.0.1:${port}` }) : args; // a function when flags need the URL (OIDC redirect)
   const full = ["serve", "--addr", `127.0.0.1:${port}`, "--home", dir, "--extensions", extDir, "--db", join(dir, "nebula.db"), "--allow-unsigned", ...(basePath ? ["--base-path", basePath] : []), ...extra];
   const childEnv = { ...process.env, ...env };
+  childEnv.NEBULA_DEV_LOCAL_ONLY = "1"; // the harness binds 127.0.0.1 only; needed with a base path or proxy auth (R49-03b)
   if (testMode) childEnv.NEBULA_TEST_MODE = "1"; else delete childEnv.NEBULA_TEST_MODE;
   const p = spawn(bin, full, { stdio: ["ignore", "pipe", "pipe"], env: childEnv });
   let log = "", out = "";
