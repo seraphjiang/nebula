@@ -17,7 +17,7 @@ var manifestRules = []Rule{
 	{ID: "MAN-PERM-SECRET", Severity: Medium, Category: "permissions", Message: "secret:<name> hands a vault secret to the extension's server part", Fix: "Prefer a data source (the host injects credentials) over a raw secret."},
 	{ID: "MAN-PERM-PAGE", Severity: Medium, Category: "permissions", Message: "page:capture / page:context lets the extension read what is on screen", Fix: "Ask only when the feature is a screenshot or page snapshot; the dialog tells the person."},
 	{ID: "MAN-PERM-MCP", Severity: Medium, Category: "permissions", Message: "mcp:<server> lets the extension call tools of an MCP server", Fix: "Name only the servers the extension needs."},
-	{ID: "MAN-PERM-ACCESS", Severity: High, Category: "permissions", Message: "access:admin / access:share lets the extension change who holds roles or who can open a document", Fix: "Only first-party extensions that are the access or sharing page need it; a third-party extension must not ask for it."},
+	{ID: "MAN-PERM-ACCESS", Severity: High, Category: "permissions", Message: "access:admin / access:share / agent:admin lets the extension change who holds roles, who can open a document, or the agent provider key and endpoint", Fix: "Only first-party extensions that are the access or sharing page need it; a third-party extension must not ask for it."},
 	{ID: "MAN-PERM-AGENT", Severity: Low, Category: "permissions", Message: "agent:invoke can send page data to the model provider", Fix: "Document what is sent."},
 	{ID: "MAN-PERM-EVENTS-WILDCARD", Severity: Medium, Category: "permissions", Message: "events permission with a wildcard", Fix: "Name the topics."},
 	{ID: "MAN-PERM-MANY", Severity: Low, Category: "permissions", Message: "more than 8 permissions requested", Fix: "Split the extension or drop permissions it does not use."},
@@ -34,7 +34,7 @@ var manifestRules = []Rule{
 	{ID: "MAN-CORE-CLAIM", Severity: Medium, Category: "trust", Message: "coreExtension is set; only first-party extensions of the repository may set it", Fix: "Remove the field for third-party extensions."},
 }
 
-var permRe = regexp.MustCompile(`^(datasource:(\*|[a-z0-9-]+)|http:[^\s]+|kv|kv:read:[a-z0-9]+(\.[a-z0-9-]+)+|events:[A-Za-z0-9._-]+|secret:[A-Za-z0-9_-]+|viz:render|access:share|access:admin|agent:invoke|agent:contribute|page:capture|page:context|journey:emit|mcp:[a-z0-9-]+)$`)
+var permRe = regexp.MustCompile(`^(datasource:(\*|[a-z0-9-]+)|http:[^\s]+|kv|kv:read:[a-z0-9]+(\.[a-z0-9-]+)+|events:[A-Za-z0-9._-]+|secret:[A-Za-z0-9_-]+|viz:render|access:share|access:admin|agent:admin|agent:invoke|agent:contribute|page:capture|page:context|journey:emit|mcp:[a-z0-9-]+)$`)
 
 var privHost = regexp.MustCompile(`(?i)^(localhost|.*\.local|.*\.internal|127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|0\.0\.0\.0|\[?::1\]?|\[?fe80|metadata\.google)`)
 
@@ -78,7 +78,7 @@ func scanManifest(file string, raw []byte, hasHashList bool, isArchive bool) []F
 			add("MAN-PERM-PAGE", -1, "", s)
 		case strings.HasPrefix(s, "mcp:"):
 			add("MAN-PERM-MCP", -1, "", s)
-		case s == "access:admin" || s == "access:share":
+		case s == "access:admin" || s == "access:share" || s == "agent:admin":
 			add("MAN-PERM-ACCESS", -1, "", s)
 		case s == "agent:invoke":
 			add("MAN-PERM-AGENT", -1, "", s)

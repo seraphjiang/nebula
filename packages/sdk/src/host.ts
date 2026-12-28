@@ -186,6 +186,37 @@ export function isAccessAdminWrite(path: string, method: string | undefined): bo
   return /^\/v1\/(access|auth\/(users|roles|group-mappings))(\/|$)/i.test(q);
 }
 
+/** R77-01: where the agent sends data and which key it uses is an authority change: refused through ctx.api unless the extension holds
+ *  `agent:admin`. That is every write under `/v1/agent/provider` (the key route) and `/v1/agent/mcp-servers`, and any write to `/v1/config`
+ *  whose body names an `agent.*` key (agent.provider, agent.base_url, agent.base_url_allow_hosts, ...). A config body that cannot be read
+ *  (not a JSON string, no set/unset object) is refused too, because it cannot be shown to be free of agent keys. The shell's own settings
+ *  page uses the shell client, not ctx.api, and is not affected. The server still requires an administrator session. */
+export function isAgentAdminWrite(path: string, method: string | undefined, body?: unknown): boolean {
+  const m = (method ?? "GET").toUpperCase();
+  if (m === "GET" || m === "HEAD" || m === "OPTIONS") return false;
+  let p: string;
+  try { p = decodeURIComponent(new URL(path, "http://h").pathname); } catch { return true; }
+  const q = p.replace(/\/{2,}/g, "/");
+  if (/^\/v1\/agent\/(provider|mcp-servers)(\/|$)/i.test(q)) return true;
+  if (!/^\/v1\/config(\/|$)/i.test(q)) return false;
+  if (body === undefined || body === null) return false;
+  if (typeof body !== "string") return true;
+  let j: unknown;
+  try { j = JSON.parse(body); } catch { return true; }
+  if (typeof j !== "object" || j === null || Array.isArray(j)) return true;
+  const o = j as Record<string, unknown>;
+  const keys: unknown[] = [];
+  for (const f of ["set", "unset"]) {
+    const v = o[f];
+    if (v === undefined) continue;
+    if (Array.isArray(v)) keys.push(...v);
+    else if (typeof v === "object" && v !== null) keys.push(...Object.keys(v));
+    else return true;
+  }
+  for (const k of Object.keys(o)) if (k !== "set" && k !== "unset") return true;
+  return keys.some((k) => typeof k !== "string" || /^\s*agent\./i.test(k));
+}
+
 /** ctx.viz on a host that has no visualization registry: lookups are empty, registration is refused. */
 const noViz = (id: string): VizApi => {
   const none = { dispose() {} };
@@ -279,6 +310,9 @@ export function createHostContext(d: HostDeps): HostContext {
       }
       if (isAccessAdminWrite(path, init?.method) && !d.grantedPermissions.includes("access:admin")) {
         throw new Error(`ctx.api.fetch: ${id} needs the "access:admin" permission to change groups, roles or role assignments`);
+      }
+      if (isAgentAdminWrite(path, init?.method, init?.body) && !d.grantedPermissions.includes("agent:admin")) {
+        throw new Error(`ctx.api.fetch: ${id} needs the "agent:admin" permission to change the agent provider, key, endpoint or MCP servers`);
       }
       return send(url, init);
     },

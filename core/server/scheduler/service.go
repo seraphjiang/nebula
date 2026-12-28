@@ -154,6 +154,8 @@ type Service struct {
 	warned   sync.Once
 	manualMu sync.Mutex // count and insert of manual runs are one step (R76-03)
 	infl     inflight
+	holdFor  time.Duration
+	slow     inflight // requests held by the unattributed failure delay (R77-03)
 	mu       sync.Mutex
 	done     chan struct{}
 	wg       sync.WaitGroup
@@ -188,7 +190,7 @@ func Open(dir string, o Options) (*Service, error) {
 	if o.Log == nil {
 		o.Log = slog.Default()
 	}
-	s := &Service{o: o, db: d, log: o.Log, agg: newAggregator(), addr: newAddrLimiter(), keys: newKeyLimiter(), replay: newKeyLimiter(), done: make(chan struct{}), replays: map[string]*replayCount{}}
+	s := &Service{o: o, db: d, log: o.Log, agg: newAggregator(), addr: newAddrLimiter(), keys: newKeyLimiter(), replay: newKeyLimiter(), done: make(chan struct{}), replays: map[string]*replayCount{}, holdFor: UnattributedFailureDelay}
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()

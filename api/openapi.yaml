@@ -2243,6 +2243,21 @@ paths:
       responses:
         "200": { description: The new key, content: { application/json: { schema: { $ref: "#/components/schemas/SchedulerTriggerKey" } } } }
         default: { $ref: "#/components/responses/Error" }
+  /v1/scheduler/trigger-keys/{kid}:
+    delete:
+      operationId: revokeTriggerKey
+      x-nebula-authz: { check: admin }
+      x-nebula-scope: admin
+      x-nebula-session-only: true
+      tags: [scheduler]
+      summary: Revoke a trigger key at once (no overlap) and delete its secret.
+      description: Needs an administrator session; audited before commit. The key id is the `kid` returned when the key was created. Revoking only removes authority, so it needs no step-up. Not exposed over MCP on purpose.
+      parameters:
+        - { name: kid, in: path, required: true, schema: { type: string, pattern: "^[A-Za-z0-9_-]{1,64}$" } }
+        - { $ref: "#/components/parameters/DryRun" }
+      responses:
+        "204": { description: Revoked }
+        default: { $ref: "#/components/responses/Error" }
   /v1/jobs:
     get:
       operationId: listJobs

@@ -256,3 +256,4 @@ See the backlog (X35.2 to X35.7, each with sub tasks, sizes and dependencies) an
 - R76-04: the wiring always sets `Options.Provider` from `scheduler.provider` (default `nebula.scheduler.builtin`); a key of another provider is refused. The admin switch is X35.2d.
 - R76-05: revoking a trigger key is session only, like rotation.
 - Fuzz: `scripts/fuzz.mjs` runs `FuzzCronNext` and `FuzzTriggerEnvelope` for 10 seconds each (`FUZZ_TIME` for a longer run); group `go-fuzz` in `tests/groups.json` and part of `npm run test:go`.
+- R77-03: a failed trigger from a request with no attributable client address is held for 250 ms (at most 64 held at once, the rest answered at once). An administrator revokes a key over `DELETE /v1/scheduler/trigger-keys/{kid}` (session only, audited, no overlap).
