@@ -35,6 +35,7 @@ import (
 	"nebula.dev/nebula/core/server/connector"
 	"nebula.dev/nebula/core/server/corr"
 	"nebula.dev/nebula/core/server/query"
+	rdx "nebula.dev/nebula/core/server/redact"
 	"nebula.dev/nebula/core/server/store"
 	"nebula.dev/nebula/core/server/tenant"
 	"nebula.dev/nebula/core/server/vault"
@@ -875,13 +876,18 @@ func (s *Service) instance(ctx context.Context, id string) (connector.Connector,
 }
 
 // redact removes every secret value from a connector error before it reaches a client, a log or the audit trail.
+//
+// S-078: the datasource's own stored secrets are removed first (any value, whatever it looks like), then the text passes the redaction
+// library, (the credential floor only: internal addresses stay for the operator and the administrator) which removes credential shapes the service never stored: connection strings and DSNs with a password, basic-auth URLs,
+// tokens, an Authorization header a proxy echoed, key ids and signatures. Every place that returns or logs connector text uses this.
 func redact(msg string, secrets map[string]string) string {
 	for _, v := range secrets {
 		if len(v) >= 3 {
 			msg = strings.ReplaceAll(msg, v, "[redacted]")
 		}
 	}
-	return msg
+	out, _ := rdx.Floor(msg, "[redacted]")
+	return out
 }
 
 type result struct {
@@ -918,7 +924,7 @@ func (s *Service) mapErr(ctx context.Context, err error, secrets map[string]stri
 		return err
 	}
 	if errors.Is(err, connector.ErrBackendUnavailable) {
-		return apierr.New(http.StatusNotImplemented, "datasource_type_backend_unavailable", err.Error(), "Install or enable a build of the extension that includes its server component.")
+		return apierr.New(http.StatusNotImplemented, "datasource_type_backend_unavailable", redact(err.Error(), secrets), "Install or enable a build of the extension that includes its server component.")
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		return apierr.New(http.StatusGatewayTimeout, "query_timeout", "the datasource did not answer within "+timeoutOf(s, ctx).String(),

@@ -66,6 +66,10 @@ var floorPatterns = []floorPattern{
 	// a 40 character base64 string close to the word "secret" (AWS secret access key)
 	{regexp.MustCompile(`(?i)(secret[^\r\n]{0,40}?[\s:="']+)[A-Za-z0-9/+]{40}\b`), "${1}" + markTpl, true, nil},
 	{regexp.MustCompile(`(?i)(://[^/\s:@]*:)[^@\s/\[][^\s/]{2,}@`), "${1}" + markTpl + "@", true, nil}, // password inside a URL
+	// S-078: AWS request signatures and session tokens echoed by a signature error or a presigned URL
+	{regexp.MustCompile(`(?i)(\b(?:x-amz-signature|x-amz-security-token|signature)\s*=\s*)[^\s&"',;]{12,}`), "${1}" + markTpl, true, nil},
+	// S-078: the go-sql-driver (MySQL) DSN has no scheme: user:password@tcp(host:3306)/db
+	{regexp.MustCompile(`(?i)([A-Za-z0-9_.\-]+:)[^\s@/()]{2,}(@(?:tcp|tcp4|tcp6|udp|unix)\()`), "${1}" + markTpl + "${2}", true, nil},
 }
 
 // Floor removes credential shaped text from s with mark as the replacement and returns the cleaned text and the number of
@@ -105,6 +109,8 @@ var floorTriggers = []struct {
 	{"(?:code|state|sid|session", []string{"code=", "state=", "sid=", "session"}},
 	{"(secret[^", []string{"secret"}},
 	{"(://[^/", []string{"://"}},
+	{"x-amz-signature", []string{"signature", "x-amz-security"}},
+	{"(?:tcp|tcp4", []string{"@tcp", "@udp", "@unix"}},
 }
 
 var secretTrig = []string{"pass", "pwd", "secret", "token", "api", "key", "authorization", "credential", "private", "cookie", "session"}
