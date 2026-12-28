@@ -155,6 +155,39 @@ func (s *Service) bindingHashOfVersion(ctx context.Context, tenantID, id string,
 	return h, children, err
 }
 
+// reachableWorkflows lists, sorted, every workflow reachable through workflow.call from the given direct children, the children included, to the
+// call depth the runner allows. A workflow that cannot be loaded is still listed (the read check then refuses it like any other).
+func (s *Service) reachableWorkflows(ctx context.Context, tenantID string, direct map[string]string) []string {
+	seen := map[string]bool{}
+	queue := make([]string, 0, len(direct))
+	for c := range direct {
+		queue = append(queue, c)
+	}
+	for depth := 0; len(queue) > 0 && depth <= MaxCallDepth; depth++ {
+		var next []string
+		for _, c := range queue {
+			if seen[c] {
+				continue
+			}
+			seen[c] = true
+			w, err := s.db.getDef(ctx, tenantID, c, 0)
+			if err != nil {
+				continue
+			}
+			if def, err := ParseDefinition(w.Definition); err == nil {
+				next = append(next, def.ChildWorkflows()...)
+			}
+		}
+		queue = next
+	}
+	out := make([]string, 0, len(seen))
+	for c := range seen {
+		out = append(out, c)
+	}
+	slices.Sort(out)
+	return out
+}
+
 // DelegationRequest asks for a stored authority for the workflow named in run.as.delegation.
 type DelegationRequest struct {
 	ExpiresInDays int `json:"expiresInDays"` // 0: the ceiling of the level
@@ -227,7 +260,7 @@ func (s *Service) CreateDelegation(ctx context.Context, workflowID string, req D
 		return nil, apierr.Internal()
 	}
 	// the approver must be able to read every workflow it calls: they are consenting to what those steps do (R71-03, so no hash goes to someone who may not read it)
-	for c := range children {
+	for _, c := range s.reachableWorkflows(ctx, p.TenantID, children) { // direct children and everything they call in turn (R72-01): the hash covers all of them
 		if err := s.need(ctx, ap, authz.Read, c); err != nil {
 			return nil, apierr.Forbidden("child_not_readable", "you cannot read a workflow this one calls ("+c+"), so you cannot lend your access to it", "Ask for read access to it, or remove the call.")
 		}
@@ -240,6 +273,9 @@ func (s *Service) CreateDelegation(ctx context.Context, workflowID string, req D
 			}
 		}
 		slices.Sort(changed)
+		if len(req.Children) == 0 || len(changed) == 0 { // nothing to name (R72-02): say only that what was shown is out of date
+			return nil, apierr.Conflict("preview_outdated", "what you were shown is out of date", "Reload, look at the steps again and approve again.")
+		}
 		return nil, apierr.Conflict("child_changed", "a workflow this one calls was changed after the preview: "+strings.Join(changed, ", "), "Reload, look at the new steps and approve again.")
 	}
 	// the ceiling: the creator's rights now, narrowed to what the steps need (never admin, run, agent or approve:auto)

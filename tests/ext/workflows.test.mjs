@@ -224,3 +224,38 @@ test("source and manifest rules", () => {
   const md = readFileSync(join(root, "extensions/workflows", help.content), "utf8");
   for (const s of help.sections) assert.match(md, new RegExp(`\\{#${s.id}\\}`), "help section " + s.id);
 });
+
+test("P9-02: validation lines name the step and the field, once each", () => {
+  const def = { format: 1, id: "x", title: "X", steps: [{ id: "query-1", type: "query" }, { id: "t1", type: "transform" }] };
+  const raw = [
+    { code: "WF001", path: "/steps/0", message: "a required member is missing or a value is of the wrong shape" },
+    { code: "WF001", path: "/steps/1", message: "a required member is missing or a value is of the wrong shape" },
+    { code: "WF004", path: "/id", message: "id must be lower case" }, { code: "WF004", path: "/id", message: "id must be lower case" },
+  ].map((p) => M.plainProblem(p, def));
+  const lines = M.tidyProblems(raw, def).map((p) => p.text);
+  assert.ok(lines.includes("Step query-1 (Query): Data source is required."), lines.join(" | "));
+  assert.ok(lines.includes("Step query-1 (Query): Query text is required."));
+  assert.ok(lines.includes("Step t1 (Reshape rows): Input is required."));
+  assert.equal(new Set(lines).size, lines.length);
+  assert.equal(lines.filter((l) => /^Id: /.test(l)).length, 1);
+  assert.ok(!lines.some((l) => /incomplete or not in the expected shape/.test(l)));
+});
+
+test("P9-04: people are shown by name, never as a raw id", () => {
+  const dir = { me: "u_0326775a9454b117", byId: { u_aa11: "carol" } };
+  assert.equal(M.personName("u_0326775a9454b117", dir), "you");
+  assert.equal(M.personName("u_aa11", dir), "carol");
+  assert.equal(M.personName("u_bb22", dir), "another person");
+  assert.equal(M.personName("u_bb22", null), "another person");
+  assert.equal(M.personName("svc-nightly", dir), "svc-nightly");
+  assert.equal(M.triggerText("manual"), "started by hand");
+});
+
+test("P9-17: one case, not '1 cases'", () => {
+  assert.match(M.stepSummary({ type: "decision", cases: [{}] }), /^1 case$/);
+  assert.match(M.stepSummary({ type: "decision", cases: [{}, {}] }), /^2 cases$/);
+});
+
+test("R72-02: a preview that is out of date is said plainly", () => {
+  assert.match(M.said({ code: "preview_outdated", status: 409, message: "what you were shown is out of date", hint: "Reload." }).text, /^What you were shown is out of date\./);
+});

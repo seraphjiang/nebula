@@ -3,7 +3,8 @@
 import { useEffect, useState } from "preact/hooks";
 import { Alert, Badge, Button, Dialog, Icon, Input, Select, Skeleton } from "@nebula/ui";
 import { ago } from "../../../_shared/src/ago";
-import { DELEGATION_STATUS, LEVEL_TEXT, authorityPreview, can, endsText, lentScopes, withChild, type Lent, said, whoCanRun, type Access, type Def, type Json, type Said } from "./model";
+import { DELEGATION_STATUS, LEVEL_TEXT, authorityPreview, can, endsText, lentScopes, withChild, type Lent, said, whoCanRun, type Access, personName, type Def, type Json, type Said } from "./model";
+import { useDirectory } from "./names";
 import type { Api, Delegation } from "./store";
 
 export function Who({ api, id, def, access, onAccess, canWrite, version, dirty }: { api: Api; id: string; def: Def; access: Access | null; onAccess: (a: Access) => void; canWrite: boolean; version: number; dirty: boolean }) {
@@ -15,6 +16,8 @@ export function Who({ api, id, def, access, onAccess, canWrite, version, dirty }
   const [rm, setRm] = useState<{ kind: string; id: string; name: string } | null>(null);
   const [revoke, setRevoke] = useState<Delegation | null>(null);
   const [days, setDays] = useState("");
+  const dir = useDirectory(api);
+  const [allowErr, setAllowErr] = useState<Said | null>(null);
   const [allow, setAllow] = useState(false);
   const [approve, setApprove] = useState(false);
   const [pv, setPv] = useState<{ d: Delegation; lent: Lent } | null>(null);
@@ -55,9 +58,10 @@ export function Who({ api, id, def, access, onAccess, canWrite, version, dirty }
             )}
             {others.length > 0 && <><h3 class="wf-h4">Other access</h3><ul class="wf-list">{others.map((g) => <li key={g.kind + g.id}><span>{g.name || g.id} <span class="wf-note">({g.kind}): {LEVEL_TEXT[g.level] ?? g.level}</span></span></li>)}</ul></>}
             {everyone && <p class="wf-note">Everyone in the workspace: {LEVEL_TEXT[everyone.level] ?? everyone.level}. That never includes running it.</p>}
-            <form class="wf-add-grant" data-testid="grant-form" onSubmit={(e) => { e.preventDefault(); if (who.trim()) setAllow(true); }}>
+            <form class="wf-add-grant" data-testid="grant-form" onSubmit={(e) => { e.preventDefault(); if (who.trim()) { setAllowErr(null); setAllow(true); } }}>
               <Select label="Give it to" value={kind} options={[{ value: "user", label: "A person" }, { value: "group", label: "A group" }]} onChange={(e: Event) => setKind((e.target as HTMLSelectElement).value as "user" | "group")} data-testid="grant-kind" />
-              <Input label={kind === "user" ? "Person's name" : "Group name"} value={who} onInput={(e: Event) => setWho((e.target as HTMLInputElement).value)} data-testid="grant-who" autocomplete="off" hint={'This replaces any other access that person or group has to this workflow with "Can run it".'} />
+              <Input label={kind === "user" ? "Person's name" : "Group name"} value={who} onInput={(e: Event) => setWho((e.target as HTMLInputElement).value)} data-testid="grant-who" autocomplete="off" list={`wf-names-${kind}`} hint={dir && kind === "user" && !dir.listed ? "Type the exact sign-in name. Only administrators can browse the list of people." : 'This replaces any other access that person or group has to this workflow with "Can run it".'} />
+              <datalist id={`wf-names-${kind}`}>{(kind === "user" ? dir?.people : dir?.groups)?.map((n) => <option key={n} value={n} />)}</datalist>
               <Button type="submit" disabled={!who.trim()} data-testid="grant-add">Allow to run</Button>
             </form>
           </>
@@ -68,7 +72,7 @@ export function Who({ api, id, def, access, onAccess, canWrite, version, dirty }
           : <p class="wf-note" data-testid="deleg-na">A stored approval is only used when a workflow runs as its creator. This one runs as {as.kind === "service" ? "a service identity" : "the person who starts it"}, so there is nothing to approve. Change that under Settings.</p>}
         {dels === null ? <Skeleton lines={2} /> : !dels.length ? (creator ? <p class="wf-note" data-testid="deleg-none">Not approved yet. Without an approval a background run is refused.</p> : null) : (
           <ul class="wf-list" data-testid="delegations">{dels.map((d) => { const s = DELEGATION_STATUS[d.status] ?? { label: d.status, tone: "neutral" as const, text: "" }; return (
-            <li key={d.id} data-testid="delegation" data-status={d.status}><span><Badge tone={s.tone} dot>{s.label}</Badge> Approved by {d.creator}{d.approvedAt ? ", " + ago(d.approvedAt) : ""}{d.expiresAt ? `, ends ${new Date(d.expiresAt).toLocaleDateString()}` : ""}. {d.ceiling?.length ? <span data-testid="delegation-ceiling">Covers: {d.ceiling.join(", ")}. </span> : null} <span class="wf-note">{s.text}</span></span>
+            <li key={d.id} data-testid="delegation" data-status={d.status}><span><Badge tone={s.tone} dot>{s.label}</Badge> Approved by {personName(d.creator, dir)}{d.approvedAt ? ", " + ago(d.approvedAt) : ""}{d.expiresAt ? `, ends ${new Date(d.expiresAt).toLocaleDateString()}` : ""}. {d.ceiling?.length ? <span data-testid="delegation-ceiling">Covers: {d.ceiling.join(", ")}. </span> : null} <span class="wf-note">{s.text}</span></span>
               {canWrite && d.status !== "revoked" && <Button size="sm" variant="ghost" onClick={() => setRevoke(d)} aria-label="Take back this approval">Take back</Button>}</li>); })}</ul>
         )}
         {creator && canWrite && (
@@ -81,7 +85,9 @@ export function Who({ api, id, def, access, onAccess, canWrite, version, dirty }
       </section>
       <Dialog open={allow} onClose={() => setAllow(false)} title={`Allow ${who.trim()} to run this workflow?`}
         description={`This gives the ${kind === "group" ? "group" : "person"} "${who.trim()}" the permission "Can run it" and replaces any other access they have to this workflow: someone who can edit it, for example, would no longer be able to open or edit it. They can start runs, and each run acts as whoever starts it.`}
-        actions={<><Button variant="ghost" onClick={() => setAllow(false)}>Cancel</Button><Button loading={busy} data-testid="grant-confirm" onClick={() => void act(async () => { await api.grant(id, kind, who.trim()); setWho(""); setAllow(false); await reload(); })}>Allow to run</Button></>} />
+        actions={<><Button variant="ghost" onClick={() => setAllow(false)}>Cancel</Button><Button loading={busy} data-testid="grant-confirm" onClick={() => { setAllowErr(null); void (async () => { setBusy(true); try { await api.grant(id, kind, who.trim()); setWho(""); setAllow(false); await reload(); } catch (e) { setAllowErr(said(e)); } finally { setBusy(false); } })(); }}>Allow to run</Button></>}>
+        {allowErr && <p class="wf-err" role="alert" data-testid="allow-error">{allowErr.text}</p>}
+      </Dialog>
       <Dialog open={approve} onClose={() => setApprove(false)} title="Lend your access to this workflow?"
         description="A stored approval lets this workflow run without you present, using your access at the time of each run, and no more than the access shown here. It ends on the date below and stops working when the workflow's steps, who it runs as, triggers or parameters change."
         actions={<><Button variant="ghost" onClick={() => setApprove(false)}>Cancel</Button><Button loading={busy} disabled={!pv} data-testid="approve-confirm" onClick={() => { const n = Number(days), d = pv?.d; if (!d?.bindingHash) return; setPvErr(null); void (async () => { setBusy(true); try { await api.approve(id, { version: d.version ?? version, bindingHash: d.bindingHash as string, children: d.children }, Number.isInteger(n) && n > 0 ? n : undefined); setApprove(false); await load(); } catch (e) { setPvErr(said(e)); } finally { setBusy(false); } })(); }}>Approve</Button></>}>
