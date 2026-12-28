@@ -217,6 +217,15 @@ test("api.fetch refuses sharing writes without access:share (hostile extension),
   for (const sneaky of [grants + "?x=1", grants + "/", "/v1/resources/t/a%2Fb/grants".replace("%2F", "/").replace("a/b", "id"), "/v1/resources/nebula.dashboards.dashboard//dashboards:mine/grants".replace("//", "/x/").replace("/x/", "/"), "/v1/resources/T/%64ashboards/grants"]) {
     assert.throws(() => hc.ctx.api.fetch(sneaky, { method: "PUT" }), /access:share/, sneaky);
   }
+  // R52-03: the path is judged as the browser will resolve it: dot segments (plain and encoded), encoded slashes, double slashes, backslashes
+  for (const p of ["/v1/x/../resources/t/i/grants", "/v1/x/%2e%2e/resources/t/i/grants", "/v1/x/%2E%2E/resources/t/i/grants", "/v1/x/./../resources/t/i/grants",
+    "/v1/resources/t/i/./grants", "/v1//resources/t/i//grants", "/v1/resources%2Ft%2Fi%2Fgrants", "/v1/resources/t%2Fi/x/../grants", "/v1/resources/t/i/grants#x", "/v1/resources/t/i/grants?a=/../b", "/v1/resources\\t\\i\\grants"]) {
+    assert.equal(H.isSharingWrite(p, "PUT"), true, p);
+  }
+  for (const p of ["/v1/resources/t/i/access", "/v1/resources/t/i/grants/../access", "/v1/x/resources/t/i/grants", "/v1/boot"]) {
+    assert.equal(H.isSharingWrite(p, "PUT"), false, p);
+  }
+  assert.equal(H.isSharingWrite("/v1/resources/t/i/grants", "GET"), false);
   assert.equal((await hc.ctx.api.fetch("/v1/resources/nebula.dashboards.dashboard/dashboards%3Amine/access")).url.endsWith("/access"), true);
   assert.equal((await hc.ctx.api.fetch(grants)).url, "/base" + grants); // reading is allowed
   await hc.ctx.api.fetch("/v1/boot", { method: "POST" });
