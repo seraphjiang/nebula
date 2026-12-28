@@ -123,6 +123,11 @@ func secretFieldName(name string) bool {
 const maxFieldName = 1024
 
 func fieldClass(name string) Class {
+	// Classify the name as it reads: invisible and format characters removed, look-alikes folded (R62-01).
+	if !isASCII(name) && len(name) <= maxFieldName {
+		name = Hygiene(name)
+		name, _ = fold(name)
+	}
 	if len(name) > maxFieldName {
 		return ClassSecret
 	}
