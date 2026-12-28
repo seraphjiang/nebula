@@ -584,3 +584,29 @@ func (m *Manifest) Matches(q string) bool {
 	hay := strings.ToLower(m.ID + " " + m.Name + " " + m.Description + " " + strings.Join(m.Keywords, " "))
 	return strings.Contains(hay, q)
 }
+
+// VizOnlyJSON reports whether a raw manifest contributes visualization types and nothing else (R49-01): no other contribution kind
+// (nav items, commands, points, datasource types, ...) and no extension points it owns. Only such a pack may run in the sandbox frame;
+// an extension with any other contribution is activated in the shell realm with the person's full session, so its viz types must not be
+// reported as sandboxed. The server decides here; the browser follows the verdict. Unparseable input is not viz only (fail closed).
+func VizOnlyJSON(raw []byte) bool {
+	var m struct {
+		Contributes map[string]json.RawMessage `json:"contributes"`
+		Provides    struct {
+			Points []json.RawMessage `json:"points"`
+		} `json:"provides"`
+	}
+	if json.Unmarshal(raw, &m) != nil {
+		return false
+	}
+	if len(m.Provides.Points) > 0 {
+		return false
+	}
+	_, has := m.Contributes["visualizations"]
+	for k := range m.Contributes {
+		if k != "visualizations" {
+			return false
+		}
+	}
+	return has
+}

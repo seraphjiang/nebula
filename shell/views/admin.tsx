@@ -54,7 +54,7 @@ function ApproveDialog(p: { ext: Ext; o: Ops; onClose(): void; onDone(msg: strin
       <p><Badge tone={signedBadge(ext.verified).tone}>{signedBadge(ext.verified).text}</Badge></p>
       <ScanNote sec={ext.security} />
       <h3 id="perm-h">Permissions it asks for</h3>
-      <PermList perms={requested} mark={pending} firstParty={isFirstPartyId(ext.id)} />
+      <PermList perms={requested} mark={pending} firstParty={isFirstPartyId(ext.id)} vizOnly={ext.vizOnly} />
       <Select label="Who can use it" value={policy} onChange={(e) => setPolicy((e.target as HTMLSelectElement).value as Policy)}
         options={APPROVE_POLICIES.map((x) => ({ value: x, label: POLICY_HELP[x] }))} />
       {act.error && <Alert>{act.error}</Alert>}
@@ -75,10 +75,10 @@ function UpdateDialog(p: { ext: Ext; v: ExtVersions; o: Ops; onClose(): void; on
       <p><Badge tone={signedBadge(pend.signed).tone}>{signedBadge(pend.signed).text}</Badge>{pend.revoked && <> <Badge tone="danger">Revoked</Badge></>}</p>
       <ScanNote sec={pend.security} />
       <h3>New permissions (need your approval)</h3>
-      <PermList perms={diff.added} empty="This update asks for no new permissions." mark={diff.added} firstParty={isFirstPartyId(ext.id)} />
+      <PermList perms={diff.added} empty="This update asks for no new permissions." mark={diff.added} firstParty={isFirstPartyId(ext.id)} vizOnly={ext.vizOnly} />
       {diff.removed.length > 0 && <><h3>No longer requested</h3><PermList perms={diff.removed} /></>}
       <h3>Unchanged</h3>
-      <PermList perms={diff.kept} empty="None." firstParty={isFirstPartyId(ext.id)} />
+      <PermList perms={diff.kept} empty="None." firstParty={isFirstPartyId(ext.id)} vizOnly={ext.vizOnly} />
       {act.error && <Alert>{act.error}</Alert>}
     </Dialog>
   );

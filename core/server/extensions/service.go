@@ -142,6 +142,10 @@ type Extension struct {
 	RequestedPermissions []string        `json:"requestedPermissions"`
 	PendingPermissions   []string        `json:"pendingPermissions"`
 	Manifest             json.RawMessage `json:"manifest,omitempty"`
+	// VizOnly is the server's verdict (R49-01): the manifest contributes visualization types and nothing else. Only such an extension can run
+	// in the sandbox frame (third-party) or be left unloaded at boot; the shell never infers it from the manifest. Any other contribution
+	// (nav, commands, points) means the extension runs in the shell realm with the full session.
+	VizOnly bool `json:"vizOnly,omitempty"`
 	// Security is the static scan result stored at install (X29.3); absent when scanning is off.
 	Security *extscan.Summary `json:"security,omitempty"`
 	// FirstParty is for in-process consumers (the visualization in-realm policy, R44-01); it is not part of the API. True only
@@ -457,6 +461,7 @@ func (s *Service) view(ctx context.Context, te store.TenantExt) (Extension, erro
 	if entry != nil {
 		m := entry.Manifest
 		v.Name, v.Publisher, v.Manifest = m.Name, m.Publisher, m.Raw
+		v.VizOnly = manifest.VizOnlyJSON(m.Raw)
 		v.RequestedPermissions = nz(m.Permissions)
 		for _, ip := range implicitPermissions {
 			if slices.Contains(m.Permissions, ip) && !slices.Contains(v.GrantedPermissions, ip) {

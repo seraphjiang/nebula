@@ -1,0 +1,35 @@
+{
+  "schema": "nebula.advisory/1",
+  "id": "NEBULA-SA-2026-0008",
+  "issuer": "nebula-core",
+  "published": "2026-12-28T12:00:00Z",
+  "modified": "2026-12-28T12:00:00Z",
+  "status": "active",
+  "severity": "high",
+  "title": "A third-party extension that adds any contribution to its visualization pack ran in the shell realm while the server reported its chart types as sandboxed",
+  "summary": "The decision whether a visualization pack runs in the sandbox frame was made in the browser and covered a pack only when its whole manifest was visualizations, while the server reported runtime frame for every third-party pack and the approval text did not say otherwise. A hostile author who added one nav item, command or extension point to the pack got the full session of every person who opened the application, and an administrator who read the sandbox claim was misled. Core now decides on the server: only an extension whose manifest contributes visualization types and nothing else is reported sandboxed (Extension.vizOnly, VisualizationPack.sandboxed); a third-party extension with any other contribution has its visualization types blocked with the advice to split the pack, and the approval text for viz:render states the real consequence. The browser follows the server verdict.",
+  "cwe": ["CWE-693", "CWE-669"],
+  "affected": [
+    { "kind": "core", "versions": "<0.1.2" },
+    { "kind": "extension", "id": "*", "versions": "*", "note": "third-party extensions that provide visualization types and any other contribution" }
+  ],
+  "fixed": [],
+  "action": {
+    "revoke": [],
+    "revokeKeys": [],
+    "minSafeVersion": [],
+    "authorsMustRedo": [
+      "Authors of a pack that also has pages, commands or points: split it into a visualization-only extension and a separate extension for the rest; bump the versions, rebuild and re-sign"
+    ],
+    "operatorSteps": [
+      "Update core to 0.1.2 or later",
+      "Review third-party extensions that are not visualization-only: they run with the full session of the person using them, whatever else they declare",
+      "GET /v1/extensions: vizOnly false on a third-party extension means its code runs in the shell realm"
+    ],
+    "workaround": "Block third-party extensions that provide visualization types together with other contributions (policy blocked)."
+  },
+  "detection": "GET /v1/visualizations: packs with sandboxed true are in the frame; a third-party pack with state blocked and the split advice is mixed.",
+  "references": ["docs/ISOLATION.md", "docs/adr/0002-visualizations-as-extensions.md", "advisories/NEBULA-SA-2026-0007.json"],
+  "credits": [{ "name": "reviewer pass 49 (R49-01)", "role": "finder" }],
+  "contacts": []
+}

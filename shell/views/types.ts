@@ -4,7 +4,7 @@ export const POLICIES: Policy[] = ["blocked", "opt-in", "default-on", "required"
 /** Static security scan result stored with a version (SecurityScan in api/openapi.yaml). */
 export interface SecurityScan { status: "pass" | "warn" | "fail" | "skipped"; counts?: Record<string, number>; findings?: { rule: string; severity: string; file: string; message: string }[] }
 export interface Ext {
-  id: string; name?: string; version: string; state: "installed" | "approved" | "enabled" | "disabled" | "revoked"; policy: Policy;
+  vizOnly?: boolean; id: string; name?: string; version: string; state: "installed" | "approved" | "enabled" | "disabled" | "revoked"; policy: Policy;
   publisher?: string; verified?: boolean; grantedPermissions?: string[]; requestedPermissions?: string[]; pendingPermissions?: string[];
   manifest?: { description?: string }; security?: SecurityScan;
 }
