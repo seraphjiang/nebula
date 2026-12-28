@@ -276,6 +276,11 @@
       "rule": "MAN-CORE-CLAIM",
       "path": "extensions/viz-text/nebula.json",
       "justification": "First-party default-on visualization pack of this repository (the only ones allowed to set coreExtension)."
+    },
+    {
+      "rule": "JS-POSTMESSAGE-STAR",
+      "path": "shell/viz/sandbox/host.ts",
+      "justification": "The sandbox frame has an opaque origin (sandbox without allow-same-origin), so event.origin is \"null\" and no targetOrigin can name it. The one init message carries no secret, is posted only to the contentWindow of the iframe the shell just created, and transfers the private MessagePort that all later traffic uses (ADR 0002 15.4). The frame accepts it only from window.parent and only once."
     }
   ]
 }

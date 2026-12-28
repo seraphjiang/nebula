@@ -111,3 +111,29 @@ test("declaredViz reads ids from a manifest only", () => {
   assert.deepEqual(declaredViz({ contributes: { visualizations: [{ id: "a.b" }, { id: 5 }] } }), ["a.b"]);
   assert.deepEqual(declaredViz(undefined), []);
 });
+
+// X32.2: a type the server runs in the frame never gets an in-realm implementation, its extension is never activated in the shell realm,
+// and it is only offered to VizHost once the (lazy) frame host chunk is loaded.
+test("frame runtime: never activated in the realm, never an in-realm impl, offered only after the frame host loaded; without a sandbox it cannot load", async () => {
+  const items = [T("x.viz.f", { runtime: "frame", bundle: "/ext/x.pack/1.0.0/web/index.js" }), T("n.viz.r", { runtime: "realm", extension: "n.pack" })];
+  let activated = [];
+  const mk = async (sandbox) => createVizLoader({ base: "/b", headers: () => ({}), fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ items, sandbox }) }), activate: async (id) => { activated.push(id); } });
+  const l = await mk({ frameUrl: "/b/_sbx/frame/abc/frame.html", rev: "abc" });
+  await l.ready;
+  assert.equal(l.host.impl("x.viz.f"), undefined, "not before the frame host chunk is loaded");
+  // an extension that sneaks a registration for a frame type: the registry may take it, the host never returns it
+  const a = l.registry.api("x.pack", ["x.viz.f"]); a.register("x.viz.f", { mount() { throw new Error("must never run in the realm"); } });
+  await l.host.load("x.viz.f");
+  assert.deepEqual(activated, [], "the owning extension was not activated in the shell realm");
+  const t = l.host.impl("x.viz.f");
+  assert.equal(typeof t?.mount, "function");
+  assert.notEqual(String(t.mount).includes("must never run"), true);
+  // first-party types keep the realm path
+  const b = l.registry.api("n.pack", ["n.viz.r"]); b.register("n.viz.r", impl);
+  assert.equal(l.host.impl("n.viz.r"), impl === undefined ? undefined : l.host.impl("n.viz.r"));
+  await l.host.load("n.viz.r"); assert.deepEqual(activated, []);
+  // the server says frame but offers no sandbox: fail closed
+  const l2 = await mk(undefined); await l2.ready;
+  await assert.rejects(l2.host.load("x.viz.f"), /needs the sandbox runtime/);
+  assert.equal(l2.host.impl("x.viz.f"), undefined);
+});

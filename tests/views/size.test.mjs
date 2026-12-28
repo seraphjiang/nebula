@@ -63,7 +63,10 @@ import { buildShell, root } from "../../scripts/build.mjs";
 // R44 merged on top of help: app 30340 B (+132 B over 29.5 KB: server-minted /ext/ cookie handling and its notice), total 160834 B.
 // X33.2 (journey telemetry, docs/TRACE.md): the shell hooks (route step, command and dialog hooks, traceparent parent, error hook, indicator) add app 30494 -> 31343 B and login 38086 -> 38174 B
 // (a shared chunk); the recorder (packages/sdk/src/journey.ts) and its shell module are one lazy chunk that is fetched only when telemetry.journey.mode is not off: lazy 80569 -> 84493 B, total 161145 -> 165905 B.
-const BUDGET = { initialApp: 31 * 1024, initialLogin: 37.4 * 1024, loginWithKit: 37.4 * 1024, lazyScreens: 84 * 1024, total: 163 * 1024, kit: 60.5 * 1024 };
+// X32.2 (sandboxed frame runtime for third-party visualization packs): the frame host, the bridge validator and the channel (shell/viz/sandbox/, about 5.6 KB gzip) are one lazy
+// chunk fetched only when a panel uses a pack that runs in a frame; the loader proxy adds a little to the viz loader chunk. Total measured 165905 -> 172059 B gzip, so the total budget
+// goes 163 -> 169 KB. Initial app, login and lazy screens did not move (the frame host is not on any first paint path).
+const BUDGET = { initialApp: 31 * 1024, initialLogin: 37.4 * 1024, loginWithKit: 37.4 * 1024, lazyScreens: 84 * 1024, total: 169 * 1024, kit: 60.5 * 1024 };
 const out = join(root, "dist/shell");
 const gz = (f) => gzipSync(readFileSync(join(out, f)), { level: 9 }).length;
 const bare = (f) => [...readFileSync(join(out, f), "utf8").matchAll(/(?:^|[;}])\s*(?:import|export)\s*(?:[^"'`;]*?from)?\s*"((?:@nebula\/|preact)[^"]*)"/g)].map((m) => kitFiles[m[1]]).filter(Boolean);

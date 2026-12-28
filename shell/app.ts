@@ -704,7 +704,8 @@ const activateOnDemand = (id: string): Promise<void> => {
 async function loadVizLoader() {
   if (!boot.extensions.some(declaresViz)) return;
   const m = await import("./viz/loader");
-  vizLoader = await m.createVizLoader({ base, headers: G.headers, fetchImpl: diag.fetch("shell"), activate: activateOnDemand, warn: (body) => console.warn("[nebula]", body) });
+  vizLoader = await m.createVizLoader({ base, headers: G.headers, fetchImpl: diag.fetch("shell"), activate: activateOnDemand, warn: (body) => console.warn("[nebula]", body),
+    confirmLink: (url, pack) => confirmReq({ id: "viz.open_link", description: `"${pack}" (a third party visualization) asks to open this link in a new tab. Only continue if you trust it:`, input: { url } }) });
   registry.viz = vizLoader.registry;
   // The kit's viz entry comes through the import map, the same module instance the extensions' VizHost uses (the shell's own bundled copy would not be seen by them).
   const kitViz = "@nebula/ui/viz";
