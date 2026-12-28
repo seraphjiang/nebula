@@ -79,7 +79,7 @@ function describeSent(sent: Record<string, unknown>, withheld: { id: string; lab
   };
   for (const [k, v] of Object.entries(sent)) {
     if (k === "extensions") { for (const [ek, ev] of Object.entries(v as Record<string, unknown>)) add("extensions." + ek, humanize(ek.split(":").slice(1).join(":") || ek), ev, true); continue; }
-    add(k, k === "route" ? labels.page ?? "Page" : k === "selectedDatasource" ? "Data source" : k === "frontendActions" ? "Actions it can propose" : k === "uiComponents" ? "Blocks it can show" : k === "howToUse" ? "Instructions" : humanize(k), v, k === "route" && !!(v as { query?: unknown }).query);
+    add(k, k === "route" ? labels.page ?? "Page" : k === "selectedDatasource" ? "Data source" : k === "frontendActions" ? "Actions it can propose" : k === "uiComponents" ? "Blocks it can show" : k === "howToUse" ? "Instructions" : k === "note" ? "Notice that the context was shortened" : humanize(k), v, k === "route" && !!(v as { query?: unknown }).query);
   }
   for (const w of withheld) out.push({ id: "extensions." + w.id, label: w.label, sent: false, sensitive: true, preview: "Not sent. Turn on Send page data to include it.", json: "", bytes: 0 });
   return out;

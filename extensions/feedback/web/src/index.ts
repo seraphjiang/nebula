@@ -5,11 +5,13 @@ import { Compose } from "./compose";
 import { createDraft, CATEGORIES } from "./draft";
 import { createInbox, STATUSES, type Status } from "./inbox-store";
 import { InboxDetail, InboxList } from "./inbox";
+import { useHelp } from "../../../_shared/src/help-link";
 
 const POLL_MS = 5 * 60_000;
 
 export default defineExtension({
   activate(ctx) {
+    useHelp(ctx.help);
     const admin = (ctx.user.scopes ?? []).includes("admin") || ctx.user.roles.includes("admin");
     const draft = createDraft(ctx);
     const inbox = createInbox(ctx);
@@ -54,6 +56,11 @@ export default defineExtension({
     disposables.push(ctx.ui.registerCommand({ id: "nebula.feedback.open", title: admin ? "Feedback inbox" : "Feedback I sent", keywords: ["feedback", "inbox", "reports"], run: () => ctx.ui.navigate("/feedback") }));
 
     // ---- a quiet notice for admins when something new arrived ----
+    // X25.53 (P5-11, P6-08): the notice comes once per browser session for what has been announced, and again only when more arrives; a page load
+    // alone never repeats it. The shell holds it back while a dialog is open.
+    const SEEN = "nebula.feedback.announced";
+    const seen = () => { try { return Math.max(0, Number(sessionStorage.getItem(SEEN)) || 0); } catch { return 0; } };
+    const setSeen = (n: number) => { try { sessionStorage.setItem(SEEN, String(n)); } catch { /* no storage: the notice may repeat on a reload, never more */ } };
     let lastNew = 0, timer: ReturnType<typeof setTimeout> | undefined, gone = false;
     const check = async (first: boolean) => {
       if (gone || !admin) return;
@@ -61,8 +68,10 @@ export default defineExtension({
         if (document.visibilityState === "visible") {
           const n = await inbox.unread();
           nav(n);
-          if (n > lastNew && (first || lastNew >= 0)) ctx.ui.notify({ level: "info", title: n === 1 ? "1 new feedback item" : `${n} new feedback items`, body: "Open Feedback in the sidebar to read it." });
-          lastNew = n;
+          const announced = seen();
+          if (n > announced) { ctx.ui.notify({ level: "info", title: n === 1 ? "1 new feedback item" : `${n} new feedback items`, body: "Open Feedback in the sidebar to read it." }); setSeen(n); }
+          else if (n < announced) setSeen(n); // read some: the next arrival is news again
+          lastNew = n; void first;
         }
       } catch { /* the inbox page shows load errors; a background check stays quiet */ }
       if (!gone) timer = setTimeout(() => void check(false), POLL_MS);

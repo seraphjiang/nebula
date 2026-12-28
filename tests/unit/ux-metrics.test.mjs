@@ -166,3 +166,25 @@ test("a Task step that times out carries the diagnostics on the error, and a pas
   const ok = new Task(fakePage({ locator: () => ({ first() { return this; }, click: async () => {}, waitFor: async () => {} }) }), { diagDir: dir });
   await ok.click("a", "fine", "h1"); assert.equal(ok.steps.length, 1);
 });
+
+// X25.54 (P5-12, P6-10): the 40 px touch bar is in the ratchet for every screen at 390, so a new screen or a smaller control fails `npm run test:ux`.
+test("every screen at 390 has the minTarget >= 40 rule in the ratchet and meets it", () => {
+  const m = rv("metrics.json"), ratchet = rv("budget-ratchet.json");
+  const phone = Object.keys(m.density).filter((k) => k.endsWith("@390"));
+  assert.ok(phone.length >= 32);
+  for (const k of phone) {
+    assert.equal(ratchet.density[k]?.minTarget?.min, 40, "ratchet lacks minTarget 40 for " + k);
+    assert.ok(m.density[k].minTarget == null || m.density[k].minTarget >= 40, `${k}: smallest control ${m.density[k].minTarget}px`);
+  }
+});
+
+// X25.58: the runner covers Help, the ? key, templates, Share, a panel of each viz pack and the sandboxed pack; a skipped flow is recorded as a skip with its reason, never counted as a run.
+test("the runner has flows for the new surfaces and records skips with a reason", async () => {
+  const { FLOWS } = await import("../../scripts/lib/ux-flows.mjs");
+  for (const n of ["help:open-from-page", "help:question-mark-key", "templates:install-sample-data-and-use", "share:add-group", "add-panel:table (viz-basic)", "add-panel:markdown (viz-text)", "add-panel:controls (viz-controls)", "add-panel:sandboxed third party pack"]) assert.ok(FLOWS[n], n);
+  const m = rv("metrics.json"), ratchet = rv("budget-ratchet.json");
+  const skipped = Object.entries(m.tasks).filter(([, v]) => v.skipped);
+  assert.ok(skipped.length >= 3);
+  for (const [k, v] of skipped) { assert.ok(v.skipped.length > 20, "a skip names its reason: " + k); assert.equal(ratchet.tasks[k], undefined, "a skipped flow has no step budget: " + k); }
+  for (const k of Object.keys(m.tasks).filter((x) => /^(help:|templates:|share:|add-panel)/.test(x) && !m.tasks[x].skipped)) assert.ok(ratchet.tasks[k]?.steps?.max, "ratchet has steps for " + k);
+});

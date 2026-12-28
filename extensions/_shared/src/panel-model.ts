@@ -232,7 +232,10 @@ export interface TemplateContribution {
   path: string;
 }
 /** Whether a template can be turned into a dashboard now. When not, `reason` says why in one sentence and `action` offers the way out (a route in this app). */
-export interface TemplateReadiness { ready: boolean; reason?: string; action?: { label: string; route: string } }
+export interface TemplateReadiness { ready: boolean; reason?: string; action?: TemplateAction }
+/** The way out of a not ready template. `route` is the fallback page. With `install` the Dashboards page offers the install in a dialog and returns to the template:
+ *  `sources` are the data sources of the type the template needs (the first is preselected), `run(sourceId)` resolves when the data is there and rejects with a sentence otherwise. */
+export interface TemplateAction { label: string; route: string; install?: { what: string; sources: { id: string; name: string }[]; run(sourceId: string): Promise<void> } }
 /** What the contributor attaches with `ctx.points.contribute("dashboards.template", id, impl)`.
  *  `load` returns the template file; it is also used for the preview, so it must work before the data exists (data source names stay symbolic, the page never creates from a not ready template).
  *  `ready` (optional, additive) tells whether the data the template queries is there; without it a template is always ready. */

@@ -1,0 +1,26 @@
+{
+  "$schema": "../../../schema/workflow.schema.json",
+  "format": 1,
+  "id": "error-and-latency-rollup",
+  "title": "Merge an error count and a latency query into one index",
+  "description": "Two queries run in parallel on different data sources, are merged by a union and written to an index. Runs as the person who starts it.",
+  "params": { "window": { "type": "duration", "default": "1h" } },
+  "run": { "as": { "kind": "user" }, "mode": "either", "maxRuntimeMs": 300000, "memoryMb": 256, "maxOutputKb": 512 },
+  "triggers": [{ "type": "manual" }, { "type": "api" }, { "type": "mcp", "approval": "always" }],
+  "steps": [
+    {
+      "id": "gather", "type": "parallel", "maxConcurrency": 2, "join": "all", "onBranchError": "failFast",
+      "branches": [
+        { "id": "errors", "steps": [
+          { "id": "q-errors", "type": "query", "datasource": "logs-main", "language": "ppl", "query": "source = otel-logs | where severity = 'ERROR' | stats count() by service", "from": "now-${params.window}", "to": "now", "maxRows": 5000 }
+        ] },
+        { "id": "latency", "steps": [
+          { "id": "q-latency", "type": "query", "datasource": "traces-main", "language": "sql", "query": "SELECT service, quantile(0.95)(duration_ms) AS p95 FROM spans GROUP BY service", "from": "now-${params.window}", "to": "now", "maxRows": 5000 }
+        ] }
+      ]
+    },
+    { "id": "merge", "type": "transform", "input": ["${steps.q-errors.output}", "${steps.q-latency.output}"], "op": "union" },
+    { "id": "save", "type": "write", "target": { "kind": "index", "datasource": "analytics-store", "name": "service-rollup" }, "input": "${steps.merge.output}", "mode": "append", "idempotencyKey": "${run.id}-save", "maxRows": 10000 }
+  ],
+  "outputs": { "rows": "${steps.save.rowsWritten}" }
+}

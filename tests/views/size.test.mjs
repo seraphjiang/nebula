@@ -66,8 +66,9 @@ import { buildShell, root } from "../../scripts/build.mjs";
 // X32.2 (sandboxed frame runtime for third-party visualization packs): the frame host, the bridge validator and the channel (shell/viz/sandbox/, about 5.6 KB gzip) are one lazy
 // chunk fetched only when a panel uses a pack that runs in a frame; the loader proxy adds a little to the viz loader chunk. Total measured 165905 -> 172059 B gzip, so the total budget
 // goes 163 -> 169 KB. Initial app, login and lazy screens did not move (the frame host is not on any first paint path).
+// X25.54 (lane C): the 40 px touch rules of the shell kit CSS (hub tabs, Home section links, sign-in footer links; kit.tsx is part of the login closure): login 38451 B gzip measured, budget 37.4 -> 37.7 KB.
 // X39 (observability density tokens in the kit stylesheet, about 0.9 KB gzip in every kit copy): app 31735 to 31768 B, login 38282 to 39105 B, total without the kit 172404 to 174225 B, kit files 62716 to 63640 B; budgets raised to 31.3 / 38.4 / 38.4 / 84 / 171.5 / 62.6 KB.
-const BUDGET = { initialApp: 31.3 * 1024, initialLogin: 38.4 * 1024, loginWithKit: 38.4 * 1024, lazyScreens: 84 * 1024, total: 171.5 * 1024, kit: 62.6 * 1024 }; // X25.48 (panel tools menu in kit-ui-viz, compact fallback, tabbable data table): kit files 60.5 -> 61.2 KB gzip, budget 61.5
+const BUDGET = { initialApp: 31.3 * 1024, initialLogin: 38.4 * 1024, loginWithKit: 38.4 * 1024, lazyScreens: 88 * 1024 /* merge of X39 with lanes B and C: 87,289 B measured (86,080 on lane B before X39's kit CSS in the lazy chunks) */, total: 172 * 1024 /* 175,591 B measured after the merge */, kit: 62.6 * 1024 /* 63,775 B measured */ }; // X25.48 (panel tools menu in kit-ui-viz, compact fallback, tabbable data table): kit files 60.5 -> 61.2 KB gzip, budget 61.5
 const out = join(root, "dist/shell");
 const gz = (f) => gzipSync(readFileSync(join(out, f)), { level: 9 }).length;
 const bare = (f) => [...readFileSync(join(out, f), "utf8").matchAll(/(?:^|[;}])\s*(?:import|export)\s*(?:[^"'`;]*?from)?\s*"((?:@nebula\/|preact)[^"]*)"/g)].map((m) => kitFiles[m[1]]).filter(Boolean);

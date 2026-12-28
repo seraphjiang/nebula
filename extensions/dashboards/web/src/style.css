@@ -56,7 +56,7 @@
 @media (max-width: 640px) { .db-open { flex-direction: column; align-items: stretch; gap: 4px; } .db-thumb { width: 100%; margin-bottom: 8px; } .db-card .nbd-menu-wrap { top: auto; bottom: 8px; transform: none; } }
 /* X28.6: templates, shared badge, missing-type banner and fallback, panel editor, options form, variables */
 .db-card-name .nb-badge { margin-left: 8px; vertical-align: 1px; }
-.db-tpls { max-width: 56rem; margin: 8px auto 0; width: 100%; }
+.db-tpls { margin: 8px 0 0; width: 100%; min-width: 0; }
 .db-tpls-h { font-size: var(--nb-text-md); margin: 0 0 8px; }
 .db-tpl-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .db-tpl { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border: 1px solid var(--nb-border); border-radius: var(--nb-radius-lg); background: var(--nb-card); flex-wrap: wrap; }
@@ -122,3 +122,4 @@
 .gp-body { padding: 2px 6px 4px 8px; }
 @media (max-width: 640px), (pointer: coarse) { .gp-body { padding: 4px 8px 8px 12px; } .gp-head { padding: 6px 10px 6px 14px; } }
 .db-cards { gap: var(--nb-obs-gap-sm); }
+@media (pointer: coarse), (max-width: 640px) { .gp-grip { min-width: 40px; min-height: 40px; display: inline-flex; align-items: center; justify-content: center; } }

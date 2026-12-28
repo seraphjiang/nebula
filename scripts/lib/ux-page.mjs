@@ -7,6 +7,7 @@ function collect(opt) {
   const vw = innerWidth, vh = innerHeight;
   const ink = [], fontSizes = [], lineHeights = [], rowHeights = [];
   let firstRowTop = null;
+  const small = []; // controls under 40 px, named, for the report of the screens that miss the bar
   const targets = []; // the smaller side of every control in view (X25.27: the touch bar of 40 px)
   let chars = 0, controls = 0;
   const R = (r) => ({ x: r.left, y: r.top, w: r.width, h: r.height });
@@ -30,6 +31,7 @@ function collect(opt) {
             // a checkbox or radio is hit through its label
             const box = e.matches("input[type=checkbox],input[type=radio]") ? (e.closest("label") ?? e) : e, b = box.getBoundingClientRect();
             targets.push(Math.min(b.width, b.height));
+            if (b.width < 40 || b.height < 40) small.push({ size: Math.round(Math.min(b.width, b.height)), what: `${e.tagName.toLowerCase()}.${String(e.getAttribute("class") || "").split(" ")[0]}${e.getAttribute("data-testid") ? "[" + e.getAttribute("data-testid") + "]" : ""} ${(e.getAttribute("aria-label") || e.textContent || e.getAttribute("placeholder") || "").replace(/\s+/g, " ").trim().slice(0, 40)}` });
           }
         }
         if (tag === "svg" || tag === "canvas" || tag === "img" || tag === "video") { ink.push(R(r)); continue; }
@@ -56,7 +58,7 @@ function collect(opt) {
   const chrome = opt.chrome.map(rect).filter(Boolean);
   // the agent panel host is always present; count it only when it takes space
   const main = rect(opt.main) ?? { x: 0, y: 0, w: vw, h: vh };
-  return { vw, vh, chrome, main, ink, targets, chars, controls, fontSizes, lineHeights, rowHeights, firstRowTop, docHeight: Math.max(document.documentElement.scrollHeight, mainEl ? Math.round(mainEl.scrollHeight + mainEl.getBoundingClientRect().top) : 0) };
+  return { vw, vh, chrome, main, ink, targets, small, chars, controls, fontSizes, lineHeights, rowHeights, firstRowTop, docHeight: Math.max(document.documentElement.scrollHeight, mainEl ? Math.round(mainEl.scrollHeight + mainEl.getBoundingClientRect().top) : 0) };
 }
 
 /** Measure the page as it is now. Waits for fonts so text rectangles are final. */
@@ -66,6 +68,7 @@ export async function measurePage(page, opt = { main: "#nb-main", chrome: [".nb-
   const d = density(raw);
   d.pageHeight = raw.docHeight;
   d.minTarget = raw.targets.length ? Math.round(Math.min(...raw.targets)) : null; // px, the smallest control in the first screen
+  d.smallTargets = raw.small.sort((a, b) => a.size - b.size).slice(0, 8); // the worst controls, for the fix list; not part of any budget
   d.scrollScreens = Math.round((raw.docHeight / raw.vh) * 10) / 10;
   return d;
 }

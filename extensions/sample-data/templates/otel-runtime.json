@@ -1,0 +1,340 @@
+{
+  "name": "Runtime: JVM and Go",
+  "description": "Heap, garbage collection, threads and goroutines. OTel name -> Prometheus name queried: jvm.memory.used -> jvm_memory_used_bytes; jvm.memory.limit -> jvm_memory_limit_bytes; jvm.gc.duration -> jvm_gc_duration_seconds_{bucket,sum,count}; jvm.thread.count -> jvm_thread_count; Go client go_memstats_alloc_bytes, go_memstats_heap_inuse_bytes, go_memstats_alloc_bytes_total, go_goroutines, go_threads (OTel Go runtime: go.memory.used, go.goroutine.count). Alert on: old generation above 85 percent of its limit, GC time above 10 percent, p95 GC pause above 100 ms, goroutines growing without a matching load increase (leak), thread count near its cap.",
+  "tags": [
+    "sample",
+    "runtime",
+    "jvm",
+    "go",
+    "otel"
+  ],
+  "timeRange": {
+    "from": "now-3h",
+    "to": "now"
+  },
+  "variables": [],
+  "panels": [
+    {
+      "id": "about",
+      "title": "About",
+      "viz": {
+        "type": "nebula.viz.markdown",
+        "options": {
+          "text": "**JVM** (`checkout`, `inventory`) and **Go** (`frontend`, `payment`, `auth`) runtimes. Demo incident: `payment` leaks goroutines during the last 45 minutes. Alert on: old gen above 85% of its limit, time in GC above 10%, p95 GC pause above 100 ms, goroutines rising without load."
+        }
+      },
+      "queries": [],
+      "x": 0,
+      "y": 0,
+      "w": 12,
+      "h": 2
+    },
+    {
+      "id": "old-gen",
+      "title": "JVM old gen used",
+      "description": "OTel jvm.memory.used / jvm.memory.limit (pool G1 Old Gen) = jvm_memory_used_bytes / jvm_memory_limit_bytes. Alert above 0.85.",
+      "viz": {
+        "type": "nebula.viz.stat",
+        "options": {
+          "unit": "percentunit",
+          "thresholds": [
+            {
+              "value": 0.7,
+              "tone": "warning"
+            },
+            {
+              "value": 0.85,
+              "tone": "danger"
+            }
+          ]
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "max({{prefix}}jvm_memory_used_bytes{jvm_memory_pool_name=\"G1 Old Gen\"} / {{prefix}}jvm_memory_limit_bytes{jvm_memory_pool_name=\"G1 Old Gen\"})"
+          }
+        }
+      ],
+      "x": 0,
+      "y": 2,
+      "w": 3,
+      "h": 3
+    },
+    {
+      "id": "gc-time",
+      "title": "Time in GC",
+      "description": "OTel jvm.gc.duration sum per second = rate(jvm_gc_duration_seconds_sum). Alert above 0.1.",
+      "viz": {
+        "type": "nebula.viz.stat",
+        "options": {
+          "unit": "percentunit",
+          "thresholds": [
+            {
+              "value": 0.05,
+              "tone": "warning"
+            },
+            {
+              "value": 0.1,
+              "tone": "danger"
+            }
+          ]
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "max(sum by (service_name) (rate({{prefix}}jvm_gc_duration_seconds_sum[5m])))"
+          }
+        }
+      ],
+      "x": 3,
+      "y": 2,
+      "w": 3,
+      "h": 3
+    },
+    {
+      "id": "goroutines",
+      "title": "Most goroutines",
+      "description": "Go client go_goroutines (OTel go.goroutine.count). Alert on steady growth.",
+      "viz": {
+        "type": "nebula.viz.stat",
+        "options": {
+          "unit": "short",
+          "thresholds": [
+            {
+              "value": 300,
+              "tone": "warning"
+            },
+            {
+              "value": 800,
+              "tone": "danger"
+            }
+          ]
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "max({{prefix}}go_goroutines)"
+          }
+        }
+      ],
+      "x": 6,
+      "y": 2,
+      "w": 3,
+      "h": 3
+    },
+    {
+      "id": "go-heap",
+      "title": "Go heap in use",
+      "description": "Go client go_memstats_heap_inuse_bytes (OTel go.memory.used type=heap).",
+      "viz": {
+        "type": "nebula.viz.stat",
+        "options": {
+          "unit": "bytes"
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "sum({{prefix}}go_memstats_heap_inuse_bytes)"
+          }
+        }
+      ],
+      "x": 9,
+      "y": 2,
+      "w": 3,
+      "h": 3
+    },
+    {
+      "id": "jvm-heap",
+      "title": "JVM memory used by pool",
+      "description": "OTel jvm.memory.used = jvm_memory_used_bytes (G1 Eden, Old Gen, Survivor; Metaspace is non-heap).",
+      "viz": {
+        "type": "nebula.viz.timeseries",
+        "options": {
+          "min": 0,
+          "unit": "bytes"
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "sum by (service_name, jvm_memory_pool_name) ({{prefix}}jvm_memory_used_bytes)"
+          }
+        }
+      ],
+      "x": 0,
+      "y": 5,
+      "w": 4,
+      "h": 5
+    },
+    {
+      "id": "jvm-gc",
+      "title": "GC pause p95",
+      "description": "OTel jvm.gc.duration histogram = jvm_gc_duration_seconds_bucket. Alert above 0.1 s.",
+      "viz": {
+        "type": "nebula.viz.timeseries",
+        "options": {
+          "min": 0,
+          "unit": "s"
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "histogram_quantile(0.95, sum by (le, jvm_gc_name) (rate({{prefix}}jvm_gc_duration_seconds_bucket[5m])))"
+          }
+        }
+      ],
+      "x": 4,
+      "y": 5,
+      "w": 4,
+      "h": 5
+    },
+    {
+      "id": "jvm-thr",
+      "title": "JVM threads",
+      "description": "OTel jvm.thread.count = jvm_thread_count (daemon and non-daemon).",
+      "viz": {
+        "type": "nebula.viz.timeseries",
+        "options": {
+          "min": 0,
+          "unit": "short"
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "sum by (service_name) ({{prefix}}jvm_thread_count)"
+          }
+        }
+      ],
+      "x": 8,
+      "y": 5,
+      "w": 4,
+      "h": 5
+    },
+    {
+      "id": "go-gor",
+      "title": "Goroutines by service",
+      "description": "go_goroutines (OTel go.goroutine.count). The payment line climbing is the leak.",
+      "viz": {
+        "type": "nebula.viz.timeseries",
+        "options": {
+          "min": 0,
+          "unit": "short"
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "sum by (service_name) ({{prefix}}go_goroutines)"
+          }
+        }
+      ],
+      "x": 0,
+      "y": 10,
+      "w": 4,
+      "h": 5
+    },
+    {
+      "id": "go-mem",
+      "title": "Go heap",
+      "description": "go_memstats_alloc_bytes (live objects) and go_memstats_heap_inuse_bytes (spans in use).",
+      "viz": {
+        "type": "nebula.viz.timeseries",
+        "options": {
+          "min": 0,
+          "unit": "bytes"
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "sum by (service_name) ({{prefix}}go_memstats_alloc_bytes)"
+          }
+        },
+        {
+          "ref": "B",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "sum by (service_name) ({{prefix}}go_memstats_heap_inuse_bytes)"
+          }
+        }
+      ],
+      "x": 4,
+      "y": 10,
+      "w": 4,
+      "h": 5
+    },
+    {
+      "id": "go-alloc",
+      "title": "Allocation rate",
+      "description": "rate of go_memstats_alloc_bytes_total (bytes allocated per second); high churn drives GC.",
+      "viz": {
+        "type": "nebula.viz.timeseries",
+        "options": {
+          "min": 0,
+          "unit": "Bps"
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "sum by (service_name) (rate({{prefix}}go_memstats_alloc_bytes_total[5m]))"
+          }
+        }
+      ],
+      "x": 8,
+      "y": 10,
+      "w": 4,
+      "h": 5
+    }
+  ],
+  "id": "otel-runtime",
+  "schemaVersion": 2,
+  "requires": [
+    {
+      "id": "nebula.viz.markdown"
+    },
+    {
+      "id": "nebula.viz.stat"
+    },
+    {
+      "id": "nebula.viz.timeseries"
+    }
+  ]
+}

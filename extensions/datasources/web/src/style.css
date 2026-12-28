@@ -1,3 +1,4 @@
+/* @shared help-link.css */
 
 :host{contain:none} /* the dialogs are position:fixed, which the host's layout containment would trap */
 .nbv{padding:0;color:var(--nb-fg);font:var(--nb-text-md)/var(--nb-leading) var(--nb-font);min-width:0}
@@ -69,3 +70,5 @@
 .ds-tb .ds-tc { grid-row: 1 / span 2; grid-column: 2; align-self: center; }
 .ds-help summary { cursor: pointer; font-size: var(--nb-text-xs); color: var(--nb-muted-fg); }
 .ds-help .ds-tl { margin-top: 8px; }
+/* X25.54: touch targets on a phone */
+@media (max-width: 640px) { .nbv-detail summary, .ds-help summary { display: flex; align-items: center; min-height: 40px; } }

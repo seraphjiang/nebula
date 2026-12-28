@@ -1,3 +1,4 @@
+import { HelpLink } from "../../../_shared/src/help-link";
 import { ErrText } from "../../../_shared/src/errdetails";
 import { FriendlyError } from "../../../_shared/src/errdetails";
 import { useEffect, useState } from "preact/hooks";
@@ -98,13 +99,14 @@ function Installs({ x, st }: { x: Store; st: State }) {
   );
 }
 
-const HEAD = <PageHeader title="Sample data" description="Fill a data source with example logs, traces and metrics of a small online shop, so a new workspace has something to explore. Everything is marked as sample data and can be removed again." />;
+// a function, not a shared element: the Help link inside keeps state, and one vnode object must not sit in several places
+const Head = () => <PageHeader title="Sample data" description="Fill a data source with example logs, traces and metrics of a small online shop, so a new workspace has something to explore. Everything is marked as sample data and can be removed again." actions={<HelpLink topic="sample-data" section="target" />} />;
 
 export function SampleData({ x }: { x: Store }) {
   const st = useStore(x);
-  if (st.loading) return <div class="sd-page" data-testid="sample-data" data-loading="true">{HEAD}<Skeleton lines={5} /></div>;
-  if (!st.isAdmin) return <div class="sd-page" data-testid="sample-data">{HEAD}<Alert tone="warning" title="Administrators only">Installing sample data writes into a data source, so only an administrator can use this page.</Alert></div>;
-  if (st.setupError) return <div class="sd-page" data-testid="sample-data">{HEAD}<FriendlyError title="Could not load sample data" error={st.setupError} onRetry={() => void x.init()} /></div>;
+  if (st.loading) return <div class="sd-page" data-testid="sample-data" data-loading="true"><Head /><Skeleton lines={5} /></div>;
+  if (!st.isAdmin) return <div class="sd-page" data-testid="sample-data"><Head /><Alert tone="warning" title="Administrators only">Installing sample data writes into a data source, so only an administrator can use this page.</Alert></div>;
+  if (st.setupError) return <div class="sd-page" data-testid="sample-data"><Head /><FriendlyError title="Could not load sample data" error={st.setupError} onRetry={() => void x.init()} /></div>;
   const d = x.ds(), sink = x.sink(), cat = st.catalog!, ex = x.existing();
   const can = sink?.datasets ?? [];
   const writeChoices = st.datasources.filter((o) => o.type === d?.type && o.id !== d?.id);
@@ -118,7 +120,7 @@ export function SampleData({ x }: { x: Store }) {
   const stateOf = (n: number) => (n < cur ? "done" : n === cur ? "current" : "todo") as "done" | "current" | "todo";
   return (
     <div class="sd-page" data-testid="sample-data">
-      {HEAD}
+      <Head />
       {!hasDs ? (
         <EmptyState icon="layers" title="No supported data source" description="Sample data goes into OpenSearch, ClickHouse or Prometheus. Add one first; its network address must be allowed by the operator."
           actions={<Button onClick={() => x.go("/settings/datasources")}>Add a data source</Button>} />

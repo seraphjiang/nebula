@@ -39,6 +39,7 @@ try {
     const width = +flag("width", 1280), size = width <= 480 ? { width: 390, height: 844 } : { width: 1280, height: 720 };
     for (const [name, f] of Object.entries(FLOWS)) {
       if (what !== "all" && what !== name) continue;
+      if (f.env === "sandbox") { console.error(`video ${name}: skipped, needs the sandboxed pack workspace that only scripts/ux-metrics.mjs boots`); continue; }
       const raw = join(tmpdir(), "ux-video-" + process.pid + "-" + slug(name)); mkdirSync(raw, { recursive: true });
       const { ctx, url } = await env.context({ width: size.width, height: size.height, theme, bare: f.env === "bare", video: { dir: raw, size } });
       const p = await ctx.newPage(); const t0 = Date.now();

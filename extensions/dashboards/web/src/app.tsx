@@ -6,6 +6,7 @@ import { DataToolbar, ErrorState, RangePicker, RowMenu, ToolbarGroup } from "@ne
 import { Grid } from "./grid";
 import { PanelDialog, VariablesDialog } from "./panel-editor";
 import { PanelViz, resolveType } from "./viz-adapter";
+import { Templates, Thumb, type Tpl } from "./templates";
 import { ShareDialog, readAccess, type Access } from "./share";
 import { DEFAULT_RANGE, rangeError, rangeLabel, type Range } from "../../../_shared/src/timerange";
 import { errText, useDatasources } from "../../../_shared/src/hooks";
@@ -26,68 +27,6 @@ const isAdmin = (ctx: ExtensionContext) => !!ctx.user?.scopes?.includes("admin")
 
 export function Dashboards({ ctx, id }: { ctx: ExtensionContext; id?: string }) {
   return id ? <DashboardView ctx={ctx} id={id} /> : <DashboardList ctx={ctx} />;
-}
-
-/** A tiny picture of the panel layout, so cards tell dashboards apart at a glance. */
-function Thumb({ panels }: { panels: PanelV2[] }) {
-  const rows = Math.max(layoutHeight(panels), 3), cw = 120 / COLS, rh = Math.min(10, 48 / rows);
-  return (
-    <svg class="db-thumb" viewBox="0 0 120 52" aria-hidden="true" preserveAspectRatio="xMidYMid meet">
-      {panels.length === 0 && <rect x="1" y="1" width="118" height="50" rx="3" class="db-thumb-empty" />}
-      {panels.slice(0, 24).map((q) => <rect key={q.id} x={q.x * cw + 1} y={q.y * rh + 2} width={Math.max(2, q.w * cw - 2)} height={Math.max(2, q.h * rh - 2)} rx="2" class="db-thumb-p" />)}
-    </svg>
-  );
-}
-
-// ---------------------------------------------------------------- templates
-type Tpl = { c: TemplateContribution; impl?: TemplateImpl; ext: string };
-
-/** "Start from a template": one card per dashboards.template contribution with a preview of its layout, what it shows and what it needs. Content comes from the contributor as data; nothing in it runs. */
-function Templates({ ctx, templates, busy, onUse, heading = "Start from a template" }: { ctx: ExtensionContext; templates: Tpl[]; busy: boolean; onUse: (t: Tpl) => void; heading?: string }) {
-  const [info, setInfo] = useState<Record<string, { panels: PanelV2[]; ready: TemplateReadiness }>>({});
-  useEffect(() => {
-    let off = false;
-    for (const t of templates) {
-      if (!t.impl) continue;
-      const impl = t.impl;
-      void (async () => {
-        try {
-          const r = parseV2(((await impl.load()) as Record<string, unknown>) ?? {}) as { ok: boolean; dashboard?: DashboardV2 };
-          const ready = impl.ready ? await impl.ready().catch((): TemplateReadiness => ({ ready: false, reason: "Could not check whether the data is there." })) : { ready: true };
-          if (!off && r.ok && r.dashboard) setInfo((m) => ({ ...m, [t.c.id]: { panels: r.dashboard!.panels, ready } }));
-        } catch (e) { if (!off) setInfo((m) => ({ ...m, [t.c.id]: { panels: [], ready: { ready: false, reason: errText(e) } } })); }
-      })();
-    }
-    return () => { off = true; };
-  }, [templates]);
-  if (templates.length === 0) return null;
-  return (
-    <section class="db-tpls" aria-label={heading} data-testid="db-templates">
-      <h2 class="db-tpls-h">{heading}</h2>
-      <ul class="db-tpl-list">
-        {templates.map((t) => {
-          const { c, impl } = t, i = info[c.id];
-          const lacking = c.requires.filter((x) => resolveType(ctx, x).status !== "ok");
-          const kinds = [...new Set((i?.panels ?? []).map((p) => p.viz.type.split(".").pop()))];
-          const ok = !!impl && !!i?.ready.ready && lacking.length === 0;
-          return (
-            <li key={c.id} class="db-tpl" data-testid={`db-tpl-${c.id}`} data-ready={ok ? "true" : "false"}>
-              <span class="db-tpl-prev">{i ? <Thumb panels={i.panels} /> : <Skeleton height="52px" />}</span>
-              <span class="db-tpl-body"><strong>{c.title}</strong>{c.description && <span class="nb-hint">{c.description}</span>}
-                {i && i.panels.length > 0 && <span class="nb-hint" data-testid={`db-tpl-meta-${c.id}`}>{i.panels.length} panels: {kinds.join(", ")}</span>}
-                {lacking.length > 0 && <span class="nb-hint" data-testid={`db-tpl-needs-${c.id}`}>Needs {lacking.join(", ")}.</span>}
-                {i && !i.ready.ready && <span class="nb-hint" data-testid={`db-tpl-reason-${c.id}`}>{i.ready.reason}</span>}</span>
-              <span class="db-tpl-act">
-                {lacking.length > 0 && (isAdmin(ctx) ? <Button size="sm" variant="outline" onClick={() => ctx.ui.navigate("/admin/extensions?q=" + encodeURIComponent(lacking[0]!))}>Install</Button> : <span class="nb-hint">Ask an admin</span>)}
-                {i && !i.ready.ready && i.ready.action && <Button size="sm" variant="outline" data-testid={`db-tpl-action-${c.id}`} onClick={() => ctx.ui.navigate(i.ready.action!.route)}>{i.ready.action.label}</Button>}
-                <Button size="sm" variant="secondary" disabled={!ok || busy} data-testid={`db-tpl-use-${c.id}`} onClick={() => onUse(t)}>Use template</Button>
-              </span>
-            </li>
-          );
-        })}
-      </ul>
-    </section>
-  );
 }
 
 // ---------------------------------------------------------------- list
@@ -268,7 +207,7 @@ function DashboardList({ ctx }: { ctx: ExtensionContext }) {
                 ))}
               </ul>
             )}
-            <Templates ctx={ctx} templates={templates} busy={busy} onUse={(t) => void fromTpl(t)} heading="Templates" />
+            <Templates ctx={ctx} templates={templates} busy={busy} onUse={(t) => void fromTpl(t)} />
           </>
         )}
       <Dialog open={creating} onClose={() => setCreating(false)} title="New dashboard" description="Give it a name. You add panels next."

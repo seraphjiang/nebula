@@ -6,13 +6,15 @@
 import { useMemo, useRef, useState } from "preact/hooks";
 import { Badge, Button, EmptyState, Input, PageHeader } from "@nebula/ui";
 import { ApiError, type Api } from "./api";
+import type { HelpApi } from "@nebula/sdk";
+import { ShellHelpLink } from "./helplink";
 import { Alert, Loading, useAsync } from "./kit";
 import { ops } from "./ops";
 import { getCommands } from "../automation/instance";
 
 const DATASOURCES_PAGE = "/settings/datasources";
 export interface SettingsEntry { title: string; route: string; ext: string }
-interface Props { api: Api; tenant?: string; user: { id: string; name?: string; roles: string[]; scopes?: string[] }; navigate(to: string): void; entries: SettingsEntry[] }
+interface Props { help?: () => HelpApi | undefined; api: Api; tenant?: string; user: { id: string; name?: string; roles: string[]; scopes?: string[] }; navigate(to: string): void; entries: SettingsEntry[] }
 
 const go = (path: string) => { getCommands().ui("nav.go", { path }).catch(() => {}); };
 const run = (id: string, input: Record<string, unknown>) => { getCommands().ui(id, input).catch(() => {}); };
@@ -177,7 +179,7 @@ export function Settings(p: Props) {
   const version = ver.data?.version;
   return (
     <div class="nbv" data-view="settings">
-      <PageHeader title="Settings" description="Your account, API tokens, appearance, the assistant and the workspace. Install and approve extensions under Extensions." />
+      <PageHeader title="Settings" description="Your account, API tokens, appearance, the assistant and the workspace. Install and approve extensions under Extensions." actions={<ShellHelpLink help={p.help} topic="settings" section="account" />} />
       <div class="nbv-hub">
         <div role="tablist" aria-label="Settings" aria-orientation="vertical" class="nbv-hubnav" onKeyDown={onKey}>
           {SECTIONS.flatMap((s) => {

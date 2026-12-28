@@ -8,15 +8,27 @@ import type { ActionHost } from "./actions";
 import type { Controller } from "./controller";
 import type { ContextEntry } from "./context";
 
+export interface Starter { text: string; /** The prompt is about what is on the page: it works best with Send page data on. */ needsData?: boolean }
+const S = (text: string, needsData?: boolean): Starter => (needsData ? { text, needsData } : { text });
 /** Starter prompts for the empty state, by where the person is (route prefixes only; the shell never names an extension). */
-export function suggestFor(path: string): string[] {
+export function suggestFor(path: string): Starter[] {
   const p = path.replace(/\/+$/, "") || "/";
-  if (p === "/") return ["Is anything unhealthy in this workspace?", "What changed recently?", "What can you do here?"];
-  if (p.startsWith("/explorer")) return ["Why are there errors in the logs?", "Show the busiest services in the last hour", "Help me write a query"];
-  if (p.startsWith("/metrics")) return ["Which metric changed most in the last hour?", "Explain this chart", "Write a PromQL query for request errors"];
-  if (p.startsWith("/traces")) return ["Find the slowest traces", "Which service has the most errors?", "Explain this trace"];
-  if (p.startsWith("/admin") || p.startsWith("/settings")) return ["Which extensions need attention?", "What permissions did I grant?", "How do I add a data source?"];
-  return ["What can you do on this page?", "Summarize what I am looking at", "Take me somewhere useful"];
+  if (p === "/") return [S("Is anything unhealthy in this workspace?"), S("What changed recently?"), S("What can you do here?")];
+  if (p.startsWith("/explorer")) return [S("Why are there errors in the logs?", true), S("Show the busiest services in the last hour"), S("Help me write a query")];
+  if (p.startsWith("/metrics")) return [S("Which metric changed most in the last hour?"), S("Explain this chart", true), S("Write a PromQL query for request errors")];
+  if (p.startsWith("/traces")) return [S("Find the slowest traces"), S("Which service has the most errors?"), S("Explain this trace", true)];
+  if (p.startsWith("/admin") || p.startsWith("/settings")) return [S("Which extensions need attention?"), S("What permissions did I grant?"), S("How do I add a data source?")];
+  return [S("What can you do on this page?"), S("Summarize what I am looking at", true), S("Take me somewhere useful")];
+}
+/** X25.50: the starters as the chat draws them: one that needs the page's data says so while that data stays in the browser. */
+export const annotateStarters = (list: readonly Starter[], sendPageData: boolean): (string | { text: string; note: string })[] =>
+  list.map((s) => (s.needsData && !sendPageData ? { text: s.text, note: "Needs page data: turn on Send page data (above) first." } : s.text));
+/** One line that names what the model gets and what stays back, instead of two counts. */
+export function contextSummary(entries: readonly ContextEntry[]): string {
+  const META = new Set(["frontendActions", "uiComponents", "howToUse", "note"]);
+  const names = (xs: readonly ContextEntry[]) => xs.map((e) => (e.id === "route" ? `page (${e.label})` : e.label.toLowerCase())).join(", ");
+  const sent = entries.filter((e) => e.sent && !META.has(e.id)), held = entries.filter((e) => !e.sent);
+  return `Sent to the model: ${sent.length ? names(sent) : "nothing about the page"}${held.length ? `. Withheld: ${names(held)}` : ""}`;
 }
 /** What went with the most recent message: labels of what was sent and of what stayed in the browser. */
 export interface LastSent { sent: string[]; withheld: string[]; bytes: number; pageData: boolean }
@@ -56,7 +68,7 @@ function ContextBar(p: { entries: ContextEntry[]; sendPageData: boolean; onSendP
       <div class="nb-agent-chips">
         {page && <span class="nb-badge" title={page.json}>{page.label}</span>}
         <details class="nb-agent-ctx" data-testid="agent-context">
-          <summary>Sent to the model ({sent.length + (page ? 1 : 0)}{held.length ? `, ${held.length} withheld` : ""})</summary>
+          <summary data-testid="agent-context-summary">{contextSummary(p.entries)}</summary>
           <ul class="nb-agent-ctxlist">
             {[...(page ? [page] : []), ...other].map((e) => (
               <li key={e.id} data-sent={e.sent} data-ctx={e.id}>
@@ -82,7 +94,7 @@ function ContextBar(p: { entries: ContextEntry[]; sendPageData: boolean; onSendP
 
 export function Dock(p: {
   controller: Controller; registry: HostRegistry; actions: ActionHost; ui: UiState; setUi(u: Partial<UiState>, final?: boolean): void;
-  commands(): Command[]; recent(): string[]; onRan(c: Command): void; fallback(q: string): Command | undefined; onSend(text: string): void; entries: ContextEntry[]; sendPageData: boolean; onSendPageData(v: boolean): void; suggestions: string[]; lastSent?: LastSent; minWidth: number; defaultWidth: number; maxWidth(): number;
+  commands(): Command[]; recent(): string[]; onRan(c: Command): void; fallback(q: string): Command | undefined; onSend(text: string): void; entries: ContextEntry[]; sendPageData: boolean; onSendPageData(v: boolean): void; suggestions: (string | { text: string; note?: string })[]; lastSent?: LastSent; minWidth: number; defaultWidth: number; maxWidth(): number;
 }) {
   useStore(p.controller.subscribe);
   useStore((fn) => { const x = p.registry.listen(fn); return () => x.dispose(); });

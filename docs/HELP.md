@@ -12,13 +12,15 @@ An extension lists topics in its manifest (schema: `schema/extension.manifest.sc
 | `routes` | Path prefixes of the pages the topic explains (`/traces` also matches `/traces/abc`); the Help button and the `?` key use them |
 | `content` | A markdown file under the extension's own `web/` (served same origin from `/ext/<id>/<version>/web/...`) |
 | `sections` | `id` and `title` of each level 2 heading (`## Title {#id}`), the targets of deep links |
-| `videos` | `src` (`.webm`), `captions` (`.vtt`) and `transcript` (`.txt`), all required, plus `seconds` and an optional `poster` |
+| `videos` | `src` (`.webm`), `captions` (`.vtt`) and `transcript` (`.txt`), all required, plus `seconds` (whole seconds of the file; the page shows the file's own length once its metadata is there) and an optional `poster` (a still of the page, never a frame with a loading spinner) |
 
 `@nebula/sdk` `ctx.help` (`packages/sdk/src/help.ts`): `topics()`, `topic(id)`, `forRoute(path?)`, `canOpen(topic?)`, `open(topic?, section?)`, `registerViewer(open)` (permission `help:viewer`, one viewer at a time) and `onChange`. `open` returns false with no viewer or an unknown topic, so a page draws its Help link only when `canOpen(topic)` is true (`extensions/_shared/src/help-link.tsx`: `useHelp(ctx.help)` in `activate`, `<HelpLink topic section />` in the page). Pages never build an address.
 
 ## The extension
 
-Routes `/help` and `/help/:topic?s=<section>&from=<page>`, a Help button in the top bar (`contributes.topbar`), the `?` key (only when focus is on the page body or a plain shell control, so typing `?` in a field or dialog types it), commands `nebula.help.open` and `ext.nebula.help.open|topics|search`, a topic list, search over all topics, deep links that scroll to and focus the section, and a "Back to the page" button (the `from` must be a same-site path). The text of the four product topics lives in `extensions/help/web/help/*.md`.
+Routes `/help` and `/help/:topic?s=<section>&from=<page>`, a Help button in the top bar (`contributes.topbar`), the `?` key (only when focus is on the page body or a plain shell control, so typing `?` in a field or dialog types it), commands `nebula.help.open` and `ext.nebula.help.open|topics|search`, a topic list, search over all topics, deep links that scroll to and focus the section, and a "Back to the page" button (the `from` must be a same-site path). The text of the product topics lives in `extensions/help/web/help/*.md` (Getting started, Dashboards incl. the editor, templates and Share, Explorer, Metrics, Traces, Migration, Extensions, Settings). A page that is itself an extension brings its own topic: Data sources, Search, Sample data and Feedback contribute theirs from their own manifest (`extensions/<id>/web/help/*.md`, `contributes.help`). Each has a Help link in its page header (`HelpLink` in extensions, `ShellHelpLink` in `shell/views/helplink.tsx` for the shell's Settings and Extensions pages). Every core page must have a topic: `tests/unit/help.test.mjs` fails when one of the routes it lists has none, and `tests/ui/help-coverage.spec.mjs` drives the top bar button, the `?` key and the page link for each page.
+
+A page without a guide: the plain index shows a warning-toned "No guide for this page yet" naming the page (its title, passed as `page` next to `from`; display text only) and one sentence listing what the guides cover.
 
 ## Security of help content
 
@@ -40,6 +42,8 @@ The source is data: `extensions/help/tours/<id>.tour.json` (format 1, schema in 
 4. only then move the four files over the old ones and update `seconds` in the manifest. A tour that fails to validate, complete, encode or fit never touches the last good recording.
 
 `--check` runs step 2 with no recording and no pauses (what `tests/ui/help-tours.spec.mjs` does in `npm test`): it fails when a page has drifted from a tour, and a second test fails when a caption was edited without re-recording (captions, transcript and story must equal the source). Media sit under `web/media` (not beside it) because the server serves only `web/`.
+
+The page draws the captions in a line under the video (the track is loaded but hidden, so the browser does not paint it over the picture); search hits show a breadcrumb (`Topic › Section`). Posters are made from the recording with ffmpeg at 5 s (`ffmpeg -ss 5 -i x-tour.webm -frames:v 1 -vf scale=800:-1 -q:v 6 x-tour.poster.jpg`): the recorder does not write them yet.
 
 ### The general skill
 

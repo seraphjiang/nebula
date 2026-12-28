@@ -1,0 +1,507 @@
+{
+  "name": "Host USE (system metrics)",
+  "description": "Utilisation, saturation and errors of the hosts. OTel hostmetrics name -> Prometheus name queried: system.cpu.utilization -> node_cpu_seconds_total (1 - idle rate); system.memory.usage / system.memory.utilization -> node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes; system.filesystem.utilization -> node_filesystem_avail_bytes / node_filesystem_size_bytes; system.network.io / system.network.errors -> node_network_*_bytes_total / node_network_*_errs_total; system.disk.io -> node_disk_*_bytes_total; system.disk.io_time -> node_disk_io_time_seconds_total. Alert on: CPU above 85 percent for 10 minutes, memory above 90 percent, a filesystem above 85 percent (and predicted full in 4 hours), load per core above 2, any sustained network errors, disk busy above 90 percent.",
+  "tags": [
+    "sample",
+    "host",
+    "use",
+    "otel",
+    "node-exporter"
+  ],
+  "timeRange": {
+    "from": "now-3h",
+    "to": "now"
+  },
+  "variables": [],
+  "panels": [
+    {
+      "id": "about",
+      "title": "About",
+      "viz": {
+        "type": "nebula.viz.markdown",
+        "options": {
+          "text": "**USE per host**: Utilisation, Saturation, Errors. Each panel names the OpenTelemetry hostmetrics metric and the node_exporter metric it queries. Alert on: CPU above 85% for 10 min, memory above 90%, a filesystem above 85%, load per core above 2, any sustained network errors, disk busy above 90%. Demo data: worker-1..3; worker-3's `/data` volume is filling."
+        }
+      },
+      "queries": [],
+      "x": 0,
+      "y": 0,
+      "w": 12,
+      "h": 2
+    },
+    {
+      "id": "cpu",
+      "title": "CPU used",
+      "description": "OTel system.cpu.utilization (all states but idle) = node_cpu_seconds_total. Alert above 0.85 for 10 minutes.",
+      "viz": {
+        "type": "nebula.viz.stat",
+        "options": {
+          "unit": "percentunit",
+          "thresholds": [
+            {
+              "value": 0.7,
+              "tone": "warning"
+            },
+            {
+              "value": 0.85,
+              "tone": "danger"
+            }
+          ]
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "avg(1 - rate({{prefix}}node_cpu_seconds_total{mode=\"idle\"}[5m]))"
+          }
+        }
+      ],
+      "x": 0,
+      "y": 2,
+      "w": 2,
+      "h": 3
+    },
+    {
+      "id": "mem",
+      "title": "Memory used",
+      "description": "OTel system.memory.utilization (state=used) = 1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes. Alert above 0.9.",
+      "viz": {
+        "type": "nebula.viz.stat",
+        "options": {
+          "unit": "percentunit",
+          "thresholds": [
+            {
+              "value": 0.8,
+              "tone": "warning"
+            },
+            {
+              "value": 0.9,
+              "tone": "danger"
+            }
+          ]
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "1 - sum({{prefix}}node_memory_MemAvailable_bytes) / sum({{prefix}}node_memory_MemTotal_bytes)"
+          }
+        }
+      ],
+      "x": 2,
+      "y": 2,
+      "w": 2,
+      "h": 3
+    },
+    {
+      "id": "fs",
+      "title": "Fullest filesystem",
+      "description": "OTel system.filesystem.utilization = 1 - node_filesystem_avail_bytes / node_filesystem_size_bytes. Alert above 0.85.",
+      "viz": {
+        "type": "nebula.viz.stat",
+        "options": {
+          "unit": "percentunit",
+          "thresholds": [
+            {
+              "value": 0.75,
+              "tone": "warning"
+            },
+            {
+              "value": 0.85,
+              "tone": "danger"
+            }
+          ]
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "max(1 - {{prefix}}node_filesystem_avail_bytes / {{prefix}}node_filesystem_size_bytes)"
+          }
+        }
+      ],
+      "x": 4,
+      "y": 2,
+      "w": 2,
+      "h": 3
+    },
+    {
+      "id": "load",
+      "title": "Load per core",
+      "description": "Saturation. node_load1 per CPU (OTel system.cpu.load_average.1m). Alert above 2.",
+      "viz": {
+        "type": "nebula.viz.stat",
+        "options": {
+          "unit": "short",
+          "thresholds": [
+            {
+              "value": 1,
+              "tone": "warning"
+            },
+            {
+              "value": 2,
+              "tone": "danger"
+            }
+          ]
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "sum({{prefix}}node_load1) / count({{prefix}}node_cpu_seconds_total{mode=\"idle\"})"
+          }
+        }
+      ],
+      "x": 6,
+      "y": 2,
+      "w": 2,
+      "h": 3
+    },
+    {
+      "id": "neterr",
+      "title": "Network errors/s",
+      "description": "Errors. OTel system.network.errors = node_network_receive_errs_total + node_network_transmit_errs_total. Alert on any sustained value.",
+      "viz": {
+        "type": "nebula.viz.stat",
+        "options": {
+          "unit": "ops",
+          "thresholds": [
+            {
+              "value": 0.001,
+              "tone": "warning"
+            },
+            {
+              "value": 0.1,
+              "tone": "danger"
+            }
+          ]
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "sum(rate({{prefix}}node_network_receive_errs_total[5m]) + rate({{prefix}}node_network_transmit_errs_total[5m]))"
+          }
+        }
+      ],
+      "x": 8,
+      "y": 2,
+      "w": 2,
+      "h": 3
+    },
+    {
+      "id": "busy",
+      "title": "Busiest disk",
+      "description": "Saturation. OTel system.disk.io_time = node_disk_io_time_seconds_total rate. Alert above 0.9.",
+      "viz": {
+        "type": "nebula.viz.stat",
+        "options": {
+          "unit": "percentunit",
+          "thresholds": [
+            {
+              "value": 0.7,
+              "tone": "warning"
+            },
+            {
+              "value": 0.9,
+              "tone": "danger"
+            }
+          ]
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "max(rate({{prefix}}node_disk_io_time_seconds_total[5m]))"
+          }
+        }
+      ],
+      "x": 10,
+      "y": 2,
+      "w": 2,
+      "h": 3
+    },
+    {
+      "id": "cpu-node",
+      "title": "CPU used by node",
+      "description": "OTel system.cpu.utilization by host = node_cpu_seconds_total.",
+      "viz": {
+        "type": "nebula.viz.timeseries",
+        "options": {
+          "min": 0,
+          "max": 1,
+          "unit": "percentunit"
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "1 - avg by (instance) (rate({{prefix}}node_cpu_seconds_total{mode=\"idle\"}[5m]))"
+          }
+        }
+      ],
+      "x": 0,
+      "y": 5,
+      "w": 4,
+      "h": 5
+    },
+    {
+      "id": "cpu-mode",
+      "title": "CPU cores by mode",
+      "description": "OTel system.cpu.time by state = node_cpu_seconds_total by mode (cores).",
+      "viz": {
+        "type": "nebula.viz.timeseries",
+        "options": {
+          "unit": "short",
+          "stacking": "stacked"
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "sum by (mode) (rate({{prefix}}node_cpu_seconds_total{mode!=\"idle\"}[5m]))"
+          }
+        }
+      ],
+      "x": 4,
+      "y": 5,
+      "w": 4,
+      "h": 5
+    },
+    {
+      "id": "mem-node",
+      "title": "Memory used by node",
+      "description": "OTel system.memory.utilization = 1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes.",
+      "viz": {
+        "type": "nebula.viz.timeseries",
+        "options": {
+          "min": 0,
+          "max": 1,
+          "unit": "percentunit"
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "1 - {{prefix}}node_memory_MemAvailable_bytes / {{prefix}}node_memory_MemTotal_bytes"
+          }
+        }
+      ],
+      "x": 8,
+      "y": 5,
+      "w": 4,
+      "h": 5
+    },
+    {
+      "id": "fs-mount",
+      "title": "Filesystem used",
+      "description": "OTel system.filesystem.utilization = node_filesystem_avail_bytes / node_filesystem_size_bytes per mountpoint. worker-3 /data is the one filling.",
+      "viz": {
+        "type": "nebula.viz.timeseries",
+        "options": {
+          "min": 0,
+          "max": 1,
+          "unit": "percentunit"
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "1 - {{prefix}}node_filesystem_avail_bytes / {{prefix}}node_filesystem_size_bytes"
+          }
+        }
+      ],
+      "x": 0,
+      "y": 10,
+      "w": 3,
+      "h": 5
+    },
+    {
+      "id": "net",
+      "title": "Network throughput",
+      "description": "OTel system.network.io (direction receive, transmit) = node_network_receive_bytes_total, node_network_transmit_bytes_total.",
+      "viz": {
+        "type": "nebula.viz.timeseries",
+        "options": {
+          "unit": "Bps"
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "sum(rate({{prefix}}node_network_receive_bytes_total[5m]))"
+          }
+        },
+        {
+          "ref": "B",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "sum(rate({{prefix}}node_network_transmit_bytes_total[5m]))"
+          }
+        }
+      ],
+      "x": 3,
+      "y": 10,
+      "w": 3,
+      "h": 5
+    },
+    {
+      "id": "disk",
+      "title": "Disk throughput",
+      "description": "OTel system.disk.io (direction read, write) = node_disk_read_bytes_total, node_disk_written_bytes_total.",
+      "viz": {
+        "type": "nebula.viz.timeseries",
+        "options": {
+          "unit": "Bps"
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "sum(rate({{prefix}}node_disk_read_bytes_total[5m]))"
+          }
+        },
+        {
+          "ref": "B",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "sum(rate({{prefix}}node_disk_written_bytes_total[5m]))"
+          }
+        }
+      ],
+      "x": 6,
+      "y": 10,
+      "w": 3,
+      "h": 5
+    },
+    {
+      "id": "load-node",
+      "title": "Load average by node",
+      "description": "OTel system.cpu.load_average.1m = node_load1.",
+      "viz": {
+        "type": "nebula.viz.timeseries",
+        "options": {
+          "unit": "short"
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "{{prefix}}node_load1"
+          }
+        }
+      ],
+      "x": 9,
+      "y": 10,
+      "w": 3,
+      "h": 5
+    },
+    {
+      "id": "otel-cpu",
+      "title": "CPU by state (OTel names)",
+      "description": "Queries the OTel hostmetrics series directly: system.cpu.utilization -> system_cpu_utilization_ratio (unit 1 gets the _ratio suffix in the Prometheus exporter).",
+      "viz": {
+        "type": "nebula.viz.timeseries",
+        "options": {
+          "min": 0,
+          "max": 1,
+          "unit": "percentunit"
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "sum by (k8s_node_name, state) ({{prefix}}system_cpu_utilization_ratio{state=~\"user|system|iowait\"})"
+          }
+        }
+      ],
+      "x": 0,
+      "y": 15,
+      "w": 6,
+      "h": 5
+    },
+    {
+      "id": "otel-mem",
+      "title": "Memory by state (OTel names)",
+      "description": "system.memory.usage -> system_memory_usage_bytes by state (used, free, cached).",
+      "viz": {
+        "type": "nebula.viz.timeseries",
+        "options": {
+          "unit": "bytes",
+          "stacking": "stacked"
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "sum by (state) ({{prefix}}system_memory_usage_bytes)"
+          }
+        }
+      ],
+      "x": 6,
+      "y": 15,
+      "w": 6,
+      "h": 5
+    }
+  ],
+  "id": "otel-host-use",
+  "schemaVersion": 2,
+  "requires": [
+    {
+      "id": "nebula.viz.markdown"
+    },
+    {
+      "id": "nebula.viz.stat"
+    },
+    {
+      "id": "nebula.viz.timeseries"
+    }
+  ]
+}

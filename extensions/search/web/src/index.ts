@@ -4,9 +4,11 @@ import { mountApp } from "../../../_shared/src/mount";
 import { search, type Index, type Kind } from "../../../_shared/src/search-core";
 import { Search } from "./app";
 import { loadCorpus } from "./corpus";
+import { useHelp } from "../../../_shared/src/help-link";
 
 export default defineExtension({
   activate(ctx) {
+    useHelp(ctx.help);
     ctx.ui.registerRoute({ path: "/search", mount: (props) => mountApp(props, () => h(Search, { ctx, initial: props.route.query.get("q") ?? "" })) });
     ctx.ui.registerNav({ id: "search", title: "Search", route: "/search", icon: "search", order: 30 });
     ctx.ui.registerCommand({ id: "nebula.search.open", title: "Search: open", keywords: ["find", "dashboards", "queries"], run: () => ctx.ui.navigate("/search") });

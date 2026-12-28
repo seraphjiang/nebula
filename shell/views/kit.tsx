@@ -87,6 +87,7 @@ export const VIEWS_CSS = `
 .nbv-row{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;margin:0 0 16px}
 .nbv-row>.nb-field{min-width:12rem}.nbv-grow{flex:1;min-width:12rem}
 .nbv-note{display:flex;align-items:center;gap:8px;margin:0 0 10px;font-size:var(--nb-text-xs);color:var(--nb-muted-fg)}
+.nbv-scanmode{margin:0 0 12px}
 .nbv-row-actions{min-width:8rem}
 @media (max-width:640px){
 .nbv-cards{border:0;background:transparent;box-shadow:none;overflow:visible}
@@ -273,4 +274,6 @@ export const VIEWS_CSS = `
 .nbv-divider{display:flex;align-items:center;gap:12px;color:var(--nb-muted-fg);font-size:var(--nb-text-xs)}
 .nbv-divider::before,.nbv-divider::after{content:"";flex:1;height:1px;background:var(--nb-border)}
 .nbv-auth-foot{text-align:center;color:var(--nb-muted-fg);font-size:var(--nb-text-xs);margin:0}
+/* X25.54: touch targets, every control at least 40 px on a phone (the runner's minTarget budget) */
+@media (max-width:640px){.nb-section-head a.nb-link-quiet{display:inline-flex;align-items:center;min-height:40px;padding-block:8px;box-sizing:border-box}.nbv-hubtab{min-height:40px}.nbv-auth-foot a{display:inline-flex;align-items:center;min-height:40px}}
 `;

@@ -1,3 +1,4 @@
+/* @shared help-link.css */
 /* Search. Page frame and controls come from @nebula/ui; this file holds the search field and the result rows. Tokens only. */
 .sx { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .sx .nb-page-head { margin-bottom: 2px; }
@@ -49,3 +50,4 @@
 .sx-kind { flex: none; font-size: var(--nb-text-xs); color: var(--nb-muted-fg); }
 .sx-active .sx-kind { color: inherit; }
 @media (max-width: 900px) { .sx-cols { grid-template-columns: minmax(0, 1fr); } .sx-kind { display: none; } }
+@media (max-width: 640px) { .sx-chip, .sx-input { min-height: 40px; } }

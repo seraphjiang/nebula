@@ -25,11 +25,14 @@ h3.hp-h { font-size: var(--nb-text-lg); } h4.hp-h { font-size: var(--nb-text-md)
 .hp-ext svg { margin-left: 3px; vertical-align: -1px; }
 .hp-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .hp-dim { color: var(--nb-muted-fg); font-size: var(--nb-text-sm); }
+.hp-note { margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--nb-warning-border); background: var(--nb-warning-bg); color: var(--nb-fg); border-radius: var(--nb-radius); }
 .hp-toc { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; margin: 0 0 8px; }
 .hp-toc a { display: inline-flex; align-items: center; min-height: 40px; padding: 0 12px; border: 1px solid var(--nb-border); border-radius: var(--nb-radius-full); color: var(--nb-fg); text-decoration: none; font-size: var(--nb-text-sm); background: var(--nb-card); }
 .hp-toc a:hover { background: var(--nb-muted); }
-.hp-video { margin: 0 0 16px; border: 1px solid var(--nb-border); border-radius: var(--nb-radius-lg); overflow: hidden; background: var(--nb-card); }
-.hp-video video { display: block; width: 100%; max-height: 24rem; background: #000; aspect-ratio: 16 / 9; }
+.hp-video { margin: 0 0 16px; border: 1px solid var(--nb-border); border-radius: var(--nb-radius-lg); overflow: clip; background: var(--nb-card); }
+.hp-video video { display: block; width: 100%; height: auto; background: #000; aspect-ratio: 16 / 9; } /* no max-height: a box taller or wider than 16:9 shows black bars (P5-06) */
+.hp-cue { margin: 0; min-height: 1.5em; color: var(--nb-fg); font-size: var(--nb-text-sm); }
+.hp-crumb { font-size: var(--nb-text-xs); color: var(--nb-muted-fg); }
 .hp-video figcaption { padding: 8px 12px; display: flex; flex-direction: column; gap: 4px; font-size: var(--nb-text-sm); }
 .hp-vt { font-weight: 600; }
 .hp-transcript summary { cursor: pointer; display: inline-flex; align-items: center; min-height: 40px; color: var(--nb-link); }
@@ -63,5 +66,7 @@ h3.hp-h { font-size: var(--nb-text-lg); } h4.hp-h { font-size: var(--nb-text-md)
 .hp-st-item:focus-visible { outline: 2px solid var(--nb-ring); outline-offset: 1px; }
 .hp-st-t { flex: none; font-variant-numeric: tabular-nums; color: var(--nb-muted-fg); min-width: 2.4em; }
 .hp-st-item[aria-current="step"] .hp-st-t { color: inherit; }
+/* the step and its buttons stay in view while the list scrolls (P5-08) */
+@media (max-width: 760px) { .hp-st-now { position: sticky; bottom: 0; z-index: 1; background: var(--nb-card); padding: 8px 0; border-top: 1px solid var(--nb-border); } }
 @media (max-width: 760px) { .hp-story { grid-template-columns: minmax(0, 1fr); } .hp-st-list { border-left: 0; padding-left: 0; max-height: 12rem; } }
 .hp-st-btns [aria-disabled="true"] { opacity: .5; cursor: default; } /* not "disabled": a disabled button drops the keyboard focus the arrow keys work from */

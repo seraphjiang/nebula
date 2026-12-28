@@ -23,7 +23,8 @@ export function loadDoc(t: HelpTopic): Promise<Doc> {
 export const loadText = (url: string): Promise<string> =>
   fetch(url, { credentials: "same-origin" }).then(async (r) => { if (!r.ok) throw new Error("not available"); return (await r.text()).slice(0, 20_000); });
 
-export interface Hit { topic: HelpTopic; section: string; title: string; snippet: string; score: number }
+/** `crumb` says where the hit is ("Traces: find slow requests › Read a waterfall", or "Guide" for the topic itself), so two hits never look the same (P5-07). */
+export interface Hit { topic: HelpTopic; section: string; title: string; crumb: string; snippet: string; score: number }
 const norm = (s: string) => s.toLowerCase();
 
 /** Words are ANDed; a title hit counts most, then keywords, the summary and the body. Pure: tests call it with docs they built. */
@@ -36,13 +37,13 @@ export function search(q: string, topics: readonly HelpTopic[], docs: ReadonlyMa
     const doc = docs.get(t.id);
     const secs = doc?.sections ?? [];
     const topicScore = words.every((w) => head.includes(w)) ? words.reduce((n, w) => n + (norm(t.title).includes(w) ? 6 : 3), 0) : 0;
-    if (topicScore) hits.push({ topic: t, section: "", title: t.title, snippet: t.summary, score: topicScore });
+    if (topicScore) hits.push({ topic: t, section: "", title: t.title, crumb: "Guide", snippet: t.summary, score: topicScore });
     for (const s of secs) {
       const body = norm(s.text), title = norm(s.title + " " + t.title);
       if (!words.every((w) => body.includes(w) || title.includes(w))) continue;
       const score = words.reduce((n, w) => n + (norm(s.title).includes(w) ? 4 : 1), 0);
       const at = Math.max(0, body.indexOf(words.find((w) => body.includes(w)) ?? ""));
-      hits.push({ topic: t, section: s.id, title: s.title ? `${t.title}: ${s.title}` : t.title, snippet: (at > 40 ? "… " : "") + s.text.slice(Math.max(0, at - 40), at + 120).trim() + (s.text.length > at + 120 ? " …" : ""), score });
+      hits.push({ topic: t, section: s.id, title: s.title || "Introduction", crumb: t.title + " › " + (s.title || "Introduction"), snippet: (at > 40 ? "… " : "") + s.text.slice(Math.max(0, at - 40), at + 120).trim() + (s.text.length > at + 120 ? " …" : ""), score });
     }
   }
   return hits.sort((a, b) => b.score - a.score || a.title.localeCompare(b.title)).slice(0, 30);

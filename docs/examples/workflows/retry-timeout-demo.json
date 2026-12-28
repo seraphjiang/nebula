@@ -1,0 +1,22 @@
+{
+  "$schema": "../../../schema/workflow.schema.json",
+  "format": 1,
+  "id": "retry-and-timeout-demo",
+  "title": "Retry, timeout and maximum runtime demonstration",
+  "description": "A flaky query is retried with exponential backoff and jitter. A slow step times out and the run continues with a fallback. The whole run is capped.",
+  "run": { "as": { "kind": "user" }, "mode": "sync", "maxRuntimeMs": 60000, "stepTimeoutMs": 10000, "memoryMb": 64, "maxRetries": 6, "maxQueries": 10 },
+  "triggers": [{ "type": "manual" }],
+  "steps": [
+    {
+      "id": "flaky", "type": "query", "datasource": "prometheus-main", "language": "promql", "query": "up", "timeoutMs": 5000,
+      "retry": { "attempts": 4, "backoff": { "kind": "exponential", "initialMs": 200, "maxMs": 5000, "factor": 2, "jitter": true }, "on": ["timeout", "unavailable", "rate_limited"] },
+      "onError": "continue"
+    },
+    {
+      "id": "route", "type": "decision",
+      "cases": [{ "when": "${steps.flaky.status} == 'ok'", "steps": [{ "id": "done", "type": "transform", "input": "${steps.flaky.output}", "op": "limit", "args": { "rows": 10 } }] }],
+      "otherwise": [{ "id": "stop", "type": "fail", "message": "The query did not succeed within its retries." }]
+    }
+  ],
+  "outputs": { "status": "${steps.flaky.status}" }
+}

@@ -1,0 +1,28 @@
+{
+  "$schema": "../../../schema/workflow.schema.json",
+  "format": 1,
+  "id": "refresh-latency-dashboard",
+  "title": "Refresh the latency dashboard from PromQL every 5 minutes",
+  "description": "Runs one PromQL query, reshapes the series, stores them in a dataset and refreshes the dashboard that reads it.",
+  "params": {
+    "window": { "type": "duration", "default": "15m", "description": "How far back the query looks." },
+    "service": { "type": "string", "default": "checkout", "maxLength": 64 }
+  },
+  "run": { "as": { "kind": "service", "identity": "svc-dashboard-refresh" }, "mode": "async", "maxRuntimeMs": 120000, "stepTimeoutMs": 30000, "memoryMb": 128, "maxRows": 200000, "executorClass": "default" },
+  "triggers": [
+    { "type": "schedule", "everyMs": 300000, "missed": "skip" },
+    { "type": "manual" },
+    { "type": "api" }
+  ],
+  "steps": [
+    {
+      "id": "p99", "type": "query", "datasource": "prometheus-main", "language": "promql",
+      "query": "histogram_quantile(0.99, sum by (le) (rate(http_request_duration_seconds_bucket{service=\"${params.service}\"}[5m])))",
+      "from": "now-${params.window}", "to": "now", "retry": { "attempts": 3, "backoff": { "kind": "exponential", "initialMs": 500, "maxMs": 8000 }, "on": ["timeout", "unavailable"] }
+    },
+    { "id": "shape", "type": "transform", "input": "${steps.p99.output}", "op": "project", "args": { "fields": ["time", "value"] } },
+    { "id": "store", "type": "write", "target": { "kind": "dataset", "name": "latency-p99" }, "input": "${steps.shape.output}", "mode": "upsert", "key": ["time"], "idempotencyKey": "${run.id}-store" },
+    { "id": "refresh", "type": "dashboard.refresh", "resource": "latency-overview" }
+  ],
+  "outputs": { "rows": "${steps.store.rowsWritten}" }
+}

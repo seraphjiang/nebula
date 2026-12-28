@@ -1,3 +1,4 @@
+import { HelpLink } from "../../../_shared/src/help-link";
 import { ErrText } from "../../../_shared/src/errdetails";
 import { FriendlyError } from "../../../_shared/src/errdetails";
 // Settings > Data sources (extension nebula.datasources): list, add, test, edit, delete and set the default, many per type. The add/edit form
@@ -269,7 +270,7 @@ function Datasources(p: { api: Api }) {
   const addBtn = <Button data-testid="ds-add" disabled={!types.data?.length} onClick={() => setDlg({ kind: "add" })}><Icon name="plus" size={14} />Add data source</Button>;
   return (
     <div class="nbv" data-view="datasources">
-      <PageHeader title="Data sources" description="Connect the systems Nebula reads from. Mark one source per type as the default." actions={rows.length > 0 ? addBtn : undefined} />
+      <PageHeader title="Data sources" description="Connect the systems Nebula reads from. Mark one source per type as the default." actions={<>{<HelpLink topic="datasources" section="add" />}{rows.length > 0 ? addBtn : undefined}</>} />
       {failed ? <FriendlyError title="Could not load data sources" error={failed} onRetry={reload} />
         : !ready ? <Loading />
         : rows.length === 0 ? (

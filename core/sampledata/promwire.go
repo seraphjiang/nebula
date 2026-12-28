@@ -80,10 +80,21 @@ func PromSeriesOf(ms []Metric, job, prefix string, extra ...[2]string) []PromSer
 	var out []PromSeries
 	for _, m := range ms {
 		name := prefix + m.Name
-		ex := append([][2]string{{"instance", m.Labels["service"] + "-1"}, {"job", job}}, extra...)
+		inst := m.Labels["service"] + "-1"
+		labels := m.Labels
+		if v, ok := m.Labels["instance"]; ok { // infrastructure series name the node or pod that exposed them
+			inst = v
+			labels = make(map[string]string, len(m.Labels))
+			for k, lv := range m.Labels {
+				if k != "instance" {
+					labels[k] = lv
+				}
+			}
+		}
+		ex := append([][2]string{{"instance", inst}, {"job", job}}, extra...)
 		switch m.Kind {
 		case "gauge", "counter":
-			out = append(out, PromSeries{Labels: sortedPromLabels(name, m.Labels, ex...), TS: m.TS, Samples: m.Vals})
+			out = append(out, PromSeries{Labels: sortedPromLabels(name, labels, ex...), TS: m.TS, Samples: m.Vals})
 		case "histogram":
 			for j := 0; j <= len(m.Bounds); j++ {
 				le := "+Inf"
@@ -94,10 +105,10 @@ func PromSeriesOf(ms []Metric, job, prefix string, extra ...[2]string) []PromSer
 				for i := range v {
 					v[i] = m.Buckets[i][j]
 				}
-				out = append(out, PromSeries{Labels: sortedPromLabels(name+"_bucket", m.Labels, append([][2]string{{"le", le}}, ex...)...), TS: m.TS, Samples: v})
+				out = append(out, PromSeries{Labels: sortedPromLabels(name+"_bucket", labels, append([][2]string{{"le", le}}, ex...)...), TS: m.TS, Samples: v})
 			}
-			out = append(out, PromSeries{Labels: sortedPromLabels(name+"_sum", m.Labels, ex...), TS: m.TS, Samples: m.Sum},
-				PromSeries{Labels: sortedPromLabels(name+"_count", m.Labels, ex...), TS: m.TS, Samples: m.Count})
+			out = append(out, PromSeries{Labels: sortedPromLabels(name+"_sum", labels, ex...), TS: m.TS, Samples: m.Sum},
+				PromSeries{Labels: sortedPromLabels(name+"_count", labels, ex...), TS: m.TS, Samples: m.Count})
 		}
 	}
 	return out

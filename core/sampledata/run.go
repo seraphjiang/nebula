@@ -220,6 +220,9 @@ func RowsFor(d *Dataset, kind string, t Target) int64 {
 	}
 	var n int64
 	for _, m := range d.Metrics {
+		if m.Infra {
+			continue // only Prometheus stores the infrastructure sets
+		}
 		pts := int64((len(m.TS) + MetricStep - 1) / MetricStep)
 		if kind == "clickhouse" {
 			tb, _ := CHMetricRows(Metric{Kind: m.Kind})

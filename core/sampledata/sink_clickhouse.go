@@ -151,6 +151,9 @@ func (s *chSink) Write(ctx context.Context, t Target, b Batch) error {
 		}
 	case Metrics:
 		for _, m := range b.Metrics {
+			if m.Infra {
+				continue
+			}
 			if tb, r := CHMetricRows(m); tb == table {
 				rows = append(rows, r...)
 			}

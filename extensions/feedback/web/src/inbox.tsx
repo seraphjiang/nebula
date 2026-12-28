@@ -1,3 +1,4 @@
+import { HelpLink } from "../../../_shared/src/help-link";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Alert, Badge, Button, Dialog, EmptyState, Icon, Input, PageHeader, Select, Skeleton, Table } from "@nebula/ui";
 import { ErrorState, Segmented, StatusDot } from "@nebula/ui/data";
@@ -65,11 +66,12 @@ export function InboxList({ x, onOpen, onNew, onExport }: { x: InboxStore; onOpe
       {/* one title: an admin's page title is the nav entry "Feedback (n new)" in the top bar, so the page repeats only its description */}
       {st.admin ? (
         <div class="fb-head"><p class="fb-desc">{desc}</p><div class="fb-head-actions">
+          <HelpLink topic="feedback" section="send" />
           <Button variant="outline" loading={st.busy === "export"} disabled={c.total === 0} onClick={onExport} data-testid="export"><Icon name="download" size={14} />Export CSV</Button>
           <Button onClick={onNew} data-testid="new-feedback"><Icon name="plus" size={14} />Send feedback</Button>
         </div></div>
       ) : (
-        <PageHeader title={title} description={desc} actions={<Button onClick={onNew} data-testid="new-feedback"><Icon name="plus" size={14} />Send feedback</Button>} />
+        <PageHeader title={title} description={desc} actions={<><HelpLink topic="feedback" section="send" /><Button onClick={onNew} data-testid="new-feedback"><Icon name="plus" size={14} />Send feedback</Button></>} />
       )}
       <div class="fb-bar" role="search">
         <div class="fb-chips" role="group" aria-label="Status">

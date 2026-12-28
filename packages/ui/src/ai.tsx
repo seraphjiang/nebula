@@ -105,7 +105,7 @@ export interface ChatPanelProps {
   renderApproval?: (it: Extract<ChatItem, { kind: "approval" }>) => ComponentChildren;
   placeholder?: string;
   /** Starter prompts for the empty state (a click sends the text). */
-  suggestions?: string[];
+  suggestions?: (string | { text: string; note?: string })[];
   /** Headline and sentence of the empty state. */
   emptyTitle?: string; emptyText?: string;
 }
@@ -128,7 +128,7 @@ export function ChatPanel(p: ChatPanelProps) {
     <div class={cx("nb-chat")}>
       <div class="nb-chat-log" ref={log} role="log" aria-label="Conversation" tabIndex={0}>
         {!items.length && <div class="nb-chat-empty"><span class="nb-chat-empty-mark"><Icon name="sparkles" size={20} /></span><strong>{p.emptyTitle ?? "Ask the agent"}</strong><span>{p.emptyText ?? "It can look things up, propose changes and ask for your approval first."}</span>
-          {!!p.suggestions?.length && <ul class="nb-chat-suggest" aria-label="Suggested prompts">{p.suggestions.map((t) => <li key={t}><button type="button" class="nb-chat-suggestion" disabled={p.streaming} onClick={() => p.onSend(t)}><span>{t}</span><Icon name="chevron-right" size={14} /></button></li>)}</ul>}
+          {!!p.suggestions?.length && <ul class="nb-chat-suggest" aria-label="Suggested prompts">{p.suggestions.map((sg) => { const t = typeof sg === "string" ? sg : sg.text, note = typeof sg === "string" ? undefined : sg.note; return <li key={t}><button type="button" class="nb-chat-suggestion" disabled={p.streaming} onClick={() => p.onSend(t)}><span class="nb-chat-sug-text"><span>{t}</span>{note && <span class="nb-chat-sug-note">{note}</span>}</span><Icon name="chevron-right" size={14} /></button></li>; })}</ul>}
         </div>}
         {items.map((it, i) => <div key={i} style="display:contents">{renderItem(it, i === items.length - 1, p)}</div>)}
       </div>

@@ -1,0 +1,31 @@
+{
+  "$schema": "../../../schema/workflow.schema.json",
+  "format": 1,
+  "id": "slo-breach-scan",
+  "title": "Check each service against its latency objective",
+  "description": "Loops over a list of services (at most 50), queries each one and records the ones over the threshold.",
+  "params": {
+    "services": { "type": "string[]", "required": true, "maxItems": 50 },
+    "thresholdMs": { "type": "number", "default": 500, "min": 1, "max": 60000 }
+  },
+  "run": { "as": { "kind": "user" }, "mode": "async", "maxRuntimeMs": 600000, "memoryMb": 256 },
+  "triggers": [{ "type": "manual" }, { "type": "api" }],
+  "steps": [
+    {
+      "id": "each", "type": "loop", "forEach": "${params.services}", "as": "svc", "maxIterations": 50, "maxConcurrency": 4,
+      "steps": [
+        { "id": "p95", "type": "query", "datasource": "prometheus-main", "language": "promql", "query": "histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{service=\"${svc}\"}[5m]))) * 1000", "timeoutMs": 20000 },
+        {
+          "id": "check", "type": "decision",
+          "cases": [
+            { "when": "${steps.p95.output.last} > ${params.thresholdMs}", "steps": [
+              { "id": "record", "type": "write", "target": { "kind": "dataset", "name": "slo-breaches" }, "input": "${steps.p95.output}", "mode": "append", "idempotencyKey": "${run.id}-${svc}" }
+            ] }
+          ],
+          "otherwise": [{ "id": "ok", "type": "wait", "durationMs": 100 }]
+        }
+      ]
+    }
+  ],
+  "outputs": { "checked": "${steps.each.count}" }
+}
