@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -414,11 +415,36 @@ func TestChaosC9ForkedHelpersDieWithTheirWorker(t *testing.T) {
 	ctx := sess("A", "alice")
 	e.create(ctx, []byte(`{"format":1,"id":"fork","title":"F","run":{"as":{"kind":"user"},"maxRuntimeMs":30000},"steps":[{"id":"qf","type":"query","datasource":"d","language":"promql","query":"up","timeoutMs":300}]}`))
 	defer SetFault("query.begin", func(id string) Fault { return Fault{Kind: FaultFork, N: 5000} })()
+	// the most helpers alive at any time: the process cap (256 including the worker's own threads) must hold
+	var peak atomic.Int64
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-stop:
+				return
+			case <-time.After(10 * time.Millisecond):
+				if n := int64(helperProcs()); n > peak.Load() {
+					peak.Store(n)
+				}
+			}
+		}
+	}()
 	p := newProbe(e)
 	r := e.runWait(ctx, "fork", nil)
 	p.finish(t)
-	if r.Error == nil || r.Error.Class != ClassTimeout {
+	close(stop)
+	<-done
+	// Two outcomes are both safe: the step timeout fires while the worker spins (timeout), or the fork pressure at the cap takes the
+	// worker's own runtime down first (executor_lost). A worker that passed the cap exits 9, also executor_lost, so the peak count
+	// below is what proves the cap.
+	if r.State == StateSucceeded || r.Error == nil || (r.Error.Class != ClassTimeout && r.Error.Class != ClassExecutorLost) {
 		t.Fatalf("%s %+v", r.State, r.Error)
+	}
+	if peak.Load() > 300 {
+		t.Fatalf("%d helper processes alive at once; the cap is 256 per worker", peak.Load())
 	}
 	waitFor(t, "helper processes of the worker gone", func() bool { return helperProcs() == 0 })
 	consistent(t, e)

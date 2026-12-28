@@ -6,6 +6,8 @@ const (
 	seccompArch   = 0xc000003e // AUDIT_ARCH_X86_64
 	sysSocket     = 41
 	sysSocketpair = 53
+
+	seccompX32Guard = true // numbers with the x32 bit (0x40000000) name the same calls in the x32 ABI
 )
 
 // deniedSyscalls: chmod fchmod chown fchown lchown utime utimes futimesat utimensat setxattr lsetxattr fsetxattr removexattr lremovexattr

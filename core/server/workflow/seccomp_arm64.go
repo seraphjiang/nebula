@@ -6,6 +6,8 @@ const (
 	seccompArch   = 0xc00000b7 // AUDIT_ARCH_AARCH64
 	sysSocket     = 198
 	sysSocketpair = 199
+
+	seccompX32Guard = false // arm64 has no x32 numbering
 )
 
 // deniedSyscalls: setxattr lsetxattr fsetxattr removexattr lremovexattr fremovexattr fchmod fchmodat fchownat fchown utimensat ptrace

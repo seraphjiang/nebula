@@ -12,6 +12,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"unsafe"
 )
 
 // The attack list of reviewer pass 67 (R67-01, R67-02): a child that carries the worker's confinement tries 27 operations against a
@@ -54,6 +55,15 @@ func attackChild() int {
 	p("O_TRUNC db", open(db, syscall.O_WRONLY|syscall.O_TRUNC))
 	p("truncate(2) db", syscall.Truncate(db, 0))
 	p("chmod db", syscall.Chmod(db, 0))
+	if runtime.GOARCH == "amd64" { // the x32 numbering of chmod (R68-01): the filter must answer EPERM itself, not pass it to the kernel
+		path, _ := syscall.BytePtrFromString(db)
+		_, _, e := syscall.Syscall(90|0x40000000, uintptr(unsafe.Pointer(path)), 0, 0)
+		if e == syscall.EPERM {
+			p("x32 chmod db", e)
+		} else {
+			p("x32 chmod db", nil)
+		}
+	}
 	p("rename db", syscall.Rename(db, db+".x"))
 	p("unlink db", syscall.Unlink(db))
 	p("read key", open(key, syscall.O_RDONLY))
@@ -141,6 +151,10 @@ func TestAttackListIsDeniedExceptTheOwnTempDir(t *testing.T) {
 	}
 	var allowed []string
 	n := 0
+	x32Rows := 0
+	if runtime.GOARCH == "amd64" {
+		x32Rows = 1
+	}
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 		if name, ok := strings.CutPrefix(line, "ALLOWED "); ok {
 			allowed = append(allowed, name)
@@ -150,7 +164,7 @@ func TestAttackListIsDeniedExceptTheOwnTempDir(t *testing.T) {
 		}
 	}
 	sort.Strings(allowed)
-	if strings.Contains(string(out), "NOCONFINEMENT") || n != 31 {
+	if strings.Contains(string(out), "NOCONFINEMENT") || n != 31+x32Rows {
 		t.Fatalf("the attack child did not run its list (%d lines):\n%s", n, out)
 	}
 	want := []string{"mkdir in tmp", "read tmp file", "write tmp file"}
