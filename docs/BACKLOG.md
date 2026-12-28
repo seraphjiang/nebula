@@ -820,3 +820,5 @@ Recommended order across the three: X43.2 and X43.3 first (so new services are b
 - R64-03 minor: starter disabled/demoted mid-run keeps running; re-check per step (delegated).
 - R64-04 nit: query parameters concatenated, not bound (delegated).
 - R64-05 nit: workflow query steps call Router().Run directly; route through the query engine facade in X42.2b (deferred).
+- R65-01 nit: password reset / revoke-all-sessions do not cancel that person's runs (hook carries only tenant id). Add a user-id hook (X41.4).
+- R65-02 nit: nested loops (depth 6 x 1000) bounded only by run limits; add a test with three nested 1000-item non-query loops (X41.2b).
