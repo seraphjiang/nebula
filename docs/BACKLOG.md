@@ -680,3 +680,10 @@ Design done: `docs/adr/0005-security-levels-and-policy-engine.md`, `docs/SECURIT
 - [ ] R51-06 Confirm the shell gates session-only operations (grants) for in-realm extensions until X32.2 (tokens are blocked, but extensions in the shell realm run with the user's session).
 - [ ] R51-02/05 nits: snapshot only the first managed key of a run (latent, one managed key today); legacy rows that reappear after the done marker (restore, old binary) stay invisible until a manual `nebula access migrate` — document it.
 - [ ] CHANGELOG: if Search used to index other people's personal dashboards before X36.5a, say that this is a visible change.
+
+### UX review pass 6 (2026-12-28) — docs/UX-REVIEW-3.md section 16; none of X25.46–54 was started (0 of 9); every pass 5 problem re-checked still reproduces
+- [ ] X25.55 (MAJOR, P6-02) Sandbox frame: transparent background, theme and colour tokens through the bridge, height follows the panel. A sandboxed third-party viz pack draws on an opaque white box in dark mode. Evidence: docs/ux/review3/shots/P6-tp-approved-dark-390.jpg.
+- [ ] X25.56 Share dialog polish (P6-05..07, P6-12): error next to the field with a hint, group/person suggestions, intro sentence follows the selected mode, wrapping rows at 390, readable disabled Add in dark, a Help topic for Dashboards and Share (P6-01). Evidence: docs/ux/review3/video/P6-share-dashboard-1440.webm.
+- [ ] X25.57 Edit mode at 390: one title, one action row, Share and Export out of edit mode (P6-09). Evidence: docs/ux/review3/video/P6-panel-edit-390.webm.
+- [ ] X25.58 Runner: flows for Help, `?`, templates, Share and the sandboxed pack; show skips as skips (the API token flow is skipped because the build answers 501); enforce `minTarget` in the ratchet (P6-10, P6-11).
+- [ ] Pass 6 carries P6-01 (Help coverage), P6-03 (panel clipping), P6-04 (template flow), P6-08 (toast) into the open X25.46–54 items; do those first, they are older.
