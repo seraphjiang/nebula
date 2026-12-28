@@ -638,3 +638,100 @@ Median content share at 1440 at least 30%; every screen at 390 with `minTarget` 
 ### 15.8 What could not be measured
 
 A non-admin view of the fallback and of the templates (only the admin account was used, so the "Ask your admin" wording is unverified); real Prometheus and OpenSearch (fake sources only); the audio of the tour videos (the clips are silent, captions and transcript only); screen reader use; real devices; the Extensions admin time of 599 ms (single run, not repeated).
+
+## 16. Pass 6 (2026-12-28, independent re-review of main at e03b8d6)
+
+Method as in section 1: binary built from main (`npm run build:shell`, `npm run build:ext`, Go binary), `NEBULA_UI_BIN=bin/nebula.new node scripts/ux-metrics.mjs --reps=1` (64 screens, 62 task runs; numbers in `docs/ux/review3/p6/metrics.json` and `metrics.md`), then a hand walk of every page with extensions in light and dark at 1440 and 390 (about 84 captures, the useful ones kept under `docs/ux/review3/shots/P6-...`) and of the surfaces added since pass 5: the **Share dialog on Dashboards** (X36.5a), the **Help extension** again, and the **viz sandbox** for third-party packs (X32.2, R49): a pack that is not approved shows the blocked fallback, an approved one runs in the sandbox frame. Clips: `docs/ux/review3/video/P6-*.webm` (3 to 8 s, VP9, 43 to 115 KB, silent, steps paced). Captures come from a scratch script outside the repo that uses the repo harness (`scripts/lib/ux-env.mjs`, `tests/harness/server.mjs`) and the third-party fixture `tests/e2e/fixtures/viz-thirdparty`; product code was not touched. The README links only to docs and to the interactive architecture diagrams (`docs/diagrams/*.html`); those are static documentation pages and were not part of the app walk.
+
+What changed on main since pass 5 (`git diff 6b549c5 HEAD` over shell, Help, Dashboards, Sample data, viz packs and UI kit): the Share dialog and its access wiring, the viz sandbox loader and bridge, journey telemetry, a few admin touches. **None of X25.46 to X25.54 was started**: Help, templates, panel frame, scan notice, agent starters, toast and the touch target budget are as in pass 5 (section 16.4 lists which pass 5 ids still reproduce).
+
+### 16.1 Numbers against pass 5
+
+| Measure | Pass 5 | Pass 6 | Note |
+|---|---|---|---|
+| Median content share 1440 | 27.5% | 28.0% (the same script over the pass 5 json also gives 28.0%) | bar was 30%: missed |
+| Median content share 390 | 54% | 55% (same method on both: 55%) | unchanged |
+| Screens under 20% at 1440 (not counting sign-in, 404, Hello) | 5 | 3 in this run (Home empty 19, Settings tokens 19, Extensions Installed 19); Data sources 20, Inbox and Migration 21 sit just above the line | within noise of 1 point; no design change |
+| Screens at 390 with a control under 40 px | 17 | 17 | same list, no change for three passes (P6-10) |
+| Task runs | 62 of 62 | 62 of 62, but `configure:api-token` is now "skipped, this build does not issue API tokens (GET /v1/tokens answers 501)" at both widths | it still counts as a run; see P6-11 |
+| Steps: add data source 1440 / 390 | 4 / 5 | 4 / 5 | |
+| Steps: install and enable 1440 / 390 | 5 / 6 | 5 / 6 | time 1.28 s / 1.65 s against 0.77 s / 1.14 s in pass 5, single run each, likely noise |
+| Steps: policy, log to trace, feedback via nav | 3 / 2 / 4 | 3 / 2 / 4 | |
+| Time to result, reach Extensions 1440 | 599 ms | 60 ms | the pass 5 outlier is gone (first load noise) |
+
+New steps measured by hand this pass (not in the runner): share a dashboard with a group at 1440: open the row menu, Share, choose Group, type the name, Add = 5 steps, 4 once the dashboard is open (Share button on the view page); at 390 the same count with the keyboard open in between.
+
+### 16.2 Scorecard deltas (judgement)
+
+| Dimension | Pass 5 | Pass 6 | Why |
+|---|---|---|---|
+| Layout | 3.7 | 3.7 | panels clip as before (P6-03); Share dialog is tidy at 1440 |
+| Information density | 3.7 | 3.7 | flat |
+| Findability | 4.1 | 4.1 | Share is where people look (view page, row menu); Help still covers 5 pages and nothing on Dashboards or Share (P6-01) |
+| Configurability | 3.6 | 3.6 | unchanged |
+| Add data | 3.6 | 3.6 | template detour unchanged (P6-04) |
+| Correlation | 3.8 | 3.8 | 62 of 62 |
+| Consistency | 3.5 | 3.5 | toast still over dialogs (P6-08); new dialog follows the shared style |
+| Phone (390) | 3.5 | 3.5 | edit mode unchanged (P6-09); Share dialog works at 390 with small cuts (P6-06) |
+| Visualization | 3.9 | 3.8 | a sandboxed third-party pack draws on an opaque white box in dark mode and ignores the theme (P6-02) |
+| Help | 3.6 | 3.6 | no change; coverage gap is the main one |
+| Sharing (new) | n/a | 3.7 | simple model (general access plus people and groups), clear first sentence, role labels, policy line; weak: opaque errors, free-text names, truncation (P6-05 to P6-07) |
+
+### 16.3 New problems (ranked)
+
+| Id | Rank | Finding | Evidence |
+|---|---|---|---|
+| P6-01 | **major** | **Help is where pass 5 left it, and the new Share dialog has no Help at all.** The top bar Help button and the `?` key on Dashboards open the plain index of 5 topics (Getting started, Explorer, Metrics, Traces, Migration), still titled just "Help", with nothing saying that Dashboards has no guide; the same on Data sources, Settings and every other core page. A direct link to `/help/dashboards` says "There is no help page called "dashboards". Pick one below.", the only place where the wording is honest. Sharing (who can see, who can edit, why a panel stays empty without data source access) is a new concept an owner has to understand and has no guide. Carries P5-01 / X25.46. | video/P6-help-no-topic-1440.webm; shots/P6-help-from-dashboards-light-1440.jpg, P6-help-from-dashboards-light-390.jpg, P6-help-dash-light-390.jpg |
+| P6-02 | **major** | **A sandboxed third-party viz pack ignores the theme and draws on an opaque white box.** After approval the pack runs in the sandbox frame and draws; in dark mode its area is a hard white rectangle inside a dark card (390 and 1440), the pack text is in a default serif-less browser font and 16 px at the top left, the frame is about 190 px high whatever the panel height, and there is no way for the pack to learn the theme (no tokens, no `prefers-color-scheme` hint in the frame). The first-party packs next to it follow the theme. For a document that says third-party packs are allowed by default this is the first thing every person sees. Make the frame background transparent (or pass the theme and the colour tokens through the bridge) and size it to the panel body. | shots/P6-tp-approved-dark-390.jpg, P6-tp-approved-dark-1440.jpg, P6-tp-approved-light-1440.jpg |
+| P6-03 | **major** | **Panels still clip at the default height (carry P5-03 / X25.48).** On the seeded Checkout health dashboard the two top charts lose their legend (one line of the legend shows half a row), the third chart ("Total throughput") is cut mid-curve, each with the two buttons "Show data table" and "Download" taking 45 px at the top. The blocked fallback is better than in pass 5: it fits at 4 rows and the action moved to the page banner ("1 of 2 panels cannot be drawn ... Open extensions"), which is the right place. | shots/P6-dash-view-light-1440.jpg, P6-dash-view-dark-390.jpg, P6-tp-blocked-light-1440.jpg, P6-tp-blocked-dark-390.jpg |
+| P6-04 | **major** | **Templates still send you to Sample data with the wrong source selected (carry P5-02 / P5-09 / X25.47).** On a workspace with Prometheus and OpenSearch, "Install sample data" on Service RED opens the whole Sample data page with `otel-logs (opensearch)` selected although the template needs Prometheus; the only way back is the browser. "Use template" is greyed with no reason on the button. The block is still inset against the list and titled "Templates". | video/P6-template-flow-1440.webm; shots/P6-template-sampledata-light-1440.jpg, P6-dashboards-light-1440.jpg, P6-dashboards-dark-390.jpg |
+| P6-05 | minor | **Share dialog errors are blunt and move the form.** Adding a name that does not exist (or typing a group while "Person" is selected) shows one line, "that person or group cannot be added", in a red box inserted at the top of the dialog. It does not say what to check (spelling, or the Person/Group switch next to the field; the same line is shown for an unknown name and a name of the other kind, which is deliberate for security but leaves the person guessing), it starts with a lower case letter, and the box pushes the whole form 40 px down, so the field the person is typing into jumps. At 390 the box sits under the long intro and is easy to miss while the keyboard covers the lower half. Put the message next to the field, in sentence case, with a hint that covers both causes ("Check the spelling, and that Person or Group is the right kind"). | video/P6-share-dashboard-1440.webm, video/P6-share-dashboard-390.webm; shots/P6-share-error-light-1440.jpg, P6-share-added-light-390.jpg |
+| P6-06 | minor | **Share dialog truncation.** At 390 the access row shows "Group view..." (the group name cut at about 80 px while Can view and Remove take the rest); at 1280 the placeholder "Group name, for exampl" is cut inside a 180 px field because the type and role selects take 40% of the row. Let the name wrap or give the row two lines on a phone, and shorten the placeholder ("Group name"). | shots/P6-share-added-light-390.jpg, P6-share-everyone-light-1440.jpg |
+| P6-07 | minor | **Share has no people picker and the disabled Add is almost invisible in dark.** The only way to add someone is to know and type their exact user name or group name; nothing lists who exists, even for administrators of a small workspace (the dialog says "directory fallback" in the notes but the person sees only a text field). The disabled Add button in dark at 390 is dark blue on near black (contrast far under 3:1), so it looks absent; in light it is a pale purple. "Everyone in this workspace can edit" is one select away from "Only the people listed below" and changes access at once with no confirmation or sentence of the effect, while the intro still says "Only you can open it until you add people here" (shown when the option is "Everyone ... can edit" in the same dialog). Update the intro sentence with the selected mode. | shots/P6-share-light-1440.jpg, P6-share-dark-390.jpg, P6-share-everyone-light-1440.jpg |
+| P6-08 | minor | **The "5 new feedback items" toast still lands on every first load, over dialogs (carry P5-11 / X25.53).** In the Share dialog flow it sits over the lower left of the dashboard list behind the dialog and, on Sample data, over the footer of the page next to the main action. | shots/P6-share-error-light-1440.jpg, P6-template-sampledata-light-1440.jpg |
+| P6-09 | minor | **Edit mode at 390 (carry P5-10 / X25.52), now with Share in it.** Header repeats the name twice ("Checkout health" breadcrumb text over the same H1), then Export, Share, Done editing, Save wrap to a second row of four buttons; the range card is 4 rows (chips, Variables, Add panel, Refresh); panels sit two per row at 160 px with titles cut to "Re..." and "CP..."; "Show data table" and "Download" wrap to two rows. Share and Export have no place in edit mode (Share on an unsaved dashboard is also ambiguous). The top bar title is cut to "Dash...". | video/P6-panel-edit-390.webm; shots/P6-dash-edit-light-390.jpg, P6-dash-edit-dark-390.jpg |
+| P6-10 | minor | **Touch targets (carry P5-12 / X25.41, X25.54):** the same 17 screens at 390 have a control under 40 px (Home 22, Dashboard view 28, editors 18, Search 26, Settings 34 and others). Pass 5 raised the bar to "the ratchet fails the build"; `budget-ratchet.json` does not enforce `minTarget`. | p6/metrics.json |
+| P6-11 | minor | **The runner still does not cover the new surfaces (carry P5-13).** No flow for Help, the `?` key, templates, add panel per pack, Share (open, add, remove, policy) or the sandboxed pack; `configure:api-token` is skipped at both widths ("this build does not issue API tokens, the tab says so") but reported as a run and not as a skip in the 62 of 62 headline. | run log of this pass |
+| P6-12 | nit | The Share button on the view page sits between Export and Edit with the same weight; the person icon is the only hint, and the row menu entry reads "Share" without the word "access". The dialog title "Share Checkout health" has no quote marks, so a name such as "Share Q3 results" reads like a sentence. | shots/P6-share-light-1440.jpg, P6-dash-view-light-1440.jpg |
+
+Dark mode and 390 for the whole list of pages (Home, Explorer, Metrics, Traces, Dashboards view and edit, Search, Data sources, Sample data, Migration, Feedback, Settings, Extensions, Hello, Developer tools, Help index): no token or contrast failure other than the disabled Add button (P6-07) and the white sandbox box (P6-02); no horizontal page scroll at 390 on any page.
+
+### 16.4 Pass 5 items checked again
+
+| Pass 5 id | Status | Evidence |
+|---|---|---|
+| P5-01 Help coverage | open (P6-01) | video/P6-help-no-topic-1440.webm |
+| P5-02, P5-09 Templates | open (P6-04) | video/P6-template-flow-1440.webm |
+| P5-03 Panel frame | open for charts (P6-03); better for the fallback | shots/P6-dash-view-light-1440.jpg |
+| P5-04, P5-14 Scan mode notice | not re-driven; `shell/views/admin.tsx` changed by 6 lines in the range and the code path was not part of the changes, so treated as open | none |
+| P5-05 Agent starters | not re-driven, no code change | none |
+| P5-06 to P5-08 Help media, search, story step | not re-driven; `extensions/help` unchanged since pass 5 | none |
+| P5-10 Panel editor | open (P6-09) | shots/P6-dash-edit-light-390.jpg |
+| P5-11 Toast | open (P6-08) | shots/P6-share-error-light-1440.jpg |
+| P5-12, P5-13 Targets and runner | open (P6-10, P6-11) | p6/metrics.json |
+
+### 16.5 Regressions
+
+None measured in the numbers. One drop in judgement: Visualization 3.9 to 3.8 for P6-02, which is a new surface rather than a change of an old one. No fix from pass 5 has regressed; the nine pass 5 tasks were simply not started, which is the real finding of this pass: since pass 5 the work went to security, authorization and sharing, and the UX backlog is at 0 of 9.
+
+### 16.6 What improved or is good (do not regress)
+
+The Share dialog's first sentence ("Only you can open it until you add people here. People also need access to the data sources the panels use, or those panels stay empty for them.") is plain and answers the next question; "Who has access" lists You as Owner; role labels (Can view); Remove is a text button, not an icon; the dialog scrolls and keeps Done in view at 390; both themes are clean. The view page says "to view" or "to edit" for people with shared access and hides Edit and Share when they do not apply. The blocked-pack fallback is clear: banner "1 of 2 panels cannot be drawn" with the name of the pack and its state, "Open extensions" as the action, the data kept as a table, the neighbouring first-party panel unaffected. 62 of 62 tasks, Extensions reach time 60 ms.
+
+### 16.7 Proposed tasks (X25.55 and up; the Backlog is not edited by this pass)
+
+| Task | Fix | Closes | Effort |
+|---|---|---|---|
+| X25.55 | Sandbox frame: transparent background, theme and colour tokens through the bridge, height follows the panel | P6-02 | M |
+| X25.56 | Share dialog: error next to the field with a hint, group and person list or suggestions, intro sentence follows the mode, wrapping rows at 390, readable disabled Add in dark, a Help topic "Share a dashboard" | P6-05 to P6-07, P6-12, part of P6-01 | M |
+| X25.57 | Edit mode at 390: one title, one action row, Share and Export out of edit mode | P6-09 | S |
+| X25.58 | Runner: flows for Help, `?`, templates, Share and the sandboxed pack; show skips as skips; enforce `minTarget` in the ratchet | P6-10, P6-11 | M |
+| (carry) | X25.46 to X25.54 as written, in the order major first: 46, 47, 48, 49 | P6-01, P6-03, P6-04, P6-08 | M each |
+
+### 16.8 Raised bar for pass 7
+
+All of the pass 5 bar still stands (Help topic and in-page link for every core page; a template usable in 3 steps without leaving Dashboards; no panel clips text, axis, legend or action at the default size; scan mode on every install page; minTarget 40 px on all 390 screens enforced in CI; median content share 30% at 1440). New: a third-party pack looks native in both themes (no white box); a person can share a dashboard in 4 steps from the list without typing an exact name; every dialog error is next to the field and says what to check; Help has a topic for Dashboards and for sharing; at least 6 of the 9 X25.46 to X25.54 tasks closed; the UX backlog does not stay at 0 for another pass.
+
+### 16.9 What could not be measured
+
+Share between two real people (only the admin session was driven; the viewer and editor views were checked by the Playwright sharing spec, not by me); the audio of the tour videos; the README architecture diagrams as a reading experience (they are static pages outside the app); a real third-party pack from the store (only the repo fixture); screen readers and real devices; scan mode and the agent panel (not re-driven, see 16.4).
