@@ -86,6 +86,7 @@ func (s *Service) Sweep(ctx context.Context) {
 	for _, j := range jobs {
 		s.sweepJob(ctx, j, now)
 	}
+	s.lagPass(ctx, jobs, now)
 	tenants, _ := s.db.tenants(ctx)
 	for _, t := range tenants {
 		lim := s.limits(ctx, t)
@@ -112,9 +113,18 @@ func (s *Service) sweepJob(ctx context.Context, j *Job, now time.Time) {
 		return
 	case StateActive:
 	default:
+		// a job that is in review, expired or ended must not have a run still executing (X35.2f)
+		if s.hasRunning(j) {
+			why := j.StateReason
+			if why == "" {
+				why = j.State
+			}
+			s.stopRunning(ctx, j, why)
+		}
 		return
 	}
 	if !j.ExpiresAt.IsZero() && !now.Before(j.ExpiresAt) {
+		s.stopRunning(ctx, j, "expired")
 		_ = s.recordAudit(ctx, audit.Entry{Action: "job.expire", Target: "job/" + j.ID, Tenant: j.Tenant, Actor: "scheduler", Outcome: "ok", Detail: map[string]any{"reason": "lifetime"}}) // restricting: applied even when the row fails
 		s.setJob(ctx, j, func(x *Job) { x.State, x.StateReason = StateExpired, "lifetime" })
 		return
@@ -125,7 +135,18 @@ func (s *Service) sweepJob(ctx context.Context, j *Job, now time.Time) {
 		}
 		_ = s.recordAudit(ctx, audit.Entry{Action: "job.review", Target: "job/" + j.ID, Tenant: j.Tenant, Actor: "scheduler", Outcome: "denied", Detail: map[string]any{"reason": reason}})
 		s.setJob(ctx, j, func(x *Job) { x.State, x.StateReason = move, reason })
+		s.stopRunning(ctx, j, reason)
 		return
+	}
+	// the live identity check (revoked or disabled identity, demoted binder, changed binding) for a job whose run is executing: the next
+	// trigger would be denied, so the run that is going must not carry on under an authority that is gone (X35.2f)
+	if s.hasRunning(j) {
+		if why := s.mintForRun(ctx, j, "sweep"); why != "" && why != "unavailable" && why != "bad_request" {
+			_ = s.recordAudit(ctx, audit.Entry{Action: "job.review", Target: "job/" + j.ID, Tenant: j.Tenant, Actor: "scheduler", Outcome: "denied", Detail: map[string]any{"reason": why}})
+			s.setJob(ctx, j, func(x *Job) { x.State, x.StateReason = StatePendingReview, why })
+			s.stopRunning(ctx, j, why)
+			return
+		}
 	}
 	s.missedPass(ctx, j, now)
 }

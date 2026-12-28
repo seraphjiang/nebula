@@ -180,6 +180,9 @@ type Options struct {
 	TrustedProxies func() []netip.Prefix
 	Log            *slog.Logger
 	Now            func() time.Time
+	// OnHealth is called when the lag state of a tenant changes (ok, scheduler_lag, scheduler_down), from the core sweep, not from any provider
+	// (X35.7d). The server wires it to the notification path and the /healthz field. It must not block.
+	OnHealth func(tenantID, from string, now LagHealth)
 }
 
 // Service is the scheduler core.
@@ -207,6 +210,7 @@ type Service struct {
 	// replays counts replays per key per hour for the replay alarm (more than 20 an hour raises a health warning).
 	replayMu sync.Mutex
 	replays  map[string]*replayCount
+	lag      lagTable
 }
 
 type replayCount struct {
