@@ -839,3 +839,7 @@ Recommended order across the three: X43.2 and X43.3 first (so new services are b
   - X25.74 done: Share people box says "People cannot be listed on this server; type the exact sign-in name." (admin) or a short typed-name hint when the directory is unavailable.
   - X25.75 done: P8-06 (Help), P8-07 (sign-in error plain, Details), P8-08 (banner leaves after Run or an edit), P8-09 ("Data source" label, a setting with a default no longer opens Advanced, preview hint). Remaining: P8-10 console 404 for `/v1/extensions/<id>/versions` (the request is the probe; needs a server answer of 200 with an empty list, not changed here); the install dialog already has the disabled hint (`install-disabled-hint`).
   - X25.76 done: P8-11 spacing and the share wording, P8-12 Hello says it is the isolation sample (colours stay, the e2e test pins them), P8-13 an all-unsigned workspace is one neutral line and counts 0. Remaining: P8-11 console 404 for `templates:provision` (the storage read of a missing key).
+
+### Reviewer pass 66 (process executor), all delegated to the X41.2b agent, merge blocked until fixed
+- R66-01 major: worker not confined in the filesystem (Landlock or mount namespace + fresh /proc; noFilesystem in requiredIsolation; fix 6.6 doc claims).
+- R66-02 minor: no RLIMIT_NPROC/pid cap. R66-03 minor: Kill can signal a reused pid. R66-04 nit: frame bound fixed 20 MiB, decoded before size check. R66-05 nit: default executor fails every run on hosts without user namespaces; probe and log at startup.
