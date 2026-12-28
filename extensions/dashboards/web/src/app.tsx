@@ -377,17 +377,21 @@ function DashboardView({ ctx, id }: { ctx: ExtensionContext; id: string }) {
   const canShare = !!access && (access.mine.includes("share") || access.mine.includes("admin"));
   return (
     <div class="db" data-testid="dashboard">
-      <PageHeader title={dash.name} breadcrumbs={[{ label: "Dashboards", onClick: () => ctx.ui.navigate("/dashboards") }, { label: dash.name }]}
+      <PageHeader title={dash.name} breadcrumbs={[{ label: "Dashboards", onClick: () => ctx.ui.navigate("/dashboards") }]}
         description={<>{n} {n === 1 ? "panel" : "panels"}{scope === "tenant" ? <> <i class="db-dot" aria-hidden="true">·</i> <span data-testid="db-access-state">{access?.ownedByMe === false && !access.workspace ? (readOnly ? "shared with you to view" : "shared with you to edit") : "shared"}</span></> : null}{dash.updatedAt ? <> <i class="db-dot" aria-hidden="true">·</i> saved {ago(dash.updatedAt)}</> : null}</>}
         actions={<>
-          <Button variant="outline" onClick={() => setExp(true)}>Export</Button>
-          {canShare && <Button variant="outline" data-testid="db-share" onClick={() => setSharing(true)}><Icon name="user" size={14} />Share</Button>}
+          {/* X25.57 (P6-09): Export and Share belong to the saved dashboard; edit mode keeps one action row, Done editing and Save */}
+          {!editing && <Button variant="outline" onClick={() => setExp(true)}>Export</Button>}
+          {canShare && !editing && <Button variant="outline" data-testid="db-share" onClick={() => setSharing(true)}><Icon name="user" size={14} />Share</Button>}
           {readOnly ? <Button variant="outline" data-testid="db-copy" onClick={() => void (async () => { const c = { ...dash, id: newId(dash.name), name: dash.name + " (copy)", updatedAt: new Date().toISOString() }; try { await ctx.storage.set("user", DASH_PREFIX + c.id, c); ctx.ui.navigate("/dashboards/" + c.id + "?edit=1"); } catch (e) { setErr(errText(e)); } })()}>Save a copy</Button> : <>
             <Button variant={editing ? "secondary" : "outline"} aria-pressed={editing} onClick={() => setEditing((e) => !e)}>{editing ? "Done editing" : "Edit"}</Button>
             {(editing || dirty) && <Button onClick={() => void save()} disabled={!dirty}>Save</Button>}</>}
         </>} />
       <DataToolbar label="Dashboard options" actions={<>
         {dirty && <Badge tone="warning" dot>Unsaved changes</Badge>}
+        {/* X25.57: the edit buttons share the row of Refresh, so the card is two rows on a phone, not four */}
+        {editing && <Button size="sm" variant="outline" data-testid="db-vars" onClick={() => setEditVars(true)}>Variables{dash.variables.length ? ` (${dash.variables.length})` : ""}</Button>}
+        {editing && <Button size="sm" data-testid="db-add-panel" onClick={addNew}><Icon name="plus" size={14} />Add panel</Button>}
         <Button variant="outline" size="sm" onClick={() => setTick((t) => t + 1)}><Icon name="refresh" size={14} />Refresh</Button>
       </>}>
         <ToolbarGroup label="Time range"><RangePicker value={dash.timeRange} validate={rangeError} label="Dashboard time range" onChange={(r) => change((d) => ({ ...d, timeRange: r }))} /></ToolbarGroup>
@@ -399,8 +403,6 @@ function DashboardView({ ctx, id }: { ctx: ExtensionContext; id: string }) {
           </ToolbarGroup>
         ))}
         {editing && <ToolbarGroup label="Name" grow><Input aria-label="Dashboard name" value={dash.name} onInput={(e) => change((d) => ({ ...d, name: (e.currentTarget as HTMLInputElement).value }))} /></ToolbarGroup>}
-        {editing && <Button size="sm" variant="outline" data-testid="db-vars" onClick={() => setEditVars(true)}>Variables{dash.variables.length ? ` (${dash.variables.length})` : ""}</Button>}
-        {editing && <Button size="sm" data-testid="db-add-panel" onClick={addNew}><Icon name="plus" size={14} />Add panel</Button>}
       </DataToolbar>
       <div aria-live="polite" class="db-live">{err && <Alert tone="danger">{humanError(err).summary}</Alert>}{msg && !err && <span class="nb-hint db-saved"><Icon name="check" size={14} />{msg}</span>}</div>
       {needs.length > 0 && (
@@ -500,5 +502,5 @@ function PanelBody({ ctx, panel, range, values, tick, height, report, onFix, onB
     );
   }
   if (!res) return <div class="gp-state" role="status" aria-label="Loading panel">{busy ? <Skeleton lines={3} /> : null}</div>;
-  return <div class="gp-scroll" style={{ height: height + "px" }} data-state="ready"><PanelViz ctx={ctx} panel={panel} result={res} height={Math.max(100, height - 30)} onSwitch={onFix} onBrush={onBrush} /></div>;
+  return <div class="gp-scroll" style={{ height: "100%" }} data-state="ready"><PanelViz ctx={ctx} panel={panel} result={res} height={Math.max(60, height)} fill onSwitch={onFix} onBrush={onBrush} /></div>;
 }

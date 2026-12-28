@@ -66,7 +66,7 @@ import { buildShell, root } from "../../scripts/build.mjs";
 // X32.2 (sandboxed frame runtime for third-party visualization packs): the frame host, the bridge validator and the channel (shell/viz/sandbox/, about 5.6 KB gzip) are one lazy
 // chunk fetched only when a panel uses a pack that runs in a frame; the loader proxy adds a little to the viz loader chunk. Total measured 165905 -> 172059 B gzip, so the total budget
 // goes 163 -> 169 KB. Initial app, login and lazy screens did not move (the frame host is not on any first paint path).
-const BUDGET = { initialApp: 31 * 1024, initialLogin: 37.4 * 1024, loginWithKit: 37.4 * 1024, lazyScreens: 84 * 1024, total: 169 * 1024, kit: 60.5 * 1024 };
+const BUDGET = { initialApp: 31 * 1024, initialLogin: 37.4 * 1024, loginWithKit: 37.4 * 1024, lazyScreens: 84 * 1024, total: 169 * 1024, kit: 61.5 * 1024 }; // X25.48 (panel tools menu in kit-ui-viz, compact fallback, tabbable data table): kit files 60.5 -> 61.2 KB gzip, budget 61.5
 const out = join(root, "dist/shell");
 const gz = (f) => gzipSync(readFileSync(join(out, f)), { level: 9 }).length;
 const bare = (f) => [...readFileSync(join(out, f), "utf8").matchAll(/(?:^|[;}])\s*(?:import|export)\s*(?:[^"'`;]*?from)?\s*"((?:@nebula\/|preact)[^"]*)"/g)].map((m) => kitFiles[m[1]]).filter(Boolean);

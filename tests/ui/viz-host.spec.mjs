@@ -107,7 +107,7 @@ test.describe("phone (390 px)", () => {
   for (const theme of ["light", "dark"]) for (const s of ["ok", "missing", "none", "error"]) {
     test(`${s}: no overflow, 40 px targets, 12 px text (${theme})`, async ({ page }, info) => {
       await open(page, s, theme);
-      if (s === "ok") { await page.getByTestId("viz-data-toggle").click(); await page.getByTestId("viz-download").click(); }
+      if (s === "ok") { await page.getByTestId("viz-tools").click(); await expect(page.getByTestId("viz-data-toggle")).toBeVisible(); }
       const r = await issues(page);
       expect(r.overflow, "horizontal page scroll").toBe(false);
       expect(r.small, "controls under 40 px").toEqual([]);
@@ -136,15 +136,19 @@ test("the type is drawn in its own shadow root, gets the page theme, and the hos
 
 test("data table, CSV download with formula escaping, keyboard and Escape", async ({ page }) => {
   await open(page, "ok");
+  const tools = page.getByTestId("viz-tools");
+  await tools.focus(); await page.keyboard.press("Enter");
   const toggle = page.getByTestId("viz-data-toggle");
+  await expect(tools).toHaveAttribute("aria-expanded", "true");
   await toggle.focus(); await page.keyboard.press("Enter");
-  await expect(toggle).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("[data-testid=viz-data] table tbody tr")).toHaveCount(2);
-  await page.getByTestId("viz-download").focus(); await page.keyboard.press("Enter");
-  await expect(page.getByTestId("viz-download")).toHaveAttribute("aria-expanded", "true");
+  await expect(tools).toHaveAttribute("aria-expanded", "false"); // the menu closes after the choice and focus returns to the button
+  await expect(tools).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
   await page.keyboard.press("Escape");
-  await expect(page.getByTestId("viz-download")).toHaveAttribute("aria-expanded", "false");
-  await page.getByTestId("viz-download").click();
+  await expect(tools).toHaveAttribute("aria-expanded", "false");
+  await tools.click();
   const [dl] = await Promise.all([page.waitForEvent("download"), page.locator("[data-export=csv]").click()]);
   expect(dl.suggestedFilename()).toBe("Requests.csv");
   const text = readFileSync(await dl.path(), "utf8");

@@ -113,7 +113,10 @@ export function mountFrame(d: SandboxDeps, p: SandboxPackInfo, root: ShadowRoot,
   iframe.setAttribute("loading", "eager");
   iframe.setAttribute("title", `${p.title} (third party visualization, sandboxed)`);
   iframe.setAttribute("data-sandbox-frame", p.extension);
-  iframe.style.cssText = "border:0;display:block;width:100%;height:100%;contain:strict;isolation:isolate;color-scheme:normal;background:transparent";
+  iframe.style.cssText = "border:0;display:block;width:100%;height:100%;contain:strict;isolation:isolate;background:transparent";
+  // X25.55: the element's colour-scheme must equal the one the frame document uses (the runtime sets it from the same theme); a mismatch makes the browser paint an opaque white canvas. Hidden until the pack has drawn, so the unthemed first paint never shows.
+  const scheme = (m: string | undefined) => { iframe.style.colorScheme = m === "dark" ? "dark" : "light"; };
+  scheme(props.theme?.mode); iframe.style.opacity = "0";
   iframe.style.width = props.size.width + "px"; iframe.style.height = props.size.height + "px";
 
   let channel: FrameChannel | undefined, loads = 0, done = false, mounted = false;
@@ -140,7 +143,7 @@ export function mountFrame(d: SandboxDeps, p: SandboxPackInfo, root: ShadowRoot,
         if (!m.types.includes(p.id)) { report({ state: "error", message: `The pack did not register ${p.id}.` }); stop(undefined); break; }
         if (!mounted) { mounted = true; channel?.send("mount", { typeId: p.id, props: serial(cur) }); channel?.expectRendered(); }
         break;
-      case "rendered": break;
+      case "rendered": iframe.style.opacity = ""; break;
       case "event": try { cur.emit(m.event as unknown as VizEventLike); } catch { /* host handler */ } break;
       case "state": try { cur.onState?.(m.state); } catch { /* host handler */ } break;
       case "report": report({ state: m.state, message: m.message }); break;
@@ -194,6 +197,7 @@ export function mountFrame(d: SandboxDeps, p: SandboxPackInfo, root: ShadowRoot,
       cur = { ...cur, ...u, emit: u.emit ?? cur.emit, report: u.report ?? cur.report, onState: u.onState ?? cur.onState };
       const { emit: _e, report: _r, onState: _o, ...data } = u; void _e; void _r; void _o;
       pending = { ...pending, ...data };
+      if (u.theme) scheme(u.theme.mode);
       if (!flush) flush = setTimeout(sendUpdate, 16); // coalesced: the latest data wins
     },
     resize(size) { iframe.style.width = size.width + "px"; iframe.style.height = size.height + "px"; if (mounted) channel?.send("resize", { size }); },

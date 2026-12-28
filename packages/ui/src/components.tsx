@@ -84,11 +84,12 @@ export function Breadcrumbs(p: { items: Crumb[] }) {
     <nav class="nb-crumbs" aria-label="Breadcrumb">
       <ol>
         {p.items.map((c, i) => {
-          const last = i === p.items.length - 1;
+          // the last crumb is the current page, unless it has somewhere to go: then it is the way back (a detail page whose title is the H1 lists only its parent)
+          const last = i === p.items.length - 1 && !c.href && !c.onClick;
           return (
             <li key={i}>
               {last ? <span aria-current="page">{c.label}</span> : <a href={c.href ?? "#"} onClick={c.onClick && ((e) => { e.preventDefault(); c.onClick!(); })}>{c.label}</a>}
-              {!last && <Icon name="chevron-right" size={14} />}
+              {i < p.items.length - 1 && <Icon name="chevron-right" size={14} />}
             </li>
           );
         })}

@@ -4,7 +4,7 @@
   "title": "Controls",
   "description": "Inputs that set dashboard variables: option lists, ranges, text.",
   "icon": "sliders",
-  "category": "basic",
+  "category": "text",
   "aliases": [
     "osd:input_control_vis",
     "grafana:variable"

@@ -21,6 +21,8 @@ export interface PanelVizProps {
   panel: PanelV2;
   result: QueryResult;
   height: number;
+  /** The box is as high as the element around it (a panel body), not `height` px: the frame of the panel decides, so nothing is cut. */
+  fill?: boolean;
   mode?: VizProps["mode"];
   /** Reserved: "Switch type" in the fallback (the panel menu opens the editor). */
   onSwitch?: () => void;
@@ -34,7 +36,7 @@ export function PanelViz(p: PanelVizProps) {
   const admin = !!p.ctx.user?.scopes?.includes("admin") || !!p.ctx.user?.roles?.includes("admin");
   const go = (q: string) => p.ctx.ui.navigate("/admin/extensions?q=" + encodeURIComponent(q));
   return (
-    <div class="vz-box" style={{ height: Math.max(100, p.height) + "px" }} data-testid="viz-box">
+    <div class="vz-box" style={p.fill ? { height: "100%" } : { height: Math.max(100, p.height) + "px" }} data-testid="viz-box">
       <VizHost viz={p.ctx.viz} type={p.panel.viz.type} version={p.panel.viz.version} options={p.panel.viz.options} frames={p.result.frames as never}
         title={p.panel.title} mode={p.mode === "preview" ? "preview" : "view"} toolbar={p.mode !== "preview"} admin={admin} timeRange={p.timeRange} variables={p.variables}
         onBrush={(r) => p.onBrush?.(r.from, r.to)}

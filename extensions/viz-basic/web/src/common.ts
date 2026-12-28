@@ -126,3 +126,17 @@ export function singles(frames: readonly Frame[], r: Reducer): { name: string; v
   }
   return out;
 }
+
+/** X25.48 (P5-03): how high the legend of `names` is at this width, so the plot gives up exactly that much and every series stays listed.
+ * A legend row is 22 px (40 px for touch); more than `maxRows` rows scroll inside their own box instead of being cut by the panel. */
+export function legendBox(names: readonly string[], width: number, maxRows = 3): { height: number; rows: number } {
+  const touch = width <= 640, rowH = touch ? 40 : 22, avail = Math.max(80, width - 8);
+  let rows = 1, used = 0;
+  for (const n of names) {
+    const w = Math.min(320, 34 + n.length * 6.4) + 8; // swatch, padding, name at 11 px, gap
+    if (used && used + w > avail) { rows++; used = 0; }
+    used += w;
+  }
+  const shown = Math.min(rows, maxRows);
+  return { height: shown * rowH + 6, rows };
+}

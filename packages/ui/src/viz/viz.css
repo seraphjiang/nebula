@@ -1,7 +1,7 @@
 /* @nebula/ui/viz: styles of the visualization host (toolbar, stage, fallback). Loaded only with the viz entry. Colours are kit tokens only
    (docs/THEMING.md); the types draw inside their own shadow root and read the same variables. */
 @layer nb-base {
-.nbv { display: flex; flex-direction: column; gap: 8px; width: 100%; height: 100%; min-width: 0; color: var(--nb-fg); font-size: var(--nb-text-sm); }
+.nbv { position: relative; display: flex; flex-direction: column; gap: 8px; width: 100%; height: 100%; min-width: 0; color: var(--nb-fg); font-size: var(--nb-text-sm); }
 .nbv-bar { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .nbv-grow { flex: 1 1 auto; }
 .nbv-switch { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
@@ -11,21 +11,34 @@
 .nbv-btn[aria-pressed="true"] { background: var(--nb-accent); color: var(--nb-accent-fg); border-color: var(--nb-primary); }
 .nbv-btn:disabled { color: var(--nb-muted-fg); cursor: not-allowed; }
 .nbv-menu { position: static; }
-.nbv-menu-list { position: absolute; right: 0; top: calc(100% + 4px); z-index: 5; list-style: none; margin: 0; padding: 4px; min-width: 180px; background: var(--nb-card); border: 1px solid var(--nb-border); border-radius: var(--nb-radius); box-shadow: var(--nb-shadow-2); display: flex; flex-direction: column; gap: 2px; }
+/* X25.48: the panel tools are one overlay button in the top right corner of the panel; the stage keeps the whole body */
+.nbv-tools { position: absolute; top: 2px; right: 2px; z-index: 4; }
+.nbv-tools-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; min-height: 28px; padding: 0 6px; background: color-mix(in srgb, var(--nb-card) 88%, transparent); }
+.nbv-menu-h { padding: 6px 10px 2px; font-size: var(--nb-text-xs); color: var(--nb-muted-fg); }
+.nbv-menu-list { position: absolute; right: 0; top: calc(100% + 4px); z-index: 50; list-style: none; margin: 0; padding: 4px; min-width: 180px; background: var(--nb-card); border: 1px solid var(--nb-border); border-radius: var(--nb-radius); box-shadow: var(--nb-shadow-2); display: flex; flex-direction: column; gap: 2px; }
 .nbv-item { width: 100%; text-align: left; border-color: transparent; background: transparent; }
-.nbv-stage { position: relative; flex: 1 1 auto; min-height: 220px; min-width: 0; overflow: hidden; }
+.nbv-stage { position: relative; flex: 1 1 auto; min-height: 160px; min-width: 0; overflow: hidden; }
 .nbv-mount { position: absolute; inset: 0; }
 .nbv-loading { position: absolute; inset: 0; padding: 8px; background: var(--nb-card); }
+.nbv-stage[hidden] { display: none; }
 .nbv-data, .nbv-table { min-width: 0; max-height: 320px; overflow: auto; border: 1px solid var(--nb-border); border-radius: var(--nb-radius-sm); }
 .nbv-note { margin: 4px 8px; color: var(--nb-muted-fg); font-size: 12px; }
 .nbv-pick { display: inline-flex; gap: 6px; align-items: center; margin: 6px 8px; font-size: 12px; color: var(--nb-muted-fg); }
-.nbv-fallback { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.nbv-data { flex: 1 1 auto; min-height: 0; max-height: none; }
+/* the fallback fills the body, shows its action first and scrolls instead of clipping (X25.48, P5-03) */
+.nbv-fallback { display: flex; flex-direction: column; gap: 8px; min-width: 0; flex: 1 1 auto; min-height: 0; overflow: auto; }
+.nbv-fallback .nb-empty { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-start; text-align: left; gap: 4px 12px; padding: 10px 12px; }
+.nbv-fallback .nb-empty-icon { width: 32px; height: 32px; margin: 0; flex: none; }
+.nbv-fallback .nb-empty-title { flex: 1 1 12rem; }
+.nbv-fallback .nb-empty-desc { flex: 1 1 100%; max-width: none; }
+.nbv-fallback .nb-empty-actions { flex: 1 1 100%; margin-top: 2px; justify-content: flex-start; }
 .nbv-fallback .nbv-switch { padding: 0 4px; }
 .nbv-empty { min-height: 160px; }
 .nbv-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* phone and touch: 40 px targets (X25.27) */
 @media (pointer: coarse), (max-width: 640px) {
   .nbv-btn { min-height: 40px; padding: 0 14px; }
+  .nbv-tools-btn { min-width: 40px; }
   .nbv-menu-list { min-width: min(240px, 100%); }
 }
 @media (prefers-reduced-motion: no-preference) { .nbv-loading { animation: nbv-in .15s ease-out; } }

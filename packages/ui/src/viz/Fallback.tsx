@@ -60,7 +60,7 @@ export function Fallback(p: FallbackProps) {
   const t = fallbackText(p);
   const frames = (p.frames ?? []).filter((f) => f?.fields?.length);
   return (
-    <div class="nbv-fallback" data-testid="viz-fallback" data-state={p.state} role={p.state === "error" ? "alert" : "group"} aria-label={p.title ? `${p.title}: ${t.headline}` : t.headline}>
+    <div class="nbv-fallback" tabIndex={0} data-testid="viz-fallback" data-state={p.state} role={p.state === "error" ? "alert" : "group"} aria-label={p.title ? `${p.title}: ${t.headline}` : t.headline}>
       <EmptyState title={t.headline} description={t.detail} icon={p.state === "error" || p.state === "incompatible" ? "alert-triangle" : p.state === "none" ? "puzzle" : "ban"} tone={p.state === "error" ? "danger" : "neutral"}
         actions={<>
           {t.action === "install" && p.type && <Button size="sm" onClick={() => p.onInstall?.(p.type!)} data-testid="viz-fallback-install">Install</Button>}
