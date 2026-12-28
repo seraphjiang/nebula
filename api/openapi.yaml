@@ -2362,7 +2362,7 @@ paths:
       summary: Scheduled jobs the caller may read.
       x-nebula-mcp: { readOnly: true }
       responses:
-        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/SchedulerJob" } } } } } } }
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/SchedulerJob" } }, health: { $ref: "#/components/schemas/SchedulerHealth" } } } } } }
         default: { $ref: "#/components/responses/Error" }
     post:
       operationId: createJob
@@ -2463,6 +2463,23 @@ paths:
         content: { application/json: { schema: { type: object, additionalProperties: false, required: [until, reason], properties: { until: { type: string, format: date-time }, reason: { type: string, minLength: 1, maxLength: 200 } } } } }
       responses:
         "200": { description: The job, content: { application/json: { schema: { $ref: "#/components/schemas/SchedulerJob" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/jobs/{id}/approve:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" } }
+    post:
+      operationId: approveJob
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: write
+      tags: [scheduler]
+      summary: Approve the stored version of a job. Needs write and a signed-in session. Send the `hash` of the version the approver was shown; a job changed since answers 409. Step-up at standard and strict, four eyes at hardened (fail closed); a workflow job also needs execute of the author and the approver on the workflow; a job of an identity kind needs a live binding for exactly this version.
+      parameters:
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [hash], properties: { hash: { type: string, maxLength: 128 } } } } }
+      responses:
+        "200": { description: The approved job, content: { application/json: { schema: { $ref: "#/components/schemas/SchedulerJob" } } } }
         default: { $ref: "#/components/responses/Error" }
   /v1/jobs/{id}/resume:
     parameters:
@@ -4010,6 +4027,18 @@ components:
         binding: { type: object }
         policy: { type: object }
         version: { type: integer }
+        stateUntil: { type: string, format: date-time, description: When a pause ends. }
+        expiresAt: { type: string, format: date-time }
+        nextRun: { type: string, format: date-time, description: The next occurrence of the schedules (absent when the job does not run, or has none). }
+        notScheduled: { type: boolean, description: The clock refused this job (provider incident); it stays active but nothing will start it. }
+        lastRun: { $ref: "#/components/schemas/SchedulerRun" }
+    SchedulerHealth:
+      type: object
+      required: [state]
+      properties:
+        state: { enum: [ok, provider_degraded, provider_incident] }
+        detail: { type: string }
+        refused: { type: array, items: { type: string } }
     SchedulerRun:
       type: object
       required: [id, jobId, state]
@@ -4021,4 +4050,13 @@ components:
         reason: { type: string }
         triggerSource: { type: string }
         scheduledFor: { type: string, format: date-time }
+        attempt: { type: integer }
+        startedBy: { type: string }
+        createdAt: { type: string, format: date-time }
+        startedAt: { type: string, format: date-time }
+        finishedAt: { type: string, format: date-time }
+        nextAttemptAt: { type: string, format: date-time }
+        errorCode: { type: string }
+        errorMessage: { type: string }
+        resultSummary: { type: string }
     # <<< schemas:X35.2
