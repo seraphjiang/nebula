@@ -3,20 +3,21 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Alert, Badge, Button, Checkbox, Dialog, Icon, Input, Select, Tabs } from "@nebula/ui";
 import {
-  COMMON_FIELDS, KINDS, KIND_BY_TYPE, PARAM_TYPES, RUN_AS, enumText, getAt, getField, insertStep, keyOf, kindLabel, moveStep, newStep, paramRows, parseEnum, parseField, problemsFor, problemsUnder,
+  COMMON_FIELDS, KINDS, KIND_BY_TYPE, PARAM_TYPES, RUN_AS, enumText, getAt, getField, insertStep, keyOf, kindLabel, moveStep, newStep, paramRows, parseEnum, parseField, problemsFor, problemsUnder, slugify,
   readField, removeStep, setAt, setField, slotsOf, stepName, stepSummary, walk, type Def, type Field, type Json, type Path, type Plain, type Slot,
 } from "./model";
 
 const same = (a: Path | null, b: Path | null) => !!a && !!b && keyOf(a) === keyOf(b);
 
 export interface EditorProps {
-  def: Def; onChange: (d: Def) => void; problems: Plain[]; checking: boolean; readOnly: boolean; isNew: boolean;
+  def: Def; onChange: (d: Def) => void; problems: Plain[]; hidden?: boolean; checking: boolean; readOnly: boolean; isNew: boolean;
   datasources: string[]; sel: Path | null; onSel: (p: Path | null) => void;
 }
 
 // ---------- problems ----------
 
-export function ProblemList({ problems, checking, onPick }: { problems: Plain[]; checking: boolean; onPick: (p: Path) => void }) {
+export function ProblemList({ problems, checking, onPick, hidden }: { problems: Plain[]; checking: boolean; onPick: (p: Path) => void; hidden?: boolean }) {
+  if (hidden) return null;
   if (!problems.length) return <p class="wf-ok" data-testid="valid" role="status"><Icon name={checking ? "refresh" : "check-circle"} size={14} />{checking ? "Checking..." : "No problems found. The server accepts this definition."}</p>;
   return (
     <div class="wf-problems" data-testid="problems" role="status" aria-label={`${problems.length} ${problems.length === 1 ? "problem" : "problems"} to fix`}>
@@ -24,7 +25,7 @@ export function ProblemList({ problems, checking, onPick }: { problems: Plain[];
       <ul>{problems.map((p, i) => (
         <li key={i} data-testid="problem" data-code={p.code}>
           <span class="wf-prob-text" title={`Rule ${p.code}`}>{p.text}</span>
-          {p.detail && <span class="wf-prob-detail"> {p.detail}</span>}
+          {p.detail && <details class="wf-prob-more"><summary>Details</summary><span class="wf-prob-detail">{p.detail}</span></details>}
           {p.step && <Button size="sm" variant="ghost" onClick={() => onPick(p.step as Path)}>Go to the step</Button>}
         </li>
       ))}</ul>
@@ -143,7 +144,7 @@ export function Inspector({ p }: { p: EditorProps }) {
     <section class="wf-insp" data-testid="inspector" aria-labelledby="wf-insp-h">
       <h3 id="wf-insp-h" class="wf-insp-h" tabIndex={-1} ref={head}>{stepName(step)}</h3>
       <p class="wf-note">{kind?.what}</p>
-      {mine.length > 0 && <div class="wf-insp-probs" data-testid="step-problems">{mine.map((m, k) => <Alert key={k} tone="danger"><span title={`Rule ${m.code}`}>{m.text}</span>{m.detail && <span class="wf-prob-detail"> {m.detail}</span>}</Alert>)}</div>}
+      {mine.length > 0 && <div class="wf-insp-probs" data-testid="step-problems">{mine.map((m, k) => <Alert key={k} tone="danger"><span title={`Rule ${m.code}`}>{m.text}</span>{m.detail && <details class="wf-prob-more"><summary>Details</summary><span class="wf-prob-detail">{m.detail}</span></details>}</Alert>)}</div>}
       <div class="wf-fields" key={keyOf(path)}>
         {fields.map((f) => <FieldInput key={f.key} f={f} def={p.def} path={path} ro={ro} onChange={p.onChange} datasources={p.datasources} probs={mine} />)}
       </div>
@@ -244,7 +245,7 @@ export function Settings({ def, onChange, ro, isNew }: { def: Def; onChange: (d:
   return (
     <div class="wf-settings" data-testid="settings">
       <div class="wf-fields">
-        <Input label="Title" value={String(def.title ?? "")} disabled={ro} required data-testid="wf-title" onInput={(e: Event) => onChange(setAt(def, ["title"], (e.target as HTMLInputElement).value))} />
+        <Input label="Title" value={String(def.title ?? "")} disabled={ro} required data-testid="wf-title" onInput={(e: Event) => { const t = (e.target as HTMLInputElement).value; const follow = isNew && (!def.id || def.id === slugify(String(def.title ?? ""))); onChange(follow ? setAt(setAt(def, ["title"], t), ["id"], slugify(t)) : setAt(def, ["title"], t)); }} />
         <Input label="Id" value={String(def.id ?? "")} disabled={ro || !isNew} required data-testid="wf-id" hint={isNew ? "Lowercase letters, digits and hyphens. It cannot change after the first save." : "The id cannot change."}
           onInput={(e: Event) => onChange(setAt(def, ["id"], (e.target as HTMLInputElement).value))} />
         <div class="wf-wide"><Input label="Description (optional)" value={String(def.description ?? "")} disabled={ro} onInput={(e: Event) => onChange(setAt(def, ["description"], (e.target as HTMLInputElement).value || undefined))} /></div>
@@ -308,7 +309,7 @@ export function Editor(p: EditorProps & { tab: string; onTab: (t: string) => voi
         { id: "settings", label: "Settings", content: <Settings def={p.def} onChange={p.onChange} ro={p.readOnly} isNew={p.isNew} /> },
         { id: "json", label: "JSON", content: <JsonTab def={p.def} onApply={p.onChange} ro={p.readOnly} /> },
       ]} />
-      <ProblemList problems={p.problems} checking={p.checking} onPick={(s) => { p.onTab("steps"); p.onSel(s); }} />
+      <ProblemList hidden={p.hidden} problems={p.problems} checking={p.checking} onPick={(s) => { p.onTab("steps"); p.onSel(s); }} />
     </div>
   );
 }

@@ -73,5 +73,19 @@
   .wf-step, .wf-add-grant .nb-field, .wf-name a { min-height: 40px; }
   .wf-add-grant .nb-field { min-width: 0; flex: 1 1 100%; }
   .wf-acts { white-space: normal; }
+  /* the list becomes one card per workflow: title, runs-as, last run, then Run and Edit as 40 px buttons (P9-03) */
+  .wf-cards { overflow: visible; border: 0; background: none; }
+  .wf-cards .wf-table, .wf-cards tbody, .wf-cards tr, .wf-cards th, .wf-cards td { display: block; width: auto; }
+  .wf-cards thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .wf-cards tr { border: 1px solid var(--nb-border); border-radius: var(--nb-radius-lg); background: var(--nb-card); padding: 6px 4px; margin-bottom: 10px; }
+  .wf-cards tbody tr + tr > * { border-top: 0; }
+  .wf-cards td[data-label]:not([data-label=""])::before { content: attr(data-label) ": "; color: var(--nb-muted-fg); }
+  .wf-cards .wf-acts { display: flex; gap: 8px; text-align: left !important; }
+  .wf-cards .wf-acts .nb-btn { flex: 1 1 0; min-height: 40px; }
   .wf-page .nb-tab { min-height: 40px; }
 }
+.wf-prob-more { display: inline-block; margin-left: 6px; }
+.wf-prob-more summary { cursor: pointer; color: var(--nb-muted-fg); font-size: var(--nb-text-xs); min-height: 24px; }
+.wf-prob-more .wf-prob-detail { display: block; }
+@media (max-width: 600px) { .wf-prob-more summary { min-height: 40px; display: inline-flex; align-items: center; } }
+.wf-neutral { color: var(--nb-muted-fg); }

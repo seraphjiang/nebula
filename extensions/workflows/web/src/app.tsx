@@ -7,7 +7,7 @@ import { ago } from "../../../_shared/src/ago";
 import { Editor } from "./editor";
 import { History, RunBadge, RunView, StartForm } from "./run";
 import { Who } from "./who";
-import { wfPath, blankWorkflow, can, clone, plainProblem, said, slugify, type Access, type Def, type Path, type Plain, type Said } from "./model";
+import { wfPath, blankWorkflow, can, clone, plainProblem, said, slugify, tidyProblems, type Access, type Def, type Path, type Plain, type Said } from "./model";
 import type { Api, RunRec, WorkflowRow } from "./store";
 
 export type Tab = "edit" | "run" | "runs" | "who";
@@ -39,20 +39,20 @@ export function WorkflowList({ api, nav }: { api: Api; nav: Nav }) {
   const create = <Button onClick={() => nav.go("/workflows/new")} data-testid="wf-new"><Icon name="plus" size={14} />New workflow</Button>;
   return (
     <div class="wf-page" data-testid="workflows">
-      <PageHeader title="Workflows" description="Chain queries, reshaping, writes and refreshes into steps that run on their own, and follow how each run went." actions={<><HelpLink topic="workflows" section="list" />{create}</>} />
+      <PageHeader title="Workflows" description="Chain queries, reshaping, writes and refreshes into steps that run on their own, and follow how each run went." actions={<><HelpLink topic="workflows" section="list" />{rows && rows.length > 0 && create}</>} />
       {err ? <ErrorState title="Could not load workflows" message={err.text} onRetry={() => void load()} retrying={loading} testId="load-error" />
         : !rows ? <div data-testid="loading"><Skeleton lines={5} /></div>
         : !rows.length ? <div data-testid="empty"><EmptyState icon="bolt" title="No workflows yet" description="A workflow is a list of steps: ask a data source a question, reshape the rows, save them, then refresh a dashboard. Start with one step and add more." actions={create} /></div>
         : (
-          <div class="wf-scroll" tabIndex={0} role="region" aria-label="Workflows">
+          <div class="wf-scroll wf-cards" tabIndex={0} role="region" aria-label="Workflows">
             <table class="wf-table" data-testid="wf-table"><caption class="nb-sr">Workflows and how their last run went</caption>
               <thead><tr><th scope="col">Workflow</th><th scope="col">Runs as</th><th scope="col">Last run</th><th scope="col"><span class="nb-sr">Actions</span></th></tr></thead>
               <tbody>{rows.map((w) => { const r = last[w.id]; return (
                 <tr key={w.id} data-testid="wf-row" data-id={w.id}>
                   <th scope="row" class="wf-name"><a href={wfPath(w.id)} onClick={(e) => { e.preventDefault(); nav.go(wfPath(w.id)); }} data-testid={`wf-open-${w.id}`}>{w.title || w.id}</a><span class="wf-id">{w.id}</span></th>
-                  <td>{w.runAs === "creator" ? "Its creator" : w.runAs === "service" ? "A service" : "Whoever starts it"}</td>
-                  <td data-testid={`wf-last-${w.id}`}>{r === undefined ? <span class="wf-note">Checking...</span> : r ? <><RunBadge state={r.state} /> <span class="wf-note">{ago(r.startedAt ?? r.createdAt)}</span></> : <span class="wf-note">Not run yet</span>}</td>
-                  <td class="wf-acts"><Button size="sm" variant="outline" onClick={() => nav.go(wfPath(w.id, "run"))} aria-label={`Run ${w.title || w.id}`} data-testid={`wf-run-${w.id}`}>Run</Button><Button size="sm" variant="ghost" onClick={() => nav.go(wfPath(w.id))} aria-label={`Edit ${w.title || w.id}`}>Edit</Button></td>
+                  <td data-label="Runs as">{w.runAs === "creator" ? "Its creator" : w.runAs === "service" ? "A service" : "Whoever starts it"}</td>
+                  <td data-label="Last run" data-testid={`wf-last-${w.id}`}>{r === undefined ? <span class="wf-note">Checking...</span> : r ? <><RunBadge state={r.state} /> <span class="wf-note">{ago(r.startedAt ?? r.createdAt)}</span></> : <span class="wf-note">Not run yet</span>}</td>
+                  <td class="wf-acts" data-label=""><Button size="sm" variant="outline" onClick={() => nav.go(wfPath(w.id, "run"))} aria-label={`Run ${w.title || w.id}`} data-testid={`wf-run-${w.id}`}>Run</Button><Button size="sm" variant="ghost" onClick={() => nav.go(wfPath(w.id))} aria-label={`Edit ${w.title || w.id}`}>Edit</Button></td>
                 </tr>); })}</tbody>
             </table>
           </div>
@@ -94,7 +94,7 @@ export function WorkflowPage({ api, id, tab, runId, nav, drafts }: { api: Api; i
   const key = id;
   const [def, setDef] = useState<Def | null>(() => drafts.get(key)?.def ?? (isNew ? blankWorkflow() : null));
   const [version, setVersion] = useState(() => drafts.get(key)?.version ?? 0);
-  const [saved, setSaved] = useState(() => drafts.get(key)?.saved ?? (isNew ? "" : ""));
+  const [saved, setSaved] = useState(() => drafts.get(key)?.saved ?? (isNew ? JSON.stringify(blankWorkflow()) : ""));
   const [access, setAccess] = useState<Access | null>(null);
   const [loadErr, setLoadErr] = useState<Said | null>(null);
   const [problems, setProblems] = useState<Plain[]>([]);
@@ -108,6 +108,7 @@ export function WorkflowPage({ api, id, tab, runId, nav, drafts }: { api: Api; i
   const [starting, setStarting] = useState(false);
   const [startErr, setStartErr] = useState<Said | null>(null);
   const [tick, setTick] = useState(0);
+  const [going, setGoing] = useState(false);
   const [ds, setDs] = useState<string[]>([]);
   const dirty = !!def && JSON.stringify(def) !== saved;
   useEffect(() => { if (def) drafts.set(key, { def, version, saved }); }, [def, version, saved]);
@@ -132,7 +133,7 @@ export function WorkflowPage({ api, id, tab, runId, nav, drafts }: { api: Api; i
   useEffect(() => {
     if (!def) return;
     const my = ++seq.current; setChecking(true);
-    const t = setTimeout(() => { api.validate(def).then((ps) => { if (my === seq.current) { setProblems(ps.map((p) => plainProblem(p, def))); setChecking(false); } }).catch((e) => { if (my === seq.current) { setChecking(false); setProblems([{ code: "", text: said(e).text, detail: "", path: "/", step: null, field: "" }]); } }); }, 400);
+    const t = setTimeout(() => { api.validate(def).then((ps) => { if (my === seq.current) { setProblems(tidyProblems(ps.map((p) => plainProblem(p, def)), def)); setChecking(false); } }).catch((e) => { if (my === seq.current) { setChecking(false); setProblems([{ code: "", text: said(e).text, detail: "", path: "/", step: null, field: "" }]); } }); }, 400);
     return () => clearTimeout(t);
   }, [def]);
 
@@ -169,6 +170,8 @@ export function WorkflowPage({ api, id, tab, runId, nav, drafts }: { api: Api; i
   if (!def) return <div class="wf-page" data-testid="loading"><Skeleton lines={6} /></div>;
 
   const blocking = problems.length > 0;
+  // a new workflow does not open red: problems show once the person has typed something (P9-02)
+  const hideProblems = isNew && !dirty;
   const title = String(def.title || (isNew ? "New workflow" : id));
   const why = canRun ? "" : isNew ? "Save the workflow first." : "You cannot run this workflow. Someone who can share it needs to give you \"Can run it\" (see Who can run it).";
   const toTab = (t: string) => { if (t === "edit") nav.go(isNew ? "/workflows/new" : wfPath(id)); else nav.go(wfPath(id, t)); };
@@ -176,13 +179,13 @@ export function WorkflowPage({ api, id, tab, runId, nav, drafts }: { api: Api; i
     { id: "edit", label: "Edit" }, { id: "run", label: "Run" }, { id: "runs", label: "Runs" }, { id: "who", label: "Who can run it" },
   ];
   const body = tab === "edit" ? (
-    <Editor def={def} onChange={change} problems={problems} checking={checking} readOnly={!canWrite} isNew={isNew} datasources={ds} sel={sel} onSel={setSel} tab={etab} onTab={setEtab} />
+    <Editor def={def} onChange={change} problems={hideProblems ? [] : problems} hidden={hideProblems} checking={checking} readOnly={!canWrite} isNew={isNew} datasources={ds} sel={sel} onSel={setSel} tab={etab} onTab={setEtab} />
   ) : tab === "run" ? (
     <div class="wf-runtab">
       {dirty && <Alert tone="info">You have unsaved changes. A run uses the last saved version.</Alert>}
       {startErr && <Alert tone="danger"><span data-testid="start-error">{startErr.text}</span></Alert>}
-      <StartForm key={String(version)} def={def} canRun={canRun} busy={starting} onStart={(p) => void start(p)} why={why} />
-      {runId && <RunView api={api} runId={runId} canCancel onChanged={() => setTick((n) => n + 1)} />}
+      <StartForm key={String(version)} going={going} def={def} canRun={canRun} busy={starting} onStart={(p) => void start(p)} why={why} />
+      {runId && <RunView api={api} runId={runId} canCancel onState={setGoing} onChanged={() => setTick((n) => n + 1)} />}
     </div>
   ) : tab === "runs" ? (
     runId ? <RunView api={api} runId={runId} canCancel onBack={() => nav.go(wfPath(id, "runs"))} onChanged={() => setTick((n) => n + 1)} /> : <History api={api} id={id} refresh={tick} onOpen={(r) => nav.go(wfPath(id, "runs", r))} />
@@ -199,7 +202,7 @@ export function WorkflowPage({ api, id, tab, runId, nav, drafts }: { api: Api; i
           </>}</>} />
       {saveErr && <Alert tone="danger"><span data-testid="save-error">{saveErr.text}</span>{saveErr.status === 409 && <> <Button size="sm" variant="outline" onClick={() => { drafts.delete(key); setDef(null); void load(); }}>Reload</Button></>}</Alert>}
       {note && <Alert tone="success"><span data-testid="save-note">{note}</span></Alert>}
-      {tab === "edit" && blocking && canWrite && <p class="wf-note" data-testid="save-blocked">Saving is off until the problems below are fixed.</p>}
+      {tab === "edit" && blocking && canWrite && (hideProblems ? <p class="wf-note" data-testid="save-blocked">Give the workflow a title to begin.</p> : <p class="wf-note" data-testid="save-blocked">Saving is off until the problems below are fixed.</p>)}
       <Tabs label="Workflow" value={tab} onChange={toTab} tabs={tabs.map((t) => ({ id: t.id, label: t.label, content: t.id === tab ? <div class="wf-body">{body}</div> : null }))} />
       <Dialog open={del} onClose={() => setDel(false)} title="Delete this workflow?" description={`"${title}" is removed for everyone. Runs in progress are cancelled. Past runs are kept for a while, then removed.`}
         actions={<><Button variant="ghost" onClick={() => setDel(false)}>Keep it</Button><Button variant="danger" loading={busy} onClick={() => void remove()} data-testid="wf-delete-confirm">Delete workflow</Button></>} />

@@ -47,7 +47,8 @@ test.describe("Workflows extension", () => {
     await expect(page.getByTestId("empty")).toContainText("No workflows yet");
     await expect(page.getByTestId("empty")).not.toContainText(/X41|milestone|WORKFLOWS\.md/);
     await checkA11y(page, testInfo);
-    await page.getByTestId("wf-new").first().click();
+    await expect(page.getByTestId("wf-new")).toHaveCount(1); // P9-14: one button in the empty state, not two
+    await page.getByTestId("wf-new").click();
     await expect(page).toHaveURL(/\/workflows\/new$/);
     await context.close();
   });
@@ -239,8 +240,11 @@ test.describe("Workflows extension", () => {
     expect(puts, "nothing is sent before Allow to run is confirmed").toEqual([]);
     await e.page.getByTestId("grant-add").click();
     await e.page.getByTestId("grant-confirm").click();
-    await expect(e.page.getByTestId("who-error")).toContainText("cannot be added");
-    await expect(e.page.getByTestId("who-error")).not.toContainText(/\/v1\/|[{}]/);
+    // P9-06: the refusal is shown inside the dialog (the overlay would hide anything behind it), capitalised, and the dialog stays open
+    await expect(e.page.getByRole("dialog").getByTestId("allow-error")).toContainText(/^That person or group cannot be added/);
+    await expect(e.page.getByTestId("allow-error")).not.toContainText(/\/v1\/|[{}]/);
+    await expect(e.page.locator("#wf-names-user")).toHaveCount(1); // the people list the Share dialog also offers
+    await e.page.getByRole("button", { name: "Cancel" }).click();
     await expect(e.page.getByTestId("who-none")).toBeVisible();
     await e.context.close();
     // someone with only the Run permission cannot read the definition (404) but can start it: the page says so and offers a plain box
@@ -349,6 +353,88 @@ test.describe("Workflows extension", () => {
     await page.getByTestId("wf-delete-confirm").click();
     await expect(page).toHaveURL(/\/workflows$/);
     expect((await call("editor", "GET", "/v1/workflows/throwaway")).status).toBe(404);
+    await context.close();
+  });
+
+  test("a new workflow opens calm, and the id follows the title until it is edited (P9-02, P9-07)", async ({ browser }) => {
+    const { page, context } = await open(browser, "/workflows/new");
+    await expect(page.getByTestId("editor")).toBeVisible();
+    await expect(page.getByTestId("problems")).toHaveCount(0);
+    await expect(page.getByTestId("dirty")).toHaveCount(0);
+    await expect(page.getByTestId("save-blocked")).toContainText("Give the workflow a title");
+    await page.getByRole("tab", { name: "Settings" }).click();
+    await page.getByTestId("wf-title").fill("Nightly Rollup");
+    await expect(page.getByTestId("wf-id")).toHaveValue("nightly-rollup");
+    await page.getByTestId("wf-id").fill("my-own-id");
+    await page.getByTestId("wf-title").fill("Nightly Rollup 2");
+    await expect(page.getByTestId("wf-id")).toHaveValue("my-own-id"); // an id the person typed is left alone
+    await expect(page.getByTestId("dirty")).toBeVisible();
+    await context.close();
+  });
+
+  test("validation names the step and the field once each, with the server's own words behind Details (P9-02)", async ({ browser }) => {
+    const { page, context } = await open(browser, "/workflows/new");
+    await page.getByRole("tab", { name: "Settings" }).click();
+    await page.getByTestId("wf-title").fill("Empty query");
+    await page.getByRole("tab", { name: /^Steps/ }).click();
+    await page.getByTestId("add-step").first().selectOption("query");
+    await page.getByTestId("add-step").first().selectOption("transform");
+    const items = page.getByTestId("problem");
+    await expect(items.first()).toBeVisible();
+    const texts = (await items.allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
+    expect(texts.some((t) => /^Step query-\d+ \(Query\): Data source is required\./.test(t)), texts.join(" | ")).toBe(true);
+    expect(texts.some((t) => /^Step transform-\d+ \(Reshape rows\): Input is required\./.test(t)), texts.join(" | ")).toBe(true);
+    const bare = await items.locator(".wf-prob-text").allInnerTexts();
+    expect(new Set(bare).size, "no line twice").toBe(bare.length);
+    expect(bare.join(" ")).not.toContain("incomplete or not in the expected shape");
+    await context.close();
+  });
+
+  test("the list is one card per workflow at 390 px, with Run and Edit fully visible and 40 px high (P9-03)", async ({ browser }) => {
+    const { page, context } = await open(browser, "/workflows", "editor", 390);
+    const row = page.getByTestId("wf-row").first();
+    await expect(row).toBeVisible();
+    const id = await row.getAttribute("data-id");
+    const vw = page.viewportSize().width;
+    for (const b of [page.getByTestId(`wf-run-${id}`), row.getByRole("button", { name: /^Edit / })]) {
+      const box = await b.boundingBox();
+      expect(box.x, "starts inside the screen").toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width, "ends inside the screen").toBeLessThanOrEqual(vw);
+      expect(box.height).toBeGreaterThanOrEqual(40);
+    }
+    expect(await page.locator(".wf-scroll").first().evaluate((el) => el.scrollWidth <= el.clientWidth + 1), "the list does not scroll sideways").toBe(true);
+    await context.close();
+  });
+
+  test("a run shows names not ids, a cancel is calm, and Run now waits while a run is going (P9-04, P9-05)", async ({ browser }) => {
+    await call("editor", "POST", "/v1/workflows", wf("slow-one", "Slow one", [{ id: "w1", type: "wait", durationMs: 40000 }], { run: { as: { kind: "user" }, maxRuntimeMs: 120000 } }));
+    const { page, context } = await open(browser, "/workflows/slow-one/run");
+    await page.getByTestId("run-start").click();
+    await expect(page.getByTestId("run-view")).toBeVisible();
+    await expect(page.getByTestId("run-view")).toContainText("you (started by hand)");
+    await expect(page.getByTestId("run-start")).toBeDisabled();
+    await expect(page.getByTestId("run-going")).toContainText("A run is already going");
+    await page.getByTestId("run-cancel").click();
+    await page.getByTestId("run-cancel-confirm").click();
+    await expect(page.getByTestId("run-cancelled")).toContainText(/^You cancelled this run( at \d|\.)/);
+    await expect(page.getByTestId("run-err")).toHaveCount(0);
+    await expect(page.getByTestId("run-view")).not.toContainText(/\bu_[0-9a-f]{6}/);
+    await expect(page.getByTestId("run-start")).toBeEnabled();
+    await page.getByRole("tab", { name: "Runs", exact: true }).click();
+    await expect(page.getByTestId("history-row").first()).toContainText("you");
+    await expect(page.getByTestId("history")).not.toContainText(/\bu_[0-9a-f]{6}/);
+    await context.close();
+  });
+
+  test("Approve as me shows its refusal inside the dialog in plain words, also when this server cannot ask again (P9-01)", async ({ browser }) => {
+    await call("editor", "POST", "/v1/workflows", wf("needs-step-up", "Needs step up", [{ id: "w1", type: "wait", durationMs: 100 }], { run: { as: { kind: "creator", delegation: "nightly" }, maxRuntimeMs: 60000 } }));
+    const { page, context } = await open(browser, "/workflows/needs-step-up/who");
+    // the server refuses the preview (step-up is not available here); the words stay inside the dialog, which cannot approve
+    await page.getByTestId("approve").click();
+    const err = page.getByRole("dialog").getByTestId("approve-error");
+    await expect(err).toContainText("this server cannot ask for that yet");
+    await expect(err).toContainText("Approval is not available here.");
+    await expect(page.getByTestId("approve-confirm")).toBeDisabled();
     await context.close();
   });
 

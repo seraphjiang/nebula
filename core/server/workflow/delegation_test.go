@@ -485,3 +485,38 @@ func TestR71CalledWorkflowMustBeReadable(t *testing.T) {
 		}
 	}
 }
+
+// R72-01: the binding hash covers grandchildren, so the approver must be able to read those too.
+func TestR72GrandchildMustBeReadable(t *testing.T) {
+	e, pp := delegEnv(t, "open")
+	pp.set("bob", "read", "write", "query")
+	alice, bob := sess("A", "alice"), sess("A", "bob")
+	e.create(bob, []byte(`{"format":1,"id":"grand","title":"Grand","run":{"as":{"kind":"user"},"maxRuntimeMs":30000},"steps":[{"id":"w","type":"wait","durationMs":100}]}`))
+	e.create(alice, []byte(`{"format":1,"id":"mid","title":"Mid","run":{"as":{"kind":"user"},"maxRuntimeMs":30000},"steps":[{"id":"c","type":"workflow.call","workflow":"grand"}]}`))
+	e.create(alice, []byte(strings.Replace(r71Parent, `"workflow":"child"`, `"workflow":"mid"`, 1)))
+	w, _ := e.s.Get(alice, "parent", 0)
+	for _, dry := range []bool{true, false} {
+		x, err := e.s.CreateDelegation(alice, "parent", DelegationRequest{Version: w.Version, BindingHash: "x", DryRun: dry})
+		var ae *apierr.Error
+		if !errors.As(err, &ae) || ae.Status != 403 || ae.Code != "child_not_readable" || !strings.Contains(ae.Message, "grand") || x != nil {
+			t.Fatalf("dry=%v: a workflow two calls down that the approver cannot read must refuse: %v %+v", dry, err, x)
+		}
+	}
+	if ds, _ := e.s.ListDelegations(alice, "parent"); len(ds) != 0 {
+		t.Fatalf("recorded %+v", ds)
+	}
+}
+
+// R72-02: a wrong hash with no children map says the preview is out of date and names no workflow.
+func TestR72WrongHashWithoutChildrenNamesNoChild(t *testing.T) {
+	e, _ := delegEnv(t, "open")
+	alice := sess("A", "alice")
+	e.create(alice, []byte(r71Child))
+	e.create(alice, []byte(r71Parent))
+	w, _ := e.s.Get(alice, "parent", 0)
+	_, err := e.s.CreateDelegation(alice, "parent", DelegationRequest{Version: w.Version, BindingHash: "deadbeef"})
+	var ae *apierr.Error
+	if !errors.As(err, &ae) || ae.Status != 409 || ae.Code != "preview_outdated" || strings.Contains(ae.Message, "child") {
+		t.Fatalf("got %v", err)
+	}
+}

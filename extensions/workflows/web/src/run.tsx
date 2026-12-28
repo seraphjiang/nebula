@@ -2,14 +2,15 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Alert, Badge, Button, Checkbox, Dialog, EmptyState, Icon, Input, Select, Skeleton } from "@nebula/ui";
 import { ago } from "../../../_shared/src/ago";
-import { buildParams, duration, errorClass, initialValues, isDone, runAsText, runState, said, startFields, stepState, type Def, type Said } from "./model";
+import { buildParams, duration, errorClass, initialValues, isDone, personName, runAsText, runState, said, startFields, triggerText, stepState, type Def, type Said } from "./model";
+import { useDirectory } from "./names";
 import type { Api, RunRec, StepOut, StepRec } from "./store";
 
 export const RunBadge = ({ state }: { state?: string }) => { const s = runState(state); return <Badge tone={s.tone} dot>{s.label}</Badge>; };
 
 // ---------- start form ----------
 
-export function StartForm({ def, canRun, busy, onStart, why }: { def: Def; canRun: boolean; busy: boolean; onStart: (params: Record<string, unknown>) => void; why: string }) {
+export function StartForm({ def, canRun, busy, onStart, why, going }: { def: Def; canRun: boolean; busy: boolean; going?: boolean; onStart: (params: Record<string, unknown>) => void; why: string }) {
   const fields = startFields(def);
   const [vals, setVals] = useState(() => initialValues(fields));
   const [errs, setErrs] = useState<Record<string, string>>({});
@@ -40,7 +41,8 @@ export function StartForm({ def, canRun, busy, onStart, why }: { def: Def; canRu
         })}
       </div>
       <div class="wf-row">
-        <Button type="submit" loading={busy} disabled={!canRun} data-testid="run-start"><Icon name="send" size={14} />Run now</Button>
+        <Button type="submit" loading={busy} disabled={!canRun || !!going} data-testid="run-start"><Icon name="send" size={14} />Run now</Button>
+        {going && canRun && <span class="wf-note" data-testid="run-going">A run is already going. Wait for it to finish, or cancel it.</span>}
         {!canRun && <span class="wf-note" data-testid="run-why">{why}</span>}
       </div>
     </form>
@@ -72,13 +74,16 @@ function Output({ api, runId, s }: { api: Api; runId: string; s: StepRec }) {
   );
 }
 
-export function RunView({ api, runId, onChanged, canCancel, onBack }: { api: Api; runId: string; onChanged?: () => void; canCancel: boolean; onBack?: () => void }) {
+export function RunView({ api, runId, onChanged, canCancel, onBack, onState }: { api: Api; runId: string; onChanged?: () => void; onState?: (running: boolean) => void; canCancel: boolean; onBack?: () => void }) {
   const [run, setRun] = useState<RunRec | null>(null);
   const [err, setErr] = useState<Said | null>(null);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [actErr, setActErr] = useState<Said | null>(null);
   const alive = useRef(true);
+  const dir = useDirectory(api);
+  const [mine, setMine] = useState(false);
+  useEffect(() => { onState?.(!!run && !isDone(run.state)); return () => onState?.(false); }, [run?.state]);
   useEffect(() => {
     alive.current = true; setRun(null); setErr(null);
     let timer: ReturnType<typeof setTimeout> | undefined, n = 0;
@@ -96,7 +101,7 @@ export function RunView({ api, runId, onChanged, canCancel, onBack }: { api: Api
   }, [api, runId]);
   const cancel = async () => {
     setBusy(true); setActErr(null);
-    try { setRun(await api.cancel(runId)); setConfirm(false); onChanged?.(); } catch (e) { setActErr(said(e)); } finally { setBusy(false); }
+    try { setRun(await api.cancel(runId)); setMine(true); setConfirm(false); onChanged?.(); } catch (e) { setActErr(said(e)); } finally { setBusy(false); }
   };
   if (err && !run) return <div data-testid="run-error"><Alert tone="danger">{err.text}</Alert>{onBack && <Button variant="outline" onClick={onBack}>Back to the runs</Button>}</div>;
   if (!run) return <div data-testid="run-loading"><Skeleton lines={4} /></div>;
@@ -109,9 +114,10 @@ export function RunView({ api, runId, onChanged, canCancel, onBack }: { api: Api
         {!st.done && canCancel && <Button size="sm" variant="danger" onClick={() => setConfirm(true)} data-testid="run-cancel"><Icon name="stop" size={14} />Cancel run</Button>}
       </div>
       {err && <p class="wf-err" role="alert">{err.text}</p>}
-      {run.error && <Alert tone="danger" title={errorClass(run.error.class)}><span data-testid="run-err">{run.error.message}{run.error.stepId ? ` (step ${run.error.stepId})` : ""}</span></Alert>}
+      {run.state === "cancelled" ? <Alert tone="info"><span data-testid="run-cancelled">{cancelledText(run, dir, mine)}</span></Alert>
+        : run.error && <Alert tone="danger" title={errorClass(run.error.class)}><span data-testid="run-err">{run.error.message}{run.error.stepId ? ` (step ${run.error.stepId})` : ""}</span></Alert>}
       <dl class="wf-facts">
-        <div><dt>Started by</dt><dd>{run.trigger?.by || "unknown"} ({run.trigger?.type ?? "manual"})</dd></div>
+        <div><dt>Started by</dt><dd>{personName(run.trigger?.by, dir)} ({triggerText(run.trigger?.type)})</dd></div>
         <div><dt>Acted as</dt><dd>{run.identity?.kind === "service" ? `service ${run.identity.id ?? ""}` : run.identity?.kind === "creator" ? "its creator" : "the person who started it"}</dd></div>
         <div><dt>Started</dt><dd>{ago(run.startedAt ?? run.createdAt)}</dd></div>
         <div><dt>Rows read, written</dt><dd>{run.rowsRead ?? 0}, {run.rowsWritten ?? 0}</dd></div>
@@ -123,7 +129,7 @@ export function RunView({ api, runId, onChanged, canCancel, onBack }: { api: Api
             <li key={s.key} data-testid={`rstep-${s.stepId}`} data-state={s.state}>
               <div class="wf-rstep"><Badge tone={ss.tone} dot>{ss.label}</Badge><strong>{s.key}</strong>
                 <span class="wf-note">{s.attempts && s.attempts > 1 ? `${s.attempts} tries. ` : ""}{s.finishedAt ? duration(s.startedAt, s.finishedAt) : s.startedAt ? "running" : ""}{s.rowsWritten ? `, wrote ${s.rowsWritten} rows` : ""}</span></div>
-              {s.error && <p class="wf-err">{errorClass(s.error.class)}: {s.error.message}</p>}
+              {s.error && <p class={s.state === "cancelled" || s.error.class === "cancelled" ? "wf-neutral" : "wf-err"}>{errorClass(s.error.class)}: {s.error.message}</p>}
               {(s.state === "ok" || s.state === "succeeded" || s.state === "failed") && <Output api={api} runId={run.id} s={s} />}
             </li>); })}
         </ol>
@@ -147,6 +153,7 @@ export function History({ api, id, onOpen, refresh }: { api: Api; id: string; on
   const [state, setState] = useState("");
   const [err, setErr] = useState<Said | null>(null);
   const [busy, setBusy] = useState(false);
+  const dir = useDirectory(api);
   const load = async (more: boolean) => {
     setBusy(true); setErr(null);
     try { const r = await api.runs(id, { state, cursor: more ? next : null }); setItems(more ? [...(items ?? []), ...(r.items ?? [])] : r.items ?? []); setNext(r.nextCursor ?? null); } catch (e) { setErr(said(e)); } finally { setBusy(false); }
@@ -168,7 +175,7 @@ export function History({ api, id, onOpen, refresh }: { api: Api; id: string; on
               <thead><tr><th scope="col">Result</th><th scope="col">Started</th><th scope="col">Took</th><th scope="col">Started by</th><th scope="col"><span class="nb-sr">Open</span></th></tr></thead>
               <tbody>{items.map((r) => (
                 <tr key={r.id} data-testid="history-row" data-state={r.state}>
-                  <td><RunBadge state={r.state} /></td><td>{ago(r.startedAt ?? r.createdAt)}</td><td>{duration(r.startedAt ?? r.createdAt, r.finishedAt) || "-"}</td><td>{r.trigger?.by || "-"}</td>
+                  <td><RunBadge state={r.state} /></td><td>{ago(r.startedAt ?? r.createdAt)}</td><td>{duration(r.startedAt ?? r.createdAt, r.finishedAt) || "-"}</td><td>{r.trigger?.by ? personName(r.trigger.by, dir) : "-"}</td>
                   <td><Button size="sm" variant="outline" onClick={() => onOpen(r.id)} aria-label={`Open the run from ${ago(r.startedAt ?? r.createdAt)}, ${runState(r.state).label}`} data-testid="history-open">Open</Button></td>
                 </tr>))}</tbody>
             </table>
@@ -177,4 +184,11 @@ export function History({ api, id, onOpen, refresh }: { api: Api; id: string; on
       {next && <Button variant="outline" loading={busy} onClick={() => void load(true)} data-testid="history-more">Show older runs</Button>}
     </div>
   );
+}
+
+/** "You cancelled this run at 14:52." for the person's own cancel (not an error); someone else's is named. */
+export function cancelledText(run: RunRec, dir: { me: string; byId: Record<string, string> } | null, mine: boolean): string {
+  const at = run.finishedAt ? new Date(run.finishedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+  const by = run.trigger?.by, who = by ? personName(by, dir) : "";
+  return mine ? `You cancelled this run${at ? " at " + at : ""}.` : `This run was cancelled${at ? " at " + at : ""}.${who && who !== "another person" && who !== "unknown" ? " It was started by " + who + "." : ""}`;
 }

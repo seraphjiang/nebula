@@ -13,6 +13,8 @@ export interface RunRec {
 export interface Delegation { children?: Record<string, string>; version?: number; bindingHash?: string; id: string; workflow: string; creator: string; ceiling?: string[]; level?: string; approvedAt?: string; expiresAt?: string; lastReviewedAt?: string; status: string }
 export interface StepOut { key: string; state: string; truncated: boolean; output?: unknown; nextCursor?: string | null }
 
+export interface Directory { me: string; byId: Record<string, string>; people: string[]; groups: string[]; listed: boolean }
+
 export const TYPE = "core.workflow";
 
 export function createApi(ctx: ExtensionContext) {
@@ -33,7 +35,17 @@ export function createApi(ctx: ExtensionContext) {
     return j as T;
   };
   const wf = (id: string) => "/v1/workflows/" + encodeURIComponent(id);
+  // names for the people and groups of this workspace: only administrators may list them, so anyone else gets empty lists (and "you" still works)
+  let dir: Promise<Directory> | null = null;
+  const directory = (): Promise<Directory> => (dir ??= (async () => {
+    const get = async (path: string): Promise<Json[] | null> => { try { const r = await ctx.api.fetch(path); return r.ok ? (((await r.json()) as Json).items as Json[] | undefined) ?? [] : null; } catch { return null; } };
+    const [users, roles] = await Promise.all([get("/v1/auth/users"), get("/v1/auth/roles")]);
+    const byId: Record<string, string> = {};
+    for (const u of users ?? []) if (typeof u.id === "string" && typeof u.username === "string") byId[u.id] = u.username;
+    return { me: String(ctx.user?.id ?? ""), byId, people: (users ?? []).filter((u) => !u.disabled).map((u) => String(u.username)), groups: [...new Set([...(ctx.user?.roles ?? []), ...(roles ?? []).map((r) => String(r.name))])].slice(0, 200), listed: users !== null };
+  })());
   return {
+    directory,
     list: async (): Promise<WorkflowRow[]> => (await call<{ items?: WorkflowRow[] }>("GET", "/v1/workflows")).items ?? [],
     lastRun: async (id: string): Promise<RunRec | null> => ((await call<{ items?: RunRec[] }>("GET", wf(id) + "/runs?limit=1")).items ?? [])[0] ?? null,
     get: (id: string) => call<WorkflowRow>("GET", wf(id)),

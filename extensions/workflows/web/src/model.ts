@@ -201,8 +201,8 @@ export function stepSummary(s: Json): string {
     case "loop": return `for each ${String(s.as ?? "item")}`;
     case "wait": return `${String(s.durationMs ?? "")} ms`;
     case "fail": return String(s.message ?? "");
-    case "parallel": return `${((s.branches as unknown[]) ?? []).length} branches`;
-    case "decision": return `${((s.cases as unknown[]) ?? []).length} cases`;
+    case "parallel": { const n = ((s.branches as unknown[]) ?? []).length; return `${n} ${n === 1 ? "branch" : "branches"}`; }
+    case "decision": { const n = ((s.cases as unknown[]) ?? []).length; return `${n} ${n === 1 ? "case" : "cases"}`; }
     default: return s.resource ? String(s.resource) : "";
   }
 }
@@ -295,6 +295,53 @@ export function locate(def: Def, pointer: string): { step: Path | null; field: s
     if (prefix[0] === "steps" && v && typeof v === "object" && "type" in (v as Json)) { best = prefix; at = n; }
   }
   return { step: best, field: at >= 0 ? seg.slice(at).join(".") : seg.join(".") };
+}
+
+/** A person for display: "you" for the signed-in user, the sign-in name when the directory is known, never a raw id such as u_0326... */
+export function personName(id: string | undefined, dir: { me: string; byId: Record<string, string> } | null): string {
+  if (!id) return "unknown";
+  if (dir && id === dir.me) return "you";
+  if (dir?.byId[id]) return dir.byId[id];
+  return /^u_[0-9a-f]+$/i.test(id) ? "another person" : id;
+}
+export const TRIGGER_TEXT: Record<string, string> = { manual: "started by hand", api: "started through the API", schedule: "on a schedule", event: "started by an event", agent: "started by an assistant" };
+export const triggerText = (t: string | undefined) => TRIGGER_TEXT[String(t ?? "manual")] ?? String(t).replace(/_/g, " ");
+
+/** The field of a step (by its label) a pointer ends in, or the pointer's last words. */
+function fieldLabel(def: Def, step: Path | null, field: string): string {
+  if (!field) return "";
+  const s = step ? (getAt(def, step) as Json | undefined) : undefined;
+  const k = s ? KIND_BY_TYPE[String(s.type)] : undefined, head = field.split(".")[0];
+  return k?.fields.find((f) => f.key === head)?.label ?? ({ id: "Id", title: "Title", description: "Description", run: "Who it runs as", params: "Parameters", triggers: "Ways to start", steps: "Steps" } as Record<string, string>)[head] ?? head;
+}
+/** Required fields of a step that are empty: what "a required member is missing" means for a person. */
+function emptyRequired(def: Def, step: Path | null): string[] {
+  const s = step ? (getAt(def, step) as Json | undefined) : undefined; const k = s ? KIND_BY_TYPE[String(s.type)] : undefined;
+  if (!s || !k) return [];
+  return k.fields.filter((f) => f.required && (s[f.key] === undefined || s[f.key] === "" || (Array.isArray(s[f.key]) && !(s[f.key] as unknown[]).length))).map((f) => f.label);
+}
+/** Where a problem is, in words: "Step query-1 (Query), Data source". */
+export function whereText(def: Def, step: Path | null, field: string): string {
+  const s = step ? (getAt(def, step) as Json | undefined) : undefined;
+  const lead = s ? `Step ${String(s.id || "(no id yet)")} (${KIND_BY_TYPE[String(s.type)]?.label ?? String(s.type)})` : "";
+  const f = fieldLabel(def, step, field);
+  return [lead, f].filter(Boolean).join(", ");
+}
+/** One line per distinct problem, each naming the step and field, the same sentence never twice (P9-02). */
+export function tidyProblems(list: Plain[], def: Def): Plain[] {
+  const out: Plain[] = [], seen = new Set<string>();
+  for (const p of list) {
+    const missing = p.code === "WF001" && p.step ? emptyRequired(def, p.step) : [];
+    const items = missing.length ? missing.map((m) => ({ ...p, text: `${m} is required.`, field: m, detail: "" })) : [p];
+    for (const q of items) {
+      const where = missing.length ? whereText(def, q.step, "") : whereText(def, q.step, q.field);
+      const text = where ? `${where}: ${q.text}` : q.text;
+      const k = keyOf(q.step ?? []) + "|" + text;
+      if (seen.has(k)) continue;
+      seen.add(k); out.push({ ...q, text });
+    }
+  }
+  return out;
 }
 
 export function plainProblem(p: Problem, def: Def): Plain {
@@ -483,10 +530,10 @@ export function said(e: unknown): Said {
     disabled: "Starting workflows is turned off on this server.",
   };
   // these arrive from the server already in plain words (they name what changed or what cannot be read)
-  if (["child_changed", "child_not_readable", "version_required"].includes(code) && x.message) return { code, text: x.message.replace(/^./, (c) => c.toUpperCase()) + (/[.!?]$/.test(x.message) ? " " : ". ") + (x.hint ?? ""), status };
+  if (["child_changed", "child_not_readable", "version_required", "preview_outdated"].includes(code) && x.message) return { code, text: x.message.replace(/^./, (c) => c.toUpperCase()) + (/[.!?]$/.test(x.message) ? " " : ". ") + (x.hint ?? ""), status };
   if (map[code]) return { code, text: map[code], status };
   if (status === 409) return { code, text: map.version_conflict, status };
-  if (status === 403) return { code, text: "You do not have permission for this." + (x.message ? " " + x.message : ""), status };
+  if (status === 403) { const m = String(x.message ?? "").trim(); return { code, text: "You do not have permission for this." + (m ? " " + m.replace(/^./, (c) => c.toUpperCase()) + (/[.!?]$/.test(m) ? "" : ".") : ""), status }; }
   if (status === 404) return { code, text: "That workflow or run was not found, or you cannot see it.", status };
   if (status === 401) return { code, text: "Your session has ended. Sign in again.", status };
   if (status === 429) return { code, text: "Too many requests. Try again in a moment.", status };
@@ -494,5 +541,5 @@ export function said(e: unknown): Said {
   const m = String(x?.message ?? "").trim();
   const dev = /\/v1\/|[{}]|\bat \w+\.\w+/.test(m);
   const stop = (t: string) => (/[.!?]$/.test(t) ? t : t + ".");
-  return { code, text: m && !dev ? stop(m) + (x.hint ? " " + stop(String(x.hint).trim()) : "") : "Something went wrong. Try again.", status };
+  return { code, text: m && !dev ? stop(m.replace(/^./, (c) => c.toUpperCase())) + (x.hint ? " " + stop(String(x.hint).trim().replace(/^./, (c) => c.toUpperCase())) : "") : "Something went wrong. Try again.", status };
 }
