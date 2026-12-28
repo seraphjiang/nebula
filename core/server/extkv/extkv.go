@@ -79,6 +79,7 @@ type Service struct {
 	limits Limits
 	guard  Guard
 	audit  Auditor
+	taken  *probeLimit   // R50-01: collisions with other people's managed ids, per person
 	acl    *authz.Engine // resource authorization of the managed keys (managed.go)
 }
 
@@ -97,7 +98,7 @@ func Open(dir string, limits Limits) (*Service, error) {
 	if limits == nil {
 		limits = func() (int, int) { return 262144, 2000 }
 	}
-	return &Service{db: db, limits: limits}, nil
+	return &Service{db: db, limits: limits, taken: newProbeLimit(20, time.Minute)}, nil
 }
 
 func (s *Service) Close() error { return s.db.Close() }

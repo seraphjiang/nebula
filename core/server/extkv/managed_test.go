@@ -582,3 +582,40 @@ func TestSharedReadOfNewDocumentsFollowsTheEngine(t *testing.T) {
 		t.Fatal("a non-grantee can")
 	}
 }
+
+// R50-01: running into another person's id looks like any other id you cannot reach, is audited, and is rate limited.
+func TestManagedIDCollisionIsAuditedAndLimited(t *testing.T) {
+	e := newMEnv(t, "alice", "bob")
+	e.kv.SetAudit(e.aud)
+	if err := e.put(alice, "user", "dashboards:same"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.put(bob, "user", "dashboards:same"); code(err) != "not_found" {
+		t.Fatalf("collision answer: %v", err)
+	}
+	if it, _ := e.kv.Get(bg, alice, dash, "user", "dashboards:same"); it == nil {
+		t.Fatal("alice lost her document")
+	}
+	if it, _ := e.kv.Get(bg, bob, dash, "user", "dashboards:same"); it != nil {
+		t.Fatal("bob reads it")
+	}
+	hits := 0
+	for _, a := range e.aud.e {
+		if a.Action == "extstorage.id_collision" && a.Actor == "bob" {
+			hits++
+		}
+	}
+	if hits != 1 {
+		t.Fatalf("audit rows: %d", hits)
+	}
+	var last error
+	for i := 0; i < 30; i++ {
+		last = e.put(bob, "user", "dashboards:same")
+	}
+	if code(last) != "rate_limited" {
+		t.Fatalf("no rate limit after many collisions: %v", last)
+	}
+	if err := e.put(bob, "user", "dashboards:free"); err != nil {
+		t.Fatalf("a free id must still work: %v", err)
+	}
+}

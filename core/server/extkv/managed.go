@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"nebula.dev/nebula/core/server/apierr"
+	"nebula.dev/nebula/core/server/audit"
 	"nebula.dev/nebula/core/server/authz"
 	"nebula.dev/nebula/core/server/tenant"
 )
@@ -200,7 +201,13 @@ func (s *Service) mPut(ctx context.Context, p tenant.Principal, m ManagedKey, sc
 	switch {
 	case found:
 		if scope == "user" && owner != p.UserID {
-			return nil, authz.APIError(&authz.DenialError{Hidden: true, Reason: "taken"}) // the id is in use by someone else: the same answer as no access
+			// The id is in use by someone else. The answer is the same hidden 404 as for no access, every hit is audited and a person
+			// can only run into other people's ids a few times a minute (R50-01), so ids cannot be enumerated or squatted by guessing.
+			s.auditTaken(ctx, p, m, key)
+			if !s.taken.allow(p.TenantID + "|" + p.UserID) {
+				return nil, apierr.RateLimited("too many attempts on ids that belong to other people", "Wait a minute and use a fresh id.", time.Minute)
+			}
+			return nil, authz.APIError(&authz.DenialError{Hidden: true, Reason: "taken"})
 		}
 		if d := s.acl.Can(ctx, ap, authz.Write, ref); !d.Allow {
 			if d.Err != nil {
@@ -266,6 +273,13 @@ func (s *Service) mPut(ctx context.Context, p tenant.Principal, m ManagedKey, sc
 		return nil, err
 	}
 	return &Item{Key: key, Value: value, UpdatedAt: now, Shared: isShared(m.Ext, key, sh)}, nil
+}
+
+func (s *Service) auditTaken(ctx context.Context, p tenant.Principal, m ManagedKey, key string) {
+	if s.audit == nil {
+		return
+	}
+	_ = s.audit.Record(ctx, audit.Entry{Action: "extstorage.id_collision", Target: m.Type + "/" + key, Outcome: "denied", Tenant: p.TenantID, Actor: p.UserID})
 }
 
 func (s *Service) mDelete(ctx context.Context, p tenant.Principal, m ManagedKey, scope, key string, dry bool) error {
