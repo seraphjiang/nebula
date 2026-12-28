@@ -636,6 +636,23 @@ Method: design review of `docs/adr/0009-scheduler-and-service-identities.md`, `d
 | S-091 | medium | Service credential leaked through logs, audit, idempotency cache, UI, support export | shown once, hash only stored, `x-nebula-secret-response`, canary sweep, lockout after failures, use tracking and review prompt (SERVICE-IDENTITIES 3, 8) | SID-2 |
 | S-092 | major (when built) | PNG and PDF renderer: SSRF, local file read, credential theft, sandbox escape | not offered until separately reviewed; requirements REPORTING 8 (process isolation, token less, no network, one time data feed) | RPT-8 |
 
+Pass 72 additions (R72-03 to R72-16, written into the documents; the four majors before X35.2 starts):
+
+| # | Sev | Threat | Mitigation (where) | Test |
+|---|---|---|---|---|
+| S-093 | major | The anonymous trigger endpoint is starved by garbage carrying the real `kid` (per key limit counted before the signature), and replays flood the insert only audit chain | limits by source address and a global bound first, count a key only after the signature verified, aggregated audit rows (SCHEDULER 5) | SCH-S1 (10,000 bad signature requests with the real kid) |
+| S-094 | major | `workflow.run` jobs run someone else's authority unattended (creator picks a service bound workflow or parameters without `execute`) | `execute` on the target at create, approval and live at each trigger, parameters validated, workflow hash and pinned children in the job hash (SCHEDULER 12) | SCH-S2, SCH-S10 |
+| S-095 | major | The author's rights cap content only for reports: alert annotations and export artifacts hand data to people who cannot query it | `contentCap` per kind (default author), closed alert text template, export download rule (SCHEDULER 6, 12) | SCH-S9, RPT-1 variants |
+| S-096 | major | The report source ("latest") is outside the binding hash: editing a saved query or dashboard changes what runs under approved authority | source content hash in the binding hash, "latest" waits for re-approval (REPORTING 2, SERVICE-IDENTITIES 6) | RPT-1 |
+| S-097 | medium | The dead man's switch runs on the scheduler it watches | core sweeper plus direct notification and `/healthz` lag (SCHEDULER 12) | CH-S6 variant |
+| S-098 | medium | An empty datasource intersection returned as a nil slice means unrestricted | never nil, typed set, mint refuses nil (SERVICE-IDENTITIES 2) | SID-1 property and negative test |
+| S-099 | medium | Credential lockout counted by the identity named in the public claims lets anyone lock a CI out; MAC and stored hash scheme inconsistent | stored hash scheme, failures by source address and kid, lock only after a correct secret is refused (SERVICE-IDENTITIES 3, 8) | SID-2 |
+| S-100 | medium | A manual run claims the run key of an occurrence and suppresses it; parameter overrides and mail abuse through `execute` | disjoint key classes, stored version and parameters only, rate limits (SCHEDULER 3, 8) | SCH-S8 |
+| S-101 | medium | A demoted binder does not narrow the job (ceiling only) | live subset check at every trigger (SERVICE-IDENTITIES 5, 6) | SCH-S3 variant |
+| S-102 | medium | `Sync` amplification and a compromised provider hides incidents by answering `unsupported` | coalescing, jitter, provider caused pauses are incidents (SCHEDULER 4) | SCH-S11, CH-S6 |
+| S-103 | minor | Unbounded schedule arithmetic; one audit row per run floods the chain and a strict audit failure stops evaluation | 5 year horizon, O(K) missed computation, summary audit rows, defined C9 behavior (SCHEDULER 7, 10) | SCH-U1, CH-S3, load test |
+| S-104 | minor | `secretRef` without rules; agent tools that appear to bind; CSV header formulas; non empty recipient defaults; report names as phishing text | no secretRef in v1, agent tools propose only, header guard, empty defaults, plain length limited names (SCHEDULER 6, SERVICE-IDENTITIES 11, REPORTING 2, 3, 4) | SID-3, RPT-3, RPT-9 |
+
 ### What was checked and holds (designs of section 7f)
 
 Tenant comes from the credential or the trigger key; no run executes without a live authority check and an engine decision as the run principal; the workflow engine already refuses stale delegations by exact version hash and re-reads the person before each step, and the same hooks serve identities; the audit store is insert only and hash chained; secrets are write only in the vault; delivery uses the egress rules of S-024; level controls only tighten.
