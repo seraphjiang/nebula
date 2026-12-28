@@ -950,3 +950,8 @@ Recommended order across the three: X43.2 and X43.3 first (so new services are b
 - [ ] R82-02 (major) `Fire` uses RemoteAddr 127.0.0.1, the bucket anonymous clients share behind a loopback proxy: 40 bad requests block the clock. Skip the HTTP address accounting for Fire. Owner: X41.5 branch.
 - [ ] R82-03 (minor) `SyncTenant` silently truncates at MaxJobs (2000); refuse with audit and health change.
 - [ ] R82-04 (nit) clock file: entry caps on load, dir fsync, rate-limit sync-failure logs.
+
+### Reviewer pass 83 (2026-12-28)
+- [ ] R83-01 (major) a timeout retries a started `workflow.run` that has effects (3 starts with retryMax 2): the handler's final decision must override the engine's timeout retry rule. Owner: scheduler agent, small branch first.
+- [ ] R83-02 (minor) `StartScheduled` links the idempotency key after the INSERT: concurrent calls leave orphan queued rows and extra audit rows. Write the key in the INSERT.
+- [ ] R83-03 (nit) scheduled and manual runs share `RunsPerDay`; a full per-tenant pending list drops its oldest occurrence silently.
