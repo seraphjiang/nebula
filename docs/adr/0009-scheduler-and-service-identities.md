@@ -14,7 +14,7 @@ Three things already wait for unattended execution: alerting (X34), reporting (X
 4. **Binding is a delegation, with the same rules as WORKFLOWS 4.2a.** `use` on the identity (new action on the new type), step-up at `standard` and `strict`, four eyes at `hardened`; the effective scope of a run is identity scope, intersected with the job kind's declared need, the binder's rights at bind time (ceiling), and for reports the author's live rights. A change to the job (hash over kind, parameters, identity, schedule, recipients) pauses it as `pending_review` until re-approved. Removal or demotion of the creator or binder pauses it.
 5. **Lifetimes follow SECURITY-LEVELS C14** (1 year, 90, 30, 7 days) for identity credentials, bindings and job approvals, with a last reviewed date, read by a doc test so code and table cannot drift.
 6. **Reporting is a job kind run as a service identity** (CSV and JSON first). Data comes only through the query engine under the run principal; delivery only through X34 notification channels (egress sinks); recipients are an allowlist; default delivery is an authenticated link, not an attachment. PNG and PDF wait for a separately reviewed renderer (token less, no network, one time data feed).
-7. **Alerting (X34) evaluates through the scheduler** as job kind `alert.evaluate`; the scheduler's own health (missed, denied, failing runs) is an alertable signal; pausing a job is as sensitive as silencing an alert.
+7. **Alerting (X34) evaluates through the scheduler** as job kind `alert.evaluate`; the scheduler's own health (missed, denied, failing runs) is an alertable signal, and the dead man's switch is watched by the core's own sweeper and notification path, never by a job on the scheduler it watches; pausing a job is as sensitive as silencing an alert.
 8. **Security first order:** service identities (X35.3) and the core interface (X35.2) before the built in scheduler runs anything; until step-up exists (X32.3) the paths that need it fail closed at `standard` and above, as delegations do today.
 
 ## 3. Alternatives considered
@@ -88,7 +88,7 @@ Sizes S under 1 day, M 1 to 3, L 3 to 7. Full task text is in `docs/BACKLOG.md` 
 | X35.7a `alert.evaluate` kind | M | X34.3, 2c |
 | X35.7b Home tiles for jobs and reports | S | 4b, 6a |
 | X35.7c agent tools to list and pause jobs | S | 2d |
-| X35.7d scheduler health metrics, heartbeat job | S | 2c |
+| X35.7d scheduler health metrics and the core sweeper's dead man's switch (not a scheduler job) | S | 2c |
 
 Order: 2e harness and 2a with 3a in parallel; 2b; 3b and 3c (3c needs step-up to be useful above `open`); 2c (merge gated by the chaos suite) ; 2d; 3d; 4a; 5a; X41.5 (workflow.run kind and delegation trigger); 3e with 4b; 6a; 6b; 7a with X34.3; 4c, 6c, 7b to 7d; 3f; 5b; 6d last. Rough total: about 12 M, 1 L, 6 S to land everything except the renderer.
 
@@ -100,3 +100,32 @@ The owner answered four of the sixteen decisions; the other twelve are taken at 
 - Decision 3 (credentials): none by default, internal run principals only; an issued credential is the exception.
 - Decision 6 (job kinds from extensions in v1): built-in kinds plus workflow templates; extension code handlers wait for X32.2.
 - Decision 8 (delivery): link by default, no attachments at standard and above, recipient allowlist, external recipients need admin approval with an expiry and are refused at hardened.
+
+## 7. Pass 72 amendments and the choices left to the implementer (2026-12-28)
+
+Reviewer pass 72 (R72-03 to R72-16) is written into the four documents. The four majors are accepted and are part of the design before X35.2 starts: pre-authentication limits and aggregated audit for the trigger endpoint (S-093, SCHEDULER 5); `execute` on the target, validated parameters and the workflow hash in the job hash for `workflow.run` (S-094, SCHEDULER 12); the author's live rights cap the content of every job kind through `contentCap`, a closed alert text template and a defined export download rule (S-095, SCHEDULER 6 and 12); the report source content hash inside the binding hash, with "latest" meaning `pending_review` (S-096, REPORTING 2). The mediums and minors are S-097 to S-104 in `docs/SECURITY-DESIGN-REVIEW.md` section 7f.
+
+Every security relevant choice that remains for the implementer, with the decision taken here (a different choice needs a change to this list first):
+
+| # | Choice | Decision |
+|---|---|---|
+| 1 | Representation of "no data sources" in a run principal (R72-08) | Never nil. A typed `DatasourceSet` that cannot be nil converts to a non nil slice at the single place that builds `tenant.Principal`; mint refuses `Datasources == nil`; the identity record rejects null; SID-1 property test over empty, nil and `*`. |
+| 2 | Key space of manual runs (R72-10) | Run key includes a class: `sched` for occurrences, `man` for manual and API runs. Disjoint by construction. Manual runs use the stored version and parameters, no overrides, rate limited per job (6/hour) and per person (20/hour). |
+| 3 | Who must hold `execute` for a scheduled workflow (R72-04) | The job's author and approver, at create, at every approval and live at each trigger; parameters validated; workflow hash and pinned children in the job hash. |
+| 4 | Content cap per kind (R72-05) | Every kind declares `contentCap`; default and only v1 value is `author` (the author's live rights intersect the run principal). `identityOnly` only for kinds touching no tenant data, reviewed. Export artifacts: author, binder, and readers with `read` on the job who could run the query now. Alert text is a closed template; values only if the author may read the data. |
+| 5 | Pre authentication rate limits (R72-03) | Global in flight bound, then per source address, then signature check, then per key counting. Bad signature and replay audit rows aggregate to one per key (or address) per minute. Provider addresses may be allowlisted (`scheduler.trigger_sources`). |
+| 6 | Secret references in jobs (R72-15) | Not in v1. A future kind must ship a per kind allowlist of vault names, approved with the binding and in the job hash. |
+| 7 | Defaults of recipient allowlists (R72-16) | Both empty. External recipients only through the approval queue. |
+| 8 | Scheme of the issued credential (R72-09) | Random 256 bit secret with a stored hash over `kid | claims | secret`, per credential revocable; no MAC key. Failures counted by source address and `kid`, never charged to the identity in the claims; a credential locks only after a correct secret is refused by the record check, by an admin, or by the allowed source rule. |
+| 9 | Agent tools `bind_job` and `create_service_identity` (R72-15) | Propose only; the result is `pending_review` or `pending_approval` until a person approves in a session with step-up (four eyes at `hardened`). |
+| 10 | Report source content (R72-06) | The content hash of the exact source version (all panel queries for a dashboard) is in the binding hash; "latest" resolves to a hash and waits for re-approval. |
+| 11 | Binder rights drift (R72-11) | Live: the ceiling must be a subset of the binder's current rights at every trigger, otherwise `denied` and `pending_review`. The ceiling never grows by itself. SERVICE-IDENTITIES 6 wins over the older wording of 5. |
+| 12 | Dead man's switch (R72-07) | Core sweeper plus direct notification and the `/healthz` lag field, not a scheduler job. |
+| 13 | Provider caused pauses and `Sync` load (R72-12) | An `unsupported` answer is an incident (health state, audit row, Home banner), never a quiet pause; after 5 refusals in one `Sync` the core raises a tenant wide provider incident. `Sync` coalesced to one per tenant per 10 s, drift repair every 5 minutes plus up to 60 s jitter per tenant. |
+| 14 | Schedule arithmetic (R72-13) | 5 year search horizon, refusal at create; the newest `K` missed occurrences by arithmetic, the rest counted, never enumerated; cron `next()` fuzzed and time limited. |
+| 15 | Audit volume (R72-14) | `run.start`/`run.finish` rows only for `audit: perRun` kinds; high frequency kinds write hourly summary rows plus state changes, denials and effects. At `strict` and above an audit failure fails the run with `audit_unavailable` (retried), never runs it unaudited. |
+| 16 | CSV header guard and report names (R72-16) | Headers get the same neutralization as cells (including whitespace prefixed and full width forms); report names are plain text, 3 to 80 characters, no newlines, markup or URL scheme text. |
+| 17 | Trigger source of a replayed or off schedule trigger | Never an error that reveals state: 200 `replayed` for a known run key, 401 without detail otherwise; counted and aggregated, not logged per request. |
+| 18 | Defaults when step-up or four eyes are absent | Fail closed above `open`: operations needing them are refused (as creator delegations are today) until X32.3 and X37.4 land. |
+| 19 | Time source | The core's monotonic and wall clock only; a provider's timestamps are never trusted except inside the signed envelope within the 60 s skew allowance. |
+| 20 | Numeric ceilings (jobs, intervals, rates, retention) | Config keys with the `standard` values of SCHEDULER 11 as defaults, tightened by level; loosening needs step-up (X37.3a list). |
