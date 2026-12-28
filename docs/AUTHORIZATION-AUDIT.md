@@ -215,6 +215,7 @@ Scope source DEFAULT meant the spec default applied (S-032); since X38 the build
 | POST `/v1/service-identities/{id}/credentials` | issueServiceIdentityCredential | admin | explicit | no | resource | session only; off unless serviceidentity.credentials; needs write, admin and step-up; secret shown once, never replayed from the idempotency cache; audit row names the kid only |
 | POST `/v1/scheduler/triggers` | triggerScheduler | none | public | no | signed-trigger | no cookie or bearer; HMAC envelope of a vault held per tenant and provider key; tenant from the key; single use; time must be a real occurrence; limits by source address (failures only), then global, then per key after the MAC (SCHEDULER 5); identical 401 for every refusal |
 | POST `/v1/scheduler/trigger-keys/{provider}/rotate` | rotateTriggerKey | admin | explicit | no | admin | session only; step-up at standard and strict; secret returned once; audited before commit |
+| DELETE `/v1/scheduler/trigger-keys/{kid}` | revokeTriggerKey | admin | explicit | no | admin | session only; audited before commit; no step-up (it only removes authority) |
 | GET `/v1/jobs` | listJobs | read | explicit | tool | resource | filtered by the engine |
 | POST `/v1/jobs` | createJob | write | explicit | no | resource | caller becomes owner; kind, parameters, schedules validated; no secrets; workflow.run needs execute on the workflow; audit before commit |
 | GET `/v1/jobs/{id}` | getJob | read | explicit | tool | resource | needs read; 404 otherwise |

@@ -191,6 +191,7 @@ func newEnv(t *testing.T, opts ...envOpt) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
+	s.holdFor = time.Millisecond // R77-03: tests do not wait for the unattributed failure delay
 	e.s = s
 	t.Cleanup(func() { _ = s.Close(); _ = eng.Close() })
 	return e

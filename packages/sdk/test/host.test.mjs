@@ -321,14 +321,14 @@ test("secret returning and service identity operations are guarded by access:adm
   const { parse } = await import("yaml");
   const { readFileSync } = await import("node:fs");
   const spec = parse(readFileSync(resolve(here, "../../../api/openapi.yaml"), "utf8"));
-  // exempt: a person's own API tokens (self service), the extension's own sandbox token, and the agent provider key (the secret is in the request,
-  // never returned; admin scope on the server; not an authority held for others). A new secret returning operation must be guarded or listed here on purpose.
-  const ownSecret = [/^\/v1\/tokens/, /^\/v1\/auth\/tokens/, /^\/v1\/extensions\/\{id\}\/sandbox-token$/, /^\/v1\/agent\/provider\/key$/];
+  // exempt: a person's own API tokens (self service), the extension's own sandbox token. The agent provider key is guarded by agent:admin (R77-01). A new secret returning operation must be guarded or listed here on purpose.
+  const ownSecret = [/^\/v1\/tokens/, /^\/v1\/auth\/tokens/, /^\/v1\/extensions\/\{id\}\/sandbox-token$/];
   const seen = [];
   for (const [path, item] of Object.entries(spec.paths)) for (const [method, op] of Object.entries(item)) {
     if (!op || typeof op !== "object" || !op.operationId) continue;
     const family = /^\/v1\/service-identities/.test(path);
-    const secret = op["x-nebula-secret-response"] === true && !ownSecret.some((r) => r.test(path));
+    const agentKey = /^\/v1\/agent\//.test(path); // R77-01: guarded by agent:admin, see the next test
+    const secret = op["x-nebula-secret-response"] === true && !agentKey && !ownSecret.some((r) => r.test(path));
     if (!family && !secret) continue;
     const concrete = path.replace(/\{[^}]+\}/g, "x1");
     const writes = method !== "get";
@@ -344,4 +344,55 @@ test("secret returning and service identity operations are guarded by access:adm
   assert.equal(H.isAccessAdminWrite("/v1/service-identities/si_x", "GET"), false); // metadata reads stay free
   assert.equal(H.isAccessAdminWrite("/v1/service-identities/si_x/credentials", "GET"), true);
   assert.equal(H.isAccessAdminWrite("/v1/service-identitiesx", "POST"), false);
+});
+
+// R77-01: where the agent sends data and which key it holds is guarded by agent:admin, derived from the spec: every admin-scope write under
+// /v1/agent/ plus writes to /v1/config that name an agent.* key.
+test("agent provider, key, MCP server and agent.* config writes are guarded by agent:admin in ctx.api", async () => {
+  const { parse } = await import("yaml");
+  const { readFileSync } = await import("node:fs");
+  const spec = parse(readFileSync(resolve(here, "../../../api/openapi.yaml"), "utf8"));
+  const seen = [];
+  for (const [path, item] of Object.entries(spec.paths)) for (const [method, op] of Object.entries(item)) {
+    if (!op || typeof op !== "object" || !op.operationId || !/^\/v1\/agent\//.test(path)) continue;
+    if (op["x-nebula-scope"] !== "admin" || method === "get") continue;
+    const concrete = path.replace(/\{[^}]+\}/g, "x1");
+    seen.push(op.operationId);
+    assert.ok(H.isAgentAdminWrite(concrete, method), `${method.toUpperCase()} ${path} (${op.operationId}) has no agent:admin guard`);
+    const { hc } = mk();
+    assert.throws(() => hc.ctx.api.fetch(concrete, { method: method.toUpperCase() }), /agent:admin/, `${method} ${path}`);
+  }
+  for (const id of ["putAgentProviderKey", "deleteAgentProviderKey", "putAgentMcpServer", "deleteAgentMcpServer"]) assert.ok(seen.includes(id), id);
+  // a secret-returning or admin operation under /v1/agent/ that is not guarded must be added on purpose
+  for (const [path, item] of Object.entries(spec.paths)) for (const [method, op] of Object.entries(item)) {
+    if (!op || typeof op !== "object" || !/^\/v1\/agent\//.test(path) || method === "get") continue;
+    if (op["x-nebula-secret-response"] === true) assert.ok(H.isAgentAdminWrite(path.replace(/\{[^}]+\}/g, "x1"), method), op.operationId);
+  }
+});
+
+test("agent:admin guard: path forms of the key route", () => {
+  const forms = ["/v1/agent/provider/key", "/V1/Agent/Provider/KEY", "/v1//agent//provider/key", "/v1/x/../agent/provider/key", "/v1/x/%2e%2e/agent/provider/key",
+    "/v1/agent/%70rovider/key", "/v1/agent/provider/key/", "/v1/agent/provider/key?x=1", "/v1/agent/provider/key#f", "http://h/v1/agent/provider/key", "/v1/agent/provider%2Fkey", "/v1/agent/./provider/key"];
+  for (const p of forms) for (const m of ["PUT", "put", "DELETE", "POST"]) assert.equal(H.isAgentAdminWrite(p, m), true, m + " " + p);
+  for (const p of forms) assert.equal(H.isAgentAdminWrite(p, "GET"), false, "read " + p);
+  assert.equal(H.isAgentAdminWrite("/v1/agentx/provider/key", "PUT"), false);
+  assert.equal(H.isAgentAdminWrite("/v1/agent/sessions", "POST"), false);
+  // the host refuses the same forms without the permission
+  for (const p of forms.filter((f) => !f.startsWith("http") && !f.startsWith("/V1") && !f.includes("..") && !f.includes("/./"))) {
+    const { hc } = mk();
+    assert.throws(() => hc.ctx.api.fetch(p, { method: "PUT", body: "{}" }), /agent:admin/, p);
+  }
+});
+
+test("agent:admin guard: /v1/config writes naming agent.* keys", () => {
+  const b = (o) => JSON.stringify(o);
+  const bad = [b({ set: { "agent.base_url": "https://x" } }), b({ set: { "Agent.Provider": "x" } }), b({ set: { " agent.base_url_allow_hosts": ["x"] } }), b({ unset: ["agent.base_url"] }),
+    b({ set: { "ui.a": 1, "agent.provider": "p" } }), "not json", b([1]), b({ set: "agent.x" }), b({ other: 1 }), new Uint8Array([1]), b({ unset: [1] })];
+  for (const body of bad) for (const p of ["/v1/config", "/v1/config/", "/V1//Config", "/v1/x/../config", "/v1/%63onfig", "/v1/config?a=1", "http://h/v1/config"]) {
+    assert.equal(H.isAgentAdminWrite(p, "PATCH", body), true, p + " " + String(body).slice(0, 30));
+  }
+  for (const body of [b({ set: { "ui.theme": "dark", "agentx.y": 1 } }), b({ unset: ["ui.theme"] }), b({ set: {} }), undefined]) assert.equal(H.isAgentAdminWrite("/v1/config", "PATCH", body), false, String(body));
+  assert.equal(H.isAgentAdminWrite("/v1/config", "GET"), false);
+  const { hc } = mk();
+  assert.throws(() => hc.ctx.api.fetch("/v1/config", { method: "PATCH", body: b({ set: { "agent.base_url": "https://x" } }) }), /agent:admin/);
 });

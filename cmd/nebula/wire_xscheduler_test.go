@@ -139,3 +139,30 @@ func TestSchedulerTriggerEndToEnd(t *testing.T) {
 		t.Fatal("the trigger secret is in the audit log")
 	}
 }
+
+// R77-03: a trigger key is revoked over the API by an administrator session of its own tenant, audited, and gone from use at once.
+func TestSchedulerRevokeTriggerKeyRoute(t *testing.T) {
+	s := startAuthzServer(t)
+	adminA, edA, adminB := s.Login("admin", "ta"), s.Login("editor", "ta"), s.Login("admin", "tb")
+	r := s.Do("POST", "/v1/scheduler/trigger-keys/nebula.scheduler.builtin/rotate", adminA, nil)
+	if r.Status != 200 {
+		t.Fatalf("rotate: %d %s", r.Status, r.Raw)
+	}
+	kid, _ := r.JSON["kid"].(string)
+	if x := s.Do("DELETE", "/v1/scheduler/trigger-keys/"+kid, edA, nil); x.Status != 403 {
+		t.Fatalf("editor revoke: %d %s", x.Status, x.Raw)
+	}
+	if x := s.Do("DELETE", "/v1/scheduler/trigger-keys/"+kid, adminB, nil); x.Status != 404 {
+		t.Fatalf("another tenant's administrator: %d %s", x.Status, x.Raw)
+	}
+	if x := s.Do("DELETE", "/v1/scheduler/trigger-keys/"+kid+"?dryRun=true", adminA, nil); x.Status != 204 {
+		t.Fatalf("dry run: %d %s", x.Status, x.Raw)
+	}
+	if x := s.Do("DELETE", "/v1/scheduler/trigger-keys/"+kid, adminA, nil); x.Status != 204 {
+		t.Fatalf("revoke: %d %s", x.Status, x.Raw)
+	}
+	au := s.Do("GET", "/v1/audit?limit=200", adminA, nil)
+	if au.Status != 200 || !strings.Contains(string(au.Raw), "scheduler.trigger_key.revoke") {
+		t.Fatalf("no audit row for the revocation: %d", au.Status)
+	}
+}

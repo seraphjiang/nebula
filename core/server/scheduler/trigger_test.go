@@ -692,3 +692,46 @@ func FuzzTriggerEnvelope(f *testing.F) {
 		}
 	})
 }
+
+// R77-03: a failure from a request with no attributable address is held for a short time, and no more than MaxHeldUnattributed are held at once.
+func TestUnattributedFailureIsDelayedAndBounded(t *testing.T) {
+	e := newEnv(t)
+	e.s.holdFor = 200 * time.Millisecond
+	bad := func(peer string) time.Duration {
+		t0 := time.Now()
+		_, err := e.s.Trigger(context.Background(), TriggerRequest{Body: []byte("{}"), RemoteAddr: peer})
+		if status(err) != 401 {
+			t.Errorf("status %d", status(err))
+		}
+		return time.Since(t0)
+	}
+	if d := bad("@"); d < 150*time.Millisecond {
+		t.Fatalf("unattributed failure was not delayed: %v", d)
+	}
+	if d := bad("198.51.100.9:1"); d > 100*time.Millisecond {
+		t.Fatalf("an attributed failure must not be held: %v", d)
+	}
+	// the bound: fill every slot, the next failure is answered at once and the held count never passes the cap
+	for i := 0; i < MaxHeldUnattributed; i++ {
+		if !e.s.slow.enter(MaxHeldUnattributed) {
+			t.Fatalf("slot %d refused", i)
+		}
+	}
+	if d := bad("@"); d > 100*time.Millisecond {
+		t.Fatalf("over the cap the failure must not be held: %v", d)
+	}
+	if n := e.s.slow.n.Load(); n != MaxHeldUnattributed {
+		t.Fatalf("held count %d", n)
+	}
+	// a cancelled request is released early
+	for i := 0; i < MaxHeldUnattributed; i++ {
+		e.s.slow.leave()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	t0 := time.Now()
+	_, _ = e.s.Trigger(ctx, TriggerRequest{Body: []byte("{}"), RemoteAddr: "@"})
+	if time.Since(t0) > 100*time.Millisecond {
+		t.Fatal("a cancelled request was held")
+	}
+}

@@ -40,6 +40,12 @@ func (s *Service) Module() httpapi.Module {
 			return run, err
 		},
 		"getJobRun": func(ctx context.Context, r *httpapi.Request) (any, error) { return s.GetRun(ctx, r.Path["runId"]) },
+		"revokeTriggerKey": func(ctx context.Context, r *httpapi.Request) (any, error) {
+			if r.DryRun {
+				return nil, nil
+			}
+			return nil, s.RevokeTriggerKey(ctx, r.Path["kid"])
+		},
 		"rotateTriggerKey": func(ctx context.Context, r *httpapi.Request) (any, error) {
 			if r.DryRun {
 				return nil, nil

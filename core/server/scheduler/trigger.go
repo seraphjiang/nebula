@@ -199,6 +199,8 @@ func (s *Service) Trigger(ctx context.Context, req TriggerRequest) (*TriggerResu
 			if s.addr.fail(addrKey, now, base.AddrFailuresPerMin, base.AddrBlock) {
 				s.note("", "trigger.address_blocked", "address/"+addrKey, "denied")
 			}
+		} else if !allowlisted {
+			s.holdUnattributed(ctx) // R77-03: no per address bucket exists, so a failure costs the sender time instead
 		}
 		return errRejected()
 	}
@@ -297,6 +299,25 @@ func (s *Service) Trigger(ctx context.Context, req TriggerRequest) (*TriggerResu
 		s.countReplay(k, now)
 	}
 	return &TriggerResult{RunID: got.ID, State: got.State, Replayed: existing}, nil
+}
+
+// UnattributedFailureDelay is how long a failed request is held when no client address can be told. MaxHeldUnattributed bounds how many
+// requests are held at once, so the delay cannot pin more than that many goroutines: beyond it the failure is answered at once.
+var UnattributedFailureDelay = 250 * time.Millisecond
+
+const MaxHeldUnattributed = 64
+
+func (s *Service) holdUnattributed(ctx context.Context) {
+	if !s.slow.enter(MaxHeldUnattributed) {
+		return
+	}
+	defer s.slow.leave()
+	t := time.NewTimer(s.holdFor)
+	defer t.Stop()
+	select {
+	case <-t.C:
+	case <-ctx.Done():
+	}
 }
 
 // source resolves where a request came from with the shared resolver (trusted proxies, forwarded chain read from the right, IPv6 by /64).
