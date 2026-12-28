@@ -155,37 +155,48 @@ func (s *Service) bindingHashOfVersion(ctx context.Context, tenantID, id string,
 	return h, children, err
 }
 
-// reachableWorkflows lists, sorted, every workflow reachable through workflow.call from the given direct children, the children included, to the
-// call depth the runner allows. A workflow that cannot be loaded is still listed (the read check then refuses it like any other).
-func (s *Service) reachableWorkflows(ctx context.Context, tenantID string, direct map[string]string) []string {
+// reached is a workflow some workflow.call leads to, and the direct child of the approved workflow it was reached through (the same id for a direct child).
+type reached struct{ ID, Via string }
+
+// reachableWorkflows lists every workflow reachable through workflow.call from the given direct children, the children included, to the call depth
+// the runner allows: direct children first, then the rest, each sorted. A workflow that cannot be loaded is still listed (the read check then
+// refuses it like any other).
+func (s *Service) reachableWorkflows(ctx context.Context, tenantID string, direct map[string]string) []reached {
 	seen := map[string]bool{}
-	queue := make([]string, 0, len(direct))
+	var out []reached
+	type item struct{ id, via string }
+	var queue []item
+	roots := make([]string, 0, len(direct))
 	for c := range direct {
-		queue = append(queue, c)
+		roots = append(roots, c)
+	}
+	slices.Sort(roots)
+	for _, c := range roots {
+		queue = append(queue, item{c, c})
 	}
 	for depth := 0; len(queue) > 0 && depth <= MaxCallDepth; depth++ {
-		var next []string
-		for _, c := range queue {
-			if seen[c] {
+		var next []item
+		for _, it := range queue {
+			if seen[it.id] {
 				continue
 			}
-			seen[c] = true
-			w, err := s.db.getDef(ctx, tenantID, c, 0)
+			seen[it.id] = true
+			out = append(out, reached{it.id, it.via})
+			w, err := s.db.getDef(ctx, tenantID, it.id, 0)
 			if err != nil {
 				continue
 			}
 			if def, err := ParseDefinition(w.Definition); err == nil {
-				next = append(next, def.ChildWorkflows()...)
+				kids := def.ChildWorkflows()
+				slices.Sort(kids)
+				for _, k := range kids {
+					next = append(next, item{k, it.via})
+				}
 			}
 		}
 		queue = next
 	}
-	out := make([]string, 0, len(seen))
-	for c := range seen {
-		out = append(out, c)
-	}
-	slices.Sort(out)
-	return out
+	return out // breadth first: every direct child comes before anything deeper
 }
 
 // DelegationRequest asks for a stored authority for the workflow named in run.as.delegation.
@@ -261,8 +272,12 @@ func (s *Service) CreateDelegation(ctx context.Context, workflowID string, req D
 	}
 	// the approver must be able to read every workflow it calls: they are consenting to what those steps do (R71-03, so no hash goes to someone who may not read it)
 	for _, c := range s.reachableWorkflows(ctx, p.TenantID, children) { // direct children and everything they call in turn (R72-01): the hash covers all of them
-		if err := s.need(ctx, ap, authz.Read, c); err != nil {
-			return nil, apierr.Forbidden("child_not_readable", "you cannot read a workflow this one calls ("+c+"), so you cannot lend your access to it", "Ask for read access to it, or remove the call.")
+		if err := s.need(ctx, ap, authz.Read, c.ID); err != nil {
+			msg := "you cannot read a workflow this one calls (" + c.ID + "), so you cannot lend your access to it"
+			if c.Via != c.ID { // never name a workflow the approver may not see: say which readable one leads to it (R74-01)
+				msg = "you cannot read a workflow that " + c.Via + " calls, so you cannot lend your access to it"
+			}
+			return nil, apierr.Forbidden("child_not_readable", msg, "Ask for read access to it, or remove the call.")
 		}
 	}
 	if !req.DryRun && hash != req.BindingHash { // a called workflow was edited after the preview (the parent's own version was checked above)
