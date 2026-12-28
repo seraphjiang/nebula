@@ -59,7 +59,7 @@ async function startServer(basePath = "") {
   const url = `http://127.0.0.1:${port}${basePath}`;
   for (let i = 0; ; i++) {
     try { if ((await fetch(url + "/healthz")).ok) break; } catch { /* not up yet */ }
-    if (i > 100 || p.exitCode !== null) throw new Error("server did not start: " + log);
+    if (i > 600 || p.exitCode !== null) throw new Error("server did not start: " + log);
     await new Promise((r) => setTimeout(r, 100));
   }
   const token = /"token":"([^"]+)"/.exec(out)?.[1];
@@ -101,6 +101,7 @@ for (const basePath of ["", "/nebula-test"]) {
       // 1. first run: setup form, validated, then signed in
       await admin.goto(s.url + "/");
       await admin.waitForSelector('[data-view="login"]');
+      await admin.getByRole("heading", { name: "Set up Nebula" }).waitFor(); // the view marker is there before the form is drawn; wait for it, then count
       assert.equal(await admin.getByRole("heading", { name: "Set up Nebula" }).count(), 1);
       await admin.getByLabel("Setup token").fill(s.token);
       await admin.getByLabel("Username").fill("root-admin");

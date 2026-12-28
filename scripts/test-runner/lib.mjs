@@ -284,7 +284,7 @@ export function table(results, groups, wall) {
 }
 
 /** Capacity from the machine: cores minus the load that is not ours (other processes), never below `floor`. */
-export function loadAwareCapacity({ cores, load1, ownCpu, floor = 3, browserPerCores = 3, reserve = 0 }) {
+export function loadAwareCapacity({ cores, load1, ownCpu, floor = 3, browserPerCores = 4, reserve = 0 }) {
   const foreign = Math.max(0, load1 - ownCpu);
   const cpu = Math.max(floor, Math.round(cores - reserve - foreign));
   return { cpu: Math.min(cores, cpu), browser: Math.max(1, Math.floor(Math.min(cores, cpu) / browserPerCores)) };

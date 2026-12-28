@@ -41,7 +41,7 @@ async function startServer(extra = []) {
   const url = `http://127.0.0.1:${port}`;
   for (let i = 0; ; i++) {
     try { if ((await fetch(url + "/healthz")).ok) break; } catch { /* not up yet */ }
-    if (i > 100 || p.exitCode !== null) throw new Error("server did not start: " + log);
+    if (i > 600 || p.exitCode !== null) throw new Error("server did not start: " + log);
     await new Promise((r) => setTimeout(r, 100));
   }
   return { url, stop: () => p.kill("SIGTERM") };
