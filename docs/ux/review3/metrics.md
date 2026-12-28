@@ -2,6 +2,8 @@
 
 Theme: light. Content = share of viewport carrying content; Chrome = sidebar, top bar, agent panel; Empty = padding and gaps.
 
+Task runs: 75 measured, 3 skipped (listed below with the reason), 0 failed.
+
 ## Density
 
 | Screen | Viewport | Content | Chrome | Empty | Chars | Controls | Min font | Min target | Row h | Class |
@@ -38,38 +40,38 @@ Theme: light. Content = share of viewport carrying content; Chrome = sidebar, to
 | agent-panel@1440 | 1440x900 | 25% | 20% | 54% | 1481 | 50 | 12px | 20px | 0 | balanced |
 | signin@1440 | 1440x900 | 3% | 0% | 97% | 176 | 2 | 12px | 22px | 0 | sparse |
 | not-found@1440 | 1440x900 | 2% | 22% | 76% | 336 | 22 | 12px | 32px | 0 | balanced |
-| home@390 | 390x844 | 70% | 6% | 24% | 465 | 18 | 12px | 22px | 0 | dense |
-| home-empty@390 | 390x844 | 39% | 6% | 55% | 609 | 12 | 12px | 22px | 0 | balanced |
-| explorer@390 | 390x844 | 65% | 6% | 29% | 401 | 28 | 12px | 40px | 50 | dense |
-| explorer-row-open@390 | 390x844 | 62% | 6% | 31% | 354 | 27 | 12px | 40px | 321.5 | balanced |
-| metrics@390 | 390x844 | 57% | 6% | 37% | 337 | 25 | 12px | 40px | 0 | balanced |
-| traces@390 | 390x844 | 59% | 6% | 35% | 491 | 20 | 12px | 40px | 92.5 | balanced |
-| traces-results@390 | 390x844 | 59% | 6% | 35% | 491 | 20 | 12px | 40px | 92.5 | balanced |
-| trace-detail@390 | 390x844 | 54% | 6% | 40% | 323 | 16 | 12px | 40px | 0 | balanced |
-| dashboards@390 | 390x844 | 55% | 6% | 39% | 283 | 12 | 12px | 40px | 0 | balanced |
-| dashboard-view@390 | 390x844 | 60% | 6% | 34% | 281 | 15 | 12px | 28px | 0 | balanced |
-| dashboard-editor@390 | 390x844 | 57% | 6% | 37% | 312 | 23 | 12px | 18px | 0 | balanced |
-| dashboard-panel-editor@390 | 390x844 | 72% | 6% | 22% | 445 | 30 | 12px | 18px | 0 | dense |
-| search@390 | 390x844 | 58% | 6% | 36% | 557 | 15 | 12px | 26px | 0 | balanced |
-| datasources@390 | 390x844 | 32% | 6% | 62% | 476 | 10 | 12px | 40px | 159.3 | balanced |
-| datasources-add@390 | 390x844 | 69% | 6% | 25% | 1059 | 28 | 12px | 20px | 159.3 | dense |
-| sample-data@390 | 390x844 | 53% | 6% | 41% | 884 | 12 | 12px | 40px | 0 | balanced |
-| migrate@390 | 390x844 | 46% | 6% | 48% | 595 | 14 | 12px | 40px | 0 | balanced |
-| settings@390 | 390x844 | 39% | 6% | 55% | 640 | 11 | 12px | 34px | 0 | balanced |
-| settings-tokens@390 | 390x844 | 37% | 6% | 57% | 717 | 11 | 12px | 34px | 0 | balanced |
-| admin-installed@390 | 390x844 | 42% | 6% | 52% | 454 | 16 | 12px | 40px | 145 | balanced |
-| admin-store@390 | 390x844 | 42% | 6% | 52% | 869 | 13 | 12px | 40px | 181 | balanced |
-| admin-audit@390 | 390x844 | 45% | 6% | 48% | 486 | 14 | 12px | 40px | 60 | balanced |
-| me-extensions@390 | 390x844 | 52% | 6% | 42% | 1085 | 10 | 12px | 20px | 0 | balanced |
-| devtools@390 | 390x844 | 50% | 6% | 44% | 767 | 13 | 12px | 34px | 52 | balanced |
-| hello@390 | 390x844 | 11% | 6% | 82% | 131 | 5 | 13px | 40px | 0 | sparse |
-| feedback-dialog@390 | 390x844 | 76% | 6% | 18% | 1046 | 28 | 12px | 22px | 0 | dense |
-| feedback-inbox@390 | 390x844 | 54% | 6% | 40% | 491 | 27 | 12px | 36px | 70.5 | balanced |
-| migrate-wizard@390 | 390x844 | 38% | 6% | 56% | 462 | 16 | 12px | 34px | 0 | balanced |
-| palette@390 | 390x844 | 85% | 6% | 9% | 681 | 34 | 12px | 22px | 0 | dense |
-| agent-panel@390 | 390x844 | 80% | 6% | 14% | 1011 | 31 | 12px | 20px | 0 | dense |
-| signin@390 | 390x844 | 12% | 0% | 88% | 176 | 2 | 12px | 22px | 0 | sparse |
-| not-found@390 | 390x844 | 9% | 6% | 85% | 164 | 7 | 12px | 40px | 0 | sparse |
+| home@390 | 390x844 | 70% | 6% | 24% | 447 | 19 | 12px | 40px | 0 | dense |
+| home-empty@390 | 390x844 | 39% | 6% | 55% | 609 | 12 | 12px | 40px | 0 | balanced |
+| explorer@390 | 390x844 | 58% | 6% | 36% | 387 | 22 | 12px | 40px | 50 | balanced |
+| explorer-row-open@390 | 390x844 | 62% | 6% | 31% | 358 | 29 | 12px | 40px | 321.5 | balanced |
+| metrics@390 | 390x844 | 57% | 6% | 37% | 356 | 28 | 12px | 40px | 0 | balanced |
+| traces@390 | 390x844 | 53% | 6% | 41% | 591 | 21 | 12px | 40px | 92.5 | balanced |
+| traces-results@390 | 390x844 | 59% | 6% | 35% | 495 | 22 | 12px | 40px | 92.5 | balanced |
+| trace-detail@390 | 390x844 | 56% | 6% | 38% | 304 | 18 | 12px | 40px | 0 | balanced |
+| dashboards@390 | 390x844 | 65% | 6% | 29% | 446 | 13 | 12px | 40px | 0 | dense |
+| dashboard-view@390 | 390x844 | 60% | 6% | 34% | 263 | 23 | 12px | 40px | 0 | balanced |
+| dashboard-editor@390 | 390x844 | 61% | 6% | 33% | 372 | 30 | 12px | 40px | 0 | balanced |
+| dashboard-panel-editor@390 | 390x844 | 75% | 6% | 19% | 574 | 40 | 12px | 40px | 0 | dense |
+| search@390 | 390x844 | 60% | 6% | 34% | 557 | 16 | 12px | 40px | 0 | balanced |
+| datasources@390 | 390x844 | 32% | 6% | 62% | 474 | 11 | 12px | 40px | 159.3 | balanced |
+| datasources-add@390 | 390x844 | 69% | 6% | 24% | 1037 | 30 | 12px | 40px | 159.3 | dense |
+| sample-data@390 | 390x844 | 53% | 6% | 41% | 884 | 13 | 12px | 40px | 0 | balanced |
+| migrate@390 | 390x844 | 43% | 6% | 51% | 577 | 14 | 12px | 40px | 0 | balanced |
+| settings@390 | 390x844 | 41% | 6% | 53% | 640 | 12 | 12px | 40px | 0 | balanced |
+| settings-tokens@390 | 390x844 | 38% | 6% | 56% | 717 | 12 | 12px | 40px | 0 | balanced |
+| admin-installed@390 | 390x844 | 42% | 6% | 52% | 454 | 17 | 12px | 40px | 145 | balanced |
+| admin-store@390 | 390x844 | 41% | 6% | 53% | 637 | 13 | 12px | 40px | 207 | balanced |
+| admin-audit@390 | 390x844 | 45% | 6% | 48% | 497 | 15 | 12px | 40px | 60 | balanced |
+| me-extensions@390 | 390x844 | 49% | 6% | 45% | 858 | 11 | 12px | 40px | 0 | balanced |
+| devtools@390 | 390x844 | 51% | 6% | 43% | 761 | 14 | 12px | 40px | 59.5 | balanced |
+| hello@390 | 390x844 | 11% | 6% | 82% | 131 | 6 | 13px | 40px | 0 | sparse |
+| feedback-dialog@390 | 390x844 | 76% | 6% | 18% | 1046 | 29 | 12px | 40px | 0 | dense |
+| feedback-inbox@390 | 390x844 | 55% | 6% | 39% | 491 | 28 | 12px | 40px | 70.5 | balanced |
+| migrate-wizard@390 | 390x844 | 36% | 6% | 58% | 400 | 18 | 12px | 40px | 0 | balanced |
+| palette@390 | 390x844 | 85% | 6% | 9% | 668 | 35 | 12px | 40px | 0 | dense |
+| agent-panel@390 | 390x844 | 80% | 6% | 13% | 1011 | 32 | 12px | 40px | 0 | dense |
+| signin@390 | 390x844 | 12% | 0% | 88% | 166 | 2 | 12px | 40px | 0 | sparse |
+| not-found@390 | 390x844 | 9% | 6% | 85% | 164 | 8 | 12px | 40px | 0 | sparse |
 
 ## Navigation effort from Home
 
@@ -135,8 +137,24 @@ Theme: light. Content = share of viewport carrying content; Chrome = sidebar, to
 | send-feedback-via-nav@390 | 5 | 4 | 1 | 0 | 0 | 512 ms | Open navigation > Nav: Feedback > Send feedback > Message > Send |
 | start-migration@390 | 5 | 5 | 0 | 0 | 0 | 473 ms | Open navigation > Nav: Migration > Tile: Prometheus > Continue > Save and continue to plan |
 | install-and-enable-extension@390 | 6 | 6 | 0 | 0 | 0 | 1047 ms | Open navigation > Nav: Extensions > Tab: Store > Install > Accept unsigned > Install and enable |
+| help:open-from-page@1440 | 2 | 2 | 0 | 0 | 0 | 242 ms | Nav: Explorer > Top bar: Help |
+| help:question-mark-key@1440 | 2 | 1 | 0 | 1 | 0 | 170 ms | Nav: Explorer > Key: ? |
+| add-panel:table (viz-basic)@1440 | 8 | 5 | 1 | 0 | 2 | 554 ms | Nav: Dashboards > Open a dashboard > Edit > Add panel > Visualization: table (viz-basic) > Data source: Prometheus > Query > Apply |
+| add-panel:markdown (viz-text)@1440 | 8 | 5 | 1 | 0 | 2 | 604 ms | Nav: Dashboards > Open a dashboard > Edit > Add panel > Visualization: markdown (viz-text) > Data source: Prometheus > Query > Apply |
+| add-panel:controls (viz-controls)@1440 | 8 | 5 | 1 | 0 | 2 | 627 ms | Nav: Dashboards > Open a dashboard > Edit > Add panel > Visualization: controls (viz-controls) > Data source: Prometheus > Query > Apply |
+| add-panel:sandboxed third party pack@1440 | 8 | 5 | 1 | 0 | 2 | 577 ms | Nav: Dashboards > Open a dashboard > Edit > Add panel > Visualization: sandboxed third party pack > Data source: Prometheus > Query > Apply |
+| templates:install-sample-data-and-use@1440 | 4 | 4 | 0 | 0 | 0 | 1298 ms | Nav: Dashboards > Install sample data (card) > Install (dialog) > Use template |
+| share:add-group@1440 | 6 | 4 | 1 | 0 | 1 | 721 ms | Nav: Dashboards > Row menu > Share > Kind: group > Group name > Add |
+| help:open-from-page@390 | 3 | 3 | 0 | 0 | 0 | 461 ms | Open navigation > Nav: Explorer > Top bar: Help |
+| add-panel:table (viz-basic)@390 | 9 | 6 | 1 | 0 | 2 | 865 ms | Open navigation > Nav: Dashboards > Open a dashboard > Edit > Add panel > Visualization: table (viz-basic) > Data source: Prometheus > Query > Apply |
+| add-panel:markdown (viz-text)@390 | 9 | 6 | 1 | 0 | 2 | 919 ms | Open navigation > Nav: Dashboards > Open a dashboard > Edit > Add panel > Visualization: markdown (viz-text) > Data source: Prometheus > Query > Apply |
+| add-panel:controls (viz-controls)@390 | 9 | 6 | 1 | 0 | 2 | 1324 ms | Open navigation > Nav: Dashboards > Open a dashboard > Edit > Add panel > Visualization: controls (viz-controls) > Data source: Prometheus > Query > Apply |
+| add-panel:sandboxed third party pack@390 | 9 | 6 | 1 | 0 | 2 | 1604 ms | Open navigation > Nav: Dashboards > Open a dashboard > Edit > Add panel > Visualization: sandboxed third party pack > Data source: Prometheus > Query > Apply |
+| templates:install-sample-data-and-use@390 | 5 | 5 | 0 | 0 | 0 | 1672 ms | Open navigation > Nav: Dashboards > Install sample data (card) > Install (dialog) > Use template |
+| share:add-group@390 | 7 | 5 | 1 | 0 | 1 | 1043 ms | Open navigation > Nav: Dashboards > Row menu > Share > Kind: group > Group name > Add |
 
 ## Flows skipped on this build
 
-- configure:api-token@1440: this build does not issue API tokens (GET /v1/tokens answers 501), the tab says so
-- configure:api-token@390: this build does not issue API tokens (GET /v1/tokens answers 501), the tab says so
+- configure:api-token@1440: the harness boots in NEBULA_TEST_MODE (a built-in dev identity): the auth module that answers /v1/tokens is off, so GET /v1/tokens answers 501 (core/server/httpapi/planned_m3.go) and the tab says so. The create flow is covered by tests/views/tokens.spec.tsx
+- configure:api-token@390: the harness boots in NEBULA_TEST_MODE (a built-in dev identity): the auth module that answers /v1/tokens is off, so GET /v1/tokens answers 501 (core/server/httpapi/planned_m3.go) and the tab says so. The create flow is covered by tests/views/tokens.spec.tsx
+- help:question-mark-key@390: a phone has no keyboard; the top bar Help button is measured by help:open-from-page
