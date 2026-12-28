@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"html"
+	"nebula.dev/nebula/core/server/localreq"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -18,10 +19,11 @@ import (
 // invisible to the browser: the new instance takes over only once it is healthy, and a failed build never
 // replaces the running one. It also serves /__dev/events (server-sent events) and /__dev/status.
 type Switch struct {
-	mu   sync.RWMutex
-	port int
-	up   *upstream
-	hub  *Hub
+	mu    sync.RWMutex
+	port  int
+	up    *upstream
+	hub   *Hub
+	allow []string
 }
 
 // upstream is one server instance behind the proxy, with a count of requests still being served by it.
@@ -62,14 +64,9 @@ func (s *Switch) Set(port int) (drainOld func(max time.Duration)) {
 	}
 	u := &url.URL{Scheme: "http", Host: fmt.Sprintf("127.0.0.1:%d", port)}
 	rp := httputil.NewSingleHostReverseProxy(u)
-	// The supervisor listens on loopback only and fronts its own child, so it is not the reverse proxy the dev-token
-	// tripwire guards against (R56-01): send no forwarding headers (a nil entry stops ReverseProxy adding X-Forwarded-For).
-	director := rp.Director
-	rp.Director = func(r *http.Request) {
-		director(r)
-		for _, h := range []string{"Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "X-Real-Ip", "Via"} {
-			r.Header[h] = nil
-		}
+	rp.Director = func(r *http.Request) { // as the default, but add no X-Forwarded-For: the child sees a plain local request (ServeHTTP refused anything forwarded)
+		r.URL.Scheme, r.URL.Host = u.Scheme, u.Host
+		r.Header["X-Forwarded-For"] = nil
 	}
 	rp.FlushInterval = -1 // stream server-sent events and MCP responses immediately
 	rp.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
@@ -81,7 +78,20 @@ func (s *Switch) Set(port int) (drainOld func(max time.Duration)) {
 
 func (s *Switch) Port() int { s.mu.RLock(); defer s.mu.RUnlock(); return s.port }
 
+// Allow lists extra Host values (host:port) beyond localhost, 127.0.0.1 and [::1]: the address the supervisor is bound to.
+func (s *Switch) Allow(hosts ...string) { s.mu.Lock(); s.allow = hosts; s.mu.Unlock() }
+
 func (s *Switch) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// The supervisor fronts a server with well-known dev tokens and must itself be the only hop: refuse (do not
+	// strip) a request that carries forwarding headers, comes from a non-loopback peer or names a foreign Host, so
+	// a tunnel or reverse proxy in front of it cannot hide behind it, nor DNS rebinding reach it (R57-01, R57-02).
+	s.mu.RLock()
+	allow := s.allow
+	s.mu.RUnlock()
+	if !localreq.Check(r, allow...) {
+		http.Error(w, "nebula dev answers direct requests from this machine only", http.StatusForbidden)
+		return
+	}
 	// Tells the shell, without any request, that it is served by `nebula dev` (see the dev feature-detect in shell/app.ts).
 	// Not HttpOnly on purpose: the shell reads it. It carries no data.
 	http.SetCookie(w, &http.Cookie{Name: "nebula-dev", Value: "1", Path: "/", SameSite: http.SameSiteLaxMode})

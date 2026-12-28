@@ -179,3 +179,31 @@ func TestLogoutRevokesAndBasePath(t *testing.T) {
 		t.Errorf("revoked token still works: %d", got)
 	}
 }
+
+// R57-02: a page using DNS rebinding reaches the loopback listener with a foreign Host.
+func TestForeignHostRefused(t *testing.T) {
+	ts := server(t, Options{Enabled: true, Addr: "127.0.0.1:1"})
+	b, _ := json.Marshal(map[string]string{"role": "admin", "tenant": "x"})
+	req, _ := http.NewRequest("POST", ts.URL+LoginPath, bytes.NewReader(b))
+	req.Host = "evil.example"
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != 403 {
+		t.Errorf("login with Host evil.example: %d", res.StatusCode)
+	}
+	_, out := login(t, ts.URL, "admin", "x", nil)
+	req, _ = http.NewRequest("GET", ts.URL+"/v1/extensions", nil)
+	req.Header.Set("Authorization", "Bearer "+out["token"].(string))
+	req.Host = "evil.example"
+	res, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != 401 {
+		t.Errorf("an issued token with Host evil.example: %d", res.StatusCode)
+	}
+}

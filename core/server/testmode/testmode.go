@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"nebula.dev/nebula/core/server/localreq"
 	"net"
 	"net/http"
 	"regexp"
@@ -99,19 +100,7 @@ func CheckLoopbackAddr(addr string) error {
 	return nil
 }
 
-func (m *Module) fromLoopback(r *http.Request) bool {
-	for _, h := range []string{"Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "X-Real-Ip", "Via"} {
-		if r.Header.Get(h) != "" {
-			return false
-		}
-	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return false
-	}
-	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
-}
+func (m *Module) fromLoopback(r *http.Request) bool { return localreq.Check(r, m.opts.Addr) }
 
 // Authenticate accepts the session cookie or a bearer token issued by login.
 func (m *Module) Authenticate(r *http.Request) (tenant.Principal, bool) {

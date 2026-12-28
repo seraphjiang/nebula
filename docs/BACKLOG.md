@@ -758,7 +758,7 @@ Recommended order across the three: X43.2 and X43.3 first (so new services are b
 - [ ] X25.60/X25.61 see reviewer pass 56 (R56-02, R56-03).
 
 ### Reviewer pass 57 (2026-12-28) — verified R56-01; feedback file 20261228-pass57
-- [ ] R57-01 (minor, security) `core/dev/proxy.go` strips Forwarded, X-Forwarded-*, X-Real-Ip and Via instead of refusing them, so a real reverse proxy in front of the `nebula dev` supervisor reaches the child as a clean loopback request. Refuse (403) at the supervisor for those headers or a non-loopback peer, with a test.
-- [ ] R57-02 (minor, security) `LocalOnly` and the test-mode login do not check `Host`: DNS rebinding from a browser page can reach dev tokens or `/_test/login`. Allow only localhost, 127.0.0.1, [::1] and the bound address; test with Host evil.example.
-- [ ] R57-03 (nit) The SECURITY alarm for `server.dev_local_only` is logged on every dev or test start, contradicting the comment; skip it for the `nebula dev` child or fix the comment.
+- [x] R57-01 (minor, security) `core/dev/proxy.go` strips Forwarded, X-Forwarded-*, X-Real-Ip and Via instead of refusing them, so a real reverse proxy in front of the `nebula dev` supervisor reaches the child as a clean loopback request. Refuse (403) at the supervisor for those headers or a non-loopback peer, with a test.
+- [x] R57-02 (minor, security) `LocalOnly` and the test-mode login do not check `Host`: DNS rebinding from a browser page can reach dev tokens or `/_test/login`. Allow only localhost, 127.0.0.1, [::1] and the bound address; test with Host evil.example.
+- [x] R57-03 (nit) The SECURITY alarm for `server.dev_local_only` is logged on every dev or test start, contradicting the comment; skip it for the `nebula dev` child or fix the comment.
 

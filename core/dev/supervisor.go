@@ -57,7 +57,10 @@ func New(cfg Config) *Supervisor {
 
 // Handler is the dev server's public face (a proxy to the current server plus /__dev/*).
 func (s *Supervisor) Handler() http.Handler { return s.sw }
-func (s *Supervisor) Hub() *Hub             { return s.cfg.Hub }
+
+// AllowHost lists extra Host values the front door accepts (the address it listens on); see Switch.Allow.
+func (s *Supervisor) AllowHost(hosts ...string) { s.sw.Allow(hosts...) }
+func (s *Supervisor) Hub() *Hub                 { return s.cfg.Hub }
 
 // Start builds everything that is stale and starts the server.
 func (s *Supervisor) Start(ctx context.Context) error {

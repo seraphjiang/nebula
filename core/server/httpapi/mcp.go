@@ -5,7 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
-	"net"
+	"nebula.dev/nebula/core/server/localreq"
 	"net/http"
 	"net/url"
 	"slices"
@@ -194,24 +194,18 @@ func (s *Server) toolResult(w http.ResponseWriter, id json.RawMessage, r *http.R
 
 // ---- authentication ----
 
-// LocalOnly wraps an authenticator for well-known credentials (the dev tokens): it refuses a request that carries
-// a forwarding header (Forwarded, X-Forwarded-*, X-Real-Ip, Via) or whose peer is not a loopback address, so a reverse
-// proxy on the same machine cannot hand them to a remote client (R56-01).
-func LocalOnly(a Authenticator) Authenticator { return localOnly{a} }
+// LocalOnly wraps an authenticator for well-known credentials (the dev tokens): it refuses a request that is not a
+// direct loopback request (forwarding header, non-loopback peer or Host; see localreq), so neither a reverse proxy
+// on this machine (R56-01) nor DNS rebinding (R57-02) can use them. bound are extra allowed Host values (host:port).
+func LocalOnly(a Authenticator, bound ...string) Authenticator { return localOnly{a, bound} }
 
-type localOnly struct{ Authenticator }
+type localOnly struct {
+	Authenticator
+	bound []string
+}
 
 func (l localOnly) Authenticate(r *http.Request) (tenant.Principal, bool) {
-	for _, h := range []string{"Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "X-Real-Ip", "Via"} {
-		if r.Header.Get(h) != "" {
-			return tenant.Principal{}, false
-		}
-	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return tenant.Principal{}, false
-	}
-	if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
+	if !localreq.Check(r, l.bound...) {
 		return tenant.Principal{}, false
 	}
 	return l.Authenticator.Authenticate(r)

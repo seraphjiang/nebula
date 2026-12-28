@@ -35,7 +35,7 @@ type procChild struct {
 }
 
 func (l *ProcessLauncher) Start(ctx context.Context, artifact string, port int) (Child, error) {
-	args := []string{"serve", "--dev", "--dev-local-only", "--addr", fmt.Sprintf("127.0.0.1:%d", port)}
+	args := []string{"serve", "--dev", "--dev-local-only", "--dev-child", "--addr", fmt.Sprintf("127.0.0.1:%d", port)}
 	if l.ExtensionsDir != "" {
 		args = append(args, "--extensions", l.ExtensionsDir)
 	}
