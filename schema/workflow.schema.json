@@ -176,6 +176,33 @@
               "additionalProperties": false,
               "required": [
                 "kind",
+                "delegation"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "creator"
+                },
+                "delegation": {
+                  "$ref": "#/$defs/resourceId",
+                  "description": "Reference to a stored delegation record (an authority record, never a session or token copy; WORKFLOWS 4.2a). The delegation is created and approved outside the definition; the engine checks it at run time."
+                },
+                "scopes": {
+                  "type": "array",
+                  "maxItems": 32,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9.:_-]{0,63}$"
+                  },
+                  "description": "Optional narrowing: the effective scope is the intersection of these, the delegation ceiling, the creator's current rights and the step kinds' needs."
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
                 "identity"
               ],
               "properties": {
