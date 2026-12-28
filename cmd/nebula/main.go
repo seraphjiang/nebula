@@ -33,6 +33,7 @@ import (
 	"nebula.dev/nebula/core/server/redact"
 	"nebula.dev/nebula/core/server/spec"
 	"nebula.dev/nebula/core/server/store"
+	"nebula.dev/nebula/core/server/workflow"
 )
 
 var version = "0.1.0-dev"
@@ -75,6 +76,9 @@ func main() {
 		os.Exit(runAccess(os.Args[2:], os.Stdout, os.Stderr))
 	case "migrate":
 		os.Exit(runMigrate(os.Args[2:], os.Stdout, os.Stderr))
+	case "workflow-worker":
+		// the child side of the workflow process executor (X41.2b); it is started by the server, not by hand
+		os.Exit(workflow.WorkerMain(os.Args[2:]))
 	case "version", "--version":
 		fmt.Println("nebula", version)
 	default:

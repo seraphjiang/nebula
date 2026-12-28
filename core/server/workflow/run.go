@@ -456,7 +456,14 @@ func (rc *runCtl) drive() {
 			rc.decide(StateTimedOut, ClassTimeout, "run_timeout", "The run took longer than its time limit.", "")
 		case <-beat.C:
 			rc.mu.Lock()
-			late := s.o.Now().Sub(rc.lastBeat) > missed
+			limit := missed
+			if !rc.hello && rc.lim.StartTimeout > limit { // a worker process needs time to start before its first message
+				limit = rc.lim.StartTimeout
+			}
+			if rc.doneMsg != nil { // the run is over; the process only has to exit
+				limit = max(limit, 5*time.Second)
+			}
+			late := s.o.Now().Sub(rc.lastBeat) > limit
 			rc.mu.Unlock()
 			if late {
 				rc.decideKill(StateFailed, ClassExecutorLost, "no_heartbeat", "The worker stopped responding and was stopped.", "", true)

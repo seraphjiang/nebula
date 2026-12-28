@@ -49,3 +49,7 @@ The eight questions with recommended answers are in `docs/WORKFLOWS.md` section 
 ## 7. As built (X41.2a, 2026-12-28)
 
 The control plane and the `inproc` executor are built as decided; the differences and the open parts are listed in `docs/WORKFLOWS.md` section 6.5. The process executor (X41.2b), editor (X41.3), service identities and scheduler (X41.5) and remote executors (X41.6) are not part of it.
+
+## 8. As built (X41.2b, 2026-12-28)
+
+The `process` executor exists and is the server default (`workflow.executor`); `inproc` stays as the development choice. The chaos suite C1 to C12 runs against both. What is and is not in the isolation set (no seccomp and no dedicated uid yet, so `hardened` starts no workers) is in `docs/WORKFLOWS.md` section 6.6.

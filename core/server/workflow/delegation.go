@@ -334,6 +334,12 @@ func (s *Service) RevokeCreatorAuthority(ctx context.Context, tenantID, userID, 
 	return nil
 }
 
+// CancelUserRuns cancels every queued and running run a person started (R65-01: a password reset or a disable ends their sessions, so
+// what they started under them must not go on). Delegations stay; they have their own revocation.
+func (s *Service) CancelUserRuns(tenantID, userID, reason string) {
+	s.cancelWhere(func(rc *runCtl) bool { return rc.tenant == tenantID && rc.run.starter == userID }, reason)
+}
+
 // statusOf fills Status from the current clock and the current definitions.
 func (s *Service) statusOf(ctx context.Context, tenantID string, x *Delegation) {
 	now := s.o.Now()

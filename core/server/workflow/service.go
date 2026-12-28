@@ -34,6 +34,8 @@ const (
 	KeyRetentionDays   = "workflow.run_retention_days"
 	KeyStepRecords     = "workflow.max_step_records_per_run"
 	KeyHeartbeatMs     = "workflow.heartbeat_ms"
+	KeyExecutor        = "workflow.executor"
+	KeyAllowWeak       = "workflow.process_allow_weak_isolation"
 )
 
 // Limits are the operator ceilings; a definition can only ask for less (WORKFLOWS 3.6). Read per call (the configuration is hot).
@@ -55,6 +57,7 @@ type Limits struct {
 	MemoryMB        int
 	Heartbeat       time.Duration
 	MissedBeats     int
+	StartTimeout    time.Duration // how long a worker may take to send its first message
 	StepGrace       time.Duration
 	CancelGrace     time.Duration
 	MaxMessageBytes int
@@ -67,7 +70,7 @@ type Limits struct {
 func DefaultLimits() Limits {
 	return Limits{Enabled: true, MaxConcurrent: 16, MaxPerTenant: 8, MaxPerStarter: 4, MaxQueued: 50, QueueTimeout: time.Minute, RunsPerDay: 2000,
 		MaxRuntime: 24 * time.Hour, StepTimeout: 5 * time.Minute, RetentionDays: 30, MaxStepRecords: 5000, MaxRows: 1000000, MaxQueries: 1000, MaxRetries: 100,
-		MemoryMB: 1024, Heartbeat: 2 * time.Second, MissedBeats: 3, StepGrace: 2 * time.Second, CancelGrace: 2 * time.Second,
+		MemoryMB: 1024, Heartbeat: 2 * time.Second, MissedBeats: 3, StartTimeout: 10 * time.Second, StepGrace: 2 * time.Second, CancelGrace: 2 * time.Second,
 		MaxMessageBytes: 4 << 20, MaxWriteBytes: 16 << 20, MaxViolations: 5, SyncWaitMax: 60 * time.Second}
 }
 

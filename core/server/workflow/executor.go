@@ -101,6 +101,7 @@ type RunEnvelope struct {
 	Heartbeat   time.Duration
 	Traceparent string
 	Correlation string
+	Faults      json.RawMessage // chaos suite only (build tag workflowfault); always empty in a release build
 }
 
 // EnvLimits are the effective limits the worker self accounts; the control plane enforces them again from outside.

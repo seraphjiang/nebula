@@ -182,6 +182,7 @@ func (rc *runCtl) onHello(m Message) Reply {
 		return *rc.violation("hello", "Hello twice.")
 	}
 	rc.hello = true
+	rc.lastBeat = rc.s.o.Now() // the first message is the first sign of life; the start timeout ends here
 	rc.mu.Unlock()
 	ctx := contextTenant(rc.tenant)
 	if okk, err := rc.s.db.markState(ctx, rc.tenant, rc.run.ID, []string{StateStarting}, StateRunning, nil, rc.s.o.Now()); err == nil && okk {

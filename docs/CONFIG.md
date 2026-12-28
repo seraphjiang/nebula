@@ -186,6 +186,7 @@ log:
 | `wasm.enabled` | bool | `false` |  | `--wasm` |  | Run sandboxed server-side (WASM) extensions found in the extensions directory. |
 | `wasm.extensions_dir` | string | `<server.home>/extensions` |  | `--wasm-extensions` |  | Directory scanned for extensions with a server entry. |
 | `workflow.enabled` | bool | `true` | `NEBULA_WORKFLOW_ENABLED` |  | hot | Whether workflows can be started. Off refuses every start with a plain message; stored definitions and past runs stay readable. |
+| `workflow.executor` | string | `process` | `NEBULA_WORKFLOW_EXECUTOR` |  |  | Where workflow steps run: process (default; a separate worker process per run that holds only the run credential, is killed on cancel or timeout and dies with the server) or inproc (goroutines inside the server: weaker, for development and small query-only setups). Read at startup. |
 | `workflow.heartbeat_ms` | int | `2000` | `NEBULA_WORKFLOW_HEARTBEAT_MS` |  | hot | Milliseconds between the heartbeats of a running workflow; a run that misses three is failed as lost. |
 | `workflow.max_concurrent_runs` | int | `16` | `NEBULA_WORKFLOW_MAX_CONCURRENT_RUNS` |  | hot | Workflow runs executing at once on this server; more wait in the queue. |
 | `workflow.max_concurrent_runs_per_person` | int | `4` | `NEBULA_WORKFLOW_MAX_CONCURRENT_RUNS_PER_PERSON` |  | hot | Workflow runs executing at once for one person or token. |
@@ -194,6 +195,7 @@ log:
 | `workflow.max_runs_per_day` | int | `2000` | `NEBULA_WORKFLOW_MAX_RUNS_PER_DAY` |  | hot | Workflow runs one workspace may start in 24 hours. |
 | `workflow.max_runtime_seconds` | int | `86400` | `NEBULA_WORKFLOW_MAX_RUNTIME_SECONDS` |  | hot | Longest a workflow run may take; a definition can ask for less, never more. |
 | `workflow.max_step_records_per_run` | int | `5000` | `NEBULA_WORKFLOW_MAX_STEP_RECORDS_PER_RUN` |  | hot | Step records kept for one workflow run (loops count each pass). |
+| `workflow.process_allow_weak_isolation` | bool | `false` | `NEBULA_WORKFLOW_PROCESS_ALLOW_WEAK_ISOLATION` |  |  | Let the process executor start workers when the isolation the security level needs (user, network and pid namespaces) is not available on this host. Off: such a run fails as unavailable. On: it runs with weaker isolation and the server logs a warning at every start. Read at startup. |
 | `workflow.queue_timeout_seconds` | int | `60` | `NEBULA_WORKFLOW_QUEUE_TIMEOUT_SECONDS` |  | hot | Seconds a workflow run may wait for a free slot before it fails. |
 | `workflow.run_retention_days` | int | `30` | `NEBULA_WORKFLOW_RUN_RETENTION_DAYS` |  | hot | Days finished workflow runs and their step records are kept. |
 

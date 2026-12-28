@@ -80,6 +80,7 @@ type Service struct {
 	oidc    *oidcClient
 
 	onUserRemoved []func(ctx context.Context, tenantID, userID string) error // erasure hooks (journeys, S-029)
+	onRevoked     []func(ctx context.Context, tenantID, userID string)       // sessions of a user ended by a reset or disable (workflow runs, R65-01)
 	acc           accessState                                                // groups, bindings and the last administrator guard (access.go)
 
 	extraAuth  []httpapi.Authenticator // other authenticators (trusted proxy) that may identify the user at the consent screen
@@ -552,6 +553,7 @@ func (s *Service) updateUser(ctx context.Context, actor tenant.Principal, id str
 		detail["roles"] = uniq(*p.Roles)
 	}
 	var out *User
+	revoked := false
 	err = s.mutate(ctx, actor, "access.user.update", "user/"+id, detail, false, by, func(tx *sql.Tx) error {
 		if by && (p.Password != nil || p.Unlock || p.Roles != nil || p.Disabled != nil && *p.Disabled) {
 			cur, err := scanUser(tx.QueryRowContext(ctx, `SELECT `+userCols+` FROM users WHERE tenant_id=? AND id=?`, tenantID, id), tenantID)
@@ -600,6 +602,7 @@ func (s *Service) updateUser(ctx context.Context, actor tenant.Principal, id str
 		if _, err := tx.ExecContext(ctx, `UPDATE users SET roles=?, disabled=?, pw_hash=? WHERE tenant_id=? AND id=?`, jsonList(u.Roles), dis, u.pwHash, tenantID, id); err != nil {
 			return err
 		}
+		revoked = revoke
 		if revoke { // a password reset or disable must end every live session of that user
 			if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE tenant_id=? AND user_id=?`, tenantID, id); err != nil {
 				return err
@@ -615,6 +618,14 @@ func (s *Service) updateUser(ctx context.Context, actor tenant.Principal, id str
 	})
 	if err != nil {
 		return nil, err
+	}
+	if revoked {
+		s.mu.Lock()
+		hooks := append([]func(context.Context, string, string){}, s.onRevoked...)
+		s.mu.Unlock()
+		for _, h := range hooks {
+			h(context.WithoutCancel(ctx), tenantID, id)
+		}
 	}
 	return out, nil
 }
@@ -637,6 +648,14 @@ func (s *Service) OnUserRemoved(h func(ctx context.Context, tenantID, userID str
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.onUserRemoved = append(s.onUserRemoved, h)
+}
+
+// OnUserSessionsRevoked registers a hook that runs after a password reset or a disable ended every live session of a person, so
+// another module can stop work that was started under those sessions. Hooks must not block.
+func (s *Service) OnUserSessionsRevoked(h func(ctx context.Context, tenantID, userID string)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.onRevoked = append(s.onRevoked, h)
 }
 
 // DeleteUser removes a local user, ends their sessions, revokes their tokens and runs the erasure hooks (S-029).
