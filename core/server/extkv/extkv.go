@@ -56,6 +56,11 @@ var migrations = []string{
 	// stay private, except the documents the first-party search extension has always indexed (transitional.go).
 	`ALTER TABLE ext_kv ADD COLUMN shared INTEGER NOT NULL DEFAULT 0`,
 	transitionalMigration(),
+	// R50-03: what the move to the access model (managed.go MigrateManaged) did. ext_kv_snapshot keeps the rows exactly as they were before
+	// the first change of a run (never deleted by the server, so an operator can restore them); ext_kv_migrations keeps the report of
+	// each run and marks the move as done so a start does not scan again.
+	`CREATE TABLE ext_kv_snapshot (run TEXT NOT NULL, tenant TEXT NOT NULL, ext TEXT NOT NULL, owner TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, updated_at TEXT NOT NULL, shared INTEGER NOT NULL)`,
+	`CREATE TABLE ext_kv_migrations (run TEXT PRIMARY KEY, at TEXT NOT NULL, report TEXT NOT NULL)`,
 }
 
 // Guard tells the storage API which extensions the calling tenant runs and what they were granted. It is how a

@@ -619,3 +619,56 @@ func TestManagedIDCollisionIsAuditedAndLimited(t *testing.T) {
 		t.Fatalf("a free id must still work: %v", err)
 	}
 }
+
+// R50-03: the move snapshots the rows before changing them, persists the report, audits renames and runs once at start.
+func TestMigrationSnapshotsReportsAndRunsOnce(t *testing.T) {
+	e := newMEnv(t)
+	e.kv.SetAudit(e.aud)
+	seedLegacy(t, e)
+	if _, err := e.kv.MigrateManaged(bg, true); err != nil {
+		t.Fatal(err)
+	}
+	if count(e, `1=1`) != 7 || e.kv.db.QueryRow(`SELECT COUNT(*) FROM ext_kv_snapshot`).Scan(new(int)) != nil {
+		t.Fatal("setup")
+	}
+	var n int
+	_ = e.kv.db.QueryRow(`SELECT COUNT(*) FROM ext_kv_snapshot`).Scan(&n)
+	if n != 0 {
+		t.Fatalf("a dry run wrote a snapshot: %d", n)
+	}
+	rep, err := e.kv.MigrateManagedOnce(bg)
+	if err != nil || len(rep.Lines) != 6 || rep.Run == "" {
+		t.Fatalf("run: %v %+v", err, rep)
+	}
+	_ = e.kv.db.QueryRow(`SELECT COUNT(*) FROM ext_kv_snapshot WHERE run=? AND owner<>'r:'`, rep.Run).Scan(&n)
+	if n != 6 {
+		t.Fatalf("snapshot rows: %d", n)
+	}
+	var js string
+	if err := e.kv.db.QueryRow(`SELECT report FROM ext_kv_migrations WHERE run=?`, rep.Run).Scan(&js); err != nil || !strings.Contains(js, "dashboards:dup") {
+		t.Fatalf("report not persisted: %v %s", err, js)
+	}
+	renames := 0
+	for _, a := range e.aud.e {
+		if a.Action == "extstorage.migrate_rename" {
+			renames++
+		}
+	}
+	if renames != 2 {
+		t.Fatalf("renames audited: %d", renames)
+	}
+	// a document written by an older binary after the move is left alone by the start check (the explicit command still moves it)
+	if _, err := e.kv.db.Exec(`INSERT INTO ext_kv(tenant,ext,owner,key,value,updated_at,shared) VALUES('A',?,'u:late','dashboards:late','{}','2026-01-01T00:00:00Z',1)`, dash); err != nil {
+		t.Fatal(err)
+	}
+	again, err := e.kv.MigrateManagedOnce(bg)
+	if err != nil || len(again.Lines) != 0 {
+		t.Fatalf("start ran twice: %v %+v", err, again)
+	}
+	if count(e, `owner='u:late'`) != 1 {
+		t.Fatal("the start check changed rows after the first run")
+	}
+	if explicit, _ := e.kv.MigrateManaged(bg, false); len(explicit.Lines) != 1 {
+		t.Fatalf("explicit command: %+v", explicit)
+	}
+}

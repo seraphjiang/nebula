@@ -332,12 +332,14 @@ type MigrationLine struct {
 // MigrationReport lists every document that moves (or would move).
 type MigrationReport struct {
 	DryRun bool            `json:"dryRun"`
+	Run    string          `json:"run,omitempty"` // id of the persisted run (ext_kv_migrations, and ext_kv_snapshot holds the rows as they were)
 	Lines  []MigrationLine `json:"lines"`
 }
 
 // MigrateManaged moves documents of managed keys that still sit under the old owner markers ("u:<user>" and "t:") to the resource
 // model, keeping today's behaviour: a personal document is owned by its user with an empty ACL (private); a workspace
-// document has no owner and everyone may read it (admins keep writing it by their role). Idempotent; a second run finds nothing.
+// document has no owner and everyone may read it (admins keep writing it by their role). Idempotent; a second run finds nothing. Before the first
+// change of a run the affected rows are copied to ext_kv_snapshot and the report is saved to ext_kv_migrations (R50-03).
 // A key already used by another document is renamed with a suffix (listed in the report); a document's own "id" field follows. With
 // dryRun nothing is written. Needs the access engine (SetAccess).
 func (s *Service) MigrateManaged(ctx context.Context, dryRun bool) (*MigrationReport, error) {
@@ -345,6 +347,7 @@ func (s *Service) MigrateManaged(ctx context.Context, dryRun bool) (*MigrationRe
 		return nil, errNoAccess
 	}
 	rep := &MigrationReport{DryRun: dryRun, Lines: []MigrationLine{}}
+	run := ""
 	for _, m := range managedKeys {
 		type row struct{ tenant, owner, key, value string }
 		rows, err := s.db.QueryContext(ctx, `SELECT tenant, owner, key, value FROM ext_kv WHERE ext=? AND owner<>? AND substr(key,1,?)=? ORDER BY tenant, owner, key`, m.Ext, managedOwner, len(m.Prefix), m.Prefix)
@@ -361,6 +364,13 @@ func (s *Service) MigrateManaged(ctx context.Context, dryRun bool) (*MigrationRe
 			legacy = append(legacy, r)
 		}
 		rows.Close()
+		if !dryRun && len(legacy) > 0 && run == "" { // first change of this run: snapshot every row that is about to move
+			run = time.Now().UTC().Format("20060102T150405.000000000Z")
+			if _, err := s.db.ExecContext(ctx, `INSERT INTO ext_kv_snapshot(run,tenant,ext,owner,key,value,updated_at,shared)
+				SELECT ?,tenant,ext,owner,key,value,updated_at,shared FROM ext_kv WHERE ext<>'' AND owner<>? AND ext=? AND substr(key,1,?)=?`, run, managedOwner, m.Ext, len(m.Prefix), m.Prefix); err != nil {
+				return nil, fmt.Errorf("snapshot before the move: %w", err)
+			}
+		}
 		planned := map[string]bool{} // keys this dry run has already given out
 		for _, r := range legacy {
 			var owner, from string
@@ -401,6 +411,9 @@ func (s *Service) MigrateManaged(ctx context.Context, dryRun bool) (*MigrationRe
 			if dryRun {
 				continue
 			}
+			if renamed { // a different key than the document had: loud, not silent (R50-03)
+				s.auditMigration(ctx, r.tenant, "extstorage.migrate_rename", m.Type+"/"+newKey, map[string]any{"from": from, "to": newKey})
+			}
 			ref := authz.Ref{Tenant: r.tenant, Type: m.Type, ID: newKey}
 			if _, _, err := s.acl.Adopt(ctx, ref, authz.AdoptOpts{Owner: owner, Grants: grants, Source: "migration"}); err != nil {
 				return nil, err
@@ -414,6 +427,46 @@ func (s *Service) MigrateManaged(ctx context.Context, dryRun bool) (*MigrationRe
 				return nil, err
 			}
 		}
+	}
+	if run != "" && len(rep.Lines) > 0 {
+		b, _ := json.Marshal(rep)
+		if _, err := s.db.ExecContext(ctx, `INSERT INTO ext_kv_migrations(run,at,report) VALUES(?,?,?)`, run, time.Now().UTC().Format(time.RFC3339), string(b)); err != nil {
+			return nil, fmt.Errorf("saving the migration report: %w", err)
+		}
+		rep.Run = run
+	}
+	return rep, nil
+}
+
+func (s *Service) auditMigration(ctx context.Context, tn, action, target string, detail map[string]any) {
+	if s.audit == nil {
+		return
+	}
+	_ = s.audit.Record(ctx, audit.Entry{Action: action, Target: target, Outcome: "ok", Tenant: tn, Actor: "system:migration", Detail: detail})
+}
+
+// MigrationDone reports whether a run of the move was recorded or the start check found nothing to move (see MigrateManagedOnce).
+func (s *Service) migrationDone(ctx context.Context) bool {
+	var n int
+	_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM ext_kv_migrations WHERE run='done'`).Scan(&n)
+	return n > 0
+}
+
+// MigrateManagedOnce is what a server start calls: the move runs once. After it ran (or found nothing) a marker is stored and later
+// starts do not scan the table again. The explicit command (`nebula access migrate`) still runs MigrateManaged at any time.
+func (s *Service) MigrateManagedOnce(ctx context.Context) (*MigrationReport, error) {
+	if s.acl == nil {
+		return nil, errNoAccess
+	}
+	if s.migrationDone(ctx) {
+		return &MigrationReport{Lines: []MigrationLine{}}, nil
+	}
+	rep, err := s.MigrateManaged(ctx, false)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO ext_kv_migrations(run,at,report) VALUES('done',?,?)`, time.Now().UTC().Format(time.RFC3339), `{}`); err != nil {
+		return nil, err
 	}
 	return rep, nil
 }
