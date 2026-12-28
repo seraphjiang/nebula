@@ -21,7 +21,7 @@ export default defineExtension({
       const id = dec(props.route.params.id) || "new";
       const t = props.route.params.tab as Tab | undefined;
       const tab: Tab = t && TABS.includes(t) ? t : "edit";
-      return mountApp(props, () => h(WorkflowPage, { api, id, tab: id === "new" ? "edit" : tab, runId: dec(props.route.params.runId), scopes: ctx.user.scopes ?? [], nav, drafts, key: id }));
+      return mountApp(props, () => h(WorkflowPage, { api, id, tab: id === "new" ? "edit" : tab, runId: dec(props.route.params.runId), nav, drafts, key: id }));
     };
     disposables.push(
       ctx.ui.registerRoute({ path: "/workflows", mount: list }),

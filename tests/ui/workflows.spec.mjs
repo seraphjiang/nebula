@@ -209,16 +209,13 @@ test.describe("Workflows extension", () => {
     await page.getByTestId("approve-days").fill("30");
     await page.getByTestId("approve").click();
     await expect(page.getByRole("dialog")).toContainText("Lend your access to this workflow?");
-    await expect(page.getByTestId("approve-ds")).toContainText("none named");
-    await expect(page.getByTestId("approve-children")).toContainText("none");
-    await expect(page.getByTestId("approve-scopes")).not.toBeEmpty();
-    await expect(page.getByTestId("approve-ends")).not.toContainText("security level");
+    await expect(page.getByRole("dialog")).toContainText("no more than the access shown");
+    // the server's refusal (a preview asks the server first; this security level needs a confirmation step the server cannot ask for yet) is plain, and Approve stays off
+    await expect(page.getByTestId("approve-error")).toContainText("confirm your identity again");
+    await expect(page.getByTestId("approve-error")).not.toContainText(/\/v1\/|[{}]/);
+    await expect(page.getByTestId("approve-confirm")).toBeDisabled();
     await page.getByRole("button", { name: "Cancel" }).click();
-    expect(sent, "nothing is sent before Approve").toEqual([]);
-    await page.getByTestId("approve").click();
-    await page.getByTestId("approve-confirm").click();
-    await expect(page.getByTestId("delegation").or(page.getByTestId("who-error")).first()).toBeVisible();
-    if (await page.getByTestId("who-error").count()) await expect(page.getByTestId("who-error")).not.toContainText(/\/v1\/|[{}]/);
+    expect(sent.filter((u) => !/dryRun=true/.test(u)), "nothing is recorded; only the preview was asked for").toEqual([]);
     await context.close();
     // the viewer cannot open or run what they cannot see; the admin does not get execute from being an administrator
     const v = await open(browser, "/workflows/pause-demo/run", "viewer");
@@ -264,6 +261,54 @@ test.describe("Workflows extension", () => {
     await v.page.getByTestId("run-start").click();
     await expect(v.page.getByTestId("run-view")).toHaveAttribute("data-state", "succeeded");
     await v.context.close();
+  });
+
+  test("approval shows what the server would record, names the targets of every step, and is bound to the version shown (R70-01, R70-02)", async ({ browser }) => {
+    await call("editor", "POST", "/v1/workflows", wf("kid-flow", "Kid flow", [{ id: "q1", type: "query", datasource: "kid-logs", language: "promql", query: "up" }]));
+    const parent = wf("bound", "Bound", [
+      { id: "d1", type: "dashboard.refresh", resource: "checkout" }, { id: "a1", type: "action.call", extension: "nebula.explorer", action: "open" },
+      { id: "c1", type: "workflow.call", workflow: "kid-flow" }], { run: { as: { kind: "creator", delegation: "bound-nightly" }, maxRuntimeMs: 60000 } });
+    expect((await call("editor", "POST", "/v1/workflows", parent)).status).toBe(200);
+    const { page, context } = await open(browser, "/workflows/bound/who");
+    const json = (body, status = 200) => ({ status, contentType: "application/json", body: JSON.stringify(body) });
+    const seen = [];
+    // a stand-in for the session-only endpoint (this harness signs in with a token): it answers like the server does, 409 when the version is not the latest
+    let approved = null;
+    await page.route("**/v1/workflows/bound/delegations*", async (r) => {
+      if (r.request().method() === "GET") return approved ? r.fulfill(json({ items: [approved] })) : r.fallback();
+      if (r.request().method() !== "POST") return r.fallback();
+      const dry = /dryRun=true/.test(r.request().url()), body = JSON.parse(r.request().postData() || "{}");
+      seen.push({ dry, body });
+      const cur = (await call("editor", "GET", "/v1/workflows/bound")).json.version;
+      if (body.version !== cur) return r.fulfill(json({ code: "version_conflict", message: "the workflow was changed after you opened it" }, 409));
+      const d = { id: "bound-nightly", workflow: "bound", creator: "test-editor", version: cur, ceiling: ["read", "query", "admin", "run", "agent", "approve:auto"], children: { "kid-flow": "h" }, expiresAt: "2027-03-01T00:00:00Z", status: dry ? "preview" : "active" };
+      if (!dry) approved = { ...d, creator: "test-editor", ceiling: ["read", "query"], approvedAt: new Date().toISOString() };
+      return r.fulfill(json(d));
+    });
+    await page.getByTestId("approve").click();
+    await expect(page.getByTestId("approve-preview")).toBeVisible();
+    await expect(page.getByTestId("approve-scopes")).toHaveText("read, query"); // never admin, run, agent or approve:auto
+    await expect(page.getByTestId("approve-dash")).toContainText("checkout");
+    await expect(page.getByTestId("approve-act")).toContainText("nebula.explorer open");
+    await expect(page.getByTestId("approve-children")).toContainText("kid-flow");
+    await expect(page.getByTestId("approve-ds")).toContainText("kid-logs (in kid-flow)"); // the called workflow's own data sources
+    await expect(page.getByTestId("approve-version")).toHaveText("1");
+    expect(seen.every((x) => x.dry && x.body.version === 1), "only a preview is sent, with the version shown").toBe(true);
+    await page.getByTestId("approve-confirm").click();
+    await expect(page.getByTestId("delegation")).toBeVisible();
+    const real = seen.filter((x) => !x.dry);
+    expect(real.length).toBe(1);
+    expect(real[0].body.version, "the approval names the version it showed").toBe(1);
+    // someone saves new steps while this page is open: the next approval is refused and nothing real is sent
+    const w = (await call("editor", "GET", "/v1/workflows/bound")).json;
+    const next = { ...w.definition, steps: [...w.definition.steps, { id: "late", type: "wait", durationMs: 100 }] };
+    expect((await call("editor", "PUT", "/v1/workflows/bound?expectVersion=1", next)).status).toBe(200);
+    seen.length = 0;
+    await page.getByTestId("approve").click();
+    await expect(page.getByTestId("approve-error")).toContainText("changed after you opened it");
+    await expect(page.getByTestId("approve-confirm")).toBeDisabled();
+    expect(seen.filter((x) => !x.dry), "nothing is approved for a version the approver did not see").toEqual([]);
+    await context.close();
   });
 
   test("Approve as me is off while the editor has unsaved changes", async ({ browser }) => {

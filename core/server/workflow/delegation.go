@@ -36,7 +36,8 @@ type Delegation struct {
 	LastReviewedAt time.Time         `json:"lastReviewedAt"`
 	RevokedAt      *time.Time        `json:"revokedAt,omitempty"`
 	RevokedReason  string            `json:"revokedReason,omitempty"`
-	Status         string            `json:"status"` // active, expired, review_due, stale (definition changed), revoked
+	Version        int               `json:"version,omitempty"` // the stored version of the workflow this was approved for (answer to a create or a preview)
+	Status         string            `json:"status"`            // active, expired, review_due, stale (definition changed), revoked
 }
 
 // Lifetime and review ceilings by security level: the C14 row of docs/SECURITY-LEVELS.md (1 year, 90, 30 and 7 days). A doc test
@@ -156,6 +157,11 @@ func (s *Service) bindingHashOfVersion(ctx context.Context, tenantID, id string,
 // DelegationRequest asks for a stored authority for the workflow named in run.as.delegation.
 type DelegationRequest struct {
 	ExpiresInDays int `json:"expiresInDays"` // 0: the ceiling of the level
+	// Version is the stored version the approver was shown (R70-01). When it is set and the latest stored version differs, the answer is 409
+	// and nothing is recorded, so a change saved while the approver was deciding is never approved unseen. 0 approves the latest (kept for
+	// callers that predate the field; the extension always sends it).
+	Version int  `json:"version,omitempty"`
+	DryRun  bool `json:"-"` // check everything and return what would be recorded (the ceiling, the pinned children, the end date) without recording it
 }
 
 // CreateDelegation records the authority for the workflow's run.as.delegation id: the caller (a signed-in session holding write on
@@ -180,6 +186,9 @@ func (s *Service) CreateDelegation(ctx context.Context, workflowID string, req D
 	if err != nil {
 		return nil, mapErr(err)
 	}
+	if req.Version > 0 && req.Version != w.Version {
+		return nil, apierr.Conflict("version_conflict", "the workflow was changed after you opened it", "Reload it, look at the new steps and approve again.")
+	}
 	def, err := ParseDefinition(w.Definition)
 	if err != nil {
 		return nil, apierr.Internal()
@@ -202,7 +211,7 @@ func (s *Service) CreateDelegation(ctx context.Context, workflowID string, req D
 			life = d
 		}
 	}
-	hash, children, err := s.bindingHashOf(ctx, p.TenantID, workflowID, 0)
+	hash, children, err := s.bindingHashOfVersion(ctx, p.TenantID, workflowID, w.Version, 0) // the exact version checked above, never a newer one
 	if err != nil {
 		return nil, apierr.Internal()
 	}
@@ -216,7 +225,11 @@ func (s *Service) CreateDelegation(ctx context.Context, workflowID string, req D
 	}
 	now := s.o.Now()
 	x := &Delegation{ID: def.Run.As.Delegation, Workflow: workflowID, Creator: p.UserID, BindingHash: hash, Children: children, Ceiling: ceiling, Level: lvl,
-		ApprovedAt: now, ExpiresAt: now.Add(life), LastReviewedAt: now}
+		ApprovedAt: now, ExpiresAt: now.Add(life), LastReviewedAt: now, Version: w.Version}
+	if req.DryRun { // the same answer the real call would record, so the approver sees the server's ceiling, not an estimate (R70-02)
+		x.Status = "preview"
+		return x, nil
+	}
 	err = s.auditThen(ctx, audit.Entry{Action: "workflow.bind", Target: "workflow/" + workflowID, Detail: map[string]any{"delegation": x.ID, "bindingHash": hash, "expiresAt": ts(x.ExpiresAt), "level": lvl, "ceiling": ceiling}}, func() error {
 		return s.db.putDelegation(ctx, p.TenantID, x)
 	})

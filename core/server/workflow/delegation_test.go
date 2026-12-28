@@ -357,3 +357,40 @@ func TestRunAsUserIsDeniedAtTheNextStepAfterRoleLoss(t *testing.T) {
 		})
 	}
 }
+
+// R70-01: the approval is bound to the version the approver was shown; a version saved meanwhile is refused with 409 and nothing is recorded.
+func TestDelegationApprovalIsBoundToTheShownVersion(t *testing.T) {
+	e, _ := delegEnv(t, "open")
+	alice := sess("A", "alice")
+	e.create(alice, []byte(schedDef))
+	w, err := e.s.Get(alice, "nightly", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// a collaborator saves new steps while the approver is deciding
+	edited := strings.Replace(schedDef, `"query":"up"`, `"query":"up2"`, 1)
+	if _, err := e.s.Update(alice, "nightly", []byte(edited), 0, false); err != nil {
+		t.Fatal(err)
+	}
+	for _, dry := range []bool{true, false} {
+		if _, err := e.s.CreateDelegation(alice, "nightly", DelegationRequest{Version: w.Version, DryRun: dry}); status(err) != 409 {
+			t.Fatalf("dry=%v: an older shown version must answer 409, got %v", dry, err)
+		}
+	}
+	if ds, _ := e.s.ListDelegations(alice, "nightly"); len(ds) != 0 {
+		t.Fatalf("nothing is recorded after a refusal: %+v", ds)
+	}
+	// the current version previews the server's ceiling without recording, then approves exactly that version
+	cur := w.Version + 1
+	pv, err := e.s.CreateDelegation(alice, "nightly", DelegationRequest{Version: cur, DryRun: true})
+	if err != nil || pv.Status != "preview" || pv.Version != cur || len(pv.Ceiling) == 0 {
+		t.Fatalf("preview %+v %v", pv, err)
+	}
+	if ds, _ := e.s.ListDelegations(alice, "nightly"); len(ds) != 0 {
+		t.Fatalf("a preview records nothing: %+v", ds)
+	}
+	x, err := e.s.CreateDelegation(alice, "nightly", DelegationRequest{Version: cur})
+	if err != nil || x.Version != cur || x.BindingHash != pv.BindingHash {
+		t.Fatalf("approve %+v %v", x, err)
+	}
+}

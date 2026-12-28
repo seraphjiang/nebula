@@ -89,7 +89,7 @@ function RunOnly({ api, id, runId, nav }: { api: Api; id: string; runId: string;
   );
 }
 
-export function WorkflowPage({ api, id, tab, runId, nav, drafts, scopes }: { api: Api; id: string; tab: Tab; runId: string; nav: Nav; drafts: Drafts; scopes: readonly string[] }) {
+export function WorkflowPage({ api, id, tab, runId, nav, drafts }: { api: Api; id: string; tab: Tab; runId: string; nav: Nav; drafts: Drafts }) {
   const isNew = id === "new";
   const key = id;
   const [def, setDef] = useState<Def | null>(() => drafts.get(key)?.def ?? (isNew ? blankWorkflow() : null));
@@ -186,7 +186,7 @@ export function WorkflowPage({ api, id, tab, runId, nav, drafts, scopes }: { api
     </div>
   ) : tab === "runs" ? (
     runId ? <RunView api={api} runId={runId} canCancel onBack={() => nav.go(wfPath(id, "runs"))} onChanged={() => setTick((n) => n + 1)} /> : <History api={api} id={id} refresh={tick} onOpen={(r) => nav.go(wfPath(id, "runs", r))} />
-  ) : <Who api={api} id={id} def={def} access={access} onAccess={setAccess} canWrite={canWrite} version={version} dirty={dirty} scopes={scopes} />;
+  ) : <Who api={api} id={id} def={def} access={access} onAccess={setAccess} canWrite={canWrite} version={version} dirty={dirty} />;
   return (
     <div class="wf-page" data-testid="workflow" data-id={id}>
       <PageHeader title={title}

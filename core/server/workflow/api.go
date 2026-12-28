@@ -93,9 +93,7 @@ func (s *Service) Module() httpapi.Module {
 					return nil, apierr.Validation("the request body does not match the schema", "")
 				}
 			}
-			if r.DryRun {
-				return map[string]any{"dryRun": true}, nil
-			}
+			b.DryRun = r.DryRun
 			return s.CreateDelegation(ctx, r.Path["id"], b)
 		},
 		"listWorkflowDelegations": func(ctx context.Context, r *httpapi.Request) (any, error) {

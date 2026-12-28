@@ -65,7 +65,7 @@ export const RESOURCE = {
   startWorkflowRun: ["resource", "needs execute (never implied); session or the run scope (R55-02); identity, quotas and parameters checked; audit before the run exists"],
   getWorkflowRun: ["resource", "starter or reader; 404 otherwise; output redacted and bounded"], getWorkflowStepOutput: ["resource", "same; paged, redacted"],
   cancelWorkflowRun: ["resource", "starter or writer of the workflow"], listWorkflowDelegations: ["resource", "needs read on the workflow"],
-  createWorkflowDelegation: ["resource", "session only; needs write; hash bound, capped at the creator's scopes, expiring"], revokeWorkflowDelegation: ["resource", "session only; needs write; cancels runs using it"],
+  createWorkflowDelegation: ["resource", "session only; needs write; hash bound to the version shown (409 if newer), capped at the creator's scopes, expiring; dryRun previews the ceiling"], revokeWorkflowDelegation: ["resource", "session only; needs write; cancels runs using it"],
   mcp: ["tools", "read to connect; each tool re-checks its own scope and approval"],
 };
 

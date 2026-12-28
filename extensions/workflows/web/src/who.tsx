@@ -3,10 +3,10 @@
 import { useEffect, useState } from "preact/hooks";
 import { Alert, Badge, Button, Dialog, Icon, Input, Select, Skeleton } from "@nebula/ui";
 import { ago } from "../../../_shared/src/ago";
-import { DELEGATION_STATUS, LEVEL_TEXT, authorityPreview, can, endsText, said, whoCanRun, type Access, type Def, type Json, type Said } from "./model";
+import { DELEGATION_STATUS, LEVEL_TEXT, authorityPreview, can, endsText, lentScopes, withChild, type Lent, said, whoCanRun, type Access, type Def, type Json, type Said } from "./model";
 import type { Api, Delegation } from "./store";
 
-export function Who({ api, id, def, access, onAccess, canWrite, version, dirty, scopes }: { api: Api; id: string; def: Def; access: Access | null; onAccess: (a: Access) => void; canWrite: boolean; version: number; dirty: boolean; scopes: readonly string[] }) {
+export function Who({ api, id, def, access, onAccess, canWrite, version, dirty }: { api: Api; id: string; def: Def; access: Access | null; onAccess: (a: Access) => void; canWrite: boolean; version: number; dirty: boolean }) {
   const [dels, setDels] = useState<Delegation[] | null>(null);
   const [err, setErr] = useState<Said | null>(null);
   const [kind, setKind] = useState<"user" | "group">("user");
@@ -17,10 +17,25 @@ export function Who({ api, id, def, access, onAccess, canWrite, version, dirty, 
   const [days, setDays] = useState("");
   const [allow, setAllow] = useState(false);
   const [approve, setApprove] = useState(false);
+  const [pv, setPv] = useState<{ d: Delegation; lent: Lent } | null>(null);
+  const [pvErr, setPvErr] = useState<Said | null>(null);
+  const [pvBusy, setPvBusy] = useState(false);
   const as = (((def.run as Json | undefined)?.as ?? {}) as Json), creator = as.kind === "creator";
   const load = async () => { try { setDels(await api.delegations(id)); } catch (e) { setDels([]); setErr(said(e)); } };
   useEffect(() => { void load(); }, [id, version]);
   const act = async (f: () => Promise<unknown>) => { setBusy(true); setErr(null); try { await f(); } catch (e) { setErr(said(e)); } finally { setBusy(false); } };
+  // ask the server what it would record for the version on this page, then show that (R70-02); a newer stored version answers 409 here already (R70-01)
+  const openApprove = async () => {
+    setApprove(true); setPv(null); setPvErr(null); setPvBusy(true);
+    try {
+      const n = Number(days);
+      const d = await api.previewApproval(id, version, Number.isInteger(n) && n > 0 ? n : undefined);
+      let lent = authorityPreview(def);
+      for (const c of Object.keys(d.children ?? {})) { try { const w = await api.get(c); if (w.definition) lent = withChild(lent, c, w.definition); } catch { /* a child this person cannot open stays listed by name only */ } }
+      for (const c of Object.keys(d.children ?? {})) if (!lent.children.includes(c)) lent = { ...lent, children: [c, ...lent.children] };
+      setPv({ d, lent });
+    } catch (e) { const x = said(e); setPvErr(x.status === 409 ? { ...x, text: "This workflow was changed after you opened it. Reload the page, look at the new steps, then approve again." } : x); } finally { setPvBusy(false); }
+  };
   const reload = async () => onAccess(await api.access(id));
   const mayShare = can(access, "share"), grants = (access?.grants ?? []).filter((g) => g.kind !== "everyone");
   const runners = grants.filter((g) => g.level === "execute"), others = grants.filter((g) => g.level !== "execute");
@@ -57,7 +72,7 @@ export function Who({ api, id, def, access, onAccess, canWrite, version, dirty, 
               {canWrite && d.status !== "revoked" && <Button size="sm" variant="ghost" onClick={() => setRevoke(d)} aria-label="Take back this approval">Take back</Button>}</li>); })}</ul>
         )}
         {creator && canWrite && (
-          <form class="wf-add-grant" data-testid="approve-form" onSubmit={(e) => { e.preventDefault(); setApprove(true); }}>
+          <form class="wf-add-grant" data-testid="approve-form" onSubmit={(e) => { e.preventDefault(); void openApprove(); }}>
             <Input label="Ends after (days, optional)" value={days} inputMode="numeric" onInput={(e: Event) => setDays((e.target as HTMLInputElement).value)} hint="Leave empty for the longest your security level allows." data-testid="approve-days" />
             <Button type="submit" disabled={dirty} data-testid="approve">Approve as me</Button>
             {dirty && <p class="wf-note" data-testid="approve-dirty">Save your changes first. An approval covers the saved version only.</p>}
@@ -68,15 +83,21 @@ export function Who({ api, id, def, access, onAccess, canWrite, version, dirty, 
         description={`This gives the ${kind === "group" ? "group" : "person"} "${who.trim()}" the permission "Can run it" and replaces any other access they have to this workflow: someone who can edit it, for example, would no longer be able to open or edit it. They can start runs, and each run acts as whoever starts it.`}
         actions={<><Button variant="ghost" onClick={() => setAllow(false)}>Cancel</Button><Button loading={busy} data-testid="grant-confirm" onClick={() => void act(async () => { await api.grant(id, kind, who.trim()); setWho(""); setAllow(false); await reload(); })}>Allow to run</Button></>} />
       <Dialog open={approve} onClose={() => setApprove(false)} title="Lend your access to this workflow?"
-        description="A stored approval lets this workflow run without you present, using your access at the time of each run, never more than listed here. It ends on the date below and stops working when the workflow's steps, who it runs as, triggers or parameters change."
-        actions={<><Button variant="ghost" onClick={() => setApprove(false)}>Cancel</Button><Button loading={busy} data-testid="approve-confirm" onClick={() => { const n = Number(days); void act(async () => { await api.approve(id, Number.isInteger(n) && n > 0 ? n : undefined); setApprove(false); await load(); }); }}>Approve</Button></>}>
-        {(() => { const l = authorityPreview(def, scopes); return (
+        description="A stored approval lets this workflow run without you present, using your access at the time of each run, and no more than the access shown here. It ends on the date below and stops working when the workflow's steps, who it runs as, triggers or parameters change."
+        actions={<><Button variant="ghost" onClick={() => setApprove(false)}>Cancel</Button><Button loading={busy} disabled={!pv} data-testid="approve-confirm" onClick={() => { const n = Number(days); void act(async () => { await api.approve(id, pv?.d.version ?? version, Number.isInteger(n) && n > 0 ? n : undefined); setApprove(false); await load(); }); }}>Approve</Button></>}>
+        {pvBusy && <Skeleton lines={3} />}
+        {pvErr && <p class="wf-err" role="alert" data-testid="approve-error">{pvErr.text}</p>}
+        {pv && (
           <dl class="wf-facts" data-testid="approve-preview">
-            <div><dt>Your abilities it may use</dt><dd data-testid="approve-scopes">{l.scopes.length ? l.scopes.join(", ") : "only what you hold at the time of each run"}</dd></div>
-            <div><dt>Data sources its steps use</dt><dd data-testid="approve-ds">{l.datasources.length ? l.datasources.join(", ") : "none named"}</dd></div>
-            <div><dt>Workflows it calls</dt><dd data-testid="approve-children">{l.children.length ? l.children.join(", ") : "none"}</dd></div>
-            <div><dt>Ends</dt><dd data-testid="approve-ends">{endsText(days)}</dd></div>
-          </dl>); })()}
+            <div><dt>Your abilities it may use</dt><dd data-testid="approve-scopes">{lentScopes(pv.d.ceiling).join(", ") || "none beyond looking at things"}</dd></div>
+            <div><dt>Data sources its steps use</dt><dd data-testid="approve-ds">{pv.lent.datasources.join(", ") || "none named"}</dd></div>
+            <div><dt>Dashboards it refreshes</dt><dd data-testid="approve-dash">{pv.lent.dashboards.join(", ") || "none"}</dd></div>
+            <div><dt>Other saved items</dt><dd data-testid="approve-res">{pv.lent.resources.join(", ") || "none"}</dd></div>
+            <div><dt>Extension actions it calls</dt><dd data-testid="approve-act">{pv.lent.actions.join(", ") || "none"}</dd></div>
+            <div><dt>Workflows it calls</dt><dd data-testid="approve-children">{pv.lent.children.join(", ") || "none"}</dd></div>
+            <div><dt>Version approved</dt><dd data-testid="approve-version">{pv.d.version}</dd></div>
+            <div><dt>Ends</dt><dd data-testid="approve-ends">{endsText(pv.d.expiresAt)}</dd></div>
+          </dl>)}
       </Dialog>
       <Dialog open={!!rm} onClose={() => setRm(null)} title="Take away permission to run?" description={rm ? `${rm.name} will no longer be able to start this workflow. Runs already going are not stopped.` : ""}
         actions={<><Button variant="ghost" onClick={() => setRm(null)}>Keep it</Button><Button variant="danger" loading={busy} data-testid="grant-remove-confirm" onClick={() => { const r = rm; if (r) void act(async () => { await api.ungrant(id, r.kind, r.id); setRm(null); await reload(); }); }}>Take it away</Button></>} />
