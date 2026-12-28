@@ -971,6 +971,9 @@ type Token struct {
 	Owner       string     `json:"owner,omitempty"`
 	LastUsedAt  *time.Time `json:"lastUsedAt,omitempty"`
 	ReplacedBy  string     `json:"replacedBy,omitempty"`
+	// CanRevoke is false when the caller could not revoke this token: it is another person's and holds scopes or data sources the caller
+	// does not (R87-01). Only set by ListTokens, so the screen can say why instead of failing.
+	CanRevoke *bool `json:"canRevoke,omitempty"`
 }
 
 // CreateToken mints a token for the calling principal. It can never exceed the caller's own scopes or datasource
@@ -1137,6 +1140,8 @@ func (s *Service) ListTokens(ctx context.Context, p tenant.Principal, all bool) 
 			return nil, err
 		}
 		t.Scopes, t.Datasources = parseList(sc), parseList(ds)
+		can := !p.HasScope("admin") || t.Owner == p.UserID || holdsRole(p, Role{Name: "token " + t.ID, Scopes: t.Scopes, Datasources: t.Datasources}) == nil
+		t.CanRevoke = &can
 		t.CreatedAt, t.ExpiresAt, t.Revoked = time.Unix(c, 0).UTC(), time.Unix(e, 0).UTC(), rv != 0
 		if lu != 0 {
 			u := time.Unix(lu, 0).UTC()
@@ -1151,7 +1156,20 @@ func (s *Service) ListTokens(ctx context.Context, p tenant.Principal, all bool) 
 func (s *Service) RevokeToken(ctx context.Context, p tenant.Principal, id string) error {
 	q := `UPDATE tokens SET revoked_at=? WHERE tenant_id=? AND id=? AND revoked_at=0`
 	args := []any{s.unix(), p.TenantID, id}
-	if !p.HasScope("admin") {
+	if p.HasScope("admin") {
+		// R87-01: taking away another person's token is the same "remove what you cannot give" as R86-02: an administrator who is not
+		// the owner must hold the token's scopes and data sources (an operator or unrestricted administrator always does)
+		var owner, sc, ds string
+		err := s.db.QueryRowContext(ctx, `SELECT owner_id,scopes,datasources FROM tokens WHERE tenant_id=? AND id=? AND revoked_at=0`, p.TenantID, id).Scan(&owner, &sc, &ds)
+		if err == nil && owner != p.UserID {
+			if herr := holdsRole(p, Role{Name: "token " + id, Scopes: parseList(sc), Datasources: parseList(ds)}); herr != nil {
+				s.auditTok(ctx, p, "token.revoke", id, "denied", map[string]any{"reason": "escalation_refused"})
+				return herr
+			}
+		} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+	} else {
 		q += ` AND owner_id=?`
 		args = append(args, p.UserID)
 	}

@@ -14,6 +14,7 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ### Changed
 
+- Access (R87-01): an administrator who holds fewer scopes or data sources than a token or service identity of someone else can no longer revoke, disable or unbind it; the screens show the buttons off and say why.
 - Access (UX pass 10): taking a role away asks first and names what is lost; removing your own administrator role is confirmed and ends on a plain page; service identity creation and credentials say up front when the server cannot do them; the credential dialog is copyable and is not closed by Escape.
 
 ### Added

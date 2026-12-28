@@ -5,7 +5,7 @@ import { Badge, Button, Dialog, EmptyState, Input, Select, Table } from "@nebula
 import { ApiError, type Api } from "./api";
 import { Alert, Confirm, Loading, useAsync } from "./kit";
 
-export interface TokenInfo { id: string; label?: string; scopes: string[]; datasources?: string[]; createdAt?: string; expiresAt: string; revoked?: boolean; lastUsedAt?: string; replacedBy?: string; owner?: string }
+export interface TokenInfo { id: string; label?: string; scopes: string[]; datasources?: string[]; createdAt?: string; expiresAt: string; revoked?: boolean; lastUsedAt?: string; replacedBy?: string; canRevoke?: boolean; owner?: string }
 interface Created extends TokenInfo { token: string }
 const TTLS: [string, number][] = [["1 hour", 3600], ["1 day", 86400], ["7 days", 604800], ["30 days", 2592000], ["90 days", 7776000]];
 const ALL_SCOPES = ["read", "query", "write", "agent", "admin"];
@@ -107,7 +107,8 @@ export function Tokens(p: { api: Api; scopes: string[]; isAdmin?: boolean }) {
                 <td><Badge tone={st === "active" ? "success" : "neutral"}>{st}</Badge></td>
                 <td>{st === "active" && <>
                   {(!all || t.owner === undefined) && <Button variant="outline" data-testid={`rotate-${t.id}`} onClick={() => setDlg({ kind: "rotate", t })}>Rotate</Button>}
-                  <Button variant="outline" data-testid={`revoke-${t.id}`} onClick={() => setDlg({ kind: "revoke", t })}>Revoke</Button></>}</td>
+                  <Button variant="outline" data-testid={`revoke-${t.id}`} disabled={t.canRevoke === false} aria-describedby={t.canRevoke === false ? `why-${t.id}` : undefined} onClick={() => setDlg({ kind: "revoke", t })}>Revoke</Button>
+                  {t.canRevoke === false && <span class="nbv-muted" id={`why-${t.id}`} data-testid={`why-${t.id}`}> You hold fewer scopes or data sources than this token.</span>}</>}</td>
               </tr>);
           })}</tbody>
         </Table></div>)}

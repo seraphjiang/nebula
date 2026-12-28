@@ -3,11 +3,11 @@
 // is bound to. Binding itself is done from the workflow or job page. Every refusal of the server is shown beside the control it came from.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Alert, Badge, Button, Dialog, EmptyState, Icon, Input, Select } from "@nebula/ui";
-import { svcDate, svcNameProblem, svcScopeChoices, svcScopeText, svcStateText, SVC_PURPOSES, type Directory, type Plain, type SvcBinding, type SvcIdentity } from "./model";
+import { missing, svcDate, svcNameProblem, svcScopeChoices, svcScopeText, svcStateText, SVC_PURPOSES, type Actor, type Directory, type Plain, type SvcBinding, type SvcIdentity } from "./model";
 import { FieldError } from "./common";
 import type { Store } from "./store";
 
-export function Identities({ x, dir, identities, busy, selected, onSelect, svc }: { x: Store; dir: Directory; identities: SvcIdentity[]; busy: boolean; svc?: { createBlocked: string; credentials: boolean }; selected: string; onSelect: (id: string) => void }) {
+export function Identities({ x, actor, dir, identities, busy, selected, onSelect, svc }: { x: Store; actor?: Actor; dir: Directory; identities: SvcIdentity[]; busy: boolean; svc?: { createBlocked: string; credentials: boolean }; selected: string; onSelect: (id: string) => void }) {
   const [making, setMaking] = useState(false);
   useEffect(() => { void x.probeIdentities?.(); }, [x, identities.length]);
   const blocked = svc?.createBlocked ?? "";
@@ -40,7 +40,7 @@ export function Identities({ x, dir, identities, busy, selected, onSelect, svc }
             </div>
           )}
         </div>
-        {one && <IdentityPanel key={one.id} x={x} credentials={svc?.credentials ?? true} identity={one} dsName={dsName} busy={busy} onClose={() => onSelect("")} />}
+        {one && <IdentityPanel key={one.id} x={x} actor={actor} credentials={svc?.credentials ?? true} identity={one} dsName={dsName} busy={busy} onClose={() => onSelect("")} />}
       </div>
       <NewIdentity open={making} x={x} dir={dir} onClose={() => setMaking(false)} onMade={() => setMaking(false)} />
     </section>
@@ -106,7 +106,7 @@ function NewIdentity({ open, x, dir, onClose, onMade }: { open: boolean; x: Stor
   );
 }
 
-function IdentityPanel({ x, identity, dsName, busy, onClose, credentials }: { credentials: boolean; x: Store; identity: SvcIdentity; dsName: (id: string) => string; busy: boolean; onClose: () => void }) {
+function IdentityPanel({ x, actor, identity, dsName, busy, onClose, credentials }: { credentials: boolean; x: Store; actor?: Actor; identity: SvcIdentity; dsName: (id: string) => string; busy: boolean; onClose: () => void }) {
   const head = useRef<HTMLHeadingElement>(null);
   const [err, setErr] = useState<{ at: string; p: Plain } | null>(null);
   const [done, setDone] = useState(""); const [confirm, setConfirm] = useState<"" | "revoke" | "disable">("");
@@ -118,6 +118,9 @@ function IdentityPanel({ x, identity, dsName, busy, onClose, credentials }: { cr
   const st = svcStateText(identity);
   const run = async (at: string, f: () => Promise<void>, ok: string) => { setErr(null); setDone(""); try { await f(); setDone(ok); } catch (e) { setErr({ at, p: e as Plain }); } };
   const live = identity.state === "active";
+  // R87-01: stopping an identity that is not yours needs its scopes and data sources (run and approve:auto are never implied by admin and are left out)
+  const lack = actor && identity.owner !== actor.me ? missing(actor, identity.scopes.filter((s) => s !== "run" && s !== "approve:auto"), identity.datasources) : [];
+  const cannotStop = lack.length > 0;
   return (
     <aside class="ac-panel" aria-labelledby="ac-identity-h" data-testid="identity-panel">
       <div class="ac-panel-head">
@@ -142,11 +145,12 @@ function IdentityPanel({ x, identity, dsName, busy, onClose, credentials }: { cr
       {bound && <p class="ac-note" data-testid="binding-found">{bound.identity === identity.id ? "Bound to this identity" : "Bound to another identity"}: {bound.state === "active" ? "active" : `waiting for review (${bound.reason ?? bound.state})`}, can {bound.scopes.join(", ") || "nothing"}.</p>}
 
       <h3 class="ac-h3">Stop it</h3>
+      {cannotStop && <p class="ac-note" id="ac-stop-why" data-testid="identity-stop-why">You cannot stop this identity because it holds more than you do ({lack[0]}). Ask its owner or an administrator who holds the same.</p>}
       {identity.state === "revoked" ? <p class="ac-note">Revoked for good.</p> : (
         <div class="ac-add">
-          {live && <Button size="sm" variant="outline" disabled={busy} data-testid="identity-disable" onClick={() => setConfirm("disable")}>Disable</Button>}
+          {live && <Button size="sm" variant="outline" disabled={busy || cannotStop} aria-describedby={cannotStop ? "ac-stop-why" : undefined} data-testid="identity-disable" onClick={() => setConfirm("disable")}>Disable</Button>}
           {identity.state === "disabled" && <Button size="sm" variant="outline" disabled={busy} data-testid="identity-enable" onClick={() => void run("state", () => x.stopIdentity(identity.id, "enable"), "Enabled.")}>Enable</Button>}
-          <Button size="sm" variant="outline" disabled={busy} data-testid="identity-revoke" onClick={() => setConfirm("revoke")}>Revoke for good</Button>
+          <Button size="sm" variant="outline" disabled={busy || cannotStop} aria-describedby={cannotStop ? "ac-stop-why" : undefined} data-testid="identity-revoke" onClick={() => setConfirm("revoke")}>Revoke for good</Button>
         </div>
       )}
       <FieldError err={err} at="state" />

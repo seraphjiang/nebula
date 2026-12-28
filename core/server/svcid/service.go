@@ -337,6 +337,26 @@ func holds(p tenant.Principal, scopes []string, ds DatasourceSet) error {
 	return nil
 }
 
+// holdsToStop is R87-01: stopping an identity (disable, revoke, end credentials, unbind) removes authority, but a restricted administrator
+// who could stop automation on data sources he cannot reach holds a power his own limit was meant to refuse (the same rule as taking a role
+// away, R86-02). The owner may always stop their own identity. `run` and `approve:auto` are never implied by admin, so they are left out of
+// the check when the actor lacks them; the data source part still applies.
+func holdsToStop(p tenant.Principal, owner string, scopes []string, ds DatasourceSet) error {
+	if owner != "" && owner == p.UserID {
+		return nil
+	}
+	keep := make([]string, 0, len(scopes))
+	for _, sc := range scopes {
+		if (sc != "run" && sc != "approve:auto") || p.HasScope(sc) {
+			keep = append(keep, sc)
+		}
+	}
+	if err := holds(p, keep, ds); err != nil {
+		return apierr.Forbidden("escalation_refused", "you cannot stop this identity because it holds more than you do (scopes or data sources outside your own)", "Ask an administrator who holds the same scopes and data sources, or the owner.")
+	}
+	return nil
+}
+
 func (s *Service) checkDatasourceLevel(ctx context.Context, tenantID string, ds DatasourceSet) error {
 	if ds.IsAll() {
 		if l := s.level(ctx, tenantID); l == "strict" || l == "hardened" {
@@ -614,6 +634,11 @@ func (s *Service) setState(ctx context.Context, p tenant.Principal, id, action s
 	}
 	if x.State == StateRevoked {
 		return nil, apierr.Conflict("revoked", "a revoked identity is final", "Create a new one.")
+	}
+	if action != ActionEnable { // enable is a widening and has its own check
+		if err := holdsToStop(p, x.Owner, x.Scopes, x.Datasources); err != nil {
+			return nil, err
+		}
 	}
 	switch action {
 	case ActionEnable:

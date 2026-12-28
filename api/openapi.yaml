@@ -3236,6 +3236,7 @@ components:
       required: [id, scopes, expiresAt]
       properties:
         id: { type: string }
+        canRevoke: { type: boolean, description: false when the caller holds fewer scopes or data sources than this token of another person (R87-01) }
         owner: { type: string }
         label: { type: string }
         scopes: { type: array, items: { type: string } }

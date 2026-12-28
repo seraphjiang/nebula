@@ -82,3 +82,15 @@ test("X25.20: a server without tokens says what to use instead; with tokens a st
   assert.match(m.q('[data-testid="token-summary"]').textContent ?? "", /Active1.*Expired1.*Revoked1/);
   m.unmount();
 });
+
+test("R87-01: a token the administrator cannot revoke has its button off and says why", async () => {
+  const api = fakeApi({ "GET /v1/tokens": () => ({ items: [tk("tk_mine", { owner: "u1", canRevoke: true }), tk("tk_wide", { owner: "u2", canRevoke: false, scopes: ["admin"] })] }) });
+  const m = await mountShadow(<Tokens api={api} scopes={["read", "admin"]} isAdmin />);
+  await click(m.q('[data-testid="token-all"]'));
+  await settle();
+  assert.equal(m.q<HTMLButtonElement>('[data-testid="revoke-tk_wide"]').disabled, true);
+  assert.equal(m.q<HTMLButtonElement>('[data-testid="revoke-tk_mine"]').disabled, false);
+  assert.match(m.q('[data-testid="why-tk_wide"]').textContent!, /fewer scopes or data sources/);
+  assert.equal(m.q('[data-testid="revoke-tk_wide"]').getAttribute("aria-describedby"), "why-tk_wide");
+  m.unmount();
+});

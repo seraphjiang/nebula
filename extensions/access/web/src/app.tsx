@@ -69,7 +69,7 @@ export function AccessApp({ x, tab, onTab, go }: { x: Store; tab: Tab; onTab: (t
               { id: "matrix", label: "Who can do what", content: matrix },
               { id: "groups", label: "Groups", content: <Groups x={x} dir={dir} actor={actor} busy={busy} selected={group} onSelect={setGroup} /> },
               { id: "roles", label: "Roles", content: <Roles x={x} dir={dir} actor={actor} busy={busy} /> },
-              { id: "identities", label: "Service identities", content: <Identities svc={st.svc} x={x} dir={dir} identities={st.identities} busy={busy} selected={identity} onSelect={setIdentity} /> },
+              { id: "identities", label: "Service identities", content: <Identities svc={st.svc} actor={actor} x={x} dir={dir} identities={st.identities} busy={busy} selected={identity} onSelect={setIdentity} /> },
             ]} />
           </>
         )}

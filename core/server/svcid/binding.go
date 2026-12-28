@@ -428,6 +428,16 @@ func (s *Service) Unbind(ctx context.Context, kind, id string) error {
 	if err != nil {
 		return apierr.NotFound("no binding for this subject", "")
 	}
+	owner := ""
+	if x, err := s.db.get(ctx, p.TenantID, b.Identity); err == nil {
+		owner = x.Owner
+	}
+	if b.Binder == p.UserID && b.Binder != "" {
+		owner = p.UserID
+	}
+	if err := holdsToStop(p, owner, b.Scopes, b.Datasources); err != nil { // R87-01
+		return err
+	}
 	return mapErr(s.auditThen(ctx, audit.Entry{Action: "serviceidentity.unbind", Target: "serviceidentity/" + b.Identity, Detail: map[string]any{"subject": kind + "/" + id}}, func() error {
 		_, err := s.db.ExecContext(ctx, `UPDATE si_binding SET state=?, reason='unbound', version=version+1 WHERE tenant=? AND subject_kind=? AND subject_id=?`, BindingRevoked, p.TenantID, kind, id)
 		return err
