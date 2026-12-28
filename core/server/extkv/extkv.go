@@ -35,6 +35,8 @@ func init() { Register(config.Default) }
 func Register(r *config.Registry) {
 	min1 := int64(1)
 	r.Register(
+		config.Key{Name: KeySnapshotRetention, Type: config.Duration, Default: 30 * 24 * time.Hour, Env: "NEBULA_EXTENSIONS_MIGRATION_SNAPSHOT_RETENTION",
+			Description: "How long the copy of extension documents made before the move to the access model (table ext_kv_snapshot, personal dashboard content) is kept; older copies are deleted at server start and by `nebula access snapshot purge`. 0 keeps them until purged by hand."},
 		config.Key{Name: KeyMaxValueBytes, Type: config.Int, Default: 262144, Min: &min1, Hot: true, Env: "NEBULA_EXTSTORAGE_MAX_VALUE_BYTES",
 			Description: "Largest JSON value one extension storage key may hold, in bytes."},
 		config.Key{Name: KeyMaxKeys, Type: config.Int, Default: 2000, Min: &min1, Hot: true, Env: "NEBULA_EXTSTORAGE_MAX_KEYS",
@@ -61,6 +63,9 @@ var migrations = []string{
 	// each run and marks the move as done so a start does not scan again.
 	`CREATE TABLE ext_kv_snapshot (run TEXT NOT NULL, tenant TEXT NOT NULL, ext TEXT NOT NULL, owner TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, updated_at TEXT NOT NULL, shared INTEGER NOT NULL)`,
 	`CREATE TABLE ext_kv_migrations (run TEXT PRIMARY KEY, at TEXT NOT NULL, report TEXT NOT NULL)`,
+	// R51-03: a managed id that was already used by someone else is stored under another key; the person who asked keeps using the id they chose
+	// (owner, key) -> the stored key (managed.go aliasFor).
+	`CREATE TABLE ext_kv_alias (tenant TEXT NOT NULL, ext TEXT NOT NULL, owner TEXT NOT NULL, key TEXT NOT NULL, internal TEXT NOT NULL, PRIMARY KEY (tenant, ext, owner, key))`,
 }
 
 // Guard tells the storage API which extensions the calling tenant runs and what they were granted. It is how a
@@ -84,7 +89,6 @@ type Service struct {
 	limits Limits
 	guard  Guard
 	audit  Auditor
-	taken  *probeLimit   // R50-01: collisions with other people's managed ids, per person
 	acl    *authz.Engine // resource authorization of the managed keys (managed.go)
 }
 
@@ -103,7 +107,7 @@ func Open(dir string, limits Limits) (*Service, error) {
 	if limits == nil {
 		limits = func() (int, int) { return 262144, 2000 }
 	}
-	return &Service{db: db, limits: limits, taken: newProbeLimit(20, time.Minute)}, nil
+	return &Service{db: db, limits: limits}, nil
 }
 
 func (s *Service) Close() error { return s.db.Close() }
@@ -112,6 +116,12 @@ func (s *Service) Close() error { return s.db.Close() }
 // when the extension is uninstalled, so a later install of the same id starts empty.
 func (s *Service) PurgeExt(ctx context.Context, tenantID, ext string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM ext_kv WHERE tenant=? AND ext=?`, tenantID, ext)
+	if err == nil { // R51-01: the pre-move copies of its documents go too
+		_, err = s.db.ExecContext(ctx, `DELETE FROM ext_kv_snapshot WHERE tenant=? AND ext=?`, tenantID, ext)
+	}
+	if err == nil {
+		_, err = s.db.ExecContext(ctx, `DELETE FROM ext_kv_alias WHERE tenant=? AND ext=?`, tenantID, ext)
+	}
 	if err == nil && s.acl != nil {
 		for _, m := range managedKeys {
 			if m.Ext == ext {

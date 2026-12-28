@@ -25,7 +25,7 @@ const frame = (name, fields, values) => [{ name, meta: { shape: "table" }, field
 async function boot(extra = {}) {
   const srv = await startServer({ extensions: ["dashboards"], ...extra });
   const { token, storageState } = await httpLogin(srv.url, "admin", "acme");
-  await installExtension(srv.url, token, "nebula.dashboards", ["datasource:*", "kv"]);
+  await installExtension(srv.url, token, "nebula.dashboards", ["datasource:*", "kv", "access:share"]);
   await installCoreExtensions(srv.url, token);
   const call = async (method, path, body) => {
     const r = await fetch(srv.url + path, { method, headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", "Idempotency-Key": "k" + Math.random() }, body: body && JSON.stringify(body) });

@@ -28,6 +28,8 @@ Opened from every shareable object (dashboard, saved query, data source for admi
 - A warning in words when the share widens access to something that references data sources the recipient cannot query.
 - Save writes the whole change at once (one audit event) with an undo toast.
 
+Until the shell draws this dialog (X36.3c) it lives in the Dashboards extension and calls the grant operations through `ctx.api`; the SDK refuses those calls for an extension that does not hold the permission `access:share` (R51-06). That is a guard rail: the grant operations are session only (not available to API tokens or MCP), but an extension that runs in the shell realm holds the person's session and could call `fetch` directly. Third-party extensions with a nav item or any non-visualization contribution run there until X32.2; approve such an extension only if you would trust it with your own session.
+
 ## 4. Where the controls are
 
 My dashboards and My saved queries lists show a share state chip (Private, Shared with 3, Everyone can view). The command palette has "Share ...". Dashboards created from a template or by an admin for the workspace start as "Everyone can view". Bulk: select several, Share.
@@ -49,7 +51,7 @@ My dashboards and My saved queries lists show a share state chip (Private, Share
 
 ## 6. What happens to existing content
 
-See ADR 0004 section 10: personal documents stay private, workspace documents stay readable by everyone and editable by admins, and the first time a person opens the Share dialog on a workspace document they see exactly that ("Everyone can view; admins can edit") and can change it if they manage it. Nothing becomes more visible by the upgrade.
+See ADR 0004 section 10: personal documents stay private, workspace documents stay readable by everyone and editable by admins, and the first time a person opens the Share dialog on a workspace document they see exactly that ("Everyone can view; admins can edit") and can change it if they manage it. Nothing becomes more visible by the upgrade. The move runs once; documents that reappear in the old layout afterwards (a restored backup, an older binary) stay invisible until an operator runs `nebula access migrate`. The copy kept before the move is deleted after `extensions.migration_snapshot_retention` (30 days) or with `nebula access snapshot purge`.
 
 ## 7. Examples
 
@@ -61,3 +63,8 @@ See ADR 0004 section 10: personal documents stay private, workspace documents st
 | "Everyone should see this board on the TV." | Quick choice Everyone can view (needs the policy to allow it, default yes). |
 | "Alice left." | Admin sees her private resources under Access > Orphaned, reassigns them (audited) or deletes them. |
 | "Why can Bob see this?" | Admin simulator: "Bob is in Ops, which was granted Can view by Alice on 3 March". |
+
+## 8. Document ids and collisions (R51-03)
+
+A person who creates a personal document with an id that someone else already uses gets the same answer as for a free id: success, naming the id they chose. Behind it the server stores the document under that id plus a random suffix, rewrites the document's own `id` field to match, and remembers the mapping for that person (table `ext_kv_alias`), so their reads, updates and deletes by the id they chose keep working. What the person lists, and what others they share it with see, is the stored id. Nothing about other people's ids can be learned from a create, so there is no rate limit to bypass; the operator sees an audit row `extstorage.id_collision` (outcome ok, actor, requested id, stored id). Existing documents keep their ids and URLs. Residual: a workspace (tenant scope) create by an admin on an id held by someone's private document is still refused (admin only, the admin cannot read that document either).
+

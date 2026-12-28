@@ -31,7 +31,7 @@ A lightweight, extension-first rebuild of OpenSearch Dashboards for agentic syst
 
 | Path | Purpose |
 |---|---|
-| `cmd/nebula` | The binary: `serve`, `dev`, `ext`, `config`, `keys`, `provision`, `migrate`, `access` (`access migrate [--dry-run]` moves extension documents to owned resources), `healthcheck`; `wire_*.go` register modules |
+| `cmd/nebula` | The binary: `serve`, `dev`, `ext`, `config`, `keys`, `provision`, `migrate`, `access` (`access migrate [--dry-run]` moves extension documents to owned resources; `access snapshot purge` deletes the pre-move copies), `healthcheck`; `wire_*.go` register modules |
 | `core/server/semver`, `core/server/extdeps` | npm-style range matcher (twin: `packages/sdk/src/semver.ts`, shared cases `tests/unit/fixtures/semver-cases.json`); the dependency resolver (`resolver.go`, pure), its tenant-aware service (`service.go`, `sources.go`) and the HTTP module (`depsapi/`). `docs/EXTENSION-POINTS.md` |
 | `core/provision` | Client side of `nebula provision` (declarative extensions and data sources over the public API, `docs/PROVISIONING.md`) |
 | `cmd/nebula-bench`, `cmd/nebula-devdata` | Load driver; dev data seeder (uses `core/sampledata`) |

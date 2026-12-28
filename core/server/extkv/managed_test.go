@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"nebula.dev/nebula/core/server/apierr"
 	"nebula.dev/nebula/core/server/authz"
@@ -130,8 +131,11 @@ func TestManagedPrivateByDefaultAndSharing(t *testing.T) {
 	if err := e.put(bob, "tenant", "dashboards:mine"); code(err) != "not_found" {
 		t.Fatalf("overwrite by stranger: %v", err)
 	}
-	if err := e.put(bob, "user", "dashboards:mine"); code(err) != "not_found" {
-		t.Fatalf("take over by stranger via user scope: %v", err)
+	if err := e.put(bob, "user", "dashboards:mine"); err != nil { // R51-03: succeeds like any id, as a separate document of bob's
+		t.Fatalf("a stranger's create with a taken id: %v", err)
+	}
+	if it, _ := e.kv.Get(bg, alice, dash, "user", "dashboards:mine"); it == nil || strings.Contains(string(it.Value), `"bob"`) {
+		t.Fatal("a stranger's create touched alice's document")
 	}
 	if err := e.kv.Delete(bg, bob, dash, "tenant", "dashboards:mine"); err != nil {
 		t.Fatal(err) // idempotent and silent
@@ -583,40 +587,99 @@ func TestSharedReadOfNewDocumentsFollowsTheEngine(t *testing.T) {
 	}
 }
 
-// R50-01: running into another person's id looks like any other id you cannot reach, is audited, and is rate limited.
-func TestManagedIDCollisionIsAuditedAndLimited(t *testing.T) {
-	e := newMEnv(t, "alice", "bob")
+// R51-03: a taken id and a free id get the same answer; the second person's document is separate, theirs under the id they chose, audited for the operator.
+func TestManagedTakenIDIsIndistinguishableFromFree(t *testing.T) {
+	e := newMEnv(t, "alice", "bob", "carol")
 	e.kv.SetAudit(e.aud)
-	if err := e.put(alice, "user", "dashboards:same"); err != nil {
+	put := func(p tenant.Principal, key, name string) (*Item, error) {
+		return e.kv.Put(bg, p, dash, "user", key, json.RawMessage(`{"id":"`+strings.TrimPrefix(key, "dashboards:")+`","name":"`+name+`"}`))
+	}
+	a, err := put(alice, "dashboards:same", "alice")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := e.put(bob, "user", "dashboards:same"); code(err) != "not_found" {
-		t.Fatalf("collision answer: %v", err)
+	b, err := put(bob, "dashboards:same", "bob") // taken
+	if err != nil {
+		t.Fatalf("taken id: %v", err)
 	}
-	if it, _ := e.kv.Get(bg, alice, dash, "user", "dashboards:same"); it == nil {
-		t.Fatal("alice lost her document")
+	f, err := put(bob, "dashboards:free", "bob free") // free
+	if err != nil {
+		t.Fatal(err)
 	}
-	if it, _ := e.kv.Get(bg, bob, dash, "user", "dashboards:same"); it != nil {
-		t.Fatal("bob reads it")
+	if a.Key != "dashboards:same" || b.Key != "dashboards:same" || f.Key != "dashboards:free" {
+		t.Fatalf("answers name different keys: %q %q %q", a.Key, b.Key, f.Key)
 	}
+	// each person reads their own document under the id they chose
+	ga, _ := e.kv.Get(bg, alice, dash, "user", "dashboards:same")
+	gb, _ := e.kv.Get(bg, bob, dash, "user", "dashboards:same")
+	if ga == nil || gb == nil || !strings.Contains(string(ga.Value), `"alice"`) || !strings.Contains(string(gb.Value), `"bob"`) {
+		t.Fatalf("documents mixed up: %+v %+v", ga, gb)
+	}
+	// a second write by bob with the same id updates his document, not a third one
+	if _, err := put(bob, "dashboards:same", "bob v2"); err != nil {
+		t.Fatal(err)
+	}
+	if ks := e.listKeys(bob, "user"); len(ks) != 2 {
+		t.Fatalf("bob's documents: %v", ks)
+	}
+	if gb, _ = e.kv.Get(bg, bob, dash, "user", "dashboards:same"); !strings.Contains(string(gb.Value), "bob v2") {
+		t.Fatal("update did not reach bob's document")
+	}
+	// alice's is untouched, and carol sees neither
+	if ga, _ = e.kv.Get(bg, alice, dash, "user", "dashboards:same"); !strings.Contains(string(ga.Value), `"alice"`) {
+		t.Fatal("alice's document changed")
+	}
+	if ks := e.listKeys(carol, "tenant"); len(ks) != 0 {
+		t.Fatalf("carol lists %v", ks)
+	}
+	// sharing bob's document shows the stored id (and the document's id field follows it), so the sharee never mistakes it for alice's
+	var stored string
+	for _, k := range e.listKeys(bob, "user") {
+		if k != "dashboards:free" {
+			stored = k
+		}
+	}
+	if stored == "" || stored == "dashboards:same" || !strings.HasPrefix(stored, "dashboards:same-") {
+		t.Fatalf("stored key: %q", stored)
+	}
+	ref := authz.Ref{Tenant: "A", Type: "nebula.dashboards.dashboard", ID: stored}
+	if _, err := e.eng.Grant(bg, authz.FromTenant(bob), ref, authz.GrantSpec{Kind: authz.KindUser, ID: "carol", Level: authz.Read}); err != nil {
+		t.Fatal(err)
+	}
+	it, _ := e.kv.Get(bg, carol, dash, "tenant", stored)
+	if it == nil || !strings.Contains(string(it.Value), `"id":"`+strings.TrimPrefix(stored, "dashboards:")+`"`) {
+		t.Fatalf("sharee reads: %+v", it)
+	}
+	// audit: one operator row for the collision, none for the free id
 	hits := 0
-	for _, a := range e.aud.e {
-		if a.Action == "extstorage.id_collision" && a.Actor == "bob" {
+	for _, x := range e.aud.e {
+		if x.Action == "extstorage.id_collision" && x.Actor == "bob" {
 			hits++
 		}
 	}
 	if hits != 1 {
 		t.Fatalf("audit rows: %d", hits)
 	}
-	var last error
-	for i := 0; i < 30; i++ {
-		last = e.put(bob, "user", "dashboards:same")
+	// deleting through the id bob chose removes his document and the alias, not alice's
+	if err := e.kv.Delete(bg, bob, dash, "user", "dashboards:same"); err != nil {
+		t.Fatal(err)
 	}
-	if code(last) != "rate_limited" {
-		t.Fatalf("no rate limit after many collisions: %v", last)
+	if g, _ := e.kv.Get(bg, bob, dash, "user", "dashboards:same"); g != nil {
+		t.Fatalf("bob still reads %v", g)
 	}
-	if err := e.put(bob, "user", "dashboards:free"); err != nil {
-		t.Fatalf("a free id must still work: %v", err)
+	if g, _ := e.kv.Get(bg, alice, dash, "user", "dashboards:same"); g == nil {
+		t.Fatal("alice lost hers")
+	}
+	var n int
+	_ = e.kv.db.QueryRow(`SELECT COUNT(*) FROM ext_kv_alias`).Scan(&n)
+	if n != 0 {
+		t.Fatalf("alias rows left: %d", n)
+	}
+	// no rate limiter any more: many collisions all answer alike
+	for i := 0; i < 40; i++ {
+		if _, err := put(bob, "dashboards:same", "again"); err != nil {
+			t.Fatalf("attempt %d: %v", i, err)
+		}
 	}
 }
 
@@ -684,5 +747,167 @@ func TestManagedRefusesIDsThatLookLikeOwnerMarkers(t *testing.T) {
 		if _, err := e.kv.Get(bg, p, dash, "user", "dashboards:x"); code(err) != "unsupported_user_id" {
 			t.Errorf("%q read: %v", id, err)
 		}
+	}
+}
+
+// R51-01: the pre-move copies hold personal content, so purge, erasure, tenant delete and retention reach them.
+func snapRows(e *mEnv, where string) int {
+	var n int
+	_ = e.kv.db.QueryRow(`SELECT COUNT(*) FROM ext_kv_snapshot WHERE ` + where).Scan(&n)
+	return n
+}
+
+func seedSnapshots(t *testing.T) *mEnv {
+	e := newMEnv(t)
+	seedLegacy(t, e)
+	if _, err := e.kv.MigrateManagedOnce(bg); err != nil {
+		t.Fatal(err)
+	}
+	if snapRows(e, `1=1`) == 0 {
+		t.Fatal("setup: no snapshot")
+	}
+	return e
+}
+
+func TestSnapshotGoesWithAnExtensionPurge(t *testing.T) {
+	e := seedSnapshots(t)
+	if err := e.kv.PurgeExt(bg, "A", dash); err != nil {
+		t.Fatal(err)
+	}
+	if snapRows(e, `tenant='A'`) != 0 || snapRows(e, `tenant='B'`) == 0 {
+		t.Fatalf("purge of A: A=%d B=%d", snapRows(e, `tenant='A'`), snapRows(e, `tenant='B'`))
+	}
+}
+
+func TestSnapshotGoesWithUserErasure(t *testing.T) {
+	e := seedSnapshots(t)
+	if err := e.kv.EraseUser(bg, "A", "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if snapRows(e, `tenant='A' AND owner='u:alice'`) != 0 {
+		t.Fatal("alice's snapshot rows remain")
+	}
+	if snapRows(e, `owner='u:bob'`) != 1 || snapRows(e, `owner='u:mallory'`) != 1 {
+		t.Fatal("other people's rows were removed")
+	}
+}
+
+func TestSnapshotGoesWithTenantDelete(t *testing.T) {
+	e := seedSnapshots(t)
+	if err := e.kv.PurgeTenant(bg, "B"); err != nil {
+		t.Fatal(err)
+	}
+	if snapRows(e, `tenant='B'`) != 0 || snapRows(e, `tenant='A'`) == 0 {
+		t.Fatal("tenant purge hit the wrong rows")
+	}
+}
+
+func TestSnapshotRetentionExpiresOldRunsOnly(t *testing.T) {
+	e := seedSnapshots(t)
+	old := time.Now().Add(-40 * 24 * time.Hour).UTC().Format(snapshotRunLayout)
+	if _, err := e.kv.db.Exec(`INSERT INTO ext_kv_snapshot(run,tenant,ext,owner,key,value,updated_at,shared) VALUES(?,'A',?,'u:old','dashboards:o','{}','x',0)`, old, dash); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.kv.db.Exec(`INSERT INTO ext_kv_migrations(run,at,report) VALUES(?, 'x', '{}')`, old); err != nil {
+		t.Fatal(err)
+	}
+	fresh := snapRows(e, `owner<>'u:old'`)
+	if n, err := e.kv.ExpireSnapshots(bg, 0); err != nil || n != 0 {
+		t.Fatalf("retention 0 must keep: %d %v", n, err)
+	}
+	if n, err := e.kv.ExpireSnapshots(bg, 30*24*time.Hour); err != nil || n != 1 {
+		t.Fatalf("expire: %d %v", n, err)
+	}
+	if snapRows(e, `owner='u:old'`) != 0 || snapRows(e, `owner<>'u:old'`) != fresh {
+		t.Fatal("wrong rows expired")
+	}
+	var c int
+	_ = e.kv.db.QueryRow(`SELECT COUNT(*) FROM ext_kv_migrations WHERE run=?`, old).Scan(&c)
+	if c != 0 || !e.kv.migrationDone(bg) {
+		t.Fatalf("old report kept (%d) or done marker lost", c)
+	}
+	if n, err := e.kv.PurgeSnapshots(bg, time.Time{}); err != nil || int(n) != fresh {
+		t.Fatalf("purge all: %d %v", n, err)
+	}
+	if snapRows(e, `1=1`) != 0 || !e.kv.migrationDone(bg) {
+		t.Fatal("purge all left rows or removed the done marker")
+	}
+}
+
+func TestAliasesGoWithErasureAndPurge(t *testing.T) {
+	e := newMEnv(t, "alice", "bob")
+	_ = e.put(alice, "user", "dashboards:z")
+	_ = e.put(bob, "user", "dashboards:z")
+	count := func() int {
+		var n int
+		_ = e.kv.db.QueryRow(`SELECT COUNT(*) FROM ext_kv_alias`).Scan(&n)
+		return n
+	}
+	if count() != 1 {
+		t.Fatalf("alias rows: %d", count())
+	}
+	if err := e.kv.EraseUser(bg, "A", "bob"); err != nil || count() != 0 {
+		t.Fatalf("erasure: %v %d", err, count())
+	}
+	_ = e.put(bob, "user", "dashboards:z")
+	if err := e.kv.PurgeExt(bg, "A", dash); err != nil || count() != 0 {
+		t.Fatalf("purge: %v %d", err, count())
+	}
+}
+
+// R51-02: every managed key of a run is snapshotted before it moves, and a run that stops in the middle still leaves its report.
+func withSecondManagedKey(t *testing.T) {
+	t.Helper()
+	saved := managedKeys
+	managedKeys = append(append([]ManagedKey{}, saved...), ManagedKey{Ext: "nebula.other", Prefix: "boards:", Type: "nebula.other.board"})
+	t.Cleanup(func() { managedKeys = saved })
+}
+
+func TestMigrationSnapshotsEveryManagedKeyOfARun(t *testing.T) {
+	withSecondManagedKey(t)
+	e := newMEnv(t)
+	seedLegacy(t, e)
+	if _, err := e.kv.db.Exec(`INSERT INTO ext_kv(tenant,ext,owner,key,value,updated_at,shared) VALUES('A','nebula.other','u:alice','boards:b1','{"id":"b1"}','2026-01-01T00:00:00Z',0)`); err != nil {
+		t.Fatal(err)
+	}
+	rep, err := e.kv.MigrateManaged(bg, false)
+	if err != nil || rep.Run == "" {
+		t.Fatalf("%v %+v", err, rep)
+	}
+	if snapRows(e, `run='`+rep.Run+`' AND ext='nebula.other'`) != 1 || snapRows(e, `run='`+rep.Run+`' AND ext='`+dash+`'`) == 0 {
+		t.Fatal("a managed key of the run was moved without a snapshot")
+	}
+}
+
+func TestMigrationFailureMidRunKeepsTheReport(t *testing.T) {
+	withSecondManagedKey(t)
+	kv, err := Open(t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer kv.Close()
+	reg := authz.NewRegistry() // only the first type: the second key fails at the engine
+	for _, d := range ManagedTypes()[:1] {
+		if err := reg.Register(d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	eng, err := authz.New(authz.Config{Dir: t.TempDir(), Types: reg, Audit: &recAudit{}, Policy: authz.PolicyFunc(func(context.Context, string, string) bool { return true })})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer eng.Close()
+	kv.SetAccess(eng)
+	for _, r := range [][3]string{{dash, "u:alice", "dashboards:ok"}, {"nebula.other", "u:alice", "boards:bad"}} {
+		if _, err := kv.db.Exec(`INSERT INTO ext_kv(tenant,ext,owner,key,value,updated_at,shared) VALUES('A',?,?,?,'{}','2026-01-01T00:00:00Z',0)`, r[0], r[1], r[2]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := kv.MigrateManaged(bg, false); err == nil {
+		t.Fatal("the second key should fail")
+	}
+	var js string
+	if err := kv.db.QueryRow(`SELECT report FROM ext_kv_migrations WHERE run<>'done'`).Scan(&js); err != nil || !strings.Contains(js, "dashboards:ok") || !strings.Contains(js, `"failed"`) {
+		t.Fatalf("no report after a failed run: %v %s", err, js)
 	}
 }
