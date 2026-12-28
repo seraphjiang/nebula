@@ -901,3 +901,8 @@ Recommended order across the three: X43.2 and X43.3 first (so new services are b
 - X25.83 minor: P9-12 top-bar title clipped at 390; P9-13 closed-drawer shadow band at 390.
 - X25.84 nit: P9-14 two "New workflow" buttons; P9-15 sign-in/out wording and Sign out icon; P9-16 console 404s (Store versions, templates:provision, Dashboards list); P9-17 legends `value{service=...}` and "1 cases".
 - Pass 10 must cover: escalation and last-admin refusals with two admins, Store install dialog on a fresh server, Metrics/Traces/Search/Explore, Workflows editor at 390, redirect after sign-in.
+
+### Reviewer pass 72 (R71 fixes verified; X35.1 design), main may keep deploying
+- R72-01 minor: child_not_readable covers direct children only; check every workflow reachable through workflow.call (X41.3 agent). R72-02 nit: 409 with no children map names every child.
+- X35.1 design majors accepted, to be written into the docs before X35.2 starts (design agent): R72-03 trigger endpoint pre-auth limits, R72-04 execute on the target for workflow.run jobs, R72-05 author rights cap every job kind (closed alert template, export download rule), R72-06 report source hash in the binding hash.
+- Mediums and minors accepted: R72-07 core sweeper for the dead man's switch, R72-08 explicit empty data source set, R72-09 lockout and credential format, R72-10 manual run key space, R72-11 demoted binder pauses live, R72-12 Sync load and unsupported provider incident, R72-13..16 cron/missed bounds, audit flood, secretRef rules, agent tools session-only, CSV header guard, empty allowlist defaults, plain report names.
