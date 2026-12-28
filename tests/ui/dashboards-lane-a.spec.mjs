@@ -143,7 +143,7 @@ for (const [scheme, vp] of VIEWS) {
       const { page, context } = await openOn(browser, b.srv.url, "admin", "acme", "/dashboards/ed?edit=1");
       await page.setViewportSize(vp); await page.emulateMedia({ colorScheme: scheme });
       await page.getByTestId("db-add-panel").click();
-      await page.getByLabel("Datasource").selectOption(b.promId);
+      await page.getByLabel("Data source", { exact: true }).selectOption(b.promId);
       await expect(page.getByTestId("pd-query")).toBeVisible();
       // the second raw JSON box is gone from the first view: it sits behind "Advanced", closed
       const adv = page.getByTestId("query-advanced");

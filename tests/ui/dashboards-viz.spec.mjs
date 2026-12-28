@@ -62,7 +62,7 @@ test("panel editor: query field and live preview, type picker, apply adds a v2 p
     await put("empty", { id: "empty", name: "Empty", timeRange: { from: "now-1h", to: "now" }, panels: [], variables: [], requires: [], schemaVersion: 2, updatedAt: T });
     const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/dashboards/empty?edit=1");
     await page.getByTestId("db-add-panel").click();
-    await page.getByLabel("Datasource").selectOption(ds);
+    await page.getByLabel("Data source", { exact: true }).selectOption(ds);
     const q = page.getByTestId("pd-query");
     await expect(q).toBeVisible(); // a text field for the query, not a JSON box
     await q.fill("typed in the field");

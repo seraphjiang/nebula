@@ -1,4 +1,4 @@
-Access shows who can do what in your workspace and lets an administrator change it. Only administrators see it in the menu, and the server checks every change again.
+Access shows who can do what in your workspace and lets an administrator change it. Only administrators see it in the menu, and the server checks every change again. Access needs people to sign in: on a server where sign-in is not turned on, the page says so and shows nothing to change.
 
 ## Who can do what {#matrix}
 

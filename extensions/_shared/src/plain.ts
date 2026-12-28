@@ -10,6 +10,7 @@ export function plain(text: string | undefined): string {
 export interface Human { /** One sentence a person can act on. */ summary: string; /** The original text, only when it differs from the summary (API paths, ids, JSON); shown behind a "Details" disclosure. */ detail: string }
 
 const RULES: [RegExp, string][] = [
+  [/not_implemented|not implemented yet|\b501\b/i, "This is not available on this server yet. Ask your administrator."],
   [/no such datasource|datasource .*(not found|does not exist|deleted)/i, "This panel's data source no longer exists. Choose another one."],
   [/no data source is selected/i, "No data source is chosen for this panel."],
   [/failed to fetch|networkerror|network error|load failed|econnrefused/i, "Could not reach Nebula. Check your connection and try again."],

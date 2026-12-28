@@ -78,7 +78,7 @@ test("sign-in shows the expiry notice, reports bad credentials and offers SSO on
 test("when auth endpoints are missing the page explains instead of crashing", async () => {
   const m = await mountShadow(<LoginApp api={fakeApi({})} base="" expired={false} done={() => {}} />);
   await settle();
-  assert.match(m.q('[role="alert"]').textContent!, /Sign-in is not available here/);
+  assert.match(m.q('[role="alert"]').textContent!, /Sign-in is not available on this server. Contact your administrator/);
   await click(m.q("h1"));
   m.unmount();
 });

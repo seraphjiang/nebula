@@ -114,7 +114,7 @@ export function LoginApp(p: { api: Api; base: string; expired: boolean; done(): 
           <p class="nbv-auth-sub">{setup ? "No users exist yet. Create the first administrator with the one-time token printed on the server's standard output." : "Welcome back. Use your account to continue."}</p>
         </div>
         {st.loading && !status ? <Loading rows={3} />
-          : st.error ? <Alert>Sign-in is not available here. {st.error}</Alert>
+          : st.error ? <Alert>Sign-in is not available on this server. Contact your administrator.<details class="nb-errdetails"><summary style="min-height:40px;display:flex;align-items:center;cursor:pointer">Details</summary><pre>{String(st.error)}</pre></details></Alert>
           : setup ? <Setup api={p.api} onDone={() => { setJustSetup(true); p.done(); }} />
           : <SignIn api={p.api} base={p.base} status={status!} expired={p.expired} onDone={p.done} />}
       </div>

@@ -51,7 +51,7 @@ export function createExplorer(ctx: ExtensionContext, opts: { analyzeDelayMs?: n
   let mnames: MetricNames | undefined;
   const subs = new Set<() => void>();
   const set = (p: Partial<State>) => { s = { ...s, ...p }; for (const f of [...subs]) f(); };
-  let runAbort: AbortController | null = null, analyzeTimer: ReturnType<typeof setTimeout> | undefined, analyzeSeq = 0, prefsTimer: ReturnType<typeof setTimeout> | undefined, runPending = false, armWiden = false;
+  let runAbort: AbortController | null = null, analyzeTimer: ReturnType<typeof setTimeout> | undefined, analyzeSeq = 0, prefsTimer: ReturnType<typeof setTimeout> | undefined, runPending = false, armWiden = false, autoFirst = false; // autoFirst: the one run opened by the first screen keeps its banner; a later run or edit is the person's own (P8-08)
   let prefs: Prefs = {};
   const time = ctx.time;
 
@@ -143,7 +143,7 @@ export function createExplorer(ctx: ExtensionContext, opts: { analyzeDelayMs?: n
         if (want.text) { api.analyzeSoon(0); if (pivoted && opts.autoRun && s.dsId) void api.run(); } // only a pivot or a Back made inside the app runs; a pasted link just fills the form
         else if (opts.autoRun && s.dsId && !s.out && s.status === "idle") {
           if (!prefs.bannerSeen) { set({ bannerOpen: true }); remember({ bannerSeen: true }); }
-          armWiden = !want.range;
+          armWiden = !want.range; autoFirst = true;
           void api.run();
         }
       } catch (e) { set({ loading: false, ready: false, setupError: errMessage(e) }); }
@@ -169,7 +169,7 @@ export function createExplorer(ctx: ExtensionContext, opts: { analyzeDelayMs?: n
     },
     /** Modes the mode label can switch between for this datasource. */
     modesOf: (): Mode[] => ["search", ...langsOf(ds())],
-    setText(text: string) { set(derive({ text })); api.analyzeSoon(); },
+    setText(text: string) { set({ ...derive({ text }), bannerOpen: false }); api.analyzeSoon(); },
     /** Choose a time range: it becomes the shared range while this page is linked (ctx.time), or this page's own range when unlinked. */
     setRange(r: Range) {
       if (!resolve(r)) throw new Error("invalid time range: use now-15m style times or RFC 3339, from before to");
@@ -216,10 +216,11 @@ export function createExplorer(ctx: ExtensionContext, opts: { analyzeDelayMs?: n
       const res = resolve(effRange());
       if (!res) { set({ status: "error", error: "The time range is not valid.", errorHint: "", errKind: "query" }); return; }
       const widenNow = armWiden; armWiden = false;
+      const keepBanner = autoFirst; autoFirst = false;
       runAbort?.abort();
       const ac = (runAbort = new AbortController());
       const lang = s.lang, text = s.compiled.text, tf = s.timeField, t0 = performance.now(), range = effRange(), mode = s.mode, raw = s.text;
-      set({ status: "running", error: "", errorHint: "", errKind: "query", notice: "", expanded: [], alt: null });
+      set({ status: "running", error: "", errorHint: "", errKind: "query", notice: "", expanded: [], alt: null, ...(keepBanner ? {} : { bannerOpen: false }) });
       const body = (q: string, extra: Json = {}) => ({ datasource: d.id, language: lang, text: q, timeRange: range, maxRows: s.maxRows, ...(lang === "ppl" ? { timeField: tf } : {}), ...extra });
       const interval = intervalFor(res.to - res.from);
       const hq = histogramQuery(lang, text, tf, interval);
