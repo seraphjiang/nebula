@@ -76,7 +76,7 @@ CREATE TABLE si_credential (
   previous_valid_until INTEGER NOT NULL DEFAULT 0, revoked_at INTEGER NOT NULL DEFAULT 0, locked_at INTEGER NOT NULL DEFAULT 0,
   last_used_at INTEGER NOT NULL DEFAULT 0, last_used_from TEXT NOT NULL DEFAULT '', use_count INTEGER NOT NULL DEFAULT 0,
   UNIQUE (tenant, identity, version));
-`}
+`, bindingMigration}
 
 type db struct{ *sql.DB }
 

@@ -97,6 +97,9 @@ func init() {
 				// the run's identity is read again before each step: a person who is disabled, removed or loses a role stops at the next step
 				o.Principals = identityResolver{env.Services.Identity}
 			}
+			if currentSvcid != nil {
+				o.Identities = svcidWorkflows{currentSvcid} // X35.3c: service identity run principals, from a binding, never a credential
+			}
 			svc, err := workflow.Open(env.DBDir, o)
 			if err != nil {
 				return httpapi.Module{}, nil, err

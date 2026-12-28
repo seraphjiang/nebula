@@ -90,7 +90,7 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (run *Run, done b
 			return nil, false, err
 		}
 	case "service":
-		rc.runPrinc, err = s.o.Identities.Principal(ctx, p.TenantID, def.Run.As.Identity, def.Run.As.Scopes)
+		rc.runPrinc, err = s.identityPrincipal(ctx, p.TenantID, def, w.Version, rc.run.ID)
 		if err != nil {
 			return nil, false, apierr.Forbidden("identity_denied", "the service identity of this workflow cannot be used right now", "Ask the person who set it up.")
 		}

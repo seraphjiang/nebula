@@ -341,7 +341,7 @@ func (rc *runCtl) principal(ctx context.Context) (tenant.Principal, error) {
 		if s.o.Identities == nil {
 			return tenant.Principal{}, errNoAccess
 		}
-		return s.o.Identities.Principal(ctx, rc.tenant, rc.def.Run.As.Identity, rc.def.Run.As.Scopes)
+		return s.identityPrincipal(ctx, rc.tenant, rc.def, rc.run.Workflow.Version, rc.run.ID)
 	}
 	return tenant.Principal{}, errNoAccess
 }

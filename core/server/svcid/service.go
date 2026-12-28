@@ -44,6 +44,13 @@ type Options struct {
 	// StepUp reports whether the caller confirmed their identity again recently (X32.3). Nil means never: at standard and strict the
 	// operations that need step-up are refused (fail closed). Four eyes (hardened) answers 501 until X37.4.
 	StepUp func(ctx context.Context, p tenant.Principal) bool
+	// Principals gives the current rights of a person: the binder and the second approver of a binding are read again at every mint.
+	// Nil means no run principal is minted (fail closed).
+	Principals PrincipalResolver
+	// SubjectWrite checks that the caller holds `write` on the workflow or job being bound (the owners of those types decide). Nil: no binding.
+	SubjectWrite func(ctx context.Context, p tenant.Principal, kind, id string) error
+	// SecondApprover names the second administrator who approved a binding at the hardened level (four eyes, X37.4). Nil: 501 there.
+	SecondApprover func(ctx context.Context, binder tenant.Principal, what string) (approverID string, err error)
 	// CredentialsEnabled is the switch for issued credentials (decision 3: off by default, internal run principals only).
 	CredentialsEnabled func(ctx context.Context) bool
 	// MaxIdentities is the per tenant ceiling (default 50).

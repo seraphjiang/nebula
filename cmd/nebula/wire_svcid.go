@@ -7,14 +7,18 @@ import (
 	"sync"
 	"time"
 
+	"nebula.dev/nebula/core/server/apierr"
+	"nebula.dev/nebula/core/server/authz"
 	"nebula.dev/nebula/core/server/config"
 	"nebula.dev/nebula/core/server/httpapi"
 	"nebula.dev/nebula/core/server/svcid"
+	"nebula.dev/nebula/core/server/tenant"
+	"nebula.dev/nebula/core/server/workflow"
 )
 
 // Service identities (X35.3a, X35.3b, ADR 0009): accounts for unattended work, the narrow run principal and the optional `nbsi_`
 // credential. The file name sorts after wire_authz.go and wire_extstore.go on purpose: the module needs the authorization engine and the
-// audit log. Binding to jobs and workflows (X35.3c) is not wired here: nothing runs as an identity yet.
+// audit log. Binding (X35.3c) is wired: workflows take their run principals from it (wire_workflow.go); scheduled jobs of the service kinds follow with the scheduler hook.
 func init() {
 	i64 := func(v int64) *int64 { return &v }
 	config.Default.Register(
@@ -38,6 +42,7 @@ func init() {
 					o.Audit = env.Services.Audit
 				}
 				if id := env.Services.Identity; id != nil {
+					o.Principals = schedulerPrincipals{id} // the binder and the second approver are read again at every run (R72-11)
 					o.UserExists = func(ctx context.Context, tenantID, name string) bool {
 						_, _, ok, err := id.LookupUser(ctx, tenantID, name)
 						return ok || err != nil
@@ -55,10 +60,28 @@ func init() {
 				}
 				o.TrustedProxies = tp
 			}
+			if env.Services != nil && env.Services.Authz != nil {
+				eng := env.Services.Authz
+				o.SubjectWrite = func(ctx context.Context, p tenant.Principal, kind, id string) error { // `write` on what is being bound
+					typ := authz.WorkflowType
+					if kind == svcid.SubjectJob {
+						typ = authz.JobType
+					}
+					d := eng.Can(ctx, authz.FromTenant(p), authz.Write, authz.Ref{Tenant: p.TenantID, Type: typ, ID: id})
+					switch {
+					case d.Err != nil:
+						return apierr.Internal()
+					case !d.Allow:
+						return apierr.Forbidden("forbidden_resource", "you need the right to edit the "+kind+" to bind a service identity to it", "Ask its owner for access.")
+					}
+					return nil
+				}
+			}
 			svc, err := svcid.Open(env.DBDir, o)
 			if err != nil {
 				return httpapi.Module{}, nil, err
 			}
+			currentSvcid = svc
 			if env.Services != nil && env.Services.Identity != nil {
 				env.Services.Identity.SetReservedUsername(svc.NameTaken) // R75-02: both directions of the reserved name rule
 			}
@@ -96,4 +119,15 @@ func (c *svcidCloser) Close() error {
 	c.once.Do(func() { close(c.stop) })
 	c.wg.Wait()
 	return c.svc.Close()
+}
+
+// currentSvcid is the service identity service built here (it sorts before the workflow module, which takes its run principals from it);
+// nil when service identities are not served.
+var currentSvcid *svcid.Service
+
+// svcidWorkflows adapts the identity module to the workflow engine: run principals only, minted per run from a binding, no credential.
+type svcidWorkflows struct{ s *svcid.Service }
+
+func (a svcidWorkflows) Principal(ctx context.Context, r workflow.IdentityRequest) (tenant.Principal, error) {
+	return a.s.Principal(ctx, svcid.RunRequest{Tenant: r.Tenant, SubjectKind: svcid.SubjectWorkflow, SubjectID: r.Workflow, Identity: r.Identity, RunID: r.RunID, Scopes: r.Scopes, Hash: r.Hash})
 }

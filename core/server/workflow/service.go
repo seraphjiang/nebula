@@ -108,11 +108,23 @@ type PrincipalResolver interface {
 	Resolve(ctx context.Context, tenantID, userID string) (p tenant.Principal, ok bool, err error)
 }
 
-// ServiceIdentities is the interface to X35.3. Until service identities exist the default answers unavailable: a definition that
-// runs as a service identity validates and is stored, and a start is refused with a plain message.
+// ServiceIdentities is the interface to the service identity module (X35.3c). Without it a definition that runs as a service identity
+// validates and is stored, and a start is refused with a plain message. The implementation is a control plane call: no credential exists on
+// this path, the principal is minted for the run (SERVICE-IDENTITIES 5, 6) and every call re-checks the binding live.
 type ServiceIdentities interface {
-	// Principal mints the run principal for the identity: its own scope, narrowed to scopes. The binder's rights were checked at bind time.
-	Principal(ctx context.Context, tenantID, identityID string, scopes []string) (tenant.Principal, error)
+	// Principal mints the run principal for the identity bound to the workflow: its ceiling narrowed to the scopes the run asks for. Hash is the
+	// binding hash of exactly the version that runs; a bound workflow whose hash changed, or whose binder lost the right, is refused.
+	Principal(ctx context.Context, r IdentityRequest) (tenant.Principal, error)
+}
+
+// IdentityRequest is what the workflow service tells the identity module for one mint.
+type IdentityRequest struct {
+	Tenant   string
+	Workflow string
+	Identity string
+	RunID    string
+	Scopes   []string
+	Hash     string
 }
 
 // Options configure the service.

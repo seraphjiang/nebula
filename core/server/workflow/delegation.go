@@ -485,6 +485,19 @@ func (s *Service) creatorPrincipal(ctx context.Context, tenantID string, x *Dele
 	return narrow(cur, intersect(x.Ceiling, need), "delegation:"+x.ID), nil
 }
 
+// identityPrincipal mints the run principal of a workflow that runs as a service identity: the binding hash of the exact version that runs
+// is computed here (steps, run, triggers, params and pinned children, WORKFLOWS 4.2a), so an edit after the approval stops the run.
+func (s *Service) identityPrincipal(ctx context.Context, tenantID string, def *Definition, version int, runID string) (tenant.Principal, error) {
+	if s.o.Identities == nil {
+		return tenant.Principal{}, errNoAccess
+	}
+	h, _, err := s.bindingHashOfVersion(ctx, tenantID, def.ID, version, 0)
+	if err != nil {
+		return tenant.Principal{}, errNoAccess
+	}
+	return s.o.Identities.Principal(ctx, IdentityRequest{Tenant: tenantID, Workflow: def.ID, Identity: def.Run.As.Identity, RunID: runID, Scopes: def.Run.As.Scopes, Hash: h})
+}
+
 // narrow returns a run principal: the person's roles for display, only the listed scopes (those the person holds now), never a
 // session, so session only operations refuse it.
 func narrow(base tenant.Principal, scopes []string, tokenID string) tenant.Principal {

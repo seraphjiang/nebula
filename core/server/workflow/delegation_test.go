@@ -550,3 +550,106 @@ func TestR74DirectUnreadableChildIsNamedFirst(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+// fakeIdentities stands for the service identity module: it records what the workflow service asked for and can refuse.
+type fakeIdentities struct {
+	mu   sync.Mutex
+	reqs []IdentityRequest
+	deny func(n int) error
+}
+
+func (f *fakeIdentities) Principal(_ context.Context, r IdentityRequest) (tenant.Principal, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.reqs = append(f.reqs, r)
+	if f.deny != nil {
+		if err := f.deny(len(f.reqs)); err != nil {
+			return tenant.Principal{}, err
+		}
+	}
+	return tenant.Principal{AuthMethod: tenant.AuthService, TenantID: r.Tenant, UserID: "svc:" + r.Identity, Scopes: []string{"query"}, Datasources: []string{"d"}, Roles: []string{}, Groups: []string{}, TokenID: r.RunID}, nil
+}
+func (f *fakeIdentities) count() int { f.mu.Lock(); defer f.mu.Unlock(); return len(f.reqs) }
+
+const svcDef = `{"format":1,"id":"nightly","title":"Nightly","run":{"as":{"kind":"service","identity":"si_reports","scopes":["query"]},"maxRuntimeMs":30000},
+ "triggers":[{"type":"manual"}],
+ "steps":[{"id":"a","type":"query","datasource":"d","language":"promql","query":"up"},{"id":"b","type":"query","datasource":"d","language":"promql","query":"up"}]}`
+
+// X35.3c: a workflow that runs as a service identity asks the identity module for a principal at the start and again before each step, with
+// the binding hash of the exact version that runs and the run id; nothing else is passed (no credential).
+func TestServiceIdentityRunMintsPerStepWithTheBindingHash(t *testing.T) {
+	fi := &fakeIdentities{}
+	e := newEnv(t, func(o *Options, _ *env) { o.Identities = fi })
+	alice := sess("A", "alice")
+	w := e.create(alice, []byte(svcDef))
+	r, _, err := e.s.Start(alice, StartRequest{Workflow: "nightly"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := e.waitTerminal(alice, r.ID); got.State != StateSucceeded {
+		t.Fatalf("%s %+v", got.State, got.Error)
+	}
+	want, _, err := e.s.bindingHashOfVersion(context.Background(), "A", "nightly", w.Version, 0)
+	if err != nil || fi.count() < 3 { // the start and each of the two steps
+		t.Fatalf("mints %d %v", fi.count(), err)
+	}
+	for _, q := range fi.reqs {
+		if q.Tenant != "A" || q.Workflow != "nightly" || q.Identity != "si_reports" || q.RunID != r.ID || q.Hash != want || len(q.Scopes) != 1 || q.Scopes[0] != "query" {
+			t.Fatalf("%+v want hash %s", q, want)
+		}
+	}
+	// an edit changes the hash the module is told about
+	w2, err := e.s.Update(alice, "nightly", []byte(strings.Replace(svcDef, `"query":"up"}]`, `"query":"down"}]`, 1)), w.Version, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := fi.count()
+	r2, _, err := e.s.Start(alice, StartRequest{Workflow: "nightly"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.waitTerminal(alice, r2.ID)
+	if h2, _, _ := e.s.bindingHashOfVersion(context.Background(), "A", "nightly", w2.Version, 0); h2 == want || fi.reqs[n].Hash != h2 {
+		t.Fatalf("edit did not change the hash: %s %s %s", want, h2, fi.reqs[n].Hash)
+	}
+}
+
+// A refusal of the identity module at the start refuses the start; at a later step it denies the run at that step (the data source is
+// not reached), and a token still cannot start a stored identity.
+func TestServiceIdentityDenialStopsTheRun(t *testing.T) {
+	fi := &fakeIdentities{deny: func(n int) error {
+		if n == 1 {
+			return errors.New("denied")
+		}
+		return nil
+	}}
+	e := newEnv(t, func(o *Options, _ *env) { o.Identities = fi })
+	alice := sess("A", "alice")
+	e.create(alice, []byte(svcDef))
+	if _, _, err := e.s.Start(alice, StartRequest{Workflow: "nightly"}); status(err) != 403 {
+		t.Fatalf("start with a refused identity: %v", err)
+	}
+	fi.deny = func(n int) error {
+		if n >= 3 { // the start and the first step pass, the second step is refused
+			return errors.New("binder demoted")
+		}
+		return nil
+	}
+	fi.mu.Lock()
+	fi.reqs = nil
+	fi.mu.Unlock()
+	r, _, err := e.s.Start(alice, StartRequest{Workflow: "nightly"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := e.waitTerminal(alice, r.ID)
+	if got.State == StateSucceeded || got.Error == nil || got.Error.Class != ClassDenied {
+		t.Fatalf("%s %+v", got.State, got.Error)
+	}
+	if n := len(e.be.queries); n > 1 {
+		t.Fatalf("the second step reached the data source: %d", n)
+	}
+	if _, _, err := e.s.Start(token("A", "alice", "read", "write", "run", "query"), StartRequest{Workflow: "nightly"}); status(err) != 403 {
+		t.Fatalf("token start: %v", err)
+	}
+}

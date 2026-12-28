@@ -55,19 +55,40 @@ func (a *recAudit) count(action string) int {
 }
 
 type env struct {
-	t      *testing.T
-	svc    *Service
-	w      *T.World
-	aud    *recAudit
-	mu     sync.Mutex
-	now    time.Time
-	level  string
-	stepUp bool
-	creds  bool
-	sleeps []time.Duration
-	routes map[string]bool
-	auth   *Authenticator
+	t       *testing.T
+	svc     *Service
+	w       *T.World
+	aud     *recAudit
+	mu      sync.Mutex
+	now     time.Time
+	level   string
+	stepUp  bool
+	creds   bool
+	sleeps  []time.Duration
+	routes  map[string]bool
+	auth    *Authenticator
+	people  *people
+	noWrite map[string]bool // subjects the caller may not write: kind/id
 }
+
+// people is the live directory the binding checks read (the resolver of the workflow module in production).
+type people struct {
+	mu sync.Mutex
+	m  map[string]tenant.Principal
+}
+
+func (pp *people) Resolve(_ context.Context, tn, id string) (tenant.Principal, bool, error) {
+	pp.mu.Lock()
+	defer pp.mu.Unlock()
+	p, ok := pp.m[tn+"/"+id]
+	return p, ok, nil
+}
+func (pp *people) set(p tenant.Principal) {
+	pp.mu.Lock()
+	pp.m[p.TenantID+"/"+p.UserID] = p
+	pp.mu.Unlock()
+}
+func (pp *people) remove(tn, id string) { pp.mu.Lock(); delete(pp.m, tn+"/"+id); pp.mu.Unlock() }
 
 func (e *env) clock() time.Time { e.mu.Lock(); defer e.mu.Unlock(); return e.now }
 func (e *env) advance(d time.Duration) {
@@ -85,13 +106,20 @@ func newEnv(t *testing.T, level string) *env {
 		}
 	}
 	e := &env{t: t, w: T.NewWorld(t, st), aud: &recAudit{}, now: time.Date(2026, 12, 28, 10, 0, 0, 0, time.UTC), level: level,
-		routes: map[string]bool{"GET /v1/version": true, "GET /v1/datasources": true}}
+		routes: map[string]bool{"GET /v1/version": true, "GET /v1/datasources": true}, people: &people{m: map[string]tenant.Principal{}}, noWrite: map[string]bool{}}
 	svc, err := Open(t.TempDir(), Options{Authz: e.w.Eng, Audit: e.aud, Now: e.clock,
 		Level:              func(context.Context, string) string { return e.level },
 		StepUp:             func(context.Context, tenant.Principal) bool { return e.stepUp },
 		CredentialsEnabled: func(context.Context) bool { return e.creds },
-		Sleep:              func(_ context.Context, d time.Duration) { e.mu.Lock(); e.sleeps = append(e.sleeps, d); e.mu.Unlock() },
-		FailDelay:          time.Millisecond * 7})
+		Principals:         e.people,
+		SubjectWrite: func(_ context.Context, _ tenant.Principal, kind, id string) error {
+			if e.noWrite[kind+"/"+id] {
+				return apierr.Forbidden("forbidden_resource", "no write", "")
+			}
+			return nil
+		},
+		Sleep:     func(_ context.Context, d time.Duration) { e.mu.Lock(); e.sleeps = append(e.sleeps, d); e.mu.Unlock() },
+		FailDelay: time.Millisecond * 7})
 	if err != nil {
 		t.Fatal(err)
 	}
