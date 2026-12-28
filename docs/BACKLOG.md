@@ -847,3 +847,8 @@ Recommended order across the three: X43.2 and X43.3 first (so new services are b
 ### Reviewer pass 67 (process executor confinement), delegated to the X41.2b agent, deploy of the process executor held
 - R67-01 major: Landlock handled-rights mask is ABI v1 only; a worker can truncate/chmod the database and vault key. Build the mask from the kernel ABI, fail closed below ABI 3, cover chmod/chown/utimes/xattr by mount namespace or honest docs, do not report rpcOnlyDataAccess true then; regression table test from the reviewer's attack list.
 - R67-02 minor: pathname unix socket connect allowed; use the unix-resolve right where available; rule that the server home holds no authority-granting pathname socket.
+
+### Reviewer pass 68 (process executor), main may deploy on hosts with x32 off; fixes delegated
+- R68-01 minor: seccomp filter lacks the x32 syscall bit guard (nr >= 0x40000000) on amd64; add guard and an attack-table row.
+- R68-02 minor (test): TestChaosC9ForkedHelpersDieWithTheirWorker flaky since the 5000-helper change; accept both safe outcomes or leave headroom.
+- R68-03 nit: file metadata (stat, inotify, name_to_handle_at) stays readable; document with the isolation view.
