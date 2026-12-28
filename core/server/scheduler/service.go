@@ -140,6 +140,8 @@ type Options struct {
 	Secrets    Secrets
 	Principals PrincipalResolver
 	Workflows  Workflows
+	// Identities binds jobs of the identity kinds to a service identity and mints their run principals (X35.3d). Nil: such jobs cannot be approved.
+	Identities JobIdentities
 	// Handlers run the kinds. `heartbeat` is built in; every other kind needs a handler here, and a job whose kind has none is paused as
 	// kind_missing (SCHEDULER 6). Extension contributed kinds as workflow templates come with X35.2d and X41.5.
 	Handlers map[string]Handler

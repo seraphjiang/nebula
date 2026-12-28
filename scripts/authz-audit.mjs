@@ -70,6 +70,12 @@ export const RESOURCE = {
   listServiceIdentities: ["resource", "filtered by the engine (owner, grant, administrator); metadata only, no credential or hash"], createServiceIdentity: ["resource", "session only; create needs the admin scope; step-up at standard and strict, four eyes at hardened (fail closed until X32.3, X37.4); scopes from the service set; datasources required, null refused; audit before commit"],
   getServiceIdentity: ["resource", "needs read; 404 otherwise"], updateServiceIdentity: ["resource", "session only; needs write; widening needs admin, held scopes and step-up; null datasources refused"],
   setServiceIdentityState: ["resource", "session only; needs write; revoke is final and immediate; enable needs the strength of a widening"], listServiceIdentityCredentials: ["resource", "needs read; kid, dates and use only, never a secret or a hash"],
+  disableServiceIdentity: ["resource", "needs write; the safe direction, no step-up; a person or their token, never a service principal; an MCP write tool with approval"],
+  revokeServiceIdentity: ["resource", "needs write; final and immediate; a person or their token; an MCP write tool with approval"],
+  getServiceIdentityBinding: ["resource", "needs read on the identity; 404 otherwise; the hash is the content hash of what was approved"],
+  bindServiceIdentity: ["resource", "session only; needs use on the identity and write on the subject; step-up at standard and strict (refused while none exists), four eyes at hardened (501); ceiling cut by the binder's rights; hash computed by the server"],
+  reviewServiceIdentityBinding: ["resource", "session only; same approval as bind; refuses a changed hash; never widens"],
+  unbindServiceIdentity: ["resource", "session only; needs write on the subject; removes authority only, no step-up"],
   issueServiceIdentityCredential: ["resource", "session only; off unless serviceidentity.credentials; needs write, admin and step-up; secret shown once, never replayed from the idempotency cache; audit row names the kid only"],
   // scheduler (X35.2a, X35.2b): the core.job type; execute is its own action; the trigger is anonymous by design and authenticated by its signature
   triggerScheduler: ["signed-trigger", "no cookie or bearer; HMAC envelope of a vault held per tenant and provider key; tenant from the key; single use; time must be a real occurrence; limits by source address (failures only), then global, then per key after the MAC (SCHEDULER 5); identical 401 for every refusal"],

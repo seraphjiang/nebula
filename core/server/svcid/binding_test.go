@@ -482,3 +482,101 @@ func TestBindingBoundsAndState(t *testing.T) {
 		t.Fatal("state of another tenant's identity")
 	}
 }
+
+// R80-01: a raised security level makes an approval of a weaker strength invalid at once, and caps its lifetime by the current level.
+func TestRaisedLevelStopsWeakerApprovals(t *testing.T) {
+	e, a, x := openEnv(t) // open: no step-up, one person
+	if _, err := e.svc.Bind(as(a), e.bindReq(x.ID, "read", "query")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.run(x, h1, "read"); err != nil {
+		t.Fatal(err)
+	}
+	e.level = "hardened"
+	_, err := e.run(x, h1, "read")
+	denied(t, err, "level_raised")
+	b, _ := e.svc.GetBinding(as(a), SubjectWorkflow, "nightly")
+	if b.State != BindingPendingReview || b.Reason != "level_raised" {
+		t.Fatalf("%+v", b)
+	}
+	// the review at the new strength: four eyes at hardened (501 without the facility), step-up at strict
+	if _, err := e.svc.Review(as(a), SubjectWorkflow, "nightly", h1); status(err) != 501 {
+		t.Fatalf("review at hardened without four eyes: %v", err)
+	}
+	e.level = "strict"
+	e.stepUp = false
+	if _, err := e.svc.Review(as(a), SubjectWorkflow, "nightly", h1); code(err) != "step_up_required" {
+		t.Fatalf("review at strict without step-up: %v", err)
+	}
+	e.stepUp = true
+	if b, err := e.svc.Review(as(a), SubjectWorkflow, "nightly", h1); err != nil || b.Level != "strict" || b.State != BindingActive {
+		t.Fatalf("%+v %v", b, err)
+	}
+	if _, err := e.run(x, h1, "read"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestOldBindingIsCappedByTheCurrentLevelLifetime(t *testing.T) {
+	e, a, x := openEnv(t)
+	if _, err := e.svc.Bind(as(a), e.bindReq(x.ID, "read")); err != nil { // open lifetime: a year
+		t.Fatal(err)
+	}
+	e.advance(60 * 24 * time.Hour)
+	e.level = "hardened" // seven days
+	e.people.set(admin("A", "bella"))
+	e.svc.o.SecondApprover = func(context.Context, tenant.Principal, string) (string, error) { return "bella", nil }
+	_, err := e.run(x, h1, "read")
+	denied(t, err, "level_raised") // the raise itself comes first; a review cannot bring back what is older than the new lifetime
+	if _, err := e.svc.Review(as(a), SubjectWorkflow, "nightly", h1); code(err) != "bind_again" {
+		t.Fatalf("review of a 60 day old binding at hardened: %v", err)
+	}
+	// even a binding already at the level is capped by it
+	e2, a2, x2 := openEnv(t)
+	e2.level = "standard"
+	e2.stepUp = true
+	if _, err := e2.svc.Bind(as(a2), e2.bindReq(x2.ID, "read")); err != nil {
+		t.Fatal(err)
+	}
+	e2.svc.o.Level = func(context.Context, string) string { return "standard" }
+	e2.advance(46 * 24 * time.Hour) // review period at standard: 45 days
+	_, err = e2.run(x2, h1, "read")
+	denied(t, err, "review_overdue")
+}
+
+// R80-01: the identity's own expiry follows the same cap until the raise sweeper exists.
+func TestIdentityExpiryIsCappedByTheCurrentLevel(t *testing.T) {
+	e, a, x := openEnv(t)
+	e.level = "hardened"
+	e.advance(10 * 24 * time.Hour) // the identity was approved at open for a year; hardened allows seven days
+	if st, _ := e.svc.State(context.Background(), "A", x.ID); st.State != StateExpired {
+		t.Fatalf("%+v", st)
+	}
+	_, err := e.svc.Mint(context.Background(), "A", x.ID, MintRequest{RunID: "r", Scopes: []string{"read"}, Datasources: &DatasourceSet{}})
+	denied(t, err, "identity_expired")
+	_ = a
+}
+
+// R80-02: Review takes the subject's current hash from its owner, not from the reviewer.
+func TestReviewUsesTheSubjectsCurrentHash(t *testing.T) {
+	e, a, x := openEnv(t)
+	cur := h1
+	e.svc.o.SubjectHash = func(context.Context, tenant.Principal, string, string) (string, error) { return cur, nil }
+	if _, err := e.svc.Bind(as(a), e.bindReq(x.ID, "read")); err != nil {
+		t.Fatal(err)
+	}
+	cur = "hash-of-version-2" // the subject changed; the reviewer still sends the old hash
+	if _, err := e.svc.Review(as(a), SubjectWorkflow, "nightly", h1); code(err) != "version_conflict" {
+		t.Fatalf("stale hash from the reviewer: %v", err)
+	}
+	if _, err := e.svc.Review(as(a), SubjectWorkflow, "nightly", ""); code(err) != "bind_again" {
+		t.Fatalf("empty hash with a changed subject: %v", err)
+	}
+	cur = h1
+	if _, err := e.svc.Review(as(a), SubjectWorkflow, "nightly", ""); err != nil {
+		t.Fatalf("review with the unchanged subject: %v", err)
+	}
+	if e.aud.count("serviceidentity.binding.review") != 1 {
+		t.Fatal(e.aud.actions())
+	}
+}

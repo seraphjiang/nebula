@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"io"
 	"sync"
@@ -11,6 +12,7 @@ import (
 	"nebula.dev/nebula/core/server/authz"
 	"nebula.dev/nebula/core/server/config"
 	"nebula.dev/nebula/core/server/httpapi"
+	"nebula.dev/nebula/core/server/scheduler"
 	"nebula.dev/nebula/core/server/svcid"
 	"nebula.dev/nebula/core/server/tenant"
 	"nebula.dev/nebula/core/server/workflow"
@@ -77,6 +79,25 @@ func init() {
 					return nil
 				}
 			}
+			// the owner of the subject says what it would run now (the hash a binding is made for); the services are built after this module,
+			// so the lookups are read when called
+			o.SubjectHash = func(ctx context.Context, p tenant.Principal, kind, id string) (string, error) {
+				switch kind {
+				case svcid.SubjectWorkflow:
+					if wf := currentWorkflow; wf != nil {
+						h, err := wf.CurrentBindingHash(ctx, p.TenantID, id)
+						if errors.Is(err, workflow.ErrNotFound) {
+							return "", apierr.NotFound("no such workflow", "It may not exist, or you may not have access to it.")
+						}
+						return h, err
+					}
+				case svcid.SubjectJob:
+					if sc := currentScheduler; sc != nil {
+						return sc.BindingHash(ctx, p.TenantID, id)
+					}
+				}
+				return "", apierr.New(503, "unavailable", "that part of the server is not running", "Ask an operator.")
+			}
 			svc, err := svcid.Open(env.DBDir, o)
 			if err != nil {
 				return httpapi.Module{}, nil, err
@@ -130,4 +151,19 @@ type svcidWorkflows struct{ s *svcid.Service }
 
 func (a svcidWorkflows) Principal(ctx context.Context, r workflow.IdentityRequest) (tenant.Principal, error) {
 	return a.s.Principal(ctx, svcid.RunRequest{Tenant: r.Tenant, SubjectKind: svcid.SubjectWorkflow, SubjectID: r.Workflow, Identity: r.Identity, RunID: r.RunID, Scopes: r.Scopes, Hash: r.Hash})
+}
+
+// svcidJobs adapts the identity module to the scheduler (jobs of the identity kinds).
+type svcidJobs struct{ s *svcid.Service }
+
+func (a svcidJobs) Bound(ctx context.Context, tenantID, jobID string) (scheduler.BoundJob, error) {
+	b, err := a.s.ActiveBinding(ctx, tenantID, svcid.SubjectJob, jobID)
+	if err != nil {
+		return scheduler.BoundJob{}, scheduler.ErrNotFound
+	}
+	return scheduler.BoundJob{Identity: b.Identity, Hash: b.Hash, Scopes: b.Scopes, Datasources: b.Datasources.Slice()}, nil
+}
+
+func (a svcidJobs) Principal(ctx context.Context, r scheduler.JobMint) (tenant.Principal, error) {
+	return a.s.Principal(ctx, svcid.RunRequest{Tenant: r.Tenant, SubjectKind: svcid.SubjectJob, SubjectID: r.Job, Identity: r.Identity, RunID: r.RunID, Scopes: r.Scopes, Hash: r.Hash})
 }

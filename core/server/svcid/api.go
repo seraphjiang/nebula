@@ -65,6 +65,59 @@ func (s *Service) Module() httpapi.Module {
 			b.DryRun = r.DryRun
 			return s.IssueCredential(ctx, r.Path["id"], b)
 		},
+		"disableServiceIdentity": func(ctx context.Context, r *httpapi.Request) (any, error) {
+			return s.Retire(ctx, r.Path["id"], ActionDisable, r.DryRun)
+		},
+		"revokeServiceIdentity": func(ctx context.Context, r *httpapi.Request) (any, error) {
+			return s.Retire(ctx, r.Path["id"], ActionRevoke, r.DryRun)
+		},
+		"getServiceIdentityBinding": func(ctx context.Context, r *httpapi.Request) (any, error) {
+			return s.GetBinding(ctx, r.Path["kind"], r.Path["subject"])
+		},
+		"bindServiceIdentity": func(ctx context.Context, r *httpapi.Request) (any, error) {
+			var b struct {
+				Identity    string    `json:"identity"`
+				Scopes      []string  `json:"scopes"`
+				Datasources *[]string `json:"datasources"`
+				ExpectHash  string    `json:"expectHash"`
+			}
+			if err := decode(r, &b); err != nil {
+				return nil, err
+			}
+			if s.o.SubjectHash == nil { // a client-sent hash is only an expectation: without the owner's hash there is nothing to compare it with
+				return nil, apierr.New(503, "unavailable", "binding is not available on this server", "Ask an operator.")
+			}
+			req := BindRequest{SubjectKind: r.Path["kind"], SubjectID: r.Path["subject"], Identity: b.Identity, Scopes: b.Scopes, Hash: b.ExpectHash, DryRun: r.DryRun}
+			if b.Datasources != nil { // omitted: every data source of the identity (the ceiling is cut by the binder either way); [] is none
+				d, err := ParseDatasources(b.Datasources)
+				if err != nil {
+					return nil, apierr.Validation(err.Error(), "")
+				}
+				req.Datasources = &d
+			}
+			return s.Bind(ctx, req)
+		},
+		"reviewServiceIdentityBinding": func(ctx context.Context, r *httpapi.Request) (any, error) {
+			var b struct {
+				ExpectHash string `json:"expectHash"`
+			}
+			if err := decode(r, &b); err != nil {
+				return nil, err
+			}
+			if s.o.SubjectHash == nil {
+				return nil, apierr.New(503, "unavailable", "binding is not available on this server", "Ask an operator.")
+			}
+			if r.DryRun {
+				return s.GetBinding(ctx, r.Path["kind"], r.Path["subject"])
+			}
+			return s.Review(ctx, r.Path["kind"], r.Path["subject"], b.ExpectHash)
+		},
+		"unbindServiceIdentity": func(ctx context.Context, r *httpapi.Request) (any, error) {
+			if r.DryRun {
+				return nil, nil
+			}
+			return nil, s.Unbind(ctx, r.Path["kind"], r.Path["subject"])
+		},
 		"listServiceIdentityCredentials": func(ctx context.Context, r *httpapi.Request) (any, error) {
 			items, err := s.Credentials(ctx, r.Path["id"])
 			if err != nil {
