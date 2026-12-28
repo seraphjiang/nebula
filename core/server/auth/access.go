@@ -179,6 +179,52 @@ func holdsRole(actor tenant.Principal, r Role) error {
 	return nil
 }
 
+// holdsStoredQ is the hold check for the EXISTING definition of roles an actor is about to take away or overwrite (R86-02). Removing is not a
+// grant, but a restricted administrator who could cut other people off from data sources he cannot reach, or demote a full administrator,
+// holds a power his own limit was meant to refuse; disabling a person is already checked the same way (holdsTargetQ). A role that does not
+// exist is skipped (the caller answers not found).
+func (s *Service) holdsStoredQ(ctx context.Context, q dbq, actor tenant.Principal, names ...string) error {
+	tab, err := s.roleTableQ(ctx, q, actor.TenantID)
+	if err != nil {
+		return err
+	}
+	for _, n := range names {
+		if r, ok := tab[n]; ok {
+			// approve:auto and run are never implied by admin, so no ordinary administrator holds them; taking them away is not what
+			// the limit is about (the data source list and the scopes an administrator does hold are)
+			keep := make([]string, 0, len(r.Scopes))
+			for _, sc := range r.Scopes {
+				if sc != "approve:auto" && sc != "run" || actor.HasScope(sc) {
+					keep = append(keep, sc)
+				}
+			}
+			r.Scopes = keep
+			if err := holdsRole(actor, r); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// groupRolesQ lists the roles bound to a group (the roles its members hold through it).
+func (s *Service) groupRolesQ(ctx context.Context, q dbq, tenantID, groupID string) ([]string, error) {
+	rows, err := q.QueryContext(ctx, `SELECT role FROM bindings WHERE tenant_id=? AND kind='group' AND principal=?`, tenantID, groupID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var r string
+		if err := rows.Scan(&r); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
 // ---- audit and the change pipeline ----
 
 // mutate runs fn in a transaction with the last administrator guard and the audit row, then commits (unless dry). Order, so that a
@@ -591,6 +637,13 @@ func (s *Service) DeleteGroup(ctx context.Context, actor tenant.Principal, id st
 		return s.readOnlyOrMissing(ctx, actor.TenantID, id)
 	}
 	err := s.mutate(ctx, actor, "access.group.delete", id, map[string]any{"group": id}, dry, true, func(tx *sql.Tx) error {
+		roles, err := s.groupRolesQ(ctx, tx, actor.TenantID, id) // the members lose what the group gave them: the actor must hold it (R86-02)
+		if err != nil {
+			return err
+		}
+		if err := s.holdsStoredQ(ctx, tx, actor, roles...); err != nil {
+			return err
+		}
 		res, err := tx.ExecContext(ctx, `DELETE FROM local_groups WHERE tenant_id=? AND name=?`, actor.TenantID, name)
 		if err != nil {
 			return err
@@ -679,7 +732,14 @@ func (s *Service) RemoveMember(ctx context.Context, actor tenant.Principal, grou
 			}
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `DELETE FROM local_group_members WHERE tenant_id=? AND grp=? AND user_id=?`, actor.TenantID, name, uid)
+		roles, err := s.groupRolesQ(ctx, tx, actor.TenantID, groupID)
+		if err != nil {
+			return err
+		}
+		if err := s.holdsStoredQ(ctx, tx, actor, roles...); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `DELETE FROM local_group_members WHERE tenant_id=? AND grp=? AND user_id=?`, actor.TenantID, name, uid)
 		return err
 	})
 }
@@ -866,7 +926,8 @@ func (s *Service) putBinding(ctx context.Context, actor tenant.Principal, b Bind
 	return added, err
 }
 
-// DeleteBinding removes a binding; the last administrator guard applies. Removing is not a grant, so it needs no hold.
+// DeleteBinding removes a binding (audited true: an actor with a hold, false: the system); the last administrator guard applies. Removing is not a grant, but the actor must hold the role being
+// taken away (R86-02), like disabling a person.
 func (s *Service) DeleteBinding(ctx context.Context, actor tenant.Principal, b Binding, audited bool) error {
 	return s.deleteBinding(ctx, actor, b, audited, false)
 }
@@ -876,9 +937,14 @@ func (s *Service) CheckDeleteBinding(ctx context.Context, actor tenant.Principal
 	return s.deleteBinding(ctx, actor, b, true, true)
 }
 
-func (s *Service) deleteBinding(ctx context.Context, actor tenant.Principal, b Binding, _ bool, dry bool) error { // always audited, fail closed (R58-07)
+func (s *Service) deleteBinding(ctx context.Context, actor tenant.Principal, b Binding, byActor bool, dry bool) error { // always audited, fail closed (R58-07)
 	detail := map[string]any{"kind": b.Kind, "principal": b.Principal, "role": b.Role}
 	return s.mutate(ctx, actor, "access.binding.delete", b.Kind+"/"+b.Principal, detail, dry, true, func(tx *sql.Tx) error {
+		if byActor { // false only for provisioning code and tests that act as the system (no person behind it)
+			if err := s.holdsStoredQ(ctx, tx, actor, b.Role); err != nil {
+				return err
+			}
+		}
 		res, err := tx.ExecContext(ctx, `DELETE FROM bindings WHERE tenant_id=? AND kind=? AND principal=? AND role=?`, actor.TenantID, b.Kind, b.Principal, b.Role)
 		if err != nil {
 			return err
@@ -892,8 +958,8 @@ func (s *Service) deleteBinding(ctx context.Context, actor tenant.Principal, b B
 
 // ---- roles (with the escalation rule) ----
 
-// PutRoleBy creates or replaces a custom role. The actor must hold every scope and datasource in it. A role that is bound to people
-// stays within what the actor holds too: replacing a role someone else bound to many people with more power is the same grant.
+// PutRoleBy creates or replaces a custom role. The actor must hold every scope and datasource in the new definition AND in the stored one
+// (R86-02): overwriting a role that a full administrator holds with a weaker one takes access away from the people who hold it.
 func (s *Service) PutRoleBy(ctx context.Context, actor tenant.Principal, r Role, dry bool) error {
 	if !validName(r.Name) {
 		return apierr.Validation("invalid role name", "Use letters, digits and . _ @ : - (max 128).")
@@ -918,6 +984,9 @@ func (s *Service) PutRoleBy(ctx context.Context, actor tenant.Principal, r Role,
 		if err := holdsRole(actor, r); err != nil {
 			return err
 		}
+		if err := s.holdsStoredQ(ctx, tx, actor, r.Name); err != nil {
+			return err
+		}
 		var clash int // R58-06: a bare name must mean one thing, a role or a group, not both
 		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM local_groups WHERE tenant_id=? AND name=?`, actor.TenantID, r.Name).Scan(&clash); err != nil {
 			return err
@@ -938,6 +1007,9 @@ func (s *Service) DeleteRoleBy(ctx context.Context, actor tenant.Principal, name
 		return apierr.Conflict("builtin_role", "the built-in roles cannot be deleted", "")
 	}
 	return s.mutate(ctx, actor, "access.role.delete", name, map[string]any{"role": name}, dry, true, func(tx *sql.Tx) error {
+		if err := s.holdsStoredQ(ctx, tx, actor, name); err != nil {
+			return err
+		}
 		res, err := tx.ExecContext(ctx, `DELETE FROM roles WHERE tenant_id=? AND name=?`, actor.TenantID, name)
 		if err != nil {
 			return err

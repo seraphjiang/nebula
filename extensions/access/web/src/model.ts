@@ -94,7 +94,7 @@ export function reachOf(s: Subject, dir: Directory): Reach {
     const role = dir.roles.find((r) => r.name === v.role);
     if (!role) continue;
     const have = new Set<Scope>(role.scopes as Scope[]);
-    if (have.has("admin")) { for (const i of IMPLIED_BY_ADMIN) have.add(i); allDs = true; }
+    if (have.has("admin")) for (const i of IMPLIED_BY_ADMIN) have.add(i); // the admin scope does not widen the data source list (R86-01)
     for (const sc of have) scopes.set(sc, [...(scopes.get(sc) ?? []), v]);
     for (const d of role.datasources ?? []) { if (d === "*") allDs = true; else ds.set(d, [...(ds.get(d) ?? []), v]); }
   }
@@ -137,7 +137,8 @@ export function actorOf(userId: string, scopes: readonly string[], dir: Director
   if (set.has("admin")) for (const i of IMPLIED_BY_ADMIN) set.add(i);
   const me = dir.people.find((p) => p.id === userId);
   const r = me ? reachOf({ kind: "user", id: me.id, name: me.username }, dir) : null;
-  return { scopes: set, allDs: set.has("admin") || !!r?.allDs, ds: new Set(r ? [...r.ds.keys()] : []), me: userId };
+  // an administrator who is not in the directory (an operator credential) is unrestricted; a listed person reaches what their roles list
+  return { scopes: set, allDs: r ? r.allDs : set.has("admin"), ds: new Set(r ? [...r.ds.keys()] : []), me: userId };
 }
 /** True when the actor may hand this scope list and data source list on (the server refuses the rest with 403 escalation_refused). */
 export function mayGive(a: Actor, scopes: readonly string[], datasources: readonly string[]): boolean {
@@ -260,7 +261,7 @@ export const roleSummary = (r: { scopes: readonly string[]; datasources: readonl
   return names.length ? names.join(", ") : "No permissions";
 };
 export const dsSummary = (r: { scopes: readonly string[]; datasources: readonly string[] }, count?: number) =>
-  r.scopes.includes("admin") || r.datasources.includes("*") ? "All data sources" : r.datasources.length ? `${r.datasources.length} data ${r.datasources.length === 1 ? "source" : "sources"}` : (count === 0 ? "No data sources" : "No data sources");
+  r.datasources.includes("*") ? "All data sources" : r.datasources.length ? `${r.datasources.length} data ${r.datasources.length === 1 ? "source" : "sources"}` : (count === 0 ? "No data sources" : "No data sources");
 
 // ---- service identities (X35.3e) ----
 export interface SvcIdentity { id: string; name: string; purpose: string; purposeKind: string; owner: string; scopes: string[]; datasources: string[]; state: string; expiresAt: string; credentialMode: string; credentialVersion: number; version: number }

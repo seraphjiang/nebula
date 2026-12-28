@@ -359,3 +359,24 @@ test("the identity probe turns a refused dry run into a reason, writes nothing a
   assert.deepEqual(st.get().svc, { createBlocked: "", credentials: true });
   assert.ok(calls.filter((c) => c.method !== "GET").every((c) => c.path.includes("dryRun=true")), "a probe is only ever a dry run");
 });
+
+test("the admin scope does not widen the data source list: only * does (R86-01)", () => {
+  const d = base();
+  d.roles.push(role("delegate", ["admin", "read", "query"], ["logs"]), role("bare-admin", ["admin"], []));
+  d.people.push({ id: "u_fay", username: "fay", roles: ["delegate"], groups: [] }, { id: "u_gus", username: "gus", roles: ["bare-admin"], groups: [] });
+  const fay = M.reachOf({ kind: "user", id: "u_fay", name: "fay" }, d);
+  assert.equal(fay.allDs, false, "a limited administrator does not reach every data source");
+  assert.ok(M.has(fay, "admin") && M.mayUseDatasource(fay, "logs") && !M.mayUseDatasource(fay, "metrics"));
+  assert.equal(M.reachOf({ kind: "user", id: "u_gus", name: "gus" }, d).allDs, false);
+  assert.ok(M.reachOf({ kind: "user", id: "u_ann", name: "ann" }, d).allDs, "the built-in administrator lists *");
+  // the matrix words
+  assert.equal(M.dsSummary(d.roles.find((r) => r.name === "delegate")), "1 data source");
+  assert.equal(M.dsSummary(d.roles.find((r) => r.name === "admin")), "All data sources");
+  // the actor: a restricted administrator holds one data source and cannot hand out every data source
+  const a = M.actorOf("u_fay", ["admin", "read", "query"], d);
+  assert.equal(a.allDs, false);
+  assert.ok(M.missing(a, ["read"], ["*"]).length > 0 && M.missing(a, ["read"], ["metrics"]).length > 0 && M.missing(a, ["read", "admin"], ["logs"]).length === 0);
+  assert.ok(!M.mayGive(a, ["admin"], ["*"]));
+  // an operator credential that is not in the directory is unrestricted
+  assert.equal(M.actorOf("op", ["admin"], d).allDs, true);
+});

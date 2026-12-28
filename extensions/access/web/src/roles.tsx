@@ -15,8 +15,9 @@ interface Draft { name: string; isNew: boolean; scopes: string[]; all: boolean; 
 export function Roles({ x, dir, actor, busy }: { x: Store; dir: Directory; actor: Actor; busy: boolean }) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [del, setDel] = useState<Role | null>(null);
-  const edit = (r: Role) => setDraft({ name: r.name, isNew: false, scopes: [...r.scopes], all: r.datasources.includes("*") || r.scopes.includes("admin"), ds: r.datasources.filter((d) => d !== "*") });
-  const fromTemplate = (t: Template) => setDraft({ name: freeName(t.name + "-copy", dir), isNew: true, scopes: [...t.scopes], all: t.datasources.includes("*") || t.scopes.includes("admin"), ds: t.datasources.filter((d) => d !== "*"), source: t.title });
+  // the admin scope does not widen the data source list (R86-01): a limited administrator role stays limited when it is opened and saved
+  const edit = (r: Role) => setDraft({ name: r.name, isNew: false, scopes: [...r.scopes], all: r.datasources.includes("*"), ds: r.datasources.filter((d) => d !== "*") });
+  const fromTemplate = (t: Template) => setDraft({ name: freeName(t.name + "-copy", dir), isNew: true, scopes: [...t.scopes], all: t.datasources.includes("*"), ds: t.datasources.filter((d) => d !== "*"), source: t.title });
   const blank = () => setDraft({ name: "", isNew: true, scopes: ["read", "query"], all: false, ds: [] });
   return (
     <section class="ac-roles" aria-label="Roles" data-testid="roles">
@@ -78,7 +79,7 @@ function Editor({ x, dir, actor, draft, busy, onClose }: { x: Store; dir: Direct
   // controls the actor does not hold are not drawn at all (approve:auto and run), and an unusable data source is not listed
   const offered = CAPS.filter((c) => !EXPLICIT.includes(c.scope) || actor.scopes.has(c.scope) || scopes.includes(c.scope));
   const dsList = dir.datasources.filter((d) => actor.allDs || actor.ds.has(d.id) || ds.includes(d.id));
-  const effectiveDs = scopes.includes("admin") || all ? ["*"] : ds;
+  const effectiveDs = all ? ["*"] : ds;
   const toggle = (s: string, on: boolean) => setScopes(on ? [...new Set([...scopes, s])] : scopes.filter((x2) => x2 !== s));
   const bad = draft.isNew ? nameProblem("role", name) : "";
   const nameTaken = draft.isNew && dir.roles.some((r) => r.name === name);
@@ -103,17 +104,14 @@ function Editor({ x, dir, actor, draft, busy, onClose }: { x: Store; dir: Direct
           ))}
           <FieldError err={err} at="scopes" />
         </fieldset>
-        <fieldset class="ac-set" disabled={locked || scopes.includes("admin")}>
+        <fieldset class="ac-set" disabled={locked}>
           <legend>Data sources they can query</legend>
-          {scopes.includes("admin") ? <p class="ac-note">An administrator reaches every data source.</p> : (
-            <>
-              <Radio name="ds-mode" label="Every data source" description="Including ones added later." checked={all} disabled={!actor.allDs} data-testid="ds-all" onChange={() => setAll(true)} />
-              <Radio name="ds-mode" label="Only the ones I pick" checked={!all} data-testid="ds-some" onChange={() => setAll(false)} />
-              {!all && (dsList.length === 0 ? <p class="ac-note">There are no data sources you can give.</p> : dsList.map((d) => (
-                <Checkbox key={d.id} label={d.name || d.id} checked={ds.includes(d.id)} data-testid={`ds-${d.id}`} onChange={(e: Event) => setDs((e.target as HTMLInputElement).checked ? [...ds, d.id] : ds.filter((z) => z !== d.id))} />
-              )))}
-            </>
-          )}
+          {scopes.includes("admin") && <p class="ac-note" data-testid="ds-admin-note">Administrator rights apply to the data sources you pick. Choose Every data source for all of them.</p>}
+          <Radio name="ds-mode" label="Every data source" description={actor.allDs ? "Including ones added later." : "You cannot give this: you do not reach every data source yourself."} checked={all} disabled={!actor.allDs} data-testid="ds-all" onChange={() => setAll(true)} />
+          <Radio name="ds-mode" label="Only the ones I pick" checked={!all} data-testid="ds-some" onChange={() => setAll(false)} />
+          {!all && (dsList.length === 0 ? <p class="ac-note">There are no data sources you can give.</p> : dsList.map((d) => (
+            <Checkbox key={d.id} label={d.name || d.id} checked={ds.includes(d.id)} data-testid={`ds-${d.id}`} onChange={(e: Event) => setDs((e.target as HTMLInputElement).checked ? [...ds, d.id] : ds.filter((z) => z !== d.id))} />
+          )))}
           <FieldError err={err} at="datasources" />
         </fieldset>
         <Warnings list={roleWarnings(scopes, effectiveDs)} />

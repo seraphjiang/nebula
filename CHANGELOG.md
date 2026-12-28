@@ -8,6 +8,10 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ## Unreleased
 
+### Security
+
+- Access (R86-01, R86-02): the admin scope never meant every data source on the server, and now the Access screens say the same: saving a limited administrator role keeps its list, the matrix shows what the server enforces, and a restricted administrator is not offered grants the server refuses. A restricted administrator can no longer overwrite or delete a role, remove a binding, remove a group member or delete a group when that would take away access he does not hold himself.
+
 ### Changed
 
 - Access (UX pass 10): taking a role away asks first and names what is lost; removing your own administrator role is confirmed and ends on a plain page; service identity creation and credentials say up front when the server cannot do them; the credential dialog is copyable and is not closed by Escape.
