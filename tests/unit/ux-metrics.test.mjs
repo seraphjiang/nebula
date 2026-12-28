@@ -188,3 +188,13 @@ test("the runner has flows for the new surfaces and records skips with a reason"
   for (const [k, v] of skipped) { assert.ok(v.skipped.length > 20, "a skip names its reason: " + k); assert.equal(ratchet.tasks[k], undefined, "a skipped flow has no step budget: " + k); }
   for (const k of Object.keys(m.tasks).filter((x) => /^(help:|templates:|share:|add-panel)/.test(x) && !m.tasks[x].skipped)) assert.ok(ratchet.tasks[k]?.steps?.max, "ratchet has steps for " + k);
 });
+
+test("usedRatio ignores the empty tail of the first screen and rises when content is packed tighter (X25.61)", () => {
+  const main = { x: 100, y: 50, w: 400, h: 400 };
+  const base = { vw: 500, vh: 450, chrome: [], main, chars: 0, controls: 0, fontSizes: [], lineHeights: [], rowHeights: [] };
+  const loose = density({ ...base, ink: [{ x: 100, y: 50, w: 400, h: 16 }, { x: 100, y: 130, w: 400, h: 16 }] });
+  const tight = density({ ...base, ink: [{ x: 100, y: 50, w: 400, h: 16 }, { x: 100, y: 66, w: 400, h: 16 }] });
+  assert.ok(tight.usedRatio > loose.usedRatio);
+  assert.equal(tight.usedRatio, 1);
+  assert.ok(tight.contentRatio < 0.2); // the empty tail below the content is not counted in usedRatio
+});

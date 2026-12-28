@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"unicode"
 )
 
@@ -119,24 +118,42 @@ func secretFieldName(name string) bool {
 }
 
 // fieldClass returns the class of a field name, or "".
+// maxFieldName bounds the work a name can cause. A longer name is not classified word by word: it is treated as a secret (fail
+// closed), because a name of that size is generated or hostile, never a column of a sink record.
+const maxFieldName = 1024
+
 func fieldClass(name string) Class {
-	if len(name) > 64 {
-		return ""
+	// Classify the name as it reads: invisible and format characters removed, look-alikes folded (R62-01).
+	if !isASCII(name) && len(name) <= maxFieldName {
+		name = Hygiene(name)
+		name, _ = fold(name)
 	}
-	if c, ok := classCache.Load(name); ok {
-		return c.(Class)
+	if len(name) > maxFieldName {
+		return ClassSecret
 	}
-	c := computeFieldClass(name)
-	if classCacheN.Add(1) <= 4096 { // names are mostly code constants; the cap keeps data keys from growing it
-		classCache.Store(name, c)
+	if len(name) > 64 { // classified every time, not cached: the cache holds code constants only
+		return computeFieldClass(name)
 	}
+	classCache.mu.RLock()
+	c, ok := classCache.m[name]
+	classCache.mu.RUnlock()
+	if ok {
+		return c
+	}
+	c = computeFieldClass(name)
+	classCache.mu.Lock()
+	if len(classCache.m) >= 4096 { // evict everything instead of going slow for good: names of data keys cannot pin the cache
+		classCache.m = make(map[string]Class, 256)
+	}
+	classCache.m[name] = c
+	classCache.mu.Unlock()
 	return c
 }
 
-var (
-	classCache  sync.Map
-	classCacheN atomic.Int64
-)
+var classCache = struct {
+	mu sync.RWMutex
+	m  map[string]Class
+}{m: make(map[string]Class, 256)}
 
 func computeFieldClass(name string) Class {
 	if secretFieldName(name) {
@@ -335,7 +352,7 @@ func scanPatterns(rules []patternRule, s string, mark func(class string) string,
 		if p.strictOnly && !strict {
 			continue
 		}
-		if !f.gate(p.class) {
+		if !gatesOff.Load() && !f.gate(p.class) {
 			continue
 		}
 		idx := p.re.FindAllStringSubmatchIndex(s, -1)
@@ -373,6 +390,15 @@ func scanPatterns(rules []patternRule, s string, mark func(class string) string,
 
 // ipBoundary rejects an address that is part of a longer dotted number (a version such as 1.2.3.4.5).
 func ipBoundary(s string, a, z int) bool {
+	// an IPv6 shaped match glued to letters is a C++ style name such as ClickHouse's "DB::Exception", not an address (S-078)
+	if strings.Contains(s[a:z], ":") {
+		isW := func(c byte) bool {
+			return c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
+		}
+		if a > 0 && isW(s[a-1]) || z < len(s) && isW(s[z]) {
+			return false
+		}
+	}
 	if a > 0 && (s[a-1] == '.' || s[a-1] >= '0' && s[a-1] <= '9') && !strings.HasPrefix(s[a:z], ":") {
 		return false
 	}
@@ -446,6 +472,9 @@ func features(s string) feat {
 
 // gate says whether a rule class can match at all.
 func (f feat) gate(class string) bool {
+	if f.nonASCII {
+		return true // (?i) and look alike folding make the byte features unreliable: run the rule
+	}
 	switch class {
 	case "url_query":
 		return f.q
@@ -458,7 +487,8 @@ func (f feat) gate(class string) bool {
 	case "national_id":
 		return f.dash && f.digits >= 9
 	case "ip":
-		return f.digits >= 2 && (f.dot || f.colon)
+		// IPv4 needs four digits and a dot; IPv6 needs colons and may have no decimal digit at all (dead:beef::face)
+		return (f.dot && f.digits >= 4) || f.colon
 	case "phone":
 		return f.digits >= 8
 	case "geo":

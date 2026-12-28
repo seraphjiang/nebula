@@ -1,0 +1,53 @@
+{
+  "case": "explorer-ppl-histogram-inferred",
+  "connectorSaw": [
+    "{\"limit\":2000,\"query\":\"source=logs-* | where `@timestamp` \\u003e= '2026-01-02 03:04:05.000' and `@timestamp` \\u003c '2026-01-02 04:04:05.000' | stats count() by span(@timestamp, 1h)\",\"type\":\"ppl\"}"
+  ],
+  "request": {
+    "datasource": "@logs",
+    "language": "ppl",
+    "maxRows": 2000,
+    "text": "source=logs-* | stats count() by span(@timestamp, 1h)",
+    "timeField": "@timestamp",
+    "timeRange": {
+      "from": "2026-01-02T03:04:05Z",
+      "to": "2026-01-02T04:04:05Z"
+    }
+  },
+  "response": {
+    "datasource": "\u003cds:logs\u003e",
+    "datasourceType": "opensearch",
+    "frames": [
+      {
+        "fields": [
+          {
+            "name": "time",
+            "type": "time"
+          },
+          {
+            "name": "count",
+            "type": "number"
+          }
+        ],
+        "meta": {
+          "language": "ppl",
+          "shape": "timeseries"
+        },
+        "name": "r",
+        "values": [
+          [
+            "2026-01-02T03:00:00Z",
+            "2026-01-02T04:00:00Z"
+          ],
+          [
+            4,
+            9
+          ]
+        ]
+      }
+    ],
+    "language": "ppl",
+    "text": "source=logs-* | where `@timestamp` \u003e= '2026-01-02 03:04:05.000' and `@timestamp` \u003c '2026-01-02 04:04:05.000' | stats count() by span(@timestamp, 1h)"
+  },
+  "status": 200
+}

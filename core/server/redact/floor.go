@@ -7,6 +7,7 @@ package redact
 import (
 	"regexp"
 	"strings"
+	"sync/atomic"
 )
 
 // MarkEgress is the replacement text the agent egress sink has always used; other sinks use "[redacted:<class>]".
@@ -65,6 +66,10 @@ var floorPatterns = []floorPattern{
 	// a 40 character base64 string close to the word "secret" (AWS secret access key)
 	{regexp.MustCompile(`(?i)(secret[^\r\n]{0,40}?[\s:="']+)[A-Za-z0-9/+]{40}\b`), "${1}" + markTpl, true, nil},
 	{regexp.MustCompile(`(?i)(://[^/\s:@]*:)[^@\s/\[][^\s/]{2,}@`), "${1}" + markTpl + "@", true, nil}, // password inside a URL
+	// S-078: AWS request signatures and session tokens echoed by a signature error or a presigned URL
+	{regexp.MustCompile(`(?i)(\b(?:x-amz-signature|x-amz-security-token|signature)\s*=\s*)[^\s&"',;]{12,}`), "${1}" + markTpl, true, nil},
+	// S-078: the go-sql-driver (MySQL) DSN has no scheme: user:password@tcp(host:3306)/db
+	{regexp.MustCompile(`(?i)([A-Za-z0-9_.\-]+:)[^\s@/()]{2,}(@(?:tcp|tcp4|tcp6|udp|unix)\()`), "${1}" + markTpl + "${2}", true, nil},
 }
 
 // Floor removes credential shaped text from s with mark as the replacement and returns the cleaned text and the number of
@@ -96,7 +101,7 @@ var floorTriggers = []struct {
 	{"npm_", []string{"npm_"}},
 	{"AIza", []string{"aiza"}},
 	{"accountkey", []string{"key"}},
-	{"password|passwd|pass|pwd|token", []string{"--"}},
+	{"password|passwd|pass|pwd|token", []string{"-"}}, // one or two dashes: `-password x` is the Go flag style
 	{"authorization", []string{"authorization"}},
 	{"cookie", []string{"cookie"}},
 	{"(?:auth|sid)", []string{"auth", "sid"}},
@@ -104,6 +109,8 @@ var floorTriggers = []struct {
 	{"(?:code|state|sid|session", []string{"code=", "state=", "sid=", "session"}},
 	{"(secret[^", []string{"secret"}},
 	{"(://[^/", []string{"://"}},
+	{"x-amz-signature", []string{"signature", "x-amz-security"}},
+	{"(?:tcp|tcp4", []string{"@tcp", "@udp", "@unix"}},
 }
 
 var secretTrig = []string{"pass", "pwd", "secret", "token", "api", "key", "authorization", "credential", "private", "cookie", "session"}
@@ -140,14 +147,29 @@ func floor(s, mark string, shapesOnly bool) (string, int) {
 	return floorWith(floorPatterns, s, mark, shapesOnly)
 }
 
+// gatesOff and capsOff switch the optimizations off for the differential tests (the result must be identical with them on).
+var gatesOff, capsOff atomic.Bool
+
+func isASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
+}
+
 func floorWith(patterns []floorPattern, s, mark string, shapesOnly bool) (string, int) {
 	n := 0
+	// The triggers are lower case ASCII words. They are a necessary condition only for ASCII text: Go's (?i) also folds U+017F
+	// (long s) to s, which strings.ToLower does not, so any non ASCII text runs every rule (R61-01).
+	prefilter := isASCII(s) && !gatesOff.Load()
 	low := strings.ToLower(s)
 	for _, p := range patterns {
 		if shapesOnly && !p.shape {
 			continue
 		}
-		if !hasAny(low, p.trig) {
+		if prefilter && !hasAny(low, p.trig) {
 			continue
 		}
 		idx := p.re.FindAllStringSubmatchIndex(s, -1)
@@ -172,6 +194,7 @@ func floorWith(patterns []floorPattern, s, mark string, shapesOnly bool) (string
 			b = append(b, s[last:]...)
 			s = string(b)
 			low = strings.ToLower(s)
+			prefilter = prefilter && isASCII(s) // a mask never adds non ASCII text, but a replacement mark might
 		}
 	}
 	return s, n
@@ -257,4 +280,15 @@ func Luhn(s string) bool {
 		alt = !alt
 	}
 	return sum%10 == 0
+}
+
+// CredentialMark replaces credential shaped text in Credentials.
+const CredentialMark = "[redacted]"
+
+// Credentials removes credential shaped text only (the floor): connection strings and DSNs with a password, basic-auth URLs, tokens,
+// Authorization headers, key ids and signatures. It keeps addresses and names, so an administrator or an operator still gets a useful
+// error. It is the rule set for connector error text in every mode of the query path (S-078, R63-01).
+func Credentials(s string) string {
+	out, _ := Floor(s, CredentialMark)
+	return out
 }

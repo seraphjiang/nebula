@@ -1,0 +1,15 @@
+{
+  "case": "err-unknown-datasource",
+  "connectorSaw": null,
+  "request": {
+    "datasource": "ds_deadbeefdeadbeef",
+    "language": "ppl",
+    "text": "source=logs-*"
+  },
+  "response": {
+    "code": "not_found",
+    "hint": "List datasources with GET /v1/datasources.",
+    "message": "no such datasource: \u003cds\u003e"
+  },
+  "status": 404
+}

@@ -78,6 +78,9 @@ func (s *Service) queryHandlers() map[string]httpapi.Handler {
 			if err != nil {
 				return nil, err
 			}
+			if f := s.runQuery.Load(); f != nil {
+				return (*f)(ctx, req)
+			}
 			return s.Router().Run(ctx, req)
 		},
 		"analyzeQuery": func(ctx context.Context, r *httpapi.Request) (any, error) {

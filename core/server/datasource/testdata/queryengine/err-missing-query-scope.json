@@ -1,0 +1,15 @@
+{
+  "case": "err-missing-query-scope",
+  "connectorSaw": null,
+  "request": {
+    "datasource": "@logs",
+    "language": "ppl",
+    "text": "source=logs-*"
+  },
+  "response": {
+    "code": "insufficient_scope",
+    "hint": "Use a token that has the query scope.",
+    "message": "this operation needs the 'query' scope"
+  },
+  "status": 403
+}

@@ -1,0 +1,21 @@
+{
+  "case": "err-unknown-language",
+  "connectorSaw": null,
+  "request": {
+    "datasource": "@logs",
+    "language": "klingon",
+    "text": "x"
+  },
+  "response": {
+    "code": "validation_failed",
+    "details": [
+      {
+        "issue": "not a registered language",
+        "path": "language"
+      }
+    ],
+    "hint": "Available languages: ppl, promql, sql. GET /v1/query-languages lists them.",
+    "message": "unknown query language \"klingon\""
+  },
+  "status": 422
+}

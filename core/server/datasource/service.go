@@ -25,6 +25,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -34,6 +35,7 @@ import (
 	"nebula.dev/nebula/core/server/connector"
 	"nebula.dev/nebula/core/server/corr"
 	"nebula.dev/nebula/core/server/query"
+	rdx "nebula.dev/nebula/core/server/redact"
 	"nebula.dev/nebula/core/server/store"
 	"nebula.dev/nebula/core/server/tenant"
 	"nebula.dev/nebula/core/server/vault"
@@ -86,6 +88,17 @@ func WithAllowlist(ctx context.Context, ids []string) context.Context {
 	}
 	return context.WithValue(ctx, allowKey{}, ids)
 }
+
+type shadowKey struct{}
+
+// WithShadow marks a query as a shadow run of the query engine (R63-04): it is a second execution of a request the person already made,
+// so it does not use the person's cost guard budget a second time, and its audit row says "shadow". Only server code can set it (an
+// unexported context key); nothing a client sends is read as this mark.
+func WithShadow(ctx context.Context) context.Context {
+	return context.WithValue(ctx, shadowKey{}, true)
+}
+
+func isShadow(ctx context.Context) bool { v, _ := ctx.Value(shadowKey{}).(bool); return v }
 
 func allowlist(ctx context.Context) ([]string, bool) {
 	if p, ok := tenant.PrincipalFrom(ctx); ok && p.Datasources != nil {
@@ -148,6 +161,40 @@ type Service struct {
 
 	routerOnce sync.Once
 	router     *query.Router
+
+	// runQuery is the server path of POST /v1/query (X42.2a). Nil means the router of this service (legacy); the query engine
+	// facade installs itself here and decides by its mode. Read at every call, so a hot reloaded mode takes effect at once.
+	runQuery atomic.Pointer[QueryRunner]
+}
+
+// QueryRunner runs one language query for the POST /v1/query handler.
+type QueryRunner func(ctx context.Context, req query.Request) (*query.Result, error)
+
+// SetQueryRunner replaces the function the POST /v1/query handler calls (nil restores the router). It changes no check: the
+// runner is expected to end in this service's Query, which keeps every guard (docs/QUERY-ENGINE.md section 8).
+func (s *Service) SetQueryRunner(f QueryRunner) {
+	if f == nil {
+		s.runQuery.Store(nil)
+		return
+	}
+	s.runQuery.Store(&f)
+}
+
+// AuthorizeQuery is the authorization step of Query as a function of its own, for the query engine shell: the same principal,
+// the same 'query' scope and the same datasource allowlist, with the same errors. It writes no audit row (the shell has its own)
+// and touches no data.
+func (s *Service) AuthorizeQuery(ctx context.Context, id string) error {
+	p, ok := tenant.PrincipalFrom(ctx)
+	if !ok {
+		return apierr.Unauthorized("missing or invalid credentials")
+	}
+	if !p.HasScope("query") {
+		return apierr.Forbidden("insufficient_scope", "this operation needs the 'query' scope", "Use a token that has the query scope.")
+	}
+	if !s.allowed(ctx, id) {
+		return notAllowed(id)
+	}
+	return nil
 }
 
 // Datasource is the API shape. It has no secret fields, by construction.
@@ -361,6 +408,9 @@ func (s *Service) audit(ctx context.Context, e AuditEvent) {
 	p, _ := tenant.PrincipalFrom(ctx)
 	e.Tenant, e.User, e.Time = p.TenantID, p.UserID, time.Now().UTC()
 	e.Source = tenant.SourceFrom(ctx)
+	if isShadow(ctx) {
+		e.Source = "shadow"
+	}
 	if len(e.Query) > 2048 {
 		e.Query = e.Query[:2048] + "...(truncated)"
 	}
@@ -840,13 +890,39 @@ func (s *Service) instance(ctx context.Context, id string) (connector.Connector,
 }
 
 // redact removes every secret value from a connector error before it reaches a client, a log or the audit trail.
+//
+// S-078: the datasource's own stored secrets are removed first (any value, whatever it looks like), then the text passes the redaction
+// library, (the credential floor only: internal addresses stay for the operator and the administrator) which removes credential shapes the service never stored: connection strings and DSNs with a password, basic-auth URLs,
+// tokens, an Authorization header a proxy echoed, key ids and signatures. Every place that returns or logs connector text uses this.
 func redact(msg string, secrets map[string]string) string {
 	for _, v := range secrets {
 		if len(v) >= 3 {
 			msg = strings.ReplaceAll(msg, v, "[redacted]")
 		}
 	}
-	return msg
+	return rdx.Credentials(msg)
+}
+
+// redactAPI returns e with every text passed through redact (R63-01: a connector may build an apierr from upstream text, which
+// must not skip the rule). The status and the code stay; the error is copied, never changed in place; an unchanged error is returned as it is.
+func redactAPI(e *apierr.Error, secrets map[string]string) *apierr.Error {
+	msg, hint := redact(e.Message, secrets), redact(e.Hint, secrets)
+	changed := msg != e.Message || hint != e.Hint
+	det, copied := e.Details, false
+	for i, d := range e.Details {
+		if iss := redact(d.Issue, secrets); iss != d.Issue {
+			if !copied {
+				det, copied = append([]apierr.Detail(nil), e.Details...), true
+			}
+			det[i].Issue, changed = iss, true
+		}
+	}
+	if !changed {
+		return e
+	}
+	out := *e
+	out.Message, out.Hint, out.Details = msg, hint, det
+	return &out
 }
 
 type result struct {
@@ -880,10 +956,10 @@ func (s *Service) run(ctx context.Context, f func(ctx context.Context) ([]connec
 func (s *Service) mapErr(ctx context.Context, err error, secrets map[string]string) error {
 	var ae *apierr.Error
 	if errors.As(err, &ae) {
-		return err
+		return redactAPI(ae, secrets)
 	}
 	if errors.Is(err, connector.ErrBackendUnavailable) {
-		return apierr.New(http.StatusNotImplemented, "datasource_type_backend_unavailable", err.Error(), "Install or enable a build of the extension that includes its server component.")
+		return apierr.New(http.StatusNotImplemented, "datasource_type_backend_unavailable", redact(err.Error(), secrets), "Install or enable a build of the extension that includes its server component.")
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		return apierr.New(http.StatusGatewayTimeout, "query_timeout", "the datasource did not answer within "+timeoutOf(s, ctx).String(),
@@ -1007,7 +1083,7 @@ func (s *Service) query(ctx context.Context, id string, req QueryRequest) (*Quer
 	hardCap, _ := s.limits(ctx)
 	limit = min(limit, hardCap)
 	cr.MaxRows = limit
-	if s.cfg.Guard != nil {
+	if s.cfg.Guard != nil && !isShadow(ctx) {
 		release, gerr := s.cfg.Guard.Admit(ctx, p.TenantID, p.TokenID, EstimateCost(limit, cr.From, cr.To))
 		if gerr != nil {
 			ev.Outcome, ev.Error = "denied", apierr.From(gerr).Code

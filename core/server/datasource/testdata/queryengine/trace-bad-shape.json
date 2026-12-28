@@ -1,0 +1,24 @@
+{
+  "case": "trace-bad-shape",
+  "connectorSaw": [
+    "{\"sql\":\"select 1\"}"
+  ],
+  "request": {
+    "datasource": "@ch",
+    "language": "sql",
+    "shape": "trace",
+    "text": "select 1"
+  },
+  "response": {
+    "code": "validation_failed",
+    "details": [
+      {
+        "issue": "result has no span columns",
+        "path": "shape"
+      }
+    ],
+    "hint": "Map your columns with traceColumns, e.g. {\"traceId\":\"trace_id\"}, or select the span columns in the query.",
+    "message": "cannot read the result as spans: missing column(s) durationMs, spanId, startTime, traceId; columns are n"
+  },
+  "status": 422
+}
