@@ -58,6 +58,12 @@ The workflow default is `contents: read`. Only the `pages` job adds `pages: writ
 values (branch and tag names) reach scripts through `env:`, never by interpolation into the script text. Actions are
 pinned by major tag (`@v7`); a test enforces that no `uses:` is unpinned or points at a hard-coded repository.
 
+### Pinned actions and the shell size ratchet (R52-05)
+
+Every `uses:` in `.github/workflows/` is pinned to a full commit SHA with the version it was resolved from in a trailing comment (`actions/checkout@<sha> # v7`), so a moved tag cannot change what CI runs. The SHAs were resolved from the GitHub API for the exact tags the workflows used (`v7`, `v6`, `v8`, `v5`, `v4` and `anchore/sbom-action` `v0`, a moving major tag) and each commit was fetched to confirm it exists. `.github/dependabot.yml` proposes weekly bumps for `github-actions`, `npm` and `gomod`; a bump keeps the comment in step. `scripts/ci/ci.test.mjs` fails on an unpinned action or a missing version comment.
+
+The `shell.gzipBytes` budget in `tests/perf/budgets.json` stays at 300 KB (307,200 B). Because that doubled the allowance (150 to 300 KB), `tests/views/shell-gzip-ratchet.test.mjs` (part of `npm run test:views`, after `build:shell`) measures the embedded shell and fails when it is larger than the baseline recorded in `tests/perf/shell-gzip-baseline.json` (284,190 B with node zlib level 9; the Go bench measures a little differently, so it reports its own number). Raising the baseline needs a reason in the commit; lowering it when the shell shrinks keeps the ratchet tight. X38.9 (decide the real budget: the homepage critical path is already gated by `tests/views/size.test.mjs`) stays open in `docs/BACKLOG.md`; the ratchet only stops silent growth, it does not decide the budget.
+
 ## Badges and README placeholders
 The site publishes `badges/tests.svg`, `badges/coverage.svg` and `badges/perf.svg` (generated, no third-party badge
 service). The workflow status badge is the built-in GitHub one. In `README.md` replace the placeholders once with

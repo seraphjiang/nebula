@@ -1,0 +1,18 @@
+# R52-05: GitHub Actions are pinned to commit SHAs (version in a trailing comment); Dependabot proposes the bumps, one review each.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly

@@ -33,7 +33,7 @@
     "perf:report": "node tests/perf/report.mjs",
     "bench": "go test -run '^$' -bench . -benchmem ./core/...",
     "test:viz": "node extensions/viz-basic/test/run.mjs && node extensions/viz-text/test/run.mjs && node extensions/viz-controls/test/run.mjs",
-    "test:views": "node tests/views/run.mjs && node --test tests/views/size.test.mjs",
+    "test:views": "node tests/views/run.mjs && node --test tests/views/size.test.mjs tests/views/shell-gzip-ratchet.test.mjs",
     "devdata:up": "bash scripts/devdata.sh up",
     "devdata:down": "bash scripts/devdata.sh down",
     "devdata:seed": "bash scripts/devdata.sh seed",

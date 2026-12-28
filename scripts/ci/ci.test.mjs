@@ -114,7 +114,7 @@ test("sparkline needs at least two points", () => {
   assert.match(sparkline([1, 2, 3]), /polyline/);
 });
 
-test("the CI workflow runs every step of `npm test`, pins actions by major tag and never hard-codes the repository", () => {
+test("the CI workflow runs every step of `npm test`, pins actions by commit SHA (version in a comment) and never hard-codes the repository", () => {
   const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
   const wf = readFileSync(new URL("../../.github/workflows/ci.yml", import.meta.url), "utf8");
   // If someone adds a step to `npm test`, this fails until ci.yml runs it too.
@@ -127,7 +127,8 @@ test("the CI workflow runs every step of `npm test`, pins actions by major tag a
   assert.ok(pkg.scripts["test:unit"].includes("scripts/ci/ci.test.mjs") && wf.includes("scripts/ci/ci.test.mjs"));
   for (const f of ["ci.yml", "perf.yml"]) {
     const t = readFileSync(new URL(`../../.github/workflows/${f}`, import.meta.url), "utf8");
-    for (const m of t.matchAll(/uses:\s*(\S+)/g)) assert.match(m[1], /@v\d+$|^\.\//, `${f}: ${m[1]} must be pinned to a major tag`);
+    for (const m of t.matchAll(/uses:\s*(\S+)/g)) assert.match(m[1], /^\.\//.test(m[1]) ? /^\.\// : /@[0-9a-f]{40}$/, `${f}: ${m[1]} must be pinned to a full commit SHA`);
+    for (const l of t.split("\n").filter((x) => /uses:\s*[\w./-]+@[0-9a-f]{40}/.test(x))) assert.match(l, /@[0-9a-f]{40} # v\d+(\.\d+)*\s*$/, `${f}: "${l.trim()}" needs the version in a trailing comment`);
     assert.ok(!/github\.com\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+(?![\w/.-]*\$)/.test(t.replace(/\$\{\{[^}]*\}\}/g, "")), `${f} must not contain a hard-coded repository URL`);
   }
 });
