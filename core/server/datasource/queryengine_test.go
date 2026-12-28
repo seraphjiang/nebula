@@ -256,25 +256,27 @@ func TestQueryEngineEquivalence(t *testing.T) {
 	}
 }
 
-// Finding of X42.2a: the legacy path returns a backend error text as it is, after removing only the datasource's own stored secrets, so a
-// driver error that carries a connection string leaks it to the caller. The engine shell passes every error through the redaction
-// library. Equivalence is deliberately not claimed for this case.
-func TestQueryEngineRedactsBackendErrorsLegacyDoesNot(t *testing.T) {
+// S-078 (found by X42.2a): the legacy path used to return a backend error text with only the datasource's own stored secrets removed,
+// so a driver error carrying a connection string reached the caller. Now the legacy path and the engine both redact it, and both
+// answer with the same status and code.
+func TestQueryEngineAndLegacyBothRedactBackendErrors(t *testing.T) {
 	body := func(q *qeEnv) map[string]any {
 		return map[string]any{"datasource": q.ids["leak"], "language": "sql", "text": "select 1"}
 	}
 	legacy := newQEEnv(t, queryengine.ModeLegacy, queryengine.Ceilings{})
 	lr := legacy.do("POST", "/v1/query", "user-a", body(legacy))
-	if !strings.Contains(string(lr.Raw), "hunter2hunter2") {
-		t.Skipf("legacy no longer leaks (good); remove this test: %s", lr.Raw)
-	}
 	eng := newQEEnv(t, queryengine.ModeEngine, queryengine.Ceilings{})
 	er := eng.do("POST", "/v1/query", "user-a", body(eng))
-	if er.Status != lr.Status || er.JSON["code"] != lr.JSON["code"] {
-		t.Fatalf("status or code differ: %d %v vs %d %v", er.Status, er.JSON["code"], lr.Status, lr.JSON["code"])
+	for name, r := range map[string]resp{"legacy": lr, "engine": er} {
+		if strings.Contains(string(r.Raw), "hunter2hunter2") {
+			t.Fatalf("%s echoes the connection string: %s", name, r.Raw)
+		}
+		if r.Status != 502 || r.JSON["code"] != "datasource_error" || !strings.Contains(r.JSON["message"].(string), "password authentication failed") {
+			t.Fatalf("%s: the code or the useful text is gone: %d %s", name, r.Status, r.Raw)
+		}
 	}
-	if strings.Contains(string(er.Raw), "hunter2hunter2") {
-		t.Fatalf("engine echoes the connection string: %s", er.Raw)
+	if lr.JSON["message"] != er.JSON["message"] {
+		t.Fatalf("different text: %v vs %v", lr.JSON["message"], er.JSON["message"])
 	}
 	if a := eng.aud.all(); len(a) != 1 || a[0].Outcome != "error" || a[0].Datasource != eng.ids["leak"] {
 		t.Fatalf("audit: %+v", a)

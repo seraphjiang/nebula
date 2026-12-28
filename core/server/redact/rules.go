@@ -373,6 +373,15 @@ func scanPatterns(rules []patternRule, s string, mark func(class string) string,
 
 // ipBoundary rejects an address that is part of a longer dotted number (a version such as 1.2.3.4.5).
 func ipBoundary(s string, a, z int) bool {
+	// an IPv6 shaped match glued to letters is a C++ style name such as ClickHouse's "DB::Exception", not an address (S-078)
+	if strings.Contains(s[a:z], ":") {
+		isW := func(c byte) bool {
+			return c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
+		}
+		if a > 0 && isW(s[a-1]) || z < len(s) && isW(s[z]) {
+			return false
+		}
+	}
 	if a > 0 && (s[a-1] == '.' || s[a-1] >= '0' && s[a-1] <= '9') && !strings.HasPrefix(s[a:z], ":") {
 		return false
 	}
