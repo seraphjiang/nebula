@@ -147,7 +147,9 @@ func TestPlannedOperationsReturn501WithMilestone(t *testing.T) {
 	e := newEnv(t, "")
 	r := e.do("POST", "/v1/agent/sessions", "admin-a", map[string]any{})
 	e.want(r, 501, "not_implemented")
-	if !strings.Contains(r.JSON["hint"].(string), "M2b") {
+	// The milestone stays in the Planned table; the hint is plain text with no milestone or doc names (X25.71).
+	hint := r.JSON["hint"].(string)
+	if strings.Contains(hint, "M2b") || strings.Contains(hint, "PLAN.md") || !strings.Contains(hint, "does not offer it yet") {
 		t.Errorf("hint = %v", r.JSON["hint"])
 	}
 }
