@@ -38,6 +38,10 @@ const (
 	// SinkSchedulerRun is what the scheduler stores about a run and a job: the result summary, the error text and the check of job
 	// parameters (X35.2, SCHEDULER 7). Same floor and caps as a workflow run; a value that changes here is never stored as is.
 	SinkSchedulerRun Sink = "scheduler.run"
+	// SinkNotify is the redaction profile `notify` (X34.2b, NOTIFICATIONS 7): every value that goes into a notification message (a variable, a label
+	// value, an item) passes it after the content cap and before escaping. The credential floor always applies and cannot be relaxed; the caps are
+	// short because a message is read by a person and sent to a third party; the stored delivery record holds a hash, never the body.
+	SinkNotify Sink = "notify"
 )
 
 // Profile is how strict a sink is. A sink spec has a minimum; the engine profile can only raise it (a level raises the floor).
@@ -194,6 +198,7 @@ func DefaultSinks() map[Sink]SinkSpec {
 		SinkDebugRing:    {Profile: ProfileDev, MaxString: 256 << 10, MaxInput: 256 << 10, MaxNodes: 1 << 16, MaxDepth: 32},
 		SinkMetricLabel:  {Profile: ProfileStrict, MaxString: 64, MaskFreeText: true, Durable: true},
 		SinkWorkflowRun:  {Profile: ProfileProd, MaxString: 8192, MaxInput: 64 << 10, MaxNodes: 1 << 17, MaxDepth: 32, MaxTotal: 2 << 20, Durable: true},
+		SinkNotify:       {Profile: ProfileProd, MaxString: 512, MaskFreeText: true, MaxInput: 16 << 10, MaxNodes: 1 << 10, MaxDepth: 4, MaxTotal: 64 << 10, Durable: true},
 		SinkSchedulerRun: {Profile: ProfileProd, MaxString: 4096, MaxInput: 64 << 10, MaxNodes: 1 << 16, MaxDepth: 16, MaxTotal: 256 << 10, Durable: true},
 	}
 }

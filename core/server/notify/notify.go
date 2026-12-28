@@ -344,4 +344,5 @@ const (
 	KeyQueueMax          = "notify.queue.max"
 	KeyRetryMax          = "notify.retry.max"
 	KeySystemReceivers   = "notify.system.receivers"
+	KeyLinkOrigin        = "notify.link_origin"
 )

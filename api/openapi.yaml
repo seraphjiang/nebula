@@ -29,6 +29,7 @@ tags:
   - { name: workflows }
   - { name: service-identities }
   - { name: scheduler }
+  - { name: notify }
 paths:
   /healthz:
     get:
@@ -2496,6 +2497,176 @@ paths:
         "200": { description: The job, content: { application/json: { schema: { $ref: "#/components/schemas/SchedulerJob" } } } }
         default: { $ref: "#/components/responses/Error" }
   # <<< paths:X35.2
+  /v1/notify/channels:
+    get:
+      operationId: listNotifyChannels
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: read
+      x-nebula-mcp: { readOnly: true }
+      tags: [notify]
+      summary: The notification channels the caller may read (an administrator, an owner or a grant). Metadata and health only, never a secret.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/NotifyChannel" } } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createNotifyChannel
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: admin
+      x-nebula-session-only: true
+      tags: [notify]
+      summary: Create a channel (an instance of a channel type from an installed extension). Needs the admin permission and a signed-in session, step-up at standard and strict, four eyes at hardened. The host is checked and the channel starts without a secret. Not an MCP tool.
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [name, type], properties: {
+          name: { type: string, minLength: 3, maxLength: 80 },
+          type: { type: string, maxLength: 128, description: The id of a channel type contributed by an installed extension },
+          host: { type: string, maxLength: 253, description: "The exact public host for a type that does not declare one. Names that resolve to internal addresses are refused now and at every send." },
+          config: { type: object, additionalProperties: { type: string, maxLength: 200 }, description: "Settings from the type's configSchema; never a secret" } } } } }
+      responses:
+        "200": { description: Created (or validated, with dryRun), content: { application/json: { schema: { $ref: "#/components/schemas/NotifyChannel" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/notify/channels/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, pattern: "^nc_[a-z2-7]{26}$" } }
+    get:
+      operationId: getNotifyChannel
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: read
+      x-nebula-mcp: { readOnly: true }
+      tags: [notify]
+      summary: One channel (needs read on it; hidden otherwise).
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/NotifyChannel" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    patch:
+      operationId: updateNotifyChannel
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: write
+      x-nebula-session-only: true
+      tags: [notify]
+      summary: Change the name, host, settings or allowed recipients. A change of host, settings or recipients changes the hash and sends the channel to review and it stops sending until an administrator approves it. A new host drops the stored secret. Not an MCP tool.
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, properties: {
+          name: { type: string, minLength: 3, maxLength: 80 }, host: { type: string, maxLength: 253 },
+          config: { type: object, additionalProperties: { type: string, maxLength: 200 } },
+          recipients: { type: object, additionalProperties: false, properties: { users: { type: array, maxItems: 200, items: { type: string, maxLength: 128 } }, domains: { type: array, maxItems: 200, items: { type: string, maxLength: 253 } },
+            external: { type: array, maxItems: 200, items: { type: object, additionalProperties: false, required: [address, until], properties: { address: { type: string, maxLength: 254 }, approvedBy: { type: string, maxLength: 128 }, until: { type: string, format: date-time } } } } } },
+          version: { type: integer, description: The version you read; a different one is a 409 } } } } }
+      responses:
+        "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/NotifyChannel" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteNotifyChannel
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: write
+      x-nebula-session-only: true
+      tags: [notify]
+      summary: Delete a channel with its secret and its queued messages. A channel that the routing policy refers to is refused with 409 in_use. Step-up at standard and strict. Not an MCP tool.
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      responses:
+        "204": { description: Deleted }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/notify/channels/{id}/secrets/{slot}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, pattern: "^nc_[a-z2-7]{26}$" } }
+      - { name: slot, in: path, required: true, schema: { type: string, pattern: "^[a-z][a-z0-9-]{0,30}$" } }
+    put:
+      operationId: setNotifyChannelSecret
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: write
+      x-nebula-session-only: true
+      tags: [notify]
+      summary: Write the secret of a slot into the vault. Write only, the value is never returned, exported, audited or logged. A URL secret must be an https URL on the channel's own host. Step-up at standard and strict. Not an MCP tool.
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [value], properties: { value: { type: string, minLength: 1, maxLength: 2048, writeOnly: true } } } } }
+      responses:
+        "200": { description: Stored (the answer shows only that the slot is set), content: { application/json: { schema: { $ref: "#/components/schemas/NotifyChannel" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/notify/channels/{id}/state:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, pattern: "^nc_[a-z2-7]{26}$" } }
+    post:
+      operationId: setNotifyChannelState
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: write
+      x-nebula-session-only: true
+      tags: [notify]
+      summary: Disable (the safe direction) or enable a channel. Enabling needs step-up at standard and strict. Not an MCP tool.
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [action], properties: { action: { enum: [disable, enable] } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/NotifyChannel" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/notify/channels/{id}/review:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, pattern: "^nc_[a-z2-7]{26}$" } }
+    post:
+      operationId: reviewNotifyChannel
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: write
+      x-nebula-session-only: true
+      tags: [notify]
+      summary: Approve a channel that is pending review, for the hash the reviewer saw (409 hash_mismatch when it changed since). Step-up at standard and strict. Not an MCP tool.
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [expectHash], properties: { expectHash: { type: string, maxLength: 64 } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/NotifyChannel" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/notify/channels/{id}/test:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, pattern: "^nc_[a-z2-7]{26}$" } }
+    post:
+      operationId: testNotifyChannel
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: write
+      x-nebula-session-only: true
+      tags: [notify]
+      summary: Send the fixed test message (no data) through a channel the caller may use. 5 an hour per person and 20 per workspace; the answer is the queued delivery, its status class comes from the delivery. Not an MCP tool.
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" } ]
+      responses:
+        "200": { description: Queued, content: { application/json: { schema: { $ref: "#/components/schemas/NotifySendResult" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/notify/send:
+    post:
+      operationId: sendNotification
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: notify:send
+      tags: [notify]
+      summary: "Queue a message. The sender names a closed template and typed variables and a channel it may use; it never passes free text or a host. A refusal is a 200 with status refused and a reason code. Needs the notify:send scope (never implied, not even by admin) and `use` on the channel. Delivery is asynchronous."
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [template, target, idempotencyKey, purpose], properties: {
+          template: { type: string, maxLength: 64 },
+          vars: { type: object, additionalProperties: { oneOf: [ { type: string, maxLength: 200 }, { type: integer } ] }, maxProperties: 12 },
+          target: { type: object, additionalProperties: false, properties: { receiver: { type: string, maxLength: 128 }, channel: { type: string, pattern: "^nc_[a-z2-7]{26}$" }, recipients: { type: array, maxItems: 25, items: { type: string, maxLength: 254 } } } },
+          idempotencyKey: { type: string, minLength: 1, maxLength: 128, description: The effect key; the same key never queues a second message },
+          purpose: { type: string, minLength: 3, maxLength: 64, description: Declared by the sender and audited } } } } }
+      responses:
+        "200": { description: Queued or refused, content: { application/json: { schema: { $ref: "#/components/schemas/NotifySendResult" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/notify/deliveries/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, pattern: "^nd_[a-z2-7]{26}$" } }
+    get:
+      operationId: getNotifyDelivery
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: read
+      x-nebula-mcp: { readOnly: true }
+      tags: [notify]
+      summary: The status of one message (queued, sent, failed, dead, suppressed) with a reason code. Never the body and never a provider response. Visible to the sender and to whoever may read the channel.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/NotifyDelivery" } } } }
+        default: { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:
     bearer: { type: http, scheme: bearer }
@@ -2568,6 +2739,52 @@ components:
         level: { type: string }
         createdAt: { type: string, format: date-time }
         version: { type: integer }
+    NotifyChannel:
+      type: object
+      required: [id, name, type, egressHost, external, state, version, hash]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        type: { type: string }
+        config: { type: object, additionalProperties: { type: string } }
+        egressHost: { type: string }
+        external: { type: boolean, description: true when the host is not on the operator's internal list }
+        recipients: { type: object, properties: { users: { type: array, items: { type: string } }, domains: { type: array, items: { type: string } }, external: { type: array, items: { type: object, properties: { address: { type: string }, approvedBy: { type: string }, until: { type: string } } } } } }
+        state: { enum: [active, disabled, failing, blocked, pending_review] }
+        secretsSet: { type: array, items: { type: string }, description: Which slots hold a value; the values are never returned }
+        health: { type: object, properties: { lastOk: { type: string, format: date-time }, lastError: { type: string }, lastErrorAt: { type: string, format: date-time }, consecutiveFailures: { type: integer } } }
+        approvedAt: { type: string, format: date-time }
+        lastReviewedAt: { type: string, format: date-time }
+        createdBy: { type: string }
+        createdAt: { type: string, format: date-time }
+        version: { type: integer }
+        hash: { type: string, description: Over type, host, format, recipients and settings; a change sends the channel to review }
+    NotifySendResult:
+      type: object
+      required: [status]
+      properties:
+        id: { type: string }
+        status: { enum: [queued, refused] }
+        reason: { enum: [channel_unknown, not_allowed, recipient_not_allowed, rate, disabled, policy, template_unknown, vars_invalid, level] }
+    NotifyDelivery:
+      type: object
+      required: [id, channel, template, status, attempts, effectKey]
+      properties:
+        id: { type: string }
+        channel: { type: string }
+        template: { type: string }
+        class: { type: string }
+        purpose: { type: string }
+        status: { enum: [queued, sent, failed, dead, suppressed] }
+        reason: { type: string, description: "A code: dns, connect, tls, timeout, refused, status_3xx, status_4xx, status_5xx, limit, channel_*, policy, no_secret" }
+        httpStatus: { type: integer }
+        attempts: { type: integer }
+        effectKey: { type: string }
+        bodyHash: { type: string }
+        bodyLength: { type: integer }
+        redactions: { type: integer }
+        createdAt: { type: string, format: date-time }
+        doneAt: { type: string, format: date-time }
     Error:
       type: object
       required: [code, message]

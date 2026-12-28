@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 
 	"nebula.dev/nebula/core/server/alerting"
 	"nebula.dev/nebula/core/server/config"
@@ -64,6 +65,19 @@ func init() {
 		ik(notify.KeyStormThreshold, "NEBULA_NOTIFY_STORM_THRESHOLD", 10, 2, 1000, "max", "Messages per group and receiver within 5 minutes before one digest replaces them."),
 		ik(notify.KeyQueueMax, "NEBULA_NOTIFY_QUEUE_MAX", 5000, 10, 100000, "max", "Queued messages one workspace may have; beyond it alert messages merge into the digest."),
 		ik(notify.KeyRetryMax, "NEBULA_NOTIFY_RETRY_MAX", 5, 0, 10, "max", "Delivery attempts after the first before a message is dead lettered (spread over about 30 minutes)."),
+		config.Key{Name: notify.KeyLinkOrigin, Type: config.String, Hot: true, Env: "NEBULA_NOTIFY_LINK_ORIGIN",
+			Description: "The public origin (scheme://host, https) that links in notifications are built on, for example https://nebula.example.com. Empty (default): links are site paths only. A link is always this origin plus a checked path of the workspace, never data.",
+			Validate: func(v any) error {
+				s, _ := v.(string)
+				if s == "" {
+					return nil
+				}
+				u, err := url.Parse(s)
+				if err != nil || u.Scheme != "https" || u.Host == "" || u.Path != "" || u.RawQuery != "" || u.User != nil {
+					return fmt.Errorf("the link origin is https://host with no path")
+				}
+				return nil
+			}},
 		config.Key{Name: notify.KeySystemReceivers, Type: config.List, Hot: true, Tenant: true, Env: "NEBULA_NOTIFY_SYSTEM_RECEIVERS",
 			Description: "Channel ids that receive system notifications (a late scheduler, a failing channel, a security level alarm). Empty (default): only the banner and the audit log; nothing leaves the system."},
 	)
