@@ -274,7 +274,7 @@ jobs:
           BRANCH: ${{ github.ref_name }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          args=(--out site --prev prev --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --branch "$BRANCH" --run-url "$RUN_URL")
+          args=(--out site --prev prev --diagrams docs/diagrams --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --branch "$BRANCH" --run-url "$RUN_URL")
           [ -f ci-reports/reports/ci-results.json ] && args+=(--ci ci-reports/reports/ci-results.json)
           # Performance data is published by perf.yml only, so the trend history stays one kind of run on one kind of machine.
           node scripts/ci/site.mjs "${args[@]}"
