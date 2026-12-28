@@ -1,0 +1,39 @@
+{
+  "case": "explorer-sql-opensearch",
+  "connectorSaw": [
+    "{\"limit\":1000,\"query\":\"SELECT level, message FROM logs LIMIT 5\",\"type\":\"sql\"}"
+  ],
+  "request": {
+    "datasource": "@logs",
+    "language": "sql",
+    "text": "SELECT level, message FROM logs LIMIT 5;"
+  },
+  "response": {
+    "datasource": "\u003cds:logs\u003e",
+    "datasourceType": "opensearch",
+    "frames": [
+      {
+        "fields": [
+          {
+            "name": "n",
+            "type": "number"
+          }
+        ],
+        "meta": {
+          "language": "sql",
+          "shape": "table"
+        },
+        "name": "r",
+        "values": [
+          [
+            1,
+            2
+          ]
+        ]
+      }
+    ],
+    "language": "sql",
+    "text": "SELECT level, message FROM logs LIMIT 5"
+  },
+  "status": 200
+}

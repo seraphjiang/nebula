@@ -1,0 +1,20 @@
+{
+  "case": "err-no-default-datasource",
+  "connectorSaw": null,
+  "request": {
+    "language": "promql",
+    "text": "up"
+  },
+  "response": {
+    "code": "validation_failed",
+    "details": [
+      {
+        "issue": "required",
+        "path": "datasource"
+      }
+    ],
+    "hint": "Pass datasource, or create a datasource of a type that accepts promql (GET /v1/datasource-types).",
+    "message": "no datasource given and none is the default for PromQL"
+  },
+  "status": 422
+}

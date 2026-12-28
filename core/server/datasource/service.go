@@ -25,6 +25,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -148,6 +149,40 @@ type Service struct {
 
 	routerOnce sync.Once
 	router     *query.Router
+
+	// runQuery is the server path of POST /v1/query (X42.2a). Nil means the router of this service (legacy); the query engine
+	// facade installs itself here and decides by its mode. Read at every call, so a hot reloaded mode takes effect at once.
+	runQuery atomic.Pointer[QueryRunner]
+}
+
+// QueryRunner runs one language query for the POST /v1/query handler.
+type QueryRunner func(ctx context.Context, req query.Request) (*query.Result, error)
+
+// SetQueryRunner replaces the function the POST /v1/query handler calls (nil restores the router). It changes no check: the
+// runner is expected to end in this service's Query, which keeps every guard (docs/QUERY-ENGINE.md section 8).
+func (s *Service) SetQueryRunner(f QueryRunner) {
+	if f == nil {
+		s.runQuery.Store(nil)
+		return
+	}
+	s.runQuery.Store(&f)
+}
+
+// AuthorizeQuery is the authorization step of Query as a function of its own, for the query engine shell: the same principal,
+// the same 'query' scope and the same datasource allowlist, with the same errors. It writes no audit row (the shell has its own)
+// and touches no data.
+func (s *Service) AuthorizeQuery(ctx context.Context, id string) error {
+	p, ok := tenant.PrincipalFrom(ctx)
+	if !ok {
+		return apierr.Unauthorized("missing or invalid credentials")
+	}
+	if !p.HasScope("query") {
+		return apierr.Forbidden("insufficient_scope", "this operation needs the 'query' scope", "Use a token that has the query scope.")
+	}
+	if !s.allowed(ctx, id) {
+		return notAllowed(id)
+	}
+	return nil
 }
 
 // Datasource is the API shape. It has no secret fields, by construction.

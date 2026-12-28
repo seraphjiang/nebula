@@ -1,0 +1,90 @@
+{
+  "case": "trace-sql-clickhouse-trace-shape",
+  "connectorSaw": [
+    "{\"params\":{\"tid\":\"t1\"},\"sql\":\"SELECT trace_id, span_id, parent_span_id, service, name, ts, duration FROM spans WHERE trace_id = {tid:String} LIMIT 100\"}"
+  ],
+  "request": {
+    "datasource": "@ch",
+    "language": "sql",
+    "params": {
+      "tid": "t1"
+    },
+    "shape": "trace",
+    "text": "SELECT trace_id, span_id, parent_span_id, service, name, ts, duration FROM spans WHERE trace_id = {tid:String} LIMIT 100;"
+  },
+  "response": {
+    "datasource": "\u003cds:ch\u003e",
+    "datasourceType": "clickhouse",
+    "frames": [
+      {
+        "fields": [
+          {
+            "name": "traceId",
+            "type": "string"
+          },
+          {
+            "name": "spanId",
+            "type": "string"
+          },
+          {
+            "name": "parentSpanId",
+            "type": "string"
+          },
+          {
+            "name": "serviceName",
+            "type": "string"
+          },
+          {
+            "name": "operation",
+            "type": "string"
+          },
+          {
+            "name": "startTime",
+            "type": "time"
+          },
+          {
+            "name": "durationMs",
+            "type": "number"
+          }
+        ],
+        "meta": {
+          "language": "sql",
+          "shape": "trace"
+        },
+        "values": [
+          [
+            "t1",
+            "t1"
+          ],
+          [
+            "s1",
+            "s2"
+          ],
+          [
+            "",
+            "s1"
+          ],
+          [
+            "api",
+            "db"
+          ],
+          [
+            "GET /",
+            "select"
+          ],
+          [
+            "2026-01-01T00:00:00Z",
+            "2026-01-01T00:00:00.010Z"
+          ],
+          [
+            120,
+            30
+          ]
+        ]
+      }
+    ],
+    "language": "sql",
+    "text": "SELECT trace_id, span_id, parent_span_id, service, name, ts, duration FROM spans WHERE trace_id = {tid:String} LIMIT 100"
+  },
+  "status": 200
+}

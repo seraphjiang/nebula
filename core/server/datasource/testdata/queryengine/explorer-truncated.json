@@ -1,0 +1,44 @@
+{
+  "case": "explorer-truncated",
+  "connectorSaw": [
+    "{\"limit\":1,\"query\":\"source=logs-*\",\"type\":\"ppl\"}"
+  ],
+  "request": {
+    "datasource": "@logs",
+    "language": "ppl",
+    "maxRows": 1,
+    "text": "source=logs-*"
+  },
+  "response": {
+    "datasource": "\u003cds:logs\u003e",
+    "datasourceType": "opensearch",
+    "frames": [
+      {
+        "fields": [
+          {
+            "name": "n",
+            "type": "number"
+          }
+        ],
+        "meta": {
+          "language": "ppl",
+          "rowLimit": 1,
+          "shape": "table",
+          "truncated": true
+        },
+        "name": "r",
+        "values": [
+          [
+            1
+          ]
+        ]
+      }
+    ],
+    "language": "ppl",
+    "text": "source=logs-*",
+    "warnings": [
+      "frame \"r\" truncated to 1 rows"
+    ]
+  },
+  "status": 200
+}
