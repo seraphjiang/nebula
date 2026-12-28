@@ -104,7 +104,8 @@ test.describe("vanilla core", () => {
 // X25.34..40: toast hold cap, Select groups, scan sentence: measured 147,014 B; budget 147.5 KB.
 // X33.2 (journey telemetry): the shell hooks add about 1 KB; the harness runs in test mode, where telemetry.journey.mode defaults to local, so the lazy recorder chunk (about 3 KB) is
 // fetched too. With the mode off (production default) only the hooks are paid. Measured 151,465 B; budget 152 KB.
-const BUDGET_WIRE_BYTES = 152_000;
+// X25.54 (lane C): the 40 px touch rules in ui.css and the shell kit (about 0.6 KB on the wire); measured 152,063 B; budget 153 KB.
+const BUDGET_WIRE_BYTES = 153_000;
 
 test.describe("vanilla accessibility, light and dark", () => {
   const screens = [["home", "/"], ["my extensions", "/me/extensions"], ["installed", "/admin/extensions"], ["not found", "/no/such/page"]];

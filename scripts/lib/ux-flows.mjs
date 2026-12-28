@@ -94,7 +94,7 @@ export const FLOWS = {
     await t.nav("settings", "Nav: Settings", H1("Settings"));
     await t.click("[role=tab]:has-text('API tokens')", "Tab: API tokens", "[data-testid=settings-tokens]");
     // the harness build answers 501 for /v1/tokens and the tab says so: there is no flow to measure, and none is invented (X25.25)
-    if (await t.page.locator("[data-testid=settings-tokens][data-unavailable=true]").count()) throw new Skip("this build does not issue API tokens (GET /v1/tokens answers 501), the tab says so");
+    if (await t.page.locator("[data-testid=settings-tokens][data-unavailable=true]").count()) throw new Skip("the harness boots in NEBULA_TEST_MODE (a built-in dev identity): the auth module that answers /v1/tokens is off, so GET /v1/tokens answers 501 (core/server/httpapi/planned_m3.go) and the tab says so. The create flow is covered by tests/views/tokens.spec.tsx");
     await t.click("[data-testid=token-new]", "New token", "input[placeholder='ci, notebook, agent']");
     await t.type("input[placeholder='ci, notebook, agent']", "ux-token", "Label");
     await t.click("[role=dialog] button:text-is('Create token')", "Create", "[data-testid=token-secret]");
@@ -157,6 +157,44 @@ export const FLOWS = {
     await t.click("[data-testid=install-unsigned-ack]", "Accept unsigned", "[data-testid=install-enable]:not([disabled])");
     await t.click("[data-testid=install-enable]", "Install and enable", "[data-testid=nav-settings-datasources]");
   } },
+  // X25.58: the surfaces of passes 4 to 6 that had no flow: Help, the ? key, templates, Share, a panel of every viz pack, a sandboxed third party pack
+  "help:open-from-page": { env: "full", run: async (t) => {
+    await t.nav("explorer", "Nav: Explorer", "[data-testid=event-row]");
+    await t.click("[data-testid=topbar-help]", "Top bar: Help", "[data-testid=help-article]");
+  } },
+  "help:question-mark-key": { env: "full", run: async (t) => {
+    if (t.mobile) throw new Skip("a phone has no keyboard; the top bar Help button is measured by help:open-from-page");
+    await t.nav("explorer", "Nav: Explorer", "[data-testid=event-row]");
+    await t.key("?", "Key: ?", "[data-testid=help-article]");
+  } },
+  // X25.47: the template that needs Prometheus data: install the sample data in the dialog on the card (the right source is preselected), then use it
+  "templates:install-sample-data-and-use": { env: "full", mutates: true, run: async (t) => {
+    await t.nav("dashboards", "Nav: Dashboards", "[data-testid=db-tpl-action-otel-red]");
+    await t.click("[data-testid=db-tpl-action-otel-red]", "Install sample data (card)", "[data-testid=db-tpl-install-go]");
+    await t.click("[data-testid=db-tpl-install-go]", "Install (dialog)", "[data-testid=db-tpl-use-otel-red]:not([disabled])");
+    await t.click("[data-testid=db-tpl-use-otel-red]", "Use template", "[data-testid=dashboard]");
+  } },
+  "share:add-group": { env: "full", mutates: true, run: async (t) => {
+    await t.nav("dashboards", "Nav: Dashboards", "[data-testid=db-open-checkout-health]");
+    await t.click("[data-testid=db-menu-checkout-health]", "Row menu", "[data-testid=db-share-checkout-health]");
+    await t.click("[data-testid=db-share-checkout-health]", "Share", "[data-testid=share-dialog]");
+    await t.decide("[data-testid=share-add-kind]", "group", "Kind: group");
+    await t.type("[data-testid=share-add-name]", "viewer", "Group name");
+    await t.click("[data-testid=share-add]", "Add", "[data-testid=share-row-group-viewer]");
+  } },
+  ...Object.fromEntries([["nebula.viz.table", "table (viz-basic)"], ["nebula.viz.markdown", "markdown (viz-text)"], ["nebula.viz.controls", "controls (viz-controls)"], ["acme.viz.sbx-benign", "sandboxed third party pack"]].map(([type, label]) => [
+    `add-panel:${label}`, { env: type.startsWith("acme.") ? "sandbox" : "full", run: async (t) => {
+      await t.nav("dashboards", "Nav: Dashboards", "[data-testid=db-open-checkout-health]");
+      await t.click("[data-testid=db-open-checkout-health]", "Open a dashboard", "[data-testid=dashboard]");
+      await t.click("button:text-is('Edit')", "Edit", "[data-testid=db-add-panel]");
+      await t.click("[data-testid=db-add-panel]", "Add panel", "[data-testid=pd-type]");
+      await t.decide("[data-testid=pd-type]", type, "Visualization: " + label, "[data-testid=pd-apply]:not([disabled])");
+      // every panel type has a data source and a query in the editor (the first source is OpenSearch, an empty query there is an error panel): the person picks Prometheus and writes a query, two steps
+      await t.decide("[role=dialog] select >> nth=0", { label: "prometheus (prometheus)" }, "Data source: Prometheus");
+      await t.type("[data-testid=pd-query]", "process_cpu_usage", "Query", "[data-testid=pd-apply]:not([disabled])");
+      await t.click("[data-testid=pd-apply]", "Apply", '[data-panel]:has-text("New panel") [data-testid=viz-host][data-state=ready]');
+      if (type.startsWith("acme.")) await t.see('iframe[src*="/_sbx/frame/"]', 15000); // a look, not a step: the pack really draws in the sandbox frame, not a fallback
+    } }])),
 };
 
 /** Screens measured for density: name, route, optional bare workspace, optional action to reach the state, `wait` selector. */

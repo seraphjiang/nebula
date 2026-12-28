@@ -83,3 +83,4 @@
 .dt-det[open] > summary { margin-bottom: 4px; }
 .dt-wrap td, .dt-wrap th { padding-top: 6px; padding-bottom: 6px; }
 .dt-wrap td:nth-child(2), .dt-wrap td:nth-child(3), .dt-wrap td:nth-child(6) { white-space: nowrap; }
+@media (max-width: 640px) { .dt-tab { min-height: 40px; } }

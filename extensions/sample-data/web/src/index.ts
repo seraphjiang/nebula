@@ -36,7 +36,11 @@ export default defineExtension({
             const s = x.get();
             const b = bindsFrom(s.installs, s.catalog), ok = t.datasetKinds.includes("otel-logs") ? !!b.logs : !!b.metrics;
             if (ok) return { ready: true };
-            return { ready: false, reason: `Needs ${needsOf(t)}. Install it first.`, action: { label: "Install sample data", route: "/sample-data" } };
+            // X25.47: the source the template needs is preselected (Prometheus for metrics, OpenSearch for logs) and the install runs in a dialog on the Dashboards page.
+            const logs = t.datasetKinds.includes("otel-logs"), type = logs ? "opensearch" : "prometheus";
+            const sources = s.datasources.filter((d) => d.type === type).map((d) => ({ id: d.id, name: d.name }));
+            if (!sources.length) return { ready: false, reason: `Needs ${needsOf(t)}, and there is no ${logs ? "OpenSearch" : "Prometheus"} data source yet.`, action: { label: `Add a ${logs ? "OpenSearch" : "Prometheus"} data source`, route: "/settings/datasources" } };
+            return { ready: false, reason: `Needs ${needsOf(t)}. Install it first.`, action: { label: "Install sample data", route: "/sample-data", install: { what: needsOf(t), sources, run: (id: string) => x.installInto(id, [logs ? "logs" : "metrics"]) } } };
           },
         }));
       } catch (e) { ctx.log.warn("sample-data: could not attach a template", { template: t.id, error: String((e as Error)?.message ?? e) }); }

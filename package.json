@@ -7,7 +7,7 @@
     "packages/*"
   ],
   "scripts": {
-    "test": "npm run test:contract && npm run typecheck && npm run test:unit && npm run test:ui && npm run build:shell && npm run test:views && npm run build:ext && npm run test:security && npm run test:go && npm run test:e2e && npm run test:ui:e2e && npm run test:vanilla",
+    "test": "npm run test:contract && npm run typecheck && npm run test:unit && npm run test:ui && npm run build:shell && npm run test:views && npm run build:ext && npm run test:security && npm run test:go && npm run test:e2e && npm run test:ui:e2e && npm run test:ux && npm run test:vanilla",
     "test:contract": "node tests/contract/check.mjs",
     "pretypecheck": "npm run ui:build",
     "typecheck": "tsc --noEmit -p packages/sdk && tsc --noEmit -p shell && tsc --noEmit -p extensions/hello-ext && tsc --noEmit -p extensions/explore && tsc --noEmit -p extensions/dashboards && tsc --noEmit -p extensions/search && tsc --noEmit -p extensions/agent-sample && tsc --noEmit -p extensions/explorer && tsc --noEmit -p extensions/devtools && tsc --noEmit -p extensions/trace && tsc --noEmit -p extensions/metrics && tsc --noEmit -p extensions/datasources && tsc --noEmit -p extensions/migrate && tsc --noEmit -p extensions/feedback && tsc --noEmit -p extensions/help && tsc --noEmit -p extensions/sample-data && tsc --noEmit -p extensions/viz-basic && tsc --noEmit -p extensions/viz-text && tsc --noEmit -p extensions/viz-controls",
@@ -41,6 +41,7 @@
     "test:devdata": "NEBULA_DEVDATA=1 go test -count=1 -v ./core/server/connector/devdata/...",
     "ext:test": "node packages/testkit/bin/nebula-ext-test.mjs",
     "test:skills": "node --test --test-concurrency=1 skills/tutorial-video/test/tutorial-video.test.mjs",
+    "test:ux": "npm run build && node scripts/ux-metrics.mjs --only=density --out=reports/ux --budget=ratchet --budget-file=docs/ux/review3/budget-ratchet.json",
     "test:vanilla": "node --test tests/vanilla/guard.test.mjs && playwright test -c tests/vanilla/playwright.config.mjs",
     "test:inventory": "node tests/inventory.mjs"
   },

@@ -26,12 +26,12 @@ const IDS = { "hello-ext": "nebula.hello", dashboards: "nebula.dashboards", sear
 const grants = (e) => JSON.parse(readFileSync(join(root, "extensions", e, "nebula.json"), "utf8")).permissions ?? [];
 
 /** Boot a "full" workspace (extensions installed, two data sources, two dashboards) and a "bare" one (nothing installed). */
-export async function bootEnv({ exts = OPTIONAL.filter((e) => e !== "devtools" && e !== "migrate"), withBare = true, seedFeedback = true } = {}) {
+export async function bootEnv({ exts = OPTIONAL.filter((e) => e !== "devtools" && e !== "migrate"), withBare = true, seedFeedback = true, sandboxPack = false } = {}) {
   process.env.NEBULA_UI_BIN ||= process.env.NEBULA_BIN || join(root, "bin/nebula");
   const fakeT = await startFakeTraces(), fakeP = await startFakeProm();
   // the harness picks a free port and starts the binary on it: another process can take it in between (EADDRINUSE), so try again
   const start = async (opts) => { for (let i = 0; ; i++) { try { return await startServer(opts); } catch (e) { if (i >= 3 || !/address already in use/.test(String(e.message))) throw e; } } };
-  const full = await start({ env: ALLOW_LOOPBACK, extensions: exts });
+  const full = await start({ env: ALLOW_LOOPBACK, extensions: exts, ...(sandboxPack ? { fixtures: [join(root, "tests/e2e/fixtures/viz-sbx-benign")] } : {}) }); // X25.58: a third party pack that runs in the sandbox frame
   const bare = withBare ? await start({ env: ALLOW_LOOPBACK, extensions: [] }) : null;
   const tokenFull = (await httpLogin(full.url, "admin", "acme")).token;
   const api = (srv, tok) => async (method, path, body) => {
@@ -40,6 +40,7 @@ export async function bootEnv({ exts = OPTIONAL.filter((e) => e !== "devtools" &
   };
   for (const e of exts) await installExtension(full.url, tokenFull, IDS[e], grants(e)).catch((x) => console.error("install", e, String(x).slice(0, 120)));
   const A = api(full, tokenFull);
+  if (sandboxPack) { await A("POST", "/v1/extensions", { id: "acme.viz-sbx-benign", allowUnsigned: true }); await A("PATCH", "/v1/extensions/acme.viz-sbx-benign", { policy: "default-on", grantPermissions: ["viz:render", "kv"] }); }
   await A("POST", "/v1/datasources", { name: "otel-logs", type: "opensearch", config: { baseUrl: fakeT.url } }).catch((x) => console.error(String(x).slice(0, 200)));
   await A("POST", "/v1/datasources", { name: "prometheus", type: "prometheus", config: { baseUrl: fakeP.url } }).catch((x) => console.error(String(x).slice(0, 200)));
   await installCoreExtensions(full.url, tokenFull).catch((x) => console.error("core", String(x).slice(0, 160)));
