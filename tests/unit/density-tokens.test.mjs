@@ -44,3 +44,21 @@ test("pageDensity is in both manifest schemas and set on the four observability 
   for (const f of ["schema/extension.manifest.schema.json", "packages/testkit/schema/extension.manifest.schema.json"]) assert.match(readFileSync(f, "utf8"), /"pageDensity": \{ "type": "string", "enum": \["dense"\]/);
   for (const e of ["explorer", "metrics", "trace", "dashboards"]) assert.equal(JSON.parse(readFileSync(`extensions/${e}/nebula.json`, "utf8")).contributes.nav[0].pageDensity, "dense", e);
 });
+
+test("X25.69: Compact is tighter than Default on a mouse, same token names, and a phone keeps the roomy values", () => {
+  const a = css.indexOf(':root[data-density="compact"] { --nb-obs-page-y');
+  assert.ok(a > 0, "a compact set exists");
+  const compact = css.slice(a, css.indexOf("}", a));
+  const num = (s) => Number.parseFloat(String(s).split(" ")[0]);
+  assert.deepEqual([...names(compact)].filter((x) => !names(base).has(x)), [], "compact only sets tokens of the base set (the rest is inherited)");
+  for (const n of ["--nb-obs-page-y", "--nb-obs-gap", "--nb-obs-log-row", "--nb-obs-tile-h", "--nb-obs-grid-row", "--nb-obs-row-pad", "--nb-obs-hist-h"]) assert.ok(num(val(compact, n)) < num(val(base, n)), `${n} is tighter in compact`);
+  assert.match(css.slice(css.lastIndexOf("@media", a), a), /min-width: 641px\) and \(pointer: fine\)/, "mouse only");
+});
+
+test("X25.65: desktop hit areas are padded to 24 px in the pages that had 14 to 22 px controls", () => {
+  for (const [f, sel] of [["extensions/explorer/web/src/style.css", ".ex-link"], ["extensions/trace/web/src/style.css", ".tr-link"], ["extensions/metrics/web/src/style.css", ".mx-link"], ["packages/ui/src/data/data.css", ".nbd-seg-btn"]]) {
+    const t = readFileSync(f, "utf8");
+    const re = new RegExp("\\(min-width: 641px\\) and \\(pointer: fine\\) \\{[^}]*" + sel.replace(".", "\\.") + "[^}]*min-height: 24px");
+    assert.match(t, re, `${f}: ${sel} gets 24 px for a mouse`);
+  }
+});

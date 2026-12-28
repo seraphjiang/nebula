@@ -56,3 +56,4 @@
 
 /* X25.27: phone target */
 @media (max-width: 640px) { .nbc-link, .nbc-legend button, .nbc-viz-switch button { min-height: 40px; min-width: 40px; padding-inline: 8px; } }
+@media (min-width: 641px) and (pointer: fine) { .nbc-legend button, .nbc-link { min-height: 24px; box-sizing: border-box; } } /* X25.65 */

@@ -11,6 +11,7 @@ import { validService } from "../../../_shared/src/links";
 import { HelpLink } from "../../../_shared/src/help-link";
 import { JourneyStrip } from "../../../_shared/src/journey-strip";
 import { STEPS, UNITS, parseErrorSentence, rangeMs, servicesOf, suggest, type Kind, type Mode } from "./logic";
+import { usePhoneFold } from "../../../_shared/src/phone-fold";
 import { Builder } from "./builderview";
 import { describeBuilder } from "./builder";
 import type { Metrics, State } from "./store";
@@ -115,6 +116,8 @@ export function MetricsApp({ x, navigate, go }: { x: Metrics; navigate: (p: stri
   const [opts, setOpts] = useState(false);
   const [fold, setFold] = useState<boolean | null>(null); // null: follow the content (open once something is saved)
   const savedOpen = fold ?? st.saved.length > 0;
+  const root = useRef<HTMLDivElement>(null);
+  const phone = usePhoneFold(st.status === "ok", () => root.current?.querySelector("[data-testid=chart-area], [data-testid=instant]") ?? root.current?.querySelector(".mx-status"));
   // the service this chart is about: the one a pivot filtered on, else the first one in the series (Related opens logs and traces of it)
   const filt = st.builder.filters.find((f) => f.op === "=" && /^(service|service_name|job)$/.test(f.label) && validService(f.value));
   const rel = filt?.value ?? servicesOf(x.allSeries(), 1)[0] ?? "";
@@ -129,7 +132,7 @@ export function MetricsApp({ x, navigate, go }: { x: Metrics; navigate: (p: stri
   if (!st.datasources.length) return <div class="mx"><EmptyState icon="inbox" title="No Prometheus data source" description="Metrics needs a Prometheus datasource. An administrator can add one under Settings, Data sources." actions={<Button data-testid="no-datasource-link" onClick={() => (go ?? navigate)("/settings/datasources")}>Open Data sources</Button>} /></div>;
   const hasText = st.queries.some((q) => q.text.trim());
   return (
-    <div class="mx" data-testid="metrics">
+    <div class="mx" data-testid="metrics" ref={root}>
       <DataToolbar testId="scope-bar" label="Metrics scope" summary={st.mode === "instant" ? `Instant, ${rangeLabel(st.range)}` : rangeLabel(st.range)} secondary={opts ? <>
         {st.mode === "range" && <ToolbarGroup label="Step" inline><Select aria-label="Step" data-testid="step-select" value={st.step} onChange={(e) => x.setStep((e.currentTarget as HTMLSelectElement).value)} options={STEPS.map((v) => ({ value: v, label: v || `Auto (about ${x.autoStepLabel()})` }))} /></ToolbarGroup>}
         <ToolbarGroup label="Unit" inline><Select aria-label="Unit" data-testid="unit-select" value={st.unit} onChange={(e) => x.setUnit((e.currentTarget as HTMLSelectElement).value)} options={UNITS.map((u) => ({ value: u.id, label: u.label }))} /></ToolbarGroup>
@@ -138,7 +141,7 @@ export function MetricsApp({ x, navigate, go }: { x: Metrics; navigate: (p: stri
       </> : undefined} actions={<>
         <HelpLink topic="metrics" section="query" />
         <span class="sc-run-hint"><KeyHint keys={["Mod", "Enter"]} label="Run the queries" /></span>
-        <Button data-testid="run" onClick={() => void x.run()} loading={st.status === "running"}>Run</Button>
+        <Button data-testid="run" onClick={() => { phone.arm(); void x.run(); }} loading={st.status === "running"}>Run</Button>
       </>}>
         <PageTitle>Metrics</PageTitle>
         <ToolbarGroup label="Data source" primary><Select aria-label="Data source" data-testid="ds-select" value={st.dsId} onChange={(e) => void x.setDatasource((e.currentTarget as HTMLSelectElement).value)} options={st.datasources.map((d) => ({ value: d.id, label: `${d.name} (${d.type})` }))} /></ToolbarGroup>
@@ -150,7 +153,8 @@ export function MetricsApp({ x, navigate, go }: { x: Metrics; navigate: (p: stri
         { kind: "logs", label: `Logs for ${rel}`, href: x.logsHref(rel), go: () => x.openLogs(rel) },
         { kind: "traces", label: `Traces for ${rel}`, href: x.tracesLinkFor(rel), go: () => x.openTraces(rel) },
       ] : []} />
-      <div class="mx-queries" data-mode={st.qmode}>
+      {phone.folded && <div class="mx-fold" data-testid="query-summary"><span class="mx-fold-text">{st.qmode === "builder" ? describeBuilder(st.builder) : st.queries.map((q) => q.text.trim()).filter(Boolean).join("  |  ") || "No query"}</span><Button size="sm" variant="outline" data-testid="edit-query" onClick={phone.edit}>Edit query</Button></div>}
+      <div class="mx-queries" data-mode={st.qmode} hidden={phone.folded}>
         {st.qmode === "builder" ? <Builder x={x} st={st} /> : (
           <>
             <QueryRow x={x} st={st} id="A" text={st.queries[0]!.text} canRemove={st.queries.length > 1} />

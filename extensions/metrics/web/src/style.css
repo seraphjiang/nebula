@@ -89,3 +89,15 @@
   .mx-tog { padding: 1px 8px; }
   .mx-text { padding: 4px 8px; line-height: 1.4; }
 }
+
+/* X25.66: on a phone the query form folds to one line after Run (usePhoneFold) */
+.mx-fold { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: var(--nb-card); border: 1px solid var(--nb-border); border-radius: var(--nb-radius-lg); min-width: 0; }
+.mx-fold-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--nb-text-sm); }
+.mx-fold .nb-btn { flex: none; min-height: 40px; }
+.mx-queries[hidden] { display: none; }
+
+/* X25.65: the "Traces for <service>" links get a 24 px hit area */
+@media (min-width: 641px) and (pointer: fine) {
+  .mx-link { display: inline-flex; align-items: center; min-height: 24px; margin-block: -3px; box-sizing: border-box; }
+}
+@media (min-width: 641px) and (pointer: fine) { .mx-tog { min-height: 24px; box-sizing: border-box; } }

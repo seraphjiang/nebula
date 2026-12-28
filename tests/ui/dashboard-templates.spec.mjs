@@ -117,8 +117,15 @@ test("after an install each template creates a dashboard whose panels all draw",
     await b.install();
     const { page, context } = await openOn(browser, b.srv.url, "admin", "acme", "/dashboards");
     for (const [id, n] of Object.entries(TPL)) {
-      await expect(page.getByTestId(`db-tpl-use-${id}`)).toBeEnabled({ timeout: 15000 });
-      await expect(page.getByTestId(`db-tpl-meta-${id}`)).toContainText(`${n} panels`);
+      await expect(page.getByTestId(`db-tpl-meta-${id}`)).toContainText(`${n} panels`, { timeout: 15000 });
+      // X25.62 (P7-01): one metric of the template is asked before the card says it is ready. The fake Prometheus does not know the host, Kubernetes,
+      // runtime and database metrics, so those cards say "Not found: <metric>" and stay disabled instead of opening to a wall of errors.
+      if (DRAWN.includes(id)) await expect(page.getByTestId(`db-tpl-use-${id}`)).toBeEnabled({ timeout: 15000 });
+      else {
+        await expect(page.getByTestId(`db-tpl-reason-${id}`)).toContainText("Not found:", { timeout: 15000 });
+        await expect(page.getByTestId(`db-tpl-use-${id}`)).toBeDisabled();
+        await expect(page.getByTestId(`db-tpl-use-${id}`)).toHaveAttribute("title", /Not found:/);
+      }
     }
     await checkA11y(page, testInfo);
     // content share: how much of the first screen the template cards use, against the page header and the empty-state call to action
@@ -168,10 +175,11 @@ test("operator option: templates:provision makes them shared dashboards once, an
     await b.call("PUT", "/v1/ext-storage/nebula.dashboards/tenant/templates:provision", { value: { templates: ["*"] } });
     const { page, context } = await openOn(browser, b.srv.url, "admin", "acme", "/dashboards");
     const tenantIds = async () => (await b.call("GET", "/v1/ext-storage/nebula.dashboards/tenant?prefix=dashboards:")).items?.map((i) => i.key).sort() ?? [];
-    await expect.poll(tenantIds, { timeout: 20000 }).toEqual(Object.keys(TPL).map((id) => "dashboards:tpl-" + id).sort());
+    // X25.62: a template whose first metric the data source does not answer is not provisioned (the fake Prometheus only draws DRAWN)
+    await expect.poll(tenantIds, { timeout: 20000 }).toEqual(DRAWN.map((id) => "dashboards:tpl-" + id).sort());
     await page.reload(); await page.waitForSelector("html[data-ready]");
     await expect(page.getByTestId("db-open-tpl-otel-red")).toBeVisible();
-    await expect.poll(tenantIds).toHaveLength(Object.keys(TPL).length); // idempotent: a second visit creates nothing more
+    await expect.poll(tenantIds).toHaveLength(DRAWN.length); // idempotent: a second visit creates nothing more
     // remove the sample data: the provisioned dashboards go with it
     for (const i of (await b.call("GET", "/v1/sampledata/status")).items) await b.call("POST", "/v1/sampledata/remove", { datasourceId: i.datasourceId, confirm: true });
     await expect.poll(async () => (await b.call("GET", "/v1/sampledata/status")).items.length, { timeout: 20000 }).toBe(0);

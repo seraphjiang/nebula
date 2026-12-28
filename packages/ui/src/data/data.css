@@ -147,3 +147,7 @@
   .nbd-toolbar[data-collapsible="true"] .nbd-group[data-primary="true"] .nb-field { flex: 1 1 auto; width: 100%; }
   .nbd-toolbar[data-collapsible="true"] .nbd-group[data-primary="true"] .nb-select { width: 100%; text-overflow: ellipsis; }
 }
+
+/* X25.65 (P7-04): at least 24 px (WCAG 2.2 AA target size) for a mouse too; the compact density had left the range segments at 22 */
+@media (min-width: 641px) and (pointer: fine) { .nbd-seg-btn, .nbd-seg-sm .nbd-seg-btn { min-height: 24px; } }
+@media (min-width: 641px) and (pointer: fine) { .nbd-legend button { min-height: 24px; box-sizing: border-box; } }

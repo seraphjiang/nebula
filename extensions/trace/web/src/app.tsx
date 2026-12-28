@@ -1,11 +1,12 @@
 import { FriendlyError } from "../../../_shared/src/errdetails";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Badge, Button, EmptyState, Icon, Input, Select, Skeleton, Tabs } from "@nebula/ui";
 import { ChartPanel, DataToolbar, ErrorState, KeyHint, RangePicker, RowMenu, ToolbarGroup, rangeLabel } from "@nebula/ui/data";
 import { rangeError } from "../../../_shared/src/timerange";
 import { OptionsButton, PageTitle, RangeLinkToggle, ScopeNotes, the } from "../../../_shared/src/scope";
 import { validService } from "../../../_shared/src/links";
 import { plural } from "../../../_shared/src/count";
+import { usePhoneFold } from "../../../_shared/src/phone-fold";
 import { HelpLink } from "../../../_shared/src/help-link";
 import { JourneyStrip } from "../../../_shared/src/journey-strip";
 import type { ExtensionContext } from "@nebula/sdk";
@@ -215,6 +216,8 @@ function Dependencies({ x, st }: { x: TraceStore; st: State }) {
 export function SearchPage({ x }: { x: TraceStore }) {
   const st = useStore(x);
   const [tab, setTab] = useState("traces");
+  const root = useRef<HTMLDivElement>(null);
+  const phone = usePhoneFold(st.search.phase === "ok", () => root.current?.querySelector("[role=tablist]") ?? root.current?.querySelector("[data-testid=trace-results]"));
   useEffect(() => { if (st.ready && st.dsId && st.search.phase === "idle") void x.openList(); }, [st.ready, st.dsId, st.search.phase]);
   if (st.loading) return <div class="tr" role="status" aria-label="Loading"><Skeleton lines={4} /></div>;
   if (st.setupError) return <div class="tr"><FriendlyError title="Traces could not start" error={st.setupError} onRetry={() => void x.init()} /></div>;
@@ -222,8 +225,9 @@ export function SearchPage({ x }: { x: TraceStore }) {
   const svc = validService(st.form.service.trim()) ? st.form.service.trim() : "";
   const showTraces = (service: string) => { x.setForm({ service }); setTab("traces"); void x.search(); };
   return (
-    <div class="tr" data-testid="traces">
-      <SearchForm x={x} st={st} />
+    <div class="tr" data-testid="traces" ref={root}>
+      {phone.folded && <div class="tr-fold" data-testid="query-summary"><span class="tr-fold-text">{[svc || "All services", rangeLabel(st.range), st.form.status !== "any" ? (st.form.status === "error" ? "errors only" : "not errors") : ""].filter(Boolean).join(", ")}</span><Button size="sm" variant="outline" data-testid="edit-query" onClick={phone.edit}>Edit search</Button></div>}
+      <div hidden={phone.folded} class="tr-formwrap" onSubmitCapture={phone.arm}><SearchForm x={x} st={st} /></div>
       <JourneyStrip path="/traces" navigate={(p) => x.navigate(p)} related={svc ? [
         { kind: "logs", label: `Logs for ${svc}`, href: x.logsHref(svc), go: () => x.openLogs(svc) },
         { kind: "metrics", label: `Metrics for ${svc}`, href: x.metricsHref(svc), go: () => x.openMetrics(svc) },

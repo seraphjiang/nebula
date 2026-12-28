@@ -70,3 +70,9 @@ h3.hp-h { font-size: var(--nb-text-lg); } h4.hp-h { font-size: var(--nb-text-md)
 @media (max-width: 760px) { .hp-st-now { position: sticky; bottom: 0; z-index: 1; background: var(--nb-card); padding: 8px 0; border-top: 1px solid var(--nb-border); } }
 @media (max-width: 760px) { .hp-story { grid-template-columns: minmax(0, 1fr); } .hp-st-list { border-left: 0; padding-left: 0; max-height: 12rem; } }
 .hp-st-btns [aria-disabled="true"] { opacity: .5; cursor: default; } /* not "disabled": a disabled button drops the keyboard focus the arrow keys work from */
+
+/* X25.67: on a phone with a topic open the text comes first and the topic list sits behind a "Topics" disclosure below the search */
+@media (max-width: 760px) {
+  .hp-more > summary { display: flex; align-items: center; min-height: 40px; cursor: pointer; font-size: var(--nb-text-md); }
+  .hp-more[open] > summary { margin-bottom: 6px; }
+}
