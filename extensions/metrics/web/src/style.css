@@ -74,3 +74,18 @@
   .mx-browse summary { min-height: 40px; }
   .mx-link { display: inline-flex; align-items: center; min-height: 40px; padding: 0 6px; }
 }
+
+/* ---- X39: observability density (kit tokens, see packages/ui/src/styles.css; phones and "comfortable" keep the earlier air) ---- */
+.mx { gap: var(--nb-obs-gap); }
+.mx-queries { padding: var(--nb-obs-card-pad); gap: var(--nb-obs-gap-sm); }
+.mx-builder { gap: var(--nb-obs-gap-sm); }
+.mx-brow { gap: var(--nb-obs-gap-sm) var(--nb-obs-gap); }
+.mx-group, .mx-filters, .mx-qactions, .mx-pills { gap: var(--nb-obs-gap-sm); }
+.mx-q { gap: var(--nb-obs-gap-sm); }
+.mx-browse summary { padding: 2px 0 var(--nb-obs-gap-sm); }
+.mx-saved { gap: 0; }
+@media (min-width: 641px) {
+  .mx-open { padding: 2px 8px; }
+  .mx-tog { padding: 1px 8px; }
+  .mx-text { padding: 4px 8px; line-height: 1.4; }
+}

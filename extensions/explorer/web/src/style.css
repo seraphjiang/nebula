@@ -152,10 +152,13 @@
 .ex-dgrow { flex: 1; }
 .ex-pivot { font-size: var(--nb-text-sm); }
 .ex-kv { margin: 0; display: grid; gap: 1px; font-size: var(--nb-text-xs); }
-.ex-kvrow { display: grid; grid-template-columns: minmax(7em, 14em) minmax(0, 1fr) auto; gap: 8px; align-items: baseline; padding: 2px 0; }
+.ex-kvrow { display: grid; grid-template-columns: minmax(7em, 14em) minmax(0, 1fr); gap: 8px; align-items: baseline; padding: 2px 0; }
 .ex-kvrow dt { color: var(--nb-muted-fg); overflow: hidden; text-overflow: ellipsis; }
 .ex-kvrow dd { margin: 0; font-family: var(--nb-mono); overflow-wrap: anywhere; }
-.ex-kvact { display: inline-flex; gap: 2px; }
+.ex-dtl { display: flex; align-items: center; gap: 2px; }
+.ex-kvrow dd { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.ex-kvv { min-width: 0; overflow-wrap: anywhere; }
+.ex-kvact { display: inline-flex; gap: 2px; flex: none; }
 .ex-footer { position: sticky; bottom: 0; margin: 0; padding: 6px 12px; background: var(--nb-card); border-top: 1px solid var(--nb-border); font-size: var(--nb-text-xs); color: var(--nb-muted-fg); }
 .ex-end { height: 1px; }
 .ex-colbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 14px 8px; }
@@ -167,7 +170,7 @@
 @media (max-width: 640px) {
   .ex-evbtn { flex-wrap: wrap; row-gap: 2px; }
   .ex-evmsg { flex-basis: 100%; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-  .ex-kvrow { grid-template-columns: minmax(0, 1fr) auto; }
+  .ex-kvrow { grid-template-columns: minmax(0, 1fr); }
   .ex-kvrow dt { grid-column: 1 / -1; }
   .ex-qrow { flex-wrap: wrap; }
   .ex-qwrap { flex-basis: 100%; order: 3; }
@@ -189,4 +192,58 @@
   .ex-ev:hover .ex-rel, .ex-ev[data-open="true"] .ex-rel { background: transparent; }
   .ex-evmsg { padding-right: 7.5em; }
   .ex-evsvc { max-width: 6.5em; }
+}
+
+/* ---- X39: observability density. Every value is a kit token (packages/ui/src/styles.css, "X39 observability density"): compact by default,
+   `data-density="comfortable"` and phones restore the earlier air. Log rows are a fixed-column grid on a desktop screen (time, level, service,
+   message, field chips); on a phone the wrapped layout above stays, so touch targets keep their 40 px. ---- */
+.ex { gap: var(--nb-obs-gap); }
+.ex .nb-page-head { margin-bottom: 0; }
+.ex-query { padding: var(--nb-obs-card-pad); gap: var(--nb-obs-gap-sm); }
+.ex-results { gap: var(--nb-obs-gap); }
+.ex-ev[data-cur="true"] .ex-evbtn { box-shadow: inset 2px 0 0 var(--nb-ring); }
+.ex-evbtn:focus-visible { outline-offset: -2px; }
+.ex-evbtn:hover, .ex-ev[data-open="true"] .ex-evbtn { background: var(--nb-hover); }
+.ex-ev[data-open="true"] .ex-evbtn { font-weight: 550; }
+.ex-chips { display: inline-flex; flex: none; gap: 4px; max-width: 42%; overflow: hidden; }
+.ex-chip { display: inline-flex; gap: 3px; flex: none; max-width: 16em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 5px; border: 1px solid var(--nb-border); border-radius: var(--nb-radius-sm); background: var(--nb-muted); color: var(--nb-fg); font: var(--nb-text-2xs)/1.5 var(--nb-mono); }
+.ex-chip b { font-weight: 500; color: var(--nb-muted-fg); }
+.ex-chip b::after { content: "="; }
+.ex-ev[data-sev="error"] .ex-evs, .ex-ev[data-sev="warn"] .ex-evs { font-weight: 700; }
+.ex-evs[data-level="debug"], .ex-evs[data-level="trace"] { font-weight: 500; }
+@media (min-width: 641px) {
+  .ex-evbtn { display: grid; grid-template-columns: 12ch 5ch minmax(6em, 11em) minmax(0, 1fr) auto; align-items: center; column-gap: var(--nb-obs-log-gap); min-height: var(--nb-obs-log-row); padding: var(--nb-obs-log-pad); font-size: var(--nb-obs-log-font); line-height: 1.35; }
+  .ex-evbtn > :not(.ex-chips):last-child { grid-column: auto; }
+  .ex-evt, .ex-evs, .ex-evsvc { max-width: none; width: auto; }
+  .ex-evs { font-size: var(--nb-text-2xs); }
+  .ex-evmsg { font-family: var(--nb-mono); font-size: var(--nb-obs-log-font); }
+  .ex-rel { top: 0; bottom: 0; align-items: center; right: 8px; }
+  .ex-detail { padding: 4px 12px 6px; }
+  .ex-dtabs { margin-bottom: 4px; gap: 6px; }
+  .ex-kvrow { padding: 0; line-height: 1.4; }
+  .ex-kv { gap: 0; }
+  .ex-footer { padding: 3px 12px; }
+  .ex-table th, .ex-table td { padding: var(--nb-obs-row-pad) 8px; }
+  .ex-colbar { padding: 0 10px 4px; gap: 4px; }
+  .ex-flist { margin-top: 4px; }
+  .ex-field { padding: 2px 8px; }
+}
+/* when a row lacks a column (no severity, no service) the grid would shift: the columns keep their tracks by being absent from the template */
+.ex-evbtn:has(.ex-evt:only-child) { grid-template-columns: 1fr; }
+@media (max-width: 640px) { .ex-chips { display: none; } }
+@media (min-width: 641px) {
+  .ex-text[rows="1"] { min-height: 2em; }
+  .ex-text { padding: 4px 8px; line-height: 1.45; }
+  .ex-mode, .ex-qbtn { height: 2em; }
+  .ex-compiled .ex-linkbtn { padding: 0 4px; }
+  .ex-footer { font-size: var(--nb-text-2xs); }
+  .sc-banner { padding: 3px 10px; }
+  .sc-notes { gap: var(--nb-obs-gap-sm); }
+  .ex-metaline { gap: 2px 12px; }
+  .ex-metaline .jr-link { min-height: 22px; font-size: var(--nb-text-xs); padding: 0 8px; }
+}
+@media (min-width: 641px) {
+  .ex-compiled { margin-top: -2px; line-height: 1.2; }
+  .ex-query { padding-block: 4px; }
+  .ex-status { min-height: 0; gap: 2px; }
 }

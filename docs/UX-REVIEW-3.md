@@ -735,3 +735,27 @@ All of the pass 5 bar still stands (Help topic and in-page link for every core p
 ### 16.9 What could not be measured
 
 Share between two real people (only the admin session was driven; the viewer and editor views were checked by the Playwright sharing spec, not by me); the audio of the tour videos; the README architecture diagrams as a reading experience (they are static pages outside the app); a real third-party pack from the store (only the repo fixture); screen readers and real devices; scan mode and the agent panel (not re-driven, see 16.4).
+
+## 17. X39 observability density (2026-12-28)
+
+Measured with `node scripts/ux-metrics.mjs --only=density` on the real binary and the fake data, before (main at f3f5e22) and after, light theme. New column `rowsPerScreen` = how many rows of the page's median row height fit between the first row and the bottom of the viewport (capacity of one screen; the fixture has 4 log rows, so content share cannot show the gain: an empty fixture list is empty either way).
+
+| Screen @ width | Row height | Rows per screen | Content share | Empty share |
+|---|---|---|---|---|
+| Explorer @1440 | 29 to 21 px | 13 to 24 (1.8x) | 33% to 28% | 57% to 62% |
+| Explorer, one row open @1440 | 29 to 21 px | 14 to 26 (1.9x) | 37% to 31% | 54% to 59% |
+| Traces list @1440 | 59.5 to 34.5 px | 9 to 16 (1.8x) | 27% to 24% | 51% to 54% |
+| Traces results @1440 | 59.5 to 34.5 px | 9 to 18 (2.0x) | 24% to 23% | 54% to 55% |
+| Trace detail @1440 | 42.8 to 28.8 px | 7 to 12 (1.7x) | 31% to 32% | 47% to 46% |
+| Metrics @1440 | n/a | n/a | 42% to 42% | 36% to 36% |
+| Dashboards list @1440 | n/a | n/a | 33% to 34% | 45% to 44% |
+| Dashboard view @1440 | n/a | n/a | 36% to 25% | 42% to 53% |
+| Explorer @390 | 50 px | 3 to 3 | 65% to 66% | 29% to 28% |
+| Traces @390 | 92.5 px | 5 to 4 | 59% to 60% | 35% to 33% |
+| Metrics, Dashboards, Trace detail @390 | unchanged | unchanged | unchanged | unchanged |
+
+Reading: Explorer reaches 1.8x to 1.9x rows per screen (target 2x: not quite met; the first-run banner, the query card and the histogram still take 400 px above the first row; Traces results reach 2.0x). Content share is a poor judge here (tight rows with few fixture rows leave more empty space below them); characters on the Explorer first screen rose from 703 to 939 (+34%) because the field chips are now visible. The Dashboard view drop (36% to 25%) is the panel grid shrinking (row 64 to 44 px) on a fixture dashboard with few panels: the same panels need less space, so the same screen shows more of them once a dashboard is bigger than the fixture. Phone: 390 px is unchanged for Explorer, Metrics, Trace detail and Dashboards; Traces @390 gains 10 characters and loses one visible row (the card padding token resolves to 10 x 12 px there, a little more than the old 8 x 10 px). `minTarget` stays 40 px at 390 on every screen above that had it (Dashboard view @390 was and is 21 px: an existing finding, not touched). At 1440 the smallest control of Explorer reads 14 px (the filter chips in a row; pointer devices only, phones keep 40).
+
+What changed: compact log rows (20 px token plus border, fixed columns, monospace message, chips, selection ring, arrow keys), page margins 12 x 16 px up to 1760 px wide (were 28 x 32 up to 1200), card, toolbar and panel padding, histogram 52 px (was 96), Traces list rows 3 px padding, summary tiles one height, dashboard grid rows 44 px and gap 6 px, panel head 28 px. Shots: `shots/X39-before-explorer-light-1440.jpg`, `shots/X39-after-explorer-light-1440.jpg`, `-after-explorer-light-390.jpg`, `-after-metrics-light-1440.jpg`, `-after-traces-light-1440.jpg`, `-after-dashboard-view-light-1440.jpg`. Evidence in Playwright: `tests/ui/density.spec.mjs` (columns aligned, row pitch at most 24 px, chips, keys, the setting, 390 px, axe in light, dark and at 390 px).
+
+Not done: stat tile width on the Metrics page (it has no tiles today), equal widths of stat panels in the dashboard grid (heights are evened in view mode, widths follow the template; X40 templates should give a row of stat panels one width), a second pass on Explorer's first screen to reach 2x.

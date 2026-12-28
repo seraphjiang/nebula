@@ -115,4 +115,11 @@
   .grid[data-editing] .nbv-tools { display: none; }
   .grid[data-editing] .gp-actions { margin-left: auto; }
 }
+
+/* ---- X39: observability density (kit tokens, see packages/ui/src/styles.css; phones and "comfortable" keep the earlier air). The grid reads its row height and gap from the same tokens. ---- */
+.grid { --gp-row: var(--nb-obs-grid-row); --gp-gap: var(--nb-obs-grid-gap); }
+.gp-head { padding: var(--nb-obs-head-pad); min-height: var(--nb-obs-head-h); }
+.gp-body { padding: 2px 6px 4px 8px; }
+@media (max-width: 640px), (pointer: coarse) { .gp-body { padding: 4px 8px 8px 12px; } .gp-head { padding: 6px 10px 6px 14px; } }
+.db-cards { gap: var(--nb-obs-gap-sm); }
 @media (pointer: coarse), (max-width: 640px) { .gp-grip { min-width: 40px; min-height: 40px; display: inline-flex; align-items: center; justify-content: center; } }

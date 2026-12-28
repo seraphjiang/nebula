@@ -32,18 +32,20 @@ function Histogram({ x, st }: { x: Explorer; st: State }) {
   const wrap = useRef<HTMLDivElement>(null);
   const [w, setW] = useState(640);
   const [hot, setHot] = useState<number | null>(null);
+  const [histH, setHistH] = useState(96);
   useEffect(() => {
     const el = wrap.current;
     if (!el || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(() => setW(Math.max(220, Math.floor(el.clientWidth))));
+    const ro = new ResizeObserver(() => { setW(Math.max(220, Math.floor(el.clientWidth))); const t = parseFloat(getComputedStyle(el).getPropertyValue("--nb-obs-hist-h")); if (t > 0) setHistH(t); });
     ro.observe(el); setW(Math.max(220, Math.floor(el.clientWidth)));
+    const t0 = parseFloat(getComputedStyle(el).getPropertyValue("--nb-obs-hist-h")); if (t0 > 0) setHistH(t0); // X39: the height is a density token
     return () => ro.disconnect();
   }, [!!h]);
   if (!h || !st.histOpen) return null;
   const max = Math.max(1, ...h.buckets.map((b) => b.count));
   const total = h.buckets.reduce((a, b) => a + b.count, 0);
   const width = h.buckets.length > 1 ? h.buckets[1]!.t - h.buckets[0]!.t : h.to - h.from;
-  const L = 34, R = 6, T = 6, B = 20, H = 96, iw = w - L - R, ih = H - T - B, bw = iw / h.buckets.length;
+  const L = 34, R = 6, T = 6, B = 20, H = histH, iw = w - L - R, ih = H - T - B, bw = iw / h.buckets.length;
   const span = h.to - h.from;
   const brush = (t: number) => x.setRange({ from: new Date(t).toISOString(), to: new Date(t + width).toISOString() });
   const nt = Math.max(2, Math.min(6, Math.floor(iw / 110)));

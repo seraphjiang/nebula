@@ -81,6 +81,31 @@
 :root[data-density="compact"], :host([data-density="compact"]), .nb-root[data-density="compact"], [data-density="compact"] { --nb-control-h: 28px; --nb-control-h-sm: 24px; --nb-row-pad: 5px; --nb-font-size: 13px; --nb-gap: 8px; }
 :root[data-density="comfortable"], :host([data-density="comfortable"]), .nb-root[data-density="comfortable"], [data-density="comfortable"] { --nb-control-h: 38px; --nb-control-h-sm: 30px; --nb-row-pad: 14px; --nb-font-size: 14px; --nb-gap: 16px; }
 @media (prefers-reduced-motion: reduce) { :root, :host, .nb-root { --nb-dur-1: 0ms; --nb-dur-2: 0ms; --nb-dur-3: 0ms; } }
+/* X39 observability density (docs/DESIGN.md, Density): compact by default, comfortable and phones restore the earlier air. :root only, so the document's setting inherits into every shadow root. */
+:root {
+  --nb-obs-page-y: 12px; --nb-obs-page-x: 16px; --nb-obs-page-max: 1760px; --nb-obs-page-foot: 24px;
+  --nb-obs-gap: 8px;                /* between sections of a page */
+  --nb-obs-gap-sm: 4px;             /* inside a section */
+  --nb-obs-card-pad: 6px 10px;      /* a card, query bar or toolbar */
+  --nb-obs-head-pad: 4px 10px;      /* panel and card heads */
+  --nb-obs-head-h: 28px;
+  --nb-obs-log-row: 20px;           /* one log line */
+  --nb-obs-log-pad: 0 10px 0 12px;
+  --nb-obs-log-gap: 8px;
+  --nb-obs-log-font: 12px;
+  --nb-obs-tile-w: 168px; --nb-obs-tile-h: 64px; --nb-obs-tile-gap: 8px;
+  --nb-obs-grid-row: 44px; --nb-obs-grid-gap: 6px;
+  --nb-obs-row-pad: 3px;            /* table rows (traces list) */
+  --nb-obs-hist-h: 52px;            /* histograms above a log list */
+}
+:root[data-density="comfortable"], .nb-root[data-density="comfortable"] {
+  --nb-obs-page-y: 28px; --nb-obs-page-x: 32px; --nb-obs-page-max: 1200px; --nb-obs-page-foot: 48px; --nb-obs-gap: 12px; --nb-obs-gap-sm: 6px; --nb-obs-card-pad: 10px 12px; --nb-obs-head-pad: 6px 14px; --nb-obs-head-h: 36px;
+  --nb-obs-log-row: 30px; --nb-obs-log-pad: 4px 10px 4px 12px; --nb-obs-log-gap: 10px; --nb-obs-log-font: 13px; --nb-obs-tile-w: 200px; --nb-obs-tile-h: 88px; --nb-obs-tile-gap: 12px; --nb-obs-grid-row: 64px; --nb-obs-grid-gap: 10px; --nb-obs-row-pad: 8px; --nb-obs-hist-h: 96px;
+}
+@media (max-width: 640px), (pointer: coarse) {
+  :root { --nb-obs-page-y: 20px; --nb-obs-page-x: 16px; --nb-obs-page-max: 1200px; --nb-obs-page-foot: 40px; --nb-obs-gap: 12px; --nb-obs-gap-sm: 6px; --nb-obs-card-pad: 10px 12px; --nb-obs-head-pad: 6px 14px; --nb-obs-head-h: 36px;
+    --nb-obs-log-row: 30px; --nb-obs-log-pad: 4px 10px 4px 12px; --nb-obs-log-gap: 10px; --nb-obs-log-font: 13px; --nb-obs-tile-w: 148px; --nb-obs-tile-h: 80px; --nb-obs-tile-gap: 8px; --nb-obs-grid-row: 64px; --nb-obs-grid-gap: 10px; --nb-obs-row-pad: 8px; --nb-obs-hist-h: 96px; --nb-obs-gap: 12px; }
+}
 /* @tokens-end */
 
 :host, .nb-root { font-family: var(--nb-font); font-size: var(--nb-font-size); line-height: var(--nb-leading); color: var(--nb-fg); -webkit-font-smoothing: antialiased; text-size-adjust: 100%; }
@@ -349,6 +374,11 @@
 .nb-crumbs [aria-current="page"] { color: var(--nb-fg); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
 .nb-crumbs .nb-icon { color: var(--nb-border-strong); }
 .nb-main { padding: 28px 32px 48px; min-width: 0; width: 100%; max-width: 1200px; margin: 0 auto; flex: 1; }
+/* X39: nav pageDensity "dense" (manifest data) takes the margins from the tokens. */
+.nb-main[data-page="dense"] { padding: var(--nb-obs-page-y) var(--nb-obs-page-x) var(--nb-obs-page-foot); max-width: var(--nb-obs-page-max); }
+.nb-main[data-page="dense"] .nb-page-head { margin-bottom: var(--nb-obs-gap); }
+/* read by the kit's data pieces; set only on dense pages */
+.nb-main[data-page="dense"] { --nb-dn-toolbar-pad: var(--nb-obs-card-pad); --nb-dn-head-pad: var(--nb-obs-head-pad); --nb-dn-body-pad: 4px 10px 6px; --nb-dn-foot-pad: 3px 10px 4px; --nb-dn-gap: var(--nb-obs-gap); --nb-dn-gap-sm: var(--nb-obs-gap-sm); }
 .nb-page-head { display: flex; align-items: flex-start; gap: 16px; justify-content: space-between; flex-wrap: wrap; margin-bottom: 22px; }
 .nb-page-head > div:first-child { min-width: 0; flex: 1 1 18rem; }
 .nb-page-title { margin: 0; font-size: var(--nb-text-2xl); line-height: var(--nb-leading-tight); font-weight: 650; letter-spacing: -.02em; }
@@ -363,6 +393,12 @@
 .nb-empty-desc { margin: 0; color: var(--nb-muted-fg); max-width: 46ch; }
 .nb-empty-actions { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; justify-content: center; }
 .nb-stat { background: var(--nb-card); border: 1px solid var(--nb-border); border-radius: var(--nb-radius-lg); padding: 14px 16px; box-shadow: var(--nb-shadow-1); }
+/* X39: tiles of one size */
+.nb-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--nb-obs-tile-w), 1fr)); grid-auto-rows: var(--nb-obs-tile-h); gap: var(--nb-obs-tile-gap); }
+.nb-tiles > .nb-stat { display: flex; flex-direction: column; justify-content: center; min-width: 0; height: 100%; padding: 6px 10px; overflow: hidden; }
+.nb-tiles .nb-stat-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--nb-text-xs); }
+.nb-tiles .nb-stat-value { font-size: var(--nb-text-xl); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nb-tiles .nb-stat-delta { margin-top: 2px; white-space: nowrap; }
 .nb-stat-label { color: var(--nb-muted-fg); font-size: var(--nb-text-sm); font-weight: 500; }
 .nb-stat-value { font-size: var(--nb-text-2xl); font-weight: 650; letter-spacing: -.02em; line-height: 1.2; margin-top: 4px; }
 .nb-stat-delta { font-size: var(--nb-text-xs); font-weight: 600; margin-top: 4px; color: var(--nb-muted-fg); }

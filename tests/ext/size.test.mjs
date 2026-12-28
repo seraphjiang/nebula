@@ -22,28 +22,28 @@ const BUDGET = {
   // css 3,605 B (+0.3 KB for the .sh-* rules) against 3,500, raised to 3,700. Not on the homepage critical path (loaded on /dashboards only).
   // X25.48/X25.57: the panel body fills its frame, and edit mode on a phone wraps the panel title (a few rules): css 3,913 B against 3,700, raised to 3,950; X25.56 (Share rows wrap, readable disabled Add, error row): 3,970 B, raised to 4,100.
   // X25.47 + X25.55..57 merged: lane C templates dialog on top of lane A panel tools, editor and Share changes: js 23,654 B gzip measured, budget 23,600 -> 23,800.
-  "extensions/dashboards": { js: 23800, css: 4100 },
+  "extensions/dashboards": { js: 24_650, css: 4300 }, // X39 merge with lane A and C: js 23,654 B gzip on main plus evenTiles, the token reads and the stat-tile predicate = 23,928 B measured, raised 23,800 -> 24,650 (about 3% above); // X39 (density tokens for panel chrome and the grid, evenTiles): css 4166 B gzip measured against 4100, raised to 4300
   "extensions/search": { js: 6800, css: 2900 }, // X25.11: browse-all list and tips panel
   // X24.2 Explorer redesign: plain search compiler and assist, events list, pills, saved menu, prefs. Measured 25.0 KB JS / 4.6 KB CSS gzip (was 16.1 / 3.2); budget about 3% above.
   // X24.3: the scope pieces Explorer, Metrics and Traces share (extensions/_shared/scope.css and src/scope*.ts) add about 0.15 KB CSS gzip to the Explorer (css 4.83, js unchanged).
   // R34: +0.3 KB gzip for source validation, SQL quoting refusal and the open-quote hint
   // X25.12: Related strip, Back trail (shared journey.ts, journey-strip.tsx, journey.css), Related links on each row, metric-name lookup and the Metrics builder for the pivot link: +2.3 KB JS / +0.2 KB CSS gzip
   // X25.27: phone targets (40 px rules for the row links, Related chips, query bar buttons, field list; shared scope.css and journey.css): explorer css 5.25 to 5.5 KB gzip measured (5507 B), js unchanged except plural() (28.8 KB)
-  "extensions/explorer": { js: 29_950, css: 5_800 }, // X30.2 (contextual Help link, shared help-link.tsx/css): js 28853 to 29090 B, css 5507 to 5619 B gzip measured; budgets about 3% above // R37-05: journey.ts safeHref/describeHref and the destination in the back chip (shared by the three data pages),
+  "extensions/explorer": { js: 30_800, css: 6_750 }, // X39 (compact log rows as a fixed column grid, field chips, arrow keys, detail markup that axe accepts, histogram height token): js 30178 B and css 6530 B gzip measured against 29950 / 5800, raised to 30800 / 6750 (about 3% above). // X30.2 (contextual Help link, shared help-link.tsx/css): js 28853 to 29090 B, css 5507 to 5619 B gzip measured; budgets about 3% above // R37-05: journey.ts safeHref/describeHref and the destination in the back chip (shared by the three data pages),
   // X24.3 Metrics: query builder (compile and parse back, templates, filter pills, group by), shared range with auto-widen, remembered builder, banner. Measured 20.6 KB JS / 3.4 KB CSS gzip (was 13.6 / 2.6 before X24.3 with a 14.8 / 2.9 budget).
   // X25.12: Related strip and Back trail (+0.1 KB JS / +0.1 KB CSS gzip)
   // X25.27: phone target rules: metrics css 3.70 to 3.75 KB gzip measured (3747 B)
-  "extensions/metrics": { js: 22_600, css: 3_980 }, // X30.2 (Help link): js 21669 to 21925 B, css 3747 to 3862 B gzip measured // R37-05, as explorer,
+  "extensions/metrics": { js: 22_600, css: 4_250 }, // X39 (density tokens on the query card and builder): css 4115 B gzip measured against 3980, raised to 4250; js 22517 B unchanged. // X30.2 (Help link): js 21669 to 21925 B, css 3747 to 3862 B gzip measured // R37-05, as explorer,
   // X24.3 Traces: first-open list, filter bar, shared range with auto-widen, banner, duration units. Measured 21.0 KB JS / 3.8 KB CSS gzip (was 18.2 / 3.2).
   // X25.12: Related strip, Back trail, folded filters, metric-name lookup and the Metrics builder for the pivot link: +2.6 KB JS / +0.1 KB CSS gzip
   // X25.27 to X25.29: phone list grid, stacked waterfall (names above bars, name cut, 46 px rows), plural() and clip(): trace js 24.4 to 24.53 KB (24528 B) and css 4.5 to about 5.2 KB gzip measured (5175 B by gzip -c)
-  "extensions/trace": { js: 25_550, css: 5_450 }, // X30.2 (Help link on the search bar and the trace page): js 24528 to 24778 B, css 5154 to 5292 B gzip measured // X25.20 (summary strip and services panel: js 24.3, css 4.4 KB gzip measured) on top of R37-05, as explorer,
+  "extensions/trace": { js: 25_550, css: 5_800 }, // X39 (density tokens on the filter bar, tables, uniform summary tiles): css 5616 B gzip measured against 5450, raised to 5800; js 25492 B unchanged. // X30.2 (Help link on the search bar and the trace page): js 24528 to 24778 B, css 5154 to 5292 B gzip measured // X25.20 (summary strip and services panel: js 24.3, css 4.4 KB gzip measured) on top of R37-05, as explorer,
   "extensions/datasources": { js: 11700, css: 3500 }, // X25.46 Help link: js 11537 B, css 3337 B gzip measured; // X25.7 type tiles and Save and test (+0.4 KB) and X25.11 summary strip and types panel (re-measured on merge)
   "extensions/devtools": { js: 11300, css: 2500 },
   // X28.7: the three dashboard templates (JSON under extensions/sample-data/templates, bundled so they work offline and are served with the extension), their validator and binder (web/src/templates.ts)
   // and the point contribution: sample-data js 8.5 KB (about 8.4 to 8.7 before) to 11,420 B gzip measured (+ about 2.9 KB, most of it the template JSON), css 2,514 B (go-dashboards button, no new rules). Budget about 3% above.
   // X40: four more templates (host USE, Kubernetes, runtime, database client; about 5.3 KB gzip of bundled JSON, mostly PromQL text and panel descriptions with the OTel names) and a longer RED: 16,729 B measured. Budget about 3% above.
-  "extensions/sample-data": { js: 17_250, css: 2900 },
+  "extensions/sample-data": { js: 17_900, css: 2900 }, // X40 templates: js 17,358 B gzip measured on main (98c257d) already over its 17,250 budget before this merge (not caused by X39); raised to 17,900 (about 3% above)
   // M9.6 Migration (nebula.migrate): list, five step wizard, query and dashboard tools, thirteen commands; kit shared via import map.
   // X25.21 (lane F): source and importer tiles, startFrom/startImporter, default target: 13,084 B JS and 3,075 B CSS gzip measured, budgets 13,000 to 13,400 and 3,000 to 3,200
   "extensions/migrate": { js: 13_900, css: 3_400 }, // X30.2 (Help link on the list and the wizard): js 13229 to 13490 B, css 3168 to 3311 B gzip measured

@@ -71,7 +71,7 @@ function Appearance() {
     <div data-testid="settings-appearance">
       <Choice testid="set-mode" label="Colour scheme" hint="Follow the system, or always light or dark." value={mode} options={[["system", "System"], ["light", "Light"], ["dark", "Dark"]]}
         onPick={(v) => { setMode(v); run("theme.mode", { mode: v }); }} />
-      <Choice testid="set-density" label="Density" hint="Compact fits more rows on a screen; comfortable adds air." value={density} options={[["default", "Default"], ["compact", "Compact"], ["comfortable", "Comfortable"]]}
+      <Choice testid="set-density" label="Density" hint="Default and Compact keep Explorer, Metrics, Traces and Dashboards tight (more rows and panels on a screen); Comfortable gives them more air. Phones always keep the roomy layout." value={density} options={[["default", "Default"], ["compact", "Compact"], ["comfortable", "Comfortable"]]}
         onPick={(v) => { setDensity(v); run("density.set", { density: v }); }} />
       <p class="nbv-muted">These choices are stored in this browser only. The same two switches are in the theme menu in the top bar.</p>
     </div>
