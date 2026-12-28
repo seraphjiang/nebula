@@ -932,3 +932,7 @@ Recommended order across the three: X43.2 and X43.3 first (so new services are b
 ### Reviewer pass 78 (2026-12-28)
 - [x] R78-01 (major) `isAgentAdminWrite` body inspection bypassed by duplicate JSON keys (JSON.parse keeps last, Go merges). Fixed: every `/v1/config` write needs `agent:admin`, body never inspected; test with duplicate-key bodies (packages/sdk/test/host.test.mjs).
 - [x] R78-02 (minor) the 250 ms unattributed-failure hold kept its slot of the global in-flight bound. Fixed: the slot is released before the wait (core/server/scheduler/trigger.go).
+
+### Reviewer pass 80 (2026-12-28)
+- [ ] R80-01 (minor, major before bind routes ship) service identity binding does not re-check the level: a binding made at `open` still mints after the level is raised. `Principal` pends with `level_raised` and caps validity at `ApprovedAt + LevelLifetime[current]`. Owner: X35.3d branch, first.
+- [ ] R80-02 (nit) `Review` compares the supplied hash, not the subject's current hash. Owner: X35.3d branch.
