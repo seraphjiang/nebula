@@ -31,7 +31,7 @@ func init() {
 					return httpapi.Module{}, nil, err
 				}
 			}
-			var dir authz.Directory
+			var dir authz.Directory = builtinDirectory{} // no identity module: only the built in roles are groups, nobody can be named
 			var namer accessapi.Namer
 			if env.Services != nil && env.Services.Identity != nil {
 				d := identityDirectory{env.Services.Identity}
@@ -88,4 +88,12 @@ func auditFor(s *Services) authz.Auditor {
 		return nil // no auditor: the engine refuses to change a grant (fail closed)
 	}
 	return strictAudit{s}
+}
+
+// builtinDirectory is the directory of a server without the identity module: people cannot be resolved (so cannot be shared with by
+// name), the built in roles are the groups.
+type builtinDirectory struct{}
+
+func (builtinDirectory) ResolvePrincipal(_ context.Context, _ string, kind authz.Kind, name string) (string, bool, error) {
+	return name, kind == authz.KindGroup && auth.IsBuiltinRole(name), nil
 }

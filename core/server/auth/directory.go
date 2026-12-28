@@ -33,3 +33,7 @@ func (s *Service) HasRole(ctx context.Context, tenantID, name string) (bool, err
 	_, ok := tab[name]
 	return ok, nil
 }
+
+// IsBuiltinRole reports one of the built in role names (admin, editor, member, viewer). A server without the identity module
+// (static tokens, a trusted proxy only) still has these roles, so they are the groups it can share with.
+func IsBuiltinRole(name string) bool { _, ok := builtinRoles[name]; return ok }

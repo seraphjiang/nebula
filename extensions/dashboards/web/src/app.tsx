@@ -6,6 +6,7 @@ import { DataToolbar, ErrorState, RangePicker, RowMenu, ToolbarGroup } from "@ne
 import { Grid } from "./grid";
 import { PanelDialog, VariablesDialog } from "./panel-editor";
 import { PanelViz, resolveType } from "./viz-adapter";
+import { ShareDialog, readAccess, type Access } from "./share";
 import { DEFAULT_RANGE, rangeError, rangeLabel, type Range } from "../../../_shared/src/timerange";
 import { errText, useDatasources } from "../../../_shared/src/hooks";
 import { ago } from "../../../_shared/src/ago";
@@ -101,6 +102,7 @@ function DashboardList({ ctx }: { ctx: ExtensionContext }) {
   const [text, setText] = useState("");
   const [impErrs, setImpErrs] = useState<string[]>([]);
   const [del, setDel] = useState<Saved | null>(null);
+  const [sharing, setSharing] = useState<Saved | null>(null);
   const [shared, setShared] = useState(false);
   const [templates, setTemplates] = useState<Tpl[]>([]);
   const [busy, setBusy] = useState(false);
@@ -258,8 +260,9 @@ function DashboardList({ ctx }: { ctx: ExtensionContext }) {
                       { id: "open", label: "Open", icon: "external", onSelect: () => ctx.ui.navigate("/dashboards/" + d.id) },
                       { id: "edit", label: "Edit layout", icon: "settings", onSelect: () => ctx.ui.navigate("/dashboards/" + d.id + "?edit=1") },
                       { id: "export", label: "Export JSON", icon: "copy", onSelect: () => exportOne(d) },
+                      ...(d.scope === "user" || isAdmin(ctx) ? [{ id: "share", label: "Share…", icon: "user", testId: `db-share-${d.id}`, onSelect: () => setSharing(d) }] : []),
                       "separator",
-                      { id: "delete", label: "Delete", icon: "trash", danger: true, testId: `db-delete-${d.id}`, onSelect: () => setDel(d) },
+                      ...(d.scope === "user" || isAdmin(ctx) ? [{ id: "delete", label: "Delete", icon: "trash", danger: true, testId: `db-delete-${d.id}`, onSelect: () => setDel(d) }] : []),
                     ]} />
                   </li>
                 ))}
@@ -278,6 +281,7 @@ function DashboardList({ ctx }: { ctx: ExtensionContext }) {
         <textarea class="qe-json" rows={10} aria-label="Dashboard JSON" value={text} onInput={(e) => setText((e.currentTarget as HTMLTextAreaElement).value)} />
         <ul class="qe-errs" role={impErrs.length ? "alert" : undefined}>{impErrs.map((e, i) => <li class="nb-error" key={i}>{e}</li>)}</ul>
       </Dialog>
+      {sharing && <ShareDialog ctx={ctx} id={sharing.id} name={sharing.name} onClose={() => setSharing(null)} />}
       <Dialog open={!!del} onClose={() => setDel(null)} title={`Delete ${del?.name ?? ""}?`} description="The dashboard and its panels are removed for you. Export it first if you may want it back."
         actions={<><Button variant="ghost" onClick={() => setDel(null)}>Cancel</Button><Button variant="danger" data-testid="db-delete-confirm" loading={busy} onClick={() => void remove()}>Delete dashboard</Button></>}>{null}</Dialog>
     </div>
@@ -291,6 +295,8 @@ function DashboardView({ ctx, id }: { ctx: ExtensionContext; id: string }) {
   const [dash, setDash] = useState<DashboardV2 | null>(null);
   const [scope, setScope] = useState<Scope>("user");
   const [missing, setMissing] = useState(false);
+  const [access, setAccess] = useState<Access | null>(null); // what the server says this person may do with it (X36.5a); null = not known
+  const [sharing, setSharing] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [editing, setEditing] = useState(() => new URLSearchParams(location.search).has("edit"));
   const [tick, setTick] = useState(0);
@@ -323,6 +329,7 @@ function DashboardView({ ctx, id }: { ctx: ExtensionContext; id: string }) {
     })();
     return () => { live = false; };
   }, [ctx, id, reload]);
+  useEffect(() => { if (dash) void readAccess(ctx, id).then(setAccess, () => setAccess(null)); }, [ctx, id, dash?.id, scope]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!dash) return;
     const d = ctx.agent?.publishContext?.("dashboard", { id: dash.id, name: dash.name, timeRange: dash.timeRange, panels: dash.panels.map((q) => ({ id: q.id, title: q.title, viz: q.viz.type, datasourceId: q.queries[0]?.datasourceId })) });
@@ -365,13 +372,16 @@ function DashboardView({ ctx, id }: { ctx: ExtensionContext; id: string }) {
   const sameWhy = failed.length > 1 && failed.every((q) => fails[q.id] === fails[failed[0]!.id]) ? fails[failed[0]!.id] : "";
   const needs = neededTypes(dash.panels, (t, v) => resolveType(ctx, t, v).status);
   const admin = isAdmin(ctx);
-  const readOnly = scope === "tenant" && !admin; // shared templates are changed by admins; everyone else saves a copy
+  // The server decides (owner, grants, the admin's role on workspace dashboards); the old rule only stands in when it could not be asked.
+  const readOnly = access ? !access.mine.includes("write") : scope === "tenant" && !admin;
+  const canShare = !!access && (access.mine.includes("share") || access.mine.includes("admin"));
   return (
     <div class="db" data-testid="dashboard">
       <PageHeader title={dash.name} breadcrumbs={[{ label: "Dashboards", onClick: () => ctx.ui.navigate("/dashboards") }, { label: dash.name }]}
-        description={<>{n} {n === 1 ? "panel" : "panels"}{scope === "tenant" ? <> <i class="db-dot" aria-hidden="true">·</i> shared</> : null}{dash.updatedAt ? <> <i class="db-dot" aria-hidden="true">·</i> saved {ago(dash.updatedAt)}</> : null}</>}
+        description={<>{n} {n === 1 ? "panel" : "panels"}{scope === "tenant" ? <> <i class="db-dot" aria-hidden="true">·</i> <span data-testid="db-access-state">{access?.ownedByMe === false && !access.workspace ? (readOnly ? "shared with you to view" : "shared with you to edit") : "shared"}</span></> : null}{dash.updatedAt ? <> <i class="db-dot" aria-hidden="true">·</i> saved {ago(dash.updatedAt)}</> : null}</>}
         actions={<>
           <Button variant="outline" onClick={() => setExp(true)}>Export</Button>
+          {canShare && <Button variant="outline" data-testid="db-share" onClick={() => setSharing(true)}><Icon name="user" size={14} />Share</Button>}
           {readOnly ? <Button variant="outline" data-testid="db-copy" onClick={() => void (async () => { const c = { ...dash, id: newId(dash.name), name: dash.name + " (copy)", updatedAt: new Date().toISOString() }; try { await ctx.storage.set("user", DASH_PREFIX + c.id, c); ctx.ui.navigate("/dashboards/" + c.id + "?edit=1"); } catch (e) { setErr(errText(e)); } })()}>Save a copy</Button> : <>
             <Button variant={editing ? "secondary" : "outline"} aria-pressed={editing} onClick={() => setEditing((e) => !e)}>{editing ? "Done editing" : "Edit"}</Button>
             {(editing || dirty) && <Button onClick={() => void save()} disabled={!dirty}>Save</Button>}</>}
@@ -424,6 +434,7 @@ function DashboardView({ ctx, id }: { ctx: ExtensionContext; id: string }) {
         ) : null} />
       {editPanel && <PanelDialog ctx={ctx} panel={editPanel.panel} isNew={editPanel.isNew} dss={ds.list} variables={dash.variables} values={values} range={dash.timeRange} onClose={() => setEditPanel(null)}
         onSave={(q) => { change((d) => ({ ...d, panels: d.panels.some((x) => x.id === q.id) ? d.panels.map((x) => (x.id === q.id ? { ...x, ...q, x: x.x, y: x.y, w: x.w, h: x.h } : x)) : addPanel(d.panels, q) })); setEditPanel(null); }} />}
+      {sharing && <ShareDialog ctx={ctx} id={dash.id} name={dash.name} onClose={() => setSharing(false)} onChanged={setAccess} />}
       {editVars && <VariablesDialog variables={dash.variables} onClose={() => setEditVars(false)} onSave={(v: Variable[]) => { change((d) => ({ ...d, variables: v })); setEditVars(false); }} />}
       <Dialog open={exp} onClose={() => setExp(false)} title="Export dashboard" description="Versioned JSON. Import it on any Nebula to get a copy; it lists the visualization types it needs."
         actions={<><Button variant="ghost" onClick={() => setExp(false)}>Close</Button><Button onClick={() => download(dash)}>Download file</Button></>}>
