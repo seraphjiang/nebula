@@ -20,7 +20,11 @@ Counts at the time of writing (X20.3). Go and node counts are declared tests (a 
 
 Total: about 1050 tests. Only the dev stack ones need containers: the 6 Go and 3 Playwright tests gated by `NEBULA_DEVDATA=1` (`npm run devdata:up`, then `npm run test:devdata` for Go and `NEBULA_DEVDATA=1 npm run test:ui:e2e` for the browser ones; CI runs the Go ones in the `datastack` job). Everything else uses fakes on `127.0.0.1`.
 
-`npm test` runs everything except the dev stack ones, in order: contract, typecheck, unit, UI kit, builds, views, Go, node e2e, UI harness, vanilla.
+`npm test` runs everything except the dev stack ones as parallel groups (`tests/groups.json`, `docs/TEST-RUNNER.md`: DAG scheduler, load aware, logs under `reports/test-runner/`, one summary table, JUnit and JSON). `npm run test:serial` is the old one-after-the-other chain (contract, typecheck, unit, UI kit, builds, views, Go, node e2e, UI harness, vanilla) and the reference: `npm run test:parity` proves both run the same tests. `npm run test:group -- <ids>` and `npm run test:changed` run subsets.
+
+**Fail fast order (X31).** Cheap deterministic checks run first, the slow browser stage last: contract, typecheck, unit, UI kit, shell build, views and the size and budget tests (`tests/views/size.test.mjs`, `shell-gzip-ratchet.test.mjs`), extension builds, security scan, ux ratchet, then Go, then node e2e, then `test:ui:e2e` (about 3 to 5 minutes) and the vanilla Playwright run. `test:serial` is in that order and stops at the first red step. The parallel runner starts the cheap groups (tier 0) before Go (tier 1) and the browser groups (tier 2), and when a cheap group is red it does not start the browser tier: those groups are listed `not-run` and the run is red (`--keep-going` runs them anyway). `NEBULA_TEST_SERIAL=1 npm test` runs the serial chain.
+
+**`npm run test:quick`** runs only the cheap groups (the ones marked `quick` in `tests/groups.json`, also `node scripts/test.mjs --quick`; serial twin `test:quick:serial`) for use while editing; it is not a replacement for `npm test` before a commit. Timing is in `docs/CI.md`.
 
 ## Suites and how to run subsets
 

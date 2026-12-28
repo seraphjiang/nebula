@@ -114,17 +114,19 @@ test("sparkline needs at least two points", () => {
   assert.match(sparkline([1, 2, 3]), /polyline/);
 });
 
-test("the CI workflow runs every step of `npm test`, pins actions by commit SHA (version in a comment) and never hard-codes the repository", () => {
+test("the CI workflow runs the groups of `npm test` as a matrix, checks parity, pins actions by commit SHA (version in a comment) and never hard-codes the repository", () => {
   const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
   const wf = readFileSync(new URL("../../.github/workflows/ci.yml", import.meta.url), "utf8");
-  // If someone adds a step to `npm test`, this fails until ci.yml runs it too.
-  const steps = [...pkg.scripts.test.matchAll(/npm run (\S+)/g)].map((m) => m[1]);
-  assert.deepEqual(steps, ["test:contract", "typecheck", "test:unit", "test:ui", "build:shell", "test:views", "build:ext", "test:security", "test:go", "test:e2e", "test:ui:e2e", "test:ux", "test:vanilla"]);
-  const needle = { "test:contract": "tests/contract/check.mjs", typecheck: "npm run typecheck", "test:unit": "packages/sdk/test/host.test.mjs", "test:ui": "ui:test", "build:shell": "npm run build:shell", "test:views": "npm run test:views",
-    "build:ext": "npm run build:ext", "test:security": "npm run test:security", "test:go": "go test -race", "test:e2e": "tests/e2e/shell.test.mjs", "test:ui:e2e": "npm run test:ui:e2e", "test:ux": "npm run test:ux", "test:vanilla": "npm run test:vanilla" };
-  for (const st of steps) assert.ok(wf.includes(needle[st]), `ci.yml must run ${st} (${needle[st]})`);
-  assert.ok(wf.includes("go vet ./...") && wf.includes("gofmt -l"), "ci.yml must run the gofmt and vet checks of test:go");
-  assert.ok(pkg.scripts["test:unit"].includes("scripts/ci/ci.test.mjs") && wf.includes("scripts/ci/ci.test.mjs"));
+  // The serial reference chain keeps the old steps; `npm test` is the parallel runner over the same groups (docs/TEST-RUNNER.md).
+  const steps = [...pkg.scripts["test:serial"].matchAll(/npm run (\S+)/g)].map((m) => m[1]);
+  assert.deepEqual(steps, ["test:contract", "typecheck", "test:unit", "test:ui", "build:shell", "test:views", "build:ext", "test:security", "test:ux", "test:go", "test:e2e", "test:ui:e2e", "test:vanilla"]); // cheap checks first, the browser stages last (X31, docs/TESTING.md)
+  assert.equal(pkg.scripts.test, "node scripts/test.mjs");
+  // The matrix comes from the manifest, so it is the same set of groups by construction; the parity job proves they cover the serial chain.
+  assert.ok(wf.includes("node scripts/test.mjs --matrix") && wf.includes("fromJson(needs.plan.outputs.groups)"), "ci.yml builds its matrix from tests/groups.json");
+  assert.ok(wf.includes("node scripts/test.mjs --check-parity --deep"), "ci.yml runs the parity check");
+  assert.ok(wf.includes('node scripts/test.mjs "$GROUP"'), "each matrix job runs its group through the runner");
+  assert.ok(pkg.scripts["test:unit"].includes("scripts/ci/ci.test.mjs") && pkg.scripts["test:unit"].includes("tests/unit/test-runner.test.mjs"));
+  assert.ok(wf.includes("security-scan.mjs --format sarif") && wf.includes("matrix.group == 'ux'"), "the SARIF report and the browser for the ux group stay in ci.yml");
   for (const f of ["ci.yml", "perf.yml"]) {
     const t = readFileSync(new URL(`../../.github/workflows/${f}`, import.meta.url), "utf8");
     for (const m of t.matchAll(/uses:\s*(\S+)/g)) assert.match(m[1], /^\.\//.test(m[1]) ? /^\.\// : /@[0-9a-f]{40}$/, `${f}: ${m[1]} must be pinned to a full commit SHA`);
@@ -136,7 +138,7 @@ test("the CI workflow runs every step of `npm test`, pins actions by commit SHA 
 test("the vanilla job is its own job and gates the build and docker jobs", () => {
   const wf = readFileSync(new URL("../../.github/workflows/ci.yml", import.meta.url), "utf8");
   const job = wf.slice(wf.indexOf("\n  vanilla:"), wf.indexOf("\n  datastack:"));
-  assert.ok(job.includes("npm run test:vanilla") && job.includes('NEBULA_REQUIRE_BROWSER: "1"'), "vanilla job runs the suite and requires the browser");
+  assert.ok(job.includes("node scripts/test.mjs vanilla-guard vanilla-e2e") && job.includes('NEBULA_REQUIRE_BROWSER: "1"'), "vanilla job runs the suite and requires the browser");
   assert.equal((wf.match(/needs: \[test, vanilla\]/g) || []).length, 2, "build and docker wait for the vanilla suite");
 });
 

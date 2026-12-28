@@ -5,21 +5,16 @@ that anyone can read without logging in. Everything here uses synthetic data onl
 scripts names a real host, account or path: the repository slug always comes from `github.repository`.
 
 ## What runs (`.github/workflows/ci.yml`)
-`npm test` is `contract, typecheck, unit, ui, build:shell, build:ext, go, e2e`. The `test` job runs exactly those
-steps, one by one, with `if: !cancelled()` so a red step never hides the others. A test in `scripts/ci/ci.test.mjs`
-fails when a step is added to `npm test` and not to `ci.yml`.
+`npm test` is the parallel runner (`scripts/test.mjs`, groups in `tests/groups.json`, design `docs/TEST-RUNNER.md`). The `groups` job is a
+matrix with one job per group (the ids come from `node scripts/test.mjs --matrix`, so a new group needs no edit of `ci.yml`); `parity` runs
+`node scripts/test.mjs --check-parity --deep` (the serial chain `npm run test:serial` and the groups run exactly the same test units, and the
+Playwright shards cover every spec once); the `test` job collects the group reports (`scripts/ci/collect-groups.mjs`) into the single
+`ci-reports` artifact and the job summary, adds the SARIF report of the security scan, and is red when any group or the parity job was.
+Groups: contract, typecheck (two parts), unit, UI kit, visualization packs, views, shell size budget and gzip ratchet, security scan, ux
+ratchet, Go (lint and tests in parts, `-race`), browser e2e (node:test, five parts), the Playwright harness (four shards), vanilla.
+`scripts/ci/ci.test.mjs` fails when the serial chain loses a step or `ci.yml` stops using the runner.
 
-| Step | Report |
-|---|---|
-| OpenAPI, manifest schema, SDK type contract | `reports/check-contract.xml` |
-| `tsc` on sdk, shell, extensions | `reports/check-typecheck.xml` |
-| Node unit tests (sdk host, perf tooling, CI tooling) | `reports/unit.xml` (`node --test --test-reporter=junit`) |
-| UI package tests | `reports/ui.xml` (via `NEBULA_JUNIT_FILE`, see `packages/ui/scripts/test.mjs`) |
-| Shell and sample extension build | `reports/check-build.xml` |
-| Security scan: scanner tests plus the gate over the repository and every extension (`npm run test:security`); SARIF in `reports/security/` | `reports/check-security.xml` |
-| gofmt and `go vet` | `reports/check-go-lint.xml` |
-| Go tests with `-race`, atomic coverage | `reports/go.json` (`go test -json`) converted to `reports/go.xml` |
-| Browser e2e: real binary, headless Chromium (Playwright browser installed in the job) | `reports/e2e.xml` |
+**Local wall clock (X31, 16 vCPU box, `docs/perf/test-runner.md`).** The serial chain took 701 s (steps timed one after the other), `npm test` (parallel, `--keep-going`) 311 s, 2.25x; the first run after the merge took 420 s under more load. `npm run test:quick` takes about 50 s. The chain is ordered cheap first (contract, typecheck, unit, UI kit, views and size budgets, shell gzip ratchet, security, ux ratchet, Go, node e2e, Playwright harness, vanilla), and the runner holds the browser stage back when a cheap group is red.
 
 `NEBULA_REQUIRE_BROWSER=1` is set in CI so a missing Chromium fails the e2e suite instead of skipping it.
 

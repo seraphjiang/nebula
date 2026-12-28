@@ -1,8 +1,8 @@
 // Theme contract (docs/THEMING.md): every theme file defines every token of the kit and keeps WCAG AA contrast, is plain CSS (no logic),
 // and a new theme needs no code change anywhere.
-import { test } from "node:test";
+import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { check, readTokens } from "../../packages/ui/scripts/contrast.mjs";
@@ -45,10 +45,13 @@ test("the contract can fail: a theme with a missing token or a washed-out colour
 });
 
 test("the build ships every theme file and lists it; a theme is picked up by name only", async () => {
-  await buildShell();
-  const idx = JSON.parse(readFileSync(join(root, "dist/shell/themes/index.json"), "utf8")).themes;
+  mkdirSync(join(root, "dist"), { recursive: true });
+  const out = mkdtempSync(join(root, "dist/theme-shell-")); // own build output: never wipes the dist/shell other groups read (docs/TEST-RUNNER.md)
+  await buildShell(root, { out });
+  after(() => rmSync(out, { recursive: true, force: true }));
+  const idx = JSON.parse(readFileSync(join(out, "themes/index.json"), "utf8")).themes;
   assert.deepEqual(idx.map((t) => t.id), ["nebula", ...files.map((f) => f.replace(/\.css$/, ""))]);
-  for (const f of files) assert.equal(readFileSync(join(root, "dist/shell/themes", f), "utf8"), readFileSync(join(themeDir, f), "utf8"));
+  for (const f of files) assert.equal(readFileSync(join(out, "themes", f), "utf8"), readFileSync(join(themeDir, f), "utf8"));
 });
 
 test("the shell code does not mention any theme by name (adding a theme never touches logic)", () => {

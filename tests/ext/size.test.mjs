@@ -1,5 +1,7 @@
 // Bundle size budgets (gzip) for the sample extensions. Numbers are printed so CI logs and reports show them.
-import { test } from "node:test";
+import { test, after } from "node:test";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import assert from "node:assert/strict";
 import { buildExt } from "../../scripts/build.mjs";
 
@@ -52,9 +54,12 @@ const BUDGET = {
   // X30.1 Help (nebula.help): topic list, article with video and transcript, safe markdown parser and renderer, search, ? key, three commands. Measured 6346 B JS / 2607 B CSS gzip.
   "extensions/help": { js: 8_400, css: 3_300 }, // X25.51 (caption line under the video, file duration, breadcrumbs, sticky story step): js 8139 B, css 3110 B gzip measured; // X25.46 "No guide" notice, coverage sentence and page name: js 7866 B, css 2968 B gzip measured; // X30.5 story mode (timeline, steps, keys, story parser): 6346 to 7500 B JS, 2607 to 2943 B CSS gzip measured
 };
+// Builds into its own directory: the size tests never rewrite extensions/*/web/index.js that other groups read (docs/TEST-RUNNER.md).
+const scratch = (() => { const root = join(import.meta.dirname, "../.."); mkdirSync(join(root, "dist"), { recursive: true }); return mkdtempSync(join(root, "dist/extsize-")); })();
+after(() => rmSync(scratch, { recursive: true, force: true }));
 for (const [dir, b] of Object.entries(BUDGET)) {
   test(`${dir} stays within its bundle budget`, async () => {
-    const out = await buildExt(dir);
+    const out = await buildExt(dir, undefined, { outDir: join(scratch, dir.replace(/\W/g, "_")) });
     const js = out.find((s) => s.file === "index.js"), css = out.find((s) => s.file === "index.css");
     console.log(`# size ${dir}: js ${js.bytes} B (${js.gzip} B gzip, budget ${b.js}), css ${css.bytes} B (${css.gzip} B gzip, budget ${b.css})`);
     assert.ok(js.gzip <= b.js, `${dir} index.js is ${js.gzip} B gzip, budget ${b.js}`);

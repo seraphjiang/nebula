@@ -47,6 +47,9 @@ const paste = (page, selector, { image, svg, text }) => page.evaluate(async ({ s
 }, { selector, image, svg, text, mk: pngBlobScript.toString() });
 
 test.describe("Feedback extension", () => {
+  // The tests share one server and some count what the earlier ones left (the first expects exactly one item), so they run in file order in one worker:
+  // under fullyParallel they pass or fail by how the workers happen to split them, which differs per shard (docs/TEST-RUNNER.md).
+  test.describe.configure({ mode: "serial" });
   test("anyone can send from any page: capture without a prompt, blur, page details are opt-in, the admin reads it", async ({ browser }) => {
     const { page, context } = await openOn(browser, srv.url, "editor", "acme", "/");
     await openDialog(page);
@@ -186,6 +189,7 @@ test.describe("Feedback extension", () => {
     for (const [cat, text] of [["idea", "Please add a dark theme for charts"], ["question", "How do I share a dashboard?"], ["bug", "The sidebar flickers on resize"]]) {
       expect((await api(adminToken, "POST", "/v1/feedback", { category: cat, text, route: "/dashboards" })).status).toBe(201);
     }
+    const triagedBefore = (await api(adminToken, "GET", "/v1/feedback")).body.items.filter((i) => i.status === "triaged").length;
     const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/feedback");
     const rows = page.getByTestId("feedback-table").locator("tbody tr");
     await expect(rows.first()).toBeVisible();
@@ -201,6 +205,7 @@ test.describe("Feedback extension", () => {
     await page.getByTestId("f-kind-question").click();
     await expect(rows).toHaveCount(1);
     await page.getByTestId("f-kind-all").click();
+    await expect(rows).toHaveCount(total); // wait for the full list before focusing a row: focusing during the re-render lost the focus (failed about one run in three)
     // keyboard: arrows move between rows, Enter opens
     await rows.first().locator("[data-open]").focus();
     await page.keyboard.press("ArrowDown");
@@ -215,7 +220,7 @@ test.describe("Feedback extension", () => {
     await expect(page.getByTestId("notes")).toContainText("<b>soon</b>");
     await page.getByTestId("back").click();
     await page.getByTestId("f-triaged").click();
-    await expect(rows).toHaveCount(1);
+    await expect(rows).toHaveCount(triagedBefore + 1); // relative: another test of this file may have triaged an item on the same server
     // export downloads a CSV
     const dl = page.waitForEvent("download");
     await page.getByTestId("export").click();
