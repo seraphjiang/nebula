@@ -973,3 +973,7 @@ Recommended order across the three: X43.2 and X43.3 first (so new services are b
 - [ ] R83-01 (major) a timeout retries a started `workflow.run` that has effects (3 starts with retryMax 2): the handler's final decision must override the engine's timeout retry rule. Owner: scheduler agent, small branch first.
 - [ ] R83-02 (minor) `StartScheduled` links the idempotency key after the INSERT: concurrent calls leave orphan queued rows and extra audit rows. Write the key in the INSERT.
 - [ ] R83-03 (nit) scheduled and manual runs share `RunsPerDay`; a full per-tenant pending list drops its oldest occurrence silently.
+
+### Reviewer pass 84 (2026-12-28)
+- [ ] R84-01 (minor) `workflow.run` job timeout is generic (5 min, ceiling 15) while the workflow may run up to `run.maxRuntimeMs`; an effectful workflow is cut final. Derive the timeout from the definition at create/approve, keep it in the approved hash, refuse a smaller explicit value (422 naming both), show it in the approve dialog. Owner: X35.4b branch.
+- [ ] R84-02 (nit) a graceful-shutdown stop shows as failed/executor_lost; show `cancelled (server stopped)`. Owner: X35.4b branch.
