@@ -32,6 +32,8 @@ import (
 const credPrefix = "nbsi_"
 
 const (
+	maxDelayed      = 64          // failing requests held in a flood delay at once (R75-04): more are refused without waiting
+	touchEvery      = time.Minute // use tracking writes at most once a minute per credential
 	maxTokenLen     = 1024
 	maxGrace        = 24 * time.Hour
 	failWindowAlarm = 100
@@ -247,11 +249,13 @@ func (a *Authenticator) Authenticate(r *http.Request) (tenant.Principal, bool) {
 	ctx, now := r.Context(), s.o.Now()
 	addr := s.src.Addr(r)
 	bucket := Bucket(addr)
-	if s.addrFails.blocked(bucket, now) { // refused before any lookup; valid requests are never counted, but a blocked source gets nothing
-		if s.failRow.allow("blocked|"+bucket, now) {
-			s.auditSystem(ctx, "", "serviceidentity.auth.fail", "source/"+bucket, "denied", map[string]any{"reason": "source_blocked"})
-		}
-		return tenant.Principal{}, false
+	// A source with 20 failures in 10 minutes is refused for 10 minutes. Behind a shared egress address (a NAT, a CI runner pool) that also
+	// refuses a valid credential: the cost of cheap pre authentication limits, documented in SERVICE-IDENTITIES 8. The one way out is the
+	// identity's allowed source list (R75-03): a correct secret from an address inside the list is served even while the address is
+	// blocked. Everything else from a blocked address is refused and no longer counted or delayed.
+	blocked := s.addrFails.blocked(bucket, now)
+	if blocked && s.failRow.allow("blocked|"+bucket, now) {
+		s.auditSystem(ctx, "", "serviceidentity.auth.fail", "source/"+bucket, "denied", map[string]any{"reason": "source_blocked"})
 	}
 	kid, claims, secret, ok := parseToken(tok)
 	if !ok {
@@ -288,6 +292,9 @@ func (a *Authenticator) Authenticate(r *http.Request) (tenant.Principal, bool) {
 		a.refused(r, cred, reason)
 		return tenant.Principal{}, false
 	}
+	if blocked && len(x.AllowedSources) == 0 { // recordCheck proved the address is inside the list when there is one
+		return tenant.Principal{}, false
+	}
 	if a.routes == nil || !a.routes(r.Pattern) { // closed by default: the operation must be marked x-nebula-service
 		if s.routeRow.allow("route|"+kid, now) {
 			s.auditSystem(ctx, cred.tenant, "serviceidentity.auth.refused_route", "serviceidentity/"+x.ID, "denied", map[string]any{"kid": kid, "route": r.Pattern})
@@ -302,7 +309,7 @@ func (a *Authenticator) Authenticate(r *http.Request) (tenant.Principal, bool) {
 	if err != nil {
 		return tenant.Principal{}, false
 	}
-	s.db.touchCred(ctx, kid, bucket+" "+uaClass(r.UserAgent()), now)
+	s.touch(ctx, kid, bucket+" "+uaClass(r.UserAgent()), now)
 	return p, true
 }
 
@@ -359,6 +366,9 @@ func (s *Service) recordCheck(ctx context.Context, c *Credential, x *Identity, s
 // flood, and writes one aggregated audit row per kid or address per minute.
 func (a *Authenticator) fail(r *http.Request, bucket, kid, tenantID, reason string) {
 	s, ctx, now := a.s, r.Context(), a.s.o.Now()
+	if s.addrFails.blocked(bucket, now) {
+		return // already refused: neither counted again nor delayed
+	}
 	s.addrFails.add(bucket, now)
 	flood := false
 	if kid != "" {
@@ -376,8 +386,11 @@ func (a *Authenticator) fail(r *http.Request, bucket, kid, tenantID, reason stri
 		}
 		s.auditSystem(ctx, tenantID, "serviceidentity.auth.fail", "credential/"+kid, "denied", d)
 	}
-	if flood { // delay only the failing request; a request whose secret verifies never gets here
+	if flood && s.delayed.Add(1) <= maxDelayed { // delay only the failing request; a request whose secret verifies never gets here
 		s.o.Sleep(ctx, s.o.FailDelay)
+	}
+	if flood {
+		s.delayed.Add(-1)
 	}
 }
 
@@ -386,5 +399,55 @@ func (a *Authenticator) refused(r *http.Request, c *Credential, reason string) {
 	s, now := a.s, a.s.o.Now()
 	if s.routeRow.allow("refused|"+c.Kid+"|"+reason, now) {
 		s.auditSystem(r.Context(), c.tenant, "serviceidentity.auth.refused", "serviceidentity/"+c.identity, "denied", map[string]any{"kid": c.Kid, "reason": reason})
+	}
+}
+
+// touch records a use. The database is written at most once a minute per credential and carries the uses counted since (R75-04), so a busy
+// caller costs no write per request. Pending counts are written when the service closes.
+func (s *Service) touch(ctx context.Context, kid, from string, now time.Time) {
+	s.touchMu.Lock()
+	t := s.touches[kid]
+	if t == nil {
+		if len(s.touches) >= 50000 { // bounded: a full table writes through
+			s.touchMu.Unlock()
+			s.db.touchCred(ctx, kid, from, now, 1)
+			return
+		}
+		t = &touchState{}
+		s.touches[kid] = t
+	}
+	t.pending++
+	t.from, t.at = from, now
+	flush := t.last.IsZero() || now.Sub(t.last) >= touchEvery
+	n := t.pending
+	if flush {
+		t.last, t.pending = now, 0
+	}
+	s.touchMu.Unlock()
+	if flush {
+		s.db.touchCred(ctx, kid, from, now, n)
+	}
+}
+
+type touchState struct {
+	last    time.Time
+	at      time.Time
+	from    string
+	pending int
+}
+
+// flushTouches writes the uses not yet in the database.
+func (s *Service) flushTouches() {
+	s.touchMu.Lock()
+	todo := map[string]touchState{}
+	for k, t := range s.touches {
+		if t.pending > 0 {
+			todo[k] = *t
+			t.pending = 0
+		}
+	}
+	s.touchMu.Unlock()
+	for k, t := range todo {
+		s.db.touchCred(context.Background(), k, t.from, t.at, t.pending)
 	}
 }

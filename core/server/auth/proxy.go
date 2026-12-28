@@ -79,10 +79,10 @@ func (s *Service) proxyUser(ctx context.Context, tid string, id httpapi.ProxyIde
 			return nil, err
 		}
 		name := strings.ToLower(strings.TrimSpace(id.Display))
-		if !validName(name) {
+		if !s.usernameAllowed(ctx, tid, name) {
 			name = strings.ToLower(id.Subject)
 		}
-		if !validName(name) {
+		if !s.usernameAllowed(ctx, tid, name) { // R75-02: the display name and the subject both failed the shared check (svc: prefix, a service identity's name)
 			name = "proxy:" + hashSecret(id.Subject)[:16]
 		}
 		if exists, _ := s.userByName(ctx, tid, name); exists != nil {

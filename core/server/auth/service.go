@@ -69,15 +69,17 @@ type Config struct {
 
 // Service holds all identity state.
 type Service struct {
-	cfg     Config
-	db      *sql.DB
-	log     *slog.Logger
-	now     func() time.Time
-	hp      hashParams
-	tokRate map[string][]time.Time // user -> token mint times, for the per minute limit
-	tokSeen map[string]int64       // token id -> last_used_at written, to bound write amplification
-	sem     chan struct{}          // bounds concurrent argon2 work (memory)
-	oidc    *oidcClient
+	reservedMu   sync.RWMutex
+	reservedName func(ctx context.Context, tenantID, name string) bool // see SetReservedUsername
+	cfg          Config
+	db           *sql.DB
+	log          *slog.Logger
+	now          func() time.Time
+	hp           hashParams
+	tokRate      map[string][]time.Time // user -> token mint times, for the per minute limit
+	tokSeen      map[string]int64       // token id -> last_used_at written, to bound write amplification
+	sem          chan struct{}          // bounds concurrent argon2 work (memory)
+	oidc         *oidcClient
 
 	onUserRemoved []func(ctx context.Context, tenantID, userID string) error // erasure hooks (journeys, S-029)
 	onRevoked     []func(ctx context.Context, tenantID, userID string)       // sessions of a user ended by a reset or disable (workflow runs, R65-01)
@@ -251,6 +253,27 @@ var builtinRoles = map[string]Role{
 var nameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._@:-]{0,127}$`)
 
 func validName(n string) bool { return nameRe.MatchString(n) }
+
+// SetReservedUsername registers the check that says whether a name belongs to a service identity of the tenant (X35.3). The identity module
+// is built after this one, so it is attached later. An error in the check must answer true (fail closed).
+func (s *Service) SetReservedUsername(f func(ctx context.Context, tenantID, name string) bool) {
+	s.reservedMu.Lock()
+	s.reservedName = f
+	s.reservedMu.Unlock()
+}
+
+// usernameAllowed is the one check every way of creating a person goes through (CreateUser, OIDC and proxy just in time users, R75-02):
+// well formed, not under the svc: prefix and not the name of a service identity. It does not check that the name is free.
+func (s *Service) usernameAllowed(ctx context.Context, tenantID, name string) bool {
+	name = strings.ToLower(strings.TrimSpace(name))
+	if !validName(name) || strings.HasPrefix(name, "svc:") {
+		return false
+	}
+	s.reservedMu.RLock()
+	f := s.reservedName
+	s.reservedMu.RUnlock()
+	return f == nil || !f(ctx, tenantID, name)
+}
 
 func (s *Service) roleTable(ctx context.Context, tenantID string) (map[string]Role, error) {
 	return s.roleTableQ(ctx, s.db, tenantID)
@@ -473,8 +496,8 @@ func (s *Service) CreateUser(ctx context.Context, tenantID, username, password s
 	if !validName(username) {
 		return nil, apierr.Validation("invalid username", "Use letters, digits and . _ @ : - (max 128).")
 	}
-	if strings.HasPrefix(username, "svc:") { // reserved for service identities (X35.3, SERVICE-IDENTITIES 7): a person must never look like one
-		return nil, apierr.Validation("invalid username", "Names that start with svc: are reserved for service identities.")
+	if !s.usernameAllowed(ctx, tenantID, username) { // reserved for service identities (X35.3, SERVICE-IDENTITIES 7): a person must never look like one
+		return nil, apierr.Validation("invalid username", "Names that start with svc: or equal the name of a service identity are reserved.")
 	}
 	if err := validatePassword(password, username); err != nil {
 		return nil, apierr.Validation(err.Error(), "")

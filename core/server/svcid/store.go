@@ -258,8 +258,8 @@ func (d *db) lockCred(ctx context.Context, kid string, now time.Time) {
 	_, _ = d.ExecContext(ctx, `UPDATE si_credential SET locked_at=? WHERE kid=? AND locked_at=0`, ms(now), kid)
 }
 
-func (d *db) touchCred(ctx context.Context, kid, from string, now time.Time) {
-	_, _ = d.ExecContext(ctx, `UPDATE si_credential SET last_used_at=?, last_used_from=?, use_count=use_count+1 WHERE kid=?`, ms(now), from, kid)
+func (d *db) touchCred(ctx context.Context, kid, from string, now time.Time, n int) {
+	_, _ = d.ExecContext(ctx, `UPDATE si_credential SET last_used_at=?, last_used_from=?, use_count=use_count+? WHERE kid=?`, ms(now), from, n, kid)
 }
 
 func (d *db) kidExists(ctx context.Context, kid string) bool {

@@ -351,7 +351,7 @@ func (s *Service) oidcUser(ctx context.Context, c *idClaims, host string) (*User
 		if r := s.oidc.cfg.DefaultRole; r != "-" {
 			roles = []string{r}
 		}
-		if !validName(name) { // keep stored names well-formed; fall back to the subject
+		if !s.usernameAllowed(ctx, tid, name) { // well formed, not svc:, not a service identity's name (R75-02); fall back to the hashed name
 			name = "oidc:" + hashSecret(c.Issuer + "|" + c.Sub)[:16]
 		}
 		if exists, _ := s.userByName(ctx, tid, name); exists != nil {

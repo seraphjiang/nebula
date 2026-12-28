@@ -306,6 +306,7 @@ test("every session-only write of the API is guarded by access:share or access:a
     assert.throws(() => hc.ctx.api.fetch(concrete, { method: method.toUpperCase() }), /access:(admin|share)/, `${method} ${path}`);
   }
   assert.ok(seen.length >= 15, "the derivation found the operations: " + seen.length);
+  assert.ok(seen.some((x) => x.includes("/v1/service-identities")), "service identity operations are in the derived set");
   // the legacy routes under the same normalisation as the new ones: dot segments, %2e, doubled and encoded slashes, case
   for (const p of ["/v1/auth/users", "/v1/auth/users/u_1", "/v1/auth/roles/r", "/v1/auth/group-mappings", "/v1/x/../auth/users", "/v1/x/%2e%2e/auth/roles/r", "/v1/x/%2E%2E/auth/group-mappings",
     "/v1//auth//users", "/v1/auth%2Fusers", "/v1/auth%2fgroup-mappings", "/V1/AUTH/Users/u_1", "/v1/auth/users?x=1", "/v1/auth/roles/r#f"]) {
@@ -313,4 +314,34 @@ test("every session-only write of the API is guarded by access:share or access:a
   }
   for (const p of ["/v1/auth/tokens", "/v1/auth/login", "/v1/authx/users", "/v1/x/auth/users"]) assert.equal(H.isAccessAdminWrite(p, "POST"), false, p);
   for (const p of ["/v1/auth/users", "/v1/auth/roles/r", "/v1/auth/group-mappings"]) assert.equal(H.isAccessAdminWrite(p, "GET"), false, "reads stay free " + p);
+});
+
+// R75-01: an operation that returns a secret, and every operation of the service identity family, is guarded under access:admin, derived from the spec.
+test("secret returning and service identity operations are guarded by access:admin in ctx.api", async () => {
+  const { parse } = await import("yaml");
+  const { readFileSync } = await import("node:fs");
+  const spec = parse(readFileSync(resolve(here, "../../../api/openapi.yaml"), "utf8"));
+  // exempt: a person's own API tokens (self service), the extension's own sandbox token, and the agent provider key (the secret is in the request,
+  // never returned; admin scope on the server; not an authority held for others). A new secret returning operation must be guarded or listed here on purpose.
+  const ownSecret = [/^\/v1\/tokens/, /^\/v1\/auth\/tokens/, /^\/v1\/extensions\/\{id\}\/sandbox-token$/, /^\/v1\/agent\/provider\/key$/];
+  const seen = [];
+  for (const [path, item] of Object.entries(spec.paths)) for (const [method, op] of Object.entries(item)) {
+    if (!op || typeof op !== "object" || !op.operationId) continue;
+    const family = /^\/v1\/service-identities/.test(path);
+    const secret = op["x-nebula-secret-response"] === true && !ownSecret.some((r) => r.test(path));
+    if (!family && !secret) continue;
+    const concrete = path.replace(/\{[^}]+\}/g, "x1");
+    const writes = method !== "get";
+    const credentialList = /\/credentials$/.test(path);
+    if (family && !writes && !credentialList) continue; // listing and reading identity metadata is free
+    seen.push(op.operationId);
+    assert.ok(H.isAccessAdminWrite(concrete, method), `${method.toUpperCase()} ${path} (${op.operationId}) has no ctx.api guard`);
+    const { hc } = mk();
+    assert.throws(() => hc.ctx.api.fetch(concrete, { method: method.toUpperCase() }), /access:admin/, `${method} ${path}`);
+  }
+  for (const id of ["createServiceIdentity", "updateServiceIdentity", "setServiceIdentityState", "issueServiceIdentityCredential", "listServiceIdentityCredentials"]) assert.ok(seen.includes(id), id);
+  for (const p of ["/v1/service-identities", "/v1/service-identities/si_x/credentials", "/v1/x/../service-identities/si_x/state", "/v1//service-identities"]) assert.equal(H.isAccessAdminWrite(p, "POST"), true, p);
+  assert.equal(H.isAccessAdminWrite("/v1/service-identities/si_x", "GET"), false); // metadata reads stay free
+  assert.equal(H.isAccessAdminWrite("/v1/service-identities/si_x/credentials", "GET"), true);
+  assert.equal(H.isAccessAdminWrite("/v1/service-identitiesx", "POST"), false);
 });
