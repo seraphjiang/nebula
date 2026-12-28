@@ -368,6 +368,10 @@ func (s *Service) attempt(ctx context.Context, ctl *runCtl, p *pend) {
 		s.finish(bg, j, r, RunSucceeded, "", "", false)
 	case ctl.cancelled:
 		s.finish(bg, j, r, RunCancelled, ctl.reason, "", false)
+	case errors.Is(hctx.Err(), context.DeadlineExceeded) && asHandlerError(herr) != nil:
+		// the handler decided what a timeout means for its kind (a started run with effects must not run again), so its answer wins
+		he := asHandlerError(herr)
+		s.finish(bg, j, r, RunTimedOut, he.Code, he.Message, he.Retry)
 	case errors.Is(hctx.Err(), context.DeadlineExceeded):
 		s.finish(bg, j, r, RunTimedOut, "timeout", "the run took longer than its time limit", true)
 	case errors.Is(ctx.Err(), context.Canceled): // the server is stopping: the run is picked up again at the next start
@@ -385,6 +389,14 @@ func (s *Service) attempt(ctx context.Context, ctl *runCtl, p *pend) {
 			s.finish(bg, j, r, RunFailed, "failed", "the run failed", false)
 		}
 	}
+}
+
+func asHandlerError(err error) *HandlerError {
+	var he *HandlerError
+	if errors.As(err, &he) {
+		return he
+	}
+	return nil
 }
 
 func (s *Service) callHandler(ctx context.Context, h Handler, j *Job, r *Run) (res any, err error) {

@@ -597,6 +597,7 @@ Amended by X37.1: service identities (X35.3) before the scheduler runs anything 
   - [ ] X35.6d (L, later) PNG and PDF renderer, only after a separate security review of REPORTING 8 (S-092). Needs 6a.
   - [ ] X35.6e (S) tests RPT-1 to RPT-7, written with 6a and 6b.
 - [ ] X35.7 Ties
+  - [x] R83-01..R83-03 (done 2026-12-28 on branch r83-workflow-timeout) timeout after a workflow start is final for workflows with effects; scheduled start is one INSERT with the key (concurrency test); separate scheduled and manual daily quotas; rate-limited log when the built-in clock drops an occurrence. See SCHEDULER 19.
   - [ ] X35.7a (M) job kind `alert.evaluate` (rule groups), alerting evaluates through the scheduler. Needs X34.3, 2c. Pass 72 (R72-05): rule author live rights cap evaluation, closed notification text template; test SCH-S9. Also X41.5 gains R72-04: `execute` on the target at create, approval and every trigger, validated parameters, workflow hash in the job hash (SCH-S10).
   - [ ] X35.7b (S) Home tiles for jobs and reports. Needs 4b, 6a.
   - [ ] X35.7c (S) agent panel can list and pause jobs (approval, R43-03). Needs 2d.

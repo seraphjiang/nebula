@@ -177,19 +177,21 @@ func (w *workflowTargets) ScheduleTarget(ctx context.Context, tenantID, id strin
 }
 
 // Start, Wait and Cancel are the workflow.run kind (X41.5): they map the workflow module's refusals to the scheduler's own error type.
-func (w *workflowTargets) Start(ctx context.Context, r scheduler.WorkflowStart) (string, error) {
+func (w *workflowTargets) Start(ctx context.Context, r scheduler.WorkflowStart) (scheduler.WorkflowRef, error) {
 	if w.svc == nil {
-		return "", &scheduler.RunnerError{Code: "unavailable", Message: "workflows are not served", Retry: true}
+		return scheduler.WorkflowRef{}, &scheduler.RunnerError{Code: "unavailable", Message: "workflows are not served", Retry: true}
 	}
 	run, err := w.svc.StartScheduled(ctx, workflow.ScheduledStart{Tenant: r.Tenant, Workflow: r.Workflow, Hash: r.Hash, Params: r.Params, Job: r.Job, JobRun: r.JobRun, Key: r.Key})
 	if err != nil {
 		var se *workflow.ScheduledError
 		if errors.As(err, &se) {
-			return "", &scheduler.RunnerError{Code: se.Code, Message: se.Message, Retry: se.Retry}
+			return scheduler.WorkflowRef{}, &scheduler.RunnerError{Code: se.Code, Message: se.Message, Retry: se.Retry}
 		}
-		return "", &scheduler.RunnerError{Code: "unavailable", Message: "the workflow run could not be started", Retry: true}
+		return scheduler.WorkflowRef{}, &scheduler.RunnerError{Code: "unavailable", Message: "the workflow run could not be started", Retry: true}
 	}
-	return run.ID, nil
+	// whether the workflow only reads decides if a stopped run may be started again; when it cannot be told, it counts as having effects
+	info, ierr := w.svc.ScheduledInfo(ctx, r.Tenant, run.ID)
+	return scheduler.WorkflowRef{ID: run.ID, ReadOnly: ierr == nil && info.ReadOnly}, nil
 }
 
 func (w *workflowTargets) Wait(ctx context.Context, tenantID, runID string) (scheduler.WorkflowOutcome, error) {

@@ -16,26 +16,27 @@ type fakeRunner struct {
 	block    chan struct{}
 	cancels  []string
 	byKey    map[string]string
+	readOnly bool
 }
 
-func (f *fakeRunner) Start(_ context.Context, r WorkflowStart) (string, error) {
+func (f *fakeRunner) Start(_ context.Context, r WorkflowStart) (WorkflowRef, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.starts = append(f.starts, r)
 	if f.startErr != nil {
 		if err := f.startErr(len(f.starts)); err != nil {
-			return "", err
+			return WorkflowRef{}, err
 		}
 	}
 	if f.byKey == nil {
 		f.byKey = map[string]string{}
 	}
 	if id, ok := f.byKey[r.Key]; ok {
-		return id, nil
+		return WorkflowRef{ID: id, ReadOnly: f.readOnly}, nil
 	}
 	id := "wr_" + string(rune('a'+len(f.byKey)))
 	f.byKey[r.Key] = id
-	return id, nil
+	return WorkflowRef{ID: id, ReadOnly: f.readOnly}, nil
 }
 
 func (f *fakeRunner) Wait(ctx context.Context, _, id string) (WorkflowOutcome, error) {
@@ -260,5 +261,41 @@ func TestWorkflowKindWithoutARunnerPausesTheJob(t *testing.T) {
 	e.drain()
 	if g := e.state("A", r.ID); g.State != RunDenied || g.Reason != "kind_missing" {
 		t.Fatalf("%+v", g)
+	}
+}
+
+// R83-01: a run that started and has effects is not started again when it is cut off at the job's time limit.
+func TestTimeoutAfterStartIsFinalForAWorkflowWithEffects(t *testing.T) {
+	f := &fakeRunner{block: make(chan struct{})} // never released: the attempt ends at the job's time limit
+	e := newEnv(t, withRunner(f))
+	j, alice := wfJob(t, e, &Policy{RetryMax: 2, Concurrency: "forbid", Missed: "skip", TimeoutMs: 1000})
+	r := e.run(alice, j.ID, "k")
+	e.s.Dispatch()
+	e.s.WaitIdle()
+	g := e.state("A", r.ID)
+	if g.State != RunTimedOut || g.ErrorCode != "timeout" || g.Attempt != 1 {
+		t.Fatalf("%+v", g)
+	}
+	for i := 0; i < 3; i++ {
+		e.advance(time.Hour)
+		e.drain()
+	}
+	if f.n() != 1 {
+		t.Fatalf("started %d workflow runs", f.n())
+	}
+	f.mu.Lock()
+	if len(f.cancels) != 1 {
+		t.Fatalf("the timed out run was not stopped: %v", f.cancels)
+	}
+	f.mu.Unlock()
+	// a workflow that only reads is retried after a timeout, as a new run
+	f2 := &fakeRunner{block: make(chan struct{}), readOnly: true}
+	e2 := newEnv(t, withRunner(f2))
+	j2, a2 := wfJob(t, e2, &Policy{RetryMax: 2, Concurrency: "forbid", Missed: "skip", TimeoutMs: 1000})
+	r2 := e2.run(a2, j2.ID, "k")
+	e2.s.Dispatch()
+	e2.s.WaitIdle()
+	if g := e2.state("A", r2.ID); g.State != RunQueued || g.ErrorCode != "timeout" || f2.n() != 1 {
+		t.Fatalf("%+v starts %d", g, f2.n())
 	}
 }
