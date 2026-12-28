@@ -5,6 +5,7 @@ package workflow
 import (
 	"context"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -470,31 +471,66 @@ func TestChaosC9RealMemoryExhaustionKillsOnlyTheWorker(t *testing.T) {
 	consistent(t, e)
 }
 
-// R66-01: with the filesystem rules in place a worker cannot open the database, the vault key, the server's memory or its environment.
+// R66-01, R67-01, R67-02: with the confinement in place a worker cannot open, truncate, chmod, retime, label, rename or remove the
+// server's database and vault key, read its memory, or connect to a unix socket; the files are byte for byte what they were.
 func TestChaosC9WorkerCannotReachTheServersFiles(t *testing.T) {
 	p := testProcess(t, ProcessConfig{TempRoot: t.TempDir()})
-	if !p.Isolation()[IsoNoFilesystem] {
-		t.Skip("this kernel has no Landlock: the process executor refuses to start at standard here (see TestProcessRefusesToStartWithoutTheRequiredIsolation)")
+	if iso := p.Isolation(); !iso[IsoNoFilesystem] || !iso[IsoNoFileMetadata] {
+		t.Skipf("this kernel lacks Landlock ABI 3 or seccomp (%v): the process executor refuses to start at standard here", iso)
 	}
 	if len(p.Startup("standard")) > 0 {
 		p.cfg.AllowWeak = true // user namespaces may be off while Landlock is on
 	}
 	data := t.TempDir()
-	db, key := filepath.Join(data, "workflow.db"), filepath.Join(data, "vault.key")
+	db, key, sock := filepath.Join(data, "workflow.db"), filepath.Join(data, "vault.key"), filepath.Join(data, "s.sock")
 	for _, f := range []string{db, key} {
-		if err := os.WriteFile(f, []byte("secret"), 0o600); err != nil {
+		if err := os.WriteFile(f, []byte("secret"), 0o640); err != nil {
 			t.Fatal(err)
 		}
 	}
+	old := time.Now().Add(-48 * time.Hour).Truncate(time.Second)
+	for _, f := range []string{db, key} {
+		_ = os.Chtimes(f, old, old)
+	}
+	l, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			c.Close()
+		}
+	}()
+	snap := func() string {
+		var b strings.Builder
+		for _, f := range []string{db, key} {
+			st, err := os.Stat(f)
+			if err != nil {
+				return "missing " + f
+			}
+			body, _ := os.ReadFile(f)
+			fmt.Fprintf(&b, "%s %d %v %d %s\n", f, st.Size(), st.Mode(), st.ModTime().Unix(), body)
+		}
+		return b.String()
+	}
+	before := snap()
 	pid := os.Getpid()
 	paths := []string{db, key, data, fmt.Sprintf("/proc/%d/mem", pid), fmt.Sprintf("/proc/%d/environ", pid), "/proc/self/environ", "/etc/passwd", "/proc/self/mem"}
 	e := newEnv(t, withExec(p), func(o *Options, e *env) { e.lim.Heartbeat = 200 * time.Millisecond })
 	ctx := sess("A", "alice")
 	chaosDef(e, ctx, "fs", "qfs", "")
-	defer SetFault("query.begin", func(id string) Fault { return Fault{Kind: FaultOpenFiles, Paths: paths} })()
+	defer SetFault("query.begin", func(id string) Fault { return Fault{Kind: FaultOpenFiles, Paths: paths, Socks: []string{sock}} })()
 	r := e.runWait(ctx, "fs", nil)
 	if r.State != StateSucceeded {
-		t.Fatalf("a path opened (worker exit 77) or the private temp dir was not usable (78): %s %+v", r.State, r.Error)
+		t.Fatalf("an operation succeeded (worker exit 77 files, 79 socket) or the private temp dir was not usable (78): %s %+v", r.State, r.Error)
+	}
+	if after := snap(); after != before {
+		t.Fatalf("the server's files changed:\nbefore %s\nafter %s", before, after)
 	}
 	consistent(t, e)
 }

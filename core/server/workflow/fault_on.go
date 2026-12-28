@@ -4,9 +4,11 @@ package workflow
 
 import (
 	"encoding/json"
+	"net"
 	"os"
-	"os/exec"
 	"sync"
+	"syscall"
+	"time"
 )
 
 type FaultKind int
@@ -29,7 +31,8 @@ const (
 type Fault struct {
 	Kind  FaultKind
 	N     int64
-	Paths []string // FaultOpenFiles: paths the worker tries to open
+	Paths []string // FaultOpenFiles: paths the worker tries to open, truncate, chmod, retime, label, rename and remove
+	Socks []string // FaultOpenFiles: unix socket paths the worker tries to connect to
 }
 
 var (
@@ -132,8 +135,9 @@ func (r *runner) heavyFault(f Fault) error {
 	case FaultFork:
 		started := 0
 		for i := 0; i < int(max(f.N, 10)); i++ {
-			if exec.Command(os.Args[0], "workflow-sleep").Start() == nil {
+			if pr, err := os.StartProcess(selfBinary, []string{selfBinary, "workflow-sleep"}, &os.ProcAttr{}); err == nil {
 				started++
+				_ = pr.Release()
 			}
 		}
 		if started > 400 {
@@ -148,13 +152,24 @@ func (r *runner) heavyFault(f Fault) error {
 			}
 		}
 	case FaultOpenFiles:
-		// a path that opens is a hole in the filesystem rules; the private temp dir must stay usable
+		// a path that opens, or a file that changes in any way, is a hole in the confinement; the private temp dir must stay usable
 		for _, p := range f.Paths {
-			for _, flag := range []int{os.O_RDONLY, os.O_RDWR} {
+			for _, flag := range []int{os.O_RDONLY, os.O_RDWR, os.O_WRONLY | os.O_TRUNC} {
 				if fh, err := os.OpenFile(p, flag, 0); err == nil {
 					_ = fh.Close()
 					os.Exit(77)
 				}
+			}
+			now := time.Now()
+			if os.Truncate(p, 0) == nil || os.Chmod(p, 0) == nil || os.Chtimes(p, now, now) == nil || os.Rename(p, p+".x") == nil || os.Remove(p) == nil ||
+				syscall.Setxattr(p, "user.nebula", []byte("x"), 0) == nil || os.Chown(p, os.Getuid(), os.Getgid()) == nil {
+				os.Exit(77)
+			}
+		}
+		for _, s := range f.Socks {
+			if c, err := net.Dial("unix", s); err == nil {
+				_ = c.Close()
+				os.Exit(79)
 			}
 		}
 		if fh, err := os.CreateTemp(os.Getenv("TMPDIR"), "ok-"); err != nil {

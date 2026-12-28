@@ -26,8 +26,14 @@ func TestMain(m *testing.M) {
 		case "workflow-sleep":
 			time.Sleep(time.Minute)
 			os.Exit(0)
+		case "workflow-attack":
+			os.Exit(attackChild())
 		case "workflow-parent-sim":
 			os.Exit(parentSim(os.Args[2:]))
+		default:
+			if strings.HasPrefix(os.Args[1], "workflow-") { // an unknown worker subcommand must never run the test suite
+				os.Exit(2)
+			}
 		}
 	}
 	os.Exit(m.Run())
@@ -37,9 +43,6 @@ func testProcess(t *testing.T, cfg ProcessConfig) *Process {
 	t.Helper()
 	if !processSupported {
 		t.Skip("the process executor is Linux only")
-	}
-	if cfg.Command == nil {
-		cfg.Command = []string{os.Args[0], "workflow-worker"}
 	}
 	p, err := NewProcess(cfg)
 	if err != nil {
@@ -226,7 +229,7 @@ func TestProcessCancelAndTimeoutKillTheWorker(t *testing.T) {
 
 func TestProcessRefusesToStartWithoutTheRequiredIsolation(t *testing.T) {
 	// a worker command that cannot start in the namespace set stands for a host without it
-	p := testProcess(t, ProcessConfig{Command: []string{"/bin/false"}})
+	p := testProcess(t, ProcessConfig{Args: []string{"workflow-no-such-subcommand"}})
 	e := newEnv(t, withExec(p))
 	ctx := sess("A", "alice")
 	e.create(ctx, def("iso", `[{"id":"w","type":"wait","durationMs":100}]`, ""))
@@ -251,7 +254,7 @@ func TestProcessRefusesToStartWithoutTheRequiredIsolation(t *testing.T) {
 
 // parentSim is a stand in for a server: it starts one worker through the process executor, prints its pid and waits to be killed.
 func parentSim(args []string) int {
-	p, err := NewProcess(ProcessConfig{Command: []string{os.Args[0], "workflow-worker"}, AllowWeak: true})
+	p, err := NewProcess(ProcessConfig{AllowWeak: true})
 	if err != nil {
 		return 2
 	}
@@ -388,7 +391,7 @@ func TestFrameBoundFollowsTheRunLimits(t *testing.T) {
 
 // R66-05: the probe answer is available at startup, and the level decides what is missing.
 func TestStartupReportsWhatTheHostLacks(t *testing.T) {
-	p := testProcess(t, ProcessConfig{Command: []string{"/bin/false"}})
+	p := testProcess(t, ProcessConfig{Args: []string{"workflow-no-such-subcommand"}})
 	if m := p.Startup("standard"); len(m) == 0 {
 		t.Fatal("a host that cannot start the worker must report missing elements")
 	}

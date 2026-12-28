@@ -5,7 +5,6 @@ import (
 	"errors"
 	"flag"
 	"io"
-	"os"
 	"time"
 
 	"nebula.dev/nebula/core/server/auth"
@@ -76,12 +75,8 @@ func init() {
 			}
 			o.Backends = workflowBackends{env.Services}
 			if cf := env.Config; cf == nil || cf.String(workflow.KeyExecutor) != "inproc" {
-				self, err := os.Executable()
-				if err != nil {
-					return httpapi.Module{}, nil, err
-				}
 				weak := cf != nil && cf.Bool(workflow.KeyAllowWeak)
-				px, err := workflow.NewProcess(workflow.ProcessConfig{Command: []string{self, "workflow-worker"}, AllowWeak: weak, Log: env.Log})
+				px, err := workflow.NewProcess(workflow.ProcessConfig{AllowWeak: weak, Log: env.Log})
 				if err != nil {
 					return httpapi.Module{}, nil, err
 				}

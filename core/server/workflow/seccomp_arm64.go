@@ -1,0 +1,13 @@
+//go:build linux && arm64
+
+package workflow
+
+const (
+	seccompArch   = 0xc00000b7 // AUDIT_ARCH_AARCH64
+	sysSocket     = 198
+	sysSocketpair = 199
+)
+
+// deniedSyscalls: setxattr lsetxattr fsetxattr removexattr lremovexattr fremovexattr fchmod fchmodat fchownat fchown utimensat ptrace
+// process_vm_readv process_vm_writev fchmodat2 io_uring_setup io_uring_enter io_uring_register setxattrat removexattrat
+var deniedSyscalls = []uint32{5, 6, 7, 14, 15, 16, 52, 53, 54, 55, 88, 117, 270, 271, 452, 425, 426, 427, 463, 466}
