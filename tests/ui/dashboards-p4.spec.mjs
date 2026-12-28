@@ -44,7 +44,7 @@ test("P4-01: Add panel opens without an error, and a rejected query offers Edit 
     const { page, context } = await openOn(browser, b.srv.url, "admin", "acme", "/dashboards/empty?edit=1");
     await page.getByTestId("db-add-panel").click();
     const prev = page.getByTestId("pd-preview");
-    await expect(prev).toContainText("Choose a query to see a preview"); // the first source is a logs source that cannot answer: nothing may run by itself
+    await expect(prev).toContainText("Write a query, then run the preview"); // the first source is a logs source that cannot answer: nothing may run by itself
     await page.waitForTimeout(1500); // longer than the preview debounce
     await expect(prev.locator("[role=alert], .nb-alert")).toHaveCount(0);
     await expect(prev).not.toContainText("Something went wrong");
@@ -54,7 +54,7 @@ test("P4-01: Add panel opens without an error, and a rejected query offers Edit 
     await expect(prev.locator("[role=alert]").first()).toBeVisible({ timeout: 10000 });
     await expect(prev.getByTestId("pd-details")).toBeVisible();
     // a query the source rejects: the dialog says so, and the applied panel offers Edit panel (asking again cannot help)
-    await page.getByLabel("Datasource").selectOption(b.prom);
+    await page.getByLabel("Data source", { exact: true }).selectOption(b.prom);
     await page.getByTestId("pd-query").fill("boom(");
     await expect(prev.locator("[role=alert]").first()).toBeVisible({ timeout: 10000 });
     await page.getByTestId("pd-apply").click();
@@ -73,8 +73,8 @@ test("P4-02: switching the data source replaces the query with the new source's 
     await b.empty();
     const { page, context } = await openOn(browser, b.srv.url, "admin", "acme", "/dashboards/empty?edit=1");
     await page.getByTestId("db-add-panel").click();
-    await expect(page.getByTestId("pd-preview")).toContainText("Choose a query");
-    await page.getByLabel("Datasource").selectOption(b.prom);
+    await expect(page.getByTestId("pd-preview")).toContainText("Write a query");
+    await page.getByLabel("Data source", { exact: true }).selectOption(b.prom);
     const q = page.getByTestId("pd-query");
     await expect(q).toBeVisible();
     await expect(q).not.toHaveValue(/pattern|pagination|\{/); // not the logs JSON
@@ -82,7 +82,7 @@ test("P4-02: switching the data source replaces the query with the new source's 
     await expect(page.getByTestId("pd-preview")).toContainText(/\w/, { timeout: 8000 });
     await expect(page.getByTestId("pd-preview").locator("[role=alert]")).toHaveCount(0);
     // a hand-typed query for the first source is not thrown away silently: back to the logs source gives the logs starter again
-    await page.getByLabel("Datasource").selectOption(b.logs);
+    await page.getByLabel("Data source", { exact: true }).selectOption(b.logs);
     await expect(page.getByTestId("query-field")).not.toContainText("PromQL");
     await shot(page, "p4-02-switch");
     await context.close();

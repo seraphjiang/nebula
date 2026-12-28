@@ -139,4 +139,13 @@
   .db > .nb-page-head > div:first-child { flex: 1 1 0; }
   .db > .nb-page-head > div:last-child:not(:first-child) { flex: none; display: flex; flex-wrap: nowrap; gap: 8px; }
 }
+/* X25.73 (P8-04): the list page has two plain buttons, not the view's 40 px More menu: let its header wrap so the title keeps its width */
+@media (max-width: 480px) {
+  .db.db-list > .nb-page-head { flex-wrap: wrap; }
+  .db.db-list > .nb-page-head > div:first-child { flex: 1 1 100%; }
+  .db.db-list > .nb-page-head > div:last-child:not(:first-child) { flex: 1 1 100%; flex-wrap: wrap; }
+}
 @media (max-width: 480px) { .db .nbd-menu-wrap > .nbd-menu-btn[data-testid="db-more"] { border-color: var(--nb-border-strong); background: var(--nb-card); color: var(--nb-fg); } }
+
+/* X25.76 (P8-11): the share checkbox does not touch the Name field */
+.db-new-share, .db form .nb-field + label, .db form .nb-field + .nb-check { margin-top: 12px; }

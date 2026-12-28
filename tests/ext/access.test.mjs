@@ -124,6 +124,12 @@ test("first run checklist follows the data", () => {
   assert.deepEqual(byId(M.checklist({ ...d, groups: [], bindings: [] })).groups, false);
 });
 
+test("X25.71: a 501 is one product sentence with no operation, milestone or doc names", () => {
+  const p = M.plainError({ status: 501, code: "not_implemented", message: "operation listUsers is defined in the API but not implemented yet", hint: "It is planned for milestone M3 (see docs/PLAN.md)." });
+  assert.equal(p.code, "not_implemented");
+  assert.doesNotMatch(p.text, /operation|milestone|PLAN|M3/i);
+});
+
 test("server refusals become plain sentences", () => {
   assert.match(M.plainError({ code: "escalation_refused" }).text, /cannot give access you do not have/);
   assert.match(M.plainError({ code: "last_admin" }).text, /without an administrator/);

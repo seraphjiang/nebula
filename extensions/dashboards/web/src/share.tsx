@@ -50,19 +50,19 @@ export function ShareDialog({ ctx, id, name, onClose, onChanged }: { ctx: Extens
   const [who, setWho] = useState("");
   const [level, setLevel] = useState("read");
   const [addErr, setAddErr] = useState("");
-  const [names, setNames] = useState<{ users: string[]; groups: string[] }>({ users: [], groups: [...ctx.user.roles] });
+  const [names, setNames] = useState<{ users: string[]; groups: string[]; usersListed: boolean }>({ users: [], groups: [...ctx.user.roles], usersListed: false });
   const url = accessPath(id);
   const admin = !!ctx.user?.scopes?.includes("admin") || !!ctx.user?.roles?.includes("admin");
   const canShareNow = !!a?.mine.includes("share") || !!a?.mine.includes("admin");
   // Suggestions (P6-07). Groups: the person's own roles, plus the workspace roles when listRoles answers. People: only for an administrator and only
-  // when listUsers answers (both are 501 until milestone M3; the directory is not opened to everyone, a lookup is rate limited and audited).
-  // Failure is silent: the field still takes a typed name.
+  // when listUsers answers (both answer 501 on a server without sign-in; the directory is not opened to everyone, a lookup is rate limited and audited).
+  // A failed list says so under the field (P8-05); the field still takes a typed name.
   useEffect(() => {
     if (!canShareNow) return;
     let live = true;
-    const list = async (path: string, pick: (j: any) => string[]) => { try { const r = await ctx.api.fetch(path); return r.ok ? pick(await r.json()) : []; } catch { return []; } };
-    void Promise.all([list("/v1/auth/roles", (j) => (j.items ?? []).map((x: { name: string }) => x.name)), admin ? list("/v1/auth/users", (j) => (j.items ?? []).filter((x: { disabled?: boolean }) => !x.disabled).map((x: { username: string }) => x.username)) : Promise.resolve([] as string[])])
-      .then(([groups, users]) => { if (live) setNames({ groups: [...new Set([...ctx.user.roles, ...groups])].slice(0, 200), users: users.slice(0, 200) }); });
+    const list = async (path: string, pick: (j: any) => string[]): Promise<string[] | null> => { try { const r = await ctx.api.fetch(path); return r.ok ? pick(await r.json()) : null; } catch { return null; } };
+    void Promise.all([list("/v1/auth/roles", (j) => (j.items ?? []).map((x: { name: string }) => x.name)), admin ? list("/v1/auth/users", (j) => (j.items ?? []).filter((x: { disabled?: boolean }) => !x.disabled).map((x: { username: string }) => x.username)) : Promise.resolve(null as string[] | null)])
+      .then(([groups, users]) => { if (live) setNames({ groups: [...new Set([...ctx.user.roles, ...(groups ?? [])])].slice(0, 200), users: (users ?? []).slice(0, 200), usersListed: users !== null }); });
     return () => { live = false; };
   }, [ctx, admin, canShareNow]);
   useEffect(() => { void readAccess(ctx, id).then(setA, (e) => setErr(errText(e))); }, [ctx, id]);
@@ -111,7 +111,7 @@ export function ShareDialog({ ctx, id, name, onClose, onChanged }: { ctx: Extens
             <h3 class="nb-h3 sh-h">Add a person or a group</h3>
             <form class="sh-add" onSubmit={(e) => { e.preventDefault(); void add(); }}>
               <Select aria-label="Person or group" data-testid="share-add-kind" value={kind} onChange={(e) => { setKind((e.currentTarget as HTMLSelectElement).value as "user" | "group"); setAddErr(""); }} options={[{ value: "user", label: "Person" }, { value: "group", label: "Group" }]} />
-              <Input aria-label={kind === "user" ? "User name" : "Group name"} data-testid="share-add-name" placeholder={kind === "user" ? "User name" : "Group name"} list="sh-names" autocomplete="off"
+              <Input aria-label={kind === "user" ? "User name" : "Group name"} data-testid="share-add-name" hint={kind === "user" && !names.usersListed ? (admin ? "People cannot be listed on this server; type the exact sign-in name." : "Type the exact sign-in name. Only administrators can browse the list of people.") : undefined} placeholder={kind === "user" ? "User name" : "Group name"} list="sh-names" autocomplete="off"
                 aria-invalid={addErr ? "true" : undefined} aria-describedby={addErr ? "sh-add-err" : undefined} value={who} onInput={(e) => { setWho((e.currentTarget as HTMLInputElement).value); setAddErr(""); }} />
               <datalist id="sh-names">{datalist.map((n) => <option key={n} value={n} />)}</datalist>
               <Select aria-label="Access" data-testid="share-add-level" value={level} onChange={(e) => setLevel((e.currentTarget as HTMLSelectElement).value)} options={LEVELS} />

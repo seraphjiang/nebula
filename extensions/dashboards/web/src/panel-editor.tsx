@@ -96,7 +96,7 @@ export function QueryField(p: { language?: string; schema?: Schema; value: unkno
   const rest = without(p.schema, key);
   const hasMore = Object.keys(rest.properties ?? {}).length > 0;
   // X25.52 (P5-10): the settings besides the query (for PromQL the raw {"type":"range"} JSON) sit behind "Advanced"; they open by themselves when one is required and still empty, and always for a source without a query language (a mode or a row count is its main setting, not an extra)
-  const needsMore = (rest.required ?? []).some((k: string) => obj[k] === undefined || obj[k] === "");
+  const needsMore = (rest.required ?? []).some((k: string) => (obj[k] === undefined || obj[k] === "") && (rest.properties?.[k] as { default?: unknown } | undefined)?.default === undefined); // a setting that has a default is already filled in (P8-09): the box and the JSON must not disagree
   const text = typeof obj[key] === "string" ? (obj[key] as string) : "";
   const set = (next: Record<string, unknown>) => { const e = validate(p.schema, next); p.onChange(e.length ? undefined : next, e); };
   const restValue = Object.fromEntries(Object.entries(obj).filter(([k]) => k !== key));
@@ -183,14 +183,14 @@ export function PanelDialog(p: PanelDialogProps) {
       <div class="pd pd-wide">
         <div class="pd-preview" data-testid="pd-preview" aria-label="Preview" role="region">
           {!dsId ? <p class="nb-hint">Choose a data source to see a preview.</p>
-            : !armed ? <div class="pd-idle"><p class="nb-hint">Choose a query to see a preview.</p><Button size="sm" variant="outline" data-testid="pd-run" onClick={() => setArmed(true)}><Icon name="refresh" size={14} />Run preview</Button></div>
+            : !armed ? <div class="pd-idle"><p class="nb-hint">Write a query, then run the preview.</p><Button size="sm" variant="outline" data-testid="pd-run" onClick={() => setArmed(true)}><Icon name="refresh" size={14} />Run preview</Button></div>
             : perr ? <Alert tone="danger"><span role="alert">{perr.summary}</span><span data-testid="pd-details"><ErrDetails detail={perr.detail} /></span><Button size="sm" variant="ghost" data-testid="pd-rerun" onClick={() => setRuns((n) => n + 1)}>Run again</Button></Alert>
             : res ? <PanelViz ctx={p.ctx} panel={draft} result={res} height={220} mode="preview" />
             : <p class="nb-hint" role="status">Loading preview...</p>}
         </div>
         <div class="pd-form">
           <Input label="Title" value={title} onInput={(e) => setTitle((e.currentTarget as HTMLInputElement).value)} />
-          <Select label="Datasource" value={dsId} onChange={(e) => { setCarry(query && typeof query === "object" && !Array.isArray(query) ? (query as Record<string, unknown>) : {}); setSeededFor(""); setQuery({}); setRes(null); setPerr(null); setArmed(true); setDsId((e.currentTarget as HTMLSelectElement).value); }}
+          <Select label="Data source" value={dsId} onChange={(e) => { setCarry(query && typeof query === "object" && !Array.isArray(query) ? (query as Record<string, unknown>) : {}); setSeededFor(""); setQuery({}); setRes(null); setPerr(null); setArmed(true); setDsId((e.currentTarget as HTMLSelectElement).value); }}
             options={[{ value: "", label: "Select..." }, ...p.dss.map((d) => ({ value: d.id, label: `${d.name} (${d.type})` }))]} />
           {info && info.type === dsType && seededFor === dsId && <QueryField language={LANGUAGE[dsType ?? ""]} schema={info.querySchema} value={query} variables={p.variables.map((v) => v.name)} onChange={(v, e) => { setValid(e.length === 0); setArmed(true); if (v !== undefined) setQuery(v); }} />}
           {choices.length > 8 && <Input label="Find a visualization" type="search" data-testid="pd-type-find" value={find} placeholder="Name or what it shows" onInput={(e) => setFind((e.currentTarget as HTMLInputElement).value)} />}

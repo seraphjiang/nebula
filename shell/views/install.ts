@@ -160,6 +160,11 @@ function userMenu(d: ViewDeps, api: Api, hasSession: () => boolean, go: (to: str
       getCommands().ui("session.signOut").catch(() => { b.disabled = false; });
     });
     box.append(b);
+  } else {
+    // nothing to end: say so where a person looks for Sign out (X25.72)
+    const why = "Signed in with an access token or test login, not the sign-in form, so there is no session to sign out of.";
+    box.title = why; box.dataset.testid = "user-chip"; box.dataset.signout = "unavailable";
+    const t = document.createElement("span"); t.className = "nb-sr"; t.textContent = why; box.append(t);
   }
   // Account: the per-user page lives here, not among the workspace destinations (the shell keeps aria-current in sync, see renderNav).
   const mine = document.createElement("a");

@@ -221,6 +221,7 @@ export function plainError(e: unknown): Plain {
   const x = (e ?? {}) as { code?: string; message?: string; hint?: string; status?: number };
   const code = x.code ?? "";
   const hint = x.hint ? " " + x.hint : "";
+  if (x.status === 501 || code === "not_implemented") return { code: "not_implemented", field: "form", text: "This is not available on this server yet. Ask your administrator." };
   switch (code) {
     case "escalation_refused": return { code, field: "role", text: "You cannot give access you do not have yourself. Choose something you hold, or ask an administrator who holds it." };
     case "last_admin": return { code, field: "form", text: "This would leave the workspace without an administrator, so it was not done. Make someone else an administrator first." };

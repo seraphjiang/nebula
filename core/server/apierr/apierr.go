@@ -46,7 +46,7 @@ func Validation(msg, hint string, d ...Detail) *Error {
 func NotImplemented(op, milestone string) *Error {
 	return New(http.StatusNotImplemented, "not_implemented",
 		"operation "+op+" is defined in the API but not implemented yet",
-		"It is planned for milestone "+milestone+" (see docs/PLAN.md).")
+		"This server does not offer it yet. Ask your administrator.") // the milestone stays in the Planned table, not in text a person reads
 }
 
 // RateLimited is a 429 telling the client when to retry.

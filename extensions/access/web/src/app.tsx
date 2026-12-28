@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { Alert, Button, Card, Icon, PageHeader, Skeleton, Tabs } from "@nebula/ui";
+import { Alert, Button, Card, EmptyState, Icon, PageHeader, Skeleton, Tabs } from "@nebula/ui";
 import { ErrorState } from "@nebula/ui/data";
 import { HelpLink } from "../../../_shared/src/help-link";
 import { checklist, subjects, type Check } from "./model";
@@ -52,7 +52,9 @@ export function AccessApp({ x, tab, onTab }: { x: Store; tab: Tab; onTab: (t: Ta
     <div class="ac-page" data-testid="access">
       <PageHeader title="Access" description="Who can do what in this workspace. Give people and groups roles, and see what each role allows."
         actions={<><HelpLink topic="access" section="matrix" />{hidden && <Button variant="outline" size="sm" data-testid="checklist-show" onClick={() => { setHidden(false); setDismissed(false); }}>Setup checklist</Button>}</>} />
-      {st.error ? <ErrorState title="Could not load access" message={st.error.text} onRetry={() => void x.load()} retrying={st.loading} testId="load-error" />
+      {st.error?.code === "not_implemented" ? (
+        <div data-testid="access-unavailable"><EmptyState icon="lock" title="Sign-in is not enabled on this server" description="Access is managed through people who sign in, and this server runs without sign-in. Ask your administrator to turn it on, then come back here." /></div>
+      ) : st.error ? <ErrorState title="Could not load access" message={st.error.text} onRetry={() => void x.load()} retrying={st.loading} testId="load-error" />
         : !st.loaded ? <div data-testid="loading"><Skeleton lines={6} /></div> : (
           <>
             {!hidden && tab === "matrix" && <Checklist items={items} onGo={onTab} onHide={() => { setHidden(true); setDismissed(true); }} />}

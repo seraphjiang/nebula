@@ -6,7 +6,7 @@ import { density } from "./ux-metrics-lib.mjs";
 function collect(opt) {
   const vw = innerWidth, vh = innerHeight;
   const ink = [], fontSizes = [], lineHeights = [], rowHeights = [];
-  let firstRowTop = null;
+  let firstRowTop = null, title = null;
   const small = []; // controls under 40 px, named, for the report of the screens that miss the bar
   const targets = []; // the smaller side of every control in view (X25.27: the touch bar of 40 px)
   let chars = 0, controls = 0;
@@ -23,6 +23,8 @@ function collect(opt) {
       const tag = e.tagName.toLowerCase();
       if (tag === "script" || tag === "style" || tag === "link") continue;
       if (inView(r) && +cs.opacity > 0) {
+        // X25.73 (P8-04): the page title keeps its width and its text is not cut off (a header action row must not squeeze it)
+        if (title === null && e.classList && e.classList.contains("nb-page-title")) title = { clipped: e.scrollWidth > e.clientWidth + 1, width: Math.round(r.width) };
         if (e.matches(CTRL) && !e.closest("[aria-hidden=true]") && !(e.type === "checkbox" && r.width < 2)) {
           // a control inside another counted control (button inside role=button) counts once
           const outer = e.parentElement && e.parentElement.closest(CTRL);
@@ -58,7 +60,7 @@ function collect(opt) {
   const chrome = opt.chrome.map(rect).filter(Boolean);
   // the agent panel host is always present; count it only when it takes space
   const main = rect(opt.main) ?? { x: 0, y: 0, w: vw, h: vh };
-  return { vw, vh, chrome, main, ink, targets, small, chars, controls, fontSizes, lineHeights, rowHeights, firstRowTop, docHeight: Math.max(document.documentElement.scrollHeight, mainEl ? Math.round(mainEl.scrollHeight + mainEl.getBoundingClientRect().top) : 0) };
+  return { vw, vh, chrome, main, ink, targets, small, chars, controls, fontSizes, lineHeights, rowHeights, firstRowTop, title, docHeight: Math.max(document.documentElement.scrollHeight, mainEl ? Math.round(mainEl.scrollHeight + mainEl.getBoundingClientRect().top) : 0) };
 }
 
 /** Measure the page as it is now. Waits for fonts so text rectangles are final. */
@@ -68,6 +70,7 @@ export async function measurePage(page, opt = { main: "#nb-main", chrome: [".nb-
   const d = density(raw);
   d.pageHeight = raw.docHeight;
   d.minTarget = raw.targets.length ? Math.round(Math.min(...raw.targets)) : null; // px, the smallest control in the first screen
+  if (raw.title) { d.titleClipped = raw.title.clipped ? 1 : 0; d.titleWidth = raw.title.width; } // X25.73
   d.smallTargets = raw.small.sort((a, b) => a.size - b.size).slice(0, 8); // the worst controls, for the fix list; not part of any budget
   d.scrollScreens = Math.round((raw.docHeight / raw.vh) * 10) / 10;
   return d;

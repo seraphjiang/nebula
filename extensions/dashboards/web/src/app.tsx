@@ -163,7 +163,7 @@ function DashboardList({ ctx }: { ctx: ExtensionContext }) {
       ...importers.map((i) => ({ id: i.id, label: `From ${i.label}`, testId: `db-import-${i.id}`, onSelect: () => ctx.ui.navigate(i.route) })),
     ]} />;
   return (
-    <div class="db" data-testid="dashboards">
+    <div class="db db-list" data-testid="dashboards">
       <PageHeader title="Dashboards" description="Grids of query panels that share one time range. Build one from any data source." actions={items?.length ? <>{importBtn}{newBtn}</> : undefined} />
       {err && <Alert tone="danger">{humanError(err).summary}</Alert>}
       {loadErr ? <FriendlyError title="Could not load dashboards" error={loadErr} onRetry={() => void load()} />
@@ -214,7 +214,7 @@ function DashboardList({ ctx }: { ctx: ExtensionContext }) {
       <Dialog open={creating} onClose={() => setCreating(false)} title="New dashboard" description="Give it a name. You add panels next."
         actions={<><Button variant="ghost" onClick={() => setCreating(false)}>Cancel</Button><Button loading={busy} onClick={() => void create()} disabled={!name.trim()}>Create</Button></>}>
         <form onSubmit={(e) => { e.preventDefault(); void create(); }}><Input label="Name" data-testid="db-name" placeholder="e.g. Checkout health" autofocus value={name} onInput={(e) => setName((e.currentTarget as HTMLInputElement).value)} />
-          {isAdmin(ctx) && <Checkbox label="Share with the workspace" description="Everyone here sees it as a template. Otherwise it is yours only." checked={shared} onChange={(e) => setShared((e.currentTarget as HTMLInputElement).checked)} />}</form>
+          {isAdmin(ctx) && <Checkbox class="db-new-share" label="Share with the workspace" description="Everyone in this workspace can view it. Otherwise it is yours only." checked={shared} onChange={(e) => setShared((e.currentTarget as HTMLInputElement).checked)} />}</form>
       </Dialog>
       <Dialog open={imp} onClose={() => setImp(false)} title="Import dashboard" description="Paste a file exported from Nebula. It is added as a new dashboard."
         actions={<><Button variant="ghost" onClick={() => setImp(false)}>Cancel</Button><Button onClick={() => void doImport()} disabled={!text.trim()}>Import</Button></>}>

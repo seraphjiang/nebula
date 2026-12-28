@@ -104,7 +104,7 @@ export function Explore({ ctx, query: params }: { ctx: ExtensionContext; query: 
         </aside>
         <section class="ex-main" aria-label="Query">
           <div class="ex-bar">
-            <Select label="Datasource" value={dsId} onChange={(e) => { setDsId((e.currentTarget as HTMLSelectElement).value); setSeededFor(""); setResult(null); }}
+            <Select label="Data source" value={dsId} onChange={(e) => { setDsId((e.currentTarget as HTMLSelectElement).value); setSeededFor(""); setResult(null); }}
               options={ds.list.map((d) => ({ value: d.id, label: `${d.name} (${d.type})` }))} />
             <TimeRangePicker value={range} onChange={setRange} />
             <Input label="Max rows" type="number" min={1} max={100000} value={maxRows} onInput={(e) => setMaxRows(Math.max(1, Number((e.currentTarget as HTMLInputElement).value) || 1000))} />

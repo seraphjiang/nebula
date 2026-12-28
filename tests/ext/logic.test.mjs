@@ -248,6 +248,14 @@ test("search extension: activates without ctx.agent and reports unreadable sourc
 
 // ---- punch list 2: plain language instead of developer text
 const PLN = await load("extensions/_shared/src/plain.ts");
+test("X25.71: humanError maps not_implemented to a product sentence and keeps the original in detail", () => {
+  const e = Object.assign(new Error("operation listUsers is defined in the API but not implemented yet"), { code: "not_implemented" });
+  const h = PLN.humanError(e);
+  assert.match(h.summary, /not available on this server yet/);
+  assert.doesNotMatch(h.summary, /operation|milestone|PLAN/i);
+  assert.match(h.detail, /listUsers/);
+});
+
 test("humanError: API paths, ids and JSON go to detail, the summary is a sentence with a next action", () => {
   const e = new Error("no such datasource: x");
   e.hint = "List datasources with GET /v1/datasources";
