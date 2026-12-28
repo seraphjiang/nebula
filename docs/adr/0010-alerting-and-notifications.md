@@ -96,6 +96,13 @@ The user had not overruled the section 5 defaults, so they are built as written.
 4. `Signal` takes a signal name; the rate is one per name per 15 minutes. Repeating daily while a condition persists is the caller's job (scheduler lag and others).
 5. A refused message to a rate limited address is refused with `rate`; the notice is queued once per address and hour.
 
+## 5d. Decisions taken while building X34.2d-1 (2026-12-28)
+
+- Alerting operations use the scopes read and write; the alerts:* scopes become usable by tokens with `ctx.alerts` (2d-3).
+- Approving a group is session only, needs step-up (four eyes at hardened), the right to use the identity and query on each rule's datasource, and the hash the caller saw.
+- A new rule is pending until its group is approved; changing a group's identity or interval keeps the approved body evaluating while the change waits for review.
+- Instance labels and history values are masked for a reader without `query` on the rule's datasource; a rule with more series than the limit is one error state, never a truncated result.
+
 ## 6. Tasks, sizes and order
 
 Sizes S under 1 day, M 1 to 3, L 3 to 7. Full text in `docs/BACKLOG.md` (X34.2 to X34.6). Every task carries the definition of done of `docs/TESTING-SECURITY.md` section 1.

@@ -30,6 +30,7 @@ tags:
   - { name: service-identities }
   - { name: scheduler }
   - { name: notify }
+  - { name: alerting }
 paths:
   /healthz:
     get:
@@ -2667,6 +2668,196 @@ paths:
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/NotifyDelivery" } } } }
         default: { $ref: "#/components/responses/Error" }
+  /v1/alerting/groups:
+    get:
+      operationId: listAlertGroups
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: read
+      x-nebula-mcp: { readOnly: true }
+      tags: [alerting]
+      summary: The alert rule groups the caller may read, with their state, approval and rule ids.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/AlertGroup" } } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createAlertGroup
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: write
+      tags: [alerting]
+      summary: Create a rule group bound to a service identity of purpose alert. The group is never evaluated until a signed-in person approves it.
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [name, interval, identity], properties: {
+          name: { type: string, minLength: 3, maxLength: 80 }, interval: { type: string, pattern: "^[0-9]{1,6}[smhd]$" }, identity: { type: string, maxLength: 128 } } } } }
+      responses:
+        "200": { description: Created (or validated, with dryRun), content: { application/json: { schema: { $ref: "#/components/schemas/AlertGroup" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/alerting/groups/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, pattern: "^ag_[a-z2-7]{26}$" } }
+    get:
+      operationId: getAlertGroup
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: read
+      x-nebula-mcp: { readOnly: true }
+      tags: [alerting]
+      summary: One group (needs read on it; hidden otherwise).
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AlertGroup" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    patch:
+      operationId: updateAlertGroup
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: write
+      tags: [alerting]
+      summary: Change the name, interval or identity. A new identity or interval needs a new approval; the approved version keeps evaluating meanwhile.
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, properties: {
+          name: { type: string, minLength: 3, maxLength: 80 }, interval: { type: string, pattern: "^[0-9]{1,6}[smhd]$" }, identity: { type: string, maxLength: 128 },
+          version: { type: integer, description: The version you read; a different one is a 409 } } } } }
+      responses:
+        "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/AlertGroup" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteAlertGroup
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: write
+      tags: [alerting]
+      summary: Delete a group with its rules and alert instances. History stays until its retention ends.
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" } ]
+      responses:
+        "204": { description: Deleted }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/alerting/groups/{id}/approve:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, pattern: "^ag_[a-z2-7]{26}$" } }
+    post:
+      operationId: approveAlertGroup
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: write
+      x-nebula-session-only: true
+      tags: [alerting]
+      summary: Approve what the group is now (its identity, interval and the queries of its rules). Needs a signed-in session, write on the group, use on the identity, query on the rules' data sources and step-up (four eyes at hardened). The previously approved version keeps evaluating until then. Not an MCP tool.
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [hash], properties: { hash: { type: string, description: The hash you reviewed; a changed group is a 409 } } } } }
+      responses:
+        "200": { description: Approved, content: { application/json: { schema: { $ref: "#/components/schemas/AlertGroup" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/alerting/rules:
+    get:
+      operationId: listAlertRules
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: read
+      x-nebula-mcp: { readOnly: true }
+      tags: [alerting]
+      summary: The rules the caller may read, optionally of one group.
+      parameters:
+        - { name: group, in: query, required: false, schema: { type: string, pattern: "^ag_[a-z2-7]{26}$" } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/AlertRule" } } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createAlertRule
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: write
+      tags: [alerting]
+      summary: Create a rule in a group the caller may write. A rule never names a recipient, channel or URL; labels come from the workspace label registry; writing needs query on the data source. A new rule waits for the approval of its group, a draft runs nothing.
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/AlertRuleInput" } } }
+      responses:
+        "200": { description: Created (or validated, with dryRun), content: { application/json: { schema: { $ref: "#/components/schemas/AlertRule" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/alerting/rules/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, pattern: "^ar_[a-z2-7]{26}$" } }
+    get:
+      operationId: getAlertRule
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: read
+      x-nebula-mcp: { readOnly: true }
+      tags: [alerting]
+      summary: One rule (needs read on it; hidden otherwise).
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AlertRule" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    patch:
+      operationId: updateAlertRule
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: write
+      tags: [alerting]
+      summary: Change a rule. A changed query (the binding hash) sends it to review while the approved version keeps evaluating; tuning takes effect at once. State moves a rule between active and paused.
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, properties: {
+          name: { type: string, minLength: 3, maxLength: 80 }, expr: { type: object }, condition: { type: object }, for: { type: string }, keepFiring: { type: string },
+          noData: { enum: [nodata, ok, keep] }, onError: { enum: [error, keep] }, severity: { enum: [info, warning, critical] },
+          labels: { type: object, additionalProperties: { type: string, maxLength: 100 } }, state: { enum: [active, paused, pending_review] }, version: { type: integer } } } } }
+      responses:
+        "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/AlertRule" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteAlertRule
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: write
+      tags: [alerting]
+      summary: Delete a rule and its alert instances. History stays until its retention ends.
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" } ]
+      responses:
+        "204": { description: Deleted }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/alerting/rules/{id}/instances:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, pattern: "^ar_[a-z2-7]{26}$" } }
+    get:
+      operationId: listAlertInstances
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: read
+      x-nebula-mcp: { readOnly: true }
+      tags: [alerting]
+      summary: The alert instances of a rule with their state. Label values are shown only to a caller who may query the rule's data source.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/AlertInstance" } } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/alerting/rules/{id}/history:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, pattern: "^ar_[a-z2-7]{26}$" } }
+    get:
+      operationId: getAlertHistory
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: read
+      x-nebula-mcp: { readOnly: true }
+      tags: [alerting]
+      summary: The newest state changes of a rule. Values and label values come only with query on the rule's data source; otherwise the row says masked.
+      parameters:
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 500 } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/AlertEvent" } } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/alerting/rules/{id}/instances/{fingerprint}/ack:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, pattern: "^ar_[a-z2-7]{26}$" } }
+      - { name: fingerprint, in: path, required: true, schema: { type: string, pattern: "^[0-9a-f]{16}$" } }
+    post:
+      operationId: ackAlertInstance
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: write
+      tags: [alerting]
+      summary: Acknowledge a firing alert. A flag that mutes nothing. Needs write on the rule.
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" } ]
+      requestBody:
+        required: false
+        content: { application/json: { schema: { type: object, additionalProperties: false, properties: { note: { type: string, maxLength: 200 } } } } }
+      responses:
+        "204": { description: Acknowledged }
+        default: { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:
     bearer: { type: http, scheme: bearer }
@@ -2739,6 +2930,90 @@ components:
         level: { type: string }
         createdAt: { type: string, format: date-time }
         version: { type: integer }
+    AlertGroup:
+      type: object
+      required: [id, name, interval, identity, state, hash, rules, version]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        interval: { type: string }
+        identity: { type: string }
+        state: { enum: [pending_review, active, paused, denied] }
+        approved: { type: object, properties: { name: { type: string }, interval: { type: string }, identity: { type: string } }, description: The identity and interval that run now }
+        hash: { type: string, description: Binding hash of what the group is now }
+        approvedHash: { type: string, description: Binding hash of what runs }
+        rules: { type: array, items: { type: string } }
+        pausedUntil: { type: string, format: date-time }
+        pauseReason: { type: string }
+        version: { type: integer }
+        createdBy: { type: string }
+        createdAt: { type: string, format: date-time }
+    AlertRuleInput:
+      type: object
+      additionalProperties: false
+      required: [group, name, expr, condition]
+      properties:
+        group: { type: string, pattern: "^ag_[a-z2-7]{26}$" }
+        name: { type: string, minLength: 3, maxLength: 80 }
+        expr: { type: object, description: "{kind: query, datasource, query, params} or savedQuery or anomaly" }
+        condition: { type: object, description: "{op, value, reduce, window} or {op: absent}" }
+        for: { type: string }
+        keepFiring: { type: string }
+        noData: { enum: [nodata, ok, keep] }
+        onError: { enum: [error, keep] }
+        severity: { enum: [info, warning, critical] }
+        labels: { type: object, additionalProperties: { type: string, maxLength: 100 }, description: Keys and values from the workspace label registry only }
+        draft: { type: boolean }
+    AlertRule:
+      type: object
+      required: [id, group, name, expr, condition, state, approved, hash, version]
+      properties:
+        id: { type: string }
+        group: { type: string }
+        name: { type: string }
+        expr: { type: object }
+        condition: { type: object }
+        for: { type: string }
+        keepFiring: { type: string }
+        noData: { type: string }
+        onError: { type: string }
+        severity: { type: string }
+        labels: { type: object, additionalProperties: { type: string } }
+        state: { enum: [draft, active, paused, pending_review, denied] }
+        approved: { type: boolean, description: An approved version exists and runs while a newer one waits }
+        hash: { type: string }
+        approvedHash: { type: string }
+        version: { type: integer }
+        createdBy: { type: string }
+        createdAt: { type: string, format: date-time }
+    AlertInstance:
+      type: object
+      required: [fingerprint, state, since]
+      properties:
+        fingerprint: { type: string }
+        state: { enum: [normal, pending, firing, resolving, resolved, nodata, error] }
+        since: { type: string, format: date-time }
+        labels: { type: object, additionalProperties: { type: string } }
+        masked: { type: boolean, description: Label values exist but the caller may not query the data source }
+        ack: { type: object, properties: { by: { type: string }, at: { type: string, format: date-time }, note: { type: string } } }
+    AlertEvent:
+      type: object
+      required: [id, rule, fingerprint, from, to, at, hash]
+      properties:
+        id: { type: string }
+        rule: { type: string }
+        ruleVersion: { type: integer }
+        fingerprint: { type: string }
+        from: { type: string }
+        to: { type: string }
+        at: { type: string, format: date-time }
+        valueClass: { type: string }
+        evalId: { type: string }
+        silenceIds: { type: array, items: { type: string } }
+        routeId: { type: string }
+        hash: { type: string }
+        sample: { type: object, properties: { value: { type: number }, labels: { type: object, additionalProperties: { type: string } } } }
+        masked: { type: boolean }
     NotifyChannel:
       type: object
       required: [id, name, type, egressHost, external, state, version, hash]

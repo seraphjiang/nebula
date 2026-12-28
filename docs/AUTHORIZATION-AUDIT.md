@@ -243,6 +243,20 @@ Scope source DEFAULT meant the spec default applied (S-032); since X38 the build
 | POST `/v1/notify/channels/{id}/test` | testNotifyChannel | write | explicit | no | resource | session only; needs use (never implied by write or admin); fixed message with no data; 5 an hour per person, 20 per workspace |
 | POST `/v1/notify/send` | sendNotification | notify:send | explicit | no | resource | needs the notify:send scope (never implied, not even by admin) and use on the channel; a channel the caller may not use reads as unknown; closed template and typed variables, no free text, no host; refusals are codes |
 | GET `/v1/notify/deliveries/{id}` | getNotifyDelivery | read | explicit | tool | resource | the sender, or read on the channel; 404 otherwise; status codes only, never the body or a provider response |
+| GET `/v1/alerting/groups` | listAlertGroups | read | explicit | tool | resource | filtered by the engine (owner, grant, administrator) |
+| POST `/v1/alerting/groups` | createAlertGroup | write | explicit | no | resource | creating needs the write scope; the identity must be an active one with purpose alert and the caller needs use on it; a new group waits for approval |
+| GET `/v1/alerting/groups/{id}` | getAlertGroup | read | explicit | tool | resource | needs read; 404 otherwise |
+| PATCH `/v1/alerting/groups/{id}` | updateAlertGroup | write | explicit | no | resource | needs write; a new identity (use checked) or interval needs a new approval, the approved version keeps evaluating |
+| DELETE `/v1/alerting/groups/{id}` | deleteAlertGroup | write | explicit | no | resource | needs delete; removes rules, instances and authorization records; history stays until retention |
+| POST `/v1/alerting/groups/{id}/approve` | approveAlertGroup | write | explicit | no | resource | session only; needs write on the group, use on the identity and query on the rules' data sources; step-up at standard and strict, four eyes at hardened (fail closed until X32.3, X37.4); refuses a changed hash |
+| GET `/v1/alerting/rules` | listAlertRules | read | explicit | tool | resource | filtered by the engine (owner, grant, administrator) |
+| POST `/v1/alerting/rules` | createAlertRule | write | explicit | no | resource | needs write on the group and the write scope; query on the data source now (R72-05); labels only from the registry; no recipient, channel or URL field exists; waits for the approval of its group |
+| GET `/v1/alerting/rules/{id}` | getAlertRule | read | explicit | tool | resource | needs read; 404 otherwise |
+| PATCH `/v1/alerting/rules/{id}` | updateAlertRule | write | explicit | no | resource | needs write; query on the data source; a changed query goes to review while the approved version runs |
+| DELETE `/v1/alerting/rules/{id}` | deleteAlertRule | write | explicit | no | resource | needs delete; history stays until retention |
+| GET `/v1/alerting/rules/{id}/instances` | listAlertInstances | read | explicit | tool | resource | needs read on the rule; label values only with query on the rule's data source |
+| GET `/v1/alerting/rules/{id}/history` | getAlertHistory | read | explicit | tool | resource | needs read on the rule; values and label values only with query on the rule's data source, otherwise masked |
+| POST `/v1/alerting/rules/{id}/instances/{fingerprint}/ack` | ackAlertInstance | write | explicit | no | resource | needs write on the rule; a flag on a firing alert, mutes nothing |
 <!-- matrix:end -->
 
 ## 5. Coverage target

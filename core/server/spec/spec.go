@@ -368,7 +368,7 @@ func (s *Spec) CheckAuthz() []string {
 
 // serviceClosedPrefixes are the route prefixes no service credential may ever reach (SERVICE-IDENTITIES 3 and 7): sign in and session
 // routes, token and delegation creation, access and identity administration, the agent, the extension bridge.
-var serviceClosedPrefixes = []string{"/v1/auth", "/v1/tokens", "/v1/access", "/v1/service-identities", "/v1/service-identity-bindings", "/v1/agent", "/v1/ext", "/v1/extensions", "/mcp", "/oauth"}
+var serviceClosedPrefixes = []string{"/v1/auth", "/v1/tokens", "/v1/access", "/v1/service-identities", "/v1/service-identity-bindings", "/v1/agent", "/v1/notify", "/v1/alerting", "/v1/ext", "/v1/extensions", "/mcp", "/oauth"}
 
 // CheckService returns the problems with the operations opened to service credentials (x-nebula-service): none may be public, session
 // only, return a secret, need the admin scope, change state through MCP without approval, sit under a closed prefix, or be an
