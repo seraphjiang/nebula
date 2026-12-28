@@ -763,3 +763,14 @@ Recommended order across the three: X43.2 and X43.3 first (so new services are b
 - [x] R57-02 (minor, security) `LocalOnly` and the test-mode login do not check `Host`: DNS rebinding from a browser page can reach dev tokens or `/_test/login`. Allow only localhost, 127.0.0.1, [::1] and the bound address; test with Host evil.example.
 - [x] R57-03 (nit) The SECURITY alarm for `server.dev_local_only` is logged on every dev or test start, contradicting the comment; skip it for the `nebula dev` child or fix the comment.
 
+### Reviewer pass 58 (2026-12-28) — X36.3b, R57 fixes, lane D, runner; feedback file 20261228-pass58 (HOLD the live deploy until R58-01 is fixed)
+- [ ] R58-01 (major, security) The older routes createUser, updateUser, putRole, deleteRole, putGroupMapping, deleteGroupMapping reach the same service functions as `/v1/access/*` but only need the admin scope, not a session: a leaked admin API token can create an admin, bind roles to any IdP group and reset passwords. Add `x-nebula-session-only` and the handler check with the denied audit row to all six; contract test that every user, role and mapping change under `/v1/auth` carries it; regression test: admin token gets 403 on each.
+- [ ] R58-02 (minor, security) updateUser lets an admin reset the password of, unlock or disable a person who holds `run` or `approve:auto` with no hold check on the target: require that the actor holds the target's effective scopes.
+- [ ] R58-03 (minor) Last-admin race on user routes: guardUserChange releases the lock before the real update. Move UpdateUser and DeleteUser into the `mutate` path; concurrency test.
+- [ ] R58-04 (minor) Role names may contain `:` (`idp:finance`, `local:ops`) and merge with group ids in `authz.FromTenant`: refuse those prefixes; fix the false comment.
+- [ ] R58-05 (minor) UpdateUser and IdP group change at login do not bump the epoch; wire_authz.go drops errors from BumpEpoch and RemovePrincipalGrants (revived grants on name reuse): handle errors fail closed.
+- [ ] R58-06 (minor) Bare-name ambiguity (role first, then group): refuse a role/group name collision and show the resolved target in the Share dialog.
+- [ ] R58-07 (nit) Last-admin count includes IdP-claim admins who can vanish at next login; the alias delete path is unaudited without an audit writer.
+- [ ] R58-08 (nit) Document that workspace workflows hold no `execute` for anyone (and not the admin role), so only a schedule starts them.
+- [ ] R58-09 (nit) Cache the template probe per datasource and template while the dialog is open.
+
