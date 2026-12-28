@@ -55,6 +55,13 @@ func (s *Service) checkRule(ctx context.Context, p tenant.Principal, r Rule) err
 	if err := ValidateRule(r, s.labels(ctx, p.TenantID)); err != nil {
 		return apierr.Validation(err.Error(), "")
 	}
+	// R90-01: a saved query has no data source of its own here, no read check and no content hash yet, so the writer's and the approver's rights
+	// over what it reads cannot be checked. Refused until the evaluator (X34.2e) can resolve it.
+	for x := &r.Expr; x != nil; x = x.Source {
+		if x.Kind == ExprSavedQuery {
+			return apierr.Validation("a rule on a saved query is not available yet", "Write the query into the rule; saved queries need the evaluator (X34.2e) to resolve them.")
+		}
+	}
 	if !canQuery(p, r.Expr) { // R72-05: writing a rule needs query on its data source, now
 		return apierr.Forbidden("datasource_not_held", "you cannot write a rule on a data source you cannot query yourself", "Ask for the query right, or use another data source.")
 	}
@@ -495,9 +502,22 @@ func (s *Service) Observe(ctx context.Context, tn, ruleID, evalID string, obs []
 		seen[fp] = true
 		items = append(items, item{fp, o})
 	}
-	for fp, x := range byFP { // series that vanished
-		if !seen[fp] {
-			items = append(items, item{fp, Obs{Kind: ObsNoData, Labels: x.Labels}})
+	// R90-02: an unknown is not no data. When this round failed (a query error, a denial, a limit) the series that are not in it are left exactly as
+	// they are: only a round that succeeded and returned no row for a series counts as no data for it. The failure itself is the rule's error instance.
+	errRound := false
+	for _, o := range obs {
+		errRound = errRound || o.Kind == ObsError
+	}
+	if !errRound {
+		for fp, x := range byFP { // series that vanished
+			if seen[fp] {
+				continue
+			}
+			kind := ObsNoData
+			if len(x.Labels) == 0 && x.State == StateError { // the rule's own error instance: this round worked, so the failure is over
+				kind = ObsOK
+			}
+			items = append(items, item{fp, Obs{Kind: kind, Labels: x.Labels}})
 		}
 	}
 	sort.Slice(items, func(i, j int) bool { return items[i].fp < items[j].fp })

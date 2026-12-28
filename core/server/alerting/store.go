@@ -101,7 +101,16 @@ type GroupRow struct {
 	UpdatedAt   time.Time
 }
 
+// execer is a database or a transaction: the put functions run in either.
+type execer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
 func (d *db) putGroup(ctx context.Context, g *GroupRow, prev int, insert bool) error {
+	return putGroupX(ctx, d, g, prev, insert)
+}
+
+func putGroupX(ctx context.Context, d execer, g *GroupRow, prev int, insert bool) error {
 	body, _ := json.Marshal(g.Body)
 	appr := ""
 	if g.Approved != nil {
@@ -208,6 +217,10 @@ type RuleRow struct {
 }
 
 func (d *db) putRule(ctx context.Context, r *RuleRow, prev int, insert bool) error {
+	return putRuleX(ctx, d, r, prev, insert)
+}
+
+func putRuleX(ctx context.Context, d execer, r *RuleRow, prev int, insert bool) error {
 	body, _ := json.Marshal(r.Body)
 	appr := ""
 	if r.Approved != nil {
@@ -259,6 +272,18 @@ func (d *db) rule(ctx context.Context, tn, id string) (*RuleRow, error) {
 }
 
 func (d *db) rules(ctx context.Context, tn, group string) ([]*RuleRow, error) {
+	return rulesQ(ctx, d, tn, group)
+}
+
+func txRules(ctx context.Context, tx *sql.Tx, tn, group string) ([]*RuleRow, error) {
+	return rulesQ(ctx, tx, tn, group)
+}
+
+type queryer interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
+func rulesQ(ctx context.Context, d queryer, tn, group string) ([]*RuleRow, error) {
 	q, args := `SELECT `+rCols+` FROM al_rule WHERE tenant=?`, []any{tn}
 	if group != "" {
 		q += ` AND grp=?`
