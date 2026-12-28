@@ -384,14 +384,14 @@ test("agent:admin guard: path forms of the key route", () => {
   }
 });
 
-test("agent:admin guard: /v1/config writes naming agent.* keys", () => {
+test("agent:admin guard: every /v1/config write (R78-01: duplicate key bodies cannot slip through)", () => {
   const b = (o) => JSON.stringify(o);
   const bad = [b({ set: { "agent.base_url": "https://x" } }), b({ set: { "Agent.Provider": "x" } }), b({ set: { " agent.base_url_allow_hosts": ["x"] } }), b({ unset: ["agent.base_url"] }),
-    b({ set: { "ui.a": 1, "agent.provider": "p" } }), "not json", b([1]), b({ set: "agent.x" }), b({ other: 1 }), new Uint8Array([1]), b({ unset: [1] })];
+    b({ set: { "ui.a": 1, "agent.provider": "p" } }), "not json", b([1]), b({ set: "agent.x" }), b({ other: 1 }), new Uint8Array([1]), b({ unset: [1] }),
+    '{"set":{"agent.base_url":"https://x"},"set":{"x.y":1}}', '{"set":{"x.y":1},"set":{"agent.base_url":"https://x"}}', b({ set: { "ui.theme": "dark" } }), b({ set: {} }), undefined];
   for (const body of bad) for (const p of ["/v1/config", "/v1/config/", "/V1//Config", "/v1/x/../config", "/v1/%63onfig", "/v1/config?a=1", "http://h/v1/config"]) {
     assert.equal(H.isAgentAdminWrite(p, "PATCH", body), true, p + " " + String(body).slice(0, 30));
   }
-  for (const body of [b({ set: { "ui.theme": "dark", "agentx.y": 1 } }), b({ unset: ["ui.theme"] }), b({ set: {} }), undefined]) assert.equal(H.isAgentAdminWrite("/v1/config", "PATCH", body), false, String(body));
   assert.equal(H.isAgentAdminWrite("/v1/config", "GET"), false);
   const { hc } = mk();
   assert.throws(() => hc.ctx.api.fetch("/v1/config", { method: "PATCH", body: b({ set: { "agent.base_url": "https://x" } }) }), /agent:admin/);

@@ -170,7 +170,14 @@ func (s *Service) Trigger(ctx context.Context, req TriggerRequest) (*TriggerResu
 	if !s.infl.enter(base.TriggerMaxInFlight) {
 		return nil, apierr.RateLimited("too many triggers at once", "Retry shortly.", time.Second)
 	}
-	defer s.infl.leave()
+	held := true
+	release := func() {
+		if held {
+			held = false
+			s.infl.leave()
+		}
+	}
+	defer release()
 
 	var trusted, sources []netip.Prefix
 	if s.o.TrustedProxies != nil {
@@ -200,6 +207,7 @@ func (s *Service) Trigger(ctx context.Context, req TriggerRequest) (*TriggerResu
 				s.note("", "trigger.address_blocked", "address/"+addrKey, "denied")
 			}
 		} else if !allowlisted {
+			release()               // R78-02: the delay must not hold a slot of the global bound, or the flood it slows would starve valid triggers
 			s.holdUnattributed(ctx) // R77-03: no per address bucket exists, so a failure costs the sender time instead
 		}
 		return errRejected()
