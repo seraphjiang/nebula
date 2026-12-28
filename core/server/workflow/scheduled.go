@@ -92,7 +92,7 @@ func (s *Service) StartScheduled(ctx context.Context, req ScheduledStart) (*Run,
 			return nil, schedRefuse("identity_unavailable", "service identities are not available", true)
 		}
 	}
-	if n, err := s.db.countRunsSince(sctx, req.Tenant, s.o.Now().Add(-24*time.Hour)); err != nil {
+	if n, err := s.db.countScheduledRunsSince(sctx, req.Tenant, s.o.Now().Add(-24*time.Hour)); err != nil {
 		return nil, schedRefuse("unavailable", "the run count is not available", true)
 	} else if l.RunsPerDay > 0 && n >= l.RunsPerDay {
 		return nil, schedRefuse("quota", "this workspace reached its limit of workflow runs for today", false)
@@ -111,18 +111,20 @@ func (s *Service) StartScheduled(ctx context.Context, req ScheduledStart) (*Run,
 		return nil, schedRefuse("identity_denied", "the identity of this workflow cannot be used right now", false)
 	}
 	rc.run.Schedule = &RunSchedule{Job: req.Job, Run: req.JobRun}
+	// the row and its key are one INSERT: a second call with the same key is refused by the unique index before any audit row or quota use exists
 	ph := Hash(rc.run.Params)
-	err = s.auditThen(sctx, audit.Entry{Action: "workflow.run.start", Target: "workflow-run/" + rc.run.ID, Tenant: req.Tenant, Actor: starter.UserID,
-		Detail: map[string]any{"workflow": def.ID, "version": w.Version, "hash": w.Hash, "trigger": "schedule", "identity": def.Run.As.Kind, "paramsHash": ph, "correlation": rc.run.Correlation, "job": req.Job, "jobRun": req.JobRun}}, func() error {
-		if err := s.persist(sctx, rc); err != nil {
-			return err
+	if err := s.db.insertScheduledRun(sctx, req.Tenant, rc.run, ph, rc.delegation, req.Job, req.JobRun, req.Key); err != nil {
+		if errors.Is(err, errDuplicateKey) {
+			if old, gerr := s.db.getRunBySchedKey(ctx, req.Tenant, req.Key); gerr == nil {
+				return old, nil
+			}
 		}
-		return s.db.linkSchedule(sctx, req.Tenant, rc.run.ID, req.Job, req.JobRun, req.Key)
-	})
-	if err != nil {
-		if old, gerr := s.db.getRunBySchedKey(ctx, req.Tenant, req.Key); gerr == nil { // a concurrent call made it first
-			return old, nil
-		}
+		return nil, schedRefuse("unavailable", "the run could not be recorded", true)
+	}
+	// audited once the run exists; a run that cannot be audited never starts
+	if err := s.auditThen(sctx, audit.Entry{Action: "workflow.run.start", Target: "workflow-run/" + rc.run.ID, Tenant: req.Tenant, Actor: starter.UserID,
+		Detail: map[string]any{"workflow": def.ID, "version": w.Version, "hash": w.Hash, "trigger": "schedule", "identity": def.Run.As.Kind, "paramsHash": ph, "correlation": rc.run.Correlation, "job": req.Job, "jobRun": req.JobRun}}, func() error { return nil }); err != nil {
+		_, _ = s.db.markState(sctx, req.Tenant, rc.run.ID, []string{StateQueued}, StateFailed, &RunError{Class: ClassUnavailable, Code: "audit_unavailable", Message: "The run was not started because the audit log is not available."}, s.o.Now())
 		var ae *apierr.Error
 		if errors.As(err, &ae) && ae.Status == 503 {
 			return nil, schedRefuse("audit_unavailable", "the audit log is not available", true)
@@ -147,6 +149,15 @@ type ScheduledRun struct {
 	ErrorCode  string
 	// ReadOnly is true when the definition has no step with an effect: such a run may be started again after a transient failure.
 	ReadOnly bool
+}
+
+// ScheduledInfo describes a run the scheduler started, without waiting (whether the workflow only reads, for the retry rule).
+func (s *Service) ScheduledInfo(ctx context.Context, tenantID, runID string) (*ScheduledRun, error) {
+	r, err := s.db.getRun(ctx, tenantID, runID)
+	if err != nil {
+		return nil, err
+	}
+	return s.scheduledView(ctx, tenantID, r), nil
 }
 
 // WaitScheduled waits for a run started by StartScheduled until it ends or ctx ends. It reads the run of the tenant only.

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"nebula.dev/nebula/core/server/store"
@@ -681,9 +682,32 @@ func (d *db) prune(ctx context.Context, before time.Time, effectBefore time.Time
 
 func (d *db) countRunsSince(ctx context.Context, tenant string, since time.Time) (int, error) {
 	var n int
-	err := d.QueryRowContext(ctx, `SELECT COUNT(*) FROM wf_runs WHERE tenant=? AND created_at>=?`, tenant, ts(since)).Scan(&n)
+	err := d.QueryRowContext(ctx, `SELECT COUNT(*) FROM wf_runs WHERE tenant=? AND created_at>=? AND sched_key=''`, tenant, ts(since)).Scan(&n)
 	return n, err
 }
+
+// countScheduledRunsSince counts the runs the scheduler started: they have their own daily budget, so a busy schedule never uses up the
+// day of the people who start runs by hand, and the other way round (R83-03).
+func (d *db) countScheduledRunsSince(ctx context.Context, tenant string, since time.Time) (int, error) {
+	var n int
+	err := d.QueryRowContext(ctx, `SELECT COUNT(*) FROM wf_runs WHERE tenant=? AND created_at>=? AND sched_key<>''`, tenant, ts(since)).Scan(&n)
+	return n, err
+}
+
+// insertScheduledRun writes the run row with its scheduler link and idempotency key in one INSERT: the unique index rejects a second run for
+// the same key before anything else happens (R83-02). ErrDuplicateKey says the key was taken.
+func (d *db) insertScheduledRun(ctx context.Context, tenant string, r *Run, paramsHash, delegation, job, jobRun, key string) error {
+	_, err := d.ExecContext(ctx, `INSERT INTO wf_runs(tenant,id,workflow,version,def_hash,state,starter,identity_kind,identity_id,trigger_type,mode,params_hash,params,correlation,delegation,created_at,steps_total,parent,depth,sched_job,sched_run,sched_key)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		tenant, r.ID, r.Workflow.ID, r.Workflow.Version, r.Workflow.Hash, r.State, r.starter, r.Identity.Kind, r.Identity.ID, r.Trigger.Type, "", paramsHash, string(r.Params), r.Correlation, delegation,
+		ts(r.CreatedAt), r.Progress.StepsTotal, r.Parent, r.depth, job, jobRun, key)
+	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
+		return errDuplicateKey
+	}
+	return err
+}
+
+var errDuplicateKey = errors.New("workflow: the idempotency key is taken")
 
 // deleteUserRuns erases what a removed person started (S-029): their runs and steps go, definitions they own are left to the access
 // system (ownership of the resource is removed by authz).

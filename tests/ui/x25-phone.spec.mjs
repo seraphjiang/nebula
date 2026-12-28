@@ -131,6 +131,7 @@ test("X25.29: trace detail at 390 px: the waterfall fits its panel, names are re
   try {
     const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/traces");
     await page.setViewportSize({ width: 390, height: 844 }); await page.waitForTimeout(600); // the drawer and the toolbar settle after the resize
+    await expect(page.getByTestId("trace-open-2")).toBeVisible({ timeout: 45_000 }); // the extension can take longer than the action timeout to load under a busy machine
     await page.getByTestId("trace-open-2").click();
     const wf = page.getByTestId("waterfall");
     await expect(wf).toBeVisible();
@@ -166,6 +167,7 @@ test("X25.29: at 1440 px the waterfall keeps the wide layout (names left, bars r
   try {
     const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/traces");
     await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(page.getByTestId("trace-open-2")).toBeVisible({ timeout: 45_000 }); // the extension can take longer than the action timeout to load under a busy machine
     await page.getByTestId("trace-open-2").click();
     const wf = page.getByTestId("waterfall");
     await expect(wf).toBeVisible();

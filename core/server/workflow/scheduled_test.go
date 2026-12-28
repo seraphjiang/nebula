@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -200,5 +201,73 @@ func TestScheduledRunCanBeCancelledAndOtherTenantsSeeNothing(t *testing.T) {
 	}
 	if _, err := e.s.WaitScheduled(context.Background(), "B", r.ID); err == nil {
 		t.Fatal("another tenant read the run")
+	}
+}
+
+// R83-02: twelve calls with one key store one row and write one start audit row.
+func TestConcurrentScheduledStartsWithOneKeyMakeOneRun(t *testing.T) {
+	e, _ := delegEnv(t, "standard")
+	alice := sess("A", "alice")
+	w := e.create(alice, []byte(schedDef))
+	if _, err := e.s.CreateDelegation(alice, "nightly", e.req(alice, "nightly", 0)); err != nil {
+		t.Fatal(err)
+	}
+	before := e.aud.count("workflow.run.start")
+	var wg sync.WaitGroup
+	ids := make([]string, 12)
+	for i := range ids {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			r, err := e.s.StartScheduled(context.Background(), ScheduledStart{Tenant: "A", Workflow: "nightly", Hash: w.Hash, Job: "j", JobRun: "r", Key: "same/1"})
+			if err == nil {
+				ids[i] = r.ID
+			}
+		}()
+	}
+	wg.Wait()
+	for _, id := range ids {
+		if id == "" || id != ids[0] {
+			t.Fatalf("ids %v", ids)
+		}
+	}
+	var n int
+	_ = e.s.db.QueryRow(`SELECT COUNT(*) FROM wf_runs WHERE tenant='A' AND sched_key='same/1'`).Scan(&n)
+	var all int
+	_ = e.s.db.QueryRow(`SELECT COUNT(*) FROM wf_runs WHERE tenant='A' AND trigger_type='schedule'`).Scan(&all)
+	if n != 1 || all != 1 {
+		t.Fatalf("rows with the key %d, scheduled rows %d", n, all)
+	}
+	if got := e.aud.count("workflow.run.start") - before; got != 1 {
+		t.Fatalf("%d start rows", got)
+	}
+	waitSched(t, e, ids[0])
+}
+
+// R83-03: scheduled and manual runs have separate daily budgets.
+func TestScheduledAndManualRunsHaveSeparateDailyBudgets(t *testing.T) {
+	e, _ := delegEnv(t, "standard")
+	e.setLimits(func(l *Limits) { l.RunsPerDay = 2 })
+	alice := sess("A", "alice")
+	w := e.create(alice, []byte(schedDef))
+	if _, err := e.s.CreateDelegation(alice, "nightly", e.req(alice, "nightly", 0)); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		r, err := e.s.StartScheduled(context.Background(), ScheduledStart{Tenant: "A", Workflow: "nightly", Hash: w.Hash, Job: "j", JobRun: "r", Key: "k/" + string(rune('a'+i))})
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitSched(t, e, r.ID)
+	}
+	_, err := e.s.StartScheduled(context.Background(), ScheduledStart{Tenant: "A", Workflow: "nightly", Hash: w.Hash, Job: "j", JobRun: "r", Key: "k/c"})
+	if se := schedErr(t, err); se.Code != "quota" {
+		t.Fatalf("%+v", se)
+	}
+	// the people still have their own two
+	for i := 0; i < 2; i++ {
+		if r := e.runWait(alice, "nightly", nil); r.State != StateSucceeded {
+			t.Fatalf("%s %+v", r.State, r.Error)
+		}
 	}
 }
