@@ -63,6 +63,8 @@ export function density(raw) {
     medianFont: round(median(raw.fontSizes), 1),
     lineHeight: round(median(raw.lineHeights), 1),
     rowHeight: round(median(raw.rowHeights), 1),
+    // X39: how many rows of this height fit between the first row and the bottom of the viewport (the capacity of a first screen, whatever the data has)
+    rowsPerScreen: raw.rowHeights.length && raw.firstRowTop != null && median(raw.rowHeights) > 0 ? Math.max(0, Math.floor((vh - raw.firstRowTop) / median(raw.rowHeights))) : 0,
     charsPerControl: raw.controls ? round(raw.chars / raw.controls, 1) : null,
   };
 }
@@ -108,8 +110,8 @@ export function checkBudget(measured, budget) {
 const cell = (v) => (v == null ? "n/a" : String(v));
 /** Markdown table of the density figures: results = {screenName: density}. */
 export function densityTable(results) {
-  const head = "| Screen | Viewport | Content | Chrome | Empty | Chars | Controls | Min font | Min target | Row h | Class |\n|---|---|---|---|---|---|---|---|---|---|---|";
-  const rows = Object.entries(results).map(([n, d]) => `| ${n} | ${d.viewport} | ${pct(d.contentRatio)} | ${pct(d.chromeShare)} | ${pct(d.emptyShare)} | ${d.chars} | ${d.controls} | ${d.minFont}px | ${d.minTarget == null ? "-" : d.minTarget + "px"} | ${cell(d.rowHeight)} | ${densityClass(d)} |`);
+  const head = "| Screen | Viewport | Content | Chrome | Empty | Chars | Controls | Min font | Min target | Row h | Rows/screen | Class |\n|---|---|---|---|---|---|---|---|---|---|---|---|";
+  const rows = Object.entries(results).map(([n, d]) => `| ${n} | ${d.viewport} | ${pct(d.contentRatio)} | ${pct(d.chromeShare)} | ${pct(d.emptyShare)} | ${d.chars} | ${d.controls} | ${d.minFont}px | ${d.minTarget == null ? "-" : d.minTarget + "px"} | ${cell(d.rowHeight)} | ${d.rowsPerScreen || "n/a"} | ${densityClass(d)} |`);
   return [head, ...rows].join("\n");
 }
 const pct = (v) => Math.round(v * 100) + "%";

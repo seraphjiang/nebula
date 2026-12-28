@@ -20,7 +20,8 @@
         "id": "dashboards",
         "title": "Dashboards",
         "route": "/dashboards",
-        "icon": "layout-grid"
+        "icon": "layout-grid",
+        "pageDensity": "dense"
       }
     ],
     "agentContext": [

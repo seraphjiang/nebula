@@ -2,7 +2,7 @@
    Loaded only with the data entry. Kit tokens only; both themes and 390 px are covered by the same rules. */
 @layer nb-base {
 /* toolbar: one row of groups, wraps between groups, actions stay right */
-.nbd-toolbar { display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap; padding: 8px 10px; background: var(--nb-card); border: 1px solid var(--nb-border); border-radius: var(--nb-radius-lg); }
+.nbd-toolbar { display: flex; align-items: center; gap: var(--nb-dn-gap-sm, 8px) var(--nb-dn-gap, 16px); flex-wrap: wrap; padding: var(--nb-dn-toolbar-pad, 8px 10px); background: var(--nb-card); border: 1px solid var(--nb-border); border-radius: var(--nb-radius-lg); }
 .nbd-toolbar-main { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; flex: 1 1 auto; min-width: 0; }
 .nbd-toolbar-actions { display: flex; align-items: center; gap: 10px; flex: none; margin-left: auto; }
 .nbd-toolbar-sub { flex: 0 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding-top: 8px; border-top: 1px solid var(--nb-border); }
@@ -36,13 +36,13 @@
 @keyframes nbd-pop { from { transform: translateY(-4px) scale(.98); } to { transform: none; } }
 /* chart panel */
 .nbd-panel { background: var(--nb-card); border: 1px solid var(--nb-border); border-radius: var(--nb-radius-lg); color: var(--nb-fg); min-width: 0; }
-.nbd-panel-head { display: flex; align-items: center; gap: 4px 14px; flex-wrap: wrap; padding: 10px 14px 0; }
+.nbd-panel-head { display: flex; align-items: center; gap: 4px 14px; flex-wrap: wrap; padding: var(--nb-dn-head-pad, 10px 14px 0); }
 .nbd-panel-title { margin: 0; font-size: var(--nb-text-sm); font-weight: 600; display: flex; align-items: baseline; gap: 8px; }
 .nbd-panel-sub { font-weight: 400; color: var(--nb-muted-fg); font-size: var(--nb-text-xs); }
 .nbd-panel-actions { margin-left: auto; display: flex; gap: 6px; align-items: center; }
-.nbd-panel-body { padding: 8px 14px 10px; min-width: 0; transition: opacity var(--nb-dur-2) var(--nb-ease); }
+.nbd-panel-body { padding: var(--nb-dn-body-pad, 8px 14px 10px); min-width: 0; transition: opacity var(--nb-dur-2) var(--nb-ease); }
 .nbd-panel[data-busy="true"] .nbd-panel-body { opacity: .6; }
-.nbd-panel-foot { padding: 6px 14px 10px; color: var(--nb-muted-fg); font-size: var(--nb-text-xs); border-top: 1px solid var(--nb-border); }
+.nbd-panel-foot { padding: var(--nb-dn-foot-pad, 6px 14px 10px); color: var(--nb-muted-fg); font-size: var(--nb-text-xs); border-top: 1px solid var(--nb-border); }
 .nbd-skel { padding: 4px 0; }
 .nbd-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: var(--nb-text-xs); color: var(--nb-muted-fg); }
 .nbd-legend li > *, .nbd-legend button { display: inline-flex; align-items: center; gap: 6px; font: inherit; color: inherit; background: none; border: 0; padding: 1px 4px; border-radius: var(--nb-radius-sm); }
@@ -56,8 +56,8 @@
 .nbd-bench .nb-split-sized { padding-right: 14px; }
 .nbd-bench .nb-split-rest { padding-left: 14px; overflow: visible; }
 .nbd-bench .nb-split-pane { overflow: visible; }
-.nbd-bench-side { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
-.nbd-bench-main { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.nbd-bench-side { display: flex; flex-direction: column; gap: var(--nb-dn-gap, 20px); min-width: 0; }
+.nbd-bench-main { display: flex; flex-direction: column; gap: var(--nb-dn-gap, 14px); min-width: 0; }
 /* the kit's own stacking rule cannot see its container (a container query never matches the container itself), so the workbench is the container */
 @container (max-width: 640px) { .nbd-bench .nb-split-v { flex-direction: column-reverse; } .nbd-bench .nb-split-v > .nb-split-bar { width: auto; height: 1px; margin: calc(var(--nb-splitter-w) / 2 - .5px) 0; cursor: row-resize; } .nbd-bench .nb-split-v > .nb-split-sized { width: auto !important; flex: none !important; max-height: none; padding-right: 0; padding-top: 14px; } .nbd-bench .nb-split-rest { padding-left: 0; padding-bottom: 0; flex: none !important; height: auto; min-height: 0; } .nbd-bench .nb-split-bar { display: none; } }
 .nbd-side { min-width: 0; }

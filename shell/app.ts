@@ -18,7 +18,7 @@ import type { Disposable, ExtensionModule, MountProps, ThemeApi } from "@nebula/
 
 interface BootExt {
   id: string; firstParty?: boolean; vizOnly?: boolean; version: string; name?: string; grantedPermissions: string[];
-  manifest?: { engines?: { ui?: string }; provides?: { points?: { id: string }[] }; web?: { styles?: string[]; entry?: string; bundledEntry?: string }; contributes?: { visualizations?: { id: string }[]; points?: Record<string, unknown[]>; nav?: { id: string; title: string; route: string; order?: number; navMode?: "rail" }[]; topbar?: { id: string; title: string; command: string; icon?: string; shortcut?: string; order?: number }[]; agent?: import("../packages/sdk/src/host").AgentContributes } };
+  manifest?: { engines?: { ui?: string }; provides?: { points?: { id: string }[] }; web?: { styles?: string[]; entry?: string; bundledEntry?: string }; contributes?: { visualizations?: { id: string }[]; points?: Record<string, unknown[]>; nav?: { id: string; title: string; route: string; order?: number; navMode?: "rail"; pageDensity?: "dense" }[]; topbar?: { id: string; title: string; command: string; icon?: string; shortcut?: string; order?: number }[]; agent?: import("../packages/sdk/src/host").AgentContributes } };
 }
 interface Boot {
   user: { id: string; roles: string[]; scopes?: string[] }; tenant: { id: string };
@@ -346,7 +346,7 @@ const navigate = (path: string, opts?: { replace?: boolean }): Promise<void> => 
 };
 addEventListener("popstate", () => route());
 
-interface NavEntry { id: string; title: string; route: string; order?: number; navMode?: "rail"; ext: string; icon?: string; section?: string }
+interface NavEntry { id: string; title: string; route: string; order?: number; navMode?: "rail"; pageDensity?: "dense"; ext: string; icon?: string; section?: string }
 const manifestNav: NavEntry[] = [];
 const samples = new Set(boot.extensions.filter((e) => (e.manifest as { categories?: string[] } | undefined)?.categories?.includes("sample")).map((e) => e.id));
 for (const e of boot.extensions) for (const n of e.manifest?.contributes?.nav ?? []) manifestNav.push({ ...n, ext: e.id });
@@ -471,6 +471,8 @@ let views: Awaited<ReturnType<typeof installViews>> | undefined;
 const isCurrent = (r: unknown) => mounted === r;
 /** Data pages ask for a collapsed navigation in their manifest (nav[].navMode "rail"); the shell only reads that data, never an id. */
 const pageKind = (path: string) => { const o = ownerRoute(path); return manifestNav.some((n) => n.route === o && n.navMode === "rail") ? "focus" : "default"; };
+/** X39: observability pages ask for tight margins in their manifest (nav[].pageDensity "dense"); the shell reads that data, never an id. The kit's `.nb-main[data-page="dense"]` takes the values from the density tokens. */
+const pageDense = (path: string) => { const o = ownerRoute(path); return manifestNav.some((n) => n.route === o && n.pageDensity === "dense"); };
 async function route() {
   const path = currentPath();
   let hit: { def: ReturnType<typeof registry.routes.get>; params: Record<string, string> } | null = null;
@@ -484,6 +486,7 @@ async function route() {
   // call made while the first is still loading would mark the first mount stale and leave the page blank.
   if (mounted && mounted.key === key) return;
   layout.setKind(pageKind(path));
+  if (pageDense(path)) main.dataset.page = "dense"; else delete main.dataset.page;
   const seq = ++routeSeq;
   if (mounted) {
     const m = mounted; mounted = null;

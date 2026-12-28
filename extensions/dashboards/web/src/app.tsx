@@ -425,7 +425,7 @@ function DashboardView({ ctx, id }: { ctx: ExtensionContext; id: string }) {
         <EmptyState icon="grid" title="No panels yet" description={editing ? "Add a panel to run a query and see it here." : "Add a panel to run a query on a data source and see the result here."}
           actions={ds.loading || editing ? undefined : ds.list.length ? <Button onClick={addNew}><Icon name="plus" size={14} />Add panel</Button> : <Button variant="outline" onClick={() => ctx.ui.navigate("/settings/datasources")}>Add a data source first</Button>} />
       )}
-      <Grid panels={dash.panels} editing={editing} onChange={(next) => change((d) => ({ ...d, panels: next }))}
+      <Grid isTile={(q) => { const v = (q as { viz?: unknown }).viz; return (typeof v === "string" ? v : (v as { type?: string } | undefined)?.type ?? "").replace(/^.*[.:]/, "") === "stat"; }} panels={dash.panels} editing={editing} onChange={(next) => change((d) => ({ ...d, panels: next }))}
         render={(q, hh) => <PanelBody ctx={ctx} panel={q} range={q.timeRange ?? dash.timeRange} values={values} tick={tick} height={hh} report={report} onFix={() => { setEditing(true); setEditPanel({ panel: q, isNew: false }); }}
           onBrush={(from, to) => change((d) => ({ ...d, timeRange: { from: new Date(from).toISOString(), to: new Date(to).toISOString() } }))} />}
         actions={(q) => editing ? (

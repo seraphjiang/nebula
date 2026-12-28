@@ -8,7 +8,17 @@ import { COLS, layoutHeight, movePanel, resizePanel, type Placed } from "../../.
 /** What the grid needs from a panel of either model version. */
 type Panel = Placed & { title: string };
 
+/** The comfortable values; the live ones come from the density tokens `--nb-obs-grid-row` and `--nb-obs-grid-gap` (X39) read from the grid element. */
 export const ROW_H = 64, GAP = 10;
+/** Parse a pixel token value; anything else gives the fallback. */
+export const px = (v: string, d: number) => { const n = parseFloat(v); return Number.isFinite(n) && n > 0 ? n : d; };
+
+/** X39: tiles of one size. Of the panels that sit in the same grid row and satisfy `isTile`, every one takes the smallest height of the group (it never grows into the row below), so a row of stat tiles is one height. */
+export function evenTiles<T extends Panel>(panels: readonly T[], isTile: (q: T) => boolean): T[] {
+  const min = new Map<number, number>();
+  for (const q of panels) if (isTile(q)) min.set(q.y, Math.min(min.get(q.y) ?? q.h, q.h));
+  return panels.map((q) => (isTile(q) && q.h !== min.get(q.y) ? { ...q, h: min.get(q.y)! } : q));
+}
 
 /** One column: every panel full width, in reading order (top to bottom, then left to right), keeping its own height. */
 export function stack<T extends Panel>(panels: readonly T[]): T[] {
@@ -16,28 +26,31 @@ export function stack<T extends Panel>(panels: readonly T[]): T[] {
   return [...panels].sort((a, b) => a.y - b.y || a.x - b.x).map((q) => { const h = Math.max(q.h, 3), r = { ...q, x: 0, y, w: COLS, h }; y += h; return r; });
 }
 
-export function Grid<T extends Panel>(p: { panels: T[]; editing: boolean; onChange: (next: T[]) => void; render: (panel: T, bodyHeight: number) => ComponentChildren; actions: (panel: T) => ComponentChildren }) {
+export function Grid<T extends Panel>(p: { isTile?: (panel: T) => boolean; panels: T[]; editing: boolean; onChange: (next: T[]) => void; render: (panel: T, bodyHeight: number) => ComponentChildren; actions: (panel: T) => ComponentChildren }) {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(900);
   const [drag, setDrag] = useState<{ id: string; mode: "move" | "resize"; base: T[]; x0: number; y0: number } | null>(null);
   const [preview, setPreview] = useState<T[] | null>(null);
   const [said, setSaid] = useState("");
+  const [dim, setDim] = useState({ row: ROW_H, gap: GAP });
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const upd = () => setWidth(Math.max(320, el.clientWidth));
+    const upd = () => { setWidth(Math.max(320, el.clientWidth)); const cs = getComputedStyle(el); const row = px(cs.getPropertyValue("--gp-row"), ROW_H), gap = px(cs.getPropertyValue("--gp-gap"), GAP); setDim((d) => (d.row === row && d.gap === gap ? d : { row, gap })); };
     upd();
     if (typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(upd);
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const colW = (width - GAP * (COLS - 1)) / COLS;
-  const cellX = colW + GAP, cellY = ROW_H + GAP;
+  const rowH = dim.row, gap = dim.gap;
+  const colW = (width - gap * (COLS - 1)) / COLS;
+  const cellX = colW + gap, cellY = rowH + gap;
   // Under 560 px twelve columns are unreadable: reading mode stacks the panels full width in their order (editing keeps the grid, the keyboard maths needs it).
   const stacked = width < 560 && !p.editing;
-  const panels = preview ?? (stacked ? stack(p.panels) : p.panels);
-  const rect = (q: T) => ({ left: q.x * cellX, top: q.y * cellY, width: q.w * colW + (q.w - 1) * GAP, height: q.h * ROW_H + (q.h - 1) * GAP });
+  const base = preview ?? (stacked ? stack(p.panels) : p.panels);
+  const panels = p.isTile && !p.editing && !drag ? evenTiles(base, p.isTile) : base;
+  const rect = (q: T) => ({ left: q.x * cellX, top: q.y * cellY, width: q.w * colW + (q.w - 1) * gap, height: q.h * rowH + (q.h - 1) * gap });
 
   const say = (next: T[], id: string) => {
     const q = next.find((x) => x.id === id)!;

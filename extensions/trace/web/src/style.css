@@ -168,3 +168,19 @@
   .tr-check { min-height: 40px; }
 }
 .tr-head-help { display: flex; justify-content: flex-end; margin-bottom: -6px; }
+
+/* ---- X39: observability density (kit tokens, see packages/ui/src/styles.css; phones and "comfortable" keep the earlier air) ---- */
+.tr { gap: var(--nb-obs-gap); }
+.tr-split { gap: var(--nb-obs-gap); }
+.tr-main { gap: var(--nb-obs-gap); }
+.tr-form { gap: var(--nb-obs-gap-sm); }
+.tr-fbar { padding: var(--nb-obs-card-pad); gap: var(--nb-obs-gap-sm) var(--nb-obs-gap); }
+.tr-filters { gap: var(--nb-obs-gap-sm) var(--nb-obs-gap); }
+/* tiles of one size: one row of four, every tile the same width (equal columns) and height (token) */
+.tr-stats { grid-auto-rows: var(--nb-obs-tile-h); gap: var(--nb-obs-tile-gap); }
+.tr-stats > div { padding: 4px 10px; justify-content: center; min-width: 0; overflow: hidden; }
+.tr-stats dd { font-size: var(--nb-text-lg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tr-table th, .tr-table td { padding: var(--nb-obs-row-pad) 10px; }
+.tr-side-h { padding: var(--nb-obs-head-pad); }
+.tr-detail, .tr-logs { padding: var(--nb-obs-card-pad); }
+.tr-cols { gap: var(--nb-obs-gap); }

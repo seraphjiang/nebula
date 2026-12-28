@@ -97,7 +97,7 @@ test.describe("toolbars and layout", () => {
     const { page, context } = await open(browser, "/explorer");
     await page.getByTestId("histogram").waitFor();
     const b = await page.getByTestId("histogram").boundingBox();
-    expect(b.width).toBeGreaterThan(500); expect(b.height).toBeGreaterThan(80);
+    expect(b.width).toBeGreaterThan(500); expect(b.height).toBeGreaterThan(48); // X39: compact density draws the chart 52 px high (the --nb-obs-hist-h token; 96 comfortable)
     await page.getByTestId("query-text").fill("severity_text:ERROR");
     await page.getByTestId("query-text").press("Enter");
     await expect(page.getByTestId("pill-0")).toHaveText("severity_text:ERROR");

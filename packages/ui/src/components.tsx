@@ -122,6 +122,11 @@ export function EmptyState(p: { title: string; description?: ComponentChildren; 
   );
 }
 
+/** X39: a row of `StatCard`s that share one tile size (width and height from the density tokens), wrapping on a grid. */
+export function StatTiles(p: { children?: ComponentChildren; label?: string }) {
+  return <div class="nb-tiles" role="group" aria-label={p.label ?? "Key numbers"}>{p.children}</div>;
+}
+
 /** Headline number with a label and an optional change line. Numbers use tabular figures. */
 export function StatCard(p: { label: string; value: ComponentChildren; delta?: string; deltaTone?: "success" | "danger" | "neutral"; hint?: string }) {
   return (

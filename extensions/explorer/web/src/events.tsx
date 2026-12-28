@@ -8,6 +8,19 @@ import { clock, parseSearch, sevClass, serviceOf, traceIdOf, traceLink } from ".
 import type { Explorer, State } from "./store";
 
 const PAGE = 100;
+/** X39: the structured fields of an event as compact `name=value` chips (at most 3, short scalar values), for the fields that are not already a column. The full set stays in the expanded key-value block. */
+const CHIPS = 3, CHIP_LEN = 28;
+function chipFields(r: Record<string, unknown>, names: string[], skip: Set<string>): { n: string; v: string }[] {
+  const out: { n: string; v: string }[] = [];
+  for (const n of names) {
+    if (skip.has(n) || out.length >= CHIPS) continue;
+    const v = r[n];
+    if (v === null || v === undefined || v === "" || typeof v === "object") continue;
+    out.push({ n, v: cellText(v) });
+  }
+  return out;
+}
+const short = (v: string) => (v.length > CHIP_LEN ? v.slice(0, CHIP_LEN - 1) + "\u2026" : v);
 const tid = (s: string) => s.replace(/[^a-z0-9_-]/gi, "_");
 
 /** Wrap the free-text words of the search in <mark>. */
@@ -38,8 +51,10 @@ function RowDetail({ x, st, r, i, names }: { x: Explorer; st: State; r: Record<s
   const [copied, setCopied] = useState(false);
   return (
     <div class="ex-detail" data-testid={`row-detail-${i}`}>
-      <div class="ex-dtabs" role="tablist" aria-label="Event detail">
-        {(["fields", "json"] as const).map((t) => <button key={t} type="button" role="tab" class="ex-lang" aria-selected={tab === t} data-testid={`detail-${t}-${i}`} onClick={() => setTab(t)}>{t === "fields" ? "Fields" : "JSON"}</button>)}
+      <div class="ex-dtabs">
+        <div class="ex-dtl" role="tablist" aria-label="Event detail">
+          {(["fields", "json"] as const).map((t) => <button key={t} type="button" role="tab" class="ex-lang" aria-selected={tab === t} data-testid={`detail-${t}-${i}`} onClick={() => setTab(t)}>{t === "fields" ? "Fields" : "JSON"}</button>)}
+        </div>
         <span class="ex-dgrow" />
         {trace && <a class="ex-link ex-pivot" href={traceLink(trace, st.dsId)} data-testid={`trace-link-${i}`} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); x.openTrace(trace, svc); }}>Open trace</a>}
         {svc && <a class="ex-link ex-pivot" href={x.metricsHref(svc)} data-testid={`metrics-link-${i}`} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); x.openMetrics(svc); }}>Metrics for {svc}</a>}
@@ -51,13 +66,15 @@ function RowDetail({ x, st, r, i, names }: { x: Explorer; st: State; r: Record<s
             const v = r[n], t = typeof v === "object" && v !== null ? JSON.stringify(v) : cellText(v);
             return (
               <div key={n} class="ex-kvrow">
-                <dt>{n}</dt><dd title={t}>{t}</dd>
-                {can && st.mode !== "sql" && v !== null && v !== undefined && typeof v !== "object" && (
-                  <span class="ex-kvact">
-                    <button type="button" class="ex-mini" aria-label={`Filter for ${n} = ${t}`} title="Filter for this value" data-testid={`row-in-${i}-${tid(n)}`} onClick={() => x.addFilter(n, t)}>+</button>
-                    <button type="button" class="ex-mini" aria-label={`Filter out ${n} = ${t}`} title="Filter out this value" onClick={() => x.addFilter(n, t, true)}>-</button>
-                  </span>
-                )}
+                <dt>{n}</dt>
+                <dd title={t}><span class="ex-kvv">{t}</span>
+                  {can && st.mode !== "sql" && v !== null && v !== undefined && typeof v !== "object" && (
+                    <span class="ex-kvact">
+                      <button type="button" class="ex-mini" aria-label={`Filter for ${n} = ${t}`} title="Filter for this value" data-testid={`row-in-${i}-${tid(n)}`} onClick={() => x.addFilter(n, t)}>+</button>
+                      <button type="button" class="ex-mini" aria-label={`Filter out ${n} = ${t}`} title="Filter out this value" onClick={() => x.addFilter(n, t, true)}>-</button>
+                    </span>
+                  )}
+                </dd>
               </div>
             );
           })}
@@ -73,6 +90,7 @@ export function Events({ x, st, frame }: { x: Explorer; st: State; frame: Frame 
   const cols = x.eventCols();
   const words = useMemo(() => (st.mode === "search" ? parseSearch(st.text).flatMap((t) => (t.kind === "text" ? [t.value] : [])) : []), [st.mode, st.text]);
   const { limit, end } = useMore(rows.length, frame);
+  const skip = useMemo(() => new Set([cols.time, cols.severity, cols.service, cols.message].filter(Boolean) as string[]), [cols.time, cols.severity, cols.service, cols.message]);
   const [cur, setCur] = useState(0);
   const wrap = useRef<HTMLDivElement>(null);
   useEffect(() => setCur(0), [frame]);
@@ -83,8 +101,11 @@ export function Events({ x, st, frame }: { x: Explorer; st: State; frame: Frame 
       const t = e.composedPath()[0] as HTMLElement | undefined;
       if (!t || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
       const move = (n: number) => { const c = Math.max(0, Math.min(Math.min(limit, rows.length) - 1, n)); setCur(c); queueMicrotask(() => (el.querySelector(`[data-row="${c}"] .ex-evbtn`) as HTMLElement | null)?.focus()); };
-      if (e.key === "j") { e.preventDefault(); move(cur + 1); }
-      else if (e.key === "k") { e.preventDefault(); move(cur - 1); }
+      const inList = !!(e.composedPath() as EventTarget[]).includes(el);
+      if (e.key === "j" || (inList && e.key === "ArrowDown")) { e.preventDefault(); move(cur + 1); }
+      else if (e.key === "k" || (inList && e.key === "ArrowUp")) { e.preventDefault(); move(cur - 1); }
+      else if (inList && e.key === "Home") { e.preventDefault(); move(0); }
+      else if (inList && e.key === "End") { e.preventDefault(); move(Math.min(limit, rows.length) - 1); }
       else if (e.key === "o") { e.preventDefault(); x.toggleRow(cur); }
       else if (e.key === "t") { const id = rows[cur] && traceIdOf(rows[cur]!); if (id) { e.preventDefault(); x.openTrace(id, rows[cur] && serviceOf(rows[cur]!)); } }
       else if (e.key === "m") { const s = rows[cur] && serviceOf(rows[cur]!); if (s) { e.preventDefault(); x.openMetrics(s); } }
@@ -98,12 +119,13 @@ export function Events({ x, st, frame }: { x: Explorer; st: State; frame: Frame 
       {rows.slice(0, limit).map((r, i) => {
         const open = st.expanded.includes(i), sev = cols.severity ? String(r[cols.severity] ?? "") : "", cls = sevClass(sev);
         return (
-          <div key={i} class="ex-ev" role="listitem" data-testid="event-row" data-row={i} data-open={open} data-sev={cls} data-severity={sev.toUpperCase()}>
+          <div key={i} class="ex-ev" role="listitem" data-testid="event-row" data-row={i} data-open={open} data-cur={i === cur} data-sev={cls} data-severity={sev.toUpperCase()}>
             <button type="button" class="ex-evbtn" aria-expanded={open} data-testid={`row-toggle-${i}`} tabIndex={i === cur ? 0 : -1} onFocus={() => setCur(i)} onClick={() => { setCur(i); x.toggleRow(i); }}>
               {cols.time && <span class="ex-evt nb-num" title={cellText(r[cols.time])}>{clock(r[cols.time])}</span>}
-              {cols.severity && <span class="ex-evs">{sev ? sev.toUpperCase().slice(0, 5) : ""}</span>}
+              {cols.severity && <span class="ex-evs" data-level={sev.toLowerCase().slice(0, 5)}>{sev ? sev.toUpperCase().slice(0, 5) : ""}</span>}
               {cols.service && <span class="ex-evsvc" title={cellText(r[cols.service])}>{cellText(r[cols.service])}</span>}
               <span class="ex-evmsg" title={cols.message ? cellText(r[cols.message]) : ""}>{cols.message ? <Marked text={cellText(r[cols.message])} words={words} /> : names.slice(0, 4).map((n) => cellText(r[n])).join("  ")}</span>
+              {cols.message && (() => { const cf = chipFields(r, names, skip); return cf.length ? <span class="ex-chips" data-testid={`row-chips-${i}`}>{cf.map((c) => <span key={c.n} class="ex-chip" title={`${c.n}=${c.v}`}><b>{c.n}</b>{short(c.v)}</span>)}</span> : null; })()}
             </button>
             {(() => { const t = traceIdOf(r), sv = serviceOf(r); return (t || sv) ? (
               <span class="ex-rel" data-show={i === cur || open} aria-label="Related" data-testid={`row-related-${i}`}>

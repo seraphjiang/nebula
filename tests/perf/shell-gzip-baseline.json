@@ -1,5 +1,5 @@
 {
-  "_comment": "R52-05 ratchet for tests/views/shell-gzip-ratchet.test.mjs: gzip size (node zlib level 9, each file alone) of the embedded shell, core/server/shellassets/dist, after npm run build:shell. The budget stays 307200 (X38.9 open). Raise only with the reason in the commit; lower it when the shell shrinks.",
-  "gzipBytes": 284190,
+  "_comment": "R52-05 ratchet for tests/views/shell-gzip-ratchet.test.mjs: gzip size (node zlib level 9, each file alone) of the embedded shell, core/server/shellassets/dist, after npm run build:shell. The budget stays 307200 (X38.9 open). Raise only with the reason in the commit; lower it when the shell shrinks. X39 raised 284190 to 287800 (+3.6 KB): the observability density tokens and .nb-tiles live in the kit stylesheet, which is embedded in each kit copy of the shell (about 0.9 KB gzip each).",
+  "gzipBytes": 287800,
   "measuredOn": "2026-12-28"
 }

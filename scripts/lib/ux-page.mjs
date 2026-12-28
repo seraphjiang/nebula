@@ -6,6 +6,7 @@ import { density } from "./ux-metrics-lib.mjs";
 function collect(opt) {
   const vw = innerWidth, vh = innerHeight;
   const ink = [], fontSizes = [], lineHeights = [], rowHeights = [];
+  let firstRowTop = null;
   const targets = []; // the smaller side of every control in view (X25.27: the touch bar of 40 px)
   let chars = 0, controls = 0;
   const R = (r) => ({ x: r.left, y: r.top, w: r.width, h: r.height });
@@ -32,7 +33,7 @@ function collect(opt) {
           }
         }
         if (tag === "svg" || tag === "canvas" || tag === "img" || tag === "video") { ink.push(R(r)); continue; }
-        if (e.matches("tr,[role=row],[role=listitem]") && (!mainEl || mainEl.contains(e) || mainEl.contains(e.getRootNode().host || e))) rowHeights.push(r.height);
+        if (e.matches("tr,[role=row],[role=listitem]") && (!mainEl || mainEl.contains(e) || mainEl.contains(e.getRootNode().host || e))) { rowHeights.push(r.height); if (firstRowTop === null || r.top < firstRowTop) firstRowTop = r.top; }
         for (const c of e.childNodes) {
           if (c.nodeType !== 3) continue;
           const t = c.textContent.replace(/\s+/g, " ").trim();
@@ -55,7 +56,7 @@ function collect(opt) {
   const chrome = opt.chrome.map(rect).filter(Boolean);
   // the agent panel host is always present; count it only when it takes space
   const main = rect(opt.main) ?? { x: 0, y: 0, w: vw, h: vh };
-  return { vw, vh, chrome, main, ink, targets, chars, controls, fontSizes, lineHeights, rowHeights, docHeight: Math.max(document.documentElement.scrollHeight, mainEl ? Math.round(mainEl.scrollHeight + mainEl.getBoundingClientRect().top) : 0) };
+  return { vw, vh, chrome, main, ink, targets, chars, controls, fontSizes, lineHeights, rowHeights, firstRowTop, docHeight: Math.max(document.documentElement.scrollHeight, mainEl ? Math.round(mainEl.scrollHeight + mainEl.getBoundingClientRect().top) : 0) };
 }
 
 /** Measure the page as it is now. Waits for fonts so text rectangles are final. */
