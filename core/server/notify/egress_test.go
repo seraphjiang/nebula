@@ -40,6 +40,12 @@ func TestDialerRefusesInternalAnswers(t *testing.T) {
 		{"nat64 wrapping loopback", "nat64.example.com", []string{"64:ff9b::7f00:1"}},
 		{"one public one private answer", "split.example.com", []string{"93.184.216.34", "192.168.1.10"}},
 		{"unspecified", "zero.example.com", []string{"0.0.0.0"}},
+		{"benchmarking space", "bench.example.com", []string{"198.18.0.9"}},
+		{"ietf protocol assignments", "ietf.example.com", []string{"192.0.0.8"}},
+		{"reserved class E", "e.example.com", []string{"240.0.0.1"}},
+		{"limited broadcast", "bcast.example.com", []string{"255.255.255.255"}},
+		{"6to4 relay anycast", "relay.example.com", []string{"192.88.99.1"}},
+		{"teredo", "teredo.example.com", []string{"2001:0:4136:e378:8000:63bf:3fff:fdd2"}},
 	} {
 		d := NewDialer(DialerOptions{Resolve: fixed(c.addrs...)})
 		if r := d.Do(context.Background(), Request{Host: c.host, Path: "/x", Body: []byte("{}")}); r.Result != ResultBlocked {

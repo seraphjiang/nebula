@@ -95,6 +95,14 @@ var private = []netip.Prefix{
 	netip.MustParsePrefix("fc00::/7"), netip.MustParsePrefix("100.64.0.0/10"),
 }
 
+// reserved are ranges that are not routable on the public internet: benchmarking space (some internal networks use it), IETF protocol
+// assignments, the former 6to4 relay anycast, the reserved class E block, the limited broadcast address and the Teredo prefix. Like
+// loopback they are blocked unless the operator lists them in Allowed (R88-04).
+var reserved = []netip.Prefix{
+	netip.MustParsePrefix("198.18.0.0/15"), netip.MustParsePrefix("192.0.0.0/24"), netip.MustParsePrefix("240.0.0.0/4"),
+	netip.MustParsePrefix("255.255.255.255/32"), netip.MustParsePrefix("192.88.99.0/24"), netip.MustParsePrefix("2001::/32"),
+}
+
 // ParseRanges parses CIDRs or bare IPs.
 func ParseRanges(in []string) ([]netip.Prefix, error) {
 	var out []netip.Prefix
@@ -126,6 +134,9 @@ func contains(ps []netip.Prefix, ip netip.Addr) bool {
 // httptest servers; it is never set from configuration.
 func Check(ip netip.Addr, p Policy, narrow []netip.Prefix, testLoopback bool) error {
 	ip = ip.Unmap()
+	if ip.Is6() && contains(reserved, ip) && !contains(p.Allowed, ip) { // Teredo: the tunnel address itself is not a destination (its embedded addresses are checked below only when allowed)
+		return fmt.Errorf("%w: reserved address %s", ErrBlocked, ip)
+	}
 	if e, ok := embedded(ip); ok {
 		if err := Check(e, p, narrow, testLoopback); err != nil {
 			return err
@@ -155,6 +166,8 @@ func Check(ip netip.Addr, p Policy, narrow []netip.Prefix, testLoopback bool) er
 		return fmt.Errorf("%w: loopback %s; an operator must allow it in connectors.allowed_address_ranges", ErrBlocked, ip)
 	case ip.IsUnspecified(), ip.IsMulticast(), ip.IsLinkLocalMulticast(), ip.IsInterfaceLocalMulticast(), ip.Is4() && ip.As4()[0] == 0:
 		return fmt.Errorf("%w: unspecified or multicast address %s", ErrBlocked, ip)
+	case contains(reserved, ip):
+		return fmt.Errorf("%w: reserved address %s; an operator must allow its range in connectors.allowed_address_ranges", ErrBlocked, ip)
 	case p.BlockPrivate && (ip.IsPrivate() || contains(private, ip)):
 		return fmt.Errorf("%w: private address %s; an operator must allow its range in connectors.allowed_address_ranges", ErrBlocked, ip)
 	}

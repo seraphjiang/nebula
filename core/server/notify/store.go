@@ -29,6 +29,8 @@ CREATE TABLE nt_delivery (
 CREATE UNIQUE INDEX nt_delivery_effect ON nt_delivery (tenant, effect_key);
 CREATE INDEX nt_delivery_due ON nt_delivery (state, next_at);
 CREATE INDEX nt_delivery_channel ON nt_delivery (tenant, channel, created_at);
+`, `
+ALTER TABLE nt_channel ADD COLUMN approved_hash TEXT NOT NULL DEFAULT '';
 `}
 
 type db struct{ *sql.DB }
@@ -93,10 +95,13 @@ type Channel struct {
 	CreatedAt      time.Time      `json:"createdAt"`
 	Version        int            `json:"version"`
 	Hash           string         `json:"hash"`
-	Tenant         string         `json:"-"`
+	// ApprovedHash is the hash a reviewer approved (Create and Review set it). A channel sends only while its current hash, which covers the
+	// adapter of its type too, equals it (R88-01, R88-03).
+	ApprovedHash string `json:"approvedHash"`
+	Tenant       string `json:"-"`
 }
 
-const chCols = `id,name,type,config,egress_host,external,recipients,state,secrets,failures,last_ok,last_error,last_error_at,approved_at,last_reviewed_at,version,hash,created_by,created_at`
+const chCols = `id,name,type,config,egress_host,external,recipients,state,secrets,failures,last_ok,last_error,last_error_at,approved_at,last_reviewed_at,version,hash,created_by,created_at,approved_hash`
 
 type scanner interface{ Scan(...any) error }
 
@@ -107,7 +112,7 @@ func scanChannel(tn string, r scanner) (*Channel, error) {
 	var fails int
 	var lastOK, lastErrAt, appr, rev, cre int64
 	var st string
-	if err := r.Scan(&c.ID, &c.Name, &c.Type, &cfg, &c.EgressHost, &ext, &rec, &st, &sec, &fails, &lastOK, &lastErr, &lastErrAt, &appr, &rev, &c.Version, &c.Hash, &c.CreatedBy, &cre); err != nil {
+	if err := r.Scan(&c.ID, &c.Name, &c.Type, &cfg, &c.EgressHost, &ext, &rec, &st, &sec, &fails, &lastOK, &lastErr, &lastErrAt, &appr, &rev, &c.Version, &c.Hash, &c.CreatedBy, &cre, &c.ApprovedHash); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, errNotFound
 		}
@@ -180,9 +185,9 @@ func (d *db) insertChannel(ctx context.Context, c *Channel, now time.Time) error
 	if c.External {
 		ext = 1
 	}
-	_, err := d.ExecContext(ctx, `INSERT INTO nt_channel (tenant,id,name,type,config,egress_host,external,recipients,state,secrets,approved_at,last_reviewed_at,version,hash,created_by,created_at,updated_at)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, c.Tenant, c.ID, c.Name, c.Type, string(cfg), c.EgressHost, ext, string(rec), string(c.State), string(sec),
-		ms(c.ApprovedAt), ms(c.LastReviewedAt), c.Version, c.Hash, c.CreatedBy, ms(c.CreatedAt), ms(now))
+	_, err := d.ExecContext(ctx, `INSERT INTO nt_channel (tenant,id,name,type,config,egress_host,external,recipients,state,secrets,approved_at,last_reviewed_at,version,hash,created_by,created_at,updated_at,approved_hash)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, c.Tenant, c.ID, c.Name, c.Type, string(cfg), c.EgressHost, ext, string(rec), string(c.State), string(sec),
+		ms(c.ApprovedAt), ms(c.LastReviewedAt), c.Version, c.Hash, c.CreatedBy, ms(c.CreatedAt), ms(now), c.ApprovedHash)
 	if err != nil && isUnique(err) {
 		return errTaken
 	}
@@ -198,8 +203,8 @@ func (d *db) saveChannel(ctx context.Context, c *Channel, prev int, now time.Tim
 	if c.External {
 		ext = 1
 	}
-	res, err := d.ExecContext(ctx, `UPDATE nt_channel SET name=?,config=?,egress_host=?,external=?,recipients=?,state=?,secrets=?,approved_at=?,last_reviewed_at=?,version=?,hash=?,updated_at=?
-		WHERE tenant=? AND id=? AND version=?`, c.Name, string(cfg), c.EgressHost, ext, string(rec), string(c.State), string(sec), ms(c.ApprovedAt), ms(c.LastReviewedAt), c.Version, c.Hash, ms(now),
+	res, err := d.ExecContext(ctx, `UPDATE nt_channel SET name=?,config=?,egress_host=?,external=?,recipients=?,state=?,secrets=?,approved_at=?,last_reviewed_at=?,version=?,hash=?,updated_at=?,approved_hash=?
+		WHERE tenant=? AND id=? AND version=?`, c.Name, string(cfg), c.EgressHost, ext, string(rec), string(c.State), string(sec), ms(c.ApprovedAt), ms(c.LastReviewedAt), c.Version, c.Hash, ms(now), c.ApprovedHash,
 		c.Tenant, c.ID, prev)
 	if err != nil {
 		if isUnique(err) {
@@ -407,6 +412,16 @@ func (d *db) health(ctx context.Context, tn, id string, ok bool, code string, no
 
 func (d *db) setState(ctx context.Context, tn, id string, from, to ChannelState) (bool, error) {
 	res, err := d.ExecContext(ctx, `UPDATE nt_channel SET state=? WHERE tenant=? AND id=? AND state=?`, string(to), tn, id, string(from))
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
+// adoptApproved gives a channel from before the approved hash existed its first approved hash (once).
+func (d *db) adoptApproved(ctx context.Context, tn, id, hash string) (bool, error) {
+	res, err := d.ExecContext(ctx, `UPDATE nt_channel SET approved_hash=? WHERE tenant=? AND id=? AND approved_hash=''`, hash, tn, id)
 	if err != nil {
 		return false, err
 	}

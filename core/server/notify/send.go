@@ -113,7 +113,7 @@ func (s *Service) enqueue(ctx context.Context, tn, sender string, req SendReques
 		return refused(RefChannelUnknown)
 	}
 	ct, ok := s.channelType(ctx, c.Type)
-	if !ok || (c.State != ChannelActive && c.State != ChannelFailing) || len(c.SecretsSet) == 0 { // failing is a health note, not a stop (the circuit breaker is X34.2c)
+	if !ok || !s.guard(ctx, c, ct) || len(c.SecretsSet) == 0 { // failing is a health note, not a stop (the circuit breaker is X34.2c)
 		return refused(RefDisabled)
 	}
 	if err := s.hostPolicy(ctx, tn, c.EgressHost, s.isExternal(ctx, c.EgressHost)); err != nil {
@@ -142,7 +142,7 @@ func (s *Service) enqueue(ctx context.Context, tn, sender string, req SendReques
 		}
 	}
 	now := s.o.Now().UTC()
-	effect := tn + "|" + c.ID + "|" + req.IdempotencyKey
+	effect := tn + "|" + c.ID + "|" + sender + "|" + req.IdempotencyKey  // per sender: a second sender with the same key is never told "queued" with another sender's message (R88-02)
 	if prev, err := s.db.deliveryByEffect(ctx, tn, effect); err == nil { // the same effect key is the same message (at least once, never twice by key)
 		return &SendResult{ID: prev.ID, Status: "queued"}, nil
 	}
@@ -319,7 +319,7 @@ func (s *Service) deliver(ctx context.Context, x *Delivery) {
 	}
 	// state and host policy are read again at every attempt: an edit that moved the channel to review, an operator who cut the host off, or a
 	// level that was raised stops delivery of what is already queued (NTF-S8)
-	if c.State != ChannelActive && c.State != ChannelFailing {
+	if !s.guard(ctx, c, ct) {
 		fin("suppressed", "channel_"+string(c.State), 0)
 		return
 	}

@@ -255,8 +255,51 @@ func hashOf(ct ChannelType, c *Channel) string {
 	}
 	slices.Sort(ex)
 	cfg, _ := json.Marshal(c.Config) // map keys are sorted by the encoder
-	sum := sha256.Sum256([]byte(strings.Join([]string{c.Type, c.EgressHost, ct.Format, strings.Join(us, ","), strings.Join(ds, ","), strings.Join(ex, ","), string(cfg)}, "\x00")))
+	sum := sha256.Sum256([]byte(strings.Join([]string{c.Type, c.EgressHost, ct.Format, strings.Join(us, ","), strings.Join(ds, ","), strings.Join(ex, ","), string(cfg), adapterDigest(ct)}, "\x00")))
 	return hex.EncodeToString(sum[:])
+}
+
+// adapterDigest covers what the extension that provides the channel type decides about the message on the wire (R88-03): protocol, method,
+// content type, body map, how the credential is injected and into which slot, and the host list. An update of the extension that changes any of
+// them changes the hash, so an approved channel does not send something new without a review.
+func adapterDigest(ct ChannelType) string {
+	keys := make([]string, 0, len(ct.BodyMap))
+	for k := range ct.BodyMap {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	bm := make([]string, 0, len(keys))
+	for _, k := range keys {
+		bm = append(bm, k+"="+ct.BodyMap[k])
+	}
+	hosts := slices.Clone(ct.Hosts)
+	slices.Sort(hosts)
+	sum := sha256.Sum256([]byte(strings.Join([]string{ct.Extension, ct.Protocol, ct.Method, ct.ContentType, strings.Join(bm, "\x01"), ct.Inject, ct.CredSlot, strings.Join(hosts, ",")}, "\x00")))
+	return hex.EncodeToString(sum[:8])
+}
+
+// guard brings a channel read from the store up to date with what it would send now: the hash is recomputed from the current type, a channel
+// from before the approved hash existed adopts it once, and a sending channel whose hash differs from the approved one goes to pending_review
+// (R88-01, R88-03). It returns false when the channel may not send.
+func (s *Service) guard(ctx context.Context, c *Channel, ct ChannelType) bool {
+	c.Hash = hashOf(ct, c)
+	sending := c.State == ChannelActive || c.State == ChannelFailing
+	if c.ApprovedHash == "" && sending {
+		if ok, _ := s.db.adoptApproved(ctx, c.Tenant, c.ID, c.Hash); ok {
+			s.auditSystem(c.Tenant, "notify.channel.approve_legacy", "channel/"+c.ID, "ok", map[string]any{"hash": c.Hash})
+		}
+		c.ApprovedHash = c.Hash
+	}
+	if sending && c.Hash != c.ApprovedHash {
+		for _, from := range []ChannelState{ChannelActive, ChannelFailing} {
+			if ok, err := s.db.setState(ctx, c.Tenant, c.ID, from, ChannelPendingReview); err == nil && ok {
+				s.auditSystem(c.Tenant, "notify.channel.review_needed", "channel/"+c.ID, "denied", map[string]any{"hash": c.Hash, "approved": c.ApprovedHash})
+			}
+		}
+		c.State = ChannelPendingReview
+		return false
+	}
+	return sending
 }
 
 func checkConfig(ct ChannelType, cfg map[string]any) error {
@@ -401,6 +444,7 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (*Channel, erro
 	c := &Channel{ID: newID("nc_"), Tenant: p.TenantID, Name: req.Name, Type: ct.ID, Config: req.Config, EgressHost: host, External: ext, State: ChannelActive, SecretsSet: []string{},
 		Recipients: Recipients{Users: []string{}, Domains: []string{}, External: []External{}}, ApprovedAt: now, LastReviewedAt: now, CreatedBy: p.UserID, CreatedAt: now, Version: 1}
 	c.Hash = hashOf(ct, c)
+	c.ApprovedHash = c.Hash
 	if req.DryRun {
 		return c, nil
 	}
@@ -438,6 +482,11 @@ func (s *Service) Get(ctx context.Context, id string) (*Channel, error) {
 		return nil, err
 	}
 	c, err := s.db.channel(ctx, p.TenantID, id)
+	if err == nil {
+		if ct, ok := s.channelType(ctx, c.Type); ok {
+			s.guard(ctx, c, ct)
+		}
+	}
 	return c, mapErr(err)
 }
 
@@ -465,6 +514,9 @@ func (s *Service) List(ctx context.Context) ([]*Channel, error) {
 	out := []*Channel{}
 	for _, c := range all {
 		if ok[c.ID] {
+			if ct, found := s.channelType(ctx, c.Type); found {
+				s.guard(ctx, c, ct)
+			}
 			out = append(out, c)
 		}
 	}
@@ -495,6 +547,7 @@ func (s *Service) Update(ctx context.Context, id string, req UpdateRequest) (*Ch
 	if err := s.strong(ctx, p, "change a notification channel"); err != nil {
 		return nil, err
 	}
+	s.guard(ctx, c, ct)
 	old := c.Hash
 	if req.Name != nil {
 		if err := PlainName(*req.Name); err != nil {
@@ -527,7 +580,7 @@ func (s *Service) Update(ctx context.Context, id string, req UpdateRequest) (*Ch
 		c.Recipients = *req.Recipients
 	}
 	c.Hash = hashOf(ct, c)
-	if c.Hash != old && c.State == ChannelActive {
+	if c.Hash != c.ApprovedHash && (c.State == ChannelActive || c.State == ChannelFailing) { // R88-01: health state is no way around the review
 		c.State = ChannelPendingReview
 	}
 	prev := c.Version
@@ -605,6 +658,9 @@ func (s *Service) Review(ctx context.Context, id, expectHash string, dry bool) (
 	if err != nil {
 		return nil, mapErr(err)
 	}
+	if ct, ok := s.channelType(ctx, c.Type); ok {
+		s.guard(ctx, c, ct)
+	}
 	if err := s.strong(ctx, p, "approve a notification channel"); err != nil {
 		return nil, err
 	}
@@ -621,7 +677,7 @@ func (s *Service) Review(ctx context.Context, id, expectHash string, dry bool) (
 		c.External = ext
 	}
 	now := s.o.Now().UTC()
-	c.State, c.ApprovedAt, c.LastReviewedAt = ChannelActive, now, now
+	c.State, c.ApprovedAt, c.LastReviewedAt, c.ApprovedHash = ChannelActive, now, now, c.Hash
 	prev := c.Version
 	c.Version++
 	if dry {
@@ -661,6 +717,12 @@ func (s *Service) SetState(ctx context.Context, id, action string, dry bool) (*C
 			return nil, err
 		}
 		to = ChannelActive
+		if ct, ok := s.channelType(ctx, c.Type); ok {
+			s.guard(ctx, c, ct)
+		}
+		if c.Hash != c.ApprovedHash { // edited while disabled: enabling does not skip the review (R88-01)
+			to = ChannelPendingReview
+		}
 	} else if c.State == ChannelDisabled {
 		return c, nil
 	}
