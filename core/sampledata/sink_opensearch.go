@@ -158,6 +158,9 @@ func (s *osSink) Write(ctx context.Context, t Target, b Batch) error {
 		}
 	case Metrics:
 		for i, m := range b.Metrics {
+			if m.Infra {
+				continue
+			}
 			if err := OSMetricDocs(m, b.MetricOffset+i, true, func(id string, d map[string]any) error { return add(id, d) }); err != nil {
 				return err
 			}

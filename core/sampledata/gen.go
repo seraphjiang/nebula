@@ -37,6 +37,7 @@ type Log struct {
 // Metric is one logical metric series. Kind is gauge, counter or histogram.
 type Metric struct {
 	Name, Kind string
+	Infra      bool // host, Kubernetes, runtime and database series (gen_infra.go): Prometheus stores them, ClickHouse does not
 	Labels     map[string]string
 	TS         []int64   // unix ms, ascending
 	Vals       []float64 // gauge/counter value; histogram: unused
@@ -165,6 +166,10 @@ func Generate(now time.Time, window time.Duration, traces int, seed int64) *Data
 	sort.Slice(d.Logs, func(i, j int) bool { return d.Logs[i].Time.Before(d.Logs[j].Time) })
 	sort.Slice(d.Spans, func(i, j int) bool { return d.Spans[i].Start.Before(d.Spans[j].Start) })
 	d.Metrics = buildMetrics(d, g.r)
+	for _, m := range buildInfraMetrics(d, g.r) {
+		m.Infra = true
+		d.Metrics = append(d.Metrics, m)
+	}
 	return d
 }
 
@@ -314,6 +319,7 @@ func buildMetrics(d *Dataset, r *rand.Rand) []Metric {
 		out = append(out,
 			Metric{Name: "process_cpu_usage", Kind: "gauge", Labels: map[string]string{"service": svc}, TS: ts, Vals: cpu},
 			Metric{Name: "process_resident_memory_bytes", Kind: "gauge", Labels: map[string]string{"service": svc}, TS: ts, Vals: mem},
+			activeRequests(ts, svc, h.cnt, h.sum),
 			Metric{Name: "up", Kind: "gauge", Labels: map[string]string{"service": svc}, TS: ts, Vals: ones(steps)})
 	}
 	return out

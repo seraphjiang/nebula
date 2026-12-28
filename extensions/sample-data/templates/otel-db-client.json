@@ -1,0 +1,271 @@
+{
+  "name": "Database client",
+  "description": "Latency and rate of the database calls the services make. OTel name -> Prometheus name queried: db.client.operation.duration (histogram, seconds) -> db_client_operation_duration_seconds_{bucket,sum,count}, with attributes db.system.name -> db_system_name, db.operation.name -> db_operation_name, db.collection.name -> db_collection_name, db.namespace -> db_namespace. Alert on: p95 above 100 ms for 10 minutes, more than 5 percent of operations slower than 100 ms, an operation rate that falls to zero while requests continue.",
+  "tags": [
+    "sample",
+    "database",
+    "db",
+    "otel"
+  ],
+  "timeRange": {
+    "from": "now-3h",
+    "to": "now"
+  },
+  "variables": [],
+  "panels": [
+    {
+      "id": "about",
+      "title": "About",
+      "viz": {
+        "type": "nebula.viz.markdown",
+        "options": {
+          "text": "**Database client** operations (PostgreSQL) of `checkout`, `inventory` and `auth`. Demo incident: `checkout` INSERTs on `orders` slow down in the last 45 minutes. Alert on: p95 above 100 ms for 10 min, over 5% of operations above 100 ms."
+        }
+      },
+      "queries": [],
+      "x": 0,
+      "y": 0,
+      "w": 12,
+      "h": 2
+    },
+    {
+      "id": "ops",
+      "title": "Operations per second",
+      "description": "OTel db.client.operation.duration count = rate(db_client_operation_duration_seconds_count).",
+      "viz": {
+        "type": "nebula.viz.stat",
+        "options": {
+          "unit": "ops"
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "sum(rate({{prefix}}db_client_operation_duration_seconds_count[5m]))"
+          }
+        }
+      ],
+      "x": 0,
+      "y": 2,
+      "w": 3,
+      "h": 3
+    },
+    {
+      "id": "p95",
+      "title": "p95 duration",
+      "description": "histogram_quantile over db_client_operation_duration_seconds_bucket. Alert above 0.1 s.",
+      "viz": {
+        "type": "nebula.viz.stat",
+        "options": {
+          "unit": "s",
+          "thresholds": [
+            {
+              "value": 0.05,
+              "tone": "warning"
+            },
+            {
+              "value": 0.1,
+              "tone": "danger"
+            }
+          ]
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "histogram_quantile(0.95, sum by (le) (rate({{prefix}}db_client_operation_duration_seconds_bucket[5m])))"
+          }
+        }
+      ],
+      "x": 3,
+      "y": 2,
+      "w": 3,
+      "h": 3
+    },
+    {
+      "id": "mean",
+      "title": "Mean duration",
+      "description": "_sum over _count of db.client.operation.duration.",
+      "viz": {
+        "type": "nebula.viz.stat",
+        "options": {
+          "unit": "s"
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "sum(rate({{prefix}}db_client_operation_duration_seconds_sum[5m])) / sum(rate({{prefix}}db_client_operation_duration_seconds_count[5m]))"
+          }
+        }
+      ],
+      "x": 6,
+      "y": 2,
+      "w": 3,
+      "h": 3
+    },
+    {
+      "id": "slow",
+      "title": "Slower than 100 ms",
+      "description": "Share above the 0.1 s bucket. Alert above 0.05.",
+      "viz": {
+        "type": "nebula.viz.stat",
+        "options": {
+          "unit": "percentunit",
+          "thresholds": [
+            {
+              "value": 0.02,
+              "tone": "warning"
+            },
+            {
+              "value": 0.05,
+              "tone": "danger"
+            }
+          ]
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "1 - sum(rate({{prefix}}db_client_operation_duration_seconds_bucket{le=\"0.1\"}[5m])) / sum(rate({{prefix}}db_client_operation_duration_seconds_count[5m]))"
+          }
+        }
+      ],
+      "x": 9,
+      "y": 2,
+      "w": 3,
+      "h": 3
+    },
+    {
+      "id": "p95-op",
+      "title": "p95 by service and operation",
+      "description": "db.client.operation.duration p95 by db.operation.name and db.collection.name. checkout INSERT orders is the slow one.",
+      "viz": {
+        "type": "nebula.viz.timeseries",
+        "options": {
+          "min": 0,
+          "unit": "s"
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "histogram_quantile(0.95, sum by (le, service_name, db_operation_name, db_collection_name) (rate({{prefix}}db_client_operation_duration_seconds_bucket[5m])))"
+          }
+        }
+      ],
+      "x": 0,
+      "y": 5,
+      "w": 4,
+      "h": 5
+    },
+    {
+      "id": "rate-op",
+      "title": "Operations per second by service",
+      "description": "rate of db_client_operation_duration_seconds_count by service and operation.",
+      "viz": {
+        "type": "nebula.viz.timeseries",
+        "options": {
+          "min": 0,
+          "unit": "ops"
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "sum by (service_name, db_operation_name) (rate({{prefix}}db_client_operation_duration_seconds_count[5m]))"
+          }
+        }
+      ],
+      "x": 4,
+      "y": 5,
+      "w": 4,
+      "h": 5
+    },
+    {
+      "id": "mean-svc",
+      "title": "Mean duration by service",
+      "description": "_sum over _count per service.",
+      "viz": {
+        "type": "nebula.viz.timeseries",
+        "options": {
+          "min": 0,
+          "unit": "s"
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "sum by (service_name) (rate({{prefix}}db_client_operation_duration_seconds_sum[5m])) / sum by (service_name) (rate({{prefix}}db_client_operation_duration_seconds_count[5m]))"
+          }
+        }
+      ],
+      "x": 8,
+      "y": 5,
+      "w": 4,
+      "h": 5
+    },
+    {
+      "id": "bar-op",
+      "title": "Operations in the last 5 minutes by operation",
+      "description": "increase of db_client_operation_duration_seconds_count by db.operation.name.",
+      "viz": {
+        "type": "nebula.viz.bar",
+        "options": {
+          "unit": "short"
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "sum by (db_operation_name) (increase({{prefix}}db_client_operation_duration_seconds_count[5m]))"
+          }
+        }
+      ],
+      "x": 0,
+      "y": 10,
+      "w": 12,
+      "h": 5
+    }
+  ],
+  "id": "otel-db-client",
+  "schemaVersion": 2,
+  "requires": [
+    {
+      "id": "nebula.viz.bar"
+    },
+    {
+      "id": "nebula.viz.markdown"
+    },
+    {
+      "id": "nebula.viz.stat"
+    },
+    {
+      "id": "nebula.viz.timeseries"
+    }
+  ]
+}

@@ -18,6 +18,7 @@ Object.assign(METRICS, {
     value: (k, t) => { const s = REQ_SERIES[k]; return (s.status === "500" ? 0.2 : 4) * (1 + s.i * 0.3 + s.j * 0.2) * (1 + 0.2 * Math.sin(t / 700000 + s.i)); } },
   sample_process_cpu_usage: { labels: (i) => ({ job: "nebula-sample", service: SHOP[i] }), n: SHOP.length, value: (i, t) => 0.15 + i * 0.08 + 0.05 * Math.sin(t / 900000 + i) },
   sample_process_resident_memory_bytes: { labels: (i) => ({ job: "nebula-sample", service: SHOP[i] }), n: SHOP.length, value: (i, t) => (180 + i * 30 + 20 * Math.sin(t / 1200000 + i)) * 1048576 },
+  sample_http_server_active_requests: { labels: (i) => ({ job: "nebula-sample", service: SHOP[i] }), n: SHOP.length, value: (i, t) => (0.5 + i * 0.3) * (1 + 0.3 * Math.sin(t / 500000 + i)) },
   sample_up: { labels: (i) => ({ job: "nebula-sample", service: SHOP[i] }), n: SHOP.length, value: () => 1 },
 });
 const LABELS = ["__name__", "instance", "job", "method", "route", "service", "status"];

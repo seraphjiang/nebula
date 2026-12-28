@@ -1,6 +1,6 @@
 {
   "name": "Service RED metrics",
-  "description": "Request rate, errors and duration of every service, from the OpenTelemetry sample metrics.",
+  "description": "Request rate, errors and duration of every service. OTel name -> Prometheus name queried: http.server.request.duration -> http_server_request_duration_seconds_{bucket,sum,count}; http.server.active_requests -> http_server_active_requests; request count = http_server_requests_total (the count of http.server.request.duration). Alert on: error ratio above 5 percent for 5 minutes, p95 above the service objective, in-flight requests growing while the rate stays flat (requests piling up).",
   "tags": [
     "sample",
     "red",
@@ -49,7 +49,8 @@
       "x": 0,
       "y": 2,
       "w": 3,
-      "h": 4
+      "h": 4,
+      "description": "http_server_requests_total, the count of OTel http.server.request.duration."
     },
     {
       "id": "errs",
@@ -83,7 +84,8 @@
       "x": 3,
       "y": 2,
       "w": 3,
-      "h": 4
+      "h": 4,
+      "description": "Share of http_server_requests_total with a 5xx status (OTel http.server.request.duration count by http.response.status_code). Alert above 0.05 for 5 minutes."
     },
     {
       "id": "p95",
@@ -107,7 +109,8 @@
       "x": 6,
       "y": 2,
       "w": 3,
-      "h": 4
+      "h": 4,
+      "description": "OTel http.server.request.duration -> http_server_request_duration_seconds_bucket. Alert above the service objective."
     },
     {
       "id": "up",
@@ -131,7 +134,8 @@
       "x": 9,
       "y": 2,
       "w": 3,
-      "h": 4
+      "h": 4,
+      "description": "Prometheus up (the scrape target answers); the OTel collector equivalent is the receiver health."
     },
     {
       "id": "rate-svc",
@@ -155,7 +159,8 @@
       "x": 0,
       "y": 6,
       "w": 4,
-      "h": 5
+      "h": 5,
+      "description": "http_server_requests_total rate by service (count of http.server.request.duration)."
     },
     {
       "id": "err-svc",
@@ -179,7 +184,8 @@
       "x": 4,
       "y": 6,
       "w": 4,
-      "h": 5
+      "h": 5,
+      "description": "5xx rate by service from http_server_requests_total."
     },
     {
       "id": "dur-svc",
@@ -203,7 +209,8 @@
       "x": 8,
       "y": 6,
       "w": 4,
-      "h": 5
+      "h": 5,
+      "description": "p95 of http_server_request_duration_seconds_bucket by service (OTel http.server.request.duration)."
     },
     {
       "id": "by-route",
@@ -225,6 +232,58 @@
       "x": 0,
       "y": 11,
       "w": 12,
+      "h": 5,
+      "description": "increase of http_server_requests_total over 5 minutes."
+    },
+    {
+      "id": "inflight",
+      "title": "In-flight requests by service",
+      "description": "OTel http.server.active_requests -> http_server_active_requests (requests started and not finished). Growth with a flat rate means requests are piling up.",
+      "viz": {
+        "type": "nebula.viz.timeseries",
+        "options": {
+          "min": 0,
+          "unit": "short"
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "sum by (service) ({{prefix}}http_server_active_requests)"
+          }
+        }
+      ],
+      "x": 0,
+      "y": 16,
+      "w": 8,
+      "h": 5
+    },
+    {
+      "id": "inflight-now",
+      "title": "In-flight requests",
+      "description": "OTel http.server.active_requests -> http_server_active_requests.",
+      "viz": {
+        "type": "nebula.viz.stat",
+        "options": {
+          "unit": "short"
+        }
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "datasourceId": "@metrics",
+          "query": {
+            "type": "range",
+            "expr": "sum({{prefix}}http_server_active_requests)"
+          }
+        }
+      ],
+      "x": 8,
+      "y": 16,
+      "w": 4,
       "h": 5
     }
   ],
