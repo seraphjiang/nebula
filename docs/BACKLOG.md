@@ -914,3 +914,9 @@ Recommended order across the three: X43.2 and X43.3 first (so new services are b
 - R75-01 major: SDK host guard has no /v1/service-identities entry; an extension without an access permission can obtain a secret. Guard writes and GET credentials under access:admin from the spec flags, with a spec-driven coverage test.
 - R75-02 minor: OIDC and proxy JIT users skip the svc: prefix and identity-name checks; one shared username check.
 - R75-03 nit: blocked source refuses valid credentials on shared egress. R75-04 nit: throttle touchCred writes, cap kid-flood delays.
+
+### Reviewer pass 76 (scheduler core X35.2a/b), delegated to the scheduler agent; no provider ships (X35.4a) until R76-01..03 are fixed
+- R76-01 minor: non-IP peer (unix socket) shares one failure bucket and X-Forwarded-For is never read; an anonymous caller can lock out every provider behind a unix-socket proxy. Use svcid.SourceResolver.
+- R76-02 minor: replays of one captured envelope count against the per-key limit and starve the real provider; count replays per run key.
+- R76-03 minor: manual run limits are check-then-insert (60 concurrent accepted 7 of 6); make atomic.
+- R76-04 nit: Options.Provider never set in wiring. R76-05 nit: revoke accepts any admin-scope caller; make it session-only. Fuzz targets get a bounded fuzz group in the runner.
