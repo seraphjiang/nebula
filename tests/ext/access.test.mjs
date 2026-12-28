@@ -221,3 +221,33 @@ test("no HTML sinks, no storage of secrets, administrator-only navigation, the a
   const shell = readFileSync(join(root, "shell/app.ts"), "utf8");
   assert.match(shell, /manifestNav\.filter\(\(n\) => !n\.adminOnly \|\| isAdminUser\(\)\)/);
 });
+
+// R60-03: the order of a multi-step preset and what a failure in the middle says
+test("a preset puts the new level first and deletes the old ones last, admin last of all", () => {
+  const d = { ...base(), bindings: [{ kind: "user", principal: "u_cy", role: "admin" }, { kind: "user", principal: "u_cy", role: "editor" }, { kind: "user", principal: "u_cy", role: "viewer" }] };
+  const cy = sub(d, "u_cy");
+  assert.deepEqual(M.planLevel(cy, "member", d).map((s) => s.op + ":" + s.role), ["put:member", "delete:editor", "delete:viewer", "delete:admin"]);
+  assert.deepEqual(M.planLevel(cy, null, d).map((s) => s.op + ":" + s.role), ["delete:editor", "delete:viewer", "delete:admin"]);
+  assert.deepEqual(M.planLevel(cy, "admin", d).map((s) => s.op + ":" + s.role), ["delete:editor", "delete:viewer"]);
+});
+
+test("a failing second delete leaves the safer state and the error says how many steps were applied", async () => {
+  const d = base();
+  let reals = 0;
+  const { ctx, calls } = fakeCtx((p, m) => {
+    if (m !== "GET" && !p.includes("dryRun=true")) { reals++; if (reals === 3) return { status: 403, body: { code: "forbidden", message: "no" } }; }
+    return lists(d)(p) ?? { status: m === "DELETE" ? 204 : 200 };
+  });
+  const st = S.createStore(ctx);
+  await st.load();
+  const self = { kind: "user", principal: "u_ann" };
+  const d2 = { ...d, bindings: [{ ...self, role: "admin" }, { ...self, role: "editor" }] };
+  const steps = M.planLevel({ kind: "user", id: "u_ann", name: "ann" }, "viewer", d2);
+  assert.deepEqual(steps.map((s) => s.op + ":" + s.role), ["put:viewer", "delete:editor", "delete:admin"]);
+  calls.length = 0;
+  await assert.rejects(() => st.applySteps(steps), (e) => /Only the first 2 of 3 steps were applied/.test(e.text) && /administrator/.test(e.text));
+  const real = calls.filter((c) => c.method !== "GET" && !c.path.includes("dryRun=true")).map((c) => c.method + " " + decodeURIComponent(c.path));
+  assert.equal(real.length, 3);
+  assert.match(real[2], /role=admin/, "the administrator binding was the last step tried");
+  assert.ok(!real.slice(0, 2).some((r) => /role=admin/.test(r)), "admin was not taken away before the others");
+});

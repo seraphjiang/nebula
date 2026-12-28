@@ -17,6 +17,7 @@ var manifestRules = []Rule{
 	{ID: "MAN-PERM-SECRET", Severity: Medium, Category: "permissions", Message: "secret:<name> hands a vault secret to the extension's server part", Fix: "Prefer a data source (the host injects credentials) over a raw secret."},
 	{ID: "MAN-PERM-PAGE", Severity: Medium, Category: "permissions", Message: "page:capture / page:context lets the extension read what is on screen", Fix: "Ask only when the feature is a screenshot or page snapshot; the dialog tells the person."},
 	{ID: "MAN-PERM-MCP", Severity: Medium, Category: "permissions", Message: "mcp:<server> lets the extension call tools of an MCP server", Fix: "Name only the servers the extension needs."},
+	{ID: "MAN-PERM-ACCESS", Severity: High, Category: "permissions", Message: "access:admin / access:share lets the extension change who holds roles or who can open a document", Fix: "Only first-party extensions that are the access or sharing page need it; a third-party extension must not ask for it."},
 	{ID: "MAN-PERM-AGENT", Severity: Low, Category: "permissions", Message: "agent:invoke can send page data to the model provider", Fix: "Document what is sent."},
 	{ID: "MAN-PERM-EVENTS-WILDCARD", Severity: Medium, Category: "permissions", Message: "events permission with a wildcard", Fix: "Name the topics."},
 	{ID: "MAN-PERM-MANY", Severity: Low, Category: "permissions", Message: "more than 8 permissions requested", Fix: "Split the extension or drop permissions it does not use."},
@@ -77,6 +78,8 @@ func scanManifest(file string, raw []byte, hasHashList bool, isArchive bool) []F
 			add("MAN-PERM-PAGE", -1, "", s)
 		case strings.HasPrefix(s, "mcp:"):
 			add("MAN-PERM-MCP", -1, "", s)
+		case s == "access:admin" || s == "access:share":
+			add("MAN-PERM-ACCESS", -1, "", s)
 		case s == "agent:invoke":
 			add("MAN-PERM-AGENT", -1, "", s)
 		case strings.HasPrefix(s, "events:") && strings.Contains(s, "*"):

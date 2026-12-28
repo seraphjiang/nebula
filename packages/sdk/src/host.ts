@@ -166,14 +166,16 @@ export function isSharingWrite(path: string, method: string | undefined): boolea
   return /^\/v1\/resources\/[^/]+\/[^/]+\/grants(\/|$)/i.test(p.replace(/\/{2,}/g, "/"));
 }
 
-/** X36.4: changing groups, roles and bindings (`/v1/access/*`, not the read only catalog) is refused through ctx.api unless the extension holds `access:admin`
- *  (the Access extension). Same guard rail and same limits as isSharingWrite; the server still requires an administrator session. */
+/** X36.4, R60-01: changing groups, roles, bindings and people is refused through ctx.api unless the extension holds `access:admin` (the Access
+ *  extension). That is `/v1/access/*` and the legacy routes that do the same (`/v1/auth/users`, `/v1/auth/roles`, `/v1/auth/group-mappings`);
+ *  reads are free. tests/../host.test.mjs derives the guarded set from the session-only operations of api/openapi.yaml, so a new one cannot be
+ *  forgotten. Same guard rail and same limits as isSharingWrite; the server still requires an administrator session. */
 export function isAccessAdminWrite(path: string, method: string | undefined): boolean {
   const m = (method ?? "GET").toUpperCase();
   if (m === "GET" || m === "HEAD" || m === "OPTIONS") return false;
   let p: string;
   try { p = decodeURIComponent(new URL(path, "http://h").pathname); } catch { return true; }
-  return /^\/v1\/access(\/|$)/i.test(p.replace(/\/{2,}/g, "/"));
+  return /^\/v1\/(access|auth\/(users|roles|group-mappings))(\/|$)/i.test(p.replace(/\/{2,}/g, "/"));
 }
 
 /** ctx.viz on a host that has no visualization registry: lookups are empty, registration is refused. */

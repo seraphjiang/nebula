@@ -72,15 +72,23 @@ export function createStore(ctx: ExtensionContext) {
     deleteRole: (name: string) => api.commit((dry) => call("DELETE", "/v1/access/roles/" + encodeURIComponent(name), undefined, dry)),
     bind: (kind: "user" | "group", principal: string, role: string) => api.commit((dry) => call("PUT", "/v1/access/bindings", { kind, principal, role }, dry)),
     unbind: (kind: "user" | "group", principal: string, role: string) => api.commit((dry) => call("DELETE", `/v1/access/bindings?kind=${kind}&principal=${encodeURIComponent(principal)}&role=${encodeURIComponent(role)}`, undefined, dry)),
-    /** Several binding changes of one preset: every step is checked as a dry run before the first real one, so a refusal leaves nothing half done. */
+    /** Several binding changes of one preset. Every step is first checked as a dry run against the current state, so most refusals stop before anything
+     *  changes. That is not a transaction: a step can still fail after earlier real ones (a change made by someone else in between, or the actor's own
+     *  rights shrinking). The steps are ordered by planLevel so a stop leaves the safer state (new level given, old ones kept), and the error then says
+     *  how many steps were applied. */
     async applySteps(steps: Step[]): Promise<void> {
       const one = (st: Step, dry: boolean) => st.op === "put" ? call("PUT", "/v1/access/bindings", { kind: st.kind, principal: st.principal, role: st.role }, dry)
         : call("DELETE", `/v1/access/bindings?kind=${st.kind}&principal=${encodeURIComponent(st.principal)}&role=${encodeURIComponent(st.role)}`, undefined, dry);
       set({ busy: true });
+      let applied = 0;
       try {
         for (const st of steps) await one(st, true);
-        for (const st of steps) await one(st, false);
-      } catch (e) { set({ busy: false }); await api.load(); throw plainError(e); }
+        for (const st of steps) { await one(st, false); applied++; }
+      } catch (e) {
+        set({ busy: false }); await api.load();
+        const p = plainError(e);
+        throw applied > 0 ? { ...p, text: `Only the first ${applied} of ${steps.length} steps were applied. ${p.text} Check the person's access below and try again.` } : p;
+      }
       set({ busy: false });
       await api.load();
     },

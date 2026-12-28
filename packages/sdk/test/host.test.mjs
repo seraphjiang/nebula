@@ -287,3 +287,30 @@ test("onTrace gets only well formed ids from the response, and its failure never
   await new Promise((res) => setTimeout(res, 5));
   assert.deepEqual(got, [{ correlation: "", traceresponse: "", requestId: "0123456789abcdef", status: 401, extensionId: "a.b" }]);
 });
+
+// R60-01: the guarded set is DERIVED from the session-only operations of api/openapi.yaml, so a new session-only route cannot be forgotten.
+// Exempt: operations that are the caller's own act, not a change of who holds access (feedback, journeys).
+test("every session-only write of the API is guarded by access:share or access:admin in ctx.api", async () => {
+  const { parse } = await import("yaml");
+  const { readFileSync } = await import("node:fs");
+  const spec = parse(readFileSync(resolve(here, "../../../api/openapi.yaml"), "utf8"));
+  const exempt = [/^\/v1\/feedback/, /^\/v1\/journeys/];
+  const seen = [];
+  for (const [path, item] of Object.entries(spec.paths)) for (const [method, op] of Object.entries(item)) {
+    if (!op || typeof op !== "object" || !op["x-nebula-session-only"] || exempt.some((r) => r.test(path))) continue;
+    const concrete = path.replace(/\{[^}]+\}/g, "x1");
+    seen.push(method + " " + path);
+    assert.ok(H.isSharingWrite(concrete, method) || H.isAccessAdminWrite(concrete, method), `${method.toUpperCase()} ${path} (${op.operationId}) is session-only but no ctx.api guard covers it`);
+    // and it is refused through the host without the permission
+    const { hc } = mk();
+    assert.throws(() => hc.ctx.api.fetch(concrete, { method: method.toUpperCase() }), /access:(admin|share)/, `${method} ${path}`);
+  }
+  assert.ok(seen.length >= 15, "the derivation found the operations: " + seen.length);
+  // the legacy routes under the same normalisation as the new ones: dot segments, %2e, doubled and encoded slashes, case
+  for (const p of ["/v1/auth/users", "/v1/auth/users/u_1", "/v1/auth/roles/r", "/v1/auth/group-mappings", "/v1/x/../auth/users", "/v1/x/%2e%2e/auth/roles/r", "/v1/x/%2E%2E/auth/group-mappings",
+    "/v1//auth//users", "/v1/auth%2Fusers", "/v1/auth%2fgroup-mappings", "/V1/AUTH/Users/u_1", "/v1/auth/users?x=1", "/v1/auth/roles/r#f"]) {
+    assert.equal(H.isAccessAdminWrite(p, "POST"), true, p);
+  }
+  for (const p of ["/v1/auth/tokens", "/v1/auth/login", "/v1/authx/users", "/v1/x/auth/users"]) assert.equal(H.isAccessAdminWrite(p, "POST"), false, p);
+  for (const p of ["/v1/auth/users", "/v1/auth/roles/r", "/v1/auth/group-mappings"]) assert.equal(H.isAccessAdminWrite(p, "GET"), false, "reads stay free " + p);
+});

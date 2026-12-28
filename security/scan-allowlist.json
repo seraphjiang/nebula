@@ -183,6 +183,16 @@
       "justification": "First-party data page that must query whichever data source the person picks; the approval dialog shows it and tenants can run it as opt-in."
     },
     {
+      "rule": "MAN-PERM-ACCESS",
+      "path": "extensions/dashboards/nebula.json",
+      "justification": "First-party Dashboards holds access:share for its Share dialog (R51-06); a third-party extension must not ask for it (R60-02)."
+    },
+    {
+      "rule": "MAN-PERM-ACCESS",
+      "path": "extensions/access/nebula.json",
+      "justification": "First-party Access page: access:admin is its function; the server still needs an administrator session (R60-02)."
+    },
+    {
       "rule": "MAN-CORE-CLAIM",
       "path": "extensions/datasources/nebula.json",
       "justification": "First-party required core extension of this repository (the only ones allowed to set coreExtension)."

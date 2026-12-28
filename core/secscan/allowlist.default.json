@@ -7,6 +7,18 @@
       "extension": "nebula.devtools",
       "contains": "nebula-dev",
       "justification": "The development only devtools extension reads the non-secret dev-mode marker cookie (nebula-dev=1) that `nebula dev` sets; session cookies are HttpOnly and not readable."
+    },
+    {
+      "rule": "MAN-PERM-ACCESS",
+      "path": "nebula.json",
+      "extension": "nebula.dashboards",
+      "justification": "First-party Dashboards holds access:share for its Share dialog (R51-06)."
+    },
+    {
+      "rule": "MAN-PERM-ACCESS",
+      "path": "nebula.json",
+      "extension": "nebula.access",
+      "justification": "First-party Access page: access:admin is its function; the server still needs an administrator session (R60-02)."
     }
   ]
 }
