@@ -357,6 +357,9 @@ func (s *Service) attempt(ctx context.Context, ctl *runCtl, p *pend) {
 		s.log.Error("scheduler: run row not written", "err", err)
 		return
 	}
+	if faultAt("run_started") != nil {
+		return // chaos suite: the process died with the run row Running and the kind not begun
+	}
 	timeout := min(time.Duration(j.Policy.TimeoutMs)*time.Millisecond, timeoutCeiling(j.Kind))
 	hctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -366,6 +369,9 @@ func (s *Service) attempt(ctx context.Context, ctl *runCtl, p *pend) {
 	res, herr := s.callHandler(hctx, h, j, r)
 	if res != nil { // a handler may return what it did even when it failed (the link to the workflow run of a failed attempt)
 		r.ResultSummary = s.summarize(res)
+	}
+	if faultAt("after_effect") != nil {
+		return // chaos suite: the process died after the effect and before the result was stored
 	}
 	switch {
 	case herr == nil:

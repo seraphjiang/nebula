@@ -59,3 +59,15 @@ export function runConformance(o: { dir: string; server?: Server; browser?: Brow
 export function assertConformance(results: CheckResult[]): void;
 export function formatResults(results: CheckResult[]): string;
 export function readManifest(dir: string): Record<string, any>;
+
+export interface SchedulerProvider {
+  id: string; capabilities(): { types: string[]; minIntervalSec?: number; tz?: boolean; maxJobs?: number };
+  attach(host: { fire(tenant: string, jobId: string, at: Date): Promise<unknown> }): void;
+  sync(tenant: string, entries: { jobId: string; version: number; schedules: { type: string; expr?: string; tz?: string }[] }[]): Promise<{ jobId: string; accepted: boolean; reason?: string }[]>;
+  health(tenant: string): Promise<{ state: string }> | { state: string };
+  close(): Promise<void> | void;
+}
+export function conformScheduler(provider: SchedulerProvider, o: { advance: (to: Date) => Promise<void> | void; start?: Date; skip?: string[] }): Promise<CheckResult[]>;
+export interface JobContext { runKey: string; signal: AbortSignal; env: Record<string, string>; call(need: string, ...args: unknown[]): Promise<unknown>; effect<T>(name: string, fn?: () => Promise<T> | T, key?: string): Promise<T | undefined>; log(...args: unknown[]): void }
+export interface JobKind { id: string; paramsSchema: Record<string, any>; idempotent: boolean; needs: string[]; timeoutMs: number; samples?: unknown[]; run(ctx: JobContext, params: any): Promise<unknown> | unknown }
+export function conformJob(kind: JobKind, o?: { skip?: string[] }): Promise<CheckResult[]>;
