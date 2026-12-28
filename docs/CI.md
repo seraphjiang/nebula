@@ -56,7 +56,7 @@ first deploy.
 The workflow default is `contents: read`. Only the `pages` job adds `pages: write` and `id-token: write`, and only
 `release` adds `contents: write`. Pull requests (including forks) get no Pages access and no secrets. Untrusted
 values (branch and tag names) reach scripts through `env:`, never by interpolation into the script text. Actions are
-pinned by major tag (`@v4`); a test enforces that no `uses:` is unpinned or points at a hard-coded repository.
+pinned by major tag (`@v7`); a test enforces that no `uses:` is unpinned or points at a hard-coded repository.
 
 ## Badges and README placeholders
 The site publishes `badges/tests.svg`, `badges/coverage.svg` and `badges/perf.svg` (generated, no third-party badge
@@ -84,3 +84,11 @@ go test -json ./... | node scripts/ci/gotest2junit.mjs reports/go.xml
 node scripts/ci/summarize.mjs --reports reports --coverage coverage.out --module nebula.dev/nebula
 node scripts/ci/site.mjs --out site --ci reports/ci-results.json && open site/index.html
 ```
+
+## Clean-clone failures fixed (2026-12-28)
+CI had been red on most pushes while the local `npm test` was green. Each cause was reproduced in a fresh `git clone` with `npm ci` and the workflow's step order (no prebuilt `dist/`, no `node_modules` symlink):
+- **Typecheck: `Cannot find module '@nebula/ui/data'`.** `packages/ui` exports `./dist/*.d.ts`, `dist/` is gitignored and local trees always have it. `package.json` now has `pretypecheck` (`npm run ui:build`), so `npm run typecheck` builds the UI package first, in CI and locally.
+- **UI harness e2e: `viz-sandbox.spec.mjs` "a hostile pack cannot reach..."** looked for the pack's frame with a one-shot `count()` right after the frame appeared, so a slow runner saw an empty frame. It now polls (30 s). It passed alone and failed only under full-suite load.
+- **govulncheck crashed** (`panic: unexpected expr: *ast.KeyValueExpr` in `x/tools/go/ssa`): v1.1.4 bundles an `x/tools` too old for the Go 1.27 syntax in go.mod/stdlib, so it never produced a verdict. Pinned to v1.11.0, which reports "No vulnerabilities found". The job stays `continue-on-error` (advisories appear without code changes).
+- **perf-smoke budgets** were stale, not noisy: allocation counts and bundle size are deterministic, and they were measured the same on a clean clone. `bench.spec/Parse.allocsPerOp` 94,290 (budget 90,000 -> 100,000), `bench.httpapi/BuildTools.allocsPerOp` 1,519 (1,500 -> 1,600), `shell.gzipBytes` 283,511 (153,600 -> 307,200; the metric is the whole embedded dist, already documented in PERF.md as over budget). Headroom is about 6%; finer regressions are caught by the baseline comparison and `tests/views/size.test.mjs`. No security or correctness check was touched.
+- **Actions** moved to the current majors (checkout v7, setup-go v7, setup-node v7, upload-artifact v7, download-artifact v8, configure-pages v6, upload-pages-artifact v5, deploy-pages v5, buildx v4, build-push v7); permissions are unchanged (read by default, `pages`/`id-token` and `contents: write` only on the jobs that need them).

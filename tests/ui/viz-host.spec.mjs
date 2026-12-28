@@ -121,7 +121,7 @@ test.describe("phone (390 px)", () => {
 test("the type is drawn in its own shadow root, gets the page theme, and the host maps its events", async ({ page }) => {
   await open(page, "ok");
   await expect(page.getByTestId("viz-stage")).toBeVisible();
-  expect(await page.evaluate(() => window.__log.mounts)).toBe(1);
+  await expect.poll(() => page.evaluate(() => window.__log.mounts), { timeout: 15000 }).toBe(1); // mount is async: poll, a loaded runner is slower
   expect(await page.evaluate(() => !!document.querySelector(".nbv-mount").shadowRoot.querySelector("svg[role=img]"))).toBe(true);
   expect(await page.evaluate(() => document.querySelector("#slot").querySelector("svg[role=img]"))).toBeNull(); // not in the page's own tree
   const svg = page.locator(".nbv-mount svg");
