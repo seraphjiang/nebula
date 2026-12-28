@@ -22,7 +22,7 @@ process.on("exit", () => rmSync(out, { recursive: true, force: true }));
 async function load(entry) {
   const outfile = join(out, entry.replace(/[\\/.]/g, "_") + ".mjs");
   await build({ entryPoints: [join(root, entry)], outfile, bundle: true, format: "esm", platform: "node", logLevel: "silent", jsx: "automatic", jsxImportSource: "preact", loader: { ".css": "text" },
-    alias: { "@nebula/ui": join(root, "packages/ui/src/index.ts"), "@nebula/sdk": join(root, "packages/sdk/src/index.ts") }, external: ["happy-dom", "preact", "preact/*"] });
+    alias: { "@nebula/ui/data": join(root, "packages/ui/src/data.ts"), "@nebula/ui/charts": join(root, "packages/ui/src/charts.ts"), "@nebula/ui/viz": join(root, "packages/ui/src/viz.ts"), "@nebula/ui/palette": join(root, "packages/ui/src/palette.tsx"), "@nebula/ui": join(root, "packages/ui/src/index.ts"), "@nebula/sdk": join(root, "packages/sdk/src/index.ts") }, external: ["happy-dom", "preact", "preact/*"] });
   return import(pathToFileURL(outfile).href);
 }
 const HOST = await load("packages/sdk/src/host.ts");
@@ -88,7 +88,7 @@ test("scripted model: finds the failing trace with the tool, inspects it, shows 
   const { reg, h, nav } = mount();
   await TRACE.default.activate(h.ctx);
   const host = AC.createActionHost({ registry: reg, navigate: () => {}, openPanel: () => false, routeRoot: () => null });
-  const ctxOf = () => CX.buildContext({ path: "/traces", query: "", registry: reg, actions: host.list(), components: BL.componentNames(reg) });
+  const ctxOf = () => CX.buildContext({ path: "/traces", query: "", sendPageData: true, registry: reg, actions: host.list(), components: BL.componentNames(reg) });
   const c0 = ctxOf();
   const find = c0.frontendActions.find((a) => a.id === "nebula.trace.find_traces");
   const get = c0.frontendActions.find((a) => a.id === "nebula.trace.get_trace");
@@ -104,6 +104,8 @@ test("scripted model: finds the failing trace with the tool, inspects it, shows 
   assert.match(d.criticalPath.join(" | "), /payment charge|inventory reserve/);
   assert.equal(d.slowestBySelfTime[0].service, "payment", "payment spends the most time on itself");
   // the provider reflects what the tools did, and carries no log bodies or attribute values
+  // provider output is sensitive by default (sent only with "Send page data" on): not in the context without it
+  assert.equal(CX.buildContext({ path: "/traces", query: "", registry: reg, actions: host.list(), components: BL.componentNames(reg) }).extensions["nebula.trace:trace_state"], undefined);
   const ext = ctxOf().extensions["nebula.trace:trace_state"];
   assert.equal(ext.trace.id, T1); assert.equal(ext.search.traces, 1); assert.ok(JSON.stringify(ext).length < 900, "small enough that the host does not cut it");
   assert.ok(!JSON.stringify(ext).includes("card declined"));

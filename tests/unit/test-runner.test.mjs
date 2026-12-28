@@ -210,9 +210,7 @@ test("PARITY: every *.test.mjs file in the repository is run by the serial chain
   const walk = (d) => { for (const e of readdirSync(join(root, d), { withFileTypes: true })) { if (["node_modules", "dist", "reports", ".git", ".claude"].includes(e.name)) continue; const rel = d ? `${d}/${e.name}` : e.name; if (e.isDirectory()) walk(rel); else if (/\.test\.mjs$/.test(e.name)) found.push(rel); } };
   for (const d of ["tests", "packages", "scripts", "core", "skills", "extensions", "cmd"]) walk(d);
   assert.ok(found.length > 40);
-  // tests/unit/trace-agent.test.mjs (M8.8) was never wired into npm test and no longer runs (its imports are stale); it is the one known exception: fix or delete it, then remove it here.
-  const KNOWN_UNWIRED = ["tests/unit/trace-agent.test.mjs"];
-  const loose = found.filter((f) => !serial.has("node:" + f) && !f.includes("/testdata/") && !KNOWN_UNWIRED.includes(f));
+  const loose = found.filter((f) => !serial.has("node:" + f) && !f.includes("/testdata/"));
   assert.deepEqual(loose, [], "test files that no npm test script runs");
 });
 
