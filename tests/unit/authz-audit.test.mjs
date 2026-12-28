@@ -21,8 +21,9 @@ test("docs/AUTHORIZATION-AUDIT.md contains the current generated matrix", () => 
   assert.ok(doc.includes(table(ops)), "regenerate: node scripts/authz-audit.mjs, paste between the matrix markers");
 });
 
-test("the only public operation is the liveness probe", () => {
-  assert.deepEqual(ops.filter((o) => o.public).map((o) => o.id), ["getHealth"]);
+test("the only operations without a credential are the liveness probe and the signed scheduler trigger", () => {
+  assert.deepEqual(ops.filter((o) => o.public).map((o) => o.id), ["getHealth", "triggerScheduler"]);
+  assert.deepEqual(ops.filter((o) => o.public && o.check !== "public").map((o) => [o.id, o.check]), [["triggerScheduler", "signed-trigger"]]);
 });
 
 test("the x-nebula-authz rule in the spec agrees with the audit and every scope is explicit (S-032)", () => {

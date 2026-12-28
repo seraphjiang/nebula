@@ -51,6 +51,10 @@ type Operation struct {
 	// Every other operation, and every route outside the spec, answers 401 to such a token. A first slice of the permission to
 	// operation map; the permission names come with the rest of X32.2.
 	ExtToken bool
+	// SignedBody (x-nebula-signed-body: true) marks an operation whose body is authenticated by a signature inside it (the scheduler
+	// trigger, X35.2b): it is public in the scheme sense (no bearer), takes its body raw (no schema validation before the handler, so a
+	// malformed request cannot dodge the endpoint's own limits) and its check is "signed-trigger".
+	SignedBody bool
 }
 
 // Authz is the interim authorization rule of an operation (X36.2c): which kind of resource level check protects it.
@@ -61,7 +65,7 @@ type Authz struct {
 
 // AuthzChecks are the allowed values of x-nebula-authz.check.
 var AuthzChecks = map[string]bool{
-	"public": true, "scope": true, "resource": true, "self": true, "owner": true, "owner-or-admin": true, "allowlist": true, "admin": true, "ext": true, "tools": true,
+	"public": true, "scope": true, "resource": true, "self": true, "owner": true, "owner-or-admin": true, "allowlist": true, "admin": true, "ext": true, "tools": true, "signed-trigger": true,
 }
 
 type Spec struct {
@@ -141,6 +145,7 @@ func (s *Spec) operation(path, method string, ov map[string]any, shared []any) (
 	}
 	op.SecretResponse, _ = ov["x-nebula-secret-response"].(bool)
 	op.ExtToken, _ = ov["x-nebula-ext-token"].(bool)
+	op.SignedBody, _ = ov["x-nebula-signed-body"].(bool)
 	if sec, ok := ov["security"].([]any); ok && len(sec) == 0 {
 		op.Public = true
 	}
@@ -179,6 +184,9 @@ func (s *Spec) operation(path, method string, ov map[string]any, shared []any) (
 				op.RawBody = true
 			}
 		}
+	}
+	if op.SignedBody {
+		op.RawBody, op.Body = true, nil
 	}
 	best := 0
 	if resp, ok := ov["responses"].(map[string]any); ok {
@@ -338,7 +346,9 @@ func (s *Spec) CheckAuthz() []string {
 		switch {
 		case !AuthzChecks[c]:
 			out = append(out, id+": unknown x-nebula-authz check "+`"`+c+`"`)
-		case c == "public" && !op.Public, op.Public && c != "public":
+		case c == "signed-trigger" && (!op.Public || !op.SignedBody):
+			out = append(out, id+": a signed-trigger operation must have security [] and x-nebula-signed-body")
+		case c == "public" && !op.Public, op.Public && c != "public" && c != "signed-trigger":
 			out = append(out, id+": public operation and check must agree (check "+c+")")
 		case c == "admin" && op.Scope != "admin":
 			out = append(out, id+": check admin needs scope admin, has "+op.Scope)

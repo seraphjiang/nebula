@@ -151,7 +151,9 @@ func TestPermissionMatrixEveryOperation(t *testing.T) {
 		method, path, body := opRequest(op)
 		var denied, allowed []caller
 		for _, c := range append(append([]caller{}, m.unauth...), m.callers...) {
-			if op.Public || (c.status == 0 && c.has(op.Scope)) {
+			if op.SignedBody { // authenticated by its signed body only: every caller, with any credential, is refused without an envelope
+				denied = append(denied, c)
+			} else if op.Public || (c.status == 0 && c.has(op.Scope)) {
 				allowed = append(allowed, c)
 			} else {
 				denied = append(denied, c)
@@ -164,7 +166,12 @@ func TestPermissionMatrixEveryOperation(t *testing.T) {
 			checks++
 			label := fmt.Sprintf("%s %s as %s", method, path, c.name)
 			verdict := "403"
-			if c.status == 401 {
+			if op.SignedBody {
+				verdict = "401"
+				if r.Status != 401 || r.Code() != "unauthenticated" {
+					t.Errorf("%s: a signed-body operation without an envelope must answer 401 unauthenticated, got %d %s", label, r.Status, r.Raw)
+				}
+			} else if c.status == 401 {
 				verdict = "401"
 				if r.Status != 401 || r.Code() != "unauthenticated" || r.Header.Get("WWW-Authenticate") == "" {
 					t.Errorf("%s: want 401 unauthenticated with WWW-Authenticate, got %d %s", label, r.Status, r.Raw)

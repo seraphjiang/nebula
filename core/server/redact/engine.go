@@ -35,6 +35,9 @@ const (
 	// SinkWorkflowRun is what a workflow run stores: parameters, step outputs and results (X41.2a, WORKFLOWS 9.4). Data the tenant
 	// queried is expected here, so strings may be long; the credential floor, field names and the size caps still apply.
 	SinkWorkflowRun Sink = "workflow.run"
+	// SinkSchedulerRun is what the scheduler stores about a run and a job: the result summary, the error text and the check of job
+	// parameters (X35.2, SCHEDULER 7). Same floor and caps as a workflow run; a value that changes here is never stored as is.
+	SinkSchedulerRun Sink = "scheduler.run"
 )
 
 // Profile is how strict a sink is. A sink spec has a minimum; the engine profile can only raise it (a level raises the floor).
@@ -181,16 +184,17 @@ func NewEngine(o Options) *Engine {
 // found in the repository.
 func DefaultSinks() map[Sink]SinkSpec {
 	return map[Sink]SinkSpec{
-		SinkLog:         {Profile: ProfileProd},
-		SinkTraceAttr:   {Profile: ProfileProd, MaxString: 256, MaskFreeText: true, Durable: true},
-		SinkTraceEvent:  {Profile: ProfileProd, MaxString: 256, MaskFreeText: true, Durable: true},
-		SinkAudit:       {Profile: ProfileProd, MaxString: 4096, Durable: true},
-		SinkTelemetry:   {Profile: ProfileProd, MaxString: 256, MaskFreeText: true, Durable: true},
-		SinkJourney:     {Profile: ProfileProd, MaxString: 256, MaskFreeText: true, Durable: true},
-		SinkAgentEgress: {Profile: ProfileProd, FloorOnly: true, Mark: MarkEgress, MaxInput: 256 << 10, MaxTotal: 2 << 20, NoBudget: true, MaxNodes: 1 << 16, MaxDepth: 64},
-		SinkDebugRing:   {Profile: ProfileDev, MaxString: 256 << 10, MaxInput: 256 << 10, MaxNodes: 1 << 16, MaxDepth: 32},
-		SinkMetricLabel: {Profile: ProfileStrict, MaxString: 64, MaskFreeText: true, Durable: true},
-		SinkWorkflowRun: {Profile: ProfileProd, MaxString: 8192, MaxInput: 64 << 10, MaxNodes: 1 << 17, MaxDepth: 32, MaxTotal: 2 << 20, Durable: true},
+		SinkLog:          {Profile: ProfileProd},
+		SinkTraceAttr:    {Profile: ProfileProd, MaxString: 256, MaskFreeText: true, Durable: true},
+		SinkTraceEvent:   {Profile: ProfileProd, MaxString: 256, MaskFreeText: true, Durable: true},
+		SinkAudit:        {Profile: ProfileProd, MaxString: 4096, Durable: true},
+		SinkTelemetry:    {Profile: ProfileProd, MaxString: 256, MaskFreeText: true, Durable: true},
+		SinkJourney:      {Profile: ProfileProd, MaxString: 256, MaskFreeText: true, Durable: true},
+		SinkAgentEgress:  {Profile: ProfileProd, FloorOnly: true, Mark: MarkEgress, MaxInput: 256 << 10, MaxTotal: 2 << 20, NoBudget: true, MaxNodes: 1 << 16, MaxDepth: 64},
+		SinkDebugRing:    {Profile: ProfileDev, MaxString: 256 << 10, MaxInput: 256 << 10, MaxNodes: 1 << 16, MaxDepth: 32},
+		SinkMetricLabel:  {Profile: ProfileStrict, MaxString: 64, MaskFreeText: true, Durable: true},
+		SinkWorkflowRun:  {Profile: ProfileProd, MaxString: 8192, MaxInput: 64 << 10, MaxNodes: 1 << 17, MaxDepth: 32, MaxTotal: 2 << 20, Durable: true},
+		SinkSchedulerRun: {Profile: ProfileProd, MaxString: 4096, MaxInput: 64 << 10, MaxNodes: 1 << 16, MaxDepth: 16, MaxTotal: 256 << 10, Durable: true},
 	}
 }
 

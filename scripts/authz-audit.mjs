@@ -66,6 +66,12 @@ export const RESOURCE = {
   getWorkflowRun: ["resource", "starter or reader; 404 otherwise; output redacted and bounded"], getWorkflowStepOutput: ["resource", "same; paged, redacted"],
   cancelWorkflowRun: ["resource", "starter or writer of the workflow"], listWorkflowDelegations: ["resource", "needs read on the workflow"],
   createWorkflowDelegation: ["resource", "session only; needs write; version and hash required, bound to what was shown (409 if the workflow or a called one changed); needs read on each called workflow, capped at the creator's scopes, expiring; dryRun previews the ceiling"], revokeWorkflowDelegation: ["resource", "session only; needs write; cancels runs using it"],
+  // scheduler (X35.2a, X35.2b): the core.job type; execute is its own action; the trigger is anonymous by design and authenticated by its signature
+  triggerScheduler: ["signed-trigger", "no cookie or bearer; HMAC envelope of a vault held per tenant and provider key; tenant from the key; single use; time must be a real occurrence; limits by source address (failures only), then global, then per key after the MAC (SCHEDULER 5); identical 401 for every refusal"],
+  rotateTriggerKey: ["admin", "session only; step-up at standard and strict; secret returned once; audited before commit"],
+  listJobs: ["resource", "filtered by the engine"], createJob: ["resource", "caller becomes owner; kind, parameters, schedules validated; no secrets; workflow.run needs execute on the workflow; audit before commit"],
+  getJob: ["resource", "needs read; 404 otherwise"], runJob: ["resource", "needs execute on the job (never implied); stored version and parameters only; class man key with the person id; rate limited"],
+  getJobRun: ["resource", "needs read on the job; 404 otherwise"],
   mcp: ["tools", "read to connect; each tool re-checks its own scope and approval"],
 };
 

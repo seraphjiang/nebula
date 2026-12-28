@@ -24,10 +24,10 @@ func TestAccessGroupsRolesBindingsAsEveryCaller(t *testing.T) {
 		s.mustStatus(t, name+" binds", s.Do("PUT", "/v1/access/bindings", tok, map[string]any{"kind": "group", "principal": "idp:x", "role": "viewer"}), want)
 		s.mustStatus(t, name+" puts a role", s.Do("PUT", "/v1/access/roles/x", tok, map[string]any{"scopes": []string{"read"}}), want)
 	}
-	// the catalog is open to every credential with read; it names the workflow type and its execute action, dashboards have none
+	// the catalog is open to every credential with read; it names the workflow and job types with their execute action, dashboards have none
 	r := s.Do("GET", "/v1/access/types", viewerA, nil)
 	s.mustStatus(t, "types", r, 200)
-	if !strings.Contains(string(r.Raw), `"core.workflow"`) || !strings.Contains(string(r.Raw), `"execute"`) || strings.Count(string(r.Raw), `"execute"`) != 1 {
+	if !strings.Contains(string(r.Raw), `"core.workflow"`) || !strings.Contains(string(r.Raw), `"core.job"`) || strings.Count(string(r.Raw), `"execute"`) != 2 {
 		t.Fatalf("types: %s", r.Raw)
 	}
 	s.mustStatus(t, "types anonymous", s.Do("GET", "/v1/access/types", "", nil), 401)

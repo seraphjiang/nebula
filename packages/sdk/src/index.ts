@@ -383,5 +383,6 @@ export interface Logger {
 }
 
 export * from "./frames";
+export type { Schedule, ScheduleType, Entry as SchedulerEntry, EntryResult as SchedulerEntryResult, Capabilities as SchedulerCapabilities, Health as SchedulerHealth, SchedulerProvider, TriggerEnvelope, TriggerResult, JobState, RunState, RunClass } from "./scheduler";
 export type { JourneyApi, JourneyStepDef, JourneyStepHandle, JourneyFields, FieldDef, JourneyMode, StepExpect, StepOutcome, ActionKind, ExpectKind, ReplayClass } from "./journey";
 export type { PointsApi, PointContribution, PointHandler, ResolvedPointDTO, DeclaredPoints } from "./points";
