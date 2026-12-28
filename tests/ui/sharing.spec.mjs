@@ -10,6 +10,18 @@ import { checkA11y } from "../harness/a11y.mjs";
 test.use({ allowedErrors: { any: [/\b40[034]\b/, /\b42[02]\b/, /Failed to load resource/] } });
 const T = "2026-01-01T00:00:00Z";
 // The dashboards list card button (`.db-open`) has an aria-label that differs from its visible text: a finding of the page behind the dialog, not of the dialog (tracked in the backlog, X36.5a notes).
+// the dialog fades in; axe must measure settled colours, not a mid-fade blend
+async function settled(p) {
+  await expect.poll(() => p.evaluate(() => {
+    const walk = (root) => { const d = root.querySelector("[data-testid=share-dialog]"); if (d) return d; for (const e of root.querySelectorAll("*")) { if (e.shadowRoot) { const x = walk(e.shadowRoot); if (x) return x; } } return null; };
+    const d = walk(document);
+    if (!d) return "1";
+    // the dialog and its overlay fade separately; both must be done
+    let n = d, worst = 1;
+    while (n) { if (n.nodeType === 1) worst = Math.min(worst, Number(getComputedStyle(n).opacity)); n = n.parentNode && (n.parentNode.host || n.parentNode); }
+    return String(worst);
+  }), { message: "the dialog finished fading in" }).toBe("1");
+}
 const PAGE_BEHIND = { disable: ["label-content-name-mismatch"] };
 const shot = async (page, name) => (process.env.SHARING_SHOTS ? (await page.waitForTimeout(400), page.screenshot({ path: `${process.env.SHARING_SHOTS}/${name}.png` })) : undefined);
 
@@ -43,6 +55,7 @@ test("share a dashboard: private first, then a group, then everyone, with the po
     await expect(p.getByTestId("share-row-owner")).toContainText("You");
     await expect(p.locator("[data-testid^=share-row-group-], [data-testid^=share-row-user-]")).toHaveCount(0);
     await shot(p, "share-private");
+    await settled(p);
     await checkA11y(p, testInfo, PAGE_BEHIND);
 
     // the other two people see nothing yet
@@ -109,7 +122,11 @@ test("share a dashboard: private first, then a group, then everyone, with the po
       await p.setViewportSize(size);
       await expect(p.getByTestId("share-dialog")).toBeVisible();
       await shot(p, `share-${scheme}-${size.width}`);
-      if (scheme === "dark") await checkA11y(p, testInfo, PAGE_BEHIND);
+      if (scheme === "dark") {
+        await settled(p);
+        await p.waitForTimeout(600); // the theme switch runs colour transitions; axe must see the end state
+        await checkA11y(p, testInfo, PAGE_BEHIND);
+      }
     }
     for (const c of [owner.context, viewer.context, admin.context]) await c.close();
   } finally { await b.srv.stop(); }
