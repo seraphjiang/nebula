@@ -158,6 +158,7 @@ func New(cfg Config) (*Service, error) {
 	if err := s.maybeIssueSetupToken(); err != nil {
 		return nil, err
 	}
+	s.reportReservedRoles()
 	return s, nil
 }
 
@@ -299,6 +300,9 @@ func checkScopes(scopes []string) error {
 }
 
 func (s *Service) PutRole(ctx context.Context, tenantID string, r Role) error {
+	if reservedRoleName(r.Name) {
+		return apierr.Validation("invalid role name", "A role name cannot start with idp: or local: (those name groups).")
+	}
 	if !validName(r.Name) {
 		return apierr.Validation("invalid role name", "Use letters, digits and . _ @ : - (max 128).")
 	}
@@ -497,7 +501,20 @@ type UserPatch struct {
 	Unlock   bool
 }
 
+// UpdateUser changes a user as the system (tests, operator code): no actor to check, audit optional. The HTTP handler uses UpdateUserBy.
 func (s *Service) UpdateUser(ctx context.Context, tenantID, id string, p UserPatch) (*User, error) {
+	return s.updateUser(ctx, tenant.Principal{TenantID: tenantID, UserID: "system"}, id, p, false)
+}
+
+// UpdateUserBy is UpdateUser for an administrator: the actor must hold everything the target holds before they reset a password,
+// unlock, disable or change roles (R58-02: resetting the password of someone who holds `run` would be a way to use it), the change is
+// audited before it commits, and the last administrator guard runs under the same lock as the write (R58-03).
+func (s *Service) UpdateUserBy(ctx context.Context, actor tenant.Principal, id string, p UserPatch) (*User, error) {
+	return s.updateUser(ctx, actor, id, p, true)
+}
+
+func (s *Service) updateUser(ctx context.Context, actor tenant.Principal, id string, p UserPatch, by bool) (*User, error) {
+	tenantID := actor.TenantID
 	u, err := s.userByID(ctx, tenantID, id)
 	if err != nil {
 		return nil, err
@@ -505,17 +522,7 @@ func (s *Service) UpdateUser(ctx context.Context, tenantID, id string, p UserPat
 	if u == nil {
 		return nil, apierr.NotFound("no such user", "")
 	}
-	revoke := false
-	if p.Roles != nil {
-		if err := s.checkRoles(ctx, tenantID, *p.Roles); err != nil {
-			return nil, err
-		}
-		u.Roles = uniq(*p.Roles)
-	}
-	if p.Disabled != nil {
-		u.Disabled = *p.Disabled
-		revoke = revoke || u.Disabled
-	}
+	var newHash string
 	if p.Password != nil {
 		if u.External {
 			return nil, apierr.Validation("external users have no local password", "")
@@ -523,38 +530,105 @@ func (s *Service) UpdateUser(ctx context.Context, tenantID, id string, p UserPat
 		if err := validatePassword(*p.Password, u.Username); err != nil {
 			return nil, apierr.Validation(err.Error(), "")
 		}
-		if u.pwHash, err = s.hash(*p.Password); err != nil {
-			return nil, err
-		}
-		revoke = true
-	}
-	dis := 0
-	if u.Disabled {
-		dis = 1
-	}
-	if p.Roles != nil || p.Disabled != nil { // the last administrator cannot be demoted or disabled
-		if err := s.guardUserChange(ctx, tenantID, func(tx *sql.Tx) error {
-			_, err := tx.ExecContext(ctx, `UPDATE users SET roles=?, disabled=? WHERE tenant_id=? AND id=?`, jsonList(u.Roles), dis, tenantID, id)
-			return err
-		}); err != nil {
+		if newHash, err = s.hash(*p.Password); err != nil {
 			return nil, err
 		}
 	}
-	if _, err := s.db.ExecContext(ctx, `UPDATE users SET roles=?, disabled=?, pw_hash=? WHERE tenant_id=? AND id=?`,
-		jsonList(u.Roles), dis, u.pwHash, tenantID, id); err != nil {
-		return nil, err
+	changes := []string{}
+	if p.Roles != nil {
+		changes = append(changes, "roles")
 	}
-	if revoke { // a password reset or disable must end every live session of that user
-		if _, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE tenant_id=? AND user_id=?`, tenantID, id); err != nil {
-			return nil, err
-		}
+	if p.Disabled != nil {
+		changes = append(changes, "disabled")
+	}
+	if p.Password != nil {
+		changes = append(changes, "password") // the fact, never the value
 	}
 	if p.Unlock {
-		if _, err := s.db.ExecContext(ctx, `DELETE FROM login_failures WHERE tenant_id=? AND username=?`, tenantID, u.Username); err != nil {
-			return nil, err
-		}
+		changes = append(changes, "unlock")
 	}
-	return u, nil
+	detail := map[string]any{"user": id, "changes": changes}
+	if p.Roles != nil {
+		detail["roles"] = uniq(*p.Roles)
+	}
+	var out *User
+	err = s.mutate(ctx, actor, "access.user.update", "user/"+id, detail, false, by, func(tx *sql.Tx) error {
+		if by && (p.Password != nil || p.Unlock || p.Roles != nil || p.Disabled != nil && *p.Disabled) {
+			cur, err := scanUser(tx.QueryRowContext(ctx, `SELECT `+userCols+` FROM users WHERE tenant_id=? AND id=?`, tenantID, id), tenantID)
+			if errors.Is(err, sql.ErrNoRows) {
+				return apierr.NotFound("no such user", "")
+			}
+			if err != nil {
+				return err
+			}
+			if err := s.holdsTargetQ(ctx, tx, actor, cur); err != nil {
+				return err
+			}
+		}
+		u, err := scanUser(tx.QueryRowContext(ctx, `SELECT `+userCols+` FROM users WHERE tenant_id=? AND id=?`, tenantID, id), tenantID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return apierr.NotFound("no such user", "")
+		}
+		if err != nil {
+			return err
+		}
+		revoke := false
+		if p.Roles != nil {
+			tab, err := s.roleTableQ(ctx, tx, tenantID)
+			if err != nil {
+				return err
+			}
+			for _, r := range *p.Roles {
+				if _, ok := tab[r]; !ok {
+					return apierr.Validation("unknown role "+r, "List roles with GET /v1/access/roles.")
+				}
+			}
+			u.Roles = uniq(*p.Roles)
+		}
+		if p.Disabled != nil {
+			u.Disabled = *p.Disabled
+			revoke = u.Disabled
+		}
+		if p.Password != nil {
+			u.pwHash = newHash
+			revoke = true
+		}
+		dis := 0
+		if u.Disabled {
+			dis = 1
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE users SET roles=?, disabled=?, pw_hash=? WHERE tenant_id=? AND id=?`, jsonList(u.Roles), dis, u.pwHash, tenantID, id); err != nil {
+			return err
+		}
+		if revoke { // a password reset or disable must end every live session of that user
+			if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE tenant_id=? AND user_id=?`, tenantID, id); err != nil {
+				return err
+			}
+		}
+		if p.Unlock {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM login_failures WHERE tenant_id=? AND username=?`, tenantID, u.Username); err != nil {
+				return err
+			}
+		}
+		out = u
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (s *Service) holdsTargetQ(ctx context.Context, q dbq, actor tenant.Principal, u *User) error {
+	eff, err := s.effectiveQ(ctx, q, u)
+	if err != nil {
+		return err
+	}
+	ds := eff.Datasources
+	if ds == nil {
+		ds = []string{"*"}
+	}
+	return holdsRole(actor, Role{Name: u.Username, Scopes: eff.Scopes, Datasources: ds})
 }
 
 // OnUserRemoved registers a hook that erases what another module stores about a person. Hooks run before the user row is deleted, so a
@@ -574,6 +648,8 @@ func (s *Service) DeleteUser(ctx context.Context, tenantID, id string) error {
 	if u == nil {
 		return apierr.NotFound("no such user", "")
 	}
+	s.acc.mu.Lock() // the guard and the real removal run under one lock (R58-03)
+	defer s.acc.mu.Unlock()
 	if err := s.guardUserChange(ctx, tenantID, func(tx *sql.Tx) error { // the last administrator cannot be removed
 		_, err := tx.ExecContext(ctx, `DELETE FROM users WHERE tenant_id=? AND id=?`, tenantID, id)
 		return err
@@ -612,8 +688,7 @@ func (s *Service) DeleteUser(ctx context.Context, tenantID, id string) error {
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM users WHERE tenant_id=? AND id=?`, tenantID, id); err != nil {
 		return err
 	}
-	s.changed(ctx, tenantID)
-	return nil
+	return s.changed(ctx, tenantID)
 }
 
 // effective computes roles, scopes and datasource allowlist for a user. Bindings and group memberships apply on every request, so
@@ -1185,4 +1260,20 @@ func (s *Service) externalFresh(ctx context.Context, tid, id string) bool {
 		return false
 	}
 	return s.unix()-seen <= int64(s.cfg.ExternalTokenTTL.Seconds())
+}
+
+// reportReservedRoles logs, once at start, custom roles whose name starts with idp: or local: (R58-04). They cannot be created any
+// more; one made earlier keeps its scopes for its holders but is never matched as a group in an access list.
+func (s *Service) reportReservedRoles() {
+	rows, err := s.db.Query(`SELECT tenant_id, name FROM roles WHERE name LIKE 'idp:%' OR name LIKE 'local:%'`)
+	if err != nil {
+		return
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var t, n string
+		if rows.Scan(&t, &n) == nil {
+			s.log.Warn("auth: a role is named like a group and is never matched in access lists; rename it", "tenant", t, "role", n)
+		}
+	}
 }

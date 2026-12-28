@@ -156,6 +156,13 @@ check("plan problem codes are an enum", Array.isArray(api.components.schemas.Ext
   check("X36.3b execute is a grant level and an action, not part of the manage preset text", S.GrantRequest.properties.level.enum.includes("execute") && S.ResourceAccess.properties.mine.items.enum.includes("execute"));
 }
 
+// R58-01: every change of users, roles or group mappings under /v1/auth is a person's decision made in a session, exactly like /v1/access.
+{
+  const changes = ops.filter((o) => o.m !== "get" && /^\/v1\/auth\/(users|roles|group-mappings)/.test(o.path));
+  check("R58-01 there are user, role and mapping changes to check", changes.length >= 6);
+  check("R58-01 every user, role and mapping change under /v1/auth is session only and not an MCP tool", changes.every((o) => o.op["x-nebula-session-only"] === true && !o.op["x-nebula-mcp"]));
+}
+
 // X33.2 journey telemetry: ingest is for sessions only and never an MCP tool; the batch schema is strict and has no field for
 // source, tenant or person (the server stamps them); reads are MCP read tools; deletes need approval; sizes are bounded.
 {

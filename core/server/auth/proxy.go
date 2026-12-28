@@ -71,6 +71,7 @@ func (s *Service) proxyUser(ctx context.Context, tid string, id httpapi.ProxyIde
 				}
 				u.Roles, u.Groups = roles, groups
 				s.noteIdPGroups(ctx, tid, groups)
+				_ = s.changed(ctx, tid) // effective access moved: the policy epoch moves with it (R58-05); a failure is logged, the request stands
 			}
 			return u, nil
 		}

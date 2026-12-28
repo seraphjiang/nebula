@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"nebula.dev/nebula/core/server/apierr"
-	"nebula.dev/nebula/core/server/audit"
 	"nebula.dev/nebula/core/server/httpapi"
 	"nebula.dev/nebula/core/server/tenant"
 )
@@ -30,11 +29,8 @@ func (s *Service) accessHandlers() map[string]httpapi.Handler {
 			if err != nil {
 				return nil, err
 			}
-			if p.AuthMethod != tenant.AuthSession {
-				if aud := s.cfg.Audit; aud != nil {
-					_ = aud.Record(ctx, audit.Entry{Action: action, Target: "access", Outcome: "denied", Detail: map[string]any{"reason": "not_a_session"}, Tenant: p.TenantID, Actor: p.UserID})
-				}
-				return nil, apierr.Forbidden("session_required", "access can only be changed from a signed-in session, not with an API token", "Sign in to the web app to change who has access.")
+			if err := s.requireSession(ctx, p, action); err != nil {
+				return nil, err
 			}
 			return fn(ctx, p, r)
 		}

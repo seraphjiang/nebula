@@ -417,13 +417,14 @@ func TestAccessChangesAreAuditedAndBumpTheEpoch(t *testing.T) {
 	e := newEnv(t, opts{})
 	admin := e.adminSession()
 	var bumps atomic.Int32
-	e.s.OnAccessChange(func(_ context.Context, tn string) {
+	e.s.OnAccessChange(func(_ context.Context, tn string) error {
 		if tn == "acme" {
 			bumps.Add(1)
 		}
+		return nil
 	})
 	var gone []string
-	e.s.OnGroupRemoved(func(_ context.Context, _, id string) { gone = append(gone, id) })
+	e.s.OnGroupRemoved(func(_ context.Context, _, id string) error { gone = append(gone, id); return nil })
 	e.do("POST", "/v1/access/groups", map[string]any{"name": "a"}, admin.opts()...)
 	e.do("POST", "/v1/access/groups?dryRun=true", map[string]any{"name": "dry"}, admin.opts()...)
 	e.do("PUT", "/v1/access/roles/r1", map[string]any{"scopes": []string{"read"}, "datasources": []string{"p"}}, admin.opts()...)
@@ -431,7 +432,7 @@ func TestAccessChangesAreAuditedAndBumpTheEpoch(t *testing.T) {
 	if bumps.Load() != 3 {
 		t.Errorf("epoch bumps %d, want 3 (a dry run must not bump)", bumps.Load())
 	}
-	if len(gone) != 1 || gone[0] != "local:a" {
+	if len(gone) != 2 || gone[0] != "local:a" || gone[1] != "local:a" { // cleaned when created (stale grants) and when deleted
 		t.Errorf("group removed hook: %v", gone)
 	}
 	got := e.s.cfg.Audit.(*recAudit).actions()

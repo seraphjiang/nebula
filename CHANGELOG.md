@@ -8,6 +8,10 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ## Unreleased
 
+### Security
+
+- R58-01 (major, X36.3b): `createUser`, `updateUser`, `putRole`, `deleteRole`, `putGroupMapping` and `deleteGroupMapping` now need a signed-in session (`x-nebula-session-only`); before, an admin API token could add an administrator or bind roles to a group. R58-02 to R58-07 minors: takeover hold check, locked and audited user updates, reserved role names, epoch and fail closed hooks, last administrator guard counts local administrators only. Contract test and regression tests added.
+
 ### Added
 
 - X36.3b: local groups (`local:<name>`), groups imported from login claims (`idp:<name>`, read only), role bindings (replace `group-mappings`, which stay as an alias for one release and migrate into bindings), role templates, escalation refusal (nobody grants a scope, data source or role they do not hold; `approve:auto` and `run` are never implied by admin), last administrator guard (also on user disable, demote and delete), no ghost principals, audit before commit, per tenant epoch bump; `/v1/access/{types,groups,roles,role-templates,bindings}`. Changes are session only (R50-04). New token scope `run` (R55-02): neither write nor admin implies it, a consent screen never offers it. New resource action `execute` (user decision 2026-12-28): separate from read and write, never implied, never granted to everyone, needs `share` plus holding it to hand on; resource type `core.workflow` registered for X41.

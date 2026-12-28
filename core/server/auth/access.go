@@ -45,6 +45,11 @@ const (
 var localNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
 // validIdpName accepts a group name as an identity provider sends it: printable, no control characters, at most 256 bytes.
+// reservedRoleName: role names share the namespace of group ids in an access list (R58-04), so a role cannot be called like one.
+func reservedRoleName(n string) bool {
+	return strings.HasPrefix(n, localPrefix) || strings.HasPrefix(n, idpPrefix)
+}
+
 func validIdpName(n string) bool {
 	if n == "" || len(n) > 256 || n != strings.TrimSpace(n) {
 		return false
@@ -68,39 +73,62 @@ type dbq interface {
 // raced, and the change hooks).
 type accessState struct {
 	mu     sync.Mutex
-	hooks  []func(ctx context.Context, tenantID string)          // after a committed change (the engine bumps its epoch)
-	gone   []func(ctx context.Context, tenantID, groupID string) // after a local group was deleted (its grants go)
+	hooks  []func(ctx context.Context, tenantID string) error          // before a change commits (the engine bumps its epoch); an error refuses the change
+	gone   []func(ctx context.Context, tenantID, groupID string) error // when a local group is deleted or created (grants naming it go); an error refuses the change
 	hookMu sync.Mutex
 }
 
-// OnAccessChange registers a hook called after every committed change of groups, memberships, roles or bindings.
-func (s *Service) OnAccessChange(h func(ctx context.Context, tenantID string)) {
+// OnAccessChange registers a hook called for every change of groups, memberships, roles, bindings and users, just before it commits.
+// An error from it refuses the change (fail closed: a policy change that could not be announced must not happen, R58-05).
+func (s *Service) OnAccessChange(h func(ctx context.Context, tenantID string) error) {
 	s.acc.hookMu.Lock()
 	defer s.acc.hookMu.Unlock()
 	s.acc.hooks = append(s.acc.hooks, h)
 }
 
-// OnGroupRemoved registers a hook called after a local group was deleted: grants to a group never survive it (docs/SHARING.md rule 5).
-func (s *Service) OnGroupRemoved(h func(ctx context.Context, tenantID, groupID string)) {
+// OnGroupRemoved registers a hook that removes the grants naming a local group. It runs when the group is deleted and again when a
+// group of that name is created, so a failed cleanup can never revive old grants (docs/SHARING.md rule 5, R58-05). An error refuses the change.
+func (s *Service) OnGroupRemoved(h func(ctx context.Context, tenantID, groupID string) error) {
 	s.acc.hookMu.Lock()
 	defer s.acc.hookMu.Unlock()
 	s.acc.gone = append(s.acc.gone, h)
 }
 
-func (s *Service) changed(ctx context.Context, tenantID string) {
+func (s *Service) changed(ctx context.Context, tenantID string) error {
 	s.acc.hookMu.Lock()
 	hs := slices.Clone(s.acc.hooks)
 	s.acc.hookMu.Unlock()
 	for _, h := range hs {
-		h(ctx, tenantID)
+		if err := h(ctx, tenantID); err != nil {
+			s.log.Error("auth: policy epoch hook failed", "err", err)
+			return errPolicyHook()
+		}
 	}
+	return nil
+}
+
+func (s *Service) groupGone(ctx context.Context, tenantID, groupID string) error {
+	s.acc.hookMu.Lock()
+	hs := slices.Clone(s.acc.gone)
+	s.acc.hookMu.Unlock()
+	for _, h := range hs {
+		if err := h(ctx, tenantID, groupID); err != nil {
+			s.log.Error("auth: group cleanup hook failed", "err", err)
+			return errPolicyHook()
+		}
+	}
+	return nil
+}
+
+func errPolicyHook() error {
+	return apierr.New(503, "access_unavailable", "the access change could not be applied everywhere", "Nothing was changed. Try again.")
 }
 
 // ---- errors ----
 
 func errLastAdmin() error {
 	return apierr.Conflict("last_admin", "this would leave the workspace without an administrator",
-		"Give another active person the admin role first, then make this change.")
+		"Give another active person the admin role here first (administrators who only get the role from your identity provider do not count), then make this change.")
 }
 
 func errEscalation(what string) error {
@@ -208,11 +236,12 @@ func (s *Service) mutate(ctx context.Context, actor tenant.Principal, action, ta
 			return errNoAudit() // no audit row, no change
 		}
 	}
-	if err := tx.Commit(); err != nil {
+	// the policy epoch moves before the commit: if it cannot, nothing changes. A commit that fails afterwards leaves an extra bump,
+	// which only makes a cache refill.
+	if err := s.changed(ctx, actor.TenantID); err != nil {
 		return err
 	}
-	s.changed(ctx, actor.TenantID)
-	return nil
+	return tx.Commit()
 }
 
 // activeAdmins lists the active (not disabled) users who hold the admin scope through their own roles, a binding or a group.
@@ -236,7 +265,7 @@ func (s *Service) activeAdmins(ctx context.Context, q dbq, tenantID string) ([]s
 			rows.Close()
 			return nil, err
 		}
-		if isAdminRole(r) {
+		if isAdminRole(r) && !strings.HasPrefix(p, idpPrefix) { // an identity provider group can lose its members at the next login (R58-07)
 			bound[k+"|"+p] = append(bound[k+"|"+p], r)
 		}
 	}
@@ -255,27 +284,25 @@ func (s *Service) activeAdmins(ctx context.Context, q dbq, tenantID string) ([]s
 		members[u] = append(members[u], localPrefix+g)
 	}
 	mrows.Close()
-	urows, err := q.QueryContext(ctx, `SELECT id, roles, groups, disabled FROM users WHERE tenant_id=?`, tenantID)
+	urows, err := q.QueryContext(ctx, `SELECT id, roles, groups, disabled, ext_issuer FROM users WHERE tenant_id=?`, tenantID)
 	if err != nil {
 		return nil, err
 	}
 	defer urows.Close()
 	var out []string
 	for urows.Next() {
-		var id, roles, groups string
+		var id, roles, groups, issuer string
 		var dis int
-		if err := urows.Scan(&id, &roles, &groups, &dis); err != nil {
+		if err := urows.Scan(&id, &roles, &groups, &dis, &issuer); err != nil {
 			return nil, err
 		}
 		if dis != 0 {
 			continue
 		}
-		admin := slices.ContainsFunc(parseList(roles), isAdminRole) || len(bound["user|"+id]) > 0
+		// roles of a person the trusted proxy vouches for are rewritten from its allowlist on every request: not a durable administrator
+		admin := issuer != proxyIssuer && slices.ContainsFunc(parseList(roles), isAdminRole) || len(bound["user|"+id]) > 0
 		for _, g := range members[id] {
 			admin = admin || len(bound["group|"+g]) > 0
-		}
-		for _, g := range parseList(groups) {
-			admin = admin || len(bound["group|"+idpPrefix+g]) > 0
 		}
 		if admin {
 			out = append(out, id)
@@ -286,9 +313,7 @@ func (s *Service) activeAdmins(ctx context.Context, q dbq, tenantID string) ([]s
 
 // guardUserChange is the last administrator guard for the user routes (disable, roles, delete). change applies the change inside a
 // transaction that is always rolled back: it only answers whether the tenant would be left without an administrator.
-func (s *Service) guardUserChange(ctx context.Context, tenantID string, change func(tx *sql.Tx) error) error {
-	s.acc.mu.Lock()
-	defer s.acc.mu.Unlock()
+func (s *Service) guardUserChange(ctx context.Context, tenantID string, change func(tx *sql.Tx) error) error { // the caller holds s.acc.mu
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -513,7 +538,17 @@ func (s *Service) CreateGroup(ctx context.Context, actor tenant.Principal, name,
 		if c, _ := res.RowsAffected(); c == 0 {
 			return apierr.Conflict("group_exists", "a group with this name already exists", "Choose another name.")
 		}
-		return nil
+		tab, err := s.roleTableQ(ctx, tx, actor.TenantID)
+		if err != nil {
+			return err
+		}
+		if _, clash := tab[name]; clash { // R58-06: a bare name must mean one thing
+			return apierr.Conflict("name_taken", "a role has this name", "Choose another name for the group; a name in an access list must mean one thing.")
+		}
+		if dry {
+			return nil
+		}
+		return s.groupGone(ctx, actor.TenantID, id) // never revive grants an earlier group of this name left behind
 	})
 	if err != nil {
 		return nil, err
@@ -568,17 +603,14 @@ func (s *Service) DeleteGroup(ctx context.Context, actor tenant.Principal, id st
 				return err
 			}
 		}
-		_, err = tx.ExecContext(ctx, `DELETE FROM bindings WHERE tenant_id=? AND kind='group' AND principal=?`, actor.TenantID, id)
-		return err
-	})
-	if err == nil && !dry {
-		s.acc.hookMu.Lock()
-		hs := slices.Clone(s.acc.gone)
-		s.acc.hookMu.Unlock()
-		for _, h := range hs {
-			h(ctx, actor.TenantID, id)
+		if _, err = tx.ExecContext(ctx, `DELETE FROM bindings WHERE tenant_id=? AND kind='group' AND principal=?`, actor.TenantID, id); err != nil {
+			return err
 		}
-	}
+		if dry {
+			return nil
+		}
+		return s.groupGone(ctx, actor.TenantID, id) // grants that name the group go with it; if that fails the group stays
+	})
 	return err
 }
 
@@ -771,7 +803,7 @@ func (s *Service) CheckBinding(ctx context.Context, actor tenant.Principal, b Bi
 func (s *Service) putBinding(ctx context.Context, actor tenant.Principal, b Binding, hold, dry bool) (added bool, err error) {
 	target := b.Kind + "/" + b.Principal
 	detail := map[string]any{"kind": b.Kind, "principal": b.Principal, "role": b.Role}
-	err = s.mutate(ctx, actor, "access.binding.put", target, detail, dry, hold, func(tx *sql.Tx) error {
+	err = s.mutate(ctx, actor, "access.binding.put", target, detail, dry, true, func(tx *sql.Tx) error {
 		tab, err := s.roleTableQ(ctx, tx, actor.TenantID)
 		if err != nil {
 			return err
@@ -844,9 +876,9 @@ func (s *Service) CheckDeleteBinding(ctx context.Context, actor tenant.Principal
 	return s.deleteBinding(ctx, actor, b, true, true)
 }
 
-func (s *Service) deleteBinding(ctx context.Context, actor tenant.Principal, b Binding, needAudit, dry bool) error {
+func (s *Service) deleteBinding(ctx context.Context, actor tenant.Principal, b Binding, _ bool, dry bool) error { // always audited, fail closed (R58-07)
 	detail := map[string]any{"kind": b.Kind, "principal": b.Principal, "role": b.Role}
-	return s.mutate(ctx, actor, "access.binding.delete", b.Kind+"/"+b.Principal, detail, dry, needAudit, func(tx *sql.Tx) error {
+	return s.mutate(ctx, actor, "access.binding.delete", b.Kind+"/"+b.Principal, detail, dry, true, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `DELETE FROM bindings WHERE tenant_id=? AND kind=? AND principal=? AND role=?`, actor.TenantID, b.Kind, b.Principal, b.Role)
 		if err != nil {
 			return err
@@ -869,6 +901,9 @@ func (s *Service) PutRoleBy(ctx context.Context, actor tenant.Principal, r Role,
 	if _, ok := builtinRoles[r.Name]; ok {
 		return apierr.Conflict("builtin_role", "the built-in roles admin, editor, member and viewer cannot be changed", "Create a custom role with another name.")
 	}
+	if reservedRoleName(r.Name) {
+		return apierr.Validation("invalid role name", "A role name cannot start with idp: or local: (those name groups).")
+	}
 	if err := checkScopes(r.Scopes); err != nil {
 		return err
 	}
@@ -882,6 +917,13 @@ func (s *Service) PutRoleBy(ctx context.Context, actor tenant.Principal, r Role,
 	return s.mutate(ctx, actor, "access.role.put", r.Name, map[string]any{"role": r.Name, "scopes": r.Scopes, "datasources": r.Datasources}, dry, true, func(tx *sql.Tx) error {
 		if err := holdsRole(actor, r); err != nil {
 			return err
+		}
+		var clash int // R58-06: a bare name must mean one thing, a role or a group, not both
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM local_groups WHERE tenant_id=? AND name=?`, actor.TenantID, r.Name).Scan(&clash); err != nil {
+			return err
+		}
+		if clash > 0 {
+			return apierr.Conflict("name_taken", "a group has this name", "Choose another name for the role; a name in an access list must mean one thing.")
 		}
 		_, err := tx.ExecContext(ctx, `INSERT INTO roles(tenant_id,name,scopes,datasources) VALUES(?,?,?,?)
 			ON CONFLICT(tenant_id,name) DO UPDATE SET scopes=excluded.scopes, datasources=excluded.datasources`,
@@ -940,4 +982,17 @@ func RoleTemplates() []RoleTemplate {
 		{Name: "service-writer", Title: "Service writer", Description: "For a service that reads, writes and queries.", Scopes: []string{"read", "write", "query"}, Datasources: []string{}},
 		{Name: "workflow-runner", Title: "Workflow runner", Description: "Start workflows by API token (the `run` scope). Which workflows is decided by the workflow's own access list.", Scopes: []string{"read", "run"}, Datasources: []string{}},
 	}
+}
+
+// requireSession refuses every credential that is not a signed-in user session (R50-04, R58-01): who has access, which roles exist and
+// who may sign in are a person's decisions, so a leaked API token or OAuth grant, even with the admin scope, cannot make them. The
+// refusal leaves a denied audit row.
+func (s *Service) requireSession(ctx context.Context, p tenant.Principal, action string) error {
+	if p.AuthMethod == tenant.AuthSession {
+		return nil
+	}
+	if aud := s.cfg.Audit; aud != nil {
+		_ = aud.Record(ctx, audit.Entry{Action: action, Target: "access", Outcome: "denied", Detail: map[string]any{"reason": "not_a_session"}, Tenant: p.TenantID, Actor: p.UserID})
+	}
+	return apierr.Forbidden("session_required", "access can only be changed from a signed-in session, not with an API token", "Sign in to the web app to change who has access.")
 }

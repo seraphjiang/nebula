@@ -843,6 +843,7 @@ paths:
       operationId: putRole
       x-nebula-authz: { check: admin }
       x-nebula-scope: admin
+      x-nebula-session-only: true
       tags: [auth]
       summary: Create or replace a custom role that maps to scopes and datasource grants (admin)
       parameters: [ { name: name, in: path, required: true, schema: { type: string } }, { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
@@ -856,6 +857,7 @@ paths:
       operationId: deleteRole
       x-nebula-authz: { check: admin }
       x-nebula-scope: admin
+      x-nebula-session-only: true
       tags: [auth]
       summary: Delete a custom role (admin)
       parameters: [ { name: name, in: path, required: true, schema: { type: string } } ]
@@ -876,6 +878,7 @@ paths:
       operationId: putGroupMapping
       x-nebula-authz: { check: admin }
       x-nebula-scope: admin
+      x-nebula-session-only: true
       tags: [auth]
       summary: Map an identity-provider group to a role (admin)
       parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
@@ -889,6 +892,7 @@ paths:
       operationId: deleteGroupMapping
       x-nebula-authz: { check: admin }
       x-nebula-scope: admin
+      x-nebula-session-only: true
       tags: [auth]
       summary: Remove a group to role mapping (admin)
       parameters:
@@ -911,6 +915,7 @@ paths:
       operationId: createUser
       x-nebula-authz: { check: admin }
       x-nebula-scope: admin
+      x-nebula-session-only: true
       tags: [auth]
       summary: Create a local user (admin)
       parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
@@ -925,6 +930,7 @@ paths:
       operationId: updateUser
       x-nebula-authz: { check: admin }
       x-nebula-scope: admin
+      x-nebula-session-only: true
       tags: [auth]
       summary: Change roles, disable, reset the password or unlock a user (admin)
       parameters: [ { name: id, in: path, required: true, schema: { type: string } }, { $ref: "#/components/parameters/DryRun" } ]

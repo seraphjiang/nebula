@@ -438,6 +438,9 @@ func (s *Service) handlers() map[string]httpapi.Handler {
 				return nil, err
 			}
 			b.Name = r.Path["name"]
+			if err := s.requireSession(ctx, p, "access.role.put"); err != nil {
+				return nil, err
+			}
 			if err := s.PutRoleBy(ctx, p, b, r.DryRun); err != nil {
 				return nil, err
 			}
@@ -446,6 +449,9 @@ func (s *Service) handlers() map[string]httpapi.Handler {
 		"deleteRole": func(ctx context.Context, r *httpapi.Request) (any, error) {
 			p, err := me(ctx)
 			if err != nil {
+				return nil, err
+			}
+			if err := s.requireSession(ctx, p, "access.role.delete"); err != nil {
 				return nil, err
 			}
 			return nil, s.DeleteRoleBy(ctx, p, r.Path["name"], r.DryRun)
@@ -467,6 +473,9 @@ func (s *Service) handlers() map[string]httpapi.Handler {
 			if err != nil {
 				return nil, err
 			}
+			if err := s.requireSession(ctx, p, "access.binding.put"); err != nil {
+				return nil, err
+			}
 			if r.DryRun {
 				return b, nil
 			}
@@ -475,6 +484,9 @@ func (s *Service) handlers() map[string]httpapi.Handler {
 		"deleteGroupMapping": func(ctx context.Context, r *httpapi.Request) (any, error) {
 			p, err := me(ctx)
 			if err != nil {
+				return nil, err
+			}
+			if err := s.requireSession(ctx, p, "access.binding.delete"); err != nil {
 				return nil, err
 			}
 			return nil, s.DeleteGroupMappingBy(ctx, p, r.Query.Get("group"), r.Query.Get("role"))
@@ -500,6 +512,9 @@ func (s *Service) handlers() map[string]httpapi.Handler {
 			if err != nil {
 				return nil, err
 			}
+			if err := s.requireSession(ctx, p, "access.user.create"); err != nil {
+				return nil, err
+			}
 			if err := s.CheckHold(ctx, p, b.Roles); err != nil { // nobody creates a person with a role they do not hold
 				return nil, err
 			}
@@ -522,6 +537,9 @@ func (s *Service) handlers() map[string]httpapi.Handler {
 			if err != nil {
 				return nil, err
 			}
+			if err := s.requireSession(ctx, p, "access.user.update"); err != nil {
+				return nil, err
+			}
 			if b.Roles != nil {
 				if err := s.CheckHold(ctx, p, *b.Roles); err != nil {
 					return nil, err
@@ -530,7 +548,7 @@ func (s *Service) handlers() map[string]httpapi.Handler {
 			if r.DryRun {
 				return nil, nil
 			}
-			return s.UpdateUser(ctx, p.TenantID, r.Path["id"], UserPatch{Roles: b.Roles, Disabled: b.Disabled, Password: b.Password, Unlock: b.Unlock})
+			return s.UpdateUserBy(ctx, p, r.Path["id"], UserPatch{Roles: b.Roles, Disabled: b.Disabled, Password: b.Password, Unlock: b.Unlock})
 		},
 	}
 }

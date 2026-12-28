@@ -99,7 +99,9 @@ type Principal struct {
 	ID     string
 	Kind   Kind
 	// Groups are the groups the person belongs to: "local:<name>" and "idp:<name>" groups (X36.3b) and, kept for the grants made before
-	// local groups existed, the person's role names. A local group can never be called like a role or an IdP group (the prefix).
+	// local groups existed, the person's role names. A local group id always carries its prefix, role names may not start with "local:" or
+	// "idp:" (refused at creation, dropped here), so a role never matches a grant to a group; a bare name that is both a role and a
+	// local group is refused at creation (R58-04, R58-06).
 	Groups []string
 	// Session is true for a signed-in user session (not an API token or an OAuth grant). The execute action accepts a session or the
 	// distinct `run` scope (R55-02).
@@ -112,6 +114,9 @@ type Principal struct {
 // every check on it is denied.
 func FromTenant(p tenant.Principal) Principal {
 	groups := slices.Clone(p.Roles)
+	// a role called like a group id would match grants to that group (R58-04): the names are refused at creation, and a legacy one
+	// is left out here
+	groups = slices.DeleteFunc(groups, func(r string) bool { return strings.HasPrefix(r, "local:") || strings.HasPrefix(r, "idp:") })
 	for _, g := range p.Groups {
 		if !slices.Contains(groups, g) {
 			groups = append(groups, g)

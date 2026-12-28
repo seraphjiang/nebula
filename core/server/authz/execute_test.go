@@ -7,6 +7,7 @@ import (
 
 	"nebula.dev/nebula/core/server/authz"
 	T "nebula.dev/nebula/core/server/authz/authztest"
+	"nebula.dev/nebula/core/server/tenant"
 )
 
 // The execute action (user decision 2026-12-28, WORKFLOWS 9.1, S-062, R55-02).
@@ -202,5 +203,20 @@ func TestExecuteWorkflowDescribeAndFilterAndWorkspace(t *testing.T) {
 	err = x.w.Eng.Create(ctx, x.erin, authz.Ref{Tenant: "A", Type: authz.WorkflowType, ID: "ws"}, authz.CreateOpts{Workspace: true, Grants: []authz.GrantSpec{{Kind: authz.KindUser, ID: "bob", Level: authz.Execute}}})
 	if err == nil {
 		t.Fatal("workspace create with execute grant")
+	}
+}
+
+// R58-04: a role called like a group id must never match a grant to that group.
+func TestRoleNamesNeverMatchGroupGrants(t *testing.T) {
+	p := authz.FromTenant(tenant.Principal{TenantID: "A", UserID: "u", Roles: []string{"idp:finance", "local:ops", "viewer"}, Groups: []string{"local:real", "idp:corp"}})
+	for _, g := range []string{"idp:finance", "local:ops"} {
+		if slices.Contains(p.Groups, g) {
+			t.Errorf("role %s counts as a group", g)
+		}
+	}
+	for _, g := range []string{"viewer", "local:real", "idp:corp"} {
+		if !slices.Contains(p.Groups, g) {
+			t.Errorf("%s is missing from the groups: %v", g, p.Groups)
+		}
 	}
 }

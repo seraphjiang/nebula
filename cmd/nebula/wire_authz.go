@@ -57,9 +57,9 @@ func init() {
 					})
 					// groups, memberships, roles and bindings live in the identity database: every committed change bumps the
 					// tenant's policy epoch, and a deleted group takes the grants made to it along (X36.3b)
-					env.Services.Identity.OnAccessChange(func(ctx context.Context, tenantID string) { _ = eng.BumpEpoch(ctx, tenantID) })
-					env.Services.Identity.OnGroupRemoved(func(ctx context.Context, tenantID, groupID string) {
-						_ = eng.RemovePrincipalGrants(ctx, tenantID, authz.KindGroup, groupID)
+					env.Services.Identity.OnAccessChange(func(ctx context.Context, tenantID string) error { return eng.BumpEpoch(ctx, tenantID) })
+					env.Services.Identity.OnGroupRemoved(func(ctx context.Context, tenantID, groupID string) error {
+						return eng.RemovePrincipalGrants(ctx, tenantID, authz.KindGroup, groupID)
 					})
 				}
 			}

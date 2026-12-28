@@ -365,6 +365,9 @@ func (s *Service) oidcUser(ctx context.Context, c *idClaims, host string) (*User
 	} else if _, err := s.db.ExecContext(ctx, `UPDATE users SET groups=? WHERE tenant_id=? AND id=?`, jsonList(groups), tid, u.ID); err != nil {
 		return nil, err
 	} else {
+		if !slices.Equal(u.Groups, groups) { // effective access moved: the policy epoch moves with it (R58-05); a failure is logged, the login stands
+			defer func() { _ = s.changed(ctx, tid) }()
+		}
 		u.Groups = groups
 	}
 	if u.Disabled {
