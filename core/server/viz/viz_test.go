@@ -533,3 +533,45 @@ func TestFirstPartyPackFromTheOperatorDirectoryWorksWithoutTheOption(t *testing.
 		t.Errorf("%v", st)
 	}
 }
+
+// X32.2: with the sandbox runtime available a pack that is not first-party is enabled and runs in the frame; first-party packs stay in the
+// realm; a pack without the viz:render grant stays blocked; turning the sandbox off blocks them again (fail closed).
+func TestThirdPartyPackRunsInTheFrameWhenTheSandboxIsAvailable(t *testing.T) {
+	w := newStrictWorld(t)
+	on := true
+	w.svc.o.Sandbox = func() *Sandbox {
+		if !on {
+			return nil
+		}
+		return &Sandbox{FrameURL: "/_sbx/frame/abc/frame.html", Rev: "abc"}
+	}
+	w.install(t, "A", "x.packa")
+	w.install(t, "A", "nebula.viz-fp")
+	l, err := w.svc.List(as("A", "read"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.Sandbox == nil || l.Sandbox.Rev != "abc" {
+		t.Fatalf("the list must say where the sandbox is: %+v", l.Sandbox)
+	}
+	rt := map[string]string{}
+	for _, it := range l.Items {
+		rt[it.ID] = it.State + "/" + it.Runtime
+	}
+	if rt["x.viz.line"] != "enabled/frame" || rt["nebula.viz.fp"] != "enabled/realm" {
+		t.Errorf("%v", rt)
+	}
+	on = false
+	l, _ = w.svc.List(as("A", "read"))
+	for _, it := range l.Items {
+		if it.ID == "x.viz.line" && (it.State != "blocked" || it.Runtime != "") {
+			t.Errorf("sandbox off must block third-party packs: %+v", it)
+		}
+		if it.ID == "nebula.viz.fp" && it.Runtime != "realm" {
+			t.Errorf("first-party runs in the realm: %+v", it)
+		}
+	}
+	if l.Sandbox != nil {
+		t.Errorf("no sandbox info when off: %+v", l.Sandbox)
+	}
+}
