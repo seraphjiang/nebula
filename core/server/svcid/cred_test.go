@@ -197,7 +197,13 @@ func TestAuthenticateAndUseTracking(t *testing.T) {
 	}
 	e.call(c.Token, ver, "203.0.113.5:4000", "User-Agent", "curl/8.5")
 	cs, _ := e.svc.Credentials(as(admin("A", "alice")), x.ID)
-	if cs[0].UseCount != 2 || cs[0].LastUsedAt == nil || !has(cs[0].LastUsedFrom, "203.0.113.5") || !has(cs[0].LastUsedFrom, "curl") {
+	if cs[0].UseCount != 1 { // R75-04: the second use inside a minute is counted in memory, not written
+		t.Fatalf("a use inside the minute wrote the database: %d", cs[0].UseCount)
+	}
+	e.advance(touchEvery)
+	e.call(c.Token, ver, "203.0.113.5:4000", "User-Agent", "curl/8.5")
+	cs, _ = e.svc.Credentials(as(admin("A", "alice")), x.ID)
+	if cs[0].UseCount != 3 || cs[0].LastUsedAt == nil || !has(cs[0].LastUsedFrom, "203.0.113.5") || !has(cs[0].LastUsedFrom, "curl") {
 		t.Fatalf("use tracking %+v", cs[0])
 	}
 	// not a service credential at all: left to the other authenticators, nothing is counted
@@ -643,5 +649,99 @@ func TestAuditRowsOfAFailureNameOnlyTheKid(t *testing.T) {
 	}
 	if n != 2 {
 		t.Fatalf("failure rows %d", n)
+	}
+}
+
+// R75-04: a busy caller costs one write a minute, and the pending count is written when the service closes
+func TestUseTrackingIsThrottled(t *testing.T) {
+	e, x, c := credEnv(t)
+	for i := 0; i < 50; i++ {
+		if _, ok := e.call(c.Token, ver, "203.0.113.5:1"); !ok {
+			t.Fatal("refused")
+		}
+	}
+	row, _ := e.svc.db.credByKid(context.Background(), c.Kid)
+	if row.UseCount != 1 {
+		t.Fatalf("50 uses wrote %d times", row.UseCount)
+	}
+	e.svc.flushTouches()
+	row, _ = e.svc.db.credByKid(context.Background(), c.Kid)
+	if row.UseCount != 50 {
+		t.Fatalf("after the flush: %d", row.UseCount)
+	}
+	e.svc.flushTouches() // idempotent
+	if row, _ = e.svc.db.credByKid(context.Background(), c.Kid); row.UseCount != 50 {
+		t.Fatalf("double flush: %d", row.UseCount)
+	}
+	_ = x
+}
+
+// R75-04: the flood delay holds at most maxDelayed requests at once; the rest are refused without waiting
+func TestFloodDelayIsCapped(t *testing.T) {
+	e, _, c := credEnv(t)
+	kid, claims, _ := split(t, c.Token)
+	bad := credPrefix + kid + "." + claims + "." + strings.Repeat("Z", 43)
+	for i := 0; i < 100; i++ {
+		e.call(bad, ver, fmt.Sprintf("198.51.%d.%d:1", 100+i/200, i%200+1))
+	}
+	release := make(chan struct{})
+	entered := make(chan struct{}, 200)
+	e.svc.o.Sleep = func(ctx context.Context, d time.Duration) { entered <- struct{}{}; <-release }
+	done := make(chan bool, 200)
+	for i := 0; i < 100; i++ {
+		go func(i int) {
+			_, ok := e.call(bad, ver, fmt.Sprintf("192.0.2.%d:1", i+1))
+			done <- ok
+		}(i)
+	}
+	for i := 0; i < 36; i++ { // the requests past the cap return at once
+		<-done
+	}
+	if n := len(entered); n > maxDelayed {
+		t.Fatalf("%d requests are held in the delay, cap %d", n, maxDelayed)
+	}
+	close(release)
+	for i := 36; i < 100; i++ {
+		<-done
+	}
+	if got := e.svc.delayed.Load(); got != 0 {
+		t.Fatalf("delay counter leaked: %d", got)
+	}
+}
+
+// R75-03: a blocked source is refused (documented), unless the identity has an allowed source list that contains it
+func TestBlockedSourceAndTheAllowedSourceBypass(t *testing.T) {
+	e := newEnv(t, "open")
+	e.creds = true
+	a := admin("A", "alice")
+	plain := e.create(a, "plain-ci", []string{"read"}, ds("p"))
+	pc := e.issue(a, plain.ID, false)
+	ranged, err := e.svc.Create(as(a), CreateRequest{Name: "ranged-ci", Purpose: "ci caller", PurposeKind: "ci", Scopes: []string{"read"}, Datasources: ds("p"), AllowedSources: []string{"10.0.0.0/8"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rc := e.issue(a, ranged.ID, false)
+	shared := "10.9.9.9:1"
+	bad := credPrefix + "sc_aaaaaaaaaaaa.e30." + strings.Repeat("Z", 43)
+	for i := 0; i < 25; i++ { // somebody behind the same egress address fails 20 times
+		e.call(bad, ver, shared)
+	}
+	if !e.svc.addrFails.blocked("10.9.9.9", e.clock()) {
+		t.Fatal("not blocked")
+	}
+	if _, ok := e.call(pc.Token, ver, shared); ok {
+		t.Fatal("a blocked source with no allowed source list was served")
+	}
+	if _, ok := e.call(rc.Token, ver, shared); !ok {
+		t.Fatal("a correct secret from inside the identity's allowed sources was refused during a block")
+	}
+	if _, ok := e.call(rc.Token, ver, "11.0.0.1:1"); ok {
+		t.Fatal("outside the range")
+	}
+	// requests from a blocked address are neither counted again nor delayed
+	n := e.svc.addrFails.count("10.9.9.9", e.clock())
+	e.call(bad, ver, shared)
+	if e.svc.addrFails.count("10.9.9.9", e.clock()) != n || len(e.sleeps) != 0 {
+		t.Fatal("a blocked source kept being counted or delayed")
 	}
 }

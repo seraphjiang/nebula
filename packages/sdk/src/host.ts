@@ -169,15 +169,21 @@ export function isSharingWrite(path: string, method: string | undefined): boolea
 }
 
 /** X36.4, R60-01: changing groups, roles, bindings and people is refused through ctx.api unless the extension holds `access:admin` (the Access
- *  extension). That is `/v1/access/*` and the legacy routes that do the same (`/v1/auth/users`, `/v1/auth/roles`, `/v1/auth/group-mappings`);
+ *  extension). That is `/v1/access/*`, `/v1/service-identities/*` (all writes, issuing a credential returns a secret, and the credential list) and the legacy routes that do the same (`/v1/auth/users`, `/v1/auth/roles`, `/v1/auth/group-mappings`);
  *  reads are free. tests/../host.test.mjs derives the guarded set from the session-only operations of api/openapi.yaml, so a new one cannot be
  *  forgotten. Same guard rail and same limits as isSharingWrite; the server still requires an administrator session. */
 export function isAccessAdminWrite(path: string, method: string | undefined): boolean {
   const m = (method ?? "GET").toUpperCase();
-  if (m === "GET" || m === "HEAD" || m === "OPTIONS") return false;
+  const read = m === "GET" || m === "HEAD" || m === "OPTIONS";
   let p: string;
-  try { p = decodeURIComponent(new URL(path, "http://h").pathname); } catch { return true; }
-  return /^\/v1\/(access|auth\/(users|roles|group-mappings))(\/|$)/i.test(p.replace(/\/{2,}/g, "/"));
+  try { p = decodeURIComponent(new URL(path, "http://h").pathname); } catch { return !read; }
+  const q = p.replace(/\/{2,}/g, "/");
+  // R75-01: service identities (X35.3): every write, and also the credential list of an identity (kids, use, dates of a secret holder)
+  if (/^\/v1\/service-identities(\/|$)/i.test(q)) return !read || /\/credentials\/?$/i.test(q);
+  // the scheduler's trigger keys (X35.2b) are secrets that start jobs: rotating one is an authority change of the same kind
+  if (/^\/v1\/scheduler\/trigger-keys(\/|$)/i.test(q)) return !read;
+  if (read) return false;
+  return /^\/v1\/(access|auth\/(users|roles|group-mappings))(\/|$)/i.test(q);
 }
 
 /** ctx.viz on a host that has no visualization registry: lookups are empty, registration is refused. */

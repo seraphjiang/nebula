@@ -59,6 +59,9 @@ func init() {
 			if err != nil {
 				return httpapi.Module{}, nil, err
 			}
+			if env.Services != nil && env.Services.Identity != nil {
+				env.Services.Identity.SetReservedUsername(svc.NameTaken) // R75-02: both directions of the reserved name rule
+			}
 			c := &svcidCloser{svc: svc, stop: make(chan struct{})}
 			c.wg.Add(1)
 			go c.sweep()

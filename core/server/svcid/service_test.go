@@ -494,3 +494,21 @@ func TestPersonNamedLikeAnIdentityIsRefusedByTheDoc(t *testing.T) {
 		t.Fatal("colon in a name")
 	}
 }
+
+func TestNameTaken(t *testing.T) {
+	e := newEnv(t, "open")
+	a := admin("A", "alice")
+	x := e.create(a, "taken-name", []string{"read"}, ds())
+	ctx := context.Background()
+	if !e.svc.NameTaken(ctx, "A", "taken-name") || !e.svc.NameTaken(ctx, "A", "TAKEN-NAME") || e.svc.NameTaken(ctx, "B", "taken-name") || e.svc.NameTaken(ctx, "A", "free-name") {
+		t.Fatal("NameTaken")
+	}
+	e.svc.SetState(as(a), x.ID, ActionRevoke, false)
+	if !e.svc.NameTaken(ctx, "A", "taken-name") { // a revoked identity keeps its name reserved
+		t.Fatal("a revoked identity released its name")
+	}
+	e.svc.Close()
+	if !e.svc.NameTaken(ctx, "A", "free-name") { // a read error fails closed
+		t.Fatal("an error did not fail closed")
+	}
+}

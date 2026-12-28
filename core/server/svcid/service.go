@@ -11,6 +11,8 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"nebula.dev/nebula/core/server/apierr"
@@ -69,6 +71,11 @@ type Service struct {
 	failRow   *onceEvery
 	routeRow  *onceEvery
 	alarmRow  *onceEvery
+
+	delayed atomic.Int64 // failing requests inside a flood delay right now (capped)
+
+	touchMu sync.Mutex
+	touches map[string]*touchState
 }
 
 // Open opens the module database in dir (empty: memory).
@@ -98,11 +105,11 @@ func Open(dir string, o Options) (*Service, error) {
 	}
 	return &Service{o: o, db: d, src: SourceResolver{Trusted: o.TrustedProxies},
 		addrFails: newFailures(20, 10*time.Minute, 50000), kidFails: newFailures(100, 10*time.Minute, 50000),
-		failRow: newOnceEvery(time.Minute, 50000), routeRow: newOnceEvery(time.Minute, 50000), alarmRow: newOnceEvery(10*time.Minute, 50000)}, nil
+		failRow: newOnceEvery(time.Minute, 50000), routeRow: newOnceEvery(time.Minute, 50000), alarmRow: newOnceEvery(10*time.Minute, 50000), touches: map[string]*touchState{}}, nil
 }
 
 // Close closes the database.
-func (s *Service) Close() error { return s.db.Close() }
+func (s *Service) Close() error { s.flushTouches(); return s.db.Close() }
 
 // ---- errors, levels, audit ----
 
@@ -705,4 +712,14 @@ func buildPrincipal(x *Identity, scopes []string, ds DatasourceSet, tokenID stri
 		return tenant.Principal{}, ErrNilDatasources
 	}
 	return p, nil
+}
+
+// NameTaken reports whether a service identity of the tenant has this name (revoked ones count: a name stays reserved). The identity module
+// uses it so no person, local or provisioned just in time, can be called like an identity (R75-02). A read error answers true (fail closed).
+func (s *Service) NameTaken(ctx context.Context, tenantID, name string) bool {
+	var n int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM si_identity WHERE tenant=? AND name=?`, tenantID, strings.ToLower(name)).Scan(&n); err != nil {
+		return true
+	}
+	return n > 0
 }
