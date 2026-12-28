@@ -152,15 +152,20 @@ test("who can run it: execute is its own right, and the text says so", () => {
 test("route paths encode every id (R69-03) and the approval preview names what is lent (R69-02)", () => {
   assert.equal(M.wfPath(), "/workflows");
   assert.equal(M.wfPath("a/b?c", "runs", "r 1"), "/workflows/a%2Fb%3Fc/runs/r%201");
-  const def = { steps: [{ id: "q", type: "query", datasource: "logs" }, { id: "w", type: "write", target: { kind: "index", datasource: "store", name: "x" } }, { id: "c", type: "workflow.call", workflow: "child" }, { id: "g", type: "sequence", steps: [{ id: "q2", type: "query", datasource: "logs" }] }] };
-  assert.deepEqual(M.authorityPreview(def, ["read", "query"]), { scopes: ["read", "query"], datasources: ["logs", "store"], children: ["child"] });
-  assert.deepEqual(M.authorityPreview({ ...def, run: { as: { kind: "creator", scopes: ["read"] } } }, ["read", "query"]).scopes, ["read"]);
-  assert.match(M.endsText("", 0), /security level/);
-  assert.equal(M.endsText("10", Date.UTC(2026, 0, 1)).includes("security"), false);
+  const def = { steps: [{ id: "q", type: "query", datasource: "logs" }, { id: "w", type: "write", target: { kind: "index", datasource: "store", name: "x" } }, { id: "c", type: "workflow.call", workflow: "child" }, { id: "d", type: "dashboard.refresh", resource: "checkout" }, { id: "a", type: "action.call", extension: "nebula.explorer", action: "open" }, { id: "v", type: "report.render", resource: "weekly" }, { id: "g", type: "sequence", steps: [{ id: "q2", type: "query", datasource: "logs" }] }] };
+  assert.deepEqual(M.authorityPreview(def), { datasources: ["logs", "store"], dashboards: ["checkout"], resources: ["Render a report: weekly"], actions: ["nebula.explorer open"], children: ["child"] });
+  const kid = M.withChild(M.authorityPreview(def), "child", { steps: [{ id: "k", type: "query", datasource: "secret-logs" }, { id: "k2", type: "workflow.call", workflow: "grandchild" }] });
+  assert.ok(kid.datasources.includes("secret-logs (in child)"), "a called workflow's own data sources are listed");
+  assert.ok(kid.children.includes("grandchild (called by child)"));
+  assert.deepEqual(M.lentScopes(["read", "admin", "query", "run", "agent", "approve:auto"]), ["read", "query"], "the four it never lends are not listed");
+  assert.match(M.endsText(undefined), /server sets/);
+  assert.equal(M.endsText("2027-01-02T00:00:00Z").includes("server"), false);
 });
 
 test("server refusals become plain sentences", () => {
   assert.match(M.said({ code: "session_required", status: 403 }).text, /signed-in person/);
+  assert.match(M.said({ code: "step_up_required", status: 403 }).text, /confirm your identity again/);
+  assert.match(M.said({ code: "child_changed", status: 409, message: "a workflow this one calls was changed after the preview: kid", hint: "Reload." }).text, /^A workflow this one calls was changed after the preview: kid\. Reload\./);
   assert.match(M.said({ status: 409 }).text, /saved this workflow after you opened it/);
   assert.match(M.said({ status: 404 }).text, /not found, or you cannot see it/);
   assert.match(M.said({ status: 500, message: "boom at x.y /v1/z" }).text, /problem answering/);
@@ -196,7 +201,7 @@ test("the API wrapper: paths, versions, idempotency keys, execute grants, encode
 
 test("an error body becomes an Error with status and code (no raw JSON for the person)", async () => {
   const { ctx } = fakeCtx(() => ({ status: 403, body: { error: { code: "session_required", message: "needs a session", hint: "sign in" } } }));
-  await assert.rejects(() => S.createApi(ctx).approve("w"), (e) => e.status === 403 && e.code === "session_required");
+  await assert.rejects(() => S.createApi(ctx).approve("w", { version: 1, bindingHash: "h" }), (e) => e.status === 403 && e.code === "session_required");
 });
 
 test("source and manifest rules", () => {

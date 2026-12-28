@@ -2063,10 +2063,15 @@ paths:
       x-nebula-scope: write
       x-nebula-session-only: true
       tags: [workflows]
-      summary: Record the caller's authority for the workflow's `run.as` delegation, bound to the definition by hash, capped at the caller's own scopes, expiring. Needs write on the workflow and a signed-in session (403 session_required otherwise). Not an MCP tool.
+      summary: Record the caller's authority for the workflow's `run.as` delegation, bound to the definition by hash, capped at the caller's own scopes, expiring. Needs write on the workflow and a signed-in session (403 session_required otherwise). Send the `version` and, to approve, the `bindingHash` you showed the approver (both required), because a newer stored version or an edited called workflow answers 409. The caller must be able to read every workflow it calls (403 child_not_readable otherwise). With dryRun nothing is recorded and the answer (status preview) is what would be recorded, meaning the ceiling, the pinned child workflows and the end date. Not an MCP tool.
       parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
       requestBody:
-        content: { application/json: { schema: { type: object, additionalProperties: false, properties: { expiresInDays: { type: integer, minimum: 0, maximum: 365 } } } } }
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [version], properties: {
+          expiresInDays: { type: integer, minimum: 0, maximum: 365 },
+          version: { type: integer, minimum: 1, description: "Required. The stored version the approver was shown. Missing, zero or negative answers 400 version_required; a version that is not the latest answers 409 version_conflict. Nothing is recorded." },
+          bindingHash: { type: string, maxLength: 128, description: "Required to approve (not for dryRun, which returns it). The bindingHash of the preview: the workflow at the shown version and every workflow it calls as they were then. Missing answers 400 version_required; a called workflow edited since answers 409 child_changed and names it." },
+          children: { type: object, additionalProperties: { type: string }, description: "The children map of the preview, sent back only so the 409 can name what changed. The hash alone decides." } } } } }
       responses:
         "200": { description: Recorded, content: { application/json: { schema: { $ref: "#/components/schemas/WorkflowDelegation" } } } }
         default: { $ref: "#/components/responses/Error" }
@@ -3492,12 +3497,13 @@ components:
         workflow: { type: string }
         creator: { type: string }
         bindingHash: { type: string }
+        version: { type: integer, description: The stored version of the workflow this approval is for }
         ceiling: { type: array, items: { type: string } }
         level: { type: string }
         approvedAt: { type: string, format: date-time }
         expiresAt: { type: string, format: date-time }
         lastReviewedAt: { type: string, format: date-time }
-        status: { enum: [active, expired, review_due, stale, revoked] }
+        status: { enum: [active, expired, review_due, stale, revoked, preview] }
     WorkflowDelegationList:
       type: object
       required: [items]

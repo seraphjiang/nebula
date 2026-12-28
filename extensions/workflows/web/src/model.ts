@@ -415,24 +415,32 @@ export const wfPath = (...parts: string[]) => "/workflows" + parts.map((x) => "/
 
 // ---------- who can run it ----------
 
-export interface Lent { scopes: string[]; datasources: string[]; children: string[] }
-/** What a stored approval would lend, as far as the definition shows: the person's own scopes (the approval can only be narrower), the data sources the
- *  steps name, and the workflows they call. The server records the exact ceiling when it is approved and the page shows it afterwards. */
-export function authorityPreview(def: Def, scopes: readonly string[]): Lent {
-  const ds = new Set<string>(), kids = new Set<string>();
+export interface Lent { datasources: string[]; dashboards: string[]; resources: string[]; actions: string[]; children: string[] }
+const NEVER_LENT = ["admin", "run", "agent", "approve:auto"];
+/** The abilities a stored approval can lend: what the server computed (its ceiling), without the four it never lends to a run. */
+export const lentScopes = (ceiling: readonly string[] | undefined) => (ceiling ?? []).filter((x) => !NEVER_LENT.includes(x));
+/** What the steps point at, from the definition: data sources (queries and write targets), dashboards, other saved items and extension actions, and the
+ *  workflows it calls. Abilities come from the server's preview, not from here. */
+export function authorityPreview(def: Def): Lent {
+  const out = { ds: new Set<string>(), dash: new Set<string>(), res: new Set<string>(), act: new Set<string>(), kids: new Set<string>() };
   for (const r of walk(def)) {
     const s = r.step;
-    if (s.type === "query" && s.datasource) ds.add(String(s.datasource));
-    if (s.type === "write" && (s.target as Json | undefined)?.datasource) ds.add(String((s.target as Json).datasource));
-    if (s.type === "workflow.call" && s.workflow) kids.add(String(s.workflow));
+    if (s.type === "query" && s.datasource) out.ds.add(String(s.datasource));
+    if (s.type === "write" && (s.target as Json | undefined)?.datasource) out.ds.add(String((s.target as Json).datasource));
+    if (s.type === "dashboard.refresh" && s.resource) out.dash.add(String(s.resource));
+    if ((s.type === "visualization.refresh" || s.type === "metric.refresh" || s.type === "report.render") && s.resource) out.res.add(`${kindLabel(s.type)}: ${String(s.resource)}`);
+    if (s.type === "action.call" && s.extension) out.act.add(`${String(s.extension)} ${String(s.action ?? "")}`.trim());
+    if (s.type === "workflow.call" && s.workflow) out.kids.add(String(s.workflow));
   }
-  const narrow = (((def.run as Json | undefined)?.as as Json | undefined)?.scopes as string[] | undefined);
-  return { scopes: narrow?.length ? narrow.filter((x) => scopes.includes(x) || !scopes.length) : [...scopes], datasources: [...ds], children: [...kids] };
+  return { datasources: [...out.ds], dashboards: [...out.dash], resources: [...out.res], actions: [...out.act], children: [...out.kids] };
 }
-export function endsText(days: string, now = Date.now()): string {
-  const n = Number(days);
-  return Number.isInteger(n) && n > 0 ? new Date(now + n * 86400000).toLocaleDateString() : "the latest date your security level allows";
+/** Adds the targets of a child workflow's own steps (labelled with the child) to a preview, so what a called workflow reaches is shown too. */
+export function withChild(into: Lent, child: string, def: Def): Lent {
+  const c = authorityPreview(def), tag = (l: string[]) => l.map((x) => `${x} (in ${child})`);
+  const uniq = (a: string[]) => [...new Set(a)];
+  return { datasources: uniq([...into.datasources, ...tag(c.datasources)]), dashboards: uniq([...into.dashboards, ...tag(c.dashboards)]), resources: uniq([...into.resources, ...tag(c.resources)]), actions: uniq([...into.actions, ...tag(c.actions)]), children: uniq([...into.children, ...c.children.filter((x) => x !== child).map((x) => `${x} (called by ${child})`)]) };
 }
+export const endsText = (iso: string | undefined) => (iso && Number.isFinite(Date.parse(iso)) ? new Date(iso).toLocaleDateString() : "a date the server sets");
 
 export interface Access { ownedByMe?: boolean; workspace?: boolean; mine: string[]; grants?: { kind: string; id: string; level: string; name?: string }[] }
 export const can = (a: Access | null | undefined, action: string) => !!a?.mine?.includes(action);
@@ -470,8 +478,12 @@ export function said(e: unknown): Said {
     not_implemented: "This is not available on this server yet.",
     quota_exceeded: "Too many runs are going at once. Try again in a moment.",
     unavailable: "Workflows are not available right now.",
+    step_up_required: "At this security level you must confirm your identity again before an approval is stored, and this server cannot ask for that yet. Approval is not available here.",
+    four_eyes_unavailable: "At this security level a second person must approve as well, and this server cannot ask for that yet. Approval is not available here.",
     disabled: "Starting workflows is turned off on this server.",
   };
+  // these arrive from the server already in plain words (they name what changed or what cannot be read)
+  if (["child_changed", "child_not_readable", "version_required"].includes(code) && x.message) return { code, text: x.message.replace(/^./, (c) => c.toUpperCase()) + (/[.!?]$/.test(x.message) ? " " : ". ") + (x.hint ?? ""), status };
   if (map[code]) return { code, text: map[code], status };
   if (status === 409) return { code, text: map.version_conflict, status };
   if (status === 403) return { code, text: "You do not have permission for this." + (x.message ? " " + x.message : ""), status };
