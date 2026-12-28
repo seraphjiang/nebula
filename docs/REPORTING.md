@@ -1,0 +1,88 @@
+# Reporting: scheduled reports and exports (design, X35.1, built in X35.6)
+
+Design only. ADR: `docs/adr/0009-scheduler-and-service-identities.md`. Scheduler: `docs/SCHEDULER.md`. Identity: `docs/SERVICE-IDENTITIES.md`. Threats: `docs/SECURITY-DESIGN-REVIEW.md` section 7f (S-086, S-091, S-092) and R47-08.
+
+## 1. Scope and order
+
+1. **First (X35.6a to c): CSV and JSON** of a saved query or of the panels of a dashboard, scheduled or on demand, delivered as an authenticated link or through a notification channel.
+2. **Later (X35.6d): PNG and PDF**, only after the renderer isolation design in section 8 has had its own security review. Until then the format is not offered.
+Not in scope: interactive embeds, public report links, spreadsheets with formulas, mail merge.
+
+## 2. Model
+
+Resource type `core.report` (owned, shared through the normal Share dialog, X36.5):
+
+```
+Report {
+  id "rp_...", tenant, name, owner (author, accountable), description
+  source        { type: "savedQuery"|"dashboard", id, version pin or "latest approved" }
+  format        csv | json              (png, pdf later)
+  parameters    typed values from an enum list in the source (no free text, R64-04 rule)
+  options       { columns allow list, rowCap (<= level ceiling), timeRange (relative only), tz, locale for numbers? no: raw values only }
+  delivery      { mode: link | attachment, recipients[], subject template, body template }   see 4
+  schedule      -> a core.job of kind report.run (the report holds jobId; the job holds the identity binding)
+  retention     { artifacts days (<= level ceiling), keep last N }
+  version, state (draft | active | paused | pending_review)
+}
+Artifact { id "ra_...", reportId, runId, format, bytes, sha256, rows, createdAt, expiresAt, storage ref (encrypted at rest) }
+```
+
+The report is a definition; the job is the schedule and the binding. Editing recipients, source, columns or format changes the job hash and sends it to `pending_review` (SERVICE-IDENTITIES 6), exactly like changing a job.
+
+## 3. Run pipeline (job kind `report.run`)
+
+1. Trigger accepted and authorized (SCHEDULER 9). Effective principal = identity scopes intersected with kind needs, the job ceiling **and the report author's live rights** (R47-08: content never exceeds what the author could see). If the author is gone, disabled or lost `read` on the source, the run is `denied` and the report goes `pending_review`.
+2. Resolve the source at the pinned version. A dashboard is expanded to its panel queries; each query is executed **through the query engine** (`core/server/queryengine`, X42) as the run principal: datasource allowlist, row restrictions, masking and field restrictions, cost guard and row cap all apply; no raw datasource credential is involved, no connector call outside the choke point. A restricted or masked field stays restricted (S-076 applies to every position).
+3. Render CSV or JSON in process (pure Go, no external program): streaming writer with the row cap, byte cap (default 10 MiB, ceilings by level) and time cap; values are written as data, never as markup.
+4. **CSV safety**: UTF-8 with BOM option off by default, RFC 4180 quoting, and formula injection defense: a cell whose first character is `=`, `+`, `-`, `@`, tab or carriage return is prefixed with a single quote (documented, option `rawNumbers` keeps real numeric columns unprefixed because they carry no text); JSON output is an array of objects with a stable column order and a `meta` object (report id and version, run id, generated at, rows, truncated flag, source hash).
+5. Redaction: the output passes the `report` profile of the X43 redaction engine for secrets (floor rules only: credentials never ship in a report; it is not a PII scrubber, that is masking at the query engine). A hit fails the run closed with `redacted_secret` and does not store the artifact.
+6. Store the artifact (encrypted at rest with the tenant key, retention below), write the history row, then deliver (section 4). Delivery is a separate effect with an effect record `(tenant, jobId, runKey, "deliver", recipientHash)`, so a retry does not send twice.
+
+## 4. Delivery and recipients
+
+- **Default mode `link`**: the notification carries a link to the artifact page (`/reports/<id>/runs/<runId>`), not the data. Opening it requires a signed in person (or an API credential) who holds `read` on the report resource **now** (access can be revoked after the mail left) and the download is audited. Recipients are therefore people who can already sign in: named users or groups. Adding a recipient who lacks `read` on the report is a share action (the Share dialog line appears in the same step: "Priya will also be able to read this report. Share?").
+- **Mode `attachment`**: the file is attached to the message. Allowed only if the admin policy `reports.attachments` is on (default off at `standard` and above, allowed at `open`), only to recipients on the allowlist (below), size at most the channel's cap, and never at `hardened`. The audit row carries the artifact hash and the recipient hash, not the address.
+- **Recipient allowlist** (tenant policy `reports.allowed_domains`, `reports.allowed_recipients`): a recipient is an internal user, a group, or an email on an allowlisted domain. **External recipients** (not in the allowlist) need an admin approval per recipient and report (step-up at `standard` and `strict`, four eyes at `hardened`, where external is not allowed at all); the approval has an expiry (at most the identity ceiling of the level) and shows in the Access admin queue. Wildcards, recipient parameters taken from query results and templated recipient addresses are refused (a result row cannot choose who receives data). Maximum 25 recipients per report.
+- **Channels** are X34 notification channel extensions: egress sinks under the S-024 rules (named hosts through the guarded dialer, credential injection by host, no redirects, redaction, audit with hash, third party off by default). Report delivery uses the same send interface as alerts (`notify.Send(ctx, channel, message)`); the report never holds a channel credential. Subject and body templates are plain text with a closed variable set (report name, run time, row count, link); no code, no markup injection (escaped per channel).
+- **Acknowledgement** (X36.7): the link page records first open per recipient (hash of user id), shown in report history; a missing acknowledgement can raise a follow up notification after N hours (optional).
+- **Send test**: only to the author, only a sample of at most 20 rows, as the author (not the identity), audited.
+
+## 5. Identity
+
+The report job is bound to a service identity (preset "Run reports": `read`, `query`, datasources picked for this report). Alternatively, as the creator through a delegation record (shared implementation with workflows). The default and recommendation is the service identity, because the author's own login may be MFA bound and a report should not stop when a person takes leave; the author's live rights still cap the content (section 3 step 1), which is the price of the rule "never more than the author could see". An identity bound to many reports sees their union only through each report's own ceiling, not as a pool.
+
+## 6. History and retention
+
+Report history: per run the state, start and finish, rows, bytes, hash, artifact link (while retained), recipients count and delivery state per recipient (sent, failed, link opened), the identity and the binder, trigger source, errors in plain words. Retention: artifacts 30 days at `open` and `standard`, 14 at `strict`, 3 at `hardened` (then link only, artifact deleted after the last recipient acknowledged or the cap), history rows follow SCHEDULER 7. Deleting a report deletes its artifacts. Artifacts are never indexed by Search and never exported by the migration tool.
+
+## 7. API, MCP
+
+`GET/POST /v1/reports`, `GET/PUT/DELETE /v1/reports/{id}`, `POST /v1/reports/{id}/runs` (run now, `execute`), `GET /v1/reports/{id}/runs`, `GET /v1/report-runs/{id}/artifact` (authz `read`, audited, `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`, content type fixed by format), `POST /v1/reports/{id}/recipients/approve` (admin, step-up). MCP read tools: `list_reports`, `get_report`, `list_report_runs` (metadata only, never the data); write tools (run now, pause) need approval and the taint rule; recipients and identity binding are session only. Agents never receive artifact bytes through a tool unless the user opens the report in the panel (then the content is untrusted `AiData` like any other data).
+
+## 8. PNG and PDF renderer (not built before its own review, X35.6d)
+
+Requirements the future design must meet before any rendering ships; each is a test:
+1. A **separate process**, started per render, with the isolation of the process executor (WORKFLOWS 6.6: new session, no network namespace, pid and user namespaces, Landlock with no filesystem access beyond a private temp, seccomp, rlimits, memory and time caps), as a different uid at `hardened`.
+2. **Token less**: it holds no cookie, bearer, session or service credential. It receives a **signed one time data feed**: the control plane renders the dashboard's data (already queried as the run principal) into a bundle, serves it on a unix socket or file descriptor valid for that render only (single use, 60 s, bound to run id), and the page can read nothing else.
+3. **Egress free**: no network at all; any request to a non feed origin is blocked and fails the render; no DNS; fonts and the viewer bundle are local files. SSRF and file read (`file://`, `chrome://`) are blocked by process isolation and by flags.
+4. Fixed viewport and scale, size and page count caps, wall clock cap, output sniffed and size checked, then stored like any artifact. The renderer's stderr is never logged raw.
+5. The data feed contains only what the pipeline of section 3 produced (restrictions and masking already applied); the renderer applies no authorization itself.
+6. A chaos set: renderer killed mid render, hostile dashboard content (script, iframe, big image, infinite layout), zip bomb style images, slow loris on the feed, the process tries a network connect or a read of `/proc/self/environ` (must find nothing).
+Format selection `png`/`pdf` stays hidden (`reports.render` off, not even a config key) until that review is done.
+
+## 9. Ties
+
+- **X34**: delivery uses the notification channels; alert rules may attach "send the report" actions only by referencing a report resource the rule's identity holds `use` on, never by embedding data; an alert's evaluation and a report's schedule are both jobs, so quotas and pause rules are shared.
+- **Home**: a tile "Reports" (last run per report, failures, paused with remaining time, pending review) and "Jobs". **Help**: topic "Scheduled reports" and a tour (create a report, pick recipients, see the history). **Sample data**: two sample reports (disabled until a datasource and identity exist).
+- **Access**: reports and their recipients appear in "who can see what"; external approvals are an admin queue.
+
+## 10. Tests (RPT-*)
+
+- RPT-1 content bound: report as an identity with `query` on datasource A and B, author with only A: the output holds only A; author demoted mid schedule: next run `denied`, report `pending_review`; restricted and masked fields stay so (oracle case from QUERY-ENGINE 8.2).
+- RPT-2 recipients: external without approval refused at create and at the run (policy changed after approval); approval expired; templated or result derived recipients refused; recipient without `read` on the report cannot open the link although it was mailed; revoke `read` and the link dies.
+- RPT-3 CSV injection corpus (OWASP list, unicode look alikes, leading whitespace variants) in a datasource value: output cells neutralized; JSON is valid with hostile strings; embedded newlines and BOM handled; golden files.
+- RPT-4 caps: rowCap, byte cap, time cap, truncated flag, artifact retention and deletion, report delete deletes artifacts.
+- RPT-5 secrets: canary secret in a query result is caught by the report redaction profile (run fails closed, no artifact); the delivery effect record prevents double send on retry and on trigger replay; channel credentials never in the report row.
+- RPT-6 pipeline isolation: no code path from `report.run` to a connector except the query engine (a test that fails if the kind imports a connector); service credential (issued) cannot download artifacts of reports it was not bound to.
+- RPT-7 chaos: kill between artifact store and delivery (delivered once after retry), channel down (retries then `failed`, the artifact stays, history says why), storage full, 1000 reports due in the same minute (queue bounded, fairness), large result set memory bounded (streaming, RSS check).
+- RPT-8 renderer (X35.6d): the list of section 8.

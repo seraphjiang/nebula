@@ -1,0 +1,142 @@
+# Service identities (design, X35.1, built in X35.3)
+
+Design only. ADR: `docs/adr/0009-scheduler-and-service-identities.md`. Threats: `docs/SECURITY-DESIGN-REVIEW.md` section 7f. Level row: SECURITY-LEVELS C14. Existing pieces this reuses: `core/server/workflow` (creator delegations, `Options.StepUp`, `Options.Principals`, `Options.Identities`, `ServiceIdentities` interface), `core/server/auth` (users, tokens, `KnownScopes`, `mint`, `CurrentPrincipal`), `core/server/authz` (types, grants, `Can`, epoch), `tenant.Principal` and `AuthMethod`.
+
+## 1. What it is, and what it is not
+
+A **service identity** is an account for unattended work (a scheduled report, an alert evaluation, a workflow run, a CI job). It is not a person, has no password, cannot sign in, cannot approve anything and owns nothing. It has a small, explicit set of rights, an accountable human owner, an expiry and a review date. The point is that a job never borrows a person's login (and so never keeps working after that person is gone) and never gets ambient authority.
+
+Not an identity: a user, a group, a role, an API token of a person (those exist, are for people and keep working as today), an extension bound token (X32.2).
+
+## 2. Model
+
+Resource type `core.serviceidentity` (owned, tenant scoped, new `use` action, see 4):
+
+```
+ServiceIdentity {
+  id "si_" + 26 base32, tenant, name (unique per tenant, reserved prefixes refused), purpose (required text)
+  owner         person or group lead, required, accountable for review; must still be an active person
+  scopes        subset of the service scope set (below), may be empty
+  datasources   explicit ids; "*" only at open and standard, refused at strict and hardened
+  resources     optional direct grants through the engine like any principal ("svc:si_..." subject), read only types by default
+  state         active | disabled | revoked | expired        (revoked is final; disabled is reversible)
+  expiresAt     <= C14 ceiling of the level at creation, renewal is a new approval
+  lastReviewedAt, reviewDueAt (= half the lifetime, at most 90 days)
+  credentialMode  none | issued        (default none)
+  credentialVersion int, previousValidUntil
+  createdBy, approvedBy (four eyes at hardened), createdAt, version
+}
+```
+
+**Service scope set** (a new list beside `KnownScopes`): `read`, `query`, `write` (refused unless the identity's purpose kind is listed as needing it), `run`. Never: `admin`, `agent`, `approve:auto`, `access:admin`, and no role named `admin`. It may not hold `use` or write on `core.serviceidentity`, `core.access`, `core.job` approval, tokens, sessions or delegations (no chain of delegation: an identity cannot create, widen or bind identities). A doc test lists the forbidden set from the spec so a new scope has to be classified.
+
+**Narrow principal.** The principal minted for a run: `AuthMethod: service` (new constant `tenant.AuthService`, treated as automated like `AuthExtBound`: step-up and approval rules count it as non person), `UserID: "svc:<id>"`, `Roles: []`, `Groups: []`, `Scopes` and `Datasources` as computed in section 5, `TokenID` the run id. `Principal.Groups` stays empty (a token acts on its own scopes, not an owner's groups, as the existing comment says). Anything that asks "is this a person" uses `AuthMethod`, never `Roles`.
+
+## 3. Credentials: encoded permissions, checked live
+
+Most identities need no credential: the control plane mints a per run principal (`ServiceIdentities.Principal(ctx, tenant, id, scopes)`), valid for the run's timeout plus grace, bound to the run id and never usable elsewhere. `credentialMode: issued` is for external callers (a CI job calling the API) and is the exception that needs more approval.
+
+Issued credential (shown once, `x-nebula-secret-response`, never through MCP or the agent, never in an idempotency cache or log):
+
+```
+nbsi_<kid>.<claims>.<mac>
+claims = base64url(JSON{ v, tid, sid, ver, scp[], ds[], iat, exp, jti })
+mac    = HMAC-SHA256(tenant vault key "svc-cred", "nbsi" | kid | claims)
+```
+
+- The claims carry the permissions so a reviewer, a log line (the claims are not secret, the whole string is) and a proxy can see what it is for. The **record decides**: on every use the server verifies the mac, loads the record, requires `state=active`, `ver` equal to the current or the previous version inside `previousValidUntil`, not expired, and uses `scp ∩ record.scopes`, `ds ∩ record.datasources`. Claims can only narrow. A widened record does not widen an old credential; a narrowed record narrows it at once; revoke is effective on the next request (and bumps the authz epoch so cached decisions drop).
+- Stored: only the hash of the secret part and the claims, in the vault envelope for the per tenant key; the secret itself never again.
+- Bound to the tenant (tid must equal the key's tenant, the tenant comes from the credential, as always), accepted only on API routes whose spec flag allows service credentials (`x-nebula-service: true`, default false: new operations are closed to services until someone opens them). Refused on: all `/auth/*` and session only operations, token and delegation creation, access and identity administration, the agent panel, the extension bridge and the sandbox (`ExtID` must be empty and a service credential presented to the bridge is an incident row), the SSE shell channel, and `/mcp` write tools.
+- **Lifetime ceilings (C14)**: open 1 year, standard 90 days, strict 30 days, hardened 7 days (credential version lifetime, and the identity `expiresAt` follows the same ceiling; a doc test reads the C14 row, as for delegations R55-01). The level can only shorten: a level raise caps existing `expiresAt` and credential expiry to the new ceiling at once (the sweeper), listed in the impact report.
+- **Rotation**: create version n+1 (step-up, audited); n stays valid until `previousValidUntil` (default 24 h, at most 24 h; zero at `hardened` unless the operator chooses overlap with four eyes); the new secret is shown once; `rotate` is also the emergency path: `rotate --now` sets previous validity to zero. Rotation never changes scopes (a scope change is an edit with its own approval).
+- **Use tracking**: `lastUsedAt`, `lastUsedFrom` (ip bucket, user agent class) and a 30 day count per version, shown in the UI; an unused issued credential for 30 days raises a review prompt.
+- **Allowed source (optional)**: CIDR list on the identity; refused requests are audited; default empty at open, recommended at strict.
+
+## 4. Authorization: who may do what with an identity
+
+New engine action `use` on type `core.serviceidentity` (added to the X36.3a action set beside `execute`; not implied by `write` or `admin`: the same R55-02 rule as for `run`). Matrix of rights:
+
+| Operation | Needs | Extra at standard / strict | Extra at hardened |
+|---|---|---|---|
+| list, get (metadata) | `read` on the identity (owner, admins with `access:admin`, holders of `use`) | | |
+| create | `access:admin` | step-up | step-up plus four eyes |
+| edit scopes or datasources, widen anything | `write` on the identity and the `access:admin` permission, and every new scope must be one the editor holds themselves | step-up | four eyes |
+| narrow, disable | `write` on the identity | none (safe direction, also by an agent with approval) | none |
+| rotate, issue credential | `write` | step-up | four eyes |
+| revoke | `write` | none | none |
+| grant or revoke `use` to a person, group or role | `admin` on the identity (owner or `access:admin`) | step-up | four eyes |
+| bind to a job or workflow, rebind, widen the binding | holds `use` on the identity (live) and `write` on the job or workflow | step-up at standard and strict | four eyes (a second `access:admin` who is not the binder) |
+
+Why step-up at `standard` too although C14 says "`use` grant required" there: a binding is the moment a person lends authority to unattended code, and the workflow decision 5 (WORKFLOWS 15, user answered by default) already says step-up at `standard` and `strict`, four eyes at `hardened`. The C14 row should be amended to match (a decision, section 12 of the ADR); the stricter value is the default of this design.
+
+Until step-up exists (X32.3, `Options.StepUp`), operations marked "step-up" are refused at `standard` and above (fail closed, as creator delegations today), and work at `open` with the password dialog. Four eyes before X37.4: `hardened` refuses with 501, as delegations do.
+
+## 5. Effective scope of a run (the confused deputy rule)
+
+```
+effective = identity.scopes  ∩  kind.needs.scopes  ∩  job.ceiling  ∩  (report author's live rights, for kinds that say so)
+datasources = the same intersection on the datasource lists
+resources   = engine decisions as svc:<id> (direct grants only) AND the binder's ceiling AND the kind's declared resource needs
+```
+
+- `job.ceiling` is recorded at approval: the intersection of what the binder may delegate (the binder's own rights at that moment, `Principals.Resolve`) with the kind's needs and the identity's scope. Later growth of the identity or the binder does not widen the job; shrinkage of the identity narrows it at once (it is live), shrinkage of the binder's rights does not narrow the ceiling but the binder losing the `use` grant or being removed pauses the job (section 7).
+- A viewer cannot schedule an admin scoped query: the binder's rights cap the ceiling, so an identity with `query` on a datasource the binder cannot query gives a ceiling without it (the bind form shows what was cut and why).
+- A run can never mint or widen a credential, bind another identity, or call `workflow.call` into a workflow whose binding it does not hold (WORKFLOWS 4.2 item 4).
+- Every call a run makes is authorized live by the engine as the run principal. The long lived credential never reaches a worker (WORKFLOWS 4.2).
+
+## 6. Binding and re-authorization
+
+The approval record (shared shape with the workflow creator delegation; the code should share one implementation, `core/server/delegation`, extracted in X35.3 so the two cannot drift): tenant, subject (job id or workflow id), identity id, binder, approver (four eyes), ceiling, hash, `approvedAt`, `expiresAt`, `lastReviewedAt`.
+
+- **Hash** covers kind, parameters, schedules, identity, recipients and delivery settings, and for workflows all steps and pinned children (WORKFLOWS 4.2a). Name, description and owner notes are outside it. Any change to a covered field sets `pending_review` until re-approved; the stored versions each carry their hash and a run uses the hash of the exact version it runs (R64-01).
+- **Review**: `lastReviewedAt` must be within half the lifetime (at most 90 days); an overdue review pauses new runs with a plain message and a one click "Review" for the owner (a review is an approval: step-up, four eyes at hardened). Approvals expire with the identity.
+- **Pause pending review** when: creator or binder removed, disabled, demoted below the ceiling, lost `use`; credentials reset or sessions revoked for the binder (the delegation rule); identity disabled, revoked or expired; hash mismatch; kind missing; owner gone (jobs with a gone owner go to the admin queue "orphaned jobs", like orphaned resources X36.5b).
+- Revocation cancels running runs within the heartbeat interval and bumps the epoch.
+
+## 7. Never a human session
+
+Enforced in code and tests, each as a negative test that fails if removed:
+1. No password, no OIDC mapping, no `/auth/login` for `svc:` subjects; usernames starting `svc:` or equal to an identity name are reserved at user creation (the reserved names check of R58).
+2. A service credential cannot create or refresh a session, an OAuth grant or a personal token; cannot reach the shell, the cookie routes, the agent panel or SSE.
+3. No impersonation either way: no "login as the identity", no "run as the person" through an identity; a person starting a service bound job does not become the identity and the identity's runs show `startedBy`.
+4. A service principal is refused as approver, as step-up satisfier, as `four eyes` second party and as owner of a resource.
+5. The admin UI never displays an identity as a user and the access matrix lists it in its own section.
+
+## 8. Limits
+
+Per tenant: identities (default 50, level ceilings), issued credentials per identity (2 live versions), runs per hour per identity (default 600), concurrent runs per identity (5), failed credential attempts per identity (20 per 10 minutes, then the credential is `locked` for 10 minutes and an audit alarm; this is the brute force guard; a locked identity's run principals still work, since they do not use the secret). Per identity budgets feed the X41.8 budgets. Disabling by quota is never silent: Home shows it.
+
+## 9. Audit
+
+Rows: `serviceidentity.create|update|disable|enable|revoke|expire|review`, `serviceidentity.use.grant|revoke`, `serviceidentity.credential.issue|rotate|revoke|locked`, `serviceidentity.bind|rebind|bind.denied`, `serviceidentity.auth.fail` (rate limited, no secret, only the kid), `serviceidentity.auth.refused_route`. Each carries actor, approver, before and after (scopes, datasources, expiry), the level at the time and the correlation id. A run row names identity, binder, approver and trigger source, never the credential. The audit store is the existing insert only hash chain; at `strict` and above audit failure fails the operation (C9).
+
+## 10. Admin UI (extension `nebula.access`, tab "Service identities", X35.3e)
+
+- **List**: name, purpose, owner, state chip, scopes (plain words: "reads dashboards and runs queries on 2 data sources"), expires in, last review, bound jobs count, last used. Filters: expiring soon, unused, review due, no owner. Empty state explains in one sentence and offers "Create service identity".
+- **Create (stepper, 4 steps)**: purpose and owner; what it may do (presets: "Run reports", "Evaluate alerts", "Run workflows", "Custom" with the narrow scope picker; datasources picked by name, never "all" unless the level allows and a warning shows); expiry (default the level ceiling, shown as a date); review and confirm (step-up dialog). Plain language warnings beside fields (no jargon: "This account can read data on Prometheus (prod). It cannot sign in.").
+- **Detail**: what it can do now (simulator, X36.4c), who may use it (`use` holders with add and remove), what is bound (jobs, workflows, reports with state), credentials (versions, issue, rotate, revoke, last used, "shown once" dialog with copy and a warning that it is not retrievable), history (audit tab), danger zone (disable, revoke).
+- **Matrix integration**: the "who can do what" matrix shows identities in a separate section; the bind dialog in Jobs and Workflows shows "will run with: reads X, queries Y; cut because you cannot delegate Z".
+- A11y and size budgets as the other Access tabs; the first run checklist adds "Create your first service identity" only when jobs exist.
+
+## 11. Agent tools
+
+Read tools (`list_service_identities`, `get_service_identity`: metadata only, no credential fields, no hashes). Write tools (`disable_service_identity`, `revoke_service_identity`, `create_service_identity` with `credentialMode: none` only, `bind_job`): write class, approval prompt every time, R43-03 taint rule, never available in a tainted run without provenance approval; **not offered to agents at all**: issue or rotate credential, widen scopes, grant `use`, approve a binding, change trigger keys (these return secrets or widen authority: session only, with step-up). The MCP surface and the spec flag `x-nebula-mcp` encode this; a contract test fails when a secret returning or widening operation is MCP exposed (the same CI check as S-031/X36.2b).
+
+## 12. Interfaces for the workflow engine
+
+Keep `ServiceIdentities.Principal(ctx, tenant, id, scopes)` and add: `State(ctx, tenant, id) (State, error)` (active, disabled, revoked, expired, with `credentialVersion`), so the workflow service can pause before minting. `Principal` itself performs the live checks of section 5 and returns `ErrDenied{reason}` that maps to the run state `denied`. The `Options.StepUp` and `Level` hooks are the same ones the delegations use; wiring them (X32.3, X37.2) lights up both.
+
+## 13. Test plan (SID-*)
+
+- SID-1 effective scope table: identity, kind, ceiling, author intersections; property: effective is a subset of each input; a viewer binder never yields `query` on a datasource it cannot query.
+- SID-2 credential: mac tamper, claim widening (edit claims, keep mac: refused), claims wider than record (narrowed to record), old version after grace, revoked, expired, locked, wrong tenant key, replay across tenants, secret never in any response except the creation one, not in idempotency cache, not in audit, not in logs (canary sweep).
+- SID-3 refusals: every session only route, the bridge, MCP write tools, `/auth/*`, token minting, identity admin, with a service credential and with a run principal; table driven from the spec (`x-nebula-service` absent means refused; a new operation without the flag is closed).
+- SID-4 binding: without `use`, with `use` but no step-up (standard, strict), without four eyes (hardened, same person is not a second party, an identity is not a second party), widening after bind, hash change, older version, binder demoted, binder removed, identity revoked mid run.
+- SID-5 lifetimes: ceilings by level from the C14 row (doc test), level raise caps existing, expiry sweeper, review overdue.
+- SID-6 never a human: the seven negatives of section 7; reserved names.
+- SID-7 permission matrix additions (X38): operations by role and scope, other tenant, and service credential.
+- SID-8 chaos: key rotation during a long run (run principal unaffected, next mint uses the new version), vault unavailable (mint refused, nothing falls back), clock skew at expiry (grace of 60 s never extends beyond expiry), epoch bump storm.
+
+## 14. Migration and compatibility
+
+Nothing exists today; no migration. `KnownScopes` gains no member visible to roles; the service scope set is separate so a role editor cannot hand `run` plus `admin` to a service. Existing personal API tokens are untouched and remain for people (and are still the way a person's CI works until they move it to an identity; the docs recommend identity, the UI offers "convert this token's use" later).

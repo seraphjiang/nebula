@@ -79,7 +79,7 @@ A lightweight, extension-first rebuild of OpenSearch Dashboards for agentic syst
 | `tests/` | `contract`, `unit`, `ext`, `views`, `e2e` (node:test with the real binary), `ui` (Playwright specs), `vanilla` (core with no extensions), `harness` (Playwright fixtures), `perf` |
 | `deploy/`, `Dockerfile`, `docker-compose.yml`, `Makefile` | Packaging and hosting |
 | `scripts/authz-audit.mjs`, `tests/unit/authz-audit.test.mjs` | Authorization audit (X36.2a): lists every API operation with its effective scope, MCP exposure and resource level check; the test keeps `docs/AUTHORIZATION-AUDIT.md` equal to the spec (`node scripts/authz-audit.mjs` regenerates the matrix) |
-| `docs/` | Design and operating docs; `docs/BACKLOG.md` is the work queue |
+| `docs/` | Design and operating docs; `docs/BACKLOG.md` is the work queue. Scheduler, service identities and reporting design (X35.1): `docs/adr/0009-scheduler-and-service-identities.md`, `docs/SCHEDULER.md`, `docs/SERVICE-IDENTITIES.md`, `docs/REPORTING.md` |
 
 ## 4. Commands (all run from the repo root)
 

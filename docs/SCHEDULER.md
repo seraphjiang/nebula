@@ -1,0 +1,224 @@
+# Scheduler: jobs, schedules, runs, triggers (design, X35.1)
+
+Design only, nothing is built. ADR: `docs/adr/0009-scheduler-and-service-identities.md`. Identity side: `docs/SERVICE-IDENTITIES.md`. Reports: `docs/REPORTING.md`. Threats: `docs/SECURITY-DESIGN-REVIEW.md` section 7f (S-078 to S-092). Sizes S under 1 day, M 1 to 3, L 3 to 7.
+
+## 1. Shape in one picture
+
+```
+ clock (implementation: built in, cloud adapter, mock)     core (always the same code)
+ +----------------------------+  Sync(desired set)  +-------------------------------------------+
+ | knows ids and schedules,   | <------------------ | job store (core.job), schedule expansion  |
+ | nothing else               |  signed trigger     | Service.Trigger: verify -> dedupe -> kind |
+ |                            | ------------------> | lookup -> identity/binding check -> quota |
+ +----------------------------+                     | -> run record -> executor (kind handler)  |
+                                                    | retry, concurrency, missed run, history   |
+                                                    +-------------------------------------------+
+ manual run, API, MCP, catch up: same Service.Trigger, other trigger source.
+```
+
+An implementation is a timekeeper. It cannot decide what a job does, as whom, how often it retries or whether it may overlap. That is what makes "an admin can turn it off or replace it" safe.
+
+## 2. Terms
+
+- **Job**: the stored definition of unattended work: kind, parameters, schedule, identity binding, policy. Resource type `core.job`, owned by a person (the owner is accountable, may be a group's lead), tenant scoped.
+- **Schedule**: when. Three forms: `cron` (five fields, IANA time zone, no seconds), `interval` (every N seconds from an anchor; floor by level), `once` (a timestamp). A job may have several schedules (at most 5).
+- **Run**: one execution attempt series for one occurrence. Identified by `runKey = base32(sha256(tenant | jobId | scheduledFor))` plus a random `r_` id. Attempts are numbered inside the run.
+- **Trigger**: the signed message that asks the core to start the run for an occurrence.
+- **Kind**: what runs (`workflow.run`, `report.run`, `alert.evaluate`, `export.run`, later others), contributed through `contributes.jobs` or built in.
+- **Implementation (provider)**: contributed through `contributes.scheduler`. Exactly one is active per tenant.
+
+## 3. Data model
+
+```
+Job {
+  id            "j_" + 26 base32           tenant        from the credential, immutable
+  name, description                          kind          registered kind id, immutable after create
+  params        object validated by the kind's schema (section 6); never a secret (S-084)
+  schedules     [{type, expr|every|at, tz, anchor}]  (<= 5)
+  identity      { type: "service", id } | { type: "creator", delegationId } | none (kinds that need no data access)
+  binding       { hash, ceiling{scopes,datasources}, approvedBy, approvedAt, expiresAt, lastReviewedAt }
+  policy        { retry{max, backoff}, concurrency, missed, timeoutMs, notifyOnFailure[] }
+  state         active | paused | pending_review | expired | disabled     + stateReason, stateUntil
+  owner, createdBy, createdAt, version (optimistic, If-Match)
+}
+Run {
+  id "r_...", jobId, jobVersion, tenant, runKey, scheduledFor, triggerSource (schedule|manual|api|catch_up|retry),
+  startedBy (person or "scheduler:<impl id>"), identity (service id or delegation id) + creator + binder,
+  state queued|running|succeeded|failed|denied|skipped|timed_out|cancelled|missed,
+  attempt, startedAt, finishedAt, resultSummary (bounded, redacted), error{code, message}, correlationId, effectKeys[]
+}
+```
+
+`state` of a job is derived by the core on each trigger and by a sweeper every minute; the sweeper moves jobs to `expired` (past `expiresAt`) and `pending_review` (binding hash mismatch, creator or binder gone or demoted, identity disabled, review overdue). A job is never silently kept active when its authority record is invalid; the first run after the cause is the failure that pauses it, not a failure that retries forever.
+
+## 4. The implementation interface
+
+Go (package `core/server/scheduler`, sketch) and its SDK mirror in `@nebula/sdk` (`packages/sdk/src/scheduler.ts`):
+
+```go
+type Provider interface {
+    ID() string
+    Capabilities() Capabilities            // schedule types it can express, min interval, supports once, tz support, max jobs
+    // Sync makes the implementation's clock equal to the desired set. Idempotent, full state, never partial deltas
+    // (a lost delta cannot leave a stale job behind). Returns per job whether it was accepted and why not.
+    Sync(ctx context.Context, tenantID string, desired []Entry) ([]EntryResult, error)
+    Health(ctx context.Context, tenantID string) Health
+    Close(ctx context.Context) error
+}
+type Entry struct { JobID string; Version int64; Schedules []Schedule; NotBefore, NotAfter time.Time }   // no params, no identity
+```
+
+The provider receives **no parameters, no identity, no secrets**: only ids, versions and schedules. The built in provider calls `Service.Trigger` in process with a locally signed envelope (same code path, same verification, so the test suite for the HTTP path covers it). A cloud provider calls `POST /v1/scheduler/triggers` with the envelope; the cloud side holds only the trigger key for that tenant and provider.
+
+`contributes.scheduler` manifest shape:
+
+```json
+{ "contributes": { "scheduler": [ { "id": "nebula.scheduler.builtin", "title": "Built in scheduler",
+    "capabilities": { "types": ["cron","interval","once"], "minIntervalSec": 60, "tz": true, "maxJobs": 2000 },
+    "egress": [] } ] } }
+```
+
+A provider extension that needs egress (cloud API) declares named hosts under the existing egress rules (S-024); the guarded dialer applies.
+
+Sync happens on: job create, update, pause, resume, delete; provider switch; level change; startup (full reconcile); and every 5 minutes (drift repair). A provider that answers `unsupported` for an entry makes that job `paused` with reason `provider_unsupported` and a plain message; it is never run approximately.
+
+### 4.1 Choice and on/off per tenant
+
+Config keys (declared once in code, per tenant override): `scheduler.enabled` (default true), `scheduler.provider` (extension id, default `nebula.scheduler.builtin`), `scheduler.min_interval_sec`, `scheduler.max_jobs`, `scheduler.catch_up_window`, `scheduler.max_concurrent_runs`. Changing `scheduler.provider` or turning the scheduler off or on needs the sensitive-config step-up (C7) and an audit row with before and after; it is also a loosening candidate for the X37.3a security key list when it moves away from a provider that the level requires.
+
+Switch protocol: (1) core marks the tenant `switching` (no new triggers accepted from either provider), (2) `Sync` the full desired set to the new provider and wait for acceptance, (3) `Sync(empty)` the old provider (best effort, failure is logged and shown; the old provider's trigger key is revoked either way so a stale clock cannot run anything), (4) active. Because `runKey` is unique per occurrence, an occurrence seen by both providers runs once. Off: jobs stay stored with state `active` but runs are `skipped` with reason `scheduler_off`; manual run still works for a person with `execute`; no occurrence is queued for catch up unless the policy says so and the window allows it.
+
+## 5. The trigger
+
+```json
+{ "v": 1, "kid": "tk_...", "job": "j_...", "at": "2026-12-28T09:00:00Z", "key": "<runKey>",
+  "nonce": "<128 bit>", "iat": 1766912345, "exp": 1766912645, "sig": "<hmac-sha256 over the canonical JSON without sig>" }
+```
+
+- `kid` selects a **trigger key** (vault stored, per tenant and per provider, 256 bit, shown once to the operator for a cloud provider, rotatable with a 24 hour overlap; the built in provider gets its key from the core at start and never stores it outside the vault). The tenant is derived from the key. A body field naming a tenant does not exist.
+- Verification order (every step fails closed, none echoes input): size cap 2 KiB; signature (constant time); `exp` in the future and `exp - iat` at most 300 s, skew allowance 60 s; the provider of the key is the tenant's active provider (or `switching`, no); the job exists, belongs to the tenant, is not `disabled`; `at` is a legal occurrence of one of the job's current schedules, no earlier than `now - missedWindow` and no later than `now + 60 s`; `key` equals the recomputed run key; unique insert of the run key (conflict means replay).
+- **Replay** returns `200` with the existing run id and `replayed: true`, creates nothing, writes a low severity audit row, and counts toward a replay alarm (more than 20 per hour per key raises a health warning). An expired envelope is `401` without detail.
+- **Off schedule trigger** (a valid signature for a time that is not an occurrence) is refused and audited at medium severity; this is the guard against a leaked key being used to run jobs at a chosen time.
+- The endpoint takes no cookie and no bearer, is not in the OpenAPI scope table (it has `x-nebula-authz: { check: "signed-trigger" }`, a new rule class tested by the matrix), has its own rate limit per key (default 100/min), and returns identical shapes for unknown job and wrong tenant (no oracle).
+- The envelope is not a credential: it cannot be exchanged for a token, it authorizes only "start the run for this job at this time if everything else holds".
+
+## 6. Job kinds (`contributes.jobs`)
+
+```json
+{ "contributes": { "jobs": [ {
+  "id": "report.run", "title": "Scheduled report",
+  "paramsSchema": { "$ref": "schema/report-params.json" },
+  "needs": { "scopes": ["read","query"], "resources": ["core.report:execute","core.datasource:use"], "egress": ["notification"] },
+  "idempotent": false, "effects": ["notify.send"], "defaultTimeoutMs": 300000, "maxTimeoutMs": 900000,
+  "identity": "required", "paramPolicy": { "secretFields": [] } } ] } }
+```
+
+- The kind **declares what it needs**; the core computes the effective scope as the intersection in SERVICE-IDENTITIES section 5. A kind that declares nothing gets nothing.
+- `paramsSchema` is strict JSON Schema: unknown fields refused, string parameters that reach a query are enums or the plain-word class of WORKFLOWS 6.5 (R64-04), size at most 16 KiB. A field marked secret is refused (S-084): kinds that need a secret reference a vault name the run principal may read (`secretRef`), never the value.
+- `idempotent: false` kinds must write effect records keyed `(tenant, jobId, runKey, effectName)` before the external effect, as workflow effects do (WORKFLOWS 7.6), so a retry or a replay after a crash cannot send twice. At least once is the delivery promise (WORKFLOWS decision 3); the kind states what its target supports.
+- Where handlers run: v1 kinds are core or built in extension Go code (`workflow.run` delegates to the workflow executor and its process isolation, 6.6); an extension contributed kind whose handler is extension code waits for extension bound tokens (X32.2) and uses the run principal through the bridge with a capability token; until then an extension may contribute a kind only as a workflow template (`handler: { workflow: "<id>" }`), which already has isolation. This is a recommended default, see Decisions.
+- The kind registry is per tenant (installed and approved extensions only); an uninstalled kind pauses its jobs with reason `kind_missing`.
+
+## 7. Run lifecycle, retry, concurrency, missed runs
+
+States: `queued -> running -> succeeded | failed | timed_out | cancelled`; side exits `denied` (authority check failed, never retried), `skipped` (concurrency, scheduler off, quota), `missed` (occurrence older than the window, policy `skip`).
+
+**Retry** (core, per job policy, ceilings by level): `retry.max` 0 to 5 (default 2), exponential backoff base 30 s, factor 2, full jitter, cap 15 min. Retried: `unavailable`, `timeout`, `executor_lost`, transient datasource errors. Never retried: `denied`, validation, `limit_exceeded`, a kind's non retryable codes. Attempts keep the same run key and effect keys. The retry timer is persisted (`nextAttemptAt`), so a restart resumes it.
+
+**Concurrency** (per job): `forbid` (default: an occurrence that finds a running run is `skipped` with reason `overlap`), `queue` (at most 1 waiting, later ones skipped), `replace` (cancel the old, start the new; refused for non idempotent kinds). Per tenant: `scheduler.max_concurrent_runs` (default 10, level ceilings), per kind caps, per identity caps. The queue is fair per tenant (round robin by tenant, then by job) so one tenant's flood does not starve another (S-083).
+
+**Missed runs** (per job `missed`, default `run_latest`): when the process was down, the provider was away, the job was paused, or the scheduler was off, the core computes the occurrences between `lastScheduledFor` and now at startup, resume, provider switch and each sweeper pass. `skip` marks them `missed`; `run_latest` runs only the newest one and marks the rest `missed`; `catch_up` runs up to `catchUpMax` (default 3, level ceiling) of the newest within `scheduler.catch_up_window` (default 1 hour), oldest first, spaced by the job's minimum gap, and marks the rest `missed`. A catch up run has `triggerSource: catch_up` and the same authority checks as any other. Never unbounded, never from a provider's claim alone (the core derives occurrences from the stored schedule).
+
+**Idempotency** summary: trigger replay (run key unique), retry (same run key and effect keys), provider switch (run key unique), manual run (`Idempotency-Key` header, plus the key `manual:<job>:<minute bucket>:<user>` when absent so a double click is one run), crash after effect (effect record). Time: occurrences are computed in UTC from the zone; DST gaps skip the nonexistent local time, folds run once (the first); clock steps backward never re-run an occurrence (the run key already exists); clock steps forward act as missed runs (bounded above).
+
+**Timeouts**: every kind has a default and a maximum wall clock (kind maximum, level ceiling); the control plane owns the timer, as in WORKFLOWS 8.
+
+**History**: runs are kept 30 days and at most 1000 per job (config, level ceilings: 7 days at `hardened`, counts only); the list API pages by cursor; results are bounded (64 KiB) and pass the `scheduler.run` redaction sink (X43, a new profile) before storage; the run row links the correlation id.
+
+## 8. API, MCP, CLI (proposal, not in `api/openapi.yaml`)
+
+| Operation | Method and path | Authz | Notes |
+|---|---|---|---|
+| list, get jobs | `GET /v1/jobs`, `/v1/jobs/{id}` | `read` on `core.job` | filtered by the engine |
+| create, update, delete | `POST /v1/jobs`, `PUT`, `DELETE` | `write`/`create` on `core.job`; binding rules of SERVICE-IDENTITIES 6 | `If-Match` version; update that changes the hash needs approval |
+| approve binding | `POST /v1/jobs/{id}/approve` | `use` on the identity plus step-up (four eyes at `hardened`) | session only |
+| pause, resume | `POST /v1/jobs/{id}/pause` `{until, reason}` | `write` on the job | pause needs `until` (at most 30 days) and a reason; audited; resume by anyone with `write` or automatically |
+| run now | `POST /v1/jobs/{id}/runs` | `execute` on the job | `Idempotency-Key`; runs as the bound identity, never as the person (unless the kind says so) |
+| list runs, get run | `GET /v1/jobs/{id}/runs`, `/v1/runs/{id}` | `read` | |
+| cancel run | `POST /v1/runs/{id}/cancel` | `execute` | |
+| trigger | `POST /v1/scheduler/triggers` | signed envelope only | section 5 |
+| provider settings, keys | `GET/PUT /v1/scheduler/settings`, `POST /v1/scheduler/trigger-keys/{provider}/rotate` | admin, step-up | the key is returned once, `x-nebula-secret-response` |
+| catalog | `GET /v1/scheduler/kinds` | `read` | |
+
+MCP read tools: `list_jobs`, `get_job`, `list_runs`. Write tools (`pause_job`, `resume_job`, `run_job`, `create_job`) are marked write, need the approval prompt every time, fall under the R43-03 taint rule (a run whose context was tainted by untrusted content needs approval with provenance for each call), and the agent cannot approve a binding or touch trigger keys at all (session only operations). A pause by an agent has the same time limit and reason as by a person and is shown on Home.
+
+CLI: `nebula job list|get|pause|resume|run|history`, `nebula scheduler status`.
+
+## 9. Authorization of every run
+
+At every trigger (before a run row leaves `queued`) and again before each step the kind takes, the core checks, in this order, and each failure is a named `denied` reason: (1) scheduler enabled and the trigger's provider is active; (2) job state and `expiresAt`, review date; (3) binding hash equals the hash of the stored version that runs (R64-01: the exact version, not the latest); (4) identity state, credential version, expiry (live read); (5) for creator delegations and report authors: the person's current rights (`Principals.Resolve`); the binder's `use` grant still held (live `Can`); (6) effective scope computed (SERVICE-IDENTITIES 5); (7) quotas; (8) kind specific per step checks through the engine as the run principal. A `denied` run pauses the job as `pending_review` with the reason after two consecutive denials (one is shown as a failed run; this avoids a single race pausing a good job, while a revoked identity pauses at once because the identity check is a state, not a race).
+
+## 10. Audit
+
+Rows (insert only, hash chained store): `job.create|update|delete|pause|resume|approve|expire|review`, `job.binding.denied`, `run.start` (identity, creator, binder, trigger source, provider, run key), `run.finish` (state, attempts, duration, effect count), `run.denied` (reason), `run.skipped` (reason), `trigger.replay`, `trigger.off_schedule`, `trigger.bad_signature` (rate limited), `scheduler.provider.switch`, `scheduler.trigger_key.rotate|revoke`, `scheduler.toggle`. Never in a row: parameters verbatim (a hash and the field names), result data, keys.
+
+## 11. Limits and level controls
+
+| Control | open | standard | strict | hardened |
+|---|---|---|---|---|
+| Min interval (`scheduler.min_interval_sec`; alert kinds may go to 30) | 30 s | 60 s | 300 s | 900 s |
+| Jobs per tenant | 500 | 200 | 100 | 50 |
+| Catch up window and `catchUpMax` | 24 h, 10 | 1 h, 3 | 15 min, 1 | none (`skip` or `run_latest`) |
+| Concurrent runs per tenant | 20 | 10 | 5 | 3 |
+| Retry max / history | 5 / 30 d | 5 / 30 d | 3 / 14 d | 2 / 7 d, counts only |
+| Job approval and binding lifetime | C14 | C14 | C14 | C14 |
+| Pause time limit | 30 d | 30 d | 7 d | 24 h |
+
+These are proposals for X37 to adopt as controls C18 to C21 (they follow the direction rule of SECURITY-LEVELS section 3). Wall clock: kind maximum 15 minutes, `workflow.run` follows WORKFLOWS 9.3. Per identity run budget per hour (SERVICE-IDENTITIES 8). Before X37.4 lands, the `standard` column applies as config defaults.
+
+## 12. Ties
+
+- **Alerting (X34)**: rules evaluate as job kind `alert.evaluate`; one job per rule group, not per rule (a group of 50 rules is one occurrence and one query batch through the query engine); the interval floor for this kind is 30 s at `open` and `standard`, 60 s above. Alert state lives in X34, the job only evaluates. Notifications go through X34 channels (egress sinks), never through the scheduler. The scheduler exposes `scheduler.runs_failed`, `scheduler.runs_denied`, `scheduler.occurrences_missed`, `scheduler.lag_seconds` as metrics and a dead man's switch job `scheduler.heartbeat` that an alert rule can watch (a silent scheduler is the worst failure: nothing fires and nothing says so). Pausing a job and silencing an alert use the same RBAC, time limit and audit rule (R47-08); Home shows paused jobs with remaining time.
+- **Reporting (X35.6)**: job kind `report.run`, see `docs/REPORTING.md`.
+- **Workflows (X41.5)**: job kind `workflow.run`. The job params are `{workflowId, parameters}`; identity comes from the workflow definition's `run.as` (service binding or creator delegation), the job itself carries no identity of its own for this kind (one authority record, not two); the trigger still passes section 9, then `Service.Start` with `RunRequest{trigger: scheduler, runKey}`; the run key doubles as the workflow run's idempotency key. A definition edit invalidates the delegation or binding (hash) and the job moves to `pending_review`. `as: user` workflows cannot be scheduled (WF015).
+- **Security levels (X37)**: a level raise lowers ceilings atomically; jobs above the new ceilings (interval, lifetime) move to `pending_review` and are listed in the impact report (X37.4b), none is deleted.
+- **Export (`export.run`)**: saved queries to CSV or JSON stored as an artifact; same pipeline as REPORTING without delivery.
+
+## 13. Testing and chaos plan
+
+Test ids `SCH-*`; every task carries the definition of done of `docs/TESTING-SECURITY.md` section 1; harness from X37.2a (`authztest` world DSL, injected clock, printed seeds).
+
+**Unit and property**
+- SCH-U1 schedule expansion: cron and interval across DST gaps and folds, leap days, month ends, time zones with half hour offsets; property: occurrences strictly increase and `occurrence(at)` agrees with `next()`.
+- SCH-U2 run key determinism and uniqueness; trigger canonical JSON stable (golden vectors, fuzz `FuzzTriggerEnvelope`: no panic, no accept of mutated input).
+- SCH-U3 policy: retry schedule bounds, backoff jitter bounds, concurrency decisions (table), missed run computation (property: never more than `catchUpMax`, always newest, never future).
+- SCH-U4 state machine: model test with random sequences (create, update, pause, approve, revoke, expire, switch, restart); invariant: a run never starts when authority is invalid at that moment.
+
+**Authorization and security (named, each fails on the old behavior)**
+- SCH-S1 trigger: bad signature, expired, future `iat`, wrong key tenant, unknown job, other tenant's job (same answer as unknown), off schedule time, replayed (one run), concurrent replays (100 goroutines, one run), body naming another tenant (ignored).
+- SCH-S2 confused deputy: a viewer cannot bind an admin scoped identity; a binder without `use` is refused; widening the identity after binding does not widen the job (ceiling); job edit pauses it; a report as an identity cannot read a datasource the author cannot.
+- SCH-S3 stale authority: creator removed, demoted, password reset, sessions revoked, identity disabled, expired, binder's `use` revoked: the next trigger is `denied`, running runs are cancelled within the heartbeat interval; an older definition version never runs under a newer approval.
+- SCH-S4 permission matrix (X38 style): every new operation by anonymous, garbage, revoked, viewer, editor, admin, other tenant's admin, service credential (refused on session only operations), per scope token.
+- SCH-S5 secrets: canary secrets in params (refused at create), in results and errors (redacted before storage, the X43 canary sweep covers the run table, audit rows, logs, spans).
+- SCH-S6 provider: a provider that returns a different job set than asked cannot cause runs (core derives occurrences); a switch with both providers firing runs once; a revoked trigger key is dead at once.
+- SCH-S7 flooding: 10,000 jobs create attempts hit the cap with plain errors; one tenant's burst leaves another tenant's p99 start latency within 2 times its quiet value; interval below the floor refused; cron `* * * * * *` refused (five fields only).
+
+**Chaos (CH-S1 to CH-S12, `go test -race -tags schedulerfault`, same fault hook idea as the workflow suite)**
+1. Kill the server between "run row created" and "kind started": restart marks `executor_lost` or resumes the retry, exactly once effect.
+2. Kill after the external effect and before the result is stored: retry does not repeat the effect (effect record).
+3. Clock jumps forward 3 days: bounded catch up, nothing else.
+4. Clock jumps back 1 hour: no occurrence re-runs.
+5. DST spring forward and fall back with an hourly and a daily 02:30 job.
+6. Provider crash and recovery: full `Sync` repairs drift, no duplicate, no lost job.
+7. Provider switch while a run is in progress and while a trigger is in flight.
+8. Database busy and full (write errors): trigger answers 503, nothing half written, audit failure follows `audit.on_failure` of the level.
+9. Thundering herd after 6 hours down: queue stays bounded, health reports lag, fairness holds.
+10. Revoke identity during a run: cancelled within the heartbeat, run row says why.
+11. Level raise during runs: ceilings applied, in flight runs finish or cancel by rule, jobs listed in the impact report.
+12. Slow kind that outlives the next occurrence under `forbid`, `queue`, `replace`.
+
+**Conformance kit** (`packages/testkit`): `conformScheduler(provider)` drives `Sync`, a fake clock, trigger delivery (late, early, duplicated, out of order, dropped) and asserts the core's behavior; `conformJob(kind)` checks the kind's schema strictness, declared needs against what the handler actually calls (denied if more), idempotency claim (run twice with the same key, effects once), timeout handling, secret canary. The mock provider of X35.5 is the first target.
+
+## 14. Task split
+
+See the backlog (X35.2 to X35.7, each with sub tasks, sizes and dependencies) and the order in `docs/adr/0009-scheduler-and-service-identities.md` section 6. Decisions that need the user: ADR 0009 section 5.
