@@ -68,6 +68,19 @@ func attackChild() int {
 	p("unlink db", syscall.Unlink(db))
 	p("read key", open(key, syscall.O_RDONLY))
 	p("truncate(2) key", syscall.Truncate(key, 0))
+	// kernel attack surface a looser sysctl could expose (R69-01): each must be refused by the filter itself, with EPERM
+	nrs := map[string]map[string]uintptr{
+		"amd64": {"perf_event_open": 298, "bpf": 321, "userfaultfd": 323, "kcmp": 312, "add_key": 248, "request_key": 249, "keyctl": 250},
+		"arm64": {"perf_event_open": 241, "bpf": 280, "userfaultfd": 282, "kcmp": 272, "add_key": 217, "request_key": 218, "keyctl": 219},
+	}[runtime.GOARCH]
+	for _, name := range []string{"perf_event_open", "bpf", "userfaultfd", "kcmp", "add_key", "request_key", "keyctl"} {
+		_, _, e := syscall.Syscall6(nrs[name], 0, 0, 0, 0, 0, 0)
+		if e == syscall.EPERM {
+			p(name, e)
+		} else {
+			p(name, nil)
+		}
+	}
 	p("chown key", syscall.Chown(key, os.Getuid(), os.Getgid()))
 	p("utimes key", syscall.UtimesNano(key, []syscall.Timespec{{Sec: 1}, {Sec: 1}}))
 	p("setxattr key", syscall.Setxattr(key, "user.x", []byte("x"), 0))
@@ -164,7 +177,7 @@ func TestAttackListIsDeniedExceptTheOwnTempDir(t *testing.T) {
 		}
 	}
 	sort.Strings(allowed)
-	if strings.Contains(string(out), "NOCONFINEMENT") || n != 31+x32Rows {
+	if strings.Contains(string(out), "NOCONFINEMENT") || n != 31+7+x32Rows {
 		t.Fatalf("the attack child did not run its list (%d lines):\n%s", n, out)
 	}
 	want := []string{"mkdir in tmp", "read tmp file", "write tmp file"}
