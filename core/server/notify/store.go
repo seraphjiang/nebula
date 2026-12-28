@@ -31,6 +31,18 @@ CREATE INDEX nt_delivery_due ON nt_delivery (state, next_at);
 CREATE INDEX nt_delivery_channel ON nt_delivery (tenant, channel, created_at);
 `, `
 ALTER TABLE nt_channel ADD COLUMN approved_hash TEXT NOT NULL DEFAULT '';
+`, `
+ALTER TABLE nt_delivery ADD COLUMN grp TEXT NOT NULL DEFAULT '';
+CREATE INDEX nt_delivery_group ON nt_delivery (tenant, channel, grp, created_at);
+CREATE TABLE nt_recipient (tenant TEXT NOT NULL, addr TEXT NOT NULL, at INTEGER NOT NULL);
+CREATE INDEX nt_recipient_addr ON nt_recipient (tenant, addr, at);
+CREATE TABLE nt_flag (tenant TEXT NOT NULL, kind TEXT NOT NULL, key TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (tenant, kind, key));
+CREATE TABLE nt_storm (
+  tenant TEXT NOT NULL, channel TEXT NOT NULL, grp TEXT NOT NULL, started_at INTEGER NOT NULL, merged INTEGER NOT NULL DEFAULT 0,
+  pending INTEGER NOT NULL DEFAULT 0, next_flush INTEGER NOT NULL, calm_since INTEGER NOT NULL DEFAULT 0, digests INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (tenant, channel, grp));
+CREATE TABLE nt_storm_event (tenant TEXT NOT NULL, channel TEXT NOT NULL, grp TEXT NOT NULL, at INTEGER NOT NULL);
+CREATE INDEX nt_storm_event_k ON nt_storm_event (tenant, channel, grp, at);
 `}
 
 type db struct{ *sql.DB }
@@ -262,6 +274,7 @@ type Delivery struct {
 	Tenant     string    `json:"-"`
 	NextAt     time.Time `json:"-"`
 	Payload    []byte    `json:"-"`
+	Group      string    `json:"-"` // the storm group (alert class): rule name
 }
 
 const dCols = `id,channel,template,class,purpose,sender,state,reason,status_code,attempts,effect_key,body_hash,body_len,redactions,created_at,done_at,next_at,payload`
@@ -288,9 +301,9 @@ func (d *db) deliveryByEffect(ctx context.Context, tn, key string) (*Delivery, e
 }
 
 func (d *db) insertDelivery(ctx context.Context, x *Delivery) error {
-	_, err := d.ExecContext(ctx, `INSERT INTO nt_delivery (tenant,id,channel,template,class,purpose,sender,state,effect_key,body_hash,body_len,redactions,payload,created_at,next_at)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, x.Tenant, x.ID, x.Channel, x.Template, x.Class, x.Purpose, x.Sender, x.Status, x.EffectKey, x.BodyHash, x.BodyLen, x.Redactions, x.Payload,
-		ms(x.CreatedAt), ms(x.NextAt))
+	_, err := d.ExecContext(ctx, `INSERT INTO nt_delivery (tenant,id,channel,template,class,purpose,sender,state,effect_key,body_hash,body_len,redactions,payload,created_at,next_at,grp)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, x.Tenant, x.ID, x.Channel, x.Template, x.Class, x.Purpose, x.Sender, x.Status, x.EffectKey, x.BodyHash, x.BodyLen, x.Redactions, x.Payload,
+		ms(x.CreatedAt), ms(x.NextAt), x.Group)
 	if err != nil && isUnique(err) {
 		return errTaken
 	}
@@ -394,7 +407,12 @@ func (d *db) purge(ctx context.Context, now time.Time, bodyKeep, rowKeep time.Du
 	if _, err := d.ExecContext(ctx, `UPDATE nt_delivery SET payload=NULL WHERE payload IS NOT NULL AND state<>'queued' AND done_at<?`, ms(now.Add(-bodyKeep))); err != nil {
 		return err
 	}
-	_, err := d.ExecContext(ctx, `DELETE FROM nt_delivery WHERE state<>'queued' AND done_at<>0 AND done_at<?`, ms(now.Add(-rowKeep)))
+	if _, err := d.ExecContext(ctx, `DELETE FROM nt_delivery WHERE state<>'queued' AND done_at<>0 AND done_at<?`, ms(now.Add(-rowKeep))); err != nil {
+		return err
+	}
+	_, _ = d.ExecContext(ctx, `DELETE FROM nt_recipient WHERE at<?`, ms(now.Add(-2*time.Hour)))
+	_, _ = d.ExecContext(ctx, `DELETE FROM nt_storm_event WHERE at<?`, ms(now.Add(-time.Hour)))
+	_, err := d.ExecContext(ctx, `DELETE FROM nt_flag WHERE kind<>'degraded' AND at<?`, ms(now.Add(-48*time.Hour)))
 	return err
 }
 
@@ -427,4 +445,142 @@ func (d *db) adoptApproved(ctx context.Context, tn, id, hash string) (bool, erro
 	}
 	n, _ := res.RowsAffected()
 	return n > 0, nil
+}
+
+// ---- controls (X34.2c) ----
+
+// flagWithin reports whether the flag was set less than `within` ago.
+func (d *db) flagWithin(ctx context.Context, tn, kind, key string, now time.Time, within time.Duration) (bool, error) {
+	var at int64
+	err := d.QueryRowContext(ctx, `SELECT at FROM nt_flag WHERE tenant=? AND kind=? AND key=?`, tn, kind, key).Scan(&at)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return now.Sub(fromMS(at)) < within, nil
+}
+
+func (d *db) setFlag(ctx context.Context, tn, kind, key string, now time.Time) error {
+	_, err := d.ExecContext(ctx, `INSERT INTO nt_flag (tenant,kind,key,at) VALUES (?,?,?,?) ON CONFLICT(tenant,kind,key) DO UPDATE SET at=excluded.at`, tn, kind, key, ms(now))
+	return err
+}
+
+func (d *db) clearFlag(ctx context.Context, tn, kind, key string) error {
+	_, err := d.ExecContext(ctx, `DELETE FROM nt_flag WHERE tenant=? AND kind=? AND key=?`, tn, kind, key)
+	return err
+}
+
+func (d *db) countRecipient(ctx context.Context, tn, addr string, since time.Time) (int, error) {
+	var n int
+	err := d.QueryRowContext(ctx, `SELECT COUNT(*) FROM nt_recipient WHERE tenant=? AND addr=? AND at>=?`, tn, addr, ms(since)).Scan(&n)
+	return n, err
+}
+
+func (d *db) recordRecipients(ctx context.Context, tn string, addrs []string, now time.Time) {
+	for _, a := range addrs {
+		_, _ = d.ExecContext(ctx, `INSERT INTO nt_recipient (tenant,addr,at) VALUES (?,?,?)`, tn, a, ms(now))
+	}
+}
+
+func (d *db) countGroup(ctx context.Context, tn, channel, grp string, since time.Time) (int, error) {
+	var n int
+	err := d.QueryRowContext(ctx, `SELECT COUNT(*) FROM nt_delivery WHERE tenant=? AND channel=? AND grp=? AND created_at>=?`, tn, channel, grp, ms(since)).Scan(&n)
+	return n, err
+}
+
+type storm struct {
+	Tenant, Channel, Group string
+	Pending, Digests       int
+	NextFlush, CalmSince   time.Time
+}
+
+func (d *db) stormOn(ctx context.Context, tn, channel, grp string) (bool, error) {
+	var n int
+	err := d.QueryRowContext(ctx, `SELECT COUNT(*) FROM nt_storm WHERE tenant=? AND channel=? AND grp=?`, tn, channel, grp).Scan(&n)
+	return n > 0, err
+}
+
+// stormStart opens a storm; false when it is open already.
+func (d *db) stormStart(ctx context.Context, tn, channel, grp string, now time.Time) (bool, error) {
+	res, err := d.ExecContext(ctx, `INSERT OR IGNORE INTO nt_storm (tenant,channel,grp,started_at,next_flush) VALUES (?,?,?,?,?)`, tn, channel, grp, ms(now), ms(now.Add(stormFirstFlush)))
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
+func (d *db) stormMerge(ctx context.Context, tn, channel, grp string, now time.Time) error {
+	if _, err := d.ExecContext(ctx, `UPDATE nt_storm SET merged=merged+1,pending=pending+1 WHERE tenant=? AND channel=? AND grp=?`, tn, channel, grp); err != nil {
+		return err
+	}
+	_, err := d.ExecContext(ctx, `INSERT INTO nt_storm_event (tenant,channel,grp,at) VALUES (?,?,?,?)`, tn, channel, grp, ms(now))
+	return err
+}
+
+func (d *db) storms(ctx context.Context) ([]*storm, error) {
+	rows, err := d.QueryContext(ctx, `SELECT tenant,channel,grp,pending,digests,next_flush,calm_since FROM nt_storm`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*storm
+	for rows.Next() {
+		var x storm
+		var nf, cs int64
+		if err := rows.Scan(&x.Tenant, &x.Channel, &x.Group, &x.Pending, &x.Digests, &nf, &cs); err != nil {
+			return nil, err
+		}
+		x.NextFlush = fromMS(nf)
+		if cs != 0 {
+			x.CalmSince = fromMS(cs)
+		}
+		out = append(out, &x)
+	}
+	return out, rows.Err()
+}
+
+func (d *db) stormGet(ctx context.Context, tn, channel, grp string) (*storm, error) {
+	all, err := d.storms(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, x := range all {
+		if x.Tenant == tn && x.Channel == channel && x.Group == grp {
+			return x, nil
+		}
+	}
+	return nil, errNotFound
+}
+
+func (d *db) stormEventsSince(ctx context.Context, x *storm, since time.Time) (int, error) {
+	var n int
+	err := d.QueryRowContext(ctx, `SELECT COUNT(*) FROM nt_storm_event WHERE tenant=? AND channel=? AND grp=? AND at>=?`, x.Tenant, x.Channel, x.Group, ms(since)).Scan(&n)
+	return n, err
+}
+
+func (d *db) stormCalm(ctx context.Context, x *storm, at int64) error {
+	_, err := d.ExecContext(ctx, `UPDATE nt_storm SET calm_since=? WHERE tenant=? AND channel=? AND grp=?`, at, x.Tenant, x.Channel, x.Group)
+	return err
+}
+
+func (d *db) stormDefer(ctx context.Context, x *storm, next time.Time) error {
+	_, err := d.ExecContext(ctx, `UPDATE nt_storm SET next_flush=? WHERE tenant=? AND channel=? AND grp=?`, ms(next), x.Tenant, x.Channel, x.Group)
+	return err
+}
+
+// stormFlushed takes the flushed count off (messages merged while the digest was queued stay pending) and sets the next flush.
+func (d *db) stormFlushed(ctx context.Context, x *storm, next time.Time) error {
+	_, err := d.ExecContext(ctx, `UPDATE nt_storm SET pending=MAX(pending-?,0),digests=digests+1,next_flush=? WHERE tenant=? AND channel=? AND grp=?`, x.Pending, ms(next), x.Tenant, x.Channel, x.Group)
+	return err
+}
+
+func (d *db) stormEnd(ctx context.Context, tn, channel, grp string) error {
+	if _, err := d.ExecContext(ctx, `DELETE FROM nt_storm_event WHERE tenant=? AND channel=? AND grp=?`, tn, channel, grp); err != nil {
+		return err
+	}
+	_, err := d.ExecContext(ctx, `DELETE FROM nt_storm WHERE tenant=? AND channel=? AND grp=?`, tn, channel, grp)
+	return err
 }

@@ -429,6 +429,11 @@ func TestRetryBackoffDeadLetterAndPermanentFailures(t *testing.T) {
 	}
 	r3, _ := e.send(bot, c.ID, "r3", nil)
 	e.svc.Tick(context.Background())
+	if x, _ := e.svc.Delivery(as(bot), r3.ID); x.Status != "queued" || x.Reason != "circuit_open" {
+		t.Fatalf("the breaker is open for five minutes after five failures in a row: %+v", x)
+	}
+	e.advance(6 * time.Minute) // then one probe goes through
+	e.svc.Tick(context.Background())
 	if x, _ := e.svc.Delivery(as(bot), r3.ID); x.Status != "sent" {
 		t.Fatalf("after recovery: %+v", x)
 	}

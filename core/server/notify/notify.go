@@ -155,6 +155,10 @@ var Templates = map[string]Template{
 		Vars: map[string]VarSpec{"lagSeconds": {VInt, 0, nil, true}, "link": {VLink, 0, nil, true}}},
 	"system.channel_failing": {ID: "system.channel_failing", Class: ClassSystem, Title: "A notification channel is failing", Summary: "The channel {{channel}} failed {{failures}} time(s) in a row.",
 		Vars: map[string]VarSpec{"channel": {VString, 80, nil, true}, "failures": {VInt, 0, nil, true}, "link": {VLink, 0, nil, true}}},
+	"system.storm": {ID: "system.storm", Class: ClassSystem, Title: "A notification storm was held back", Summary: "More than the allowed number of alerts arrived for {{channel}}; they are sent as digests until the rate falls.",
+		Vars: map[string]VarSpec{"channel": {VString, 80, nil, true}, "count": {VInt, 0, nil, true}, "link": {VLink, 0, nil, true}}},
+	"system.rate_limited": {ID: "system.rate_limited", Class: ClassSystem, Title: "Notifications to you are rate limited", Summary: "You reached the limit of {{limit}} messages per hour; further messages are held back until it passes.",
+		Vars: map[string]VarSpec{"limit": {VInt, 0, nil, true}, "link": {VLink, 0, nil, true}}},
 	"test": {ID: "test", Class: ClassTest, Title: "Test notification", Summary: "This is a test message from Nebula. It carries no data.", Vars: map[string]VarSpec{}},
 }
 
