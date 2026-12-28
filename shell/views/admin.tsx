@@ -6,6 +6,8 @@ import { Badge, Button, Dialog, EmptyState, Icon, Input, PageHeader, Select, Tab
 import { describeError, type Api } from "./api";
 import { Alert, Confirm, Fold, Loading, PermList, useAsync, useNarrow } from "./kit";
 import { bundleGroups, formatTime, isFirstPartyId, scanModeNotice, needsAction, permDiff, scanSentence, signedBadge, stateBadge, storeCategories } from "./logic";
+import type { HelpApi } from "@nebula/sdk";
+import { ShellHelpLink } from "./helplink";
 import { type Ops } from "./ops";
 import { uiOps } from "./commands";
 import { InstallDeps, RemoveDeps, installOptions, removeOptions, useInstallPlan, useRemovePlan } from "./deps";
@@ -409,7 +411,7 @@ function Flash() {
   return null;
 }
 
-export function AdminExtensions(p: { api: Api; initialTab?: string; /** Inside Settings: the page already has a title. */ embedded?: boolean; /** Reloads the page: a newly turned on extension joins the navigation once the page loads again (extensions load at start). */ reload?(): void }) {
+export function AdminExtensions(p: { help?: () => HelpApi | undefined; api: Api; initialTab?: string; /** Inside Settings: the page already has a title. */ embedded?: boolean; /** Reloads the page: a newly turned on extension joins the navigation once the page loads again (extensions load at start). */ reload?(): void }) {
   const o = useMemo(() => uiOps(p.api), [p.api]);
   const [tab, setTab] = useState(p.initialTab ?? "installed");
   const [version, setVersion] = useState(0);
@@ -418,7 +420,7 @@ export function AdminExtensions(p: { api: Api; initialTab?: string; /** Inside S
     <ToastProvider>
       <Flash />
       <div class="nbv" data-view="admin-extensions">
-        {!p.embedded && <PageHeader title="Extensions" description="Install, approve and control the extensions available in this workspace." />}
+        {!p.embedded && <PageHeader title="Extensions" description="Install, approve and control the extensions available in this workspace." actions={<ShellHelpLink help={p.help} topic="extensions" section="install" />} />}
         <Tabs label="Extension administration" variant={p.embedded ? "pill" : "line"} value={tab} onChange={setTab} tabs={[
           { id: "installed", label: "Installed", content: <InstalledTab o={o} version={version} changed={bump} /> },
           { id: "store", label: "Store", content: <StoreTab o={o} version={version} onInstalled={(r) => {

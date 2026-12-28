@@ -1,3 +1,4 @@
+/* @shared help-link.css */
 /* Search. Page frame and controls come from @nebula/ui; this file holds the search field and the result rows. Tokens only. */
 .sx { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .sx .nb-page-head { margin-bottom: 2px; }

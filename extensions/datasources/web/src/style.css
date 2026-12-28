@@ -1,3 +1,4 @@
+/* @shared help-link.css */
 
 :host{contain:none} /* the dialogs are position:fixed, which the host's layout containment would trap */
 .nbv{padding:0;color:var(--nb-fg);font:var(--nb-text-md)/var(--nb-leading) var(--nb-font);min-width:0}

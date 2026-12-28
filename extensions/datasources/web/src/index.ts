@@ -5,6 +5,7 @@ import { createApi } from "./api";
 import { AdminGate, DatasourcesPage } from "./app";
 import { stashPrefill } from "./prefill";
 import { brief, createService, isAdmin } from "./service";
+import { useHelp } from "../../../_shared/src/help-link";
 
 const PAGE = "/settings/datasources";
 const OLD_PAGE = "/admin/datasources"; // the route of the screen before it became an extension: it redirects
@@ -13,6 +14,7 @@ const idProp = { id: str(200) };
 
 export default defineExtension({
   activate(ctx) {
+    useHelp(ctx.help);
     const api = createApi((p, init) => ctx.api.fetch(p, init));
     const svc = createService(api);
     const admin = isAdmin(ctx.user);

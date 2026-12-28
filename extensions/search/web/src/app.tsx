@@ -1,3 +1,4 @@
+import { HelpLink } from "../../../_shared/src/help-link";
 import { FriendlyError } from "../../../_shared/src/errdetails";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ExtensionContext } from "@nebula/sdk";
@@ -96,7 +97,7 @@ export function Search({ ctx, initial }: { ctx: ExtensionContext; initial: strin
   );
   return (
     <div class="sx" data-testid="search" onKeyDown={(e) => { if (e.key === "/" && e.target !== input.current && !(e.target as HTMLElement).closest?.("input,textarea,select")) { e.preventDefault(); input.current?.focus(); } }}>
-      <PageHeader title="Search" description="Find dashboards, saved queries and data sources by name or by what is inside them." />
+      <PageHeader title="Search" description="Find dashboards, saved queries and data sources by name or by what is inside them." actions={<HelpLink topic="search" section="search" />} />
       <div class="sx-bar">
         <div class="sx-field">
           <Icon name="search" size={16} />

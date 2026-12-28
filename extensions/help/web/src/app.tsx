@@ -6,10 +6,11 @@ import { Blocks, type LinkEnv } from "./render";
 import { StoryMode } from "./story-mode";
 
 export interface Nav { go(path: string): void; base: string }
-export const topicPath = (topic?: string, section?: string, from?: string) => {
+export const topicPath = (topic?: string, section?: string, from?: string, page?: string) => {
   const q = new URLSearchParams();
   if (section) q.set("s", section);
   if (from) q.set("from", from);
+  if (page && !topic) q.set("page", page);
   const s = q.toString();
   return "/help" + (topic ? "/" + topic : "") + (s ? "?" + s : "");
 };
@@ -57,7 +58,7 @@ function Video({ v }: { v: HelpVideo }) {
   );
 }
 
-export function HelpApp({ help, nav, route }: { help: HelpApi; nav: Nav; route: { topic?: string; section?: string; from?: string; q?: string } }) {
+export function HelpApp({ help, nav, route }: { help: HelpApi; nav: Nav; route: { topic?: string; section?: string; from?: string; q?: string; page?: string } }) {
   const [, tick] = useState(0);
   useEffect(() => { const d = help.onChange(() => tick((x) => x + 1)); return () => d.dispose(); }, [help]);
   const topics = help.topics();
@@ -80,6 +81,9 @@ export function HelpApp({ help, nav, route }: { help: HelpApi; nav: Nav; route: 
     <Button variant="ghost" data-testid="help-back" onClick={() => nav.go(route.from!)}><Icon name="chevron-left" size={14} /> Back to the page</Button>
   ) : null;
   const results = searching ? search(q, topics, docs) : [];
+  /** The page the person came from has no guide: say so, by name, and say what the guides do cover (P5-01, P6-01). */
+  const coveredHere = !!route.from && help.forRoute(route.from.split(/[?#]/)[0]) !== undefined;
+  const pageName = route.page || (route.from ? route.from.split(/[?#]/)[0]! : "");
   const loadingAll = searching && topics.some((t) => !docs.has(t.id) && !err[t.id]);
 
   return (
@@ -113,6 +117,8 @@ export function HelpApp({ help, nav, route }: { help: HelpApi; nav: Nav; route: 
             ) : !topic ? (
               <section aria-label="All topics">
                 {route.topic && <p class="hp-dim" data-testid="help-unknown">There is no help page called “{route.topic}”. Pick one below.</p>}
+                {!route.topic && route.from && !coveredHere && <p class="hp-note" role="status" data-testid="help-no-guide"><strong>No guide for this page yet.</strong> {pageName ? <>There is no guide for “{pageName}”. </> : null}Pick one of the guides below.</p>}
+                <p class="hp-dim" data-testid="help-covers">{topics.length === 1 ? "1 guide covers" : `${topics.length} guides cover`} these parts of Nebula: {topics.map((t) => t.title.split(":")[0]).join(", ")}. Pages that are not listed have no guide yet.</p>
                 <ul class="hp-cards">{topics.map((t) => (
                   <li key={t.id} class="hp-card"><a href={nav.base + topicPath(t.id, undefined, route.from)} onClick={(e) => { if (!(e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0)) { e.preventDefault(); nav.go(topicPath(t.id, undefined, route.from)); } }}><strong>{t.title}</strong><span>{t.summary}</span>{!t.firstParty && <span class="hp-dim" data-testid="help-source">Added by {t.extensionId}</span>}</a></li>
                 ))}</ul>

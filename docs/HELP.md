@@ -18,7 +18,9 @@ An extension lists topics in its manifest (schema: `schema/extension.manifest.sc
 
 ## The extension
 
-Routes `/help` and `/help/:topic?s=<section>&from=<page>`, a Help button in the top bar (`contributes.topbar`), the `?` key (only when focus is on the page body or a plain shell control, so typing `?` in a field or dialog types it), commands `nebula.help.open` and `ext.nebula.help.open|topics|search`, a topic list, search over all topics, deep links that scroll to and focus the section, and a "Back to the page" button (the `from` must be a same-site path). The text of the four product topics lives in `extensions/help/web/help/*.md`.
+Routes `/help` and `/help/:topic?s=<section>&from=<page>`, a Help button in the top bar (`contributes.topbar`), the `?` key (only when focus is on the page body or a plain shell control, so typing `?` in a field or dialog types it), commands `nebula.help.open` and `ext.nebula.help.open|topics|search`, a topic list, search over all topics, deep links that scroll to and focus the section, and a "Back to the page" button (the `from` must be a same-site path). The text of the product topics lives in `extensions/help/web/help/*.md` (Getting started, Dashboards incl. the editor, templates and Share, Explorer, Metrics, Traces, Migration, Extensions, Settings). A page that is itself an extension brings its own topic: Data sources, Search, Sample data and Feedback contribute theirs from their own manifest (`extensions/<id>/web/help/*.md`, `contributes.help`). Each has a Help link in its page header (`HelpLink` in extensions, `ShellHelpLink` in `shell/views/helplink.tsx` for the shell's Settings and Extensions pages). Every core page must have a topic: `tests/unit/help.test.mjs` fails when one of the routes it lists has none, and `tests/ui/help-coverage.spec.mjs` drives the top bar button, the `?` key and the page link for each page.
+
+A page without a guide: the plain index shows a warning-toned "No guide for this page yet" naming the page (its title, passed as `page` next to `from`; display text only) and one sentence listing what the guides cover.
 
 ## Security of help content
 

@@ -5,11 +5,13 @@ import { Compose } from "./compose";
 import { createDraft, CATEGORIES } from "./draft";
 import { createInbox, STATUSES, type Status } from "./inbox-store";
 import { InboxDetail, InboxList } from "./inbox";
+import { useHelp } from "../../../_shared/src/help-link";
 
 const POLL_MS = 5 * 60_000;
 
 export default defineExtension({
   activate(ctx) {
+    useHelp(ctx.help);
     const admin = (ctx.user.scopes ?? []).includes("admin") || ctx.user.roles.includes("admin");
     const draft = createDraft(ctx);
     const inbox = createInbox(ctx);

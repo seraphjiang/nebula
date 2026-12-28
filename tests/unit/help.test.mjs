@@ -184,22 +184,37 @@ test("a viewer that throws does not break the page that asked for help", () => {
 const man = JSON.parse(readFileSync(join(root, "extensions/help/nebula.json"), "utf8"));
 const read = (p) => readFileSync(join(root, "extensions/help", p), "utf8");
 
+// X25.46: the topics of every first-party extension (the Help extension has the product topics, the pages that are extensions bring their own).
+import { readdirSync } from "node:fs";
+const ALL = readdirSync(join(root, "extensions")).filter((d) => existsSync(join(root, "extensions", d, "nebula.json"))).map((d) => ({ dir: d, man: JSON.parse(readFileSync(join(root, "extensions", d, "nebula.json"), "utf8")) })).filter((e) => e.man.contributes?.help?.length);
+const allTopics = ALL.flatMap((e) => e.man.contributes.help);
+
 test("every shipped topic: markdown exists, its sections match the manifest, no raw HTML, only allowed links", () => {
-  const topics = HELP.helpTopicsFromManifests([{ id: man.id, version: man.version, manifest: man }], "");
-  assert.equal(topics.length, man.contributes.help.length, "the schema and the host agree on every topic");
-  for (const t of man.contributes.help) {
-    const src = read(t.content);
-    assert.doesNotMatch(src, /<\/?[a-z][^>]*>/i, `${t.id}: no HTML tags in the markdown`);
-    assert.doesNotMatch(src, /!\[/, `${t.id}: no images`);
-    const ids = MD.parseMarkdown(src).filter((b) => b.t === "h" && b.level === 2).map((b) => b.id);
-    assert.deepEqual(t.sections.map((s) => s.id), ids, `${t.id}: manifest sections are the level 2 headings, in order`);
-    for (const m of src.matchAll(/\]\(([^)]*)\)/g)) assert.ok(MD.classifyHref(m[1]), `${t.id}: link ${m[1]} is allowed`);
-    for (const m of src.matchAll(/\(help:([a-z-]+)(?:#([a-z-]+))?\)/g)) {
-      const target = man.contributes.help.find((x) => x.id === m[1]);
-      assert.ok(target, `${t.id}: link to unknown topic ${m[1]}`);
-      if (m[2]) assert.ok(target.sections.some((s) => s.id === m[2]), `${t.id}: link to unknown section ${m[1]}#${m[2]}`);
+  for (const { dir, man: m } of ALL) {
+    const topics = HELP.helpTopicsFromManifests([{ id: m.id, version: m.version, manifest: m }], "");
+    assert.equal(topics.length, m.contributes.help.length, `${dir}: the schema and the host agree on every topic`);
+    for (const t of m.contributes.help) {
+      const src = readFileSync(join(root, "extensions", dir, t.content), "utf8");
+      assert.doesNotMatch(src, /<\/?[a-z][^>]*>/i, `${t.id}: no HTML tags in the markdown`);
+      assert.doesNotMatch(src, /!\[/, `${t.id}: no images`);
+      const ids = MD.parseMarkdown(src).filter((b) => b.t === "h" && b.level === 2).map((b) => b.id);
+      assert.deepEqual(t.sections.map((s) => s.id), ids, `${t.id}: manifest sections are the level 2 headings, in order`);
+      for (const mm of src.matchAll(/\]\(([^)]*)\)/g)) assert.ok(MD.classifyHref(mm[1]), `${t.id}: link ${mm[1]} is allowed`);
+      for (const mm of src.matchAll(/\(help:([a-z-]+)(?:#([a-z-]+))?\)/g)) {
+        const target = allTopics.find((x) => x.id === mm[1]);
+        assert.ok(target, `${t.id}: link to unknown topic ${mm[1]}`);
+        if (mm[2]) assert.ok(target.sections.some((s) => s.id === mm[2]), `${t.id}: link to unknown section ${mm[1]}#${mm[2]}`);
+      }
     }
   }
+});
+
+test("topic ids are unique, and every core page has a guide (X25.46)", () => {
+  const ids = allTopics.map((t) => t.id);
+  assert.equal(new Set(ids).size, ids.length, "no two topics share an id");
+  const routes = allTopics.flatMap((t) => t.routes ?? []);
+  for (const page of ["/", "/dashboards", "/settings/datasources", "/admin/extensions", "/me/extensions", "/settings", "/search", "/sample-data", "/feedback", "/explorer", "/metrics", "/traces", "/migrate"]) assert.ok(routes.includes(page), `a topic covers ${page}`);
+  for (const t of allTopics) assert.ok(t.summary && t.sections.length >= 2, `${t.id}: a summary and at least two sections`);
 });
 
 test("every shipped video: webm with captions and a transcript, same sentences, under the size budget, 30 to 90 s", () => {

@@ -1,3 +1,4 @@
+import { HelpLink } from "../../../_shared/src/help-link";
 import { ErrText } from "../../../_shared/src/errdetails";
 import { FriendlyError } from "../../../_shared/src/errdetails";
 import { useEffect, useState } from "preact/hooks";
@@ -98,7 +99,7 @@ function Installs({ x, st }: { x: Store; st: State }) {
   );
 }
 
-const HEAD = <PageHeader title="Sample data" description="Fill a data source with example logs, traces and metrics of a small online shop, so a new workspace has something to explore. Everything is marked as sample data and can be removed again." />;
+const HEAD = <PageHeader title="Sample data" description="Fill a data source with example logs, traces and metrics of a small online shop, so a new workspace has something to explore. Everything is marked as sample data and can be removed again." actions={<HelpLink topic="sample-data" section="target" />} />;
 
 export function SampleData({ x }: { x: Store }) {
   const st = useStore(x);

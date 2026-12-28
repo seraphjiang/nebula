@@ -1,3 +1,4 @@
+/* @shared help-link.css */
 /* Sample data: a four step page (where, what, preview, install). Controls come from @nebula/ui; this file holds the steps, the action bar and the install cards. Tokens only. */
 .sd-page { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .sd-page .nb-page-head { margin-bottom: 2px; }

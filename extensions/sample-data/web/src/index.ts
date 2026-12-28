@@ -4,11 +4,13 @@ import { mountApp } from "../../../_shared/src/mount";
 import { SampleData } from "./app";
 import { createStore } from "./store";
 import { TEMPLATES, TEMPLATE_POINT, bindTemplate, bindsFrom, needsOf, validateTemplate } from "./templates";
+import { useHelp } from "../../../_shared/src/help-link";
 
 const str = (maxLength: number) => ({ type: "string", minLength: 1, maxLength });
 
 export default defineExtension({
   activate(ctx) {
+    useHelp(ctx.help);
     const x = createStore(ctx);
     let inited: Promise<void> | undefined;
     const ensure = () => (inited ??= x.init());

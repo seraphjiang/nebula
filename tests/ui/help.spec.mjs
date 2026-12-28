@@ -86,8 +86,8 @@ test.describe("Help extension", () => {
     await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
     await page.keyboard.press("?");
     await expect(page.getByTestId("help-article")).toHaveAttribute("data-topic", "traces");
-    // a page that has no topic of its own opens the topic list (the getting started topic covers "/", not /settings)
-    await page.goto(srv.url + "/settings");
+    // a page that has no topic of its own opens the topic list and says so (the getting started topic covers "/", not /nowhere)
+    await page.goto(srv.url + "/nowhere");
     await page.waitForSelector("html[data-ready]");
     await page.getByTestId("topbar-help").click();
     await expect(page.getByTestId("help")).toBeVisible();

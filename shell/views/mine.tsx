@@ -1,4 +1,6 @@
 // User > My extensions: what the admin approved, with an on/off switch per extension.
+import type { HelpApi } from "@nebula/sdk";
+import { ShellHelpLink } from "./helplink";
 import { useMemo, useState } from "preact/hooks";
 import { Alert as UiAlert, Badge, Button, Card, EmptyState, PageHeader, ToastProvider, useToast } from "@nebula/ui";
 import { describeError, type Api } from "./api";
@@ -7,7 +9,7 @@ import type { Ext } from "./types";
 import { bundleGroups, canToggle, isEnabled, myExtensions, signedBadge } from "./logic";
 import { uiOps } from "./commands";
 
-function Mine(p: { api: Api; isAdmin: boolean; reload(): void }) {
+function Mine(p: { help?: () => HelpApi | undefined; api: Api; isAdmin: boolean; reload(): void }) {
   const o = useMemo(() => uiOps(p.api), [p.api]);
   const list = useAsync(() => o.extensions().then(myExtensions), []);
   const { toast } = useToast();
@@ -26,7 +28,7 @@ function Mine(p: { api: Api; isAdmin: boolean; reload(): void }) {
   };
   return (
     <div class="nbv" data-view="my-extensions">
-      <PageHeader title="My extensions" description="Extensions your administrator approved. Turn on the ones you want." />
+      <PageHeader title="My extensions" description="Extensions your administrator approved. Turn on the ones you want." actions={<ShellHelpLink help={p.help} topic="extensions" section="mine" />} />
       {changed && <UiAlert tone="info" actions={<Button size="sm" onClick={p.reload}>Reload now</Button>}>Your changes apply after the page reloads.</UiAlert>}
       {list.error ? <Alert>{list.error}</Alert> : list.loading && !list.data ? <Loading rows={5} /> : (list.data ?? []).length === 0 ? (
         <EmptyState icon="puzzle" title="No extensions yet"
@@ -72,6 +74,6 @@ function Mine(p: { api: Api; isAdmin: boolean; reload(): void }) {
   );
 }
 
-export function MyExtensions(p: { api: Api; isAdmin: boolean; reload(): void }) {
+export function MyExtensions(p: { help?: () => HelpApi | undefined; api: Api; isAdmin: boolean; reload(): void }) {
   return <ToastProvider><Mine {...p} /></ToastProvider>;
 }

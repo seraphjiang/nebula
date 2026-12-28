@@ -25,6 +25,7 @@ h3.hp-h { font-size: var(--nb-text-lg); } h4.hp-h { font-size: var(--nb-text-md)
 .hp-ext svg { margin-left: 3px; vertical-align: -1px; }
 .hp-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .hp-dim { color: var(--nb-muted-fg); font-size: var(--nb-text-sm); }
+.hp-note { margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--nb-warning-border); background: var(--nb-warning-bg); color: var(--nb-fg); border-radius: var(--nb-radius); }
 .hp-toc { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; margin: 0 0 8px; }
 .hp-toc a { display: inline-flex; align-items: center; min-height: 40px; padding: 0 12px; border: 1px solid var(--nb-border); border-radius: var(--nb-radius-full); color: var(--nb-fg); text-decoration: none; font-size: var(--nb-text-sm); background: var(--nb-card); }
 .hp-toc a:hover { background: var(--nb-muted); }
