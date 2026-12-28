@@ -49,14 +49,21 @@ export function Loading(p: { rows?: number }) {
 }
 
 /** firstParty: the extension is one of the project's own (id in the nebula. namespace); display only, the server decides what mounts. */
-export function PermList(p: { perms: readonly string[]; mark?: readonly string[]; empty?: string; firstParty?: boolean; vizOnly?: boolean }) {
+export function PermList(p: { perms: readonly string[]; mark?: readonly string[]; empty?: string; firstParty?: boolean; vizOnly?: boolean; /** Show this many, the rest behind "Show all" (a long list makes a dialog as tall as the screen, P10-10). */ fold?: number }) {
+  const [all, setAll] = useState(false);
   if (!p.perms.length) return <p class="nbv-muted">{p.empty ?? "No permissions requested."}</p>;
+  const folded = !!p.fold && p.perms.length > p.fold + 1 && !all;
+  const shown = folded ? p.perms.slice(0, p.fold) : p.perms;
   return (
+    <>
     <ul class="nbv-perms">
-      {p.perms.map((x) => (
+      {shown.map((x) => (
         <li key={x}><code>{x}</code> <span class="nbv-muted">{describePermission(x, { firstParty: p.firstParty, vizOnly: p.vizOnly })}</span>{p.mark?.includes(x) && <> <Badge tone="warning">new</Badge></>}</li>
       ))}
     </ul>
+    {folded && <p class="nbv-muted nbv-permmore"><Button variant="ghost" size="sm" data-testid="perms-show-all" onClick={() => setAll(true)}>Show all {p.perms.length} permissions</Button> <span>{p.perms.length - shown.length} more not shown</span></p>}
+    {p.fold && p.perms.length > p.fold + 1 && all && <p class="nbv-muted nbv-permmore"><Button variant="ghost" size="sm" data-testid="perms-show-less" onClick={() => setAll(false)}>Show fewer</Button></p>}
+    </>
   );
 }
 

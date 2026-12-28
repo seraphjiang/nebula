@@ -90,7 +90,7 @@ test.describe("Workflows extension", () => {
     await expect(prob.locator(".wf-prob-text")).toHaveAttribute("title", "Rule WF020");
     await expect(page.getByTestId("wf-save")).toBeDisabled();
     await expect(page.getByTestId("save-blocked")).toBeVisible();
-    await expect(page.getByTestId("step-problems")).toBeVisible();
+    await expect(page.getByTestId("problems")).toBeVisible(); // P10-11: a problem is printed once, in the list, and beside its field
     await checkA11y(page, testInfo);
     // fix it: list the allowed values
     await page.getByRole("tab", { name: /^Parameters/ }).click();

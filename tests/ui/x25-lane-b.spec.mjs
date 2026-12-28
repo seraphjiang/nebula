@@ -82,6 +82,9 @@ test("X25.8: Install only keeps the review-later path, the extension waits for a
     await page.getByTestId("install-nebula.hello").click();
     await page.getByTestId("install-unsigned-ack").check();
     await page.getByTestId("install-only").click();
+    await expect(page.getByRole("tab", { name: "Store" })).toHaveAttribute("aria-selected", "true"); // P10-10: the Store tab stays, the row is marked Installed
+    await expect(page.locator('tr[data-store="nebula.hello"]')).toContainText("Installed");
+    await page.getByRole("tab", { name: "Installed" }).click();
     await expect(page.locator('tr[data-ext="nebula.hello"]')).toContainText("Awaiting approval");
     await expect(page.getByTestId("approve-nebula.hello")).toBeVisible();
     await context.close();

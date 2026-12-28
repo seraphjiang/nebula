@@ -5,6 +5,7 @@ import { takePivot, tracesLink, type MetricNames } from "../../../_shared/src/li
 import { metricNames } from "../../../_shared/src/metric-names";
 import { pivot, type Hop } from "../../../_shared/src/journey";
 import { RANGE_FIELDS, bucket, registerFields, relRange, track } from "../../../_shared/src/telemetry";
+import { readPref } from "../../../_shared/src/prefs";
 import {
   WIDE_RANGE, MODE_LABEL, shapeOf, autoColumns, compileSearch, validSource, fieldTypos, modeOf, parseSearch, sourceOfText, tableColumns, termText, replaceField, type Compiled, type EventCols, type Mode,
   DEFAULT_RANGE, densify, intervalMs, traceLink, DEFAULT_TIME_FIELD, LANGS, SAVED_PREFIX, addFilter, bucketRows, bucketsFromStats, errMessage, fromParams, histogramQuery, intervalFor, newId, resolve, timeFieldOf, toParams,
@@ -127,7 +128,7 @@ export function createExplorer(ctx: ExtensionContext, opts: { analyzeDelayMs?: n
       const pivoted = params ? takePivot("explorer", params) : false; // every arrival with an address consumes the mark
       void api.loadMetricNames();
       try {
-        const [list, langs, saved] = await Promise.all([ctx.data.listDatasources(), call<{ items: State["languages"] }>("GET", "/v1/query-languages"), (async () => { try { return (await ctx.storage.get<Prefs>("user", PREFS_KEY)) ?? {}; } catch { return {}; } })()]);
+        const [list, langs, saved] = await Promise.all([ctx.data.listDatasources(), call<{ items: State["languages"] }>("GET", "/v1/query-languages"), (async () => { try { return (await readPref<Prefs>(ctx, PREFS_KEY)) ?? {}; } catch { return {}; } })()]);
         prefs = saved && typeof saved === "object" ? saved : {};
         time?.setDefault(DEFAULT_RANGE);
         const usable = (list as Ds[]).filter((d) => LANGS.some((l) => (d.queryLanguages ?? []).includes(l)));

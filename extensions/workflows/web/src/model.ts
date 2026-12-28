@@ -17,7 +17,7 @@ const RESOURCE = (label: string, hint: string): Field => ({ key: "resource", lab
 
 export const KINDS: Kind[] = [
   { type: "query", label: "Query", what: "Ask a data source a question and keep the rows.", fields: [
-    { key: "datasource", label: "Data source", kind: "text", required: true, datalist: "datasources", hint: "The id of a data source you can query." },
+    { key: "datasource", label: "Data source", kind: "text", required: true, datalist: "datasources", hint: "Where the query runs." },
     { key: "language", label: "Query language", kind: "text", required: true, datalist: "languages" },
     { key: "query", label: "Query text", kind: "area", required: true, wide: true, hint: "Use ${params.name} for a parameter. A text parameter used here must list its allowed values (see Parameters)." },
     { key: "from", label: "From", kind: "text", hint: "For example now-1h." }, { key: "to", label: "To", kind: "text", hint: "For example now." },
@@ -355,6 +355,11 @@ export function plainProblem(p: Problem, def: Def): Plain {
   else if (p.code === "WF012" && /wait/.test(p.message)) text = "This wait is longer than the whole workflow is allowed to run.";
   else if (p.code === "WF006" && /twice/.test(p.message)) text = "Two steps have the same id. Each id must be used once.";
   else if (p.code === "WF002" && /\bsecret|credential|password|token\b/i.test(p.message)) text = WHY.WF017;
+  else if (/^\/run\/as/.test(p.path)) {
+    const as = ((def.run ?? {}) as Json).as as Json | undefined;
+    if (as?.kind === "creator" && !as.delegation) text = "Give the stored approval a name.";
+    else if (as?.kind === "service" && !as.identity) text = "Name the service identity this workflow runs as.";
+  }
   // the server's own words give the specific name or value; keep them as the detail when they add something
   const detail = p.message && !text.includes(p.message) ? p.message : "";
   return { code: p.code, text, detail, path: p.path, step, field };

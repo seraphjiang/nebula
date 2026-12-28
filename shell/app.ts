@@ -121,7 +121,7 @@ const nav = el("nav", "nb-sidebar nb-nav");
 nav.id = "nb-nav";
 nav.setAttribute("aria-label", "Main");
 nav.dataset.testid = "main-nav";
-const brand = el("h1", "nb-brand");
+const brand = el("div", "nb-brand"); // not a heading: the page has one H1 (P10-08)
 const mark = el("span", "nb-brand-mark");
 mark.append(iconEl("sparkles", 15));
 brand.append(mark, document.createTextNode("Nebula"));

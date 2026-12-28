@@ -7,6 +7,7 @@ import { logsLink, metricsLink, takePivot, tracesLink, validService, type Metric
 import { metricNames } from "../../../_shared/src/metric-names";
 import { pivot, type Hop } from "../../../_shared/src/journey";
 import { createScope } from "../../../_shared/src/scope-state";
+import { readPref } from "../../../_shared/src/prefs";
 import {
   buildTree, criticalPath, dependencyEdges, logRows, redRows, spansFromFrame, traceInfo, traceRows, visibleRows, selfTimeMs, TRACE_ID_RE,
   type Edge, type LogRow, type Node, type RedRow, type Span, type TraceInfo, type TraceRow,
@@ -104,8 +105,8 @@ export function createTrace(ctx: ExtensionContext, opts: { autoRun?: boolean; pr
         const list = (await ctx.data.listDatasources()) as Ds[];
         const usable = list.filter((d) => BACKENDS.includes(d.type as Backend));
         let saved: Partial<Record<Backend, Sources>> | undefined;
-        try { saved = await ctx.storage.get<Partial<Record<Backend, Sources>>>("user", CFG_KEY); } catch { /* storage is a convenience */ }
-        try { const p = await ctx.storage.get<typeof prefs>("user", PREFS_KEY); prefs = p && typeof p === "object" ? p : {}; } catch { /* same */ }
+        try { saved = await readPref<Partial<Record<Backend, Sources>>>(ctx, CFG_KEY); } catch { /* storage is a convenience */ }
+        try { const p = await readPref<typeof prefs>(ctx, PREFS_KEY); prefs = p && typeof p === "object" ? p : {}; } catch { /* same */ }
         const sources = structuredClone(DEFAULT_SOURCES);
         for (const b of BACKENDS) { const x = saved?.[b]; if (x && validSource(b, x.traces) && validSource(b, x.logs)) sources[b] = { traces: x.traces, logs: x.logs }; }
         const want = params?.get("ds");

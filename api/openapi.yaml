@@ -4030,6 +4030,7 @@ components:
         stateUntil: { type: string, format: date-time, description: When a pause ends. }
         expiresAt: { type: string, format: date-time }
         nextRun: { type: string, format: date-time, description: The next occurrence of the schedules (absent when the job does not run, or has none). }
+        workflowChanged: { type: boolean, description: "A workflow job that waits for approval: the workflow was edited or may run longer since the job was made. hash and policy.timeoutMs are then the values approval checks now" }
         notScheduled: { type: boolean, description: The clock refused this job (provider incident); it stays active but nothing will start it. }
         lastRun: { $ref: "#/components/schemas/SchedulerRun" }
     SchedulerHealth:

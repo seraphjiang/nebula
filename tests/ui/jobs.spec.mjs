@@ -101,7 +101,7 @@ test.describe("Jobs extension", () => {
   });
 
   test("a job that waits for approval is in the queue; approving shows what is approved and explains a conflict", async ({ browser }, testInfo) => {
-    const pending = { id: "wait1", name: "Waiting job", kind: "heartbeat", state: "pending_review", stateReason: "binding_not_approved", hash: "h1", schedules: [{ type: "interval", everySec: 86400 }], policy: { retryMax: 2, timeoutMs: 600000 } };
+    const pending = { id: "wait1", name: "Waiting job", kind: "heartbeat", state: "pending_review", stateReason: "binding_not_approved", hash: "h1", workflowChanged: true, schedules: [{ type: "interval", everySec: 86400 }], policy: { retryMax: 2, timeoutMs: 600000 } };
     const { page, context } = await open(browser, "/");
     let posted = null;
     await page.route("**/v1/jobs", async (r) => { if (r.request().method() !== "GET") return r.continue(); const res = await r.fetch(); const j = await res.json(); await r.fulfill({ response: res, json: { ...j, items: [...j.items, pending] } }); });
@@ -112,6 +112,7 @@ test.describe("Jobs extension", () => {
     await page.getByTestId("approve-wait1").click();
     await expect(page.getByTestId("approve-facts")).toContainText("Every day");
     await expect(page.getByTestId("approve-facts")).toContainText("10 min");
+    await expect(page.getByTestId("workflow-changed")).toContainText("current version"); // R85-02
     await page.getByTestId("approve-confirm").click();
     await expect(page.getByTestId("approve-error")).toContainText("changed this job after you opened it");
     expect(posted).toEqual({ hash: "h1" });

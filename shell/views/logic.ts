@@ -16,7 +16,7 @@ export function permDiff(granted: readonly string[] = [], requested: readonly st
 export interface PermContext { firstParty?: boolean; vizOnly?: boolean }
 const PERM_TEXT: [RegExp, (m: RegExpExecArray, o?: PermContext) => string][] = [
   [/^kv$/, () => "Keep its own small key/value data"],
-  [/^datasource:(.+)$/, (m) => `Query the data source "${m[1]}"`],
+  [/^datasource:(.+)$/, (m) => (m[1] === "*" ? "Query all data sources" : `Query the data source "${m[1]}"`)],
   [/^http:(.+)$/, (m) => `Call ${m[1]} over the network`],
   [/^events:(.+)$/, (m) => `Listen to the "${m[1]}" event`],
   [/^secret:(.+)$/, (m) => `Use the stored secret "${m[1]}"`],

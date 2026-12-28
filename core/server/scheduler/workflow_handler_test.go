@@ -383,3 +383,36 @@ func errDetail(err error) string {
 	}
 	return b.String()
 }
+
+// R85-02: a workflow edited after the job was made must not make the job impossible to approve: the view carries the hash approval checks now.
+func TestJobOfAnEditedWorkflowCanBeApprovedWithTheViewHash(t *testing.T) {
+	e := newEnv(t, withRunner(&fakeRunner{}))
+	e.workflow("A", "alice", "nightly", "sha256:wf1")
+	e.wf.setRuntime("A", "nightly", time.Minute)
+	alice := e.person("A", "alice", "editor")
+	j, err := e.s.CreateJob(alice, wfSpec("nightly"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := e.s.view(alice, j, false); v.WorkflowChanged || v.Hash != j.Hash {
+		t.Fatalf("unchanged workflow: %+v", v)
+	}
+	e.wf.set("A", "nightly", "sha256:wf2")
+	e.wf.setRuntime("A", "nightly", 45*time.Minute)
+	stale, err := e.s.GetJob(alice, j.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := e.s.view(alice, stale, false)
+	if !v.WorkflowChanged || v.Hash == stale.Hash || v.Policy.TimeoutMs != (45*time.Minute+workflowTimeoutGrace).Milliseconds() {
+		t.Fatalf("view: %+v", v)
+	}
+	_, err = e.s.ApproveJob(alice, j.ID, stale.Hash)
+	if status(err) != 409 || !strings.Contains(errDetail(err), v.Hash) {
+		t.Fatalf("old hash: want 409 naming the current hash, got %v / %q", err, errDetail(err))
+	}
+	got, err := e.s.ApproveJob(alice, j.ID, v.Hash)
+	if err != nil || got.State != StateActive || got.WorkflowHash != "sha256:wf2" {
+		t.Fatalf("%v %+v", err, got)
+	}
+}

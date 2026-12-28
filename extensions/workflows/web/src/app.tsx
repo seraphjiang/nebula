@@ -8,7 +8,7 @@ import { Editor } from "./editor";
 import { History, RunBadge, RunView, StartForm } from "./run";
 import { Who } from "./who";
 import { wfPath, blankWorkflow, can, clone, plainProblem, said, slugify, tidyProblems, type Access, type Def, type Path, type Plain, type Said } from "./model";
-import type { Api, RunRec, WorkflowRow } from "./store";
+import type { Api, DataSourceRef, RunRec, WorkflowRow } from "./store";
 
 export type Tab = "edit" | "run" | "runs" | "who";
 /** Edits that are not saved yet, kept while the person moves between the tabs (each tab is its own route and mounts the page again). */
@@ -109,7 +109,7 @@ export function WorkflowPage({ api, id, tab, runId, nav, drafts }: { api: Api; i
   const [startErr, setStartErr] = useState<Said | null>(null);
   const [tick, setTick] = useState(0);
   const [going, setGoing] = useState(false);
-  const [ds, setDs] = useState<string[]>([]);
+  const [ds, setDs] = useState<DataSourceRef[]>([]);
   const dirty = !!def && JSON.stringify(def) !== saved;
   useEffect(() => { if (def) drafts.set(key, { def, version, saved }); }, [def, version, saved]);
 
@@ -202,7 +202,7 @@ export function WorkflowPage({ api, id, tab, runId, nav, drafts }: { api: Api; i
           </>}</>} />
       {saveErr && <Alert tone="danger"><span data-testid="save-error">{saveErr.text}</span>{saveErr.status === 409 && <> <Button size="sm" variant="outline" onClick={() => { drafts.delete(key); setDef(null); void load(); }}>Reload</Button></>}</Alert>}
       {note && <Alert tone="success"><span data-testid="save-note">{note}</span></Alert>}
-      {tab === "edit" && blocking && canWrite && (hideProblems ? <p class="wf-note" data-testid="save-blocked">Give the workflow a title to begin.</p> : <p class="wf-note" data-testid="save-blocked">Saving is off until the problems below are fixed.</p>)}
+      {tab === "edit" && blocking && canWrite && (hideProblems ? <p class="wf-note" data-testid="save-blocked">Give the workflow a title to begin.{etab !== "settings" && <> <Button size="sm" variant="ghost" onClick={() => setEtab("settings")} data-testid="go-settings">Open Settings</Button></>}</p> : <p class="wf-note" data-testid="save-blocked">Saving is off until the problems below are fixed.</p>)}
       <Tabs label="Workflow" value={tab} onChange={toTab} tabs={tabs.map((t) => ({ id: t.id, label: t.label, content: t.id === tab ? <div class="wf-body">{body}</div> : null }))} />
       <Dialog open={del} onClose={() => setDel(false)} title="Delete this workflow?" description={`"${title}" is removed for everyone. Runs in progress are cancelled. Past runs are kept for a while, then removed.`}
         actions={<><Button variant="ghost" onClick={() => setDel(false)}>Keep it</Button><Button variant="danger" loading={busy} onClick={() => void remove()} data-testid="wf-delete-confirm">Delete workflow</Button></>} />

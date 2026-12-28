@@ -131,12 +131,27 @@ type JobView struct {
 	NextRun      *time.Time `json:"nextRun,omitempty"`
 	NotScheduled bool       `json:"notScheduled,omitempty"`
 	LastRun      *Run       `json:"lastRun,omitempty"`
+	// WorkflowChanged: the workflow was edited (or may run longer) since the job was made or last approved. The hash and time limit of the view
+	// are then the ones approval checks now, so a person approves what would run (R85-02).
+	WorkflowChanged bool `json:"workflowChanged,omitempty"`
 }
 
 // view adds the next occurrence (only for a job that can run: active, in its lifetime), whether the clock refused it, and the last run
 // (without its result and error text, which a list does not need and a reader may not see: the run history applies that rule).
 func (s *Service) view(ctx context.Context, j *Job, withLast bool) *JobView {
 	v := &JobView{Job: j}
+	if j.Kind == KindWorkflowRun && j.State == StatePendingReview {
+		if wp, err := parseWorkflowParams(j.Params); err == nil {
+			if wh, timeout, err := s.liveWorkflow(ctx, j.Tenant, j, wp); err == nil {
+				cp := *j
+				cp.Policy.TimeoutMs = timeout
+				if h := HashJob(&cp, wh); h != j.Hash {
+					cp.Hash, cp.WorkflowHash = h, wh
+					v.Job, v.WorkflowChanged = &cp, true
+				}
+			}
+		}
+	}
 	now := s.o.Now()
 	if j.State == StateActive && (j.ExpiresAt.IsZero() || now.Before(j.ExpiresAt)) {
 		var best time.Time

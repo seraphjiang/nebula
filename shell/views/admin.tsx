@@ -40,7 +40,7 @@ function useAction() {
 
 function ScanNote(p: { sec: Ext["security"]; phase?: "before-install" | "review"; mode?: string }) {
   const l = scanSentence(p.sec, p.phase ?? "review", p.mode);
-  return <p class="nbv-note nbv-note-scan" data-testid="scan-note" data-tone={l.tone}><span class="nb-dot" data-tone={l.tone === "neutral" ? undefined : l.tone} aria-hidden="true" />{l.text}</p>;
+  return <p class="nbv-note nbv-note-scan" data-testid="scan-note" data-tone={l.tone}>{l.tone !== "neutral" && <span class="nb-dot" data-tone={l.tone} aria-hidden="true" />}{l.text}</p>;
 }
 
 function ApproveDialog(p: { ext: Ext; o: Ops; onClose(): void; onDone(msg: string): void }) {
@@ -248,7 +248,7 @@ function InstallDialog(p: { scanMode?: string; entry: StoreEntry; o: Ops; onClos
       {entry.description && <p>{entry.description}</p>}
       <ScanNote sec={undefined} phase="before-install" mode={p.scanMode} />
       <h3>Permissions it will be granted</h3>
-      <PermList perms={requested} firstParty={isFirstPartyId(entry.id)} />
+      <PermList perms={requested} firstParty={isFirstPartyId(entry.id)} fold={4} />
       <InstallDeps plan={plan} />
       {!signed && (
         <label class="nbv-check"><input type="checkbox" checked={accept} data-testid="install-unsigned-ack" onChange={(e) => setAccept((e.target as HTMLInputElement).checked)} />
@@ -436,7 +436,7 @@ export function AdminExtensions(p: { help?: () => HelpApi | undefined; api: Api;
         <Tabs label="Extension administration" variant={p.embedded ? "pill" : "line"} value={tab} onChange={setTab} tabs={[
           { id: "installed", label: "Installed", content: <InstalledTab o={o} version={version} changed={bump} /> },
           { id: "store", label: "Store", content: <StoreTab scanMode={mode} o={o} version={version} onInstalled={(r) => {
-            bump(); setTab("installed");
+            bump(); // stay on the Store tab: the row is marked Installed and the place in the list is kept (P10-10)
             if (r.ok && r.active && p.reload) { try { sessionStorage.setItem(FLASH, r.message); } catch { /* no storage: the page just reloads */ } p.reload(); }
           }} /> },
           { id: "revocations", label: "Revocations", content: <RevocationsTab o={o} /> },

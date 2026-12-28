@@ -2,6 +2,7 @@
 // The form edits plain data through the helpers of model.ts; the server's validation (POST /v1/workflows/validate) comes in as `problems`.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Alert, Badge, Button, Checkbox, Dialog, Icon, Input, Select, Tabs } from "@nebula/ui";
+import type { DataSourceRef } from "./store";
 import {
   COMMON_FIELDS, KINDS, KIND_BY_TYPE, PARAM_TYPES, RUN_AS, enumText, getAt, getField, insertStep, keyOf, kindLabel, moveStep, newStep, paramRows, parseEnum, parseField, problemsFor, problemsUnder, slugify,
   readField, removeStep, setAt, setField, slotsOf, stepName, stepSummary, walk, type Def, type Field, type Json, type Path, type Plain, type Slot,
@@ -11,7 +12,7 @@ const same = (a: Path | null, b: Path | null) => !!a && !!b && keyOf(a) === keyO
 
 export interface EditorProps {
   def: Def; onChange: (d: Def) => void; problems: Plain[]; hidden?: boolean; checking: boolean; readOnly: boolean; isNew: boolean;
-  datasources: string[]; sel: Path | null; onSel: (p: Path | null) => void;
+  datasources: DataSourceRef[]; sel: Path | null; onSel: (p: Path | null) => void;
 }
 
 // ---------- problems ----------
@@ -94,7 +95,7 @@ export function Outline(p: EditorProps) {
 
 // ---------- inspector ----------
 
-function FieldInput({ f, def, path, ro, onChange, datasources, probs }: { f: Field; def: Def; path: Path; ro: boolean; onChange: (d: Def) => void; datasources: string[]; probs: Plain[] }) {
+function FieldInput({ f, def, path, ro, onChange, datasources, probs }: { f: Field; def: Def; path: Path; ro: boolean; onChange: (d: Def) => void; datasources: DataSourceRef[]; probs: Plain[] }) {
   const stored = readField(def, path, f);
   const [text, setText] = useState(stored);
   const [bad, setBad] = useState("");
@@ -117,12 +118,18 @@ function FieldInput({ f, def, path, ro, onChange, datasources, probs }: { f: Fie
       </div>
     );
   }
+  // P10-11: a data source is chosen by its name; the id is what the definition stores. Without a list (no right to read it) the id is typed.
+  if (f.datalist === "datasources" && datasources.length > 0) {
+    const cur = String(text), known = datasources.some((d) => d.id === cur);
+    return <Select {...common} hint={undefined} value={cur} options={[{ value: "", label: "Choose a data source" }, ...(cur && !known ? [{ value: cur, label: `${cur} (not in the list)` }] : []), ...datasources.map((d) => ({ value: d.id, label: d.name }))]}
+      onChange={(e: Event) => { const v = (e.target as HTMLSelectElement).value; setText(v); commit(v); }} />;
+  }
   const list = f.datalist ? `${id}-l` : undefined;
   return (
     <>
       <Input {...common} type={f.kind === "int" ? "text" : "text"} inputMode={f.kind === "int" ? "numeric" : undefined} list={list} value={String(text)} autocomplete="off"
         onInput={(e: Event) => setText((e.target as HTMLInputElement).value)} onBlur={() => commit(String(text))} onKeyDown={(e: KeyboardEvent) => { if (e.key === "Enter") commit(String(text)); }} />
-      {list && <datalist id={list}>{(f.datalist === "datasources" ? datasources : ["promql", "sql", "ppl", "logql", "kql"]).map((o) => <option key={o} value={o} />)}</datalist>}
+      {list && <datalist id={list}>{(f.datalist === "datasources" ? datasources.map((d) => d.id) : ["promql", "sql", "ppl", "logql", "kql"]).map((o) => <option key={o} value={o} />)}</datalist>}
     </>
   );
 }
@@ -140,11 +147,13 @@ export function Inspector({ p }: { p: EditorProps }) {
   const i = Number(path[path.length - 1]), listArr = getAt(p.def, path.slice(0, -1)) as unknown[];
   const move = (d: -1 | 1) => { const r = moveStep(p.def, path, d); p.onChange(r.def); p.onSel(r.path); };
   const fields = [{ key: "id", label: "Step id", kind: "text" as const, required: true, hint: "Lowercase letters, digits, - and _. Used to refer to this step's result." }, ...(kind?.fields ?? []), ...COMMON_FIELDS];
+  // a problem is printed once: beside its field when the form has one, else here; the list under the editor stays the one place that counts them all (P10-11)
+  const loose = mine.filter((m) => !fields.some((f) => m.field === f.key || m.field.startsWith(f.key + ".")));
   return (
     <section class="wf-insp" data-testid="inspector" aria-labelledby="wf-insp-h">
       <h3 id="wf-insp-h" class="wf-insp-h" tabIndex={-1} ref={head}>{stepName(step)}</h3>
       <p class="wf-note">{kind?.what}</p>
-      {mine.length > 0 && <div class="wf-insp-probs" data-testid="step-problems">{mine.map((m, k) => <Alert key={k} tone="danger"><span title={`Rule ${m.code}`}>{m.text}</span>{m.detail && <details class="wf-prob-more"><summary>Details</summary><span class="wf-prob-detail">{m.detail}</span></details>}</Alert>)}</div>}
+      {loose.length > 0 && <div class="wf-insp-probs" data-testid="step-problems">{loose.map((m, k) => <Alert key={k} tone="danger"><span title={`Rule ${m.code}`}>{m.text}</span>{m.detail && <details class="wf-prob-more"><summary>Details</summary><span class="wf-prob-detail">{m.detail}</span></details>}</Alert>)}</div>}
       <div class="wf-fields" key={keyOf(path)}>
         {fields.map((f) => <FieldInput key={f.key} f={f} def={p.def} path={path} ro={ro} onChange={p.onChange} datasources={p.datasources} probs={mine} />)}
       </div>
@@ -253,8 +262,8 @@ export function Settings({ def, onChange, ro, isNew }: { def: Def; onChange: (d:
       <h3 class="wf-h4">Who it runs as</h3>
       <div class="wf-fields">
         <Select label="Runs as" value={kind} disabled={ro} data-testid="run-as" options={RUN_AS.map((r) => ({ value: r.kind, label: r.label }))} hint={RUN_AS.find((r) => r.kind === kind)?.what} onChange={(e: Event) => setAs((e.target as HTMLSelectElement).value)} />
-        {kind === "creator" && <Input label="Name of the stored approval" value={String(as.delegation ?? "")} disabled={ro} data-testid="run-as-delegation" hint="Approve it on the Who can run it tab after saving." onInput={(e: Event) => onChange(setAt(def, ["run", "as", "delegation"], (e.target as HTMLInputElement).value))} />}
-        {kind === "service" && <Input label="Service identity" value={String(as.identity ?? "")} disabled={ro} data-testid="run-as-identity" onInput={(e: Event) => onChange(setAt(def, ["run", "as", "identity"], (e.target as HTMLInputElement).value))} />}
+        {kind === "creator" && <Input label="Name of the stored approval" required value={String(as.delegation ?? "")} disabled={ro} data-testid="run-as-delegation" hint="Give it a short name, such as nightly-report. You approve it on the Who can run it tab after saving." onInput={(e: Event) => onChange(setAt(def, ["run", "as", "delegation"], (e.target as HTMLInputElement).value))} />}
+        {kind === "service" && <Input label="Service identity" required hint="The name of the service identity that runs it." value={String(as.identity ?? "")} disabled={ro} data-testid="run-as-identity" onInput={(e: Event) => onChange(setAt(def, ["run", "as", "identity"], (e.target as HTMLInputElement).value))} />}
       </div>
       <h3 class="wf-h4">Limits and ways to start</h3>
       <div class="wf-fields">
