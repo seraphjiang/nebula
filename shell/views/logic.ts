@@ -26,7 +26,7 @@ const PERM_TEXT: [RegExp, (m: RegExpExecArray, o?: PermContext) => string][] = [
   [/^page:context$/, () => "Describe the page you are on (route, versions, window size, errors) after a click or key press. You are told each time. Data other extensions publish about the page is shared only if you agree in a dialog the shell shows"],
   [/^journey:emit$/, () => "Record steps of what you do on its pages (page, action, expected and observed result; no typed text or data values) when the administrator turns journey recording on"],
   [/^access:share$/, () => "Change who can open your documents (share them with people or with everyone), as you, from its own pages"],
-  [/^access:admin$/, () => "Change who has which role in the workspace (groups, members, roles and role assignments), as you, from its own pages. Only for an administrator"],
+  [/^access:admin$/, () => "Change who has which role in the workspace (people, groups, members, roles and role assignments), as you, from its own pages. Only for an administrator"],
   [/^help:viewer$/, () => "Show the help pages of the product (the help window that opens from the Help button and the ? key)"],
   [/^viz:render$/, (_m, o) => o?.firstParty === true
     ? "Can see the data shown in panels of its types"

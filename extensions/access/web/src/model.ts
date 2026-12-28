@@ -156,12 +156,15 @@ export interface Step { op: "put" | "delete"; kind: "user" | "group"; principal:
 export function currentLevels(s: Subject, dir: Directory): string[] {
   return dir.bindings.filter((b) => b.kind === s.kind && b.principal === s.id && LEVEL_ROLES.includes(b.role)).map((b) => b.role);
 }
-/** Steps that make `target` (a built-in role name, or null for none) the only built-in level bound to the subject. The new binding comes first so nobody is left without access in between. */
+/** Steps that make `target` (a built-in role name, or null for none) the only built-in level bound to the subject. The new binding comes first so nobody is left without access in between; the old ones go afterwards, admin last. */
 export function planLevel(s: Subject, target: string | null, dir: Directory): Step[] {
   const now = currentLevels(s, dir);
   const steps: Step[] = [];
   if (target && !now.includes(target)) steps.push({ op: "put", kind: s.kind, principal: s.id, role: target });
-  for (const r of now) if (r !== target) steps.push({ op: "delete", kind: s.kind, principal: s.id, role: r });
+  // R60-03: deletes run last and the binding that carries administrator goes last of all. When the administrator demotes themselves, that delete
+  // is the one that takes away their right to make the others, so every other step has already happened when it runs.
+  const old = now.filter((r) => r !== target).sort((a, b) => Number(a === "admin") - Number(b === "admin"));
+  for (const r of old) steps.push({ op: "delete", kind: s.kind, principal: s.id, role: r });
   return steps;
 }
 
