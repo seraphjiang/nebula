@@ -17,6 +17,13 @@ func Reference(m *Model, everyoneWrite bool, p authz.Principal, action string, r
 	if !ok {
 		return false, true
 	}
+	all := []string{"visible", "read", "write", "delete", "share", "admin"}
+	if slices.Contains(td.Actions, authz.Execute) {
+		all = append(all, authz.Execute)
+	}
+	if action == authz.Execute && !slices.Contains(all, action) {
+		return false, true // the type has no such action
+	}
 	need := "write"
 	if action == authz.Visible || action == authz.Read {
 		need = "read"
@@ -24,7 +31,10 @@ func Reference(m *Model, everyoneWrite bool, p authz.Principal, action string, r
 	if action == authz.CreateShared {
 		need = "admin"
 	}
-	if !p.HasScope(need) {
+	if action == authz.Execute {
+		need = "run"
+	}
+	if !p.HasScope(need) && !(action == authz.Execute && p.Session) {
 		return false, false
 	}
 	typeLevel := action == authz.Create || action == authz.CreateShared
@@ -42,7 +52,7 @@ func Reference(m *Model, everyoneWrite bool, p authz.Principal, action string, r
 		}
 		for _, a := range rp.Actions {
 			if a == "*" {
-				for _, x := range []string{"visible", "read", "write", "delete", "share", "admin"} {
+				for _, x := range []string{"visible", "read", "write", "delete", "share", "admin"} { // never execute
 					set[x] = true
 				}
 			} else {
@@ -54,7 +64,7 @@ func Reference(m *Model, everyoneWrite bool, p authz.Principal, action string, r
 		return set[action], false
 	}
 	if owner != "" && owner == p.ID {
-		for _, x := range []string{"visible", "read", "write", "delete", "share", "admin"} {
+		for _, x := range all {
 			set[x] = true
 		}
 	}
@@ -70,7 +80,7 @@ func Reference(m *Model, everyoneWrite bool, p authz.Principal, action string, r
 				max = "read"
 			}
 			acts = slices.DeleteFunc(acts, func(a string) bool {
-				return max == "none" || max == "read" && a == "write" || a == "delete" || a == "share" || a == "admin"
+				return max == "none" || max == "read" && a == "write" || a == "delete" || a == "share" || a == "admin" || a == authz.Execute
 			})
 		}
 		for _, a := range acts {

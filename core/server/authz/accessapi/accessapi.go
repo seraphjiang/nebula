@@ -83,6 +83,7 @@ func Module(eng *authz.Engine, namer Namer, resolve Resolver) httpapi.Module {
 		return out, nil
 	}
 	return httpapi.Module{Name: "access", Handlers: map[string]httpapi.Handler{
+		"listAccessTypes": typesHandler(eng),
 		"getResourceAccess": func(ctx context.Context, r *httpapi.Request) (any, error) {
 			ap, rf, err := ref(ctx, r)
 			if err != nil {
