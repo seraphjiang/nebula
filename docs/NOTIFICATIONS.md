@@ -173,7 +173,7 @@ For messages whose absence would hide an incident: scheduler lag (dead man's swi
 - Does not pass the routing policy, rule evaluation, silences, per rule pauses or the scheduler; does not depend on the alerting extension being enabled.
 - Cannot be silenced by a rule matcher; an admin may silence a named system signal for at most 4 hours (audited, step-up), and the banner stays.
 - Rate limited by signal (one per signal per 15 minutes, repeated daily while the condition persists), bounded template set (core constants), no data values.
-- If the system channel itself fails, the failure is a banner on Home and a `/healthz` field (`notify: degraded`), not a loop of attempts.
+- If the system channel itself fails, the failure is a banner on Home, read from the `degraded` flag of the authenticated channel list (per workspace; `/healthz` stays instance wide and never shows one workspace's state, R89-03), not a loop of attempts.
 
 ## 13. Delivery pipeline
 

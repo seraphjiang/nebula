@@ -67,6 +67,10 @@ type Options struct {
 	Sleep func(ctx context.Context, d time.Duration)
 	Now   func() time.Time
 	Log   *slog.Logger
+	// OnAuthority is told, after the change is stored, that an identity or a binding of the workspace lost or changed authority (disable, revoke,
+	// revoke credentials, enable, unbind, expiry, a level cap). The scheduler uses it to stop runs that are executing under that authority
+	// (X35.2f) without waiting for its sweep. It must return quickly; nil: nothing is told.
+	OnAuthority func(tenantID string)
 	// FailDelay is the delay added to a failing request once its kid is under a flood (default 500 ms).
 	FailDelay time.Duration
 }
@@ -685,7 +689,15 @@ func (s *Service) setState(ctx context.Context, p tenant.Principal, id, action s
 	if err != nil {
 		return nil, mapErr(err)
 	}
+	s.authorityChanged(p.TenantID)
 	return x, nil
+}
+
+// authorityChanged tells the subscriber (Options.OnAuthority) that something of the workspace ended or changed.
+func (s *Service) authorityChanged(tenantID string) {
+	if s.o.OnAuthority != nil {
+		s.o.OnAuthority(tenantID)
+	}
 }
 
 // Sweep persists expiry (an identity past expiresAt becomes `expired`, its credentials stop working because the record check already says so)
@@ -704,6 +716,7 @@ func (s *Service) Sweep(ctx context.Context) (int, error) {
 		}
 		s.auditSystem(ctx, x.Tenant, "serviceidentity.expire", "serviceidentity/"+x.ID, "ok", map[string]any{"expiresAt": x.ExpiresAt.Format(time.RFC3339)})
 		_ = s.o.Authz.BumpEpoch(ctx, x.Tenant)
+		s.authorityChanged(x.Tenant)
 		n++
 	}
 	return n, nil

@@ -438,10 +438,14 @@ func (s *Service) Unbind(ctx context.Context, kind, id string) error {
 	if err := holdsToStop(p, owner, b.Scopes, b.Datasources); err != nil { // R87-01
 		return err
 	}
-	return mapErr(s.auditThen(ctx, audit.Entry{Action: "serviceidentity.unbind", Target: "serviceidentity/" + b.Identity, Detail: map[string]any{"subject": kind + "/" + id}}, func() error {
+	err = mapErr(s.auditThen(ctx, audit.Entry{Action: "serviceidentity.unbind", Target: "serviceidentity/" + b.Identity, Detail: map[string]any{"subject": kind + "/" + id}}, func() error {
 		_, err := s.db.ExecContext(ctx, `UPDATE si_binding SET state=?, reason='unbound', version=version+1 WHERE tenant=? AND subject_kind=? AND subject_id=?`, BindingRevoked, p.TenantID, kind, id)
 		return err
 	}))
+	if err == nil {
+		s.authorityChanged(p.TenantID)
+	}
+	return err
 }
 
 // GetBinding returns the binding of a subject: the identity's `read` right is needed (metadata only, never a hash of a secret: there is none).

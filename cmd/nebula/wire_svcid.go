@@ -37,7 +37,7 @@ func init() {
 	config.Default.RegisterSecurity("serviceidentity.credentials", config.FalseIsStricter().EnableGated())
 	RegisterServeModule(ServeModule{Name: "svcid", Flags: func(*flag.FlagSet) func(ServeEnv) (httpapi.Module, io.Closer, error) {
 		return func(env ServeEnv) (httpapi.Module, io.Closer, error) {
-			o := svcid.Options{Log: env.Log}
+			o := svcid.Options{Log: env.Log, OnAuthority: recheckSchedulerTenant} // a run that is executing stops when its authority ends (X35.2f)
 			if env.Services != nil {
 				o.Authz = env.Services.Authz
 				if env.Services.Audit != nil {

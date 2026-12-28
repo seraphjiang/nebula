@@ -9,6 +9,7 @@ import (
 	"nebula.dev/nebula/core/server/apierr"
 	"nebula.dev/nebula/core/server/httpapi"
 	"nebula.dev/nebula/core/server/notify"
+	"nebula.dev/nebula/core/server/tenant"
 )
 
 func decode(r *httpapi.Request, v any) error {
@@ -30,7 +31,11 @@ func Module(s *notify.Service) httpapi.Module {
 			if err != nil {
 				return nil, err
 			}
-			return map[string]any{"items": items}, nil
+			out := map[string]any{"items": items, "degraded": false}
+			if p, ok := tenant.PrincipalFrom(ctx); ok {
+				out["degraded"] = s.Degraded(ctx, p.TenantID) // a system notice of this workspace could not be delivered (the banner on Home)
+			}
+			return out, nil
 		},
 		"createNotifyChannel": func(ctx context.Context, r *httpapi.Request) (any, error) {
 			var b notify.CreateRequest

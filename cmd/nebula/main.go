@@ -285,7 +285,9 @@ func serve(args []string) error {
 		return errors.New("no authentication configured: use --dev, --tokens-file, --proxy-secret-file or --auth")
 	}
 	auth = hooks.wrapAuth(auth)
-	srv, err := httpapi.New(httpapi.Config{Version: version, HealthVersion: cfg.Bool("server.health_version"), Degraded: func() bool { return cfg.Degraded() || (currentNotify != nil && currentNotify.DegradedAny()) }, BasePath: basePath, ShellDir: cfg.String("server.shell_dir"), Auth: auth, Logger: log, Modules: mods, ResourceMetadataURL: hooks.resourceMetadata}, sp, svc, cat)
+	srv, err := httpapi.New(httpapi.Config{Version: version, HealthVersion: cfg.Bool("server.health_version"), Degraded: func() bool {
+		return cfg.Degraded() || schedulerLagDegraded() // only instance wide conditions (R89-03)
+	}, BasePath: basePath, ShellDir: cfg.String("server.shell_dir"), Auth: auth, Logger: log, Modules: mods, ResourceMetadataURL: hooks.resourceMetadata}, sp, svc, cat)
 	if err != nil {
 		return err
 	}

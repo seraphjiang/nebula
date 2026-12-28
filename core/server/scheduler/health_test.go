@@ -91,3 +91,86 @@ func TestAPausedJobIsNotLate(t *testing.T) {
 		t.Fatalf("%+v", h)
 	}
 }
+
+func TestMetricsCountFailedDeniedAndMissed(t *testing.T) {
+	h := HandlerFunc(func(context.Context, *Job, *Run) (any, error) { return nil, Permanent("boom", "it failed") })
+	e := newEnv(t, withHandler(h))
+	a := e.person("A", "alice", "editor")
+	j := e.heartbeat(a, "*/10 * * * *")
+	e.run(a, j.ID, "k1")
+	e.drain()
+	if m := e.s.Metrics("A"); m.RunsFailed != 1 || m.RunsDenied != 0 {
+		t.Fatalf("%+v", m)
+	}
+	if m := e.s.Metrics("B"); m != (Metrics{}) {
+		t.Fatalf("another tenant sees counts: %+v", m)
+	}
+	// occurrences nobody delivered
+	e.advance(3 * time.Hour)
+	e.s.Sweep(context.Background())
+	e.drain()
+	if m := e.s.Metrics("A"); m.OccurrencesMissed == 0 {
+		t.Fatalf("%+v", m)
+	}
+}
+
+func TestRecheckTenantStopsOnlyRunsOfThatTenant(t *testing.T) {
+	f := &fakeRunner{block: make(chan struct{})}
+	e := newEnv(t, withRunner(f))
+	j, alice := wfJob(t, e, &Policy{RetryMax: 0, Concurrency: "queue", Missed: "skip", TimeoutMs: 60000})
+	r := e.run(alice, j.ID, "k1")
+	e.s.Dispatch()
+	waitFor(t, func() bool { return f.n() == 1 })
+	e.people.mu.Lock()
+	delete(e.people.m, "A/alice")
+	e.people.mu.Unlock()
+	e.s.RecheckTenant(context.Background(), "B") // another workspace: nothing happens
+	time.Sleep(20 * time.Millisecond)
+	if e.state("A", r.ID).State != RunRunning {
+		t.Fatal("a recheck of another workspace stopped the run")
+	}
+	e.s.RecheckTenant(context.Background(), "A")
+	e.s.WaitIdle()
+	if g := e.state("A", r.ID); g.State != RunCancelled || g.ErrorCode != "authority_lost" {
+		t.Fatalf("%+v", g)
+	}
+}
+
+// R89-03: the lag of one workspace is its own; only a clock that is late for every workspace with scheduled jobs is an instance condition.
+func TestOnlyAnInstanceWideLagIsInstanceWide(t *testing.T) {
+	e := newEnv(t)
+	a := e.person("A", "alice", "editor")
+	b := e.person("B", "bob", "editor")
+	ja := e.heartbeat(a, "*/10 * * * *")
+	jb := e.heartbeat(b, "*/10 * * * *")
+	ctx := context.Background()
+	e.s.Sweep(ctx)
+	kidB, secB := e.issue("B", "mock")
+	for i := 0; i < 50; i++ { // B's clock delivers, A's is silent
+		e.advance(time.Minute)
+		if e.now().Minute()%10 == 0 {
+			if _, err := e.trigger("B", kidB, secB, jb.ID, e.now().Truncate(time.Minute), "10.0.0.1"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		e.s.Sweep(ctx)
+	}
+	if h := e.s.LagHealth("A"); h.State == LagOK {
+		t.Fatalf("A should be late: %+v", h)
+	}
+	if h := e.s.LagHealth("B"); h.State != LagOK {
+		t.Fatalf("B delivers: %+v", h)
+	}
+	if e.s.LagInstanceWide() {
+		t.Fatal("one workspace's lag was taken for an instance condition")
+	}
+	_ = ja
+	// now B goes silent too
+	for i := 0; i < 50; i++ {
+		e.advance(time.Minute)
+		e.s.Sweep(ctx)
+	}
+	if !e.s.LagInstanceWide() {
+		t.Fatalf("every workspace is late: A %+v B %+v", e.s.LagHealth("A"), e.s.LagHealth("B"))
+	}
+}

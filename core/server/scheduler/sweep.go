@@ -205,6 +205,7 @@ func (s *Service) missedPass(ctx context.Context, j *Job, now time.Time) {
 		s.setJob(ctx, j, func(x *Job) { x.CheckedUntil = dueEnd })
 		return
 	}
+	s.met.add(j.Tenant, func(x *Metrics) { x.OccurrencesMissed += m.Count })
 	newest := m.Newest
 	run := []time.Time{}
 	missed := []time.Time{}

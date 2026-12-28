@@ -157,6 +157,9 @@ func (s *Service) SweepLevel(ctx context.Context) (LevelSweep, error) {
 		if changed && s.o.Authz != nil {
 			_ = s.o.Authz.BumpEpoch(ctx, tn)
 		}
+		if changed {
+			s.authorityChanged(tn)
+		}
 	}
 	return total, nil
 }

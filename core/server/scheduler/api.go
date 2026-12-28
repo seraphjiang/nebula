@@ -32,7 +32,7 @@ func (s *Service) Module() httpapi.Module {
 				out = append(out, s.view(ctx, j, true))
 			}
 			p, _ := principalOf(ctx)
-			return map[string]any{"items": out, "health": s.ProviderHealth(p.TenantID)}, nil
+			return map[string]any{"items": out, "health": s.ProviderHealth(p.TenantID), "lag": s.LagHealth(p.TenantID), "metrics": s.Metrics(p.TenantID)}, nil
 		},
 		"approveJob": func(ctx context.Context, r *httpapi.Request) (any, error) {
 			var b struct {

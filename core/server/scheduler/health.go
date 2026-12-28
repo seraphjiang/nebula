@@ -35,9 +35,10 @@ type LagHealth struct {
 }
 
 type lagTable struct {
-	mu    sync.Mutex
-	by    map[string]LagHealth
-	since map[string]time.Time // job id: when the sweep first saw it active; an occurrence before that (a pause, a start of the server) is not lag
+	mu        sync.Mutex
+	by        map[string]LagHealth
+	scheduled map[string]bool      // tenants that have at least one active scheduled job (what "the whole instance" is measured over)
+	since     map[string]time.Time // job id: when the sweep first saw it active; an occurrence before that (a pause, a start of the server) is not lag
 }
 
 // LagHealth returns the last computed state of a tenant (ok before the first sweep).
@@ -48,6 +49,22 @@ func (s *Service) LagHealth(tenantID string) LagHealth {
 		return h
 	}
 	return LagHealth{State: LagOK}
+}
+
+// LagInstanceWide says whether the clock is late or down for the whole instance: at least one workspace has scheduled jobs and every one of
+// them is late or down. This, and nothing narrower, may turn the unauthenticated /healthz status to degraded (R89-03): one workspace's
+// condition is read by that workspace on an authenticated route (`lag` of GET /v1/jobs).
+func (s *Service) LagInstanceWide() bool {
+	s.lag.mu.Lock()
+	defer s.lag.mu.Unlock()
+	n := 0
+	for tn := range s.lag.scheduled {
+		n++
+		if s.lag.by[tn].State == "" || s.lag.by[tn].State == LagOK {
+			return false
+		}
+	}
+	return n > 0
 }
 
 // LagOverall is the worst state over all tenants and the largest lag (the /healthz field).
@@ -78,9 +95,10 @@ func lagRank(s string) int {
 // lagPass computes the lag of every tenant from the jobs the sweep just read.
 func (s *Service) lagPass(ctx context.Context, jobs []*Job, now time.Time) {
 	type acc struct {
-		state string
-		lag   time.Duration
-		late  int
+		state  string
+		lag    time.Duration
+		late   int
+		active int
 	}
 	by := map[string]*acc{}
 	for _, j := range jobs {
@@ -104,6 +122,7 @@ func (s *Service) lagPass(ctx context.Context, jobs []*Job, now time.Time) {
 		}
 		since := s.lag.since[j.ID]
 		s.lag.mu.Unlock()
+		a.active++
 		lag, interval, ok := s.jobLag(ctx, j, now, since)
 		if !ok {
 			continue
@@ -125,7 +144,15 @@ func (s *Service) lagPass(ctx context.Context, jobs []*Job, now time.Time) {
 		}
 		a.lag = max(a.lag, lag)
 	}
+	s.lag.mu.Lock()
+	s.lag.scheduled = map[string]bool{}
+	s.lag.mu.Unlock()
 	for tn, a := range by {
+		if a.active > 0 {
+			s.lag.mu.Lock()
+			s.lag.scheduled[tn] = true
+			s.lag.mu.Unlock()
+		}
 		next := LagHealth{State: a.state, LagSeconds: int64(a.lag / time.Second), Jobs: a.late}
 		if a.state == LagOK {
 			next.LagSeconds = 0
@@ -203,4 +230,59 @@ func (s *Service) jobLag(ctx context.Context, j *Job, now, since time.Time) (lag
 		first = p
 	}
 	return max(now.Sub(first), 0), interval, true
+}
+
+// Metrics are the counters of a tenant since the server started, and its lag now: scheduler.runs_failed, scheduler.runs_denied,
+// scheduler.occurrences_missed and scheduler.lag_seconds (SCHEDULER 8). Counts only; no job name, no id.
+type Metrics struct {
+	RunsFailed        int64 `json:"runsFailed"`
+	RunsDenied        int64 `json:"runsDenied"`
+	OccurrencesMissed int64 `json:"occurrencesMissed"`
+	LagSeconds        int64 `json:"lagSeconds"`
+}
+
+type counters struct {
+	mu sync.Mutex
+	by map[string]*Metrics
+}
+
+func (c *counters) add(tenantID string, f func(*Metrics)) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.by == nil {
+		c.by = map[string]*Metrics{}
+	}
+	m := c.by[tenantID]
+	if m == nil {
+		m = &Metrics{}
+		c.by[tenantID] = m
+	}
+	f(m)
+}
+
+// Metrics returns the counters of a tenant.
+func (s *Service) Metrics(tenantID string) Metrics {
+	s.met.mu.Lock()
+	var m Metrics
+	if x := s.met.by[tenantID]; x != nil {
+		m = *x
+	}
+	s.met.mu.Unlock()
+	m.LagSeconds = s.LagHealth(tenantID).LagSeconds
+	return m
+}
+
+// RecheckTenant runs the authority check for every job of the tenant that has a run executing: the hook of the identity module, which says
+// "something of this workspace ended" without naming the job.
+func (s *Service) RecheckTenant(ctx context.Context, tenantID string) {
+	jobs, err := s.db.allJobs(ctx)
+	if err != nil {
+		return
+	}
+	now := s.o.Now()
+	for _, j := range jobs {
+		if j.Tenant == tenantID && s.hasRunning(j) {
+			s.sweepJob(ctx, j, now)
+		}
+	}
 }
