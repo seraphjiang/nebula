@@ -221,7 +221,9 @@ for (const [scheme, vp] of VIEWS) {
       // the dialog is centred, so it grows both ways: measure the field against the heading above it, not the page
       const head = p.getByRole("heading", { name: "Add a person or a group" });
       const top = async () => Math.round((await name.boundingBox()).y - (await head.boundingBox()).y);
-      const y0 = await top();
+      // under load the dialog can still be settling after the fill: take the reference once two reads agree
+      let y0 = await top();
+      await expect.poll(async () => { const y = await top(); const same = y === y0; y0 = y; return same; }, { intervals: [100, 100, 200, 400] }).toBe(true);
       await p.getByTestId("share-add").click();
       const err = p.getByTestId("share-error");
       await expect(err).toBeVisible();
