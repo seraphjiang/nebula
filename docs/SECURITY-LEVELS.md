@@ -34,11 +34,15 @@ A control has a direction; "more restrictive" is larger. The effective value is 
 | C11 | Decision cache staleness bound, multi node (`authz.cache_ttl` max) | 30 s | 10 s | 5 s | 2 s (single node is always exact) |
 | C12 | Journeys (`telemetry.journey.mode` ceiling) | as ADR 0003 (off in production, local in dev) | off in production, tenant may only tighten | off unless the tenant admin and the privacy statement are set | off |
 | C13 | AI model use (`ai.*`) | as ADR 0003, confirm once per session | same, plus payload class ceilings enforced | no third party provider without an egress statement per tenant | local or statement-covered providers only, confirm on every call |
-| C14 | Service identities | allowed, credential lifetime up to 1 year | lifetime up to 90 days, `use` grant required | up to 30 days, step-up on bind | up to 7 days, four eyes on bind |
+| C14 | Service identities (amended 2026-12-28 by ADR 0009, owner decision; R73-03) | allowed, credential lifetime up to 1 year, `use` grant required | lifetime up to 90 days, `use` grant required, step-up on bind | up to 30 days, step-up on bind | up to 7 days, four eyes on bind |
 | C15 | Access search and simulator (`access.search`) | admin and access-admin | same | exports need step-up | exports need four eyes, results capped |
 | C16 | Test and debug surfaces (`NEBULA_TEST_MODE`, `ui.devtools`) | refused off loopback, and refused on any start unless the operator sets `server.dev_local_only` as positive proof (R49-03b, R54-07, R56-01; `nebula dev` and the harness set it), which logs a SECURITY alarm; dev tokens and the test login also refuse forwarded-header, non-loopback or foreign-Host requests (the `nebula dev` supervisor answers 403 to them) | removed from production builds' routes | removed | removed, and `window.nebula.diagnostics` off |
 | C17 | API token lifetime ceiling | 1 year | 180 days | 90 days | 30 days |
 | C18 | Policy decision log | denies only | denies and sampled allows (1 percent) | denies and 10 percent | denies and all admin allows |
+| C19 | Scheduler minimum interval (`scheduler.min_interval_sec`; X35, SCHEDULER 11) | 30 s | 60 s | 300 s | 900 s |
+| C20 | Jobs per tenant (`scheduler.max_jobs`) | 500 | 200 | 100 | 50 |
+| C21 | Scheduler catch up (`scheduler.catch_up_window`, max runs) | 24 h, 10 | 1 h, 3 | 15 min, 1 | none (`skip` or `run_latest`) |
+| C22 | Job pause time limit (`until`) | 30 d | 30 d | 7 d | 24 h |
 
 Rules for adding a control: it needs a direction, a floor per level, a shadow evaluation (what would break), an entry in the impact report, and a test row (`docs/TESTING-SECURITY.md` section 4). A control cannot be added to a level retroactively in a way that breaks a running site: new controls appear first at the next major version with the floor at the lowest level where the site already conforms, and the release notes say so.
 

@@ -54,7 +54,7 @@ Each needs the user; the recommended default is what the design assumes and what
 11. **Pausing jobs.** Default: pause needs `write` on the job, a reason and an `until` (at most 30 days at `standard`, 7 at `strict`, 24 hours at `hardened`), is audited and shown on Home; an agent may pause only with approval (R43-03). Alternative: indefinite pause allowed for admins.
 12. **Agent tools for identities.** Default: agents may list, and with approval disable or revoke; agents may not issue or rotate credentials, widen scopes, grant `use`, approve a binding or touch trigger keys (session only, step-up). Alternative: no write tools at all.
 13. **Manual run with the scheduler off.** Default: allowed for a person with `execute` (runs as the bound identity; the person is the `startedBy`). Alternative: off means nothing runs.
-14. **Level controls.** Default: adopt the four proposed controls (min interval, jobs per tenant, catch up window, pause limit; SCHEDULER 11) as C18 to C21 in SECURITY-LEVELS in X37.4a, and the C14 amendment of decision 2.
+14. **Level controls.** Default: the four controls (min interval, jobs per tenant, catch up window, pause limit; SCHEDULER 11) are C19 to C22 in SECURITY-LEVELS (C18 was taken) and the C14 amendment of decision 2 is applied there (owner decided; R73-03).
 15. **Alert evaluation floor.** Default 30 seconds at `open` and `standard`, 60 above, evaluated in rule groups. Alternative: 10 seconds at `open` for tests only.
 16. **Artifact retention.** Default: report artifacts 30 days (`open`, `standard`), 14 (`strict`), 3 (`hardened`); history rows per SCHEDULER 7. Alternative: operator chosen with no level ceiling.
 
@@ -129,3 +129,7 @@ Every security relevant choice that remains for the implementer, with the decisi
 | 18 | Defaults when step-up or four eyes are absent | Fail closed above `open`: operations needing them are refused (as creator delegations are today) until X32.3 and X37.4 land. |
 | 19 | Time source | The core's monotonic and wall clock only; a provider's timestamps are never trusted except inside the signed envelope within the 60 s skew allowance. |
 | 20 | Numeric ceilings (jobs, intervals, rates, retention) | Config keys with the `standard` values of SCHEDULER 11 as defaults, tightened by level; loosening needs step-up (X37.3a list). |
+
+## 8. Pass 73 amendments (2026-12-28)
+
+R73-01: the address limit of the trigger endpoint counts only failed verifications, the per key limit is derived from the tenant's own job count and interval floor, allowlisted `scheduler.trigger_sources` are exempt from the penalty (SCHEDULER 5). R73-02: the person id is part of the manual run key and half of an identity's hourly budget is reserved for scheduled runs. R73-03: SECURITY-LEVELS C14 now reads step-up at `standard` and `strict`, four eyes at `hardened`, and C19 to C22 are added. R73-04: review rows S-087 and S-091 rewritten. R73-05: the tenant comes from the credential row found by a globally unique `kid`. R73-06: trusted proxy address resolution, IPv6 by /64, delay only for failing requests, `previousValidUntil` lives on the previous version's credential row. Choice table additions: 21. Source address: the shared trusted proxy resolution, IPv6 /64. 22. Per key trigger limit: `max(60, 2 x jobs x 60 / minIntervalSec)`.
