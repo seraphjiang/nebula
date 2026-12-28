@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"time"
 
 	"nebula.dev/nebula/core/server/audit"
 )
@@ -49,6 +50,8 @@ type Engine struct {
 	aud   Auditor
 	dir   Directory
 	pol   Policy
+
+	lookups *lookupLimit // R50-05: name lookups of the share dialog, per actor
 }
 
 // New opens the store and returns the engine.
@@ -60,7 +63,7 @@ func New(c Config) (*Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Engine{st: st, types: c.Types, aud: c.Audit, dir: c.Directory, pol: c.Policy}, nil
+	return &Engine{st: st, types: c.Types, aud: c.Audit, dir: c.Directory, pol: c.Policy, lookups: newLookupLimit(60, time.Minute)}, nil
 }
 
 var _ io.Closer = (*Engine)(nil)

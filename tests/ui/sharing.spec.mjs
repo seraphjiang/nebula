@@ -67,7 +67,7 @@ test("share a dashboard: private first, then a group, then everyone, with the po
     // a name that does not exist is refused in plain words and nothing is added
     await p.getByTestId("share-add-name").fill("nobody-here");
     await p.getByTestId("share-add").click();
-    await expect(p.getByTestId("share-error")).toContainText(/no such person or group/i);
+    await expect(p.getByTestId("share-error")).toContainText(/that person or group cannot be added/i);
     await expect(p.locator("[data-testid^=share-row-user-]")).toHaveCount(0);
 
     // add the viewer group, view only
