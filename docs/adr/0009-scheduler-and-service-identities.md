@@ -91,3 +91,12 @@ Sizes S under 1 day, M 1 to 3, L 3 to 7. Full task text is in `docs/BACKLOG.md` 
 | X35.7d scheduler health metrics, heartbeat job | S | 2c |
 
 Order: 2e harness and 2a with 3a in parallel; 2b; 3b and 3c (3c needs step-up to be useful above `open`); 2c (merge gated by the chaos suite) ; 2d; 3d; 4a; 5a; X41.5 (workflow.run kind and delegation trigger); 3e with 4b; 6a; 6b; 7a with X34.3; 4c, 6c, 7b to 7d; 3f; 5b; 6d last. Rough total: about 12 M, 1 L, 6 S to land everything except the renderer.
+
+## 5a. Answers (2026-12-28)
+
+The owner answered four of the sixteen decisions; the other twelve are taken at the recommended default and may be overruled.
+
+- Decision 2 (binding approval): step-up at standard and strict, four eyes at hardened. SECURITY-LEVELS C14 is amended to match.
+- Decision 3 (credentials): none by default, internal run principals only; an issued credential is the exception.
+- Decision 6 (job kinds from extensions in v1): built-in kinds plus workflow templates; extension code handlers wait for X32.2.
+- Decision 8 (delivery): link by default, no attachments at standard and above, recipient allowlist, external recipients need admin approval with an expiry and are refused at hardened.

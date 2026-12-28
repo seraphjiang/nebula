@@ -891,3 +891,13 @@ Recommended order across the three: X43.2 and X43.3 first (so new services are b
 - R71-01 minor (security): approval binds the parent version but not the child workflows; bindingHash from the preview, 409 on mismatch.
 - R71-02 minor: absent/zero/negative version still approves the latest; require positive version and bindingHash (400 version_required).
 - R71-03 nit: do not return the children definition hash map to callers who cannot read those children.
+
+### UX review pass 9 (2026-12-28), evidence in docs/UX-REVIEW-3.md section 20
+- X25.77 P9-01 major: "Approve as me" cannot succeed in a form session (403 step-up, no way to re-confirm; error hidden under the dialog). Show the refusal inside the dialog in plain words; say when step-up is not available on this server; wire the re-confirm when X32.3 lands.
+- X25.78 P9-02 major: workflow validation shows one generic message 14 times; name the step and field, de-duplicate, a new workflow must not open red or "Unsaved changes".
+- X25.79 P9-03 major: Workflows list clips Run/Open at 390. X25.80 P9-04 major: run view/history show raw user ids; show names.
+- X25.81 minor: P9-05 cancel is not an error, Run now disabled while running; P9-06 Allow-to-run people/group picker and refusal visible; P9-07 derive workflow id from the title.
+- X25.82 minor: P9-08 duplicate group name error under the Name field with a full sentence; P9-09 Access for account-level admin (levels, "0 bindings", link); P9-10 Access side panel and "Go" buttons; P9-11 Share group labels and group picker.
+- X25.83 minor: P9-12 top-bar title clipped at 390; P9-13 closed-drawer shadow band at 390.
+- X25.84 nit: P9-14 two "New workflow" buttons; P9-15 sign-in/out wording and Sign out icon; P9-16 console 404s (Store versions, templates:provision, Dashboards list); P9-17 legends `value{service=...}` and "1 cases".
+- Pass 10 must cover: escalation and last-admin refusals with two admins, Store install dialog on a fresh server, Metrics/Traces/Search/Explore, Workflows editor at 390, redirect after sign-in.
