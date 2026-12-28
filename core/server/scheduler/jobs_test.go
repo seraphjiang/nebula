@@ -3,7 +3,9 @@ package scheduler
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -447,5 +449,87 @@ func TestNoTriggerWithoutRuns(t *testing.T) {
 	}
 	if _, err := e.s.GetRun(e.person("A", "vic", "viewer"), r.ID); status(err) == 200 {
 		t.Fatal("a viewer read a private job's run")
+	}
+}
+
+// R76-03: the limits hold under concurrency (count and insert are one step).
+func TestManualRunLimitHoldsUnderConcurrency(t *testing.T) {
+	e := newEnv(t)
+	alice := e.person("A", "alice", "editor")
+	j := e.heartbeat(alice, "* * * * *")
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	ok, limited := 0, 0
+	for i := 0; i < 60; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			_, _, err := e.s.RunNow(alice, j.ID, fmt.Sprintf("k%d", i))
+			mu.Lock()
+			defer mu.Unlock()
+			switch status(err) {
+			case 200:
+				ok++
+			case 429:
+				limited++
+			default:
+				t.Error(err)
+			}
+		}(i)
+	}
+	wg.Wait()
+	if ok != 6 || limited != 54 {
+		t.Fatalf("accepted %d, limited %d (limit 6)", ok, limited)
+	}
+	// the per person limit across jobs and the identity share too
+	e2 := newEnv(t)
+	bob := e2.person("A", "bob", "editor")
+	e2.setLimits(func(l *Limits) { l.ManualPerJobHour = 1000; l.ManualPerPersonHour = 5; l.IdentityRunsPerHour = 1000 })
+	var jobs []*Job
+	for i := 0; i < 10; i++ {
+		jobs = append(jobs, e2.heartbeat(bob, "* * * * *"))
+	}
+	ok = 0
+	for i := range jobs {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			if _, _, err := e2.s.RunNow(bob, jobs[i].ID, ""); err == nil {
+				mu.Lock()
+				ok++
+				mu.Unlock()
+			}
+		}(i)
+	}
+	wg.Wait()
+	if ok != 5 {
+		t.Fatalf("per person limit 5, accepted %d", ok)
+	}
+	e3 := newEnv(t)
+	cy := e3.person("A", "cy", "editor")
+	e3.setLimits(func(l *Limits) { l.ManualPerJobHour = 1000; l.ManualPerPersonHour = 1000; l.IdentityRunsPerHour = 10 })
+	var rj []*Job
+	for i := 0; i < 20; i++ {
+		x, err := e3.s.CreateJob(cy, JobSpec{Name: fmt.Sprintf("Report %02d", i), Kind: KindReportRun, Identity: IdentityRef{Type: IdentityService, ID: "svc1"}, Schedules: []Schedule{{Type: TypeCron, Expr: "0 * * * *"}}}, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rj = append(rj, x)
+	}
+	ok = 0
+	for i := range rj {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			if _, _, err := e3.s.RunNow(cy, rj[i].ID, ""); err == nil {
+				mu.Lock()
+				ok++
+				mu.Unlock()
+			}
+		}(i)
+	}
+	wg.Wait()
+	if ok != 5 {
+		t.Fatalf("identity share is half of 10, accepted %d", ok)
 	}
 }

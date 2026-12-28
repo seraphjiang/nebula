@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"nebula.dev/nebula/core/server/apierr"
+	"nebula.dev/nebula/core/server/tenant"
 )
 
 func status(err error) int {
@@ -157,37 +158,70 @@ func TestConcurrentReplaysMakeOneRun(t *testing.T) {
 	kid, sec := e.issue("A", "builtin")
 	at := at0(e)
 	var wg sync.WaitGroup
-	ids := make(chan string, 100)
-	fresh := make(chan bool, 100)
+	var mu sync.Mutex
+	ids, fresh, limited := map[string]bool{}, 0, 0
 	for i := 0; i < 100; i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			r, err := e.trigger("A", kid, sec, job.ID, at, "198.51.100.1")
-			if err != nil {
+			mu.Lock()
+			defer mu.Unlock()
+			switch {
+			case err == nil:
+				ids[r.RunID] = true
+				if !r.Replayed {
+					fresh++
+				}
+			case status(err) == 429: // replays are limited per run key (R76-02)
+				limited++
+			default:
 				t.Error(err)
-				return
 			}
-			ids <- r.RunID
-			fresh <- !r.Replayed
 		}()
 	}
 	wg.Wait()
-	close(ids)
-	close(fresh)
-	seen := map[string]bool{}
-	for id := range ids {
-		seen[id] = true
+	rs, _ := e.s.db.listRuns(context.Background(), "A", job.ID, 10)
+	if len(ids) != 1 || fresh != 1 || len(rs) != 1 || limited == 0 {
+		t.Fatalf("ids %d fresh %d runs %d limited %d", len(ids), fresh, len(rs), limited)
 	}
-	n := 0
-	for f := range fresh {
-		if f {
-			n++
+}
+
+// R76-02: a captured valid envelope sent again and again is limited per run key and never uses up the signing key's budget.
+func TestReplayFloodDoesNotExhaustTheKey(t *testing.T) {
+	e := newEnv(t)
+	job := e.heartbeat(e.person("A", "alice", "editor"), "* * * * *")
+	kid, sec := e.issue("A", "builtin")
+	at := at0(e)
+	en := NewEnvelope("A", kid, sec, job.ID, at, e.now(), 5*time.Minute)
+	ok, limited := 0, 0
+	for i := 0; i < 80; i++ {
+		_, err := e.sendEnv(en, "198.51.100.1")
+		switch status(err) {
+		case 200:
+			ok++
+		case 429:
+			limited++
+		default:
+			t.Fatal(err)
 		}
 	}
-	rs, _ := e.s.db.listRuns(context.Background(), "A", job.ID, 10)
-	if len(seen) != 1 || n != 1 || len(rs) != 1 {
-		t.Fatalf("ids %d fresh %d runs %d", len(seen), n, len(rs))
+	if ok != 1+10 || limited != 69 { // the run itself, then the replay allowance of the run key
+		t.Fatalf("ok %d limited %d", ok, limited)
+	}
+	// the real provider is served at once with a fresh envelope for another occurrence
+	if _, err := e.trigger("A", kid, sec, job.ID, at.Add(-time.Minute), "198.51.100.1"); err != nil {
+		t.Fatalf("fresh envelope after the flood: %v", err)
+	}
+	// a captured envelope that is refused after verification (off schedule) is limited per envelope as well, not against the key
+	off := NewEnvelope("A", kid, sec, job.ID, at.Add(time.Second), e.now(), 5*time.Minute)
+	off.Key = SchedKey("A", job.ID, at.Add(time.Second))
+	off.Sign(sec)
+	for i := 0; i < 40; i++ {
+		_, _ = e.sendEnv(off, "198.51.100.1")
+	}
+	if _, err := e.trigger("A", kid, sec, job.ID, at.Add(-2*time.Minute), "198.51.100.1"); err != nil {
+		t.Fatalf("fresh envelope after refused ones: %v", err)
 	}
 }
 
@@ -241,6 +275,14 @@ func TestKeyRotationRevokeAndOverlap(t *testing.T) {
 	if _, err := e.trigger("A", kid2, sec2, job.ID, at.Add(-time.Minute), "198.51.100.3"); status(err) != 401 {
 		t.Fatalf("revoked key: %v", err)
 	}
+	// revoking is for a signed-in administrator: a token with the admin scope is refused (R76-05)
+	tokAdmin := tenant.WithPrincipal(context.Background(), tenant.Principal{TenantID: "A", UserID: "root", Scopes: []string{"admin"}, AuthMethod: tenant.AuthToken})
+	if err := e.s.RevokeTriggerKey(tokAdmin, kid2); status(err) != 403 {
+		t.Fatalf("token revoke: %v", err)
+	}
+	if _, err := e.s.RotateTriggerKey(tokAdmin, "builtin"); status(err) != 403 {
+		t.Fatalf("token rotate: %v", err)
+	}
 	// another tenant's admin cannot revoke it, a non admin cannot rotate, a token cannot
 	kid3, _ := e.issue("A", "builtin")
 	if err := e.s.RevokeTriggerKey(e.person("B", "root", "admin"), kid3); status(err) != 404 {
@@ -293,28 +335,40 @@ func TestTwoHundredValidTriggersAMinuteFromOneAddressAreAllAccepted(t *testing.T
 
 func TestPerKeyLimitIsDerivedFromTheTenantsJobs(t *testing.T) {
 	e := newEnv(t)
-	job := e.heartbeat(e.person("A", "alice", "editor"), "* * * * *")
+	ed := e.person("A", "alice", "editor")
+	var jobs []*Job
+	for i := 0; i < 7; i++ { // 7 jobs at a 60 s floor: the limit is max(60, 2 x 7 x 60 / 60) = 60 a minute
+		jobs = append(jobs, e.heartbeat(ed, "* * * * *"))
+	}
 	kid, sec := e.issue("A", "cloud")
 	at := at0(e)
-	// one job at a 60 s floor: the limit is max(60, 2 x 1 x 60 / 60) = 60 a minute
+	n := 0
+	next := func() error { // a fresh run each time: 7 jobs x 10 occurrences inside the window
+		j, o := jobs[n%7], at.Add(-time.Duration(n/7)*time.Minute)
+		n++
+		_, err := e.trigger("A", kid, sec, j.ID, o, "198.51.100.1")
+		return err
+	}
 	for i := 0; i < 60; i++ {
-		if _, err := e.trigger("A", kid, sec, job.ID, at, "198.51.100.1"); err != nil {
+		if err := next(); err != nil {
 			t.Fatalf("request %d: %v", i, err)
 		}
 	}
-	_, err := e.trigger("A", kid, sec, job.ID, at, "198.51.100.1")
+	err := next()
 	var ae *apierr.Error
 	if !errors.As(err, &ae) || ae.Status != 429 || ae.RetryAfter <= 0 {
 		t.Fatalf("61st request: %v", err)
 	}
-	// the refusal loses nothing: later in a new minute the same envelope source is served
+	// the refusal loses nothing: in the next minute the provider is served again
 	e.advance(61 * time.Second)
-	if _, err := e.trigger("A", kid, sec, job.ID, at, "198.51.100.1"); err != nil {
+	at = at0(e)
+	n = 0
+	if err := next(); err != nil {
 		t.Fatalf("after the window: %v", err)
 	}
 	// a key's limit does not touch another key
 	kid2, sec2 := e.issue("A", "other")
-	if _, err := e.trigger("A", kid2, sec2, job.ID, at, "198.51.100.1"); err != nil {
+	if _, err := e.trigger("A", kid2, sec2, jobs[1].ID, at, "198.51.100.1"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -500,9 +554,53 @@ func TestReplayAlarm(t *testing.T) {
 		if _, err := e.trigger("A", kid, sec, job.ID, at, "198.51.100.1"); err != nil {
 			t.Fatal(err)
 		}
+		e.s.replay = newKeyLimiter() // the per run key allowance is tested elsewhere; this test counts replays over an hour
 	}
 	if n := e.aud.count("scheduler.replay_alarm"); n != 1 {
 		t.Fatalf("alarm rows %d", n)
+	}
+}
+
+// R76-01: a peer that is not an IP address (a unix socket) never shares one failure bucket.
+func TestNonIPPeerCannotLockOutTheProvider(t *testing.T) {
+	e := newEnv(t)
+	job := e.heartbeat(e.person("A", "alice", "editor"), "* * * * *")
+	kid, sec := e.issue("A", "cloud")
+	at := at0(e)
+	send := func(peer, xff string, key []byte, o time.Time) error {
+		en := NewEnvelope("A", kid, key, job.ID, o, e.now(), 5*time.Minute)
+		b, _ := json.Marshal(en)
+		h := http.Header{}
+		if xff != "" {
+			h.Set("X-Forwarded-For", xff)
+		}
+		_, err := e.s.Trigger(context.Background(), TriggerRequest{Body: b, RemoteAddr: peer, Header: h})
+		return err
+	}
+	// without trusted proxies a unix peer has no per address limit at all
+	for i := 0; i < 60; i++ {
+		_ = send("@", "", []byte("x"), at)
+	}
+	if err := send("@", "", sec, at); err != nil {
+		t.Fatalf("valid envelope from a unix peer after 60 failures: %v", err)
+	}
+	// behind a trusted unix socket proxy the forwarded client is the bucket: one hostile client does not block another
+	e.proxies = []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}
+	for i := 0; i < 40; i++ {
+		_ = send("@", "203.0.113.5", []byte("x"), at)
+	}
+	if status(send("@", "203.0.113.5", sec, at.Add(-time.Minute))) != 429 {
+		t.Fatal("the hostile client behind the unix proxy was not limited")
+	}
+	if err := send("@", "203.0.113.6", sec, at.Add(-time.Minute)); err != nil {
+		t.Fatalf("another client behind the same proxy: %v", err)
+	}
+	// nothing to attribute (the proxy sends no forwarded entry): no shared bucket, so no lockout
+	for i := 0; i < 60; i++ {
+		_ = send("10.0.0.1:5", "", []byte("x"), at)
+	}
+	if err := send("10.0.0.1:5", "", sec, at.Add(-2*time.Minute)); err != nil {
+		t.Fatalf("anonymous callers behind a proxy locked out the provider: %v", err)
 	}
 }
 
