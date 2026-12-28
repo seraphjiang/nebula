@@ -775,3 +775,9 @@ Recommended order across the three: X43.2 and X43.3 first (so new services are b
 - [x] R58-08 (nit) Document that workspace workflows hold no `execute` for anyone (and not the admin role), so only a schedule starts them.
 - [ ] R58-09 (skipped in the X36.3b fix commit: nit in extension code) (nit) Cache the template probe per datasource and template while the dialog is open.
 
+### Reviewer pass 59 (2026-12-28) — verified R58-01..08; R58-09 stays open; feedback file 20261228-pass59
+- [ ] R59-01 (nit) `mutate` bumps the epoch before `tx.Commit()`; a reader in between could cache a stale decision under the new epoch. Bump after commit (or before and after) before the decision cache (X37.5a) lands.
+- [ ] R59-02 (nit) `groupGone` removes authz grants inside the transaction before the audit row and commit: move it after the audit row, just before commit, so there is no change without an audit row.
+- [ ] R59-03 (nit) The last-admin concurrency test passes without the lock (SQLite serialises writers); add a deterministic test that blocks inside the guard.
+- [ ] R59-04 (nit) Legacy roles named `local:` or `idp:` stay in the DB and still grant scopes through the role path: one-time report or rename.
+
