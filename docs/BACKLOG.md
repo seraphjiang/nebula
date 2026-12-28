@@ -663,3 +663,4 @@ Design done: `docs/adr/0005-security-levels-and-policy-engine.md`, `docs/SECURIT
 - [x] R49-04 (done) tutorial-video `story.json` publishes step query/fragment (may hold tokens). Keep paths and query keys only.
 - [x] R49-07 (done) Nested about:blank frame (`window[0]`) and WebRTC residuals: heartbeat check on `window.length`, MutationObserver kill, WebRTC canary test.
 - [x] R49-05/06/08/09/10 nits (done): skill secret check on typed text, `serveDir` Host check and symlink escape; stale S-051 doc text and lower-level rebuild procedure in SECURITY-LEVELS.md; token mint ignores audit errors; short `ext.token_key` silently replaced; erasure hooks run before session revoke.
+- [ ] R49-03b Check whether `server.dev` and `testmode.enabled` can be set on a non-loopback server (left open by the R49 fix); R49-07b add a separate WebRTC canary test (today only the `rtcType` check covers it); Playwright spec for the mixed-manifest third-party extension case.
