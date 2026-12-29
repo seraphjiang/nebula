@@ -60,7 +60,7 @@ const cookiesOf = (res) => res.headers.getSetCookie().map((l) => l.split(";")[0]
  *   NEBULA_UI_BIN, else the binary is built into a temp directory that stop() removes.
  * @returns {Promise<{ url: string, dir: string, cookie: { name: string, value: string }, csrf: string, jobState: string, stop: () => Promise<void>, pids: number[] }>}
  *   `cookie` is the editor's session cookie, for injection into a browser context (never put it in a URL). `csrf` is the editor's
- *   `nebula_csrf` cookie value, for the coordinator's own HTTP checks only: do not hand it to the player. `pids` are the processes this
+ *   `nebula_csrf` cookie value: the driver injects it next to the session cookie (the shell needs it for every POST and PUT); never print it or hand it to the player as text. `pids` are the processes this
  *   call started (the server; the current one after the restart). stop() is idempotent and removes every temp directory.
  */
 export async function bootDrill({ keyFile, dataEndpoints, bin, onSpawn } = {}) {
@@ -129,11 +129,24 @@ export async function bootDrill({ keyFile, dataEndpoints, bin, onSpawn } = {}) {
     const job = must(await admin2("GET", "/v1/jobs/" + jobId), "read the job after the restart");
     must(await admin2("POST", "/v1/auth/users", { username: "editor", password: editorPw, roles: ["editor"] }), "create the editor");
     const edCookies = await login("editor", editorPw);
+    await configureSources(sessionApi(srv.url, edCookies), ds);
     const session = edCookies.find((c) => c.name === "nebula_session");
     if (!session) throw new Error("drill setup: the editor login set no session cookie");
 
     return { url: srv.url, dir: srv.dir, cookie: session, csrf: edCookies.find((c) => c.name === "nebula_csrf")?.value ?? "", jobState: job.state, stop, pids: [srv.pid] };
   } catch (e) { await stop(); throw e; }
+}
+
+/**
+ * The Traces and Explorer extensions start on the demo sources (`otel-traces-demo`, `otel-logs-demo`, and `otel.otel_*` in ClickHouse) until a person sets
+ * their own in the page options. The drill incident lives in the `-drill` indices and the `drill` database, so a first-time on-call engineer would see
+ * "No traces match" or, worse, the demo data. The editor is a colleague whose workspace is already set up: write the two preferences they would have saved,
+ * as the editor, into their own user storage (the same keys and shapes the pages write; nothing server side changes).
+ */
+async function configureSources(editor, ds) {
+  const put = async (ext, key, value) => must(await editor("PUT", `/v1/ext-storage/${ext}/user/${key}`, { value }), `save ${key}`);
+  await put("nebula.trace", "trace.sources", { opensearch: { traces: "otel-traces-drill", logs: "otel-logs-drill" }, clickhouse: { traces: "drill.otel_traces", logs: "drill.otel_logs" } });
+  await put("nebula.explorer", "explorer.prefs", { sources: { [ds.opensearch.id]: "otel-logs-drill", [ds.clickhouse.id]: "drill.otel_logs" } });
 }
 
 /** Make the evaluator run the group once, through the scheduler (bind, approve, run now). */

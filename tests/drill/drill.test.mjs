@@ -40,14 +40,15 @@ function world({ mode = "ok", seedFails = false, bootMessage = "boot failed" } =
         w.runDir = runDir;
         await hostMain({ runDir, privateDir }, {
           selfPid: host.pid, endpoints: {}, signals: new EventEmitter(), exit: () => {},
-          boot: async ({ onSpawn }) => { onSpawn(server.pid); if (mode === "fail") throw new Error(bootMessage); return { url: "http://127.0.0.1:1", cookie: { name: "nebula_session", value: SECRET }, pids: [server.pid], stop: async () => {} }; },
-          startDriver: async () => { const ctlDir = mkdtempSync(join(tmpRoot, "nebula-drill-ctl-")); writeFileSync(join(ctlDir, ".control-token"), "t"); return { port: 4242, ctlDir, stop: async () => {} }; },
+          boot: async ({ onSpawn }) => { onSpawn(server.pid); if (mode === "fail") throw new Error(bootMessage); return { url: "http://127.0.0.1:1", cookie: { name: "nebula_session", value: SECRET }, csrf: CSRF, pids: [server.pid], stop: async () => {} }; },
+          startDriver: async (o) => { w.driverArgs = o; const ctlDir = mkdtempSync(join(tmpRoot, "nebula-drill-ctl-")); writeFileSync(join(ctlDir, ".control-token"), "t"); return { port: 4242, ctlDir, stop: async () => {} }; },
         }).catch(() => {});
       },
     },
   };
   return w;
 }
+const CSRF = "csrf-stub-value";
 const cleanup = (w) => { for (const k of w.kids) { try { k.kill("SIGKILL"); } catch {} } rmSync(w.root, { recursive: true, force: true }); };
 const step = (n, action, o = {}) => JSON.stringify({ n, at: new Date(Date.parse("2026-12-29T10:00:00Z") + n * 3000).toISOString(), action, target: "", expected: "", saw: "", url: "/explorer", shot: "", ...o });
 const answered = (w) => {
@@ -370,4 +371,13 @@ test("renderResult escapes pipes and newlines of player text in table cells", ()
   const row = md.split("\n").find((l) => l.startsWith("| cause |"));
   assert.equal(row.replace(/\\\|/g, "").split("|").length, 6);
   assert.match(row, /x \\\| y \\\| z/);
+});
+
+test("the host hands the editor's csrf cookie to the driver, not only the session cookie", async () => {
+  const w = world();
+  try {
+    assert.equal(await quiet(() => run(["prepare"], w.deps)), 0);
+    assert.equal(w.driverArgs.csrf, CSRF);
+    assert.equal(w.driverArgs.cookie.name, "nebula_session");
+  } finally { cleanup(w); }
 });

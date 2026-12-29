@@ -19,6 +19,7 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ### Fixed
 
+- Drill auth (X25.drill-1): the driver now injects the editor's `nebula_csrf` cookie next to the session cookie (without it every browser POST/PUT was a 401 and all data pages were empty), and the setup saves the editor's Traces and Explorer sources so they read the `-drill` data instead of the demo defaults.
 - Drill tooling (X25.drill-1): the alert rule uses a 15 minute rate window (the seeded series end at seed time, so `[1m]` was empty by evaluation time and the alert never fired); a second `seed-incident` clears the previous drill series (admin API on the drill Prometheus only, matcher `{job="drill"}`) and labels each run; `prepare` shows a safe reason when the host fails; `finish` deletes only the control directory recorded in the private handoff (never what the player-writable pointer names, R94-04); the player's server drops the `open` identity level (R94-05); cause words exclude the service name and `result.md` cells escape player text (R94-06).
 
 - Alert routing (R93-01): a rule can list `routeLabelKeys` (at most 8); routing sees only the rule's own labels, its severity and those data label keys, so a value in the data can never select a route. Listing a key needs a new approval.

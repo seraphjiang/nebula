@@ -194,3 +194,12 @@ test("say is bounded, and 60 looks keep the evidence folder under 3 MB", async (
   t.diagnostic(`evidence size after 60 looks: ${size} bytes`);
   assert.ok(size < 3 * 1024 * 1024, `evidence is ${size} bytes`);
 });
+
+test("the editor's csrf cookie is injected next to the session cookie, and redacted like it", async () => {
+  const CSRF = "csrf-value-QWERTY987";
+  const { run, outDir } = await boot({ csrf: CSRF });
+  const out = await run("look");
+  assert.match(out, /sess=\[redacted\]/);
+  assert.match(out, /nebula_csrf=\[redacted\]/); // sent with the page request, and never shown
+  assert.ok(!out.includes(CSRF) && !readFileSync(join(outDir, "steps.jsonl"), "utf8").includes(CSRF));
+});

@@ -119,7 +119,7 @@ export function endpointsFromEnv(env = process.env) {
  * Boot the throwaway Nebula and start the driver, and record the handoff. Returns once ready; `stop()` tears both down.
  * Signal handlers are installed first: a SIGTERM or SIGINT at any moment stops the driver, the server and every pid recorded so far (the server pid is recorded
  * the moment it exists, through boot's `onSpawn`), then exits.
- * deps: boot({keyFile, dataEndpoints, onSpawn}), startDriver({baseUrl, cookie, outDir}), selfPid, readCmdline, endpoints, signals, exit, kill, waitMs.
+ * deps: boot({keyFile, dataEndpoints, onSpawn}), startDriver({baseUrl, cookie, csrf, outDir}), selfPid, readCmdline, endpoints, signals, exit, kill, waitMs.
  */
 /** First line of an Error.message only (never the stack), with absolute paths, token-like runs and credential values removed, at most 200 characters. */
 export function safeReason(e) {
@@ -153,7 +153,7 @@ export async function hostMain({ runDir, privateDir }, deps) {
       keyFile: join(privateDir, KEY), dataEndpoints: deps.endpoints ?? endpointsFromEnv(),
       onSpawn: (pid) => { if (!pids.some((p) => p.pid === pid)) { pids.push(entryOf(pid, "server", readCmdline)); save("starting"); } },
     });
-    driver = await deps.startDriver({ baseUrl: boot.url, cookie: boot.cookie, outDir: runDir });
+    driver = await deps.startDriver({ baseUrl: boot.url, cookie: boot.cookie, csrf: boot.csrf, outDir: runDir });
     for (const pid of boot.pids ?? []) if (!pids.some((p) => p.pid === pid)) pids.push(entryOf(pid, "server", readCmdline));
     save("ready", { port: driver.port, ctlDir: driver.ctlDir });
     return { stop: stopAll, port: driver.port };
