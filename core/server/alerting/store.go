@@ -294,17 +294,24 @@ func txRules(ctx context.Context, tx *sql.Tx, tn, group string) ([]*RuleRow, err
 	return rulesQ(ctx, tx, tn, group)
 }
 
+const (
+	qRulesAll     = `SELECT ` + rCols + ` FROM al_rule WHERE tenant=? ORDER BY name,id`
+	qRulesInGroup = `SELECT ` + rCols + ` FROM al_rule WHERE tenant=? AND grp=? ORDER BY name,id`
+)
+
 type queryer interface {
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 }
 
 func rulesQ(ctx context.Context, d queryer, tn, group string) ([]*RuleRow, error) {
-	q, args := `SELECT `+rCols+` FROM al_rule WHERE tenant=?`, []any{tn}
+	// two fixed statements, never built from input: the scanner cannot mistake the group filter for string building (X34.2e-1)
+	var rows *sql.Rows
+	var err error
 	if group != "" {
-		q += ` AND grp=?`
-		args = append(args, group)
+		rows, err = d.QueryContext(ctx, qRulesInGroup, tn, group)
+	} else {
+		rows, err = d.QueryContext(ctx, qRulesAll, tn)
 	}
-	rows, err := d.QueryContext(ctx, q+` ORDER BY name,id`, args...)
 	if err != nil {
 		return nil, err
 	}
