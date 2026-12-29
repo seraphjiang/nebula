@@ -10,6 +10,7 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ### Added
 
+- Superseded alert jobs (R96-01): an evaluation job that is not the group's current job is refused at run time (permanent `superseded`, audited once per job per hour), whether it was left by an interval edit, an identity edit or an approver who could not read it; a failure to pause the old job is shown in the group's schedule reason. The fold bookkeeping of audit rows is pruned (R96-03).
 - Center notices (X34.4d): a submission waiting for review, approved, rejected, a version yanked or revoked and a publisher key revoked are announced through the notification core to the system receivers, link only; an address channel mails only addresses already on its own allowlist.
 - Slack notifications (X34.4c): the first-party channel extension `nebula.notify.slack` (incoming webhook only, fixed host hooks.slack.com, third party statement, off unless an operator allows third party channels).
 - Email notifications (X34.4b): the `smtp` protocol in the notification core and the first-party channel extension `nebula.notify.email`. TLS is required (465, or 587 with STARTTLS; a downgrade is a permanent failure with nothing sent in clear), the relay named by the administrator still has to pass the operator allowlist and third party switch at create and at every send, the login stays in the vault, and mail goes only to addresses on the channel's allowlist. A channel type may now leave `egress.hosts` empty for smtp.

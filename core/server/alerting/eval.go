@@ -9,6 +9,7 @@ import (
 	"math"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -50,9 +51,11 @@ const (
 
 // Errors of EvaluateGroup.
 var (
-	ErrEvalUnavailable  = errors.New("alerting: evaluation is not wired on this server")
-	ErrGroupGone        = errors.New("alerting: the group does not exist")
-	ErrNoRunPrincipal   = errors.New("alerting: the run has no service identity principal")
+	ErrEvalUnavailable = errors.New("alerting: evaluation is not wired on this server")
+	ErrGroupGone       = errors.New("alerting: the group does not exist")
+	ErrNoRunPrincipal  = errors.New("alerting: the run has no service identity principal")
+	// ErrSuperseded: the job that runs the round is not the group's current job (R96-01): the group was approved again and has a newer job.
+	ErrSuperseded       = errors.New("alerting: the job is not the current evaluation job of the group")
 	ErrIdentityMismatch = errors.New("alerting: the job identity is not the identity the group was approved with")
 )
 
@@ -82,6 +85,7 @@ type evalState struct {
 	skipped map[string]int  // tenant -> skipped evaluations since the last notice
 	noticed map[string]time.Time
 	total   int64
+	stale   map[string]time.Time    // tn|group|job -> last audit row of a refused superseded job (R96-01)
 	quiet   map[string]*quietRounds // group -> routine rounds not yet summarised in the audit log (X25.p13-9)
 }
 
@@ -518,9 +522,10 @@ func (s *Service) prepare(ctx context.Context, tn string, rp tenant.Principal, r
 }
 
 // EvaluateGroup runs one evaluation round of a group. The principal in ctx is the run principal of the group's service identity;
-// jobIdentity is the identity the job is bound to and evalID names the round (the scheduler run id). A failure of one rule is that rule's
+// jobID is the job that runs it (it must be the group's current job in al_group_job, else ErrSuperseded; a group with no recorded job, made by hand,
+// accepts any), jobIdentity is the identity the job is bound to and evalID names the round (the scheduler run id). A failure of one rule is that rule's
 // error state: the other rules go on. It returns an error only when the round could not start.
-func (s *Service) EvaluateGroup(ctx context.Context, tn, groupID, jobIdentity, evalID string) (GroupResult, error) {
+func (s *Service) EvaluateGroup(ctx context.Context, tn, groupID, jobID, jobIdentity, evalID string) (GroupResult, error) {
 	var res GroupResult
 	if s.o.Query == nil {
 		return res, ErrEvalUnavailable
@@ -531,9 +536,14 @@ func (s *Service) EvaluateGroup(ctx context.Context, tn, groupID, jobIdentity, e
 	}
 	g, err := s.db.group(ctx, tn, groupID)
 	if err != nil {
+		s.pruneFolds(s.o.Now().UTC(), tn, groupID)
 		return res, ErrGroupGone
 	}
 	now := s.o.Now().UTC()
+	if cur, _ := s.db.groupJob(ctx, tn, groupID); cur != "" && cur != jobID { // an older job of the group must never evaluate, whether or not it could be paused (R96-01)
+		s.noteSuperseded(tn, groupID, jobID, cur, now)
+		return res, ErrSuperseded
+	}
 	if g.Approved == nil {
 		res.Skipped = "not_approved"
 		return res, nil
@@ -641,6 +651,49 @@ func (s *Service) EvaluateGroup(ctx context.Context, tn, groupID, jobIdentity, e
 	return res, nil
 }
 
+// noteSuperseded writes the audit row of a refused superseded job, at most once per job per hour.
+func (s *Service) noteSuperseded(tn, group, job, current string, now time.Time) {
+	k := tn + "|" + group + "|" + job
+	s.ev.mu.Lock()
+	if s.ev.stale == nil {
+		s.ev.stale = map[string]time.Time{}
+	}
+	last, seen := s.ev.stale[k]
+	write := !seen || now.Sub(last) >= auditSummaryEvery
+	if write {
+		s.ev.stale[k] = now
+	}
+	s.ev.mu.Unlock()
+	if write {
+		s.auditSystem(tn, "alerting.evaluate.superseded", "group/"+group, "denied", map[string]any{"job": job, "current": current})
+	}
+}
+
+// pruneFolds drops the bookkeeping of rounds that no longer needs to be kept: the fold entries of a group that is gone and every entry older than two
+// fold windows (R96-03). A group that evaluates again simply starts a new entry, which writes a summary row at once.
+func (s *Service) pruneFolds(now time.Time, tn, gone string) {
+	s.ev.mu.Lock()
+	defer s.ev.mu.Unlock()
+	if gone != "" {
+		delete(s.ev.quiet, tn+"|"+gone)
+		for k := range s.ev.stale {
+			if strings.HasPrefix(k, tn+"|"+gone+"|") {
+				delete(s.ev.stale, k)
+			}
+		}
+	}
+	for k, q := range s.ev.quiet {
+		if now.Sub(q.last) > 2*auditSummaryEvery {
+			delete(s.ev.quiet, k)
+		}
+	}
+	for k, t := range s.ev.stale {
+		if now.Sub(t) > 2*auditSummaryEvery {
+			delete(s.ev.stale, k)
+		}
+	}
+}
+
 // auditRound writes the audit row of one round, or counts it when it is routine. Every failure, denial, skipped query and state change is written at
 // once; routine rounds are folded into one summary row per group per hour (with how many rounds it covers), so the Audit log shows what happened.
 func (s *Service) auditRound(tn, group string, res GroupResult, now time.Time) {
@@ -665,6 +718,7 @@ func (s *Service) auditRound(tn, group string, res GroupResult, now time.Time) {
 	if !write {
 		return
 	}
+	s.pruneFolds(now, tn, "")
 	s.auditSystem(tn, "alerting.evaluate", "group/"+group, "ok", map[string]any{"rules": res.Rules, "errors": res.Errors, "denied": res.Denied, "skipped": res.Budget, "changes": res.Changes, "rounds": rounds})
 }
 

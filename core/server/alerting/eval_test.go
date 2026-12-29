@@ -96,7 +96,7 @@ func (ee *evalEnv) ruleQ(g *GroupView, name, text string) *RuleView {
 }
 
 func (ee *evalEnv) eval(g *GroupView) (GroupResult, error) {
-	return ee.svc.EvaluateGroup(tenant.WithPrincipal(context.Background(), runP()), "A", g.ID, "si_alert", "run1")
+	return ee.svc.EvaluateGroup(tenant.WithPrincipal(context.Background(), runP()), "A", g.ID, "", "si_alert", "run1")
 }
 
 func (ee *evalEnv) tick(d time.Duration) { ee.now = ee.now.Add(d) }
@@ -280,7 +280,7 @@ func TestEvaluateDeniesAnAuthorWhoLostTheRight(t *testing.T) {
 	ee.know(ee.ed)
 	p := runP()
 	p.Datasources = []string{"other"}
-	if res, _ = ee.svc.EvaluateGroup(tenant.WithPrincipal(context.Background(), p), "A", g.ID, "si_alert", "r"); res.Denied != 1 || ee.executions() != 0 {
+	if res, _ = ee.svc.EvaluateGroup(tenant.WithPrincipal(context.Background(), p), "A", g.ID, "", "si_alert", "r"); res.Denied != 1 || ee.executions() != 0 {
 		t.Fatalf("%+v", res)
 	}
 }
@@ -290,30 +290,30 @@ func TestEvaluateRefusesWhatIsNotBound(t *testing.T) {
 	g := ee.group(ee.ed, "api")
 	ee.ruleQ(g, "Latency", "q1")
 	ctx := tenant.WithPrincipal(context.Background(), runP())
-	if res, err := ee.svc.EvaluateGroup(ctx, "A", g.ID, "si_alert", "r"); err != nil || res.Skipped != "not_approved" || ee.executions() != 0 {
+	if res, err := ee.svc.EvaluateGroup(ctx, "A", g.ID, "", "si_alert", "r"); err != nil || res.Skipped != "not_approved" || ee.executions() != 0 {
 		t.Fatalf("%+v %v", res, err)
 	}
 	ee.approve(ee.ed, g)
-	if _, err := ee.svc.EvaluateGroup(ctx, "A", g.ID, "si_other", "r"); !errors.Is(err, ErrIdentityMismatch) {
+	if _, err := ee.svc.EvaluateGroup(ctx, "A", g.ID, "", "si_other", "r"); !errors.Is(err, ErrIdentityMismatch) {
 		t.Fatalf("%v", err)
 	}
-	if _, err := ee.svc.EvaluateGroup(context.Background(), "A", g.ID, "si_alert", "r"); !errors.Is(err, ErrNoRunPrincipal) {
+	if _, err := ee.svc.EvaluateGroup(context.Background(), "A", g.ID, "", "si_alert", "r"); !errors.Is(err, ErrNoRunPrincipal) {
 		t.Fatalf("%v", err)
 	}
 	person := runP()
 	person.AuthMethod = tenant.AuthSession
-	if _, err := ee.svc.EvaluateGroup(tenant.WithPrincipal(context.Background(), person), "A", g.ID, "si_alert", "r"); !errors.Is(err, ErrNoRunPrincipal) {
+	if _, err := ee.svc.EvaluateGroup(tenant.WithPrincipal(context.Background(), person), "A", g.ID, "", "si_alert", "r"); !errors.Is(err, ErrNoRunPrincipal) {
 		t.Fatalf("a person is not a run principal: %v", err)
 	}
 	other := runP()
 	other.TenantID = "B"
-	if _, err := ee.svc.EvaluateGroup(tenant.WithPrincipal(context.Background(), other), "A", g.ID, "si_alert", "r"); !errors.Is(err, ErrNoRunPrincipal) {
+	if _, err := ee.svc.EvaluateGroup(tenant.WithPrincipal(context.Background(), other), "A", g.ID, "", "si_alert", "r"); !errors.Is(err, ErrNoRunPrincipal) {
 		t.Fatalf("another tenant's principal: %v", err)
 	}
-	if _, err := ee.svc.EvaluateGroup(ctx, "A", "nope", "si_alert", "r"); !errors.Is(err, ErrGroupGone) {
+	if _, err := ee.svc.EvaluateGroup(ctx, "A", "nope", "", "si_alert", "r"); !errors.Is(err, ErrGroupGone) {
 		t.Fatalf("%v", err)
 	}
-	if _, err := ee.svc.EvaluateGroup(ctx, "B", g.ID, "si_alert", "r"); err == nil {
+	if _, err := ee.svc.EvaluateGroup(ctx, "B", g.ID, "", "si_alert", "r"); err == nil {
 		t.Fatal("the group of another tenant")
 	}
 	if _, err := ee.svc.PauseGroup(as(ee.ed), g.ID, "maintenance", ee.now.Add(time.Hour)); err != nil {

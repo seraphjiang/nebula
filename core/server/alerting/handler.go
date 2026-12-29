@@ -33,12 +33,14 @@ func (h alertHandler) Run(ctx context.Context, j *scheduler.Job, r *scheduler.Ru
 	if r != nil {
 		runID = r.ID
 	}
-	res, err := h.s.EvaluateGroup(ctx, j.Tenant, p.GroupID, j.Identity.ID, runID)
+	res, err := h.s.EvaluateGroup(ctx, j.Tenant, p.GroupID, j.ID, j.Identity.ID, runID)
 	switch {
 	case errors.Is(err, ErrEvalUnavailable):
 		return nil, scheduler.Permanent("unavailable", "alert evaluation is not available on this server")
 	case errors.Is(err, ErrGroupGone):
 		return nil, scheduler.Permanent("target_missing", "the rule group no longer exists")
+	case errors.Is(err, ErrSuperseded):
+		return nil, scheduler.Permanent("superseded", "the group has a newer evaluation job; this one no longer evaluates it")
 	case errors.Is(err, ErrNoRunPrincipal), errors.Is(err, ErrIdentityMismatch):
 		return nil, scheduler.Permanent("denied", "the job is not bound to what the group was approved with")
 	case err != nil:

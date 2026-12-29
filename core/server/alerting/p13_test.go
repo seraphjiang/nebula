@@ -37,7 +37,11 @@ func (f *fakeJobs) Ensure(_ context.Context, g GroupJobSpec) (JobInfo, error) {
 	if f.refuse != nil {
 		return JobInfo{}, f.refuse
 	}
-	j := JobInfo{ID: "job_" + g.GroupID, State: f.state, Identity: g.Identity, Every: g.Interval, Next: time.Date(2026, 12, 28, 10, 1, 0, 0, time.UTC)}
+	id := "job_" + g.GroupID
+	if _, taken := f.jobs[id]; taken { // a replacement job is a new job, as the scheduler makes it
+		id += "_" + string(rune('b'+len(f.jobs)-1))
+	}
+	j := JobInfo{ID: id, State: f.state, Identity: g.Identity, Every: g.Interval, Next: time.Date(2026, 12, 28, 10, 1, 0, 0, time.UTC)}
 	f.jobs[j.ID] = j
 	return j, nil
 }
