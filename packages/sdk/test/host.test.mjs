@@ -463,7 +463,11 @@ test("ctx.alerts and the alerting routes of ctx.api need the alerts permissions 
   await sl.alerts.createSilence({ matchers: [], startsAt: "x", endsAt: "y", reason: "abc" });
   await sl.alerts.expireSilence("as_x");
   assert.deepEqual(seen.slice(-7), ["GET /base/v1/alerting/rules", "GET /base/v1/alerting/groups", "POST /base/v1/alerting/rules?dryRun=true", "POST /base/v1/alerting/rules/ar_x/instances/f/ack", "POST /base/v1/alerting/silences", "DELETE /base/v1/alerting/silences/as_x"].slice(-7));
-  assert.equal(H.alertingPermission("/v1/alerting/policy", "PUT"), "alerts:write");
+  assert.equal(H.alertingPermission("/v1/alerting/policy", "PUT"), null); // X25.p12-03: access:admin alone, like approving a group
+  assert.equal(H.alertingPermission("/v1/alerting/policy/dry-run", "POST"), null);
+  assert.equal(H.alertingPermission("/v1/alerting/policy", "GET"), "alerts:read");
+  assert.equal(H.isAccessAdminWrite("/v1/alerting/policy", "PUT"), true);
+  assert.equal(H.alertingPermission("/v1/alerting/system-silence", "POST"), "alerts:write");
   assert.equal(H.alertingPermission("/v1/alerting/silences/as_x", "DELETE"), "alerts:silence");
   assert.equal(H.alertingPermission("/v1/alerting/groups", "GET"), "alerts:read");
   assert.equal(H.alertingPermission("/v1/x/%2e%2e/alerting//rules", "GET"), "alerts:read");

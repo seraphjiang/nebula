@@ -234,6 +234,8 @@ test.describe("Alerting", () => {
     await go(o, "/alerting/rules");
     await o.page.getByTestId("rule-new").click();
     await expect(o.page.getByTestId("rule-create")).toBeDisabled(); // not before a check
+    await expect(o.page.getByTestId("rule-routing-note")).toContainText("Who gets told is decided by the routing");
+    await expect(o.page.getByTestId("rule-go-notifications")).toBeVisible();
     await o.page.getByTestId("rule-check").click();
     await expect(o.page.getByRole("dialog")).toContainText("3 to 80 characters");
     await o.page.getByTestId("rule-name").fill("Latency is high");

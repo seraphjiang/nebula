@@ -36,6 +36,14 @@ Alert rule groups run on their own, as a service identity, so a person has to ap
 
 Only a person signed in to the web app can approve; an access token cannot, and the server may ask you to confirm your identity again. The Alerting page links here instead of approving itself, because approving is a decision about authority and only Access may take it. Jobs that wait for approval are approved on the Jobs page.
 
+## Notifications {#notifications}
+
+A **channel** is a place alerts and reports can be sent: a webhook, a Slack channel, or an email relay. **Add a channel** asks for a name, where it sends (a host for a webhook, an SMTP relay with port 465 or 587 for email, always over TLS; port 25 and plain text are refused), and the secret: the webhook address, or the mail login as user:password. The secret goes into the vault once and is never shown again; use **Replace secret** to change it. A new channel is checked, created, given its secret and approved in one go, and it sends nothing until the routing points at it.
+
+**Send a test** sends a fixed message with no data and tells you whether it arrived, or why not (a host that cannot be found, a failed secure connection, a rejected login). Tests are limited to 5 an hour per person. **Turn off** stops a channel at once. A changed address, host or allowed domain sends the channel back to **Needs approval**.
+
+**Where alerts go** shows the routing. Until one is saved nothing leaves Nebula and alerts only show on the Alerting page. **Change** picks the channel for every alert that no other route catches (and, for email, who gets it), shows how many current alerts would be sent somewhere else, and only then saves. Routes with conditions are shown; they are edited through the API for now.
+
 ## When the server says no {#refusals}
 
 The message appears next to the control you used.

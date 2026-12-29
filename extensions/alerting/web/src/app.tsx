@@ -141,7 +141,7 @@ function PauseDialog({ group, api, onClose, onDone }: { group: Group; api: Api; 
   );
 }
 
-function RuleDialog({ groups, api, start, onClose, onDone }: { groups: Group[]; api: Api; start: Partial<RuleForm>; onClose: () => void; onDone: (r: Rule) => void }) {
+function RuleDialog({ groups, api, start, admin, go, onClose, onDone }: { groups: Group[]; api: Api; start: Partial<RuleForm>; admin: boolean; go: (path: string) => void; onClose: () => void; onDone: (r: Rule) => void }) {
   const [f, setF] = useState<RuleForm>({ ...emptyRule(groups[0]?.id), ...start });
   const [checked, setChecked] = useState<{ ok: true; group: string } | null>(null);
   const [err, setErr] = useState<{ field: string; text: string } | null>(null);
@@ -183,6 +183,7 @@ function RuleDialog({ groups, api, start, onClose, onDone }: { groups: Group[]; 
           </div>
         </fieldset>
         <label class="al-check"><input type="checkbox" checked={f.draft} onChange={(e) => set("draft", (e.target as HTMLInputElement).checked)} data-testid="rule-draft" /><span>Save as a draft: it is never checked until you turn it on.</span></label>
+        <p class="al-note" data-testid="rule-routing-note">Who gets told is decided by the routing, not by the rule. {admin ? <Button variant="ghost" size="sm" onClick={() => go("/access/notifications")} data-testid="rule-go-notifications">Channels and routing in Access</Button> : "An administrator sets the channels and the routing."}</p>
         {checked && <div data-testid="rule-checked"><Alert tone="success" title="The server accepts this rule"><span>{f.draft ? "It would be saved as a draft." : `It would be added to "${checked.group}" and wait for that group to be approved before it is ever checked.`} Nothing was saved and no query was run. {conditionText({ condition: ruleInput(f).condition, for: f.for })}.</span></Alert></div>}
         {err && !err.field && <p class="al-err" role="alert" data-testid="rule-error">{err.text}</p>}
       </div>
@@ -226,7 +227,7 @@ function RulesTab({ data, can, api, reload, openNew, go }: { data: Data; can: Ca
   return (
     <div class="al-stack" data-testid="tab-rules">
       <div class="al-bar"><p class="al-note">Rules are checked in groups. A group runs as a service identity and is approved by a person before any of its rules runs.</p>
-        {can.write && <div class="al-acts"><Button variant="outline" onClick={() => { setMsg(""); setNewGroup(true); }} data-testid="group-new">New group</Button><Button onClick={() => { setMsg(""); setEditor({}); }} disabled={!data.groups.length} aria-describedby={data.groups.length ? undefined : "al-rule-off"} data-testid="rule-new">New rule</Button></div>}</div>
+        {can.write && <div class="al-acts">{can.admin && <Button variant="ghost" onClick={() => go("/access/notifications")} data-testid="go-notifications">Where alerts go</Button>}<Button variant="outline" onClick={() => { setMsg(""); setNewGroup(true); }} data-testid="group-new">New group</Button><Button onClick={() => { setMsg(""); setEditor({}); }} disabled={!data.groups.length} aria-describedby={data.groups.length ? undefined : "al-rule-off"} data-testid="rule-new">New rule</Button></div>}</div>
       {can.write && !data.groups.length && <p class="al-note" id="al-rule-off" data-testid="rule-off">{newRuleOff(data.groups)}</p>}
       {msg && <p class="al-ok" role="status" data-testid="rule-done">{msg}</p>}
       <Err e={err} id="rules-error" />
@@ -259,7 +260,7 @@ function RulesTab({ data, can, api, reload, openNew, go }: { data: Data; can: Ca
           </section>);
       })}
       {newGroup && <GroupDialog api={api} go={go} onClose={() => setNewGroup(false)} onDone={(g) => { setNewGroup(false); setMsg(`Group "${g.name}" was created. It waits for an administrator to approve it before anything is checked.`); reload(); }} />}
-      {editor && <RuleDialog groups={data.groups} api={api} start={editor} onClose={() => setEditor(null)} onDone={(r) => { setEditor(null); setMsg(`Rule "${r.name}" was created. ${r.state === "draft" ? "It is a draft." : "It runs once its group is approved."}`); reload(); }} />}
+      {editor && <RuleDialog groups={data.groups} api={api} start={editor} admin={can.admin} go={go} onClose={() => setEditor(null)} onDone={(r) => { setEditor(null); setMsg(`Rule "${r.name}" was created. ${r.state === "draft" ? "It is a draft." : "It runs once its group is approved."}`); reload(); }} />}
       {pause && <PauseDialog group={pause} api={api} onClose={() => setPause(null)} onDone={() => { setPause(null); reload(); }} />}
       {hist && <HistoryDialog rule={hist} api={api} onClose={() => setHist(null)} />}
     </div>
