@@ -24,7 +24,7 @@ test("the all-clear is said only when every group is scheduled", async () => {
   assert.match(l.text, /^No alerts are firing in what is checked\. Not checked: no job runs this group\./);
   assert.match(F.alertLine(await F.alertState(mk([ok, { id: "g3", state: "pending_review", hash: "h2" }], []))).text, /waits for its first approval/);
   assert.match(F.alertLine(await F.alertState(mk([]))).text, /no alert group yet/);
-  assert.match(F.alertLine(await F.alertState(mk([{ ...ok, state: "paused" }]))).text, /^Paused: this group is not checked until someone resumes it\.$/);
+  assert.match(F.alertLine(await F.alertState(mk([{ ...ok, state: "paused" }]))).text, /^Paused: this group is not checked until the pause ends, and then it resumes by itself\.$/);
 });
 test("firing is said first, with what is not checked", async () => {
   const s = await F.alertState(mk([ok, { id: "g3", state: "pending_review", hash: "h2" }], ["r1"]));
@@ -130,7 +130,7 @@ const outA = join(mkdtempSync(join(tmpdir(), "am-")), "am.mjs");
 await build({ entryPoints: [join(root, "extensions/access/web/src/approvals-model.ts")], outfile: outA, bundle: true, format: "esm", platform: "node", logLevel: "silent" });
 const STATES = {
   never: { state: "pending_review" },
-  review: { state: "pending_review", approvedHash: "h" },
+  review: { state: "pending_review", approvedHash: "h", schedule: { state: "not_scheduled", reason: "No job runs it." } },
   changed: { state: "active", approvedHash: "old", schedule: { state: "scheduled" } },
   running: { state: "active", approvedHash: "h", schedule: { state: "scheduled" } },
   jobwaits: { state: "active", approvedHash: "h", schedule: { state: "waiting" } },
@@ -151,6 +151,7 @@ for (const [kind, st] of Object.entries(STATES)) {
     // Home, one group, nothing firing: the same sentence, never the all-clear for a group that checks nothing
     const home = F.alertLine(await F.alertState(mk([{ ...group, rules: ["r1"] }])));
     if (line.checks && kind === "running") assert.equal(home.text, "No alerts are firing");
+    else if (kind === "changed") assert.match(home.text, /^No alerts are firing in what is checked\. 1 group has changes waiting for approval; the approved version keeps being checked\.$/); // R117-03: a checked group is not a "not checked" line
     else assert.ok(home.text.includes(line.text), `Home: ${home.text}`);
     if (!line.checks) assert.equal(home.tone === "ok", false);
     // The Rules row offers Pause only while something checks the group
@@ -163,15 +164,26 @@ for (const [kind, st] of Object.entries(STATES)) {
 test("X25.p16-2: the Jobs list says the same thing for an alert job that waits", async () => {
   const G = await import(pathToFileURL(outG).href), J = await import(pathToFileURL(outJ).href);
   const a = J.attention([{ id: "job_1", name: "Alert rules", kind: "alert.evaluate", state: "pending_review", hash: "h" }]);
-  assert.equal(a[0].why, G.groupLine({ state: "active", schedule: { state: "waiting" } }).text);
+  assert.equal(a[0].why, G.groupLine({ state: "active", schedule: { state: "waiting" } }, undefined, { onJobs: true }).text);
+  assert.doesNotMatch(a[0].why, /Open Jobs/, "R117-04: the Jobs page does not send a person to the Jobs page");
   assert.equal(a[0].action, "approve");
 });
 
 test("X25.p16-9: a query rate refusal reads plainly, with no token or header", async () => {
   const P = await import(pathToFileURL(outD).href);
   const t = P.humanError(new Error("this token exceeded its query rate of 120 per minute. Retry after the time in the Retry-After header.")).summary;
-  assert.equal(t, "Too many queries from this workspace in the last minute. Wait a few seconds and try again.");
-  assert.ok(!/token|header/i.test(t));
+  assert.ok(!/header|Retry-After/i.test(t));
+  // R117-05: each cause its own words, the generic line only for what has no known cause
+  const say = (m) => P.humanError(new Error(m)).summary;
+  assert.match(say("this token exceeded its query rate of 120 per minute"), /^This access token ran too many queries/);
+  assert.match(say("this tenant exceeded its query rate of 600 per minute"), /^Too many queries from this workspace/);
+  assert.match(say("this tenant exceeded its query cost budget of 9 units per minute"), /^This workspace used up its query budget/);
+  assert.match(say("upstream_rate_limited: AWS throttled the request (ThrottlingException)"), /^The service behind this data source is limiting requests/);
+  assert.match(say("Datadog rate limit hit"), /^The service behind this data source is limiting requests/);
+  assert.match(say("mcp_busy: too many MCP requests from you in the last minute"), /^You sent too many MCP requests/);
+  assert.match(say("mcp_busy: too many MCP calls are running for this workspace"), /^Too many MCP calls are running/);
+  assert.equal(say("429 Too Many Requests"), "Too many requests. Wait a few seconds and try again.");
+  assert.equal(new Set(["this token exceeded its query rate", "this tenant exceeded its query rate", "Datadog rate limit hit", "too many MCP requests from you", "429"].map(say)).size, 5, "five causes, five sentences");
 });
 
 // X25.p16-2 follow-up (the evaluator runs only the approved version while the group is approved and its job scheduled, core/server/alerting/eval.go):
@@ -191,4 +203,48 @@ test("X25.p16-2: 'keeps being checked' is said only for an approved group with a
   ]) assert.doesNotMatch(t(g), /keeps being checked|keeps running/, JSON.stringify(g));
   assert.match(t({ state: "active", hash: "a", approvedHash: "a", schedule: { state: "not_scheduled", reason: "Its job ended" } }), /Its job ended\./);
   assert.match(t({ state: "pending_review", hash: "a", schedule: { state: "not_scheduled", reason: "No job yet" } }), /No job yet\./);
+});
+
+// Reviewer pass 117 (R117-01 to R117-04): what no evidence says, what a waiting change is not, how a pause ends, where "Open Jobs" is offered.
+test("R117-01/02/04: an approved group whose job cannot be seen, or has no schedule, is never running or 'not checked'", async () => {
+  const G = await import(pathToFileURL(outG).href), A = await import(pathToFileURL(outA).href);
+  const approved = { state: "active", hash: "h", approvedHash: "h" };
+  for (const g of [{ ...approved }, { ...approved, schedule: {} }, { ...approved, schedule: { state: "unknown", reason: "you cannot read the job" } }, { state: "pending_review", hash: "b", approvedHash: "a", schedule: { state: "unknown" } }, { state: "pending_review", hash: "b", approvedHash: "a" }]) {
+    assert.equal(G.groupKind(g), "unknown", JSON.stringify(g));
+    const l = G.groupLine(g, "Checkout");
+    assert.equal(l.text, "You cannot see whether Checkout is being checked.");
+    assert.equal(l.checks, false); assert.doesNotMatch(l.text, /Not checked|permission|Running/);
+  }
+  assert.equal(G.groupLine({ ...approved, schedule: { state: "unknown" } }).text, "You cannot see whether this group is being checked.");
+  // Home and the approval answer read the same sentence
+  const home = F.alertLine(await F.alertState(mk([{ ...approved, id: "g1", name: "Checkout", rules: ["r1"], schedule: { state: "unknown" } }])));
+  assert.ok(home.text.includes("You cannot see whether Checkout is being checked."), home.text);
+  assert.notEqual(home.tone, "ok");
+  assert.equal(A.approvedText({ id: "g", name: "Checkout", interval: "1m", identity: "si", rules: [], ...approved }), '"Checkout" is approved. You cannot see whether Checkout is being checked.');
+  // the answer is used as it is: a group the server did not approve is not called approved
+  assert.match(A.approvedText({ id: "g", name: "Checkout", interval: "1m", identity: "si", rules: [], state: "pending_review", hash: "h" }), /^"Checkout" was not approved\. Not checked: Checkout waits for its first approval/);
+  assert.equal(A.approvedText({ id: "g", name: "Checkout", interval: "1m", identity: "si", rules: [], ...approved, schedule: { state: "scheduled" } }), '"Checkout" is approved and is being checked.');
+  assert.match(A.approvedText({ id: "g", name: "Checkout", interval: "1m", identity: "si", rules: [], state: "active", hash: "b", approvedHash: "a", schedule: { state: "scheduled" } }), /^"Checkout" is approved\. Changes to Checkout wait for approval/);
+});
+test("R117-03: Home counts as 'not checked' only the groups nothing checks; a waiting change is a separate sentence", async () => {
+  const changed = { id: "g2", name: "Changed", state: "active", hash: "b", approvedHash: "a", rules: ["r2"], schedule: { state: "scheduled" } };
+  const never = { id: "g3", name: "New", state: "pending_review", hash: "h", rules: ["r3"] };
+  const never2 = { id: "g4", name: "New two", state: "pending_review", hash: "h", rules: ["r4"] };
+  const s = await F.alertState(mk([ok, changed, never]));
+  assert.deepEqual(s.lines, ["Not checked: New waits for its first approval. Approve it in Access."]);
+  const t = F.alertLine(s).text;
+  assert.doesNotMatch(t, /more group/, t); assert.match(t, /New waits for its first approval/); assert.match(t, /1 group has changes waiting for approval; the approved version keeps being checked\./);
+  const t2 = F.alertLine(await F.alertState(mk([ok, changed, never, never2]))).text;
+  assert.match(t2, /1 more group is not checked either\./); assert.doesNotMatch(t2, /2 more/);
+});
+test("R117-04: a pause says when it ends and that it resumes by itself; the Jobs page does not send a person to Jobs", async () => {
+  const G = await import(pathToFileURL(outG).href);
+  const now = Date.parse("2026-12-29T10:00:00Z");
+  assert.equal(G.groupLine({ state: "paused", pausedUntil: "2026-12-29T12:30:00Z" }, "Checkout", { now }).text, "Paused until 2026-12-29 12:30 UTC: Checkout is not checked until then, and then it resumes by itself.");
+  assert.match(G.groupLine({ state: "paused" }, "Checkout").text, /until the pause ends, and then it resumes by itself/);
+  assert.match(G.groupLine({ state: "paused", pausedUntil: "2026-12-29T09:00:00Z" }, "Checkout", { now }).text, /ended at 2026-12-29 09:00 UTC; it resumes by itself/);
+  for (const sched of ["waiting", "paused"]) {
+    const g = { state: "active", hash: "h", approvedHash: "h", schedule: { state: sched } };
+    assert.match(G.groupLine(g).text, /Open Jobs|Jobs page/); assert.doesNotMatch(G.groupLine(g, undefined, { onJobs: true }).text, /Open Jobs|Jobs page/);
+  }
 });

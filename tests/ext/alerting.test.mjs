@@ -146,7 +146,7 @@ test("source and manifest rules", () => {
 });
 
 test("X25.p12-01: nothing is said to be quiet while nothing is being checked", () => {
-  const g = (o) => ({ id: "ag_1", state: "pending_review", hash: "h", ...o });
+  const g = (o) => ({ id: "ag_1", state: "pending_review", hash: "h", schedule: { state: "scheduled" }, ...o });
   const r = (o) => ({ id: "ar_1", group: "ag_1", state: "pending_review", ...o });
   assert.equal(M.coverage([], []).kind, "none");
   assert.equal(M.coverage([g()], [r()]).kind, "waiting");
@@ -210,7 +210,7 @@ test("X25.dr-5: samples are read from time and number columns; text columns and 
 });
 
 test("an approved group is only Running when its evaluation job is scheduled (X25.p13-1)", () => {
-  assert.equal(M.groupState("active").label, "Running", "a server without schedule info keeps the old text");
+  assert.equal(M.groupState("active").label, "Not confirmed", "R117-02: no schedule is not Running");
   assert.equal(M.groupState("active", { state: "scheduled" }).label, "Running");
   const no = M.groupState("active", { state: "not_scheduled", reason: "No evaluation job exists." });
   assert.equal(no.label, "Approved, not scheduled");
@@ -218,9 +218,10 @@ test("an approved group is only Running when its evaluation job is scheduled (X2
   assert.doesNotMatch(no.text + no.label, /Running|checked on the interval/);
   assert.equal(M.groupState("active", { state: "paused" }).label, "Approved, checks paused");
   assert.equal(M.groupState("active", { state: "waiting" }).label, "Approved, waiting for the job");
-  assert.equal(M.groupState("active", { state: "unknown" }).label, "Approved, not confirmed");
+  assert.equal(M.groupState("active", { state: "unknown" }).label, "Not confirmed");
+  assert.equal(M.groupState("active", { state: "unknown" }).text, "You cannot see whether this group is being checked.");
   assert.equal(M.groupState("paused", { state: "scheduled" }).label, "Paused");
-  const g = (o = {}) => ({ id: "ag_1", name: "g", interval: "1m", identity: "si_1", state: "active", hash: "h", approvedHash: "h", rules: [], ...o });
+  const g = (o = {}) => ({ id: "ag_1", name: "g", interval: "1m", identity: "si_1", state: "active", hash: "h", approvedHash: "h", rules: [], schedule: { state: "scheduled" }, ...o });
   const r = (o = {}) => ({ id: "ar_1", group: "ag_1", name: "r", expr: {}, condition: {}, state: "active", ...o });
   assert.equal(M.coverage([g({ schedule: { state: "scheduled" } })], [r()]).kind, "ok");
   assert.equal(M.coverage([g({ schedule: { state: "not_scheduled" } })], [r()]).kind, "unscheduled", "approved with no job: nothing is checked, so not quiet");

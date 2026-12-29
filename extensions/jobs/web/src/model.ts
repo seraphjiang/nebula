@@ -176,7 +176,7 @@ export interface Attention { job: Job; why: string; action: "approve" | "open" }
 export function attention(jobs: Job[]): Attention[] {
   const out: Attention[] = [];
   for (const j of jobs) {
-    if (j.state === "pending_review" && j.kind === "alert.evaluate") out.push({ job: j, why: groupLine({ state: "active", schedule: { state: "waiting" } }).text, action: "approve" }); // X25.p16-2: the same sentence as the Alerting, Access and Home screens
+    if (j.state === "pending_review" && j.kind === "alert.evaluate") out.push({ job: j, why: groupLine({ state: "active", schedule: { state: "waiting" } }, undefined, { onJobs: true }).text, action: "approve" }); // X25.p16-2: the same sentence as the Alerting, Access and Home screens
     else if (j.state === "pending_review") out.push({ job: j, why: reasonText(j.stateReason) || reasonText("pending_review"), action: j.stateReason === "binding_not_approved" || !j.stateReason ? "approve" : "open" });
     else if (j.state === "expired") out.push({ job: j, why: reasonText("expired"), action: "open" });
     else if (j.state === "paused" && j.stateReason === "kind_missing") out.push({ job: j, why: reasonText("kind_missing"), action: "open" });

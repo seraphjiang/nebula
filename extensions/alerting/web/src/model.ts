@@ -40,7 +40,7 @@ export const whyNotChecked = (state: string | undefined, expr?: { kind?: string;
 export const ATTENTION = new Set(["firing", "pending", "nodata", "error", "resolving"]);
 
 /** X25.p16-2: the label and sentence of a group come from the one shared table (extensions/_shared/src/group-state.ts), the same on every screen. */
-export const groupState = (s?: string, schedule?: Group["schedule"], h?: { hash?: string; approvedHash?: string }, name?: string) => {
+export const groupState = (s?: string, schedule?: Group["schedule"], h?: { hash?: string; approvedHash?: string; pausedUntil?: string }, name?: string) => {
   const l = groupLine({ state: s, schedule, ...h }, name);
   return { label: l.label, tone: l.tone as Tone, text: l.text };
 };

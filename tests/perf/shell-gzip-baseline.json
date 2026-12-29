@@ -57,5 +57,6 @@
   "_raised52": "303044: X25.p16-2 (Home reads the group states from the one shared table, extensions/_shared/src/group-state.ts, 896 B over 302148 on top of R115)",
   "_raised53": "303048: merge of p16-ui (303044, the shared group-state module) with main's r115 and p16-fix; measured 303048 B, 4 B over; still under the 300 KB budget (307200 B).",
   "_raised54": "303732: R116-04/06 (NoClickActions in the install review, the stable block id record for safe actions, the ui_block id in the chat panel and state, 688 B over 303044); still under the 307200 budget (X38.9 open).",
-  "_raised55": "303742: merge of r116b (303732) with r117a (server side only) and main; measured 303742 B, 10 B over from combining the lanes; still under the 300 KB budget (307200 B)."
+  "_raised55": "303742: merge of r116b (303732) with r117a (server side only) and main; measured 303742 B, 10 B over from combining the lanes; still under the 300 KB budget (307200 B).",
+  "_raised56": "303303: R117-01 to R117-05 (shared group sentences for unknown, paused and changed, Home counts changes apart, the per cause rate refusal sentences; 255 B over 303048)"
 }

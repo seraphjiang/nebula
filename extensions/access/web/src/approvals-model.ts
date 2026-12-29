@@ -11,8 +11,10 @@ type Json = Record<string, unknown>;
 import { groupLine } from "../../../_shared/src/group-state";
 /** X25.p16-2: what the person is told after approving, from what the server says about the job (`scheduled` only when the job really is active), in the one shared sentence. */
 export const approvedText = (g: AlertGroup): string => {
-  const l = groupLine({ state: "active", hash: g.hash, approvedHash: g.hash, schedule: g.schedule }, g.name);
-  return l.checks ? `"${g.name}" is approved and is being checked.` : `"${g.name}" is approved. ${l.text}`;
+  // R117-02: built from what the server answered (state, hashes, schedule), nothing is assumed
+  const l = groupLine({ state: g.state, hash: g.hash, approvedHash: g.approvedHash, schedule: g.schedule }, g.name);
+  if (g.state !== "active" || !g.approvedHash) return `"${g.name}" was not approved. ${l.text}`;
+  return l.kind === "running" ? `"${g.name}" is approved and is being checked.` : `"${g.name}" is approved. ${l.text}`;
 };
 export const waiting = (g: AlertGroup): boolean => g.state === "pending_review" || (!!g.approvedHash && g.approvedHash !== g.hash && g.state !== "denied");
 export const queryOf = (r: AlertRule): string => (r.expr?.kind === "savedQuery" ? `Saved query ${r.expr.id ?? ""}`.trim() : r.expr?.query ?? "");

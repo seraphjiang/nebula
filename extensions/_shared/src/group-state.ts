@@ -1,6 +1,6 @@
 // X25.p16-2: one sentence per alert group state, used identically on Approvals, Alerts, Rules, Home and Jobs. Pure: no UI, no network.
 // Whether a group is checked is decided here and nowhere else: only an active group whose evaluation job is active checks anything.
-export interface GroupLike { state?: string; hash?: string; approvedHash?: string; schedule?: { state?: string; reason?: string } }
+export interface GroupLike { state?: string; hash?: string; approvedHash?: string; schedule?: { state?: string; reason?: string }; pausedUntil?: string }
 export type GroupKind = "never" | "review" | "changed" | "running" | "jobwaits" | "jobpaused" | "unscheduled" | "unknown" | "paused" | "denied";
 
 export function groupKind(g: GroupLike): GroupKind {
@@ -9,8 +9,10 @@ export function groupKind(g: GroupLike): GroupKind {
   const s = g.schedule?.state;
   // The evaluator runs only the approved version (the approved rules, identity and interval) while the group is approved and its job is scheduled; an edit
   // (or, for an identity or interval change, pending_review) waits without stopping it. Never approved: nothing runs. Job not scheduled: nothing runs either.
-  if (g.state === "pending_review") return !g.approvedHash ? "never" : s === "scheduled" ? "changed" : "review";
+  // R117-04: a job state that cannot be seen is not "not checked"; R117-02: no schedule on an approved group is not "running" either (no evidence, no green sentence).
+  if (g.state === "pending_review") return !g.approvedHash ? "never" : s === "scheduled" ? "changed" : !s || s === "unknown" ? "unknown" : "review";
   if (g.state !== "active") return "unscheduled";
+  if (!s) return "unknown";
   if (s === "waiting") return "jobwaits";
   if (s === "paused") return "jobpaused";
   if (s === "unknown") return "unknown";
@@ -24,7 +26,8 @@ export const needsPerson = (k: GroupKind): boolean => k === "never" || k === "re
 
 export interface GroupLine { kind: GroupKind; label: string; tone: "success" | "warning" | "danger" | "neutral"; text: string; checks: boolean; link: "approvals" | "jobs" | "rules" | null }
 /** The one sentence. `name` is the group's name when the surface has it. */
-export function groupLine(g: GroupLike, name?: string): GroupLine {
+/** `opts.onJobs`: the sentence is shown on the Jobs page itself, so it does not send the person to Jobs. `now` is for tests. */
+export function groupLine(g: GroupLike, name?: string, opts: { onJobs?: boolean; now?: number } = {}): GroupLine {
   const k = groupKind(g), who = name ? name : "this group", job = name ? `the job that checks ${name}` : "the job that checks this group";
   const reason = (g.schedule?.reason ?? "").trim();
   const why = reason ? " " + (/[.!?]$/.test(reason) ? reason : reason + ".") : "";
@@ -33,11 +36,17 @@ export function groupLine(g: GroupLike, name?: string): GroupLine {
     case "review": return { kind: k, label: "Needs approval", tone: "warning", text: `Not checked: ${who} needs to be approved again. Approve it in Access.${why}`, checks: false, link: "approvals" };
     case "changed": return { kind: k, label: "Running, a change waits", tone: "warning", text: `Changes to ${who} wait for approval; the approved version keeps being checked, and a rule added since is not checked until approved.`, checks: true, link: "approvals" };
     case "running": return { kind: k, label: "Running", tone: "success", text: "Checked on its schedule.", checks: true, link: null };
-    case "jobwaits": return { kind: k, label: "Approved, waiting for the job", tone: "warning", text: `Not checked: ${job} is waiting for approval. Open Jobs.${why}`, checks: false, link: "jobs" };
-    case "jobpaused": return { kind: k, label: "Approved, checks paused", tone: "warning", text: `Not checked: ${job} is paused. Resume it on the Jobs page.${why}`, checks: false, link: "jobs" };
-    case "unknown": return { kind: k, label: "Approved, not confirmed", tone: "warning", text: `It is not known whether ${who} is checked: you cannot read its job.`, checks: false, link: "jobs" };
+    case "jobwaits": return { kind: k, label: "Approved, waiting for the job", tone: "warning", text: `Not checked: ${job} is waiting for approval.${opts.onJobs ? "" : " Open Jobs."}${why}`, checks: false, link: "jobs" };
+    case "jobpaused": return { kind: k, label: "Approved, checks paused", tone: "warning", text: `Not checked: ${job} is paused.${opts.onJobs ? "" : " Resume it on the Jobs page."}${why}`, checks: false, link: "jobs" };
+    case "unknown": return { kind: k, label: "Not confirmed", tone: "warning", text: `You cannot see whether ${who} is being checked.`, checks: false, link: "jobs" };
     case "unscheduled": return { kind: k, label: "Approved, not scheduled", tone: "warning", text: `Not checked: no job runs ${who}.${reason ? " " + (/[.!?]$/.test(reason) ? reason : reason + ".") : ""}`, checks: false, link: "jobs" };
-    case "paused": return { kind: k, label: "Paused", tone: "warning", text: `Paused: ${who} is not checked until someone resumes it.`, checks: false, link: "rules" };
+    case "paused": return { kind: k, label: "Paused", tone: "warning", text: pausedText(g, who, opts.now), checks: false, link: "rules" };
     case "denied": return { kind: k, label: "Not approved", tone: "danger", text: `Not checked: the approval of ${who} was refused.`, checks: false, link: "approvals" };
   }
+}
+
+/** R117-04: a pause always has an end time and ends by itself (the evaluator checks the group again once it has passed). */
+function pausedText(g: GroupLike, who: string, now = Date.now()): string {
+  const t = g.pausedUntil ? Date.parse(g.pausedUntil) : NaN, at = Number.isFinite(t) ? new Date(t).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "";
+  return !at ? `Paused: ${who} is not checked until the pause ends, and then it resumes by itself.` : t > now ? `Paused until ${at}: ${who} is not checked until then, and then it resumes by itself.` : `The pause on ${who} ended at ${at}; it resumes by itself.`;
 }

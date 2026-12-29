@@ -4,9 +4,9 @@
 // "No alerts are firing" is only said when something is being checked: a group that waits for approval, is paused or has no job checks nothing (same rule as the Alerting coverage notice).
 import { checks, groupKind, groupLine, needsPerson } from "../extensions/_shared/src/group-state";
 type Get = (path: string) => Promise<unknown>;
-interface G { name?: string; state?: string; hash?: string; approvedHash?: string; rules?: unknown[]; schedule?: { state?: string } }
+interface G { name?: string; state?: string; hash?: string; approvedHash?: string; pausedUntil?: string; rules?: unknown[]; schedule?: { state?: string } }
 /** `unchecked`: rules the person may read whose last check failed (X25.p15-11): not an all-clear. `truncated`: the server listed only part of what is firing (never an all-clear). `failed`: the firing list could not be read. */
-export interface AlertState { firing: number; groups: number; waiting: number; idle: number; checked: number; truncated: boolean; failed: boolean; unchecked: number; reason?: string; /** X25.p16-2: the shared sentence of every group that is not simply running */ lines: string[] }
+export interface AlertState { firing: number; groups: number; waiting: number; idle: number; checked: number; truncated: boolean; failed: boolean; unchecked: number; /** groups whose approved version is checked while a change waits (R117-03) */ changed: number; reason?: string; /** X25.p16-2: the shared sentence of every group that is not simply running */ lines: string[] }
 export async function alertState(get: Get): Promise<AlertState | null> {
   try {
     const groups = ((await get("/v1/alerting/groups")) as { items?: G[] } | undefined)?.items ?? [];
@@ -22,8 +22,8 @@ export async function alertState(get: Get): Promise<AlertState | null> {
     const kinds = groups.map((g) => groupKind(g));
     const waiting = kinds.filter(needsPerson).length;
     const running = groups.filter((g, i) => checks(kinds[i]!));
-    const lines = groups.map((g, i) => (kinds[i] === "running" ? "" : groupLine(g, g.name).text)).filter(Boolean);
-    return { firing, groups: groups.length, waiting, idle: kinds.filter((k) => !checks(k) && !needsPerson(k)).length, checked: running.filter((g) => (g.rules?.length ?? 1) > 0).length, truncated, failed, unchecked, lines, ...(reason ? { reason } : {}) };
+    const lines = groups.map((g, i) => (checks(kinds[i]!) ? "" : groupLine(g, g.name).text)).filter(Boolean);
+    return { firing, groups: groups.length, waiting, idle: kinds.filter((k) => !checks(k) && !needsPerson(k)).length, checked: running.filter((g) => (g.rules?.length ?? 1) > 0).length, truncated, failed, unchecked, changed: kinds.filter((k) => k === "changed").length, lines, ...(reason ? { reason } : {}) };
   } catch { return null; }
 }
 const rl = (n: number) => `${n} rule${n === 1 ? "" : "s"}`;
@@ -39,6 +39,7 @@ export function alertLine(s: AlertState): { text: string; tone: "danger" | "warn
   if (s.unchecked) return { text: `${rl(s.unchecked)} could not be checked, so nothing is known to be clear`, tone: "warning", link: "alerting" };
   if (s.failed) return { text: `Could not check what is firing${s.reason ? ": " + s.reason : ""}`, tone: "warning", link };
   if (s.truncated) return { text: "Not all firing alerts could be listed", tone: "warning", link };
-  if (s.waiting || s.idle) return { text: `No alerts are firing in what is checked. ${s.lines[0] ?? ""}${more}`.trim(), tone: "warning", link };
+  const changes = s.changed ? `${gr(s.changed)} ${s.changed === 1 ? "has" : "have"} changes waiting for approval; the approved ${s.changed === 1 ? "version keeps" : "versions keep"} being checked.` : "";
+  if (s.waiting || s.idle) return { text: `No alerts are firing in what is checked. ${s.lines[0] ?? ""}${more}${s.lines.length && changes ? " " : ""}${changes}`.trim(), tone: "warning", link };
   return { text: "No alerts are firing", tone: "ok", link };
 }
