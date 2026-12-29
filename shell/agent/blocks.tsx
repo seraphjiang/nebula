@@ -6,7 +6,7 @@ import { maskSecrets } from "../automation/mask";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Badge, Button, Card, ToolCallCard, type BlockRenderers } from "@nebula/ui";
 import type { HostRegistry } from "../../packages/sdk/src/host";
-import type { ActionHost, ActionSpec } from "./actions";
+import { digestOf, type ActionHost, type ActionSpec } from "./actions";
 import { validate } from "./schema";
 
 export const safeUrl = (u: unknown): string | undefined => {
@@ -74,19 +74,24 @@ function ExtBlock(p: { def: ReturnType<HostRegistry["components"]["get"]> & obje
   return <div ref={host} data-ext-block={p.def.key} />;
 }
 
-type Phase = "pending" | "running" | "done" | "error" | "dismissed";
+type Phase = "pending" | "running" | "done" | "error" | "dismissed" | "expired";
 
 /** `frontend_action` block: shows the proposal and runs it only after the user clicks, unless the action is declared safe. */
-export function FrontendActionBlock(p: { props: unknown; actions: ActionHost; id?: string }) {
+export function FrontendActionBlock(p: { props: unknown; actions: ActionHost; id?: string; scope?: string; live?: boolean }) {
   const pr = (p.props ?? {}) as { actionId?: unknown; input?: unknown; reason?: unknown };
   const chk = p.actions.check(pr.actionId, pr.input);
-  // The identity of this block in the conversation: the id the server gave it (stable across a reload), else the props object.
-  const key: object | string | undefined = typeof p.id === "string" && p.id ? "b:" + p.id : typeof p.props === "object" && p.props !== null ? (p.props as object) : undefined;
-  const before = key ? p.actions.outcomes.get(key) : undefined;
+  // The identity of this block: session, turn and tool call id (provider call ids repeat across sessions and turns, R118-02), else the props object.
+  const key: object | string | undefined = typeof p.id === "string" && p.id ? `b:${p.scope ?? ""}:${p.id}` : typeof p.props === "object" && p.props !== null ? (p.props as object) : undefined;
+  const digest = digestOf(pr.actionId, pr.input); // a different proposal under the same key never reuses an outcome
+  const before = key ? p.actions.outcomes.get(key, digest) : undefined;
+  // Only a block of the live stream may start by itself. One replayed from history (a reload, a new tab, a reconnect) that has no record is
+  // expired: it shows the proposal and runs only when the person clicks Run again (R118-03).
+  const live = p.live !== false;
   // A block that ran, failed or was dismissed before shows that again; one that was only running is not running any more (the page changed): ask again.
-  const [phase, setPhaseRaw] = useState<Phase>(before && before.phase !== "running" ? (before.phase as Phase) : "pending");
+  const start: Phase = before && before.phase !== "running" && (live || before.phase !== "pending") ? (before.phase as Phase) : live ? "pending" : "expired";
+  const [phase, setPhaseRaw] = useState<Phase>(start);
   const [out, setOut] = useState<string>(before?.out ?? "");
-  const setPhase = (ph: Phase, o?: string) => { setPhaseRaw(ph); if (key && ph !== "pending") p.actions.outcomes.set(key, { phase: ph, out: o ?? out }); };
+  const setPhase = (ph: Phase, o?: string) => { setPhaseRaw(ph); if (key && ph !== "pending" && ph !== "expired") p.actions.outcomes.set(key, { phase: ph, out: o ?? out, digest }); };
   const ac = useRef(new AbortController());
   const started = useRef(false);
   const run = async (spec: ActionSpec) => {
@@ -98,9 +103,9 @@ export function FrontendActionBlock(p: { props: unknown; actions: ActionHost; id
   };
   // A safe action runs by itself once per block (a remount shows the earlier outcome) and at most MAX_AUTO_PER_TURN times per turn.
   useEffect(() => {
-    if (chk.ok && chk.spec.safe && !before) {
+    if (live && chk.ok && chk.spec.safe && !before) {
       if (p.actions.takeAuto()) void run(chk.spec);
-      else if (key) p.actions.outcomes.set(key, { phase: "pending", out: "" }); // over the limit: it waits for a click, also after a remount
+      else if (key) p.actions.outcomes.set(key, { phase: "pending", out: "", digest }); // over the limit: it waits for a click, also after a remount
     }
     return () => ac.current.abort();
   }, []);
@@ -117,10 +122,12 @@ export function FrontendActionBlock(p: { props: unknown; actions: ActionHost; id
       {phase === "pending" && <div style="display:flex;gap:8px">
         <Button size="sm" onClick={() => run(spec)}>Run</Button>
         <Button size="sm" variant="outline" onClick={() => setPhase("dismissed")}>Dismiss</Button></div>}
+      {phase === "expired" && <div><div class="nb-hint" data-testid="action-expired">This proposal is from earlier in the conversation and has expired. Nothing ran. Run it again only if you still want it.</div>
+        <div style="display:flex;gap:8px"><Button size="sm" onClick={() => run(spec)}>Run again</Button></div></div>}
       {phase === "running" && <Badge tone="primary">running</Badge>}
-      {phase === "done" && <div><Badge tone="success">done</Badge> <span class="nb-hint">{out.slice(0, 300)}</span>
+      {phase === "done" && <div><Badge tone="success">done</Badge> <span class="nb-hint">{out ? out.slice(0, 300) : "It ran earlier in this conversation. The result is not kept."}</span>
         {out.length > 300 && <details><summary class="nb-hint">Result</summary><pre aria-label="Result" style="max-height:240px;overflow:auto;white-space:pre-wrap">{out.slice(0, 4000)}</pre></details>}</div>}
-      {phase === "error" && <div role="alert"><Badge tone="danger">failed</Badge> <span class="nb-hint">{out.slice(0, 300)}</span></div>}
+      {phase === "error" && <div role="alert"><Badge tone="danger">failed</Badge> <span class="nb-hint">{out ? out.slice(0, 300) : "It failed earlier in this conversation."}</span></div>}
       {phase === "dismissed" && <Badge>dismissed</Badge>}
     </div>
   );
@@ -142,7 +149,7 @@ export function makeBlockRenderers(registry: Pick<HostRegistry, "components">, a
       return errs.length ? <ToolCallCard name={`ui:${def.key}`} input={props} status="error" error={{ message: "Invalid props: " + errs.slice(0, 3).join("; ") }} /> : <ExtBlock def={def} props={props} />;
     };
   }
-  out.frontend_action = (props, meta) => <FrontendActionBlock props={props} actions={actions} id={meta?.id} />;
+  out.frontend_action = (props, meta) => <FrontendActionBlock props={props} actions={actions} id={meta?.id} scope={meta?.scope} live={meta?.live} />;
   return out;
 }
 export const componentNames = (registry: Pick<HostRegistry, "components">) => [...Object.keys(catalog), "frontend_action", ...[...registry.components.keys()].map((k) => "ext:" + k)];

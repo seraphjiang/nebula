@@ -1346,3 +1346,7 @@ Report: nebula-review/feedback/20261229-pass117.md. UI half on branch r117b; the
 - [x] R117-03 (nit): Home's "N more groups are not checked either" counts only groups nothing checks; groups whose approved version runs while a change waits are a separate sentence.
 - [x] R117-04 (nit): the paused sentence gives the end time and says it resumes by itself (shared `pausedUntil`); `review` is not said when the job state is unknown; the Jobs page's own sentence drops "Open Jobs" and "Resume it on the Jobs page".
 - [x] R117-05 (nit): the rate refusal has a sentence per cause (token, workspace, workspace budget, upstream throttle, MCP per person, MCP calls running) and a generic "Too many requests" for the rest. Tests: tests/unit/firing.test.mjs.
+
+### Reviewer pass 118 (agent panel)
+- [x] R118-02: the once-per-block record is keyed by session, turn and tool call id (provider call ids repeat) and holds a digest of action id plus input; another proposal under the same key never reuses it. The reducer stamps `scope` (`session:turn`) on `ui_block` entries. Test: two sessions and two turns with the same call id (`tests/unit/agent.test.mjs`).
+- [x] R118-03: sessionStorage (`nebula.agent.outcomes.v2`) stores status and digest only, no output (the output stays in memory); a block replayed from history (reload, new tab, reconnect) never auto-runs and shows as expired with a Run again button; only live stream blocks may start a safe action. Tests in `tests/unit/agent.test.mjs`.

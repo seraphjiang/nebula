@@ -392,35 +392,64 @@ test("safe actions: one automatic run per block and a cap per turn (R115-03)", a
   await mountBlock(r.frontend_action({ actionId: "ext.a.peek", input: { fresh: 1 } })); await wait();
   assert.equal(runs, AC.MAX_AUTO_PER_TURN + 2);
 });
-test("safe actions: a block with a server id is not run again after a reload, where history comes back as new objects (R116-06)", async () => {
+test("safe actions: a block is identified by session, turn and call id; a reload or replay never runs it again (R116-06, R118-02, R118-03)", async () => {
   globalThis.sessionStorage = win.sessionStorage; win.sessionStorage.clear();
   const wait = () => new Promise((r2) => setTimeout(r2, 10));
-  const make = () => { const { h, host } = mkActions(reviewed("peek")); const c = { runs: 0 }; h.ctx.agent.registerAction({ id: "peek", schema: {}, safe: true, run: () => { c.runs++; return { n: c.runs }; } }); return { c, r: BL.makeBlockRenderers({ components: new Map() }, host) }; };
+  const make = () => { const { h, host } = mkActions(reviewed("peek")); const c = { runs: 0 }; h.ctx.agent.registerAction({ id: "peek", schema: {}, safe: true, run: (i) => { c.runs++; return { n: c.runs, secret: "OUTPUT-" + c.runs }; } }); return { c, r: BL.makeBlockRenderers({ components: new Map() }, host) }; };
+  const P = (input = {}) => ({ actionId: "ext.a.peek", input });
+  const st = (el) => el.querySelector("[data-frontend-action]").dataset.frontendAction;
   const first = make();
-  let el = await mountBlock(first.r.frontend_action({ actionId: "ext.a.peek", input: {} }, { id: "toolu_1" })); await wait();
+  let el = await mountBlock(first.r.frontend_action(P(), { id: "call_a", scope: "s1:1", live: true })); await wait();
   assert.equal(first.c.runs, 1);
-  // the page is reloaded: a new action host, and the history gives the same block as a new object with the same id
+  assert.equal(st(el), "done");
+  // R118-03: the record keeps a status and a digest, never the output
+  const stored = win.sessionStorage.getItem("nebula.agent.outcomes.v2");
+  assert.ok(stored && !/OUTPUT/.test(stored) && !/secret/.test(stored), "no action output in sessionStorage");
+  // the page is reloaded: a new host, the history gives the same block (replayed, so live false): it shows the earlier status, runs nothing, has no output
   const after = make();
-  el = await mountBlock(after.r.frontend_action({ actionId: "ext.a.peek", input: {} }, { id: "toolu_1" })); await wait();
-  assert.equal(after.c.runs, 0, "the same block id never runs again after a reload");
-  assert.equal(el.querySelector("[data-frontend-action]").dataset.frontendAction, "done");
-  // five such blocks in history: none runs; a block with a new id does
-  for (let i = 0; i < 5; i++) { await mountBlock(after.r.frontend_action({ actionId: "ext.a.peek", input: { i } }, { id: "toolu_1" })); await wait(); }
+  el = await mountBlock(after.r.frontend_action(P(), { id: "call_a", scope: "s1:1", live: false })); await wait();
   assert.equal(after.c.runs, 0);
-  await mountBlock(after.r.frontend_action({ actionId: "ext.a.peek", input: {} }, { id: "toolu_2" })); await wait();
-  assert.equal(after.c.runs, 1, "a block that was never shown runs once");
+  assert.equal(st(el), "done");
+  assert.match(el.textContent, /result is not kept/);
+  assert.doesNotMatch(el.textContent, /OUTPUT/);
+  // R118-02: the same call id in another turn or another session is another block; replayed it is expired, and it does not show the earlier result
+  for (const scope of ["s1:2", "s2:1"]) {
+    el = await mountBlock(after.r.frontend_action(P(), { id: "call_a", scope, live: false })); await wait();
+    assert.equal(after.c.runs, 0, "replayed history never starts an action by itself");
+    assert.equal(st(el), "expired");
+    assert.ok(el.querySelector('[data-testid="action-expired"]'));
+  }
+  // live in another turn with the same call id: it runs (own record), once
+  el = await mountBlock(after.r.frontend_action(P(), { id: "call_a", scope: "s1:2", live: true })); await wait();
+  assert.equal(after.c.runs, 1, "the same call id in a new turn is a new block");
+  // a different proposal under the same key never reuses an outcome
+  el = await mountBlock(after.r.frontend_action(P({ q: "other" }), { id: "call_a", scope: "s1:2", live: true })); await wait();
+  assert.equal(after.c.runs, 2, "another input under the same key runs on its own");
+  // an expired block runs only on the person's click
+  el = await mountBlock(after.r.frontend_action(P(), { id: "call_z", scope: "s9:1", live: false })); await wait();
+  assert.equal(after.c.runs, 2);
+  const again = [...el.querySelectorAll("button")].find((b) => b.textContent === "Run again");
+  await act(() => { again.click(); }); await wait();
+  assert.equal(after.c.runs, 3);
+  assert.equal(st(el), "done");
+  // five replayed blocks: none runs
+  for (let i = 0; i < 5; i++) { await mountBlock(after.r.frontend_action(P({ i }), { id: "h" + i, scope: "s7:1", live: false })); await wait(); }
+  assert.equal(after.c.runs, 3);
   // a corrupt record is ignored, not a crash
-  win.sessionStorage.setItem("nebula.agent.outcomes", "{not json");
+  win.sessionStorage.setItem("nebula.agent.outcomes.v2", "{not json");
   const third = make();
-  await mountBlock(third.r.frontend_action({ actionId: "ext.a.peek", input: {} }, { id: "toolu_9" })); await wait();
+  await mountBlock(third.r.frontend_action(P(), { id: "toolu_9", scope: "s3:1", live: true })); await wait();
   assert.equal(third.c.runs, 1);
   delete globalThis.sessionStorage;
 });
-test("reducer: the history shows a render_ui block again with the id of its tool call (R116-06)", () => {
-  const s = ST.reduce(ST.initialState, { type: "user_sent", text: "go" });
-  const t = ST.reduce(s, { type: "snapshot", detail: { running: false, messages: [{ role: "user", text: "go" }, { role: "assistant", toolCalls: [{ id: "toolu_7", name: "render_ui", input: { component: "frontend_action", props: { actionId: "x" } } }, { id: "toolu_8", name: "other", input: {} }] }], pendingApprovals: [] } });
-  const blocks = t.entries.filter((e) => e.type === "ui_block");
-  assert.deepEqual(blocks, [{ type: "ui_block", id: "toolu_7", component: "frontend_action", props: { actionId: "x" } }]);
+test("reducer: live blocks carry session and turn, history blocks are replayed with the same ids (R116-06, R118-02)", () => {
+  let s = ST.reduce(ST.initialState, { type: "session", id: "sess1" });
+  s = ST.reduce(s, { type: "user_sent", text: "go" });
+  s = ST.reduce(s, { type: "event", event: { type: "ui_block", id: "call_a", component: "frontend_action", props: { actionId: "x" } } });
+  assert.deepEqual(s.entries.at(-1), { type: "ui_block", id: "call_a", component: "frontend_action", props: { actionId: "x" }, scope: "sess1:1", live: true });
+  const t = ST.reduce(ST.initialState, { type: "user_sent", text: "go" });
+  const h = ST.reduce(t, { type: "snapshot", detail: { id: "sess1", running: false, messages: [{ role: "user", text: "go" }, { role: "assistant", toolCalls: [{ id: "call_a", name: "render_ui", input: { component: "frontend_action", props: { actionId: "x" } } }, { id: "call_b", name: "other", input: {} }] }], pendingApprovals: [] } });
+  assert.deepEqual(h.entries.filter((e) => e.type === "ui_block"), [{ type: "ui_block", id: "call_a", scope: "sess1:1", live: false, component: "frontend_action", props: { actionId: "x" } }]);
 });
 test("catalog renders model text as text only and blocks unsafe links", async () => {
   const actions = mkActions().host;

@@ -35,7 +35,7 @@ export function createController(d: ControllerDeps) {
     dispatch({ type: "user_sent", text });
     const run = (ac = new AbortController());
     try {
-      if (!sessionId) sessionId = (await d.client.createSession()).id;
+      if (!sessionId) { sessionId = (await d.client.createSession()).id; dispatch({ type: "session", id: sessionId }); }
       const sid = sessionId;
       const r = await d.client.send(sid, text, d.getContext(), (e) => dispatch({ type: "event", event: e as WireEvent }), run.signal);
       if (r === "dropped") {
