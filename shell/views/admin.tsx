@@ -303,13 +303,13 @@ function StoreTab(p: { scanMode?: string; o: Ops; version: number; onInstalled(r
       </form>
       <CentersPanel centers={centers.data?.centers ?? []} o={p.o} onAdd={() => setAddOpen(true)} onRemoved={() => { setCv((v) => v + 1); toast({ title: "No longer following that center", variant: "success" }); res.reload(); }} />
       <ul class="nbv-strip" data-testid="store-summary" aria-label="Store summary">
-        {([["Available", (cats.data ?? []).length, "in your registries"], ["Installed", (cats.data ?? []).filter((x) => x.installed).length, "already in this workspace"], ["Signed", (cats.data ?? []).filter((x) => x.verified).length, "by a trusted publisher"], ["Unsigned", (cats.data ?? []).filter((x) => !x.verified).length, "you confirm each install"]] as [string, number, string][])
+        {([["Available", (cats.data ?? []).filter((x) => !x.installed).length, "not installed yet"], ["Installed", (cats.data ?? []).filter((x) => x.installed).length, "already in this workspace"], ["Signed", (cats.data ?? []).filter((x) => x.verified).length, "by a trusted publisher"], ["Unsigned", (cats.data ?? []).filter((x) => !x.verified).length, "you confirm each install"]] as [string, number, string][])
           .map(([k, v, sub]) => <li key={k}><span class="nbv-k">{k}</span><span class="nbv-v">{v}</span><span class="nbv-s">{sub}</span></li>)}
       </ul>
       {allUnsigned && <p class="nbv-note" data-testid="store-unsigned-note"><span class="nb-dot" data-tone="warning" aria-hidden="true" />None of these extensions is signed by a trusted publisher. Installing one asks you to confirm.</p>}
       {res.error ? <Alert>{res.error}</Alert> : res.loading && !res.data ? <Loading /> : (res.data ?? []).length === 0 ? <EmptyState icon="search" title="No extensions match" description="Try another search or choose All categories." /> : (
         <div class="nbv-cols"><div class="nbv-main">
-        <div class="nbv-wrap nbv-cards"><Table caption="Store">
+        {!showInstalled && res.data!.every((x) => x.installed) ? <p class="nbv-note" data-testid="store-all-installed">Everything this search finds is already installed.</p> : <div class="nbv-wrap nbv-cards"><Table caption="Store">
           <thead><tr><th scope="col">Extension</th>{hasCats && <th scope="col">Categories</th>}<th scope="col">Permissions</th><th scope="col"><span class="nb-sr">Install</span></th></tr></thead>
           <tbody>
             {res.data!.filter((x) => showInstalled || !x.installed).map((x) => (
@@ -322,7 +322,7 @@ function StoreTab(p: { scanMode?: string; o: Ops; version: number; onInstalled(r
               </tr>
             ))}
           </tbody>
-        </Table></div>
+        </Table></div>}
         {(() => { const n = res.data!.filter((x) => x.installed).length; return n > 0 && <p class="nbv-note" data-testid="store-installed-fold">{showInstalled ? "Showing" : "Hiding"} {n} extension{n === 1 ? "" : "s"} you already installed. <Button variant="ghost" size="sm" data-testid="store-installed-toggle" aria-expanded={showInstalled} onClick={() => setShowInstalled((v) => !v)}>{showInstalled ? "Hide installed" : "Show installed"}</Button></p>; })()}
         </div>
         <aside class="nbv-side" aria-label="How installing works" data-testid="store-help">
