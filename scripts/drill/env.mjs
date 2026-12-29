@@ -13,6 +13,7 @@ export const DRILL_EXTENSIONS = ["nebula.explorer", "nebula.metrics", "nebula.tr
 
 /** The one alert of the drill (the ticket names it, not where it lives). */
 export const ALERT_NAME = "checkout error ratio above 5%";
+export const RATE_WINDOW = "15m";
 const GROUP_NAME = "Checkout health";
 const TENANT = "drill";
 
@@ -104,7 +105,9 @@ export async function bootDrill({ keyFile, dataEndpoints, bin, onSpawn } = {}) {
 
     const si = must(await admin("POST", "/v1/service-identities", { name: "drill-alert-eval", purpose: "Evaluates the drill alert rules", purposeKind: "alert", scopes: ["query"], datasources: [ds.prometheus.id] }), "service identity");
     let group = must(await admin("POST", "/v1/alerting/groups", { name: GROUP_NAME, interval: "1m", identity: si.id }), "alert group");
-    const ratio = (extra) => `sum(rate(http_server_requests_total{job="drill",service="checkout"${extra}}[1m]))`;
+    // The seeded series END at the seed time (30 s samples), and the evaluation runs minutes later (build, boot, setup). rate() needs two samples inside
+    // its window, so [1m] came back empty ("the alert did not fire (states: normal)"). A 15m window still holds samples for a quarter of an hour.
+    const ratio = (extra) => `sum(rate(http_server_requests_total{job="drill",service="checkout"${extra}}[${RATE_WINDOW}]))`;
     const rule = must(await admin("POST", "/v1/alerting/rules", { group: group.id, name: ALERT_NAME, expr: { kind: "query", datasource: ds.prometheus.id, query: `${ratio(',status=~"5.."')} / ${ratio("")}`, language: "promql" }, condition: { op: "gt", value: 0.05, reduce: "last" }, severity: "critical" }), "alert rule");
     // the objects belong to the administrator who made them: the whole workspace (so the editor) may read them, nothing more
     for (const [type, id] of [["nebula.alerting.group", group.id], ["nebula.alerting.rule", rule.id]]) must(await admin("PUT", `/v1/resources/${type}/${id}/grants`, { kind: "everyone", level: "read" }), "share " + type);
@@ -119,7 +122,7 @@ export async function bootDrill({ keyFile, dataEndpoints, bin, onSpawn } = {}) {
     // From here on the server has no test login. The alert is evaluated during setup and then frozen: the job was approved at level `open`, which the
     // restarted server (level `standard`) no longer has, so the job would be denied (level_raised) and go to review. It therefore has
     // a single occurrence, already behind us (waitSpent), and is paused (not visible to the editor anyway); the firing instance stays in the store.
-    await srv.restart({ testMode: false });
+    await srv.restart({ testMode: false, env: { NEBULA_SERVICEIDENTITY_LEVEL: null } }); // the player's server runs at the standard level, not open
     const admin2 = sessionApi(srv.url, await login("drill-admin", adminPw));
     await new Promise((r) => setTimeout(r, 2500)); // longer than one scheduler tick: whatever would go wrong with the job has happened by now
     await waitFiring(admin2, rule.id);

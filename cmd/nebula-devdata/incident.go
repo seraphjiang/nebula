@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -86,6 +87,33 @@ func sameEndpoint(a, b string) bool {
 	return norm(a) == norm(b)
 }
 
+// drillSeriesMatcher is the only matcher the seeder ever deletes with. It is a constant, not built from input.
+const drillSeriesMatcher = `{job="drill"}`
+
+// resetDrillPrometheus deletes the previous drill series so a second seed-incident can write its own (the values depend on the generation
+// time, and Prometheus rejects a duplicate timestamp with a different value). It needs the admin API, which only the drill-prometheus
+// container turns on. Hard limits: the job must be the drill job, the URL must not be the demo Prometheus, the matcher is the constant above.
+// A failure aborts the seed before anything was written (never a half re-seed).
+func resetDrillPrometheus(ctx context.Context, promURL, demoProm string, n nameSet) error {
+	if n.PromJob != "drill" {
+		return fmt.Errorf("refusing to delete series of job %q: only job \"drill\" is ever deleted", n.PromJob)
+	}
+	if sameEndpoint(promURL, demoProm) {
+		return fmt.Errorf("refusing to delete series on %s: it is the demo Prometheus", promURL)
+	}
+	base := strings.TrimRight(promURL, "/")
+	q := url.Values{"match[]": {drillSeriesMatcher}}
+	c, b, err := do(ctx, "POST", base+"/api/v1/admin/tsdb/delete_series?"+q.Encode(), nil, nil, "", "")
+	if err == nil && c/100 != 2 {
+		return fmt.Errorf("cannot clear the previous drill series on %s (HTTP %d): the drill Prometheus needs --web.enable-admin-api; recreate it with: docker compose --env-file ~/.config/nebula/devdata.env up -d --no-deps --force-recreate drill-prometheus", promURL, c)
+	}
+	if err := must(c, b, err, "prometheus delete drill series"); err != nil {
+		return err
+	}
+	c, b, err = do(ctx, "POST", base+"/api/v1/admin/tsdb/clean_tombstones", nil, nil, "", "")
+	return must(c, b, err, "prometheus clean tombstones")
+}
+
 func runSeedIncident(ctx context.Context, e endpoints, args []string) error {
 	fs := flag.NewFlagSet("seed-incident", flag.ContinueOnError)
 	def, kerr := defaultKeyPath()
@@ -103,23 +131,29 @@ func runSeedIncident(ctx context.Context, e endpoints, args []string) error {
 	if err := drillNames.validate(); err != nil {
 		return err
 	}
-	d, key := sampledata.GenerateIncident(time.Now(), incidentSeed)
+	if err := resetDrillPrometheus(ctx, *prom, e.Prom, drillNames); err != nil {
+		return fmt.Errorf("prometheus reset: %w", err)
+	}
+	now := time.Now()
+	names := drillNames
+	names.PromRun = strconv.FormatInt(now.Unix(), 10)
+	d, key := sampledata.GenerateIncident(now, incidentSeed)
 	kb, err := encodeIncidentKey(key)
 	if err != nil {
 		return err
 	}
 	fmt.Printf("generated %d spans, %d logs, %d metric series\n", len(d.Spans), len(d.Logs), len(d.Metrics))
-	if err := e.seedOpenSearch(ctx, d, drillNames); err != nil {
+	if err := e.seedOpenSearch(ctx, d, names); err != nil {
 		return fmt.Errorf("opensearch: %w", err)
 	}
 	fmt.Println("seeded opensearch")
-	if err := e.seedClickHouse(ctx, d, drillNames); err != nil {
+	if err := e.seedClickHouse(ctx, d, names); err != nil {
 		return fmt.Errorf("clickhouse: %w", err)
 	}
 	fmt.Println("seeded clickhouse")
 	pe := e
 	pe.Prom = *prom
-	if err := pe.seedPrometheus(ctx, d, drillNames); err != nil {
+	if err := pe.seedPrometheus(ctx, d, names); err != nil {
 		return fmt.Errorf("prometheus: %w", err)
 	}
 	fmt.Println("seeded prometheus")

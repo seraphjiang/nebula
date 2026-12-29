@@ -78,6 +78,7 @@ export async function startServer({ bin = process.env.NEBULA_UI_BIN, basePath = 
     /** Start the process (again): `tm` is the test mode of this run. */
     const launch = async (tm, over = {}) => {
       const childEnv = { ...base, ...env, ...over };
+      for (const [k, v] of Object.entries(over)) if (v === null) delete childEnv[k]; // null drops a variable for this run
       childEnv.NEBULA_DEV_LOCAL_ONLY = "1"; // the harness binds 127.0.0.1 only; needed with a base path or proxy auth (R49-03b)
       if (tm) childEnv.NEBULA_TEST_MODE = "1"; else delete childEnv.NEBULA_TEST_MODE;
       p = spawn(bin, full, { stdio: ["ignore", "pipe", "pipe"], env: childEnv });
@@ -94,8 +95,8 @@ export async function startServer({ bin = process.env.NEBULA_UI_BIN, basePath = 
     await launch(testMode);
     return {
       url, dir, extDir, get pid() { return p.pid; }, logs: () => log, stdout: () => out,
-      /** Stop the process and start it again on the same data directory and port, with the given test mode (a restart tests that state survives). */
-      restart: async ({ testMode: tm = testMode } = {}) => { await end(p); await launch(tm); },
+      /** Stop the process and start it again on the same data directory and port, with the given test mode (a restart tests that state survives). `env` overrides variables for the new run; a null value drops one. */
+      restart: async ({ testMode: tm = testMode, env: over = {} } = {}) => { await end(p); await launch(tm, over); },
       stop: async () => { await end(p); rmSync(dir, { recursive: true, force: true }); },
     };
   } catch (e) {

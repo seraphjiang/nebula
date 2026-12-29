@@ -19,6 +19,8 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ### Fixed
 
+- Drill tooling (X25.drill-1): the alert rule uses a 15 minute rate window (the seeded series end at seed time, so `[1m]` was empty by evaluation time and the alert never fired); a second `seed-incident` clears the previous drill series (admin API on the drill Prometheus only, matcher `{job="drill"}`) and labels each run; `prepare` shows a safe reason when the host fails; `finish` deletes only the control directory recorded in the private handoff (never what the player-writable pointer names, R94-04); the player's server drops the `open` identity level (R94-05); cause words exclude the service name and `result.md` cells escape player text (R94-06).
+
 - Alert routing (R93-01): a rule can list `routeLabelKeys` (at most 8); routing sees only the rule's own labels, its severity and those data label keys, so a value in the data can never select a route. Listing a key needs a new approval.
 - Security (reviewer pass 93): an SMTP relay can no longer make the server read without limit (replies are capped by line and by transaction, R93-03); a series label or column named `severity` can no longer change routing or silences (it is kept as `series_severity`, the rule's severity decides, R93-01); an email relay must be on the operator's list above the open level (R93-05); `%` is refused in recipient addresses (R93-04); `last` reads the latest point whatever the order and an untimed point is an error (R93-02); approving an update says it also trusts the signing key for all sources (R93-09).
 - Alert rules on a data source type with several query languages can name the language (`expr.language`, X34.2e-3).
