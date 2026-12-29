@@ -234,7 +234,7 @@ func TestHandlerGetsTheBoundPrincipal(t *testing.T) {
 	fi := &fakeJobIdentities{bound: map[string]BoundJob{}}
 	e.s.o.Identities = fi
 	ed := e.person("A", "ed", "editor")
-	j, err := e.s.CreateJob(ed, JobSpec{Name: "Weekly", Kind: KindReportRun, Identity: IdentityRef{Type: IdentityService, ID: "si_x"}, Schedules: []Schedule{{Type: TypeCron, Expr: "0 * * * *"}}}, false)
+	j, err := e.s.CreateJob(ed, JobSpec{Name: "Weekly", Kind: KindReportRun, Params: []byte(`{"reportId":"rp_1"}`), Identity: IdentityRef{Type: IdentityService, ID: "si_x"}, Schedules: []Schedule{{Type: TypeCron, Expr: "0 * * * *"}}}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -293,7 +293,7 @@ func TestIdentityDeniedWhileQueuedNeverReachesTheHandler(t *testing.T) {
 	fi := &fakeJobIdentities{bound: map[string]BoundJob{}}
 	e.s.o.Identities = fi
 	ed := e.person("A", "ed", "editor")
-	j, _ := e.s.CreateJob(ed, JobSpec{Name: "Weekly", Kind: KindReportRun, Identity: IdentityRef{Type: IdentityService, ID: "si_x"}, Schedules: []Schedule{{Type: TypeCron, Expr: "0 * * * *"}}}, false)
+	j, _ := e.s.CreateJob(ed, JobSpec{Name: "Weekly", Kind: KindReportRun, Params: []byte(`{"reportId":"rp_1"}`), Identity: IdentityRef{Type: IdentityService, ID: "si_x"}, Schedules: []Schedule{{Type: TypeCron, Expr: "0 * * * *"}}}, false)
 	h, _ := e.s.BindingHash(context.Background(), "A", j.ID)
 	fi.bound[j.ID] = BoundJob{Identity: "si_x", Hash: h, Scopes: []string{"read"}, Datasources: []string{"p"}}
 	if _, err := e.s.ApproveJob(ed, j.ID, j.Hash); err != nil {
@@ -341,7 +341,7 @@ func TestLevelRaiseCapsLifetimeAndPendsJob(t *testing.T) {
 	fi := &fakeJobIdentities{bound: map[string]BoundJob{}}
 	e2.s.o.Identities = fi
 	ed := e2.person("A", "ed", "editor")
-	jj, _ := e2.s.CreateJob(ed, JobSpec{Name: "Weekly", Kind: KindReportRun, Identity: IdentityRef{Type: IdentityService, ID: "si_x"}, Schedules: []Schedule{{Type: TypeCron, Expr: "0 * * * *"}}}, false)
+	jj, _ := e2.s.CreateJob(ed, JobSpec{Name: "Weekly", Kind: KindReportRun, Params: []byte(`{"reportId":"rp_1"}`), Identity: IdentityRef{Type: IdentityService, ID: "si_x"}, Schedules: []Schedule{{Type: TypeCron, Expr: "0 * * * *"}}}, false)
 	h, _ := e2.s.BindingHash(context.Background(), "A", jj.ID)
 	fi.bound[jj.ID] = BoundJob{Identity: "si_x", Hash: h, Scopes: []string{"read"}, Datasources: []string{"p"}}
 	if _, err := e2.s.ApproveJob(ed, jj.ID, jj.Hash); err != nil {
@@ -364,7 +364,7 @@ func TestResultSummaryOnlyForThoseWhoMayRun(t *testing.T) {
 	fi := &fakeJobIdentities{bound: map[string]BoundJob{}}
 	e.s.o.Identities = fi
 	ed := e.person("A", "ed", "editor")
-	j, _ := e.s.CreateJob(ed, JobSpec{Name: "Weekly", Kind: KindReportRun, Identity: IdentityRef{Type: IdentityService, ID: "si_x"}, Schedules: []Schedule{{Type: TypeCron, Expr: "0 * * * *"}}}, false)
+	j, _ := e.s.CreateJob(ed, JobSpec{Name: "Weekly", Kind: KindReportRun, Params: []byte(`{"reportId":"rp_1"}`), Identity: IdentityRef{Type: IdentityService, ID: "si_x"}, Schedules: []Schedule{{Type: TypeCron, Expr: "0 * * * *"}}}, false)
 	h, _ := e.s.BindingHash(context.Background(), "A", j.ID)
 	fi.bound[j.ID] = BoundJob{Identity: "si_x", Hash: h, Scopes: []string{"read"}}
 	if _, err := e.s.ApproveJob(ed, j.ID, j.Hash); err != nil {

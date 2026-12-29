@@ -42,6 +42,10 @@ const (
 	// value, an item) passes it after the content cap and before escaping. The credential floor always applies and cannot be relaxed; the caps are
 	// short because a message is read by a person and sent to a third party; the stored delivery record holds a hash, never the body.
 	SinkNotify Sink = "notify"
+	// SinkReport is the redaction profile `report` (X35.6a, REPORTING 3): every cell and header of a report artifact passes it before the
+	// artifact is stored. Floor rules only: a credential never ships in a report. It is not a PII scrubber (that is masking in the query
+	// engine), so values are not capped and the identity patterns are not applied. A hit fails the run closed.
+	SinkReport Sink = "report"
 )
 
 // Profile is how strict a sink is. A sink spec has a minimum; the engine profile can only raise it (a level raises the floor).
@@ -198,6 +202,7 @@ func DefaultSinks() map[Sink]SinkSpec {
 		SinkDebugRing:    {Profile: ProfileDev, MaxString: 256 << 10, MaxInput: 256 << 10, MaxNodes: 1 << 16, MaxDepth: 32},
 		SinkMetricLabel:  {Profile: ProfileStrict, MaxString: 64, MaskFreeText: true, Durable: true},
 		SinkWorkflowRun:  {Profile: ProfileProd, MaxString: 8192, MaxInput: 64 << 10, MaxNodes: 1 << 17, MaxDepth: 32, MaxTotal: 2 << 20, Durable: true},
+		SinkReport:       {Profile: ProfileProd, FloorOnly: true, NoBudget: true, MaxInput: 1 << 20, MaxNodes: 1 << 10, MaxDepth: 4},
 		SinkNotify:       {Profile: ProfileProd, MaxString: 512, MaskFreeText: true, MaxInput: 16 << 10, MaxNodes: 1 << 10, MaxDepth: 4, MaxTotal: 64 << 10, Durable: true},
 		SinkSchedulerRun: {Profile: ProfileProd, MaxString: 4096, MaxInput: 64 << 10, MaxNodes: 1 << 16, MaxDepth: 16, MaxTotal: 256 << 10, Durable: true},
 	}

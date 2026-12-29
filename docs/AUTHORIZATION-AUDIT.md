@@ -222,6 +222,13 @@ Scope source DEFAULT meant the spec default applied (S-032); since X38 the build
 | POST `/v1/scheduler/triggers` | triggerScheduler | none | public | no | signed-trigger | no cookie or bearer; HMAC envelope of a vault held per tenant and provider key; tenant from the key; single use; time must be a real occurrence; limits by source address (failures only), then global, then per key after the MAC (SCHEDULER 5); identical 401 for every refusal |
 | POST `/v1/scheduler/trigger-keys/{provider}/rotate` | rotateTriggerKey | admin | explicit | no | admin | session only; step-up at standard and strict; secret returned once; audited before commit |
 | DELETE `/v1/scheduler/trigger-keys/{kid}` | revokeTriggerKey | admin | explicit | no | admin | session only; audited before commit; no step-up (it only removes authority) |
+| GET `/v1/reports` | listReports | read | explicit | tool | resource | filtered by the engine (owner, grant, administrator); metadata only, never the data of a run |
+| POST `/v1/reports` | createReport | write | explicit | no | resource | needs the write scope; a person or their token, never a service principal; name and description are plain text; the source is resolved with the caller's own rights |
+| GET `/v1/reports/{id}` | getReport | read | explicit | tool | resource | needs read; 404 otherwise |
+| PUT `/v1/reports/{id}` | updateReport | write | explicit | no | resource | needs write; the version must be the stored one; a change of source, format or options changes the content hash, which sends the job that runs the report back to review |
+| DELETE `/v1/reports/{id}` | deleteReport | write | explicit | no | resource | session only; needs delete; removes every artifact |
+| GET `/v1/reports/{id}/runs` | listReportRuns | read | explicit | tool | resource | needs read; metadata of the stored files only |
+| GET `/v1/report-runs/{runId}/artifact` | getReportArtifact | read | explicit | no | resource | session only; needs read on the report now (a revoked grant ends access); audited before any byte is sent; never a service principal; not an MCP tool |
 | GET `/v1/jobs` | listJobs | read | explicit | tool | resource | filtered by the engine |
 | POST `/v1/jobs` | createJob | write | explicit | no | resource | caller becomes owner; kind, parameters, schedules validated; no secrets; workflow.run needs execute on the workflow; audit before commit |
 | GET `/v1/jobs/{id}` | getJob | read | explicit | tool | resource | needs read; 404 otherwise |

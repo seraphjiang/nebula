@@ -44,7 +44,7 @@ func TestIdentityKindJobNeedsItsBindingAndMintsPerRun(t *testing.T) {
 	fi := &fakeJobIdentities{bound: map[string]BoundJob{}}
 	e.s.o.Identities = fi
 	ed := e.person("A", "ed", "editor")
-	j, err := e.s.CreateJob(ed, JobSpec{Name: "Weekly", Kind: KindReportRun, Identity: IdentityRef{Type: IdentityService, ID: "si_x"}, Schedules: []Schedule{{Type: TypeCron, Expr: "0 * * * *"}}}, false)
+	j, err := e.s.CreateJob(ed, JobSpec{Name: "Weekly", Kind: KindReportRun, Params: []byte(`{"reportId":"rp_1"}`), Identity: IdentityRef{Type: IdentityService, ID: "si_x"}, Schedules: []Schedule{{Type: TypeCron, Expr: "0 * * * *"}}}, false)
 	if err != nil || j.State != StatePendingReview {
 		t.Fatalf("%v %+v", err, j)
 	}
@@ -89,7 +89,7 @@ func TestIdentityKindJobNeedsItsBindingAndMintsPerRun(t *testing.T) {
 func TestIdentityKindWithoutTheModuleNeverRuns(t *testing.T) {
 	e := newEnv(t)
 	ed := e.person("A", "ed", "editor")
-	j, _ := e.s.CreateJob(ed, JobSpec{Name: "Weekly", Kind: KindReportRun, Identity: IdentityRef{Type: IdentityService, ID: "si_x"}, Schedules: []Schedule{{Type: TypeCron, Expr: "0 * * * *"}}}, false)
+	j, _ := e.s.CreateJob(ed, JobSpec{Name: "Weekly", Kind: KindReportRun, Params: []byte(`{"reportId":"rp_1"}`), Identity: IdentityRef{Type: IdentityService, ID: "si_x"}, Schedules: []Schedule{{Type: TypeCron, Expr: "0 * * * *"}}}, false)
 	if _, err := e.s.ApproveJob(ed, j.ID, j.Hash); status(err) != 501 {
 		t.Fatalf("%v", err)
 	}

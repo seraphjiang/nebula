@@ -73,7 +73,7 @@ func TestCreateJobValidation(t *testing.T) {
 		t.Fatalf("expires %v want %v (C14 standard)", j.ExpiresAt, want)
 	}
 	// a report waits for its binding and for service identities
-	r, err := e.s.CreateJob(ed, JobSpec{Name: "Weekly", Kind: KindReportRun, Identity: IdentityRef{Type: IdentityService, ID: "svc1"}, Schedules: ok.Schedules}, false)
+	r, err := e.s.CreateJob(ed, JobSpec{Name: "Weekly", Kind: KindReportRun, Params: []byte(`{"reportId":"rp_1"}`), Identity: IdentityRef{Type: IdentityService, ID: "svc1"}, Schedules: ok.Schedules}, false)
 	if err != nil || r.State != StatePendingReview {
 		t.Fatalf("%v %+v", err, r)
 	}
@@ -409,7 +409,7 @@ func TestManualRunLimitPerPersonAndIdentityShare(t *testing.T) {
 	e2.setLimits(func(l *Limits) { l.ManualPerJobHour = 100; l.ManualPerPersonHour = 100; l.IdentityRunsPerHour = 10 })
 	var jobs []*Job
 	for i := 0; i < 3; i++ {
-		j, err := e2.s.CreateJob(alice, JobSpec{Name: "Report " + string(rune('a'+i)), Kind: KindReportRun, Identity: IdentityRef{Type: IdentityService, ID: "svc1"}, Schedules: []Schedule{{Type: TypeCron, Expr: "0 * * * *"}}}, false)
+		j, err := e2.s.CreateJob(alice, JobSpec{Name: "Report " + string(rune('a'+i)), Kind: KindReportRun, Params: []byte(`{"reportId":"rp_1"}`), Identity: IdentityRef{Type: IdentityService, ID: "svc1"}, Schedules: []Schedule{{Type: TypeCron, Expr: "0 * * * *"}}}, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -510,7 +510,7 @@ func TestManualRunLimitHoldsUnderConcurrency(t *testing.T) {
 	e3.setLimits(func(l *Limits) { l.ManualPerJobHour = 1000; l.ManualPerPersonHour = 1000; l.IdentityRunsPerHour = 10 })
 	var rj []*Job
 	for i := 0; i < 20; i++ {
-		x, err := e3.s.CreateJob(cy, JobSpec{Name: fmt.Sprintf("Report %02d", i), Kind: KindReportRun, Identity: IdentityRef{Type: IdentityService, ID: "svc1"}, Schedules: []Schedule{{Type: TypeCron, Expr: "0 * * * *"}}}, false)
+		x, err := e3.s.CreateJob(cy, JobSpec{Name: fmt.Sprintf("Report %02d", i), Kind: KindReportRun, Params: []byte(`{"reportId":"rp_1"}`), Identity: IdentityRef{Type: IdentityService, ID: "svc1"}, Schedules: []Schedule{{Type: TypeCron, Expr: "0 * * * *"}}}, false)
 		if err != nil {
 			t.Fatal(err)
 		}
