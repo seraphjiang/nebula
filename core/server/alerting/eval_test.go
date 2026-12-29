@@ -657,3 +657,38 @@ func TestExprLanguage(t *testing.T) {
 		t.Fatalf("%+v", ee.runs)
 	}
 }
+
+// X25.p15-1: a person whose only role is admin holds only the scope "admin", which implies read, write and query. The author check must use
+// the rights they really have, so an approved group keeps running; an author who truly lacks the right is still denied.
+func TestEvaluateRunsForAnAdminOnlyAuthor(t *testing.T) {
+	ee := newEvalEnv(t)
+	setup := tenant.Principal{AuthMethod: tenant.AuthSession, TenantID: "A", UserID: "first", Roles: []string{"admin"}, Scopes: []string{"admin"}}
+	ee.know(setup)
+	g := ee.group(setup, "api")
+	x := query("prom")
+	x.Query = "q1"
+	if _, err := ee.svc.CreateRule(as(setup), RuleRequest{Group: g.ID, Name: "Latency", Expr: x, Condition: Condition{Op: "gt", Value: 5, Reduce: "last"}, Severity: "critical", Labels: map[string]string{"team": "core"}}); err != nil {
+		t.Fatal(err)
+	}
+	ee.approve(setup, g)
+	ee.answer("q1", vec(9, nil), nil)
+	for i := 0; i < 3; i++ { // the next evaluations after the approval
+		res, err := ee.eval(g)
+		if err != nil || res.Denied != 0 || res.Errors != 0 || ee.executions() != i+1 {
+			t.Fatalf("round %d: %+v %v runs=%d", i, res, err, ee.executions())
+		}
+		ee.tick(time.Minute)
+	}
+	gv, _ := ee.svc.GetGroup(as(setup), g.ID)
+	if gv.State == "pending_review" || gv.Approved == nil {
+		t.Fatalf("the group must stay approved: %s", gv.State)
+	}
+	// the admin implication is not a widening: the run principal still only narrows, and a scope the author lacks is not gained
+	only := setup
+	only.Scopes = []string{"read"}
+	ee.know(only)
+	ee.tick(time.Minute)
+	if res, _ := ee.eval(g); res.Denied != 1 {
+		t.Fatalf("an author without the query right is denied: %+v", res)
+	}
+}
