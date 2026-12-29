@@ -1,18 +1,19 @@
 // The on-call drill, end to end (docs/DRILL.md, docs/superpowers/specs/2026-12-29-oncall-drill-design.md):
 //   node scripts/drill.mjs prepare                     seed the incident, boot the throwaway Nebula and the browser driver, print the driver command and the ticket
-//   node scripts/drill.mjs finish [--force] [--transcript <file>] [--run <folder>]
+//   node scripts/drill.mjs finish [--force] [--transcript <file>] [--run <private dir>]   (finish --sweep removes stale drill directories)
 //                                                     stop exactly what prepare started, score, check the evidence, write result.md, print the scorecard
 // `host` (internal) is the long-lived process prepare starts: it owns the throwaway server and the driver (so the driver lives in the host's pid).
-// Secrets: the session cookie exists only in the host's memory. handoff.json (kept in the evidence folder until finish removes it) holds the port, the ticket, the
-// pids with their command lines, the start time and the path of a private directory; the answer key lives only in that private directory (mode 0600, outside the
-// folder that is scanned and committed) and is deleted by finish.
+// Secrets and trust: the session cookie exists only in the host's memory. Everything the run needs to find again lives in a private directory under the temp dir
+// (`nebula-drill-private-*`, mode 0700, owned by us): handoff.json (port, ticket, pids with their command lines, start time, evidence folder, player directory) and
+// the answer key (.key.json, mode 0600). The evidence folder (docs/ux/drill/<date>-r<n>/, writable by the player) holds only run outputs, never anything finish trusts.
+// The player works in its own directory (`nebula-drill-player-*`) that holds only the CLI. finish deletes both directories.
 import { spawn, execFile } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync, openSync, closeSync, chmodSync, lstatSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync, openSync, closeSync, chmodSync, lstatSync, copyFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, dirname, resolve, basename } from "node:path";
+import { join, dirname, resolve, basename, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readSteps, pointerFile } from "./drill/steps.mjs";
-import { score, auditTranscript, validateKey, ACTION_CAP } from "./drill-score.mjs";
+import { score, auditTranscript, validateKey, ACTION_CAP, COUNTING } from "./drill-score.mjs";
 import { checkEvidence, MAX_BYTES } from "./drill-evidence-check.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -21,6 +22,9 @@ export const RUNS_ROOT = join(REPO, "docs", "ux", "drill");
 /** The ticket of the spec ("The ticket"): nothing about Nebula's pages or terms. */
 export const TICKET = "checkout error rate alert fired about 10 minutes ago. Find out what is wrong and which service to look at.";
 export const STOP_WAIT_MS = 5000;
+export const HOST_WAIT_MS = 15000; // the host closes the browser (video flush) and the server
+export const PRIV_PREFIX = "nebula-drill-private-";
+export const PLAYER_PREFIX = "nebula-drill-player-";
 const HANDOFF = "handoff.json";
 const KEY = ".key.json";
 const READY_TIMEOUT_MS = 10 * 60_000;
@@ -38,37 +42,62 @@ const entryOf = (pid, role, readCmdline = procCmdline) => ({ pid, role, cmd: rea
 
 /**
  * Stop exactly the recorded processes. A pid is signalled only while its command line still equals the recorded one (never by name, never a pid that was recycled).
- * SIGTERM, wait up to STOP_WAIT_MS, then SIGKILL (re-verified). A missing pid is fine.
+ * SIGTERM, wait (the host gets hostWaitMs, the rest waitMs), then SIGKILL (re-verified). A missing pid is fine.
  * @returns {Promise<{ stopped: string[], skipped: string[], gone: string[] }>}
  */
-export async function stopRecorded(pids, { readCmdline = procCmdline, kill = process.kill, waitMs = STOP_WAIT_MS } = {}) {
+export async function stopRecorded(pids, { readCmdline = procCmdline, kill = process.kill, waitMs = STOP_WAIT_MS, hostWaitMs = HOST_WAIT_MS } = {}) {
   const res = { stopped: [], skipped: [], gone: [] };
   for (const p of pids) {
     const cur = readCmdline(p.pid);
     if (cur === null) { res.gone.push(p.role); continue; }
     if (cur !== p.cmd) { res.skipped.push(`${p.role} (pid ${p.pid} now runs a different command; not signalled)`); continue; }
     try { kill(p.pid, "SIGTERM"); } catch { res.gone.push(p.role); continue; }
-    const until = Date.now() + waitMs;
-    while (Date.now() < until && readCmdline(p.pid) === p.cmd) await sleep(100);
+    const until = Date.now() + (p.role.startsWith("host") ? hostWaitMs : waitMs);
+    while (Date.now() < until && readCmdline(p.pid) === p.cmd) await sleep(50);
     if (readCmdline(p.pid) === p.cmd) { try { kill(p.pid, "SIGKILL"); } catch { /* gone */ } }
     res.stopped.push(p.role);
   }
   return res;
 }
-const liveOf = (h, readCmdline) => (h?.pids ?? []).filter((p) => p && Number.isInteger(p.pid) && readCmdline(p.pid) !== null && readCmdline(p.pid) === p.cmd);
+const validPids = (h) => (Array.isArray(h?.pids) ? h.pids : []).filter((p) => p && Number.isInteger(p.pid) && p.pid > 0 && typeof p.role === "string" && typeof p.cmd === "string");
+const liveOf = (h, readCmdline) => validPids(h).filter((p) => readCmdline(p.pid) !== null && readCmdline(p.pid) === p.cmd);
+const waits = (d) => (d.waitMs === undefined ? {} : { waitMs: d.waitMs, hostWaitMs: d.waitMs });
 
-// ---- handoff ----
-const readHandoff = (dir) => { try { return JSON.parse(readFileSync(join(dir, HANDOFF), "utf8")); } catch { return null; } };
-function writeHandoff(dir, h) {
-  const tmp = join(dir, `.${HANDOFF}.${process.pid}`);
-  writeFileSync(tmp, JSON.stringify(h, null, 2), { mode: 0o600 });
-  renameSync(tmp, join(dir, HANDOFF));
+// ---- private directories and the handoff ----
+/** A real directory (not a symlink), owned by us, a direct child of the temp root with the given prefix: the only kind of directory finish will delete. */
+export function isOwnedDir(p, prefix, tmpRoot) {
+  try {
+    if (typeof p !== "string" || resolve(dirname(p)) !== resolve(tmpRoot) || !basename(p).startsWith(prefix)) return false;
+    const st = lstatSync(p);
+    return st.isDirectory() && !st.isSymbolicLink() && (typeof process.getuid !== "function" || st.uid === process.getuid());
+  } catch { return false; }
 }
-const runDirs = (root) => { try { return readdirSync(root, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => join(root, e.name)).sort(); } catch { return []; } };
+const privDirs = (tmpRoot) => { try { return readdirSync(tmpRoot).filter((n) => n.startsWith(PRIV_PREFIX)).map((n) => join(tmpRoot, n)).filter((p) => isOwnedDir(p, PRIV_PREFIX, tmpRoot)).sort(); } catch { return []; } };
+const readHandoff = (privateDir) => { try { return JSON.parse(readFileSync(join(privateDir, HANDOFF), "utf8")); } catch { return null; } };
+function writeHandoff(privateDir, h) {
+  const tmp = join(privateDir, `.${HANDOFF}.tmp`);
+  writeFileSync(tmp, JSON.stringify(h, null, 2), { mode: 0o600 });
+  renameSync(tmp, join(privateDir, HANDOFF));
+}
+/** Refuse a handoff that points anywhere it should not: every path is checked before anything is signalled or deleted. */
+function validateHandoff(h, privateDir, d) {
+  const bad = (why) => { throw new Error(`refusing a tampered or malformed run record (${why}); nothing was stopped or deleted`); };
+  if (!h || typeof h !== "object") bad("not an object");
+  if (h.privateDir !== privateDir) bad("privateDir does not match");
+  if (typeof h.runDir !== "string" || !resolve(h.runDir).startsWith(resolve(d.runsRoot) + sep)) bad("evidence folder is outside the runs root");
+  if (h.playerDir !== undefined && h.playerDir !== null && !isOwnedDir(h.playerDir, PLAYER_PREFIX, d.tmpRoot)) bad("player directory is not a drill directory in the temp dir");
+  if (!Array.isArray(h.pids) || h.pids.some((p) => !p || !Number.isInteger(p.pid) || p.pid <= 0 || typeof p.role !== "string" || typeof p.cmd !== "string")) bad("pids");
+  return h;
+}
+const removeDirs = (h, privateDir) => {
+  if (h?.playerDir && isOwnedDir(h.playerDir, PLAYER_PREFIX, dirname(privateDir))) rmSync(h.playerDir, { recursive: true, force: true });
+  rmSync(privateDir, { recursive: true, force: true });
+};
 
 function nextRunDir(root, now) {
   const day = now().toISOString().slice(0, 10);
-  const used = new Set(runDirs(root).map((d) => basename(d)));
+  let used = new Set();
+  try { used = new Set(readdirSync(root)); } catch { /* none yet */ }
   for (let i = 1; ; i++) if (!used.has(`${day}-r${i}`)) return join(root, `${day}-r${i}`);
 }
 
@@ -83,24 +112,40 @@ export function endpointsFromEnv(env = process.env) {
 // ---- host (the long-lived process) ----
 /**
  * Boot the throwaway Nebula and start the driver, and record the handoff. Returns once ready; `stop()` tears both down.
- * deps: boot({keyFile, dataEndpoints}), startDriver({baseUrl, cookie, outDir}), selfPid, readCmdline, endpoints.
+ * Signal handlers are installed first: a SIGTERM or SIGINT at any moment stops the driver, the server and every pid recorded so far (the server pid is recorded
+ * the moment it exists, through boot's `onSpawn`), then exits.
+ * deps: boot({keyFile, dataEndpoints, onSpawn}), startDriver({baseUrl, cookie, outDir}), selfPid, readCmdline, endpoints, signals, exit, kill, waitMs.
  */
 export async function hostMain({ runDir, privateDir }, deps) {
   const readCmdline = deps.readCmdline ?? procCmdline;
+  const sig = deps.signals ?? process, exit = deps.exit ?? ((c) => process.exit(c));
   const self = entryOf(deps.selfPid ?? process.pid, "host (driver)", readCmdline);
-  const base = { privateDir, startedAt: (deps.now ?? (() => new Date()))().toISOString(), ticket: TICKET };
-  writeHandoff(runDir, { ...base, phase: "starting", pids: [self] });
-  let boot = null, driver = null;
-  const stop = async () => { try { await driver?.stop(); } finally { await boot?.stop(); } };
+  const base = { ...(readHandoff(privateDir) ?? {}), privateDir, runDir, startedAt: (deps.now ?? (() => new Date()))().toISOString(), ticket: TICKET };
+  const pids = [self];
+  const save = (phase, extra = {}) => writeHandoff(privateDir, { ...base, phase, pids: [...pids], ...extra });
+  let boot = null, driver = null, closing = false;
+  const stopAll = async () => {
+    try { await driver?.stop(); } catch { /* keep going */ }
+    try { await boot?.stop(); } catch { /* keep going */ }
+    await stopRecorded(pids.filter((p) => p !== self), { readCmdline, kill: deps.kill, ...waits(deps) });
+  };
+  const onSig = async () => { if (closing) return; closing = true; try { await stopAll(); } finally { exit(0); } };
+  sig.once("SIGTERM", onSig);
+  sig.once("SIGINT", onSig);
+  save("starting");
   try {
-    boot = await deps.boot({ keyFile: join(privateDir, KEY), dataEndpoints: deps.endpoints ?? endpointsFromEnv() });
+    boot = await deps.boot({
+      keyFile: join(privateDir, KEY), dataEndpoints: deps.endpoints ?? endpointsFromEnv(),
+      onSpawn: (pid) => { if (!pids.some((p) => p.pid === pid)) { pids.push(entryOf(pid, "server", readCmdline)); save("starting"); } },
+    });
     driver = await deps.startDriver({ baseUrl: boot.url, cookie: boot.cookie, outDir: runDir });
-    const pids = [self, ...(boot.pids ?? []).map((p) => entryOf(p, "server", readCmdline))];
-    writeHandoff(runDir, { ...base, phase: "ready", port: driver.port, pids });
-    return { stop, port: driver.port };
+    for (const pid of boot.pids ?? []) if (!pids.some((p) => p.pid === pid)) pids.push(entryOf(pid, "server", readCmdline));
+    save("ready", { port: driver.port });
+    return { stop: stopAll, port: driver.port };
   } catch (e) {
-    await stop().catch(() => {});
-    writeHandoff(runDir, { ...base, phase: "failed", pids: [] });
+    await stopAll().catch(() => {});
+    pids.length = 0;
+    save("failed");
     throw e;
   }
 }
@@ -108,11 +153,7 @@ export async function hostMain({ runDir, privateDir }, deps) {
 async function hostProcess(runDir, privateDir) {
   const { bootDrill } = await import("./drill/env.mjs");
   const { startDriver } = await import("./drill/driver.mjs");
-  const host = await hostMain({ runDir, privateDir }, { boot: bootDrill, startDriver });
-  let closing = false;
-  const down = async () => { if (closing) return; closing = true; try { await host.stop(); } finally { process.exit(0); } };
-  process.on("SIGTERM", down);
-  process.on("SIGINT", down);
+  await hostMain({ runDir, privateDir }, { boot: bootDrill, startDriver });
   setInterval(() => {}, 1 << 30); // stay alive: the driver server keeps the loop busy, this is only a guard
 }
 
@@ -133,23 +174,34 @@ function defaultLaunchHost({ runDir, privateDir }) {
 }
 
 export async function prepare(deps) {
-  const { out, runsRoot, readCmdline } = deps;
-  for (const d of runDirs(runsRoot)) {
-    const live = liveOf(readHandoff(d), readCmdline);
-    if (live.length) throw new Error(`a previous run (${basename(d)}) still has live processes (${live.map((p) => p.role).join(", ")}); run: node scripts/drill.mjs finish --force --run docs/ux/drill/${basename(d)}`);
+  const { out, runsRoot, tmpRoot, readCmdline } = deps;
+  for (const pd of privDirs(tmpRoot)) {
+    const live = liveOf(readHandoff(pd), readCmdline);
+    if (live.length) throw new Error(`a previous run still has live processes (${live.map((p) => p.role).join(", ")}); run: node scripts/drill.mjs finish --force`);
   }
-  const privateDir = mkdtempSync(join(tmpdir(), "nebula-drill-private-")); // mode 0700
+  const privateDir = mkdtempSync(join(tmpRoot, PRIV_PREFIX)); // mode 0700
+  const playerDir = mkdtempSync(join(tmpRoot, PLAYER_PREFIX));
   const runDir = nextRunDir(runsRoot, deps.now);
-  mkdirSync(runDir, { recursive: true });
-  const fail = async (e) => {
-    const h = readHandoff(runDir);
-    if (h) await stopRecorded(h.pids ?? [], { readCmdline, kill: deps.kill, waitMs: deps.waitMs });
+  let madeRun = false;
+  const abort = async () => {
+    const h = readHandoff(privateDir);
+    if (h) await stopRecorded(validPids(h), { readCmdline, kill: deps.kill, ...waits(deps) });
     rmSync(privateDir, { recursive: true, force: true });
-    rmSync(join(runDir, HANDOFF), { force: true });
-    throw e;
+    rmSync(playerDir, { recursive: true, force: true });
+    if (madeRun) rmSync(runDir, { recursive: true, force: true });
   };
+  const sig = deps.signals ?? process, exit = deps.exit ?? ((c) => process.exit(c));
+  const onSig = () => { abort().catch(() => {}).finally(() => exit(130)); };
+  sig.once("SIGINT", onSig);
+  sig.once("SIGTERM", onSig);
   try {
+    // the player's directory holds the CLI and its one helper, nothing else (no repo, no docs)
+    mkdirSync(join(playerDir, "scripts", "drill"), { recursive: true });
+    for (const f of ["cli.mjs", "steps.mjs"]) copyFileSync(join(HERE, "drill", f), join(playerDir, "scripts", "drill", f));
+    mkdirSync(runDir, { recursive: true });
+    madeRun = true;
     const keyOut = join(privateDir, KEY);
+    writeHandoff(privateDir, { phase: "preparing", privateDir, runDir, playerDir, startedAt: deps.now().toISOString(), ticket: TICKET, pids: [] });
     await deps.seed({ keyOut });
     if (!existsSync(keyOut)) throw new Error("seed-incident wrote no key file");
     chmodSync(keyOut, 0o600);
@@ -157,19 +209,40 @@ export async function prepare(deps) {
     await deps.launchHost({ runDir, privateDir });
     const until = Date.now() + (deps.readyTimeoutMs ?? READY_TIMEOUT_MS);
     for (;;) {
-      const h = readHandoff(runDir);
+      const h = readHandoff(privateDir);
       if (h?.phase === "ready") break;
-      if (h?.phase === "failed") throw new Error("the drill host failed to start" + hostLogTail(privateDir));
-      if (Date.now() > until) throw new Error("the drill host did not become ready in time" + hostLogTail(privateDir));
+      if (h?.phase === "failed") throw new Error("the drill host failed to start");
+      if (Date.now() > until) throw new Error("the drill host did not become ready in time");
       await sleep(deps.pollMs ?? 250);
     }
-  } catch (e) { return fail(e); }
-  const h = readHandoff(runDir);
+  } catch (e) { await abort(); throw e; }
+  finally { sig.removeListener("SIGINT", onSig); sig.removeListener("SIGTERM", onSig); }
+  const h = readHandoff(privateDir);
+  out(`cd ${playerDir}`);
   out(`node scripts/drill/cli.mjs ${h.port} <cmd>`);
   out(`Ticket: ${h.ticket}`);
 }
-function hostLogTail(privateDir) {
-  try { return ": " + readFileSync(join(privateDir, "host.log"), "utf8").trim().split("\n").slice(-3).join(" | ").slice(0, 300); } catch { return ""; }
+
+/** `finish --sweep`: delete private and player directories whose run has no live process left (a crashed run; its key is lost, so it can no longer be scored). */
+export function sweep(deps) {
+  const { tmpRoot, readCmdline } = deps;
+  let n = 0;
+  const referenced = new Set();
+  for (const pd of privDirs(tmpRoot)) {
+    const h = readHandoff(pd);
+    if (h?.playerDir) referenced.add(h.playerDir);
+    if (liveOf(h, readCmdline).length) continue;
+    if (!h && Date.now() - lstatSync(pd).mtimeMs < 600_000) continue; // a prepare that has just started
+    removeDirs(h, pd);
+    n++;
+  }
+  try {
+    for (const name of readdirSync(tmpRoot)) {
+      const p = join(tmpRoot, name);
+      if (name.startsWith(PLAYER_PREFIX) && !referenced.has(p) && isOwnedDir(p, PLAYER_PREFIX, tmpRoot) && Date.now() - lstatSync(p).mtimeMs > 600_000) { rmSync(p, { recursive: true, force: true }); n++; }
+    }
+  } catch { /* none */ }
+  deps.out(`swept ${n} stale drill director${n === 1 ? "y" : "ies"}`);
 }
 
 // ---- finish ----
@@ -179,12 +252,14 @@ const folderBytes = (dir) => { let t = 0; const w = (d) => { for (const e of rea
 
 export function renderResult({ name, key, answer, sc, auditLines, auditProblems, evidenceProblems, bytes, steps, forced }) {
   const audited = auditLines !== null;
+  if (!key) sc = { correct: false, parts: {}, firstUsefulMs: null, actions: steps.filter((s) => COUNTING.has(s.action)).length, wrongTurns: "n/a", backtracks: "n/a", hints: 0, deadEnd: !answer, friction: [] };
   const parts = sc.parts;
   const yn = (b) => (b ? "yes" : "NO");
-  const hhmm = new Date(key.firstBad).toISOString().slice(11, 16);
+  const hhmm = key ? new Date(key.firstBad).toISOString().slice(11, 16) : "";
   const L = [];
   let verdict;
-  if (audited && auditProblems.length) verdict = `INVALID: the transcript audit found ${auditProblems.length} problem(s); the run is not a fair measurement`;
+  if (!key) verdict = "NOT SCORED: key missing, the answer key was not found (the run was stopped and its processes cleaned up)";
+  else if (audited && auditProblems.length) verdict = `INVALID: the transcript audit found ${auditProblems.length} problem(s); the run is not a fair measurement`;
   else if (sc.deadEnd || !answer) verdict = `DEAD END: no answer within the caps${forced ? " (stopped with --force)" : ""}; scored as failed`;
   else if (!sc.correct) verdict = "FAIL: the answer is wrong";
   else verdict = `PASS: correct answer in ${sc.actions} actions, first useful view at ${fmtMs(sc.firstUsefulMs)}`;
@@ -195,18 +270,23 @@ export function renderResult({ name, key, answer, sc, auditLines, auditProblems,
   L.push("## Scorecard", "", "| measure | value | target (proposal) |", "|---|---|---|");
   L.push(`| correct | ${yn(sc.correct)} | yes |`, `| time to first useful view | ${fmtMs(sc.firstUsefulMs)} | under 5:00 for the whole cause |`, `| actions | ${sc.actions} (cap ${ACTION_CAP}) | under 25 |`);
   L.push(`| wrong turns | ${sc.wrongTurns} | 0 |`, `| backtracks | ${sc.backtracks} | 0 |`, `| hints | ${sc.hints} | 0 |`, `| dead end | ${yn(sc.deadEnd)} | no |`, `| evidence size | ${(bytes / 1024).toFixed(0)} KiB of ${MAX_BYTES / 1024} KiB | within budget |`, "");
-  L.push("## Answer against the key", "", "| part | given | expected | ok |", "|---|---|---|---|");
+  L.push("## Answer against the key", "");
+  if (!key) L.push(`Key missing: not scored. Answer given: service ${clip(answer?.service, 60) || "(none)"}, cause ${clip(answer?.cause, 120) || "(none)"}, first bad ${answer?.first_bad ?? "(none)"}.`);
+  else {
+  L.push("| part | given | expected | ok |", "|---|---|---|---|");
   L.push(`| service | ${clip(answer?.service, 60) || "(none)"} | ${key.service} | ${yn(parts.service)} |`);
   L.push(`| cause | ${clip(answer?.cause, 120) || "(none)"} | contains one of: ${key.causeWords.join(", ")} | ${yn(parts.cause)} |`);
-  L.push(`| first bad minute (UTC) | ${answer?.first_bad ?? "(none)"} | ${hhmm}, within 3 minutes | ${yn(parts.firstBad)} |`, "");
+  L.push(`| first bad minute (UTC) | ${answer?.first_bad ?? "(none)"} | ${hhmm}, within 3 minutes | ${yn(parts.firstBad)} |`);
+  }
+  L.push("");
   L.push("## Friction", "");
   if (!sc.friction.length) L.push("None derived.");
   for (const f of sc.friction) {
     const shot = steps.find((s) => s.n === f.n && s.shot)?.shot;
     L.push(`- step ${f.n}, ${f.kind}: ${clip(f.note, 200)}${shot ? ` (${shot})` : ""}`);
   }
-  L.push("", "## What the player said (lost, confused, expected)", "");
-  const said = steps.filter((s) => s.action === "say" && /lost|confus|stuck|expect|can't|cannot|where|unclear|no idea|hard/i.test(s.saw ?? "")).slice(0, 20);
+  L.push("", "## What the player said when lost or confused", "");
+  const said = steps.filter((s) => s.action === "say" && /lost|confus|stuck|can't|cannot|unclear|no idea/i.test(s.saw ?? "")).slice(0, 20);
   if (!said.length) L.push("Nothing flagged.");
   for (const s of said) L.push(`- step ${s.n}: ${clip(s.saw, 200)}`);
   L.push("", "## Audit problems", "");
@@ -218,38 +298,36 @@ export function renderResult({ name, key, answer, sc, auditLines, auditProblems,
 }
 
 export async function finish(deps, { force = false, transcript = null, run = null } = {}) {
-  const { out, runsRoot, readCmdline } = deps;
-  const dir = run ? resolve(run) : runDirs(runsRoot).reverse().find((d) => existsSync(join(d, HANDOFF)));
-  if (!dir || !existsSync(join(dir, HANDOFF))) throw new Error("no run to finish (no handoff.json found); run prepare first");
-  const h = readHandoff(dir);
-  if (!h) throw new Error("handoff.json is unreadable");
+  const { out, tmpRoot, readCmdline } = deps;
+  // everything that can fail on the caller's input fails before any process is touched
+  const transcriptText = transcript ? readFileSync(transcript, "utf8") : null;
+  const pd = run ? resolve(run) : privDirs(tmpRoot).filter((d) => readHandoff(d)).sort((x, y) => String(readHandoff(x).startedAt).localeCompare(String(readHandoff(y).startedAt))).pop();
+  if (!pd) throw new Error("no run to finish (no private run directory found); run prepare first");
+  if (!isOwnedDir(pd, PRIV_PREFIX, tmpRoot)) throw new Error("refusing a run directory that is not a drill private directory in the temp dir; nothing was stopped or deleted");
+  const h = validateHandoff(readHandoff(pd), pd, deps);
+  const dir = resolve(h.runDir);
   const hasAnswer = existsSync(join(dir, "answer.json"));
   const ended = readSteps(dir).some((s) => s.action === "dead_end");
   if (!force && !hasAnswer && !ended) throw new Error("the player has not answered and no cap was hit; wait, or use --force to stop now and score a dead end");
 
-  // the key first: it is needed for scoring and lives in the private dir that is deleted below
-  let key;
-  try { key = JSON.parse(readFileSync(join(h.privateDir, KEY), "utf8")); validateKey(key); }
-  catch (e) { throw new Error("cannot read the answer key from the private directory (" + e.message + "); the processes are left running so nothing is lost"); }
-
-  const stopped = await stopRecorded(h.pids ?? [], { readCmdline, kill: deps.kill, waitMs: deps.waitMs });
+  // stop first, in every case: a missing key must never leave the server running
+  const stopped = await stopRecorded(validPids(h), { readCmdline, kill: deps.kill, ...waits(deps) });
+  let key = null;
+  try { key = JSON.parse(readFileSync(join(pd, KEY), "utf8")); validateKey(key); } catch { key = null; }
   const steps = readSteps(dir);
   let answer = null;
   try { answer = JSON.parse(readFileSync(join(dir, "answer.json"), "utf8")); } catch { /* none */ }
-  const sc = score({ steps, answer, key });
+  const sc = key ? score({ steps, answer, key }) : null;
   let auditLines = null, auditProblems = [];
-  if (transcript) {
-    const text = readFileSync(transcript, "utf8");
-    auditLines = text.split("\n").filter((l) => l.trim()).length;
-    auditProblems = auditTranscript(text);
+  if (transcriptText !== null) {
+    auditLines = transcriptText.split("\n").filter((l) => l.trim()).length;
+    auditProblems = auditTranscript(transcriptText);
   }
   // leftovers of a driver that was killed instead of stopped
   if (h.port) {
     try { const ctl = readFileSync(pointerFile(h.port), "utf8"); if (ctl.startsWith(join(tmpdir(), "nebula-drill-ctl-"))) rmSync(ctl, { recursive: true, force: true }); } catch { /* none */ }
     rmSync(pointerFile(h.port), { force: true });
   }
-  rmSync(join(dir, HANDOFF), { force: true });
-  rmSync(h.privateDir, { recursive: true, force: true });
 
   const name = basename(dir);
   const render = (evidenceProblems) => renderResult({ name, key, answer, sc, auditLines, auditProblems, evidenceProblems, bytes: folderBytes(dir), steps, forced: force });
@@ -263,28 +341,33 @@ export async function finish(deps, { force = false, transcript = null, run = nul
     r = render(evidenceProblems);
     writeFileSync(join(dir, "result.md"), r.text);
   }
-  const bad = [...stopped.skipped];
   out(r.text);
-  if (bad.length) out("Not signalled: " + bad.join("; "));
-  return r;
+  if (stopped.skipped.length) {
+    // keep the record so the survivor can still be found: nothing is deleted
+    out("Not signalled: " + stopped.skipped.join("; ") + ". The run record is kept; deal with that process, then run finish again.");
+    return { ...r, skipped: stopped.skipped };
+  }
+  removeDirs(h, pd);
+  return { ...r, skipped: [] };
 }
 
 // ---- entry ----
 export async function run(argv, deps = {}) {
   const d = {
     out: (s) => console.log(s), runsRoot: RUNS_ROOT, readCmdline: procCmdline, now: () => new Date(),
-    seed: defaultSeed, launchHost: defaultLaunchHost, ...deps,
+    seed: defaultSeed, launchHost: defaultLaunchHost, tmpRoot: tmpdir(), ...deps,
   };
   const [cmd, ...rest] = argv;
   try {
     if (cmd === "prepare") { await prepare(d); return 0; }
     if (cmd === "finish") {
+      if (rest.includes("--sweep")) { sweep(d); return 0; }
       const o = { force: rest.includes("--force"), transcript: null, run: null };
       for (const [flag, k] of [["--transcript", "transcript"], ["--run", "run"]]) { const i = rest.indexOf(flag); if (i >= 0) { o[k] = rest[i + 1]; if (!o[k]) throw new Error(`${flag} needs a value`); } }
-      await finish(d, o);
-      return 0;
+      const r = await finish(d, o);
+      return r.skipped.length ? 1 : 0;
     }
-    console.error("usage: node scripts/drill.mjs prepare | finish [--force] [--transcript <file>] [--run <folder>]");
+    console.error("usage: node scripts/drill.mjs prepare | finish [--force] [--transcript <file>] [--run <private dir>] | finish --sweep");
     return 2;
   } catch (e) {
     console.error("drill: " + e.message);

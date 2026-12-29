@@ -40,4 +40,3 @@ docs/ux/**/diagnostics/
 extensions/help/web/index.css
 tests/harness/fonts/.uuid
 .superpowers/
-docs/ux/drill/*/handoff.json

@@ -4,7 +4,7 @@ Your ticket (the pager message):
 
 > checkout error rate alert fired about 10 minutes ago. Find out what is wrong and which service to look at.
 
-Your only tool is the Bash tool, and the only command you may run is:
+Your working directory is the one the coordinator gave you (`cd` into it first). Nothing exists there except the command below. Your only tool is the Bash tool, and the only command you may run is:
 
     node scripts/drill/cli.mjs <port> <command>
 
