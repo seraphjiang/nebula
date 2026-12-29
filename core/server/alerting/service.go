@@ -40,6 +40,8 @@ type Options struct {
 	IdentityOK func(ctx context.Context, p tenant.Principal, identity string) error
 	// IdentityCanQuery says whether the group's service identity may run a query on a data source ("" for a rule without one) at all: it holds the
 	// query scope and the data source is in its set (X25.p16-3). Nil: not checked. Approving a group whose identity cannot is refused with the reason.
+	// DatasourceID resolves a data source name or id to its id for the tenant ("" when unknown). Nil: references are compared as written.
+	DatasourceID     func(ctx context.Context, tenant, ref string) string
 	IdentityCanQuery func(ctx context.Context, p tenant.Principal, identity, datasource string) (bool, error)
 	// MinInterval is the floor of a group interval (scheduler.min_interval_sec, at least 30 s at open and standard, 60 s above).
 	MinInterval func(ctx context.Context, tenantID string) time.Duration
@@ -311,6 +313,27 @@ func exprDatasource(e Expr) string {
 
 // canQuery reports whether the principal may query the datasource of an expression now (R72-05: a rule is written, and its values are read,
 // only with live query rights).
+// DatasourceRef turns what a rule or an identity says about a data source (its name, the way the Alerting page saves it, or its id) into the id the
+// data source service and the allowlists use; an unknown reference comes back unchanged (X25.p16-fix).
+func (s *Service) resolveDS(ctx context.Context, tn, ref string) string {
+	if ref == "" || s.o.DatasourceID == nil {
+		return ref
+	}
+	if id := s.o.DatasourceID(ctx, tn, ref); id != "" {
+		return id
+	}
+	return ref
+}
+
+// canQueryRef is canQuery with the data source reference resolved to its id, so a rule saved by name is held by an identity or a token that lists the id.
+func (s *Service) canQueryRef(ctx context.Context, p tenant.Principal, e Expr) bool {
+	if !p.HasScope("query") {
+		return false
+	}
+	ds := exprDatasource(e)
+	return ds == "" || p.MayUseDatasource(ds) || p.MayUseDatasource(s.resolveDS(ctx, p.TenantID, ds))
+}
+
 func canQuery(p tenant.Principal, e Expr) bool {
 	if !p.HasScope("query") {
 		return false
@@ -785,7 +808,7 @@ func (s *Service) identityReaches(ctx context.Context, p tenant.Principal, ident
 			continue
 		}
 		ds := exprDatasource(r.Body.Expr)
-		ok, err := s.o.IdentityCanQuery(ctx, p, identity, ds)
+		ok, err := s.o.IdentityCanQuery(ctx, p, identity, s.resolveDS(ctx, p.TenantID, ds))
 		if err != nil {
 			return err
 		}
@@ -810,7 +833,7 @@ func (s *Service) approvable(ctx context.Context, p tenant.Principal, rs []*Rule
 		if r.State == "draft" || r.State == "denied" {
 			continue
 		}
-		if !canQuery(p, r.Body.Expr) {
+		if !s.canQueryRef(ctx, p, r.Body.Expr) {
 			return apierr.Forbidden("datasource_not_held", "you cannot approve rule "+r.Body.Name+" because you cannot query its data source", "Ask someone who can.")
 		}
 		// R90-01: the approver reads every saved query of the rule as himself, and it must be the content that was shown to him

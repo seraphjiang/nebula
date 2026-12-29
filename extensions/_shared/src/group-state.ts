@@ -6,9 +6,11 @@ export type GroupKind = "never" | "review" | "changed" | "running" | "jobwaits" 
 export function groupKind(g: GroupLike): GroupKind {
   if (g.state === "denied") return "denied";
   if (g.state === "paused") return "paused";
-  if (g.state === "pending_review") return g.approvedHash ? "review" : "never";
-  if (g.state !== "active") return "unscheduled";
   const s = g.schedule?.state;
+  // The evaluator runs only the approved version (the approved rules, identity and interval) while the group is approved and its job is scheduled; an edit
+  // (or, for an identity or interval change, pending_review) waits without stopping it. Never approved: nothing runs. Job not scheduled: nothing runs either.
+  if (g.state === "pending_review") return !g.approvedHash ? "never" : s === "scheduled" ? "changed" : "review";
+  if (g.state !== "active") return "unscheduled";
   if (s === "waiting") return "jobwaits";
   if (s === "paused") return "jobpaused";
   if (s === "unknown") return "unknown";
@@ -25,13 +27,14 @@ export interface GroupLine { kind: GroupKind; label: string; tone: "success" | "
 export function groupLine(g: GroupLike, name?: string): GroupLine {
   const k = groupKind(g), who = name ? name : "this group", job = name ? `the job that checks ${name}` : "the job that checks this group";
   const reason = (g.schedule?.reason ?? "").trim();
+  const why = reason ? " " + (/[.!?]$/.test(reason) ? reason : reason + ".") : "";
   switch (k) {
-    case "never": return { kind: k, label: "Needs approval", tone: "warning", text: `Not checked: ${who} waits for its first approval. Approve it in Access.`, checks: false, link: "approvals" };
-    case "review": return { kind: k, label: "Needs approval", tone: "warning", text: `Not checked: ${who} needs to be approved again. Approve it in Access.`, checks: false, link: "approvals" };
-    case "changed": return { kind: k, label: "Running, a change waits", tone: "warning", text: `A change to ${who} waits for approval; the approved version keeps running.`, checks: true, link: "approvals" };
+    case "never": return { kind: k, label: "Needs approval", tone: "warning", text: `Not checked: ${who} waits for its first approval. Approve it in Access.${why}`, checks: false, link: "approvals" };
+    case "review": return { kind: k, label: "Needs approval", tone: "warning", text: `Not checked: ${who} needs to be approved again. Approve it in Access.${why}`, checks: false, link: "approvals" };
+    case "changed": return { kind: k, label: "Running, a change waits", tone: "warning", text: `Changes to ${who} wait for approval; the approved version keeps being checked, and a rule added since is not checked until approved.`, checks: true, link: "approvals" };
     case "running": return { kind: k, label: "Running", tone: "success", text: "Checked on its schedule.", checks: true, link: null };
-    case "jobwaits": return { kind: k, label: "Approved, waiting for the job", tone: "warning", text: `Not checked: ${job} is waiting for approval. Open Jobs.`, checks: false, link: "jobs" };
-    case "jobpaused": return { kind: k, label: "Approved, checks paused", tone: "warning", text: `Not checked: ${job} is paused. Resume it on the Jobs page.`, checks: false, link: "jobs" };
+    case "jobwaits": return { kind: k, label: "Approved, waiting for the job", tone: "warning", text: `Not checked: ${job} is waiting for approval. Open Jobs.${why}`, checks: false, link: "jobs" };
+    case "jobpaused": return { kind: k, label: "Approved, checks paused", tone: "warning", text: `Not checked: ${job} is paused. Resume it on the Jobs page.${why}`, checks: false, link: "jobs" };
     case "unknown": return { kind: k, label: "Approved, not confirmed", tone: "warning", text: `It is not known whether ${who} is checked: you cannot read its job.`, checks: false, link: "jobs" };
     case "unscheduled": return { kind: k, label: "Approved, not scheduled", tone: "warning", text: `Not checked: no job runs ${who}.${reason ? " " + (/[.!?]$/.test(reason) ? reason : reason + ".") : ""}`, checks: false, link: "jobs" };
     case "paused": return { kind: k, label: "Paused", tone: "warning", text: `Paused: ${who} is not checked until someone resumes it.`, checks: false, link: "rules" };

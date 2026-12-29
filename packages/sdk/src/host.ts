@@ -23,9 +23,9 @@ export class NebulaApiError extends Error {
   constructor(public status: number, public code: string, message: string, public hint?: string) { super(message); this.name = "NebulaApiError"; }
 }
 
-export interface AuditEntry { at: number; extension: string; kind: "tool" | "contextProvider" | "renderer" | "slashCommand" | "view" | "point"; name: string; event: "registered" | "denied" | "ran" | "failed"; detail?: string }
+export interface AuditEntry { at: number; extension: string; kind: "tool" | "action" | "contextProvider" | "renderer" | "slashCommand" | "view" | "point"; name: string; event: "registered" | "denied" | "ran" | "failed"; detail?: string }
 /** The agent part of a manifest's `contributes`: what an extension declared. */
-export interface AgentContributes { tools?: { name: string; readOnly?: boolean }[]; contextProviders?: { id: string; sensitive?: boolean }[]; contexts?: { key: string; sensitive?: boolean }[]; renderers?: { id: string }[]; slashCommands?: { name: string }[]; views?: { id: string }[] }
+export interface AgentContributes { safeActions?: string[]; tools?: { name: string; readOnly?: boolean }[]; contextProviders?: { id: string; sensitive?: boolean }[]; contexts?: { key: string; sensitive?: boolean }[]; renderers?: { id: string }[]; slashCommands?: { name: string }[]; views?: { id: string }[] }
 
 export interface HostRegistry {
   routes: Map<string, RouteDef & { extensionId: string }>;
@@ -533,7 +533,19 @@ export function createHostContext(d: HostDeps): HostContext {
       };
       if (!/^[A-Za-z0-9_-]{1,64}$/.test(fa.id)) throw new Error(`agent.registerAction: invalid id ${JSON.stringify(fa.id)}`);
       const key = id + "." + fa.id;
-      return put(reg.actions, key, { ...fa, safe: "id" in def && def.safe === true, extensionId: id, key });
+      // R115-02: whether an action runs without the person's click is decided by the manifest the admin reviewed (contributes.agent.safeActions)
+      // and the agent:contribute permission, never by what the code claims at runtime (the rule registerTool has). A claim that the review does
+      // not back is refused and recorded; an action that does not claim it is always confirmed.
+      let safe = false;
+      if ("id" in def && def.safe === true) {
+        const deny = (why: string): never => { record("action", fa.id, "denied", why); throw new Error(`ctx.agent: ${id} action "${fa.id}" claims safe but ${why}`); };
+        if (!d.grantedPermissions.includes("agent:contribute")) deny('the extension does not hold the "agent:contribute" permission');
+        if (!d.declared?.safeActions?.includes(fa.id)) deny("contributes.agent.safeActions does not list it; add the id there (read only actions only)");
+        safe = true;
+      }
+      const dd = put(reg.actions, key, { ...fa, safe, extensionId: id, key });
+      record("action", fa.id, "registered", safe ? "safe" : "confirmed");
+      return dd;
     },
     registerComponent(def) {
       const key = id + "." + def.name;
@@ -549,7 +561,7 @@ export function createHostContext(d: HostDeps): HostContext {
     if (reg.audit.length > 200) reg.audit.splice(0, reg.audit.length - 200);
     d.bus.emit("core.agent.audit", { extension: id, kind, name, event });
   };
-  type AgentKind = Exclude<AuditEntry["kind"], "point">;
+  type AgentKind = Exclude<AuditEntry["kind"], "point" | "action">;
   const DECL: Record<AgentKind, keyof AgentContributes> = { tool: "tools", contextProvider: "contextProviders", renderer: "renderers", slashCommand: "slashCommands", view: "views" };
   const gate = (kind: AgentKind, name: string) => {
     const deny = (why: string): never => { record(kind, name, "denied", why); throw new Error(`ctx.agent: ${id} ${why}`); };

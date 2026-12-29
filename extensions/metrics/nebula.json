@@ -9,6 +9,7 @@
     "nav": [{ "id": "metrics", "title": "Metrics", "route": "/metrics", "icon": "chart-line", "order": 16, "pageDensity": "dense" }],
     "agentContext": ["metrics"],
     "agent": {
+      "safeActions": ["set-query", "add-query", "remove-query", "set-datasource", "set-builder", "set-mode", "set-range", "set-step", "set-unit", "run", "zoom", "reset-zoom", "get-state", "copy-promql", "share-link", "open-saved"],
       "tools": [{
         "name": "promql_query",
         "description": "Run a read-only PromQL query on a Prometheus datasource and return a summary per series (points, min, max, last, average). Range by default; mode instant gives the latest value of each series.",

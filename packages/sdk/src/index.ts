@@ -283,7 +283,7 @@ export interface FrontendActionDef<I = unknown, O = unknown> {
   description?: string;
   /** JSON Schema (subset: type, properties, required, enum, minimum, maximum, minLength, maxLength, items). */
   schema: JsonSchema;
-  /** Declare true only for actions with no side effects. Everything else is confirmed by the user every time. */
+  /** Declare true only for actions with no side effects. Everything else is confirmed by the user every time. Takes effect only when the manifest lists the id in contributes.agent.safeActions and the extension holds agent:contribute; otherwise registerAction throws (R115-02). */
   safe?: boolean;
   run(input: I, signal: AbortSignal): O | Promise<O>;
 }

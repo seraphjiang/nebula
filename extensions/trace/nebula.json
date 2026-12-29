@@ -9,6 +9,7 @@
     "nav": [{ "id": "traces", "title": "Traces", "route": "/traces", "icon": "clock", "order": 16, "pageDensity": "dense" }],
     "agentContext": ["trace"],
     "agent": {
+      "safeActions": ["set-datasource", "set-range-link", "set-range", "search", "open-trace", "select-span", "toggle-span", "expand-all", "collapse-all", "load-logs", "load-services", "load-dependencies", "get-state"],
       "tools": [
         { "name": "find_traces", "description": "Search traces in the selected datasource by service, operation, duration range (ms), status (error or ok) and time range. Returns the matching traces, newest first.",
           "inputSchema": { "type": "object", "properties": { "service": { "type": "string", "maxLength": 256 }, "operation": { "type": "string", "maxLength": 512 }, "minDurationMs": { "type": "number", "minimum": 0 }, "maxDurationMs": { "type": "number", "minimum": 0 }, "status": { "type": "string", "enum": ["any", "error", "ok"] }, "from": { "type": "string", "maxLength": 64 }, "to": { "type": "string", "maxLength": 64 }, "limit": { "type": "integer", "minimum": 1, "maximum": 50 } } }, "readOnly": true },

@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Alert, Badge, Button, Dialog, EmptyState, Skeleton } from "@nebula/ui";
 import { ErrorState } from "@nebula/ui/data";
-import { groupLine } from "../../../_shared/src/group-state";
+import { groupKind, groupLine } from "../../../_shared/src/group-state";
 import { HelpLink } from "../../../_shared/src/help-link";
 import { said, queryOf, identityLabel, ruleChange, sourceLabel, waiting, approvedText, type AlertGroup, type AlertRule, type ApprovalsApi } from "./approvals-model";
 
@@ -36,7 +36,7 @@ function ReviewDialog({ group, api, names, onClose, onDone }: { group: AlertGrou
       <dl class="ac-facts" data-testid="approve-facts">
         <div><dt>Runs as</dt><dd>{identityLabel(names, group.identity)}{diff(group.identity, a?.identity)}</dd></div>
         <div><dt>Checks every</dt><dd>{group.interval}{diffText(group.interval, a?.interval)}</dd></div>
-        {a && <div><dt>Until you approve</dt><dd>The version approved before keeps running.</dd></div>}
+        {a && <div><dt>Until you approve</dt><dd>{groupKind(group) === "changed" ? "The version approved before keeps being checked." : "Nothing is checked."}</dd></div>}
       </dl>
       <h4 class="ac-h4">Queries that will run on their own ({rules?.length ?? "..."})</h4>
       {!rules ? <Skeleton lines={2} /> : rules.length ? (

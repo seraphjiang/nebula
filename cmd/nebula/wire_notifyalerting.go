@@ -85,6 +85,12 @@ func init() {
 				}
 				return currentSvcid.RequireUse(ctx, p, id)
 			}
+			o.DatasourceID = func(ctx context.Context, tn, ref string) string {
+				if svs == nil || svs.Datasources == nil {
+					return ""
+				}
+				return datasourceIDOf(ctx, svs.Datasources, ref)
+			}
 			o.IdentityCanQuery = func(ctx context.Context, _ tenant.Principal, id, ds string) (bool, error) {
 				if currentSvcid == nil {
 					return false, apierr.New(503, "unavailable", "service identities are not available on this server", "Ask an operator.")
@@ -180,4 +186,31 @@ func (c *alertingCloser) Close() error {
 	c.once.Do(c.cancel)
 	c.wg.Wait()
 	return c.svc.Close()
+}
+
+// datasourceIDOf finds a data source of the caller's workspace by id or by name (the Alerting page saves the name) and returns its id; "" when none.
+// It reads through the data source service as the caller, so a caller that may not see a data source cannot resolve it.
+func datasourceIDOf(ctx context.Context, ds *datasource.Service, ref string) string {
+	cursor := ""
+	for i := 0; i < 20; i++ {
+		page, err := ds.List(ctx, "", cursor, 200)
+		if err != nil {
+			return ""
+		}
+		for _, d := range page.Items {
+			if d.ID == ref {
+				return d.ID
+			}
+		}
+		for _, d := range page.Items {
+			if d.Name == ref {
+				return d.ID
+			}
+		}
+		if page.NextCursor == nil || *page.NextCursor == "" {
+			return ""
+		}
+		cursor = *page.NextCursor
+	}
+	return ""
 }

@@ -382,7 +382,7 @@ test.describe("Alerting", () => {
     await o.context.close();
   });
 
-  test("X25.p14-2, p14-5, p14-7: a changed group says the approved version keeps running, a paused job says the checks are paused with Resume, a group says when it was last checked", async ({ browser }, testInfo) => {
+  test("X25.p14-2, p14-5, p14-7: a changed group says the approved version keeps being checked, a paused job says the checks are paused with Resume, a group says when it was last checked", async ({ browser }, testInfo) => {
     const o = await open(browser);
     const grp = (extra) => ({ ...seed.group, state: "active", approvedHash: "old-hash", hash: "new-hash", schedule: { state: "scheduled", jobId: "job_x" }, ...extra });
     let groups = [grp({})];
@@ -390,7 +390,7 @@ test.describe("Alerting", () => {
     await o.page.route(/\/v1\/jobs\/job_x$/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ id: "job_x", lastRun: { id: "r1", jobId: "job_x", state: "succeeded", finishedAt: "2026-12-29T09:41:00Z" } }) }));
     await go(o, "/alerting");
     await expect(o.page.getByTestId("coverage")).toHaveAttribute("data-kind", "partial");
-    await expect(o.page.getByTestId("coverage-text")).toContainText("the approved version keeps running");
+    await expect(o.page.getByTestId("coverage-text")).toContainText("the approved version keeps being checked");
     await expect(o.page.getByTestId("coverage-text")).not.toContainText("nothing can fire");
     await go(o, "/alerting/rules");
     await expect(o.page.getByTestId("last-checked")).toContainText("Last checked 2026-12-29 09:41");

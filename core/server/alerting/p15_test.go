@@ -86,3 +86,39 @@ func TestApprovalRefusesAnIdentityThatCannotQuery(t *testing.T) {
 		t.Fatalf("an identity that can query is approved: %v", err)
 	}
 }
+
+// A rule names its data source the way the Alerting page saves it (the name) or by id; an identity or token lists ids. Both must be held the same way,
+// for the approval and for the evaluator.
+func TestDataSourceNamedByNameOrByIDIsHeldTheSame(t *testing.T) {
+	ee := newEvalEnv(t)
+	ee.svc.o.DatasourceID = func(_ context.Context, _, ref string) string {
+		switch ref {
+		case "prom", "ds_prom":
+			return "ds_prom"
+		}
+		return ""
+	}
+	ee.svc.o.IdentityCanQuery = func(_ context.Context, _ tenant.Principal, _, ds string) (bool, error) { return ds == "ds_prom", nil }
+	run := runP()
+	run.Datasources = []string{"ds_prom"} // the identity lists the id
+	for _, ref := range []string{"prom", "ds_prom"} {
+		p := ee.svc.canQueryRef(context.Background(), run, Expr{Kind: ExprQuery, Datasource: ref})
+		if !p {
+			t.Errorf("an identity listing ds_prom holds a rule that says %q", ref)
+		}
+	}
+	if ee.svc.canQueryRef(context.Background(), run, Expr{Kind: ExprQuery, Datasource: "other"}) {
+		t.Error("a data source the identity does not list is not held")
+	}
+	// the approval resolves the same way
+	g := ee.group(ee.ed, "byname")
+	x := query("prom") // the name
+	x.Query = "q9"
+	if _, err := ee.svc.CreateRule(as(ee.ed), RuleRequest{Group: g.ID, Name: "ByName", Expr: x, Condition: Condition{Op: "gt", Value: 5, Reduce: "last"}, Severity: "critical", Labels: map[string]string{"team": "core"}}); err != nil {
+		t.Fatal(err)
+	}
+	v, _ := ee.svc.GetGroup(as(ee.ed), g.ID)
+	if _, err := ee.svc.ApproveGroup(as(ee.ed), g.ID, v.Hash, false); err != nil {
+		t.Fatalf("a rule saved by name is approvable for an identity that lists the id: %v", err)
+	}
+}

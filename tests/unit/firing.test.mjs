@@ -49,7 +49,7 @@ test("R101-05 and R102-01: a truncated or failed read is never an all-clear", as
 });
 
 // X25.p15-2, p15-3: one answer for every group state. Home (shell/firing.ts) and the Alerting page (extensions/alerting model) agree on whether anything is checked,
-// and neither says "No alerts are firing" / "the approved version keeps running" when it is not so.
+// and neither says "No alerts are firing" / "the approved version keeps being checked" when it is not so.
 const outM = join(mkdtempSync(join(tmpdir(), "alm-")), "model.mjs");
 await build({ entryPoints: [join(root, "extensions/alerting/web/src/model.ts")], outfile: outM, bundle: true, format: "esm", platform: "node", logLevel: "silent" });
 const M = await import(pathToFileURL(outM).href);
@@ -58,7 +58,11 @@ const rule = { id: "ar_1", group: "ag_1", name: "R", state: "active" };
 const MATRIX = [
   // name, group, instances, checks (anything is checked), keepsRunning (the banner may say the approved version keeps running)
   ["never approved", { state: "pending_review" }, [], false, false],
-  ["in review after a bounce (same hash)", { state: "pending_review", approvedHash: "h" }, [], false, false],
+  ["in review after a bounce (same hash), job not scheduled", { state: "pending_review", approvedHash: "h" }, [], false, false],
+  ["identity or interval changed (pending_review), the approved job is scheduled", { state: "pending_review", approvedHash: "old", schedule: { state: "scheduled" } }, [], true, true],
+  ["pending_review and the job is waiting", { state: "pending_review", approvedHash: "old", schedule: { state: "waiting", reason: "The job waits for approval." } }, [], false, false],
+  ["a rule edit leaves the group active but the job waits", { state: "active", approvedHash: "old", schedule: { state: "waiting" } }, [], false, false],
+  ["a rule edit leaves the group active but the job is paused", { state: "active", approvedHash: "old", schedule: { state: "paused" } }, [], false, false],
   ["a change waits, the approved version runs", { state: "active", approvedHash: "old", schedule: { state: "scheduled" } }, [], true, true],
   ["approved and running", { state: "active", approvedHash: "h", schedule: { state: "scheduled" } }, [], true, false],
   ["could not check", { state: "active", approvedHash: "h", schedule: { state: "scheduled" } }, [{ rule: "ar_1", state: "error" }], false, false],
@@ -86,7 +90,7 @@ for (const [name, g, inst, checks, keeps] of MATRIX) {
     if (!checks || M.needsApproval(group)) { assert.notEqual(line.text, "No alerts are firing", "Home gives no all-clear"); assert.notEqual(line.tone, "ok"); }
     else assert.equal(line.text, "No alerts are firing");
     assert.equal(home.checked > 0, checks, "Home agrees with the page about what is checked");
-    assert.equal(/keeps running/.test(line.text), keeps, "Home says keeps running only when it is true");
+    assert.equal(/keeps being checked/.test(line.text), keeps, "Home says the approved version keeps being checked only when it is true");
   });
 }
 
@@ -168,4 +172,23 @@ test("X25.p16-9: a query rate refusal reads plainly, with no token or header", a
   const t = P.humanError(new Error("this token exceeded its query rate of 120 per minute. Retry after the time in the Retry-After header.")).summary;
   assert.equal(t, "Too many queries from this workspace in the last minute. Wait a few seconds and try again.");
   assert.ok(!/token|header/i.test(t));
+});
+
+// X25.p16-2 follow-up (the evaluator runs only the approved version while the group is approved and its job scheduled, core/server/alerting/eval.go):
+// a waiting change says the approved version keeps being checked only then; every other state says nothing keeps running and carries the job's own reason.
+test("X25.p16-2: 'keeps being checked' is said only for an approved group with a scheduled job; the job's reason is used when nothing runs", async () => {
+  const outG = join(mkdtempSync(join(tmpdir(), "gst-")), "gs.mjs");
+  await build({ entryPoints: [join(root, "extensions/_shared/src/group-state.ts")], outfile: outG, bundle: true, format: "esm", platform: "node", logLevel: "silent" });
+  const S = await import(pathToFileURL(outG).href);
+  const t = (g) => S.groupLine(g, "Checkout").text;
+  assert.match(t({ state: "active", hash: "b", approvedHash: "a", schedule: { state: "scheduled" } }), /keeps being checked.*not checked until approved/);
+  assert.match(t({ state: "pending_review", hash: "b", approvedHash: "a", schedule: { state: "scheduled" } }), /keeps being checked/);
+  for (const g of [
+    { state: "pending_review", hash: "b" },
+    { state: "pending_review", hash: "b", approvedHash: "a", schedule: { state: "paused" } },
+    { state: "active", hash: "b", approvedHash: "a", schedule: { state: "waiting" } },
+    { state: "active", hash: "b", approvedHash: "a", schedule: { state: "not_scheduled", reason: "Its job ended." } },
+  ]) assert.doesNotMatch(t(g), /keeps being checked|keeps running/, JSON.stringify(g));
+  assert.match(t({ state: "active", hash: "a", approvedHash: "a", schedule: { state: "not_scheduled", reason: "Its job ended" } }), /Its job ended\./);
+  assert.match(t({ state: "pending_review", hash: "a", schedule: { state: "not_scheduled", reason: "No job yet" } }), /No job yet\./);
 });

@@ -19,7 +19,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function boot() {
   const srv = await startServer({ env: ALLOW_LOOPBACK, extensions: ["sample-data"] });
   const { token } = await httpLogin(srv.url, "admin", "acme");
-  await installExtension(srv.url, token, "nebula.sample-data", ["datasource:*"]);
+  await installExtension(srv.url, token, "nebula.sample-data", ["datasource:*", "agent:contribute"]);
   const api = async (method, path, body) => {
     const r = await fetch(srv.url + path, { method, headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", "Idempotency-Key": Math.random().toString(36).slice(2) }, body: body && JSON.stringify(body) });
     const t = await r.text();

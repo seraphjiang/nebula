@@ -50,7 +50,7 @@ Built in:
 | `ext.nebula.datasources.delete {id}` | destructive | admin |
 | `datasource.query {id, query, maxRows?}` | read-only query, first rows back | query |
 | `session.signOut` | destructive; only for cookie sessions | |
-| `ext.<extension>.<name>` | commands and agent actions registered by extensions through the SDK (`registerCommand`, `agent.registerAction`); actions that are not declared `safe` count as destructive | |
+| `ext.<extension>.<name>` | commands and agent actions registered by extensions through the SDK (`registerCommand`, `agent.registerAction`); actions that are not `safe` count as destructive; `safe` needs the id in `contributes.agent.safeActions` of the manifest plus the `agent:contribute` permission, a bare claim in code is refused (R115-02) | |
 
 Errors carry a code: `unknown_command`, `invalid_input`, `automation_disabled`, `forbidden`, `confirm_required`, `confirm_declined`, `unavailable`, `rate_limited`, `failed`. In the browser `run` rejects with an `Error` whose message starts with the code and which also has `.code`.
 
