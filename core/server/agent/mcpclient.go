@@ -18,13 +18,15 @@ import (
 // McpServer is an admin-configured external MCP server (streamable HTTP) the agent of one tenant may use.
 // Only the NAME of the environment variable that holds the bearer token is stored, never the token.
 type McpServer struct {
-	Name          string    `json:"name"`
-	URL           string    `json:"url"`
-	TokenEnv      string    `json:"tokenEnv,omitempty"`
-	Approval      string    `json:"approval"` // always | readOnlyAnnotated
-	Enabled       bool      `json:"enabled"`
-	ToolAllowlist []string  `json:"toolAllowlist,omitempty"`
-	UpdatedAt     time.Time `json:"updatedAt"`
+	Name          string   `json:"name"`
+	URL           string   `json:"url"`
+	TokenEnv      string   `json:"tokenEnv,omitempty"`
+	Approval      string   `json:"approval"` // always | readOnlyAnnotated
+	Enabled       bool     `json:"enabled"`
+	ToolAllowlist []string `json:"toolAllowlist,omitempty"`
+	// ProxyTools are the tools the permissioned proxy (M6.2, mcp:call) may list and call. Exact names, no wildcard; empty denies every tool.
+	ProxyTools []string  `json:"proxyTools,omitempty"`
+	UpdatedAt  time.Time `json:"updatedAt"`
 }
 
 var (
@@ -106,7 +108,7 @@ func (c *mcpClient) post(ctx context.Context, body map[string]any, wantID int) (
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return nil, errors.New("mcp request failed: " + redact(err.Error(), c.token))
+		return nil, &mcpNetErr{msg: "mcp request failed: " + redact(err.Error(), c.token), err: err}
 	}
 	defer resp.Body.Close()
 	if wantID == 0 { // notification
@@ -232,3 +234,12 @@ func (c *mcpClient) callTool(ctx context.Context, name string, args map[string]a
 	}
 	return strings.Join(texts, "\n"), nil
 }
+
+// mcpNetErr keeps the cause (for errors.Is on netguard.ErrBlocked and timeouts) while its text carries no token.
+type mcpNetErr struct {
+	msg string
+	err error
+}
+
+func (e *mcpNetErr) Error() string { return e.msg }
+func (e *mcpNetErr) Unwrap() error { return e.err }

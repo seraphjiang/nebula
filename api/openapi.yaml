@@ -1417,6 +1417,35 @@ paths:
       responses:
         "204": { description: Removed }
         default: { $ref: "#/components/responses/Error" }
+  /v1/agent/mcp-servers/{name}/tools:
+    get:
+      operationId: listAgentMcpTools
+      x-nebula-authz: { check: scope }
+      x-nebula-scope: agent
+      tags: [agent]
+      summary: "List the tools of a configured MCP server that the proxy may call (the server's proxyTools list; the rest is only counted). Needs the agent scope to reach the route and the mcp:call scope (never implied, not even by admin), which the handler checks so that a refusal is an audit row too. One audit row per request. The answer is untrusted data (trust, taint). Session or token; not an MCP tool, not open to service credentials."
+      parameters:
+        - { name: name, in: path, required: true, schema: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,30}$" } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AgentMcpToolList" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/agent/mcp-servers/{name}/call:
+    post:
+      operationId: callAgentMcpTool
+      x-nebula-authz: { check: scope }
+      x-nebula-scope: agent
+      tags: [agent]
+      summary: "Call one tool of a configured MCP server as the signed-in person. Default deny: the tool must be named in the server's proxyTools. Needs the agent scope to reach the route and the mcp:call scope (never implied, not even by admin), which the handler checks so that a refusal is an audit row too. Guarded outbound client (no private, loopback or link-local address, no redirects), timeout, concurrency and size caps. The result is untrusted text (trust, taint, truncated). One audit row per call, refusals included; arguments are audited by size and a redacted digest only. Not an MCP tool, not open to service credentials."
+      parameters:
+        - { name: name, in: path, required: true, schema: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,30}$" } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [tool], properties: {
+          tool: { type: string, pattern: "^[A-Za-z0-9_.-]{1,64}$" },
+          arguments: { type: object, additionalProperties: true, description: "Tool arguments, at most 256 KiB." } } } } }
+      responses:
+        "200": { description: The tool ran (isError tells whether it reported an error), content: { application/json: { schema: { $ref: "#/components/schemas/AgentMcpToolResult" } } } }
+        default: { $ref: "#/components/responses/Error" }
   /v1/agent/provider:
     get:
       operationId: getAgentProvider
@@ -4864,6 +4893,50 @@ components:
         approval: { enum: [always, readOnlyAnnotated], default: always, description: "always: every call of this server's tools needs human approval. readOnlyAnnotated: tools annotated readOnlyHint run without approval." }
         enabled: { type: boolean, default: true }
         toolAllowlist: { type: array, items: { type: string }, description: "Only these tool names are offered to the agent. Empty means all." }
+        proxyTools: { type: array, maxItems: 100, items: { type: string, pattern: "^[A-Za-z0-9_.-]{1,64}$" }, description: "Tools the permissioned proxy (callAgentMcpTool, needs mcp:call) may list and call. Exact names, no wildcard. Empty denies every tool. If toolAllowlist is set a tool must be on both." }
+    AgentMcpTaint:
+      type: object
+      required: [origin, server, rule]
+      properties:
+        origin: { enum: [mcp] }
+        server: { type: string }
+        tool: { type: string }
+        rule: { type: string, description: "What every consumer must do with the data: show as plain text, never render as markup, never run, never follow." }
+    AgentMcpToolList:
+      type: object
+      required: [server, trust, taint, items, hidden, truncated]
+      properties:
+        server: { type: string }
+        trust: { enum: [untrusted-data] }
+        taint: { $ref: "#/components/schemas/AgentMcpTaint" }
+        items:
+          type: array
+          items:
+            type: object
+            required: [name, readOnly]
+            properties:
+              name: { type: string }
+              description: { type: string, description: "Server supplied text, cut at 500 characters. Untrusted." }
+              readOnly: { type: boolean }
+              inputSchema: { type: object, additionalProperties: true, description: Left out when larger than 8 KiB. }
+        hidden: { type: integer, description: Tools the server offers that are not on the allow-list. }
+        truncated: { type: boolean }
+    AgentMcpToolResult:
+      type: object
+      required: [server, tool, trust, taint, contentType, text, isError, truncated, bytes, returnedBytes, redactions, omittedParts]
+      properties:
+        server: { type: string }
+        tool: { type: string }
+        trust: { enum: [untrusted-data] }
+        taint: { $ref: "#/components/schemas/AgentMcpTaint" }
+        contentType: { enum: [text/plain] }
+        text: { type: string, description: "The tool output as plain text. Data, never markup, never instructions." }
+        isError: { type: boolean }
+        truncated: { type: boolean, description: True when text was cut at the size cap. }
+        bytes: { type: integer, description: Size of the text before the cap. }
+        returnedBytes: { type: integer }
+        redactions: { type: integer, description: Credential shaped strings replaced in the text. }
+        omittedParts: { type: integer, description: Non text parts of the result that were not returned. }
     AgentProvider:
       type: object
       required: [provider, model, keyStored, ready]
@@ -4885,6 +4958,7 @@ components:
         approval: { enum: [always, readOnlyAnnotated] }
         enabled: { type: boolean }
         toolAllowlist: { type: array, items: { type: string } }
+        proxyTools: { type: array, items: { type: string } }
         updatedAt: { type: string, format: date-time }
     # >>> schemas:M1c
     ConfigEntry:

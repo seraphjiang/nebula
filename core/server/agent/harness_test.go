@@ -70,6 +70,8 @@ func newEnv(t *testing.T, fake *Scripted, opts ...opt) *env {
 		"user2-a": pr("A", "u2", "read", "agent"),
 		"ro-a":    pr("A", "ro", "read"),
 		"admin-b": pr("B", "adm", "admin"),
+		"mcp-a":   pr("A", "m1", "read", "agent", "mcp:call"),
+		"mcp-b":   pr("B", "m2", "read", "agent", "mcp:call"),
 	}
 	srv, err := httpapi.New(httpapi.Config{Version: "test", AllowUnhandled: true, Auth: []httpapi.Authenticator{auth}, Modules: []httpapi.Module{svc.Module()}}, sp, ext, cat)
 	if err != nil {

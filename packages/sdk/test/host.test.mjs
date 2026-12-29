@@ -533,3 +533,19 @@ test("ctx.permissions reports the granted permissions, frozen, and is a copy (X2
   assert.deepEqual([...hc.ctx.permissions], ["alerts:read", "kv"], "a later change of the host list does not leak into what the extension holds");
   assert.throws(() => { "use strict"; hc.ctx.permissions.push("x"); });
 });
+
+// M6.2: the MCP proxy routes need the manifest permission mcp:<server> through ctx.api, and are not an agent:admin write.
+test("MCP proxy routes are guarded by mcp:<server> in ctx.api", () => {
+  const ok = ["/v1/agent/mcp-servers/docs/tools", "/v1/agent/mcp-servers/docs/call", "/v1//agent//mcp-servers/docs/call", "/v1/x/../agent/mcp-servers/docs/tools", "/v1/agent/mcp-servers/docs/call?x=1", "/v1/agent/mcp%2dservers/docs/call"];
+  for (const p of ok) assert.equal(H.mcpProxyServer(p), "docs", p);
+  for (const p of ["/v1/agent/mcp-servers", "/v1/agent/mcp-servers/docs", "/v1/agent/mcp-servers/docs/tools/x", "/v1/agentx/mcp-servers/docs/call", "/v1/agent/sessions"]) assert.equal(H.mcpProxyServer(p), null, p);
+  assert.equal(H.isAgentAdminWrite("/v1/agent/mcp-servers/docs/call", "POST"), false);
+  assert.equal(H.isAgentAdminWrite("/v1/agent/mcp-servers/docs", "PUT"), true);
+  const { hc } = mk();
+  assert.throws(() => hc.ctx.api.fetch("/v1/agent/mcp-servers/docs/call", { method: "POST", body: "{}" }), /mcp:<server>/);
+  assert.throws(() => hc.ctx.api.fetch("/v1/agent/mcp-servers/docs/tools"), /mcp:<server>/);
+  const other = mk({ grantedPermissions: ["mcp:wiki"] });
+  assert.throws(() => other.hc.ctx.api.fetch("/v1/agent/mcp-servers/docs/tools"), /mcp:<server>/);
+  const good = mk({ grantedPermissions: ["mcp:docs"] });
+  assert.doesNotThrow(() => good.hc.ctx.api.fetch("/v1/agent/mcp-servers/docs/tools"));
+});

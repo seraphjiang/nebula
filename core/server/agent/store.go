@@ -77,6 +77,9 @@ ALTER TABLE audit ADD COLUMN prev_hash TEXT NOT NULL DEFAULT '';
 ALTER TABLE audit ADD COLUMN hash TEXT NOT NULL DEFAULT '';
 CREATE TRIGGER audit_no_update BEFORE UPDATE ON audit BEGIN SELECT RAISE(ABORT, 'audit is append-only'); END;
 CREATE TRIGGER audit_no_delete BEFORE DELETE ON audit BEGIN SELECT RAISE(ABORT, 'audit is append-only'); END;
+`, `
+-- M6.2: tools the permissioned proxy may call, per server. Default empty: deny.
+ALTER TABLE mcp_servers ADD COLUMN proxy_tools TEXT NOT NULL DEFAULT '[]';
 `}
 
 // Migrations is exported for tests of the module database.

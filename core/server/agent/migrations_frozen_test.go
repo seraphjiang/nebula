@@ -11,6 +11,7 @@ import (
 var frozenMigrations = []string{
 	"1bdc8a7ed9ecab65e5505d9c6b53c0c26bcf00be3c573b147da442606054de81",
 	"07f7148c294bc06109fc3cf107b3912e41ea7dc1693f08aeb7be0a9bd8204116",
+	"92fa249ba88385b93fc2e4adadd5411f19def0fd67b5735385cb6b413d075f64", // M6.2 mcp_servers.proxy_tools
 }
 
 func TestShippedMigrationsAreNeverEdited(t *testing.T) {

@@ -46,7 +46,13 @@ type Config struct {
 	Limits     func(ctx context.Context) Limits
 	Now        func() time.Time
 	Getenv     func(string) string
-	HTTPClient *http.Client // for external MCP servers
+	HTTPClient *http.Client // for external MCP servers (the agent's own tool path)
+	// The permissioned MCP proxy (M6.2). Zero values select the defaults: 15 s, 64 KiB of result text, 4 concurrent calls per tenant.
+	MCPProxyTimeout     time.Duration
+	MCPProxyMaxResult   int
+	MCPProxyConcurrency int
+	// MCPProxyHTTPClient replaces the guarded client (tests only; never set from configuration). Nil: netguard.NewClient.
+	MCPProxyHTTPClient *http.Client
 }
 
 func (c *Config) defaults() {
@@ -94,6 +100,8 @@ type Service struct {
 	lastID  map[string]int       // session id -> id of the last event of its latest turn (event ids never restart, R106-02); capped, see idBase
 	idFloor int                  // no id of this process is below it: the boot epoch, raised when lastID entries are pruned (R107-03)
 	waiters map[string]chan struct{}
+
+	proxy proxyLimiter
 }
 
 // New opens the module database in dir (empty: in-memory) and returns the service.
@@ -138,6 +146,8 @@ func (s *Service) Module() httpapi.Module {
 			"listAgentMcpServers":    s.listServers,
 			"putAgentMcpServer":      s.putServer,
 			"deleteAgentMcpServer":   s.deleteServer,
+			"listAgentMcpTools":      s.listProxyTools,
+			"callAgentMcpTool":       s.callProxyTool,
 			"getAgentProvider":       s.getProvider,
 			"putAgentProviderKey":    s.putProviderKey,
 			"deleteAgentProviderKey": s.deleteProviderKey,

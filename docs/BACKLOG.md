@@ -109,7 +109,7 @@ Design (verified 2026-12-26): public URL is behind an AWS ALB with OIDC auth (un
 
 ## M6 Agents, MCP and integrations
 - [x] M6.1 Agent and MCP server configuration
-- [ ] M6.2 Permissioned MCP client proxy with audit
+- [~] M6.2 Permissioned MCP client proxy with audit. Done: `listAgentMcpTools` and `callAgentMcpTool`, scope `mcp:call`, per server `proxyTools` (default deny), guarded egress, caps, taint and truncation flag, `mcp_proxy` audit rows, SDK guard `mcp:<server>`. Todo: (a) UI for `proxyTools` and for granting `mcp:call` to a role (admin page; today API only); (b) the agent's own tool path (`buildToolSet`, `run.go`) still calls servers directly under M6.1 rules: route it through `ProxyCallTool` so it needs `mcp:call`, uses `proxyTools`, goes through netguard and leaves audit rows (the existing approval flow stays); (c) server tokens from the vault (a `tokenSecret` name next to `tokenEnv`); (d) operator config keys for timeout, result cap and concurrency (`Config.MCPProxy*`, defaults only today); (e) an admin discovery call that lists tools not yet on `proxyTools`; (f) tool names outside `[A-Za-z0-9_.-]{1,64}` cannot be proxied; (g) an audit viewer filter for kind `mcp_proxy`
 - [ ] M6.3 Outbound OAuth integrations and webhooks
 
 ## M7 Sample extensions

@@ -282,10 +282,23 @@ export function isAgentAdminWrite(path: string, method: string | undefined, _bod
   let p: string;
   try { p = decodeURIComponent(new URL(path, "http://h").pathname); } catch { return true; }
   const q = p.replace(/\/{2,}/g, "/");
+  if (mcpProxyServer(path) !== null) return false; // M6.2: using a configured server is guarded by mcp:<name>, not by agent:admin
   if (/^\/v1\/agent\/(provider|mcp-servers)(\/|$)/i.test(q)) return true;
   // R78-01: every config write is guarded. The body is never inspected: JSON.parse keeps the last of two equal keys while the server merges
   // them, so a body check can be bypassed with {"set":{"agent.x":1},"set":{"y":1}}.
   return /^\/v1\/config(\/|$)/i.test(q);
+}
+
+/** M6.2: the MCP proxy routes (`GET /v1/agent/mcp-servers/<name>/tools`, `POST /v1/agent/mcp-servers/<name>/call`) through ctx.api.fetch need the manifest
+ *  permission `mcp:<name>` for that server (the existing "use this MCP server" permission, scanner rule MAN-PERM-MCP). It returns the server name, or null for any
+ *  other path. A path that cannot be read returns "" (no permission can match it, so the call is refused). The server still needs the person to hold the
+ *  `mcp:call` scope and the tool to be on the server's proxyTools list; these routes are not open to extension tokens, and are not part of isAgentAdminWrite. */
+export function mcpProxyServer(path: string): string | null {
+  const s = pathSegments(path);
+  if (!s) return /\/v1\/agent\/mcp-servers\/[^/]*\/(tools|call)/i.test(path) ? "" : null;
+  const l = s.map((x) => x.toLowerCase());
+  if (l.length === 5 && l[0] === "v1" && l[1] === "agent" && l[2] === "mcp-servers" && (l[4] === "tools" || l[4] === "call")) return s[3] ?? "";
+  return null;
 }
 
 /** ctx.viz on a host that has no visualization registry: lookups are empty, registration is refused. */
@@ -395,6 +408,10 @@ export function createHostContext(d: HostDeps): HostContext {
       const ap = alertingPermission(path, init?.method);
       if (ap && !holdsAlerts(d.grantedPermissions, ap)) {
         throw new Error(`ctx.api.fetch: ${id} needs the "${ap}" permission to use the alerting routes`);
+      }
+      const mcpServer = mcpProxyServer(path);
+      if (mcpServer !== null && !d.grantedPermissions.includes("mcp:" + mcpServer)) {
+        throw new Error(`ctx.api.fetch: ${id} needs the "mcp:<server>" permission for that MCP server to list or call its tools`);
       }
       if (isAgentAdminWrite(path, init?.method, init?.body) && !d.grantedPermissions.includes("agent:admin")) {
         throw new Error(`ctx.api.fetch: ${id} needs the "agent:admin" permission to change the agent provider, key, endpoint or MCP servers`);

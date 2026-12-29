@@ -21,7 +21,7 @@ var ServiceScopes = []string{"read", "query", "write", "run"}
 //
 // The alerting and notification scopes are forbidden too (X34.2a, ADR 0010 amended): an alert group runs with `query` on its datasources, the
 // evaluator and the dispatcher are core code, and an identity must never silence an alert, edit a rule, change a policy or send a message.
-var ForbiddenScopes = []string{"admin", "agent", "approve:auto", "access:admin", "alerts:read", "alerts:write", "alerts:silence", "alerts:admin", "notify:send"}
+var ForbiddenScopes = []string{"admin", "agent", "approve:auto", "access:admin", "alerts:read", "alerts:write", "alerts:silence", "alerts:admin", "notify:send", "mcp:call"}
 
 // WriteKinds are the purpose kinds that may hold `write` (SERVICE-IDENTITIES 2: "refused unless the identity's purpose kind is listed as
 // needing it"). Reports and alert evaluation read; only a workflow or an external CI caller may change things.

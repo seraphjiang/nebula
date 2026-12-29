@@ -11,7 +11,7 @@ import (
 )
 
 func (d *db) listServers(ctx context.Context, tenantID string) ([]McpServer, error) {
-	rows, err := d.sql.QueryContext(ctx, `SELECT name,url,token_env,approval,enabled,tool_allowlist,updated_at FROM mcp_servers WHERE tenant_id=? ORDER BY name`, tenantID)
+	rows, err := d.sql.QueryContext(ctx, `SELECT name,url,token_env,approval,enabled,tool_allowlist,proxy_tools,updated_at FROM mcp_servers WHERE tenant_id=? ORDER BY name`, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -20,12 +20,13 @@ func (d *db) listServers(ctx context.Context, tenantID string) ([]McpServer, err
 	for rows.Next() {
 		var m McpServer
 		var en int
-		var al, up string
-		if err := rows.Scan(&m.Name, &m.URL, &m.TokenEnv, &m.Approval, &en, &al, &up); err != nil {
+		var al, pt, up string
+		if err := rows.Scan(&m.Name, &m.URL, &m.TokenEnv, &m.Approval, &en, &al, &pt, &up); err != nil {
 			return nil, err
 		}
 		m.Enabled = en == 1
 		_ = json.Unmarshal([]byte(al), &m.ToolAllowlist)
+		_ = json.Unmarshal([]byte(pt), &m.ProxyTools)
 		m.UpdatedAt, _ = time.Parse(time.RFC3339Nano, up)
 		out = append(out, m)
 	}
@@ -37,13 +38,17 @@ func (d *db) putServer(ctx context.Context, tenantID string, m McpServer) error 
 	if m.ToolAllowlist == nil {
 		al = []byte("[]")
 	}
+	pt, _ := json.Marshal(m.ProxyTools)
+	if m.ProxyTools == nil {
+		pt = []byte("[]")
+	}
 	en := 0
 	if m.Enabled {
 		en = 1
 	}
-	_, err := d.sql.ExecContext(ctx, `INSERT INTO mcp_servers(tenant_id,name,url,token_env,approval,enabled,tool_allowlist,updated_at) VALUES(?,?,?,?,?,?,?,?)
-ON CONFLICT(tenant_id,name) DO UPDATE SET url=excluded.url, token_env=excluded.token_env, approval=excluded.approval, enabled=excluded.enabled, tool_allowlist=excluded.tool_allowlist, updated_at=excluded.updated_at`,
-		tenantID, m.Name, m.URL, m.TokenEnv, m.Approval, en, string(al), ts(m.UpdatedAt))
+	_, err := d.sql.ExecContext(ctx, `INSERT INTO mcp_servers(tenant_id,name,url,token_env,approval,enabled,tool_allowlist,proxy_tools,updated_at) VALUES(?,?,?,?,?,?,?,?,?)
+ON CONFLICT(tenant_id,name) DO UPDATE SET url=excluded.url, token_env=excluded.token_env, approval=excluded.approval, enabled=excluded.enabled, tool_allowlist=excluded.tool_allowlist, proxy_tools=excluded.proxy_tools, updated_at=excluded.updated_at`,
+		tenantID, m.Name, m.URL, m.TokenEnv, m.Approval, en, string(al), string(pt), ts(m.UpdatedAt))
 	return err
 }
 
@@ -62,6 +67,7 @@ type mcpInput struct {
 	Approval      string   `json:"approval"`
 	Enabled       *bool    `json:"enabled"`
 	ToolAllowlist []string `json:"toolAllowlist"`
+	ProxyTools    []string `json:"proxyTools"`
 }
 
 func (s *Service) listServers(ctx context.Context, _ *httpapi.Request) (any, error) {
@@ -99,7 +105,7 @@ func (s *Service) putServer(ctx context.Context, r *httpapi.Request) (any, error
 	if in.TokenEnv != "" && !tokenEnvRe.MatchString(in.TokenEnv) {
 		return nil, apierr.Validation("tokenEnv must name an environment variable starting with NEBULA_MCP_TOKEN_", "Other variables are never readable by this setting.")
 	}
-	m := McpServer{Name: name, URL: in.URL, TokenEnv: in.TokenEnv, Approval: in.Approval, Enabled: true, ToolAllowlist: in.ToolAllowlist, UpdatedAt: s.cfg.Now()}
+	m := McpServer{Name: name, URL: in.URL, TokenEnv: in.TokenEnv, Approval: in.Approval, Enabled: true, ToolAllowlist: in.ToolAllowlist, ProxyTools: in.ProxyTools, UpdatedAt: s.cfg.Now()}
 	if in.Enabled != nil {
 		m.Enabled = *in.Enabled
 	}
@@ -109,13 +115,21 @@ func (s *Service) putServer(ctx context.Context, r *httpapi.Request) (any, error
 	if m.Approval != "always" && m.Approval != "readOnlyAnnotated" {
 		return nil, apierr.Validation("approval must be always or readOnlyAnnotated", "")
 	}
+	if len(in.ProxyTools) > 100 {
+		return nil, apierr.Validation("proxyTools has too many entries", "At most 100 tool names.")
+	}
+	for _, t := range in.ProxyTools {
+		if !proxyToolRe.MatchString(t) {
+			return nil, apierr.Validation("proxyTools holds an invalid tool name", "Names are 1 to 64 characters of letters, digits, dot, dash and underscore; there are no wildcards.")
+		}
+	}
 	if r.DryRun {
 		return m, nil
 	}
 	if err := s.db.putServer(ctx, tid, m); err != nil {
 		return nil, err
 	}
-	s.db.audit(ctx, s.cfg.Now(), tid, uid, "", "mcp_server_put", map[string]any{"name": name, "url": m.URL, "approval": m.Approval, "enabled": m.Enabled})
+	s.db.audit(ctx, s.cfg.Now(), tid, uid, "", "mcp_server_put", map[string]any{"name": name, "url": m.URL, "approval": m.Approval, "enabled": m.Enabled, "proxyTools": m.ProxyTools})
 	return m, nil
 }
 

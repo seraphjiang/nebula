@@ -110,7 +110,7 @@ func (s *Service) oauthRoutes(mux *http.ServeMux) {
 func oauthScopes() []string {
 	var out []string
 	for _, sc := range KnownScopes {
-		if sc != httpapi.ApproveAuto && sc != "run" && !strings.HasPrefix(sc, "alerts:") && sc != "notify:send" { // a human approval bypass and starting workflow runs are never handed out through a consent screen (R55-02)
+		if sc != httpapi.ApproveAuto && sc != "run" && !strings.HasPrefix(sc, "alerts:") && sc != "notify:send" && sc != "mcp:call" { // a human approval bypass and starting workflow runs are never handed out through a consent screen (R55-02)
 			out = append(out, sc)
 		}
 	}
