@@ -7,6 +7,7 @@ import { startServer, installExtension, installCoreExtensions } from "../harness
 import { httpLogin } from "../harness/auth.mjs";
 import { describe, runCommand, runWithPerson, runAgent, openOn } from "../harness/agent.mjs";
 import { startFakeProm } from "../harness/fakeprom.mjs";
+import { startFakeOpenSearch, makeDocs } from "../harness/fakedata.mjs";
 import { ALLOW_LOOPBACK } from "../harness/fakedata.mjs";
 
 test.use({ allowedErrors: { any: [/\b40[034]\b/, /\b42[02]\b/, /\b50[234]\b/] } });
@@ -49,6 +50,27 @@ test.describe("Metrics (fake Prometheus)", () => {
   let env, fake;
   test.beforeAll(async () => { fake = await startFakeProm(); env = await boot(); await env.api("POST", "/v1/datasources", { name: "fake-prom", type: "prometheus", config: { baseUrl: fake.url } }); });
   test.afterAll(async () => { await env?.srv.stop(); await fake?.stop(); });
+
+  test("X25.dr-2: Metrics shows the deploys found in the logs near this time (from the logs data source), nothing when there is no logs source", async ({ browser, a11y }) => {
+    const none = await open(browser, env.srv);
+    await expect(none.page.getByTestId("metrics-chart")).toBeVisible();
+    await expect(none.page.getByTestId("changes")).toHaveCount(0); // only a Prometheus data source: nothing to read changes from
+    await none.context.close();
+    const docs = makeDocs();
+    // the page asks about the service on screen, so every service has a release line
+    for (const service of ["frontend", "checkout", "payment", "inventory", "auth"]) docs.push({ "@timestamp": new Date(Date.now() - 25 * 60000).toISOString().replace("T", " ").replace("Z", ""), service, severity_text: "INFO", severity_number: 9, body: "Release v2.14.0 rolled out", trace_id: null, span_id: "0000000000000001", host: service + "-1", attributes: {} });
+    const os = await startFakeOpenSearch({ docs });
+    try {
+      await env.api("POST", "/v1/datasources", { name: "fake-logs", type: "opensearch", config: { baseUrl: os.url } });
+      const { page, context } = await open(browser, env.srv);
+      await expect(page.getByTestId("metrics-chart")).toBeVisible();
+      const strip = page.getByTestId("changes");
+      await expect(strip).toBeVisible();
+      await expect(strip.getByTestId("change")).toContainText("Release v2.14.0 rolled out"); // any case: the words are matched in lower case
+      await a11y(page);
+      await context.close();
+    } finally { await os.stop(); }
+  });
 
   test("run a range query: chart with a series per service, legend toggles, tooltip, data table, status; accessible in both themes", async ({ browser, a11y }, testInfo) => {
     const { page, context } = await open(browser, env.srv);

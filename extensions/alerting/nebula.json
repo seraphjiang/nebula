@@ -9,5 +9,5 @@
     "nav": [{ "id": "alerting", "title": "Alerting", "route": "/alerting", "icon": "alert-triangle", "order": 17, "pageDensity": "dense" }],
     "help": [{ "id": "alerting", "title": "Alerting: alerts, rules and silences", "summary": "See what is firing, acknowledge an alert, create a rule with a check first, understand why a group needs approval, and mute notifications for a while.", "order": 23, "routes": ["/alerting"], "keywords": ["alert", "rule", "firing", "acknowledge", "silence", "mute", "group", "approve", "history", "pause"], "content": "web/help/alerting.md", "sections": [{ "id": "alerts", "title": "Alerts" }, { "id": "rules", "title": "Rules and groups" }, { "id": "new", "title": "Create a rule" }, { "id": "approve", "title": "Why a group needs approval" }, { "id": "silences", "title": "Silences" }, { "id": "rights", "title": "What this extension may do" }] }]
   },
-  "permissions": ["alerts:read", "alerts:write", "alerts:silence", "help:viewer"]
+  "permissions": ["alerts:read", "alerts:write", "alerts:silence", "datasource:opensearch", "datasource:clickhouse", "kv", "help:viewer"]
 }

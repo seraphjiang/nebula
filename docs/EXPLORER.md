@@ -40,3 +40,7 @@ Registered as agent actions, so they appear as `ext.nebula.explorer.<id>` in `wi
 ## Tests
 
 `tests/ui/explorer.spec.mjs`: a fake-backed suite that always runs (`tests/harness/fakedata.mjs`) and a suite on the live dev stack (`NEBULA_DEVDATA=1`, `docs/DEVDATA.md`; ClickHouse needs the password from the devdata env file; loopback is allowed through the operator setting `NEBULA_CONNECTORS_ALLOWED_RANGES=127.0.0.1/32`).
+
+## Showing what a capped result hides (X25.dr-1)
+
+A search returns at most the row limit (500 by default). The page says so: "Showing the newest 500 of 1,234 events. The row limit hides the rest. First match in 07:05 to 07:10, latest in 07:35 to 07:40." The total and the first and last match come from the histogram over the whole range (a plain search or PPL that keeps one row per event), so they are right even when the rows are not. For a plain search the page asks for the order by name (`| sort - @timestamp`, or `| sort + @timestamp` after **Show oldest first**), so the cap never decides which end you see. Typed PPL and SQL keep the order they were written in and the page does not claim one.

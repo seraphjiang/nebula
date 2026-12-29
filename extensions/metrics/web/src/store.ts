@@ -62,6 +62,7 @@ export function createMetrics(ctx: ExtensionContext, opts: { analyzeDelayMs?: nu
   const ids = () => s.queries.map((q) => q.id);
 
   const api = {
+    ctx,
     get: () => s,
     subscribe(f: () => void) { subs.add(f); return () => void subs.delete(f); },
     ds,

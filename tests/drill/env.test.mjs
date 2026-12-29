@@ -72,6 +72,12 @@ test("bootDrill signs in an editor, shows the alert, and stops cleanly", async (
   const epref = await (await call("GET", "/v1/ext-storage/nebula.explorer/user/explorer.prefs")).json();
   assert.deepEqual(Object.values(epref.value.sources).sort(), ["drill.otel_logs", "otel-logs-drill"]);
 
+  // and the change strip of Alerting, Traces and Metrics reads deploy lines from the drill logs (X25.dr-2)
+  for (const ext of ["nebula.alerting", "nebula.trace", "nebula.metrics"]) {
+    const cfg = await (await call("GET", `/v1/ext-storage/${ext}/user/changes.config`)).json();
+    assert.equal(cfg.value.source, "otel-logs-drill", ext);
+  }
+
   const ex = await call("GET", "/v1/extensions");
   assert.equal(ex.status, 200);
   const body = await ex.json();

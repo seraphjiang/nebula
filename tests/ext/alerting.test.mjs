@@ -137,7 +137,7 @@ test("source and manifest rules", () => {
   const m = JSON.parse(readFileSync(join(root, "extensions/alerting/nebula.json"), "utf8"));
   assert.equal(m.id, "nebula.alerting");
   assert.equal(m.contributes.nav[0].route, "/alerting");
-  assert.deepEqual(m.permissions, ["alerts:read", "alerts:write", "alerts:silence", "help:viewer"]);
+  assert.deepEqual(m.permissions, ["alerts:read", "alerts:write", "alerts:silence", "datasource:opensearch", "datasource:clickhouse", "kv", "help:viewer"]); // X25.dr-2: the change strip reads log lines (OpenSearch, ClickHouse) and keeps its source setting
   assert.ok(!m.permissions.includes("access:admin") && !m.permissions.some((p) => p === "alerts:admin"), "no admin permission");
   assert.notEqual(m.coreExtension, true, "not installed by default");
   const help = readFileSync(join(root, "extensions/alerting/web/help/alerting.md"), "utf8");
@@ -172,4 +172,20 @@ test("X25.p12-02: a group is checked before it is sent, only alert identities ar
   const api = S.createApi(ctx);
   await api.identities(); await api.checkGroup({ name: "n", interval: "1m", identity: "i" }); await api.createGroup({ name: "n", interval: "1m", identity: "i" });
   assert.deepEqual(calls, ["GET /v1/service-identities", "POST /v1/alerting/groups?dryRun=true", "POST /v1/alerting/groups"]);
+});
+
+test("X25.dr-2: the service of an alert comes from its labels, then the rule, then the query; a name that is not a plain name is never used", () => {
+  assert.equal(M.alertService({ labels: { service: "checkout" } }, { expr: { query: 'up{service="payment"}' } }), "checkout");
+  assert.equal(M.alertService({}, { labels: { service_name: "auth" }, expr: {} }), "auth");
+  assert.equal(M.alertService({}, { expr: { query: 'sum(rate(x{job="drill",service="checkout",status=~"5.."}[15m]))' } }), "checkout");
+  assert.equal(M.alertService({ labels: { service: "a b; drop" } }, { expr: { query: "up" } }), "");
+  assert.equal(M.alertService({}, undefined), "");
+});
+
+test("X25.dr-4: the condition began before the alert fired by the wait the rule asks for; no wait, no claim", () => {
+  const since = "2026-12-29T07:30:00Z";
+  assert.equal(M.beganAt(since, "5m"), Date.parse("2026-12-29T07:25:00Z"));
+  assert.equal(M.beganAt(since, "1h"), Date.parse("2026-12-29T06:30:00Z"));
+  assert.equal(M.beganAt(since, undefined), null);
+  assert.equal(M.beganAt("nonsense", "5m"), null);
 });

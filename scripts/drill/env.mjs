@@ -146,6 +146,8 @@ export async function bootDrill({ keyFile, dataEndpoints, bin, onSpawn } = {}) {
 async function configureSources(editor, ds) {
   const put = async (ext, key, value) => must(await editor("PUT", `/v1/ext-storage/${ext}/user/${key}`, { value }), `save ${key}`);
   await put("nebula.trace", "trace.sources", { opensearch: { traces: "otel-traces-drill", logs: "otel-logs-drill" }, clickhouse: { traces: "drill.otel_traces", logs: "drill.otel_logs" } });
+  // where the "changes around this time" strip looks for deploy lines (X25.dr-2): the drill logs, not the demo index
+  for (const ext of ["nebula.alerting", "nebula.trace", "nebula.metrics"]) await put(ext, "changes.config", { datasource: ds.opensearch.id, source: "otel-logs-drill" });
   await put("nebula.explorer", "explorer.prefs", { sources: { [ds.opensearch.id]: "otel-logs-drill", [ds.clickhouse.id]: "drill.otel_logs" } });
 }
 

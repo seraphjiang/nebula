@@ -29,6 +29,7 @@ export function createApi(ctx: ExtensionContext) {
   /** A refusal of the host about a missing permission, not an answer of the server. */
   const refused = (x: unknown) => /needs the "alerts:/.test(String((x as Error)?.message ?? ""));
   return {
+    ctx,
     /** What this extension may do, found by asking for something that does not exist: the host refuses before any request when the permission is missing. */
     async can(): Promise<Can> {
       const a = ctx.alerts;

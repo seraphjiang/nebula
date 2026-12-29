@@ -1,4 +1,5 @@
 /* @shared help-link.css */
+/* @shared changes.css */
 /* Alerting: tabs, alerts table, groups and rules, dialogs. Controls come from @nebula/ui; spacing from the density tokens (X39), tokens only. */
 .al-page { display: flex; flex-direction: column; gap: var(--nb-obs-gap, 14px); min-width: 0; }
 .al-stack { display: flex; flex-direction: column; gap: var(--nb-obs-gap, 12px); min-width: 0; padding-top: 10px; }
@@ -44,3 +45,7 @@
   .al-acts { justify-content: flex-start; }
   .al-page .nb-btn { min-height: 40px; }
 }
+
+.al-link { color: var(--nb-link); margin-right: 6px; }
+@media (max-width: 640px) { .al-link { display: inline-flex; align-items: center; min-height: 40px; } }
+@media (min-width: 641px) and (pointer: fine) { .al-link { display: inline-flex; align-items: center; min-height: 24px; } }

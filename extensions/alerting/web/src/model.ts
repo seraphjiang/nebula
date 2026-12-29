@@ -187,3 +187,16 @@ export const newRuleOff = (groups: Group[]): string => (groups.length ? "" : "A 
 
 /** The name of the service identity a group runs as. The raw id is never shown in a sentence: an identity this person cannot read is "a service identity". */
 export const identityLabel = (list: Identity[] | null | undefined, id: string): string => (list ?? []).find((i) => i.id === id)?.name || "a service identity";
+
+/** The service an alert is about (X25.dr-2): the label the rule or the series carries, else the service named in the rule's query (service="payment"). A name that is not a plain service name is never used. */
+export function alertService(i: Pick<Instance, "labels">, r?: Pick<Rule, "expr" | "labels">): string {
+  const ok = (v: unknown): string => (typeof v === "string" && /^[\w.\-]{1,100}$/.test(v) ? v : "");
+  for (const l of [i.labels, r?.labels]) for (const k of ["service", "service_name", "service.name", "ServiceName"]) { const v = ok(l?.[k]); if (v) return v; }
+  const m = /\bservice(?:_name)?\s*(?:=|=~)\s*"([\w.\-]{1,100})"/.exec(r?.expr?.query ?? "");
+  return m?.[1] ?? "";
+}
+/** When an alert's condition began to hold: the time it went firing, less the wait the rule asks for before it fires ("for 5m"). Null when the rule has no wait. */
+export function beganAt(sinceIso: string, forDuration?: string): number | null {
+  const t = Date.parse(sinceIso), m = /^(\d+)([smh])$/.exec(forDuration ?? "");
+  return Number.isFinite(t) && m ? t - Number(m[1]) * { s: 1e3, m: 6e4, h: 36e5 }[m[2] as "s" | "m" | "h"] : null;
+}
