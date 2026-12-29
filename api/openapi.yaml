@@ -3448,7 +3448,7 @@ paths:
       x-nebula-scope: write
       x-nebula-session-only: true
       tags: [alerting]
-      summary: Approve what the group is now (its identity, interval and the queries of its rules). Needs a signed-in session, write on the group, use on the identity, query on the rules' data sources and step-up (four eyes at hardened). The previously approved version keeps evaluating until then. Not an MCP tool.
+      summary: Approve what the group is now (its identity, interval and the queries of its rules). Needs a signed-in session, write on the group, use on the identity, query on the rules' data sources and step-up (four eyes at hardened). The previously approved version keeps evaluating until then. Not an MCP tool. 422 identity_cannot_query when the identity cannot run what a rule queries (no Run queries right or not that data source).
       parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
       requestBody:
         required: true

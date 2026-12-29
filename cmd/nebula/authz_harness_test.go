@@ -19,9 +19,10 @@ import (
 // authzServer is the real binary in test mode on an ephemeral loopback port with an in-memory store (X38.1). The
 // permission matrix tests drive it over HTTP only, as an attacker or a normal client would.
 type authzServer struct {
-	t    *testing.T
-	Base string
-	hc   *http.Client
+	t      *testing.T
+	Base   string
+	hc     *http.Client
+	stdout *lockedBuf
 }
 
 type authzResp struct {
@@ -38,6 +39,18 @@ func startAuthzServer(t *testing.T) *authzServer { return startAuthzServerEnv(t)
 
 // startAuthzServerEnv is startAuthzServer with extra environment variables (KEY=value) for the binary.
 func startAuthzServerEnv(t *testing.T, extra ...string) *authzServer {
+	t.Helper()
+	return startAuthzServerMode(t, false, extra...)
+}
+
+// startRealServer starts the binary the way an operator does: no --dev, no test mode, real sign-in. The first administrator is made through
+// the one-time setup token printed on stdout (s.Setup). X25.p16-1 hid for 15 passes because every harness ran in dev and test mode.
+func startRealServer(t *testing.T, extra ...string) *authzServer {
+	t.Helper()
+	return startAuthzServerMode(t, true, extra...)
+}
+
+func startAuthzServerMode(t *testing.T, real bool, extra ...string) *authzServer {
 	t.Helper()
 	if testing.Short() {
 		t.Skip("builds and starts the real binary")
@@ -56,10 +69,16 @@ func startAuthzServerEnv(t *testing.T, extra ...string) *authzServer {
 	must(t, err)
 	addr := l.Addr().String()
 	l.Close()
-	var stderr lockedBuf
-	srv := exec.Command(bin, "serve", "--dev", "--dev-local-only", "--auth", "--auth-tenant", "local", "--auth-insecure-cookies", "--agent-provider", "fake", "--addr", addr, "--home", home, "--extensions", filepath.Join(home, "extensions"))
-	srv.Env = append(append(os.Environ(), "NEBULA_TEST_MODE=1", "NEBULA_JOURNEY_MODE=server"), extra...)
-	srv.Stderr = &stderr
+	var stderr, stdout lockedBuf
+	args := []string{"serve", "--dev", "--dev-local-only", "--auth", "--auth-tenant", "local", "--auth-insecure-cookies", "--agent-provider", "fake", "--addr", addr, "--home", home, "--extensions", filepath.Join(home, "extensions")}
+	env := append(os.Environ(), "NEBULA_TEST_MODE=1", "NEBULA_JOURNEY_MODE=server")
+	if real {
+		args = []string{"serve", "--auth", "--auth-tenant", "local", "--auth-insecure-cookies", "--agent-provider", "fake", "--addr", addr, "--home", home, "--extensions", filepath.Join(home, "extensions")}
+		env = append(os.Environ(), "NEBULA_JOURNEY_MODE=server")
+	}
+	srv := exec.Command(bin, args...)
+	srv.Env = append(env, extra...)
+	srv.Stdout, srv.Stderr = &stdout, &stderr
 	must(t, srv.Start())
 	done := make(chan struct{})
 	go func() { _ = srv.Wait(); close(done) }()
@@ -70,7 +89,7 @@ func startAuthzServerEnv(t *testing.T, extra ...string) *authzServer {
 			t.Logf("server log tail:\n%s", tail(stderr.String(), 3000))
 		}
 	})
-	s := &authzServer{t: t, Base: "http://" + addr, hc: &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	s := &authzServer{t: t, Base: "http://" + addr, stdout: &stdout, hc: &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(50 * time.Millisecond) {
 		if r, err := http.Get(s.Base + "/healthz"); err == nil {
 			r.Body.Close()
@@ -154,4 +173,28 @@ func (s *authzServer) MintToken(by string, scopes ...string) (string, string) {
 	tok, _ := r.JSON["token"].(string)
 	id, _ := r.JSON["id"].(string)
 	return tok, id
+}
+
+// Setup makes the first administrator through the one-time setup token on stdout and signs in; it returns the session cookie and CSRF token as headers
+// for Do. Only on a server from startRealServer.
+func (s *authzServer) Setup(username, password string) []string {
+	s.t.Helper()
+	out := s.stdout.String()
+	i := strings.Index(out, `"token":"`)
+	if i < 0 {
+		s.t.Fatalf("no setup token on stdout: %q", out)
+	}
+	tok := out[i+len(`"token":"`):]
+	tok = tok[:strings.Index(tok, `"`)]
+	s.mustStatus(s.t, "first run setup", s.Do("POST", "/auth/setup", "", map[string]string{"token": tok, "username": username, "password": password}), 201)
+	lg := s.Do("POST", "/auth/login", "", map[string]string{"username": username, "password": password})
+	s.mustStatus(s.t, "first administrator login", lg, 200)
+	csrf, _ := lg.JSON["csrfToken"].(string)
+	for _, c := range lg.Header.Values("Set-Cookie") {
+		if strings.HasPrefix(c, "nebula_session=") {
+			return []string{"Cookie", strings.SplitN(c, ";", 2)[0], "X-CSRF-Token", csrf}
+		}
+	}
+	s.t.Fatalf("no session cookie: %v", lg.Header)
+	return nil
 }
