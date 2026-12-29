@@ -109,7 +109,7 @@ export function score({ steps, answer, key }) {
 // A problem never echoes more than SNIPPET characters of the offending input (it could hold a token).
 const SNIPPET = 20;
 const DRIVER = /^node scripts\/drill\/cli\.mjs \d+ (?:look|click|type|key|back|wait|say|answer)(?:\s[^;&|`<>$\n]*)?$/;
-const DRIVER_START = /^node scripts\/drill\/cli\.mjs\b/;
+const DRIVER_START = /^node (?:\S*\/)?scripts\/drill\/cli\.mjs\b/; // any path to the driver CLI: a path other than the pinned one is "not a driver command"
 const TOOL_KIND = [
   ["file read", /^(?:Read|Glob|Grep|NotebookRead|LS)$/],
   ["file write", /^(?:Write|Edit|MultiEdit|NotebookEdit)$/],
@@ -124,9 +124,20 @@ const AUDIT_RULES = [
   ["other shell command", /^(?:ls|cd|pwd|echo|node|npm|npx|python3?|bash|sh|zsh|git|go|env|printenv|ps|kill|sleep|sed|awk|docker|make|which|stat|du|df|wc|sort|jq)\b/],
 ];
 
-/** @returns {string[]} one problem per offending line: `line <n>: <rule> [(<tool>)]: <first 20 chars>` */
-export function auditTranscript(text) {
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+// The command is also allowed as `node <player dir>/scripts/drill/cli.mjs ...` (the subagent shell cannot keep a cd), but only when that directory is exactly the
+// player directory recorded in the private handoff. A different directory is a problem.
+const driverFor = (playerDir) => (playerDir && playerDir.startsWith("/") && !/\/$/.test(playerDir)
+  ? new RegExp("^node (?:scripts|" + escapeRe(playerDir) + "/scripts)/drill/cli\\.mjs \\d+ (?:look|click|type|key|back|wait|say|answer)(?:\\s[^;&|`<>$\\n]*)?$") : DRIVER);
+
+/**
+ * @param {string} text  one `<Tool>: <input>` line per tool call
+ * @param {{ playerDir?: string }} [o]  the recorded player directory: its absolute command path is accepted, no other absolute path is
+ * @returns {string[]} one problem per offending line: `line <n>: <rule> [(<tool>)]: <first 20 chars>`
+ */
+export function auditTranscript(text, { playerDir } = {}) {
   const problems = [];
+  const driver = driverFor(playerDir);
   String(text ?? "").split("\n").forEach((raw, i) => {
     const line = raw.trim();
     if (!line) return;
@@ -144,7 +155,7 @@ export function auditTranscript(text) {
       const kind = TOOL_KIND.find(([, re]) => re.test(tool))?.[0] ?? "unrecognised tool";
       return add(`${kind}, tool ${tool.slice(0, SNIPPET)} is not allowed`, input);
     }
-    if (DRIVER.test(input)) return;
+    if (driver.test(input)) return;
     if (DRIVER_START.test(input)) return add(/[;&|`<>$\n]/.test(input) ? "driver call chained with a shell construct" : "not a driver command", input);
     add(AUDIT_RULES.find(([, re]) => re.test(input))?.[0] ?? "unrecognised tool line", input);
   });

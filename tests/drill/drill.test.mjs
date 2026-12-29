@@ -3,10 +3,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, readdirSync, symlinkSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, readdirSync, symlinkSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { run, hostMain, procCmdline, stopRecorded, isOwnedDir, safeReason, renderResult, PRIV_PREFIX } from "../../scripts/drill.mjs";
+import { shrinkVideo, run, hostMain, procCmdline, stopRecorded, isOwnedDir, safeReason, renderResult, PRIV_PREFIX } from "../../scripts/drill.mjs";
 import { pointerFile } from "../../scripts/drill/steps.mjs";
 // built from parts so the repo hygiene scan does not see a literal home directory in a tracked file
 const HOME_DIR = ["", "home", "ubuntu"].join("/");
@@ -61,8 +61,9 @@ test("prepare prints the player directory, the driver command and the ticket; no
   try {
     assert.equal(await run(["prepare"], w.deps), 0);
     assert.equal(w.out.length, 3);
-    const pdir = w.out[0].replace(/^cd /, "");
-    assert.match(w.out[1], /^node scripts\/drill\/cli\.mjs 4242 <cmd>$/);
+    const pdir = w.out[0].replace(/^Player directory: /, "");
+    assert.ok(!w.out.some((l) => /^cd /.test(l)), "no cd: a subagent shell cannot keep it");
+    assert.equal(w.out[1], `node ${pdir}/scripts/drill/cli.mjs 4242 <cmd>`);
     assert.match(w.out[2], /^Ticket: checkout error rate alert fired about 10 minutes ago\./);
     const all = w.out.join("\n");
     for (const bad of [SECRET, "payments", "causeWords", "firstBad", "nebula_session"]) assert.ok(!all.includes(bad));
@@ -380,4 +381,69 @@ test("the host hands the editor's csrf cookie to the driver, not only the sessio
     assert.equal(w.driverArgs.csrf, CSRF);
     assert.equal(w.driverArgs.cookie.name, "nebula_session");
   } finally { cleanup(w); }
+});
+
+test("finish --agent-output converts the subagent JSONL with the recorded player dir and audits it", async () => {
+  const mk = (cmds) => cmds.map((c) => JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", name: c[0], input: c[1] }] } })).join("\n") + "\n";
+  for (const [cmdOf, want] of [[(pd) => `node ${pd}/scripts/drill/cli.mjs 4242 look`, /Transcript audit: 2 line\(s\) audited, 0 problem/], [() => "node /tmp/nebula-drill-player-ELSEWHERE/scripts/drill/cli.mjs 4242 look", /not a driver command/]]) {
+    const w = world();
+    try {
+      await run(["prepare"], w.deps);
+      answered(w);
+      const pd = w.handoff().playerDir;
+      const f = join(w.root, "agent.jsonl");
+      writeFileSync(f, mk([["Bash", { command: cmdOf(pd) }], ["Bash", { command: `node ${pd}/scripts/drill/cli.mjs 4242 answer service=payments cause=bad deploy first_bad=09:52` }], ["SubagentHandback", { message: "done" }]]));
+      assert.equal(await run(["finish", "--agent-output", f], w.deps), 0);
+      assert.match(readFileSync(join(w.runDir, "result.md"), "utf8"), want);
+    } finally { cleanup(w); }
+  }
+  const w = world();
+  try {
+    await run(["prepare"], w.deps);
+    assert.equal(await quiet(() => run(["finish", "--force", "--agent-output", "a", "--transcript", "b"], w.deps)), 1);
+    assert.ok(alive(w.kids[0].pid), "refused before anything was stopped");
+  } finally { cleanup(w); }
+});
+
+test("finish re-encodes the video into run.webm and deletes the original; a missing or failing ffmpeg is said in result.md", async () => {
+  const cases = [
+    { name: "ok", ffmpeg: async (i, o) => { writeFileSync(o, "small"); return { ok: true }; }, want: /Video: run\.webm, re-encoded from \d+ KiB to \d+ KiB/, files: ["answer.json", "result.md", "run.webm", "steps.jsonl"] },
+    { name: "missing", ffmpeg: async () => ({ ok: false, missing: true }), want: /NOT re-encoded, ffmpeg is not installed/, files: ["answer.json", "orig.webm", "result.md", "steps.jsonl"] },
+    { name: "fails", ffmpeg: async (i, o) => { writeFileSync(o, "partial"); return { ok: false, reason: "File ended prematurely" }; }, want: /NOT re-encoded \(File ended prematurely\)/, files: ["answer.json", "orig.webm", "result.md", "steps.jsonl"] },
+  ];
+  for (const c of cases) {
+    const w = world();
+    try {
+      await run(["prepare"], w.deps);
+      answered(w);
+      writeFileSync(join(w.runDir, "orig.webm"), Buffer.alloc(50 * 1024, 1));
+      w.deps.ffmpeg = c.ffmpeg;
+      assert.equal(await run(["finish"], w.deps), 0, c.name);
+      assert.match(readFileSync(join(w.runDir, "result.md"), "utf8"), c.want, c.name);
+      assert.deepEqual(readdirSync(w.runDir).sort(), c.files, c.name);
+    } finally { cleanup(w); }
+  }
+});
+
+test("shrinkVideo with the real ffmpeg turns a webm into a smaller run.webm", { skip: (() => { try { execFileSync("ffmpeg", ["-version"], { stdio: "ignore" }); return false; } catch { return "ffmpeg is not installed"; } })() }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "drill-vid-"));
+  try {
+    execFileSync("ffmpeg", ["-nostdin", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=1024x640:rate=25:duration=2", "-c:v", "libvpx", "-b:v", "4M", join(dir, "src.webm")]);
+    const before = statSync(join(dir, "src.webm")).size;
+    const note = await shrinkVideo(dir);
+    assert.match(note, /^Video: run\.webm, re-encoded/);
+    assert.deepEqual(readdirSync(dir), ["run.webm"]);
+    assert.ok(statSync(join(dir, "run.webm")).size < before);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("the verdict rests on correctness, actions and wrong turns; partial answers say how many parts were right; time is informational", () => {
+  const key = { service: "payment", firstBad: "2026-12-29T09:35:00Z", causeWords: ["deploy"] };
+  const sc = (o) => ({ correct: false, parts: { service: true, cause: true, firstBad: true }, firstUsefulMs: 2 * 3600e3, actions: 10, wrongTurns: 0, backtracks: 0, hints: 0, deadEnd: false, friction: [], ...o });
+  const v = (s) => renderResult({ name: "n", key, answer: { service: "payment", cause: "x", first_bad: "09:35" }, sc: s, auditLines: 1, auditProblems: [], evidenceProblems: [], bytes: 1, steps: [], forced: false });
+  assert.match(v(sc({ correct: true })).verdict, /^PASS: answer correct on 3 of 3 parts in 10 actions, 0 wrong turns$/, "a slow first view (2 h) does not change a PASS");
+  assert.match(v(sc({ correct: true, actions: 40, wrongTurns: 2 })).verdict, /^PASS WITH FRICTION: .*40 actions \(target 25\) and 2 wrong turns \(target 0\)$/);
+  assert.equal(v(sc({ parts: { service: true, cause: false, firstBad: true } })).verdict, "FAIL: answer correct on 2 of 3 parts (service, first bad minute); wrong: cause");
+  assert.equal(v(sc({ parts: { service: false, cause: false, firstBad: false } })).verdict, "FAIL: answer correct on 0 of 3 parts; wrong: service, cause, first bad minute");
+  assert.match(v(sc({ correct: true })).text, /time to first useful view \|.*informational/);
 });
