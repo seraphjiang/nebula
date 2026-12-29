@@ -298,3 +298,66 @@ func TestSearchStoreListsRegistryOffersForAdministratorsOnly(t *testing.T) {
 		t.Fatal("the registries were asked for a non administrator")
 	}
 }
+
+// R105-02: a refused or failed dry run is a row that says it was a dry run; a successful dry run writes none; a real call carries no marker.
+func TestARefusedDryRunSaysSo(t *testing.T) {
+	s, al := newDepsSvc(t)
+	has := func(e audit.Event) (bool, bool) {
+		d := detailOf(t, e)
+		v, ok := d["dryRun"]
+		return ok, v == true
+	}
+	// a dry run with a plan problem (x.top needs its dependencies confirmed)
+	if _, err := s.Install(admin(), InstallRequest{ID: "x.top"}, true); err == nil {
+		t.Fatal("a dry run of an install with an unconfirmed plan should be refused")
+	}
+	// a dry run refused for the person (denied)
+	if _, err := s.Install(user1(), InstallRequest{ID: "x.base"}, true); code(err) != "admin_required" {
+		t.Fatalf("%v", err)
+	}
+	// a successful dry run: no row
+	if _, err := s.Install(admin(), InstallRequest{ID: "x.base"}, true); err != nil {
+		t.Fatal(err)
+	}
+	rs := rowsOf(t, al, "extension.install")
+	if len(rs) != 2 {
+		t.Fatalf("two refused dry runs, %d rows", len(rs))
+	}
+	outcomes := map[string]bool{}
+	for _, e := range rs {
+		if ok, v := has(e); !ok || !v {
+			t.Fatalf("a dry run row without the marker: %s", e.Detail)
+		}
+		outcomes[e.Outcome] = true
+	}
+	if !outcomes["failed"] || !outcomes["denied"] {
+		t.Fatalf("outcomes %v", outcomes)
+	}
+	// a real install carries no marker
+	if _, err := s.Install(admin(), InstallRequest{ID: "x.base"}, false); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range rowsOf(t, al, "extension.install") {
+		if e.Outcome == "ok" {
+			if ok, _ := has(e); ok {
+				t.Fatalf("a real install says dryRun: %s", e.Detail)
+			}
+		}
+	}
+	// the policy change the same way
+	bad := "9.9.9"
+	if _, err := s.Patch(admin(), "x.base", PolicyPatch{PinVersion: &bad}, true); err == nil {
+		t.Fatal("pin")
+	}
+	pin := "1.2.0"
+	if _, err := s.Patch(admin(), "x.base", PolicyPatch{PinVersion: &pin}, true); err != nil {
+		t.Fatal(err)
+	}
+	ps := rowsOf(t, al, "extension.policy")
+	if len(ps) != 1 {
+		t.Fatalf("policy rows: %d", len(ps))
+	}
+	if ok, v := has(ps[0]); !ok || !v || ps[0].Outcome != "failed" {
+		t.Fatalf("%+v", ps[0])
+	}
+}

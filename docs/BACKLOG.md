@@ -1236,5 +1236,5 @@ Open from earlier, still true: P13-14/P12-10 (rule dialog "Choose..." and "Limit
 - [x] X25.flake-7: ux.spec `openPalette` pressed Ctrl+K once; under a saturated box the shell had not attached its key handler and the palette never opened (ui-e2e-6, passes alone). It now presses again until the dialog shows.
 
 ### Reviewer pass 105
-- [ ] R105-01 (nit): `extstore.SearchRegistries` asks registries one after another (5 s timeout each), uncached, on every admin store search; a dead registry costs 5 s per search. Fix: ask in parallel under one overall deadline, cache 30-60 s, cap offers per registry.
-- [ ] R105-02 (nit): a refused or failed dry run still writes a `denied`/`failed` audit row with no `dryRun` marker, against the "dry run writes none" wording. Fix: add `dryRun: true` to the detail, or skip failed dry runs.
+- [x] R105-01 (nit): `extstore.SearchRegistries` asks registries one after another (5 s timeout each), uncached, on every admin store search; a dead registry costs 5 s per search. Fix: ask in parallel under one overall deadline, cache 30-60 s, cap offers per registry.
+- [x] R105-02 (nit): a refused or failed dry run still writes a `denied`/`failed` audit row with no `dryRun` marker, against the "dry run writes none" wording. Fix: add `dryRun: true` to the detail, or skip failed dry runs.

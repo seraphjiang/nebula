@@ -188,6 +188,7 @@ func (s *Service) AddRegistry(ctx context.Context, req AddRegistryRequest, dry b
 	if dry {
 		return res, err
 	}
+	s.dropSearchCache(p.TenantID)
 	return res, s.record(ctx, "registry.add", req.Name, err, map[string]any{"type": req.Type, "settings": json.RawMessage(redactedSettings(req.Settings))})
 }
 
@@ -272,6 +273,7 @@ func (s *Service) RemoveRegistry(ctx context.Context, name string, dry bool) err
 	if dry {
 		return err
 	}
+	s.dropSearchCache(p.TenantID)
 	return s.record(ctx, "registry.remove", name, err, nil)
 }
 
@@ -304,47 +306,177 @@ func (s *Service) ListRegistryExtensions(ctx context.Context, name, q string) ([
 	return ms, nil
 }
 
+// What the registry search costs (R105-01): all registries are asked at the same time under ONE deadline, each registry's answer is kept for a short time
+// per workspace and registry, and a registry offers at most searchPerRegistry entries. One dead registry therefore costs the search at most the deadline,
+// once per cache time, and never delays the others' answers (a registry that answered in time is used even when another timed out).
+const (
+	searchTotal       = 5 * time.Second  // the whole search, however many registries
+	searchCacheTTL    = 45 * time.Second // a good answer of one registry for one workspace and one text
+	searchFailTTL     = 15 * time.Second // a failed or timed out registry is not asked again at once
+	searchPerRegistry = 200              // offers kept per registry
+	searchCacheMax    = 512              // entries kept; past it the cache starts over (it holds only answers that are cheap to ask again)
+)
+
+type searchEntry struct {
+	at     time.Time
+	offers []extensions.RegistryOffer
+	failed bool
+}
+
+// searchList asks one registry for its extensions matching q (a test replaces it).
+type searchList func(ctx context.Context, tn, registry, q string) ([]extsrc.Meta, error)
+
+func (s *Service) listRegistryMetas(ctx context.Context, _, name, q string) ([]extsrc.Meta, error) {
+	src, err := s.src(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	return src.List(ctx, extsrc.Query{Text: q})
+}
+
+// dropSearchCache forgets what the workspace's registries answered; every change of its registries (add, remove, new credentials) calls it.
+func (s *Service) dropSearchCache(tn string) {
+	s.searchMu.Lock()
+	defer s.searchMu.Unlock()
+	for k := range s.searchCache {
+		if strings.HasPrefix(k, tn+"\x00") {
+			delete(s.searchCache, k)
+		}
+	}
+}
+
 // SearchRegistries is what searchStore merges in for an administrator (M2.7): the extensions every registry the tenant can install from offers,
 // matching q, with the highest version that is not revoked as the latest and the permissions that version asks for. It needs the same right as
 // listRegistries and answers nothing otherwise; an unreachable or failing registry is left out, so one bad registry never fails the search. It reads
-// the registry listings only: nothing is downloaded, installed or stored.
+// the registry listings only: nothing is downloaded, installed or stored. See searchTotal for what it costs.
 func (s *Service) SearchRegistries(ctx context.Context, q string) []extensions.RegistryOffer {
-	if _, err := admin(ctx); err != nil {
+	p, err := admin(ctx)
+	if err != nil {
 		return nil
 	}
 	regs, err := s.registries(ctx)
 	if err != nil {
 		return nil
 	}
-	var out []extensions.RegistryOffer
+	names := make([]string, 0, len(regs))
 	for _, r := range regs {
-		src, err := s.src(ctx, r.Name)
-		if err != nil {
-			continue
-		}
-		cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		ms, err := src.List(cctx, extsrc.Query{Text: q})
-		cancel()
-		if err != nil {
-			continue
-		}
-		for _, m := range ms {
-			best := -1
-			for i, v := range m.Versions {
-				if v.Revoked {
-					continue
-				}
-				if best < 0 || semver.CompareStrings(v.Version, m.Versions[best].Version) > 0 {
-					best = i
-				}
+		names = append(names, r.Name)
+	}
+	list := s.searchListFn
+	if list == nil {
+		list = s.listRegistryMetas
+	}
+	total := s.searchDeadline
+	if total <= 0 {
+		total = searchTotal
+	}
+	return s.searchRegistries(ctx, p.TenantID, names, q, list, total)
+}
+
+func (s *Service) searchRegistries(ctx context.Context, tn string, names []string, q string, list searchList, total time.Duration) []extensions.RegistryOffer {
+	ctx, cancel := context.WithTimeout(ctx, total)
+	defer cancel()
+	now := s.now()
+	type answer struct {
+		offers []extensions.RegistryOffer
+		failed bool
+	}
+	results := make([]answer, len(names))
+	type reply struct {
+		i int
+		a answer
+	}
+	replies := make(chan reply, len(names)) // buffered: a registry that answers after the deadline never blocks
+	pending, asked := map[int]bool{}, map[int]bool{}
+	for i, name := range names {
+		key := tn + "\x00" + name + "\x00" + q
+		s.searchMu.Lock()
+		e, hit := s.searchCache[key]
+		s.searchMu.Unlock()
+		if hit {
+			ttl := searchCacheTTL
+			if e.failed {
+				ttl = searchFailTTL
 			}
-			if best < 0 {
+			if now.Sub(e.at) < ttl {
+				results[i] = answer{e.offers, e.failed}
 				continue
 			}
-			v := m.Versions[best]
-			out = append(out, extensions.RegistryOffer{Registry: r.Name, ID: m.ID, Name: m.Name, Description: m.Description, Publisher: m.Publisher,
-				LatestVersion: v.Version, Categories: m.Categories, Permissions: v.Permissions})
 		}
+		pending[i], asked[i] = true, true
+		go func(i int, name string) {
+			ms, err := list(ctx, tn, name, q)
+			if err != nil {
+				replies <- reply{i, answer{failed: true}}
+				return
+			}
+			replies <- reply{i, answer{offers: offersOf(name, ms)}}
+		}(i, name)
+	}
+	take := func(r reply) {
+		results[r.i] = r.a
+		delete(pending, r.i)
+	}
+wait:
+	for len(pending) > 0 {
+		select {
+		case r := <-replies:
+			take(r)
+		case <-ctx.Done():
+			break wait
+		}
+	}
+	for { // whatever answered by now is kept, even when the deadline hit while another registry was still stalled
+		select {
+		case r := <-replies:
+			take(r)
+			continue
+		default:
+		}
+		break
+	}
+	for i := range pending { // out of time: these registries are left out
+		results[i] = answer{failed: true}
+	}
+	s.searchMu.Lock()
+	for i := range asked { // what was asked now is kept (a failure too, for less time)
+		if s.searchCache == nil || len(s.searchCache) >= searchCacheMax {
+			s.searchCache = map[string]searchEntry{}
+		}
+		s.searchCache[tn+"\x00"+names[i]+"\x00"+q] = searchEntry{at: now, offers: results[i].offers, failed: results[i].failed}
+	}
+	s.searchMu.Unlock()
+	var out []extensions.RegistryOffer
+	for _, r := range results {
+		out = append(out, r.offers...)
+	}
+	return out
+}
+
+// offersOf turns one registry's listing into offers: the highest version that is not revoked is the latest one, an extension with only revoked versions
+// is not offered, the list is in id order and cut at searchPerRegistry.
+func offersOf(registry string, ms []extsrc.Meta) []extensions.RegistryOffer {
+	var out []extensions.RegistryOffer
+	for _, m := range ms {
+		best := -1
+		for i, v := range m.Versions {
+			if v.Revoked {
+				continue
+			}
+			if best < 0 || semver.CompareStrings(v.Version, m.Versions[best].Version) > 0 {
+				best = i
+			}
+		}
+		if best < 0 {
+			continue
+		}
+		v := m.Versions[best]
+		out = append(out, extensions.RegistryOffer{Registry: registry, ID: m.ID, Name: m.Name, Description: m.Description, Publisher: m.Publisher,
+			LatestVersion: v.Version, Categories: m.Categories, Permissions: v.Permissions})
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	if len(out) > searchPerRegistry {
+		out = out[:searchPerRegistry]
 	}
 	return out
 }
@@ -603,6 +735,7 @@ func (s *Service) SetRegistryCredentials(ctx context.Context, name string, creds
 	if dry {
 		return err
 	}
+	s.dropSearchCache(p.TenantID)
 	return s.record(ctx, "registry.credentials.set", name, err, map[string]any{"fields": len(creds)})
 }
 

@@ -152,6 +152,11 @@ type Service struct {
 	scoped  map[string]map[string]string // "id@version" or "id@*" -> signer key id -> reason (R44-03)
 
 	checks []func(ctx context.Context, m *manifest.Manifest) error
+
+	searchMu       sync.Mutex
+	searchCache    map[string]searchEntry // registry listings kept for the store search (sources.go)
+	searchListFn   searchList             // tests replace how one registry is asked
+	searchDeadline time.Duration          // tests shorten the overall deadline
 }
 
 // OnInstallCheck registers a check that runs on every path that can put a manifest in front of a tenant: upload review,

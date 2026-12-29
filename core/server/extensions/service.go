@@ -586,9 +586,12 @@ func (s *Service) audited(ctx context.Context, action, target string, err error,
 
 func (s *Service) Install(ctx context.Context, req InstallRequest, dryRun bool) (Extension, error) {
 	d := map[string]any{}
+	if dryRun {
+		d["dryRun"] = true // a refused or failed dry run is still worth a row (who tried what), and the row says it changed nothing
+	}
 	out, err := s.install(ctx, req, dryRun, d)
 	if err == nil && dryRun {
-		return out, nil // a dry run stores nothing, so there is nothing to record
+		return out, nil // a successful dry run stores nothing, so there is nothing to record
 	}
 	if rerr := s.audited(ctx, "extension.install", req.ID, err, d); err == nil && rerr != nil {
 		return Extension{}, rerr
@@ -727,6 +730,9 @@ func (s *Service) prepareInstall(ctx context.Context, req InstallRequest) (*mani
 
 func (s *Service) Patch(ctx context.Context, id string, patch PolicyPatch, dryRun bool) (Extension, error) {
 	d := map[string]any{}
+	if dryRun {
+		d["dryRun"] = true
+	}
 	out, err := s.patch(ctx, id, patch, dryRun, d)
 	if err == nil && dryRun {
 		return out, nil

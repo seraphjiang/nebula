@@ -23,6 +23,7 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ### Fixed
 
+- Registry search and dry run rows (R105-01, R105-02): the admin store search asks all registries in parallel under one 5 s deadline, keeps each registry's listing 45 s per workspace and text (dropped on a registry add, remove or new credentials) and offers at most 200 entries per registry; a refused or failed dry run of an install or policy change writes its row with `dryRun: true` (a successful dry run still writes none).
 - Aggregate firing read (R103-01): the row limit now applies after the caller's readable-rule filter (the rule ids are bound parameters, in chunks of 500), the newest firing rows come first, and `truncated` is true only when readable rows were actually cut. A tenant with thousands of firing rows on rules a person cannot read no longer hides that person's own alerts.
 - Cross read audit folding is bounded (R101-01, R101-02): at most 4,096 entries (a read of a new key past the cap is written at once), the key is a hash and `what` is cut to 128 bytes in a row, the quiet entries are dropped by a timer (no whole-map scan per row), and a dropped entry with pending reads, or shutdown, writes a closing row with its `count`.
 - Audit log noise (X25.p14-8): the permitted reads of another extension's storage (`extstorage.cross_read`, ok) are folded into one row an hour per person, caller, target and operation, with a `count`; denials and first reads are still written at once.
