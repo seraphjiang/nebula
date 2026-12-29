@@ -32,7 +32,7 @@ export const RESOURCE = {
   approveExtensionUpdate: ["admin", ""], rollbackExtension: ["admin", ""], listRevocations: ["admin", ""], refreshRevocations: ["admin", ""],
   getStorePolicy: ["admin", ""], setStorePolicy: ["admin", ""], addTrustedKey: ["admin", ""], removeTrustedKey: ["admin", ""], uploadExtension: ["admin", ""],
   listRegistryTypes: ["admin", ""], listRegistries: ["admin", ""], addRegistry: ["admin", ""], removeRegistry: ["admin", ""], setRegistryCredentials: ["admin", "write only secret"],
-  listRegistryExtensions: ["admin", ""],
+  listRegistryExtensions: ["admin", ""], reviewRegistryExtension: ["admin", ""],
   getMe: ["self", ""], listRoles: ["scope", "any signed in user reads the whole role table (S-036)"], putRole: ["admin", "built in roles immutable"], deleteRole: ["admin", ""],
   listGroupMappings: ["admin", ""], putGroupMapping: ["admin", ""], deleteGroupMapping: ["admin", ""], listUsers: ["admin", ""], createUser: ["admin", ""], updateUser: ["admin", ""],
   callExtensionGet: ["ext", "read scope only; the extension decides (S-035)"], callExtensionPost: ["ext", "admin scope; the extension decides"],

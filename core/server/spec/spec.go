@@ -407,3 +407,30 @@ func (s *Spec) CheckService() []string {
 	}
 	return out
 }
+
+// Prune drops every operation for which keep returns false, from Ops, ByID and the raw document (so /openapi.json does not advertise
+// what the server does not serve). Used by a server profile that builds only some modules (--profile center).
+func (s *Spec) Prune(keep func(id string) bool) {
+	ops := s.Ops[:0:0]
+	paths, _ := s.Raw["paths"].(map[string]any)
+	for _, op := range s.Ops {
+		if keep(op.ID) {
+			ops = append(ops, op)
+			continue
+		}
+		delete(s.ByID, op.ID)
+		if item, ok := paths[op.Path].(map[string]any); ok {
+			delete(item, strings.ToLower(op.Method))
+			hasOp := false
+			for _, m := range methods {
+				if _, ok := item[m]; ok {
+					hasOp = true
+				}
+			}
+			if !hasOp {
+				delete(paths, op.Path)
+			}
+		}
+	}
+	s.Ops = ops
+}

@@ -24,8 +24,17 @@ const allRequested = "all-requested"
 // File is the provisioning document.
 type File struct {
 	Version     int          `yaml:"version"`
+	Sources     []Source     `yaml:"sources"`
 	Extensions  []Extension  `yaml:"extensions"`
 	Datasources []Datasource `yaml:"datasources"`
+}
+
+// Source subscribes the tenant to an extension source (addRegistry). For type center the pinned indexKey and the granted namespaces are
+// required in the file: provisioning never fetches a key from the center and never installs anything from it (X45.3b).
+type Source struct {
+	Name     string         `yaml:"name"`
+	Type     string         `yaml:"type"`
+	Settings map[string]any `yaml:"settings"`
 }
 
 // Extension asks for one extension to be installed, approved and given a policy.
@@ -141,6 +150,29 @@ func Parse(b []byte) (*File, error) {
 	}
 	if f.Version != 1 {
 		return nil, fmt.Errorf("version must be 1 (got %d)", f.Version)
+	}
+	srcNames := map[string]bool{}
+	for i, s := range f.Sources {
+		if s.Name == "" || s.Type == "" {
+			return nil, fmt.Errorf("sources[%d]: name and type are required", i)
+		}
+		if srcNames[s.Name] {
+			return nil, fmt.Errorf("sources: %s is listed twice", s.Name)
+		}
+		srcNames[s.Name] = true
+		if s.Type == "center" {
+			if k, _ := s.Settings["indexKey"].(string); strings.TrimSpace(k) == "" {
+				return nil, fmt.Errorf("source %s: a center needs settings.indexKey, the center's public key pinned here (no trust on first use)", s.Name)
+			}
+			if ns, _ := s.Settings["namespaces"].([]any); len(ns) == 0 {
+				return nil, fmt.Errorf("source %s: a center needs settings.namespaces, the id prefixes this tenant grants it", s.Name)
+			}
+			for _, bad := range []string{"allowUnsignedIndex", "revokeNamespaces"} {
+				if _, ok := s.Settings[bad]; ok {
+					return nil, fmt.Errorf("source %s: %s is an operator setting, not for a provisioning file", s.Name, bad)
+				}
+			}
+		}
 	}
 	seen := map[string]bool{}
 	for i := range f.Extensions {

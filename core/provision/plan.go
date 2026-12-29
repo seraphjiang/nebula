@@ -59,6 +59,26 @@ type storeEntry struct {
 	Core                 bool
 }
 
+type srcView struct {
+	Name, Type, Scope string
+	Settings          map[string]any
+}
+
+// planSource subscribes to a source. An existing source with the same name must already match (type and the settings in the file); a
+// different one is an error and is never replaced silently: remove it deliberately (removeRegistry) and run again.
+func planSource(s Source, cur srcView) (Step, error) {
+	if cur.Name == "" {
+		body := map[string]any{"name": s.Name, "type": s.Type, "settings": nz(s.Settings)}
+		return Step{Kind: "source", Target: s.Name, Summary: "subscribe to " + s.Type + " source (installs nothing)", Change: true, run: func(ctx context.Context, c *Client) error {
+			return c.Do(ctx, "POST", "/v1/store/registries", nil, body, nil)
+		}}, nil
+	}
+	if cur.Type != s.Type || !subset(nz(s.Settings), nz(cur.Settings)) {
+		return Step{}, fmt.Errorf("a %s source with this name exists with other settings; remove it first (removeRegistry) if the file is right", cur.Scope)
+	}
+	return Step{Kind: "source", Target: s.Name, Summary: "already subscribed"}, nil
+}
+
 type dsView struct {
 	ID      string
 	Name    string
@@ -89,6 +109,24 @@ func (c *Client) BuildPlan(ctx context.Context, f *File, o Options) (*Plan, erro
 	installed, err := list[extView](ctx, c, "/v1/extensions", nil)
 	if err != nil {
 		return nil, err
+	}
+	if len(f.Sources) > 0 {
+		cur, err := list[srcView](ctx, c, "/v1/store/registries", nil)
+		if err != nil {
+			return nil, err
+		}
+		byName := map[string]srcView{}
+		for _, r := range cur {
+			byName[r.Name] = r
+		}
+		for _, s := range f.Sources {
+			step, err := planSource(s, byName[s.Name])
+			if err != nil {
+				problems = append(problems, "source "+s.Name+": "+err.Error())
+				continue
+			}
+			p.Steps = append(p.Steps, step)
+		}
 	}
 	have := map[string]extView{}
 	for _, e := range installed {

@@ -109,3 +109,25 @@ func TestCenterProfileRoutesAreOnlyTheReadOnlyTree(t *testing.T) {
 		}
 	}
 }
+
+func TestCenterKeygenWritesAPairAndNeverOverwrites(t *testing.T) {
+	prefix := filepath.Join(t.TempDir(), "idx")
+	var out strings.Builder
+	if err := runCenter([]string{"keygen", "--out", prefix}, &out); err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Stat(prefix + ".key")
+	if err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("secret key: %v %v", fi, err)
+	}
+	raw, _ := os.ReadFile(prefix + ".key")
+	if _, err := sign.ParseSecretKey(strings.TrimSpace(string(raw))); err != nil {
+		t.Fatal(err)
+	}
+	if err := runCenter([]string{"keygen", "--out", prefix}, &out); err == nil {
+		t.Fatal("an existing secret key was overwritten")
+	}
+	if err := runCenter([]string{"inspect", "--url", "https://c.example/"}, &out); err == nil {
+		t.Fatal("inspect without a pinned key ran")
+	}
+}

@@ -169,6 +169,9 @@ type Index struct {
 	Revoked     []Revocation `json:"revoked,omitempty"`
 	// Namespaces maps an id prefix (acme.) to the ids of the publisher keys that may sign it at this center.
 	Namespaces map[string][]string `json:"namespaces,omitempty"`
+	// Keys maps a publisher key id to its public key (minisign .pub text), for the keys listed in Namespaces. A subscriber may offer an
+	// administrator to trust one of them after an explicit confirmation; the index is signed, so the text is as authentic as the namespace map.
+	Keys map[string]string `json:"keys,omitempty"`
 }
 
 // Latest returns the highest non-prerelease version (or the highest overall if all are prereleases).

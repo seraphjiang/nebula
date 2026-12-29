@@ -64,6 +64,11 @@ func main() {
 			fmt.Fprintln(os.Stderr, "nebula ext:", err)
 			os.Exit(1)
 		}
+	case "center":
+		if err := runCenter(os.Args[2:], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "nebula center:", err)
+			os.Exit(1)
+		}
 	case "scan":
 		os.Exit(runScan(os.Args[2:], os.Stdout, os.Stderr))
 	case "provision":
@@ -90,7 +95,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: nebula serve [flags] | nebula dev [flags] | nebula config show|validate|keys|docs|init | nebula keys init|status|rotate | nebula access migrate [--dry-run] | nebula access snapshot purge | nebula identity list|show|binding|disable|revoke | nebula provision | nebula migrate plan|run|resume|verify|types | nebula ext pack|verify|keygen|scan|sign | nebula scan repo|rules | nebula healthcheck | nebula version")
+	fmt.Fprintln(os.Stderr, "usage: nebula serve [flags] | nebula dev [flags] | nebula config show|validate|keys|docs|init | nebula keys init|status|rotate | nebula access migrate [--dry-run] | nebula access snapshot purge | nebula identity list|show|binding|disable|revoke | nebula provision | nebula migrate plan|run|resume|verify|types | nebula center keygen|inspect|review | nebula ext pack|verify|keygen|scan|sign | nebula scan repo|rules | nebula healthcheck | nebula version")
 }
 
 func readSecretFile(path string) (string, error) {
@@ -296,7 +301,7 @@ func serve(args []string) error {
 	auth = hooks.wrapAuth(auth)
 	srv, err := httpapi.New(httpapi.Config{Version: version, HealthVersion: cfg.Bool("server.health_version"), Degraded: func() bool {
 		return cfg.Degraded() || schedulerLagDegraded() // only instance wide conditions (R89-03)
-	}, BasePath: basePath, ShellDir: cfg.String("server.shell_dir"), Auth: auth, Logger: log, Modules: mods, ResourceMetadataURL: hooks.resourceMetadata}, sp, svc, cat)
+	}, BasePath: basePath, OnlyHandled: profile == profileCenter, ShellDir: cfg.String("server.shell_dir"), Auth: auth, Logger: log, Modules: mods, ResourceMetadataURL: hooks.resourceMetadata}, sp, svc, cat)
 	if err != nil {
 		return err
 	}

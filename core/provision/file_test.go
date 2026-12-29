@@ -67,3 +67,36 @@ func TestSubsetIgnoresServerDefaults(t *testing.T) {
 		t.Fatal("different config reported equal")
 	}
 }
+
+func TestCenterSourceNeedsItsPinnedKeyAndNamespaces(t *testing.T) {
+	ok := "version: 1\nsources:\n  - name: c\n    type: center\n    settings: {url: 'https://c.example/center/v1/', indexKey: K, namespaces: ['acme.']}\n"
+	if _, err := Parse([]byte(ok)); err != nil {
+		t.Fatal(err)
+	}
+	for name, doc := range map[string]string{
+		"no key":        "version: 1\nsources:\n  - {name: c, type: center, settings: {url: 'https://c.example/', namespaces: ['acme.']}}\n",
+		"no namespaces": "version: 1\nsources:\n  - {name: c, type: center, settings: {url: 'https://c.example/', indexKey: K}}\n",
+		"unsigned":      "version: 1\nsources:\n  - {name: c, type: center, settings: {url: 'https://c.example/', indexKey: K, namespaces: ['acme.'], allowUnsignedIndex: true}}\n",
+		"revoke":        "version: 1\nsources:\n  - {name: c, type: center, settings: {url: 'https://c.example/', indexKey: K, namespaces: ['acme.'], revokeNamespaces: ['acme.']}}\n",
+		"twice":         "version: 1\nsources:\n  - {name: c, type: registry}\n  - {name: c, type: registry}\n",
+	} {
+		if _, err := Parse([]byte(doc)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+func TestPlanSource(t *testing.T) {
+	s := Source{Name: "c", Type: "center", Settings: map[string]any{"indexKey": "K", "namespaces": []any{"acme."}}}
+	if st, err := planSource(s, srcView{}); err != nil || !st.Change {
+		t.Fatalf("new source: %+v %v", st, err)
+	}
+	cur := srcView{Name: "c", Type: "center", Scope: "tenant", Settings: map[string]any{"indexKey": "K", "namespaces": []any{"acme."}, "url": "x"}}
+	if st, err := planSource(s, cur); err != nil || st.Change {
+		t.Fatalf("matching source: %+v %v", st, err)
+	}
+	cur.Settings["indexKey"] = "OTHER" // a different pinned key is never replaced silently
+	if _, err := planSource(s, cur); err == nil {
+		t.Fatal("a source with another pinned key was accepted as matching")
+	}
+}

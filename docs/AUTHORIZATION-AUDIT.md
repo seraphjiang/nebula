@@ -130,6 +130,7 @@ Scope source DEFAULT meant the spec default applied (S-032); since X38 the build
 | DELETE `/v1/store/registries/{name}` | removeRegistry | admin | explicit | tool, approval | admin |  |
 | PUT `/v1/store/registries/{name}/credentials` | setRegistryCredentials | admin | explicit | no | admin | write only secret |
 | GET `/v1/store/registries/{name}/extensions` | listRegistryExtensions | admin | explicit | tool | admin |  |
+| GET `/v1/store/registries/{name}/extensions/{id}/review` | reviewRegistryExtension | admin | explicit | tool | admin |  |
 | GET `/v1/agent/sessions/{id}` | getAgentSession | agent | explicit | no | owner |  |
 | POST `/v1/agent/sessions/{id}/cancel` | cancelAgentRun | agent | explicit | no | owner |  |
 | POST `/v1/tokens/{id}/rotate` | rotateToken | read | explicit | no | owner-or-admin |  |

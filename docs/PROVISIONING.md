@@ -25,6 +25,13 @@ Exit codes: `0` done, nothing to do, or dry run; `1` the plan or an apply step f
 
 ```yaml
 version: 1
+sources:                        # optional: subscribe the tenant to extension sources (addRegistry); nothing is installed from them
+  - name: acme-center
+    type: center
+    settings:
+      url: "https://center.example.com/center/v1/"
+      indexKey: "untrusted comment: minisign public key ...\nRW..."   # the center's public key, pinned here; mandatory, never fetched
+      namespaces: ["acme."]     # id prefixes this tenant grants the center; mandatory, never nebula.
 extensions:
   - id: nebula.explorer
     version: "0.1.0"            # optional: must equal what is installed or offered; provisioning never changes versions
@@ -45,6 +52,7 @@ Unknown keys are errors. A literal secret in `secretRef` is an error (the messag
 ## Behaviour
 
 - **Idempotent.** The plan compares the file with `GET /v1/extensions`, `/v1/store/extensions` and `/v1/datasources`. Items that match print `=`, changes print `+`. A second run prints `no changes: the server already matches the file`.
+- **Sources (X45.3b).** Created with `POST /v1/store/registries` when the name does not exist; subscribing never installs anything (install later with `nebula ext install --registry <name> <id> --trust-signer <key id>` after `nebula center review`). A source that exists must already have the type and the file's settings; one with another pinned key or other namespaces is an error and is never replaced silently (remove it first). For `type: center` the file must carry `indexKey` and `namespaces`; `allowUnsignedIndex` and `revokeNamespaces` are operator settings and refused here.
 - **Extensions.** Not installed: install (starts blocked), then one `PATCH` that grants and sets the policy. Installed: only the missing grants and a different policy are changed. An extension that is not offered by the store is an error naming it.
 - **Permissions are never widened by accident.** The server only lets an extension leave `blocked` when every requested permission is granted. A file that lists fewer, with a policy other than `blocked`, fails at planning time naming the missing permissions. Granting something the extension does not request fails too. `all-requested` is an explicit flag so a file alone cannot approve permissions a later version adds. Grants cannot be revoked through the API: a server that has more than the file says gets a `!` warning (uninstall and reinstall to narrow).
 - **Data sources.** Created when the name does not exist (secrets resolved from the references and sent once, write-only). When one exists the non-secret `config` of the file must be contained in the server's (server defaults are ignored) and `default: true` must hold; otherwise it is updated. The server never returns secrets, so secrets of an existing data source that did not change are not re-sent (that would not be idempotent); changing `config` re-sends them because the API drops credentials when the connection target changes, and `--rotate-secrets` forces it. A type cannot change.

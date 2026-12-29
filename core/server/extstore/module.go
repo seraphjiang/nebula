@@ -199,6 +199,9 @@ func Module(s *Service, al *audit.Log) httpapi.Module {
 			items, err := s.ListRegistryExtensions(ctx, r.Path["name"], r.Query.Get("q"))
 			return map[string]any{"items": items}, err
 		}),
+		"reviewRegistryExtension": w(func(ctx context.Context, r *httpapi.Request) (any, error) {
+			return s.ReviewRegistryExtension(ctx, r.Path["name"], r.Path["id"], r.Query.Get("version"))
+		}),
 		"listRevocations": w(func(ctx context.Context, r *httpapi.Request) (any, error) {
 			items, err := s.ListRevocations(ctx)
 			return map[string]any{"items": items}, err
