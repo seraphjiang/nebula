@@ -200,6 +200,14 @@ export function alertingPermission(path: string, method: string | undefined): "a
   return /^\/v1\/alerting\/silences(\/|$)/i.test(q) ? "alerts:silence" : "alerts:write";
 }
 
+/** R95-01: a query through ctx.api.fetch (`/v1/query`, `/v1/datasources/<id>/query`) is the same act as ctx.data.query, which needs `datasource:<type>`.
+ *  The type is not known from the path, so any datasource grant (`datasource:*` or `datasource:<type>`) opens it; the server still checks the data source. */
+export function isDatasourceQuery(path: string): boolean {
+  let p: string;
+  try { p = decodeURIComponent(new URL(path, "http://h").pathname); } catch { return /query/i.test(path); }
+  return /^\/v1\/(?:query|datasources\/[^/]+\/query)\/?$/i.test(p.replace(/\/{2,}/g, "/"));
+}
+
 /** X36.4, R60-01: changing groups, roles, bindings and people is refused through ctx.api unless the extension holds `access:admin` (the Access
  *  extension). That is `/v1/access/*`, `/v1/service-identities/*` (all writes, issuing a credential returns a secret, and the credential list) and the legacy routes that do the same (`/v1/auth/users`, `/v1/auth/roles`, `/v1/auth/group-mappings`);
  *  reads are free. tests/../host.test.mjs derives the guarded set from the session-only operations of api/openapi.yaml, so a new one cannot be
@@ -336,6 +344,9 @@ export function createHostContext(d: HostDeps): HostContext {
       }
       if (isAccessAdminWrite(path, init?.method) && !d.grantedPermissions.includes("access:admin")) {
         throw new Error(`ctx.api.fetch: ${id} needs the "access:admin" permission to change groups, roles or role assignments`);
+      }
+      if (isDatasourceQuery(path) && !d.grantedPermissions.some((g) => g === "datasource:*" || g.startsWith("datasource:"))) {
+        throw new Error(`ctx.api.fetch: ${id} needs a "datasource:<type>" permission to query a data source`);
       }
       if (isCenterCall(path) && !d.grantedPermissions.includes("center:admin")) {
         throw new Error(`ctx.api.fetch: ${id} needs the "center:admin" permission to use the extension center`);

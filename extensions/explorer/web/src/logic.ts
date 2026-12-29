@@ -1,7 +1,7 @@
 // Pure logic of the Explorer: field statistics, histogram buckets, query rewriting, share links, saved query model.
 // No DOM and no network, so everything here is unit tested (tests/ext/explorer.test.mjs).
 export { splitPipes } from "../../../_shared/src/ppl";
-import { plainSearch, histogram as pplHistogram, filter as pplFilter, fieldRef, stringLiteral } from "../../../_shared/src/ppl";
+import { plainSearch, splitPipes, commandName, histogram as pplHistogram, filter as pplFilter, fieldRef, stringLiteral } from "../../../_shared/src/ppl";
 import { cellText, frameLength, type Frame } from "@nebula/sdk";
 
 export const LANGS = ["ppl", "sql"] as const;
@@ -123,7 +123,12 @@ export function coverageOf(shown: number, truncated: boolean, hist: { buckets: B
   return { shown, total, capped: truncated || (total !== null && total > shown), first: full[0]?.t ?? null, last: full.length ? full[full.length - 1]!.t + width : null, width };
 }
 /** The PPL order of the rows asked for: only for a plain search (typed PPL and SQL keep the order the person wrote). */
-export const canOrder = (lang: string, mode: string, text: string): boolean => lang === "ppl" && !!text && (mode === "search" || plainSearch(text) !== null) && !/\|\s*sort\b/i.test(text);
+export const canOrder = (lang: string, mode: string, text: string): boolean => {
+  if (lang !== "ppl" || !text || /\|\s*sort\b/i.test(text)) return false;
+  // R95-02: a sort goes right after the source and its filters. After fields, rename, eval or parse the time field may be gone (the server then fails), so those get no sort.
+  const segs = mode === "search" || plainSearch(text) !== null ? splitPipes(text) : null;
+  return !!segs && segs.slice(1).every((s) => commandName(s) === "where");
+};
 export const orderedText = (lang: string, mode: string, text: string, tf: string, order: Order): string => {
   const f = fieldRef(tf);
   return f && canOrder(lang, mode, text) ? `${text} | sort ${order === "oldest" ? "+" : "-"} ${f}` : text;

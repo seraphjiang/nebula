@@ -558,6 +558,8 @@ test("X25.dr-1: coverage says what the rows are of the whole result, and the ord
   assert.equal(L.orderedText("ppl", "ppl", "source=a | head 5", "@timestamp", "oldest"), "source=a | head 5", "PPL that cuts or aggregates keeps the order the person wrote");
   assert.equal(L.orderedText("ppl", "ppl", "source=a | stats count() by service", "@timestamp", "oldest"), "source=a | stats count() by service");
   assert.equal(L.canOrder("ppl", "search", "source=a"), true); assert.equal(L.canOrder("ppl", "ppl", "source=a | head 5"), false); assert.equal(L.canOrder("sql", "sql", "SELECT 1"), false);
+  for (const t of ["source=a | fields body", "source=a | rename body as b", "source=a | eval x = 1", "source=a | parse body 'x(?<y>.)'", "source=a | where x = 1 | fields body"]) { assert.equal(L.canOrder("ppl", "ppl", t), false, "R95-02: " + t); assert.equal(L.orderedText("ppl", "ppl", t, "@timestamp", "oldest"), t); }
+  assert.equal(L.canOrder("ppl", "ppl", "source=a | where x = 'a|b' | where y = 2"), true, "R95-02: filters only, a quoted pipe is no segment");
   assert.equal(L.orderedText("sql", "search", "SELECT * FROM a", "@timestamp", "oldest"), "SELECT * FROM a");
   assert.equal(L.orderedText("ppl", "search", "source=a | sort - level", "@timestamp", "oldest"), "source=a | sort - level");
 });

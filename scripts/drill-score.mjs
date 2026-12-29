@@ -109,7 +109,8 @@ export function score({ steps, answer, key }) {
 // A problem never echoes more than SNIPPET characters of the offending input (it could hold a token).
 const SNIPPET = 20;
 // Quote-aware (X25.drill-5f): a `;`, `|`, `&`, `<` or `>` inside a closed "..." or '...' is text for the driver, not a chain (`answer cause="gateway; deploy"`). A backtick, `$`, backslash or newline is never allowed, quoted or not (inside double quotes the shell would still expand it).
-const DRIVER = /^node scripts\/drill\/cli\.mjs \d+ (?:look|click|type|key|back|wait|say|answer)(?:\s(?:[^;&|`<>$\n"'\\]|"[^"`$\\\n]*"|'[^'\n]*')*)?$/;
+const DRIVER_ARGS = String.raw`\d+ (?:look|click|type|key|back|wait|say|answer)(?:\s(?:[^;&|\x60<>$\n"'\\]|"[^"\x60$\\\n]*"|'[^'\n]*')*)?$`;
+const DRIVER = new RegExp(String.raw`^node scripts\/drill\/cli\.mjs ` + DRIVER_ARGS);
 const DRIVER_START = /^node (?:\S*\/)?scripts\/drill\/cli\.mjs\b/; // any path to the driver CLI: a path other than the pinned one is "not a driver command"
 const TOOL_KIND = [
   ["file read", /^(?:Read|Glob|Grep|NotebookRead|LS)$/],
@@ -129,7 +130,7 @@ const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // The command is also allowed as `node <player dir>/scripts/drill/cli.mjs ...` (the subagent shell cannot keep a cd), but only when that directory is exactly the
 // player directory recorded in the private handoff. A different directory is a problem.
 const driverFor = (playerDir) => (playerDir && playerDir.startsWith("/") && !/\/$/.test(playerDir)
-  ? new RegExp("^node (?:scripts|" + escapeRe(playerDir) + "/scripts)/drill/cli\\.mjs \\d+ (?:look|click|type|key|back|wait|say|answer)(?:\\s[^;&|`<>$\\n]*)?$") : DRIVER);
+  ? new RegExp("^node (?:scripts|" + escapeRe(playerDir) + "/scripts)/drill/cli\\.mjs " + DRIVER_ARGS) : DRIVER);
 
 /**
  * @param {string} text  one `<Tool>: <input>` line per tool call
