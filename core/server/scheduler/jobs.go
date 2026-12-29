@@ -512,6 +512,9 @@ func (s *Service) approveJob(ctx context.Context, id, expectHash string, dry boo
 	if err != nil {
 		return nil, mapErr(err)
 	}
+	if j.State == StateDisabled { // R99-01: ended is terminal, also for the dry run; before any step-up, binding or hash work
+		return nil, apierr.Conflict("job_ended", "an ended job is not approved again", "Make a new job instead.")
+	}
 	lvl := s.level(ctx, p.TenantID)
 	switch lvl {
 	case "hardened":
@@ -771,8 +774,11 @@ func (s *Service) setJob(ctx context.Context, j *Job, f func(*Job)) {
 			return
 		}
 		old := cur.Version
-		before := cur.State
+		before, reason, until := cur.State, cur.StateReason, cur.StateUntil
 		f(cur)
+		if before == StateDisabled { // R99-01: an ended job stays ended, whatever a stale decision (a late resume, expiry or review move) asks
+			cur.State, cur.StateReason, cur.StateUntil = before, reason, until
+		}
 		if cur.State != before {
 			s.markDirty(cur.Tenant)
 		}
