@@ -108,6 +108,18 @@ test.describe("Access: notifications", () => {
     await o.context.close();
   });
 
+  test("X25.p14-4: with no channel extension installed, Add channel offers the Store instead of a form", async ({ browser }) => {
+    const o = await open(browser);
+    await o.page.route(/\/v1\/extensions\?limit=100$/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [] }) }));
+    await o.page.getByTestId("channel-add").click();
+    await expect(o.page.getByTestId("channel-no-kinds")).toContainText("No channel extension is installed");
+    await expect(o.page.getByTestId("channel-form")).toHaveCount(0);
+    await expect(o.page.getByTestId("channel-create")).toBeDisabled();
+    await o.page.getByTestId("channel-store").click();
+    await expect(o.page).toHaveURL(/\/admin\/extensions\?q=notify/);
+    await o.context.close();
+  });
+
   test("X25.p13-10: at 390 px every tab of Access is inside the screen", async ({ browser }) => {
     const o = await open(browser);
     await o.page.setViewportSize({ width: 390, height: 844 });
