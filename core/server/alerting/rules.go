@@ -51,16 +51,22 @@ type RuleRequest struct {
 	DryRun bool `json:"-"`
 }
 
-func (s *Service) checkRule(ctx context.Context, p tenant.Principal, r Rule) error {
-	if err := ValidateRule(r, s.labels(ctx, p.TenantID)); err != nil {
+func (s *Service) checkRule(ctx context.Context, p tenant.Principal, r *Rule) error {
+	if err := ValidateRule(*r, s.labels(ctx, p.TenantID)); err != nil {
 		return apierr.Validation(err.Error(), "")
 	}
-	// R90-01: a saved query has no data source of its own here, no read check and no content hash yet, so the writer's and the approver's rights
-	// over what it reads cannot be checked. Refused until the evaluator (X34.2e) can resolve it.
+	// R90-01: a saved query is read as the writer (no read right, no rule), its data source is recorded in the rule and the writer must be
+	// able to query it, and its content hash is written by the server (never taken from the request), so a later change of the saved query
+	// is a change of the approved binding.
 	for x := &r.Expr; x != nil; x = x.Source {
-		if x.Kind == ExprSavedQuery {
-			return apierr.Validation("a rule on a saved query is not available yet", "Write the query into the rule; saved queries need the evaluator (X34.2e) to resolve them.")
+		if x.Kind != ExprSavedQuery {
+			continue
 		}
+		sq, err := s.resolveSaved(ctx, p, x.SavedQuery)
+		if err != nil {
+			return err
+		}
+		x.Datasource, x.SavedRev, x.SavedHash = sq.Datasource, sq.Revision, sq.ContentHash
 	}
 	if !canQuery(p, r.Expr) { // R72-05: writing a rule needs query on its data source, now
 		return apierr.Forbidden("datasource_not_held", "you cannot write a rule on a data source you cannot query yourself", "Ask for the query right, or use another data source.")
@@ -113,7 +119,7 @@ func (s *Service) CreateRule(ctx context.Context, req RuleRequest) (*RuleView, e
 	if r.Severity == "" {
 		r.Severity = "warning"
 	}
-	if err := s.checkRule(ctx, p, r); err != nil {
+	if err := s.checkRule(ctx, p, &r); err != nil {
 		return nil, err
 	}
 	now := s.o.Now().UTC()
@@ -220,7 +226,7 @@ func (s *Service) UpdateRule(ctx context.Context, id string, req RuleUpdate) (*R
 		}
 	}
 	r.State = state
-	if err := s.checkRule(ctx, p, r); err != nil {
+	if err := s.checkRule(ctx, p, &r); err != nil {
 		return nil, err
 	}
 	newHash := r.BindingHash()

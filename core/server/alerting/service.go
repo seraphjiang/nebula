@@ -48,6 +48,30 @@ type Options struct {
 	ChannelCheck func(ctx context.Context, tenantID, channelID string, recipients []string) error
 	Now          func() time.Time
 	Log          *slog.Logger
+	// Saved resolves a saved query as a person who may read it (R90-01). Nil: a rule on a saved query is refused (fail closed).
+	Saved SavedQueries
+	// Notify sends the notice of a state change (X34.2e). Nil: changes are recorded but nothing is sent.
+	Notify Notifier
+	// Query runs the query of a rule (X34.2e). Nil: the evaluator refuses to run.
+	Query QueryFunc
+	// Enabled says whether alerting evaluates for a tenant (config alerting.enabled). Nil: yes.
+	Enabled func(ctx context.Context, tenantID string) bool
+}
+
+// SavedQuery is a saved query as the evaluator and the approval read it: where it runs and what, and the hash of exactly that content.
+type SavedQuery struct {
+	Datasource  string
+	Language    string
+	Text        string
+	Params      map[string]any
+	Revision    int
+	ContentHash string
+}
+
+// SavedQueries resolves a saved query for a person. It returns an error when the query does not exist or the person may not read it (the
+// two are not told apart, so nothing leaks about queries a person cannot see).
+type SavedQueries interface {
+	Resolve(ctx context.Context, p tenant.Principal, id string) (SavedQuery, error)
 }
 
 // PeopleResolver reads the current rights of a person.
@@ -61,6 +85,7 @@ type Service struct {
 	db *db
 	// testBeforeApprove runs between the checks and the write of an approval (tests edit a rule there).
 	testBeforeApprove func()
+	ev                evalState
 }
 
 // Open opens the module database in dir (empty: memory).
@@ -259,6 +284,7 @@ type GroupView struct {
 	Rules        []string   `json:"rules"`
 	PausedUntil  *time.Time `json:"pausedUntil,omitempty"`
 	PauseReason  string     `json:"pauseReason,omitempty"`
+	Lagging      bool       `json:"lagging,omitempty"` // the last round skipped evaluations because of the evaluation budget
 	Version      int        `json:"version"`
 	CreatedBy    string     `json:"createdBy"`
 	CreatedAt    time.Time  `json:"createdAt"`
@@ -275,7 +301,7 @@ func (s *Service) viewGroup(ctx context.Context, g *GroupRow) (*GroupView, error
 		apr = Group{ID: g.ID, Interval: g.Approved.Interval, Identity: g.Approved.Identity}
 	}
 	v := &GroupView{ID: g.ID, Name: g.Body.Name, Interval: g.Body.Interval, Identity: g.Body.Identity, State: g.State, Approved: g.Approved, Rules: []string{}, PauseReason: g.PauseReason,
-		Version: g.Version, CreatedBy: g.CreatedBy, CreatedAt: g.CreatedAt}
+		Version: g.Version, CreatedBy: g.CreatedBy, CreatedAt: g.CreatedAt, Lagging: s.isLagging(g.ID)}
 	if !g.PausedUntil.IsZero() {
 		t := g.PausedUntil
 		v.PausedUntil = &t
@@ -540,7 +566,7 @@ func (s *Service) ApproveGroup(ctx context.Context, id, expectHash string, dry b
 	if err != nil {
 		return nil, apierr.Internal()
 	}
-	if err := approvable(p, rs); err != nil {
+	if err := s.approvable(ctx, p, rs); err != nil {
 		return nil, err
 	}
 	b := g.Body
@@ -569,7 +595,7 @@ func (s *Service) ApproveGroup(ctx context.Context, id, expectHash string, dry b
 		if bindingHashOf(g, rows) != expectHash {
 			return apierr.Conflict("hash_mismatch", "the group changed after you looked at it", "Reload it and review what it does now.")
 		}
-		if err := approvable(p, rows); err != nil {
+		if err := s.approvable(ctx, p, rows); err != nil {
 			return err
 		}
 		if err := putGroupX(ctx, tx, g, prev, false); err != nil {
@@ -597,13 +623,42 @@ func (s *Service) ApproveGroup(ctx context.Context, id, expectHash string, dry b
 }
 
 // approvable checks that the approver can query what each rule to approve reads.
-func approvable(p tenant.Principal, rs []*RuleRow) error {
+func (s *Service) approvable(ctx context.Context, p tenant.Principal, rs []*RuleRow) error {
 	for _, r := range rs { // the approver must be able to query what he approves
-		if r.State != "draft" && r.State != "denied" && !canQuery(p, r.Body.Expr) {
+		if r.State == "draft" || r.State == "denied" {
+			continue
+		}
+		if !canQuery(p, r.Body.Expr) {
 			return apierr.Forbidden("datasource_not_held", "you cannot approve rule "+r.Body.Name+" because you cannot query its data source", "Ask someone who can.")
+		}
+		// R90-01: the approver reads every saved query of the rule as himself, and it must be the content that was shown to him
+		x := r.Body.Expr
+		for e := &x; e != nil; e = e.Source {
+			if e.Kind != ExprSavedQuery {
+				continue
+			}
+			sq, err := s.resolveSaved(ctx, p, e.SavedQuery)
+			if err != nil {
+				return err
+			}
+			if sq.ContentHash != e.SavedHash || sq.Datasource != e.Datasource {
+				return apierr.Conflict("saved_query_changed", "the saved query of rule "+r.Body.Name+" changed after the rule was written", "Open the rule and save it again to review the new query.")
+			}
 		}
 	}
 	return nil
+}
+
+// resolveSaved reads a saved query as a person; no resolver or no read right is the same refusal.
+func (s *Service) resolveSaved(ctx context.Context, p tenant.Principal, id string) (SavedQuery, error) {
+	if s.o.Saved == nil {
+		return SavedQuery{}, apierr.Validation("a rule on a saved query is not available on this server", "Write the query into the rule.")
+	}
+	sq, err := s.o.Saved.Resolve(ctx, p, id)
+	if err != nil || sq.Datasource == "" || sq.ContentHash == "" {
+		return SavedQuery{}, apierr.Forbidden("saved_query_not_readable", "you cannot read this saved query", "Ask its owner to share it, or write the query into the rule.")
+	}
+	return sq, nil
 }
 
 // bindingHashOf is the hash of a group as it is stored now (identity, interval and the expressions of its rules).

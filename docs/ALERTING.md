@@ -75,6 +75,8 @@ One scheduler job per rule group; params `{groupId}`. Registered by core with `c
 
 One trigger runs the whole group: expressions are collected, identical queries merged, the batch goes to the query engine as one request with a group time budget (`alerting.group_timeout_sec`, default 20 s, at most half the interval). Rules run in order; a rule that exceeds its share is `error` for this round (state `error`, not `firing`), the others continue.
 
+**Implementation (X34.2e).** `Service.EvaluateGroup` (`eval.go`) and the scheduler handler (`handler.go`). A round is skipped when the group was never approved or is paused; the job identity must equal the approved identity. A rule whose author is gone, lost `query` or lost the data source is an `error` observation, the group becomes `pending_review` once and `system.alert_review` is sent. An unknown is never no data: a failed, cut, denied or skipped round leaves the other instances alone (R90-02). Rule labels are laid over series labels, so data cannot choose the labels routing and silences match on. Inline rules take the first query language of their data source type. Anomaly rules evaluate to `error` until the detector exists (X34.3). Known gap: notices are sent after the history is written, without an outbox; a crash in between loses the notice but not the history row.
+
 ### 3.2 Authority and the binding hash
 
 - The group is bound to a service identity of purpose `alert` (preset "Evaluate alerts", SERVICE-IDENTITIES 11). Binding is a delegation: `use` on the identity, step-up at `standard` and `strict`, four eyes at `hardened`, lifetimes by C14.

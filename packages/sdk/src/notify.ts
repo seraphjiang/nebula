@@ -59,6 +59,9 @@ export const NOTIFY_TEMPLATES: readonly NotifyTemplate[] = [
   { id: "system.scheduler_lag", class: "system", vars: { lagSeconds: { type: "int", required: true }, link: { type: "link", required: true } } },
   { id: "system.storm", class: "system", vars: { channel: { type: "string", max: 80, required: true }, count: { type: "int", required: true }, link: { type: "link", required: true } } },
   { id: "system.rate_limited", class: "system", vars: { limit: { type: "int", required: true }, link: { type: "link", required: true } } },
+  { id: "system.alert_rule_paused", class: "system", vars: { rule: { type: "string", max: 80, required: true }, link: { type: "link", required: true } } },
+  { id: "system.alert_review", class: "system", vars: { group: { type: "string", max: 80, required: true }, link: { type: "link", required: true } } },
+  { id: "system.alert_lagging", class: "system", vars: { count: { type: "int", required: true }, link: { type: "link", required: true } } },
   { id: "system.channel_failing", class: "system", vars: { channel: { type: "string", max: 80, required: true }, failures: { type: "int", required: true }, link: { type: "link", required: true } } },
   { id: "test", class: "test", vars: {} },
 ];

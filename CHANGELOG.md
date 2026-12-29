@@ -10,6 +10,8 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ### Added
 
+- Alert evaluator (X34.2e): the job kind `alert.evaluate` runs a rule group with the live rights of each rule's author, merges identical queries, keeps a group time budget and a per workspace evaluation budget, pauses a rule after repeated errors, and sends state changes through the routing policy (receivers only, silenced changes send nothing). Three system notices: `system.alert_rule_paused`, `system.alert_review`, `system.alert_lagging`. A group shows `lagging` when evaluations were skipped. Rules on saved queries are accepted when a resolver is wired (R90-01); an error followed by a successful empty round resolves (R91-03).
+
 - Extension center UI (X45.2e): the first-party extension `nebula.center` (route `/center`) for publishers and administrators: status bar, invites, publisher verification, namespaces, package submission with the gate result, review queue with the permission diff, approve and publish, and yank, unyank, deprecate and revoke of published versions.
 
 ### Security

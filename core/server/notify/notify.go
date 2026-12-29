@@ -159,6 +159,12 @@ var Templates = map[string]Template{
 		Vars: map[string]VarSpec{"channel": {VString, 80, nil, true}, "count": {VInt, 0, nil, true}, "link": {VLink, 0, nil, true}}},
 	"system.rate_limited": {ID: "system.rate_limited", Class: ClassSystem, Title: "Notifications to you are rate limited", Summary: "You reached the limit of {{limit}} messages per hour; further messages are held back until it passes.",
 		Vars: map[string]VarSpec{"limit": {VInt, 0, nil, true}, "link": {VLink, 0, nil, true}}},
+	"system.alert_rule_paused": {ID: "system.alert_rule_paused", Class: ClassSystem, Title: "An alert rule was paused", Summary: "The alert rule {{rule}} was paused after repeated errors. Open it to see why.",
+		Vars: map[string]VarSpec{"rule": {VString, 80, nil, true}, "link": {VLink, 0, nil, true}}},
+	"system.alert_review": {ID: "system.alert_review", Class: ClassSystem, Title: "An alert group needs a review", Summary: "A rule of the alert group {{group}} cannot run with its author's current rights; the group waits for a review.",
+		Vars: map[string]VarSpec{"group": {VString, 80, nil, true}, "link": {VLink, 0, nil, true}}},
+	"system.alert_lagging": {ID: "system.alert_lagging", Class: ClassSystem, Title: "Alert evaluations are being skipped", Summary: "{{count}} alert evaluation(s) were skipped because the workspace is over its evaluation budget.",
+		Vars: map[string]VarSpec{"count": {VInt, 0, nil, true}, "link": {VLink, 0, nil, true}}},
 	"test": {ID: "test", Class: ClassTest, Title: "Test notification", Summary: "This is a test message from Nebula. It carries no data.", Vars: map[string]VarSpec{}},
 }
 

@@ -39,6 +39,8 @@ export interface AlertRule {
 }
 
 export interface RuleGroup {
+  /** The last evaluation skipped queries because the workspace was over its evaluation budget. */
+  lagging?: boolean;
   id: string;
   name: string;
   interval: Duration;
