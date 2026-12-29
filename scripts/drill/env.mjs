@@ -52,11 +52,12 @@ const cookiesOf = (res) => res.headers.getSetCookie().map((l) => l.split(";")[0]
  * The scheduler only lets a person approve a job without step-up at security level `open`, which the server reaches only in test or dev
  * mode. Test mode also serves `POST /_test/login` (an admin session for any loopback caller), so the setup runs in test mode and the
  * server is then restarted on the same data directory with test mode off. What the player can reach has no test login and no dev surface.
+ * The alert is evaluated once during setup and is static afterwards (the seeded incident is fixed data); see the note at the restart.
  *
  * @param {{ keyFile?: string, dataEndpoints: DataEndpoints, bin?: string }} opts `keyFile` (the answer key written by seed-incident) is accepted
  *   for the interface and not read: the evaluator fires the alert from the live data, so nothing of the key is needed. `bin` defaults to
  *   NEBULA_UI_BIN, else the binary is built into a temp directory that stop() removes.
- * @returns {Promise<{ url: string, dir: string, cookie: { name: string, value: string }, csrf: string, stop: () => Promise<void>, pids: number[] }>}
+ * @returns {Promise<{ url: string, dir: string, cookie: { name: string, value: string }, csrf: string, jobState: string, stop: () => Promise<void>, pids: number[] }>}
  *   `cookie` is the editor's session cookie, for injection into a browser context (never put it in a URL). `csrf` is the editor's
  *   `nebula_csrf` cookie value, for the coordinator's own HTTP checks only: do not hand it to the player. `pids` are the processes this
  *   call started (the server; the current one after the restart). stop() is idempotent and removes every temp directory.
@@ -109,31 +110,49 @@ export async function bootDrill({ keyFile, dataEndpoints, bin } = {}) {
     for (const [type, id] of [["nebula.alerting.group", group.id], ["nebula.alerting.rule", rule.id]]) must(await admin("PUT", `/v1/resources/${type}/${id}/grants`, { kind: "everyone", level: "read" }), "share " + type);
     group = must(await admin("GET", "/v1/alerting/groups/" + group.id), "read the group");
     must(await admin("POST", `/v1/alerting/groups/${group.id}/approve`, { hash: group.hash }), "approve the group");
-    await fireAlert(admin, group.id, si.id);
+    const jobId = await fireAlert(admin, group.id, si.id);
     await waitFiring(admin, rule.id);
+    await waitSpent(admin, jobId);
+    // a paused job is skipped without a state change; an active one is moved to review by the restarted server (level_raised)
+    must(await admin("POST", `/v1/jobs/${jobId}/pause`, { until: new Date(Date.now() + 24 * 3600e3).toISOString(), reason: "the drill alert is static after setup" }), "pause the evaluation job");
 
-    // From here on the server has no test login. State is in the data directory; the evaluator keeps running as the approved job.
+    // From here on the server has no test login. The alert is evaluated during setup and then frozen: the job was approved at level `open`, which the
+    // restarted server (level `standard`) no longer has, so the job would be denied (level_raised) and go to review. It therefore has
+    // a single occurrence, already behind us (waitSpent), and is paused (not visible to the editor anyway); the firing instance stays in the store.
     await srv.restart({ testMode: false });
     const admin2 = sessionApi(srv.url, await login("drill-admin", adminPw));
+    await new Promise((r) => setTimeout(r, 2500)); // longer than one scheduler tick: whatever would go wrong with the job has happened by now
     await waitFiring(admin2, rule.id);
+    const job = must(await admin2("GET", "/v1/jobs/" + jobId), "read the job after the restart");
     must(await admin2("POST", "/v1/auth/users", { username: "editor", password: editorPw, roles: ["editor"] }), "create the editor");
     const edCookies = await login("editor", editorPw);
     const session = edCookies.find((c) => c.name === "nebula_session");
     if (!session) throw new Error("drill setup: the editor login set no session cookie");
 
-    return { url: srv.url, dir: srv.dir, cookie: session, csrf: edCookies.find((c) => c.name === "nebula_csrf")?.value ?? "", stop, pids: [srv.pid] };
+    return { url: srv.url, dir: srv.dir, cookie: session, csrf: edCookies.find((c) => c.name === "nebula_csrf")?.value ?? "", jobState: job.state, stop, pids: [srv.pid] };
   } catch (e) { await stop(); throw e; }
 }
 
 /** Make the evaluator run the group once, through the scheduler (bind, approve, run now). */
 async function fireAlert(admin, groupId, identityId) {
-  const spec = { name: "drill alert evaluation", kind: "alert.evaluate", params: { groupId }, schedules: [{ type: "interval", everySec: 60 }], identity: { type: "service", id: identityId } };
+  const spec = { name: "drill alert evaluation", kind: "alert.evaluate", params: { groupId }, schedules: [{ type: "once", at: new Date(Date.now() + 5000).toISOString() }], identity: { type: "service", id: identityId } };
   const job = must(await admin("POST", "/v1/jobs", spec), "create the evaluation job");
   const prev = must(await admin("PUT", `/v1/service-identity-bindings/job/${job.id}?dryRun=true`, { identity: identityId, scopes: ["query"] }), "preview the binding");
   must(await admin("PUT", `/v1/service-identity-bindings/job/${job.id}`, { identity: identityId, scopes: ["query"], expectHash: prev.hash }), "bind the identity");
   const fresh = must(await admin("GET", "/v1/jobs/" + job.id), "read the job");
   must(await admin("POST", `/v1/jobs/${job.id}/approve`, { hash: fresh.hash }), "approve the job");
   must(await admin("POST", `/v1/jobs/${job.id}/runs`), "run the evaluation");
+  return job.id;
+}
+
+/** Wait until the one occurrence of the job is behind us, so that the job never has a next run (it cannot be denied after the restart). */
+async function waitSpent(admin, jobId) {
+  for (let i = 0; i < 100; i++) {
+    const j = must(await admin("GET", "/v1/jobs/" + jobId), "read the job");
+    if (!j.nextRun) return j;
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  throw new Error("drill setup: the evaluation job still has a next run");
 }
 
 /** The run is asynchronous: wait until the rule has a firing instance (the evaluator wrote it), or fail with the state it reached. */

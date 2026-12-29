@@ -42,9 +42,18 @@ test("bootDrill signs in an editor, shows the alert, and stops cleanly", async (
   assert.equal(rules.length, 1);
   assert.equal(rules[0].name, "checkout error ratio above 5%");
   const inst = (await (await call("GET", `/v1/alerting/rules/${rules[0].id}/instances`)).json()).items;
+  assert.equal(inst.length, 1);
   assert.equal(inst.filter((i) => i.state === "firing").length, 1);
+  // the alert is static after the restart: the evaluation job is paused after its single run and did not go to review (bootDrill waited past a scheduler tick)
+  assert.equal(drill.jobState, "paused");
+  await new Promise((r) => setTimeout(r, 2500));
+  const again = (await (await call("GET", `/v1/alerting/rules/${rules[0].id}/instances`)).json()).items;
+  assert.deepEqual(again.map((i) => i.state), ["firing"]);
+  const jobs = (await (await call("GET", "/v1/jobs")).json()).items;
+  assert.ok(jobs.every((j) => j.state !== "pending_review"));
   const hist = (await (await call("GET", `/v1/alerting/rules/${rules[0].id}/history`)).json()).items;
   assert.ok(hist.some((h) => h.to === "firing"));
+  assert.ok(hist.every((h) => h.to !== "error"), "no evaluation error in the history the player sees");
 
   const ex = await call("GET", "/v1/extensions");
   assert.equal(ex.status, 200);
