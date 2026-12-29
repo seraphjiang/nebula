@@ -46,14 +46,19 @@ func TestConcurrencyQueueAndRefusal(t *testing.T) {
 		return n == 2
 	})
 	// queued runs that wait too long end as unavailable with a plain message; the admitted ones are unaffected
-	time.Sleep(600 * time.Millisecond)
-	unavail := 0
-	for _, id := range ids[2:] {
-		r, _ := e.s.GetRun(ctx, id)
-		if r.State == StateFailed && r.Error.Class == ClassUnavailable && r.Error.Code == "queue_timeout" {
-			unavail++
+	countUnavail := func() int {
+		n := 0
+		for _, id := range ids[2:] {
+			r, _ := e.s.GetRun(ctx, id)
+			if r != nil && r.State == StateFailed && r.Error != nil && r.Error.Class == ClassUnavailable && r.Error.Code == "queue_timeout" {
+				n++
+			}
 		}
+		return n
 	}
+	// wait for the condition (the queue timeout, 400 ms, fires late on a loaded box) instead of a fixed sleep
+	waitFor(t, "the three queued runs time out", func() bool { return countUnavail() == 3 })
+	unavail := countUnavail()
 	if unavail != 3 {
 		t.Fatalf("queue timeouts: %d", unavail)
 	}

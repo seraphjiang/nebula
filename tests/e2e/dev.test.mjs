@@ -80,7 +80,8 @@ before(async () => {
   r = await call("PATCH", "/v1/extensions/nebula.hello", { policy: "default-on", grantPermissions: ["kv"] });
   assert.equal(r.status, 200, await r.text());
   // X19.1: the dev server installs the required core extensions default-on by itself (what `nebula provision` does on a deployment)
-  const core = await until(async () => { const x = await call("GET", "/v1/extensions/nebula.datasources"); return x.ok ? x.json() : null; }, "the required core extension nebula.datasources", 120000);
+  // wait for the final state, not the first answer: the dev server installs the core extension in steps and the policy reads `blocked` until it is done (X25.flake-5)
+  const core = await until(async () => { const x = await call("GET", "/v1/extensions/nebula.datasources"); const j = x.ok ? await x.json() : null; return j?.policy === "default-on" ? j : null; }, "the required core extension nebula.datasources with policy default-on", 120000);
   assert.equal(core.policy, "default-on");
 }, { timeout: 600000 });
 

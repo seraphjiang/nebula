@@ -157,10 +157,10 @@ export function criticalPath(groups) {
  * options: jobs (max groups at once), capacity() ({cpu, browser} limits, read at every decision, so it can follow the machine load),
  * failFast (after the first red group nothing new starts; those groups report "not-run"), stopTier (after the first red group the groups of
  * this tier and later, the slow browser stage, do not start and report "not-run"; cheaper groups still run so one run lists every cheap failure),
- * onEvent(ev). Ready groups start cheapest tier first (`tier`, default 1; 0 build and static checks, 1 unit and Go, 2 browser), the longest chain first within a tier.
+ * onEvent(ev). Ready groups start longest chain first (`weight` summed along `needs`, so the slow browser shards and the big Go groups go before the quick checks and the long poles never start last); `tier` (default 1) only breaks ties, unless `tierFirst` restores the old order (cheapest tier first).
  * Statuses: passed, flaky (passed after a named retry), failed, skipped (a needed group was red), not-run (fail-fast).
  */
-export async function schedule(groups, { exec, jobs = 4, capacity = () => ({ cpu: Infinity, browser: Infinity }), failFast = false, stopTier = Infinity, onEvent = () => {} }) {
+export async function schedule(groups, { exec, jobs = 4, capacity = () => ({ cpu: Infinity, browser: Infinity }), failFast = false, stopTier = Infinity, tierFirst = false, onEvent = () => {} }) {
   const byId = new Map(groups.map((g) => [g.id, g]));
   const prio = criticalPath(groups);
   const results = new Map();
@@ -183,7 +183,7 @@ export async function schedule(groups, { exec, jobs = 4, capacity = () => ({ cpu
       if (aborted) for (const g of pending()) results.set(g.id, { id: g.id, status: "not-run", reason: "fail-fast", ms: 0 });
       if (held) for (const g of pending()) if ((g.tier ?? 1) >= stopTier) results.set(g.id, { id: g.id, status: "not-run", reason: "an earlier group is red (cheap checks first)", ms: 0 });
       const tierOf = (g) => g.tier ?? 1;
-      const ready = pending().filter((g) => g.needs.every((n) => results.has(n) && done(byId.get(n)))).sort((a, b) => tierOf(a) - tierOf(b) || prio.get(b.id) - prio.get(a.id));
+      const ready = pending().filter((g) => g.needs.every((n) => results.has(n) && done(byId.get(n)))).sort((a, b) => tierFirst ? tierOf(a) - tierOf(b) || prio.get(b.id) - prio.get(a.id) : prio.get(b.id) - prio.get(a.id) || tierOf(a) - tierOf(b));
       for (const g of ready) {
         if (running.size >= jobs) break;
         const exclusive = g.exclusive && running.size > 0;
@@ -199,7 +199,7 @@ export async function schedule(groups, { exec, jobs = 4, capacity = () => ({ cpu
           results.set(g.id, { id: g.id, ...r, status });
           onEvent({ type: "end", group: g, result: results.get(g.id) });
           if (!r.ok && failFast) aborted = true;
-          if (!r.ok) held = true;
+          if (!r.ok && (g.tier ?? 1) < stopTier) held = true; // only a cheaper group holds the browser stage back: a red browser group must not turn the browser groups still waiting for a slot into not-run
           pump();
         });
       }

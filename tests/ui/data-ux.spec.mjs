@@ -39,7 +39,7 @@ const open = async (browser, path, { width = 1280, height = 900, scheme = "light
   await o.page.setViewportSize({ width, height });
   await o.page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
   const id = path.split("/")[1];
-  await o.page.getByTestId(id === "traces" ? "traces" : id).waitFor();
+  await o.page.getByTestId(id === "traces" ? "traces" : id).waitFor({ timeout: 30_000 }); // a loaded box renders the page late: wait for the condition, not 10 s
   return o;
 };
 const overflow = (page) => page.evaluate(() => {

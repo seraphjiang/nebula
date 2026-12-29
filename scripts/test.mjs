@@ -164,7 +164,7 @@ async function exec(g) {
   mkdirSync(join(opts.out, g.id), { recursive: true });
   const tmp = join(run, "tmp", g.id);
   mkdirSync(tmp, { recursive: true });
-  const env = { ...process.env, PATH: join(root, "node_modules/.bin") + ":" + process.env.PATH, ...pinned, TMPDIR: tmp, NEBULA_TEST_GROUP: g.id, NEBULA_UI_REPORT_DIR: join(opts.out, g.id), NEBULA_RUN_DIR: run, CI_GROUP_RUN: "1" };
+  const env = { ...process.env, PATH: join(root, "node_modules/.bin") + ":" + process.env.PATH, ...pinned, TMPDIR: tmp, NEBULA_TEST_GROUP: g.id, NEBULA_UI_REPORT_DIR: join(opts.out, g.id), NEBULA_RUN_DIR: run, CI_GROUP_RUN: "1", NEBULA_TEST_SLOW: process.env.NEBULA_TEST_SLOW ?? "2" };
   for (const [k, v] of Object.entries(artifactEnv(g))) env[k] = sub(String(v), g);
   for (const [k, v] of Object.entries(g.env)) env[k] = sub(String(v), g);
   const cover = process.env.CI ? `-covermode=atomic -coverprofile=${join(opts.out, g.id, "coverage.out")}` : "";
@@ -191,7 +191,7 @@ async function exec(g) {
 
 const cores = cpus().length;
 const running = new Set();
-const capacity = () => loadAwareCapacity({ cores, floor: Math.max(4, Math.round(cores * 0.75)), load1: loadavg()[0], ownCpu: [...running].reduce((a, g) => a + (g.cpu ?? 1), 0), reserve: RESERVE });
+const capacity = () => loadAwareCapacity({ cores, floor: Math.max(4, Math.round(cores * 0.75)), load1: loadavg()[0], ownCpu: [...running].reduce((a, g) => a + (g.cpu ?? 1), 0), reserve: RESERVE, browserPerCores: 4 });
 const t0 = Date.now();
 console.log(`${selected.length} groups, jobs ${opts.jobs}, ${cores} cores, load ${loadavg()[0].toFixed(1)}${note ? ", " + note : ""}; logs in ${opts.out}`);
 const onSig = () => { for (const c of children) try { process.kill(-c, "SIGKILL"); } catch { /* gone */ } process.exit(130); };

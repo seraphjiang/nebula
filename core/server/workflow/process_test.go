@@ -324,7 +324,7 @@ func TestNestedThousandLoopsStopAtTheStepRecordLimit(t *testing.T) {
 			if r.State != StateLimitExceeded || r.Error == nil || r.Error.Class != ClassLimit {
 				t.Fatalf("%s %+v", r.State, r.Error)
 			}
-			if d := time.Since(t0); d > 5*time.Second {
+			if d := time.Since(t0); d > 5*time.Second*slowFactor() {
 				t.Fatalf("took %v: the limit must stop the run promptly", d)
 			}
 			steps, _ := e.s.db.listSteps(ctx, "A", r.ID, false)

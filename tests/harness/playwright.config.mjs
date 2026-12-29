@@ -37,6 +37,8 @@ ${["serif", "ui-serif", "Georgia", "Times New Roman"].map((f) => alias(f, "DejaV
 }
 const exe = process.env.NEBULA_UI_BUNDLED_CHROMIUM ? undefined : chromiumPath();
 const ci = !!process.env.CI;
+// Slow-machine headroom: scripts/test.mjs sets NEBULA_TEST_SLOW (default 2 for a full run) so the test and expect timeouts follow the box, never the assertions.
+const slow = Math.max(1, Number(process.env.NEBULA_TEST_SLOW) || 1);
 // Traces, videos and screenshots can contain request headers. NEBULA_UI_ARTIFACTS=off disables them (use it when a
 // remote run authenticates with real credentials and the reports are shared).
 const artifacts = process.env.NEBULA_UI_ARTIFACTS !== "off";
@@ -51,9 +53,9 @@ export default defineConfig({
   workers: process.env.NEBULA_UI_WORKERS ? Number(process.env.NEBULA_UI_WORKERS) : ci ? 2 : undefined,
   retries: process.env.NEBULA_UI_RETRIES ? Number(process.env.NEBULA_UI_RETRIES) : ci ? 2 : 0,
   forbidOnly: ci,
-  timeout: 45_000,
+  timeout: 45_000 * slow,
   expect: {
-    timeout: 8_000,
+    timeout: 8_000 * slow,
     // Tolerant: anti-aliasing and font hinting differ between machines. Real layout changes are far above this.
     toHaveScreenshot: { maxDiffPixelRatio: 0.03, threshold: 0.25, animations: "disabled", caret: "hide" },
   },
