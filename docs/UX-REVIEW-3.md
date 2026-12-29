@@ -1026,7 +1026,7 @@ Also held: no sideways scroll anywhere, 40 px Run now and Pause on the job page 
 
 ### 22.3 Scorecard compared with pass 10
 
-Pass 10 had 4 majors, 11 minors and 2 nits open. Of the 17 pass 10 findings, 11 are fixed in the UI (P10-01, 02, 03, 04, 06, 08, 09, 11, 12, 13, 17 partly), 4 are still open in part (P10-05 and P10-07 identities, P10-10 Store, P10-15 refusal placement) and one is now fixed in the server (P10-14). New in pass 11: 4 majors (one is a server hole, P11-01; one is a regression of a claimed fix, P11-02), 7 minors, 2 nits. Net: the Access confirm and credential flows moved from major problems to polish; the new Jobs page is calm and plain but prints year 0001; the one real danger is that the new R87-01 rule leaves a hole for limited administrators.
+Pass 10 had 4 majors, 10 minors and 3 nits (17 findings). 11 are fixed in the UI (P10-01, 02, 03, 04, 06, 08, 09, 11, 12, 13 and the focus part of 17), 4 are still open in part (P10-05 and P10-07 identities, P10-10 Store, P10-15 refusal placement, P10-16 console) and P10-14 is fixed in the server (X25.86). New in pass 11: 4 majors (one is a server hole, P11-01; one is a regression of a claimed fix, P11-02), 7 minors, 2 nits. Net: the Access confirm and credential flows moved from major problems to polish; the new Jobs page is calm and plain but prints year 0001; the one real danger is that the new R87-01 rule leaves a hole for limited administrators.
 
 ### 22.4 Density ratchet
 
