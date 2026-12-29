@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 
+	"nebula.dev/nebula/core/server/audit"
 	"nebula.dev/nebula/core/server/center"
 	"nebula.dev/nebula/core/server/config"
 	"nebula.dev/nebula/core/server/httpapi"
@@ -41,6 +42,15 @@ func init() {
 			o := center.Options{Dir: env.DBDir, TreeDir: env.Home + "/center", Log: env.Log}
 			if env.Services != nil && env.Services.Audit != nil {
 				o.Audit = env.Services.Audit
+			} else if env.Config != nil && env.Config.String("server.profile") == profileCenter {
+				al, err := audit.Open(env.DBDir) // the extension store module is not built in this profile
+				if err != nil {
+					return httpapi.Module{}, nil, fmt.Errorf("center audit log: %w", err)
+				}
+				o.Audit = al
+				if env.Services != nil {
+					env.Services.Audit = al
+				}
 			}
 			cf := env.Config
 			if cf != nil {

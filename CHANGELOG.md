@@ -14,6 +14,7 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 - Access (R86-01, R86-02): the admin scope never meant every data source on the server, and now the Access screens say the same: saving a limited administrator role keeps its list, the matrix shows what the server enforces, and a restricted administrator is not offered grants the server refuses. A restricted administrator can no longer overwrite or delete a role, remove a binding, remove a group member or delete a group when that would take away access he does not hold himself.
 
 ### Added
+- Center profile (X45.2f): `--profile center` runs an instance that builds only the Extension Center and its sign-in, and refuses to start without center.enabled, a database and a readable center.index_key_file.
 - Extension Center subscription (X45.3a): a `center` source type with a mandatory pinned index key, granted namespaces and a fail-closed attestation check per version; subscribing installs nothing.
 
 - Extension Center versions (X45.2d): a publisher or administrator can yank, deprecate or revoke a published version; each change is a new signed index, and a yank is never mistaken for a revocation.
