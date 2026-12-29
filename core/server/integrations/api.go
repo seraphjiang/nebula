@@ -43,6 +43,9 @@ func (s *Service) Module() httpapi.Module {
 					return nil, err
 				}
 				items, err := s.listWebhooks(ctx, p.TenantID)
+				for i := range items {
+					items[i].URL = maskURL(items[i].URL)
+				}
 				return map[string]any{"items": items}, err
 			},
 			"putWebhook": func(ctx context.Context, r *httpapi.Request) (any, error) {

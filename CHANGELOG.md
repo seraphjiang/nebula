@@ -8,6 +8,8 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ## Unreleased
 
+- Integrations and webhooks hardening (R113-01 to R113-07a, R113-09): the OAuth callback refuses a state row without tenant or integration and malformed states before the database; put, revoke and delete of an integration wait for a refresh in flight (no token is stored after them); a webhook with a secret is never sent unsigned (retry as `secret_unavailable`); `server.no_effects` also stops token requests (409 `no_effects`); the webhook URL is masked (`https://host/***`) in lists, answers and audit rows, **so an extension that reads `/v1/webhooks` sees a masked URL**; a config reset drops open authorizations; `integrations.redirect_base` must be https (http only on loopback). Left: R113-07b, R113-08, parts of R113-06.
+
 - Agent MCP tool list cache bounded and failures cached (R112-01, R112-02): at most 256 entries and 2 MiB per workspace and 8 MiB overall, expired entries swept on insert, the config version stored in the entry (a save replaces it, no dead entries), the oldest entries of the same workspace evicted first (never the whole map, never another workspace's). A failed listing is cached 12 s per person and server: a refused server writes one audit row and a down server costs one rate token and one wait, not one per run; a save of the server recovers at once.
 
 - Home and the Alerting badge see rules that could not be checked (X25.p15-11): `GET /v1/alerting/instances?state=firing` also answers `unchecked`, the number of active rules the caller may read whose last check failed (never cut by `limit`, tenant scoped, no ids or labels). The shell says "N rules could not be checked" instead of "No alerts are firing".

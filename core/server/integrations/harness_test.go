@@ -226,11 +226,17 @@ type provider struct {
 	expiresIn   int
 	failRefresh bool
 	seenSecret  string
+	hold        chan struct{} // set: a request waits here until it is closed
+	entered     chan struct{}
 }
 
 func newProvider(t *testing.T) *provider {
 	p := &provider{code: "code-1", expiresIn: 3600}
 	p.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if h := p.hold; h != nil {
+			p.entered <- struct{}{}
+			<-h
+		}
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		_ = r.ParseForm()

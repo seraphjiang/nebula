@@ -10,8 +10,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -181,6 +183,9 @@ func (s *Service) putIntegration(ctx context.Context, name string, body json.Raw
 	if err := validList("allowedUsers", in.AllowedUsers, 100, 200); err != nil {
 		return nil, err
 	}
+	lk := s.lockFor(p.TenantID + "\x00" + name) // waits for a refresh in flight, so it cannot store a token after this change
+	lk.Lock()
+	defer lk.Unlock()
 	old, oerr := s.getIntegration(ctx, p.TenantID, name)
 	if oerr != nil && !errors.Is(oerr, errGone) {
 		return nil, oerr
@@ -217,6 +222,9 @@ func (s *Service) putIntegration(ctx context.Context, name string, body json.Raw
 			res.SecretStored = true
 		}
 	}
+	if reset {
+		_, _ = s.db.sql.ExecContext(ctx, `DELETE FROM oauth_states WHERE tenant=? AND name=?`, p.TenantID, name) // an open authorization must not deliver its code to the new endpoint
+	}
 	if old != nil && !reset {
 		res.Connected, res.TokenExpires = old.Connected, old.TokenExpires
 	} else {
@@ -246,6 +254,9 @@ func (s *Service) revokeIntegration(ctx context.Context, name string, remove boo
 	if err != nil {
 		return err
 	}
+	lk := s.lockFor(p.TenantID + "\x00" + name)
+	lk.Lock()
+	defer lk.Unlock()
 	if _, err := s.getIntegration(ctx, p.TenantID, name); err != nil {
 		if errors.Is(err, errGone) {
 			return notFound()
@@ -284,7 +295,18 @@ func (s *Service) callbackURL() string {
 	if base == "" {
 		return ""
 	}
+	if u, err := url.Parse(base); err != nil || u.Host == "" || u.User != nil || (u.Scheme != "https" && !(u.Scheme == "http" && isLoopbackHost(u.Hostname()))) {
+		return "" // the code travels in this URL: https unless the server is on this machine (R113-09)
+	}
 	return base + s.o.BasePath + "/integrations/oauth/callback"
+}
+
+func isLoopbackHost(h string) bool {
+	if h == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
 }
 
 func randB64(n int) string {
@@ -315,7 +337,7 @@ func (s *Service) Authorize(ctx context.Context, name string) (map[string]any, e
 	}
 	redirect := s.callbackURL()
 	if redirect == "" {
-		return refuse(apierr.New(http.StatusConflict, "integrations_not_configured", "the public address of this server is not set", "Ask the operator to set integrations.redirect_base."), "no_redirect_base")
+		return refuse(apierr.New(http.StatusConflict, "integrations_not_configured", "the public address of this server is not set or not https", "Ask the operator to set integrations.redirect_base to an https URL (http only for localhost)."), "no_redirect_base")
 	}
 	now := s.o.Now()
 	_, _ = s.db.sql.ExecContext(ctx, `DELETE FROM oauth_states WHERE expires_at<?`, ts(now.Add(-time.Hour)))
@@ -347,13 +369,15 @@ func (s *Service) Authorize(ctx context.Context, name string) (map[string]any, e
 	return map[string]any{"authorizeUrl": u.String(), "expiresAt": exp}, nil
 }
 
+var stateRe = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
+
 type stateRow struct {
 	tenant, user, name, verifier, redirect string
 }
 
 // consumeState validates and burns a state: it exists, was not used, did not expire. It is burned even when the exchange later fails.
 func (s *Service) consumeState(ctx context.Context, state string) (*stateRow, string, error) {
-	if state == "" || len(state) > 256 {
+	if !stateRe.MatchString(state) { // not a state this server issued: no database work for it (R113-06)
 		return nil, "", errors.New("bad_state")
 	}
 	tx, err := s.db.sql.BeginTx(ctx, nil)
@@ -394,9 +418,13 @@ func (s *Service) Callback(ctx context.Context, state, code, providerError strin
 	if err != nil {
 		if r != nil { // known state, refused: an audit row in its tenant
 			s.audit(ctx, r.tenant, r.user, "integration.callback", r.name, "denied", map[string]any{"reason": why})
-		} else {
+		} else if err.Error() == "unknown_state" {
 			s.log.Warn("integrations: callback with an unknown state")
 		}
+		return "", errors.New("invalid state")
+	}
+	if r.tenant == "" || r.name == "" { // the state is the only trusted input: a row that names no tenant or integration is never acted on
+		s.log.Warn("integrations: callback state without a tenant or integration")
 		return "", errors.New("invalid state")
 	}
 	name = r.name
@@ -405,6 +433,9 @@ func (s *Service) Callback(ctx context.Context, state, code, providerError strin
 		s.audit(ctx, r.tenant, r.user, "integration.callback", name, "failed", map[string]any{"reason": reason})
 		return name, e
 	}
+	lk := s.lockFor(r.tenant + "\x00" + name) // serialised with refresh, put, revoke and delete: no token is stored after one of them
+	lk.Lock()
+	defer lk.Unlock()
 	in, gerr := s.getIntegration(tctx, r.tenant, name)
 	if gerr != nil {
 		return fail("no_integration", errors.New("no such integration"))
@@ -431,6 +462,9 @@ func (s *Service) Callback(ctx context.Context, state, code, providerError strin
 
 // tokenRequest posts a grant to the integration's token endpoint through the guarded client. Only the status is ever reported, never the body.
 func (s *Service) tokenRequest(ctx context.Context, in *Integration, form url.Values, prev map[string]string) (map[string]string, error) {
+	if s.noEffects() {
+		return nil, errors.New("no_effects")
+	}
 	if err := s.checkURL(in.TokenURL); err != nil {
 		return nil, errors.New("token url refused")
 	}
@@ -508,7 +542,10 @@ func (s *Service) token(ctx context.Context, name string, enforceUse bool) (*Tok
 	if err != nil {
 		return nil, err
 	}
-	in, err := s.getIntegration(ctx, p.TenantID, name)
+	lk := s.lockFor(p.TenantID + "\x00" + name)
+	lk.Lock()
+	defer lk.Unlock()
+	in, err := s.getIntegration(ctx, p.TenantID, name) // read under the lock: a put, revoke or delete that ran meanwhile is seen
 	if err != nil {
 		if errors.Is(err, errGone) {
 			return nil, notFound()
@@ -528,9 +565,6 @@ func (s *Service) token(ctx context.Context, name string, enforceUse bool) (*Tok
 			return nil, apierr.Forbidden("integration_not_allowed", "this integration is not available to you", "An administrator has to enable it and grant it to your role.")
 		}
 	}
-	lk := s.lockFor(p.TenantID + "\x00" + name)
-	lk.Lock()
-	defer lk.Unlock()
 	vctx := tenant.WithPrincipal(ctx, p)
 	v, err := s.vault()
 	if err != nil {
@@ -540,6 +574,10 @@ func (s *Service) token(ctx context.Context, name string, enforceUse bool) (*Tok
 	exp := parseTS(rec["expires_at"])
 	if rec["access_token"] != "" && s.o.Now().Add(refreshSkew).Before(exp) {
 		return &Token{AccessToken: rec["access_token"], TokenType: rec["token_type"], ExpiresAt: exp}, nil
+	}
+	if s.noEffects() { // a clone must not call the live provider (a rotating refresh token would be spent)
+		s.audit(ctx, p.TenantID, p.UserID, "integration.refresh", name, "failed", map[string]any{"reason": "no_effects"})
+		return nil, apierr.New(http.StatusConflict, "no_effects", "outbound requests are switched off on this server", "No token is requested while server.no_effects is set.")
 	}
 	var form url.Values
 	switch {
