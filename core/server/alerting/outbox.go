@@ -46,7 +46,7 @@ func putOutbox(ctx context.Context, tx *sql.Tx, tn, event string, r Rule, to Sta
 	default:
 		return nil
 	}
-	lb, _ := json.Marshal(labels)
+	lb, _ := json.Marshal(routingLabels(r, labels)) // what routing may see, fixed at the event (R93-01)
 	_, err := tx.ExecContext(ctx, `INSERT INTO al_outbox (tenant,event_id,rule,rule_name,severity,state,labels,value,created_at) VALUES (?,?,?,?,?,?,?,?,?)`,
 		tn, event, r.ID, r.Name, r.Severity, state, string(lb), strconv.FormatFloat(value, 'g', 6, 64), ms(now))
 	return err

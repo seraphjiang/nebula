@@ -243,8 +243,12 @@ type Rule struct {
 	OnError    string            `json:"onError,omitempty"`
 	Severity   string            `json:"severity,omitempty"`
 	Labels     map[string]string `json:"labels,omitempty"`
-	State      string            `json:"state,omitempty"`
-	Version    int               `json:"version,omitempty"`
+	// RouteLabelKeys lists the keys of data (series) labels that routing may look at (at most MaxRouteLabelKeys). Routing otherwise sees only the
+	// rule's own labels and its severity, so a value in the data can never select a route (R93-01). It is part of the binding hash only when
+	// set, so a rule approved before it existed keeps its approval; listing a key needs a new approval.
+	RouteLabelKeys []string `json:"routeLabelKeys,omitempty"`
+	State          string   `json:"state,omitempty"`
+	Version        int      `json:"version,omitempty"`
 }
 
 // Group is the unit that is scheduled (job kind alert.evaluate) and bound to a service identity.
@@ -378,7 +382,48 @@ func ValidateRule(r Rule, reg LabelRegistry) error {
 	if !in(noDatas, r.NoData) || !in(onErrs, r.OnError) || !in(sevs, r.Severity) || !in(ruleSt, r.State) {
 		return errors.New("noData, onError, severity or state has an unknown value")
 	}
+	if err := checkRouteLabelKeys(r.RouteLabelKeys); err != nil {
+		return err
+	}
 	return reg.Check(r.Labels)
+}
+
+// MaxRouteLabelKeys is the most data label keys one rule may let routing see.
+const MaxRouteLabelKeys = 8
+
+func checkRouteLabelKeys(keys []string) error {
+	if len(keys) > MaxRouteLabelKeys {
+		return fmt.Errorf("routeLabelKeys has at most %d keys", MaxRouteLabelKeys)
+	}
+	seen := map[string]bool{}
+	for _, k := range keys {
+		if !labelKeyRe.MatchString(k) || k == "severity" || strings.HasPrefix(k, "series_") {
+			return fmt.Errorf("routeLabelKeys: %q is not a usable label key (lower case letters, digits and _, at most 32; not severity)", k)
+		}
+		if seen[k] {
+			return fmt.Errorf("routeLabelKeys lists %q twice", k)
+		}
+		seen[k] = true
+	}
+	return nil
+}
+
+// routingLabels are the labels routing may look at for an instance of a rule: the rule's own labels, then the data labels whose key the rule
+// listed in RouteLabelKeys (never over a rule label). The severity is added by RouteInstance from the rule.
+func routingLabels(r Rule, labels map[string]string) map[string]string {
+	out := make(map[string]string, len(r.Labels))
+	for k, v := range r.Labels {
+		out[k] = v
+	}
+	for _, k := range r.RouteLabelKeys {
+		if _, own := r.Labels[k]; own {
+			continue
+		}
+		if v, ok := labels[k]; ok {
+			out[k] = v
+		}
+	}
+	return out
 }
 
 // ValidateGroup checks a group and each of its rules. floor is the smallest interval the level and the config allow.
@@ -420,6 +465,11 @@ func ValidateGroup(g Group, reg LabelRegistry, floor time.Duration) error {
 func (r Rule) BindingHash() string {
 	h := sha256.New()
 	writeExpr(h, r.Expr)
+	if len(r.RouteLabelKeys) > 0 {
+		keys := append([]string(nil), r.RouteLabelKeys...)
+		sort.Strings(keys)
+		fmt.Fprintf(h, "routekeys\x00%s\x00", strings.Join(keys, "\x00"))
+	}
 	return hex.EncodeToString(h.Sum(nil))
 }
 

@@ -34,6 +34,8 @@ export interface AlertRule {
   severity?: Severity;
   /** Keys and values from the tenant's label registry (`alerting.labels`) only. */
   labels?: Record<string, string>;
+  /** Data (series) label keys routing may look at, at most 8. Routing otherwise sees only the rule's own labels and severity (R93-01). Part of the binding hash when set. */
+  routeLabelKeys?: string[];
   state?: RuleState;
   version?: number;
 }

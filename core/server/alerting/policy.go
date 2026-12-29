@@ -374,13 +374,7 @@ func (s *Service) PolicyDryRun(ctx context.Context, pol Policy) (*PolicyReport, 
 			if x.State == StateNormal || x.State == StateResolved {
 				continue
 			}
-			lb := map[string]string{}
-			for k, v := range r.Body.Labels {
-				lb[k] = v
-			}
-			for k, v := range x.Labels {
-				lb[k] = v
-			}
+			lb := routingLabels(r.Body, x.Labels)
 			ri := RoutedInstance{Rule: r.Body.ID, Fingerprint: x.Fingerprint, State: x.State, Severity: r.Body.Severity,
 				Current: receiverIDs(RouteInstance(cur, lb, r.Body.Severity)), Proposed: receiverIDs(RouteInstance(pol, lb, r.Body.Severity))}
 			if !sameStrings(ri.Current, ri.Proposed) {
