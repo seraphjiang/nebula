@@ -1110,3 +1110,8 @@ Recommended order across the three: X43.2 and X43.3 first (so new services are b
 - [x] R93-04 (nit) `%` in the local part lets the percent hack pass a domain allowlist: refuse DONE (branch r93): `%` is not a valid character of a local part (`ValidAddress`).
 - [x] R93-02 (nit) the `last` reducer does not sort by time; one untimed point drops the window DONE (branch r93): series points are sorted by time, so `last` is the latest point; a point without a usable time makes the rule an error observation (no silent change of the window).
 - [x] R93-09 (nit) approving an update trusts the staged key tenant-wide and the approve view does not say so DONE (branch r93): the version info of a pending update carries `trustsKey`, the approval dialog shows "Approving also trusts the signing key X for every source of this workspace", and the `store.trust.add` audit row says `scope: all sources`.
+
+### Test hygiene (2026-12-29)
+- [ ] X25.flake-1 `tests/ui/data-ux.spec.mjs` fails a different test on each full run under load (traces detail, metrics error state, metrics-to-traces link; all 10 s timeouts) and passes alone: find the shared slow step (fake Prometheus/OpenSearch warm-up?) and make the waits deterministic instead of raising timeouts.
+- [ ] X25.flake-2 `tests/drill/env.test.mjs` "a failure in the middle of the boot" compares global `nebula-ui-*` temp dirs and processes, so another session's server trips it: scope the check to its own pids and directories.
+- [ ] X25.flake-3 a direct `npx playwright test` in the main checkout leaves `test-results/` that the dev-graph accounting test rejects: add `test-results/` to the ignore rules (or have the harness output elsewhere).
