@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"nebula.dev/nebula/core/server/apierr"
+	"nebula.dev/nebula/core/server/pkg"
 	"nebula.dev/nebula/core/server/registry"
 )
 
@@ -68,8 +69,22 @@ func (s *Service) Publish(ctx context.Context, id string) (*Submission, error) {
 			return apierr.Conflict("not_approved", "only an approved version can be published (it is "+x.State+")", "")
 		}
 		// EC6: the bytes about to be published are the bytes that were approved
-		if _, err := s.readObject(p.TenantID, x.Digest); err != nil {
+		raw, err := s.readObject(p.TenantID, x.Digest)
+		if err != nil {
 			return err
+		}
+		// R92-09: the required dependencies were checked at submit; one may have been revoked since, so check them again
+		if pk, perr := pkg.Read(raw, pkg.Limits{MaxArchive: s.lims.MaxPackage}); perr == nil {
+			for _, d := range pk.Manifest.Dependencies {
+				if d.Optional || strings.HasPrefix(d.ID, "nebula.") {
+					continue
+				}
+				if ok, derr := s.dependencySatisfied(ctx, p.TenantID, d.ID, d.Range); derr != nil {
+					return derr
+				} else if !ok {
+					return apierr.Forbidden("dependency_unresolved", "the required extension "+d.ID+" "+d.Range+" is no longer published at this center", "Publish a version of it that is not revoked, or submit this version again without the dependency.")
+				}
+			}
 		}
 		var status string
 		if err := s.db.QueryRowContext(ctx, `SELECT status FROM publishers WHERE tenant=? AND id=?`, p.TenantID, x.PublisherID).Scan(&status); err != nil || status != "verified" {

@@ -99,8 +99,11 @@ func (s *Service) RotateKey(ctx context.Context, keyID string, req RotateRequest
 		if err := insertKey(ctx, tx, p.TenantID, pub.ID, newKey, now); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE publisher_keys SET state='retired' WHERE tenant=? AND publisher_id=? AND key_id=?`, p.TenantID, pub.ID, keyID); err != nil {
+		// R92-07: only a key that is still active and not revoked hands over; a revoke that committed since the read above wins
+		if res, err := tx.ExecContext(ctx, `UPDATE publisher_keys SET state='retired' WHERE tenant=? AND publisher_id=? AND key_id=? AND state='active' AND revoked_at=0`, p.TenantID, pub.ID, keyID); err != nil {
 			return err
+		} else if n, _ := res.RowsAffected(); n != 1 {
+			return apierr.Conflict("key_not_active", "only an active key can hand over to a new one", "The key was revoked or retired while you rotated it.")
 		}
 		for _, st := range req.Statements {
 			if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO key_rotations(tenant,ext_id,from_key,to_key,publisher_id,expires,signature,created_at) VALUES(?,?,?,?,?,?,?,?)`,

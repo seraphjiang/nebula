@@ -84,16 +84,48 @@ func (g *signer) signIndex(ctx context.Context, q dbq, tn string, body []byte) (
 				return "", apierr.Forbidden("not_approved", "the index flags "+e.ID+"@"+v.Version+" differently from the recorded state", "")
 			}
 		}
-		for _, a := range func() []registry.Attestation {
-			var all []registry.Attestation
-			for _, v := range e.Versions {
-				all = append(all, v.Attestations...)
+		// R92-08: every attestation names the approval the record holds and carries a signature of this signer over exactly that content
+		for _, v := range e.Versions {
+			var approval string
+			if err := q.QueryRowContext(ctx, `SELECT approval_id FROM published WHERE tenant=? AND ext_id=? AND version=? AND digest=?`, tn, e.ID, v.Version, v.SHA256).Scan(&approval); err != nil {
+				return "", apierr.Forbidden("not_approved", "the index lists "+e.ID+"@"+v.Version+" which is not published with that digest", "")
 			}
-			return all
-		}() {
-			if a.KeyID != g.sk.Public().ID.String() {
-				return "", apierr.Forbidden("not_approved", "the index carries an attestation made with another key", "")
+			for _, a := range v.Attestations {
+				if a.KeyID != g.sk.Public().ID.String() {
+					return "", apierr.Forbidden("not_approved", "the index carries an attestation made with another key", "")
+				}
+				sg, err := sign.ParseSignature(a.Sig)
+				if a.Type != registry.AttestationType || a.Approval != approval || err != nil || sg.TrustedComment != registry.AttestationComment ||
+					sign.Verify(g.sk.Public(), registry.AttestationMessage(e.ID, v.Version, v.SHA256, approval), sg) != nil {
+					return "", apierr.Forbidden("not_approved", "the attestation of "+e.ID+"@"+v.Version+" does not match its approval record", "")
+				}
 			}
+		}
+	}
+	// R92-08: the namespace map and the key texts offered to subscribers are the verified namespaces and the keys not revoked
+	for prefix, ids := range ix.Namespaces {
+		var verified int
+		if err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM namespaces WHERE tenant=? AND prefix=? AND state='verified'`, tn, prefix).Scan(&verified); err != nil {
+			return "", err
+		}
+		if verified != 1 {
+			return "", apierr.Forbidden("not_approved", "the index lists the namespace "+prefix+" which is not verified", "")
+		}
+		for _, kid := range ids {
+			var n int
+			if err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM publisher_keys k JOIN namespaces n ON n.tenant=k.tenant AND n.publisher_id=k.publisher_id
+				WHERE k.tenant=? AND k.key_id=? AND k.revoked_at=0 AND n.prefix=? AND n.state='verified'`, tn, kid, prefix).Scan(&n); err != nil {
+				return "", err
+			}
+			if n != 1 {
+				return "", apierr.Forbidden("not_approved", "the index lets key "+kid+" sign "+prefix+" which the records do not back", "")
+			}
+		}
+	}
+	for kid, text := range ix.Keys {
+		var stored string
+		if err := q.QueryRowContext(ctx, `SELECT public_key FROM publisher_keys WHERE tenant=? AND key_id=? AND revoked_at=0`, tn, kid).Scan(&stored); err != nil || stored != text {
+			return "", apierr.Forbidden("not_approved", "the index offers a key text for "+kid+" that is not the registered key", "")
 		}
 	}
 	for _, e := range ix.Extensions {
