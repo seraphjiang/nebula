@@ -8,6 +8,8 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ## Unreleased
 
+- Alert group schedule for a person who is not the job owner (R118, reopened R117-01): the scheduler hides a job from everyone but its owner (the approver), so a second administrator or an alerts viewer got 404 and "the evaluation job is gone". The group view now reads the state of the group's own job with `scheduler.Status` (id, kind, state, reason only; no per-person check, after the person was authorised to read the group), so they see `scheduled`, `paused` and so on. A job that really does not exist is still `not_scheduled` ("gone"); the 403 case stays `unknown`.
+
 - Alert group schedule for a person who cannot read jobs (R117-01, server half): a group read by someone without the right to read its evaluation job now answers `schedule.state` `unknown` with the reason "You cannot read the job that checks this group, so it is not known here whether it runs." instead of `not_scheduled` ("no job"); a job that is really gone (404) stays `not_scheduled`, now worded "The evaluation job is gone." The scheduler's 403 and 404 are told apart in `cmd/nebula/wire_groupjobs.go` (`alerting.ErrJobHidden` and `ErrJobGone`).
 - Reviewer pass 117, UI half (R117-01 to R117-05): the group sentence for a job that cannot be seen says "You cannot see whether this group is being checked" and is never green when the schedule is missing; the approval answer is built from the server's answer; Home counts groups that are checked with a waiting change apart from groups that are not checked; a pause says when it ends and that it resumes by itself; the Jobs page does not send a person to Jobs; each cause of a rate refusal has its own sentence. Size budgets raised with reasons.
 
