@@ -1333,3 +1333,4 @@ Evidence: docs/UX-REVIEW-3.md "Pass 16", docs/ux/review3/{shots,video}/p16-*. Co
 - [x] R116-03 (nit): the 20-page List scan per resolution is replaced by ResolveRef cached per evaluation round; a failed lookup is distinct from not found.
 
 - [ ] X25.flake-13: tests/ui/feedback.spec.mjs:290 "capture fidelity: the picture has the size of the window ..." failed once in a full run under heavy load (806 s wall, agents running tests at the same time), passed alone in 102 s. Watch; if it repeats, give the screenshot a settle wait or a load-tolerant timeout.
+- [~] R117-01 (minor): `groupJobs.Info` mapped 403 and 404 to the same "gone", so a person who cannot read jobs was told no job runs. Server half done (branch r117a): 403 is `schedule.state: "unknown"` with its own reason, 404 stays `not_scheduled`. Todo (UI lane): the client sentence for `unknown` from a hidden job, R117-02..05.

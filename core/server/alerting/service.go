@@ -73,12 +73,16 @@ type Options struct {
 type GroupJobs interface {
 	// Ensure returns the state of the job after making it exist (creating a missing job, binding, approving, resuming a pause).
 	Ensure(ctx context.Context, g GroupJobSpec) (JobInfo, error)
-	// Info reads a job as the person in ctx. ErrJobGone: it does not exist (or the person cannot see it, which is told apart from nothing).
+	// Info reads a job as the person in ctx. ErrJobGone: it does not exist. ErrJobHidden: it may exist but the person has no right to read it (R117-01),
+	// which is not the same as "no job" and must never be told as such.
 	Info(ctx context.Context, jobID string) (JobInfo, error)
 }
 
-// ErrJobGone is returned by GroupJobs.Info for a job that does not exist or cannot be read.
+// ErrJobGone is returned by GroupJobs.Info for a job that does not exist.
 var ErrJobGone = errors.New("alerting: the evaluation job does not exist")
+
+// ErrJobHidden is returned by GroupJobs.Info when the person may not read the job: whether it runs is not known to them.
+var ErrJobHidden = errors.New("alerting: the person cannot read the evaluation job")
 
 // GroupJobSpec is the group an evaluation job is made for. JobID is the job made earlier ("" none).
 type GroupJobSpec struct {
@@ -473,8 +477,11 @@ func (s *Service) scheduleOf(ctx context.Context, g *GroupRow) *Schedule {
 		return &Schedule{State: "not_scheduled", Reason: "No evaluation job exists for this group, so nothing checks its rules. Approve the group again to schedule it."}
 	}
 	ji, err := s.o.Jobs.Info(ctx, id)
+	if errors.Is(err, ErrJobHidden) { // R117-01: a person who cannot read jobs is told so, never that nothing runs
+		return &Schedule{State: "unknown", JobID: id, Reason: "You cannot read the job that checks this group, so it is not known here whether it runs."}
+	}
 	if errors.Is(err, ErrJobGone) {
-		return &Schedule{State: "not_scheduled", JobID: id, Reason: "The evaluation job is gone or you cannot see it. Approve the group again to schedule it."}
+		return &Schedule{State: "not_scheduled", JobID: id, Reason: "The evaluation job is gone. Approve the group again to schedule it."}
 	}
 	if err != nil {
 		return &Schedule{State: "unknown", JobID: id, Reason: "The job could not be read."}
