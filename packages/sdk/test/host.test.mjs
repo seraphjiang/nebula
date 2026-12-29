@@ -424,3 +424,35 @@ test("ctx.notify needs notify:send and goes through the notify routes (X34.2b)",
   // channel writes through ctx.api need access:admin
   await assert.rejects(async () => ok.api.fetch("/v1/notify/channels", { method: "POST", body: "{}" }), /access:admin|permission/i);
 });
+
+test("ctx.alerts and the alerting routes of ctx.api need the alerts permissions (X34.2d-3)", async () => {
+  const seen = [];
+  const fetchImpl = async (url, init) => { seen.push((init?.method ?? "GET") + " " + url); return { ok: true, status: init?.method === "DELETE" || /\/ack$/.test(url) ? 204 : 200, headers: new Headers({ "content-type": "application/json" }), json: async () => ({ items: [{ id: "ar_x", state: "firing", fingerprint: "f" }], id: "as_x" }), text: async () => "{}" }; };
+  const none = mk({ fetchImpl }).hc.ctx;
+  await assert.rejects(() => none.alerts.rules(), /alerts:read/);
+  assert.throws(() => none.api.fetch("/v1/alerting/rules"), /alerts:read/);
+  assert.throws(() => none.api.fetch("/v1/alerting/rules/ar_x/instances/f/ack", { method: "POST" }), /alerts:write/);
+  const rd = mk({ fetchImpl, grantedPermissions: ["alerts:read"] }).hc.ctx;
+  assert.equal((await rd.alerts.rules()).length, 1);
+  await assert.rejects(() => rd.alerts.createRule({ group: "ag_x", name: "abc", expr: { kind: "query", datasource: "d", query: "q" }, condition: { op: "absent" } }), /alerts:write/);
+  await assert.rejects(() => rd.alerts.createSilence({ matchers: [], startsAt: "x", endsAt: "y", reason: "abc" }), /alerts:silence/);
+  assert.throws(() => rd.api.fetch("/v1/alerting/silences", { method: "POST", body: "{}" }), /alerts:silence/);
+  // write carries read; silence does not read; admin is never an extension permission
+  const wr = mk({ fetchImpl, grantedPermissions: ["alerts:write"] }).hc.ctx;
+  await wr.alerts.groups();
+  await wr.alerts.createRule({ group: "ag_x", name: "abc", expr: { kind: "query", datasource: "d", query: "q" }, condition: { op: "absent" } }, { dryRun: true });
+  await wr.alerts.ack("ar_x", "f", "looking");
+  const sl = mk({ fetchImpl, grantedPermissions: ["alerts:silence"] }).hc.ctx;
+  await assert.rejects(() => sl.alerts.rules(), /alerts:read/);
+  await sl.alerts.createSilence({ matchers: [], startsAt: "x", endsAt: "y", reason: "abc" });
+  await sl.alerts.expireSilence("as_x");
+  assert.deepEqual(seen.slice(-7), ["GET /base/v1/alerting/rules", "GET /base/v1/alerting/groups", "POST /base/v1/alerting/rules?dryRun=true", "POST /base/v1/alerting/rules/ar_x/instances/f/ack", "POST /base/v1/alerting/silences", "DELETE /base/v1/alerting/silences/as_x"].slice(-7));
+  assert.equal(H.alertingPermission("/v1/alerting/policy", "PUT"), "alerts:write");
+  assert.equal(H.alertingPermission("/v1/alerting/silences/as_x", "DELETE"), "alerts:silence");
+  assert.equal(H.alertingPermission("/v1/alerting/groups", "GET"), "alerts:read");
+  assert.equal(H.alertingPermission("/v1/x/%2e%2e/alerting//rules", "GET"), "alerts:read");
+  assert.equal(H.alertingPermission("/v1/notify/channels", "GET"), null);
+  assert.equal(H.alertingPermission("/v1/alertingx", "POST"), null);
+  // an extension holding only alerts:admin gets nothing: it is not an extension permission and carries nothing here
+  assert.equal(H.holdsAlerts(["alerts:admin"], "alerts:read"), false);
+});

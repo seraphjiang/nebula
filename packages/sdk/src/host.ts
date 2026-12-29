@@ -6,6 +6,7 @@ import type {
   NavItem, PanelDef, PageApi, DialogDef, DialogHandle, QueryResult, RouteDef, StorageApi, StorageEntry, StorageScope, UiApi,
 } from "./index";
 import type { NotifyApi, ChannelInfo, DeliveryStatus, NotifyRefusal } from "./notify";
+import type { AlertsApi, AlertRule, RuleGroup, AlertInstance, Silence } from "./alerting";
 import { resolveRange } from "./frames";
 import type { HelpRegistry } from "./help";
 import type { PointRegistry, DeclaredPoints, PointsApi } from "./points";
@@ -169,6 +170,25 @@ export function isSharingWrite(path: string, method: string | undefined): boolea
   return /^\/v1\/resources\/[^/]+\/[^/]+\/grants(\/|$)/i.test(q) || /^\/v1\/workflows\/[^/]+\/delegations(\/|$)/i.test(q);
 }
 
+/** X34.2d-3: the permission `ctx.api.fetch` needs for a path under `/v1/alerting`: reads `alerts:read`, silences `alerts:silence`, every other
+ *  write `alerts:write` (approving a group, the policy and the system silence also need `access:admin`, see isAccessAdminWrite). null: not an
+ *  alerting path. The typed `ctx.alerts` and this guard use the same rule, so the permission means the same on both. */
+/** `alerts:write` carries `alerts:read`; nothing else carries anything (the server's rule: alerts:silence does not read). */
+export function holdsAlerts(granted: readonly string[], perm: string): boolean {
+  return granted.includes(perm) || (perm === "alerts:read" && granted.includes("alerts:write"));
+}
+
+export function alertingPermission(path: string, method: string | undefined): "alerts:read" | "alerts:write" | "alerts:silence" | null {
+  const m = (method ?? "GET").toUpperCase();
+  const read = m === "GET" || m === "HEAD" || m === "OPTIONS";
+  let p: string;
+  try { p = decodeURIComponent(new URL(path, "http://h").pathname); } catch { return "alerts:write"; }
+  const q = p.replace(/\/{2,}/g, "/");
+  if (!/^\/v1\/alerting(\/|$)/i.test(q)) return null;
+  if (read) return "alerts:read";
+  return /^\/v1\/alerting\/silences(\/|$)/i.test(q) ? "alerts:silence" : "alerts:write";
+}
+
 /** X36.4, R60-01: changing groups, roles, bindings and people is refused through ctx.api unless the extension holds `access:admin` (the Access
  *  extension). That is `/v1/access/*`, `/v1/service-identities/*` (all writes, issuing a credential returns a secret, and the credential list) and the legacy routes that do the same (`/v1/auth/users`, `/v1/auth/roles`, `/v1/auth/group-mappings`);
  *  reads are free. tests/../host.test.mjs derives the guarded set from the session-only operations of api/openapi.yaml, so a new one cannot be
@@ -308,6 +328,10 @@ export function createHostContext(d: HostDeps): HostContext {
       if (isAccessAdminWrite(path, init?.method) && !d.grantedPermissions.includes("access:admin")) {
         throw new Error(`ctx.api.fetch: ${id} needs the "access:admin" permission to change groups, roles or role assignments`);
       }
+      const ap = alertingPermission(path, init?.method);
+      if (ap && !holdsAlerts(d.grantedPermissions, ap)) {
+        throw new Error(`ctx.api.fetch: ${id} needs the "${ap}" permission to use the alerting routes`);
+      }
       if (isAgentAdminWrite(path, init?.method, init?.body) && !d.grantedPermissions.includes("agent:admin")) {
         throw new Error(`ctx.api.fetch: ${id} needs the "agent:admin" permission to change the agent provider, key, endpoint or MCP servers`);
       }
@@ -329,7 +353,8 @@ export function createHostContext(d: HostDeps): HostContext {
   const enc = encodeURIComponent;
   const may = (type: string) => d.grantedPermissions.includes("datasource:*") || d.grantedPermissions.includes("datasource:" + type);
   const need = (perm: string, what: string) => {
-    if (!d.grantedPermissions.includes(perm)) throw new Error(`${what}: ${id} needs the "${perm}" permission`);
+    const ok = perm.startsWith("alerts:") ? holdsAlerts(d.grantedPermissions, perm) : d.grantedPermissions.includes(perm);
+    if (!ok) throw new Error(`${what}: ${id} needs the "${perm}" permission`);
   };
 
   const typeOf = new Map<string, string>();
@@ -510,6 +535,43 @@ export function createHostContext(d: HostDeps): HostContext {
     },
     async status(sid) { need("notify:send", "ctx.notify.status"); const r = await json<DeliveryStatus>("GET", `/v1/notify/deliveries/${enc(sid)}`); if (!r) throw new Error("ctx.notify.status: empty answer"); return r; },
   };
+  // X34.2d-3: ctx.alerts. Calls run as the signed-in person; the permission only says the extension may ask.
+  const alertsApi: AlertsApi = {
+    async rules(o) {
+      need("alerts:read", "ctx.alerts.rules");
+      return (await json<{ items: AlertRule[] }>("GET", "/v1/alerting/rules" + (o?.group ? "?group=" + enc(o.group) : "")))?.items ?? [];
+    },
+    async groups() { need("alerts:read", "ctx.alerts.groups"); return (await json<{ items: RuleGroup[] }>("GET", "/v1/alerting/groups"))?.items ?? []; },
+    async instances(o) {
+      need("alerts:read", "ctx.alerts.instances");
+      const ids = o?.rule ? [o.rule] : ((await json<{ items: AlertRule[] }>("GET", "/v1/alerting/rules"))?.items ?? []).slice(0, 100).map((r) => r.id);
+      const out: AlertInstance[] = [];
+      for (const rid of ids) {
+        for (const x of (await json<{ items: AlertInstance[] }>("GET", `/v1/alerting/rules/${enc(rid)}/instances`))?.items ?? []) {
+          if (!o?.state || x.state === o.state) out.push({ ...x, rule: x.rule ?? rid });
+        }
+      }
+      return out;
+    },
+    async silences() { need("alerts:read", "ctx.alerts.silences"); return (await json<{ items: Silence[] }>("GET", "/v1/alerting/silences"))?.items ?? []; },
+    async createRule(rule, o) {
+      need("alerts:write", "ctx.alerts.createRule");
+      const r = await json<AlertRule>("POST", "/v1/alerting/rules" + (o?.dryRun ? "?dryRun=true" : ""), rule);
+      if (!r) throw new Error("ctx.alerts.createRule: empty answer");
+      return r;
+    },
+    async ack(rule, fingerprint, note) {
+      need("alerts:write", "ctx.alerts.ack");
+      await json<undefined>("POST", `/v1/alerting/rules/${enc(rule)}/instances/${enc(fingerprint)}/ack`, note ? { note } : {});
+    },
+    async createSilence(s, o) {
+      need("alerts:silence", "ctx.alerts.createSilence");
+      const r = await json<Silence>("POST", "/v1/alerting/silences" + (o?.dryRun ? "?dryRun=true" : ""), s);
+      if (!r) throw new Error("ctx.alerts.createSilence: empty answer");
+      return r;
+    },
+    async expireSilence(sid) { need("alerts:silence", "ctx.alerts.expireSilence"); await json<undefined>("DELETE", `/v1/alerting/silences/${enc(sid)}`, undefined); },
+  };
   const ctx: ExtensionContext = {
     extension: Object.freeze({ ...d.extension }),
     tenant: Object.freeze({ ...d.tenant }),
@@ -517,6 +579,7 @@ export function createHostContext(d: HostDeps): HostContext {
     signal: ac.signal, ui, data, agent, storage, api, events, log,
     time: timeH.api, page, journey,
     notify: notifyApi,
+    alerts: alertsApi,
     help: reg.help?.api(id, d.grantedPermissions), // absent when no installed extension contributes or shows help (ctx.help is optional in the SDK)
     points: reg.points ? reg.points.api(id, d.declaredPoints, track) : noPoints(id),
     viz: reg.viz ? gateViz(reg.viz.api(id, d.declaredViz), id, d.grantedPermissions) : noViz(id),

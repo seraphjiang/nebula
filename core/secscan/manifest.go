@@ -24,6 +24,7 @@ var manifestRules = []Rule{
 	{ID: "MAN-PERM-MANY", Severity: Low, Category: "permissions", Message: "more than 8 permissions requested", Fix: "Split the extension or drop permissions it does not use."},
 	{ID: "MAN-PERM-UNKNOWN", Severity: Medium, Category: "permissions", Message: "permission string the scanner does not know", Fix: "Check the spelling; unknown permissions are ignored by the host and may mean a newer manifest."},
 	{ID: "MAN-PERM-NOTIFY", Severity: Medium, Category: "permissions", Message: "notify:provide or notify:send: the extension provides a notification channel type or sends messages through the tenant's channels", Fix: "Declare the egress hosts exactly; the install dialog lists them. Third party channels are off by default (notify.third_party)."},
+	{ID: "MAN-PERM-ALERTS", Severity: Medium, Category: "permissions", Message: "alerts:write or alerts:silence: the extension creates alert rules, acknowledges alerts or mutes notifications as the signed-in person", Fix: "Ask for alerts:read only when the extension just shows alerts. Rules still wait for the approval of their group and a silence has a reason and an end."},
 	{ID: "MAN-NOTIFY-HOST", Severity: High, Category: "permissions", Message: "a notification channel type names a wildcard, an IP address, a loopback, private or internal host as its egress host", Fix: "Name one exact public host. A channel is a data egress sink; the dialer refuses internal addresses again at send."},
 	{ID: "MAN-NOTIFY-WASM", Severity: Medium, Category: "supply-chain", Message: "a channel adapter or a detector is WASM code in the data path (messages or series pass through it); the scanner does not look inside .wasm", Fix: "Prefer a declarative adapter (core does the transport). A WASM detector gets numbers only and runs with fuel and memory limits."},
 	{ID: "MAN-NOTIFY-OPEN-HOST", Severity: Info, Category: "permissions", Message: "a channel type names no egress host: the tenant names it in each channel instance and an admin approves it", Fix: "No action; the approval dialog shows the host."},
@@ -39,7 +40,7 @@ var manifestRules = []Rule{
 	{ID: "MAN-CORE-CLAIM", Severity: Medium, Category: "trust", Message: "coreExtension is set; only first-party extensions of the repository may set it", Fix: "Remove the field for third-party extensions."},
 }
 
-var permRe = regexp.MustCompile(`^(datasource:(\*|[a-z0-9-]+)|http:[^\s]+|kv|kv:read:[a-z0-9]+(\.[a-z0-9-]+)+|events:[A-Za-z0-9._-]+|secret:[A-Za-z0-9_-]+|viz:render|notify:provide|notify:send|access:share|access:admin|agent:admin|agent:invoke|agent:contribute|page:capture|page:context|journey:emit|mcp:[a-z0-9-]+)$`)
+var permRe = regexp.MustCompile(`^(datasource:(\*|[a-z0-9-]+)|http:[^\s]+|kv|kv:read:[a-z0-9]+(\.[a-z0-9-]+)+|events:[A-Za-z0-9._-]+|secret:[A-Za-z0-9_-]+|viz:render|notify:provide|notify:send|alerts:read|alerts:write|alerts:silence|access:share|access:admin|agent:admin|agent:invoke|agent:contribute|page:capture|page:context|journey:emit|mcp:[a-z0-9-]+)$`)
 
 var privHost = regexp.MustCompile(`(?i)^(localhost|.*\.local|.*\.internal|127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|0\.0\.0\.0|\[?::1\]?|\[?fe80|metadata\.google)`)
 
@@ -87,6 +88,8 @@ func scanManifest(file string, raw []byte, hasHashList bool, isArchive bool) []F
 			add("MAN-PERM-ACCESS", -1, "", s)
 		case s == "notify:provide" || s == "notify:send":
 			add("MAN-PERM-NOTIFY", -1, "", s)
+		case s == "alerts:write" || s == "alerts:silence":
+			add("MAN-PERM-ALERTS", -1, "", s)
 		case s == "agent:invoke":
 			add("MAN-PERM-AGENT", -1, "", s)
 		case strings.HasPrefix(s, "events:") && strings.Contains(s, "*"):
