@@ -114,7 +114,9 @@ func TestSignerChecksNamespacesKeysAndAttestations(t *testing.T) {
 	}), "not_approved")
 	// an attestation whose signature or approval does not hold
 	wantCode(t, sign1(func(ix *registry.Index) { ix.Extensions[0].Versions[0].Attestations[0].Approval = "ap_forged" }), "not_approved")
-	wantCode(t, sign1(func(ix *registry.Index) { ix.Extensions[0].Versions[0].Attestations[0].Sig = ix.Extensions[0].Versions[1].Attestations[0].Sig }), "not_approved")
+	wantCode(t, sign1(func(ix *registry.Index) {
+		ix.Extensions[0].Versions[0].Attestations[0].Sig = ix.Extensions[0].Versions[1].Attestations[0].Sig
+	}), "not_approved")
 	if err := sign1(func(ix *registry.Index) {}); err != nil {
 		t.Fatalf("the honest index: %v", err)
 	}

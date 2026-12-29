@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 )
 
 type recAudit struct {
+	mu   sync.Mutex // calls may come from concurrent goroutines (R92-07 tests)
 	rows []audit.Entry
 	fail bool
 }
@@ -28,7 +30,9 @@ func (a *recAudit) Record(_ context.Context, e audit.Entry) error {
 	if a.fail && (strings.HasPrefix(e.Action, "center.submission.publish") || strings.HasPrefix(e.Action, "center.version.")) && e.Outcome == "ok" {
 		return errors.New("audit down")
 	}
+	a.mu.Lock()
 	a.rows = append(a.rows, e)
+	a.mu.Unlock()
 	return nil
 }
 

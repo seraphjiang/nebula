@@ -10,10 +10,13 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ### Added
 
+- R92: `server.no_effects` (flag `--no-effects`, `NEBULA_NO_EFFECTS`) starts the server with the scheduler clock and notification delivery off; `scripts/predeploy-smoke.sh` sets it. New manifest permission `center:admin` guards every `/v1/center` call through `ctx.api` (the center extension holds it instead of `access:admin`). Center migrations 1 to 30 are frozen and upgrade-tested; the signer also checks namespaces, key texts and attestations; publishing re-checks required dependencies.
+
 - Extension center UI (X45.2e): the first-party extension `nebula.center` (route `/center`) for publishers and administrators: status bar, invites, publisher verification, namespaces, package submission with the gate result, review queue with the permission diff, approve and publish, and yank, unyank, deprecate and revoke of published versions.
 
 ### Security
 
+- Extension center (R92-01, R92-03, R92-04, R92-05, R92-07): a late swap can no longer put an older signed tree (without a revocation) back in place; a center extension gets its dependencies only from that center unless an administrator names another source; `access:admin` no longer opens the center API (use `center:admin`); a signer key confirmed at install or staging is trusted only when that install or approval commits; rotate, unyank and retire enforce their conditions inside the statement.
 - Extension store (X45.0, R43-02): an unsigned registry withdrawal can no longer lift a revocation signed by the operator advisory key or a publisher. Every extension id is pinned to the key that first signed it: an update signed by another key, even a trusted one, is refused (`signer_changed`) unless the old key signed a rotation statement for that id or an admin accepts the new key for that update. Network and S3 registries need an index signature key per source (`indexKey`) or the operator key; platform sources without one stop the server at start.
 - Access (R86-01, R86-02): the admin scope never meant every data source on the server, and now the Access screens say the same: saving a limited administrator role keeps its list, the matrix shows what the server enforces, and a restricted administrator is not offered grants the server refuses. A restricted administrator can no longer overwrite or delete a role, remove a binding, remove a group member or delete a group when that would take away access he does not hold himself.
 
