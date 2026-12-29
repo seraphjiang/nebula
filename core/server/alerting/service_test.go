@@ -429,9 +429,13 @@ func TestTooManySeriesIsAnErrorNotATruncation(t *testing.T) {
 	if xs, _ := e.svc.db.instances(ctx, "A", r.ID); len(xs) != 1 {
 		t.Fatalf("no instance may be created from a cut list: %d", len(xs))
 	}
-	// no data: the rule level instance reaches nodata after the configured rounds
-	_, _ = e.svc.Observe(ctx, "A", r.ID, "ev2", nil, e.now.Add(time.Minute))
-	ch, _ = e.svc.Observe(ctx, "A", r.ID, "ev3", nil, e.now.Add(2*time.Minute))
+	// R91-03: the first successful empty round ends the error (resolved); no data then needs the configured rounds
+	ch, _ = e.svc.Observe(ctx, "A", r.ID, "ev2", nil, e.now.Add(time.Minute))
+	if len(ch) != 1 || ch[0].Transition.To != StateResolved {
+		t.Fatalf("an empty round after an error resolves it: %+v", ch)
+	}
+	_, _ = e.svc.Observe(ctx, "A", r.ID, "ev3", nil, e.now.Add(2*time.Minute))
+	ch, _ = e.svc.Observe(ctx, "A", r.ID, "ev3b", nil, e.now.Add(150*time.Second))
 	if len(ch) != 1 || ch[0].Transition.To != StateNoData {
 		t.Fatalf("%+v", ch)
 	}

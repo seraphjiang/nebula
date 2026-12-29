@@ -126,6 +126,10 @@ func Step(in Instance, r Rule, kind ObsKind, now time.Time, nodataRounds int) (I
 		}
 		return out, nil
 	case ObsNoData:
+		if in.State == StateError { // R91-03: no data only comes from a successful round, so the error is over
+			out.NoDataRounds = 0
+			return move(StateResolved)
+		}
 		out.NoDataRounds++
 		if out.NoDataRounds < nodataRounds {
 			return out, nil
