@@ -1,6 +1,6 @@
 {
   "_comment": "R52-05 ratchet for tests/views/shell-gzip-ratchet.test.mjs: gzip size (node zlib level 9, each file alone) of the embedded shell, core/server/shellassets/dist, after npm run build:shell. The budget stays 307200 (X38.9 open). Raise only with the reason in the commit; lower it when the shell shrinks.",
-  "gzipBytes": 301342,
+  "gzipBytes": 301439,
   "measuredOn": "2026-12-28",
   "_raised": "285096: UX lane A (X25.48 panel tools menu, X25.56 Share dialog, X25.55 sandbox theming, kit breadcrumb change) grew the embedded shell by 906 B gzip; still far under the 307200 budget (X38.9 open).",
   "_raised2": "285476: UX lane C (X25.54 40 px touch rules in the shell kit CSS, X25.47 templates dialog hooks) grew the embedded shell by 380 B gzip over 285096; still far under the 307200 budget (X38.9 open).",
@@ -44,5 +44,6 @@
   "_raised39": "301120: merge of R106 (agent drafts, SDK guards) with M2b.6 and the firing read (measured 301111 B, 15 B over 301096); still under the 307200 budget (X38.9 open).",
   "_raised40": "301223: R107-01 and R107-02 (ctx.agent.ask is a direct shell call, CORE_LISTEN allow-list in the SDK host, the once-only slash ask, 103 B)",
   "_raised41": "301260: merge of R107-01/02 with R107-03 and the R106 lanes (measured 301240 B, 17 B over 301223); still under the 307200 budget (X38.9 open).",
+  "_raised43": "301439: X25.p15-11 (shell/firing.ts reads the unchecked count and says N rules could not be checked, 97 B over 301342); still under the 307200 budget (X38.9 open).",
   "_raised42": "301342: X25.p15-2 (the Home checked rule counts only an active group with a live job) and p15-5 (problemText: complete install problem sentences without operation names), 82 B"
 }

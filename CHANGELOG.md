@@ -8,6 +8,8 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ## Unreleased
 
+- Home and the Alerting badge see rules that could not be checked (X25.p15-11): `GET /v1/alerting/instances?state=firing` also answers `unchecked`, the number of active rules the caller may read whose last check failed (never cut by `limit`, tenant scoped, no ids or labels). The shell says "N rules could not be checked" instead of "No alerts are firing".
+
 - Alert groups approved by an administrator who holds only the admin role no longer fall back to "Changed, needs approval" (X25.p15-1): the author check intersected scope names as strings, so the scope list `["admin"]` never matched `query`; it now uses the rights the author really has (admin implies read, write and query), never more than the run principal allows. Scheduled reports had the same check and are fixed. The review audit row now names the cause (`why`).
 
 - Agent resume ids across restarts (R107-03): event ids start at the process start time in seconds shifted by 20 bits (below 2^53), so a `Last-Event-ID` kept from before a restart answers 409 `resume_gap`; the per-session counter map is capped at 4096 (a full map raises one floor for all sessions, ids only grow). The id parameter pattern allows up to 16 digits.

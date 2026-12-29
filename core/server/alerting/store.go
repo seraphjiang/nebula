@@ -401,6 +401,26 @@ const firingChunk = 500
 // firingInstancesOf reads the firing instances of the given rules of a tenant, newest first (by `since`, then rule and fingerprint), at most max rows
 // (the caller asks for one more than it shows). The rule ids are bound parameters, sent in chunks; each chunk keeps its newest max rows and the chunks
 // are merged, so the cut falls on the newest rows of everything the caller may read (R103-01). No ids, no rows.
+// uncheckedRules counts the active rules among `rules` whose last check failed (an instance in the error state). The chunks are disjoint, so the sums add up.
+func (d *db) uncheckedRules(ctx context.Context, tn string, rules []string) (int, error) {
+	total := 0
+	for lo := 0; lo < len(rules); lo += firingChunk {
+		hi := min(lo+firingChunk, len(rules))
+		args := make([]any, 0, hi-lo+2)
+		args = append(args, tn, string(StateError))
+		for _, r := range rules[lo:hi] {
+			args = append(args, r)
+		}
+		var n int
+		q := `SELECT COUNT(DISTINCT i.rule) FROM al_instance i JOIN al_rule r ON r.tenant=i.tenant AND r.id=i.rule WHERE i.tenant=? AND i.state=? AND r.state='active' AND i.rule IN (?` + strings.Repeat(",?", hi-lo-1) + `)`
+		if err := d.QueryRowContext(ctx, q, args...).Scan(&n); err != nil {
+			return 0, err
+		}
+		total += n
+	}
+	return total, nil
+}
+
 func (d *db) firingInstancesOf(ctx context.Context, tn string, rules []string, max int) ([]Instance, error) {
 	var out []Instance
 	for lo := 0; lo < len(rules); lo += firingChunk {

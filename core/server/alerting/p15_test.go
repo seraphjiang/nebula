@@ -1,0 +1,66 @@
+package alerting
+
+import (
+	"context"
+	"fmt"
+	"testing"
+	"time"
+)
+
+// X25.p15-11: the aggregate read also says how many readable, active rules could not be checked, so Home never reads "nothing firing" as an all-clear.
+
+// errorRule writes an al_rule row in state `state` for tenant tn plus an instance in `inst` state.
+func (e *env) errorRule(tn, id, state string, inst State) {
+	e.t.Helper()
+	if _, err := e.svc.db.Exec(`INSERT INTO al_rule (tenant,id,grp,name,body,approved,state,version,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,1,'x',0,0)`, tn, id, "ag_x", id, "{}", "", state); err != nil {
+		e.t.Fatal(err)
+	}
+	tx, err := e.svc.db.Begin()
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	if err := putInstance(context.Background(), tx, tn, Instance{Rule: id, Fingerprint: "", State: inst, Since: e.now, Labels: map[string]string{}}, e.now); err != nil {
+		e.t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+func TestUncheckedCountsOnlyReadableActiveRulesOfTheTenant(t *testing.T) {
+	e := newEnv(t)
+	alice := editor("A", "alice", "prom")
+	mine := "ar_aaaaaaaaaaaaaaaaaaaaaaaaaa"
+	e.own(mine)
+	e.errorRule("A", mine, "active", StateError)
+	e.own("ar_bbbbbbbbbbbbbbbbbbbbbbbbbb")
+	e.errorRule("A", "ar_bbbbbbbbbbbbbbbbbbbbbbbbbb", "paused", StateError) // paused: not "could not be checked"
+	e.own("ar_cccccccccccccccccccccccccc")
+	e.errorRule("A", "ar_cccccccccccccccccccccccccc", "active", StateNormal) // checked fine
+	e.errorRule("A", "ar_dddddddddddddddddddddddddd", "active", StateError)  // not readable by alice
+	e.errorRule("B", "ar_eeeeeeeeeeeeeeeeeeeeeeeeee", "active", StateError)  // another tenant
+	got, err := e.svc.FiringInstances(as(alice), 0)
+	if err != nil || got.Unchecked != 1 || len(got.Items) != 0 {
+		t.Fatalf("one readable active rule could not be checked: %+v %v", got, err)
+	}
+	if got, _ := e.svc.FiringInstances(as(viewer("A", "nobody")), 0); got.Unchecked != 0 {
+		t.Fatalf("a person who reads nothing is told nothing: %+v", got)
+	}
+}
+
+func TestUncheckedIsNotCutByTheLimitAndCountsAcrossChunks(t *testing.T) {
+	e := newEnv(t)
+	alice := editor("A", "alice", "prom")
+	n := firingChunk + 20
+	for i := 0; i < n; i++ {
+		id := fmt.Sprintf("ar_%026d", i)
+		e.own(id)
+		e.errorRule("A", id, "active", StateError)
+	}
+	e.own("ar_zzzzzzzzzzzzzzzzzzzzzzzzzz")
+	e.firingRows("ar_zzzzzzzzzzzzzzzzzzzzzzzzzz", 3, e.now.Add(-time.Hour))
+	got, err := e.svc.FiringInstances(as(alice), 1)
+	if err != nil || got.Unchecked != n || len(got.Items) != 1 || !got.Truncated {
+		t.Fatalf("limit cuts the firing list, never the count: %d items, truncated %v, unchecked %d (%v)", len(got.Items), got.Truncated, got.Unchecked, err)
+	}
+}

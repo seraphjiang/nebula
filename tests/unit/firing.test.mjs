@@ -11,7 +11,7 @@ const out = join(mkdtempSync(join(tmpdir(), "firing-")), "firing.mjs");
 await build({ entryPoints: [join(root, "shell/firing.ts")], outfile: out, bundle: true, format: "esm", platform: "node", logLevel: "silent" });
 const F = await import(pathToFileURL(out).href);
 // R102-01: one aggregate read; `calls` records every path so a test can assert there is no per-rule fan-out
-const mk = (groups, firing = [], extra = {}, calls = []) => async (p) => { calls.push(p); if (p === "/v1/alerting/groups") return { items: groups }; if (p.startsWith("/v1/alerting/instances")) { if (extra.fail) throw Object.assign(new Error(extra.fail), { status: 502 }); return { items: firing.map((r) => ({ rule: r, fingerprint: "f", state: "firing" })), truncated: !!extra.truncated }; } throw new Error("unexpected " + p); };
+const mk = (groups, firing = [], extra = {}, calls = []) => async (p) => { calls.push(p); if (p === "/v1/alerting/groups") return { items: groups }; if (p.startsWith("/v1/alerting/instances")) { if (extra.fail) throw Object.assign(new Error(extra.fail), { status: 502 }); return { items: firing.map((r) => ({ rule: r, fingerprint: "f", state: "firing" })), truncated: !!extra.truncated, unchecked: extra.unchecked ?? 0 }; } throw new Error("unexpected " + p); };
 const ok = { id: "g1", state: "active", hash: "h", approvedHash: "h", rules: ["r1"], schedule: { state: "scheduled" } };
 test("an unapproved group is not an all-clear", async () => {
   const s = await F.alertState(mk([{ id: "g", state: "pending_review", hash: "h", rules: ["r"] }], []));
@@ -77,11 +77,12 @@ for (const [name, g, inst, checks, keeps] of MATRIX) {
     assert.equal(M.keepsRunning([group].filter(M.needsApproval), cov.failingGroups), keeps, "keeps running");
     assert.equal(cov.kind === "ok", checks && !M.needsApproval(group), "the page says all is well only when it is");
     if (!checks) assert.ok(cov.kind !== "ok" && cov.kind !== "partial");
-    // Home reads only the firing list, so it cannot see a rule whose check failed: that needs `GET /v1/alerting/instances?state=error` on the server (listed in the p15 report); until then Home is not asked about it.
-    if (inst.length) return;
+    // Home reads the aggregate answer, which counts the rules whose check failed (X25.p15-11)
+    const failedRules = inst.filter((i) => i.state === "error").length;
     // Home: groups with `rules` listed; the same group, nothing firing
-    const home = await F.alertState(mk([group]));
+    const home = await F.alertState(mk([group], [], { unchecked: failedRules }));
     const line = F.alertLine(home);
+    if (failedRules) { assert.notEqual(line.tone, "ok", "Home gives no all-clear for a rule that could not be checked"); assert.notEqual(line.text, "No alerts are firing"); assert.equal(home.unchecked, failedRules); return; }
     if (!checks || M.needsApproval(group)) { assert.notEqual(line.text, "No alerts are firing", "Home gives no all-clear"); assert.notEqual(line.tone, "ok"); }
     else assert.equal(line.text, "No alerts are firing");
     assert.equal(home.checked > 0, checks && !M.needsApproval(group), "Home agrees with the page about what is checked (a waiting change is not counted)");
@@ -106,4 +107,12 @@ test("X25.p15-5: an install problem has complete sentences and no operation name
   assert.equal(t, "acme.latency-pack is not in any registry. Search the Store to find installable extensions.");
   assert.ok(!/searchStore|[a-z]+[A-Z]\w+\(?/.test(problemText({ message: "No.", hint: "Call getFooBar first" })), "another operation id drops the hint");
   assert.equal(problemText({}), "This extension cannot be installed.");
+});
+
+test("X25.p15-11: a rule that could not be checked is never an all-clear, with or without firing alerts", async () => {
+  const quiet = F.alertLine(await F.alertState(mk([ok], [], { unchecked: 2 })));
+  assert.equal(quiet.tone, "warning"); assert.match(quiet.text, /^2 rules could not be checked/);
+  const loud = F.alertLine(await F.alertState(mk([ok], ["r1"], { unchecked: 1 })));
+  assert.equal(loud.tone, "danger"); assert.match(loud.text, /^1 alert is firing; 1 rule could not be checked$/);
+  assert.equal(F.alertLine(await F.alertState(mk([ok], [], { unchecked: 0 }))).text, "No alerts are firing");
 });
