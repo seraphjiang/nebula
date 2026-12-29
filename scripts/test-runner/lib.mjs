@@ -199,7 +199,7 @@ export async function schedule(groups, { exec, jobs = 4, capacity = () => ({ cpu
           results.set(g.id, { id: g.id, ...r, status });
           onEvent({ type: "end", group: g, result: results.get(g.id) });
           if (!r.ok && failFast) aborted = true;
-          if (!r.ok) held = true;
+          if (!r.ok && (g.tier ?? 1) < stopTier) held = true; // only a cheaper group holds the browser stage back: a red browser group must not turn the browser groups still waiting for a slot into not-run
           pump();
         });
       }

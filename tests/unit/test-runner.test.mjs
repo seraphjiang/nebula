@@ -290,3 +290,9 @@ test("CLI: runs a manifest by DAG, writes logs, summary.json and junit.xml, exit
     assert.ok(JSON.parse(readFileSync(join(dir, "out/summary.json"), "utf8")).results.some((r) => r.status === "not-run"), "fail-fast reports groups that did not run");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("scheduler: a red browser group does not hold back the browser groups still waiting for a slot", async () => {
+  const g = expandManifest(doc([{ id: "b1", tier: 2, browser: true, weight: 9 }, { id: "b2", tier: 2, browser: true, weight: 8 }, { id: "b3", tier: 2, browser: true, weight: 7 }]));
+  const res = await schedule(g, { jobs: 9, stopTier: 2, capacity: () => ({ cpu: 99, browser: 1 }), exec: async (x) => ({ ok: x.id !== "b1", ms: 1 }) });
+  assert.deepEqual(Object.fromEntries(res.map((r) => [r.id, r.status])), { b1: "failed", b2: "passed", b3: "passed" });
+});
