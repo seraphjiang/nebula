@@ -19,7 +19,7 @@ import type { Explorer, State } from "./store";
 const tid = (s: string) => s.replace(/[^a-z0-9_-]/gi, "_");
 function useStore(x: Explorer): State {
   const [, bump] = useState(0);
-  useEffect(() => x.subscribe(() => bump((n) => n + 1)), [x]);
+  useEffect(() => { const off = x.subscribe(() => bump((n) => n + 1)); bump((n) => n + 1); return off; }, [x]); // X25.flake-6: a change between the first render and this subscription is not lost
   return x.get();
 }
 const fmtTime = (ms: number, span: number) => {
