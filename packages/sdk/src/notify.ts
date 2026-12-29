@@ -62,6 +62,12 @@ export const NOTIFY_TEMPLATES: readonly NotifyTemplate[] = [
   { id: "system.alert_rule_paused", class: "system", vars: { rule: { type: "string", max: 80, required: true }, link: { type: "link", required: true } } },
   { id: "system.alert_review", class: "system", vars: { group: { type: "string", max: 80, required: true }, link: { type: "link", required: true } } },
   { id: "system.alert_lagging", class: "system", vars: { count: { type: "int", required: true }, link: { type: "link", required: true } } },
+  { id: "center.submission_waiting", class: "workflow", vars: { extension: { type: "string", max: 80, required: true }, version: { type: "string", max: 40, required: true }, link: { type: "link", required: true } } },
+  { id: "center.submission_approved", class: "workflow", vars: { extension: { type: "string", max: 80, required: true }, version: { type: "string", max: 40, required: true }, link: { type: "link", required: true } } },
+  { id: "center.submission_rejected", class: "workflow", vars: { extension: { type: "string", max: 80, required: true }, version: { type: "string", max: 40, required: true }, link: { type: "link", required: true } } },
+  { id: "center.version_yanked", class: "workflow", vars: { extension: { type: "string", max: 80, required: true }, version: { type: "string", max: 40, required: true }, link: { type: "link", required: true } } },
+  { id: "center.version_revoked", class: "workflow", vars: { extension: { type: "string", max: 80, required: true }, version: { type: "string", max: 40, required: true }, link: { type: "link", required: true } } },
+  { id: "center.key_revoked", class: "workflow", vars: { link: { type: "link", required: true } } },
   { id: "system.channel_failing", class: "system", vars: { channel: { type: "string", max: 80, required: true }, failures: { type: "int", required: true }, link: { type: "link", required: true } } },
   { id: "test", class: "test", vars: {} },
 ];

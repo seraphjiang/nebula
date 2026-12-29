@@ -165,6 +165,20 @@ var Templates = map[string]Template{
 		Vars: map[string]VarSpec{"group": {VString, 80, nil, true}, "link": {VLink, 0, nil, true}}},
 	"system.alert_lagging": {ID: "system.alert_lagging", Class: ClassSystem, Title: "Alert evaluations are being skipped", Summary: "{{count}} alert evaluation(s) were skipped because the workspace is over its evaluation budget.",
 		Vars: map[string]VarSpec{"count": {VInt, 0, nil, true}, "link": {VLink, 0, nil, true}}},
+	// center events (X34.4d): link only. The text names the extension and version (both checked at submit); a reason, a publisher name or a
+	// contact never enters a message, the link leads to the page that shows them to people who may see them.
+	"center.submission_waiting": {ID: "center.submission_waiting", Class: ClassWorkflow, Title: "A submission waits for review", Summary: "{{extension}} {{version}} was submitted to the extension center and waits for review.",
+		Vars: map[string]VarSpec{"extension": {VString, 80, nil, true}, "version": {VString, 40, nil, true}, "link": {VLink, 0, nil, true}}},
+	"center.submission_approved": {ID: "center.submission_approved", Class: ClassWorkflow, Title: "A submission was approved", Summary: "{{extension}} {{version}} was approved.",
+		Vars: map[string]VarSpec{"extension": {VString, 80, nil, true}, "version": {VString, 40, nil, true}, "link": {VLink, 0, nil, true}}},
+	"center.submission_rejected": {ID: "center.submission_rejected", Class: ClassWorkflow, Title: "A submission was rejected", Summary: "{{extension}} {{version}} was rejected. Open the center to read why.",
+		Vars: map[string]VarSpec{"extension": {VString, 80, nil, true}, "version": {VString, 40, nil, true}, "link": {VLink, 0, nil, true}}},
+	"center.version_yanked": {ID: "center.version_yanked", Class: ClassWorkflow, Title: "A version was yanked", Summary: "{{extension}} {{version}} was yanked: it is hidden from new installs. Open the center for the reason.",
+		Vars: map[string]VarSpec{"extension": {VString, 80, nil, true}, "version": {VString, 40, nil, true}, "link": {VLink, 0, nil, true}}},
+	"center.version_revoked": {ID: "center.version_revoked", Class: ClassWorkflow, Title: "A version was revoked", Summary: "{{extension}} {{version}} was revoked: subscribers stop trusting it. Open the center for the reason.",
+		Vars: map[string]VarSpec{"extension": {VString, 80, nil, true}, "version": {VString, 40, nil, true}, "link": {VLink, 0, nil, true}}},
+	"center.key_revoked": {ID: "center.key_revoked", Class: ClassWorkflow, Title: "A publisher key was revoked", Summary: "A signing key was revoked and what it signed was taken out of use. Open the center to see which versions.",
+		Vars: map[string]VarSpec{"link": {VLink, 0, nil, true}}},
 	"test": {ID: "test", Class: ClassTest, Title: "Test notification", Summary: "This is a test message from Nebula. It carries no data.", Vars: map[string]VarSpec{}},
 }
 

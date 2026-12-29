@@ -190,7 +190,9 @@ func (s *Service) Yank(ctx context.Context, id, version string, req ReasonReques
 	if err != nil {
 		return nil, err
 	}
-	return s.mutate(ctx, "center.version.yank", id, version, map[string]any{"reason": reason}, func(tx *sql.Tx, p tenant.Principal, r vrow, admin bool) error {
+	var tn, pubID string
+	info, err := s.mutate(ctx, "center.version.yank", id, version, map[string]any{"reason": reason}, func(tx *sql.Tx, p tenant.Principal, r vrow, admin bool) error {
+		tn, pubID = p.TenantID, r.publisher
 		by := "publisher"
 		if admin {
 			by = "reviewer"
@@ -204,6 +206,10 @@ func (s *Service) Yank(ctx context.Context, id, version string, req ReasonReques
 		}
 		return nil
 	})
+	if err == nil {
+		s.tell(ctx, tn, "center.version_yanked:"+id+"@"+version, "center.version_yanked", id, version, pubID, false)
+	}
+	return info, err
 }
 
 // Unyank brings a yanked version back. What an administrator yanked only an administrator brings back; a suspended publisher cannot.
@@ -257,7 +263,9 @@ func (s *Service) Revoke(ctx context.Context, id, version string, req ReasonRequ
 	if err != nil {
 		return nil, err
 	}
-	return s.mutate(ctx, "center.version.revoke", id, version, map[string]any{"reason": reason}, func(tx *sql.Tx, p tenant.Principal, r vrow, admin bool) error {
+	var tn, pubID string
+	info, err := s.mutate(ctx, "center.version.revoke", id, version, map[string]any{"reason": reason}, func(tx *sql.Tx, p tenant.Principal, r vrow, admin bool) error {
+		tn, pubID = p.TenantID, r.publisher
 		by := "publisher"
 		if admin {
 			by = "reviewer"
@@ -271,4 +279,8 @@ func (s *Service) Revoke(ctx context.Context, id, version string, req ReasonRequ
 		}
 		return nil
 	})
+	if err == nil {
+		s.tell(ctx, tn, "center.version_revoked:"+id+"@"+version, "center.version_revoked", id, version, pubID, false)
+	}
+	return info, err
 }

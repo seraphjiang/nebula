@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"nebula.dev/nebula/core/server/center"
 	"os"
 	"strings"
 	"testing"
@@ -77,4 +79,12 @@ func TestShippedSlackManifestBecomesTheTestedChannelType(t *testing.T) {
 	if strings.TrimSpace(string(got)) != strings.TrimSpace(string(want)) {
 		t.Fatalf("toChannelType no longer produces the type the notify security tests run against:\n%s", got)
 	}
+}
+
+// X34.4d: a server without the notify module (the center profile) drops center notices without a panic.
+func TestCenterNoticesAreDroppedWithoutTheNotifyModule(t *testing.T) {
+	saved := currentNotify
+	currentNotify = nil
+	defer func() { currentNotify = saved }()
+	lateCenterNotifier{}.Notice(context.Background(), "T", center.Notice{Key: "k", Template: "center.key_revoked", Vars: map[string]any{"link": "/center"}})
 }
