@@ -110,6 +110,8 @@ The runtime enforcement is in `Server.execute`: after the scope check and valida
 
 Idempotency: the key includes the user, the credential and the operation, and the authorization check precedes the lookup (S-031).
 
+Tokens and the empty data source list (R91-02): at run time an API token with an empty `datasources` list reaches no data source (`MayUseDatasource`: empty is none, `*` is all). The revoke check (`tokenHeld`, P11-01) reads the empty list as `*` on purpose: an administrator who holds fewer data sources than all of them cannot revoke or list as revocable (`canRevoke: false`) a token whose list is empty. The check is stricter than the run time rule and never looser.
+
 ## 7. Caching, revocation, performance
 
 Tables: `authz_resources(tenant,type,id,owner,parent,created)`, `authz_grants(tenant,type,id,principal_kind,principal,level,granted_by,granted_at)`, `authz_groups`, `authz_group_members`, `authz_roles`, `authz_bindings`, `authz_epoch(tenant, n)`, `authz_history`. Resource rows live beside the data row (same transaction) so owner and ACL cannot diverge.

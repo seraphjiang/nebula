@@ -187,7 +187,8 @@ func (s *Service) Refresh(ctx context.Context) (RefreshResult, error) {
 				}
 				continue
 			}
-			if _, err := s.db.ExecContext(ctx, `INSERT OR REPLACE INTO revocations (registry, ext_id, version, reason, seen_at, signed) VALUES (?,?,?,?,?,?)`, r.Name(), rv.ID, rv.Version, rv.Reason, now, b2i(signed)); err != nil {
+			if _, err := s.db.ExecContext(ctx, `INSERT INTO revocations (registry, ext_id, version, reason, seen_at, signed) VALUES (?,?,?,?,?,?)
+				ON CONFLICT (registry, ext_id, version) DO UPDATE SET reason = excluded.reason, seen_at = excluded.seen_at, signed = MAX(signed, excluded.signed)`, r.Name(), rv.ID, rv.Version, rv.Reason, now, b2i(signed)); err != nil {
 				return res, err
 			}
 			// Remember the content too: the same bytes under another version string or from another registry stay refused.

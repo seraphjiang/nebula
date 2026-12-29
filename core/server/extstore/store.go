@@ -67,6 +67,10 @@ CREATE TABLE signer_pins (
 CREATE UNIQUE INDEX signer_pins_active ON signer_pins (tenant, ext_id) WHERE state = 'active';
 INSERT INTO signer_pins (tenant, ext_id, version, key_id, state, via, from_key, at)
   SELECT tenant, ext_id, version, signer, 'active', 'migrated', '', created_at FROM versions WHERE status = 'active' AND signer <> '';
+`, `
+-- R91-01: a row written before the signed flag was kept right (or before the upsert kept MAX(signed)) may stand for an advisory signed
+-- entry that a registry listed again unsigned. Its authority is unknown, so it is treated as signed: only a signed withdrawal lifts it.
+UPDATE revocations SET signed = 1 WHERE signed = 0;
 `}
 
 type Config struct {
