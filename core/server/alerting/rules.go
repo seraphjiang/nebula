@@ -70,7 +70,7 @@ func (s *Service) checkRule(ctx context.Context, p tenant.Principal, r *Rule) er
 		}
 		x.Datasource, x.SavedRev, x.SavedHash = sq.Datasource, sq.Revision, sq.ContentHash
 	}
-	if !canQuery(p, r.Expr) { // R72-05: writing a rule needs query on its data source, now
+	if !s.canQueryRef(ctx, p, r.Expr) { // R72-05: writing a rule needs query on its data source, now
 		return apierr.Forbidden("datasource_not_held", "you cannot write a rule on a data source you cannot query yourself", "Ask for the query right, or use another data source.")
 	}
 	return nil
@@ -420,7 +420,7 @@ func (s *Service) Instances(ctx context.Context, ruleID string) ([]InstanceView,
 	if err != nil {
 		return nil, apierr.Internal()
 	}
-	see := canQuery(p, row.Body.Expr)
+	see := s.canQueryRef(ctx, p, row.Body.Expr)
 	out := make([]InstanceView, 0, len(xs))
 	for _, x := range xs {
 		v := InstanceView{Fingerprint: x.Fingerprint, State: x.State, Since: x.Since, Ack: x.Ack}
@@ -451,7 +451,7 @@ func (s *Service) History(ctx context.Context, ruleID string, limit int) ([]Even
 	if limit < 1 || limit > 500 {
 		limit = 100
 	}
-	out, err := s.db.events(ctx, p.TenantID, ruleID, limit, canQuery(p, row.Body.Expr))
+	out, err := s.db.events(ctx, p.TenantID, ruleID, limit, s.canQueryRef(ctx, p, row.Body.Expr))
 	if err != nil {
 		return nil, apierr.Internal()
 	}

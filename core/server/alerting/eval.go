@@ -480,14 +480,14 @@ func (s *Service) prepare(ctx context.Context, tn string, rp tenant.Principal, r
 		return pr
 	}
 	pr.eff, pr.ap = eff, ap
-	if !canQuery(eff, rule.Expr) { // the rule's data source must be within what the author and the identity may still use
+	if !s.canQueryRef(ctx, eff, rule.Expr) { // the rule's data source must be within what the author and the identity may still use
 		pr.denied = "datasource_not_held"
 		return pr
 	}
 	e := rule.Expr
 	switch e.Kind {
 	case ExprQuery:
-		pr.req = QueryRequest{Datasource: e.Datasource, Language: e.Language, Text: e.Query, Params: e.Params}
+		pr.req = QueryRequest{Datasource: s.resolveDS(ctx, tn, e.Datasource), Language: e.Language, Text: e.Query, Params: e.Params}
 	case ExprSavedQuery:
 		if s.o.Saved == nil {
 			pr.failed = "saved_unavailable"
@@ -502,11 +502,11 @@ func (s *Service) prepare(ctx context.Context, tn string, rp tenant.Principal, r
 			pr.failed = "saved_query_changed" // approved at another content: nothing runs until a person approves the new one
 			return pr
 		}
-		if !canQuery(eff, Expr{Datasource: sq.Datasource}) {
+		if !s.canQueryRef(ctx, eff, Expr{Datasource: sq.Datasource}) {
 			pr.denied = "datasource_not_held"
 			return pr
 		}
-		pr.req = QueryRequest{Datasource: sq.Datasource, Language: sq.Language, Text: sq.Text, Params: sq.Params}
+		pr.req = QueryRequest{Datasource: s.resolveDS(ctx, tn, sq.Datasource), Language: sq.Language, Text: sq.Text, Params: sq.Params}
 	default: // anomaly rules need the detector (X34.3)
 		pr.failed = "kind_unavailable"
 		return pr
