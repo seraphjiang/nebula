@@ -16,6 +16,9 @@ function AddDialog({ api, onClose, onDone }: { api: NotifyApi; onClose: () => vo
   const [f, setF] = useState<ChannelForm>(emptyChannel());
   const [err, setErr] = useState<{ field: string; text: string } | null>(null);
   const [busy, setBusy] = useState(false); const [step, setStep] = useState("");
+  const [kinds, setKinds] = useState<Set<string> | null>(null); // the kinds that are installed; null while unknown
+  useEffect(() => { let live = true; void api.kinds().then((k) => { if (!live) return; setKinds(k); if (k) { const first = CHANNEL_TYPES.find((x) => k.has(x.id)); if (first && !k.has(f.type)) setF((x) => ({ ...x, type: first.id })); } }); return () => { live = false; }; }, []);
+  const offered = kinds ? CHANNEL_TYPES.filter((x) => kinds.has(x.id)) : CHANNEL_TYPES; // a kind whose extension is not installed is not offered
   const t = typeOf(f.type)!;
   const set = (k: keyof ChannelForm, v: string) => setF((x) => ({ ...x, [k]: v }));
   const at = (k: string) => (err?.field === k ? err.text : undefined);
@@ -32,16 +35,18 @@ function AddDialog({ api, onClose, onDone }: { api: NotifyApi; onClose: () => vo
       setStep("Approving what you entered"); made = await api.approve(made.id, (await api.channel(made.id)).hash);
       onDone(made, "");
     } catch (x) {
-      setF((v) => ({ ...v, secret: "" }));
+      if (made) setF((v) => ({ ...v, secret: "" })); // once the channel exists the secret is the vault's, not the form's; before that what was typed stays, so a failed try is not typed again
       if (made) onDone(made, `The channel was created but not finished: ${said(x).text} It stays off until you finish it from its row.`);
       else setErr({ field: "", text: said(x).text });
     } finally { setBusy(false); setStep(""); }
   };
   return (
     <Dialog open onClose={onClose} title="Add a channel" description="A channel is a place alerts and reports can be sent. Adding one does not send anything: you choose where alerts go afterwards."
-      actions={<><Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button><Button loading={busy} onClick={() => void go()} data-testid="channel-create">Add channel</Button></>}>
+      actions={<><Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button><Button loading={busy} disabled={kinds !== null && offered.length === 0} onClick={() => void go()} data-testid="channel-create">Add channel</Button></>}>
       <div class="ac-n-form" data-testid="channel-form">
-        <Select label="Kind" value={f.type} onChange={(e: Event) => set("type", (e.target as HTMLSelectElement).value)} options={CHANNEL_TYPES.map((x) => ({ value: x.id, label: x.label }))} data-testid="channel-type" />
+        <Select label="Kind" value={f.type} onChange={(e: Event) => set("type", (e.target as HTMLSelectElement).value)} options={offered.map((x) => ({ value: x.id, label: x.label }))} data-testid="channel-type" />
+        {kinds !== null && offered.length === 0 && <p class="ac-err" role="status" data-testid="channel-no-kinds">No channel extension is installed. Install Webhook, Slack or Email from the Store first.</p>}
+        {kinds !== null && offered.length > 0 && offered.length < CHANNEL_TYPES.length && <p class="ac-note" data-testid="channel-missing">Not installed, so not offered here: {CHANNEL_TYPES.filter((x) => !kinds.has(x.id)).map((x) => x.label).join(", ")}.</p>}
         <p class="ac-note" data-testid="channel-note">{t.note}</p>
         <Input label="Name" value={f.name} maxLength={80} onInput={(e: Event) => set("name", (e.target as HTMLInputElement).value)} error={at("name")} data-testid="channel-name" />
         {t.host && <Input label={t.id === "nebula.notify.email" ? "SMTP relay" : "Host"} hint={t.id === "nebula.notify.email" ? "For example smtp.example.com" : "Only the name, for example hooks.example.com"} value={f.host} onInput={(e: Event) => set("host", (e.target as HTMLInputElement).value)} error={at("host")} data-testid="channel-host" />}
@@ -61,7 +66,7 @@ function SecretDialog({ ch, api, onClose, onDone }: { ch: Channel; api: NotifyAp
   const go = async () => {
     if (!v.trim()) { setErr(`${t?.secretLabel ?? "The secret"} is needed.`); return; }
     setBusy(true); setErr("");
-    try { await api.setSecret(ch.id, t?.slot ?? "target", v.trim()); setV(""); onDone(); } catch (x) { setV(""); setErr(said(x).text); } finally { setBusy(false); }
+    try { await api.setSecret(ch.id, t?.slot ?? "target", v.trim()); setV(""); onDone(); } catch (x) { setErr(said(x).text); } finally { setBusy(false); }
   };
   return (
     <Dialog open onClose={onClose} title={`Set the ${t?.secretLabel.toLowerCase() ?? "secret"} of "${ch.name}"`} description="The old value is replaced and is never shown. A channel with a new secret needs approval before it sends again."

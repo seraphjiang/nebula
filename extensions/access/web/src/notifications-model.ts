@@ -16,7 +16,7 @@ export interface Delivery { id: string; status: string; reason?: string; httpSta
 export type TypeId = "nebula.notify.webhook" | "nebula.notify.slack" | "nebula.notify.email";
 export interface ChannelType { id: TypeId; label: string; host: boolean; port: boolean; from: boolean; slot: string; secretLabel: string; secretHint: string; domains: boolean; note: string }
 export const CHANNEL_TYPES: ChannelType[] = [
-  { id: "nebula.notify.webhook", label: "Webhook", host: true, port: false, from: false, slot: "target", secretLabel: "Webhook URL", secretHint: "The full https address that receives the message. It is kept in the vault and never shown again.", domains: false, note: "Nebula posts a short JSON message to one host. The host must be public: internal addresses are refused." },
+  { id: "nebula.notify.webhook", label: "Webhook", host: false, port: false, from: false, slot: "target", secretLabel: "Webhook URL", secretHint: "The full https address that receives the message. It is kept in the vault and never shown again.", domains: false, note: "Nebula posts a short JSON message to one host. The host must be public: internal addresses are refused." },
   { id: "nebula.notify.slack", label: "Slack", host: false, port: false, from: false, slot: "target", secretLabel: "Slack incoming webhook URL", secretHint: "From Slack: Apps, Incoming Webhooks. It starts with https://hooks.slack.com/. It is kept in the vault and never shown again.", domains: false, note: "Messages go to hooks.slack.com, to the one channel the webhook was made for." },
   { id: "nebula.notify.email", label: "Email (SMTP)", host: true, port: true, from: true, slot: "login", secretLabel: "SMTP login (user:password)", secretHint: "The user name and password of the relay, separated by a colon. They are kept in the vault and never shown again.", domains: true, note: "Mail goes through one SMTP relay over TLS: port 465, or 587 with STARTTLS. Port 25 and plain text are refused. Only addresses on the allowed domains are mailed." },
 ];
@@ -65,12 +65,14 @@ export function checkChannel(f: ChannelForm): { field: keyof ChannelForm; text: 
   const s = f.secret.trim();
   if (!s) return { field: "secret", text: t.secretLabel + " is needed, or the channel cannot send." };
   if (t.id === "nebula.notify.slack" && !/^https:\/\/hooks\.slack\.com\//.test(s)) return { field: "secret", text: "A Slack webhook starts with https://hooks.slack.com/." };
-  if (t.id === "nebula.notify.webhook" && !/^https:\/\/[^\s]+$/.test(s)) return { field: "secret", text: "The webhook address has to start with https://." };
+  if (t.id === "nebula.notify.webhook" && (!/^https:\/\/[^\s]+$/.test(s) || !HOST.test(hostOf(f)))) return { field: "secret", text: "The webhook address has to start with https:// and name a host, for example https://hooks.example.com/notify." };
   if (t.id === "nebula.notify.email" && !/^[^:\s]+:\S+$/.test(s)) return { field: "secret", text: "Write the login as user:password." };
   return null;
 }
 export const splitList = (v: string): string[] => v.split(/[,\s]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
-export const createBody = (f: ChannelForm) => { const t = typeOf(f.type)!; return { name: f.name.trim(), type: f.type, ...(t.id === "nebula.notify.slack" ? {} : { host: f.host.trim() }), ...(t.port ? { config: { port: f.port, from: f.from.trim() } } : {}) }; };
+/** X25.p13-7: the host a webhook posts to is the one in its address: it is asked once (the address), never twice. */
+export const hostOf = (f: ChannelForm): string => { if (f.type !== "nebula.notify.webhook") return f.host.trim(); try { return new URL(f.secret.trim()).hostname; } catch { return ""; } };
+export const createBody = (f: ChannelForm) => { const t = typeOf(f.type)!; return { name: f.name.trim(), type: f.type, ...(t.id === "nebula.notify.slack" ? {} : { host: hostOf(f) }), ...(t.port ? { config: { port: f.port, from: f.from.trim() } } : {}) }; };
 
 // ---- routing ----
 /** The simple editor sets where the default receiver sends; routes it does not touch stay as they are. */
@@ -100,7 +102,7 @@ export const said = (e: unknown): { code: string; text: string; final: boolean }
     const t = x.message.trim().replace(/^./, (ch) => ch.toUpperCase()); const h = x.hint ? " " + x.hint.trim().replace(/^./, (ch) => ch.toUpperCase()) : "";
     return { code: c, text: (/[.!?]$/.test(t) ? t : t + ".") + h, final: true };
   }
-  return approvalSaid(e);
+  const a = approvalSaid(e); return { ...a, text: /[.!?]$/.test(a.text.trim()) ? a.text : a.text.trim() + "." };
 };
 
 type Json = Record<string, unknown>;
@@ -118,6 +120,8 @@ export function createNotifyApi(ctx: ExtensionContext) {
   };
   const C = "/v1/notify/channels", e = encodeURIComponent;
   return {
+    /** The channel kinds whose extension is installed (X25.p13-7); null when the list cannot be read (then every kind is offered and the server decides). */
+    kinds: async (): Promise<Set<string> | null> => { try { return new Set(((await call<{ items?: { id: string; state: string }[] }>("GET", "/v1/extensions?limit=100")).items ?? []).filter((x) => x.state !== "revoked").map((x) => x.id)); } catch { return null; } },
     channels: async () => ((await call<{ items?: Channel[] }>("GET", C)).items ?? []),
     channel: (id: string) => call<Channel>("GET", `${C}/${e(id)}`),
     checkCreate: (b: unknown) => call<Channel>("POST", C + "?dryRun=true", b),

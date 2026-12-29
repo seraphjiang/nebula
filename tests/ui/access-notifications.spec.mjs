@@ -74,9 +74,11 @@ test.describe("Access: notifications", () => {
     await o.page.getByTestId("channel-create").click();
     await expect(o.page.getByRole("dialog")).toContainText("3 to 80 characters");
     await o.page.getByTestId("channel-name").fill("Ops hook");
-    await o.page.getByTestId("channel-host").fill("https://hooks.example.com/x");
+    await expect(o.page.getByTestId("channel-host")).toHaveCount(0); // X25.p13-7: a webhook names its host once, in its address
+    await o.page.getByTestId("channel-secret").fill("http://hooks.example.com/x");
     await o.page.getByTestId("channel-create").click();
-    await expect(o.page.getByRole("dialog")).toContainText("only the host name");
+    await expect(o.page.getByRole("dialog")).toContainText("has to start with https://");
+    await o.page.getByTestId("channel-secret").fill("");
     await o.page.getByTestId("channel-type").selectOption("nebula.notify.slack");
     await expect(o.page.getByTestId("channel-host")).toHaveCount(0); // Slack sends to its own host
     await o.page.getByTestId("channel-secret").fill("https://evil.example/x");
@@ -92,11 +94,24 @@ test.describe("Access: notifications", () => {
     await o.context.close();
   });
 
+  test("X25.p13-7: a failed submit keeps what was typed and ends its sentence; the kinds offered are the installed ones", async ({ browser }) => {
+    const o = await open(browser);
+    await o.page.route(/\/v1\/notify\/channels\?dryRun=true/, (r) => r.fulfill({ status: 422, contentType: "application/json", body: JSON.stringify({ error: { code: "invalid", message: "The server cannot use that address" } }) }));
+    await o.page.getByTestId("channel-add").click();
+    await expect(o.page.getByTestId("channel-type").locator("option")).toHaveCount(3); // all three are installed here
+    await o.page.getByTestId("channel-name").fill("Ops hook");
+    await o.page.getByTestId("channel-secret").fill(SECRET);
+    await o.page.getByTestId("channel-create").click();
+    await expect(o.page.getByTestId("channel-error")).toHaveText(/address\.$/);
+    await expect(o.page.getByTestId("channel-secret")).toHaveValue(SECRET);
+    await expect(o.page.getByTestId("channel-name")).toHaveValue("Ops hook");
+    await o.context.close();
+  });
+
   test("a webhook channel is added: checked, created, secret stored, approved, and the secret is never shown", async ({ browser }, testInfo) => {
     const o = await open(browser);
     await o.page.getByTestId("channel-add").click();
     await o.page.getByTestId("channel-name").fill("Ops hook");
-    await o.page.getByTestId("channel-host").fill("example.com");
     await expect(o.page.getByTestId("channel-secret")).toHaveAttribute("type", "password");
     await o.page.getByTestId("channel-secret").fill(SECRET);
     await o.page.getByTestId("channel-create").click();
