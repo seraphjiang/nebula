@@ -141,7 +141,7 @@ func putServer(e *env, token, name string, body any) resp {
 func TestMcpServerConfigAPI(t *testing.T) {
 	f := newFakeMCP(t)
 	e := newEnv(t, &Scripted{}, func(c *Config) { c.MCPAllowHosts = []string{f.host()} })
-	good := map[string]any{"url": f.URL + "/mcp", "tokenEnv": "NEBULA_MCP_TOKEN_A_DOCS"}
+	good := map[string]any{"url": f.URL + "/mcp", "tokenEnv": tokenA}
 	e.want(putServer(e, "user-a", "docs", good), 403, "insufficient_scope")
 	e.want(putServer(e, "", "docs", good), 401, "")
 	e.want(putServer(e, "admin-a", "docs", map[string]any{"url": "https://evil.example.com/mcp"}), 422, "mcp_url_refused")
@@ -155,7 +155,7 @@ func TestMcpServerConfigAPI(t *testing.T) {
 		t.Error("dryRun saved something")
 	}
 	r := e.want(putServer(e, "admin-a", "docs", good), 200, "")
-	if r.JSON["approval"] != "always" || r.JSON["enabled"] != true || r.JSON["tokenEnv"] != "NEBULA_MCP_TOKEN_A_DOCS" {
+	if r.JSON["approval"] != "always" || r.JSON["enabled"] != true || r.JSON["tokenEnv"] != tokenA {
 		t.Errorf("%s", r.Raw)
 	}
 	if strings.Contains(string(r.Raw), "secret") {
@@ -196,7 +196,7 @@ func useExternal(t *testing.T, sse bool, mut func(*fakeMCP, map[string]any), ste
 	f := newFakeMCP(t)
 	f.sse = sse
 	f.wantAuth = "Bearer ext-token-123456"
-	cfg := map[string]any{"url": f.URL + "/mcp", "tokenEnv": "NEBULA_MCP_TOKEN_A_DOCS", "proxyTools": []string{"search", "delete.all"}}
+	cfg := map[string]any{"url": f.URL + "/mcp", "tokenEnv": tokenA, "proxyTools": []string{"search", "delete.all"}}
 	if mut != nil {
 		mut(f, cfg)
 	}
@@ -204,7 +204,7 @@ func useExternal(t *testing.T, sse bool, mut func(*fakeMCP, map[string]any), ste
 		c.MCPAllowHosts = []string{f.host()}
 		c.MCPProxyHTTPClient = netguard.NewClient(netguard.Options{AllowLoopback: true, Timeout: 5 * time.Second}) // the fake listens on loopback
 		c.Getenv = func(k string) string {
-			if k == "NEBULA_MCP_TOKEN_A_DOCS" {
+			if k == tokenA {
 				return "ext-token-123456"
 			}
 			return "WRONG-secret-must-not-be-sent"

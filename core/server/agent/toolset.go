@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"regexp"
+	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"nebula.dev/nebula/core/server/tenant"
 )
@@ -83,7 +86,7 @@ func (s *Service) buildToolSet(ctx context.Context, p tenant.Principal) *toolSet
 		if !srv.Enabled || len(srv.ProxyTools) == 0 {
 			continue
 		}
-		list, err := s.ProxyListTools(pctx, srv.Name)
+		list, err := s.cachedProxyList(pctx, p, srv)
 		if err != nil {
 			s.log.Warn("agent: mcp server unavailable", "server", srv.Name, "err", err)
 			continue
@@ -114,4 +117,41 @@ func WrapToolResult(tool, callID, content string) string {
 func quoteAttr(s string) string {
 	b, _ := json.Marshal(s)
 	return strings.ReplaceAll(string(b), "<", "\\u003c")
+}
+
+// listCacheTTL is how long one person's tool list of one server is reused by the agent (R111-02), so a few runs a minute do not spend the
+// proxy rate on listing. The key holds the server's config version (UpdatedAt): saving the server drops the entry. A stale list can only
+// offer a tool that was removed from proxyTools within the last 45 s: the call itself is checked again by ProxyCallTool, which stays authoritative.
+const listCacheTTL = 45 * time.Second
+
+type listEntry struct {
+	list *ProxyList
+	at   time.Time
+}
+
+type listCache struct {
+	mu sync.Mutex
+	m  map[string]listEntry
+}
+
+func (s *Service) cachedProxyList(ctx context.Context, p tenant.Principal, srv McpServer) (*ProxyList, error) {
+	key := p.TenantID + "\x00" + p.UserID + "\x00" + srv.Name + "\x00" + strconv.FormatInt(srv.UpdatedAt.UnixNano(), 10)
+	now := s.cfg.Now()
+	s.lists.mu.Lock()
+	if e, ok := s.lists.m[key]; ok && now.Sub(e.at) < listCacheTTL {
+		s.lists.mu.Unlock()
+		return e.list, nil
+	}
+	s.lists.mu.Unlock()
+	list, err := s.ProxyListTools(ctx, srv.Name)
+	if err != nil {
+		return nil, err
+	}
+	s.lists.mu.Lock()
+	defer s.lists.mu.Unlock()
+	if s.lists.m == nil || len(s.lists.m) > 2000 {
+		s.lists.m = map[string]listEntry{}
+	}
+	s.lists.m[key] = listEntry{list: list, at: now}
+	return list, nil
 }

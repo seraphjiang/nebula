@@ -13,6 +13,8 @@ import (
 	"nebula.dev/nebula/core/server/connector/netguard"
 )
 
+var tokenA = TokenEnvPrefix("A") + "DOCS"
+
 const proxyToken = "ext-token-123456"
 
 // proxyEnv starts the gateway with a fake MCP server configured as server "docs" for tenant A. allow is the proxyTools list.
@@ -23,7 +25,7 @@ func proxyEnv(t *testing.T, allow []string, mut func(*fakeMCP, *Config)) (*env, 
 	e := newEnv(t, &Scripted{}, func(c *Config) {
 		c.MCPAllowHosts = []string{f.host()}
 		c.Getenv = func(k string) string {
-			if k == "NEBULA_MCP_TOKEN_A_DOCS" {
+			if k == tokenA {
 				return proxyToken
 			}
 			return ""
@@ -36,7 +38,7 @@ func proxyEnv(t *testing.T, allow []string, mut func(*fakeMCP, *Config)) (*env, 
 	if allow == nil {
 		allow = []string{}
 	}
-	e.want(putServer(e, "admin-a", "docs", map[string]any{"url": f.URL + "/mcp", "tokenEnv": "NEBULA_MCP_TOKEN_A_DOCS", "proxyTools": allow}), 200, "")
+	e.want(putServer(e, "admin-a", "docs", map[string]any{"url": f.URL + "/mcp", "tokenEnv": tokenA, "proxyTools": allow}), 200, "")
 	return e, f
 }
 
@@ -296,14 +298,14 @@ func TestTokenEnvIsBoundToTheWorkspace(t *testing.T) {
 	body := func(env string) map[string]any {
 		return map[string]any{"url": f.URL + "/mcp", "tokenEnv": env, "proxyTools": []string{"search"}}
 	}
-	e.want(putServer(e, "admin-a", "x", body("NEBULA_MCP_TOKEN_DOCS")), 422, "validation_failed")   // no tenant in the name
-	e.want(putServer(e, "admin-a", "x", body("NEBULA_MCP_TOKEN_B_DOCS")), 422, "validation_failed") // another tenant's prefix
-	e.want(putServer(e, "admin-a", "x", body("NEBULA_MCP_TOKEN_A_")), 422, "validation_failed")
-	if TokenEnvPrefix("A") != "NEBULA_MCP_TOKEN_A_" || TokenEnvPrefix("acme-1.x") != "NEBULA_MCP_TOKEN_ACME_1_X_" {
-		t.Error(TokenEnvPrefix("acme-1.x"))
+	e.want(putServer(e, "admin-a", "x", body("NEBULA_MCP_TOKEN_DOCS")), 422, "validation_failed")    // no tenant in the name
+	e.want(putServer(e, "admin-a", "x", body(TokenEnvPrefix("B")+"DOCS")), 422, "validation_failed") // another tenant's prefix
+	e.want(putServer(e, "admin-a", "x", body(TokenEnvPrefix("A"))), 422, "validation_failed")
+	if TokenEnvPrefix("A") != "NEBULA_MCP_TOKEN_IE_" {
+		t.Error(TokenEnvPrefix("A"))
 	}
 	// tenant B cannot take the variable tenant A's server uses, even with a name that has B's prefix shape
-	e.want(putServer(e, "admin-b", "docs", body("NEBULA_MCP_TOKEN_A_DOCS")), 422, "validation_failed")
+	e.want(putServer(e, "admin-b", "docs", body(tokenA)), 422, "validation_failed")
 	// a stored config that names a variable of another workspace (older config, or a prefix collision) is refused at call time and sends no token
 	e.svc.db.sql.Exec(`UPDATE mcp_servers SET token_env='NEBULA_MCP_TOKEN_DOCS' WHERE tenant_id='A'`)
 	sent := false
@@ -317,8 +319,8 @@ func TestTokenEnvIsBoundToTheWorkspace(t *testing.T) {
 		t.Errorf("%v", rows[len(rows)-1].Detail)
 	}
 	// a variable named by two workspaces is refused for both
-	e.svc.db.sql.Exec(`UPDATE mcp_servers SET token_env='NEBULA_MCP_TOKEN_A_DOCS' WHERE tenant_id='A'`)
-	e.svc.db.sql.Exec(`INSERT INTO mcp_servers(tenant_id,name,url,token_env,approval,enabled,tool_allowlist,proxy_tools,updated_at) VALUES('B','docs','` + f.URL + `/mcp','NEBULA_MCP_TOKEN_A_DOCS','always',1,'[]','["search"]','2026-01-01T00:00:00Z')`)
+	e.svc.db.sql.Exec(`UPDATE mcp_servers SET token_env='` + tokenA + `' WHERE tenant_id='A'`)
+	e.svc.db.sql.Exec(`INSERT INTO mcp_servers(tenant_id,name,url,token_env,approval,enabled,tool_allowlist,proxy_tools,updated_at) VALUES('B','docs','` + f.URL + `/mcp','` + tokenA + `','always',1,'[]','["search"]','2026-01-01T00:00:00Z')`)
 	e.want(mcpCall(e, "mcp-a", "docs", "search", nil), 403, "mcp_token_env_refused")
 	e.want(mcpCall(e, "mcp-b", "docs", "search", nil), 403, "mcp_token_env_refused")
 }
@@ -385,5 +387,49 @@ func TestProxyRateLimitPerPerson(t *testing.T) {
 	}
 	if l.allow("t\x00u1", 3, now) || !l.allow("t\x00u2", 3, now) || !l.allow("t\x00u1", 3, now.Add(61*time.Second)) {
 		t.Error("window")
+	}
+}
+
+// R111-01: the prefix is prefix-free, so a workspace can never name a variable that belongs to another one.
+func TestTokenEnvPrefixesArePrefixFree(t *testing.T) {
+	ids := []string{"a", "a-b", "a.b", "a_b", "acme", "acme-staging", "acme_staging", "ACME", "t1", "t10", ""}
+	seen := map[string]string{}
+	for _, id := range ids {
+		p := TokenEnvPrefix(id)
+		if !tokenEnvRe.MatchString(p + "X") {
+			t.Errorf("%q: %q is not a valid variable name", id, p)
+		}
+		if other, dup := seen[p]; dup {
+			t.Errorf("%q and %q share the prefix %s", id, other, p)
+		}
+		seen[p] = id
+	}
+	for a, ida := range seen {
+		for b, idb := range seen {
+			if a != b && strings.HasPrefix(b, a) {
+				t.Errorf("the prefix of %q is the start of the prefix of %q", ida, idb)
+			}
+		}
+	}
+	// acme cannot name acme-staging's variable even before staging saves a server
+	e, f := proxyEnv(t, []string{"search"}, nil)
+	staging := TokenEnvPrefix("acme-staging") + "DOCS"
+	for _, tn := range []string{"A", "acme"} {
+		pre := TokenEnvPrefix(tn)
+		if strings.HasPrefix(staging, pre) {
+			t.Errorf("%s is a prefix of %s", pre, staging)
+		}
+	}
+	e.want(putServer(e, "admin-a", "x", map[string]any{"url": f.URL + "/mcp", "tokenEnv": staging, "proxyTools": []string{"search"}}), 422, "validation_failed")
+	if err := e.svc.checkTokenEnv(t.Context(), "acme", staging); err == nil {
+		t.Error("acme may name acme-staging's variable")
+	}
+	if err := e.svc.checkTokenEnv(t.Context(), "acme-staging", staging); err != nil {
+		t.Error(err)
+	}
+	// the legacy name (previous format) is refused with the exact new prefix in the hint
+	r := putServer(e, "admin-a", "x", map[string]any{"url": f.URL + "/mcp", "tokenEnv": "NEBULA_MCP_TOKEN_A_DOCS"})
+	if r.Status != 422 || !strings.Contains(string(r.Raw), TokenEnvPrefix("A")) {
+		t.Errorf("%d %s", r.Status, r.Raw)
 	}
 }

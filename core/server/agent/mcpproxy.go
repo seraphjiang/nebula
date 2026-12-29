@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"encoding/base32"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -233,21 +234,14 @@ func (s *Service) argsDigest(ctx context.Context, tenantID string, args map[stri
 	return len(raw), hex.EncodeToString(m.Sum(nil)[:16])
 }
 
-// TokenEnvPrefix is the start of every token variable name of a workspace: NEBULA_MCP_TOKEN_<TENANT>_ with the tenant id upper cased and every
-// character outside A-Z and 0-9 turned into an underscore (R110-01). The environment is shared by all workspaces, so a name carries its owner.
+// TokenEnvPrefix is the start of every token variable name of a workspace: NEBULA_MCP_TOKEN_<BASE32 OF THE TENANT ID>_ (R110-01, R111-01). The
+// environment is shared by all workspaces, so a name carries its owner. The encoding uses A-Z and 2-7 only, so it never contains the
+// terminating underscore: no workspace's prefix is the start of another's, and ids like a-b, a.b and a_b get different prefixes.
 func TokenEnvPrefix(tenantID string) string {
-	var b strings.Builder
-	b.WriteString("NEBULA_MCP_TOKEN_")
-	for _, r := range strings.ToUpper(tenantID) {
-		if (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') {
-			b.WriteRune(r)
-		} else {
-			b.WriteByte('_')
-		}
-	}
-	b.WriteByte('_')
-	return b.String()
+	return "NEBULA_MCP_TOKEN_" + tokenEnvEnc.EncodeToString([]byte(tenantID)) + "_"
 }
+
+var tokenEnvEnc = base32.StdEncoding.WithPadding(base32.NoPadding)
 
 // checkTokenEnv refuses a variable that is not bound to the tenant or that a server of another tenant also names. Run on save and on every use.
 func (s *Service) checkTokenEnv(ctx context.Context, tenantID, name string) error {

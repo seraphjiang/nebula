@@ -103,6 +103,7 @@ type Service struct {
 	waiters map[string]chan struct{}
 
 	proxy proxyLimiter
+	lists listCache
 }
 
 // New opens the module database in dir (empty: in-memory) and returns the service.

@@ -119,7 +119,7 @@ func TestAgentRefusalAtCallTimeIsAPlainError(t *testing.T) {
 	st := e.send("mcp-a", sid, "go")
 	ar := st.until("approval_request")
 	// while the person decides, the administrator takes the tool off the list
-	e.want(putServer(e, "admin-a", "docs", map[string]any{"url": f.URL + "/mcp", "tokenEnv": "NEBULA_MCP_TOKEN_A_DOCS", "proxyTools": []string{}}), 200, "")
+	e.want(putServer(e, "admin-a", "docs", map[string]any{"url": f.URL + "/mcp", "tokenEnv": tokenA, "proxyTools": []string{}}), 200, "")
 	e.want(e.resolve("mcp-a", sid, ar["approvalId"].(string), "approve", ""), 204, "")
 	r := find(st.all(), "tool_result")
 	if len(r) != 1 || r[0]["error"] == nil || len(f.calls()) != 0 {
@@ -151,5 +151,76 @@ func TestAgentExternalToolsFollowTheEgressGuard(t *testing.T) {
 	list, _ := proxyCallRows(t, e, "A")
 	if len(list) != 1 || list[0].Detail["reason"] != "egress_blocked" {
 		t.Errorf("rows: %+v", list)
+	}
+}
+
+func addServers(t *testing.T, e *env, f *fakeMCP, names ...string) {
+	t.Helper()
+	for _, n := range names {
+		e.want(putServer(e, "admin-a", n, map[string]any{"url": f.URL + "/mcp", "tokenEnv": tokenA, "proxyTools": []string{"search", "delete.all"}}), 200, "")
+	}
+}
+
+// R111-02: listing does not spend the person's rate; ten runs a minute with three servers keep their tools.
+func TestAgentToolListIsCached(t *testing.T) {
+	steps := make([]Step, 12)
+	for i := range steps {
+		steps[i] = Step{Text: "x"}
+	}
+	e, f, _ := useExternal(t, false, func(_ *fakeMCP, cfg map[string]any) { cfg["tokenEnv"] = tokenA }, steps)
+	// the shared env gives the token to every name; the fake only checks the bearer value
+	addServers(t, e, f, "docs2", "docs3")
+	e.svc.cfg.MCPProxyRatePerMinute = 5
+	for i := 0; i < 10; i++ {
+		e.send("mcp-a", e.newSession("mcp-a"), "go").all()
+		if got := offeredExternal(e, i); len(got) != 6 {
+			t.Fatalf("run %d offered %v", i, got)
+		}
+	}
+	list, _ := proxyCallRows(t, e, "A")
+	if len(list) != 3 {
+		t.Errorf("one list per server, not one per run: %d rows", len(list))
+	}
+}
+
+// The cache never decides a call: a tool removed from proxyTools without a config version change is still refused at call time.
+func TestAgentStaleListCannotCallARemovedTool(t *testing.T) {
+	e, f, sid := useExternal(t, false, nil, []Step{{Text: "x"}, {Calls: []ToolCall{call("c1", "mcp__docs__search", map[string]any{})}}, {Text: "done"}})
+	e.send("mcp-a", e.newSession("mcp-a"), "warm the cache").all()
+	e.svc.db.sql.Exec(`UPDATE mcp_servers SET proxy_tools='["delete.all"]' WHERE tenant_id='A'`) // same updated_at: the cached entry stays
+	st := e.send("mcp-a", sid, "go")
+	ar := st.until("approval_request")
+	e.want(e.resolve("mcp-a", sid, ar["approvalId"].(string), "approve", ""), 204, "")
+	r := find(st.all(), "tool_result")
+	if got := offeredExternal(e, 1); len(got) == 0 {
+		t.Fatalf("the test needs the stale list to offer the tool")
+	}
+	if len(r) != 1 || r[0]["error"] == nil || len(f.calls()) != 0 {
+		t.Errorf("a removed tool ran: %v %v", r, f.calls())
+	}
+	// saving the server changes its version: the next run does not offer it at all
+	e.want(putServer(e, "admin-a", "docs", map[string]any{"url": f.URL + "/mcp", "tokenEnv": tokenA, "proxyTools": []string{"delete.all"}}), 200, "")
+	e.send("mcp-a", e.newSession("mcp-a"), "again").all()
+	if got := offeredExternal(e, 3); len(got) != 1 || got[0] != "mcp__docs__delete_all" {
+		t.Errorf("offered after the config changed: %v", got)
+	}
+}
+
+// R111-03: no scope means no tools and no audit noise (two servers); a spent rate bucket is the warning path, not a panic.
+func TestAgentWithoutScopeLeavesNoRowsAndRateLimitIsGraceful(t *testing.T) {
+	e, f, _ := useExternal(t, false, nil, []Step{{Text: "x"}, {Text: "x"}})
+	addServers(t, e, f, "docs2")
+	e.send("user-a", e.newSession("user-a"), "go").all()
+	if got := offeredExternal(e, 0); len(got) != 0 {
+		t.Errorf("offered %v", got)
+	}
+	if rows := proxyRows(t, e, "A"); len(rows) != 0 {
+		t.Errorf("a person without mcp:call left rows: %+v", rows)
+	}
+	e.svc.cfg.MCPProxyRatePerMinute = 1
+	e.want(e.do("GET", "/v1/agent/mcp-servers/docs/tools", "mcp-a", nil), 200, "") // spends the bucket
+	e.send("mcp-a", e.newSession("mcp-a"), "go").all()
+	if got := offeredExternal(e, 1); len(got) != 0 {
+		t.Errorf("offered %v while rate limited", got)
 	}
 }
