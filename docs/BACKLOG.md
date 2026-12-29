@@ -1246,3 +1246,8 @@ Open from earlier, still true: P13-14/P12-10 (rule dialog "Choose..." and "Limit
 - [x] R106-04 (nit): a prefilled draft from an extension has no attribution although the event carries `from`. Show "Suggested by <extension>". Done: the composer shows "Suggested by <extension name>" (plain text) until the draft is sent; core drafts show nothing.
 - [x] X25.flake-8: `TestManagedShareeWriteKeepsOwnersAlias` replaced the first "v1" in the document, which is inside the random stored id about 1 time in 100; it now replaces the name field. (A test bug, not a product bug; 400 runs pass.)
 - [ ] X25.flake-9: e2e-kit `testkit` server start can lose the free port it picked to another process under load ("address already in use"); passes alone. Not fixed yet: the testkit should retry the start on a new port.
+
+### Reviewer pass 107
+- [ ] R107-01 (minor, security): any extension can listen to `core.*` topics with no permission; `core.agent.ask` carries the text the person typed in the palette and other extensions' prompts. Fix: do not carry the prompt on the bus (call a direct shell function), and replace the open `core.*` rule in `canOn` with a short allow-list.
+- [ ] R107-02 (minor, security): the `ask` handed to a slash command is never revoked and has no count limit; an extension with `agent:contribute` and a slash command can keep it and send messages later or in a loop as the person. Fix: valid only while that command's `run` is pending, at most once.
+- [ ] R107-03 (nit): `s.lastID` is never pruned, and event ids restart at 0 after a server restart, so a stale pre-restart id can again silently skip events. Fix: seed ids from a boot epoch (or time) and prune with the session.
