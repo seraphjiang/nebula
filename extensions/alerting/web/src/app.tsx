@@ -7,7 +7,7 @@ import { ErrorState } from "@nebula/ui/data";
 import { HelpLink } from "../../../_shared/src/help-link";
 import { ago } from "../../../_shared/src/ago";
 import {
-  ATTENTION, FOR_CHOICES, OP_CHOICES, REDUCE_CHOICES, SEVERITY, SILENCE_HOURS, WINDOW_CHOICES, checkPause, checkRule, checkSilence, conditionText, emptyRule, groupState, instanceState,
+  ATTENTION, FOR_CHOICES, OP_CHOICES, REDUCE_CHOICES, SEVERITY, SILENCE_HOURS, WINDOW_CHOICES, checkPause, checkRule, checkSilence, conditionText, emptyRule, groupState, instanceState, coverage,
   labelsText, needsApproval, prefill, queryText, ruleInput, ruleState, said, stamp, until, type AlertEvent, type Can, type Group, type Instance, type Rule, type RuleForm, type Said, type Silence,
 } from "./model";
 import type { Api } from "./store";
@@ -74,19 +74,29 @@ function AckDialog({ inst, rules, api, onClose, onDone }: { inst: Instance; rule
   );
 }
 
-function AlertsTab({ data, can, api, reload }: { data: Data; can: Can; api: Api; reload: () => void }) {
+function AlertsTab({ data, can, api, reload, go, toTab }: { data: Data; can: Can; api: Api; reload: () => void; go: (path: string) => void; toTab: (t: string) => void }) {
   const [all, setAll] = useState(false);
   const [ack, setAck] = useState<Instance | null>(null);
   const [hist, setHist] = useState<Rule | null>(null);
   const shown = data.instances.filter((i) => all || ATTENTION.has(i.state));
   const firing = data.instances.filter((i) => i.state === "firing").length;
+  const cov = coverage(data.groups, data.rules);
+  const quiet = cov.kind === "ok" ? "Nothing is firing." : cov.kind === "partial" ? "Nothing is firing among the rules that are checked." : "Nothing is being checked yet.";
   return (
     <div class="al-stack" data-testid="tab-alerts">
+      {cov.kind !== "ok" && (
+        <div data-testid="coverage" data-kind={cov.kind}>
+          <Alert tone="warning" title={cov.kind === "none" ? "No rule group exists, so nothing is being checked" : cov.kind === "waiting" ? `${cov.waiting.length === 1 ? "A group waits" : cov.waiting.length + " groups wait"} for approval, so nothing is being checked` : cov.kind === "partial" ? `${cov.waiting.length === 1 ? "A group waits" : cov.waiting.length + " groups wait"} for approval; its rules are not checked yet` : cov.kind === "paused" ? "Every group is paused, so nothing is being checked" : "No rule is being checked yet"}
+            actions={cov.kind === "none" || cov.kind === "empty" ? <Button size="sm" variant="outline" onClick={() => toTab("rules")} data-testid="coverage-rules">{cov.kind === "none" ? "Create a group on the Rules tab" : "Go to Rules"}</Button>
+              : cov.waiting.length ? (can.admin ? <Button size="sm" onClick={() => go(`/access/approvals?group=${encodeURIComponent(cov.waiting[0].id)}`)} data-testid="coverage-approve">Review and approve in Access</Button> : <Button size="sm" variant="outline" onClick={() => toTab("rules")} data-testid="coverage-rules">See the groups</Button>) : <Button size="sm" variant="outline" onClick={() => toTab("rules")} data-testid="coverage-rules">Go to Rules</Button>}>
+            <span data-testid="coverage-text">{cov.kind === "none" ? "Alert rules live in groups, and a group has to be approved before it runs. Create a group, add a rule, then have an administrator approve it." : cov.waiting.length ? `Until a person approves ${cov.waiting.length === 1 ? "it" : "them"}, these rules are not checked and nothing can fire. ${can.admin ? "You can approve in Access." : "Only an administrator can approve: ask one."}` : cov.kind === "paused" ? "Resume a group on the Rules tab to start checking again." : "Add a rule to a group on the Rules tab. Rules in drafts are never checked."}</span>
+          </Alert>
+        </div>)}
       <div class="al-bar">
-        <p class="al-note" role="status" data-testid="alerts-summary">{firing ? `${firing} alert${firing === 1 ? " is" : "s are"} firing.` : "Nothing is firing."}{data.silences.some((s) => s.active) ? ` ${data.silences.filter((s) => s.active).length} silence${data.silences.filter((s) => s.active).length === 1 ? " is" : "s are"} muting notifications.` : ""}</p>
+        <p class="al-note" role="status" data-testid="alerts-summary">{firing ? `${firing} alert${firing === 1 ? " is" : "s are"} firing.` : quiet}{data.silences.some((s) => s.active) ? ` ${data.silences.filter((s) => s.active).length} silence${data.silences.filter((s) => s.active).length === 1 ? " is" : "s are"} muting notifications.` : ""}</p>
         <Select aria-label="Show" value={all ? "all" : "attention"} onChange={(e: Event) => setAll((e.target as HTMLSelectElement).value === "all")} options={[{ value: "attention", label: "Needs attention" }, { value: "all", label: "Everything, recently resolved too" }]} data-testid="alerts-filter" />
       </div>
-      {!shown.length ? <div data-testid="alerts-empty"><EmptyState icon="alert-triangle" title={data.rules.length ? "Nothing needs attention" : "No alert rules yet"} description={data.rules.length ? "Every rule you can see is quiet or back to normal." : "A rule watches a query and tells people when it crosses a limit. Create one on the Rules tab."} /></div> : (
+      {!shown.length ? <div data-testid="alerts-empty"><EmptyState icon="alert-triangle" title={cov.kind !== "ok" && cov.kind !== "partial" ? "Nothing is being checked" : data.rules.length ? "Nothing needs attention" : "No alert rules yet"} description={cov.kind !== "ok" && cov.kind !== "partial" ? "There is nothing to show until a group is approved and running." : data.rules.length ? "Every rule that is checked is quiet or back to normal." : "A rule watches a query and tells people when it crosses a limit. Create one on the Rules tab."} /></div> : (
         <div class="al-scroll al-cards" tabIndex={0} role="region" aria-label="Alerts">
           <table class="al-table" data-testid="al-table"><caption class="nb-sr">Alerts, their state and since when</caption>
             <thead><tr><th scope="col">Rule</th><th scope="col">State</th><th scope="col">Labels</th><th scope="col">Since</th><th scope="col"><span class="nb-sr">Actions</span></th></tr></thead>
@@ -301,7 +311,7 @@ export function AlertingApp({ api, tab: first, query, go }: { api: Api; tab: str
           <>
             {!can.write && <p class="al-note" data-testid="read-only">You can look at alerts here. Changing rules, acknowledging and muting need more rights for this extension.</p>}
             <Tabs label="Alerting" value={tab} onChange={setTab} tabs={[
-              { id: "alerts", label: d.instances.some((i) => i.state === "firing") ? `Alerts (${d.instances.filter((i) => i.state === "firing").length})` : "Alerts", content: <AlertsTab data={d} can={can} api={api} reload={() => void reload(true)} /> },
+              { id: "alerts", label: d.instances.some((i) => i.state === "firing") ? `Alerts (${d.instances.filter((i) => i.state === "firing").length})` : "Alerts", content: <AlertsTab data={d} can={can} api={api} reload={() => void reload(true)} go={go} toTab={setTab} /> },
               { id: "rules", label: "Rules", content: <RulesTab data={d} can={can} api={api} reload={() => void reload(true)} openNew={start} go={go} /> },
               { id: "silences", label: "Silences", content: <SilencesTab data={d} can={can} api={api} reload={() => void reload(true)} /> },
             ]} />

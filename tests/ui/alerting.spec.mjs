@@ -94,6 +94,38 @@ test.describe("Alerting", () => {
     expect([...(x.requestedPermissions ?? x.permissions ?? [])].sort()).toEqual(["alerts:read", "alerts:silence", "alerts:write", "help:viewer"]);
   });
 
+  test("X25.p12-01: the Alerts tab does not say nothing is firing while a group waits for approval or none exists", async ({ browser }, testInfo) => {
+    const o = await open(browser);
+    await go(o, "/alerting");
+    await expect(o.page.getByTestId("coverage")).toHaveAttribute("data-kind", "waiting");
+    await expect(o.page.getByTestId("coverage-text")).toContainText("not checked and nothing can fire");
+    await expect(o.page.getByTestId("alerts-summary")).toContainText("Nothing is being checked yet");
+    await expect(o.page.getByTestId("alerts-summary")).not.toContainText("Nothing is firing");
+    await expect(o.page.getByTestId("alerts-empty")).toContainText("Nothing is being checked");
+    await expect(o.page.getByTestId("alerts-empty")).not.toContainText("quiet");
+    await o.page.waitForTimeout(300);
+    await checkA11y(o.page, testInfo);
+    await o.page.getByTestId("coverage-approve").click();
+    await expect.poll(() => o.page.url()).toContain(`/access/approvals?group=${seed.group.id}`);
+    await o.context.close();
+    // an editor is told who can approve and gets no link
+    const e = await open(browser, "/alerting", { who: "editor" });
+    await e.page.route(/\/v1\/alerting\/groups$/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [seed.group] }) }));
+    await go(e, "/alerting");
+    await expect(e.page.getByTestId("coverage-text")).toContainText("Only an administrator can approve");
+    await expect(e.page.getByTestId("coverage-approve")).toHaveCount(0);
+    await e.context.close();
+    // no group at all
+    const n = await open(browser);
+    await n.page.route(/\/v1\/alerting\/(groups|rules)$/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [] }) }));
+    await go(n, "/alerting");
+    await expect(n.page.getByTestId("coverage")).toHaveAttribute("data-kind", "none");
+    await expect(n.page.getByTestId("coverage")).toContainText("No rule group exists, so nothing is being checked");
+    await n.page.getByTestId("coverage-rules").click();
+    await expect(n.page.getByTestId("tab-rules")).toBeVisible();
+    await n.context.close();
+  });
+
   test("alerts: firing first, acknowledge mutes nothing, labels may be hidden, history is plain", async ({ browser }, testInfo) => {
     const o = await open(browser);
     const seen = await mockStates(o.page);

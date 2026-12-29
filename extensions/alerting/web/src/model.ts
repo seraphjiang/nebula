@@ -155,3 +155,16 @@ export function said(e: unknown): Said {
   return { code, text: m && !dev ? stop(m.replace(/^./, (c) => c.toUpperCase())) + (x.hint ? " " + stop(String(x.hint).trim().replace(/^./, (c) => c.toUpperCase())) : "") : "Something went wrong. Try again.", status };
 }
 export const isAdmin = (u: { roles: readonly string[]; scopes?: readonly string[] }): boolean => !!u.scopes?.includes("admin") || u.roles.includes("admin");
+
+/** X25.p12-01: is anything actually being checked? "Nothing is firing" is only true when something is checked and nothing is wrong. */
+export interface Coverage { kind: "none" | "waiting" | "paused" | "empty" | "partial" | "ok"; waiting: Group[]; checked: number }
+export function coverage(groups: Group[], rules: Rule[]): Coverage {
+  const waiting = groups.filter((g) => needsApproval(g));
+  const running = groups.filter((g) => g.state === "active" || (g.state === "paused" ? false : !!g.approvedHash));
+  const checked = rules.filter((r) => running.some((g) => g.id === r.group) && r.state !== "draft" && r.state !== "paused").length;
+  if (!groups.length) return { kind: "none", waiting, checked };
+  if (checked > 0) return { kind: waiting.length ? "partial" : "ok", waiting, checked };
+  if (waiting.length) return { kind: "waiting", waiting, checked };
+  if (groups.every((g) => g.state === "paused")) return { kind: "paused", waiting, checked };
+  return { kind: "empty", waiting, checked };
+}

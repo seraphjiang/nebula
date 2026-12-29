@@ -143,3 +143,17 @@ test("source and manifest rules", () => {
   const help = readFileSync(join(root, "extensions/alerting/web/help/alerting.md"), "utf8");
   for (const s of m.contributes.help[0].sections) assert.ok(help.includes(`{#${s.id}}`), "help has section " + s.id);
 });
+
+test("X25.p12-01: nothing is said to be quiet while nothing is being checked", () => {
+  const g = (o) => ({ id: "ag_1", state: "pending_review", hash: "h", ...o });
+  const r = (o) => ({ id: "ar_1", group: "ag_1", state: "pending_review", ...o });
+  assert.equal(M.coverage([], []).kind, "none");
+  assert.equal(M.coverage([g()], [r()]).kind, "waiting");
+  assert.equal(M.coverage([g({ state: "paused" })], [r()]).kind, "paused");
+  assert.equal(M.coverage([g({ state: "active", approvedHash: "h" })], []).kind, "empty");
+  assert.equal(M.coverage([g({ state: "active", approvedHash: "h" })], [r({ state: "active" })]).kind, "ok");
+  assert.equal(M.coverage([g({ state: "active", approvedHash: "h" })], [r({ state: "draft" })]).kind, "empty", "a draft is never checked");
+  const mixed = M.coverage([g({ state: "active", approvedHash: "h" }), g({ id: "ag_2" })], [r({ state: "active" })]);
+  assert.equal(mixed.kind, "partial"); assert.equal(mixed.waiting.length, 1);
+  assert.equal(M.coverage([g({ state: "active", hash: "b", approvedHash: "a" })], [r({ state: "active" })]).kind, "partial", "a changed group keeps running but a change waits");
+});

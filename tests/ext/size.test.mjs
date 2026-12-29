@@ -62,7 +62,8 @@ const BUDGET = {
   "extensions/jobs": { js: 9_700, css: 2_800 },
   // X34.3a Alerting (nebula.alerting): alerts with acknowledge and history, groups with the approval review and pause, a rule editor that checks before it creates, silences with the reach shown first,
   // and the permission probe. New extension, so a first budget, not a raise: measured 11,079 B JS / 2,700 B CSS gzip (approving moved to Access); budget about 1% above (tight on purpose: a larger page needs a reason).
-  "extensions/alerting": { js: 11_200, css: 2_800 },
+  // X25.p12-01 raise: the coverage warning of the Alerts tab (no group, waiting, paused, partial) +0.6 KB gzip: measured 11,705 B JS, budget 11,200 -> 11,850.
+  "extensions/alerting": { js: 11_850, css: 2_800 },
   // X45.2e Extension center (nebula.center): status bar, publishers (invite shown once, status, keys, namespaces), submit with the gate result, review queue with the permission diff,
   // published versions with yank, unyank, deprecate and revoke. New extension, so a first budget, not a raise: measured 16,203 B JS / 3,023 B CSS gzip; budget about 1% above (tight on purpose: a larger page needs a reason).
   // X45.6 raise: key hand-over (new key, validity, the exact text to sign per extension, signature fields) and key revoke (acknowledged) for publishers and administrators, +2.2 KB gzip: measured 18,445 B JS / 3,070 B CSS, budget about 1% above.
