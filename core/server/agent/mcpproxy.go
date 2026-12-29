@@ -422,3 +422,20 @@ func (s *Service) callProxyTool(ctx context.Context, r *httpapi.Request) (any, e
 	}
 	return s.ProxyCallTool(ctx, r.Path["name"], body.Tool, body.Arguments)
 }
+
+// plainProxyError is what the model (and the panel) sees when the proxy refuses or fails an agent call: a plain sentence, no server text,
+// no address, no status of the upstream. The audit row has the reason.
+func plainProxyError(err error) *apierr.Error {
+	var e *apierr.Error
+	if !errors.As(err, &e) {
+		return apierr.New(http.StatusBadGateway, "external_tool_failed", "the external tool could not be used", "Tell the user it did not work; do not retry.")
+	}
+	switch e.Code {
+	case "mcp_forbidden", "mcp_tool_denied", "not_found", "mcp_url_refused", "mcp_egress_blocked":
+		return apierr.New(http.StatusForbidden, "external_tool_not_allowed", "this external tool is not available to you or to the assistant",
+			"An administrator has to allow the tool (the server's proxyTools list) and your role needs the mcp:call permission. Tell the user; do not retry.")
+	case "mcp_timeout", "mcp_busy", "mcp_arguments_too_large":
+		return apierr.New(e.Status, "external_tool_failed", e.Message, "Tell the user; you may try once more with smaller input.")
+	}
+	return apierr.New(http.StatusBadGateway, "external_tool_failed", "the external tool could not be used", "Tell the user it did not work; do not retry.")
+}

@@ -10,6 +10,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"nebula.dev/nebula/core/server/connector/netguard"
 )
 
 // fakeMCP is a minimal streamable HTTP MCP server. sse switches replies to text/event-stream.
@@ -174,16 +176,26 @@ func TestMcpServerConfigAPI(t *testing.T) {
 	}
 }
 
+// jsonText renders a tool_result output (a string or the proxy's JSON object) as text for substring checks.
+func jsonText(v any) string {
+	if s, ok := v.(string); ok {
+		return s
+	}
+	b, _ := json.Marshal(v)
+	return string(b)
+}
+
 func useExternal(t *testing.T, sse bool, mut func(*fakeMCP, map[string]any), steps []Step) (*env, *fakeMCP, string) {
 	f := newFakeMCP(t)
 	f.sse = sse
 	f.wantAuth = "Bearer ext-token-123456"
-	cfg := map[string]any{"url": f.URL + "/mcp", "tokenEnv": "NEBULA_MCP_TOKEN_DOCS"}
+	cfg := map[string]any{"url": f.URL + "/mcp", "tokenEnv": "NEBULA_MCP_TOKEN_DOCS", "proxyTools": []string{"search", "delete.all"}}
 	if mut != nil {
 		mut(f, cfg)
 	}
 	e := newEnv(t, &Scripted{Steps: steps}, func(c *Config) {
 		c.MCPAllowHosts = []string{f.host()}
+		c.MCPProxyHTTPClient = netguard.NewClient(netguard.Options{AllowLoopback: true, Timeout: 5 * time.Second}) // the fake listens on loopback
 		c.Getenv = func(k string) string {
 			if k == "NEBULA_MCP_TOKEN_DOCS" {
 				return "ext-token-123456"
@@ -192,21 +204,21 @@ func useExternal(t *testing.T, sse bool, mut func(*fakeMCP, map[string]any), ste
 		}
 	})
 	e.want(putServer(e, "admin-a", "docs", cfg), 200, "")
-	return e, f, e.newSession("admin-a")
+	return e, f, e.newSession("mcp-a")
 }
 
 func TestExternalMCPToolsNeedApprovalByDefault(t *testing.T) {
 	for _, sse := range []bool{false, true} {
 		e, f, sid := useExternal(t, sse, nil, []Step{
 			{Calls: []ToolCall{call("c1", "mcp__docs__search", map[string]any{"q": "x"})}}, {Text: "done"}})
-		st := e.send("admin-a", sid, "search docs")
+		st := e.send("mcp-a", sid, "search docs")
 		ar := st.until("approval_request")
 		if ar["action"] != "mcp__docs__search" || len(f.calls()) != 0 {
 			t.Fatalf("sse=%v: external call must wait for approval: %v calls=%v", sse, ar, f.calls())
 		}
-		e.want(e.resolve("admin-a", sid, ar["approvalId"].(string), "approve", ""), 204, "")
+		e.want(e.resolve("mcp-a", sid, ar["approvalId"].(string), "approve", ""), 204, "")
 		evs := st.all()
-		if r := find(evs, "tool_result"); len(r) != 1 || r[0]["error"] != nil || !strings.Contains(r[0]["output"].(string), "result of search") {
+		if r := find(evs, "tool_result"); len(r) != 1 || r[0]["error"] != nil || !strings.Contains(jsonText(r[0]["output"]), "result of search") {
 			t.Fatalf("sse=%v: %v", sse, r)
 		}
 		if got := f.calls(); len(got) != 1 || got[0] != "search" {
@@ -222,7 +234,7 @@ func TestExternalMCPToolsNeedApprovalByDefault(t *testing.T) {
 func TestExternalMCPReadOnlyAnnotatedAndAllowlist(t *testing.T) {
 	steps := []Step{{Calls: []ToolCall{call("c1", "mcp__docs__search", map[string]any{}), call("c2", "mcp__docs__delete_all", map[string]any{})}}, {Text: "x"}}
 	e, f, sid := useExternal(t, false, func(_ *fakeMCP, cfg map[string]any) { cfg["approval"] = "readOnlyAnnotated" }, steps)
-	st := e.send("admin-a", sid, "go")
+	st := e.send("mcp-a", sid, "go")
 	// search is annotated read-only: runs without approval; delete.all is not: waits
 	ar := st.until("approval_request")
 	if ar["action"] != "mcp__docs__delete_all" {
@@ -231,14 +243,14 @@ func TestExternalMCPReadOnlyAnnotatedAndAllowlist(t *testing.T) {
 	if got := f.calls(); len(got) != 1 || got[0] != "search" {
 		t.Errorf("calls before approval: %v", got)
 	}
-	e.want(e.resolve("admin-a", sid, ar["approvalId"].(string), "deny", ""), 204, "")
+	e.want(e.resolve("mcp-a", sid, ar["approvalId"].(string), "deny", ""), 204, "")
 	st.all()
 	if got := f.calls(); len(got) != 1 {
 		t.Errorf("denied external tool ran: %v", got)
 	}
 	// allowlist hides tools from the model
 	e2, _, _ := useExternal(t, false, func(_ *fakeMCP, cfg map[string]any) { cfg["toolAllowlist"] = []string{"search"} }, []Step{{Text: "x"}})
-	e2.send("admin-a", e2.newSession("admin-a"), "go").all()
+	e2.send("mcp-a", e2.newSession("mcp-a"), "go").all()
 	var names []string
 	for _, d := range e2.fake.Seen()[0].Tools {
 		if strings.HasPrefix(d.Name, "mcp__") {
@@ -254,7 +266,7 @@ func TestExternalMCPIsPerTenantAndRespectsAllowlistChangesAndRedirects(t *testin
 	steps := []Step{{Text: "x"}}
 	e, f, _ := useExternal(t, false, nil, steps)
 	// tenant B has no servers configured, so its agent sees none
-	e.send("admin-b", e.newSession("admin-b"), "go").all()
+	e.send("mcp-b", e.newSession("mcp-b"), "go").all()
 	for _, d := range e.fake.Seen()[0].Tools {
 		if strings.HasPrefix(d.Name, "mcp__") {
 			t.Errorf("tenant B was offered tenant A's external tool %s", d.Name)
@@ -262,7 +274,7 @@ func TestExternalMCPIsPerTenantAndRespectsAllowlistChangesAndRedirects(t *testin
 	}
 	// operator removes the host from the allowlist: the stored config stops working
 	e.svc.cfg.MCPAllowHosts = []string{"other.example.com"}
-	e.send("admin-a", e.newSession("admin-a"), "go").all()
+	e.send("mcp-a", e.newSession("mcp-a"), "go").all()
 	for _, d := range e.fake.Seen()[1].Tools {
 		if strings.HasPrefix(d.Name, "mcp__") {
 			t.Errorf("tool offered after the host left the allowlist: %s", d.Name)
@@ -275,7 +287,7 @@ func TestExternalMCPIsPerTenantAndRespectsAllowlistChangesAndRedirects(t *testin
 	f.mu.Lock()
 	f.redirect = evil.URL
 	f.mu.Unlock()
-	e.send("admin-a", e.newSession("admin-a"), "go").all()
+	e.send("mcp-a", e.newSession("mcp-a"), "go").all()
 	for _, d := range e.fake.Seen()[2].Tools {
 		if strings.HasPrefix(d.Name, "mcp__") {
 			t.Errorf("tool offered through a redirect: %s", d.Name)
