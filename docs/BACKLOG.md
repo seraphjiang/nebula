@@ -1072,3 +1072,14 @@ Recommended order across the three: X43.2 and X43.3 first (so new services are b
 - [ ] X34.2e-2 notification outbox for alerts: a crash between the history write and the send loses that notice; needs a notified marker or an outbox table and a migration (append only)
 - [ ] X34.2e-3 optional `Expr.Language` (hashed only when set) so an inline rule on a data source type with several languages is unambiguous
 - [ ] X34.2e-4 chaos cases for `alert.evaluate` under tag `schedulerfault`; production saved-query resolver; target hash hook for the kind
+
+## Reviewer pass 92 (2026-12-29, Extension Center; no blockers or majors)
+- [ ] R92-01 (minor) `center/tree.go` `swap()` is not serialized or monotonic: a slow Publish/Revoke/Rotate can swap after a later one and serve an older signed tree (revocation gone). Per-tenant lock, refuse a lower serial, regression test
+- [ ] R92-02 (minor) center migrations 9..30 are not frozen and there is no `migtest.Upgrades` test for center (commit 2bbf7bc missed it): freeze all shipped statements, add the upgrade test
+- [ ] R92-03 (minor) EC10: the documented rule (dependencies resolve within the parent's source) is not what the resolver does; make the code match the doc or the doc the code, with tests
+- [ ] R92-04 (minor) `access:admin` also guards every `/v1/center` call and the permission text mentions only roles: add a separate `center:admin` permission, update the manifest, SDK guard, UI text
+- [ ] R92-05 (minor) `AddTrustedKey` runs before the version is stored in `Install` and `StageUpdate`; a failure or a discarded update leaves the key trusted tenant-wide: add after the version is stored (same transaction or compensate)
+- [ ] R92-06 (minor, security first) `scripts/predeploy-smoke.sh` starts the full server on a copy of live data, so the scheduler, alerting, notify and reports could repeat real effects: run it with effects off (a config or env switch that disables scheduler, alerting evaluation, notify sends and report runs; egress dialer denies all) and test the switch
+- [ ] R92-07 (nit) `RotateKey`, `Unyank`, `RetireKey` read state outside the transaction
+- [ ] R92-08 (nit) `signIndex` does not cross-check `namespaces`/`keys` maps and attestation content
+- [ ] R92-09 (nit) dependencies are checked only at submit, not at publish
