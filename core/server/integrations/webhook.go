@@ -11,6 +11,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -80,6 +81,23 @@ func webhookNotFound() error {
 	return apierr.NotFound("no such webhook", "List webhooks with listWebhooks.")
 }
 
+// maskURL keeps scheme and host of a webhook URL and hides path and query: Slack, Discord and Teams put the credential there.
+func maskURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return "***"
+	}
+	out := u.Scheme + "://" + u.Host
+	if p := strings.Trim(u.Path, "/"); p != "" {
+		out += "/***"
+	}
+	if u.RawQuery != "" {
+		out += "?***"
+	}
+	return out
+}
+
+// listWebhooks returns the hooks as stored (full URL): server side use only. API answers go through masked().
 func (s *Service) listWebhooks(ctx context.Context, tenantID string) ([]Webhook, error) {
 	rows, err := s.db.sql.QueryContext(ctx, `SELECT name FROM webhooks WHERE tenant=? ORDER BY name`, tenantID)
 	if err != nil {
@@ -149,7 +167,7 @@ func (s *Service) putWebhook(ctx context.Context, name string, body json.RawMess
 	}
 	w := &Webhook{Name: name, URL: in.URL, Events: in.Events, Enabled: enabled, SecretStored: in.Secret != "" || (old != nil && old.SecretStored), UpdatedAt: s.o.Now()}
 	if dryRun {
-		return w, nil
+		return masked(w), nil
 	}
 	if in.Secret != "" {
 		v, err := s.vault()
@@ -166,8 +184,15 @@ ON CONFLICT(tenant,name) DO UPDATE SET url=excluded.url,events=excluded.events,e
 	if err != nil {
 		return nil, err
 	}
-	s.audit(ctx, p.TenantID, p.UserID, "webhook.put", name, "ok", map[string]any{"url": w.URL, "events": w.Events, "enabled": w.Enabled, "secretChanged": in.Secret != ""})
-	return w, nil
+	s.audit(ctx, p.TenantID, p.UserID, "webhook.put", name, "ok", map[string]any{"url": maskURL(w.URL), "events": w.Events, "enabled": w.Enabled, "secretChanged": in.Secret != ""})
+	return masked(w), nil
+}
+
+// masked is the copy of a webhook that leaves through the API, an audit row or the SDK.
+func masked(w *Webhook) *Webhook {
+	c := *w
+	c.URL = maskURL(w.URL)
+	return &c
 }
 
 func secretName2(name string) string { return "webhooks/" + name }
@@ -375,6 +400,14 @@ func (s *Service) attempt(ctx context.Context, id string) {
 			if m, gerr := v.Get(tctx, secretName2(hook)); gerr == nil {
 				secret = m["secret"]
 			}
+		}
+		if secret == "" { // never send an unsigned delivery for a webhook that has a secret: retry later
+			if attempts+1 < s.o.MaxAttempts {
+				finish("pending", 0, "secret_unavailable", s.o.Now().Add(s.Backoff(attempts+1)))
+			} else {
+				finish("dead", 0, "secret_unavailable", time.Time{})
+			}
+			return
 		}
 	}
 	rctx, cancel := context.WithTimeout(ctx, 10*time.Second)

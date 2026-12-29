@@ -5075,7 +5075,7 @@ components:
       required: [name, url, events, enabled, secretStored]
       properties:
         name: { type: string }
-        url: { type: string }
+        url: { type: string, description: "Masked: scheme and host, path and query shown as ***. The full URL is kept server side only (R113-05); a PUT always sends the full URL." }
         events: { type: array, items: { type: string } }
         enabled: { type: boolean }
         secretStored: { type: boolean }
