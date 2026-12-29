@@ -9,12 +9,18 @@ import (
 	"database/sql"
 	"errors"
 	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
 
 	"nebula.dev/nebula/core/server/apierr"
 	"nebula.dev/nebula/core/server/audit"
+	"nebula.dev/nebula/core/server/connector/netguard"
+	"nebula.dev/nebula/core/server/extscan"
 	"nebula.dev/nebula/core/server/sign"
 	"nebula.dev/nebula/core/server/store"
 	"nebula.dev/nebula/core/server/tenant"
@@ -28,6 +34,8 @@ const (
 	KeyMaxOpen      = "center.limits.open_submissions"
 	KeyMaxPerDay    = "center.limits.submissions_per_day"
 	KeyMaxExts      = "center.limits.extensions"
+	KeyPublic       = "center.public"
+	KeyPublicTenant = "center.public_tenant"
 )
 
 // Limits bound what one publisher can make the center hold (EC11).
@@ -42,6 +50,11 @@ type Limits struct {
 // DefaultLimits are used when the options leave a field zero.
 func DefaultLimits() Limits {
 	return Limits{MaxPackage: 32 << 20, OpenSubmissions: 10, SubmissionsA: 20, Extensions: 50, InviteMaxValidity: 30 * 24 * time.Hour}
+}
+
+// Scanner is the static scan of a package (extscan.Service.Scan).
+type Scanner interface {
+	Scan(in extscan.Input) extscan.Summary
 }
 
 // Auditor records the audit rows of the center. The center refuses a state change when the row cannot be written.
@@ -62,6 +75,17 @@ type Options struct {
 	// Enabled follows the configuration (hot). Nil means enabled.
 	Enabled func(ctx context.Context) bool
 	Now     func() time.Time
+	// Scanner scans every submission (extscan.Service); nil opens a private enforcing scanner. A scanner that skips the scan (mode off) makes
+	// every submission fail: the center never publishes what it could not scan.
+	Scanner Scanner
+	// Public and PublicTenant say whether the signed tree is served read only at /center/v1/ and for which tenant (config center.public,
+	// center.public_tenant). Nil Public means not served.
+	Public       func(ctx context.Context) bool
+	PublicTenant func() string
+	// LookupTXT and HTTP are the two ways a domain claim is checked (DNS TXT, well-known file). HTTP must be a guarded client (netguard);
+	// the defaults are the system resolver and netguard.NewClient.
+	LookupTXT func(ctx context.Context, name string) ([]string, error)
+	HTTP      *http.Client
 }
 
 // Service is the center.
@@ -103,6 +127,23 @@ func Open(o Options) (*Service, error) {
 	db, err := store.OpenModuleDB(o.Dir, "center", migrations)
 	if err != nil {
 		return nil, err
+	}
+	if o.Scanner == nil {
+		sd := filepath.Join(o.TreeDir, "scan")
+		if err := os.MkdirAll(sd, 0o700); err != nil {
+			return nil, err
+		}
+		sc, err := extscan.Open(extscan.Config{DBDir: sd, Mode: extscan.ModeEnforce, Now: o.Now})
+		if err != nil {
+			return nil, err
+		}
+		o.Scanner = sc
+	}
+	if o.LookupTXT == nil {
+		o.LookupTXT = net.DefaultResolver.LookupTXT
+	}
+	if o.HTTP == nil {
+		o.HTTP = netguard.NewClient(netguard.Options{Timeout: 10 * time.Second})
 	}
 	s := &Service{db: db, o: o, log: o.Log, lims: l}
 	if o.IndexKey != nil {
@@ -147,13 +188,14 @@ var migrations = []string{
 	`CREATE TABLE namespaces (
 		tenant TEXT NOT NULL, prefix TEXT NOT NULL, publisher_id TEXT NOT NULL,
 		state TEXT NOT NULL CHECK (state IN ('pending','verified')), method TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',
+		domain TEXT NOT NULL DEFAULT '', challenge TEXT NOT NULL DEFAULT '', last_check INTEGER NOT NULL DEFAULT 0,
 		claimed_at INTEGER NOT NULL, verified_by TEXT NOT NULL DEFAULT '', verified_at INTEGER NOT NULL DEFAULT 0,
 		PRIMARY KEY (tenant, prefix))`,
 	`CREATE TABLE submissions (
 		tenant TEXT NOT NULL, id TEXT NOT NULL, publisher_id TEXT NOT NULL, ext_id TEXT NOT NULL, version TEXT NOT NULL,
 		digest TEXT NOT NULL, key_id TEXT NOT NULL, size INTEGER NOT NULL, name TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '',
-		permissions TEXT NOT NULL DEFAULT '[]',
-		state TEXT NOT NULL CHECK (state IN ('submitted','approved','rejected','published')), reason TEXT NOT NULL DEFAULT '',
+		permissions TEXT NOT NULL DEFAULT '[]', scan TEXT NOT NULL DEFAULT '', diff TEXT NOT NULL DEFAULT '', deps TEXT NOT NULL DEFAULT '[]',
+		state TEXT NOT NULL CHECK (state IN ('submitted','approved','changes_requested','rejected','published')), reason TEXT NOT NULL DEFAULT '',
 		created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
 		PRIMARY KEY (tenant, id), UNIQUE (tenant, ext_id, version))`,
 	`CREATE TABLE approvals (
@@ -163,7 +205,13 @@ var migrations = []string{
 	`CREATE TABLE published (
 		tenant TEXT NOT NULL, ext_id TEXT NOT NULL, version TEXT NOT NULL, digest TEXT NOT NULL, approval_id TEXT NOT NULL,
 		publisher_id TEXT NOT NULL, attestation TEXT NOT NULL, published_at INTEGER NOT NULL,
+		yanked_at INTEGER NOT NULL DEFAULT 0, yank_reason TEXT NOT NULL DEFAULT '', yanked_by TEXT NOT NULL DEFAULT '',
+		deprecated TEXT NOT NULL DEFAULT '',
+		revoked_at INTEGER NOT NULL DEFAULT 0, revoked_reason TEXT NOT NULL DEFAULT '', revoked_by TEXT NOT NULL DEFAULT '',
 		PRIMARY KEY (tenant, ext_id, version))`,
+	`CREATE TABLE comments (
+		tenant TEXT NOT NULL, id TEXT NOT NULL, submission_id TEXT NOT NULL, author TEXT NOT NULL, role TEXT NOT NULL,
+		kind TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (tenant, id))`,
 	`CREATE TABLE tree_state (
 		tenant TEXT NOT NULL PRIMARY KEY, serial INTEGER NOT NULL, signed_serial INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL)`,
 }

@@ -831,7 +831,8 @@ paths:
       x-nebula-scope: read
       x-nebula-session-only: true
       tags: [center]
-      summary: "The caller's own submissions; an administrator sees all (session only)"
+      summary: "The caller's own submissions; an administrator sees all, which with state=submitted is the review queue (session only)"
+      parameters: [ { name: state, in: query, schema: { type: string, enum: [submitted, approved, changes_requested, rejected, published] } } ]
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/CenterSubmission" } } } } } } }
         default: { $ref: "#/components/responses/Error" }
@@ -903,6 +904,50 @@ paths:
       tags: [center]
       summary: "Publish an approved submission: the center signs an attestation and a new index (serial plus one) and swaps the served tree. The core signs only digests that have an approval record. Repeating the call is safe (admin, session only)"
       parameters: [ { name: id, in: path, required: true, schema: { type: string, maxLength: 64 } } ]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CenterSubmission" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/center/publishers/me/namespaces/check:
+    post:
+      operationId: checkCenterNamespace
+      x-nebula-authz: { check: self }
+      x-nebula-scope: read
+      x-nebula-session-only: true
+      tags: [center]
+      summary: "Check the domain proof of a pending namespace claim (DNS TXT or the well-known file, read by the center through a guarded client) and verify it when it holds; at most once every 30 seconds per claim (session only)"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CenterClaimRequest" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CenterPublisher" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/center/submissions/{id}/comment:
+    post:
+      operationId: commentCenterSubmission
+      x-nebula-authz: { check: owner-or-admin }
+      x-nebula-scope: read
+      x-nebula-session-only: true
+      tags: [center]
+      summary: "Add a comment to a submission; its publisher and administrators only (session only)"
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, maxLength: 64 } } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CenterCommentRequest" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CenterSubmission" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/center/submissions/{id}/request-changes:
+    post:
+      operationId: requestChangesCenterSubmission
+      x-nebula-authz: { check: admin }
+      x-nebula-scope: admin
+      x-nebula-session-only: true
+      tags: [center]
+      summary: "Send an open submission back to the publisher with a reason; this version ends, a changed package needs a new version (admin, session only)"
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, maxLength: 64 } } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CenterDecisionRequest" } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CenterSubmission" } } } }
         default: { $ref: "#/components/responses/Error" }
@@ -3457,6 +3502,8 @@ components:
         prefix: { type: string }
         state: { type: string, enum: [pending, verified] }
         method: { type: string }
+        domain: { type: string }
+        challenge: { type: string, description: "What to publish at _nebula-center.<domain> (TXT) or in https://<domain>/.well-known/nebula-center.txt" }
         claimedAt: { type: string, format: date-time }
         verifiedAt: { type: string, format: date-time }
     CenterPublisher:
@@ -3492,6 +3539,7 @@ components:
       additionalProperties: false
       properties:
         prefix: { type: string, maxLength: 64, pattern: "^[a-z0-9][a-z0-9.-]*\\.$", description: "An id prefix such as acme. (starts with the publisher id, ends in a dot)" }
+        domain: { type: string, maxLength: 253, description: "A domain the publisher controls whose reversed name is the prefix (acme.com for com.acme.); the claim is then verified by a DNS TXT record or a well-known file" }
     CenterVerifyRequest:
       type: object
       required: [prefix, note]
@@ -3520,11 +3568,31 @@ components:
         name: { type: string }
         description: { type: string }
         permissions: { type: array, items: { type: string } }
-        state: { type: string, enum: [submitted, approved, rejected, published] }
+        state: { type: string, enum: [submitted, approved, changes_requested, rejected, published] }
         reason: { type: string }
         approvalId: { type: string }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+        scan: { type: object, description: "The static scan result (one submission only)" }
+        diff: { type: object, description: "What changed against the previous published version: permissions, hosts, server, provides, dependencies (one submission only)" }
+        comments: { type: array, items: { $ref: "#/components/schemas/CenterComment" } }
+    CenterComment:
+      type: object
+      required: [id, author, role, kind, text, at]
+      additionalProperties: false
+      properties:
+        id: { type: string }
+        author: { type: string }
+        role: { type: string, enum: [publisher, reviewer] }
+        kind: { type: string, enum: [comment, changes_requested, rejected] }
+        text: { type: string }
+        at: { type: string, format: date-time }
+    CenterCommentRequest:
+      type: object
+      required: [text]
+      additionalProperties: false
+      properties:
+        text: { type: string, minLength: 1, maxLength: 2000 }
     ServiceIdentityBinding:
       type: object
       required: [id, subjectKind, subjectId, identity, binder, scopes, datasources, hash, state, level, approvedAt, expiresAt, lastReviewedAt, reviewDueAt, version]

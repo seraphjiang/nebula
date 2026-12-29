@@ -23,6 +23,10 @@ func init() {
 			Description: "Run this instance as an extension center: publishers join by invite, submit signed packages and an administrator approves and publishes them into a signed registry tree (docs/EXTENSION-CENTER.md). Off by default."},
 		config.Key{Name: center.KeyIndexKeyFile, Type: config.String, Env: "NEBULA_CENTER_INDEX_KEY",
 			Description: "File with the center's secret index key (minisign secret key). It signs attestations and the index, only for digests that have an approval record. Subscribers pin the public half. Never returned by any API. Without it the center publishes nothing."},
+		config.Key{Name: center.KeyPublic, Type: config.Bool, Default: false, Hot: true, Env: "NEBULA_CENTER_PUBLIC",
+			Description: "Serve the signed tree of the center read only and without credentials at /center/v1/ (index.json, index.json.minisig, packages, signatures, attestations). Only approved and published versions are in it. Subscribers pin the index key and read it as a registry."},
+		config.Key{Name: center.KeyPublicTenant, Type: config.String, Default: "default", Env: "NEBULA_CENTER_PUBLIC_TENANT",
+			Description: "The tenant whose center tree /center/v1/ serves."},
 		config.Key{Name: center.KeyMaxPackage, Type: config.Int, Default: 32 << 20, Env: "NEBULA_CENTER_MAX_PACKAGE_BYTES", Min: ptr(int64(1 << 16)), Max: ptr(int64(64 << 20)),
 			Description: "Largest package a publisher may submit, in bytes."},
 		config.Key{Name: center.KeyMaxOpen, Type: config.Int, Default: 10, Env: "NEBULA_CENTER_OPEN_SUBMISSIONS", Min: ptr(int64(1)), Max: ptr(int64(1000)),
@@ -40,6 +44,10 @@ func init() {
 			}
 			cf := env.Config
 			if cf != nil {
+				o.Public = func(ctx context.Context) bool {
+					return cf.Bool(center.KeyEnabled) && cf.Bool(center.KeyPublic)
+				}
+				o.PublicTenant = func() string { return cf.String(center.KeyPublicTenant) }
 				o.Enabled = func(ctx context.Context) bool { return cf.For(ctx).Bool(center.KeyEnabled) }
 				o.Limits = center.Limits{MaxPackage: cf.Int(center.KeyMaxPackage), OpenSubmissions: int(cf.Int(center.KeyMaxOpen)),
 					SubmissionsA: int(cf.Int(center.KeyMaxPerDay)), Extensions: int(cf.Int(center.KeyMaxExts))}

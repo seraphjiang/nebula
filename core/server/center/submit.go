@@ -37,6 +37,10 @@ type Submission struct {
 	ApprovalID  string    `json:"approvalId,omitempty"`
 	CreatedAt   time.Time `json:"createdAt"`
 	UpdatedAt   time.Time `json:"updatedAt"`
+	// Review data, only in the answer for one submission: the scan result, the diff against the previous published version, the comments.
+	Scan     json.RawMessage `json:"scan,omitempty"`
+	Diff     json.RawMessage `json:"diff,omitempty"`
+	Comments []Comment       `json:"comments,omitempty"`
 }
 
 func randHex(n int) string {
@@ -151,12 +155,12 @@ func (s *Service) submit(ctx context.Context, tn string, pub *Publisher, archive
 	}
 	// same id and version: the same bytes are an idempotent retry, anything else is refused (versions are immutable)
 	if ex, err := s.byVersion(ctx, tn, m.ID, m.Version); err == nil {
-		if ex.Digest == pk.Digest && ex.PublisherID == pub.ID && ex.State != "rejected" {
+		if ex.Digest == pk.Digest && ex.PublisherID == pub.ID && ex.State != "rejected" && ex.State != "changes_requested" {
 			return ex, nil
 		}
 		return nil, apierr.Conflict("version_exists", "this version already exists", "A changed package needs a new version.")
 	}
-	vrows, err := s.db.QueryContext(ctx, `SELECT version FROM submissions WHERE tenant=? AND ext_id=? AND state<>'rejected'`, tn, m.ID)
+	vrows, err := s.db.QueryContext(ctx, `SELECT version FROM submissions WHERE tenant=? AND ext_id=? AND state NOT IN ('rejected','changes_requested')`, tn, m.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -176,10 +180,14 @@ func (s *Service) submit(ctx context.Context, tn string, pub *Publisher, archive
 	vrows.Close()
 	if isNew {
 		var n int
-		_ = s.db.QueryRowContext(ctx, `SELECT COUNT(DISTINCT ext_id) FROM submissions WHERE tenant=? AND publisher_id=? AND state<>'rejected'`, tn, pub.ID).Scan(&n)
+		_ = s.db.QueryRowContext(ctx, `SELECT COUNT(DISTINCT ext_id) FROM submissions WHERE tenant=? AND publisher_id=? AND state NOT IN ('rejected','changes_requested')`, tn, pub.ID).Scan(&n)
 		if n >= s.lims.Extensions {
 			return nil, apierr.Conflict("too_many_extensions", "this publisher holds the most extensions the center allows", "")
 		}
+	}
+	gr, err := s.gate(ctx, tn, pk)
+	if err != nil {
+		return nil, err
 	}
 	if err := writeAtomic(filepath.Join(s.objects(tn), pk.Digest+".nebulaext"), archive); err != nil {
 		return nil, err
@@ -187,6 +195,7 @@ func (s *Service) submit(ctx context.Context, tn string, pub *Publisher, archive
 	if err := writeAtomic(filepath.Join(s.objects(tn), pk.Digest+".minisig"), []byte(signature)); err != nil {
 		return nil, err
 	}
+	depsJSON, _ := json.Marshal(gr.deps)
 	perms, _ := json.Marshal(m.Permissions)
 	now := s.now().Unix()
 	id := "cs_" + randHex(8)
@@ -194,8 +203,8 @@ func (s *Service) submit(ctx context.Context, tn string, pub *Publisher, archive
 	if len(desc) > 200 {
 		desc = desc[:200]
 	}
-	if _, err := s.db.ExecContext(ctx, `INSERT INTO submissions(tenant,id,publisher_id,ext_id,version,digest,key_id,size,name,description,permissions,state,created_at,updated_at)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,'submitted',?,?)`, tn, id, pub.ID, m.ID, m.Version, pk.Digest, key.ID.String(), len(archive), m.Name, desc, string(perms), now, now); err != nil {
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO submissions(tenant,id,publisher_id,ext_id,version,digest,key_id,size,name,description,permissions,scan,diff,deps,state,created_at,updated_at)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,'submitted',?,?)`, tn, id, pub.ID, m.ID, m.Version, pk.Digest, key.ID.String(), len(archive), m.Name, desc, string(perms), string(gr.scan), string(gr.diff), string(depsJSON), now, now); err != nil {
 		if isUnique(err) {
 			return nil, apierr.Conflict("version_exists", "this version already exists", "")
 		}
@@ -250,13 +259,22 @@ func (s *Service) byVersion(ctx context.Context, tn, ext, ver string) (*Submissi
 }
 
 // ListSubmissions lists the caller's own submissions; an administrator sees all of them.
-func (s *Service) ListSubmissions(ctx context.Context) ([]Submission, error) {
+func (s *Service) ListSubmissions(ctx context.Context, state string) ([]Submission, error) {
 	p, err := s.person(ctx)
 	if err != nil {
 		return nil, err
 	}
 	q := `SELECT ` + subCols + subFrom + `WHERE s.tenant=?`
 	args := []any{p.TenantID}
+	if state != "" {
+		switch state {
+		case "submitted", "approved", "changes_requested", "rejected", "published":
+		default:
+			return nil, apierr.Validation("unknown state", "")
+		}
+		q += ` AND s.state=?`
+		args = append(args, state)
+	}
 	if !p.HasScope("admin") {
 		pub, err := s.publisherOf(ctx, p)
 		if err != nil {
@@ -287,7 +305,28 @@ func (s *Service) GetSubmission(ctx context.Context, id string) (*Submission, er
 	if err != nil {
 		return nil, err
 	}
-	return s.sub(ctx, p, id)
+	x, err := s.sub(ctx, p, id)
+	if err != nil {
+		return nil, err
+	}
+	return s.detail(ctx, p, x)
+}
+
+// detail adds the review data. A publisher sees the scan, the diff and the comments of his own submission; an administrator sees all of them.
+func (s *Service) detail(ctx context.Context, p tenant.Principal, x *Submission) (*Submission, error) {
+	var scan, diff string
+	if err := s.db.QueryRowContext(ctx, `SELECT scan, diff FROM submissions WHERE tenant=? AND id=?`, p.TenantID, x.ID).Scan(&scan, &diff); err != nil {
+		return nil, err
+	}
+	if scan != "" {
+		x.Scan = json.RawMessage(scan)
+	}
+	if diff != "" {
+		x.Diff = json.RawMessage(diff)
+	}
+	var err error
+	x.Comments, err = s.comments(ctx, p.TenantID, x.ID)
+	return x, err
 }
 
 func (s *Service) sub(ctx context.Context, p tenant.Principal, id string) (*Submission, error) {
@@ -404,7 +443,10 @@ func (s *Service) Reject(ctx context.Context, id string, req DecisionRequest) (*
 		if _, err := tx.ExecContext(ctx, `UPDATE submissions SET state='rejected', reason=?, updated_at=? WHERE tenant=? AND id=?`, strings.TrimSpace(req.Reason), s.now().Unix(), p.TenantID, x.ID); err != nil {
 			return err
 		}
-		return tx.Commit()
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+		return s.addComment(ctx, p.TenantID, x.ID, p.UserID, "reviewer", "rejected", strings.TrimSpace(req.Reason))
 	}()
 	if aerr := s.record(ctx, "center.submission.reject", id, err, map[string]any{"reason": req.Reason}); aerr != nil {
 		return nil, aerr

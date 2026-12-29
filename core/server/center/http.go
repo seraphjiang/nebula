@@ -80,7 +80,7 @@ func items[T any](v []T) map[string]any { return map[string]any{"items": v} }
 
 // Module is the HTTP surface (operations in api/openapi.yaml, tag center).
 func (s *Service) Module() httpapi.Module {
-	return httpapi.Module{Name: "center", Handlers: map[string]httpapi.Handler{
+	return httpapi.Module{Name: "center", Routes: s.Routes, Handlers: map[string]httpapi.Handler{
 		"getCenterInfo": func(ctx context.Context, r *httpapi.Request) (any, error) { return s.GetInfo(ctx) },
 		"createCenterInvite": func(ctx context.Context, r *httpapi.Request) (any, error) {
 			req, err := decode[InviteRequest](r.Body)
@@ -143,7 +143,7 @@ func (s *Service) Module() httpapi.Module {
 			return s.Submit(ctx, archive, sig)
 		},
 		"listCenterSubmissions": func(ctx context.Context, r *httpapi.Request) (any, error) {
-			v, err := s.ListSubmissions(ctx)
+			v, err := s.ListSubmissions(ctx, r.Query.Get("state"))
 			return items(v), err
 		},
 		"getCenterSubmission": func(ctx context.Context, r *httpapi.Request) (any, error) {
@@ -158,6 +158,27 @@ func (s *Service) Module() httpapi.Module {
 				return nil, err
 			}
 			return s.Reject(ctx, r.Path["id"], req)
+		},
+		"commentCenterSubmission": func(ctx context.Context, r *httpapi.Request) (any, error) {
+			req, err := decode[CommentRequest](r.Body)
+			if err != nil {
+				return nil, err
+			}
+			return s.Comment(ctx, r.Path["id"], req)
+		},
+		"requestChangesCenterSubmission": func(ctx context.Context, r *httpapi.Request) (any, error) {
+			req, err := decode[DecisionRequest](r.Body)
+			if err != nil {
+				return nil, err
+			}
+			return s.RequestChanges(ctx, r.Path["id"], req)
+		},
+		"checkCenterNamespace": func(ctx context.Context, r *httpapi.Request) (any, error) {
+			req, err := decode[ClaimRequest](r.Body)
+			if err != nil {
+				return nil, err
+			}
+			return s.CheckNamespace(ctx, req)
 		},
 		"publishCenterSubmission": func(ctx context.Context, r *httpapi.Request) (any, error) {
 			return s.Publish(ctx, r.Path["id"])

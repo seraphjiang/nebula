@@ -15,6 +15,7 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ### Added
 
+- Extension Center review (X45.2c): submissions are scanned and checked for dependencies and shown with a diff against the previous version, reviewers comment, send back or approve, the signed tree is served read only at `/center/v1/`, and a namespace named after a domain is verified by a DNS TXT record or a well-known file read through the guarded client.
 - Extension Center core (X45.2a): publishers join by invite, claim namespaces, submit signed packages; an administrator approves and publishes them into a signed registry tree whose index and attestations only the core signer can sign, and only for digests with an approval record (config `center.enabled`, `center.index_key_file`; docs/EXTENSION-CENTER.md).
 
 - Report delivery (X35.6b): a report can send a link through a notification channel to named people and to approved external addresses. The allowlists are empty until an administrator fills them, every external address needs an approval per report, the link opens only for someone who can read the report at that moment, a retry never sends twice, and the file downloads as a real attachment.

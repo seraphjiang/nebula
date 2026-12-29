@@ -186,3 +186,48 @@ func TestIndexKeyNeverLeaves(t *testing.T) {
 		t.Fatal("the public key id is missing")
 	}
 }
+
+func TestHTTPReviewQueueAndDomainClaim(t *testing.T) {
+	e, ts := httpEnv(t)
+	f := &fakeNet{txt: map[string][]string{}, wk: map[string]string{}}
+	e.s.o.LookupTXT = f.lookup
+	e.s.o.HTTP = &http.Client{Transport: f}
+	sk, pkf, _ := sign.GenerateKey()
+	_, inv := call(t, ts, "root", "POST", "/v1/center/invites", map[string]any{})
+	call(t, ts, "alice", "POST", "/v1/center/publishers", map[string]any{"invite": inv["code"], "id": "acme", "displayName": "Acme", "contact": "a@example.org", "publicKey": pkf.File()})
+	call(t, ts, "root", "POST", "/v1/center/publishers/acme/status", map[string]any{"status": "verified", "reason": "known company"})
+	c, pub := call(t, ts, "alice", "POST", "/v1/center/publishers/me/namespaces", map[string]any{"prefix": "com.acme.", "domain": "acme.com"})
+	if c != 201 {
+		t.Fatalf("claim: %d %v", c, pub)
+	}
+	ns := pub["namespaces"].([]any)[0].(map[string]any)
+	f.txt["_nebula-center.acme.com"] = []string{ns["challenge"].(string)}
+	if c, m := call(t, ts, "alice", "POST", "/v1/center/publishers/me/namespaces/check", map[string]any{"prefix": "com.acme."}); c != 200 || m["namespaces"].([]any)[0].(map[string]any)["state"] != "verified" {
+		t.Fatalf("check: %d %v", c, m)
+	}
+	a := buildPkg(t, "acme", "com.acme.tool", "1.0.0", []string{"kv"}, "")
+	c, sub := multipartReq(t, ts, "alice", a, signPkg(sk, a, "com.acme.tool", "1.0.0"))
+	if c != 201 {
+		t.Fatalf("submit: %d %v", c, sub)
+	}
+	id := sub["id"].(string)
+	if c, m := call(t, ts, "root", "GET", "/v1/center/submissions?state=submitted", nil); c != 200 || len(m["items"].([]any)) != 1 {
+		t.Fatalf("queue: %d %v", c, m)
+	}
+	if c, _ := call(t, ts, "root", "GET", "/v1/center/submissions?state=nope", nil); c != 422 && c != 400 {
+		t.Fatalf("bad state: %d", c)
+	}
+	if c, m := call(t, ts, "alice", "POST", "/v1/center/submissions/"+id+"/comment", map[string]any{"text": "please look"}); c != 200 || len(m["comments"].([]any)) != 1 {
+		t.Fatalf("comment: %d %v", c, m)
+	}
+	if c, _ := call(t, ts, "bob", "POST", "/v1/center/submissions/"+id+"/comment", map[string]any{"text": "me too"}); c != 404 {
+		t.Fatalf("stranger comment: %d", c)
+	}
+	if c, _ := call(t, ts, "alice", "POST", "/v1/center/submissions/"+id+"/request-changes", map[string]any{"reason": "no"}); c != 403 {
+		t.Fatalf("publisher sent back: %d", c)
+	}
+	c, m := call(t, ts, "rev", "POST", "/v1/center/submissions/"+id+"/request-changes", map[string]any{"reason": "ask for fewer permissions"})
+	if c != 200 || m["state"] != "changes_requested" || m["diff"] == nil || m["scan"] == nil {
+		t.Fatalf("request changes: %d %v", c, m)
+	}
+}

@@ -81,6 +81,8 @@ log:
 | `center.limits.max_package_bytes` | int | `33554432` | `NEBULA_CENTER_MAX_PACKAGE_BYTES` |  |  | Largest package a publisher may submit, in bytes. |
 | `center.limits.open_submissions` | int | `10` | `NEBULA_CENTER_OPEN_SUBMISSIONS` |  |  | Open (submitted or approved, not yet published) submissions one publisher may have. |
 | `center.limits.submissions_per_day` | int | `20` | `NEBULA_CENTER_SUBMISSIONS_PER_DAY` |  |  | Submissions one publisher may make in 24 hours. |
+| `center.public` | bool | `false` | `NEBULA_CENTER_PUBLIC` |  | hot | Serve the signed tree of the center read only and without credentials at /center/v1/ (index.json, index.json.minisig, packages, signatures, attestations). Only approved and published versions are in it. Subscribers pin the index key and read it as a registry. |
+| `center.public_tenant` | string | `default` | `NEBULA_CENTER_PUBLIC_TENANT` |  |  | The tenant whose center tree /center/v1/ serves. |
 | `config.file` | string | `(empty)` | `NEBULA_CONFIG` | `--config` | bootstrap | Path of the YAML or JSON config file. Read before the file itself, so it can only be set by flag or environment. |
 | `connectors.allow_insecure_tls` | bool | `false` |  |  | hot | Let a datasource turn TLS verification off (tlsInsecureSkipVerify). Off by default; a datasource cannot enable it for itself. |
 | `connectors.allowed_address_ranges` | list | `(empty)` | `NEBULA_CONNECTORS_ALLOWED_RANGES` |  | hot | CIDRs or IPs connectors may reach although blocked by default (loopback, unspecified, multicast, and private ranges when connectors.block_private_ranges is on). Empty by default. Example for a local dev stack: 127.0.0.1/32. Cloud metadata and link-local addresses can never be allowed. |
