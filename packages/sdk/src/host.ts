@@ -478,7 +478,7 @@ export function createHostContext(d: HostDeps): HostContext {
   // R107-01: an extension may listen to its own topics, to the few content-free core topics below, and to what it holds an `events:<topic>` permission for.
   // Every other core.* topic is the shell's own (the agent panel's layout and toggles, the audit stream, a draft being prefilled) and is closed to extensions.
   const canOn = (topic: string) =>
-    topic.startsWith(id + ".") || CORE_LISTEN.includes(topic) || d.grantedPermissions.includes("events:" + topic);
+    (!/^core\./i.test(topic) && topic.startsWith(id + ".")) || CORE_LISTEN.includes(topic) || d.grantedPermissions.includes("events:" + topic);
   const events: EventsApi = {
     emit: (topic, payload) => {
       // R106-01: core.* topics belong to the shell: an extension that could emit core.agent.ask itself would skip ctx.agent.ask and could forge who asked

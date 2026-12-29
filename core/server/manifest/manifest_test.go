@@ -313,3 +313,16 @@ func manyAliases(n int) string {
 	}
 	return strings.Join(parts, ",")
 }
+
+// R108-01: the core. prefix is reserved for the shell: no extension id starts with it, and the message says what to do.
+func TestCorePrefixIsReserved(t *testing.T) {
+	for _, id := range []string{"core.agent", "core.x-y", "Core.agent", "CORE.agent"} {
+		_, err := Parse([]byte(`{"id":"` + id + `","version":"1.0.0","engines":{"nebula":"^0.1.0"}}`))
+		if err == nil || !strings.Contains(err.Error(), "reserved for the shell") {
+			t.Errorf("%s: %v", id, err)
+		}
+	}
+	if _, err := Parse([]byte(`{"id":"acme.core","version":"1.0.0","engines":{"nebula":"^0.1.0"}}`)); err != nil {
+		t.Errorf("a core word later in the id is fine: %v", err)
+	}
+}
