@@ -28,7 +28,7 @@ export function humanError(e: unknown): Human {
   for (const [re, text] of RULES) if (re.test(raw)) return { summary: text, detail: raw };
   // a query the data source refused: its own words ("1:1: parse error: unexpected ...") are what the person needs
   const rej = /^bad_request:\s*(?:bad_data:\s*)?(.+?)(?:\s*\(upstream status \d+\))?(?:\s+Check the datasource settings.*)?$/s.exec(raw);
-  if (rej?.[1] && rej[1].length < 240) return { summary: `The data source did not accept this query: ${rej[1].trim()}`, detail: raw };
+  if (rej?.[1] && rej[1].length < 240) return { summary: `The data source did not accept this query: ${rej[1].replace(/(:\s*){2,}/g, ": ").replace(/^[:\s]+/, "").trim()}` /* X25.p15-9: an empty field left ": :" in the connector's text */, detail: raw };
   const p = plain(raw);
   const dev = /\/v1\/|[{}]|\bat \w+\.\w+|\b[0-9a-f]{8}-[0-9a-f]{4}\b|\bHTTP \d{3}\b|\bcode=/.test(p);
   if (!p || dev) return { summary: "Something went wrong. Try again, or open the details for more.", detail: raw };

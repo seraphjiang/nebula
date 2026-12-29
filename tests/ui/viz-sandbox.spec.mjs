@@ -276,7 +276,7 @@ for (const [name, scheme, vp] of [["light 1280", "light", { width: 1280, height:
       // transparent: a pixel in the empty lower right corner of the frame is the card colour, not white (dark) 
       await el.scrollIntoViewIfNeeded();
       await expect.poll(async () => { const png = await el.screenshot(); const bb = await el.boundingBox(); const [r, g, bl] = pixel(png, Math.floor(bb.width) - 6, Math.floor(bb.height) - 6); const lum = (r + g + bl) / 3; return scheme === "dark" ? lum < 80 : lum > 200; }, { timeout: 10000 }).toBe(true);
-      await checkA11y(page, testInfo, { disable: ["label-content-name-mismatch"] });
+      await checkA11y(page, testInfo);
       if (process.env.SBX_SHOTS) await page.screenshot({ path: `${process.env.SBX_SHOTS}/X25-55-sandbox-${scheme}-${vp.width}.png` });
       await context.close();
     } finally { await b.srv.stop(); }

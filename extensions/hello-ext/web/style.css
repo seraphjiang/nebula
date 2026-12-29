@@ -1,4 +1,4 @@
 /* Deliberately aggressive global selectors: the shadow root must contain them. */
 h1 { color: rgb(255, 0, 0); font-size: 2rem; }
-body, p { background: rgb(0, 255, 0); }
+body, p { background: rgb(0, 255, 0); color: rgb(0, 0, 0); } /* X25.p15-6: readable on the loud green in both themes */
 .hello { border: 2px solid var(--nb-accent, #5b4bdb); padding: 1rem; border-radius: 8px; }

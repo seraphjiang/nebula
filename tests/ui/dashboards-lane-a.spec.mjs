@@ -80,7 +80,7 @@ for (const [scheme, vp] of VIEWS) {
       const m = await page.locator("[data-export=csv]").boundingBox(), vw = page.viewportSize();
       expect(m.x + m.width).toBeLessThanOrEqual(vw.width); expect(m.y + m.height).toBeLessThanOrEqual(vw.height);
       await expect.poll(() => page.getByTestId("viz-data-toggle").evaluate((e) => { let n = e, o = 1; while (n) { if (n.nodeType === 1) o = Math.min(o, Number(getComputedStyle(n).opacity)); n = n.parentNode && (n.parentNode.host || n.parentNode); } return o; })).toBe(1);
-      await checkA11y(page, info, { disable: ["label-content-name-mismatch"] });
+      await checkA11y(page, info);
       await shot(page, `X25-48-after-menu-${scheme}-${vp.width}`);
       await page.getByTestId("viz-data-toggle").click();
       await expect(ts.getByTestId("viz-data").locator("tbody tr").first()).toBeVisible();
@@ -88,7 +88,7 @@ for (const [scheme, vp] of VIEWS) {
       await ts.getByTestId("viz-tools").click(); await page.getByTestId("viz-data-toggle").click(); // back to the chart
       await expect(ts.getByTestId("plot")).toBeVisible();
       await shot(page, `X25-48-after-${scheme}-${vp.width}`);
-      await checkA11y(page, info, { disable: ["label-content-name-mismatch"] });
+      await checkA11y(page, info);
       await context.close();
     } finally { await b.srv.stop(); }
   });
@@ -125,7 +125,7 @@ for (const [scheme, vp] of VIEWS) {
       }
       await expect(page.locator('[data-panel="a"] .gp-title')).toHaveText("Request rate by service");
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
-      await checkA11y(page, info, { disable: ["label-content-name-mismatch"] });
+      await checkA11y(page, info);
       await shot(page, `X25-57-after-edit-${scheme}-${vp.width}`);
       await page.getByRole("button", { name: "Done editing" }).click();
       await more(page, vp);
@@ -163,7 +163,7 @@ for (const [scheme, vp] of VIEWS) {
       await expect(adv.locator("textarea, input").first()).toBeVisible();
       await expect.poll(() => page.getByTestId("pd-preview").evaluate((e) => { let n = e, o = 1; while (n) { if (n.nodeType === 1) o = Math.min(o, Number(getComputedStyle(n).opacity)); n = n.parentNode && (n.parentNode.host || n.parentNode); } return o; })).toBe(1);
       await expect.poll(() => page.waitForTimeout(500).then(() => true)).toBe(true); // the dialog's colour transitions end
-      await checkA11y(page, info, { disable: ["label-content-name-mismatch"] });
+      await checkA11y(page, info);
       await shot(page, `X25-52-after-editor-${scheme}-${vp.width}`);
       await context.close();
     } finally { await b.stop(); }
@@ -245,7 +245,7 @@ for (const [scheme, vp] of VIEWS) {
       await expect.poll(() => p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
       await settledDialog(p);
       await p.waitForTimeout(600); // colour transitions of the theme switch end
-      await checkA11y(p, info, { disable: ["label-content-name-mismatch"] });
+      await checkA11y(p, info);
       await shot(p, `X25-56-after-share-${scheme}-${vp.width}`);
       await name.fill("nobody-here"); await p.getByTestId("share-add-kind").selectOption("user"); await name.fill("nobody-here");
       await p.getByTestId("share-add").click();

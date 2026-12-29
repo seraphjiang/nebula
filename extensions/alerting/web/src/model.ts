@@ -62,7 +62,8 @@ export const SEVERITY: Record<string, Tone> = { info: "info", warning: "warning"
 
 /** A group needs a person when its current definition is not the approved one (a new group, or a changed identity, interval or query). */
 /** X25.p14-2: every group that waits has a version approved before, which keeps running. */
-export const keepsRunning = (waiting: Group[]): boolean => waiting.length > 0 && waiting.every((g) => !!g.approvedHash);
+/** X25.p15-3: only an active group whose approved version differs from the waiting one keeps running; a group in review (never approved, or sent back with no change) runs nothing. */
+export const keepsRunning = (waiting: Group[], failing: ReadonlySet<string> = new Set()): boolean => waiting.length > 0 && waiting.every((g) => g.state === "active" && !!g.approvedHash && g.approvedHash !== g.hash && !failing.has(g.id) && (!g.schedule || g.schedule.state === "scheduled"));
 export const needsApproval = (g: Group): boolean => g.state === "pending_review" || (!!g.approvedHash && g.approvedHash !== g.hash && g.state !== "denied");
 
 const OPS: Record<string, string> = { gt: "is above", gte: "is at or above", lt: "is below", lte: "is at or below", eq: "equals", ne: "is not" };
@@ -175,18 +176,25 @@ export function said(e: unknown): Said {
 export const isAdmin = (u: { roles: readonly string[]; scopes?: readonly string[] }): boolean => !!u.scopes?.includes("admin") || u.roles.includes("admin");
 
 /** X25.p12-01: is anything actually being checked? "Nothing is firing" is only true when something is checked and nothing is wrong. */
-export interface Coverage { kind: "none" | "waiting" | "paused" | "jobpaused" | "unscheduled" | "empty" | "partial" | "ok"; waiting: Group[]; checked: number }
-export function coverage(groups: Group[], rules: Rule[]): Coverage {
+export interface Coverage { kind: "none" | "waiting" | "paused" | "jobpaused" | "unscheduled" | "empty" | "partial" | "ok" | "failing"; waiting: Group[]; checked: number; /** rules of a running group whose last check failed */ failing: number; /** ids of the groups that have such a rule */ failingGroups: Set<string> }
+/** Does anything check this group right now? Only an active group with a live job: in review (never approved, or sent back), paused, ended or replaced groups check nothing (X25.p15-2). */
+export const groupChecks = (g: Group): boolean => g.state === "active" && (!g.schedule || g.schedule.state === "scheduled");
+export function coverage(groups: Group[], rules: Rule[], instances: Pick<Instance, "rule" | "state">[] = []): Coverage {
   const waiting = groups.filter((g) => needsApproval(g));
-  const running = groups.filter((g) => (g.state === "active" || (g.state === "paused" ? false : !!g.approvedHash)) && (!g.schedule || g.schedule.state === "scheduled")); // approved but with no job nothing is checked
-  const checked = rules.filter((r) => running.some((g) => g.id === r.group) && r.state !== "draft" && r.state !== "paused").length;
-  if (!groups.length) return { kind: "none", waiting, checked };
-  if (checked > 0) return { kind: waiting.length ? "partial" : "ok", waiting, checked };
-  if (waiting.length) return { kind: "waiting", waiting, checked };
-  if (groups.every((g) => g.state === "paused")) return { kind: "paused", waiting, checked };
-  if (groups.some((g) => g.state === "active" && g.schedule?.state === "paused")) return { kind: "jobpaused", waiting, checked }; // X25.p14-5: the job is paused: Resume is the action, not another approval
-  if (groups.some((g) => g.state === "active" && g.schedule && g.schedule.state !== "scheduled")) return { kind: "unscheduled", waiting, checked }; // approved, but no job checks it
-  return { kind: "empty", waiting, checked };
+  const running = groups.filter(groupChecks);
+  const bad = new Set(instances.filter((i) => i.state === "error").map((i) => i.rule));
+  const live = rules.filter((r) => running.some((g) => g.id === r.group) && r.state !== "draft" && r.state !== "paused");
+  const failed = live.filter((r) => bad.has(r.id));
+  const failing = failed.length, failingGroups = new Set(failed.map((r) => r.group));
+  const checked = live.length - failing;
+  if (!groups.length) return { kind: "none", waiting, checked, failing, failingGroups };
+  if (checked > 0) return { kind: waiting.length ? "partial" : failing ? "failing" : "ok", waiting, checked, failing, failingGroups };
+  if (waiting.length) return { kind: "waiting", waiting, checked, failing, failingGroups };
+  if (failing) return { kind: "failing", waiting, checked, failing, failingGroups };
+  if (groups.every((g) => g.state === "paused")) return { kind: "paused", waiting, checked, failing, failingGroups };
+  if (groups.some((g) => g.state === "active" && g.schedule?.state === "paused")) return { kind: "jobpaused", waiting, checked, failing, failingGroups }; // X25.p14-5: the job is paused: Resume is the action, not another approval
+  if (groups.some((g) => g.state === "active" && g.schedule && g.schedule.state !== "scheduled")) return { kind: "unscheduled", waiting, checked, failing, failingGroups }; // approved, but no job checks it
+  return { kind: "empty", waiting, checked, failing, failingGroups };
 }
 
 // ---------- a new group (X25.p12-02) ----------

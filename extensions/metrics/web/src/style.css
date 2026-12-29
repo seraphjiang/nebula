@@ -67,7 +67,7 @@
 .mx-compiled { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0; }
 .mx-code { font-family: var(--nb-mono); font-size: var(--nb-text-xs); background: var(--nb-muted); padding: 2px 6px; border-radius: var(--nb-radius-sm); overflow-wrap: anywhere; }
 .mx-modebar { margin: 0; }
-@media (max-width: 640px) { .mx-brow { grid-template-columns: 1fr 1fr; gap: 6px; } .mx-brow > :first-child { grid-column: 1 / -1; } .mx-addf { grid-template-columns: 1fr 1fr; } .mx-addf > :nth-child(3) { grid-column: 1 / -1; } .mx-group { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; } .mx-tog { flex: none; } .mx-queries { padding: 8px 10px; gap: 6px; } .mx-builder { gap: 8px; } }
+@media (max-width: 640px) { .mx-brow { grid-template-columns: 1fr 1fr; gap: 6px; } .mx-brow > :first-child { grid-column: 1 / -1; } .mx-addf { grid-template-columns: 1fr 1fr; } .mx-addf > :nth-child(3) { grid-column: 1 / -1; } /* X25.p15-7: the chips wrap on a phone instead of being cut at the edge */ .mx-queries { padding: 8px 10px; gap: 6px; } .mx-builder { gap: 8px; } }
 
 /* X25.27: phone targets of 40 px (toggles, links to traces, chips come from the kit). */
 @media (max-width: 640px) {

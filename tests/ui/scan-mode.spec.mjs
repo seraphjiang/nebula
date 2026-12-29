@@ -64,7 +64,7 @@ for (const mode of ["warn", "off"]) for (const theme of ["light", "dark"]) for (
       await expect(page.getByRole("dialog").getByTestId("install-unsigned-ack")).toBeVisible();
       await settled(page);
       await shot(page, `X25-49-dialog-${mode}-${theme}-${width}`);
-      await checkA11y(page, testInfo, { disable: ["label-content-name-mismatch"] });
+      await checkA11y(page, testInfo);
       await page.keyboard.press("Escape");
       await page.getByRole("tab", { name: "Trust" }).click();
       await expect(page.getByTestId("scan-mode-notice")).toContainText(`Scan mode is ${mode}`);
