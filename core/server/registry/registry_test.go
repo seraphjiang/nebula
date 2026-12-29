@@ -297,3 +297,69 @@ func TestNetworkRegistryWithoutIndexKeysIsRefused(t *testing.T) {
 		}
 	}
 }
+
+// A validly signed but older index (a replay of a captured, genuine file) is refused once a newer one was seen.
+func TestSignedOldIndexReplayAndDowngradeAreRefused(t *testing.T) {
+	dir := t.TempDir()
+	sk, pk, _ := sign.GenerateKey()
+	st := NewMemState()
+	ctx := context.Background()
+	put := func(serial int64, mut func(*Index)) []byte {
+		b, _ := publish(t, dir, serial, mut)
+		os.WriteFile(filepath.Join(dir, "index.json.minisig"), []byte(sk.Sign(b, "x").String()), 0o644)
+		return b
+	}
+	old := put(5, nil)
+	oldSig, _ := os.ReadFile(filepath.Join(dir, "index.json.minisig"))
+	put(6, func(ix *Index) { ix.Revoked = []Revocation{{ID: "acme.hello", Version: "1.0.0", Reason: "cve"}} })
+	c, _ := New("main", dir, Options{IndexKeys: sign.NewKeyring(pk), State: st})
+	if _, err := c.Index(ctx); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(dir, "index.json"), old, 0o644)
+	os.WriteFile(filepath.Join(dir, "index.json.minisig"), oldSig, 0o644)
+	c2, _ := New("main", dir, Options{IndexKeys: sign.NewKeyring(pk), State: st})
+	if _, err := c2.Index(ctx); !errors.Is(err, ErrReplay) {
+		t.Fatalf("signed replay accepted: %v", err)
+	}
+}
+
+func TestIndexKeyRotationStatementsAreValidated(t *testing.T) {
+	a, _, _ := sign.GenerateKey()
+	b, _, _ := sign.GenerateKey()
+	ok := KeyRotation{From: a.Public().ID.String(), To: b.Public().ID.String(), Expires: "2027-01-01T00:00:00Z", Signature: "sig"}
+	cases := map[string]func(*KeyRotation){
+		"bad from":       func(r *KeyRotation) { r.From = "xyz" },
+		"bad to":         func(r *KeyRotation) { r.To = "" },
+		"same keys":      func(r *KeyRotation) { r.To = r.From },
+		"bad expiry":     func(r *KeyRotation) { r.Expires = "tomorrow" },
+		"no signature":   func(r *KeyRotation) { r.Signature = "" },
+		"huge signature": func(r *KeyRotation) { r.Signature = strings.Repeat("a", 3000) },
+	}
+	for name, mut := range cases {
+		dir := t.TempDir()
+		r := ok
+		mut(&r)
+		publish(t, dir, 1, func(ix *Index) { ix.Extensions[0].Rotations = []KeyRotation{r} })
+		c, _ := New("main", dir, Options{})
+		if _, err := c.Index(context.Background()); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	dir := t.TempDir()
+	publish(t, dir, 1, func(ix *Index) { ix.Extensions[0].Rotations = []KeyRotation{ok} })
+	c, _ := New("main", dir, Options{})
+	if _, err := c.Index(context.Background()); err != nil {
+		t.Fatalf("valid statement refused: %v", err)
+	}
+	dir = t.TempDir()
+	publish(t, dir, 1, func(ix *Index) {
+		for i := 0; i <= MaxRotationsPerExtension; i++ {
+			ix.Extensions[0].Rotations = append(ix.Extensions[0].Rotations, ok)
+		}
+	})
+	c, _ = New("main", dir, Options{})
+	if _, err := c.Index(context.Background()); err == nil {
+		t.Error("too many statements accepted")
+	}
+}

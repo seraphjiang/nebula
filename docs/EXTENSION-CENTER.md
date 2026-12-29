@@ -247,7 +247,9 @@ Sizes: S under a day, M one to three days, L three to seven. Owners are roles of
 
 Critical path: X45.0b then X45.2a then X45.2c then X45.3a then X45.4. X45.0a, 0c and X16.6 can start at once.
 
-## 16. Open questions with recommended defaults
+## 16. Open questions: decided defaults (2026-12-29)
+
+All thirteen were decided as the recommended defaults below. They are the baseline for X45.2 and later; changing one needs a new ADR entry.
 
 1. Signup: invite only or open? **Default invite only**; open signup is allowed from `open` and `standard` levels only and still needs verification before publishing.
 2. Does the center sign packages for publishers? **Default no**: publishers sign, the center attests. A hosted build and sign service is a later option with its own review.

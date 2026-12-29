@@ -63,6 +63,29 @@ type Extension struct {
 	Categories  []string  `json:"categories,omitempty"`
 	Keywords    []string  `json:"keywords,omitempty"`
 	Versions    []Version `json:"versions"`
+	// Rotations are key rotation statements (S-004): the key that signed this id so far (From) names the key that signs from now on (To).
+	// A statement carries the old key's minisign signature over KeyRotationMessage and an end of validity, so an old one cannot be replayed
+	// later. The index is signed as a whole, but a client checks the statement against the key it pinned for the id, not against the index.
+	Rotations []KeyRotation `json:"rotations,omitempty"`
+}
+
+// KeyRotation is a statement by the pinned key that another key takes over an extension id.
+type KeyRotation struct {
+	From      string `json:"from"`      // key id (16 hex digits) of the key being replaced
+	To        string `json:"to"`        // key id of the key that signs from now on
+	Expires   string `json:"expires"`   // RFC 3339, at most MaxRotationValidity after the statement was made (checked when it is used)
+	Signature string `json:"signature"` // minisign signature (trusted comment "key-rotation") of the old key over KeyRotationMessage
+}
+
+// MaxRotationValidity bounds how far in the future a rotation statement may expire.
+const MaxRotationValidity = 365 * 24 * time.Hour
+
+// MaxRotationsPerExtension bounds the statements one index entry may carry.
+const MaxRotationsPerExtension = 8
+
+// KeyRotationMessage is what a rotation signature covers. It names the extension, both keys and the end of validity.
+func KeyRotationMessage(id, from, to, expires string) []byte {
+	return []byte("nebula-key-rotation\n" + id + "\n" + from + "\n" + to + "\n" + expires)
 }
 
 type Revocation struct {
@@ -339,7 +362,7 @@ var ErrUnsignedIndex = errors.New("index signature keys are required for a regis
 
 func (c *Client) accept(ctx context.Context, body []byte) (*Index, string, error) {
 	if (c.opt.IndexKeys == nil || c.opt.IndexKeys.Len() == 0) && c.base.Scheme != "file" && !c.opt.AllowUnsignedIndex {
-		return nil, "", fmt.Errorf("%w: registry %s needs operator index keys (registry.index_key_file) or an explicit allow_unsigned_index for this registry (development only)", ErrUnsignedIndex, c.name)
+		return nil, "", fmt.Errorf("%w: registry %s needs an index signature key: the source setting indexKey, or the operator registry.index_key_file (allow_unsigned_index is development only)", ErrUnsignedIndex, c.name)
 	}
 	if c.opt.IndexKeys != nil && c.opt.IndexKeys.Len() > 0 {
 		su, _ := c.resolve("index.json.minisig")
@@ -394,6 +417,23 @@ func validateIndex(idx *Index) error {
 			return fmt.Errorf("index has a bad or duplicate extension id %q", e.ID)
 		}
 		seen[e.ID] = true
+		if len(e.Rotations) > MaxRotationsPerExtension {
+			return fmt.Errorf("%s: more than %d key rotation statements", e.ID, MaxRotationsPerExtension)
+		}
+		for _, r := range e.Rotations {
+			if _, err := sign.ParseKeyID(r.From); err != nil {
+				return fmt.Errorf("%s: rotation from %q is not a key id", e.ID, r.From)
+			}
+			if _, err := sign.ParseKeyID(r.To); err != nil || r.To == r.From {
+				return fmt.Errorf("%s: rotation to %q is not another key id", e.ID, r.To)
+			}
+			if _, err := time.Parse(time.RFC3339, r.Expires); err != nil {
+				return fmt.Errorf("%s: rotation expiry %q is not a time", e.ID, r.Expires)
+			}
+			if len(r.Signature) == 0 || len(r.Signature) > 2048 {
+				return fmt.Errorf("%s: rotation signature is missing or too long", e.ID)
+			}
+		}
 		vs := map[string]bool{}
 		for _, v := range e.Versions {
 			if v.Version == "" || strings.ContainsAny(v.Version, "/\\ ") || v.Version == ".." || vs[v.Version] {

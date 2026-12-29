@@ -3934,6 +3934,7 @@ components:
         version: { type: string, description: Default is the latest stable. Must be newer than the installed version. }
         registry: { type: string }
         allowUnsigned: { type: boolean, default: false }
+        acceptSigner: { type: string, pattern: '^[0-9A-Fa-f]{16}$', description: Key id of a signer that differs from the key pinned for this extension. Accepts exactly that key for this update; the pin moves on approval. }
     ApproveUpdateRequest:
       type: object
       required: [version]
@@ -3951,6 +3952,7 @@ components:
         newPermissions: { type: array, items: { type: string }, description: Requested but not yet granted }
         digest: { type: string, description: sha256 of the package }
         signer: { type: string, description: Key id of the verified publisher signature }
+        signerVia: { type: string, enum: [first, same, rotation, admin], description: How a pending update's signer was accepted against the pinned key }
         signed: { type: boolean }
         registry: { type: string }
         revoked: { type: boolean }

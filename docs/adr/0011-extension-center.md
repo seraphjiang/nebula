@@ -42,9 +42,9 @@ Four facts shape the design.
 - Subscribers need new, small core work: key pinned subscription object, `namespaces` grants (exists in part: `revokeNamespaces`), per extension signer pin and rotation statements (S-004), an attestation check, yank handling. These are consumer side slices and benefit every registry, not only centers.
 - Review is not free: a queue and people. The design provides auto approval policies for low risk updates (same permissions, scan clean, verified publisher, previous version approved) so a busy center is not a bottleneck; the default is manual.
 
-## 5. Decisions that need the user
+## 5. Decisions (decided 2026-12-29: all recommended defaults taken; also those of section 16 of the center doc)
 
-Each has a recommended default; the center doc lists them as open questions with the reasoning.
+Each was decided as the recommended default; the center doc lists them as open questions with the reasoning.
 
 1. Who may sign up: operator invited only (default), or open signup with manual verification.
 2. Does the center sign packages for publishers (convenience, central key risk) or only attest (default: publishers sign, center attests).

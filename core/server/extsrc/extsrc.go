@@ -89,6 +89,14 @@ type Package struct {
 	Archive   []byte
 	Signature string // raw .minisig text, "" when unsigned
 	Meta      VersionMeta
+	// Rotations are key rotation statements the source published for this id (S-004). The installer, not the source, decides whether one
+	// applies: it must be signed by the key pinned for the id.
+	Rotations []Rotation
+}
+
+// Rotation is registry.KeyRotation as the installer sees it.
+type Rotation struct {
+	From, To, Expires, Signature string
 }
 
 // Source is a read-only origin of extension packages.

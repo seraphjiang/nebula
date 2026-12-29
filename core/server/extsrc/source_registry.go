@@ -23,6 +23,7 @@ func init() {
 		  "url":{"type":"string","maxLength":1024,"description":"http(s) URL, file:// URL or directory"},
 		  "refreshSeconds":{"type":"integer","minimum":0,"maximum":86400,"description":"Reuse a fetched index for this long (default 60)"},
 		  "revokeNamespaces":{"type":"array","maxItems":32,"items":{"type":"string","pattern":"^[a-z0-9]+(\\.[a-z0-9-]+)*\\.$"},"description":"Id prefixes (such as acme.) whose revocations this registry may publish unsigned. Never nebula."},
+		  "indexKey":{"type":"string","maxLength":512,"description":"Public minisign key (the .pub file content) that signs this registry's index.json. Required for http(s) registries unless the operator configured registry.index_key_file."},
 		  "allowUnsignedIndex":{"type":"boolean","description":"Development only: accept an index without a signature from a network registry (logged loudly)"}}}`),
 		New: func(env Env, name string, settings json.RawMessage) (Source, error) {
 			var s struct {
@@ -30,6 +31,7 @@ func init() {
 				RefreshSeconds     *int     `json:"refreshSeconds"`
 				RevokeNamespaces   []string `json:"revokeNamespaces"`
 				AllowUnsignedIndex bool     `json:"allowUnsignedIndex"`
+				IndexKey           string   `json:"indexKey"`
 			}
 			if err := json.Unmarshal(settings, &s); err != nil {
 				return nil, fmt.Errorf("%w: %v", ErrInvalid, err)
@@ -44,7 +46,11 @@ func init() {
 			if s.RefreshSeconds != nil {
 				ttl = time.Duration(*s.RefreshSeconds) * time.Second
 			}
-			c, err := registry.New(name, s.URL, registry.Options{HTTP: env.httpClient(), IndexKeys: env.IndexKeys, AllowUnsignedIndex: s.AllowUnsignedIndex, State: stateFor(env, name), CacheTTL: ttl, Now: env.Now})
+			keys, err := indexKeyring(env, s.IndexKey)
+			if err != nil {
+				return nil, err
+			}
+			c, err := registry.New(name, s.URL, registry.Options{HTTP: env.httpClient(), IndexKeys: keys, AllowUnsignedIndex: s.AllowUnsignedIndex, State: stateFor(env, name), CacheTTL: ttl, Now: env.Now})
 			if err != nil {
 				return nil, fmt.Errorf("%w: %v", ErrInvalid, err)
 			}
@@ -62,6 +68,7 @@ func init() {
 		  "credentialsRef":{"type":"string","maxLength":256,"pattern":"^(vault|env|file):.+$"},
 		  "refreshSeconds":{"type":"integer","minimum":0,"maximum":86400},
 		  "revokeNamespaces":{"type":"array","maxItems":32,"items":{"type":"string","pattern":"^[a-z0-9]+(\\.[a-z0-9-]+)*\\.$"}},
+		  "indexKey":{"type":"string","maxLength":512,"description":"Public minisign key that signs this registry's index.json. Required unless the operator configured registry.index_key_file."},
 		  "allowUnsignedIndex":{"type":"boolean"}}}`),
 		New: func(env Env, name string, settings json.RawMessage) (Source, error) {
 			cl, err := s3ClientFromSettings(env, settings)
@@ -72,6 +79,7 @@ func init() {
 				RefreshSeconds     *int     `json:"refreshSeconds"`
 				RevokeNamespaces   []string `json:"revokeNamespaces"`
 				AllowUnsignedIndex bool     `json:"allowUnsignedIndex"`
+				IndexKey           string   `json:"indexKey"`
 			}
 			_ = json.Unmarshal(settings, &s)
 			if env.Scope != ScopePlatform && (len(s.RevokeNamespaces) > 0 || s.AllowUnsignedIndex) {
@@ -81,10 +89,52 @@ func init() {
 			if s.RefreshSeconds != nil {
 				ttl = time.Duration(*s.RefreshSeconds) * time.Second
 			}
-			rc := registry.NewFetched(name, s3Fetcher{cl}, registry.Options{IndexKeys: env.IndexKeys, AllowUnsignedIndex: s.AllowUnsignedIndex, State: stateFor(env, name), CacheTTL: ttl, Now: env.Now})
+			keys, err := indexKeyring(env, s.IndexKey)
+			if err != nil {
+				return nil, err
+			}
+			rc := registry.NewFetched(name, s3Fetcher{cl}, registry.Options{IndexKeys: keys, AllowUnsignedIndex: s.AllowUnsignedIndex, State: stateFor(env, name), CacheTTL: ttl, Now: env.Now})
 			return &RegistrySource{c: rc, typ: "s3", revokeNS: cleanNamespaces(s.RevokeNamespaces)}, nil
 		},
 	})
+}
+
+// indexKeyring picks the keys that must have signed a registry's index: the source's own indexKey when set (a tenant can
+// pin its registry's key without the operator), else the operator's registry.index_key_file. With neither, a network
+// registry is refused at refresh (registry.ErrUnsignedIndex) unless an operator allowed unsigned indexes.
+func indexKeyring(env Env, key string) (*sign.Keyring, error) {
+	if strings.TrimSpace(key) == "" {
+		return env.IndexKeys, nil
+	}
+	pk, err := sign.ParsePublicKey(key)
+	if err != nil {
+		return nil, fmt.Errorf("%w: indexKey is not a minisign public key: %v", ErrInvalid, err)
+	}
+	return sign.NewKeyring(pk), nil
+}
+
+// NeedsIndexKey reports whether a source configured with these settings would read a network registry without any key
+// to verify its index (and without the operator allowing that). Start-up uses it to refuse such platform sources.
+func NeedsIndexKey(typ string, settings json.RawMessage, operatorRing bool, allowUnsigned bool) bool {
+	if operatorRing || allowUnsigned {
+		return false
+	}
+	var s struct {
+		URL                string `json:"url"`
+		IndexKey           string `json:"indexKey"`
+		AllowUnsignedIndex bool   `json:"allowUnsignedIndex"`
+	}
+	_ = json.Unmarshal(settings, &s)
+	if s.IndexKey != "" || s.AllowUnsignedIndex {
+		return false
+	}
+	switch typ {
+	case "s3":
+		return true
+	case "registry":
+		return strings.HasPrefix(s.URL, "http://") || strings.HasPrefix(s.URL, "https://")
+	}
+	return false
 }
 
 func stateFor(env Env, name string) registry.State {
@@ -265,8 +315,12 @@ func (r *RegistrySource) Fetch(ctx context.Context, id, version string) (*Packag
 	if err != nil {
 		return nil, err
 	}
-	return &Package{ID: id, Version: dl.Version.Version, Archive: dl.Archive, Signature: dl.Signature,
-		Meta: VersionMeta{Version: dl.Version.Version, Permissions: nz(dl.Version.Permissions), Digest: strings.ToLower(dl.Version.SHA256), Size: dl.Version.Size, PublishedAt: dl.Version.PublishedAt}}, nil
+	pk := &Package{ID: id, Version: dl.Version.Version, Archive: dl.Archive, Signature: dl.Signature,
+		Meta: VersionMeta{Version: dl.Version.Version, Permissions: nz(dl.Version.Permissions), Digest: strings.ToLower(dl.Version.SHA256), Size: dl.Version.Size, PublishedAt: dl.Version.PublishedAt}}
+	for _, rt := range dl.Ext.Rotations {
+		pk.Rotations = append(pk.Rotations, Rotation{From: rt.From, To: rt.To, Expires: rt.Expires, Signature: rt.Signature})
+	}
+	return pk, nil
 }
 
 func (r *RegistrySource) Verify(_ context.Context, p *Package, keys *sign.Keyring) (Trust, error) {

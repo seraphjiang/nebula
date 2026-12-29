@@ -32,11 +32,12 @@ const ext = "acme.hello"
 
 // pubRegistry builds a static registry directory the way a publisher's CI would.
 type pubRegistry struct {
-	t       *testing.T
-	dir     string
-	serial  int64
-	entries []registry.Version
-	revoked []registry.Revocation
+	t         *testing.T
+	dir       string
+	serial    int64
+	entries   []registry.Version
+	revoked   []registry.Revocation
+	rotations []registry.KeyRotation
 }
 
 func newPubRegistry(t *testing.T) *pubRegistry { return &pubRegistry{t: t, dir: t.TempDir()} }
@@ -98,7 +99,7 @@ func (r *pubRegistry) dropRevocations() {
 
 func (r *pubRegistry) writeIndex() []byte {
 	r.serial++
-	b, _ := json.Marshal(registry.Index{Schema: 1, Serial: r.serial, Extensions: []registry.Extension{{ID: ext, Name: "Hello", Publisher: "acme", Versions: r.entries}}, Revoked: r.revoked})
+	b, _ := json.Marshal(registry.Index{Schema: 1, Serial: r.serial, Extensions: []registry.Extension{{ID: ext, Name: "Hello", Publisher: "acme", Versions: r.entries, Rotations: r.rotations}}, Revoked: r.revoked})
 	os.WriteFile(filepath.Join(r.dir, "index.json"), b, 0o644)
 	return b
 }

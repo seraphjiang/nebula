@@ -121,6 +121,9 @@ func init() {
 					return httpapi.Module{}, nil, fmt.Errorf("extensions.sources: %w", err)
 				}
 				for _, e := range list {
+					if extsrc.NeedsIndexKey(e.Type, e.Settings, ring != nil, allowUnsignedIndex) {
+						return httpapi.Module{}, nil, fmt.Errorf("extensions.sources %q reads a network registry but has no index signature key: set its settings.indexKey (the registry's public key), or registry.index_key_file for all registries, or for development only registry.allow_unsigned_index", e.Name)
+					}
 					platform = append(platform, extsrc.Config{Name: e.Name, Type: e.Type, Settings: e.Settings, Scope: extsrc.ScopePlatform})
 				}
 			}

@@ -188,3 +188,31 @@ func TestPinnedKeyRevocationIsScopedToTenantsRunningThatKeysVersion(t *testing.T
 		t.Fatal("scope lost on restart (B revoked)")
 	}
 }
+
+// R43-02: lifting a revocation needs the authority that made it. A registry with a namespace grant cannot withdraw a revocation that the
+// operator advisory key signed (or a first-party key), even when that registry carried the signed entry itself.
+func TestAWithdrawalNeedsTheAuthorityOfTheRevocation(t *testing.T) {
+	advSK, advPK, _ := sign.GenerateKey()
+	h := newHarnessWith(t, func(c *Config) { c.AdvisoryKeys = sign.NewKeyring(advPK) })
+	ctx := context.Background()
+	h.pub.revokeEntry(registry.Revocation{ID: ext, Version: "1.0.0", Reason: "advisory", Signature: signRev(advSK, ext, "1.0.0", false)})
+	if res, err := h.svc.Refresh(ctx); err != nil || len(res.Revoked) != 1 {
+		t.Fatalf("%v %+v", err, res)
+	}
+	// the same registry now lists an unsigned withdrawal (granted namespace): it must not lift a signed revocation
+	h.pub.revokeEntry(registry.Revocation{ID: ext, Version: "1.0.0", Withdrawn: true})
+	if _, err := h.svc.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if rv, _ := h.svc.isRevoked(ext, "1.0.0"); !rv {
+		t.Fatal("an unsigned registry withdrawal lifted a revocation signed by the operator advisory key")
+	}
+	// a withdrawal signed by the same authority does
+	h.pub.revokeEntry(registry.Revocation{ID: ext, Version: "1.0.0", Withdrawn: true, Signature: signRev(advSK, ext, "1.0.0", true)})
+	if _, err := h.svc.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if rv, _ := h.svc.isRevoked(ext, "1.0.0"); rv {
+		t.Fatal("the advisory key could not withdraw its own revocation")
+	}
+}
