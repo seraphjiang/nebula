@@ -79,6 +79,7 @@ function UpdateDialog(p: { ext: Ext; v: ExtVersions; o: Ops; onClose(): void; on
       }} />}>
       <p><Badge tone={signedBadge(pend.signed).tone}>{signedBadge(pend.signed).text}</Badge>{pend.revoked && <> <Badge tone="danger">Revoked</Badge></>}</p>
       <ScanNote sec={pend.security} />
+      {pend.trustsKey && <Alert>Approving also trusts the signing key {pend.trustsKey} for every source of this workspace.</Alert>}
       <h3>New permissions (need your approval)</h3>
       <PermList perms={diff.added} empty="This update asks for no new permissions." mark={diff.added} firstParty={isFirstPartyId(ext.id)} vizOnly={ext.vizOnly} />
       {diff.removed.length > 0 && <><h3>No longer requested</h3><PermList perms={diff.removed} /></>}

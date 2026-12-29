@@ -357,7 +357,14 @@ func checkConfig(ct ChannelType, cfg map[string]any) error {
 
 var pathRe = regexp.MustCompile(`^/[A-Za-z0-9/_.\-]{0,200}$`)
 
-func (s *Service) hostPolicy(ctx context.Context, tn, host string, external bool) error {
+func (s *Service) hostPolicy(ctx context.Context, tn string, ct ChannelType, host string, external bool) error {
+	// R93-05: an SMTP relay holds a login and sends mail as the workspace. Above the open level it must be on the operator's list, whatever
+	// the third party switch says; an empty list is "no restriction" for http-post only.
+	if ct.Protocol == "smtp" && s.level(ctx, tn) != "open" {
+		if s.o.AllowedHosts == nil || !slices.Contains(s.o.AllowedHosts(ctx), host) {
+			return apierr.New(403, "host_not_allowed", "an email relay must be on the operator's list at this security level", "Ask an operator to add the host to notify.allowed_hosts.")
+		}
+	}
 	if s.o.AllowedHosts != nil {
 		if al := s.o.AllowedHosts(ctx); len(al) > 0 && !slices.Contains(al, host) {
 			return apierr.New(403, "host_not_allowed", "the operator allows channels to other hosts only", "Ask an operator to add the host to notify.allowed_hosts.")
@@ -446,7 +453,7 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (*Channel, erro
 		return nil, err
 	}
 	ext := s.isExternal(ctx, host)
-	if err := s.hostPolicy(ctx, p.TenantID, host, ext); err != nil {
+	if err := s.hostPolicy(ctx, p.TenantID, ct, host, ext); err != nil {
 		return nil, err
 	}
 	if n, err := s.db.countChannels(ctx, p.TenantID); err != nil {
@@ -581,7 +588,7 @@ func (s *Service) Update(ctx context.Context, id string, req UpdateRequest) (*Ch
 			return nil, err
 		}
 		ext := s.isExternal(ctx, host)
-		if err := s.hostPolicy(ctx, p.TenantID, host, ext); err != nil {
+		if err := s.hostPolicy(ctx, p.TenantID, ct, host, ext); err != nil {
 			return nil, err
 		}
 		c.EgressHost, c.External = host, ext
@@ -682,8 +689,9 @@ func (s *Service) Review(ctx context.Context, id, expectHash string, dry bool) (
 	if c.State != ChannelPendingReview && c.State != ChannelBlocked {
 		return c, nil
 	}
+	ct, _ := s.channelType(ctx, c.Type)
 	if ext := s.isExternal(ctx, c.EgressHost); true {
-		if err := s.hostPolicy(ctx, p.TenantID, c.EgressHost, ext); err != nil {
+		if err := s.hostPolicy(ctx, p.TenantID, ct, c.EgressHost, ext); err != nil {
 			return nil, err
 		}
 		c.External = ext

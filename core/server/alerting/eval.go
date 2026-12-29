@@ -8,6 +8,7 @@ import (
 	"errors"
 	"math"
 	"slices"
+	"sort"
 	"sync"
 	"time"
 
@@ -235,6 +236,22 @@ func asTime(v any) (time.Time, bool) {
 }
 
 var errTruncated = errors.New("the result was cut")
+var errUntimed = errors.New("a point of the series has no usable time")
+
+// sortByTime puts the points in time order (stable), so `last` is the latest point whatever order the data source listed them in.
+func sortByTime(sr *series) {
+	idx := make([]int, len(sr.points))
+	for i := range idx {
+		idx[i] = i
+	}
+	sort.SliceStable(idx, func(a, b int) bool { return sr.times[idx[a]].Before(sr.times[idx[b]]) })
+	pts, ts := make([]float64, len(idx)), make([]time.Time, len(idx))
+	for i, j := range idx {
+		pts[i], ts[i] = sr.points[j], sr.times[j]
+	}
+	sr.points, sr.times = pts, ts
+}
+
 var errLabels = errors.New("a series has too many or too long labels")
 
 // framesToSeries reads the one result shape: a time field with number fields is one series per number field (labels from the field); a table
@@ -261,15 +278,17 @@ func framesToSeries(frames []connector.Frame) ([]series, error) {
 					if !ok {
 						continue
 					}
-					sr.points = append(sr.points, x)
-					if r < len(f.Values[ti]) {
-						if t, ok := asTime(f.Values[ti][r]); ok {
-							sr.times = append(sr.times, t)
-							continue
-						}
+					if r >= len(f.Values[ti]) {
+						return nil, errUntimed
 					}
-					sr.times = nil // a point without a time: the window cannot be applied, use all
+					t, ok := asTime(f.Values[ti][r])
+					if !ok {
+						return nil, errUntimed // a point without a usable time would silently change the window: the rule gets an error, not a guess
+					}
+					sr.points = append(sr.points, x)
+					sr.times = append(sr.times, t)
 				}
+				sortByTime(&sr)
 				if len(sr.points) > 0 {
 					out = append(out, sr)
 				}
@@ -392,9 +411,18 @@ func observations(r Rule, ss []series, now time.Time) []Obs {
 	return out
 }
 
+// reservedLabel are keys the platform owns: routes and silences read `severity` from the rule. A result that has such a label or column keeps
+// its value under "series_<key>" (R93-01), so data can never speak with the rule's voice.
+var reservedLabels = []string{"severity"}
+
 func withRuleLabels(series map[string]string, r Rule) map[string]string {
 	m := map[string]string{}
 	for k, v := range series {
+		for _, res := range reservedLabels {
+			if k == res {
+				k = "series_" + res
+			}
+		}
 		m[k] = v
 	}
 	for k, v := range r.Labels {

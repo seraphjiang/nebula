@@ -18,6 +18,7 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ### Fixed
 
+- Security (reviewer pass 93): an SMTP relay can no longer make the server read without limit (replies are capped by line and by transaction, R93-03); a series label or column named `severity` can no longer change routing or silences (it is kept as `series_severity`, the rule's severity decides, R93-01); an email relay must be on the operator's list above the open level (R93-05); `%` is refused in recipient addresses (R93-04); `last` reads the latest point whatever the order and an untimed point is an error (R93-02); approving an update says it also trusts the signing key for all sources (R93-09).
 - Alert rules on a data source type with several query languages can name the language (`expr.language`, X34.2e-3).
 - Two overlapping evaluation rounds of one alert rule could both make, record and send the same state change; rounds of a rule are now applied in order (found by chaos case CH-A4).
 

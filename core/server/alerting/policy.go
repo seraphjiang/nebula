@@ -239,10 +239,11 @@ func (s *Service) PutPolicy(ctx context.Context, pol Policy, dry bool) (*PolicyV
 // RouteInstance is a pure function of the labels and the severity of an instance: the first route that matches wins unless it continues; an instance that
 // matches no route goes to the default receiver. The severity is matched as the label `severity`.
 func RouteInstance(p Policy, labels map[string]string, severity string) []Receiver {
-	lb := map[string]string{"severity": severity}
+	lb := map[string]string{}
 	for k, v := range labels {
 		lb[k] = v
 	}
+	lb["severity"] = severity // last: no label of the data can speak for the rule's severity (R93-01)
 	byID := map[string]Receiver{}
 	for _, r := range p.Receivers {
 		byID[r.ID] = r
