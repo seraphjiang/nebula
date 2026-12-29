@@ -1,0 +1,8 @@
+{
+  "service": "payment",
+  "cause": "payment v2.14.0 deployed at 14:01 lowered the gateway client timeout and resized the connection pool; payment.charge calls to payment-gateway now time out (gateway timeout), so checkout orders fail and the checkout error ratio is above 5%",
+  "first_bad": "14:01",
+  "at": "2026-12-29T14:27:40.120Z",
+  "actions": 10,
+  "ms": 28394
+}
