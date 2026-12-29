@@ -1,6 +1,6 @@
 {
   "_comment": "R52-05 ratchet for tests/views/shell-gzip-ratchet.test.mjs: gzip size (node zlib level 9, each file alone) of the embedded shell, core/server/shellassets/dist, after npm run build:shell. The budget stays 307200 (X38.9 open). Raise only with the reason in the commit; lower it when the shell shrinks.",
-  "gzipBytes": 302148,
+  "gzipBytes": 302169,
   "measuredOn": "2026-12-28",
   "_raised": "285096: UX lane A (X25.48 panel tools menu, X25.56 Share dialog, X25.55 sandbox theming, kit breadcrumb change) grew the embedded shell by 906 B gzip; still far under the 307200 budget (X38.9 open).",
   "_raised2": "285476: UX lane C (X25.54 40 px touch rules in the shell kit CSS, X25.47 templates dialog hooks) grew the embedded shell by 380 B gzip over 285096; still far under the 307200 budget (X38.9 open).",
@@ -52,6 +52,6 @@
   "_raised47": "301600: merge of m6-2 (mcpProxyServer guard) with the R108 and p15-11 lanes (measured 301583 B, 17 B over 301566); still under the 307200 budget (X38.9 open).",
   "_raised48": "301620: merge of m6-3 (integrations and webhooks write paths in the SDK host guard) with r112 (measured 301602 B, 2 B over 301600); still under the 307200 budget (X38.9 open).",
   "_raised49": "301631: M7.4 (the agent panel keeps a long action result in a collapsed Result block and masks it, shell/agent/blocks.tsx, 11 B over 301620); still under the 307200 budget (X38.9 open).",
-  "_raised50": "301649: merge of r114 (integrations lock/mask fixes, server side only) with m7-4 (agent panel Result block); measured 301649 B, 18 B over 301631 from combining the two lanes; still under the 300 KB budget (307200 B).",
-  "_raised50": "302148: R115-01 to R115-03 (the fail closed validator in shell/agent/schema.ts, the once per block and per turn limits of safe actions in shell/agent/blocks.tsx and actions.ts, the registerAction rule in packages/sdk/src/host.ts, 499 B over 301649); still under the 307200 budget (X38.9 open)."
+  "_raised50": "302148: R115-01 to R115-03 (the fail closed validator in shell/agent/schema.ts, the once per block and per turn limits of safe actions in shell/agent/blocks.tsx and actions.ts, the registerAction rule in packages/sdk/src/host.ts, 499 B over 301649); still under the 307200 budget (X38.9 open).",
+  "_raised51": "302169: merge of r115 (reviewed safe actions, fail-closed schema validator, per-turn cap; 302148) with p16-fix (server side only); measured 302169 B, 21 B over 302148 from combining the lanes; still under the 300 KB budget (307200 B)."
 }
