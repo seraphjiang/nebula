@@ -17,7 +17,7 @@
 .ch-one, .ch-more { display: none; }
 .ch-h { margin-top: 2px; }
 .ch-pick { display: inline-flex; align-items: center; gap: 6px; }
-.ch-pick select { font: inherit; max-width: 16rem; }
+.ch-pick select { font: inherit; max-width: 16rem; min-height: 24px; }
 @media (max-width: 640px) {
   .ch { padding: 0 8px; margin-bottom: 6px; }
   .ch-k, .ch-cov { display: none; }
