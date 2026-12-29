@@ -88,6 +88,8 @@ for (const theme of ["light", "dark"]) for (const width of [1440, 390]) {
     await checkA11y(page, testInfo);
     await page.getByTestId("help-search").fill("trace");
     await page.getByTestId("help-hit").first().waitFor();
+    // the page fades in on every render: measure contrast only once it is fully opaque again (it was a load flake)
+    await expect.poll(() => page.evaluate(() => { const find = (r) => { const x = r.querySelector(".hp-main"); if (x) return x; for (const e of r.querySelectorAll("*")) if (e.shadowRoot) { const y = find(e.shadowRoot); if (y) return y; } return null; }; let n = find(document), w = 1; while (n) { if (n.nodeType === 1) w = Math.min(w, Number(getComputedStyle(n).opacity)); n = n.parentNode && (n.parentNode.host || n.parentNode); } return w; })).toBe(1);
     await checkA11y(page, testInfo);
     if (width === 390) expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
     await context.close();
