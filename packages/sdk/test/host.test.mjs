@@ -484,7 +484,16 @@ test("ctx.alerts and the alerting routes of ctx.api need the alerts permissions 
   // access:admin may read a delivery (the test of a channel in Access) but never send
   await mk({ grantedPermissions: ["access:admin"] }).hc.ctx.api.fetch("/v1/notify/deliveries/nd_1");
   assert.throws(() => mk({ grantedPermissions: ["access:admin"] }).hc.ctx.api.fetch("/v1/notify/send", { method: "POST", body: "{}" }), /notify:send/);
-  for (const p of ["/v1/notify/channels", "/v1/notify/channels/nc_1/test", "/v1/notify/sender"]) assert.equal(H.notifyPermission(p, "GET"), null, p);
+  // R98-01: reading channels needs notify:send or access:admin; writes keep the access:admin guard
+  for (const p of ["/v1/notify/channels", "/v1/notify/channels/nc_1", "/v1/notify/channels;a=b", "/v1/notify/channels/nc%2F1"]) {
+    assert.equal(H.notifyPermission(p, "GET"), "notify:send|access:admin", p);
+    assert.throws(() => mk().hc.ctx.api.fetch(p), /notify:send/, p);
+    await mk({ grantedPermissions: ["notify:send"] }).hc.ctx.api.fetch(p);
+    await mk({ grantedPermissions: ["access:admin"] }).hc.ctx.api.fetch(p);
+  }
+  assert.equal(H.notifyPermission("/v1/notify/channels", "POST"), null, "a write is the access:admin guard's");
+  assert.throws(() => mk({ grantedPermissions: ["notify:send"] }).hc.ctx.api.fetch("/v1/notify/channels", { method: "POST", body: "{}" }), /access:admin/);
+  for (const p of ["/v1/notify/sender"]) assert.equal(H.notifyPermission(p, "GET"), null, p);
   for (const p of ["/v1/query/analyze", "/v1/datasources", "/v1/datasources/ds_1"]) assert.equal(H.isDatasourceQuery(p), false, p);
   assert.equal(H.alertingPermission("/v1/alerting/policy", "PUT"), null); // X25.p12-03: access:admin alone, like approving a group
   assert.equal(H.alertingPermission("/v1/alerting/policy/dry-run", "POST"), null);

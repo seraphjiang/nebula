@@ -12,7 +12,7 @@ export type SubState = "submitted" | "approved" | "changes_requested" | "rejecte
 export interface Submission { id: string; publisherId: string; extensionId: string; version: string; digest: string; keyId: string; size: number; name?: string; description?: string; permissions: string[]; state: SubState; reason?: string; approvalId?: string; createdAt: string; updatedAt: string; scan?: Scan; diff?: Diff; comments?: Comment[] }
 export interface VersionInfo { version: string; digest: string; publishedAt: string; yanked: boolean; yankReason?: string; yankedBy?: "publisher" | "reviewer"; deprecated?: string; revoked: boolean; revokeReason?: string; revokedBy?: "publisher" | "reviewer" }
 export interface CenterExt { id: string; publisherId: string; versions: VersionInfo[] }
-export interface Info { configured: boolean; indexKeyId?: string; indexKey?: string; serial: number; extensions: number; publishers: number; openSubmissions: number }
+export interface Info { /** false: the center is not switched on (the server answers 200, not 404) */ enabled?: boolean; configured: boolean; indexKeyId?: string; indexKey?: string; serial: number; extensions: number; publishers: number; openSubmissions: number }
 export interface Said { code: string; text: string; status: number }
 
 type Tone = "neutral" | "primary" | "success" | "warning" | "danger" | "info";

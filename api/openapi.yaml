@@ -703,7 +703,7 @@ paths:
       x-nebula-authz: { check: admin }
       x-nebula-scope: admin
       tags: [center]
-      summary: "The extension center in numbers, with the index key subscribers pin (admin; the center must be switched on, config center.enabled)"
+      summary: "The extension center in numbers, with the index key subscribers pin (admin). When the center is off (config center.enabled) the answer is 200 with enabled false."
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CenterInfo" } } } }
         default: { $ref: "#/components/responses/Error" }
@@ -3564,9 +3564,10 @@ components:
   schemas:
     CenterInfo:
       type: object
-      required: [configured, serial, extensions, publishers, openSubmissions]
+      required: [enabled, configured, serial, extensions, publishers, openSubmissions]
       additionalProperties: false
       properties:
+        enabled: { type: boolean, description: "False when the center is not switched on (config center.enabled): the answer is then this fact alone, not an error, so a page that only asks logs nothing" }
         configured: { type: boolean, description: True when the operator gave the center an index key }
         indexKeyId: { type: string }
         indexKey: { type: string, description: The public key subscribers pin as the indexKey of their source }

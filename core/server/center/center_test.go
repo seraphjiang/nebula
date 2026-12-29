@@ -403,7 +403,7 @@ func TestApprovedVersionIsPublishedInASignedTreeAClientTrusts(t *testing.T) {
 		t.Fatal(err)
 	}
 	in, _ := e.s.GetInfo(person("root", true))
-	if in.Serial != 2 || in.Extensions != 1 || in.IndexKeyID != e.idx.Public().ID.String() {
+	if !in.Enabled || in.Serial != 2 || in.Extensions != 1 || in.IndexKeyID != e.idx.Public().ID.String() {
 		t.Fatalf("%+v", in)
 	}
 }
@@ -582,6 +582,13 @@ func TestEverythingNeedsTheCenterToBeOn(t *testing.T) {
 	wantCode(t, err, "center_disabled")
 	_, err = e.s.Me(person("alice", false))
 	wantCode(t, err, "center_disabled")
+	// X25.p14-8b: the overview of an administrator is a fact, not an error; anyone else is refused as before
+	if in, err := e.s.GetInfo(person("root", true)); err != nil || in.Enabled {
+		t.Fatalf("an administrator asking an instance without a center gets enabled false: %+v %v", in, err)
+	}
+	if _, err := e.s.GetInfo(person("alice", false)); err == nil {
+		t.Fatal("a person who is not an administrator is refused")
+	}
 	// no index key: publishing is refused, the rest works
 	e.s.o.Enabled = nil
 	e.s.sgn = nil

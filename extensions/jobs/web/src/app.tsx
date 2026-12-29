@@ -175,9 +175,9 @@ export function JobPage({ api, id, nav }: { api: Api; id: string; nav: Nav }) {
   const [pause, setPause] = useState(false);
   const [appr, setAppr] = useState(false);
   const [cancel, setCancel] = useState<RunRec | null>(null);
-  const [idName, setIdName] = useState<string | null>(null); const [peers, setPeers] = useState<Job[]>([]);
+  const [idName, setIdName] = useState<{ id: string; name: string | null } | null>(null);; const [peers, setPeers] = useState<Job[]>([]); // the name is keyed by the identity id: an answer for another job never shows here (R101-04)
   useEffect(() => { setIdName(null); }, [job?.identity?.id]);
-  useEffect(() => { const i = job?.identity?.id; if (i) void api.identityName(i).then(setIdName); if (job?.state === "disabled") void api.list().then((r) => setPeers(r.items), () => undefined); }, [job?.identity?.id, job?.state]);
+  useEffect(() => { let live = true; const i = job?.identity?.id; if (i) void api.identityName(i).then((n) => { if (live) setIdName({ id: i, name: n }); }); if (job?.state === "disabled") void api.list().then((r) => { if (live) setPeers(r.items); }, () => undefined); return () => { live = false; }; }, [job?.identity?.id, job?.state]);
   const load = async (quiet = false) => {
     try {
       const [j, r] = await Promise.all([api.get(id), api.runs(id)]);
@@ -206,7 +206,7 @@ export function JobPage({ api, id, nav }: { api: Api; id: string; nav: Nav }) {
           <div><dt>What it does</dt><dd>{kindLabel(job.kind)}</dd></div>
           <div><dt>When</dt><dd>{schedulesText(job)}</dd></div>
           <div><dt>Next run</dt><dd data-testid="next-run">{active && job.nextRun ? `${until(job.nextRun)} (${stamp(job.nextRun)})` : "None"}</dd></div>
-          <div><dt>Runs as</dt><dd>{runsAs(job, false, idName ?? undefined)}</dd></div>
+          <div><dt>Runs as</dt><dd>{runsAs(job, false, idName && idName.id === job.identity?.id ? idName.name ?? undefined : undefined)}</dd></div>
           {job.binding?.approvedAt && <div><dt>Approved</dt><dd>{stamp(job.binding.approvedAt)}</dd></div>}
           <div><dt>Ends</dt><dd>{isSet(job.expiresAt) ? stamp(job.expiresAt) : "No end date"}</dd></div>
           <div><dt>Retries</dt><dd>{job.policy?.retryMax ?? 0}</dd></div>

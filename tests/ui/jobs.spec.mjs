@@ -74,6 +74,26 @@ test.describe("Jobs extension", () => {
     await context.close();
   });
 
+  test("R101-04: a slow identity name for job A never shows on job B", async ({ browser }) => {
+    const { page, context } = await open(browser, "/", 1440);
+    const mk = (id, si) => ({ id, name: "Job " + id, kind: "alert_eval", state: "active", hash: "h", schedules: [{ type: "interval", everySec: 60 }], identity: { type: "service_identity", id: si } });
+    const A = mk("job_a", "si_aaaaaaaaaaaaaaaaaaaaaaaaaa"), B = mk("job_b", "si_bbbbbbbbbbbbbbbbbbbbbbbbbb");
+    await page.route(/\/v1\/jobs$/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [A, B], health: { state: "ok" } }) }));
+    await page.route(/\/v1\/jobs\/job_[ab]$/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(r.request().url().endsWith("job_a") ? A : B) }));
+    await page.route(/\/v1\/jobs\/job_[ab]\/runs/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [] }) }));
+    await page.route(/\/v1\/service-identities\/si_a/, async (r) => { await new Promise((x) => setTimeout(x, 2500)); await r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ name: "alpha-bot" }) }); });
+    await page.route(/\/v1\/service-identities\/si_b/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ name: "beta-bot" }) }));
+    await page.goto(srv.url + "/jobs/job_a");
+    await page.waitForSelector("html[data-ready]");
+    await page.getByRole("button", { name: /All jobs/ }).click();
+    await page.getByTestId("jb-open-job_b").click();
+    await expect(page.getByTestId("job")).toContainText("beta-bot");
+    await page.waitForTimeout(3000); // the answer for A has come by now
+    await expect(page.getByTestId("job")).toContainText("beta-bot");
+    await expect(page.getByTestId("job")).not.toContainText("alpha-bot");
+    await context.close();
+  });
+
   test("a load error is plain and offers Try again", async ({ browser }) => {
     const { page, context } = await open(browser, "/");
     await page.route("**/v1/jobs", (r) => r.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ code: "internal", message: "boom at pkg.fn /v1/jobs" }) }));

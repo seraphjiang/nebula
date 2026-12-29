@@ -30,3 +30,20 @@ test("firing is said first, with what is not checked", async () => {
   assert.match(F.alertLine(s).text, /^1 alert is firing; 1 group waits for approval$/);
 });
 test("no answer shows nothing", async () => { assert.equal(await F.alertState(async () => { throw new Error("403"); }), null); });
+
+test("R101-05: more rules than are asked, or a list that fails, is never an all-clear", async () => {
+  const rules = Array.from({ length: 150 }, (_, i) => ({ id: "r" + i }));
+  const many = F.alertLine(await F.alertState(mk([ok], rules)));
+  assert.equal(many.tone, "warning"); assert.match(many.text, /^No alerts are firing in the first \d+ of 150 rules$/);
+  const few = await F.alertState(mk([ok], rules.slice(0, 5)));
+  assert.equal(F.alertLine(few).tone, "ok");
+  const failing = (g) => async (p) => { if (/instances/.test(p)) throw Object.assign(new Error("the data source is down"), { status: 502 }); return mk([ok], [{ id: "r1" }, { id: "r2" }])(p); };
+  const bad = F.alertLine(await F.alertState(failing()));
+  assert.equal(bad.tone, "warning"); assert.match(bad.text, /^Could not check what is firing: the data source is down$/);
+  // something firing, and part not read: "at least"
+  const part = async (p) => { if (/r2\/instances/.test(p)) throw new Error("boom"); if (/r1\/instances/.test(p)) return { items: [{ state: "firing" }] }; return mk([ok], [{ id: "r1" }, { id: "r2" }])(p); };
+  const l = F.alertLine(await F.alertState(part));
+  assert.equal(l.tone, "danger"); assert.match(l.text, /^At least 1 alert is firing; some rules could not be read/);
+  const s = await F.alertState(mk([ok], rules.slice(0, 3), { r0: [{ state: "firing" }] }));
+  assert.equal(s.partial, 0); assert.equal(s.failed, 0);
+});

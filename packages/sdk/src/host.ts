@@ -234,6 +234,7 @@ export function notifyPermission(path: string, method: string | undefined): "not
   const l = s.map((x) => x.toLowerCase());
   if (l[0] !== "v1" || l[1] !== "notify") return null;
   if (l[2] === "send") return "notify:send";
+  if (l[2] === "channels") return m === "GET" || m === "HEAD" ? "notify:send|access:admin" : null; // R98-01: the list and one channel read like ctx.notify.channels; writes are guarded as access:admin writes
   if (l[2] === "deliveries") return m === "GET" || m === "HEAD" ? "notify:send|access:admin" : "notify:send";
   return null;
 }

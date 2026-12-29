@@ -81,8 +81,12 @@ test.describe("Extension center", () => {
     try {
       const t = (await httpLogin(off.url, "admin", "acme")).token;
       await installCoreExtensions(off.url, t);
-      const o = await openOn(browser, off.url, "admin", "acme", "/center");
+      const o = await openOn(browser, off.url, "admin", "acme", "/");
+      const bad = []; // X25.p14-8b: asking an instance without a center is a 200 with enabled false: no 4xx answer for /v1/center, so no console error
+      o.page.on("response", (r) => { if (/\/v1\/center/.test(r.url()) && r.status() >= 400) bad.push(r.status() + " " + r.url()); });
+      await o.page.goto(off.url + "/center");
       await expect(o.page.getByTestId("center-status")).toHaveAttribute("data-kind", "off");
+      expect(bad).toEqual([]);
       await expect(o.page.getByTestId("center-status-text")).toContainText("center.enabled");
       await expect(o.page.getByTestId("center-status-text")).toContainText("open the Store on the Extensions page"); // X25.p12-08, X25.p14-10: the way out of the dead end
       await expect(o.page.getByRole("heading", { name: "Publish extensions" })).toBeVisible();
