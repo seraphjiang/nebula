@@ -23,6 +23,10 @@ const ServiceIdentityType = "core.serviceidentity"
 // person who created it (the owner is accountable); administrators govern workspace jobs but start none.
 const JobType = "core.job"
 
+// ReportType is the resource type of a scheduled report (X35.6a, docs/REPORTING.md 2). A report holds a query and a format, so its result is
+// data: it is private to its owner until shared (everyone: none), and an administrator governs only the reports nobody owns.
+const ReportType = "core.report"
+
 // Alerting and notification types (X34.2a, ADR 0010, docs/ALERTING.md 9, docs/NOTIFICATIONS.md 9). The names are frozen by the ADR.
 //   - rules, groups and silences are owned by their author (the author's live rights cap what a rule reads, ALERTING 3.2); a workspace
 //     object is governed by administrators; a person with write creates; sharing may give everyone read;
@@ -100,6 +104,14 @@ func CoreTypes() []TypeDef {
 			{Scope: "admin", Applies: AppliesAll, Actions: []string{Create, CreateShared}},
 		},
 		Sharing: Sharing{Everyone: "read", Groups: true, Users: true},
+	}, {
+		Name: ReportType, Title: "Report",
+		RolePerms: []RolePerm{
+			{Scope: "write", Applies: AppliesAll, Actions: []string{Create}},
+			{Scope: "admin", Applies: AppliesUnowned, Actions: []string{Visible, Read, Write, Delete, Share}},
+			{Scope: "admin", Applies: AppliesAll, Actions: []string{Create, CreateShared}},
+		},
+		Sharing: Sharing{Everyone: "none", Groups: true, Users: true},
 	}}
 	return append(out, alertingTypes()...)
 }

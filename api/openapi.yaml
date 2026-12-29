@@ -31,6 +31,7 @@ tags:
   - { name: scheduler }
   - { name: notify }
   - { name: alerting }
+  - { name: reports }
 paths:
   /healthz:
     get:
@@ -2354,6 +2355,93 @@ paths:
         - { $ref: "#/components/parameters/DryRun" }
       responses:
         "204": { description: Revoked }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/reports:
+    get:
+      operationId: listReports
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: read
+      x-nebula-mcp: { readOnly: true }
+      tags: [reports]
+      summary: The reports the caller may read. Metadata only, never the data of a run.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/Report" } } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createReport
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: write
+      tags: [reports]
+      summary: Create a report (a query and a format; csv or json). Owned by the caller and private until shared. Scheduling is a job of kind report.run with params {reportId}.
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ReportSpec" } } }
+      responses:
+        "200": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Report" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/reports/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" } }
+    get:
+      operationId: getReport
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: read
+      x-nebula-mcp: { readOnly: true }
+      tags: [reports]
+      summary: One report. A report the caller may not read answers 404.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Report" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      operationId: updateReport
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: write
+      tags: [reports]
+      summary: Replace the definition. The version must be the one you read. A change of the source, format or options changes the content hash, so the job that runs the report goes back to review.
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [version, report], properties: { version: { type: integer, minimum: 1 }, report: { $ref: "#/components/schemas/ReportSpec" } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Report" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteReport
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: write
+      x-nebula-session-only: true
+      tags: [reports]
+      summary: Delete a report and every artifact of it. Not an MCP tool.
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" } ]
+      responses:
+        "204": { description: Deleted }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/reports/{id}/runs:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" } }
+    get:
+      operationId: listReportRuns
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: read
+      x-nebula-mcp: { readOnly: true }
+      tags: [reports]
+      summary: The files a report has produced, newest first (metadata only). Kept for the retention of the report. The run states are in the history of the job.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/ReportArtifact" } } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/report-runs/{runId}/artifact:
+    parameters:
+      - { name: runId, in: path, required: true, schema: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" } }
+    get:
+      operationId: getReportArtifact
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: read
+      x-nebula-session-only: true
+      tags: [reports]
+      summary: The file of one run, as text in the answer (a person with read on the report now; audited before it is sent). Not an MCP tool, so an agent never receives artifact bytes.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ReportFile" } } } }
         default: { $ref: "#/components/responses/Error" }
   /v1/jobs:
     get:
@@ -4743,6 +4831,76 @@ components:
         at: { type: string, format: date-time }
         tz: { type: string, maxLength: 64 }
         anchor: { type: string, format: date-time }
+    ReportSource:
+      type: object
+      additionalProperties: false
+      required: [type]
+      properties:
+        type: { enum: [query, savedQuery, dashboard] }
+        id: { type: string, maxLength: 128 }
+        datasource: { type: string, maxLength: 128 }
+        language: { type: string, maxLength: 32 }
+        text: { type: string, maxLength: 16384 }
+        parameters: { type: object, maxProperties: 20, additionalProperties: { oneOf: [ { type: string, maxLength: 128 }, { type: number }, { type: boolean } ] } }
+    ReportOptions:
+      type: object
+      additionalProperties: false
+      properties:
+        columns: { type: array, maxItems: 200, items: { type: string, minLength: 1, maxLength: 128 } }
+        rowCap: { type: integer, minimum: 0 }
+        timeRange: { enum: ["", 15m, 1h, 6h, 24h, 7d, 30d] }
+        bom: { type: boolean }
+        retentionDays: { type: integer, minimum: 0 }
+    ReportSpec:
+      type: object
+      additionalProperties: false
+      required: [name, source, format]
+      properties:
+        name: { type: string, minLength: 3, maxLength: 80, description: Plain text, no markup, line breaks, links or invisible characters. }
+        description: { type: string, maxLength: 500 }
+        source: { $ref: "#/components/schemas/ReportSource" }
+        format: { enum: [csv, json] }
+        options: { $ref: "#/components/schemas/ReportOptions" }
+    Report:
+      type: object
+      required: [id, name, owner, source, format, state, version, createdAt, updatedAt]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        description: { type: string }
+        owner: { type: string }
+        source: { $ref: "#/components/schemas/ReportSource" }
+        format: { enum: [csv, json] }
+        options: { $ref: "#/components/schemas/ReportOptions" }
+        state: { enum: [active, pending_review] }
+        stateReason: { type: string }
+        version: { type: integer }
+        contentHash: { type: string, description: The hash of what a run reads and writes now; part of the hash of the job that runs the report. }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    ReportArtifact:
+      type: object
+      required: [id, reportId, runId, format, bytes, sha256, rows, createdAt, expiresAt]
+      properties:
+        id: { type: string }
+        reportId: { type: string }
+        runId: { type: string }
+        format: { enum: [csv, json] }
+        bytes: { type: integer }
+        sha256: { type: string }
+        rows: { type: integer }
+        truncated: { type: boolean }
+        truncatedReason: { type: string }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+    ReportFile:
+      type: object
+      required: [artifact, contentType, filename, text]
+      properties:
+        artifact: { $ref: "#/components/schemas/ReportArtifact" }
+        contentType: { type: string }
+        filename: { type: string }
+        text: { type: string, description: The file as UTF-8 text. }
     SchedulerJobSpec:
       type: object
       required: [name, kind, schedules]

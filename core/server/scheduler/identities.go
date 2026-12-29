@@ -45,6 +45,13 @@ func (s *Service) BindingHash(ctx context.Context, tenantID, id string) (string,
 	if BuiltinKinds[j.Kind].Identity != "required" {
 		return "", apierr.Validation("this kind of job has no identity of its own to bind", "")
 	}
+	if j.Kind == KindReportRun { // the source of the report is part of what the identity is bound to (R72-06)
+		h, _, err := s.reportHash(ctx, tenantID, j.Params)
+		if err != nil {
+			return "", err
+		}
+		return HashJob(j, h), nil
+	}
 	return HashJob(j, ""), nil
 }
 
@@ -57,7 +64,7 @@ func (s *Service) mintPrincipal(ctx context.Context, j *Job, runID string) (p te
 	if s.o.Identities == nil || j.Identity.ID == "" {
 		return p, false, "binding_missing"
 	}
-	p, err := s.o.Identities.Principal(ctx, JobMint{Tenant: j.Tenant, Job: j.ID, Identity: j.Identity.ID, RunID: runID, Hash: HashJob(j, ""), Scopes: identityScopes})
+	p, err := s.o.Identities.Principal(ctx, JobMint{Tenant: j.Tenant, Job: j.ID, Identity: j.Identity.ID, RunID: runID, Hash: HashJob(j, mintTarget(j)), Scopes: identityScopes})
 	if err == nil {
 		return p, true, ""
 	}
@@ -73,4 +80,12 @@ func (s *Service) mintPrincipal(ctx context.Context, j *Job, runID string) (p te
 func (s *Service) mintForRun(ctx context.Context, j *Job, runID string) (reason string) {
 	_, _, reason = s.mintPrincipal(ctx, j, runID)
 	return reason
+}
+
+// mintTarget is the part of the job hash that came from the target (the report) when the job was approved: the binding was made for it.
+func mintTarget(j *Job) string {
+	if j.Kind == KindReportRun {
+		return j.WorkflowHash
+	}
+	return ""
 }

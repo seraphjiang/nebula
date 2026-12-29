@@ -149,6 +149,8 @@ type Options struct {
 	Secrets    Secrets
 	Principals PrincipalResolver
 	Workflows  Workflows
+	// Reports gives a report.run job the content hash of its report and the live read right of its author (X35.6a). Nil: such jobs cannot be created.
+	Reports ReportTargets
 	// WorkflowRunner runs the kind workflow.run (X41.5). Nil: such jobs have no handler and pause as kind_missing.
 	WorkflowRunner WorkflowRunner
 	// Identities binds jobs of the identity kinds to a service identity and mints their run principals (X35.3d). Nil: such jobs cannot be approved.

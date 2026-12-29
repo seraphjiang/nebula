@@ -70,6 +70,15 @@ func (s *Service) Router() *query.Router {
 	return s.router
 }
 
+// RunQuery is the server path of POST /v1/query for in process callers (scheduled reports, X35.6a): the query engine (or the legacy router) as
+// the principal in ctx, with every check of that path. There is no other way to reach a connector from outside this package.
+func (s *Service) RunQuery(ctx context.Context, req query.Request) (*query.Result, error) {
+	if f := s.runQuery.Load(); f != nil {
+		return (*f)(ctx, req)
+	}
+	return s.Router().Run(ctx, req)
+}
+
 // queryModule holds the handlers of the language layer: runQuery, analyzeQuery, listQueryLanguages.
 func (s *Service) queryHandlers() map[string]httpapi.Handler {
 	return map[string]httpapi.Handler{

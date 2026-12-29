@@ -326,6 +326,18 @@ func (s *Service) CreateJob(ctx context.Context, spec JobSpec, dry bool) (*Job, 
 		}
 		j.WorkflowHash = wh
 	}
+	if spec.Kind == KindReportRun {
+		h, rp, err := s.reportHash(ctx, p.TenantID, params)
+		if err != nil {
+			return nil, err
+		}
+		// the author must be able to read the report now: scheduling it is unattended use of that right (the content never exceeds the author's)
+		if ok, why := s.reportReaders(ctx, p.TenantID, rp.ReportID, p.UserID); !ok {
+			s.auditDenied(ctx, ap, "job.create", "", why)
+			return nil, apierr.NotFound("no such report", "It may not exist, or you may not have access to it.")
+		}
+		j.WorkflowHash = h
+	}
 	j.Hash = HashJob(j, j.WorkflowHash)
 	if kind.Identity == "none" {
 		j.State, j.StateReason = StateActive, ""
@@ -520,6 +532,17 @@ func (s *Service) ApproveJob(ctx context.Context, id, expectHash string) (*Job, 
 			}
 		}
 	}
+	if j.Kind == KindReportRun {
+		h, rp, err := s.reportHash(ctx, p.TenantID, j.Params)
+		if err != nil {
+			return nil, err
+		}
+		wh = h
+		if ok, why := s.reportReaders(ctx, p.TenantID, rp.ReportID, j.CreatedBy, p.UserID); !ok {
+			s.auditDenied(ctx, ap, "job.approve", id, why)
+			return nil, apierr.Forbidden("forbidden_resource", "the author and the approver of a scheduled report both need to be able to read it", "Ask the owner of the report for access.")
+		}
+	}
 	now := s.o.Now()
 	nh := HashJob(j, wh)
 	if expectHash == "" || expectHash != nh {
@@ -610,6 +633,27 @@ func (s *Service) admit(ctx context.Context, j *Job, now time.Time) (state, reas
 			if ok, why := s.workflowExecute(ctx, j.Tenant, u, wp.WorkflowID); !ok {
 				return RunDenied, why, StatePendingReview
 			}
+		}
+	}
+	if j.Kind == KindReportRun {
+		h, rp, err := s.reportHash(ctx, j.Tenant, j.Params)
+		if err != nil {
+			var ae *apierr.Error
+			if errors.As(err, &ae) && ae.Status == 404 {
+				return RunDenied, "target_missing", StatePendingReview
+			}
+			if ae != nil && ae.Status == 422 {
+				return RunDenied, "params_invalid", StatePendingReview
+			}
+			return RunDenied, "reports_unavailable", ""
+		}
+		wh = h
+		who := []string{j.CreatedBy}
+		if j.Binding != nil && j.Binding.ApprovedBy != j.CreatedBy {
+			who = append(who, j.Binding.ApprovedBy)
+		}
+		if ok, why := s.reportReaders(ctx, j.Tenant, rp.ReportID, who...); !ok {
+			return RunDenied, why, StatePendingReview
 		}
 	}
 	if j.Binding != nil && HashJob(j, wh) != j.Binding.Hash {

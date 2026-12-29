@@ -294,7 +294,8 @@ test("every session-only write of the API is guarded by access:share or access:a
   const { parse } = await import("yaml");
   const { readFileSync } = await import("node:fs");
   const spec = parse(readFileSync(resolve(here, "../../../api/openapi.yaml"), "utf8"));
-  const exempt = [/^\/v1\/feedback/, /^\/v1\/journeys/];
+  // X35.6a: deleting a report and downloading its file are the person's own act on data they may read, not a change of who holds access.
+  const exempt = [/^\/v1\/feedback/, /^\/v1\/journeys/, /^\/v1\/reports\/[^/]+$/, /^\/v1\/report-runs\//];
   const seen = [];
   for (const [path, item] of Object.entries(spec.paths)) for (const [method, op] of Object.entries(item)) {
     if (!op || typeof op !== "object" || !op["x-nebula-session-only"] || exempt.some((r) => r.test(path))) continue;

@@ -54,7 +54,7 @@ func TestRunningRunStopsWhenTheLevelIsRaised(t *testing.T) {
 		return nil, ctx.Err()
 	})}
 	ed := e.person("A", "ed", "editor")
-	j, _ := e.s.CreateJob(ed, JobSpec{Name: "Weekly", Kind: KindReportRun, Identity: IdentityRef{Type: IdentityService, ID: "si_x"}, Schedules: []Schedule{{Type: TypeCron, Expr: "0 * * * *"}}}, false)
+	j, _ := e.s.CreateJob(ed, JobSpec{Name: "Weekly", Kind: KindReportRun, Params: []byte(`{"reportId":"rp_1"}`), Identity: IdentityRef{Type: IdentityService, ID: "si_x"}, Schedules: []Schedule{{Type: TypeCron, Expr: "0 * * * *"}}}, false)
 	h, _ := e.s.BindingHash(context.Background(), "A", j.ID)
 	fi.bound[j.ID] = BoundJob{Identity: "si_x", Hash: h, Scopes: []string{"read"}}
 	if _, err := e.s.ApproveJob(ed, j.ID, j.Hash); err != nil {
@@ -85,7 +85,7 @@ func TestRunningIdentityRunStopsWhenTheIdentityIsRevoked(t *testing.T) {
 		return nil, ctx.Err()
 	})}
 	ed := e.person("A", "ed", "editor")
-	j, err := e.s.CreateJob(ed, JobSpec{Name: "Weekly", Kind: KindReportRun, Identity: IdentityRef{Type: IdentityService, ID: "si_x"}, Schedules: []Schedule{{Type: TypeCron, Expr: "0 * * * *"}}}, false)
+	j, err := e.s.CreateJob(ed, JobSpec{Name: "Weekly", Kind: KindReportRun, Params: []byte(`{"reportId":"rp_1"}`), Identity: IdentityRef{Type: IdentityService, ID: "si_x"}, Schedules: []Schedule{{Type: TypeCron, Expr: "0 * * * *"}}}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func TestAnUnavailableIdentityModuleDoesNotStopARun(t *testing.T) {
 	e.s.o.Identities = fi
 	e.s.o.Handlers = map[string]Handler{KindReportRun: HandlerFunc(func(ctx context.Context, _ *Job, _ *Run) (any, error) { <-ctx.Done(); return nil, ctx.Err() })}
 	ed := e.person("A", "ed", "editor")
-	j, _ := e.s.CreateJob(ed, JobSpec{Name: "Weekly", Kind: KindReportRun, Identity: IdentityRef{Type: IdentityService, ID: "si_x"}, Schedules: []Schedule{{Type: TypeCron, Expr: "0 * * * *"}}}, false)
+	j, _ := e.s.CreateJob(ed, JobSpec{Name: "Weekly", Kind: KindReportRun, Params: []byte(`{"reportId":"rp_1"}`), Identity: IdentityRef{Type: IdentityService, ID: "si_x"}, Schedules: []Schedule{{Type: TypeCron, Expr: "0 * * * *"}}}, false)
 	h, _ := e.s.BindingHash(context.Background(), "A", j.ID)
 	fi.bound[j.ID] = BoundJob{Identity: "si_x", Hash: h, Scopes: []string{"read"}}
 	if _, err := e.s.ApproveJob(ed, j.ID, j.Hash); err != nil {

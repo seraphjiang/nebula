@@ -12,6 +12,10 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 - Access (R86-01, R86-02): the admin scope never meant every data source on the server, and now the Access screens say the same: saving a limited administrator role keeps its list, the matrix shows what the server enforces, and a restricted administrator is not offered grants the server refuses. A restricted administrator can no longer overwrite or delete a role, remove a binding, remove a group member or delete a group when that would take away access he does not hold himself.
 
+### Added
+
+- Reports (X35.6a): the resource `core.report` and the job kind `report.run`: a saved query becomes a CSV or JSON file made on a schedule with the rights of the report author and the identity of the job. Cells that a spreadsheet would run as a formula are neutralized, results over the caps are cut at whole rows and marked, secrets in a result fail the run, and files are sealed at rest, kept for a limited time and downloaded only by someone who can read the report.
+
 ### Changed
 
 - Alerting (X34.2d-2): silences with a reason, an end and the level maximum, system silence, group pause, the routing policy with a dry run, and receivers that notifications resolve through the policy; modules that need the authorization engine refuse to start without it.

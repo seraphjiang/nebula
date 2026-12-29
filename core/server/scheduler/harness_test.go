@@ -197,7 +197,7 @@ func newEnv(t *testing.T, opts ...envOpt) *env {
 		t.Fatal(err)
 	}
 	e.eng = eng
-	o := Options{ManualDispatch: true, Authz: eng, Audit: e.aud, Secrets: e.sec, Principals: e.people, Workflows: e.wf, Now: e.now,
+	o := Options{ManualDispatch: true, Authz: eng, Audit: e.aud, Secrets: e.sec, Principals: e.people, Workflows: e.wf, Reports: stubReports{}, Now: e.now,
 		Level:          func(context.Context, string) string { return e.level },
 		StepUp:         func(context.Context, tenant.Principal) bool { return e.stepUp },
 		Limits:         func(context.Context, string) Limits { e.limMu.Lock(); defer e.limMu.Unlock(); return e.lim },
@@ -279,3 +279,10 @@ func (e *env) drainAll() {
 }
 
 func ctxBG() context.Context { return context.Background() }
+
+// stubReports stands for the report store in tests that use report.run as a plain identity kind: every report exists, anyone may read it, and its
+// content hash is empty, so the job hash is the one of a kind without a target.
+type stubReports struct{}
+
+func (stubReports) ScheduleTarget(context.Context, string, string) (string, error) { return "", nil }
+func (stubReports) MayRun(context.Context, string, string, string) (bool, string)  { return true, "" }
