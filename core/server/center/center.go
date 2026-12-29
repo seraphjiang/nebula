@@ -188,14 +188,13 @@ var migrations = []string{
 	`CREATE TABLE namespaces (
 		tenant TEXT NOT NULL, prefix TEXT NOT NULL, publisher_id TEXT NOT NULL,
 		state TEXT NOT NULL CHECK (state IN ('pending','verified')), method TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',
-		domain TEXT NOT NULL DEFAULT '', challenge TEXT NOT NULL DEFAULT '', last_check INTEGER NOT NULL DEFAULT 0,
 		claimed_at INTEGER NOT NULL, verified_by TEXT NOT NULL DEFAULT '', verified_at INTEGER NOT NULL DEFAULT 0,
 		PRIMARY KEY (tenant, prefix))`,
 	`CREATE TABLE submissions (
 		tenant TEXT NOT NULL, id TEXT NOT NULL, publisher_id TEXT NOT NULL, ext_id TEXT NOT NULL, version TEXT NOT NULL,
 		digest TEXT NOT NULL, key_id TEXT NOT NULL, size INTEGER NOT NULL, name TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '',
-		permissions TEXT NOT NULL DEFAULT '[]', scan TEXT NOT NULL DEFAULT '', diff TEXT NOT NULL DEFAULT '', deps TEXT NOT NULL DEFAULT '[]',
-		state TEXT NOT NULL CHECK (state IN ('submitted','approved','changes_requested','rejected','published')), reason TEXT NOT NULL DEFAULT '',
+		permissions TEXT NOT NULL DEFAULT '[]',
+		state TEXT NOT NULL CHECK (state IN ('submitted','approved','rejected','published')), reason TEXT NOT NULL DEFAULT '',
 		created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
 		PRIMARY KEY (tenant, id), UNIQUE (tenant, ext_id, version))`,
 	`CREATE TABLE approvals (
@@ -205,15 +204,40 @@ var migrations = []string{
 	`CREATE TABLE published (
 		tenant TEXT NOT NULL, ext_id TEXT NOT NULL, version TEXT NOT NULL, digest TEXT NOT NULL, approval_id TEXT NOT NULL,
 		publisher_id TEXT NOT NULL, attestation TEXT NOT NULL, published_at INTEGER NOT NULL,
-		yanked_at INTEGER NOT NULL DEFAULT 0, yank_reason TEXT NOT NULL DEFAULT '', yanked_by TEXT NOT NULL DEFAULT '',
-		deprecated TEXT NOT NULL DEFAULT '',
-		revoked_at INTEGER NOT NULL DEFAULT 0, revoked_reason TEXT NOT NULL DEFAULT '', revoked_by TEXT NOT NULL DEFAULT '',
 		PRIMARY KEY (tenant, ext_id, version))`,
+	`CREATE TABLE tree_state (
+		tenant TEXT NOT NULL PRIMARY KEY, serial INTEGER NOT NULL, signed_serial INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL)`,
+
+	// Migrations are append only: statements 1 to 8 were shipped with X45.2a and
+	// must never change (a changed shipped statement breaks every database that ran it).
+	`ALTER TABLE namespaces ADD COLUMN domain TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE namespaces ADD COLUMN challenge TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE namespaces ADD COLUMN last_check INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE submissions ADD COLUMN scan TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE submissions ADD COLUMN diff TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE submissions ADD COLUMN deps TEXT NOT NULL DEFAULT '[]'`,
+	// the state check gains changes_requested: SQLite cannot alter a check, so rebuild the table
+	`CREATE TABLE submissions_v2 (
+		tenant TEXT NOT NULL, id TEXT NOT NULL, publisher_id TEXT NOT NULL, ext_id TEXT NOT NULL, version TEXT NOT NULL,
+		digest TEXT NOT NULL, key_id TEXT NOT NULL, size INTEGER NOT NULL, name TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '',
+		permissions TEXT NOT NULL DEFAULT '[]', scan TEXT NOT NULL DEFAULT '', diff TEXT NOT NULL DEFAULT '', deps TEXT NOT NULL DEFAULT '[]',
+		state TEXT NOT NULL CHECK (state IN ('submitted','approved','changes_requested','rejected','published')), reason TEXT NOT NULL DEFAULT '',
+		created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+		PRIMARY KEY (tenant, id), UNIQUE (tenant, ext_id, version))`,
+	`INSERT INTO submissions_v2 (tenant,id,publisher_id,ext_id,version,digest,key_id,size,name,description,permissions,scan,diff,deps,state,reason,created_at,updated_at)
+		SELECT tenant,id,publisher_id,ext_id,version,digest,key_id,size,name,description,permissions,scan,diff,deps,state,reason,created_at,updated_at FROM submissions`,
+	`DROP TABLE submissions`,
+	`ALTER TABLE submissions_v2 RENAME TO submissions`,
+	`ALTER TABLE published ADD COLUMN yanked_at INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE published ADD COLUMN yank_reason TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE published ADD COLUMN yanked_by TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE published ADD COLUMN deprecated TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE published ADD COLUMN revoked_at INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE published ADD COLUMN revoked_reason TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE published ADD COLUMN revoked_by TEXT NOT NULL DEFAULT ''`,
 	`CREATE TABLE comments (
 		tenant TEXT NOT NULL, id TEXT NOT NULL, submission_id TEXT NOT NULL, author TEXT NOT NULL, role TEXT NOT NULL,
 		kind TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (tenant, id))`,
-	`CREATE TABLE tree_state (
-		tenant TEXT NOT NULL PRIMARY KEY, serial INTEGER NOT NULL, signed_serial INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL)`,
 }
 
 // ---- common helpers ----
