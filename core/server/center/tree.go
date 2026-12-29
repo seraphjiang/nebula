@@ -281,9 +281,19 @@ func (s *Service) writeVersionDir(ctx context.Context, q interface {
 	return nil
 }
 
-// swap points `current` at the directory of the serial, atomically, and removes trees older than the last three.
+// swap points `current` at the directory of the serial, atomically, and removes trees older than the last three. It is serialized and
+// monotonic (R92-01): a swap of a serial lower than the one `current` already serves does nothing, so a slow earlier operation cannot put
+// an older, validly signed index (one without a later revocation) back in place.
 func (s *Service) swap(tn string, serial int64) error {
+	s.swapMu.Lock()
+	defer s.swapMu.Unlock()
 	root := s.root(tn)
+	if dest, err := os.Readlink(filepath.Join(root, "current")); err == nil {
+		var have int64
+		if _, err := fmt.Sscanf(dest, "v%d", &have); err == nil && have > serial {
+			return nil
+		}
+	}
 	target := fmt.Sprintf("v%d", serial)
 	if _, err := os.Stat(filepath.Join(root, target, "index.json")); err != nil {
 		return apierr.New(500, "tree_missing", "the tree for serial "+fmtInt(serial)+" is missing", "")

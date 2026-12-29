@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"nebula.dev/nebula/core/server/apierr"
@@ -95,6 +96,8 @@ type Service struct {
 	log  *slog.Logger
 	sgn  *signer
 	lims Limits
+	// swapMu serializes tree swaps (R92-01): reading what `current` points at and replacing it is one step.
+	swapMu sync.Mutex
 }
 
 // Open opens the center database.
