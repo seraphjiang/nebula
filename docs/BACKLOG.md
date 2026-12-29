@@ -1226,3 +1226,6 @@ Open from earlier, still true: P13-14/P12-10 (rule dialog "Choose..." and "Limit
 - [ ] R101-03 (minor, UI) "Last checked" counts any last run (failed, denied, skipped) so it can claim a check that did not happen, and the `last` map is never cleared (old time stays after a new job or when the group stops being scheduled). Count only successful runs, key by job id, show only while the group is `scheduled`.
 - [ ] R101-04 (nit, UI) the Jobs identity-name lookup has no `live` guard: a slow answer can put job A's identity name on job B (no leak: a person who may not read it sees "A service identity").
 - [ ] R101-05 (minor, UI, false all-clear family) Home says "No alerts are firing" with the ok tone when there are more than 40 rules (only the first 40 are asked) and when an instance list fails (the error becomes an empty list). Ask all pages or say "at least"; a failed list must say "could not check", never an all-clear.
+
+### Reviewer pass 102
+- [ ] R102-01 (nit): the shell firing poll sends one `/instances` request per rule (up to 100 in parallel) every 60 s per visible tab. Fix: one aggregate read (`GET /v1/alerting/instances?state=firing` with a `truncated` flag), or cap concurrency at 6 and share the poll across tabs.
