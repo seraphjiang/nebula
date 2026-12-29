@@ -10,6 +10,7 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ### Added
 
+- Store and centers (X45.3b, X45.6): add a center with a pinned, fingerprinted index key (no trust on first use), one install and update dialog for center offers that sends `trustSigner` only after an explicit tick, and key hand-over and revoke screens in the Center extension (publishers own keys, administrators revoke any).
 - Extension center UI (X45.2e): the first-party extension `nebula.center` (route `/center`) for publishers and administrators: status bar, invites, publisher verification, namespaces, package submission with the gate result, review queue with the permission diff, approve and publish, and yank, unyank, deprecate and revoke of published versions.
 
 ### Security

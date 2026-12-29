@@ -36,6 +36,8 @@ export function createApi(ctx: ExtensionContext) {
     setStatus: (id: string, status: string, reason: string) => call<Publisher>("POST", `${P}/publishers/${e(id)}/status`, { status, reason }),
     addKey: (publicKey: string) => call<Publisher>("POST", `${P}/publishers/me/keys`, { publicKey }),
     retireKey: (keyId: string) => call<Publisher>("DELETE", `${P}/publishers/me/keys/${e(keyId)}`),
+    rotateKey: (keyId: string, publicKey: string, statements: { extension: string; expires: string; signature: string }[]) => call<Publisher>("POST", `${P}/publishers/me/keys/${e(keyId)}/rotate`, { publicKey, statements }),
+    revokeKey: (keyId: string, reason: string) => call<Publisher>("POST", `${P}/publishers/keys/${e(keyId)}/revoke`, { reason }),
     claim: (prefix: string, domain?: string) => call<Publisher>("POST", `${P}/publishers/me/namespaces`, domain ? { prefix, domain } : { prefix }),
     checkClaim: (prefix: string) => call<Publisher>("POST", `${P}/publishers/me/namespaces/check`, { prefix }),
     verifyNamespace: (prefix: string, note: string) => call<Publisher>("POST", `${P}/namespaces/verify`, { prefix, note }),

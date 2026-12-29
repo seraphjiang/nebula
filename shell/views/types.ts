@@ -20,3 +20,9 @@ export interface StorePolicy { allowUnsigned: boolean; blockedByOperator?: boole
 export interface AuditEvent { seq: number; time: string; actor: string; action: string; target: string; outcome: "ok" | "denied" | "failed"; detail: Record<string, unknown> }
 export interface Me { id: string; name?: string; tenant?: string; roles: string[]; scopes: string[] }
 export interface Page<T> { items: T[]; nextCursor?: string | null }
+export interface Registry { name: string; type: string; scope: "platform" | "tenant"; default: boolean; settings?: Record<string, unknown>; createdBy?: string; createdAt?: string }
+export interface RegistryOffer { id: string; name?: string; publisher?: string; versions: { version: string; revoked?: boolean }[] }
+/** What the one install dialog shows for a version of a center subscription (GET /v1/store/registries/{name}/extensions/{id}/review). */
+export interface RegistryReview { id: string; version: string; digest: string; publisher?: string; verified?: boolean; permissions: string[]; permissionWords: string[]; signerFingerprint: string; signerTrusted: boolean; attested: boolean; scan?: SecurityScan; dependencies: { id: string; range: string; optional?: boolean }[] }
+/** The center offering an extension, from the registries the tenant subscribed to. */
+export interface CenterOffer { registry: string; version: string }

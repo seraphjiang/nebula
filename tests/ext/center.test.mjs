@@ -106,6 +106,24 @@ test("the index key line leaves the comment out", () => {
   assert.equal(M.keyLine("RWQabc"), "RWQabc");
 });
 
+test("key ids, the text the old key signs, and the checks before a hand over", () => {
+  const pub = "untrusted comment: minisign public key 9E11B08C4E09C6AE\nRWSuxglOjLARnvJB6gdOXe/au9gHumsx7vX0RKsn34tPqvajY5rFltQF\n";
+  assert.equal(M.keyIdOf(pub), "9E11B08C4E09C6AE");
+  assert.equal(M.keyIdOf("hello"), null);
+  assert.equal(M.rotationMessage("acme.tool", "AAAAAAAAAAAAAAAA", "BBBBBBBBBBBBBBBB", "2027-01-01T00:00:00Z"), "nebula-key-rotation\nacme.tool\nAAAAAAAAAAAAAAAA\nBBBBBBBBBBBBBBBB\n2027-01-01T00:00:00Z");
+  assert.equal(M.rotationExpiry(90, Date.parse("2026-12-29T10:00:00.123Z")), "2027-03-29T10:00:00Z");
+  assert.equal(M.rotationExpiry(9999, Date.parse("2026-12-29T10:00:00Z")), "2027-12-29T10:00:00Z", "never more than a year");
+  const sig = "untrusted comment: signature from nebula\nRUS...\ntrusted comment: key-rotation\nxx";
+  const ok = { newKey: pub, from: "AAAAAAAAAAAAAAAA", expires: "x", rows: [{ extension: "acme.tool", signature: sig }, { extension: "acme.other", signature: "" }] };
+  assert.equal(M.checkRotation(ok), null);
+  assert.equal(M.checkRotation({ ...ok, newKey: "x" }).field, "key");
+  assert.match(M.checkRotation({ ...ok, from: "9E11B08C4E09C6AE" }).text, /key you are replacing/);
+  assert.match(M.checkRotation({ ...ok, rows: [{ extension: "a", signature: "" }] }).text, /at least one signed statement/);
+  assert.match(M.checkRotation({ ...ok, rows: [{ extension: "acme.tool", signature: "untrusted comment: x\nRW\ntrusted comment: nebula id=acme.tool version=1.0.0" }] }).text, /key-rotation/);
+  assert.deepEqual(M.keyStateWord("revoked"), { label: "revoked", tone: "danger" });
+  assert.equal(M.keyStateWord("retired").label, "retired");
+});
+
 test("the status line says whether this instance serves a center", () => {
   assert.match(M.statusLine({ kind: "off" }).title, /does not serve a center/);
   assert.equal(M.statusLine({ kind: "off" }).tone, "warning");
@@ -148,6 +166,8 @@ test("the API wrapper: paths under /v1/center, encoded ids, idempotency keys, bo
   await api.deprecate("acme.tool", "1.0.0", "");
   await api.revoke("acme.tool", "1.0.0", "leaks");
   await api.retireKey("0123456789ABCDEF");
+  await api.rotateKey("0123456789ABCDEF", "PUB", [{ extension: "acme.tool", expires: "2027-01-01T00:00:00Z", signature: "SIG" }]);
+  await api.revokeKey("0123456789ABCDEF", "stolen laptop");
   assert.equal(calls[0].path, "/v1/center/submissions?state=submitted");
   assert.equal(calls[1].path, "/v1/center/submissions");
   assert.equal(calls[2].path, "/v1/center/invites");
@@ -156,6 +176,10 @@ test("the API wrapper: paths under /v1/center, encoded ids, idempotency keys, bo
   assert.equal(calls[7].path, "/v1/center/extensions/acme.tool/versions/1.0.0-beta%2B1/yank");
   assert.deepEqual(JSON.parse(calls[9].body), { message: "" });
   assert.equal(calls[11].method, "DELETE");
+  assert.equal(calls[12].path, "/v1/center/publishers/me/keys/0123456789ABCDEF/rotate");
+  assert.deepEqual(JSON.parse(calls[12].body), { publicKey: "PUB", statements: [{ extension: "acme.tool", expires: "2027-01-01T00:00:00Z", signature: "SIG" }] });
+  assert.equal(calls[13].path, "/v1/center/publishers/keys/0123456789ABCDEF/revoke");
+  assert.deepEqual(JSON.parse(calls[13].body), { reason: "stolen laptop" });
   assert.ok(!calls[0].headers["Idempotency-Key"]);
   for (const c of calls.slice(2)) assert.ok(c.headers["Idempotency-Key"], c.method + " " + c.path);
 });

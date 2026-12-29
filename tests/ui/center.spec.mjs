@@ -6,7 +6,8 @@
 //   - published versions: yank, unyank, deprecate, revoke (acknowledged), and the difference between yank and revoke said on the page
 //   - axe, screenshots, no sideways scroll at 1440 and 390 px in light and dark
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { createHash, createPrivateKey, sign as edSign } from "node:crypto";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, expect } from "../harness/fixtures.mjs";
@@ -32,7 +33,17 @@ const pack = (version, permissions = ["help:viewer"], key, tag = "") => {
   return { pkg: out, sig: out + ".minisig" };
 };
 
-let srv, tok, indexKey, pubKey;
+/** A minisign signature by a nebula secret key (base64 of key id and seed) over msg, as the old key signs a rotation statement. */
+const signStatement = (secretFile, msg, comment = "key-rotation") => {
+  const raw = Buffer.from(readFileSync(secretFile, "utf8").trim(), "base64");
+  const id = raw.subarray(0, 8), seed = raw.subarray(8);
+  const priv = createPrivateKey({ key: Buffer.concat([Buffer.from("302e020100300506032b657004220420", "hex"), seed]), format: "der", type: "pkcs8" });
+  const sig = edSign(null, createHash("blake2b512").update(msg).digest(), priv);
+  const global = edSign(null, Buffer.concat([sig, Buffer.from(comment)]), priv);
+  return `untrusted comment: signature from nebula\n${Buffer.concat([Buffer.from("ED"), id, sig]).toString("base64")}\ntrusted comment: ${comment}\n${global.toString("base64")}\n`;
+};
+
+let srv, tok, indexKey, pubKey, newKey2, thirdKey;
 let inviteCode = "";
 const noSideways = async (page) => expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
 const openAs = async (browser, who, path = "/center", width = 1440, scheme = "light") => {
@@ -272,6 +283,70 @@ test.describe("Extension center", () => {
     await expect(adm.page.getByTestId("ext")).toHaveCount(1);
     await expect(adm.page.getByTestId("center-status-text")).toContainText("1 extension");
     await adm.context.close();
+  });
+
+  test("keys: a publisher hands over to a new key; the old key retires and the new one is active", async ({ browser }, testInfo) => {
+    newKey2 = keygen("pub2");
+    const { page, context } = await openAs(browser, "editor");
+    await expect(page.getByTestId("my-key")).toHaveCount(1);
+    await page.locator("[data-testid^=rotate-]:not([data-testid^=rotate-go])").first().click();
+    await expect(page.getByTestId("rotate-form")).toBeVisible();
+    await page.waitForTimeout(500); // the dialog fades in; axe reads the colors mid-fade otherwise
+    await checkA11y(page, testInfo);
+    // a wrong key is refused before anything is sent
+    await fill(page, "rotate-key", "not a key");
+    await page.getByTestId("rotate-go").click();
+    await expect(page.getByRole("alert").first()).toBeVisible();
+    await fill(page, "rotate-key", readFileSync(newKey2.pub, "utf8"));
+    const msg = (await page.getByTestId("rotate-msg-acme.tool").textContent()).trim();
+    expect(msg).toContain("nebula-key-rotation");
+    // no signature yet: the page says so and sends nothing
+    await page.getByTestId("rotate-go").click();
+    await expect(page.getByTestId("rotate-sig-error")).toBeVisible();
+    await fill(page, "rotate-sig-acme.tool", signStatement(pubKey.secret, msg));
+    await page.getByTestId("rotate-go").click();
+    await expect(page.getByTestId("key-done")).toContainText("Handed over");
+    await expect(page.getByTestId("my-key")).toHaveCount(2);
+    await expect(page.locator('[data-testid=my-key][data-state=retired]')).toHaveCount(1);
+    await expect(page.locator('[data-testid=my-key][data-state=active]')).toHaveCount(1);
+    await checkA11y(page, testInfo);
+    await context.close();
+  });
+
+  test("keys: revoking needs the box ticked and says it blocks every version signed with the key", async ({ browser }, testInfo) => {
+    thirdKey = keygen("pub3");
+    const { page, context } = await openAs(browser, "editor");
+    await fill(page, "add-key-text", readFileSync(thirdKey.pub, "utf8"));
+    await page.getByTestId("add-key").click();
+    await expect(page.getByTestId("my-key")).toHaveCount(3);
+    const active = page.locator("[data-testid=my-key][data-state=active]");
+    await expect(active).toHaveCount(2);
+    await active.last().locator("[data-testid^=revoke-key-]").click();
+    await expect(page.getByRole("dialog")).toContainText("blocks every version signed with this key");
+    await reasonDialog(page, "revoke-key", "Laptop was stolen");
+    await expect(page.getByTestId("revoke-key-error")).toContainText("Tick the box");
+    await checkA11y(page, testInfo);
+    await page.getByTestId("revoke-key-ack").check();
+    await page.getByTestId("revoke-key-confirm").click();
+    await expect(page.getByTestId("key-done")).toContainText("revoked");
+    await expect(page.locator("[data-testid=my-key][data-state=revoked]")).toHaveCount(1);
+    await expect(page.locator("[data-testid=my-key][data-state=revoked] [data-testid^=revoke-key-]")).toHaveCount(0);
+    await context.close();
+  });
+
+  test("keys: an administrator can revoke any publisher's key", async ({ browser }, testInfo) => {
+    const { page, context } = await openAs(browser, "admin");
+    const all = page.locator("[data-testid^=admin-revoke-]");
+    const before = await all.count();
+    expect(before).toBeGreaterThan(0);
+    const btn = all.first();
+    await btn.click();
+    await expect(page.getByRole("dialog")).toContainText("blocks every version signed with this key");
+    await page.getByTestId("revoke-key-ack").check();
+    await reasonDialog(page, "revoke-key", "Reported compromised");
+    await expect(all).toHaveCount(before - 1);
+    await checkA11y(page, testInfo);
+    await context.close();
   });
 
   const SHOTS = [[1440, "light"], [1440, "dark"], [390, "light"], [390, "dark"]];
