@@ -221,18 +221,20 @@ test("search extension: registers a structured agent action that returns ranked 
   searchExt.activate(ctx);
   assert.equal(reg.routes[0].path, "/search");
   assert.ok(reg.nav.length === 1 && reg.commands.length === 1);
-  assert.equal(action.name, "search");
-  assert.deepEqual(S.validate(action.inputSchema, { text: "ops" }), []);
-  assert.ok(S.validate(action.inputSchema, { text: "" }).length > 0 && S.validate(action.inputSchema, {}).length > 0);
-  const out = await action.handler({ text: "ops", limit: 5 });
+  assert.equal(action.id, "search");
+  assert.equal(action.safe, true, "read only: runs without a click in the agent panel (M7.4)");
+  assert.deepEqual(S.validate(action.schema, { text: "ops" }), []);
+  assert.ok(S.validate(action.schema, { text: "" }).length > 0 && S.validate(action.schema, {}).length > 0);
+  assert.ok(S.validate(action.schema, { text: "x", limit: 500 }).length > 0 && S.validate(action.schema, { text: "x", extra: 1 }).length > 0);
+  const out = await action.run({ text: "ops", limit: 5 });
   assert.equal(out.results[0].kind, "dashboard");
   assert.equal(out.results[0].url, "/dashboards/d1");
   assert.equal(out.results[0].id, "d1");
   assert.ok(out.total >= 1 && typeof out.results[0].score === "number" && out.results[0].matched.includes("ops"));
-  const q = await action.handler({ text: "checkout", kinds: ["query"] });
+  const q = await action.run({ text: "checkout", kinds: ["query"] });
   assert.deepEqual(q.results.map((r) => [r.kind, r.id]), [["query", "q1"]]);
-  assert.equal((await action.handler({ text: "row count" })).results[0].kind, "datasource");
-  assert.deepEqual((await action.handler({ text: "nothing-here-xyz" })).results, []);
+  assert.equal((await action.run({ text: "row count" })).results[0].kind, "datasource");
+  assert.deepEqual((await action.run({ text: "nothing-here-xyz" })).results, []);
 });
 
 test("search extension: activates without ctx.agent and reports unreadable sources instead of failing", async () => {

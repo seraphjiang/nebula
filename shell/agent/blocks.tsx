@@ -88,7 +88,7 @@ export function FrontendActionBlock(p: { props: unknown; actions: ActionHost }) 
     if (started.current) return;
     started.current = true;
     setPhase("running");
-    try { const r = await p.actions.run(spec, pr.input, ac.current.signal); setOut(text(r)); setPhase("done"); }
+    try { const r = await p.actions.run(spec, pr.input, ac.current.signal); setOut(text(maskSecrets(r))); setPhase("done"); }
     catch (e) { setOut((e as Error).message ?? String(e)); setPhase("error"); }
   };
   useEffect(() => { if (chk.ok && chk.spec.safe) void run(chk.spec); return () => ac.current.abort(); }, []);
@@ -105,7 +105,8 @@ export function FrontendActionBlock(p: { props: unknown; actions: ActionHost }) 
         <Button size="sm" onClick={() => run(spec)}>Run</Button>
         <Button size="sm" variant="outline" onClick={() => setPhase("dismissed")}>Dismiss</Button></div>}
       {phase === "running" && <Badge tone="primary">running</Badge>}
-      {phase === "done" && <div><Badge tone="success">done</Badge> <span class="nb-hint">{out.slice(0, 300)}</span></div>}
+      {phase === "done" && <div><Badge tone="success">done</Badge> <span class="nb-hint">{out.slice(0, 300)}</span>
+        {out.length > 300 && <details><summary class="nb-hint">Result</summary><pre aria-label="Result" style="max-height:240px;overflow:auto;white-space:pre-wrap">{out.slice(0, 4000)}</pre></details>}</div>}
       {phase === "error" && <div role="alert"><Badge tone="danger">failed</Badge> <span class="nb-hint">{out.slice(0, 300)}</span></div>}
       {phase === "dismissed" && <Badge>dismissed</Badge>}
     </div>

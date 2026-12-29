@@ -47,7 +47,7 @@ before(async () => {
   const extDir = join(dir, "extensions");
   for (const e of EXTS) cpSync(join(root, "extensions", e), join(extDir, e), { recursive: true, filter: (p) => !p.includes("/web/src") });
   const port = await freePort();
-  const p = spawn(bin, ["serve", "--dev", "--dev-local-only", "--addr", `127.0.0.1:${port}`, "--home", dir, "--extensions", extDir], { stdio: ["ignore", "ignore", "pipe"] });
+  const p = spawn(bin, ["serve", "--dev", "--dev-local-only", "--addr", `127.0.0.1:${port}`, "--home", dir, "--extensions", extDir, "--agent-provider", "fake"], { stdio: ["ignore", "ignore", "pipe"] });
   procs.push(p);
   let log = "";
   p.stderr.on("data", (d) => (log += d));
@@ -281,6 +281,40 @@ test("Search: finds dashboards, saved queries and datasources; keyboard navigati
     // "/" focuses the search box
     await page.goBack();
     await host(page, "nebula.search").waitFor();
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
+test("Agent panel: the Search action (ctx.agent.registerAction) is offered, validated and runs without a click because it is read only", { skip }, async () => {
+  const { page, errors } = await openPage();
+  try {
+    await page.getByRole("button", { name: "Open agent panel" }).click({ timeout: 90000 });
+    await page.getByLabel("Message").waitFor({ timeout: 90000 });
+    const send = async (t) => { await page.getByLabel("Message").fill(t); await page.getByRole("button", { name: "Send", exact: true }).click(); };
+    const idle = () => page.locator('aside[aria-label="Agent"][data-status="idle"]').waitFor();
+    const bodies = [];
+    page.on("request", (r) => r.method() === "POST" && r.url().endsWith("/messages") && bodies.push(r.postDataJSON()));
+    await send("what can you do");
+    await idle();
+    const offered = bodies[0].context.frontendActions.find((a) => a.id === "nebula.search.search");
+    assert.ok(offered, "the extension's action is in the list the agent is given");
+    // proposed by the agent: it runs at once (safe) and the result is in the card
+    await send("/tool render_ui " + JSON.stringify({ component: "frontend_action", props: { actionId: "nebula.search.search", input: { text: "demo", kinds: ["datasource"] }, reason: "find the demo data source" } }));
+    const card = page.locator('[data-frontend-action="done"][data-action-id="nebula.search.search"]');
+    await card.waitFor();
+    await card.locator("summary").click();
+    const result = JSON.parse(await card.locator("pre[aria-label=Result]").innerText());
+    assert.ok(result.total >= 1 && result.results.every((r) => r.kind === "datasource") && result.results.some((r) => r.title === "Demo data"), JSON.stringify(result).slice(0, 300));
+    await idle();
+    // input outside the declared schema is blocked before anything runs
+    await send("/tool render_ui " + JSON.stringify({ component: "frontend_action", props: { actionId: "nebula.search.search", input: { text: "demo", limit: 500, extra: 1 } } }));
+    const bad = page.locator('[data-frontend-action="blocked"]');
+    await bad.waitFor();
+    assert.match(await bad.innerText(), /limit|not allowed/);
+    // an id the extension never registered is not on the allowlist
+    await idle();
+    await send("/tool render_ui " + JSON.stringify({ component: "frontend_action", props: { actionId: "nebula.search.drop_everything", input: {} } }));
+    await page.locator('[data-frontend-action="blocked"]').nth(1).waitFor();
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });
