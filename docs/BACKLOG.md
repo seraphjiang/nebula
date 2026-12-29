@@ -117,7 +117,7 @@ Design (verified 2026-12-26): public URL is behind an AWS ALB with OIDC auth (un
 - [x] M7.1 Search
 - [x] M7.2 Explore
 - [x] M7.3 Dashboards (+ OSD saved-object import decision) Open: OSD saved-object import decision (only the Nebula JSON format imports today)
-- [ ] M7.4 ctx.agent.registerAction is still a stub in the sample path: wire Search action into the agent panel and e2e it; shell supplies @nebula/ui and preact through the import map so extension bundles shrink (explore 17.8 KB, dashboards 20.9 KB, search 12.2 KB gzip today)
+- [~] M7.4 done: the Search extension registers its action in the `FrontendActionDef` shape (`id: search`, `safe: true`, a bounded schema), so the agent panel offers `nebula.search.search`, validates its input, and runs it without a click (read only) with the result in a collapsed Result block; e2e in `tests/e2e/samples.test.mjs` (offered in the context, runs, blocks out of schema input and unknown ids; mutation checked against the old `AgentActionDef` shape). Left: the shell supplies @nebula/ui and preact through the import map so extension bundles shrink (explore 17.8 KB, dashboards 20.9 KB, search 12.2 KB gzip today).
 
 ## Cross-cutting
 - [x] X1 CI config, Docker image, release build with embedded shell Done: Dockerfile (25 MB, nonroot, healthcheck, verified in Docker), compose, Makefile reproducible dist + checksums, CI workflow (never run on GitHub), binary smoke test

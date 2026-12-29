@@ -16,15 +16,16 @@ export default defineExtension({
     // Structured, agent friendly API. ctx.agent.registerAction may be missing on older hosts: guard.
     let cache: { at: number; index: Index } | null = null;
     ctx.agent?.registerAction?.({
-      name: "search",
+      id: "search",
+      title: "Search dashboards, saved queries and datasources",
       description: "Full-text search over the user's saved dashboards, saved queries and datasources. Returns ranked results with ids, kinds, UI routes and a snippet.",
-      inputSchema: { type: "object", required: ["text"], additionalProperties: false, properties: {
-        text: { type: "string", minLength: 1, description: "Search words." },
-        kinds: { type: "array", items: { enum: ["dashboard", "query", "datasource"] }, description: "Restrict to these kinds." },
-        limit: { type: "integer", minimum: 1, maximum: 50, default: 10 },
+      safe: true, // read only: it reads what the signed-in person can already read and changes nothing, so it needs no click (M7.4)
+      schema: { type: "object", required: ["text"], additionalProperties: false, properties: {
+        text: { type: "string", minLength: 1, maxLength: 200, description: "Search words." },
+        kinds: { type: "array", maxItems: 3, items: { enum: ["dashboard", "query", "datasource"] }, description: "Restrict to these kinds." },
+        limit: { type: "integer", minimum: 1, maximum: 50, description: "How many results, default 10." },
       } },
-      outputSchema: { type: "object", properties: { total: { type: "integer" }, results: { type: "array", items: { type: "object" } }, problems: { type: "array", items: { type: "string" } } } },
-      async handler(input: { text: string; kinds?: Kind[]; limit?: number }) {
+      async run(input: { text: string; kinds?: Kind[]; limit?: number }) {
         let problems: string[] = [];
         if (!cache || Date.now() - cache.at > 5000) { const c = await loadCorpus(ctx); cache = { at: Date.now(), index: c.index }; problems = c.problems.map((p) => `${p.what.toLowerCase()}: ${p.detail || p.why}`); }
         const hits = search(cache.index, input.text, { limit: input.limit ?? 10, kinds: input.kinds });
