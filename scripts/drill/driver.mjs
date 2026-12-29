@@ -4,7 +4,8 @@
 import { chromium } from "@playwright/test";
 import { createServer } from "node:http";
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromiumPath } from "../lib/ux-env.mjs";
 import { captureRoots } from "../../tests/e2e/lib.mjs";
@@ -37,17 +38,11 @@ const SCAN = () => {
   };
   const SEL = 'a[href],button,input:not([type=hidden]),select,textarea,summary,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=switch],[role=option],[role=combobox],[role=textbox],[tabindex]:not([tabindex="-1"])';
   const text = [], heads = [];
-  const walk = (root) => {
-    for (const el of root.querySelectorAll("*")) {
-      if (el.shadowRoot) walk(el.shadowRoot);
-    }
-  };
   const all = [];
   const collect = (root) => {
     for (const el of root.querySelectorAll(SEL)) all.push(el);
     for (const el of root.querySelectorAll("*")) if (el.shadowRoot) collect(el.shadowRoot);
   };
-  void walk;
   collect(document);
   all.sort((a, b) => { if (a === b) return 0; const p = a.compareDocumentPosition(b); return p & 4 ? -1 : p & 2 ? 1 : 0; });
   document.querySelectorAll("[data-drill-ref]").forEach((e) => e.removeAttribute("data-drill-ref"));
@@ -74,31 +69,39 @@ const SCAN = () => {
   return { items: out, heads: heads.filter(Boolean), text: text.join(" ") };
 };
 
-// "service=a cause=bad deploy first_bad=14:07": words without a key belong to the field before them.
+// "service=a cause=bad deploy first_bad=14:07": words without a key belong to the field before them; words before the first key are junk.
 function parseAnswer(args) {
   const f = {}; let k = null;
   for (const x of args) {
     const m = /^(service|cause|first_bad)=(.*)$/s.exec(x);
-    if (m) { k = m[1]; f[k] = m[2]; } else if (k) f[k] += " " + x;
+    if (m) { k = m[1]; f[k] = m[2]; } else if (k) f[k] += " " + x; else f.junk = (f.junk ?? "") + x;
   }
   for (const key of Object.keys(f)) f[key] = f[key].trim();
   return f;
 }
 
+const SAY_MAX_CHARS = 500, SAY_MAX_COUNT = 200;
+
 /**
  * Start the driver.
+ *
+ * Trust: outDir is the evidence folder, so the player can read and write it (and it is committed). The control token and the pointer file
+ * therefore live in a private 0700 temp directory outside outDir, removed by stop(). steps.jsonl and answer.json are the recorder's
+ * view, not an authority: the coordinator's transcript audit is.
  * @param {{ baseUrl: string, cookie: { name: string, value: string }, outDir: string, capActions?: number, capMs?: number }} o
- * @returns {Promise<{ port: number, stop: () => Promise<void> }>}
+ * @returns {Promise<{ port: number, stop: () => Promise<void>, pageCount: () => number }>}
  */
 export async function startDriver({ baseUrl, cookie, outDir, capActions = 60, capMs = 1_800_000 }) {
   mkdirSync(outDir, { recursive: true });
   const origin = new URL(baseUrl).origin;
   const token = randomBytes(24).toString("hex");
-  writeFileSync(join(outDir, TOKEN_FILE), token, { mode: 0o600 });
-  const redact = (s) => (cookie?.value ? String(s).split(cookie.value).join("[redacted]") : String(s));
+  const ctlDir = mkdtempSync(join(tmpdir(), "nebula-drill-ctl-")); // mkdtemp creates the directory with mode 0700
+  writeFileSync(join(ctlDir, TOKEN_FILE), token, { mode: 0o600, flag: "wx" });
+  const secrets = cookie?.value ? [...new Set([cookie.value, encodeURIComponent(cookie.value)])] : [];
+  const redact = (s) => secrets.reduce((acc, v) => acc.split(v).join("[redacted]"), String(s));
 
   const browser = await chromium.launch({ executablePath: chromiumPath() });
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1, recordVideo: { dir: outDir, size: { width: 640, height: 400 } } });
+  const ctx = await browser.newContext({ viewport: { width: 1024, height: 640 }, deviceScaleFactor: 1, serviceWorkers: "block", acceptDownloads: false, recordVideo: { dir: outDir, size: { width: 640, height: 400 } } });
   await captureRoots(ctx, { forceOpen: true });
   await ctx.addCookies([{ name: cookie.name, value: cookie.value, url: origin, httpOnly: true }]);
   await ctx.route("**/*", (route) => {
@@ -112,7 +115,7 @@ export async function startDriver({ baseUrl, cookie, outDir, capActions = 60, ca
   await page.goto(baseUrl);
 
   const t0 = Date.now();
-  let n = 0, shots = 0, ended = false, final = null, lastRefs = new Map(), chain = Promise.resolve();
+  let n = 0, shots = 0, notes = 0, ended = false, lastRefs = new Map(), chain = Promise.resolve();
   const urlPath = () => { try { const u = new URL(page.url()); return u.pathname + u.search + u.hash; } catch { return ""; } };
   const log = (action, target, expected, saw, extra = {}) => appendStep(outDir, { n, action, target: redact(target), expected: redact(expected ?? ""), saw: redact(saw), url: redact(urlPath()), shot: "", ...extra });
   const endRun = (why) => {
@@ -120,6 +123,10 @@ export async function startDriver({ baseUrl, cookie, outDir, capActions = 60, ca
     ended = true;
     log("dead_end", "", "", `run ended: ${why}`, { wrong: true });
   };
+  const clockOut = () => { if (!ended && Date.now() - t0 > capMs) endRun("time cap"); return ended; };
+  const timer = setTimeout(clockOut, capMs + 50);
+  timer.unref();
+  page.on("dialog", (d) => { log("note", d.type(), "", `a ${d.type()} dialog was dismissed: ${d.message().slice(0, 200)}`); d.dismiss().catch(() => {}); });
 
   async function scan() {
     const r = await page.evaluate(SCAN);
@@ -127,14 +134,21 @@ export async function startDriver({ baseUrl, cookie, outDir, capActions = 60, ca
     return r;
   }
   const settle = () => page.waitForLoadState("domcontentloaded", { timeout: 3000 }).then(() => page.waitForTimeout(250)).catch(() => {});
-  const fmtItems = (items) => items.map((i) => `${i.ref}. [${i.role}] ${i.name || "(no name)"}`).join("\n");
+  // A blocked cross-origin navigation leaves the browser on an error page; put the player back on the app.
+  async function stayOnApp() {
+    if (page.url().startsWith(origin)) return "";
+    const back = await page.goBack({ timeout: 3000 }).catch(() => null);
+    if (!back || !page.url().startsWith(origin)) await page.goto(baseUrl).catch(() => {});
+    return " That link leaves the app and is blocked; you are back on the app.";
+  }
 
   async function look(expected) {
     const r = await scan();
     const file = `shot-${String(++shots).padStart(3, "0")}.jpg`;
     await page.screenshot({ path: join(outDir, file), type: "jpeg", quality: 40 });
-    const text = r.text.length > 1500 ? r.text.slice(0, 1500) + " ..." : r.text;
-    const out = redact([`title: ${await page.title()}`, `path: ${urlPath()}`, `headings: ${r.heads.slice(0, 12).join(" | ") || "(none)"}`, `text: ${text || "(none)"}`, "controls:", fmtItems(r.items) || "(none)"].join("\n"));
+    const text = redact(r.text), heads = r.heads.slice(0, 12).map(redact);
+    const items = r.items.map((i) => ({ ...i, name: redact(i.name) }));
+    const out = [`title: ${redact(await page.title())}`, `path: ${redact(urlPath())}`, `headings: ${heads.join(" | ") || "(none)"}`, `text: ${(text.length > 1500 ? text.slice(0, 1500) + " ..." : text) || "(none)"}`, "controls:", items.map((i) => `${i.ref}. [${i.role}] ${i.name || "(no name)"}`).join("\n") || "(none)"].join("\n");
     log("look", "", expected, out.slice(0, 2500), { shot: file });
     return out;
   }
@@ -158,17 +172,31 @@ export async function startDriver({ baseUrl, cookie, outDir, capActions = 60, ca
 
   async function run(cmd, args, expected) {
     const a = args.join(" ");
-    if (ended) return ENDED;
+    if (clockOut() || ended) return ENDED;
+    let f = null;
     if (cmd === "answer") {
-      const f = parseAnswer(args);
-      const missing = ["service", "cause", "first_bad"].filter((k) => !f[k]?.trim());
-      if (missing.length) return `answer refused (not final): missing ${missing.join(", ")}. Use: answer service=<name> cause=<text> first_bad=<HH:MM>`;
-      if (!/^([01]?\d|2[0-3]):[0-5]\d$/.test(f.first_bad.trim())) return "answer refused (not final): first_bad must look like HH:MM, for example 14:07";
+      f = parseAnswer(args);
+      const missing = ["service", "cause", "first_bad"].filter((k) => !f[k]);
+      let why = null;
+      if (f.junk) why = `answer must start with service=; "${f.junk.slice(0, 40)}" was not understood`;
+      else if (missing.length) why = `missing ${missing.join(", ")}. Use: answer service=<name> cause=<text> first_bad=<HH:MM>`;
+      else if (!/^([01]?\d|2[0-3]):[0-5]\d$/.test(f.first_bad)) why = "first_bad must look like HH:MM, for example 14:07";
+      if (why) { log("answer_refused", a.slice(0, 500), expected, why); return `answer refused (not final): ${why}`; }
     }
-    if (cmd === "say") { log("say", "", "", a); return "noted"; }
-    if (!["look", "click", "type", "key", "back", "wait", "answer"].includes(cmd)) return `unknown command "${cmd}". Commands: look, click, type, key, back, wait, say, answer`;
+    if (cmd === "say") {
+      if (notes >= SAY_MAX_COUNT) return "too many notes; not logged. Keep going with the task.";
+      notes++;
+      const cut = a.length > SAY_MAX_CHARS;
+      log("say", "", "", cut ? a.slice(0, SAY_MAX_CHARS) + " [truncated]" : a);
+      return cut ? `noted (truncated to ${SAY_MAX_CHARS} characters)` : "noted";
+    }
+    if (!["look", "click", "type", "key", "back", "wait", "answer"].includes(cmd)) {
+      const msg = `unknown command "${cmd.slice(0, 40)}". Commands: look, click, type, key, back, wait, say, answer`;
+      log("unknown_command", cmd.slice(0, 40), expected, msg);
+      return msg;
+    }
     n++;
-    if (n > capActions || Date.now() - t0 > capMs) { endRun(n > capActions ? `action cap ${capActions}` : "time cap"); return ENDED; }
+    if (n > capActions) { endRun(`action cap ${capActions}`); return ENDED; }
     try {
       switch (cmd) {
         case "look": return await look(expected);
@@ -177,8 +205,9 @@ export async function startDriver({ baseUrl, cookie, outDir, capActions = 60, ca
           const loc = await resolve(a);
           await loc.click({ timeout: 4000 });
           await settle();
-          log("click", a, expected, `clicked; now at ${urlPath()}`);
-          return `clicked. now at ${redact(urlPath())}. Use look to see the page.`;
+          const extra = await stayOnApp();
+          log("click", a, expected, `clicked; now at ${urlPath()}${extra}`);
+          return `clicked. now at ${redact(urlPath())}.${extra} Use look to see the page.`;
         }
         case "type": {
           const ref = args[0], text = args.slice(1).join(" ");
@@ -193,15 +222,17 @@ export async function startDriver({ baseUrl, cookie, outDir, capActions = 60, ca
           if (!a) throw new Error("key needs a key name, for example Enter");
           await page.keyboard.press(a);
           await settle();
-          log("key", a, expected, `pressed ${a}; now at ${urlPath()}`);
-          return `pressed ${a}. now at ${redact(urlPath())}.`;
+          const extra = await stayOnApp();
+          log("key", a, expected, `pressed ${a}; now at ${urlPath()}${extra}`);
+          return `pressed ${a}. now at ${redact(urlPath())}.${extra}`;
         }
         case "back": {
           const r = await page.goBack({ timeout: 4000 });
           await settle();
           if (!r) { log("back", "", expected, "no earlier page", { wrong: true }); return "no earlier page to go back to."; }
-          log("back", "", expected, `now at ${urlPath()}`);
-          return `went back. now at ${redact(urlPath())}.`;
+          const extra = await stayOnApp();
+          log("back", "", expected, `now at ${urlPath()}${extra}`);
+          return `went back. now at ${redact(urlPath())}.${extra}`;
         }
         case "wait": {
           const s = Number(args[0]);
@@ -212,10 +243,9 @@ export async function startDriver({ baseUrl, cookie, outDir, capActions = 60, ca
           return `waited ${d}s${s > d ? ` (limit is ${MAX_WAIT_S}s per call)` : ""}.`;
         }
         case "answer": {
-          const f = parseAnswer(args);
-          final = { service: f.service.trim(), cause: f.cause.trim(), first_bad: f.first_bad.trim(), at: new Date().toISOString(), actions: n, ms: Date.now() - t0 };
+          const final = { service: redact(f.service), cause: redact(f.cause), first_bad: f.first_bad, at: new Date().toISOString(), actions: n, ms: Date.now() - t0 };
           writeFileSync(join(outDir, "answer.json"), JSON.stringify(final, null, 2));
-          log("answer", redact(a), expected, "answer accepted; run ended");
+          log("answer", a, expected, "answer accepted; run ended");
           ended = true;
           return "answer recorded. The run is over.";
         }
@@ -224,6 +254,8 @@ export async function startDriver({ baseUrl, cookie, outDir, capActions = 60, ca
       const msg = redact(String(e.message ?? e).split("\n")[0]);
       log(cmd, a, expected, `ERROR: ${msg}`, { wrong: true });
       return `error: ${msg}`;
+    } finally {
+      if (n >= capActions) endRun(`action cap ${capActions}`); // the dead end is logged the moment the cap is reached
     }
   }
 
@@ -246,12 +278,16 @@ export async function startDriver({ baseUrl, cookie, outDir, capActions = 60, ca
   });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   const port = server.address().port;
-  writeFileSync(pointerFile(port), outDir, { mode: 0o600 });
+  rmSync(pointerFile(port), { force: true }); // no stale file or symlink: recreate exclusively
+  writeFileSync(pointerFile(port), ctlDir, { mode: 0o600, flag: "wx" });
   let stopped = null;
-  return { port, stop: () => (stopped ??= (async () => {
+  return { port, pageCount: () => ctx.pages().length, stop: () => (stopped ??= (async () => {
+    clearTimeout(timer);
     rmSync(pointerFile(port), { force: true });
     await new Promise((r) => { server.close(r); server.closeAllConnections?.(); });
     await chain.catch(() => {});
+    clockOut();
+    rmSync(ctlDir, { recursive: true, force: true });
     await ctx.close().catch(() => {}); // flushes the video
     await browser.close().catch(() => {});
   })()) };

@@ -5,5 +5,8 @@
 <p id="msg">Welcome, nothing is wrong yet.</p>
 <nav><a href="#alerts" id="a1">Alerts</a> <button id="b1" onclick="document.getElementById('msg').textContent='Alert list opened';history.pushState({}, '', '#opened')">Open list</button></nav>
 <label>Search <input id="q" placeholder="search"></label>
-<a href="http://example.invalid/away">Leave site</a>
+<p id="ck">cookie: __COOKIE__</p>
+<a href="__OTHER__/away">Leave site</a>
+<a href="__OTHER__/blank" target="_blank">Open elsewhere</a>
+<button onclick="window.open('__OTHER__/popup')">Pop out</button>
 </body></html>
