@@ -3374,12 +3374,12 @@ paths:
       x-nebula-scope: read
       x-nebula-mcp: { readOnly: true }
       tags: [alerting]
-      summary: The firing alert instances of every rule the caller may read, in one read. No label values. `truncated` is true when more matched than are listed.
+      summary: The firing alert instances of every rule the caller may read, in one read. No label values. `truncated` is true when more matched than are listed. `unchecked` counts the active rules the caller may read whose last check failed, so a reader never calls it an all-clear.
       parameters:
         - { name: state, in: query, required: true, schema: { enum: [firing] } }
         - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 1000, default: 500 } }
       responses:
-        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items, truncated], properties: { items: { type: array, items: { type: object, required: [rule, fingerprint, state, since], properties: { rule: { type: string }, fingerprint: { type: string }, state: { enum: [firing] }, since: { type: string, format: date-time } } } }, truncated: { type: boolean } } } } } }
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items, truncated, unchecked], properties: { unchecked: { type: integer, minimum: 0 }, items: { type: array, items: { type: object, required: [rule, fingerprint, state, since], properties: { rule: { type: string }, fingerprint: { type: string }, state: { enum: [firing] }, since: { type: string, format: date-time } } } }, truncated: { type: boolean } } } } } }
         default: { $ref: "#/components/responses/Error" }
   /v1/alerting/rules/{id}/history:
     parameters:

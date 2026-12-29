@@ -354,6 +354,8 @@ type FiringView struct {
 type FiringList struct {
 	Items     []FiringView `json:"items"`
 	Truncated bool         `json:"truncated"`
+	// Unchecked counts the active rules the caller may read whose last check failed (X25.p15-11): "nothing is firing" is not an all-clear while it is above 0.
+	Unchecked int `json:"unchecked"`
 }
 
 const (
@@ -388,6 +390,9 @@ func (s *Service) FiringInstances(ctx context.Context, limit int) (*FiringList, 
 		return nil, apierr.Internal()
 	}
 	out := &FiringList{Items: []FiringView{}}
+	if out.Unchecked, err = s.db.uncheckedRules(ctx, p.TenantID, ids); err != nil {
+		return nil, apierr.Internal()
+	}
 	for _, x := range xs {
 		if len(out.Items) >= limit {
 			out.Truncated = true
