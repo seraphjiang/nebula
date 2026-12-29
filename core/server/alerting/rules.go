@@ -46,6 +46,8 @@ type RuleRequest struct {
 	OnError    string            `json:"onError"`
 	Severity   string            `json:"severity"`
 	Labels     map[string]string `json:"labels"`
+	// RouteLabelKeys: see Rule.
+	RouteLabelKeys []string `json:"routeLabelKeys"`
 	// Draft stores the rule as a draft: never evaluated, never part of an approval (the agent and imports create drafts).
 	Draft  bool `json:"draft"`
 	DryRun bool `json:"-"`
@@ -109,7 +111,7 @@ func (s *Service) CreateRule(ctx context.Context, req RuleRequest) (*RuleView, e
 		state = "draft"
 	}
 	r := Rule{ID: newID("ar_"), Group: g.ID, Name: req.Name, Expr: req.Expr, Condition: req.Condition, For: req.For, KeepFiring: req.KeepFiring, NoData: req.NoData,
-		OnError: req.OnError, Severity: req.Severity, Labels: req.Labels, State: state, Version: 1}
+		OnError: req.OnError, Severity: req.Severity, Labels: req.Labels, RouteLabelKeys: req.RouteLabelKeys, State: state, Version: 1}
 	if r.NoData == "" {
 		r.NoData = "nodata"
 	}
@@ -155,6 +157,8 @@ type RuleUpdate struct {
 	OnError    *string            `json:"onError"`
 	Severity   *string            `json:"severity"`
 	Labels     *map[string]string `json:"labels"`
+	// RouteLabelKeys replaces the list of data label keys routing may see; a change needs a new approval (it is in the binding hash).
+	RouteLabelKeys *[]string `json:"routeLabelKeys"`
 	// State moves a rule between active and paused, or turns a draft into a rule awaiting approval.
 	State   *string `json:"state"`
 	Version int     `json:"version"`
@@ -207,6 +211,9 @@ func (s *Service) UpdateRule(ctx context.Context, id string, req RuleUpdate) (*R
 	}
 	if req.Labels != nil {
 		r.Labels = *req.Labels
+	}
+	if req.RouteLabelKeys != nil {
+		r.RouteLabelKeys = *req.RouteLabelKeys
 	}
 	state := row.State
 	if req.State != nil {

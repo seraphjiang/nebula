@@ -3326,7 +3326,7 @@ paths:
         content: { application/json: { schema: { type: object, additionalProperties: false, properties: {
           name: { type: string, minLength: 3, maxLength: 80 }, expr: { type: object }, condition: { type: object }, for: { type: string }, keepFiring: { type: string },
           noData: { enum: [nodata, ok, keep] }, onError: { enum: [error, keep] }, severity: { enum: [info, warning, critical] },
-          labels: { type: object, additionalProperties: { type: string, maxLength: 100 } }, state: { enum: [active, paused, pending_review] }, version: { type: integer } } } } }
+          labels: { type: object, additionalProperties: { type: string, maxLength: 100 } }, routeLabelKeys: { type: array, maxItems: 8, items: { type: string, pattern: "^[a-z][a-z0-9_]{0,31}$" } }, state: { enum: [active, paused, pending_review] }, version: { type: integer } } } } }
       responses:
         "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/AlertRule" } } } }
         default: { $ref: "#/components/responses/Error" }
@@ -3838,6 +3838,7 @@ components:
         onError: { enum: [error, keep] }
         severity: { enum: [info, warning, critical] }
         labels: { type: object, additionalProperties: { type: string, maxLength: 100 }, description: Keys and values from the workspace label registry only }
+        routeLabelKeys: { type: array, maxItems: 8, items: { type: string }, description: "Data (series) label keys routing may look at; routing otherwise sees only the rule's own labels and severity. Part of the binding hash when set." }
         draft: { type: boolean }
     AlertRule:
       type: object
@@ -3854,6 +3855,7 @@ components:
         onError: { type: string }
         severity: { type: string }
         labels: { type: object, additionalProperties: { type: string } }
+        routeLabelKeys: { type: array, items: { type: string } }
         state: { enum: [draft, active, paused, pending_review, denied] }
         approved: { type: boolean, description: An approved version exists and runs while a newer one waits }
         hash: { type: string }
