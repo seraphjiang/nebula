@@ -493,3 +493,12 @@ test("X25.p12-05: the identity a group runs as is shown by name, never as an si_
   assert.equal(A.identityLabel(l, "si_2"), "a service identity");
   assert.equal(A.identityLabel(undefined, "si_2"), "a service identity");
 });
+
+test("X25.p16-3: an alert identity starts with Run queries ticked; the approval answer says scheduled only when the job is active", () => {
+  assert.deepEqual(M.svcDefaultScopes("alert"), ["read", "query"]);
+  assert.deepEqual(M.svcDefaultScopes("ci"), ["read"]);
+  const g = { id: "ag_1", name: "Checkout health", state: "active", hash: "h", approvedHash: "h" };
+  assert.match(A.approvedText({ ...g, schedule: { state: "scheduled" } }), /is approved and is being checked/);
+  assert.doesNotMatch(A.approvedText({ ...g, schedule: { state: "waiting" } }), /being checked/);
+  assert.match(A.approvedText({ ...g, schedule: { state: "waiting" } }), /waiting for approval/);
+});

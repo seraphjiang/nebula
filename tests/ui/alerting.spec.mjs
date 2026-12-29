@@ -105,7 +105,7 @@ test.describe("Alerting", () => {
     const o = await open(browser);
     await go(o, "/alerting");
     await expect(o.page.getByTestId("coverage")).toHaveAttribute("data-kind", "waiting");
-    await expect(o.page.getByTestId("coverage-text")).toContainText("not checked and nothing can fire");
+    await expect(o.page.getByTestId("coverage-text")).toContainText("waits for its first approval");
     await expect(o.page.getByTestId("alerts-summary")).toContainText("Nothing is being checked yet");
     await expect(o.page.getByTestId("alerts-summary")).not.toContainText("Nothing is firing");
     await expect(o.page.getByTestId("alerts-empty")).toContainText("Nothing is being checked");
@@ -127,7 +127,12 @@ test.describe("Alerting", () => {
     await n.page.route(/\/v1\/alerting\/(groups|rules)$/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [] }) }));
     await go(n, "/alerting");
     await expect(n.page.getByTestId("coverage")).toHaveAttribute("data-kind", "none");
-    await expect(n.page.getByTestId("coverage")).toContainText("No rule group exists, so nothing is being checked");
+    // X25.p16-5: one sentence and the three first steps; no filter and no second "nothing is checked" line on an empty first screen
+    await expect(n.page.getByTestId("coverage")).toContainText("there is no rule group");
+    await expect(n.page.getByTestId("coverage-text").locator("li")).toHaveCount(3);
+    await expect(n.page.getByTestId("alerts-filter")).toHaveCount(0);
+    await expect(n.page.getByTestId("alerts-summary")).toHaveCount(0);
+    await expect(n.page.getByText(/nothing is (being )?checked/i)).toHaveCount(1);
     await n.page.getByTestId("coverage-rules").click();
     await expect(n.page.getByTestId("tab-rules")).toBeVisible();
     await n.context.close();
@@ -209,10 +214,10 @@ test.describe("Alerting", () => {
     await o.page.route(/\/v1\/alerting\/instances\?/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [], truncated: false }) }));
     await o.page.goto(srv.url + "/");
     await o.page.waitForSelector("html[data-ready]");
-    await expect(o.page.getByTestId("home-firing")).toHaveText("Nothing is being checked yet: 1 group waits for approval");
+    await expect(o.page.getByTestId("home-firing")).toHaveText("Not checked: Checkout health waits for its first approval. Approve it in Access.");
     await expect(o.page.getByTestId("home-firing")).not.toContainText("No alerts are firing");
     await expect(o.page.getByTestId("nav-alerting-firing")).toHaveText("!");
-    await expect(o.page.getByTestId("nav-alerting-firing")).toHaveAttribute("title", /wait.* for approval/);
+    await expect(o.page.getByTestId("nav-alerting-firing")).toHaveAttribute("title", /waits for its first approval/);
     await checkA11y(o.page, testInfo);
     await o.page.route(/\/v1\/alerting\/groups(\?.*)?$/, (r) => r.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ code: "forbidden", message: "no" }) }));
     await o.page.goto(srv.url + "/");
@@ -267,7 +272,7 @@ test.describe("Alerting", () => {
     await go(o, "/alerting/rules");
     const g = o.page.getByTestId("group");
     await expect(g).toHaveAttribute("data-state", "pending_review");
-    await expect(o.page.getByTestId("group-text")).toContainText("Nothing is checked until a person approves");
+    await expect(o.page.getByTestId("group-text")).toContainText("waits for its first approval");
     await expect(g).toContainText("Every 1m, runs as alert-eval"); // X25.p12-05: a name, not an si_ id
     expect(await g.innerText()).not.toMatch(/si_/);
     await expect(o.page.getByTestId("rule-row")).toContainText("Checkout is down");
@@ -385,7 +390,7 @@ test.describe("Alerting", () => {
     await o.page.route(/\/v1\/jobs\/job_x$/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ id: "job_x", lastRun: { id: "r1", jobId: "job_x", state: "succeeded", finishedAt: "2026-12-29T09:41:00Z" } }) }));
     await go(o, "/alerting");
     await expect(o.page.getByTestId("coverage")).toHaveAttribute("data-kind", "partial");
-    await expect(o.page.getByTestId("coverage-text")).toContainText("the version approved before keeps running");
+    await expect(o.page.getByTestId("coverage-text")).toContainText("the approved version keeps running");
     await expect(o.page.getByTestId("coverage-text")).not.toContainText("nothing can fire");
     await go(o, "/alerting/rules");
     await expect(o.page.getByTestId("last-checked")).toContainText("Last checked 2026-12-29 09:41");

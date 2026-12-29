@@ -24,7 +24,7 @@ test("every state has a plain label and unknown ones stay readable", () => {
   for (const s of ["draft", "active", "paused", "pending_review", "denied"]) assert.ok(M.ruleState(s).label && !M.ruleState(s).label.includes("_"), s);
   assert.equal(M.instanceState("odd_one").label, "odd one");
   assert.equal(M.whyNotChecked("firing", { datasource: "x" }), ""); assert.match(M.whyNotChecked("error", { datasource: "otel-logs" }), /the data source otel-logs/); assert.doesNotMatch(M.whyNotChecked("error", { datasource: "ds_abc123" }), /ds_/); // X25.p13-11
-  assert.match(M.groupState("pending_review").text, /Nothing is checked until a person approves/);
+  assert.match(M.groupState("pending_review").text, /^Not checked: this group waits for its first approval/);
 });
 
 test("a rule reads as a sentence and a group needs approval when it is not the approved one", () => {
@@ -214,7 +214,7 @@ test("an approved group is only Running when its evaluation job is scheduled (X2
   assert.equal(M.groupState("active", { state: "scheduled" }).label, "Running");
   const no = M.groupState("active", { state: "not_scheduled", reason: "No evaluation job exists." });
   assert.equal(no.label, "Approved, not scheduled");
-  assert.equal(no.text, "No evaluation job exists.");
+  assert.equal(no.text, "Not checked: no job runs this group. No evaluation job exists.");
   assert.doesNotMatch(no.text + no.label, /Running|checked on the interval/);
   assert.equal(M.groupState("active", { state: "paused" }).label, "Approved, checks paused");
   assert.equal(M.groupState("active", { state: "waiting" }).label, "Approved, waiting for the job");

@@ -3,11 +3,17 @@
 import type { ExtensionContext } from "@nebula/sdk";
 import { plainError } from "./model";
 
-export interface AlertGroup { id: string; name: string; interval: string; identity: string; state: string; hash: string; approvedHash?: string; approved?: { identity?: string; interval?: string; name?: string }; rules: string[]; createdBy?: string }
+export interface AlertGroup { id: string; name: string; interval: string; identity: string; state: string; hash: string; approvedHash?: string; approved?: { identity?: string; interval?: string; name?: string }; rules: string[]; createdBy?: string; schedule?: { state?: string; reason?: string; jobId?: string } }
 export interface AlertRule { id: string; group: string; name: string; expr?: { kind?: string; datasource?: string; query?: string; id?: string }; hash?: string; approvedHash?: string; approved?: boolean; state?: string }
 type Json = Record<string, unknown>;
 
 /** A group waits for a person when it is new, or when its identity, interval or a query changed after the last approval (the approved version keeps running meanwhile). */
+import { groupLine } from "../../../_shared/src/group-state";
+/** X25.p16-2: what the person is told after approving, from what the server says about the job (`scheduled` only when the job really is active), in the one shared sentence. */
+export const approvedText = (g: AlertGroup): string => {
+  const l = groupLine({ state: "active", hash: g.hash, approvedHash: g.hash, schedule: g.schedule }, g.name);
+  return l.checks ? `"${g.name}" is approved and is being checked.` : `"${g.name}" is approved. ${l.text}`;
+};
 export const waiting = (g: AlertGroup): boolean => g.state === "pending_review" || (!!g.approvedHash && g.approvedHash !== g.hash && g.state !== "denied");
 export const queryOf = (r: AlertRule): string => (r.expr?.kind === "savedQuery" ? `Saved query ${r.expr.id ?? ""}`.trim() : r.expr?.query ?? "");
 /** What changed in one rule since the approval, in words. */
@@ -17,6 +23,7 @@ const SAYS: Record<string, string> = {
   session_required: "Only a person signed in to the web app can approve, not an access token.",
   step_up_required: "You must confirm your identity again before this can be approved, and this server cannot ask for that yet.",
   four_eyes_unavailable: "A second person must approve as well, and this server cannot ask for that yet.",
+  identity_cannot_query: "The service identity of this group cannot read the data of one of its rules, so the rule could never be checked. Give the identity \"Run queries\" and that data source under Service identities, or choose another identity for the group.",
   version_conflict: "Someone changed this group after you opened it. Reload and look again before you approve.",
   audit_unavailable: "The audit log is not available, so nothing was approved. Try again later.",
 };
@@ -25,7 +32,7 @@ export const said = (e: unknown): { code: string; text: string; final: boolean }
   const x = (e ?? {}) as { code?: string; status?: number };
   const code = x.code ?? "";
   if (/needs the "alerts:read" permission/.test(String((e as Error)?.message ?? ""))) return { code: "permission", text: "Access was not given the right to read alerts, so the groups waiting for approval cannot be listed here. An administrator can allow it under Extensions.", final: true };
-  if (SAYS[code]) return { code, text: SAYS[code], final: code !== "version_conflict" && code !== "audit_unavailable" };
+  if (SAYS[code]) return { code, text: SAYS[code], final: code !== "version_conflict" && code !== "audit_unavailable" && code !== "identity_cannot_query" /* said after the click, not up front: see the p16 report (the server compares a data source name with the identity's ids) */ };
   if (x.status === 409) return { code, text: SAYS.version_conflict, final: false };
   if (x.status === 404) return { code, text: "That group was not found, or you cannot see it.", final: false };
   if (x.status === 403 && !code) return { code, text: "You do not have permission to approve this group.", final: true };

@@ -272,6 +272,8 @@ export const SVC_PURPOSES: { id: string; label: string }[] = [{ id: "report", la
 const SVC_SCOPE_TEXT: Record<string, string> = { read: "Read dashboards and data", query: "Run queries on its data sources", run: "Start runs", write: "Change things (only for a workflow or CI)" };
 export const svcScopeText = (s: string) => SVC_SCOPE_TEXT[s] ?? s;
 /** Scopes the form offers: the service set only, and write only for the purposes that need it. The server decides again. */
+/** X25.p16-3: what is ticked first for a purpose. An alert identity reads data to check its rules, so "Run queries" is ticked from the start. */
+export const svcDefaultScopes = (purpose: string): string[] => (purpose === "alert" ? ["read", "query"] : ["read"]);
 export const svcScopeChoices = (purpose: string): string[] => (purpose === "workflow" || purpose === "ci" ? ["read", "query", "run", "write"] : ["read", "query", "run"]);
 /** Same rule as the server: lower case, 3 to 40 characters, starts with a letter. Empty when fine. */
 /** A date as "28 Dec 2027" in every locale (the table cell wraps instead of clipping). */

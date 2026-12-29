@@ -3,7 +3,7 @@
 // is bound to. Binding itself is done from the workflow or job page. Every refusal of the server is shown beside the control it came from.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Alert, Badge, Button, Dialog, EmptyState, Icon, Input, Select } from "@nebula/ui";
-import { missing, svcDate, svcNameProblem, svcScopeChoices, svcScopeText, svcStateText, SVC_PURPOSES, type Actor, type Directory, type Plain, type SvcBinding, type SvcIdentity } from "./model";
+import { missing, svcDate, svcDefaultScopes, svcNameProblem, svcScopeChoices, svcScopeText, svcStateText, SVC_PURPOSES, type Actor, type Directory, type Plain, type SvcBinding, type SvcIdentity } from "./model";
 import { FieldError } from "./common";
 import type { Store } from "./store";
 
@@ -67,7 +67,7 @@ function NewIdentity({ open, x, dir, onClose, onMade }: { open: boolean; x: Stor
         {step === 1 && (
           <>
             <Input label="Name" value={name} required maxLength={40} data-testid="identity-name" error={bad || undefined} hint="Required. For example nightly-report. It cannot be changed later." onInput={(e: Event) => setName((e.target as HTMLInputElement).value)} />
-            <Select label="What is it for" value={kind} data-testid="identity-kind" onChange={(e: Event) => { const k = (e.target as HTMLSelectElement).value; setKind(k); setScopes((s) => s.filter((v) => svcScopeChoices(k).includes(v))); }} options={SVC_PURPOSES.map((p) => ({ value: p.id, label: p.label }))} />
+            <Select label="What is it for" value={kind} data-testid="identity-kind" onChange={(e: Event) => { const k = (e.target as HTMLSelectElement).value; setKind(k); setScopes((s) => [...new Set([...s, ...svcDefaultScopes(k)])].filter((v) => svcScopeChoices(k).includes(v))); }} options={SVC_PURPOSES.map((p) => ({ value: p.id, label: p.label }))} />
             <Input label="Why does it exist" value={purpose} required maxLength={500} data-testid="identity-purpose" hint="Required, at least 3 characters. Shown to whoever reviews it later." onInput={(e: Event) => setPurpose((e.target as HTMLInputElement).value)} />
           </>
         )}
@@ -79,7 +79,8 @@ function NewIdentity({ open, x, dir, onClose, onMade }: { open: boolean; x: Stor
             <FieldError err={err && err.field === "scopes" ? { at: "scopes", p: err } : null} at="scopes" />
             <fieldset class="ac-fieldset"><legend>Which data sources it may use</legend>
               {dir.datasources.length === 0 ? <p class="ac-note">There are no data sources yet, so it will have none.</p> : dir.datasources.map((d) => <label key={d.id} class="ac-check-row"><input type="checkbox" checked={ds.includes(d.id)} data-testid={`identity-ds-${d.name}`} onChange={() => setDs((l) => toggle(l, d.id))} /> <span>{d.name}</span></label>)}
-              {ds.length === 0 && <p class="ac-note ac-warn" data-testid="identity-no-ds">None chosen: it will not be able to read any data source.</p>}
+              {ds.length === 0 && <p class="ac-note ac-warn" data-testid="identity-no-ds">{kind === "alert" ? "None chosen: an identity for alerts that may not read a data source can never check a rule. Choose the data sources its rules read." : "None chosen: it will not be able to read any data source."}</p>}
+              {kind === "alert" && !scopes.includes("query") && <p class="ac-note ac-warn" data-testid="identity-no-query">Without \"Run queries\" its rules can never be checked. Tick it above.</p>}
             </fieldset>
             <FieldError err={err && err.field === "datasources" ? { at: "datasources", p: err } : null} at="datasources" />
           </>

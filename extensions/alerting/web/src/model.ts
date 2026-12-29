@@ -2,6 +2,8 @@
 // sent, and what a server or host refusal means for a person. No DOM, no network. Shapes follow api/openapi.yaml (AlertGroup, AlertRule, AlertInstance...).
 
 export type Tone = "neutral" | "primary" | "success" | "warning" | "danger" | "info";
+import { groupKind, groupLine, checks as kindChecks } from "../../../_shared/src/group-state";
+export { groupKind, groupLine };
 export interface Group {
   id: string; name: string; interval: string; identity: string; state: string; hash: string; approvedHash?: string; version?: number;
   approved?: { name?: string; interval?: string; identity?: string }; rules: string[]; pausedUntil?: string; pauseReason?: string; lagging?: boolean;
@@ -37,20 +39,10 @@ export const whyNotChecked = (state: string | undefined, expr?: { kind?: string;
 };
 export const ATTENTION = new Set(["firing", "pending", "nodata", "error", "resolving"]);
 
-export const GROUP_STATE: Record<string, { label: string; tone: Tone; text: string }> = {
-  active: { label: "Running", tone: "success", text: "Its rules are checked on the interval." },
-  paused: { label: "Paused", tone: "warning", text: "Nothing is checked until the end time or until someone resumes it." },
-  pending_review: { label: "Needs approval", tone: "warning", text: "Nothing is checked until a person approves what this group does: who it runs as, how often, and the queries of its rules." },
-  denied: { label: "Not approved", tone: "danger", text: "Approval was refused. Nothing is checked." },
-};
-/** X25.p13-1: "Running" is only said when the job that checks the group exists and is active; otherwise the page says what is missing. */
-export const groupState = (s?: string, schedule?: Group["schedule"]) => {
-  if (s === "active" && schedule && schedule.state !== "scheduled") {
-    if (schedule.state === "unknown") return { label: "Approved, not confirmed", tone: "warning" as Tone, text: schedule.reason || "The job that checks this group could not be read, so it is not known whether it runs." };
-    return { label: schedule.state === "paused" ? "Approved, checks paused" : schedule.state === "waiting" ? "Approved, waiting for the job" : "Approved, not scheduled", tone: "warning" as Tone,
-      text: (schedule.reason || "Nothing checks the rules of this group yet.") };
-  }
-  return GROUP_STATE[s ?? ""] ?? { label: s ? s.replace(/_/g, " ") : "Unknown", tone: "neutral" as Tone, text: "" };
+/** X25.p16-2: the label and sentence of a group come from the one shared table (extensions/_shared/src/group-state.ts), the same on every screen. */
+export const groupState = (s?: string, schedule?: Group["schedule"], h?: { hash?: string; approvedHash?: string }, name?: string) => {
+  const l = groupLine({ state: s, schedule, ...h }, name);
+  return { label: l.label, tone: l.tone as Tone, text: l.text };
 };
 
 export const RULE_STATE: Record<string, { label: string; tone: Tone }> = {
@@ -63,7 +55,7 @@ export const SEVERITY: Record<string, Tone> = { info: "info", warning: "warning"
 /** A group needs a person when its current definition is not the approved one (a new group, or a changed identity, interval or query). */
 /** X25.p14-2: every group that waits has a version approved before, which keeps running. */
 /** X25.p15-3: only an active group whose approved version differs from the waiting one keeps running; a group in review (never approved, or sent back with no change) runs nothing. */
-export const keepsRunning = (waiting: Group[], failing: ReadonlySet<string> = new Set()): boolean => waiting.length > 0 && waiting.every((g) => g.state === "active" && !!g.approvedHash && g.approvedHash !== g.hash && !failing.has(g.id) && (!g.schedule || g.schedule.state === "scheduled"));
+export const keepsRunning = (waiting: Group[], failing: ReadonlySet<string> = new Set()): boolean => waiting.length > 0 && waiting.every((g) => groupKind(g) === "changed" && !failing.has(g.id));
 export const needsApproval = (g: Group): boolean => g.state === "pending_review" || (!!g.approvedHash && g.approvedHash !== g.hash && g.state !== "denied");
 
 const OPS: Record<string, string> = { gt: "is above", gte: "is at or above", lt: "is below", lte: "is at or below", eq: "equals", ne: "is not" };
@@ -160,6 +152,7 @@ export function said(e: unknown): Said {
     version_conflict: "Someone changed this after you opened it. Reload and look again before you approve.",
     audit_unavailable: "The audit log is not available, so nothing was changed. Try again later.",
     label_not_allowed: "A label is not in the workspace's label list.",
+    identity_cannot_query: "The service identity of this group cannot read the data of one of its rules, so the rule could never be checked. In Access, give the identity \"Run queries\" and that data source, or choose another identity.",
   };
   if (map[code]) return { code, text: map[code], status };
   if (status === 409) return { code, text: map.version_conflict, status };
@@ -176,9 +169,9 @@ export function said(e: unknown): Said {
 export const isAdmin = (u: { roles: readonly string[]; scopes?: readonly string[] }): boolean => !!u.scopes?.includes("admin") || u.roles.includes("admin");
 
 /** X25.p12-01: is anything actually being checked? "Nothing is firing" is only true when something is checked and nothing is wrong. */
-export interface Coverage { kind: "none" | "waiting" | "paused" | "jobpaused" | "unscheduled" | "empty" | "partial" | "ok" | "failing"; waiting: Group[]; checked: number; /** rules of a running group whose last check failed */ failing: number; /** ids of the groups that have such a rule */ failingGroups: Set<string> }
+export interface Coverage { kind: "none" | "waiting" | "paused" | "jobpaused" | "unscheduled" | "jobwaits" | "empty" | "partial" | "ok" | "failing"; waiting: Group[]; checked: number; /** rules of a running group whose last check failed */ failing: number; /** ids of the groups that have such a rule */ failingGroups: Set<string> }
 /** Does anything check this group right now? Only an active group with a live job: in review (never approved, or sent back), paused, ended or replaced groups check nothing (X25.p15-2). */
-export const groupChecks = (g: Group): boolean => g.state === "active" && (!g.schedule || g.schedule.state === "scheduled");
+export const groupChecks = (g: Group): boolean => kindChecks(groupKind(g));
 export function coverage(groups: Group[], rules: Rule[], instances: Pick<Instance, "rule" | "state">[] = []): Coverage {
   const waiting = groups.filter((g) => needsApproval(g));
   const running = groups.filter(groupChecks);
@@ -192,6 +185,7 @@ export function coverage(groups: Group[], rules: Rule[], instances: Pick<Instanc
   if (waiting.length) return { kind: "waiting", waiting, checked, failing, failingGroups };
   if (failing) return { kind: "failing", waiting, checked, failing, failingGroups };
   if (groups.every((g) => g.state === "paused")) return { kind: "paused", waiting, checked, failing, failingGroups };
+  if (groups.some((g) => groupKind(g) === "jobwaits")) return { kind: "jobwaits", waiting, checked, failing, failingGroups }; // X25.p16-2: approved, the job waits for a person
   if (groups.some((g) => g.state === "active" && g.schedule?.state === "paused")) return { kind: "jobpaused", waiting, checked, failing, failingGroups }; // X25.p14-5: the job is paused: Resume is the action, not another approval
   if (groups.some((g) => g.state === "active" && g.schedule && g.schedule.state !== "scheduled")) return { kind: "unscheduled", waiting, checked, failing, failingGroups }; // approved, but no job checks it
   return { kind: "empty", waiting, checked, failing, failingGroups };
@@ -199,7 +193,9 @@ export function coverage(groups: Group[], rules: Rule[], instances: Pick<Instanc
 
 // ---------- a new group (X25.p12-02) ----------
 
-export interface Identity { id: string; name: string; purpose?: string; purposeKind?: string; state?: string }
+export interface Identity { id: string; name: string; purpose?: string; purposeKind?: string; state?: string; scopes?: string[]; datasources?: string[] }
+/** X25.p16-3: why an identity could never check a rule (empty when it can, or when the list does not say). */
+export const cannotQuery = (i?: Identity): string => !i || !i.scopes ? "" : !i.scopes.includes("query") ? `${i.name} may not run queries` : i.datasources && i.datasources.length === 0 ? `${i.name} has no data source` : "";
 export const INTERVALS = [["1m", "every minute"], ["5m", "every 5 minutes"], ["15m", "every 15 minutes"], ["1h", "every hour"]] as const;
 /** Only an active identity made for alerts can run a group. */
 export const alertIdentities = (l: Identity[]): Identity[] => l.filter((i) => i.purposeKind === "alert" && (!i.state || i.state === "active"));

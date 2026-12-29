@@ -231,6 +231,7 @@
 .nb-dialog-title { margin: 0 0 4px; font-size: var(--nb-text-lg); font-weight: 650; letter-spacing: -.01em; }
 .nb-dialog-desc { margin: 0 0 14px; color: var(--nb-muted-fg); font-size: var(--nb-text-sm); }
 .nb-dialog h3 { font-size: var(--nb-text-sm); margin: 16px 0 6px; font-weight: 600; }
+.nb-dialog-actions::before { content: ""; position: absolute; left: 0; right: 0; top: -16px; height: 16px; background: linear-gradient(transparent, var(--nb-card)); pointer-events: none; } /* X25.p16-7: content scrolling under the footer fades out instead of being cut mid-line */
 .nb-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin: 20px 0 -22px; padding: 12px 0 22px; flex-wrap: wrap; position: sticky; bottom: -22px; background: var(--nb-card); } /* sticky footer: the primary action never scrolls out of a tall dialog */
 @keyframes nb-fade { from { opacity: 0; } }
 @keyframes nb-pop { from { opacity: 0; transform: translateY(6px) scale(.98); } }

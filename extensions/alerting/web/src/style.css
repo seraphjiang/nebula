@@ -5,6 +5,7 @@
 .al-stack { display: flex; flex-direction: column; gap: var(--nb-obs-gap, 12px); min-width: 0; padding-top: 10px; }
 .al-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; }
 .al-note { margin: 0; color: var(--nb-muted-fg); font-size: var(--nb-text-sm); max-width: 70ch; overflow-wrap: anywhere; }
+.al-steps { margin: 0 auto; padding: 0 0 0 1.4em; max-width: 60ch; display: grid; gap: var(--nb-space-2, 6px); color: var(--nb-fg); font-size: var(--nb-text-sm); }
 .al-ok { margin: 0; color: var(--nb-success-fg, var(--nb-fg)); font-size: var(--nb-text-sm); }
 .al-err { margin: 0; color: var(--nb-danger); font-size: var(--nb-text-sm); overflow-wrap: anywhere; }
 .al-sub { display: block; color: var(--nb-muted-fg); font-size: var(--nb-text-xs); font-weight: 400; margin-top: 2px; overflow-wrap: anywhere; }

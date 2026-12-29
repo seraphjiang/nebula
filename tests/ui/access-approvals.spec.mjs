@@ -41,7 +41,7 @@ const boot = async (opts = {}, only) => {
 };
 const seedGroup = async (s, c, name, queries) => {
   const ds = await api("POST", "/v1/datasources", { name: "fake-prom", type: "prometheus", config: { baseUrl: prom.url } }, s, c);
-  const si = await api("POST", "/v1/service-identities", { name: "alert-eval", purpose: "Evaluates the alert rules of the test group", purposeKind: "alert", scopes: ["query"], datasources: [ds.json.id] }, s, c);
+  const si = await api("POST", "/v1/service-identities", { name: "alert-eval", purpose: "Evaluates the alert rules of the test group", purposeKind: "alert", scopes: ["query"], datasources: [ds.json.id, "fake-prom"] }, s, c); // the server compares the rule's data source name with this list (see the p16-3 note in BACKLOG)
   const g = await api("POST", "/v1/alerting/groups", { name, interval: "1m", identity: si.json.id }, s, c);
   if (g.status >= 300) throw new Error("group " + JSON.stringify(g.json));
   for (const [n, q] of queries) { const r = await api("POST", "/v1/alerting/rules", { group: g.json.id, name: n, expr: { kind: "query", datasource: "fake-prom", query: q }, condition: { op: "lt", value: 1, reduce: "last" }, for: "5m", severity: "critical" }, s, c); if (r.status >= 300) throw new Error("rule " + JSON.stringify(r.json)); }
@@ -150,7 +150,7 @@ test.describe("Access: approvals of alert groups", () => {
     const o = await open(browser, "/access/approvals");
     const row = o.page.locator(`[data-testid=approval][data-id="${groups.first.id}"]`);
     await expect(row).toContainText("Changed, needs approval");
-    await expect(row).toContainText("The version approved before keeps running");
+    await expect(row).toContainText("needs to be approved again");
     await o.page.getByTestId(`approve-${groups.first.id}`).click();
     await expect(o.page.getByTestId("approve-facts")).toContainText("approved before: 1m");
     await o.context.close();

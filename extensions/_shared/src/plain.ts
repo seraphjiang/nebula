@@ -14,6 +14,7 @@ const RULES: [RegExp, string][] = [
   [/no such datasource|datasource .*(not found|does not exist|deleted)/i, "This panel's data source no longer exists. Choose another one."],
   [/no data source is selected/i, "No data source is chosen for this panel."],
   [/failed to fetch|networkerror|network error|load failed|econnrefused/i, "Could not reach Nebula. Check your connection and try again."],
+  [/exceeded its query rate|rate[_ ]limit|too many requests|\b429\b/i, "Too many queries from this workspace in the last minute. Wait a few seconds and try again."], // X25.p16-9: no token or header talk
   [/timed? ?out|deadline exceeded/i, "The data source took too long to answer. Try a shorter time range."],
   [/\b(401|unauthori[sz]ed)\b|not signed in|session expired/i, "Your session has ended. Sign in again."],
   [/\b403\b|forbidden|permission denied|not allowed|scope/i, "You do not have access to this. Ask an admin for permission."],
