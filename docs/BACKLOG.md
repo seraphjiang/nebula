@@ -1306,3 +1306,17 @@ Open from earlier, still true: P13-14/P12-10 (rule dialog "Choose..." and "Limit
 - [x] R114-02 (nit): `TestRevokeWaitsForTheCallbackExchange` blocks the provider during the callback exchange, revokes, releases, and asserts no token and `connected=0`; fails when the lock in `Callback` is removed.
 - [x] R114-03 (nit): the integration name is checked with `nameRe` before anything else in `token()` (so before the lock and any query); the grant check runs once before the lock, so a person who is not granted never waits behind a refresh, and again under the lock; the lock map is reference counted and an entry is dropped when nobody holds or awaits it (`TestLockMapIsBoundedAndTheGrantIsCheckedFirst`, mutation checked for the early grant check and the pruning). The `nameRe` check alone is defense in depth: a name that does not exist already ends at the first read, before the lock, so no test can tell it apart.
 
+
+## UX review pass 16 (2026-12-29)
+
+Evidence: docs/UX-REVIEW-3.md "Pass 16", docs/ux/review3/{shots,video}/p16-*. Counts: 1 blocker, 2 major, 4 minor, 2 nits.
+
+- [ ] X25.p16-1 (blocker): on a real server (test mode off) a first administrator with only the `admin` role cannot get an alert group checked: after group approval the evaluation job is created "Needs approval" and its dialog says "confirm your identity again ... this server cannot ask for that yet" with Approve disabled. Fix so the job is approved with the group approval (or reauth works on real servers) and add a test that runs with test mode OFF. Evidence: video/p16-02-first-job-cannot-be-approved-1440.webm, video/p16-01-keyboard-approve-group-1440.webm, shots p16-01-*.
+- [ ] X25.p16-2 (major): one state (approved group, job not approved) has five different sentences on Approvals, Alerts, Rules, Home and Jobs (Alerts says "approving it again sets up the job", Home says "paused or have no job"); the Rules row keeps Pause for a group that runs nothing. One sentence per group state, shared.
+- [ ] X25.p16-3 (major): the default Alerts identity "Read dashboards and data" has no data source, is accepted, and "Check rule" says "no query was run": warn or refuse.
+- [ ] X25.p16-4 (minor, tooling): add a setup-person drill (admin role only, test mode off); scripts/drill/env.mjs still grants editor and boots in test mode.
+- [ ] X25.p16-5 (minor): first Alerting screen says "nothing is checked" three times, shows a filter on an empty list, 2% content.
+- [ ] X25.p16-6 (minor): the phone top bar names no page (p14-11).
+- [ ] X25.p16-7 (nit): New rule dialog footer overlaps the last lines, "Create rule" is off with no reason, two fields share the label "Query".
+- [ ] X25.p16-8 (nit, low confidence): test-mode no-sign-in server shows "Not allowed" and "A part of Nebula was not available" for one denial on Jobs.
+- [ ] X25.p16-9 (minor): a dashboard panel error reads "this token exceeded its query rate ... Retry-After header"; say it plainly.
