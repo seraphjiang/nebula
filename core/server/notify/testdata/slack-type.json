@@ -1,0 +1,23 @@
+{
+  "ID": "nebula.notify.slack",
+  "Title": "Slack (incoming webhook)",
+  "Extension": "nebula.notify.slack",
+  "Protocol": "http-post",
+  "Method": "POST",
+  "ContentType": "application/json",
+  "BodyMap": {
+    "text": "*{{title}}*\n{{summary}}\n{{link}}"
+  },
+  "CredSlot": "target",
+  "Inject": "url",
+  "Hosts": [
+    "hooks.slack.com"
+  ],
+  "Format": "markdown-lite",
+  "MaxBody": 4096,
+  "PerMinute": 30,
+  "TimeoutMs": 5000,
+  "Recipients": "none",
+  "Slots": null,
+  "Config": null
+}

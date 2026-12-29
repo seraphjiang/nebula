@@ -183,6 +183,11 @@
       "justification": "One-shot pivot marker (destination route and a timestamp) in sessionStorage; no data values. Move to ctx.storage when it exists (H-4)."
     },
     {
+      "rule": "MAN-PERM-NOTIFY",
+      "path": "extensions/notify-slack/nebula.json",
+      "justification": "First-party declarative channel type for a Slack incoming webhook: fixed host hooks.slack.com, a third party statement in the description, off unless the operator allows third party channels, the webhook URL held in the vault, pinned public address, no redirects; the extension holds no code and sees no message or secret. Its install dialog lists the permission."
+    },
+    {
       "rule": "MAN-PERM-DATASOURCE-ALL",
       "path": "extensions/dashboards/nebula.json",
       "justification": "First-party data page that must query whichever data source the person picks; the approval dialog shows it and tenants can run it as opt-in."

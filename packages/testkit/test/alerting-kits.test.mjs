@@ -112,3 +112,15 @@ test("the shipped email channel type passes conformNotify", async () => {
   const rs = await conformNotify(ch, { driver: mockChannel() });
   assert.deepEqual(rs.filter((r) => !r.ok).map((r) => r.check + ": " + r.errors.join("; ")), []);
 });
+
+// X34.4c: the Slack incoming webhook type (fixed host, third party statement in its description) passes the kit.
+test("the shipped slack channel type passes conformNotify", async () => {
+  const m = JSON.parse(readFileSync(fileURLToPath(new URL("../../../extensions/notify-slack/nebula.json", import.meta.url)), "utf8"));
+  assert.deepEqual(m.permissions, ["notify:provide"]);
+  assert.equal(m.web, undefined);
+  assert.match(m.description, /^Third party statement:/);
+  const ch = m.contributes.notifications[0];
+  assert.deepEqual(ch.egress.hosts, ["hooks.slack.com"]);
+  const rs = await conformNotify(ch, { driver: mockChannel() });
+  assert.deepEqual(rs.filter((r) => !r.ok).map((r) => r.check + ": " + r.errors.join("; ")), []);
+});
