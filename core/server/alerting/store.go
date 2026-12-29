@@ -56,6 +56,8 @@ CREATE TABLE al_outbox (
   labels TEXT NOT NULL, value TEXT NOT NULL, created_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, done_at INTEGER NOT NULL DEFAULT 0,
   result TEXT NOT NULL DEFAULT '', PRIMARY KEY (tenant, event_id));
 CREATE INDEX al_outbox_pending ON al_outbox (tenant, done_at, created_at);
+`, `
+CREATE TABLE al_group_job (tenant TEXT NOT NULL, grp TEXT NOT NULL, job_id TEXT NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (tenant, grp));
 `}
 
 type db struct{ *sql.DB }
@@ -204,6 +206,21 @@ func (d *db) groups(ctx context.Context, tn string) ([]*GroupRow, error) {
 	return out, rows.Err()
 }
 
+// groupJob is the id of the evaluation job made for a group ("" when none was made).
+func (d *db) groupJob(ctx context.Context, tn, id string) (string, error) {
+	var j string
+	err := d.QueryRowContext(ctx, `SELECT job_id FROM al_group_job WHERE tenant=? AND grp=?`, tn, id).Scan(&j)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return j, err
+}
+
+func (d *db) putGroupJob(ctx context.Context, tn, id, job string, at time.Time) error {
+	_, err := d.ExecContext(ctx, `INSERT INTO al_group_job (tenant, grp, job_id, updated_at) VALUES (?,?,?,?) ON CONFLICT (tenant, grp) DO UPDATE SET job_id=excluded.job_id, updated_at=excluded.updated_at`, tn, id, job, at.Unix())
+	return err
+}
+
 func (d *db) deleteGroup(ctx context.Context, tn, id string) error {
 	tx, err := d.BeginTx(ctx, nil)
 	if err != nil {
@@ -214,6 +231,9 @@ func (d *db) deleteGroup(ctx context.Context, tn, id string) error {
 		if _, err := tx.ExecContext(ctx, q, tn, tn, id); err != nil {
 			return err
 		}
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM al_group_job WHERE tenant=? AND grp=?`, tn, id); err != nil {
+		return err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM al_rule WHERE tenant=? AND grp=?`, tn, id); err != nil {
 		return err

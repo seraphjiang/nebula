@@ -587,6 +587,7 @@ export function createHostContext(d: HostDeps): HostContext {
   const ctx: ExtensionContext = {
     extension: Object.freeze({ ...d.extension }),
     tenant: Object.freeze({ ...d.tenant }),
+    permissions: Object.freeze([...d.grantedPermissions]),
     user: Object.freeze({ id: d.user.id, roles: Object.freeze([...d.user.roles]), scopes: Object.freeze([...(d.user.scopes ?? [])]) }),
     signal: ac.signal, ui, data, agent, storage, api, events, log,
     time: timeH.api, page, journey,

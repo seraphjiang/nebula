@@ -64,7 +64,7 @@ export function CenterApp({ api, admin, tab: first }: { api: Api; nav?: Nav; adm
       <PageHeader title="Publish extensions" description="The extension center: publish extensions to other instances, review what is submitted, and withdraw versions when you must." actions={<><Badge tone={admin ? "primary" : "neutral"}>{admin ? "Administrator" : "Publisher"}</Badge><HelpLink topic="center" section="status" /></>} />
       <StatusBar status={status} />
       {refused && <div data-testid="review-denied"><Alert tone="warning" title="Only administrators review submissions"><span>You can submit packages and manage your own versions. Reviews are done by an administrator.</span></Alert></div>}
-      {off ? null : <Tabs label="Extension center" value={current} onChange={setTab} tabs={tabs} />}
+      {off || status.kind === "checking" ? null : <Tabs label="Extension center" value={current} onChange={setTab} tabs={tabs} />}
     </div>
   );
 }

@@ -482,3 +482,13 @@ test("ctx.alerts and the alerting routes of ctx.api need the alerts permissions 
   // an extension holding only alerts:admin gets nothing: it is not an extension permission and carries nothing here
   assert.equal(H.holdsAlerts(["alerts:admin"], "alerts:read"), false);
 });
+
+test("ctx.permissions reports the granted permissions, frozen, and is a copy (X25.p13-9)", () => {
+  const given = ["alerts:read", "kv"];
+  const { hc } = mk({ grantedPermissions: given });
+  assert.deepEqual([...hc.ctx.permissions], ["alerts:read", "kv"]);
+  assert.ok(Object.isFrozen(hc.ctx.permissions));
+  given.push("alerts:write");
+  assert.deepEqual([...hc.ctx.permissions], ["alerts:read", "kv"], "a later change of the host list does not leak into what the extension holds");
+  assert.throws(() => { "use strict"; hc.ctx.permissions.push("x"); });
+});

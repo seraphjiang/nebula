@@ -207,3 +207,32 @@ test("X25.dr-5: samples are read from time and number columns; text columns and 
   assert.equal(p.length, 1);
   assert.deepEqual(p[0].points, [{ t: 1000, v: 1 }, { t: Date.parse("2026-12-29T08:00:00Z"), v: 2 }]);
 });
+
+test("an approved group is only Running when its evaluation job is scheduled (X25.p13-1)", () => {
+  assert.equal(M.groupState("active").label, "Running", "a server without schedule info keeps the old text");
+  assert.equal(M.groupState("active", { state: "scheduled" }).label, "Running");
+  const no = M.groupState("active", { state: "not_scheduled", reason: "No evaluation job exists." });
+  assert.equal(no.label, "Approved, not scheduled");
+  assert.equal(no.text, "No evaluation job exists.");
+  assert.doesNotMatch(no.text + no.label, /Running|checked on the interval/);
+  assert.equal(M.groupState("active", { state: "paused" }).label, "Approved, checks paused");
+  assert.equal(M.groupState("active", { state: "waiting" }).label, "Approved, waiting for the job");
+  assert.equal(M.groupState("active", { state: "unknown" }).label, "Approved, not confirmed");
+  assert.equal(M.groupState("paused", { state: "scheduled" }).label, "Paused");
+  const g = (o = {}) => ({ id: "ag_1", name: "g", interval: "1m", identity: "si_1", state: "active", hash: "h", approvedHash: "h", rules: [], ...o });
+  const r = (o = {}) => ({ id: "ar_1", group: "ag_1", name: "r", expr: {}, condition: {}, state: "active", ...o });
+  assert.equal(M.coverage([g({ schedule: { state: "scheduled" } })], [r()]).kind, "ok");
+  assert.equal(M.coverage([g({ schedule: { state: "not_scheduled" } })], [r()]).kind, "unscheduled", "approved with no job: nothing is checked, so not quiet");
+  assert.equal(M.coverage([g({ schedule: { state: "not_scheduled" } })], [r()]).checked, 0);
+});
+
+test("with ctx.permissions the page reads what it may do and calls nothing (X25.p13-9)", async () => {
+  const called = [];
+  const mk = (permissions) => { const f = fakeCtx(() => ({})); f.ctx.permissions = permissions; for (const k of Object.keys(f.ctx.alerts)) { const orig = f.ctx.alerts[k]; f.ctx.alerts[k] = (...a) => { called.push(k); return orig(...a); }; } return f.ctx; };
+  assert.deepEqual(await S.createApi(mk(["alerts:read", "alerts:write", "alerts:silence"])).can(), { read: true, write: true, silence: true, admin: false });
+  assert.deepEqual(await S.createApi(mk(["alerts:read"])).can(), { read: true, write: false, silence: false, admin: false });
+  assert.deepEqual(await S.createApi(mk(["alerts:silence"])).can(), { read: false, write: false, silence: true, admin: false });
+  assert.deepEqual(await S.createApi(mk(["alerts:write"])).can(), { read: true, write: true, silence: false, admin: false });
+  assert.deepEqual(await S.createApi(mk([])).can(), { read: false, write: false, silence: false, admin: false });
+  assert.deepEqual(called, [], "no ack, expire or list call was made to find out");
+});

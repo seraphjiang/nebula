@@ -112,10 +112,19 @@ export async function bootDrill({ keyFile, dataEndpoints, bin, onSpawn } = {}) {
     // the objects belong to the administrator who made them: the whole workspace (so the editor) may read them, nothing more
     for (const [type, id] of [["nebula.alerting.group", group.id], ["nebula.alerting.rule", rule.id]]) must(await admin("PUT", `/v1/resources/${type}/${id}/grants`, { kind: "everyone", level: "read" }), "share " + type);
     group = must(await admin("GET", "/v1/alerting/groups/" + group.id), "read the group");
-    must(await admin("POST", `/v1/alerting/groups/${group.id}/approve`, { hash: group.hash }), "approve the group");
-    const jobId = await fireAlert(admin, group.id, si.id);
-    await waitFiring(admin, rule.id);
-    await waitSpent(admin, jobId);
+    const approved = must(await admin("POST", `/v1/alerting/groups/${group.id}/approve`, { hash: group.hash }), "approve the group");
+    // Approving a group makes its evaluation job (X25.p13-1): use that one, run it now, and pause it below. Without one (an older server) make the old one-shot job.
+    const made = approved?.schedule?.jobId;
+    let jobId;
+    if (made && approved.schedule.state === "scheduled") {
+      jobId = made;
+      must(await admin("POST", `/v1/jobs/${jobId}/runs`), "run the evaluation");
+      await waitFiring(admin, rule.id);
+    } else {
+      jobId = await fireAlert(admin, group.id, si.id);
+      await waitFiring(admin, rule.id);
+      await waitSpent(admin, jobId);
+    }
     // a paused job is skipped without a state change; an active one is moved to review by the restarted server (level_raised)
     must(await admin("POST", `/v1/jobs/${jobId}/pause`, { until: new Date(Date.now() + 24 * 3600e3).toISOString(), reason: "the drill alert is static after setup" }), "pause the evaluation job");
 

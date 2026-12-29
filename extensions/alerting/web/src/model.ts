@@ -5,6 +5,8 @@ export type Tone = "neutral" | "primary" | "success" | "warning" | "danger" | "i
 export interface Group {
   id: string; name: string; interval: string; identity: string; state: string; hash: string; approvedHash?: string; version?: number;
   approved?: { name?: string; interval?: string; identity?: string }; rules: string[]; pausedUntil?: string; pauseReason?: string; lagging?: boolean;
+  /** X25.p13-1: whether an evaluation job really runs the group (absent on a server older than that, or for a group nobody approved). */
+  schedule?: { state: "scheduled" | "paused" | "waiting" | "not_scheduled" | "unknown"; jobId?: string; reason?: string; nextRun?: string };
 }
 export interface Rule {
   id: string; group: string; name: string; expr: { kind?: string; datasource?: string; query?: string; id?: string }; condition: { op?: string; value?: number; reduce?: string; window?: string };
@@ -35,7 +37,15 @@ export const GROUP_STATE: Record<string, { label: string; tone: Tone; text: stri
   pending_review: { label: "Needs approval", tone: "warning", text: "Nothing is checked until a person approves what this group does: who it runs as, how often, and the queries of its rules." },
   denied: { label: "Not approved", tone: "danger", text: "Approval was refused. Nothing is checked." },
 };
-export const groupState = (s?: string) => GROUP_STATE[s ?? ""] ?? { label: s ? s.replace(/_/g, " ") : "Unknown", tone: "neutral" as Tone, text: "" };
+/** X25.p13-1: "Running" is only said when the job that checks the group exists and is active; otherwise the page says what is missing. */
+export const groupState = (s?: string, schedule?: Group["schedule"]) => {
+  if (s === "active" && schedule && schedule.state !== "scheduled") {
+    if (schedule.state === "unknown") return { label: "Approved, not confirmed", tone: "warning" as Tone, text: schedule.reason || "The job that checks this group could not be read, so it is not known whether it runs." };
+    return { label: schedule.state === "paused" ? "Approved, checks paused" : schedule.state === "waiting" ? "Approved, waiting for the job" : "Approved, not scheduled", tone: "warning" as Tone,
+      text: (schedule.reason || "Nothing checks the rules of this group yet.") };
+  }
+  return GROUP_STATE[s ?? ""] ?? { label: s ? s.replace(/_/g, " ") : "Unknown", tone: "neutral" as Tone, text: "" };
+};
 
 export const RULE_STATE: Record<string, { label: string; tone: Tone }> = {
   active: { label: "Active", tone: "success" }, paused: { label: "Paused", tone: "warning" }, draft: { label: "Draft", tone: "neutral" },
@@ -157,15 +167,16 @@ export function said(e: unknown): Said {
 export const isAdmin = (u: { roles: readonly string[]; scopes?: readonly string[] }): boolean => !!u.scopes?.includes("admin") || u.roles.includes("admin");
 
 /** X25.p12-01: is anything actually being checked? "Nothing is firing" is only true when something is checked and nothing is wrong. */
-export interface Coverage { kind: "none" | "waiting" | "paused" | "empty" | "partial" | "ok"; waiting: Group[]; checked: number }
+export interface Coverage { kind: "none" | "waiting" | "paused" | "unscheduled" | "empty" | "partial" | "ok"; waiting: Group[]; checked: number }
 export function coverage(groups: Group[], rules: Rule[]): Coverage {
   const waiting = groups.filter((g) => needsApproval(g));
-  const running = groups.filter((g) => g.state === "active" || (g.state === "paused" ? false : !!g.approvedHash));
+  const running = groups.filter((g) => (g.state === "active" || (g.state === "paused" ? false : !!g.approvedHash)) && (!g.schedule || g.schedule.state === "scheduled")); // approved but with no job nothing is checked
   const checked = rules.filter((r) => running.some((g) => g.id === r.group) && r.state !== "draft" && r.state !== "paused").length;
   if (!groups.length) return { kind: "none", waiting, checked };
   if (checked > 0) return { kind: waiting.length ? "partial" : "ok", waiting, checked };
   if (waiting.length) return { kind: "waiting", waiting, checked };
   if (groups.every((g) => g.state === "paused")) return { kind: "paused", waiting, checked };
+  if (groups.some((g) => g.state === "active" && g.schedule && g.schedule.state !== "scheduled")) return { kind: "unscheduled", waiting, checked }; // approved, but no job checks it
   return { kind: "empty", waiting, checked };
 }
 
