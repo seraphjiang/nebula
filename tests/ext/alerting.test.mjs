@@ -225,6 +225,8 @@ test("an approved group is only Running when its evaluation job is scheduled (X2
   assert.equal(M.coverage([g({ schedule: { state: "scheduled" } })], [r()]).kind, "ok");
   assert.equal(M.coverage([g({ schedule: { state: "not_scheduled" } })], [r()]).kind, "unscheduled", "approved with no job: nothing is checked, so not quiet");
   assert.equal(M.coverage([g({ schedule: { state: "not_scheduled" } })], [r()]).checked, 0);
+  assert.equal(M.coverage([g({ schedule: { state: "paused" } })], [r()]).kind, "jobpaused", "X25.p14-5: a paused job is not 'approved but not scheduled'");
+  assert.equal(M.keepsRunning([g({ hash: "h2" })]), true); assert.equal(M.keepsRunning([g({ approvedHash: undefined, state: "pending_review" })]), false); assert.equal(M.keepsRunning([]), false);
 });
 
 test("with ctx.permissions the page reads what it may do and calls nothing (X25.p13-9)", async () => {
