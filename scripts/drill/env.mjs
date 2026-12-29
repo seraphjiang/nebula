@@ -63,8 +63,8 @@ const cookiesOf = (res) => res.headers.getSetCookie().map((l) => l.split(";")[0]
  *   `nebula_csrf` cookie value: the driver injects it next to the session cookie (the shell needs it for every POST and PUT); never print it or hand it to the player as text. `pids` are the processes this
  *   call started (the server; the current one after the restart). stop() is idempotent and removes every temp directory.
  */
-export async function bootDrill({ keyFile, dataEndpoints, bin, onSpawn } = {}) {
-  void keyFile;
+export async function bootDrill({ keyFile, dataEndpoints, bin, onSpawn, noise } = {}) {
+  void keyFile; void noise; // the noise is in the seeded data (seed-incident --noise), not in how the server boots: accepted so a caller can pass it through
   for (const k of ["opensearch", "clickhouse", "prometheus"]) if (!dataEndpoints?.[k]) throw new Error(`bootDrill: dataEndpoints.${k} is missing`);
   const adminPw = randomBytes(18).toString("base64url") + "-9aZ", editorPw = randomBytes(18).toString("base64url") + "-9aZ";
   const loopback = { NEBULA_CONNECTORS_ALLOWED_RANGES: "127.0.0.1/32" }; // operator policy: connectors may reach loopback (the drill stores run there)

@@ -447,3 +447,33 @@ test("the verdict rests on correctness, actions and wrong turns; partial answers
   assert.equal(v(sc({ parts: { service: false, cause: false, firstBad: false } })).verdict, "FAIL: answer correct on 0 of 3 parts; wrong: service, cause, first bad minute");
   assert.match(v(sc({ correct: true })).text, /time to first useful view \|.*informational/);
 });
+
+// ---- the noisy drill (seed-incident --noise) ----
+test("prepare passes --noise to the seed only when asked, and refuses other arguments", async () => {
+  for (const [args, want] of [[["prepare"], false], [["prepare", "--noise"], true]]) {
+    const w = world();
+    const seen = [];
+    const seed = w.deps.seed;
+    w.deps.seed = async (o) => { seen.push(o.noise); return seed(o); };
+    try { assert.equal(await run(args, w.deps), 0); } finally { await run(["finish", "--force"], w.deps).catch(() => {}); w.kids.forEach((k) => k.kill()); }
+    assert.deepEqual(seen, [want], args.join(" "));
+  }
+  const w = world();
+  assert.equal(await quiet(() => run(["prepare", "--nose"], w.deps)), 1);
+  assert.deepEqual(w.dirs(), [], "a refused argument creates nothing");
+});
+
+test("result.md notes noise: on/off and lists the decoy words in the cause; the verdict is unchanged", () => {
+  const sc = { correct: true, parts: { service: true, cause: true, firstBad: true }, firstUsefulMs: 1000, actions: 8, wrongTurns: 0, backtracks: 0, hints: 0, deadEnd: false, friction: [] };
+  const base = { name: "n", answer: { service: "payment", cause: "deploy of payment v2.14, not the search v3.2.1 deploy", first_bad: "09:35" }, sc, auditLines: 1, auditProblems: [], evidenceProblems: [], bytes: 1, steps: [], forced: false };
+  const k = { service: "payment", firstBad: "2026-12-29T09:35:00Z", causeWords: ["deploy", "v2.14"] };
+  const plain = renderResult({ ...base, key: k });
+  const noisy = renderResult({ ...base, key: { ...k, decoys: [{ kind: "unrelated_deploy", words: ["search", "v3.2.1"] }, { kind: "harmless_blip", words: ["inventory"] }] } });
+  assert.match(plain.text, /^noise: off$/m);
+  assert.match(noisy.text, /^noise: on$/m);
+  assert.match(noisy.text, /Decoy words in the cause: search, v3\.2\.1\./);
+  assert.equal(noisy.verdict, plain.verdict);
+  assert.doesNotMatch(noisy.text, /inventory/, "the decoy words that were not used are not printed");
+  const none = renderResult({ ...base, answer: { ...base.answer, cause: "payment deploy v2.14" }, key: { ...k, decoys: [{ words: ["search"] }] } });
+  assert.match(none.text, /Decoy words in the cause: none\./);
+});

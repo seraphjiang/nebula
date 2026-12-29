@@ -174,9 +174,9 @@ async function hostProcess(runDir, privateDir) {
 }
 
 // ---- prepare ----
-function defaultSeed({ keyOut }) {
+function defaultSeed({ keyOut, noise = false }) {
   return new Promise((res, rej) => {
-    execFile("go", ["run", "./cmd/nebula-devdata", "seed-incident", "--key-out", keyOut], { cwd: REPO, timeout: 300_000 }, (err, _out, errOut) => {
+    execFile("go", ["run", "./cmd/nebula-devdata", "seed-incident", "--key-out", keyOut, ...(noise ? ["--noise"] : [])], { cwd: REPO, timeout: 300_000 }, (err, _out, errOut) => {
       if (err) rej(new Error("seed-incident failed (is the dev data stack up? see docs/DRILL.md): " + String(errOut || err.message).trim().split("\n").slice(-4).join(" | ").slice(0, 400)));
       else res();
     });
@@ -218,7 +218,7 @@ export async function prepare(deps) {
     madeRun = true;
     const keyOut = join(privateDir, KEY);
     writeHandoff(privateDir, { phase: "preparing", privateDir, runDir, playerDir, startedAt: deps.now().toISOString(), ticket: TICKET, pids: [] });
-    await deps.seed({ keyOut });
+    await deps.seed({ keyOut, noise: deps.noise === true });
     if (!existsSync(keyOut)) throw new Error("seed-incident wrote no key file");
     chmodSync(keyOut, 0o600);
     validateKey(JSON.parse(readFileSync(keyOut, "utf8")));
@@ -343,6 +343,16 @@ export function renderResult({ name, key, answer, sc, auditLines, auditProblems,
   L.push(`| first bad minute (UTC) | ${cell(answer?.first_bad, 40) || "(none)"} | ${hhmm}, within 3 minutes | ${yn(parts.firstBad)} |`);
   }
   L.push("");
+  if (key) {
+    // the noisy drill (seed-incident --noise): the key is the same, the data also holds decoys. Not scored; the words show whether the player's cause leaned on one.
+    const decoys = Array.isArray(key.decoys) ? key.decoys : [];
+    L.push(`noise: ${decoys.length ? "on" : "off"}`, "");
+    if (decoys.length) {
+      const cause = String(answer?.cause ?? "").toLowerCase();
+      const hit = [...new Set(decoys.flatMap((d) => (Array.isArray(d.words) ? d.words : []).filter((w) => typeof w === "string" && w && cause.includes(w.toLowerCase()))))];
+      L.push(`Decoy words in the cause: ${hit.length ? hit.map((w) => clip(w, 30)).join(", ") : "none"}. A cause that names a decoy still passes the cause check if it also contains a key word (deploy, release, rollout, version, v2.14 are generic); read the cause itself.`, "");
+    }
+  }
   L.push("## Friction", "");
   if (!sc.friction.length) L.push("None derived.");
   for (const f of sc.friction) {
@@ -432,7 +442,12 @@ export async function run(argv, deps = {}) {
   };
   const [cmd, ...rest] = argv;
   try {
-    if (cmd === "prepare") { await prepare(d); return 0; }
+    if (cmd === "prepare") {
+      const bad = rest.filter((a) => a !== "--noise");
+      if (bad.length) throw new Error(`prepare: unknown argument ${clip(bad[0], 30)} (the only option is --noise)`);
+      await prepare({ ...d, noise: rest.includes("--noise") });
+      return 0;
+    }
     if (cmd === "finish") {
       if (rest.includes("--sweep")) { sweep(d); return 0; }
       const o = { force: rest.includes("--force"), transcript: null, agentOutput: null, run: null };
@@ -440,7 +455,7 @@ export async function run(argv, deps = {}) {
       const r = await finish(d, o);
       return r.skipped.length ? 1 : 0;
     }
-    console.error("usage: node scripts/drill.mjs prepare | finish [--force] [--transcript <file> | --agent-output <subagent jsonl>] [--run <private dir>] | finish --sweep");
+    console.error("usage: node scripts/drill.mjs prepare [--noise] | finish [--force] [--transcript <file> | --agent-output <subagent jsonl>] [--run <private dir>] | finish --sweep");
     return 2;
   } catch (e) {
     console.error("drill: " + e.message);

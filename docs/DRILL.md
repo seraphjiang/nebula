@@ -21,6 +21,20 @@ The editor the player acts as is signed in by cookies only, exactly like a brows
 
 Finish also finalizes the video: after the host has exited (it closes the browser context on stop, with a 15 s grace) the webm is re-encoded with ffmpeg (`-vf scale=640:-2,fps=5 -c:v libvpx-vp9 -crf 42 -b:v 0 -an`) into `run.webm` and the original is deleted, so the evidence folder stays within 3 MB. If ffmpeg is missing or fails, the original is kept and `result.md` says so on a `Video:` line.
 
+## The noisy drill (red herrings, same answer key)
+
+Runs 1 to 3 had one deploy and one failing dependency, so a player could answer after a few looks. The second drill adds believable decoys; the key (service payment, first bad minute, cause: the payment v2.14 deploy) is the same, so scores stay comparable.
+
+Prepare it with exactly: `npm run drill:prepare -- --noise` (`node scripts/drill.mjs prepare --noise`, which runs `go run ./cmd/nebula-devdata seed-incident --noise`). Without `--noise` the data is byte for byte what runs 1 to 3 had. The player's ticket and prompt do not change.
+
+The decoys (all log lines; spans, metrics and the failure numbers are untouched; deterministic for the seed, from a random stream of their own; offsets are relative to the first bad minute):
+- an unrelated deploy: `search` v3.2.1, 40 minutes before, no errors on `search` afterwards;
+- a harmless blip: `inventory` reserve-stock timeouts for 3 minutes, 90 minutes before, then a recovery line;
+- a steady background: WARN lines from `auth` (token cache miss ratio) every 3 minutes, the same before and after the incident;
+- a config change on `checkout`, 5 minutes AFTER the first bad minute (a reaction to the failing payment, not the cause).
+
+Every decoy (kind, service, times, text, words) is in the private answer key as `decoys`; it is not scored. `result.md` says `noise: on` (or `off`) and lists which decoy words the player's cause mentions. Scoring is unchanged, which has one consequence to know: the cause check is a substring match of generic key words (`deploy`, `release`, `rollout`, `version`, `v2.14`). A cause that names a decoy instead of the payment deploy fails only when it contains none of those words and no other key word; "the search v3.2.1 deploy" still contains `deploy` and passes that part, so read the cause text and the `Decoy words` line, not only the verdict. The service and the first bad minute parts do fail for an answer that fell for a decoy (the service must be `payment`, the minute within 3 of the key). `bootDrill` accepts `noise` for symmetry but does not use it: the noise lives in the seeded data.
+
 ## Reading the scorecard
 
 `result.md` has the verdict line (PASS, PASS WITH FRICTION, FAIL, DEAD END, INVALID when the audit found problems, and flags UNAUDITED and EVIDENCE PROBLEMS), a scorecard (time to first useful view, actions against the cap of 60, wrong turns, backtracks, hints always 0, dead end, evidence size against the 3 MB budget), the answer against the key in its three parts (service exact, cause contains a key word, first bad minute within 3 minutes, UTC), friction points with screenshots, what the player said about being lost, audit problems and evidence problems. The verdict rests on correctness, actions and wrong turns only: all three parts right with at most 25 actions and 0 wrong turns is `PASS`; right but with more actions or any wrong turn is `PASS WITH FRICTION` (the line says which); anything wrong is `FAIL: answer correct on N of 3 parts (...); wrong: ...`, so a partial result reads clearly. Time is kept in the scorecard as information only: an agent answers in a minute, so the 5 minute target is meant for the human calibration run, not for the verdict. Friction counts only what is plausible for a person (a label that does not say what it does, a missing link, an empty state with no next step), not model slips.

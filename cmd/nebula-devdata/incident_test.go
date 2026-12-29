@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -90,6 +91,40 @@ func TestKeyFileMode0600AndShape(t *testing.T) {
 	}
 	if m["service"] != "payment" || m["firstBad"] != "2026-12-29T10:00:00Z" || m["alertFiredAt"] != "2026-12-29T10:01:00Z" || len(m["causeWords"].([]any)) != 1 || len(m) != 4 {
 		t.Fatalf("shape %v", m)
+	}
+}
+
+func TestNoiseFlagAndTheKeyDecoys(t *testing.T) {
+	// --noise is a known flag: it gets as far as the demo Prometheus refusal, not "flag provided but not defined"
+	err := runSeedIncident(context.Background(), endpoints{Prom: "http://127.0.0.1:19090"}, []string{"--noise", "--key-out", filepath.Join(t.TempDir(), "k.json"), "--prom", "http://127.0.0.1:19090"})
+	if err == nil || !strings.Contains(err.Error(), "demo Prometheus") {
+		t.Fatalf("%v", err)
+	}
+	now := time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC)
+	_, plain := sampledata.GenerateIncidentOpts(now, incidentSeed, sampledata.IncidentOptions{})
+	_, noisy := sampledata.GenerateIncidentOpts(now, incidentSeed, sampledata.IncidentOptions{Noise: true})
+	pb, _ := encodeIncidentKey(plain)
+	nb, _ := encodeIncidentKey(noisy)
+	var pm, nm map[string]any
+	json.Unmarshal(pb, &pm)
+	json.Unmarshal(nb, &nm)
+	if _, has := pm["decoys"]; has || len(pm) != 4 {
+		t.Fatalf("a plain key keeps its old shape: %v", pm)
+	}
+	ds, _ := nm["decoys"].([]any)
+	if len(ds) != 4 {
+		t.Fatalf("decoys in the key: %v", nm["decoys"])
+	}
+	for _, k := range []string{"service", "firstBad", "causeWords", "alertFiredAt"} {
+		if fmt.Sprint(pm[k]) != fmt.Sprint(nm[k]) {
+			t.Fatalf("%s differs with noise: %v vs %v", k, pm[k], nm[k])
+		}
+	}
+	d0 := ds[0].(map[string]any)
+	for _, f := range []string{"kind", "service", "at", "until", "text", "words"} {
+		if d0[f] == nil {
+			t.Fatalf("decoy field %s missing: %v", f, d0)
+		}
 	}
 }
 

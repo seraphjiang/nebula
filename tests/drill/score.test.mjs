@@ -318,3 +318,11 @@ test("cause=payment is failing is wrong: the service name is not a cause word", 
   assert.equal(r.parts.cause, false);
   assert.equal(r.correct, false);
 });
+
+test("decoys in the key change nothing about the scoring (the noisy drill keeps the same answer key)", () => {
+  const key = { service: "payment", firstBad: "2026-12-29T09:35:00Z", causeWords: ["deploy", "v2.14"] };
+  const noisy = { ...key, decoys: [{ kind: "unrelated_deploy", service: "search", words: ["search", "v3.2.1"] }] };
+  for (const a of [{ service: "payment", cause: "deploy v2.14", first_bad: "09:35" }, { service: "search", cause: "search v3.2.1 deploy", first_bad: "08:55" }, { service: "payment", cause: "a config change", first_bad: "09:40" }]) {
+    assert.deepEqual(scoreAnswer(a, noisy), scoreAnswer(a, key));
+  }
+});

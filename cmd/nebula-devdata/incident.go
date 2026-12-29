@@ -28,15 +28,31 @@ type incidentKeyJSON struct {
 	FirstBad     string   `json:"firstBad"`
 	CauseWords   []string `json:"causeWords"`
 	AlertFiredAt string   `json:"alertFiredAt"`
+	// Decoys are the red herrings of a noisy incident (seed-incident --noise); absent without it. The scorer ignores them: the result notes
+	// `noise: on` and which decoy words the player's cause mentions.
+	Decoys []decoyJSON `json:"decoys,omitempty"`
+}
+
+type decoyJSON struct {
+	Kind    string   `json:"kind"`
+	Service string   `json:"service"`
+	At      string   `json:"at"`
+	Until   string   `json:"until"`
+	Text    string   `json:"text"`
+	Words   []string `json:"words"`
 }
 
 func encodeIncidentKey(k sampledata.IncidentKey) ([]byte, error) {
-	return json.MarshalIndent(incidentKeyJSON{
+	out := incidentKeyJSON{
 		Service:      k.Service,
 		FirstBad:     k.FirstBad.UTC().Format(time.RFC3339),
 		CauseWords:   k.CauseWords,
 		AlertFiredAt: k.AlertFiredAt.UTC().Format(time.RFC3339),
-	}, "", "  ")
+	}
+	for _, d := range k.Decoys {
+		out.Decoys = append(out.Decoys, decoyJSON{Kind: d.Kind, Service: d.Service, At: d.At.UTC().Format(time.RFC3339), Until: d.Until.UTC().Format(time.RFC3339), Text: d.Text, Words: d.Words})
+	}
+	return json.MarshalIndent(out, "", "  ")
 }
 
 // writeKeyFile writes the key with mode 0600, also when the file already exists with looser permissions.
@@ -119,6 +135,7 @@ func runSeedIncident(ctx context.Context, e endpoints, args []string) error {
 	def, kerr := defaultKeyPath()
 	keyOut := fs.String("key-out", def, "file the answer key is written to (mode 0600, never printed)")
 	prom := fs.String("prom", "http://"+net.JoinHostPort("127.0.0.1", getenv("NEBULA_DEV_DRILL_PROM_PORT", "19091")), "URL of the drill Prometheus (nebula-dev-drill-prometheus)")
+	noise := fs.Bool("noise", false, "add the decoys of the second drill (an unrelated deploy, a harmless blip, steady auth warnings, a late config change); the answer key is the same")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -137,7 +154,7 @@ func runSeedIncident(ctx context.Context, e endpoints, args []string) error {
 	now := time.Now()
 	names := drillNames
 	names.PromRun = strconv.FormatInt(now.Unix(), 10)
-	d, key := sampledata.GenerateIncident(now, incidentSeed)
+	d, key := sampledata.GenerateIncidentOpts(now, incidentSeed, sampledata.IncidentOptions{Noise: *noise})
 	kb, err := encodeIncidentKey(key)
 	if err != nil {
 		return err
