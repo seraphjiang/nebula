@@ -133,7 +133,6 @@ export function said(e: unknown): Said {
   const x = e as { code?: string; message?: string; hint?: string; status?: number };
   const code = x?.code ?? "", status = x?.status ?? 0, raw = String(x?.message ?? "");
   const perm = /needs the "([a-z:]+)" permission/.exec(raw)?.[1];
-  if (perm === "access:admin") return { code: "extension_not_allowed", status, permission: perm, text: "This page is not allowed to approve groups. Approving is a decision about who a group runs as, so it is kept out of extensions: an administrator approves it from a signed-in session." };
   if (perm) return { code: "permission", status, permission: perm, text: perm === "alerts:silence" ? "This extension was not given the right to mute alerts." : perm === "alerts:write" ? "This extension was not given the right to change alert rules or acknowledge alerts." : "This extension was not given the right to read alerts." };
   const map: Record<string, string> = {
     session_required: "Only a signed-in person can do this, not an access token. Use the web app.",

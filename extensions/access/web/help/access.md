@@ -30,6 +30,12 @@ The identity is lent to a workflow or a scheduled job from that workflow or job,
 
 Taking a role away always asks first and says what the person would lose. If you remove your own administrator role the page says so and, afterwards, tells you that you are no longer an administrator; another administrator can give it back. The credential of a service identity is shown once: Escape does not close it, and Copy puts it on the clipboard.
 
+## Approvals {#approvals}
+
+Alert rule groups run on their own, as a service identity, so a person has to approve them before any of their rules is checked. They wait on the **Approvals** tab: new groups, and groups whose identity, interval or queries changed after the last approval (the version approved before keeps running meanwhile). **Review and approve** shows who the group runs as, how often, what changed, and every query. Approval is for exactly what you see: if the group changes first, nothing is approved and you look again.
+
+Only a person signed in to the web app can approve; an access token cannot, and the server may ask you to confirm your identity again. The Alerting page links here instead of approving itself, because approving is a decision about authority and only Access may take it. Jobs that wait for approval are approved on the Jobs page.
+
 ## When the server says no {#refusals}
 
 The message appears next to the control you used.

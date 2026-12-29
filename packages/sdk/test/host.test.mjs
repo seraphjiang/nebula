@@ -453,6 +453,12 @@ test("ctx.alerts and the alerting routes of ctx.api need the alerts permissions 
   assert.equal(H.alertingPermission("/v1/x/%2e%2e/alerting//rules", "GET"), "alerts:read");
   assert.equal(H.alertingPermission("/v1/notify/channels", "GET"), null);
   assert.equal(H.alertingPermission("/v1/alertingx", "POST"), null);
+  // X34.3a: approving a group is gated by access:admin alone (Access holds alerts:read, not alerts:write); every other write there still needs alerts:write
+  assert.equal(H.alertingPermission("/v1/alerting/groups/ag_x/approve", "POST"), null);
+  assert.equal(H.alertingPermission("/v1/alerting/groups/ag_x/approve?dryRun=true", "POST"), null);
+  assert.equal(H.alertingPermission("/v1/alerting/groups/ag_x/pause", "POST"), "alerts:write");
+  assert.equal(H.alertingPermission("/v1/alerting/groups/ag%2Fx/approve", "POST"), "alerts:write");
+  assert.equal(H.isAccessAdminWrite("/v1/alerting/groups/ag_x/approve", "POST"), true);
   // an extension holding only alerts:admin gets nothing: it is not an extension permission and carries nothing here
   assert.equal(H.holdsAlerts(["alerts:admin"], "alerts:read"), false);
 });

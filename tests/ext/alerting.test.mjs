@@ -68,7 +68,6 @@ test("silence and pause forms say what to fix", () => {
 test("refusals become sentences, and a missing permission is told apart from the server", () => {
   assert.match(M.said(new Error('ctx.alerts.createRule: nebula.alerting needs the "alerts:write" permission')).text, /not given the right to change alert rules/);
   assert.equal(M.said(new Error('ctx.alerts.createSilence: nebula.alerting needs the "alerts:silence" permission')).permission, "alerts:silence");
-  assert.match(M.said(new Error('ctx.api.fetch: nebula.alerting needs the "access:admin" permission to change groups, roles or role assignments')).text, /not allowed to approve groups/);
   assert.match(M.said({ status: 403, message: "no write on group" }).text, /do not have permission/);
   assert.match(M.said({ code: "session_required", status: 403 }).text, /signed-in person/);
   assert.match(M.said({ status: 409 }).text, /changed/);
@@ -101,7 +100,7 @@ test("the probe tells what the extension may do without changing anything", asyn
   assert.deepEqual(await S.createApi(none.ctx).can(), { read: false, write: false, silence: false, admin: false });
 });
 
-test("paths: reads, history limit, dry run before create, pause body, approve carries the hash", async () => {
+test("paths: reads, history limit, dry run before create, pause body; no approve call", async () => {
   const { ctx, calls } = fakeCtx((p) => ({ body: p.includes("/rules/") ? { items: [{ fingerprint: "f", state: "firing", since: "2026-01-01T00:00:00Z" }] } : { items: [] } }));
   const api = S.createApi(ctx);
   await api.groups(); await api.rules(); await api.silences();
@@ -114,17 +113,16 @@ test("paths: reads, history limit, dry run before create, pause body, approve ca
   assert.deepEqual(calls.filter((c) => "createRule" in c).map((c) => c.dryRun), [true, false]);
   await api.checkSilence({ reason: "r", endsAt: "x", matchers: [] }); await api.createSilence({ reason: "r", endsAt: "x", matchers: [] });
   assert.deepEqual(calls.filter((c) => "silence" in c).map((c) => c.dryRun), [true, false]);
-  await api.pause("ag_x", "2026-01-02T00:00:00Z", "Planned work"); await api.approve("ag_x", "h1"); await api.checkApprove("ag_x", "h1");
+  await api.pause("ag_x", "2026-01-02T00:00:00Z", "Planned work");
   const post = (p) => calls.find((c) => c.path === p && c.init?.method === "POST");
   assert.deepEqual(JSON.parse(post("/v1/alerting/groups/ag_x/pause").init.body), { until: "2026-01-02T00:00:00Z", reason: "Planned work" });
-  assert.deepEqual(JSON.parse(post("/v1/alerting/groups/ag_x/approve").init.body), { hash: "h1" });
-  assert.ok(post("/v1/alerting/groups/ag_x/approve?dryRun=true"));
+  assert.equal(api.approve, undefined, "approving is done in Access, never here");
   assert.ok(post("/v1/alerting/groups/ag_x/pause").init.headers["Idempotency-Key"]);
 });
 
 test("an error body becomes an Error with status and code", async () => {
   const { ctx } = fakeCtx(() => ({ status: 409, body: { error: { code: "version_conflict", message: "changed" } } }));
-  await assert.rejects(() => S.createApi(ctx).approve("g", "h"), (e) => e.status === 409 && e.code === "version_conflict");
+  await assert.rejects(() => S.createApi(ctx).pause("g", "u", "r"), (e) => e.status === 409 && e.code === "version_conflict");
 });
 
 test("source and manifest rules", () => {

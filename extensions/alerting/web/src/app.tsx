@@ -112,30 +112,6 @@ function AlertsTab({ data, can, api, reload }: { data: Data; can: Can; api: Api;
 
 // ---------- rules ----------
 
-function ApproveDialog({ group, rules, api, onClose, onDone }: { group: Group; rules: Rule[]; api: Api; onClose: () => void; onDone: () => void }) {
-  const [busy, setBusy] = useState(false); const [err, setErr] = useState<Said | null>(null); const [blocked, setBlocked] = useState("");
-  const inGroup = rules.filter((r) => r.group === group.id);
-  const changed = group.approved && (group.approved.identity !== group.identity || group.approved.interval !== group.interval);
-  // ask the server first (nothing is stored): a refusal no click can fix is said up front and the button stays off
-  useEffect(() => { let live = true; api.checkApprove(group.id, group.hash).catch((e) => { const x = said(e); if (live && (x.code === "extension_not_allowed" || ["session_required", "step_up_required", "four_eyes_unavailable"].includes(x.code))) setBlocked(x.text); }); return () => { live = false; }; }, [group.id]);
-  const go = async () => { setBusy(true); setErr(null); try { await api.approve(group.id, group.hash); onDone(); } catch (e) { setErr(said(e)); } finally { setBusy(false); } };
-  return (
-    <Dialog open onClose={onClose} title={`Approve "${group.name}"?`} description="Approval is for exactly what you see here. If the group changes first, nothing is approved. Until you approve, none of these rules is checked."
-      actions={<><Button variant="ghost" onClick={onClose}>Not now</Button><Button loading={busy} onClick={() => void go()} disabled={!!blocked} data-testid="approve-confirm">Approve group</Button></>}>
-      <dl class="al-facts" data-testid="approve-facts">
-        <div><dt>Runs as</dt><dd>{group.identity}{group.approved?.identity && group.approved.identity !== group.identity ? <span class="al-note"> (approved before: {group.approved.identity})</span> : null}</dd></div>
-        <div><dt>Checks every</dt><dd>{group.interval}{group.approved?.interval && group.approved.interval !== group.interval ? <span class="al-note"> (approved before: {group.approved.interval})</span> : null}</dd></div>
-        {changed && <div><dt>Until you approve</dt><dd>The version approved before keeps running.</dd></div>}
-      </dl>
-      <h4 class="al-h4">Queries that will run unattended ({inGroup.length})</h4>
-      {inGroup.length ? <ul class="al-plain" data-testid="approve-rules">{inGroup.map((r) => <li key={r.id}><strong>{r.name}</strong> <span class="al-note">{r.expr?.datasource ? `on ${r.expr.datasource}` : ""}</span><pre class="al-pre" tabIndex={0} aria-label={`Query of ${r.name}`}>{queryText(r)}</pre></li>)}</ul> : <p class="al-note">This group has no rules yet.</p>}
-      <p class="al-note" data-testid="approve-session">Only a person who is signed in can approve, and the server may ask you to confirm your identity again. An access token cannot approve.</p>
-      {blocked && <p class="al-err" role="status" data-testid="approve-blocked">{blocked}</p>}
-      {err && <p class="al-err" role="alert" data-testid="approve-error">{err.text}</p>}
-    </Dialog>
-  );
-}
-
 function PauseDialog({ group, api, onClose, onDone }: { group: Group; api: Api; onClose: () => void; onDone: () => void }) {
   const [reason, setReason] = useState(""); const [hours, setHours] = useState(24); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const go = async () => {
@@ -204,9 +180,8 @@ function RuleDialog({ groups, api, start, onClose, onDone }: { groups: Group[]; 
   );
 }
 
-function RulesTab({ data, can, api, reload, openNew }: { data: Data; can: Can; api: Api; reload: () => void; openNew?: Partial<RuleForm> }) {
+function RulesTab({ data, can, api, reload, openNew, go }: { data: Data; can: Can; api: Api; reload: () => void; openNew?: Partial<RuleForm>; go: (path: string) => void }) {
   const [editor, setEditor] = useState<Partial<RuleForm> | null>(openNew ?? null);
-  const [appr, setAppr] = useState<Group | null>(null);
   const [pause, setPause] = useState<Group | null>(null);
   const [hist, setHist] = useState<Rule | null>(null);
   const [msg, setMsg] = useState(""); const [err, setErr] = useState("");
@@ -224,11 +199,12 @@ function RulesTab({ data, can, api, reload, openNew }: { data: Data; can: Can; a
             <div class="al-ghead">
               <div><h3 class="al-h3">{g.name}</h3><span class="al-sub">Every {g.interval}, runs as {g.identity}</span></div>
               <div class="al-acts"><Badge tone={gs.tone} dot>{gs.label}</Badge>
-                {can.admin && need && <Button size="sm" onClick={() => setAppr(g)} aria-label={`Review and approve ${g.name}`} data-testid={`approve-${g.id}`}>Review and approve</Button>}
+                {can.admin && need && <Button size="sm" onClick={() => go(`/access/approvals?group=${encodeURIComponent(g.id)}`)} aria-label={`Review and approve in Access: ${g.name}`} data-testid={`approve-${g.id}`}>Review and approve in Access</Button>}
                 {can.write && g.state === "active" && <Button size="sm" variant="outline" onClick={() => setPause(g)} aria-label={`Pause ${g.name}`} data-testid={`pause-${g.id}`}>Pause</Button>}
                 {can.write && g.state === "paused" && <Button size="sm" variant="outline" onClick={() => void resume(g)} aria-label={`Resume ${g.name}`} data-testid={`resume-${g.id}`}>Resume</Button>}</div>
             </div>
             <p class="al-note" data-testid="group-text">{g.state === "paused" ? `Paused ${g.pausedUntil ? until(g.pausedUntil) === "now" ? "(ending)" : "until " + stamp(g.pausedUntil) : ""}${g.pauseReason ? `: ${g.pauseReason}` : ""}.` : gs.text}{need && g.state === "active" ? " A change is waiting for approval; the approved version keeps running." : ""}{g.lagging ? " The last check skipped queries because the workspace was over its evaluation budget." : ""}{need && !can.admin ? " An administrator has to approve." : ""}</p>
+            {need && can.admin && <p class="al-note" data-testid="approve-why">Approving is decided in Access, not here: it sets who the checks run as and lets the queries run on their own, so it needs you signed in as an administrator.</p>}
             {!rs.length ? <p class="al-note" data-testid="group-empty">No rules in this group yet.</p> : (
               <div class="al-scroll al-cards" tabIndex={0} role="region" aria-label={`Rules of ${g.name}`}>
                 <table class="al-table"><caption class="nb-sr">Rules of {g.name}</caption>
@@ -245,7 +221,6 @@ function RulesTab({ data, can, api, reload, openNew }: { data: Data; can: Can; a
           </section>);
       })}
       {editor && <RuleDialog groups={data.groups} api={api} start={editor} onClose={() => setEditor(null)} onDone={(r) => { setEditor(null); setMsg(`Rule "${r.name}" was created. ${r.state === "draft" ? "It is a draft." : "It runs once its group is approved."}`); reload(); }} />}
-      {appr && <ApproveDialog group={appr} rules={data.rules} api={api} onClose={() => setAppr(null)} onDone={() => { setAppr(null); setMsg(`"${appr.name}" is approved. Its rules are checked from now on.`); reload(); }} />}
       {pause && <PauseDialog group={pause} api={api} onClose={() => setPause(null)} onDone={() => { setPause(null); reload(); }} />}
       {hist && <HistoryDialog rule={hist} api={api} onClose={() => setHist(null)} />}
     </div>
@@ -309,7 +284,7 @@ function SilencesTab({ data, can, api, reload }: { data: Data; can: Can; api: Ap
 
 // ---------- the page ----------
 
-export function AlertingApp({ api, tab: first, query }: { api: Api; tab: string; query?: URLSearchParams }) {
+export function AlertingApp({ api, tab: first, query, go }: { api: Api; tab: string; query?: URLSearchParams; go: (path: string) => void }) {
   const [can, setCan] = useState<Can | null>(null);
   const [tab, setTab] = useState(TABS.includes(first) ? first : first === "new" ? "rules" : "alerts");
   useEffect(() => { void api.can().then(setCan); }, []);
@@ -327,7 +302,7 @@ export function AlertingApp({ api, tab: first, query }: { api: Api; tab: string;
             {!can.write && <p class="al-note" data-testid="read-only">You can look at alerts here. Changing rules, acknowledging and muting need more rights for this extension.</p>}
             <Tabs label="Alerting" value={tab} onChange={setTab} tabs={[
               { id: "alerts", label: d.instances.some((i) => i.state === "firing") ? `Alerts (${d.instances.filter((i) => i.state === "firing").length})` : "Alerts", content: <AlertsTab data={d} can={can} api={api} reload={() => void reload(true)} /> },
-              { id: "rules", label: "Rules", content: <RulesTab data={d} can={can} api={api} reload={() => void reload(true)} openNew={start} /> },
+              { id: "rules", label: "Rules", content: <RulesTab data={d} can={can} api={api} reload={() => void reload(true)} openNew={start} go={go} /> },
               { id: "silences", label: "Silences", content: <SilencesTab data={d} can={can} api={api} reload={() => void reload(true)} /> },
             ]} />
           </>

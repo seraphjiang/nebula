@@ -185,6 +185,8 @@ export function alertingPermission(path: string, method: string | undefined): "a
   try { p = decodeURIComponent(new URL(path, "http://h").pathname); } catch { return "alerts:write"; }
   const q = p.replace(/\/{2,}/g, "/");
   if (!/^\/v1\/alerting(\/|$)/i.test(q)) return null;
+  // X34.3a: approving a group is decided in Access: the guard for it is access:admin alone (isAccessAdminWrite), not also the right to write rules
+  if (!read && /^\/v1\/alerting\/groups\/[^/]+\/approve(\/|$)/i.test(q)) return null;
   if (read) return "alerts:read";
   return /^\/v1\/alerting\/silences(\/|$)/i.test(q) ? "alerts:silence" : "alerts:write";
 }

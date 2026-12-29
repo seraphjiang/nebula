@@ -18,7 +18,7 @@ Other pages can link here with a query already filled in: `/alerting/new?datasou
 
 ## Why a group needs approval {#approve}
 
-A group runs unattended, with the rights of a service identity, so a person must look at exactly what it will do before it runs: who it runs as, how often, and every query of its rules. If any of that changes later, the new version waits for approval while the approved one keeps running. Approval needs a signed-in administrator; an access token cannot approve, and the server may ask you to confirm your identity again. Extensions are not allowed to approve for you unless an administrator grants this one that right.
+A group runs unattended, with the rights of a service identity, so a person must look at exactly what it will do before it runs: who it runs as, how often, and every query of its rules. If any of that changes later, the new version waits for approval while the approved one keeps running. Approval is done in Access, on the Approvals tab, by an administrator who is signed in: an access token cannot approve, and the server may ask for confirmation of identity again. This page links there ("Review and approve in Access"). It is kept out of this extension on purpose, so that the power to approve stays with the one extension that may change who can do what.
 
 ## Silences {#silences}
 

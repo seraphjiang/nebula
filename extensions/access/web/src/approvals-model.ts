@@ -1,0 +1,59 @@
+// Pure parts of the approvals of alert groups (X34.3a): which groups wait, what changed, refusals as sentences, and the calls (a dry run, then the
+// approval with the hash that was shown). No DOM.
+import type { ExtensionContext } from "@nebula/sdk";
+import { plainError } from "./model";
+
+export interface AlertGroup { id: string; name: string; interval: string; identity: string; state: string; hash: string; approvedHash?: string; approved?: { identity?: string; interval?: string; name?: string }; rules: string[]; createdBy?: string }
+export interface AlertRule { id: string; group: string; name: string; expr?: { kind?: string; datasource?: string; query?: string; id?: string }; hash?: string; approvedHash?: string; approved?: boolean; state?: string }
+type Json = Record<string, unknown>;
+
+/** A group waits for a person when it is new, or when its identity, interval or a query changed after the last approval (the approved version keeps running meanwhile). */
+export const waiting = (g: AlertGroup): boolean => g.state === "pending_review" || (!!g.approvedHash && g.approvedHash !== g.hash && g.state !== "denied");
+export const queryOf = (r: AlertRule): string => (r.expr?.kind === "savedQuery" ? `Saved query ${r.expr.id ?? ""}`.trim() : r.expr?.query ?? "");
+/** What changed in one rule since the approval, in words. */
+export const ruleChange = (r: AlertRule): string => (r.approved === false || (!r.approvedHash && r.state === "pending_review") ? "New: never approved" : r.approvedHash && r.hash && r.approvedHash !== r.hash ? "Changed since the last approval" : "");
+
+const SAYS: Record<string, string> = {
+  session_required: "Only a person signed in to the web app can approve, not an access token.",
+  step_up_required: "You must confirm your identity again before this can be approved, and this server cannot ask for that yet.",
+  four_eyes_unavailable: "A second person must approve as well, and this server cannot ask for that yet.",
+  version_conflict: "Someone changed this group after you opened it. Reload and look again before you approve.",
+  audit_unavailable: "The audit log is not available, so nothing was approved. Try again later.",
+};
+/** A refusal as a sentence; the codes a click cannot fix are flagged so the button stays off. */
+export const said = (e: unknown): { code: string; text: string; final: boolean } => {
+  const x = (e ?? {}) as { code?: string; status?: number };
+  const code = x.code ?? "";
+  if (/needs the "alerts:read" permission/.test(String((e as Error)?.message ?? ""))) return { code: "permission", text: "Access was not given the right to read alerts, so the groups waiting for approval cannot be listed here. An administrator can allow it under Extensions.", final: true };
+  if (SAYS[code]) return { code, text: SAYS[code], final: code !== "version_conflict" && code !== "audit_unavailable" };
+  if (x.status === 409) return { code, text: SAYS.version_conflict, final: false };
+  if (x.status === 404) return { code, text: "That group was not found, or you cannot see it.", final: false };
+  if (x.status === 403 && !code) return { code, text: "You do not have permission to approve this group.", final: true };
+  return { code, text: plainError(e).text, final: false };
+};
+
+export function createApprovals(ctx: ExtensionContext) {
+  const call = async <T,>(method: string, path: string, body?: unknown): Promise<T> => {
+    const headers: Record<string, string> = {};
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    if (method !== "GET") headers["Idempotency-Key"] = crypto.randomUUID();
+    const r = await ctx.api.fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    let j: Json = {};
+    try { j = (await r.json()) as Json; } catch { /* no body */ }
+    if (!r.ok) {
+      const x = (j.error && typeof j.error === "object" ? j.error : j) as Json;
+      throw Object.assign(new Error(String(x.message ?? `Request failed (${r.status}).`)), { code: x.code as string | undefined, hint: x.hint as string | undefined, status: r.status });
+    }
+    return j as T;
+  };
+  const P = "/v1/alerting/groups/";
+  return {
+    groups: async () => ((await call<{ items?: AlertGroup[] }>("GET", "/v1/alerting/groups")).items ?? []),
+    rules: async (group: string) => ((await call<{ items?: AlertRule[] }>("GET", "/v1/alerting/rules?group=" + encodeURIComponent(group))).items ?? []),
+    /** The server's checks without the approval (dry run): rejects when approving cannot work here. */
+    check: (id: string, hash: string) => call<AlertGroup>("POST", P + encodeURIComponent(id) + "/approve?dryRun=true", { hash }),
+    approve: (id: string, hash: string) => call<AlertGroup>("POST", P + encodeURIComponent(id) + "/approve", { hash }),
+  };
+}
+export type ApprovalsApi = ReturnType<typeof createApprovals>;
+

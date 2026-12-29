@@ -1,8 +1,7 @@
 // X34.3a: the Alerting extension (extensions/alerting, nebula.alerting) on the real binary. Groups, rules and silences are real; the alert states and the
 // history (which the evaluator writes) are mocked at the HTTP edge, and so is a group that is already running (to test pause and resume).
 //   - the alerts tab: firing alerts, acknowledge (does not mute), muted marker, masked labels, history
-//   - the rules tab: a group that waits for approval says so in plain words, the approval review (who it runs as, interval, every query) and why an
-//     extension cannot approve; a rule is checked (dry run, nothing stored) before it can be created, and a changed form must be checked again
+//   - the rules tab: a group that waits for approval says so in plain words, the approval is a link to Access (administrators only, with the reason); a rule is checked (dry run, nothing stored) before it can be created, and a changed form must be checked again
 //   - opening the editor from a query link; pause with a reason; resume
 //   - silences: the reach is shown before it is saved; end now
 //   - permission variants: read only, silence only, nothing; no create, acknowledge or mute control without the right
@@ -134,7 +133,7 @@ test.describe("Alerting", () => {
     await o.context.close();
   });
 
-  test("rules: a group that waits for approval says so, and the review shows who it runs as and every query", async ({ browser }, testInfo) => {
+  test("rules: a group that waits for approval says so and sends an administrator to Access; an editor gets no link", async ({ browser }, testInfo) => {
     const o = await open(browser);
     await go(o, "/alerting/rules");
     const g = o.page.getByTestId("group");
@@ -144,17 +143,13 @@ test.describe("Alerting", () => {
     await expect(o.page.getByTestId("rule-row")).toContainText("Checkout is down");
     await expect(o.page.getByTestId("rule-row")).toContainText("Alert when the last value is below 1, for 5m");
     await expect(o.page.getByTestId("rule-row")).toContainText("Critical".toLowerCase());
-    await o.page.getByTestId(`approve-${seed.group.id}`).click();
-    const dlg = o.page.getByRole("dialog");
-    await expect(dlg.getByTestId("approve-facts")).toContainText("alert-eval".slice(0, 0) + "Runs as");
-    await expect(dlg.getByTestId("approve-rules")).toContainText("up");
-    await expect(dlg.getByTestId("approve-session")).toContainText("Only a person who is signed in can approve");
-    // this extension holds no access:admin: the page says so in plain words and the button stays off
-    await expect(dlg.getByTestId("approve-blocked")).toContainText("not allowed to approve groups");
-    await expect(dlg.getByTestId("approve-confirm")).toBeDisabled();
-    await o.page.waitForTimeout(400);
+    // approving is not done here: an administrator is sent to Access, with the group in the address, and told why
+    await expect(o.page.getByTestId("approve-why")).toContainText("Approving is decided in Access");
+    await expect(o.page.getByTestId(`approve-${seed.group.id}`)).toContainText("Review and approve in Access");
+    await o.page.waitForTimeout(300);
     await checkA11y(o.page, testInfo);
-    await o.page.keyboard.press("Escape");
+    await o.page.getByTestId(`approve-${seed.group.id}`).click();
+    await expect.poll(() => o.page.url()).toContain(`/access/approvals?group=${seed.group.id}`);
     await o.context.close();
     // a person who is not an administrator is told who has to approve and gets no button
     const e = await open(browser, "/alerting/rules", { who: "editor" });
@@ -163,6 +158,7 @@ test.describe("Alerting", () => {
     await go(e, "/alerting/rules");
     await expect(e.page.getByTestId(`approve-${seed.group.id}`)).toHaveCount(0);
     await expect(e.page.getByTestId("group-text")).toContainText("An administrator has to approve");
+    await expect(e.page.getByTestId("approve-why")).toHaveCount(0);
     await e.context.close();
   });
 

@@ -19,6 +19,7 @@ const load = async (entry, name) => {
 };
 const M = await load("extensions/access/web/src/model.ts", "model");
 const S = await load("extensions/access/web/src/store.ts", "store");
+const A = await load("extensions/access/web/src/approvals-model.ts", "approvals");
 
 const role = (name, scopes, datasources = ["*"], builtin = false) => ({ name, scopes, datasources, builtin, bindings: 0 });
 const base = () => ({
@@ -234,6 +235,7 @@ test("no HTML sinks, no storage of secrets, administrator-only navigation, the a
   const man = JSON.parse(readFileSync(join(root, "extensions/access/nebula.json"), "utf8"));
   assert.equal(man.id, "nebula.access"); assert.equal(man.coreExtension, true);
   assert.ok(man.permissions.includes("access:admin"));
+  assert.deepEqual([...man.permissions].sort(), ["access:admin", "alerts:read", "help:viewer"], "alerts:read to list groups; approving is gated by access:admin alone, so no alerts:write");
   const nav = man.contributes.nav[0];
   assert.equal(nav.adminOnly, true); assert.equal(nav.pageDensity, "dense"); assert.equal(nav.route, "/access");
   const shell = readFileSync(join(root, "shell/app.ts"), "utf8");
@@ -391,4 +393,34 @@ test("the admin scope does not widen the data source list: only * does (R86-01)"
   assert.ok(!M.mayGive(a, ["admin"], ["*"]));
   // an operator credential that is not in the directory is unrestricted
   assert.equal(M.actorOf("op", ["admin"], d).allDs, true);
+});
+
+// ---- X34.3a: approving alert groups ----
+test("a group waits for approval when it is new or changed after the last approval", () => {
+  assert.equal(A.waiting({ state: "pending_review", hash: "a" }), true);
+  assert.equal(A.waiting({ state: "active", hash: "b", approvedHash: "a" }), true);
+  assert.equal(A.waiting({ state: "active", hash: "a", approvedHash: "a" }), false);
+  assert.equal(A.waiting({ state: "denied", hash: "b", approvedHash: "a" }), false);
+  assert.equal(A.ruleChange({ approved: false }), "New: never approved");
+  assert.equal(A.ruleChange({ approved: true, hash: "b", approvedHash: "a" }), "Changed since the last approval");
+  assert.equal(A.ruleChange({ approved: true, hash: "a", approvedHash: "a" }), "");
+  assert.equal(A.queryOf({ expr: { kind: "query", query: "up" } }), "up");
+});
+
+test("approval refusals are sentences, and the ones a click cannot fix are final", () => {
+  for (const c of ["session_required", "step_up_required", "four_eyes_unavailable"]) assert.equal(A.said({ code: c, status: 403 }).final, true, c);
+  assert.equal(A.said({ code: "version_conflict", status: 409 }).final, false);
+  assert.match(A.said({ status: 409 }).text, /changed this group after you opened it/);
+  assert.match(A.said({ code: "step_up_required" }).text, /confirm your identity again/);
+  assert.match(A.said({ status: 403 }).text, /do not have permission/);
+});
+
+test("the approval calls: a dry run first, then the approval with the hash that was shown", async () => {
+  const calls = [];
+  const ctx = { api: { fetch: async (path, init) => { calls.push({ path, init }); return { ok: true, status: 200, json: async () => ({ items: [] }) }; } } };
+  const api = A.createApprovals(ctx);
+  await api.groups(); await api.rules("ag_x"); await api.check("ag_x", "h1"); await api.approve("ag_x", "h1");
+  assert.deepEqual(calls.map((c) => (c.init?.method ?? "GET") + " " + c.path), ["GET /v1/alerting/groups", "GET /v1/alerting/rules?group=ag_x", "POST /v1/alerting/groups/ag_x/approve?dryRun=true", "POST /v1/alerting/groups/ag_x/approve"]);
+  assert.deepEqual(JSON.parse(calls[3].init.body), { hash: "h1" });
+  assert.ok(calls[3].init.headers["Idempotency-Key"]);
 });

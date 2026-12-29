@@ -60,9 +60,6 @@ export function createApi(ctx: ExtensionContext) {
     expireSilence: (id: string) => alerts().expireSilence(id),
     pause: (id: string, until: string, reason: string) => call<Group>("POST", `${P}/groups/${e(id)}/pause`, { until, reason }),
     resume: (id: string) => call<Group>("POST", `${P}/groups/${e(id)}/resume`),
-    /** Approving binds an identity and a data source to unattended checks: the host lets only an extension that holds access:admin send it, and the server needs an administrator's own session. */
-    checkApprove: (id: string, hash: string) => call<Group>("POST", `${P}/groups/${e(id)}/approve?dryRun=true`, { hash }),
-    approve: (id: string, hash: string) => call<Group>("POST", `${P}/groups/${e(id)}/approve`, { hash }),
   };
 }
 export type Api = ReturnType<typeof createApi>;
