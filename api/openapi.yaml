@@ -369,6 +369,20 @@ paths:
       responses:
         "200": { description: Event stream, content: { text/event-stream: { schema: { $ref: "#/components/schemas/AgentEvent" } } } }
         default: { $ref: "#/components/responses/Error" }
+  /v1/agent/sessions/{id}/events:
+    get:
+      operationId: resumeAgentRun
+      x-nebula-authz: { check: owner }
+      x-nebula-scope: agent
+      tags: [agent]
+      summary: Resume the event stream of the running turn. Replays the events after Last-Event-ID (header, or the lastEventId query) and follows the run to its end. 409 no_active_run when nothing runs, 409 resume_gap when the buffer no longer reaches back that far (read the session instead).
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: Last-Event-ID, in: header, required: false, schema: { type: string, pattern: "^[0-9]{1,9}$" } }
+        - { name: lastEventId, in: query, required: false, schema: { type: string, pattern: "^[0-9]{1,9}$" } }
+      responses:
+        "200": { description: Event stream, content: { text/event-stream: { schema: { $ref: "#/components/schemas/AgentEvent" } } } }
+        default: { $ref: "#/components/responses/Error" }
   /v1/agent/sessions/{id}/approvals/{approvalId}:
     post:
       operationId: resolveApproval

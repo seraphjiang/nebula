@@ -61,7 +61,7 @@ export function install(d: InstallDeps): Disposable & { controller: ReturnType<t
   const syncPad = () => { document.body.style.paddingRight = ui.open && !ui.maximized && matchMedia("(min-width:701px)").matches ? ui.width + "px" : ""; };
   const setUi = (u: Partial<UiState>, final = true) => {
     const was = `${ui.open}|${ui.maximized}|${ui.width}`;
-    ui = { ...ui, ...u, width: clampSize(u.width ?? ui.width, AGENT_MIN, maxWidth()) }; syncPad(); uiSubs.forEach((f) => f());
+    ui = { ...ui, ...u, ...(u.open === false ? { suggestion: null } : {}), ...(typeof u.suggestion === "string" ? { draftSeq: (ui.draftSeq ?? 0) + 1 } : {}), width: clampSize(u.width ?? ui.width, AGENT_MIN, maxWidth()) }; syncPad(); uiSubs.forEach((f) => f());
     if (final && ("width" in u || "maximized" in u)) saveLayout("agent", { width: ui.width, maximized: ui.maximized });
     if (was !== `${ui.open}|${ui.maximized}|${ui.width}`) d.bus.emit("core.agent.state", { open: ui.open, maximized: ui.maximized, width: ui.width }); // the top bar button and the page context mirror this
   };
@@ -175,7 +175,7 @@ export function install(d: InstallDeps): Disposable & { controller: ReturnType<t
     d.bus.on("core.agent.ask", (v) => {
       const p = v as { prompt?: unknown; autoSend?: unknown };
       if (typeof p?.prompt !== "string") return;
-      setUi({ open: true, suggestion: p.autoSend === true ? null : p.prompt.slice(0, 500) });
+      setUi({ open: true, suggestion: p.autoSend === true ? null : p.prompt.slice(0, 2000) });
       if (p.autoSend === true) void controller.send(p.prompt.slice(0, 4000));
     }),
     d.bus.on("core.datasource.selected", (v) => { datasource = typeof v === "string" ? v.slice(0, 128) : (v as { id?: string } | null)?.id?.slice(0, 128); uiSubs.forEach((f) => f()); }),

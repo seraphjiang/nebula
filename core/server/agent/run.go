@@ -29,7 +29,7 @@ type emitter struct {
 	mu     sync.Mutex
 	w      http.ResponseWriter
 	fl     http.Flusher
-	n      int
+	rs     *runState
 	failed bool
 	onFail func()
 }
@@ -42,8 +42,8 @@ func (e *emitter) emit(typ string, payload map[string]any) {
 	}
 	payload["type"] = typ
 	b, _ := json.Marshal(payload)
-	e.n++
-	if _, err := fmt.Fprintf(e.w, "id: %d\nevent: %s\ndata: %s\n\n", e.n, typ, b); err != nil {
+	raw := e.rs.append(typ, b) // every event is kept so a resume stream can replay it
+	if _, err := e.w.Write(raw); err != nil {
 		e.failed = true
 		e.onFail()
 		return
@@ -107,19 +107,22 @@ func (s *Service) sendMessage(ctx context.Context, r *httpapi.Request) (any, err
 	if sess.TokensUsed >= s.limits(ctx).SessionTokenBudget {
 		return nil, apierr.New(http.StatusTooManyRequests, "budget_exhausted", "this session used its token budget", "Start a new session.")
 	}
-	runCtx, cancel := context.WithCancel(ctx)
+	// The run does not end with the request: a lost stream starts the resume grace (cfg.ResumeGrace, 0 = cancel at once), see runState.
+	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	rs := newRunState(cancel, s.cfg.ResumeGrace)
 	s.mu.Lock()
 	if _, busy := s.running[sess.ID]; busy {
 		s.mu.Unlock()
 		cancel()
 		return nil, apierr.Conflict("run_in_progress", "this session is already answering a message", "Wait for it to finish or cancel it with cancelAgentRun.")
 	}
-	s.running[sess.ID] = &runState{cancel: cancel}
+	s.running[sess.ID] = rs
 	s.mu.Unlock()
 
 	return httpapi.Streamed(func(w http.ResponseWriter) {
 		defer func() {
 			cancel()
+			rs.finish()
 			s.mu.Lock()
 			delete(s.running, sess.ID)
 			s.mu.Unlock()
@@ -129,7 +132,14 @@ func (s *Service) sendMessage(ctx context.Context, r *httpapi.Request) (any, err
 		h.Set("Cache-Control", "no-cache")
 		h.Set("X-Accel-Buffering", "no")
 		w.WriteHeader(http.StatusOK)
-		em := &emitter{w: w, onFail: cancel}
+		em := &emitter{w: w, rs: rs, onFail: rs.primaryLost}
+		go func() {
+			select {
+			case <-ctx.Done():
+				rs.primaryLost()
+			case <-runCtx.Done():
+			}
+		}()
 		em.fl, _ = w.(http.Flusher)
 		em.keepalive()
 		stop := make(chan struct{})

@@ -81,7 +81,7 @@ func init() {
 	RegisterServeModule(ServeModule{Name: "agent", Flags: func(*flag.FlagSet) func(ServeEnv) (httpapi.Module, io.Closer, error) {
 		return func(env ServeEnv) (httpapi.Module, io.Closer, error) {
 			c := env.Config
-			cfg := agent.Config{Log: env.Log, MaxSteps: int(c.Int("agent.max_steps")), MaxTokens: int(c.Int("agent.max_tokens")),
+			cfg := agent.Config{Log: env.Log, ResumeGrace: 20 * time.Second, MaxSteps: int(c.Int("agent.max_steps")), MaxTokens: int(c.Int("agent.max_tokens")),
 				SessionTokenBudget: int(c.Int("agent.session_budget")), MCPAllowHosts: c.List("agent.mcp_allow_hosts"),
 				Limits: agentLimits(c), SendPageContext: func(ctx context.Context) bool { return c.For(ctx).Bool("agent.send_page_context") }}
 			keyEnv, keyFile := c.String("agent.key_env"), c.String("agent.key_file")

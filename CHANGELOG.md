@@ -9,7 +9,8 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 ## Unreleased
 
 ### Added
-- Firing alerts in one read (R102-01): `GET /v1/alerting/instances?state=firing` lists the firing instances of every rule the caller may read (no label values, `truncated` when cut short). Home and the Alerting badge use it instead of one `/instances` request per rule; a cut-short or failed read is a warning, never "No alerts are firing".
+
+- Agent panel follow-ups (M2b.6): `ctx.agent.ask` and the palette's "Ask the agent" put the question in the panel input as an editable draft (never sent until the person sends it; shown as plain text). `GET /v1/agent/sessions/{id}/events` resumes the running turn from `Last-Event-ID`; a lost stream keeps the run for a 20 s grace, then cancels it.- Firing alerts in one read (R102-01): `GET /v1/alerting/instances?state=firing` lists the firing instances of every rule the caller may read (no label values, `truncated` when cut short). Home and the Alerting badge use it instead of one `/instances` request per rule; a cut-short or failed read is a warning, never "No alerts are firing".
 
 - The noisy drill (drill-noise): `seed-incident --noise` / `npm run drill:prepare -- --noise` adds red herrings (an unrelated search deploy, an inventory blip, steady auth warnings, a late checkout config change) with the same answer key; the decoys are listed in the private key, and result.md says `noise: on` and which decoy words the cause mentions.
 - Ended jobs (R97-01): `scheduler.EndJob` (needs `write`, a reason, no step-up) ends a job for good (state `disabled`); an ended job never runs, stops its runs and is not counted against the job limit. Approving an alert group again after an interval or identity edit ends the replaced job and revokes its binding, so editing a group no longer eats the job quota; the limit's hint no longer says "Delete a job".
