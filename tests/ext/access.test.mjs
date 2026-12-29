@@ -459,6 +459,16 @@ test("channel states, failed tests and routing read as sentences", () => {
   assert.match(N.refusalText("rate"), /5 an hour/);
   const p = N.withDefaultChannel(null, "nc_1", [], true);
   assert.deepEqual(p, { receivers: [{ id: "default", channel: "nc_1", sendResolved: true }], routes: [], default: "default" });
+  { // R94-01: escalation steps survive an edit of another field, and are said in words
+    const esc = [{ after: "15m", to: "oncall" }, { after: "1h", to: "def" }];
+    const pol = { receivers: [{ id: "oncall", channel: "nc_2" }, { id: "def", channel: "nc_3" }], routes: [], default: "def", escalation: esc };
+    const kept = N.withDefaultChannel(pol, "nc_3", [], false);
+    assert.deepEqual(kept.escalation, esc); assert.notEqual(kept.escalation, esc, "a copy, never the loaded array");
+    assert.equal(N.withDefaultChannel({ ...pol, escalation: undefined }, "nc_3", [], false).escalation, undefined);
+    assert.deepEqual(N.describeEscalation(pol, (id) => id.toUpperCase()), ["After 15m without an answer: ONCALL", "After 1h without an answer: DEF"]);
+    assert.deepEqual(N.describeEscalation({ ...pol, escalation: [{ odd: 1 }] }, String), ["A step this page cannot show"]);
+    assert.deepEqual(N.describeEscalation({ ...pol, builtin: true }, String), []);
+  }
   const q = N.withDefaultChannel({ receivers: [{ id: "oncall", channel: "nc_2" }, { id: "def", channel: "nc_3" }], routes: [{ match: [{ key: "team", op: "=", value: "pay" }], receiver: "oncall" }], default: "def" }, "nc_9", ["a@x.com"], false);
   assert.equal(q.receivers.find((r) => r.id === "def").channel, "nc_9"); assert.equal(q.receivers.length, 2); assert.equal(q.routes.length, 1);
   assert.equal(N.describeRoute(q.routes[0], (r) => r), "When team is pay: oncall");

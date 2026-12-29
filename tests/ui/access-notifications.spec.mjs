@@ -203,6 +203,24 @@ test.describe("Access: notifications", () => {
     await o.context.close();
   });
 
+  test("X25.r94-01: saving Where alerts go keeps the escalation steps of the policy and says they are kept", async ({ browser }) => {
+    const before = (await api("GET", "/v1/alerting/policy")).json;
+    const def = before.receivers.find((r) => r.id === before.default);
+    const put = await api("PUT", "/v1/alerting/policy", { receivers: before.receivers, routes: before.routes, default: before.default, escalation: [{ after: "15m", to: def.id }] });
+    expect(put.status, JSON.stringify(put.json)).toBeLessThan(300);
+    const o = await open(browser);
+    await o.page.getByTestId("route-edit").click();
+    await expect(o.page.getByTestId("route-escalation")).toContainText("After 15m without an answer");
+    await o.page.getByTestId("route-resolved").click(); // another field
+    await o.page.getByTestId("route-check").click();
+    await o.page.getByTestId("route-save").click();
+    await expect(o.page.getByTestId("notify-note")).toContainText("Routing is saved");
+    const after = (await api("GET", "/v1/alerting/policy")).json;
+    expect(after.escalation).toEqual([{ after: "15m", to: def.id }]);
+    expect(after.version).toBeGreaterThan(put.json.version);
+    await o.context.close();
+  });
+
   const SHOTS = [[1440, "light"], [1440, "dark"], [390, "light"], [390, "dark"]];
   for (const [width, scheme] of SHOTS) {
     test(`notifications at ${width} px in ${scheme}: axe and no sideways scroll, list and dialog`, async ({ browser }, testInfo) => {

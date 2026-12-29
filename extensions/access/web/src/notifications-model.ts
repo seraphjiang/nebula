@@ -77,12 +77,16 @@ export const createBody = (f: ChannelForm) => { const t = typeOf(f.type)!; retur
 // ---- routing ----
 /** The simple editor sets where the default receiver sends; routes it does not touch stay as they are. */
 export function withDefaultChannel(p: Policy | null, channel: string, recipients: string[], sendResolved: boolean): Policy {
-  const base: Policy = p && !p.builtin ? { receivers: p.receivers.map((r) => ({ ...r })), routes: p.routes.map((r) => ({ ...r })), default: p.default } : { receivers: [], routes: [], default: "default" };
+  const base: Policy = p && !p.builtin ? { receivers: p.receivers.map((r) => ({ ...r })), routes: p.routes.map((r) => ({ ...r })), default: p.default, ...(p.escalation ? { escalation: p.escalation.map((e) => (e && typeof e === "object" ? { ...(e as object) } : e)) } : {}) } : { receivers: [], routes: [], default: "default" }; // R94-01: escalation steps travel unchanged, the editor does not edit them
   const id = base.default || "default";
   const next: Receiver = { id, ...(channel ? { channel } : {}), ...(recipients.length ? { recipients } : {}), sendResolved };
   const i = base.receivers.findIndex((r) => r.id === id);
   if (i >= 0) base.receivers[i] = { ...base.receivers[i], ...next, ...(channel ? {} : { channel: undefined }) }; else base.receivers.push(next);
   return base;
+}
+/** R94-01: escalation steps are kept as they are and said in words, never dropped. */
+export function describeEscalation(p: Policy | null, name: (receiver: string) => string): string[] {
+  return (p && !p.builtin ? p.escalation ?? [] : []).map((e) => { const x = (e ?? {}) as { after?: unknown; to?: unknown }; return typeof x.after === "string" && typeof x.to === "string" ? `After ${x.after} without an answer: ${name(x.to)}` : "A step this page cannot show"; });
 }
 export function describeRoute(r: Route, name: (receiver: string) => string): string {
   const when = r.match.length ? r.match.map((m) => `${m.key} ${m.op === "=" ? "is" : m.op === "!=" ? "is not" : m.op} ${m.value}`).join(" and ") : "every alert";
@@ -135,8 +139,8 @@ export function createNotifyApi(ctx: ExtensionContext) {
     delivery: (id: string) => call<Delivery>("GET", `/v1/notify/deliveries/${e(id)}`),
     remove: (id: string) => call<void>("DELETE", `${C}/${e(id)}`),
     policy: () => call<Policy>("GET", "/v1/alerting/policy"),
-    checkPolicy: (p: Policy) => call<{ changed: number; instances: unknown[] }>("POST", "/v1/alerting/policy/dry-run", { receivers: p.receivers, routes: p.routes, default: p.default }),
-    savePolicy: (p: Policy) => call<Policy>("PUT", "/v1/alerting/policy", { receivers: p.receivers, routes: p.routes, default: p.default }),
+    checkPolicy: (p: Policy) => call<{ changed: number; instances: unknown[] }>("POST", "/v1/alerting/policy/dry-run", { receivers: p.receivers, routes: p.routes, default: p.default, ...(p.escalation ? { escalation: p.escalation } : {}) }),
+    savePolicy: (p: Policy) => call<Policy>("PUT", "/v1/alerting/policy", { receivers: p.receivers, routes: p.routes, default: p.default, ...(p.escalation ? { escalation: p.escalation } : {}) }),
   };
 }
 export type NotifyApi = ReturnType<typeof createNotifyApi>;
