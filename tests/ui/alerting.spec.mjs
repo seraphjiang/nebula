@@ -194,6 +194,25 @@ test.describe("Alerting", () => {
     });
   }
 
+  test("X25.p13-2: Home says how many alerts are firing and the Alerting nav entry carries the number; a person who may not read alerts sees neither", async ({ browser }, testInfo) => {
+    const o = await open(browser, "/");
+    await mockStates(o.page);
+    await o.page.goto(srv.url + "/");
+    await o.page.waitForSelector("html[data-ready]");
+    await expect(o.page.getByTestId("home-firing")).toHaveText("1 alert is firing");
+    await expect(o.page.getByTestId("home-firing")).toHaveAttribute("href", /\/alerting$/);
+    await expect(o.page.getByTestId("nav-alerting-firing")).toHaveText("1");
+    await expect(o.page.getByTestId("nav-alerting")).toHaveAttribute("aria-label", "Alerting 1 firing");
+    await checkA11y(o.page, testInfo);
+    await o.page.route(/\/v1\/alerting\/rules(\?.*)?$/, (r) => r.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ code: "forbidden", message: "no" }) }));
+    await o.page.goto(srv.url + "/");
+    await o.page.waitForSelector("html[data-ready]");
+    await o.page.waitForTimeout(800);
+    await expect(o.page.getByTestId("home-firing")).toHaveCount(0);
+    await expect(o.page.getByTestId("nav-alerting-firing")).toHaveCount(0);
+    await o.context.close();
+  });
+
   test("X25.dr-3: at 1024 x 640 the nav is reachable from the Alerts page; an open History blocks the page behind it, shows Close in view, and Escape or a click outside gives the page back", async ({ browser }) => {
     const o = await open(browser, "/alerting", { width: 1024 });
     await o.page.setViewportSize({ width: 1024, height: 640 });

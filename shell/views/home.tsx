@@ -5,6 +5,7 @@ import { Button, Icon, Kbd, Skeleton } from "@nebula/ui";
 import type { Api } from "./api";
 import { getCommands } from "../automation/instance";
 import { readRecents } from "../recent";
+import { firingCount } from "../firing";
 
 export interface HomeItem { title: string; route: string; icon?: string; section?: string }
 interface Ds { id: string; name: string; type: string; default?: boolean }
@@ -39,6 +40,7 @@ export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navi
   const [exts, setExts] = useState<Ext[] | null>(null);
   const [extsMore, setExtsMore] = useState(false); // R40-03: more pages exist than Home reads, so the counts read "N+"
   const [health, setHealth] = useState<Record<string, Health>>({});
+  const [firing, setFiring] = useState<number | null>(null); // X25.p13-2: alerts firing now (null: unknown, or the person may not read alerts)
   const [refreshing, setRefreshing] = useState(false); // an admin's explicit refresh (POST /v1/datasources/health/refresh), itself rate limited by the server
   const [refreshNote, setRefreshNote] = useState("");
   const [healthLoaded, setHealthLoaded] = useState(false);
@@ -49,6 +51,7 @@ export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navi
   useEffect(() => {
     const ac = new AbortController();
     if (!p.api) { setDs([]); return; }
+    if (p.items.some((i) => i.route === "/alerting")) void firingCount((u) => p.api!.get(u, undefined, ac.signal)).then((n) => { if (!ac.signal.aborted) setFiring(n); });
     p.api.get<{ items: Ds[] }>("/v1/datasources", { limit: 50 }, ac.signal).then((r) => {
       setDs(r.items ?? []);
     }).catch(() => { if (!ac.signal.aborted) setDs([]); });
@@ -139,7 +142,7 @@ export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navi
       <div class="nbh-head">
         <div>
           <h1 class="nb-page-title">{greeting(p.name)}</h1>
-          <p class="nb-page-desc">{p.tenant ? <>Workspace <strong>{p.tenant}</strong>. </> : null}{fresh ? "Nothing is connected yet. Start with a data source." : "Here is where things stand."}</p>
+          <p class="nb-page-desc">{p.tenant ? <>Workspace <strong>{p.tenant}</strong>. </> : null}{fresh ? "Nothing is connected yet. Start with a data source." : "Here is where things stand."}{firing !== null && !fresh && <> <a class="nbh-firing" data-testid="home-firing" data-firing={firing} href="/alerting" onClick={go("/alerting")}>{firing > 0 ? `${firing} ${firing === 1 ? "alert is" : "alerts are"} firing` : "No alerts are firing"}</a>.</>}</p>
         </div>
         <div class="nbh-actions">
           <Button variant="outline" onClick={() => void run("palette.open")} data-testid="home-palette"><Icon name="search" size={15} />Search or run<Kbd>{mac() ? "⌘ K" : "Ctrl K"}</Kbd></Button>
@@ -201,7 +204,7 @@ export function Home(p: { items: HomeItem[]; name: string; tenant?: string; navi
               const tone = h.state === "ok" ? "success" : h.state === "fail" ? "danger" : "neutral";
               const isDefault = !!d.default && !defaultSeen.has(d.type) && !!defaultSeen.add(d.type); // one "default" label per type
               const text = h.state === "ok" ? `Healthy${h.at ? " · " + ago(h.at) : ""}` : h.state === "fail" ? h.message : h.state === "checking" ? "Checking…" : h.state === "skipped" ? (h.reason === "metered" ? "Not checked automatically (billed per call)" : "No connection test") : p.hasQuery ? "Not checked yet" : "";
-              const Row = p.isAdmin ? ((q: { children?: unknown }) => <a class="nbh-row" href="/admin/datasources" onClick={go("/admin/datasources")} aria-label={`${d.name}, manage`}>{q.children as never}</a>) : ((q: { children?: unknown }) => <span class="nbh-row">{q.children as never}</span>);
+              const Row = p.isAdmin ? ((q: { children?: unknown }) => <a class="nbh-row" href="/admin/datasources" onClick={go("/admin/datasources")} title="Manage data sources">{q.children as never}</a>) : ((q: { children?: unknown }) => <span class="nbh-row">{q.children as never}</span>);
               return (<li key={d.id} data-testid={`ds-${d.name}`}><Row><span class="nb-dot" data-tone={tone} data-state={h.state} aria-hidden="true" /><span class="nbh-main"><span class="nbh-title"><span class="nbh-name">{d.name}</span></span><span class="nbh-sub">{d.type}{isDefault && " · default"}</span></span>
                 <span class="nbh-meta" data-state={h.state} role="status">{text}</span></Row></li>);
             })}</ul>}

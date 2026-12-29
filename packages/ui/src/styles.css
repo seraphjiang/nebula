@@ -354,6 +354,7 @@
 .nb-nav-item:hover { background: var(--nb-hover); color: var(--nb-fg); }
 .nb-nav-item[aria-current="page"] { background: var(--nb-accent); color: var(--nb-accent-fg); font-weight: 600; }
 .nb-nav-item > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nb-nav-badge { margin-left: auto; min-width: 18px; padding: 0 6px; border-radius: 9px; background: var(--nb-danger-solid); color: var(--nb-danger-fg); font-size: 11px; font-weight: 600; line-height: 18px; text-align: center; }
 .nb-sidebar-foot { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--nb-border); }
 .nb-user { display: flex; align-items: center; gap: 10px; padding: 6px 4px; }
 .nb-user-meta { min-width: 0; flex: 1; }
