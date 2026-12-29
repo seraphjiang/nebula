@@ -84,6 +84,8 @@ test.describe("Extension center", () => {
       const o = await openOn(browser, off.url, "admin", "acme", "/center");
       await expect(o.page.getByTestId("center-status")).toHaveAttribute("data-kind", "off");
       await expect(o.page.getByTestId("center-status-text")).toContainText("center.enabled");
+      await expect(o.page.getByTestId("center-status-text")).toContainText("use Extensions in the admin menu"); // X25.p12-08: the way out of the dead end
+      await expect(o.page.getByRole("heading", { name: "Publish extensions" })).toBeVisible();
       await expect(o.page.getByRole("tab")).toHaveCount(0);
       await checkA11y(o.page, testInfo);
       await o.context.close();
@@ -93,6 +95,7 @@ test.describe("Extension center", () => {
   test("the administrator sees the status bar with the index key, and an invite is shown once", async ({ browser }, testInfo) => {
     const { page, context } = await openAs(browser, "admin");
     await expect(page.getByTestId("nav-center")).toBeVisible();
+    await expect(page.getByTestId("nav-center")).toContainText("Publish extensions"); // X25.p12-08: not confused with Extensions (install)
     await expect(page.getByTestId("center-status")).toHaveAttribute("data-kind", "on");
     await expect(page.getByTestId("center-status-text")).toContainText("Index serial 0");
     await expect(page.getByTestId("index-key")).toContainText("RW");

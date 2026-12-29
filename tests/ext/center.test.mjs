@@ -127,7 +127,7 @@ test("key ids, the text the old key signs, and the checks before a hand over", (
 });
 
 test("the status line says whether this instance serves a center", () => {
-  assert.match(M.statusLine({ kind: "off" }).title, /does not serve a center/);
+  assert.match(M.statusLine({ kind: "off" }).title, /does not publish extensions/);
   assert.equal(M.statusLine({ kind: "off" }).tone, "warning");
   assert.match(M.statusLine({ kind: "on" }).title, /serves an extension center/);
   const on = M.statusLine({ kind: "on", info: { configured: true, serial: 4, extensions: 3, publishers: 1, openSubmissions: 0 } });

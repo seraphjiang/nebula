@@ -7,7 +7,7 @@
   "coreExtension": true,
   "web": { "entry": "web/index.js", "styles": ["web/index.css"], "isolation": "shadow" },
   "contributes": {
-    "nav": [{ "id": "center", "title": "Extension center", "route": "/center", "icon": "store", "order": 19, "pageDensity": "dense" }],
+    "nav": [{ "id": "center", "title": "Publish extensions", "route": "/center", "icon": "store", "order": 19, "pageDensity": "dense" }],
     "help": [{ "id": "center", "title": "Extension center: publish and review", "summary": "Join as a publisher, submit a signed package, review submissions, and yank or revoke a published version.", "order": 25, "routes": ["/center"], "keywords": ["publisher", "invite", "namespace", "submit", "review", "approve", "reject", "yank", "revoke", "deprecate", "registry", "signature"], "content": "web/help/center.md", "sections": [{ "id": "status", "title": "Does this instance serve a center?" }, { "id": "publishers", "title": "Publishers" }, { "id": "submit", "title": "Submit a package" }, { "id": "review", "title": "Review queue" }, { "id": "published", "title": "Published versions" }, { "id": "yank-revoke", "title": "Yank or revoke?" }] }]
   },
   "permissions": ["center:admin", "help:viewer"]
