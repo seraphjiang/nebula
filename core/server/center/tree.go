@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"nebula.dev/nebula/core/server/apierr"
 	"nebula.dev/nebula/core/server/registry"
@@ -188,9 +189,31 @@ func (s *Service) buildIndex(ctx context.Context, q interface {
 		_ = last
 		ix.Extensions = append(ix.Extensions, *e)
 	}
+	// rotation statements of the publishers' keys (unexpired, at most MaxRotationsPerExtension per extension), for subscribers pinned to an old key
+	rrows, err := q.QueryContext(ctx, `SELECT ext_id, from_key, to_key, expires, signature FROM key_rotations WHERE tenant=? ORDER BY ext_id, created_at, from_key, to_key`, tn)
+	if err != nil {
+		return nil, err
+	}
+	for rrows.Next() {
+		var ext string
+		var kr registry.KeyRotation
+		if err := rrows.Scan(&ext, &kr.From, &kr.To, &kr.Expires, &kr.Signature); err != nil {
+			rrows.Close()
+			return nil, err
+		}
+		if exp, err := time.Parse(time.RFC3339, kr.Expires); err != nil || !s.now().Before(exp) {
+			continue
+		}
+		for i := range ix.Extensions {
+			if ix.Extensions[i].ID == ext && len(ix.Extensions[i].Rotations) < registry.MaxRotationsPerExtension {
+				ix.Extensions[i].Rotations = append(ix.Extensions[i].Rotations, kr)
+			}
+		}
+	}
+	rrows.Close()
 	// which keys may sign which namespace at this center
 	nrows, err := q.QueryContext(ctx, `SELECT n.prefix, k.key_id, k.public_key FROM namespaces n JOIN publisher_keys k ON k.tenant=n.tenant AND k.publisher_id=n.publisher_id
-		WHERE n.tenant=? AND n.state='verified' ORDER BY n.prefix, k.key_id`, tn)
+		WHERE n.tenant=? AND n.state='verified' AND k.revoked_at=0 ORDER BY n.prefix, k.key_id`, tn)
 	if err != nil {
 		return nil, err
 	}

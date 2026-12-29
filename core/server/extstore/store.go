@@ -401,6 +401,9 @@ type UpdateRequest struct {
 	// AcceptSigner is the key id of a signer other than the one pinned for the extension that the admin accepts for this update after
 	// checking it out of band. Without it, a release signed by another key is refused with signer_changed unless the pinned key named the new one.
 	AcceptSigner string `json:"acceptSigner"`
+	// TrustSigner works as in InstallRequest: a key the center lists for the id's namespace, trusted after the update passed every check.
+	// It does not replace the signer pin: a signer other than the pinned one still needs a rotation statement or AcceptSigner.
+	TrustSigner string `json:"trustSigner"`
 }
 
 type ApproveRequest struct {
@@ -1063,7 +1066,15 @@ func (s *Service) StageUpdate(ctx context.Context, id string, req UpdateRequest,
 			}
 			return apierr.Conflict(code, fmt.Sprintf("%s@%s is not newer than the installed %s", id, req.Version, act.version), "To go back to an older release use rollbackExtension.")
 		}
-		v, err := s.verify(ctx, p.TenantID, r, id, req.Version, req.AllowUnsigned)
+		var confirmed []sign.PublicKey
+		if req.TrustSigner != "" {
+			pk, err := s.centerSignerKey(ctx, r, id, req.TrustSigner)
+			if err != nil {
+				return err
+			}
+			confirmed = append(confirmed, pk)
+		}
+		v, err := s.verify(ctx, p.TenantID, r, id, req.Version, req.AllowUnsigned, confirmed...)
 		if err != nil {
 			return err
 		}
@@ -1087,6 +1098,11 @@ func (s *Service) StageUpdate(ctx context.Context, id string, req UpdateRequest,
 			cur.Pending = info
 			out = cur
 			return nil
+		}
+		for _, pk := range confirmed {
+			if _, err := s.AddTrustedKey(ctx, pk.File(), "center "+r.Name(), false); err != nil {
+				return err
+			}
 		}
 		dir, err := s.materialize(ctx, v)
 		if err != nil {

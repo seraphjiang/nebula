@@ -21,6 +21,7 @@ import (
 
 	"nebula.dev/nebula/core/server/extsrc/exttest"
 	"nebula.dev/nebula/core/server/pkg"
+	"nebula.dev/nebula/core/server/registry"
 	"nebula.dev/nebula/core/server/sign"
 )
 
@@ -243,9 +244,9 @@ func TestCenterAndSubscriberAsProcesses(t *testing.T) {
 	step(200, "POST", "/v1/center/publishers/acme/status", "root", map[string]any{"status": "verified", "reason": "known company"})
 	step(201, "POST", "/v1/center/publishers/me/namespaces", "alice", map[string]any{"prefix": "acme."})
 	step(200, "POST", "/v1/center/namespaces/verify", "root", map[string]any{"prefix": "acme.", "note": "checked by phone"})
-	publish := func(version string) {
+	publishAs := func(version string, key sign.SecretKey) {
 		a := packWith(t, "acme.hello", version, []string{"kv"}, "")
-		c, sub := submit(t, cc, "alice", a, exttest.Sign(pubSk, a, "acme.hello", version))
+		c, sub := submit(t, cc, "alice", a, exttest.Sign(key, a, "acme.hello", version))
 		if c != 201 {
 			t.Fatalf("submit %s: %d %v", version, c, sub)
 		}
@@ -253,6 +254,7 @@ func TestCenterAndSubscriberAsProcesses(t *testing.T) {
 		step(200, "POST", "/v1/center/submissions/"+id+"/approve", "rev", nil)
 		step(200, "POST", "/v1/center/submissions/"+id+"/publish", "rev", nil)
 	}
+	publish := func(version string) { publishAs(version, pubSk) }
 	publish("1.0.0")
 
 	// malicious package: refused by the center's gate, nothing is published for it
@@ -405,10 +407,51 @@ func TestCenterAndSubscriberAsProcesses(t *testing.T) {
 	px.freeze, px.freezeSg = nil, nil
 	px.mu.Unlock()
 
+	// updates take trustSigner too: with the key no longer trusted the update is refused, with the confirmation it is staged and the key is trusted
+	if c, _ := sc.do(t, "DELETE", "/v1/store/trust/"+pubPk.ID.String(), nil, nil); c/100 != 2 {
+		t.Fatalf("untrust: %d", c)
+	}
+	if c, m := sc.do(t, "POST", "/v1/extensions/acme.hello/update", map[string]any{"registry": "ctr", "version": "1.1.0"}, nil); c == 200 {
+		t.Errorf("update from an untrusted signer was staged: %v", m)
+	}
+	if strings.Contains(trusted(), pubPk.ID.String()) {
+		t.Error("the signer was trusted without a confirmation")
+	}
+	if c, m := sc.do(t, "POST", "/v1/extensions/acme.hello/update", map[string]any{"registry": "ctr", "version": "1.1.0", "trustSigner": pubPk.ID.String()}, nil); c != 200 {
+		t.Fatalf("update with trustSigner: %d %v\n%s", c, m, sp.stderr.String())
+	}
+	if !strings.Contains(trusted(), pubPk.ID.String()) {
+		t.Error("the confirmed signer key was not trusted after the update")
+	}
+
+	// key rotation at the center: alice hands over to a new key with a statement signed by the old one; the subscriber, pinned to the old key,
+	// follows it (via rotation) once the administrator confirms the new key, and not before
+	newSk, newPk, _ := sign.GenerateKey()
+	exp := time.Now().UTC().Add(30 * 24 * time.Hour).Format(time.RFC3339)
+	stmt := map[string]any{"extension": "acme.hello", "expires": exp,
+		"signature": pubSk.Sign(registry.KeyRotationMessage("acme.hello", pubPk.ID.String(), newPk.ID.String(), exp), "key-rotation").String()}
+	step(200, "POST", "/v1/center/publishers/me/keys/"+pubPk.ID.String()+"/rotate", "alice", map[string]any{"publicKey": newPk.File(), "statements": []any{stmt}})
+	publishAs("1.2.0", newSk)
+	if c, m := sc.do(t, "POST", "/v1/extensions/acme.hello/update", map[string]any{"registry": "ctr", "version": "1.2.0"}, nil); c == 200 {
+		t.Errorf("update signed by a new key nobody confirmed: %v", m)
+	}
+	c, up := sc.do(t, "POST", "/v1/extensions/acme.hello/update", map[string]any{"registry": "ctr", "version": "1.2.0", "trustSigner": newPk.ID.String()}, nil)
+	if c != 200 || fmt.Sprint(up["pending"]) == "" || !strings.Contains(fmt.Sprint(up["pending"]), "signerVia:rotation") {
+		t.Fatalf("update over a rotation: %d %v\n%s", c, up, sp.stderr.String())
+	}
+	// revoking the new key at the center takes 1.2.0 out of use for the subscriber
+	step(200, "POST", "/v1/center/publishers/keys/"+newPk.ID.String()+"/revoke", "alice", map[string]any{"reason": "key leaked"})
+	if _, m := sc.do(t, "GET", "/v1/store/registries/ctr/extensions", nil, nil); strings.Contains(fmt.Sprint(m), "1.2.0") && !strings.Contains(fmt.Sprint(m), "revoked:true") {
+		t.Errorf("a version of a revoked key is still offered as usable: %v", m)
+	}
+	if c, m := sc.do(t, "POST", "/v1/extensions/acme.hello/update", map[string]any{"registry": "ctr", "version": "1.2.0"}, nil); c == 200 {
+		t.Errorf("an update signed by a revoked key was staged again: %v", m)
+	}
+
 	// yank: 1.1.0 disappears from new installs
 	step(200, "POST", "/v1/center/extensions/acme.hello/versions/1.1.0/yank", "alice", map[string]any{"reason": "bug"})
-	if c, m := sc.do(t, "POST", "/v1/store/extensions/acme.hello/install", map[string]any{"registry": "ctr", "version": "1.1.0"}, nil); c == 201 {
-		t.Errorf("a yanked version was installed: %v", m)
+	if _, m := sc.do(t, "GET", "/v1/store/registries/ctr/extensions", nil, nil); strings.Contains(fmt.Sprint(m), "1.1.0") {
+		t.Errorf("a yanked version is still offered: %v", m)
 	}
 	// revoke: the subscriber (granted revokeNamespaces acme.) lists it among its revocations after a refresh
 	step(200, "POST", "/v1/center/extensions/acme.hello/versions/1.0.0/revoke", "alice", map[string]any{"reason": "secret in the bundle"})
@@ -416,5 +459,25 @@ func TestCenterAndSubscriberAsProcesses(t *testing.T) {
 	_, rv := sc.do(t, "GET", "/v1/store/revocations", nil, nil)
 	if !strings.Contains(fmt.Sprint(rv), "acme.hello") {
 		t.Errorf("the revocation did not reach the subscriber: %v", rv)
+	}
+
+	// restart: replay protection lives in the subscriber's database, not in memory. Stop the subscriber, start it again on the same data and
+	// let the (hostile) network serve the older index: it must be refused, and the current one must still be accepted.
+	_ = sp.cmd.Process.Kill()
+	_ = sp.cmd.Wait()
+	sp = start(t, bin, []string{"NEBULA_EXTENSIONS_SOURCES=" + string(sources), "NEBULA_CONNECTORS_ALLOWED_RANGES=127.0.0.0/8"},
+		"--dev", "--dev-local-only", "--home", shome, "--db", filepath.Join(shome, "n.db"))
+	sc = e2eCaller{base: "http://" + sp.addr, hdr: map[string]string{"Authorization": "Bearer dev-admin"}}
+	px.mu.Lock()
+	px.freeze, px.freezeSg = oldIdx, oldSig
+	px.mu.Unlock()
+	if c, ids := listed("ctr"); c == 200 && len(ids) > 0 {
+		t.Errorf("after a restart an older index was accepted: %v", ids)
+	}
+	px.mu.Lock()
+	px.freeze, px.freezeSg = nil, nil
+	px.mu.Unlock()
+	if c, _ := listed("ctr"); c != 200 {
+		t.Errorf("after the restart the current index is refused: %d\n%s", c, sp.stderr.String())
 	}
 }
