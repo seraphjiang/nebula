@@ -1265,3 +1265,4 @@ Open from earlier, still true: P13-14/P12-10 (rule dialog "Choose..." and "Limit
 - [ ] X25.p15-9 (nit): the Traces error text contains ": :".
 - [ ] X25.p15-10 (nit): the Center page still names the key `center.enabled`, and "Publish extensions" stays in the nav when Center is off.
 - Raised bar for pass 16: the first administrator can finish the alert path alone with a denied check explained on every surface (plus the setup-person drill); one coverage sentence per group state; zero serious axe findings including samples; no operation names in dialogs; first-run content 12%; keyboard-only walk evidence.
+- [x] X25.flake-10: center.spec invite test ran axe while the dialog was still fading in (colour contrast measured mid-fade under load, ui-e2e-2, passes alone); it now waits 400 ms for the dialog to settle like ux.spec.

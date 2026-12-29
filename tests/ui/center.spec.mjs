@@ -110,6 +110,7 @@ test.describe("Extension center", () => {
     await expect(page.getByTestId("invite-code")).toBeVisible();
     inviteCode = (await page.getByTestId("invite-code").textContent()).trim();
     expect(inviteCode.length).toBeGreaterThan(10);
+    await page.waitForTimeout(400); // X25.flake-10: the dialog fades in; axe measures contrast at the settled opacity (as in ux.spec)
     await checkA11y(page, testInfo);
     await page.getByTestId("invite-done").click();
     await page.getByTestId("invite-open").click();
