@@ -67,7 +67,12 @@ test("X25.8: Install and enable: acknowledgement and policy on the dialog, permi
     // P11-02: no page load; the Store tab stays open, the row is marked Installed, the toast says what happened
     await expect(page.getByText("installed and turned on for you")).toBeVisible();
     await expect(page.getByRole("tab", { name: "Store" })).toHaveAttribute("aria-selected", "true");
+    // X25.p12-06: what is installed is folded away; the note says how many, and Show installed brings the row back marked Installed
+    await expect(page.locator('tr[data-store="nebula.hello"]')).toHaveCount(0);
+    await expect(page.getByTestId("store-installed-fold")).toContainText("Hiding 1 extension you already installed");
+    await page.getByTestId("store-installed-toggle").click();
     await expect(page.locator('tr[data-store="nebula.hello"]')).toContainText("Installed");
+    await expect(page.getByTestId("store-installed-fold")).toContainText("Showing 1");
     await expect(page.getByTestId("reload-for-nav")).toBeVisible();
     // the person decides when to load the page again; it comes back on the tab that was open and the page is in the navigation
     await page.getByTestId("reload-now").click();
@@ -89,7 +94,12 @@ test("X25.8: Install only keeps the review-later path, the extension waits for a
     await page.getByTestId("install-unsigned-ack").check();
     await page.getByTestId("install-only").click();
     await expect(page.getByRole("tab", { name: "Store" })).toHaveAttribute("aria-selected", "true"); // P10-10: the Store tab stays, the row is marked Installed
+    // X25.p12-06: what is installed is folded away; the note says how many, and Show installed brings the row back marked Installed
+    await expect(page.locator('tr[data-store="nebula.hello"]')).toHaveCount(0);
+    await expect(page.getByTestId("store-installed-fold")).toContainText("Hiding 1 extension you already installed");
+    await page.getByTestId("store-installed-toggle").click();
     await expect(page.locator('tr[data-store="nebula.hello"]')).toContainText("Installed");
+    await expect(page.getByTestId("store-installed-fold")).toContainText("Showing 1");
     await page.getByRole("tab", { name: "Installed" }).click();
     await expect(page.locator('tr[data-ext="nebula.hello"]')).toContainText("Awaiting approval");
     await expect(page.getByTestId("approve-nebula.hello")).toBeVisible();
@@ -104,6 +114,23 @@ test("X25.9: Home lists each destination once; Jump back in only exists with his
     const home = page.locator('[data-view="home"]');
     await expect(home.getByRole("heading", { name: "Jump back in" })).toHaveCount(0);
     await expect(home.getByText("Not opened yet")).toHaveCount(0);
+    await context.close();
+  } finally { await srv.stop(); }
+});
+
+test("X25.p12-06: the Store shows permissions as words, and an extension without a page gives no Reload notice", async ({ browser }) => {
+  const srv = await startServer({ fixtures: [new URL("../../extensions/notify-slack", import.meta.url).pathname] });
+  try {
+    const { page, context } = await openOn(browser, srv.url, "admin", "acme", "/admin/extensions");
+    await page.getByRole("tab", { name: "Store" }).click();
+    const row = page.locator('tr[data-store="nebula.notify.slack"]');
+    await expect(row).toContainText(/\d+ permissions?|No permissions/);
+    await expect(row.locator('td[data-label="Permissions"]')).not.toHaveText(/^\d+$/);
+    await page.getByTestId("install-nebula.notify.slack").click();
+    if (await page.getByTestId("install-unsigned-ack").count()) await page.getByTestId("install-unsigned-ack").check();
+    await page.getByTestId("install-enable").click();
+    await expect(page.getByText(/installed and /).first()).toBeVisible();
+    await expect(page.getByTestId("reload-for-nav")).toHaveCount(0); // nothing joins the navigation, so there is nothing to reload for
     await context.close();
   } finally { await srv.stop(); }
 });
