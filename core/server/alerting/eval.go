@@ -480,14 +480,20 @@ func (s *Service) prepare(ctx context.Context, tn string, rp tenant.Principal, r
 		return pr
 	}
 	pr.eff, pr.ap = eff, ap
-	if !s.canQueryRef(ctx, eff, rule.Expr) { // the rule's data source must be within what the author and the identity may still use
-		pr.denied = "datasource_not_held"
+	switch why := s.dsWhy(ctx, eff, rule.Expr); why { // the rule's data source must be within what the author and the identity may still use
+	case "":
+	case "datasource_lookup_failed":
+		pr.failed = why // the lookup failed: the rule errors this round and nothing is said about the person's rights
+		return pr
+	default:
+		pr.denied = why
 		return pr
 	}
 	e := rule.Expr
 	switch e.Kind {
 	case ExprQuery:
-		pr.req = QueryRequest{Datasource: s.resolveDS(ctx, tn, e.Datasource), Language: e.Language, Text: e.Query, Params: e.Params}
+		dsID, _ := s.resolveDS(ctx, tn, e.Datasource) // already resolved and authorised above, from the same cache
+		pr.req = QueryRequest{Datasource: dsID, Language: e.Language, Text: e.Query, Params: e.Params}
 	case ExprSavedQuery:
 		if s.o.Saved == nil {
 			pr.failed = "saved_unavailable"
@@ -502,11 +508,17 @@ func (s *Service) prepare(ctx context.Context, tn string, rp tenant.Principal, r
 			pr.failed = "saved_query_changed" // approved at another content: nothing runs until a person approves the new one
 			return pr
 		}
-		if !s.canQueryRef(ctx, eff, Expr{Datasource: sq.Datasource}) {
-			pr.denied = "datasource_not_held"
+		switch why := s.dsWhy(ctx, eff, Expr{Datasource: sq.Datasource}); why {
+		case "":
+		case "datasource_lookup_failed":
+			pr.failed = why
+			return pr
+		default:
+			pr.denied = why
 			return pr
 		}
-		pr.req = QueryRequest{Datasource: s.resolveDS(ctx, tn, sq.Datasource), Language: sq.Language, Text: sq.Text, Params: sq.Params}
+		dsID, _ := s.resolveDS(ctx, tn, sq.Datasource)
+		pr.req = QueryRequest{Datasource: dsID, Language: sq.Language, Text: sq.Text, Params: sq.Params}
 	default: // anomaly rules need the detector (X34.3)
 		pr.failed = "kind_unavailable"
 		return pr
@@ -532,6 +544,7 @@ func (s *Service) EvaluateGroup(ctx context.Context, tn, groupID, jobID, jobIden
 	if s.o.Query == nil {
 		return res, ErrEvalUnavailable
 	}
+	ctx = withDSCache(ctx) // a data source is looked up once per round (R116-03)
 	rp, ok := tenant.PrincipalFrom(ctx)
 	if !ok || rp.AuthMethod != tenant.AuthService || rp.TenantID != tn {
 		return res, ErrNoRunPrincipal

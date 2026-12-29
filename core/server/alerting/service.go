@@ -40,8 +40,8 @@ type Options struct {
 	IdentityOK func(ctx context.Context, p tenant.Principal, identity string) error
 	// IdentityCanQuery says whether the group's service identity may run a query on a data source ("" for a rule without one) at all: it holds the
 	// query scope and the data source is in its set (X25.p16-3). Nil: not checked. Approving a group whose identity cannot is refused with the reason.
-	// DatasourceID resolves a data source name or id to its id for the tenant ("" when unknown). Nil: references are compared as written.
-	DatasourceID     func(ctx context.Context, tenant, ref string) string
+	// DatasourceID resolves a data source name or id to its id for the tenant: "" and nil when there is none, ErrAmbiguousDatasource when the reference is the id of one and the name of another, another error when the lookup failed. Nil: references are ids.
+	DatasourceID     func(ctx context.Context, tenant, ref string) (string, error)
 	IdentityCanQuery func(ctx context.Context, p tenant.Principal, identity, datasource string) (bool, error)
 	// MinInterval is the floor of a group interval (scheduler.min_interval_sec, at least 30 s at open and standard, 60 s above).
 	MinInterval func(ctx context.Context, tenantID string) time.Duration
@@ -313,25 +313,89 @@ func exprDatasource(e Expr) string {
 
 // canQuery reports whether the principal may query the datasource of an expression now (R72-05: a rule is written, and its values are read,
 // only with live query rights).
-// DatasourceRef turns what a rule or an identity says about a data source (its name, the way the Alerting page saves it, or its id) into the id the
-// data source service and the allowlists use; an unknown reference comes back unchanged (X25.p16-fix).
-func (s *Service) resolveDS(ctx context.Context, tn, ref string) string {
-	if ref == "" || s.o.DatasourceID == nil {
-		return ref
-	}
-	if id := s.o.DatasourceID(ctx, tn, ref); id != "" {
-		return id
-	}
-	return ref
+// ErrAmbiguousDatasource is what Options.DatasourceID returns when a reference is the id of one data source and the name of another.
+var ErrAmbiguousDatasource = errors.New("alerting: the data source reference is the id of one data source and the name of another")
+
+// A resolution is cached for one evaluation round (and one request), so a rule's data source costs one lookup however often it is asked (R116-03).
+type dsCacheKey struct{}
+type dsCache struct {
+	mu sync.Mutex
+	m  map[string]dsAnswer
+}
+type dsAnswer struct {
+	id  string
+	err error
 }
 
-// canQueryRef is canQuery with the data source reference resolved to its id, so a rule saved by name is held by an identity or a token that lists the id.
-func (s *Service) canQueryRef(ctx context.Context, p tenant.Principal, e Expr) bool {
+func withDSCache(ctx context.Context) context.Context {
+	if ctx.Value(dsCacheKey{}) != nil {
+		return ctx
+	}
+	return context.WithValue(ctx, dsCacheKey{}, &dsCache{m: map[string]dsAnswer{}})
+}
+
+// resolveDS turns what a rule or an identity says about a data source (its id, or its name the way the Alerting page saves it) into the id. "" with a nil
+// error means no such data source, ErrAmbiguousDatasource means the reference is one data source's id and another's name, any other error is a lookup that failed
+// (R116-02, R116-03). Without a resolver the reference is the id.
+func (s *Service) resolveDS(ctx context.Context, tn, ref string) (string, error) {
+	if ref == "" || s.o.DatasourceID == nil {
+		return ref, nil
+	}
+	c, _ := ctx.Value(dsCacheKey{}).(*dsCache)
+	key := tn + "\x00" + ref
+	if c != nil {
+		c.mu.Lock()
+		a, ok := c.m[key]
+		c.mu.Unlock()
+		if ok {
+			return a.id, a.err
+		}
+	}
+	id, err := s.o.DatasourceID(ctx, tn, ref)
+	if c != nil {
+		c.mu.Lock()
+		c.m[key] = dsAnswer{id, err}
+		c.mu.Unlock()
+	}
+	return id, err
+}
+
+// dsWhy says why the principal may not query the data source of an expression: "" when it may, else datasource_not_held (no query right, no such data
+// source, or the resolved id is not in its allowlist), datasource_ambiguous, or datasource_lookup_failed (the lookup itself failed: retry, never a verdict
+// about the person). Only the resolved id is authorised, and the query runs on that same id (R116-02).
+func (s *Service) dsWhy(ctx context.Context, p tenant.Principal, e Expr) string {
 	if !p.HasScope("query") {
-		return false
+		return "datasource_not_held"
 	}
 	ds := exprDatasource(e)
-	return ds == "" || p.MayUseDatasource(ds) || p.MayUseDatasource(s.resolveDS(ctx, p.TenantID, ds))
+	if ds == "" {
+		return ""
+	}
+	id, err := s.resolveDS(ctx, p.TenantID, ds)
+	switch {
+	case errors.Is(err, ErrAmbiguousDatasource):
+		return "datasource_ambiguous"
+	case err != nil:
+		return "datasource_lookup_failed"
+	case id == "" || !p.MayUseDatasource(id):
+		return "datasource_not_held"
+	}
+	return ""
+}
+
+func (s *Service) canQueryRef(ctx context.Context, p tenant.Principal, e Expr) bool {
+	return s.dsWhy(ctx, p, e) == ""
+}
+
+// dsRefusal is the plain refusal for a reason of dsWhy.
+func dsRefusal(why, rule string) error {
+	switch why {
+	case "datasource_ambiguous":
+		return apierr.New(422, why, "the data source of rule "+rule+" is named the same as the id of another data source, so it is not clear which is meant", "Rename the data source, or use its id in the rule.")
+	case "datasource_lookup_failed":
+		return apierr.New(503, why, "the data source of rule "+rule+" could not be looked up just now", "Try again.")
+	}
+	return nil
 }
 
 func canQuery(p tenant.Principal, e Expr) bool {
@@ -808,7 +872,18 @@ func (s *Service) identityReaches(ctx context.Context, p tenant.Principal, ident
 			continue
 		}
 		ds := exprDatasource(r.Body.Expr)
-		ok, err := s.o.IdentityCanQuery(ctx, p, identity, s.resolveDS(ctx, p.TenantID, ds))
+		id, rerr := s.resolveDS(ctx, p.TenantID, ds)
+		if rerr != nil {
+			why := "datasource_lookup_failed"
+			if errors.Is(rerr, ErrAmbiguousDatasource) {
+				why = "datasource_ambiguous"
+			}
+			return dsRefusal(why, r.Body.Name)
+		}
+		if ds != "" && id == "" {
+			return apierr.New(422, "datasource_unknown", "rule "+r.Body.Name+" names a data source that does not exist ("+ds+")", "Choose an existing data source.")
+		}
+		ok, err := s.o.IdentityCanQuery(ctx, p, identity, id)
 		if err != nil {
 			return err
 		}
@@ -833,7 +908,10 @@ func (s *Service) approvable(ctx context.Context, p tenant.Principal, rs []*Rule
 		if r.State == "draft" || r.State == "denied" {
 			continue
 		}
-		if !s.canQueryRef(ctx, p, r.Body.Expr) {
+		if why := s.dsWhy(ctx, p, r.Body.Expr); why != "" {
+			if e := dsRefusal(why, r.Body.Name); e != nil {
+				return e
+			}
 			return apierr.Forbidden("datasource_not_held", "you cannot approve rule "+r.Body.Name+" because you cannot query its data source", "Ask someone who can.")
 		}
 		// R90-01: the approver reads every saved query of the rule as himself, and it must be the content that was shown to him

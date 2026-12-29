@@ -70,7 +70,10 @@ func (s *Service) checkRule(ctx context.Context, p tenant.Principal, r *Rule) er
 		}
 		x.Datasource, x.SavedRev, x.SavedHash = sq.Datasource, sq.Revision, sq.ContentHash
 	}
-	if !s.canQueryRef(ctx, p, r.Expr) { // R72-05: writing a rule needs query on its data source, now
+	if why := s.dsWhy(ctx, p, r.Expr); why != "" { // R72-05: writing a rule needs query on its data source, now
+		if e := dsRefusal(why, r.Name); e != nil {
+			return e
+		}
 		return apierr.Forbidden("datasource_not_held", "you cannot write a rule on a data source you cannot query yourself", "Ask for the query right, or use another data source.")
 	}
 	return nil

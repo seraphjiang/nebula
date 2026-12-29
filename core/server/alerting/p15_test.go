@@ -91,12 +91,12 @@ func TestApprovalRefusesAnIdentityThatCannotQuery(t *testing.T) {
 // for the approval and for the evaluator.
 func TestDataSourceNamedByNameOrByIDIsHeldTheSame(t *testing.T) {
 	ee := newEvalEnv(t)
-	ee.svc.o.DatasourceID = func(_ context.Context, _, ref string) string {
+	ee.svc.o.DatasourceID = func(_ context.Context, _, ref string) (string, error) {
 		switch ref {
 		case "prom", "ds_prom":
-			return "ds_prom"
+			return "ds_prom", nil
 		}
-		return ""
+		return "", nil
 	}
 	ee.svc.o.IdentityCanQuery = func(_ context.Context, _ tenant.Principal, _, ds string) (bool, error) { return ds == "ds_prom", nil }
 	run := runP()
@@ -110,7 +110,9 @@ func TestDataSourceNamedByNameOrByIDIsHeldTheSame(t *testing.T) {
 	if ee.svc.canQueryRef(context.Background(), run, Expr{Kind: ExprQuery, Datasource: "other"}) {
 		t.Error("a data source the identity does not list is not held")
 	}
-	// the approval resolves the same way
+	// the approval resolves the same way: the person holds the id (only the resolved id is authorised, R116-02)
+	ee.ed.Datasources = []string{"ds_prom"}
+	ee.know(ee.ed)
 	g := ee.group(ee.ed, "byname")
 	x := query("prom") // the name
 	x.Query = "q9"
