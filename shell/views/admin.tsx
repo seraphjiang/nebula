@@ -248,9 +248,7 @@ function InstallDialog(p: { scanMode?: string; entry: StoreEntry; o: Ops; onClos
       {entry.description && <p>{entry.description}</p>}
       <ScanNote sec={undefined} phase="before-install" mode={p.scanMode} />
       <h3>Permissions it will be granted</h3>
-      {requested.length >= 3
-        ? <details class="nbv-fold" data-testid="install-perms"><summary class="nbv-fold-sum"><Icon name="chevron-right" size={14} /><span class="nbv-fold-t">{requested.length} permissions (show the list)</span></summary><div class="nbv-fold-body"><PermList perms={requested} firstParty={isFirstPartyId(entry.id)} fold={4} /></div></details>
-        : <PermList perms={requested} firstParty={isFirstPartyId(entry.id)} fold={4} />}
+      <PermList perms={requested} firstParty={isFirstPartyId(entry.id)} fold={4} />
       <InstallDeps plan={plan} />
       {!signed && (
         <label class="nbv-check"><input type="checkbox" checked={accept} data-testid="install-unsigned-ack" onChange={(e) => setAccept((e.target as HTMLInputElement).checked)} />
