@@ -121,6 +121,16 @@ export function endpointsFromEnv(env = process.env) {
  * the moment it exists, through boot's `onSpawn`), then exits.
  * deps: boot({keyFile, dataEndpoints, onSpawn}), startDriver({baseUrl, cookie, outDir}), selfPid, readCmdline, endpoints, signals, exit, kill, waitMs.
  */
+/** First line of an Error.message only (never the stack), with absolute paths, token-like runs and credential values removed, at most 200 characters. */
+export function safeReason(e) {
+  const first = String((e && e.message) ?? e ?? "").split(/\r?\n/)[0];
+  return first
+    .replace(/\b(bearer|token|secret|cookie|password|authorization|key)(\s*[=:]\s*|\s+)\S+/gi, "$1=[redacted]")
+    .replace(/(?:\/[\w.@+~-]+){2,}\/?/g, "[path]")
+    .replace(/[A-Za-z0-9_\-+=]{24,}/g, "[redacted]")
+    .replace(/\s+/g, " ").trim().slice(0, 200) || "unknown error";
+}
+
 export async function hostMain({ runDir, privateDir }, deps) {
   const readCmdline = deps.readCmdline ?? procCmdline;
   const sig = deps.signals ?? process, exit = deps.exit ?? ((c) => process.exit(c));
@@ -150,7 +160,7 @@ export async function hostMain({ runDir, privateDir }, deps) {
   } catch (e) {
     await stopAll().catch(() => {});
     pids.length = 0;
-    save("failed");
+    save("failed", { reason: safeReason(e) });
     throw e;
   }
 }
@@ -216,7 +226,7 @@ export async function prepare(deps) {
     for (;;) {
       const h = readHandoff(privateDir);
       if (h?.phase === "ready") break;
-      if (h?.phase === "failed") throw new Error("the drill host failed to start");
+      if (h?.phase === "failed") throw new Error("the drill host failed to start" + (typeof h.reason === "string" && h.reason ? ": " + safeReason({ message: h.reason }) : ""));
       if (Date.now() > until) throw new Error("the drill host did not become ready in time");
       await sleep(deps.pollMs ?? 250);
     }
@@ -253,6 +263,7 @@ export function sweep(deps) {
 // ---- finish ----
 const fmtMs = (ms) => (ms == null ? "none" : `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`);
 const clip = (s, n) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, n);
+const cell = (s, n) => clip(s, n).replace(/\\/g, "\\\\").replace(/\|/g, "\\|"); // a markdown table cell: player text must not add columns
 const folderBytes = (dir) => { let t = 0; const w = (d) => { for (const e of readdirSync(d, { withFileTypes: true })) { const p = join(d, e.name); try { if (e.isDirectory()) w(p); else if (e.isFile()) t += lstatSync(p).size; } catch { /* unreadable */ } } }; try { w(dir); } catch { /* none */ } return t; };
 
 export function renderResult({ name, key, answer, sc, auditLines, auditProblems, evidenceProblems, bytes, steps, forced }) {
@@ -279,9 +290,9 @@ export function renderResult({ name, key, answer, sc, auditLines, auditProblems,
   if (!key) L.push(`Key missing: not scored. Answer given: service ${clip(answer?.service, 60) || "(none)"}, cause ${clip(answer?.cause, 120) || "(none)"}, first bad ${answer?.first_bad ?? "(none)"}.`);
   else {
   L.push("| part | given | expected | ok |", "|---|---|---|---|");
-  L.push(`| service | ${clip(answer?.service, 60) || "(none)"} | ${key.service} | ${yn(parts.service)} |`);
-  L.push(`| cause | ${clip(answer?.cause, 120) || "(none)"} | contains one of: ${key.causeWords.join(", ")} | ${yn(parts.cause)} |`);
-  L.push(`| first bad minute (UTC) | ${answer?.first_bad ?? "(none)"} | ${hhmm}, within 3 minutes | ${yn(parts.firstBad)} |`);
+  L.push(`| service | ${cell(answer?.service, 60) || "(none)"} | ${key.service} | ${yn(parts.service)} |`);
+  L.push(`| cause | ${cell(answer?.cause, 120) || "(none)"} | contains one of: ${key.causeWords.join(", ")} | ${yn(parts.cause)} |`);
+  L.push(`| first bad minute (UTC) | ${cell(answer?.first_bad, 40) || "(none)"} | ${hhmm}, within 3 minutes | ${yn(parts.firstBad)} |`);
   }
   L.push("");
   L.push("## Friction", "");

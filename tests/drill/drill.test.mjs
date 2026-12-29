@@ -6,7 +6,7 @@ import { EventEmitter } from "node:events";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, readdirSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { run, hostMain, procCmdline, stopRecorded, isOwnedDir, PRIV_PREFIX } from "../../scripts/drill.mjs";
+import { run, hostMain, procCmdline, stopRecorded, isOwnedDir, safeReason, renderResult, PRIV_PREFIX } from "../../scripts/drill.mjs";
 import { pointerFile } from "../../scripts/drill/steps.mjs";
 
 const alive = (pid) => procCmdline(pid) !== null;
@@ -17,7 +17,7 @@ const SECRET = "c00kie" + "A1b2C3d4".repeat(5);
 const quiet = async (f) => { const o = console.error; console.error = () => {}; try { return await f(); } finally { console.error = o; } };
 
 /** a full stubbed world: temp root (stands for the temp dir), runs root, seed/launch stubs, a "host" and a "server" that are real sleep processes. */
-function world({ mode = "ok", seedFails = false } = {}) {
+function world({ mode = "ok", seedFails = false, bootMessage = "boot failed" } = {}) {
   const root = mkdtempSync(join(tmpdir(), "drill-test-"));
   const runs = join(root, "runs"), tmpRoot = join(root, "tmp");
   mkdirSync(tmpRoot);
@@ -38,7 +38,7 @@ function world({ mode = "ok", seedFails = false } = {}) {
         w.runDir = runDir;
         await hostMain({ runDir, privateDir }, {
           selfPid: host.pid, endpoints: {}, signals: new EventEmitter(), exit: () => {},
-          boot: async ({ onSpawn }) => { onSpawn(server.pid); if (mode === "fail") throw new Error("boot failed"); return { url: "http://127.0.0.1:1", cookie: { name: "nebula_session", value: SECRET }, pids: [server.pid], stop: async () => {} }; },
+          boot: async ({ onSpawn }) => { onSpawn(server.pid); if (mode === "fail") throw new Error(bootMessage); return { url: "http://127.0.0.1:1", cookie: { name: "nebula_session", value: SECRET }, pids: [server.pid], stop: async () => {} }; },
           startDriver: async () => { const ctlDir = mkdtempSync(join(tmpRoot, "nebula-drill-ctl-")); writeFileSync(join(ctlDir, ".control-token"), "t"); return { port: 4242, ctlDir, stop: async () => {} }; },
         }).catch(() => {});
       },
@@ -347,4 +347,25 @@ test("isOwnedDir refuses a path that is not in normal form", () => {
       assert.equal(isOwnedDir(p, "nebula-drill-ctl-", root), false, p);
     }
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("prepare surfaces a safe first-line reason when the host fails, never a stack, path or token", async () => {
+  const secret = "abcdefghijklmnopqrstuvwxyz0123456789ABCD";
+  const w = world({ mode: "fail", bootMessage: `drill setup: cannot reach /home/nebula/.config/nebula/devdata.env with token=${secret}\n    at secretFrame (/opt/x/y.js:1:1)` });
+  try {
+    const err = []; const orig = console.error; console.error = (s) => err.push(String(s));
+    let thrown = null;
+    try { await run(["prepare"], w.deps); } catch (e) { thrown = e; } finally { console.error = orig; }
+    const text = (thrown ? thrown.message : "") + err.join(" ");
+    assert.match(text, /the drill host failed to start: drill setup: cannot reach/);
+    for (const bad of [secret, "/home/nebula", "secretFrame", "devdata.env"]) assert.ok(!text.includes(bad), bad);
+    assert.ok(safeReason({ message: "x".repeat(500) }).length <= 200);
+  } finally { cleanup(w); }
+});
+
+test("renderResult escapes pipes and newlines of player text in table cells", () => {
+  const md = renderResult({ name: "n", key: { service: "payment", firstBad: "2026-12-29T09:35:00Z", causeWords: ["deploy"] }, answer: { service: "a|b", cause: "x | y\n| z", first_bad: "09:35|" }, sc: { correct: false, parts: {}, firstUsefulMs: null, actions: 1, wrongTurns: 0, backtracks: 0, hints: 0, deadEnd: false, friction: [] }, auditLines: 1, auditProblems: [], evidenceProblems: [], bytes: 1, steps: [], forced: false }).text;
+  const row = md.split("\n").find((l) => l.startsWith("| cause |"));
+  assert.equal(row.replace(/\\\|/g, "").split("|").length, 6);
+  assert.match(row, /x \\\| y \\\| z/);
 });
