@@ -190,6 +190,35 @@ test.describe("Alerting", () => {
     });
   }
 
+  test("X25.dr-3: at 1024 x 640 the nav is reachable from the Alerts page; an open History blocks the page behind it, shows Close in view, and Escape or a click outside gives the page back", async ({ browser }) => {
+    const o = await open(browser, "/alerting", { width: 1024 });
+    await o.page.setViewportSize({ width: 1024, height: 640 });
+    await mockStates(o.page);
+    await go(o, "/alerting");
+    await expect(o.page.getByTestId("al-row").first()).toBeVisible();
+    // the nav entries are on screen and receive the click (nothing covers them)
+    for (const name of ["nav-home", "nav-alerting", "nav-help"]) {
+      const box = await o.page.getByTestId(name).boundingBox();
+      expect(box.y + box.height, `${name} is inside the 640 px viewport`).toBeLessThanOrEqual(640);
+      const hit = await o.page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest("[data-testid]")?.getAttribute("data-testid"), [box.x + box.width / 2, box.y + box.height / 2]);
+      expect(hit, `${name} is not covered`).toBe(name);
+    }
+    // History is a dialog: the page behind it is not clickable, which is why a click on the nav timed out in the drill. Close must be in view, and Escape and the outside click must work.
+    await o.page.getByTestId("history-" + seed.rule.id).first().click();
+    await expect(o.page.getByTestId("history")).toBeVisible();
+    const close = await o.page.getByTestId("history-close").boundingBox();
+    expect(close.y + close.height).toBeLessThanOrEqual(640);
+    await o.page.keyboard.press("Escape");
+    await expect(o.page.getByRole("dialog")).toHaveCount(0);
+    await o.page.getByTestId("history-" + seed.rule.id).first().click();
+    await expect(o.page.getByRole("dialog")).toBeVisible();
+    await o.page.mouse.click(5, 320); // outside the dialog
+    await expect(o.page.getByRole("dialog")).toHaveCount(0);
+    await o.page.getByTestId("nav-home").click({ timeout: 4000 });
+    await o.page.waitForURL((u) => u.pathname === "/");
+    await o.context.close();
+  });
+
   test("alerts: a person who may not query the data source sees that the labels are hidden", async ({ browser }) => {
     const o = await open(browser);
     await mockStates(o.page, { masked: true });
