@@ -1,0 +1,65 @@
+/* @shared help-link.css */
+/* Extension center: status bar, panes, tables that become cards on a phone, review detail, diff. Controls come from @nebula/ui; tokens only. */
+.ce-page { display: flex; flex-direction: column; gap: var(--nb-obs-gap, 14px); min-width: 0; }
+.ce-stack { display: flex; flex-direction: column; gap: var(--nb-obs-gap, 14px); min-width: 0; }
+.ce-note { margin: 0; color: var(--nb-muted-fg); font-size: var(--nb-text-sm); max-width: 75ch; overflow-wrap: anywhere; }
+.ce-err { margin: 0; color: var(--nb-danger); font-size: var(--nb-text-sm); overflow-wrap: anywhere; }
+.ce-meta { color: var(--nb-muted-fg); font-size: var(--nb-text-xs); }
+.ce-id { color: var(--nb-muted-fg); font-size: var(--nb-text-xs); font-family: var(--nb-font-mono, monospace); overflow-wrap: anywhere; }
+.ce-code { font-family: var(--nb-font-mono, monospace); font-size: var(--nb-text-xs); overflow-wrap: anywhere; margin-right: 4px; }
+.ce-break { word-break: break-all; }
+.ce-key { margin-top: 6px; }
+.ce-h3 { margin: 0; font-size: var(--nb-text-lg); }
+.ce-h4 { margin: 10px 0 4px; font-size: var(--nb-text-base, 1rem); font-weight: 600; }
+.ce-pane { border: 1px solid var(--nb-border); border-radius: var(--nb-radius-lg); background: var(--nb-card); padding: 12px 14px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.ce-sub { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.ce-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.ce-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 12px 24px; }
+.ce-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 10px 14px; }
+.ce-form { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.ce-area { width: 100%; min-height: 4rem; resize: vertical; font-family: inherit; box-sizing: border-box; }
+.ce-mono { font-family: var(--nb-font-mono, monospace); font-size: var(--nb-text-xs); }
+.ce-ack { display: flex; gap: 8px; align-items: flex-start; font-size: var(--nb-text-sm); }
+.ce-secret { display: block; padding: 10px 12px; border: 1px solid var(--nb-border); border-radius: var(--nb-radius); background: var(--nb-muted, transparent); font-family: var(--nb-font-mono, monospace); font-size: var(--nb-text-sm); overflow-wrap: anywhere; user-select: all; }
+.ce-secret:focus-visible, .ce-scroll:focus-visible { outline: 2px solid var(--nb-ring); outline-offset: 1px; }
+.ce-plain { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: var(--nb-text-sm); min-width: 0; }
+.ce-plain > li { overflow-wrap: anywhere; }
+.ce-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.ce-list > li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; border: 1px solid var(--nb-border); border-radius: var(--nb-radius); padding: 6px 10px; }
+.ce-grow { flex: 1; min-width: 12rem; overflow-wrap: anywhere; }
+.ce-line { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.ce-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: 6px 14px; margin: 0; font-size: var(--nb-text-sm); }
+.ce-facts > div { display: flex; flex-direction: column; min-width: 0; } .ce-facts dt { color: var(--nb-muted-fg); font-size: var(--nb-text-xs); } .ce-facts dd { margin: 0; overflow-wrap: anywhere; }
+.ce-wide { grid-column: 1 / -1; }
+.ce-diff { margin: 6px 0 0; display: flex; flex-direction: column; gap: 6px; }
+.ce-diff > div { display: grid; grid-template-columns: minmax(10rem, 14rem) 1fr; gap: 4px 12px; align-items: start; font-size: var(--nb-text-sm); }
+.ce-diff dd { margin: 0; min-width: 0; }
+.ce-findings { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: var(--nb-text-sm); overflow-wrap: anywhere; }
+.ce-comments { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.ce-comments > li { border-left: 3px solid var(--nb-border); padding: 2px 10px; display: flex; flex-direction: column; gap: 2px; font-size: var(--nb-text-sm); }
+.ce-comments > li[data-kind="rejected"] { border-left-color: var(--nb-danger); } .ce-comments > li[data-kind="changes_requested"] { border-left-color: var(--nb-warning, var(--nb-border)); }
+.ce-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ce-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.ce-result { border-top: 1px solid var(--nb-border); padding-top: 8px; display: flex; flex-direction: column; gap: 4px; }
+.ce-detail { gap: 6px; }
+.ce-scroll { overflow-x: auto; border: 1px solid var(--nb-border); border-radius: var(--nb-radius-lg); background: var(--nb-card); }
+.ce-table { width: 100%; border-collapse: collapse; font-size: var(--nb-text-sm); }
+.ce-table th, .ce-table td { padding: var(--nb-obs-cell-y, 4px) 10px; text-align: left; vertical-align: top; }
+.ce-table thead th { font-weight: 600; color: var(--nb-muted-fg); border-bottom: 1px solid var(--nb-border); white-space: nowrap; }
+.ce-table tbody tr + tr > * { border-top: 1px solid var(--nb-border); }
+.ce-name { font-weight: 550; display: flex; flex-direction: column; min-width: 9rem; }
+.ce-acts { white-space: nowrap; text-align: right !important; } .ce-acts .nb-btn + .nb-btn { margin-left: 6px; }
+@media (max-width: 600px) {
+  .ce-pane { padding: 10px; }
+  .ce-diff > div { grid-template-columns: 1fr; }
+  .ce-acts { white-space: normal; }
+  .ce-cards { overflow: visible; border: 0; background: none; }
+  .ce-cards .ce-table, .ce-cards tbody, .ce-cards tr, .ce-cards th, .ce-cards td { display: block; width: auto; }
+  .ce-cards thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .ce-cards tr { border: 1px solid var(--nb-border); border-radius: var(--nb-radius-lg); background: var(--nb-card); padding: 6px 4px; margin-bottom: 10px; }
+  .ce-cards tbody tr + tr > * { border-top: 0; }
+  .ce-cards td[data-label]:not([data-label=""])::before { content: attr(data-label) ": "; color: var(--nb-muted-fg); }
+  .ce-cards th.ce-name { display: flex; }
+  .ce-cards .ce-acts { display: flex; flex-wrap: wrap; gap: 8px; text-align: left !important; }
+  .ce-cards .ce-acts .nb-btn, .ce-actions .nb-btn, .ce-list .nb-btn { min-height: 40px; margin-left: 0; }
+}

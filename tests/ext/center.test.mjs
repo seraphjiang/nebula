@@ -1,0 +1,196 @@
+// Unit tests of the Extension center extension (X45.2e): who sees what (administrator, publisher), plain words for states, permissions, the permission
+// diff and the scan, yank against revoke, form checks, the status line, the API wrapper (paths, idempotency, multipart) and source and manifest rules.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { build } from "esbuild";
+import { mkdtempSync, readFileSync, readdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve, dirname } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const dir = mkdtempSync(join(tmpdir(), "center-unit-"));
+const load = async (entry, name) => {
+  const outfile = join(dir, name + ".mjs");
+  await build({ entryPoints: [join(root, entry)], outfile, bundle: true, format: "esm", platform: "node", logLevel: "silent", external: ["preact", "preact/*", "@nebula/*"] });
+  return import(pathToFileURL(outfile).href);
+};
+const M = await load("extensions/center/web/src/model.ts", "model");
+const S = await load("extensions/center/web/src/store.ts", "store");
+
+test("administrator or publisher is read from the signed-in person", () => {
+  assert.equal(M.isAdmin({ roles: ["admin"] }), true);
+  assert.equal(M.isAdmin({ roles: ["viewer"], scopes: ["read", "admin"] }), true);
+  assert.equal(M.isAdmin({ roles: ["editor"], scopes: ["read", "write"] }), false);
+  assert.equal(M.isAdmin({ roles: [] }), false);
+});
+
+test("states have plain labels and say what happens next", () => {
+  for (const s of ["pending", "verified", "suspended"]) assert.ok(M.publisherStatus(s).label && M.publisherStatus(s).text && !M.publisherStatus(s).label.includes("_"));
+  for (const s of ["submitted", "approved", "changes_requested", "rejected", "published"]) assert.ok(M.submissionState(s).label && !M.submissionState(s).label.includes("_"), s);
+  assert.equal(M.publisherStatus("odd").label, "Unknown");
+  assert.match(M.submissionState("changes_requested").text, /new version/);
+  assert.equal(M.isOpen({ state: "submitted" }), true);
+  assert.equal(M.isOpen({ state: "approved" }), false);
+});
+
+test("permissions are shown in words; powerful and unknown ones are flagged, never hidden", () => {
+  assert.match(M.permissionWord("access:admin").text, /which role/);
+  assert.equal(M.permissionWord("access:admin").risky, true);
+  assert.equal(M.permissionWord("help:viewer").risky, false);
+  assert.equal(M.permissionWord("http:evil.example").text, "Call evil.example over the network");
+  assert.equal(M.permissionWord("datasource:*").text, "Query all data sources");
+  const u = M.permissionWord("acme:erase.delete");
+  assert.equal(u.risky, true);
+  assert.equal(u.id, "acme:erase.delete");
+  assert.match(u.text, /does not know/);
+});
+
+test("the permission diff leads with what needs care and always says something", () => {
+  const rows = M.diffRows({ addedPermissions: ["access:admin"], addedHosts: ["evil.example"], newServer: true, addedProvides: ["nav:x"], addedDependencies: ["acme.dep"], removedPermissions: ["kv"] });
+  assert.deepEqual(rows.map((r) => r.key), ["server", "perm+", "host+", "prov+", "dep+", "perm-"]);
+  assert.equal(rows[0].tone, "danger");
+  assert.equal(rows.at(-1).tone, "success");
+  assert.match(rows[1].items[0], /which role.*access:admin/);
+  assert.deepEqual(M.diffRows(undefined), []);
+  assert.match(M.diffSummary({ first: true }), /First version/);
+  assert.match(M.diffSummary({ previous: "1.0.0", addedHosts: ["h"] }), /1 kind of change that needs care/);
+  assert.match(M.diffSummary({ previous: "1.0.0", addedPermissions: [], addedHosts: [] }), /Nothing new in permissions, hosts or server code since 1\.0\.0/);
+  assert.equal(M.diffSummary(undefined), "");
+});
+
+test("the scan summary names the counts and the tone follows the status", () => {
+  assert.deepEqual(M.scanSummary({ status: "pass", counts: {} }), { tone: "success", text: "No findings." });
+  assert.equal(M.scanSummary({ status: "warn", counts: { medium: 2, low: 1 } }).text, "Findings to read: 2 medium, 1 low.");
+  assert.equal(M.scanSummary({ status: "fail", counts: { high: 1 } }).tone, "danger");
+  assert.equal(M.scanSummary(undefined).text, "No scan result.");
+});
+
+test("yank and revoke are different words with different effects, and the page offers only what the server will take", () => {
+  const live = { version: "1.0.0", digest: "d", publishedAt: "", yanked: false, revoked: false };
+  const yanked = { ...live, yanked: true, yankReason: "bad build", yankedBy: "reviewer" };
+  const revoked = { ...live, revoked: true, revokeReason: "leaks tokens", revokedBy: "reviewer" };
+  assert.match(M.versionState(yanked).text, /Hidden from new installs; installed copies keep running/);
+  assert.match(M.versionState(revoked).text, /Blocked on instances/);
+  assert.notEqual(M.versionState(yanked).label, M.versionState(revoked).label);
+  assert.deepEqual(M.versionActions(live, false), { yank: true, unyank: false, deprecate: true, revoke: true });
+  assert.equal(M.versionActions(yanked, false).unyank, false, "what a reviewer yanked, a publisher cannot bring back");
+  assert.equal(M.versionActions(yanked, true).unyank, true);
+  assert.equal(M.versionActions({ ...yanked, yankedBy: "publisher" }, false).unyank, true);
+  assert.deepEqual(M.versionActions(revoked, true), { yank: false, unyank: false, deprecate: false, revoke: false }, "revoke has no way back");
+});
+
+test("forms are checked before anything is sent, with the field and a sentence that says what to fix", () => {
+  assert.match(M.checkReason("ab"), /at least 3 characters/);
+  assert.equal(M.checkReason(" abc "), "");
+  const ok = { invite: "x", id: "acme", displayName: "Acme", contact: "a@b.c", publicKey: "untrusted comment: minisign public key 1\nRWQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" };
+  assert.equal(M.checkSignup(ok), null);
+  assert.equal(M.checkSignup({ ...ok, invite: " " }).field, "invite");
+  assert.equal(M.checkSignup({ ...ok, id: "Acme!" }).field, "id");
+  assert.equal(M.checkSignup({ ...ok, displayName: "" }).field, "name");
+  assert.equal(M.checkSignup({ ...ok, contact: "" }).field, "contact");
+  assert.equal(M.checkSignup({ ...ok, publicKey: "hello" }).field, "key");
+  assert.match(M.checkPublicKey("untrusted comment: minisign secret key\nRWRTY0Iy"), /secret key/);
+  assert.match(M.checkClaim("acme", "acme"), /ends with a dot/);
+  assert.match(M.checkClaim("other.", "acme"), /start with your publisher id/);
+  assert.equal(M.checkClaim("acme.tools.", "acme"), "");
+  assert.match(M.checkUpload(null, ""), /Choose the \.nebulaext/);
+  assert.match(M.checkUpload({ name: "a.zip", size: 1 }, "x"), /\.nebulaext/);
+  assert.match(M.checkUpload({ name: "a.nebulaext", size: 1 }, ""), /\.minisig/);
+  assert.match(M.checkUpload({ name: "a.nebulaext", size: 1 }, "hello"), /not a signature/);
+  assert.equal(M.checkUpload({ name: "a.nebulaext", size: 1 }, "untrusted comment: x\nRW"), "");
+});
+
+test("the index key line leaves the comment out", () => {
+  assert.equal(M.keyLine("untrusted comment: minisign public key AB\nRWQabc\n"), "RWQabc");
+  assert.equal(M.keyLine("RWQabc"), "RWQabc");
+});
+
+test("the status line says whether this instance serves a center", () => {
+  assert.match(M.statusLine({ kind: "off" }).title, /does not serve a center/);
+  assert.equal(M.statusLine({ kind: "off" }).tone, "warning");
+  assert.match(M.statusLine({ kind: "on" }).title, /serves an extension center/);
+  const on = M.statusLine({ kind: "on", info: { configured: true, serial: 4, extensions: 3, publishers: 1, openSubmissions: 0 } });
+  assert.equal(on.tone, "success");
+  assert.match(on.text, /serial 4: 3 extensions, 1 publisher, 0 open submissions/);
+  const nokey = M.statusLine({ kind: "on", info: { configured: false, serial: 0, extensions: 0, publishers: 2, openSubmissions: 1 } });
+  assert.match(nokey.title, /cannot publish/);
+  assert.match(nokey.text, /center\.index_key_file/);
+  assert.equal(M.statusLine({ kind: "error", text: "boom." }).text, "boom.");
+});
+
+test("server refusals become plain sentences without paths or codes", () => {
+  assert.match(M.said({ code: "center_disabled", status: 404 }).text, /does not serve an extension center/);
+  assert.match(M.said({ code: "signature_invalid", status: 403 }).text, /nebula ext pack --key/);
+  assert.match(M.said({ code: "version_exists", status: 409 }).text, /new version number/);
+  assert.equal(M.said({ code: "x", status: 403, message: "a reviewer cannot approve his own publisher", hint: "ask another administrator" }).text, "A reviewer cannot approve his own publisher. Ask another administrator.");
+  assert.doesNotMatch(M.said({ message: "GET /v1/center {x}", status: 500 }).text, /\/v1\//);
+  assert.equal(M.said({ status: 403 }).text, "You do not have permission for this.");
+});
+
+const fakeCtx = (answer) => {
+  const calls = [];
+  return { calls, ctx: { api: { fetch: async (path, init = {}) => { calls.push({ path, method: init.method ?? "GET", headers: init.headers ?? {}, body: init.body }); const a = answer(path, init.method ?? "GET") ?? { status: 200, body: {} }; return { ok: a.status < 400, status: a.status, json: async () => a.body ?? {} }; } } } };
+};
+
+test("the API wrapper: paths under /v1/center, encoded ids, idempotency keys, bodies", async () => {
+  const { ctx, calls } = fakeCtx(() => ({ status: 200, body: { items: [{ id: "s1" }] } }));
+  const api = S.createApi(ctx);
+  assert.equal((await api.submissions("submitted")).length, 1);
+  await api.submissions();
+  await api.invite({ validitySeconds: 86400 });
+  await api.setStatus("acme", "suspended", "abuse");
+  await api.verifyNamespace("acme.", "dns seen");
+  await api.approve("s/1");
+  await api.requestChanges("s1", "fix it");
+  await api.yank("acme.tool", "1.0.0-beta+1", "bad build");
+  await api.unyank("acme.tool", "1.0.0");
+  await api.deprecate("acme.tool", "1.0.0", "");
+  await api.revoke("acme.tool", "1.0.0", "leaks");
+  await api.retireKey("0123456789ABCDEF");
+  assert.equal(calls[0].path, "/v1/center/submissions?state=submitted");
+  assert.equal(calls[1].path, "/v1/center/submissions");
+  assert.equal(calls[2].path, "/v1/center/invites");
+  assert.deepEqual(JSON.parse(calls[3].body), { status: "suspended", reason: "abuse" });
+  assert.equal(calls[5].path, "/v1/center/submissions/s%2F1/approve");
+  assert.equal(calls[7].path, "/v1/center/extensions/acme.tool/versions/1.0.0-beta%2B1/yank");
+  assert.deepEqual(JSON.parse(calls[9].body), { message: "" });
+  assert.equal(calls[11].method, "DELETE");
+  assert.ok(!calls[0].headers["Idempotency-Key"]);
+  for (const c of calls.slice(2)) assert.ok(c.headers["Idempotency-Key"], c.method + " " + c.path);
+});
+
+test("a submission goes as multipart with the package and the signature text, and no JSON content type", async () => {
+  const { ctx, calls } = fakeCtx(() => ({ status: 201, body: { id: "s1", state: "submitted" } }));
+  const f = new File([new Uint8Array([1, 2, 3])], "acme.tool-1.0.0.nebulaext");
+  await S.createApi(ctx).submit(f, "untrusted comment: x\nRW");
+  const c = calls[0];
+  assert.equal(c.path, "/v1/center/submissions");
+  assert.ok(c.body instanceof FormData);
+  assert.equal(c.body.get("signature"), "untrusted comment: x\nRW");
+  assert.equal(c.body.get("package").name, "acme.tool-1.0.0.nebulaext");
+  assert.equal(c.headers["Content-Type"], undefined);
+});
+
+test("an error body becomes an Error with status and code", async () => {
+  const { ctx } = fakeCtx(() => ({ status: 404, body: { error: { code: "center_disabled", message: "off" } } }));
+  await assert.rejects(() => S.createApi(ctx).me(), (e) => e.status === 404 && e.code === "center_disabled");
+});
+
+test("source and manifest rules", () => {
+  const src = join(root, "extensions/center/web/src");
+  for (const f of readdirSync(src)) {
+    const t = readFileSync(join(src, f), "utf8");
+    assert.doesNotMatch(t, /innerHTML|outerHTML|insertAdjacentHTML|dangerouslySetInnerHTML|document\.write|\beval\(|new Function/, f + " renders publisher text as text");
+    assert.doesNotMatch(t, /(^|[^.\w])fetch\(/, f + " calls the network only through ctx.api.fetch");
+    assert.doesNotMatch(t, /localStorage|sessionStorage|document\.cookie/, f);
+  }
+  const m = JSON.parse(readFileSync(join(root, "extensions/center/nebula.json"), "utf8"));
+  assert.equal(m.id, "nebula.center");
+  assert.equal(m.contributes.nav[0].route, "/center");
+  // the SDK guard refuses every /v1/center call (reads too) without access:admin; the server then decides by the signed-in person
+  assert.ok(m.permissions.includes("access:admin"));
+  assert.equal(m.contributes.nav[0].adminOnly, undefined, "publishers who are not administrators need the page too");
+  const help = readFileSync(join(root, "extensions/center/web/help/center.md"), "utf8");
+  for (const s of m.contributes.help[0].sections) assert.ok(help.includes(`{#${s.id}}`), "help has section " + s.id);
+});

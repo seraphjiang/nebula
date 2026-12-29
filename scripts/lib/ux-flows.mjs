@@ -228,6 +228,7 @@ export const SCREENS = [
   { name: "workflows", path: "/workflows", wait: "[data-testid=wf-table]" },
   { name: "workflow-editor", path: "/workflows/refresh-latency", wait: "[data-testid=outline]" },
   { name: "jobs", path: "/jobs", wait: "[data-testid=jb-table]" },
+  { name: "center", path: "/center", wait: "[data-testid=center-status]" },
   { name: "migrate-wizard", path: "/migrate", act: async (p) => { await p.locator("[data-testid=new-migration]").first().click(); await p.locator("[data-testid=name]").waitFor(); await p.waitForTimeout(400); } },
   { name: "palette", path: "/", act: async (p) => { await p.keyboard.press("Control+k"); await p.waitForTimeout(500); } },
   { name: "agent-panel", path: "/", act: async (p) => { await p.locator("button[aria-label='Open agent panel']").click(); await p.waitForTimeout(700); } },
