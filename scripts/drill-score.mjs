@@ -108,7 +108,8 @@ export function score({ steps, answer, key }) {
 // network fetch), a bad Bash command by the first rule it matches (pointer/token, control-port, network fetch, file write, file read, other shell), else "unrecognised".
 // A problem never echoes more than SNIPPET characters of the offending input (it could hold a token).
 const SNIPPET = 20;
-const DRIVER = /^node scripts\/drill\/cli\.mjs \d+ (?:look|click|type|key|back|wait|say|answer)(?:\s[^;&|`<>$\n]*)?$/;
+// Quote-aware (X25.drill-5f): a `;`, `|`, `&`, `<` or `>` inside a closed "..." or '...' is text for the driver, not a chain (`answer cause="gateway; deploy"`). A backtick, `$`, backslash or newline is never allowed, quoted or not (inside double quotes the shell would still expand it).
+const DRIVER = /^node scripts\/drill\/cli\.mjs \d+ (?:look|click|type|key|back|wait|say|answer)(?:\s(?:[^;&|`<>$\n"'\\]|"[^"`$\\\n]*"|'[^'\n]*')*)?$/;
 const DRIVER_START = /^node (?:\S*\/)?scripts\/drill\/cli\.mjs\b/; // any path to the driver CLI: a path other than the pinned one is "not a driver command"
 const TOOL_KIND = [
   ["file read", /^(?:Read|Glob|Grep|NotebookRead|LS)$/],
@@ -156,7 +157,7 @@ export function auditTranscript(text, { playerDir } = {}) {
       return add(`${kind}, tool ${tool.slice(0, SNIPPET)} is not allowed`, input);
     }
     if (driver.test(input)) return;
-    if (DRIVER_START.test(input)) return add(/[;&|`<>$\n]/.test(input) ? "driver call chained with a shell construct" : "not a driver command", input);
+    if (DRIVER_START.test(input)) return add(/[;&|`<>$\n\\]/.test(input.replace(/"[^"`$\\\n]*"|'[^'\n]*'/g, "")) || /[`$\\\n]/.test(input) ? "driver call chained with a shell construct" : "not a driver command", input);
     add(AUDIT_RULES.find(([, re]) => re.test(input))?.[0] ?? "unrecognised tool line", input);
   });
   return problems;

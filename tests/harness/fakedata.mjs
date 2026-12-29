@@ -35,8 +35,8 @@ export function runPPL(text, docs) {
     let m;
     if ((m = /^where\s+`?([\w@.]+)`?\s*=\s*'([^']*)'$/i.exec(c))) rows = rows.filter((d) => String(d[m[1]]) === m[2]);
     else if ((m = /^where\s+`?([\w@.]+)`?\s*!=\s*'([^']*)'$/i.exec(c))) rows = rows.filter((d) => String(d[m[1]]) !== m[2]);
-    else if (/^where\s+like\(lower\(`?[\w@.]+`?\),\s*'%[^']*%'\)(\s+or\s+like\(lower\(`?[\w@.]+`?\),\s*'%[^']*%'\))*$/i.test(c)) { // like(lower(f), '%a%') or like(lower(f), '%b%'): any word, any case
-      const alts = c.replace(/^where\s+/i, "").split(/\s+or\s+/i).map((x) => /^like\(lower\(`?([\w@.]+)`?\),\s*'%([^']*)%'\)$/i.exec(x));
+    else if (/^where\s+like\(`?[\w@.]+`?,\s*'%[^']*%'\)(\s+or\s+like\(`?[\w@.]+`?,\s*'%[^']*%'\))*$/i.test(c)) { // like(f, '%a%') or like(f, '%b%'): any word, any case (OpenSearch's like ignores case)
+      const alts = c.replace(/^where\s+/i, "").split(/\s+or\s+/i).map((x) => /^like\(`?([\w@.]+)`?,\s*'%([^']*)%'\)$/i.exec(x));
       rows = rows.filter((d) => alts.some((a) => String(d[a[1]] ?? "").toLowerCase().includes(a[2].toLowerCase())));
     }
     else if ((m = /^where\s+like\(`?([\w@.]+)`?,\s*'%([^']*)%'\)$/i.exec(c))) rows = rows.filter((d) => String(d[m[1]] ?? "").toLowerCase().includes(m[2].toLowerCase()));

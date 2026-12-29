@@ -203,3 +203,22 @@ test("the editor's csrf cookie is injected next to the session cookie, and redac
   assert.match(out, /nebula_csrf=\[redacted\]/); // sent with the page request, and never shown
   assert.ok(!out.includes(CSRF) && !readFileSync(join(outDir, "steps.jsonl"), "utf8").includes(CSRF));
 });
+
+test("X25.dr-6: look lists at most 60 controls and says how many more there are; the rest are clicked by their text", async () => {
+  const { run } = await boot();
+  const out = await run("look");
+  assert.equal((out.match(/^\d+\. \[/gm) ?? []).length, 60);
+  assert.match(out, /\.\.\. \d+ more controls are not listed; click one by the text it shows/);
+  assert.match(out, /Open list/, "the controls at the top of the page are the ones kept");
+  assert.match(await run("click", "Row link 77"), /clicked/);
+});
+
+test("X25.dr-6: a number from an older look whose control is gone says so at once instead of waiting for a timeout", async () => {
+  const { run } = await boot();
+  const out = await run("look");
+  const open = out.match(/(\d+)\. \[button\] Open list/)[1], swap = out.match(/(\d+)\. \[button\] Swap the page/)[1];
+  assert.match(await run("click", swap), /clicked/);
+  const t0 = Date.now();
+  assert.match(await run("click", open), /error: ref \d+ is from an older look/);
+  assert.ok(Date.now() - t0 < 2000, "no 4 s timeout");
+});

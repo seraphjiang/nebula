@@ -28,7 +28,7 @@ export function changesReq(b: Backend, source: string, words: string[], service?
   const src = validSource(b, source) ? source : null, ws = cleanWords(words), n = Math.max(1, Math.min(50, Math.floor(limit)));
   if (!src || (service && !validService(service))) return null;
   if (b === "opensearch") {
-    const likes = ws.map((w) => `like(lower(body), ${stringLiteral("%" + w + "%")})`).join(" or ");
+    const likes = ws.map((w) => `like(body, ${stringLiteral("%" + w + "%")})`).join(" or ");
     return { language: "ppl", timeField: "@timestamp", maxRows: n, text: [`source=${src}`, `where ${likes}`, ...(service ? [`where service = ${stringLiteral(service)}`] : []), "sort - @timestamp", `head ${n}`, "fields @timestamp, service, body"].join(" | ") };
   }
   const params: Record<string, string> = {};
@@ -55,10 +55,12 @@ export function relation(change: number, at: number): string {
   return m < 1 ? d : `${d} ${change <= at ? "before" : "after"}`;
 }
 
-export interface Found { changes: Change[]; datasource: string; source: string }
+/** What the look for changes found. `none`, `nosource` and `failed` are said in words by the strip: an empty answer is never a vanished one. */
+export interface Looked { status: "found" | "none" | "nosource" | "failed"; changes: Change[]; /** "all": nothing changed for the service asked about, these are other services. */ scope: "service" | "all"; service?: string; datasource?: string; source?: string; words: string[]; reason?: string }
 interface Ds { id: string; name: string; type: string; default?: boolean }
-/** Look for change lines in the logs data source (the one set in "changes.config", else the default or first OpenSearch or ClickHouse source). Never throws: no logs source, no permission or a failed query is "nothing to show". */
-export async function findChanges(ctx: ExtensionContext, range: { from: string; to: string }, service?: string, prefer?: { datasource?: string; source?: string }): Promise<Found | null> {
+/** Look for change lines in the logs data source (the one set in "changes.config", else the default or first OpenSearch or ClickHouse source). Asks about one service first; when that service has none, asks about every service, because a change of one service explains the alert of another. Never throws. */
+export async function findChanges(ctx: ExtensionContext, range: { from: string; to: string }, service?: string, prefer?: { datasource?: string; source?: string }): Promise<Looked> {
+  const words = DEFAULT_WORDS;
   try {
     const list = (await ctx.data.listDatasources()) as Ds[];
     const usable = list.filter((d) => d.type === "opensearch" || d.type === "clickhouse");
@@ -66,14 +68,21 @@ export async function findChanges(ctx: ExtensionContext, range: { from: string; 
     try { const p = await readPref<Partial<Config>>(ctx, "changes.config"); if (p && typeof p === "object") cfg = p; } catch { /* a setting is a convenience */ }
     const want = prefer?.datasource || cfg.datasource;
     const ds = usable.find((d) => d.id === want || d.name === want) ?? usable.find((d) => d.default) ?? usable[0];
-    if (!ds) return null;
+    const w = cleanWords(cfg.words);
+    if (!ds) return { status: "nosource", changes: [], scope: "all", words: w };
     const b = ds.type as Backend, pick = prefer?.source || cfg.source, source = pick && validSource(b, pick) ? pick : LOGS[b];
-    const req = changesReq(b, source, cleanWords(cfg.words), service);
-    if (!req) return null;
-    const r = await ctx.api.fetch("/v1/query", { method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
-      body: JSON.stringify({ datasource: ds.id, language: req.language, text: req.text, maxRows: req.maxRows, timeRange: range, ...(req.timeField ? { timeField: req.timeField } : {}), ...(req.params ? { params: req.params } : {}) }) });
-    if (!r.ok) return null;
-    const j = (await r.json()) as { frames?: Frame[] };
-    return { changes: changeRows(j.frames?.[0]), datasource: ds.id, source };
-  } catch { return null; }
+    const ask = async (svc?: string): Promise<Change[] | string> => {
+      const req = changesReq(b, source, w, svc);
+      if (!req) return "the log source or service name is not a plain name";
+      const r = await ctx.api.fetch("/v1/query", { method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
+        body: JSON.stringify({ datasource: ds.id, language: req.language, text: req.text, maxRows: req.maxRows, timeRange: range, ...(req.timeField ? { timeField: req.timeField } : {}), ...(req.params ? { params: req.params } : {}) }) });
+      if (!r.ok) return r.status === 403 || r.status === 401 ? "you may not query this data source" : `the data source answered ${r.status}`;
+      return changeRows(((await r.json()) as { frames?: Frame[] }).frames?.[0]);
+    };
+    const base = { datasource: ds.id, source, words: w, service };
+    if (service) { const one = await ask(service); if (typeof one === "string") return { ...base, status: "failed", changes: [], scope: "service", reason: one }; if (one.length) return { ...base, status: "found", changes: one, scope: "service" }; }
+    const all = await ask();
+    if (typeof all === "string") return { ...base, status: "failed", changes: [], scope: "all", reason: all };
+    return { ...base, status: all.length ? "found" : "none", changes: all, scope: "all" };
+  } catch (e) { return { status: "failed", changes: [], scope: "all", words, reason: e instanceof Error ? e.message : "an unexpected error" }; }
 }

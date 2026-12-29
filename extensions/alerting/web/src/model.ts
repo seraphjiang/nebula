@@ -200,3 +200,35 @@ export function beganAt(sinceIso: string, forDuration?: string): number | null {
   const t = Date.parse(sinceIso), m = /^(\d+)([smh])$/.exec(forDuration ?? "");
   return Number.isFinite(t) && m ? t - Number(m[1]) * { s: 1e3, m: 6e4, h: 36e5 }[m[2] as "s" | "m" | "h"] : null;
 }
+
+const HOLDS: Record<string, (v: number, x: number) => boolean> = { gt: (v, x) => v > x, gte: (v, x) => v >= x, lt: (v, x) => v < x, lte: (v, x) => v <= x, eq: (v, x) => v === x, ne: (v, x) => v !== x };
+/** When the condition began to hold: the start of the unbroken run of samples that meet it and end at the last sample, over every series of the rule's own query. Null when it does not hold at the end or the condition is not a plain comparison. */
+export function onsetOf(series: { points: { t: number; v: number }[] }[], cond: { op?: string; value?: number } | undefined): number | null {
+  const holds = cond?.op ? HOLDS[cond.op] : undefined;
+  if (!holds || typeof cond?.value !== "number") return null;
+  let best: number | null = null;
+  for (const s of series) {
+    const p = s.points; let i = p.length - 1;
+    if (i < 0 || !holds(p[i]!.v, cond.value)) continue;
+    while (i > 0 && holds(p[i - 1]!.v, cond.value)) i--;
+    if (best === null || p[i]!.t < best) best = p[i]!.t;
+  }
+  return best;
+}
+
+export interface Fr { fields: { name: string; type: string }[]; values: unknown[][] }
+/** The (time, value) points of every numeric column of time series frames, in order. */
+export function pointsOf(frames: Fr[]): { points: { t: number; v: number }[] }[] {
+  const out: { points: { t: number; v: number }[] }[] = [];
+  for (const f of frames) {
+    const ti = f.fields.findIndex((x) => x.type === "time");
+    if (ti < 0) continue;
+    f.fields.forEach((x, c) => {
+      if (c === ti || x.type !== "number") return;
+      const points: { t: number; v: number }[] = [];
+      f.values[ti]!.forEach((tv, r) => { const t = typeof tv === "number" ? tv : Date.parse(String(tv)), v = Number(f.values[c]![r]); if (Number.isFinite(t) && Number.isFinite(v)) points.push({ t, v }); });
+      out.push({ points });
+    });
+  }
+  return out;
+}

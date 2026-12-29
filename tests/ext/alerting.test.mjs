@@ -137,7 +137,7 @@ test("source and manifest rules", () => {
   const m = JSON.parse(readFileSync(join(root, "extensions/alerting/nebula.json"), "utf8"));
   assert.equal(m.id, "nebula.alerting");
   assert.equal(m.contributes.nav[0].route, "/alerting");
-  assert.deepEqual(m.permissions, ["alerts:read", "alerts:write", "alerts:silence", "datasource:opensearch", "datasource:clickhouse", "kv", "help:viewer"]); // X25.dr-2: the change strip reads log lines (OpenSearch, ClickHouse) and keeps its source setting
+  assert.deepEqual(m.permissions, ["alerts:read", "alerts:write", "alerts:silence", "datasource:opensearch", "datasource:clickhouse", "datasource:prometheus", "kv", "help:viewer"]); // X25.dr-2/dr-5: the change strip reads log lines (OpenSearch, ClickHouse) and keeps its source setting; "began" reads the rule's own query (Prometheus)
   assert.ok(!m.permissions.includes("access:admin") && !m.permissions.some((p) => p === "alerts:admin"), "no admin permission");
   assert.notEqual(m.coreExtension, true, "not installed by default");
   const help = readFileSync(join(root, "extensions/alerting/web/help/alerting.md"), "utf8");
@@ -188,4 +188,22 @@ test("X25.dr-4: the condition began before the alert fired by the wait the rule 
   assert.equal(M.beganAt(since, "1h"), Date.parse("2026-12-29T06:30:00Z"));
   assert.equal(M.beganAt(since, undefined), null);
   assert.equal(M.beganAt("nonsense", "5m"), null);
+});
+
+test("X25.dr-5: the condition began where the unbroken run that ends at the last sample starts, in the earliest series; a broken or absent run is null", () => {
+  const pts = (...v) => ({ points: v.map((x, i) => ({ t: 1000 * i, v: x })) });
+  assert.equal(M.onsetOf([pts(0, 0, 0.2, 0.3, 0.4)], { op: "gt", value: 0.1 }), 2000);
+  assert.equal(M.onsetOf([pts(0.5, 0, 0.2, 0.3)], { op: "gt", value: 0.1 }), 2000, "an earlier spike that ended does not count");
+  assert.equal(M.onsetOf([pts(0.5, 0.6, 0), pts(0, 0.2, 0.3)], { op: "gt", value: 0.1 }), 1000, "the earliest of the series that hold at the end");
+  assert.equal(M.onsetOf([pts(0.5, 0.6, 0)], { op: "gt", value: 0.1 }), null, "not holding at the end");
+  assert.equal(M.onsetOf([pts(5, 4, 1)], { op: "lt", value: 3 }), 2000);
+  assert.equal(M.onsetOf([pts(1, 1)], { op: "weird", value: 1 }), null);
+  assert.equal(M.onsetOf([], { op: "gt", value: 1 }), null);
+});
+
+test("X25.dr-5: samples are read from time and number columns; text columns and rows without a time or a number are skipped", () => {
+  const f = { fields: [{ name: "time", type: "time" }, { name: "value", type: "number" }, { name: "job", type: "string" }], values: [[1000, "2026-12-29T08:00:00Z", "nonsense", 4000], [1, 2, 3, "x"], ["a", "b", "c", "d"]] };
+  const p = M.pointsOf([f]);
+  assert.equal(p.length, 1);
+  assert.deepEqual(p[0].points, [{ t: 1000, v: 1 }, { t: Date.parse("2026-12-29T08:00:00Z"), v: 2 }]);
 });

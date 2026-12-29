@@ -10,7 +10,7 @@ import { ChangesStrip } from "../../../_shared/src/changes-strip";
 import { windowAround } from "../../../_shared/src/changes";
 import { logsLink, tracesLink } from "../../../_shared/src/links-lite";
 import {
-  ATTENTION, FOR_CHOICES, OP_CHOICES, REDUCE_CHOICES, SEVERITY, SILENCE_HOURS, WINDOW_CHOICES, checkPause, checkRule, checkSilence, conditionText, emptyRule, groupState, instanceState, coverage, INTERVALS, alertIdentities, checkGroup, newRuleOff, identityLabel, alertService, beganAt, type Identity,
+  ATTENTION, FOR_CHOICES, OP_CHOICES, REDUCE_CHOICES, SEVERITY, SILENCE_HOURS, WINDOW_CHOICES, checkPause, checkRule, checkSilence, conditionText, emptyRule, groupState, instanceState, coverage, INTERVALS, alertIdentities, checkGroup, newRuleOff, identityLabel, alertService, beganAt, onsetOf, type Identity,
   labelsText, needsApproval, prefill, queryText, ruleInput, ruleState, said, stamp, until, type AlertEvent, type Can, type Group, type Instance, type Rule, type RuleForm, type Said, type Silence,
 } from "./model";
 import type { Api } from "./store";
@@ -59,6 +59,16 @@ function HistoryDialog({ rule, api, onClose }: { rule: Rule; api: Api; onClose: 
 }
 
 // ---------- alerts ----------
+
+/** When the condition began to hold (X25.dr-5): read from the rule's own query over the hours before the alert fired; when that cannot be read, the firing time less the wait the rule asks for. */
+function Began({ api, rule, since, fallback }: { api: Api; rule: Rule; since: string; fallback: number | null }) {
+  const [t, setT] = useState<number | null | undefined>(undefined);
+  useEffect(() => { let live = true; const s = Date.parse(since); (Number.isFinite(s) ? api.samples(rule, s).then((x) => onsetOf(x, rule.condition), () => null) : Promise.resolve(null)).then((v) => { if (live) setT(v); }); return () => { live = false; }; }, [rule.id, since]);
+  const at = t ?? fallback;
+  if (t === undefined || at === null) return null;
+  const word = t !== null ? "from the rule's own query" : `the rule waits ${rule.for} before it fires`;
+  return <span class="al-sub" data-testid="began">{`Condition true from about ${stamp(new Date(at).toISOString()).replace(" UTC", "")} UTC (${word})`}</span>;
+}
 
 /** The service an alert is about, with the pages that show it (X25.dr-2): what the rule watches is one click from its traces, metrics and logs. */
 function Related({ svc, since, query, go }: { svc: string; since: string; query?: string; go: (path: string) => void }) {
@@ -117,7 +127,7 @@ function AlertsTab({ data, can, api, reload, go, toTab }: { data: Data; can: Can
                 <th scope="row" class="al-name">{r?.name ?? i.rule}{r && <span class="al-sub">{conditionText(r)}</span>}{svc && <Related svc={svc} since={i.since} query={r?.expr?.kind === "query" ? r.expr.query : undefined} go={go} />}</th>
                 <td data-label="State"><Badge tone={st.tone} dot>{st.label}</Badge>{muted && <> <Badge>Notices muted</Badge></>}<span class="al-sub">{i.ack ? <span data-testid="acked">Acknowledged by {i.ack.by}{i.ack.note ? `: ${i.ack.note}` : ""}</span> : st.text}</span></td>
                 <td data-label="Labels">{i.masked ? <span class="al-note">Hidden: you may not query this data source</span> : labelsText(i.labels) || <span class="al-note">None</span>}</td>
-                <td data-label="Since"><span title={stamp(i.since)} data-testid="since">{stamp(i.since)}</span><span class="al-sub" data-testid="since-ago">{ago(i.since)}</span>{began !== null && <span class="al-sub" data-testid="began">{`Condition true from about ${stamp(new Date(began).toISOString()).replace(" UTC", "")} UTC (it must hold ${r!.for} first)`}</span>}</td>
+                <td data-label="Since"><span title={stamp(i.since)} data-testid="since">{stamp(i.since)}</span><span class="al-sub" data-testid="since-ago">{ago(i.since)}</span>{r && i.state === "firing" && <Began api={api} rule={r} since={i.since} fallback={began} />}</td>
                 <td class="al-acts">
                   {can.write && i.state === "firing" && !i.ack && <Button size="sm" variant="outline" onClick={() => setAck(i)} aria-label={`Acknowledge ${r?.name ?? i.rule}`} data-testid={`ack-${i.fingerprint}`}>Acknowledge</Button>}
                   {r && <> <Button size="sm" variant="ghost" onClick={() => setHist(r)} aria-label={`History of ${r.name}`} data-testid={`history-${r.id}`}>History</Button></>}

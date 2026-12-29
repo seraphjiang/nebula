@@ -10,3 +10,4 @@
 .ch-link { color: var(--nb-link); }
 @media (max-width: 640px) { .ch-link { display: inline-flex; align-items: center; min-height: 40px; } }
 @media (min-width: 641px) and (pointer: fine) { .ch-link { display: inline-flex; align-items: center; min-height: 24px; } }
+.ch-none { margin: 4px 0 0; color: var(--nb-muted-fg); overflow-wrap: anywhere; }

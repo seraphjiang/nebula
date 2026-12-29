@@ -21,7 +21,7 @@ import { ALLOW_LOOPBACK } from "../harness/fakedata.mjs";
 
 test.use({ allowedErrors: { any: [/\b40[0134]\b/, /\b409\b/, /\b422\b/, /\b500\b/, /Failed to load resource/] } });
 
-const FULL = ["alerts:read", "alerts:write", "alerts:silence", "datasource:opensearch", "datasource:clickhouse", "kv", "help:viewer"];
+const FULL = ["alerts:read", "alerts:write", "alerts:silence", "datasource:opensearch", "datasource:clickhouse", "datasource:prometheus", "kv", "help:viewer"];
 let srv, prom, os, token, seed;
 const call = async (url, tok, method, path, body) => {
   const r = await fetch(url + path, { method, headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json", "Idempotency-Key": Math.random().toString(36).slice(2) }, body: body && JSON.stringify(body) });
@@ -97,7 +97,7 @@ test.describe("Alerting", () => {
     const x = (exts.items ?? exts).find((e) => e.id === "nebula.alerting");
     expect(x).toBeTruthy();
     expect(x.core ?? false).toBe(false);
-    expect([...(x.requestedPermissions ?? x.permissions ?? [])].sort()).toEqual(["alerts:read", "alerts:silence", "alerts:write", "datasource:clickhouse", "datasource:opensearch", "help:viewer", "kv"]);
+    expect([...(x.requestedPermissions ?? x.permissions ?? [])].sort()).toEqual(["alerts:read", "alerts:silence", "alerts:write", "datasource:clickhouse", "datasource:opensearch", "datasource:prometheus", "help:viewer", "kv"]);
   });
 
   test("X25.p12-01: the Alerts tab does not say nothing is firing while a group waits for approval or none exists", async ({ browser }, testInfo) => {
@@ -165,6 +165,9 @@ test.describe("Alerting", () => {
     test(`X25.dr-2/dr-4: a firing alert names its service with links, shows what changed just before, and says when it began (${scheme} ${width})`, async ({ browser }, testInfo) => {
       const o = await open(browser, "/alerting", { scheme, width });
       await mockStates(o.page);
+      // the rule's own query over the hours before: fine until 25 minutes ago, then the condition (below 1) holds to the end
+      const onset = Math.floor((Date.now() - 25 * 60000) / 60000) * 60000;
+      await o.page.route(/\/v1\/query$/, (r) => { const b = r.request().postDataJSON(); if (b.language !== "promql") return r.fallback(); const t = Array.from({ length: 41 }, (_, i) => onset - 15 * 60000 + i * 60000); return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ frames: [{ fields: [{ name: "time", type: "time" }, { name: "value", type: "number" }], values: [t, t.map((x) => (x < onset ? 1 : 0))] }] }) }); });
       await go(o, "/alerting");
       await expect(o.page.getByTestId("al-row").first()).toBeVisible();
       const row = o.page.locator('[data-testid=al-row][data-state=firing]');
@@ -176,14 +179,15 @@ test.describe("Alerting", () => {
       await expect(row.getByTestId("since")).toHaveText(/^\d{4}-\d\d-\d\d \d\d:\d\d UTC$/);
       await expect(row.getByTestId("since-ago")).toHaveText("20 min ago");
       await expect(row.getByTestId("began")).toContainText("Condition true from about");
-      await expect(row.getByTestId("began")).toContainText("it must hold 5m first");
+      await expect(row.getByTestId("began")).toContainText("from the rule's own query");
+      await expect(row.getByTestId("began")).toContainText(new Date(onset).toISOString().slice(0, 16).replace("T", " ").replace(/^\d{4}-\d\d-\d\d /, "").replace(/^/, ""));
       // what changed: the deploy line found in the logs, with how long before the alert it was
       const strip = o.page.getByTestId("changes");
       await expect(strip).toBeVisible();
       await expect(strip.getByTestId("change")).toHaveCount(1);
       await expect(strip.getByTestId("change")).toContainText("deployed checkout v2.14.0");
       await expect(strip.getByTestId("change")).toContainText("2 min before");
-      expect(os.requests.filter((r) => r.path === "/_plugins/_ppl").some((r) => /like\(lower\(body\), '%deploy%'\)/.test(String(r.body.query)) && /where service = 'checkout'/.test(String(r.body.query)))).toBe(true);
+      expect(os.requests.filter((r) => r.path === "/_plugins/_ppl").some((r) => /like\(body, '%deploy%'\)/.test(String(r.body.query)) && /where service = 'checkout'/.test(String(r.body.query)))).toBe(true);
       await noSideways(o.page);
       await checkA11y(o.page, testInfo);
       await o.context.close();

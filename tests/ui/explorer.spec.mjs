@@ -289,6 +289,34 @@ test.describe("Explorer (fake OpenSearch)", () => {
     });
   }
 
+  test("X25.dr-7/dr-8: oldest first stays on offer after a field search and for typed PPL that only filters; a bare word that matches no message line is explained", async ({ browser }) => {
+    const { page, context } = await open(browser, env.srv);
+    await runCommand(page, X("set-range"), { from: "now-1h", to: "now" });
+    await runCommand(page, X("set-query"), { datasource: "fake-logs", text: "service:checkout" });
+    await runCommand(page, X("set-mode"), { mode: "search" });
+    await page.getByTestId("options").click();
+    await page.getByRole("spinbutton", { name: "Row limit" }).fill("5"); await page.getByRole("spinbutton", { name: "Row limit" }).blur();
+    await runCommand(page, X("run"));
+    await expect(page.getByTestId("coverage-order")).toHaveText("Show oldest first"); // a field search that is capped
+    // the same after the person runs a typed PPL search that only filters rows
+    await runCommand(page, X("set-query"), { text: "source=otel-logs-demo | where service = 'checkout'", language: "ppl" });
+    await runCommand(page, X("run"));
+    await expect(page.getByTestId("coverage-order")).toBeVisible();
+    await page.getByTestId("coverage-order").click();
+    await expect.poll(() => fake.requests.filter((r) => r.path === "/_plugins/_ppl").some((r) => /where service = 'checkout' \| sort \+ @timestamp$/.test(String(r.body.query)))).toBe(true);
+    // PPL that cuts rows is left as written: no button
+    await runCommand(page, X("set-query"), { text: "source=otel-logs-demo | head 3", language: "ppl" });
+    await runCommand(page, X("run"));
+    await expect(page.getByTestId("coverage-order")).toHaveCount(0);
+    // a bare word is searched in the message text only, and an empty result says so
+    await runCommand(page, X("set-query"), { text: "service:checkout NOSUCHWORD" });
+    await runCommand(page, X("set-mode"), { mode: "search" });
+    await runCommand(page, X("run"));
+    await expect(page.getByTestId("free-text-hint")).toContainText('"NOSUCHWORD" is searched in the message text only');
+    await expect(page.getByTestId("free-text-hint")).toContainText("field:value");
+    await context.close();
+  });
+
   test("a viewer (no query scope) gets the server's refusal shown as a plain message, not a crash", async ({ browser }) => {
     const { page, context } = await openOn(browser, env.srv.url, "viewer", "acme", "/explorer");
     await page.getByTestId("explorer").waitFor();

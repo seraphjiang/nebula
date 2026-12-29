@@ -3,7 +3,7 @@
 // and create on each rule, group and silence). Nothing here keeps a credential; errors become words in model.said().
 import type { AlertRuleInput, ExtensionContext, SilenceInput } from "@nebula/sdk";
 import type { AlertEvent, Can, Group, Identity, Instance, Rule, Silence } from "./model";
-import { isAdmin } from "./model";
+import { isAdmin, pointsOf, type Fr } from "./model";
 
 type Json = Record<string, unknown>;
 const e = encodeURIComponent;
@@ -30,6 +30,14 @@ export function createApi(ctx: ExtensionContext) {
   const refused = (x: unknown) => /needs the "alerts:/.test(String((x as Error)?.message ?? ""));
   return {
     ctx,
+    /** The samples of a rule's own query in the hours before an alert fired, for "when did it begin" (a range query, nothing stored). */
+    async samples(r: { expr: { datasource?: string; query?: string; kind?: string } }, sinceMs: number): Promise<{ points: { t: number; v: number }[] }[]> {
+      if (r.expr.kind !== "query" || !r.expr.datasource || !r.expr.query) return [];
+      const res = await ctx.api.fetch("/v1/query", { method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
+        body: JSON.stringify({ datasource: r.expr.datasource, language: "promql", text: r.expr.query, mode: "range", step: "1m", timeRange: { from: new Date(sinceMs - 6 * 36e5).toISOString(), to: new Date(sinceMs + 5 * 6e4).toISOString() } }) });
+      if (!res.ok) return [];
+      return pointsOf(((await res.json()) as { frames?: Fr[] }).frames ?? []);
+    },
     /** What this extension may do, found by asking for something that does not exist: the host refuses before any request when the permission is missing. */
     async can(): Promise<Can> {
       const a = ctx.alerts;

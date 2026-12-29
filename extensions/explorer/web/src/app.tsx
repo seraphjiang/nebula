@@ -11,7 +11,7 @@ import type { ExtensionContext } from "@nebula/sdk";
 import { plural } from "../../../_shared/src/count";
 import { HelpLink } from "../../../_shared/src/help-link";
 import { JourneyStrip } from "../../../_shared/src/journey-strip";
-import { WIDE_RANGE, fieldStats, plain, serviceOf, shapeOf, spanRows } from "./logic";
+import { WIDE_RANGE, canOrder, freeWords, fieldStats, plain, serviceOf, shapeOf, spanRows } from "./logic";
 import { DocTable, Events, ViewToggle } from "./events";
 import { QueryBar } from "./querybar";
 import type { Explorer, State } from "./store";
@@ -78,7 +78,7 @@ function CoverageLine({ x, st }: { x: Explorer; st: State }) {
   if (!c) return null;
   const span = (st.hist?.to ?? 0) - (st.hist?.from ?? 0);
   const n = (v: number) => v.toLocaleString();
-  const can = st.mode === "search" && st.lang === "ppl"; // only a plain search is ordered by the page; typed PPL and SQL keep the order they were written in
+  const can = canOrder(st.lang, st.mode, st.compiled.text); // a search that only filters rows is ordered by the page; PPL that cuts or aggregates, and SQL, keep the order they were written in
   const which = can ? (st.order === "oldest" ? "oldest " : "newest ") : "";
   const lead = c.capped ? `Showing ${can ? "the " : ""}${which}${n(c.shown)}${c.total !== null ? ` of ${n(c.total)}` : ""} events. The row limit (${n(st.maxRows)}) hides the rest.` : `${n(c.shown)} event${c.shown === 1 ? "" : "s"}, all shown.`;
   const range = c.first !== null && c.last !== null ? ` First match in ${fmtTime(c.first, span)} to ${fmtTime(c.first + c.width, span)}, latest in ${fmtTime(c.last - c.width, span)} to ${fmtTime(c.last, span)}.` : "";
@@ -161,11 +161,13 @@ function Spans({ frame }: { frame: Frame }) {
 function NoResults({ x, st }: { x: Explorer; st: State }) {
   const pills = st.mode === "search" ? st.text.trim() : "";
   const days = st.alt;
+  const free = st.mode === "search" ? freeWords(st.text) : [];
   return (
     <div class="ex-noresults" data-testid="no-results">
       <EmptyState icon="inbox" title="No events match"
         description={<>{pills ? <>Nothing matches <code class="ex-code">{pills}</code> in {the(rangeLabel(st.range))}.</> : <>Nothing arrived in {the(rangeLabel(st.range))}.</>}{days ? <> The same search finds <b data-testid="alt-count">{days.count.toLocaleString()}</b> in the last {days.label}.</> : null}</>}
         actions={<>
+          {free.length > 0 && <p class="ex-hint nb-hint" data-testid="free-text-hint">{free.map((w) => `"${w}"`).join(", ")} {free.length === 1 ? "is" : "are"} searched in the message text only, not in fields. To search a field, write field:value, for example severity_text:ERROR.</p>}
           {(days || st.range.from !== WIDE_RANGE.from) && <Button data-testid="widen" onClick={() => x.setRange(WIDE_RANGE)}>Widen to last 24 hours</Button>}
           {pills && st.text.trim().includes(" ") && <Button variant="outline" size="sm" data-testid="drop-last" onClick={() => void x.runText(st.text.trim().split(/\s+/).slice(0, -1).join(" "))}>Remove the last term</Button>}
           {pills && <Button variant="outline" size="sm" data-testid="clear-search" onClick={() => void x.runText("")}>Clear the search</Button>}

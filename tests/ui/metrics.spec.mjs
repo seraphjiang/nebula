@@ -54,7 +54,7 @@ test.describe("Metrics (fake Prometheus)", () => {
   test("X25.dr-2: Metrics shows the deploys found in the logs near this time (from the logs data source), nothing when there is no logs source", async ({ browser, a11y }) => {
     const none = await open(browser, env.srv);
     await expect(none.page.getByTestId("metrics-chart")).toBeVisible();
-    await expect(none.page.getByTestId("changes")).toHaveCount(0); // only a Prometheus data source: nothing to read changes from
+    await expect(none.page.getByTestId("changes-none")).toContainText("There is no logs data source"); // only a Prometheus data source: said, not hidden
     await none.context.close();
     const docs = makeDocs();
     // the page asks about the service on screen, so every service has a release line

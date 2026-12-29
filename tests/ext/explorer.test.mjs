@@ -152,7 +152,7 @@ test("store: run sends language, range and time field, then a histogram query; f
   await x.run();
   const qs = queryLog.filter((q) => q.path === "/v1/query").map((q) => q.body);
   assert.equal(qs.length, 2);
-  assert.deepEqual([qs[0].datasource, qs[0].language, qs[0].text, qs[0].timeField, qs[0].timeRange], ["d-os", "ppl", "source=logs", "@timestamp", { from: "now-1h", to: "now" }]);
+  assert.deepEqual([qs[0].datasource, qs[0].language, qs[0].text, qs[0].timeField, qs[0].timeRange], ["d-os", "ppl", "source=logs | sort - @timestamp", "@timestamp", { from: "now-1h", to: "now" }]);
   assert.match(qs[1].text, /^source=logs \| stats count\(\) by span\(@timestamp, 1m\)$/);
   const st = x.get();
   assert.equal(st.status, "ok");
@@ -554,7 +554,17 @@ test("X25.dr-1: coverage says what the rows are of the whole result, and the ord
   assert.equal(L.coverageOf(0, false, hist), null);
   assert.equal(L.orderedText("ppl", "search", "source=a | where x = 'y'", "@timestamp", "newest"), "source=a | where x = 'y' | sort - @timestamp");
   assert.equal(L.orderedText("ppl", "search", "source=a", "@timestamp", "oldest"), "source=a | sort + @timestamp");
-  assert.equal(L.orderedText("ppl", "ppl", "source=a", "@timestamp", "oldest"), "source=a", "typed PPL keeps the order the person wrote");
+  assert.equal(L.orderedText("ppl", "ppl", "source=a | where x = 'y'", "@timestamp", "oldest"), "source=a | where x = 'y' | sort + @timestamp", "X25.dr-7: typed PPL that only filters rows is ordered too, so the button is there after any search");
+  assert.equal(L.orderedText("ppl", "ppl", "source=a | head 5", "@timestamp", "oldest"), "source=a | head 5", "PPL that cuts or aggregates keeps the order the person wrote");
+  assert.equal(L.orderedText("ppl", "ppl", "source=a | stats count() by service", "@timestamp", "oldest"), "source=a | stats count() by service");
+  assert.equal(L.canOrder("ppl", "search", "source=a"), true); assert.equal(L.canOrder("ppl", "ppl", "source=a | head 5"), false); assert.equal(L.canOrder("sql", "sql", "SELECT 1"), false);
   assert.equal(L.orderedText("sql", "search", "SELECT * FROM a", "@timestamp", "oldest"), "SELECT * FROM a");
   assert.equal(L.orderedText("ppl", "search", "source=a | sort - level", "@timestamp", "oldest"), "source=a | sort - level");
+});
+
+test("X25.dr-8: a bare word is free text searched in the message; the words that are not field terms are named for the empty-result hint", () => {
+  assert.deepEqual(L.freeWords("service:payment ERROR"), ["ERROR"]);
+  assert.deepEqual(L.freeWords("severity_text:ERROR"), []);
+  assert.deepEqual(L.freeWords("a b service:x"), ["a", "b"]);
+  assert.deepEqual(L.freeWords(""), []);
 });
