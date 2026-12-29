@@ -55,7 +55,7 @@ export function conditionText(r: Pick<Rule, "condition" | "for">): string {
   if (c.op === "absent") return "Alert when the query returns no series at all" + (r.for ? `, for ${r.for}` : "");
   if (c.op === "outside_band") return "Alert when the value leaves its normal band" + (r.for ? `, for ${r.for}` : "");
   const op = OPS[c.op ?? ""]; if (!op) return "Condition not shown here";
-  return `Alert when ${REDUCE[c.reduce ?? "last"] ?? "the value"} ${op} ${c.value}${c.window ? ` over ${c.window}` : ""}${r.for ? `, for ${r.for}` : ""}`;
+  return `Alert when ${REDUCE[c.reduce ?? "last"] ?? "the value"} ${op} ${c.value ?? 0}${c.window ? ` over ${c.window}` : ""}${r.for ? `, for ${r.for}` : ""}`;
 }
 export const queryText = (r: Pick<Rule, "expr">): string => r.expr?.kind === "savedQuery" ? `Saved query ${r.expr.id ?? ""}`.trim() : (r.expr?.query ?? "");
 

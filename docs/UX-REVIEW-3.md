@@ -1035,3 +1035,32 @@ Pass 10 had 4 majors, 10 minors and 3 nits (17 findings). 11 are fixed in the UI
 ### 22.5 Not measured
 
 Alerting, notifications and reports (no UI yet). A real "slow clock" (banner simulated). A job in the states `expired`, `disabled`, `provider_degraded` and a workflow job after an edit (conflict path of R85-02, covered by a spec). Retry of a failed run (no job kind here fails). Issue credential with credentials switched off. Store install of a signed extension (none exist). Access wizard at 390, Role editor at 390 and in dark. Real screen reader or device.
+
+## Pass 12 (2026-12-29)
+
+Reviewer: UX pass 12 on `main` at 1837891 (worktree, binary built from it). Findings, severities and evidence: `docs/UX-REVIEW-12.md` (shots `docs/ux/review3/shots/P12-*`, clips `docs/ux/review3/video/P12-*`). This section is the metrics part: `node scripts/ux-metrics.mjs --out=/tmp/... --only=density --budget=ratchet` (74 screens, 75 task runs measured, 3 skipped, 0 failed; the ratchet check reports no violation). The regenerated files were not committed (noisy diff); the numbers below compare it with the committed `metrics.json`.
+
+### Scorecard deltas versus pass 11
+
+| Measure | Pass 11 | Pass 12 |
+|---|---|---|
+| Screens measured (density) | 68 | 74 (new: jobs, alerting, center at 1440 and 390) |
+| Median content ratio (all screens) | 38% | 34% (the three new empty-state screens pull it down; the old screens are unchanged within 3 points except the ones below) |
+| Task steps (median, 75 runs) | 2 | 2, no task changed its step count |
+| Failed or skipped task runs | 0 / 3 | 0 / 3 |
+
+Moved by more than 3 points: admin-store@1440 18% to 28%, me-extensions@1440 29% to 33%, workflows@390 27% to 38%, hello@390 11% to 17%, signin@390 12% to 18%, traces-results@390 59% to 69%, dashboard-view@390 60% to 66%, explorer@390 58% to 63%; down: settings@390 41% to 37%, settings-tokens@390 38% to 34%, search@390 60% to 57%.
+
+New screens (empty state of a fresh instance): jobs@1440 4%, alerting@1440 2%, center@1440 5% (first screens, 74 to 76% empty); at 390 jobs 13%, alerting 9%, center 16% (class sparse for the first two). Smallest control 28 to 32 px at 1440 and 40 px at 390; smallest font 12 px. These are first-run states, so low density is expected, but alerting@1440 at 2% is the lowest of any screen: the empty Alerts tab is a toolbar and one card on a 900 px page.
+
+### New problems, regressions
+
+New: P12-01 to P12-13 in docs/UX-REVIEW-12.md (no first-time way in for alerting groups, jobs and notification channels; a calm "nothing is firing" over unchecked rules; raw ids; Store install still four decisions; probe rows in the audit log). Regressions of earlier fixes: none found (P11-02, P11-03 and P11-08 hold). The install effort goal of X25.8 (5 steps) is met by keyboard in 6 Tab stops plus Enter, but the Reload toast is back for extensions that add no page (P12-06).
+
+### Raised bar for pass 13
+
+1. Add `jobs`, `alerting`, `center` (and their non-empty states: a job page, rules with a group, a published version) to the ratchet budget; target at least 12% content at 1440 for every first-run screen (fill the empty tail with the next step: New group, New job, Invite).
+2. The empty-state first screens must show a way to the first object (group, job, channel) without leaving the page or reading "through the API".
+3. A page that claims a healthy state ("nothing firing", "all quiet") must say what is not being checked.
+4. Store: "Not installed" is the default filter; install dialog at most two decisions.
+5. Console and audit log clean on a plain page visit (no 4xx, no denied rows from probes).

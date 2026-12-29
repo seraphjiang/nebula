@@ -39,3 +39,4 @@ extensions/migrate/web/index.css
 docs/ux/**/diagnostics/
 extensions/help/web/index.css
 tests/harness/fonts/.uuid
+.superpowers/

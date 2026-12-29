@@ -52,38 +52,66 @@ export async function buildBinary(dir) {
  * registry, so installCoreExtensions() can install them; `core: false` leaves them out. `fixtures` are absolute paths of ready-made extension
  * directories (no build) copied into the registry as they are, for test extensions that must not live under extensions/.
  */
-export async function startServer({ bin = process.env.NEBULA_UI_BIN, basePath = "", args = [], env = {}, testMode = true, extensions = [], core = true, fixtures = [] } = {}) {
+export async function startServer({ bin = process.env.NEBULA_UI_BIN, basePath = "", args = [], env = {}, testMode = true, extensions = [], core = true, fixtures = [], isolateEnv = false } = {}) {
   if (!bin) throw new Error("startServer: no binary (the global setup sets NEBULA_UI_BIN)");
   const dir = mkdtempSync(join(tmpdir(), "nebula-ui-"));
-  const extDir = join(dir, "extensions");
-  mkdirSync(extDir, { recursive: true });
-  for (const id of [...new Set([...(core ? coreExtensions() : []), ...extensions])]) {
-    // Specs run in parallel workers and several build the same extension in the source tree: build and copy under a lock, so nobody copies a half written bundle.
-    const release = await buildLock(id);
-    try {
-      await buildExt(`extensions/${id}`, root);
-      cpSync(join(root, "extensions", id), join(extDir, id), { recursive: true });
-    } finally { release(); }
+  let p = null;
+  try {
+    const extDir = join(dir, "extensions");
+    mkdirSync(extDir, { recursive: true });
+    for (const id of [...new Set([...(core ? coreExtensions() : []), ...extensions])]) {
+      // Specs run in parallel workers and several build the same extension in the source tree: build and copy under a lock, so nobody copies a half written bundle.
+      const release = await buildLock(id);
+      try {
+        await buildExt(`extensions/${id}`, root);
+        cpSync(join(root, "extensions", id), join(extDir, id), { recursive: true });
+      } finally { release(); }
+    }
+    for (const f of fixtures) cpSync(f, join(extDir, basename(f)), { recursive: true });
+    const port = await freePort();
+    const url = `http://127.0.0.1:${port}${basePath}`;
+    const extra = typeof args === "function" ? args({ port, url, origin: `http://127.0.0.1:${port}` }) : args; // a function when flags need the URL (OIDC redirect)
+    const full = ["serve", "--addr", `127.0.0.1:${port}`, "--home", dir, "--extensions", extDir, "--db", join(dir, "nebula.db"), "--allow-unsigned", ...(basePath ? ["--base-path", basePath] : []), ...extra];
+    let log = "", out = "";
+    // isolateEnv: the child gets a short allowlist of the parent's environment instead of all of it (a server that a hostile client may reach must not hold the parent's secrets)
+    const base = isolateEnv ? Object.fromEntries(["PATH", "LANG", "LC_ALL", "TZ", "TMPDIR"].filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]])) : process.env;
+    /** Start the process (again): `tm` is the test mode of this run. */
+    const launch = async (tm, over = {}) => {
+      const childEnv = { ...base, ...env, ...over };
+      childEnv.NEBULA_DEV_LOCAL_ONLY = "1"; // the harness binds 127.0.0.1 only; needed with a base path or proxy auth (R49-03b)
+      if (tm) childEnv.NEBULA_TEST_MODE = "1"; else delete childEnv.NEBULA_TEST_MODE;
+      p = spawn(bin, full, { stdio: ["ignore", "pipe", "pipe"], env: childEnv });
+      p.stdout.on("data", (d) => (out += d)); // the auth module prints its one-time setup token here
+      p.stderr.on("data", (d) => (log += d));
+      for (let i = 0; ; i++) {
+        try { if ((await fetch(url + "/healthz")).ok) break; } catch { /* not up yet */ }
+        // up to 60 s (it was 15): a cold start takes 10 s or more when nine browser groups share the box (the parallel runner); a server that is up answers at once
+        if (i > 600 || p.exitCode !== null) throw new Error("server did not start: " + log.slice(-2000));
+        await new Promise((r) => setTimeout(r, 100));
+      }
+    };
+    await launch(testMode);
+    return {
+      url, dir, extDir, get pid() { return p.pid; }, logs: () => log, stdout: () => out,
+      /** Stop the process and start it again on the same data directory and port, with the given test mode (a restart tests that state survives). */
+      restart: async ({ testMode: tm = testMode } = {}) => { await end(p); await launch(tm); },
+      stop: async () => { await end(p); rmSync(dir, { recursive: true, force: true }); },
+    };
+  } catch (e) {
+    await end(p);
+    rmSync(dir, { recursive: true, force: true });
+    throw e;
   }
-  for (const f of fixtures) cpSync(f, join(extDir, basename(f)), { recursive: true });
-  const port = await freePort();
-  const url = `http://127.0.0.1:${port}${basePath}`;
-  const extra = typeof args === "function" ? args({ port, url, origin: `http://127.0.0.1:${port}` }) : args; // a function when flags need the URL (OIDC redirect)
-  const full = ["serve", "--addr", `127.0.0.1:${port}`, "--home", dir, "--extensions", extDir, "--db", join(dir, "nebula.db"), "--allow-unsigned", ...(basePath ? ["--base-path", basePath] : []), ...extra];
-  const childEnv = { ...process.env, ...env };
-  childEnv.NEBULA_DEV_LOCAL_ONLY = "1"; // the harness binds 127.0.0.1 only; needed with a base path or proxy auth (R49-03b)
-  if (testMode) childEnv.NEBULA_TEST_MODE = "1"; else delete childEnv.NEBULA_TEST_MODE;
-  const p = spawn(bin, full, { stdio: ["ignore", "pipe", "pipe"], env: childEnv });
-  let log = "", out = "";
-  p.stdout.on("data", (d) => (out += d)); // the auth module prints its one-time setup token here
-  p.stderr.on("data", (d) => (log += d));
-  for (let i = 0; ; i++) {
-    try { if ((await fetch(url + "/healthz")).ok) break; } catch { /* not up yet */ }
-    // up to 60 s (it was 15): a cold start takes 10 s or more when nine browser groups share the box (the parallel runner); a server that is up answers at once
-    if (i > 600 || p.exitCode !== null) { p.kill("SIGTERM"); throw new Error("server did not start: " + log.slice(-2000)); }
-    await new Promise((r) => setTimeout(r, 100));
-  }
-  return { url, dir, extDir, pid: p.pid, logs: () => log, stdout: () => out, stop: async () => { if (p.exitCode === null) { p.kill("SIGTERM"); await new Promise((r) => p.once("exit", r)); } rmSync(dir, { recursive: true, force: true }); } };
+}
+
+/** End a child process and wait for it: SIGTERM, then SIGKILL after 5 s (a server that ignores SIGTERM must not hang the caller). */
+async function end(p) {
+  if (!p || p.exitCode !== null || p.signalCode !== null) return;
+  const gone = new Promise((r) => p.once("exit", r));
+  p.kill("SIGTERM");
+  const t = setTimeout(() => p.kill("SIGKILL"), 5000);
+  await gone;
+  clearTimeout(t);
 }
 
 /** Install and enable an extension in a tenant through the real API. `token` must be an admin token of that tenant. */

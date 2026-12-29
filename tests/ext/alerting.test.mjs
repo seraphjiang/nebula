@@ -29,6 +29,7 @@ test("every state has a plain label and unknown ones stay readable", () => {
 test("a rule reads as a sentence and a group needs approval when it is not the approved one", () => {
   assert.equal(M.conditionText({ condition: { op: "gt", value: 5, reduce: "avg", window: "5m" }, for: "10m" }), "Alert when the average is above 5 over 5m, for 10m");
   assert.equal(M.conditionText({ condition: { op: "absent" } }), "Alert when the query returns no series at all");
+  assert.equal(M.conditionText({ condition: { op: "gt", reduce: "last" }, for: "5m" }), "Alert when the last value is above 0, for 5m"); // X25.p12-03: the server leaves a zero threshold out of the JSON
   assert.equal(M.needsApproval({ state: "pending_review", hash: "a" }), true);
   assert.equal(M.needsApproval({ state: "active", hash: "b", approvedHash: "a" }), true);
   assert.equal(M.needsApproval({ state: "active", hash: "a", approvedHash: "a" }), false);

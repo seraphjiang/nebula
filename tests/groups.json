@@ -781,8 +781,8 @@
   },
   {
    "id": "e2e-dev",
-   "title": "Browser e2e (node:test): dev.test.mjs",
-   "command": "node --test --test-concurrency=1 tests/e2e/dev.test.mjs",
+   "title": "Browser e2e (node:test): dev.test.mjs, drill/env.test.mjs",
+   "command": "node --test --test-concurrency=1 tests/e2e/dev.test.mjs tests/drill/env.test.mjs",
    "weight": 60,
    "needs": [
     "build-bin",
@@ -792,6 +792,8 @@
    "cpu": 2,
    "paths": [
     "tests/e2e/**",
+    "tests/drill/**",
+    "scripts/drill/**",
     "tests/ext/**",
     "tests/harness/**",
     "packages/testkit/**",
