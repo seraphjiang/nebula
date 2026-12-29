@@ -85,6 +85,7 @@ for (const theme of ["light", "dark"]) for (const width of [1440, 390]) {
     await page.getByTestId("help-video").waitFor();
     await expect.poll(() => page.getByTestId("help-video-el").evaluate((el) => el.readyState)).toBeGreaterThan(0);
     await expect.poll(() => page.evaluate(() => { const find = (r) => { const x = r.querySelector(".hp-main"); if (x) return x; for (const e of r.querySelectorAll("*")) if (e.shadowRoot) { const y = find(e.shadowRoot); if (y) return y; } return null; }; let n = find(document), w = 1; while (n) { if (n.nodeType === 1) w = Math.min(w, Number(getComputedStyle(n).opacity)); n = n.parentNode && (n.parentNode.host || n.parentNode); } return w; })).toBe(1);
+    await page.waitForTimeout(400); // X25.flake-12: buttons transition their colours on load; axe measures contrast at the settled colour
     await checkA11y(page, testInfo);
     await page.getByTestId("help-search").fill("trace");
     await page.getByTestId("help-hit").first().waitFor();
