@@ -37,12 +37,14 @@ const BUDGET = {
   // X25.12: Related strip and Back trail (+0.1 KB JS / +0.1 KB CSS gzip)
   // X25.27: phone target rules: metrics css 3.70 to 3.75 KB gzip measured (3747 B)
   // X25.dr-2 raise: the shared "changes around this time" strip (changes.ts, changes-strip.tsx, changes.css) +1.6 KB JS and +0.14 KB CSS gzip: measured 24,718 B JS and 4,583 B CSS, budgets 23,100 -> 24,850 and 4,450 -> 4,700.
-  "extensions/metrics": { js: 24_850, /* pass 7 X25.66 phone fold (usePhoneFold) and its summary row: js 22,871 B measured against 22,600; css 4,363 B measured (24 px hit areas, fold row) against 4,250, raised to 4,450 */ css: 4_700 }, // X39 (density tokens on the query card and builder): css 4115 B gzip measured against 3980, raised to 4250; js 22517 B unchanged. // X30.2 (Help link): js 21669 to 21925 B, css 3747 to 3862 B gzip measured // R37-05, as explorer,
+  // X25.dr-5 raise: the strip always says something (none, no source, failed, other services) +0.55 KB gzip: measured 25,283 B JS, budget 24,850 -> 25,400.
+  "extensions/metrics": { js: 25_400, /* pass 7 X25.66 phone fold (usePhoneFold) and its summary row: js 22,871 B measured against 22,600; css 4,363 B measured (24 px hit areas, fold row) against 4,250, raised to 4,450 */ css: 4_700 }, // X39 (density tokens on the query card and builder): css 4115 B gzip measured against 3980, raised to 4250; js 22517 B unchanged. // X30.2 (Help link): js 21669 to 21925 B, css 3747 to 3862 B gzip measured // R37-05, as explorer,
   // X24.3 Traces: first-open list, filter bar, shared range with auto-widen, banner, duration units. Measured 21.0 KB JS / 3.8 KB CSS gzip (was 18.2 / 3.2).
   // X25.12: Related strip, Back trail, folded filters, metric-name lookup and the Metrics builder for the pivot link: +2.6 KB JS / +0.1 KB CSS gzip
   // X25.27 to X25.29: phone list grid, stacked waterfall (names above bars, name cut, 46 px rows), plural() and clip(): trace js 24.4 to 24.53 KB (24528 B) and css 4.5 to about 5.2 KB gzip measured (5175 B by gzip -c)
   // X25.dr-2 raise: the same strip on the Traces page: measured 27,744 B JS and 6,088 B CSS, budgets 26,150 -> 27,900 and 5,950 -> 6,200.
-  "extensions/trace": { js: 27_900, /* pass 7 X25.66 phone fold: js 25,867 B measured against 25,550; css 5,876 B measured against 5,800, raised to 5,950 */ css: 6_200 }, // X39 (density tokens on the filter bar, tables, uniform summary tiles): css 5616 B gzip measured against 5450, raised to 5800; js 25492 B unchanged. // X30.2 (Help link on the search bar and the trace page): js 24528 to 24778 B, css 5154 to 5292 B gzip measured // X25.20 (summary strip and services panel: js 24.3, css 4.4 KB gzip measured) on top of R37-05, as explorer,
+  // X25.dr-5 raise: the same: measured 28,340 B JS, budget 27,900 -> 28,450.
+  "extensions/trace": { js: 28_450, /* pass 7 X25.66 phone fold: js 25,867 B measured against 25,550; css 5,876 B measured against 5,800, raised to 5,950 */ css: 6_200 }, // X39 (density tokens on the filter bar, tables, uniform summary tiles): css 5616 B gzip measured against 5450, raised to 5800; js 25492 B unchanged. // X30.2 (Help link on the search bar and the trace page): js 24528 to 24778 B, css 5154 to 5292 B gzip measured // X25.20 (summary strip and services panel: js 24.3, css 4.4 KB gzip measured) on top of R37-05, as explorer,
   "extensions/datasources": { js: 11700, css: 3500 }, // X25.46 Help link: js 11537 B, css 3337 B gzip measured; // X25.7 type tiles and Save and test (+0.4 KB) and X25.11 summary strip and types panel (re-measured on merge)
   "extensions/devtools": { js: 11300, css: 2500 },
   // X28.7: the three dashboard templates (JSON under extensions/sample-data/templates, bundled so they work offline and are served with the extension), their validator and binder (web/src/templates.ts)
@@ -69,7 +71,8 @@ const BUDGET = {
 // X25.p12-02 raise: the New group dialog (name, interval, identity by name, the no-identity guidance) and the reason beside a disabled New rule +0.85 KB gzip: measured 12,556 B JS, budget 11,850 -> 12,700.
   // X25.p12-03/05 raise: the rule dialog routing note, the Where alerts go button and the identity names (+0.15 KB gzip): measured 12,708 B JS, budget 12,700 -> 12,850.
   // X25.dr-2/dr-4 raise: the strip, the service with its links, the firing time and when the condition began: measured 15,405 B JS and 2,943 B CSS gzip, budgets 12,850 -> 15,550 and 2,800 -> 3,100.
-  "extensions/alerting": { js: 15_550, css: 3_100 },
+  // X25.dr-5 raise: the strip words and "began" read from the rule's own query (onsetOf, pointsOf, samples): measured 16,523 B JS, budget 15,550 -> 16,650.
+  "extensions/alerting": { js: 16_650, css: 3_100 },
   // X45.2e Extension center (nebula.center): status bar, publishers (invite shown once, status, keys, namespaces), submit with the gate result, review queue with the permission diff,
   // published versions with yank, unyank, deprecate and revoke. New extension, so a first budget, not a raise: measured 16,203 B JS / 3,023 B CSS gzip; budget about 1% above (tight on purpose: a larger page needs a reason).
   // X45.6 raise: key hand-over (new key, validity, the exact text to sign per extension, signature fields) and key revoke (acknowledged) for publishers and administrators, +2.2 KB gzip: measured 18,445 B JS / 3,070 B CSS, budget about 1% above.

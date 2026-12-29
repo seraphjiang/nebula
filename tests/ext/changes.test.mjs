@@ -23,7 +23,7 @@ test("the words are plain words, at most ten, in lower case; anything else is th
 
 test("the OpenSearch query matches any word in any case, can narrow to one service, and quotes what it is given", () => {
   const r = C.changesReq("opensearch", "otel-logs-drill", ["deploy", "release"], "payment");
-  assert.equal(r.text, "source=otel-logs-drill | where like(lower(body), '%deploy%') or like(lower(body), '%release%') | where service = 'payment' | sort - @timestamp | head 8 | fields @timestamp, service, body");
+  assert.equal(r.text, "source=otel-logs-drill | where like(body, '%deploy%') or like(body, '%release%') | where service = 'payment' | sort - @timestamp | head 8 | fields @timestamp, service, body");
   assert.equal(r.language, "ppl"); assert.equal(r.timeField, "@timestamp");
   assert.ok(!/service/.test(C.changesReq("opensearch", "logs", ["deploy"]).text.split("sort")[0].replace("where like", "")), "no service filter without a service");
   assert.equal(C.changesReq("opensearch", "bad source; drop", ["deploy"]), null, "a source that is not a plain name builds nothing");
@@ -55,4 +55,35 @@ test("the window looks back before the incident, a short page range is looked at
   assert.equal(C.relation(at + 5 * 6e4, at), "5 min after");
   assert.equal(C.relation(at - 90 * 6e4, at), "1.5 h before");
   assert.equal(C.relation(at, at), "At the same time");
+});
+
+// X25.dr-5: the look for changes always answers, and in words when it finds nothing
+const fakeCtx = ({ sources = [{ id: "d1", name: "logs", type: "opensearch" }], answers, pref } = {}) => {
+  const asked = [];
+  return { asked, ctx: {
+    data: { listDatasources: async () => sources },
+    storage: { list: async () => (pref ? [{ key: "changes.config", value: pref }] : []) },
+    api: { fetch: async (_p, init) => { const b = JSON.parse(init.body); asked.push(b); const a = answers.shift(); if (typeof a === "number") return { ok: false, status: a, json: async () => ({}) };
+      return { ok: true, status: 200, json: async () => ({ frames: [{ fields: [{ name: "@timestamp", type: "time" }, { name: "service", type: "string" }, { name: "body", type: "string" }], values: [a.map((x) => x[0]), a.map((x) => x[1]), a.map((x) => x[2])] }] }) }; } },
+  } };
+};
+const RANGE = { from: "now-6h", to: "now" };
+test("a change of the service asked about is found first", async () => {
+  const { ctx, asked } = fakeCtx({ answers: [[["2026-12-29T08:41:00Z", "checkout", "deployed checkout v2"]]] });
+  const r = await C.findChanges(ctx, RANGE, "checkout");
+  assert.equal(r.status, "found"); assert.equal(r.scope, "service"); assert.equal(asked.length, 1);
+});
+test("when the service has none, every service is asked, because one service's change explains another's alert", async () => {
+  const { ctx, asked } = fakeCtx({ answers: [[], [["2026-12-29T08:41:00Z", "payment", "deployed payment v2.14.0"]]] });
+  const r = await C.findChanges(ctx, RANGE, "checkout");
+  assert.equal(r.status, "found"); assert.equal(r.scope, "all"); assert.equal(r.changes[0].service, "payment");
+  assert.match(asked[0].text, /where service = 'checkout'/); assert.doesNotMatch(asked[1].text, /where service/);
+});
+test("nothing found anywhere says none, with the words and the source; no logs source says nosource; a refusal says why", async () => {
+  const none = await C.findChanges(fakeCtx({ answers: [[], []], pref: { source: "otel-logs-drill" } }).ctx, RANGE, "checkout");
+  assert.equal(none.status, "none"); assert.equal(none.source, "otel-logs-drill"); assert.deepEqual(none.words, C.DEFAULT_WORDS);
+  assert.equal((await C.findChanges(fakeCtx({ sources: [{ id: "p", name: "prom", type: "prometheus" }], answers: [] }).ctx, RANGE)).status, "nosource");
+  const f = await C.findChanges(fakeCtx({ answers: [403] }).ctx, RANGE, "x");
+  assert.equal(f.status, "failed"); assert.match(f.reason, /may not query/);
+  assert.equal((await C.findChanges(fakeCtx({ answers: [500] }).ctx, RANGE)).reason, "the data source answered 500");
 });

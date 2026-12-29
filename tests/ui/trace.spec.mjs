@@ -245,7 +245,7 @@ test.describe("Traces (fake OpenSearch)", () => {
     let asked = null, lines = [[Date.now() - 25 * 60000, "payment", "deployed payment v2.14.0: gateway client timeout lowered"]];
     await page.route(/\/v1\/query$/, (r) => {
       const b = r.request().postDataJSON();
-      if (!/like\(lower\(body\)/.test(b.text)) return r.fallback();
+      if (!/like\(body,/.test(b.text)) return r.fallback();
       asked = b;
       return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ frames: [{ name: "ppl", fields: [{ name: "@timestamp", type: "time" }, { name: "service", type: "string" }, { name: "body", type: "string" }], values: [lines.map((l) => l[0]), lines.map((l) => l[1]), lines.map((l) => l[2])] }] }) });
     });
@@ -264,7 +264,8 @@ test.describe("Traces (fake OpenSearch)", () => {
     await page.goto(env.srv.url + "/traces?service=payment&x=1");
     await page.getByTestId("traces").waitFor();
     await expect(page.getByTestId("trace-results")).toBeVisible();
-    await expect(page.getByTestId("changes")).toHaveCount(0);
+    await expect(page.getByTestId("changes-none")).toContainText("No deploy or release found in this range"); // an empty answer is said, never a vanished strip
+    await expect(page.getByTestId("changes-none")).toContainText("otel-logs-demo");
     await context.close();
   });
 
