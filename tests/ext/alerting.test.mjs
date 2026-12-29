@@ -157,3 +157,18 @@ test("X25.p12-01: nothing is said to be quiet while nothing is being checked", (
   assert.equal(mixed.kind, "partial"); assert.equal(mixed.waiting.length, 1);
   assert.equal(M.coverage([g({ state: "active", hash: "b", approvedHash: "a" })], [r({ state: "active" })]).kind, "partial", "a changed group keeps running but a change waits");
 });
+
+test("X25.p12-02: a group is checked before it is sent, only alert identities are offered, and the disabled New rule says why", async () => {
+  assert.equal(M.checkGroup("Checkout health", "1m", "si_x"), null);
+  assert.equal(M.checkGroup("ab", "1m", "si_x").field, "name");
+  assert.equal(M.checkGroup("Checkout health", "", "si_x").field, "interval");
+  assert.equal(M.checkGroup("Checkout health", "1m", "").field, "identity");
+  const l = [{ id: "a", name: "alert-eval", purposeKind: "alert", state: "active" }, { id: "b", name: "report-bot", purposeKind: "report", state: "active" }, { id: "c", name: "old", purposeKind: "alert", state: "revoked" }];
+  assert.deepEqual(M.alertIdentities(l).map((i) => i.id), ["a"]);
+  assert.match(M.newRuleOff([]), /Create a group first/); assert.equal(M.newRuleOff([{ id: "g" }]), "");
+  const calls = [];
+  const ctx = { user: { roles: [] }, api: { fetch: async (p, i) => { calls.push((i?.method ?? "GET") + " " + p); return { ok: true, status: 200, json: async () => ({ items: [] }) }; } } };
+  const api = S.createApi(ctx);
+  await api.identities(); await api.checkGroup({ name: "n", interval: "1m", identity: "i" }); await api.createGroup({ name: "n", interval: "1m", identity: "i" });
+  assert.deepEqual(calls, ["GET /v1/service-identities", "POST /v1/alerting/groups?dryRun=true", "POST /v1/alerting/groups"]);
+});

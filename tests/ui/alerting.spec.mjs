@@ -194,6 +194,41 @@ test.describe("Alerting", () => {
     await e.context.close();
   });
 
+  test("X25.p12-02: a group is made in the page, and New rule says why it is off when there is none", async ({ browser }, testInfo) => {
+    const n = await open(browser);
+    await n.page.route(/\/v1\/alerting\/(groups|rules)$/, (r) => r.request().method() === "GET" ? r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [] }) }) : r.continue());
+    await go(n, "/alerting/rules");
+    await expect(n.page.getByTestId("rule-new")).toBeDisabled();
+    await expect(n.page.getByTestId("rule-off")).toContainText("Create a group first");
+    await expect(n.page.getByTestId("rules-empty")).toContainText("Create the first one with New group");
+    await n.context.close();
+    const o = await open(browser);
+    await go(o, "/alerting/rules");
+    await o.page.getByTestId("group-new").click();
+    await o.page.getByTestId("group-create").click();
+    await expect(o.page.getByRole("dialog")).toContainText("3 to 80 characters");
+    await o.page.getByTestId("group-name").fill("Search health");
+    await o.page.getByTestId("group-interval").selectOption("5m");
+    await expect(o.page.getByTestId("group-identity")).toContainText("alert-eval"); // the name, not an id
+    await o.page.getByTestId("group-identity").selectOption({ label: "alert-eval" });
+    await o.page.waitForTimeout(300);
+    await checkA11y(o.page, testInfo);
+    await o.page.getByTestId("group-create").click();
+    await expect(o.page.getByTestId("rule-done")).toContainText("waits for an administrator to approve");
+    await expect(o.page.getByTestId("group")).toHaveCount(2);
+    const made = (await api("GET", "/v1/alerting/groups")).items.find((g) => g.name === "Search health");
+    expect(made.state).toBe("pending_review"); expect(made.interval).toBe("5m");
+    await o.context.close();
+    // no identity made for alerts: the dialog says what to do and keeps Create off
+    const e = await open(browser);
+    await e.page.route(/\/v1\/service-identities$/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [{ id: "si_x", name: "report-bot", purposeKind: "report", state: "active" }] }) }));
+    await go(e, "/alerting/rules");
+    await e.page.getByTestId("group-new").click();
+    await expect(e.page.getByTestId("group-no-identity")).toContainText('purpose "alert"');
+    await expect(e.page.getByTestId("group-create")).toBeDisabled();
+    await e.context.close();
+  });
+
   test("rules: a rule is checked first, nothing is stored by the check, and a change needs a new check", async ({ browser }, testInfo) => {
     const o = await open(browser);
     await go(o, "/alerting/rules");

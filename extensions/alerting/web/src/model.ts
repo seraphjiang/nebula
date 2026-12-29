@@ -168,3 +168,19 @@ export function coverage(groups: Group[], rules: Rule[]): Coverage {
   if (groups.every((g) => g.state === "paused")) return { kind: "paused", waiting, checked };
   return { kind: "empty", waiting, checked };
 }
+
+// ---------- a new group (X25.p12-02) ----------
+
+export interface Identity { id: string; name: string; purpose?: string; purposeKind?: string; state?: string }
+export const INTERVALS = [["1m", "every minute"], ["5m", "every 5 minutes"], ["15m", "every 15 minutes"], ["1h", "every hour"]] as const;
+/** Only an active identity made for alerts can run a group. */
+export const alertIdentities = (l: Identity[]): Identity[] => l.filter((i) => i.purposeKind === "alert" && (!i.state || i.state === "active"));
+export function checkGroup(name: string, interval: string, identity: string): { field: "name" | "interval" | "identity"; text: string } | null {
+  const n = name.trim();
+  if ([...n].length < 3 || [...n].length > 80) return { field: "name", text: "Give the group a name of 3 to 80 characters, for example Checkout health." };
+  if (!/^[0-9]{1,6}[smhd]$/.test(interval)) return { field: "interval", text: "Choose how often the rules are checked." };
+  if (!identity) return { field: "identity", text: "Choose who the group runs as. The checks run with that identity's rights, not yours." };
+  return null;
+}
+/** Why "New rule" is off, in a sentence next to the button. */
+export const newRuleOff = (groups: Group[]): string => (groups.length ? "" : "A rule belongs to a group. Create a group first.");

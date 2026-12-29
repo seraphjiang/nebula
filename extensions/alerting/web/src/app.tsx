@@ -7,7 +7,7 @@ import { ErrorState } from "@nebula/ui/data";
 import { HelpLink } from "../../../_shared/src/help-link";
 import { ago } from "../../../_shared/src/ago";
 import {
-  ATTENTION, FOR_CHOICES, OP_CHOICES, REDUCE_CHOICES, SEVERITY, SILENCE_HOURS, WINDOW_CHOICES, checkPause, checkRule, checkSilence, conditionText, emptyRule, groupState, instanceState, coverage,
+  ATTENTION, FOR_CHOICES, OP_CHOICES, REDUCE_CHOICES, SEVERITY, SILENCE_HOURS, WINDOW_CHOICES, checkPause, checkRule, checkSilence, conditionText, emptyRule, groupState, instanceState, coverage, INTERVALS, alertIdentities, checkGroup, newRuleOff, type Identity,
   labelsText, needsApproval, prefill, queryText, ruleInput, ruleState, said, stamp, until, type AlertEvent, type Can, type Group, type Instance, type Rule, type RuleForm, type Said, type Silence,
 } from "./model";
 import type { Api } from "./store";
@@ -190,19 +190,47 @@ function RuleDialog({ groups, api, start, onClose, onDone }: { groups: Group[]; 
   );
 }
 
+function GroupDialog({ api, go, onClose, onDone }: { api: Api; go: (path: string) => void; onClose: () => void; onDone: (g: Group) => void }) {
+  const [name, setName] = useState(""); const [interval, setInterval_] = useState("1m"); const [identity, setIdentity] = useState("");
+  const [ids, setIds] = useState<Identity[] | null>(null);
+  const [err, setErr] = useState<{ field: string; text: string } | null>(null); const [busy, setBusy] = useState(false);
+  useEffect(() => { api.identities().then((l) => { const a = alertIdentities(l); setIds(a); if (a.length === 1) setIdentity(a[0].id); }, () => setIds([])); }, []);
+  const at = (k: string) => (err?.field === k ? err.text : undefined);
+  const run = async () => {
+    const bad = checkGroup(name, interval, identity); if (bad) { setErr(bad); return; }
+    setBusy(true); setErr(null);
+    try { const g = { name: name.trim(), interval, identity }; await api.checkGroup(g); onDone(await api.createGroup(g)); }
+    catch (e) { setErr({ field: "", text: said(e).text }); } finally { setBusy(false); }
+  };
+  return (
+    <Dialog open onClose={onClose} title="New rule group" description="A group holds rules that are checked together, on one schedule, as one service identity. Nothing runs until an administrator approves the group."
+      actions={<><Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button><Button loading={busy} disabled={!!ids && !ids.length} onClick={() => void run()} data-testid="group-create">Create group</Button></>}>
+      <div class="al-form" data-testid="group-form">
+        <Input label="Name" value={name} maxLength={80} onInput={(e: Event) => setName((e.target as HTMLInputElement).value)} error={at("name")} data-testid="group-name" />
+        <Select label="Check" value={interval} onChange={(e: Event) => setInterval_((e.target as HTMLSelectElement).value)} options={INTERVALS.map(([v, l]) => ({ value: v, label: l }))} error={at("interval")} data-testid="group-interval" />
+        {!ids ? <Skeleton lines={1} /> : ids.length ? <Select label="Runs as" hint="The checks use this identity's rights to read data, not yours." value={identity} onChange={(e: Event) => setIdentity((e.target as HTMLSelectElement).value)} error={at("identity")} options={[{ value: "", label: "Choose..." }, ...ids.map((i) => ({ value: i.id, label: i.name }))]} data-testid="group-identity" />
+          : <div data-testid="group-no-identity"><Alert tone="warning" title="There is no service identity for alerts yet"><span>A group runs as a service identity made for alerts, with only the data sources its rules read. An administrator creates one in Access, with the purpose "alert". <Button variant="ghost" size="sm" onClick={() => go("/access/identities")} data-testid="group-go-access">Open Access</Button></span></Alert></div>}
+        {err && !err.field && <p class="al-err" role="alert" data-testid="group-error">{err.text}</p>}
+      </div>
+    </Dialog>
+  );
+}
+
 function RulesTab({ data, can, api, reload, openNew, go }: { data: Data; can: Can; api: Api; reload: () => void; openNew?: Partial<RuleForm>; go: (path: string) => void }) {
   const [editor, setEditor] = useState<Partial<RuleForm> | null>(openNew ?? null);
   const [pause, setPause] = useState<Group | null>(null);
+  const [newGroup, setNewGroup] = useState(false);
   const [hist, setHist] = useState<Rule | null>(null);
   const [msg, setMsg] = useState(""); const [err, setErr] = useState("");
   const resume = async (g: Group) => { setErr(""); try { await api.resume(g.id); reload(); } catch (e) { setErr(said(e).text); } };
   return (
     <div class="al-stack" data-testid="tab-rules">
       <div class="al-bar"><p class="al-note">Rules are checked in groups. A group runs as a service identity and is approved by a person before any of its rules runs.</p>
-        {can.write && <Button onClick={() => { setMsg(""); setEditor({}); }} disabled={!data.groups.length} title={data.groups.length ? undefined : "Create a group first"} data-testid="rule-new">New rule</Button>}</div>
+        {can.write && <div class="al-acts"><Button variant="outline" onClick={() => { setMsg(""); setNewGroup(true); }} data-testid="group-new">New group</Button><Button onClick={() => { setMsg(""); setEditor({}); }} disabled={!data.groups.length} aria-describedby={data.groups.length ? undefined : "al-rule-off"} data-testid="rule-new">New rule</Button></div>}</div>
+      {can.write && !data.groups.length && <p class="al-note" id="al-rule-off" data-testid="rule-off">{newRuleOff(data.groups)}</p>}
       {msg && <p class="al-ok" role="status" data-testid="rule-done">{msg}</p>}
       <Err e={err} id="rules-error" />
-      {!data.groups.length ? <div data-testid="rules-empty"><EmptyState icon="alert-triangle" title="No rule groups yet" description="A group holds rules that are checked together under one service identity. Groups are made through the API or the command line for now; once there is one, you create rules here." /></div> : data.groups.map((g) => {
+      {!data.groups.length ? <div data-testid="rules-empty"><EmptyState icon="alert-triangle" title="No rule groups yet" description={can.write ? "A group holds rules that are checked together on one schedule, as one service identity. Create the first one with New group." : "A group holds rules that are checked together on one schedule. A person with the right to change alerts creates it."} /></div> : data.groups.map((g) => {
         const gs = groupState(g.state), rs = data.rules.filter((r) => r.group === g.id), need = needsApproval(g);
         return (
           <section class="al-group" key={g.id} data-testid="group" data-id={g.id} data-state={g.state} aria-label={`Group ${g.name}`}>
@@ -230,6 +258,7 @@ function RulesTab({ data, can, api, reload, openNew, go }: { data: Data; can: Ca
               </div>)}
           </section>);
       })}
+      {newGroup && <GroupDialog api={api} go={go} onClose={() => setNewGroup(false)} onDone={(g) => { setNewGroup(false); setMsg(`Group "${g.name}" was created. It waits for an administrator to approve it before anything is checked.`); reload(); }} />}
       {editor && <RuleDialog groups={data.groups} api={api} start={editor} onClose={() => setEditor(null)} onDone={(r) => { setEditor(null); setMsg(`Rule "${r.name}" was created. ${r.state === "draft" ? "It is a draft." : "It runs once its group is approved."}`); reload(); }} />}
       {pause && <PauseDialog group={pause} api={api} onClose={() => setPause(null)} onDone={() => { setPause(null); reload(); }} />}
       {hist && <HistoryDialog rule={hist} api={api} onClose={() => setHist(null)} />}
