@@ -39,6 +39,14 @@ func TestAlertingRoutesEndToEnd(t *testing.T) {
 	pol := s.Do("GET", "/v1/alerting/policy", adminA, nil)
 	s.mustStatus(t, "policy", pol, 200)
 	s.mustStatus(t, "viewer policy", s.Do("GET", "/v1/alerting/policy", viewerA, nil), 403)
+	// R94-03: the routing policy needs the administrator right to read, not alerts:read: a token of an administrator with only read or write scopes is refused
+	for _, sc := range []string{"read", "write"} {
+		at, _ := s.MintToken(adminA, sc)
+		s.mustStatus(t, "policy with only "+sc, s.Do("GET", "/v1/alerting/policy", at, nil), 403)
+		s.mustStatus(t, "policy versions with only "+sc, s.Do("GET", "/v1/alerting/policy/versions", at, nil), 403)
+	}
+	s.mustStatus(t, "viewer policy versions", s.Do("GET", "/v1/alerting/policy/versions", viewerA, nil), 403)
+	s.mustStatus(t, "admin policy versions", s.Do("GET", "/v1/alerting/policy/versions", adminA, nil), 200)
 	banner := map[string]any{"receivers": []any{map[string]any{"id": "banner"}}, "routes": []any{}, "default": "banner"}
 	s.mustStatus(t, "token writes the policy", s.Do("PUT", "/v1/alerting/policy", tok, banner), 403)
 	s.mustStatus(t, "viewer dry run", s.Do("POST", "/v1/alerting/policy/dry-run", viewerA, banner), 403)

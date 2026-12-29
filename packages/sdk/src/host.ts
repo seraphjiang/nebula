@@ -195,7 +195,9 @@ export function alertingPermission(path: string, method: string | undefined): "a
   const q = p.replace(/\/{2,}/g, "/");
   if (!/^\/v1\/alerting(\/|$)/i.test(q)) return null;
   // X34.3a, X25.p12-03: approving a group and saving the routing policy are decided in Access: the guard for them is access:admin alone (isAccessAdminWrite), not also the right to write rules
-  if (!read && /^\/v1\/alerting\/(groups\/[^/]+\/approve|policy)(\/|$)/i.test(q)) return null;
+  // R94-03: reading the policy (channel ids, recipients, versions) is the same decision as saving it: access:admin alone
+  if (/^\/v1\/alerting\/policy(\/|$)/i.test(q)) return null;
+  if (!read && /^\/v1\/alerting\/groups\/[^/]+\/approve(\/|$)/i.test(q)) return null;
   if (read) return "alerts:read";
   return /^\/v1\/alerting\/silences(\/|$)/i.test(q) ? "alerts:silence" : "alerts:write";
 }
@@ -258,7 +260,8 @@ export function isAccessAdminWrite(path: string, method: string | undefined): bo
   if (/^\/v1\/reports\/[^/]+\/recipients(\/|$)/i.test(q)) return !read;
   // X34.2d: approving an alert group binds an identity and a data source to unattended evaluation, the routing policy decides where alerts go and
   // the system silence mutes the notices an operator relies on: authority changes, not rule edits (the server still needs an administrator session)
-  if (/^\/v1\/alerting\/(groups\/[^/]+\/approve|system-silence|policy)(\/|$)/i.test(q)) return !read;
+  if (/^\/v1\/alerting\/policy(\/|$)/i.test(q)) return true; // R94-03: the routing policy holds channel ids and recipient addresses: reads too
+  if (/^\/v1\/alerting\/(groups\/[^/]+\/approve|system-silence)(\/|$)/i.test(q)) return !read;
   if (read) return false;
   return /^\/v1\/(access|auth\/(users|roles|group-mappings))(\/|$)/i.test(q);
 }

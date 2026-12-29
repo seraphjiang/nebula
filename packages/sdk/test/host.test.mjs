@@ -488,7 +488,16 @@ test("ctx.alerts and the alerting routes of ctx.api need the alerts permissions 
   for (const p of ["/v1/query/analyze", "/v1/datasources", "/v1/datasources/ds_1"]) assert.equal(H.isDatasourceQuery(p), false, p);
   assert.equal(H.alertingPermission("/v1/alerting/policy", "PUT"), null); // X25.p12-03: access:admin alone, like approving a group
   assert.equal(H.alertingPermission("/v1/alerting/policy/dry-run", "POST"), null);
-  assert.equal(H.alertingPermission("/v1/alerting/policy", "GET"), "alerts:read");
+  // R94-03: the routing policy names channels and recipients, so a READ needs access:admin as well (alerts:read alone must not get it)
+  for (const p of ["/v1/alerting/policy", "/v1/alerting/policy/versions", "/v1/alerting//policy", "/v1/alerting/%70olicy"]) {
+    assert.equal(H.alertingPermission(p, "GET"), null, p);
+    for (const m of ["GET", "HEAD", "OPTIONS", undefined]) assert.equal(H.isAccessAdminWrite(p, m), true, p + " " + m);
+    assert.throws(() => mk({ fetchImpl, grantedPermissions: ["alerts:read"] }).hc.ctx.api.fetch(p), /access:admin/, p);
+    assert.throws(() => mk({ fetchImpl, grantedPermissions: ["alerts:write"] }).hc.ctx.api.fetch(p), /access:admin/, p);
+    await mk({ fetchImpl, grantedPermissions: ["access:admin"] }).hc.ctx.api.fetch(p);
+  }
+  assert.equal(H.isAccessAdminWrite("/v1/alerting/policyx", "GET"), false);
+  assert.equal(H.isAccessAdminWrite("/v1/alerting/rules", "GET"), false);
   assert.equal(H.isAccessAdminWrite("/v1/alerting/policy", "PUT"), true);
   assert.equal(H.alertingPermission("/v1/alerting/system-silence", "POST"), "alerts:write");
   assert.equal(H.alertingPermission("/v1/alerting/silences/as_x", "DELETE"), "alerts:silence");
