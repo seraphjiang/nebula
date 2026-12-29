@@ -168,6 +168,7 @@ func TestManifestRules(t *testing.T) {
 		{"MAN-PERM-MCP", `{"permissions":["mcp:x"]}`},
 		{"MAN-PERM-ACCESS", `{"permissions":["access:admin"]}`},
 		{"MAN-PERM-ACCESS", `{"permissions":["access:share"]}`},
+		{"MAN-PERM-ACCESS", `{"permissions":["center:admin"]}`},
 		{"MAN-PERM-UNKNOWN", `{"permissions":["root"]}`},
 		{"MAN-PERM-MANY", `{"permissions":["kv","agent:invoke","agent:contribute","page:capture","page:context","datasource:a","datasource:b","datasource:c","datasource:d"]}`},
 		{"MAN-CSP-UNSAFE", `{"csp":"script-src 'self' 'unsafe-eval'"}`},

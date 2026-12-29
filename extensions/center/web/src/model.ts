@@ -53,6 +53,7 @@ const PERMS: [RegExp, (m: RegExpExecArray) => string, boolean][] = [
   [/^journey:emit$/, () => "Record steps of what you do on its pages", false],
   [/^access:share$/, () => "Change who can open your documents", true],
   [/^access:admin$/, () => "Change who has which role in the workspace", true],
+  [/^center:admin$/, () => "Run the extension center (approve and publish signed packages, verify publishers, revoke keys)", true],
   [/^agent:admin$/, () => "Change where your data and the provider key go (agent provider, endpoint, MCP servers)", true],
   [/^help:viewer$/, () => "Show the help pages of the product", false],
   [/^viz:render$/, () => "See the data shown in panels of its types", false],
