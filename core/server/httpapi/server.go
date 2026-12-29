@@ -69,6 +69,9 @@ type Config struct {
 	// AllowUnhandled is for tests that start a bare server without every module: spec operations with no handler
 	// answer 501 instead of failing startup. The real binary never sets it.
 	AllowUnhandled bool
+	// OnlyHandled serves just the operations that have a handler and removes the rest from the spec and the routes (they answer 404). A
+	// server profile that builds a few modules sets it (--profile center).
+	OnlyHandled bool
 }
 
 type Request struct {
@@ -146,6 +149,9 @@ func New(cfg Config, sp *spec.Spec, ext *extensions.Service, cat *manifest.Catal
 		if sa, ok := a.(ServiceRouteAware); ok {
 			sa.SetServiceRoutes(func(pattern string) bool { return s.servicePatterns[pattern] })
 		}
+	}
+	if cfg.OnlyHandled {
+		sp.Prune(func(id string) bool { _, ok := s.handlers[id]; return ok || id == "mcp" })
 	}
 	if probs := sp.CheckService(); len(probs) > 0 {
 		return nil, fmt.Errorf("api/openapi.yaml service operations: %s", strings.Join(probs, "; "))
