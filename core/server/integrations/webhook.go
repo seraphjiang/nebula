@@ -146,6 +146,9 @@ func (s *Service) putWebhook(ctx context.Context, name string, body json.RawMess
 	if err := s.checkURL(in.URL); err != nil {
 		return nil, refuse("url", err.Error())
 	}
+	if u, _ := url.Parse(in.URL); u != nil && (strings.Contains(u.Path, "***") || strings.Contains(u.RawQuery, "***")) { // a masked URL read from a list and sent back (R114-01)
+		return nil, refuse("url", "is the masked form shown in lists; send the full URL")
+	}
 	if len(in.Events) == 0 || len(in.Events) > 20 {
 		return nil, refuse("events", "needs 1 to 20 event types")
 	}
