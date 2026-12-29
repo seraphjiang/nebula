@@ -19,7 +19,7 @@ const ready = async (page) => { await page.waitForSelector("html[data-ready]"); 
 async function boot(env) {
   const srv = await startServer({ env: { ...ALLOW_LOOPBACK, ...env }, extensions: ["explorer"] });
   const { token } = await httpLogin(srv.url, "admin", "acme");
-  await installExtension(srv.url, token, "nebula.explorer", ["datasource:*", "kv"]);
+  await installExtension(srv.url, token, "nebula.explorer", ["datasource:*", "kv", "agent:contribute"]);
   await installCoreExtensions(srv.url, token); // the required core extensions (Data sources page), as provisioning installs them
   const api = async (method, path, body) => {
     const r = await fetch(srv.url + path, { method, headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", "Idempotency-Key": Math.random().toString(36).slice(2) }, body: body && JSON.stringify(body) });

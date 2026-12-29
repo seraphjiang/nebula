@@ -52,7 +52,7 @@ export default defineExtension({
           x.setStep(2);
           return x.summary();
         }),
-      act("create", "Save the migration form as a migration (nothing is contacted yet) and continue to the plan step.", {}, async () => { await x.create(); return x.summary(); }),
+      act("create", "Save the migration form as a migration (nothing is contacted yet) and continue to the plan step. Writes a saved migration, so a person confirms.", {}, async () => { await x.create(); return x.summary(); }, false),
       act<{ migration: string }>("open", "Open an existing migration by id or name.", { required: ["migration"], properties: { migration: str(200) } }, (i) => { x.openJob(i.migration); return x.summary(); }),
       act("plan", "Dry run of the open migration: connect, discover streams, estimate volume and windows, check the target. Writes nothing.", {}, async () => { await x.plan(); return x.summary(); }),
       act("run", "Start the open migration, or resume it from its saved progress. Writes into the target; runs in the background (poll status). Needs a person to confirm.", {}, async () => { await x.run(); return x.summary(); }, false),

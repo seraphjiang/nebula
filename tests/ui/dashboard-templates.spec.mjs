@@ -26,7 +26,7 @@ async function boot() {
   const { token } = await httpLogin(srv.url, "admin", "acme");
   await installExtension(srv.url, token, "nebula.dashboards", ["datasource:*", "kv", "access:share"]);
   await installCoreExtensions(srv.url, token);
-  await installExtension(srv.url, token, "nebula.sample-data", ["datasource:*"]);
+  await installExtension(srv.url, token, "nebula.sample-data", ["datasource:*", "agent:contribute"]);
   const call = async (method, path, body) => {
     const r = await fetch(srv.url + path, { method, headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", "Idempotency-Key": "k" + Math.random() }, body: body && JSON.stringify(body) });
     const t = await r.text();

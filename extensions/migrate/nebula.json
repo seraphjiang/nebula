@@ -15,7 +15,7 @@
     "isolation": "shadow"
   },
   "contributes": {
-    "agent": { "safeActions": ["get-state", "define", "create", "open", "plan", "verify", "status", "report", "translate-query"] },
+    "agent": { "safeActions": ["get-state", "define", "open", "plan", "verify", "status", "report", "translate-query"] },
     "nav": [
       {
         "id": "migrate",

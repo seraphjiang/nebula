@@ -32,7 +32,7 @@ test.beforeAll(async () => {
   fake = await startFakeOpenSearch(); prom = await startFakeProm(); traces = await startFakeTraces();
   srv = await startServer({ env: ALLOW_LOOPBACK, extensions: ["explorer", "metrics", "trace", "hello-ext"] });
   token = (await httpLogin(srv.url, "admin", "acme")).token;
-  await installExtension(srv.url, token, "nebula.explorer", ["datasource:*", "kv"]);
+  await installExtension(srv.url, token, "nebula.explorer", ["datasource:*", "kv", "agent:contribute"]);
   await installExtension(srv.url, token, "nebula.metrics", ["datasource:*", "kv", "agent:contribute"]);
   await installExtension(srv.url, token, "nebula.trace", ["datasource:*", "kv", "agent:contribute"]);
   await installCoreExtensions(srv.url, token);

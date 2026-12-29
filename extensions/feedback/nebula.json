@@ -10,7 +10,7 @@
     "help": [{ "id": "feedback", "title": "Feedback: tell us what to fix", "summary": "Send a note with an optional screenshot, see what you sent, and read the inbox as an administrator.", "order": 50, "routes": ["/feedback"], "keywords": ["report", "bug", "screenshot", "inbox", "csv"], "content": "web/help/feedback.md", "sections": [{ "id": "send", "title": "Send feedback" },{ "id": "mine", "title": "What you sent" },{ "id": "inbox", "title": "The inbox" }] }],
     "topbar": [{ "id": "feedback", "title": "Send feedback", "icon": "message", "command": "nebula.feedback.send", "shortcut": "Alt+Shift+F", "order": 20 }],
     "agent": {
-      "safeActions": ["open", "close", "get-draft", "set-draft", "capture", "remove-screenshot", "hide-area", "attach-page-details", "my-feedback", "inbox-state", "inbox-filter", "inbox-open", "set-status", "add-note"],
+      "safeActions": ["open", "close", "get-draft", "set-draft", "capture", "remove-screenshot", "hide-area", "attach-page-details", "my-feedback", "inbox-state", "inbox-filter", "inbox-open"],
       "tools": [
         { "name": "list_feedback", "description": "Admins only: list feedback sent to this workspace (newest first) with status, category, route and the start of the text. Filter by status (new, triaged, done, wont-fix), category (bug, idea, question) and a search word.",
           "inputSchema": { "type": "object", "additionalProperties": false, "properties": { "status": { "type": "string", "enum": ["new", "triaged", "done", "wont-fix"] }, "category": { "type": "string", "enum": ["bug", "idea", "question"] }, "q": { "type": "string", "maxLength": 100 }, "limit": { "type": "integer", "minimum": 1, "maximum": 50 } } }, "readOnly": true },

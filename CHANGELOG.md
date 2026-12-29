@@ -8,6 +8,8 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ## Unreleased
 
+- Feedback and Migration actions that write need a click (R116-01): Feedback's `set-status` and `add-note` and Migration's `create` no longer run without the person's click when the agent proposes them (feedback text is written by any user and read by the admin's agent); the exact set of safe actions of every first-party extension is pinned by a test.
+
 - Agent actions fail closed (R115-01 to R115-04): the input validator counts only own keys and refuses `__proto__`, inherited names, over-deep values and long arrays; `ctx.agent.registerAction` takes `safe` only from the reviewed manifest (`contributes.agent.safeActions` plus the `agent:contribute` permission) and records every registration, **so an extension that registers `safe: true` actions must declare them and ask for the permission**; a safe action runs by itself once per block (never again on a remount) and at most 5 times per turn.
 
 - Integrations follow-up (R114-01 to R114-03): a webhook PUT with the masked URL from a list (`***` in path or query) answers 422 and changes nothing; the integration lock is reference counted (no growth from random names) and a person who is not granted no longer waits behind a token refresh; the callback exchange is covered by a lock test.

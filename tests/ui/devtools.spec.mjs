@@ -11,7 +11,7 @@ const X = (name) => `ext.nebula.devtools.${name}`;
 
 async function boot(env = {}) {
   const srv = await startServer({ env, extensions: ["devtools"] });
-  await installAndApprove(srv, "nebula.devtools", { grant: [] });
+  await installAndApprove(srv, "nebula.devtools", { grant: ["agent:contribute"] });
   return srv;
 }
 // A signed-in page on this server (kit: axe preloaded before the shell freezes the built-ins, extension roots open in test mode).
@@ -32,7 +32,7 @@ test.describe("developer tools", () => {
     const row = page.getByTestId("ext-nebula.devtools");
     await expect(row).toContainText("enabled");
     await expect(row).toContainText("default-on");
-    await expect(row).toContainText("none"); // granted permissions
+    await expect(row).toContainText("agent:contribute"); // granted permissions (the reviewed safe actions need it, R115-02)
     await expect(page.getByTestId("ext-cmds-nebula.devtools")).toContainText("ext.nebula.devtools.requests");
     await expect(page.getByTestId("ext-timing-nebula.devtools")).toContainText(/import \d+ ms, activate \d+ ms/);
     await expect(page.getByTestId("hot-reload")).toHaveCount(0); // not a dev server
@@ -175,7 +175,7 @@ test.describe("developer tools", () => {
     expect(r.answer.path).toMatch(/^\/v1\/(store|extensions)/);
     // and the other read-only commands answer with data
     const ext = (await runCommand(page, X("extensions"))).result;
-    expect(ext.find((e) => e.id === "nebula.devtools")).toMatchObject({ state: "enabled", policy: "default-on", granted: [] });
+    expect(ext.find((e) => e.id === "nebula.devtools")).toMatchObject({ state: "enabled", policy: "default-on", granted: ["agent:contribute"] });
     expect((await runCommand(page, X("commands"), { source: "nebula.devtools" })).result.map((c) => c.id)).toContain(X("requests"));
     const cfg = (await runCommand(page, X("config"), { prefix: "ui.devtools" })).result;
     expect(cfg).toEqual([expect.objectContaining({ key: "ui.devtools.enabled", source: "default", secret: false })]);
