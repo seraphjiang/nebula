@@ -11,8 +11,10 @@ import type { HelpApi } from "@nebula/sdk";
 import { ShellHelpLink } from "./helplink";
 import { type Ops } from "./ops";
 import { uiOps } from "./commands";
+import { compareVersions } from "./centerlogic";
+import { AddCenterDialog, CenterReview, CenterUpdateDialog, CentersPanel, useCenterReview, useCenters } from "./centers";
 import { InstallDeps, RemoveDeps, installOptions, removeOptions, useInstallPlan, useRemovePlan } from "./deps";
-import { POLICIES, type Ext, type ExtVersions, type Policy, type StoreEntry } from "./types";
+import { POLICIES, type CenterOffer, type Ext, type ExtVersions, type Policy, type StoreEntry } from "./types";
 
 type Row = { e: Ext; v: ExtVersions | null };
 const label = (e: { name?: string; id: string }) => e.name || e.id;
@@ -106,7 +108,7 @@ function UninstallDialog(p: { o: Ops; row: Row; onClose(): void; onDone(): void 
   );
 }
 
-type Dlg = { kind: "approve" | "update" | "rollback" | "uninstall"; row: Row };
+type Dlg = { kind: "approve" | "update" | "rollback" | "uninstall" | "center-update"; row: Row };
 
 function InstalledTab(p: { o: Ops; version: number; changed(): void }) {
   const { toast } = useToast();
@@ -116,6 +118,7 @@ function InstalledTab(p: { o: Ops; version: number; changed(): void }) {
     return items.map((e, i) => ({ e, v: vs[i] }));
   }, [p.version]);
   const [dlg, setDlg] = useState<Dlg | null>(null);
+  const centers = useCenters(p.o, p.version);
   const narrow = useNarrow();
   const [filter, setFilter] = useState(""), [chip, setChip] = useState<"all" | "attention" | "active" | "blocked">("all");
   const done = (msg: string) => { setDlg(null); toast({ title: msg, variant: "success" }); p.changed(); list.reload(); };
@@ -142,6 +145,8 @@ function InstalledTab(p: { o: Ops; version: number; changed(): void }) {
         <td data-label="Actions" class="nbv-act"><div class="nbv-actions nbv-row-actions">
           {act === "approve" && <Button size="sm" data-testid={`approve-${r.e.id}`} onClick={() => setDlg({ kind: "approve", row: r })}>Review and approve</Button>}
           {r.v?.pending && <Button size="sm" onClick={() => setDlg({ kind: "update", row: r })}>Review update</Button>}
+          {!r.v?.pending && r.e.state !== "revoked" && (() => { const of = centers.data?.offers.get(r.e.id); return of && compareVersions(of.version, r.e.version) > 0
+            ? <Button size="sm" variant="outline" data-testid={`center-update-${r.e.id}`} aria-label={`Update ${label(r.e)} to ${of.version} from ${of.registry}`} onClick={() => setDlg({ kind: "center-update", row: r })}>Update to {of.version}</Button> : null; })()}
           <RowMenu label={`Actions for ${label(r.e)}`} testId={`row-menu-${r.e.id}`} items={[
             ...(r.v?.rollbackAvailable ? [{ id: "rollback", label: "Roll back", icon: "refresh", onSelect: () => setDlg({ kind: "rollback", row: r }) } as const] : []),
             ...POLICIES.map((x) => ({ id: "policy-" + x, label: `Policy: ${POLICY_SHORT[x]}`, checked: x === r.e.policy, hint: x === r.e.policy ? "current" : undefined, testId: `policy-${r.e.id}-${x}`, onSelect: () => { if (x !== r.e.policy) void changePolicy(r, x); } })),
@@ -197,6 +202,7 @@ function InstalledTab(p: { o: Ops; version: number; changed(): void }) {
       )}
       {dlg?.kind === "approve" && <ApproveDialog ext={dlg.row.e} o={p.o} onClose={() => setDlg(null)} onDone={done} />}
       {dlg?.kind === "update" && dlg.row.v?.pending && <UpdateDialog ext={dlg.row.e} v={dlg.row.v} o={p.o} onClose={() => setDlg(null)} onDone={done} />}
+      {dlg?.kind === "center-update" && centers.data?.offers.get(dlg.row.e.id) && <CenterUpdateDialog id={dlg.row.e.id} name={label(dlg.row.e)} current={dlg.row.e.version} offer={centers.data.offers.get(dlg.row.e.id)!} o={p.o} onClose={() => setDlg(null)} onDone={done} />}
       {dlg?.kind === "rollback" && <SimpleConfirm title={`Roll back ${label(dlg.row.e)}?`} text={`Return to ${dlg.row.v?.previous?.version ?? "the previous version"}. Users switch immediately.`} ok="Roll back"
         run={() => p.o.rollback(dlg.row.e.id)} onClose={() => setDlg(null)} onDone={() => done(`${label(dlg.row.e)} rolled back.`)} />}
       {dlg?.kind === "uninstall" && <UninstallDialog o={p.o} row={dlg.row} onClose={() => setDlg(null)} onDone={() => done(`${label(dlg.row.e)} uninstalled.`)} />}
@@ -209,25 +215,31 @@ export const samePerms = (a: readonly string[], b: readonly string[]) => a.lengt
 type InstallResult = { message: string; ok: boolean; active: boolean };
 const TAB = "nebula.admin-ext-tab"; // the tab open when the person chose to reload
 
-function InstallDialog(p: { scanMode?: string; entry: StoreEntry; o: Ops; onClose(): void; onDone(r: InstallResult): void }) {
-  const { entry } = p;
-  const signed = !!entry.verified;
+function InstallDialog(p: { scanMode?: string; entry: StoreEntry; offer?: CenterOffer; o: Ops; onClose(): void; onDone(r: InstallResult): void }) {
+  const { entry, offer } = p;
+  // X45.3b: an extension a center offers is reviewed by the server first; the center's attestation stands in for "signed by a trusted publisher" and a new signer is trusted only by the ticked box
+  const review = useCenterReview(p.o, offer, entry.id);
+  const [trust, setTrust] = useState(false);
+  const rv = review.data;
+  const needTrust = !!offer && !!rv && !rv.signerTrusted;
+  const signed = offer ? true : !!entry.verified;
   const [accept, setAccept] = useState(false);
   const [policy, setPolicy] = useState<Policy>("opt-in");
   const [forMe, setForMe] = useState(true);
   const act = useAction();
   const plan = useInstallPlan(p.o, entry.id);
   const deps = (plan.data?.steps.length ?? 1) > 1; // dependencies are approved one by one in Installed: only the plain install is offered
-  const requested = entry.requestedPermissions ?? [];
-  const blocked = (!signed && !accept) || plan.loading || !plan.data?.ok;
-  const installOnly = () => act.run(async () => { await p.o.install(entry.id, !signed, installOptions(plan.data)); p.onDone({ message: `${label(entry)} installed. Approve it to make it available.`, ok: true, active: false }); });
+  const requested = offer ? (rv?.permissions ?? []) : (entry.requestedPermissions ?? []);
+  const blocked = (!signed && !accept) || plan.loading || !plan.data?.ok || (!!offer && (!rv || !rv.attested || (needTrust && !trust)));
+  const center = offer ? { registry: offer.registry, ...(needTrust && trust ? { trustSigner: rv!.signerFingerprint } : {}) } : {};
+  const installOnly = () => act.run(async () => { await p.o.install(entry.id, !signed, { ...installOptions(plan.data), ...center }); p.onDone({ message: `${label(entry)} installed. Approve it to make it available.`, ok: true, active: false }); });
   // X25.8: install, approve the permissions listed above (and only those) and turn it on, in one action. The unsigned acknowledgement and the permission list are
   // on the dialog itself; if the server asks for anything else than was shown, nothing is granted.
   const installAndEnable = async () => {
     let installed: Ext | undefined, failure = "";
     const ok = await act.run(async () => {
       try {
-        installed = await p.o.install(entry.id, !signed, installOptions(plan.data));
+        installed = await p.o.install(entry.id, !signed, { ...installOptions(plan.data), ...center });
         const pending = installed.pendingPermissions ?? [];
         if (!pending.every((x) => requested.includes(x))) throw new Error("The server asks for permissions that were not listed here. It is installed but blocked: review it under Installed.");
         await p.o.approve(entry.id, policy, pending);
@@ -238,17 +250,18 @@ function InstallDialog(p: { scanMode?: string; entry: StoreEntry; o: Ops; onClos
     else if (installed) p.onDone({ message: `${label(entry)} was installed but not approved: ${failure}`, ok: false, active: false });
   };
   return (
-    <Dialog open onClose={p.onClose} title={`Install ${label(entry)}`} description={`Version ${entry.latestVersion} by ${entry.publisher || "an unknown publisher"}.`}
+    <Dialog open onClose={p.onClose} title={`Install ${label(entry)}`} description={`Version ${offer?.version ?? entry.latestVersion} by ${entry.publisher || "an unknown publisher"}.`}
       actions={<>
         <Button variant="outline" data-testid="dialog-cancel" onClick={p.onClose} disabled={act.busy}>Cancel</Button>
         <Button variant="outline" data-testid="install-only" onClick={() => void installOnly()} disabled={act.busy || blocked}>{deps ? `Install with ${plan.data!.steps.length - 1} dependenc${plan.data!.steps.length === 2 ? "y" : "ies"}` : "Install only"}</Button>
         {!deps && <Button variant="primary" data-testid="install-enable" onClick={() => void installAndEnable()} disabled={act.busy || blocked}>{act.busy ? "Working..." : "Install and enable"}</Button>}
       </>}>
-      <p><Badge tone={signedBadge(signed).tone}>{signedBadge(signed).text}</Badge></p>
+      {!offer && <p><Badge tone={signedBadge(signed).tone}>{signedBadge(signed).text}</Badge></p>}
       {entry.description && <p>{entry.description}</p>}
+      {offer ? <CenterReview review={review} center={offer.registry} trust={trust} onTrust={setTrust} scanMode={p.scanMode} /> : <>
       <ScanNote sec={undefined} phase="before-install" mode={p.scanMode} />
       <h3>Permissions it will be granted</h3>
-      <PermList perms={requested} firstParty={isFirstPartyId(entry.id)} fold={4} />
+      <PermList perms={requested} firstParty={isFirstPartyId(entry.id)} fold={4} /></>}
       <InstallDeps plan={plan} />
       {!signed && (
         <label class="nbv-check"><input type="checkbox" checked={accept} data-testid="install-unsigned-ack" onChange={(e) => setAccept((e.target as HTMLInputElement).checked)} />
@@ -266,6 +279,8 @@ function InstallDialog(p: { scanMode?: string; entry: StoreEntry; o: Ops; onClos
 }
 
 function StoreTab(p: { scanMode?: string; o: Ops; version: number; onInstalled(r: InstallResult): void }) {
+  const [cv, setCv] = useState(0), [addOpen, setAddOpen] = useState(false);
+  const centers = useCenters(p.o, p.version + cv);
   const [q, setQ] = useState(""), [applied, setApplied] = useState(""), [cat, setCat] = useState("");
   const cats = useAsync(() => p.o.store("", ""), [p.version]);
   const res = useAsync(() => p.o.store(applied, cat), [applied, cat, p.version]);
@@ -281,6 +296,7 @@ function StoreTab(p: { scanMode?: string; o: Ops; version: number; onInstalled(r
         <Select aria-label="Category" value={cat} onChange={(e) => setCat((e.target as HTMLSelectElement).value)} options={[{ value: "", label: "All categories" }, ...categories.map((c) => ({ value: c, label: c }))]} />
         <Button type="submit">Search</Button>
       </form>
+      <CentersPanel centers={centers.data?.centers ?? []} o={p.o} onAdd={() => setAddOpen(true)} onRemoved={() => { setCv((v) => v + 1); toast({ title: "No longer following that center", variant: "success" }); res.reload(); }} />
       <ul class="nbv-strip" data-testid="store-summary" aria-label="Store summary">
         {([["Available", (cats.data ?? []).length, "in your registries"], ["Installed", (cats.data ?? []).filter((x) => x.installed).length, "already in this workspace"], ["Signed", (cats.data ?? []).filter((x) => x.verified).length, "by a trusted publisher"], ["Unsigned", (cats.data ?? []).filter((x) => !x.verified).length, "you confirm each install"]] as [string, number, string][])
           .map(([k, v, sub]) => <li key={k}><span class="nbv-k">{k}</span><span class="nbv-v">{v}</span><span class="nbv-s">{sub}</span></li>)}
@@ -309,7 +325,8 @@ function StoreTab(p: { scanMode?: string; o: Ops; version: number; onInstalled(r
           <p class="nbv-sub">Signed extensions come from a publisher you trust. Unsigned ones need your explicit confirmation. Registries are managed in the Trust tab.</p>
         </aside></div>
       )}
-      {pick && <InstallDialog scanMode={p.scanMode} entry={pick} o={p.o} onClose={() => setPick(null)} onDone={(r) => { setPick(null); toast({ title: r.message, variant: r.ok ? "success" : "error" }); p.onInstalled(r); res.reload(); }} />}
+      {addOpen && <AddCenterDialog o={p.o} onClose={() => setAddOpen(false)} onDone={(name, n) => { setAddOpen(false); setCv((v) => v + 1); res.reload(); toast({ title: `Following ${name}: ${n} extension${n === 1 ? "" : "s"} offered. Nothing was installed.`, variant: "success" }); }} />}
+      {pick && <InstallDialog scanMode={p.scanMode} entry={pick} offer={centers.data?.offers.get(pick.id)} o={p.o} onClose={() => setPick(null)} onDone={(r) => { setPick(null); toast({ title: r.message, variant: r.ok ? "success" : "error" }); p.onInstalled(r); res.reload(); }} />}
     </div>
   );
 }

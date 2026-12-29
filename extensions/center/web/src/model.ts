@@ -1,7 +1,7 @@
 // Pure logic of the Extension center page: roles, plain words for states and permissions, the permission diff, the scan summary, form checks and
 // plain refusals. No DOM, no calls (store.ts makes those), so tests/ext/center.test.mjs can run it as it is.
 
-export interface Key { keyId: string; state: "active" | "retired"; createdAt: string }
+export interface Key { keyId: string; state: "active" | "retired" | "revoked"; createdAt: string }
 export interface Namespace { prefix: string; state: "pending" | "verified"; method?: string; domain?: string; challenge?: string; claimedAt: string; verifiedAt?: string }
 export interface Publisher { id: string; userId: string; displayName: string; contact?: string; status: "pending" | "verified" | "suspended"; statusReason?: string; createdAt: string; keys: Key[]; namespaces: Namespace[] }
 export interface Comment { id: string; author: string; role: "publisher" | "reviewer"; kind: "comment" | "changes_requested" | "rejected"; text: string; at: string }
@@ -162,6 +162,8 @@ export function statusLine(s: CenterStatus): { tone: Tone; title: string; text: 
 }
 
 const CODES: Record<string, string> = {
+  already_revoked: "That key is already revoked.",
+  key_not_active: "Only an active key can hand over to a new one. A revoked or retired key cannot.",
   center_disabled: "This instance does not serve an extension center.",
   session_required: "Only a signed-in person can do this, not an access token. Use the web app.",
   insufficient_scope: "Only an administrator can do this.",
@@ -190,3 +192,38 @@ export function said(e: unknown): Said {
   if (status === 404 && !m) return { code, text: "That was not found, or you cannot see it.", status };
   return { code, text: m && !dev ? stop(up(m)) + (x.hint ? " " + stop(up(String(x.hint).trim())) : "") : "Something went wrong. Try again.", status };
 }
+
+// ---------- keys: rotation and revoke (X45.6) ----------
+
+/** The key id minisign prints for a public key text (a .pub file or its key line); null when it is not a minisign key. */
+export function keyIdOf(text: string): string | null {
+  const line = keyLine(text);
+  if (!/^[A-Za-z0-9+/]{56}$/.test(line)) return null;
+  let raw: string;
+  try { raw = atob(line); } catch { return null; }
+  if (raw.length !== 42 || raw.slice(0, 2) !== "Ed") return null;
+  let out = "";
+  for (let i = 9; i >= 2; i--) out += raw.charCodeAt(i).toString(16).padStart(2, "0");
+  return out.toUpperCase();
+}
+/** What the old key signs, byte for byte (registry.KeyRotationMessage): the extension, both key ids and the end of validity. */
+export const rotationMessage = (id: string, from: string, to: string, expires: string): string => `nebula-key-rotation\n${id}\n${from}\n${to}\n${expires}`;
+export const ROTATION_DAYS = [30, 90, 365];
+/** The end of validity of a statement, in the form the server reads (RFC 3339, whole seconds, UTC). At most a year ahead. */
+export const rotationExpiry = (days: number, now = Date.now()): string => new Date(now + Math.min(days, 365) * 86400_000).toISOString().replace(/\.\d+Z$/, "Z");
+export interface RotationInput { newKey: string; from: string; rows: { extension: string; signature: string }[]; expires: string }
+/** The checks before a rotation is sent; the answer says which field and what to fix. */
+export function checkRotation(i: RotationInput): { field: string; text: string } | null {
+  const bad = checkPublicKey(i.newKey);
+  if (bad) return { field: "key", text: bad };
+  const to = keyIdOf(i.newKey);
+  if (!to) return { field: "key", text: "That is not a minisign public key." };
+  if (to === i.from) return { field: "key", text: "That is the key you are replacing. Make a new key with `nebula ext keygen`." };
+  const given = i.rows.filter((r) => r.signature.trim());
+  if (!given.length) return { field: "sig", text: "Add at least one signed statement. Without one, subscribers that pinned your old key cannot follow the new key and updates are refused." };
+  const odd = given.find((r) => !/^untrusted comment:/.test(r.signature.trim()) || !/trusted comment:\s*key-rotation/.test(r.signature));
+  if (odd) return { field: "sig", text: `The signature for ${odd.extension} is not a statement: it must be the whole .minisig text, signed with the old key and the trusted comment key-rotation.` };
+  return null;
+}
+export const keyStateWord = (s: string): { label: string; tone: Tone } =>
+  s === "active" ? { label: "active", tone: "success" } : s === "revoked" ? { label: "revoked", tone: "danger" } : { label: "retired", tone: "neutral" };

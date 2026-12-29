@@ -94,3 +94,4 @@ export function bundleGroups<T>(items: readonly T[], ext: (t: T) => { id: string
   const taken = new Set(groups.flatMap((g) => g.items));
   return { loose: items.filter((t) => !taken.has(t)), groups };
 }
+
