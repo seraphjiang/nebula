@@ -210,7 +210,11 @@ test("X25.8: one Install and enable installs, approves exactly the listed permis
   assert.deepEqual(api.calls.filter((c) => c.method !== "GET" && c.path !== "/v1/extensions/plan").map((c) => `${c.method} ${c.path}`), ["POST /v1/extensions", "PATCH /v1/extensions/nebula.hello", "PUT /v1/me/extensions/nebula.hello"]);
   assert.deepEqual(api.calls.find((c) => c.method === "POST" && c.path === "/v1/extensions")!.body, { id: "nebula.hello", allowUnsigned: true });
   assert.deepEqual(api.calls.find((c) => c.method === "PATCH")!.body, { policy: "opt-in", grantPermissions: ["kv", "datasource:logs"] });
-  assert.equal((globalThis as { __reloaded?: number }).__reloaded, 1, "the page loads again by itself (no Reload now step)");
+  // P11-02: nothing reloads by itself, the Store tab stays, and the person chooses when the page loads again
+  assert.equal((globalThis as { __reloaded?: number }).__reloaded, undefined, "no page load after the install");
+  assert.equal(m.q('[role="tab"][aria-selected="true"]').textContent, "Store");
+  await click(m.q('[data-testid="reload-now"]'));
+  assert.equal((globalThis as { __reloaded?: number }).__reloaded, 1);
   m.unmount();
 });
 

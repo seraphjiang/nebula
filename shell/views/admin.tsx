@@ -207,7 +207,7 @@ function InstalledTab(p: { o: Ops; version: number; changed(): void }) {
 /** Same set, ignoring order: the permissions the install answered with must be exactly the ones the dialog showed before it grants them. */
 export const samePerms = (a: readonly string[], b: readonly string[]) => a.length === b.length && [...a].sort().join("\n") === [...b].sort().join("\n");
 type InstallResult = { message: string; ok: boolean; active: boolean };
-const FLASH = "nebula.flash";
+const TAB = "nebula.admin-ext-tab"; // the tab open when the person chose to reload
 
 function InstallDialog(p: { scanMode?: string; entry: StoreEntry; o: Ops; onClose(): void; onDone(r: InstallResult): void }) {
   const { entry } = p;
@@ -248,7 +248,9 @@ function InstallDialog(p: { scanMode?: string; entry: StoreEntry; o: Ops; onClos
       {entry.description && <p>{entry.description}</p>}
       <ScanNote sec={undefined} phase="before-install" mode={p.scanMode} />
       <h3>Permissions it will be granted</h3>
-      <PermList perms={requested} firstParty={isFirstPartyId(entry.id)} fold={4} />
+      {requested.length >= 3
+        ? <details class="nbv-fold" data-testid="install-perms"><summary class="nbv-fold-sum"><Icon name="chevron-right" size={14} /><span class="nbv-fold-t">{requested.length} permissions (show the list)</span></summary><div class="nbv-fold-body"><PermList perms={requested} firstParty={isFirstPartyId(entry.id)} fold={4} /></div></details>
+        : <PermList perms={requested} firstParty={isFirstPartyId(entry.id)} fold={4} />}
       <InstallDeps plan={plan} />
       {!signed && (
         <label class="nbv-check"><input type="checkbox" checked={accept} data-testid="install-unsigned-ack" onChange={(e) => setAccept((e.target as HTMLInputElement).checked)} />
@@ -409,19 +411,12 @@ function SettingsTab(p: { o: Ops }) {
   );
 }
 
-/** The message a page reload after "Install and enable" carried over. */
-function Flash() {
-  const { toast } = useToast();
-  useEffect(() => {
-    try { const m = sessionStorage.getItem(FLASH); if (m) { sessionStorage.removeItem(FLASH); toast({ title: m, variant: "success" }); } } catch { /* ignore */ }
-  }, []);
-  return null;
-}
 
 export function AdminExtensions(p: { help?: () => HelpApi | undefined; api: Api; initialTab?: string; /** Inside Settings: the page already has a title. */ embedded?: boolean; /** Reloads the page: a newly turned on extension joins the navigation once the page loads again (extensions load at start). */ reload?(): void }) {
   const o = useMemo(() => uiOps(p.api), [p.api]);
-  const [tab, setTab] = useState(p.initialTab ?? "installed");
+  const [tab, setTab] = useState(() => { try { const t = sessionStorage.getItem(TAB); if (t) { sessionStorage.removeItem(TAB); return t; } } catch { /* storage blocked */ } return p.initialTab ?? "installed"; });
   const [version, setVersion] = useState(0);
+  const [newNav, setNewNav] = useState(false); // an extension was turned on: its page joins the navigation at the next page load, which the person chooses
   // the scan mode is an operator setting; it is read once and shown above the Installed and Store tabs (the Trust tab shows it with the policy)
   const policy = useAsync(() => o.storePolicy(), []);
   const mode = policy.data?.scanMode;
@@ -429,15 +424,15 @@ export function AdminExtensions(p: { help?: () => HelpApi | undefined; api: Api;
   const bump = () => setVersion((v) => v + 1);
   return (
     <ToastProvider>
-      <Flash />
       <div class="nbv" data-view="admin-extensions">
         {!p.embedded && <PageHeader title="Extensions" description="Install, approve and control the extensions available in this workspace." actions={<ShellHelpLink help={p.help} topic="extensions" section="install" />} />}
         {modeNotice && tab !== "settings" && <ScanModeNotice text={modeNotice} testId="scan-mode-bar" />}
+        {newNav && p.reload && <div data-testid="reload-for-nav"><UiAlert tone="info">The new extension joins the navigation after the page loads again. <Button size="sm" variant="outline" data-testid="reload-now" onClick={() => { try { sessionStorage.setItem(TAB, tab); } catch { /* storage blocked */ } p.reload!(); }}>Reload now</Button></UiAlert></div>}
         <Tabs label="Extension administration" variant={p.embedded ? "pill" : "line"} value={tab} onChange={setTab} tabs={[
           { id: "installed", label: "Installed", content: <InstalledTab o={o} version={version} changed={bump} /> },
           { id: "store", label: "Store", content: <StoreTab scanMode={mode} o={o} version={version} onInstalled={(r) => {
-            bump(); // stay on the Store tab: the row is marked Installed and the place in the list is kept (P10-10)
-            if (r.ok && r.active && p.reload) { try { sessionStorage.setItem(FLASH, r.message); } catch { /* no storage: the page just reloads */ } p.reload(); }
+            bump(); // stay on the Store tab: the row is marked Installed and the place in the list is kept (P10-10, P11-02: also after "Install and enable", no page load)
+            if (r.ok && r.active && p.reload) setNewNav(true);
           }} /> },
           { id: "revocations", label: "Revocations", content: <RevocationsTab o={o} /> },
           { id: "audit", label: "Audit log", content: <AuditTab o={o} /> },

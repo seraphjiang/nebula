@@ -4,7 +4,7 @@ import { Alert, Badge, Button, Dialog, EmptyState, Icon, PageHeader, Skeleton } 
 import { ErrorState } from "@nebula/ui/data";
 import { HelpLink } from "../../../_shared/src/help-link";
 import { ago } from "../../../_shared/src/ago";
-import { PAUSE_PRESETS, attention, checkPause, isLive, jobState, kindLabel, limitText, reasonText, runState, said, schedulesText, stamp, took, until, workflowRunOf, workflowRunPath, type Health, reportFileText, type Job, type ReportRun, type RunRec, type Said } from "./model";
+import { PAUSE_PRESETS, attention, checkPause, isLive, jobState, kindLabel, limitText, reasonText, runState, said, schedulesText, stamp, isSet, runWhen, runsAs, took, until, workflowRunOf, workflowRunPath, type Health, reportFileText, type Job, type ReportRun, type RunRec, type Said } from "./model";
 import type { Api } from "./store";
 
 export interface Nav { go: (path: string) => void }
@@ -24,10 +24,21 @@ function ProviderBanner({ health }: { health: Health }) {
   );
 }
 
+/** Refusals of an approval that waiting or clicking again cannot change. */
+const UNFIXABLE = new Set(["step_up_required", "four_eyes_unavailable", "identity_unavailable", "session_required"]);
+
 function ApproveDialog({ job, api, onClose, onDone }: { job: Job | null; api: Api; onClose: () => void; onDone: (j: Job) => void }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<Said | null>(null);
-  useEffect(() => { setErr(null); setBusy(false); }, [job?.id]);
+  const [blocked, setBlocked] = useState("");
+  useEffect(() => { setErr(null); setBusy(false); setBlocked(""); }, [job?.id]);
+  // P11-05: ask the server first (nothing is stored); a refusal that no click can fix is said up front and the button stays off
+  useEffect(() => {
+    if (!job) return;
+    let live = true;
+    api.checkApprove(job.id, job.hash).catch((e) => { const x = said(e); if (live && UNFIXABLE.has(x.code)) setBlocked(x.text); });
+    return () => { live = false; };
+  }, [job?.id]);
   if (!job) return null;
   const go = async () => {
     setBusy(true); setErr(null);
@@ -35,15 +46,16 @@ function ApproveDialog({ job, api, onClose, onDone }: { job: Job | null; api: Ap
   };
   return (
     <Dialog open onClose={onClose} title={`Approve "${job.name}"?`} description="Approval is for exactly this version. If it changes first, nothing is approved."
-      actions={<><Button variant="ghost" onClick={onClose}>Not now</Button><Button loading={busy} onClick={() => void go()} data-testid="approve-confirm">Approve job</Button></>}>
+      actions={<><Button variant="ghost" onClick={onClose}>Not now</Button><Button loading={busy} onClick={() => void go()} data-testid="approve-confirm" disabled={!!blocked}>Approve job</Button></>}>
       {job.workflowChanged && <Alert tone="warning" title="The workflow was edited since this job was made"><span data-testid="workflow-changed">You approve the current version, with the time limit shown below.</span></Alert>}
       <dl class="jb-facts" data-testid="approve-facts">
         <div><dt>What it does</dt><dd>{kindLabel(job.kind)}</dd></div>
         <div><dt>When</dt><dd>{schedulesText(job)}</dd></div>
-        <div><dt>Runs as</dt><dd>{job.identity?.id ? `${job.identity.type ?? "identity"} ${job.identity.id}` : "The person who approves it"}</dd></div>
+        <div><dt>Runs as</dt><dd>{runsAs(job, true)}</dd></div>
         <div><dt>Retries</dt><dd>{job.policy?.retryMax ?? 0}</dd></div>
         {limitText(job.policy?.timeoutMs) && <div><dt>Time limit</dt><dd>{limitText(job.policy?.timeoutMs)}{job.kind === "workflow.run" ? " (the workflow's own limit plus a short grace). A run that reaches it is stopped and not repeated." : ""}</dd></div>}
       </dl>
+      {blocked && <p class="jb-err" role="status" data-testid="approve-blocked">{blocked}</p>}
       {err && <p class="jb-err" role="alert" data-testid="approve-error">{err.text}</p>}
     </Dialog>
   );
@@ -86,15 +98,14 @@ export function JobsList({ api, nav }: { api: Api; nav: Nav }) {
             {!jobs.length ? <div data-testid="empty"><EmptyState icon="clock" title="No jobs yet" description="A job runs something on its own, such as a workflow every night. Jobs appear here once someone schedules one." /></div> : (
               <div class="jb-scroll jb-cards" tabIndex={0} role="region" aria-label="Jobs">
                 <table class="jb-table" data-testid="jb-table"><caption class="nb-sr">Jobs, their state, when they run next and how the last run went</caption>
-                  <thead><tr><th scope="col">Job</th><th scope="col">State</th><th scope="col">When</th><th scope="col">Next run</th><th scope="col">Last run</th><th scope="col"><span class="nb-sr">Actions</span></th></tr></thead>
+                  <thead><tr><th scope="col">Job</th><th scope="col">State</th><th scope="col">When</th><th scope="col">Next run</th><th scope="col">Last run</th></tr></thead>
                   <tbody>{jobs.map((j) => (
                     <tr key={j.id} data-testid="jb-row" data-id={j.id}>
-                      <th scope="row" class="jb-name"><a href={jobPath(j.id)} onClick={(e) => { e.preventDefault(); nav.go(jobPath(j.id)); }} data-testid={`jb-open-${j.id}`}>{j.name || j.id}</a><span class="jb-id">{kindLabel(j.kind)}</span></th>
+                      <th scope="row" class="jb-name"><a href={jobPath(j.id)} onClick={(e) => { e.preventDefault(); nav.go(jobPath(j.id)); }} data-testid={`jb-open-${j.id}`}>{j.name || j.id}</a><span class="jb-kind">{kindLabel(j.kind)}</span></th>
                       <td data-label="State"><StateBadge state={j.state} /></td>
                       <td data-label="When">{schedulesText(j)}</td>
                       <td data-label="Next run" data-testid={`jb-next-${j.id}`}>{j.state === "active" && j.nextRun ? <span title={stamp(j.nextRun)}>{until(j.nextRun)}</span> : <span class="jb-note">{j.state === "paused" && j.stateUntil ? `Resumes ${until(j.stateUntil)}` : "None"}</span>}</td>
                       <td data-label="Last run" data-testid={`jb-last-${j.id}`}>{j.lastRun ? <><RunBadge state={j.lastRun.state} /> <span class="jb-note">{ago(j.lastRun.finishedAt ?? j.lastRun.startedAt ?? j.lastRun.createdAt)}</span></> : <span class="jb-note">Not run yet</span>}</td>
-                      <td class="jb-acts" data-label=""><Button size="sm" variant="outline" onClick={() => nav.go(jobPath(j.id))} aria-label={`Open ${j.name || j.id}`}>Open</Button></td>
                     </tr>))}</tbody>
                 </table>
               </div>
@@ -141,7 +152,7 @@ function RunItem({ r, onCancel }: { r: RunRec; onCancel: (r: RunRec) => void }) 
   const why = reasonText(r.reason || r.errorCode);
   return (
     <li data-testid="run-item" data-id={r.id} data-state={r.state}>
-      <div class="jb-run-head"><RunBadge state={r.state} /><span>{stamp(r.scheduledFor ?? r.createdAt)}</span>
+      <div class="jb-run-head"><RunBadge state={r.state} /><span>{runWhen(r)}</span>
         {r.triggerSource === "manual" && <Badge tone="neutral">By hand</Badge>}
         {(r.attempt ?? 1) > 1 && <span class="jb-note">Try {r.attempt}</span>}
         {took(r) && <span class="jb-note">took {took(r)}</span>}
@@ -160,6 +171,7 @@ export function JobPage({ api, id, nav }: { api: Api; id: string; nav: Nav }) {
   const [err, setErr] = useState<Said | null>(null);
   const [actErr, setActErr] = useState<Said | null>(null);
   const [busy, setBusy] = useState("");
+  const [note, setNote] = useState("");
   const [pause, setPause] = useState(false);
   const [appr, setAppr] = useState(false);
   const [cancel, setCancel] = useState<RunRec | null>(null);
@@ -171,8 +183,8 @@ export function JobPage({ api, id, nav }: { api: Api; id: string; nav: Nav }) {
   };
   useEffect(() => { void load(); const t = setInterval(() => void load(true), 15000); return () => clearInterval(t); }, [id]);
   const act = async (name: string, f: () => Promise<unknown>) => {
-    setBusy(name); setActErr(null);
-    try { await f(); await load(true); } catch (e) { setActErr(said(e)); } finally { setBusy(""); }
+    setBusy(name); setActErr(null); setNote("");
+    try { await f(); await load(true); if (name === "run") setNote("Started. The result will show in the run history below."); } catch (e) { setActErr(said(e)); } finally { setBusy(""); }
   };
   const older = async () => { setBusy("older"); try { const r = await api.runs(id, more); setRuns((o) => [...o, ...r.items]); setMore(r.nextCursor); } catch (e) { setActErr(said(e)); } finally { setBusy(""); } };
   const back = <Button variant="ghost" size="sm" onClick={() => nav.go("/jobs")}><Icon name="chevron-left" size={14} />All jobs</Button>;
@@ -183,27 +195,28 @@ export function JobPage({ api, id, nav }: { api: Api; id: string; nav: Nav }) {
     <div class="jb-page" data-testid="job">
       <PageHeader title={job.name || job.id} description={job.description || kindLabel(job.kind)} actions={<>{back}<HelpLink topic="jobs" section="one" /></>} />
       <section class="jb-pane" aria-label="About this job">
-        <div class="jb-row"><StateBadge state={job.state} />
+        <div class="jb-row jb-state-row"><StateBadge state={job.state} />
           {reasonText(job.stateReason) && <span class="jb-note" data-testid="state-reason">{reasonText(job.stateReason)}</span>}
           {paused && job.stateUntil && <span class="jb-note">Resumes {until(job.stateUntil)} ({stamp(job.stateUntil)})</span>}</div>
         <dl class="jb-facts">
           <div><dt>What it does</dt><dd>{kindLabel(job.kind)}</dd></div>
           <div><dt>When</dt><dd>{schedulesText(job)}</dd></div>
           <div><dt>Next run</dt><dd data-testid="next-run">{active && job.nextRun ? `${until(job.nextRun)} (${stamp(job.nextRun)})` : "None"}</dd></div>
-          <div><dt>Runs as</dt><dd>{job.identity?.id ? `${job.identity.type ?? "identity"} ${job.identity.id}` : "The person who approved it"}</dd></div>
+          <div><dt>Runs as</dt><dd>{runsAs(job)}</dd></div>
           {job.binding?.approvedAt && <div><dt>Approved</dt><dd>{stamp(job.binding.approvedAt)}</dd></div>}
-          {job.expiresAt && <div><dt>Ends</dt><dd>{stamp(job.expiresAt)}</dd></div>}
+          <div><dt>Ends</dt><dd>{isSet(job.expiresAt) ? stamp(job.expiresAt) : "No end date"}</dd></div>
           <div><dt>Retries</dt><dd>{job.policy?.retryMax ?? 0}</dd></div>
           {limitText(job.policy?.timeoutMs) && <div><dt>Time limit</dt><dd data-testid="time-limit">{limitText(job.policy?.timeoutMs)}</dd></div>}
           <div><dt>If a run is still going</dt><dd>{({ forbid: "Skip the new one", queue: "Wait for it", replace: "Replace it" } as Record<string, string>)[job.policy?.concurrency ?? "forbid"] ?? job.policy?.concurrency}</dd></div>
         </dl>
         {job.notScheduled && active && <Alert tone="warning" title="The clock did not take this job">Nothing will start it until the clock accepts it. Run now still works.</Alert>}
-        <div class="jb-row">
+        <div class="jb-row jb-actions">
           {(active || paused) && <Button loading={busy === "run"} onClick={() => void act("run", () => api.runNow(id))} data-testid="run-now"><Icon name="send" size={14} />Run now</Button>}
           {active && <Button variant="outline" onClick={() => setPause(true)} data-testid="pause-open">Pause</Button>}
           {paused && <Button variant="outline" loading={busy === "resume"} onClick={() => void act("resume", () => api.resume(id))} data-testid="resume">Resume</Button>}
           {waiting && <Button onClick={() => setAppr(true)} data-testid="approve-open">Review and approve</Button>}
         </div>
+        {note && <p class="jb-note" role="status" data-testid="action-note">{note}</p>}
         {actErr && <p class="jb-err" role="alert" data-testid="action-error">{actErr.text}</p>}
       </section>
       <section class="jb-pane" aria-labelledby="jb-h" data-testid="history">

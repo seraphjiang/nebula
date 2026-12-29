@@ -74,6 +74,18 @@ test("a group is a row of its own; the matrix by resource maps actions to scopes
   assert.equal(M.subjects(d).length, 6);
 });
 
+test("P11-07: data sources in sentences are names, never raw ids", () => {
+  const d = { ...base(), datasources: [{ id: "ds_f35d8b93e4cdffd5", name: "prometheus" }] };
+  assert.equal(M.dsLabel("ds_f35d8b93e4cdffd5", d), "prometheus");
+  assert.equal(M.dsLabel("ds_5d57cf7709b0e0b0", d), "a data source you cannot see");
+  assert.equal(M.dsLabel("*", d), "every data source");
+  const a = M.actorOf("u_nobody", ["read"], d);
+  const lack = M.missing({ ...a, allDs: false, ds: new Set() }, ["read"], ["ds_5d57cf7709b0e0b0"], d);
+  assert.deepEqual(lack, ["a data source you cannot see"]);
+  assert.deepEqual(M.missing({ ...a, allDs: false, ds: new Set() }, ["read"], ["ds_f35d8b93e4cdffd5"], d), ["data source prometheus"]);
+  for (const t of lack) assert.ok(!/ds_[0-9a-f]{8}/.test(t));
+});
+
 test("the administrator is never offered what they do not hold: approve:auto and run are not implied by admin", () => {
   const d = base();
   const actor = M.actorOf("u_ann", ["admin", "read", "write", "query", "agent"], d);

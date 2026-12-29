@@ -104,6 +104,10 @@ export function createStore(ctx: ExtensionContext) {
       try { await call("POST", `/v1/service-identities/${id}/credentials`, {}, true); const r = await call<{ token: string; expiresAt: string }>("POST", `/v1/service-identities/${id}/credentials`, {}); set({ busy: false }); void api.load(); return r; }
       catch (e) { set({ busy: false }); throw svcPlainError(e); }
     },
+    /** The workflows or jobs a person may bind an identity to, for a picker (P11-10); an empty list leaves the page with the free text box. */
+    async bindableSubjects(kind: "workflow" | "job"): Promise<{ id: string; name: string }[]> {
+      try { return (await items<{ id: string; name?: string }>(kind === "workflow" ? "/v1/workflows" : "/v1/jobs")).map((x) => ({ id: x.id, name: x.name || x.id })); } catch { return []; }
+    },
     async identityBinding(kind: "workflow" | "job", subject: string): Promise<SvcBinding | null> {
       try { return await call<SvcBinding>("GET", `/v1/service-identity-bindings/${kind}/${encodeURIComponent(subject)}`); } catch (e) { if ((e as { status?: number }).status === 404) return null; throw svcPlainError(e); }
     },

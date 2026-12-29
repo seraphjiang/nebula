@@ -2,13 +2,14 @@
 // role, taking a role away). A change is previewed with its warnings first; the server's refusals are shown under the control they belong to.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Icon, Radio, Select } from "@nebula/ui";
-import { CAPS, LEVELS, accountLevel, currentLevels, describeVia, groupName, has, levelWarnings, lostByUnbind, mayGive, missing, planLevel, reachOf, roleWarnings, whyText, type Directory, type Actor, type Plain, type Subject } from "./model";
+import { CAPS, LEVELS, accountLevel, currentLevels, describeVia, dsLabel, groupName, has, levelWarnings, lostByUnbind, mayGive, missing, planLevel, reachOf, roleWarnings, whyText, type Directory, type Actor, type Plain, type Subject } from "./model";
 import { FieldError, Warnings } from "./common";
 import type { Store } from "./store";
 
 export function SubjectPanel({ x, dir, actor, subject, onClose, busy, go }: { go?: (path: string) => void; x: Store; dir: Directory; actor: Actor; subject: Subject; onClose: () => void; busy: boolean }) {
   const reach = reachOf(subject, dir);
   const head = useRef<HTMLHeadingElement>(null);
+  const doneLine = useRef<HTMLParagraphElement>(null);
   const [want, setWant] = useState<string | null | undefined>(undefined); // undefined: nothing chosen yet; null: no level
   const [extra, setExtra] = useState("");
   const [err, setErr] = useState<{ at: string; p: Plain } | null>(null);
@@ -21,15 +22,21 @@ export function SubjectPanel({ x, dir, actor, subject, onClose, busy, go }: { go
   const steps = want === undefined ? [] : planLevel(subject, want, dir);
   const warn = want === undefined ? [] : levelWarnings(subject, want, dir);
   const roleOpts = dir.roles.filter((r) => !LEVELS.some((l) => l.role === r.name)).map((r) => {
-    const m = missing(actor, r.scopes, r.datasources);
+    const m = missing(actor, r.scopes, r.datasources, dir);
     return { value: r.name, label: m.length ? `${r.name} (you do not hold ${m[0]})` : r.name, disabled: m.length > 0 };
   });
+  const lackLevel = LEVELS.map((l) => { const r = dir.roles.find((x2) => x2.name === l.role); return r ? missing(actor, r.scopes, r.datasources, dir)[0] : undefined; }).find(Boolean) ?? "";
   const bound = dir.bindings.filter((b) => b.kind === subject.kind && b.principal === subject.id);
   const canNote = subject.kind === "user" && !!dir.people.find((p) => p.id === subject.id)?.roles?.length;
 
   const run = async (at: string, f: () => Promise<void>, ok: string) => {
     setErr(null); setDone("");
-    try { await f(); setDone(ok); setWant(undefined); setExtra(""); } catch (e) { setErr({ at, p: e as Plain }); }
+    try {
+      await f(); setDone(ok); setWant(undefined); setExtra("");
+      // P11-11: the result line is in view (the panel is long), and a change to the person's own roles is told to the shell so the chip and navigation follow
+      setTimeout(() => doneLine.current?.scrollIntoView?.({ block: "nearest" }), 0);
+      if (subject.kind === "user" && actor.me === subject.id) document.dispatchEvent(new CustomEvent("nebula:session-changed"));
+    } catch (e) { setErr({ at, p: e as Plain }); }
   };
   const levelRole = (r: string) => dir.roles.find((x2) => x2.name === r);
 
@@ -49,7 +56,7 @@ export function SubjectPanel({ x, dir, actor, subject, onClose, busy, go }: { go
             <span><strong>{c.label}</strong>: {has(reach, c.scope) ? "yes" : "no"}<span class="ac-why"> {has(reach, c.scope) ? "through " + whyText(reach, c.scope, dir) : "no role gives it"}</span></span>
           </li>
         ))}
-        <li data-testid="why-ds"><Icon name="key" size={14} /><span><strong>Data sources</strong>: {reach.allDs ? "all of them" : reach.ds.size ? [...reach.ds.keys()].join(", ") : "none"}</span></li>
+        <li data-testid="why-ds"><Icon name="key" size={14} /><span><strong>Data sources</strong>: {reach.allDs ? "all of them" : reach.ds.size ? [...reach.ds.keys()].map((d) => dsLabel(d, dir)).join(", ") : "none"}</span></li>
       </ul>
 
       <h3 class="ac-h3">Roles</h3>
@@ -73,11 +80,12 @@ export function SubjectPanel({ x, dir, actor, subject, onClose, busy, go }: { go
 
       <h3 class="ac-h3" id="ac-level-h">Access level</h3>
       {acct && <p class="ac-note" data-testid="account-level">{acct.label}, set on the account. A level chosen here is added as a binding on top of it; it does not replace the account role.</p>}
+      {lackLevel && <p class="ac-note" data-testid="levels-lack">You cannot give the levels marked as not available: you do not hold {lackLevel}.</p>}
       <div role="radiogroup" aria-labelledby="ac-level-h" class="ac-levels" data-testid="levels">
         {LEVELS.map((l) => {
           const r = levelRole(l.role);
-          const m = r ? missing(actor, r.scopes, r.datasources) : ["this role"];
-          return <Radio key={l.role} name="ac-level" label={l.label} description={m.length ? `You cannot give this: you do not hold ${m[0]}.` : l.plain} data-testid={`level-${l.role}`}
+          const m = r ? missing(actor, r.scopes, r.datasources, dir) : ["this role"];
+          return <Radio key={l.role} name="ac-level" label={l.label} description={m.length ? `${l.plain} Not available to you.` : l.plain} data-testid={`level-${l.role}`}
             checked={want === undefined ? levels.includes(l.role) : want === l.role} disabled={busy || m.length > 0} onChange={() => { setWant(l.role); setErr(null); setDone(""); }} />;
         })}
         <Radio name="ac-level" label="No preset level" description="Remove the built-in level; other roles stay." data-testid="level-none" checked={want === undefined ? levels.length === 0 : want === null} disabled={busy} onChange={() => { setWant(null); setErr(null); setDone(""); }} />
@@ -123,7 +131,7 @@ export function SubjectPanel({ x, dir, actor, subject, onClose, busy, go }: { go
           </Dialog>
         );
       })()}
-      {done && <p class="ac-ok" role="status" data-testid="panel-done"><Icon name="check" size={14} />{done}</p>}
+      {done && <p class="ac-ok" role="status" data-testid="panel-done" ref={doneLine}><Icon name="check" size={14} />{done}</p>}
       {subject.kind === "group" && <p class="ac-note">{groupName(subject.id, dir)} has {dir.groups.find((g) => g.id === subject.id)?.memberCount ?? 0} members. Add or remove members on the Groups tab.</p>}
     </aside>
   );

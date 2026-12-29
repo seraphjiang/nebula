@@ -78,8 +78,8 @@ function GroupPanel({ x, dir, actor, group, busy, onClose }: { x: Store; dir: Di
   const members = group.members ?? [];
   const candidates = dir.people.filter((p) => !p.disabled && !members.some((m) => m.id === p.id));
   // adding someone to a group hands them its roles: only offer it when the actor holds those roles
-  const groupLack = group.roles.flatMap((n) => { const r = dir.roles.find((r2) => r2.name === n); return r ? missing(actor, r.scopes, r.datasources) : []; });
-  const roleOpts = dir.roles.filter((r) => !group.roles.includes(r.name)).map((r) => { const m = missing(actor, r.scopes, r.datasources); return { value: r.name, label: m.length ? `${r.name} (you do not hold ${m[0]})` : r.name, disabled: m.length > 0 }; });
+  const groupLack = group.roles.flatMap((n) => { const r = dir.roles.find((r2) => r2.name === n); return r ? missing(actor, r.scopes, r.datasources, dir) : []; });
+  const roleOpts = dir.roles.filter((r) => !group.roles.includes(r.name)).map((r) => { const m = missing(actor, r.scopes, r.datasources, dir); return { value: r.name, label: m.length ? `${r.name} (you do not hold ${m[0]})` : r.name, disabled: m.length > 0 }; });
   const sel = dir.roles.find((r) => r.name === role);
   const run = async (at: string, f: () => Promise<void>, ok: string) => { setErr(null); setDone(""); try { await f(); setDone(ok); return true; } catch (e) { setErr({ at, p: e as Plain }); return false; } };
 

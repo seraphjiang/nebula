@@ -3,6 +3,7 @@
 .jb-page { display: flex; flex-direction: column; gap: var(--nb-obs-gap, 14px); min-width: 0; }
 .jb-note { margin: 0; color: var(--nb-muted-fg); font-size: var(--nb-text-sm); max-width: 70ch; overflow-wrap: anywhere; }
 .jb-err { margin: 0; color: var(--nb-danger); font-size: var(--nb-text-sm); overflow-wrap: anywhere; }
+.jb-kind { color: var(--nb-muted-fg); font-size: var(--nb-text-xs); margin-top: 2px; font-weight: 400; }
 .jb-id { color: var(--nb-muted-fg); font-size: var(--nb-text-xs); font-family: var(--nb-font-mono, monospace); overflow-wrap: anywhere; }
 .jb-h3 { margin: 0 0 6px; font-size: var(--nb-text-lg); }
 .jb-scroll { overflow-x: auto; border: 1px solid var(--nb-border); border-radius: var(--nb-radius-lg); background: var(--nb-card); }
@@ -28,7 +29,9 @@
 .jb-presets { display: flex; flex-wrap: wrap; gap: 8px; }
 .jb-form { display: flex; flex-direction: column; gap: 10px; }
 .jb-area { width: 100%; min-height: 4rem; resize: vertical; font-family: inherit; box-sizing: border-box; }
+.jb-facts + .jb-err, .jb-facts ~ .jb-err { margin-top: 12px; }
 @media (max-width: 600px) {
+  .jb-state-row { order: -2; } .jb-actions { order: -1; } /* P11-09: Run now and Pause come before the nine facts on a phone */
   .jb-pane { padding: 10px; }
   .jb-name a { min-height: 40px; }
   .jb-acts { white-space: normal; }

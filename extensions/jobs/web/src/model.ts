@@ -124,8 +124,8 @@ export const schedulesText = (j: Job): string => (j.schedules?.length ? j.schedu
 
 /** "in 5 min", "in 3 h", "tomorrow 09:30" for a time ahead; "" when there is none. */
 export function until(iso: string | undefined, now = Date.now()): string {
-  const t = iso ? Date.parse(iso) : NaN;
-  if (!Number.isFinite(t)) return "";
+  if (!isSet(iso)) return "";
+  const t = Date.parse(iso!);
   const m = Math.round((t - now) / 60000);
   if (m < 1) return "in under a minute";
   if (m < 60) return `in ${m} min`;
@@ -144,7 +144,16 @@ export function limitText(ms?: number): string {
   const h = Math.floor(m / 60), r = m % 60;
   return r ? `${h} h ${r} min` : `${h} h`;
 }
-export const stamp = (iso?: string): string => { const t = iso ? Date.parse(iso) : NaN; return Number.isFinite(t) ? new Date(t).toISOString().slice(0, 16).replace("T", " ") + " UTC" : ""; };
+/** A time the server really set: Go's zero time (`0001-01-01T00:00:00Z`, "never") is not one (P11-03). */
+export const isSet = (iso?: string): boolean => { const t = iso ? Date.parse(iso) : NaN; return Number.isFinite(t) && t > Date.UTC(1971, 0, 1); };
+export const stamp = (iso?: string): string => isSet(iso) ? new Date(Date.parse(iso!)).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "";
+/** When a run happened, for the history: the time it started, else when it was due, else when it was made; the zero time never. */
+export const runWhen = (r: RunRec): string => stamp([r.startedAt, r.scheduledFor, r.createdAt].find(isSet));
+/** Who a job runs as, in words (P11-07, P11-08): a heartbeat has no identity and nobody approved anything for it. */
+export function runsAs(j: Job, notYet = false): string {
+  if (j.identity?.id) return `${j.identity.type ?? "identity"} ${j.identity.id}`;
+  return j.kind === "heartbeat" ? "Nothing (it only checks the clock)" : notYet ? "The person who approves it" : "The person who approved it";
+}
 export function took(r: RunRec): string {
   const a = r.startedAt ? Date.parse(r.startedAt) : NaN, b = r.finishedAt ? Date.parse(r.finishedAt) : NaN;
   if (!Number.isFinite(a) || !Number.isFinite(b) || b < a) return "";
@@ -198,8 +207,8 @@ export function said(e: unknown): Said {
   const code = x?.code ?? "", status = x?.status ?? 0;
   const map: Record<string, string> = {
     session_required: "Only a signed-in person can do this, not an access token. Use the web app.",
-    step_up_required: "At this security level you must confirm your identity again first, and this server cannot ask for that yet.",
-    four_eyes_unavailable: "At this security level a second person must approve as well, and this server cannot ask for that yet.",
+    step_up_required: "You must confirm your identity again before this can be approved, and this server cannot ask for that yet.",
+    four_eyes_unavailable: "A second person must approve as well, and this server cannot ask for that yet.",
     identity_unavailable: "Service identities are not available on this server yet, so this kind of job cannot be approved.",
     binding_required: "This job needs an approved binding to a service identity first. Set it up in Access, then approve here.",
     version_conflict: "Someone changed this job after you opened it. Reload and look again before you approve.",

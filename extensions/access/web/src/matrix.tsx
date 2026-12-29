@@ -3,7 +3,7 @@
 import { useMemo, useState } from "preact/hooks";
 import { Badge, Icon, Input, Select } from "@nebula/ui";
 import { Segmented } from "@nebula/ui/data";
-import { ACTION_LABEL, CAPS, mayUseDatasource, has, reachOf, scopeForAction, subjects, whyText, type Directory, type Reach, type Scope, type Subject } from "./model";
+import { ACTION_LABEL, CAPS, dsLabel, mayUseDatasource, has, reachOf, scopeForAction, subjects, whyText, type Directory, type Reach, type Scope, type Subject } from "./model";
 import { plural } from "./common";
 
 export interface Pick { kind: "user" | "group"; id: string }
@@ -18,7 +18,13 @@ function Cell({ on, label, onClick, testid, text }: { on: boolean; label: string
   );
 }
 
-const dsText = (r: Reach, total: number) => r.allDs ? "All" : r.ds.size === 0 ? "None" : `${r.ds.size} of ${total}`;
+/** P11-06: the names of the data sources when there are few (the count alone does not say which); a count of "n of total" for many. */
+export const dsText = (r: Reach, dir: Directory) => {
+  if (r.allDs) return "All";
+  if (r.ds.size === 0) return "None";
+  const names = [...r.ds.keys()].map((d) => dsLabel(d, dir));
+  return names.length <= 2 ? names.join(", ") : `${names.length} of ${dir.datasources.length}`;
+};
 
 export function Matrix({ dir, picked, onPick, mode, onMode }: { dir: Directory; picked: Pick | null; onPick: (p: Pick) => void; mode: "person" | "resource"; onMode: (m: "person" | "resource") => void }) {
   const [q, setQ] = useState("");
@@ -72,7 +78,7 @@ export function Matrix({ dir, picked, onPick, mode, onMode }: { dir: Directory; 
                   <tr key={key(s)} data-testid={`row-${s.id}`}>
                     {name(s)}
                     {CAPS.map((c) => { const on = has(r, c.scope); return <td key={c.scope}><Cell on={on} testid={`cell-${s.id}-${c.scope}`} label={`${s.name}: ${c.label}: ${on ? "yes" : "no"}. ${whyText(r, c.scope, dir)}`} onClick={() => open(s)} /></td>; })}
-                    <td><Cell on={r.allDs || r.ds.size > 0} testid={`cell-${s.id}-ds`} text={dsText(r, dir.datasources.length)} label={`${s.name}: data sources: ${dsText(r, dir.datasources.length)}`} onClick={() => open(s)} /></td>
+                    <td><Cell on={r.allDs || r.ds.size > 0} testid={`cell-${s.id}-ds`} text={dsText(r, dir)} label={`${s.name}: data sources: ${dsText(r, dir)}`} onClick={() => open(s)} /></td>
                   </tr>
                 );
               })}</tbody>

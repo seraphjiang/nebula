@@ -740,6 +740,21 @@ bus.on("core.datasource.selected", (v) => { const x = typeof v === "string" ? v 
 views = await installViews({ fetchImpl: diag.fetch("shell"), registry, nav, base, headers: G.headers, user: boot.user, tenant: boot.tenant.id, navigate, notify,
   selectDatasource: (id) => bus.emit("core.datasource.selected", id), selectedDatasource: () => selectedDatasource, navItems: () => allNav().map((n) => ({ title: n.title, route: n.route, icon: iconOf(n), section: sectionOf(n) })),
   settingsEntries: () => allNav().filter((n) => n.ext !== SHELL_EXT && n.section?.toLowerCase() === "settings").map((n) => ({ title: n.title, route: n.route, ext: n.ext })) });
+// P11-11: a page that changed who the person is (Access, after taking away their own admin role) asks the shell to read the session again, so the
+// user chip and the navigation tell the truth without a page load. The answer comes from the server; the event carries nothing.
+let refreshingSession = false;
+document.addEventListener("nebula:session-changed", () => {
+  if (refreshingSession) return;
+  refreshingSession = true;
+  void fetch(base + "/v1/auth/me", { headers: G.headers(), credentials: "same-origin" }).then(async (r) => {
+    if (!r.ok) return;
+    const me = (await r.json()) as { roles?: string[]; scopes?: string[] };
+    boot.user.roles = Array.isArray(me.roles) ? me.roles.map(String) : boot.user.roles;
+    boot.user.scopes = Array.isArray(me.scopes) ? me.scopes.map(String) : boot.user.scopes;
+    renderNav();
+    document.dispatchEvent(new CustomEvent("nebula:session-refreshed"));
+  }).catch(() => undefined).finally(() => { refreshingSession = false; });
+});
 if ((boot.ui?.journey?.mode ?? "off") !== "off") {
   const jm = await import("./journey/index");
   journey = await jm.installJourney({ base, mode: boot.ui!.journey!.mode!, headers: G.headers, badge: journeyBadge, currentRoute: () => routeTemplate, appVersion: kitVersion ? "shell-" + kitVersion : "shell",

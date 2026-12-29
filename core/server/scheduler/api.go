@@ -42,7 +42,7 @@ func (s *Service) Module() httpapi.Module {
 				return nil, apierr.Validation("send the hash of the version you were shown", "Open the job again and approve what is shown.")
 			}
 			if r.DryRun {
-				return nil, nil
+				return nil, s.CheckApprove(ctx, r.Path["id"])
 			}
 			j, err := s.ApproveJob(ctx, r.Path["id"], b.Hash)
 			if err != nil {

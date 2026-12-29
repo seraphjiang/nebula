@@ -144,11 +144,13 @@ export function actorOf(userId: string, scopes: readonly string[], dir: Director
 export function mayGive(a: Actor, scopes: readonly string[], datasources: readonly string[]): boolean {
   return missing(a, scopes, datasources).length === 0;
 }
+/** A data source in a sentence (P11-07): its name; for one the viewer cannot read, no name is known, so say so instead of printing the id. */
+export const dsLabel = (id: string, dir?: Directory): string => id === "*" ? "every data source" : (dir?.datasources.find((d) => d.id === id)?.name || "a data source you cannot see");
 /** What of a role the actor lacks, in words, for a disabled option. */
-export function missing(a: Actor, scopes: readonly string[], datasources: readonly string[]): string[] {
+export function missing(a: Actor, scopes: readonly string[], datasources: readonly string[], dir?: Directory): string[] {
   const out: string[] = [];
   for (const s of scopes) if (!a.scopes.has(s as Scope)) out.push(scopeLabel(s));
-  if (!a.allDs) for (const d of datasources) if (d === "*" || !a.ds.has(d)) { out.push(d === "*" ? "every data source" : `data source ${d}`); break; }
+  if (!a.allDs) for (const d of datasources) if (d === "*" || !a.ds.has(d)) { out.push(dsLabel(d, dir ?? emptyDirectory()).replace(/^(?!every|a data source)/, "data source ")); break; }
   return out;
 }
 
@@ -173,7 +175,7 @@ export function planLevel(s: Subject, target: string | null, dir: Directory): St
 export interface Warning { tone: "warning" | "danger"; text: string }
 export function roleWarnings(scopes: readonly string[], datasources: readonly string[]): Warning[] {
   const w: Warning[] = [];
-  if (scopes.includes("admin")) w.push({ tone: "danger", text: "Administrator access: whoever holds this role can change who has access, install extensions and change every setting." });
+  if (scopes.includes("admin")) w.push({ tone: "danger", text: datasources.includes("*") || datasources.length === 0 ? "Administrator access: whoever holds this role can change who has access, install extensions and change every setting." : "Administrator access, limited to the data sources picked: whoever holds this role can change who has access and what they can use, but only within those data sources." });
   if (scopes.includes("write") && !scopes.includes("admin")) w.push({ tone: "warning", text: "Can change and delete shared content that other people rely on." });
   if (scopes.includes("approve:auto")) w.push({ tone: "danger", text: "The assistant can act for them without asking first. Give this only to people who read what the assistant does." });
   if (scopes.includes("run")) w.push({ tone: "warning", text: "Can start workflows, which act with the workspace's access." });
@@ -300,6 +302,7 @@ export function svcPlainError(e: unknown): Plain {
     case "four_eyes_unavailable": return { code: x.code, field: "form", text: "This security level needs a second person to approve, and this server cannot ask for that yet. Making a service identity is not available here. Ask an operator." };
     case "scope_not_held": return { code: x.code, field: "scopes", text: "You cannot give the identity something you do not hold yourself. Take that ability off." };
     case "datasource_not_held": return { code: x.code, field: "datasources", text: "You cannot give the identity a data source you cannot use yourself. Take it off the list." };
+    case "name_taken": return { code: x.code, field: "name", text: "A service identity with this name already exists. Pick another name." };
     case "revoked": return { code: x.code, field: "form", text: "A revoked identity is final. Create a new one." };
     case "credentials_disabled": return { code: x.code, field: "form", text: "Issuing credentials is switched off on this server. Jobs and workflows do not need one." };
   }

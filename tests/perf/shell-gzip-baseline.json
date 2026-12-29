@@ -1,6 +1,6 @@
 {
   "_comment": "R52-05 ratchet for tests/views/shell-gzip-ratchet.test.mjs: gzip size (node zlib level 9, each file alone) of the embedded shell, core/server/shellassets/dist, after npm run build:shell. The budget stays 307200 (X38.9 open). Raise only with the reason in the commit; lower it when the shell shrinks.",
-  "gzipBytes": 292973,
+  "gzipBytes": 293242,
   "measuredOn": "2026-12-28",
   "_raised": "285096: UX lane A (X25.48 panel tools menu, X25.56 Share dialog, X25.55 sandbox theming, kit breadcrumb change) grew the embedded shell by 906 B gzip; still far under the 307200 budget (X38.9 open).",
   "_raised2": "285476: UX lane C (X25.54 40 px touch rules in the shell kit CSS, X25.47 templates dialog hooks) grew the embedded shell by 380 B gzip over 285096; still far under the 307200 budget (X38.9 open).",
@@ -21,5 +21,6 @@
   "_raised17": "292923: merge of R87-01 (token and identity buttons say why they are greyed, 292769) with X34.2b (ctx.notify and the notify permission texts, 292815), measured on the merged tree; still under the 307200 budget (X38.9 open).",
   "_raised18": "292942: merge of X34.2d-1 (alerting session-only approve in the SDK guard) with X35.7d/X35.2f and R89, measured on the merged tree (19 B over 292923); still under the 307200 budget (X38.9 open).",
   "_raised19": "292957: merge of X34.2d-2 (the SDK guard for alerting pause, silences, policy and system silence writes) with X35.6a (the reports routes in the guard), measured on the merged tree (15 B over 292942); still under the 307200 budget (X38.9 open).",
-  "_raised20": "292973: merge of X35.6b (the SDK guard for report recipient approve and revoke routes), measured on the merged tree (16 B over 292957); still under the 307200 budget (X38.9 open)."
+  "_raised20": "292973: merge of X35.6b (the SDK guard for report recipient approve and revoke routes), measured on the merged tree (16 B over 292957); still under the 307200 budget (X38.9 open).",
+  "_raised21": "293242: UX pass 11 P11-11 (the nebula:session-changed listener in shell/app.ts and the chip refresh in shell/views/install.ts) and P11-02 (the reload notice and tab memory in admin.tsx), 269 B over 292973; still under the 307200 budget (X38.9 open)."
 }

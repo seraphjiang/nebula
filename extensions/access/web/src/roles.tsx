@@ -45,7 +45,7 @@ export function Roles({ x, dir, actor, busy }: { x: Store; dir: Directory; actor
       <h2 class="ac-h2" id="ac-tpl-h">Role templates</h2>
       <p class="ac-lead">Start from a template; you can change everything before saving.</p>
       <ul class="ac-gallery" aria-labelledby="ac-tpl-h" data-testid="templates">{dir.templates.map((t) => {
-        const m = missing(actor, t.scopes, t.datasources);
+        const m = missing(actor, t.scopes, t.datasources, dir);
         return (
           <li key={t.name} class="ac-tpl" data-testid={`template-${t.name}`}>
             <h3 class="ac-tpl-title">{t.title}</h3>
@@ -62,12 +62,14 @@ export function Roles({ x, dir, actor, busy }: { x: Store; dir: Directory; actor
   );
 }
 
+/** What Administer carries with it (the server reads these as held by an administrator): shown ticked and locked in the editor so it agrees with the matrix (P11-06). */
+const IMPLIED = ["read", "write", "query", "agent"];
 const freeName = (base: string, dir: Directory) => { let n = base, i = 2; while (dir.roles.some((r) => r.name === n)) n = `${base}-${i++}`; return n; };
 
 function Editor({ x, dir, actor, draft, busy, onClose }: { x: Store; dir: Directory; actor: Actor; draft: Draft; busy: boolean; onClose: () => void }) {
   const orig = dir.roles.find((r) => r.name === draft.name && !draft.isNew);
   const readOnly = !!orig?.builtin;
-  const lack = orig ? missing(actor, orig.scopes, orig.datasources) : [];
+  const lack = orig ? missing(actor, orig.scopes, orig.datasources, dir) : [];
   const locked = readOnly || lack.length > 0;
   const [name, setName] = useState(draft.name);
   const [scopes, setScopes] = useState<string[]>(draft.scopes);
@@ -87,7 +89,7 @@ function Editor({ x, dir, actor, draft, busy, onClose }: { x: Store; dir: Direct
     e.preventDefault();
     if (bad || nameTaken) { setErr({ at: "name", p: { code: "name", field: "name", text: nameTaken ? "That name is taken. Choose another." : bad } }); return; }
     setSaving(true); setErr(null);
-    try { await x.putRole(name, scopes, effectiveDs); onClose(); } catch (er) { const p = er as Plain; setErr({ at: p.field === "datasources" ? "datasources" : p.field === "name" ? "name" : p.code === "escalation_refused" ? "scopes" : "form", p }); } finally { setSaving(false); }
+    try { await x.putRole(name, scopes.includes("admin") ? [...new Set([...scopes, ...IMPLIED])] : scopes, effectiveDs); /* what Administer includes is saved as ticked, so the role list and the matrix agree (P11-06) */ onClose(); } catch (er) { const p = er as Plain; setErr({ at: p.field === "datasources" ? "datasources" : p.field === "name" ? "name" : p.code === "escalation_refused" ? "scopes" : "form", p }); } finally { setSaving(false); }
   };
   return (
     <Dialog open onClose={onClose} title={readOnly ? `Role ${draft.name}` : draft.isNew ? "New role" : `Edit ${draft.name}`}
@@ -98,15 +100,15 @@ function Editor({ x, dir, actor, draft, busy, onClose }: { x: Store; dir: Direct
         {lack.length > 0 && !readOnly && <Alert tone="warning">This role holds access you do not have yourself ({lack.join(", ")}), so you can look at it but not change it.</Alert>}
         <fieldset class="ac-set" disabled={locked}>
           <legend>What people with this role can do</legend>
-          {offered.map((c) => (
-            <Checkbox key={c.scope} label={c.label} description={c.plain} checked={scopes.includes(c.scope)}
+          {offered.map((c) => { const inc = scopes.includes("admin") && c.scope !== "admin" && IMPLIED.includes(c.scope); return (
+            <Checkbox key={c.scope} label={c.label} description={inc ? `${c.plain} Included with Administer.` : c.plain} checked={inc || scopes.includes(c.scope)} disabled={inc || undefined}
               data-testid={`scope-${c.scope}`} onChange={(e: Event) => toggle(c.scope, (e.target as HTMLInputElement).checked)} />
-          ))}
+          ); })}
           <FieldError err={err} at="scopes" />
         </fieldset>
         <fieldset class="ac-set" disabled={locked}>
           <legend>Data sources they can query</legend>
-          {scopes.includes("admin") && <p class="ac-note" data-testid="ds-admin-note">Administrator rights apply to the data sources you pick. Choose Every data source for all of them.</p>}
+          {scopes.includes("admin") && <p class="ac-note" data-testid="ds-admin-note">Administrator rights apply to the data sources you pick, and only those. They include changing shared content and using the assistant. Choose Every data source for all of them.</p>}
           <Radio name="ds-mode" label="Every data source" description={actor.allDs ? "Including ones added later." : "You cannot give this: you do not reach every data source yourself."} checked={all} disabled={!actor.allDs} data-testid="ds-all" onChange={() => setAll(true)} />
           <Radio name="ds-mode" label="Only the ones I pick" checked={!all} data-testid="ds-some" onChange={() => setAll(false)} />
           {!all && (dsList.length === 0 ? <p class="ac-note">There are no data sources you can give.</p> : dsList.map((d) => (

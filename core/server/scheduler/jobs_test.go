@@ -533,3 +533,26 @@ func TestManualRunLimitHoldsUnderConcurrency(t *testing.T) {
 		t.Fatalf("identity share is half of 10, accepted %d", ok)
 	}
 }
+
+// P11-05: the dry run of an approval says up front what the real one would refuse for the level, and stores nothing.
+func TestCheckApproveSaysWhatTheLevelWouldRefuse(t *testing.T) {
+	e := newEnv(t)
+	ed := e.person("A", "alice", "editor")
+	j := e.heartbeat(ed, "*/15 * * * *")
+	e.stepUp = false
+	if err := e.s.CheckApprove(ed, j.ID); status(err) != 403 { // standard: step-up needed, not given
+		t.Fatalf("standard: %v", err)
+	}
+	e.level = "hardened"
+	if err := e.s.CheckApprove(ed, j.ID); status(err) != 501 {
+		t.Fatalf("hardened: %v", err)
+	}
+	e.level = "open"
+	if err := e.s.CheckApprove(ed, j.ID); err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	got, err := e.s.GetJob(ed, j.ID)
+	if err != nil || got.Version != j.Version {
+		t.Fatalf("a dry run must store nothing: %v %+v", err, got)
+	}
+}
