@@ -116,6 +116,14 @@ Scope source DEFAULT meant the spec default applied (S-032); since X38 the build
 | POST `/v1/center/submissions/{id}/approve` | approveCenterSubmission | admin | explicit | no | admin | not for a submission of the reviewer's own publisher account; the digest is recomputed from the stored bytes; audited |
 | POST `/v1/center/submissions/{id}/reject` | rejectCenterSubmission | admin | explicit | no | admin | a reason is required; final for this digest; audited |
 | POST `/v1/center/submissions/{id}/publish` | publishCenterSubmission | admin | explicit | no | admin | the core signer signs only an attestation and an index whose every version has an approval record for exactly that digest, with a serial above every earlier one; the audit row is written before the swap; idempotent |
+| POST `/v1/center/publishers/me/namespaces/check` | checkCenterNamespace | read | explicit | no | self | own claim only; the center reads the domain proof itself through the guarded client (loopback, private, link-local and metadata addresses refused at connect, no redirects, port 443, 4 KiB); once per 30 seconds; audited |
+| POST `/v1/center/submissions/{id}/comment` | commentCenterSubmission | read | explicit | no | owner-or-admin | the publisher of the submission or an administrator; anybody else gets 404 |
+| POST `/v1/center/submissions/{id}/request-changes` | requestChangesCenterSubmission | admin | explicit | no | admin | a reason is required; ends this version; audited |
+| GET `/v1/center/extensions` | listCenterExtensions | read | explicit | no | owner-or-admin | a publisher sees his own extensions; an administrator all |
+| POST `/v1/center/extensions/{id}/versions/{version}/yank` | yankCenterVersion | read | explicit | no | owner-or-admin | the publisher of the extension or an administrator, anybody else gets 404; reason required; hides from new installs only (not a revocation); a new signed index is cut in the same step; audited before the swap |
+| POST `/v1/center/extensions/{id}/versions/{version}/unyank` | unyankCenterVersion | read | explicit | no | owner-or-admin | what a reviewer yanked only an administrator brings back; a revoked version stays out; audited |
+| POST `/v1/center/extensions/{id}/versions/{version}/deprecate` | deprecateCenterVersion | read | explicit | no | owner-or-admin | one line of at most 200 characters; audited |
+| POST `/v1/center/extensions/{id}/versions/{version}/revoke` | revokeCenterVersion | read | explicit | no | owner-or-admin | a publisher revokes only his own versions, an administrator any; reason required; no withdrawal; the signer signs an index only when every revocation in it is recorded; audited before the swap |
 | GET `/v1/store/registry-types` | listRegistryTypes | admin | explicit | tool | admin |  |
 | GET `/v1/store/registries` | listRegistries | admin | explicit | tool | admin |  |
 | POST `/v1/store/registries` | addRegistry | admin | explicit | tool, approval | admin |  |

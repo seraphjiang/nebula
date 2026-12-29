@@ -116,6 +116,13 @@ func indexKeyring(env Env, key string) (*sign.Keyring, error) {
 // NeedsIndexKey reports whether a source configured with these settings would read a network registry without any key
 // to verify its index (and without the operator allowing that). Start-up uses it to refuse such platform sources.
 func NeedsIndexKey(typ string, settings json.RawMessage, operatorRing bool, allowUnsigned bool) bool {
+	if typ == "center" { // a center subscription pins its own key; neither the operator ring nor allow_unsigned_index stands in for it
+		var c struct {
+			IndexKey string `json:"indexKey"`
+		}
+		_ = json.Unmarshal(settings, &c)
+		return strings.TrimSpace(c.IndexKey) == ""
+	}
 	if operatorRing || allowUnsigned {
 		return false
 	}

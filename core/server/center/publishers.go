@@ -41,6 +41,8 @@ type NamespaceInfo struct {
 	Prefix     string    `json:"prefix"`
 	State      string    `json:"state"` // pending, verified
 	Method     string    `json:"method,omitempty"`
+	Domain     string    `json:"domain,omitempty"`
+	Challenge  string    `json:"challenge,omitempty"` // what to publish to prove the domain (pending domain claims only)
 	ClaimedAt  time.Time `json:"claimedAt"`
 	VerifiedAt time.Time `json:"verifiedAt,omitzero"`
 }
@@ -218,7 +220,7 @@ func (s *Service) loadPublisher(ctx context.Context, tn, id string, private bool
 		pub.Keys = append(pub.Keys, k)
 	}
 	rows.Close()
-	rows, err = s.db.QueryContext(ctx, `SELECT prefix,state,method,claimed_at,verified_at FROM namespaces WHERE tenant=? AND publisher_id=? ORDER BY prefix`, tn, id)
+	rows, err = s.db.QueryContext(ctx, `SELECT prefix,state,method,domain,challenge,claimed_at,verified_at FROM namespaces WHERE tenant=? AND publisher_id=? ORDER BY prefix`, tn, id)
 	if err != nil {
 		return nil, err
 	}
@@ -226,8 +228,12 @@ func (s *Service) loadPublisher(ctx context.Context, tn, id string, private bool
 	for rows.Next() {
 		var n NamespaceInfo
 		var c, v int64
-		if err := rows.Scan(&n.Prefix, &n.State, &n.Method, &c, &v); err != nil {
+		var ch string
+		if err := rows.Scan(&n.Prefix, &n.State, &n.Method, &n.Domain, &ch, &c, &v); err != nil {
 			return nil, err
+		}
+		if n.State == "pending" && n.Domain != "" {
+			n.Challenge = challengeValue(id, n.Prefix, ch)
 		}
 		n.ClaimedAt = time.Unix(c, 0).UTC()
 		if v != 0 {
@@ -389,6 +395,10 @@ func (s *Service) RetireKey(ctx context.Context, keyID string) (*Publisher, erro
 // ClaimRequest claims an id prefix such as acme. (ids of that publisher are acme.something).
 type ClaimRequest struct {
 	Prefix string `json:"prefix"`
+	// Domain, when given, is a domain the publisher controls whose reversed name is the prefix (acme.com for com.acme.). The claim is verified
+	// by proving the domain (DNS TXT or a well-known file, CheckNamespace) instead of by an administrator's word, and then it need not start
+	// with the publisher id.
+	Domain string `json:"domain"`
 }
 
 // ClaimNamespace records a pending claim. The first claim of a prefix wins and a claim that overlaps another publisher's (the same prefix,
@@ -410,10 +420,19 @@ func (s *Service) ClaimNamespace(ctx context.Context, req ClaimRequest) (*Publis
 		if !reNS.MatchString(pre) || len(pre) > 64 || reserved(strings.TrimSuffix(pre, ".")) || strings.HasPrefix(pre, "nebula.") {
 			return apierr.Validation("the namespace must look like acme. (lowercase, ending in a dot) and cannot be a reserved one such as nebula.", "")
 		}
-		// a publisher's namespaces start with its own id: it cannot claim another company's name by choosing it as a prefix
-		if pre != pub.ID+"." && !strings.HasPrefix(pre, pub.ID+".") {
-			return apierr.Validation("a namespace must start with your publisher id ("+pub.ID+".)", "Ask the administrator for a namespace outside it.")
+		if req.Domain != "" {
+			if err := validDomain(req.Domain); err != nil {
+				return err
+			}
+			if reverseDomain(req.Domain)+"." != pre {
+				return apierr.Validation("the namespace must be the reversed domain ("+reverseDomain(req.Domain)+".)", "")
+			}
+		} else if pre != pub.ID+"." && !strings.HasPrefix(pre, pub.ID+".") {
+			// a publisher's own namespaces start with its id: it cannot claim another company's name by choosing it as a prefix
+			return apierr.Validation("a namespace must start with your publisher id ("+pub.ID+".), or come with the domain it is named after", "")
 		}
+		// a pending claim that nobody verified within a week is dropped, so a stale claim cannot block a name for ever
+		_, _ = s.db.ExecContext(ctx, `DELETE FROM namespaces WHERE tenant=? AND state='pending' AND claimed_at<?`, p.TenantID, s.now().Add(-7*24*time.Hour).Unix())
 		tx, err := s.db.BeginTx(ctx, nil)
 		if err != nil {
 			return err
@@ -447,7 +466,11 @@ func (s *Service) ClaimNamespace(ctx context.Context, req ClaimRequest) (*Publis
 		if n >= 10 {
 			return apierr.Conflict("too_many_namespaces", "a publisher can claim at most 10 namespaces", "")
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO namespaces(tenant,prefix,publisher_id,state,claimed_at) VALUES(?,?,?,'pending',?)`, p.TenantID, pre, pub.ID, s.now().Unix()); err != nil {
+		challenge := ""
+		if req.Domain != "" {
+			challenge = randHex(16)
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO namespaces(tenant,prefix,publisher_id,state,domain,challenge,claimed_at) VALUES(?,?,?,'pending',?,?,?)`, p.TenantID, pre, pub.ID, req.Domain, challenge, s.now().Unix()); err != nil {
 			if isUnique(err) {
 				return apierr.Conflict("namespace_taken", "this namespace is claimed", "")
 			}

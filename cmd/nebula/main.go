@@ -122,8 +122,10 @@ func serve(args []string) error {
 	config.Default.BindFlags(fs) // every setting in the registry that has a flag name
 	printTemplate := fs.Bool("print-config-template", false, "print a commented starter config file with placeholders and exit")
 	var builders []func(env ServeEnv) (httpapi.Module, io.Closer, error)
+	var builderNames []string
 	for _, m := range serveModules {
 		builders = append(builders, m.Flags(fs))
+		builderNames = append(builderNames, m.Name)
 	}
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -157,6 +159,10 @@ func serve(args []string) error {
 	if err := checkDevSurfaces(cfg, log); err != nil {
 		return err
 	}
+	if err := checkProfile(cfg); err != nil {
+		return err
+	}
+	profile := cfg.String("server.profile")
 	home, addr, extDir := cfg.String("server.home"), cfg.String("server.addr"), cfg.String("server.extensions_dir")
 	basePath, dev, unsigned := cfg.String("server.base_path"), cfg.Bool("server.dev"), cfg.Bool("extensions.allow_unsigned")
 	tokensFile, secretFile := cfg.String("auth.tokens_file"), cfg.String("auth.proxy_secret_file")
@@ -271,7 +277,10 @@ func serve(args []string) error {
 	defer ccloser.Close()
 	env.Flags = fl
 	mods = append(mods, cmod)
-	for _, b := range builders {
+	for i, b := range builders {
+		if !profileAllows(profile, builderNames[i]) {
+			continue
+		}
 		mod, closer, err := b(env)
 		if err != nil {
 			return err

@@ -1,0 +1,234 @@
+package center
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"sort"
+	"strings"
+
+	"nebula.dev/nebula/core/server/apierr"
+	"nebula.dev/nebula/core/server/extscan"
+	"nebula.dev/nebula/core/server/pkg"
+	"nebula.dev/nebula/core/server/registry"
+	"nebula.dev/nebula/core/server/semver"
+)
+
+// ReviewDiff is what changed against the previous published version, shown to the reviewer first (EXTENSION-CENTER 5.2 step 7).
+// Anything in the Added fields or NewServer needs a human, whatever the review mode.
+type ReviewDiff struct {
+	First              bool     `json:"first"`
+	Previous           string   `json:"previous,omitempty"`
+	AddedPermissions   []string `json:"addedPermissions"`
+	RemovedPermissions []string `json:"removedPermissions"`
+	AddedHosts         []string `json:"addedHosts"`
+	NewServer          bool     `json:"newServer"`
+	AddedProvides      []string `json:"addedProvides"`
+	AddedDependencies  []string `json:"addedDependencies"`
+}
+
+type gateResult struct {
+	scan []byte
+	diff []byte
+	deps []string
+}
+
+func setOf(v []string) map[string]bool {
+	m := map[string]bool{}
+	for _, x := range v {
+		m[x] = true
+	}
+	return m
+}
+
+func added(now, before []string) []string {
+	b := setOf(before)
+	out := []string{}
+	for _, x := range now {
+		if !b[x] {
+			out = append(out, x)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func hostsOf(perms []string) []string {
+	out := []string{}
+	for _, p := range perms {
+		if strings.HasPrefix(p, "http:") {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func pointIDs(p *pkg.Package) []string {
+	out := []string{}
+	for _, pt := range p.Manifest.Provides.Points {
+		out = append(out, pt.ID)
+	}
+	return out
+}
+
+func depIDs(p *pkg.Package) []string {
+	out := []string{}
+	for _, d := range p.Manifest.Dependencies {
+		out = append(out, d.ID)
+	}
+	return out
+}
+
+// gate runs the steps of 5.2 that need the package: the scan (high or critical findings refuse it; a skipped scan refuses it too), the
+// dependency check against what this center published plus the first party, and the diff against the previous published version.
+func (s *Service) gate(ctx context.Context, tn string, pk *pkg.Package) (*gateResult, error) {
+	m := pk.Manifest
+	sum := s.o.Scanner.Scan(extscan.Input{ID: m.ID, Version: m.Version, Digest: pk.Digest, Files: pk.Files})
+	if sum.Status == "skipped" {
+		return nil, apierr.New(503, "scan_unavailable", "the center could not scan the package", "An operator has to turn the extension scan on (extensions.scan.mode).")
+	}
+	var blocking []string
+	for _, f := range sum.Findings {
+		if f.Severity == "high" || f.Severity == "critical" {
+			at := f.File
+			if f.Line > 0 {
+				at = fmt.Sprintf("%s:%d", f.File, f.Line)
+			}
+			blocking = append(blocking, f.Rule+" in "+at)
+		}
+	}
+	if len(blocking) > 0 {
+		if len(blocking) > 5 {
+			blocking = blocking[:5]
+		}
+		return nil, apierr.Forbidden("scan_blocked", "the security scan found problems that stop a publication: "+strings.Join(blocking, "; "), "Fix them and submit a new version.")
+	}
+	scan, _ := json.Marshal(sum)
+	// dependencies: every required one is first party or published here in a version inside the range, and nothing closes a cycle
+	for _, d := range m.Dependencies {
+		if d.Optional || strings.HasPrefix(d.ID, "nebula.") {
+			continue
+		}
+		ok, err := s.dependencySatisfied(ctx, tn, d.ID, d.Range)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			return nil, apierr.Forbidden("dependency_unresolved", "the required extension "+d.ID+" "+d.Range+" is not published at this center", "Publish it first, or mark the dependency optional.")
+		}
+	}
+	if err := s.noCycle(ctx, tn, m.ID, depIDs(pk)); err != nil {
+		return nil, err
+	}
+	// diff against the highest published version of the same id
+	d := ReviewDiff{AddedPermissions: []string{}, RemovedPermissions: []string{}, AddedHosts: []string{}, AddedProvides: []string{}, AddedDependencies: []string{}}
+	prev, perr := s.previousPackage(ctx, tn, m.ID)
+	if perr != nil || prev == nil {
+		d.First = true
+		d.AddedPermissions = append([]string{}, m.Permissions...)
+		d.AddedHosts = hostsOf(m.Permissions)
+		d.NewServer = m.Server != nil
+		d.AddedProvides = pointIDs(pk)
+		d.AddedDependencies = depIDs(pk)
+	} else {
+		d.Previous = prev.Manifest.Version
+		d.AddedPermissions = added(m.Permissions, prev.Manifest.Permissions)
+		d.RemovedPermissions = added(prev.Manifest.Permissions, m.Permissions)
+		d.AddedHosts = added(hostsOf(m.Permissions), hostsOf(prev.Manifest.Permissions))
+		d.NewServer = m.Server != nil && prev.Manifest.Server == nil
+		d.AddedProvides = added(pointIDs(pk), pointIDs(prev))
+		d.AddedDependencies = added(depIDs(pk), depIDs(prev))
+	}
+	db, _ := json.Marshal(d)
+	return &gateResult{scan: scan, diff: db, deps: depIDs(pk)}, nil
+}
+
+func (s *Service) dependencySatisfied(ctx context.Context, tn, id, rng string) (bool, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT version FROM published WHERE tenant=? AND ext_id=? AND revoked_at=0`, tn, id)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var v string
+		if err := rows.Scan(&v); err != nil {
+			return false, err
+		}
+		if ok, err := semver.Satisfies(v, rng); err == nil && ok {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
+}
+
+// noCycle refuses a package whose dependencies lead back to its own id through what is already known (published or still open).
+func (s *Service) noCycle(ctx context.Context, tn, self string, deps []string) error {
+	rows, err := s.db.QueryContext(ctx, `SELECT ext_id, deps FROM submissions WHERE tenant=? AND state IN ('submitted','approved','published')`, tn)
+	if err != nil {
+		return err
+	}
+	graph := map[string][]string{}
+	for rows.Next() {
+		var id, dj string
+		if err := rows.Scan(&id, &dj); err != nil {
+			rows.Close()
+			return err
+		}
+		var ds []string
+		_ = json.Unmarshal([]byte(dj), &ds)
+		graph[id] = append(graph[id], ds...)
+	}
+	rows.Close()
+	seen := map[string]bool{}
+	var walk func(string) bool
+	walk = func(n string) bool {
+		if n == self {
+			return true
+		}
+		if seen[n] {
+			return false
+		}
+		seen[n] = true
+		for _, d := range graph[n] {
+			if walk(d) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, d := range deps {
+		if walk(d) {
+			return apierr.Forbidden("dependency_cycle", "the dependencies of "+self+" lead back to "+self, "")
+		}
+	}
+	return nil
+}
+
+// previousPackage reads the highest published, unrevoked version of an id from the stored objects.
+func (s *Service) previousPackage(ctx context.Context, tn, id string) (*pkg.Package, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT version, digest FROM published WHERE tenant=? AND ext_id=? AND revoked_at=0`, tn, id)
+	if err != nil {
+		return nil, err
+	}
+	best, bestDigest := "", ""
+	for rows.Next() {
+		var v, d string
+		if err := rows.Scan(&v, &d); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if best == "" || registry.CompareVersions(v, best) > 0 {
+			best, bestDigest = v, d
+		}
+	}
+	rows.Close()
+	if best == "" {
+		return nil, sql.ErrNoRows
+	}
+	b, err := s.readObject(tn, bestDigest)
+	if err != nil {
+		return nil, err
+	}
+	return pkg.Read(b, pkg.Limits{MaxArchive: s.lims.MaxPackage})
+}

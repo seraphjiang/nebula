@@ -53,9 +53,19 @@ type Version struct {
 	SHA256      string   `json:"sha256"`
 	Size        int64    `json:"size"`
 	PublishedAt string   `json:"publishedAt,omitempty"`
+	// Yanked hides the version from new installs and from latest; it stays downloadable by exact version for installs that pin it. It is not a
+	// revocation: nothing is removed from running installs (X45, EC9). Deprecated carries a message such as "use acme.foo2".
+	Yanked     *Yank  `json:"yanked,omitempty"`
+	Deprecated string `json:"deprecated,omitempty"`
 	// Attestations are statements of a center that it approved exactly this digest (X45.2a). A client that requires them for a source
 	// refuses a version without a valid one (VerifyAttestation).
 	Attestations []Attestation `json:"attestations,omitempty"`
+}
+
+// Yank says when and why a version was withdrawn from new installs.
+type Yank struct {
+	At     string `json:"at"`
+	Reason string `json:"reason"`
 }
 
 // Attestation is a center's signature over AttestationMessage, made with its attestation key (trusted comment AttestationComment).
@@ -166,6 +176,9 @@ func (e Extension) Latest() (Version, bool) {
 	var best Version
 	found := false
 	for _, v := range e.Versions {
+		if v.Yanked != nil {
+			continue
+		}
 		if !found || (isStable(v.Version) && !isStable(best.Version)) ||
 			(isStable(v.Version) == isStable(best.Version) && CompareVersions(v.Version, best.Version) > 0) {
 			best, found = v, true
@@ -573,7 +586,17 @@ func (c *Client) Fetch(ctx context.Context, id, version string) (*Download, erro
 		return nil, fmt.Errorf("%w: %s", ErrNotFound, id)
 	}
 	if version == "" {
-		v, _ := ext.Latest()
+		var live []Version
+		for _, v := range ext.Versions {
+			if _, rev := idx.IsRevoked(id, v.Version); !rev {
+				live = append(live, v)
+			}
+		}
+		ext.Versions = live
+		v, ok := ext.Latest()
+		if !ok {
+			return nil, fmt.Errorf("%w: %s has no version that can be installed", ErrNotFound, id)
+		}
 		version = v.Version
 	}
 	v, ok := ext.Find(version)

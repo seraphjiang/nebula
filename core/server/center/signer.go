@@ -72,6 +72,18 @@ func (g *signer) signIndex(ctx context.Context, q dbq, tn string, body []byte) (
 				return "", apierr.Forbidden("not_approved", "the index lists "+e.ID+"@"+v.Version+" which has no approval record for that digest", "")
 			}
 		}
+		for _, v := range e.Versions {
+			// a flag in the index must be backed by what an administrator or the publisher did: nothing is hidden, deprecated or revoked by an
+			// index that the state does not agree with
+			var deprecated string
+			var yankedAt int64
+			if err := q.QueryRowContext(ctx, `SELECT yanked_at, deprecated FROM published WHERE tenant=? AND ext_id=? AND version=?`, tn, e.ID, v.Version).Scan(&yankedAt, &deprecated); err != nil {
+				return "", err
+			}
+			if (v.Yanked != nil) != (yankedAt != 0) || v.Deprecated != deprecated {
+				return "", apierr.Forbidden("not_approved", "the index flags "+e.ID+"@"+v.Version+" differently from the recorded state", "")
+			}
+		}
 		for _, a := range func() []registry.Attestation {
 			var all []registry.Attestation
 			for _, v := range e.Versions {
@@ -81,6 +93,32 @@ func (g *signer) signIndex(ctx context.Context, q dbq, tn string, body []byte) (
 		}() {
 			if a.KeyID != g.sk.Public().ID.String() {
 				return "", apierr.Forbidden("not_approved", "the index carries an attestation made with another key", "")
+			}
+		}
+	}
+	for _, r := range ix.Revoked {
+		var n int
+		if err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM published WHERE tenant=? AND ext_id=? AND version=? AND revoked_at<>0`, tn, r.ID, r.Version).Scan(&n); err != nil {
+			return "", err
+		}
+		if n != 1 || r.Withdrawn || r.Signature != "" {
+			return "", apierr.Forbidden("not_approved", "the index revokes "+r.ID+"@"+r.Version+" without a recorded revocation", "")
+		}
+	}
+	for _, e := range ix.Extensions {
+		for _, v := range e.Versions {
+			var n int
+			if err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM published WHERE tenant=? AND ext_id=? AND version=? AND revoked_at<>0`, tn, e.ID, v.Version).Scan(&n); err != nil {
+				return "", err
+			}
+			if n == 1 { // a revoked version must also be listed as revoked, or a client would see it as fine
+				found := false
+				for _, r := range ix.Revoked {
+					found = found || r.ID == e.ID && r.Version == v.Version
+				}
+				if !found {
+					return "", apierr.Forbidden("not_approved", "the index hides the revocation of "+e.ID+"@"+v.Version, "")
+				}
 			}
 		}
 	}

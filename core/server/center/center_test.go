@@ -25,7 +25,7 @@ type recAudit struct {
 }
 
 func (a *recAudit) Record(_ context.Context, e audit.Entry) error {
-	if a.fail && strings.HasPrefix(e.Action, "center.submission.publish") && e.Outcome == "ok" {
+	if a.fail && (strings.HasPrefix(e.Action, "center.submission.publish") || strings.HasPrefix(e.Action, "center.version.")) && e.Outcome == "ok" {
 		return errors.New("audit down")
 	}
 	a.rows = append(a.rows, e)
@@ -58,7 +58,7 @@ func newEnv(t *testing.T) *env {
 	t.Helper()
 	sk, _, _ := sign.GenerateKey()
 	e := &env{t: t, au: &recAudit{}, idx: sk, now: time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC), keys: map[string]sign.SecretKey{}}
-	s, err := Open(Options{Dir: t.TempDir(), Audit: e.au, IndexKey: &sk, Now: func() time.Time { return e.now }, Limits: Limits{OpenSubmissions: 3}})
+	s, err := Open(Options{Dir: t.TempDir(), Audit: e.au, IndexKey: &sk, Now: func() time.Time { return e.now }, Limits: Limits{OpenSubmissions: 10}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,10 +110,19 @@ func (e *env) verified(user, id string) sign.SecretKey {
 
 func buildPkg(t *testing.T, publisher, id, version string, perms []string, extra string) []byte {
 	t.Helper()
+	return buildPkgWith(t, publisher, id, version, perms, extra, "")
+}
+
+// buildPkgWith adds raw manifest members (such as "dependencies":[...]) in front of the closing brace.
+func buildPkgWith(t *testing.T, publisher, id, version string, perms []string, extra, members string) []byte {
+	t.Helper()
 	d := t.TempDir()
 	os.MkdirAll(filepath.Join(d, "web"), 0o755)
 	pj, _ := json.Marshal(perms)
-	mf := fmt.Sprintf(`{"id":%q,"name":"Test %s","version":%q,"publisher":%q,"engines":{"nebula":"^0.1.0","sdk":"^0.1.0"},"permissions":%s,"web":{"entry":"web/index.js"}}`, id, id, version, publisher, pj)
+	if members != "" {
+		members = "," + members
+	}
+	mf := fmt.Sprintf(`{"id":%q,"name":"Test %s","version":%q,"publisher":%q,"engines":{"nebula":"^0.1.0","sdk":"^0.1.0"},"permissions":%s,"web":{"entry":"web/index.js"}%s}`, id, id, version, publisher, pj, members)
 	os.WriteFile(filepath.Join(d, "nebula.json"), []byte(mf), 0o644)
 	os.WriteFile(filepath.Join(d, "web", "index.js"), []byte("export default {v:'"+version+extra+"'}"), 0o644)
 	b, err := pkg.Pack(d, pkg.Limits{})
@@ -292,7 +301,8 @@ func TestSubmissionGate(t *testing.T) {
 	}
 	_, err = e.s.RetireKey(person("alice", false), sk2.Public().ID.String())
 	wantCode(t, err, "last_key")
-	// open submission limit (3 in this harness; 3 are open)
+	// open submission limit (lowered to the 3 that are open)
+	e.s.lims.OpenSubmissions = 3
 	_, err = e.submit("alice", "acme", "acme.x", "1.3.0", sk2)
 	wantCode(t, err, "rate_limited")
 }
@@ -534,10 +544,10 @@ func TestDraftsAndContactsStayPrivate(t *testing.T) {
 	if _, err := e.s.GetSubmission(tokenCtx("alice"), s.ID); err == nil {
 		t.Fatal("a token read a draft")
 	}
-	if l, err := e.s.ListSubmissions(person("bob", false)); err != nil || len(l) != 0 {
+	if l, err := e.s.ListSubmissions(person("bob", false), ""); err != nil || len(l) != 0 {
 		t.Fatalf("bob sees %v %v", l, err)
 	}
-	if l, _ := e.s.ListSubmissions(person("root", true)); len(l) != 1 {
+	if l, _ := e.s.ListSubmissions(person("root", true), ""); len(l) != 1 {
 		t.Fatalf("an administrator sees %d", len(l))
 	}
 	other, _ := e.submit("bob", "beta", "beta.y", "1.0.0", bk)

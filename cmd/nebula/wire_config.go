@@ -34,6 +34,8 @@ func init() {
 			Description: "Include the release version in the unauthenticated /healthz answer (off by default so a scanner cannot read the build; signed-in callers use GET /v1/version). Turns on the version in the sign-in page footer."},
 		config.Key{Name: "server.base_path", Type: config.String, Flag: "base-path", Env: "NEBULA_BASE_PATH",
 			Description: "URL prefix the app is served under when a proxy mounts it below the root, for example /nebula."},
+		config.Key{Name: "server.profile", Type: config.String, Flag: "profile", Env: "NEBULA_PROFILE", Default: "full", Enum: []string{"full", "center"},
+			Description: "Which parts of the server run. full: everything. center: run-only Extension Center instance: only the center and its sign-in are built, and it refuses to start without center.enabled, a database and center.index_key_file (docs/EXTENSION-CENTER.md)."},
 		config.Key{Name: "server.dev", Type: config.Bool, Flag: "dev",
 			Description: "Development mode: static dev tokens, unsigned extensions allowed; loopback only."},
 		config.Key{Name: "server.dev_local_only", Type: config.Bool, Flag: "dev-local-only", Env: "NEBULA_DEV_LOCAL_ONLY", Bootstrap: true,
