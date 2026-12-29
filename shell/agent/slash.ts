@@ -33,7 +33,14 @@ export async function runSlash(h: SlashHost, text: string): Promise<boolean> {
   const hit = all.find((c) => c.key === name) ?? (all.filter((c) => c.name === name).length === 1 ? all.find((c) => c.name === name) : undefined);
   // Not a command we know: it is an ordinary message that happens to start with a slash (the scripted test model and some prompts do), so it goes to the model.
   if (!hit) { if (all.filter((c) => c.name === name).length > 1) { h.notify(`/${name} is ambiguous: use /<extension>.${name}`); return true; } return false; }
-  try { const out = await hit.run(args, { ask: (p) => h.ask(String(p).slice(0, 4000), hit.extensionId) }); if (typeof out === "string" && out) h.notify(out.slice(0, 2000)); }
-  catch (e) { h.notify(`/${name} failed: ${(e as Error).message ?? e}`); }
+  // R107-02: the `ask` of a command is valid only while its run is pending and once: kept and called later, or in a loop, it sends nothing.
+  let live = true, used = false;
+  const ask = (p: string) => {
+    if (!live) { console.warn(`[nebula] /${name}: ask() was called after the command finished; ignored`); return; }
+    if (used) { console.warn(`[nebula] /${name}: ask() was called again; a command may ask once, ignored`); return; }
+    used = true; h.ask(String(p).slice(0, 4000), hit.extensionId);
+  };
+  try { const out = await hit.run(args, { ask }); live = false; if (typeof out === "string" && out) h.notify(out.slice(0, 2000)); }
+  catch (e) { live = false; h.notify(`/${name} failed: ${(e as Error).message ?? e}`); }
   return true;
 }

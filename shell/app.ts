@@ -681,7 +681,7 @@ async function loadExtension(e: BootExt, suffix = "") {
       fetchImpl: diag.fetch(e.id),
       extension: { id: e.id, version: e.version }, grantedPermissions: e.grantedPermissions, // journey:emit arrives here already (the server treats it as implicit, X33.2)
       tenant: boot.tenant, user: boot.user, basePath: base, headers: G.headers,
-      registry, bus, navigate, notify, declared: e.manifest?.contributes?.agent, openDialog: pageServices.openDialog, page: pageServices.page,
+      registry, bus, navigate, notify, askAgent: (from, prompt) => askHandler?.(from, prompt), declared: e.manifest?.contributes?.agent, openDialog: pageServices.openDialog, page: pageServices.page,
       declaredViz: declaredViz(e.manifest),
       declaredPoints: { provides: (e.manifest?.provides?.points ?? []).map((p) => p.id), contributes: Object.keys(e.manifest?.contributes?.points ?? {}) },
     });
@@ -854,6 +854,8 @@ const devClientURL = "/__dev/client.js"; // not a literal: the bundler must not 
   .then((m) => m?.default?.(devHooks))
   .catch(() => undefined);
 // The agent chunk owns the palette and the panel: its buttons in the top bar appear once it reports in.
+/** R107-01: set by the agent panel: ctx.agent.ask calls it directly (nothing is put on the bus). */
+let askHandler: ((from: string, prompt: string) => void) | undefined;
 let agentState: { open: boolean; maximized: boolean; width: number } | undefined;
 bus.on("core.agent.state", (v) => {
   const x = v as { open?: boolean; maximized?: boolean; width?: number } | null;
@@ -867,4 +869,4 @@ bus.on("core.agent.state", (v) => {
 agentBtn.addEventListener("click", () => act(agentState?.open ? "agent.close" : "agent.open"));
 palette.addEventListener("click", () => act("palette.open"));
 // Agent panel + command palette (shell/agent): lazy chunk, failure never blocks the shell.
-import(/* @vite-ignore */ base + "/_shell/agent.js").then((m) => m.install({ confirm: confirmReq, routeRoot: () => mounted?.root ?? null, base, headers: G.headers, boot, registry, bus, navigate, notify, currentPath, commands, navEntries: () => [{ title: "Home", route: "/", icon: "home" }, ...allNav().map((n) => ({ title: n.title, route: n.route, icon: iconOf(n), section: sectionOf(n) }))] })).catch((e) => console.error("[nebula] agent UI failed to load", e));
+import(/* @vite-ignore */ base + "/_shell/agent.js").then((m) => m.install({ registerAsk: (f: typeof askHandler) => { askHandler = f; }, confirm: confirmReq, routeRoot: () => mounted?.root ?? null, base, headers: G.headers, boot, registry, bus, navigate, notify, currentPath, commands, navEntries: () => [{ title: "Home", route: "/", icon: "home" }, ...allNav().map((n) => ({ title: n.title, route: n.route, icon: iconOf(n), section: sectionOf(n) }))] })).catch((e) => console.error("[nebula] agent UI failed to load", e));

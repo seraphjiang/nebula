@@ -85,6 +85,9 @@ export interface Bus {
   emit(topic: string, payload?: unknown): void;
   on(topic: string, fn: (payload: unknown) => void): Disposable;
 }
+/** The core.* topics an extension may listen to: what the shell shows anyway and nothing a person typed. */
+export const CORE_LISTEN: readonly string[] = ["core.agent.state", "core.datasource.selected", "core.extensions.changed"];
+
 export const newBus = (): Bus => {
   const subs = new Map<string, Set<(p: unknown) => void>>();
   return {
@@ -115,6 +118,8 @@ export interface HostDeps {
   bus: Bus;
   navigate(path: string, opts?: { replace?: boolean }): void;
   notify: UiApi["notify"];
+  /** R107-01: where ctx.agent.ask goes: a direct call into the shell, which prefills a draft. The prompt is never put on the bus, so nobody can listen to it. Absent: ask does nothing. */
+  askAgent?(extensionId: string, prompt: string, contextKeys?: string[]): void;
   /** Draws the modal dialog of ctx.ui.openDialog. Absent on a host without one: the call is then refused. */
   openDialog?(extensionId: string, def: DialogDef): DialogHandle;
   /** The shell's page services (capture and context). Absent: ctx.page refuses. */
@@ -470,8 +475,10 @@ export function createHostContext(d: HostDeps): HostContext {
     },
   };
 
+  // R107-01: an extension may listen to its own topics, to the few content-free core topics below, and to what it holds an `events:<topic>` permission for.
+  // Every other core.* topic is the shell's own (the agent panel's layout and toggles, the audit stream, a draft being prefilled) and is closed to extensions.
   const canOn = (topic: string) =>
-    topic.startsWith(id + ".") || topic.startsWith("core.") || d.grantedPermissions.includes("events:" + topic);
+    topic.startsWith(id + ".") || CORE_LISTEN.includes(topic) || d.grantedPermissions.includes("events:" + topic);
   const events: EventsApi = {
     emit: (topic, payload) => {
       // R106-01: core.* topics belong to the shell: an extension that could emit core.agent.ask itself would skip ctx.agent.ask and could forge who asked
@@ -514,7 +521,7 @@ export function createHostContext(d: HostDeps): HostContext {
       return put(reg.components, key, { ...(def as AgentComponentDef), extensionId: id, key });
     },
     // R106-01: an extension only ever prefills a draft. Nothing from `opts` but the context keys is passed on, so `autoSend` (or a forged `from`) cannot get through.
-    ask: (prompt, opts) => d.bus.emit("core.agent.ask", { from: id, prompt, ...(Array.isArray(opts?.contextKeys) ? { contextKeys: opts.contextKeys } : {}) }),
+    ask: (prompt, opts) => d.askAgent?.(id, String(prompt), Array.isArray(opts?.contextKeys) ? opts.contextKeys : undefined),
     apiVersion: AGENT_API_VERSION,
   };
   // ---- agent extension points: each needs the permission agent:contribute AND a declaration in the manifest ----

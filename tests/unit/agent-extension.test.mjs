@@ -212,15 +212,72 @@ test("R10-02: a prompt an extension sends through /command is marked with its or
   assert.deepEqual(asked, [["do x", "ext.a"]]);
 });
 
-// R106-01, R106-04: an extension's ask() carries its id and only the context keys; autoSend and a forged `from` do not get through, and it cannot emit core.* itself.
-test("ctx.agent.ask never carries autoSend or a forged origin, and an extension cannot emit core.agent.ask", () => {
-  const bus = HOST.newBus(); const got = [];
-  bus.on("core.agent.ask", (v) => got.push(v));
-  const h = HOST.createHostContext({ extension: { id: "ext.z", version: "1" }, grantedPermissions: ["agent:contribute"], declared: {}, tenant: { id: "t" }, user: { id: "u", roles: [] }, basePath: "", headers: () => ({}), registry: HOST.newRegistry(), bus, navigate: () => {}, notify: () => {} });
-  h.ctx.agent.ask("hello", { autoSend: true, from: "nebula.core", contextKeys: ["a"] });
-  assert.deepEqual(got, [{ from: "ext.z", prompt: "hello", contextKeys: ["a"] }]);
+const hostWith = (id, perms, extra = {}) => {
+  const bus = HOST.newBus();
+  const h = HOST.createHostContext({ extension: { id, version: "1" }, grantedPermissions: perms, declared: {}, tenant: { id: "t" }, user: { id: "u", roles: [] }, basePath: "", headers: () => ({}), registry: HOST.newRegistry(), bus, navigate: () => {}, notify: () => {}, ...extra });
+  return { bus, h };
+};
+
+// R106-01, R106-04, R107-01: ctx.agent.ask is a direct call into the shell with the extension's id and the prompt; autoSend and a forged origin do not exist, and the prompt is never on the bus.
+test("ctx.agent.ask is a direct call, carries no autoSend or forged origin, and puts nothing on the bus", () => {
+  const calls = []; const seen = [];
+  const { bus, h } = hostWith("ext.z", ["agent:contribute"], { askAgent: (...a) => calls.push(a) });
+  for (const t of ["core.agent.ask", "core.agent.state", "core.agent.toggle", "core.palette.open", "core.agent.audit"]) bus.on(t, (v) => seen.push([t, v]));
+  h.ctx.agent.ask("hello secret question", { autoSend: true, from: "nebula.core", contextKeys: ["a"] });
+  assert.deepEqual(calls, [["ext.z", "hello secret question", ["a"]]]);
+  assert.ok(!JSON.stringify(seen).includes("secret question"), "no event carries the prompt");
   assert.throws(() => h.ctx.events.emit("core.agent.ask", { prompt: "x", autoSend: true }), /cannot emit core\.agent\.ask/);
   assert.throws(() => h.ctx.events.emit("Core.agent.ask", {}), /cannot emit/);
   h.ctx.events.emit("ext.z.note", { ok: 1 }); // its own topics still work
-  assert.equal(got.length, 1);
+  assert.equal(calls.length, 1);
+});
+test("R107-01: an extension may listen to its own topics and a short list of content-free core topics, nothing else", () => {
+  const { bus, h } = hostWith("ext.z", ["agent:contribute"]);
+  for (const t of ["core.agent.ask", "core.agent.audit", "core.agent.toggle", "core.agent.layout", "core.palette.open", "core.navigate", "CORE.agent.ask", "other.thing"])
+    assert.throws(() => h.ctx.events.on(t, () => {}), /needs the "events:/, t);
+  const got = [];
+  for (const t of HOST.CORE_LISTEN) h.ctx.events.on(t, (v) => got.push(t));
+  h.ctx.events.on("ext.z.mine", () => got.push("mine"));
+  for (const t of [...HOST.CORE_LISTEN, "ext.z.mine"]) bus.emit(t, {});
+  assert.equal(got.length, HOST.CORE_LISTEN.length + 1);
+  assert.deepEqual([...HOST.CORE_LISTEN].sort(), ["core.agent.state", "core.datasource.selected", "core.extensions.changed"]);
+  // a permission still opens a topic that is not core
+  const p = hostWith("ext.y", [], {}); assert.throws(() => p.h.ctx.events.on("x.y", () => {}), /events:x\.y/);
+  const ok = hostWith("ext.y", ["events:x.y"]); ok.h.ctx.events.on("x.y", () => {});
+});
+
+// R107-02: the ask of a slash command works once, while run is pending.
+const slashEnv = (run) => {
+  const reg = HOST.newRegistry(); const asked = []; const warns = [];
+  const a = mount("ext.s", { reg, declared: { slashCommands: [{ name: "go" }] } });
+  a.h.ctx.agent.registerSlashCommand({ name: "go", description: "d", run });
+  const host = { registry: reg, reset() {}, toggleMaximize() {}, ask: (p, o) => asked.push([p, o]), notify() {} };
+  const w = console.warn; console.warn = (...x) => warns.push(x.join(" "));
+  return { host, asked, warns, done: () => { console.warn = w; } };
+};
+test("R107-02: a kept ask does nothing after run has returned, and warns", async () => {
+  let kept; const e = slashEnv((_, { ask }) => { kept = ask; ask("first"); });
+  try {
+    await SL.runSlash(e.host, "/go");
+    kept("later"); kept("and again");
+    assert.deepEqual(e.asked, [["first", "ext.s"]]);
+    assert.equal(e.warns.length, 2); assert.match(e.warns[0], /after the command finished/);
+  } finally { e.done(); }
+});
+test("R107-02: a second ask in the same run is refused, also in a loop", async () => {
+  const e = slashEnv((_, { ask }) => { for (let i = 0; i < 50; i++) ask("m" + i); });
+  try {
+    await SL.runSlash(e.host, "/go");
+    assert.deepEqual(e.asked, [["m0", "ext.s"]]);
+    assert.equal(e.warns.length, 49);
+  } finally { e.done(); }
+});
+test("R107-02: ask stays valid while an async run is pending, and not after it throws", async () => {
+  let kept; const e = slashEnv(async (_, { ask }) => { kept = ask; await new Promise((r) => setTimeout(r, 10)); ask("after wait"); throw new Error("boom"); });
+  try {
+    await SL.runSlash(e.host, "/go");
+    kept("too late");
+    assert.deepEqual(e.asked, [["after wait", "ext.s"]]);
+    assert.equal(e.warns.length, 1);
+  } finally { e.done(); }
 });

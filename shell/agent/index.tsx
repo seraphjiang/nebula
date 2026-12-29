@@ -21,6 +21,8 @@ import css from "./agent.css";
 const AGENT_MIN = 320, AGENT_DEFAULT = 380;
 
 export interface InstallDeps {
+  /** R107-01: the shell gives the panel's draft function to ctx.agent.ask (a direct call: the prompt is not an event). */
+  registerAsk?(f: ((from: string, prompt: string) => void) | undefined): void;
   /** The shell-owned confirm dialog (same one destructive scripted commands use). Without it, actions that are not safe are not run from the palette. */
   confirm?: PaletteConfirm;
   /** The mounted route's (closed) shadow root; only the shell holds it. */
@@ -157,7 +159,13 @@ export function install(d: InstallDeps): Disposable & { controller: ReturnType<t
     }
     return cmds;
   };
-  const fallback = (q: string): Command | undefined => (q.length > 2 ? { id: "agent:ask", label: `Ask the agent: ${q}`, group: "Agent", icon: "sparkles", run: () => { setUi({ open: true }); d.bus.emit("core.agent.ask", { prompt: q }); } } : undefined);
+  // R107-01: a question only ever becomes a draft, by a direct call (no event carries it). An extension's draft says who suggested it (R106-04). Nothing here sends.
+  const prefill = (prompt: string, from?: string) => {
+    const ext = from ? d.boot.extensions.find((e) => e.id === from) : undefined;
+    setUi({ open: true, suggestion: prompt.slice(0, 2000), suggestionFrom: from ? String(ext?.manifest?.name ?? from).slice(0, 80) : null });
+  };
+  d.registerAsk?.((from, prompt) => prefill(prompt, from));
+  const fallback = (q: string): Command | undefined => (q.length > 2 ? { id: "agent:ask", label: `Ask the agent: ${q}`, group: "Agent", icon: "sparkles", run: () => prefill(q) } : undefined);
 
   const onKey = (e: KeyboardEvent) => {
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "k") { e.preventDefault(); setUi({ palette: !ui.palette }); }
@@ -172,15 +180,6 @@ export function install(d: InstallDeps): Disposable & { controller: ReturnType<t
       if (typeof p.maximized === "boolean") setUi(p.maximized ? { open: true, maximized: true } : { maximized: false });
     }),
     d.bus.on("core.palette.open", () => setUi({ palette: true })),
-    // R106-01: this handler only ever prefills a draft. Nothing that arrives on the bus sends a message for the person (an `autoSend` flag is not read);
-    // core code that needs to send calls controller.send itself. R106-04: `from` is set by ctx.agent.ask (an extension cannot emit core.* topics) and names who suggested it.
-    d.bus.on("core.agent.ask", (v) => {
-      const p = v as { prompt?: unknown; from?: unknown };
-      if (typeof p?.prompt !== "string") return;
-      const from = typeof p.from === "string" ? p.from : undefined;
-      const ext = from ? d.boot.extensions.find((e) => e.id === from) : undefined;
-      setUi({ open: true, suggestion: p.prompt.slice(0, 2000), suggestionFrom: from ? String(ext?.manifest?.name ?? from).slice(0, 80) : null });
-    }),
     d.bus.on("core.datasource.selected", (v) => { datasource = typeof v === "string" ? v.slice(0, 128) : (v as { id?: string } | null)?.id?.slice(0, 128); uiSubs.forEach((f) => f()); }),
   ];
 
@@ -198,6 +197,7 @@ export function install(d: InstallDeps): Disposable & { controller: ReturnType<t
       document.removeEventListener("keydown", onKey, true);
       mq.removeEventListener("change", syncPad);
       subs.forEach((s) => s.dispose());
+      d.registerAsk?.(undefined);
       render(null, mountEl); releaseUi(); host.remove(); document.body.style.paddingRight = "";
     },
   };
