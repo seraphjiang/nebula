@@ -1232,4 +1232,4 @@ Open from earlier, still true: P13-14/P12-10 (rule dialog "Choose..." and "Limit
 - [x] X25.flake-6: trace.spec "without a trace datasource" waited only 16 s for the empty state; under a saturated box the Traces page is still on its loading skeleton (seen in two full runs, passes alone). Wait raised to 45 s.
 
 ### Reviewer pass 103
-- [ ] R103-01 (nit): the firing read takes the first 5,001 firing rows of the whole tenant (by rule id) and only then drops unreadable rules; in a tenant with >5,000 firing instances a person who reads few rules gets `truncated: true` and may see none of their own. Safe direction (warning, never all-clear). Fix: pass readable rule ids into the query, or order by `since DESC`.
+- [x] R103-01 (nit): the firing read takes the first 5,001 firing rows of the whole tenant (by rule id) and only then drops unreadable rules; in a tenant with >5,000 firing instances a person who reads few rules gets `truncated: true` and may see none of their own. Safe direction (warning, never all-clear). Fix: pass readable rule ids into the query, or order by `since DESC`.

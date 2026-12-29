@@ -359,7 +359,6 @@ type FiringList struct {
 const (
 	firingDefault = 500
 	firingMax     = 1000
-	firingScan    = 5000 // rows read before the rule filter; reaching it also sets Truncated
 )
 
 // FiringInstances lists the firing instances of the rules the caller may read in one read (R102-01), instead of one list per rule.
@@ -378,19 +377,18 @@ func (s *Service) FiringInstances(ctx context.Context, limit int) (*FiringList, 
 	if err != nil {
 		return nil, apierr.Internal()
 	}
-	ok := map[string]bool{}
+	ids := make([]string, 0, len(items))
 	for _, it := range items {
-		ok[it.ID] = true
+		ids = append(ids, it.ID)
 	}
-	xs, err := s.db.firingInstances(ctx, p.TenantID, firingScan+1)
+	// the readable rule ids go into the query, so the row limit applies after the filter: unreadable rules cost the caller nothing, the newest
+	// firing rows of the rules they may read come first, and Truncated is true only when readable rows were actually cut (R103-01)
+	xs, err := s.db.firingInstancesOf(ctx, p.TenantID, ids, limit+1)
 	if err != nil {
 		return nil, apierr.Internal()
 	}
-	out := &FiringList{Items: []FiringView{}, Truncated: len(xs) > firingScan}
+	out := &FiringList{Items: []FiringView{}}
 	for _, x := range xs {
-		if !ok[x.Rule] {
-			continue
-		}
 		if len(out.Items) >= limit {
 			out.Truncated = true
 			break

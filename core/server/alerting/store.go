@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
+	"strings"
 	"time"
 
 	"nebula.dev/nebula/core/server/store"
@@ -393,24 +395,59 @@ func (d *db) instances(ctx context.Context, tn, rule string) ([]Instance, error)
 	return out, rows.Err()
 }
 
-// firingInstances reads firing instances of a tenant, oldest rule first; at most max rows (the caller asks for one more than it shows).
-func (d *db) firingInstances(ctx context.Context, tn string, max int) ([]Instance, error) {
-	rows, err := d.QueryContext(ctx, `SELECT rule,fp,since FROM al_instance WHERE tenant=? AND state=? ORDER BY rule,fp LIMIT ?`, tn, string(StateFiring), max)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
+// firingChunk is how many rule ids one query binds: well under the variable limit of every SQLite build (999 in the oldest).
+const firingChunk = 500
+
+// firingInstancesOf reads the firing instances of the given rules of a tenant, newest first (by `since`, then rule and fingerprint), at most max rows
+// (the caller asks for one more than it shows). The rule ids are bound parameters, sent in chunks; each chunk keeps its newest max rows and the chunks
+// are merged, so the cut falls on the newest rows of everything the caller may read (R103-01). No ids, no rows.
+func (d *db) firingInstancesOf(ctx context.Context, tn string, rules []string, max int) ([]Instance, error) {
 	var out []Instance
-	for rows.Next() {
-		var x Instance
-		var since int64
-		if err := rows.Scan(&x.Rule, &x.Fingerprint, &since); err != nil {
+	for lo := 0; lo < len(rules); lo += firingChunk {
+		hi := min(lo+firingChunk, len(rules))
+		args := make([]any, 0, hi-lo+3)
+		args = append(args, tn, string(StateFiring))
+		for _, r := range rules[lo:hi] {
+			args = append(args, r)
+		}
+		args = append(args, max)
+		q := `SELECT rule,fp,since FROM al_instance WHERE tenant=? AND state=? AND rule IN (?` + strings.Repeat(",?", hi-lo-1) + `) ORDER BY since DESC,rule,fp LIMIT ?`
+		rows, err := d.QueryContext(ctx, q, args...)
+		if err != nil {
 			return nil, err
 		}
-		x.State, x.Since = StateFiring, fromMS(since)
-		out = append(out, x)
+		for rows.Next() {
+			var x Instance
+			var since int64
+			if err := rows.Scan(&x.Rule, &x.Fingerprint, &since); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			x.State, x.Since = StateFiring, fromMS(since)
+			out = append(out, x)
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return nil, err
+		}
 	}
-	return out, rows.Err()
+	if len(rules) > firingChunk { // several chunks: merge them into one newest-first list and cut it
+		sort.SliceStable(out, func(i, j int) bool {
+			a, b := out[i], out[j]
+			if !a.Since.Equal(b.Since) {
+				return a.Since.After(b.Since)
+			}
+			if a.Rule != b.Rule {
+				return a.Rule < b.Rule
+			}
+			return a.Fingerprint < b.Fingerprint
+		})
+		if len(out) > max {
+			out = out[:max]
+		}
+	}
+	return out, nil
 }
 
 func putInstance(ctx context.Context, tx *sql.Tx, tn string, x Instance, seen time.Time) error {
