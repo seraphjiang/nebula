@@ -10,6 +10,14 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ### Added
 
+- Conformance kits for alerting (X34.2f): `conformNotify` and `conformDetector` in `@nebula/testkit`, the mock channel `mockChannel()` and a reference detector; chaos cases CH-A1 to CH-A6 for `alert.evaluate` under the build tag `schedulerfault`.
+
+### Fixed
+
+- Two overlapping evaluation rounds of one alert rule could both make, record and send the same state change; rounds of a rule are now applied in order (found by chaos case CH-A4).
+
+### Added
+
 - `ctx.alerts` for extensions (X34.2d-3): read alert rules, groups, instances and silences, create rules (dry run supported), acknowledge, and create or end silences, with the new manifest permissions `alerts:read`, `alerts:write` and `alerts:silence`. The same permissions now guard the alerting routes reached through `ctx.api.fetch`. The install dialog describes them (and `notify:send`, which had no text).
 
 - Alert evaluator (X34.2e): the job kind `alert.evaluate` runs a rule group with the live rights of each rule's author, merges identical queries, keeps a group time budget and a per workspace evaluation budget, pauses a rule after repeated errors, and sends state changes through the routing policy (receivers only, silenced changes send nothing). Three system notices: `system.alert_rule_paused`, `system.alert_review`, `system.alert_lagging`. A group shows `lagging` when evaluations were skipped. Rules on saved queries are accepted when a resolver is wired (R90-01); an error followed by a successful empty round resolves (R91-03).
