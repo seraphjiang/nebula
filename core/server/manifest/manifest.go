@@ -179,6 +179,12 @@ func Parse(raw []byte) (*Manifest, error) {
 	if err != nil {
 		return nil, fmt.Errorf("manifest is not valid JSON: %w", err)
 	}
+	// R108-01: the core. prefix belongs to the shell's own topics and types; an extension id never starts with it (the schema says so too, this gives the clear message)
+	if mm, ok := inst.(map[string]any); ok {
+		if id, ok := mm["id"].(string); ok && strings.HasPrefix(strings.ToLower(id), "core.") {
+			return nil, fmt.Errorf("manifest invalid: id %q starts with core., which is reserved for the shell; choose another id such as acme.%s", id, strings.TrimPrefix(strings.ToLower(id), "core."))
+		}
+	}
 	if err := sch.Validate(inst); err != nil {
 		return nil, fmt.Errorf("manifest invalid: %w", err)
 	}

@@ -18,6 +18,7 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ### Added
 
+- Reserved `core.` (R108-01): an extension id may not start with `core.` (manifest schema and parser), and an extension's own-topic listening never reaches a `core.*` topic.
 - UX pass 15 (X25.p15-2..10): one answer per alert group state (Home, the Alerts banner and the Rules tab agree; nothing says "keeps running" or "No alerts are firing" for a group in review or a rule that could not be checked), the dashboard card label, readable install problems, the Hello sample, wrapping Group by chips, whole-number chart ticks, no ": :" in a rejected query.
 - Agent questions stay private (R107-01, R107-02): `ctx.agent.ask` and the palette's "Ask the agent" no longer put the text on the event bus; extensions may listen only to their own topics, `events:<topic>` grants and `core.agent.state`, `core.datasource.selected`, `core.extensions.changed`. A slash command's `ask` works once while its `run` is pending.
 - Agent drafts (R106-01, R106-04): an extension's `ctx.agent.ask` can only prefill a draft (the `autoSend` option is gone and ignored), shown as "Suggested by <extension>"; extensions can no longer emit `core.*` events.

@@ -281,3 +281,11 @@ test("R107-02: ask stays valid while an async run is pending, and not after it t
     assert.equal(e.warns.length, 1);
   } finally { e.done(); }
 });
+
+// R108-01: the own-topic rule never opens a core.* topic, even for an extension whose id starts with core.
+test("an extension with the id core.agent cannot listen to core.agent.layout, toggle or audit", () => {
+  const { bus, h } = hostWith("core.agent", ["agent:contribute"]);
+  for (const t of ["core.agent.layout", "core.agent.toggle", "core.agent.audit", "CORE.agent.layout"]) assert.throws(() => h.ctx.events.on(t, () => {}), /needs the "events:/, t);
+  const got = []; h.ctx.events.on("core.agent.state", () => got.push(1)); // the short list still works
+  bus.emit("core.agent.state", {}); assert.equal(got.length, 1);
+});

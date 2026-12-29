@@ -6,7 +6,7 @@
   "required": ["id", "version", "engines"],
   "additionalProperties": false,
   "properties": {
-    "id": { "type": "string", "pattern": "^[a-z0-9]+(\\.[a-z0-9-]+)+$", "description": "Reverse-dns style, e.g. nebula.search" },
+    "id": { "type": "string", "pattern": "^[a-z0-9]+(\\.[a-z0-9-]+)+$", "not": { "pattern": "^core\\." }, "description": "Reverse-dns style, e.g. nebula.search. The core. prefix is reserved for the shell." },
     "name": { "type": "string" },
     "version": { "type": "string" },
     "description": { "type": "string" },
