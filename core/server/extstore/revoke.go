@@ -169,19 +169,25 @@ func (s *Service) Refresh(ctx context.Context) (RefreshResult, error) {
 						return res, err
 					}
 				}
-				q, args := `DELETE FROM revocations WHERE registry = ? AND ext_id = ? AND version = ?`, []any{r.Name(), rv.ID, rv.Version}
-				if signed { // an operator or first-party signature withdraws it everywhere
+				// R43-02: a withdrawal needs the authority of the revocation it lifts. An unsigned withdrawal from a registry lifts only
+				// the registry's own unsigned entries; one signed by an operator or first-party key lifts any.
+				q, args := `DELETE FROM revocations WHERE registry = ? AND ext_id = ? AND version = ? AND signed = 0`, []any{r.Name(), rv.ID, rv.Version}
+				if signed {
 					q, args = `DELETE FROM revocations WHERE ext_id = ? AND version = ?`, []any{rv.ID, rv.Version}
 				}
 				if _, err := s.db.ExecContext(ctx, q, args...); err != nil {
 					return res, err
 				}
-				if _, err := s.db.ExecContext(ctx, `DELETE FROM revoked_digests WHERE ext_id = ? AND version = ?`, rv.ID, rv.Version); err != nil {
-					return res, err
+				var left int
+				_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM revocations WHERE ext_id = ? AND version = ?`, rv.ID, rv.Version).Scan(&left)
+				if left == 0 { // the content stays refused while any revocation of this version is in force
+					if _, err := s.db.ExecContext(ctx, `DELETE FROM revoked_digests WHERE ext_id = ? AND version = ?`, rv.ID, rv.Version); err != nil {
+						return res, err
+					}
 				}
 				continue
 			}
-			if _, err := s.db.ExecContext(ctx, `INSERT OR REPLACE INTO revocations (registry, ext_id, version, reason, seen_at) VALUES (?,?,?,?,?)`, r.Name(), rv.ID, rv.Version, rv.Reason, now); err != nil {
+			if _, err := s.db.ExecContext(ctx, `INSERT OR REPLACE INTO revocations (registry, ext_id, version, reason, seen_at, signed) VALUES (?,?,?,?,?,?)`, r.Name(), rv.ID, rv.Version, rv.Reason, now, b2i(signed)); err != nil {
 				return res, err
 			}
 			// Remember the content too: the same bytes under another version string or from another registry stay refused.

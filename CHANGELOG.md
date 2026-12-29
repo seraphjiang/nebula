@@ -10,6 +10,7 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ### Security
 
+- Extension store (X45.0, R43-02): an unsigned registry withdrawal can no longer lift a revocation signed by the operator advisory key or a publisher. Every extension id is pinned to the key that first signed it: an update signed by another key, even a trusted one, is refused (`signer_changed`) unless the old key signed a rotation statement for that id or an admin accepts the new key for that update. Network and S3 registries need an index signature key per source (`indexKey`) or the operator key; platform sources without one stop the server at start.
 - Access (R86-01, R86-02): the admin scope never meant every data source on the server, and now the Access screens say the same: saving a limited administrator role keeps its list, the matrix shows what the server enforces, and a restricted administrator is not offered grants the server refuses. A restricted administrator can no longer overwrite or delete a role, remove a binding, remove a group member or delete a group when that would take away access he does not hold himself.
 
 ### Added

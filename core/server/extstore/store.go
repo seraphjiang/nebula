@@ -57,6 +57,16 @@ CREATE TABLE revoked_digests (
 CREATE TABLE revocations_scoped (
   registry TEXT NOT NULL, ext_id TEXT NOT NULL, version TEXT NOT NULL, signer TEXT NOT NULL, reason TEXT NOT NULL,
   seen_at TEXT NOT NULL, PRIMARY KEY (registry, ext_id, version, signer));
+`, `
+ALTER TABLE revocations ADD COLUMN signed INTEGER NOT NULL DEFAULT 0;
+`, `
+CREATE TABLE signer_pins (
+  tenant TEXT NOT NULL, ext_id TEXT NOT NULL, version TEXT NOT NULL, key_id TEXT NOT NULL,
+  state TEXT NOT NULL CHECK (state IN ('active','pending','retired')), via TEXT NOT NULL, from_key TEXT NOT NULL, at TEXT NOT NULL,
+  PRIMARY KEY (tenant, ext_id, version, key_id));
+CREATE UNIQUE INDEX signer_pins_active ON signer_pins (tenant, ext_id) WHERE state = 'active';
+INSERT INTO signer_pins (tenant, ext_id, version, key_id, state, via, from_key, at)
+  SELECT tenant, ext_id, version, signer, 'active', 'migrated', '', created_at FROM versions WHERE status = 'active' AND signer <> '';
 `}
 
 type Config struct {
@@ -350,6 +360,9 @@ type VersionInfo struct {
 	Registry       string    `json:"registry"`
 	Revoked        bool      `json:"revoked"`
 	CreatedAt      time.Time `json:"createdAt"`
+	// SignerVia says how the signer of a pending version relates to the key pinned for the extension: same, rotation (the pinned key named it),
+	// admin (the admin accepted it) or first (nothing was pinned). The approval dialog shows a change of signer prominently (S-004).
+	SignerVia string `json:"signerVia,omitempty"`
 	// Security is the static scan result of this version (X29.3): shown in the approval dialog before the admin approves.
 	Security *extscan.Summary `json:"security,omitempty"`
 }
@@ -378,6 +391,9 @@ type UpdateRequest struct {
 	Version       string `json:"version"`
 	Registry      string `json:"registry"`
 	AllowUnsigned bool   `json:"allowUnsigned"`
+	// AcceptSigner is the key id of a signer other than the one pinned for the extension that the admin accepts for this update after
+	// checking it out of band. Without it, a release signed by another key is refused with signer_changed unless the pinned key named the new one.
+	AcceptSigner string `json:"acceptSigner"`
 }
 
 type ApproveRequest struct {
@@ -637,6 +653,7 @@ type verified struct {
 	scan    *extscan.Summary
 	pkg     *pkg.Package
 	signer  string
+	rots    []extsrc.Rotation
 	trust   extsrc.Trust
 	archive []byte
 	sig     string
@@ -695,7 +712,7 @@ func (s *Service) verify(ctx context.Context, tn string, src extsrc.Source, id, 
 	if rv, why := s.revokedSigner(id, version, trust.Signer); rv { // revoked by a key pinned for it, and this copy is signed by that key (R44-03)
 		return nil, apierr.Forbidden("revoked", id+"@"+version+" is revoked: "+why, "Choose another version.")
 	}
-	v := &verified{pkg: pk, signer: trust.Signer, trust: trust, archive: dl.Archive, sig: dl.Signature}
+	v := &verified{pkg: pk, signer: trust.Signer, rots: dl.Rotations, trust: trust, archive: dl.Archive, sig: dl.Signature}
 	if s.cfg.Scanner != nil && s.cfg.Scanner.Mode() != extscan.ModeOff {
 		sum, err := s.cfg.Scanner.Admit(ctx, extscan.Input{ID: id, Version: version, Digest: pk.Digest, Files: pk.Files})
 		if err != nil {
@@ -778,7 +795,15 @@ func (s *Service) info(ctx context.Context, r *row, granted []string, id string)
 		return nil
 	}
 	rv, _ := s.revokedSigner(id, r.version, r.signer)
-	vi := &VersionInfo{Version: r.version, Status: r.status, Permissions: nzs(r.perms), NewPermissions: nzs(missing(r.perms, granted)),
+	via := ""
+	if r.status == "pending" {
+		pr, _ := tenant.PrincipalFrom(ctx)
+		_ = s.db.QueryRowContext(ctx, `SELECT via FROM signer_pins WHERE tenant = ? AND ext_id = ? AND version = ? AND state = 'pending' AND key_id = ?`, pr.TenantID, id, r.version, r.signer).Scan(&via)
+		if via == "" && r.signer != "" {
+			via = viaSame
+		}
+	}
+	vi := &VersionInfo{SignerVia: via, Version: r.version, Status: r.status, Permissions: nzs(r.perms), NewPermissions: nzs(missing(r.perms, granted)),
 		Digest: r.digest, Signer: r.signer, Signed: r.signer != "", Registry: r.registry, Revoked: rv, CreatedAt: r.created}
 	if s.cfg.Scanner != nil {
 		dir := r.dir
@@ -889,6 +914,9 @@ func (s *Service) Install(ctx context.Context, id string, req InstallRequest, dr
 		if err := s.insertVersion(ctx, tx, p.TenantID, id, "active", v, dir, r.Name()); err != nil {
 			return err
 		}
+		if err := s.recordFirstPin(ctx, tx, p.TenantID, id, v.pkg.Manifest.Version, v.signer); err != nil {
+			return err
+		}
 		if err := s.st.PutExt(ctx, te); err != nil {
 			return err
 		}
@@ -917,6 +945,7 @@ func (s *Service) StageUpdate(ctx context.Context, id string, req UpdateRequest,
 		return ExtensionVersions{}, err
 	}
 	var out ExtensionVersions
+	var signerVia string
 	err = func() error {
 		te, ok, err := s.st.GetExt(ctx, id)
 		if err != nil {
@@ -964,6 +993,10 @@ func (s *Service) StageUpdate(ctx context.Context, id string, req UpdateRequest,
 		if act.signer != "" && v.signer == "" {
 			return apierr.Forbidden("signature_downgrade", "the installed version is signed but "+req.Version+" is not", "A signed extension cannot update to an unsigned release.")
 		}
+		via, err := s.checkSigner(ctx, p.TenantID, id, v.signer, v.rots, req.AcceptSigner)
+		if err != nil {
+			return err
+		}
 		if err := s.runChecks(ctx, v.pkg.Manifest); err != nil {
 			return err
 		}
@@ -971,7 +1004,7 @@ func (s *Service) StageUpdate(ctx context.Context, id string, req UpdateRequest,
 			return err
 		}
 		info := &VersionInfo{Version: v.pkg.Manifest.Version, Status: "pending", Permissions: nzs(v.pkg.Manifest.Permissions), NewPermissions: nzs(missing(v.pkg.Manifest.Permissions, te.Granted)),
-			Digest: v.pkg.Digest, Signer: v.signer, Signed: v.signer != "", Registry: r.Name(), Security: v.scan}
+			Digest: v.pkg.Digest, Signer: v.signer, Signed: v.signer != "", Registry: r.Name(), Security: v.scan, SignerVia: via}
 		if dry {
 			cur, _ := s.view(ctx, p.TenantID, id)
 			cur.Pending = info
@@ -993,17 +1026,21 @@ func (s *Service) StageUpdate(ctx context.Context, id string, req UpdateRequest,
 		if err := s.insertVersion(ctx, tx, p.TenantID, id, "pending", v, dir, r.Name()); err != nil {
 			return err
 		}
+		if err := s.stagePin(ctx, tx, p.TenantID, id, v.pkg.Manifest.Version, v.signer, via); err != nil {
+			return err
+		}
 		if err := tx.Commit(); err != nil {
 			return err
 		}
 		s.recordScan(ctx, v)
+		signerVia = via
 		out, err = s.view(ctx, p.TenantID, id)
 		return err
 	}()
 	if dry {
 		return out, err
 	}
-	return out, s.record(ctx, "extension.update.stage", id+"@"+req.Version, err, map[string]any{"registry": req.Registry})
+	return out, s.record(ctx, "extension.update.stage", id+"@"+req.Version, err, map[string]any{"registry": req.Registry, "signerVia": signerVia})
 }
 
 // ApproveUpdate activates the pending version. The admin must grant every permission the new version adds,
@@ -1075,6 +1112,17 @@ func (s *Service) ApproveUpdate(ctx context.Context, id string, req ApproveReque
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE versions SET status = 'active' WHERE tenant = ? AND ext_id = ? AND version = ?`, p.TenantID, id, pend.version); err != nil {
 			return err
+		}
+		if err := s.approvePin(ctx, tx, p.TenantID, id, pend.version); err != nil {
+			return err
+		}
+		if pn, err := s.activePin(ctx, tx, p.TenantID, id); err != nil {
+			return err
+		} else if pn == nil && pend.signer != "" { // the first signed version of an install that was unsigned so far pins its signer
+			if _, err := tx.ExecContext(ctx, `INSERT INTO signer_pins (tenant, ext_id, version, key_id, state, via, from_key, at) VALUES (?,?,?,?, 'active', ?, '', ?)`,
+				p.TenantID, id, pend.version, pend.signer, viaFirst, s.now().UTC().Format(time.RFC3339Nano)); err != nil {
+				return err
+			}
 		}
 		te.Version, te.Granted = pend.version, granted
 		if err := s.st.PutExt(ctx, te); err != nil {
