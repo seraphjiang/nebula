@@ -10,7 +10,7 @@
 import { spawn, execFile } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync, openSync, closeSync, chmodSync, lstatSync, copyFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, dirname, resolve, basename, sep } from "node:path";
+import { join, dirname, resolve, basename, sep, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readSteps, pointerFile } from "./drill/steps.mjs";
 import { score, auditTranscript, validateKey, ACTION_CAP, COUNTING } from "./drill-score.mjs";
@@ -25,6 +25,7 @@ export const STOP_WAIT_MS = 5000;
 export const HOST_WAIT_MS = 15000; // the host closes the browser (video flush) and the server
 export const PRIV_PREFIX = "nebula-drill-private-";
 export const PLAYER_PREFIX = "nebula-drill-player-";
+export const CTL_PREFIX = "nebula-drill-ctl-";
 const HANDOFF = "handoff.json";
 const KEY = ".key.json";
 const READY_TIMEOUT_MS = 10 * 60_000;
@@ -67,7 +68,8 @@ const waits = (d) => (d.waitMs === undefined ? {} : { waitMs: d.waitMs, hostWait
 /** A real directory (not a symlink), owned by us, a direct child of the temp root with the given prefix: the only kind of directory finish will delete. */
 export function isOwnedDir(p, prefix, tmpRoot) {
   try {
-    if (typeof p !== "string" || resolve(dirname(p)) !== resolve(tmpRoot) || !basename(p).startsWith(prefix)) return false;
+    // the path must already be in normal form: no `..`, `.`, double or trailing slash, so what is checked is what a delete would reach
+    if (typeof p !== "string" || !isAbsolute(p) || resolve(p) !== p || resolve(dirname(p)) !== resolve(tmpRoot) || !basename(p).startsWith(prefix)) return false;
     const st = lstatSync(p);
     return st.isDirectory() && !st.isSymbolicLink() && (typeof process.getuid !== "function" || st.uid === process.getuid());
   } catch { return false; }
@@ -86,10 +88,13 @@ function validateHandoff(h, privateDir, d) {
   if (h.privateDir !== privateDir) bad("privateDir does not match");
   if (typeof h.runDir !== "string" || !resolve(h.runDir).startsWith(resolve(d.runsRoot) + sep)) bad("evidence folder is outside the runs root");
   if (h.playerDir !== undefined && h.playerDir !== null && !isOwnedDir(h.playerDir, PLAYER_PREFIX, d.tmpRoot)) bad("player directory is not a drill directory in the temp dir");
+  if (h.ctlDir !== undefined && h.ctlDir !== null && !isOwnedDir(h.ctlDir, CTL_PREFIX, d.tmpRoot)) bad("control directory is not a drill directory in the temp dir");
+  if (h.port !== undefined && h.port !== null && !(Number.isInteger(h.port) && h.port > 0 && h.port < 65536)) bad("port");
   if (!Array.isArray(h.pids) || h.pids.some((p) => !p || !Number.isInteger(p.pid) || p.pid <= 0 || typeof p.role !== "string" || typeof p.cmd !== "string")) bad("pids");
   return h;
 }
 const removeDirs = (h, privateDir) => {
+  if (h?.ctlDir && isOwnedDir(h.ctlDir, CTL_PREFIX, dirname(privateDir))) rmSync(h.ctlDir, { recursive: true, force: true });
   if (h?.playerDir && isOwnedDir(h.playerDir, PLAYER_PREFIX, dirname(privateDir))) rmSync(h.playerDir, { recursive: true, force: true });
   rmSync(privateDir, { recursive: true, force: true });
 };
@@ -140,7 +145,7 @@ export async function hostMain({ runDir, privateDir }, deps) {
     });
     driver = await deps.startDriver({ baseUrl: boot.url, cookie: boot.cookie, outDir: runDir });
     for (const pid of boot.pids ?? []) if (!pids.some((p) => p.pid === pid)) pids.push(entryOf(pid, "server", readCmdline));
-    save("ready", { port: driver.port });
+    save("ready", { port: driver.port, ctlDir: driver.ctlDir });
     return { stop: stopAll, port: driver.port };
   } catch (e) {
     await stopAll().catch(() => {});
@@ -324,9 +329,11 @@ export async function finish(deps, { force = false, transcript = null, run = nul
     auditProblems = auditTranscript(transcriptText);
   }
   // leftovers of a driver that was killed instead of stopped
+  // The pointer file is player-writable, so nothing it says is trusted: the control directory is the one recorded in the private record (already
+  // checked by validateHandoff) and is checked again here; the pointer file itself is only unlinked (a file or a symlink, never a directory).
+  if (h.ctlDir && isOwnedDir(h.ctlDir, CTL_PREFIX, deps.tmpRoot)) rmSync(h.ctlDir, { recursive: true, force: true });
   if (h.port) {
-    try { const ctl = readFileSync(pointerFile(h.port), "utf8"); if (ctl.startsWith(join(tmpdir(), "nebula-drill-ctl-"))) rmSync(ctl, { recursive: true, force: true }); } catch { /* none */ }
-    rmSync(pointerFile(h.port), { force: true });
+    try { if (!lstatSync(pointerFile(h.port)).isDirectory()) rmSync(pointerFile(h.port), { force: true }); } catch { /* none */ }
   }
 
   const name = basename(dir);

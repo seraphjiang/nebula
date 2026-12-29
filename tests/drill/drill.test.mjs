@@ -6,7 +6,8 @@ import { EventEmitter } from "node:events";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, readdirSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { run, hostMain, procCmdline, stopRecorded, PRIV_PREFIX } from "../../scripts/drill.mjs";
+import { run, hostMain, procCmdline, stopRecorded, isOwnedDir, PRIV_PREFIX } from "../../scripts/drill.mjs";
+import { pointerFile } from "../../scripts/drill/steps.mjs";
 
 const alive = (pid) => procCmdline(pid) !== null;
 const waitGone = async (pid) => { for (let i = 0; i < 100 && alive(pid); i++) await new Promise((r) => setTimeout(r, 50)); };
@@ -38,7 +39,7 @@ function world({ mode = "ok", seedFails = false } = {}) {
         await hostMain({ runDir, privateDir }, {
           selfPid: host.pid, endpoints: {}, signals: new EventEmitter(), exit: () => {},
           boot: async ({ onSpawn }) => { onSpawn(server.pid); if (mode === "fail") throw new Error("boot failed"); return { url: "http://127.0.0.1:1", cookie: { name: "nebula_session", value: SECRET }, pids: [server.pid], stop: async () => {} }; },
-          startDriver: async () => ({ port: 4242, stop: async () => {} }),
+          startDriver: async () => { const ctlDir = mkdtempSync(join(tmpRoot, "nebula-drill-ctl-")); writeFileSync(join(ctlDir, ".control-token"), "t"); return { port: 4242, ctlDir, stop: async () => {} }; },
         }).catch(() => {});
       },
     },
@@ -65,7 +66,7 @@ test("prepare prints the player directory, the driver command and the ticket; no
     const h = w.handoff();
     const raw = JSON.stringify(h);
     for (const bad of [SECRET, "payments", "causeWords", "firstBad", "nebula_session", "token"]) assert.ok(!raw.includes(bad), `handoff must not contain ${bad}`);
-    assert.deepEqual(Object.keys(h).sort(), ["phase", "pids", "playerDir", "port", "privateDir", "runDir", "startedAt", "ticket"]);
+    assert.deepEqual(Object.keys(h).sort(), ["ctlDir", "phase", "pids", "playerDir", "port", "privateDir", "runDir", "startedAt", "ticket"]);
     assert.equal(h.playerDir, pdir);
     assert.ok(existsSync(join(w.privateDir(), ".key.json")));
     assert.ok(!existsSync(join(w.runDir, "handoff.json")), "nothing the finish trusts sits in the evidence folder");
@@ -286,9 +287,64 @@ test("finish --sweep removes drill directories whose pids are dead and keeps liv
   try {
     await run(["prepare"], w.deps);
     assert.equal(await run(["finish", "--sweep"], w.deps), 0);
-    assert.equal(w.dirs().length, 2, "live run kept");
+    assert.equal(w.dirs().length, 3, "live run kept (private, player and control directories)");
     for (const k of w.kids) { k.kill("SIGKILL"); await waitGone(k.pid); }
     assert.equal(await run(["finish", "--sweep"], w.deps), 0);
     assert.deepEqual(w.dirs(), []);
   } finally { cleanup(w); }
+});
+
+// R94-04: finish never deletes what a player-writable file names. The pointer file in the temp dir is not trusted at all; the control directory
+// is the one recorded in the private handoff, and only a real drill directory (direct child of the temp dir, right prefix, not a symlink, ours,
+// no `..`) is deleted.
+test("finish deletes the recorded control directory, never what the pointer file names", async () => {
+  const w = world();
+  const victim = mkdtempSync(join(tmpdir(), "drill-victim-"));
+  writeFileSync(join(victim, "keep.txt"), "x");
+  const trap = join(tmpdir(), "nebula-drill-ctl-"); // the directory the `..` probe walks through
+  const madeTrap = !existsSync(trap);
+  mkdirSync(trap, { recursive: true });
+  try {
+    await run(["prepare"], w.deps);
+    const ctl = w.handoff().ctlDir;
+    assert.ok(ctl && existsSync(ctl), "the handoff records the control directory");
+    const ptr = pointerFile(4242);
+    rmSync(ptr, { force: true });
+    writeFileSync(ptr, `${tmpdir()}/nebula-drill-ctl-/../${victim.split("/").pop()}`);
+    assert.equal(await run(["finish", "--force"], w.deps), 0);
+    assert.ok(existsSync(join(victim, "keep.txt")), "the pointer made finish delete another directory");
+    assert.ok(!existsSync(ctl), "the recorded control directory was deleted");
+    assert.ok(!existsSync(ptr), "the pointer file was removed");
+  } finally { rmSync(pointerFile(4242), { force: true }); rmSync(victim, { recursive: true, force: true }); if (madeTrap) rmSync(trap, { recursive: true, force: true }); cleanup(w); }
+});
+
+test("a control directory in the record that is a symlink, has `..` or is not a drill directory is refused and nothing is deleted", async () => {
+  const w = world();
+  const victim = mkdtempSync(join(tmpdir(), "drill-victim-"));
+  writeFileSync(join(victim, "keep.txt"), "x");
+  try {
+    await run(["prepare"], w.deps);
+    const priv = w.privateDir(), good = w.handoff();
+    const set = (h) => writeFileSync(join(priv, "handoff.json"), JSON.stringify(h));
+    const realCtl = good.ctlDir;
+    const link = join(w.tmpRoot, "nebula-drill-ctl-link"); symlinkSync(victim, link);
+    const dots = join(w.tmpRoot, "nebula-drill-ctl-x"); mkdirSync(dots);
+    const probes = [link, `${dots}/../${victim.split("/").pop()}`, `${w.tmpRoot}/../${victim.split("/").pop()}`, victim, join(w.tmpRoot, "nebula-drill-ctl-nope"), `${realCtl}/`, 42];
+    for (const bad of probes) {
+      set({ ...good, ctlDir: bad });
+      assert.equal(await quiet(() => run(["finish", "--force"], w.deps)), 1, String(bad));
+      assert.ok(existsSync(join(victim, "keep.txt")) && existsSync(priv) && alive(w.kids[0].pid) && existsSync(realCtl), String(bad));
+    }
+  } finally { rmSync(victim, { recursive: true, force: true }); cleanup(w); }
+});
+
+test("isOwnedDir refuses a path that is not in normal form", () => {
+  const root = mkdtempSync(join(tmpdir(), "drill-own-"));
+  try {
+    mkdirSync(join(root, "nebula-drill-ctl-a")); mkdirSync(join(root, "other"));
+    assert.equal(isOwnedDir(join(root, "nebula-drill-ctl-a"), "nebula-drill-ctl-", root), true);
+    for (const p of [`${root}/nebula-drill-ctl-a/../other`, `${root}/./nebula-drill-ctl-a`, `${root}//nebula-drill-ctl-a`, `${root}/nebula-drill-ctl-a/`, `${root}/other/../nebula-drill-ctl-a`]) {
+      assert.equal(isOwnedDir(p, "nebula-drill-ctl-", root), false, p);
+    }
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });

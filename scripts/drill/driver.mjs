@@ -281,7 +281,7 @@ export async function startDriver({ baseUrl, cookie, outDir, capActions = 60, ca
   rmSync(pointerFile(port), { force: true }); // no stale file or symlink: recreate exclusively
   writeFileSync(pointerFile(port), ctlDir, { mode: 0o600, flag: "wx" });
   let stopped = null;
-  return { port, pageCount: () => ctx.pages().length, stop: () => (stopped ??= (async () => {
+  return { port, ctlDir, pageCount: () => ctx.pages().length, stop: () => (stopped ??= (async () => {
     clearTimeout(timer);
     rmSync(pointerFile(port), { force: true });
     await new Promise((r) => { server.close(r); server.closeAllConnections?.(); });
