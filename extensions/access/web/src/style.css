@@ -1,6 +1,8 @@
 /* @shared help-link.css */
 /* Access: matrix, side panel, groups, roles. Controls come from @nebula/ui; spacing from the density tokens (X39), tokens only. */
 .ac-page { display: flex; flex-direction: column; gap: var(--nb-obs-gap, 14px); min-width: 0; }
+/* X25.p13-6: the Help button sits beside the intro, never inside its last line */
+.ac-leadrow { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 12px; }
 .ac-lead { margin: 0; color: var(--nb-muted-fg); font-size: var(--nb-text-sm); max-width: 62ch; }
 .ac-bar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 16px; }
 .ac-bar-end { align-items: center; justify-content: space-between; margin-bottom: var(--nb-obs-gap, 12px); }

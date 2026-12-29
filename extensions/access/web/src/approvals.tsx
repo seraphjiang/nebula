@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Alert, Badge, Button, Dialog, EmptyState, Skeleton } from "@nebula/ui";
 import { ErrorState } from "@nebula/ui/data";
 import { HelpLink } from "../../../_shared/src/help-link";
-import { said, queryOf, identityLabel, ruleChange, waiting, type AlertGroup, type AlertRule, type ApprovalsApi } from "./approvals-model";
+import { said, queryOf, identityLabel, ruleChange, sourceLabel, waiting, type AlertGroup, type AlertRule, type ApprovalsApi } from "./approvals-model";
 
 type Names = { id: string; name: string }[];
 
@@ -16,8 +16,10 @@ function ReviewDialog({ group, api, names, onClose, onDone }: { group: AlertGrou
   const [err, setErr] = useState<string>("");
   const [blocked, setBlocked] = useState("");
   const loadErr = useRef("");
+  const [sources, setSources] = useState<Names>([]);
   useEffect(() => {
     let live = true;
+    api.datasources().then((d) => live && setSources(d), () => undefined);
     api.rules(group.id).then((r) => live && setRules(r), (e) => { if (live) { loadErr.current = said(e).text; setRules([]); setBlocked("The rules of this group could not be read, so it cannot be reviewed. " + loadErr.current); } });
     // ask the server first (nothing is stored): a refusal no click can fix is said up front and the button stays off
     api.check(group.id, group.hash).catch((e) => { const x = said(e); if (live && x.final) setBlocked(x.text); });
@@ -38,7 +40,7 @@ function ReviewDialog({ group, api, names, onClose, onDone }: { group: AlertGrou
       <h4 class="ac-h4">Queries that will run on their own ({rules?.length ?? "..."})</h4>
       {!rules ? <Skeleton lines={2} /> : rules.length ? (
         <ul class="ac-plain" data-testid="approve-rules">{rules.map((r) => (
-          <li key={r.id}><strong>{r.name}</strong> <span class="ac-note">{r.expr?.datasource ? `on ${r.expr.datasource}` : ""}</span> {ruleChange(r) && <Badge tone="warning">{ruleChange(r)}</Badge>}
+          <li key={r.id}><strong>{r.name}</strong> <span class="ac-note">{r.expr?.datasource ? `on ${sourceLabel(sources, r.expr.datasource)}` : ""}</span> {ruleChange(r) && <Badge tone="warning">{ruleChange(r)}</Badge>}
             <pre class="ac-pre" tabIndex={0} aria-label={`Query of ${r.name}`}>{queryOf(r)}</pre></li>))}</ul>
       ) : <p class="ac-note">This group has no rules yet.</p>}
       <p class="ac-note" data-testid="approve-session">Only a person who is signed in can approve, and the server may ask you to confirm your identity again. An access token cannot approve.</p>
@@ -64,7 +66,7 @@ export function Approvals({ api, names, focus, go }: { api: ApprovalsApi; names?
   const list = (groups ?? []).filter(waiting);
   return (
     <div class="ac-stack" data-testid="tab-approvals">
-      <p class="ac-lead">Some things run on their own, as a service identity, and a person has to say yes first. Alert rule groups wait here. <HelpLink topic="access" section="approvals" /></p>
+      <div class="ac-leadrow"><p class="ac-lead">Some things run on their own, as a service identity, and a person has to say yes first. Alert rule groups wait here.</p><HelpLink topic="access" section="approvals" /></div>
       {done && <p class="ac-ok" role="status" data-testid="approve-done">{done}</p>}
       {err ? <ErrorState title="Could not load alert groups" message={err} onRetry={() => void load()} retrying={loading} testId="approvals-error" />
         : !groups ? <div data-testid="loading"><Skeleton lines={3} /></div>

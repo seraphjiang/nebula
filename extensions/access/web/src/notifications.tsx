@@ -133,7 +133,7 @@ export function Notifications({ api, go }: { api: NotifyApi; go?: (path: string)
   const dflt = policy && !policy.builtin ? policy.receivers.find((r) => r.id === policy.default) : undefined;
   return (
     <div class="ac-stack" data-testid="tab-notifications">
-      <p class="ac-lead">Where alerts and reports can be sent, and where alerts go. Nothing leaves Nebula until a channel has a secret, is approved, and the routing sends alerts to it. <HelpLink topic="access" section="notifications" /></p>
+      <div class="ac-leadrow"><p class="ac-lead">Where alerts and reports can be sent, and where alerts go. Nothing leaves Nebula until a channel has a secret, is approved, and the routing sends alerts to it.</p><HelpLink topic="access" section="notifications" /></div>
       {note && <p class="ac-ok" role="status" data-testid="notify-note">{note}</p>}
       <section aria-labelledby="ac-ch" class="ac-n-sec"><div class="ac-n-bar"><h3 class="ac-n-h3" id="ac-ch">Channels</h3><Button size="sm" onClick={() => { setNote(""); setAdd(true); }} data-testid="channel-add">Add a channel</Button></div>
         {err ? <ErrorState title="Could not load channels" message={err} onRetry={() => void load()} retrying={loading} testId="channels-error" />

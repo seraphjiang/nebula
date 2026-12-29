@@ -48,6 +48,7 @@ export function createApprovals(ctx: ExtensionContext) {
   };
   const P = "/v1/alerting/groups/";
   return {
+    datasources: async () => ((await call<{ items?: { id: string; name: string }[] }>("GET", "/v1/datasources?limit=100")).items ?? []).map((d) => ({ id: d.id, name: d.name })),
     groups: async () => ((await call<{ items?: AlertGroup[] }>("GET", "/v1/alerting/groups")).items ?? []),
     rules: async (group: string) => ((await call<{ items?: AlertRule[] }>("GET", "/v1/alerting/rules?group=" + encodeURIComponent(group))).items ?? []),
     /** The server's checks without the approval (dry run): rejects when approving cannot work here. */
@@ -59,4 +60,7 @@ export type ApprovalsApi = ReturnType<typeof createApprovals>;
 
 
 /** The name of the service identity a group runs as. The raw id is never shown in a sentence: an identity this person cannot read is "a service identity". */
+/** X25.p13-6: the data source a rule queries, by name. A raw id (`ds_...`) is never shown in a sentence: an id this person cannot read is "a data source". */
+export const sourceLabel = (list: { id: string; name: string }[] | undefined, v: string): string => (list ?? []).find((d) => d.id === v)?.name || (/^ds_[a-z0-9]+$/i.test(v) ? "a data source" : v);
+
 export const identityLabel = (list: { id: string; name: string }[] | undefined, id: string): string => (list ?? []).find((i) => i.id === id)?.name || "a service identity";
