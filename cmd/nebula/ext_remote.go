@@ -21,7 +21,7 @@ import (
 const extRemoteUsage = `  nebula ext upload  <file.nebulaext> [--sig file.minisig] [--dry-run]   send a package to a server for review (does not install)
   nebula ext install --file <file.nebulaext> [--sig file.minisig] [--grant perm]... [--allow-unsigned] [--dry-run]
                                                             upload, show the review, then install from the upload registry
-  nebula ext install --registry <name> <id> [--version v] [--grant perm]... [--allow-unsigned]
+  nebula ext install --registry <name> <id> [--version v] [--grant perm]... [--allow-unsigned] [--trust-signer keyid]
                                                             install from a configured registry
   nebula ext registries                                     list registries (platform, tenant, upload)
   server flags: --server URL (or NEBULA_URL, default http://127.0.0.1:8300); the admin token comes from NEBULA_TOKEN (never a flag: argv is visible to other users)`
@@ -197,6 +197,7 @@ func extInstall(args []string, out io.Writer) error {
 	version := fs.String("version", "", "version (registry installs; default latest)")
 	unsigned := fs.Bool("allow-unsigned", false, "accept an unsigned package when the tenant policy allows it")
 	dry := fs.Bool("dry-run", false, "review only; change nothing")
+	trust := fs.String("trust-signer", "", "key id of the publisher key to trust for this install (center sources; see `nebula center review`)")
 	var grant multiFlag
 	fs.Var(&grant, "grant", "permission to grant (repeatable)")
 	pos, err := parseMixed(fs, args)
@@ -221,6 +222,12 @@ func extInstall(args []string, out io.Writer) error {
 		return fmt.Errorf("use either --file <package> or --registry <name> <id>\n%s", extRemoteUsage)
 	}
 	body, _ := json.Marshal(map[string]any{"registry": reg, "version": ver, "allowUnsigned": *unsigned, "grantPermissions": append([]string{}, grant...)})
+	if *trust != "" {
+		if reg == "" || reg == "upload" {
+			return fmt.Errorf("--trust-signer is only for --registry installs from a center source")
+		}
+		body, _ = json.Marshal(map[string]any{"registry": reg, "version": ver, "allowUnsigned": *unsigned, "grantPermissions": append([]string{}, grant...), "trustSigner": *trust})
+	}
 	path := "/v1/store/extensions/" + url.PathEscape(id) + "/install"
 	if *dry {
 		path += "?dryRun=true"

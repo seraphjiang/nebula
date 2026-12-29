@@ -1095,6 +1095,21 @@ paths:
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/RegistryExtension" } } } } } } }
         default: { $ref: "#/components/responses/Error" }
+  /v1/store/registries/{name}/extensions/{id}/review:
+    get:
+      operationId: reviewRegistryExtension
+      x-nebula-authz: { check: admin }
+      x-nebula-scope: admin
+      tags: [store]
+      summary: What the install dialog shows for a version of a center subscription (admin). Permissions in words, signer fingerprint and whether it is trusted, scan result, dependencies. Stores nothing.
+      x-nebula-mcp: { readOnly: true }
+      parameters:
+        - { name: name, in: path, required: true, schema: { type: string, pattern: "^[a-z0-9][a-z0-9._-]{0,62}$" } }
+        - { $ref: "#/components/parameters/ExtensionId" }
+        - { name: version, in: query, schema: { type: string, maxLength: 64 } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/RegistryReview" } } } }
+        default: { $ref: "#/components/responses/Error" }
   # >>> paths:M2b (agent)
   /v1/agent/sessions/{id}:
     get:
@@ -4499,6 +4514,7 @@ components:
         grantPermissions: { type: array, items: { type: string } }
         withDependencies: { type: boolean, default: false, description: Install missing required dependencies first. Needs `confirm`. }
         confirm: { type: string, description: The `confirm` token of planExtensionChange for this install (pins source and digest of every step) }
+        trustSigner: { type: string, pattern: "^[0-9A-Fa-f]{16}$", description: Key id of the publisher key to trust for this install. Only a center source can supply it (its signed index must list the key for the id's namespace); the key joins the tenant's trusted keys with an audit row. Send it only after showing the fingerprint from reviewRegistryExtension. }
         sources: { type: object, additionalProperties: { type: string }, description: Extension id to source to use where several sources offer it }
     StageUpdateRequest:
       type: object
@@ -4645,6 +4661,22 @@ components:
       properties:
         registry: { $ref: "#/components/schemas/RegistryInfo" }
         check: { type: object, required: [ok, extensions], properties: { ok: { type: boolean }, error: { type: string }, extensions: { type: integer } } }
+    RegistryReview:
+      type: object
+      required: [id, version, digest, permissions, permissionWords, signerFingerprint, signerTrusted, attested, dependencies]
+      properties:
+        id: { type: string }
+        version: { type: string }
+        digest: { type: string }
+        publisher: { type: string }
+        verified: { type: boolean }
+        permissions: { type: array, items: { type: string } }
+        permissionWords: { type: array, items: { type: string } }
+        signerFingerprint: { type: string, description: Key id of the publisher key that signed the package }
+        signerTrusted: { type: boolean, description: False means the install must carry trustSigner with this fingerprint }
+        attested: { type: boolean }
+        scan: { type: object, additionalProperties: true }
+        dependencies: { type: array, items: { type: object, required: [id, range], properties: { id: { type: string }, range: { type: string }, optional: { type: boolean } } } }
     RegistryExtension:
       type: object
       required: [id, versions]

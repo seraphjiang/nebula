@@ -246,6 +246,7 @@ type Review struct {
 	PermissionWords   []string         `json:"permissionWords"`
 	SignerFingerprint string           `json:"signerFingerprint"`
 	Attested          bool             `json:"attested"`
+	SignerTrusted     bool             `json:"signerTrusted"` // the tenant already trusts the signer key; false means install needs trustSigner
 	Scan              *extscan.Summary `json:"scan,omitempty"`
 	Dependencies      []ReviewDep      `json:"dependencies"`
 }
@@ -307,4 +308,49 @@ func (c *CenterSource) Review(ctx context.Context, id, version string, keys *sig
 		r.Scan = &sum
 	}
 	return r, nil
+}
+
+// SignerKey returns the public key of keyID as the center's signed index lists it, when the center lists that key for the namespace of id.
+// The caller (the install path) adds it to the tenant's trusted keys only after an administrator named this key id in the install request.
+func (c *CenterSource) SignerKey(ctx context.Context, id, keyID string) (sign.PublicKey, error) {
+	if !c.granted(id) {
+		return sign.PublicKey{}, fmt.Errorf("%w: %s", ErrOutsideNamespaces, id)
+	}
+	idx, err := c.c.Index(ctx)
+	if err != nil {
+		return sign.PublicKey{}, err
+	}
+	listed := false
+	for _, k := range signersOf(idx, id) {
+		if strings.EqualFold(k, keyID) {
+			listed = true
+		}
+	}
+	raw := idx.Keys[strings.ToUpper(keyID)]
+	if !listed || raw == "" {
+		return sign.PublicKey{}, fmt.Errorf("%w: the center does not list key %s for %s", ErrNotFound, keyID, id)
+	}
+	pk, err := sign.ParsePublicKey(raw)
+	if err != nil || !strings.EqualFold(pk.ID.String(), keyID) {
+		return sign.PublicKey{}, fmt.Errorf("%w: the key the center lists for %s is malformed or does not match its id", ErrInvalid, keyID)
+	}
+	return pk, nil
+}
+
+// ListedSigners returns the public keys the center lists for the namespace of id (parsed from its signed index; malformed entries are skipped).
+func (c *CenterSource) ListedSigners(ctx context.Context, id string) ([]sign.PublicKey, error) {
+	if !c.granted(id) {
+		return nil, fmt.Errorf("%w: %s", ErrOutsideNamespaces, id)
+	}
+	idx, err := c.c.Index(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []sign.PublicKey
+	for _, k := range signersOf(idx, id) {
+		if pk, err := sign.ParsePublicKey(idx.Keys[strings.ToUpper(k)]); err == nil && strings.EqualFold(pk.ID.String(), k) {
+			out = append(out, pk)
+		}
+	}
+	return out, nil
 }

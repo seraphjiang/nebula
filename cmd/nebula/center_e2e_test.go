@@ -327,21 +327,57 @@ func TestCenterAndSubscriberAsProcesses(t *testing.T) {
 	if c, m := sc.do(t, "POST", "/v1/store/extensions/acme.hello/install", map[string]any{"registry": "ctr"}, nil); c == 201 {
 		t.Errorf("installed from a signer nobody trusted: %v", m)
 	}
-	// malicious bytes on the wire: the digest check refuses them
-	if c, _ := sc.do(t, "POST", "/v1/store/trust", map[string]any{"publicKey": pubPk.File(), "label": "acme"}, nil); c != 201 {
-		t.Fatalf("trust: %d", c)
+	// the review shows what the dialog needs and that the signer is not trusted yet
+	c, rev := sc.do(t, "GET", "/v1/store/registries/ctr/extensions/acme.hello/review", nil, nil)
+	if c != 200 || rev["signerFingerprint"] != pubPk.ID.String() || rev["signerTrusted"] != false || rev["attested"] != true || len(rev["permissionWords"].([]any)) != 1 {
+		t.Fatalf("review: %d %v\n%s", c, rev, sp.stderr.String())
+	}
+	if c, _ := sc.do(t, "GET", "/v1/store/registries/confused/extensions/acme.hello/review", nil, nil); c == 200 {
+		t.Error("review of an id outside the granted namespaces")
+	}
+	trusted := func() string {
+		_, m := sc.do(t, "GET", "/v1/store/policy", nil, nil)
+		return fmt.Sprint(m["trustedKeys"])
+	}
+	// the CLI, as a subscriber would use it
+	pubFile := filepath.Join(dir, "idx.pub")
+	os.WriteFile(pubFile, []byte(idxPk.File()), 0o644)
+	if out, err := exec.Command(bin, "center", "inspect", "--url", cc.base+"/center/v1/", "--index-key", pubFile).CombinedOutput(); err != nil || !strings.Contains(string(out), "acme.hello@1.0.0  attested") || !strings.Contains(string(out), "namespace acme.") {
+		t.Errorf("center inspect: %v\n%s", err, out)
+	}
+	_, wrongPk, _ := sign.GenerateKey()
+	wrongFile := filepath.Join(dir, "wrong.pub")
+	os.WriteFile(wrongFile, []byte(wrongPk.File()), 0o644)
+	if out, err := exec.Command(bin, "center", "inspect", "--url", cc.base+"/center/v1/", "--index-key", wrongFile).CombinedOutput(); err == nil {
+		t.Errorf("center inspect verified an index under the wrong key:\n%s", out)
+	}
+	rc := exec.Command(bin, "center", "review", "--server", sc.base, "ctr", "acme.hello")
+	rc.Env = append(os.Environ(), "NEBULA_TOKEN=dev-admin")
+	if out, err := rc.CombinedOutput(); err != nil || !strings.Contains(string(out), "--trust-signer "+pubPk.ID.String()) || !strings.Contains(string(out), "will be able to") {
+		t.Errorf("center review: %v\n%s", err, out)
+	}
+	// a key the center does not list is refused; a confirmed key does not stay trusted when the install fails (tampered bytes)
+	wrong := sign.KeyID{1, 2, 3, 4, 5, 6, 7, 8}.String()
+	if c, m := sc.do(t, "POST", "/v1/store/extensions/acme.hello/install", map[string]any{"registry": "ctr", "trustSigner": wrong}, nil); c == 201 {
+		t.Errorf("trustSigner with a key the center does not list: %v", m)
 	}
 	px.mu.Lock()
 	px.tamper = true
 	px.mu.Unlock()
-	if c, m := sc.do(t, "POST", "/v1/store/extensions/acme.hello/install", map[string]any{"registry": "ctr"}, nil); c == 201 {
+	if c, m := sc.do(t, "POST", "/v1/store/extensions/acme.hello/install", map[string]any{"registry": "ctr", "trustSigner": pubPk.ID.String()}, nil); c == 201 {
 		t.Errorf("a tampered package was installed: %v", m)
 	}
 	px.mu.Lock()
 	px.tamper = false
 	px.mu.Unlock()
-	if c, m := sc.do(t, "POST", "/v1/store/extensions/acme.hello/install", map[string]any{"registry": "ctr", "version": "1.0.0"}, nil); c != 201 {
+	if strings.Contains(trusted(), pubPk.ID.String()) {
+		t.Error("a signer key was trusted by an install that failed")
+	}
+	if c, m := sc.do(t, "POST", "/v1/store/extensions/acme.hello/install", map[string]any{"registry": "ctr", "version": "1.0.0", "trustSigner": pubPk.ID.String()}, nil); c != 201 {
 		t.Fatalf("install: %d %v\n%s", c, m, sp.stderr.String())
+	}
+	if !strings.Contains(trusted(), pubPk.ID.String()) {
+		t.Error("the confirmed signer key was not added to the trusted set")
 	}
 
 	// replayed old index: freeze the index at serial N, publish more, then serve the frozen copy again

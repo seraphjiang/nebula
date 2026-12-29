@@ -189,19 +189,21 @@ func (s *Service) buildIndex(ctx context.Context, q interface {
 		ix.Extensions = append(ix.Extensions, *e)
 	}
 	// which keys may sign which namespace at this center
-	nrows, err := q.QueryContext(ctx, `SELECT n.prefix, k.key_id FROM namespaces n JOIN publisher_keys k ON k.tenant=n.tenant AND k.publisher_id=n.publisher_id
+	nrows, err := q.QueryContext(ctx, `SELECT n.prefix, k.key_id, k.public_key FROM namespaces n JOIN publisher_keys k ON k.tenant=n.tenant AND k.publisher_id=n.publisher_id
 		WHERE n.tenant=? AND n.state='verified' ORDER BY n.prefix, k.key_id`, tn)
 	if err != nil {
 		return nil, err
 	}
 	defer nrows.Close()
 	ix.Namespaces = map[string][]string{}
+	ix.Keys = map[string]string{}
 	for nrows.Next() {
-		var pre, kid string
-		if err := nrows.Scan(&pre, &kid); err != nil {
+		var pre, kid, pub string
+		if err := nrows.Scan(&pre, &kid, &pub); err != nil {
 			return nil, err
 		}
 		ix.Namespaces[pre] = append(ix.Namespaces[pre], kid)
+		ix.Keys[kid] = pub
 	}
 	return json.Marshal(ix)
 }

@@ -389,6 +389,9 @@ type InstallRequest struct {
 	Registry         string            `json:"registry"`
 	AllowUnsigned    bool              `json:"allowUnsigned"`
 	GrantPermissions []string          `json:"grantPermissions"`
+	// TrustSigner is the key id (16 hex digits) of a publisher key the administrator confirms to trust for this install. Only a center source
+	// can supply the key (from its signed index, for the namespace of the id); the key joins the tenant's trusted keys with an audit row.
+	TrustSigner string `json:"trustSigner"`
 }
 
 type UpdateRequest struct {
@@ -625,6 +628,60 @@ func (s *Service) AddTrustedKey(ctx context.Context, publicKey, label string, dr
 	return k, s.record(ctx, "store.trust.add", k.KeyID, nil, map[string]any{"label": label})
 }
 
+// centerSignerKey returns the publisher key a center lists for the namespace of id, for a key id the administrator named in the install
+// request (the confirmation the install dialog collects after showing the fingerprint). It is trusted for that install only until it succeeds.
+func (s *Service) centerSignerKey(ctx context.Context, src extsrc.Source, id, keyID string) (sign.PublicKey, error) {
+	cs, ok := src.(*extsrc.CenterSource)
+	if !ok {
+		return sign.PublicKey{}, apierr.Validation("trustSigner is only for a center source", "Trust other publishers' keys with addTrustedKey.")
+	}
+	if _, perr := sign.ParseKeyID(keyID); perr != nil {
+		return sign.PublicKey{}, apierr.Validation("trustSigner must be a key id of 16 hex digits", "")
+	}
+	pk, err := cs.SignerKey(ctx, id, keyID)
+	if err != nil {
+		return sign.PublicKey{}, apierr.Forbidden("signer_not_listed", err.Error(), "Only a key the center lists for this extension's namespace can be trusted this way.")
+	}
+	return pk, nil
+}
+
+// ReviewRegistryExtension is what the install dialog shows before anything is stored: permission words, signer fingerprint, scan result,
+// dependencies. Only center sources have it; every check of an install (namespaces, attestation, listed signer) ran on the way.
+func (s *Service) ReviewRegistryExtension(ctx context.Context, registry, id, version string) (*extsrc.Review, error) {
+	p, err := admin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	src, err := s.src(ctx, registry)
+	if err != nil {
+		return nil, err
+	}
+	cs, ok := src.(*extsrc.CenterSource)
+	if !ok {
+		return nil, apierr.Validation("registry "+registry+" is not a center subscription", "Install from it directly; only center sources have a review.")
+	}
+	ring, err := s.keyring(ctx, p.TenantID)
+	if err != nil {
+		return nil, err
+	}
+	// the center lists its signers; the dialog offers to trust the listed one, so verification here uses the listed key as well as the trusted set
+	keys := ring
+	if pks, kerr := cs.ListedSigners(ctx, id); kerr == nil && len(pks) > 0 {
+		keys = sign.NewKeyring(append(pks, ring.All()...)...)
+	}
+	rv, err := cs.Review(ctx, id, version, keys, s.cfg.Scanner)
+	switch {
+	case errors.Is(err, extsrc.ErrNotFound), errors.Is(err, extsrc.ErrOutsideNamespaces):
+		return nil, apierr.NotFound(id+" is not offered by "+registry, "Use listRegistryExtensions.")
+	case err != nil:
+		return nil, apierr.Conflict("review_failed", err.Error(), "")
+	}
+	rv.SignerTrusted = ring.Has(mustKeyID(rv.SignerFingerprint))
+	return rv, nil
+}
+
+func mustKeyID(s string) sign.KeyID { k, _ := sign.ParseKeyID(s); return k }
+
 func (s *Service) RemoveTrustedKey(ctx context.Context, keyID string, dry bool) error {
 	p, err := admin(ctx)
 	if err != nil {
@@ -666,7 +723,7 @@ type verified struct {
 // verify fetches one version from a source and applies every check, in this order: revocation, digest promised by
 // the source, signature (bytes from an unknown or wrong signer are never parsed), unsigned policy, package structure
 // and limits, manifest identity. Nothing a source returns is trusted without these.
-func (s *Service) verify(ctx context.Context, tn string, src extsrc.Source, id, version string, allowUnsigned bool) (*verified, error) {
+func (s *Service) verify(ctx context.Context, tn string, src extsrc.Source, id, version string, allowUnsigned bool, extra ...sign.PublicKey) (*verified, error) {
 	dl, err := src.Fetch(ctx, id, version)
 	switch {
 	case errors.Is(err, extsrc.ErrNotFound):
@@ -689,6 +746,9 @@ func (s *Service) verify(ctx context.Context, tn string, src extsrc.Source, id, 
 	ring, err := s.keyring(ctx, tn)
 	if err != nil {
 		return nil, err
+	}
+	if len(extra) > 0 { // a key the administrator confirmed for this install only; it is stored after the install succeeds
+		ring = sign.NewKeyring(append(ring.All(), extra...)...)
 	}
 	trust, err := src.Verify(ctx, dl, ring)
 	var te *extsrc.TrustError
@@ -881,7 +941,15 @@ func (s *Service) Install(ctx context.Context, id string, req InstallRequest, dr
 		} else if exists {
 			return apierr.Conflict("already_installed", id+" is already installed", "Use stageExtensionUpdate to move to a new version.")
 		}
-		v, err := s.verify(ctx, p.TenantID, r, id, req.Version, req.AllowUnsigned)
+		var confirmed []sign.PublicKey
+		if req.TrustSigner != "" {
+			pk, err := s.centerSignerKey(ctx, r, id, req.TrustSigner)
+			if err != nil {
+				return err
+			}
+			confirmed = append(confirmed, pk)
+		}
+		v, err := s.verify(ctx, p.TenantID, r, id, req.Version, req.AllowUnsigned, confirmed...)
 		if err != nil {
 			return err
 		}
@@ -905,6 +973,11 @@ func (s *Service) Install(ctx context.Context, id string, req InstallRequest, dr
 		}
 		if err := s.installDependencies(ctx, deps, req); err != nil {
 			return err
+		}
+		for _, pk := range confirmed { // the install passed every check: now the confirmed key joins the trusted set
+			if _, err := s.AddTrustedKey(ctx, pk.File(), "center "+r.Name(), false); err != nil {
+				return err
+			}
 		}
 		dir, err := s.materialize(ctx, v)
 		if err != nil {

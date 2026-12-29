@@ -229,6 +229,15 @@ func NewKeyring(keys ...PublicKey) *Keyring {
 	return k
 }
 
+// All returns every key of the ring.
+func (k *Keyring) All() []PublicKey {
+	out := make([]PublicKey, 0, len(k.keys))
+	for _, pk := range k.keys {
+		out = append(out, pk)
+	}
+	return out
+}
+
 func (k *Keyring) Len() int { return len(k.keys) }
 
 // Has reports whether the ring holds the key with this id.
