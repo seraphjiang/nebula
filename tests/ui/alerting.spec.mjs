@@ -407,6 +407,15 @@ test.describe("Alerting", () => {
     await expect(o.page.getByTestId("coverage-text")).not.toContainText("approve it again");
     await expect(o.page.getByTestId("coverage-resume")).toBeVisible();
     await checkA11y(o.page, testInfo);
+    // R118-01: a job the person cannot see is not "nothing is checked" and sends nobody to Jobs
+    groups = [grp({ approvedHash: "new-hash", hash: "new-hash", schedule: { state: "unknown", jobId: "job_x", reason: "You cannot read the job that checks this group, so it is not known here whether it runs." } })];
+    await go(o, "/alerting");
+    await expect(o.page.getByTestId("coverage")).toHaveAttribute("data-kind", "unknown");
+    await expect(o.page.getByTestId("coverage-text")).toContainText("You cannot see whether");
+    await expect(o.page.getByTestId("coverage")).not.toContainText("nothing is being checked");
+    await expect(o.page.getByTestId("coverage-jobs")).toHaveCount(0);
+    await expect(o.page.getByTestId("coverage-resume")).toHaveCount(0);
+    await checkA11y(o.page, testInfo);
     // X25.p14-9: two services firing: the strip covers every service and offers both, it does not pick one
     groups = [grp({ approvedHash: "new-hash", hash: "new-hash", rules: ["ar_x"] })];
     const t = new Date(Date.now() - 600000).toISOString();

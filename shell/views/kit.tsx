@@ -72,7 +72,7 @@ export function NoClickActions(p: { ids: readonly string[] }) {
   if (!p.ids.length) return null;
   return <div data-testid="no-click-actions">
     <h3>Agent actions that run without asking you</h3>
-    <p class="nbv-muted">The agent may run these on its own, one automatic run per action per turn. Every other action it offers waits for your click.</p>
+    <p class="nbv-muted">The agent may run these on its own, up to 5 automatic runs per message in all, in any mix. Every other action it offers waits for your click.</p>
     <ul class="nbv-list">{p.ids.map((x) => <li key={x}><code>{x}</code></li>)}</ul>
   </div>;
 }

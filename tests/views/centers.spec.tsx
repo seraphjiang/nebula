@@ -152,6 +152,7 @@ test("the center review lists the agent actions that run without a click (R116-0
   await click(m.qa("button").find((b) => b.getAttribute("aria-label") === "Install Acme Tool")!);
   const box = m.q('[role="dialog"] [data-testid="no-click-actions"]');
   assert.deepEqual([...box.querySelectorAll("code")].map((c) => c.textContent), ["peek", "list-things"]);
+  assert.match(box.textContent!, /up to 5 automatic runs per message in all/, "R118-04: the true cap, not one per action"); assert.doesNotMatch(box.textContent!, /per action per turn/);
   m.unmount();
   const b = api();
   const m2 = await mountShadow(<AdminExtensions api={b} initialTab="store" />);

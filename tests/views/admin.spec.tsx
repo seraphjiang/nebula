@@ -32,6 +32,7 @@ test("approve dialog lists the agent actions that run without a click, and nothi
   const box = m.q('[role="dialog"] [data-testid="no-click-actions"]');
   assert.deepEqual([...box.querySelectorAll("code")].map((c) => c.textContent), ["peek", "list-things"], "ids of another form are dropped");
   assert.match(m.q('[role="dialog"]').textContent!, /run without asking you/);
+  assert.match(box.textContent!, /up to 5 automatic runs per message in all/, "R118-04: the true cap, not one per action"); assert.doesNotMatch(box.textContent!, /per action per turn/);
   m.unmount();
   const plain = fakeApi({ "GET /v1/extensions": page([hello]), "GET /v1/extensions/nebula.hello/versions": noVersions });
   const m2 = await mountShadow(<AdminExtensions api={plain} />);
