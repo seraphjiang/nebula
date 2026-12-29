@@ -98,6 +98,8 @@ func TestNeedsIndexKey(t *testing.T) {
 		{"registry", `{"url":"/srv/registry"}`, false, false, false},
 		{"s3", `{"bucket":"b"}`, false, false, true},
 		{"localdir", `{"path":"/x"}`, false, false, false},
+		{"center", `{"url":"https://c.example"}`, true, true, true},
+		{"center", `{"url":"https://c.example","indexKey":"k"}`, false, false, false},
 	}
 	for i, c := range cases {
 		if got := extsrc.NeedsIndexKey(c.typ, []byte(c.s), c.ring, c.allow); got != c.want {
