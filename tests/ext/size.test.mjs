@@ -73,7 +73,7 @@ const BUDGET = {
   // X25.p12-03/05 raise: the rule dialog routing note, the Where alerts go button and the identity names (+0.15 KB gzip): measured 12,708 B JS, budget 12,700 -> 12,850.
   // X25.dr-2/dr-4 raise: the strip, the service with its links, the firing time and when the condition began: measured 15,405 B JS and 2,943 B CSS gzip, budgets 12,850 -> 15,550 and 2,800 -> 3,100.
   // X25.dr-5 raise: the strip words and "began" read from the rule's own query (onsetOf, pointsOf, samples): measured 16,523 B JS, budget 15,550 -> 16,650.
-  "extensions/alerting": { js: 16_650, css: 3_100 },
+  "extensions/alerting": { js: 16_900, css: 3_100 }, // X25.p13-1/-9: schedule-aware group state and coverage, permissions read from ctx instead of probed: 16,782 B measured against 16,650, budget 16,650 -> 16,900
   // X45.2e Extension center (nebula.center): status bar, publishers (invite shown once, status, keys, namespaces), submit with the gate result, review queue with the permission diff,
   // published versions with yank, unyank, deprecate and revoke. New extension, so a first budget, not a raise: measured 16,203 B JS / 3,023 B CSS gzip; budget about 1% above (tight on purpose: a larger page needs a reason).
   // X45.6 raise: key hand-over (new key, validity, the exact text to sign per extension, signature fields) and key revoke (acknowledged) for publishers and administrators, +2.2 KB gzip: measured 18,445 B JS / 3,070 B CSS, budget about 1% above.

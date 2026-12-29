@@ -3820,6 +3820,15 @@ components:
         pausedUntil: { type: string, format: date-time }
         pauseReason: { type: string }
         lagging: { type: boolean, description: The last evaluation skipped queries because the workspace was over its evaluation budget }
+        schedule:
+          type: object
+          description: Whether the evaluation job of an approved group exists and runs (X25.p13-1). Approving a group makes the job as the approver; a refusal leaves the group approved and says not_scheduled with the reason. Absent for a group nobody approved.
+          required: [state]
+          properties:
+            state: { enum: [scheduled, paused, waiting, not_scheduled, unknown], description: "scheduled: an active job runs it. paused: the job is paused. waiting: the job awaits approval. not_scheduled: no job, nothing is checked. unknown: the caller cannot read the job." }
+            jobId: { type: string }
+            reason: { type: string }
+            nextRun: { type: string, format: date-time }
         version: { type: integer }
         createdBy: { type: string }
         createdAt: { type: string, format: date-time }

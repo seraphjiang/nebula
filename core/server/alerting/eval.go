@@ -82,7 +82,18 @@ type evalState struct {
 	skipped map[string]int  // tenant -> skipped evaluations since the last notice
 	noticed map[string]time.Time
 	total   int64
+	quiet   map[string]*quietRounds // group -> routine rounds not yet summarised in the audit log (X25.p13-9)
 }
+
+// quietRounds counts the routine rounds of a group since its last audit row.
+type quietRounds struct {
+	last time.Time
+	n    int
+}
+
+// auditSummaryEvery is how often a group's routine rounds are summarised into one audit row. A round with an error, a denial, skipped queries or a
+// state change is always written at once (ALERTING 3.1: "hourly summary rows plus state changes, denials and effects").
+const auditSummaryEvery = time.Hour
 
 type minuteCount struct {
 	start time.Time
@@ -626,8 +637,35 @@ func (s *Service) EvaluateGroup(ctx context.Context, tn, groupID, jobIdentity, e
 	if reviewNeeded {
 		s.groupNeedsReview(ctx, tn, g)
 	}
-	s.auditSystem(tn, "alerting.evaluate", "group/"+g.ID, "ok", map[string]any{"rules": res.Rules, "errors": res.Errors, "denied": res.Denied, "skipped": res.Budget, "changes": res.Changes})
+	s.auditRound(tn, g.ID, res, now)
 	return res, nil
+}
+
+// auditRound writes the audit row of one round, or counts it when it is routine. Every failure, denial, skipped query and state change is written at
+// once; routine rounds are folded into one summary row per group per hour (with how many rounds it covers), so the Audit log shows what happened.
+func (s *Service) auditRound(tn, group string, res GroupResult, now time.Time) {
+	notable := res.Errors > 0 || res.Denied > 0 || res.Budget > 0 || res.Changes > 0 || res.Paused > 0
+	s.ev.mu.Lock()
+	s.ev.init()
+	if s.ev.quiet == nil {
+		s.ev.quiet = map[string]*quietRounds{}
+	}
+	q := s.ev.quiet[tn+"|"+group]
+	if q == nil {
+		q = &quietRounds{}
+		s.ev.quiet[tn+"|"+group] = q
+	}
+	q.n++
+	write := notable || q.last.IsZero() || now.Sub(q.last) >= auditSummaryEvery
+	rounds := q.n
+	if write {
+		q.n, q.last = 0, now
+	}
+	s.ev.mu.Unlock()
+	if !write {
+		return
+	}
+	s.auditSystem(tn, "alerting.evaluate", "group/"+group, "ok", map[string]any{"rules": res.Rules, "errors": res.Errors, "denied": res.Denied, "skipped": res.Budget, "changes": res.Changes, "rounds": rounds})
 }
 
 // noteStreak counts consecutive failed rounds of a rule and pauses it after the limit (a system notice says so).

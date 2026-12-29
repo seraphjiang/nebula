@@ -38,11 +38,15 @@ export function createApi(ctx: ExtensionContext) {
       if (!res.ok) return [];
       return pointsOf(((await res.json()) as { frames?: Fr[] }).frames ?? []);
     },
-    /** What this extension may do, found by asking for something that does not exist: the host refuses before any request when the permission is missing. */
+    /** What this extension may do, read from the permissions the host reports (ctx.permissions). It used to be found by calling the server with made up ids,
+     *  which wrote two `alerting.denied` audit rows and two 404s into the console on every visit (X25.p13-9); nothing is called now. A host that predates
+     *  ctx.permissions falls back to the old probe. */
     async can(): Promise<Can> {
       const a = ctx.alerts;
       const base = { admin: isAdmin(ctx.user) };
       if (!a) return { read: false, write: false, silence: false, ...base };
+      const has = (p: string) => ctx.permissions?.includes(p) === true;
+      if (ctx.permissions) { const w = has("alerts:write"); return { read: has("alerts:read") || w, write: w, silence: has("alerts:silence"), ...base }; }
       const [r, w, s] = await Promise.all([
         a.groups().then(() => true, (x) => !refused(x)),
         a.ack("ar_aaaaaaaaaaaaaaaaaaaaaaaaaa", "0000000000000000").then(() => true, (x) => !refused(x)),

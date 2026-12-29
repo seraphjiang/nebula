@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -57,6 +58,46 @@ type Options struct {
 	Query QueryFunc
 	// Enabled says whether alerting evaluates for a tenant (config alerting.enabled). Nil: yes.
 	Enabled func(ctx context.Context, tenantID string) bool
+	// Jobs creates and reads the evaluation job of a group (X25.p13-1). Nil: approving a group schedules nothing and the group says so.
+	Jobs GroupJobs
+}
+
+// GroupJobs is what approving a group needs from the scheduler: the `alert.evaluate` job of the group exists, is bound to the group's service
+// identity and is approved, all as the person in ctx (their rights, their step-up; nothing is done as the system). Every refusal is an error
+// the approver can read; the approval of the group itself stands either way and the group then says it is not scheduled.
+type GroupJobs interface {
+	// Ensure returns the state of the job after making it exist (creating a missing job, binding, approving, resuming a pause).
+	Ensure(ctx context.Context, g GroupJobSpec) (JobInfo, error)
+	// Info reads a job as the person in ctx. ErrJobGone: it does not exist (or the person cannot see it, which is told apart from nothing).
+	Info(ctx context.Context, jobID string) (JobInfo, error)
+}
+
+// ErrJobGone is returned by GroupJobs.Info for a job that does not exist or cannot be read.
+var ErrJobGone = errors.New("alerting: the evaluation job does not exist")
+
+// GroupJobSpec is the group an evaluation job is made for. JobID is the job made earlier ("" none).
+type GroupJobSpec struct {
+	Tenant, GroupID, GroupName, Identity, JobID string
+	Interval                                    time.Duration
+}
+
+// JobInfo is the state of an evaluation job.
+type JobInfo struct {
+	ID       string
+	State    string // the scheduler's job state: active, paused, pending_review, expired, disabled
+	Reason   string
+	Identity string
+	Every    time.Duration
+	Next     time.Time
+}
+
+// Schedule says whether a group's rules are actually checked, in the words of the page. State: scheduled (an active job runs it), paused (the
+// job is paused), waiting (the job awaits approval or review), not_scheduled (no job: nothing is checked), unknown (this person cannot read the job).
+type Schedule struct {
+	State  string     `json:"state"`
+	JobID  string     `json:"jobId,omitempty"`
+	Reason string     `json:"reason,omitempty"`
+	Next   *time.Time `json:"nextRun,omitempty"`
 }
 
 // SavedQuery is a saved query as the evaluator and the approval read it: where it runs and what, and the hash of exactly that content.
@@ -288,9 +329,11 @@ type GroupView struct {
 	PausedUntil  *time.Time `json:"pausedUntil,omitempty"`
 	PauseReason  string     `json:"pauseReason,omitempty"`
 	Lagging      bool       `json:"lagging,omitempty"` // the last round skipped evaluations because of the evaluation budget
-	Version      int        `json:"version"`
-	CreatedBy    string     `json:"createdBy"`
-	CreatedAt    time.Time  `json:"createdAt"`
+	// Schedule is set for an approved group: whether its evaluation job really exists and runs (X25.p13-1).
+	Schedule  *Schedule `json:"schedule,omitempty"`
+	Version   int       `json:"version"`
+	CreatedBy string    `json:"createdBy"`
+	CreatedAt time.Time `json:"createdAt"`
 }
 
 func (s *Service) viewGroup(ctx context.Context, g *GroupRow) (*GroupView, error) {
@@ -319,8 +362,90 @@ func (s *Service) viewGroup(ctx context.Context, g *GroupRow) (*GroupView, error
 	v.Hash = cur.BindingHash()
 	if g.Approved != nil {
 		v.ApprovedHash = apr.BindingHash()
+		v.Schedule = s.scheduleOf(ctx, g)
 	}
 	return v, nil
+}
+
+// scheduleOf reads the evaluation job of an approved group as the caller. It never fails the view: what cannot be read says "unknown".
+func (s *Service) scheduleOf(ctx context.Context, g *GroupRow) *Schedule {
+	if s.o.Jobs == nil {
+		return &Schedule{State: "not_scheduled", Reason: "This server has no scheduler, so nothing checks the rules."}
+	}
+	id, err := s.db.groupJob(ctx, g.Tenant, g.ID)
+	if err != nil {
+		return &Schedule{State: "unknown", Reason: "The job could not be looked up."}
+	}
+	if id == "" {
+		return &Schedule{State: "not_scheduled", Reason: "No evaluation job exists for this group, so nothing checks its rules. Approve the group again to schedule it."}
+	}
+	ji, err := s.o.Jobs.Info(ctx, id)
+	if errors.Is(err, ErrJobGone) {
+		return &Schedule{State: "not_scheduled", JobID: id, Reason: "The evaluation job is gone or you cannot see it. Approve the group again to schedule it."}
+	}
+	if err != nil {
+		return &Schedule{State: "unknown", JobID: id, Reason: "The job could not be read."}
+	}
+	return scheduleFromJob(ji)
+}
+
+func scheduleFromJob(ji JobInfo) *Schedule {
+	sc := &Schedule{JobID: ji.ID}
+	if !ji.Next.IsZero() {
+		t := ji.Next
+		sc.Next = &t
+	}
+	switch ji.State {
+	case "active":
+		sc.State = "scheduled"
+	case "paused":
+		sc.State, sc.Reason = "paused", firstNonEmpty(ji.Reason, "The evaluation job is paused.")
+	case "pending_review":
+		sc.State, sc.Reason = "waiting", "The evaluation job waits for an approval. Approve the group again, or approve the job in Jobs."
+	default:
+		sc.State, sc.Reason = "not_scheduled", "The evaluation job is "+strings.ReplaceAll(ji.State, "_", " ")+", so nothing checks the rules."
+	}
+	return sc
+}
+
+func firstNonEmpty(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
+}
+
+// scheduleGroup makes the evaluation job of an approved group exist, as the approver. It never undoes the approval: a refusal is returned as the
+// state of the group ("not scheduled", with the reason), so the page cannot say "Running" over a group nothing checks.
+func (s *Service) scheduleGroup(ctx context.Context, p tenant.Principal, g *GroupRow) *Schedule {
+	if s.o.Jobs == nil {
+		return s.scheduleOf(ctx, g)
+	}
+	old, _ := s.db.groupJob(ctx, g.Tenant, g.ID)
+	ji, err := s.o.Jobs.Ensure(ctx, GroupJobSpec{Tenant: g.Tenant, GroupID: g.ID, GroupName: g.Body.Name, Identity: g.Approved.Identity, Interval: time.Duration(g.Approved.Interval), JobID: old})
+	if ji.ID != "" && ji.ID != old {
+		if perr := s.db.putGroupJob(ctx, g.Tenant, g.ID, ji.ID, s.o.Now().UTC()); perr != nil && err == nil {
+			err = perr
+		}
+	}
+	out := "scheduled"
+	detail := map[string]any{"job": ji.ID, "state": ji.State}
+	if err != nil {
+		out = "refused"
+		detail["reason"] = apierr.From(err).Message
+	}
+	if s.o.Audit != nil {
+		_ = s.o.Audit.Record(ctx, audit.Entry{Action: "alerting.group.schedule", Target: "group/" + g.ID, Tenant: g.Tenant, Actor: p.UserID, Detail: detail, Outcome: out})
+	}
+	if err != nil {
+		sc := &Schedule{State: "not_scheduled", JobID: ji.ID, Reason: "The group is approved, but its evaluation job could not be set up: " + apierr.From(err).Message}
+		if ji.ID != "" {
+			sc = scheduleFromJob(ji)
+			sc.Reason = strings.TrimSpace(sc.Reason + " " + apierr.From(err).Message)
+		}
+		return sc
+	}
+	return scheduleFromJob(ji)
 }
 
 // GroupRequest creates a group. The group is never evaluated until a person approves it (ApproveGroup).
@@ -622,7 +747,12 @@ func (s *Service) ApproveGroup(ctx context.Context, id, expectHash string, dry b
 	if err != nil {
 		return nil, mapErr(err, "group")
 	}
-	return s.viewGroup(ctx, g)
+	v, err := s.viewGroup(ctx, g)
+	if err != nil {
+		return nil, err
+	}
+	v.Schedule = s.scheduleGroup(ctx, p, g)
+	return v, nil
 }
 
 // approvable checks that the approver can query what each rule to approve reads.

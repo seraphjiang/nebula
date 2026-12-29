@@ -56,6 +56,7 @@ func init() {
 			if env.Services.Identity != nil {
 				o.Principals = schedulerPrincipals{env.Services.Identity} // a silence is checked against its author's rights each time it applies
 			}
+			o.Jobs = groupJobs{}           // approving a group makes its evaluation job (X25.p13-1); the scheduler is looked up when used
 			o.Notify = lateAlertNotifier{} // the notification service is built later than this one; it is looked up when a change is sent
 			svs := env.Services
 			o.Query = func(ctx context.Context, q alerting.QueryRequest) ([]connector.Frame, error) {
