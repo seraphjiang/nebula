@@ -71,6 +71,9 @@ INSERT INTO signer_pins (tenant, ext_id, version, key_id, state, via, from_key, 
 -- R91-01: a row written before the signed flag was kept right (or before the upsert kept MAX(signed)) may stand for an advisory signed
 -- entry that a registry listed again unsigned. Its authority is unknown, so it is treated as signed: only a signed withdrawal lifts it.
 UPDATE revocations SET signed = 1 WHERE signed = 0;
+`, `
+-- R92-05: the public key an administrator confirmed when staging an update; it joins the trusted set only when the update is approved.
+ALTER TABLE versions ADD COLUMN pending_key TEXT NOT NULL DEFAULT '';
 `}
 
 type Config struct {
@@ -631,6 +634,14 @@ func (s *Service) AddTrustedKey(ctx context.Context, publicKey, label string, dr
 	return k, s.record(ctx, "store.trust.add", k.KeyID, nil, map[string]any{"label": label})
 }
 
+// addTrustedKeyTx adds a confirmed key to the tenant's trusted set inside the caller's transaction (R92-05): the key is trusted only if the
+// install or the approval it belongs to commits.
+func (s *Service) addTrustedKeyTx(ctx context.Context, tx *sql.Tx, tn, user string, pk sign.PublicKey, label string) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO trust_keys (tenant, key_id, pubkey, label, added_by, added_at) VALUES (?,?,?,?,?,?)
+		ON CONFLICT(tenant, key_id) DO UPDATE SET label = excluded.label`, tn, pk.ID.String(), pk.String(), label, user, s.now().UTC().Format(time.RFC3339Nano))
+	return err
+}
+
 // centerSignerKey returns the publisher key a center lists for the namespace of id, for a key id the administrator named in the install
 // request (the confirmation the install dialog collects after showing the fingerprint). It is trusted for that install only until it succeeds.
 func (s *Service) centerSignerKey(ctx context.Context, src extsrc.Source, id, keyID string) (sign.PublicKey, error) {
@@ -977,11 +988,6 @@ func (s *Service) Install(ctx context.Context, id string, req InstallRequest, dr
 		if err := s.installDependencies(ctx, deps, req); err != nil {
 			return err
 		}
-		for _, pk := range confirmed { // the install passed every check: now the confirmed key joins the trusted set
-			if _, err := s.AddTrustedKey(ctx, pk.File(), "center "+r.Name(), false); err != nil {
-				return err
-			}
-		}
 		dir, err := s.materialize(ctx, v)
 		if err != nil {
 			return err
@@ -997,12 +1003,20 @@ func (s *Service) Install(ctx context.Context, id string, req InstallRequest, dr
 		if err := s.recordFirstPin(ctx, tx, p.TenantID, id, v.pkg.Manifest.Version, v.signer); err != nil {
 			return err
 		}
+		for _, pk := range confirmed { // R92-05: the confirmed key joins the trusted set in the same transaction as the version
+			if err := s.addTrustedKeyTx(ctx, tx, p.TenantID, p.UserID, pk, "center "+r.Name()); err != nil {
+				return err
+			}
+		}
 		if err := s.st.PutExt(ctx, te); err != nil {
 			return err
 		}
 		if err := tx.Commit(); err != nil {
 			_ = s.st.DeleteExt(ctx, id)
 			return err
+		}
+		for _, pk := range confirmed {
+			_ = s.record(ctx, "store.trust.add", pk.ID.String(), nil, map[string]any{"label": "center " + r.Name()})
 		}
 		s.recordScan(ctx, v)
 		if err := s.publish(p.TenantID, id, dir); err != nil {
@@ -1099,11 +1113,6 @@ func (s *Service) StageUpdate(ctx context.Context, id string, req UpdateRequest,
 			out = cur
 			return nil
 		}
-		for _, pk := range confirmed {
-			if _, err := s.AddTrustedKey(ctx, pk.File(), "center "+r.Name(), false); err != nil {
-				return err
-			}
-		}
 		dir, err := s.materialize(ctx, v)
 		if err != nil {
 			return err
@@ -1113,10 +1122,17 @@ func (s *Service) StageUpdate(ctx context.Context, id string, req UpdateRequest,
 			return err
 		}
 		defer tx.Rollback()
-		if _, err := tx.ExecContext(ctx, `UPDATE versions SET status = 'retired' WHERE tenant = ? AND ext_id = ? AND status = 'pending'`, p.TenantID, id); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE versions SET status = 'retired', pending_key = '' WHERE tenant = ? AND ext_id = ? AND status = 'pending'`, p.TenantID, id); err != nil {
 			return err
 		}
 		if err := s.insertVersion(ctx, tx, p.TenantID, id, "pending", v, dir, r.Name()); err != nil {
+			return err
+		}
+		pendingKey := "" // R92-05: a confirmed key is kept with the pending version and trusted only when the administrator approves it
+		if len(confirmed) > 0 {
+			pendingKey = confirmed[0].File()
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE versions SET pending_key = ? WHERE tenant = ? AND ext_id = ? AND version = ?`, pendingKey, p.TenantID, id, v.pkg.Manifest.Version); err != nil {
 			return err
 		}
 		if err := s.stagePin(ctx, tx, p.TenantID, id, v.pkg.Manifest.Version, v.signer, via); err != nil {
@@ -1144,6 +1160,7 @@ func (s *Service) ApproveUpdate(ctx context.Context, id string, req ApproveReque
 		return ExtensionVersions{}, err
 	}
 	var out ExtensionVersions
+	var approvedKey string
 	err = func() error {
 		te, ok, err := s.st.GetExt(ctx, id)
 		if err != nil {
@@ -1203,7 +1220,21 @@ func (s *Service) ApproveUpdate(ctx context.Context, id string, req ApproveReque
 				return err
 			}
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE versions SET status = 'active' WHERE tenant = ? AND ext_id = ? AND version = ?`, p.TenantID, id, pend.version); err != nil {
+		var pendingKey string
+		if err := tx.QueryRowContext(ctx, `SELECT pending_key FROM versions WHERE tenant = ? AND ext_id = ? AND version = ?`, p.TenantID, id, pend.version).Scan(&pendingKey); err != nil {
+			return err
+		}
+		if pendingKey != "" {
+			pk, perr := sign.ParsePublicKey(pendingKey)
+			if perr != nil {
+				return perr
+			}
+			if err := s.addTrustedKeyTx(ctx, tx, p.TenantID, p.UserID, pk, "center "+pend.registry); err != nil {
+				return err
+			}
+			approvedKey = pk.ID.String()
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE versions SET status = 'active', pending_key = '' WHERE tenant = ? AND ext_id = ? AND version = ?`, p.TenantID, id, pend.version); err != nil {
 			return err
 		}
 		if err := s.approvePin(ctx, tx, p.TenantID, id, pend.version); err != nil {
@@ -1224,6 +1255,9 @@ func (s *Service) ApproveUpdate(ctx context.Context, id string, req ApproveReque
 		if err := tx.Commit(); err != nil {
 			_ = s.st.PutExt(ctx, old)
 			return err
+		}
+		if approvedKey != "" {
+			_ = s.record(ctx, "store.trust.add", approvedKey, nil, map[string]any{"label": "center " + pend.registry})
 		}
 		if err := s.activate(ctx, p.TenantID, id, pend.version, pend.digest, pend.dir); err != nil {
 			return err

@@ -16,6 +16,7 @@ var frozenMigrations = []string{
 	"1330087cffd8d268ca4a0c74533a346aea343fd276f869d8d0515ee93cbc2cfa",
 	"49b23398fb44c544c0aeaf86390dcbcc2f668640df62a23f2785b59c17fe3c1a",
 	"99c9d98208c49a598adbcfb8af7cc54e7a2e7e6e638b7358f8241561d557d140",
+	"6d7937b00b16088cbd491c5c79a68d8d21683a70ecc8619c92741479dff5bfe0",
 }
 
 func TestShippedMigrationsAreNeverEdited(t *testing.T) {

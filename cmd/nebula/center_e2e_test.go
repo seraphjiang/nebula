@@ -420,8 +420,14 @@ func TestCenterAndSubscriberAsProcesses(t *testing.T) {
 	if c, m := sc.do(t, "POST", "/v1/extensions/acme.hello/update", map[string]any{"registry": "ctr", "version": "1.1.0", "trustSigner": pubPk.ID.String()}, nil); c != 200 {
 		t.Fatalf("update with trustSigner: %d %v\n%s", c, m, sp.stderr.String())
 	}
+	if strings.Contains(trusted(), pubPk.ID.String()) { // R92-05: staging only parks the update; the key is trusted when it is approved
+		t.Error("a signer key was trusted by a staged update that nobody approved")
+	}
+	if c, m := sc.do(t, "POST", "/v1/extensions/acme.hello/update/approve", map[string]any{"version": "1.1.0", "grantPermissions": []string{"kv"}}, nil); c != 200 {
+		t.Fatalf("approve: %d %v\n%s", c, m, sp.stderr.String())
+	}
 	if !strings.Contains(trusted(), pubPk.ID.String()) {
-		t.Error("the confirmed signer key was not trusted after the update")
+		t.Error("the confirmed signer key was not trusted after the update was approved")
 	}
 
 	// key rotation at the center: alice hands over to a new key with a statement signed by the old one; the subscriber, pinned to the old key,
