@@ -796,6 +796,36 @@ paths:
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CenterPublisher" } } } }
         default: { $ref: "#/components/responses/Error" }
+  /v1/center/publishers/me/keys/{keyId}/rotate:
+    post:
+      operationId: rotateCenterPublisherKey
+      x-nebula-authz: { check: self }
+      x-nebula-scope: read
+      x-nebula-session-only: true
+      tags: [center]
+      summary: "Hand over from an active key of the caller to a new one: the new key is registered, the old one retired (it keeps verifying what it signed), and the rotation statements signed by the old key are published in the next signed index (session only)"
+      parameters: [ { name: keyId, in: path, required: true, schema: { type: string, pattern: "^[0-9A-Fa-f]{16}$" } } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CenterKeyRotationRequest" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CenterPublisher" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/center/publishers/keys/{keyId}/revoke:
+    post:
+      operationId: revokeCenterPublisherKey
+      x-nebula-authz: { check: owner-or-admin }
+      x-nebula-scope: read
+      x-nebula-session-only: true
+      tags: [center]
+      summary: "Revoke a lost or stolen publisher key: every version it signed is revoked in one new signed index, the key leaves the namespace map and can sign nothing again. The key's publisher or an administrator; anybody else gets 404 (session only)"
+      parameters: [ { name: keyId, in: path, required: true, schema: { type: string, pattern: "^[0-9A-Fa-f]{16}$" } } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CenterReasonRequest" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CenterPublisher" } } } }
+        default: { $ref: "#/components/responses/Error" }
   /v1/center/publishers/me/namespaces:
     post:
       operationId: claimCenterNamespace
@@ -3575,7 +3605,7 @@ components:
       additionalProperties: false
       properties:
         keyId: { type: string }
-        state: { type: string, enum: [active, retired] }
+        state: { type: string, enum: [active, retired, revoked] }
         createdAt: { type: string, format: date-time }
     CenterNamespace:
       type: object
@@ -3610,6 +3640,24 @@ components:
       properties:
         status: { type: string, enum: [verified, suspended, pending] }
         reason: { type: string, minLength: 3, maxLength: 500 }
+    CenterKeyRotationRequest:
+      type: object
+      required: [publicKey, statements]
+      additionalProperties: false
+      properties:
+        publicKey: { type: string, maxLength: 512, description: The new key }
+        statements:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items:
+            type: object
+            required: [extension, expires, signature]
+            additionalProperties: false
+            properties:
+              extension: { type: string, maxLength: 100 }
+              expires: { type: string, format: date-time, description: At most a year ahead }
+              signature: { type: string, maxLength: 2000, description: Minisign signature (trusted comment key-rotation) of the old key over the key rotation message of this extension, old key id, new key id and expires }
     CenterKeyRequest:
       type: object
       required: [publicKey]
@@ -4524,6 +4572,7 @@ components:
         registry: { type: string }
         allowUnsigned: { type: boolean, default: false }
         acceptSigner: { type: string, pattern: '^[0-9A-Fa-f]{16}$', description: Key id of a signer that differs from the key pinned for this extension. Accepts exactly that key for this update; the pin moves on approval. }
+        trustSigner: { type: string, pattern: '^[0-9A-Fa-f]{16}$', description: Key id of a publisher key the center source lists for the id's namespace. Trusted (added to the tenant's trusted keys) only after the update passed every check; it does not replace the signer pin. }
     ApproveUpdateRequest:
       type: object
       required: [version]

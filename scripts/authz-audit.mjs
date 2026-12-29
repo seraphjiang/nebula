@@ -50,6 +50,8 @@ export const RESOURCE = {
   getMyCenterPublisher: ["self", "the caller's own account only"],
   setCenterPublisherStatus: ["admin", "reason required; suspended stops submissions and publishing; audited"],
   addCenterPublisherKey: ["self", "own account only; at most 8 keys; a suspended publisher cannot; audited"],
+  rotateCenterPublisherKey: ["self", "own active key only; every statement is checked against the old key; the old key is retired not revoked; a new signed index in the same step; audited before the swap"],
+  revokeCenterPublisherKey: ["owner-or-admin", "the key's publisher or an administrator, anybody else gets 404; reason required; revokes every version the key signed, removes the key from the namespace map, deletes rotation statements from or to it; one new signed index; audited before the swap"],
   retireCenterPublisherKey: ["self", "own keys only; the last active key stays; the key keeps verifying what it signed; audited"],
   claimCenterNamespace: ["self", "must start with the publisher id; nebula. and overlaps with another publisher are refused; pending until an administrator verifies; audited"],
   verifyCenterNamespace: ["admin", "a note saying how it was checked is required; audited"],

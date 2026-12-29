@@ -238,6 +238,15 @@ var migrations = []string{
 	`CREATE TABLE comments (
 		tenant TEXT NOT NULL, id TEXT NOT NULL, submission_id TEXT NOT NULL, author TEXT NOT NULL, role TEXT NOT NULL,
 		kind TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (tenant, id))`,
+	// key revoke (X45.5): a revoked key is also retired (state), these columns say when, why and by whom
+	`ALTER TABLE publisher_keys ADD COLUMN revoked_at INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE publisher_keys ADD COLUMN revoked_reason TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE publisher_keys ADD COLUMN revoked_by TEXT NOT NULL DEFAULT ''`,
+	// key rotation statements (X45.5): signed by the old key, one per extension, published in the index for subscribers pinned to the old key
+	`CREATE TABLE key_rotations (
+		tenant TEXT NOT NULL, ext_id TEXT NOT NULL, from_key TEXT NOT NULL, to_key TEXT NOT NULL, publisher_id TEXT NOT NULL,
+		expires TEXT NOT NULL, signature TEXT NOT NULL, created_at INTEGER NOT NULL,
+		PRIMARY KEY (tenant, ext_id, from_key, to_key))`,
 }
 
 // ---- common helpers ----

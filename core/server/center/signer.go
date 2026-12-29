@@ -96,6 +96,17 @@ func (g *signer) signIndex(ctx context.Context, q dbq, tn string, body []byte) (
 			}
 		}
 	}
+	for _, e := range ix.Extensions {
+		for _, kr := range e.Rotations {
+			var n int
+			if err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM key_rotations WHERE tenant=? AND ext_id=? AND from_key=? AND to_key=? AND expires=? AND signature=?`, tn, e.ID, kr.From, kr.To, kr.Expires, kr.Signature).Scan(&n); err != nil {
+				return "", err
+			}
+			if n != 1 {
+				return "", apierr.Forbidden("not_approved", "the index carries a rotation statement for "+e.ID+" that was not recorded", "")
+			}
+		}
+	}
 	for _, r := range ix.Revoked {
 		var n int
 		if err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM published WHERE tenant=? AND ext_id=? AND version=? AND revoked_at<>0`, tn, r.ID, r.Version).Scan(&n); err != nil {
