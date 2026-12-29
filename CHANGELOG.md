@@ -8,6 +8,8 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ## Unreleased
 
+- Agent resume (R106-02, R106-03): event ids continue across the turns of a session, so a stale `Last-Event-ID` from an earlier turn answers 409 `resume_gap` instead of skipping events; the replay buffer is also capped at 4 MiB (oldest events dropped first, a resume that needs one gets 409 `resume_gap`).
+
 ### Added
 
 - Agent panel follow-ups (M2b.6): `ctx.agent.ask` and the palette's "Ask the agent" put the question in the panel input as an editable draft (never sent until the person sends it; shown as plain text). `GET /v1/agent/sessions/{id}/events` resumes the running turn from `Last-Event-ID`; a lost stream keeps the run for a 20 s grace, then cancels it.- Firing alerts in one read (R102-01): `GET /v1/alerting/instances?state=firing` lists the firing instances of every rule the caller may read (no label values, `truncated` when cut short). Home and the Alerting badge use it instead of one `/instances` request per rule; a cut-short or failed read is a warning, never "No alerts are firing".

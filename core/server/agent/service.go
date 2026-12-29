@@ -91,6 +91,7 @@ type Service struct {
 
 	mu      sync.Mutex
 	running map[string]*runState // session id -> run
+	lastID  map[string]int       // session id -> id of the last event of its latest turn (event ids never restart, R106-02)
 	waiters map[string]chan struct{}
 }
 
@@ -106,7 +107,7 @@ func New(dir string, cfg Config) (*Service, error) {
 		sdb.Close()
 		return nil, err
 	}
-	return &Service{cfg: cfg, db: d, log: cfg.Log, running: map[string]*runState{}, waiters: map[string]chan struct{}{}}, nil
+	return &Service{cfg: cfg, db: d, log: cfg.Log, running: map[string]*runState{}, lastID: map[string]int{}, waiters: map[string]chan struct{}{}}, nil
 }
 
 func (s *Service) Close() error { return s.db.sql.Close() }

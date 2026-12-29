@@ -2,9 +2,11 @@ package agent
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"net/http"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -104,7 +106,7 @@ func TestLostStreamWithoutResumeCancelsAfterTheGrace(t *testing.T) {
 }
 
 func TestResumeGapWhenTheBufferMovedOn(t *testing.T) {
-	rs := newRunState(func() {}, 0)
+	rs := newRunState(func() {}, 0, 0)
 	for i := 0; i < maxFrames+10; i++ {
 		rs.append("message", []byte(`{"type":"message"}`))
 	}
@@ -114,5 +116,57 @@ func TestResumeGapWhenTheBufferMovedOn(t *testing.T) {
 	out, newest, ok, _, _ := rs.since(maxFrames + 5)
 	if !ok || len(out) != 5 || newest != maxFrames+10 {
 		t.Fatalf("%d %d %v", len(out), newest, ok)
+	}
+}
+
+// R106-03: the buffer is also capped by bytes; the oldest frames go first and a reader that needs one gets a gap.
+func TestResumeBufferIsCappedByBytes(t *testing.T) {
+	rs := newRunState(func() {}, 0, 0)
+	big := []byte(`{"type":"tool_result","output":"` + strings.Repeat("x", 32<<10) + `"}`)
+	for i := 0; i < 100; i++ { // 100 x 32 KiB = 3.2 MiB: under the cap, nothing dropped
+		rs.append("tool_result", big)
+	}
+	if _, _, ok, _, _ := rs.since(0); !ok {
+		t.Fatal("3.2 MiB fits")
+	}
+	for i := 0; i < 100; i++ {
+		rs.append("tool_result", big)
+	}
+	if rs.bytes > maxFrameBytes || len(rs.frames) >= 200 {
+		t.Fatalf("buffer holds %d bytes in %d frames", rs.bytes, len(rs.frames))
+	}
+	if _, _, ok, _, _ := rs.since(0); ok {
+		t.Fatal("the first events were dropped: a reader at 0 needs them")
+	}
+	if out, newest, ok, _, _ := rs.since(195); !ok || len(out) != 5 || newest != 200 {
+		t.Fatalf("recent events still served: %d %d %v", len(out), newest, ok)
+	}
+	rs.append("tool_result", bytes.Repeat([]byte("y"), 2*maxFrameBytes)) // one oversize frame is kept alone
+	if len(rs.frames) != 1 {
+		t.Fatalf("%d frames", len(rs.frames))
+	}
+}
+
+// R106-02: ids continue across the turns of a session, so an id from an earlier turn is a 409 while the next turn runs, never a silent partial replay.
+func TestStaleEventIDFromEarlierTurnIsAGap(t *testing.T) {
+	fake := &Scripted{Steps: []Step{{Text: "one"}, {Calls: []ToolCall{installCall("c1")}}, {Text: "two"}}}
+	e := newEnv(t, fake)
+	sid := e.newSession("admin-a")
+	st1 := e.send("admin-a", sid, "first")
+	st1.all()
+	n := len(st1.Events)
+	if n < 2 {
+		t.Fatalf("turn 1 has %d events", n)
+	}
+	st2 := e.send("admin-a", sid, "install")
+	st2.until("approval_request")
+	e.want(e.do("GET", "/v1/agent/sessions/"+sid+"/events?lastEventId=1", "admin-a", nil), 409, "resume_gap")
+	e.want(e.do("GET", "/v1/agent/sessions/"+sid+"/events?lastEventId="+strconv.Itoa(n-1), "admin-a", nil), 409, "resume_gap")
+	tail, status, _ := e.resume("admin-a", sid, "")
+	if status != 200 {
+		t.Fatalf("%d", status)
+	}
+	if tail.next()["type"] == nil {
+		t.Fatal("no events")
 	}
 }

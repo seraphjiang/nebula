@@ -15,6 +15,9 @@ import (
 // maxFrames bounds the replay buffer of one run; a reader that fell further behind gets 409 resume_gap and reads the session instead.
 const maxFrames = 2000
 
+// maxFrameBytes bounds the same buffer by size (R106-03): tool results of 32 KiB would otherwise let one run hold about 64 MiB. The oldest frames go first.
+const maxFrameBytes = 4 << 20
+
 type frame struct {
 	id  int
 	raw []byte // the whole SSE frame, ready to write
@@ -29,7 +32,9 @@ type runState struct {
 
 	mu        sync.Mutex
 	frames    []frame
+	base      int // ids of this run start after base; base is the last id of the session's earlier turns (R106-02)
 	last      int // id of the newest frame
+	bytes     int // size of the frames kept
 	closed    bool
 	wake      chan struct{} // closed and replaced on every change
 	followers int
@@ -37,8 +42,9 @@ type runState struct {
 	timer     *time.Timer
 }
 
-func newRunState(cancel context.CancelFunc, grace time.Duration) *runState {
-	return &runState{cancel: cancel, grace: grace, wake: make(chan struct{})}
+// newRunState starts a run whose event ids continue after base, so an id of an earlier turn is never valid for this one.
+func newRunState(cancel context.CancelFunc, grace time.Duration, base int) *runState {
+	return &runState{cancel: cancel, grace: grace, wake: make(chan struct{}), base: base, last: base}
 }
 
 func (r *runState) signal() { close(r.wake); r.wake = make(chan struct{}) }
@@ -50,8 +56,14 @@ func (r *runState) append(typ string, data []byte) []byte {
 	r.last++
 	raw := []byte(fmt.Sprintf("id: %d\nevent: %s\ndata: %s\n\n", r.last, typ, data))
 	r.frames = append(r.frames, frame{id: r.last, raw: raw})
-	if len(r.frames) > maxFrames {
-		r.frames = append([]frame(nil), r.frames[len(r.frames)-maxFrames:]...)
+	r.bytes += len(raw)
+	drop := 0
+	for len(r.frames)-drop > 1 && (len(r.frames)-drop > maxFrames || r.bytes > maxFrameBytes) {
+		r.bytes -= len(r.frames[drop].raw)
+		drop++
+	}
+	if drop > 0 {
+		r.frames = append([]frame(nil), r.frames[drop:]...)
 	}
 	r.signal()
 	return raw
@@ -129,7 +141,7 @@ func (s *Service) resumeRun(ctx context.Context, r *httpapi.Request) (any, error
 	if err != nil {
 		return nil, err
 	}
-	last := 0
+	last := -1 // no id: from the start of the running turn
 	v := r.LastEventID
 	if v == "" {
 		v = r.Query.Get("lastEventId")
@@ -146,6 +158,9 @@ func (s *Service) resumeRun(ctx context.Context, r *httpapi.Request) (any, error
 	s.mu.Unlock()
 	if rs == nil {
 		return nil, apierr.Conflict("no_active_run", "this session is not answering a message", "Read the session with getAgentSession.")
+	}
+	if last <= 0 {
+		last = rs.base // 0 or none: the whole turn
 	}
 	if _, _, ok, _, _ := rs.since(last); !ok {
 		return nil, apierr.Conflict("resume_gap", "too many events passed to resume the stream", "Read the session with getAgentSession.")
@@ -197,4 +212,10 @@ func (s *Service) resumeRun(ctx context.Context, r *httpapi.Request) (any, error
 			}
 		}
 	}), nil
+}
+
+func (r *runState) lastID() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.last
 }

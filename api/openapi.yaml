@@ -375,7 +375,7 @@ paths:
       x-nebula-authz: { check: owner }
       x-nebula-scope: agent
       tags: [agent]
-      summary: Resume the event stream of the running turn. Replays the events after Last-Event-ID (header, or the lastEventId query) and follows the run to its end. 409 no_active_run when nothing runs, 409 resume_gap when the buffer no longer reaches back that far (read the session instead).
+      summary: Resume the event stream of the running turn. Replays the events after Last-Event-ID (header, or the lastEventId query) and follows the run to its end. 409 no_active_run when nothing runs, 409 resume_gap when the buffer (2000 events or 4 MiB) no longer reaches back that far or the id belongs to an earlier turn (ids continue across the turns of a session; read the session instead).
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
         - { name: Last-Event-ID, in: header, required: false, schema: { type: string, pattern: "^[0-9]{1,9}$" } }
