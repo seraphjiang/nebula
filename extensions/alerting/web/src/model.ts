@@ -27,6 +27,12 @@ export const INSTANCE_STATE: Record<string, { label: string; tone: Tone; text: s
   error: { label: "Could not check", tone: "danger", text: "The query failed or was refused, so the rule could not be checked." },
 };
 export const instanceState = (s?: string) => INSTANCE_STATE[s ?? ""] ?? { label: s ? s.replace(/_/g, " ") : "Unknown", tone: "neutral" as Tone, text: "" };
+/** X25.p13-11: "Could not check" with what a person can do about it. The server does not say which query error it was, so the likely causes are named and the data source is pointed to (never a raw id). */
+export const whyNotChecked = (state: string | undefined, expr?: { kind?: string; datasource?: string }): string => {
+  if (state !== "error") return "";
+  const ds = expr?.datasource && !/^ds_[a-z0-9]+$/i.test(expr.datasource) ? `the data source ${expr.datasource}` : "its data source";
+  return ` Usual causes: ${ds} is down or slow, it no longer lets this rule's service identity query, or the query no longer fits the data. Check ${ds} on the Data sources page, then run the rule's query.`;
+};
 export const ATTENTION = new Set(["firing", "pending", "nodata", "error", "resolving"]);
 
 export const GROUP_STATE: Record<string, { label: string; tone: Tone; text: string }> = {

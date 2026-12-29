@@ -23,6 +23,7 @@ test("every state has a plain label and unknown ones stay readable", () => {
   for (const s of ["active", "paused", "pending_review", "denied"]) assert.ok(M.groupState(s).label && M.groupState(s).text, s);
   for (const s of ["draft", "active", "paused", "pending_review", "denied"]) assert.ok(M.ruleState(s).label && !M.ruleState(s).label.includes("_"), s);
   assert.equal(M.instanceState("odd_one").label, "odd one");
+  assert.equal(M.whyNotChecked("firing", { datasource: "x" }), ""); assert.match(M.whyNotChecked("error", { datasource: "otel-logs" }), /the data source otel-logs/); assert.doesNotMatch(M.whyNotChecked("error", { datasource: "ds_abc123" }), /ds_/); // X25.p13-11
   assert.match(M.groupState("pending_review").text, /Nothing is checked until a person approves/);
 });
 

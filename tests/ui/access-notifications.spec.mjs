@@ -108,6 +108,16 @@ test.describe("Access: notifications", () => {
     await o.context.close();
   });
 
+  test("X25.p13-10: at 390 px every tab of Access is inside the screen", async ({ browser }) => {
+    const o = await open(browser);
+    await o.page.setViewportSize({ width: 390, height: 844 });
+    for (const name of ["Who can do what", "Groups", "Roles", "Service identities", "Approvals", "Notifications"]) {
+      const b = await o.page.getByRole("tab", { name }).boundingBox();
+      expect(b, name).toBeTruthy(); expect(b.x, name).toBeGreaterThanOrEqual(0); expect(b.x + b.width, name).toBeLessThanOrEqual(391);
+    }
+    await o.context.close();
+  });
+
   test("a webhook channel is added: checked, created, secret stored, approved, and the secret is never shown", async ({ browser }, testInfo) => {
     const o = await open(browser);
     await o.page.getByTestId("channel-add").click();

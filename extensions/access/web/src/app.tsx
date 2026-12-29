@@ -69,14 +69,14 @@ export function AccessApp({ x, tab, onTab, go, approvals, notify, focus }: { x: 
           <>
             {!hidden && tab === "matrix" && !subject && <Checklist items={items} onGo={onTab} onHide={() => { setHidden(true); setDismissed(true); }} />}
             {st.truncated && <Alert tone="info">Only the first 200 data sources are listed.</Alert>}
-            <Tabs label="Access" value={tab} onChange={(t) => onTab(t as Tab)} tabs={[
+            <div class="ac-tabs"><Tabs label="Access" value={tab} onChange={(t) => onTab(t as Tab)} tabs={[
               { id: "matrix", label: "Who can do what", content: matrix },
               { id: "groups", label: "Groups", content: <Groups x={x} dir={dir} actor={actor} busy={busy} selected={group} onSelect={setGroup} /> },
               { id: "roles", label: "Roles", content: <Roles x={x} dir={dir} actor={actor} busy={busy} /> },
               { id: "identities", label: "Service identities", content: <Identities svc={st.svc} actor={actor} x={x} dir={dir} identities={st.identities} busy={busy} selected={identity} onSelect={setIdentity} /> },
               ...(approvals ? [{ id: "approvals", label: "Approvals", content: <Approvals api={approvals} names={st.identities} focus={focus} go={go} /> }] : []),
               ...(notify ? [{ id: "notifications", label: "Notifications", content: <Notifications api={notify} go={go} /> }] : []),
-            ]} />
+            ]} /></div>
           </>
         )}
     </div>

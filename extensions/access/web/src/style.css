@@ -107,3 +107,6 @@
 .ac-n-check { display: flex; gap: 8px; align-items: flex-start; font-size: var(--nb-text-sm); }
 .ac-n-routes > li { padding: 6px 10px; }
 @media (max-width: 640px) { .ac-n-acts .nb-btn { min-height: 40px; } }
+
+/* X25.p13-10: six tabs do not fit a phone; they wrap onto a second line instead of running off the edge, so Approvals and Notifications are seen without scrolling the strip */
+@media (max-width: 640px) { .ac-tabs [role="tablist"][aria-label="Access"] { flex-wrap: wrap; overflow: visible; background-image: none; } }
