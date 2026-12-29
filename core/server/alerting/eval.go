@@ -442,7 +442,7 @@ func (s *Service) prepare(ctx context.Context, tn string, rp tenant.Principal, r
 	e := rule.Expr
 	switch e.Kind {
 	case ExprQuery:
-		pr.req = QueryRequest{Datasource: e.Datasource, Text: e.Query, Params: e.Params}
+		pr.req = QueryRequest{Datasource: e.Datasource, Language: e.Language, Text: e.Query, Params: e.Params}
 	case ExprSavedQuery:
 		if s.o.Saved == nil {
 			pr.failed = "saved_unavailable"

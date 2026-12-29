@@ -14,6 +14,7 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ### Fixed
 
+- Alert rules on a data source type with several query languages can name the language (`expr.language`, X34.2e-3).
 - Two overlapping evaluation rounds of one alert rule could both make, record and send the same state change; rounds of a rule are now applied in order (found by chaos case CH-A4).
 
 ### Added
