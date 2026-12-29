@@ -3,7 +3,7 @@ import { h } from "preact";
 import { mountApp } from "../../../_shared/src/mount";
 import { useHelp } from "../../../_shared/src/help-link";
 import { CenterApp } from "./app";
-import { isAdmin, said } from "./model";
+import { isAdmin } from "./model";
 import { createApi } from "./store";
 
 export default defineExtension({
@@ -20,9 +20,6 @@ export default defineExtension({
       ctx.ui.registerRoute({ path: "/center/:tab", mount: (props: P) => { const tab = props.route.params.tab ?? ""; return mountApp(props, () => h(CenterApp, { api, nav, admin, tab, key: tab })); } }),
       ctx.ui.registerCommand({ id: "nebula.center.open", title: "Open the extension center", keywords: ["center", "publish", "publisher", "review", "submit", "yank", "revoke"], run: () => ctx.ui.navigate("/center") }),
     );
-    // X25.p14-10: the menu entry shows only while this instance serves a center (the manifest holds no nav entry; the page itself still says why it is off)
-    let gone = false;
-    void (async () => { try { await (admin ? api.info() : api.me()); } catch (e) { if (said(e).code === "center_disabled") return; } if (!gone) disposables.push(ctx.ui.registerNav({ id: "center", title: "Publish extensions", route: "/center", icon: "store", order: 19 })); })();
-    return { dispose() { gone = true; for (const d of disposables.splice(0)) d.dispose(); } };
+    return { dispose() { for (const d of disposables.splice(0)) d.dispose(); } };
   },
 });

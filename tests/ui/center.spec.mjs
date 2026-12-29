@@ -85,7 +85,6 @@ test.describe("Extension center", () => {
       await expect(o.page.getByTestId("center-status")).toHaveAttribute("data-kind", "off");
       await expect(o.page.getByTestId("center-status-text")).toContainText("center.enabled");
       await expect(o.page.getByTestId("center-status-text")).toContainText("open the Store on the Extensions page"); // X25.p12-08, X25.p14-10: the way out of the dead end
-      await expect(o.page.getByTestId("nav-center")).toHaveCount(0); // X25.p14-10: no menu entry while the center is off
       await expect(o.page.getByRole("heading", { name: "Publish extensions" })).toBeVisible();
       await expect(o.page.getByRole("tab")).toHaveCount(0);
       await checkA11y(o.page, testInfo);

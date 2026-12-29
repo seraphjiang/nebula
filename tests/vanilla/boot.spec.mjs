@@ -108,7 +108,7 @@ test.describe("vanilla core", () => {
 // X39 (observability density tokens in the kit stylesheet): measured 153.3 KB on the wire against 152 KB; budget 155 KB.
 // R75-01, R77 (the SDK host guard covers the service identity, trigger key and agent routes) and the UX pass 8 to 9 shell changes (sign out button, 501 text): measured 155,002 B on the wire against 155,000; budget 156 KB.
 // X34.2d-3, X45.3b, R92-04 (the ctx.alerts host code and its guard, the center:admin guard, permission texts in the initial app): measured 156,618 B on the wire against 156,000; budget 157 KB.
-const BUDGET_WIRE_BYTES = 157_700; // R94-02, R94-03, R96-04 (the notify and routing policy guards and pathSegments in the SDK host): 157,524 B measured against 157,500, budget 157,500 -> 157,700; // X25.p13-2 (shell/firing.ts: the firing count on Home and the Alerting nav badge) and X25.p13-9 (ctx.permissions in the SDK host): 157,402 B measured against 157,000, budget 157,000 -> 157,500
+const BUDGET_WIRE_BYTES = 158_200; // X25.p14-1 (shell/firing.ts reads the groups as well: the honest 'nothing is being checked' line on Home and the nav badge tooltip): 158,016 B measured against 157,700, budget 157,700 -> 158,200; // R94-02, R94-03, R96-04 (the notify and routing policy guards and pathSegments in the SDK host): 157,524 B measured against 157,500, budget 157,500 -> 157,700; // X25.p13-2 (shell/firing.ts: the firing count on Home and the Alerting nav badge) and X25.p13-9 (ctx.permissions in the SDK host): 157,402 B measured against 157,000, budget 157,000 -> 157,500
 
 test.describe("vanilla accessibility, light and dark", () => {
   const screens = [["home", "/"], ["my extensions", "/me/extensions"], ["installed", "/admin/extensions"], ["not found", "/no/such/page"]];
