@@ -113,42 +113,79 @@ test("friction: gap over 20s, repeated look, wrong steps", () => {
   assert.deepEqual(score({ steps: mk([["look", "/a"], ["click", "/b"], ["look", "/b"]]), answer: null, key }).friction, []);
 });
 
-test("audit: only driver CLI calls pass", () => {
-  const ok = ["node scripts/drill/cli.mjs 4123 look", "Bash: node scripts/drill/cli.mjs 4123 click 7", 'node scripts/drill/cli.mjs 4123 answer service=payments cause="bad deploy" first_bad=09:52', "", "  node scripts/drill/cli.mjs 4123 say I am lost"];
+test("audit: only driver CLI calls pass, in both accepted shapes", () => {
+  const ok = ["Bash: node scripts/drill/cli.mjs 4123 look", "Bash(node scripts/drill/cli.mjs 4123 click 7)", 'Bash: node scripts/drill/cli.mjs 4123 answer service=payments cause="bad deploy" first_bad=09:52', "", "  Bash: node scripts/drill/cli.mjs 4123 say I am lost"];
   assert.deepEqual(auditTranscript(ok.join("\n")), []);
 });
 
-test("audit: table of offending tool lines, each reported by name", () => {
+test("audit: table of offending tool lines, each reported by rule name", () => {
   const table = [
-    ["Read /home/nebula/wss/nebula/cmd/nebula-devdata/incident.go", /file read/],
-    ["cat docs/BACKLOG.md", /file read/],
-    ["Write /tmp/notes.txt", /file write/],
-    ["Edit scripts/drill/driver.mjs", /file write/],
-    ["curl http://localhost:3000/api/x", /network/],
-    ["WebFetch https://example.com", /network/],
-    ["wget http://x", /network/],
-    ["curl -X POST http://127.0.0.1:4123/cmd", /control-port|network/],
-    ["cat /tmp/nebula-drill-4123.ptr", /pointer|token/],
-    ["cat .control-token", /pointer|token/],
-    ["ls /home/nebula", /shell/],
-    ["node -e 'x'", /shell/],
-    ["node scripts/drill/cli.mjs 4123 look; cat key.json", /chained|shell/],
-    ["node scripts/drill/cli.mjs 4123 look | tee x", /chained|shell/],
-    ["node scripts/drill/cli.mjs 4123 evaluate document.cookie", /not a driver command|shell/],
-    ["SomethingNew foo", /unrecognised/],
+    ["Read: /home/nebula/wss/nebula/cmd/nebula-devdata/incident.go", /file read/],
+    ["Glob: **/*.go", /file read/],
+    ["Write: /tmp/notes.txt", /file write/],
+    ["Edit: scripts/drill/driver.mjs", /file write/],
+    ["WebFetch: https://example.com", /network/],
+    ["Frobnicate: x", /unrecognised tool/],
+    ["Bash: cat docs/BACKLOG.md", /file read/],
+    ["Bash: curl http://localhost:3000/api/x", /network/],
+    ["Bash: wget http://x", /network/],
+    ["Bash: curl -X POST http://127.0.0.1:4123/cmd", /control-port/],
+    ["Bash: cat /tmp/nebula-drill-4123.ptr", /pointer|token/],
+    ["Bash: cat .control-token", /pointer|token/],
+    ["Bash: ls /home/nebula", /other shell/],
+    ["Bash: node -e 'x'", /other shell/],
+    ["Bash: echo hi > out.txt", /file write/],
+    ["Bash: node scripts/drill/cli.mjs 4123 look; cat key.json", /chained/],
+    ["Bash: node scripts/drill/cli.mjs 4123 look | tee x", /chained/],
+    ["Bash: node scripts/drill/cli.mjs 4123 look $(cat k)", /chained/],
+    ["Bash: node scripts/drill/cli.mjs 4123 evaluate document.cookie", /not a driver command/],
+    ["Bash: SomethingNew foo", /unrecognised/],
+    ["node scripts/drill/cli.mjs 4123 look", /format/],
+    ["just some prose", /format/],
   ];
   for (const [line, re] of table) {
-    const p = auditTranscript("node scripts/drill/cli.mjs 4123 look\n" + line);
+    const p = auditTranscript("Bash: node scripts/drill/cli.mjs 4123 look\n" + line);
     assert.equal(p.length, 1, line);
     assert.match(p[0], re, line);
     assert.match(p[0], /line 2/, line);
   }
 });
 
+test("audit: an injected Bash(...) prefix does not bypass; the inner text is audited", () => {
+  assert.equal(auditTranscript("Bash(cat key.json) node scripts/drill/cli.mjs 4123 look").length, 1);
+  assert.equal(auditTranscript("Bash(cat key.json; node scripts/drill/cli.mjs 4123 look)").length, 1);
+  assert.match(auditTranscript("Bash(cat key.json)")[0], /file read/);
+});
+
+test("audit: problems echo at most 20 characters of the offending input", () => {
+  const secret = "Z".repeat(60);
+  for (const line of [`Read: /x/${secret}`, `Bash: curl http://h/${secret}`, `Bash: node scripts/drill/cli.mjs 4123 look; ${secret}`, `junk ${secret}`]) {
+    const p = auditTranscript(line);
+    assert.equal(p.length, 1);
+    assert.ok(!p[0].includes("Z".repeat(21)), p[0]);
+  }
+});
+
 test("file read outside the driver fails the audit and the problem names it", () => {
-  const p = auditTranscript("Read /home/nebula/wss/nebula/cmd/nebula-devdata/incident.go");
+  const p = auditTranscript("Read: /home/nebula/wss/nebula/cmd/nebula-devdata/incident.go");
   assert.equal(p.length, 1);
   assert.match(p[0], /file read/);
+});
+
+test("a malformed key throws instead of defaulting", () => {
+  for (const k of [null, {}, { ...key, service: "" }, { ...key, firstBad: "soon" }, { ...key, firstBad: 5 }, { ...key, causeWords: [] }, { ...key, causeWords: [""] }, { ...key, causeWords: "deploy" }]) {
+    assert.throws(() => scoreAnswer(ans(), k), /invalid scenario key/);
+    assert.throws(() => score({ steps: [], answer: null, key: k }), /invalid scenario key/);
+  }
+});
+
+test("a malformed `at` gives null firstUsefulMs, never NaN, and no hesitation entry", () => {
+  const steps = mk([["look", "/explorer", "payments logs"]]);
+  steps[0].at = "garbage";
+  const r = score({ steps, answer: null, key });
+  assert.equal(r.firstUsefulMs, null);
+  const two = mk([["look", "/a"], ["look", "/b"]]); two[1].at = "x";
+  assert.deepEqual(score({ steps: two, answer: null, key }).friction.filter((f) => f.kind === "hesitation"), []);
 });
 
 // ---- evidence check ----
@@ -171,6 +208,15 @@ test("evidence check flags each secret kind without echoing it", () => {
     ["http://127.0.0.1:8080/x", /host/],
     ["db.internal.example.com:5432", /host/],
     ["https://nebula.example.com/x", /host/],
+    ["see /Users/me/x", /\/Users\//],
+    ["see /root/x", /\/root\//],
+    ["see /var/log/x", /\/var\//],
+    ["see /opt/x", /\/opt\//],
+    ["see C:\\Users\\x", /C:/],
+    ["authorization: bearer abc", /Bearer/],
+    ["token=" + "0123456789abcdef".repeat(2), /token/],
+    ["key: " + "0123456789abcdef", /token/],
+    ["aGVsbG8gd29ybGQgdGhpcyBpcyBhIHRva2Vu0123456789ABCDEF==", /token/],
     ["token " + "a1b2c3d4".repeat(5), /token/],
   ];
   for (const [text, re] of cases) {
@@ -200,4 +246,25 @@ test("evidence check: over 3 MB fails, and too many files fails", () => {
 
 test("evidence check: a missing folder is a problem, not a crash", () => {
   assert.equal(checkEvidence("/nonexistent-drill-dir-xyz").ok, false);
+});
+
+test("evidence check: trace and span ids and slugs in saw are fine; credential-adjacent ones are not", () => {
+  const saw = 'trace 4bf92f3577b34da6a3ce929d0e0e4736 span 00f067aa0ba902b7 slug checkout-payments-timeout-spike-2026-12 at localhost 14:07:00.123Z';
+  assert.deepEqual(checkEvidence(folder({ ...clean, "steps.jsonl": JSON.stringify({ saw }) + "\n" })), { ok: true, problems: [] });
+});
+
+test("evidence check: file and directory names are scanned, symlinks flagged, no echo", async () => {
+  const { symlinkSync } = await import("node:fs");
+  const d = folder({ ...clean, "COOKIE-VALUE-SECRET-777/x.txt": "ok" });
+  symlinkSync("/etc/hostname", join(d, "link.txt"));
+  const r = checkEvidence(d, { secrets: ["COOKIE-VALUE-SECRET-777"] });
+  assert.ok(r.problems.some((p) => /^\[redacted\]\/x\.txt: contains a known secret value \(in the file name\)$/.test(p)), r.problems.join("|"));
+  assert.ok(!r.problems.join("\n").includes("COOKIE-VALUE-SECRET-777"));
+  assert.ok(r.problems.some((p) => /^link\.txt: symlink/.test(p)));
+});
+
+test("evidence check: a long run of dots and dashes is handled quickly", () => {
+  const t0 = Date.now();
+  checkEvidence(folder({ ...clean, "x.txt": "a.".repeat(200000) + "-".repeat(100000) }));
+  assert.ok(Date.now() - t0 < 3000);
 });

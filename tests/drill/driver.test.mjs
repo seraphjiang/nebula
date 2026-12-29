@@ -64,6 +64,11 @@ test("look lists controls with refs", async () => {
   assert.ok(readdirSync(outDir).some((f) => f.endsWith(".jpg")));
 });
 
+test("the browser runs in UTC with a 24h clock, so first_bad HH:MM means UTC", async () => {
+  const { run } = await boot();
+  assert.match(await run("look"), /tz: UTC at 15:07/);
+});
+
 test("click by ref changes the page and logs a step", async () => {
   const { outDir, run } = await boot();
   const ref = (await run("look")).match(/(\d+)\. \[button\] Open list/)[1];

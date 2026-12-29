@@ -101,7 +101,7 @@ export async function startDriver({ baseUrl, cookie, outDir, capActions = 60, ca
   const redact = (s) => secrets.reduce((acc, v) => acc.split(v).join("[redacted]"), String(s));
 
   const browser = await chromium.launch({ executablePath: chromiumPath() });
-  const ctx = await browser.newContext({ viewport: { width: 1024, height: 640 }, deviceScaleFactor: 1, serviceWorkers: "block", acceptDownloads: false, recordVideo: { dir: outDir, size: { width: 640, height: 400 } } });
+  const ctx = await browser.newContext({ viewport: { width: 1024, height: 640 }, deviceScaleFactor: 1, timezoneId: "UTC", locale: "en-GB", serviceWorkers: "block", acceptDownloads: false, recordVideo: { dir: outDir, size: { width: 640, height: 400 } } });
   await captureRoots(ctx, { forceOpen: true });
   await ctx.addCookies([{ name: cookie.name, value: cookie.value, url: origin, httpOnly: true }]);
   await ctx.route("**/*", (route) => {
