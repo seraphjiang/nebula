@@ -96,11 +96,11 @@ export default defineExtension({
     const box = { type: "number", minimum: 0, maximum: 1 };
     disposables.push(
       act("open", "Open the Send feedback dialog on the current page.", {}, () => { openCompose(); return draft.summary(); }, true),
-      act("close", "Close the Send feedback dialog and drop the draft.", {}, () => { close(); return { closed: true }; }, true),
+      act("close", "Close the Send feedback dialog and drop the draft. Needs a person to confirm, because it throws away what they typed.", {}, () => { close(); return { closed: true }; }, false),
       act("get-draft", "Describe the feedback being written: kind, message length, whether a picture and page details are attached, hidden areas. Never returns the message or the picture.", {}, () => draft.summary(), true),
-      act<{ category?: string; text?: string }>("set-draft", "Set the kind (bug, idea, question) and the message of the feedback being written. The message is plain text, at most 4000 characters.",
+      act<{ category?: string; text?: string }>("set-draft", "Set the kind (bug, idea, question) and the message of the feedback being written. The message is plain text, at most 4000 characters. Replaces what the person typed, so it needs their confirmation.",
         { properties: { category: { type: "string", enum: CATEGORIES.map((c) => c.value) }, text: { type: "string", maxLength: 4000 } } },
-        (i) => { openCompose(); if (i.category) draft.setCategory(i.category as never); if (i.text !== undefined) draft.setText(i.text); return draft.summary(); }, true),
+        (i) => { openCompose(); if (i.category) draft.setCategory(i.category as never); if (i.text !== undefined) draft.setText(i.text); return draft.summary(); }, false),
       act("capture", "Take a picture of the current page (sensitive fields are hidden; no prompt unless the browser cannot render the page itself) and attach it to the draft.", {}, async () => { openCompose(); await draft.capture(); return draft.summary(); }, true),
       act("remove-screenshot", "Remove the attached picture from the draft.", {}, () => { draft.removeImage(); return draft.summary(); }, true),
       act<{ x: number; y: number; w: number; h: number }>("hide-area", "Blur a rectangle of the attached picture before sending. Coordinates are fractions of the picture from 0 to 1.", { required: ["x", "y", "w", "h"], properties: { x: box, y: box, w: box, h: box } }, (i) => { draft.addBox(i); return draft.summary(); }, true),

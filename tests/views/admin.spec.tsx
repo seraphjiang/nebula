@@ -24,6 +24,22 @@ test("installed tab lists extensions with status and signed badges and an approv
   m.unmount();
 });
 
+test("approve dialog lists the agent actions that run without a click, and nothing when there are none (R116-04)", async () => {
+  const agentExt = { ...hello, requestedPermissions: ["agent:contribute"], pendingPermissions: ["agent:contribute"], manifest: { contributes: { agent: { safeActions: ["peek", "list-things", "bad id!"] } } } };
+  const api = fakeApi({ "GET /v1/extensions": page([agentExt]), "GET /v1/extensions/nebula.hello/versions": noVersions });
+  const m = await mountShadow(<AdminExtensions api={api} />);
+  await click(byText(m, "button", "Review and approve")!);
+  const box = m.q('[role="dialog"] [data-testid="no-click-actions"]');
+  assert.deepEqual([...box.querySelectorAll("code")].map((c) => c.textContent), ["peek", "list-things"], "ids of another form are dropped");
+  assert.match(m.q('[role="dialog"]').textContent!, /run without asking you/);
+  m.unmount();
+  const plain = fakeApi({ "GET /v1/extensions": page([hello]), "GET /v1/extensions/nebula.hello/versions": noVersions });
+  const m2 = await mountShadow(<AdminExtensions api={plain} />);
+  await click(byText(m2, "button", "Review and approve")!);
+  assert.equal(m2.qa('[data-testid="no-click-actions"]').length, 0);
+  m2.unmount();
+});
+
 test("approve dialog shows each permission, marks new ones, and PATCHes policy plus exactly the missing grants", async () => {
   const api = fakeApi({ "GET /v1/extensions": page([hello]), "GET /v1/extensions/nebula.hello/versions": noVersions, "PATCH /v1/extensions/nebula.hello": { ...hello, policy: "default-on", state: "enabled" } });
   const m = await mountShadow(<AdminExtensions api={api} />);

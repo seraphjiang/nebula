@@ -5,7 +5,7 @@ export interface Key { keyId: string; state: "active" | "retired" | "revoked"; c
 export interface Namespace { prefix: string; state: "pending" | "verified"; method?: string; domain?: string; challenge?: string; claimedAt: string; verifiedAt?: string }
 export interface Publisher { id: string; userId: string; displayName: string; contact?: string; status: "pending" | "verified" | "suspended"; statusReason?: string; createdAt: string; keys: Key[]; namespaces: Namespace[] }
 export interface Comment { id: string; author: string; role: "publisher" | "reviewer"; kind: "comment" | "changes_requested" | "rejected"; text: string; at: string }
-export interface Diff { first?: boolean; previous?: string; addedPermissions?: string[]; removedPermissions?: string[]; addedHosts?: string[]; newServer?: boolean; addedProvides?: string[]; addedDependencies?: string[] }
+export interface Diff { first?: boolean; previous?: string; addedPermissions?: string[]; removedPermissions?: string[]; addedHosts?: string[]; newServer?: boolean; addedProvides?: string[]; addedDependencies?: string[]; safeActions?: string[]; addedSafeActions?: string[] }
 export interface Finding { rule: string; severity: string; file?: string; line?: number; message: string; fix?: string }
 export interface Scan { status?: string; rulesVersion?: string; counts?: Record<string, number>; findings?: Finding[]; truncated?: boolean }
 export type SubState = "submitted" | "approved" | "changes_requested" | "rejected" | "published";
@@ -47,7 +47,7 @@ const PERMS: [RegExp, (m: RegExpExecArray) => string, boolean][] = [
   [/^events:(.+)$/, (m) => `Listen to the "${m[1]}" event`, false],
   [/^secret:(.+)$/, (m) => `Use the stored secret "${m[1]}"`, true],
   [/^agent:invoke$/, () => "Ask the AI assistant to act", false],
-  [/^agent:contribute$/, () => "Add tools or views to the agent sidebar", false],
+  [/^agent:contribute$/, () => "Add tools or views to the agent sidebar; the read only actions it lists run without asking", false],
   [/^page:capture$/, () => "Take pictures of the page you are on", true],
   [/^page:context$/, () => "Describe the page you are on", false],
   [/^journey:emit$/, () => "Record steps of what you do on its pages", false],
@@ -75,6 +75,8 @@ export function diffRows(d?: Diff): DiffRow[] {
   if (d.addedHosts?.length) r.push({ key: "host+", label: "New hosts it may call", items: d.addedHosts, tone: "danger" });
   if (d.addedProvides?.length) r.push({ key: "prov+", label: "New things it adds to Nebula", items: d.addedProvides, tone: "warning" });
   if (d.addedDependencies?.length) r.push({ key: "dep+", label: "New dependencies", items: d.addedDependencies, tone: "warning" });
+  const noClick = d.first ? d.safeActions : d.addedSafeActions;
+  if (noClick?.length) r.push({ key: "safe+", label: d.first ? "Agent actions that run without a click" : "New agent actions that run without a click", items: noClick, tone: "warning" });
   if (d.removedPermissions?.length) r.push({ key: "perm-", label: "Permissions dropped", items: d.removedPermissions.map((p) => permissionWord(p).text + ` (${p})`), tone: "success" });
   return r;
 }

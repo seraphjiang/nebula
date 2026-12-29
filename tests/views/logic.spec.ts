@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { scanModeNotice, scanLine, scanSentence } from "../../shell/views/scan";
-import { canToggle, describePermission, isAdmin, myExtensions, needsAction, permDiff, signedBadge, stateBadge, storeCategories } from "../../shell/views/logic";
+import { canToggle, describePermission, safeActionsOf, isAdmin, myExtensions, needsAction, permDiff, signedBadge, stateBadge, storeCategories } from "../../shell/views/logic";
 import type { Ext } from "../../shell/views/types";
 
 const ext = (o: Partial<Ext>): Ext => ({ id: "a.b", version: "1.0.0", state: "approved", policy: "opt-in", ...o });
@@ -114,4 +114,12 @@ test("scanSentence always says something: before the install when the scan runs,
   assert.match(scanSentence({ status: "skipped" }, "review").text, /turned off/);
   assert.match(scanSentence({ status: "pass", counts: {} }, "review").text, /nothing found/);
   assert.equal(scanSentence({ status: "fail", counts: { high: 1 } }, "review").tone, "danger");
+});
+
+test("safeActionsOf reads only well formed ids from the manifest, never throws (R116-04)", () => {
+  assert.deepEqual(safeActionsOf({ contributes: { agent: { safeActions: ["a", "b-1", "x y", 3, "", "q".repeat(65)] } } } as never), ["a", "b-1"]);
+  assert.deepEqual(safeActionsOf(undefined), []);
+  assert.deepEqual(safeActionsOf({ contributes: { agent: { safeActions: "peek" } } } as never), []);
+  assert.deepEqual(safeActionsOf({ contributes: { agent: { safeActions: Array.from({ length: 150 }, (_, i) => "a" + i) } } } as never).length, 100);
+  assert.match(describePermission("agent:contribute"), /without asking you/);
 });

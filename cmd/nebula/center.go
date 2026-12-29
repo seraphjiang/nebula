@@ -167,7 +167,7 @@ func centerReview(args []string, out io.Writer) error {
 	var rv struct {
 		ID, Version, Digest, Publisher, SignerFingerprint string
 		Verified, SignerTrusted, Attested                 bool
-		PermissionWords                                   []string
+		PermissionWords, SafeActions                      []string
 		Scan                                              *struct {
 			Status string
 			Counts map[string]int
@@ -188,6 +188,9 @@ func centerReview(args []string, out io.Writer) error {
 	}
 	for _, w := range rv.PermissionWords {
 		fmt.Fprintf(out, "  will be able to: %s\n", w)
+	}
+	if len(rv.SafeActions) > 0 {
+		fmt.Fprintf(out, "  agent actions that run without asking you: %s\n", strings.Join(rv.SafeActions, ", "))
 	}
 	for _, d := range rv.Dependencies {
 		fmt.Fprintf(out, "  needs %s %s%s\n", d.ID, d.Range, map[bool]string{true: " (optional)", false: ""}[d.Optional])

@@ -363,7 +363,7 @@ func (s *Service) execTool(ctx context.Context, p tenant.Principal, sess *sessio
 		if err := json.Unmarshal(call.Input, &in); err != nil || in.Component == "" || len(in.Component) > 64 {
 			return result(nil, apierr.Validation("render_ui needs a component name", "Pass {component, props}."))
 		}
-		em.emit("ui_block", map[string]any{"component": in.Component, "props": in.Props})
+		em.emit("ui_block", map[string]any{"id": call.ID, "component": in.Component, "props": in.Props})
 		return result([]byte(`"shown to the user"`), nil)
 	}
 	var args map[string]any

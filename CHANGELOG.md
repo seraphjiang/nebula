@@ -8,6 +8,8 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ## Unreleased
 
+- Reviewer pass 116 (extension side): the install review lists the agent actions that run without a click (R116-04); feedback `close` and `set-draft` need a click (R116-05); a reload no longer re-runs safe agent actions, the block id is stable (R116-06).
+
 - UX pass 16, UI side (X25.p16-2, X25.p16-3 UI half, X25.p16-5, X25.p16-7, X25.p16-9): one shared sentence per alert group state on Approvals, Alerts, Rules, Home and Jobs (`extensions/_shared/src/group-state.ts`); Pause only for a group that checks; the approval answer says `checked` only when the job is active; Run queries pre-ticked for alert identities, New group warns when the identity cannot query; first Alerting screen is one card with three steps; New rule footer fade, reason beside Create rule, field renamed Condition; plain words for the query-rate error. A waiting change says the approved version keeps being checked only when the job is scheduled; otherwise the server's reason is shown. Size budgets raised with reasons.
 
 - Alert groups and data source names (X25.p16-3 follow-up): a rule saved from the Alerting page names its data source by name, while identities and tokens list ids. Approval (`identity_cannot_query`), the evaluator and the query now resolve a name or an id to the id before comparing, so a rule on `prom` is held by an identity that lists `ds_...` and is approved; an identity that lacks the data source is still refused either way.

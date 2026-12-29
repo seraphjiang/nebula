@@ -145,3 +145,17 @@ test("Stop following a center asks first and says what stays", async () => {
   assert.ok(a.calls.some((c) => c.method === "DELETE" && c.path === "/v1/store/registries/acme-center"));
   m.unmount();
 });
+
+test("the center review lists the agent actions that run without a click (R116-04)", async () => {
+  const a = api({ "GET /v1/store/registries/acme-center/extensions/acme.tool/review": review({ safeActions: ["peek", "list-things"] }) });
+  const m = await mountShadow(<AdminExtensions api={a} initialTab="store" />);
+  await click(m.qa("button").find((b) => b.getAttribute("aria-label") === "Install Acme Tool")!);
+  const box = m.q('[role="dialog"] [data-testid="no-click-actions"]');
+  assert.deepEqual([...box.querySelectorAll("code")].map((c) => c.textContent), ["peek", "list-things"]);
+  m.unmount();
+  const b = api();
+  const m2 = await mountShadow(<AdminExtensions api={b} initialTab="store" />);
+  await click(m2.qa("button").find((x) => x.getAttribute("aria-label") === "Install Acme Tool")!);
+  assert.equal(m2.qa('[data-testid="no-click-actions"]').length, 0);
+  m2.unmount();
+});

@@ -3,7 +3,7 @@
 import { useState } from "preact/hooks";
 import { Badge, Button, Dialog, Input } from "@nebula/ui";
 import { describeError } from "./api";
-import { Alert, Loading, PermList, useAsync, type Async } from "./kit";
+import { Alert, Loading, NoClickActions, PermList, useAsync, type Async } from "./kit";
 import { keyFingerprint, parseNamespaces, validRegistryName, centerOffers } from "./centerlogic";
 import { isFirstPartyId } from "./logic";
 import { scanLine } from "./scan";
@@ -146,6 +146,7 @@ export function CenterReview(p: { review: Async<RegistryReview | undefined>; cen
       <p class="nbv-note" data-testid="center-scan" data-tone={scan?.tone ?? "neutral"}>{scan ? scan.text : "No scan result was stored for this version."}</p>
       <h3>Permissions it will be granted</h3>
       <PermList perms={r.permissions} firstParty={isFirstPartyId(r.id)} fold={4} />
+      <NoClickActions ids={r.safeActions ?? []} />
       {r.dependencies.length > 0 && <>
         <h3>It needs</h3>
         <ul class="nbv-list" data-testid="center-deps">{r.dependencies.map((d) => <li key={d.id}><code>{d.id}</code> {d.range} {d.optional && <Badge>optional</Badge>}</li>)}</ul></>}

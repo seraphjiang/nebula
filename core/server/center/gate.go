@@ -26,6 +26,10 @@ type ReviewDiff struct {
 	NewServer          bool     `json:"newServer"`
 	AddedProvides      []string `json:"addedProvides"`
 	AddedDependencies  []string `json:"addedDependencies"`
+	// SafeActions are the agent actions this version lists as running without a click (contributes.agent.safeActions); AddedSafeActions are the
+	// ones the previous published version did not list (R116-04). A new no-click action is something the reviewer should read.
+	SafeActions      []string `json:"safeActions"`
+	AddedSafeActions []string `json:"addedSafeActions"`
 }
 
 type gateResult struct {
@@ -122,7 +126,7 @@ func (s *Service) gate(ctx context.Context, tn string, pk *pkg.Package) (*gateRe
 		return nil, err
 	}
 	// diff against the highest published version of the same id
-	d := ReviewDiff{AddedPermissions: []string{}, RemovedPermissions: []string{}, AddedHosts: []string{}, AddedProvides: []string{}, AddedDependencies: []string{}}
+	d := ReviewDiff{AddedPermissions: []string{}, RemovedPermissions: []string{}, AddedHosts: []string{}, AddedProvides: []string{}, AddedDependencies: []string{}, SafeActions: m.SafeActions(), AddedSafeActions: []string{}}
 	prev, perr := s.previousPackage(ctx, tn, m.ID)
 	if perr != nil || prev == nil {
 		d.First = true
@@ -131,6 +135,7 @@ func (s *Service) gate(ctx context.Context, tn string, pk *pkg.Package) (*gateRe
 		d.NewServer = m.Server != nil
 		d.AddedProvides = pointIDs(pk)
 		d.AddedDependencies = depIDs(pk)
+		d.AddedSafeActions = append([]string{}, d.SafeActions...)
 	} else {
 		d.Previous = prev.Manifest.Version
 		d.AddedPermissions = added(m.Permissions, prev.Manifest.Permissions)
@@ -139,6 +144,7 @@ func (s *Service) gate(ctx context.Context, tn string, pk *pkg.Package) (*gateRe
 		d.NewServer = m.Server != nil && prev.Manifest.Server == nil
 		d.AddedProvides = added(pointIDs(pk), pointIDs(prev))
 		d.AddedDependencies = added(depIDs(pk), depIDs(prev))
+		d.AddedSafeActions = added(d.SafeActions, prev.Manifest.SafeActions())
 	}
 	db, _ := json.Marshal(d)
 	return &gateResult{scan: scan, diff: db, deps: depIDs(pk)}, nil

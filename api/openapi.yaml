@@ -4567,7 +4567,7 @@ components:
         - { type: object, required: [type, text], properties: { type: { const: message }, text: { type: string } } }
         - { type: object, required: [type, id, name, input], properties: { type: { const: tool_call }, id: { type: string }, name: { type: string }, input: {} } }
         - { type: object, required: [type, id], properties: { type: { const: tool_result }, id: { type: string }, output: {}, error: { $ref: "#/components/schemas/Error" } } }
-        - { type: object, required: [type, component, props], properties: { type: { const: ui_block }, component: { type: string }, props: {} } }
+        - { type: object, required: [type, component, props], properties: { type: { const: ui_block }, id: { type: string, description: "The id of the render_ui tool call that made the block. Stable across a reload, so the shell never runs a safe action twice for one block (R116-06)." }, component: { type: string }, props: {} } }
         - { type: object, required: [type, approvalId, action], properties: { type: { const: approval_request }, approvalId: { type: string }, action: { type: string }, input: {}, diff: {} } }
         - { type: object, required: [type], properties: { type: { const: done }, usage: { type: object }, stopReason: { type: string } } }
         - { type: object, required: [type, error], properties: { type: { const: error }, error: { $ref: "#/components/schemas/Error" } }, description: "A failure after the stream started (provider error, budget, max steps, cancellation). Followed by done." }
@@ -4935,6 +4935,7 @@ components:
         attested: { type: boolean }
         scan: { type: object, additionalProperties: true }
         dependencies: { type: array, items: { type: object, required: [id, range], properties: { id: { type: string }, range: { type: string }, optional: { type: boolean } } } }
+        safeActions: { type: array, items: { type: string }, description: "Ids of the agent actions the manifest lists in contributes.agent.safeActions. With agent:contribute they run without a click (R116-04)." }
     RegistryExtension:
       type: object
       required: [id, versions]

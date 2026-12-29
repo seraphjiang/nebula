@@ -21,7 +21,7 @@ const PERM_TEXT: [RegExp, (m: RegExpExecArray, o?: PermContext) => string][] = [
   [/^events:(.+)$/, (m) => `Listen to the "${m[1]}" event`],
   [/^secret:(.+)$/, (m) => `Use the stored secret "${m[1]}"`],
   [/^agent:invoke$/, () => "Ask the AI assistant to act"],
-  [/^agent:contribute$/, () => "Add tools, context, renderers, commands or views to the agent sidebar"],
+  [/^agent:contribute$/, () => "Add tools, context, renderers, commands or views to the agent sidebar. The read only actions it lists run without asking you each time"],
   [/^page:capture$/, () => "Take pictures of the page you are on, including what other extensions show, after a click or key press in it. You are told each time. Password and secret fields are hidden"],
   [/^page:context$/, () => "Describe the page you are on (route, versions, window size, errors) after a click or key press. You are told each time. Data other extensions publish about the page is shared only if you agree in a dialog the shell shows"],
   [/^journey:emit$/, () => "Record steps of what you do on its pages (page, action, expected and observed result; no typed text or data values) when the administrator turns journey recording on"],
@@ -44,6 +44,12 @@ const PERM_TEXT: [RegExp, (m: RegExpExecArray, o?: PermContext) => string][] = [
 export function describePermission(p: string, o?: PermContext): string {
   for (const [re, f] of PERM_TEXT) { const m = re.exec(p); if (m) return f(m, o); }
   return "Unknown permission";
+}
+
+/** The agent actions a manifest lists as read only and no-click (contributes.agent.safeActions): ids of the allowed form only, at most 100 (R116-04). */
+export function safeActionsOf(manifest: unknown): string[] {
+  const l = (manifest as { contributes?: { agent?: { safeActions?: unknown } } } | null | undefined)?.contributes?.agent?.safeActions;
+  return Array.isArray(l) ? l.filter((x): x is string => typeof x === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(x)).slice(0, 100) : [];
 }
 
 /** Display only: the nebula. namespace belongs to the project. The server decides what is first-party (core extension from the operator's directory, an operator source or the first-party key). */

@@ -239,7 +239,10 @@ test.describe("Feedback extension", () => {
     for (const n of ["open", "set-draft", "capture", "attach-page-details", "hide-area", "send", "get-draft", "remove-screenshot"]) expect(offered).toContain(X(n));
     expect(offered).not.toContain(X("inbox-state"));
     await page.keyboard.press("Shift"); // R37-03: opening a dialog needs a click or key press from the person (the person asked for the dialog)
-    expect((await runCommand(page, X("set-draft"), { category: "idea", text: "Scripted idea" })).result).toMatchObject({ open: true, category: "idea", chars: 13 });
+    // R116-05: set-draft replaces what the person typed, so it needs their confirmation (a declined one changes nothing)
+    expect((await runWithPerson(page, X("set-draft"), { category: "idea", text: "Scripted idea" }, "cancel")).code).toBe("confirm_declined");
+    expect((await runCommand(page, X("get-draft"), {})).result.chars ?? 0).toBe(0);
+    expect((await runWithPerson(page, X("set-draft"), { category: "idea", text: "Scripted idea" })).result).toMatchObject({ open: true, category: "idea", chars: 13 });
     // R36-01: a script (or a model) cannot take the picture or read the page: the shell wants a person's click or key press. The person does those two steps.
     await page.waitForTimeout(3300); // the key press above is no longer recent (the shell counts input from the last 3 s)
     const refused = await runCommand(page, X("capture"), {});

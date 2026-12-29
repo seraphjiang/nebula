@@ -77,10 +77,11 @@ function ExtBlock(p: { def: ReturnType<HostRegistry["components"]["get"]> & obje
 type Phase = "pending" | "running" | "done" | "error" | "dismissed";
 
 /** `frontend_action` block: shows the proposal and runs it only after the user clicks, unless the action is declared safe. */
-export function FrontendActionBlock(p: { props: unknown; actions: ActionHost }) {
+export function FrontendActionBlock(p: { props: unknown; actions: ActionHost; id?: string }) {
   const pr = (p.props ?? {}) as { actionId?: unknown; input?: unknown; reason?: unknown };
   const chk = p.actions.check(pr.actionId, pr.input);
-  const key = typeof p.props === "object" && p.props !== null ? (p.props as object) : undefined; // the identity of this block in the conversation
+  // The identity of this block in the conversation: the id the server gave it (stable across a reload), else the props object.
+  const key: object | string | undefined = typeof p.id === "string" && p.id ? "b:" + p.id : typeof p.props === "object" && p.props !== null ? (p.props as object) : undefined;
   const before = key ? p.actions.outcomes.get(key) : undefined;
   // A block that ran, failed or was dismissed before shows that again; one that was only running is not running any more (the page changed): ask again.
   const [phase, setPhaseRaw] = useState<Phase>(before && before.phase !== "running" ? (before.phase as Phase) : "pending");
@@ -141,7 +142,7 @@ export function makeBlockRenderers(registry: Pick<HostRegistry, "components">, a
       return errs.length ? <ToolCallCard name={`ui:${def.key}`} input={props} status="error" error={{ message: "Invalid props: " + errs.slice(0, 3).join("; ") }} /> : <ExtBlock def={def} props={props} />;
     };
   }
-  out.frontend_action = (props) => <FrontendActionBlock props={props} actions={actions} />;
+  out.frontend_action = (props, meta) => <FrontendActionBlock props={props} actions={actions} id={meta?.id} />;
   return out;
 }
 export const componentNames = (registry: Pick<HostRegistry, "components">) => [...Object.keys(catalog), "frontend_action", ...[...registry.components.keys()].map((k) => "ext:" + k)];
