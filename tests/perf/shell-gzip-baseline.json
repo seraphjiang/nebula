@@ -1,6 +1,6 @@
 {
   "_comment": "R52-05 ratchet for tests/views/shell-gzip-ratchet.test.mjs: gzip size (node zlib level 9, each file alone) of the embedded shell, core/server/shellassets/dist, after npm run build:shell. The budget stays 307200 (X38.9 open). Raise only with the reason in the commit; lower it when the shell shrinks.",
-  "gzipBytes": 298591,
+  "gzipBytes": 298614,
   "measuredOn": "2026-12-28",
   "_raised": "285096: UX lane A (X25.48 panel tools menu, X25.56 Share dialog, X25.55 sandbox theming, kit breadcrumb change) grew the embedded shell by 906 B gzip; still far under the 307200 budget (X38.9 open).",
   "_raised2": "285476: UX lane C (X25.54 40 px touch rules in the shell kit CSS, X25.47 templates dialog hooks) grew the embedded shell by 380 B gzip over 285096; still far under the 307200 budget (X38.9 open).",
@@ -27,5 +27,6 @@
   "_raised23": "297827: X45.3b (centers in the Store: Add a center with the pinned key and its fingerprint, the center review block of the install and update dialogs, centerlogic.ts, centers.tsx and three view commands, all in the lazy admin chunk) grew the embedded shell by 4577 B gzip over 293250 (the initial app grew by 3 B); still under the 307200 budget (X38.9 open).",
   "_raised24": "298523: merge of X45.3b (centers in the Store, 297827) with X34.2d-3 (ctx.alerts guard and texts, 293824), measured on the merged tree (119 B over the 298404 sum estimate); still under the 307200 budget (X38.9 open).",
   "_raised25": "298591: merge of R92-04 (the center:admin guard isCenterCall in packages/sdk/src/host.ts and its permission text in shell/views/logic.ts) with X45.3b and X34.2d-3 (298523), measured on the merged tree (68 B over); still under the 307200 budget (X38.9 open).",
-  "_raised_x34_2f": "298495: measured on the tree of branch x34-2f, which differs from main only by alerting code, kits and docs (no shell or SDK runtime change: the one SDK edit is a type comment); main (298404 recorded) already measures 91 B above its baseline after the merge of x34-2e and x45-6, so this records the merged tree, still under the 307200 budget (X38.9 open)."
+  "_raised_x34_2f": "298495: measured on the tree of branch x34-2f, which differs from main only by alerting code, kits and docs (no shell or SDK runtime change: the one SDK edit is a type comment); main (298404 recorded) already measures 91 B above its baseline after the merge of x34-2e and x45-6, so this records the merged tree, still under the 307200 budget (X38.9 open).",
+  "_raised26": "298614: merge of r92 (center:admin guard) with x34-2f (the Expr.Language type in the SDK), measured on the merged tree (23 B over 298591); still under the 307200 budget (X38.9 open)."
 }
