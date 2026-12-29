@@ -34,7 +34,7 @@ func (groupJobs) Ensure(ctx context.Context, g alerting.GroupJobSpec) (alerting.
 		case err == nil && jobFits(old, g):
 			j = old
 		case err == nil:
-			note = retire(ctx, sc, old) // the group was edited (identity or interval): the old job must not keep checking on the old terms
+			note = retire(ctx, sc, sv, old) // the group was edited (identity or interval): the old job must not keep checking on the old terms
 		case apierr.From(err).Status == 404 || apierr.From(err).Status == 403:
 			// the approver cannot read the old job, so cannot pause it; a new job is made and the link moves to it, which is what stops the old one
 			note = "The earlier evaluation job " + g.JobID + " could not be read by you, so it was not paused; it is refused at its next run because the group has a newer job."
@@ -121,15 +121,22 @@ func jobFits(j *scheduler.Job, g alerting.GroupJobSpec) bool {
 		(j.State == scheduler.StateActive || j.State == scheduler.StatePaused || j.State == scheduler.StatePendingReview)
 }
 
-// retire pauses a job the group no longer matches and returns what could not be done, in words for the approver ("" when the pause went through).
-// The pause is hygiene only: the evaluator refuses every run of a job that is not the group's current job (R96-01), so a refused pause (the
-// hardened level caps it at 24 h, a person may lack the right) or the sweep resuming it later leaves nothing running.
-func retire(ctx context.Context, sc *scheduler.Service, j *scheduler.Job) string {
-	if j.State != scheduler.StateActive {
+// retire ends a job the group no longer matches (R97-01) and revokes its binding, as the approver and with their rights, and returns what could
+// not be done, in words for the approver ("" when all went through). An ended job is terminal and holds no slot of the job limit; a pause would
+// leave a row that counts for good. Either way the evaluator refuses every run of a job that is not the group's current job (R96-01), so a
+// refusal here (no right to write the old job, a binding the approver may not stop) leaves nothing evaluating, only a row that says so.
+func retire(ctx context.Context, sc *scheduler.Service, sv *svcid.Service, j *scheduler.Job) string {
+	var failed []string
+	if j.State != scheduler.StateDisabled {
+		if _, err := sc.EndJob(ctx, j.ID, "replaced by a new job after the group changed"); err != nil {
+			failed = append(failed, "ended ("+apierr.From(err).Message+")")
+		}
+	}
+	if err := sv.Unbind(ctx, svcid.SubjectJob, j.ID); err != nil && apierr.From(err).Status != 404 {
+		failed = append(failed, "unbound ("+apierr.From(err).Message+")")
+	}
+	if len(failed) == 0 {
 		return ""
 	}
-	if _, err := sc.PauseJob(ctx, j.ID, time.Now().Add(23*time.Hour), "replaced by a new job after the group changed"); err != nil {
-		return "The earlier evaluation job " + j.ID + " could not be paused (" + apierr.From(err).Message + "); it is refused at its next run because the group has a newer job."
-	}
-	return ""
+	return "The earlier evaluation job " + j.ID + " could not be " + strings.Join(failed, " or ") + "; it is refused at its next run because the group has a newer job."
 }

@@ -299,6 +299,37 @@ func (s *Service) ResumeJob(ctx context.Context, id string) (*Job, error) {
 	return j, nil
 }
 
+// EndJob ends a job for good (needs write): the state becomes `disabled`, which nothing leaves, so the job never runs again, a waiting or running
+// run is stopped and the row no longer counts against the job limit (R97-01). It only removes authority: it needs the same right as a pause and no
+// step-up. Ending an ended job is harmless. The binding of the job is the caller's to revoke (the identity service owns it).
+func (s *Service) EndJob(ctx context.Context, id, reason string) (*Job, error) {
+	p, err := principalOf(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.need(ctx, authz.FromTenant(p), authz.Write, id); err != nil {
+		return nil, err
+	}
+	if n := len([]rune(reason)); n < 1 || n > 200 {
+		return nil, validationErr("reason", "1 to 200 characters")
+	}
+	j, err := s.db.getJob(ctx, p.TenantID, id)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	if j.State == StateDisabled {
+		return j, nil
+	}
+	_ = s.recordAudit(ctx, audit.Entry{Action: "job.end", Target: "job/" + j.ID, Tenant: j.Tenant, Actor: p.UserID, Outcome: "ok", Detail: map[string]any{"reason": reason, "from": j.State}}) // restricting: applied even when the row fails
+	s.setJob(ctx, j, func(x *Job) { x.State, x.StateReason, x.StateUntil = StateDisabled, reason, time.Time{} })
+	s.cancelWaiting(ctx, j, "job_ended")
+	s.stopRunning(ctx, j, "job_ended")
+	if cur, err := s.db.getJob(ctx, p.TenantID, id); err == nil {
+		j = cur
+	}
+	return j, nil
+}
+
 func (s *Service) cancelWaiting(ctx context.Context, j *Job, reason string) {
 	rs, _ := s.db.queuedRunsForJob(ctx, j.Tenant, j.ID)
 	for _, r := range rs {

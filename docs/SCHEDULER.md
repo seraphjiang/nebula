@@ -38,7 +38,7 @@ Job {
   identity      { type: "service", id } | { type: "creator", delegationId } | none (kinds that need no data access)
   binding       { hash, ceiling{scopes,datasources}, approvedBy, approvedAt, expiresAt, lastReviewedAt }
   policy        { retry{max, backoff}, concurrency, missed, timeoutMs, notifyOnFailure[] }
-  state         active | paused | pending_review | expired | disabled     + stateReason, stateUntil
+  state         active | paused | pending_review | expired | disabled     + stateReason, stateUntil   (disabled = ended, terminal; not counted against the job limit, R97-01)
   owner, createdBy, createdAt, version (optimistic, If-Match)
 }
 Run {
@@ -148,6 +148,7 @@ States: `queued -> running -> succeeded | failed | timed_out | cancelled`; side 
 | list, get jobs | `GET /v1/jobs`, `/v1/jobs/{id}` | `read` on `core.job` | filtered by the engine |
 | create, update, delete | `POST /v1/jobs`, `PUT`, `DELETE` | `write`/`create` on `core.job`; binding rules of SERVICE-IDENTITIES 6 | `If-Match` version; update that changes the hash needs approval |
 | approve binding | `POST /v1/jobs/{id}/approve` | `use` on the identity plus step-up (four eyes at `hardened`) | session only |
+| end (in process only, no HTTP route; used by alert groups, R97-01) | `Service.EndJob(id, reason)` | `write` on the job | terminal: state `disabled`, waiting and running runs stopped, never resumed, not counted against the job limit; audited `job.end`; removes authority only, so no step-up |
 | pause, resume | `POST /v1/jobs/{id}/pause` `{until, reason}` | `write` on the job | pause needs `until` (at most 30 days) and a reason; audited; resume by anyone with `write` or automatically |
 | run now | `POST /v1/jobs/{id}/runs` | `execute` on the job | `Idempotency-Key`; runs as the bound identity, never as the person (unless the kind says so); **always the stored version with the stored parameters, no parameter overrides, no schedule change** (R72-10); class `man` key; rate limit per job (default 6/hour) and per person (20/hour), lower at `strict` and `hardened`; counts toward the identity's run budget, of which **half is reserved for scheduled runs** (manual runs can never take the identity's hourly budget below that share, R73-02); delivery kinds (reports) send only to the stored recipients |
 | list runs, get run | `GET /v1/jobs/{id}/runs`, `/v1/runs/{id}` | `read` | |
