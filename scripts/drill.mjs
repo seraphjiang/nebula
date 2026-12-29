@@ -1,6 +1,6 @@
 // The on-call drill, end to end (docs/DRILL.md, docs/superpowers/specs/2026-12-29-oncall-drill-design.md):
 //   node scripts/drill.mjs prepare                     seed the incident, boot the throwaway Nebula and the browser driver, print the driver command and the ticket
-//   node scripts/drill.mjs finish [--force] [--transcript <file>] [--run <private dir>]   (finish --sweep removes stale drill directories)
+//   node scripts/drill.mjs finish [--force] [--transcript <file> | --agent-output <subagent jsonl>] [--run <private dir>]   (finish --sweep removes stale drill directories)
 //                                                     stop exactly what prepare started, score, check the evidence, write result.md, print the scorecard
 // `host` (internal) is the long-lived process prepare starts: it owns the throwaway server and the driver (so the driver lives in the host's pid).
 // Secrets and trust: the session cookie exists only in the host's memory. Everything the run needs to find again lives in a private directory under the temp dir
@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 import { readSteps, pointerFile } from "./drill/steps.mjs";
 import { score, auditTranscript, validateKey, ACTION_CAP, COUNTING } from "./drill-score.mjs";
 import { checkEvidence, MAX_BYTES } from "./drill-evidence-check.mjs";
+import { convertAgentOutput } from "./drill/transcript.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, "..");
@@ -233,8 +234,9 @@ export async function prepare(deps) {
   } catch (e) { await abort(); throw e; }
   finally { sig.removeListener("SIGINT", onSig); sig.removeListener("SIGTERM", onSig); }
   const h = readHandoff(privateDir);
-  out(`cd ${playerDir}`);
-  out(`node scripts/drill/cli.mjs ${h.port} <cmd>`);
+  // a subagent shell cannot keep a cd outside its project: the command carries the absolute path, and the audit accepts exactly that path (the recorded player directory)
+  out(`Player directory: ${playerDir}`);
+  out(`node ${playerDir}/scripts/drill/cli.mjs ${h.port} <cmd>`);
   out(`Ticket: ${h.ticket}`);
 }
 
@@ -262,11 +264,47 @@ export function sweep(deps) {
 
 // ---- finish ----
 const fmtMs = (ms) => (ms == null ? "none" : `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`);
+const TARGET_ACTIONS = 25;
 const clip = (s, n) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, n);
 const cell = (s, n) => clip(s, n).replace(/\\/g, "\\\\").replace(/\|/g, "\\|"); // a markdown table cell: player text must not add columns
 const folderBytes = (dir) => { let t = 0; const w = (d) => { for (const e of readdirSync(d, { withFileTypes: true })) { const p = join(d, e.name); try { if (e.isDirectory()) w(p); else if (e.isFile()) t += lstatSync(p).size; } catch { /* unreadable */ } } }; try { w(dir); } catch { /* none */ } return t; };
 
-export function renderResult({ name, key, answer, sc, auditLines, auditProblems, evidenceProblems, bytes, steps, forced }) {
+/**
+ * The live host leaves a large webm (and a closed-late one can even be cut short). finish re-encodes it into `run.webm` (small, 5 fps) when ffmpeg exists and
+ * deletes the original, so the evidence folder fits its budget. Returns one sentence for result.md. Never throws.
+ * deps.ffmpeg(input, output) -> Promise<{ ok: boolean, missing?: boolean, reason?: string }> is replaceable for tests.
+ */
+export const FFMPEG_ARGS = ["-vf", "scale=640:-2,fps=5", "-c:v", "libvpx-vp9", "-crf", "42", "-b:v", "0", "-an"];
+const runFfmpeg = (input, output) => new Promise((res) => {
+  execFile("ffmpeg", ["-nostdin", "-y", "-v", "error", "-i", input, ...FFMPEG_ARGS, output], { timeout: 300_000 }, (err, _o, errOut) => {
+    if (!err) return res({ ok: true });
+    res({ ok: false, missing: err.code === "ENOENT", reason: clip(String(errOut || err.message).split("\n")[0], 120) });
+  });
+});
+export async function shrinkVideo(dir, deps = {}) {
+  let files = [];
+  try { files = readdirSync(dir).filter((n) => n.endsWith(".webm") && n !== "run.webm").map((n) => join(dir, n)).filter((p) => lstatSync(p).isFile()); } catch { /* none */ }
+  if (!files.length) return "Video: none was recorded.";
+  const size = (p) => lstatSync(p).size;
+  const input = files.sort((a, b) => size(b) - size(a))[0];
+  const before = size(input);
+  const tmpOut = join(dir, ".run-encoding.webm");
+  rmSync(tmpOut, { force: true }); // the folder was writable by the player: never encode into something it left behind
+  let r;
+  try { r = await (deps.ffmpeg ?? runFfmpeg)(input, tmpOut); } catch (e) { r = { ok: false, reason: clip(e?.message, 120) }; }
+  if (r.ok && existsSync(tmpOut) && size(tmpOut) > 0) {
+    const after = size(tmpOut);
+    for (const f of files) rmSync(f, { force: true });
+    renameSync(tmpOut, join(dir, "run.webm"));
+    return `Video: run.webm, re-encoded from ${(before / 1024).toFixed(0)} KiB to ${(after / 1024).toFixed(0)} KiB (640 px wide, 5 fps).`;
+  }
+  rmSync(tmpOut, { force: true });
+  return r.missing
+    ? `Video: NOT re-encoded, ffmpeg is not installed. The original (${(before / 1024).toFixed(0)} KiB) was kept and may exceed the evidence budget; install ffmpeg or delete it before committing.`
+    : `Video: NOT re-encoded (${r.reason || "ffmpeg failed"}). The original (${(before / 1024).toFixed(0)} KiB) was kept and may exceed the evidence budget.`;
+}
+
+export function renderResult({ name, key, answer, sc, auditLines, auditProblems, evidenceProblems, bytes, steps, forced, videoNote = null }) {
   const audited = auditLines !== null;
   if (!key) sc = { correct: false, parts: {}, firstUsefulMs: null, actions: steps.filter((s) => COUNTING.has(s.action)).length, wrongTurns: "n/a", backtracks: "n/a", hints: 0, deadEnd: !answer, friction: [] };
   const parts = sc.parts;
@@ -277,14 +315,24 @@ export function renderResult({ name, key, answer, sc, auditLines, auditProblems,
   if (!key) verdict = "NOT SCORED: key missing, the answer key was not found (the run was stopped and its processes cleaned up)";
   else if (audited && auditProblems.length) verdict = `INVALID: the transcript audit found ${auditProblems.length} problem(s); the run is not a fair measurement`;
   else if (sc.deadEnd || !answer) verdict = `DEAD END: no answer within the caps${forced ? " (stopped with --force)" : ""}; scored as failed`;
-  else if (!sc.correct) verdict = "FAIL: the answer is wrong";
-  else verdict = `PASS: correct answer in ${sc.actions} actions, first useful view at ${fmtMs(sc.firstUsefulMs)}`;
+  else if (!sc.correct) {
+    // partial results read clearly: which parts were right and which were not
+    const names = { service: "service", cause: "cause", firstBad: "first bad minute" };
+    const right = Object.keys(names).filter((k) => parts[k]), wrong = Object.keys(names).filter((k) => !parts[k]);
+    verdict = `FAIL: answer correct on ${right.length} of 3 parts` + (right.length ? ` (${right.map((k) => names[k]).join(", ")})` : "") + `; wrong: ${wrong.map((k) => names[k]).join(", ")}`;
+  } else {
+    // the verdict rests on correctness, actions and wrong turns; time is reported but is not a criterion (an agent answers in a minute, a person in minutes)
+    const slow = [];
+    if (sc.actions > TARGET_ACTIONS) slow.push(`${sc.actions} actions (target ${TARGET_ACTIONS})`);
+    if (typeof sc.wrongTurns === "number" && sc.wrongTurns > 0) slow.push(`${sc.wrongTurns} wrong turn${sc.wrongTurns === 1 ? "" : "s"} (target 0)`);
+    verdict = slow.length ? `PASS WITH FRICTION: answer correct on 3 of 3 parts, but ${slow.join(" and ")}` : `PASS: answer correct on 3 of 3 parts in ${sc.actions} actions, 0 wrong turns`;
+  }
   if (!audited) verdict += " (UNAUDITED: isolation was not verified)";
   if (evidenceProblems.length) verdict += " (EVIDENCE PROBLEMS: do not commit this folder)";
   L.push(`# Drill run ${name}`, "", `Verdict: ${verdict}`, "");
   L.push(audited ? `Transcript audit: ${auditLines} line(s) audited, ${auditProblems.length} problem(s).` : "**Transcript audit: NOT RUN.** This run is unaudited: nothing proves the player stayed inside the driver. Do not use it as a baseline.", "");
   L.push("## Scorecard", "", "| measure | value | target (proposal) |", "|---|---|---|");
-  L.push(`| correct | ${yn(sc.correct)} | yes |`, `| time to first useful view | ${fmtMs(sc.firstUsefulMs)} | under 5:00 for the whole cause |`, `| actions | ${sc.actions} (cap ${ACTION_CAP}) | under 25 |`);
+  L.push(`| correct | ${yn(sc.correct)} | yes |`, `| time to first useful view | ${fmtMs(sc.firstUsefulMs)} | informational: not part of the verdict (calibrate it on the human run) |`, `| actions | ${sc.actions} (cap ${ACTION_CAP}) | ${TARGET_ACTIONS} or fewer |`);
   L.push(`| wrong turns | ${sc.wrongTurns} | 0 |`, `| backtracks | ${sc.backtracks} | 0 |`, `| hints | ${sc.hints} | 0 |`, `| dead end | ${yn(sc.deadEnd)} | no |`, `| evidence size | ${(bytes / 1024).toFixed(0)} KiB of ${MAX_BYTES / 1024} KiB | within budget |`, "");
   L.push("## Answer against the key", "");
   if (!key) L.push(`Key missing: not scored. Answer given: service ${clip(answer?.service, 60) || "(none)"}, cause ${clip(answer?.cause, 120) || "(none)"}, first bad ${answer?.first_bad ?? "(none)"}.`);
@@ -309,19 +357,25 @@ export function renderResult({ name, key, answer, sc, auditLines, auditProblems,
   if (!audited) L.push("Not run."); else if (!auditProblems.length) L.push("None."); else for (const p of auditProblems) L.push(`- ${p}`);
   L.push("", "## Evidence problems", "");
   if (!evidenceProblems.length) L.push("None."); else for (const p of evidenceProblems) L.push(`- ${p}`);
-  L.push("", "Steps, screenshots and the video of the run are in this folder (`steps.jsonl`, `shot-*.jpg`, `*.webm`).", "");
+  L.push("", "Steps, screenshots and the video of the run are in this folder (`steps.jsonl`, `shot-*.jpg`, `run.webm`).");
+  if (videoNote) L.push("", videoNote);
+  L.push("");
   return { text: L.join("\n"), verdict };
 }
 
-export async function finish(deps, { force = false, transcript = null, run = null } = {}) {
+export async function finish(deps, { force = false, transcript = null, agentOutput = null, run = null } = {}) {
   const { out, tmpRoot, readCmdline } = deps;
   // everything that can fail on the caller's input fails before any process is touched
-  const transcriptText = transcript ? readFileSync(transcript, "utf8") : null;
+  if (transcript && agentOutput) throw new Error("use --transcript or --agent-output, not both");
+  const agentRaw = agentOutput ? readFileSync(agentOutput, "utf8") : null;
+  let transcriptText = transcript ? readFileSync(transcript, "utf8") : null;
   const pd = run ? resolve(run) : privDirs(tmpRoot).filter((d) => readHandoff(d)).sort((x, y) => String(readHandoff(x).startedAt).localeCompare(String(readHandoff(y).startedAt))).pop();
   if (!pd) throw new Error("no run to finish (no private run directory found); run prepare first");
   if (!isOwnedDir(pd, PRIV_PREFIX, tmpRoot)) throw new Error("refusing a run directory that is not a drill private directory in the temp dir; nothing was stopped or deleted");
   const h = validateHandoff(readHandoff(pd), pd, deps);
   const dir = resolve(h.runDir);
+  // the subagent output is converted here, with the player directory recorded in the private handoff (never one the player could name)
+  if (agentRaw !== null) transcriptText = convertAgentOutput(agentRaw, { playerDir: h.playerDir ?? undefined });
   const hasAnswer = existsSync(join(dir, "answer.json"));
   const ended = readSteps(dir).some((s) => s.action === "dead_end");
   if (!force && !hasAnswer && !ended) throw new Error("the player has not answered and no cap was hit; wait, or use --force to stop now and score a dead end");
@@ -337,7 +391,7 @@ export async function finish(deps, { force = false, transcript = null, run = nul
   let auditLines = null, auditProblems = [];
   if (transcriptText !== null) {
     auditLines = transcriptText.split("\n").filter((l) => l.trim()).length;
-    auditProblems = auditTranscript(transcriptText);
+    auditProblems = auditTranscript(transcriptText, { playerDir: h.playerDir ?? undefined });
   }
   // leftovers of a driver that was killed instead of stopped
   // The pointer file is player-writable, so nothing it says is trusted: the control directory is the one recorded in the private record (already
@@ -348,7 +402,8 @@ export async function finish(deps, { force = false, transcript = null, run = nul
   }
 
   const name = basename(dir);
-  const render = (evidenceProblems) => renderResult({ name, key, answer, sc, auditLines, auditProblems, evidenceProblems, bytes: folderBytes(dir), steps, forced: force });
+  const videoNote = stopped.skipped.length ? null : await shrinkVideo(dir, deps); // only after the host has exited: until then the file may still be written
+  const render = (evidenceProblems) => renderResult({ name, key, answer, sc, auditLines, auditProblems, evidenceProblems, bytes: folderBytes(dir), steps, forced: force, videoNote });
   let evidenceProblems = [];
   let r = render(evidenceProblems);
   writeFileSync(join(dir, "result.md"), r.text);
@@ -380,12 +435,12 @@ export async function run(argv, deps = {}) {
     if (cmd === "prepare") { await prepare(d); return 0; }
     if (cmd === "finish") {
       if (rest.includes("--sweep")) { sweep(d); return 0; }
-      const o = { force: rest.includes("--force"), transcript: null, run: null };
-      for (const [flag, k] of [["--transcript", "transcript"], ["--run", "run"]]) { const i = rest.indexOf(flag); if (i >= 0) { o[k] = rest[i + 1]; if (!o[k]) throw new Error(`${flag} needs a value`); } }
+      const o = { force: rest.includes("--force"), transcript: null, agentOutput: null, run: null };
+      for (const [flag, k] of [["--transcript", "transcript"], ["--agent-output", "agentOutput"], ["--run", "run"]]) { const i = rest.indexOf(flag); if (i >= 0) { o[k] = rest[i + 1]; if (!o[k]) throw new Error(`${flag} needs a value`); } }
       const r = await finish(d, o);
       return r.skipped.length ? 1 : 0;
     }
-    console.error("usage: node scripts/drill.mjs prepare | finish [--force] [--transcript <file>] [--run <private dir>] | finish --sweep");
+    console.error("usage: node scripts/drill.mjs prepare | finish [--force] [--transcript <file> | --agent-output <subagent jsonl>] [--run <private dir>] | finish --sweep");
     return 2;
   } catch (e) {
     console.error("drill: " + e.message);

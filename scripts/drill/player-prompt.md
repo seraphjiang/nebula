@@ -4,11 +4,11 @@ Your ticket (the pager message):
 
 > checkout error rate alert fired about 10 minutes ago. Find out what is wrong and which service to look at.
 
-Your working directory is the one the coordinator gave you (`cd` into it first). Nothing exists there except the command below. Your only tool is the Bash tool, and the only command you may run is:
+Your only tool is the Bash tool, and the only command you may run is the one below, with the exact absolute path the coordinator gives you (do not `cd`, do not change the path, one command per Bash call, no `;` or `&&` or pipes):
 
-    node scripts/drill/cli.mjs <port> <command>
+    node <driver directory>/scripts/drill/cli.mjs <port> <command>
 
-The coordinator gives you the port. The commands are:
+The coordinator gives you the driver directory and the port. The commands are:
 
 - `look` shows the current page: title, path, headings, text, and a numbered list of controls.
 - `click <number>` or `click <visible text>` clicks a control from the last look.
