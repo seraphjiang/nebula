@@ -50,6 +50,30 @@ test.describe("Jobs extension", () => {
     await context.close();
   });
 
+  test("X25.p14-3: a replaced job says it ended and links to the live one, shows its identity by name, and keeps the kind on its own line at 390", async ({ browser }, testInfo) => {
+    const { page, context } = await open(browser, "/", 390);
+    const base = { name: "Alert checks: Checkout health", kind: "alert_eval", hash: "h", schedules: [{ type: "interval", everySec: 60 }], identity: { type: "service_identity", id: "si_abcdefghijklmnopqrstuvwxyz" } };
+    const old = { ...base, id: "job_old", state: "disabled", stateReason: "replaced by a new job" }, live = { ...base, id: "job_live", state: "active", nextRun: new Date(Date.now() + 60000).toISOString() };
+    await page.route(/\/v1\/jobs$/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [old, live], health: { state: "ok" } }) }));
+    await page.route(/\/v1\/jobs\/job_old$/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(old) }));
+    await page.route(/\/v1\/jobs\/job_old\/runs/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [] }) }));
+    await page.route(/\/v1\/service-identities\/si_/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ id: "si_abcdefghijklmnopqrstuvwxyz", name: "alert-eval" }) }));
+    await page.goto(srv.url + "/jobs");
+    await page.waitForSelector("html[data-ready]");
+    await expect(page.getByTestId("jb-ended-job_old")).toContainText("Ended: replaced by the job below");
+    const row = page.locator('[data-testid=jb-row][data-id=job_old]');
+    const a = await row.locator(".jb-name a").boundingBox(), k = await row.locator(".jb-kind").boundingBox();
+    expect(k.y, "the kind is under the title, not beside it").toBeGreaterThanOrEqual(a.y + a.height - 1);
+    await checkA11y(page, testInfo);
+    await page.goto(srv.url + "/jobs/job_old");
+    await page.waitForSelector("html[data-ready]");
+    await expect(page.getByTestId("state-reason")).toContainText("Ended: replaced by the job below");
+    await expect(page.getByTestId("open-live-job")).toBeVisible();
+    await expect(page.getByTestId("job")).toContainText("Service identity alert-eval");
+    await expect(page.getByTestId("job")).not.toContainText("si_abc");
+    await context.close();
+  });
+
   test("a load error is plain and offers Try again", async ({ browser }) => {
     const { page, context } = await open(browser, "/");
     await page.route("**/v1/jobs", (r) => r.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ code: "internal", message: "boom at pkg.fn /v1/jobs" }) }));

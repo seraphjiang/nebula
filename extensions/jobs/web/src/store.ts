@@ -24,6 +24,8 @@ export function createApi(ctx: ExtensionContext) {
   return {
     list: async (): Promise<{ items: Job[]; health: Health }> => { const j = await call<{ items?: Job[]; health?: Health }>("GET", "/v1/jobs"); return { items: j.items ?? [], health: j.health ?? { state: "ok" } }; },
     get: (id: string) => call<Job>("GET", job(id)),
+    /** The name of a service identity; null when the person may not read it. */
+    identityName: async (id: string): Promise<string | null> => { try { return (await call<{ name?: string }>("GET", "/v1/service-identities/" + encodeURIComponent(id))).name ?? null; } catch { return null; } },
     runs: async (id: string, cursor?: string | null): Promise<{ items: RunRec[]; nextCursor: string }> => {
       const j = await call<{ items?: RunRec[]; nextCursor?: string }>("GET", job(id) + "/runs?limit=25" + (cursor ? "&cursor=" + encodeURIComponent(cursor) : ""));
       return { items: j.items ?? [], nextCursor: j.nextCursor ?? "" };
