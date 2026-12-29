@@ -187,6 +187,8 @@ func runAPI(bin string, clients []int, d time.Duration) (*ApiResult, error) {
 		var path string
 		var do func() (string, []byte)
 		switch {
+		case op.Raw:
+			ep.Skipped = "file download (not a JSON answer)"
 		case op.SSE:
 			ep.Skipped = "streaming response (measured by load.agentStream)"
 		case op.Public:

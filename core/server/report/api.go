@@ -3,6 +3,8 @@ package report
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"strconv"
 	"strings"
 
 	"nebula.dev/nebula/core/server/apierr"
@@ -57,7 +59,47 @@ func (s *Service) Module() httpapi.Module {
 			if a.Format == FormatJSON {
 				ext = ".json"
 			}
-			return map[string]any{"artifact": a, "contentType": ContentType(a.Format), "filename": strings.TrimPrefix(a.ID, "ra_") + ext, "text": string(data)}, nil
+			name := "report-" + strings.TrimPrefix(a.ID, "ra_") + ext
+			// the file is written as it is: the type is fixed by the format, it is never rendered by the browser, never cached, never sniffed
+			return httpapi.Streamed(func(w http.ResponseWriter) {
+				h := w.Header()
+				h.Set("Content-Type", ContentType(a.Format))
+				h.Set("Content-Disposition", `attachment; filename="`+name+`"`)
+				h.Set("X-Content-Type-Options", "nosniff")
+				h.Set("Cache-Control", "no-store")
+				h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
+				h.Set("Content-Length", strconv.Itoa(len(data)))
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write(data)
+			}), nil
+		},
+		"getReportRun": func(ctx context.Context, r *httpapi.Request) (any, error) { return s.Run(ctx, r.Path["runId"]) },
+		"listReportDeliveries": func(ctx context.Context, r *httpapi.Request) (any, error) {
+			items, err := s.Deliveries(ctx, r.Path["runId"])
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"items": items}, nil
+		},
+		"listReportRecipientApprovals": func(ctx context.Context, r *httpapi.Request) (any, error) {
+			items, err := s.Approvals(ctx, r.Path["id"])
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"items": items}, nil
+		},
+		"approveReportRecipient": func(ctx context.Context, r *httpapi.Request) (any, error) {
+			var b struct {
+				Address string `json:"address"`
+				Days    int    `json:"days"`
+			}
+			if err := strictJSON(r.Body, &b); err != nil {
+				return nil, err
+			}
+			return s.ApproveRecipient(ctx, r.Path["id"], b.Address, b.Days)
+		},
+		"revokeReportRecipientApproval": func(ctx context.Context, r *httpapi.Request) (any, error) {
+			return nil, s.RevokeApproval(ctx, r.Path["id"], r.Path["approvalId"])
 		},
 	}}
 }

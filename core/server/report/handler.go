@@ -144,7 +144,7 @@ func (s *Service) run(ctx context.Context, j *scheduler.Job, r *scheduler.Run) (
 		return nil, fail("denied", "the report changed after the job was approved")
 	}
 	if a, err := s.db.artifactByRunKey(ctx, j.Tenant, r.RunKey); err == nil { // a retry after a crash: the artifact of this run key exists
-		return summary(a), nil
+		return s.finish(ctx, j, r, rep, a)
 	}
 	lim := s.limits(ctx, j.Tenant)
 	caps := Caps{RowCap: rep.Options.RowCap, ByteCap: lim.ByteCapDefault}
@@ -207,7 +207,7 @@ func (s *Service) run(ctx context.Context, j *scheduler.Job, r *scheduler.Run) (
 	}
 	if err := s.db.insertArtifact(ctx, a, sealed); err != nil {
 		if again, gerr := s.db.artifactByRunKey(ctx, j.Tenant, r.RunKey); gerr == nil {
-			return summary(again), nil
+			return s.finish(ctx, j, r, rep, again)
 		}
 		return nil, scheduler.Transient("storage", "the file could not be stored")
 	}
@@ -215,7 +215,22 @@ func (s *Service) run(ctx context.Context, j *scheduler.Job, r *scheduler.Run) (
 		_ = s.o.Audit.Record(ctx, audit.Entry{Action: "report.artifact", Target: "report/" + rep.ID, Tenant: j.Tenant, Actor: "scheduler", Outcome: "ok",
 			Detail: map[string]any{"run": r.ID, "artifact": a.ID, "sha256": a.SHA256, "rows": a.Rows, "bytes": a.Bytes, "truncated": a.Truncated}})
 	}
-	return summary(a), nil
+	return s.finish(ctx, j, r, rep, a)
+}
+
+// finish delivers the message of the run (once per recipient, see deliver) and answers with the summary. A delivery that must be tried again
+// makes the run retry; the file is already stored and is found again by its run key.
+func (s *Service) finish(ctx context.Context, j *scheduler.Job, r *scheduler.Run, rep *Report, a *Artifact) (any, error) {
+	a.RunKey = r.RunKey // the stored document does not carry it
+	m := summary(a)
+	counts, err := s.deliver(ctx, j, rep, a)
+	if counts != nil {
+		m["delivery"] = counts
+	}
+	if err != nil {
+		return m, err
+	}
+	return m, nil
 }
 
 func summary(a *Artifact) map[string]any {

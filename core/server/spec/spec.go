@@ -43,6 +43,9 @@ type Operation struct {
 	// SecretResponse (x-nebula-secret-response: true) marks an operation whose response carries a secret. Such a
 	// response is never stored for idempotent replay (S-031).
 	SecretResponse bool
+	// Raw (x-nebula-raw-response: true) marks an operation whose handler writes the response itself (a file download): it returns an
+	// httpapi.Streamed after every check passed, and answers with its own content type. Errors before that are the usual JSON errors.
+	Raw bool
 	// ScopeExplicit is true when the operation names x-nebula-scope itself instead of taking the method default.
 	ScopeExplicit bool
 	// Authz is the x-nebula-authz rule (nil when the operation has none; CheckAuthz reports it, S-032).
@@ -149,6 +152,7 @@ func (s *Spec) operation(path, method string, ov map[string]any, shared []any) (
 		}
 	}
 	op.SecretResponse, _ = ov["x-nebula-secret-response"].(bool)
+	op.Raw, _ = ov["x-nebula-raw-response"].(bool)
 	op.ExtToken, _ = ov["x-nebula-ext-token"].(bool)
 	op.Service, _ = ov["x-nebula-service"].(bool)
 	op.SessionOnly, _ = ov["x-nebula-session-only"].(bool)

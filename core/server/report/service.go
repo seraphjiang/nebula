@@ -70,6 +70,14 @@ type Config struct {
 	// Cipher seals artifacts at rest. Nil: no artifact is stored (fail closed).
 	Cipher Cipher
 	Redact *redact.Engine
+	// Notify sends the message of a delivery (notify.Service.SendCore). Nil: a report with a delivery records every recipient as failed.
+	Notify Sender
+	// Directory gives the address of a person (user recipients). Nil: user recipients are refused.
+	Directory Directory
+	// Policy is the allowlist of external recipients of the workspace (both lists empty by default). Nil: empty.
+	Policy func(ctx context.Context, tenantID string) Policy
+	// StepUp reports a recent confirmation of identity (nil: never, so approving an external recipient is refused at standard and strict).
+	StepUp func(ctx context.Context, p tenant.Principal) bool
 	// Level returns the security level of the workspace (nil: standard).
 	Level  func(ctx context.Context, tenantID string) string
 	Limits func(ctx context.Context, tenantID string) Limits
@@ -287,10 +295,23 @@ func (s *Service) resolve(ctx context.Context, tn, userID string, src Source) (R
 // and the options that change the bytes. A change of any of them is a change of the job that runs the report (R72-06).
 func contentHash(r *Report, res Resolved) string {
 	doc := map[string]any{"v": 1, "srcType": r.Source.Type, "srcId": r.Source.ID, "srcVersion": res.Version, "queries": res.Queries, "params": r.Source.Parameters,
-		"format": r.Format, "columns": r.Options.Columns, "rowCap": r.Options.RowCap, "timeRange": r.Options.TimeRange, "bom": r.Options.BOM}
+		"format": r.Format, "columns": r.Options.Columns, "rowCap": r.Options.RowCap, "timeRange": r.Options.TimeRange, "bom": r.Options.BOM, "delivery": deliveryDoc(r.Delivery)}
 	b, _ := json.Marshal(doc) // maps are marshalled with sorted keys
 	sum := sha256.Sum256(b)
 	return "sha256:" + b32.EncodeToString(sum[:])
+}
+
+// deliveryDoc is the delivery as the hash sees it: the channel and the sorted recipients, so a new recipient is a change that needs a new approval.
+func deliveryDoc(d *Delivery) any {
+	if d == nil {
+		return nil
+	}
+	rs := make([]string, 0, len(d.Recipients))
+	for _, r := range d.Recipients {
+		rs = append(rs, r.Kind+":"+lower(r.Value))
+	}
+	sort.Strings(rs)
+	return map[string]any{"channel": d.Channel, "recipients": rs}
 }
 
 func (s *Service) withHash(ctx context.Context, r *Report) (Resolved, error) {
@@ -323,9 +344,12 @@ func (s *Service) Create(ctx context.Context, sp Spec) (*Report, error) {
 	if err := s.validate(ctx, p.TenantID, &sp); err != nil {
 		return nil, err
 	}
+	if err := s.validateDelivery(ctx, p, "", sp.Delivery); err != nil {
+		return nil, err
+	}
 	now := s.o.Now()
 	r := &Report{ID: newID("rp_"), Tenant: p.TenantID, Name: sp.Name, Description: sp.Description, Owner: p.UserID, Source: sp.Source, Format: sp.Format,
-		Options: sp.Options, State: StateActive, Version: 1, CreatedAt: now, UpdatedAt: now}
+		Options: sp.Options, Delivery: normDelivery(sp.Delivery), State: StateActive, Version: 1, CreatedAt: now, UpdatedAt: now}
 	if _, err := s.withHash(ctx, r); err != nil {
 		return nil, mapSource(err)
 	}
@@ -426,8 +450,11 @@ func (s *Service) Update(ctx context.Context, id string, version int64, sp Spec)
 	if err := s.validate(ctx, p.TenantID, &sp); err != nil {
 		return nil, err
 	}
+	if err := s.validateDelivery(ctx, p, id, sp.Delivery); err != nil {
+		return nil, err
+	}
 	old := r.Version
-	r.Name, r.Description, r.Source, r.Format, r.Options = sp.Name, sp.Description, sp.Source, sp.Format, sp.Options
+	r.Name, r.Description, r.Source, r.Format, r.Options, r.Delivery = sp.Name, sp.Description, sp.Source, sp.Format, sp.Options, normDelivery(sp.Delivery)
 	r.State, r.StateReason, r.Version, r.UpdatedAt = StateActive, "", old+1, s.o.Now()
 	if _, err := s.withHash(ctx, r); err != nil {
 		return nil, mapSource(err)
@@ -570,4 +597,17 @@ func (s *Service) SetPending(ctx context.Context, tenantID, id, reason string) {
 	}
 }
 
-var _ = sort.Strings
+// normDelivery lowercases addresses and drops an empty delivery.
+func normDelivery(d *Delivery) *Delivery {
+	if d == nil || d.Channel == "" {
+		return nil
+	}
+	out := &Delivery{Channel: d.Channel}
+	for _, r := range d.Recipients {
+		if r.Kind == RecipientEmail {
+			r.Value = lower(r.Value)
+		}
+		out.Recipients = append(out.Recipients, r)
+	}
+	return out
+}

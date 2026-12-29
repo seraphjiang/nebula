@@ -129,6 +129,19 @@ test("the API wrapper: paths, idempotency keys, the hash of what was shown, enco
   for (const c of calls.slice(3)) assert.ok(c.headers["Idempotency-Key"], c.method + " " + c.path);
 });
 
+test("the link page of a delivered report: metadata call, file sentence, download through ctx.api", async () => {
+  assert.equal(M.reportFileText({ rows: 1204, bytes: 38912, format: "csv" }), "1,204 rows, 38 KB, CSV");
+  assert.equal(M.reportFileText({ rows: 1, bytes: 12, format: "json", truncated: true }), "1 row, 12 bytes, JSON, cut at the size limit");
+  const { ctx, calls } = fakeCtx(() => ({ status: 200, body: { reportName: "R", artifact: {} } }));
+  const api = S.createApi(ctx);
+  await api.reportRun("r_a/b");
+  assert.equal(calls[0].path, "/v1/report-runs/r_a%2Fb");
+  assert.equal(calls[0].method, "GET");
+  const bad = fakeCtx(() => ({ status: 404, body: { error: { code: "not_found", message: "no such report" } } }));
+  await assert.rejects(() => S.createApi(bad.ctx).downloadReport("r_1"), (e) => e.status === 404);
+  assert.equal(bad.calls[0].path, "/v1/report-runs/r_1/artifact");
+});
+
 test("an error body becomes an Error with status and code", async () => {
   const { ctx } = fakeCtx(() => ({ status: 409, body: { error: { code: "version_conflict", message: "changed" } } }));
   await assert.rejects(() => S.createApi(ctx).approve("j", "h"), (e) => e.status === 409 && e.code === "version_conflict");
