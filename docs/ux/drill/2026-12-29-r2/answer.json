@@ -1,0 +1,8 @@
+{
+  "service": "payment",
+  "cause": "payment service calls to the payment-gateway time out (card authorization failed: gateway timeout, retry budget exhausted), causing checkout order placement failures; checkout->payment 49% errors",
+  "first_bad": "08:34",
+  "at": "2026-12-29T09:04:26.952Z",
+  "actions": 30,
+  "ms": 77937
+}
