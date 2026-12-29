@@ -294,6 +294,7 @@ Scope source DEFAULT meant the spec default applied (S-032); since X38 the build
 | PATCH `/v1/alerting/rules/{id}` | updateAlertRule | write | explicit | no | resource | needs write; query on the data source; a changed query goes to review while the approved version runs |
 | DELETE `/v1/alerting/rules/{id}` | deleteAlertRule | write | explicit | no | resource | needs delete; history stays until retention |
 | GET `/v1/alerting/rules/{id}/instances` | listAlertInstances | read | explicit | tool | resource | needs read on the rule; label values only with query on the rule's data source |
+| GET `/v1/alerting/instances` | listFiringAlerts | read | explicit | tool | resource | lists only the firing instances of rules the caller may read (read on each rule); no label values |
 | GET `/v1/alerting/rules/{id}/history` | getAlertHistory | read | explicit | tool | resource | needs read on the rule; values and label values only with query on the rule's data source, otherwise masked |
 | POST `/v1/alerting/rules/{id}/instances/{fingerprint}/ack` | ackAlertInstance | write | explicit | no | resource | needs write on the rule; a flag on a firing alert, mutes nothing |
 | POST `/v1/alerting/groups/{id}/pause` | pauseAlertGroup | write | explicit | no | resource | needs write on the group; a reason and an end within the level maximum (C23); only an active group; audited |

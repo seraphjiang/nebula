@@ -125,6 +125,7 @@ export const RESOURCE = {
   getAlertRule: ["resource", "needs read; 404 otherwise"], updateAlertRule: ["resource", "needs write; query on the data source; a changed query goes to review while the approved version runs"],
   deleteAlertRule: ["resource", "needs delete; history stays until retention"],
   listAlertInstances: ["resource", "needs read on the rule; label values only with query on the rule's data source"],
+  listFiringAlerts: ["resource", "lists only the firing instances of rules the caller may read (read on each rule); no label values"],
   getAlertHistory: ["resource", "needs read on the rule; values and label values only with query on the rule's data source, otherwise masked"],
   ackAlertInstance: ["resource", "needs write on the rule; a flag on a firing alert, mutes nothing"],
   pauseAlertGroup: ["resource", "needs write on the group; a reason and an end within the level maximum (C23); only an active group; audited"],

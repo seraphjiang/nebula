@@ -157,6 +157,10 @@ func Module(s *alerting.Service) httpapi.Module {
 			}
 			return map[string]any{"items": items}, nil
 		},
+		"listFiringAlerts": func(ctx context.Context, r *httpapi.Request) (any, error) {
+			n, _ := strconv.Atoi(r.Query.Get("limit"))
+			return s.FiringInstances(ctx, n)
+		},
 		"getAlertHistory": func(ctx context.Context, r *httpapi.Request) (any, error) {
 			n, _ := strconv.Atoi(r.Query.Get("limit"))
 			items, err := s.History(ctx, r.Path["id"], n)

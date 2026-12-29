@@ -77,6 +77,7 @@ const tab = (page, name) => page.getByRole("tab", { name: new RegExp("^" + name)
 /** The states the evaluator would have written, served at the HTTP edge. */
 const mockStates = async (page, { masked = false } = {}) => {
   const seen = { acks: [] };
+  await page.route(/\/v1\/alerting\/instances\?/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [{ rule: "ar_x", fingerprint: "00000000000000a1", state: "firing", since: new Date(Date.now() - 20 * 60000).toISOString() }], truncated: false }) })); // R102-01: Home and the badge ask once
   await page.route(/\/v1\/alerting\/rules\/[^/]+\/instances$/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [
     { fingerprint: "00000000000000a1", state: "firing", since: new Date(Date.now() - 20 * 60000).toISOString(), labels: masked ? {} : { service: "checkout" }, masked },
     { fingerprint: "00000000000000a2", state: "pending", since: new Date(Date.now() - 2 * 60000).toISOString(), labels: { service: "payment" } },
@@ -205,7 +206,7 @@ test.describe("Alerting", () => {
     await expect(o.page.getByTestId("nav-alerting")).toHaveAttribute("aria-label", /^Alerting 1, 1 alert is firing/);
     await checkA11y(o.page, testInfo);
     // X25.p14-1: nothing firing and the group waits for approval: no all-clear, a warning with the way to the approval
-    await o.page.route(/\/v1\/alerting\/rules\/[^/]+\/instances$/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [] }) }));
+    await o.page.route(/\/v1\/alerting\/instances\?/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [], truncated: false }) }));
     await o.page.goto(srv.url + "/");
     await o.page.waitForSelector("html[data-ready]");
     await expect(o.page.getByTestId("home-firing")).toHaveText("Nothing is being checked yet: 1 group waits for approval");
@@ -213,7 +214,7 @@ test.describe("Alerting", () => {
     await expect(o.page.getByTestId("nav-alerting-firing")).toHaveText("!");
     await expect(o.page.getByTestId("nav-alerting-firing")).toHaveAttribute("title", /wait.* for approval/);
     await checkA11y(o.page, testInfo);
-    await o.page.route(/\/v1\/alerting\/rules(\?.*)?$/, (r) => r.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ code: "forbidden", message: "no" }) }));
+    await o.page.route(/\/v1\/alerting\/groups(\?.*)?$/, (r) => r.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ code: "forbidden", message: "no" }) }));
     await o.page.goto(srv.url + "/");
     await o.page.waitForSelector("html[data-ready]");
     await o.page.waitForTimeout(800);
@@ -408,14 +409,16 @@ test.describe("Alerting", () => {
     await go(o, "/alerting");
     await expect(o.page.getByTestId("changes-coverage")).toHaveText("Changes for all services");
     await expect(o.page.getByTestId("changes-service").locator("option")).toHaveText(["All services", "checkout", "payment"]);
-    // R101-05: more rules than Home asks, or a list that cannot be read, is never the ok all-clear
-    await o.page.route(/\/v1\/alerting\/rules$/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: Array.from({ length: 150 }, (_, i) => ({ ...seed.rule, id: "ar_" + String(i).padStart(26, "a") })) }) }));
-    await o.page.route(/\/v1\/alerting\/rules\/[^/]+\/instances$/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [] }) }));
+    // R101-05, R102-01: a cut-short or unreadable aggregate answer is never the ok all-clear, and Home asks once, not once per rule
+    const perRule = [];
+    o.page.on("request", (q) => { if (/\/v1\/alerting\/rules\/[^/]+\/instances$/.test(q.url())) perRule.push(q.url()); });
+    await o.page.route(/\/v1\/alerting\/instances\?/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [], truncated: true }) }));
     await o.page.goto(srv.url + "/");
     await o.page.waitForSelector("html[data-ready]");
-    await expect(o.page.getByTestId("home-firing")).toHaveText("No alerts are firing in the first 100 of 150 rules");
+    await expect(o.page.getByTestId("home-firing")).toHaveText("Not all firing alerts could be listed");
     await expect(o.page.getByTestId("home-firing")).toHaveAttribute("data-tone", "warning");
-    await o.page.route(/\/v1\/alerting\/rules\/[^/]+\/instances$/, (r) => r.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ code: "internal", message: "The data source is down" }) }));
+    expect(perRule).toEqual([]);
+    await o.page.route(/\/v1\/alerting\/instances\?/, (r) => r.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ code: "internal", message: "The data source is down" }) }));
     await o.page.goto(srv.url + "/");
     await o.page.waitForSelector("html[data-ready]");
     await expect(o.page.getByTestId("home-firing")).toContainText("Could not check what is firing");

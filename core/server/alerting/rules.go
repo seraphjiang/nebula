@@ -342,6 +342,64 @@ type InstanceView struct {
 	Ack         *Ack              `json:"ack,omitempty"`
 }
 
+// FiringView is one firing instance in the aggregate read. It carries no label values: it answers "what is firing", not "why".
+type FiringView struct {
+	Rule        string    `json:"rule"`
+	Fingerprint string    `json:"fingerprint"`
+	State       State     `json:"state"`
+	Since       time.Time `json:"since"`
+}
+
+// FiringList is the answer of FiringInstances; Truncated is true when more matched than are listed, so the reader must not call it complete.
+type FiringList struct {
+	Items     []FiringView `json:"items"`
+	Truncated bool         `json:"truncated"`
+}
+
+const (
+	firingDefault = 500
+	firingMax     = 1000
+	firingScan    = 5000 // rows read before the rule filter; reaching it also sets Truncated
+)
+
+// FiringInstances lists the firing instances of the rules the caller may read in one read (R102-01), instead of one list per rule.
+func (s *Service) FiringInstances(ctx context.Context, limit int) (*FiringList, error) {
+	p, err := person(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if s.o.Authz == nil {
+		return nil, apierr.Internal()
+	}
+	if limit < 1 || limit > firingMax {
+		limit = firingDefault
+	}
+	items, err := s.o.Authz.Filter(ctx, authz.FromTenant(p), authz.Read, authz.AlertRuleType)
+	if err != nil {
+		return nil, apierr.Internal()
+	}
+	ok := map[string]bool{}
+	for _, it := range items {
+		ok[it.ID] = true
+	}
+	xs, err := s.db.firingInstances(ctx, p.TenantID, firingScan+1)
+	if err != nil {
+		return nil, apierr.Internal()
+	}
+	out := &FiringList{Items: []FiringView{}, Truncated: len(xs) > firingScan}
+	for _, x := range xs {
+		if !ok[x.Rule] {
+			continue
+		}
+		if len(out.Items) >= limit {
+			out.Truncated = true
+			break
+		}
+		out.Items = append(out.Items, FiringView{Rule: x.Rule, Fingerprint: x.Fingerprint, State: x.State, Since: x.Since})
+	}
+	return out, nil
+}
+
 // Instances lists the instances of a rule the caller may read.
 func (s *Service) Instances(ctx context.Context, ruleID string) ([]InstanceView, error) {
 	p, err := person(ctx)

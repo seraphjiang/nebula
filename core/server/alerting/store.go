@@ -393,6 +393,26 @@ func (d *db) instances(ctx context.Context, tn, rule string) ([]Instance, error)
 	return out, rows.Err()
 }
 
+// firingInstances reads firing instances of a tenant, oldest rule first; at most max rows (the caller asks for one more than it shows).
+func (d *db) firingInstances(ctx context.Context, tn string, max int) ([]Instance, error) {
+	rows, err := d.QueryContext(ctx, `SELECT rule,fp,since FROM al_instance WHERE tenant=? AND state=? ORDER BY rule,fp LIMIT ?`, tn, string(StateFiring), max)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Instance
+	for rows.Next() {
+		var x Instance
+		var since int64
+		if err := rows.Scan(&x.Rule, &x.Fingerprint, &since); err != nil {
+			return nil, err
+		}
+		x.State, x.Since = StateFiring, fromMS(since)
+		out = append(out, x)
+	}
+	return out, rows.Err()
+}
+
 func putInstance(ctx context.Context, tx *sql.Tx, tn string, x Instance, seen time.Time) error {
 	lb, _ := json.Marshal(x.Labels)
 	by, at, note := "", int64(0), ""

@@ -536,3 +536,39 @@ func TestRetentionSweepAndDeleteGroup(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 }
+
+// R102-01: one read lists every firing instance the caller may read; a short limit says it is truncated; other tenants see nothing.
+func TestFiringInstancesInOneRead(t *testing.T) {
+	e := newEnv(t)
+	ed := editor("A", "ed", "prom")
+	_, r1 := e.running(ed, "api")
+	_, r2 := e.running(ed, "web")
+	ctx := context.Background()
+	for i, id := range []string{r1.ID, r2.ID} {
+		_, _ = e.svc.Observe(ctx, "A", id, "ev"+string(rune('a'+i)), []Obs{{Kind: ObsBreach, Value: 1, Labels: map[string]string{"team": "core"}}}, e.now)
+	}
+	_, _ = e.svc.Observe(ctx, "A", r2.ID, "evz", []Obs{{Kind: ObsOK, Labels: map[string]string{"team": "other"}}}, e.now)
+	for _, id := range []string{r1.ID, r2.ID} {
+		if err := e.w.Share(authz.FromTenant(ed), authz.Ref{Tenant: "A", Type: authz.AlertRuleType, ID: id}, authz.KindUser, "alice", authz.Read); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := e.svc.FiringInstances(as(viewer("A", "alice")), 0)
+	if err != nil || len(got.Items) != 2 || got.Truncated {
+		t.Fatalf("%+v %v", got, err)
+	}
+	for _, it := range got.Items {
+		if it.State != StateFiring {
+			t.Fatalf("only firing: %+v", it)
+		}
+	}
+	if got, err = e.svc.FiringInstances(as(viewer("A", "alice")), 1); err != nil || len(got.Items) != 1 || !got.Truncated {
+		t.Fatalf("a short limit must say truncated: %+v %v", got, err)
+	}
+	if got, err = e.svc.FiringInstances(as(viewer("B", "dan")), 0); err != nil || len(got.Items) != 0 || got.Truncated {
+		t.Fatalf("another tenant sees nothing: %+v %v", got, err)
+	}
+	if _, err = e.svc.FiringInstances(context.Background(), 0); err == nil {
+		t.Fatal("no caller, no answer")
+	}
+}
