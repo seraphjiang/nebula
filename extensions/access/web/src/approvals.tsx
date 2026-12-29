@@ -5,12 +5,13 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Alert, Badge, Button, Dialog, EmptyState, Skeleton } from "@nebula/ui";
 import { ErrorState } from "@nebula/ui/data";
+import { groupKind, groupLine } from "../../../_shared/src/group-state";
 import { HelpLink } from "../../../_shared/src/help-link";
-import { said, queryOf, identityLabel, ruleChange, sourceLabel, waiting, type AlertGroup, type AlertRule, type ApprovalsApi } from "./approvals-model";
+import { said, queryOf, identityLabel, ruleChange, sourceLabel, waiting, approvedText, type AlertGroup, type AlertRule, type ApprovalsApi } from "./approvals-model";
 
 type Names = { id: string; name: string }[];
 
-function ReviewDialog({ group, api, names, onClose, onDone }: { group: AlertGroup; api: ApprovalsApi; names?: Names; onClose: () => void; onDone: () => void }) {
+function ReviewDialog({ group, api, names, onClose, onDone }: { group: AlertGroup; api: ApprovalsApi; names?: Names; onClose: () => void; onDone: (g?: AlertGroup) => void }) {
   const [rules, setRules] = useState<AlertRule[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string>("");
@@ -25,7 +26,7 @@ function ReviewDialog({ group, api, names, onClose, onDone }: { group: AlertGrou
     api.check(group.id, group.hash).catch((e) => { const x = said(e); if (live && x.final) setBlocked(x.text); });
     return () => { live = false; };
   }, [group.id]);
-  const go = async () => { setBusy(true); setErr(""); try { await api.approve(group.id, group.hash); onDone(); } catch (e) { setErr(said(e).text); } finally { setBusy(false); } };
+  const go = async () => { setBusy(true); setErr(""); try { const done = await api.approve(group.id, group.hash); onDone(done); } catch (e) { setErr(said(e).text); } finally { setBusy(false); } };
   const a = group.approved;
   const diff = (now: string, before?: string) => (before && before !== now ? <span class="ac-note"> (approved before: {identityLabel(names, before)})</span> : null);
   const diffText = (now: string, before?: string) => (before && before !== now ? <span class="ac-note"> (approved before: {before})</span> : null);
@@ -35,7 +36,7 @@ function ReviewDialog({ group, api, names, onClose, onDone }: { group: AlertGrou
       <dl class="ac-facts" data-testid="approve-facts">
         <div><dt>Runs as</dt><dd>{identityLabel(names, group.identity)}{diff(group.identity, a?.identity)}</dd></div>
         <div><dt>Checks every</dt><dd>{group.interval}{diffText(group.interval, a?.interval)}</dd></div>
-        {a && <div><dt>Until you approve</dt><dd>The version approved before keeps running.</dd></div>}
+        {a && <div><dt>Until you approve</dt><dd>{groupKind(group) === "changed" ? "The version approved before keeps being checked." : "Nothing is checked."}</dd></div>}
       </dl>
       <h4 class="ac-h4">Queries that will run on their own ({rules?.length ?? "..."})</h4>
       {!rules ? <Skeleton lines={2} /> : rules.length ? (
@@ -75,12 +76,12 @@ export function Approvals({ api, names, focus, go }: { api: ApprovalsApi; names?
           <ul class="ac-plain" data-testid="approvals">{list.map((g) => (
             <li key={g.id} data-testid="approval" data-id={g.id} data-focus={String(g.id === focus)}>
               <div><strong>{g.name}</strong> <Badge tone="warning" dot>{g.approved ? "Changed, needs approval" : "New, needs approval"}</Badge>
-                <p class="ac-note">Runs as {identityLabel(names, g.identity)}, every {g.interval}, {g.rules.length} rule{g.rules.length === 1 ? "" : "s"}.{g.approved ? " The version approved before keeps running." : " Nothing is checked until you approve."}</p></div>
+                <p class="ac-note">Runs as {identityLabel(names, g.identity)}, every {g.interval}, {g.rules.length} rule{g.rules.length === 1 ? "" : "s"}.{" " + groupLine({ state: g.state, hash: g.hash, approvedHash: g.approvedHash, schedule: g.schedule }, g.name).text}</p></div>
               <Button size="sm" onClick={() => { setDone(""); setOpen(g); }} aria-label={`Review and approve ${g.name}`} data-testid={`approve-${g.id}`}>Review and approve</Button>
             </li>))}</ul>
         )}
       <Alert tone="info"><span data-testid="approvals-jobs">Jobs that wait for approval are approved on the Jobs page. {go && <Button variant="ghost" size="sm" onClick={() => go("/jobs")} data-testid="approvals-jobs-go">Open Jobs</Button>}</span></Alert>
-      {open && <ReviewDialog group={open} api={api} names={names} onClose={() => setOpen(null)} onDone={() => { setDone(`"${open.name}" is approved. Its rules are checked from now on.`); setOpen(null); void load(); }} />}
+      {open && <ReviewDialog group={open} api={api} names={names} onClose={() => setOpen(null)} onDone={(g) => { setDone(g ? approvedText(g) : `"${open.name}" is approved.`); setOpen(null); void load(); }} />}
     </div>
   );
 }

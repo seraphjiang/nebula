@@ -16,15 +16,15 @@ const ok = { id: "g1", state: "active", hash: "h", approvedHash: "h", rules: ["r
 test("an unapproved group is not an all-clear", async () => {
   const s = await F.alertState(mk([{ id: "g", state: "pending_review", hash: "h", rules: ["r"] }], []));
   assert.deepEqual([s.waiting, s.checked, s.firing], [1, 0, 0]);
-  const l = F.alertLine(s); assert.match(l.text, /^Nothing is being checked yet: 1 group waits for approval$/); assert.equal(l.link, "approvals"); assert.equal(l.tone, "warning");
+  const l = F.alertLine(s); assert.match(l.text, /^Not checked: this group waits for its first approval\. Approve it in Access\.$/); assert.equal(l.link, "approvals"); assert.equal(l.tone, "warning");
 });
 test("the all-clear is said only when every group is scheduled", async () => {
   assert.equal(F.alertLine(await F.alertState(mk([ok], []))).text, "No alerts are firing");
   const l = F.alertLine(await F.alertState(mk([ok, { ...ok, id: "g2", schedule: { state: "not_scheduled" } }], [])));
-  assert.match(l.text, /^No alerts are firing in what is checked; 1 group paused or without a job$/);
-  assert.match(F.alertLine(await F.alertState(mk([ok, { id: "g3", state: "pending_review", hash: "h2" }], []))).text, /1 group waits for approval/);
+  assert.match(l.text, /^No alerts are firing in what is checked\. Not checked: no job runs this group\./);
+  assert.match(F.alertLine(await F.alertState(mk([ok, { id: "g3", state: "pending_review", hash: "h2" }], []))).text, /waits for its first approval/);
   assert.match(F.alertLine(await F.alertState(mk([]))).text, /no alert group yet/);
-  assert.match(F.alertLine(await F.alertState(mk([{ ...ok, state: "paused" }]))).text, /paused or have no job/);
+  assert.match(F.alertLine(await F.alertState(mk([{ ...ok, state: "paused" }]))).text, /^Paused: this group is not checked until someone resumes it\.$/);
 });
 test("firing is said first, with what is not checked", async () => {
   const s = await F.alertState(mk([ok, { id: "g3", state: "pending_review", hash: "h2" }], ["r1"]));
@@ -49,7 +49,7 @@ test("R101-05 and R102-01: a truncated or failed read is never an all-clear", as
 });
 
 // X25.p15-2, p15-3: one answer for every group state. Home (shell/firing.ts) and the Alerting page (extensions/alerting model) agree on whether anything is checked,
-// and neither says "No alerts are firing" / "the approved version keeps running" when it is not so.
+// and neither says "No alerts are firing" / "the approved version keeps being checked" when it is not so.
 const outM = join(mkdtempSync(join(tmpdir(), "alm-")), "model.mjs");
 await build({ entryPoints: [join(root, "extensions/alerting/web/src/model.ts")], outfile: outM, bundle: true, format: "esm", platform: "node", logLevel: "silent" });
 const M = await import(pathToFileURL(outM).href);
@@ -58,7 +58,11 @@ const rule = { id: "ar_1", group: "ag_1", name: "R", state: "active" };
 const MATRIX = [
   // name, group, instances, checks (anything is checked), keepsRunning (the banner may say the approved version keeps running)
   ["never approved", { state: "pending_review" }, [], false, false],
-  ["in review after a bounce (same hash)", { state: "pending_review", approvedHash: "h" }, [], false, false],
+  ["in review after a bounce (same hash), job not scheduled", { state: "pending_review", approvedHash: "h" }, [], false, false],
+  ["identity or interval changed (pending_review), the approved job is scheduled", { state: "pending_review", approvedHash: "old", schedule: { state: "scheduled" } }, [], true, true],
+  ["pending_review and the job is waiting", { state: "pending_review", approvedHash: "old", schedule: { state: "waiting", reason: "The job waits for approval." } }, [], false, false],
+  ["a rule edit leaves the group active but the job waits", { state: "active", approvedHash: "old", schedule: { state: "waiting" } }, [], false, false],
+  ["a rule edit leaves the group active but the job is paused", { state: "active", approvedHash: "old", schedule: { state: "paused" } }, [], false, false],
   ["a change waits, the approved version runs", { state: "active", approvedHash: "old", schedule: { state: "scheduled" } }, [], true, true],
   ["approved and running", { state: "active", approvedHash: "h", schedule: { state: "scheduled" } }, [], true, false],
   ["could not check", { state: "active", approvedHash: "h", schedule: { state: "scheduled" } }, [{ rule: "ar_1", state: "error" }], false, false],
@@ -85,8 +89,8 @@ for (const [name, g, inst, checks, keeps] of MATRIX) {
     if (failedRules) { assert.notEqual(line.tone, "ok", "Home gives no all-clear for a rule that could not be checked"); assert.notEqual(line.text, "No alerts are firing"); assert.equal(home.unchecked, failedRules); return; }
     if (!checks || M.needsApproval(group)) { assert.notEqual(line.text, "No alerts are firing", "Home gives no all-clear"); assert.notEqual(line.tone, "ok"); }
     else assert.equal(line.text, "No alerts are firing");
-    assert.equal(home.checked > 0, checks && !M.needsApproval(group), "Home agrees with the page about what is checked (a waiting change is not counted)");
-    assert.ok(!/keeps running/.test(line.text));
+    assert.equal(home.checked > 0, checks, "Home agrees with the page about what is checked");
+    assert.equal(/keeps being checked/.test(line.text), keeps, "Home says the approved version keeps being checked only when it is true");
   });
 }
 
@@ -115,4 +119,76 @@ test("X25.p15-11: a rule that could not be checked is never an all-clear, with o
   const loud = F.alertLine(await F.alertState(mk([ok], ["r1"], { unchecked: 1 })));
   assert.equal(loud.tone, "danger"); assert.match(loud.text, /^1 alert is firing; 1 rule could not be checked$/);
   assert.equal(F.alertLine(await F.alertState(mk([ok], [], { unchecked: 0 }))).text, "No alerts are firing");
+});
+
+// X25.p16-2: every group state, every screen. One sentence per state: the Rules row, Home, the Jobs list and the approval answer read it from the same table.
+const outG = join(mkdtempSync(join(tmpdir(), "gs-")), "gs.mjs");
+await build({ entryPoints: [join(root, "extensions/_shared/src/group-state.ts")], outfile: outG, bundle: true, format: "esm", platform: "node", logLevel: "silent" });
+const outJ = join(mkdtempSync(join(tmpdir(), "jm-")), "jm.mjs");
+await build({ entryPoints: [join(root, "extensions/jobs/web/src/model.ts")], outfile: outJ, bundle: true, format: "esm", platform: "node", logLevel: "silent" });
+const outA = join(mkdtempSync(join(tmpdir(), "am-")), "am.mjs");
+await build({ entryPoints: [join(root, "extensions/access/web/src/approvals-model.ts")], outfile: outA, bundle: true, format: "esm", platform: "node", logLevel: "silent" });
+const STATES = {
+  never: { state: "pending_review" },
+  review: { state: "pending_review", approvedHash: "h" },
+  changed: { state: "active", approvedHash: "old", schedule: { state: "scheduled" } },
+  running: { state: "active", approvedHash: "h", schedule: { state: "scheduled" } },
+  jobwaits: { state: "active", approvedHash: "h", schedule: { state: "waiting" } },
+  jobpaused: { state: "active", approvedHash: "h", schedule: { state: "paused" } },
+  unscheduled: { state: "active", approvedHash: "h", schedule: { state: "not_scheduled", reason: "The evaluation job is disabled, so nothing checks the rules." } },
+  unknown: { state: "active", approvedHash: "h", schedule: { state: "unknown" } },
+  paused: { state: "paused", approvedHash: "h" },
+  denied: { state: "denied" },
+};
+for (const [kind, st] of Object.entries(STATES)) {
+  test(`X25.p16-2: ${kind} reads the same on Rules, Home, Jobs and the approval answer`, async () => {
+    const G = await import(pathToFileURL(outG).href), J = await import(pathToFileURL(outJ).href), A = await import(pathToFileURL(outA).href);
+    const group = { ...base, name: "Service health", ...st };
+    assert.equal(G.groupKind(group), kind);
+    const line = G.groupLine(group, "Service health");
+    // Rules (and the Alerts banner, which prints this sentence for the group a job does not check)
+    assert.equal(M.groupState(group.state, group.schedule, group, "Service health").text, line.text);
+    // Home, one group, nothing firing: the same sentence, never the all-clear for a group that checks nothing
+    const home = F.alertLine(await F.alertState(mk([{ ...group, rules: ["r1"] }])));
+    if (line.checks && kind === "running") assert.equal(home.text, "No alerts are firing");
+    else assert.ok(home.text.includes(line.text), `Home: ${home.text}`);
+    if (!line.checks) assert.equal(home.tone === "ok", false);
+    // The Rules row offers Pause only while something checks the group
+    assert.equal(M.groupChecks(group), line.checks);
+    // Approval answer: "being checked" only when the server says the job is scheduled
+    const said = A.approvedText({ ...group, id: "ag_1", hash: "h", interval: "1m", identity: "si", rules: [], approvedHash: "h", ...(kind === "running" || kind === "changed" ? { schedule: { state: "scheduled" } } : { schedule: st.schedule }) });
+    if (["running", "changed"].includes(kind)) assert.match(said, /is approved and is being checked\.$/); else if (st.schedule) assert.ok(!/being checked/.test(said) && said.includes("Not checked") || kind === "unknown", said);
+  });
+}
+test("X25.p16-2: the Jobs list says the same thing for an alert job that waits", async () => {
+  const G = await import(pathToFileURL(outG).href), J = await import(pathToFileURL(outJ).href);
+  const a = J.attention([{ id: "job_1", name: "Alert rules", kind: "alert.evaluate", state: "pending_review", hash: "h" }]);
+  assert.equal(a[0].why, G.groupLine({ state: "active", schedule: { state: "waiting" } }).text);
+  assert.equal(a[0].action, "approve");
+});
+
+test("X25.p16-9: a query rate refusal reads plainly, with no token or header", async () => {
+  const P = await import(pathToFileURL(outD).href);
+  const t = P.humanError(new Error("this token exceeded its query rate of 120 per minute. Retry after the time in the Retry-After header.")).summary;
+  assert.equal(t, "Too many queries from this workspace in the last minute. Wait a few seconds and try again.");
+  assert.ok(!/token|header/i.test(t));
+});
+
+// X25.p16-2 follow-up (the evaluator runs only the approved version while the group is approved and its job scheduled, core/server/alerting/eval.go):
+// a waiting change says the approved version keeps being checked only then; every other state says nothing keeps running and carries the job's own reason.
+test("X25.p16-2: 'keeps being checked' is said only for an approved group with a scheduled job; the job's reason is used when nothing runs", async () => {
+  const outG = join(mkdtempSync(join(tmpdir(), "gst-")), "gs.mjs");
+  await build({ entryPoints: [join(root, "extensions/_shared/src/group-state.ts")], outfile: outG, bundle: true, format: "esm", platform: "node", logLevel: "silent" });
+  const S = await import(pathToFileURL(outG).href);
+  const t = (g) => S.groupLine(g, "Checkout").text;
+  assert.match(t({ state: "active", hash: "b", approvedHash: "a", schedule: { state: "scheduled" } }), /keeps being checked.*not checked until approved/);
+  assert.match(t({ state: "pending_review", hash: "b", approvedHash: "a", schedule: { state: "scheduled" } }), /keeps being checked/);
+  for (const g of [
+    { state: "pending_review", hash: "b" },
+    { state: "pending_review", hash: "b", approvedHash: "a", schedule: { state: "paused" } },
+    { state: "active", hash: "b", approvedHash: "a", schedule: { state: "waiting" } },
+    { state: "active", hash: "b", approvedHash: "a", schedule: { state: "not_scheduled", reason: "Its job ended." } },
+  ]) assert.doesNotMatch(t(g), /keeps being checked|keeps running/, JSON.stringify(g));
+  assert.match(t({ state: "active", hash: "a", approvedHash: "a", schedule: { state: "not_scheduled", reason: "Its job ended" } }), /Its job ended\./);
+  assert.match(t({ state: "pending_review", hash: "a", schedule: { state: "not_scheduled", reason: "No job yet" } }), /No job yet\./);
 });

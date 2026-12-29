@@ -150,7 +150,10 @@ test.describe("Access: approvals of alert groups", () => {
     const o = await open(browser, "/access/approvals");
     const row = o.page.locator(`[data-testid=approval][data-id="${groups.first.id}"]`);
     await expect(row).toContainText("Changed, needs approval");
-    await expect(row).toContainText("The version approved before keeps running");
+    // the server decides whether the approved version still runs (job scheduled): the sentence follows its answer, and says "keeps being checked" only then
+    const sched = (await api("GET", "/v1/alerting/groups/" + groups.first.id)).json.schedule?.state;
+    if (sched === "scheduled") await expect(row).toContainText("the approved version keeps being checked");
+    else { await expect(row).toContainText("needs to be approved again"); await expect(row).not.toContainText("keeps being checked"); }
     await o.page.getByTestId(`approve-${groups.first.id}`).click();
     await expect(o.page.getByTestId("approve-facts")).toContainText("approved before: 1m");
     await o.context.close();

@@ -10,7 +10,7 @@ import { ChangesStrip } from "../../../_shared/src/changes-strip";
 import { windowAround } from "../../../_shared/src/changes";
 import { logsLink, tracesLink } from "../../../_shared/src/links-lite";
 import {
-  ATTENTION, FOR_CHOICES, OP_CHOICES, REDUCE_CHOICES, SEVERITY, SILENCE_HOURS, WINDOW_CHOICES, checkPause, checkRule, checkSilence, conditionText, emptyRule, groupState, instanceState, whyNotChecked, keepsRunning, coverage, groupChecks, INTERVALS, alertIdentities, checkGroup, newRuleOff, identityLabel, alertService, beganAt, onsetOf, type Identity,
+  ATTENTION, FOR_CHOICES, OP_CHOICES, REDUCE_CHOICES, SEVERITY, SILENCE_HOURS, WINDOW_CHOICES, checkPause, checkRule, checkSilence, conditionText, emptyRule, groupState, instanceState, whyNotChecked, keepsRunning, coverage, cannotQuery, groupChecks, groupKind, groupLine, INTERVALS, alertIdentities, checkGroup, newRuleOff, identityLabel, alertService, beganAt, onsetOf, type Identity,
   labelsText, needsApproval, prefill, queryText, ruleInput, ruleState, said, stamp, until, type AlertEvent, type Can, type Group, type Instance, type Rule, type RuleForm, type Said, type Silence,
 } from "./model";
 import type { Api } from "./store";
@@ -103,16 +103,32 @@ function AlertsTab({ data, can, api, reload, go, toTab }: { data: Data; can: Can
   const firingFirst = data.instances.filter((i) => i.state === "firing" && Number.isFinite(Date.parse(i.since))).sort((a, b) => Date.parse(a.since) - Date.parse(b.since))[0];
   const cov = coverage(data.groups, data.rules, data.instances);
   const stopped = new Set(data.groups.filter((g) => !groupChecks(g)).map((g) => g.id)); // X25.p15-3: rows of a group nothing checks are from its last check
+  const aff = data.groups.find((g) => ["jobwaits", "jobpaused", "unscheduled", "unknown"].includes(groupKind(g))); // X25.p16-2: the shared sentence of the group a job does not check
+  const affLine = aff ? groupLine(aff, aff.name) : null;
   const quiet = cov.kind === "ok" ? "Nothing is firing." : cov.kind === "failing" ? "Nothing is firing among the rules that could be checked." : cov.kind === "partial" ? "Nothing is firing among the rules that are checked." : "Nothing is being checked yet.";
+  if (cov.kind === "none" && !data.instances.length) return ( // X25.p16-5: the first screen says it once, with the three first steps, and offers no filter for a list that is empty
+    <div class="al-stack" data-testid="tab-alerts">
+      <div data-testid="coverage" data-kind="none">
+        <EmptyState icon="alert-triangle" title="No alerts to watch yet" description="Nothing is being checked because there is no rule group. Three steps set it up:"
+          actions={<Button size="sm" onClick={() => toTab("rules")} data-testid="coverage-rules">Create a group on the Rules tab</Button>} />
+        <ol class="al-steps" data-testid="coverage-text">
+          <li>{can.admin ? <>Make a service identity for alerts that may run queries. <Button variant="ghost" size="sm" onClick={() => go("/access/identities")} data-testid="coverage-identity">Open Access</Button></> : "Ask an administrator for a service identity for alerts that may run queries."}</li>
+          <li>Make a rule group that runs as it, then add a rule to the group.</li>
+          <li>{can.admin ? "Approve the group in Access." : "An administrator approves the group in Access."}</li>
+        </ol>
+      </div>
+    </div>
+  );
   return (
     <div class="al-stack" data-testid="tab-alerts">
       {(cov.kind !== "ok" || cov.failing > 0) && (
         <div data-testid="coverage" data-kind={cov.kind}>
-          <Alert tone="warning" title={cov.kind === "none" ? "No rule group exists, so nothing is being checked" : cov.kind === "waiting" ? `${cov.waiting.length === 1 ? "A group waits" : cov.waiting.length + " groups wait"} for approval, so nothing is being checked` : cov.kind === "partial" ? (keepsRunning(cov.waiting, cov.failingGroups) ? `${cov.waiting.length === 1 ? "A change waits" : cov.waiting.length + " changes wait"} for approval; the approved version keeps running` : `${cov.waiting.length === 1 ? "A group waits" : cov.waiting.length + " groups wait"} for approval; its rules are not checked yet`) : cov.kind === "paused" ? "Every group is paused, so nothing is being checked" : cov.kind === "jobpaused" ? "The checks are paused, so nothing is being checked and the alerts shown may be out of date" : cov.kind === "unscheduled" ? "A group is approved but not scheduled, so nothing is being checked" : cov.kind === "failing" ? `${cov.failing === 1 ? "A rule" : cov.failing + " rules"} could not be checked` : "No rule is being checked yet"}
+          <Alert tone="warning" title={cov.kind === "none" ? "No rule group exists, so nothing is being checked" : cov.kind === "waiting" ? `${cov.waiting.length === 1 ? "A group waits" : cov.waiting.length + " groups wait"} for approval, so nothing is being checked` : cov.kind === "partial" ? (keepsRunning(cov.waiting, cov.failingGroups) ? `${cov.waiting.length === 1 ? "A change waits" : cov.waiting.length + " changes wait"} for approval; the approved version keeps running` : `${cov.waiting.length === 1 ? "A group waits" : cov.waiting.length + " groups wait"} for approval; its rules are not checked yet`) : cov.kind === "paused" ? "Every group is paused, so nothing is being checked" : cov.kind === "jobpaused" ? "The checks are paused, so nothing is being checked and the alerts shown may be out of date" : cov.kind === "unscheduled" || cov.kind === "jobwaits" ? "A group is approved but nothing checks it yet, so nothing is being checked" : cov.kind === "failing" ? `${cov.failing === 1 ? "A rule" : cov.failing + " rules"} could not be checked` : "No rule is being checked yet"}
             actions={cov.kind === "none" || cov.kind === "empty" ? <Button size="sm" variant="outline" onClick={() => toTab("rules")} data-testid="coverage-rules">{cov.kind === "none" ? "Create a group on the Rules tab" : "Go to Rules"}</Button>
               : cov.kind === "jobpaused" ? <Button size="sm" onClick={() => go("/jobs")} data-testid="coverage-resume">Resume on the Jobs page</Button>
+              : cov.kind === "jobwaits" || cov.kind === "unscheduled" ? <Button size="sm" onClick={() => go("/jobs")} data-testid="coverage-jobs">Open Jobs</Button>
               : cov.waiting.length ? (can.admin ? <Button size="sm" onClick={() => go(`/access/approvals?group=${encodeURIComponent(cov.waiting[0].id)}`)} data-testid="coverage-approve">Review and approve in Access</Button> : <Button size="sm" variant="outline" onClick={() => toTab("rules")} data-testid="coverage-rules">See the groups</Button>) : <Button size="sm" variant="outline" onClick={() => toTab("rules")} data-testid="coverage-rules">Go to Rules</Button>}>
-            <span data-testid="coverage-text">{cov.failing > 0 && cov.kind !== "failing" ? `${cov.failing === 1 ? "One rule" : cov.failing + " rules"} could not be checked; see the rows below. ` : ""}{cov.kind === "none" ? "Alert rules live in groups, and a group has to be approved before it runs. Create a group, add a rule, then have an administrator approve it." : cov.waiting.length ? `${keepsRunning(cov.waiting, cov.failingGroups) ? `Until a person approves ${cov.waiting.length === 1 ? "the change" : "the changes"}, the version approved before keeps running and can still fire; the new version is not checked.` : `Until a person approves ${cov.waiting.length === 1 ? "it" : "them"}, these rules are not checked and nothing can fire.`} ${can.admin ? "You can approve in Access." : "Only an administrator can approve: ask one."}` : cov.kind === "paused" ? "Resume a group on the Rules tab to start checking again." : cov.kind === "jobpaused" ? "The job that checks the rules is paused. Resume it on the Jobs page; approving the group again is not needed." : cov.kind === "unscheduled" ? "The group says why on the Rules tab. Approving it again in Access sets up the job that checks it." : cov.kind === "failing" ? "The query failed or was refused. The rows below say what to check; what they show is from the last check that worked." : "Add a rule to a group on the Rules tab. Rules in drafts are never checked."}</span>
+            <span data-testid="coverage-text">{cov.failing > 0 && cov.kind !== "failing" ? `${cov.failing === 1 ? "One rule" : cov.failing + " rules"} could not be checked; see the rows below. ` : ""}{cov.kind === "none" ? "Alert rules live in groups, and a group has to be approved before it runs. Create a group, add a rule, then have an administrator approve it." : cov.waiting.length ? `${cov.waiting.map((g) => groupLine(g, g.name).text).slice(0, 3).join(" ")}${cov.waiting.length > 3 ? ` ${cov.waiting.length - 3} more groups wait too.` : ""} ${can.admin ? "" : "Only an administrator can approve: ask one."}`: cov.kind === "paused" ? "Resume a group on the Rules tab to start checking again." : cov.kind === "jobpaused" || cov.kind === "unscheduled" || cov.kind === "jobwaits" ? (affLine?.text ?? "")  : cov.kind === "failing" ? "The query failed or was refused. The rows below say what to check; what they show is from the last check that worked." : "Add a rule to a group on the Rules tab. Rules in drafts are never checked."}</span>
           </Alert>
         </div>)}
       {firingFirst && (() => { // X25.p14-9: with alerts of several services firing, the strip asks every service and offers each one; one service when only one fires
@@ -188,7 +204,7 @@ function RuleDialog({ groups, api, start, admin, go, onClose, onDone }: { groups
   const at = (k: string) => (err?.field === k ? err.text : undefined);
   return (
     <Dialog open onClose={onClose} title="New alert rule" description="A rule watches one query and says when it is bad. Check it first: the server looks it over and nothing is saved. Who gets told is decided by the routing policy, not by the rule."
-      actions={<><Button variant="ghost" onClick={onClose} disabled={!!busy}>Cancel</Button><Button variant="outline" loading={busy === "check"} onClick={() => void run("check")} data-testid="rule-check">Check rule</Button><Button loading={busy === "create"} disabled={!checked} onClick={() => void run("create")} data-testid="rule-create">Create rule</Button></>}>
+      actions={<><Button variant="ghost" onClick={onClose} disabled={!!busy}>Cancel</Button><Button variant="outline" loading={busy === "check"} onClick={() => void run("check")} data-testid="rule-check">Check rule</Button>{!checked && <span class="al-note" id="al-create-why" data-testid="rule-create-why">Check the rule first.</span>}<Button loading={busy === "create"} disabled={!checked} aria-describedby={!checked ? "al-create-why" : undefined} onClick={() => void run("create")} data-testid="rule-create">Create rule</Button></>}>
       <div class="al-form" data-testid="rule-form">
         <Select label="Group" value={f.group} onChange={(e: Event) => set("group", (e.target as HTMLSelectElement).value)} error={at("group")} options={groups.map((g) => ({ value: g.id, label: g.name }))} data-testid="rule-group" />
         <Input label="Name" value={f.name} onInput={(e: Event) => set("name", (e.target as HTMLInputElement).value)} error={at("name")} maxLength={80} data-testid="rule-name" />
@@ -200,7 +216,7 @@ function RuleDialog({ groups, api, start, admin, go, onClose, onDone }: { groups
         <fieldset class="al-set"><legend>Alert when</legend>
           <div class="al-row">
             {f.op !== "absent" && <Select label="Measure" value={f.reduce} onChange={(e: Event) => set("reduce", (e.target as HTMLSelectElement).value)} options={REDUCE_CHOICES.map(([v, l]) => ({ value: v, label: l }))} data-testid="rule-reduce" />}
-            <Select label="The query" value={f.op} onChange={(e: Event) => set("op", (e.target as HTMLSelectElement).value)} options={OP_CHOICES.map(([v, l]) => ({ value: v, label: l }))} data-testid="rule-op" />
+            <Select label="Condition" value={f.op} onChange={(e: Event) => set("op", (e.target as HTMLSelectElement).value)} options={OP_CHOICES.map(([v, l]) => ({ value: v, label: l }))} data-testid="rule-op" />
             {f.op !== "absent" && <Input label="Limit" inputMode="decimal" value={f.value} onInput={(e: Event) => set("value", (e.target as HTMLInputElement).value)} error={at("value")} data-testid="rule-value" />}
           </div>
           <div class="al-row">
@@ -238,6 +254,7 @@ function GroupDialog({ api, go, onClose, onDone }: { api: Api; go: (path: string
         <Select label="Check" value={interval} onChange={(e: Event) => setInterval_((e.target as HTMLSelectElement).value)} options={INTERVALS.map(([v, l]) => ({ value: v, label: l }))} error={at("interval")} data-testid="group-interval" />
         {!ids ? <Skeleton lines={1} /> : ids.length ? <Select label="Runs as" hint="The checks use this identity's rights to read data, not yours." value={identity} onChange={(e: Event) => setIdentity((e.target as HTMLSelectElement).value)} error={at("identity")} options={[{ value: "", label: "Choose..." }, ...ids.map((i) => ({ value: i.id, label: i.name }))]} data-testid="group-identity" />
           : <div data-testid="group-no-identity"><Alert tone="warning" title="There is no service identity for alerts yet"><span>A group runs as a service identity made for alerts, with only the data sources its rules read. An administrator creates one in Access, with the purpose "alert". <Button variant="ghost" size="sm" onClick={() => go("/access/identities")} data-testid="group-go-access">Open Access</Button></span></Alert></div>}
+        {cannotQuery(ids?.find((i) => i.id === identity)) && <Alert tone="warning" title="This identity could never check a rule"><span data-testid="group-identity-cannot-query">{cannotQuery(ids?.find((i) => i.id === identity))}, so the rules of this group could never be checked. In Access, give it "Run queries" and the data sources its rules read, or choose another identity.</span></Alert>}
         {err && !err.field && <p class="al-err" role="alert" data-testid="group-error">{err.text}</p>}
       </div>
     </Dialog>
@@ -264,17 +281,17 @@ function RulesTab({ data, can, api, reload, openNew, go }: { data: Data; can: Ca
       {msg && <p class="al-ok" role="status" data-testid="rule-done">{msg}</p>}
       <Err e={err} id="rules-error" />
       {!data.groups.length ? <div data-testid="rules-empty"><EmptyState icon="alert-triangle" title="No rule groups yet" description={can.write ? "A group holds rules that are checked together on one schedule, as one service identity. Create the first one with New group." : "A group holds rules that are checked together on one schedule. A person with the right to change alerts creates it."} /></div> : data.groups.map((g) => {
-        const gs = groupState(g.state, g.schedule), rs = data.rules.filter((r) => r.group === g.id), need = needsApproval(g);
+        const gs = groupState(g.state, g.schedule, g, g.name), rs = data.rules.filter((r) => r.group === g.id), need = needsApproval(g);
         return (
           <section class="al-group" key={g.id} data-testid="group" data-id={g.id} data-state={g.state} aria-label={`Group ${g.name}`}>
             <div class="al-ghead">
               <div><h3 class="al-h3">{g.name}</h3><span class="al-sub">Every {g.interval}, runs as {identityLabel(idents, g.identity)}</span></div>
               <div class="al-acts"><Badge tone={gs.tone} dot>{gs.label}</Badge>
                 {can.admin && need && <Button size="sm" onClick={() => go(`/access/approvals?group=${encodeURIComponent(g.id)}`)} aria-label={`Review and approve in Access: ${g.name}`} data-testid={`approve-${g.id}`}>Review and approve in Access</Button>}
-                {can.write && g.state === "active" && <Button size="sm" variant="outline" onClick={() => setPause(g)} aria-label={`Pause ${g.name}`} data-testid={`pause-${g.id}`}>Pause</Button>}
+                {can.write && groupChecks(g) && <Button size="sm" variant="outline" onClick={() => setPause(g)} aria-label={`Pause ${g.name}`} data-testid={`pause-${g.id}`}>Pause</Button>}
                 {can.write && g.state === "paused" && <Button size="sm" variant="outline" onClick={() => void resume(g)} aria-label={`Resume ${g.name}`} data-testid={`resume-${g.id}`}>Resume</Button>}</div>
             </div>
-            <p class="al-note" data-testid="group-text">{g.state === "paused" ? `Paused ${g.pausedUntil ? until(g.pausedUntil) === "now" ? "(ending)" : "until " + stamp(g.pausedUntil) : ""}${g.pauseReason ? `: ${g.pauseReason}` : ""}.` : gs.text}{need && keepsRunning([g]) ? " A change is waiting for approval; the approved version keeps running." : ""}{g.lagging ? " The last check skipped queries because the workspace was over its evaluation budget." : ""}{need && !can.admin ? " An administrator has to approve." : ""}</p>
+            <p class="al-note" data-testid="group-text">{g.state === "paused" ? `Paused ${g.pausedUntil ? until(g.pausedUntil) === "now" ? "(ending)" : "until " + stamp(g.pausedUntil) : ""}${g.pauseReason ? `: ${g.pauseReason}` : ""}.` : gs.text}{g.lagging ? " The last check skipped queries because the workspace was over its evaluation budget." : ""}{need && !can.admin ? " An administrator has to approve." : ""}</p>
             {g.schedule?.state === "scheduled" && g.schedule.jobId && last[g.schedule.jobId] && <p class="al-note" data-testid="last-checked">Last checked {stamp(last[g.schedule.jobId])}.</p>}
             {need && can.admin && <p class="al-note" data-testid="approve-why">Approving is decided in Access, not here: it sets who the checks run as and lets the queries run on their own, so it needs you signed in as an administrator.</p>}
             {!rs.length ? <p class="al-note" data-testid="group-empty">No rules in this group yet.</p> : (

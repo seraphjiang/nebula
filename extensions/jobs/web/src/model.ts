@@ -6,6 +6,7 @@ export interface RunRec {
   id: string; jobId: string; class?: string; state: string; reason?: string; triggerSource?: string; scheduledFor?: string; attempt?: number; startedBy?: string;
   createdAt?: string; startedAt?: string; finishedAt?: string; nextAttemptAt?: string; errorCode?: string; errorMessage?: string; resultSummary?: string;
 }
+import { groupLine } from "../../../_shared/src/group-state";
 export interface Job {
   id: string; name: string; description?: string; kind: string; state: string; stateReason?: string; stateUntil?: string; hash: string; version?: number;
   schedules?: Schedule[]; identity?: { type?: string; id?: string }; binding?: { approvedBy?: string; approvedAt?: string; expiresAt?: string; level?: string };
@@ -175,7 +176,8 @@ export interface Attention { job: Job; why: string; action: "approve" | "open" }
 export function attention(jobs: Job[]): Attention[] {
   const out: Attention[] = [];
   for (const j of jobs) {
-    if (j.state === "pending_review") out.push({ job: j, why: reasonText(j.stateReason) || reasonText("pending_review"), action: j.stateReason === "binding_not_approved" || !j.stateReason ? "approve" : "open" });
+    if (j.state === "pending_review" && j.kind === "alert.evaluate") out.push({ job: j, why: groupLine({ state: "active", schedule: { state: "waiting" } }).text, action: "approve" }); // X25.p16-2: the same sentence as the Alerting, Access and Home screens
+    else if (j.state === "pending_review") out.push({ job: j, why: reasonText(j.stateReason) || reasonText("pending_review"), action: j.stateReason === "binding_not_approved" || !j.stateReason ? "approve" : "open" });
     else if (j.state === "expired") out.push({ job: j, why: reasonText("expired"), action: "open" });
     else if (j.state === "paused" && j.stateReason === "kind_missing") out.push({ job: j, why: reasonText("kind_missing"), action: "open" });
     else if (j.state === "active" && j.notScheduled) out.push({ job: j, why: "The clock did not take this job, so nothing will start it.", action: "open" });
