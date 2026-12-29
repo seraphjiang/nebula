@@ -1120,7 +1120,7 @@ Recommended order across the three: X43.2 and X43.3 first (so new services are b
 ### Reviewer pass 94 (2026-12-29)
 - [ ] R94-01 Access > Notifications: saving "Where alerts go" sends only receivers, routes and default, so it silently drops the escalation steps of an existing policy (versions kept, recoverable). Send the whole policy back (or merge) and show escalation read-only. Owner: UI lane.
 - [ ] R94-02 `ctx.api.fetch` to `/v1/notify/send` and `/v1/notify/deliveries` is not guarded by `notify:send` (only typed `ctx.notify` is): add the SDK host guard and a test. Owner: backend/SDK.
-- [ ] R94-03 (nit) an extension holding only `alerts:read` can read the routing policy (recipients) when an admin runs it; decide to require `access:admin` for the read, like the center reads.
+- [x] R94-03 (nit) an extension holding only `alerts:read` can read the routing policy (recipients) when an admin runs it; decide to require `access:admin` for the read, like the center reads.
 - [ ] R94-04..06 drill tooling (pointer-file recursive delete, service identity level on the player server, cause words include the service name): in lane drill-live, see X25.drill-1.
 
 ### On-call drill: baseline run 1 (2026-12-29, evidence docs/ux/drill/2026-12-29-r1/)
