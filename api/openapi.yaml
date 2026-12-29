@@ -3830,7 +3830,7 @@ components:
       properties:
         group: { type: string, pattern: "^ag_[a-z2-7]{26}$" }
         name: { type: string, minLength: 3, maxLength: 80 }
-        expr: { type: object, description: "{kind: query, datasource, query, params} or savedQuery or anomaly" }
+        expr: { type: object, description: "{kind: query, datasource, query, language (ppl, promql or sql, optional), params} or savedQuery or anomaly" }
         condition: { type: object, description: "{op, value, reduce, window} or {op: absent}" }
         for: { type: string }
         keepFiring: { type: string }

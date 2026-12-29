@@ -478,6 +478,11 @@ func (s *Service) Approved(ctx context.Context, tn, ruleID string) (Rule, bool, 
 // not in obs is read as no data for it. More series than the limit is one error state for the rule, never a silent truncation (ALR-S6). It
 // returns the changes that happened; each is already a row of the history.
 func (s *Service) Observe(ctx context.Context, tn, ruleID, evalID string, obs []Obs, now time.Time) ([]Change, error) {
+	// CH-A4: two rounds of one rule (a run that outlives the next occurrence) are applied one after the other, so the second reads the state the
+	// first wrote and a change is made, recorded and told once
+	mu := s.ruleLock(tn, ruleID)
+	mu.Lock()
+	defer mu.Unlock()
 	rule, running, err := s.Approved(ctx, tn, ruleID)
 	if err != nil {
 		return nil, err

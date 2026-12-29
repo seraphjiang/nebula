@@ -617,3 +617,43 @@ func TestOutboxHoldsOnlyWhatIsToBeSent(t *testing.T) {
 		t.Fatal("no notifier, no outbox")
 	}
 }
+
+// X34.2e-3: an inline rule may name its query language; it is part of the binding hash only when it is set (so rules written before keep
+// their approval), it is closed to the three languages, only a query expression has one, and the evaluator passes it to the query.
+func TestExprLanguage(t *testing.T) {
+	base := query("prom")
+	hash := func(e Expr) string { return Rule{Expr: e}.BindingHash() }
+	h0 := hash(base)
+	withLang := base
+	withLang.Language = "promql"
+	if hash(withLang) == h0 {
+		t.Fatal("the language is part of what an approval binds")
+	}
+	empty := base
+	empty.Language = ""
+	if hash(empty) != h0 {
+		t.Fatal("an unset language must not change the hash of rules written before")
+	}
+	bad := base
+	bad.Language = "cobol"
+	if err := checkExpr(bad, false); err == nil {
+		t.Fatal("an unknown language was accepted")
+	}
+	saved := Expr{Kind: ExprSavedQuery, SavedQuery: "sq_aaaaaaaaaaaaaaaaaaaaaaaaaa", Language: "sql"}
+	if err := checkExpr(saved, false); err == nil {
+		t.Fatal("a saved query has its own language")
+	}
+	ee := newEvalEnv(t)
+	g := ee.group(ee.ed, "api")
+	x := query("prom")
+	x.Query, x.Language = "q1", "promql"
+	if _, err := ee.svc.CreateRule(as(ee.ed), RuleRequest{Group: g.ID, Name: "Latency", Expr: x, Condition: Condition{Op: "gt", Value: 5, Reduce: "last"}, Severity: "critical"}); err != nil {
+		t.Fatal(err)
+	}
+	ee.approve(ee.ed, g)
+	ee.answer("q1", vec(1, nil), nil)
+	ee.eval(g)
+	if len(ee.runs) != 1 || ee.runs[0].Language != "promql" {
+		t.Fatalf("%+v", ee.runs)
+	}
+}

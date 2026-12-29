@@ -11,7 +11,7 @@ export const SEVERITIES: readonly Severity[] = ["info", "warning", "critical"];
 export type RuleState = "draft" | "active" | "paused" | "pending_review" | "denied";
 
 export type Expr =
-  | { kind: "query"; datasource: string; query: string; params?: Record<string, string | number | boolean> }
+  | { kind: "query"; datasource: string; query: string; /** Optional; empty takes the first language of the data source type. Part of the approval hash only when set. */ language?: "ppl" | "promql" | "sql"; params?: Record<string, string | number | boolean> }
   | { kind: "savedQuery"; id: string; revision?: number; contentHash?: string }
   | { kind: "anomaly"; source: Expr; detector: string; sensitivity: "low" | "medium" | "high"; seasonality?: "none" | "daily" | "weekly" | "auto" };
 

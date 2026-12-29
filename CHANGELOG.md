@@ -11,6 +11,14 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 ### Added
 
 - R92: `server.no_effects` (flag `--no-effects`, `NEBULA_NO_EFFECTS`) starts the server with the scheduler clock and notification delivery off; `scripts/predeploy-smoke.sh` sets it. New manifest permission `center:admin` guards every `/v1/center` call through `ctx.api` (the center extension holds it instead of `access:admin`). Center migrations 1 to 30 are frozen and upgrade-tested; the signer also checks namespaces, key texts and attestations; publishing re-checks required dependencies.
+- Conformance kits for alerting (X34.2f): `conformNotify` and `conformDetector` in `@nebula/testkit`, the mock channel `mockChannel()` and a reference detector; chaos cases CH-A1 to CH-A6 for `alert.evaluate` under the build tag `schedulerfault`.
+
+### Fixed
+
+- Alert rules on a data source type with several query languages can name the language (`expr.language`, X34.2e-3).
+- Two overlapping evaluation rounds of one alert rule could both make, record and send the same state change; rounds of a rule are now applied in order (found by chaos case CH-A4).
+
+### Added
 
 - `ctx.alerts` for extensions (X34.2d-3): read alert rules, groups, instances and silences, create rules (dry run supported), acknowledge, and create or end silences, with the new manifest permissions `alerts:read`, `alerts:write` and `alerts:silence`. The same permissions now guard the alerting routes reached through `ctx.api.fetch`. The install dialog describes them (and `notify:send`, which had no text).
 

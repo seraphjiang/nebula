@@ -206,9 +206,12 @@ const (
 
 // Expr is what a rule measures.
 type Expr struct {
-	Kind        string         `json:"kind"`
-	Datasource  string         `json:"datasource,omitempty"`
-	Query       string         `json:"query,omitempty"`
+	Kind       string `json:"kind"`
+	Datasource string `json:"datasource,omitempty"`
+	Query      string `json:"query,omitempty"`
+	// Language is the query language of an inline query (ppl, promql, sql). Empty: the first language of the data source type. It is part of the
+	// binding hash only when set, so a rule approved before it existed keeps its approval.
+	Language    string         `json:"language,omitempty"`
 	Params      map[string]any `json:"params,omitempty"`
 	SavedQuery  string         `json:"id,omitempty"`
 	SavedRev    int            `json:"revision,omitempty"`
@@ -264,16 +267,17 @@ const (
 )
 
 var (
-	idRe     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
-	detectRe = regexp.MustCompile(`^[a-z0-9]+(\.[a-z0-9-]+)+$`)
-	ops      = []string{"gt", "gte", "lt", "lte", "eq", "ne"}
-	reduces  = []string{"last", "avg", "min", "max", "sum", "count"}
-	sens     = []string{"low", "medium", "high"}
-	seasons  = []string{"none", "daily", "weekly", "auto"}
-	ruleSt   = []string{"", "draft", "active", "paused", "pending_review", "denied"}
-	noDatas  = []string{"", "nodata", "ok", "keep"}
-	onErrs   = []string{"", "error", "keep"}
-	sevs     = []string{"", "info", "warning", "critical"}
+	idRe           = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
+	detectRe       = regexp.MustCompile(`^[a-z0-9]+(\.[a-z0-9-]+)+$`)
+	ops            = []string{"gt", "gte", "lt", "lte", "eq", "ne"}
+	queryLanguages = []string{"ppl", "promql", "sql"}
+	reduces        = []string{"last", "avg", "min", "max", "sum", "count"}
+	sens           = []string{"low", "medium", "high"}
+	seasons        = []string{"none", "daily", "weekly", "auto"}
+	ruleSt         = []string{"", "draft", "active", "paused", "pending_review", "denied"}
+	noDatas        = []string{"", "nodata", "ok", "keep"}
+	onErrs         = []string{"", "error", "keep"}
+	sevs           = []string{"", "info", "warning", "critical"}
 )
 
 func in(l []string, s string) bool {
@@ -294,6 +298,9 @@ func checkExpr(e Expr, nested bool) error {
 		if strings.TrimSpace(e.Query) == "" || len(e.Query) > MaxQueryLen {
 			return fmt.Errorf("the query has 1 to %d characters", MaxQueryLen)
 		}
+		if e.Language != "" && !in(queryLanguages, e.Language) {
+			return errors.New("language is ppl, promql or sql")
+		}
 		if len(e.Params) > 32 {
 			return errors.New("a query has at most 32 parameters")
 		}
@@ -305,6 +312,9 @@ func checkExpr(e Expr, nested bool) error {
 			}
 		}
 	case ExprSavedQuery:
+		if e.Language != "" {
+			return errors.New("a saved query has its own language")
+		}
 		if !idRe.MatchString(e.SavedQuery) {
 			return errors.New("a saved query rule names the saved query")
 		}
@@ -435,6 +445,9 @@ func writeExpr(h interface{ Write([]byte) (int, error) }, e Expr) {
 	for _, k := range keys {
 		b, _ := json.Marshal(e.Params[k])
 		fmt.Fprintf(h, "param\x00%s\x00%s\x00", k, b)
+	}
+	if e.Language != "" {
+		fmt.Fprintf(h, "lang\x00%s\x00", e.Language)
 	}
 	if e.Source != nil {
 		writeExpr(h, *e.Source)
