@@ -10,4 +10,6 @@
 <a href="__OTHER__/away">Leave site</a>
 <a href="__OTHER__/blank" target="_blank">Open elsewhere</a>
 <button onclick="window.open('__OTHER__/popup')">Pop out</button>
+<button id="swap" onclick="document.getElementById('many').remove(); document.getElementById('b1').remove()">Swap the page</button>
+<div id="many" style="font-size:2px;line-height:2px;color:#fff;max-height:6px;overflow:hidden"></div><script>for (let i = 1; i <= 80; i++) { const a = document.createElement("a"); a.href = "#row" + i; a.style.color = "#fff"; a.textContent = "Row link " + i; document.getElementById("many").append(a, " "); }</script>
 </body></html>

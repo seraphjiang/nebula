@@ -145,13 +145,14 @@ export async function startDriver({ baseUrl, cookie, csrf = "", outDir, capActio
     return " That link leaves the app and is blocked; you are back on the app.";
   }
 
+  const LOOK_CONTROLS = 60; // a page with hundreds of controls (a long log list) buries the ones that matter; the rest are reachable by their text
   async function look(expected) {
     const r = await scan();
     const file = `shot-${String(++shots).padStart(3, "0")}.jpg`;
     await page.screenshot({ path: join(outDir, file), type: "jpeg", quality: 40 });
     const text = redact(r.text), heads = r.heads.slice(0, 12).map(redact);
-    const items = r.items.map((i) => ({ ...i, name: redact(i.name) }));
-    const out = [`title: ${redact(await page.title())}`, `path: ${redact(urlPath())}`, `headings: ${heads.join(" | ") || "(none)"}`, `text: ${(text.length > 1500 ? text.slice(0, 1500) + " ..." : text) || "(none)"}`, "controls:", items.map((i) => `${i.ref}. [${i.role}] ${i.name || "(no name)"}`).join("\n") || "(none)"].join("\n");
+    const items = r.items.slice(0, LOOK_CONTROLS).map((i) => ({ ...i, name: redact(i.name) })), hidden = r.items.length - items.length;
+    const out = [`title: ${redact(await page.title())}`, `path: ${redact(urlPath())}`, `headings: ${heads.join(" | ") || "(none)"}`, `text: ${(text.length > 1500 ? text.slice(0, 1500) + " ..." : text) || "(none)"}`, "controls:", [...items.map((i) => `${i.ref}. [${i.role}] ${i.name || "(no name)"}`), ...(hidden > 0 ? [`... ${hidden} more controls are not listed; click one by the text it shows`] : [])].join("\n") || "(none)"].join("\n");
     log("look", "", expected, out.slice(0, 2500), { shot: file });
     return out;
   }
@@ -161,7 +162,9 @@ export async function startDriver({ baseUrl, cookie, csrf = "", outDir, capActio
       if (!lastRefs.size) throw new Error("no numbered list yet: run `look` first");
       const ref = Number(target);
       if (!lastRefs.has(ref)) throw new Error(`ref ${ref} is not in the list from the last look`);
-      return page.locator(`[data-drill-ref="${ref}"]`).first();
+      const loc = page.locator(`[data-drill-ref="${ref}"]`).first();
+      if (!(await loc.count())) throw new Error(`ref ${ref} is from an older look and that control is no longer on the page; run look again, or click by the text of the control`);
+      return loc;
     }
     const r = await scan();
     const q = target.trim().toLowerCase();
