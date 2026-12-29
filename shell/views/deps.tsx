@@ -3,6 +3,7 @@
 import { Badge } from "@nebula/ui";
 import { Alert, Loading, useAsync, type Async } from "./kit";
 import type { Ops } from "./ops";
+import { problemText } from "./problem-text";
 
 export interface PlanStep { action: string; id: string; version?: string; source?: string; trust?: string; signed?: boolean; reason?: string }
 export interface PlanProblem { code: string; id: string; message: string; hint?: string }
@@ -19,12 +20,12 @@ export const installOptions = (p?: Plan) => (p && p.steps.length > 1 ? { withDep
 export function InstallDeps(p: { plan: Async<Plan> }) {
   const { data, loading, error } = p.plan;
   if (loading) return <Loading rows={1} />;
-  if (error) return <Alert>{error}</Alert>;
+  if (error) return <Alert>{problemText({ message: error })}</Alert>;
   if (!data) return null;
   const deps = data.steps.filter((s) => s.id !== data.id);
   return (
     <div data-testid="install-deps">
-      {data.problems.length > 0 && <Alert>{data.problems.map((x) => <div key={x.code + x.id}><strong>{x.code.replace(/_/g, " ")}:</strong> {x.message}{x.hint ? " " + x.hint : ""}</div>)}</Alert>}
+      {data.problems.length > 0 && <Alert>{data.problems.map((x) => <div key={x.code + x.id} data-code={x.code}>{problemText(x)}</div>)}</Alert>}
       {deps.length > 0 && (
         <>
           <h3>Also installed with it</h3>

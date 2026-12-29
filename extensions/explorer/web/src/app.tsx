@@ -57,7 +57,7 @@ function Histogram({ x, st }: { x: Explorer; st: State }) {
       footer={hb ? <span class="nb-num ex-hot">{new Date(hb.t).toLocaleString()}: <b>{hb.count.toLocaleString()}</b> events</span> : st.histNote || undefined}>
       <figure class="ex-hist" ref={wrap} data-testid="histogram" data-source={h.source} data-total={total}>
         <svg width={w} height={H} viewBox={`0 0 ${w} ${H}`} role="img" aria-label={`Histogram: ${total} events in ${h.buckets.length} time buckets, peak ${max}`} onPointerLeave={() => setHot(null)}>
-          {[0, 0.5, 1].map((f) => <g key={f}><line class="ex-grid" x1={L} x2={w - R} y1={T + ih * (1 - f)} y2={T + ih * (1 - f)} /><text class="ex-tick" x={L - 6} y={T + ih * (1 - f)} text-anchor="end" dominant-baseline="middle">{Math.round(max * f).toLocaleString()}</text></g>)}
+          {[...new Set([0, 0.5, 1].map((f) => Math.round(max * f)))].map((v) => { const f = v / max; return <g key={v}><line class="ex-grid" x1={L} x2={w - R} y1={T + ih * (1 - f)} y2={T + ih * (1 - f)} /><text class="ex-tick" x={L - 6} y={T + ih * (1 - f)} text-anchor="end" dominant-baseline="middle">{v.toLocaleString()}</text></g>; /* X25.p15-8: whole numbers once each: with a peak of 1 the half tick rounded to 1 again */ })}
           {h.buckets.map((b, i) => {
             const bh = (b.count / max) * ih;
             return <g key={i}>

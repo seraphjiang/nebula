@@ -1,5 +1,6 @@
 // X25.p13-2, X25.p14-1: what the shell says about alerts (the Home line and the Alerting nav badge). Read-only calls as the signed-in person: a person who may not read alerts
 // gets an error from the server and sees nothing (null), so this needs no permission of its own. One aggregate read lists what is firing (R102-01).
+// X25.p15-2: only an active group with a live job counts as checked (in review, denied, paused, ended or replaced check nothing: same rule as groupChecks in the Alerting extension).
 // "No alerts are firing" is only said when something is being checked: a group that waits for approval, is paused or has no job checks nothing (same rule as the Alerting coverage notice).
 type Get = (path: string) => Promise<unknown>;
 interface G { state?: string; hash?: string; approvedHash?: string; rules?: unknown[]; schedule?: { state?: string } }
@@ -16,7 +17,7 @@ export async function alertState(get: Get): Promise<AlertState | null> {
       truncated = r?.truncated === true;
     } catch (e) { failed = true; reason = e instanceof Error ? e.message.replace(/[.\s]+$/, "") : ""; }
     const waiting = groups.filter((g) => g.state === "pending_review" || (!!g.approvedHash && g.approvedHash !== g.hash && g.state !== "denied"));
-    const running = groups.filter((g) => !waiting.includes(g) && (g.state === "active" || (g.state !== "paused" && !!g.approvedHash)) && (!g.schedule || g.schedule.state === "scheduled"));
+    const running = groups.filter((g) => !waiting.includes(g) && g.state === "active" && (!g.schedule || g.schedule.state === "scheduled"));
     return { firing, groups: groups.length, waiting: waiting.length, idle: groups.length - waiting.length - running.length, checked: running.filter((g) => (g.rules?.length ?? 1) > 0).length, truncated, failed, ...(reason ? { reason } : {}) };
   } catch { return null; }
 }

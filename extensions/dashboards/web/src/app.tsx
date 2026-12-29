@@ -189,7 +189,7 @@ function DashboardList({ ctx }: { ctx: ExtensionContext }) {
               <ul class="db-cards" aria-label="Dashboards">
                 {shown.map((d) => (
                   <li key={d.id} class="db-card">
-                    <button type="button" class="db-open" onClick={() => ctx.ui.navigate("/dashboards/" + d.id)} aria-label={`Open ${d.name}`} data-testid={`db-open-${d.id}`}>
+                    <button type="button" class="db-open" onClick={() => ctx.ui.navigate("/dashboards/" + d.id)} data-testid={`db-open-${d.id}`}>
                       <Thumb panels={d.panels} />
                       <span class="db-card-body">
                         <span class="db-card-name">{d.name}{d.scope === "tenant" && <Badge tone="info">Shared</Badge>}</span>

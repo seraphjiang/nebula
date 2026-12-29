@@ -173,7 +173,8 @@ test("store: a plan with problems cannot be installed and says why", async () =>
   const api = fakeApi({ "GET /v1/extensions": page([]), "GET /v1/store/extensions": page([entry]), "POST /v1/extensions/plan": bad });
   const m = await mountShadow(<AdminExtensions api={api} initialTab="store" />);
   await click(m.qa("button").find((b) => b.getAttribute("aria-label") === "Install App")!); await settle();
-  assert.match(m.q('[role="dialog"]').textContent!, /version out of range: a\.app requires a\.lib \^2/);
+  assert.doesNotMatch(m.q('[role="dialog"]').textContent!, /version out of range/); // X25.p15-5: the code is not shown
+  assert.match(m.q('[role="dialog"]').textContent!, /a\.app requires a\.lib \^2 but 1\.0\.0 is installed\. Install a newer a\.lib\./);
   const btn = m.qa('[role="dialog"] button').find((b) => b.textContent === "Install only") as HTMLButtonElement;
   assert.equal(btn.disabled, true);
   m.unmount();

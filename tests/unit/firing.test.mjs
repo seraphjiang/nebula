@@ -47,3 +47,63 @@ test("R101-05 and R102-01: a truncated or failed read is never an all-clear", as
   const s = await F.alertState(mk([ok], ["r0"]));
   assert.equal(s.truncated, false); assert.equal(s.failed, false); assert.equal(F.alertLine(await F.alertState(mk([ok]))).tone, "ok");
 });
+
+// X25.p15-2, p15-3: one answer for every group state. Home (shell/firing.ts) and the Alerting page (extensions/alerting model) agree on whether anything is checked,
+// and neither says "No alerts are firing" / "the approved version keeps running" when it is not so.
+const outM = join(mkdtempSync(join(tmpdir(), "alm-")), "model.mjs");
+await build({ entryPoints: [join(root, "extensions/alerting/web/src/model.ts")], outfile: outM, bundle: true, format: "esm", platform: "node", logLevel: "silent" });
+const M = await import(pathToFileURL(outM).href);
+const base = { id: "ag_1", name: "G", interval: "1m", identity: "si", hash: "h", rules: ["ar_1"] };
+const rule = { id: "ar_1", group: "ag_1", name: "R", state: "active" };
+const MATRIX = [
+  // name, group, instances, checks (anything is checked), keepsRunning (the banner may say the approved version keeps running)
+  ["never approved", { state: "pending_review" }, [], false, false],
+  ["in review after a bounce (same hash)", { state: "pending_review", approvedHash: "h" }, [], false, false],
+  ["a change waits, the approved version runs", { state: "active", approvedHash: "old", schedule: { state: "scheduled" } }, [], true, true],
+  ["approved and running", { state: "active", approvedHash: "h", schedule: { state: "scheduled" } }, [], true, false],
+  ["could not check", { state: "active", approvedHash: "h", schedule: { state: "scheduled" } }, [{ rule: "ar_1", state: "error" }], false, false],
+  ["a change waits and the rule could not be checked", { state: "active", approvedHash: "old", schedule: { state: "scheduled" } }, [{ rule: "ar_1", state: "error" }], false, false],
+  ["paused", { state: "paused", approvedHash: "h" }, [], false, false],
+  ["job paused", { state: "active", approvedHash: "h", schedule: { state: "paused" } }, [], false, false],
+  ["ended", { state: "active", approvedHash: "h", schedule: { state: "not_scheduled", reason: "its job was ended" } }, [], false, false],
+  ["replaced", { state: "active", approvedHash: "h", schedule: { state: "not_scheduled", reason: "a newer job replaced it" } }, [], false, false],
+  ["denied", { state: "denied", approvedHash: "h" }, [], false, false],
+];
+for (const [name, g, inst, checks, keeps] of MATRIX) {
+  test(`X25.p15-2/3 matrix: ${name}`, async () => {
+    const group = { ...base, ...g };
+    const cov = M.coverage([group], [rule], inst);
+    assert.equal(cov.checked > 0, checks, "the page's idea of what is checked");
+    assert.equal(M.keepsRunning([group].filter(M.needsApproval), cov.failingGroups), keeps, "keeps running");
+    assert.equal(cov.kind === "ok", checks && !M.needsApproval(group), "the page says all is well only when it is");
+    if (!checks) assert.ok(cov.kind !== "ok" && cov.kind !== "partial");
+    // Home reads only the firing list, so it cannot see a rule whose check failed: that needs `GET /v1/alerting/instances?state=error` on the server (listed in the p15 report); until then Home is not asked about it.
+    if (inst.length) return;
+    // Home: groups with `rules` listed; the same group, nothing firing
+    const home = await F.alertState(mk([group]));
+    const line = F.alertLine(home);
+    if (!checks || M.needsApproval(group)) { assert.notEqual(line.text, "No alerts are firing", "Home gives no all-clear"); assert.notEqual(line.tone, "ok"); }
+    else assert.equal(line.text, "No alerts are firing");
+    assert.equal(home.checked > 0, checks && !M.needsApproval(group), "Home agrees with the page about what is checked (a waiting change is not counted)");
+    assert.ok(!/keeps running/.test(line.text));
+  });
+}
+
+// X25.p15-5, p15-9: sentences a person can read.
+const outD = join(mkdtempSync(join(tmpdir(), "deps-")), "plain.mjs");
+await build({ entryPoints: [join(root, "extensions/_shared/src/plain.ts")], outfile: outD, bundle: true, format: "esm", platform: "node", logLevel: "silent" });
+test("X25.p15-9: a rejected query never prints an empty field (': :')", async () => {
+  const P = await import(pathToFileURL(outD).href);
+  const t = P.humanError(new Error("bad_request: opensearch: : fake: unsupported PPL command")).summary;
+  assert.ok(!/:\s*:/.test(t), t);
+  assert.match(t, /^The data source did not accept this query: .*unsupported PPL command$/);
+});
+const outT = join(mkdtempSync(join(tmpdir(), "pt-")), "pt.mjs");
+await build({ entryPoints: [join(root, "shell/views/problem-text.ts")], outfile: outT, bundle: true, format: "esm", platform: "node", logLevel: "silent" });
+test("X25.p15-5: an install problem has complete sentences and no operation name", async () => {
+  const { problemText } = await import(pathToFileURL(outT).href);
+  const t = problemText({ message: "acme.latency-pack is not in any registry", hint: "Use searchStore to find installable extensions." });
+  assert.equal(t, "acme.latency-pack is not in any registry. Search the Store to find installable extensions.");
+  assert.ok(!/searchStore|[a-z]+[A-Z]\w+\(?/.test(problemText({ message: "No.", hint: "Call getFooBar first" })), "another operation id drops the hint");
+  assert.equal(problemText({}), "This extension cannot be installed.");
+});
