@@ -183,9 +183,7 @@ func (s *Service) putIntegration(ctx context.Context, name string, body json.Raw
 	if err := validList("allowedUsers", in.AllowedUsers, 100, 200); err != nil {
 		return nil, err
 	}
-	lk := s.lockFor(p.TenantID + "\x00" + name) // waits for a refresh in flight, so it cannot store a token after this change
-	lk.Lock()
-	defer lk.Unlock()
+	defer s.lock(p.TenantID + "\x00" + name)() // waits for a refresh in flight, so it cannot store a token after this change
 	old, oerr := s.getIntegration(ctx, p.TenantID, name)
 	if oerr != nil && !errors.Is(oerr, errGone) {
 		return nil, oerr
@@ -254,9 +252,7 @@ func (s *Service) revokeIntegration(ctx context.Context, name string, remove boo
 	if err != nil {
 		return err
 	}
-	lk := s.lockFor(p.TenantID + "\x00" + name)
-	lk.Lock()
-	defer lk.Unlock()
+	defer s.lock(p.TenantID + "\x00" + name)()
 	if _, err := s.getIntegration(ctx, p.TenantID, name); err != nil {
 		if errors.Is(err, errGone) {
 			return notFound()
@@ -433,9 +429,7 @@ func (s *Service) Callback(ctx context.Context, state, code, providerError strin
 		s.audit(ctx, r.tenant, r.user, "integration.callback", name, "failed", map[string]any{"reason": reason})
 		return name, e
 	}
-	lk := s.lockFor(r.tenant + "\x00" + name) // serialised with refresh, put, revoke and delete: no token is stored after one of them
-	lk.Lock()
-	defer lk.Unlock()
+	defer s.lock(r.tenant + "\x00" + name)() // serialised with refresh, put, revoke and delete: no token is stored after one of them
 	in, gerr := s.getIntegration(tctx, r.tenant, name)
 	if gerr != nil {
 		return fail("no_integration", errors.New("no such integration"))
@@ -542,28 +536,41 @@ func (s *Service) token(ctx context.Context, name string, enforceUse bool) (*Tok
 	if err != nil {
 		return nil, err
 	}
-	lk := s.lockFor(p.TenantID + "\x00" + name)
-	lk.Lock()
-	defer lk.Unlock()
-	in, err := s.getIntegration(ctx, p.TenantID, name) // read under the lock: a put, revoke or delete that ran meanwhile is seen
-	if err != nil {
-		if errors.Is(err, errGone) {
-			return nil, notFound()
+	if !nameRe.MatchString(name) { // no lock entry and no query for a name that cannot exist (R114-03)
+		return nil, notFound()
+	}
+	// load reads the integration and checks the grant. It runs once before the lock, so a person who is not granted never waits behind a refresh
+	// in flight, and once under the lock, so a put, revoke or delete that ran meanwhile is seen.
+	load := func() (*Integration, error) {
+		in, err := s.getIntegration(ctx, p.TenantID, name)
+		if err != nil {
+			if errors.Is(err, errGone) {
+				return nil, notFound()
+			}
+			return nil, err
 		}
+		if enforceUse {
+			why := ""
+			switch {
+			case !in.Enabled:
+				why = "disabled"
+			case !slices.Contains(in.AllowedUsers, p.UserID) && !anyIn(p.Roles, in.AllowedRoles):
+				why = "not_granted"
+			}
+			if why != "" {
+				s.audit(ctx, p.TenantID, p.UserID, "integration.use", name, "denied", map[string]any{"reason": why})
+				return nil, apierr.Forbidden("integration_not_allowed", "this integration is not available to you", "An administrator has to enable it and grant it to your role.")
+			}
+		}
+		return in, nil
+	}
+	if _, err := load(); err != nil {
 		return nil, err
 	}
-	if enforceUse {
-		why := ""
-		switch {
-		case !in.Enabled:
-			why = "disabled"
-		case !slices.Contains(in.AllowedUsers, p.UserID) && !anyIn(p.Roles, in.AllowedRoles):
-			why = "not_granted"
-		}
-		if why != "" {
-			s.audit(ctx, p.TenantID, p.UserID, "integration.use", name, "denied", map[string]any{"reason": why})
-			return nil, apierr.Forbidden("integration_not_allowed", "this integration is not available to you", "An administrator has to enable it and grant it to your role.")
-		}
+	defer s.lock(p.TenantID + "\x00" + name)()
+	in, err := load()
+	if err != nil {
+		return nil, err
 	}
 	vctx := tenant.WithPrincipal(ctx, p)
 	v, err := s.vault()

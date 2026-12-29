@@ -64,7 +64,7 @@ type Service struct {
 
 	stop  context.CancelFunc
 	mu    sync.Mutex
-	locks map[string]*sync.Mutex // per integration token refresh
+	locks map[string]*lockEnt // per integration, only while held or awaited (R114-03)
 }
 
 func (o *Options) defaults() {
@@ -95,7 +95,7 @@ func Open(dir string, o Options) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Service{o: o, db: &db{sql: sdb}, log: o.Log, locks: map[string]*sync.Mutex{}}, nil
+	return &Service{o: o, db: &db{sql: sdb}, log: o.Log, locks: map[string]*lockEnt{}}, nil
 }
 
 // Close closes the database.
@@ -161,15 +161,31 @@ func (s *Service) audit(ctx context.Context, tenantID, actor, action, target, ou
 	}
 }
 
-func (s *Service) lockFor(key string) *sync.Mutex {
+type lockEnt struct {
+	mu sync.Mutex
+	n  int
+}
+
+// lock takes the lock of one integration and returns the function that releases it. The entry is dropped when nobody holds or awaits it, so the
+// map holds only integrations in use at this moment.
+func (s *Service) lock(key string) func() {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	m := s.locks[key]
-	if m == nil {
-		m = &sync.Mutex{}
-		s.locks[key] = m
+	e := s.locks[key]
+	if e == nil {
+		e = &lockEnt{}
+		s.locks[key] = e
 	}
-	return m
+	e.n++
+	s.mu.Unlock()
+	e.mu.Lock()
+	return func() {
+		e.mu.Unlock()
+		s.mu.Lock()
+		if e.n--; e.n == 0 {
+			delete(s.locks, key)
+		}
+		s.mu.Unlock()
+	}
 }
 
 // Sign returns the signature header value for a webhook body: "v1=" + hex(HMAC-SHA256(secret, timestamp + "." + body)).
