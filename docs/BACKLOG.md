@@ -1115,3 +1115,9 @@ Recommended order across the three: X43.2 and X43.3 first (so new services are b
 - [ ] X25.flake-1 `tests/ui/data-ux.spec.mjs` fails a different test on each full run under load (traces detail, metrics error state, metrics-to-traces link; all 10 s timeouts) and passes alone: find the shared slow step (fake Prometheus/OpenSearch warm-up?) and make the waits deterministic instead of raising timeouts.
 - [ ] X25.flake-2 `tests/drill/env.test.mjs` "a failure in the middle of the boot" compares global `nebula-ui-*` temp dirs and processes, so another session's server trips it: scope the check to its own pids and directories.
 - [ ] X25.flake-3 a direct `npx playwright test` in the main checkout leaves `test-results/` that the dev-graph accounting test rejects: add `test-results/` to the ignore rules (or have the harness output elsewhere).
+
+### Reviewer pass 94 (2026-12-29)
+- [ ] R94-01 Access > Notifications: saving "Where alerts go" sends only receivers, routes and default, so it silently drops the escalation steps of an existing policy (versions kept, recoverable). Send the whole policy back (or merge) and show escalation read-only. Owner: UI lane.
+- [ ] R94-02 `ctx.api.fetch` to `/v1/notify/send` and `/v1/notify/deliveries` is not guarded by `notify:send` (only typed `ctx.notify` is): add the SDK host guard and a test. Owner: backend/SDK.
+- [ ] R94-03 (nit) an extension holding only `alerts:read` can read the routing policy (recipients) when an admin runs it; decide to require `access:admin` for the read, like the center reads.
+- [ ] R94-04..06 drill tooling (pointer-file recursive delete, service identity level on the player server, cause words include the service name): in lane drill-live, see X25.drill-1.
