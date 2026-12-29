@@ -44,6 +44,9 @@ export function fillForm(root: ParentNode | null, fields: { name: string; value:
   return { filled, notFound };
 }
 
+/** Most safe actions one turn may start without a click. */
+export const MAX_AUTO_PER_TURN = 5;
+
 export function createActionHost(d: ActionDeps) {
   const builtins: ActionSpec[] = [
     {
@@ -80,8 +83,19 @@ export function createActionHost(d: ActionDeps) {
   ];
   const get = (id: unknown): ActionSpec | undefined => (typeof id === "string" ? list().find((a) => a.id === id) : undefined);
 
+  // R115-03: a safe action starts by itself, so how often is bounded. A block that is mounted again (the panel closed and opened, the list
+  // redrawn) finds its earlier outcome here by the identity of its props and never runs again; and one turn starts at most MAX_AUTO_PER_TURN.
+  const outcomes = new WeakMap<object, { phase: string; out: string }>();
+  let autoThisTurn = 0;
+
   return {
     list, get,
+    /** Where a block keeps what happened to it, so a new mount shows it instead of running the action again. */
+    outcomes,
+    /** A new turn begins (the person sent a message): the automatic runs start counting from zero. */
+    newTurn() { autoThisTurn = 0; },
+    /** Asks for one automatic run in this turn; false when the turn already used them all (the person can still click Run). */
+    takeAuto(): boolean { if (autoThisTurn >= MAX_AUTO_PER_TURN) return false; autoThisTurn++; return true; },
     /** Resolve and validate a proposal from the agent. Never runs it. */
     check(id: unknown, input: unknown): { ok: true; spec: ActionSpec } | { ok: false; error: string } {
       const spec = get(id);

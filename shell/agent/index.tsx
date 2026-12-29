@@ -92,6 +92,8 @@ export function install(d: InstallDeps): Disposable & { controller: ReturnType<t
   };
   // What went with the most recent message (and what did not), shown under the chips. Cleared with the conversation.
   let lastSent: LastSent | undefined;
+  let userMsgs = 0; // R115-03: every message the person sends begins a turn, so the automatic action count starts again
+  controller.subscribe(() => { const n = controller.state.entries.filter((e) => e.type === "user").length; if (n > userMsgs) actions.newTurn(); userMsgs = n; });
   controller.subscribe(() => { if (controller.state.entries.length === 0 && lastSent) { lastSent = undefined; uiSubs.forEach((f) => f()); } });
   const onSend = (t: string) => {
     if (!t.trim().startsWith("/")) {

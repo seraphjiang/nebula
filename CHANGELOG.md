@@ -8,6 +8,8 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ## Unreleased
 
+- Agent actions fail closed (R115-01 to R115-04): the input validator counts only own keys and refuses `__proto__`, inherited names, over-deep values and long arrays; `ctx.agent.registerAction` takes `safe` only from the reviewed manifest (`contributes.agent.safeActions` plus the `agent:contribute` permission) and records every registration, **so an extension that registers `safe: true` actions must declare them and ask for the permission**; a safe action runs by itself once per block (never again on a remount) and at most 5 times per turn.
+
 - Integrations follow-up (R114-01 to R114-03): a webhook PUT with the masked URL from a list (`***` in path or query) answers 422 and changes nothing; the integration lock is reference counted (no growth from random names) and a person who is not granted no longer waits behind a token refresh; the callback exchange is covered by a lock test.
 - Search action in the agent panel (M7.4): the Search extension registers `nebula.search.search` as a read-only (`safe`) frontend action with a bounded input schema, so the agent can run a search without a click; the action card shows a long result in a collapsed, masked Result block. The old `AgentActionDef` shape stays accepted and is never `safe`.
 

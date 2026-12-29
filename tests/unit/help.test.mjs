@@ -268,9 +268,9 @@ test("the schema declares contributes.help strictly and the testkit copy is the 
   assert.match(schema.properties.permissions.items.pattern, /help:viewer/);
 });
 
-test("nebula.help: a core extension with a top bar Help button, the viewer permission and nothing else", () => {
+test("nebula.help: a core extension with a top bar Help button, the viewer permission and agent:contribute for its reviewed safe actions (R115-02), nothing else", () => {
   assert.equal(man.coreExtension, true);
-  assert.deepEqual(man.permissions, ["help:viewer"]);
+  assert.deepEqual(man.permissions, ["help:viewer", "agent:contribute"]);
   const [b] = man.contributes.topbar;
   assert.equal(b.command, "nebula.help.open"); assert.equal(b.shortcut, "?");
   assert.match(readFileSync(join(root, "extensions/help/web/src/index.ts"), "utf8"), /id: "nebula\.help\.open"/);
