@@ -7,6 +7,7 @@
   "coreExtension": true,
   "web": { "entry": "web/index.js", "styles": ["web/index.css"], "isolation": "shadow" },
   "contributes": {
+    "agent": { "safeActions": ["open", "topics", "search"] },
     "topbar": [{ "id": "help", "title": "Help", "icon": "help", "command": "nebula.help.open", "shortcut": "?", "order": 30 }],
     "help": [
       { "id": "dashboards", "title": "Dashboards: build, template and share", "summary": "Build dashboards and panels, start from a template, share with people and groups, export and import.", "order": 5, "routes": ["/dashboards"], "keywords": ["panel", "editor", "template", "share", "permission", "import", "export", "visualization"], "content": "web/help/dashboards.md", "sections": [{ "id": "list", "title": "The list" },{ "id": "editor", "title": "Edit a dashboard" },{ "id": "templates", "title": "Start from a template" },{ "id": "share", "title": "Share a dashboard" },{ "id": "export", "title": "Export and import" }] },
@@ -28,5 +29,5 @@
         "videos": [{ "id": "tour", "title": "Quick tour: Migration", "seconds": 54, "poster": "web/media/migrate-tour.poster.jpg", "src": "web/media/migrate-tour.webm", "captions": "web/media/migrate-tour.vtt", "transcript": "web/media/migrate-tour.txt", "story": "web/media/migrate-tour.story.json" }] }
     ]
   },
-  "permissions": ["help:viewer"]
+  "permissions": ["help:viewer", "agent:contribute"]
 }

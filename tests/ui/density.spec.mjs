@@ -21,7 +21,7 @@ test.describe("X39 observability density", () => {
     fake = await startFakeOpenSearch();
     srv = await startServer({ env: { ...ALLOW_LOOPBACK }, extensions: ["explorer"] });
     const { token } = await httpLogin(srv.url, "admin", "acme");
-    await installExtension(srv.url, token, "nebula.explorer", ["datasource:*", "kv"]);
+    await installExtension(srv.url, token, "nebula.explorer", ["datasource:*", "kv", "agent:contribute"]);
     await installCoreExtensions(srv.url, token);
     const r = await fetch(srv.url + "/v1/datasources", { method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", "Idempotency-Key": "dn1" }, body: JSON.stringify({ name: "fake-logs", type: "opensearch", config: { baseUrl: fake.url } }) });
     expect(r.ok).toBe(true);

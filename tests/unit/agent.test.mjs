@@ -177,6 +177,30 @@ test("schema validator subset", () => {
   assert.equal(SC.validate(s, { path: "/a", n: 0, k: "b" }).length, 2);
   assert.equal(SC.validate(s, "x").length, 1);
 });
+test("schema validator is fail closed: inherited names, own __proto__, overflow (R115-01)", () => {
+  const closed = { type: "object", required: ["text"], additionalProperties: false, properties: { text: { type: "string" } } };
+  // names every object inherits are not part of the schema
+  for (const k of ["constructor", "toString", "hasOwnProperty", "valueOf", "isPrototypeOf"]) {
+    assert.ok(SC.validate(closed, { text: "a", [k]: { x: 1 } }).some((e) => e.includes(k) && /not allowed/.test(e)), k);
+  }
+  // an own "__proto__" key (JSON.parse makes one) is refused, with or without additionalProperties:false
+  const evil = JSON.parse('{"text":"a","__proto__":{"admin":true}}');
+  assert.ok(SC.validate(closed, evil).some((e) => /__proto__ is not allowed/.test(e)));
+  assert.ok(SC.validate({ type: "object", properties: { text: {} } }, evil).some((e) => /__proto__/.test(e)));
+  // required counts own keys only
+  assert.equal(SC.validate({ type: "object", required: ["toString"] }, {}).length, 1);
+  assert.equal(SC.validate({ type: "object", required: ["constructor"], properties: { constructor: { type: "number" } } }, { constructor: 1 }).length, 0, "a declared own key still works");
+  assert.equal(SC.validate({ type: "object", properties: { text: {} } }, { text: 1, toString: 1 }).length, 1, "an undeclared inherited name is refused even without additionalProperties:false");
+  // a schema key that is an inherited name does not turn into a schema for the input key
+  assert.ok(SC.validate({ type: "object", additionalProperties: false, properties: {} }, JSON.parse('{"toString":1}')).length > 0);
+  // overflow is an error, not a skip
+  let deep = { type: "object", properties: {} }, cur = deep, val = {}, vcur = val;
+  for (let i = 0; i < 12; i++) { cur.properties.a = { type: "object", properties: {} }; cur = cur.properties.a; vcur.a = {}; vcur = vcur.a; }
+  assert.ok(SC.validate(deep, val).some((e) => /nested too deeply/.test(e)));
+  const items = { type: "array", items: { type: "integer" } };
+  assert.deepEqual(SC.validate(items, Array(200).fill(1)), []);
+  assert.ok(SC.validate(items, [...Array(200).fill(1), "not a number"]).some((e) => /more than 200 items/.test(e)));
+});
 test("isSafePath rejects anything but app-internal absolute paths", () => {
   for (const ok of ["/", "/hello", "/a/b?x=1"]) assert.ok(AC.isSafePath(ok), ok);
   for (const bad of ["//evil.com", "http://x", "javascript:alert(1)", "hello", "/a/../b", "/..", "/a\\b", "/a\nb", "", 5, "/" + "x".repeat(600)]) assert.ok(!AC.isSafePath(bad), String(bad));
@@ -184,12 +208,13 @@ test("isSafePath rejects anything but app-internal absolute paths", () => {
 const mkActions = (extra = {}) => {
   const reg = HOST.newRegistry();
   const nav = [], panels = [];
-  const h = HOST.createHostContext({ extension: { id: "ext.a", version: "1" }, grantedPermissions: [], tenant: { id: "t" }, user: { id: "u", roles: [] }, basePath: "", headers: () => ({}), registry: reg, bus: HOST.newBus(), navigate: () => {}, notify: () => {}, declared: extra.declared });
+  const h = HOST.createHostContext({ extension: { id: "ext.a", version: "1" }, grantedPermissions: extra.permissions ?? [], tenant: { id: "t" }, user: { id: "u", roles: [] }, basePath: "", headers: () => ({}), registry: reg, bus: HOST.newBus(), navigate: () => {}, notify: () => {}, declared: extra.declared });
   const host = AC.createActionHost({ registry: reg, navigate: (p) => nav.push(p), openPanel: (id) => (panels.push(id), id === "agent"), routeRoot: () => extra.root ?? null });
   return { reg, h, host, nav, panels };
 };
+const reviewed = (...ids) => ({ declared: { safeActions: ids }, permissions: ["agent:contribute"] });
 test("action allowlist: unknown ids blocked, input validated, built-ins never safe, extension actions namespaced", async () => {
-  const { h, host, nav } = mkActions();
+  const { h, host, nav } = mkActions(reviewed("count"));
   let ran = 0;
   h.ctx.agent.registerAction({ id: "count", title: "Count", schema: { type: "object", required: ["n"], properties: { n: { type: "number" } } }, safe: true, run: (i) => (ran++, i.n) });
   h.ctx.agent.registerAction({ id: "danger", schema: {}, run: () => 1 });
@@ -209,6 +234,36 @@ test("action allowlist: unknown ids blocked, input validated, built-ins never sa
   await assert.rejects(host.run(navSpec, { path: "https://evil.com" }, new AbortController().signal));
   assert.deepEqual(nav, ["/hello"]);
   await assert.rejects(host.run(host.get("core.open_panel"), { panel: "nope" }, new AbortController().signal), /no such panel/);
+});
+test("registerAction: safe comes from the reviewed manifest, never from the code's claim (R115-02)", () => {
+  const claim = (ex, extra = {}) => { const m = mkActions(ex); return { ...m, reg: m.reg, call: () => m.h.ctx.agent.registerAction({ id: "peek", schema: {}, safe: true, run: () => 1, ...extra }) }; };
+  // no declaration: refused, nothing registered, and the refusal is recorded
+  let m = claim({ permissions: ["agent:contribute"] });
+  assert.throws(m.call, /safeActions does not list it/);
+  assert.equal(m.reg.actions.size, 0);
+  assert.deepEqual(m.reg.audit.map((a) => [a.kind, a.name, a.event]), [["action", "peek", "denied"]]);
+  // declared but no agent:contribute: refused
+  m = claim({ declared: { safeActions: ["peek"] } });
+  assert.throws(m.call, /agent:contribute/);
+  assert.equal(m.reg.actions.size, 0);
+  // declared for another id: refused
+  m = claim({ declared: { safeActions: ["other"] }, permissions: ["agent:contribute"] });
+  assert.throws(m.call, /safeActions/);
+  // an inherited name does not count as listed
+  m = claim({ declared: { safeActions: [] }, permissions: ["agent:contribute"] });
+  assert.throws(m.call, /safeActions/);
+  // reviewed and permitted: safe
+  m = claim(reviewed("peek"));
+  m.call();
+  assert.equal(m.reg.actions.get("ext.a.peek").safe, true);
+  assert.deepEqual(m.reg.audit.map((a) => [a.kind, a.event, a.detail]), [["action", "registered", "safe"]]);
+  // an action that claims nothing registers, is confirmed, and is recorded; the legacy shape never gains safe; a declared id alone does not make it safe
+  m = mkActions(reviewed("peek"));
+  m.h.ctx.agent.registerAction({ id: "peek", schema: {}, run: () => 1 });
+  m.h.ctx.agent.registerAction({ name: "old", description: "d", inputSchema: {}, handler: () => 1, safe: true });
+  assert.equal(m.reg.actions.get("ext.a.peek").safe, false);
+  assert.equal(m.reg.actions.get("ext.a.old").safe, false);
+  assert.equal(m.host.check("ext.a.peek", {}).spec.safe, false);
 });
 test("legacy registerAction shape still works (never safe) and setContext/publishContext land in the registry", () => {
   const { reg, h } = mkActions();
@@ -303,6 +358,40 @@ const mountBlock = async (vnode) => {
   await act(() => { render(vnode, host); });
   return host;
 };
+test("safe actions: one automatic run per block and a cap per turn (R115-03)", async () => {
+  const { h, host } = mkActions(reviewed("peek"));
+  let runs = 0;
+  h.ctx.agent.registerAction({ id: "peek", schema: {}, safe: true, run: () => { runs++; return { n: runs }; } });
+  const r = BL.makeBlockRenderers({ components: new Map() }, host);
+  const wait = () => new Promise((r2) => setTimeout(r2, 10));
+  // the same block (the same props object) mounted again, as when the panel is closed and opened or the list is redrawn: no second run, same outcome
+  const props = { actionId: "ext.a.peek", input: {} };
+  let el = await mountBlock(r.frontend_action(props)); await wait();
+  assert.equal(runs, 1);
+  assert.equal(el.querySelector("[data-frontend-action]").dataset.frontendAction, "done");
+  for (let i = 0; i < 3; i++) { el = await mountBlock(r.frontend_action(props)); await wait(); }
+  assert.equal(runs, 1, "a remount never runs it again");
+  assert.equal(el.querySelector("[data-frontend-action]").dataset.frontendAction, "done", "and shows the earlier outcome");
+  // the cap: MAX_AUTO_PER_TURN automatic runs in one turn (one is already used), the rest wait for a click
+  const blocks = [];
+  for (let i = 0; i < AC.MAX_AUTO_PER_TURN + 3; i++) { const b = { actionId: "ext.a.peek", input: { i } }; blocks.push(b); await mountBlock(r.frontend_action(b)); await wait(); }
+  assert.equal(runs, AC.MAX_AUTO_PER_TURN, "no more than the cap in one turn");
+  const waiting = await mountBlock(r.frontend_action(blocks.at(-1)));
+  await wait();
+  assert.equal(runs, AC.MAX_AUTO_PER_TURN, "a block over the cap stays waiting also after a remount, even in the next turn");
+  host.newTurn();
+  const again = await mountBlock(r.frontend_action(blocks.at(-1)));
+  await wait();
+  assert.equal(runs, AC.MAX_AUTO_PER_TURN, "a remount in the next turn does not start it either");
+  assert.equal(again.querySelector("[data-frontend-action]").dataset.frontendAction, "pending");
+  assert.match(waiting.textContent, /limit of automatic actions/);
+  const run = [...again.querySelectorAll("button")].find((b) => b.textContent === "Run");
+  await act(() => { run.click(); }); await wait();
+  assert.equal(runs, AC.MAX_AUTO_PER_TURN + 1, "the person's click still runs it");
+  // a new block in the new turn runs by itself again
+  await mountBlock(r.frontend_action({ actionId: "ext.a.peek", input: { fresh: 1 } })); await wait();
+  assert.equal(runs, AC.MAX_AUTO_PER_TURN + 2);
+});
 test("catalog renders model text as text only and blocks unsafe links", async () => {
   const actions = mkActions().host;
   const r = BL.makeBlockRenderers({ components: new Map() }, actions);
@@ -322,7 +411,7 @@ test("catalog renders model text as text only and blocks unsafe links", async ()
   assert.equal(r.nonexistent, undefined, "unknown components are left to the JSON fallback");
 });
 test("frontend_action block: unknown action blocked, unsafe waits for a click, safe runs once", async () => {
-  const { h, host, nav } = mkActions();
+  const { h, host, nav } = mkActions(reviewed("peek"));
   let safeRuns = 0;
   h.ctx.agent.registerAction({ id: "peek", schema: {}, safe: true, run: () => { safeRuns++; } });
   const r = BL.makeBlockRenderers({ components: new Map() }, host);

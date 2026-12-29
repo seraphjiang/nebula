@@ -6,7 +6,8 @@
   "engines": { "nebula": "^0.1.0", "sdk": "^0.1.0" },
   "web": { "entry": "web/index.js", "styles": ["web/index.css"], "isolation": "shadow" },
   "contributes": {
+    "agent": { "safeActions": ["open-panel", "extensions", "commands", "run-history", "page-context", "requests", "performance", "config", "theme"] },
     "agentContext": ["devtools"]
   },
-  "permissions": []
+  "permissions": ["agent:contribute"]
 }

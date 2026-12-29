@@ -21,7 +21,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function boot(env = ALLOW_LOOPBACK) {
   const srv = await startServer({ env, extensions: ["migrate", "dashboards"] });
   const { token } = await httpLogin(srv.url, "admin", "acme");
-  await installExtension(srv.url, token, "nebula.migrate", ["datasource:*"]);
+  await installExtension(srv.url, token, "nebula.migrate", ["datasource:*", "agent:contribute"]);
   await installExtension(srv.url, token, "nebula.dashboards", ["datasource:*", "kv", "access:share"]);
   const api = async (method, path, body, ok = true) => {
     const r = await fetch(srv.url + path, { method, headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", "Idempotency-Key": Math.random().toString(36).slice(2) }, body: body && JSON.stringify(body) });
@@ -220,13 +220,22 @@ test.describe("Migration extension", () => {
     expect(JSON.stringify(cmds.map((c) => c.schema)).toLowerCase()).not.toMatch(/password|token|secret|credential|apikey/);
     const steps = [
       () => ({ command: X("define"), input: { name: "By agent", scope: { data: true }, source: { datasource: "shop-src" }, sink: { datasource: "shop-dst" }, range: "24h", names: ["shop-*"] } }),
-      () => ({ command: X("create") }),
+      (m) => ({ done: true }),
+    ];
+    let n = 0;
+    await runAgent(page, async (ctx, m) => { const f = steps[n++]; return f ? f(m) : { done: true }; }, { maxSteps: 4 });
+    expect(n).toBe(steps.length);
+    // saving the migration writes it on the server (R116-01): the agent cannot do it alone, a person confirms
+    expect(await runWithPerson(page, X("create"), {}, "cancel")).toMatchObject({ ok: false, code: "confirm_declined" });
+    const created = await runWithPerson(page, X("create"), {});
+    expect(created.ok, JSON.stringify(created)).toBe(true);
+    const steps2 = [
       () => ({ command: X("plan") }),
       (m) => { expect(m.last.result.current.plan).toMatchObject({ streams: 1, estimatedRecords: 120 }); expect(dst.count("otel-logs-migrated")).toBe(0); return { done: true }; },
     ];
-    let n = 0;
-    await runAgent(page, async (ctx, m) => { const f = steps[n++]; return f ? f(m) : { done: true }; }, { maxSteps: 8 });
-    expect(n).toBe(steps.length);
+    let n2 = 0;
+    await runAgent(page, async (ctx, m) => { const f = steps2[n2++]; return f ? f(m) : { done: true }; }, { maxSteps: 4 });
+    expect(n2).toBe(steps2.length);
     expect((await runCommand(page, X("define"), { name: "x", source: { datasource: "shop-src", credentials: { token: "x" } } })).ok, "an input with credentials is refused by the schema").toBe(false);
     const ran = await runWithPerson(page, X("run"), {});
     expect(ran.ok, JSON.stringify(ran)).toBe(true);

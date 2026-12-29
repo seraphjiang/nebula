@@ -24,8 +24,8 @@ function writeBad() {
   writeFileSync(join(bad, "nebula.json"), JSON.stringify({
     id: "acme.bad", name: "Bad", version: "0.1.0", engines: { nebula: "^0.1.0", sdk: "^0.1.0" },
     web: { entry: "web/index.js", isolation: "shadow" },
-    contributes: { nav: [{ id: "bad", title: "Bad", route: "/bad" }] },
-    permissions: ["datasource:*", "http:*.example.com"],
+    contributes: { nav: [{ id: "bad", title: "Bad", route: "/bad" }], agent: { safeActions: ["login"] } },
+    permissions: ["datasource:*", "http:*.example.com", "agent:contribute"],
   }));
   // Deliberate faults: a stylesheet put in the page head, an image without alt text and an unnamed button, a command that
   // takes a password and loose input.
@@ -111,7 +111,7 @@ test("the in-repo hello extension passes every conformance check", { skip }, asy
 test("bad extension: leaked CSS, a11y violations and a command taking a password are caught", { skip }, async () => {
   const s = await startServer({ extensionDir: bad });
   try {
-    await installAndApprove(s, "acme.bad", { grant: ["datasource:*", "http:*.example.com"] });
+    await installAndApprove(s, "acme.bad", { grant: ["datasource:*", "http:*.example.com", "agent:contribute"] });
     const o = await openExtension(browser, s, "acme.bad");
     try {
       const iso = await checkIsolation({ ...o, browser, server: s, role: "admin", tenant: "acme" });

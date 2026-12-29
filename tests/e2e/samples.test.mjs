@@ -306,15 +306,25 @@ test("Agent panel: the Search action (ctx.agent.registerAction) is offered, vali
     const result = JSON.parse(await card.locator("pre[aria-label=Result]").innerText());
     assert.ok(result.total >= 1 && result.results.every((r) => r.kind === "datasource") && result.results.some((r) => r.title === "Demo data"), JSON.stringify(result).slice(0, 300));
     await idle();
-    // input outside the declared schema is blocked before anything runs
-    await send("/tool render_ui " + JSON.stringify({ component: "frontend_action", props: { actionId: "nebula.search.search", input: { text: "demo", limit: 500, extra: 1 } } }));
-    const bad = page.locator('[data-frontend-action="blocked"]');
-    await bad.waitFor();
-    assert.match(await bad.innerText(), /limit|not allowed/);
+    // input outside the declared schema is blocked before anything runs; each case alone, so each rule has to hold by itself (R115-04)
+    const blockedWith = async (n, input, re) => {
+      await idle();
+      await send("/tool render_ui " + JSON.stringify({ component: "frontend_action", props: { actionId: "nebula.search.search", input } }));
+      const card = page.locator('[data-frontend-action="blocked"]').nth(n);
+      await card.waitFor();
+      assert.match(await card.innerText(), re, JSON.stringify(input));
+    };
+    await blockedWith(0, { text: "demo", limit: 500 }, /input\.limit must be <= 50/);
+    await blockedWith(1, { text: "demo", extra: 1 }, /input\.extra is not allowed/);
+    await blockedWith(2, { text: "demo", toString: "x" }, /input\.toString is not allowed/);
+    await blockedWith(3, { text: "demo", constructor: { a: 1 } }, /input\.constructor is not allowed/);
+    await blockedWith(4, { text: "" }, /input\.text is too short/);
+    await blockedWith(5, { kinds: ["dashboard"] }, /input\.text is required/);
+    assert.equal(await page.locator('[data-frontend-action="done"]').count(), 1, "only the valid search ran");
     // an id the extension never registered is not on the allowlist
     await idle();
     await send("/tool render_ui " + JSON.stringify({ component: "frontend_action", props: { actionId: "nebula.search.drop_everything", input: {} } }));
-    await page.locator('[data-frontend-action="blocked"]').nth(1).waitFor();
+    await page.locator('[data-frontend-action="blocked"]').nth(6).waitFor();
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });

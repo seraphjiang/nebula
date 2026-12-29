@@ -80,18 +80,29 @@ type Phase = "pending" | "running" | "done" | "error" | "dismissed";
 export function FrontendActionBlock(p: { props: unknown; actions: ActionHost }) {
   const pr = (p.props ?? {}) as { actionId?: unknown; input?: unknown; reason?: unknown };
   const chk = p.actions.check(pr.actionId, pr.input);
-  const [phase, setPhase] = useState<Phase>("pending");
-  const [out, setOut] = useState<string>("");
+  const key = typeof p.props === "object" && p.props !== null ? (p.props as object) : undefined; // the identity of this block in the conversation
+  const before = key ? p.actions.outcomes.get(key) : undefined;
+  // A block that ran, failed or was dismissed before shows that again; one that was only running is not running any more (the page changed): ask again.
+  const [phase, setPhaseRaw] = useState<Phase>(before && before.phase !== "running" ? (before.phase as Phase) : "pending");
+  const [out, setOut] = useState<string>(before?.out ?? "");
+  const setPhase = (ph: Phase, o?: string) => { setPhaseRaw(ph); if (key && ph !== "pending") p.actions.outcomes.set(key, { phase: ph, out: o ?? out }); };
   const ac = useRef(new AbortController());
   const started = useRef(false);
   const run = async (spec: ActionSpec) => {
     if (started.current) return;
     started.current = true;
     setPhase("running");
-    try { const r = await p.actions.run(spec, pr.input, ac.current.signal); setOut(text(maskSecrets(r))); setPhase("done"); }
-    catch (e) { setOut((e as Error).message ?? String(e)); setPhase("error"); }
+    try { const r = await p.actions.run(spec, pr.input, ac.current.signal); const o = text(maskSecrets(r)); setOut(o); setPhase("done", o); }
+    catch (e) { const o = (e as Error).message ?? String(e); setOut(o); setPhase("error", o); }
   };
-  useEffect(() => { if (chk.ok && chk.spec.safe) void run(chk.spec); return () => ac.current.abort(); }, []);
+  // A safe action runs by itself once per block (a remount shows the earlier outcome) and at most MAX_AUTO_PER_TURN times per turn.
+  useEffect(() => {
+    if (chk.ok && chk.spec.safe && !before) {
+      if (p.actions.takeAuto()) void run(chk.spec);
+      else if (key) p.actions.outcomes.set(key, { phase: "pending", out: "" }); // over the limit: it waits for a click, also after a remount
+    }
+    return () => ac.current.abort();
+  }, []);
   if (!chk.ok) {
     return <div class="nb-approval" role="alert" data-frontend-action="blocked"><strong>Blocked action.</strong> <span>{chk.error}</span></div>;
   }
@@ -101,6 +112,7 @@ export function FrontendActionBlock(p: { props: unknown; actions: ActionHost }) 
       <div><strong>The agent wants to:</strong> {spec.title} <code>{spec.id}</code></div>
       {typeof pr.reason === "string" && pr.reason && <div class="nb-hint">{pr.reason.slice(0, 500)}</div>}
       <pre aria-label="Input">{JSON.stringify(maskSecrets(pr.input ?? {}), null, 2)}</pre>
+      {phase === "pending" && chk.spec.safe && <div class="nb-hint">This action is read only, but the limit of automatic actions for one turn is used up. Run it if you want it.</div>}
       {phase === "pending" && <div style="display:flex;gap:8px">
         <Button size="sm" onClick={() => run(spec)}>Run</Button>
         <Button size="sm" variant="outline" onClick={() => setPhase("dismissed")}>Dismiss</Button></div>}

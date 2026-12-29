@@ -15,6 +15,7 @@
     "isolation": "shadow"
   },
   "contributes": {
+    "agent": { "safeActions": ["get-state", "define", "open", "plan", "verify", "status", "report", "translate-query"] },
     "nav": [
       {
         "id": "migrate",
@@ -49,7 +50,8 @@
     }
   },
   "permissions": [
-    "datasource:*"
+    "datasource:*",
+    "agent:contribute"
   ],
   "provides": {
     "apiVersion": "1.0.0",
