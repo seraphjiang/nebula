@@ -89,6 +89,9 @@ type JobInfo struct {
 	Identity string
 	Every    time.Duration
 	Next     time.Time
+	// Note is a thing Ensure could not finish that the approver should read, not an error: an older job it could not read or pause (R96-01).
+	// The older job is refused at run time either way, so this is information, not a hole.
+	Note string
 }
 
 // Schedule says whether a group's rules are actually checked, in the words of the page. State: scheduled (an active job runs it), paused (the
@@ -434,6 +437,9 @@ func (s *Service) scheduleGroup(ctx context.Context, p tenant.Principal, g *Grou
 		out = "refused"
 		detail["reason"] = apierr.From(err).Message
 	}
+	if ji.Note != "" {
+		detail["note"] = ji.Note
+	}
 	if s.o.Audit != nil {
 		_ = s.o.Audit.Record(ctx, audit.Entry{Action: "alerting.group.schedule", Target: "group/" + g.ID, Tenant: g.Tenant, Actor: p.UserID, Detail: detail, Outcome: out})
 	}
@@ -445,7 +451,11 @@ func (s *Service) scheduleGroup(ctx context.Context, p tenant.Principal, g *Grou
 		}
 		return sc
 	}
-	return scheduleFromJob(ji)
+	sc := scheduleFromJob(ji)
+	if ji.Note != "" {
+		sc.Reason = strings.TrimSpace(sc.Reason + " " + ji.Note)
+	}
+	return sc
 }
 
 // GroupRequest creates a group. The group is never evaluated until a person approves it (ApproveGroup).
@@ -656,6 +666,9 @@ func (s *Service) DeleteGroup(ctx context.Context, id string) error {
 		}
 		return s.o.Authz.Remove(ctx, authz.Ref{Tenant: p.TenantID, Type: authz.AlertGroupType, ID: id})
 	})
+	if err == nil {
+		s.pruneFolds(s.o.Now().UTC(), p.TenantID, id)
+	}
 	return mapErr(err, "group")
 }
 
