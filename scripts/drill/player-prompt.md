@@ -16,7 +16,7 @@ The coordinator gives you the driver directory and the port. The commands are:
 - `key <name>` presses a key, for example `key Enter`.
 - `back` goes to the previous page.
 - `wait <seconds>` waits (at most 10 seconds per call).
-- `say <text>` writes down what you think, what you expect to find, or that you are lost. It does not count as an action. Put the text of `say` (and of `answer cause=...`) in double quotes, for example `say "the deploy at 08:47 looks like the cause; checking traces"`; a `;` or `|` outside quotes is refused as a chained command.
+- `say <text>` writes down what you think, what you expect to find, or that you are lost. It does not count as an action. Put the text of `say` (and of `answer cause=...`) in double quotes, for example `say "one alert is listed; I will open its page next"`; a `;` or `|` outside quotes is refused as a chained command.
 - `answer service=<service> cause=<what is wrong> first_bad=<HH:MM>` submits your final answer and ends the run. `first_bad` is the minute the trouble began. All times shown in the app are UTC.
 
 Rules:
