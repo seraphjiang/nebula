@@ -1,0 +1,26 @@
+{
+  "ID": "nebula.notify.webhook",
+  "Title": "Webhook",
+  "Extension": "nebula.notify.webhook",
+  "Protocol": "http-post",
+  "Method": "POST",
+  "ContentType": "application/json",
+  "BodyMap": {
+    "at": "{{at}}",
+    "link": "{{link}}",
+    "severity": "{{severity}}",
+    "state": "{{state}}",
+    "text": "{{summary}}",
+    "title": "{{title}}"
+  },
+  "CredSlot": "target",
+  "Inject": "url",
+  "Hosts": [],
+  "Format": "json",
+  "MaxBody": 16384,
+  "PerMinute": 60,
+  "TimeoutMs": 5000,
+  "Recipients": "none",
+  "Slots": null,
+  "Config": null
+}
