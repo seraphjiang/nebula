@@ -1,7 +1,7 @@
 // Calls of the Jobs page. Every call goes through ctx.api.fetch (the SDK host guard decides what an extension may change); nothing here keeps
 // a credential, and errors are turned into plain words by model.said().
 import type { ExtensionContext } from "@nebula/sdk";
-import type { Health, Job, RunRec } from "./model";
+import type { Health, Job, ReportRun, RunRec } from "./model";
 
 type Json = Record<string, unknown>;
 
@@ -33,6 +33,21 @@ export function createApi(ctx: ExtensionContext) {
     pause: (id: string, until: string, reason: string) => call<Job>("POST", job(id) + "/pause", { until, reason }),
     resume: (id: string) => call<Job>("POST", job(id) + "/resume"),
     /** Approves exactly the version that was shown: the hash is the one the page loaded; a job changed since answers 409. */
+    /** The page behind the link of a delivered report: metadata only (the person needs read on the report now). */
+    reportRun: (runId: string) => call<ReportRun>("GET", "/v1/report-runs/" + encodeURIComponent(runId)),
+    /** The file of a run: fetched through the SDK (so the base path and the session are right) and saved as a download. */
+    async downloadReport(runId: string): Promise<void> {
+      const r = await ctx.api.fetch("/v1/report-runs/" + encodeURIComponent(runId) + "/artifact");
+      if (!r.ok) {
+        let j: Json = {};
+        try { j = (await r.json()) as Json; } catch { /* no body */ }
+        const e = (j.error && typeof j.error === "object" ? j.error : j) as Json;
+        throw Object.assign(new Error(String(e.message ?? `Request failed (${r.status}).`)), { code: e.code as string | undefined, hint: e.hint as string | undefined, status: r.status });
+      }
+      const name = /filename="([A-Za-z0-9._-]{1,100})"/.exec(r.headers.get("Content-Disposition") ?? "")?.[1] ?? "report";
+      const url = URL.createObjectURL(await r.blob());
+      const a = document.createElement("a"); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    },
     approve: (id: string, hash: string) => call<Job>("POST", job(id) + "/approve", { hash }),
   };
 }

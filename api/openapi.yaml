@@ -2430,6 +2430,75 @@ paths:
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/ReportArtifact" } } } } } } }
         default: { $ref: "#/components/responses/Error" }
+  /v1/reports/{id}/recipients:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" } }
+    get:
+      operationId: listReportRecipientApprovals
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: read
+      tags: [reports]
+      summary: The live approvals of external recipients of a report (needs write on the report).
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/ReportApproval" } } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/reports/{id}/recipients/approve:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" } }
+    post:
+      operationId: approveReportRecipient
+      x-nebula-authz: { check: admin }
+      x-nebula-scope: admin
+      x-nebula-session-only: true
+      tags: [reports]
+      summary: Let one external address receive one report for a number of days (at most what the security level allows). Needs the admin permission and a session; step-up at standard and strict (fail closed), refused at hardened. An address on the workspace allowlist needs no approval.
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [address, days], properties: { address: { type: string, maxLength: 254 }, days: { type: integer, minimum: 1, maximum: 90 } } } } }
+      responses:
+        "200": { description: Approved, content: { application/json: { schema: { $ref: "#/components/schemas/ReportApproval" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/reports/{id}/recipients/{approvalId}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" } }
+      - { name: approvalId, in: path, required: true, schema: { type: string, pattern: "^ap_[a-z2-7]{26}$" } }
+    delete:
+      operationId: revokeReportRecipientApproval
+      x-nebula-authz: { check: admin }
+      x-nebula-scope: admin
+      x-nebula-session-only: true
+      tags: [reports]
+      summary: End an approval of an external recipient at once.
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" } ]
+      responses:
+        "204": { description: Revoked }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/report-runs/{runId}:
+    parameters:
+      - { name: runId, in: path, required: true, schema: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" } }
+    get:
+      operationId: getReportRun
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: read
+      x-nebula-session-only: true
+      tags: [reports]
+      summary: The page behind the link of a delivered report (metadata only, never the data). Needs read on the report now; the first open of a person is recorded as an acknowledgement (a hash of their id). A run the caller may not see answers 404.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ReportRun" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/report-runs/{runId}/deliveries:
+    parameters:
+      - { name: runId, in: path, required: true, schema: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" } }
+    get:
+      operationId: listReportDeliveries
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: read
+      tags: [reports]
+      summary: The state of the message to each recipient of one run (sent, failed with the reason, pending, link opened). Needs write on the report.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/ReportDelivery" } } } } } } }
+        default: { $ref: "#/components/responses/Error" }
   /v1/report-runs/{runId}/artifact:
     parameters:
       - { name: runId, in: path, required: true, schema: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" } }
@@ -2438,10 +2507,11 @@ paths:
       x-nebula-authz: { check: resource }
       x-nebula-scope: read
       x-nebula-session-only: true
+      x-nebula-raw-response: true
       tags: [reports]
-      summary: The file of one run, as text in the answer (a person with read on the report now; audited before it is sent). Not an MCP tool, so an agent never receives artifact bytes.
+      summary: The file of one run as a download (a person with read on the report now; audited before it is sent). The type is fixed by the format; the answer is an attachment, never sniffed, never cached. Not an MCP tool, so an agent never receives artifact bytes.
       responses:
-        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ReportFile" } } } }
+        "200": { description: The file, content: { text/csv: { schema: { type: string } }, application/json: { schema: { type: object } } } }
         default: { $ref: "#/components/responses/Error" }
   /v1/jobs:
     get:
@@ -4892,6 +4962,7 @@ components:
         source: { $ref: "#/components/schemas/ReportSource" }
         format: { enum: [csv, json] }
         options: { $ref: "#/components/schemas/ReportOptions" }
+        delivery: { $ref: "#/components/schemas/ReportDelivery_" }
     Report:
       type: object
       required: [id, name, owner, source, format, state, version, createdAt, updatedAt]
@@ -4903,6 +4974,7 @@ components:
         source: { $ref: "#/components/schemas/ReportSource" }
         format: { enum: [csv, json] }
         options: { $ref: "#/components/schemas/ReportOptions" }
+        delivery: { $ref: "#/components/schemas/ReportDelivery_" }
         state: { enum: [active, pending_review] }
         stateReason: { type: string }
         version: { type: integer }
@@ -4924,14 +4996,51 @@ components:
         truncatedReason: { type: string }
         createdAt: { type: string, format: date-time }
         expiresAt: { type: string, format: date-time }
-    ReportFile:
+    ReportDelivery_:
       type: object
-      required: [artifact, contentType, filename, text]
+      additionalProperties: false
+      required: [channel]
+      description: Where the message of a run goes. A message carries a link, never the data; a recipient must be able to read the report to open it. Changing it changes the content hash.
+      properties:
+        channel: { type: string, pattern: "^nc_[a-z2-7]{26}$" }
+        recipients:
+          type: array
+          maxItems: 25
+          items:
+            type: object
+            additionalProperties: false
+            required: [kind, value]
+            properties:
+              kind: { enum: [user, email] }
+              value: { type: string, maxLength: 254, description: A user id, or an address that is on the workspace allowlist or approved for this report. No wildcards or templates. }
+    ReportApproval:
+      type: object
+      required: [id, reportId, address, approvedBy, createdAt, until]
+      properties:
+        id: { type: string }
+        reportId: { type: string }
+        address: { type: string }
+        approvedBy: { type: string }
+        createdAt: { type: string, format: date-time }
+        until: { type: string, format: date-time }
+    ReportRun:
+      type: object
+      required: [artifact, reportId, reportName, expired]
       properties:
         artifact: { $ref: "#/components/schemas/ReportArtifact" }
-        contentType: { type: string }
-        filename: { type: string }
-        text: { type: string, description: The file as UTF-8 text. }
+        reportId: { type: string }
+        reportName: { type: string }
+        expired: { type: boolean }
+    ReportDelivery:
+      type: object
+      required: [kind, status, opened, updatedAt]
+      properties:
+        kind: { type: string, description: user, email, or channel (one message to the channel without a named recipient). }
+        value: { type: string }
+        status: { enum: [pending, sent, failed] }
+        reason: { type: string }
+        opened: { type: boolean }
+        updatedAt: { type: string, format: date-time }
     SchedulerJobSpec:
       type: object
       required: [name, kind, schedules]

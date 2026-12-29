@@ -220,3 +220,15 @@ export function said(e: unknown): Said {
   const stop = (t: string) => (/[.!?]$/.test(t) ? t : t + ".");
   return { code, text: m && !dev ? stop(m.replace(/^./, (c) => c.toUpperCase())) + (x.hint ? " " + stop(String(x.hint).trim().replace(/^./, (c) => c.toUpperCase())) : "") : "Something went wrong. Try again.", status };
 }
+
+/** The page behind the link of a delivered report (GET /v1/report-runs/{runId}): metadata only, never the data. */
+export interface ReportRun {
+  reportId: string; reportName: string; expired: boolean;
+  artifact: { id: string; runId: string; format: string; bytes: number; rows: number; truncated?: boolean; truncatedReason?: string; createdAt: string; expiresAt: string };
+}
+
+/** The sentence about the size of a file ("1,204 rows, 38 KB, CSV"); a file cut at a cap says so. */
+export function reportFileText(a: ReportRun["artifact"]): string {
+  const kb = a.bytes < 1024 ? `${a.bytes} bytes` : a.bytes < 1048576 ? `${Math.round(a.bytes / 1024)} KB` : `${(a.bytes / 1048576).toFixed(1)} MB`;
+  return `${a.rows.toLocaleString("en")} row${a.rows === 1 ? "" : "s"}, ${kb}, ${a.format.toUpperCase()}${a.truncated ? ", cut at the size limit" : ""}`;
+}

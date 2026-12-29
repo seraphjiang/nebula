@@ -4,7 +4,7 @@ import { Alert, Badge, Button, Dialog, EmptyState, Icon, PageHeader, Skeleton } 
 import { ErrorState } from "@nebula/ui/data";
 import { HelpLink } from "../../../_shared/src/help-link";
 import { ago } from "../../../_shared/src/ago";
-import { PAUSE_PRESETS, attention, checkPause, isLive, jobState, kindLabel, limitText, reasonText, runState, said, schedulesText, stamp, took, until, workflowRunOf, workflowRunPath, type Health, type Job, type RunRec, type Said } from "./model";
+import { PAUSE_PRESETS, attention, checkPause, isLive, jobState, kindLabel, limitText, reasonText, runState, said, schedulesText, stamp, took, until, workflowRunOf, workflowRunPath, type Health, reportFileText, type Job, type ReportRun, type RunRec, type Said } from "./model";
 import type { Api } from "./store";
 
 export interface Nav { go: (path: string) => void }
@@ -215,6 +215,38 @@ export function JobPage({ api, id, nav }: { api: Api; id: string; nav: Nav }) {
       {appr && <ApproveDialog job={job} api={api} onClose={() => setAppr(false)} onDone={(j) => { setAppr(false); setJob(j); void load(true); }} />}
       <Dialog open={!!cancel} onClose={() => setCancel(null)} title="Cancel this run?" description="It stops at the next safe point. A run with effects that already happened is not undone."
         actions={<><Button variant="ghost" onClick={() => setCancel(null)}>Keep it going</Button><Button variant="danger" onClick={() => { const r = cancel!; setCancel(null); void act("cancel", () => api.cancel(r.id)); }} data-testid="cancel-confirm">Cancel run</Button></>} />
+    </div>
+  );
+}
+
+// ---------- the link of a delivered report ----------
+
+/** The page a notification links to: what the file is, and the download. Opening it needs read on the report now; a person without it sees the same "not found" as for a missing file. */
+export function ReportRunPage({ api, runId }: { api: Api; runId: string }) {
+  const [run, setRun] = useState<ReportRun | null>(null);
+  const [err, setErr] = useState<Said | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [dlErr, setDlErr] = useState<Said | null>(null);
+  const load = async () => { try { setRun(await api.reportRun(runId)); setErr(null); } catch (e) { setErr(said(e)); } };
+  useEffect(() => { void load(); }, [runId]);
+  const get = async () => { setBusy(true); setDlErr(null); try { await api.downloadReport(runId); } catch (e) { setDlErr(said(e)); } finally { setBusy(false); } };
+  if (err) return <div class="jb-page"><PageHeader title="Report" /><ErrorState title="This report file is not available" message={err.text} onRetry={() => void load()} testId="load-error" /></div>;
+  if (!run) return <div class="jb-page" data-testid="loading"><Skeleton lines={3} /></div>;
+  return (
+    <div class="jb-page" data-testid="report-run">
+      <PageHeader title={run.reportName} description="A scheduled report" />
+      <section class="jb-pane" aria-label="The file">
+        <dl class="jb-facts">
+          <div><dt>Made</dt><dd>{stamp(run.artifact.createdAt)}</dd></div>
+          <div><dt>File</dt><dd data-testid="file-text">{reportFileText(run.artifact)}</dd></div>
+          <div><dt>Kept until</dt><dd>{stamp(run.artifact.expiresAt)}</dd></div>
+        </dl>
+        {run.artifact.truncated && <Alert tone="warning" title="The file is not complete">The result was longer than the limit for a report, so the last rows are left out.</Alert>}
+        {run.expired ? <p class="jb-note" data-testid="expired">This file is past its retention and will be deleted.</p>
+          : <div class="jb-row"><Button loading={busy} onClick={() => void get()} data-testid="download"><Icon name="download" size={14} />Download</Button></div>}
+        {dlErr && <p class="jb-err" role="alert" data-testid="download-error">{dlErr.text}</p>}
+        <p class="jb-note">Opening this page is noted for the report history. The file leaves the server only to people who can read the report.</p>
+      </section>
     </div>
   );
 }

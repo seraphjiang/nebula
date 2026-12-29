@@ -57,17 +57,18 @@ type Options struct {
 
 // Report is the definition. The job is the schedule and the binding (a job of kind report.run with params {reportId}).
 type Report struct {
-	ID          string  `json:"id"`
-	Tenant      string  `json:"-"`
-	Name        string  `json:"name"`
-	Description string  `json:"description,omitempty"`
-	Owner       string  `json:"owner"`
-	Source      Source  `json:"source"`
-	Format      string  `json:"format"`
-	Options     Options `json:"options"`
-	State       string  `json:"state"`
-	StateReason string  `json:"stateReason,omitempty"`
-	Version     int64   `json:"version"`
+	ID          string    `json:"id"`
+	Tenant      string    `json:"-"`
+	Name        string    `json:"name"`
+	Description string    `json:"description,omitempty"`
+	Owner       string    `json:"owner"`
+	Source      Source    `json:"source"`
+	Format      string    `json:"format"`
+	Options     Options   `json:"options"`
+	Delivery    *Delivery `json:"delivery,omitempty"`
+	State       string    `json:"state"`
+	StateReason string    `json:"stateReason,omitempty"`
+	Version     int64     `json:"version"`
 	// ContentHash is the hash of what a run would read and write now: the source at its current version, the format and the options. It is part
 	// of the hash of the job that runs the report (R72-06).
 	ContentHash string    `json:"contentHash,omitempty"`
@@ -77,11 +78,12 @@ type Report struct {
 
 // Spec is what a person sends to create or replace a report.
 type Spec struct {
-	Name        string  `json:"name"`
-	Description string  `json:"description,omitempty"`
-	Source      Source  `json:"source"`
-	Format      string  `json:"format"`
-	Options     Options `json:"options"`
+	Name        string    `json:"name"`
+	Description string    `json:"description,omitempty"`
+	Source      Source    `json:"source"`
+	Format      string    `json:"format"`
+	Options     Options   `json:"options"`
+	Delivery    *Delivery `json:"delivery,omitempty"`
 }
 
 // Artifact is the metadata of one stored file. The bytes are sealed in the store and are read only through Service.Artifact.

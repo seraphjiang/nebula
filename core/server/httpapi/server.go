@@ -381,7 +381,7 @@ func (s *Server) opHandler(op *spec.Operation) http.HandlerFunc {
 			s.writeErr(w, r, err)
 			return
 		}
-		if req.IdempotencyKey != "" && op.Method == http.MethodPost && authed && !op.SSE && !op.RawBody && !op.SecretResponse {
+		if req.IdempotencyKey != "" && op.Method == http.MethodPost && authed && !op.SSE && !op.Raw && !op.RawBody && !op.SecretResponse {
 			// S-031: authorize BEFORE the cache is consulted, and key the cache by the caller.
 			if err := s.authorize(ctx, op); err != nil {
 				s.writeErr(w, r, err)
@@ -403,7 +403,7 @@ func (s *Server) opHandler(op *spec.Operation) http.HandlerFunc {
 			_, _ = w.Write(body)
 			return
 		}
-		if op.SSE { // streaming operations return a Streamed that writes the response itself
+		if op.SSE || op.Raw { // streaming and file operations return a Streamed that writes the response itself
 			out, err := s.execute(ctx, op, req)
 			if st, ok := out.(Streamed); ok && err == nil {
 				st(w)
