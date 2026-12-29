@@ -3325,16 +3325,47 @@ components:
           type: array
           items: { type: object, additionalProperties: false, required: [after, to], properties: { after: { type: string }, to: { type: string } } }
     AlertPolicy:
-      allOf:
-        - { $ref: "#/components/schemas/AlertPolicyInput" }
-        - type: object
-          required: [version, hash, builtin]
-          properties:
-            builtin: { type: boolean, description: True when no policy was ever saved and this is the built in banner only policy }
-            version: { type: integer }
-            hash: { type: string }
-            updatedBy: { type: string }
-            updatedAt: { type: string, format: date-time }
+      type: object
+      additionalProperties: false
+      required: [receivers, routes, default, version, hash, builtin]
+      properties:
+        receivers:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required: [id]
+            properties:
+              id: { type: string }
+              channel: { type: string, description: A channel id; empty is banner only }
+              recipients: { type: array, maxItems: 25, items: { type: string, maxLength: 254 } }
+              sendResolved: { type: boolean }
+              labelsIncluded: { type: array, items: { type: string } }
+        routes:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required: [match, receiver]
+            properties:
+              match: { type: array, maxItems: 10, items: { $ref: "#/components/schemas/AlertMatcher" } }
+              receiver: { type: string }
+              groupBy: { type: array, items: { type: string } }
+              groupWait: { type: string }
+              groupInterval: { type: string }
+              repeatInterval: { type: string }
+              continue: { type: boolean }
+        default: { type: string }
+        escalation:
+          type: array
+          items: { type: object, additionalProperties: false, required: [after, to], properties: { after: { type: string }, to: { type: string } } }
+        builtin: { type: boolean, description: True when no policy was ever saved and this is the built in banner only policy }
+        version: { type: integer }
+        hash: { type: string }
+        updatedBy: { type: string }
+        updatedAt: { type: string, format: date-time }
     AlertPolicyReport:
       type: object
       required: [instances, changed]

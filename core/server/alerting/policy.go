@@ -20,7 +20,28 @@ import (
 const policyID = "default"
 
 // DefaultPolicy is the policy of a workspace that has none: banner only.
-func DefaultPolicy() Policy { return Policy{Receivers: []Receiver{{ID: "banner"}}, Default: "banner"} }
+func DefaultPolicy() Policy {
+	return Policy{Receivers: []Receiver{{ID: "banner"}}, Routes: []Route{}, Default: "banner"}
+}
+
+// normalized makes the lists of a policy empty lists, never null (the API schema says arrays).
+func (p Policy) normalized() Policy {
+	if p.Receivers == nil {
+		p.Receivers = []Receiver{}
+	}
+	if p.Routes == nil {
+		p.Routes = []Route{}
+	}
+	routes := make([]Route, len(p.Routes))
+	copy(routes, p.Routes)
+	for i := range routes {
+		if routes[i].Match == nil {
+			routes[i].Match = []Matcher{}
+		}
+	}
+	p.Routes = routes
+	return p
+}
 
 // PolicyView is a stored policy version.
 type PolicyView struct {
@@ -28,7 +49,7 @@ type PolicyView struct {
 	Version   int       `json:"version"`
 	Hash      string    `json:"hash"`
 	UpdatedBy string    `json:"updatedBy,omitempty"`
-	UpdatedAt time.Time `json:"updatedAt,omitempty"`
+	UpdatedAt time.Time `json:"updatedAt,omitzero"`
 	Default   bool      `json:"builtin"` // true: no policy was ever written, this is the built in banner only policy
 }
 
@@ -47,6 +68,7 @@ func (d *db) policies(ctx context.Context, tn string) ([]PolicyView, error) {
 			return nil, err
 		}
 		_ = json.Unmarshal([]byte(body), &v.Policy)
+		v.Policy = v.Policy.normalized()
 		v.UpdatedAt = fromMS(at)
 		out = append(out, v)
 	}
@@ -65,6 +87,7 @@ func (d *db) currentPolicy(ctx context.Context, tn string) (*PolicyView, error) 
 		return nil, err
 	}
 	_ = json.Unmarshal([]byte(body), &v.Policy)
+	v.Policy = v.Policy.normalized()
 	v.UpdatedAt = fromMS(at)
 	return &v, nil
 }
@@ -180,6 +203,7 @@ func (s *Service) PutPolicy(ctx context.Context, pol Policy, dry bool) (*PolicyV
 		return nil, err
 	}
 	now := s.o.Now().UTC()
+	pol = pol.normalized()
 	v := &PolicyView{Policy: pol, Version: 1, Hash: policyHash(pol), UpdatedBy: p.UserID, UpdatedAt: now}
 	prevHash := ""
 	if cur != nil {

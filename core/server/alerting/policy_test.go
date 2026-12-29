@@ -234,3 +234,55 @@ func toJSON(v any) string {
 	b, _ := json.Marshal(v)
 	return string(b)
 }
+
+// The API schema says arrays: a policy never serializes a list as null, and carries only documented properties (the vanilla contract test checks
+// the live answer against api/openapi.yaml).
+func TestPolicyAnswersAreSchemaShaped(t *testing.T) {
+	e := newEnv(t)
+	e.level = "open"
+	ad := adminP("A", "alice")
+	check := func(what string, v any) {
+		var m map[string]any
+		if err := json.Unmarshal([]byte(toJSON(v)), &m); err != nil {
+			t.Fatal(err)
+		}
+		allowed := map[string]bool{"receivers": true, "routes": true, "default": true, "escalation": true, "builtin": true, "version": true, "hash": true, "updatedBy": true, "updatedAt": true}
+		for k := range m {
+			if !allowed[k] {
+				t.Errorf("%s: undocumented property %q", what, k)
+			}
+		}
+		for _, k := range []string{"receivers", "routes"} {
+			if _, ok := m[k].([]any); !ok {
+				t.Errorf("%s: %s is %v, want an array", what, k, m[k])
+			}
+		}
+		if _, ok := m["updatedAt"]; ok && m["builtin"] == true {
+			t.Errorf("%s: the built in policy has no update time", what)
+		}
+		for _, r := range m["routes"].([]any) {
+			if _, ok := r.(map[string]any)["match"].([]any); !ok {
+				t.Errorf("%s: a route without matchers must say []", what)
+			}
+		}
+	}
+	v, err := e.svc.GetPolicy(as(ad))
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("default", v)
+	// a saved policy whose lists were left out of the request
+	if _, err := e.svc.PutPolicy(as(ad), Policy{Receivers: []Receiver{{ID: "banner"}}, Default: "banner", Routes: []Route{{Receiver: "banner"}}}, false); err != nil {
+		t.Fatal(err)
+	}
+	v, _ = e.svc.GetPolicy(as(ad))
+	check("saved", v)
+	vs, _ := e.svc.PolicyVersions(as(ad))
+	for _, x := range vs {
+		check("version", x)
+	}
+	// no empty policy at all
+	if _, err := e.svc.PutPolicy(as(ad), Policy{Default: "banner"}, false); err == nil {
+		t.Fatal("a policy without receivers was accepted")
+	}
+}
