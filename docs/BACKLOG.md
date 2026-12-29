@@ -1230,3 +1230,6 @@ Open from earlier, still true: P13-14/P12-10 (rule dialog "Choose..." and "Limit
 ### Reviewer pass 102
 - [x] R102-01 (nit): the shell firing poll sends one `/instances` request per rule (up to 100 in parallel) every 60 s per visible tab. Fix: one aggregate read (`GET /v1/alerting/instances?state=firing` with a `truncated` flag), or cap concurrency at 6 and share the poll across tabs. Done: `GET /v1/alerting/instances?state=firing` (`listFiringAlerts`, no label values, `truncated` flag, limit 500 default); the shell asks once; a cut-short or failed read is a warning, never the all-clear.
 - [x] X25.flake-6: trace.spec "without a trace datasource" waited only 16 s for the empty state; under a saturated box the Traces page is still on its loading skeleton (seen in two full runs, passes alone). Wait raised to 45 s.
+
+### Reviewer pass 103
+- [ ] R103-01 (nit): the firing read takes the first 5,001 firing rows of the whole tenant (by rule id) and only then drops unreadable rules; in a tenant with >5,000 firing instances a person who reads few rules gets `truncated: true` and may see none of their own. Safe direction (warning, never all-clear). Fix: pass readable rule ids into the query, or order by `since DESC`.
