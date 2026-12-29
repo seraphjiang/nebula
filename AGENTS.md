@@ -142,6 +142,7 @@ Playwright UI tests start their own `nebula` on an ephemeral loopback port with 
 4. Small, green commits. Never commit when `npm test` is red. Merge `main` into your branch before the final run and fix what breaks. Commit message: `<TASK-ID> short summary`, then the co-author trailer your tooling requires.
 5. Merge early and often; a change is not done until its contract, tests and docs are in the same commit.
 6. Final report: what was built, files, how it is tested, what is left, contract changes others must know, branch and commit hash.
+7a. Migrations are append only: never edit a statement that has shipped (a frozen-hash test guards the center module). Before restarting a hosted instance, run `scripts/predeploy-smoke.sh <new binary> <data dir> [serve flags]`; it starts the binary on a copy of the live data and needs `/healthz`.
 7. Publish rules: the public repository gets code and generic docs only. Environment specific detail (hosts, accounts, paths, deploy steps for a particular machine) stays in private notes outside the repo; `docs/HOSTING.md` uses placeholders. Do not push or release unless asked.
 8. Decisions: record them where the reader will look (the design doc of the area, a comment with the reason next to a budget or a disabled rule). Open questions for the maintainer go in your final report, with the default you chose.
 
