@@ -314,7 +314,7 @@ test.describe("no datasource", () => {
     const env = await boot();
     try {
       const { page, context } = await openOn(browser, env.srv.url, "admin", "acme", "/traces");
-      await expect(page.getByText("No data source with traces")).toBeVisible();
+      await expect(page.getByText("No data source with traces")).toBeVisible({ timeout: 45_000 }); // X25.flake-6: still on the loading skeleton at 16 s when the box is saturated
       await page.getByTestId("no-datasource-link").click(); // the hint links to the Data sources page
       await expect(page).toHaveURL(/\/settings\/datasources$/);
       await expect(page.getByRole("heading", { name: "Data sources", exact: true })).toBeVisible();
