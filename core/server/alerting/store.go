@@ -40,6 +40,16 @@ CREATE INDEX al_event_at ON al_event (tenant, at);
 CREATE TRIGGER al_event_insert_only BEFORE UPDATE ON al_event BEGIN SELECT RAISE(ABORT, 'alert history is insert only'); END;
 CREATE TABLE al_sample (event_id TEXT NOT NULL PRIMARY KEY, tenant TEXT NOT NULL, at INTEGER NOT NULL, value REAL NOT NULL, labels TEXT NOT NULL);
 CREATE INDEX al_sample_at ON al_sample (tenant, at);
+`, `
+CREATE TABLE al_silence (
+  tenant TEXT NOT NULL, id TEXT NOT NULL, body TEXT NOT NULL, scope TEXT NOT NULL, scope_hash TEXT NOT NULL, starts INTEGER NOT NULL, ends INTEGER NOT NULL,
+  expired_at INTEGER NOT NULL DEFAULT 0, system INTEGER NOT NULL DEFAULT 0, broad INTEGER NOT NULL DEFAULT 0, created_by TEXT NOT NULL, created_at INTEGER NOT NULL,
+  PRIMARY KEY (tenant, id));
+CREATE INDEX al_silence_ends ON al_silence (tenant, ends);
+CREATE TABLE al_policy (
+  tenant TEXT NOT NULL, version INTEGER NOT NULL, body TEXT NOT NULL, hash TEXT NOT NULL, created_by TEXT NOT NULL, created_at INTEGER NOT NULL,
+  PRIMARY KEY (tenant, version));
+CREATE TRIGGER al_policy_insert_only BEFORE UPDATE ON al_policy BEGIN SELECT RAISE(ABORT, 'policy versions are kept'); END;
 `}
 
 type db struct{ *sql.DB }
@@ -58,7 +68,12 @@ var (
 	errConflict = errors.New("alerting: version conflict")
 )
 
-func ms(t time.Time) int64 { return t.UTC().UnixMilli() }
+func ms(t time.Time) int64 {
+	if t.IsZero() {
+		return 0 // the zero time is "not set", the same value fromMS reads back as the zero time
+	}
+	return t.UTC().UnixMilli()
+}
 func fromMS(v int64) time.Time {
 	if v == 0 {
 		return time.Time{}
@@ -101,7 +116,16 @@ type GroupRow struct {
 	UpdatedAt   time.Time
 }
 
+// execer is a database or a transaction: the put functions run in either.
+type execer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
 func (d *db) putGroup(ctx context.Context, g *GroupRow, prev int, insert bool) error {
+	return putGroupX(ctx, d, g, prev, insert)
+}
+
+func putGroupX(ctx context.Context, d execer, g *GroupRow, prev int, insert bool) error {
 	body, _ := json.Marshal(g.Body)
 	appr := ""
 	if g.Approved != nil {
@@ -208,6 +232,10 @@ type RuleRow struct {
 }
 
 func (d *db) putRule(ctx context.Context, r *RuleRow, prev int, insert bool) error {
+	return putRuleX(ctx, d, r, prev, insert)
+}
+
+func putRuleX(ctx context.Context, d execer, r *RuleRow, prev int, insert bool) error {
 	body, _ := json.Marshal(r.Body)
 	appr := ""
 	if r.Approved != nil {
@@ -259,6 +287,18 @@ func (d *db) rule(ctx context.Context, tn, id string) (*RuleRow, error) {
 }
 
 func (d *db) rules(ctx context.Context, tn, group string) ([]*RuleRow, error) {
+	return rulesQ(ctx, d, tn, group)
+}
+
+func txRules(ctx context.Context, tx *sql.Tx, tn, group string) ([]*RuleRow, error) {
+	return rulesQ(ctx, tx, tn, group)
+}
+
+type queryer interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
+func rulesQ(ctx context.Context, d queryer, tn, group string) ([]*RuleRow, error) {
 	q, args := `SELECT `+rCols+` FROM al_rule WHERE tenant=?`, []any{tn}
 	if group != "" {
 		q += ` AND grp=?`

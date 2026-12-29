@@ -40,18 +40,34 @@ type Options struct {
 	MinInterval func(ctx context.Context, tenantID string) time.Duration
 	// HistoryDays is the retention of alert history (config alerting.history_days; the level caps it).
 	HistoryDays func(ctx context.Context, tenantID string) int
-	Now         func() time.Time
-	Log         *slog.Logger
+	// Principals gives the current rights of a person (ok false: gone or disabled). A silence is checked against them each time it is applied.
+	// Nil: no silence applies (fail closed).
+	Principals PeopleResolver
+	// ChannelCheck says whether a routing policy may send to a channel with these recipients: the channel exists and its allowlist holds
+	// every recipient now. Nil: a policy cannot name a channel (fail closed); a receiver without a channel is banner only.
+	ChannelCheck func(ctx context.Context, tenantID, channelID string, recipients []string) error
+	Now          func() time.Time
+	Log          *slog.Logger
+}
+
+// PeopleResolver reads the current rights of a person.
+type PeopleResolver interface {
+	Resolve(ctx context.Context, tenantID, userID string) (p tenant.Principal, ok bool, err error)
 }
 
 // Service is the alerting store: groups, rules, instances and history.
 type Service struct {
 	o  Options
 	db *db
+	// testBeforeApprove runs between the checks and the write of an approval (tests edit a rule there).
+	testBeforeApprove func()
 }
 
 // Open opens the module database in dir (empty: memory).
 func Open(dir string, o Options) (*Service, error) {
+	if o.Authz == nil {
+		return nil, errors.New("alerting needs the authorization engine; it is built by wire_authz.go, before the modules that use it (R90-04)")
+	}
 	if o.Now == nil {
 		o.Now = time.Now
 	}
@@ -524,24 +540,42 @@ func (s *Service) ApproveGroup(ctx context.Context, id, expectHash string, dry b
 	if err != nil {
 		return nil, apierr.Internal()
 	}
-	for _, r := range rs { // the approver must be able to query what he approves
-		if r.State != "draft" && r.State != "denied" && !canQuery(p, r.Body.Expr) {
-			return nil, apierr.Forbidden("datasource_not_held", "you cannot approve rule "+r.Body.Name+" because you cannot query its data source", "Ask someone who can.")
-		}
+	if err := approvable(p, rs); err != nil {
+		return nil, err
 	}
 	b := g.Body
-	g.Approved, g.State = &b, "active"
+	g.Approved, g.State, g.PausedUntil, g.PauseReason = &b, "active", time.Time{}, ""
 	g.UpdatedAt = s.o.Now().UTC()
 	prev := g.Version
 	g.Version++
 	if dry {
 		return s.viewGroup(ctx, g)
 	}
+	if s.testBeforeApprove != nil {
+		s.testBeforeApprove()
+	}
 	err = s.auditThen(ctx, audit.Entry{Action: "alerting.group.approve", Target: "group/" + id, Tenant: p.TenantID, Actor: p.UserID, Detail: map[string]any{"hash": cur.Hash, "rules": len(rs)}}, func() error {
-		if err := s.db.putGroup(ctx, g, prev, false); err != nil {
+		// R90-03: the rules are read again inside the transaction that writes, the hash is recomputed from exactly the rules about to be
+		// approved and must be the hash the approver confirmed, and the group and its rules are written together
+		tx, err := s.db.BeginTx(ctx, nil)
+		if err != nil {
 			return err
 		}
-		for _, r := range rs {
+		defer tx.Rollback()
+		rows, err := txRules(ctx, tx, p.TenantID, id)
+		if err != nil {
+			return err
+		}
+		if bindingHashOf(g, rows) != expectHash {
+			return apierr.Conflict("hash_mismatch", "the group changed after you looked at it", "Reload it and review what it does now.")
+		}
+		if err := approvable(p, rows); err != nil {
+			return err
+		}
+		if err := putGroupX(ctx, tx, g, prev, false); err != nil {
+			return err
+		}
+		for _, r := range rows {
 			if r.State == "draft" || r.State == "denied" {
 				continue
 			}
@@ -550,14 +584,116 @@ func (s *Service) ApproveGroup(ctx context.Context, id, expectHash string, dry b
 			if r.State == "pending_review" {
 				r.State = "active"
 			}
-			if err := s.db.putRule(ctx, r, r.Body.Version, false); err != nil {
+			if err := putRuleX(ctx, tx, r, r.Body.Version, false); err != nil {
 				return err
 			}
 		}
-		return nil
+		return tx.Commit()
 	})
 	if err != nil {
 		return nil, mapErr(err, "group")
 	}
 	return s.viewGroup(ctx, g)
+}
+
+// approvable checks that the approver can query what each rule to approve reads.
+func approvable(p tenant.Principal, rs []*RuleRow) error {
+	for _, r := range rs { // the approver must be able to query what he approves
+		if r.State != "draft" && r.State != "denied" && !canQuery(p, r.Body.Expr) {
+			return apierr.Forbidden("datasource_not_held", "you cannot approve rule "+r.Body.Name+" because you cannot query its data source", "Ask someone who can.")
+		}
+	}
+	return nil
+}
+
+// bindingHashOf is the hash of a group as it is stored now (identity, interval and the expressions of its rules).
+func bindingHashOf(g *GroupRow, rs []*RuleRow) string {
+	cur := Group{ID: g.ID, Interval: g.Body.Interval, Identity: g.Body.Identity}
+	for _, r := range rs {
+		cur.Rules = append(cur.Rules, r.Body)
+	}
+	return cur.BindingHash()
+}
+
+// ---- pause ----
+
+// PauseGroup stops the evaluation of an active group until `until`, with a reason (C22, ALERTING 6 rule 7). It needs the same right as editing the
+// group and the same maximum as a silence (C23). A paused group shows as paused and resumes by itself when the time ends.
+func (s *Service) PauseGroup(ctx context.Context, id, reason string, until time.Time) (*GroupView, error) {
+	p, err := person(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.need(ctx, p, authz.Write, authz.AlertGroupType, id); err != nil {
+		return nil, err
+	}
+	now := s.o.Now().UTC()
+	if err := notify.PlainText(reason, 3, 200); err != nil {
+		return nil, apierr.Validation("the reason: "+err.Error(), "")
+	}
+	max := time.Duration(LevelLimitsFor(s.level(ctx, p.TenantID)).SilenceMaxHours) * time.Hour
+	if until.IsZero() || !until.After(now) || until.Sub(now) > max {
+		return nil, apierr.Validation(fmt.Sprintf("a pause has an end in the future, at most %d hours from now at this level", int(max/time.Hour)), "")
+	}
+	g, err := s.db.group(ctx, p.TenantID, id)
+	if err != nil {
+		return nil, mapErr(err, "group")
+	}
+	if g.State != "active" {
+		return nil, apierr.Conflict("not_active", "only an active group can be paused", "")
+	}
+	prev := g.Version
+	g.State, g.PausedUntil, g.PauseReason, g.UpdatedAt = "paused", until.UTC(), reason, now
+	g.Version++
+	err = s.auditThen(ctx, audit.Entry{Action: "alerting.group.pause", Target: "group/" + id, Tenant: p.TenantID, Actor: p.UserID,
+		Detail: map[string]any{"until": until.UTC().Format(time.RFC3339), "reason": reason}}, func() error { return s.db.putGroup(ctx, g, prev, false) })
+	if err != nil {
+		return nil, mapErr(err, "group")
+	}
+	return s.viewGroup(ctx, g)
+}
+
+// ResumeGroup ends a pause now.
+func (s *Service) ResumeGroup(ctx context.Context, id string) (*GroupView, error) {
+	p, err := person(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.need(ctx, p, authz.Write, authz.AlertGroupType, id); err != nil {
+		return nil, err
+	}
+	g, err := s.db.group(ctx, p.TenantID, id)
+	if err != nil {
+		return nil, mapErr(err, "group")
+	}
+	if g.State != "paused" {
+		return nil, apierr.Conflict("not_paused", "the group is not paused", "")
+	}
+	prev := g.Version
+	g.State, g.PausedUntil, g.PauseReason, g.UpdatedAt = "active", time.Time{}, "", s.o.Now().UTC()
+	g.Version++
+	err = s.auditThen(ctx, audit.Entry{Action: "alerting.group.resume", Target: "group/" + id, Tenant: p.TenantID, Actor: p.UserID}, func() error { return s.db.putGroup(ctx, g, prev, false) })
+	if err != nil {
+		return nil, mapErr(err, "group")
+	}
+	return s.viewGroup(ctx, g)
+}
+
+// resumeEndedPauses makes the groups whose pause ended active again (audited as the system).
+func (s *Service) resumeEndedPauses(ctx context.Context, tn string, now time.Time) {
+	gs, err := s.db.groups(ctx, tn)
+	if err != nil {
+		return
+	}
+	for _, g := range gs {
+		if g.State != "paused" || now.Before(g.PausedUntil) {
+			continue
+		}
+		prev := g.Version
+		g.State, g.PausedUntil, g.PauseReason, g.UpdatedAt = "active", time.Time{}, "", now
+		g.Version++
+		if err := s.db.putGroup(ctx, g, prev, false); err == nil {
+			s.auditSystem(tn, "alerting.group.resume", "group/"+g.ID, "ok", map[string]any{"reason": "the pause ended"})
+		}
+	}
 }

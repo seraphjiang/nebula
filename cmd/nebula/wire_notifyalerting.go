@@ -20,12 +20,13 @@ import (
 func init() {
 	RegisterServeModule(ServeModule{Name: "alerting", Flags: func(*flag.FlagSet) func(ServeEnv) (httpapi.Module, io.Closer, error) {
 		return func(env ServeEnv) (httpapi.Module, io.Closer, error) {
-			o := alerting.Options{Log: env.Log}
-			if env.Services != nil {
-				o.Authz = env.Services.Authz
-				if env.Services.Audit != nil {
-					o.Audit = env.Services.Audit
-				}
+			eng, err := requireAuthz(env, "alerting")
+			if err != nil {
+				return httpapi.Module{}, nil, err
+			}
+			o := alerting.Options{Log: env.Log, Authz: eng}
+			if env.Services.Audit != nil {
+				o.Audit = env.Services.Audit
 			}
 			if cf := env.Config; cf != nil {
 				lvl := cf.String("serviceidentity.level") // the interim level until the security levels land (X37.2)
@@ -46,6 +47,15 @@ func init() {
 				o.HistoryDays = func(ctx context.Context, tn string) int {
 					return int(notifyView(cf, ctx, tn).Int(alerting.KeyHistoryDays))
 				}
+			}
+			if env.Services.Identity != nil {
+				o.Principals = schedulerPrincipals{env.Services.Identity} // a silence is checked against its author's rights each time it applies
+			}
+			o.ChannelCheck = func(ctx context.Context, tn, channel string, recipients []string) error {
+				if currentNotify == nil {
+					return apierr.New(503, "unavailable", "notifications are not available on this server", "Ask an operator.")
+				}
+				return currentNotify.CheckRecipients(ctx, tn, channel, recipients)
 			}
 			o.IdentityOK = func(ctx context.Context, p tenant.Principal, id string) error {
 				if currentSvcid == nil {

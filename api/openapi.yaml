@@ -2858,6 +2858,156 @@ paths:
       responses:
         "204": { description: Acknowledged }
         default: { $ref: "#/components/responses/Error" }
+  /v1/alerting/groups/{id}/pause:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, pattern: "^ag_[a-z2-7]{26}$" } }
+    post:
+      operationId: pauseAlertGroup
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: write
+      tags: [alerting]
+      summary: Stop the evaluation of an active group until a time, with a reason. Needs write on the group; at most the silence maximum of the security level (C23). The group resumes by itself.
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [reason, until], properties: { reason: { type: string, minLength: 3, maxLength: 200 }, until: { type: string, format: date-time } } } } }
+      responses:
+        "200": { description: Paused, content: { application/json: { schema: { $ref: "#/components/schemas/AlertGroup" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/alerting/groups/{id}/resume:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, pattern: "^ag_[a-z2-7]{26}$" } }
+    post:
+      operationId: resumeAlertGroup
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: write
+      tags: [alerting]
+      summary: End a pause now. Needs write on the group.
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" } ]
+      responses:
+        "200": { description: Resumed, content: { application/json: { schema: { $ref: "#/components/schemas/AlertGroup" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/alerting/silences:
+    get:
+      operationId: listAlertSilences
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: read
+      x-nebula-mcp: { readOnly: true }
+      tags: [alerting]
+      summary: The silences the caller may read, expired ones included for 30 days.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/AlertSilence" } } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createAlertSilence
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: write
+      tags: [alerting]
+      summary: Mute notifications (never evaluation, state or history) of the rules selected, with a reason and an end. Needs write on every selected rule and at most the silence maximum of the level (C23). A broad silence needs an alert administrator with step-up. With dryRun the answer shows the computed scope and stores nothing.
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/AlertSilenceInput" } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/AlertSilence" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/alerting/silences/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, pattern: "^as_[a-z2-7]{26}$" } }
+    get:
+      operationId: getAlertSilence
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: read
+      x-nebula-mcp: { readOnly: true }
+      tags: [alerting]
+      summary: One silence the caller may read.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AlertSilence" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: expireAlertSilence
+      x-nebula-authz: { check: resource }
+      x-nebula-scope: write
+      tags: [alerting]
+      summary: End a silence now. The row stays visible for 30 days. Needs delete on the silence.
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" } ]
+      responses:
+        "204": { description: Ended }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/alerting/system-silence:
+    post:
+      operationId: createSystemSilence
+      x-nebula-authz: { check: admin }
+      x-nebula-scope: admin
+      x-nebula-session-only: true
+      tags: [alerting]
+      summary: Mute system notices of the workspace for at most four hours. An administrator with a session and step-up; audited as alerting.system.silence. A rule silence never reaches the system class.
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [reason, until], properties: { reason: { type: string, minLength: 3, maxLength: 200 }, until: { type: string, format: date-time } } } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/AlertSilence" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: clearSystemSilence
+      x-nebula-authz: { check: admin }
+      x-nebula-scope: admin
+      x-nebula-session-only: true
+      tags: [alerting]
+      summary: End every system silence of the workspace now.
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" } ]
+      responses:
+        "204": { description: Ended }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/alerting/policy:
+    get:
+      operationId: getAlertPolicy
+      x-nebula-authz: { check: admin }
+      x-nebula-scope: admin
+      tags: [alerting]
+      summary: The routing policy in force (receivers, routes, default). Until an administrator saves one it is banner only, nothing leaves. Administrators only; a rule author never learns where notifications go.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AlertPolicy" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      operationId: putAlertPolicy
+      x-nebula-authz: { check: admin }
+      x-nebula-scope: admin
+      x-nebula-session-only: true
+      tags: [alerting]
+      summary: Save a new version of the routing policy. An administrator with a session, use on every channel it names, recipients on each channel's allowlist, and step-up. Every version is kept. With dryRun it is checked and nothing is stored.
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/DryRun" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/AlertPolicyInput" } } }
+      responses:
+        "200": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/AlertPolicy" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/alerting/policy/versions:
+    get:
+      operationId: listAlertPolicyVersions
+      x-nebula-authz: { check: admin }
+      x-nebula-scope: admin
+      tags: [alerting]
+      summary: Every kept version of the routing policy, newest first. Administrators only.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/AlertPolicy" } } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/alerting/policy/dry-run:
+    post:
+      operationId: dryRunAlertPolicy
+      x-nebula-authz: { check: admin }
+      x-nebula-scope: admin
+      x-nebula-session-only: true
+      tags: [alerting]
+      summary: Show where the existing alert instances would go under a proposed policy, before it is saved. Rule ids, states and receiver ids only. Stores nothing.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/AlertPolicyInput" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AlertPolicyReport" } } } }
+        default: { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:
     bearer: { type: http, scheme: bearer }
@@ -3014,6 +3164,106 @@ components:
         hash: { type: string }
         sample: { type: object, properties: { value: { type: number }, labels: { type: object, additionalProperties: { type: string } } } }
         masked: { type: boolean }
+    AlertMatcher:
+      type: object
+      additionalProperties: false
+      required: [key, op, value]
+      properties:
+        key: { type: string, pattern: "^[a-z][a-z0-9_]{0,31}$" }
+        op: { type: string, enum: ["=", "!=", "=~", "!~"] }
+        value: { type: string, maxLength: 200 }
+    AlertSilenceInput:
+      type: object
+      additionalProperties: false
+      required: [reason, endsAt]
+      properties:
+        matchers: { type: array, maxItems: 10, items: { $ref: "#/components/schemas/AlertMatcher" } }
+        ruleIds: { type: array, maxItems: 100, items: { type: string, pattern: "^ar_[a-z2-7]{26}$" } }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+        reason: { type: string, minLength: 3, maxLength: 200 }
+    AlertSilence:
+      type: object
+      required: [id, matchers, scope, scopeHash, startsAt, endsAt, reason, createdBy, createdAt, active, broad]
+      properties:
+        id: { type: string }
+        matchers: { type: array, items: { $ref: "#/components/schemas/AlertMatcher" } }
+        ruleIds: { type: array, items: { type: string } }
+        scope: { type: array, items: { type: string }, description: The rules it reaches, computed when it was made from what the silencer may write }
+        scopeHash: { type: string }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+        reason: { type: string }
+        createdBy: { type: string }
+        createdAt: { type: string, format: date-time }
+        expiredAt: { type: string, format: date-time }
+        active: { type: boolean }
+        broad: { type: boolean }
+    AlertPolicyInput:
+      type: object
+      additionalProperties: false
+      required: [receivers, routes, default]
+      properties:
+        receivers:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required: [id]
+            properties:
+              id: { type: string }
+              channel: { type: string, description: A channel id; empty is banner only }
+              recipients: { type: array, maxItems: 25, items: { type: string, maxLength: 254 } }
+              sendResolved: { type: boolean }
+              labelsIncluded: { type: array, items: { type: string } }
+        routes:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required: [match, receiver]
+            properties:
+              match: { type: array, maxItems: 10, items: { $ref: "#/components/schemas/AlertMatcher" } }
+              receiver: { type: string }
+              groupBy: { type: array, items: { type: string } }
+              groupWait: { type: string }
+              groupInterval: { type: string }
+              repeatInterval: { type: string }
+              continue: { type: boolean }
+        default: { type: string }
+        escalation:
+          type: array
+          items: { type: object, additionalProperties: false, required: [after, to], properties: { after: { type: string }, to: { type: string } } }
+    AlertPolicy:
+      allOf:
+        - { $ref: "#/components/schemas/AlertPolicyInput" }
+        - type: object
+          required: [version, hash, builtin]
+          properties:
+            builtin: { type: boolean, description: True when no policy was ever saved and this is the built in banner only policy }
+            version: { type: integer }
+            hash: { type: string }
+            updatedBy: { type: string }
+            updatedAt: { type: string, format: date-time }
+    AlertPolicyReport:
+      type: object
+      required: [instances, changed]
+      properties:
+        changed: { type: integer }
+        instances:
+          type: array
+          items:
+            type: object
+            required: [rule, fingerprint, state, severity, current, proposed]
+            properties:
+              rule: { type: string }
+              fingerprint: { type: string }
+              state: { type: string }
+              severity: { type: string }
+              current: { type: array, items: { type: string } }
+              proposed: { type: array, items: { type: string } }
     NotifyChannel:
       type: object
       required: [id, name, type, egressHost, external, state, version, hash]

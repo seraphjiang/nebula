@@ -13,7 +13,7 @@ import (
 	"nebula.dev/nebula/core/server/tenant"
 )
 
-// Target is where a message goes: a receiver of the routing policy (X34.2d; refused until it exists) or one channel the sender may use.
+// Target is where a message goes: a receiver of the routing policy (core senders only, SendCore) or one channel the sender may use.
 type Target struct {
 	Receiver   string   `json:"receiver,omitempty"`
 	Channel    string   `json:"channel,omitempty"`
@@ -33,7 +33,7 @@ type SendRequest struct {
 // SendResult is the answer of Send. A refusal is a result, not an error, so a sender can handle it without parsing text.
 type SendResult struct {
 	ID     string  `json:"id,omitempty"`
-	Status string  `json:"status"` // queued | refused
+	Status string  `json:"status"` // queued | refused | banner (a banner only receiver: nothing is sent)
 	Reason Refusal `json:"reason,omitempty"`
 }
 
@@ -60,7 +60,7 @@ func (s *Service) Send(ctx context.Context, req SendRequest) (*SendResult, error
 		return s.refuse(ctx, p, req, RefNotAllowed) // the system class is sent by core code only (NOTIFICATIONS 12)
 	}
 	if req.Target.Receiver != "" {
-		return s.refuse(ctx, p, req, RefPolicy) // routing policy receivers arrive with X34.2d
+		return s.refuse(ctx, p, req, RefPolicy) // a receiver is chosen by the routing policy, which only core senders use (SendCore)
 	}
 	if !ChannelIDPattern.MatchString(req.Target.Channel) {
 		return s.refuse(ctx, p, req, RefChannelUnknown)
@@ -87,6 +87,19 @@ func (s *Service) refuse(ctx context.Context, p tenant.Principal, req SendReques
 // the sender was decided when its policy or report was saved, so there is no scope and no `use` check here, and the system class is allowed. It
 // still passes every other rule: template, variables, channel state, host policy, limits, redaction, escaping, audit.
 func (s *Service) SendCore(ctx context.Context, tenantID, sender string, req SendRequest) (*SendResult, error) {
+	if req.Target.Receiver != "" { // a receiver of the routing policy (X34.2d-2): core senders only, and never together with a channel
+		if req.Target.Channel != "" || len(req.Target.Recipients) > 0 || s.o.Receivers == nil {
+			return refused(RefPolicy)
+		}
+		ch, rcpt, ok := s.o.Receivers(ctx, tenantID, req.Target.Receiver)
+		if !ok {
+			return refused(RefPolicy)
+		}
+		if ch == "" {
+			return &SendResult{Status: "banner"}, nil // banner only: the alert shows in the product, nothing leaves
+		}
+		req.Target = Target{Channel: ch, Recipients: rcpt}
+	}
 	if !ChannelIDPattern.MatchString(req.Target.Channel) {
 		return refused(RefChannelUnknown)
 	}

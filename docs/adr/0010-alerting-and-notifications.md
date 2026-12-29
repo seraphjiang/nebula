@@ -103,6 +103,14 @@ The user had not overruled the section 5 defaults, so they are built as written.
 - A new rule is pending until its group is approved; changing a group's identity or interval keeps the approved body evaluating while the change waits for review.
 - Instance labels and history values are masked for a reader without `query` on the rule's datasource; a rule with more series than the limit is one error state, never a truncated result.
 
+## 5e. Decisions taken while building X34.2d-2 (2026-12-29)
+
+- A silence stores the rules it reaches (its scope) and a hash of them when it is made; a rule created later is not covered. The silencer's rights are read again each time the silence applies: a person who is gone, demoted or no longer an alert administrator (for a broad silence) mutes nothing.
+- A broad silence (no positive anchor, or more than ten rules) is made by an alert administrator with step-up and reaches the selected rules of every owner; a narrower one reaches only rules the person may write, and naming one they may not looks like naming one that does not exist.
+- The system silence is its own control (session, administrator, step-up, at most four hours at every level, `alerting.system.silence`); a rule silence never reaches the system class.
+- The routing policy and the system silence use the `admin` scope and need a session; a rule author never reads the policy. Receivers are used by core senders only (`SendCore`); a person's `Send` still names a channel it may `use`. A receiver without a channel is banner only (status `banner`, nothing leaves).
+- An error or series-cap round never steps the other instances of a rule (pass 90): unknown is not no data. Saved query rules are refused until the evaluator can resolve them.
+
 ## 6. Tasks, sizes and order
 
 Sizes S under 1 day, M 1 to 3, L 3 to 7. Full text in `docs/BACKLOG.md` (X34.2 to X34.6). Every task carries the definition of done of `docs/TESTING-SECURITY.md` section 1.

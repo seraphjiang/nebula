@@ -23,15 +23,33 @@ import (
 func init() {
 	RegisterServeModule(ServeModule{Name: "notify", Flags: func(*flag.FlagSet) func(ServeEnv) (httpapi.Module, io.Closer, error) {
 		return func(env ServeEnv) (httpapi.Module, io.Closer, error) {
-			o := notify.Options{Log: env.Log, Redact: redact.Default(), Secrets: lazySecrets{env.Services}}
-			if env.Services != nil {
-				o.Authz = env.Services.Authz
-				if env.Services.Audit != nil {
-					o.Audit = env.Services.Audit
-				}
+			eng, err := requireAuthz(env, "notify")
+			if err != nil {
+				return httpapi.Module{}, nil, err
+			}
+			o := notify.Options{Log: env.Log, Redact: redact.Default(), Secrets: lazySecrets{env.Services}, Authz: eng}
+			if env.Services.Audit != nil {
+				o.Audit = env.Services.Audit
 			}
 			if cf := env.Config; cf != nil {
 				wireNotifyConfig(cf, &o)
+			}
+			// the routing policy (X34.2d-2): the alerting module is built after this one (file name order), so it is looked up when used
+			o.Receivers = func(ctx context.Context, tn, id string) (string, []string, bool) {
+				if currentAlerting == nil {
+					return "", nil, false
+				}
+				rt, ok := currentAlerting.ResolveReceiver(ctx, tn, id)
+				return rt.Channel, rt.Recipients, ok
+			}
+			o.InUse = func(ctx context.Context, tn, channel string) []string {
+				if currentAlerting == nil {
+					return nil
+				}
+				return currentAlerting.ChannelsInUse(ctx, tn, channel)
+			}
+			o.SystemSilenced = func(ctx context.Context, tn string) bool {
+				return currentAlerting != nil && currentAlerting.SystemSilenced(ctx, tn)
 			}
 			if env.Cat != nil {
 				o.Types = func(ctx context.Context, id string) (notify.ChannelType, bool) { return channelTypeFor(ctx, env, id) }

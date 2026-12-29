@@ -2,6 +2,7 @@ package main
 
 import (
 	"flag"
+	"fmt"
 	"io"
 	"log/slog"
 	"nebula.dev/nebula/core/server/auth"
@@ -95,4 +96,14 @@ func (h *serveHooks) wrapHandler(next http.Handler) http.Handler {
 		next = f(next)
 	}
 	return next
+}
+
+// requireAuthz returns the authorization engine for a module that decides access, or an error that names the cause. Modules are built in file
+// name order and the engine is built by wire_authz.go, so a module whose file sorts before it would otherwise start with a nil engine (and
+// answer every request with an error, or worse). Failing at start makes the mistake impossible to miss (X34.2d-2).
+func requireAuthz(env ServeEnv, module string) (*authz.Engine, error) {
+	if env.Services == nil || env.Services.Authz == nil {
+		return nil, fmt.Errorf("module %s needs the authorization engine, which is built by wire_authz.go: its wire_ file name must sort after wire_authz.go", module)
+	}
+	return env.Services.Authz, nil
 }

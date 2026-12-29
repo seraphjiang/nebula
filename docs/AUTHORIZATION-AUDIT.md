@@ -257,6 +257,18 @@ Scope source DEFAULT meant the spec default applied (S-032); since X38 the build
 | GET `/v1/alerting/rules/{id}/instances` | listAlertInstances | read | explicit | tool | resource | needs read on the rule; label values only with query on the rule's data source |
 | GET `/v1/alerting/rules/{id}/history` | getAlertHistory | read | explicit | tool | resource | needs read on the rule; values and label values only with query on the rule's data source, otherwise masked |
 | POST `/v1/alerting/rules/{id}/instances/{fingerprint}/ack` | ackAlertInstance | write | explicit | no | resource | needs write on the rule; a flag on a firing alert, mutes nothing |
+| POST `/v1/alerting/groups/{id}/pause` | pauseAlertGroup | write | explicit | no | resource | needs write on the group; a reason and an end within the level maximum (C23); only an active group; audited |
+| POST `/v1/alerting/groups/{id}/resume` | resumeAlertGroup | write | explicit | no | resource | needs write on the group |
+| GET `/v1/alerting/silences` | listAlertSilences | read | explicit | tool | resource | filtered by the engine (owner, grant, administrator) |
+| POST `/v1/alerting/silences` | createAlertSilence | write | explicit | no | resource | creating needs the write scope; write on every selected rule (the scope is computed and hashed); broad needs an alert admin with step-up; reason, end and the level maximum (C23); rights read again when applied |
+| GET `/v1/alerting/silences/{id}` | getAlertSilence | read | explicit | tool | resource | needs read; 404 otherwise |
+| DELETE `/v1/alerting/silences/{id}` | expireAlertSilence | write | explicit | no | resource | needs delete; the row stays 30 days |
+| POST `/v1/alerting/system-silence` | createSystemSilence | admin | explicit | no | admin | session only; an administrator with step-up; at most four hours; audited as alerting.system.silence |
+| DELETE `/v1/alerting/system-silence` | clearSystemSilence | admin | explicit | no | admin | session only; an administrator |
+| GET `/v1/alerting/policy` | getAlertPolicy | admin | explicit | no | admin | administrators only; banner only when none was saved |
+| PUT `/v1/alerting/policy` | putAlertPolicy | admin | explicit | no | admin | session only; an administrator with step-up; use on each channel, recipients on its allowlist; versions kept; audited with hashes |
+| GET `/v1/alerting/policy/versions` | listAlertPolicyVersions | admin | explicit | no | admin | administrators only |
+| POST `/v1/alerting/policy/dry-run` | dryRunAlertPolicy | admin | explicit | no | admin | session only; an administrator; stores nothing; rule ids, states and receiver ids only |
 <!-- matrix:end -->
 
 ## 5. Coverage target

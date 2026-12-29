@@ -65,6 +65,10 @@ func (s *Service) Signal(ctx context.Context, tn, name, template string, vars ma
 	if fresh, _ := s.db.flagWithin(ctx, tn, "signal", name, now, signalEvery); fresh {
 		return 0
 	}
+	if s.o.SystemSilenced != nil && s.o.SystemSilenced(ctx, tn) { // muted by an administrator for a short time: audited, never silent
+		s.auditSystem(tn, "notify.signal", "signal/"+name, "silenced", map[string]any{"template": template})
+		return 0
+	}
 	var receivers []string
 	if s.o.SystemReceivers != nil {
 		receivers = s.o.SystemReceivers(ctx, tn)

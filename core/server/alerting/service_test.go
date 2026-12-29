@@ -58,6 +58,20 @@ type env struct {
 	level string
 	lim   *Limits
 	w     *T.World
+	// X34.2d-2: step up confirmation, the people a silence is re-checked against, and the channels a policy may name
+	stepUp   bool
+	people   map[string]tenant.Principal
+	channels map[string][]string // channel id -> allowed recipients (a channel that is not here does not exist)
+}
+
+// know registers a person so that silences and the like can be re-checked against their current rights.
+func (e *env) know(p tenant.Principal) { e.people[p.TenantID+"/"+p.UserID] = p }
+
+type envPeople struct{ e *env }
+
+func (r envPeople) Resolve(_ context.Context, tn, id string) (tenant.Principal, bool, error) {
+	p, ok := r.e.people[tn+"/"+id]
+	return p, ok, nil
 }
 
 func (e *env) clock() time.Time { return e.now }
@@ -87,19 +101,37 @@ func newEnv(t *testing.T) *env {
 	t.Helper()
 	var types []authz.TypeDef
 	for _, d := range authz.CoreTypes() {
-		if d.Name == authz.AlertRuleType || d.Name == authz.AlertGroupType {
+		if d.Name == authz.AlertRuleType || d.Name == authz.AlertGroupType || d.Name == authz.AlertSilenceType || d.Name == authz.AlertPolicyType || d.Name == authz.ChannelType {
 			types = append(types, d)
 		}
 	}
 	w := T.NewWorld(t, types...)
-	e := &env{t: t, w: w, aud: &recAudit{}, now: time.Date(2026, 12, 28, 10, 0, 0, 0, time.UTC), level: "open"}
+	e := &env{t: t, w: w, aud: &recAudit{}, people: map[string]tenant.Principal{}, channels: map[string][]string{}, now: time.Date(2026, 12, 28, 10, 0, 0, 0, time.UTC), level: "open"}
 	for _, tn := range []string{"A", "B"} {
 		for _, u := range []string{"alice", "ed", "ann", "vic", "dan"} {
 			w.Person(tn, u, nil)
 		}
 	}
 	svc, err := Open(t.TempDir(), Options{Authz: w.Eng, Audit: e.aud, Now: e.clock,
-		Level: func(context.Context, string) string { return e.level },
+		Level:      func(context.Context, string) string { return e.level },
+		StepUp:     func(context.Context, tenant.Principal) bool { return e.stepUp },
+		Principals: envPeople{e},
+		ChannelCheck: func(_ context.Context, _ string, id string, recipients []string) error {
+			allowed, ok := e.channels[id]
+			if !ok {
+				return errors.New("no such channel")
+			}
+			for _, r := range recipients {
+				found := false
+				for _, a := range allowed {
+					found = found || a == r
+				}
+				if !found {
+					return errors.New("recipient not on the allowlist")
+				}
+			}
+			return nil
+		},
 		Labels: func(context.Context, string) LabelRegistry {
 			return LabelRegistry{{Key: "team", Enum: []string{"core", "web"}}, {Key: "env", Enum: []string{"prod", "dev"}}}
 		},
