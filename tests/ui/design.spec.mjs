@@ -2,6 +2,7 @@
 // the theme toggle and its persistence, narrow-screen navigation, and the isolation guarantee for tokens.
 import { test, expect } from "../harness/fixtures.mjs";
 import { axePath } from "../harness/a11y.mjs";
+import { openPalette } from "../harness/palette.mjs";
 
 test.use({ allowedErrors: { any: [/\b401\b/, /\b404\b/] } });
 
@@ -112,7 +113,7 @@ for (const scheme of ["light", "dark"]) {
     await page.getByRole("button", { name: "Send", exact: true }).click();
     await page.locator("[data-approval]").waitFor();
     await a11y(page);
-    await page.keyboard.press("Control+k");
+    await openPalette(page);
     await page.getByRole("dialog", { name: "Command palette" }).waitFor();
     await a11y(page);
   });

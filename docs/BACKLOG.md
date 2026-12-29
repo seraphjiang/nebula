@@ -1270,3 +1270,4 @@ Open from earlier, still true: P13-14/P12-10 (rule dialog "Choose..." and "Limit
 
 ### Reviewer pass 108
 - [ ] R108-01 (nit, security): an extension id may start with `core.` (for example `core.agent`); the own-topic rule in `canOn` then lets it listen to `core.agent.layout`, `core.agent.toggle` and `core.agent.audit` with no permission (read-only; emitting is refused). Fix: the own-topic rule never applies to `core.*` topics, and manifest validation reserves the `core.` prefix for ids. Assigned to the UI agent (branch r108-ui).
+- [x] X25.flake-11: agent-draft, ux-pass8 and design specs pressed Ctrl+K once; under a saturated box the shell had not attached its key handler (ui-e2e-1, passes alone). They now use tests/harness/palette.mjs `openPalette`, which presses again until the palette shows (same cause as X25.flake-7).

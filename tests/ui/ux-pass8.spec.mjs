@@ -12,6 +12,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { root } from "../harness/env.mjs";
 import { openOn } from "../harness/agent.mjs";
+import { openPalette } from "../harness/palette.mjs";
 
 test.use({ allowedErrors: { any: [/\b40[034]\b/, /\b42[02]\b/, /\b50[1234]\b/, /Failed to load resource/] } });
 test.describe.configure({ mode: "serial" });
@@ -55,7 +56,7 @@ test("X25.72: the palette ranks 'sign out' on titles, and the user chip explains
   const chip = page.getByTestId("user-chip");
   await expect(chip).toHaveAttribute("data-signout", "unavailable");
   await expect(chip).toHaveAttribute("title", /no session to sign out of/);
-  await page.keyboard.press("Control+k");
+  await openPalette(page);
   const dlg = page.getByRole("dialog", { name: "Command palette" });
   await dlg.waitFor();
   await dlg.getByRole("combobox").fill("sign out");
