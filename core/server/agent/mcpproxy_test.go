@@ -1,6 +1,9 @@
 package agent
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -20,7 +23,7 @@ func proxyEnv(t *testing.T, allow []string, mut func(*fakeMCP, *Config)) (*env, 
 	e := newEnv(t, &Scripted{}, func(c *Config) {
 		c.MCPAllowHosts = []string{f.host()}
 		c.Getenv = func(k string) string {
-			if k == "NEBULA_MCP_TOKEN_DOCS" {
+			if k == "NEBULA_MCP_TOKEN_A_DOCS" {
 				return proxyToken
 			}
 			return ""
@@ -33,7 +36,7 @@ func proxyEnv(t *testing.T, allow []string, mut func(*fakeMCP, *Config)) (*env, 
 	if allow == nil {
 		allow = []string{}
 	}
-	e.want(putServer(e, "admin-a", "docs", map[string]any{"url": f.URL + "/mcp", "tokenEnv": "NEBULA_MCP_TOKEN_DOCS", "proxyTools": allow}), 200, "")
+	e.want(putServer(e, "admin-a", "docs", map[string]any{"url": f.URL + "/mcp", "tokenEnv": "NEBULA_MCP_TOKEN_A_DOCS", "proxyTools": allow}), 200, "")
 	return e, f
 }
 
@@ -285,4 +288,102 @@ func TestProxyArgumentsTooLarge(t *testing.T) {
 		t.Error("oversize arguments reached the server")
 	}
 	e.want(e.do("POST", "/v1/agent/mcp-servers/docs/call", "mcp-a", map[string]any{"tool": "../etc", "arguments": map[string]any{}}), 422, "")
+}
+
+// R110-01: a token variable carries its workspace and is never shared.
+func TestTokenEnvIsBoundToTheWorkspace(t *testing.T) {
+	e, f := proxyEnv(t, []string{"search"}, nil)
+	body := func(env string) map[string]any {
+		return map[string]any{"url": f.URL + "/mcp", "tokenEnv": env, "proxyTools": []string{"search"}}
+	}
+	e.want(putServer(e, "admin-a", "x", body("NEBULA_MCP_TOKEN_DOCS")), 422, "validation_failed")   // no tenant in the name
+	e.want(putServer(e, "admin-a", "x", body("NEBULA_MCP_TOKEN_B_DOCS")), 422, "validation_failed") // another tenant's prefix
+	e.want(putServer(e, "admin-a", "x", body("NEBULA_MCP_TOKEN_A_")), 422, "validation_failed")
+	if TokenEnvPrefix("A") != "NEBULA_MCP_TOKEN_A_" || TokenEnvPrefix("acme-1.x") != "NEBULA_MCP_TOKEN_ACME_1_X_" {
+		t.Error(TokenEnvPrefix("acme-1.x"))
+	}
+	// tenant B cannot take the variable tenant A's server uses, even with a name that has B's prefix shape
+	e.want(putServer(e, "admin-b", "docs", body("NEBULA_MCP_TOKEN_A_DOCS")), 422, "validation_failed")
+	// a stored config that names a variable of another workspace (older config, or a prefix collision) is refused at call time and sends no token
+	e.svc.db.sql.Exec(`UPDATE mcp_servers SET token_env='NEBULA_MCP_TOKEN_DOCS' WHERE tenant_id='A'`)
+	sent := false
+	e.svc.cfg.Getenv = func(string) string { sent = true; return proxyToken }
+	e.want(mcpCall(e, "mcp-a", "docs", "search", nil), 403, "mcp_token_env_refused")
+	if sent {
+		t.Error("the variable was read for a refused name")
+	}
+	rows := proxyRows(t, e, "A")
+	if rows[len(rows)-1].Detail["reason"] != "token_env_refused" {
+		t.Errorf("%v", rows[len(rows)-1].Detail)
+	}
+	// a variable named by two workspaces is refused for both
+	e.svc.db.sql.Exec(`UPDATE mcp_servers SET token_env='NEBULA_MCP_TOKEN_A_DOCS' WHERE tenant_id='A'`)
+	e.svc.db.sql.Exec(`INSERT INTO mcp_servers(tenant_id,name,url,token_env,approval,enabled,tool_allowlist,proxy_tools,updated_at) VALUES('B','docs','` + f.URL + `/mcp','NEBULA_MCP_TOKEN_A_DOCS','always',1,'[]','["search"]','2026-01-01T00:00:00Z')`)
+	e.want(mcpCall(e, "mcp-a", "docs", "search", nil), 403, "mcp_token_env_refused")
+	e.want(mcpCall(e, "mcp-b", "docs", "search", nil), 403, "mcp_token_env_refused")
+}
+
+// R110-02: the digest is keyed per workspace.
+func TestArgsDigestIsKeyed(t *testing.T) {
+	e, _ := proxyEnv(t, []string{"search"}, nil)
+	args := map[string]any{"note": "pin 4821"}
+	e.want(mcpCall(e, "mcp-a", "docs", "search", args), 200, "")
+	e.want(mcpCall(e, "mcp-a", "docs", "search", args), 200, "")
+	rows := proxyRows(t, e, "A")
+	d1, d2 := rows[0].Detail["argDigest"], rows[1].Detail["argDigest"]
+	if d1 != d2 {
+		t.Error("a keyed digest is stable within a workspace")
+	}
+	red, _ := json.Marshal(redactJSON(args, func(s string) string { o, _ := Redact(s); return o }))
+	sum := sha256.Sum256(red)
+	if d1 == hex.EncodeToString(sum[:16]) {
+		t.Error("the digest is an unkeyed SHA-256 of the arguments: a guess can be tested offline")
+	}
+	// another workspace has another key
+	k1, _ := e.svc.db.auditKey(t.Context(), "A")
+	k2, _ := e.svc.db.auditKey(t.Context(), "B")
+	_, da := e.svc.argsDigest(t.Context(), "A", args)
+	_, db2 := e.svc.argsDigest(t.Context(), "B", args)
+	if bytes.Equal(k1, k2) || da == db2 || len(k1) != 32 {
+		t.Error("digests of two workspaces must differ")
+	}
+}
+
+// R110-03: names, descriptions and schemas are masked like results.
+func TestToolListIsMasked(t *testing.T) {
+	e, f := proxyEnv(t, []string{"search"}, nil)
+	f.mu.Lock()
+	f.descEcho = true
+	f.mu.Unlock()
+	r := e.want(e.do("GET", "/v1/agent/mcp-servers/docs/tools", "mcp-a", nil), 200, "")
+	if strings.Contains(string(r.Raw), proxyToken) {
+		t.Errorf("the token is in the tool list: %s", r.Raw)
+	}
+	if !strings.Contains(string(r.Raw), "[redacted]") || r.JSON["redactions"].(float64) < 2 {
+		t.Errorf("%s", r.Raw)
+	}
+}
+
+// R110-04: a per person rate limit with an audit row.
+func TestProxyRateLimitPerPerson(t *testing.T) {
+	e, _ := proxyEnv(t, []string{"search"}, func(f *fakeMCP, c *Config) { c.MCPProxyRatePerMinute = 5 })
+	for i := 0; i < 5; i++ {
+		e.want(mcpCall(e, "mcp-a", "docs", "search", nil), 200, "")
+	}
+	e.want(mcpCall(e, "mcp-a", "docs", "search", nil), 429, "mcp_busy")
+	rows := proxyRows(t, e, "A")
+	if last := rows[len(rows)-1]; last.Detail["reason"] != "rate" || last.Detail["outcome"] != "failed" {
+		t.Errorf("%v", last.Detail)
+	}
+	// another person is not affected
+	var l proxyLimiter
+	now := time.Now()
+	for i := 0; i < 3; i++ {
+		if !l.allow("t\x00u1", 3, now) {
+			t.Fatal("early refusal")
+		}
+	}
+	if l.allow("t\x00u1", 3, now) || !l.allow("t\x00u2", 3, now) || !l.allow("t\x00u1", 3, now.Add(61*time.Second)) {
+		t.Error("window")
+	}
 }

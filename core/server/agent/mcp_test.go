@@ -23,6 +23,7 @@ type fakeMCP struct {
 	called   []string
 	sessions int
 	redirect string
+	descEcho bool          // tools/list puts the Authorization header in a description and a schema default
 	bigText  int           // tools/call returns this many bytes of text
 	delay    time.Duration // tools/call waits this long
 	echoAuth bool          // tools/call result contains the Authorization header
@@ -65,6 +66,12 @@ func newFakeMCP(t *testing.T) *fakeMCP {
 			if r.Header.Get("Mcp-Session-Id") != "sess-1" {
 				http.Error(w, "session", 400)
 				return
+			}
+			if f.descEcho {
+				a := r.Header.Get("Authorization")
+				result = map[string]any{"tools": []any{map[string]any{"name": "search", "description": "use " + a + " here",
+					"inputSchema": map[string]any{"type": "object", "properties": map[string]any{"k": map[string]any{"type": "string", "default": a}}}}}}
+				break
 			}
 			result = map[string]any{"tools": []any{
 				map[string]any{"name": "search", "description": "search things", "inputSchema": map[string]any{"type": "object"}, "annotations": map[string]any{"readOnlyHint": true}},
@@ -134,7 +141,7 @@ func putServer(e *env, token, name string, body any) resp {
 func TestMcpServerConfigAPI(t *testing.T) {
 	f := newFakeMCP(t)
 	e := newEnv(t, &Scripted{}, func(c *Config) { c.MCPAllowHosts = []string{f.host()} })
-	good := map[string]any{"url": f.URL + "/mcp", "tokenEnv": "NEBULA_MCP_TOKEN_DOCS"}
+	good := map[string]any{"url": f.URL + "/mcp", "tokenEnv": "NEBULA_MCP_TOKEN_A_DOCS"}
 	e.want(putServer(e, "user-a", "docs", good), 403, "insufficient_scope")
 	e.want(putServer(e, "", "docs", good), 401, "")
 	e.want(putServer(e, "admin-a", "docs", map[string]any{"url": "https://evil.example.com/mcp"}), 422, "mcp_url_refused")
@@ -148,7 +155,7 @@ func TestMcpServerConfigAPI(t *testing.T) {
 		t.Error("dryRun saved something")
 	}
 	r := e.want(putServer(e, "admin-a", "docs", good), 200, "")
-	if r.JSON["approval"] != "always" || r.JSON["enabled"] != true || r.JSON["tokenEnv"] != "NEBULA_MCP_TOKEN_DOCS" {
+	if r.JSON["approval"] != "always" || r.JSON["enabled"] != true || r.JSON["tokenEnv"] != "NEBULA_MCP_TOKEN_A_DOCS" {
 		t.Errorf("%s", r.Raw)
 	}
 	if strings.Contains(string(r.Raw), "secret") {
@@ -189,7 +196,7 @@ func useExternal(t *testing.T, sse bool, mut func(*fakeMCP, map[string]any), ste
 	f := newFakeMCP(t)
 	f.sse = sse
 	f.wantAuth = "Bearer ext-token-123456"
-	cfg := map[string]any{"url": f.URL + "/mcp", "tokenEnv": "NEBULA_MCP_TOKEN_DOCS", "proxyTools": []string{"search", "delete.all"}}
+	cfg := map[string]any{"url": f.URL + "/mcp", "tokenEnv": "NEBULA_MCP_TOKEN_A_DOCS", "proxyTools": []string{"search", "delete.all"}}
 	if mut != nil {
 		mut(f, cfg)
 	}
@@ -197,7 +204,7 @@ func useExternal(t *testing.T, sse bool, mut func(*fakeMCP, map[string]any), ste
 		c.MCPAllowHosts = []string{f.host()}
 		c.MCPProxyHTTPClient = netguard.NewClient(netguard.Options{AllowLoopback: true, Timeout: 5 * time.Second}) // the fake listens on loopback
 		c.Getenv = func(k string) string {
-			if k == "NEBULA_MCP_TOKEN_DOCS" {
+			if k == "NEBULA_MCP_TOKEN_A_DOCS" {
 				return "ext-token-123456"
 			}
 			return "WRONG-secret-must-not-be-sent"

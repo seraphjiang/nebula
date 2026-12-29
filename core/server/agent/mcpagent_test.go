@@ -119,7 +119,7 @@ func TestAgentRefusalAtCallTimeIsAPlainError(t *testing.T) {
 	st := e.send("mcp-a", sid, "go")
 	ar := st.until("approval_request")
 	// while the person decides, the administrator takes the tool off the list
-	e.want(putServer(e, "admin-a", "docs", map[string]any{"url": f.URL + "/mcp", "tokenEnv": "NEBULA_MCP_TOKEN_DOCS", "proxyTools": []string{}}), 200, "")
+	e.want(putServer(e, "admin-a", "docs", map[string]any{"url": f.URL + "/mcp", "tokenEnv": "NEBULA_MCP_TOKEN_A_DOCS", "proxyTools": []string{}}), 200, "")
 	e.want(e.resolve("mcp-a", sid, ar["approvalId"].(string), "approve", ""), 204, "")
 	r := find(st.all(), "tool_result")
 	if len(r) != 1 || r[0]["error"] == nil || len(f.calls()) != 0 {

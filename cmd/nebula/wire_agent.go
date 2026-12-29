@@ -75,6 +75,8 @@ func init() {
 			Description: "Token budget per session. A tenant may lower it for itself, never raise it."},
 		config.Key{Name: "agent.send_page_context", Type: config.Bool, Default: false, Hot: true,
 			Description: "Whether the view context (page state the browser sends with a session or message) may be put in the model prompt. Off by default: the model sees only the user's message, tool results and history. Operator only. Every prompt is redacted for credentials and every model call leaves an audit row with the payload hash and size (never the text)."},
+		config.Key{Name: "agent.mcp_proxy_rate_per_minute", Type: config.Int, Flag: "agent-mcp-proxy-rate", Default: 30, Min: ptr(int64(1)), Max: ptr(int64(100000)),
+			Description: "List and call requests one person may send to the MCP proxy per minute (M6.2, R110-04); over the limit the answer is 429 mcp_busy with an audit row. Applies at restart."},
 		config.Key{Name: "agent.mcp_allow_hosts", Type: config.List, Flag: "agent-mcp-allow-hosts", Env: "NEBULA_AGENT_MCP_ALLOW_HOSTS",
 			Description: "Hosts admins may configure as external MCP servers; a bare host allows the default port of the scheme only (443 for https), host:port allows exactly that port; empty allows none."},
 	)
@@ -82,7 +84,7 @@ func init() {
 		return func(env ServeEnv) (httpapi.Module, io.Closer, error) {
 			c := env.Config
 			cfg := agent.Config{Log: env.Log, ResumeGrace: 20 * time.Second, MaxSteps: int(c.Int("agent.max_steps")), MaxTokens: int(c.Int("agent.max_tokens")),
-				SessionTokenBudget: int(c.Int("agent.session_budget")), MCPAllowHosts: c.List("agent.mcp_allow_hosts"),
+				SessionTokenBudget: int(c.Int("agent.session_budget")), MCPAllowHosts: c.List("agent.mcp_allow_hosts"), MCPProxyRatePerMinute: int(c.Int("agent.mcp_proxy_rate_per_minute")),
 				Limits: agentLimits(c), SendPageContext: func(ctx context.Context) bool { return c.For(ctx).Bool("agent.send_page_context") }}
 			keyEnv, keyFile := c.String("agent.key_env"), c.String("agent.key_file")
 			platformKey := os.Getenv(keyEnv)

@@ -48,9 +48,10 @@ type Config struct {
 	Getenv     func(string) string
 	HTTPClient *http.Client // for external MCP servers (the agent's own tool path)
 	// The permissioned MCP proxy (M6.2). Zero values select the defaults: 15 s, 64 KiB of result text, 4 concurrent calls per tenant.
-	MCPProxyTimeout     time.Duration
-	MCPProxyMaxResult   int
-	MCPProxyConcurrency int
+	MCPProxyTimeout       time.Duration
+	MCPProxyMaxResult     int
+	MCPProxyConcurrency   int
+	MCPProxyRatePerMinute int // list and call requests per person per minute (default 30)
 	// MCPProxyHTTPClient replaces the guarded client (tests only; never set from configuration). Nil: netguard.NewClient.
 	MCPProxyHTTPClient *http.Client
 }

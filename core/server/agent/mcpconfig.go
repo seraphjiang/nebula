@@ -102,8 +102,13 @@ func (s *Service) putServer(ctx context.Context, r *httpapi.Request) (any, error
 		return nil, apierr.New(http.StatusUnprocessableEntity, "mcp_url_refused", err.Error(),
 			"Ask the operator to add the host to --agent-mcp-allow-hosts, and use https.")
 	}
-	if in.TokenEnv != "" && !tokenEnvRe.MatchString(in.TokenEnv) {
-		return nil, apierr.Validation("tokenEnv must name an environment variable starting with NEBULA_MCP_TOKEN_", "Other variables are never readable by this setting.")
+	if in.TokenEnv != "" {
+		if !tokenEnvRe.MatchString(in.TokenEnv) {
+			return nil, apierr.Validation("tokenEnv must name an environment variable starting with "+TokenEnvPrefix(tid), "Other variables are never readable by this setting.")
+		}
+		if err := s.checkTokenEnv(ctx, tid, in.TokenEnv); err != nil {
+			return nil, apierr.Validation(err.Error(), "The environment is shared by all workspaces, so a token variable carries its workspace: "+TokenEnvPrefix(tid)+"<NAME>. Ask the operator to set it.")
+		}
 	}
 	m := McpServer{Name: name, URL: in.URL, TokenEnv: in.TokenEnv, Approval: in.Approval, Enabled: true, ToolAllowlist: in.ToolAllowlist, ProxyTools: in.ProxyTools, UpdatedAt: s.cfg.Now()}
 	if in.Enabled != nil {
