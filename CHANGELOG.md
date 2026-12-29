@@ -8,6 +8,8 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ## Unreleased
 
+- Agent MCP tool list cache bounded and failures cached (R112-01, R112-02): at most 256 entries and 2 MiB per workspace and 8 MiB overall, expired entries swept on insert, the config version stored in the entry (a save replaces it, no dead entries), the oldest entries of the same workspace evicted first (never the whole map, never another workspace's). A failed listing is cached 12 s per person and server: a refused server writes one audit row and a down server costs one rate token and one wait, not one per run; a save of the server recovers at once.
+
 - Home and the Alerting badge see rules that could not be checked (X25.p15-11): `GET /v1/alerting/instances?state=firing` also answers `unchecked`, the number of active rules the caller may read whose last check failed (never cut by `limit`, tenant scoped, no ids or labels). The shell says "N rules could not be checked" instead of "No alerts are firing".
 
 - Alert groups approved by an administrator who holds only the admin role no longer fall back to "Changed, needs approval" (X25.p15-1): the author check intersected scope names as strings, so the scope list `["admin"]` never matched `query`; it now uses the rights the author really has (admin implies read, write and query), never more than the run principal allows. Scheduled reports had the same check and are fixed. The review audit row now names the cause (`why`).

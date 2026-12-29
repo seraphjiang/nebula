@@ -2,8 +2,11 @@ package agent
 
 import (
 	"encoding/json"
+	"errors"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // M6.2b: the agent reaches external MCP servers only through the permissioned proxy.
@@ -222,5 +225,113 @@ func TestAgentWithoutScopeLeavesNoRowsAndRateLimitIsGraceful(t *testing.T) {
 	e.send("mcp-a", e.newSession("mcp-a"), "go").all()
 	if got := offeredExternal(e, 1); len(got) != 0 {
 		t.Errorf("offered %v while rate limited", got)
+	}
+}
+
+func bigList(n int) *ProxyList {
+	l := &ProxyList{Server: "docs", Trust: "untrusted-data", Items: []ProxyTool{}}
+	for i := 0; i < n; i++ {
+		l.Items = append(l.Items, ProxyTool{Name: "tool", Description: strings.Repeat("d", 400)})
+	}
+	return l
+}
+
+// R112-01: the cache is bounded per tenant and overall, replaces by config version, sweeps, and never lets one tenant evict another's fresh entries.
+func TestListCacheBounds(t *testing.T) {
+	var c listCache
+	now := time.Now()
+	for i := 0; i < 10; i++ {
+		c.put("T2", "u", "s"+strconv.Itoa(i), 1, bigList(1), nil, now)
+	}
+	for i := 0; i < 3000; i++ {
+		c.put("T1", "u"+strconv.Itoa(i), "docs", 1, bigList(2), nil, now.Add(time.Duration(i)*time.Millisecond))
+	}
+	if n := len(c.byTenant["T1"]); n > listMaxPerTenant || n < listMaxPerTenant-1 {
+		t.Errorf("tenant entries %d", n)
+	}
+	if c.tbytes["T1"] > listMaxTenantB || c.total > listMaxBytes {
+		t.Errorf("bytes %d total %d", c.tbytes["T1"], c.total)
+	}
+	if len(c.byTenant["T2"]) != 10 {
+		t.Errorf("another tenant's fresh entries were evicted: %d", len(c.byTenant["T2"]))
+	}
+	// the oldest of the tenant go first
+	if c.get("T1", "u0", "docs", 1, now.Add(3*time.Second)) != nil || c.get("T1", "u2999", "docs", 1, now.Add(3*time.Second)) == nil {
+		t.Error("the newest entry must stay and the oldest must go")
+	}
+	// the byte cap holds with big lists, and total never passes the overall cap
+	var d listCache
+	for tn := 0; tn < 8; tn++ {
+		for i := 0; i < 300; i++ {
+			d.put("t"+strconv.Itoa(tn), "u", "s"+strconv.Itoa(i), 1, bigList(60), nil, now.Add(time.Duration(i)*time.Millisecond))
+		}
+	}
+	if d.total > listMaxBytes {
+		t.Errorf("total %d", d.total)
+	}
+	for tn, b := range d.tbytes {
+		if b > listMaxTenantB {
+			t.Errorf("%s holds %d bytes", tn, b)
+		}
+	}
+	sum := 0
+	for _, m := range d.byTenant {
+		for _, e := range m {
+			sum += e.size
+		}
+	}
+	if sum != d.total {
+		t.Errorf("accounting: %d vs %d", sum, d.total)
+	}
+	// a config change replaces the entry: no dead entry stays
+	var r listCache
+	r.put("T", "u", "docs", 1, bigList(1), nil, now)
+	r.put("T", "u", "docs", 2, bigList(1), nil, now)
+	if len(r.byTenant["T"]) != 1 || r.get("T", "u", "docs", 1, now) != nil && false {
+		t.Errorf("entries %d", len(r.byTenant["T"]))
+	}
+	if r.get("T", "u", "docs", 1, now) != nil {
+		t.Error("a stale version was served")
+	}
+	// expired entries are swept on insert
+	var s listCache
+	s.put("T", "u", "a", 1, bigList(1), nil, now)
+	s.put("T", "u", "b", 1, bigList(1), nil, now.Add(46*time.Second))
+	if len(s.byTenant["T"]) != 1 || s.total == 0 {
+		t.Errorf("expired entry kept: %d", len(s.byTenant["T"]))
+	}
+	// a failure expires sooner than a success
+	s.put("T", "u", "f", 1, nil, errors.New("x"), now.Add(46*time.Second))
+	if s.get("T", "u", "f", 1, now.Add(46*time.Second+13*time.Second)) != nil || s.get("T", "u", "b", 1, now.Add(46*time.Second+13*time.Second)) == nil {
+		t.Error("failure ttl")
+	}
+}
+
+// R112-02: a refused server is listed once in many runs, and a save recovers it at once.
+func TestAgentFailedListIsCached(t *testing.T) {
+	steps := make([]Step, 8)
+	for i := range steps {
+		steps[i] = Step{Text: "x"}
+	}
+	e, _, _ := useExternal(t, false, nil, steps)
+	e.svc.db.sql.Exec(`UPDATE mcp_servers SET token_env='NEBULA_MCP_TOKEN_DOCS' WHERE tenant_id='A'`) // a legacy variable name: refused
+	for i := 0; i < 5; i++ {
+		e.send("mcp-a", e.newSession("mcp-a"), "go").all()
+		if got := offeredExternal(e, i); len(got) != 0 {
+			t.Fatalf("run %d offered %v", i, got)
+		}
+	}
+	list, _ := proxyCallRows(t, e, "A")
+	if len(list) != 1 || list[0].Detail["outcome"] != "denied" {
+		t.Errorf("one audit row for five runs: %+v", list)
+	}
+	// the administrator fixes the name and saves: the next run offers the tools at once
+	cfg := map[string]any{"url": e.svc.cfg.MCPAllowHosts[0], "tokenEnv": tokenA, "proxyTools": []string{"search"}}
+	srv, _ := e.svc.db.listServers(t.Context(), "A")
+	cfg["url"] = srv[0].URL
+	e.want(putServer(e, "admin-a", "docs", cfg), 200, "")
+	e.send("mcp-a", e.newSession("mcp-a"), "go").all()
+	if got := offeredExternal(e, 5); len(got) != 1 {
+		t.Errorf("not recovered: %v", got)
 	}
 }

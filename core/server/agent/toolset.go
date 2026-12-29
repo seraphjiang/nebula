@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"regexp"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -119,39 +118,150 @@ func quoteAttr(s string) string {
 	return strings.ReplaceAll(string(b), "<", "\\u003c")
 }
 
-// listCacheTTL is how long one person's tool list of one server is reused by the agent (R111-02), so a few runs a minute do not spend the
-// proxy rate on listing. The key holds the server's config version (UpdatedAt): saving the server drops the entry. A stale list can only
-// offer a tool that was removed from proxyTools within the last 45 s: the call itself is checked again by ProxyCallTool, which stays authoritative.
-const listCacheTTL = 45 * time.Second
+// The agent reuses one person's tool list of one server for a short time (R111-02) and remembers a failed listing for an even shorter one
+// (R112-02), so a few runs a minute neither spend the proxy rate nor write an audit row each time. The entry is keyed by tenant, person and
+// server; the server's config version (UpdatedAt) is part of the value, so saving the server replaces the entry instead of leaving a dead one.
+// A stale list can offer a tool removed from proxyTools in the last 45 s: ProxyCallTool checks again and stays authoritative.
+const (
+	listCacheTTL     = 45 * time.Second
+	listCacheFailTTL = 12 * time.Second
+	listMaxPerTenant = 256     // entries of one tenant
+	listMaxTenantB   = 2 << 20 // bytes of one tenant (the stored tool JSON length)
+	listMaxBytes     = 8 << 20 // bytes overall
+	listSweepEvery   = 5 * time.Second
+)
 
 type listEntry struct {
-	list *ProxyList
-	at   time.Time
+	list    *ProxyList
+	err     error // a failed listing (plain apierr, no server text)
+	version int64
+	at      time.Time
+	size    int
+	key     string
 }
 
 type listCache struct {
-	mu sync.Mutex
-	m  map[string]listEntry
+	mu        sync.Mutex
+	byTenant  map[string]map[string]*listEntry // tenant -> key -> entry
+	tbytes    map[string]int
+	total     int
+	lastSweep time.Time
+}
+
+func listKey(tenantID, user, server string) string { return tenantID + "\x00" + user + "\x00" + server }
+
+func (e *listEntry) ttl() time.Duration {
+	if e.err != nil {
+		return listCacheFailTTL
+	}
+	return listCacheTTL
+}
+
+func (c *listCache) drop(tenantID string, e *listEntry) {
+	if m := c.byTenant[tenantID]; m != nil {
+		if cur := m[e.key]; cur == e {
+			delete(m, e.key)
+			c.tbytes[tenantID] -= e.size
+			c.total -= e.size
+			if len(m) == 0 {
+				delete(c.byTenant, tenantID)
+				delete(c.tbytes, tenantID)
+			}
+		}
+	}
+}
+
+// get returns a live entry of the same config version; an entry of another version is dropped.
+func (c *listCache) get(tenantID, user, server string, version int64, now time.Time) *listEntry {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e := c.byTenant[tenantID][listKey(tenantID, user, server)]
+	if e == nil {
+		return nil
+	}
+	if e.version != version || now.Sub(e.at) >= e.ttl() {
+		c.drop(tenantID, e)
+		return nil
+	}
+	return e
+}
+
+func (c *listCache) sweepLocked(now time.Time, onlyTenant string) {
+	for tn, m := range c.byTenant {
+		if onlyTenant != "" && tn != onlyTenant {
+			continue
+		}
+		for _, e := range m {
+			if now.Sub(e.at) >= e.ttl() {
+				c.drop(tn, e)
+			}
+		}
+	}
+}
+
+// oldestLocked returns the oldest entry of one tenant (at most 256 are scanned).
+func (c *listCache) oldestLocked(tenantID string) *listEntry {
+	var old *listEntry
+	for _, e := range c.byTenant[tenantID] {
+		if old == nil || e.at.Before(old.at) {
+			old = e
+		}
+	}
+	return old
+}
+
+// put stores an entry. It replaces the entry of the same tenant, person and server, sweeps expired entries, and keeps the tenant under its entry and
+// byte caps and the process under the overall cap by evicting the tenant's own oldest entries; another tenant's entries are never evicted for it. An
+// entry that still does not fit is not cached.
+func (c *listCache) put(tenantID, user, server string, version int64, list *ProxyList, err error, now time.Time) {
+	size := 64
+	if list != nil {
+		b, _ := json.Marshal(list)
+		size += len(b)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.byTenant == nil {
+		c.byTenant, c.tbytes = map[string]map[string]*listEntry{}, map[string]int{}
+	}
+	if now.Sub(c.lastSweep) >= listSweepEvery {
+		c.sweepLocked(now, "")
+		c.lastSweep = now
+	} else {
+		c.sweepLocked(now, tenantID)
+	}
+	key := listKey(tenantID, user, server)
+	if old := c.byTenant[tenantID][key]; old != nil {
+		c.drop(tenantID, old)
+	}
+	if size > listMaxTenantB {
+		return
+	}
+	for len(c.byTenant[tenantID]) >= listMaxPerTenant || c.tbytes[tenantID]+size > listMaxTenantB || c.total+size > listMaxBytes {
+		old := c.oldestLocked(tenantID)
+		if old == nil {
+			return // the overall cap is full of other tenants' entries: this one is not cached
+		}
+		c.drop(tenantID, old)
+	}
+	if c.byTenant[tenantID] == nil {
+		c.byTenant[tenantID] = map[string]*listEntry{}
+	}
+	c.byTenant[tenantID][key] = &listEntry{list: list, err: err, version: version, at: now, size: size, key: key}
+	c.tbytes[tenantID] += size
+	c.total += size
 }
 
 func (s *Service) cachedProxyList(ctx context.Context, p tenant.Principal, srv McpServer) (*ProxyList, error) {
-	key := p.TenantID + "\x00" + p.UserID + "\x00" + srv.Name + "\x00" + strconv.FormatInt(srv.UpdatedAt.UnixNano(), 10)
+	version := srv.UpdatedAt.UnixNano()
 	now := s.cfg.Now()
-	s.lists.mu.Lock()
-	if e, ok := s.lists.m[key]; ok && now.Sub(e.at) < listCacheTTL {
-		s.lists.mu.Unlock()
-		return e.list, nil
+	if e := s.lists.get(p.TenantID, p.UserID, srv.Name, version, now); e != nil {
+		return e.list, e.err // a hit writes no audit row and spends no rate token
 	}
-	s.lists.mu.Unlock()
 	list, err := s.ProxyListTools(ctx, srv.Name)
-	if err != nil {
-		return nil, err
+	if err != nil && ctx.Err() != nil {
+		return nil, err // a cancelled run says nothing about the server
 	}
-	s.lists.mu.Lock()
-	defer s.lists.mu.Unlock()
-	if s.lists.m == nil || len(s.lists.m) > 2000 {
-		s.lists.m = map[string]listEntry{}
-	}
-	s.lists.m[key] = listEntry{list: list, at: now}
-	return list, nil
+	s.lists.put(p.TenantID, p.UserID, srv.Name, version, list, err, now)
+	return list, err
 }
