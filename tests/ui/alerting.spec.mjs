@@ -171,7 +171,8 @@ test.describe("Alerting", () => {
     const g = o.page.getByTestId("group");
     await expect(g).toHaveAttribute("data-state", "pending_review");
     await expect(o.page.getByTestId("group-text")).toContainText("Nothing is checked until a person approves");
-    await expect(g).toContainText("Every 1m");
+    await expect(g).toContainText("Every 1m, runs as alert-eval"); // X25.p12-05: a name, not an si_ id
+    expect(await g.innerText()).not.toMatch(/si_/);
     await expect(o.page.getByTestId("rule-row")).toContainText("Checkout is down");
     await expect(o.page.getByTestId("rule-row")).toContainText("Alert when the last value is below 1, for 5m");
     await expect(o.page.getByTestId("rule-row")).toContainText("Critical".toLowerCase());

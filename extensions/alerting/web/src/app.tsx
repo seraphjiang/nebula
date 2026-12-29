@@ -7,7 +7,7 @@ import { ErrorState } from "@nebula/ui/data";
 import { HelpLink } from "../../../_shared/src/help-link";
 import { ago } from "../../../_shared/src/ago";
 import {
-  ATTENTION, FOR_CHOICES, OP_CHOICES, REDUCE_CHOICES, SEVERITY, SILENCE_HOURS, WINDOW_CHOICES, checkPause, checkRule, checkSilence, conditionText, emptyRule, groupState, instanceState, coverage, INTERVALS, alertIdentities, checkGroup, newRuleOff, type Identity,
+  ATTENTION, FOR_CHOICES, OP_CHOICES, REDUCE_CHOICES, SEVERITY, SILENCE_HOURS, WINDOW_CHOICES, checkPause, checkRule, checkSilence, conditionText, emptyRule, groupState, instanceState, coverage, INTERVALS, alertIdentities, checkGroup, newRuleOff, identityLabel, type Identity,
   labelsText, needsApproval, prefill, queryText, ruleInput, ruleState, said, stamp, until, type AlertEvent, type Can, type Group, type Instance, type Rule, type RuleForm, type Said, type Silence,
 } from "./model";
 import type { Api } from "./store";
@@ -221,6 +221,8 @@ function RulesTab({ data, can, api, reload, openNew, go }: { data: Data; can: Ca
   const [editor, setEditor] = useState<Partial<RuleForm> | null>(openNew ?? null);
   const [pause, setPause] = useState<Group | null>(null);
   const [newGroup, setNewGroup] = useState(false);
+  const [idents, setIdents] = useState<Identity[] | null>(null);
+  useEffect(() => { api.identities().then(setIdents, () => setIdents([])); }, [data.groups.length]);
   const [hist, setHist] = useState<Rule | null>(null);
   const [msg, setMsg] = useState(""); const [err, setErr] = useState("");
   const resume = async (g: Group) => { setErr(""); try { await api.resume(g.id); reload(); } catch (e) { setErr(said(e).text); } };
@@ -236,7 +238,7 @@ function RulesTab({ data, can, api, reload, openNew, go }: { data: Data; can: Ca
         return (
           <section class="al-group" key={g.id} data-testid="group" data-id={g.id} data-state={g.state} aria-label={`Group ${g.name}`}>
             <div class="al-ghead">
-              <div><h3 class="al-h3">{g.name}</h3><span class="al-sub">Every {g.interval}, runs as {g.identity}</span></div>
+              <div><h3 class="al-h3">{g.name}</h3><span class="al-sub">Every {g.interval}, runs as {identityLabel(idents, g.identity)}</span></div>
               <div class="al-acts"><Badge tone={gs.tone} dot>{gs.label}</Badge>
                 {can.admin && need && <Button size="sm" onClick={() => go(`/access/approvals?group=${encodeURIComponent(g.id)}`)} aria-label={`Review and approve in Access: ${g.name}`} data-testid={`approve-${g.id}`}>Review and approve in Access</Button>}
                 {can.write && g.state === "active" && <Button size="sm" variant="outline" onClick={() => setPause(g)} aria-label={`Pause ${g.name}`} data-testid={`pause-${g.id}`}>Pause</Button>}

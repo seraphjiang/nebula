@@ -74,7 +74,7 @@ export function AccessApp({ x, tab, onTab, go, approvals, notify, focus }: { x: 
               { id: "groups", label: "Groups", content: <Groups x={x} dir={dir} actor={actor} busy={busy} selected={group} onSelect={setGroup} /> },
               { id: "roles", label: "Roles", content: <Roles x={x} dir={dir} actor={actor} busy={busy} /> },
               { id: "identities", label: "Service identities", content: <Identities svc={st.svc} actor={actor} x={x} dir={dir} identities={st.identities} busy={busy} selected={identity} onSelect={setIdentity} /> },
-              ...(approvals ? [{ id: "approvals", label: "Approvals", content: <Approvals api={approvals} focus={focus} go={go} /> }] : []),
+              ...(approvals ? [{ id: "approvals", label: "Approvals", content: <Approvals api={approvals} names={st.identities} focus={focus} go={go} /> }] : []),
               ...(notify ? [{ id: "notifications", label: "Notifications", content: <Notifications api={notify} go={go} /> }] : []),
             ]} />
           </>

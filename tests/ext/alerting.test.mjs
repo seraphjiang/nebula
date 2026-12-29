@@ -165,6 +165,7 @@ test("X25.p12-02: a group is checked before it is sent, only alert identities ar
   assert.equal(M.checkGroup("Checkout health", "1m", "").field, "identity");
   const l = [{ id: "a", name: "alert-eval", purposeKind: "alert", state: "active" }, { id: "b", name: "report-bot", purposeKind: "report", state: "active" }, { id: "c", name: "old", purposeKind: "alert", state: "revoked" }];
   assert.deepEqual(M.alertIdentities(l).map((i) => i.id), ["a"]);
+  assert.equal(M.identityLabel(l, "a"), l.find((i) => i.id === "a").name); assert.equal(M.identityLabel(l, "si_gone"), "a service identity"); assert.equal(M.identityLabel(null, "si_gone"), "a service identity");
   assert.match(M.newRuleOff([]), /Create a group first/); assert.equal(M.newRuleOff([{ id: "g" }]), "");
   const calls = [];
   const ctx = { user: { roles: [] }, api: { fetch: async (p, i) => { calls.push((i?.method ?? "GET") + " " + p); return { ok: true, status: 200, json: async () => ({ items: [] }) }; } } };

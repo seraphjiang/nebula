@@ -475,3 +475,10 @@ test("the notification calls: write only secret, review with the hash, test then
   assert.deepEqual(JSON.parse(calls[5].b), { expectHash: "h" });
   assert.deepEqual(JSON.parse(calls[6].b), { action: "disable" });
 });
+
+test("X25.p12-05: the identity a group runs as is shown by name, never as an si_ id", () => {
+  const l = [{ id: "si_1", name: "alert-eval" }];
+  assert.equal(A.identityLabel(l, "si_1"), "alert-eval");
+  assert.equal(A.identityLabel(l, "si_2"), "a service identity");
+  assert.equal(A.identityLabel(undefined, "si_2"), "a service identity");
+});

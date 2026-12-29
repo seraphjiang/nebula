@@ -184,3 +184,6 @@ export function checkGroup(name: string, interval: string, identity: string): { 
 }
 /** Why "New rule" is off, in a sentence next to the button. */
 export const newRuleOff = (groups: Group[]): string => (groups.length ? "" : "A rule belongs to a group. Create a group first.");
+
+/** The name of the service identity a group runs as. The raw id is never shown in a sentence: an identity this person cannot read is "a service identity". */
+export const identityLabel = (list: Identity[] | null | undefined, id: string): string => (list ?? []).find((i) => i.id === id)?.name || "a service identity";
