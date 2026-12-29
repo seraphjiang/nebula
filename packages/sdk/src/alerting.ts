@@ -39,6 +39,8 @@ export interface AlertRule {
 }
 
 export interface RuleGroup {
+  /** The last evaluation skipped queries because the workspace was over its evaluation budget. */
+  lagging?: boolean;
   id: string;
   name: string;
   interval: Duration;
@@ -97,12 +99,26 @@ export interface Receiver { id: string; channel?: string; recipients?: string[];
 export interface Route { match: Matcher[]; receiver: string; groupBy?: string[]; groupWait?: Duration; groupInterval?: Duration; repeatInterval?: Duration; continue?: boolean }
 export interface RoutingPolicy { receivers: Receiver[]; routes: Route[]; default: string; escalation?: { after: Duration; to: string }[] }
 
-/** ctx.alerts, scope alerts:read (writes need alerts:write, silences alerts:silence). Every write is a dry run first. */
+/** The fields of a rule a caller writes (the server assigns id, state and version; a new rule waits for the approval of its group). */
+export type AlertRuleInput = Omit<AlertRule, "id" | "state" | "version"> & { draft?: boolean };
+export type SilenceInput = Omit<Silence, "id" | "createdBy">;
+
+/**
+ * ctx.alerts. Reads need the permission `alerts:read` (`alerts:write` and `alerts:silence` carry it); rule writes and acknowledging need
+ * `alerts:write`; silences need `alerts:silence`. The calls run as the signed-in person: the server still checks `read`, `write` or `create`
+ * on each rule, group and silence, and a rule is never evaluated before a person approved its group. `alerts:admin` (approving a group, the
+ * routing policy, the system silence) is not available to extensions. Pass `{ dryRun: true }` to validate a write without storing it.
+ */
 export interface AlertsApi {
-  rules(): Promise<readonly AlertRule[]>;
+  rules(opts?: { group?: string }): Promise<readonly AlertRule[]>;
   groups(): Promise<readonly RuleGroup[]>;
+  /** Of one rule, or (no `rule`) of the first 100 rules the caller may read. */
   instances(opts?: { rule?: string; state?: AlertState }): Promise<readonly AlertInstance[]>;
   silences(): Promise<readonly Silence[]>;
+  createRule(rule: AlertRuleInput, opts?: { dryRun?: boolean }): Promise<AlertRule>;
+  ack(rule: string, fingerprint: string, note?: string): Promise<void>;
+  createSilence(silence: SilenceInput, opts?: { dryRun?: boolean }): Promise<Silence>;
+  expireSilence(id: string): Promise<void>;
 }
 
 // ---- detectors ----

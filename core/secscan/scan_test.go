@@ -184,6 +184,8 @@ func TestManifestRules(t *testing.T) {
 		{"MAN-CORE-CLAIM", `{"coreExtension":true}`},
 		{"MAN-PERM-NOTIFY", `{"permissions":["notify:provide"]}`},
 		{"MAN-PERM-NOTIFY", `{"permissions":["notify:send"]}`},
+		{"MAN-PERM-ALERTS", `{"permissions":["alerts:write"]}`},
+		{"MAN-PERM-ALERTS", `{"permissions":["alerts:silence"]}`},
 		{"MAN-NOTIFY-HOST", `{"contributes":{"notifications":[{"id":"a.b.c","egress":{"hosts":["*.example.com"]}}]}}`},
 		{"MAN-NOTIFY-HOST", `{"contributes":{"notifications":[{"id":"a.b.c","egress":{"hosts":["169.254.169.254"]}}]}}`},
 		{"MAN-NOTIFY-HOST", `{"contributes":{"notifications":[{"id":"a.b.c","egress":{"hosts":["localhost"]}}]}}`},

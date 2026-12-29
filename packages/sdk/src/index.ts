@@ -65,6 +65,8 @@ export interface ExtensionContext {
   readonly journey: JourneyApi;
   /** Send a notification through a channel you may use (X34.2b). Needs the notify:send permission; absent on hosts that predate it. */
   readonly notify?: NotifyApi;
+  /** Alert rules, instances and silences as the signed-in person (X34.2d-3). Permissions alerts:read, alerts:write, alerts:silence; absent on hosts that predate it. */
+  readonly alerts?: AlertsApi;
 }
 
 // ---------- UI (framework-agnostic micro-frontend contract) ----------
@@ -390,5 +392,6 @@ export type { JourneyApi, JourneyStepDef, JourneyStepHandle, JourneyFields, Fiel
 export type { PointsApi, PointContribution, PointHandler, ResolvedPointDTO, DeclaredPoints } from "./points";
 
 import type { NotifyApi } from "./notify";
+import type { AlertsApi } from "./alerting";
 export type { NotifyClass, ChannelState, NotifyRefusal, NotifyProtocol, NotifyFormat, TemplateVarType, TemplateVar, NotifyTemplate, NotifyMessage, NotifyRequest, DeliveryStatus, ChannelInfo, NotifyApi, NotificationContribution } from "./notify";
-export type { Duration as AlertDuration, Severity, RuleState, Expr as AlertExpr, Condition as AlertCondition, AlertRule, RuleGroup, LabelDef, AlertState, AlertInstance, MatcherOp, Matcher, Silence, Receiver, Route, RoutingPolicy, AlertsApi, ScoreResult, DetectorParams, FitResult, Detector, DetectorContribution } from "./alerting";
+export type { Duration as AlertDuration, Severity, RuleState, Expr as AlertExpr, Condition as AlertCondition, AlertRule, RuleGroup, LabelDef, AlertState, AlertInstance, MatcherOp, Matcher, Silence, Receiver, Route, RoutingPolicy, AlertsApi, AlertRuleInput, SilenceInput, ScoreResult, DetectorParams, FitResult, Detector, DetectorContribution } from "./alerting";

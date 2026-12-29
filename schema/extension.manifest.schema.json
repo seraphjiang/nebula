@@ -220,7 +220,7 @@
     },
     "permissions": {
       "type": "array",
-      "items": { "type": "string", "pattern": "^(datasource:(\\*|[a-z0-9-]+)|http:[^\\s]+|kv|kv:read:[a-z0-9]+(\\.[a-z0-9-]+)+|events:[A-Za-z0-9._-]+|secret:[A-Za-z0-9_-]+|agent:invoke|agent:admin|center:admin|agent:contribute|page:capture|page:context|help:viewer|viz:render|notify:provide|notify:send|access:share|access:admin|journey:emit|mcp:[a-z0-9-]+)$" }
+      "items": { "type": "string", "pattern": "^(datasource:(\\*|[a-z0-9-]+)|http:[^\\s]+|kv|kv:read:[a-z0-9]+(\\.[a-z0-9-]+)+|events:[A-Za-z0-9._-]+|secret:[A-Za-z0-9_-]+|agent:invoke|agent:admin|center:admin|agent:contribute|page:capture|page:context|help:viewer|viz:render|notify:provide|notify:send|alerts:read|alerts:write|alerts:silence|access:share|access:admin|journey:emit|mcp:[a-z0-9-]+)$" }
     },
     "dependencies": {
       "type": "array",

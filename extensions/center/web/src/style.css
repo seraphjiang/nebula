@@ -63,3 +63,6 @@
   .ce-cards .ce-acts { display: flex; flex-wrap: wrap; gap: 8px; text-align: left !important; }
   .ce-cards .ce-acts .nb-btn, .ce-actions .nb-btn, .ce-list .nb-btn { min-height: 40px; margin-left: 0; }
 }
+.ce-pre { margin: 4px 0; padding: 6px 8px; border: 1px solid var(--nb-border); border-radius: var(--nb-radius); background: var(--nb-muted, transparent); font-family: var(--nb-font-mono, monospace); font-size: var(--nb-text-xs); white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
+.ce-pre:focus-visible { outline: 2px solid var(--nb-ring); outline-offset: 1px; }
+.ce-stmts > li { border: 1px solid var(--nb-border); border-radius: var(--nb-radius); padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }

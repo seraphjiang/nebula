@@ -35,6 +35,10 @@ const PERM_TEXT: [RegExp, (m: RegExpExecArray, o?: PermContext) => string][] = [
     : o?.vizOnly === true
       ? "Runs in a sandboxed frame without your session; sees the data of every panel that uses its charts"
       : "Its pages and commands run inside the application with your full session, and it sees the data of every panel that uses its charts"],
+  [/^alerts:read$/, () => "See alert rules, alert states and silences you may see, as you"],
+  [/^alerts:write$/, () => "Create alert rules (they run only after a person approves their group) and acknowledge alerts, as you, from its own pages"],
+  [/^alerts:silence$/, () => "Mute alert notifications for a limited time, with a reason, as you, from its own pages"],
+  [/^notify:send$/, () => "Send messages through the notification channels you may use, with fixed templates (it cannot write free text or pick an address)"],
   [/^mcp:(.+)$/, (m) => `Use the MCP server "${m[1]}"`],
 ];
 export function describePermission(p: string, o?: PermContext): string {
@@ -91,3 +95,4 @@ export function bundleGroups<T>(items: readonly T[], ext: (t: T) => { id: string
   const taken = new Set(groups.flatMap((g) => g.items));
   return { loose: items.filter((t) => !taken.has(t)), groups };
 }
+

@@ -11,6 +11,7 @@ import (
 var frozenMigrations = []string{
 	"c24145f99aab5694b45729f100f58eb51a68532077aa2a0dc43d97cc908078ad",
 	"81b378be53d888b2d30c0258ee1ff5e3f4dd6e7255ad2cffaee7ad6b22fcf171",
+	"2793e11b3f3bcdd9a354110e2384582cd8d5ef9220a1bdbecbc81431c204e5b1", // al_outbox (X34.2e-2)
 }
 
 func TestShippedMigrationsAreNeverEdited(t *testing.T) {

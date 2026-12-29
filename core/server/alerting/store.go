@@ -50,6 +50,12 @@ CREATE TABLE al_policy (
   tenant TEXT NOT NULL, version INTEGER NOT NULL, body TEXT NOT NULL, hash TEXT NOT NULL, created_by TEXT NOT NULL, created_at INTEGER NOT NULL,
   PRIMARY KEY (tenant, version));
 CREATE TRIGGER al_policy_insert_only BEFORE UPDATE ON al_policy BEGIN SELECT RAISE(ABORT, 'policy versions are kept'); END;
+`, `
+CREATE TABLE al_outbox (
+  tenant TEXT NOT NULL, event_id TEXT NOT NULL, rule TEXT NOT NULL, rule_name TEXT NOT NULL, severity TEXT NOT NULL, state TEXT NOT NULL,
+  labels TEXT NOT NULL, value TEXT NOT NULL, created_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, done_at INTEGER NOT NULL DEFAULT 0,
+  result TEXT NOT NULL DEFAULT '', PRIMARY KEY (tenant, event_id));
+CREATE INDEX al_outbox_pending ON al_outbox (tenant, done_at, created_at);
 `}
 
 type db struct{ *sql.DB }
@@ -294,17 +300,24 @@ func txRules(ctx context.Context, tx *sql.Tx, tn, group string) ([]*RuleRow, err
 	return rulesQ(ctx, tx, tn, group)
 }
 
+const (
+	qRulesAll     = `SELECT ` + rCols + ` FROM al_rule WHERE tenant=? ORDER BY name,id`
+	qRulesInGroup = `SELECT ` + rCols + ` FROM al_rule WHERE tenant=? AND grp=? ORDER BY name,id`
+)
+
 type queryer interface {
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 }
 
 func rulesQ(ctx context.Context, d queryer, tn, group string) ([]*RuleRow, error) {
-	q, args := `SELECT `+rCols+` FROM al_rule WHERE tenant=?`, []any{tn}
+	// two fixed statements, never built from input: the scanner cannot mistake the group filter for string building (X34.2e-1)
+	var rows *sql.Rows
+	var err error
 	if group != "" {
-		q += ` AND grp=?`
-		args = append(args, group)
+		rows, err = d.QueryContext(ctx, qRulesInGroup, tn, group)
+	} else {
+		rows, err = d.QueryContext(ctx, qRulesAll, tn)
 	}
-	rows, err := d.QueryContext(ctx, q+` ORDER BY name,id`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -499,6 +512,9 @@ func (d *db) sweep(ctx context.Context, tn string, now time.Time, days int) erro
 		return err
 	}
 	if _, err := d.ExecContext(ctx, `DELETE FROM al_event WHERE tenant=? AND at<?`, tn, cut); err != nil {
+		return err
+	}
+	if _, err := d.ExecContext(ctx, `DELETE FROM al_outbox WHERE tenant=? AND done_at>0 AND done_at<?`, tn, ms(now.Add(-7*24*time.Hour))); err != nil {
 		return err
 	}
 	_, err := d.ExecContext(ctx, `DELETE FROM al_instance WHERE tenant=? AND state IN ('normal','resolved','nodata','error') AND last_seen<?`, tn, ms(now.Add(-24*time.Hour)))

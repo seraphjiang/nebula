@@ -146,3 +146,18 @@ func TestFingerprintIsStableAndOrderFree(t *testing.T) {
 		t.Fatal("ambiguous encoding")
 	}
 }
+
+// R91-03: a scalar rule that errored and then gets a successful empty round must not stay in error: an empty observation only comes from a
+// successful round, so the error is over (it resolves at once, whatever nodata_rounds says).
+func TestErrorEndsOnSuccessfulEmptyRound(t *testing.T) {
+	for _, nd := range []string{"", "keep", "ok", "nodata"} {
+		in, trs := run(Rule{NoData: nd}, []ObsKind{ObsError, ObsNoData}, time.Minute)
+		if in.State == StateError || len(trs) != 2 || !trs[1].Notify {
+			t.Fatalf("noData=%q: %v %+v", nd, in.State, trs)
+		}
+	}
+	// a nodata round without a prior error still waits for the rounds
+	if in, _ := run(Rule{}, []ObsKind{ObsNoData}, time.Minute); in.State != StateNormal {
+		t.Fatal(in.State)
+	}
+}

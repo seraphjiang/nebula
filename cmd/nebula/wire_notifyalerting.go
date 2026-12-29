@@ -10,7 +10,11 @@ import (
 	"nebula.dev/nebula/core/server/alerting"
 	"nebula.dev/nebula/core/server/alerting/alertingapi"
 	"nebula.dev/nebula/core/server/apierr"
+	"nebula.dev/nebula/core/server/connector"
+	"nebula.dev/nebula/core/server/datasource"
 	"nebula.dev/nebula/core/server/httpapi"
+	"nebula.dev/nebula/core/server/notify"
+	"nebula.dev/nebula/core/server/query"
 	"nebula.dev/nebula/core/server/tenant"
 )
 
@@ -44,12 +48,21 @@ func init() {
 						GroupTimeout: time.Duration(v.Int(alerting.KeyGroupTimeoutSec)) * time.Second, EvalBudgetPerMin: int(v.Int(alerting.KeyEvalBudgetPerMin)),
 						ErrorPauseAfter: int(v.Int(alerting.KeyErrorPauseAfter)), NoDataRounds: int(v.Int(alerting.KeyNoDataRounds))}
 				}
+				o.Enabled = func(ctx context.Context, tn string) bool { return notifyView(cf, ctx, tn).Bool(alerting.KeyEnabled) }
 				o.HistoryDays = func(ctx context.Context, tn string) int {
 					return int(notifyView(cf, ctx, tn).Int(alerting.KeyHistoryDays))
 				}
 			}
 			if env.Services.Identity != nil {
 				o.Principals = schedulerPrincipals{env.Services.Identity} // a silence is checked against its author's rights each time it applies
+			}
+			o.Notify = lateAlertNotifier{} // the notification service is built later than this one; it is looked up when a change is sent
+			svs := env.Services
+			o.Query = func(ctx context.Context, q alerting.QueryRequest) ([]connector.Frame, error) {
+				if svs == nil || svs.Datasources == nil { // the data sources are wired by a later module: looked up when a rule runs
+					return nil, apierr.New(503, "unavailable", "data sources are not available on this server", "Ask an operator.")
+				}
+				return alertQuery(svs.Datasources)(ctx, q)
 			}
 			o.ChannelCheck = func(ctx context.Context, tn, channel string, recipients []string) error {
 				if currentNotify == nil {
@@ -94,6 +107,50 @@ func init() {
 			return alertingapi.Module(svc), c, nil
 		}
 	}})
+}
+
+// lateAlertNotifier hands the evaluator's notices to the notification service once it exists (nothing is sent before; the evaluator audits a refusal).
+type lateAlertNotifier struct{}
+
+func (lateAlertNotifier) SendCore(ctx context.Context, tn, sender string, req notify.SendRequest) (*notify.SendResult, error) {
+	if currentNotify == nil {
+		return nil, apierr.New(503, "unavailable", "notifications are not available on this server", "Ask an operator.")
+	}
+	return currentNotify.SendCore(ctx, tn, sender, req)
+}
+
+func (lateAlertNotifier) Signal(ctx context.Context, tn, name, template string, vars map[string]any, about string) int {
+	if currentNotify == nil {
+		return 0
+	}
+	return currentNotify.Signal(ctx, tn, name, template, vars, about)
+}
+
+// alertQuery runs the query of a rule through the query router as the principal in ctx (the evaluator narrows it to the rule's author). A rule
+// written inline has no language: it takes the first language of its data source's type, which is the only one for the common types.
+func alertQuery(ds *datasource.Service) alerting.QueryFunc {
+	return func(ctx context.Context, q alerting.QueryRequest) ([]connector.Frame, error) {
+		lang := q.Language
+		if lang == "" {
+			info, err := ds.Router().Exec.Datasource(ctx, q.Datasource)
+			if err != nil {
+				return nil, err
+			}
+			if len(info.Languages) == 0 {
+				return nil, apierr.Validation("the data source accepts no query language", "")
+			}
+			lang = info.Languages[0]
+		}
+		req := query.Request{Datasource: q.Datasource, Language: lang, Text: q.Text, Params: q.Params, MaxRows: q.MaxRows}
+		if !q.From.IsZero() {
+			req.TimeRange = &query.TimeRange{From: q.From.UTC().Format(time.RFC3339), To: q.To.UTC().Format(time.RFC3339)}
+		}
+		res, err := ds.RunQuery(ctx, req)
+		if err != nil {
+			return nil, err
+		}
+		return res.Frames, nil
+	}
 }
 
 // currentAlerting is the alerting store (nil when it is not served); the evaluator and the router use it.

@@ -131,9 +131,18 @@ func init() {
 			if currentWorkflow != nil {
 				o.WorkflowRunner = wt // the kind workflow.run exists only where workflows are served; otherwise such jobs pause as kind_missing
 			}
+			if currentAlerting != nil { // the kind alert.evaluate: one evaluation of a rule group (X34.2e)
+				if o.Handlers == nil {
+					o.Handlers = map[string]scheduler.Handler{}
+				}
+				o.Handlers[scheduler.KindAlertEvaluate] = currentAlerting.Handler()
+			}
 			if currentReports != nil { // the kind report.run: the content hash of the report is part of the job hash, the handler writes the artifact (X35.6a)
 				o.Reports = currentReports
-				o.Handlers = map[string]scheduler.Handler{scheduler.KindReportRun: currentReports.Handler()}
+				if o.Handlers == nil {
+					o.Handlers = map[string]scheduler.Handler{}
+				}
+				o.Handlers[scheduler.KindReportRun] = currentReports.Handler()
 			}
 			if currentSvcid != nil {
 				o.Identities = svcidJobs{currentSvcid} // jobs of the identity kinds take their run principal from a binding (X35.3d)
