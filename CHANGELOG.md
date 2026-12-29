@@ -15,6 +15,8 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ### Added
 
+- Extension Center core (X45.2a): publishers join by invite, claim namespaces, submit signed packages; an administrator approves and publishes them into a signed registry tree whose index and attestations only the core signer can sign, and only for digests with an approval record (config `center.enabled`, `center.index_key_file`; docs/EXTENSION-CENTER.md).
+
 - Report delivery (X35.6b): a report can send a link through a notification channel to named people and to approved external addresses. The allowlists are empty until an administrator fills them, every external address needs an approval per report, the link opens only for someone who can read the report at that moment, a retry never sends twice, and the file downloads as a real attachment.
 - Reports (X35.6a): the resource `core.report` and the job kind `report.run`: a saved query becomes a CSV or JSON file made on a schedule with the rights of the report author and the identity of the job. Cells that a spreadsheet would run as a formula are neutralized, results over the caps are cut at whole rows and marked, secrets in a result fail the run, and files are sealed at rest, kept for a limited time and downloaded only by someone who can read the report.
 

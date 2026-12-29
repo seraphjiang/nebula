@@ -226,6 +226,8 @@ Config keys (`center.*`): `signup`, `public`, `review.mode`, `review.four_eyes`,
 
 ## 15. Slices, owners, sizes
 
+Status (2026-12-29): X45.0a to c done, X45.2a built as the core module `core/server/center` (publishers, namespaces, submissions, approval records, signer, tree writer; see BACKLOG X45.2a for what is not in it). The API of section 13 is served under `/v1/center/...` by this module for now; the extension shell (`extensions/center`) and its UI come with X45.2e. Differences from the sketch above: the center is a Go module with its own database (`center.db`), publishers act only with a signed-in session (no publisher tokens yet), the center administrator is the instance `admin` scope, and a pending publisher cannot submit even drafts.
+
 Sizes: S under a day, M one to three days, L three to seven. Owners are roles of the agent team.
 
 | Slice | Content | Owner | Size | Needs |
