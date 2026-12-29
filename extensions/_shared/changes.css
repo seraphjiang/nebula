@@ -11,3 +11,19 @@
 @media (max-width: 640px) { .ch-link { display: inline-flex; align-items: center; min-height: 40px; } }
 @media (min-width: 641px) and (pointer: fine) { .ch-link { display: inline-flex; align-items: center; min-height: 24px; } }
 .ch-none { margin: 4px 0 0; color: var(--nb-muted-fg); overflow-wrap: anywhere; }
+/* X25.p13-3: the bar says what the strip covers; on a phone it is ONE line (coverage and the first change, cut with an ellipsis) and a toggle for the rest */
+.ch-bar { display: flex; align-items: center; gap: 4px 12px; min-width: 0; }
+.ch-cov { color: var(--nb-fg); font-weight: 600; }
+.ch-one, .ch-more { display: none; }
+.ch-h { margin-top: 2px; }
+.ch-pick { display: inline-flex; align-items: center; gap: 6px; }
+.ch-pick select { font: inherit; max-width: 16rem; }
+@media (max-width: 640px) {
+  .ch { padding: 0 8px; margin-bottom: 6px; }
+  .ch-k, .ch-cov { display: none; }
+  .ch-one { display: block; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ch-more { display: inline-flex; align-items: center; min-height: 40px; padding: 0 8px; font: inherit; color: var(--nb-link); background: none; border: 0; cursor: pointer; }
+  .ch[data-open="false"] .ch-body { display: none; }
+  .ch-pick select { min-height: 40px; }
+}
+@media (min-width: 641px) { .ch-bar .ch-k { margin-right: 4px; } .ch-cov::before { content: "- "; font-weight: 400; } }
