@@ -21,7 +21,7 @@ export function validateKey(key) {
   const bad = (why) => { throw new Error(`invalid scenario key: ${why}`); };
   if (!key || typeof key !== "object") bad("not an object");
   if (typeof key.service !== "string" || !key.service.trim()) bad("service must be a non-empty string");
-  if (typeof key.firstBad !== "string" || isNaN(Date.parse(key.firstBad))) bad("firstBad must be an RFC3339 timestamp string");
+  if (typeof key.firstBad !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(key.firstBad) || isNaN(Date.parse(key.firstBad))) bad("firstBad must be an RFC3339 timestamp string");
   if (!Array.isArray(key.causeWords) || !key.causeWords.length || key.causeWords.some((w) => typeof w !== "string" || !w.trim())) bad("causeWords must be a non-empty array of non-empty strings");
 }
 

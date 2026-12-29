@@ -14,35 +14,27 @@ const LITERAL = [
   ["absolute path /root/", "/root/"], ["absolute path /var/", "/var/"], ["absolute path /opt/", "/opt/"], ["absolute path C:\\", "c:\\"],
   ["session cookie name nebula_session", "nebula_session"],
 ];
-const CRED_WORD = /bearer|token|secret|key|cookie|password|authorization/i;
+const CRED_BEFORE = /(?:bearer|token|secret|key|cookie|password|authorization).{0,12}$/is; // a credential word ending within 12 characters before a value
 
-// Hostname rule (text only): any IPv4 address, any host:port (host is `localhost` or contains a dot) and any URL whose host is not exactly the placeholder
-// `localhost`. A bare `localhost` is allowed. Implemented with linear scans: URL hosts by a single-class match, then runs of host characters tested by anchored checks.
+// Hostname rule (text only): any IPv4 address (even glued to other characters), any host:port (host is `localhost` or contains a dot) and any URL whose host
+// is not exactly the placeholder `localhost`. A bare `localhost` is allowed. All scans are single-pass patterns of bounded repetition (no nested quantifiers).
 function hostProblem(s) {
+  for (const m of s.matchAll(/(?<!\d)(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?!\d)/g)) if (m.slice(1).every((o) => Number(o) <= 255)) return true;
   for (const m of s.matchAll(/https?:\/\/([^\s/"'<>?#]+)/gi)) if (!/^localhost$/i.test(m[1])) return true;
-  for (const m of s.matchAll(/[A-Za-z0-9.-]{1,253}(?::(\d{2,5})(?!\d))?/g)) {
-    const host = m[0].replace(/:\d+$/, "").replace(/\.+$/, "");
-    if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(host)) return true;
-    if (m[1] && (host.toLowerCase() === "localhost" || host.includes("."))) return true;
+  for (const m of s.matchAll(/[A-Za-z0-9.-]{1,253}:(\d{2,5})(?!\d)/g)) {
+    const host = m[0].slice(0, m[0].lastIndexOf(":")).replace(/\.+$/, "");
+    if (host.toLowerCase() === "localhost" || host.includes(".")) return true;
   }
   return false;
 }
 
-// Token rule (text only). (a) a 32- or 16-character lowercase hex run (trace and span ids are fine on their own) within 12 characters after a credential word
-// (bearer, token, secret, key, cookie, password, authorization) is a problem; (b) any other run of 32+ base64/hex-looking characters containing a letter and a digit
-// is a problem, except an exactly-32 lowercase hex run (a trace id) and a lowercase slug whose dash/underscore-separated pieces are all letters or all digits.
+// Token rule (text only). Ids: a 32- or 16-character lowercase hex piece, bounded by non-alphanumerics (a trace or span id, also in `/traces/<id>`, `trace=<id>`),
+// is fine on its own, but a problem when a credential word (bearer, token, secret, key, cookie, password, authorization) ends within the 12 characters before it.
+// After removing the fine ids, any run of 32+ base64/hex-looking characters containing a letter and a digit is a problem.
+const ID = /(?<![A-Za-z0-9])(?:[0-9a-f]{32}|[0-9a-f]{16})(?![A-Za-z0-9])/g;
 function tokenProblem(s) {
-  for (const m of s.matchAll(/[A-Za-z0-9+/=_-]{16,}/g)) {
-    const r = m[0];
-    const isId = /^[0-9a-f]{32}$/.test(r) || /^[0-9a-f]{16}$/.test(r);
-    if (isId) {
-      if (CRED_WORD.test(s.slice(Math.max(0, m.index - 25), m.index))) return true;
-      continue;
-    }
-    if (r.length < 32 || !/\d/.test(r) || !/[A-Za-z]/.test(r)) continue;
-    if (/^[a-z0-9]+(?:[-_][a-z0-9]+)+$/.test(r) && r.split(/[-_]/).every((p) => /^[a-z]+$/.test(p) || /^\d+$/.test(p))) continue;
-    return true;
-  }
+  for (const m of s.matchAll(ID)) if (CRED_BEFORE.test(s.slice(Math.max(0, m.index - 25), m.index))) return true;
+  for (const m of s.replace(ID, " ").matchAll(/[A-Za-z0-9+/=_-]{32,}/g)) if (/\d/.test(m[0]) && /[A-Za-z]/.test(m[0])) return true;
   return false;
 }
 

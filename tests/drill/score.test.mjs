@@ -173,7 +173,7 @@ test("file read outside the driver fails the audit and the problem names it", ()
 });
 
 test("a malformed key throws instead of defaulting", () => {
-  for (const k of [null, {}, { ...key, service: "" }, { ...key, firstBad: "soon" }, { ...key, firstBad: 5 }, { ...key, causeWords: [] }, { ...key, causeWords: [""] }, { ...key, causeWords: "deploy" }]) {
+  for (const k of [null, {}, { ...key, firstBad: "2026-12-29" }, { ...key, firstBad: "Dec 29 2026 09:50" }, { ...key, service: "" }, { ...key, firstBad: "soon" }, { ...key, firstBad: 5 }, { ...key, causeWords: [] }, { ...key, causeWords: [""] }, { ...key, causeWords: "deploy" }]) {
     assert.throws(() => scoreAnswer(ans(), k), /invalid scenario key/);
     assert.throws(() => score({ steps: [], answer: null, key: k }), /invalid scenario key/);
   }
@@ -248,9 +248,23 @@ test("evidence check: a missing folder is a problem, not a crash", () => {
   assert.equal(checkEvidence("/nonexistent-drill-dir-xyz").ok, false);
 });
 
-test("evidence check: trace and span ids and slugs in saw are fine; credential-adjacent ones are not", () => {
-  const saw = 'trace 4bf92f3577b34da6a3ce929d0e0e4736 span 00f067aa0ba902b7 slug checkout-payments-timeout-spike-2026-12 at localhost 14:07:00.123Z';
+test("evidence check: trace and span ids (also in paths and key=value forms) in saw are fine; credential-adjacent ones are not", () => {
+  const saw = 'trace 4bf92f3577b34da6a3ce929d0e0e4736 span 00f067aa0ba902b7 at localhost 14:07:00.123Z';
   assert.deepEqual(checkEvidence(folder({ ...clean, "steps.jsonl": JSON.stringify({ saw }) + "\n" })), { ok: true, problems: [] });
+});
+
+test("evidence check: ids glued to punctuation pass; glued IPs fail", () => {
+  const id = "4bf92f3577b34da6a3ce929d0e0e4736";
+  for (const saw of [`/traces/${id}`, `trace=${id}`, `trace-id-${id}`, `/traces/${id}?x=1`, "span 00f067aa0ba902b7", `url /explorer/trace/${id}/spans`]) {
+    assert.equal(checkEvidence(folder({ ...clean, "steps.jsonl": JSON.stringify({ saw }) + "\n" })).ok, true, saw);
+  }
+  for (const saw of [`token=${id}`, `token: ${id}`, `Authorization ${id}`, `/api/key/${id}`, id + id]) {
+    assert.equal(checkEvidence(folder({ ...clean, "steps.jsonl": JSON.stringify({ saw }) + "\n" })).ok, false, saw);
+  }
+  for (const saw of ["ip-10.0.0.5", "addr:10.0.0.5", "host:192.168.1.1", "a.10.0.0.5", "x 10.0.0.5", "10.0.0.5:8080"]) {
+    assert.equal(checkEvidence(folder({ ...clean, "steps.jsonl": saw })).ok, false, saw);
+  }
+  assert.equal(checkEvidence(folder({ ...clean, "steps.jsonl": "at 14:07:00.123Z and 2026.12.299.1" })).ok, true);
 });
 
 test("evidence check: file and directory names are scanned, symlinks flagged, no echo", async () => {
