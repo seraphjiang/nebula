@@ -549,3 +549,12 @@ test("MCP proxy routes are guarded by mcp:<server> in ctx.api", () => {
   const good = mk({ grantedPermissions: ["mcp:docs"] });
   assert.doesNotThrow(() => good.hc.ctx.api.fetch("/v1/agent/mcp-servers/docs/tools"));
 });
+
+// M6.3: outbound integrations and webhooks are an authority change: writes (and authorize, test, revoke) need access:admin through ctx.api, reads are free.
+test("integrations and webhooks writes are guarded by access:admin in ctx.api", () => {
+  for (const p of ["/v1/integrations/gh", "/v1/integrations/gh/authorize", "/v1/webhooks/ops", "/v1/webhooks/ops/test", "/v1//integrations/gh", "/v1/x/../webhooks/ops"]) {
+    for (const m of ["PUT", "POST", "DELETE"]) assert.equal(H.isAccessAdminWrite(p, m), true, m + " " + p);
+    assert.equal(H.isAccessAdminWrite(p, "GET"), false, "read " + p);
+  }
+  assert.equal(H.isAccessAdminWrite("/v1/integrationsx", "PUT"), false);
+});
