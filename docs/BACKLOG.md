@@ -1353,3 +1353,7 @@ Report: nebula-review/feedback/20261229-pass117.md. UI half on branch r117b; the
 - [x] R118-04 (nit): the approve dialog, center install dialog (`NoClickActions`), CLI review and the `agent:contribute` text say the same true thing: up to 5 automatic runs per message in all, in any mix. Tests: tests/views/admin.spec.tsx and centers.spec.tsx.
 - [x] R118-05 (nit): the alerting js budget note records the measured size (19,147 B on r117b, 19,229 B now, budget 19,400).
 - Open, not in this lane: R118-02, R118-03 (outcome record keys and sessionStorage) and R117-01 (the server answers 404 for a hidden job).
+
+### Reviewer pass 118 (agent panel)
+- [x] R118-02: the once-per-block record is keyed by session, turn and tool call id (provider call ids repeat) and holds a digest of action id plus input; another proposal under the same key never reuses it. The reducer stamps `scope` (`session:turn`) on `ui_block` entries. Test: two sessions and two turns with the same call id (`tests/unit/agent.test.mjs`).
+- [x] R118-03: sessionStorage (`nebula.agent.outcomes.v2`) stores status and digest only, no output (the output stays in memory); a block replayed from history (reload, new tab, reconnect) never auto-runs and shows as expired with a Run again button; only live stream blocks may start a safe action. Tests in `tests/unit/agent.test.mjs`.

@@ -17,6 +17,8 @@ export interface ChatState {
   status: "idle" | "streaming" | "reconnecting";
   error?: string;
   usage?: Record<string, unknown>;
+  /** The session this conversation belongs to: part of the identity of a block (R118-02). */
+  sessionId?: string;
 }
 export const initialState: ChatState = { entries: [], decisions: {}, answering: {}, status: "idle" };
 
@@ -28,6 +30,7 @@ export type Action =
   | { type: "answering"; approvalId: string }
   | { type: "answer_failed"; approvalId: string; message: string }
   | { type: "snapshot"; detail: SessionDetail }
+  | { type: "session"; id: string }
   | { type: "reset" };
 
 const KNOWN = new Set(["message", "tool_call", "tool_result", "ui_block", "approval_request", "done", "error", "approval_resolved"]);
@@ -35,6 +38,7 @@ const KNOWN = new Set(["message", "tool_call", "tool_result", "ui_block", "appro
 export function reduce(s: ChatState, a: Action): ChatState {
   switch (a.type) {
     case "reset": return initialState;
+    case "session": return { ...s, sessionId: a.id };
     case "user_sent": return { ...s, entries: [...s.entries, { type: "user", text: a.text }], status: "streaming", error: undefined };
     case "status": return { ...s, status: a.status };
     case "failed": return { ...s, status: "idle", error: a.message };
@@ -46,7 +50,9 @@ export function reduce(s: ChatState, a: Action): ChatState {
       if (!e || typeof e !== "object" || !KNOWN.has(e.type)) return s; // forward compatible: unknown event types are ignored
       switch (e.type) {
         case "message": return typeof e.text === "string" ? { ...s, entries: [...s.entries, e] } : s;
-        case "tool_call": case "tool_result": case "ui_block": return { ...s, entries: [...s.entries, e] };
+        case "tool_call": case "tool_result": return { ...s, entries: [...s.entries, e] };
+        // a block from the live stream: its scope is session and turn (provider call ids repeat across both), it may start a safe action (R118-02/03)
+        case "ui_block": return { ...s, entries: [...s.entries, { ...e, scope: `${s.sessionId ?? ""}:${s.entries.filter((x) => x.type === "user").length}`, live: true }] };
         case "approval_request": return { ...s, entries: [...s.entries, e] };
         case "approval_resolved": {
           const { [e.approvalId]: _, ...rest } = s.answering;
@@ -67,6 +73,7 @@ function applySnapshot(s: ChatState, d: SessionDetail): ChatState {
   d.messages.forEach((m, i) => { if (m.role === "user") lastUserSrv = i; });
   const head = s.entries.slice(0, lastUserLocal + 1);
   if (lastUserLocal < 0 || lastUserSrv < 0) return { ...s, status: d.running ? "reconnecting" : "idle" };
+  const turn = d.messages.filter((m) => m.role === "user").length;
   const tail: StreamEntry[] = [];
   const names = new Map<string, string>();
   for (const m of d.messages.slice(lastUserSrv + 1)) {
@@ -76,7 +83,7 @@ function applySnapshot(s: ChatState, d: SessionDetail): ChatState {
         names.set(c.id, c.name); tail.push({ type: "tool_call", id: c.id, name: c.name, input: c.input });
         // The live stream showed the block of a render_ui call; the history shows it again with the same id, so a safe action in it is not run twice (R116-06).
         const ri = c.name === "render_ui" && c.input && typeof c.input === "object" ? c.input as { component?: unknown; props?: unknown } : undefined;
-        if (ri && typeof ri.component === "string" && ri.component) tail.push({ type: "ui_block", id: c.id, component: ri.component, props: ri.props });
+        if (ri && typeof ri.component === "string" && ri.component) tail.push({ type: "ui_block", id: c.id, scope: `${d.id}:${turn}`, live: false, component: ri.component, props: ri.props });
       }
     } else if (m.role === "tool" && m.toolCallId) {
       tail.push(m.isError ? { type: "tool_result", id: m.toolCallId, error: { message: m.text ?? "error" } } : { type: "tool_result", id: m.toolCallId, output: m.text });
@@ -84,5 +91,5 @@ function applySnapshot(s: ChatState, d: SessionDetail): ChatState {
   }
     for (const p of d.pendingApprovals) tail.push({ type: "approval_request", approvalId: p.approvalId, action: p.action, input: p.input, diff: p.diff });
   if (!d.running) tail.push({ type: "done" });
-  return { ...s, entries: [...head, ...tail], status: d.running ? "reconnecting" : "idle" };
+  return { ...s, sessionId: d.id ?? s.sessionId, entries: [...head, ...tail], status: d.running ? "reconnecting" : "idle" };
 }
