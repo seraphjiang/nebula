@@ -104,3 +104,62 @@ func TestApprovingAnAlertGroupSchedulesItsEvaluationJob(t *testing.T) {
 		t.Fatalf("counted jobs for the group: live=%d ended=%d", live, ended)
 	}
 }
+
+// R118 (reopened R117-01): the evaluation job is owned by the person who approved the group, and the scheduler hides a job from everyone else (404). A
+// second administrator and a viewer who may read the group must still see "scheduled" (the state of the group's own job), never "gone". Real scheduler.
+func TestGroupScheduleIsReadableByAPersonWhoDoesNotOwnTheJob(t *testing.T) {
+	s := startAuthzServerEnv(t, "NEBULA_SERVICEIDENTITY_LEVEL=open")
+	seed := s.Login("admin", "local")
+	const pw = "Approver-pass-2026-xyz!"
+	cookieOf := func(user, role string) []string {
+		s.mustStatus(t, "create "+user, s.Do("POST", "/v1/auth/users", seed, map[string]any{"username": user, "password": pw, "roles": []string{role}}), 201)
+		lg := s.Do("POST", "/auth/login", "", map[string]string{"username": user, "password": pw})
+		s.mustStatus(t, user+" login", lg, 200)
+		csrf, _ := lg.JSON["csrfToken"].(string)
+		for _, c := range lg.Header.Values("Set-Cookie") {
+			if strings.HasPrefix(c, "nebula_session=") {
+				return []string{"Cookie", strings.SplitN(c, ";", 2)[0], "X-CSRF-Token", csrf}
+			}
+		}
+		t.Fatalf("no cookie for %s", user)
+		return nil
+	}
+	owner, admin2, viewer := cookieOf("approver", "admin"), cookieOf("admin-two", "admin"), cookieOf("watcher", "viewer")
+	do := func(h []string, m, p string, b any) authzResp { return s.Do(m, p, "", b, h...) }
+
+	dsr := do(owner, "POST", "/v1/datasources", map[string]any{"name": "alert-ds", "type": "static", "config": map[string]any{}})
+	s.mustStatus(t, "datasource", dsr, 201)
+	dsID, _ := dsr.JSON["id"].(string)
+	idr := do(owner, "POST", "/v1/service-identities", map[string]any{"name": "alert-eval", "purpose": "evaluate alerts", "purposeKind": "alert", "scopes": []string{"query"}, "datasources": []string{dsID}})
+	s.mustStatus(t, "identity", idr, 200)
+	id, _ := idr.JSON["id"].(string)
+	gr := do(owner, "POST", "/v1/alerting/groups", map[string]any{"name": "Core checks", "interval": "1m", "identity": id})
+	s.mustStatus(t, "group", gr, 200)
+	gid, _ := gr.JSON["id"].(string)
+	s.mustStatus(t, "rule", do(owner, "POST", "/v1/alerting/rules", map[string]any{"group": gid, "name": "Too many", "expr": map[string]any{"kind": "query", "datasource": dsID, "query": "x"}, "condition": map[string]any{"op": "gt", "value": 1, "reduce": "last"}, "severity": "critical"}), 200)
+	hash, _ := do(owner, "GET", "/v1/alerting/groups/"+gid, nil).JSON["hash"].(string)
+	ap := do(owner, "POST", "/v1/alerting/groups/"+gid+"/approve", map[string]any{"hash": hash})
+	s.mustStatus(t, "approve", ap, 200)
+	jobID, _ := ap.JSON["schedule"].(map[string]any)["jobId"].(string)
+	if jobID == "" {
+		t.Fatalf("no job: %s", ap.Raw)
+	}
+	for _, who := range []string{"admin-two", "watcher"} { // the owner shares the group (read), not the job
+		s.mustStatus(t, "share the group with "+who, do(owner, "PUT", "/v1/resources/nebula.alerting.group/"+gid+"/grants", map[string]any{"kind": "user", "principal": who, "level": "read"}), 200)
+	}
+	// the premise: the second administrator cannot read the job itself (the scheduler hides it)
+	if r := do(admin2, "GET", "/v1/jobs/"+jobID, nil); r.Status != 404 && r.Status != 403 {
+		t.Fatalf("premise: a non-owner does not read the job: %d %s", r.Status, r.Raw)
+	}
+	for name, h := range map[string][]string{"owner": owner, "second admin": admin2, "viewer": viewer} {
+		g := do(h, "GET", "/v1/alerting/groups/"+gid, nil)
+		if g.Status != 200 {
+			t.Errorf("%s must be able to read the shared group: %d %s", name, g.Status, g.Raw)
+			continue
+		}
+		sc, _ := g.JSON["schedule"].(map[string]any)
+		if sc == nil || sc["state"] != "scheduled" {
+			t.Errorf("%s: the schedule of a running group must be scheduled, got %s", name, g.Raw)
+		}
+	}
+}

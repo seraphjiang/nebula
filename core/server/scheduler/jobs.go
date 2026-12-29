@@ -451,6 +451,26 @@ func (s *Service) GetJob(ctx context.Context, id string) (*Job, error) {
 	return j, nil
 }
 
+// JobStatus is the little a read of the state of a job gives: no body, no owner, no schedule, no params (R118).
+type JobStatus struct {
+	ID, Kind, State, Reason string
+}
+
+// Status reads the state of one job of the caller's tenant WITHOUT the per-person read check. It is for a caller that has already authorised the person
+// for the thing the job belongs to (an alert group's own evaluation job: the person may read the group, so they may know whether it is checked), and it
+// exposes only the id, kind, state and state reason. A job of another tenant, or none, is a plain 404; the tenant comes from the credential in ctx.
+func (s *Service) Status(ctx context.Context, id string) (*JobStatus, error) {
+	p, err := principalOf(ctx)
+	if err != nil {
+		return nil, err
+	}
+	j, err := s.db.getJob(ctx, p.TenantID, id)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	return &JobStatus{ID: j.ID, Kind: j.Kind, State: j.State, Reason: strings.TrimSpace(j.StateReason)}, nil
+}
+
 // ListJobs returns the jobs the caller may read.
 func (s *Service) ListJobs(ctx context.Context) ([]*Job, error) {
 	p, err := principalOf(ctx)

@@ -184,3 +184,29 @@ func TestNoOtherPathLeavesTheEndedState(t *testing.T) {
 		}
 	}
 }
+
+// R118: Status is the state of one job read at service level, for a caller that already authorised the person for what the job belongs to. It carries no
+// body or owner, is tenant bound, and a missing job is a plain 404 (never confused with "not yours").
+func TestStatusReadsWithoutThePersonCheckButOnlyTheState(t *testing.T) {
+	e := newEnv(t)
+	owner := e.person("A", "alice", "editor")
+	stranger := e.person("A", "olga", "viewer")
+	otherTenant := e.person("B", "bob", "editor")
+	a := e.heartbeat(owner, "*/5 * * * *")
+	if _, err := e.s.GetJob(stranger, a.ID); err == nil {
+		t.Fatal("premise: the stranger cannot read the job")
+	}
+	st, err := e.s.Status(stranger, a.ID)
+	if err != nil || st.ID != a.ID || st.State != a.State || st.Kind != KindHeartbeat {
+		t.Fatalf("a stranger reads the state: %+v %v", st, err)
+	}
+	if _, err := e.s.Status(otherTenant, a.ID); status(err) != 404 {
+		t.Fatalf("another tenant gets a plain 404: %v", err)
+	}
+	if _, err := e.s.Status(owner, "j_doesnotexist"); status(err) != 404 {
+		t.Fatalf("a missing job is a plain 404: %v", err)
+	}
+	if _, err := e.s.Status(context.Background(), a.ID); err == nil {
+		t.Fatal("no credential, no read")
+	}
+}

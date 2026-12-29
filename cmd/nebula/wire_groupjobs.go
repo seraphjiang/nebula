@@ -96,7 +96,13 @@ func (groupJobs) Info(ctx context.Context, id string) (alerting.JobInfo, error) 
 	if sc == nil {
 		return alerting.JobInfo{}, errors.New("no scheduler")
 	}
-	j, err := sc.GetJob(ctx, id)
+	// The caller (alerting) has already authorised the person to read the group whose job this is, so this is the state of that group's own job, read at
+	// service level: a person who is not the job's owner (a second administrator, an alerts viewer) is not told "gone" for a job the scheduler hides from them.
+	// Only id, state and reason come back; a job of another kind is read as gone (R118).
+	st, err := sc.Status(ctx, id)
+	if err == nil && st.Kind != scheduler.KindAlertEvaluate {
+		return alerting.JobInfo{}, alerting.ErrJobGone
+	}
 	if err != nil {
 		switch apierr.From(err).Status {
 		case 404:
@@ -106,7 +112,7 @@ func (groupJobs) Info(ctx context.Context, id string) (alerting.JobInfo, error) 
 		}
 		return alerting.JobInfo{}, err
 	}
-	return infoOf(j), nil
+	return alerting.JobInfo{ID: st.ID, State: st.State, Reason: st.Reason}, nil
 }
 
 func infoOf(j *scheduler.Job) alerting.JobInfo {
