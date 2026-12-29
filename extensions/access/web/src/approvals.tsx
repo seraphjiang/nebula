@@ -1,0 +1,81 @@
+// "Waiting for approval" (X34.3a): alert rule groups that run unattended as a service identity wait here for a person. Approving is done in Access, not in the
+// Alerting extension, because it is an authority decision (who the checks run as, which queries run on their own) and only this extension holds access:admin.
+// Session only: the server refuses an access token, and may ask the administrator to confirm their identity again. What is approved is exactly what the page
+// shows (the hash it loaded); a group changed meanwhile is a conflict, never a silent approval.
+import { useEffect, useRef, useState } from "preact/hooks";
+import { Alert, Badge, Button, Dialog, EmptyState, Skeleton } from "@nebula/ui";
+import { ErrorState } from "@nebula/ui/data";
+import { HelpLink } from "../../../_shared/src/help-link";
+import { said, queryOf, ruleChange, waiting, type AlertGroup, type AlertRule, type ApprovalsApi } from "./approvals-model";
+
+function ReviewDialog({ group, api, onClose, onDone }: { group: AlertGroup; api: ApprovalsApi; onClose: () => void; onDone: () => void }) {
+  const [rules, setRules] = useState<AlertRule[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string>("");
+  const [blocked, setBlocked] = useState("");
+  const loadErr = useRef("");
+  useEffect(() => {
+    let live = true;
+    api.rules(group.id).then((r) => live && setRules(r), (e) => { if (live) { loadErr.current = said(e).text; setRules([]); setBlocked("The rules of this group could not be read, so it cannot be reviewed. " + loadErr.current); } });
+    // ask the server first (nothing is stored): a refusal no click can fix is said up front and the button stays off
+    api.check(group.id, group.hash).catch((e) => { const x = said(e); if (live && x.final) setBlocked(x.text); });
+    return () => { live = false; };
+  }, [group.id]);
+  const go = async () => { setBusy(true); setErr(""); try { await api.approve(group.id, group.hash); onDone(); } catch (e) { setErr(said(e).text); } finally { setBusy(false); } };
+  const a = group.approved;
+  const diff = (now: string, before?: string) => (before && before !== now ? <span class="ac-note"> (approved before: {before})</span> : null);
+  return (
+    <Dialog open onClose={onClose} title={`Approve "${group.name}"?`} description="Approval is for exactly what you see here. If the group changes first, nothing is approved. Until you approve, none of these rules is checked."
+      actions={<><Button variant="ghost" onClick={onClose}>Not now</Button><Button loading={busy} onClick={() => void go()} disabled={!!blocked || !rules} data-testid="approve-confirm">Approve group</Button></>}>
+      <dl class="ac-facts" data-testid="approve-facts">
+        <div><dt>Runs as</dt><dd>{group.identity}{diff(group.identity, a?.identity)}</dd></div>
+        <div><dt>Checks every</dt><dd>{group.interval}{diff(group.interval, a?.interval)}</dd></div>
+        {a && <div><dt>Until you approve</dt><dd>The version approved before keeps running.</dd></div>}
+      </dl>
+      <h4 class="ac-h4">Queries that will run on their own ({rules?.length ?? "..."})</h4>
+      {!rules ? <Skeleton lines={2} /> : rules.length ? (
+        <ul class="ac-plain" data-testid="approve-rules">{rules.map((r) => (
+          <li key={r.id}><strong>{r.name}</strong> <span class="ac-note">{r.expr?.datasource ? `on ${r.expr.datasource}` : ""}</span> {ruleChange(r) && <Badge tone="warning">{ruleChange(r)}</Badge>}
+            <pre class="ac-pre" tabIndex={0} aria-label={`Query of ${r.name}`}>{queryOf(r)}</pre></li>))}</ul>
+      ) : <p class="ac-note">This group has no rules yet.</p>}
+      <p class="ac-note" data-testid="approve-session">Only a person who is signed in can approve, and the server may ask you to confirm your identity again. An access token cannot approve.</p>
+      {blocked && <p class="ac-err" role="status" data-testid="approve-blocked">{blocked}</p>}
+      {err && <p class="ac-err" role="alert" data-testid="approve-error">{err}</p>}
+    </Dialog>
+  );
+}
+
+export function Approvals({ api, focus, go }: { api: ApprovalsApi; focus?: string; go?: (path: string) => void }) {
+  const [groups, setGroups] = useState<AlertGroup[] | null>(null);
+  const [err, setErr] = useState("");
+  const [open, setOpen] = useState<AlertGroup | null>(null);
+  const [done, setDone] = useState("");
+  const [loading, setLoading] = useState(false);
+  const opened = useRef(false);
+  const load = async () => {
+    setLoading(true);
+    try { const g = await api.groups(); setGroups(g); setErr(""); if (focus && !opened.current) { opened.current = true; const f = g.find((x) => x.id === focus && waiting(x)); if (f) setOpen(f); } }
+    catch (e) { setErr(said(e).text); } finally { setLoading(false); }
+  };
+  useEffect(() => { void load(); }, []);
+  const list = (groups ?? []).filter(waiting);
+  return (
+    <div class="ac-stack" data-testid="tab-approvals">
+      <p class="ac-lead">Some things run on their own, as a service identity, and a person has to say yes first. Alert rule groups wait here. <HelpLink topic="access" section="approvals" /></p>
+      {done && <p class="ac-ok" role="status" data-testid="approve-done">{done}</p>}
+      {err ? <ErrorState title="Could not load alert groups" message={err} onRetry={() => void load()} retrying={loading} testId="approvals-error" />
+        : !groups ? <div data-testid="loading"><Skeleton lines={3} /></div>
+        : !list.length ? <div data-testid="approvals-empty"><EmptyState icon="check" title="Nothing is waiting for approval" description="New alert groups, and groups whose identity, interval or queries changed, appear here until a person approves them." /></div>
+        : (
+          <ul class="ac-plain" data-testid="approvals">{list.map((g) => (
+            <li key={g.id} data-testid="approval" data-id={g.id} data-focus={String(g.id === focus)}>
+              <div><strong>{g.name}</strong> <Badge tone="warning" dot>{g.approved ? "Changed, needs approval" : "New, needs approval"}</Badge>
+                <p class="ac-note">Runs as {g.identity}, every {g.interval}, {g.rules.length} rule{g.rules.length === 1 ? "" : "s"}.{g.approved ? " The version approved before keeps running." : " Nothing is checked until you approve."}</p></div>
+              <Button size="sm" onClick={() => { setDone(""); setOpen(g); }} aria-label={`Review and approve ${g.name}`} data-testid={`approve-${g.id}`}>Review and approve</Button>
+            </li>))}</ul>
+        )}
+      <Alert tone="info"><span data-testid="approvals-jobs">Jobs that wait for approval are approved on the Jobs page. {go && <Button variant="ghost" size="sm" onClick={() => go("/jobs")} data-testid="approvals-jobs-go">Open Jobs</Button>}</span></Alert>
+      {open && <ReviewDialog group={open} api={api} onClose={() => setOpen(null)} onDone={() => { setDone(`"${open.name}" is approved. Its rules are checked from now on.`); setOpen(null); void load(); }} />}
+    </div>
+  );
+}

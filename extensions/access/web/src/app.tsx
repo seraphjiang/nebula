@@ -8,11 +8,13 @@ import { SubjectPanel } from "./subject-panel";
 import { Groups } from "./groups";
 import { Roles } from "./roles";
 import { Identities } from "./identities";
+import { Approvals } from "./approvals";
+import type { ApprovalsApi } from "./approvals-model";
 import { useStore } from "./common";
 import type { Store } from "./store";
 
-export type Tab = "matrix" | "groups" | "roles" | "identities";
-const TAB_NAME: Record<Tab, string> = { matrix: "Who can do what", groups: "Groups", roles: "Roles", identities: "Service identities" };
+export type Tab = "matrix" | "groups" | "roles" | "identities" | "approvals";
+const TAB_NAME: Record<Tab, string> = { matrix: "Who can do what", groups: "Groups", roles: "Roles", identities: "Service identities", approvals: "Approvals" };
 const DISMISS = "nebula.access.checklist.dismissed";
 const dismissed = () => { try { return localStorage.getItem(DISMISS) === "1"; } catch { return false; } };
 const setDismissed = (v: boolean) => { try { if (v) localStorage.setItem(DISMISS, "1"); else localStorage.removeItem(DISMISS); } catch { /* no storage: the list comes back on the next visit */ } };
@@ -33,7 +35,7 @@ function Checklist({ items, onGo, onHide }: { items: Check[]; onGo: (t: Tab) => 
   );
 }
 
-export function AccessApp({ x, tab, onTab, go }: { x: Store; tab: Tab; onTab: (t: Tab) => void; go?: (path: string) => void }) {
+export function AccessApp({ x, tab, onTab, go, approvals, focus }: { x: Store; tab: Tab; onTab: (t: Tab) => void; go?: (path: string) => void; approvals?: ApprovalsApi; focus?: string }) {
   const st = useStore(x);
   const { mode, pick, group, identity } = st.ui;
   const setMode = (m: "person" | "resource") => x.setUi({ mode: m });
@@ -70,6 +72,7 @@ export function AccessApp({ x, tab, onTab, go }: { x: Store; tab: Tab; onTab: (t
               { id: "groups", label: "Groups", content: <Groups x={x} dir={dir} actor={actor} busy={busy} selected={group} onSelect={setGroup} /> },
               { id: "roles", label: "Roles", content: <Roles x={x} dir={dir} actor={actor} busy={busy} /> },
               { id: "identities", label: "Service identities", content: <Identities svc={st.svc} actor={actor} x={x} dir={dir} identities={st.identities} busy={busy} selected={identity} onSelect={setIdentity} /> },
+              ...(approvals ? [{ id: "approvals", label: "Approvals", content: <Approvals api={approvals} focus={focus} go={go} /> }] : []),
             ]} />
           </>
         )}

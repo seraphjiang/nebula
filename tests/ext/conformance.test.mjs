@@ -23,6 +23,7 @@ const EXTENSIONS = [
   { dir: "feedback", route: "/feedback" },
   { dir: "workflows", route: "/workflows" },
   { dir: "jobs", route: "/jobs" },
+  { dir: "alerting", route: "/alerting" },
   { dir: "center", route: "/center" },
 ];
 
