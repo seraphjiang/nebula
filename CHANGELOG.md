@@ -12,6 +12,7 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ### Added
 
+- Agent questions stay private (R107-01, R107-02): `ctx.agent.ask` and the palette's "Ask the agent" no longer put the text on the event bus; extensions may listen only to their own topics, `events:<topic>` grants and `core.agent.state`, `core.datasource.selected`, `core.extensions.changed`. A slash command's `ask` works once while its `run` is pending.
 - Agent drafts (R106-01, R106-04): an extension's `ctx.agent.ask` can only prefill a draft (the `autoSend` option is gone and ignored), shown as "Suggested by <extension>"; extensions can no longer emit `core.*` events.
 - Agent panel follow-ups (M2b.6): `ctx.agent.ask` and the palette's "Ask the agent" put the question in the panel input as an editable draft (never sent until the person sends it; shown as plain text). `GET /v1/agent/sessions/{id}/events` resumes the running turn from `Last-Event-ID`; a lost stream keeps the run for a 20 s grace, then cancels it.- Firing alerts in one read (R102-01): `GET /v1/alerting/instances?state=firing` lists the firing instances of every rule the caller may read (no label values, `truncated` when cut short). Home and the Alerting badge use it instead of one `/instances` request per rule; a cut-short or failed read is a warning, never "No alerts are firing".
 
