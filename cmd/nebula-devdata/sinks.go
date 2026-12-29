@@ -70,6 +70,33 @@ type nameSet struct {
 
 var demoNames = nameSet{OSLogs: osLogs, OSSpans: osSpans, PromJob: "demo"}
 
+// validIndex accepts only a plain index name that ends in -demo or -drill: never empty, never a wildcard or a
+// system (leading _ or .) name, so a DELETE can only ever hit a namespaced index.
+func validIndex(name string) bool {
+	if name == "" || strings.ContainsAny(name, "*?,/ ") || name[0] == '_' || name[0] == '.' || name[0] == '-' {
+		return false
+	}
+	return strings.HasSuffix(name, "-demo") || strings.HasSuffix(name, "-drill")
+}
+
+// validate refuses a name set that could reach outside the demo or drill namespaces.
+func (n nameSet) validate() error {
+	if !validIndex(n.OSLogs) || !validIndex(n.OSSpans) {
+		return fmt.Errorf("refusing index names %q, %q: they must be plain names ending in -demo or -drill", n.OSLogs, n.OSSpans)
+	}
+	if n.PromJob == "" {
+		return fmt.Errorf("refusing an empty Prometheus job label")
+	}
+	if n.CHDB != "" && n.CHDB != "drill" {
+		return fmt.Errorf("refusing ClickHouse database %q: only the default (demo) or drill", n.CHDB)
+	}
+	drillIdx := strings.HasSuffix(n.OSLogs, "-drill") || strings.HasSuffix(n.OSSpans, "-drill")
+	if drillIdx != (n.CHDB == "drill") || drillIdx != (n.PromJob == "drill") {
+		return fmt.Errorf("refusing a mixed name set %+v", n)
+	}
+	return nil
+}
+
 // qualify prefixes a ClickHouse table with the database when the name set has one.
 func (n nameSet) qualify(t string) string {
 	if n.CHDB == "" {
@@ -79,13 +106,16 @@ func (n nameSet) qualify(t string) string {
 }
 
 func (e endpoints) seedOpenSearch(ctx context.Context, d *sampledata.Dataset, n nameSet) error {
-	osLogs, osSpans := n.OSLogs, n.OSSpans
+	if err := n.validate(); err != nil {
+		return err
+	}
+	idxLogs, idxSpans := n.OSLogs, n.OSSpans
 	js := map[string]string{"Content-Type": "application/json"}
-	for _, idx := range []string{osLogs, osSpans} {
+	for _, idx := range []string{idxLogs, idxSpans} {
 		do(ctx, "DELETE", e.OS+"/"+idx, nil, nil, "", "")
 	}
 	logMap, spanMap := sampledata.OSLogMapping(""), sampledata.OSSpanMapping("")
-	for idx, m := range map[string]string{osLogs: logMap, osSpans: spanMap} {
+	for idx, m := range map[string]string{idxLogs: logMap, idxSpans: spanMap} {
 		c, b, err := do(ctx, "PUT", e.OS+"/"+idx, []byte(m), js, "", "")
 		if err := must(c, b, err, "create index "+idx); err != nil {
 			return err
@@ -111,12 +141,12 @@ func (e endpoints) seedOpenSearch(ctx context.Context, d *sampledata.Dataset, n 
 		}
 		return nil
 	}
-	if err := bulk(osLogs, len(d.Logs), func(i int) (string, any) {
+	if err := bulk(idxLogs, len(d.Logs), func(i int) (string, any) {
 		return fmt.Sprintf("log-%06d", i), sampledata.OSLogDoc(d.Logs[i], false)
 	}); err != nil {
 		return err
 	}
-	return bulk(osSpans, len(d.Spans), func(i int) (string, any) {
+	return bulk(idxSpans, len(d.Spans), func(i int) (string, any) {
 		return d.Spans[i].SpanID, sampledata.OSSpanDoc(d.Spans[i], false)
 	})
 }
@@ -140,7 +170,10 @@ func (e endpoints) ch(ctx context.Context, sql string, body []byte, params url.V
 
 // chSetup returns the statements that create (and empty) the tables of a name set. Every statement names the
 // set's own database, so a namespaced seed can never truncate the demo tables.
-func chSetup(n nameSet) []string {
+func chSetup(n nameSet) ([]string, error) {
+	if err := n.validate(); err != nil {
+		return nil, err
+	}
 	var out []string
 	if n.CHDB != "" {
 		out = append(out, "CREATE DATABASE IF NOT EXISTS "+n.CHDB)
@@ -151,13 +184,17 @@ func chSetup(n nameSet) []string {
 	for _, t := range sampledata.CHTables {
 		out = append(out, "TRUNCATE TABLE "+n.qualify(t))
 	}
-	return out
+	return out, nil
 }
 
 const chTS = sampledata.CHTime
 
 func (e endpoints) seedClickHouse(ctx context.Context, d *sampledata.Dataset, n nameSet) error {
-	for _, st := range chSetup(n) {
+	setup, err := chSetup(n)
+	if err != nil {
+		return err
+	}
+	for _, st := range setup {
 		if err := e.ch(ctx, st, nil, nil); err != nil {
 			return err
 		}
@@ -205,6 +242,9 @@ func (e endpoints) seedClickHouse(ctx context.Context, d *sampledata.Dataset, n 
 }
 
 func (e endpoints) seedPrometheus(ctx context.Context, d *sampledata.Dataset, n nameSet) error {
+	if err := n.validate(); err != nil {
+		return err
+	}
 	series := sampledata.PromSeriesOf(d.Metrics, n.PromJob, "")
 	for off := 0; off < len(series); off += 40 {
 		raw := sampledata.EncodeWriteRequest(series[off:min(off+40, len(series))])

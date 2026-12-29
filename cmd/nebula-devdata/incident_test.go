@@ -3,9 +3,13 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -25,7 +29,11 @@ func TestIncidentNamesNeverTouchDemoData(t *testing.T) {
 	if n.CHDB != "drill" {
 		t.Fatalf("db %q", n.CHDB)
 	}
-	for _, st := range chSetup(n) {
+	setup, err := chSetup(n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, st := range setup {
 		switch {
 		case strings.HasPrefix(st, "CREATE DATABASE"):
 			if !strings.HasSuffix(st, " drill") {
@@ -40,7 +48,11 @@ func TestIncidentNamesNeverTouchDemoData(t *testing.T) {
 			t.Errorf("unexpected statement %q", st)
 		}
 	}
-	for _, st := range chSetup(demoNames) {
+	demoSetup, err := chSetup(demoNames)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, st := range demoSetup {
 		if strings.Contains(st, "drill") {
 			t.Errorf("demo setup mentions drill: %q", st)
 		}
@@ -98,5 +110,82 @@ func TestSeedIncidentLive(t *testing.T) {
 	}
 	if st, err := os.Stat(key); err != nil || st.Mode().Perm() != 0o600 {
 		t.Fatalf("key file %v %v", st, err)
+	}
+}
+
+func TestOpenSearchDeletesExactlyTheDrillIndices(t *testing.T) {
+	var mu sync.Mutex
+	var deletes, other []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		if r.Method == "DELETE" {
+			deletes = append(deletes, r.URL.Path)
+		} else {
+			other = append(other, r.Method+" "+r.URL.Path)
+		}
+		w.Write([]byte(`{"errors":false}`))
+	}))
+	defer srv.Close()
+	e := endpoints{OS: srv.URL}
+	d, _ := sampledata.GenerateIncident(time.Now(), incidentSeed)
+	if err := e.seedOpenSearch(context.Background(), d, drillNames); err != nil {
+		t.Fatal(err)
+	}
+	sort.Strings(deletes)
+	if strings.Join(deletes, ",") != "/otel-logs-drill,/otel-traces-drill" {
+		t.Fatalf("deletes %v", deletes)
+	}
+	for _, o := range other {
+		if strings.Contains(o, "demo") {
+			t.Fatalf("touched demo: %s", o)
+		}
+	}
+}
+
+func TestBadNameSetsAreRefusedBeforeAnyRequest(t *testing.T) {
+	hit := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hit = true }))
+	defer srv.Close()
+	e := endpoints{OS: srv.URL, Prom: srv.URL, CH: srv.URL}
+	d := &sampledata.Dataset{}
+	bad := []nameSet{
+		{OSLogs: "", OSSpans: "otel-traces-drill", CHDB: "drill", PromJob: "drill"},
+		{OSLogs: "otel-logs-drill", OSSpans: "", CHDB: "drill", PromJob: "drill"},
+		{OSLogs: "otel-*", OSSpans: "otel-traces-drill", CHDB: "drill", PromJob: "drill"},
+		{OSLogs: "otel-logs-drill,otel-logs-demo", OSSpans: "otel-traces-drill", CHDB: "drill", PromJob: "drill"},
+		{OSLogs: "_all", OSSpans: "otel-traces-drill", CHDB: "drill", PromJob: "drill"},
+		{OSLogs: "otel-logs", OSSpans: "otel-traces-drill", CHDB: "drill", PromJob: "drill"},
+		{OSLogs: "otel-logs-drill", OSSpans: "otel-traces-drill", CHDB: "drill", PromJob: ""},
+		{OSLogs: "otel-logs-drill", OSSpans: "otel-traces-drill", CHDB: "otel", PromJob: "drill"},
+		{OSLogs: "otel-logs-drill", OSSpans: "otel-traces-drill", CHDB: "", PromJob: "drill"},
+		{OSLogs: "otel-logs-drill", OSSpans: "otel-traces-drill", CHDB: "drill", PromJob: "demo"},
+	}
+	for _, n := range bad {
+		if n.validate() == nil {
+			t.Errorf("accepted %+v", n)
+		}
+		if e.seedOpenSearch(context.Background(), d, n) == nil || e.seedClickHouse(context.Background(), d, n) == nil || e.seedPrometheus(context.Background(), d, n) == nil {
+			t.Errorf("a seeder accepted %+v", n)
+		}
+	}
+	if hit {
+		t.Fatal("a request was sent for a refused name set")
+	}
+	if drillNames.validate() != nil || demoNames.validate() != nil {
+		t.Fatal("the real name sets must validate")
+	}
+}
+
+func TestSeedIncidentRefusesTheDemoPrometheus(t *testing.T) {
+	e := endpoints{Prom: "http://127.0.0.1:19090"}
+	for _, u := range []string{"http://127.0.0.1:19090", "http://127.0.0.1:19090/", "HTTP://localhost:19090", "http://127.0.0.1:19090//"} {
+		err := runSeedIncident(context.Background(), e, []string{"--key-out", filepath.Join(t.TempDir(), "k.json"), "--prom", u})
+		if err == nil || !strings.Contains(err.Error(), "demo Prometheus") {
+			t.Errorf("%s: %v", u, err)
+		}
+	}
+	if sameEndpoint("http://127.0.0.1:19091", "http://127.0.0.1:19090") {
+		t.Error("different ports compared equal")
 	}
 }

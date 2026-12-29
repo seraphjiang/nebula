@@ -6,8 +6,10 @@ import (
 	"flag"
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"nebula.dev/nebula/core/sampledata"
@@ -56,16 +58,49 @@ func writeKeyFile(path string, b []byte) error {
 	return f.Close()
 }
 
-func defaultKeyPath() string {
-	h, _ := os.UserHomeDir()
-	return filepath.Join(h, ".config", "nebula", "drill-key.json")
+func defaultKeyPath() (string, error) {
+	h, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("no home directory, pass --key-out: %w", err)
+	}
+	return filepath.Join(h, ".config", "nebula", "drill-key.json"), nil
+}
+
+// sameEndpoint compares two base URLs by scheme, host and port, ignoring a trailing slash and the default port.
+func sameEndpoint(a, b string) bool {
+	norm := func(s string) string {
+		u, err := url.Parse(strings.TrimSpace(s))
+		if err != nil || u.Host == "" {
+			return "invalid:" + s
+		}
+		port := u.Port()
+		if port == "" {
+			port = map[string]string{"http": "80", "https": "443"}[u.Scheme]
+		}
+		host := strings.ToLower(u.Hostname())
+		if host == "localhost" {
+			host = "127.0.0.1"
+		}
+		return strings.ToLower(u.Scheme) + "://" + net.JoinHostPort(host, port) + strings.TrimRight(u.Path, "/")
+	}
+	return norm(a) == norm(b)
 }
 
 func runSeedIncident(ctx context.Context, e endpoints, args []string) error {
 	fs := flag.NewFlagSet("seed-incident", flag.ContinueOnError)
-	keyOut := fs.String("key-out", defaultKeyPath(), "file the answer key is written to (mode 0600, never printed)")
+	def, kerr := defaultKeyPath()
+	keyOut := fs.String("key-out", def, "file the answer key is written to (mode 0600, never printed)")
 	prom := fs.String("prom", "http://"+net.JoinHostPort("127.0.0.1", getenv("NEBULA_DEV_DRILL_PROM_PORT", "19091")), "URL of the drill Prometheus (nebula-dev-drill-prometheus)")
 	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *keyOut == "" {
+		return kerr
+	}
+	if sameEndpoint(*prom, e.Prom) {
+		return fmt.Errorf("refusing --prom %s: it is the demo Prometheus; the drill series belong in nebula-dev-drill-prometheus", *prom)
+	}
+	if err := drillNames.validate(); err != nil {
 		return err
 	}
 	d, key := sampledata.GenerateIncident(time.Now(), incidentSeed)
