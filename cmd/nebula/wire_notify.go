@@ -82,6 +82,7 @@ func notifyView(cf *config.Config, ctx context.Context, tn string) config.View {
 func wireNotifyConfig(cf *config.Config, o *notify.Options) {
 	lvl := cf.String("serviceidentity.level") // the interim level until the security levels land (X37.2), like service identities
 	o.Level = func(context.Context, string) string { return lvl }
+	o.NoEffects = noEffects(cf)
 	o.ThirdParty = func(ctx context.Context, tn string) bool { return notifyView(cf, ctx, tn).Bool(notify.KeyThirdParty) }
 	o.AllowedHosts = func(context.Context) []string { return cf.List(notify.KeyAllowedHosts) }
 	o.InternalHosts = func(context.Context) []string { return cf.List(notify.KeyInternalHosts) }

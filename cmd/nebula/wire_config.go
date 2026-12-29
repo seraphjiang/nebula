@@ -40,6 +40,8 @@ func init() {
 			Description: "Development mode: static dev tokens, unsigned extensions allowed; loopback only."},
 		config.Key{Name: "server.dev_local_only", Type: config.Bool, Flag: "dev-local-only", Env: "NEBULA_DEV_LOCAL_ONLY", Bootstrap: true,
 			Description: "Operator statement that this server is reachable only from this machine. Positive proof for every dev or test start: server.dev and testmode.enabled are refused unless this is on, whatever the proxy settings, because a local reverse proxy (even at the root, with no base path or proxy auth configured) makes remote clients look like loopback. nebula dev and the test harness set it themselves. Dev tokens and the test login also refuse any request with a forwarding header (Forwarded, X-Forwarded-*, X-Real-Ip, Via) or a non-loopback peer. Environment or flag only, never the config file. Logs a SECURITY alarm at start when it is used. Never set in production."},
+		config.Key{Name: KeyNoEffects, Type: config.Bool, Flag: "no-effects", Env: "NEBULA_NO_EFFECTS", Bootstrap: true,
+			Description: "Start with every outbound background effect off (R92-06): the scheduler clock does not run (so no job, report, workflow or alert evaluation starts) and the notify dispatcher sends nothing; queued messages stay queued. For a smoke start on a copy of live data (scripts/predeploy-smoke.sh), never for service."},
 		config.Key{Name: "server.dev_child", Type: config.Bool, Flag: "dev-child", Bootstrap: true,
 			Description: "Set by the nebula dev supervisor on the server it starts: the SECURITY alarm for server.dev_local_only is skipped, because every local dev start would fire it. Flag only; never set it yourself."},
 		config.Key{Name: "auth.tokens_file", Type: config.String, Flag: "tokens-file", Env: "NEBULA_TOKENS_FILE",
@@ -123,3 +125,8 @@ func (a logConfigAuditor) Record(_ context.Context, e config.AuditEvent) {
 	a.log.Info("audit", "action", e.Action, "tenant", e.Tenant, "user", e.User, "target", e.Target,
 		"before", e.Before, "after", e.After, "outcome", e.Outcome, "source", e.Source)
 }
+
+// KeyNoEffects is the setting that turns every outbound background effect off (R92-06).
+const KeyNoEffects = "server.no_effects"
+
+func noEffects(cf *config.Config) bool { return cf != nil && cf.Bool(KeyNoEffects) }

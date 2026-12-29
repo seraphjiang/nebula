@@ -70,6 +70,8 @@ type Options struct {
 	Log            *slog.Logger
 	// DialPort replaces the port of every request. For unit tests with a local TLS server only; never set from configuration.
 	DialPort int
+	// NoEffects (R92-06) stops every outbound delivery: Tick claims nothing, so queued messages stay queued. For the predeploy smoke run on a copy of live data.
+	NoEffects bool
 }
 
 // Service is the notification core.

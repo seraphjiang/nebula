@@ -108,7 +108,7 @@ func init() {
 				o.TrustedProxies = func() []netip.Prefix { p, _ := svcid.ParseTrusted(cf.List(scheduler.KeyTrustedProxies)); return p }
 				// the key of a provider that is not the active one is refused (R76-04); the switch itself is X35.2d
 				o.Provider = func(context.Context, string) (string, bool) { return cf.String(scheduler.KeyProvider), false }
-				o.Enabled = func(ctx context.Context, _ string) bool { return cf.For(ctx).Bool(scheduler.KeyEnabled) }
+				o.Enabled = schedulerOn(cf)
 			} else {
 				o.Provider = func(context.Context, string) (string, bool) { return "nebula.scheduler.builtin", false }
 			}
@@ -146,7 +146,7 @@ func init() {
 				o.Workflows.(*workflowTargets).svc = wf
 			}
 			// the built in clock (X35.4a); another provider id in `scheduler.provider` means a provider extension owns the clock instead
-			if cf == nil || cf.String(scheduler.KeyProvider) == builtin.ID {
+			if !noEffects(cf) && (cf == nil || cf.String(scheduler.KeyProvider) == builtin.ID) {
 				clock, err := builtin.New(env.DBDir, nil, env.Log)
 				if err != nil {
 					_ = svc.Close()
@@ -220,4 +220,11 @@ func (w *workflowTargets) ScheduleRuntime(ctx context.Context, tenantID, id stri
 		return 0, errors.New("workflows are not served")
 	}
 	return w.svc.ScheduleRuntime(ctx, tenantID, id)
+}
+
+// schedulerOn is scheduler.enabled, forced off while effects are off (R92-06).
+func schedulerOn(cf *config.Config) func(context.Context, string) bool {
+	return func(ctx context.Context, _ string) bool {
+		return !noEffects(cf) && cf.For(ctx).Bool(scheduler.KeyEnabled)
+	}
 }
