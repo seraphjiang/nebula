@@ -1084,3 +1084,11 @@ Recommended order across the three: X43.2 and X43.3 first (so new services are b
 - [x] DONE 2026-12-29 (branch r92, 18fd95c): R92-07 (nit) `RotateKey`, `Unyank`, `RetireKey` read state outside the transaction Fix: conditions moved into the UPDATE statements of RotateKey, Unyank, RetireKey.
 - [x] DONE 2026-12-29 (branch r92, 18fd95c): R92-08 (nit) `signIndex` does not cross-check `namespaces`/`keys` maps and attestation content Fix: signIndex checks namespaces, key texts and attestation signatures against the records.
 - [x] DONE 2026-12-29 (branch r92, 18fd95c): R92-09 (nit) dependencies are checked only at submit, not at publish Fix: Publish re-checks required dependencies.
+
+## Reviewer pass 93 (2026-12-29; two majors, security first)
+- [ ] R93-03 (major) SMTP replies are read with no size cap (`core/server/notify/smtp.go`): a relay streaming without a newline took 959 MiB of heap; one test send from a tenant admin to a chosen relay can exhaust memory. Byte-capped connection wrapper (line and total caps for every read, including the greeting and AUTH), test with a hostile server; blocks any deploy of x34-4
+- [ ] R93-01 (major) alerting: a series or table column named `severity` overrides the rule's severity in `RouteInstance` and in silence matching (a critical rule routed to the inbox); data can set any label key the rule does not set to hit a route or silence. Reserve `severity` (and other rule-owned keys), allow only declared label keys; regression tests for routing and silences
+- [ ] R93-05 (minor) require an allowlisted host for the smtp protocol at standard and above (a tenant admin turning on `notify.third_party` could reach any public SMTP relay holding credentials)
+- [ ] R93-04 (nit) `%` in the local part lets the percent hack pass a domain allowlist: refuse
+- [ ] R93-02 (nit) the `last` reducer does not sort by time; one untimed point drops the window
+- [ ] R93-09 (nit) approving an update trusts the staged key tenant-wide and the approve view does not say so
