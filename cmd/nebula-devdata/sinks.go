@@ -66,6 +66,9 @@ const (
 // otel) and the Prometheus job label.
 type nameSet struct {
 	OSLogs, OSSpans, CHDB, PromJob string
+	// PromRun, when set, becomes the label drill_run on every series. A re-seed writes new series (a delete hides the old ones from queries, but the
+	// head block still holds them, so the same label set at the same timestamp with another value is rejected as a duplicate sample).
+	PromRun string
 }
 
 var demoNames = nameSet{OSLogs: osLogs, OSSpans: osSpans, PromJob: "demo"}
@@ -245,7 +248,11 @@ func (e endpoints) seedPrometheus(ctx context.Context, d *sampledata.Dataset, n 
 	if err := n.validate(); err != nil {
 		return err
 	}
-	series := sampledata.PromSeriesOf(d.Metrics, n.PromJob, "")
+	var extra [][2]string
+	if n.PromRun != "" {
+		extra = append(extra, [2]string{"drill_run", n.PromRun})
+	}
+	series := sampledata.PromSeriesOf(d.Metrics, n.PromJob, "", extra...)
 	for off := 0; off < len(series); off += 40 {
 		raw := sampledata.EncodeWriteRequest(series[off:min(off+40, len(series))])
 		c, b, err := do(ctx, "POST", e.Prom+"/api/v1/write", sampledata.SnappyLiteral(raw), map[string]string{

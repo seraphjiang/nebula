@@ -189,3 +189,49 @@ func TestSeedIncidentRefusesTheDemoPrometheus(t *testing.T) {
 		t.Error("different ports compared equal")
 	}
 }
+
+func TestResetDrillPrometheusDeletesOnlyTheDrillJob(t *testing.T) {
+	var calls []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls = append(calls, r.Method+" "+r.URL.Path+"?"+r.URL.RawQuery)
+		w.WriteHeader(204)
+	}))
+	defer srv.Close()
+	if err := resetDrillPrometheus(context.Background(), srv.URL+"/", "http://127.0.0.1:1", drillNames); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"POST /api/v1/admin/tsdb/delete_series?match%5B%5D=%7Bjob%3D%22drill%22%7D", "POST /api/v1/admin/tsdb/clean_tombstones?"}
+	if len(calls) != 2 || calls[0] != want[0] || calls[1] != want[1] {
+		t.Fatalf("calls = %v", calls)
+	}
+}
+
+func TestResetDrillPrometheusRefusals(t *testing.T) {
+	hit := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hit = true }))
+	defer srv.Close()
+	// the demo Prometheus is never touched, whatever the name set says
+	if resetDrillPrometheus(context.Background(), srv.URL, srv.URL, drillNames) == nil {
+		t.Fatal("accepted the demo Prometheus")
+	}
+	// only the drill job is ever deleted
+	for _, job := range []string{"demo", "", "drill|demo", `drill"}`} {
+		n := drillNames
+		n.PromJob = job
+		if resetDrillPrometheus(context.Background(), srv.URL, "http://127.0.0.1:1", n) == nil {
+			t.Fatalf("accepted job %q", job)
+		}
+	}
+	if hit {
+		t.Fatal("a request was sent for a refused delete")
+	}
+}
+
+func TestResetDrillPrometheusAdminAPIOffIsActionable(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(405) }))
+	defer srv.Close()
+	err := resetDrillPrometheus(context.Background(), srv.URL, "http://127.0.0.1:1", drillNames)
+	if err == nil || !strings.Contains(err.Error(), "enable-admin-api") || !strings.Contains(err.Error(), "force-recreate drill-prometheus") {
+		t.Fatalf("err = %v", err)
+	}
+}

@@ -10,7 +10,7 @@
 import { spawn, execFile } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync, openSync, closeSync, chmodSync, lstatSync, copyFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, dirname, resolve, basename, sep } from "node:path";
+import { join, dirname, resolve, basename, sep, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readSteps, pointerFile } from "./drill/steps.mjs";
 import { score, auditTranscript, validateKey, ACTION_CAP, COUNTING } from "./drill-score.mjs";
@@ -25,6 +25,7 @@ export const STOP_WAIT_MS = 5000;
 export const HOST_WAIT_MS = 15000; // the host closes the browser (video flush) and the server
 export const PRIV_PREFIX = "nebula-drill-private-";
 export const PLAYER_PREFIX = "nebula-drill-player-";
+export const CTL_PREFIX = "nebula-drill-ctl-";
 const HANDOFF = "handoff.json";
 const KEY = ".key.json";
 const READY_TIMEOUT_MS = 10 * 60_000;
@@ -67,7 +68,8 @@ const waits = (d) => (d.waitMs === undefined ? {} : { waitMs: d.waitMs, hostWait
 /** A real directory (not a symlink), owned by us, a direct child of the temp root with the given prefix: the only kind of directory finish will delete. */
 export function isOwnedDir(p, prefix, tmpRoot) {
   try {
-    if (typeof p !== "string" || resolve(dirname(p)) !== resolve(tmpRoot) || !basename(p).startsWith(prefix)) return false;
+    // the path must already be in normal form: no `..`, `.`, double or trailing slash, so what is checked is what a delete would reach
+    if (typeof p !== "string" || !isAbsolute(p) || resolve(p) !== p || resolve(dirname(p)) !== resolve(tmpRoot) || !basename(p).startsWith(prefix)) return false;
     const st = lstatSync(p);
     return st.isDirectory() && !st.isSymbolicLink() && (typeof process.getuid !== "function" || st.uid === process.getuid());
   } catch { return false; }
@@ -86,10 +88,13 @@ function validateHandoff(h, privateDir, d) {
   if (h.privateDir !== privateDir) bad("privateDir does not match");
   if (typeof h.runDir !== "string" || !resolve(h.runDir).startsWith(resolve(d.runsRoot) + sep)) bad("evidence folder is outside the runs root");
   if (h.playerDir !== undefined && h.playerDir !== null && !isOwnedDir(h.playerDir, PLAYER_PREFIX, d.tmpRoot)) bad("player directory is not a drill directory in the temp dir");
+  if (h.ctlDir !== undefined && h.ctlDir !== null && !isOwnedDir(h.ctlDir, CTL_PREFIX, d.tmpRoot)) bad("control directory is not a drill directory in the temp dir");
+  if (h.port !== undefined && h.port !== null && !(Number.isInteger(h.port) && h.port > 0 && h.port < 65536)) bad("port");
   if (!Array.isArray(h.pids) || h.pids.some((p) => !p || !Number.isInteger(p.pid) || p.pid <= 0 || typeof p.role !== "string" || typeof p.cmd !== "string")) bad("pids");
   return h;
 }
 const removeDirs = (h, privateDir) => {
+  if (h?.ctlDir && isOwnedDir(h.ctlDir, CTL_PREFIX, dirname(privateDir))) rmSync(h.ctlDir, { recursive: true, force: true });
   if (h?.playerDir && isOwnedDir(h.playerDir, PLAYER_PREFIX, dirname(privateDir))) rmSync(h.playerDir, { recursive: true, force: true });
   rmSync(privateDir, { recursive: true, force: true });
 };
@@ -116,6 +121,16 @@ export function endpointsFromEnv(env = process.env) {
  * the moment it exists, through boot's `onSpawn`), then exits.
  * deps: boot({keyFile, dataEndpoints, onSpawn}), startDriver({baseUrl, cookie, outDir}), selfPid, readCmdline, endpoints, signals, exit, kill, waitMs.
  */
+/** First line of an Error.message only (never the stack), with absolute paths, token-like runs and credential values removed, at most 200 characters. */
+export function safeReason(e) {
+  const first = String((e && e.message) ?? e ?? "").split(/\r?\n/)[0];
+  return first
+    .replace(/\b(bearer|token|secret|cookie|password|authorization|key)(\s*[=:]\s*|\s+)\S+/gi, "$1=[redacted]")
+    .replace(/(?:\/[\w.@+~-]+){2,}\/?/g, "[path]")
+    .replace(/[A-Za-z0-9_\-+=]{24,}/g, "[redacted]")
+    .replace(/\s+/g, " ").trim().slice(0, 200) || "unknown error";
+}
+
 export async function hostMain({ runDir, privateDir }, deps) {
   const readCmdline = deps.readCmdline ?? procCmdline;
   const sig = deps.signals ?? process, exit = deps.exit ?? ((c) => process.exit(c));
@@ -140,12 +155,12 @@ export async function hostMain({ runDir, privateDir }, deps) {
     });
     driver = await deps.startDriver({ baseUrl: boot.url, cookie: boot.cookie, outDir: runDir });
     for (const pid of boot.pids ?? []) if (!pids.some((p) => p.pid === pid)) pids.push(entryOf(pid, "server", readCmdline));
-    save("ready", { port: driver.port });
+    save("ready", { port: driver.port, ctlDir: driver.ctlDir });
     return { stop: stopAll, port: driver.port };
   } catch (e) {
     await stopAll().catch(() => {});
     pids.length = 0;
-    save("failed");
+    save("failed", { reason: safeReason(e) });
     throw e;
   }
 }
@@ -211,7 +226,7 @@ export async function prepare(deps) {
     for (;;) {
       const h = readHandoff(privateDir);
       if (h?.phase === "ready") break;
-      if (h?.phase === "failed") throw new Error("the drill host failed to start");
+      if (h?.phase === "failed") throw new Error("the drill host failed to start" + (typeof h.reason === "string" && h.reason ? ": " + safeReason({ message: h.reason }) : ""));
       if (Date.now() > until) throw new Error("the drill host did not become ready in time");
       await sleep(deps.pollMs ?? 250);
     }
@@ -248,6 +263,7 @@ export function sweep(deps) {
 // ---- finish ----
 const fmtMs = (ms) => (ms == null ? "none" : `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`);
 const clip = (s, n) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, n);
+const cell = (s, n) => clip(s, n).replace(/\\/g, "\\\\").replace(/\|/g, "\\|"); // a markdown table cell: player text must not add columns
 const folderBytes = (dir) => { let t = 0; const w = (d) => { for (const e of readdirSync(d, { withFileTypes: true })) { const p = join(d, e.name); try { if (e.isDirectory()) w(p); else if (e.isFile()) t += lstatSync(p).size; } catch { /* unreadable */ } } }; try { w(dir); } catch { /* none */ } return t; };
 
 export function renderResult({ name, key, answer, sc, auditLines, auditProblems, evidenceProblems, bytes, steps, forced }) {
@@ -274,9 +290,9 @@ export function renderResult({ name, key, answer, sc, auditLines, auditProblems,
   if (!key) L.push(`Key missing: not scored. Answer given: service ${clip(answer?.service, 60) || "(none)"}, cause ${clip(answer?.cause, 120) || "(none)"}, first bad ${answer?.first_bad ?? "(none)"}.`);
   else {
   L.push("| part | given | expected | ok |", "|---|---|---|---|");
-  L.push(`| service | ${clip(answer?.service, 60) || "(none)"} | ${key.service} | ${yn(parts.service)} |`);
-  L.push(`| cause | ${clip(answer?.cause, 120) || "(none)"} | contains one of: ${key.causeWords.join(", ")} | ${yn(parts.cause)} |`);
-  L.push(`| first bad minute (UTC) | ${answer?.first_bad ?? "(none)"} | ${hhmm}, within 3 minutes | ${yn(parts.firstBad)} |`);
+  L.push(`| service | ${cell(answer?.service, 60) || "(none)"} | ${key.service} | ${yn(parts.service)} |`);
+  L.push(`| cause | ${cell(answer?.cause, 120) || "(none)"} | contains one of: ${key.causeWords.join(", ")} | ${yn(parts.cause)} |`);
+  L.push(`| first bad minute (UTC) | ${cell(answer?.first_bad, 40) || "(none)"} | ${hhmm}, within 3 minutes | ${yn(parts.firstBad)} |`);
   }
   L.push("");
   L.push("## Friction", "");
@@ -324,9 +340,11 @@ export async function finish(deps, { force = false, transcript = null, run = nul
     auditProblems = auditTranscript(transcriptText);
   }
   // leftovers of a driver that was killed instead of stopped
+  // The pointer file is player-writable, so nothing it says is trusted: the control directory is the one recorded in the private record (already
+  // checked by validateHandoff) and is checked again here; the pointer file itself is only unlinked (a file or a symlink, never a directory).
+  if (h.ctlDir && isOwnedDir(h.ctlDir, CTL_PREFIX, deps.tmpRoot)) rmSync(h.ctlDir, { recursive: true, force: true });
   if (h.port) {
-    try { const ctl = readFileSync(pointerFile(h.port), "utf8"); if (ctl.startsWith(join(tmpdir(), "nebula-drill-ctl-"))) rmSync(ctl, { recursive: true, force: true }); } catch { /* none */ }
-    rmSync(pointerFile(h.port), { force: true });
+    try { if (!lstatSync(pointerFile(h.port)).isDirectory()) rmSync(pointerFile(h.port), { force: true }); } catch { /* none */ }
   }
 
   const name = basename(dir);

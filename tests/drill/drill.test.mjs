@@ -6,7 +6,8 @@ import { EventEmitter } from "node:events";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, readdirSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { run, hostMain, procCmdline, stopRecorded, PRIV_PREFIX } from "../../scripts/drill.mjs";
+import { run, hostMain, procCmdline, stopRecorded, isOwnedDir, safeReason, renderResult, PRIV_PREFIX } from "../../scripts/drill.mjs";
+import { pointerFile } from "../../scripts/drill/steps.mjs";
 
 const alive = (pid) => procCmdline(pid) !== null;
 const waitGone = async (pid) => { for (let i = 0; i < 100 && alive(pid); i++) await new Promise((r) => setTimeout(r, 50)); };
@@ -16,7 +17,7 @@ const SECRET = "c00kie" + "A1b2C3d4".repeat(5);
 const quiet = async (f) => { const o = console.error; console.error = () => {}; try { return await f(); } finally { console.error = o; } };
 
 /** a full stubbed world: temp root (stands for the temp dir), runs root, seed/launch stubs, a "host" and a "server" that are real sleep processes. */
-function world({ mode = "ok", seedFails = false } = {}) {
+function world({ mode = "ok", seedFails = false, bootMessage = "boot failed" } = {}) {
   const root = mkdtempSync(join(tmpdir(), "drill-test-"));
   const runs = join(root, "runs"), tmpRoot = join(root, "tmp");
   mkdirSync(tmpRoot);
@@ -37,8 +38,8 @@ function world({ mode = "ok", seedFails = false } = {}) {
         w.runDir = runDir;
         await hostMain({ runDir, privateDir }, {
           selfPid: host.pid, endpoints: {}, signals: new EventEmitter(), exit: () => {},
-          boot: async ({ onSpawn }) => { onSpawn(server.pid); if (mode === "fail") throw new Error("boot failed"); return { url: "http://127.0.0.1:1", cookie: { name: "nebula_session", value: SECRET }, pids: [server.pid], stop: async () => {} }; },
-          startDriver: async () => ({ port: 4242, stop: async () => {} }),
+          boot: async ({ onSpawn }) => { onSpawn(server.pid); if (mode === "fail") throw new Error(bootMessage); return { url: "http://127.0.0.1:1", cookie: { name: "nebula_session", value: SECRET }, pids: [server.pid], stop: async () => {} }; },
+          startDriver: async () => { const ctlDir = mkdtempSync(join(tmpRoot, "nebula-drill-ctl-")); writeFileSync(join(ctlDir, ".control-token"), "t"); return { port: 4242, ctlDir, stop: async () => {} }; },
         }).catch(() => {});
       },
     },
@@ -65,7 +66,7 @@ test("prepare prints the player directory, the driver command and the ticket; no
     const h = w.handoff();
     const raw = JSON.stringify(h);
     for (const bad of [SECRET, "payments", "causeWords", "firstBad", "nebula_session", "token"]) assert.ok(!raw.includes(bad), `handoff must not contain ${bad}`);
-    assert.deepEqual(Object.keys(h).sort(), ["phase", "pids", "playerDir", "port", "privateDir", "runDir", "startedAt", "ticket"]);
+    assert.deepEqual(Object.keys(h).sort(), ["ctlDir", "phase", "pids", "playerDir", "port", "privateDir", "runDir", "startedAt", "ticket"]);
     assert.equal(h.playerDir, pdir);
     assert.ok(existsSync(join(w.privateDir(), ".key.json")));
     assert.ok(!existsSync(join(w.runDir, "handoff.json")), "nothing the finish trusts sits in the evidence folder");
@@ -286,9 +287,85 @@ test("finish --sweep removes drill directories whose pids are dead and keeps liv
   try {
     await run(["prepare"], w.deps);
     assert.equal(await run(["finish", "--sweep"], w.deps), 0);
-    assert.equal(w.dirs().length, 2, "live run kept");
+    assert.equal(w.dirs().length, 3, "live run kept (private, player and control directories)");
     for (const k of w.kids) { k.kill("SIGKILL"); await waitGone(k.pid); }
     assert.equal(await run(["finish", "--sweep"], w.deps), 0);
     assert.deepEqual(w.dirs(), []);
   } finally { cleanup(w); }
+});
+
+// R94-04: finish never deletes what a player-writable file names. The pointer file in the temp dir is not trusted at all; the control directory
+// is the one recorded in the private handoff, and only a real drill directory (direct child of the temp dir, right prefix, not a symlink, ours,
+// no `..`) is deleted.
+test("finish deletes the recorded control directory, never what the pointer file names", async () => {
+  const w = world();
+  const victim = mkdtempSync(join(tmpdir(), "drill-victim-"));
+  writeFileSync(join(victim, "keep.txt"), "x");
+  const trap = join(tmpdir(), "nebula-drill-ctl-"); // the directory the `..` probe walks through
+  const madeTrap = !existsSync(trap);
+  mkdirSync(trap, { recursive: true });
+  try {
+    await run(["prepare"], w.deps);
+    const ctl = w.handoff().ctlDir;
+    assert.ok(ctl && existsSync(ctl), "the handoff records the control directory");
+    const ptr = pointerFile(4242);
+    rmSync(ptr, { force: true });
+    writeFileSync(ptr, `${tmpdir()}/nebula-drill-ctl-/../${victim.split("/").pop()}`);
+    assert.equal(await run(["finish", "--force"], w.deps), 0);
+    assert.ok(existsSync(join(victim, "keep.txt")), "the pointer made finish delete another directory");
+    assert.ok(!existsSync(ctl), "the recorded control directory was deleted");
+    assert.ok(!existsSync(ptr), "the pointer file was removed");
+  } finally { rmSync(pointerFile(4242), { force: true }); rmSync(victim, { recursive: true, force: true }); if (madeTrap) rmSync(trap, { recursive: true, force: true }); cleanup(w); }
+});
+
+test("a control directory in the record that is a symlink, has `..` or is not a drill directory is refused and nothing is deleted", async () => {
+  const w = world();
+  const victim = mkdtempSync(join(tmpdir(), "drill-victim-"));
+  writeFileSync(join(victim, "keep.txt"), "x");
+  try {
+    await run(["prepare"], w.deps);
+    const priv = w.privateDir(), good = w.handoff();
+    const set = (h) => writeFileSync(join(priv, "handoff.json"), JSON.stringify(h));
+    const realCtl = good.ctlDir;
+    const link = join(w.tmpRoot, "nebula-drill-ctl-link"); symlinkSync(victim, link);
+    const dots = join(w.tmpRoot, "nebula-drill-ctl-x"); mkdirSync(dots);
+    const probes = [link, `${dots}/../${victim.split("/").pop()}`, `${w.tmpRoot}/../${victim.split("/").pop()}`, victim, join(w.tmpRoot, "nebula-drill-ctl-nope"), `${realCtl}/`, 42];
+    for (const bad of probes) {
+      set({ ...good, ctlDir: bad });
+      assert.equal(await quiet(() => run(["finish", "--force"], w.deps)), 1, String(bad));
+      assert.ok(existsSync(join(victim, "keep.txt")) && existsSync(priv) && alive(w.kids[0].pid) && existsSync(realCtl), String(bad));
+    }
+  } finally { rmSync(victim, { recursive: true, force: true }); cleanup(w); }
+});
+
+test("isOwnedDir refuses a path that is not in normal form", () => {
+  const root = mkdtempSync(join(tmpdir(), "drill-own-"));
+  try {
+    mkdirSync(join(root, "nebula-drill-ctl-a")); mkdirSync(join(root, "other"));
+    assert.equal(isOwnedDir(join(root, "nebula-drill-ctl-a"), "nebula-drill-ctl-", root), true);
+    for (const p of [`${root}/nebula-drill-ctl-a/../other`, `${root}/./nebula-drill-ctl-a`, `${root}//nebula-drill-ctl-a`, `${root}/nebula-drill-ctl-a/`, `${root}/other/../nebula-drill-ctl-a`]) {
+      assert.equal(isOwnedDir(p, "nebula-drill-ctl-", root), false, p);
+    }
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("prepare surfaces a safe first-line reason when the host fails, never a stack, path or token", async () => {
+  const secret = "abcdefghijklmnopqrstuvwxyz0123456789ABCD";
+  const w = world({ mode: "fail", bootMessage: `drill setup: cannot reach /home/nebula/.config/nebula/devdata.env with token=${secret}\n    at secretFrame (/opt/x/y.js:1:1)` });
+  try {
+    const err = []; const orig = console.error; console.error = (s) => err.push(String(s));
+    let thrown = null;
+    try { await run(["prepare"], w.deps); } catch (e) { thrown = e; } finally { console.error = orig; }
+    const text = (thrown ? thrown.message : "") + err.join(" ");
+    assert.match(text, /the drill host failed to start: drill setup: cannot reach/);
+    for (const bad of [secret, "/home/nebula", "secretFrame", "devdata.env"]) assert.ok(!text.includes(bad), bad);
+    assert.ok(safeReason({ message: "x".repeat(500) }).length <= 200);
+  } finally { cleanup(w); }
+});
+
+test("renderResult escapes pipes and newlines of player text in table cells", () => {
+  const md = renderResult({ name: "n", key: { service: "payment", firstBad: "2026-12-29T09:35:00Z", causeWords: ["deploy"] }, answer: { service: "a|b", cause: "x | y\n| z", first_bad: "09:35|" }, sc: { correct: false, parts: {}, firstUsefulMs: null, actions: 1, wrongTurns: 0, backtracks: 0, hints: 0, deadEnd: false, friction: [] }, auditLines: 1, auditProblems: [], evidenceProblems: [], bytes: 1, steps: [], forced: false }).text;
+  const row = md.split("\n").find((l) => l.startsWith("| cause |"));
+  assert.equal(row.replace(/\\\|/g, "").split("|").length, 6);
+  assert.match(row, /x \\\| y \\\| z/);
 });

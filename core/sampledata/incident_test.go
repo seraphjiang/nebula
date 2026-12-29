@@ -104,4 +104,9 @@ func TestKeyHasCauseWordsAndAlertTime(t *testing.T) {
 	if !found {
 		t.Fatalf("CauseWords = %v", k.CauseWords)
 	}
+	for _, w := range k.CauseWords {
+		if strings.Contains(strings.ToLower(w), k.Service) || strings.Contains(k.Service, strings.ToLower(w)) {
+			t.Fatalf("cause word %q overlaps the service name %q: an answer naming only the service would pass", w, k.Service)
+		}
+	}
 }

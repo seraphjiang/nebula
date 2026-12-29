@@ -55,6 +55,10 @@ services:
       - --storage.tsdb.path=/prometheus
       - --storage.tsdb.retention.time=7d
       - --web.enable-remote-write-receiver
+      # The admin API is ON for this throwaway container only (the demo Prometheus above keeps it off). seed-incident uses it for exactly one
+      # thing: deleting the previous drill series ({job="drill"}, hard-coded, refused for the demo URL) so a re-seed does not collide on
+      # duplicate timestamps. The port is bound to loopback only (see below).
+      - --web.enable-admin-api
     ports:
       - "127.0.0.1:${NEBULA_DEV_DRILL_PROM_PORT:-19091}:9090"
     volumes:

@@ -32,7 +32,7 @@ func GenerateIncident(now time.Time, seed int64) (*Dataset, IncidentKey) {
 	key := IncidentKey{
 		Service:      "payment",
 		FirstBad:     now.Add(-incidentFirstBad),
-		CauseWords:   []string{"deploy", "payment", "gateway", "timeout"},
+		CauseWords:   []string{"deploy", "release", "rollout", "version", "v2.14"}, // never the service name: an answer that never finds the deploy must not pass,
 		AlertFiredAt: now.Add(-incidentAlert),
 	}
 	g := &gen{r: rand.New(rand.NewSource(seed)), d: d}

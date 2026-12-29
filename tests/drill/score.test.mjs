@@ -10,6 +10,8 @@ import { checkEvidence } from "../../scripts/drill-evidence-check.mjs";
 const HOME_DIR = ["", "home", "ubuntu"].join("/");
 
 const T0 = Date.parse("2026-12-29T10:00:00Z");
+// a cause that only names the failing service (or its symptoms) never finds the deploy and must be wrong
+const keyWithoutService = { service: "payment", firstBad: "2026-12-29T09:50:00Z", causeWords: ["deploy", "release", "rollout", "version", "v2.14"], alertFiredAt: "2026-12-29T09:55:00Z" };
 const key = { service: "payments", firstBad: "2026-12-29T09:50:00Z", causeWords: ["deploy", "release", "rollout", "version"], alertFiredAt: "2026-12-29T09:55:00Z" };
 let seq;
 const mk = (list, gap = 3000) => { seq = 0; return list.map(([action, url, saw = "", extra = {}]) => { const i = seq++; return { n: i + 1, at: new Date(T0 + i * gap).toISOString(), action, target: "", expected: "", saw, url, shot: "", ...extra }; }); };
@@ -283,4 +285,10 @@ test("evidence check: a long run of dots and dashes is handled quickly", () => {
   const t0 = Date.now();
   checkEvidence(folder({ ...clean, "x.txt": "a.".repeat(200000) + "-".repeat(100000) }));
   assert.ok(Date.now() - t0 < 3000);
+});
+
+test("cause=payment is failing is wrong: the service name is not a cause word", () => {
+  const r = score({ key: keyWithoutService, answer: { service: "payment", cause: "payment is failing", first_bad: "09:50" }, steps: [] });
+  assert.equal(r.parts.cause, false);
+  assert.equal(r.correct, false);
 });
