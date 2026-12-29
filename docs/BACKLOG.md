@@ -1066,3 +1066,9 @@ Recommended order across the three: X43.2 and X43.3 first (so new services are b
 ## Deploy incident 2026-12-29 (migration edited after it shipped)
 - [x] X45.2g The test site failed to start after a deploy: `center database: migration 9: table tree_state already exists`. Cause: X45.2c/2d edited migrations 4, 5, 7 of the center module in place after X45.2a had shipped them. Down about 3 minutes (stopped service, moved the empty `center.db` aside, restarted on the same binary). Fix: shipped statements 1 to 8 restored byte for byte, later schema appended as migrations 9 to 25, a test freezes the shipped hashes and upgrades a database built from the first schema; `scripts/predeploy-smoke.sh` starts the new binary on a copy of the live data and needs healthz before the real restart (now a deploy step). No other module's migrations were edited.
 - [ ] X45.2h Rule for every module: migrations are append only; add the frozen-hash test to the other modules with migrations (alerting, notify, scheduler, svcid, report, workflow, extstore, auth, authz) so the same slip fails in CI
+
+## X34.2e follow-ups (2026-12-29)
+- [ ] X34.2e-1 verify the scanner finding GO-SQL-INJECTION at `core/server/alerting/store.go` `rulesQ`: confirm only placeholders carry values (no string concatenation of user input); allowlist with the reason or fix
+- [ ] X34.2e-2 notification outbox for alerts: a crash between the history write and the send loses that notice; needs a notified marker or an outbox table and a migration (append only)
+- [ ] X34.2e-3 optional `Expr.Language` (hashed only when set) so an inline rule on a data source type with several languages is unambiguous
+- [ ] X34.2e-4 chaos cases for `alert.evaluate` under tag `schedulerfault`; production saved-query resolver; target hash hook for the kind
