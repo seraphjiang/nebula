@@ -169,7 +169,7 @@ export function said(e: unknown): Said {
 export const isAdmin = (u: { roles: readonly string[]; scopes?: readonly string[] }): boolean => !!u.scopes?.includes("admin") || u.roles.includes("admin");
 
 /** X25.p12-01: is anything actually being checked? "Nothing is firing" is only true when something is checked and nothing is wrong. */
-export interface Coverage { kind: "none" | "waiting" | "paused" | "jobpaused" | "unscheduled" | "jobwaits" | "empty" | "partial" | "ok" | "failing"; waiting: Group[]; checked: number; /** rules of a running group whose last check failed */ failing: number; /** ids of the groups that have such a rule */ failingGroups: Set<string> }
+export interface Coverage { kind: "none" | "waiting" | "paused" | "jobpaused" | "unscheduled" | "jobwaits" | "unknown" | "empty" | "partial" | "ok" | "failing"; waiting: Group[]; checked: number; /** rules of a running group whose last check failed */ failing: number; /** ids of the groups that have such a rule */ failingGroups: Set<string> }
 /** Does anything check this group right now? Only an active group with a live job: in review (never approved, or sent back), paused, ended or replaced groups check nothing (X25.p15-2). */
 export const groupChecks = (g: Group): boolean => kindChecks(groupKind(g));
 export function coverage(groups: Group[], rules: Rule[], instances: Pick<Instance, "rule" | "state">[] = []): Coverage {
@@ -187,6 +187,7 @@ export function coverage(groups: Group[], rules: Rule[], instances: Pick<Instanc
   if (groups.every((g) => g.state === "paused")) return { kind: "paused", waiting, checked, failing, failingGroups };
   if (groups.some((g) => groupKind(g) === "jobwaits")) return { kind: "jobwaits", waiting, checked, failing, failingGroups }; // X25.p16-2: approved, the job waits for a person
   if (groups.some((g) => g.state === "active" && g.schedule?.state === "paused")) return { kind: "jobpaused", waiting, checked, failing, failingGroups }; // X25.p14-5: the job is paused: Resume is the action, not another approval
+  if (groups.some((g) => groupKind(g) === "unknown")) return { kind: "unknown", waiting, checked, failing, failingGroups }; // R118-01: the job cannot be seen, so nothing is said about it: no "nothing is checked", no Open Jobs
   if (groups.some((g) => g.state === "active" && g.schedule && g.schedule.state !== "scheduled")) return { kind: "unscheduled", waiting, checked, failing, failingGroups }; // approved, but no job checks it
   return { kind: "empty", waiting, checked, failing, failingGroups };
 }

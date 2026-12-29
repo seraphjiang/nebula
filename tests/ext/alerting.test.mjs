@@ -243,3 +243,19 @@ test("with ctx.permissions the page reads what it may do and calls nothing (X25.
   assert.deepEqual(await S.createApi(mk([])).can(), { read: false, write: false, silence: false, admin: false });
   assert.deepEqual(called, [], "no ack, expire or list call was made to find out");
 });
+
+test("R118-01: coverage files every schedule state under its own kind, and unknown is neither unscheduled nor empty", () => {
+  const g = (o = {}) => ({ id: "ag_1", name: "g", interval: "1m", identity: "si_1", state: "active", hash: "h", approvedHash: "h", rules: [], ...o });
+  const r = [{ id: "ar_1", group: "ag_1", name: "r", expr: {}, condition: {}, state: "active" }];
+  const kind = (o) => M.coverage([g(o)], r).kind;
+  assert.equal(kind({ schedule: { state: "scheduled" } }), "ok");
+  assert.equal(kind({ schedule: { state: "waiting" } }), "jobwaits");
+  assert.equal(kind({ schedule: { state: "paused" } }), "jobpaused");
+  assert.equal(kind({ schedule: { state: "not_scheduled", reason: "The evaluation job is gone." } }), "unscheduled");
+  assert.equal(kind({ schedule: { state: "unknown", reason: "You cannot read the job that checks this group, so it is not known here whether it runs." } }), "unknown");
+  assert.equal(kind({}), "unknown", "R117-02: no schedule is unknown");
+  assert.equal(kind({ state: "paused" }), "paused");
+  assert.equal(kind({ state: "pending_review", approvedHash: undefined }), "waiting");
+  assert.equal(M.groupState("active", { state: "unknown" }, g(), "g").text, "You cannot see whether g is being checked.");
+  assert.equal(M.coverage([g({ schedule: { state: "unknown" } }), g({ id: "ag_2", schedule: { state: "scheduled" } })], [{ ...r[0], group: "ag_2" }]).kind, "ok", "another group that checks keeps the page ok");
+});

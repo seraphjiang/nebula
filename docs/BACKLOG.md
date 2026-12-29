@@ -1346,3 +1346,9 @@ Report: nebula-review/feedback/20261229-pass117.md. UI half on branch r117b; the
 - [x] R117-03 (nit): Home's "N more groups are not checked either" counts only groups nothing checks; groups whose approved version runs while a change waits are a separate sentence.
 - [x] R117-04 (nit): the paused sentence gives the end time and says it resumes by itself (shared `pausedUntil`); `review` is not said when the job state is unknown; the Jobs page's own sentence drops "Open Jobs" and "Resume it on the Jobs page".
 - [x] R117-05 (nit): the rate refusal has a sentence per cause (token, workspace, workspace budget, upstream throttle, MCP per person, MCP calls running) and a generic "Too many requests" for the rest. Tests: tests/unit/firing.test.mjs.
+
+### Reviewer pass 118 (UI lane, r118b)
+- [x] R118-01 (minor): `coverage()` has its own kind `unknown` for a schedule that cannot be seen; the Alerts tab says "You cannot see whether <group> is being checked", the empty state says it is not known whether anything is checked, and there is no Open Jobs action. Tests: tests/ext/alerting.test.mjs (every schedule state) and tests/ui/alerting.spec.mjs.
+- [x] R118-04 (nit): the approve dialog, center install dialog (`NoClickActions`), CLI review and the `agent:contribute` text say the same true thing: up to 5 automatic runs per message in all, in any mix. Tests: tests/views/admin.spec.tsx and centers.spec.tsx.
+- [x] R118-05 (nit): the alerting js budget note records the measured size (19,147 B on r117b, 19,229 B now, budget 19,400).
+- Open, not in this lane: R118-02, R118-03 (outcome record keys and sessionStorage) and R117-01 (the server answers 404 for a hidden job).

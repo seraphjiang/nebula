@@ -8,6 +8,8 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ## Unreleased
 
+- Reviewer pass 118, UI lane (R118-01, R118-04, R118-05): the Alerts tab no longer says nothing is checked, nor offers Open Jobs, for a job the person cannot see; the sentence about automatic agent runs says the real cap (up to 5 per message in all) in the install dialogs, the CLI review and the agent permission text; the alerting size note records its measured size.
+
 - Alert group schedule for a person who cannot read jobs (R117-01, server half): a group read by someone without the right to read its evaluation job now answers `schedule.state` `unknown` with the reason "You cannot read the job that checks this group, so it is not known here whether it runs." instead of `not_scheduled` ("no job"); a job that is really gone (404) stays `not_scheduled`, now worded "The evaluation job is gone." The scheduler's 403 and 404 are told apart in `cmd/nebula/wire_groupjobs.go` (`alerting.ErrJobHidden` and `ErrJobGone`).
 - Reviewer pass 117, UI half (R117-01 to R117-05): the group sentence for a job that cannot be seen says "You cannot see whether this group is being checked" and is never green when the schedule is missing; the approval answer is built from the server's answer; Home counts groups that are checked with a waiting change apart from groups that are not checked; a pause says when it ends and that it resumes by itself; the Jobs page does not send a person to Jobs; each cause of a rate refusal has its own sentence. Size budgets raised with reasons.
 

@@ -1,6 +1,6 @@
 {
   "_comment": "R52-05 ratchet for tests/views/shell-gzip-ratchet.test.mjs: gzip size (node zlib level 9, each file alone) of the embedded shell, core/server/shellassets/dist, after npm run build:shell. The budget stays 307200 (X38.9 open). Raise only with the reason in the commit; lower it when the shell shrinks.",
-  "gzipBytes": 303993,
+  "gzipBytes": 304027,
   "measuredOn": "2026-12-28",
   "_raised": "285096: UX lane A (X25.48 panel tools menu, X25.56 Share dialog, X25.55 sandbox theming, kit breadcrumb change) grew the embedded shell by 906 B gzip; still far under the 307200 budget (X38.9 open).",
   "_raised2": "285476: UX lane C (X25.54 40 px touch rules in the shell kit CSS, X25.47 templates dialog hooks) grew the embedded shell by 380 B gzip over 285096; still far under the 307200 budget (X38.9 open).",
@@ -59,5 +59,6 @@
   "_raised54": "303732: R116-04/06 (NoClickActions in the install review, the stable block id record for safe actions, the ui_block id in the chat panel and state, 688 B over 303044); still under the 307200 budget (X38.9 open).",
   "_raised55": "303742: merge of r116b (303732) with r117a (server side only) and main; measured 303742 B, 10 B over from combining the lanes; still under the 300 KB budget (307200 B).",
   "_raised56": "303303: R117-01 to R117-05 (shared group sentences for unknown, paused and changed, Home counts changes apart, the per cause rate refusal sentences; 255 B over 303048)",
-  "_raised57": "303993: merge of r117b (UI sentences, 303303 measured alone) with r116b and r117a (303742); measured 303993 B, 251 B over because both lanes add to the same shell code; still under the 300 KB budget (307200 B)."
+  "_raised57": "303993: merge of r117b (UI sentences, 303303 measured alone) with r116b and r117a (303742); measured 303993 B, 251 B over because both lanes add to the same shell code; still under the 300 KB budget (307200 B).",
+  "_raised58": "304027: R118-04 (the kit sentence about automatic runs says the true cap, 34 B over 303993)"
 }
