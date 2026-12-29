@@ -59,7 +59,7 @@ export function relation(change: number, at: number): string {
 export interface Looked { status: "found" | "none" | "nosource" | "failed"; changes: Change[]; /** "all": nothing changed for the service asked about, these are other services. */ scope: "service" | "all"; service?: string; datasource?: string; source?: string; words: string[]; reason?: string }
 interface Ds { id: string; name: string; type: string; default?: boolean }
 /** Look for change lines in the logs data source (the one set in "changes.config", else the default or first OpenSearch or ClickHouse source). Asks about one service first; when that service has none, asks about every service, because a change of one service explains the alert of another. Never throws. */
-export async function findChanges(ctx: ExtensionContext, range: { from: string; to: string }, service?: string, prefer?: { datasource?: string; source?: string }): Promise<Looked> {
+export async function findChanges(ctx: ExtensionContext, range: { from: string; to: string }, service?: string, prefer?: { datasource?: string; source?: string }, alive: () => boolean = () => true): Promise<Looked> {
   const words = DEFAULT_WORDS;
   try {
     const list = (await ctx.data.listDatasources()) as Ds[];
@@ -69,9 +69,11 @@ export async function findChanges(ctx: ExtensionContext, range: { from: string; 
     const want = prefer?.datasource || cfg.datasource;
     const ds = usable.find((d) => d.id === want || d.name === want) ?? usable.find((d) => d.default) ?? usable[0];
     const w = cleanWords(cfg.words);
+    if (!alive()) return { status: "failed", changes: [], scope: "all", words, reason: "superseded" }; // a newer question replaced this one while it was getting ready: it asks nothing
     if (!ds) return { status: "nosource", changes: [], scope: "all", words: w };
     const b = ds.type as Backend, pick = prefer?.source || cfg.source, source = pick && validSource(b, pick) ? pick : LOGS[b];
     const ask = async (svc?: string): Promise<Change[] | string> => {
+      if (!alive()) return "superseded";
       const req = changesReq(b, source, w, svc);
       if (!req) return "the log source or service name is not a plain name";
       const r = await ctx.api.fetch("/v1/query", { method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },

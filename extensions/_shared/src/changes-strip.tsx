@@ -16,12 +16,15 @@ export function coverage(l: Looked, service?: string): string {
 }
 export function ChangesStrip({ ctx, range, at, service, choices, prefer, go }: { ctx: ExtensionContext; range: { from: string; to: string }; at?: number; service?: string; choices?: string[]; prefer?: { datasource?: string; source?: string }; go: (href: string) => void }) {
   const [pick, setPick] = useState<string | undefined>(undefined); // undefined: follow the page; "": every service; else the chosen service
+  const scope = pick === undefined ? service : pick || undefined;
+  const key = [range.from, range.to, scope ?? "", prefer?.datasource ?? "", prefer?.source ?? ""].join("|");
+  // the answer carries the question it belongs to: an answer to another question is never shown under this one's label, and a superseded question asks nothing
+  const [got, setGot] = useState<{ key: string; looked: Looked } | null>(null);
   const [seen, setSeen] = useState<string[]>([]);
   const [open, setOpen] = useState(false);
-  const [found, setFound] = useState<Looked | null>(null);
-  const scope = pick === undefined ? service : pick || undefined;
   useEffect(() => { setPick(undefined); }, [service]);
-  useEffect(() => { let live = true; setFound(null); void findChanges(ctx, range, scope, prefer).then((f) => { if (!live) return; setFound(f); setSeen((l) => [...new Set([...l, ...f.changes.map((c) => c.service).filter(Boolean)])].slice(0, 20)); }); return () => { live = false; }; }, [range.from, range.to, scope, prefer?.datasource, prefer?.source]);
+  useEffect(() => { let live = true; void findChanges(ctx, range, scope, prefer, () => live).then((f) => { if (!live) return; setGot({ key, looked: f }); setSeen((l) => [...new Set([...l, ...f.changes.map((c) => c.service).filter(Boolean)])].slice(0, 20)); }); return () => { live = false; }; }, [key]);
+  const found = got && got.key === key ? got.looked : null;
   if (!found) return <section class="ch" data-testid="changes" data-status="loading" aria-label="Changes around this time" aria-busy="true"><span class="ch-k">Changes around this time</span> <span class="ch-rel">Looking in the logs...</span></section>;
   const first = found.changes[0];
   const cov = coverage(found, scope);
