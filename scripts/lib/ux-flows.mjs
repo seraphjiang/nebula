@@ -11,8 +11,7 @@ export class Task {
   /** pace: ms to pause after each step so a recorded video is readable (0 when measuring). */
   constructor(page, { pace = 0, mobile = false, diagDir = "", diagName = "task" } = {}) { this.page = page; this.steps = []; this.pace = pace; this.mobile = mobile; this.diagDir = diagDir; this.diagName = diagName; }
   async #do(kind, label, action, until, timeout = 12000) {
-    // phones hide the page h1 (the top bar carries the title): wait for the title there instead
-    if (this.mobile && until) until = until.replace(/h1:text-is\("([^"]+)"\)/g, 'header :text-is("$1")');
+    // X25.p14-11: phones keep the page h1 in the page (the top bar carries no title): the flow waits on the h1 itself, at every width
     const t0 = performance.now();
     try {
       await action();
@@ -155,7 +154,7 @@ export const FLOWS = {
     await t.click("[role=tab]:text-is('Store')", "Tab: Store", "button:text-is('Install')");
     await t.click("button:text-is('Install')", "Install", "[data-testid=install-unsigned-ack]");
     await t.click("[data-testid=install-unsigned-ack]", "Accept unsigned", "[data-testid=install-enable]:not([disabled])");
-    await t.click("[data-testid=install-enable]", "Install and enable", "[data-testid=nav-settings-datasources]");
+    await t.click("[data-testid=install-enable]", "Install and enable", "[data-testid=nav-settings-datasources], [data-testid=reload-now]"); // X25.p14-11: the page offers "Reload now" first, the nav entry follows the reload
   } },
   // X25.58: the surfaces of passes 4 to 6 that had no flow: Help, the ? key, templates, Share, a panel of every viz pack, a sandboxed third party pack
   "help:open-from-page": { env: "full", run: async (t) => {
