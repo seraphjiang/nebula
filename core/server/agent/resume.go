@@ -219,3 +219,38 @@ func (r *runState) lastID() int {
 	defer r.mu.Unlock()
 	return r.last
 }
+
+// maxLastIDs caps Service.lastID. Event ids are int64-safe and stay below 2^53 (JS safe integers): the boot epoch is the start time in seconds
+// shifted by 20 bits, so each second of boot time leaves room for about a million events before the next boot's ids could overlap.
+const (
+	maxLastIDs = 4096
+	epochShift = 20
+)
+
+// bootEpoch is the first id base of a process: a later start always has a higher one, so an id kept from before a restart is below
+// the buffer of every run of the new process and a resume with it gets 409 resume_gap (R107-03).
+func bootEpoch(now time.Time) int { return int(now.Unix()) << epochShift }
+
+// idBase is where the next turn of a session starts counting; the caller holds s.mu.
+func (s *Service) idBase(sid string) int {
+	if n, ok := s.lastID[sid]; ok && n > s.idFloor {
+		return n
+	}
+	return s.idFloor
+}
+
+// keepLastID remembers where a session's turn ended; the caller holds s.mu. A full map is dropped and its highest id becomes the floor for every
+// session, so ids still only grow and the map stays bounded.
+func (s *Service) keepLastID(sid string, last int) {
+	if len(s.lastID) >= maxLastIDs {
+		for _, n := range s.lastID {
+			if n > s.idFloor {
+				s.idFloor = n
+			}
+		}
+		s.lastID = map[string]int{}
+	}
+	if last > s.idFloor {
+		s.lastID[sid] = last
+	}
+}

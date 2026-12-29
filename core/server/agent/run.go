@@ -110,7 +110,7 @@ func (s *Service) sendMessage(ctx context.Context, r *httpapi.Request) (any, err
 	// The run does not end with the request: a lost stream starts the resume grace (cfg.ResumeGrace, 0 = cancel at once), see runState.
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	s.mu.Lock()
-	rs := newRunState(cancel, s.cfg.ResumeGrace, s.lastID[sess.ID])
+	rs := newRunState(cancel, s.cfg.ResumeGrace, s.idBase(sess.ID))
 	if _, busy := s.running[sess.ID]; busy {
 		s.mu.Unlock()
 		cancel()
@@ -125,7 +125,7 @@ func (s *Service) sendMessage(ctx context.Context, r *httpapi.Request) (any, err
 			rs.finish()
 			s.mu.Lock()
 			delete(s.running, sess.ID)
-			s.lastID[sess.ID] = rs.lastID() // the next turn continues the numbering
+			s.keepLastID(sess.ID, rs.lastID()) // the next turn continues the numbering
 			s.mu.Unlock()
 		}()
 		h := w.Header()

@@ -35,7 +35,7 @@ func TestResumeReplaysAfterLastEventID(t *testing.T) {
 	sid := e.newSession("admin-a")
 	st := e.send("admin-a", sid, "install")
 	aid := st.until("approval_request")["approvalId"].(string)
-	seen := len(st.Events) // events are numbered 1..n
+	seen := len(st.Events) // events are numbered base+1..base+n
 	full, status, ct := e.resume("admin-a", sid, "")
 	if status != 200 || ct != "text/event-stream" {
 		t.Fatalf("%d %s", status, ct)
@@ -46,7 +46,7 @@ func TestResumeReplaysAfterLastEventID(t *testing.T) {
 	if full.Events[seen-1]["type"] != "approval_request" {
 		t.Fatalf("without Last-Event-ID everything is replayed: %s", full.types())
 	}
-	tail, _, _ := e.resume("admin-a", sid, strconv.Itoa(seen))
+	tail, _, _ := e.resume("admin-a", sid, e.eventID(seen))
 	e.want(e.resolve("admin-a", sid, aid, "approve", ""), 204, "")
 	evs := tail.all()
 	if len(evs) == 0 || evs[len(evs)-1]["type"] != "done" || len(find(evs, "approval_request")) != 0 {
@@ -83,7 +83,7 @@ func TestLostStreamKeepsTheRunForTheGrace(t *testing.T) {
 	if e.do("GET", "/v1/agent/sessions/"+sid, "admin-a", nil).JSON["running"] != true {
 		t.Fatal("the run must wait for a resume stream")
 	}
-	tail, _, _ := e.resume("admin-a", sid, strconv.Itoa(seen))
+	tail, _, _ := e.resume("admin-a", sid, e.eventID(seen))
 	e.want(e.resolve("admin-a", sid, aid, "approve", ""), 204, "")
 	evs := tail.all()
 	if len(evs) == 0 || evs[len(evs)-1]["type"] != "done" {
@@ -169,4 +169,58 @@ func TestStaleEventIDFromEarlierTurnIsAGap(t *testing.T) {
 	if tail.next()["type"] == nil {
 		t.Fatal("no events")
 	}
+}
+
+// R107-03: a restart gives a higher id base, so an id kept from before it is a gap; the per-session map stays bounded and ids only grow.
+func TestEventIDsSurviveARestart(t *testing.T) {
+	t0 := time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC)
+	e1 := newEnv(t, &Scripted{Steps: []Step{{Text: "one"}}}, func(c *Config) { c.Now = func() time.Time { return t0 } })
+	e1.svc.mu.Lock()
+	b1 := e1.svc.idBase("s")
+	e1.svc.mu.Unlock()
+	e2 := newEnv(t, &Scripted{Steps: []Step{{Text: "one"}}}, func(c *Config) { c.Now = func() time.Time { return t0.Add(3 * time.Second) } })
+	e2.svc.mu.Lock()
+	b2 := e2.svc.idBase("s")
+	e2.svc.mu.Unlock()
+	if b2 <= b1 || b1 <= 0 || b2 >= 1<<53 {
+		t.Fatalf("bases %d then %d", b1, b2)
+	}
+	// a stale id from before the restart (any value the old process could have sent) is a gap in a run of the new one
+	rs := newRunState(func() {}, 0, b2)
+	rs.append("message", []byte(`{}`))
+	if _, _, ok, _, _ := rs.since(b1 + 5); ok {
+		t.Fatal("a pre-restart id was accepted")
+	}
+	if _, _, ok, _, _ := rs.since(b2); !ok {
+		t.Fatal("the run's own start must be served")
+	}
+}
+
+func TestLastIDMapIsBoundedAndIdsOnlyGrow(t *testing.T) {
+	e := newEnv(t, &Scripted{Steps: []Step{{Text: "x"}}})
+	s := e.svc
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	floor := s.idFloor
+	for i := 0; i < 3*maxLastIDs; i++ {
+		s.keepLastID("sess"+strconv.Itoa(i), floor+10+i)
+		if len(s.lastID) > maxLastIDs {
+			t.Fatalf("map grew to %d", len(s.lastID))
+		}
+	}
+	if s.idFloor <= floor {
+		t.Fatal("pruning must raise the floor")
+	}
+	for i := 0; i < 3*maxLastIDs; i++ { // no session's next id is below what it had
+		if got := s.idBase("sess" + strconv.Itoa(i)); got < floor+10+i {
+			t.Fatalf("session %d went back: %d < %d", i, got, floor+10+i)
+		}
+	}
+}
+
+// eventID is the id of the n-th event of a session's first turn (ids start at the boot epoch, R107-03).
+func (e *env) eventID(n int) string {
+	e.svc.mu.Lock()
+	defer e.svc.mu.Unlock()
+	return strconv.Itoa(e.svc.idFloor + n)
 }
