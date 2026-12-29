@@ -59,6 +59,17 @@ The user wants the best possible experience on the whole web app, the on-call en
 - Evidence kept under `docs/ux/drill/` and committed small (screenshots at reduced size, one compressed video per run).
 - Synthetic data stays generic (no real hostnames or names).
 
+
+## Builder check: answers (all settled as my calls, marked for review)
+
+1. **Entry point alert.** The evaluator, `ctx.alerts` and the Alerting page are built on main (X34.2e, X34.2d-3, X34.3a); `docs/ALERTING.md` still has older "not built" wording in places, to be corrected by the builder. The incident seed creates a service identity, an approved rule group (checkout error ratio above 5%) and lets the evaluator fire it, so the alert is a real object the agent can find in the Alerting page. If the evaluator cannot be driven deterministically in the throwaway server, the seed writes the firing instance and its history directly (still a real object in the store). The ticket text names the alert but not where to find it.
+2. **Stack.** No second stack. The incident lives beside the demo data in its own namespace (OpenSearch index prefix `drill-`, its own ClickHouse database, a distinct Prometheus job label), and the drill's Nebula instance has only data sources scoped to that namespace, so the agent sees no unrelated services. The drill instance runs on its own loopback port with its own data directory; it never shares state with a concurrent UX review.
+3. **Role and setup.** The player signs in as an editor (can query and read alerts, cannot administer), in a workspace already configured with the data sources and the extensions an on-call engineer would have (Explorer, Metrics, Traces, Dashboards, Alerting). Setup is the second drill.
+4. **Player runtime.** A fresh Claude subagent launched by the coordinator, working in an empty directory, whose only way to act is a small driver CLI (`look`, `click`, `type`, `key`, `back`, `wait`, `answer`) wrapping Playwright. It is told to use nothing else. Isolation is enforced by audit, not by sandbox: the scorer fails a run whose transcript shows reads outside the driver (any file read of the repository, any web fetch). Not part of `npm test` (it needs a model); only the driver, the seed and the scorer have unit tests there.
+5. **Evidence in git.** Screenshots at reduced size, one compressed webm per run, kept under `docs/ux/drill/`; a size budget per run (target 3 MB) checked by a small test; the existing credential blackout is reused; the seed uses generic synthetic names, and a scan of the run folder for hostnames, tokens and absolute paths runs before commit.
+6. **Scoring the answer.** The agent submits a short structured answer through the driver (`answer service=... cause=... first_bad=HH:MM`). Service must match exactly, the first bad minute within 3 minutes, and the cause must contain one of the words of the scenario key (deploy, release, rollout, version). The key lives in the seed definition, not in the product UI; since the repo is readable, the audit in point 4 is what protects it.
+7. **Hints.** None. A run that hits the action or time cap ends as a dead end, scored as failed, and the hints field is always 0.
+
 ## Left to the builder
 
 File layout of the drill tooling, the wire format of the browser driver, how the incident seed is generated (fixed random seed, relative timestamps so the scenario is always "ten minutes ago"), and how the scorer decides a wrong turn.
