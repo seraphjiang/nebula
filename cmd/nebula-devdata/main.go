@@ -58,7 +58,7 @@ func endpointsFromEnv() endpoints {
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: nebula-devdata seed [--if-empty] [--traces N] | status")
+		fmt.Fprintln(os.Stderr, "usage: nebula-devdata seed [--if-empty] [--traces N] | seed-incident [--key-out FILE] [--prom URL] | status")
 		os.Exit(2)
 	}
 	e := endpointsFromEnv()
@@ -78,12 +78,17 @@ func main() {
 		}
 		d := sampledata.Generate(time.Now(), 24*time.Hour, *traces, 42)
 		fmt.Printf("generated %d spans, %d logs, %d metric series\n", len(d.Spans), len(d.Logs), len(d.Metrics))
-		for name, fn := range map[string]func(context.Context, *sampledata.Dataset) error{"opensearch": e.seedOpenSearch, "clickhouse": e.seedClickHouse, "prometheus": e.seedPrometheus} {
-			if err := fn(ctx, d); err != nil {
+		for name, fn := range map[string]func(context.Context, *sampledata.Dataset, nameSet) error{"opensearch": e.seedOpenSearch, "clickhouse": e.seedClickHouse, "prometheus": e.seedPrometheus} {
+			if err := fn(ctx, d, demoNames); err != nil {
 				fmt.Fprintf(os.Stderr, "seed %s failed: %v\n", name, err)
 				os.Exit(1)
 			}
 			fmt.Println("seeded", name)
+		}
+	case "seed-incident":
+		if err := runSeedIncident(ctx, e, os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "seed-incident failed:", err)
+			os.Exit(1)
 		}
 	case "status":
 		bad := false
