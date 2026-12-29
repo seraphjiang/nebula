@@ -38,6 +38,9 @@ type Options struct {
 	// IdentityOK checks that the person may bind a group to a service identity: it exists, has purpose `alert` and the person holds `use` on it.
 	// Nil: refused (fail closed), so a server that does not wire it cannot bind groups.
 	IdentityOK func(ctx context.Context, p tenant.Principal, identity string) error
+	// IdentityCanQuery says whether the group's service identity may run a query on a data source ("" for a rule without one) at all: it holds the
+	// query scope and the data source is in its set (X25.p16-3). Nil: not checked. Approving a group whose identity cannot is refused with the reason.
+	IdentityCanQuery func(ctx context.Context, p tenant.Principal, identity, datasource string) (bool, error)
 	// MinInterval is the floor of a group interval (scheduler.min_interval_sec, at least 30 s at open and standard, 60 s above).
 	MinInterval func(ctx context.Context, tenantID string) time.Duration
 	// HistoryDays is the retention of alert history (config alerting.history_days; the level caps it).
@@ -707,6 +710,9 @@ func (s *Service) ApproveGroup(ctx context.Context, id, expectHash string, dry b
 	if err != nil {
 		return nil, apierr.Internal()
 	}
+	if err := s.identityReaches(ctx, p, g.Body.Identity, rs); err != nil {
+		return nil, err
+	}
 	if err := s.approvable(ctx, p, rs); err != nil {
 		return nil, err
 	}
@@ -766,6 +772,36 @@ func (s *Service) ApproveGroup(ctx context.Context, id, expectHash string, dry b
 	}
 	v.Schedule = s.scheduleGroup(ctx, p, g)
 	return v, nil
+}
+
+// identityReaches refuses the approval of a group whose service identity can never run what its rules query (X25.p16-3): the checks would all be
+// denied at the first round, so the approver is told now, with the rule and the data source, and nothing is approved.
+func (s *Service) identityReaches(ctx context.Context, p tenant.Principal, identity string, rs []*RuleRow) error {
+	if s.o.IdentityCanQuery == nil {
+		return nil
+	}
+	for _, r := range rs {
+		if r.State == "draft" || r.State == "denied" {
+			continue
+		}
+		ds := exprDatasource(r.Body.Expr)
+		ok, err := s.o.IdentityCanQuery(ctx, p, identity, ds)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return apierr.New(422, "identity_cannot_query", "the service identity of this group cannot read the data of rule "+r.Body.Name+" ("+dsLabel(ds)+"), so it could never be checked",
+				"Give the identity the 'Run queries' right and this data source on the Access page, or choose another identity.")
+		}
+	}
+	return nil
+}
+
+func dsLabel(ds string) string {
+	if ds == "" {
+		return "no data source"
+	}
+	return "data source " + ds
 }
 
 // approvable checks that the approver can query what each rule to approve reads.

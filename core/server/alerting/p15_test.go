@@ -3,6 +3,7 @@ package alerting
 import (
 	"context"
 	"fmt"
+	"nebula.dev/nebula/core/server/tenant"
 	"testing"
 	"time"
 )
@@ -62,5 +63,26 @@ func TestUncheckedIsNotCutByTheLimitAndCountsAcrossChunks(t *testing.T) {
 	got, err := e.svc.FiringInstances(as(alice), 1)
 	if err != nil || got.Unchecked != n || len(got.Items) != 1 || !got.Truncated {
 		t.Fatalf("limit cuts the firing list, never the count: %d items, truncated %v, unchecked %d (%v)", len(got.Items), got.Truncated, got.Unchecked, err)
+	}
+}
+
+// X25.p16-3: a group whose identity can never run what its rules query is refused at approval, with the rule and the data source; nothing is approved.
+func TestApprovalRefusesAnIdentityThatCannotQuery(t *testing.T) {
+	ee := newEvalEnv(t)
+	can := false
+	ee.svc.o.IdentityCanQuery = func(_ context.Context, _ tenant.Principal, _, ds string) (bool, error) { return can || ds == "", nil }
+	g := ee.group(ee.ed, "api")
+	ee.ruleQ(g, "Latency", "q1")
+	hash := func() string { v, _ := ee.svc.GetGroup(as(ee.ed), g.ID); return v.Hash }
+	_, err := ee.svc.ApproveGroup(as(ee.ed), g.ID, hash(), false)
+	if code(err) != "identity_cannot_query" {
+		t.Fatalf("refused up front: %v", err)
+	}
+	if v, _ := ee.svc.GetGroup(as(ee.ed), g.ID); v.Approved != nil || v.State != "pending_review" {
+		t.Fatalf("nothing is approved: %+v", v)
+	}
+	can = true
+	if _, err := ee.svc.ApproveGroup(as(ee.ed), g.ID, hash(), false); err != nil {
+		t.Fatalf("an identity that can query is approved: %v", err)
 	}
 }

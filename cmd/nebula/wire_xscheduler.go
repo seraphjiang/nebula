@@ -113,9 +113,16 @@ func init() {
 				o.Provider = func(context.Context, string) (string, bool) { return "nebula.scheduler.builtin", false }
 			}
 			// Development and test servers have no step-up and no security level yet: they run as `open` so the admin session of a
-			// fixture can rotate a key. Every other server is `standard` until X37.2 lands, where the operations that need step-up fail closed.
-			if env.Dev || (cf != nil && (cf.Bool("server.dev") || cf.Bool("testmode.enabled"))) {
+			// fixture can rotate a key. Every other server uses the interim level every other module reads (`serviceidentity.level`, default
+			// `standard`, X37.2): the identity, the group approval and the job approval then agree, so an operator who set `open` gets a group whose
+			// job can be approved, and at `standard` or above all of them fail closed together, up front (X25.p16-1). The level can only be
+			// ratcheted stricter, so reading it here widens nothing.
+			switch {
+			case env.Dev || (cf != nil && (cf.Bool("server.dev") || cf.Bool("testmode.enabled"))):
 				o.Level = func(context.Context, string) string { return "open" }
+			case cf != nil:
+				lvl := cf.String("serviceidentity.level")
+				o.Level = func(context.Context, string) string { return lvl }
 			}
 			if env.Services.Identity != nil {
 				o.Principals = schedulerPrincipals{env.Services.Identity}

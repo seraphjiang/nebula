@@ -4,6 +4,7 @@ import (
 	"context"
 	"flag"
 	"io"
+	"slices"
 	"sync"
 	"time"
 
@@ -83,6 +84,16 @@ func init() {
 					return apierr.Validation("a rule group is bound to an active service identity made for alerts", "Create one with the purpose 'alert' on the Access page.")
 				}
 				return currentSvcid.RequireUse(ctx, p, id)
+			}
+			o.IdentityCanQuery = func(ctx context.Context, _ tenant.Principal, id, ds string) (bool, error) {
+				if currentSvcid == nil {
+					return false, apierr.New(503, "unavailable", "service identities are not available on this server", "Ask an operator.")
+				}
+				x, err := currentSvcid.Get(ctx, id)
+				if err != nil {
+					return false, err
+				}
+				return slices.Contains(x.Scopes, "query") && (ds == "" || x.Datasources.Has(ds)), nil
 			}
 			svc, err := alerting.Open(env.DBDir, o)
 			if err != nil {
