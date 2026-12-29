@@ -6,8 +6,11 @@ import { Alert, Badge, Button, Dialog, EmptyState, Input, PageHeader, Select, Sk
 import { ErrorState } from "@nebula/ui/data";
 import { HelpLink } from "../../../_shared/src/help-link";
 import { ago } from "../../../_shared/src/ago";
+import { ChangesStrip } from "../../../_shared/src/changes-strip";
+import { windowAround } from "../../../_shared/src/changes";
+import { logsLink, tracesLink } from "../../../_shared/src/links-lite";
 import {
-  ATTENTION, FOR_CHOICES, OP_CHOICES, REDUCE_CHOICES, SEVERITY, SILENCE_HOURS, WINDOW_CHOICES, checkPause, checkRule, checkSilence, conditionText, emptyRule, groupState, instanceState, coverage, INTERVALS, alertIdentities, checkGroup, newRuleOff, identityLabel, type Identity,
+  ATTENTION, FOR_CHOICES, OP_CHOICES, REDUCE_CHOICES, SEVERITY, SILENCE_HOURS, WINDOW_CHOICES, checkPause, checkRule, checkSilence, conditionText, emptyRule, groupState, instanceState, coverage, INTERVALS, alertIdentities, checkGroup, newRuleOff, identityLabel, alertService, beganAt, type Identity,
   labelsText, needsApproval, prefill, queryText, ruleInput, ruleState, said, stamp, until, type AlertEvent, type Can, type Group, type Instance, type Rule, type RuleForm, type Said, type Silence,
 } from "./model";
 import type { Api } from "./store";
@@ -57,6 +60,13 @@ function HistoryDialog({ rule, api, onClose }: { rule: Rule; api: Api; onClose: 
 
 // ---------- alerts ----------
 
+/** The service an alert is about, with the pages that show it (X25.dr-2): what the rule watches is one click from its traces, metrics and logs. */
+function Related({ svc, since, query, go }: { svc: string; since: string; query?: string; go: (path: string) => void }) {
+  const t = Date.parse(since), range = Number.isFinite(t) ? windowAround(t, 36e5, 30 * 6e4) : undefined;
+  const link = (label: string, href: string, id: string) => <a class="al-link" href={href} data-testid={`al-${id}`} aria-label={`${label} for ${svc}`} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; e.preventDefault(); go(href); }}>{label}</a>;
+  return <span class="al-sub" data-testid="al-service">Service {svc}: {link("Traces", tracesLink(svc, range), "traces")} {query && link("Metrics", `/metrics?${new URLSearchParams({ q: query, ...(range ?? { from: "now-1h", to: "now" }) })}`, "metrics")} {link("Logs", logsLink(svc, range), "logs")}</span>;
+}
+
 function AckDialog({ inst, rules, api, onClose, onDone }: { inst: Instance; rules: Rule[]; api: Api; onClose: () => void; onDone: () => void }) {
   const [note, setNote] = useState(""); const [busy, setBusy] = useState(false); const [err, setErr] = useState("");
   const go = async () => {
@@ -80,6 +90,7 @@ function AlertsTab({ data, can, api, reload, go, toTab }: { data: Data; can: Can
   const [hist, setHist] = useState<Rule | null>(null);
   const shown = data.instances.filter((i) => all || ATTENTION.has(i.state));
   const firing = data.instances.filter((i) => i.state === "firing").length;
+  const firingFirst = data.instances.filter((i) => i.state === "firing" && Number.isFinite(Date.parse(i.since))).sort((a, b) => Date.parse(a.since) - Date.parse(b.since))[0];
   const cov = coverage(data.groups, data.rules);
   const quiet = cov.kind === "ok" ? "Nothing is firing." : cov.kind === "partial" ? "Nothing is firing among the rules that are checked." : "Nothing is being checked yet.";
   return (
@@ -92,6 +103,7 @@ function AlertsTab({ data, can, api, reload, go, toTab }: { data: Data; can: Can
             <span data-testid="coverage-text">{cov.kind === "none" ? "Alert rules live in groups, and a group has to be approved before it runs. Create a group, add a rule, then have an administrator approve it." : cov.waiting.length ? `Until a person approves ${cov.waiting.length === 1 ? "it" : "them"}, these rules are not checked and nothing can fire. ${can.admin ? "You can approve in Access." : "Only an administrator can approve: ask one."}` : cov.kind === "paused" ? "Resume a group on the Rules tab to start checking again." : "Add a rule to a group on the Rules tab. Rules in drafts are never checked."}</span>
           </Alert>
         </div>)}
+      {firingFirst && <ChangesStrip ctx={api.ctx} range={windowAround(Date.parse(firingFirst.since))} at={Date.parse(firingFirst.since)} service={alertService(firingFirst, data.rules.find((x) => x.id === firingFirst.rule)) || undefined} go={go} />}
       <div class="al-bar">
         <p class="al-note" role="status" data-testid="alerts-summary">{firing ? `${firing} alert${firing === 1 ? " is" : "s are"} firing.` : quiet}{data.silences.some((s) => s.active) ? ` ${data.silences.filter((s) => s.active).length} silence${data.silences.filter((s) => s.active).length === 1 ? " is" : "s are"} muting notifications.` : ""}</p>
         <Select aria-label="Show" value={all ? "all" : "attention"} onChange={(e: Event) => setAll((e.target as HTMLSelectElement).value === "all")} options={[{ value: "attention", label: "Needs attention" }, { value: "all", label: "Everything, recently resolved too" }]} data-testid="alerts-filter" />
@@ -100,12 +112,12 @@ function AlertsTab({ data, can, api, reload, go, toTab }: { data: Data; can: Can
         <div class="al-scroll al-cards" tabIndex={0} role="region" aria-label="Alerts">
           <table class="al-table" data-testid="al-table"><caption class="nb-sr">Alerts, their state and since when</caption>
             <thead><tr><th scope="col">Rule</th><th scope="col">State</th><th scope="col">Labels</th><th scope="col">Since</th><th scope="col"><span class="nb-sr">Actions</span></th></tr></thead>
-            <tbody>{shown.map((i) => { const r = data.rules.find((x) => x.id === i.rule); const st = instanceState(i.state); const muted = data.silences.some((s) => s.active && (s.scope ?? s.ruleIds ?? []).includes(i.rule)); return (
+            <tbody>{shown.map((i) => { const r = data.rules.find((x) => x.id === i.rule); const st = instanceState(i.state); const svc = alertService(i, r); const began = r && i.state === "firing" ? beganAt(i.since, r.for) : null; const muted = data.silences.some((s) => s.active && (s.scope ?? s.ruleIds ?? []).includes(i.rule)); return (
               <tr key={i.rule + i.fingerprint} data-testid="al-row" data-state={i.state} data-rule={i.rule}>
-                <th scope="row" class="al-name">{r?.name ?? i.rule}{r && <span class="al-sub">{conditionText(r)}</span>}</th>
+                <th scope="row" class="al-name">{r?.name ?? i.rule}{r && <span class="al-sub">{conditionText(r)}</span>}{svc && <Related svc={svc} since={i.since} query={r?.expr?.kind === "query" ? r.expr.query : undefined} go={go} />}</th>
                 <td data-label="State"><Badge tone={st.tone} dot>{st.label}</Badge>{muted && <> <Badge>Notices muted</Badge></>}<span class="al-sub">{i.ack ? <span data-testid="acked">Acknowledged by {i.ack.by}{i.ack.note ? `: ${i.ack.note}` : ""}</span> : st.text}</span></td>
                 <td data-label="Labels">{i.masked ? <span class="al-note">Hidden: you may not query this data source</span> : labelsText(i.labels) || <span class="al-note">None</span>}</td>
-                <td data-label="Since"><span title={stamp(i.since)}>{ago(i.since)}</span></td>
+                <td data-label="Since"><span title={stamp(i.since)} data-testid="since">{stamp(i.since)}</span><span class="al-sub" data-testid="since-ago">{ago(i.since)}</span>{began !== null && <span class="al-sub" data-testid="began">{`Condition true from about ${stamp(new Date(began).toISOString()).replace(" UTC", "")} UTC (it must hold ${r!.for} first)`}</span>}</td>
                 <td class="al-acts">
                   {can.write && i.state === "firing" && !i.ack && <Button size="sm" variant="outline" onClick={() => setAck(i)} aria-label={`Acknowledge ${r?.name ?? i.rule}`} data-testid={`ack-${i.fingerprint}`}>Acknowledge</Button>}
                   {r && <> <Button size="sm" variant="ghost" onClick={() => setHist(r)} aria-label={`History of ${r.name}`} data-testid={`history-${r.id}`}>History</Button></>}

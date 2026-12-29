@@ -9,6 +9,8 @@ import { plain } from "../../../_shared/src/plain";
 import { OptionsButton, PageTitle, RangeLinkToggle, ScopeNotes, the } from "../../../_shared/src/scope";
 import { validService } from "../../../_shared/src/links";
 import { HelpLink } from "../../../_shared/src/help-link";
+import { ChangesStrip } from "../../../_shared/src/changes-strip";
+import { lookback } from "../../../_shared/src/changes";
 import { JourneyStrip } from "../../../_shared/src/journey-strip";
 import { STEPS, UNITS, parseErrorSentence, rangeMs, servicesOf, suggest, type Kind, type Mode } from "./logic";
 import { usePhoneFold } from "../../../_shared/src/phone-fold";
@@ -153,6 +155,7 @@ export function MetricsApp({ x, navigate, go }: { x: Metrics; navigate: (p: stri
         { kind: "logs", label: `Logs for ${rel}`, href: x.logsHref(rel), go: () => x.openLogs(rel) },
         { kind: "traces", label: `Traces for ${rel}`, href: x.tracesLinkFor(rel), go: () => x.openTraces(rel) },
       ] : []} />
+      <ChangesStrip ctx={x.ctx} range={lookback(st.range)} service={rel || undefined} go={(p) => (go ?? navigate)(p)} />
       {phone.folded && <div class="mx-fold" data-testid="query-summary"><span class="mx-fold-text">{st.qmode === "builder" ? describeBuilder(st.builder) : st.queries.map((q) => q.text.trim()).filter(Boolean).join("  |  ") || "No query"}</span><Button size="sm" variant="outline" data-testid="edit-query" onClick={phone.edit}>Edit query</Button></div>}
       <div class="mx-queries" data-mode={st.qmode} hidden={phone.folded}>
         {st.qmode === "builder" ? <Builder x={x} st={st} /> : (

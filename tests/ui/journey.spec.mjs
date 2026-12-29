@@ -5,7 +5,7 @@ import { test, expect } from "../harness/fixtures.mjs";
 import { startServer, installExtension, installCoreExtensions } from "../harness/server.mjs";
 import { httpLogin } from "../harness/auth.mjs";
 import { openOn } from "../harness/agent.mjs";
-import { startFakeTraces, T1 } from "../harness/faketrace.mjs";
+import { startFakeTraces, T2 } from "../harness/faketrace.mjs";
 import { startFakeProm } from "../harness/fakeprom.mjs";
 import { ALLOW_LOOPBACK } from "../harness/fakedata.mjs";
 import { readFileSync } from "node:fs";
@@ -59,7 +59,7 @@ test.describe("journey: logs, trace, metrics and back", () => {
     await expect(page.getByTestId("related-traces")).toBeVisible(); // the page-level strip
     await expect(page.getByTestId("back-chip")).toHaveCount(0); // nothing to go back to on a first arrival
     await page.getByTestId("row-related-trace-0").click(); // step 1: no need to open the row
-    await expect(page).toHaveURL(new RegExp(`/traces/${T1}`));
+    await expect(page).toHaveURL(new RegExp(`/traces/${T2}`)); // X25.dr-1: row 0 is the newest log line
     await expect(page.getByTestId("back-chip")).toContainText("Back to logs");
     await expect(page.getByTestId("related-metrics")).toBeVisible();
     await page.reload(); // the trail is not the browser's history

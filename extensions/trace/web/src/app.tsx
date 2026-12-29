@@ -8,6 +8,8 @@ import { validService } from "../../../_shared/src/links";
 import { plural } from "../../../_shared/src/count";
 import { usePhoneFold } from "../../../_shared/src/phone-fold";
 import { HelpLink } from "../../../_shared/src/help-link";
+import { ChangesStrip } from "../../../_shared/src/changes-strip";
+import { lookback } from "../../../_shared/src/changes";
 import { JourneyStrip } from "../../../_shared/src/journey-strip";
 import { trailAt } from "../../../_shared/src/journey";
 import type { ExtensionContext } from "@nebula/sdk";
@@ -233,6 +235,7 @@ export function SearchPage({ x }: { x: TraceStore }) {
         { kind: "logs", label: `Logs for ${svc}`, href: x.logsHref(svc), go: () => x.openLogs(svc) },
         { kind: "metrics", label: `Metrics for ${svc}`, href: x.metricsHref(svc), go: () => x.openMetrics(svc) },
       ] : []} />
+      <ChangesStrip ctx={x.ctx} range={lookback(st.range)} service={svc || undefined} prefer={{ datasource: st.logDsId || st.dsId, source: st.sources[(x.ds()?.type as "opensearch" | "clickhouse") ?? "opensearch"]?.logs }} go={(p) => x.navigate(p)} />
       <div class="sc-notes" aria-live="polite">
         <ScopeNotes banner={st.bannerOpen ? <>Showing the latest traces from {x.ds()?.name} for {the(rangeLabel(st.range))}. Nothing to fill in; filter by service, status or duration, or change the range, any time.</> : null} widened={st.widened} range={st.range} onDismiss={() => x.dismissBanner()} onUndo={() => x.undoWiden()} />
       </div>

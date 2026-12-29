@@ -94,6 +94,7 @@ export function createTrace(ctx: ExtensionContext, opts: { autoRun?: boolean; pr
   }
 
   const api = {
+    ctx,
     get: () => s,
     subscribe(f: () => void) { subs.add(f); return () => void subs.delete(f); },
     backend: () => (s.dsId ? backendOf(s.dsId) : undefined),

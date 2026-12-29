@@ -1,6 +1,7 @@
 // Links between the data pages (logs, metrics, traces). Pure strings: the pages navigate with ctx.ui.navigate, never with a raw assignment.
 import { compileBuilder, groupLabel, templatesFor } from "../../metrics/web/src/builder";
-export interface LinkRange { from: string; to: string }
+import type { LinkRange } from "./links-lite";
+export type { LinkRange } from "./links-lite";
 
 /** Field names that carry a service name in OpenTelemetry-shaped logs and spans. */
 const SERVICE_KEYS = ["service", "service.name", "service_name", "ServiceName", "serviceName"];
@@ -27,14 +28,7 @@ export function metricsLink(service: string, range: LinkRange, names?: MetricNam
   if (names?.datasourceId) p.set("ds", names.datasourceId);
   return `/metrics?${p}`;
 }
-/** The Traces page filtered to one service (it reads `service` from the address). */
-export const tracesLink = (service: string, range?: LinkRange) => `/traces?${new URLSearchParams({ service, ...(range ? { from: range.from, to: range.to } : {}) })}`;
-
-/** The Explorer with a plain search for one service (`service:payment`, quoted when it has spaces) over a time range. No language is sent: the page infers the search mode. */
-export function logsLink(service: string, range?: LinkRange): string {
-  const text = /^[\w.\-]+$/.test(service) ? `service:${service}` : `service:"${service}"`;
-  return `/explorer?${new URLSearchParams({ q: text, ...(range ? { from: range.from, to: range.to } : {}) })}`;
-}
+export { tracesLink, logsLink } from "./links-lite";
 
 // A link must never run a query by itself (a shared or hostile link only fills the form). A pivot made by the person inside the app is different:
 // the page they come from leaves a short-lived one-shot mark in this tab's sessionStorage, bound to a hash of the exact destination (path plus

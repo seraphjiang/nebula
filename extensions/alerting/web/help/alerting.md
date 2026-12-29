@@ -6,6 +6,8 @@ Each row is one alert: a rule, the labels of the series that went wrong, its sta
 
 **Acknowledge** tells your team you are looking at it. It mutes nothing: people are still notified and the alert stays firing until the condition clears. **History** lists every change of state of the rule. Values and labels are shown only to a person who may query the data source.
 
+**Since** shows the time the alert started to fire, then how long ago. When the rule waits before it fires ("for 5m"), the row also says when the condition began to hold. A row that names a service links to its Traces, Metrics and Logs. Above the table, **Changes around this time** lists deploy and release lines found in the logs shortly before the alert, so a change is seen without searching for it.
+
 ## Rules and groups {#rules}
 
 Rules are checked in groups. A group has an interval, such as every minute, and runs as a service identity. A group can be running, paused, or waiting for approval. **Pause** needs a reason and an end time, and the group resumes by itself. Nobody is notified while it is paused.
@@ -26,4 +28,4 @@ A silence mutes notifications for a limited time. The rule is still checked, the
 
 ## What this extension may do {#rights}
 
-Reading alerts needs the right to read alerts. Creating rules and acknowledging need the right to change them, and silences need their own right. When one is missing the matching buttons are not shown. The server still checks you personally on every action.
+Reading alerts needs the right to read alerts. Creating rules and acknowledging need the right to change them, and silences need their own right. When one is missing the matching buttons are not shown. The server still checks you personally on every action. The change list reads log lines, so it needs the right to read OpenSearch or ClickHouse data sources; without a logs source it is simply not shown. Which words mark a change (default: deploy, release, rollout, rollback, upgrade), and which log source and data source are read, are your own setting "changes.config" (words, source, datasource).

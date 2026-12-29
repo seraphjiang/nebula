@@ -15,13 +15,14 @@ import { startServer, installCoreExtensions, installExtension } from "../harness
 import { httpLogin } from "../harness/auth.mjs";
 import { openOn } from "../harness/agent.mjs";
 import { checkA11y } from "../harness/a11y.mjs";
+import { startFakeOpenSearch, makeDocs } from "../harness/fakedata.mjs";
 import { startFakeProm } from "../harness/fakeprom.mjs";
 import { ALLOW_LOOPBACK } from "../harness/fakedata.mjs";
 
 test.use({ allowedErrors: { any: [/\b40[0134]\b/, /\b409\b/, /\b422\b/, /\b500\b/, /Failed to load resource/] } });
 
-const FULL = ["alerts:read", "alerts:write", "alerts:silence", "help:viewer"];
-let srv, prom, token, seed;
+const FULL = ["alerts:read", "alerts:write", "alerts:silence", "datasource:opensearch", "datasource:clickhouse", "kv", "help:viewer"];
+let srv, prom, os, token, seed;
 const call = async (url, tok, method, path, body) => {
   const r = await fetch(url + path, { method, headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json", "Idempotency-Key": Math.random().toString(36).slice(2) }, body: body && JSON.stringify(body) });
   const t = await r.text();
@@ -42,17 +43,22 @@ const api = (m, p, b) => call(srv.url, token, m, p, b);
 
 test.beforeAll(async () => {
   prom = await startFakeProm();
+  // the logs: the usual lines and one deploy record 22 minutes ago, for the "changes around this time" strip (X25.dr-2)
+  const docs = makeDocs();
+  docs.push({ "@timestamp": new Date(Date.now() - 22 * 60000).toISOString().replace("T", " ").replace("Z", ""), service: "checkout", severity_text: "INFO", severity_number: 9, body: "deployed checkout v2.14.0: gateway client timeout lowered", trace_id: null, span_id: "0000000000000001", host: "checkout-1", attributes: {} });
+  os = await startFakeOpenSearch({ docs });
   srv = await startServer({ env: { ...ALLOW_LOOPBACK, NEBULA_SERVICEIDENTITY_LEVEL: "open" }, extensions: ["alerting"] });
   token = (await httpLogin(srv.url, "admin", "acme")).token;
   await installCoreExtensions(srv.url, token);
   await installExtension(srv.url, token, "nebula.alerting", FULL);
   const ds = await api("POST", "/v1/datasources", { name: "fake-prom", type: "prometheus", config: { baseUrl: prom.url } });
+  await api("POST", "/v1/datasources", { name: "fake-logs", type: "opensearch", config: { baseUrl: os.url } });
   const si = await api("POST", "/v1/service-identities", { name: "alert-eval", purpose: "Evaluates the alert rules of the test group", purposeKind: "alert", scopes: ["query"], datasources: [ds.id] });
   const group = await api("POST", "/v1/alerting/groups", { name: "Checkout health", interval: "1m", identity: si.id });
   const rule = await api("POST", "/v1/alerting/rules", { group: group.id, name: "Checkout is down", expr: { kind: "query", datasource: "fake-prom", query: "up" }, condition: { op: "lt", value: 1, reduce: "last" }, for: "5m", severity: "critical" });
   seed = { group, rule };
 });
-test.afterAll(async () => { await srv?.stop(); await prom?.stop(); });
+test.afterAll(async () => { await srv?.stop(); await prom?.stop(); await os?.stop(); });
 
 const open = async (browser, path = "/alerting", { width = 1440, scheme = "light", who = "admin", url = srv?.url } = {}) => {
   const o = await openOn(browser, url, who, "acme", "/");
@@ -91,7 +97,7 @@ test.describe("Alerting", () => {
     const x = (exts.items ?? exts).find((e) => e.id === "nebula.alerting");
     expect(x).toBeTruthy();
     expect(x.core ?? false).toBe(false);
-    expect([...(x.requestedPermissions ?? x.permissions ?? [])].sort()).toEqual(["alerts:read", "alerts:silence", "alerts:write", "help:viewer"]);
+    expect([...(x.requestedPermissions ?? x.permissions ?? [])].sort()).toEqual(["alerts:read", "alerts:silence", "alerts:write", "datasource:clickhouse", "datasource:opensearch", "help:viewer", "kv"]);
   });
 
   test("X25.p12-01: the Alerts tab does not say nothing is firing while a group waits for approval or none exists", async ({ browser }, testInfo) => {
@@ -152,6 +158,64 @@ test.describe("Alerting", () => {
     await o.page.waitForTimeout(400);
     await checkA11y(o.page, testInfo);
     await o.page.getByTestId("history-close").click();
+    await o.context.close();
+  });
+
+  for (const [scheme, width] of [["light", 1440], ["dark", 1440], ["dark", 390]]) {
+    test(`X25.dr-2/dr-4: a firing alert names its service with links, shows what changed just before, and says when it began (${scheme} ${width})`, async ({ browser }, testInfo) => {
+      const o = await open(browser, "/alerting", { scheme, width });
+      await mockStates(o.page);
+      await go(o, "/alerting");
+      await expect(o.page.getByTestId("al-row").first()).toBeVisible();
+      const row = o.page.locator('[data-testid=al-row][data-state=firing]');
+      await expect(row.getByTestId("al-service")).toContainText("Service checkout");
+      await expect(row.getByTestId("al-traces")).toHaveAttribute("href", /^\/traces\?service=checkout/);
+      await expect(row.getByTestId("al-metrics")).toHaveAttribute("href", /^\/metrics\?/);
+      await expect(row.getByTestId("al-logs")).toHaveAttribute("href", /^\/explorer\?q=service%3Acheckout/);
+      // when: the firing time first (never only "just now"), then how long ago, then when the condition began (the rule waits 5 minutes before it fires)
+      await expect(row.getByTestId("since")).toHaveText(/^\d{4}-\d\d-\d\d \d\d:\d\d UTC$/);
+      await expect(row.getByTestId("since-ago")).toHaveText("20 min ago");
+      await expect(row.getByTestId("began")).toContainText("Condition true from about");
+      await expect(row.getByTestId("began")).toContainText("it must hold 5m first");
+      // what changed: the deploy line found in the logs, with how long before the alert it was
+      const strip = o.page.getByTestId("changes");
+      await expect(strip).toBeVisible();
+      await expect(strip.getByTestId("change")).toHaveCount(1);
+      await expect(strip.getByTestId("change")).toContainText("deployed checkout v2.14.0");
+      await expect(strip.getByTestId("change")).toContainText("2 min before");
+      expect(os.requests.filter((r) => r.path === "/_plugins/_ppl").some((r) => /like\(lower\(body\), '%deploy%'\)/.test(String(r.body.query)) && /where service = 'checkout'/.test(String(r.body.query)))).toBe(true);
+      await noSideways(o.page);
+      await checkA11y(o.page, testInfo);
+      await o.context.close();
+    });
+  }
+
+  test("X25.dr-3: at 1024 x 640 the nav is reachable from the Alerts page; an open History blocks the page behind it, shows Close in view, and Escape or a click outside gives the page back", async ({ browser }) => {
+    const o = await open(browser, "/alerting", { width: 1024 });
+    await o.page.setViewportSize({ width: 1024, height: 640 });
+    await mockStates(o.page);
+    await go(o, "/alerting");
+    await expect(o.page.getByTestId("al-row").first()).toBeVisible();
+    // the nav entries are on screen and receive the click (nothing covers them)
+    for (const name of ["nav-home", "nav-alerting", "nav-help"]) {
+      const box = await o.page.getByTestId(name).boundingBox();
+      expect(box.y + box.height, `${name} is inside the 640 px viewport`).toBeLessThanOrEqual(640);
+      const hit = await o.page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest("[data-testid]")?.getAttribute("data-testid"), [box.x + box.width / 2, box.y + box.height / 2]);
+      expect(hit, `${name} is not covered`).toBe(name);
+    }
+    // History is a dialog: the page behind it is not clickable, which is why a click on the nav timed out in the drill. Close must be in view, and Escape and the outside click must work.
+    await o.page.getByTestId("history-" + seed.rule.id).first().click();
+    await expect(o.page.getByTestId("history")).toBeVisible();
+    const close = await o.page.getByTestId("history-close").boundingBox();
+    expect(close.y + close.height).toBeLessThanOrEqual(640);
+    await o.page.keyboard.press("Escape");
+    await expect(o.page.getByRole("dialog")).toHaveCount(0);
+    await o.page.getByTestId("history-" + seed.rule.id).first().click();
+    await expect(o.page.getByRole("dialog")).toBeVisible();
+    await o.page.mouse.click(5, 320); // outside the dialog
+    await expect(o.page.getByRole("dialog")).toHaveCount(0);
+    await o.page.getByTestId("nav-home").click({ timeout: 4000 });
+    await o.page.waitForURL((u) => u.pathname === "/");
     await o.context.close();
   });
 

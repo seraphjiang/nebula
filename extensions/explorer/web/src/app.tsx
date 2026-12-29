@@ -72,6 +72,24 @@ function Histogram({ x, st }: { x: Explorer; st: State }) {
   );
 }
 
+// ---------- what the rows cover (X25.dr-1) ----------
+function CoverageLine({ x, st }: { x: Explorer; st: State }) {
+  const c = st.status === "ok" ? x.coverage() : null;
+  if (!c) return null;
+  const span = (st.hist?.to ?? 0) - (st.hist?.from ?? 0);
+  const n = (v: number) => v.toLocaleString();
+  const can = st.mode === "search" && st.lang === "ppl"; // only a plain search is ordered by the page; typed PPL and SQL keep the order they were written in
+  const which = can ? (st.order === "oldest" ? "oldest " : "newest ") : "";
+  const lead = c.capped ? `Showing ${can ? "the " : ""}${which}${n(c.shown)}${c.total !== null ? ` of ${n(c.total)}` : ""} events. The row limit (${n(st.maxRows)}) hides the rest.` : `${n(c.shown)} event${c.shown === 1 ? "" : "s"}, all shown.`;
+  const range = c.first !== null && c.last !== null ? ` First match in ${fmtTime(c.first, span)} to ${fmtTime(c.first + c.width, span)}, latest in ${fmtTime(c.last - c.width, span)} to ${fmtTime(c.last, span)}.` : "";
+  return (
+    <p class="ex-cover nb-hint" data-testid="coverage" data-capped={String(c.capped)} data-order={st.order}>
+      <span data-testid="coverage-text">{lead}{range}</span>
+      {c.capped && can && <> <Button variant="ghost" size="sm" data-testid="coverage-order" onClick={() => x.setOrder(st.order === "oldest" ? "newest" : "oldest")}>{st.order === "oldest" ? "Show newest first" : "Show oldest first"}</Button></>}
+    </p>
+  );
+}
+
 // ---------- field sidebar ----------
 function Fields({ x, st, frame }: { x: Explorer; st: State; frame: Frame | undefined }) {
   const stats = useMemo(() => (frame ? fieldStats(frame) : []), [frame]);
@@ -256,6 +274,7 @@ export function Explorer({ ctx, x, navigate, go }: { ctx: ExtensionContext; x: E
       </div>
       <Workbench id="explorer.main" sidebarLabel="fields" sidebar={<Fields x={x} st={st} frame={first && st.out && shapeOf(first) !== "trace" ? first : undefined} />}>
         <Histogram x={x} st={st} />
+        <CoverageLine x={x} st={st} />
         <Results x={x} st={st} go={jump} />
       </Workbench>
     </div>

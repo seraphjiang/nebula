@@ -238,6 +238,36 @@ test.describe("Traces (fake OpenSearch)", () => {
     expect((await runCommand(page, X("open-trace"), { traceId: "x' OR 1" })).ok).toBe(false);
     await context.close();
   });
+  // last in the suite: it opens the page, which uses up the first-run banner of this user
+  test("X25.dr-2: Traces shows the deploys and releases found in the logs near this time, and is silent when the logs have none", async ({ browser, a11y }) => {
+    const o = await openOn(browser, env.srv.url, "admin", "acme", "/");
+    const { page, context } = o;
+    let asked = null, lines = [[Date.now() - 25 * 60000, "payment", "deployed payment v2.14.0: gateway client timeout lowered"]];
+    await page.route(/\/v1\/query$/, (r) => {
+      const b = r.request().postDataJSON();
+      if (!/like\(lower\(body\)/.test(b.text)) return r.fallback();
+      asked = b;
+      return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ frames: [{ name: "ppl", fields: [{ name: "@timestamp", type: "time" }, { name: "service", type: "string" }, { name: "body", type: "string" }], values: [lines.map((l) => l[0]), lines.map((l) => l[1]), lines.map((l) => l[2])] }] }) });
+    });
+    await page.goto(env.srv.url + "/traces?service=payment");
+    await page.getByTestId("traces").waitFor();
+    const strip = page.getByTestId("changes");
+    await expect(strip).toBeVisible();
+    await expect(strip.getByTestId("change")).toContainText("deployed payment v2.14.0");
+    await expect(strip.getByTestId("changes-explorer")).toHaveAttribute("href", /^\/explorer\?q=service%3Apayment/);
+    expect(asked.text).toMatch(/where service = 'payment'/);
+    expect(asked.text).toMatch(/source=otel-logs-demo/); // the logs source of this page's pair
+    expect(asked.timeRange.from).toBe("now-6h"); // a change comes before its effects: the hour on screen is looked at from six hours back
+    await a11y(page);
+    // nothing found: no strip, no empty box
+    lines = [];
+    await page.goto(env.srv.url + "/traces?service=payment&x=1");
+    await page.getByTestId("traces").waitFor();
+    await expect(page.getByTestId("trace-results")).toBeVisible();
+    await expect(page.getByTestId("changes")).toHaveCount(0);
+    await context.close();
+  });
+
 });
 
 test.describe("no datasource", () => {

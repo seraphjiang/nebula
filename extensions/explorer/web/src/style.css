@@ -252,3 +252,4 @@
 @media (min-width: 641px) and (pointer: fine) {
   .ex-link, .ex-linkbtn { display: inline-flex; align-items: center; min-height: 24px; margin-block: -3px; box-sizing: border-box; }
 }
+.ex-cover { margin: 6px 0 0; }
