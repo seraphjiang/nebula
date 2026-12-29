@@ -572,7 +572,7 @@ Amended by X37.1: order is scheduler, service identities and the authorization e
   - [ ] X34.3a (L) rules and groups UI from a panel or query with preview, states, history. Needs 2e, X35.4b.
   - [ ] X34.3b (M) silences and pauses (dry run shows scope), policy editor with dry run, channel admin, test notification. Needs 3a, 2c.
 - [ ] X34.4 Notification channel extensions, each separable, mock channel as the sample.
-  - [ ] X34.4a (S) webhook (`http-post`). Needs 2b.
+  - [x] X34.4a (S) webhook (`http-post`). Needs 2b. DONE (branch x34-4): `extensions/notify-webhook` (`nebula.notify.webhook`, declarative only: no web, no server, permission `notify:provide`; the instance names the host, the target URL is the vault secret `target`). Security tests `core/server/notify/shipped_test.go` run the shipped type (canary, redirect, host rules, allowlist, third party, body as data, no recipients); `cmd/nebula/notify_shipped_test.go` and the golden `testdata/webhook-type.json` keep the manifest conversion and the tested type equal; `conformNotify` passes on it with the mock channel; scan allowlist entry for MAN-PERM-NOTIFY. Not done: a real binary install test of the extension (needs public DNS for the host check).
   - [ ] X34.4b (M) email (SMTP, `smtp` protocol, TLS required). Needs 2b.
   - [ ] X34.4c (S) one chat tool, declarative over `http-post`, third party statement. Needs 4a.
 - [ ] X34.5 Anomaly detection extension.

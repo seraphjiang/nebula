@@ -258,6 +258,11 @@
       "justification": "First-party data page that must query whichever data source the person picks; the approval dialog shows it and tenants can run it as opt-in."
     },
     {
+      "rule": "MAN-PERM-NOTIFY",
+      "path": "extensions/notify-webhook/nebula.json",
+      "justification": "First-party declarative channel type: the core performs the request to the one host an administrator names (pinned address, no internal ranges, no redirects, the target address held in the vault); the extension holds no code and sees no message or secret. Its install dialog lists the permission."
+    },
+    {
       "rule": "MAN-PERM-DATASOURCE-ALL",
       "path": "extensions/migrate/nebula.json",
       "justification": "First-party data page that must query whichever data source the person picks; the approval dialog shows it and tenants can run it as opt-in."

@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { conformNotify, mockChannel, conformDetector, referenceDetector, hostProblem } from "../src/index.mjs";
 
 const hosts = JSON.parse(readFileSync(new URL("./fixtures/notify-hosts.json", import.meta.url), "utf8"));
@@ -87,4 +88,15 @@ test("broken detectors fail the check named for them", async () => {
   // a detector that reads the clock
   const clock = { ...ref, fit: (h, t, p) => { Date.now(); return ref.fit(h, t, p); } };
   assert.ok((await conformDetector(clock, { contribution })).some((r) => !r.ok && r.check === "detector-has-no-side-effects"));
+});
+
+// X34.4a: the channel types the product ships pass the kit, with the mock channel as the driver.
+test("the shipped webhook channel type passes conformNotify", async () => {
+  const m = JSON.parse(readFileSync(fileURLToPath(new URL("../../../extensions/notify-webhook/nebula.json", import.meta.url)), "utf8"));
+  assert.deepEqual(m.permissions, ["notify:provide"]);
+  assert.equal(m.web, undefined);
+  const ch = m.contributes.notifications[0];
+  const rs = await conformNotify(ch, { driver: mockChannel() });
+  assert.deepEqual(rs.filter((r) => !r.ok).map((r) => r.check + ": " + r.errors.join("; ")), []);
+  assert.ok(rs.length >= 7);
 });

@@ -10,6 +10,7 @@ Versions are x.y.z (semantic): major breaks a public interface, minor adds, patc
 
 ### Added
 
+- Webhook notifications (X34.4a): the first-party channel extension `nebula.notify.webhook` (declarative, holds no code): an administrator names one host, stores the target URL as a write only secret, and the core sends with a pinned public address, no redirects and no message or secret in any record.
 - R92: `server.no_effects` (flag `--no-effects`, `NEBULA_NO_EFFECTS`) starts the server with the scheduler clock and notification delivery off; `scripts/predeploy-smoke.sh` sets it. New manifest permission `center:admin` guards every `/v1/center` call through `ctx.api` (the center extension holds it instead of `access:admin`). Center migrations 1 to 30 are frozen and upgrade-tested; the signer also checks namespaces, key texts and attestations; publishing re-checks required dependencies.
 - Conformance kits for alerting (X34.2f): `conformNotify` and `conformDetector` in `@nebula/testkit`, the mock channel `mockChannel()` and a reference detector; chaos cases CH-A1 to CH-A6 for `alert.evaluate` under the build tag `schedulerfault`.
 
